@@ -250,7 +250,7 @@ def render(data):
             outcome = actual.get(test, "missing")
             if outcome != "pass" and (name not in ("compare", "audit") or outcome != "skip"):
                 exceptions.append(f"{outcome}  {name}  {test}")
-        if name not in ("compare", "audit"):
+        if name not in ("compare", "audit") and not name.startswith("trial-"):
             counts.update(seen)
         lines.append(f"| {name} | {n} | {seen['pass']} | {seen['skip']} | {seen['fail']} | "
                      f"{seen['missing']} | {record.get('seconds', '—')} | {record.get('attempt', '—')} |")

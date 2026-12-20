@@ -114,17 +114,21 @@ def validation(token):
         return "audit history unavailable"
 
 
+def verified_event(plan):
+    target = plan["target"]
+    return (plan["event"] == "pull_request" and plan["outputs"]["integration"] == "true"
+            and plan["base"] and plan["head"] and plan["candidate"] and plan["tree"]
+            and plan["files"] and str(plan["files"]) == plan["reported"]
+            and plan["original_paths"] == plan["preview_paths"] == len(plan["paths"])
+            and not plan["fallback"] and not plan["ownership_errors"]
+            and target["GOOS"] == "linux" and target["GOARCH"] == "amd64"
+            and target["CGO_ENABLED"] == "1" and not target["GOFLAGS"])
+
+
 def effective(plan, core, token):
     candidate = plan["proposal"]
-    target = plan["target"]
-    eligible = (plan["event"] == "pull_request" and plan["outputs"]["integration"] == "true"
-                and plan["base"] and plan["head"] and plan["candidate"] and plan["tree"]
-                and plan["files"] and str(plan["files"]) == plan["reported"]
-                and plan["original_paths"] == plan["preview_paths"] == len(plan["paths"])
-                and not plan["fallback"] and not plan["ownership_errors"] and not plan["structural"])
     if candidate["level"] == "L0" and not (
-            eligible and target["GOOS"] == "linux" and target["GOARCH"] == "amd64"
-            and target["CGO_ENABLED"] == "1" and not target["GOFLAGS"]):
+            verified_event(plan) and not plan["structural"]):
         candidate.update(level="L1" if plan["jobs"]["test_core"]["scope"] == "desktop" else "L2",
                          reason="unverified event or build target")
     selected = candidate["selected"]

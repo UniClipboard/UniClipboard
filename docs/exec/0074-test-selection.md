@@ -189,3 +189,26 @@ assertion ran. Runtime dependencies behind helpers or platform-specific
 commands can escape static analysis. Manual device acceptance, externally
 provided plugins and privileged default-branch reporting require separate
 evidence.
+
+## Follow-up paired rollout
+
+Start from `3b7c7584d` on `ee86f36da`. The fixed first-parent sample
+contains 46 empty core scopes, 47 root scopes and seven Desktop scopes.
+Four shrink with verified history. Their 114 saved package selections
+were offset by one Desktop move that added 141. The current graph gives
+9,003 baseline and 9,030 verified selections across the sample.
+
+Extend the existing PR selection replay and evidence runner at E1. Use
+a disposable Git index to reconstruct representative changes ending on
+the exact CI tree. Keep the real PR broad. Run the previous and proposed
+lists with the same race driver and compare them with the independent
+root audit. Each stage requires complete packages, identical retained
+outcomes including skips, no excluded failures and unchanged separate
+suites before dispatch changes. Record command and job durations separately.
+Use the checkout and hosted Linux runner as the lab. No devices are needed.
+
+| Stage | Action and negative control | Owner and evidence |
+|---|---|---|
+| 1 | Restore the Desktop scope for a verified source move. Reject deletion alone, changed constraints, outside readers and missing history. | Extend the ownership replay with the move in #3328. Compare root and Desktop. |
+| 2 | Keep proven companion text and the existing component exception from vetoing selection. Keep fixtures, unresolved inputs and independent jobs. | Compare #3337, #3321, #3299, #3276, #3362 and #3292 against their prior scopes. |
+| 3 | Resolve Engine runtime inputs. Unknown readers, new commands and changed consumers must retain coverage. | Reuse the graph, process and evidence replays. Compare an unrelated change and a positive Engine dependency. |

@@ -7,6 +7,8 @@ from pathlib import Path
 
 
 def job_name(shard):
+    if shard.startswith("trial-"):
+        return shard
     if shard.startswith("ui-"):
         return f"Desktop UI race tests ({shard[3:]})"
     if shard.startswith("design-"):
@@ -76,6 +78,16 @@ def compare(report):
         report["errors"].append("missing paired race results")
         return
     full, sample = actual["core"], actual["compare"]
+    for shard, trial in plan.get("trials", {}).items():
+        previous = actual.get(trial["source"])
+        candidate = actual.get(shard)
+        if not previous or not candidate:
+            report["errors"].append(f"missing comparison for {shard}")
+            continue
+        for result in (previous, candidate):
+            for p, status in result["packages"].items():
+                if (full["packages"].get(p) != status or full["tests"].get(p, {}) != result["tests"].get(p, {})):
+                    report["errors"].append(f"{shard} differs from full execution for {p}")
     proposal = plan["comparison"]
     retained = set(proposal["selected"])
     excluded = set(proposal["excluded"])

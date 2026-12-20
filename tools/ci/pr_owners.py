@@ -17,9 +17,9 @@ def declarations():
     return json.loads((ROOT / "tools/ci/pr_owners.json").read_text(), object_pairs_hook=unique)
 
 
-def bind(graph, entries, jobs):
+def bind(graph, entries, jobs, root=ROOT):
     by_dir = {d["dir"]: p for p, d in entries.items()}
-    tracked = set(subprocess.check_output(["git", "ls-files", "-z"], text=True).split("\0"))
+    tracked = set(subprocess.check_output(["git", "ls-files", "-z"], cwd=root, text=True).split("\0"))
     edges = declarations()
     if not isinstance(edges, dict) or not edges:
         raise ValueError("empty runtime dependency manifest")
@@ -29,7 +29,7 @@ def bind(graph, entries, jobs):
                 raise ValueError(f"missing job {key}")
             owner = key
         else:
-            if key not in by_dir or not list((ROOT / key).glob("*_test.go")):
+            if key not in by_dir or not list((root / key).glob("*_test.go")):
                 raise ValueError(f"missing test owner {key}")
             owner = by_dir[key]
         if not isinstance(spec, dict) or not spec or spec.keys() - {"inputs", "builds"}:
@@ -46,7 +46,7 @@ def bind(graph, entries, jobs):
                     graph.tests[by_dir[path]].add(owner)
                 else:
                     files = {f for f in tracked if f.startswith(path)} if path.endswith("/") else {path}
-                    if not files or not files <= tracked or not all((ROOT / f).is_file() for f in files):
+                    if not files or not files <= tracked or not all((root / f).is_file() for f in files):
                         raise ValueError(f"{key}: missing runtime input {path}")
                     for file in files:
                         graph.files[file][1].add(owner)

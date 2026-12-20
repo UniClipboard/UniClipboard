@@ -7,18 +7,21 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
-from pr_changes import ROOT, plan_checks
-from pr_impact import PRODUCTION, TEST, effective, proposal
+from pr_changes import ROOT, git, plan_checks, revision
+from pr_impact import Graph, PRODUCTION, TEST, effective, proposal, validation, verified_event
+from pr_owners import bind
 
 UI = "/app/desktop/internal/desktopui"
 RECORDER = "/tools/uipreview/cmd/recorder"
 
 
-def packages():
+def packages(root=ROOT):
     fields = "ImportPath,Name,Dir,Incomplete,Imports,TestImports,XTestImports,TestGoFiles,XTestGoFiles"
     fields += "," + ",".join(PRODUCTION + TEST[2:])
-    raw = subprocess.check_output(["go", "list", "-race", "-mod=readonly", "-json=" + fields, "./..."], text=True)
+    raw = subprocess.check_output(["go", "list", "-race", "-mod=readonly", "-json=" + fields, "./..."],
+                                  cwd=root, text=True, timeout=180)
     decoder = json.JSONDecoder()
     index = 0
     inventory = {}
@@ -29,7 +32,7 @@ def packages():
         name = entry["ImportPath"]
         if entry.get("Incomplete") or name in inventory:
             raise ValueError(f"incomplete or duplicate package {name}")
-        entry["dir"] = Path(entry.pop("Dir")).relative_to(ROOT).as_posix()
+        entry["dir"] = Path(entry.pop("Dir")).relative_to(root).as_posix()
         inventory[name] = entry
     if not inventory:
         raise ValueError("empty Go inventory")
@@ -88,7 +91,69 @@ def comparison(plan, entries, core, ui, inputs):
     return selected
 
 
-def inventory(plan, args, diff, token):
+def desktop_move(plan, diff, entries, ui, token):
+    """Keep the whole Desktop suite only for a proven in-boundary source rename."""
+    if (not verified_event(plan) or not diff.structural or diff.base != diff.merge_base
+            or plan["proposal"]["separate"]):
+        return False
+    try:
+        if revision(diff.head + "^{tree}") != diff.tree:
+            return False
+        # Only a regular Go rename and in-place edits. Reject constraints, type
+        # changes and unmatched additions or deletions, even inside Desktop.
+        fields = iter(git("diff", "--name-status", "-z", "--find-renames",
+                          diff.base, diff.candidate, "--").decode().split("\0")[:-1])
+        before, after, moved = [], [], []
+        for code in fields:
+            old = next(fields)
+            if code == "M" and not old.startswith("app/desktop/"):
+                continue  # Already proven in-place architecture text.
+            if code.startswith("R"):
+                new = next(fields)
+                moved.append(old)
+            elif code == "M":
+                new = old
+            else:
+                return False
+            if (any(not p.startswith("app/desktop/") or not p.endswith(".go") for p in (old, new))
+                    or old.endswith("_test.go") != new.endswith("_test.go")):
+                return False
+            before.append(old)
+            after.append(new)
+        if (sorted(moved) != list(diff.structural) or
+                git("diff", "--no-renames", "--name-only", "-G^//[[:space:]]*(go:build|[+]build)",
+                    diff.base, diff.candidate, "--", "*.go")):
+            return False
+        jobs = plan["jobs"]
+
+        def confined(root, inventory, paths):
+            graph = Graph(inventory)
+            if not set(paths) <= graph.files.keys():
+                return False
+            bind(graph, inventory, jobs, root)
+            scope = old_scope(inventory, ui, "desktop")
+            if len(scope) == len(inventory) - 1:
+                return False
+            covered = set(scope) | {"job:" + k for k, j in jobs.items() if j["scope"] != "off"}
+            if jobs["desktop_ui_race"]["scope"] != "off":
+                covered.add(ui)
+            return graph.affected(paths).keys() <= covered
+
+        if not confined(ROOT, entries, after):
+            return False
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            subprocess.run(["git", "clone", "--quiet", "--local", "--shared", "--no-checkout", ROOT, root],
+                           check=True, timeout=30)
+            subprocess.run(["git", "checkout", "--quiet", "--detach", diff.base], cwd=root, check=True, timeout=60)
+            if not confined(root, packages(root), before):
+                return False
+        return validation(token) == "verified"
+    except (OSError, ValueError, TypeError, StopIteration, subprocess.SubprocessError):
+        return False
+
+
+def inventory(plan, args, diff, token, *, trial=False):
     entries = packages()
     names, inputs = discover(entries)
     ui, = (p for p in entries if p.endswith(UI))
@@ -117,11 +182,15 @@ def inventory(plan, args, diff, token):
     if jobs["test_core"]["scope"] != plan["jobs"]["test_core"]["scope"]:
         core = old_scope(entries, ui, plan["jobs"]["test_core"]["scope"])
     jobs = plan["jobs"]
+    plan["target"] = target()
+    if (trial and candidate["level"] == "L2" and jobs["test_core"]["scope"] == "desktop"
+            and desktop_move(plan, diff, entries, ui, token)):
+        candidate.update(level="L1", reason="verified Desktop source move")
     if candidate["level"] == "L2" and jobs["test_core"]["scope"] == "desktop":
         jobs["test_core"].update(scope="root", reason=candidate["reason"])
         plan["outputs"]["desktop_race_only"] = "false"
         core = old_scope(entries, ui, "root")
-    plan.update(baseline=core, target=target())
+    plan["baseline"] = core
     core = effective(plan, core, token)
     expected = {}
     if core:

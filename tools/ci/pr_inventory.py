@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 from pr_changes import ROOT, Diff, plan_checks
-from pr_impact import PRODUCTION, TEST, proposal
+from pr_impact import PRODUCTION, TEST, effective, proposal
 
 UI = "/app/desktop/internal/desktopui"
 RECORDER = "/tools/uipreview/cmd/recorder"
@@ -112,12 +112,20 @@ def inventory(plan):
             for index, line in enumerate((ROOT / path).read_text(errors="replace").splitlines(), 1):
                 if re.match(r"^func (Test|Fuzz)[A-Z_]\w*\s*\([^)]*\*testing\.[TF]\s*\)", line):
                     plan["ownership_errors"].append(f"{path}:{index} use a _test.go file for this test")
+    candidate = plan["proposal"]
     if plan["ownership_errors"]:
-        plan["proposal"].update(level="L3", reason="ownership validation failed")
-        broaden(plan, "runtime ownership validation failed")
+        candidate.update(level="L3", reason="ownership validation failed")
+    if candidate["level"] == "L3" and (plan["ownership_errors"] or
+            (not plan["fallback"] and jobs["test_core"]["scope"] != "root")):
+        broaden(plan, candidate["reason"])
         jobs = plan["jobs"]
         core = old_scope(entries, ui, jobs["test_core"]["scope"])
-        plan["proposal"].update(selected=core, excluded=[])
+    if candidate["level"] == "L2" and jobs["test_core"]["scope"] == "desktop":
+        jobs["test_core"].update(scope="root", reason=candidate["reason"])
+        plan["outputs"]["desktop_race_only"] = "false"
+        core = old_scope(entries, ui, "root")
+    plan.update(baseline=core, target=target())
+    core = effective(plan, core)
     expected = {}
     if core:
         expected["core"] = {p: names[p] for p in core}
@@ -152,7 +160,6 @@ def inventory(plan):
         both = expected["smoke-1"] + expected["smoke-2"]
         if sorted(both) != sorted(s["id"] for s in selected):
             raise ValueError("case missing from smoke shards")
-    plan.update(expected=expected, inventory=names, desktop_cases=[s["id"] for s in cases],
-                target=target())
+    plan.update(expected=expected, inventory=names, desktop_cases=[s["id"] for s in cases])
     print(f"Discovered {len(entries)} packages, {sum(map(len, names.values()))} Go tests, "
           f"{len(cases)} Desktop cases for {len(expected)} selected shards")

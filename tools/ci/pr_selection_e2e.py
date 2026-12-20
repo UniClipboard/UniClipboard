@@ -17,6 +17,7 @@ def exercise(repo):
                GIT_COMMITTER_NAME="Fixture", GIT_COMMITTER_EMAIL="fixture@example.invalid",
                GITHUB_STEP_SUMMARY="", GITHUB_RUN_ID="12", GITHUB_RUN_ATTEMPT="1")
     env.pop("GITHUB_OUTPUT", None)
+    env.pop("PR_CHECKS_FULL", None)
 
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=repo, env=env, text=True, timeout=30).strip()
@@ -36,7 +37,7 @@ def exercise(repo):
     schema = "app/mac/Sources/SettingsSchema/Resources/validation-cases.json"
     source = "app/desktop/internal/desktopui/view.go"
 
-    def evaluate(name, path, wanted=(), *, replacement=None, rejected=""):
+    def evaluate(name, path, wanted=(), *, replacement=None, rejected="", level=None, override=False):
         git("checkout", "--detach", "-q", base)
         file = repo / path
         if replacement is None:
@@ -49,9 +50,11 @@ def exercise(repo):
         candidate = git("commit-tree", tree, "-p", base, "-p", head, "-m", "preview")
         git("checkout", "-q", "--detach", candidate)
         python = [sys.executable, "-B"]
+        build = dict(env, GOOS="linux", GOARCH="amd64", CGO_ENABLED="1", GOFLAGS="", GOENV="off",
+                     PR_CHECKS_FULL="true" if override else "")
         run = subprocess.run([*python, "tools/ci/pr_changes.py", "--pull-request", "--base", base,
                               "--pr-head", head, "--head", candidate, "--changed-files", "1",
-                              "--plan", plan, "--discover"], env=env, cwd=repo, timeout=180,
+                              "--plan", plan, "--discover"], env=build, cwd=repo, timeout=180,
                              capture_output=True, text=True)
         if run.returncode:
             raise AssertionError((name, run.stderr[-600:]))
@@ -68,17 +71,30 @@ def exercise(repo):
         proposed = data["proposal"]
         if name == "new-test" and "TestAdded" not in sum(data["expected"]["core"].values(), []):
             raise AssertionError("new test absent from execution plan")
+        if level and proposed["level"] != level:
+            raise AssertionError((name, level, proposed["level"], proposed["reason"], data["target"]))
+        if level == "L0" and (not set(data["expected"]["core"]) < set(data["baseline"])
+                              or sorted(data["expected"]["core"]) != proposed["selected"]):
+            raise AssertionError((name, "incremental dispatch mismatch"))
+        if level and level != "L0" and sorted(data["expected"]["core"]) != data["baseline"]:
+            raise AssertionError((name, "missing fallback"))
         observed = {p.split("/", 3)[-1] for p in proposed["affected"]}
         if not set(wanted) <= observed or data["candidate"] != candidate:
             raise AssertionError((name, set(wanted) - observed, proposed))
         results[name] = dict(candidate=candidate, scope=proposed["level"], affected=sorted(observed))
 
-    evaluate("selector", "tools/ci/pr_impact.py")
+    evaluate("selector", "tools/ci/pr_impact.py", level="L3")
     paired = json.loads(plan.read_text())
     if not (paired["expected"]["compare"].keys() < paired["expected"]["core"].keys()
             and paired["jobs"]["compare"]["scope"] == "run"):
         raise AssertionError("missing paired run")
-    evaluate("schema", schema, ["plugin/settings"])
+    evaluate("schema", schema, ["plugin/settings"], level="L0")
+    evaluate("component", "app/desktop/internal/desktopkit/actionbar.go", level="L1")
+    evaluate("unresolved", "app/desktop/internal/desktopkit/asset.bin", replacement="fixture", level="L1")
+    evaluate("build-tags", "app/desktop/internal/desktopkit/added_windows.go", level="L2",
+             replacement="//go:build windows\n\npackage desktopkit\n")
+    evaluate("override", schema, level="L3", override=True)
+    evaluate("unknown", "unexpected/script", replacement="unknown", level="L3")
     evaluate("recorder", source, ["tools/uipreview/cmd/recorder"])
     evaluate("go-build", "plugins/examples/linkpreview/main.go", ["engine"])
     evaluate("smoke-binary", "plugins/examples/loopback/cmd/plugin/main.go", ["job:desktop-e2e"])
@@ -114,6 +130,9 @@ def exercise(repo):
     data = json.loads(plan.read_text())
     consumer, = [p for p in data["inventory"] if p.endswith("/plugin/settings")]
     other, = [p for p in data["inventory"] if p.endswith("/tools/uipreview/cmd/recorder")]
+    # Bind subsequent native execution to this host instead of the cross-list target.
+    from pr_inventory import target
+    data["target"] = target()
     data["comparison"] = {"selected": [other], "excluded": [consumer]}
     data["expected"] = {"core": {p: data["inventory"][p] for p in (consumer, other)},
                         "compare": {other: data["inventory"][other]}}

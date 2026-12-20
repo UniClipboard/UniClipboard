@@ -54,7 +54,7 @@ class Graph:
 
 
 def proposal(plan, entries, core, ui, inputs):
-    """Produce a shadow selection without dispatching it."""
+    """Calculate the candidate scope before applying the execution gates."""
     graph = Graph(entries)
     try:
         edges = bind(graph, entries, plan["jobs"])
@@ -68,25 +68,53 @@ def proposal(plan, entries, core, ui, inputs):
     unknown = [p for p in paths if p not in graph.files and not (
         p.startswith("docs/architecture/") and p.endswith(".md") and plan["outputs"]["desktop_race_only"] == "true"
     )]
+    affected_core = (reasons.keys() & entries.keys()) - {ui}
     for owner in sorted(opaque.keys() & set(core)):
         reasons.setdefault(owner, "unresolved read or process")
     selected = sorted((reasons.keys() & entries.keys()) - {ui})
     suites = sorted(k[4:] for k in reasons if k.startswith("job:"))
     scope = plan["jobs"]["test_core"]["scope"]
+    outside = [s for s in suites if plan["jobs"][s]["scope"] == "off"]
+    if ui in reasons and plan["jobs"]["desktop_ui_race"]["scope"] == "off":
+        outside.append("desktop_ui_race")
     level, reason = "L0", "Go inputs and their consumers"
     if errors:
         level, reason = "L3", "ownership validation failed"
-    elif plan["fallback"] or plan["unmatched"] or plan["event"] != "pull_request":
-        level, reason = "L3", plan["fallback"] or "unclassified input or non-PR event"
+    elif plan["fallback"] or plan["unmatched"]:
+        level, reason = "L3", plan["fallback"] or "unclassified input"
     elif set(paths) & GLOBAL_ALL_FILES or any(p.endswith(("/go.mod", "/go.sum")) for p in paths):
         level, reason = "L3", "selector, workflow or module changed"
+    elif plan["event"] != "pull_request" or plan["outputs"]["preflight"] == "true":
+        level, reason = "L2", "existing non-direct event policy"
     elif plan["structural"]:
         level, reason = "L2", "deletion, move, type or build constraint changed"
-    elif unknown or not selected:
+    elif affected_core - set(core):
+        level, reason = "L3", "consumer outside the original race list"
+    elif outside or unknown or not affected_core:
         level = "L1" if scope == "desktop" else "L2"
-        reason = "unresolved input or empty core selection"
+        reason = "separate suite policy" if outside else "unresolved input or no affected core package"
     if level != "L0":
         selected = list(core)
     return dict(level=level, reason=reason, selected=selected, affected=reasons, unresolved=unknown,
-                suites=suites,
-                added=sorted(set(selected) - set(core)), excluded=sorted(set(core) - set(selected)))
+                suites=suites, separate=outside, excluded=sorted(set(core) - set(selected)))
+
+
+def effective(plan, core):
+    candidate = plan["proposal"]
+    target = plan["target"]
+    eligible = (plan["event"] == "pull_request" and plan["outputs"]["integration"] == "true"
+                and plan["base"] and plan["head"] and plan["candidate"] and plan["tree"]
+                and plan["files"] and str(plan["files"]) == plan["reported"]
+                and plan["original_paths"] == plan["preview_paths"] == len(plan["paths"])
+                and not plan["fallback"] and not plan["ownership_errors"] and not plan["structural"])
+    if candidate["level"] == "L0" and not (
+            eligible and target["GOOS"] == "linux" and target["GOARCH"] == "amd64"
+            and target["CGO_ENABLED"] == "1" and not target["GOFLAGS"]):
+        candidate.update(level="L1" if plan["jobs"]["test_core"]["scope"] == "desktop" else "L2",
+                         reason="unverified event or build target")
+    selected = candidate["selected"]
+    if candidate["level"] != "L0" or not selected or not set(selected) < set(core):
+        candidate.update(selected=core, excluded=[])
+        return core
+    plan["jobs"]["test_core"].update(scope="affected", reason=candidate["reason"])
+    return selected

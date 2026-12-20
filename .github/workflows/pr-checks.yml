@@ -102,6 +102,7 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_CHECKS_FULL: ${{ vars.PR_CHECKS_FULL }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
@@ -271,12 +272,16 @@ jobs:
             exit 1
           fi
           test -s "$list"
-          printf 'Effective race scope: %s (%s packages)\n' "$scope" "$(wc -l < "$list")" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf 'Original race scope: %s (%s packages)\n' "$scope" "$(wc -l < "$list")" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pr-checks-plan-*
+          path: ${{ runner.temp }}/plans
       - name: Test with race detector
-        shell: bash
+        if: "!cancelled() && steps.packages.outcome == 'success'"
         run: |
-          mapfile -t packages < "$RUNNER_TEMP/go-packages.txt"
-          python3 -B tools/ci/pr_evidence.py go core "$RUNNER_TEMP/receipt.json" "${packages[@]}"
+          python3 -B tools/ci/pr_evidence.py planned core "$RUNNER_TEMP/plans" \
+            "$RUNNER_TEMP/receipt.json" "$RUNNER_TEMP/go-packages.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

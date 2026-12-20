@@ -742,9 +742,22 @@ The comparison does not contribute a second time to totals. Runner seconds
 and queue seconds are sums. Elapsed time covers the completed jobs in the
 current attempt before reporting. See the [rollout evidence](../exec/0074-test-selection.md).
 
-The [impact calculation](../../tools/ci/pr_impact.py) records a proposed
-race list alongside the existing list. Production imports propagate through
-callers. Test-only imports, external tests and test embeds stop at the test
+The [impact calculation](../../tools/ci/pr_impact.py) keeps the original
+race list and the effective package list. A verified direct PR may use a
+strict subset on Linux amd64 with cgo and the default Go flags. Set the
+repository variable `PR_CHECKS_FULL=true` to request broad PR checks.
+The executor checks the original list independently. An invalid list runs
+the original scope when available and fails the job.
+
+| Level | Race coverage |
+|---|---|
+| L0 | Verified production, test and runtime consumers plus opaque readers |
+| L1 | Retain the Desktop boundary on unresolved local inputs or separate job policy |
+| L2 | Root race scope for structural changes and uncertain root inputs. Preserve the existing event policy outside direct PRs. |
+| L3 | Broad applicable checks for selector or global changes, inconsistent counts or invalid owners |
+
+A missing required path set or checkout mismatch stops detection.
+Production imports propagate through callers. Test-only imports, external tests and test embeds stop at the test
 owner. Deleted, moved or unclassified inputs retain broader coverage.
 Run `python3 -B tools/ci/pr_impact_e2e.py` to compare every compiler input
 against the dependencies of the test binaries for the current race target.
@@ -761,9 +774,9 @@ The workflow also supports GitHub's `merge_group` event. When a branch ruleset r
 
 Run `python3 -B -m unittest tools/ci/pr_changes_test.py` for the classifier and independent workflow filters. Run [the workflow replay](../../tools/ci/pr_checks_e2e.py) with `python3 -B tools/ci/pr_checks_e2e.py` for Git previews, Actions output bindings, smoke shard numbers, UI shard names, the package selector in an offline Go module and the result script with simulated job results. This replay does not prove UI test regex coverage or DesignSpec shard membership. The local report in `.build/pr-checks-e2e.json` covers selection. Check the job names, conclusions and individual shard receipts for the exact hosted run and attempt.
 
-`Go race tests` excludes `desktopui`, which has separate shards. A direct PR that selects Go tests can use the Desktop package set when it changes at least one path under `app/desktop/` and both comparisons satisfy the following rule. Every path outside Desktop must be an in-place text edit to an existing regular Markdown file directly under `docs/architecture/` with unchanged mode. An added, removed, moved or binary page, a symlink or any other outside input restores the root set. This exception applies only to Go race. For example, adding an architecture edit to a Desktop component change keeps Desktop race and selects smoke.
+`Go race tests` excludes `desktopui`, which has separate shards. A direct PR that selects Go tests can start from the Desktop package set when it changes at least one path under `app/desktop/` and both comparisons satisfy the following rule. Every path outside Desktop must be an in-place text edit to an existing regular Markdown file directly under `docs/architecture/` with unchanged mode. An added, removed, moved or binary page, a symlink or any other outside input restores the root set. This exception applies only to Go race. For example, adding an architecture edit to a Desktop component change keeps Desktop race and selects smoke.
 
-The Desktop package set includes `tools/uipreview/cmd/recorder` because its page consistency test reads Desktop sources directly. The job checks production, test and external test imports with `go list -race`. An outside importer restores the root package set. An incomplete listing or a missing recorder fails the Desktop selection. See the [selection audit](../exec/0073-pr-checks.md) for the rollout evidence and a replay command.
+The original Desktop package set includes `tools/uipreview/cmd/recorder` because its page consistency test reads Desktop sources directly. The job checks production, test and external test imports with `go list -race`. An outside importer restores the root package set. An incomplete listing or a missing recorder fails the Desktop selection. See the [selection audit](../exec/0073-pr-checks.md) for the rollout evidence and a replay command.
 
 Direct PRs confined to Go component files in `app/desktop/internal/desktopkit/` also skip Desktop smoke under the [Desktop E2E rules](../contracts/desktop-e2e-contract.md#entry-and-catalogue). PRs that select Desktop UI tests run two `Desktop UI race tests` shards for the non-DesignSpec UI tests. Selecting UI race also selects the default DesignSpec matrix unless full coverage applies. Smoke alone does not select DesignSpec. Changes to layout, themes, fonts, shared UI, DesignSpec fixtures, or global build inputs select the full matrix. Nightly Desktop acceptance uses the same full matrix. It runs the light and dark laws in separate processes and runs the remaining cue and interaction tests in a third process. Each DesignSpec shard uploads annotated failure screenshots. The `Test` job compares the race, UI race and DesignSpec results with their selections. It also runs for DesignSpec alone and requires the unselected dependencies to be skipped.
 

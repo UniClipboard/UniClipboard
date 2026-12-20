@@ -697,6 +697,8 @@ def main() -> int:
         if args.package_count is None:
             parser.error(f"cannot verify candidate diff ({exc})")
         diff = Diff([], fallback="unverified package preview")
+    if args.pull_request and os.getenv("PR_CHECKS_FULL", "").lower() == "true":
+        diff.fallback = diff.fallback or "full PR checks requested"
     if diff.fallback:
         print(f"Full coverage: {diff.fallback}", file=sys.stderr)
     if args.package_count is not None:

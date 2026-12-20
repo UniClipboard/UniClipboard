@@ -60,6 +60,22 @@ def main():
         run("report", root, output, accept=False)
         del env["JOBS_JSON"]
         env["GITHUB_RUN_ATTEMPT"] = "1"
+        # Replay the workflow's original list guard with two real packages.
+        scope = root / "packages.txt"
+        scope.write_text("\n".join(sorted(tests)) + "\n")
+        first, second = sorted(tests)
+        data["baseline"] = sorted(tests)
+        data["proposal"].update(level="L0", selected=[first], excluded=[second])
+        data["jobs"]["test_core"]["scope"] = "affected"
+        data["expected"]["core"] = {first: tests[first]}
+        plan.write_text(json.dumps(data))
+        run("planned", "core", root, target, scope)
+        assert set(run("report", root, output)["results"]["core"]["packages"]) == {first}
+        data["proposal"]["selected"] = []
+        plan.write_text(json.dumps(data))
+        run("planned", "core", root, target, scope, accept=False)
+        assert set(json.loads(target.read_text())["packages"]) == tests.keys()
+        data["expected"]["core"] = tests
         data["ownership_errors"] = ["undeclared process"]
         plan.write_text(json.dumps(data))
         assert "undeclared process" in run("report", root, output, accept=False)["errors"]
@@ -81,7 +97,7 @@ def main():
         del data["comparison"], data["expected"]["compare"]
         plan.write_text(json.dumps(data))
         original = json.loads(target.read_text())
-        checks = ["undeclared-process", "paired-outcome", "rerun-no-receipt", "rerun-cancelled"]
+        checks = ["corrupt-selection", "undeclared-process", "paired-outcome", "rerun-no-receipt", "rerun-cancelled"]
         for name in ("missing-package", "missing-test", "wrong-revision", "wrong-attempt",
                      "cancelled", "duplicate", "missing-shard"):
             receipt = json.loads(json.dumps(original))

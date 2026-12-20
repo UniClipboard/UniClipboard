@@ -122,13 +122,29 @@ def latest(rows, label, source):
     return current[0]
 
 
-def planned(shard, directory, destination):
-    plans = [json.loads(p.read_text()) for p in Path(directory).rglob("pr-checks-plan.json")]
-    plan = latest(plans, "plan", identity())
-    packages = sorted(plan["expected"][shard])
-    if (not packages or plan["target"] != target() or any(
-            name.startswith("-") or "..." in name or name not in plan["inventory"] for name in packages)):
-        raise ValueError("unverified package selection or target")
+def planned(shard, directory, destination, baseline=None):
+    broad = Path(baseline).read_text().splitlines() if baseline else []
+    try:
+        plans = [json.loads(p.read_text()) for p in Path(directory).rglob("pr-checks-plan.json")]
+        plan = latest(plans, "plan", identity())
+        packages = sorted(plan["expected"][shard])
+        if (not packages or plan["target"] != target() or any(
+                name.startswith("-") or "..." in name or name not in plan["inventory"] for name in packages)):
+            raise ValueError("unverified package selection or target")
+        if baseline:
+            candidate = plan["proposal"]
+            if (sorted(broad) != plan["baseline"] or not set(packages) <= set(broad)
+                    or packages != candidate["selected"] or
+                    (packages != sorted(broad) and (candidate["level"] != "L0"
+                     or plan["jobs"]["test_core"]["scope"] != "affected"
+                     or candidate["excluded"] != sorted(set(broad) - set(packages))))):
+                raise ValueError("package selection does not reconcile with the original scope")
+    except (OSError, KeyError, ValueError, TypeError) as exc:
+        if not broad:
+            raise
+        print(f"Invalid plan, retaining the original suite: {exc}", file=sys.stderr)
+        record_go(shard, destination, *broad)
+        return 1
     return record_go(shard, destination, *packages)
 
 
@@ -186,7 +202,7 @@ def render(data):
              "|---|---:|---:|---:|---:|---:|---:|"]
     if "proposal" in plan:
         proposal = plan["proposal"]
-        lines[3:3] = [f"Shadow race scope · {proposal['level']} · {len(proposal['selected'])} packages "
+        lines[3:3] = [f"Effective race scope · {proposal['level']} · {len(proposal['selected'])} packages "
                       f"· {len(proposal['excluded'])} proposed exclusions · {proposal['reason']}"]
     if "comparison" in data:
         pair = data["comparison"]
@@ -228,6 +244,14 @@ def render(data):
     lines += ["</pre>", "", "<details><summary>Changed paths</summary>", "<pre>"]
     lines += [html.escape(json.dumps(p)[1:-1][:320]) for p in plan.get("paths", [])[:100]]
     lines += ["</pre>", "</details>", ""]
+    for key in ("proposal", "comparison"):
+        scope = plan.get(key, {})
+        if not scope.get("excluded"):
+            continue
+        lines += [f"<details><summary>{key.title()} · {len(scope['excluded'])} excluded packages</summary>",
+                  "Outside the Go dependency closure, declared runtime inputs and unresolved consumers.", "<pre>"]
+        lines += [html.escape(pkg) for pkg in scope["excluded"][:250]]
+        lines += ["</pre>", "</details>", ""]
     return "\n".join(lines)
 
 

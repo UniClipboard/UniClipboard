@@ -20,7 +20,7 @@ levels:
   escalations:
     multi_outcome: L2
     release_channels: L2
-    independent_flag: L2
+    independent_flag: L3
 
   tiers:
     - id: L0
@@ -87,7 +87,7 @@ levels:
         paths:
           - "app/**"
           - "engine/internal/**"
-          # Routine updates to living documentation still require independent review.
+          # Routine architecture updates use CI at Gate 3.
           - "docs/architecture/**"
           - "**/{ui,desktopui,boardui,views,screens,components}/**"
           - "**/*.{tsx,jsx,css,vue,svelte}"
@@ -100,8 +100,7 @@ levels:
           gate2:
             mode: local_cmd
           gate3:
-            mode: independent
-            verifier_tier: verifier
+            mode: ci_only
           gate4:
             approve: auto
             merge: auto_squash

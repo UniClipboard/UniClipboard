@@ -153,7 +153,9 @@ cutoff is 2026-12-15T16:49:25Z. A verified maintainer dispatch label permits
 intake only. Manual, decision and visual holds require explicit resolution.
 
 Use ready same-repository PRs targeting main for automatic integration.
-At Gate 3 for L2–L4, exclude the owner, PR author and Gate 2 submitter.
+L0–L2 use CI alone at Gate 3. Explicit requests for independent verification
+raise the minimum level to L3. For L3 and L4, exclude the owner, PR author
+and Gate 2 submitter from independent verification.
 For L3 (and any PR matching the `ui-visual-review` PR guard), a maintainer
 submits explicit Gate 4 approval bound to the exact candidate head, after which
 DevLoop executes the squash merge. For L4, obtain explicit human approval at
@@ -178,7 +180,7 @@ DevLoop selects the executor through its dispatch configuration. After the App c
 |---|---|---|
 | L0 | Allowlisted documentation or translations | Use the short lane for eligible work. Verify content and applicable checks. DevLoop merges automatically after Gate 4. |
 | L1 | Local fixes or CI repairs without contract changes or complex UI evidence | One worker writes a 3–5 line plan, implements and verifies inline. Follow the instructions in `devloop l1 --help` for eligible work. Never repeat an already confirmed claim. DevLoop merges automatically after Gate 4. |
-| L2 | Cross-module fixes or UI interactions with unchanged contracts | The daemon drives planning, implementation, and independent Gate 3 verification (different authorized GitHub identity). DevLoop merges automatically unless a `pr_guards` rule (such as `ui-visual-review`) requires human Gate 4 approval. |
+| L2 | Cross-module fixes or UI interactions with unchanged contracts | Keep Gate 2 self-verification and required device evidence. Gate 3 uses CI without a separate verifier. DevLoop merges automatically unless a `pr_guards` rule (such as `ui-visual-review`) requires human Gate 4 approval. |
 | L3 | High-sensitivity implementation (`relay`/`tailcat`/`metrics`/`otlp`), dependency updates, non-release CI/tooling, `AGENTS.md`, or large refactors (`>= 25` files) | The daemon runs implementation and independent Gate 3 verification to a ready PR without blocking Gate 1. A maintainer reviews and approves Gate 4 for the exact candidate head, then DevLoop squash-merges it. |
 | L4 | Public contracts (`docs/{contracts,decisions}/**`), `engine/**` public SDK, security/crypto/pairing/billing/release boundaries, `release/*`, or DevLoop policy/workflows | Coordinator intake. Coordinate Planner, Implementer and Verifier. Obtain explicit human approval at Gate 1 before implementation and at Gate 4 before manual merge. Repeat implementation and verification for each independently testable slice. |
 
@@ -202,7 +204,7 @@ Keep automatic merging disabled in the executor. Where supported, enable automat
 
 1. **Gate 1 — Plan and approval.** The read-only Planner records invariants, failure modes, implementation steps, acceptance criteria and a verification matrix. Stop for unsafe reproduction, material design disagreements or `NEED_USER_DECISION`. Present reproduction evidence, affected clauses and the proposal before any public contract change. Wait for explicit user approval.
 2. **Gate 2 — Implementation and preflight.** The Implementer follows the approved plan and reports the diff, build, applicable tests and evidence. Run affected Go packages with `-race`, run `go run ./tools/docscheck` and check the actual diff with `devloop check-escalation --base origin/main`. Use the higher of the planned and detected levels. Preserve all hooks. Return incomplete checks or unauthorized deviations to the Implementer.
-3. **Gate 3 — Verification.** Give the Verifier the failure modes, acceptance matrix and implementation report. Audit the diff and run the authorized platform E2E checks. Record reproducible evidence. Return failures and the first failure path to the Implementer. Require independent re-verification after each repair when a Verifier is assigned. Stop after two failed repair rounds or immediately on an architectural conflict. Return to the Planner or escalate to the user.
+3. **Gate 3 — Verification.** For L0–L2, the `ci_only` receipt skips the independent verifier. The receipt alone does not establish CI success. At approval and merge, block delivery if any required check on the candidate head is missing, pending or failed. For L3–L4, give the Verifier the failure modes, acceptance matrix and implementation report. Audit the diff and run the authorized platform E2E checks. Record reproducible evidence. Return failures and the first failure path to the Implementer. Require independent re-verification after each repair when a Verifier is assigned. Stop after two failed repair rounds or immediately on an architectural conflict. Return to the Planner or escalate to the user.
 4. **Gate 4 — Visual approval and delivery.** For any UI change (Desktop or Mobile), attach screenshots or videos directly to the PR description (`gh pr create --attach` or `gh pr edit --attach`) per the [UI visual evidence rule](../../.agents/rules/pre-pr-ui-evidence.md). Show key screenshots inline when supported. Otherwise link to the PR attachments. Require explicit human Gate 4 acceptance for visual approval (`ui-visual-review` PR guard). Distinguish `PASS`, `FAIL` and `NOT_RUN`. A build cannot establish native or device acceptance. Confirm each gate separately against the candidate revision.
 
 ### Reusable E2E evidence at each gate

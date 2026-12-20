@@ -28,12 +28,22 @@ type managementDialog struct {
 	display bool
 }
 
+func (d *viewState) hasManagement(item api.PluginInfo) bool {
+	return len(item.Management) > 0 && item.Configured && item.RunningVersion != "" && !item.Restart && d.live != nil
+}
+
+func (d *viewState) managementGroup(k desktopkit.Kit, item api.PluginInfo) {
+	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("插件设置")}, func() { d.managementButtons(k, item) }).Key("management-settings")
+}
+
 func (d *viewState) managementButtons(k desktopkit.Kit, item api.PluginInfo) {
-	if !item.Configured || item.RunningVersion == "" || item.Restart || d.live == nil {
+	if !d.hasManagement(item) {
 		return
 	}
 	for _, op := range item.Management {
-		k.Button(op.Label, desktopkit.ButtonProps{}).Key("management-" + op.ID).OnClick(func() { d.openManagement(item.ID, op) })
+		k.SettingsRow(desktopkit.SettingsRowProps{}, nil, func() {
+			k.Button(op.Label, desktopkit.ButtonProps{}).Key("management-" + op.ID).OnClick(func() { d.openManagement(item.ID, op) })
+		}).Key("operation-" + op.ID)
 	}
 }
 

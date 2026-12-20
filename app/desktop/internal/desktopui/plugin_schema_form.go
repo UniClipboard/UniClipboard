@@ -243,16 +243,15 @@ func (d *viewState) externalPluginDetail(k desktopkit.Kit, item api.PluginInfo, 
 	updateTask := d.pluginInstallTask(pluginImplementationID(item))
 	updating := updateTask != nil
 	d.externalPluginHeader(k, item, cat, hasCat, title, summary, isGuard, updateTask)
-	d.managementButtons(k, item)
 	d.externalPluginFactStrip(k, item, cat, hasCat)
 	if isProcessor {
 		d.externalPluginProcessorPolicy(k, item, cfg, isGuard)
 	}
-	if !item.HasSettings && !isSyncBackend {
+	if !item.HasSettings && len(item.Management) == 0 && !isSyncBackend {
 		pluginZeroConfigCard(k, d.tr("免配置插件"), d.tr("此插件无需账号或参数设置。保持启用状态，即可在剪贴板条目的动作菜单中一键触发。"))
 	}
 	d.externalPluginActions(k, item)
-	if hasCat && !item.HasSettings && !isSyncBackend {
+	if hasCat && !item.HasSettings && len(item.Management) == 0 && !isSyncBackend {
 		d.externalPluginIntro(k, cat)
 	}
 	d.externalPluginSettingsSections(k, item, cfg, isSyncBackend, updating)
@@ -387,6 +386,13 @@ func (d *viewState) externalPluginIntro(k desktopkit.Kit, cat api.MarketplaceEnt
 
 func (d *viewState) externalPluginSettingsSections(k desktopkit.Kit, item api.PluginInfo, cfg config.Config, isSyncBackend, updating bool) {
 	stateText, stateTone := d.externalPluginStatus(item)
+	if d.hasManagement(item) {
+		if item.HasSettings {
+			d.externalPluginSettings(k, item, updating)
+		} else {
+			d.managementGroup(k, item)
+		}
+	}
 	weType := isWeType(item)
 	canPair := item.Configured && !item.Restart && stateTone == desktopkit.StatusPositive
 	if weType {
@@ -405,7 +411,7 @@ func (d *viewState) externalPluginSettingsSections(k desktopkit.Kit, item api.Pl
 		}
 	}
 
-	if item.HasSettings {
+	if item.HasSettings && !d.hasManagement(item) {
 		d.externalPluginSettings(k, item, updating)
 	}
 
@@ -531,26 +537,27 @@ func (d *viewState) externalPluginSettings(k desktopkit.Kit, item api.PluginInfo
 		f := state.form
 		disabled := func() bool { return updating || d.pluginBusy() }
 		if f == nil || !f.ready {
-			d.pluginSettingsRetry(k, item.ID, disabled, updating)
+			d.pluginSettingsRetry(k, item, disabled, updating)
 			return
 		}
 
 		f.lastValid = f.validObject(&f.schema, f.values, "")
-		d.pluginFormTopLevel(k, f, &f.schema, f.values, disabled)
+		d.pluginFormTopLevel(k, item, f, disabled)
 		d.pluginFormActions(k, item.ID, f, disabled, updating)
 	})
 }
 
-func (d *viewState) pluginSettingsRetry(k desktopkit.Kit, id string, disabled func() bool, updating bool) {
+func (d *viewState) pluginSettingsRetry(k desktopkit.Kit, item api.PluginInfo, disabled func() bool, updating bool) {
 	p := &d.pluginSettings
 	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("插件设置")}, func() {
+		d.managementButtons(k, item)
 		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("未能加载插件设置"),
 			Description: d.tr("点击重试以重新读取当前插件配置。"),
 		}, nil, func() {
 			k.Button(d.tr("重试"), desktopkit.ButtonProps{}).Key("load-plugin-settings").Disabled(disabled).OnClick(func() {
 				if current := p.form; current != nil && !updating {
-					d.refreshPluginForm(id, current, nil)
+					d.refreshPluginForm(item.ID, current, nil)
 				}
 			})
 		}).Key("retry-row")
@@ -876,18 +883,27 @@ func (d *viewState) pluginFormEdited(f *pluginSettingsForm) {
 }
 
 // pluginFormTopLevel renders each x-unic-ui.group as its own settings card.
-func (d *viewState) pluginFormTopLevel(k desktopkit.Kit, f *pluginSettingsForm, schema *settings.Schema, values map[string]any, disabled func() bool) {
+func (d *viewState) pluginFormTopLevel(k desktopkit.Kit, item api.PluginInfo, f *pluginSettingsForm, disabled func() bool) {
+	schema, values := &f.schema, f.values
 	names, groups, texts := orderedSchemaGroups(schema, d.currentLanguage())
+	settingsTitle := d.tr("插件设置")
+	defaultGroup := len(names) == 1 && names[0] == ""
+	if d.hasManagement(item) && !defaultGroup && !slices.Contains(names, settingsTitle) {
+		d.managementGroup(k, item)
+	}
 	for gi, group := range names {
 		title := group
 		if title == "" {
 			if len(names) == 1 {
-				title = d.tr("插件设置")
+				title = settingsTitle
 			} else {
 				title = d.tr("常规")
 			}
 		}
 		k.SettingsGroup(desktopkit.SettingsGroupProps{Title: title}, func() {
+			if title == settingsTitle {
+				d.managementButtons(k, item)
+			}
 			for _, key := range groups[group] {
 				d.pluginFormProperty(k, f, schema, values, key, texts[key], "", disabled, nil)
 			}

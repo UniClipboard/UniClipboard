@@ -24,6 +24,8 @@ description: 用 Go SDK 编写独立进程的 unic 插件：接口签名、清�
 | `observer` | `plugin.Observer` | 历史变化事件后 | 只读通知，只含历史 ID |
 | `sync_backend` | `plugin.SyncBackend` | 同步 | 同步后端（含[外部渠道](./external-channels)），接口仍在演进 |
 
+外部 Go 渠道插件须在安装清单和运行时能力列表中分别声明原图格式和方向。宿主向插件发送时使用 `original_send:<mime>`。宿主从插件接收时使用 `original_receive:<mime>`。例如，`original_receive:image/jpeg` 只允许接收 JPEG 原图。宿主支持 JPEG、TIFF、WebP、GIF、HEIC 和 HEIF。宿主发送时会过滤未声明的原图，接收时会拒绝这些原图。每次 RPC 的总量上限为 16 MiB。PNG 的处理方式不变。
+
 ### 运行规则
 
 - **`Init` 严格校验配置**，未知键返回 `plugin.ErrInvalidConfig`；`Init` 不联网，后台任务从 `Start` 开始。

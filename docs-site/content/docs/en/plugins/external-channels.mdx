@@ -41,6 +41,8 @@ Enable the channel to authorize local sync. If the backend requires remote appro
 Content sent to an external channel enters a third-party service. Available content types depend on plugin capabilities and sync settings. SyncClipboard and WeType Clipboard support text and images. Sending a single image file as an image requires plugin support and enabled image sync.
 </Callout>
 
+Enable the channel and image sync. Original image support depends on the plugin for each format and direction. A plugin may receive JPEG originals without supporting JPEG sends. The host supports JPEG, TIFF, WebP, GIF, HEIC and HEIF. It filters undeclared originals on send and rejects them on receive. Each RPC can carry up to 16 MiB in total. PNG keeps its existing behavior.
+
 ## Received Content
 
 - **Auto-apply received items to clipboard** is on by default. If you turn it off, unic saves received items in history only.

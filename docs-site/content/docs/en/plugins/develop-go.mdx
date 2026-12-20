@@ -24,6 +24,8 @@ Start a new `unic-plugin-<slug>` repository by clicking **Use this template** on
 | `observer` | `plugin.Observer` | After history change events | Read-only notifications, history ID only |
 | `sync_backend` | `plugin.SyncBackend` | Sync | Sync backend (including [External Channels](./external-channels)), interface still evolving |
 
+For an external Go channel, declare each original image format and direction in both the installation manifest and runtime capabilities. Use `original_send:<mime>` for host-to-plugin delivery and `original_receive:<mime>` for plugin-to-host delivery. For example, `original_receive:image/jpeg` allows incoming JPEG only. The host supports JPEG, TIFF, WebP, GIF, HEIC and HEIF. It filters undeclared originals on send and rejects them on receive. Each RPC can carry up to 16 MiB in total. PNG keeps its existing behavior.
+
 ### Runtime Rules
 
 - **`Init` validates config strictly**, returning `plugin.ErrInvalidConfig` on unknown keys; `Init` does not access the network, and background tasks start in `Start`.

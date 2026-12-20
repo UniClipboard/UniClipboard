@@ -1,0 +1,86 @@
+{
+  "tools/uipreview/cmd/recorder": {
+    "inputs": [
+      "app/desktop/internal/desktopui/view.go",
+      "app/desktop/internal/desktopdemo/demo.go",
+      "tools/uipreview/plan.mjs"
+    ]
+  },
+  "plugin/settings": {
+    "inputs": [
+      "app/mac/Sources/SettingsSchema/Resources/settings-demo.schema.json",
+      "app/mac/Sources/SettingsSchema/Resources/validation-cases.json",
+      "plugins/examples/settingsdemo/settings.schema.json"
+    ]
+  },
+  "app/desktop/build": {
+    "inputs": [
+      "app/desktop/internal/i18n/locales.json",
+      "app/desktop/internal/i18n/i18n.go"
+    ]
+  },
+  "app/desktop/internal/desktopui": {
+    "inputs": ["app/desktop/internal/i18n/locales.json", "app/desktop/designspec/"],
+    "builds": ["app/service/cmd/unicd", "app/service/cmd/unic", "tools/i18ncheck"]
+  },
+  "app/desktop/cmd/unic-desktop": {
+    "builds": ["app/service/cmd/unic", "app/service/cmd/unicd"]
+  },
+  "app/desktop/e2e": {
+    "builds": [
+      "app/service/cmd/unic", "app/service/cmd/unicd", "app/desktop/cmd/unic-desktop",
+      "app/desktop/cmd/unic-helper", "plugins/examples/loopback/cmd/plugin"
+    ]
+  },
+  "engine": {
+    "inputs": [
+      "engine/testdata/original-image-v2/", "plugins/examples/linkpreview/settings.schema.json",
+      "plugins/examples/lua/"
+    ],
+    "builds": ["plugins/examples/linkpreview"],
+    "reviewed_readers": "c7c54bca61ef08beae3f42fb9b842ccf95238dbce6939e5bdc9f06e291b964c0"
+  },
+  "internal/identity": {
+    "inputs": ["docs/contracts/vectors/identity-v1.json"]
+  },
+  "internal/relaycrypto": {
+    "inputs": ["docs/contracts/vectors/hybrid-relay-v1.json"]
+  },
+  "internal/nativeboard": {
+    "inputs": ["engine/testdata/original-image-v2/"]
+  },
+  "plugin/rpc": {
+    "inputs": ["docs/contracts/protocol/plugin-rpc-v1.vectors.json"]
+  },
+  "app/desktop/internal/quickpanel": {
+    "builds": ["app/service/cmd/unicd"]
+  },
+  "e2e/real": {
+    "builds": ["app/service/cmd/unic", "app/service/cmd/unicd"]
+  },
+  "e2e/webinterop": {
+    "builds": ["app/service/cmd/unic", "app/service/cmd/unicd"]
+  },
+  "e2e/headless": {
+    "inputs": ["plugins/examples/texttools/"],
+    "builds": ["app/service/cmd/unic", "app/service/cmd/unicd"]
+  },
+  "e2e/cli": {
+    "inputs": ["plugins/examples/lua/"],
+    "builds": [
+      "app/service/cmd/unic", "app/service/cmd/unicd", "plugins/examples/settingsdemo/cmd/plugin",
+      "plugins/examples/loopback/cmd/plugin", "e2e/cli/fixtures/pluginupdate"
+    ]
+  },
+  "job:desktop-e2e": {
+    "inputs": ["app/desktop/e2e/cases/", "plugins/examples/loopback/settings.schema.json"],
+    "builds": [
+      "app/service/cmd/unic", "app/service/cmd/unicd", "app/desktop/cmd/unic-desktop",
+      "app/desktop/cmd/unic-helper", "plugins/examples/loopback/cmd/plugin", "tools/i18ncheck"
+    ]
+  },
+  "job:headless": {
+    "inputs": ["plugins/examples/texttools/"],
+    "builds": ["app/service/cmd/unic", "app/service/cmd/unicd"]
+  }
+}

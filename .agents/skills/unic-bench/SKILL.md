@@ -5,6 +5,13 @@ description: Use proactively when implementing features, debugging slow operatio
 
 # Performance checks
 
+Register native scenarios with the owning suite. Declare any new runtime
+reads of shared files, cross-language fixtures and built subprocesses in
+[the PR ownership manifest](../../../tools/ci/pr_owners.json). Include the
+job that runs the workload. Keep unresolved inputs broad. Run
+`python3 -B tools/ci/pr_selection_e2e.py` after changing these declarations.
+Check the actual execution report for the expected workload and result.
+
 ## Before editing
 
 1. Identify the operation, input scale, expected outcome and suspected cost. Start from the symptom even with a clean tree. Skip prose, translations and changes without a plausible runtime effect.

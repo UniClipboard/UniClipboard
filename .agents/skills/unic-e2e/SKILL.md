@@ -5,6 +5,13 @@ description: Use before planning, writing, changing, consolidating or deleting U
 
 # Reusable E2E delivery
 
+Register native scenarios with the owning suite. Declare any new runtime
+reads of shared files, cross-language fixtures and built subprocesses in
+[the PR ownership manifest](../../../tools/ci/pr_owners.json). Include the
+job that runs the workload. Keep unresolved inputs broad. Run
+`python3 -B tools/ci/pr_selection_e2e.py` after changing these declarations.
+Check the actual execution report for the expected workload and result.
+
 Before any E2E edit, read all ten [design rules](../../../docs/guidelines/e2e-development.md#before-editing-e2e-tests).
 Then read the [four responsibilities](../../../docs/architecture/e2e.md).
 Before designing a case, open the matching row in the [samples](../../../e2e/samples/README.md)

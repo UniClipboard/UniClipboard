@@ -1,0 +1,33 @@
+name: Full Go race audit
+
+on:
+  schedule:
+    - cron: '23 18 * * *'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  full:
+    name: Independent root race
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: bash tools/ci/install-cjk-fonts.sh
+      - name: Discover all eligible packages independently and verify their receipts
+        run: python3 -B tools/ci/pr_audit.py "$RUNNER_TEMP/receipt.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr-receipt-audit-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/receipt.json
+          if-no-files-found: error
+          retention-days: 14

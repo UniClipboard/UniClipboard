@@ -13,7 +13,7 @@ description: unic 全部子命令、别名、参数、JSON 输出与退出码。
 
 | 需求 | 含义 |
 |---|---|
-| `local` | 从不连接服务 |
+| `local` | 不启动临时服务。部分命令可以查询已运行的服务。 |
 | `service` | 复用正在运行的 `unicd`，没有则临时启动 |
 | `service+clipboard` | 同上，并需要桌面版提供的剪贴板适配器 |
 | `offline` | 需要目标数据目录没有正在运行的服务 |
@@ -21,6 +21,34 @@ description: unic 全部子命令、别名、参数、JSON 输出与退出码。
 - **`--json`**：凡是带 `--json` 的命令都输出 JSON。出错时，若命令行里包含 `--json`，错误会以 `{"error": "...", "reason": "..."}` 的形式写到 stderr。
 - **`ref`**：历史条目引用，可以是条目 ID，或 `@N`（第 N 新，`@1` 为最新）。
 - 终端中的样式与进度输出在 stderr；重定向输出、设置 `NO_COLOR` 或 `TERM=dumb` 时为纯文本。
+
+## Shell 补全
+
+使用常用的入口生成脚本。下面以 `uniclip` 为例。使用 `unic` 时，请把示例中的 `uniclip` 全部换成 `unic`。帮助、版本和补全均可离线使用。生成脚本和查询候选项时不会读取用户配置，也不会连接服务。生成成功时，标准输出只包含脚本。
+
+每组命令的第一行仅对当前会话生效。其余行用于持久安装，只需执行一次。Bash 需要先加载 bash-completion。Zsh 需要先运行 `autoload -Uz compinit && compinit`。
+
+```bash
+source <(uniclip completion bash)
+echo 'source <(uniclip completion bash)' >> ~/.bashrc
+```
+
+```zsh
+source <(uniclip completion zsh)
+echo 'source <(uniclip completion zsh)' >> ~/.zshrc
+```
+
+```fish
+uniclip completion fish | source
+mkdir -p ~/.config/fish/completions
+uniclip completion fish > ~/.config/fish/completions/uniclip.fish
+```
+
+```powershell
+uniclip completion powershell | Out-String | Invoke-Expression
+New-Item -ItemType Directory -Force -Path (Split-Path $PROFILE) | Out-Null
+Add-Content -Path $PROFILE -Value 'uniclip completion powershell | Out-String | Invoke-Expression'
+```
 
 ## 退出码
 

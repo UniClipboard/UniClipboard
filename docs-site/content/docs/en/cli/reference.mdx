@@ -13,7 +13,7 @@ This page is compiled from the command table in the `unic` source. Run `unic hel
 
 | Requirement | Meaning |
 |---|---|
-| `local` | Never connects to the service |
+| `local` | Never starts a temporary service. Some commands can query an existing service. |
 | `service` | Reuses a running `unicd`, or starts one temporarily |
 | `service+clipboard` | Same as above, and requires the clipboard adapter provided by Desktop |
 | `offline` | Requires no running service for the target data directory |
@@ -21,6 +21,34 @@ This page is compiled from the command table in the `unic` source. Run `unic hel
 - **`--json`**: commands supporting `--json` output JSON. On error, if `--json` is present on the command line, the error is written to stderr as `{"error": "...", "reason": "..."}`.
 - **`ref`**: a history item reference, either an item ID or `@N` (Nth newest, `@1` is the latest).
 - Styled output and progress in a terminal go to stderr; when output is redirected, or `NO_COLOR` or `TERM=dumb` is set, plain text is used.
+
+## Shell completion
+
+Generate the script with the name you use. Replace every `uniclip` below with `unic` for the shorter name. Help, version and completion work offline. Script generation and candidate queries read no user configuration and contact no service. Successful generation writes only the script to stdout.
+
+The first line in each block loads completion for the current session. Run the remaining lines once to persist it. Load bash-completion first in Bash. In Zsh run `autoload -Uz compinit && compinit` before loading the script.
+
+```bash
+source <(uniclip completion bash)
+echo 'source <(uniclip completion bash)' >> ~/.bashrc
+```
+
+```zsh
+source <(uniclip completion zsh)
+echo 'source <(uniclip completion zsh)' >> ~/.zshrc
+```
+
+```fish
+uniclip completion fish | source
+mkdir -p ~/.config/fish/completions
+uniclip completion fish > ~/.config/fish/completions/uniclip.fish
+```
+
+```powershell
+uniclip completion powershell | Out-String | Invoke-Expression
+New-Item -ItemType Directory -Force -Path (Split-Path $PROFILE) | Out-Null
+Add-Content -Path $PROFILE -Value 'uniclip completion powershell | Out-String | Invoke-Expression'
+```
 
 ## Exit Codes
 

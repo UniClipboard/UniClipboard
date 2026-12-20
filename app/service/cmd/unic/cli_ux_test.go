@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"strings"
 	"testing"
 )
@@ -52,7 +51,7 @@ func TestExtractGlobalFlags(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cmd, profile, js, err := extractGlobalFlags(tc.args)
+			cmd, profile, js, err := parseGlobals(newTree("unic").root.PersistentFlags(), tc.args)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("expected error, got cmd=%v profile=%q", cmd, profile)
@@ -105,27 +104,12 @@ func TestClassifyNewCommandsAndHelp(t *testing.T) {
 		{"device", []string{"add", "--help"}, "device add", reqLocal},
 		{"daemon", []string{"start", "-h"}, "daemon start", reqLocal},
 	} {
-		l, _, err := classify(tc.cmd, tc.args)
+		l, _, err := newTree("unic").resolve(tc.cmd, tc.args)
 		if err != nil {
 			t.Fatalf("classify(%q, %v) failed: %v", tc.cmd, tc.args, err)
 		}
 		if l.Name != tc.leaf || l.Requirement != tc.req {
 			t.Fatalf("classify(%q, %v) = (%q, %q), want (%q, %q)", tc.cmd, tc.args, l.Name, l.Requirement, tc.leaf, tc.req)
 		}
-	}
-}
-
-func TestCompletionScripts(t *testing.T) {
-	for _, sh := range []string{"bash", "zsh", "fish"} {
-		var buf bytes.Buffer
-		if err := runCompletion([]string{sh}, &buf); err != nil {
-			t.Fatalf("completion %s failed: %v", sh, err)
-		}
-		if !strings.Contains(buf.String(), "daemon") || !strings.Contains(buf.String(), "profile") {
-			t.Fatalf("completion %s missing expected commands", sh)
-		}
-	}
-	if err := runCompletion([]string{"tcsh"}, &bytes.Buffer{}); err == nil {
-		t.Fatal("unsupported shell should fail")
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+
+	flag "github.com/spf13/pflag"
 
 	engineapi "github.com/uniclipboard/unic/engine/api"
 
@@ -61,10 +62,9 @@ func historyCmd(ctx context.Context, c *api.Client, args []string, io historyIO)
 	case "list", "ls":
 		return h.list(ctx, rest)
 	case "send":
-		fs := flags("send", io)
-		to := fs.String("to", "all", "target device or all")
-		request := fs.String("request-id", "", "idempotency key")
-		asJSON := fs.Bool("json", globalJSON, "print submission result")
+		fs := flag.NewFlagSet("history send", flag.ContinueOnError)
+
+		to, request, asJSON := historySendFlags(fs)
 		pos, err := parse(fs, rest)
 		if err != nil {
 			return usageError(err.Error())
@@ -113,8 +113,9 @@ func historyCmd(ctx context.Context, c *api.Client, args []string, io historyIO)
 		}
 		return sendIncomplete(outcome, *request)
 	case "export":
-		fs := flags("export", io)
-		output := fs.String("output", "", "output directory")
+		fs := flag.NewFlagSet("history export", flag.ContinueOnError)
+
+		output := historyExportFlags(fs)
 		pos, e := parse(fs, rest)
 		if e != nil {
 			return e
@@ -134,9 +135,9 @@ func historyCmd(ctx context.Context, c *api.Client, args []string, io historyIO)
 	case "show":
 		return h.show(ctx, rest)
 	case "use":
-		fs := flags("use", io)
-		request := fs.String("request-id", "", "idempotency key (30 minute window)")
-		asJSON := fs.Bool("json", globalJSON, "print local and network results separately")
+		fs := flag.NewFlagSet("history use", flag.ContinueOnError)
+
+		request, asJSON := historyUseFlags(fs)
 		pos, err := parse(fs, rest)
 		if err != nil {
 			return usageError(err.Error())
@@ -188,27 +189,6 @@ type hist struct {
 	io historyIO
 }
 
-func flags(name string, io historyIO) *flag.FlagSet {
-	fs := flag.NewFlagSet("history "+name, flag.ContinueOnError)
-	fs.SetOutput(io.err)
-	return fs
-}
-
-// parse lets flags come before or after the positional arguments.
-func parse(fs *flag.FlagSet, args []string) ([]string, error) {
-	var pos []string
-	for {
-		if err := fs.Parse(args); err != nil {
-			return nil, err
-		}
-		if fs.NArg() == 0 {
-			return pos, nil
-		}
-		pos = append(pos, fs.Arg(0))
-		args = fs.Args()[1:]
-	}
-}
-
 const maxPage = 200
 
 // resolve turns an id or @N into the entry.
@@ -241,13 +221,9 @@ func split(s string) []string {
 }
 
 func (h *hist) list(ctx context.Context, args []string) error {
-	fs := flags("list", h.io)
-	kinds := fs.String("type", "", "text,image,files")
-	origins := fs.String("origin", "", "origins, comma separated")
-	tag := fs.String("tag", "", "only entries with this tag")
-	limit := fs.Int("limit", 20, "how many entries")
-	fs.IntVar(limit, "n", 20, "how many entries")
-	asJSON := fs.Bool("json", globalJSON, "print JSON")
+	fs := flag.NewFlagSet("history list", flag.ContinueOnError)
+
+	kinds, origins, tag, limit, asJSON := historyListFlags(fs)
 	pos, err := parse(fs, args)
 	if err != nil {
 		return usageError(err.Error())
@@ -315,9 +291,9 @@ func size(n int64) string {
 }
 
 func (h *hist) show(ctx context.Context, args []string) error {
-	fs := flags("show", h.io)
-	part := fs.Int("part", -1, "part index")
-	asJSON := fs.Bool("json", globalJSON, "print the entry's details")
+	fs := flag.NewFlagSet("history show", flag.ContinueOnError)
+
+	part, asJSON := historyShowFlags(fs)
 	pos, err := parse(fs, args)
 	if err != nil {
 		return usageError(err.Error())
@@ -366,9 +342,9 @@ func firstNonEmpty(a, b string) string {
 }
 
 func (h *hist) delete(ctx context.Context, args []string) error {
-	fs := flags("delete", h.io)
-	yes := fs.Bool("y", false, "do not ask")
-	fs.BoolVar(yes, "yes", false, "do not ask")
+	fs := flag.NewFlagSet("history delete", flag.ContinueOnError)
+
+	yes := historyDeleteFlags(fs)
 	refs, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -407,10 +383,9 @@ func (h *hist) delete(ctx context.Context, args []string) error {
 }
 
 func (h *hist) tag(ctx context.Context, args []string) error {
-	fs := flags("tag", h.io)
-	add := fs.String("add", "", "tags to add")
-	rm := fs.String("remove", "", "tags to remove")
-	set := fs.String("set", "", "replace all tags")
+	fs := flag.NewFlagSet("history tag", flag.ContinueOnError)
+
+	add, rm, set := historyTagFlags(fs)
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -502,9 +477,9 @@ func parseDuration(s string) (time.Duration, error) {
 }
 
 func (h *hist) action(ctx context.Context, args []string) error {
-	fs := flags("action", h.io)
-	apply := fs.Bool("apply", false, "apply the committed result to the system clipboard")
-	request := fs.String("request-id", "", "idempotency key")
+	fs := flag.NewFlagSet("history action", flag.ContinueOnError)
+
+	apply, request := historyActionFlags(fs)
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -549,4 +524,57 @@ func (h *hist) action(ctx context.Context, args []string) error {
 		return out.ApplyError
 	}
 	return sendIncomplete(outcome, *request)
+}
+
+func historySendFlags(fs *flag.FlagSet) (*string, *string, *bool) {
+	to := fs.String("to", "all", "target device or all")
+	request := fs.String("request-id", "", "idempotency key")
+	asJSON := fs.Bool("json", globalJSON, "print submission result")
+	return to, request, asJSON
+}
+
+func historyExportFlags(fs *flag.FlagSet) *string {
+	output := fs.String("output", "", "output directory")
+	return output
+}
+
+func historyUseFlags(fs *flag.FlagSet) (*string, *bool) {
+	request := fs.String("request-id", "", "idempotency key (30 minute window)")
+	asJSON := fs.Bool("json", globalJSON, "print local and network results separately")
+	return request, asJSON
+}
+
+func historyListFlags(fs *flag.FlagSet) (*string, *string, *string, *int, *bool) {
+	kinds := fs.String("type", "", "text,image,files")
+	origins := fs.String("origin", "", "origins, comma separated")
+	tag := fs.String("tag", "", "only entries with this tag")
+	limit := fs.Int("limit", 20, "how many entries")
+	fs.IntVar(limit, "n", 20, "how many entries")
+	asJSON := fs.Bool("json", globalJSON, "print JSON")
+	return kinds, origins, tag, limit, asJSON
+}
+
+func historyShowFlags(fs *flag.FlagSet) (*int, *bool) {
+	part := fs.Int("part", -1, "part index")
+	asJSON := fs.Bool("json", globalJSON, "print the entry's details")
+	return part, asJSON
+}
+
+func historyDeleteFlags(fs *flag.FlagSet) *bool {
+	yes := fs.Bool("y", false, "do not ask")
+	fs.BoolVar(yes, "yes", false, "do not ask")
+	return yes
+}
+
+func historyTagFlags(fs *flag.FlagSet) (*string, *string, *string) {
+	add := fs.String("add", "", "tags to add")
+	rm := fs.String("remove", "", "tags to remove")
+	set := fs.String("set", "", "replace all tags")
+	return add, rm, set
+}
+
+func historyActionFlags(fs *flag.FlagSet) (*bool, *string) {
+	apply := fs.Bool("apply", false, "apply the committed result to the system clipboard")
+	request := fs.String("request-id", "", "idempotency key")
+	return apply, request
 }

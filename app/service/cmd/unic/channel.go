@@ -15,25 +15,13 @@ import (
 )
 
 func runChannelPair(ctx context.Context, c *api.Client, args []string) error {
-	var resume bool
-	asJSON := globalJSON
-	var pos []string
-	for _, a := range args {
-		switch a {
-		case "--resume":
-			resume = true
-		case "--json":
-			asJSON = true
-		default:
-			if strings.HasPrefix(a, "-") {
-				return usageError("usage: unic channel pair <instance> [--resume] [--json]")
-			}
-			pos = append(pos, a)
-		}
-	}
-	if len(pos) != 1 {
+	fs, err := strictOptions("channel pair", args)
+	if err != nil || fs.NArg() != 1 {
 		return usageError("usage: unic channel pair <instance> [--resume] [--json]")
 	}
+	resume, _ := fs.GetBool("resume")
+	asJSON, _ := fs.GetBool("json")
+	pos := fs.Args()
 	req := api.ChannelPairRequest{BackendID: pos[0], Resume: resume}
 	if !req.Resume {
 		fd := int(os.Stdin.Fd())

@@ -10,10 +10,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/signal"
 	"strings"
+
+	"github.com/spf13/pflag"
 
 	"github.com/uniclipboard/unic/internal/climigration"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -33,46 +36,44 @@ var globalJSON bool
 
 func main() { os.Exit(run(os.Args[1:])) }
 
-// extractGlobalFlags strips global --profile/-p (anywhere before "--") and
-// leading global --json flags before command classification.
-func extractGlobalFlags(args []string) (cmdArgs []string, profile string, leadingJSON bool, err error) {
-	seenCmd := false
+func bindGlobals(fs *pflag.FlagSet) {
+	fs.StringP("profile", "p", "", "use a named profile")
+	fs.Bool("json", false, "output JSON where supported")
+}
+
+// Profile is global anywhere before --. JSON after the first command word
+// belongs to the local parser, including its existing error behavior.
+func parseGlobals(fs *pflag.FlagSet, args []string) (rest []string, profile string, jsonMode bool, err error) {
 	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if arg == "--" {
-			cmdArgs = append(cmdArgs, args[i:]...)
+		a := args[i]
+		if a == "--" {
+			rest = append(rest, args[i:]...)
 			break
 		}
-		if arg == "-p" || arg == "--profile" {
-			if i+1 >= len(args) || args[i+1] == "" {
-				return nil, "", false, usageError("flag needs an argument: " + arg)
+		name, value, inline := strings.Cut(a, "=")
+		switch {
+		case name == "-p" || name == "--profile":
+			if !inline && i+1 < len(args) {
+				i++
+				value = args[i]
 			}
-			i++
-			profile = args[i]
-			continue
-		}
-		if strings.HasPrefix(arg, "--profile=") {
-			profile = strings.TrimPrefix(arg, "--profile=")
-			if profile == "" {
-				return nil, "", false, usageError("flag needs an argument: --profile")
+			if value == "" {
+				return nil, "", false, usageError("flag needs an argument: " + name)
 			}
-			continue
-		}
-		if strings.HasPrefix(arg, "-p=") {
-			profile = strings.TrimPrefix(arg, "-p=")
-			if profile == "" {
-				return nil, "", false, usageError("flag needs an argument: -p")
+			if err := fs.Set("profile", value); err != nil {
+				return nil, "", false, err
 			}
-			continue
+		case len(rest) == 0 && (name == "--json" || name == "-json") && (!inline || value == "true"):
+			if err := fs.Set("json", "true"); err != nil {
+				return nil, "", false, err
+			}
+		default:
+			rest = append(rest, a)
 		}
-		if !seenCmd && (arg == "--json" || arg == "-json" || arg == "--json=true" || arg == "-json=true") {
-			leadingJSON = true
-			continue
-		}
-		seenCmd = true
-		cmdArgs = append(cmdArgs, arg)
 	}
-	return cmdArgs, profile, leadingJSON, nil
+	profile, _ = fs.GetString("profile")
+	jsonMode, _ = fs.GetBool("json")
+	return rest, profile, jsonMode, nil
 }
 
 func run(args []string) int {
@@ -89,7 +90,23 @@ func run(args []string) int {
 		return 2
 	}
 
-	cmdArgs, profile, leadingJSON, err := extractGlobalFlags(args)
+	if args[0] == "__complete" || args[0] == "__completeNoDesc" {
+		for _, word := range args[1:] {
+			if word == "dev" || strings.HasPrefix(word, "__complete") {
+				fmt.Println(":4")
+				return 0
+			}
+		}
+		root := newTree(entryName()).root
+		root.SetErr(io.Discard)
+		root.SetArgs(args)
+		if err := root.Execute(); err != nil {
+			return report(args, err)
+		}
+		return 0
+	}
+	tree := newTree(entryName())
+	cmdArgs, profile, leadingJSON, err := parseGlobals(tree.root.PersistentFlags(), args)
 	if err != nil {
 		return report(args, err)
 	}
@@ -108,30 +125,10 @@ func run(args []string) int {
 		return 2
 	}
 
-	cmd, rest := cmdArgs[0], cmdArgs[1:]
-	l, left, err := classify(cmd, rest)
-	if err != nil {
-		return report(args, err)
-	}
+	return tree.execute(args, cmdArgs)
+}
 
-	// Per-command -h/--help always prints locally without init checks or daemon acquisition.
-	if l.Name != "help" && wantsHelp(left) {
-		if text, ok := helpForCommand(l.Name); ok {
-			fmt.Print(text)
-			return 0
-		}
-	}
-
-	if l.Name == "init" {
-		return runInit(left, os.Stdin, os.Stdout, os.Stderr, globalJSON)
-	}
-	if l.Name == "migrate" {
-		if globalJSON && !jsonRequested(rest) {
-			rest = append(append([]string{}, rest...), "--json")
-		}
-		return runMigration(rest, os.Stdin, os.Stdout, os.Stderr)
-	}
-
+func runBusiness(args []string, l leaf, left []string, run handler) int {
 	if requiresInitialization(l.Name) {
 		dir, err := paths.CanonicalDir()
 		if err != nil {
@@ -164,7 +161,7 @@ func run(args []string) int {
 		current = newSession(dir, socket)
 		c = current.client
 	}
-	err = dispatch(ctx, c, l, rest, left)
+	err := run(ctx, c, left)
 	code := 0
 	if err != nil {
 		code = report(args, err)
@@ -194,73 +191,27 @@ func requiresInitialization(leafName string) bool {
 	return true
 }
 
-// dispatch runs a classified leaf. args is everything after the first word; left is what follows the leaf's own words.
-func dispatch(ctx context.Context, c *api.Client, l leaf, args, left []string) error {
-	switch {
-	case l.Name == "help":
-		if len(left) == 1 && left[0] == "--json" {
-			return writeCatalog(os.Stdout)
+func showHelp(left []string) error {
+	if len(left) == 1 && left[0] == "--json" {
+		return writeCatalog(os.Stdout)
+	}
+	if len(left) == 1 && left[0] == "exit-codes" {
+		fmt.Print(helpExitCodesText)
+		return nil
+	}
+	if len(left) >= 1 {
+		topic := strings.Join(left, " ")
+		if to, ok := firstWord[topic]; ok {
+			topic = to
 		}
-		if len(left) == 1 && left[0] == "exit-codes" {
-			fmt.Print(helpExitCodesText)
+		if text, ok := helpForCommand(topic); ok {
+			fmt.Print(text)
 			return nil
 		}
-		if len(left) >= 1 {
-			topic := strings.Join(left, " ")
-			if to, ok := firstWord[topic]; ok {
-				topic = to
-			}
-			if text, ok := helpForCommand(topic); ok {
-				fmt.Print(text)
-				return nil
-			}
-			return usageError(fmt.Sprintf("unknown help topic %q (try `unic help`)", topic))
-		}
-		fmt.Print(usageText())
-		return nil
-	case l.Name == "dev help":
-		fmt.Print(devUsage)
-		return nil
-	case l.Name == "device help":
-		fmt.Print(deviceUsage)
-		return nil
-	case l.Name == "channel help":
-		fmt.Print(channelUsage)
-		return nil
-	case l.Name == "daemon help":
-		fmt.Print(daemonUsage)
-		return nil
-	case l.Name == "service help":
-		fmt.Print(autostartUsage)
-		return nil
-	case l.Name == "profile help":
-		fmt.Print(profileUsage)
-		return nil
-	case l.Name == "cloud help":
-		fmt.Print(cloudUsage)
-		return nil
-	case strings.HasPrefix(l.Name, "cloud "):
-		return runCloudCmd(ctx, strings.TrimPrefix(l.Name, "cloud "), left, globalJSON)
-	case strings.HasPrefix(l.Name, "daemon "):
-		return runDaemonCmd(ctx, strings.TrimPrefix(l.Name, "daemon "), left, globalJSON)
-	case strings.HasPrefix(l.Name, "service "):
-		return runAutostart(ctx, strings.TrimPrefix(l.Name, "service "), left, globalJSON)
-	case l.Name == "profile":
-		return runProfileCmd(ctx, "list", left, globalJSON)
-	case strings.HasPrefix(l.Name, "profile "):
-		return runProfileCmd(ctx, strings.TrimPrefix(l.Name, "profile "), left, globalJSON)
-	case l.Name == "doctor":
-		return runDoctor(ctx, left, globalJSON)
-	case l.Name == "completion":
-		return runCompletionStdout(left)
-	case l.Name == "plugin":
-		return runPlugin(ctx, args)
-	case strings.HasPrefix(l.Name, "plugin settings "):
-		return runPluginSettings(ctx, c, l.Name, left)
-	case strings.HasPrefix(l.Name, "history "):
-		return runHistory(ctx, c, args)
+		return usageError(fmt.Sprintf("unknown help topic %q (try `unic help`)", topic))
 	}
-	return runCLI(ctx, c, l, left)
+	fmt.Print(usageText())
+	return nil
 }
 
 func report(args []string, err error) int {

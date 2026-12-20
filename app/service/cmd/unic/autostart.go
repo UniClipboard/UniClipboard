@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"time"
+
+	flag "github.com/spf13/pflag"
 
 	"github.com/uniclipboard/unic/internal/climigration"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -32,8 +33,9 @@ the installation. Disable removes the login entry and keeps your profile data.
 
 func runAutostart(ctx context.Context, action string, args []string, asJSONDefault bool) error {
 	fs := flag.NewFlagSet("service "+action, flag.ContinueOnError)
+
 	fs.SetOutput(io.Discard)
-	asJSON := fs.Bool("json", asJSONDefault, "output JSON")
+	asJSON := jsonFlag(fs, asJSONDefault)
 	if pos, err := parse(fs, args); err != nil || len(pos) != 0 {
 		return usageError(autostartUsage)
 	}

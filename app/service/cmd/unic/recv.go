@@ -6,14 +6,16 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	flag "github.com/spf13/pflag"
 
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -101,15 +103,10 @@ func isRecvWaitInvocation(args []string) bool {
 
 func runReceiveTransfer(ctx context.Context, c *api.Client, args []string) error {
 	fs := flag.NewFlagSet("recv", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	asJSON := fs.Bool("json", globalJSON, "output JSON")
-	var outTarget string
-	fs.StringVar(&outTarget, "out", "", "save received files/images to DIR or stream to stdout (-)")
-	fs.StringVar(&outTarget, "o", "", "save received files/images to DIR or stream to stdout (-)")
-	var copyResult bool
-	fs.BoolVar(&copyResult, "copy", false, "copy the result to the terminal clipboard via OSC 52")
-	fs.BoolVar(&copyResult, "c", false, "copy the result to the terminal clipboard via OSC 52")
+
+	asJSON, target, copyFlag := recvFlags(fs)
 	pos, err := parse(fs, args)
+	outTarget, copyResult := *target, *copyFlag
 	if err != nil {
 		return usageError(err.Error() + "\n\n" + formatUsageLine(recvUsage))
 	}
@@ -220,19 +217,17 @@ func hasNonTextItems(items []api.ReceivedItem) bool {
 	return false
 }
 
+var receiveKinds = []string{"text", "image", "file", "files"}
+
 func parseRecvType(raw string) (string, error) {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "":
-		return "", nil
-	case "text":
-		return "text", nil
-	case "image":
-		return "image", nil
-	case "file", "files":
-		return "file", nil
-	default:
-		return "", usageError(fmt.Sprintf("invalid --type %q (choose text, image, or file)", raw))
+	value := strings.ToLower(strings.TrimSpace(raw))
+	if value == "files" {
+		value = "file"
 	}
+	if value == "" || slices.Contains(receiveKinds, value) {
+		return value, nil
+	}
+	return "", usageError(fmt.Sprintf("invalid --type %q (choose text, image, or file)", raw))
 }
 
 func matchesRecvType(itemKind, wantType string) bool {
@@ -271,20 +266,8 @@ func parseWaitTimeout(raw string) (time.Duration, error) {
 
 func runReceiveWait(ctx context.Context, c *api.Client, args []string) error {
 	fs := flag.NewFlagSet("recv --wait", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	var waitFlag bool
-	fs.BoolVar(&waitFlag, "wait", true, "wait for next incoming synced item")
-	fs.BoolVar(&waitFlag, "w", true, "wait for next incoming synced item")
-	kindRaw := fs.String("type", "", "filter by content type: text, image, or file")
-	fromRef := fs.String("from", "", "filter by source paired device ID or name")
-	var outTarget string
-	fs.StringVar(&outTarget, "out", "", "output directory for files/images, or '-' for stdout (defaults to current directory)")
-	fs.StringVar(&outTarget, "o", "", "output directory for files/images, or '-' for stdout (defaults to current directory)")
-	var copyResult bool
-	fs.BoolVar(&copyResult, "copy", false, "copy the result to the terminal clipboard via OSC 52")
-	fs.BoolVar(&copyResult, "c", false, "copy the result to the terminal clipboard via OSC 52")
-	timeoutRaw := fs.String("timeout", "", "maximum time to wait (e.g. 30s, 2m)")
-	asJSON := fs.Bool("json", globalJSON, "output JSON")
+
+	opts := recvWaitFlags(fs)
 
 	pos, err := parse(fs, args)
 	if err != nil || len(pos) != 0 {
@@ -293,27 +276,27 @@ func runReceiveWait(ctx context.Context, c *api.Client, args []string) error {
 		}
 		return usageError("unic recv --wait does not accept positional arguments\n\n" + formatUsageLine(recvUsage))
 	}
-	wantType, err := parseRecvType(*kindRaw)
+	wantType, err := parseRecvType(*opts.kindRaw)
 	if err != nil {
 		return err
 	}
-	waitTimeout, err := parseWaitTimeout(*timeoutRaw)
+	waitTimeout, err := parseWaitTimeout(*opts.timeoutRaw)
 	if err != nil {
 		return err
 	}
-	if *asJSON && outTarget == "-" {
+	if *opts.asJSON && (*opts.outTarget) == "-" {
 		return usageError("--json cannot be combined with --out -")
 	}
-	if copyResult && outTarget == "-" && (wantType == "file" || wantType == "image") {
+	if (*opts.copyResult) && (*opts.outTarget) == "-" && (wantType == "file" || wantType == "image") {
 		return usageError("--copy cannot be combined with --out - for image or file content because no file path is produced")
 	}
-	if copyResult && !term.IsTerminal(int(os.Stderr.Fd())) {
+	if (*opts.copyResult) && !term.IsTerminal(int(os.Stderr.Fd())) {
 		return errors.New("cannot copy because stderr is not connected to a terminal")
 	}
 
 	var outDir string
-	if outTarget != "-" {
-		dir := outTarget
+	if (*opts.outTarget) != "-" {
+		dir := (*opts.outTarget)
 		if dir == "" {
 			dir, err = os.Getwd()
 			if err != nil {
@@ -330,8 +313,8 @@ func runReceiveWait(ctx context.Context, c *api.Client, args []string) error {
 	}
 
 	var fromID string
-	if *fromRef != "" {
-		fromID, err = resolveDevice(ctx, c, *fromRef)
+	if *opts.fromRef != "" {
+		fromID, err = resolveDevice(ctx, c, *opts.fromRef)
 		if err != nil {
 			return err
 		}
@@ -363,9 +346,9 @@ func runReceiveWait(ctx context.Context, c *api.Client, args []string) error {
 	if wantType != "" {
 		waitLabel = fmt.Sprintf("Waiting for incoming %s (Ctrl-C to stop)...", wantType)
 	}
-	prog := newProgressLine(errTTY && !*asJSON, waitLabel)
+	prog := newProgressLine(errTTY && !*opts.asJSON, waitLabel)
 	defer prog.Clear()
-	if !*asJSON && !errTTY {
+	if !*opts.asJSON && !errTTY {
 		fmt.Fprintln(os.Stderr, waitLabel)
 	}
 
@@ -378,7 +361,7 @@ func runReceiveWait(ctx context.Context, c *api.Client, args []string) error {
 		case <-wctx.Done():
 			prog.Clear()
 			if ctx.Err() != nil {
-				if !*asJSON {
+				if !*opts.asJSON {
 					fmt.Fprintln(os.Stderr, "Stopped")
 				}
 				return nil
@@ -388,7 +371,7 @@ func runReceiveWait(ctx context.Context, c *api.Client, args []string) error {
 		case err := <-evErrCh:
 			prog.Clear()
 			if ctx.Err() != nil {
-				if !*asJSON {
+				if !*opts.asJSON {
 					fmt.Fprintln(os.Stderr, "Stopped")
 				}
 				return nil
@@ -430,7 +413,7 @@ func runReceiveWait(ctx context.Context, c *api.Client, args []string) error {
 				}
 				prog.Clear()
 				stopEv()
-				return materializeReceivedItem(ctx, c, item, outTarget, outDir, copyResult, *asJSON)
+				return materializeReceivedItem(ctx, c, item, (*opts.outTarget), outDir, (*opts.copyResult), *opts.asJSON)
 			}
 		}
 	}
@@ -616,4 +599,42 @@ func runReceived(ctx context.Context, c *api.Client, args []string) error {
 		return c.DismissReceived(ctx, args[1])
 	}
 	return usageError("usage: unic recv list|show|dismiss")
+}
+
+func recvFlags(fs *flag.FlagSet) (*bool, *string, *bool) {
+	asJSON := fs.Bool("json", globalJSON, "output JSON")
+	var outTarget string
+	fs.StringVar(&outTarget, "out", "", "save received files/images to DIR or stream to stdout (-)")
+	fs.StringVar(&outTarget, "o", "", "save received files/images to DIR or stream to stdout (-)")
+	var copyResult bool
+	fs.BoolVar(&copyResult, "copy", false, "copy the result to the terminal clipboard via OSC 52")
+	fs.BoolVar(&copyResult, "c", false, "copy the result to the terminal clipboard via OSC 52")
+	return asJSON, &outTarget, &copyResult
+}
+
+type recvWaitOptions struct {
+	waitFlag   *bool
+	kindRaw    *string
+	fromRef    *string
+	outTarget  *string
+	copyResult *bool
+	timeoutRaw *string
+	asJSON     *bool
+}
+
+func recvWaitFlags(fs *flag.FlagSet) recvWaitOptions {
+	var waitFlag bool
+	fs.BoolVar(&waitFlag, "wait", true, "wait for next incoming synced item")
+	fs.BoolVar(&waitFlag, "w", true, "wait for next incoming synced item")
+	kindRaw := fs.String("type", "", "filter by content type: text, image, or file")
+	fromRef := fs.String("from", "", "filter by source paired device ID or name")
+	var outTarget string
+	fs.StringVar(&outTarget, "out", "", "output directory for files/images, or '-' for stdout (defaults to current directory)")
+	fs.StringVar(&outTarget, "o", "", "output directory for files/images, or '-' for stdout (defaults to current directory)")
+	var copyResult bool
+	fs.BoolVar(&copyResult, "copy", false, "copy the result to the terminal clipboard via OSC 52")
+	fs.BoolVar(&copyResult, "c", false, "copy the result to the terminal clipboard via OSC 52")
+	timeoutRaw := fs.String("timeout", "", "maximum time to wait (e.g. 30s, 2m)")
+	asJSON := fs.Bool("json", globalJSON, "output JSON")
+	return recvWaitOptions{&waitFlag, kindRaw, fromRef, &outTarget, &copyResult, timeoutRaw, asJSON}
 }

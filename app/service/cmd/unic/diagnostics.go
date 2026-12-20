@@ -3,9 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"flag"
 	"fmt"
-	"io"
+
+	flag "github.com/spf13/pflag"
+
 	"os"
 	"time"
 
@@ -27,10 +28,9 @@ func runLogLevels(ctx context.Context, c *api.Client, args []string) error {
 	}
 	level := args[0]
 	fs := flag.NewFlagSet("logs level", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	target := fs.String("target", "local", "")
-	duration := fs.Duration("for", 15*time.Minute, "")
-	if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
+
+	target, duration := logsLevelFlags(fs)
+	if err := fs.Parse(normalizeOptions(fs, args[1:])); err != nil || fs.NArg() != 0 {
 		return fmt.Errorf("invalid log level arguments")
 	}
 	if *target != "local" && *target != "remote" {
@@ -61,4 +61,10 @@ func runLogLevels(ctx context.Context, c *api.Client, args []string) error {
 		return holdOverride(ctx, c, *target, state)
 	}
 	return nil
+}
+
+func logsLevelFlags(fs *flag.FlagSet) (*string, *time.Duration) {
+	target := fs.String("target", "local", "")
+	duration := fs.Duration("for", 15*time.Minute, "")
+	return target, duration
 }

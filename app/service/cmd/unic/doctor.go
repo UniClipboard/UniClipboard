@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"runtime"
 	"time"
+
+	flag "github.com/spf13/pflag"
 
 	"github.com/uniclipboard/unic/internal/climigration"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -52,8 +53,9 @@ func runDoctor(ctx context.Context, args []string, asJSONDefault bool) error {
 		return nil
 	}
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
+
 	fs.SetOutput(io.Discard)
-	asJSON := fs.Bool("json", asJSONDefault, "output JSON")
+	asJSON := jsonFlag(fs, asJSONDefault)
 	pos, err := parse(fs, args)
 	if err != nil || len(pos) != 0 {
 		return usageError("usage: unic doctor [--json]")

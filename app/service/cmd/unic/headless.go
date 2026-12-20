@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	flag "github.com/spf13/pflag"
 
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -265,18 +266,8 @@ func classifySendSnapshot(pos []string, forceFile, forceText bool, pngPath strin
 
 func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 	fs := flag.NewFlagSet("send", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	request := fs.String("request-id", "", "idempotency key")
-	var files bool
-	fs.BoolVar(&files, "f", false, "submit files")
-	fs.BoolVar(&files, "file", false, "submit files")
-	forceText := fs.Bool("text", false, "force positional input to be sent as text")
-	png := fs.String("png", "", "submit a PNG representation")
-	resend := fs.String("resend", "", "re-send an existing history entry by ID or @N")
-	asJSON := fs.Bool("json", globalJSON, "print commit and network result")
-	var toTargets stringSliceFlag
-	fs.Var(&toTargets, "to", "all, or paired device ID/name (repeatable); omit for temporary transfer")
-	connectTimeoutRaw := fs.String("connect-timeout", "", "wait up to DURATION for target devices before dispatch (e.g. 15s, 0 to skip)")
+
+	opts := sendFlags(fs)
 
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -292,59 +283,59 @@ func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 	})
 	var connectTimeout time.Duration
 	if hasConnectTimeout {
-		connectTimeout, err = parseConnectTimeout(*connectTimeoutRaw)
+		connectTimeout, err = parseConnectTimeout(*opts.connectTimeoutRaw)
 		if err != nil {
 			return usageError(err.Error())
 		}
 	}
 
-	if *resend != "" {
-		if files || *forceText || *png != "" || len(pos) != 0 {
+	if *opts.resend != "" {
+		if (*opts.files) || *opts.forceText || *opts.png != "" || len(pos) != 0 {
 			return usageError("--resend cannot be combined with positional input, -f/--file, --text, or --png")
 		}
-		if len(toTargets) == 0 {
-			toTargets = stringSliceFlag{"all"}
+		if len((*opts.toTargets)) == 0 {
+			(*opts.toTargets) = stringSliceFlag{"all"}
 		}
 	}
 
 	// Check for `all` combined with specific devices.
 	sendAll := false
-	for _, t := range toTargets {
+	for _, t := range *opts.toTargets {
 		if t == "all" {
 			sendAll = true
 		}
 	}
-	if sendAll && len(toTargets) > 1 {
+	if sendAll && len((*opts.toTargets)) > 1 {
 		return usageError("--to all cannot be combined with specific devices")
 	}
 
-	if len(toTargets) == 0 && *request != "" {
+	if len((*opts.toTargets)) == 0 && *opts.request != "" {
 		return usageError("--request-id applies only with --to or --resend")
 	}
-	if len(toTargets) == 0 && hasConnectTimeout {
+	if len((*opts.toTargets)) == 0 && hasConnectTimeout {
 		return usageError("--connect-timeout applies only with --to or --resend")
 	}
-	if *request == "" {
-		*request = rand.Text()
+	if *opts.request == "" {
+		*opts.request = rand.Text()
 	}
 
 	var s clip.Snapshot
 	var hasDirectory bool
-	if *resend == "" {
-		s, hasDirectory, err = classifySendSnapshot(pos, files, *forceText, *png, os.Stdin, isTerminalFile(os.Stdin))
+	if *opts.resend == "" {
+		s, hasDirectory, err = classifySendSnapshot(pos, (*opts.files), *opts.forceText, *opts.png, os.Stdin, isTerminalFile(os.Stdin))
 		if err != nil {
 			return err
 		}
 	}
-	if len(toTargets) == 0 && hasDirectory {
+	if len((*opts.toTargets)) == 0 && hasDirectory {
 		return fmt.Errorf("directory send requires --to all or a paired device")
 	}
-	if len(toTargets) == 0 {
-		return runTemporaryTransfer(ctx, c, s, *asJSON)
+	if len((*opts.toTargets)) == 0 {
+		return runTemporaryTransfer(ctx, c, s, *opts.asJSON)
 	}
 
 	// Print the key before the request so a caller can query an interrupted submission.
-	fmt.Fprintln(os.Stderr, "request_id="+*request)
+	fmt.Fprintln(os.Stderr, "request_id="+*opts.request)
 
 	st, err := c.Status(ctx)
 	if err != nil {
@@ -358,7 +349,7 @@ func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 	var devices []string
 	if !sendAll {
 		seen := map[string]bool{}
-		for _, ref := range toTargets {
+		for _, ref := range *opts.toTargets {
 			id, err := resolveDeviceFromPeers(st.Peers, ref)
 			if err != nil {
 				return err
@@ -372,7 +363,7 @@ func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 
 	if hasConnectTimeout {
 		if connectTimeout > 0 {
-			if err := waitForSendTargets(ctx, c, devices, connectTimeout, *asJSON); err != nil {
+			if err := waitForSendTargets(ctx, c, devices, connectTimeout, *opts.asJSON); err != nil {
 				return err
 			}
 		}
@@ -381,15 +372,15 @@ func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 	}
 
 	var input api.SubmitInput
-	if *resend != "" {
+	if *opts.resend != "" {
 		h := &hist{c: c, io: historyIO{in: os.Stdin, out: os.Stdout, err: os.Stderr}}
-		item, err := h.resolve(ctx, *resend)
+		item, err := h.resolve(ctx, *opts.resend)
 		if err != nil {
 			return err
 		}
-		input = api.SubmitInput{HistoryID: item.ID, RequestID: *request, DeviceIDs: devices, Async: true}
+		input = api.SubmitInput{HistoryID: item.ID, RequestID: *opts.request, DeviceIDs: devices, Async: true}
 	} else {
-		input = api.SubmitInput{Async: hasDirectory, RequestID: *request, Snapshot: s, DeviceIDs: devices}
+		input = api.SubmitInput{Async: hasDirectory, RequestID: *opts.request, Snapshot: s, DeviceIDs: devices}
 	}
 
 	out, err := c.Submit(ctx, input)
@@ -397,7 +388,7 @@ func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 		return err
 	}
 	if out.Phase == engineapi.SubmissionProcessing {
-		out, err = c.WaitSubmission(ctx, *request, func(stage string) {
+		out, err = c.WaitSubmission(ctx, *opts.request, func(stage string) {
 			if stage != "" {
 				fmt.Fprintln(os.Stderr, stage)
 			}
@@ -407,11 +398,11 @@ func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 		}
 	}
 	// The submission is committed once. Only this command's own operation is observed.
-	outcome, op, err := awaitSendWithProgress(ctx, c, out.OperationID, !*asJSON)
+	outcome, op, err := awaitSendWithProgress(ctx, c, out.OperationID, !*opts.asJSON)
 	if err != nil {
 		return err
 	}
-	if *asJSON {
+	if *opts.asJSON {
 		if err := json.NewEncoder(os.Stdout).Encode(submitReport{Submission: out, Send: sendReport{Outcome: outcome, Operation: op}}); err != nil {
 			return err
 		}
@@ -419,7 +410,7 @@ func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 		fmt.Printf("request_id=%s history_id=%s phase=%s sync=%s send=%s\n", out.RequestID, out.HistoryID, out.Phase, out.SyncDisposition, outcome)
 		renderSendTargets(op, peerNames)
 	}
-	return sendIncomplete(outcome, *request)
+	return sendIncomplete(outcome, *opts.request)
 }
 
 // submitReport keeps local commit and network outcome as separate fields.
@@ -489,4 +480,30 @@ func runTemporaryTransfer(ctx context.Context, c *api.Client, s clip.Snapshot, a
 		}
 		return &incompleteError{"not delivered (" + reason + ")"}
 	}
+}
+
+type sendOptions struct {
+	request           *string
+	files             *bool
+	forceText         *bool
+	png               *string
+	resend            *string
+	asJSON            *bool
+	toTargets         *stringSliceFlag
+	connectTimeoutRaw *string
+}
+
+func sendFlags(fs *flag.FlagSet) sendOptions {
+	request := fs.String("request-id", "", "idempotency key")
+	var files bool
+	fs.BoolVar(&files, "f", false, "submit files")
+	fs.BoolVar(&files, "file", false, "submit files")
+	forceText := fs.Bool("text", false, "force positional input to be sent as text")
+	png := fs.String("png", "", "submit a PNG representation")
+	resend := fs.String("resend", "", "re-send an existing history entry by ID or @N")
+	asJSON := fs.Bool("json", globalJSON, "print commit and network result")
+	var toTargets stringSliceFlag
+	fs.Var(&toTargets, "to", "all, or paired device ID/name (repeatable); omit for temporary transfer")
+	connectTimeoutRaw := fs.String("connect-timeout", "", "wait up to DURATION for target devices before dispatch (e.g. 15s, 0 to skip)")
+	return sendOptions{request, &files, forceText, png, resend, asJSON, &toTargets, connectTimeoutRaw}
 }

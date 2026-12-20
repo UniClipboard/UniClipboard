@@ -26,32 +26,13 @@ const (
 )
 
 func parsePairingArgs(args []string, usage string) (pos []string, backend string, noQR bool, err error) {
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "--backend":
-			i++
-			if i >= len(args) || args[i] == "" || backend != "" {
-				return nil, "", false, usageError(usage)
-			}
-			backend = args[i]
-		case "--no-qr":
-			noQR = true
-		default:
-			if strings.HasPrefix(args[i], "--backend=") {
-				val := strings.TrimPrefix(args[i], "--backend=")
-				if val == "" || backend != "" {
-					return nil, "", false, usageError(usage)
-				}
-				backend = val
-				continue
-			}
-			if strings.HasPrefix(args[i], "-") {
-				return nil, "", false, usageError(usage)
-			}
-			pos = append(pos, args[i])
-		}
+	fs, err := strictOptions("pair", args)
+	if err != nil {
+		return nil, "", false, usageError(usage)
 	}
-	return pos, backend, noQR, nil
+	backend, _ = fs.GetString("backend")
+	noQR, _ = fs.GetBool("no-qr")
+	return fs.Args(), backend, noQR, nil
 }
 
 func runPairCommand(ctx context.Context, c *api.Client, args []string) error {

@@ -52,6 +52,10 @@ func pluginHost() luascripts.HostVersions {
 	if err != nil || info.Retiring {
 		return luascripts.HostVersions{}
 	}
+	dir, err := paths.CanonicalDir()
+	if err != nil || info.Directory != dir {
+		return luascripts.HostVersions{}
+	}
 	return luascripts.HostVersions{Service: info.ServiceVersion, Desktop: info.DesktopVersion}
 }
 func runPlugin(ctx context.Context, args []string) error {

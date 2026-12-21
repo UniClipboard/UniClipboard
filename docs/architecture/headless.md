@@ -195,9 +195,13 @@ The marketplace uses the service installation API to activate eligible Go
 plugin updates in the current service process. The CLI install command updates
 the installation on disk for activation at service startup. A plugin with
 host requirements triggers a read of the active service identity over the
-profile socket. The CLI cannot supply a version on behalf of a missing host.
+profile socket. The reported directory must match the canonical profile
+directory. The CLI cannot supply a version on behalf of a missing host.
 The service rechecks the pinned manifest at startup and leaves incompatible
-instances configured but inactive. See [version admission](../contracts/plugin-contract.md#host-version-requirements).
+instances configured but inactive. It excludes their sync policies from Engine
+settings while preserving the on-disk configuration. Newly enabled instances
+must resolve to a valid installed implementation before a config write.
+See [version admission](../contracts/plugin-contract.md#host-version-requirements).
 
 ## On-demand service for CLI commands
 

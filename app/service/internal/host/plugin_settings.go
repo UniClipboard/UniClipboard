@@ -42,10 +42,12 @@ func (n *Node) CheckPluginEnablement(old, next config.Config) error {
 		if found == nil {
 			found, _ = luascripts.Scan(n.luaDir)
 		}
-		if s, ok := found[impl]; ok {
-			if err := n.pluginHost().Check(s.Manifest.HostRequirements); err != nil {
-				return err
-			}
+		s, err := luascripts.ResolveInstance(found, impl, id)
+		if err != nil {
+			return err
+		}
+		if err := n.pluginHost().Check(s.Manifest.HostRequirements); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -443,7 +445,7 @@ func (n *Node) managementAllowed(id string) bool {
 	n.pluginMu.Lock()
 	defer n.pluginMu.Unlock()
 	running, ok := n.runningPlugins[id]
-	return ok && len(running.Manifest.Management) > 0 && slices.Contains(n.cfg.Current().ExternalPlugins(), id)
+	return ok && len(running.Manifest.Management) > 0 && n.pluginHost().Check(running.Manifest.HostRequirements) == nil && slices.Contains(n.cfg.Current().ExternalPlugins(), id)
 }
 
 func (n *Node) ManagePlugin(ctx context.Context, in engineapi.ManagementCommand) (engineapi.ManagementSnapshot, error) {

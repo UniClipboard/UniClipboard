@@ -259,6 +259,8 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 		for _, id := range enabled {
 			s, compatible := loaded[c.PluginImplementation(id)]
 			if !compatible {
+				// Quarantined instances have no Engine backend. Keep their disk settings.
+				delete(opts.Settings.BackendPolicies, engineapi.PluginID(id))
 				continue
 			}
 			if id != s.Manifest.ID && (s.Manifest.Kind != "go" || !slices.Contains(s.Manifest.Capabilities, plugin.CapSyncBackend)) {

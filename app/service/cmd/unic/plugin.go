@@ -323,7 +323,7 @@ func pluginInstall(ctx context.Context, args []string, root, cfg string, out io.
 
 func printRunningPlugins(out io.Writer, plugins []api.PluginInfo) error {
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	if _, err := fmt.Fprintln(w, "ID\tIMPLEMENTATION\tVERSION\tSOURCE\tCONFIGURED\tRUNNING\tRESTART"); err != nil {
+	if _, err := fmt.Fprintln(w, "ID\tIMPLEMENTATION\tVERSION\tSOURCE\tCONFIGURED\tRUNNING\tRESTART\tINCOMPATIBLE"); err != nil {
 		return err
 	}
 	for _, p := range plugins {
@@ -331,7 +331,7 @@ func printRunningPlugins(out io.Writer, plugins []api.PluginInfo) error {
 		if running == "" {
 			running = "-"
 		}
-		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%t\t%s\t%t\n", p.ID, p.ImplementationID, p.Version, p.Source, p.Configured, running, p.Restart); err != nil {
+		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%t\t%s\t%t\t%s\n", p.ID, p.ImplementationID, p.Version, p.Source, p.Configured, running, p.Restart, strings.ReplaceAll(p.Incompatible, "\n", "; ")); err != nil {
 			return err
 		}
 	}

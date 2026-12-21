@@ -377,7 +377,7 @@ Never switch pins on download or integrity failure.
 Cache the full catalog and group releases by ID on every read. Select the
 highest compatible release with a platform match. Automatic selection never assumes a local toolchain.
 If no release qualifies, retain the highest release for explanation and
-disable installation. Catalog selection skips unknown and duplicate capabilities. Installation validates capabilities again against the manifest and its external channel declaration. A v1 entry with an omitted ref or a tag must match the cached catalog before the resolved commit can be selected. Desktop sends the selected ID and version for both catalog formats. Recheck under the installation lock and reject stale downgrades. Manual replacement remains explicit.
+disable installation. After asset lookup, the host rechecks requirements before source builds. First activation also rechecks requirements. Both operations serialize with Desktop ownership release through completion. Catalog selection skips unknown and duplicate capabilities. Installation validates capabilities again against the manifest and its external channel declaration. A v1 entry with an omitted ref or a tag must match the cached catalog before the resolved commit can be selected. Desktop sends the selected ID and version for both catalog formats. Recheck under the installation lock and reject stale downgrades. Manual replacement remains explicit.
 Installation checks the fetched manifest and the actual asset independently.
 `UNIC_PLUGIN_REGISTRY_URL` overrides the remote catalog URLs. An empty value,
 `off` or `none` selects the bundled catalog without network access. Remote

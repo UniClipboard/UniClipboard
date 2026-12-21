@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rogpeppe/go-internal/lockedfile"
+
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
@@ -54,7 +56,7 @@ func TestMarketplaceLivePluginUpdate(t *testing.T) {
 		version := fmt.Sprintf("%d.0.0", index+1)
 		schema := []byte(`{"$schema":"https://json-schema.org/draft/2020-12/schema","x-unic-settings-version":1,"type":"object","additionalProperties":false,"properties":{"marker":{"type":"string"}}}`)
 		binaryPath := filepath.Join(work, "fixture-"+version)
-		build := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X main.version="+version+" -X main.capability="+capability+fmt.Sprintf(" -X main.settingsHash=%x", sha256.Sum256(schema)), "-o", binaryPath, "./e2e/cli/fixtures/pluginupdate")
+		build := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X main.barrier="+filepath.Join(work, "barrier")+" -X main.version="+version+" -X main.capability="+capability+fmt.Sprintf(" -X main.settingsHash=%x", sha256.Sum256(schema)), "-o", binaryPath, "./e2e/cli/fixtures/pluginupdate")
 		build.Dir = root
 		if out, err := build.CombinedOutput(); err != nil {
 			t.Fatalf("build fixture %s: %v\n%s", version, err, out)
@@ -277,7 +279,42 @@ min_desktop_version = "2.7.0"`)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = client.StartPlugin(ctx, id); err == nil || !strings.Contains(err.Error(), "bind backend") {
+	barrier := filepath.Join(work, "barrier")
+	if err := os.WriteFile(barrier, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan error, 1)
+	go func() { _, startErr := client.StartPlugin(ctx, id); started <- startErr }()
+	for i := 0; ; i++ {
+		if _, err := os.Stat(barrier + ".ready"); err == nil {
+			break
+		}
+		if i >= 200 {
+			t.Fatal("plugin did not reach initialization")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	acquired := make(chan error, 1)
+	go func() {
+		unlock, lockErr := lockedfile.MutexAt(filepath.Join(n.home, "plugins", "installed", ".lock")).Lock()
+		if lockErr == nil {
+			unlock()
+		}
+		acquired <- lockErr
+	}()
+	select {
+	case lockErr := <-acquired:
+		_ = os.Remove(barrier)
+		t.Fatalf("ownership barrier open during plugin initialization: %v", lockErr)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := os.Remove(barrier); err != nil {
+		t.Fatal(err)
+	}
+	if lockErr := <-acquired; lockErr != nil {
+		t.Fatal(lockErr)
+	}
+	if err = <-started; err == nil || !strings.Contains(err.Error(), "bind backend") {
 		t.Fatalf("expected binding rejection: %v", err)
 	}
 	if after, err := client.Config(ctx); err != nil || before.Revision != after.Revision {

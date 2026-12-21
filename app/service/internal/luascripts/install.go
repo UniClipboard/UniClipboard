@@ -115,6 +115,19 @@ func LockInstallation(root string) (func(), error) {
 	return lockedfile.MutexAt(filepath.Join(dir, ".lock")).Lock()
 }
 
+// LockCompatible keeps ownership stable from the last host check through execution.
+func LockCompatible(root string, host HostLookup, req plugin.HostRequirements) (func(), error) {
+	unlock, err := LockInstallation(root)
+	if err != nil {
+		return nil, err
+	}
+	if err := host.Check(req); err != nil {
+		unlock()
+		return nil, err
+	}
+	return unlock, nil
+}
+
 func editLock(root string) (string, map[string]installedPlugin, func(), error) {
 	dir := installedDir(root)
 	unlock, err := LockInstallation(root)
@@ -279,7 +292,7 @@ func PrepareInstall(ctx context.Context, root string, o InstallOptions) (*Prepar
 		names = append(names, m.Entry)
 		pin.Source, pin.Digest = "lua", digest([]byte(script.Source))
 	case "go":
-		if err := repo.prepareGo(ctx, stage, work, bundle, script.Manifest, o.Build, &pin); err != nil {
+		if err := repo.prepareGo(ctx, stage, work, bundle, script.Manifest, o.Build, &pin, func() (func(), error) { return LockCompatible(root, o.Host, req) }); err != nil {
 			return nil, err
 		}
 	}

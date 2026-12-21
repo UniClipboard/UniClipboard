@@ -19,7 +19,7 @@ import (
 	"sync"
 )
 
-func (g githubRepo) prepareGo(ctx context.Context, stage, work, bundle string, m Manifest, build bool, pin *installedPlugin) error {
+func (g githubRepo) prepareGo(ctx context.Context, stage, work, bundle string, m Manifest, build bool, pin *installedPlugin, lockBuild func() (func(), error)) error {
 	s := Script{Dir: bundle}
 	out := s.Executable()
 	if err := os.MkdirAll(filepath.Dir(out), 0700); err != nil {
@@ -44,6 +44,11 @@ func (g githubRepo) prepareGo(ctx context.Context, stage, work, bundle string, m
 	if !build {
 		return errors.New("no matching GitHub release asset; use --build to build the plugin")
 	}
+	unlock, err := lockBuild()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	root, err := os.OpenRoot(work)
 	if err != nil {
 		return err

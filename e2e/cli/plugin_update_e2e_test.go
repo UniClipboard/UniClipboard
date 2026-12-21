@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -17,8 +18,11 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/rogpeppe/go-internal/lockedfile"
 
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -50,8 +54,9 @@ func TestMarketplaceLivePluginUpdate(t *testing.T) {
 	addVersion := func(index int, commit, repo, pluginID, capability, metadata string) {
 		t.Helper()
 		version := fmt.Sprintf("%d.0.0", index+1)
+		schema := []byte(`{"$schema":"https://json-schema.org/draft/2020-12/schema","x-unic-settings-version":1,"type":"object","additionalProperties":false,"properties":{"marker":{"type":"string"}}}`)
 		binaryPath := filepath.Join(work, "fixture-"+version)
-		build := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X main.version="+version+" -X main.capability="+capability, "-o", binaryPath, "./e2e/cli/fixtures/pluginupdate")
+		build := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X main.barrier="+filepath.Join(work, "barrier")+" -X main.version="+version+" -X main.capability="+capability+fmt.Sprintf(" -X main.settingsHash=%x", sha256.Sum256(schema)), "-o", binaryPath, "./e2e/cli/fixtures/pluginupdate")
 		build.Dir = root
 		if out, err := build.CombinedOutput(); err != nil {
 			t.Fatalf("build fixture %s: %v\n%s", version, err, out)
@@ -69,6 +74,9 @@ func TestMarketplaceLivePluginUpdate(t *testing.T) {
 			}
 			pluginIcons[index] = encoded.Bytes()
 			files["repo/icons/fixture.png"] = pluginIcons[index]
+
+			files["repo/settings.schema.json"] = schema
+			metadata += fmt.Sprintf("\nsettings_schema='settings.schema.json'\nsettings_sha256='%x'", sha256.Sum256(schema))
 			metadata += "\nicon = \"icons/fixture.png\""
 		}
 		manifest := fmt.Sprintf(`manifest_version = 1
@@ -109,7 +117,45 @@ accepts = ["text"]
 placements = ["history.item_menu"]
 post_actions = ["none"]`)
 	}
+	blocked := strings.Repeat("f", 40)
+	responses["/codeload.github.com/example/live-update/tar.gz/"+blocked] = pluginArchive(t, map[string][]byte{"repo/spec.toml": []byte(`manifest_version = 1
+id = "example.live-update"
+version = "4.0.0"
+api_version = 1
+kind = "go"
+module = "example.com/live-update"
+package = "."
+capabilities = ["action"]
+min_desktop_version = "2.7.0"`)})
+	responses["/registry-v2.json"] = fmt.Appendf(nil, `{"version":2,"plugins":[
+ {"id":"example.live-update","name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":"https://github.com/example/live-update","version":"7.0.0","ref":"7777777777777777777777777777777777777777","platforms":["any"],"capabilities":["unsupported_future"]},
+ {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"6.0.0","ref":%q,"platforms":["%s/%s"],"assets":{"%s/%s":{"runtime_libraries":["missing"]}}},
+ {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"5.0.0","ref":%q,"platforms":["%s/%s"],"assets":{"%s/%s":{"minimum_os":"9999.1"}}},
+ {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"4.0.0","ref":%q,"min_desktop_version":"2.7.0","platforms":["%s/%s"]},
+ {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"2.0.0","ref":%q,"platforms":["%s/%s"]},
+ {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"3.0.0","ref":%q,"platforms":["unknown/unknown"],"build_fallback":true},
+ {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"1.0.0","ref":%q,"platforms":["%s/%s"]}]}`, id, repository, strings.Repeat("6", 40), runtime.GOOS, runtime.GOARCH, runtime.GOOS, runtime.GOARCH,
+		id, repository, strings.Repeat("5", 40), runtime.GOOS, runtime.GOARCH, runtime.GOOS, runtime.GOARCH,
+		id, repository, blocked, runtime.GOOS, runtime.GOARCH, id, repository, commits[1], runtime.GOOS, runtime.GOARCH, id, repository, commits[2], id, repository, commits[0], runtime.GOOS, runtime.GOARCH)
+	var legacy atomic.Int32
+	responses["/api.github.com/repos/example/live-update/commits/HEAD"] = fmt.Appendf(nil, `{"sha":%q}`, commits[0])
+	responses["/api.github.com/repos/example/live-update/commits/v2"] = fmt.Appendf(nil, `{"sha":%q}`, commits[1])
 	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if legacy.Load() == -1 && r.URL.Path == "/registry-v2.json" {
+			var cat api.PluginMarketplace
+			_ = json.Unmarshal(responses[r.URL.Path], &cat)
+			cat.Plugins = cat.Plugins[:1]
+			_ = json.NewEncoder(w).Encode(cat)
+			return
+		}
+		if i := legacy.Load(); i > 0 && r.URL.Path == "/registry-v2.json" {
+			ref := ""
+			if i == 2 {
+				ref = "v2"
+			}
+			_ = json.NewEncoder(w).Encode(api.PluginMarketplace{Version: 1, Plugins: []api.MarketplaceEntry{{ID: id, Name: "Demo", Author: "Demo", Category: "share", Summary: "Demo", Repository: repository, Version: fmt.Sprintf("%d.0.0", i), Ref: ref}}})
+			return
+		}
 		if data := responses[r.URL.Path]; data != nil {
 			_, _ = w.Write(data)
 			return
@@ -118,6 +164,7 @@ post_actions = ["none"]`)
 	}))
 	defer github.Close()
 	t.Setenv("UNIC_E2E_GITHUB", github.URL)
+	t.Setenv("UNIC_PLUGIN_REGISTRY_URL", github.URL+"/registry-v2.json")
 	t.Setenv("UNIC_PLUGIN_MIRROR_URL", "off")
 	n := &node{home: filepath.Join(work, "home"), sock: filepath.Join(work, "u.sock")}
 	if err := os.Mkdir(n.home, 0700); err != nil {
@@ -131,6 +178,7 @@ post_actions = ["none"]`)
 	}
 	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "unicd"))
 	cmd.Env = slices.DeleteFunc(n.env(), func(value string) bool { return strings.HasPrefix(value, "UNIC_MOCK_CLIPBOARD_DIR=") })
+	cmd.Env = append(cmd.Env, "PATH="+t.TempDir())
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -143,6 +191,24 @@ post_actions = ["none"]`)
 		time.Sleep(25 * time.Millisecond)
 	}
 	client := api.NewClient(n.sock)
+	catalog, err := client.PluginMarketplace(ctx, true)
+	if err != nil || catalog.Version != 2 || len(catalog.Plugins) != 1 || catalog.Plugins[0].Ref != commits[1] {
+		t.Fatalf("expected only highest compatible platform pin, got %+v: %v", catalog, err)
+	}
+	entry := catalog.Plugins[0]
+	if entry.LatestVersion != "7.0.0" || entry.LatestIncompatible != "unsupported capability" {
+		t.Fatalf("missing latest capability rejection: %+v", entry)
+	}
+	legacy.Store(-1)
+	unavailable, err := client.PluginMarketplace(ctx, true)
+	if err != nil || len(unavailable.Plugins) != 1 || unavailable.Plugins[0].Incompatible != "unsupported capability" {
+		t.Fatalf("expected disabled release: %+v %v", unavailable, err)
+	}
+	legacy.Store(0)
+	selected := api.MarketplaceSelection{ID: entry.ID, Version: entry.Version, HostRequirements: entry.HostRequirements}
+	if _, err := client.InstallPlugin(ctx, api.PluginInstallRequest{Repository: repository, Ref: commits[0], Selection: &selected}); err == nil || !strings.Contains(err.Error(), "does not match pinned manifest") {
+		t.Fatalf("mismatched marketplace version was not rejected: %v", err)
+	}
 	var adapterSession string
 	if err := client.AdapterCall(ctx, "", "register", api.AdapterRegistration{}, &adapterSession); err != nil {
 		t.Fatal(err)
@@ -158,16 +224,118 @@ post_actions = ["none"]`)
 	}
 	checkCapture(false)
 	install := func(index int) (api.PluginInfo, error) {
-		return client.InstallPlugin(ctx, api.PluginInstallRequest{Repository: repository, Ref: commits[index], Replace: true})
+		req := api.PluginInstallRequest{Repository: repository, Ref: commits[index], Replace: true}
+		if req.Ref == entry.Ref {
+			req.Repository = entry.Repository
+			req.Selection = &selected
+		}
+		return client.InstallPlugin(ctx, req)
 	}
+	for i := 1; i <= 2; i++ {
+		legacy.Store(int32(i))
+		v1, err := client.PluginMarketplace(ctx, true)
+		if err != nil || v1.Version != 1 || len(v1.Plugins) != 1 {
+			t.Fatalf("legacy catalog: %v", err)
+		}
+		row := v1.Plugins[0]
+		info, err := client.InstallPlugin(ctx, api.PluginInstallRequest{Repository: repository, Ref: row.Ref, Replace: i == 2, Selection: &api.MarketplaceSelection{ID: id, Version: row.Version}})
+		if err != nil || info.Commit != commits[i-1] {
+			t.Fatalf("legacy install %d: %v", i, err)
+		}
+	}
+	legacy.Store(0)
 	if info, err := install(1); err != nil || info.Configured || info.RunningVersion != "" {
 		t.Fatalf("expected a disabled installation with the capability: %+v: %v", info, err)
 	}
 	checkCapture(false)
+	if _, stderr, err := n.unic("plugin", "install", repository, "--ref", blocked, "--replace", "--build"); err == nil || !strings.Contains(stderr, "Desktop") {
+		t.Fatalf("manual install did not reject missing Desktop before build: %v %s", err, stderr)
+	}
+	if _, err := client.InstallPlugin(ctx, api.PluginInstallRequest{Repository: repository, Ref: blocked, Replace: true}); err == nil || !strings.Contains(err.Error(), "Desktop") {
+		t.Fatalf("service accepted incompatible replacement: %v", err)
+	}
+	if list, err := client.Plugins(ctx); err != nil || len(list) != 1 || list[0].Commit != commits[1] {
+		t.Fatalf("failed replacement mutated selection: %+v %v", list, err)
+	}
+	stale := api.PluginInstallRequest{Repository: repository, Ref: commits[0], Replace: true, Selection: &api.MarketplaceSelection{ID: id, Version: "1.0.0"}}
+	if _, err := client.InstallPlugin(ctx, stale); err == nil || !strings.Contains(err.Error(), "downgrade") {
+		t.Fatalf("stale marketplace request: %v", err)
+	}
+	// Explicit manual replacement still permits this same version.
 	if _, err := install(0); err != nil {
 		t.Fatal(err)
 	}
 	checkCapture(false)
+	// Reject the backend binding after the real start callback has written its configuration.
+	db, err := sql.Open("sqlite", filepath.Join(n.home, "unic.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err = db.Exec(`CREATE TRIGGER reject_binding BEFORE INSERT ON meta WHEN NEW.k LIKE 'backend.instance.example.live-update.%' BEGIN SELECT RAISE(ABORT,'fixture binding rejection'); END`); err != nil {
+		t.Fatal(err)
+	}
+	before, err := client.Config(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	barrier := filepath.Join(work, "barrier")
+	if err := os.WriteFile(barrier, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan error, 1)
+	go func() { _, startErr := client.StartPlugin(ctx, id); started <- startErr }()
+	for i := 0; ; i++ {
+		if _, err := os.Stat(barrier + ".ready"); err == nil {
+			break
+		}
+		if i >= 200 {
+			t.Fatal("plugin did not reach initialization")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	acquired := make(chan error, 1)
+	go func() {
+		unlock, lockErr := lockedfile.MutexAt(filepath.Join(n.home, "plugins", "installed", ".lock")).Lock()
+		if lockErr == nil {
+			unlock()
+		}
+		acquired <- lockErr
+	}()
+	select {
+	case lockErr := <-acquired:
+		_ = os.Remove(barrier)
+		t.Fatalf("ownership barrier open during plugin initialization: %v", lockErr)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := os.Remove(barrier); err != nil {
+		t.Fatal(err)
+	}
+	if lockErr := <-acquired; lockErr != nil {
+		t.Fatal(lockErr)
+	}
+	if err = <-started; err == nil || !strings.Contains(err.Error(), "bind backend") {
+		t.Fatalf("expected binding rejection: %v", err)
+	}
+	if after, err := client.Config(ctx); err != nil || before.Revision != after.Revision {
+		t.Fatal("direct start changed configuration after rejected binding")
+	}
+	if _, err = client.SaveConfig(ctx, before.Revision, []byte("[audit]\nenabled=true\n[telemetry]\nenabled=false\n[plugins.instances.'builtin.tailcat']\nenabled=false\n[plugins]\norder=['example.live-update']\n")); err != nil {
+		t.Fatal(err)
+	}
+	oldSettings, err := client.PluginSettings(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = client.SavePluginSettings(ctx, id, api.PluginSettingsEdit{Revision: oldSettings.Revision, Values: json.RawMessage(`{"marker":"changed"}`)}); err == nil || !strings.Contains(err.Error(), "bind backend") {
+		t.Fatalf("settings binding rejection: %v", err)
+	}
+	if after, err := client.PluginSettings(ctx, id); err != nil || after.Revision != oldSettings.Revision {
+		t.Fatal("settings survived rejected binding")
+	}
+	if _, err = db.Exec("DROP TRIGGER reject_binding"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := client.StartPlugin(ctx, id); err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +493,7 @@ post_actions = ["none"]`)
 			t.Fatal(err)
 		}
 		data, err := json.MarshalIndent(map[string]any{
-			"service_pid": cmd.Process.Pid, "installed_commit": updated.Commit, "instances": 2,
+			"latest_incompatible": entry.LatestIncompatible, "marketplace_selection": selected, "service_pid": cmd.Process.Pid, "installed_commit": updated.Commit, "instances": 2,
 			"running_version": updated.RunningVersion, "channels_preserved": true,
 			"failed_candidate_rejected": true, "action_replaced": true, "restart_required": false,
 			"interrupted_transfers_resolved":   true,

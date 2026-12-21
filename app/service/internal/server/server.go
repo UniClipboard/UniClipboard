@@ -113,7 +113,13 @@ func Handler(b api.Backend, cfg *config.Manager) http.Handler {
 			fail(w, 400, errors.New("invalid configuration request"))
 			return
 		}
-		state, err := cfg.Replace(req.Revision, []byte(req.TOML))
+		var check func(config.Config, config.Config) error
+		if host, ok := b.(interface {
+			CheckPluginEnablement(config.Config, config.Config) error
+		}); ok {
+			check = host.CheckPluginEnablement
+		}
+		state, err := cfg.ReplaceChecked(req.Revision, []byte(req.TOML), check)
 		if err != nil {
 			code := 400
 			if errors.Is(err, config.ErrConflict) {

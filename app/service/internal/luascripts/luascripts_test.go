@@ -112,3 +112,11 @@ func TestManifestRejectsInvalidDisplayText(t *testing.T) {
 		}
 	}
 }
+
+func TestCanonicalHostKeys(t *testing.T) {
+	for _, extra := range []string{`MIN_DESKTOP_VERSION = ""`, `Min_Service_Version = "2.7.0"`, "min_service_version=\"2.6.0\"\nMIN_SERVICE_VERSION=\"2.7.0\""} {
+		if _, errs := Scan(mkPlugin(t, extra)); len(errs) != 1 {
+			t.Errorf("accepted %s", extra)
+		}
+	}
+}

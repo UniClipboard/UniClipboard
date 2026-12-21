@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -98,6 +99,31 @@ func TestFetchMarketplaceWithMirrorAndEnvPrecedence(t *testing.T) {
 		}
 	}
 
+	for _, key := range []string{"UNIC_PLUGIN_REGISTRY_URL", "UNIC_PLUGIN_MIRROR_URL"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	transport := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = transport })
+	var publicV2 atomic.Bool
+	http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if isLoopbackHost(req.URL.Hostname()) {
+			return transport.RoundTrip(req)
+		}
+		if req.URL.String() != defaultV2URL {
+			return nil, errors.New("unexpected public registry request")
+		}
+		if !publicV2.Load() {
+			return nil, errors.New("v2 unavailable")
+		}
+		cat := makeCatalog("2.0.0")
+		cat.Version = 2
+		cat.Plugins[0].Platforms = []string{"any"}
+		data, err := json.Marshal(cat)
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(data))}, err
+	})
 	var mirrorHits atomic.Int32
 	mirrorSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/prefix/registry.json" {
@@ -133,6 +159,13 @@ func TestFetchMarketplaceWithMirrorAndEnvPrecedence(t *testing.T) {
 	if mirrorHits.Load() != 1 {
 		t.Fatalf("expected 1 mirror hit, got %d", mirrorHits.Load())
 	}
+
+	publicV2.Store(true)
+	got = FetchMarketplaceWithMirror(ctx, luaDir, true, mirrorSrv.URL+"/prefix/")
+	if got.Version != 2 || got.Source != "remote" || mirrorHits.Load() != 1 {
+		t.Fatal("v2 must precede the v1 mirror")
+	}
+	publicV2.Store(false)
 
 	// 2. UNIC_PLUGIN_MIRROR_URL overrides configured mirrorURL.
 	t.Setenv("UNIC_PLUGIN_MIRROR_URL", envMirrorSrv.URL)

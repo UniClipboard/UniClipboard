@@ -11,10 +11,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
+
+	"golang.org/x/mod/semver"
 
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin/settings"
@@ -23,6 +26,7 @@ import (
 const (
 	// DefaultMarketplaceURL is the static JSON plugin registry hosted on GitHub.
 	// Override with UNIC_PLUGIN_REGISTRY_URL (or "off" for offline/bundled mode).
+	defaultV2URL          = "https://raw.githubusercontent.com/UniClipboard/unic-plugins/main/registry-v2.json"
 	DefaultMarketplaceURL = "https://raw.githubusercontent.com/UniClipboard/unic-plugins/main/registry.json"
 
 	marketplaceCacheFile = "marketplace-cache.json"
@@ -111,9 +115,9 @@ func marketplaceRegistryURLs(mirrorURL string) ([]string, bool) {
 		return []string{trimmed}, false
 	}
 	if mirror, err := resolveMirrorURL(mirrorURL); err == nil && mirror != nil {
-		return []string{mirror.String() + "/registry.json", DefaultMarketplaceURL}, false
+		return []string{mirror.String() + "/registry-v2.json", defaultV2URL, mirror.String() + "/registry.json", DefaultMarketplaceURL}, false
 	}
-	return []string{DefaultMarketplaceURL}, false
+	return []string{defaultV2URL, DefaultMarketplaceURL}, false
 }
 
 func marketplaceCachePath(root string) string {
@@ -228,12 +232,18 @@ func fetchRemoteMarketplace(ctx context.Context, rawURL string) (api.PluginMarke
 	return parseMarketplaceJSON(body)
 }
 
+func decodeMinimum(raw json.RawMessage, dst *string) bool {
+	return raw == nil || json.Unmarshal(raw, dst) == nil && validVersion(*dst)
+}
+
 func parseMarketplaceJSON(raw []byte) (api.PluginMarketplace, error) {
 	var wire struct {
 		api.PluginMarketplace
 		Plugins []struct {
 			api.MarketplaceEntry
-			IconPNG json.RawMessage `json:"icon_png"`
+			MinService json.RawMessage `json:"min_service_version"`
+			MinDesktop json.RawMessage `json:"min_desktop_version"`
+			IconPNG    json.RawMessage `json:"icon_png"`
 		} `json:"plugins"`
 	}
 	if err := json.Unmarshal(raw, &wire); err != nil {
@@ -247,7 +257,13 @@ func parseMarketplaceJSON(raw []byte) (api.PluginMarketplace, error) {
 		cat.Plugins = make([]api.MarketplaceEntry, len(wire.Plugins))
 	}
 	for i, entry := range wire.Plugins {
-		cat.Plugins[i] = entry.MarketplaceEntry
+		p := entry.MarketplaceEntry
+		if !decodeMinimum(entry.MinService, &p.MinServiceVersion) || !decodeMinimum(entry.MinDesktop, &p.MinDesktopVersion) {
+			return api.PluginMarketplace{}, errors.New("invalid marketplace host requirements")
+		}
+		p.Incompatible, p.LatestVersion, p.LatestRequirements, p.LatestIncompatible = "", "", nil, ""
+		p.HostRequirements = requirements(p.HostRequirements, p.Repository, p.Ref)
+		cat.Plugins[i] = p
 	}
 	if err := validateMarketplace(cat); err != nil {
 		return api.PluginMarketplace{}, err
@@ -264,15 +280,33 @@ func parseMarketplaceJSON(raw []byte) (api.PluginMarketplace, error) {
 }
 
 func validateMarketplace(cat api.PluginMarketplace) error {
-	if cat.Version != 1 || len(cat.Plugins) > marketplaceMaxItems {
+	if (cat.Version != 1 && cat.Version != 2) || len(cat.Plugins) > marketplaceMaxItems {
 		return errors.New("unsupported marketplace registry version or size")
 	}
 	seen := make(map[string]bool, len(cat.Plugins))
 	for _, p := range cat.Plugins {
-		if !ValidID(p.ID) || seen[p.ID] {
+		key := p.ID
+		if cat.Version == 2 {
+			if !validVersion(p.Version) || !commitPattern.MatchString(p.Ref) || len(p.Platforms) > 64 {
+				return errors.New("invalid marketplace release")
+			}
+			if slices.Contains(p.Platforms, "any") && (len(p.Platforms) != 1 || p.Assets != nil) {
+				return errors.New("portable marketplace releases cannot declare native platforms or assets")
+			}
+			if p.Assets != nil && (len(p.Assets) == 0 || len(p.Assets) > 64) {
+				return errors.New("invalid marketplace assets")
+			}
+			for platform, asset := range p.Assets {
+				if !slices.Contains(p.Platforms, platform) || platform == "any" || len(asset.RuntimeLibraries) > 64 || len(asset.MinimumOS) > 64 || (asset.MinimumOS != "" && !versionAtLeast(asset.MinimumOS, asset.MinimumOS)) {
+					return errors.New("invalid marketplace asset requirements")
+				}
+			}
+			key += "@" + semver.Canonical("v"+p.Version)
+		}
+		if !ValidID(p.ID) || seen[key] {
 			return errors.New("invalid or duplicate marketplace plugin ID")
 		}
-		seen[p.ID] = true
+		seen[key] = true
 		if !validText(p.Name, 1, 80) || !validText(p.Author, 1, 80) || !validText(p.Version, 1, 64) || !validText(p.Summary, 1, 240) {
 			return errors.New("invalid marketplace plugin metadata")
 		}
@@ -396,4 +430,72 @@ func writeMarketplaceCache(path string, rec marketplaceCacheRecord) error {
 		return errors.New("marketplace cache too large")
 	}
 	return atomicWrite(filepath.Dir(path), filepath.Base(path), raw)
+}
+
+func platformAvailable(p api.MarketplaceEntry, version func() string) bool {
+	if slices.Contains(p.Platforms, "any") {
+		return true
+	}
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	if p.Assets == nil {
+		return slices.Contains(p.Platforms, platform)
+	}
+	a, ok := p.Assets[platform]
+	return ok && artifactCompatible(a.MinimumOS, a.RuntimeLibraries, version)
+}
+
+// SelectMarketplace evaluates the full cached catalog against this generation.
+// Keep a blocked row when no release is usable so the user can see why.
+func (h HostVersions) SelectMarketplace(ctx context.Context, cat api.PluginMarketplace) api.PluginMarketplace {
+	cat.ServiceVersion, cat.DesktopVersion = h.Service, h.Desktop
+	if cat.Version == 1 {
+		for i, p := range cat.Plugins {
+			if err := h.Check(p.HostRequirements); err != nil {
+				cat.Plugins[i].Incompatible = err.Error()
+			} else if !supportedCapabilities(p.Capabilities, true) {
+				cat.Plugins[i].Incompatible = "unsupported capability"
+			}
+		}
+		return cat
+	}
+	byID := make(map[string]int)
+	selected := cat.Plugins[:0]
+	latest := make(map[string]api.MarketplaceEntry)
+	osVersion := systemVersion(ctx)
+	for _, p := range cat.Plugins {
+		if err := h.Check(p.HostRequirements); err != nil {
+			p.Incompatible = err.Error()
+		} else if !supportedCapabilities(p.Capabilities, true) {
+			p.Incompatible = "unsupported capability"
+		} else if !platformAvailable(p, osVersion) {
+			p.Incompatible = "no matching platform asset"
+		}
+		i, exists := byID[p.ID]
+		if !exists {
+			byID[p.ID] = len(selected)
+			selected = append(selected, p)
+			latest[p.ID] = p
+			continue
+		}
+		if semver.Compare("v"+p.Version, "v"+latest[p.ID].Version) > 0 {
+			latest[p.ID] = p
+		}
+		old := selected[i]
+		better := semver.Compare("v"+p.Version, "v"+old.Version) > 0
+		if (old.Incompatible == "") != (p.Incompatible == "") {
+			better = p.Incompatible == ""
+		}
+		if better {
+			selected[i] = p
+		}
+	}
+	for i, p := range selected {
+		if top := latest[p.ID]; top.Version != p.Version {
+			selected[i].LatestVersion = top.Version
+			selected[i].LatestIncompatible = top.Incompatible
+			selected[i].LatestRequirements = &top.HostRequirements
+		}
+	}
+	cat.Plugins = selected
+	return cat
 }

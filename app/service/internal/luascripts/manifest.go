@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/settings"
 )
@@ -31,7 +32,7 @@ func localPath(s string) bool {
 
 func (m Manifest) validate(installed bool) error {
 	if !ValidID(m.ID) || m.ManifestVersion != 1 || m.APIVersion != 1 || len(m.Version) == 0 || len(m.Version) > 64 || strings.ContainsFunc(m.Version, unicode.IsControl) ||
-		len(m.Capabilities) == 0 || !m.validKind(installed) {
+		len(m.Capabilities) == 0 || !supportedCapabilities(m.Capabilities, m.ExternalChannels) || !m.validKind(installed) {
 		return errors.New("invalid plugin identity or kind")
 	}
 	if err := m.validateDisplay(); err != nil {
@@ -113,4 +114,25 @@ func (m Manifest) validKind(installed bool) bool {
 func (m Manifest) PluginSpec() plugin.Spec {
 	return plugin.Spec{ID: m.ID, Version: m.Version, APIVersion: m.APIVersion, Capabilities: m.Capabilities,
 		Management: m.Management, ProcessorStage: m.ProcessorStage, SettingsSHA256: m.SettingsSHA256, Actions: m.Actions, Enricher: m.Enricher, TransportKind: m.TransportKind, ExternalChannels: m.ExternalChannels, RemoteRevocation: m.RemoteRevocation}
+}
+
+func supportedCapabilities(caps []string, external bool) bool {
+	for i, c := range caps {
+		if slices.Contains(caps[:i], c) {
+			return false
+		}
+		switch c {
+		case plugin.CapSyncBackend, plugin.CapObserver, plugin.CapProcessor, plugin.CapAction, plugin.CapEnricher:
+			continue
+		default:
+			mime, ok := strings.CutPrefix(c, plugin.CapOriginalSend)
+			if !ok {
+				mime, ok = strings.CutPrefix(c, plugin.CapOriginalReceive)
+			}
+			if !external || !ok || !clip.IsOriginalImage(mime) {
+				return false
+			}
+		}
+	}
+	return true
 }

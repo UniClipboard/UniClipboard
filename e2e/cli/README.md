@@ -76,6 +76,8 @@ See the [CLI acceptance matrix](MATRIX.md) for coverage and remaining checks.
 
 ## Plugin display icons
 
+The live update case also serves an unordered v2 catalog. It checks the selected commit, rejects a manual build and a service replacement without the required Desktop, and checks the unchanged installed commit.
+
 Run `UNIC_E2E=1 go test ./e2e/cli -run '^(TestPluginDisplayIcon|TestMarketplaceLivePluginUpdate)$' -count=1 -v`.
 The loopback registry and plugin archives check shared PNG bytes before and
 after installation, malformed-image fallback, restart and rollback. The Go

@@ -67,6 +67,9 @@ func (f *pluginSettingsForm) isDirty() bool {
 }
 
 func (d *viewState) externalPluginStatus(item api.PluginInfo) (string, desktopkit.StatusTone) {
+	if item.Incompatible != "" {
+		return d.tr("不兼容"), desktopkit.StatusWarning
+	}
 	if item.NeedsSettings {
 		return d.tr("需要配置"), desktopkit.StatusWarning
 	}
@@ -244,6 +247,9 @@ func (d *viewState) externalPluginDetail(k desktopkit.Kit, item api.PluginInfo, 
 	updating := updateTask != nil
 	d.externalPluginHeader(k, item, cat, hasCat, title, summary, isGuard, updateTask)
 	d.externalPluginFactStrip(k, item, cat, hasCat)
+	if item.Incompatible != "" {
+		d.marketplaceVersions(k, cat, item)
+	}
 	if isProcessor {
 		d.externalPluginProcessorPolicy(k, item, cfg, isGuard)
 	}
@@ -309,7 +315,7 @@ func (d *viewState) externalPluginHeader(k desktopkit.Kit, item api.PluginInfo, 
 			}
 			on := ui.NewSignal(item.Configured)
 			k.Switch(on, desktopkit.SwitchProps{Label: d.tr("启用")}).Key("header-enable").
-				Disabled(func() bool { return updating || d.pluginBusy() }).OnChange(func() {
+				Disabled(func() bool { return updating || !item.Configured && item.Incompatible != "" || d.pluginBusy() }).OnChange(func() {
 				if l.busy || updating {
 					on.Set(item.Configured)
 					return

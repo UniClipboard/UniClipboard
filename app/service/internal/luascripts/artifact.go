@@ -16,17 +16,19 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 )
 
-func (g githubRepo) prepareGo(ctx context.Context, stage, work, bundle string, m Manifest, build bool, pin *installedPlugin) error {
+func (g githubRepo) prepareGo(ctx context.Context, stage, work, bundle string, m Manifest, build bool, pin *installedPlugin, lockBuild func() (func(), error)) error {
 	s := Script{Dir: bundle}
 	out := s.Executable()
 	if err := os.MkdirAll(filepath.Dir(out), 0700); err != nil {
 		return err
 	}
 	pin.GOOS, pin.GOARCH = runtime.GOOS, runtime.GOARCH
+	osVersion := systemVersion(ctx)
 	for _, a := range m.Artifacts {
-		if a.GOOS != runtime.GOOS || a.GOARCH != runtime.GOARCH || !artifactCompatible(ctx, a) {
+		if a.GOOS != runtime.GOOS || a.GOARCH != runtime.GOARCH || !artifactCompatible(a.MinimumOS, a.RuntimeLibraries, osVersion) {
 			continue
 		}
 		err := g.asset(ctx, stage, a, out)
@@ -42,6 +44,11 @@ func (g githubRepo) prepareGo(ctx context.Context, stage, work, bundle string, m
 	if !build {
 		return errors.New("no matching GitHub release asset; use --build to build the plugin")
 	}
+	unlock, err := lockBuild()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	root, err := os.OpenRoot(work)
 	if err != nil {
 		return err
@@ -121,20 +128,27 @@ func (g githubRepo) asset(ctx context.Context, stage string, a Artifact, out str
 	return copyPluginFile(filepath.Join(dest, a.Executable), out, 0700)
 }
 
-func artifactCompatible(ctx context.Context, a Artifact) bool {
+// Probe lazily, at most once for each catalog or installation.
+func systemVersion(ctx context.Context) func() string {
+	return sync.OnceValue(func() string {
+		if runtime.GOOS != "darwin" {
+			return ""
+		}
+		version, err := exec.CommandContext(ctx, "/usr/bin/sw_vers", "-productVersion").Output()
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(version))
+	})
+}
+
+func artifactCompatible(minimum string, libraries []string, version func() string) bool {
 	// Library requirements have no portable probe. Only self-contained builds
 	// are selected automatically.
-	if len(a.RuntimeLibraries) != 0 {
+	if len(libraries) != 0 {
 		return false
 	}
-	if a.MinimumOS == "" {
-		return true
-	}
-	if runtime.GOOS != "darwin" {
-		return false
-	}
-	version, err := exec.CommandContext(ctx, "/usr/bin/sw_vers", "-productVersion").Output()
-	return err == nil && versionAtLeast(strings.TrimSpace(string(version)), a.MinimumOS)
+	return minimum == "" || versionAtLeast(version(), minimum)
 }
 
 func finishExecutable(path string, pin *installedPlugin) error {

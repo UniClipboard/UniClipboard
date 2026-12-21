@@ -208,7 +208,7 @@ unic cloud logout [--keep-relay] [--json]
 
 ## plugin
 
-需求：`local`（直接操作文件，不需要服务），`settings` 子命令除外。
+多数插件命令可以离线运行。`settings` 子命令需要运行中的服务。插件要求最低宿主版本时，安装、启用和回滚也需要运行中的服务报告所需版本。如果插件要求最低桌面端版本，请从桌面端启动服务。无法确认兼容性时，命令行会拒绝操作。
 
 ```sh
 unic plugin install URL [--ref REF] [--path DIR] [--build] [--replace] [--enable]

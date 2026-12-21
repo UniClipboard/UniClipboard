@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 
@@ -30,6 +31,7 @@ const maxSource = 1 << 20
 
 // Manifest is spec.toml of a Lua plugin.
 type Manifest struct {
+	plugin.HostRequirements
 	Management         []plugin.ManagementOperation `toml:"management"`
 	ManifestVersion    int                          `toml:"manifest_version"`
 	ID                 string                       `toml:"id"`
@@ -99,7 +101,7 @@ type Script struct {
 // are the user's, kept in config.toml, not in the manifest.
 func (s Script) Same(o Script) bool {
 	a, b := s.Manifest, o.Manifest
-	return a.ID == b.ID && a.Version == b.Version && a.APIVersion == b.APIVersion &&
+	return a.HostRequirements == b.HostRequirements && a.ID == b.ID && a.Version == b.Version && a.APIVersion == b.APIVersion &&
 		slices.Equal(sorted(a.Capabilities), sorted(b.Capabilities)) &&
 		plugin.EffectiveProcessorStage(a.ProcessorStage) == plugin.EffectiveProcessorStage(b.ProcessorStage) &&
 		slices.Equal(a.Events, b.Events) && s.Commit == o.Commit && schemaDigest(s.Schema) == schemaDigest(o.Schema)
@@ -124,6 +126,19 @@ func ReadManifest(dir string, installed bool) (Script, error) {
 	md, err := toml.Decode(string(data), &m)
 	if err != nil || len(md.Undecoded()) > 0 || (!installed && m.Defaults != nil) {
 		return Script{}, errors.New("invalid plugin manifest")
+	}
+	for _, key := range md.Keys() {
+		if len(key) != 1 {
+			continue
+		}
+		for _, canonical := range []string{"min_service_version", "min_desktop_version"} {
+			if key[0] != canonical && strings.EqualFold(key[0], canonical) {
+				return Script{}, errors.New("invalid minimum plugin host version key")
+			}
+		}
+	}
+	if md.IsDefined("min_service_version") && !validVersion(m.MinServiceVersion) || md.IsDefined("min_desktop_version") && !validVersion(m.MinDesktopVersion) {
+		return Script{}, errors.New("invalid minimum plugin host version")
 	}
 	if err := m.validate(installed); err != nil {
 		return Script{}, err
@@ -259,6 +274,9 @@ func Scan(root string) (map[string]Script, map[string]error) {
 // manifests for service assembly. Any enabled plugin that is missing or unreadable is
 // an error: the daemon must not start with less than the user asked for.
 func Specs(root string, enabled []string, lookupSettings func(id string) (onError string, cfg map[string]any)) ([]engineapi.LuaPluginSpec, map[string]Script, error) {
+	return SpecsForHost(root, enabled, lookupSettings, HostVersions{})
+}
+func SpecsForHost(root string, enabled []string, lookupSettings func(id string) (string, map[string]any), host HostVersions) ([]engineapi.LuaPluginSpec, map[string]Script, error) {
 	if len(enabled) == 0 {
 		return nil, nil, nil
 	}
@@ -277,6 +295,9 @@ func Specs(root string, enabled []string, lookupSettings func(id string) (onErro
 				}
 			}
 			return nil, nil, pluginUnavailableError{id: id}
+		}
+		if host.Check(s.Manifest.HostRequirements) != nil {
+			continue
 		}
 		loaded[id] = s
 		m := s.Manifest

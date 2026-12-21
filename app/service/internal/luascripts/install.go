@@ -11,17 +11,36 @@ import (
 	"time"
 
 	"github.com/rogpeppe/go-internal/lockedfile"
+	"golang.org/x/mod/semver"
 
+	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/luaplugin"
+	"github.com/uniclipboard/unic/plugin"
 )
 
 type InstallOptions struct {
+	Host       HostLookup
+	Selection  *api.MarketplaceSelection
 	Repository string
 	Ref        string
 	Path       string
 	MirrorURL  string
 	Build      bool
 	Replace    bool
+}
+
+// Only a matching v1 entry can authorize a mutable reference for a selection.
+func (o InstallOptions) legacyReference(root string) bool {
+	rec, err := readMarketplaceCache(marketplaceCachePath(root))
+	if err != nil || rec.Catalog.Version != 1 {
+		return false
+	}
+	for _, entry := range rec.Catalog.Plugins {
+		if entry.ID == o.Selection.ID && entry.Version == o.Selection.Version && entry.Repository == o.Repository && entry.Ref == o.Ref && entry.Path == o.Path {
+			return true
+		}
+	}
+	return false
 }
 
 type installedPlugin struct {
@@ -87,12 +106,31 @@ func writeLock(dir string, lock map[string]installedPlugin) error {
 	return atomicWrite(dir, "installed.lock", raw)
 }
 
-func editLock(root string) (string, map[string]installedPlugin, func(), error) {
+// LockInstallation serializes desktop ownership release with CLI and service installs.
+func LockInstallation(root string) (func(), error) {
 	dir := installedDir(root)
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return "", nil, nil, err
+		return nil, err
 	}
-	unlock, err := lockedfile.MutexAt(filepath.Join(dir, ".lock")).Lock()
+	return lockedfile.MutexAt(filepath.Join(dir, ".lock")).Lock()
+}
+
+// LockCompatible keeps ownership stable from the last host check through execution.
+func LockCompatible(root string, host HostLookup, req plugin.HostRequirements) (func(), error) {
+	unlock, err := LockInstallation(root)
+	if err != nil {
+		return nil, err
+	}
+	if err := host.Check(req); err != nil {
+		unlock()
+		return nil, err
+	}
+	return unlock, nil
+}
+
+func editLock(root string) (string, map[string]installedPlugin, func(), error) {
+	dir := installedDir(root)
+	unlock, err := LockInstallation(root)
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -121,6 +159,9 @@ type PreparedInstall struct {
 	replace          bool
 	pin              installedPlugin
 	alreadyInstalled bool
+	marketplace      bool
+	host             HostLookup
+	required         plugin.HostRequirements
 }
 
 // Close removes the private staging directory created during PrepareInstall.
@@ -181,6 +222,13 @@ func PrepareInstall(ctx context.Context, root string, o InstallOptions) (*Prepar
 		return nil, err
 	}
 	id := script.Manifest.ID
+	req := requirements(script.Manifest.HostRequirements, repo.location, commit)
+	if err := o.Host.Check(req); err != nil {
+		return nil, err
+	}
+	if selected := o.Selection; selected != nil && (!validVersion(selected.Version) || selected.ID != id || selected.Version != script.Manifest.Version || selected.HostRequirements != req || (o.Ref != commit && !o.legacyReference(root))) {
+		return nil, errors.New("marketplace selection does not match pinned manifest")
+	}
 	pin := installedPlugin{Repository: repo.location, Commit: commit, Path: o.Path, Version: script.Manifest.Version, API: script.Manifest.APIVersion}
 	raw, err := os.ReadFile(filepath.Join(work, ManifestFile))
 	if err != nil {
@@ -196,6 +244,9 @@ func PrepareInstall(ctx context.Context, root string, o InstallOptions) (*Prepar
 	}
 	if lock, lockErr := readLock(dir); lockErr == nil {
 		if old, ok := lock[id]; ok {
+			if o.Selection != nil && validVersion(old.Version) && semver.Compare("v"+pin.Version, "v"+old.Version) < 0 {
+				return nil, errors.New("marketplace downgrade refused")
+			}
 			if old.Repository != pin.Repository || old.Path != pin.Path {
 				return nil, errors.New("plugin ID belongs to another repository or path")
 			}
@@ -205,6 +256,9 @@ func PrepareInstall(ctx context.Context, root string, o InstallOptions) (*Prepar
 				}
 				keepStage = true
 				return &PreparedInstall{
+					host:             o.Host,
+					required:         req,
+					marketplace:      o.Selection != nil,
 					root:             root,
 					dir:              dir,
 					stage:            stage,
@@ -238,7 +292,7 @@ func PrepareInstall(ctx context.Context, root string, o InstallOptions) (*Prepar
 		names = append(names, m.Entry)
 		pin.Source, pin.Digest = "lua", digest([]byte(script.Source))
 	case "go":
-		if err := repo.prepareGo(ctx, stage, work, bundle, script.Manifest, o.Build, &pin); err != nil {
+		if err := repo.prepareGo(ctx, stage, work, bundle, script.Manifest, o.Build, &pin, func() (func(), error) { return LockCompatible(root, o.Host, req) }); err != nil {
 			return nil, err
 		}
 	}
@@ -262,14 +316,17 @@ func PrepareInstall(ctx context.Context, root string, o InstallOptions) (*Prepar
 	}
 	keepStage = true
 	return &PreparedInstall{
-		root:    root,
-		dir:     dir,
-		stage:   stage,
-		bundle:  bundle,
-		id:      id,
-		commit:  commit,
-		replace: o.Replace,
-		pin:     pin,
+		host:        o.Host,
+		required:    req,
+		marketplace: o.Selection != nil,
+		root:        root,
+		dir:         dir,
+		stage:       stage,
+		bundle:      bundle,
+		id:          id,
+		commit:      commit,
+		replace:     o.Replace,
+		pin:         pin,
 	}, nil
 }
 
@@ -284,6 +341,12 @@ func (p *PreparedInstall) Commit(ctx context.Context, activate func(Script, func
 		return "", err
 	}
 	defer unlock()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if err := p.host.Check(p.required); err != nil {
+		return "", err
+	}
 	id := p.id
 	pin := p.pin
 	local, _ := scanLocal(p.root)
@@ -291,12 +354,18 @@ func (p *PreparedInstall) Commit(ctx context.Context, activate func(Script, func
 		return "", errors.New("plugin ID already exists in the local Lua directory")
 	}
 	if old, ok := lock[id]; ok {
+		if p.marketplace && validVersion(old.Version) && semver.Compare("v"+pin.Version, "v"+old.Version) < 0 {
+			return "", errors.New("marketplace downgrade refused")
+		}
 		if old.Repository != pin.Repository || old.Path != pin.Path {
 			return "", errors.New("plugin ID belongs to another repository or path")
 		}
 		if old.Commit == p.commit {
-			_, err := readInstalled(dir, id, old)
-			return id, err
+			current, err := readInstalled(dir, id, old)
+			if err != nil || activate == nil {
+				return id, err
+			}
+			return id, activate(current, func() error { return p.host.Check(current.Manifest.HostRequirements) })
 		}
 		if !p.replace {
 			return "", errors.New("plugin is installed at a different commit; use --replace")
@@ -323,6 +392,9 @@ func (p *PreparedInstall) Commit(ctx context.Context, activate func(Script, func
 	previous, hadPrevious := lock[id]
 	committed := false
 	commitPin := func() error {
+		if err := p.host.Check(p.required); err != nil {
+			return err
+		}
 		lock[id] = pin
 		if err := writeLock(dir, lock); err != nil {
 			return err
@@ -330,7 +402,7 @@ func (p *PreparedInstall) Commit(ctx context.Context, activate func(Script, func
 		committed = true
 		return nil
 	}
-	if activate == nil || !hadPrevious {
+	if activate == nil {
 		if err := commitPin(); err != nil {
 			return "", err
 		}
@@ -340,9 +412,16 @@ func (p *PreparedInstall) Commit(ctx context.Context, activate func(Script, func
 	if err != nil {
 		return "", err
 	}
+	if err := p.host.Check(p.required); err != nil {
+		return "", err
+	}
 	if err := activate(candidate, commitPin); err != nil {
 		if committed {
-			lock[id] = previous
+			if hadPrevious {
+				lock[id] = previous
+			} else {
+				delete(lock, id)
+			}
 			if restoreErr := writeLock(dir, lock); restoreErr != nil {
 				return "", errors.New("could not restore the previous plugin installation")
 			}
@@ -386,7 +465,7 @@ func Uninstall(root, id string, disable func() error) error {
 }
 
 // Rollback switches the desired installation to its previous immutable bundle.
-func Rollback(root, id string) error {
+func Rollback(root, id string, host HostLookup) error {
 	dir, lock, unlock, err := editLock(root)
 	if err != nil {
 		return err
@@ -397,7 +476,11 @@ func Rollback(root, id string) error {
 		return errors.New("plugin has no previous installation")
 	}
 	previous := *pin.Previous
-	if _, err := readInstalled(dir, id, previous); err != nil {
+	s, err := readInstalled(dir, id, previous)
+	if err != nil {
+		return err
+	}
+	if err := host.Check(s.Manifest.HostRequirements); err != nil {
 		return err
 	}
 	pin.Previous = nil
@@ -429,6 +512,7 @@ func readInstalled(dir, id string, pin installedPlugin) (Script, error) {
 		}
 		s.BinarySHA256 = pin.Digest
 	}
+	s.Manifest.HostRequirements = requirements(s.Manifest.HostRequirements, pin.Repository, pin.Commit)
 	s.Commit, s.SourceKind, s.Repository = pin.Commit, pin.Source, pin.Repository
 	if pin.Previous != nil {
 		s.HasPrevious = true

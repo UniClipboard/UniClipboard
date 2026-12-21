@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/testboard"
@@ -399,12 +400,25 @@ sha256 = "%x"
 	if bytes.Contains(data, []byte("example.settingsdemo")) || !bytes.Contains(data, []byte(source)) {
 		t.Fatalf("unexpected installations after uninstall: %s", data)
 	}
-	run(true, "status")
+	// Pruning runs at service startup. Offline status only probes the socket.
+	daemon := exec.CommandContext(t.Context(), filepath.Join(binDir, "unicd"))
+	daemon.Env = n.env()
+	daemon.Stderr = os.Stderr
+	if err := daemon.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = daemon.Process.Kill(); _ = daemon.Wait() }()
+	for deadline := time.Now().Add(10 * time.Second); !n.listening(); {
+		if time.Now().After(deadline) {
+			t.Fatal("service did not start")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	if _, err := os.Stat(filepath.Join(n.home, "plugins", "installed", "example.settingsdemo", good)); !os.IsNotExist(err) {
 		t.Fatalf("retired plugin was not pruned: %v", err)
 	}
 	if dest := os.Getenv("UNIC_E2E_ARTIFACTS"); dest != "" {
-		if err := os.MkdirAll(dest, 0700); err != nil {
+		if err := os.MkdirAll(dest, 0o700); err != nil {
 			t.Fatal(err)
 		}
 		receipt, err := json.MarshalIndent(map[string]any{"passed": true, "global_pax_metadata": true, "github_requests": requests.Load(),
@@ -412,7 +426,7 @@ sha256 = "%x"
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dest, "github-plugin-install.json"), receipt, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(dest, "github-plugin-install.json"), receipt, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

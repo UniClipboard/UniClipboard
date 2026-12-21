@@ -40,7 +40,24 @@ the plugins directory (see 'unic plugin list') and it shows up here, but it
 does not run until it is enabled. Enabling takes effect when unicd restarts.
 `
 
-// runPlugin works on files only, so it does not need the daemon.
+// An offline command cannot infer the daemon version from the CLI binary.
+func pluginHost() luascripts.HostVersions {
+	socket, err := paths.ResolveSocket()
+	if err != nil {
+		return luascripts.HostVersions{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	info, err := api.NewClient(socket).Service(ctx)
+	if err != nil || info.Retiring {
+		return luascripts.HostVersions{}
+	}
+	dir, err := paths.CanonicalDir()
+	if err != nil || info.Directory != dir {
+		return luascripts.HostVersions{}
+	}
+	return luascripts.HostVersions{Service: info.ServiceVersion, Desktop: info.DesktopVersion}
+}
 func runPlugin(ctx context.Context, args []string) error {
 	root, err := paths.LuaDir()
 	if err != nil {
@@ -58,7 +75,7 @@ func runPlugin(ctx context.Context, args []string) error {
 			if len(args) != 2 || !luascripts.ValidID(args[1]) {
 				return errors.New("usage: unic plugin rollback <id>")
 			}
-			if err := luascripts.Rollback(root, args[1]); err != nil {
+			if err := luascripts.Rollback(root, args[1], pluginHost); err != nil {
 				return err
 			}
 			_, err = fmt.Fprintln(os.Stdout, args[1], "rolled back; run `unic daemon restart` to apply")
@@ -225,6 +242,9 @@ func pluginSet(on bool, id, root, cfgPath string, out io.Writer) error {
 			}
 			return fmt.Errorf("%q was not found in %s", id, root)
 		}
+		if err := luascripts.HostLookup(pluginHost).Check(found[id].Manifest.HostRequirements); err != nil {
+			return err
+		}
 		if found[id].Schema != nil {
 			if _, err := found[id].RuntimeConfig(root, nil); err != nil {
 				return fmt.Errorf("configure %s before enabling it: %w", id, err)
@@ -264,7 +284,7 @@ func pluginInstall(ctx context.Context, args []string, root, cfg string, out io.
 	if len(args) == 0 {
 		return errors.New(strings.TrimRight(pluginUsage, "\n"))
 	}
-	opt := luascripts.InstallOptions{Repository: args[0]}
+	opt := luascripts.InstallOptions{Host: pluginHost, Repository: args[0]}
 	if conf, err := loadConfig(cfg); err == nil {
 		opt.MirrorURL = conf.Plugins.MirrorURL
 	}
@@ -285,14 +305,17 @@ func pluginInstall(ctx context.Context, args []string, root, cfg string, out io.
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	id, err := luascripts.Install(ctx, root, opt)
+	id, err := luascripts.InstallWithActivation(ctx, root, opt, func(candidate luascripts.Script, publish func() error) error {
+		if err := publish(); err != nil {
+			return err
+		}
+		if enable {
+			return pluginSet(true, candidate.Manifest.ID, root, cfg, out)
+		}
+		return nil
+	})
 	if err != nil {
 		return err
-	}
-	if enable {
-		if err := pluginSet(true, id, root, cfg, out); err != nil {
-			return fmt.Errorf("%s installed but could not be enabled: %w", id, err)
-		}
 	}
 	_, err = fmt.Fprintln(out, id, "installed")
 	return err
@@ -300,7 +323,7 @@ func pluginInstall(ctx context.Context, args []string, root, cfg string, out io.
 
 func printRunningPlugins(out io.Writer, plugins []api.PluginInfo) error {
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	if _, err := fmt.Fprintln(w, "ID\tIMPLEMENTATION\tVERSION\tSOURCE\tCONFIGURED\tRUNNING\tRESTART"); err != nil {
+	if _, err := fmt.Fprintln(w, "ID\tIMPLEMENTATION\tVERSION\tSOURCE\tCONFIGURED\tRUNNING\tRESTART\tINCOMPATIBLE"); err != nil {
 		return err
 	}
 	for _, p := range plugins {
@@ -308,7 +331,7 @@ func printRunningPlugins(out io.Writer, plugins []api.PluginInfo) error {
 		if running == "" {
 			running = "-"
 		}
-		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%t\t%s\t%t\n", p.ID, p.ImplementationID, p.Version, p.Source, p.Configured, running, p.Restart); err != nil {
+		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%t\t%s\t%t\t%s\n", p.ID, p.ImplementationID, p.Version, p.Source, p.Configured, running, p.Restart, strings.ReplaceAll(p.Incompatible, "\n", "; ")); err != nil {
 			return err
 		}
 	}

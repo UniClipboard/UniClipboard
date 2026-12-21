@@ -19,11 +19,29 @@ See the [plugin icon syntax and limits](plugin-contract.md#display-icon).
 
 | Method and path | Request | Result |
 |---|---|---|
-| `GET /v1/plugins/marketplace` | Optional `refresh=1` or `refresh=true` | `{version,source,updated_at?,warning?,plugins}` |
-| `POST /v1/plugins/install` | `{repository,ref?,path?,build?,replace?,enable?}` | Installed `PluginInfo` |
+| `GET /v1/plugins/marketplace` | Optional `refresh=1` or `refresh=true` | `{version,source,updated_at?,warning?,service_version?,desktop_version?,plugins}` |
+| `POST /v1/plugins/install` | `{repository,ref?,path?,build?,replace?,enable?,selection?}` | Installed `PluginInfo` |
 | `POST /v1/plugins/{id}/start` | None | Enabled or configuration-pending `PluginInfo` |
 | `DELETE /v1/plugins/{id}` | None | `{ok:true}` |
 | `POST /v1/plugins/{id}/rollback` | None | Selected `PluginInfo` |
+
+The service reports its own build version and the owning Desktop build
+version in `GET /v1/service`. Desktop passes its release version when starting
+a desktop-owned generation. Standalone and CLI-temporary services have no
+Desktop owner. Releasing ownership clears the Desktop version. A file-based
+CLI operation reads the service socket when the manifest requires a host.
+It cannot substitute the CLI version or infer a missing Desktop version.
+
+Marketplace entries and installed records may carry `min_service_version`,
+`min_desktop_version` and an `incompatible` reason. When a newer release
+cannot be selected, `latest_version` and `latest_requirements` describe it. The service computes
+`latest_incompatible` from the skipped release on each read. The value
+`no matching platform asset` indicates that no listed package or permitted
+build matches the current host. Ignore any registry-supplied rejection reason.
+For a v2 install, send `selection` with `id`, `version` and both declared
+minimums alongside the pinned `ref`. Reject disagreement with the effective
+manifest. A manual request without a selection still checks the manifest.
+See [host requirements](plugin-contract.md#host-version-requirements).
 
 The install request is limited to 8192 bytes. Unknown fields, trailing JSON and
 an empty repository are rejected. Boolean options default false. Installation

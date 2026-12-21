@@ -351,11 +351,34 @@ overrides the config. An empty value, `off` or `none` disables the mirror.
 Mirror URLs require HTTPS without userinfo, a query or a fragment. HTTP is
 accepted only for loopback test servers.
 
-The Desktop marketplace requests the version-1 catalog at
-`<mirror>/registry.json` when a mirror is active. On failure, or when the mirror
-is disabled, it uses the GitHub registry at
-`https://raw.githubusercontent.com/UniClipboard/unic-plugins/main/registry.json`.
-If both remote sources are unavailable, it uses the cache or bundled catalog.
+The service requests `registry-v2.json` from the configured mirror and then
+from `https://raw.githubusercontent.com/UniClipboard/unic-plugins/main/`.
+It tries `registry.json` in the same order if v2 is unavailable. Disabling the
+mirror skips its requests. Existing clients continue to consume v1.
+
+Version 2 keeps the flat `plugins` array. Each release has a full 40-character
+lowercase commit in `ref`, a strict SemVer `version`, optional host requirements
+and a `platforms` array of `GOOS/GOARCH` strings. Portable v2 scripts declare only `any` and omit `assets`.
+Publish only verified platforms. Verify asset digests against the pinned
+manifest before listing a platform. A release with `build_fallback`
+advertises source availability. Only an explicit manual request authorizes a build. Duplicate version precedence within one ID is invalid.
+
+For native releases, optional `assets` maps up to 64 published platform keys
+to their requirements. For example, `{"darwin/arm64":{"minimum_os":"13.0"}}`
+declares a single native package. Each key must also occur in `platforms`.
+An empty map is invalid. When present this map is exhaustive for native
+packages. Omit the map for portable scripts or platform-only listings.
+A nonempty `runtime_libraries` array prevents automatic binary selection.
+A nonempty `minimum_os` requires a verified macOS version at least that high.
+An unavailable probe rejects that binary. Source build permission remains
+independent. A platform claim cannot guarantee the asset remains downloadable.
+Never switch pins on download or integrity failure.
+
+Cache the full catalog and group releases by ID on every read. Select the
+highest compatible release with a platform match. Automatic selection never assumes a local toolchain.
+If no release qualifies, retain the highest release for explanation and
+disable installation. After asset lookup, the host rechecks requirements before source builds. First activation also rechecks requirements. Both operations serialize with Desktop ownership release through completion. Catalog selection skips unknown and duplicate capabilities. Installation validates capabilities again against the manifest and its external channel declaration. A v1 entry with an omitted ref or a tag must match the cached catalog before the resolved commit can be selected. Desktop sends the selected ID and version for both catalog formats. Recheck under the installation lock and reject stale downgrades. Manual replacement remains explicit.
+Installation checks the fetched manifest and the actual asset independently.
 `UNIC_PLUGIN_REGISTRY_URL` overrides the remote catalog URLs. An empty value,
 `off` or `none` selects the bundled catalog without network access. Remote
 catalog URLs require HTTPS. HTTP is accepted only for loopback test servers.
@@ -376,7 +399,7 @@ checks are never bypassed and never trigger fallback on mismatch.
 identity regardless of whether a mirror served the bytes.
 
 The service limits remote catalogs to 512 KiB and 256 entries. It validates
-unique plugin IDs, GitHub repositories, local subpaths, metadata bounds and
+unique plugin IDs in v1, unique ID and version pairs in v2, GitHub repositories, local subpaths, metadata bounds and
 categories (`share`, `text`, `organize`, `sync`). A validated catalog is cached
 at `$UNIC_HOME/plugins/marketplace-cache.json` for 15 minutes. Explicit refresh
 bypasses the cache age. Fetch or validation failure uses a valid cache,
@@ -424,6 +447,29 @@ unic plugin disable example.emailtag
 unic plugin uninstall example.emailtag
 unic plugin rollback example.emailtag
 ```
+
+### Host version requirements
+
+`spec.toml` accepts optional top-level `min_service_version` and
+`min_desktop_version` strings. Use complete SemVer values such as
+`2.7.0-rc.1` without a leading `v`. Omission imposes no constraint on that
+component. SDK encoders omit unset fields. Use exact lowercase keys once. Reject empty, partial or malformed values. Compare each minimum
+against its own process release version. Prereleases sort before the final
+release and build metadata has no effect. A missing or unknown required
+version blocks use. These fields belong to `plugin.HostRequirements` and
+leave `manifest_version`, `api_version` and the RPC handshake unchanged.
+
+The published `https://github.com/mkdir700/unic-plugin-xiaomi` commit
+`21b291723d3bcaeb2990b6c2ed2655ea950a6221` requires at least 2.7.0 on
+both components even when the fields are absent. Apply this floor by
+repository and commit when reading the catalog, source and installed lock.
+No network request is needed to enforce it on restart.
+
+Check requirements before building, switching releases, enabling, starting
+or rolling back. A rejected selection preserves the active version, settings
+and data. On restart, omit incompatible implementations and their instances
+from execution while retaining their configured state. A compatible restart
+can load them again. Existing errors for missing or unreadable plugins remain.
 
 ### 清单与产物
 

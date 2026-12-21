@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 func mkLua(t *testing.T, root, dir, id string) {
@@ -61,5 +63,15 @@ func TestPluginInstallRejectsInvalidMirrorFlag(t *testing.T) {
 	}
 	if err := pluginInstall(t.Context(), []string{"https://github.com/example/repo", "--mirror", "http://evil.example"}, root, cfg, &out); err == nil {
 		t.Fatal("expected error for non-https --mirror URL")
+	}
+}
+
+func TestPluginListReportsBothRequirements(t *testing.T) {
+	var out bytes.Buffer
+	if err := printRunningPlugins(&out, []api.PluginInfo{{ID: "example.demo", Incompatible: "requires service >= 2.7.0\nrequires Desktop >= 2.7.0"}}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(out.String(), "\n") != 2 || !strings.Contains(out.String(), "requires service >= 2.7.0; requires Desktop >= 2.7.0") {
+		t.Fatalf("compatibility: %q", out.String())
 	}
 }

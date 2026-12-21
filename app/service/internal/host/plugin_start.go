@@ -43,6 +43,9 @@ func (n *Node) startInstalledPluginLocked(ctx context.Context, id string) error 
 	if err != nil {
 		return &api.Error{Status: 404, Reason: "not_found", Message: "plugin not found"}
 	}
+	if err := n.pluginHost().Check(s.Manifest.HostRequirements); err != nil {
+		return &api.Error{Status: 400, Reason: "incompatible", Message: err.Error()}
+	}
 	if !canStartLive(s) {
 		return &api.Error{Status: 400, Reason: "unsupported", Message: "this plugin cannot be started live"}
 	}
@@ -80,10 +83,17 @@ func (n *Node) startInstalledPluginLocked(ctx context.Context, id string) error 
 			return err
 		}
 	}
-	return n.activatePluginLocked(ctx, s, id, onError, values, &revision, enable)
+	return n.withInstallEnablement(id, func(commit func() error) error {
+		return n.activatePluginLocked(ctx, s, id, onError, values, &revision, commit)
+	})
 }
 
 func (n *Node) activatePluginLocked(ctx context.Context, s luascripts.Script, id, onError string, values plugin.Config, revision *string, commit func() error) error {
+	unlock, err := luascripts.LockCompatible(n.luaDir, n.pluginHost, s.Manifest.HostRequirements)
+	if err != nil {
+		return &api.Error{Status: 400, Reason: "incompatible", Message: err.Error()}
+	}
+	defer unlock()
 	spec := s.Manifest.PluginSpec()
 	process := &engineapi.PluginProcess{Path: s.Executable(), SHA256: s.BinarySHA256, Spec: spec}
 	if !spec.ExternalChannels {

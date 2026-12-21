@@ -3,8 +3,11 @@ package host
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 
@@ -17,6 +20,41 @@ import (
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/plugin"
 )
+
+func (n *Node) pluginHost() luascripts.HostVersions {
+	if n.serviceInfo == nil {
+		return luascripts.HostVersions{}
+	}
+	info := n.serviceInfo()
+	return luascripts.HostVersions{Service: info.ServiceVersion, Desktop: info.DesktopVersion}
+}
+
+// CheckPluginEnablement covers switches persisted through the general config
+// route. Existing quarantined entries must not block unrelated edits.
+func (n *Node) CheckPluginEnablement(old, next config.Config) error {
+	if n.luaDir == "" {
+		return nil
+	}
+	previous := old.ExternalPlugins()
+	var found map[string]luascripts.Script
+	for _, id := range next.ExternalPlugins() {
+		impl := next.PluginImplementation(id)
+		if slices.Contains(previous, id) && old.PluginImplementation(id) == impl {
+			continue
+		}
+		if found == nil {
+			found, _ = luascripts.Scan(n.luaDir)
+		}
+		s, err := luascripts.ResolveInstance(found, impl, id)
+		if err != nil {
+			return err
+		}
+		if err := n.pluginHost().Check(s.Manifest.HostRequirements); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func (n *Node) Plugins(context.Context) ([]api.PluginInfo, error) {
 	n.pluginMu.Lock()
@@ -44,6 +82,7 @@ func (n *Node) pluginsLocked() []api.PluginInfo {
 	if n.luaDir == "" {
 		return out
 	}
+	host := n.pluginHost()
 	found, _ := luascripts.Scan(n.luaDir)
 	cfg := n.cfg.Current()
 	enabled := cfg.ExternalPlugins()
@@ -99,7 +138,13 @@ func (n *Node) pluginsLocked() []api.PluginInfo {
 				TimeoutMS:   a.TimeoutMS,
 			})
 		}
+		var incompatible string
+		if err := host.Check(s.Manifest.HostRequirements); err != nil {
+			incompatible = err.Error()
+		}
 		out = append(out, api.PluginInfo{
+			HostRequirements: s.Manifest.HostRequirements,
+			Incompatible:     incompatible,
 			ID:               id,
 			ImplementationID: s.Manifest.ID,
 			Name:             s.Manifest.Name,
@@ -142,7 +187,7 @@ func (n *Node) pluginsLocked() []api.PluginInfo {
 }
 
 func (n *Node) PluginMarketplace(ctx context.Context, refresh bool) (api.PluginMarketplace, error) {
-	return luascripts.FetchMarketplaceWithMirror(ctx, n.luaDir, refresh, n.cfg.Current().Plugins.MirrorURL), nil
+	return n.pluginHost().SelectMarketplace(ctx, luascripts.FetchMarketplaceWithMirror(ctx, n.luaDir, refresh, n.cfg.Current().Plugins.MirrorURL)), nil
 }
 
 func (n *Node) InstallPlugin(ctx context.Context, in api.PluginInstallRequest) (api.PluginInfo, error) {
@@ -156,6 +201,8 @@ func (n *Node) InstallPlugin(ctx context.Context, in api.PluginInstallRequest) (
 	// Download, verify, and build outside n.pluginMu so listing plugins,
 	// reading plugin settings, and refreshing history stay responsive.
 	prep, err := luascripts.PrepareInstall(ctx, n.luaDir, luascripts.InstallOptions{
+		Host:       n.pluginHost,
+		Selection:  in.Selection,
 		Repository: repo,
 		Ref:        strings.TrimSpace(in.Ref),
 		Path:       strings.TrimSpace(in.Path),
@@ -174,17 +221,34 @@ func (n *Node) InstallPlugin(ctx context.Context, in api.PluginInstallRequest) (
 	n.pluginMu.Lock()
 	defer n.pluginMu.Unlock()
 	id, err := prep.Commit(ctx, func(candidate luascripts.Script, commit func() error) error {
-		return n.replaceInstalledPluginLocked(ctx, candidate, commit)
+		id := candidate.Manifest.ID
+		if in.Enable && candidate.Schema != nil {
+			if _, err := candidate.RuntimeConfig(n.luaDir, nil); err != nil {
+				return &api.Error{Status: 400, Reason: "invalid_config", Message: "configure the plugin before enabling it"}
+			}
+		}
+		activate := func(publish func() error) error {
+			if running, ok := n.runningPlugins[id]; ok && running.Same(candidate) {
+				return publish()
+			}
+			return n.replaceInstalledPluginLocked(ctx, candidate, publish)
+		}
+		if !in.Enable {
+			return activate(commit)
+		}
+		return n.withInstallEnablement(id, func(enable func() error) error {
+			return activate(func() error {
+				if err := commit(); err != nil {
+					return err
+				}
+				return enable()
+			})
+		})
 	})
 	if err != nil {
 		return api.PluginInfo{}, installAPIError(ctx, err)
 	}
 	clear(n.pluginIcons)
-	if in.Enable {
-		if err := n.setPluginEnabledLocked(id, true); err != nil {
-			return api.PluginInfo{}, err
-		}
-	}
 	n.hub.emit(api.Event{Kind: "config"})
 	for _, item := range n.pluginsLocked() {
 		if item.ID == id {
@@ -231,7 +295,7 @@ func (n *Node) RollbackPlugin(_ context.Context, id string) (api.PluginInfo, err
 	}
 	n.pluginMu.Lock()
 	defer n.pluginMu.Unlock()
-	if err := luascripts.Rollback(n.luaDir, id); err != nil {
+	if err := luascripts.Rollback(n.luaDir, id, n.pluginHost); err != nil {
 		return api.PluginInfo{}, &api.Error{Status: 400, Reason: "invalid_argument", Message: err.Error()}
 	}
 	n.hub.emit(api.Event{Kind: "config"})
@@ -244,7 +308,42 @@ func (n *Node) RollbackPlugin(_ context.Context, id string) (api.PluginInfo, err
 }
 
 func (n *Node) setPluginEnabledLocked(id string, on bool) error {
-	st := n.cfg.State()
+	_, err := n.writePluginEnabled(n.cfg.State(), id, on)
+	return err
+}
+
+// Backend binding can still fail after the Engine calls publish. Undo only our own write.
+func (n *Node) withInstallEnablement(id string, activate func(func() error) error) error {
+	var previous []byte
+	var written string
+	err := activate(func() error {
+		st := n.cfg.State()
+		if slices.Contains(st.Config.ExternalPlugins(), id) {
+			return nil
+		}
+		raw, err := os.ReadFile(st.Path)
+		if err != nil {
+			return err
+		}
+		digest := sha256.Sum256(raw)
+		if hex.EncodeToString(digest[:]) != st.Revision {
+			return config.ErrConflict
+		}
+		next, err := n.writePluginEnabled(st, id, true)
+		if err == nil {
+			previous, written = raw, next.Revision
+		}
+		return err
+	})
+	if err != nil && written != "" {
+		if _, restoreErr := n.cfg.Replace(written, previous); restoreErr != nil {
+			return errors.Join(err, errors.New("could not restore plugin configuration after failed update"))
+		}
+	}
+	return err
+}
+
+func (n *Node) writePluginEnabled(st config.State, id string, on bool) (config.State, error) {
 	cfg := st.Config
 	cfg.Plugins.Lua = slices.DeleteFunc(slices.Clone(cfg.Plugins.Lua), func(x string) bool { return x == id })
 	cfg.Plugins.Order = slices.DeleteFunc(slices.Clone(cfg.Plugins.Order), func(x string) bool { return x == id })
@@ -268,15 +367,16 @@ func (n *Node) setPluginEnabledLocked(id string, on bool) error {
 	}
 	var raw bytes.Buffer
 	if err := toml.NewEncoder(&raw).Encode(cfg); err != nil {
-		return err
+		return config.State{}, err
 	}
-	if _, err := n.cfg.Replace(st.Revision, raw.Bytes()); err != nil {
+	next, err := n.cfg.Replace(st.Revision, raw.Bytes())
+	if err != nil {
 		if errors.Is(err, config.ErrConflict) {
-			return &api.Error{Status: 409, Reason: "conflict", Message: "configuration changed; retry"}
+			return config.State{}, &api.Error{Status: 409, Reason: "conflict", Message: "configuration changed; retry"}
 		}
-		return err
+		return config.State{}, err
 	}
-	return nil
+	return next, nil
 }
 
 func (n *Node) PluginSettings(ctx context.Context, id string) (api.PluginSettings, error) {
@@ -305,7 +405,7 @@ func (n *Node) pluginSettings(ctx context.Context, id string, edit *api.PluginSe
 	}
 	running, active := n.runningPlugins[id]
 	wanted := slices.Contains(n.cfg.Current().ExternalPlugins(), id)
-	canStart := !active && wanted && canStartLive(s)
+	canStart := !active && wanted && canStartLive(s) && n.pluginHost().Check(s.Manifest.HostRequirements) == nil
 	canReload := active && s.Manifest.Kind == "lua" && running.Same(s)
 	if edit != nil {
 		if edit.Revision != revision {
@@ -337,7 +437,9 @@ func (n *Node) pluginSettings(ctx context.Context, id string, edit *api.PluginSe
 				return out, err
 			}
 			onError, _ := n.cfg.Current().ProcessorSettings(id)
-			if err := n.activatePluginLocked(ctx, s, id, onError, cfg, &revision, persist); err != nil {
+			if err := s.ActivateWithSettings(n.luaDir, func(commit func() error) error {
+				return n.activatePluginLocked(ctx, s, id, onError, cfg, &revision, commit)
+			}, &revision, values); err != nil {
 				return out, err
 			}
 		} else if err := persist(); err != nil {
@@ -401,7 +503,7 @@ func (n *Node) managementAllowed(id string) bool {
 	n.pluginMu.Lock()
 	defer n.pluginMu.Unlock()
 	running, ok := n.runningPlugins[id]
-	return ok && len(running.Manifest.Management) > 0 && slices.Contains(n.cfg.Current().ExternalPlugins(), id)
+	return ok && len(running.Manifest.Management) > 0 && n.pluginHost().Check(running.Manifest.HostRequirements) == nil && slices.Contains(n.cfg.Current().ExternalPlugins(), id)
 }
 
 func (n *Node) ManagePlugin(ctx context.Context, in engineapi.ManagementCommand) (engineapi.ManagementSnapshot, error) {

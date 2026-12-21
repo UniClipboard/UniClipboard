@@ -41,8 +41,10 @@ Go 插件以独立进程运行在你的电脑上，进程隔离**不等于**系�
 市场默认从官方镜像读取静态目录文件：
 
 ```text
-https://plugins.uniclipboard.app/registry.json
+https://plugins.uniclipboard.app/registry-v2.json
 ```
+
+服务会选择当前平台可安装的最高兼容版本。请在插件详情中查看当前版本和最低版本。如果必需的版本未知或过低，请升级对应组件，再让桌面端重新启动服务。没有兼容的更新时，市场会保留已安装版本。服务也支持旧版目录 `registry.json`。
 
 - 官方镜像请求失败时会回退到 GitHub。在 **插件** 中打开 **高级设置**，使用 **下载源** 选择直连 GitHub 或自定义镜像。
 - 获取成功并校验通过后缓存到 `$UNIC_HOME/plugins/marketplace-cache.json`，有效期 15 分钟；手动刷新会忽略缓存时间。

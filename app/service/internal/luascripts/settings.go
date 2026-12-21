@@ -204,6 +204,44 @@ func preserveSecrets(schema *settings.Schema, old, values map[string]any) {
 	}
 }
 
+// ActivateWithSettings restores the exact prior file if starting fails after publication.
+// The caller holds the service plugin lock for the entire activation.
+func (s Script) ActivateWithSettings(root string, activate func(func() error) error, revision *string, values []byte) error {
+	dir := filepath.Join(filepath.Dir(root), "settings")
+	name := s.settingsID() + ".json"
+	path := filepath.Join(dir, name)
+	previous, readErr := os.ReadFile(path)
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+		return errors.New("cannot snapshot plugin settings")
+	}
+	var saved string
+	err := activate(func() error {
+		next, err := s.WriteSettings(root, values)
+		if err != nil {
+			return errors.New("could not save plugin settings")
+		}
+		saved = next
+		*revision = next
+		return nil
+	})
+	if err == nil || saved == "" {
+		return err
+	}
+	if current, _, e := s.ReadSettings(root); e != nil || current != saved {
+		return errors.Join(err, errors.New("plugin settings changed during activation"))
+	}
+	var restore error
+	if readErr != nil {
+		restore = os.Remove(path)
+	} else {
+		restore = atomicWrite(dir, name, previous)
+	}
+	if restore != nil {
+		return errors.Join(err, errors.New("could not restore plugin settings"))
+	}
+	return err
+}
+
 func (s Script) WriteSettings(root string, values []byte) (string, error) {
 	var random [32]byte
 	if _, err := rand.Read(random[:]); err != nil {

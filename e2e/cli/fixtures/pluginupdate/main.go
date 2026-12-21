@@ -5,11 +5,14 @@ import (
 	"context"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
+var barrier string
+var settingsHash string
 var version = "1.0.0"
 var capability = "sync_backend"
 
@@ -18,10 +21,21 @@ type backend struct{ state }
 type action struct{ state }
 
 func (*backend) Spec() plugin.Spec {
-	return plugin.Spec{ID: "example.live-update", Version: version, APIVersion: 1,
+	return plugin.Spec{ID: "example.live-update", SettingsSHA256: settingsHash, Version: version, APIVersion: 1,
 		Capabilities: []string{plugin.CapSyncBackend}, ExternalChannels: true, TransportKind: plugin.TransportObjectStore}
 }
 func (b *state) Init(context.Context, plugin.Host, plugin.Config) error {
+	if _, err := os.Stat(barrier); err == nil {
+		if err := os.WriteFile(barrier+".ready", nil, 0o600); err != nil {
+			return err
+		}
+		for range 500 {
+			if _, err := os.Stat(barrier); os.IsNotExist(err) {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 	lock, err := os.OpenFile("active", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err

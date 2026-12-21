@@ -27,6 +27,8 @@ type PluginText struct {
 }
 
 type PluginInfo struct {
+	plugin.HostRequirements
+	Incompatible     string                       `json:"incompatible,omitempty"`
 	Management       []plugin.ManagementOperation `json:"management,omitempty"`
 	ImplementationID string                       `json:"implementation_id"`
 	Name             string                       `json:"name,omitempty"`
@@ -69,27 +71,40 @@ type PluginSettingsEdit struct {
 	Values   json.RawMessage `json:"values"`
 }
 
+// MarketplaceAsset describes one verified platform asset before installation.
+type MarketplaceAsset struct {
+	MinimumOS        string   `json:"minimum_os,omitempty"`
+	RuntimeLibraries []string `json:"runtime_libraries,omitempty"`
+}
+
 type MarketplaceEntry struct {
-	ID            string                     `json:"id"`
-	Name          string                     `json:"name"`
-	Icon          string                     `json:"icon,omitempty"`
-	IconPNG       []byte                     `json:"icon_png,omitempty"`
-	Author        string                     `json:"author"`
-	Official      bool                       `json:"official,omitempty"`
-	Category      string                     `json:"category"`
-	Version       string                     `json:"version"`
-	Summary       string                     `json:"summary"`
-	Description   string                     `json:"description,omitempty"`
-	Highlights    []string                   `json:"highlights,omitempty"`
-	HowTo         []string                   `json:"how_to,omitempty"`
-	Privacy       string                     `json:"privacy,omitempty"`
-	ZeroConfig    bool                       `json:"zero_config,omitempty"`
-	Repository    string                     `json:"repository"`
-	Ref           string                     `json:"ref,omitempty"`
-	Path          string                     `json:"path,omitempty"`
-	BuildFallback bool                       `json:"build_fallback,omitempty"`
-	Capabilities  []string                   `json:"capabilities,omitempty"`
-	I18N          map[string]MarketplaceText `json:"i18n,omitempty"`
+	Assets             map[string]MarketplaceAsset `json:"assets,omitempty"`
+	LatestIncompatible string                      `json:"latest_incompatible,omitempty"`
+	plugin.HostRequirements
+	Platforms          []string                   `json:"platforms,omitempty"`
+	Incompatible       string                     `json:"incompatible,omitempty"`
+	LatestVersion      string                     `json:"latest_version,omitempty"`
+	LatestRequirements *plugin.HostRequirements   `json:"latest_requirements,omitempty"`
+	ID                 string                     `json:"id"`
+	Name               string                     `json:"name"`
+	Icon               string                     `json:"icon,omitempty"`
+	IconPNG            []byte                     `json:"icon_png,omitempty"`
+	Author             string                     `json:"author"`
+	Official           bool                       `json:"official,omitempty"`
+	Category           string                     `json:"category"`
+	Version            string                     `json:"version"`
+	Summary            string                     `json:"summary"`
+	Description        string                     `json:"description,omitempty"`
+	Highlights         []string                   `json:"highlights,omitempty"`
+	HowTo              []string                   `json:"how_to,omitempty"`
+	Privacy            string                     `json:"privacy,omitempty"`
+	ZeroConfig         bool                       `json:"zero_config,omitempty"`
+	Repository         string                     `json:"repository"`
+	Ref                string                     `json:"ref,omitempty"`
+	Path               string                     `json:"path,omitempty"`
+	BuildFallback      bool                       `json:"build_fallback,omitempty"`
+	Capabilities       []string                   `json:"capabilities,omitempty"`
+	I18N               map[string]MarketplaceText `json:"i18n,omitempty"`
 }
 
 // MarketplaceText overrides display-only catalog fields for one language.
@@ -105,20 +120,29 @@ type MarketplaceText struct {
 }
 
 type PluginMarketplace struct {
-	Version   int                `json:"version"`
-	Source    string             `json:"source"`
-	UpdatedAt string             `json:"updated_at,omitempty"`
-	Warning   string             `json:"warning,omitempty"`
-	Plugins   []MarketplaceEntry `json:"plugins"`
+	ServiceVersion string             `json:"service_version,omitempty"`
+	DesktopVersion string             `json:"desktop_version,omitempty"`
+	Version        int                `json:"version"`
+	Source         string             `json:"source"`
+	UpdatedAt      string             `json:"updated_at,omitempty"`
+	Warning        string             `json:"warning,omitempty"`
+	Plugins        []MarketplaceEntry `json:"plugins"`
+}
+
+type MarketplaceSelection struct {
+	plugin.HostRequirements
+	ID      string `json:"id"`
+	Version string `json:"version"`
 }
 
 type PluginInstallRequest struct {
-	Repository string `json:"repository"`
-	Ref        string `json:"ref,omitempty"`
-	Path       string `json:"path,omitempty"`
-	Build      bool   `json:"build,omitempty"`
-	Replace    bool   `json:"replace,omitempty"`
-	Enable     bool   `json:"enable,omitempty"`
+	Selection  *MarketplaceSelection `json:"selection,omitempty"`
+	Repository string                `json:"repository"`
+	Ref        string                `json:"ref,omitempty"`
+	Path       string                `json:"path,omitempty"`
+	Build      bool                  `json:"build,omitempty"`
+	Replace    bool                  `json:"replace,omitempty"`
+	Enable     bool                  `json:"enable,omitempty"`
 }
 
 func (c *Client) Plugins(ctx context.Context) (out []PluginInfo, err error) {

@@ -253,6 +253,12 @@ func (m *Manager) logDeprecations(warnings []string) {
 // Replace validates a complete TOML document and atomically replaces the file.
 // External editors do not honor ioMu; the watcher imports later external saves.
 func (m *Manager) Replace(revision string, raw []byte) (State, error) {
+	return m.ReplaceChecked(revision, raw, nil)
+}
+
+// ReplaceChecked lets the service admit a parsed change before publishing it.
+// The check runs against the same revision that will be written.
+func (m *Manager) ReplaceChecked(revision string, raw []byte, check func(Config, Config) error) (State, error) {
 	c, meta, err := parseWithMeta(raw)
 	if err != nil {
 		return State{}, err
@@ -278,6 +284,11 @@ func (m *Manager) Replace(revision string, raw []byte) (State, error) {
 	m.mu.RUnlock()
 	if !same {
 		return State{}, ErrConflict
+	}
+	if check != nil {
+		if err := check(m.Current(), c); err != nil {
+			return State{}, err
+		}
 	}
 	// Preserve existing secret relay access_key when omitted by callers that
 	// round-trip redacted GET /v1/config snapshots (e.g. Desktop settings UI),

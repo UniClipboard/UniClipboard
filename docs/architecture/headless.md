@@ -189,11 +189,21 @@ contract](../contracts/local-service-config-contract.md#cross-network-file-and-s
 
 The receiver submits an `api.TransferOffer` through `Engine.AdmitTransfer` before reading data, writes files into a private inbox directory and completes into the ordinary received pipeline. The host may reuse representation buffers after `TransferInbox.Complete` returns. History origin is `external` with plugin ID `unic.transfer`. The transfer never creates a device or trust. The sender keeps its prepared transfer payload in memory. Delivery means that the receiver verified payload hashes and sent a protocol ACK. The ACK precedes receiver file placement and pipeline completion; it does not prove history persistence or system clipboard application. Addresses, tokens, codes and links are never logged.
 
-The plugin manager installs public GitHub Go and Lua plugins from a pinned commit. It prefers a verified release asset and permits a source build only with `--build`. Use `unic plugin list` for installed and active versions, and `unic plugin settings` for revision-checked configuration through the local service. See the [installation contract](../contracts/plugin-contract.md#8-从-github-仓库安装).
+The plugin manager installs public GitHub Go and Lua plugins from a pinned commit. It prefers a verified release asset and permits a source build only with `--build`. Use `unic plugin list` for installed and active versions and any unmet host requirements, and `unic plugin settings` for revision-checked configuration through the local service. See the [installation contract](../contracts/plugin-contract.md#8-从-github-仓库安装).
 
-The marketplace uses the service installation API to activate eligible Go
+The service applies the installer’s OS and runtime library checks to published marketplace asset requirements before choosing a release. The marketplace uses the service installation API to activate eligible Go
 plugin updates in the current service process. The CLI install command updates
-the installation on disk for activation at service startup.
+the installation on disk for activation at service startup. A plugin with
+host requirements triggers a read of the active service identity over the
+profile socket. The reported directory must match the canonical profile
+directory. The CLI cannot supply a version on behalf of a missing host.
+Desktop ownership release takes the same profile installation lock as CLI and service installs. The installer checks requirements under that lock before activation and publication.
+When installation includes enablement, a failed configuration write restores the previous selection under the installation lock. Live replacement preserves the order of enabled plugins. If backend binding fails after enablement, restore the prior configuration only while the written revision still matches. The Engine restores running instances. Direct starts and settings-triggered starts also restore configuration or saved settings after a failed backend binding, unless another writer changed the revision.
+The service rechecks the pinned manifest at startup and leaves incompatible
+instances configured but inactive. It excludes their sync policies from Engine
+settings while preserving the on-disk configuration. Newly enabled instances
+must resolve to a valid installed implementation before a config write.
+See [version admission](../contracts/plugin-contract.md#host-version-requirements).
 
 ## On-demand service for CLI commands
 

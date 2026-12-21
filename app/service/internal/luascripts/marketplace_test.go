@@ -123,3 +123,20 @@ func TestMarketplaceValidationRejectsInvalidEntries(t *testing.T) {
 		t.Fatalf("cache roundtrip failed: %v %+v", err, got)
 	}
 }
+
+func TestPortableReleaseExcludesNativePlatforms(t *testing.T) {
+	cat := BundledMarketplace()
+	cat.Version = 2
+	cat.Plugins = cat.Plugins[:1]
+	p := &cat.Plugins[0]
+	p.Ref = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	p.Version = "1.0.0"
+	p.Platforms = []string{"any"}
+	if err := validateMarketplace(cat); err != nil {
+		t.Fatal(err)
+	}
+	p.Platforms = append(p.Platforms, "darwin/arm64")
+	if validateMarketplace(cat) == nil {
+		t.Fatal("accepted a mixed portable and native release")
+	}
+}

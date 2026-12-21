@@ -12,6 +12,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"golang.org/x/mod/semver"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -230,6 +231,9 @@ func (d *viewState) installedExternalPlugin(id string) (api.PluginInfo, bool) {
 
 func (d *viewState) setExternalPluginEnabled(cfg config.Config, id string, on bool) {
 	if d.live.busy {
+		return
+	}
+	if item, ok := d.installedExternalPlugin(id); on && ok && item.Incompatible != "" {
 		return
 	}
 	if item, ok := d.installedExternalPlugin(id); on && ok && item.LiveStart && item.RunningVersion == "" {
@@ -639,7 +643,7 @@ func (d *viewState) marketplaceUpdateBanner(k desktopkit.Kit, updCount int) {
 }
 
 func (d *viewState) marketplaceUpdateAvailable(installed api.PluginInfo, entry api.MarketplaceEntry) bool {
-	if entry.ID == "" || entry.Version == "" {
+	if entry.Incompatible != "" || entry.ID == "" || entry.Version == "" {
 		return false
 	}
 	if installed.ID != entry.ID {
@@ -647,15 +651,18 @@ func (d *viewState) marketplaceUpdateAvailable(installed api.PluginInfo, entry a
 			installed = implementation
 		}
 	}
-	return installed.Version != "" && entry.Version != installed.Version && installed.Source != "local"
+	return installed.Version != "" && semver.IsValid("v"+installed.Version) && semver.Compare("v"+entry.Version, "v"+installed.Version) > 0 && installed.Source != "local"
 }
 
+func (d *viewState) marketplaceSelection(entry api.MarketplaceEntry) *api.MarketplaceSelection {
+	return &api.MarketplaceSelection{ID: entry.ID, Version: entry.Version, HostRequirements: entry.HostRequirements}
+}
 func (d *viewState) updateMarketplacePlugin(entry api.MarketplaceEntry, name string) {
 	d.installMarketplacePlugin(api.PluginInstallRequest{
+		Selection:  d.marketplaceSelection(entry),
 		Repository: entry.Repository,
 		Ref:        entry.Ref,
 		Path:       entry.Path,
-		Build:      entry.BuildFallback,
 		Replace:    true,
 	}, name, entry.ID)
 }
@@ -1037,6 +1044,8 @@ func (d *viewState) marketplaceBadge(entry api.MarketplaceEntry) pluginHeaderBad
 			return pluginHeaderBadge{d.tr("正在更新"), "blue"}
 		}
 		return pluginHeaderBadge{d.tr("正在安装"), "blue"}
+	case entry.Incompatible != "" || installed && inst.Incompatible != "":
+		return pluginHeaderBadge{d.tr("不兼容"), "gray"}
 	case installed && d.marketplaceUpdateAvailable(inst, entry):
 		return pluginHeaderBadge{d.tr("可更新"), "green"}
 	case installed && inst.Configured:
@@ -1065,6 +1074,7 @@ func (d *viewState) marketplaceDetailInspector(k desktopkit.Kit, entry api.Marke
 				}
 				d.marketplaceInstalledActions(k, entry, inst, task != nil)
 			})
+			d.marketplaceVersions(k, entry, inst)
 			d.marketplaceDetailContent(k, entry)
 			d.marketplaceSourceSection(k, entry)
 		})
@@ -1083,7 +1093,10 @@ func (d *viewState) marketplaceDetailHeader(k desktopkit.Kit, entry api.Marketpl
 					k.Tag(d.tr("官方"), desktopkit.TagProps{Color: "blue"}).Key("off")
 				}
 			})
-			sub := entry.Author + " · v" + entry.Version
+			sub := "v" + entry.Version
+			if entry.Author != "" {
+				sub = entry.Author + " · " + sub
+			}
 			if isInstalled {
 				stText, _ := d.externalPluginStatus(inst)
 				sub += " · " + stText
@@ -1105,12 +1118,12 @@ func (d *viewState) marketplaceInstallActions(k desktopkit.Kit, entry api.Market
 			d.cancelPluginInstall(entry.ID)
 		})
 	} else {
-		k.Button(d.tr("安装"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Icon: desktopkit.IconDownload}).Key("m-install").OnClick(func() {
+		k.Button(d.tr("安装"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Icon: desktopkit.IconDownload, Disabled: entry.Incompatible != ""}).Key("m-install").OnClick(func() {
 			d.installMarketplacePlugin(api.PluginInstallRequest{
+				Selection:  d.marketplaceSelection(entry),
 				Repository: entry.Repository,
 				Ref:        entry.Ref,
 				Path:       entry.Path,
-				Build:      entry.BuildFallback,
 			}, entry.Name, entry.ID)
 		})
 	}
@@ -1144,7 +1157,7 @@ func (d *viewState) marketplaceInstalledActions(k desktopkit.Kit, entry api.Mark
 		if inst.LiveStart && inst.RunningVersion == "" {
 			label = "启动"
 		}
-		k.Button(d.tr(label), desktopkit.ButtonProps{Variant: desktopkit.Primary}).Key("m-enable").Disabled(func() bool { return installing || d.pluginBusy() }).OnClick(func() {
+		k.Button(d.tr(label), desktopkit.ButtonProps{Variant: desktopkit.Primary}).Key("m-enable").Disabled(func() bool { return inst.Incompatible != "" || installing || d.pluginBusy() }).OnClick(func() {
 			if installing || l.busy {
 				return
 			}
@@ -1186,6 +1199,49 @@ func (d *viewState) marketplaceInstalledActions(k desktopkit.Kit, entry api.Mark
 			p.uninstallID = inst.ID
 			p.uninstallName = entry.Name
 		})
+	}
+}
+
+func (d *viewState) marketplaceVersions(k desktopkit.Kit, entry api.MarketplaceEntry, inst api.PluginInfo) {
+	market := d.live.marketplace
+	if entry.HostRequirements == (plugin.HostRequirements{}) && entry.LatestRequirements == nil && entry.Incompatible == "" && inst.Incompatible == "" {
+		return
+	}
+	current := func(v string) string {
+		if v == "" || v == "dev" {
+			return d.tr("未知")
+		}
+		return v
+	}
+	show := func(key, title string, r plugin.HostRequirements) {
+		var parts []string
+		if r.MinServiceVersion != "" {
+			parts = append(parts, "unicd ≥ "+r.MinServiceVersion)
+		}
+		if r.MinDesktopVersion != "" {
+			parts = append(parts, "Desktop ≥ "+r.MinDesktopVersion)
+		}
+		if len(parts) == 0 {
+			parts = append(parts, d.tr("当前平台无可用安装包"))
+		}
+		k.Text(title+" · "+strings.Join(parts, " · "), footnote).Key(key)
+	}
+	k.Text(d.tr("当前版本")+" · unicd "+current(market.ServiceVersion)+" · Desktop "+current(market.DesktopVersion), footnote).Key("host")
+	if entry.Incompatible != "" || entry.HostRequirements != (plugin.HostRequirements{}) {
+		show("required", "v"+entry.Version, entry.HostRequirements)
+	}
+	if entry.Incompatible == "no matching platform asset" && entry.HostRequirements != (plugin.HostRequirements{}) {
+		k.Text(d.tr("当前平台无可用安装包"), footnote).Key("platform")
+	}
+	if entry.LatestRequirements != nil {
+		if entry.LatestIncompatible == "no matching platform asset" {
+			k.Text("v"+entry.LatestVersion+" · "+d.tr("当前平台无可用安装包"), footnote).Key("upgrade")
+		} else {
+			show("upgrade", fmt.Sprintf(d.tr("更新至 v%s"), entry.LatestVersion), *entry.LatestRequirements)
+		}
+	}
+	if inst.Incompatible != "" && inst.Version != entry.Version {
+		show("installed", "v"+inst.Version, inst.HostRequirements)
 	}
 }
 

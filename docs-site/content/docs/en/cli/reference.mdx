@@ -208,7 +208,7 @@ See [Hybrid Relay & Self-Hosting](../core-features/hybrid-relay).
 
 ## plugin
 
-Requirement: `local` (operates directly on files without the service), except `settings` subcommands.
+Most plugin commands work offline. The `settings` commands require a running service. When a plugin declares a minimum host version, install, enable and rollback also require a running service to report the required versions. For a Desktop requirement, start the service from Desktop. The CLI rejects the operation if it cannot confirm compatibility.
 
 ```sh
 unic plugin install URL [--ref REF] [--path DIR] [--build] [--replace] [--enable]

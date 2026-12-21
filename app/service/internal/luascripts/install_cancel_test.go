@@ -169,10 +169,39 @@ func TestPrepareAndCommitInstallSucceedsAndRespectsPostPrepareCancel(t *testing.
 		t.Fatalf("canceled Commit leaked plugin: %+v", found)
 	}
 
+	// A host that disappears before publication cannot admit this bundle.
+	prep.required.MinDesktopVersion = "2.7.0"
+	prep.host = func() HostVersions { return HostVersions{Desktop: "2.7.0"} }
+	_, err = prep.Commit(context.Background(), func(_ Script, publish func() error) error {
+		prep.host = func() HostVersions { return HostVersions{} }
+		return publish()
+	})
+	if err == nil {
+		t.Fatal("published after losing desktop ownership")
+	}
+	prep.required.MinDesktopVersion = ""
+
+	conflict := errors.New("enable conflict")
+	failEnable := func(_ Script, publish func() error) error {
+		if err := publish(); err != nil {
+			return err
+		}
+		return conflict
+	}
+	if _, err := prep.Commit(context.Background(), failEnable); !errors.Is(err, conflict) {
+		t.Fatalf("missing first enable failure: %v", err)
+	}
+	if found, _ := Scan(root); len(found) != 0 {
+		t.Fatal("failed enable left a selection")
+	}
+
 	// Normal Commit publishes the plugin cleanly.
 	id, err := prep.Commit(context.Background(), nil)
 	if err != nil || id != "example.demo" {
 		t.Fatalf("Commit = %q, %v", id, err)
+	}
+	if _, err := prep.Commit(context.Background(), failEnable); !errors.Is(err, conflict) {
+		t.Fatalf("missing existing enable failure: %v", err)
 	}
 	found, errs := Scan(root)
 	if len(errs) != 0 || found["example.demo"].Manifest.Version != "1.0.0" {

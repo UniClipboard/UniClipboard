@@ -12,6 +12,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -129,6 +130,12 @@ func nearbyRendezvous(ctx context.Context, t *testing.T, dir, role string) (func
 				return false
 			}
 			if errno, ok := errors.AsType[syscall.Errno](err); ok {
+				// A Windows rename can expose the destination while the writer
+				// still holds its handle. Wait within the existing stage deadline.
+				const sharingViolation = syscall.Errno(32) // ERROR_SHARING_VIOLATION
+				if runtime.GOOS == "windows" && errno == sharingViolation {
+					return false
+				}
 				t.Fatalf("fixture %s read failed (system error %d)", stage, errno)
 			}
 			check(stage, err)

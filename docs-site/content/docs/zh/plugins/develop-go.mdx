@@ -529,7 +529,7 @@ stderr 会被丢弃、错误文本不跨进程，所以排查问题主要依靠�
 4. **验证安装**：在干净的 `UNIC_HOME` 中执行不带 `--build` 的安装，确认能直接使用预编译包。
 5. 客户端优先使用可用的 `registry-v2.json`。每个版本单独列一条。`ref` 填写完整提交 SHA，`version` 填写完整的语义化版本号，`platforms` 列出支持的平台（`GOOS/GOARCH` 或 `any`）。如果插件要求最低服务版本或桌面端版本，请在 `spec.toml` 中设置 `min_service_version` 或 `min_desktop_version`，并将相同的值写入版本条目。仅更新旧目录不会更新正在使用的 v2 目录。
 
-   以下规则仅适用于旧目录。**上架市场**：向 [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins) 的 `registry.json` 提交条目：必填 `id`、`name`、`author`、`category`（`share`、`text`、`organize`、`sync`）、`version`、`summary`、`repository`；可选 `official`、`description`、`highlights`、`how_to`、`privacy`、`zero_config`、`ref`、`path`、`build_fallback`、`capabilities`、`i18n`。`i18n` 最多包含 16 个语言标签，可分别覆盖名称、作者、简介、详细说明、亮点、步骤和隐私说明；亮点与步骤的翻译数量必须与默认数组相同。市场条目不会授予源码构建或执行权限，安装仍走完整校验。
+   向 [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins) 提交条目。旧版 `registry.json` 要求 ID 唯一，`ref` 可选。v2 允许同一 ID 有多个不同版本，每个版本都必须填写 `ref`。两个目录都必须填写 `id`、`name`、`author`、`category`（`share`、`text`、`organize`、`sync`）、`version`、`summary`、`repository`。可选字段包括 `official`、`description`、`highlights`、`how_to`、`privacy`、`zero_config`、`path`、`build_fallback`、`capabilities`、`i18n`。`i18n` 最多包含 16 个语言标签，可分别覆盖名称、作者、简介、详细说明、亮点、步骤和隐私说明。亮点与步骤的翻译数量必须与默认数组相同。市场条目不会授予源码构建或执行权限，安装仍走完整校验。
 
 ## 常见错误
 

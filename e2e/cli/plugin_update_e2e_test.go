@@ -120,10 +120,14 @@ package = "."
 capabilities = ["action"]
 min_desktop_version = "2.7.0"`)})
 	responses["/registry-v2.json"] = fmt.Appendf(nil, `{"version":2,"plugins":[
+ {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"6.0.0","ref":%q,"platforms":["%s/%s"],"assets":{"%s/%s":{"runtime_libraries":["missing"]}}},
+ {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"5.0.0","ref":%q,"platforms":["%s/%s"],"assets":{"%s/%s":{"minimum_os":"9999.1"}}},
  {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"4.0.0","ref":%q,"min_desktop_version":"2.7.0","platforms":["%s/%s"]},
  {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"2.0.0","ref":%q,"platforms":["%s/%s"]},
  {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"3.0.0","ref":%q,"platforms":["unknown/unknown"]},
- {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"1.0.0","ref":%q,"platforms":["%s/%s"]}]}`, id, repository, blocked, runtime.GOOS, runtime.GOARCH, id, repository, commits[1], runtime.GOOS, runtime.GOARCH, id, repository, commits[2], id, repository, commits[0], runtime.GOOS, runtime.GOARCH)
+ {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"1.0.0","ref":%q,"platforms":["%s/%s"]}]}`, id, repository, strings.Repeat("6", 40), runtime.GOOS, runtime.GOARCH, runtime.GOOS, runtime.GOARCH,
+		id, repository, strings.Repeat("5", 40), runtime.GOOS, runtime.GOARCH, runtime.GOOS, runtime.GOARCH,
+		id, repository, blocked, runtime.GOOS, runtime.GOARCH, id, repository, commits[1], runtime.GOOS, runtime.GOARCH, id, repository, commits[2], id, repository, commits[0], runtime.GOOS, runtime.GOARCH)
 	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if data := responses[r.URL.Path]; data != nil {
 			_, _ = w.Write(data)
@@ -164,6 +168,9 @@ min_desktop_version = "2.7.0"`)})
 		t.Fatalf("expected only highest compatible platform pin, got %+v: %v", catalog, err)
 	}
 	entry := catalog.Plugins[0]
+	if entry.LatestVersion != "6.0.0" || entry.LatestIncompatible != "no matching platform asset" {
+		t.Fatalf("missing latest platform rejection: %+v", entry)
+	}
 	selected := api.MarketplaceSelection{ID: entry.ID, Version: entry.Version, HostRequirements: entry.HostRequirements}
 	if _, err := client.InstallPlugin(ctx, api.PluginInstallRequest{Repository: repository, Ref: commits[0], Selection: &selected}); err == nil || !strings.Contains(err.Error(), "does not match pinned manifest") {
 		t.Fatalf("mismatched marketplace version was not rejected: %v", err)
@@ -364,7 +371,7 @@ min_desktop_version = "2.7.0"`)})
 			t.Fatal(err)
 		}
 		data, err := json.MarshalIndent(map[string]any{
-			"marketplace_selection": selected, "service_pid": cmd.Process.Pid, "installed_commit": updated.Commit, "instances": 2,
+			"latest_incompatible": entry.LatestIncompatible, "marketplace_selection": selected, "service_pid": cmd.Process.Pid, "installed_commit": updated.Commit, "instances": 2,
 			"running_version": updated.RunningVersion, "channels_preserved": true,
 			"failed_candidate_rejected": true, "action_replaced": true, "restart_required": false,
 			"interrupted_transfers_resolved":   true,

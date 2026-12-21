@@ -261,7 +261,7 @@ func parseMarketplaceJSON(raw []byte) (api.PluginMarketplace, error) {
 		if !decodeMinimum(entry.MinService, &p.MinServiceVersion) || !decodeMinimum(entry.MinDesktop, &p.MinDesktopVersion) {
 			return api.PluginMarketplace{}, errors.New("invalid marketplace host requirements")
 		}
-		p.Incompatible, p.LatestVersion, p.LatestRequirements = "", "", nil
+		p.Incompatible, p.LatestVersion, p.LatestRequirements, p.LatestIncompatible = "", "", nil, ""
 		p.HostRequirements = requirements(p.HostRequirements, p.Repository, p.Ref)
 		cat.Plugins[i] = p
 	}
@@ -289,6 +289,14 @@ func validateMarketplace(cat api.PluginMarketplace) error {
 		if cat.Version == 2 {
 			if !validVersion(p.Version) || !commitPattern.MatchString(p.Ref) || len(p.Platforms) > 64 {
 				return errors.New("invalid marketplace release")
+			}
+			if p.Assets != nil && (len(p.Assets) == 0 || len(p.Assets) > 64) {
+				return errors.New("invalid marketplace assets")
+			}
+			for platform, asset := range p.Assets {
+				if !slices.Contains(p.Platforms, platform) || platform == "any" || len(asset.RuntimeLibraries) > 64 || len(asset.MinimumOS) > 64 || (asset.MinimumOS != "" && !versionAtLeast(asset.MinimumOS, asset.MinimumOS)) {
+					return errors.New("invalid marketplace asset requirements")
+				}
 			}
 			key += "@" + semver.Canonical("v"+p.Version)
 		}
@@ -421,9 +429,21 @@ func writeMarketplaceCache(path string, rec marketplaceCacheRecord) error {
 	return atomicWrite(filepath.Dir(path), filepath.Base(path), raw)
 }
 
+func platformAvailable(p api.MarketplaceEntry, version func() string) bool {
+	if p.BuildFallback || slices.Contains(p.Platforms, "any") {
+		return true
+	}
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	if p.Assets == nil {
+		return slices.Contains(p.Platforms, platform)
+	}
+	a, ok := p.Assets[platform]
+	return ok && artifactCompatible(a.MinimumOS, a.RuntimeLibraries, version)
+}
+
 // SelectMarketplace evaluates the full cached catalog against this generation.
 // Keep a blocked row when no release is usable so the user can see why.
-func (h HostVersions) SelectMarketplace(cat api.PluginMarketplace) api.PluginMarketplace {
+func (h HostVersions) SelectMarketplace(ctx context.Context, cat api.PluginMarketplace) api.PluginMarketplace {
 	cat.ServiceVersion, cat.DesktopVersion = h.Service, h.Desktop
 	if cat.Version == 1 {
 		for i, p := range cat.Plugins {
@@ -436,10 +456,11 @@ func (h HostVersions) SelectMarketplace(cat api.PluginMarketplace) api.PluginMar
 	byID := make(map[string]int)
 	selected := cat.Plugins[:0]
 	latest := make(map[string]api.MarketplaceEntry)
+	osVersion := systemVersion(ctx)
 	for _, p := range cat.Plugins {
 		if err := h.Check(p.HostRequirements); err != nil {
 			p.Incompatible = err.Error()
-		} else if !slices.Contains(p.Platforms, "any") && !slices.Contains(p.Platforms, runtime.GOOS+"/"+runtime.GOARCH) && !p.BuildFallback {
+		} else if !platformAvailable(p, osVersion) {
 			p.Incompatible = "no matching platform asset"
 		}
 		i, exists := byID[p.ID]
@@ -464,6 +485,7 @@ func (h HostVersions) SelectMarketplace(cat api.PluginMarketplace) api.PluginMar
 	for i, p := range selected {
 		if top := latest[p.ID]; top.Version != p.Version {
 			selected[i].LatestVersion = top.Version
+			selected[i].LatestIncompatible = top.Incompatible
 			selected[i].LatestRequirements = &top.HostRequirements
 		}
 	}

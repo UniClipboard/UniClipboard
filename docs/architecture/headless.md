@@ -191,7 +191,7 @@ The receiver submits an `api.TransferOffer` through `Engine.AdmitTransfer` befor
 
 The plugin manager installs public GitHub Go and Lua plugins from a pinned commit. It prefers a verified release asset and permits a source build only with `--build`. Use `unic plugin list` for installed and active versions, and `unic plugin settings` for revision-checked configuration through the local service. See the [installation contract](../contracts/plugin-contract.md#8-从-github-仓库安装).
 
-The marketplace uses the service installation API to activate eligible Go
+The service applies the installer’s OS and runtime library checks to published marketplace asset requirements before choosing a release. The marketplace uses the service installation API to activate eligible Go
 plugin updates in the current service process. The CLI install command updates
 the installation on disk for activation at service startup. A plugin with
 host requirements triggers a read of the active service identity over the

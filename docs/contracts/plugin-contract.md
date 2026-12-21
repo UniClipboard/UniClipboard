@@ -362,6 +362,18 @@ and a `platforms` array of `GOOS/GOARCH` strings. Use `any` for portable scripts
 Publish only verified platforms. Verify asset digests against the pinned
 manifest before listing a platform. A release with `build_fallback` also
 permits source builds. Duplicate version precedence within one ID is invalid.
+
+For native releases, optional `assets` maps up to 64 published platform keys
+to their requirements. For example, `{"darwin/arm64":{"minimum_os":"13.0"}}`
+declares a single native package. Each key must also occur in `platforms`.
+An empty map is invalid. When present this map is exhaustive for native
+packages. Omit the map for portable scripts or platform-only listings.
+A nonempty `runtime_libraries` array prevents automatic binary selection.
+A nonempty `minimum_os` requires a verified macOS version at least that high.
+An unavailable probe rejects that binary. Source build permission remains
+independent. A platform claim cannot guarantee the asset remains downloadable.
+Never switch pins on download or integrity failure.
+
 Cache the full catalog and group releases by ID on every read. Select the
 highest compatible release with a platform match or a permitted source build.
 If no release qualifies, retain the highest release for explanation and

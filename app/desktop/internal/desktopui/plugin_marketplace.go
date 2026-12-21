@@ -1239,7 +1239,11 @@ func (d *viewState) marketplaceVersions(k desktopkit.Kit, entry api.MarketplaceE
 		k.Text(d.tr("当前平台无可用安装包"), footnote).Key("platform")
 	}
 	if entry.LatestRequirements != nil {
-		show("upgrade", fmt.Sprintf(d.tr("更新至 v%s"), entry.LatestVersion), *entry.LatestRequirements)
+		if entry.LatestIncompatible == "no matching platform asset" {
+			k.Text("v"+entry.LatestVersion+" · "+d.tr("当前平台无可用安装包"), footnote).Key("upgrade")
+		} else {
+			show("upgrade", fmt.Sprintf(d.tr("更新至 v%s"), entry.LatestVersion), *entry.LatestRequirements)
+		}
 	}
 	if inst.Incompatible != "" && inst.Version != entry.Version {
 		show("installed", "v"+inst.Version, inst.HostRequirements)

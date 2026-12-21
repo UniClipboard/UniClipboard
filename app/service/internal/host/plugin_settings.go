@@ -184,7 +184,7 @@ func (n *Node) pluginsLocked() []api.PluginInfo {
 }
 
 func (n *Node) PluginMarketplace(ctx context.Context, refresh bool) (api.PluginMarketplace, error) {
-	return n.pluginHost().SelectMarketplace(luascripts.FetchMarketplaceWithMirror(ctx, n.luaDir, refresh, n.cfg.Current().Plugins.MirrorURL)), nil
+	return n.pluginHost().SelectMarketplace(ctx, luascripts.FetchMarketplaceWithMirror(ctx, n.luaDir, refresh, n.cfg.Current().Plugins.MirrorURL)), nil
 }
 
 func (n *Node) InstallPlugin(ctx context.Context, in api.PluginInstallRequest) (api.PluginInfo, error) {

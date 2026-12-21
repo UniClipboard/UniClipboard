@@ -51,7 +51,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [peer-device-info](cases/peer-device-info.txtar) | view | isolated | Verify device information, pairing cat coats, live peer updates, and isolated demo fixtures in software-rendered light and dark views. |
 | [plugin-management-admission](cases/plugin-management-admission.txtar) | process | isolated | Exercise the production Engine through two isolated instances. |
 | [plugin-management](cases/plugin-management.txtar) | native | isolated | Check instance availability, stale clicks and saved state across restart in native plugin settings. |
-| [plugin-workspace](cases/plugin-workspace.txtar) | view | isolated | Keep the plugin marketplace usable at minimum window size and refresh an instance's settings after replacing its implementation. |
+| [plugin-workspace](cases/plugin-workspace.txtar) | view | isolated | Show skipped platform releases at minimum window size and refresh an instance's settings after replacing its implementation. |
 | [production-boundary](cases/production-boundary.txtar) | process | isolated | Build independent launcher, resident Helper and demo commands and verify their dependency and embedded catalogue boundaries. |
 | [quick-panel-contract](cases/quick-panel-contract.txtar) | process | isolated | Target session, clipboard application, cancellation and paste-request ordering with OS fixtures. |
 | [quick-panel-screenshots](cases/quick-panel-screenshots.txtar) | view | isolated | Quick-panel history, action menu and image-grid compositions in both themes. |

@@ -71,7 +71,15 @@ type PluginSettingsEdit struct {
 	Values   json.RawMessage `json:"values"`
 }
 
+// MarketplaceAsset describes one verified platform asset before installation.
+type MarketplaceAsset struct {
+	MinimumOS        string   `json:"minimum_os,omitempty"`
+	RuntimeLibraries []string `json:"runtime_libraries,omitempty"`
+}
+
 type MarketplaceEntry struct {
+	Assets             map[string]MarketplaceAsset `json:"assets,omitempty"`
+	LatestIncompatible string                      `json:"latest_incompatible,omitempty"`
 	plugin.HostRequirements
 	Platforms          []string                   `json:"platforms,omitempty"`
 	Incompatible       string                     `json:"incompatible,omitempty"`

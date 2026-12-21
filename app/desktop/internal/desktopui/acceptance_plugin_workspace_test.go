@@ -14,6 +14,7 @@ import (
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/plugin"
 )
 
 // Failure inventory: the detail occludes the compact list, back or Escape exits the workspace,
@@ -68,7 +69,8 @@ func scenarioPluginWorkspace(t *testing.T) {
 	mux.HandleFunc("GET /v1/sync-backends", reply([]api.SyncBackendInfo{}))
 	mux.HandleFunc("GET /v1/plugins/marketplace", reply(api.PluginMarketplace{ServiceVersion: "2.7.0", DesktopVersion: "2.6.0",
 		Plugins: []api.MarketplaceEntry{
-			{ID: pluginID, Name: syncName, Repository: repository, Version: "2.0.0", Category: "sync"},
+			{ID: pluginID, Name: syncName, Repository: repository, Version: "2.0.0", Category: "sync",
+				LatestVersion: "3.0.0", LatestIncompatible: "no matching platform asset", LatestRequirements: &plugin.HostRequirements{MinServiceVersion: "2.6.0"}},
 			{MinDesktopVersion: "2.7.0", Incompatible: "requires Desktop >= 2.7.0", ID: "fixture.share", Name: shareName, Version: "1.0.0", Category: "share"},
 		},
 	}))
@@ -180,6 +182,10 @@ func scenarioPluginWorkspace(t *testing.T) {
 				_, ok := view.AccessByRole(ui.RoleRegion, syncName)
 				return ok
 			})
+			if !view.HasText("v3.0.0 · 当前平台无可用安装包") {
+				t.Fatal("missing skipped platform reason")
+			}
+			t.Run("platform", func(t *testing.T) { proof.Capture(t, view) })
 			view.Key(0, ui.KeyEscape)
 			waitPluginWorkspace(t, view, "market list after Escape", func() bool {
 				_, ok := view.AccessByRole(ui.RoleButton, shareName)

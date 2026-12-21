@@ -34,7 +34,10 @@ It cannot substitute the CLI version or infer a missing Desktop version.
 
 Marketplace entries and installed records may carry `min_service_version`,
 `min_desktop_version` and an `incompatible` reason. When a newer release
-cannot be selected, `latest_version` and `latest_requirements` describe it.
+cannot be selected, `latest_version` and `latest_requirements` describe it. The service computes
+`latest_incompatible` from the skipped release on each read. The value
+`no matching platform asset` indicates that no listed package or permitted
+build matches the current host. Ignore any registry-supplied rejection reason.
 For a v2 install, send `selection` with `id`, `version` and both declared
 minimums alongside the pinned `ref`. Reject disagreement with the effective
 manifest. A manual request without a selection still checks the manifest.

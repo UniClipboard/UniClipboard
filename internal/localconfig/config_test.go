@@ -59,6 +59,21 @@ auto_file_max_bytes = "100MB"
 	if got := c.Desktop.QuickPanelPositionOrDefault(); got != "center" {
 		t.Errorf("default quick_panel_position = %q, want center", got)
 	}
+	if got := c.Desktop.QuickPanelCacheOrDefault(); got != QuickPanelCacheLow {
+		t.Errorf("default quick_panel_cache = %q, want %q", got, QuickPanelCacheLow)
+	}
+	for _, cache := range []string{QuickPanelCacheLow, QuickPanelCacheHot} {
+		parsed, err := Parse([]byte("[desktop]\nquick_panel_cache = \"" + cache + "\"\n"))
+		if err != nil {
+			t.Fatalf("parse quick_panel_cache=%q: %v", cache, err)
+		}
+		if parsed.Desktop.QuickPanelCache != cache || parsed.Desktop.QuickPanelCacheOrDefault() != cache {
+			t.Errorf("quick_panel_cache = %q, want %q", parsed.Desktop.QuickPanelCacheOrDefault(), cache)
+		}
+	}
+	if _, err := Parse([]byte("[desktop]\nquick_panel_cache = \"invalid\"\n")); err == nil {
+		t.Fatal("invalid quick_panel_cache was accepted")
+	}
 	for _, pos := range []string{"center", "cursor", "caret"} {
 		parsed, err := Parse([]byte("[desktop]\nquick_panel_position = \"" + pos + "\"\n"))
 		if err != nil {

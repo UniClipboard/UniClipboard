@@ -33,6 +33,12 @@ The Desktop tray owns system-wide registration, retry and effective status.
 No target identity or OS input command enters service DTOs. See the
 [Desktop quick-panel contract](desktop-quick-panel-contract.md).
 
+`desktop.quick_panel_cache` accepts `"low"` or `"hot"` and defaults to
+`"low"`. It controls whether the hidden Quick Panel process retires after its
+idle window or keeps its process-level runtime warm. The setting does not
+retain hidden windows, history payloads, preview caches, captured target
+identity or temporary clipboard state.
+
 ## Desktop language configuration
 
 The existing configuration response and TOML save API include `desktop.language`.

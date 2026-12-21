@@ -69,7 +69,8 @@ func (s *desktopScenario) windowsNearbyListener(args []string) error {
 	return nil
 }
 
-// Return only the result. Never copy addresses or the machine socket table.
+// Get-NetUDPEndpoint can omit a process sharing UDP 5353 with DNS Client.
+// Match the child and port in netstat and return only the result.
 func observeWindowsMDNS(parent context.Context, pid int, listening bool) error {
 	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
@@ -77,8 +78,10 @@ func observeWindowsMDNS(parent context.Context, pid int, listening bool) error {
 $ErrorActionPreference = 'Stop'
 if ((Get-Service -Name Dnscache).Status -ne 'Running') { exit 2 }
 $end = [DateTime]::UtcNow.AddSeconds(5)
+$pattern = '^\s*UDP\s+\S+:5353\s+\*:\*\s+' + [int]$env:TEST_OWNER + '\s*$'
 do {
-    $sockets = @(Get-NetUDPEndpoint | Where-Object { $_.OwningProcess -eq [int]$env:TEST_OWNER -and $_.LocalPort -eq 5353 })
+    $sockets = @(netstat.exe -ano | Select-String -Pattern $pattern)
+    if ($LASTEXITCODE -ne 0) { exit 4 }
     if (($sockets.Count -gt 0) -eq [bool]::Parse($env:TEST_LISTENING)) { exit 0 }
     Start-Sleep -Milliseconds 150
 } while ([DateTime]::UtcNow -lt $end)
@@ -87,7 +90,7 @@ exit 3
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", query)
 	cmd.Env = append(os.Environ(), "TEST_OWNER="+strconv.Itoa(pid), "TEST_LISTENING="+strconv.FormatBool(listening))
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("Windows UDP 5353 expected listening=%t (2 DNS Client inactive, 3 wrong socket state): %w", listening, err)
+		return fmt.Errorf("Windows UDP 5353 expected listening=%t (2 DNS Client inactive, 3 wrong socket state, 4 netstat failed): %w", listening, err)
 	}
 	return nil
 }

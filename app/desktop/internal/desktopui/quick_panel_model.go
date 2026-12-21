@@ -472,6 +472,7 @@ func (p *quickPanelState) applySearch() {
 	p.anchor = ui.Rect{}
 	p.update()
 	p.normalizeFilters()
+	p.syncSearchConditions()
 	l := p.live.d.live
 	l.invalidateSearch()
 	// The canceled request may still hold the search slot. Keep the query

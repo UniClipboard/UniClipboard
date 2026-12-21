@@ -159,7 +159,7 @@ func scenarioTagManager(t *testing.T) {
 					menu("#工作")
 					choose("显示条目")
 					settleFixtureHistory(t, tt, d)
-					if d.tag != "工作" || len(d.filtered()) != 3 {
+					if strings.Join(d.search.tags, ",") != "工作" || len(d.filtered()) != 3 {
 						t.Fatal("recolored tag lost its associations")
 					}
 				case "sidebar":

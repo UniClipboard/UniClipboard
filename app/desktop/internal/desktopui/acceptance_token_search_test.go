@@ -73,16 +73,16 @@ func scenarioTokenSearch(t *testing.T) {
 					case "device":
 						tt.Type("@Linux")
 						choose("Linux 工作站")
-						if d.source != "linux" || d.query != "" || len(d.filtered()) != 2 {
+						if d.search.sourceID() != "linux" || d.search.query != "" || len(d.filtered()) != 2 {
 							t.Fatal("device condition not applied")
 						}
 						tt.Key(0, ui.KeyBackspace)
-						if d.source != "" || d.search.buffer != "" {
+						if d.search.sourceID() != "" || d.search.buffer != "" {
 							t.Fatal("Backspace did not delete the whole condition")
 						}
 						tt.Type("@Linux")
 						tt.Key(0, ui.KeyTab)
-						if d.source != "linux" {
+						if d.search.sourceID() != "linux" {
 							t.Fatal("Tab did not complete device")
 						}
 					case "tags":
@@ -98,13 +98,13 @@ func scenarioTokenSearch(t *testing.T) {
 							t.Fatal("tag intersection not applied")
 						}
 						tt.Key(0, ui.KeyBackspace)
-						if d.tag != "" || d.search.buffer != "" {
+						if len(d.search.tags) != 0 || d.search.buffer != "" {
 							t.Fatal("Backspace did not delete the whole tag badge")
 						}
 					case "type":
 						tt.Type("/image")
 						choose("图片")
-						if d.kind != "图片" || len(d.filtered()) != 1 {
+						if d.search.kindLabel() != "图片" || len(d.filtered()) != 1 {
 							t.Fatal("type condition not applied")
 						}
 						if err := tt.Click("移除类型条件"); err != nil {
@@ -117,7 +117,7 @@ func scenarioTokenSearch(t *testing.T) {
 					case "time":
 						tt.Type("on:yesterday")
 						choose("昨天")
-						if d.timeRange != "yesterday" || len(d.filtered()) != 14 {
+						if d.search.timeRange != "yesterday" || len(d.filtered()) != 14 {
 							t.Fatal("time condition not applied")
 						}
 					case "extension":
@@ -143,7 +143,7 @@ func scenarioTokenSearch(t *testing.T) {
 						}
 						tt.Key(0, ui.KeyTab)
 						settleFixtureHistory(t, tt, d)
-						if strings.Join(strings.Fields(d.query), " ") != "HTTP 服务示例" || d.source != "linux" || len(d.filtered()) != 1 {
+						if strings.Join(strings.Fields(d.search.query), " ") != "HTTP 服务示例" || d.search.sourceID() != "linux" || len(d.filtered()) != 1 {
 							t.Fatal("completion lost surrounding text")
 						}
 						tt.Type("X")
@@ -153,13 +153,13 @@ func scenarioTokenSearch(t *testing.T) {
 					case "literal":
 						tt.Type("/tmp/example @nobody")
 						tt.Key(0, ui.KeyEnter)
-						if d.query != "/tmp/example @nobody" || d.source != "" || d.kind != "" {
+						if d.search.query != "/tmp/example @nobody" || d.search.sourceID() != "" || d.search.kindLabel() != "" {
 							t.Fatal("unknown syntax did not remain literal")
 						}
 					case "paste":
 						tt.Type("/image #设计 ext:png ")
 						settleFixtureHistory(t, tt, d)
-						if d.kind != "图片" || d.tag != "设计" || len(d.filtered()) != 1 {
+						if d.search.kindLabel() != "图片" || strings.Join(d.search.tags, ",") != "设计" || len(d.filtered()) != 1 {
 							t.Fatal("completed pasted conditions were not applied")
 						}
 					case "pointer":
@@ -174,14 +174,14 @@ func scenarioTokenSearch(t *testing.T) {
 						}
 						tt.Type("HTTP 服务示例")
 						settleFixtureHistory(t, tt, d)
-						if d.source != "linux" || d.query != "HTTP 服务示例" || len(d.filtered()) != 1 {
-							t.Fatalf("pointer completion: source=%q query=%q buffer=%q results=%d", d.source, d.query, d.search.buffer, len(d.filtered()))
+						if d.search.sourceID() != "linux" || d.search.query != "HTTP 服务示例" || len(d.filtered()) != 1 {
+							t.Fatalf("pointer completion: source=%q query=%q buffer=%q results=%d", d.search.sourceID(), d.search.query, d.search.buffer, len(d.filtered()))
 						}
 					case "quote":
 						text := `"@Linux" "/image" \#设计 `
 						tt.Type(text)
 						tt.Key(0, ui.KeyEnter)
-						if d.query != text || d.source != "" || d.kind != "" || d.tag != "" {
+						if d.search.query != text || d.search.sourceID() != "" || d.search.kindLabel() != "" || len(d.search.tags) != 0 {
 							t.Fatal("quoted or escaped words became conditions")
 						}
 					case "filters":
@@ -195,7 +195,7 @@ func scenarioTokenSearch(t *testing.T) {
 						}
 						tt.ClickAt(chip.Bounds.Center())
 						settleFixtureHistory(t, tt, d)
-						if d.source != "linux" || len(d.filtered()) != 2 {
+						if d.search.sourceID() != "linux" || len(d.filtered()) != 2 {
 							t.Fatal("source filter did not apply")
 						}
 						// Close the filter popover and remove the token chip directly from the omnibar.
@@ -206,7 +206,7 @@ func scenarioTokenSearch(t *testing.T) {
 							t.Fatal(err)
 						}
 						settleFixtureHistory(t, tt, d)
-						if d.source != "" || len(d.filtered()) != 22 {
+						if d.search.sourceID() != "" || len(d.filtered()) != 22 {
 							t.Fatal("chip and filter control drifted")
 						}
 					case "keyboard":
@@ -214,8 +214,8 @@ func scenarioTokenSearch(t *testing.T) {
 						lastSource := d.search.options[len(d.search.options)-1].value
 						tt.Key(0, ui.KeyUp)
 						tt.Key(0, ui.KeyTab)
-						if d.source != lastSource {
-							t.Fatalf("Up did not wrap to the last candidate: source=%q want=%q", d.source, lastSource)
+						if d.search.sourceID() != lastSource {
+							t.Fatalf("Up did not wrap to the last candidate: source=%q want=%q", d.search.sourceID(), lastSource)
 						}
 						if err := tt.Click("清除搜索"); err != nil {
 							t.Fatal(err)
@@ -229,8 +229,8 @@ func scenarioTokenSearch(t *testing.T) {
 						want := d.search.options[next].value
 						tt.Key(0, ui.KeyDown)
 						tt.Key(0, ui.KeyEnter)
-						if d.source != want {
-							t.Fatalf("Down choice: source=%q buffer=%q highlight=%d", d.source, d.search.buffer, d.search.highlight)
+						if d.search.sourceID() != want {
+							t.Fatalf("Down choice: source=%q buffer=%q highlight=%d", d.search.sourceID(), d.search.buffer, d.search.highlight)
 						}
 					case "escape":
 						d.tags = append(d.tags, historyTag{id: "file-tag", name: "文件"})
@@ -239,22 +239,22 @@ func scenarioTokenSearch(t *testing.T) {
 							t.Fatal("file tag candidate missing before Escape")
 						}
 						tt.Key(0, ui.KeyEscape)
-						if _, ok := suggestion("文件"); ok || d.search.open || d.search.buffer != "" || d.query != "" || len(d.filtered()) != 22 {
-							t.Fatalf("Escape did not exit file tag search: candidates=%v input=%q query=%q results=%d", d.search.open, d.search.buffer, d.query, len(d.filtered()))
+						if _, ok := suggestion("文件"); ok || d.search.open || d.search.buffer != "" || d.search.query != "" || len(d.filtered()) != 22 {
+							t.Fatalf("Escape did not exit file tag search: candidates=%v input=%q query=%q results=%d", d.search.open, d.search.buffer, d.search.query, len(d.filtered()))
 						}
 						tt.Type("#设计")
 						choose("设计")
 						tt.Type("@Lin")
 						tt.Key(0, ui.KeyEscape)
 						settleFixtureHistory(t, tt, d)
-						if d.search.open || d.query != "" || d.tag != "" || len(d.filtered()) != 22 {
+						if d.search.open || d.search.query != "" || len(d.search.tags) != 0 || len(d.filtered()) != 22 {
 							t.Fatal("Escape did not clear the query and applied conditions")
 						}
 
 					case "zero":
 						tt.Type("/richtext")
 						choose("富文本")
-						if d.kind != "富文本" || len(d.filtered()) != 0 {
+						if d.search.kindLabel() != "富文本" || len(d.filtered()) != 0 {
 							t.Fatal("zero-count candidate did not apply")
 						}
 						if err := tt.Click("清除搜索"); err != nil {
@@ -265,7 +265,7 @@ func scenarioTokenSearch(t *testing.T) {
 							t.Fatal("zero-result search could not be cleared")
 						}
 					}
-					results = append(results, sample{skin, theme, scenario, d.query, d.source, d.tag, d.kind, d.timeRange, len(d.filtered())})
+					results = append(results, sample{skin, theme, scenario, d.search.query, d.search.sourceID(), strings.Join(d.search.tags, ","), d.search.kindLabel(), d.search.timeRange, len(d.filtered())})
 				})
 			}
 		}

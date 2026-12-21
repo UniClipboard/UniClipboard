@@ -398,8 +398,8 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	d.applyLive()
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("row 001")
-	if d.query != "row 001" {
-		t.Fatalf("search input did not change query: %q", d.query)
+	if d.search.query != "row 001" {
+		t.Fatalf("search input did not change query: %q", d.search.query)
 	}
 	spin("query cancellation", func() bool {
 		return !d.live.loading && len(d.entries) == 1 && strings.Contains(d.entries[0].preview, "row 001")
@@ -418,7 +418,7 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	default:
 	}
 	spin("reconnect reconciliation", func() bool { return !d.live.loading && d.live.appliedSerial > serial })
-	if d.query != "row 001" || len(d.entries) != 1 || d.selected != selected {
+	if d.search.query != "row 001" || len(d.entries) != 1 || d.selected != selected {
 		t.Fatal("restart lost query or selection")
 	}
 	checks = append(checks, "real service restart and reconnect retain the query and selected result")

@@ -133,7 +133,7 @@ func (d *viewState) historyHeadingTitle() string {
 }
 
 func (d *viewState) hasExtraTagFilter() bool {
-	tags := selectedSearchTags(d.tag)
+	tags := d.search.tags
 	if len(tags) == 0 {
 		return false
 	}
@@ -144,10 +144,10 @@ func (d *viewState) hasExtraTagFilter() bool {
 }
 
 func (d *viewState) hasExtraSourceFilter() bool {
-	if d.source == "" || d.source == "all" {
+	if d.search.sourceID() == "" || d.search.sourceID() == "all" {
 		return false
 	}
-	if strings.HasPrefix(d.nav.Value, "device:") && d.source == strings.TrimPrefix(d.nav.Value, "device:") {
+	if strings.HasPrefix(d.nav.Value, "device:") && d.search.sourceID() == strings.TrimPrefix(d.nav.Value, "device:") {
 		return false
 	}
 	return true
@@ -158,9 +158,9 @@ func (d *viewState) hasExtraFavoriteFilter() bool {
 }
 
 func (d *viewState) hasActiveSearchOrFilter() bool {
-	return strings.TrimSpace(d.query) != "" ||
-		(d.kind != "" && d.kind != "all") ||
-		(d.timeRange != "" && d.timeRange != "all") ||
+	return strings.TrimSpace(d.search.query) != "" ||
+		len(d.search.types) > 0 ||
+		(d.search.timeRange != "" && d.search.timeRange != "all") ||
 		d.search.extension != "" ||
 		d.hasExtraFavoriteFilter() ||
 		d.hasExtraTagFilter() ||
@@ -214,14 +214,14 @@ func (d *viewState) buildRelaxationCandidates() []historyRelaxation {
 		if strings.HasPrefix(trial.nav.Value, "tag:") {
 			navTag := strings.TrimPrefix(trial.nav.Value, "tag:")
 			var kept []string
-			for _, t := range selectedSearchTags(trial.tag) {
+			for _, t := range trial.search.tags {
 				if t != navTag {
 					kept = append(kept, t)
 				}
 			}
-			trial.tag = strings.Join(kept, "\x1f")
-		} else if strings.HasPrefix(trial.nav.Value, "device:") && trial.source == strings.TrimPrefix(trial.nav.Value, "device:") {
-			trial.source = ""
+			trial.search.tags = kept
+		} else if strings.HasPrefix(trial.nav.Value, "device:") && trial.search.sourceID() == strings.TrimPrefix(trial.nav.Value, "device:") {
+			trial.search.sources = nil
 		}
 		trial.nav.Value = "all"
 		out = append(out, historyRelaxation{
@@ -233,14 +233,14 @@ func (d *viewState) buildRelaxationCandidates() []historyRelaxation {
 				if strings.HasPrefix(d.nav.Value, "tag:") {
 					navTag := strings.TrimPrefix(d.nav.Value, "tag:")
 					var kept []string
-					for _, t := range selectedSearchTags(d.tag) {
+					for _, t := range d.search.tags {
 						if t != navTag {
 							kept = append(kept, t)
 						}
 					}
-					d.tag = strings.Join(kept, "\x1f")
-				} else if strings.HasPrefix(d.nav.Value, "device:") && d.source == strings.TrimPrefix(d.nav.Value, "device:") {
-					d.source = ""
+					d.search.tags = kept
+				} else if strings.HasPrefix(d.nav.Value, "device:") && d.search.sourceID() == strings.TrimPrefix(d.nav.Value, "device:") {
+					d.search.sources = nil
 				}
 				d.nav.Value = "all"
 				d.search.refresh(d)
@@ -248,56 +248,56 @@ func (d *viewState) buildRelaxationCandidates() []historyRelaxation {
 		})
 	}
 
-	if d.timeRange != "" && d.timeRange != "all" {
-		timeLabel := d.timeRangeLabel(d.timeRange)
+	if d.search.timeRange != "" && d.search.timeRange != "all" {
+		timeLabel := d.timeRangeLabel(d.search.timeRange)
 		trial := *d
-		trial.timeRange = ""
+		trial.search.timeRange = ""
 		out = append(out, historyRelaxation{
 			id:    "time",
 			label: fmt.Sprintf(d.tr("移除时间限制「%s」"), timeLabel),
 			query: trial.historySearchQuery(),
 			count: d.candidateMatchCount(trial),
 			apply: func() {
-				d.timeRange = ""
+				d.search.timeRange = ""
 				d.search.refresh(d)
 			},
 		})
 	}
 
-	if d.kind != "" && d.kind != "all" {
-		kindLabel := d.tr(d.kind)
+	if len(d.search.types) > 0 {
+		kindLabel := d.tr(d.search.kindLabel())
 		trial := *d
-		trial.kind = ""
+		trial.search.types = nil
 		out = append(out, historyRelaxation{
 			id:    "type",
 			label: fmt.Sprintf(d.tr("不限内容类型（移除「%s」）"), kindLabel),
 			query: trial.historySearchQuery(),
 			count: d.candidateMatchCount(trial),
 			apply: func() {
-				d.kind = ""
+				d.search.types = nil
 				d.search.refresh(d)
 			},
 		})
 	}
 
 	if d.hasExtraSourceFilter() {
-		srcLabel := d.sourceName(d.source)
+		srcLabel := d.sourceName(d.search.sourceID())
 		trial := *d
-		trial.source = ""
+		trial.search.sources = nil
 		out = append(out, historyRelaxation{
 			id:    "source",
 			label: fmt.Sprintf(d.tr("不限来源设备（移除「%s」）"), srcLabel),
 			query: trial.historySearchQuery(),
 			count: d.candidateMatchCount(trial),
 			apply: func() {
-				d.source = ""
+				d.search.sources = nil
 				d.search.refresh(d)
 			},
 		})
 	}
 
 	if d.hasExtraTagFilter() {
-		tags := selectedSearchTags(d.tag)
+		tags := d.search.tags
 		navTag := ""
 		if strings.HasPrefix(d.nav.Value, "tag:") {
 			navTag = strings.TrimPrefix(d.nav.Value, "tag:")
@@ -310,14 +310,14 @@ func (d *viewState) buildRelaxationCandidates() []historyRelaxation {
 		}
 		tagLabel := strings.Join(names, ", ")
 		trial := *d
-		trial.tag = navTag
+		trial.search.tags = singleSearchValue(navTag)
 		out = append(out, historyRelaxation{
 			id:    "tag",
 			label: fmt.Sprintf(d.tr("移除标签「%s」"), tagLabel),
 			query: trial.historySearchQuery(),
 			count: d.candidateMatchCount(trial),
 			apply: func() {
-				d.tag = navTag
+				d.search.tags = singleSearchValue(navTag)
 				d.search.refresh(d)
 			},
 		})
@@ -354,10 +354,10 @@ func (d *viewState) buildRelaxationCandidates() []historyRelaxation {
 		})
 	}
 
-	qTrim := strings.TrimSpace(d.query)
-	if qTrim != "" && (d.kind != "" || d.timeRange != "" || d.search.extension != "" || d.hasExtraFavoriteFilter() || d.hasExtraSourceFilter() || d.hasExtraTagFilter()) {
+	qTrim := strings.TrimSpace(d.search.query)
+	if qTrim != "" && (d.search.kindLabel() != "" || d.search.timeRange != "" || d.search.extension != "" || d.hasExtraFavoriteFilter() || d.hasExtraSourceFilter() || d.hasExtraTagFilter()) {
 		trial := *d
-		trial.query = ""
+		trial.search.query = ""
 		trial.search.buffer = ""
 		out = append(out, historyRelaxation{
 			id:    "query",
@@ -365,7 +365,7 @@ func (d *viewState) buildRelaxationCandidates() []historyRelaxation {
 			query: trial.historySearchQuery(),
 			count: d.candidateMatchCount(trial),
 			apply: func() {
-				d.query = ""
+				d.search.query = ""
 				d.search.buffer = ""
 				d.search.last = ""
 				d.search.start, d.search.end = 0, 0
@@ -662,7 +662,7 @@ func (d *viewState) renderEmptyPinned(k desktopkit.Kit, p emptyPalette) {
 			emptyActionButton(k, p, lbl, desktopkit.IconBack, "", false, false).OnClick(func() {
 				defer d.publishView()
 				d.nav.Value = "all"
-				d.tag, d.source = "", ""
+				d.search.tags, d.search.sources = nil, nil
 			})
 		} else {
 			emptyActionButton(k, p, d.tr("复制示例试试"), desktopkit.IconCopy, "", false, false).OnClick(func() {
@@ -694,7 +694,7 @@ func (d *viewState) renderEmptyTag(k desktopkit.Kit, p emptyPalette, tagID strin
 			emptyActionButton(k, p, lbl, desktopkit.IconBack, "", false, false).OnClick(func() {
 				defer d.publishView()
 				d.nav.Value = "all"
-				d.tag, d.source = "", ""
+				d.search.tags, d.search.sources = nil, nil
 			})
 		}
 		emptyActionButton(k, p, d.tr("管理标签…"), "", "", false, true).OnClick(func() {
@@ -734,7 +734,7 @@ func (d *viewState) renderEmptyDevice(k desktopkit.Kit, p emptyPalette, devID st
 			emptyActionButton(k, p, lbl, desktopkit.IconBack, "", false, false).OnClick(func() {
 				defer d.publishView()
 				d.nav.Value = "all"
-				d.tag, d.source = "", ""
+				d.search.tags, d.search.sources = nil, nil
 			})
 		}
 		emptyActionButton(k, p, d.tr("查看设备状态…"), "", "", false, true).OnClick(func() {
@@ -764,12 +764,12 @@ func (d *viewState) activeConstraintChips() []emptyConstraintChip {
 			id: "scope", field: d.tr("范围"), value: d.tagLabel(tid), kind: desktopkit.SearchKindTag,
 			remove: func() {
 				var kept []string
-				for _, t := range selectedSearchTags(d.tag) {
+				for _, t := range d.search.tags {
 					if t != tid {
 						kept = append(kept, t)
 					}
 				}
-				d.tag = strings.Join(kept, "\x1f")
+				d.search.tags = kept
 				d.nav.Value = "all"
 			},
 		})
@@ -778,17 +778,17 @@ func (d *viewState) activeConstraintChips() []emptyConstraintChip {
 		chips = append(chips, emptyConstraintChip{
 			id: "scope", field: d.tr("范围"), value: d.sourceName(did), kind: desktopkit.SearchKindSource,
 			remove: func() {
-				if d.source == did {
-					d.source = ""
+				if d.search.sourceID() == did {
+					d.search.sources = nil
 				}
 				d.nav.Value = "all"
 			},
 		})
 	}
-	if d.kind != "" && d.kind != "all" {
+	if len(d.search.types) > 0 {
 		chips = append(chips, emptyConstraintChip{
-			id: "kind", field: d.tr("类型"), value: d.tr(d.kind), kind: desktopkit.SearchKindType,
-			remove: func() { d.kind = ""; d.search.refresh(d) },
+			id: "kind", field: d.tr("类型"), value: d.tr(d.search.kindLabel()), kind: desktopkit.SearchKindType,
+			remove: func() { d.search.types = nil; d.search.refresh(d) },
 		})
 	}
 	if d.hasExtraTagFilter() {
@@ -797,26 +797,26 @@ func (d *viewState) activeConstraintChips() []emptyConstraintChip {
 			navTag = strings.TrimPrefix(d.nav.Value, "tag:")
 		}
 		var names []string
-		for _, id := range selectedSearchTags(d.tag) {
+		for _, id := range d.search.tags {
 			if id != navTag {
 				names = append(names, d.tagLabel(id))
 			}
 		}
 		chips = append(chips, emptyConstraintChip{
 			id: "tag", field: d.tr("标签"), value: strings.Join(names, ", "), kind: desktopkit.SearchKindTag,
-			remove: func() { d.tag = navTag; d.search.refresh(d) },
+			remove: func() { d.search.tags = singleSearchValue(navTag); d.search.refresh(d) },
 		})
 	}
 	if d.hasExtraSourceFilter() {
 		chips = append(chips, emptyConstraintChip{
-			id: "source", field: d.tr("设备"), value: d.sourceName(d.source), kind: desktopkit.SearchKindSource,
-			remove: func() { d.source = ""; d.search.refresh(d) },
+			id: "source", field: d.tr("设备"), value: d.sourceName(d.search.sourceID()), kind: desktopkit.SearchKindSource,
+			remove: func() { d.search.sources = nil; d.search.refresh(d) },
 		})
 	}
-	if d.timeRange != "" && d.timeRange != "all" {
+	if d.search.timeRange != "" && d.search.timeRange != "all" {
 		chips = append(chips, emptyConstraintChip{
-			id: "time", field: d.tr("时间"), value: d.timeRangeLabel(d.timeRange), kind: desktopkit.SearchKindTime,
-			remove: func() { d.timeRange = ""; d.search.refresh(d) },
+			id: "time", field: d.tr("时间"), value: d.timeRangeLabel(d.search.timeRange), kind: desktopkit.SearchKindTime,
+			remove: func() { d.search.timeRange = ""; d.search.refresh(d) },
 		})
 	}
 	if d.search.extension != "" {
@@ -835,7 +835,7 @@ func (d *viewState) activeConstraintChips() []emptyConstraintChip {
 }
 
 func (d *viewState) renderEmptySearchNoResults(k desktopkit.Kit, p emptyPalette) {
-	qText := strings.TrimSpace(d.query)
+	qText := strings.TrimSpace(d.search.query)
 	chips := d.activeConstraintChips()
 	relaxations := d.activeRelaxations()
 	isFilterOnly := qText == "" && len(chips) > 0

@@ -48,7 +48,7 @@ func TestQuickPanelDeadlineReplacedAfterIdle(t *testing.T) {
 		hovered: -1,
 		rows:    []qpEntry{{id: "first", title: "Existing row"}},
 	}
-	d.queryOverride = panel.searchQuery
+	d.isQuickPanel = true
 	var mounts int
 	tt := ui.NewTester(func() {
 		mounts++

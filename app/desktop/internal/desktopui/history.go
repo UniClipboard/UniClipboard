@@ -87,11 +87,11 @@ func (d *viewState) handleHistorySidebar() {
 				d.nav.SetValue("all")
 			}
 		case strings.HasPrefix(d.nav.Value, "tag:"):
-			d.tag, d.source = strings.TrimPrefix(d.nav.Value, "tag:"), ""
+			d.search.tags, d.search.sources = []string{strings.TrimPrefix(d.nav.Value, "tag:")}, nil
 		case strings.HasPrefix(d.nav.Value, "device:"):
-			d.source, d.tag = strings.TrimPrefix(d.nav.Value, "device:"), ""
+			d.search.sources, d.search.tags = []string{strings.TrimPrefix(d.nav.Value, "device:")}, nil
 		default:
-			d.tag, d.source = "", ""
+			d.search.tags, d.search.sources = nil, nil
 			if d.nav.Value == "pinned" {
 				d.search.favorite = false
 			}
@@ -1901,12 +1901,10 @@ func (d *viewState) historyHighlightTerms(v entry) []string {
 			}
 		}
 	}
-	if len(out) == 0 && strings.TrimSpace(d.query) != "" {
-		for _, tok := range strings.Fields(d.query) {
-			if strings.HasPrefix(tok, "#") || strings.HasPrefix(tok, "@") || strings.HasPrefix(tok, "/") || strings.Contains(tok, ":") {
-				continue
-			}
-			add(strings.Trim(tok, `"'`))
+	if len(out) == 0 && d.search.query != "" {
+		terms, _ := d.search.textTerms()
+		for _, term := range terms {
+			add(term)
 		}
 	}
 	return out

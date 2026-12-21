@@ -35,64 +35,33 @@ func newLiveQuick(ctx context.Context, client *api.Client, theme string, root fu
 	p := &quickPanelState{theme: theme, visible: true, hovered: -1, keyboard: true}
 	desktop := NewDesktop(ctx, client)
 	p.live = &quickLive{d: desktop.d, root: root, mergeDone: make(chan func(), 4)}
-	p.live.d.queryOverride = func() engineapi.HistorySearchQuery { return p.searchQuery() }
+	p.live.d.isQuickPanel = true
 	return p
 }
-func (p *quickPanelState) searchQuery() engineapi.HistorySearchQuery {
-	q := engineapi.HistorySearchQuery{TextTerms: queryLiteral(p.literalQuery()), TagMatch: "all", Sort: p.live.d.historySortMode()}
-	add := func(dim, value string) {
-		switch dim {
+
+func (p *quickPanelState) syncSearchConditions() {
+	s := &p.live.d.search
+	s.buffer, s.start, s.end = p.query, p.queryStart, p.queryEnd
+	s.searchConditions = searchConditions{query: p.literalQuery(), favorite: p.favoriteOnly}
+	if p.kind != "" {
+		s.types = []string{searchChoiceID(searchTypes, p.kind)}
+	}
+	for _, chip := range p.chips {
+		switch chip.dimension {
 		case "type":
-			switch value {
-			case "文本":
-				q.Types = append(q.Types, "text")
-			case "富文本":
-				q.Types = append(q.Types, "richtext")
-			case "图片":
-				q.Types = append(q.Types, "image")
-			case "文件":
-				q.Types = append(q.Types, "files")
-			case "文件夹":
-				q.Types = append(q.Types, "directory", "directory_reference")
-			}
+			s.types = append(s.types, searchChoiceID(searchTypes, chip.value))
 		case "tag":
-			if !slices.Contains(q.Tags, value) {
-				q.Tags = append(q.Tags, value)
-			}
+			s.tags = append(s.tags, chip.value)
 		case "source":
-			q.Sources = append(q.Sources, searchSource(value))
+			s.sources = append(s.sources, chip.value)
 		case "time":
-			d := viewState{timeRange: map[string]string{
-				"今天":      "today",
-				"昨天":      "yesterday",
-				"前天":      "day_before_yesterday",
-				"最近 7 天":  "last_7d",
-				"最近 30 天": "last_30d",
-				"本周":      "this_week",
-				"上周":      "last_week",
-				"本月":      "this_month",
-				"上月":      "last_month",
-			}[value]}
-			t := d.liveQuery()
-			q.CreatedFromMs, q.CreatedBeforeMs = t.FromMs, t.BeforeMs
+			s.timeRange = searchChoiceID(searchTimes, chip.value)
 		case "extension":
-			ext := strings.TrimPrefix(strings.ToLower(value), ".")
-			if ext != "" && !slices.Contains(q.Extensions, ext) {
-				q.Extensions = append(q.Extensions, ext)
-			}
+			s.extension = strings.TrimPrefix(strings.ToLower(chip.value), ".")
 		}
 	}
-	if p.favoriteOnly {
-		add("tag", plugin.TagFavorite)
-	}
-	if p.kind != "" {
-		add("type", p.kind)
-	}
-	for _, f := range p.chips {
-		add(f.dimension, f.value)
-	}
-	return q
 }
+
 func (q *quickLive) poll(p *quickPanelState) {
 	if !p.isBlurPending() && q.mergeDone != nil {
 		for {
@@ -109,9 +78,7 @@ drained:
 	l := d.live
 	// The existing 300 ms editor debounce remains authoritative.
 	if p.queryDue.IsZero() {
-		d.search.buffer = p.query
-		d.search.start = len([]rune(p.query))
-		d.search.end = d.search.start
+		p.syncSearchConditions()
 		if p.previewID != "" {
 			d.selected = p.previewID
 		}
@@ -253,7 +220,7 @@ func (p *quickPanelState) quickHasImagePreview(e qpEntry) bool {
 	return e.kind == "图片" || (e.kind == "文件" && (p.quickImageAvailable(e) || p.quickImageLoading(e)))
 }
 func (p *quickPanelState) liveRelaxations() []qpRelaxation {
-	q := p.searchQuery()
+	q := p.live.d.historySearchQuery()
 	queries := []engineapi.HistorySearchQuery{}
 	dims := []string{}
 	add := func(dim string, on bool, edit func(*engineapi.HistorySearchQuery)) {

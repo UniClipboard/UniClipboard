@@ -295,7 +295,7 @@ func newQuickPanelMediaFixture(t *testing.T, theme, locale string, imageGrid boo
 	if imageGrid {
 		p.kind = "图片"
 	}
-	d.queryOverride = p.searchQuery
+	d.isQuickPanel = true
 	live.key = d.liveQueryKey()
 	live.displayedKey = live.key
 	live.detailWindow = []string{"img-1", "img-2", "img-3"}

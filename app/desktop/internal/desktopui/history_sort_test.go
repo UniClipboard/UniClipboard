@@ -64,7 +64,7 @@ func TestHistorySortQuickPanelFooterToggleAndActionMenu(t *testing.T) {
 	if got := p.currentHistorySort(); got != engineapi.HistorySearchSortRecentUse {
 		t.Fatalf("default quick panel sort = %q, want %q", got, engineapi.HistorySearchSortRecentUse)
 	}
-	if got := p.searchQuery().Sort; got != engineapi.HistorySearchSortRecentUse {
+	if got := p.live.d.historySearchQuery().Sort; got != engineapi.HistorySearchSortRecentUse {
 		t.Fatalf("default quick panel searchQuery().Sort = %q, want %q", got, engineapi.HistorySearchSortRecentUse)
 	}
 
@@ -94,7 +94,7 @@ func TestHistorySortQuickPanelFooterToggleAndActionMenu(t *testing.T) {
 	if got := p.currentHistorySort(); got != engineapi.HistorySearchSortCreatedAt {
 		t.Fatalf("after footer click, quick panel sort = %q, want %q", got, engineapi.HistorySearchSortCreatedAt)
 	}
-	if got := p.searchQuery().Sort; got != engineapi.HistorySearchSortCreatedAt {
+	if got := p.live.d.historySearchQuery().Sort; got != engineapi.HistorySearchSortCreatedAt {
 		t.Fatalf("after footer click, quick panel searchQuery().Sort = %q, want %q", got, engineapi.HistorySearchSortCreatedAt)
 	}
 	if !hasAction("排序：切换到最近使用") {

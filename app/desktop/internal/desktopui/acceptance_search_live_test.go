@@ -387,7 +387,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	l.prefetchDetails(d, d.entries, 40, 49)
 	checks = append(checks, "20 visible details plus ten per side are prefetched; cached selection is immediate without rereads; scrolling evicts and reverse scrolling refills payloads")
 	wait("desktop query", func() bool {
-		d.query = "产品"
+		d.search.query = "产品"
 		d.search.buffer = "产品"
 		d.live.poll(d)
 		return !d.live.loading && len(d.entries) == 1 && d.entries[0].id == longID
@@ -431,15 +431,15 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	d.search.refresh(d)
 	for _, tc := range []struct {
 		name, input string
-		main, panel []string
+		want        []string
 	}{
-		{"two terms", "Hi 你好", allTerms, []string{adjacent}},
-		{"quoted phrase", `"Hi 你好"`, []string{adjacent}, nil},
-		{"reordered terms", "你好 hi", allTerms, nil},
-		{"escaped space", `Hi\ 你好`, []string{adjacent}, nil},
-		{"literal conjunction", "Hi and 你好", []string{literalAnd}, []string{literalAnd}},
-		{"whitespace", "  Hi\t 你好  ", allTerms, nil},
-		{"no match", "Hi missingtoken 你好", nil, nil},
+		{"two terms", "Hi 你好", allTerms},
+		{"quoted phrase", `"Hi 你好"`, []string{adjacent}},
+		{"reordered terms", "你好 hi", allTerms},
+		{"escaped space", `Hi\ 你好`, []string{adjacent}},
+		{"literal conjunction", "Hi and 你好", []string{literalAnd}},
+		{"whitespace", "  Hi\t 你好  ", allTerms},
+		{"no match", "Hi missingtoken 你好", nil},
 	} {
 		obs := observation{Case: tc.name}
 		started := time.Now()
@@ -469,12 +469,12 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		obs.MainHits, obs.PanelHits = len(mainIDs), len(panelIDs)
 		observed = append(observed, obs)
 		receipt["editor_search"] = observed
-		if !slices.Equal(mainIDs, tc.main) || !slices.Equal(panelIDs, tc.panel) {
+		if !slices.Equal(mainIDs, tc.want) || !slices.Equal(panelIDs, tc.want) {
 			t.Fatalf("%s: unexpected result IDs or order (main %d, panel %d)", tc.name, len(mainIDs), len(panelIDs))
 		}
 	}
 	checks = append(checks, "both editors exercise mixed-script terms, phrases, escapes and negative controls beyond the first page")
-	quick.query = "foo bar"
+	quick.query = `"foo bar"`
 	quick.applySearch()
 	wait("quick phrase", func() bool {
 		quick.live.poll(quick)
@@ -490,7 +490,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	quick.chips = nil
 	quick.query = "no-such-content"
 	quick.applySearch()
-	quick.query = "foo bar"
+	quick.query = `"foo bar"`
 	quick.applySearch()
 	wait("quick stale generation", func() bool {
 		quick.live.poll(quick)
@@ -683,7 +683,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	if err != nil || !slices.Equal(favoriteCounts.Counts, []uint64{1}) {
 		t.Fatal("global favorite count is incorrect", favoriteCounts, err)
 	}
-	favoriteView.query = "#favorite acceptance"
+	favoriteView.search.query = "#favorite acceptance"
 	spin("explicit favorite token", func() bool {
 		items := favoriteView.filtered()
 		return !favoriteView.live.loading && len(items) == 1 && items[0].id == favoriteID
@@ -696,7 +696,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	defer reopened.Close()
 	favoriteView = reopened.d
 	favoriteView.nav.Value = "pinned"
-	favoriteView.query = "favorite acceptance"
+	favoriteView.search.query = "favorite acceptance"
 	spin("favorite filter after restart", func() bool {
 		items := favoriteView.filtered()
 		return favoriteView.live.loaded && !favoriteView.live.loading && len(items) == 1 && items[0].id == favoriteID && items[0].pinned

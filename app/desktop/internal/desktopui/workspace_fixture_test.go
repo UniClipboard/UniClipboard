@@ -124,7 +124,7 @@ func openFixtureQuick(t *testing.T, p *quickPanelState, mode string, imagePNG []
 	client := api.NewClientWithHandler(demoapi.New(data, mode))
 	quick := newLiveQuick(t.Context(), client, p.theme, nil)
 	p.live = quick.live
-	p.live.d.queryOverride = p.searchQuery
+	p.live.d.isQuickPanel = true
 	t.Cleanup(p.live.d.live.cancel)
 	clipboard := &stubQuickPanelClipboard{restore: client.UseHistory}
 	p.live.system = quickpanel.New(quickpanel.Options{

@@ -139,8 +139,8 @@ func TestGUISearchFavoritesQuickSwitch(t *testing.T) {
 	if !d.search.favorite {
 		t.Fatal("Enter did not enable favorite search filter")
 	}
-	if slices.Contains(selectedSearchTags(d.tag), plugin.TagFavorite) {
-		t.Fatal("reserved favorite tag leaked into d.tag")
+	if slices.Contains(d.search.tags, plugin.TagFavorite) {
+		t.Fatal("reserved favorite tag leaked into ordinary tags")
 	}
 	settleFixtureHistory(t, tt, d)
 	if len(d.filtered()) != favCount {
@@ -204,7 +204,7 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 			}
 		}
 		// Verify Engine query also uses TagMatch=all and includes favorite.
-		q := p.searchQuery()
+		q := p.live.d.historySearchQuery()
 		if q.TagMatch != "all" || !slices.Contains(q.Tags, plugin.TagFavorite) || !slices.Contains(q.Tags, "工作") {
 			t.Fatalf("unexpected live searchQuery: %+v", q)
 		}

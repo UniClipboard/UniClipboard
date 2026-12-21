@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
-	"strings"
 	"time"
 
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -50,42 +49,73 @@ func (d *viewState) entryDisplayDate(v entry) string {
 
 func searchQueryKey(q engineapi.HistorySearchQuery) string { b, _ := json.Marshal(q); return string(b) }
 func (d *viewState) historySearchQuery() engineapi.HistorySearchQuery {
-	if d.queryOverride != nil {
-		return d.queryOverride()
-	}
-	base := d.liveQuery()
-	q := engineapi.HistorySearchQuery{Tags: selectedSearchTags(d.tag), TagMatch: "all", CreatedFromMs: base.FromMs, CreatedBeforeMs: base.BeforeMs, Sort: d.historySortMode()}
-	favorite := d.nav.Value == "pinned" || d.search.favorite
-	for _, w := range searchWords(d.query) {
-		if w.dimension == "tag" && w.partial == plugin.TagFavorite {
-			favorite = true
-			continue
-		}
-		q.TextTerms = append(q.TextTerms, literalSearchWord(w.raw))
-	}
+	return d.search.buildQuery(d.historySortMode(), d.nav.Value == "pinned")
+}
+
+func (c searchConditions) buildQuery(order engineapi.HistorySearchSort, pinned bool) engineapi.HistorySearchQuery {
+	q := engineapi.HistorySearchQuery{Tags: slices.Clone(c.tags), TagMatch: "all", Sort: order}
+	terms, favorite := c.textTerms()
+	q.TextTerms = terms
+	favorite = favorite || pinned || c.favorite
 	if favorite && !slices.Contains(q.Tags, plugin.TagFavorite) {
 		q.Tags = append(q.Tags, plugin.TagFavorite)
 	}
-	switch d.kind {
-	case "文本", "text":
-		q.Types = []engineapi.HistorySearchType{"text"}
-	case "富文本", "richtext":
-		q.Types = []engineapi.HistorySearchType{"richtext"}
-	case "图片", "image":
-		q.Types = []engineapi.HistorySearchType{"image"}
-	case "文件", "file":
-		q.Types = []engineapi.HistorySearchType{"files"}
-	case "文件夹", "folder":
-		q.Types = []engineapi.HistorySearchType{"directory", "directory_reference"}
+	for _, kind := range c.types {
+		switch kind {
+		case "text", "richtext", "image":
+			q.Types = append(q.Types, engineapi.HistorySearchType(kind))
+		case "file":
+			q.Types = append(q.Types, "files")
+		case "folder":
+			q.Types = append(q.Types, "directory", "directory_reference")
+		}
 	}
-	if d.source != "" && d.source != "all" {
-		q.Sources = []engineapi.HistorySearchSource{searchSource(d.source)}
+	for _, source := range c.sources {
+		q.Sources = append(q.Sources, searchSource(source))
 	}
-	if d.search.extension != "" {
-		q.Extensions = []string{d.search.extension}
+	if c.extension != "" {
+		q.Extensions = []string{c.extension}
+	}
+	if c.timeRange != "" {
+		q.CreatedFromMs, q.CreatedBeforeMs = searchDateRange(c.timeRange)
 	}
 	return q
 }
+
+func searchDateRange(preset string) (from, before int64) {
+	now := time.Now()
+	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	switch preset {
+	case "today":
+		from = start.UnixMilli()
+	case "yesterday":
+		from = start.AddDate(0, 0, -1).UnixMilli()
+		before = start.UnixMilli()
+	case "day_before_yesterday":
+		from = start.AddDate(0, 0, -2).UnixMilli()
+		before = start.AddDate(0, 0, -1).UnixMilli()
+	case "last_week":
+		days := (int(start.Weekday()) + 6) % 7
+		end := start.AddDate(0, 0, -days)
+		from = end.AddDate(0, 0, -7).UnixMilli()
+		before = end.UnixMilli()
+	case "last_month":
+		end := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+		from = end.AddDate(0, -1, 0).UnixMilli()
+		before = end.UnixMilli()
+	case "last_7d":
+		from = start.AddDate(0, 0, -6).UnixMilli()
+	case "last_30d":
+		from = start.AddDate(0, 0, -29).UnixMilli()
+	case "this_week":
+		days := (int(start.Weekday()) + 6) % 7
+		from = start.AddDate(0, 0, -days).UnixMilli()
+	case "this_month":
+		from = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).UnixMilli()
+	}
+	return from, before
+}
+
 func searchSource(value string) engineapi.HistorySearchSource {
 	switch value {
 	case "local", "external", "migration":
@@ -188,7 +218,7 @@ func (l *liveState) loadCatalogue(d *viewState) {
 			l.catalogueBaseSerial = serial
 			l.catalogue = values
 			l.suggestionSourcesRevision++
-			if d.queryOverride == nil && d.search.initialized {
+			if !d.isQuickPanel && d.search.initialized {
 				d.search.change(d, d.search.start, d.search.end)
 			}
 		}:
@@ -239,7 +269,7 @@ func (d *viewState) liveSearchValues() []searchCandidate {
 	add := func(dim, value, label string) {
 		out = append(out, searchCandidate{dimension: dim, value: value, label: label, kind: searchKinds[dim]})
 	}
-	for _, v := range [][2]string{{"text", "文本"}, {"richtext", "富文本"}, {"image", "图片"}, {"file", "文件"}, {"folder", "文件夹"}} {
+	for _, v := range searchTypes {
 		add("type", v[0], v[1])
 	}
 	add("favorite", plugin.TagFavorite, "已收藏")
@@ -260,7 +290,7 @@ func (d *viewState) liveSearchValues() []searchCandidate {
 			add("tag", tag.id, d.tagLabel(tag.id))
 		}
 	}
-	for _, v := range [][2]string{{"today", "今天"}, {"yesterday", "昨天"}, {"day_before_yesterday", "前天"}, {"last_7d", "最近 7 天"}, {"last_30d", "最近 30 天"}, {"this_week", "本周"}, {"last_week", "上周"}, {"this_month", "本月"}, {"last_month", "上月"}} {
+	for _, v := range searchTimes {
 		add("time", v[0], v[1])
 	}
 	return out
@@ -378,10 +408,4 @@ func copySearchQuery(q engineapi.HistorySearchQuery) engineapi.HistorySearchQuer
 	q.Sources = slices.Clone(q.Sources)
 	q.Extensions = slices.Clone(q.Extensions)
 	return q
-}
-func queryLiteral(s string) []string {
-	if strings.TrimSpace(s) == "" {
-		return nil
-	}
-	return []string{strings.TrimSpace(s)}
 }

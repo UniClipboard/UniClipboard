@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -126,6 +127,9 @@ func nearbyRendezvous(ctx context.Context, t *testing.T, dir, role string) (func
 			data, err = os.ReadFile(filepath.Join(dir, other+"."+stage))
 			if os.IsNotExist(err) {
 				return false
+			}
+			if errno, ok := errors.AsType[syscall.Errno](err); ok {
+				t.Fatalf("fixture %s read failed (system error %d)", stage, errno)
 			}
 			check(stage, err)
 			return true

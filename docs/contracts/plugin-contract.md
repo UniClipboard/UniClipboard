@@ -453,7 +453,7 @@ unic plugin rollback example.emailtag
 `spec.toml` accepts optional top-level `min_service_version` and
 `min_desktop_version` strings. Use complete SemVer values such as
 `2.7.0-rc.1` without a leading `v`. Omission imposes no constraint on that
-component. Reject empty, partial or malformed values. Compare each minimum
+component. SDK encoders omit unset fields. Reject empty, partial or malformed values. Compare each minimum
 against its own process release version. Prereleases sort before the final
 release and build metadata has no effect. A missing or unknown required
 version blocks use. These fields belong to `plugin.HostRequirements` and

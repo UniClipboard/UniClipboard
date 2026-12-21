@@ -229,15 +229,14 @@ See the [test guide](e2e/README.md) for requirements, evidence boundaries and ad
 
 ## Search
 
-The main history window and quick panel search all persisted history through the service.
+The main window and Quick Panel search all persisted history through the service.
 Text, HTML fallback, file basenames, extensions, tags, source and calendar filters use the [Engine search contract](../../docs/contracts/history-search-contract.md).
-The main editor matches all parsed words and all selected tags. The quick panel matches the literal phrase and any selected tag.
-Open the real-data quick panel from Settings or the history menu. Its Copy/Delete actions use the service. OS paste and global activation preferences remain separate.
+Both windows use the history editor in `internal/desktopui/search_model.go`. Each window keeps its own input, filters, selection and read generation. `Hi 你好` finds both terms in one item in either order. `"Hi 你好"` requires a contiguous phrase. `Hi and 你好` also requires the literal substring `and`. Both windows require every selected tag.
+Open Quick Panel from Settings or the history menu. Its Copy/Delete actions use the service. OS paste and global activation preferences remain separate.
 
-Search process acceptance runs as `search-contract` under `make desktop-e2e`. See the [test guide](e2e/README.md).
+Run `make desktop-e2e CASE=search-contract` to check both editors against the same service. The `history-search-copy` and `standalone-quick-panel-native` cases verify visible results in native windows. See the [test guide](e2e/README.md).
 
-On other platforms, use an existing canonical temporary directory instead of `/private/tmp`.
-This process acceptance does not start a native app, offscreen renderer or system clipboard. See the [receipt](../../docs/exec/desktop-search-implementation.md).
+The process case uses a private service. The two native cases use an isolated clipboard. The [original acceptance record](../../docs/exec/desktop-search-implementation.md) covers the earlier implementation.
 
 ### Quick-panel system commands
 

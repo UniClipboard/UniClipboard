@@ -989,13 +989,17 @@ The startup acceptance manifest binds the current source and executable hashes.
 
 ## Search reads
 
-The normal history window uses explicit service search, not filtering its loaded page.
+The main window and Quick Panel search persisted history through the service. Each window owns a `historySearchState` in `desktopui/search_model.go`. It tracks the editable text, rune selection, active filter word, ranked suggestions and accepted filter IDs. The windows share the editor implementation and keep independent input and request state. While matching suggestions are open, the active word stays out of the text terms. An unquoted `#favorite` activates the Favorites filter immediately.
+
+`searchSnapshot` combines the accepted conditions, free text, sidebar scope, selection policy and sort order. `buildQuery` in `desktopui/live_search.go` constructs the service query for results, pagination and counts. The filter menu and empty-result actions use the same edits for previews and accepted changes. Complete candidate pages survive search edits. History and device changes invalidate them.
+
+In the main window, the toolbar owns focus, grouped badges, the filter menu and the narrow layout.
 Escape clears the active query and filter tokens. When the field is empty, Escape closes an open filter menu or leaves the field. Focus returns to the narrow toolbar's search button or to the history region in the wide layout.
 Selected full content remains a separate bounded read. Search counts and content reads have independent cancellation and never share the desktop mutation queue.
-The real-data quick panel uses the same service query and catalogue with its existing phrase and tag-union semantics.
+Quick Panel keeps its compact field, horizontally scrollable filters, separate suggestion flyout and 300 ms typing delay. It supports multiple types and sources. It can display its first results before device and settings metadata arrives. It skips sidebar counts. Both windows require every selected tag and every text term in one item.
 Search edits that cancel a request keep the latest query pending until a search slot is available, even when trimming whitespace leaves the query key unchanged.
 The Quick Panel highlights the current filter suggestion across the full row with a BoardUI accent fill and on-accent text in both color schemes. The highlight follows arrow-key navigation.
-Unsupported OS paste and semantic classifications remain separate from retrieval. See the [search contract](../contracts/history-search-contract.md) and [execution receipt](../exec/desktop-search-implementation.md).
+Unsupported OS paste and semantic classifications remain separate from retrieval. See the [search contract](../contracts/history-search-contract.md) for current checks. The [original acceptance record](../exec/desktop-search-implementation.md) covers the earlier implementation.
 
 ## Quick-panel system interaction
 

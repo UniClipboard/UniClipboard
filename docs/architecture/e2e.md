@@ -66,9 +66,16 @@ A missing HTML representation must fail even if text arrives.
 
 Conflict, Transfer UX and cross-app delivery call the [mobile driver](../../e2e/mobile/driver.py).
 It validates virtual devices and checks Flow receipts against the requested
-device, platform and Flow path. Pairing compares the complete fingerprint,
+device, platform and Flow path. Ticket pairing compares the complete fingerprint,
 waits for native confirmation and rechecks the pending request before the
 suite approves it. Each suite still decides when its peer is ready.
+
+In [supervised Nearby pairing](../../e2e/mobile-to-desktop/README.md#supervised-nearby-pairing-over-lan-direct),
+the operator compares the fingerprints and approves LAN Direct in each app.
+The controller checks the pending request before and after the Windows vote.
+It checks the reviewed identity and a single connected LAN binding before
+sending and after the duplicate observation window. The Windows driver
+skips ticket creation for this case.
 
 The [mobile lab](../../e2e/mobile/lab.py) binds selected virtual devices to
 their builds. Conflict and Transfer UX share local DERP readiness and

@@ -1,4 +1,32 @@
 {
+  "后台缓存": {
+    "en": "Background cache",
+    "ja": "バックグラウンドキャッシュ",
+    "pt-BR": "Cache em segundo plano",
+    "ru": "Фоновый кеш",
+    "de": "Hintergrundcache"
+  },
+  "低占用": {
+    "en": "Low memory",
+    "ja": "省メモリ",
+    "pt-BR": "Pouca memória",
+    "ru": "Экономия памяти",
+    "de": "Geringer Speicherbedarf"
+  },
+  "热缓存": {
+    "en": "Hot cache",
+    "ja": "ホットキャッシュ",
+    "pt-BR": "Cache quente",
+    "ru": "Горячий кеш",
+    "de": "Warmer Cache"
+  },
+  "热缓存会尽量释放窗口、查询和预览资源，只保留快速打开所需的最小预热状态。": {
+    "en": "The hot cache frees window, query and preview resources where possible and keeps only what is needed to open quickly.",
+    "ja": "ホットキャッシュはウインドウ、検索、プレビューのリソースを可能な限り解放し、すばやく開くために必要な状態だけを保持します。",
+    "pt-BR": "O cache quente libera recursos de janelas, consultas e visualizações sempre que possível e mantém apenas o necessário para abrir rapidamente.",
+    "ru": "Горячий кеш по возможности освобождает ресурсы окон, запросов и предпросмотра, сохраняя только необходимое для быстрого открытия.",
+    "de": "Der warme Cache gibt Ressourcen für Fenster, Abfragen und Vorschauen nach Möglichkeit frei und behält nur das für schnelles Öffnen Nötige."
+  },
   "不兼容": {
     "en": "Incompatible",
     "ja": "互換性なし",

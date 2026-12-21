@@ -49,7 +49,11 @@ func fixtureBuildArgs(args ...string) []string {
 func (s *desktopScenario) installFixture(installed, id string, lock map[string]any) error {
 	binary := filepath.Join(s.private, "loopback-plugin-"+id)
 	if _, err := os.Stat(binary); os.IsNotExist(err) {
-		cmd := exec.CommandContext(s.ctx, "go", fixtureBuildArgs("-ldflags", "-X main.managementID="+id, "-o", binary, "./plugins/examples/loopback/cmd/plugin")...)
+		flags := "-X main.managementID=" + id
+		if id == "fixture.beta" {
+			flags += " -X 'main.savedPath=" + filepath.Join(s.private, "beta-saved") + "'"
+		}
+		cmd := exec.CommandContext(s.ctx, "go", fixtureBuildArgs("-ldflags", flags, "-o", binary, "./plugins/examples/loopback/cmd/plugin")...)
 		cmd.Dir = s.root
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("build external fixture: %w (%s)", err, out)
@@ -88,6 +92,28 @@ func (s *desktopScenario) installFixture(installed, id string, lock map[string]a
 	lock[id] = map[string]any{"repository": "https://github.com/example/loopback", "commit": commit, "version": "1.0.0", "api_version": 1, "source": "acceptance-fixture", "manifest_sha256": hash([]byte(manifest)), "sha256": hash(program), "goos": runtime.GOOS, "goarch": runtime.GOARCH}
 	s.result.Assertions = append(s.result.Assertions, "external fixture program sha256="+hash(program)+"; installed fixture seed, not a production network protocol")
 	return nil
+}
+
+func (s *desktopScenario) managementProbe(args []string) error {
+	if s.name != "plugin-management" || len(args) != 1 {
+		return errors.New("expected one plugin-management probe")
+	}
+	path := filepath.Join(s.private, "beta-saved."+args[0])
+	switch args[0] {
+	case "revoke", "delay":
+		return os.WriteFile(path, nil, 0o600)
+	case "waiting", "returned":
+		return s.wait(func() bool { _, err := os.Stat(path); return err == nil })
+	case "no-start":
+		// Engine persists the instance receipt before sending any start to the plugin.
+		file := fmt.Sprintf("management-%x.json", sha256.Sum256([]byte("e2e.second")))
+		if _, err := os.Stat(filepath.Join(s.home, file)); !os.IsNotExist(err) {
+			return errors.New("unexpected management receipt for stale operation")
+		}
+		return nil
+	default:
+		return errors.New("unknown management probe")
+	}
 }
 
 func (s *desktopScenario) externalRoundtrip() error {

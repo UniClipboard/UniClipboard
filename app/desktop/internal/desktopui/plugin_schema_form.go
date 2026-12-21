@@ -387,6 +387,7 @@ func (d *viewState) externalPluginIntro(k desktopkit.Kit, cat api.MarketplaceEnt
 func (d *viewState) externalPluginSettingsSections(k desktopkit.Kit, item api.PluginInfo, cfg config.Config, isSyncBackend, updating bool) {
 	stateText, stateTone := d.externalPluginStatus(item)
 	if d.hasManagement(item) {
+		d.watchManagement(item.ID)
 		if item.HasSettings {
 			d.externalPluginSettings(k, item, updating)
 		} else {

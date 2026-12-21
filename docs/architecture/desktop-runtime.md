@@ -294,7 +294,11 @@ The built-in settings are host forms. See the [execution receipt](../exec/deskto
 
 ## External plugin settings
 
-Desktop lists available management operations once in Plugin settings, even when the plugin has no static settings form. Each operation opens a host-rendered dialog. Select Continue to acknowledge the displayed content. Desktop encodes QR data in memory and renders plain text. Refresh retires the previous dialog before starting another run. Close requests cancellation. Terminal results close the dialog and reload its settings.
+Desktop shows each declared operation only when the selected instance lists it in `describe`. This also applies to plugins without a settings form. Opening the detail, changing instances, restarting the service or finishing an operation refreshes availability. Desktop discards superseded responses and hides pending operations. A failed lookup offers Retry.
+
+Desktop checks availability again when the user selects an operation. If the instance has withdrawn it, Desktop refreshes the list without sending `start` or reporting a failure. Request and execution errors still produce feedback.
+
+Each operation opens a host-rendered dialog. Select Continue to acknowledge the displayed content. Desktop encodes QR data in memory and renders plain text. Refresh retires the previous dialog before starting another run. Close requests cancellation. Terminal results close the dialog and reload its settings.
 
 The Plugins workspace shows a single restart notice when plugin configuration
 or the selected external plugin's settings require a restart.

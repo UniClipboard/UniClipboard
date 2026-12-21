@@ -1,8 +1,8 @@
 # Case: Native plugin management
 # Mode: native
-# Purpose: Manage isolated external instances from the production settings view.
+# Purpose: Check instance availability, stale clicks and saved state across restart in native plugin settings.
 # Steps: Select the enabled instance and open its declared operation.
-# Expected: The native dialog shows the public fixture challenge.
+# Expected: A stale click silently removes the operation. Saved instances keep only the failure probe after restart.
 # Forbidden: Cross-instance dispatch, personal clipboard access or capture of secrets.
 
 start-external
@@ -26,7 +26,14 @@ ui-absent text '91%'
 ui-click button 关闭
 ui-wait listItem e2e.second
 ui-click listItem e2e.second
+ui-wait button 测试过期
+management-probe revoke
+ui-click button 测试过期
 ui-wait button 测试连接
+ui-absent button 测试过期
+ui-absent text 操作失败
+management-probe no-start
+screenshot stale-removed
 ui-click button 测试连接
 ui-wait text 'fixture.beta 1'
 screenshot second-plugin
@@ -34,11 +41,32 @@ ui-click button 继续
 ui-wait text '42%'
 ui-wait text 已完成
 ui-absent dialog 测试连接
+ui-wait button 测试失败
+ui-absent button 测试连接
+screenshot saved-instance
+restart-desktop
+ui-wait button 插件
+ui-click button 插件
+ui-wait listItem e2e.second
+ui-click listItem e2e.second
+ui-wait button 测试失败
+ui-absent button 测试连接
+ui-absent button 测试过期
+screenshot restored-instance
+ui-click listItem e2e.desktop
+ui-wait button 测试连接
+management-probe delay
+ui-click listItem e2e.second
+management-probe waiting
 ui-click listItem e2e.sibling
+ui-wait button 测试连接
+management-probe returned
+observe 1
 ui-wait button 测试连接
 ui-click button 测试连接
 ui-wait text 'fixture.alpha 1'
 ui-click button 关闭
+ui-wait button 测试过期
 ui-click button 测试过期
 ui-wait text 'fixture.alpha 2'
 ui-wait text 操作失败

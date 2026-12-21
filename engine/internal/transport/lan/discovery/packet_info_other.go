@@ -5,9 +5,21 @@ package discovery
 import (
 	"net"
 	"net/netip"
+	"syscall"
 
 	"golang.org/x/net/ipv4"
 	"golang.org/x/net/ipv6"
+)
+
+// Socket errors use Winsock codes on Windows and errno values elsewhere.
+const (
+	socketDenied            = syscall.EACCES
+	socketInUse             = syscall.EADDRINUSE
+	socketUnavailable       = syscall.EADDRNOTAVAIL
+	socketOptionUnsupported = syscall.ENOPROTOOPT
+	socketFamilyUnsupported = syscall.EAFNOSUPPORT
+	socketOpUnsupported     = syscall.EOPNOTSUPP
+	socketTimeout           = syscall.ETIMEDOUT
 )
 
 func (pc *multicastSocket) ipv6PacketInfo(conn *ipv6.PacketConn) error {

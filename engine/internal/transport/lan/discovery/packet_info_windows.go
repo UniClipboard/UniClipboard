@@ -11,6 +11,17 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// Socket errors use Winsock codes on Windows and errno values elsewhere.
+const (
+	socketDenied            = windows.WSAEACCES
+	socketInUse             = windows.WSAEADDRINUSE
+	socketUnavailable       = windows.WSAEADDRNOTAVAIL
+	socketOptionUnsupported = windows.WSAENOPROTOOPT
+	socketFamilyUnsupported = windows.WSAEAFNOSUPPORT
+	socketOpUnsupported     = windows.WSAEOPNOTSUPP
+	socketTimeout           = windows.WSAETIMEDOUT
+)
+
 // x/net does not implement SetControlMessage on Windows. Ask Winsock for
 // the receiving interface, independently of the outgoing multicast route.
 func (pc *multicastSocket) ipv4PacketInfo(_ *ipv4.PacketConn) error {

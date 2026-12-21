@@ -208,7 +208,7 @@ func (e *Engine) nearbyDemand(ctx context.Context, changed <-chan struct{}, auth
 }
 
 func (e *Engine) listenNearby(ctx context.Context, window *discovery.Window, changed <-chan struct{}) *discovery.Presence {
-	p, err := discovery.Listen(ctx, e.ident)
+	p, err := discovery.Listen(ctx, e.ident, e.obs.Logger())
 	if err != nil {
 		if window != nil {
 			window.Deny()

@@ -3,6 +3,7 @@ package discovery
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"net/netip"
 	"sync"
@@ -20,6 +21,7 @@ type MDNS struct {
 	Endpoint    netip.AddrPort
 	PairUntil   time.Time
 	Authorized  bool
+	logger      *slog.Logger
 	mu          sync.Mutex
 	current     announcement
 	advertising bool
@@ -71,13 +73,15 @@ func (m *MDNS) Run(ctx context.Context, publish func(Event)) error {
 	return m.run(ctx, publish)
 }
 
-func (m *MDNS) run(ctx context.Context, publish func(Event)) error {
+func (m *MDNS) run(ctx context.Context, publish func(Event)) (err error) {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if !m.Authorized && !time.Now().Before(m.PairUntil) {
 		return nil
 	}
+	stage := "link"
+	defer func() { logFailure(ctx, m.logger, stage, m.Endpoint.Addr(), err) }()
 	if m.Interface == nil {
 		return net.ErrClosed
 	}
@@ -88,11 +92,13 @@ func (m *MDNS) run(ctx context.Context, publish func(Event)) error {
 		group.IP = net.ParseIP("ff02::fb")
 		group.Zone = m.Interface.Name
 	}
+	stage = "socket"
 	socket, err := net.ListenMulticastUDP(network, m.Interface, group)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = socket.Close() }()
+	stage = "configure"
 	pc, err := multicast(socket, m.Interface, network == "udp6")
 	if err != nil {
 		return err
@@ -105,8 +111,10 @@ func (m *MDNS) run(ctx context.Context, publish func(Event)) error {
 		return err
 	}
 	if publish == nil {
+		stage = "advertise"
 		return m.respond(ctx, pc, send)
 	}
+	stage = "browse"
 	return m.browse(ctx, pc, send, publish)
 }
 

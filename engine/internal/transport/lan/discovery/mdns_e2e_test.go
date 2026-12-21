@@ -1,8 +1,11 @@
 package discovery
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"net"
 	"net/netip"
 	"os"
@@ -168,10 +171,28 @@ func TestLANMDNSLifecycleEndToEnd(t *testing.T) {
 	defer retire()
 	endpoint := netip.MustParseAddrPort("192.168.23.53:42318")
 	link := New(gen, netip.PrefixFrom(endpoint.Addr(), 32))
-	m := &MDNS{Interface: &ifaces[i], Endpoint: endpoint}
+	var local bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&local, nil))
+	m := &MDNS{Endpoint: endpoint, logger: logger}
 	if link.Advertise(ctx, m) != nil || link.Run(ctx, m) != nil || m.Instance() != "" {
 		t.Fatal("ineligible discovery")
 	}
+	// Lose the selected link before socket creation. Neither a disabled
+	// attempt nor normal cancellation may emit a warning. A failed start
+	// must release advertising ownership so the same source can recover.
+	m.Authorized = true
+	if link.Advertise(ctx, m) == nil || m.Instance() != "" || len(link.Hints()) != 0 {
+		t.Fatal("missing interface left a live advertisement")
+	}
+	var warning map[string]any
+	if json.Unmarshal(local.Bytes(), &warning) != nil || len(warning) != 6 ||
+		warning["msg"] != "sync.lan_discovery" || warning["level"] != "WARN" ||
+		warning["stage"] != "link" || warning["family"] != "ipv4" || warning["reason"] != "unavailable" {
+		t.Fatal("missing or unsafe local discovery diagnostic")
+	}
+	local.Reset()
+	m.Authorized = false
+	m.Interface = &ifaces[i]
 	m.PairUntil = time.Now().Add(500 * time.Millisecond)
 	start := func(parent context.Context, advertise bool, source *MDNS) <-chan error {
 		ch := make(chan error, 1)
@@ -249,7 +270,10 @@ func TestLANMDNSLifecycleEndToEnd(t *testing.T) {
 	if len(link.Hints()) != 0 || m.Instance() != "" {
 		t.Fatal("generation leaked")
 	}
-	t.Log("pair_expired=true browse_pause=true query_response=true advertise_restart=true retired=true")
+	if local.Len() != 0 {
+		t.Fatal("unexpected discovery warning during recovery or retirement")
+	}
+	t.Log("missing_link_warning=1 recovered=true pair_expired=true browse_pause=true query_response=true advertise_restart=true retired=true")
 }
 
 func TestLANMDNSFamiliesEndToEnd(t *testing.T) {

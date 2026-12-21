@@ -163,7 +163,8 @@ min_desktop_version = "2.7.0"`)})
 	if err != nil || catalog.Version != 2 || len(catalog.Plugins) != 1 || catalog.Plugins[0].Ref != commits[1] {
 		t.Fatalf("expected only highest compatible platform pin, got %+v: %v", catalog, err)
 	}
-	selected := api.MarketplaceSelection{ID: id, Version: "2.0.0"}
+	entry := catalog.Plugins[0]
+	selected := api.MarketplaceSelection{ID: entry.ID, Version: entry.Version, HostRequirements: entry.HostRequirements}
 	if _, err := client.InstallPlugin(ctx, api.PluginInstallRequest{Repository: repository, Ref: commits[0], Selection: &selected}); err == nil || !strings.Contains(err.Error(), "does not match pinned manifest") {
 		t.Fatalf("mismatched marketplace version was not rejected: %v", err)
 	}
@@ -182,7 +183,12 @@ min_desktop_version = "2.7.0"`)})
 	}
 	checkCapture(false)
 	install := func(index int) (api.PluginInfo, error) {
-		return client.InstallPlugin(ctx, api.PluginInstallRequest{Repository: repository, Ref: commits[index], Replace: true})
+		req := api.PluginInstallRequest{Repository: repository, Ref: commits[index], Replace: true}
+		if req.Ref == entry.Ref {
+			req.Repository = entry.Repository
+			req.Selection = &selected
+		}
+		return client.InstallPlugin(ctx, req)
 	}
 	if info, err := install(1); err != nil || info.Configured || info.RunningVersion != "" {
 		t.Fatalf("expected a disabled installation with the capability: %+v: %v", info, err)
@@ -358,7 +364,7 @@ min_desktop_version = "2.7.0"`)})
 			t.Fatal(err)
 		}
 		data, err := json.MarshalIndent(map[string]any{
-			"service_pid": cmd.Process.Pid, "installed_commit": updated.Commit, "instances": 2,
+			"marketplace_selection": selected, "service_pid": cmd.Process.Pid, "installed_commit": updated.Commit, "instances": 2,
 			"running_version": updated.RunningVersion, "channels_preserved": true,
 			"failed_candidate_rejected": true, "action_replaced": true, "restart_required": false,
 			"interrupted_transfers_resolved":   true,

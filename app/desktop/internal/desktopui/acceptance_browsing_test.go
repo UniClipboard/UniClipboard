@@ -422,5 +422,117 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 		t.Fatal("restart lost query or selection")
 	}
 	checks = append(checks, "real service restart and reconnect retain the query and selected result")
+	d.live.cancel()
+	if !t.Run("quick-panel-busy-content", func(t *testing.T) {
+		checkQuickPanelBusyContent(ctx, t, client, private, selected, receipt)
+	}) {
+		return
+	}
+	checks = append(checks, "Quick Panel recovers a rejected preview without striking the row, reopening or pasting")
 	succeeded = true
+}
+
+func checkQuickPanelBusyContent(ctx context.Context, t *testing.T, client *api.Client, dir, selected string, receipt map[string]any) {
+	// Keep all four service readers busy with real, unconsumed responses.
+	const size = 16 << 20
+	path := filepath.Join(dir, "reader.bin")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, size); err != nil {
+		t.Fatal(err)
+	}
+	item, err := client.Submit(ctx, api.SubmitInput{RequestID: "reader", Snapshot: clip.Snapshot{
+		Files: []clip.File{{Name: filepath.Base(path), Path: path, Size: size}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("short-burst", func(t *testing.T) {
+		checkPanelPreviewRecovery(ctx, t, client, string(item.HistoryID), selected, receipt, false)
+	})
+	t.Run("sustained", func(t *testing.T) {
+		checkPanelPreviewRecovery(ctx, t, client, string(item.HistoryID), selected, receipt, true)
+	})
+}
+
+func checkPanelPreviewRecovery(ctx context.Context, t *testing.T, client *api.Client, fileID, selected string, receipt map[string]any, sustained bool) {
+	var streams []api.HistoryContent
+	release := sync.OnceFunc(func() {
+		for _, stream := range streams {
+			_ = stream.Close()
+		}
+	})
+	defer release()
+	for range 4 {
+		stream, err := client.HistoryContent(ctx, fileID, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		streams = append(streams, stream)
+	}
+
+	panelClient := api.NewClient(client.Path)
+	var rejected, opened atomic.Int32
+	panelClient.WrapTransport(func(next http.RoundTripper) http.RoundTripper {
+		return browsingTransport(func(r *http.Request) (*http.Response, error) {
+			resp, err := next.RoundTrip(r)
+			if err == nil && strings.HasSuffix(r.URL.Path, "/content") {
+				switch resp.StatusCode {
+				case http.StatusTooManyRequests:
+					rejected.Add(1)
+					if !sustained {
+						release()
+					}
+				case http.StatusOK:
+					opened.Add(1)
+				}
+			}
+			return resp, err
+		})
+	})
+	p := newLiveQuick(ctx, panelClient, "dark", nil)
+	query := `"row 001"`
+	if sustained {
+		query = `"row 00"`
+	}
+	editFixtureSearch(p.live.d, query)
+	l := p.live.d.live
+	defer l.cancel()
+	view := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: true})
+	proof.Capture(t, view)
+	if sustained {
+		waitLiveService(ctx, t, "neighbor reads paused", func() bool {
+			view.Advance(20 * time.Millisecond)
+			return len(p.rows) == 10 && rejected.Load() > 0 && len(l.detailReads) == 0
+		})
+		// At most four jobs with one initial attempt and three retries each.
+		receipt["quick_panel_busy_rejections"] = rejected.Load()
+		if rejected.Load() > 16 || opened.Load() != 0 || slices.ContainsFunc(p.rows, func(row qpEntry) bool { return row.lost }) {
+			t.Fatalf("unexpected paused state (429=%d, 200=%d)", rejected.Load(), opened.Load())
+		}
+		release()
+		view.Key(0, ui.KeyDown)
+		waitLiveService(ctx, t, "selection resumes paused previews", func() bool {
+			view.Advance(20 * time.Millisecond)
+			return p.selected == 1 && len(p.rows) == 10 && !slices.ContainsFunc(p.rows, func(row qpEntry) bool {
+				return row.lost || l.details[row.id].text == ""
+			})
+		})
+		return
+	}
+	waitLiveService(ctx, t, "Quick Panel preview after reader contention", func() bool {
+		view.Advance(20 * time.Millisecond)
+		if len(p.rows) != 1 || p.rows[0].id != selected {
+			return false
+		}
+		if p.rows[0].lost {
+			t.Fatalf("temporary contention marked a readable row lost (429=%d, 200=%d)", rejected.Load(), opened.Load())
+		}
+		return l.details[selected].text == "browsing row 001" && len(l.detailReads) == 0
+	})
+	receipt["quick_panel_preview"] = map[string]int32{"rejected": rejected.Load(), "opened": opened.Load()}
+	if rejected.Load() == 0 || rejected.Load() > 3 || opened.Load() != 1 {
+		t.Fatalf("unexpected preview reads (429=%d, 200=%d)", rejected.Load(), opened.Load())
+	}
 }

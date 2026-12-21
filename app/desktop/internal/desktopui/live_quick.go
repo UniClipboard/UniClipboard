@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -98,9 +99,9 @@ drained:
 				smartBadge:     smartBadge,
 				tags:           slices.Clone(v.tags),
 				favorite:       v.pinned,
-				lost:           v.contentError != "",
+				lost:           v.contentLost,
 				monospaceTitle: mono,
-				previewError:   v.previewError,
+				previewError:   cmp.Or(v.previewError, v.contentError),
 			})
 		}
 		wasEmpty := len(p.rows) == 0

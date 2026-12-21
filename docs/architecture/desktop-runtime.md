@@ -549,6 +549,14 @@ four-job bound and cancels one pending neighbor when selection needs that job.
 Text and directory metadata do not take the image slot. Single-file candidates
 also take it because their image MIME/name can be known only after response open.
 
+History and Quick Panel share the same preview loader. When the service refuses
+to open a content stream with `resource_exhausted`, the loader waits 25, 50 and
+100 ms before successive retries. The same view job, cancellation and deadline
+cover all attempts. If the service stays busy, the view pauses further neighbor
+prefetches. Changing the selection or query lets the view retry those entries.
+Rendering another frame does not restart the read. Preview retries never replay
+a copy or paste.
+
 One preview policy selects a supported image representation from history and
 detects the encoded format of a single image file from a bounded prefix. It
 handles PNG, JPEG, TIFF, WebP, GIF, HEIC, and HEIF, and accepts BMP files.

@@ -3,8 +3,12 @@
 # Purpose: Multi-page production browsing, idle request timeline, coalescing, selection and cancellation.
 # Steps:
 #   Start isolated unicd, populate synthetic history, and exercise the production Desktop binding.
+#   Hold four content streams, open Quick Panel on one result and release the streams on the first HTTP 429.
+#   Keep the streams open through the retry budget on ten results. Release them and move the selection.
 # Expected:
 #   Idle history stays unchanged; paging and history events preserve browsing context.
+#   The full preview loads in the same panel without striking the row or performing a paste.
+#   Sustained contention pauses neighbor reads. Moving the selection resumes the paused previews.
 # Forbidden:
 #   Native UI claims, skipped assertions, missing source/binary hashes or receipt.
 

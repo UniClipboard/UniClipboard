@@ -18,6 +18,39 @@ import (
 	"github.com/uniclipboard/unic/plugin"
 )
 
+func (n *Node) pluginHost() luascripts.HostVersions {
+	if n.serviceInfo == nil {
+		return luascripts.HostVersions{}
+	}
+	info := n.serviceInfo()
+	return luascripts.HostVersions{Service: info.ServiceVersion, Desktop: info.DesktopVersion}
+}
+
+// CheckPluginEnablement covers switches persisted through the general config
+// route. Existing quarantined entries must not block unrelated edits.
+func (n *Node) CheckPluginEnablement(old, next config.Config) error {
+	if n.luaDir == "" {
+		return nil
+	}
+	previous := old.ExternalPlugins()
+	var found map[string]luascripts.Script
+	for _, id := range next.ExternalPlugins() {
+		impl := next.PluginImplementation(id)
+		if slices.Contains(previous, id) && old.PluginImplementation(id) == impl {
+			continue
+		}
+		if found == nil {
+			found, _ = luascripts.Scan(n.luaDir)
+		}
+		if s, ok := found[impl]; ok {
+			if err := n.pluginHost().Check(s.Manifest.HostRequirements); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (n *Node) Plugins(context.Context) ([]api.PluginInfo, error) {
 	n.pluginMu.Lock()
 	defer n.pluginMu.Unlock()
@@ -44,6 +77,7 @@ func (n *Node) pluginsLocked() []api.PluginInfo {
 	if n.luaDir == "" {
 		return out
 	}
+	host := n.pluginHost()
 	found, _ := luascripts.Scan(n.luaDir)
 	cfg := n.cfg.Current()
 	enabled := cfg.ExternalPlugins()
@@ -99,7 +133,13 @@ func (n *Node) pluginsLocked() []api.PluginInfo {
 				TimeoutMS:   a.TimeoutMS,
 			})
 		}
+		var incompatible string
+		if err := host.Check(s.Manifest.HostRequirements); err != nil {
+			incompatible = err.Error()
+		}
 		out = append(out, api.PluginInfo{
+			HostRequirements: s.Manifest.HostRequirements,
+			Incompatible:     incompatible,
 			ID:               id,
 			ImplementationID: s.Manifest.ID,
 			Name:             s.Manifest.Name,
@@ -142,7 +182,7 @@ func (n *Node) pluginsLocked() []api.PluginInfo {
 }
 
 func (n *Node) PluginMarketplace(ctx context.Context, refresh bool) (api.PluginMarketplace, error) {
-	return luascripts.FetchMarketplaceWithMirror(ctx, n.luaDir, refresh, n.cfg.Current().Plugins.MirrorURL), nil
+	return n.pluginHost().SelectMarketplace(luascripts.FetchMarketplaceWithMirror(ctx, n.luaDir, refresh, n.cfg.Current().Plugins.MirrorURL)), nil
 }
 
 func (n *Node) InstallPlugin(ctx context.Context, in api.PluginInstallRequest) (api.PluginInfo, error) {
@@ -156,6 +196,8 @@ func (n *Node) InstallPlugin(ctx context.Context, in api.PluginInstallRequest) (
 	// Download, verify, and build outside n.pluginMu so listing plugins,
 	// reading plugin settings, and refreshing history stay responsive.
 	prep, err := luascripts.PrepareInstall(ctx, n.luaDir, luascripts.InstallOptions{
+		Host:       n.pluginHost,
+		Selection:  in.Selection,
 		Repository: repo,
 		Ref:        strings.TrimSpace(in.Ref),
 		Path:       strings.TrimSpace(in.Path),
@@ -231,7 +273,7 @@ func (n *Node) RollbackPlugin(_ context.Context, id string) (api.PluginInfo, err
 	}
 	n.pluginMu.Lock()
 	defer n.pluginMu.Unlock()
-	if err := luascripts.Rollback(n.luaDir, id); err != nil {
+	if err := luascripts.Rollback(n.luaDir, id, n.pluginHost); err != nil {
 		return api.PluginInfo{}, &api.Error{Status: 400, Reason: "invalid_argument", Message: err.Error()}
 	}
 	n.hub.emit(api.Event{Kind: "config"})
@@ -305,7 +347,7 @@ func (n *Node) pluginSettings(ctx context.Context, id string, edit *api.PluginSe
 	}
 	running, active := n.runningPlugins[id]
 	wanted := slices.Contains(n.cfg.Current().ExternalPlugins(), id)
-	canStart := !active && wanted && canStartLive(s)
+	canStart := !active && wanted && canStartLive(s) && n.pluginHost().Check(s.Manifest.HostRequirements) == nil
 	canReload := active && s.Manifest.Kind == "lua" && running.Same(s)
 	if edit != nil {
 		if edit.Revision != revision {

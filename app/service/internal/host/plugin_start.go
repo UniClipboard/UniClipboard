@@ -43,6 +43,9 @@ func (n *Node) startInstalledPluginLocked(ctx context.Context, id string) error 
 	if err != nil {
 		return &api.Error{Status: 404, Reason: "not_found", Message: "plugin not found"}
 	}
+	if err := n.pluginHost().Check(s.Manifest.HostRequirements); err != nil {
+		return &api.Error{Status: 400, Reason: "incompatible", Message: err.Error()}
+	}
 	if !canStartLive(s) {
 		return &api.Error{Status: 400, Reason: "unsupported", Message: "this plugin cannot be started live"}
 	}

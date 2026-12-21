@@ -109,6 +109,21 @@ accepts = ["text"]
 placements = ["history.item_menu"]
 post_actions = ["none"]`)
 	}
+	blocked := strings.Repeat("f", 40)
+	responses["/codeload.github.com/example/live-update/tar.gz/"+blocked] = pluginArchive(t, map[string][]byte{"repo/spec.toml": []byte(`manifest_version = 1
+id = "example.live-update"
+version = "4.0.0"
+api_version = 1
+kind = "go"
+module = "example.com/live-update"
+package = "."
+capabilities = ["action"]
+min_desktop_version = "2.7.0"`)})
+	responses["/registry-v2.json"] = fmt.Appendf(nil, `{"version":2,"plugins":[
+ {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"4.0.0","ref":%q,"min_desktop_version":"2.7.0","platforms":["%s/%s"]},
+ {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"2.0.0","ref":%q,"platforms":["%s/%s"]},
+ {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"3.0.0","ref":%q,"platforms":["unknown/unknown"]},
+ {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"1.0.0","ref":%q,"platforms":["%s/%s"]}]}`, id, repository, blocked, runtime.GOOS, runtime.GOARCH, id, repository, commits[1], runtime.GOOS, runtime.GOARCH, id, repository, commits[2], id, repository, commits[0], runtime.GOOS, runtime.GOARCH)
 	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if data := responses[r.URL.Path]; data != nil {
 			_, _ = w.Write(data)
@@ -118,6 +133,7 @@ post_actions = ["none"]`)
 	}))
 	defer github.Close()
 	t.Setenv("UNIC_E2E_GITHUB", github.URL)
+	t.Setenv("UNIC_PLUGIN_REGISTRY_URL", github.URL+"/registry-v2.json")
 	t.Setenv("UNIC_PLUGIN_MIRROR_URL", "off")
 	n := &node{home: filepath.Join(work, "home"), sock: filepath.Join(work, "u.sock")}
 	if err := os.Mkdir(n.home, 0700); err != nil {
@@ -143,6 +159,14 @@ post_actions = ["none"]`)
 		time.Sleep(25 * time.Millisecond)
 	}
 	client := api.NewClient(n.sock)
+	catalog, err := client.PluginMarketplace(ctx, true)
+	if err != nil || catalog.Version != 2 || len(catalog.Plugins) != 1 || catalog.Plugins[0].Ref != commits[1] {
+		t.Fatalf("expected only highest compatible platform pin, got %+v: %v", catalog, err)
+	}
+	selected := api.MarketplaceSelection{ID: id, Version: "2.0.0"}
+	if _, err := client.InstallPlugin(ctx, api.PluginInstallRequest{Repository: repository, Ref: commits[0], Selection: &selected}); err == nil || !strings.Contains(err.Error(), "does not match pinned manifest") {
+		t.Fatalf("mismatched marketplace version was not rejected: %v", err)
+	}
 	var adapterSession string
 	if err := client.AdapterCall(ctx, "", "register", api.AdapterRegistration{}, &adapterSession); err != nil {
 		t.Fatal(err)
@@ -164,6 +188,15 @@ post_actions = ["none"]`)
 		t.Fatalf("expected a disabled installation with the capability: %+v: %v", info, err)
 	}
 	checkCapture(false)
+	if _, stderr, err := n.unic("plugin", "install", repository, "--ref", blocked, "--replace", "--build"); err == nil || !strings.Contains(stderr, "Desktop") {
+		t.Fatalf("manual install did not reject missing Desktop before build: %v %s", err, stderr)
+	}
+	if _, err := client.InstallPlugin(ctx, api.PluginInstallRequest{Repository: repository, Ref: blocked, Replace: true}); err == nil || !strings.Contains(err.Error(), "Desktop") {
+		t.Fatalf("service accepted incompatible replacement: %v", err)
+	}
+	if list, err := client.Plugins(ctx); err != nil || len(list) != 1 || list[0].Commit != commits[1] {
+		t.Fatalf("failed replacement mutated selection: %+v %v", list, err)
+	}
 	if _, err := install(0); err != nil {
 		t.Fatal(err)
 	}

@@ -193,7 +193,11 @@ The plugin manager installs public GitHub Go and Lua plugins from a pinned commi
 
 The marketplace uses the service installation API to activate eligible Go
 plugin updates in the current service process. The CLI install command updates
-the installation on disk for activation at service startup.
+the installation on disk for activation at service startup. A plugin with
+host requirements triggers a read of the active service identity over the
+profile socket. The CLI cannot supply a version on behalf of a missing host.
+The service rechecks the pinned manifest at startup and leaves incompatible
+instances configured but inactive. See [version admission](../contracts/plugin-contract.md#host-version-requirements).
 
 ## On-demand service for CLI commands
 

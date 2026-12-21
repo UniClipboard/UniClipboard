@@ -351,11 +351,22 @@ overrides the config. An empty value, `off` or `none` disables the mirror.
 Mirror URLs require HTTPS without userinfo, a query or a fragment. HTTP is
 accepted only for loopback test servers.
 
-The Desktop marketplace requests the version-1 catalog at
-`<mirror>/registry.json` when a mirror is active. On failure, or when the mirror
-is disabled, it uses the GitHub registry at
-`https://raw.githubusercontent.com/UniClipboard/unic-plugins/main/registry.json`.
-If both remote sources are unavailable, it uses the cache or bundled catalog.
+The service requests `registry-v2.json` from the configured mirror and then
+from `https://raw.githubusercontent.com/UniClipboard/unic-plugins/main/`.
+It tries `registry.json` in the same order if v2 is unavailable. Disabling the
+mirror skips its requests. Existing clients continue to consume v1.
+
+Version 2 keeps the flat `plugins` array. Each release has a full 40-character
+lowercase commit in `ref`, a strict SemVer `version`, optional host requirements
+and a `platforms` array of `GOOS/GOARCH` strings. Use `any` for portable scripts.
+Publish only verified platforms. Verify asset digests against the pinned
+manifest before listing a platform. A release with `build_fallback` also
+permits source builds. Duplicate version precedence within one ID is invalid.
+Cache the full catalog and group releases by ID on every read. Select the
+highest compatible release with a platform match or a permitted source build.
+If no release qualifies, retain the highest release for explanation and
+disable installation. An older compatible selection never triggers a downgrade.
+Installation checks the fetched manifest and the actual asset independently.
 `UNIC_PLUGIN_REGISTRY_URL` overrides the remote catalog URLs. An empty value,
 `off` or `none` selects the bundled catalog without network access. Remote
 catalog URLs require HTTPS. HTTP is accepted only for loopback test servers.
@@ -376,7 +387,7 @@ checks are never bypassed and never trigger fallback on mismatch.
 identity regardless of whether a mirror served the bytes.
 
 The service limits remote catalogs to 512 KiB and 256 entries. It validates
-unique plugin IDs, GitHub repositories, local subpaths, metadata bounds and
+unique plugin IDs in v1, unique ID and version pairs in v2, GitHub repositories, local subpaths, metadata bounds and
 categories (`share`, `text`, `organize`, `sync`). A validated catalog is cached
 at `$UNIC_HOME/plugins/marketplace-cache.json` for 15 minutes. Explicit refresh
 bypasses the cache age. Fetch or validation failure uses a valid cache,
@@ -424,6 +435,29 @@ unic plugin disable example.emailtag
 unic plugin uninstall example.emailtag
 unic plugin rollback example.emailtag
 ```
+
+### Host version requirements
+
+`spec.toml` accepts optional top-level `min_service_version` and
+`min_desktop_version` strings. Use complete SemVer values such as
+`2.7.0-rc.1` without a leading `v`. Omission imposes no constraint on that
+component. Reject empty, partial or malformed values. Compare each minimum
+against its own process release version. Prereleases sort before the final
+release and build metadata has no effect. A missing or unknown required
+version blocks use. These fields belong to `plugin.HostRequirements` and
+leave `manifest_version`, `api_version` and the RPC handshake unchanged.
+
+The published `https://github.com/mkdir700/unic-plugin-xiaomi` commit
+`21b291723d3bcaeb2990b6c2ed2655ea950a6221` requires at least 2.7.0 on
+both components even when the fields are absent. Apply this floor by
+repository and commit when reading the catalog, source and installed lock.
+No network request is needed to enforce it on restart.
+
+Check requirements before building, switching releases, enabling, starting
+or rolling back. A rejected selection preserves the active version, settings
+and data. On restart, omit incompatible implementations and their instances
+from execution while retaining their configured state. A compatible restart
+can load them again. Existing errors for missing or unreadable plugins remain.
 
 ### 清单与产物
 

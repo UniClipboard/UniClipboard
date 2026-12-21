@@ -40,7 +40,20 @@ the plugins directory (see 'unic plugin list') and it shows up here, but it
 does not run until it is enabled. Enabling takes effect when unicd restarts.
 `
 
-// runPlugin works on files only, so it does not need the daemon.
+// An offline command cannot infer the daemon version from the CLI binary.
+func pluginHost() luascripts.HostVersions {
+	socket, err := paths.ResolveSocket()
+	if err != nil {
+		return luascripts.HostVersions{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	info, err := api.NewClient(socket).Service(ctx)
+	if err != nil || info.Retiring {
+		return luascripts.HostVersions{}
+	}
+	return luascripts.HostVersions{Service: info.ServiceVersion, Desktop: info.DesktopVersion}
+}
 func runPlugin(ctx context.Context, args []string) error {
 	root, err := paths.LuaDir()
 	if err != nil {
@@ -58,7 +71,7 @@ func runPlugin(ctx context.Context, args []string) error {
 			if len(args) != 2 || !luascripts.ValidID(args[1]) {
 				return errors.New("usage: unic plugin rollback <id>")
 			}
-			if err := luascripts.Rollback(root, args[1]); err != nil {
+			if err := luascripts.Rollback(root, args[1], pluginHost); err != nil {
 				return err
 			}
 			_, err = fmt.Fprintln(os.Stdout, args[1], "rolled back; run `unic daemon restart` to apply")
@@ -225,6 +238,9 @@ func pluginSet(on bool, id, root, cfgPath string, out io.Writer) error {
 			}
 			return fmt.Errorf("%q was not found in %s", id, root)
 		}
+		if err := luascripts.HostLookup(pluginHost).Check(found[id].Manifest.HostRequirements); err != nil {
+			return err
+		}
 		if found[id].Schema != nil {
 			if _, err := found[id].RuntimeConfig(root, nil); err != nil {
 				return fmt.Errorf("configure %s before enabling it: %w", id, err)
@@ -264,7 +280,7 @@ func pluginInstall(ctx context.Context, args []string, root, cfg string, out io.
 	if len(args) == 0 {
 		return errors.New(strings.TrimRight(pluginUsage, "\n"))
 	}
-	opt := luascripts.InstallOptions{Repository: args[0]}
+	opt := luascripts.InstallOptions{Host: pluginHost, Repository: args[0]}
 	if conf, err := loadConfig(cfg); err == nil {
 		opt.MirrorURL = conf.Plugins.MirrorURL
 	}

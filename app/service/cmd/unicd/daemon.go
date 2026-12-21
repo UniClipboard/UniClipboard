@@ -23,6 +23,7 @@ import (
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/internal/releaseinfo"
 	"github.com/uniclipboard/unic/internal/serviceautostart"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
@@ -173,7 +174,12 @@ func serveDaemon(ctx context.Context, mode servicelifecycle.Mode, cancel context
 	if _, err := rand.Read(generation[:]); err != nil {
 		return err
 	}
+	var desktopVersion string
+	if mode == servicelifecycle.ModeDesktop {
+		desktopVersion = os.Getenv("UNIC_DESKTOP_VERSION")
+	}
 	lifecycle := servicelifecycle.New(servicelifecycle.Instance{
+		ServiceVersion: releaseinfo.Version, DesktopVersion: desktopVersion,
 		ID: hex.EncodeToString(generation[:]), PID: os.Getpid(), Directory: dir, Mode: mode,
 	}, cancel)
 	switch mode {

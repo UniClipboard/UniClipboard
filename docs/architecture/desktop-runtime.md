@@ -1166,7 +1166,13 @@ Action declaration's execution deadline.
 
 The Plugins workspace opens in the Plugin Marketplace. Its sidebar also links
 to the built-in plugins, installed third-party plugins, Execution Order and
-Advanced Settings. `GET /v1/plugins/marketplace` reads a static JSON registry
+Advanced Settings. The service owns release selection and admission.
+Desktop supplies its own release identity when it launches a desktop-owned
+service. The service reads its own release identity independently. The
+installer also checks manual CLI requests and the startup loader isolates
+incompatible plugins. See [host requirements](../contracts/plugin-contract.md#host-version-requirements).
+The marketplace shows the selected release, host versions and upgrade
+requirements below the primary controls. `GET /v1/plugins/marketplace` reads a static JSON registry
 from the official mirror by default and falls back
 to GitHub. `UNIC_PLUGIN_REGISTRY_URL` overrides the registry and accepts `off`
 for offline bundled mode. The service caches

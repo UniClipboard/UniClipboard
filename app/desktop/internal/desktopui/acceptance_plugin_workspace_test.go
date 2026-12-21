@@ -66,10 +66,10 @@ func scenarioPluginWorkspace(t *testing.T) {
 	mux.HandleFunc("GET /v1/candidates", reply([]api.Candidate{}))
 	mux.HandleFunc("GET /v1/actions", reply([]api.Action{}))
 	mux.HandleFunc("GET /v1/sync-backends", reply([]api.SyncBackendInfo{}))
-	mux.HandleFunc("GET /v1/plugins/marketplace", reply(api.PluginMarketplace{
+	mux.HandleFunc("GET /v1/plugins/marketplace", reply(api.PluginMarketplace{ServiceVersion: "2.7.0", DesktopVersion: "2.6.0",
 		Plugins: []api.MarketplaceEntry{
 			{ID: pluginID, Name: syncName, Repository: repository, Version: "2.0.0", Category: "sync"},
-			{ID: "fixture.share", Name: shareName, Version: "1.0.0", Category: "share"},
+			{MinDesktopVersion: "2.7.0", Incompatible: "requires Desktop >= 2.7.0", ID: "fixture.share", Name: shareName, Version: "1.0.0", Category: "share"},
 		},
 	}))
 	mux.HandleFunc("GET /v1/plugins", func(w http.ResponseWriter, r *http.Request) {
@@ -121,7 +121,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
 
-	newView := func(t *testing.T, width, height float32, zoom int, dark bool) *ui.Tester {
+	newView := func(t *testing.T, width, height float32, zoom int, dark bool) (*ui.Tester, *Desktop) {
 		t.Helper()
 		desktop := NewDesktop(t.Context(), api.NewClient(sock))
 		t.Cleanup(desktop.Close)
@@ -131,7 +131,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 			Dark: dark, Preferences: ui.Preferences{ReduceMotion: true},
 		})
 		proof.Capture(t, view)
-		return view
+		return view, desktop
 	}
 	for _, dark := range []bool{false, true} {
 		theme := "light"
@@ -139,7 +139,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 			theme = "dark"
 		}
 		t.Run("compact/"+theme, func(t *testing.T) {
-			view := newView(t, 600, 480, 5, dark)
+			view, desktop := newView(t, 600, 480, 5, dark)
 			pluginWorkspaceClick(t, view, "切换侧栏")
 			pluginWorkspaceClick(t, view, "插件")
 			waitPluginWorkspace(t, view, "market list", func() bool {
@@ -156,6 +156,22 @@ func scenarioPluginWorkspace(t *testing.T) {
 				_, ok := view.AccessByRole(ui.RoleRegion, shareName)
 				return ok && view.HasText("安装")
 			})
+			if btn, ok := view.AccessByRole(ui.RoleButton, "安装"); !ok || !btn.Disabled || btn.Offscreen || !view.HasText("v1.0.0 · Desktop ≥ 2.7.0") {
+				t.Fatal("missing compatibility requirement or active install button")
+			}
+			t.Run("blocked", func(t *testing.T) { proof.Capture(t, view) })
+			t.Run("blocked-de", func(t *testing.T) {
+				defer setFixtureLanguage(desktop.d, "zh-CN")
+				waitPluginWorkspace(t, view, "German install label", func() bool {
+					setFixtureLanguage(desktop.d, "de")
+					return view.HasText("Installieren")
+				})
+				if btn, ok := view.AccessByRole(ui.RoleButton, "Installieren"); !ok || !btn.Disabled || btn.Offscreen {
+					t.Fatal("German install control must remain visible and disabled")
+				}
+				proof.Capture(t, view)
+			})
+			waitPluginWorkspace(t, view, "Chinese install label", func() bool { return view.HasText("安装") })
 			pluginWorkspaceClick(t, view, "返回列表")
 			view.Scroll(ui.Point{X: 240, Y: 330}, 0, -400)
 			view.Advance(100 * time.Millisecond)
@@ -174,7 +190,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 
 	t.Run("shared-update", func(t *testing.T) {
 		holdPluginList.Store(true)
-		view := newView(t, 1150, 860, 0, false)
+		view, _ := newView(t, 1150, 860, 0, false)
 		pluginWorkspaceClick(t, view, "插件")
 		waitPluginWorkspace(t, view, "wide marketplace", func() bool {
 			_, card := view.AccessByRole(ui.RoleButton, shareName)

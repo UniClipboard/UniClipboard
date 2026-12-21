@@ -1,4 +1,18 @@
 {
+  "不兼容": {
+    "en": "Incompatible",
+    "ja": "互換性なし",
+    "pt-BR": "Incompatível",
+    "ru": "Несовместимо",
+    "de": "Inkompatibel"
+  },
+  "当前平台无可用安装包": {
+    "en": "No package for this platform",
+    "ja": "このプラットフォーム用のパッケージはありません",
+    "pt-BR": "Nenhum pacote para esta plataforma",
+    "ru": "Нет пакета для этой платформы",
+    "de": "Kein Paket für diese Plattform verfügbar"
+  },
   "同步方式：": {
     "en": "Sync method:",
     "ja": "同期方法：",

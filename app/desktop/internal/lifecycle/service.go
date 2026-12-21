@@ -14,6 +14,7 @@ import (
 
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/internal/releaseinfo"
 	"github.com/uniclipboard/unic/internal/serviceautostart"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
@@ -266,6 +267,7 @@ func startProcess(ctx context.Context, dir, socket, executable string, normal, t
 			return nil, err
 		}
 		defer func() { _ = read.Close() }()
+		cmd.Env = append(cmd.Env, "UNIC_DESKTOP_VERSION="+releaseinfo.Version)
 		cmd.Args = append(cmd.Args, "--desktop-owned")
 		cmd.Stdin = read
 	}

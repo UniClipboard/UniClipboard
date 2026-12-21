@@ -239,7 +239,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 				implementations = append(implementations, impl)
 			}
 		}
-		specs, loaded, err := luascripts.Specs(o.LuaDir, implementations, c.ProcessorSettings)
+		specs, loaded, err := luascripts.SpecsForHost(o.LuaDir, implementations, c.ProcessorSettings, n.pluginHost())
 		if err != nil {
 			endDiscover(err)
 			return nil, err
@@ -257,7 +257,10 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 			n.runningPlugins[spec.ID] = s
 		}
 		for _, id := range enabled {
-			s := loaded[c.PluginImplementation(id)]
+			s, compatible := loaded[c.PluginImplementation(id)]
+			if !compatible {
+				continue
+			}
 			if id != s.Manifest.ID && (s.Manifest.Kind != "go" || !slices.Contains(s.Manifest.Capabilities, plugin.CapSyncBackend)) {
 				err := errors.New("distinct instances require an external Go sync backend")
 				endDiscover(err)

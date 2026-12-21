@@ -41,8 +41,10 @@ Select an enabled, running instance with no pending restart. **Plugin settings**
 The marketplace reads the static registry from the official mirror by default.
 
 ```text
-https://plugins.uniclipboard.app/registry.json
+https://plugins.uniclipboard.app/registry-v2.json
 ```
+
+The service selects the highest compatible release for this platform. Check the current and minimum versions in the plugin details. If a required version is unknown or too old, update the affected component and restart Desktop with its own service. The marketplace keeps the installed version when no update qualifies. The service also accepts the legacy `registry.json` catalog.
 
 - The marketplace falls back to GitHub if the mirror request fails. In **Plugins**, open **Advanced Settings** and use **Download source** to select direct GitHub or a custom mirror.
 - Once fetched and validated, it is cached at `$UNIC_HOME/plugins/marketplace-cache.json` for 15 minutes; manual refresh bypasses the cache TTL.

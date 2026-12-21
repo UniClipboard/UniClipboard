@@ -11,11 +11,16 @@ import (
 	"time"
 
 	"github.com/rogpeppe/go-internal/lockedfile"
+	"golang.org/x/mod/semver"
 
+	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/luaplugin"
+	"github.com/uniclipboard/unic/plugin"
 )
 
 type InstallOptions struct {
+	Host       HostLookup
+	Selection  *api.MarketplaceSelection
 	Repository string
 	Ref        string
 	Path       string
@@ -121,6 +126,9 @@ type PreparedInstall struct {
 	replace          bool
 	pin              installedPlugin
 	alreadyInstalled bool
+	marketplace      bool
+	host             HostLookup
+	required         plugin.HostRequirements
 }
 
 // Close removes the private staging directory created during PrepareInstall.
@@ -181,6 +189,13 @@ func PrepareInstall(ctx context.Context, root string, o InstallOptions) (*Prepar
 		return nil, err
 	}
 	id := script.Manifest.ID
+	req := requirements(script.Manifest.HostRequirements, repo.location, commit)
+	if err := o.Host.Check(req); err != nil {
+		return nil, err
+	}
+	if selected := o.Selection; selected != nil && (!validVersion(selected.Version) || selected.ID != id || selected.Version != script.Manifest.Version || selected.HostRequirements != req || o.Ref != commit) {
+		return nil, errors.New("marketplace selection does not match pinned manifest")
+	}
 	pin := installedPlugin{Repository: repo.location, Commit: commit, Path: o.Path, Version: script.Manifest.Version, API: script.Manifest.APIVersion}
 	raw, err := os.ReadFile(filepath.Join(work, ManifestFile))
 	if err != nil {
@@ -196,6 +211,9 @@ func PrepareInstall(ctx context.Context, root string, o InstallOptions) (*Prepar
 	}
 	if lock, lockErr := readLock(dir); lockErr == nil {
 		if old, ok := lock[id]; ok {
+			if o.Selection != nil && validVersion(old.Version) && semver.Compare("v"+pin.Version, "v"+old.Version) < 0 {
+				return nil, errors.New("marketplace downgrade refused")
+			}
 			if old.Repository != pin.Repository || old.Path != pin.Path {
 				return nil, errors.New("plugin ID belongs to another repository or path")
 			}
@@ -205,6 +223,9 @@ func PrepareInstall(ctx context.Context, root string, o InstallOptions) (*Prepar
 				}
 				keepStage = true
 				return &PreparedInstall{
+					host:             o.Host,
+					required:         req,
+					marketplace:      o.Selection != nil,
 					root:             root,
 					dir:              dir,
 					stage:            stage,
@@ -262,14 +283,17 @@ func PrepareInstall(ctx context.Context, root string, o InstallOptions) (*Prepar
 	}
 	keepStage = true
 	return &PreparedInstall{
-		root:    root,
-		dir:     dir,
-		stage:   stage,
-		bundle:  bundle,
-		id:      id,
-		commit:  commit,
-		replace: o.Replace,
-		pin:     pin,
+		host:        o.Host,
+		required:    req,
+		marketplace: o.Selection != nil,
+		root:        root,
+		dir:         dir,
+		stage:       stage,
+		bundle:      bundle,
+		id:          id,
+		commit:      commit,
+		replace:     o.Replace,
+		pin:         pin,
 	}, nil
 }
 
@@ -277,6 +301,9 @@ func PrepareInstall(ctx context.Context, root string, o InstallOptions) (*Prepar
 // activate when replacing a previous installation.
 func (p *PreparedInstall) Commit(ctx context.Context, activate func(Script, func() error) error) (string, error) {
 	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if err := p.host.Check(p.required); err != nil {
 		return "", err
 	}
 	dir, lock, unlock, err := editLock(p.root)
@@ -291,6 +318,9 @@ func (p *PreparedInstall) Commit(ctx context.Context, activate func(Script, func
 		return "", errors.New("plugin ID already exists in the local Lua directory")
 	}
 	if old, ok := lock[id]; ok {
+		if p.marketplace && validVersion(old.Version) && semver.Compare("v"+pin.Version, "v"+old.Version) < 0 {
+			return "", errors.New("marketplace downgrade refused")
+		}
 		if old.Repository != pin.Repository || old.Path != pin.Path {
 			return "", errors.New("plugin ID belongs to another repository or path")
 		}
@@ -386,7 +416,7 @@ func Uninstall(root, id string, disable func() error) error {
 }
 
 // Rollback switches the desired installation to its previous immutable bundle.
-func Rollback(root, id string) error {
+func Rollback(root, id string, host HostLookup) error {
 	dir, lock, unlock, err := editLock(root)
 	if err != nil {
 		return err
@@ -397,7 +427,11 @@ func Rollback(root, id string) error {
 		return errors.New("plugin has no previous installation")
 	}
 	previous := *pin.Previous
-	if _, err := readInstalled(dir, id, previous); err != nil {
+	s, err := readInstalled(dir, id, previous)
+	if err != nil {
+		return err
+	}
+	if err := host.Check(s.Manifest.HostRequirements); err != nil {
 		return err
 	}
 	pin.Previous = nil
@@ -429,6 +463,7 @@ func readInstalled(dir, id string, pin installedPlugin) (Script, error) {
 		}
 		s.BinarySHA256 = pin.Digest
 	}
+	s.Manifest.HostRequirements = requirements(s.Manifest.HostRequirements, pin.Repository, pin.Commit)
 	s.Commit, s.SourceKind, s.Repository = pin.Commit, pin.Source, pin.Repository
 	if pin.Previous != nil {
 		s.HasPrevious = true

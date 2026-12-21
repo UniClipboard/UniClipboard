@@ -44,11 +44,13 @@ const (
 
 // Instance identifies a service generation, not merely a reusable PID.
 type Instance struct {
-	ID          string `json:"id"`
-	PID         int    `json:"pid"`
-	Directory   string `json:"directory"`
-	Mode        Mode   `json:"mode"`
-	StartedAtMs int64  `json:"started_at_ms"`
+	ServiceVersion string `json:"service_version,omitempty"`
+	DesktopVersion string `json:"desktop_version,omitempty"`
+	ID             string `json:"id"`
+	PID            int    `json:"pid"`
+	Directory      string `json:"directory"`
+	Mode           Mode   `json:"mode"`
+	StartedAtMs    int64  `json:"started_at_ms"`
 	// Leases counts live CLI usages. Retiring generations admit no new lease.
 	Leases   int  `json:"leases"`
 	Retiring bool `json:"retiring"`
@@ -89,6 +91,7 @@ func (s *Service) WatchOwner(input io.Reader) {
 	defer s.mu.Unlock()
 	if err == nil && string(raw) == OwnerReleaseMarker && s.base.Mode == ModeDesktop && !s.retiring {
 		s.base.Mode = ModeStandalone
+		s.base.DesktopVersion = ""
 		return
 	}
 	s.retireLocked()

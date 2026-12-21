@@ -35,14 +35,35 @@ type searchConditions struct {
 	favorite                    bool
 }
 
+// A preview and the edit it represents use the same conditions and sidebar
+// scope. The window keeps focus, timing and the editable selection separately.
+type searchSnapshot struct {
+	searchConditions
+	scope    string
+	order    engineapi.HistorySearchSort
+	multiple bool
+}
+
+func (d *viewState) searchSnapshot() searchSnapshot {
+	return searchSnapshot{
+		searchConditions: d.search.searchConditions, scope: d.nav.Value,
+		order: d.historySortMode(), multiple: d.isQuickPanel,
+	}
+}
+
+func (d *viewState) applySearchSnapshot(next searchSnapshot) {
+	d.nav.Value = next.scope
+	d.search.searchConditions = next.searchConditions
+}
+
 type historySearchState struct {
 	searchConditions
-	buffer, last                         string
-	start, end, highlight                int
-	open, initialized, restore           bool
-	wasFocused, hadActivity, returnFocus bool
-	focusHistory                         bool
-	options                              []searchCandidate
+	buffer, last                          string
+	start, end, highlight                 int
+	open, initialized, restore, dismissed bool
+	wasFocused, hadActivity, returnFocus  bool
+	focusHistory                          bool
+	options                               []searchCandidate
 }
 
 var searchDimensions = []string{"type", "tag", "source", "time", "extension"}
@@ -114,6 +135,20 @@ func (c searchConditions) textTerms() (terms []string, favorite bool) {
 	return terms, favorite
 }
 
+// Use parsed free text while the service has no current highlight ranges.
+// An active or unresolved filter word must not highlight a partial label.
+func searchHighlightTerms(query string) []string {
+	var terms []string
+	for _, word := range searchWords(query) {
+		if word.dimension == "" {
+			if term := literalSearchWord(word.raw); term != "" {
+				terms = append(terms, term)
+			}
+		}
+	}
+	return terms
+}
+
 func literalSearchWord(s string) string {
 	if strings.HasPrefix(s, "\"") {
 		if v, err := strconv.Unquote(s); err == nil {
@@ -143,15 +178,6 @@ func literalSearchWord(s string) string {
 
 var searchTypes = [][2]string{{"text", "文本"}, {"richtext", "富文本"}, {"image", "图片"}, {"file", "文件"}, {"folder", "文件夹"}}
 var searchTimes = [][2]string{{"today", "今天"}, {"yesterday", "昨天"}, {"day_before_yesterday", "前天"}, {"last_7d", "最近 7 天"}, {"last_30d", "最近 30 天"}, {"this_week", "本周"}, {"last_week", "上周"}, {"this_month", "本月"}, {"last_month", "上月"}}
-
-func searchChoiceID(choices [][2]string, label string) string {
-	for _, choice := range choices {
-		if choice[1] == label {
-			return choice[0]
-		}
-	}
-	return label
-}
 
 func searchChoiceLabel(choices [][2]string, id string) string {
 	for _, choice := range choices {
@@ -189,11 +215,7 @@ func (d *viewState) searchCandidates(dim, partial string) []searchCandidate {
 		rank int
 	}
 	var ranked []rankedCandidate
-	for _, c := range d.liveSearchValues() {
-		dimOK := dim == "" || dim == c.dimension || (dim == "tag" && c.dimension == "favorite")
-		if !dimOK {
-			continue
-		}
+	for _, c := range d.liveSearchValues(dim) {
 		rank, ok := matchSearchCandidate(c.dimension, c.value, d.searchCandidateLabel(c), c.label, partial)
 		if !ok {
 			continue
@@ -203,9 +225,7 @@ func (d *viewState) searchCandidates(dim, partial string) []searchCandidate {
 		}
 		ranked = append(ranked, rankedCandidate{c: c, rank: rank})
 	}
-	if dim != "" {
-		slices.SortStableFunc(ranked, func(a, b rankedCandidate) int { return a.rank - b.rank })
-	}
+	slices.SortStableFunc(ranked, func(a, b rankedCandidate) int { return a.rank - b.rank })
 	out := make([]searchCandidate, len(ranked))
 	for i, r := range ranked {
 		out[i] = r.c
@@ -220,10 +240,13 @@ func (s *historySearchState) active() (searchWord, bool) {
 	}
 	return searchWord{}, false
 }
-func (s *historySearchState) replace(w searchWord, replacement string) {
+func (s *historySearchState) withoutWord(w searchWord) string {
 	r := []rune(s.buffer)
-	s.buffer = string(r[:w.start]) + replacement + string(r[w.end:])
-	s.start = w.start + len([]rune(replacement))
+	return string(r[:w.start]) + string(r[w.end:])
+}
+func (s *historySearchState) removeWord(w searchWord) {
+	s.buffer = s.withoutWord(w)
+	s.start = w.start
 	s.end = s.start
 	if strings.TrimSpace(s.buffer) == "" {
 		s.buffer = ""
@@ -254,9 +277,8 @@ func (s *historySearchState) refresh(d *viewState) {
 	}
 	s.query = s.buffer
 	literalFavorite := w.dimension == "tag" && w.partial == plugin.TagFavorite
-	if s.open && typed && !literalFavorite && (w.partial == "" || len(s.options) > 0) {
-		r := []rune(s.buffer)
-		s.query = strings.TrimSpace(string(r[:w.start]) + string(r[w.end:]))
+	if s.open && len(s.options) > 0 && !literalFavorite {
+		s.query = strings.TrimSpace(s.withoutWord(w))
 	}
 	if s.highlight >= len(s.options) {
 		s.highlight = len(s.options) - 1
@@ -287,33 +309,51 @@ func editSearchValues(values []string, value string, multiple bool) []string {
 		return singleSearchValue(value)
 	}
 	if i := slices.Index(values, value); i >= 0 {
+		if len(values) == 1 {
+			return nil
+		}
 		return slices.Delete(slices.Clone(values), i, i+1)
 	}
 	return append(slices.Clip(values), value)
 }
 
-func (c *searchConditions) edit(dim, value string, multiple bool) {
+func (c searchSnapshot) edited(dim, value string) searchSnapshot {
 	switch dim {
 	case "type":
-		c.types = editSearchValues(c.types, value, multiple)
+		c.types = editSearchValues(c.types, value, c.multiple)
 	case "favorite":
-		c.favorite = value != "" && !c.favorite
+		if value != "" && c.scope == "pinned" {
+			c.scope = "all"
+			c.favorite = false
+		} else {
+			c.favorite = value != "" && !c.favorite
+		}
 	case "tag":
 		c.tags = editSearchValues(c.tags, value, true)
 	case "source":
-		c.sources = editSearchValues(c.sources, value, multiple)
+		c.sources = editSearchValues(c.sources, value, c.multiple)
 	case "time":
 		c.timeRange = value
 	case "extension":
 		c.extension = strings.TrimPrefix(strings.ToLower(value), ".")
 	}
+	if (dim == "tag" && strings.HasPrefix(c.scope, "tag:")) || (dim == "source" && strings.HasPrefix(c.scope, "device:")) {
+		c.scope = "all"
+	}
+	return c
 }
 
 func (d *viewState) setSearchCondition(dim, value string) {
-	d.search.edit(dim, value, d.isQuickPanel)
-	if (dim == "tag" && strings.HasPrefix(d.nav.Value, "tag:")) || (dim == "source" && strings.HasPrefix(d.nav.Value, "device:")) {
-		d.nav.Value = "all"
+	d.applySearchSnapshot(d.searchSnapshot().edited(dim, value))
+}
+
+// The filter popover toggles a selected value off. A suggestion replaces a
+// single-choice value, while a selected tag can be toggled in either control.
+func (c searchSnapshot) toggled(dim, value string) searchSnapshot {
+	if dim != "tag" && dim != "favorite" && c.selected(dim, value) {
+		value = ""
 	}
+	return c.edited(dim, value)
 }
 
 func (s *historySearchState) apply(d *viewState, index int) {
@@ -323,7 +363,7 @@ func (s *historySearchState) apply(d *viewState, index int) {
 	c := s.options[index]
 	d.setSearchCondition(c.dimension, c.value)
 	if w, ok := s.active(); ok {
-		s.replace(w, "")
+		s.removeWord(w)
 	}
 	s.open = false
 	s.highlight = -1
@@ -342,7 +382,7 @@ func (s *historySearchState) change(d *viewState, start, end int) {
 		}
 		for _, c := range d.searchCandidates(w.dimension, w.partial) {
 			if isExactCandidateCommit(c.dimension, c.value, d.searchCandidateLabel(c), c.label, w.partial) {
-				if !s.selected(c.dimension, c.value) {
+				if !s.selected(c.dimension, c.value) && (c.dimension != "favorite" || d.nav.Value != "pinned") {
 					d.setSearchCondition(c.dimension, c.value)
 				}
 				removed = append(removed, w)
@@ -353,7 +393,7 @@ func (s *historySearchState) change(d *viewState, start, end int) {
 	for i := len(removed) - 1; i >= 0; i-- {
 		w := removed[i]
 		a, b := s.start, s.end
-		s.replace(w, "")
+		s.removeWord(w)
 		s.start = a - (w.end - w.start)
 		s.end = b - (w.end - w.start)
 	}
@@ -365,7 +405,33 @@ func (s *historySearchState) change(d *viewState, start, end int) {
 	s.complete(d)
 }
 
+// A late catalogue can resolve pasted filters. Keep a dismissed flyout closed
+// and preserve keyboard navigation when the current choice still exists.
+func (d *viewState) refreshHistoryCompletions() {
+	s := &d.search
+	if !s.initialized || s.buffer == "" {
+		return
+	}
+	wasOpen := s.open
+	var choice searchCandidate
+	if s.highlight >= 0 && s.highlight < len(s.options) {
+		choice = s.options[s.highlight]
+	}
+	dismissed := s.dismissed
+	s.change(d, s.start, s.end)
+	if !wasOpen && dismissed {
+		s.dismissed = true
+		s.open = false
+		s.query = s.buffer
+	} else if choice.value != "" {
+		if index := slices.Index(s.options, choice); index >= 0 {
+			s.highlight = index
+		}
+	}
+}
+
 func (s *historySearchState) complete(d *viewState) {
+	s.dismissed = false
 	s.open = true
 	s.refresh(d)
 	s.open = len(s.options) != 0
@@ -417,12 +483,7 @@ func (s *historySearchState) tokens(d *viewState) []desktopkit.SearchFieldToken 
 		add("source", d.sourceName(d.search.sourceID()))
 	}
 	if d.search.timeRange != "" && d.search.timeRange != "all" {
-		for _, c := range d.liveSearchValues() {
-			if c.dimension == "time" && c.value == d.search.timeRange {
-				add("time", d.tr(c.label))
-				break
-			}
-		}
+		add("time", d.timeRangeLabel(s.timeRange))
 	}
 	if s.extension != "" {
 		add("extension", "."+s.extension)
@@ -492,24 +553,32 @@ func (d *viewState) historySearchPresentation() historySearchPresentation {
 	var suggestions []desktopkit.SearchSuggestion
 	var prospective []engineapi.HistorySearchQuery
 	previous := ""
+	base := d.searchSnapshot()
+	// Accepting a suggestion also removes its input word. This includes a
+	// pending #favorite, which already filters the live results.
+	active, completing := s.active()
+	if completing && len(s.options) > 0 {
+		base.query = s.withoutWord(active)
+	}
 	for _, candidate := range s.options {
-		trial := *d
-		trial.setSearchCondition(candidate.dimension, candidate.value)
 		group := ""
 		if candidate.dimension != previous {
 			group = d.tr(searchLabels[candidate.dimension])
 			previous = candidate.dimension
 		}
 		selected := s.selected(candidate.dimension, candidate.value) || (candidate.dimension == "favorite" && d.nav.Value == "pinned")
-		q := trial.historySearchQuery()
-		prospective = append(prospective, q)
-		count, known := d.live.counts[searchQueryKey(q)]
-		detail := ""
-		if known {
-			detail = fmt.Sprintf(d.tr("%d 项"), count)
+		var detail string
+		muted := false
+		if len(prospective) < maxSearchCounts {
+			q := base.edited(candidate.dimension, candidate.value).buildQuery()
+			prospective = append(prospective, q)
+			if count, known := d.live.counts[searchQueryKey(q)]; known {
+				detail = fmt.Sprintf(d.tr("%d 项"), count)
+				muted = count == 0
+			}
 		}
 
-		suggestions = append(suggestions, desktopkit.SearchSuggestion{ID: candidate.dimension + ":" + candidate.value, Label: d.searchCandidateLabel(candidate), Kind: candidate.kind, Group: group, Detail: detail, Selected: selected, Muted: known && count == 0})
+		suggestions = append(suggestions, desktopkit.SearchSuggestion{ID: candidate.dimension + ":" + candidate.value, Label: d.searchCandidateLabel(candidate), Kind: candidate.kind, Group: group, Detail: detail, Selected: selected, Muted: muted})
 	}
 
 	if d.filterOpen && len(prospective) == 0 {
@@ -523,11 +592,11 @@ func (d *viewState) historySearchPresentation() historySearchPresentation {
 	}
 
 	feedback := ""
-	if w, ok := s.active(); ok {
+	if completing {
 		if len(s.options) > 0 {
-			feedback = d.tr("按 Enter 或 Tab 选择") + d.tr(searchLabels[w.dimension]) + d.tr("条件，保留已有搜索文字。")
+			feedback = d.tr("按 Enter 或 Tab 选择") + d.tr(searchLabels[active.dimension]) + d.tr("条件，保留已有搜索文字。")
 		} else {
-			feedback = d.tr("没有匹配的") + d.tr(searchLabels[w.dimension]) + d.tr("条件，按原文字搜索。")
+			feedback = d.tr("没有匹配的") + d.tr(searchLabels[active.dimension]) + d.tr("条件，按原文字搜索。")
 		}
 	}
 	return historySearchPresentation{suggestions, feedback}
@@ -572,6 +641,7 @@ func (d *viewState) historySearch(k desktopkit.Kit, tm desktopkit.ToolbarMetrics
 	ui.Watch(highlight.Get, func(index, _ int) { model.highlight = index })
 	ui.Watch(open.Get, func(visible, _ bool) {
 		if model.open != visible {
+			model.dismissed = !visible
 			model.open = visible
 			publish()
 		}
@@ -763,14 +833,6 @@ func (d *viewState) activeFilterCount() int {
 	return n
 }
 
-func (d *viewState) filterPopoverKinds() []string {
-	var labels []string
-	for _, kind := range searchTypes {
-		labels = append(labels, kind[1])
-	}
-	return labels
-}
-
 func (d *viewState) filterPopoverSources() [][2]string {
 	out := make([][2]string, 0, len(d.devices))
 	seen := make(map[string]bool, len(d.devices))
@@ -808,49 +870,36 @@ func filterPopoverTimes() [][2]string {
 	return [][2]string{{"today", "今天"}, {"yesterday", "昨天"}, {"last_7d", "最近 7 天"}, {"last_30d", "最近 30 天"}}
 }
 
-func (d *viewState) filterPopoverTrialQuery(dim, val string) engineapi.HistorySearchQuery {
-	trial := *d
-	switch dim {
-	case "favorite":
-		trial.search.favorite = true
-	case "type":
-		trial.search.types = []string{searchChoiceID(searchTypes, val)}
-	case "source":
-		trial.search.sources = []string{val}
-	case "tag":
-		tags := d.search.tags
-		if !slices.Contains(tags, val) {
-			tags = append(slices.Clone(tags), val)
-		}
-		trial.search.tags = tags
-	case "time":
-		trial.search.timeRange = val
-	}
-	return trial.historySearchQuery()
-}
-
 func (d *viewState) filterPopoverProspectiveQueries() []engineapi.HistorySearchQuery {
 	var queries []engineapi.HistorySearchQuery
-	queries = append(queries, d.filterPopoverTrialQuery("favorite", "1"))
-	for _, k := range d.filterPopoverKinds() {
-		queries = append(queries, d.filterPopoverTrialQuery("type", k))
+	base := d.searchSnapshot()
+	add := func(dim, value string) {
+		if len(queries) < maxSearchCounts {
+			queries = append(queries, base.toggled(dim, value).buildQuery())
+		}
+	}
+	add("favorite", plugin.TagFavorite)
+	for _, k := range searchTypes {
+		add("type", k[0])
 	}
 	for _, src := range d.filterPopoverSources() {
-		queries = append(queries, d.filterPopoverTrialQuery("source", src[0]))
+		add("source", src[0])
 	}
 	for _, tag := range d.filterPopoverTags() {
-		queries = append(queries, d.filterPopoverTrialQuery("tag", tag.id))
+		add("tag", tag.id)
 	}
 	for _, tm := range filterPopoverTimes() {
-		queries = append(queries, d.filterPopoverTrialQuery("time", tm[0]))
+		add("time", tm[0])
 	}
 	return queries
 }
 
 // filterPopover renders the U1 integrated chip-based filter popover anchored to the
 // unified omnibar's trailing filter button.
-func (d *viewState) renderFilterChip(k desktopkit.Kit, dim, value, label string, active bool, swatch *desktopkit.TagColor, onClick func()) {
-	badgeCount, hasCount := d.live.counts[searchQueryKey(d.filterPopoverTrialQuery(dim, value))]
+func (d *viewState) renderFilterChip(k desktopkit.Kit, dim, value, label string, swatch *desktopkit.TagColor) {
+	base := d.searchSnapshot()
+	active := base.selected(dim, value) || (dim == "favorite" && base.scope == "pinned")
+	badgeCount, hasCount := d.live.counts[searchQueryKey(base.toggled(dim, value).buildQuery())]
 	key := value
 	if dim == "favorite" {
 		key = dim
@@ -887,7 +936,8 @@ func (d *viewState) renderFilterChip(k desktopkit.Kit, dim, value, label string,
 		}
 	})
 	btn.OnClick(func() {
-		onClick()
+		d.applySearchSnapshot(d.searchSnapshot().toggled(dim, value))
+		d.search.refresh(d)
 		d.publishView()
 	})
 }
@@ -903,70 +953,34 @@ func (d *viewState) filterPopover(k desktopkit.Kit, hidden []desktopkit.SearchFi
 	ui.Column().Style(style.Padding(12, 14), style.Gap(12)).Children(func() {
 		d.renderFilterPopoverHeader(k, hidden)
 		section("scope", d.tr("快捷筛选"), func() {
-			active := d.search.favorite || d.nav.Value == "pinned"
-			d.renderFilterChip(k, "favorite", "1", "★ "+d.tr("仅看已收藏"), active, nil, func() {
-				d.toggleFavoriteFilter()
-			})
+			d.renderFilterChip(k, "favorite", plugin.TagFavorite, "★ "+d.tr("仅看已收藏"), nil)
 		})
-
 		section("type", d.tr("内容类型"), func() {
-			for _, v := range d.filterPopoverKinds() {
-				val := v
-				active := d.search.kindLabel() == val
-				d.renderFilterChip(k, "type", val, d.tr(val), active, nil, func() {
-					if d.search.kindLabel() == val {
-						d.search.types = nil
-					} else {
-						d.search.types = []string{searchChoiceID(searchTypes, val)}
-					}
-					d.search.refresh(d)
-				})
+			for _, kind := range searchTypes {
+				d.renderFilterChip(k, "type", kind[0], d.tr(kind[1]), nil)
 			}
 		})
-
 		if sources := d.filterPopoverSources(); len(sources) > 0 {
 			section("source", d.tr("来源设备"), func() {
 				for _, src := range sources {
-					id, label := src[0], src[1]
-					active := d.search.sourceID() == id
-					d.renderFilterChip(k, "source", id, label, active, nil, func() {
-						d.toggleFilterSource(id)
-					})
+					d.renderFilterChip(k, "source", src[0], src[1], nil)
 				}
 			})
 		}
-
-		if customTags := d.filterPopoverTags(); len(customTags) > 0 {
+		if tags := d.filterPopoverTags(); len(tags) > 0 {
 			section("tag", d.tr("标签"), func() {
-				selectedTags := d.search.tags
-				for _, tag := range customTags {
-					id := tag.id
-					col := tag.color
-					active := slices.Contains(selectedTags, id)
-					d.renderFilterChip(k, "tag", id, d.tagLabel(id), active, &col, func() {
-						d.setSearchCondition("tag", id)
-						d.search.refresh(d)
-					})
+				for _, tag := range tags {
+					d.renderFilterChip(k, "tag", tag.id, d.tagLabel(tag.id), &tag.color)
 				}
 			})
 		}
-
 		section("time", d.tr("时间范围"), func() { d.renderHistoryTimeFilters(k) })
 	})
 }
 
 func (d *viewState) renderHistoryTimeFilters(k desktopkit.Kit) {
-	for _, item := range filterPopoverTimes() {
-		val, lbl := item[0], item[1]
-		active := d.search.timeRange == val
-		d.renderFilterChip(k, "time", val, d.tr(lbl), active, nil, func() {
-			if d.search.timeRange == val {
-				d.search.timeRange = ""
-			} else {
-				d.search.timeRange = val
-			}
-			d.search.refresh(d)
-		})
+	for _, preset := range filterPopoverTimes() {
+		d.renderFilterChip(k, "time", preset[0], d.tr(preset[1]), nil)
 	}
 }
 
@@ -1002,26 +1016,4 @@ func (d *viewState) renderFilterPopoverHeader(k desktopkit.Kit, hidden []desktop
 			}
 		})
 	}
-}
-
-func (d *viewState) toggleFilterSource(id string) {
-	if d.search.sourceID() == id {
-		d.search.sources = nil
-	} else {
-		d.search.sources = []string{id}
-	}
-	if strings.HasPrefix(d.nav.Value, "device:") {
-		d.nav.Value = "all"
-	}
-	d.search.refresh(d)
-}
-
-func (d *viewState) toggleFavoriteFilter() {
-	if d.nav.Value == "pinned" {
-		d.nav.Value = "all"
-		d.search.favorite = false
-	} else {
-		d.search.favorite = !d.search.favorite
-	}
-	d.search.refresh(d)
 }

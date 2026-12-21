@@ -225,7 +225,7 @@ func TestQuickPanelDebouncePreservesRows(t *testing.T) {
 		},
 	}
 	p.now = time.Now()
-	p.search().buffer = "docker"
+	editFixtureSearch(d, "docker")
 	p.queryDue = p.now.Add(300 * time.Millisecond)
 
 	if len(p.rows) == 0 {
@@ -645,7 +645,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 				{id: "q5", title: "release-alpha-4-artifacts.pdf", kind: "文件", source: "Linux", age: "昨天"},
 			},
 		}
-		p.search().buffer = "docker"
+		editFixtureSearch(d, "docker")
 		p.now = time.Now()
 		p.queryDue = p.now.Add(2 * time.Second)
 		tt := ui.NewTesterWith(p.panel, 600, 420, ui.TesterOptions{Now: p.now})
@@ -793,7 +793,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		record(16)
 		// Typing "d" -> "do" -> "doc" -> "dock" -> "docker" across 300ms debounce (rows STAY visible!)
 		for _, q := range []string{"d", "do", "doc", "dock", "docker"} {
-			p.search().buffer = q
+			editFixtureSearch(d, q)
 			p.queryChanged()
 			record(10)
 		}

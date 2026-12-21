@@ -88,7 +88,7 @@ func newFixtureQuick(t *testing.T, theme, mode string) *quickPanelState {
 func newFixtureQuickWithClipboard(t *testing.T, theme, mode string) (*quickPanelState, *stubQuickPanelClipboard) {
 	t.Helper()
 	panel := &quickPanelState{theme: theme, visible: true, hovered: -1, keyboard: true}
-	return panel, openFixtureQuick(t, panel, mode, nil)
+	return panel, openFixtureQuick(t, panel, mode, fixtures.Desktop(theme))
 }
 
 func fixtureClipboardResult(clipboard *stubQuickPanelClipboard) (string, bool) {
@@ -102,16 +102,15 @@ func fixtureClipboardResult(clipboard *stubQuickPanelClipboard) (string, bool) {
 
 func bindFixtureQuick(t *testing.T, p *quickPanelState, imagePNG ...[]byte) *stubQuickPanelClipboard {
 	t.Helper()
+	data := fixtures.Desktop(p.theme)
 	if len(imagePNG) > 0 {
-		return openFixtureQuick(t, p, "history", imagePNG[0])
+		data.ImagePNG = imagePNG[0]
 	}
-	return openFixtureQuick(t, p, "history", nil)
+	return openFixtureQuick(t, p, "history", data)
 }
 
-func openFixtureQuick(t *testing.T, p *quickPanelState, mode string, imagePNG []byte) *stubQuickPanelClipboard {
+func openFixtureQuick(t *testing.T, p *quickPanelState, mode string, data fixtures.Data) *stubQuickPanelClipboard {
 	t.Helper()
-	data := fixtures.Desktop(p.theme)
-	data.ImagePNG = imagePNG
 	if len(p.entries) > 0 {
 		data.QuickEntries = make([]fixtures.QuickEntrySeed, 0, len(p.entries))
 		for _, row := range p.entries {
@@ -144,6 +143,13 @@ func openFixtureQuick(t *testing.T, p *quickPanelState, mode string, imagePNG []
 		return live.appliedSerial >= 2 || mode == "disconnected" && live.readError != ""
 	})
 	return clipboard
+}
+
+// Drive the same edit transition as a paste at the end of the search box.
+func editFixtureSearch(d *viewState, text string) {
+	d.search.buffer = text
+	end := len([]rune(text))
+	d.search.change(d, end, end)
 }
 
 func waitFixtureQuick(t *testing.T, p *quickPanelState, ready func() bool) {

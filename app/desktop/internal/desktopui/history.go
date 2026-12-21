@@ -1902,8 +1902,7 @@ func (d *viewState) historyHighlightTerms(v entry) []string {
 		}
 	}
 	if len(out) == 0 && d.search.query != "" {
-		terms, _ := d.search.textTerms()
-		for _, term := range terms {
+		for _, term := range searchHighlightTerms(d.search.query) {
 			add(term)
 		}
 	}

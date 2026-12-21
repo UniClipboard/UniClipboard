@@ -325,15 +325,15 @@ func TestLiveProductionParityHelpers(t *testing.T) {
 			},
 		},
 	}
-	kinds := d.filterPopoverKinds()
+	kinds := searchTypes
 	for _, k := range kinds {
-		if k == "代码" || k == "链接" {
+		if k[1] == "代码" || k[1] == "链接" {
 			t.Fatalf("live filter popover must not expose unsupported kind %q", k)
 		}
 	}
 	foundRich := false
 	for _, k := range kinds {
-		if k == "富文本" {
+		if k[1] == "富文本" {
 			foundRich = true
 		}
 	}

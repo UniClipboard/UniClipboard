@@ -14,6 +14,7 @@ import (
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/plugin"
 )
 
 type qpEntry struct {
@@ -140,12 +141,8 @@ func (p *quickPanelState) hasActiveFilter() bool {
 }
 
 func (p *quickPanelState) queryChanged() {
-	s := p.search()
-	if s.buffer != s.last {
-		s.change(p.live.d, s.start, s.end)
-	}
 	p.listBrowsing = false
-	p.suggestFocused = s.open
+	p.suggestFocused = p.search().open
 	p.hovered = -1
 	p.keyboard = true
 	p.menu = ""
@@ -441,10 +438,6 @@ func (p *quickPanelState) applySearch() {
 	p.keyboard = true
 	p.anchor = ui.Rect{}
 	p.update()
-	s := p.search()
-	if s.buffer != s.last {
-		s.change(p.live.d, s.start, s.end)
-	}
 	l := p.live.d.live
 	l.invalidateSearch()
 	// The canceled request may still hold the search slot. Keep the query
@@ -845,6 +838,7 @@ func (p *quickPanelState) escape() {
 		p.menu = ""
 		p.schedulePreview()
 	case len(p.suggestions()) > 0:
+		p.search().dismissed = true
 		p.search().open = false
 		p.search().refresh(p.live.d)
 		p.suggestFocused = false
@@ -866,18 +860,15 @@ func (p *quickPanelState) escape() {
 	p.update()
 }
 
-// Relax each dimension independently. Show only proposals with matches.
-type qpRelaxation struct {
-	dimension, label string
-	count            int
+func (p *quickPanelState) relaxations() []historyRelaxation {
+	if !p.queryDue.IsZero() || len(p.rows) > 0 {
+		return nil
+	}
+	return p.live.d.activeRelaxations()
 }
 
-func (p *quickPanelState) relaxations() []qpRelaxation {
-	return p.liveRelaxations()
-}
 func (p *quickPanelState) relax(dim string) {
-	p.live.d.setSearchCondition(dim, "")
-	p.search().open = false
+	p.live.d.relaxSearch(dim)
 	p.queryChanged()
 }
 
@@ -893,7 +884,7 @@ func (p *quickPanelState) host(action string) {
 }
 
 func (p *quickPanelState) toggleFavoriteFilter() {
-	p.search().favorite = !p.search().favorite
+	p.live.d.setSearchCondition("favorite", plugin.TagFavorite)
 	p.menu = ""
 	p.search().open, p.suggestFocused = false, false
 	p.queryDue = time.Time{}

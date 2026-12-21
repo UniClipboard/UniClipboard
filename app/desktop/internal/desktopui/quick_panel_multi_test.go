@@ -51,7 +51,7 @@ func TestQuickPanelMultiSelectOrderSearchReorderAndMerge(t *testing.T) {
 	}
 
 	// Filter rows so only "b" remains visible; selection must be preserved.
-	p.search().buffer = "Beta"
+	editFixtureSearch(p.live.d, "Beta")
 	p.applySearch()
 	waitFixtureQuick(t, p, func() bool { return len(p.rows) == 1 })
 	if len(p.rows) != 1 || p.rows[0].id != "b" {

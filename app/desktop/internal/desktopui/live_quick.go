@@ -19,7 +19,6 @@ import (
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
-	"github.com/uniclipboard/unic/plugin"
 )
 
 type quickLive struct {
@@ -56,9 +55,6 @@ drained:
 	l := d.live
 	// The existing 300 ms editor debounce remains authoritative.
 	if p.queryDue.IsZero() {
-		if d.search.last != d.search.buffer {
-			d.search.change(d, d.search.start, d.search.end)
-		}
 		if p.previewID != "" {
 			d.selected = p.previewID
 		}
@@ -198,48 +194,6 @@ func (p *quickPanelState) quickImageLoading(e qpEntry) bool {
 }
 func (p *quickPanelState) quickHasImagePreview(e qpEntry) bool {
 	return e.kind == "图片" || (e.kind == "文件" && (p.quickImageAvailable(e) || p.quickImageLoading(e)))
-}
-func (p *quickPanelState) liveRelaxations() []qpRelaxation {
-	q := p.live.d.historySearchQuery()
-	queries := []engineapi.HistorySearchQuery{}
-	dims := []string{}
-	add := func(dim string, on bool, edit func(*engineapi.HistorySearchQuery)) {
-		if !on {
-			return
-		}
-		trial := copySearchQuery(q)
-		edit(&trial)
-		dims = append(dims, dim)
-		queries = append(queries, trial)
-	}
-	add("favorite", p.search().favorite, func(q *engineapi.HistorySearchQuery) {
-		q.Tags = slices.DeleteFunc(q.Tags, func(t string) bool { return t == plugin.TagFavorite })
-	})
-	add("type", len(q.Types) > 0, func(q *engineapi.HistorySearchQuery) { q.Types = nil })
-	hasNonFavTag := slices.ContainsFunc(q.Tags, func(t string) bool { return t != plugin.TagFavorite })
-	add("tag", hasNonFavTag, func(q *engineapi.HistorySearchQuery) {
-		if p.search().favorite {
-			q.Tags = []string{plugin.TagFavorite}
-		} else {
-			q.Tags = nil
-		}
-	})
-	add("time", q.CreatedFromMs > 0 || q.CreatedBeforeMs > 0, func(q *engineapi.HistorySearchQuery) { q.CreatedFromMs = 0; q.CreatedBeforeMs = 0 })
-	add("source", len(q.Sources) > 0, func(q *engineapi.HistorySearchQuery) { q.Sources = nil })
-	add("extension", len(q.Extensions) > 0, func(q *engineapi.HistorySearchQuery) { q.Extensions = nil })
-	l := p.live.d.live
-	l.requestCounts(queries)
-	out := []qpRelaxation{}
-	labels := map[string]string{"favorite": "去掉 ★ 已收藏", "type": "去掉所有类型", "tag": "去掉所有标签", "time": "时间范围扩大到全部", "source": "包含所有设备", "extension": "去掉扩展名限制"}
-	for i, q := range queries {
-		if n, ok := l.counts[searchQueryKey(q)]; ok && n > 0 {
-			out = append(out, qpRelaxation{dimension: dims[i], label: p.tr(labels[dims[i]]), count: int(n)})
-		}
-	}
-	if len(out) > 3 {
-		out = out[:3]
-	}
-	return out
 }
 func (p *quickPanelState) liveAction(id string) {
 	if id == "main" || id == "settings" {

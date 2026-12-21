@@ -243,7 +243,6 @@ type liveState struct {
 	lastHistoryPaint                           time.Time
 	loadGeneration                             uint64
 	catalogueKey, countKey, sidebarCountKey    string
-	catalogueBaseSerial                        uint64
 	catalogueBase                              map[string][]engineapi.HistorySearchCandidate
 	catalogueComplete                          map[string]bool
 	catalogue                                  map[string][]engineapi.HistorySearchCandidate
@@ -418,8 +417,12 @@ drained:
 		l.nextRefresh = time.Time{}
 	}
 	l.loadOperations(d)
-	l.loadCatalogue(d)
-	l.loadSidebarCounts(d)
+	if l.loaded {
+		l.loadCatalogue(d)
+	}
+	if !d.isQuickPanel {
+		l.loadSidebarCounts(d)
+	}
 	key := d.liveQueryKey()
 	if l.loading && key != l.key {
 		l.invalidateSearch()
@@ -658,6 +661,9 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 					}
 					return false
 				}
+				if historyChanged && (expired || invalid || page.HistoryRevision != l.historyRevision || statusID != l.serviceID) {
+					l.invalidateCatalogue()
+				}
 				l.serviceID = statusID
 				l.readError = ""
 				if historyChanged {
@@ -855,6 +861,7 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 					benchstartup.Record(benchstartup.HistoryApplied, applied)
 				}
 				l.connected = true
+				previousLanguage := d.currentLanguage()
 				l.config = saved
 				if saved.ApplyError == "" || !saved.Config.Audit.Enabled {
 					d.setAuditEnabled(saved.Config.Audit.Enabled)
@@ -907,6 +914,10 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 				// catalogue. The action dock tracks that identity.
 				if !reflect.DeepEqual(d.devices, devices) {
 					d.devices = devices
+					l.invalidateCatalogue()
+				}
+				if previousLanguage != d.currentLanguage() {
+					d.refreshHistoryCompletions()
 				}
 				// Keep the fingerprint tab and checked groups through a background
 				// refresh only while the reviewed request is unchanged.

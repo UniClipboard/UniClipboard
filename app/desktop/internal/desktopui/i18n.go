@@ -66,6 +66,9 @@ func (d *viewState) searchCandidateLabel(c searchCandidate) string {
 		return d.tagLabel(c.value)
 	}
 	if c.dimension == "source" {
+		if c.label == "" {
+			return d.sourceName(c.value)
+		}
 		return d.historyOriginLabel(c.value, c.label)
 	}
 	if c.dimension == "type" || c.dimension == "time" {

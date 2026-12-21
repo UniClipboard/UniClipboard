@@ -8,12 +8,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -144,7 +146,27 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	}
 	defer stop()
 	start()
-	client := api.NewClient(filepath.Join(home, "unic.sock"))
+	var resultReads, catalogueReads, panelCounts atomic.Int64
+	searchClient := func(panel bool) *api.Client {
+		client := api.NewClient(filepath.Join(home, "unic.sock"))
+		client.WrapTransport(func(next http.RoundTripper) http.RoundTripper {
+			return browsingTransport(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/v1/history/search":
+					resultReads.Add(1)
+				case "/v1/history/search/candidates":
+					catalogueReads.Add(1)
+				case "/v1/history/search/counts":
+					if panel {
+						panelCounts.Add(1)
+					}
+				}
+				return next.RoundTrip(r)
+			})
+		})
+		return client
+	}
+	client := searchClient(false)
 	wait := func(label string, f func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(25 * time.Second)
@@ -406,7 +428,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	}
 	checks = append(checks, "search results reuse viewport prefetch and reject prior-query completions")
 	checks = append(checks, "main desktop uses global content search rather than page filtering")
-	quick := newLiveQuick(ctx, client, "system", nil)
+	quick := newLiveQuick(ctx, searchClient(true), "system", nil)
 	defer quick.live.d.live.cancel()
 	wait("quick prefetch metadata", func() bool { quick.live.poll(quick); return len(quick.rows) == 50 && !quick.live.d.live.loading })
 	ql := quick.live.d.live
@@ -423,64 +445,136 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	// requested generation, then compare actual IDs in order, including misses.
 	allTerms := []string{literalAnd, reversed, apart, adjacent}
 	type observation struct {
-		Case                      string
-		MainHits, PanelHits       int
-		MainReadyMS, PanelReadyMS int64
+		Case                        string
+		MainHits, PanelHits         int
+		MainReadyMS, PanelReadyMS   int64
+		MainRequests, PanelRequests int64
 	}
 	var observed []observation
+	var unsolicitedCounts int64
+	wait("both base catalogues", func() bool {
+		l.poll(d)
+		quick.live.poll(quick)
+		return l.catalogueBase != nil && ql.catalogueBase != nil && l.catalogueComplete["tag"] && ql.catalogueComplete["tag"]
+	})
+	warmed := catalogueReads.Load()
 	d.search.refresh(d)
 	for _, tc := range []struct {
 		name, input string
 		want        []string
+		relax       string
 	}{
-		{"two terms", "Hi 你好", allTerms},
-		{"quoted phrase", `"Hi 你好"`, []string{adjacent}},
-		{"reordered terms", "你好 hi", allTerms},
-		{"escaped space", `Hi\ 你好`, []string{adjacent}},
-		{"literal conjunction", "Hi and 你好", []string{literalAnd}},
-		{"whitespace", "  Hi\t 你好  ", allTerms},
-		{"no match", "Hi missingtoken 你好", nil},
+		{"two terms", "Hi 你好", allTerms, ""},
+		{"quoted phrase", `"Hi 你好"`, []string{adjacent}, ""},
+		{"reordered terms", "你好 hi", allTerms, ""},
+		{"escaped space", `Hi\ 你好`, []string{adjacent}, ""},
+		{"literal conjunction", "Hi and 你好", []string{literalAnd}, ""},
+		{"whitespace", "  Hi\t 你好  ", allTerms, ""},
+		{"no match", "Hi missingtoken 你好", nil, ""},
+		{"filtered phrase", "/text \"Hi 你好\"", []string{adjacent}, ""},
+		{"tag intersection", "#work #design 产品", []string{longID}, ""},
+		{"extension and filename", "ext:txt alpha beta", []string{fileID}, ""},
+		{"tag miss", "#work Hi 你好", nil, "tag"},
+		{"filtered miss", "/image Hi 你好", nil, "type"},
+		{"pending completion", "/image Hi 你好 /te", nil, "type"},
 	} {
 		obs := observation{Case: tc.name}
+		d.search.clear(d)
+		quick.search().clear(quick.live.d)
+		before := resultReads.Load()
 		started := time.Now()
-		d.search.buffer = tc.input
-		end := len([]rune(tc.input))
-		d.search.change(d, end, end)
+		editFixtureSearch(d, tc.input)
 		wait("main "+tc.name, func() bool {
 			l.poll(d)
 			return !l.loading && l.displayedKey == d.liveQueryKey()
 		})
 		obs.MainReadyMS = time.Since(started).Milliseconds()
+		obs.MainRequests = resultReads.Load() - before
 		var mainIDs, panelIDs []string
 		for _, row := range d.entries {
 			mainIDs = append(mainIDs, row.id)
 		}
+		before = resultReads.Load()
 		started = time.Now()
-		quick.search().buffer = tc.input
+		editFixtureSearch(quick.live.d, tc.input)
 		quick.applySearch()
 		wait("panel "+tc.name, func() bool {
 			quick.live.poll(quick)
 			return !ql.loading && ql.displayedKey == quick.live.d.liveQueryKey()
 		})
 		obs.PanelReadyMS = time.Since(started).Milliseconds()
+		obs.PanelRequests = resultReads.Load() - before
 		for _, row := range quick.rows {
 			panelIDs = append(panelIDs, row.id)
 		}
 		obs.MainHits, obs.PanelHits = len(mainIDs), len(panelIDs)
 		observed = append(observed, obs)
 		receipt["editor_search"] = observed
+		if obs.MainRequests != 1 || obs.PanelRequests != 1 {
+			t.Fatalf("%s: expected a single result request per settled edit (main %d, panel %d)", tc.name, obs.MainRequests, obs.PanelRequests)
+		}
 		if !slices.Equal(mainIDs, tc.want) || !slices.Equal(panelIDs, tc.want) {
 			t.Fatalf("%s: unexpected result IDs or order (main %d, panel %d)", tc.name, len(mainIDs), len(panelIDs))
 		}
+		// Predict the removal of a filter with zero hits. The action must
+		// preserve both terms and produce exactly the predicted rows.
+		dim := tc.relax
+		if dim == "" {
+			continue
+		}
+		if dim == "tag" {
+			unsolicitedCounts = panelCounts.Load()
+		}
+		if tc.name == "pending completion" && (!d.search.open || len(quick.suggestions()) == 0) {
+			t.Fatal("both editors must offer the unfinished type before relaxation")
+		}
+		matches := func(r historyRelaxation) bool { return r.id == dim && r.count == len(allTerms) }
+		wait("same "+dim+" relaxation count", func() bool {
+			l.poll(d)
+			quick.live.poll(quick)
+			l.requestCounts(d.searchRelaxationQueries())
+			mainOptions, panelOptions := d.activeRelaxations(), quick.relaxations()
+			return slices.ContainsFunc(mainOptions, matches) && slices.ContainsFunc(panelOptions, matches)
+		})
+		d.relaxSearch(dim)
+		quick.relax(dim)
+		quick.queryDue = time.Time{}
+		quick.applySearch()
+		wait(dim+" relaxation applied", func() bool {
+			l.poll(d)
+			quick.live.poll(quick)
+			return !l.loading && !ql.loading && l.displayedKey == d.liveQueryKey() && ql.displayedKey == quick.live.d.liveQueryKey()
+		})
+		if len(d.entries) != len(allTerms) || len(quick.rows) != len(allTerms) {
+			t.Fatalf("%s: predicted %d results, got main %d and panel %d", tc.name, len(allTerms), len(d.entries), len(quick.rows))
+		}
+		for i, id := range allTerms {
+			if d.entries[i].id != id || quick.rows[i].id != id {
+				t.Fatalf("unexpected %s relaxation result order", dim)
+			}
+		}
+		if tc.name == "pending completion" {
+			if !d.search.open || len(quick.suggestions()) == 0 {
+				t.Fatal("removing a filter lost the pending suggestion")
+			}
+			receipt["pending_completion_relaxation_hits"] = len(allTerms)
+		}
+		receipt[dim+"_relaxation_hits"] = len(allTerms)
 	}
-	checks = append(checks, "both editors exercise mixed-script terms, phrases, escapes and negative controls beyond the first page")
-	quick.search().buffer = `"foo bar"`
+	extra := catalogueReads.Load() - warmed
+	receipt["panel_counts_before_relaxation"] = unsolicitedCounts
+	receipt["candidate_reads_after_warmup"] = extra
+	if extra != 0 || unsolicitedCounts != 0 {
+		t.Fatalf("unchanged search metadata caused %d more candidate reads and %d unrequested panel count reads", extra, unsolicitedCounts)
+	}
+	checks = append(checks, "both editors require one result read per settled edit and agree on terms, phrases, filters, relaxation counts and misses beyond the first page")
+	editFixtureSearch(quick.live.d, `"foo bar"`)
 	quick.applySearch()
 	wait("quick phrase", func() bool {
 		quick.live.poll(quick)
 		return !quick.live.d.live.loading && len(quick.rows) == 1 && quick.rows[0].id == phrase
 	})
-	quick.search().buffer = ""
+	editFixtureSearch(quick.live.d, "")
 	quick.search().tags = []string{"work", "design"}
 	quick.applySearch()
 	wait("quick intersection", func() bool {
@@ -488,9 +582,9 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		return !quick.live.d.live.loading && len(quick.rows) == 1 && quick.rows[0].id == longID
 	})
 	quick.search().tags = nil
-	quick.search().buffer = "no-such-content"
+	editFixtureSearch(quick.live.d, "no-such-content")
 	quick.applySearch()
-	quick.search().buffer = `"foo bar"`
+	editFixtureSearch(quick.live.d, `"foo bar"`)
 	quick.applySearch()
 	wait("quick stale generation", func() bool {
 		quick.live.poll(quick)
@@ -683,11 +777,23 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	if err != nil || !slices.Equal(favoriteCounts.Counts, []uint64{1}) {
 		t.Fatal("global favorite count is incorrect", favoriteCounts, err)
 	}
-	favoriteView.search.query = "#favorite acceptance"
+	editFixtureSearch(favoriteView, "#favorite acceptance")
 	spin("explicit favorite token", func() bool {
 		items := favoriteView.filtered()
 		return !favoriteView.live.loading && len(items) == 1 && items[0].id == favoriteID
 	})
+	// A pending exact token must not re-add the favorite filter when
+	// previewing removal of the already selected suggestion.
+	editFixtureSearch(favoriteView, "favorite acceptance #favorite")
+	spin("favorite suggestion count", func() bool {
+		presentation := favoriteView.historySearchPresentation()
+		return len(presentation.suggestions) == 1 && presentation.suggestions[0].Selected && presentation.suggestions[0].Detail == fmt.Sprintf(favoriteView.tr("%d 项"), 2)
+	})
+	favoriteView.search.apply(favoriteView, 0)
+	spin("favorite suggestion removal", func() bool {
+		return !favoriteView.live.loading && len(favoriteView.filtered()) == 2
+	})
+	checks = append(checks, "removing a selected favorite suggestion matches the prospective count")
 	favoriteDesktop.Close()
 	stop()
 	start()
@@ -713,7 +819,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	requireIDs(engineapi.HistorySearchQuery{Tags: []string{"favorite"}})
 	favoriteQuick := newLiveQuick(ctx, client, "light", nil)
 	defer favoriteQuick.live.d.live.cancel()
-	favoriteQuick.search().buffer = "favorite acceptance marker"
+	editFixtureSearch(favoriteQuick.live.d, "favorite acceptance marker")
 	wait("quick panel record", func() bool {
 		favoriteQuick.live.poll(favoriteQuick)
 		return favoriteQuick.active() != nil && favoriteQuick.active().id == favoriteID
@@ -731,9 +837,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 
 	// Keep the search buffer and selection unchanged while the service replaces
 	// a tag. A cached list must forget the old tag and show the replacement.
-	favoriteQuick.search().buffer = "#acceptance-"
-	cursor := len([]rune(favoriteQuick.search().buffer))
-	favoriteQuick.search().change(favoriteQuick.live.d, cursor, cursor)
+	editFixtureSearch(favoriteQuick.live.d, "#acceptance-")
 	hasSuggestion := func(tag string) bool {
 		return slices.ContainsFunc(favoriteQuick.suggestions(), func(f searchCandidate) bool {
 			return f.dimension == "tag" && f.value == tag

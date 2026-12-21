@@ -4,7 +4,9 @@
 # Steps:
 #   Start standalone unicd in an initialized isolated profile without tray or GUI, submit synthetic text, PNG image, and file history, and invoke public unic-desktop --quick-panel.
 #   Verify only unicd and quick-panel processes exist; search and preview stored entries including the satellite flyout; invoke unic-desktop --quick-panel again to verify the window stays open and focused; copy selected content and verify exact directory-board bytes and windowless standby after dismissal.
+#   Use the shared mixed-script corpus. Exclude the reversed match before timing its reappearance with a two-term query. Then search a quoted phrase.
 # Expected:
+#   Both words must occur in the same item, in either order. Quotes match only the contiguous phrase.
 #   Native Quick Panel window and preview satellite render and record continuous frames without tray or GUI; repeated --quick-panel focuses without closing; Copy writes exact directory-board bytes; dismissal destroys windows while quick-panel and standalone unicd stay alive with distinct PIDs.
 # Forbidden:
 #   Tray or GUI process creation, system clipboard mutation, physical input claims, hiding on repeated --quick-panel, stopping standalone unicd on panel dismissal, missing screenshots, or missing continuous sampled-window recording.
@@ -13,9 +15,28 @@ start-standalone-service
 submit standalone-panel-text 'Standalone Quick Panel native text'
 submit-image standalone-panel-image
 submit-file standalone-panel-file 'standalone-note.txt' 'Standalone panel file body'
+submit search-exact 'Hi 你好'
+submit search-apart 'Hi ... 你好'
+submit search-reverse '你好，HI'
+submit search-left 'Hi only'
+submit search-right '只有你好'
 public-open-panel
 standalone-panel-only-check
-ui-wait button '历史：Standalone Quick Panel native text'
+ui-wait button '历史：只有你好'
+ui-set textField '搜索快捷面板' 'Hi only'
+ui-absent button '历史：你好，HI'
+ui-set textField '搜索快捷面板' 'Hi 你好'
+ui-wait button '历史：你好，HI'
+ui-absent button '历史：Hi only'
+ui-absent button '历史：只有你好'
+ui-wait button '历史：Hi ... 你好'
+ui-wait button '历史：Hi 你好'
+screenshot search-terms
+ui-set textField '搜索快捷面板' '"Hi 你好"'
+ui-absent button '历史：Hi ... 你好'
+ui-absent button '历史：你好，HI'
+ui-wait button '历史：Hi 你好'
+screenshot search-phrase
 ui-set textField '搜索快捷面板' 'Standalone Quick Panel'
 ui-wait button '历史：Standalone Quick Panel native text'
 role-panel-preview

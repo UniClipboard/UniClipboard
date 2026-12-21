@@ -49,14 +49,14 @@ func (d *viewState) entryDisplayDate(v entry) string {
 
 func searchQueryKey(q engineapi.HistorySearchQuery) string { b, _ := json.Marshal(q); return string(b) }
 func (d *viewState) historySearchQuery() engineapi.HistorySearchQuery {
-	return d.search.buildQuery(d.historySortMode(), d.nav.Value == "pinned")
+	return d.searchSnapshot().buildQuery()
 }
 
-func (c searchConditions) buildQuery(order engineapi.HistorySearchSort, pinned bool) engineapi.HistorySearchQuery {
-	q := engineapi.HistorySearchQuery{Tags: slices.Clone(c.tags), TagMatch: "all", Sort: order}
+func (c searchSnapshot) buildQuery() engineapi.HistorySearchQuery {
+	q := engineapi.HistorySearchQuery{Tags: slices.Clone(c.tags), TagMatch: "all", Sort: c.order}
 	terms, favorite := c.textTerms()
 	q.TextTerms = terms
-	favorite = favorite || pinned || c.favorite
+	favorite = favorite || c.scope == "pinned" || c.favorite
 	if favorite && !slices.Contains(q.Tags, plugin.TagFavorite) {
 		q.Tags = append(q.Tags, plugin.TagFavorite)
 	}
@@ -142,6 +142,16 @@ func mergeSearchCandidates(base, extra []engineapi.HistorySearchCandidate) []eng
 	return out
 }
 
+// Filter values describe history and devices, independently of which search
+// page is visible. Retain the completed page across edits and page changes.
+func (l *liveState) invalidateCatalogue() {
+	l.catalogueBase = nil
+	l.catalogueKey = ""
+	if l.catalogueCancel != nil {
+		l.catalogueCancel()
+	}
+}
+
 func (l *liveState) loadCatalogue(d *viewState) {
 	prefix := ""
 	field := ""
@@ -163,7 +173,7 @@ func (l *liveState) loadCatalogue(d *viewState) {
 	// When the unfiltered base page for this serial is already complete (<=200 items),
 	// keep all candidates in memory so local multilingual and Chinese pinyin matching
 	// never loses matches due to backend raw-value prefix filtering.
-	needBase := l.catalogueBase == nil || l.catalogueBaseSerial != l.appliedSerial
+	needBase := l.catalogueBase == nil
 	if !needBase && (field == "" || prefix == "" || l.catalogueComplete[field]) {
 		return
 	}
@@ -179,7 +189,6 @@ func (l *liveState) loadCatalogue(d *viewState) {
 	ctx, cancel := context.WithTimeout(l.ctx, 6*time.Second)
 	l.catalogueCancel = cancel
 	client := l.client
-	serial := l.appliedSerial
 	prevBase := l.catalogueBase
 	prevComplete := l.catalogueComplete
 	go func() {
@@ -215,20 +224,23 @@ func (l *liveState) loadCatalogue(d *viewState) {
 			}
 			l.catalogueBase = base
 			l.catalogueComplete = complete
-			l.catalogueBaseSerial = serial
 			l.catalogue = values
-			if d.search.initialized && d.search.buffer != "" {
-				d.search.change(d, d.search.start, d.search.end)
-			}
+			d.refreshHistoryCompletions()
 		}:
 			l.wake()
 		case <-l.ctx.Done():
 		}
 	}()
 }
+
+const maxSearchCounts = 32
+
 func (l *liveState) requestCounts(queries []engineapi.HistorySearchQuery) {
-	if len(queries) > 32 {
-		queries = queries[:32]
+	if len(queries) == 0 {
+		return
+	}
+	if len(queries) > maxSearchCounts {
+		queries = queries[:maxSearchCounts]
 	}
 	b, _ := json.Marshal(struct {
 		Queries  []engineapi.HistorySearchQuery
@@ -263,42 +275,50 @@ func (l *liveState) requestCounts(queries []engineapi.HistorySearchQuery) {
 		}
 	}()
 }
-func (d *viewState) liveSearchValues() []searchCandidate {
-	out := []searchCandidate{}
-	add := func(dim, value, label string) {
-		out = append(out, searchCandidate{dimension: dim, value: value, label: label, kind: searchKinds[dim]})
+func (d *viewState) liveSearchValues(dim string) []searchCandidate {
+	var out []searchCandidate
+	add := func(field, value, label string) {
+		out = append(out, searchCandidate{dimension: field, value: value, label: label, kind: searchKinds[field]})
 	}
-	for _, v := range searchTypes {
-		add("type", v[0], v[1])
-	}
-	add("favorite", plugin.TagFavorite, "已收藏")
-	for _, v := range d.live.catalogue["tag"] {
-		if v.Value != "" && v.Value != plugin.TagFavorite {
-			add("tag", v.Value, v.Label)
+	switch dim {
+	case "type":
+		for _, v := range searchTypes {
+			add(dim, v[0], v[1])
 		}
-	}
-	for _, tag := range d.tags {
-		if tag.id != "" && tag.id != plugin.TagFavorite && !slices.ContainsFunc(out, func(v searchCandidate) bool { return v.dimension == "tag" && v.value == tag.id }) {
-			add("tag", tag.id, tag.name)
+	case "time":
+		for _, v := range searchTimes {
+			add(dim, v[0], v[1])
 		}
-	}
-	for _, v := range d.live.catalogue["source"] {
-		if v.Value != "" {
-			add("source", v.Value, v.Label)
+	case "extension":
+		for _, v := range d.live.catalogue[dim] {
+			if v.Value != "" {
+				add(dim, v.Value, "."+v.Value)
+			}
 		}
-	}
-	for _, dev := range d.devices {
-		if dev.id != "" && !slices.ContainsFunc(out, func(v searchCandidate) bool { return v.dimension == "source" && v.value == dev.id }) {
-			add("source", dev.id, d.sourceName(dev.id))
+	case "tag", "source":
+		seen := make(map[string]bool, len(d.live.catalogue[dim]))
+		unique := func(id, label string) {
+			if id != "" && !seen[id] {
+				seen[id] = true
+				add(dim, id, label)
+			}
 		}
-	}
-	for _, v := range d.live.catalogue["extension"] {
-		if v.Value != "" {
-			add("extension", v.Value, "."+v.Value)
+		if dim == "tag" {
+			add("favorite", plugin.TagFavorite, "已收藏")
+			seen[plugin.TagFavorite] = true
 		}
-	}
-	for _, v := range searchTimes {
-		add("time", v[0], v[1])
+		for _, v := range d.live.catalogue[dim] {
+			unique(v.Value, v.Label)
+		}
+		if dim == "tag" {
+			for _, tag := range d.tags {
+				unique(tag.id, tag.name)
+			}
+		} else {
+			for _, dev := range d.devices {
+				unique(dev.id, dev.name)
+			}
+		}
 	}
 	return out
 }
@@ -354,7 +374,7 @@ func (l *liveState) loadSidebarCounts(d *viewState) {
 		if !tag.sidebar {
 			continue
 		}
-		if len(queries) >= 32 {
+		if len(queries) >= maxSearchCounts {
 			break
 		}
 		queries = append(queries, tagHistoryQuery(tag.id))
@@ -407,12 +427,4 @@ func (l *liveState) invalidateSearch() {
 	if l.countCancel != nil {
 		l.countCancel()
 	}
-}
-func copySearchQuery(q engineapi.HistorySearchQuery) engineapi.HistorySearchQuery {
-	q.TextTerms = slices.Clone(q.TextTerms)
-	q.Tags = slices.Clone(q.Tags)
-	q.Types = slices.Clone(q.Types)
-	q.Sources = slices.Clone(q.Sources)
-	q.Extensions = slices.Clone(q.Extensions)
-	return q
 }

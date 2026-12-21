@@ -415,18 +415,25 @@ func (p *quickPanelState) searchRow(k desktopkit.Kit, a qpPalette) {
 		}, func() {
 			k.Icon(desktopkit.IconSearch, 16).Style(s.TextColor(a.foreground))
 		})
-		ui.For(func() []searchCandidate {
+		// Keep the editor and actions reachable even for long translated
+		// labels. Only the accepted filters scroll horizontally.
+		chips := ui.NewMemoFunc(func() []searchCandidate {
 			p.observePanel()
 			return p.filterChips()
-		}, func(f searchCandidate) string { return f.dimension + f.value }, func(f searchCandidate) {
-			b := ui.ButtonBase().Key(f.dimension+f.value).Label(p.tr("移除 ")+p.filterLabel(f)).KeepFocus().
-				Style(s.Height(24), s.Padding(0, 8, 0, 8), s.Radius(6), s.Background(a.muted), s.NoShrink(true))
-			b.Children(func() {
-				ui.Text(p.filterLabel(f)).Style(s.FontSize(p.scaledPanelText(12.5)), s.TextColor(a.primary), s.SingleLine(true))
-			})
-			b.OnClick(func() {
-				p.removeFilter(f)
-				p.input.Focus()
+		}, slices.Equal[[]searchCandidate])
+		ui.Show(func() bool { return len(chips.Get()) > 0 }, func() {
+			ui.Row().Key("filters").Style(s.Height(30), s.Align(s.Center), s.Gap(4), s.MaxWidth(88), s.MinWidth(28), s.Shrink(1), s.Overflow(s.ScrollX)).Children(func() {
+				ui.For(chips.Get, func(f searchCandidate) string { return f.dimension + ":" + f.value }, func(f searchCandidate) {
+					b := ui.ButtonBase().Key(f.dimension+":"+f.value).Label(p.tr("移除 ")+p.filterLabel(f)).Tooltip(p.filterLabel(f)).KeepFocus().
+						Style(s.Height(24), s.Padding(0, 5), s.Radius(6), s.Background(a.muted), s.NoShrink(true))
+					b.Children(func() {
+						ui.Text(p.filterLabel(f)).Style(s.FontSize(p.scaledPanelText(12.5)), s.TextColor(a.primary), s.SingleLine(true), s.MaxWidth(78), s.Ellipsis("…"))
+					})
+					b.OnClick(func() {
+						p.removeFilter(f)
+						p.input.Focus()
+					})
+				})
 			})
 		})
 		in := p.panelSearchInput(c, a)
@@ -441,11 +448,14 @@ func (p *quickPanelState) searchRow(k desktopkit.Kit, a qpPalette) {
 			}, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true})
 			ui.Text(func() string {
 				p.observePanel()
+				if len(chips.Get()) > 0 && len(p.suggestions()) == 0 {
+					return strconv.Itoa(len(p.rows))
+				}
 				if len(p.suggestions()) > 0 {
 					return fmt.Sprintf(p.tr("%d 条文字匹配"), len(p.rows))
 				}
 				return fmt.Sprintf(p.tr("%d 条"), len(p.rows))
-			}).Key("qp-count").Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.NoShrink(true), s.Opacity(opacity.Get))
+			}).Key("qp-count").Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.SingleLine(true), s.MinWidth(16), s.MaxWidth(80), s.Ellipsis("…"), s.Shrink(1), s.Opacity(opacity.Get))
 		})
 		p.renderPanelFavoriteFilter(k, a, overrides)
 
@@ -457,12 +467,12 @@ func (p *quickPanelState) searchRow(k desktopkit.Kit, a qpPalette) {
 					return p.tr("全部")
 				}
 				return p.tr(p.search().kindLabel())
-			}).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
+			}).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.SingleLine(true), s.MaxWidth(66), s.Ellipsis("…"))
 			qpKeycap("⇥", a)
 		})
 		b.OnClick(func() { p.tab(false); p.input.Focus() })
 		ui.Show(hasFilter, func() {
-			ui.ButtonBase().Key("clear").Label(p.tr("清空")).KeepFocus().Style(s.Width(18), s.Height(18)).Children(func() {
+			ui.ButtonBase().Key("clear").Label(p.tr("清空")).KeepFocus().Style(s.Width(18), s.Height(18), s.NoShrink(true)).Children(func() {
 				ui.Text("×").Style(s.FontSize(p.scaledPanelText(16)), s.TextColor(a.quiet))
 			}).OnClick(func() { p.clear(); p.input.Focus() })
 		})
@@ -475,7 +485,7 @@ func (p *quickPanelState) searchRow(k desktopkit.Kit, a qpPalette) {
 func (p *quickPanelState) panelSearchInput(c *ui.Context, a qpPalette) *ui.TextInputElement {
 	in := ui.TextInputBase(p.queryText).Placeholder(p.tr("搜索，或输入 # 标签  / 类型  @ 设备  on: 时间")).
 		ReadOnly(func() bool { p.observePanel(); return p.menu != "" })
-	in.Key("search").Label(p.tr("搜索快捷面板")).Style(s.PlaceholderColor(a.quiet), s.FontSize(p.scaledPanelText(15)), s.Height(32), s.Grow(1), s.MinWidth(0)).Ref(&p.input).AutoFocus()
+	in.Key("search").Label(p.tr("搜索快捷面板")).Style(s.PlaceholderColor(a.quiet), s.FontSize(p.scaledPanelText(15)), s.Height(32), s.Grow(1), s.MinWidth(66)).Ref(&p.input).AutoFocus()
 	ui.Watch(p.panelRevision().Get, func(_, _ uint64) {
 		model := p.search()
 		if model.restore && in.Valid() {
@@ -663,7 +673,7 @@ func (p *quickPanelState) activatePanelSelection(plain, keep bool) {
 	if len(p.rows) == 0 && !plain && !keep && !p.inMultiSelect() {
 		options := p.relaxations()
 		if len(options) > 0 {
-			p.relax(options[min(p.relaxCursor, len(options)-1)].dimension)
+			p.relax(options[min(p.relaxCursor, len(options)-1)].id)
 		}
 		return
 	}
@@ -942,7 +952,7 @@ func (p *quickPanelState) bindPanelActions(command ui.Modifiers, bind func(ui.Mo
 				if !isPlain && len(p.rows) == 0 && len(p.suggestions()) == 0 {
 					opts := p.relaxations()
 					if idx < len(opts) {
-						p.relax(opts[idx].dimension)
+						p.relax(opts[idx].id)
 						return
 					}
 				}
@@ -1145,8 +1155,14 @@ func (p *quickPanelState) renderSuggestionRow(a qpPalette, f searchCandidate, id
 func qpMarkedSpans(e qpEntry, query string, selected, staleQuery bool, ink, quiet s.Color) []ui.Span {
 	text := strings.NewReplacer("\n", " ", "\r", " ").Replace(e.title)
 	runes := []rune(text)
-	lower := []rune(strings.ToLower(text))
-	queryRunes := []rune(strings.ToLower(strings.TrimSpace(query)))
+	var lower []rune
+	var terms [][]rune
+	if (staleQuery || len(e.highlights) == 0) && query != "" {
+		lower = []rune(strings.ToLower(text))
+		for _, term := range searchHighlightTerms(query) {
+			terms = append(terms, []rune(strings.ToLower(term)))
+		}
+	}
 	tint := ink.Alpha(.22)
 	if selected {
 		tint = ink.Alpha(.3)
@@ -1177,20 +1193,21 @@ func qpMarkedSpans(e qpEntry, query string, selected, staleQuery bool, ink, quie
 	var prev spanLook
 	start, end := 0, 0
 	for at := range runes {
-		next := at + len(queryRunes)
-		if len(queryRunes) > 0 && next <= len(lower) && slices.Equal(lower[at:next], queryRunes) {
-			end = next
-		}
-		matched := at < end
 		if !staleQuery && len(e.highlights) > 0 {
-			matched = false
 			for _, span := range e.highlights {
 				if at >= span.Start && at < span.End {
-					matched = true
+					end = span.End
 					break
 				}
 			}
+		} else {
+			for _, term := range terms {
+				if next := at + len(term); next <= len(lower) && slices.Equal(lower[at:next], term) {
+					end = max(end, next)
+				}
+			}
 		}
+		matched := at < end
 		look := spanLook{matched, link && slash >= 0 && at >= slash}
 		if at > start && look != prev {
 			add(runes[start:at], prev)
@@ -1655,12 +1672,12 @@ func (p *quickPanelState) emptyView(a qpPalette) {
 		ui.Text(title).Role(ui.RoleHeading).Style(s.FontSize(p.scaledPanelText(15)), s.FontWeight(s.Bold))
 		ui.Text(hint).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
 		ui.Show(func() bool { p.observePanel(); return p.hasActiveFilter() }, func() {
-			options := func() []qpRelaxation { p.observePanel(); return p.relaxations() }
+			options := func() []historyRelaxation { p.observePanel(); return p.relaxations() }
 			ui.Show(func() bool { return len(options()) > 0 }, func() {
 				ui.Text(p.tr("试试放宽：")).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
 			})
 			type relaxItem struct {
-				qpRelaxation
+				historyRelaxation
 				index int
 			}
 			ui.For(func() []relaxItem {
@@ -1670,8 +1687,8 @@ func (p *quickPanelState) emptyView(a qpPalette) {
 					rows[i] = relaxItem{r, i}
 				}
 				return rows
-			}, func(item relaxItem) string { return item.dimension }, func(item relaxItem) {
-				b := ui.ButtonBase().Key(item.dimension).Label(item.label).KeepFocus().
+			}, func(item relaxItem) string { return item.id }, func(item relaxItem) {
+				b := ui.ButtonBase().Key(item.id).Label(item.label).KeepFocus().
 					Style(s.Width(s.Fill), s.Height(30), s.Radius(7), s.Padding(0, 10), s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.Background(func() s.Color {
 						p.observePanel()
 						if item.index == p.relaxCursor {
@@ -1684,7 +1701,7 @@ func (p *quickPanelState) emptyView(a qpPalette) {
 					ui.Text(item.label).Style(s.FontSize(p.scaledPanelText(13)), s.Grow(1))
 					ui.Textf(p.tr("%d 条"), item.count).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
 				})
-				b.OnClick(func() { p.relax(item.dimension); p.input.Focus() })
+				b.OnClick(func() { p.relax(item.id); p.input.Focus() })
 			})
 			ui.Button(p.tr("清空筛选")).KeepFocus().OnClick(func() { p.clear(); p.input.Focus() })
 		}, func() {

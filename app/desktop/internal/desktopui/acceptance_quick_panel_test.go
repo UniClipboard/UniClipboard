@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 )
 
@@ -20,6 +21,7 @@ import (
 // - search steals navigation, accepts a suggestion implicitly or applies stale results;
 // - Escape skips the suggestion/filter/close layers; empty Backspace edits plain text;
 // - pasted filters duplicate, quoted prefixes become filters or completion loses surrounding runes;
+// - multiple filters in a long locale hide the editor or push fixed actions outside the window;
 // - an IME or typing Space selects a row or triggers paste, or an edit bypasses the debounce;
 // - selection wraps, pointer hover changes keyboard selection, or preview races selection;
 // - the satellite root paints an opaque rectangle behind the rounded preview;
@@ -196,6 +198,37 @@ func scenarioQuickPanel(t *testing.T) {
 			})
 		}
 		record("tag-suggestion-highlight")
+	})
+	t.Run("search-controls-at-panel-width", func(t *testing.T) {
+		for _, locale := range []string{"zh-CN", "ru"} {
+			// Seed the service so its refresh cannot replace a view-only locale.
+			p := &quickPanelState{theme: "dark", visible: true, hovered: -1, keyboard: true}
+			data := fixtures.Desktop(p.theme)
+			data.Config.Desktop.Language = locale
+			openFixtureQuick(t, p, "history", data)
+			tt := ui.NewTesterWith(p.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: true})
+			t.Cleanup(tt.Close)
+			tt.Type("/image /text #工作 on:last_30d Hi 你好")
+			tt.Advance(310 * time.Millisecond)
+			waitFixtureView(t, tt, func() bool { return !p.live.d.live.loading && p.queryDue.IsZero() })
+			if p.live.d.currentLanguage() != locale || len(p.filterChips()) != 4 {
+				t.Fatalf("%s: expected four filters in the selected language", locale)
+			}
+			if dir := os.Getenv("UNIC_DESKTOP_E2E_CASE_ARTIFACTS"); dir != "" {
+				savePNGFile(t, filepath.Join(dir, "filters-"+locale+".png"), tt.Image())
+			}
+			input, ok := tt.AccessByRole(ui.RoleTextField, p.tr("搜索快捷面板"))
+			if !ok || input.Bounds.W < 60 {
+				t.Errorf("%s: search field too narrow with four filters (width %.0f)", locale, input.Bounds.W)
+			}
+			for _, label := range []string{"切换类型", "仅看已收藏", "清空"} {
+				button, ok := tt.AccessByRole(ui.RoleButton, p.tr(label))
+				if !ok || button.Bounds.W <= 0 || button.Bounds.X+button.Bounds.W > qpPanelWidth {
+					t.Errorf("%s: search action outside panel (x %.0f width %.0f)", locale, button.Bounds.X, button.Bounds.W)
+				}
+			}
+		}
+		record("search-controls-at-panel-width")
 	})
 	t.Run("shared-search-editor", func(t *testing.T) {
 		p, tt, _ := create(t)

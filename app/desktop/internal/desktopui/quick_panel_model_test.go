@@ -16,13 +16,13 @@ func TestQuickPanelSearchRetriesAfterSupersededRequestReleasesSlot(t *testing.T)
 
 	// Model the unsatisfied first query, with its canceled worker still
 	// holding the only search slot when the equivalent edit settles.
-	panel.search().buffer = "github.com"
+	editFixtureSearch(panel.live.d, "github.com")
 	live.key = panel.live.d.liveQueryKey()
 	live.loading = true
 	live.searchSlots <- struct{}{}
 	live.nextRefresh = time.Now().Add(historyRecoveryInterval)
 
-	panel.search().buffer += " "
+	editFixtureSearch(panel.live.d, panel.search().buffer+" ")
 	panel.queryChanged()
 	view.Advance(350 * time.Millisecond)
 	if !panel.queryDue.IsZero() || len(panel.rows) != 0 {
@@ -54,7 +54,7 @@ func TestQuickPanelDeadlineReplacedAfterIdle(t *testing.T) {
 		mounts++
 		panel.bindPanel(nil)
 		ui.TextInputBase(panel.queryText).OnChange(func() {
-			panel.search().buffer = panel.queryText.Peek()
+			editFixtureSearch(d, panel.queryText.Peek())
 			panel.queryChanged()
 		}).Label("search").AutoFocus()
 	}, 300, 60)

@@ -48,6 +48,10 @@ func (p *Processing) Run(ctx context.Context, proc *Processor, process func(cont
 	s := Step{SyncBefore: p.policy.Sync}
 	call, release := proc.gate.Enter(ctx, processorBudget)
 	if release == nil {
+		if proc.gate.Retired() {
+			s.SyncAfter = s.SyncBefore
+			return s
+		}
 		s.Duration, s.TimedOut = processorBudget, true
 		// A queue timeout reports this step's decision without running the plugin.
 		s.SyncAfter = s.SyncBefore && !proc.BlockSync
@@ -63,6 +67,10 @@ func (p *Processing) Run(ctx context.Context, proc *Processor, process func(cont
 		callErr := call.Err()
 		s.TimedOut = errors.Is(callErr, context.DeadlineExceeded)
 		s.Err = cmp.Or(s.Err, sealErr, callErr)
+		if proc.gate.Retired() {
+			s.SyncAfter = s.SyncBefore
+			return s
+		}
 		if s.Err == nil {
 			p.policy = patch.policy
 			s.ExpireSeconds = int64(p.policy.ExpireAfter / time.Second)

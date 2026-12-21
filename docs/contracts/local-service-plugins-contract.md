@@ -32,6 +32,13 @@ Desktop owner. Releasing ownership clears the Desktop version. A file-based
 CLI operation reads the service socket when the manifest requires a host.
 It cannot substitute the CLI version or infer a missing Desktop version.
 
+When the service enters `standalone`, it preserves `configured_enabled`
+and clears `running_version` for each instance whose running pin requires
+Desktop, including aliases. The service computes `incompatible` from the
+selected pin. The two pins can differ while an update awaits restart.
+The [plugin lifecycle](plugin-contract.md#2-生命周期与失败) defines cancellation
+and recovery. No additional owner message or plugin setting is required.
+
 Marketplace entries and installed records may carry `min_service_version`,
 `min_desktop_version` and an `incompatible` reason. When a newer release
 cannot be selected, `latest_version` and `latest_requirements` describe it. The service computes

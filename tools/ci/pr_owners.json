@@ -69,7 +69,7 @@
     "inputs": ["plugins/examples/lua/"],
     "builds": [
       "app/service/cmd/unic", "app/service/cmd/unicd", "plugins/examples/settingsdemo/cmd/plugin",
-      "plugins/examples/loopback/cmd/plugin", "e2e/cli/fixtures/pluginupdate"
+      "plugins/examples/loopback/cmd/plugin", "e2e/cli/fixtures/pluginupdate", "e2e/cli/fixtures/pluginisolation"
     ]
   },
   "job:desktop-e2e": {

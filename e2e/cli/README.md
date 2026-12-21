@@ -70,6 +70,31 @@ UNIC_E2E=1 UNIC_E2E_BIN=/path/to/bin go test ./e2e/cli -v
 - 不覆盖：真实系统剪贴板、真实休眠/唤醒、切换网络、跨机器。这些仍属真机基线（执行计划 0004 P0）。
 - 目录剪贴板由 `app/desktop/internal/board/dir.go` 实现，只在设置了 `UNIC_MOCK_CLIPBOARD_DIR` 时启用，平时的 `unicd` 不受影响。
 
+## Desktop owner release
+
+Run `make service-lifecycle-e2e` from the repository root. The runner builds
+`unic` and `unicd` with the race detector. It records scenario results, cleanup
+and `timeline.jsonl` in `.cache/0021/acceptance/`. Run the full suite. It
+reports cases owned by other suites or platforms as `NOT_RUN`.
+
+- [C37](plugin_isolation_e2e_test.go) holds a real CLI lease, writes the
+  release marker and closes the owner pipe. It compares service identity
+  and history, then edits both Lua scripts. Only the control processor may run
+  or reload. A compatible restart restores both. A separate handoff reverses
+  the on-disk requirements while the original scripts are running. Unexpected
+  EOF and concurrent Stop must retire the service.
+- [C38](plugin_process_isolation_e2e_test.go) installs a local Go fixture
+  through the service. It blocks callbacks, queues transfers on a backend
+  and its alias, and crashes the backend and a separate action process
+  before release. Both registered targets must fail. A blocked processor
+  must lose its pending tag while the original item still commits. Inspect
+  the counts before release, at detachment and after at least eight seconds.
+  They must stay fixed after detachment. The case also exercises replacement,
+  early release, a timed-out close and compatible recovery.
+
+Run `make desktop-e2e CASE=startup-lifecycle` for repeated Detach and invalid
+owner messages. Each case uses an isolated service profile.
+
 ## Sync settings and receive ownership
 
 See the [CLI acceptance matrix](MATRIX.md) for coverage and remaining checks.

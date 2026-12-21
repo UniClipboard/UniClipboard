@@ -77,7 +77,7 @@ func (s *Service) dispatchLAN(ctx context.Context, d *Dispatch) PreparedDispatch
 		target.view.ID = wire.NewID()
 		targets = append(targets, target)
 	}
-	queued, failure := d.offer(func(h DispatchReporter) (bool, *fault.Error) { return b.queueTargets(view, h, nil, targets) })
+	queued, failure := d.offer(nil, func(h DispatchReporter) (bool, *fault.Error) { return b.queueTargets(view, h, nil, targets) })
 	result := operations.BackendSubmissionResult{BackendID: api.LANInstance, Disposition: api.BackendFailed, Error: failure}
 	if queued {
 		result.Disposition = api.BackendQueued

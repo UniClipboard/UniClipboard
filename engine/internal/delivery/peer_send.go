@@ -287,6 +287,16 @@ func (d *peerTarget) measure(ctx context.Context, state api.TargetState, err err
 }
 
 func (d *peerTarget) send(ctx context.Context) (Fact, error) {
+	// Also bind host-side Relay work and LAN fallback to the selected
+	// external instance. Queued targets can outlive the registry snapshot.
+	if d.b.process != nil {
+		var stop context.CancelFunc
+		ctx, stop = lifecycle.DeriveContext(ctx, d.b.process)
+		defer stop()
+		if ctx.Err() != nil {
+			return Fact{}, context.Cause(ctx)
+		}
+	}
 	if d.files != nil {
 		return d.sendFiles(ctx)
 	}

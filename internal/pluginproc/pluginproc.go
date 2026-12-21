@@ -6,6 +6,7 @@ package pluginproc
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -69,10 +70,12 @@ const (
 	stRunning
 	stRestarting
 	stUnavailable
+	stRevoked
 	stClosed
 )
 
 type session struct {
+	lifetime    context.Context
 	cmd         *exec.Cmd
 	conn        *rpc.Conn
 	exited      chan struct{}
@@ -87,10 +90,11 @@ type Proxy struct {
 	host plugin.Host
 	cfg  plugin.Config
 
-	gate chan struct{} // Process/Run one at a time
-	gen  atomic.Uint64
-	stop chan struct{}
-	wg   sync.WaitGroup
+	gate     chan struct{} // Process/Run one at a time
+	gen      atomic.Uint64
+	lifetime context.Context
+	cancel   context.CancelFunc
+	wg       sync.WaitGroup
 
 	mu      sync.Mutex
 	state   int
@@ -121,7 +125,8 @@ var ErrUnavailable = rpc.NewError(rpc.CodeUnavailable)
 // spec.Expected, so engine capability checks see the right interfaces.
 func New(spec Spec, opts api.PluginProcessOptions) plugin.Plugin {
 	fillDefaults(&opts)
-	p := &Proxy{spec: spec, opts: opts, gate: make(chan struct{}, 1), applyGate: make(chan struct{}, 1), stop: make(chan struct{})}
+	p := &Proxy{spec: spec, opts: opts, gate: make(chan struct{}, 1), applyGate: make(chan struct{}, 1)}
+	p.lifetime, p.cancel = context.WithCancel(context.Background())
 	has := func(c string) bool { return slices.Contains(spec.Expected.Capabilities, c) }
 	if has(plugin.CapSyncBackend) && spec.Expected.TransportKind == plugin.TransportPeerSessions && !spec.Expected.ExternalChannels {
 		return struct {
@@ -407,12 +412,21 @@ func (p *Proxy) spawn(ctx context.Context) (*session, error) {
 		cleanup()
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	// Serialize the actual spawn with revocation, including delayed restarts.
+	p.mu.Lock()
+	err = cmp.Or(ctx.Err(), p.lifetime.Err())
+	if err == nil {
+		err = cmd.Start()
+	}
+	p.mu.Unlock()
+	if err != nil {
+		_ = stdin.Close()
+		_ = stdout.Close()
 		cleanup()
 		return nil, errors.New("pluginproc: cannot start the plugin")
 	}
 	afterStart(cmd)
-	s := &session{cmd: cmd, exited: make(chan struct{})}
+	s := &session{lifetime: p.lifetime, cmd: cmd, exited: make(chan struct{})}
 	go func() {
 		_ = cmd.Wait()
 		afterExit(cmd)
@@ -495,6 +509,40 @@ func (p *Proxy) current() *session {
 	return p.sess
 }
 
+// ProcessLifetime also covers host-side sends on behalf of this instance.
+func (p *Proxy) ProcessLifetime() context.Context { return p.lifetime }
+
+// Revoke denies new work and interrupts restart backoff before group cleanup.
+// Close still owns the child, its final RPC and pending transfer failures.
+func (p *Proxy) Revoke() {
+	// A restart may hold mu across Start. Interrupt it before waiting for
+	// that lock, then synchronize with any spawn already in progress.
+	p.cancel()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.state != stClosed {
+		p.state = stRevoked
+	}
+}
+
+// call also fences cached sessions (management, pairing and pending sends).
+// A final Close is the only request allowed outside the process lifetime.
+func (s *session) call(ctx context.Context, opts rpc.CallOptions, out any) (uint64, error) {
+	if s.lifetime.Err() != nil {
+		return 0, ErrUnavailable
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(s.lifetime, cancel)
+	defer stop()
+	id, err := s.conn.Call(ctx, opts, out)
+	if err == nil && s.lifetime.Err() != nil {
+		s.conn.ReleaseRoot(id)
+		return id, ErrUnavailable
+	}
+	return id, err
+}
+
 // Close asks the plugin to stop, then ends the process tree within the stop
 // window. It is idempotent and safe on a partly initialized plugin.
 func (p *Proxy) Close(ctx context.Context) error {
@@ -503,28 +551,34 @@ func (p *Proxy) Close(ctx context.Context) error {
 		p.mu.Unlock()
 		return nil
 	}
+	revoked := p.state == stRevoked
+	p.cancel()
 	p.state = stClosed
 	s := p.sess
 	p.sess = nil
-	close(p.stop)
 	p.mu.Unlock()
 
+	var cleanupErr error
 	if s != nil {
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.opts.StopTimeout)
 		defer cancel()
 		closeCtx, cancelClose := context.WithTimeout(cctx, p.opts.StopTimeout/2)
-		_, _ = s.conn.Call(closeCtx, rpc.CallOptions{Method: rpc.MethodClose, Timeout: p.opts.StopTimeout / 2, Params: rpc.Empty{}}, nil)
+		_, cleanupErr = s.conn.Call(closeCtx, rpc.CallOptions{Method: rpc.MethodClose, Timeout: p.opts.StopTimeout / 2, Params: rpc.Empty{}}, nil)
 		cancelClose()
 		_ = s.conn.Close() // EOF on the plugin's stdin asks it to exit
 		select {
 		case <-s.exited:
 		case <-time.After(max(time.Until(deadlineOf(cctx)), 0)):
+			cleanupErr = context.DeadlineExceeded
 			killTree(s.cmd)
 			<-s.exited
 		}
 	}
 	p.wg.Wait()
 	p.failPendingTransfers()
+	if revoked {
+		return cleanupErr
+	}
 	return nil
 }
 
@@ -536,18 +590,26 @@ func deadlineOf(ctx context.Context) time.Time {
 // onExit handles an unexpected end of the process: plan a bounded restart.
 func (p *Proxy) onExit(s *session) {
 	p.mu.Lock()
-	if p.state == stClosed || p.sess != s {
+	if p.lifetime.Err() != nil || p.sess != s {
 		p.mu.Unlock()
 		return
 	}
 	p.sess = nil
-	p.failLocked()
-	p.mu.Unlock()
+	// Detach the dead session's transfers before scheduling its replacement.
+	// Close must wait for these failure reports even during restart backoff.
 	p.bmu.Lock()
-	p.transfers = nil // their hosts die with the session
-	p.rgrants = nil   // receive ids die with the session
+	transfers := p.transfers
+	p.transfers = nil
+	p.rgrants = nil
 	a := p.pauth
 	p.bmu.Unlock()
+	p.wg.Add(1)
+	p.failLocked()
+	p.mu.Unlock()
+	defer p.wg.Done()
+	for _, transfer := range transfers {
+		transfer.fail()
+	}
 	if pe, ok := a.(plugin.ProcessEndAware); ok {
 		pe.ProcessEnded() // its connections died with the process
 	}
@@ -571,20 +633,13 @@ func (p *Proxy) restart(delay time.Duration) {
 	defer p.wg.Done()
 	select {
 	case <-time.After(delay):
-	case <-p.stop:
+	case <-p.lifetime.Done():
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*p.opts.StartTimeout)
+	ctx, cancel := context.WithTimeout(p.lifetime, 3*p.opts.StartTimeout)
 	defer cancel()
-	go func() {
-		select {
-		case <-p.stop:
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
 	s, err := p.launch(ctx)
-	if p.state == stClosed {
+	if p.lifetime.Err() != nil {
 		p.mu.Unlock()
 		if err == nil {
 			p.terminate(s)
@@ -623,7 +678,7 @@ func (p *Proxy) Restart(ctx context.Context) error {
 	defer p.wg.Done()
 
 	s, err := p.launch(ctx)
-	if p.state == stClosed {
+	if p.lifetime.Err() != nil {
 		p.mu.Unlock()
 		if err == nil {
 			p.terminate(s)
@@ -642,6 +697,13 @@ func (p *Proxy) Restart(ctx context.Context) error {
 
 // handle serves requests the plugin makes of the engine.
 func (p *Proxy) handle(s *session, ctx context.Context, c *rpc.Call) (any, error) {
+	if p.lifetime.Err() != nil {
+		return nil, ErrUnavailable
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(p.lifetime, cancel)
+	defer stop()
 	if res, err, ok := p.handleBackend(ctx, c); ok {
 		return res, err
 	}
@@ -989,6 +1051,6 @@ type managementSession struct{ s *session }
 
 func (m managementSession) Manage(ctx context.Context, in plugin.ManagementRequest) (plugin.ManagementResult, error) {
 	var out plugin.ManagementResult
-	_, err := m.s.conn.Call(ctx, rpc.CallOptions{Method: rpc.MethodManage, Timeout: 5 * time.Second, Params: rpc.ManagementRequest{Method: in.Method, Operation: in.Operation, Run: in.Run, Request: in.Request, Revision: rpc.U64(in.Revision), Step: in.Step, Acknowledge: in.Acknowledge}}, &out)
+	_, err := m.s.call(ctx, rpc.CallOptions{Method: rpc.MethodManage, Timeout: 5 * time.Second, Params: rpc.ManagementRequest{Method: in.Method, Operation: in.Operation, Run: in.Run, Request: in.Request, Revision: rpc.U64(in.Revision), Step: in.Step, Acknowledge: in.Acknowledge}}, &out)
 	return out, err
 }

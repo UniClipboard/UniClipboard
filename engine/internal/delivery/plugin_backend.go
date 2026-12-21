@@ -258,6 +258,9 @@ func (s pluginSyncHost) finishRemaining(result api.DiagnosticResult, code api.Co
 }
 
 func (s pluginSyncHost) Register(targets []string) error {
+	if s.b.Preparing() {
+		return fault.New(api.CodeUnavailable, "the sync backend is inactive")
+	}
 	if s.b.spec.ExternalChannels {
 		allowed := s.b.EnabledChannels()
 		for _, t := range targets {
@@ -313,6 +316,9 @@ var pluginSyncStateSpecs = map[plugin.SyncState]struct {
 }
 
 func (s pluginSyncHost) Report(target string, st plugin.SyncState, cause error) {
+	if s.b.Preparing() {
+		st = plugin.SyncFailed
+	}
 	spec, ok := pluginSyncStateSpecs[st]
 	if !ok {
 		spec.state = api.TargetQueued

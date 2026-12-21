@@ -47,7 +47,7 @@ func (p *Proxy) bind(ctx context.Context, b rpc.Bind) error {
 	if s == nil {
 		return nil // replayed when the process comes up
 	}
-	_, err := s.conn.Call(ctx, rpc.CallOptions{Method: rpc.MethodBind, Timeout: p.callTimeout(ctx, p.opts.ProcessTimeout), Params: b}, nil)
+	_, err := s.call(ctx, rpc.CallOptions{Method: rpc.MethodBind, Timeout: p.callTimeout(ctx, p.opts.ProcessTimeout), Params: b}, nil)
 	return err
 }
 
@@ -151,7 +151,7 @@ func (p *Proxy) sendState(ctx context.Context, s *session, st rpc.SyncState) err
 		return rpc.NewError(rpc.CodeLimitExceeded)
 	}
 	var res rpc.Revision
-	id, err := s.conn.Call(ctx, rpc.CallOptions{Method: rpc.MethodApplyState, Timeout: p.callTimeout(ctx, p.opts.ProcessTimeout),
+	id, err := s.call(ctx, rpc.CallOptions{Method: rpc.MethodApplyState, Timeout: p.callTimeout(ctx, p.opts.ProcessTimeout),
 		Build: func(id uint64) (any, error) {
 			ss, d, err := s.conn.NewSend(s.conn.Context(), id, rpc.PurposeSyncState, uint64(len(raw)))
 			if err != nil {
@@ -196,7 +196,7 @@ func (p *Proxy) replay(ctx context.Context, s *session) (wantKey, error) {
 	if b == nil {
 		return k, nil
 	}
-	if _, err := s.conn.Call(ctx, rpc.CallOptions{Method: rpc.MethodBind, Timeout: p.opts.StartTimeout, Params: *b}, nil); err != nil {
+	if _, err := s.call(ctx, rpc.CallOptions{Method: rpc.MethodBind, Timeout: p.opts.StartTimeout, Params: *b}, nil); err != nil {
 		return k, err
 	}
 	if st == nil {
@@ -222,7 +222,7 @@ func (p *Proxy) launch(ctx context.Context) (*session, error) {
 			if p.wantKeyLocked() == k {
 				// Start only after the state is installed, so the backend
 				// never runs with less than the Engine wants.
-				if _, err = s.conn.Call(ctx, rpc.CallOptions{Method: rpc.MethodStart, Timeout: p.opts.StartTimeout, Params: rpc.Empty{}}, nil); err == nil {
+				if _, err = s.call(ctx, rpc.CallOptions{Method: rpc.MethodStart, Timeout: p.opts.StartTimeout, Params: rpc.Empty{}}, nil); err == nil {
 					return s, nil
 				}
 				p.mu.Unlock()
@@ -248,7 +248,7 @@ func (m peerM) PairingAddress(ctx context.Context, purpose string) (string, erro
 		return "", ErrUnavailable
 	}
 	var out rpc.PairingAddress
-	if _, err := s.conn.Call(ctx, rpc.CallOptions{Method: rpc.MethodPairingAddress, Timeout: m.p.callTimeout(ctx, m.p.opts.ProcessTimeout), Params: req}, &out); err != nil {
+	if _, err := s.call(ctx, rpc.CallOptions{Method: rpc.MethodPairingAddress, Timeout: m.p.callTimeout(ctx, m.p.opts.ProcessTimeout), Params: req}, &out); err != nil {
 		return "", err
 	}
 	if out.Validate() != nil {
@@ -266,7 +266,7 @@ func (m peerM) Connect(ctx context.Context, c rpc.Connect) (rpc.ConnectResult, e
 		return rpc.ConnectResult{}, ErrUnavailable
 	}
 	var out rpc.ConnectResult
-	if _, err := s.conn.Call(ctx, rpc.CallOptions{Method: rpc.MethodConnect, Timeout: m.p.callTimeout(ctx, m.p.opts.SendTimeout), Params: c}, &out); err != nil {
+	if _, err := s.call(ctx, rpc.CallOptions{Method: rpc.MethodConnect, Timeout: m.p.callTimeout(ctx, m.p.opts.SendTimeout), Params: c}, &out); err != nil {
 		return rpc.ConnectResult{}, err
 	}
 	if out.Validate() != nil {

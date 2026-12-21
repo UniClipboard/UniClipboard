@@ -1,0 +1,176 @@
+{
+  "generatedAt": "2026-12-21T10:52:39Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "插件市场新增宿主版本与安装包兼容性信息，并阻止不兼容插件的安装或启用。",
+  "changedFiles": [
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/cases/plugin-workspace.txtar",
+    "app/desktop/internal/desktopui/acceptance_plugin_workspace_test.go",
+    "app/desktop/internal/desktopui/plugin_marketplace.go",
+    "app/desktop/internal/desktopui/plugin_marketplace_test.go",
+    "app/desktop/internal/desktopui/plugin_schema_form.go",
+    "app/desktop/internal/i18n/locales.json",
+    "app/desktop/internal/lifecycle/service.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "plugins",
+      "reason": "插件详情新增当前宿主、所需版本及更新版本兼容信息；不兼容状态会显示原因并禁用安装或启用操作。"
+    }
+  ],
+  "reviewHints": [
+    "检查详情页中宿主版本、插件要求和平台无可用安装包提示是否清楚、易区分，且不会挤压其他插件信息。",
+    "检查不兼容插件的安装或启用按钮在浅色与深色主题下均明显呈禁用状态，兼容插件操作不受影响。"
+  ],
+  "scenarios": [
+    {
+      "id": "plugins-light",
+      "title": "插件兼容性信息与受限操作（浅色）",
+      "page": "plugins",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 5.145554895,
+      "mp4": "plugins-light.mp4",
+      "gif": "plugins-light.gif",
+      "screenshots": [
+        {
+          "file": "plugins-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色主题下的插件市场页面。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-light-02-step-7.png",
+          "name": "step-7",
+          "caption": "截取插件详情中的兼容性信息与安装按钮状态。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看插件市场当前列表与可交互项目。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下的插件市场页面。",
+          "target": "plugins-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "查看 Demo LAN Sync 插件卡片。",
+          "target": "Demo LAN Sync",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开插件详情，检查兼容性信息与安装限制。",
+          "target": "Demo LAN Sync",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开插件来源与技术信息，查看兼容性详情。",
+          "target": "查看来源与技术信息",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查打开后的插件信息与受限操作状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取插件详情中的兼容性信息与安装按钮状态。",
+          "target": "plugins-light-02-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "plugins-dark",
+      "title": "插件兼容性信息与受限操作（深色）",
+      "page": "plugins",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 5.0493749260000005,
+      "mp4": "plugins-dark.mp4",
+      "gif": "plugins-dark.gif",
+      "screenshots": [
+        {
+          "file": "plugins-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前市场卡片及其深色主题文字可读性。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查详情页中兼容性提示及受限操作的深色主题反馈。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-dark-03-step-7.png",
+          "name": "step-7",
+          "caption": "截取深色主题下插件版本与兼容性提示的显示效果。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察深色主题下插件市场的版本与兼容性信息。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前市场卡片及其深色主题文字可读性。",
+          "target": "plugins-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开 Demo LAN Sync 插件详情，查看版本和兼容性提示。",
+          "target": "Demo LAN Sync",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查详情页中兼容性提示及受限操作的深色主题反馈。",
+          "target": "plugins-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击安装，检查不兼容插件的受限操作反馈。",
+          "target": "安装",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察安装操作后的提示或按钮状态，确认兼容性限制的视觉反馈。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取深色主题下插件版本与兼容性提示的显示效果。",
+          "target": "plugins-dark-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

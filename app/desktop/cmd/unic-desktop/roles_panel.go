@@ -137,6 +137,7 @@ func runPanel(settings *config.Manager) error {
 		canRetire: func() bool {
 			return !p.panel.HasView() && (localClipboard == nil || !localClipboard.RetainsClipboard())
 		},
+		keepAlive: settings.Current().Desktop.QuickPanelCacheOrDefault() == config.QuickPanelCacheHot,
 	}
 
 	owner, err := desktopprocess.Acquire(ctx, dir, desktopprocess.QuickPanel, p.handle)
@@ -236,6 +237,9 @@ func runPanel(settings *config.Manager) error {
 				reporter.ApplySettings(current)
 				qpReporter.SetEnabled(enabled)
 				mygo.Theme.SetSource(mygo.ThemeSource(current.Desktop.ColorMode))
+				mygo.RunOnMain(func() {
+					p.idle.setKeepAlive(current.Desktop.QuickPanelCacheOrDefault() == config.QuickPanelCacheHot)
+				})
 			}
 		}
 		go func() { _ = settings.Watch(ctx) }()

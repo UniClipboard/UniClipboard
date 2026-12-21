@@ -86,6 +86,17 @@ samples only the selected modifier and the presence of other keys while this
 feature is active. macOS requires Accessibility permission. Windows and native
 X11 support the feature. Wayland cannot observe the global modifier gesture.
 
+`desktop.quick_panel_cache` selects the hidden Quick Panel process policy and
+defaults to `"low"`. `"low"` keeps the current behavior: a hidden panel exits
+after the 60-second idle window once its view and clipboard obligations are
+released. `"hot"` keeps the Quick Panel process and its IPC/runtime bootstrap
+resident for fast reopening. Both policies still dismiss the window, cancel
+the history view scope, release query and preview caches, clear target identity
+and temporary clipboard state, and discard other resources that are no longer
+needed after dismissal. Hot caching retains only the smallest process-level
+warm state that supports a quick new view and history read. It never keeps the
+previous history payload or a captured target in standby.
+
 `desktop.quick_panel_position` selects where the Quick Panel opens on macOS and
 Windows. It accepts `"center"`, `"cursor"`, or `"caret"` and defaults to
 `"center"`. On macOS, `"center"` uses native window centering. On Windows, it
@@ -135,7 +146,7 @@ In normal mode, the ready Helper prewarms the panel after a new local clipboard 
 
 Search suggestions use a nonfocusable flyout created on demand. The main panel and flyout reuse one candidate list while the query, selection, filters, language, and service metadata stay the same. Changing the highlighted suggestion only redraws the content when the flyout geometry and visibility stay the same.
 
-Dismissal destroys the history window and its flyouts without clearing the system clipboard, cancels the history view scope, and drops its caches and view timers. Activation and completed dismissal renew the idle window. At expiry the panel exits once its view and any pending paste are released. A new activation that reaches a retiring role waits for the role lock and retries. The daemon owns native clipboard data lifetime for adapter writes. A Linux local write keeps the windowless panel available while its clipboard provider or a managed file hold is still active. Once those obligations end, an expired panel exits without starting a new idle window. When such a local write holds managed files (`has_files: true`), the panel attaches event-driven ownership/change monitoring (`OnRelease` and `OnChanged` without background polling timers) and calls `/v1/desktop/panel-apply/release` once the clipboard no longer holds those file paths or on process exit; standby without held files retains zero clipboard listeners. The service can also reconcile an unreleased file hold on a later adapter observation. A pending paste retains the view only through its focus checks and optional guarded reopen. The next explicit activation starts a new view scope and reads fresh history. Search, filter and zoom may survive in process memory; each new opening resets selection to the first result. History payloads and target identity are released from the standby state.
+Dismissal destroys the history window and its flyouts without clearing the system clipboard, cancels the history view scope, and drops its caches and view timers. Activation and completed dismissal renew the idle window in low-occupancy mode. At expiry the low-occupancy panel exits once its view and any pending paste are released. A hot-cache panel skips only this final process retirement and remains ready to create a new view. A new activation that reaches a retiring role waits for the role lock and retries. The daemon owns native clipboard data lifetime for adapter writes. A Linux local write keeps the windowless panel available while its clipboard provider or a managed file hold is still active. Once those obligations end, an expired low-occupancy panel exits without starting a new idle window. When such a local write holds managed files (`has_files: true`), the panel attaches event-driven ownership/change monitoring (`OnRelease` and `OnChanged` without background polling timers) and calls `/v1/desktop/panel-apply/release` once the clipboard no longer holds those file paths or on process exit; standby without held files retains zero clipboard listeners. The service can also reconcile an unreleased file hold on a later adapter observation. A pending paste retains the view only through its focus checks and optional guarded reopen. The next explicit activation starts a new view scope and reads fresh history. Search, filter and zoom may survive in process memory; each new opening resets selection to the first result. History payloads and target identity are released from the standby state in both policies.
 
 Normal GUI close retains the tray. Lightweight close and lightweight login
 keep only unicd. Manual activation reopens the GUI.

@@ -14,10 +14,11 @@ type panelIdleLifetime struct {
 	deadline  time.Time
 	timer     *time.Timer
 	retiring  bool
+	keepAlive bool
 }
 
 func (p *panelIdleLifetime) touch() {
-	if p.retiring {
+	if p.retiring || p.keepAlive {
 		return
 	}
 	p.deadline = time.Now().Add(panelIdleTimeout)
@@ -28,7 +29,7 @@ func (p *panelIdleLifetime) touch() {
 }
 
 func (p *panelIdleLifetime) expire() {
-	if p.retiring || p.deadline.IsZero() || time.Now().Before(p.deadline) || !p.canRetire() {
+	if p.retiring || p.keepAlive || p.deadline.IsZero() || time.Now().Before(p.deadline) || !p.canRetire() {
 		return
 	}
 	p.stop()
@@ -40,4 +41,20 @@ func (p *panelIdleLifetime) stop() {
 	if p.timer != nil {
 		p.timer.Stop()
 	}
+}
+
+func (p *panelIdleLifetime) setKeepAlive(keepAlive bool) {
+	if p.retiring {
+		return
+	}
+	p.keepAlive = keepAlive
+	if keepAlive {
+		p.deadline = time.Time{}
+		if p.timer != nil {
+			p.timer.Stop()
+			p.timer = nil
+		}
+		return
+	}
+	p.touch()
 }

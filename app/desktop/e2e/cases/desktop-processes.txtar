@@ -4,11 +4,11 @@
 # Steps:
 #   Start normal mode with explicit background intent and an initial clipboard baseline. Verify that neither the GUI nor Quick Panel starts.
 #   On Unix, unlink the live Helper socket after GUI close and issue one manual launch. Verify GUI visibility and the original Helper and service identities.
-#   Change the isolated clipboard twice, open and close Quick Panel, wait for its idle exit, and open it again.
+#   Change the isolated clipboard twice, open and close Quick Panel, wait for its low-occupancy idle exit, switch to hot cache and verify the hidden process survives its idle window, then switch back to low occupancy and verify retirement.
 #   Reject a GUI quit, retry the GUI-only restart, and request a full restart after saving a plugin change.
 # Expected:
 #   Tray, GUI, quick panel and unicd have independent process identities; tray activation works with unicd already running.
-#   Clipboard changes start and renew a hidden Quick Panel. Activation within the warm window reuses its PID. Activation after the idle exit creates a fresh PID.
+#   Clipboard changes start and renew a hidden Quick Panel. Activation within the warm window reuses its PID. Low occupancy exits after its idle window. Hot cache releases the view while retaining the process, and switching back to low occupancy retires it.
 #   GUI-only restart returns the quit failure and preserves the tray, quick panel and unicd on retry. Full restart replaces the owned unicd and clears the pending configuration.
 # Forbidden:
 #   Resident hidden GUI, shared role PID, duplicate owners, foreign-profile activation, lost state, leaked processes, or native acceptance claims.

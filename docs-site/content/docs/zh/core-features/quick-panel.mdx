@@ -18,7 +18,9 @@ description: 在任意应用中用全局快捷键呼出历史，选中后回车�
 桌面端 Helper 注册 unic 的快捷键。普通模式下关闭主窗口后快捷键仍然可用；轻量模式关闭后只剩后台服务 `unicd`，Helper 的快捷键会释放，需重新打开桌面端。Wayland 用户也可以在合成器或桌面设置中绑定公开命令。
 </Callout>
 
-普通模式下，检测到新的本机复制时，快捷面板会在后台静默预热。空闲 60 秒后，面板在无需保留剪贴板内容时退出。退出后仍可以用原来的快捷键打开。
+普通模式下，检测到新的本机复制时，快捷面板会在后台静默预热。默认的**低占用**模式会在空闲 60 秒、且不再需要保留剪贴板内容时退出。你也可以在「设置 > 快捷面板 > 全局快捷键 > 后台缓存」中选择**热缓存**，保留进程和 IPC/runtime 的预热状态，以便更快打开。
+
+两种模式都会在隐藏后释放窗口、历史查询、预览缓存、目标身份和临时剪贴板资源。热缓存只保留创建新窗口和读取历史所需的最小进程级状态，不保留上一次的历史内容或粘贴目标。
 
 ![在目标应用上方呼出的独立快捷面板悬浮窗口](/images/docs/core-features/quick-panel-overlay.png)
 
@@ -128,6 +130,7 @@ Ctrl+Alt+C repeat=false { spawn "unic-desktop" "--stack"; }
 [desktop]
 quick_panel_shortcut = "Ctrl+Alt+V"   # macOS 默认 "Cmd+Ctrl+V"
 quick_panel_double_tap = ""           # off、alt、control 或 meta
+quick_panel_cache = "low"             # "low" 低占用；"hot" 热缓存
 
 [desktop.stack]
 display_mode = "cursor"               # "cursor"（跟随光标）或 "cue"（底部固定胶囊）
@@ -139,7 +142,7 @@ intercept_paste = true                # 队列非空时临时接管 ⌘V / Ctrl+
 
 `quick_panel_double_tap` 可开启“连按两次修饰键”打开面板，默认关闭；macOS 需要辅助功能权限，Wayland 不支持。完整配置说明见[配置文件](../reference/configuration)。
 
-![macOS 快捷面板设置中的快捷键选项和弹出位置](/images/docs/core-features/quick-panel-settings.png)
+![快捷面板设置中的全局快捷键、后台缓存和预览选项](/images/docs/core-features/quick-panel-settings.png)
 
 截图中已开启本地审计。默认设置下，桌面端隐藏盾牌图标。
 

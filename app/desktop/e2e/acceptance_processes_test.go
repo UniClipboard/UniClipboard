@@ -453,16 +453,39 @@ func scenarioDesktopProcesses(t *testing.T) {
 	if waitRole(home, "helper").PID != tray.PID || service(home).ID != external.ID {
 		t.Fatal("Quick Panel retirement disturbed tray or unicd")
 	}
+	success(home, "unic", "config", "set", "desktop.quick_panel_cache", `"hot"`)
 	must(t, command(home, "helper", "open-quick-panel", nil))
-	coldPanel := waitRole(home, "quick-panel")
-	if coldPanel.PID == panel.PID || coldPanel.StartedAt.Equal(panel.StartedAt) {
-		t.Fatal("activation after Quick Panel retirement did not create a fresh process")
+	hotPanel := waitRole(home, "quick-panel")
+	if hotPanel.PID == panel.PID || hotPanel.StartedAt.Equal(panel.StartedAt) {
+		t.Fatal("hot-cache activation after retirement did not create a fresh process")
 	}
 	must(t, command(home, "quick-panel", "status", &status))
 	if status["visible"] != true {
-		t.Fatalf("activation after retirement did not open the new panel: %v", status)
+		t.Fatalf("hot-cache activation after retirement did not open the new panel: %v", status)
 	}
-	checks = append(checks, "idle Quick Panel exits after close while tray and unicd stay running, and the next activation cold-starts a new visible process")
+	must(t, command(home, "quick-panel", "close", nil))
+	time.Sleep(panelIdleWindow + time.Second)
+	hotStandby, err := probe(home, "quick-panel")
+	if err != nil || hotStandby.PID != hotPanel.PID {
+		t.Fatalf("hot-cache panel retired after its idle window: identity=%+v err=%v", hotStandby, err)
+	}
+	must(t, command(home, "quick-panel", "status", &status))
+	if status["visible"] != false {
+		t.Fatalf("hot-cache panel remained visible after close: %v", status)
+	}
+	checks = append(checks, "hot-cache Quick Panel releases its view after close but keeps the process resident past the idle window")
+	success(home, "unic", "config", "set", "desktop.quick_panel_cache", `"low"`)
+	waitGone(home, "quick-panel", hotPanel.PID)
+	must(t, command(home, "helper", "open-quick-panel", nil))
+	coldPanel := waitRole(home, "quick-panel")
+	if coldPanel.PID == hotPanel.PID || coldPanel.StartedAt.Equal(hotPanel.StartedAt) {
+		t.Fatal("switching back to low occupancy did not retire the hot-cache process")
+	}
+	must(t, command(home, "quick-panel", "status", &status))
+	if status["visible"] != true {
+		t.Fatalf("activation after low-occupancy restart did not open the new panel: %v", status)
+	}
+	checks = append(checks, "switching back to low occupancy retires the hot-cache process and the next activation cold-starts a new visible process")
 	// Exercise the real adapter across role lifetimes, then verify exact history state.
 	success(home, "unic", "send", "--to", "all", "--request-id", "role-durable", "desktop role durable fixture")
 	var submitted struct {

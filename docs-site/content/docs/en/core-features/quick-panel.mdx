@@ -18,7 +18,9 @@ You can also open it from the tray menu or the button in **Settings > Quick Pane
 The Desktop Helper registers unic's shortcuts. In normal mode, shortcuts remain active after closing the main window; in lightweight mode, closing it leaves only the background service `unicd`, releasing the Helper's shortcuts until you reopen the desktop app. On Wayland, you can also bind the public commands in your compositor or desktop settings.
 </Callout>
 
-In normal mode, a new local copy prewarms Quick Panel in the background. After 60 seconds of inactivity, it exits when it no longer needs to keep clipboard data available. You can still open it with the same shortcut.
+In normal mode, a new local copy prewarms Quick Panel in the background. The default **low occupancy** mode exits after 60 seconds of inactivity once it no longer needs to keep clipboard data available. You can choose **Hot cache** in **Settings > Quick Panel > Global shortcuts > Background cache** to retain the process and IPC/runtime warm state for faster reopening.
+
+Both modes release the hidden window, history queries, preview caches, target identity, and temporary clipboard resources after dismissal. Hot cache retains only the smallest process-level state needed to create a new window and read history. It does not retain the previous history payload or paste target.
 
 ![Standalone Quick Panel floating over an active target application](/images/docs/core-features/quick-panel-overlay.png)
 
@@ -128,6 +130,7 @@ Corresponding options in `config.toml`:
 [desktop]
 quick_panel_shortcut = "Ctrl+Alt+V"   # Default "Cmd+Ctrl+V" on macOS
 quick_panel_double_tap = ""           # off, alt, control, or meta
+quick_panel_cache = "low"             # "low" low occupancy; "hot" hot cache
 
 [desktop.stack]
 display_mode = "cursor"               # "cursor" (follow cursor) or "cue" (pinned capsule)
@@ -139,7 +142,7 @@ intercept_paste = true                # Temporarily use ⌘V / Ctrl+V while queu
 
 `quick_panel_double_tap` enables opening the panel by double-tapping a modifier key (off by default; requires Accessibility permission on macOS and is not supported on Wayland). See [Configuration](../reference/configuration) for full details.
 
-![Quick Panel settings on macOS showing shortcut controls and popup position](/images/docs/core-features/quick-panel-settings.png)
+![Quick Panel settings showing global shortcut, background cache, and preview controls](/images/docs/core-features/quick-panel-settings.png)
 
 The screenshots show local audit enabled. The shield icon is hidden by default.
 

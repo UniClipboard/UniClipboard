@@ -189,10 +189,14 @@ Existing resource metrics and crash reports keep the `tray` role label.
 Helper attaches its notification and copy event stream after service acquisition.
 The adapter cancels this subscription when the owned service exits or a
 health check on a borrowed service fails.
-The stream remains best effort. The normal-mode panel can prewarm on a copy
-and retires on its own idle timer. A warm panel renews that timer with one
-authenticated request. If the panel is absent or stale, Helper checks launch
-admission again under the shutdown lock and uses the normal role launcher.
+The stream remains best effort. The normal-mode panel can prewarm on a copy.
+Settings > Quick Panel selects low-occupancy mode, which retires the hidden
+panel on its idle timer, or hot-cache mode, which keeps only the process-level
+runtime warm. Both modes release the hidden view, history and preview state,
+target identity and temporary clipboard resources before standby. A warm panel
+renews the low-occupancy timer with one authenticated request. If the panel is
+absent or stale, Helper checks launch admission again under the shutdown lock
+and uses the normal role launcher.
 macOS reuses the scratch space for executable paths. Each connection still
 resolves and verifies the live peer.
 

@@ -1,0 +1,201 @@
+{
+  "generatedAt": "2026-12-21T14:27:45Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "内容预览遇到暂时繁忙时会有限重试并避免误标为丢失，快捷面板也区分真正丢失的条目与仍可使用但无法完整预览的长文本。",
+  "changedFiles": [
+    "app/desktop/e2e/cases/incremental-browsing.txtar",
+    "app/desktop/e2e/cases/quick-panel.txtar",
+    "app/desktop/internal/desktopui/acceptance_browsing_test.go",
+    "app/desktop/internal/desktopui/acceptance_quick_panel_test.go",
+    "app/desktop/internal/desktopui/live.go",
+    "app/desktop/internal/desktopui/live_details.go",
+    "app/desktop/internal/desktopui/live_quick.go",
+    "app/desktop/internal/desktopui/view.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history",
+      "reason": "历史详情加载内容时新增资源繁忙重试及内容丢失状态区分，会影响详情预览的错误反馈。"
+    },
+    {
+      "surface": "quick-panel",
+      "reason": "快捷面板现在只将确实丢失的内容标为不可用；超出预览限制的文本仍可操作，临时读取失败也不应误显示为丢失。"
+    }
+  ],
+  "reviewHints": [
+    "检查快捷面板中真正丢失条目的禁用与划线反馈，并确认预览受限的长文本仍可正常选择和粘贴。",
+    "检查历史详情与快捷面板在内容读取失败时是否显示合适的错误提示；离线宿主无法复现真实服务的 429 重试和持续竞争恢复过程。"
+  ],
+  "scenarios": [
+    {
+      "id": "quick-panel-light",
+      "title": "快捷面板：丢失条目与长文本（浅色）",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 680,
+      "height": 520,
+      "pixelScale": 2,
+      "durationSec": 4.571757736,
+      "mp4": "quick-panel-light.mp4",
+      "gif": "quick-panel-light.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录两条合成样本的外观与可用性差异。",
+          "width": 1640,
+          "height": 796
+        },
+        {
+          "file": "quick-panel-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "记录长文本条目被选中后的反馈与提示内容。",
+          "width": 1640,
+          "height": 796
+        },
+        {
+          "file": "quick-panel-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "对比丢失条目与长文本条目的可用状态和提示。",
+          "width": 1640,
+          "height": 796
+        },
+        {
+          "file": "quick-panel-light-04-step-8.png",
+          "name": "step-8",
+          "caption": "截取长文本条目的可用状态及提示。",
+          "width": 1640,
+          "height": 796
+        },
+        {
+          "file": "quick-panel-light-05-step-10.png",
+          "name": "step-10",
+          "caption": "截取丢失附件条目的状态，与长文本条目对比。",
+          "width": 1640,
+          "height": 796
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先查看快捷面板中丢失条目与长文本条目的初始状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录两条合成样本的外观与可用性差异。",
+          "target": "quick-panel-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选择仍可使用的长文本，检查选择反馈和内容提示。",
+          "target": "历史：仍可使用的长文本",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录长文本条目被选中后的反馈与提示内容。",
+          "target": "quick-panel-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "检查真正丢失的附件条目是否呈现禁用状态。",
+          "target": "历史：已丢失的文件附件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "对比丢失条目与长文本条目的可用状态和提示。",
+          "target": "quick-panel-light-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "查看仍可使用的长文本条目的悬停反馈与内容提示。",
+          "target": "历史：仍可使用的长文本",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取长文本条目的可用状态及提示。",
+          "target": "quick-panel-light-04-step-8.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "查看已丢失附件条目的悬停反馈与禁用状态。",
+          "target": "历史：已丢失的文件附件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取丢失附件条目的状态，与长文本条目对比。",
+          "target": "quick-panel-light-05-step-10.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-light",
+      "title": "历史详情内容预览反馈（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 5.02091226,
+      "mp4": "history-light.mp4",
+      "gif": "history-light.gif",
+      "screenshots": [
+        {
+          "file": "history-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色主题下历史列表与详情区域的初始状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "记录选中条目后的详情预览状态。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察历史列表，确认当前可见条目及详情区域。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下历史列表与详情区域的初始状态。",
+          "target": "history-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中一条历史记录，查看其详情内容预览及可用性反馈。",
+          "target": "剪贴板历史搜索防抖阈值调整说明（D-2）",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录选中条目后的详情预览状态。",
+          "target": "history-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查详情区域是否呈现内容不可用反馈；此离线预览不验证服务端繁忙重试。",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

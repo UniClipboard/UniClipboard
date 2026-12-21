@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "prNumber": 3426,
+  "generatedAt": "2026-12-21T14:27:19.375Z",
+  "model": "gpt-6-luna",
+  "summary": "内容预览遇到暂时繁忙时会有限重试并避免误标为丢失，快捷面板也区分真正丢失的条目与仍可使用但无法完整预览的长文本。",
+  "reason": "基线没有丢失的快捷条目或超出预览限制的长文本，无法直观看到新加入的可用性区分。",
+  "impactedPages": [
+    "quick-panel",
+    "history"
+  ],
+  "itemCount": 2,
+  "overlay": {
+    "reason": "基线没有丢失的快捷条目或超出预览限制的长文本，无法直观看到新加入的可用性区分。",
+    "selected": "long-preview",
+    "quickEntries": [
+      {
+        "ID": "lost-file",
+        "Title": "已丢失的文件附件",
+        "Text": "已丢失的文件附件",
+        "Kind": "文件",
+        "Source": "设计",
+        "Age": "刚刚",
+        "Tags": [],
+        "Lost": true
+      },
+      {
+        "ID": "long-preview",
+        "Title": "仍可使用的长文本",
+        "Text": "长文本预览边界样本：内容仍可使用。",
+        "Kind": "文本",
+        "Source": "本机",
+        "Age": "刚刚",
+        "Tags": []
+      }
+    ]
+  }
+}

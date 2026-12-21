@@ -1938,6 +1938,34 @@
     "ru": "Включить быструю панель",
     "de": "Schnellzugriff aktivieren"
   },
+  "后台缓存": {
+    "en": "Background cache",
+    "ja": "バックグラウンドキャッシュ",
+    "pt-BR": "Cache em segundo plano",
+    "ru": "Фоновый кэш",
+    "de": "Hintergrundcache"
+  },
+  "低占用": {
+    "en": "Low occupancy",
+    "ja": "省メモリ",
+    "pt-BR": "Pouco uso de memória",
+    "ru": "Экономия памяти",
+    "de": "Speichersparend"
+  },
+  "热缓存": {
+    "en": "Hot cache",
+    "ja": "ホットキャッシュ",
+    "pt-BR": "Cache quente",
+    "ru": "Горячий кэш",
+    "de": "Hot Cache"
+  },
+  "热缓存会尽量释放窗口、查询和预览资源，只保留快速打开所需的最小预热状态。": {
+    "en": "Hot cache releases window, query and preview resources when possible. It keeps only what the panel needs to open quickly.",
+    "ja": "ホットキャッシュは、ウィンドウ、検索、プレビューのリソースを可能な限り解放し、パネルをすばやく開くために必要な最小限の状態だけを保持します。",
+    "pt-BR": "O cache quente libera os recursos da janela, das consultas e da prévia sempre que possível. Mantém apenas o necessário para abrir o painel rapidamente.",
+    "ru": "Горячий кэш по возможности освобождает ресурсы окна, поиска и предпросмотра. Он хранит только то, что нужно для быстрого открытия панели.",
+    "de": "Der Hot Cache gibt Ressourcen für Fenster, Abfragen und Vorschauen nach Möglichkeit frei. Er behält nur das, was zum schnellen Öffnen des Panels nötig ist."
+  },
   "在 %d 个标签中筛选": {
     "en": "Filter %d tags",
     "ja": "%d 個のタグを絞り込む",

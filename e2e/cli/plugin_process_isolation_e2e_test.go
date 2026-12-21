@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -154,7 +155,13 @@ sha256 = "%x"
 func (l isolationLab) install(ctx context.Context) {
 	t := l.t
 	l.repository(ctx)
-	isolationFile(t, filepath.Join(l.home, "config.toml"), "[telemetry]\nenabled=false\n[plugins.instances.'builtin.tailcat']\nenabled=false\n")
+	isolationFile(t, filepath.Join(l.home, "config.toml"), `[telemetry]
+enabled = false
+[plugins]
+on_error = "block_sync"
+[plugins.instances.'builtin.tailcat']
+enabled = false
+`)
 	d, pipe, v := l.desktopOwner()
 	l.measureOptional(ctx, "absent")
 	for _, repo := range []string{"disabled", "callbacks", "restart", "processor", "sender"} {
@@ -342,15 +349,14 @@ func (l isolationLab) blockedRelease(ctx context.Context) {
 	l.waitCount(isolatedSender+".crash", 1)
 	hold := filepath.Join(l.counters, "hold-processor")
 	isolationFile(t, hold, "")
-	committed := make(chan string, 1)
+	committed := make(chan engine.SubmissionResult, 1)
 	go func() {
-		r, err := l.c.Submit(ctx, api.SubmitInput{RequestID: "blocked-processor", LocalOnly: true,
+		r, err := l.c.Submit(ctx, api.SubmitInput{RequestID: "blocked-processor",
 			Snapshot: clip.Snapshot{Parts: []clip.Part{{Format: clip.Text, Data: []byte("processed")}}}})
 		if err != nil {
-			committed <- ""
-			return
+			t.Errorf("blocked processor submission: %v", err)
 		}
-		committed <- string(r.HistoryID)
+		committed <- r
 	}()
 	l.waitCount("example.processor.holding", 1)
 	before := l.counts()
@@ -371,7 +377,12 @@ func (l isolationLab) blockedRelease(ctx context.Context) {
 	if err := os.Remove(hold); err != nil {
 		t.Fatal(err)
 	}
-	if item, err := l.c.GetHistory(ctx, <-committed); err != nil || slices.Contains(item.Tags, "late-processor") {
+	result := <-committed
+	l.rec.event("processor_cancel", map[string]any{"sync": result.SyncDisposition, "operation": result.OperationID != ""})
+	if result.SyncDisposition != engineapi.SyncNotRequested || result.OperationID != "" {
+		t.Fatalf("cancelled block_sync processor allowed dispatch: %s", result.SyncDisposition)
+	}
+	if item, err := l.c.GetHistory(ctx, string(result.HistoryID)); err != nil || slices.Contains(item.Tags, "late-processor") {
 		t.Fatalf("lost the in-flight commit or applied a cancelled patch: %v", err)
 	}
 	l.waitCount("example.processor.cancelled", 1)

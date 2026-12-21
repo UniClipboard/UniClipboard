@@ -108,7 +108,9 @@ Before publishing standalone mode, stop admitting calls to the selected
 instances, including queued observer events, actions, management operations,
 enrichment, sends, retries and automatic restarts. Cancel in-flight work and
 discard late processor patches, action results, enrichments and successful
-delivery reports. A retired processor no longer participates in the pipeline.
+delivery reports. If an item already selected a processor, cancellation
+applies the configured error policy to that item. New items skip the retired
+processor and its error policy.
 Close each detached runtime once. Report incomplete cleanup on timeout and
 keep the detached instances unavailable. External effects that already took
 place cannot be undone.

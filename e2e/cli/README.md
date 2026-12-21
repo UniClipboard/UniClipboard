@@ -87,8 +87,9 @@ reports cases owned by other suites or platforms as `NOT_RUN`.
   through the service. It blocks callbacks, queues transfers on a backend
   and its alias, and crashes the backend and a separate action process
   before release. Both registered targets must fail. A blocked processor
-  must lose its pending tag while the original item still commits. Inspect
-  the counts before release, at detachment and after at least eight seconds.
+  must lose its pending tag while the original item still commits locally.
+  With `block_sync`, the result must report `not_requested` and no operation.
+  Inspect the counts before release, at detachment and after at least eight seconds.
   They must stay fixed after detachment. The case also exercises replacement,
   early release, a timed-out close and compatible recovery.
 

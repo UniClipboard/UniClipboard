@@ -236,7 +236,10 @@ credentials.
 On [Desktop owner release](headless.md#plugin-lifetime-on-desktop-release),
 Engine retires the service-selected instances together. A dispatcher holding
 an older processor or observer snapshot must still pass the instance gate.
-The gate rejects queued calls and cancels active work. Delivery rechecks the
+The gate rejects queued calls and cancels active work. An item that already
+selected the processor retains its failure policy. In particular, cancellation
+discards the patch and `block_sync` keeps that item local. Later snapshots
+omit the processor. Delivery rechecks the
 originating backend under the runtime lock at target registration and when
 applying status reports. A process exit fails pending transfers even during
 restart backoff. The host waits for outstanding outbound RPC responses

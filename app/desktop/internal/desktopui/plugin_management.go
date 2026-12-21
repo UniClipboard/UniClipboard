@@ -32,19 +32,84 @@ func (d *viewState) hasManagement(item api.PluginInfo) bool {
 	return len(item.Management) > 0 && item.Configured && item.RunningVersion != "" && !item.Restart && d.live != nil
 }
 
+type managementAvailability struct {
+	available []string
+	failed    bool
+}
+
+func managementCommand(id string) engineapi.ManagementCommand {
+	return engineapi.ManagementCommand{Instance: engineapi.PluginID(id), Authorization: rand.Text() + rand.Text(), Profile: "instance-display-wait-v1"}
+}
+
+// Own the request at the instance detail, outside the form's remounts.
+// NewAsync cancels obsolete requests and drops late replies on navigation.
+func (d *viewState) watchManagement(id string) {
+	l := d.live
+	type key struct {
+		service string
+		done    <-chan struct{}
+	}
+	d.pluginSettings.availability = ui.NewAsync(func() key {
+		d.viewRevision().Get()
+		return key{l.serviceID, d.pluginSettings.managementDone}
+	}, func(ctx context.Context, k key) (managementAvailability, error) {
+		if k.done != nil {
+			select {
+			case <-k.done:
+			case <-ctx.Done():
+				return managementAvailability{}, ctx.Err()
+			}
+		}
+		ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+		defer cancel()
+		cmd := managementCommand(id)
+		cmd.Method = "describe"
+		cmd.Request = rand.Text()
+		desc, err := l.client.ManagePlugin(ctx, cmd)
+		return managementAvailability{available: desc.Available, failed: err != nil}, nil
+	})
+}
+
 func (d *viewState) managementGroup(k desktopkit.Kit, item api.PluginInfo) {
-	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("插件设置")}, func() { d.managementButtons(k, item) }).Key("management-settings")
+	d.managementRows(k, item, true)
 }
 
 func (d *viewState) managementButtons(k desktopkit.Kit, item api.PluginInfo) {
+	d.managementRows(k, item, false)
+}
+
+func (d *viewState) managementRows(k desktopkit.Kit, item api.PluginInfo, standalone bool) {
 	if !d.hasManagement(item) {
 		return
 	}
-	for _, op := range item.Management {
-		k.SettingsRow(desktopkit.SettingsRowProps{}, nil, func() {
-			k.Button(op.Label, desktopkit.ButtonProps{}).Key("management-" + op.ID).OnClick(func() { d.openManagement(item.ID, op) })
-		}).Key("operation-" + op.ID)
-	}
+	request := d.pluginSettings.availability
+	ui.Dynamic(func() {
+		var result managementAvailability
+		if ui.IsPending(func() { result = request.Get() }) || !result.failed && len(result.available) == 0 {
+			return
+		}
+		rows := func() {
+			if result.failed {
+				k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr("操作失败")}, nil, func() {
+					k.Button(d.tr("重试"), desktopkit.ButtonProps{}).OnClick(func() { ui.Refresh(request) })
+				})
+				return
+			}
+			for _, op := range item.Management {
+				if !slices.Contains(result.available, op.ID) {
+					continue
+				}
+				k.SettingsRow(desktopkit.SettingsRowProps{}, nil, func() {
+					k.Button(op.Label, desktopkit.ButtonProps{}).Key("management-" + op.ID).OnClick(func() { d.openManagement(item.ID, op) })
+				}).Key("operation-" + op.ID)
+			}
+		}
+		if standalone {
+			k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("插件设置")}, rows).Key("management-settings")
+		} else {
+			rows()
+		}
+	})
 }
 
 func (d *viewState) openManagement(id string, op plugin.ManagementOperation) {
@@ -67,7 +132,7 @@ func (d *viewState) openManagement(id string, op plugin.ManagementOperation) {
 		if ctx.Err() != nil {
 			return
 		}
-		success := dialog.run(ctx, l, func(snapshot engineapi.ManagementSnapshot) {
+		result := dialog.run(ctx, l, func(snapshot engineapi.ManagementSnapshot) {
 			l.postManagement(ctx, func() {
 				if d.pluginSettings.management != dialog {
 					return
@@ -81,9 +146,10 @@ func (d *viewState) openManagement(id string, op plugin.ManagementOperation) {
 				return
 			}
 			d.closeManagement(dialog)
-			if success {
+			switch result {
+			case managementSucceeded:
 				d.toastSuccess(d.tr("已完成"), desktopkit.ToastOptions{ID: toastIDPluginFeedback})
-			} else {
+			case managementFailed:
 				d.toastError(d.tr("操作失败"), desktopkit.ToastOptions{ID: toastIDPluginFeedback})
 			}
 			if f := d.pluginSettings.form; f != nil && d.pluginSettings.id == id {
@@ -101,8 +167,16 @@ func (l *liveState) postManagement(ctx context.Context, apply func()) {
 	}
 }
 
-func (m *managementDialog) run(ctx context.Context, l *liveState, show func(engineapi.ManagementSnapshot)) bool {
-	cmd := engineapi.ManagementCommand{Instance: engineapi.PluginID(m.id), Authorization: rand.Text() + rand.Text(), Profile: "instance-display-wait-v1"}
+type managementOutcome int
+
+const (
+	managementFailed managementOutcome = iota
+	managementUnavailable
+	managementSucceeded
+)
+
+func (m *managementDialog) run(ctx context.Context, l *liveState, show func(engineapi.ManagementSnapshot)) managementOutcome {
+	cmd := managementCommand(m.id)
 	call := func(method string) (engineapi.ManagementSnapshot, error) {
 		cmd.Method = method
 		cmd.Request = rand.Text()
@@ -111,8 +185,11 @@ func (m *managementDialog) run(ctx context.Context, l *liveState, show func(engi
 		return l.client.ManagePlugin(bounded, cmd)
 	}
 	desc, err := call("describe")
-	if err != nil || ctx.Err() != nil || !slices.Contains(desc.Available, m.op.ID) {
-		return false
+	if err != nil || ctx.Err() != nil {
+		return managementFailed
+	}
+	if !slices.Contains(desc.Available, m.op.ID) {
+		return managementUnavailable
 	}
 	cmd.Subject = desc.Subject
 	cmd.Operation = m.op.ID
@@ -123,7 +200,7 @@ func (m *managementDialog) run(ctx context.Context, l *liveState, show func(engi
 		out, err = l.client.ManagePlugin(bounded, cmd)
 		cancel()
 		if err != nil {
-			return false
+			return managementFailed
 		}
 	}
 	cmd.Run = out.Run
@@ -139,15 +216,15 @@ func (m *managementDialog) run(ctx context.Context, l *liveState, show func(engi
 		if out.Kind == "display" {
 			revealed, revealErr := call("reveal")
 			if revealErr != nil {
-				return false
+				return managementFailed
 			}
 			show(revealed)
 			select {
 			case <-ctx.Done():
-				return false
+				return managementFailed
 			case <-time.After(time.Until(time.UnixMilli(out.Expires))):
 				show(engineapi.ManagementSnapshot{})
-				return false
+				return managementFailed
 			case <-m.submit:
 				cmd.Acknowledge = true
 			}
@@ -155,7 +232,7 @@ func (m *managementDialog) run(ctx context.Context, l *liveState, show func(engi
 			show(out)
 			select {
 			case <-ctx.Done():
-				return false
+				return managementFailed
 			case <-time.After(350 * time.Millisecond):
 			}
 		}
@@ -165,11 +242,14 @@ func (m *managementDialog) run(ctx context.Context, l *liveState, show func(engi
 		}
 		next, callErr := call(method)
 		if callErr != nil {
-			return false
+			return managementFailed
 		}
 		out = next
 	}
-	return out.Status == "succeeded"
+	if out.Status == "succeeded" {
+		return managementSucceeded
+	}
+	return managementFailed
 }
 
 func (m *managementDialog) clear() { m.image = nil; m.text = ""; m.display = false }

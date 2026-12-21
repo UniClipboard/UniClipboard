@@ -226,6 +226,7 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 			}
 			return s.startNative(a[0])
 		},
+		"management-probe": (*desktopScenario).managementProbe,
 		"observe": func(s *desktopScenario, a []string) error {
 			if s.result.Mode != "native" || len(a) != 1 {
 				return errors.New("observe seconds requires a native case")

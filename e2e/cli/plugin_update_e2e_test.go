@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -133,7 +134,18 @@ min_desktop_version = "2.7.0"`)})
  {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"1.0.0","ref":%q,"platforms":["%s/%s"]}]}`, id, repository, strings.Repeat("6", 40), runtime.GOOS, runtime.GOARCH, runtime.GOOS, runtime.GOARCH,
 		id, repository, strings.Repeat("5", 40), runtime.GOOS, runtime.GOARCH, runtime.GOOS, runtime.GOARCH,
 		id, repository, blocked, runtime.GOOS, runtime.GOARCH, id, repository, commits[1], runtime.GOOS, runtime.GOARCH, id, repository, commits[2], id, repository, commits[0], runtime.GOOS, runtime.GOARCH)
+	var legacy atomic.Int32
+	responses["/api.github.com/repos/example/live-update/commits/HEAD"] = fmt.Appendf(nil, `{"sha":%q}`, commits[0])
+	responses["/api.github.com/repos/example/live-update/commits/v2"] = fmt.Appendf(nil, `{"sha":%q}`, commits[1])
 	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if i := legacy.Load(); i > 0 && r.URL.Path == "/registry-v2.json" {
+			ref := ""
+			if i == 2 {
+				ref = "v2"
+			}
+			_ = json.NewEncoder(w).Encode(api.PluginMarketplace{Version: 1, Plugins: []api.MarketplaceEntry{{ID: id, Name: "Demo", Author: "Demo", Category: "share", Summary: "Demo", Repository: repository, Version: fmt.Sprintf("%d.0.0", i), Ref: ref}}})
+			return
+		}
 		if data := responses[r.URL.Path]; data != nil {
 			_, _ = w.Write(data)
 			return
@@ -203,6 +215,19 @@ min_desktop_version = "2.7.0"`)})
 		}
 		return client.InstallPlugin(ctx, req)
 	}
+	for i := 1; i <= 2; i++ {
+		legacy.Store(int32(i))
+		v1, err := client.PluginMarketplace(ctx, true)
+		if err != nil || v1.Version != 1 || len(v1.Plugins) != 1 {
+			t.Fatalf("legacy catalog: %v", err)
+		}
+		row := v1.Plugins[0]
+		info, err := client.InstallPlugin(ctx, api.PluginInstallRequest{Repository: repository, Ref: row.Ref, Replace: i == 2, Selection: &api.MarketplaceSelection{ID: id, Version: row.Version}})
+		if err != nil || info.Commit != commits[i-1] {
+			t.Fatalf("legacy install %d: %v", i, err)
+		}
+	}
+	legacy.Store(0)
 	if info, err := install(1); err != nil || info.Configured || info.RunningVersion != "" {
 		t.Fatalf("expected a disabled installation with the capability: %+v: %v", info, err)
 	}

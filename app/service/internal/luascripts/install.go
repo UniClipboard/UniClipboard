@@ -29,6 +29,20 @@ type InstallOptions struct {
 	Replace    bool
 }
 
+// Only a matching v1 entry can authorize a mutable reference for a selection.
+func (o InstallOptions) legacyReference(root string) bool {
+	rec, err := readMarketplaceCache(marketplaceCachePath(root))
+	if err != nil || rec.Catalog.Version != 1 {
+		return false
+	}
+	for _, entry := range rec.Catalog.Plugins {
+		if entry.ID == o.Selection.ID && entry.Version == o.Selection.Version && entry.Repository == o.Repository && entry.Ref == o.Ref && entry.Path == o.Path {
+			return true
+		}
+	}
+	return false
+}
+
 type installedPlugin struct {
 	Repository string           `json:"repository"`
 	Commit     string           `json:"commit"`
@@ -199,7 +213,7 @@ func PrepareInstall(ctx context.Context, root string, o InstallOptions) (*Prepar
 	if err := o.Host.Check(req); err != nil {
 		return nil, err
 	}
-	if selected := o.Selection; selected != nil && (!validVersion(selected.Version) || selected.ID != id || selected.Version != script.Manifest.Version || selected.HostRequirements != req || o.Ref != commit) {
+	if selected := o.Selection; selected != nil && (!validVersion(selected.Version) || selected.ID != id || selected.Version != script.Manifest.Version || selected.HostRequirements != req || (o.Ref != commit && !o.legacyReference(root))) {
 		return nil, errors.New("marketplace selection does not match pinned manifest")
 	}
 	pin := installedPlugin{Repository: repo.location, Commit: commit, Path: o.Path, Version: script.Manifest.Version, API: script.Manifest.APIVersion}

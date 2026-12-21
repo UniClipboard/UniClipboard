@@ -305,14 +305,17 @@ func pluginInstall(ctx context.Context, args []string, root, cfg string, out io.
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	id, err := luascripts.Install(ctx, root, opt)
+	id, err := luascripts.InstallWithActivation(ctx, root, opt, func(candidate luascripts.Script, publish func() error) error {
+		if err := publish(); err != nil {
+			return err
+		}
+		if enable {
+			return pluginSet(true, candidate.Manifest.ID, root, cfg, out)
+		}
+		return nil
+	})
 	if err != nil {
 		return err
-	}
-	if enable {
-		if err := pluginSet(true, id, root, cfg, out); err != nil {
-			return fmt.Errorf("%s installed but could not be enabled: %w", id, err)
-		}
 	}
 	_, err = fmt.Fprintln(out, id, "installed")
 	return err

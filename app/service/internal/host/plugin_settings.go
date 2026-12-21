@@ -218,17 +218,30 @@ func (n *Node) InstallPlugin(ctx context.Context, in api.PluginInstallRequest) (
 	n.pluginMu.Lock()
 	defer n.pluginMu.Unlock()
 	id, err := prep.Commit(ctx, func(candidate luascripts.Script, commit func() error) error {
-		return n.replaceInstalledPluginLocked(ctx, candidate, commit)
+		id := candidate.Manifest.ID
+		if in.Enable && candidate.Schema != nil {
+			if _, err := candidate.RuntimeConfig(n.luaDir, nil); err != nil {
+				return &api.Error{Status: 400, Reason: "invalid_config", Message: "configure the plugin before enabling it"}
+			}
+		}
+		publish := func() error {
+			if err := commit(); err != nil {
+				return err
+			}
+			if in.Enable {
+				return n.setPluginEnabledLocked(id, true)
+			}
+			return nil
+		}
+		if running, ok := n.runningPlugins[id]; ok && running.Same(candidate) {
+			return publish()
+		}
+		return n.replaceInstalledPluginLocked(ctx, candidate, publish)
 	})
 	if err != nil {
 		return api.PluginInfo{}, installAPIError(ctx, err)
 	}
 	clear(n.pluginIcons)
-	if in.Enable {
-		if err := n.setPluginEnabledLocked(id, true); err != nil {
-			return api.PluginInfo{}, err
-		}
-	}
 	n.hub.emit(api.Event{Kind: "config"})
 	for _, item := range n.pluginsLocked() {
 		if item.ID == id {

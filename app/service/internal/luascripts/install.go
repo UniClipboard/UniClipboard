@@ -334,8 +334,11 @@ func (p *PreparedInstall) Commit(ctx context.Context, activate func(Script, func
 			return "", errors.New("plugin ID belongs to another repository or path")
 		}
 		if old.Commit == p.commit {
-			_, err := readInstalled(dir, id, old)
-			return id, err
+			current, err := readInstalled(dir, id, old)
+			if err != nil || activate == nil {
+				return id, err
+			}
+			return id, activate(current, func() error { return p.host.Check(current.Manifest.HostRequirements) })
 		}
 		if !p.replace {
 			return "", errors.New("plugin is installed at a different commit; use --replace")

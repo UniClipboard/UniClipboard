@@ -65,6 +65,47 @@ of all eight groups with the controller over a private Unix socket. It
 rechecks the fingerprint before approval and waits for mutual connection.
 The controller never saves the UI snapshot.
 
+## Supervised Nearby pairing over LAN Direct
+
+**Warning** — Use an authorized disposable iOS Simulator and Windows 11 VM.
+This case reinstalls the test app, changes both clipboards and captures
+the test windows. Obtain separate permission for staging the build and
+interacting with both desktops. Hold the Windows reservation. Disable
+Simulator pasteboard sync and Parallels clipboard sharing. Require a
+shared multicast link. Do not change network policy to force discovery.
+
+Use the baseline setup above and a native release Simulator build from
+the candidate. Use a fresh output directory under the shared macOS home.
+
+```sh
+out_dir="$HOME/.cache/unic-nearby-01"
+python3 -B e2e/mobile-to-desktop/run.py --nearby --pairs ios --delivery-kind text \
+  --vm "$vm_id" --host-ip "$host_ip" --guest-ip "$guest_ip" \
+  --ios-device "$ios_device" --ios-app "$ios_app" --output "$out_dir" \
+  --pairing-timeout 120
+(cd "$out_dir" && shasum -a 256 -c SHA256SUMS)
+```
+
+1. At the prompt, open Nearby on both apps. Check the temporary labels
+   on both sides. Select the matching Windows label on iOS. Compare both
+   full fingerprints. Stop on a mismatch or ambiguous label.
+2. Wait for the controller to observe the fresh request. Approve LAN Direct
+   only on Windows. Keep iOS pending until the controller observes the
+   Windows vote. Then approve LAN Direct only on iOS. Return to Clipboard
+   in both apps. The controller never requests a ticket or votes.
+3. Check `manifest.json`. Require `fresh_request`, `one_vote_pending`,
+   `lan_only` and `lan_after_receipt` under `nearby`. The reviewed peer must
+   have a single connected, authorized `engine:lan` binding with sync enabled
+   before and after delivery. Check `ios-text` for one matching history item
+   within 45 seconds of the clipboard action, identical exported bytes
+   and no duplicate for at least five seconds. Require successful cleanup.
+
+Keep the first failure. Repeat with fresh state and a new directory.
+Record the operator's label and fingerprint checks separately without
+saving either value. Check screenshots for private data before sharing.
+This E4 case leaves installed Windows builds and physical WLAN behavior
+unverified. Record those separately.
+
 ## iOS clipboard to Windows Paint
 
 This opt-in suite starts with a fresh history. It uses the iOS clipboard

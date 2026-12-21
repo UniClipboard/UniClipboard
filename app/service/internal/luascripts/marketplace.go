@@ -452,6 +452,8 @@ func (h HostVersions) SelectMarketplace(ctx context.Context, cat api.PluginMarke
 		for i, p := range cat.Plugins {
 			if err := h.Check(p.HostRequirements); err != nil {
 				cat.Plugins[i].Incompatible = err.Error()
+			} else if !supportedCapabilities(p.Capabilities, true) {
+				cat.Plugins[i].Incompatible = "unsupported capability"
 			}
 		}
 		return cat
@@ -463,6 +465,8 @@ func (h HostVersions) SelectMarketplace(ctx context.Context, cat api.PluginMarke
 	for _, p := range cat.Plugins {
 		if err := h.Check(p.HostRequirements); err != nil {
 			p.Incompatible = err.Error()
+		} else if !supportedCapabilities(p.Capabilities, true) {
+			p.Incompatible = "unsupported capability"
 		} else if !platformAvailable(p, osVersion) {
 			p.Incompatible = "no matching platform asset"
 		}

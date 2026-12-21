@@ -126,6 +126,7 @@ package = "."
 capabilities = ["action"]
 min_desktop_version = "2.7.0"`)})
 	responses["/registry-v2.json"] = fmt.Appendf(nil, `{"version":2,"plugins":[
+ {"id":"example.live-update","name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":"https://github.com/example/live-update","version":"7.0.0","ref":"7777777777777777777777777777777777777777","platforms":["any"],"capabilities":["unsupported_future"]},
  {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"6.0.0","ref":%q,"platforms":["%s/%s"],"assets":{"%s/%s":{"runtime_libraries":["missing"]}}},
  {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"5.0.0","ref":%q,"platforms":["%s/%s"],"assets":{"%s/%s":{"minimum_os":"9999.1"}}},
  {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"4.0.0","ref":%q,"min_desktop_version":"2.7.0","platforms":["%s/%s"]},
@@ -138,6 +139,13 @@ min_desktop_version = "2.7.0"`)})
 	responses["/api.github.com/repos/example/live-update/commits/HEAD"] = fmt.Appendf(nil, `{"sha":%q}`, commits[0])
 	responses["/api.github.com/repos/example/live-update/commits/v2"] = fmt.Appendf(nil, `{"sha":%q}`, commits[1])
 	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if legacy.Load() == -1 && r.URL.Path == "/registry-v2.json" {
+			var cat api.PluginMarketplace
+			_ = json.Unmarshal(responses[r.URL.Path], &cat)
+			cat.Plugins = cat.Plugins[:1]
+			_ = json.NewEncoder(w).Encode(cat)
+			return
+		}
 		if i := legacy.Load(); i > 0 && r.URL.Path == "/registry-v2.json" {
 			ref := ""
 			if i == 2 {
@@ -186,9 +194,15 @@ min_desktop_version = "2.7.0"`)})
 		t.Fatalf("expected only highest compatible platform pin, got %+v: %v", catalog, err)
 	}
 	entry := catalog.Plugins[0]
-	if entry.LatestVersion != "6.0.0" || entry.LatestIncompatible != "no matching platform asset" {
-		t.Fatalf("missing latest platform rejection: %+v", entry)
+	if entry.LatestVersion != "7.0.0" || entry.LatestIncompatible != "unsupported capability" {
+		t.Fatalf("missing latest capability rejection: %+v", entry)
 	}
+	legacy.Store(-1)
+	unavailable, err := client.PluginMarketplace(ctx, true)
+	if err != nil || len(unavailable.Plugins) != 1 || unavailable.Plugins[0].Incompatible != "unsupported capability" {
+		t.Fatalf("expected disabled release: %+v %v", unavailable, err)
+	}
+	legacy.Store(0)
 	selected := api.MarketplaceSelection{ID: entry.ID, Version: entry.Version, HostRequirements: entry.HostRequirements}
 	if _, err := client.InstallPlugin(ctx, api.PluginInstallRequest{Repository: repository, Ref: commits[0], Selection: &selected}); err == nil || !strings.Contains(err.Error(), "does not match pinned manifest") {
 		t.Fatalf("mismatched marketplace version was not rejected: %v", err)

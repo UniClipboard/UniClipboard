@@ -78,7 +78,7 @@ func (a *pendingRelayAuth) OnUnauthorized(ctx context.Context, _, _ string) bool
 
 func TestReconnectDuringRelayAuthE2E(t *testing.T) {
 	for _, scenario := range []string{
-		"prepare", "unavailable", "refresh", "compatibility", "locked", "denied", "forbidden",
+		"prepare", "late_direct", "unavailable", "refresh", "compatibility", "locked", "denied", "forbidden",
 		"accepted", "rotated", "ambiguous", "cloud_only", "cancel", "offline",
 	} {
 		t.Run(scenario, func(t *testing.T) { reconnectDuringRelayAuth(t, scenario) })
@@ -214,7 +214,7 @@ func reconnectDuringRelayAuth(t *testing.T, scenario string) {
 		t.Fatal(err)
 	}
 	auth.denied.Store(scenario == "denied" || scenario == "offline")
-	auth.prepare.Store(scenario == "prepare" || scenario == "unavailable")
+	auth.prepare.Store(scenario == "prepare" || scenario == "late_direct" || scenario == "unavailable")
 	sendCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	begin := time.Now()
@@ -231,6 +231,10 @@ func reconnectDuringRelayAuth(t *testing.T, scenario string) {
 	case <-started:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Relay did not reach the expected step")
+	}
+	if scenario == "late_direct" {
+		// Keep credential work pending beyond the extra reconnect wait budget.
+		time.Sleep(5250 * time.Millisecond)
 	}
 	held := time.Since(begin)
 	var expired atomic.Bool
@@ -312,7 +316,7 @@ func reconnectDuringRelayAuth(t *testing.T, scenario string) {
 	wantState, wantRoute, wantReceipt := api.TargetSent, api.RouteP2P, api.ReceiptStageRemoteReceived
 	wantCount, wantCreates := 1, int32(1)
 	switch scenario {
-	case "prepare", "unavailable", "denied":
+	case "prepare", "late_direct", "unavailable", "denied":
 		wantCreates = 0
 	case "accepted", "rotated":
 		wantRoute, wantReceipt = api.RouteRelay, api.ReceiptStageRelayStored

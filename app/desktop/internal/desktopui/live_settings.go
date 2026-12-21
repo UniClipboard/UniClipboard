@@ -606,6 +606,26 @@ func (d *viewState) quickPanelShortcutSettings(k desktopkit.Kit, cfg *config.Con
 			})
 		}).Key("double-tap")
 		k.SettingsRow(desktopkit.SettingsRowProps{
+			Label:       d.tr("后台缓存"),
+			Description: d.tr("热缓存会尽量释放窗口、查询和预览资源，只保留快速打开所需的最小预热状态。"),
+		}, nil, func() {
+			k.Select(desktopkit.SelectProps{
+				Label: d.tr("后台缓存"),
+				Value: settingsValue(cfg.Desktop.QuickPanelCacheOrDefault(), func(next string) {
+					if l.busy {
+						return
+					}
+					cfg.Desktop.QuickPanelCache = next
+					save()
+				}),
+				Disabled: l.showBusy(),
+				Items: []desktopkit.SelectItem{
+					{Value: config.QuickPanelCacheLow, Label: d.tr("低占用")},
+					{Value: config.QuickPanelCacheHot, Label: d.tr("热缓存")},
+				},
+			})
+		}).Key("quick-panel-cache")
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("预览快捷面板"),
 			Description: d.tr("立即打开快捷面板查看当前外观与键盘交互。"),
 		}, nil, func() {

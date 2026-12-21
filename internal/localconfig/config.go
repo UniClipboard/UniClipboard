@@ -120,6 +120,7 @@ type Desktop struct {
 	Shortcuts           map[string][]string  `toml:"shortcuts,omitempty" json:"shortcuts,omitempty"`
 	QuickPanelDoubleTap string               `toml:"quick_panel_double_tap,omitempty" json:"quick_panel_double_tap,omitempty"`
 	QuickPanelShortcut  string               `toml:"quick_panel_shortcut" json:"quick_panel_shortcut"`
+	QuickPanelCache     string               `toml:"quick_panel_cache,omitempty" json:"quick_panel_cache,omitempty"`
 	QuickPanelPosition  string               `toml:"quick_panel_position,omitempty" json:"quick_panel_position,omitempty"`
 	QuickPanelFlipAbove *bool                `toml:"quick_panel_flip_above,omitempty" json:"quick_panel_flip_above,omitempty"`
 	HistorySort         string               `toml:"history_sort,omitempty" json:"history_sort,omitempty"`
@@ -138,6 +139,10 @@ const (
 	HistorySortRecentUse = "recent_use"
 	// HistorySortCreatedAt orders history by creation time descending.
 	HistorySortCreatedAt = "created_at"
+	// QuickPanelCacheLow retires the hidden Quick Panel after its idle timeout.
+	QuickPanelCacheLow = "low"
+	// QuickPanelCacheHot keeps the Quick Panel process resident while releasing hidden view resources.
+	QuickPanelCacheHot = "hot"
 )
 
 // HistorySortOrDefault returns the configured desktop history sort mode,
@@ -179,6 +184,15 @@ func (d Desktop) QuickPanelPositionOrDefault() string {
 // Defaults to true when unset.
 func (d Desktop) QuickPanelFlipAboveOrDefault() bool {
 	return d.QuickPanelFlipAbove == nil || *d.QuickPanelFlipAbove
+}
+
+// QuickPanelCacheOrDefault returns the hidden Quick Panel process policy,
+// defaulting to low occupancy.
+func (d Desktop) QuickPanelCacheOrDefault() string {
+	if d.QuickPanelCache == "" {
+		return QuickPanelCacheLow
+	}
+	return d.QuickPanelCache
 }
 
 // DesktopNotifications configures desktop system and in-app notifications.
@@ -603,6 +617,7 @@ func Default() Config {
 			Language:           "",
 			Mode:               "normal",
 			QuickPanelShortcut: defaultQuickPanelShortcut(),
+			QuickPanelCache:    QuickPanelCacheLow,
 			Cue: DesktopCue{
 				DurationMS: DefaultCueDurationMS,
 				Shortcut:   DefaultCueShortcut,
@@ -783,6 +798,11 @@ func (c Config) Validate() error {
 	default:
 		return errors.New("desktop.quick_panel_shortcut: unsupported shortcut")
 	}
+	switch c.Desktop.QuickPanelCache {
+	case "", QuickPanelCacheLow, QuickPanelCacheHot:
+	default:
+		return errors.New(`desktop.quick_panel_cache: must be "low" or "hot"`)
+	}
 	switch c.Desktop.QuickPanelPosition {
 	case "", "center", "cursor", "caret":
 	default:
@@ -938,6 +958,7 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # Windows also offers "Win+V" for the Quick Panel.
 # macOS default: "Cmd+Ctrl+V"
 # quick_panel_double_tap = ""  # off, alt, control, or meta
+# quick_panel_cache = "low"  # "low" exits hidden Quick Panel after idle; "hot" keeps only its process resident
 # quick_panel_position = "center"  # "center", "cursor", or "caret" (macOS and Windows)
 # quick_panel_flip_above = true    # flip panel layout bottom-up when placed above cursor/caret
 # [desktop.shortcuts]

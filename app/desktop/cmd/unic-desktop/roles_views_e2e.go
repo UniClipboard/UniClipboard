@@ -100,12 +100,6 @@ func runWindowFixture(role desktopprocess.Role, settings *config.Manager) error 
 		roleName = "quick_panel"
 	}
 	reporter := host.StartResourceReporter(ctx, roleName, socket, settings, initialState)
-	settings.OnChange = func(_, current config.Config, err error) {
-		if err == nil {
-			reporter.ApplySettings(current)
-		}
-	}
-	go func() { _ = settings.Watch(ctx) }()
 	userClosed := false
 	var panelBoard *clipboardintegration.PanelClipboard
 	var panelWrites atomic.Int64
@@ -120,7 +114,21 @@ func runWindowFixture(role desktopprocess.Role, settings *config.Manager) error 
 			fn()
 		},
 		canRetire: func() bool { return !visible && !panelBoard.RetainsClipboard() },
+		keepAlive: role == desktopprocess.QuickPanel &&
+			settings.Current().Desktop.QuickPanelCacheOrDefault() == config.QuickPanelCacheHot,
 	}
+	settings.OnChange = func(_, current config.Config, err error) {
+		if err != nil {
+			return
+		}
+		reporter.ApplySettings(current)
+		if role == desktopprocess.QuickPanel {
+			mu.Lock()
+			idle.setKeepAlive(current.Desktop.QuickPanelCacheOrDefault() == config.QuickPanelCacheHot)
+			mu.Unlock()
+		}
+	}
+	go func() { _ = settings.Watch(ctx) }()
 	if panelBoard != nil {
 		panelBoard.SetOwnershipChanged(func() { go idle.dispatch(idle.expire) })
 	}

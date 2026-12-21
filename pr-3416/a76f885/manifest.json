@@ -1,0 +1,105 @@
+{
+  "generatedAt": "2026-12-21T05:23:58Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "设置页新增快捷面板后台缓存模式选项，支持在低占用与热缓存之间切换；进程驻留和回收策略本身无法由离线预览验证。",
+  "changedFiles": [
+    "app/desktop/cmd/unic-desktop/panel_lifetime.go",
+    "app/desktop/cmd/unic-desktop/panel_lifetime_test.go",
+    "app/desktop/cmd/unic-desktop/roles_panel.go",
+    "app/desktop/cmd/unic-desktop/roles_views_e2e.go",
+    "app/desktop/e2e/acceptance_processes_test.go",
+    "app/desktop/e2e/cases/desktop-processes.txtar",
+    "app/desktop/internal/desktopui/live_settings.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "设置 / 快捷面板快捷键设置",
+      "reason": "新增“后台缓存”设置行及低占用、热缓存选项，可在设置工作区直接呈现。"
+    }
+  ],
+  "reviewHints": [
+    "检查“后台缓存”行的文案、选择器布局与现有快捷面板设置项是否协调。",
+    "确认低占用和热缓存选项的显示与选择状态清晰；离线预览不能验证实际进程驻留、资源释放或配置变更后的回收行为。"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-quick-panel-cache",
+      "title": "快捷面板后台缓存设置",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 5.596471685,
+      "mp4": "settings-quick-panel-cache.mp4",
+      "gif": "settings-quick-panel-cache.gif",
+      "screenshots": [
+        {
+          "file": "settings-quick-panel-cache-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录设置侧栏与当前页面的初始布局。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-quick-panel-cache-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看快捷面板设置页及后台缓存选项布局。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-quick-panel-cache-03-step-7.png",
+          "name": "step-7",
+          "caption": "截图记录后台缓存选择器与相邻设置项的布局。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前设置页及侧栏中的快捷面板入口。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录设置侧栏与当前页面的初始布局。",
+          "target": "settings-quick-panel-cache-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开快捷面板设置页，定位后台缓存相关选项。",
+          "target": "快捷面板",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看快捷面板设置页及后台缓存选项布局。",
+          "target": "settings-quick-panel-cache-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开后台缓存模式选择器，查看可选模式。",
+          "target": "后台缓存",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察选择器展开后的低占用与热缓存选项及说明文案。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录后台缓存选择器与相邻设置项的布局。",
+          "target": "settings-quick-panel-cache-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

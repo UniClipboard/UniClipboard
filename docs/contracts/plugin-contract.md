@@ -358,7 +358,7 @@ mirror skips its requests. Existing clients continue to consume v1.
 
 Version 2 keeps the flat `plugins` array. Each release has a full 40-character
 lowercase commit in `ref`, a strict SemVer `version`, optional host requirements
-and a `platforms` array of `GOOS/GOARCH` strings. Use `any` for portable scripts.
+and a `platforms` array of `GOOS/GOARCH` strings. Portable v2 scripts declare only `any` and omit `assets`.
 Publish only verified platforms. Verify asset digests against the pinned
 manifest before listing a platform. A release with `build_fallback` also
 permits source builds. Duplicate version precedence within one ID is invalid.

@@ -290,6 +290,9 @@ func validateMarketplace(cat api.PluginMarketplace) error {
 			if !validVersion(p.Version) || !commitPattern.MatchString(p.Ref) || len(p.Platforms) > 64 {
 				return errors.New("invalid marketplace release")
 			}
+			if slices.Contains(p.Platforms, "any") && (len(p.Platforms) != 1 || p.Assets != nil) {
+				return errors.New("portable marketplace releases cannot declare native platforms or assets")
+			}
 			if p.Assets != nil && (len(p.Assets) == 0 || len(p.Assets) > 64) {
 				return errors.New("invalid marketplace assets")
 			}

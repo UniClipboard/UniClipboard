@@ -996,6 +996,9 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 	mux.HandleFunc("POST /v1/plugins/install", func(w http.ResponseWriter, r *http.Request) {
 		var req api.PluginInstallRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Selection == nil || req.Selection.ID == "" || req.Selection.Version == "" {
+			t.Error("v1 market request missing selection")
+		}
 		installStarted <- req.Repository
 		select {
 		case <-r.Context().Done():

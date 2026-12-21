@@ -211,6 +211,11 @@ min_desktop_version = "2.7.0"`)})
 	if list, err := client.Plugins(ctx); err != nil || len(list) != 1 || list[0].Commit != commits[1] {
 		t.Fatalf("failed replacement mutated selection: %+v %v", list, err)
 	}
+	stale := api.PluginInstallRequest{Repository: repository, Ref: commits[0], Replace: true, Selection: &api.MarketplaceSelection{ID: id, Version: "1.0.0"}}
+	if _, err := client.InstallPlugin(ctx, stale); err == nil || !strings.Contains(err.Error(), "downgrade") {
+		t.Fatalf("stale marketplace request: %v", err)
+	}
+	// Explicit manual replacement still permits this same version.
 	if _, err := install(0); err != nil {
 		t.Fatal(err)
 	}

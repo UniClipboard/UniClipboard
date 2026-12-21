@@ -377,7 +377,7 @@ Never switch pins on download or integrity failure.
 Cache the full catalog and group releases by ID on every read. Select the
 highest compatible release with a platform match. Automatic selection never assumes a local toolchain.
 If no release qualifies, retain the highest release for explanation and
-disable installation. An older compatible selection never triggers a downgrade.
+disable installation. Desktop sends the selected ID and version for both catalog formats. Recheck under the installation lock and reject stale downgrades. Manual replacement remains explicit.
 Installation checks the fetched manifest and the actual asset independently.
 `UNIC_PLUGIN_REGISTRY_URL` overrides the remote catalog URLs. An empty value,
 `off` or `none` selects the bundled catalog without network access. Remote

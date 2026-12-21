@@ -655,9 +655,6 @@ func (d *viewState) marketplaceUpdateAvailable(installed api.PluginInfo, entry a
 }
 
 func (d *viewState) marketplaceSelection(entry api.MarketplaceEntry) *api.MarketplaceSelection {
-	if d.live.marketplace.Version != 2 {
-		return nil
-	}
 	return &api.MarketplaceSelection{ID: entry.ID, Version: entry.Version, HostRequirements: entry.HostRequirements}
 }
 func (d *viewState) updateMarketplacePlugin(entry api.MarketplaceEntry, name string) {

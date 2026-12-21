@@ -190,16 +190,20 @@ func (d *peerTarget) waitRelayAuth(ctx context.Context, rejected bool, authorize
 	}()
 	// Check after subscribing so a connection published during setup wins too.
 	for {
+		var recheck <-chan time.Time
 		if next, ok := b.ActiveSession(old.Peer); ok && next.Binding == old.Binding && next.BindingRevision == old.BindingRevision &&
-			syncpolicy.OutboundP2P(b.syncSettings()) && b.peerDeliveryAuthorized(next) {
-			// Before admission, prefer only a direct session. A refused create
-			// also allows the ordinary compatibility stream.
-			if rejected || b.sessionEvidence == nil || b.SendSessionPath(next.Peer, next.Connection) == rpc.LinkPathDirect {
+			syncpolicy.OutboundP2P(b.syncSettings()) {
+			if !rejected && b.sessionEvidence != nil && b.SendSessionPath(next.Peer, next.Connection) != rpc.LinkPathDirect {
+				// A path can become direct without a new session. Recheck only
+				// passive evidence until the session can take over.
+				recheck = time.After(100 * time.Millisecond)
+			} else if b.peerDeliveryAuthorized(next) {
 				return false
 			}
 		}
 		select {
 		case <-wake:
+		case <-recheck:
 		case <-ctx.Done():
 			return false
 		case ok := <-done:

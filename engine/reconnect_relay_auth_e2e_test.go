@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,7 +19,23 @@ import (
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relayserver"
+	"github.com/uniclipboard/unic/plugin/rpc"
 )
+
+type changingRelayPath struct {
+	*toggleTransport
+	direct atomic.Bool
+	reads  atomic.Int32
+}
+
+func (p *changingRelayPath) SendPathEvidence(net.Conn, bool) string {
+	direct := p.direct.Load()
+	p.reads.Add(1)
+	if direct {
+		return rpc.LinkPathDirect
+	}
+	return rpc.LinkPathDERP
+}
 
 type pendingRelayAuth struct {
 	started  func()
@@ -78,7 +95,7 @@ func (a *pendingRelayAuth) OnUnauthorized(ctx context.Context, _, _ string) bool
 
 func TestReconnectDuringRelayAuthE2E(t *testing.T) {
 	for _, scenario := range []string{
-		"prepare", "late_direct", "unavailable", "refresh", "compatibility", "locked", "denied", "forbidden",
+		"prepare", "late_direct", "promoted", "unavailable", "refresh", "compatibility", "locked", "denied", "forbidden",
 		"accepted", "rotated", "ambiguous", "cloud_only", "cancel", "offline",
 	} {
 		t.Run(scenario, func(t *testing.T) { reconnectDuringRelayAuth(t, scenario) })
@@ -153,12 +170,17 @@ func reconnectDuringRelayAuth(t *testing.T, scenario string) {
 			t.Error(err)
 		}
 	})
+	var path *changingRelayPath
 	open := func(name string, network *toggleTransport, opts engine.Options) *engine.Engine {
 		engine.ConfigureRelayForTest(&opts, func(cfg *relayclient.Config) {
 			cfg.HTTPClient, cfg.SSEClient, cfg.StorageClient = client, client, client
 			cfg.AllowLoopbackStorage = true
 		})
 		plugin := tailcat.NewOn(network)
+		if scenario == "promoted" && opts.RelayAuth != nil {
+			path = &changingRelayPath{toggleTransport: network}
+			plugin = tailcat.NewOn(path)
+		}
 		if scenario == "compatibility" {
 			plugin = tailcat.NewOn(&logoutReproTransport{network})
 		}
@@ -214,7 +236,7 @@ func reconnectDuringRelayAuth(t *testing.T, scenario string) {
 		t.Fatal(err)
 	}
 	auth.denied.Store(scenario == "denied" || scenario == "offline")
-	auth.prepare.Store(scenario == "prepare" || scenario == "late_direct" || scenario == "unavailable")
+	auth.prepare.Store(scenario == "prepare" || scenario == "late_direct" || scenario == "promoted" || scenario == "unavailable")
 	sendCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	begin := time.Now()
@@ -255,6 +277,16 @@ func reconnectDuringRelayAuth(t *testing.T, scenario string) {
 		allowDial()
 		waitCatchupPeer(t, phone, peerID, true)
 	}
+	if path != nil {
+		waitUntil(t, time.Second, "non-direct routing evidence", func() bool { return path.reads.Load() > 0 })
+		op, err := phone.GetOperation(ctx, capture.OperationID)
+		if err != nil || op.Done() || creates.Load() != 0 {
+			t.Fatal("premature route change")
+		}
+		evidence["reads_before_direct"] = path.reads.Load()
+		// Only the passive classification changes. No new connection is published.
+		path.direct.Store(true)
+	}
 	resumed := time.Now()
 	if scenario == "forbidden" || scenario == "accepted" || scenario == "ambiguous" {
 		// A connected peer can still be about to request catch-up. Hold the
@@ -289,6 +321,9 @@ func reconnectDuringRelayAuth(t *testing.T, scenario string) {
 	})
 	end := time.Now()
 	timer.Stop()
+	if path != nil {
+		evidence["reads_at_result"] = path.reads.Load()
+	}
 	dst := op.Targets[0]
 	if scenario == "refresh" && dst.ReceiptStage == api.ReceiptStageRemoteReceived {
 		closeCtx, stop := context.WithTimeout(ctx, 2*time.Second)
@@ -316,7 +351,7 @@ func reconnectDuringRelayAuth(t *testing.T, scenario string) {
 	wantState, wantRoute, wantReceipt := api.TargetSent, api.RouteP2P, api.ReceiptStageRemoteReceived
 	wantCount, wantCreates := 1, int32(1)
 	switch scenario {
-	case "prepare", "late_direct", "unavailable", "denied":
+	case "prepare", "late_direct", "promoted", "unavailable", "denied":
 		wantCreates = 0
 	case "accepted", "rotated":
 		wantRoute, wantReceipt = api.RouteRelay, api.ReceiptStageRelayStored

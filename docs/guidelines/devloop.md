@@ -207,6 +207,59 @@ Keep automatic merging disabled in the executor. Where supported, enable automat
 3. **Gate 3 — Verification.** For L0–L2, the `ci_only` receipt skips the independent verifier. The receipt alone does not establish CI success. At approval and merge, block delivery if any required check on the candidate head is missing, pending or failed. For L3–L4, give the Verifier the failure modes, acceptance matrix and implementation report. Audit the diff and run the authorized platform E2E checks. Record reproducible evidence. Return failures and the first failure path to the Implementer. Require independent re-verification after each repair when a Verifier is assigned. Stop after two failed repair rounds or immediately on an architectural conflict. Return to the Planner or escalate to the user.
 4. **Gate 4 — Visual approval and delivery.** For any UI change (Desktop or Mobile), attach screenshots or videos directly to the PR description (`gh pr create --attach` or `gh pr edit --attach`) per the [UI visual evidence rule](../../.agents/rules/pre-pr-ui-evidence.md). Show key screenshots inline when supported. Otherwise link to the PR attachments. Require explicit human Gate 4 acceptance for visual approval (`ui-visual-review` PR guard). Distinguish `PASS`, `FAIL` and `NOT_RUN`. A build cannot establish native or device acceptance. Confirm each gate separately against the candidate revision.
 
+### Gate 4 handoff
+
+DevLoop reads [repository prompts](https://github.com/UniClipboard/devloop/blob/9a5449c7d17fa79e2221b4f3ec44913f3b32f2c3/docs/dispatch.md#repository-prompts)
+from the default branch. Verify activation in a fresh authorized session after
+merge. Check recovered sessions separately. Never assume they loaded new text.
+
+1. **Collect evidence at Gate 2.** Use the standard `check` request before
+   waiting for PR CI when Gate 2 permits it. Send the review steps and
+   results below through the authorized receipt channel. Include these
+   instructions in delegated briefs. Keep independent verification separate.
+   Respect enrollment stop points and receipt-only replies. Keep any required
+   `DEVLOOP_IMPLEMENTED` line last. Never extend a turn to wait for Gate 3.
+2. **Check eligibility.** On an authorized coordinator turn, read the trusted
+   default branch's `.github/devloop.yml` and signed App state. Resolve the
+   level and guards against the actual PR changes. Stop on disagreement.
+   Require App confirmation of Gate 3 in the effective mode and verify required
+   CI separately. Check that the PR is open and matches the signed candidate.
+   If already merged outside DevLoop, report the discrepancy and stop without
+   replaying approval or integration. Block delivery on missing or unsuccessful
+   mandatory checks, coverage or evidence. Skip the human request for automatic
+   approval.
+3. **Present one request per candidate.** Only the coordinator asks, including
+   when the same Orca session implemented the change. Reuse a pending request
+   on recovery. Link an existing DevLoop approval card instead of asking again.
+   Use the maintainer's language. Identify the issue, PR, full head, level,
+   verification mode, result and rule requiring approval. Explain what to inspect
+   and the expected outcome. Follow the UI evidence rule above. Remove private
+   paths, credentials, clipboard contents and device details from shared evidence.
+   List PASS, FAIL and NOT_RUN separately. Preserve first failures and explain
+   retests. Report blockers and the missing evidence even when approval is blocked.
+4. **Keep the issue pending.** Offer approval for this head, changes or deferral.
+   Explain whether DevLoop will squash after validation or a human must integrate
+   manually under the effective policy. Silence, comments and green CI grant no
+   approval. Before submission, recheck signed revision, lease owner and expiry,
+   generation, PR status, head, base, checks and evidence. A changed head invalidates
+   the request. Repeat the applicable gates for the new candidate. Only an
+   administrator may submit the human `approve` transition with
+   `data.human_approval` equal to the full head. Stop on any rejected or
+   unconfirmed transition. Leave notifications, recovery and integration to
+   DevLoop and the authorized administrator.
+
+Offline example with a simulated L2 policy and pre-merge state. Never submit it.
+
+> **Gate 4 visual review · #3411 · [PR #3412 and media](https://github.com/UniClipboard/UniClipboard/pull/3412)**<br>
+> L2 · `ui-visual-review` · `116284de6efceec2dfce0a68d048fc485b7febff`<br>
+> Check that only valid actions are available for each instance and login state.
+> Verify the result of each click in the recording.<br>
+> **PASS** Gate 3 (`ci_only`), required CI and 71 native macOS steps.<br>
+> **FAIL** None reported.<br>
+> **NOT_RUN** Live login, native Windows and Linux, independent external service restart.<br>
+> Approve this head in DevLoop, request changes or defer. After approval and
+> validation, DevLoop will squash and merge.
+
 ### Reusable E2E evidence at each gate
 
 Apply the [E2E standard](e2e-development.md) inside the existing plan and receipts.

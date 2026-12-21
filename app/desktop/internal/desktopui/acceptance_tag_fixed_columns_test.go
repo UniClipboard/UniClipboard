@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,7 +73,7 @@ func scenarioTagFixedColumns(t *testing.T) {
 				if err := boarduiChooseMenu(tt, "显示条目"); err != nil {
 					t.Fatal(err)
 				}
-				if d.tagsOpen || d.tag != "工作" {
+				if d.tagsOpen || strings.Join(d.search.tags, ",") != "工作" {
 					t.Fatal("row menu stopped working")
 				}
 			})

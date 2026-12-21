@@ -2,20 +2,41 @@
 # Mode: native
 # Purpose: Connect visible user actions to production history and clipboard application.
 # Steps:
-#   Start an isolated desktop, submit two text entries, search for one, copy it, then clear the search.
+#   Start an isolated desktop, submit text entries, search for one, copy it, then clear the search.
+#   Use the shared mixed-script corpus. Exclude the reversed match before timing its reappearance with a two-term query. Then search a quoted phrase.
 # Expected:
-#   Only the matching entry remains; copying writes exact directory-clipboard bytes; clearing restores both entries.
+#   Both words must occur in the same item, in either order. Quotes match only the contiguous phrase.
+#   Only the matching entry remains; copying writes exact directory-clipboard bytes; clearing restores the entries.
 # Forbidden:
 #   Fixture rows, system clipboard writes, missing screenshots or missing continuous recording.
 
 start
 submit selected 'Desktop evidence selected needle'
 submit other 'Desktop evidence other entry'
+submit search-exact 'Hi 你好'
+submit search-apart 'Hi ... 你好'
+submit search-reverse '你好，HI'
+submit search-left 'Hi only'
+submit search-right '只有你好'
 ui-wait listItem 'Desktop evidence selected needle'
 ui-wait listItem 'Desktop evidence other entry'
 screenshot history
 ui-key CmdOrCtrl+F
 ui-wait comboBox '搜索历史'
+ui-set comboBox '搜索历史' 'Hi only'
+ui-absent listItem '~.*你好，HI$'
+ui-set comboBox '搜索历史' 'Hi 你好'
+ui-wait listItem '~.*你好，HI$'
+ui-absent listItem '~.*Hi only$'
+ui-absent listItem '~.*只有你好$'
+ui-wait listItem '~.*Hi \.\.\. 你好$'
+ui-wait listItem '~.*Hi 你好$'
+screenshot search-terms
+ui-set comboBox '搜索历史' '"Hi 你好"'
+ui-absent listItem '~.*Hi \.\.\. 你好$'
+ui-absent listItem '~.*你好，HI$'
+ui-wait listItem '~.*Hi 你好$'
+screenshot search-phrase
 ui-set comboBox '搜索历史' needle
 ui-wait listItem '~.*selected needle$'
 ui-absent listItem 'Desktop evidence other entry'

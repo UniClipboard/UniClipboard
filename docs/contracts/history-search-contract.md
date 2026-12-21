@@ -1,6 +1,6 @@
 # History search contract
 
-Status: implemented in this working tree. Acceptance status is recorded in the [execution receipt](../exec/desktop-search-implementation.md).
+The Desktop `search-contract` case checks both editors against one service. The `history-search-copy` and `standalone-quick-panel-native` cases check native windows. The [original acceptance record](../exec/desktop-search-implementation.md) describes an earlier implementation.
 
 ## Ownership and reads
 
@@ -11,7 +11,7 @@ Ordinary history listing, events, logs, errors and telemetry remain content-free
 ## Query
 
 TextTerms are literal Unicode-lowercase substrings. All terms must match within the same item; each individual term stays within one document. Terms can match different file basenames of that item. A phrase is one term, including spaces. Percent, underscore, quotes, punctuation and FTS operators are literal.
-Types are text, richtext, image or files, combined with OR. Richtext is text history with HTML. Dimensions combine with AND. Tags use all (default) or any. Sources use OR over local, device (with DeviceID), external and migration. Local means local_system/explicit/action. Extensions use lowercase suffixes without dots, with OR; PNG representations expose png. Plain clipboard text has no synthetic txt filename.
+Types include `text`, `richtext`, `image`, `files`, `directory` and `directory_reference`. Match any selected type. Richtext is text history with HTML. Dimensions combine with AND. Tags use all (default) or any. Sources use OR over local, device (with DeviceID), external and migration. Local means local_system/explicit/action. Match any selected lowercase extension without its dot. PNG representations expose `png`. Plain clipboard text has no synthetic txt filename.
 Time is an absolute [from,before) millisecond range. The desktop resolves presets in local calendar time and freezes them for one query generation. Monday starts a week.
 Normalize and deduplicate query sets before signing cursors. `Sort` accepts `created_at` (default, ordering by `(order_ms, seq)` descending) or `recent_use` (ordering by `(CASE WHEN last_used_ms > 0 THEN MAX(last_used_ms, order_ms) ELSE order_ms END, seq)` descending); invalid sort values return `invalid_argument`. Successfully applying a history record (`BeginApplyHistory` → `ReportApplyResult` with `ApplyOutcomeApplied`) persists `last_used_at_ms` locally and bumps the collection revision so `recent_use` places the item at the top across restarts, while unused items fall back to `created_at`. Cursors fix a first-page sequence upper bound and bind the Engine instance and complete normalized query (including `Sort`). They contain no raw query. Wrong query returns conflict; tampering returns invalid_argument; another instance returns resource_expired.
 Results remain bounded live traversal. Counts belong to their own evaluation time and read transaction; they are not a frozen total for multi-page results.
@@ -42,7 +42,14 @@ CountHistorySearches accepts complete prospective queries and returns exact dist
 
 ## Desktop
 
-The main editor sends parsed literal words and TagMatch=all. The quick panel sends its literal phrase (excluding accepted filter tokens) and TagMatch=all so favorites and multi-tag filters intersect consistently with the main Desktop. Both preserve caret/chip interactions and trigger suggestions on explicit filter prefixes (`#`, `/`, `@`, `on:`, `ext:`). Punctuation-only quick-panel text remains literal.
+The main window and Quick Panel apply the same search rules to the same scope, filters, sort order and history revision. Each window owns its editor state and request lifetime.
+
+- Split unquoted text at whitespace. Each term must match the same history item, in any order. `Hi 你好` matches `你好，Hi` and `Hi ... 你好`.
+- Double or single quotes group a phrase. An escaped space also stays in the term. Both `"Hi 你好"` and `Hi\ 你好` require the contiguous substring `Hi 你好`. In `Hi and 你好`, `and` is a third literal term.
+- Offer filter suggestions for `#`, `/`, `@`, `on:` and `ext:`. Accepting a suggestion replaces only the active word. An exact filter followed by whitespace commits when typing or pasting. Quoted and unmatched prefixes remain search text. While matching suggestions are open, omit the active filter word from text matching. An unquoted `#favorite` already restricts results to favorites.
+- Send `TagMatch=all`. All selected tags must match. The main window replaces a type or source selection. Quick Panel permits several types and sources. Matching any selected value within each of those two dimensions suffices. Combine dimensions with AND.
+- A prospective count applies the same change as accepting or removing the condition, including the active sidebar scope. A missing count stays hidden.
+
 Each editor owns a generation and cancels stale requests. Hits, counts and selected-content reads have separate cancellation. Stale read work never queues ahead of restore/delete writes. Count labels stay absent while unknown.
 The main Desktop Favorites scope, Quick Panel Favorites filter toggle, and an explicit Favorites filter condition (selected via `#` suggestions, the GUI filter popover, or an unquoted `#favorite` search term) all add the reserved `favorite` tag to the existing AND filters. The Favorites sidebar count covers all favorites in the local history. Ordinary Desktop tag displays, tag management, and the Engine tag catalogue API (`ListHistorySearchCandidates`) continue to omit the reserved tag. Unsupported code/link classifications and full-body pinyin search remain unavailable; Desktop UI candidate autocomplete for filter dimensions (types, tags, devices, time presets, extensions, and favorites) supports localized labels, cross-language aliases, and Chinese pinyin (full pinyin and initials), including user-created Chinese tags and device names.
 
@@ -76,7 +83,7 @@ Relevant service notifications schedule a revision check. An idle recovery check
 
 When the first result is visible and is the only selected item in the main Desktop list or grid, background refresh starts at the first page. If a new result takes the lead and the old item still exists, Desktop selects the new first result, scrolls to the top and updates the detail. This applies to consecutive insertions and batches larger than one page. Desktop checks visibility and selection again before applying the result. Explicit reveal requests take priority.
 
-For other browsing positions and selections, reconciliation follows fresh Engine cursors to a surviving anchor in the visible range, then reads only a bounded window. It discards pages scanned before that anchor. If every anchor was deleted, it returns the final available page. Revision changes during traversal fail that attempt and schedule recovery rather than publishing inconsistent pages. Stable item keys preserve the visible scroll anchor when it survives. Search text, filters, selected entry and open detail state remain unchanged. A selected entry outside the window retains one detail; deletion clears that selection and closes its detail and preview. A new query clears the old selection and restarts browsing from the first page.
+For other browsing positions and selections, reconciliation follows fresh Engine cursors to a surviving anchor in the visible range, then reads only a bounded window. It discards pages scanned before that anchor. If every anchor was deleted, it returns the final available page. Revision changes during traversal fail that attempt and schedule recovery rather than publishing inconsistent pages. Stable item keys preserve the visible scroll anchor when it survives. Search text, filters, selected entry and open detail state remain unchanged. A selected entry outside the window retains one detail; deletion clears that selection and closes its detail and preview. A new query restarts browsing from the first page. Within the same scope, the main window retains the selected item if it appears on that page. Quick Panel resets the selection when applying a new search.
 
 The repeatable `incremental-browsing` Desktop E2E case uses a real isolated service and software-rendered scrolling. It records source and service binary hashes, the request timeline, assertions and view checkpoints. Its receipt does not establish native-window behavior.
 

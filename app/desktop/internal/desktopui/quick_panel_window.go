@@ -452,8 +452,8 @@ func (p *quickPanelState) suggestionAnchorBounds(panelWidth, flyoutWidth int) my
 		baseX = p.searchInputBounds.X
 	}
 	var prefixOffset float32
-	if w, ok := p.activePrefixWord(); ok && w.start > 0 {
-		runes := []rune(p.query)
+	if w, ok := p.search().active(); ok && w.start > 0 {
+		runes := []rune(p.search().buffer)
 		if w.start <= len(runes) {
 			prefixOffset = p.measureSingleLineWidth(string(runes[:w.start]), 15*zoomScale(p.textZoom))
 		}
@@ -654,7 +654,7 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 			windowZoom = p.windowZoom
 			history.SetContentSize(panelWidth, panelHeight)
 		}
-		if !p.suggestOpen || p.menu != "" {
+		if !p.search().open || p.menu != "" {
 			hideSuggestFlyout()
 		}
 		if p.menu == "" && !p.inMultiSelect() && p.previewEntry() == nil {
@@ -698,7 +698,6 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 		offActivate()
 		p.onUpdate = nil
 		p.syncSuggestions = nil
-		p.suggestionCache = qpSuggestionCache{}
 		p.satelliteMeasuredOK = false
 		p.nativeFocused = nil
 		if closed != nil {

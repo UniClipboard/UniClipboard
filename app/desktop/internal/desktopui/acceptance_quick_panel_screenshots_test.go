@@ -89,7 +89,7 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 					// The filtered result starts the preview timer.
 					waitFixtureView(t, history, func() bool {
 						row := p.active()
-						return p.kind == "图片" && row != nil && row.kind == "图片" && p.quickImageAvailable(*row)
+						return p.search().kindLabel() == "图片" && row != nil && row.kind == "图片" && p.quickImageAvailable(*row)
 					})
 					selectedID := p.active().id
 					history.Advance(510 * time.Millisecond)

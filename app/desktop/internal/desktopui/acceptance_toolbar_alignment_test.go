@@ -55,8 +55,8 @@ func scenarioToolbarAlignment(t *testing.T) {
 		proof.Capture(t, tt)
 		input, ok := tt.AccessByRole(ui.RoleComboBox, "搜索历史")
 		results["inline-search-with-caption-controls"] = map[string]ui.Rect{"input": input.Bounds}
-		if !ok || input.Bounds.W < 120 || d.query != query {
-			t.Errorf("inline search after typing: input=%+v query=%q", input.Bounds, d.query)
+		if !ok || input.Bounds.W < 120 || d.search.query != query {
+			t.Errorf("inline search after typing: input=%+v query=%q", input.Bounds, d.search.query)
 		}
 		assertToolbarNoOverlap(t, tt, "工具栏", 1080)
 	})

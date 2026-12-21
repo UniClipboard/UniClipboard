@@ -58,7 +58,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [quick-panel](cases/quick-panel.txtar) | view | isolated | Quick-panel keyboard, search, actions, previews, scrolling and simulated effects. |
 | [resource-telemetry](cases/resource-telemetry.txtar) | process | isolated | Verify unicd and Desktop tray, gui and quick_panel processes emit bounded resource metrics to the single unicd OTLP exporter and stop IPC when disabled. |
 | [search-badge-delete](cases/search-badge-delete.txtar) | view | isolated | Whole-condition deletion and usable query width with multiple search badges. |
-| [search-contract](cases/search-contract.txtar) | process | isolated | Literal matching, paging, counts, candidates, repair, cancellation, viewport detail prefetch and persistent favorites. |
+| [search-contract](cases/search-contract.txtar) | process | isolated | Main and Quick Panel editor queries, literal matching, paging, counts, candidates, repair, cancellation, viewport detail prefetch and persistent favorites. |
 | [search-disclosure-reduced-motion](cases/search-disclosure-reduced-motion.txtar) | view | isolated | Toolbar search disclosure with Reduce Motion enabled. |
 | [search-disclosure](cases/search-disclosure.txtar) | view | isolated | Verify toolbar search focus, filtering and keyboard dismissal. |
 | [send-device-menu](cases/send-device-menu.txtar) | view | isolated | Send-menu device projection, disabled targets and selected-device dispatch. |

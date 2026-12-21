@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
@@ -23,32 +23,12 @@ type qpEntry struct {
 	sourceAppName                      string
 	sourceAppIcon                      ui.ImageSource
 	linkFavicon                        ui.ImageSource
-	colorSwatch                        *s.Color
+	colorSwatch                        *style.Color
 	smartBadge                         string
 	previewError                       string
 	tags                               []string
 	favorite, lost, monospaceTitle     bool
 }
-type qpFilter struct {
-	dimension, value, label, matched string
-	start, end                       int
-	replace                          bool
-}
-type qpSuggestionKey struct {
-	query, kind, language string
-	start, end            int
-	favoriteOnly          bool
-	sourcesRevision       uint64
-	live                  *quickLive
-}
-
-type qpSuggestionCache struct {
-	key     qpSuggestionKey
-	chips   []qpFilter
-	options []qpFilter
-	version uint64
-}
-
 type qpAction struct {
 	id, label, shortcut string
 	enabled             bool
@@ -85,8 +65,7 @@ type quickPanelState struct {
 	imageID     string
 	imagePan    ui.Point
 
-	theme, query, kind   string
-	favoriteOnly         bool
+	theme                string
 	multiMode            bool
 	listBrowsing         bool
 	composing            bool
@@ -97,45 +76,41 @@ type quickPanelState struct {
 	multiEntries         map[string]qpEntry
 	mergeSepID           string
 
-	mergeBusy                                      bool
-	mergeSince                                     time.Time
-	mergeGen                                       uint64
-	mergeCancel                                    context.CancelFunc
-	mergeReqKey, mergeReqID, mergeCommittedID      string
-	mergeReqUnconfirmed                            bool
-	queryStart, queryEnd                           int
-	entries, rows                                  []qpEntry
-	chips                                          []qpFilter
-	selected, hovered, gridTop                     int
-	visible, keyboard, suggestOpen, suggestFocused bool
-	bottomUp                                       bool
-	suggestBelow                                   bool
-	suggestCursor                                  int
-	menu                                           string
-	cursor                                         int
-	previewID, pendingPreview, lastPreviewID       string
-	expanded                                       bool
-	satelliteScroll                                *ui.ScrollState
-	queryDue, previewDue                           time.Time
-	now                                            time.Time
-	input                                          ui.Element
-	panelMount                                     *qpPanelMount
-	viewRevision                                   *ui.Signal[uint64]
-	queryText                                      *ui.Signal[string]
-	anchor, listViewport, searchInputBounds        ui.Rect
-	pointerX, pointerY                             float32
-	pointerKnown                                   bool
-	onUpdate                                       func()
-	onStartStack                                   func([]string)
-	measureText                                    func(float32, ui.Span) (float32, float32)
-	stableSatellite                                bool
-	satelliteWidth, satelliteHeight                int
-	satelliteAnchor                                mygo.Rectangle
-	satelliteMeasuredOK                            bool
-	satelliteMeasuredKey                           qpSatelliteSizeKey
-	satelliteMeasuredW, satelliteMeasuredH         int
-	syncSuggestions                                func(mygo.Rectangle, int)
-	suggestionCache                                qpSuggestionCache
+	mergeBusy                                 bool
+	mergeSince                                time.Time
+	mergeGen                                  uint64
+	mergeCancel                               context.CancelFunc
+	mergeReqKey, mergeReqID, mergeCommittedID string
+	mergeReqUnconfirmed                       bool
+	entries, rows                             []qpEntry
+	selected, hovered, gridTop                int
+	visible, keyboard, suggestFocused         bool
+	bottomUp                                  bool
+	suggestBelow                              bool
+	menu                                      string
+	cursor                                    int
+	previewID, pendingPreview, lastPreviewID  string
+	expanded                                  bool
+	satelliteScroll                           *ui.ScrollState
+	queryDue, previewDue                      time.Time
+	now                                       time.Time
+	input                                     ui.Element
+	panelMount                                *qpPanelMount
+	viewRevision                              *ui.Signal[uint64]
+	queryText                                 *ui.Signal[string]
+	anchor, listViewport, searchInputBounds   ui.Rect
+	pointerX, pointerY                        float32
+	pointerKnown                              bool
+	onUpdate                                  func()
+	onStartStack                              func([]string)
+	measureText                               func(float32, ui.Span) (float32, float32)
+	stableSatellite                           bool
+	satelliteWidth, satelliteHeight           int
+	satelliteAnchor                           mygo.Rectangle
+	satelliteMeasuredOK                       bool
+	satelliteMeasuredKey                      qpSatelliteSizeKey
+	satelliteMeasuredW, satelliteMeasuredH    int
+	syncSuggestions                           func(mygo.Rectangle, int)
 }
 
 func (p *quickPanelState) update() {
@@ -153,51 +128,21 @@ func (p *quickPanelState) advanceRevision() {
 	p.viewRevision.Update(func(revision uint64) uint64 { return revision + 1 })
 }
 
+func (p *quickPanelState) search() *historySearchState { return &p.live.d.search }
+
+func (p *quickPanelState) showsImageGrid() bool {
+	types := p.search().types
+	return len(types) == 1 && types[0] == "image"
+}
+
 func (p *quickPanelState) hasActiveFilter() bool {
-	return p.query != "" || p.kind != "" || len(p.chips) > 0 || p.favoriteOnly
-}
-
-func (p *quickPanelState) activePrefixWord() (searchWord, bool) {
-	words := searchWords(p.query)
-	if len(words) == 0 {
-		return searchWord{}, false
-	}
-	if p.queryStart > 0 || p.queryEnd > 0 {
-		for _, w := range words {
-			if w.dimension != "" && w.start <= p.queryStart && w.end >= p.queryEnd {
-				return w, true
-			}
-		}
-	}
-	for i := len(words) - 1; i >= 0; i-- {
-		if words[i].dimension != "" && !words[i].committed {
-			return words[i], true
-		}
-	}
-	return searchWord{}, false
-}
-
-func (p *quickPanelState) literalQuery() string {
-	if p.suggestOpen {
-		if w, ok := p.activePrefixWord(); ok && (w.partial == "" || len(p.suggestions()) > 0) {
-			r := []rune(p.query)
-			return strings.TrimSpace(string(r[:w.start]) + string(r[w.end:]))
-		}
-	}
-	return strings.TrimSpace(p.query)
+	s := p.search()
+	return s.buffer != "" || p.live.d.activeFilterCount() != 0
 }
 
 func (p *quickPanelState) queryChanged() {
 	p.listBrowsing = false
-	p.suggestOpen = true
-	if opts := p.suggestions(); len(opts) > 0 {
-		p.suggestFocused = true
-		p.suggestCursor = 0
-	} else {
-		p.suggestOpen = false
-		p.suggestFocused = false
-		p.suggestCursor = 0
-	}
+	p.suggestFocused = p.search().open
 	p.hovered = -1
 	p.keyboard = true
 	p.menu = ""
@@ -293,7 +238,7 @@ func (p *quickPanelState) bindPanel(win *mygo.Window) {
 	p.panelMount = m
 	p.panelRevision()
 	if p.queryText == nil {
-		p.queryText = ui.NewSignal(p.query)
+		p.queryText = ui.NewSignal(p.search().buffer)
 	}
 	if p.now.IsZero() {
 		p.now = p.panelNow()
@@ -421,7 +366,8 @@ func (p *quickPanelState) tickPanel(m *qpPanelMount) {
 		}
 	}
 	p.refreshPanelDeadline()
-	p.queryText.Set(p.query)
+	s := p.search()
+	p.queryText.Set(s.buffer)
 	p.advanceRevision()
 	p.recordPanelFrame(m.window)
 }
@@ -436,24 +382,45 @@ func (p *quickPanelState) recordPanelFrame(win *mygo.Window) {
 	} else if p.nativeFocused != nil {
 		focused = p.nativeFocused()
 	}
-	p.telemetry.onFrame(focused, strings.TrimSpace(p.query) != "", p.favoriteOnly || p.kind != "" || len(p.chips) > 0)
+	p.telemetry.onFrame(focused, strings.TrimSpace(p.search().buffer) != "", p.live.d.activeFilterCount() > 0)
 }
 
-func (p *quickPanelState) normalizeFilters() {
-	order := map[string]int{"type": 0, "tag": 1, "source": 2, "time": 3, "extension": 4}
-	slices.SortStableFunc(p.chips, func(a, b qpFilter) int { return order[a.dimension] - order[b.dimension] })
-	count, at := 0, -1
-	for i, f := range p.chips {
-		if f.dimension == "type" {
-			count++
-			at = i
+// A single type has its own compact control. Multiple types are displayed
+// as individually removable chips, ahead of tags and sources.
+func (p *quickPanelState) filterChips() []searchCandidate {
+	s := p.search()
+	var chips []searchCandidate
+	add := func(dim, value string) {
+		if value != "" {
+			chips = append(chips, searchCandidate{dimension: dim, value: value})
 		}
 	}
-	if count == 1 && p.kind == "" {
-		p.kind = p.chips[at].value
-		p.chips = slices.Delete(p.chips, at, at+1)
+	if len(s.types) > 1 {
+		for _, value := range s.types {
+			add("type", value)
+		}
 	}
+	for _, value := range s.tags {
+		add("tag", value)
+	}
+	for _, value := range s.sources {
+		add("source", value)
+	}
+	add("time", s.timeRange)
+	add("extension", s.extension)
+	return chips
 }
+
+func (p *quickPanelState) removeFilter(f searchCandidate) {
+	value := f.value
+	if f.dimension == "time" || f.dimension == "extension" {
+		value = ""
+	}
+	p.live.d.setSearchCondition(f.dimension, value)
+	p.search().open = false
+	p.queryChanged()
+}
+
 func (p *quickPanelState) applySearch() {
 	p.rows = nil
 	p.entries = nil
@@ -471,7 +438,6 @@ func (p *quickPanelState) applySearch() {
 	p.keyboard = true
 	p.anchor = ui.Rect{}
 	p.update()
-	p.normalizeFilters()
 	l := p.live.d.live
 	l.invalidateSearch()
 	// The canceled request may still hold the search slot. Keep the query
@@ -545,293 +511,62 @@ func (p *quickPanelState) selectRow(at int) {
 	p.schedulePreview()
 	p.update()
 }
-func (p *quickPanelState) suggestions() []qpFilter {
-	cache := &p.suggestionCache
-	if !p.suggestOpen || p.query == "" {
-		if cache.key.query != "" {
-			*cache = qpSuggestionCache{version: cache.version}
-		}
+func (p *quickPanelState) suggestions() []searchCandidate {
+	s := p.search()
+	if !s.open {
 		return nil
 	}
-	key := qpSuggestionKey{
-		query: p.query, kind: p.kind, language: p.live.d.currentLanguage(),
-		start: p.queryStart, end: p.queryEnd, favoriteOnly: p.favoriteOnly, live: p.live,
-	}
-
-	key.sourcesRevision = p.live.d.live.suggestionSourcesRevision
-
-	if key == cache.key && slices.Equal(p.chips, cache.chips) {
-		return cache.options
-	}
-	cache.key = key
-	cache.chips = append(cache.chips[:0], p.chips...)
-	cache.options = p.buildSuggestions()
-	cache.version++
-	return cache.options
+	return s.options
 }
 
-type qpCandidate struct {
-	filter       qpFilter
-	matchDim     string
-	matchValue   string
-	displayLabel string
-	rawLabel     string
+func (p *quickPanelState) accept(f searchCandidate) {
+	s := p.search()
+	if at := slices.Index(s.options, f); at >= 0 {
+		s.apply(p.live.d, at)
+		p.queryChanged()
+	}
 }
 
-func (p *quickPanelState) buildSuggestions() []qpFilter {
-	w, ok := p.activePrefixWord()
-	if !ok {
-		return nil
-	}
-	var pool []qpCandidate
-	switch w.dimension {
-	case "type":
-		for _, item := range [][2]string{{"text", "文本"}, {"richtext", "富文本"}, {"image", "图片"}, {"file", "文件"}, {"folder", "文件夹"}} {
-			pool = append(pool, qpCandidate{
-				filter:       qpFilter{dimension: "type", value: item[1], label: "/" + item[1]},
-				matchDim:     "type",
-				matchValue:   item[0],
-				displayLabel: p.tr(item[1]),
-				rawLabel:     item[1],
-			})
-		}
-	case "tag":
-		pool = p.tagSuggestionCandidates()
-	case "source":
-		pool = p.sourceSuggestionCandidates()
-	case "time":
-		for _, item := range [][2]string{
-			{"today", "今天"},
-			{"yesterday", "昨天"},
-			{"day_before_yesterday", "前天"},
-			{"last_7d", "最近 7 天"},
-			{"last_30d", "最近 30 天"},
-			{"this_week", "本周"},
-			{"last_week", "上周"},
-			{"this_month", "本月"},
-			{"last_month", "上月"},
-		} {
-			pool = append(pool, qpCandidate{
-				filter:       qpFilter{dimension: "time", value: item[1], label: item[1], replace: true},
-				matchDim:     "time",
-				matchValue:   item[0],
-				displayLabel: p.tr(item[1]),
-				rawLabel:     item[1],
-			})
-		}
-	case "extension":
-		pool = p.extensionSuggestionCandidates()
-	}
-
-	type rankedFilter struct {
-		f    qpFilter
-		rank int
-	}
-	var ranked []rankedFilter
-	for _, cand := range pool {
-		f := cand.filter
-		accepted := (f.dimension == "type" && p.kind == f.value) || (f.dimension == "favorite" && p.favoriteOnly)
-		for _, old := range p.chips {
-			if old.dimension == f.dimension && old.value == f.value {
-				accepted = true
-			}
-		}
-		if accepted {
-			continue
-		}
-		rank, ok := matchSearchCandidate(cand.matchDim, cand.matchValue, cand.displayLabel, cand.rawLabel, w.partial)
-		if !ok {
-			continue
-		}
-		if w.dimension == "tag" && strings.TrimSpace(w.partial) == "" && f.dimension == "favorite" {
-			rank = -1
-		}
-		f.matched = w.raw
-		f.start = w.start
-		f.end = w.end
-		ranked = append(ranked, rankedFilter{f: f, rank: rank})
-	}
-	slices.SortStableFunc(ranked, func(a, b rankedFilter) int { return a.rank - b.rank })
-	result := make([]qpFilter, len(ranked))
-	for i, r := range ranked {
-		result[i] = r.f
-	}
-	return result
-}
-
-func (p *quickPanelState) tagSuggestionCandidates() []qpCandidate {
-	var pool []qpCandidate
-	if !p.favoriteOnly {
-		pool = append(pool, qpCandidate{
-			filter:       qpFilter{dimension: "favorite", value: plugin.TagFavorite, label: "★ " + p.tr("已收藏")},
-			matchDim:     "favorite",
-			matchValue:   plugin.TagFavorite,
-			displayLabel: p.tr("已收藏"),
-			rawLabel:     "已收藏",
-		})
-	}
-
-	seen := map[string]bool{}
-	addTag := func(id string) {
-		if id == "" || id == plugin.TagFavorite || seen[id] {
-			return
-		}
-		seen[id] = true
-		lbl := p.live.d.tagLabel(id)
-		raw := lbl
-		if t := p.live.d.tagByID(id); t != nil {
-			raw = t.name
-		}
-		pool = append(pool, qpCandidate{
-			filter:       qpFilter{dimension: "tag", value: id, label: "#" + lbl},
-			matchDim:     "tag",
-			matchValue:   id,
-			displayLabel: lbl,
-			rawLabel:     raw,
-		})
-	}
-	for _, v := range p.live.d.live.catalogue["tag"] {
-		addTag(v.Value)
-	}
-	for _, t := range p.live.d.tags {
-		addTag(t.id)
-	}
-	return pool
-}
-
-func (p *quickPanelState) sourceSuggestionCandidates() []qpCandidate {
-	var pool []qpCandidate
-
-	seen := map[string]bool{}
-	for _, v := range p.live.d.live.catalogue["source"] {
-		if v.Value == "" || seen[v.Value] {
-			continue
-		}
-		seen[v.Value] = true
-		raw := v.Label
-		if raw == "" {
-			raw = p.live.d.sourceName(v.Value)
-		}
-		lbl := p.live.d.historyOriginLabel(v.Value, raw)
-		pool = append(pool, qpCandidate{
-			filter:       qpFilter{dimension: "source", value: v.Value, label: "@" + lbl},
-			matchDim:     "source",
-			matchValue:   v.Value,
-			displayLabel: lbl,
-			rawLabel:     raw,
-		})
-	}
-	for _, dev := range p.live.d.devices {
-		if dev.id == "" || seen[dev.id] {
-			continue
-		}
-		seen[dev.id] = true
-		lbl := p.live.d.sourceName(dev.id)
-		pool = append(pool, qpCandidate{
-			filter:       qpFilter{dimension: "source", value: dev.id, label: "@" + lbl},
-			matchDim:     "source",
-			matchValue:   dev.id,
-			displayLabel: lbl,
-			rawLabel:     lbl,
-		})
-	}
-	return pool
-}
-
-func (p *quickPanelState) extensionSuggestionCandidates() []qpCandidate {
-	var pool []qpCandidate
-
-	for _, v := range p.live.d.live.catalogue["extension"] {
-		if v.Value == "" {
-			continue
-		}
-		pool = append(pool, qpCandidate{
-			filter:       qpFilter{dimension: "extension", value: v.Value, label: "." + v.Value, replace: true},
-			matchDim:     "extension",
-			matchValue:   v.Value,
-			displayLabel: "." + v.Value,
-			rawLabel:     v.Value,
-		})
-	}
-	return pool
-}
-func (p *quickPanelState) accept(f qpFilter) {
-	if f.dimension == "favorite" {
-		p.favoriteOnly = true
-	} else {
-		if f.replace {
-			p.chips = slices.DeleteFunc(p.chips, func(old qpFilter) bool { return old.dimension == f.dimension })
-			if f.dimension == "type" {
-				p.kind = ""
-			}
-		}
-
-		if f.dimension == "type" && p.kind == "" && !slices.ContainsFunc(p.chips, func(old qpFilter) bool { return old.dimension == "type" }) {
-			p.kind = f.value
-		} else {
-			if f.dimension == "type" && p.kind != "" {
-				p.chips = append(p.chips, qpFilter{dimension: "type", value: p.kind, label: "/" + p.kind})
-				p.kind = ""
-			}
-			if f.dimension == "time" || f.dimension == "extension" {
-				p.chips = slices.DeleteFunc(p.chips, func(old qpFilter) bool { return old.dimension == f.dimension })
-			}
-			p.chips = append(p.chips, f)
-		}
-	}
-	runes := []rune(p.query)
-	if f.end > f.start && f.end <= len(runes) {
-		p.query = strings.TrimSpace(string(runes[:f.start]) + string(runes[f.end:]))
-		p.queryStart = len([]rune(p.query))
-		p.queryEnd = p.queryStart
-	} else if at := strings.LastIndex(p.query, f.matched); at >= 0 {
-		p.query = strings.TrimSpace(p.query[:at] + p.query[at+len(f.matched):])
-		p.queryStart = len([]rune(p.query))
-		p.queryEnd = p.queryStart
-	}
-	p.queryChanged()
-	p.suggestOpen = false
-	p.suggestFocused = false
-}
 func (p *quickPanelState) clear() {
-	p.query = ""
-	p.queryStart, p.queryEnd = 0, 0
-	p.kind = ""
-	p.favoriteOnly = false
-	p.chips = nil
+	p.search().clear(p.live.d)
 	p.menu = ""
 	p.queryChanged()
-	p.suggestOpen = false
-	p.suggestFocused = false
 }
+
 func (p *quickPanelState) tab(reverse bool) {
 	options := p.suggestions()
 	if len(options) > 0 {
 		if reverse {
 			p.suggestFocused = true
-			p.suggestCursor = (p.suggestCursor - 1 + len(options)) % len(options)
+			p.search().highlight = (p.search().highlight - 1 + len(options)) % len(options)
 			p.update()
 			return
 		}
 		at := 0
 		if p.suggestFocused {
-			at = min(p.suggestCursor, len(options)-1)
+			at = min(p.search().highlight, len(options)-1)
 		}
 		p.accept(options[at])
 		return
 	}
-	types := []string{"", "文本", "富文本", "图片", "文件", "文件夹"}
-	at := slices.Index(types, p.kind)
+	s := p.search()
+	next := 0
+	if len(s.types) == 1 {
+		next = 1 + slices.IndexFunc(searchTypes, func(kind [2]string) bool { return kind[0] == s.types[0] })
+	}
 	step := 1
 	if reverse {
 		step = -1
 	}
-	p.chips = slices.DeleteFunc(p.chips, func(f qpFilter) bool { return f.dimension == "type" })
-	p.kind = types[(at+step+len(types))%len(types)]
+	next = (next + step + len(searchTypes) + 1) % (len(searchTypes) + 1)
+	s.types = nil
+	if next != 0 {
+		s.types = []string{searchTypes[next-1][0]}
+	}
+	s.open = false
 	p.queryChanged()
-	p.suggestOpen = false
-	p.suggestFocused = false
 }
+
 func (p *quickPanelState) restore(paste, plain, keep bool) {
 	if p.live.d.live.busy {
 		return
@@ -993,7 +728,7 @@ func (p *quickPanelState) navigate(down bool) {
 		if p.suggestBelow != down {
 			step = -1
 		}
-		p.suggestCursor = (p.suggestCursor + step + len(options)) % len(options)
+		p.search().highlight = (p.search().highlight + step + len(options)) % len(options)
 		p.update()
 		return
 	}
@@ -1020,7 +755,7 @@ func (p *quickPanelState) navigate(down bool) {
 // moves back toward index 0.
 func (p *quickPanelState) verticalListStep(down bool, listMag, gridMag int) int {
 	step := listMag
-	if p.kind == "图片" {
+	if p.showsImageGrid() {
 		step = gridMag
 	}
 	if down == p.bottomUp {
@@ -1103,7 +838,9 @@ func (p *quickPanelState) escape() {
 		p.menu = ""
 		p.schedulePreview()
 	case len(p.suggestions()) > 0:
-		p.suggestOpen = false
+		p.search().dismissed = true
+		p.search().open = false
+		p.search().refresh(p.live.d)
 		p.suggestFocused = false
 	case p.hasActiveFilter():
 		p.clear()
@@ -1123,26 +860,16 @@ func (p *quickPanelState) escape() {
 	p.update()
 }
 
-// Relax each dimension independently. Show only proposals with matches.
-type qpRelaxation struct {
-	dimension, label string
-	count            int
+func (p *quickPanelState) relaxations() []historyRelaxation {
+	if !p.queryDue.IsZero() || len(p.rows) > 0 {
+		return nil
+	}
+	return p.live.d.activeRelaxations()
 }
 
-func (p *quickPanelState) relaxations() []qpRelaxation {
-	return p.liveRelaxations()
-}
 func (p *quickPanelState) relax(dim string) {
-	if dim == "favorite" {
-		p.favoriteOnly = false
-	}
-	if dim == "type" {
-		p.kind = ""
-	}
-	p.chips = slices.DeleteFunc(p.chips, func(f qpFilter) bool { return f.dimension == dim })
+	p.live.d.relaxSearch(dim)
 	p.queryChanged()
-	p.suggestOpen = false
-	p.suggestFocused = false
 }
 
 func (p *quickPanelState) host(action string) {
@@ -1157,24 +884,22 @@ func (p *quickPanelState) host(action string) {
 }
 
 func (p *quickPanelState) toggleFavoriteFilter() {
-	p.favoriteOnly = !p.favoriteOnly
+	p.live.d.setSearchCondition("favorite", plugin.TagFavorite)
 	p.menu = ""
-	p.suggestOpen, p.suggestFocused = false, false
+	p.search().open, p.suggestFocused = false, false
 	p.queryDue = time.Time{}
 	p.applySearch()
 	p.update()
 }
 
 func (p *quickPanelState) setFavoriteFilter(enabled bool) {
-	p.chips = slices.DeleteFunc(p.chips, func(f qpFilter) bool { return f.dimension == "tag" && f.value == plugin.TagFavorite })
-	p.favoriteOnly = enabled
 	if enabled {
-		p.query, p.kind, p.menu = "", "", ""
-		p.queryStart, p.queryEnd = 0, 0
-		p.chips = nil
+		p.search().clear(p.live.d)
+		p.menu = ""
 		p.queryDue = time.Time{}
-		p.suggestOpen, p.suggestFocused = false, false
+		p.suggestFocused = false
 	}
+	p.search().favorite = enabled
 }
 
 func (p *quickPanelState) currentHistorySort() engineapi.HistorySearchSort {

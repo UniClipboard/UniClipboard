@@ -63,9 +63,10 @@ Searchable fields:
 Search rules:
 
 - Case-insensitive **substring matching**, including single- and two-character CJK matches.
-- In the main window, multiple terms must all appear in the same item; the Quick Panel treats the entire input as a single phrase.
-- `%`, `_`, quotes, and punctuation match literally; there are no wildcards or boolean operators.
-- No pinyin, OCR, accent folding, or web fetching is performed.
+- In either window, enter `Hi 你好` to find entries containing both terms in any order.
+- Enter `"Hi 你好"` to find the contiguous phrase, including the space.
+- `%`, `_`, `and` and `or` match literally. Entering `Hi and 你好` requires the term `and` too.
+- Text search skips pinyin matching, OCR, accent folding and web fetching. Filter suggestions support pinyin.
 
 You can filter by type (text, rich text, image, file, folder), tag, source (local, a specific device, external, migrated), file extension, and time range. See [Search Syntax](../reference/search-syntax) for the exact input syntax.
 
@@ -77,7 +78,7 @@ The CLI does not currently have a full-text search command; `unic history list` 
 
 ## Favorites
 
-You can mark items as favorites in History or the Quick Panel. Favorites use the reserved `favorite` tag, appear together under **Favorites** in the sidebar, and can be searched with `#favorite` in the main window. Favoriting does not change sort order and **does not** prevent automatic cleanup by default; to keep favorites long-term, add `favorite` to the cleanup exclusion tags (see below).
+You can mark items as favorites in History or the Quick Panel. Favorites use the reserved `favorite` tag, appear together under **Favorites** in the sidebar, and can be found with `#favorite` in either window. Favoriting does not change sort order and **does not** prevent automatic cleanup by default; to keep favorites long-term, add `favorite` to the cleanup exclusion tags (see below).
 
 ## Auto-cleanup
 

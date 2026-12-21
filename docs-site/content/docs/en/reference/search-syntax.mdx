@@ -7,11 +7,19 @@ Search runs against local history using an index maintained by the service; noth
 
 ## Keywords
 
-- Separate multiple keywords with spaces; **all keywords must appear in the same history entry**.
-- Matching is case-insensitive substring matching, including short CJK queries.
-- Wrap phrases containing spaces in quotes: `"meeting notes"`. Use `\` to escape a single character.
-- `%`, `_`, quotes, punctuation, and words like `AND`/`OR` are matched literally—not as wildcards or operators.
-- No accent folding, Unicode normalization, or pinyin matching is performed.
+The main window and Quick Panel use the same rules. Separate keywords with spaces. **Every keyword must appear in the same history entry**, in any order.
+
+| Input | Matches |
+|---|---|
+| `Hi 你好` | Entries containing both `Hi` and `你好`, including `你好，Hi` and `Hi ... 你好`. |
+| `"Hi 你好"` | The contiguous phrase `Hi 你好`, including the space. |
+| `Hi and 你好` | Entries containing all three terms, including the literal substring `and`. |
+
+Use a backslash to escape a space. `Hi\ 你好` matches the same phrase as `"Hi 你好"`.
+
+- Search matches substrings regardless of case. Even a single Chinese character can match.
+- `%`, `_`, `AND` and `OR` match literally.
+- Text search preserves accents and Unicode forms. Filter suggestions support pinyin.
 
 What is searched:
 
@@ -24,7 +32,7 @@ What is searched:
 
 ## Filter Prefixes
 
-Typing any of the following prefixes in the search box opens a suggestion list; selecting an item turns it into a filter chip:
+Enter a prefix from the table. If there are matches, the search box shows suggestions. Select one to add a filter.
 
 | Prefix | Dimension | Example |
 |---|---|---|
@@ -39,13 +47,12 @@ Rules:
 - Different dimensions are combined with AND.
 - In both the main window and the Quick Panel, an entry must have **all** selected tags to match.
 - Time ranges use the local calendar, with weeks starting on Monday.
-- In the main window, an unquoted `#favorite` filters results to favorites. In the Quick Panel, select the Favorites suggestion or use the Favorites toggle. The favorites filter combines with other active filters in both views.
+- Enter `#favorite` in either window to limit results to favorites. Quick Panel also has a Favorites toggle.
+- The main window accepts one type and one source at a time. In Quick Panel, you can choose several types and sources. An entry can match any selected type and any selected source.
 
-You can also select these filters from the filter menu next to the search box, which shows the match count for each option.
+Use the arrow keys to highlight a suggestion. Press `Enter` or `Tab` to accept it. You can also type an exact filter followed by a space, as in `/text Hi 你好`. To search for the literal text `/text`, enter `"/text"`.
 
-## Quick Panel
-
-The Quick Panel treats the entire input as a single literal phrase without splitting keywords.
+When counts are available, the main window’s filter menu shows how many entries would match after you apply or remove a filter.
 
 ## Limits
 

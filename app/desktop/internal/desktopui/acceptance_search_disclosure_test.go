@@ -59,8 +59,8 @@ func scenarioSearchDisclosure(t *testing.T) {
 	}
 	tt.Type("HTTP 服务示例")
 	settleFixtureHistory(t, tt, d)
-	if d.query != "HTTP 服务示例" || len(d.filtered()) != 1 {
-		t.Errorf("search input/results: %q %d", d.query, len(d.filtered()))
+	if d.search.query != "HTTP 服务示例" || len(d.filtered()) != 1 {
+		t.Errorf("search input/results: %q %d", d.search.query, len(d.filtered()))
 	}
 	if d.search.open {
 		t.Error("plain text search must not open legacy suggestion panel")
@@ -76,15 +76,15 @@ func scenarioSearchDisclosure(t *testing.T) {
 		t.Fatal(err)
 	}
 	settleFixtureHistory(t, tt, d)
-	if d.query != "" || len(d.filtered()) != 22 {
+	if d.search.query != "" || len(d.filtered()) != 22 {
 		t.Error("clear did not restore all results")
 	}
 	tt.Type("HTTP 服务示例")
-	if d.query != "HTTP 服务示例" {
+	if d.search.query != "HTTP 服务示例" {
 		t.Error("clear did not retain input focus")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if d.query != "" {
+	if d.search.query != "" {
 		t.Error("Escape on plain text query without popup did not clear the query")
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -103,8 +103,8 @@ func scenarioSearchDisclosure(t *testing.T) {
 		t.Fatal("filter chip button 文本 missing in popover")
 	}
 	tt.ClickAt(ui.Point{X: chip.Bounds.X + chip.Bounds.W/2, Y: chip.Bounds.Y + chip.Bounds.H/2})
-	if d.kind != "文本" {
-		t.Errorf("filter chip did not apply kind=文本, got %q", d.kind)
+	if d.search.kindLabel() != "文本" {
+		t.Errorf("filter chip did not apply kind=文本, got %q", d.search.kindLabel())
 	}
 	// Cmd+F closes the filter popover and focuses the input.
 	tt.Key(ui.Cmd, ui.KeyF)
@@ -123,8 +123,8 @@ func scenarioSearchDisclosure(t *testing.T) {
 		if err := tt.Click("搜索历史"); err != nil {
 			t.Fatal(err)
 		}
-		if active, _ := tt.TextInputActive(); !active || d.query != "" {
-			t.Fatalf("expected a focused empty search input: active=%v query=%q", active, d.query)
+		if active, _ := tt.TextInputActive(); !active || d.search.query != "" {
+			t.Fatalf("expected a focused empty search input: active=%v query=%q", active, d.search.query)
 		}
 		tt.Key(0, ui.KeyEscape)
 		if active, _ := tt.TextInputActive(); active {
@@ -134,8 +134,8 @@ func scenarioSearchDisclosure(t *testing.T) {
 			t.Fatal("exiting search hid the wide toolbar's input")
 		}
 		tt.Type("ignored")
-		if d.query != "" {
-			t.Fatalf("typing after Escape changed the query: %q", d.query)
+		if d.search.query != "" {
+			t.Fatalf("typing after Escape changed the query: %q", d.search.query)
 		}
 		tt.Key(ui.Cmd, ui.KeyF)
 		if active, _ := tt.TextInputActive(); !active {
@@ -158,7 +158,7 @@ func scenarioSearchDisclosureReducedMotion(t *testing.T) {
 	tt.Type("HTTP")
 	tt.Key(0, ui.KeyEscape)
 	tt.Key(0, ui.KeyEscape)
-	if d.query != "" {
-		t.Fatalf("Reduce Motion Escape did not clear query: %q", d.query)
+	if d.search.query != "" {
+		t.Fatalf("Reduce Motion Escape did not clear query: %q", d.search.query)
 	}
 }

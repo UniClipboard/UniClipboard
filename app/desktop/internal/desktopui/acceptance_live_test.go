@@ -205,18 +205,18 @@ func scenarioDesktopLiveData(t *testing.T) {
 	idle("selected text history")
 	verifySource()
 	checks = append(checks, "application name, identifier and cached PNG bind through production service and survive detail loading/background refresh")
-	d.query = "no-idle-match"
+	d.search.query = "no-idle-match"
 	d.live.poll(d)
 	if !d.live.loading || !d.live.foregroundLoading {
 		t.Fatal("changed query must expose foreground loading")
 	}
-	d.query = "Desktop"
+	d.search.query = "Desktop"
 	d.live.poll(d)
 	if !d.live.foregroundLoading {
 		t.Fatal("replacement query lost foreground loading")
 	}
 	spin("replacement query", func() bool { return !d.live.loading && len(d.entries) == 1 && !d.live.foregroundLoading })
-	d.query = ""
+	d.search.query = ""
 	spin("clear idle query", func() bool { return !d.live.loading && len(d.entries) == 1 })
 	d.selectEntry(id)
 	spin("restore selected text", func() bool {
@@ -528,9 +528,9 @@ func scenarioDesktopLiveData(t *testing.T) {
 	spin("multi-file cleanup", func() bool { _, ok := d.live.items[multiID]; return !ok })
 	checks = append(checks, "single PNG/JPEG files decode real pixels and survive reconciliation; restore preserves exact file bytes; corrupt/non-image/oversized/multiple files retain file lists")
 	checks = append(checks, "unchanged PNG/JPEG preview probes do not reload history after restore updates recent use")
-	d.kind = "图片"
+	d.search.types = []string{"image"}
 	spin("server filter", func() bool { return !d.live.loading && len(d.entries) == 1 && d.entries[0].id == imageID })
-	d.kind = ""
+	d.search.types = nil
 	spin("clear filter", func() bool { return !d.live.loading && len(d.entries) == 3 })
 	checks = append(checks, "type filters query complete server history")
 
@@ -740,7 +740,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	defer func() {
 		if t.Failed() {
 			_, statusErr := client.Status(ctx)
-			t.Logf("reconnect state: connected=%v loading=%v rows=%d query=%q readError=%q statusError=%v", d.live.connected, d.live.loading, len(d.entries), d.query, d.live.readError, statusErr)
+			t.Logf("reconnect state: connected=%v loading=%v rows=%d query=%q readError=%q statusError=%v", d.live.connected, d.live.loading, len(d.entries), d.search.query, d.live.readError, statusErr)
 		}
 	}()
 	spin("service reconnect", func() bool {

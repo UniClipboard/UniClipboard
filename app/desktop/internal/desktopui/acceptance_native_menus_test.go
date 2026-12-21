@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -43,10 +44,10 @@ func scenarioBoardUIMenus(t *testing.T) {
 			value           func(*viewState) string
 			want            string
 		}{
-			{"内容类型", "文本", func(d *viewState) string { return d.kind }, "文本"},
-			{"来源设备", "Linux 工作站", func(d *viewState) string { return d.source }, "linux"},
-			{"标签筛选", "设计", func(d *viewState) string { return d.tag }, "设计"},
-			{"时间范围", "今天", func(d *viewState) string { return d.timeRange }, "today"},
+			{"内容类型", "文本", func(d *viewState) string { return d.search.kindLabel() }, "文本"},
+			{"来源设备", "Linux 工作站", func(d *viewState) string { return d.search.sourceID() }, "linux"},
+			{"标签筛选", "设计", func(d *viewState) string { return strings.Join(d.search.tags, ",") }, "设计"},
+			{"时间范围", "今天", func(d *viewState) string { return d.search.timeRange }, "today"},
 			{"更多动作", "管理标签", func(d *viewState) string {
 				if d.tagsOpen {
 					return "open"

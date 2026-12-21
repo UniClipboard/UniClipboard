@@ -17,7 +17,7 @@ func TestHistorySourceLabelsUseCurrentLanguage(t *testing.T) {
 		},
 	}}
 	p := &quickPanelState{live: &quickLive{d: d}}
-	var oldFilter qpFilter
+	var oldFilter searchCandidate
 	for _, locale := range []struct {
 		id, local, migration string
 	}{
@@ -50,22 +50,25 @@ func TestHistorySourceLabelsUseCurrentLanguage(t *testing.T) {
 				}
 			}
 			seen := make(map[string]bool)
-			for _, candidate := range p.sourceSuggestionCandidates() {
-				id := candidate.filter.value
+			d.search.buffer = "@"
+			d.search.initialized = true
+			d.search.change(d, 1, 1)
+			for _, candidate := range p.suggestions() {
+				id := candidate.value
 				label, ok := want[id]
 				if !ok {
 					t.Errorf("unexpected source filter ID %q", id)
 					continue
 				}
 				seen[id] = true
-				if candidate.displayLabel != label || candidate.matchValue != id || p.filterLabel(candidate.filter) != "@"+label {
+				if d.searchCandidateLabel(candidate) != label || p.filterLabel(candidate) != "@"+label {
 					t.Errorf("Quick Panel source %s shows %+v, want %q and original ID", id, candidate, label)
 				}
-				if id == "local" && candidate.rawLabel != "本机" {
-					t.Errorf("raw search alias = %q, want original catalogue label", candidate.rawLabel)
+				if id == "local" && candidate.label != "本机" {
+					t.Errorf("raw search alias = %q, want original catalogue label", candidate.label)
 				}
 				if locale.id == "en" && id == "migration" {
-					oldFilter = candidate.filter
+					oldFilter = candidate
 				}
 			}
 			if len(seen) != len(want) {

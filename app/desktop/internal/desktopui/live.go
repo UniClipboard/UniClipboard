@@ -243,13 +243,12 @@ type liveState struct {
 	lastHistoryPaint                           time.Time
 	loadGeneration                             uint64
 	catalogueKey, countKey, sidebarCountKey    string
-	catalogueBaseSerial                        uint64
 	catalogueBase                              map[string][]engineapi.HistorySearchCandidate
 	catalogueComplete                          map[string]bool
 	catalogue                                  map[string][]engineapi.HistorySearchCandidate
-	suggestionSourcesRevision                  uint64
-	counts                                     map[string]uint64
-	sidebarCounts                              map[string]uint64
+
+	counts        map[string]uint64
+	sidebarCounts map[string]uint64
 
 	ctx                                          context.Context
 	cancel                                       context.CancelFunc
@@ -418,8 +417,12 @@ drained:
 		l.nextRefresh = time.Time{}
 	}
 	l.loadOperations(d)
-	l.loadCatalogue(d)
-	l.loadSidebarCounts(d)
+	if l.loaded {
+		l.loadCatalogue(d)
+	}
+	if !d.isQuickPanel {
+		l.loadSidebarCounts(d)
+	}
 	key := d.liveQueryKey()
 	if l.loading && key != l.key {
 		l.invalidateSearch()
@@ -445,61 +448,12 @@ drained:
 }
 func (d *viewState) liveQueryKey() string { return searchQueryKey(d.historySearchQuery()) }
 
-func (d *viewState) liveQuery() api.HistoryQuery {
-	q := api.HistoryQuery{Limit: 50, Tags: selectedSearchTags(d.tag)}
-	switch d.kind {
-	case "文本":
-		q.Kinds = []string{"text"}
-	case "图片":
-		q.Kinds = []string{"image"}
-	case "文件":
-		q.Kinds = []string{"files"}
-	case "文件夹":
-		q.Kinds = []string{"directory", "directory_reference"}
-	}
-	if d.source == "local" {
-		q.Origins = []string{"local_system", "explicit", "action"}
-	} else if d.source != "all" {
-		q.DeviceID = d.source
-	}
-	now := time.Now()
-	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	switch d.timeRange {
-	case "today":
-		q.FromMs = start.UnixMilli()
-	case "yesterday":
-		q.FromMs = start.AddDate(0, 0, -1).UnixMilli()
-		q.BeforeMs = start.UnixMilli()
-	case "day_before_yesterday":
-		q.FromMs = start.AddDate(0, 0, -2).UnixMilli()
-		q.BeforeMs = start.AddDate(0, 0, -1).UnixMilli()
-	case "last_week":
-		days := (int(start.Weekday()) + 6) % 7
-		end := start.AddDate(0, 0, -days)
-		q.FromMs = end.AddDate(0, 0, -7).UnixMilli()
-		q.BeforeMs = end.UnixMilli()
-	case "last_month":
-		end := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-		q.FromMs = end.AddDate(0, -1, 0).UnixMilli()
-		q.BeforeMs = end.UnixMilli()
-	case "last_7d":
-		q.FromMs = start.AddDate(0, 0, -6).UnixMilli()
-	case "last_30d":
-		q.FromMs = start.AddDate(0, 0, -29).UnixMilli()
-	case "this_week":
-		days := (int(start.Weekday()) + 6) % 7
-		q.FromMs = start.AddDate(0, 0, -days).UnixMilli()
-	case "this_month":
-		q.FromMs = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).UnixMilli()
-	}
-	return q
-}
 func (d *viewState) unsupportedSearch() bool {
-	return d.kind == "代码" || d.kind == "链接"
+	return slices.Contains(d.search.types, "code") || slices.Contains(d.search.types, "link")
 }
 func (d *viewState) followsHistoryHead() bool {
 	first, _ := d.list.VisibleRange()
-	if d.queryOverride != nil || first != 0 || len(d.entries) == 0 || d.entries[0].id != d.selected {
+	if d.isQuickPanel || first != 0 || len(d.entries) == 0 || d.entries[0].id != d.selected {
 		return false
 	}
 	ids := d.list.Selection()
@@ -551,7 +505,7 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 	revision, serviceID := l.historyRevision, l.serviceID
 	invalid := l.historyInvalid
 	selectedRevision := selectedItem.Revision
-	key := d.liveQueryKey()
+	key := searchQueryKey(q.Query)
 	scope := d.liveScopeKey()
 	wasLoaded := l.loaded
 	queryChanged := !l.loaded || key != l.displayedKey
@@ -599,7 +553,7 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 	l.searchCancel = cancel
 	l.key = key
 	l.nextRefresh = time.Now().Add(historyRecoveryInterval)
-	firstPanelPage := d.queryOverride != nil && !wasLoaded && !more && !previous
+	firstPanelPage := d.isQuickPanel && !wasLoaded && !more && !previous
 	started = true
 	go func() {
 		defer func() {
@@ -706,6 +660,9 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 						l.historyInvalid = true
 					}
 					return false
+				}
+				if historyChanged && (expired || invalid || page.HistoryRevision != l.historyRevision || statusID != l.serviceID) {
+					l.invalidateCatalogue()
 				}
 				l.serviceID = statusID
 				l.readError = ""
@@ -904,6 +861,7 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 					benchstartup.Record(benchstartup.HistoryApplied, applied)
 				}
 				l.connected = true
+				previousLanguage := d.currentLanguage()
 				l.config = saved
 				if saved.ApplyError == "" || !saved.Config.Audit.Enabled {
 					d.setAuditEnabled(saved.Config.Audit.Enabled)
@@ -956,8 +914,11 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 				// catalogue. The action dock tracks that identity.
 				if !reflect.DeepEqual(d.devices, devices) {
 					d.devices = devices
+					l.invalidateCatalogue()
 				}
-				l.suggestionSourcesRevision++
+				if previousLanguage != d.currentLanguage() {
+					d.refreshHistoryCompletions()
+				}
 				// Keep the fingerprint tab and checked groups through a background
 				// refresh only while the reviewed request is unchanged.
 				reviews := make(map[string]*fingerprintPanelState, len(d.pending))

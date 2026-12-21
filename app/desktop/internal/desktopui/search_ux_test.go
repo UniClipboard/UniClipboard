@@ -139,8 +139,8 @@ func TestGUISearchFavoritesQuickSwitch(t *testing.T) {
 	if !d.search.favorite {
 		t.Fatal("Enter did not enable favorite search filter")
 	}
-	if slices.Contains(selectedSearchTags(d.tag), plugin.TagFavorite) {
-		t.Fatal("reserved favorite tag leaked into d.tag")
+	if slices.Contains(d.search.tags, plugin.TagFavorite) {
+		t.Fatal("reserved favorite tag leaked into ordinary tags")
 	}
 	settleFixtureHistory(t, tt, d)
 	if len(d.filtered()) != favCount {
@@ -181,7 +181,7 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		p, tt := create()
 		total := len(p.rows)
 		tt.Key(command, ui.KeyF)
-		if !p.favoriteOnly {
+		if !p.search().favorite {
 			t.Fatal("Cmd/Ctrl+F did not toggle favoriteOnly")
 		}
 		waitFixtureQuick(t, p, func() bool { return len(p.rows) > 0 })
@@ -204,18 +204,18 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 			}
 		}
 		// Verify Engine query also uses TagMatch=all and includes favorite.
-		q := p.searchQuery()
+		q := p.live.d.historySearchQuery()
 		if q.TagMatch != "all" || !slices.Contains(q.Tags, plugin.TagFavorite) || !slices.Contains(q.Tags, "工作") {
 			t.Fatalf("unexpected live searchQuery: %+v", q)
 		}
 
 		// Pressing Cmd/Ctrl+F again turns favorites filter off while preserving #工作 chip.
 		tt.Key(command, ui.KeyF)
-		if p.favoriteOnly {
+		if p.search().favorite {
 			t.Fatal("second Cmd/Ctrl+F did not disable favoriteOnly")
 		}
-		if len(p.chips) != 1 || p.chips[0].value != "工作" {
-			t.Fatalf("toggling favorites lost existing chips: %+v", p.chips)
+		if len(p.filterChips()) != 1 || p.filterChips()[0].value != "工作" {
+			t.Fatalf("toggling favorites lost existing chips: %+v", p.filterChips())
 		}
 	})
 
@@ -231,36 +231,36 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		// Explicit #wj triggers suggestions with #文件 highlighted by default.
 		tt.Type("#wj")
 		opts := p.suggestions()
-		if len(opts) < 2 || opts[0].value != "builtin:files" || !p.suggestFocused || p.suggestCursor != 0 {
-			t.Fatalf("#wj expected default-highlighted 文件 first, got focused=%v cursor=%d opts=%+v", p.suggestFocused, p.suggestCursor, opts)
+		if len(opts) < 2 || opts[0].value != "builtin:files" || !p.suggestFocused || p.search().highlight != 0 {
+			t.Fatalf("#wj expected default-highlighted 文件 first, got focused=%v cursor=%d opts=%+v", p.suggestFocused, p.search().highlight, opts)
 		}
 		// Up arrow moves visually upward inside the bottom-up suggestion flyout (not history list!) to #文件夹.
 		tt.Key(0, ui.KeyUp)
-		if p.suggestCursor != 1 || p.selected != 0 {
-			t.Fatalf("Up did not move within suggestions: suggestCursor=%d selected=%d", p.suggestCursor, p.selected)
+		if p.search().highlight != 1 || p.selected != 0 {
+			t.Fatalf("Up did not move within suggestions: suggestCursor=%d selected=%d", p.search().highlight, p.selected)
 		}
 		// Down arrow moves back toward index 0 (closest to input).
 		tt.Key(0, ui.KeyDown)
-		if p.suggestCursor != 0 || p.selected != 0 {
-			t.Fatalf("Down did not move back toward index 0: suggestCursor=%d selected=%d", p.suggestCursor, p.selected)
+		if p.search().highlight != 0 || p.selected != 0 {
+			t.Fatalf("Down did not move back toward index 0: suggestCursor=%d selected=%d", p.search().highlight, p.selected)
 		}
 		// Move up again and verify Shift+Tab moves back to previous suggestion without switching content type.
 		tt.Key(0, ui.KeyUp)
 		tt.Key(ui.Shift, ui.KeyTab)
-		if p.suggestCursor != 0 || p.kind != "" {
-			t.Fatalf("Shift+Tab did not move back in suggestions: suggestCursor=%d kind=%q", p.suggestCursor, p.kind)
+		if p.search().highlight != 0 || p.search().kindLabel() != "" {
+			t.Fatalf("Shift+Tab did not move back in suggestions: suggestCursor=%d kind=%q", p.search().highlight, p.search().kindLabel())
 		}
 		// Enter accepts the highlighted suggestion (#文件) instead of pasting history.
 		tt.Key(0, ui.KeyEnter)
-		if p.live.system.Busy || len(p.chips) != 1 || p.chips[0].value != "builtin:files" || p.query != "" {
-			t.Fatalf("Enter did not accept suggestion cleanly: chips=%+v query=%q", p.chips, p.query)
+		if p.live.system.Busy || len(p.filterChips()) != 1 || p.filterChips()[0].value != "builtin:files" || p.search().buffer != "" {
+			t.Fatalf("Enter did not accept suggestion cleanly: chips=%+v query=%q", p.filterChips(), p.search().buffer)
 		}
 
 		// #sc accepts Favorites filter.
 		tt.Type("#sc")
 		tt.Key(0, ui.KeyEnter)
-		if !p.favoriteOnly || p.query != "" {
-			t.Fatalf("#sc + Enter did not enable favoriteOnly: fav=%v query=%q", p.favoriteOnly, p.query)
+		if !p.search().favorite || p.search().buffer != "" {
+			t.Fatalf("#sc + Enter did not enable favoriteOnly: fav=%v query=%q", p.search().favorite, p.search().buffer)
 		}
 	})
 
@@ -272,8 +272,8 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		}
 		// Typing stray letters must NOT mutate query or close menu.
 		tt.Type("xyz")
-		if p.menu != "main" || p.query != "" {
-			t.Fatalf("typing leaked through open action menu: menu=%q query=%q", p.menu, p.query)
+		if p.menu != "main" || p.search().buffer != "" {
+			t.Fatalf("typing leaked through open action menu: menu=%q query=%q", p.menu, p.search().buffer)
 		}
 		// Navigation stays inside the production action list.
 		before := p.cursor
@@ -339,7 +339,9 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		// Alt+Right steps in image grid even when query is non-empty.
 		tt.Type("界面方案")
 		tt.Advance(310 * time.Millisecond)
-		waitFixtureView(t, tt, func() bool { return p.kind == "图片" && len(p.rows) > 1 && strings.HasPrefix(p.rows[0].id, "image-") })
+		waitFixtureView(t, tt, func() bool {
+			return p.search().kindLabel() == "图片" && len(p.rows) > 1 && strings.HasPrefix(p.rows[0].id, "image-")
+		})
 		tt.Key(ui.Alt, ui.KeyRight)
 		if p.selected != 1 {
 			t.Fatalf("Alt+Right did not move in image grid with non-empty query: selected=%d", p.selected)

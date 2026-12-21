@@ -51,7 +51,7 @@ func TestQuickPanelMultiSelectOrderSearchReorderAndMerge(t *testing.T) {
 	}
 
 	// Filter rows so only "b" remains visible; selection must be preserved.
-	p.query = "Beta"
+	editFixtureSearch(p.live.d, "Beta")
 	p.applySearch()
 	waitFixtureQuick(t, p, func() bool { return len(p.rows) == 1 })
 	if len(p.rows) != 1 || p.rows[0].id != "b" {
@@ -80,8 +80,8 @@ func TestQuickPanelMultiSelectOrderSearchReorderAndMerge(t *testing.T) {
 
 	// Esc grading: first clears search filter while keeping selection.
 	p.escape()
-	if p.query != "" {
-		t.Fatalf("expected Esc to clear query first, got %q", p.query)
+	if p.search().buffer != "" {
+		t.Fatalf("expected Esc to clear query first, got %q", p.search().buffer)
 	}
 	if len(p.multiIDs) != 3 {
 		t.Fatalf("expected Esc clearing filter to preserve selection, got %v", p.multiIDs)
@@ -345,8 +345,8 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 	if !slices.Equal(p.multiIDs, []string{"e1"}) {
 		t.Fatalf("after empty-query Space: multiIDs = %v, want [e1]", p.multiIDs)
 	}
-	if p.query != "" {
-		t.Fatalf("after empty-query Space: query = %q, want empty", p.query)
+	if p.search().buffer != "" {
+		t.Fatalf("after empty-query Space: query = %q, want empty", p.search().buffer)
 	}
 
 	// 2. Typing a search query switches back to typing mode so bare Space inserts a space.
@@ -358,8 +358,8 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 	tt.KeyPress(0, ui.KeySpace)
 	tt.Type(" ")
 	tt.KeyRelease(0, ui.KeySpace)
-	if p.query != "nginx " {
-		t.Fatalf("bare Space while typing: query = %q, want %q", p.query, "nginx ")
+	if p.search().buffer != "nginx " {
+		t.Fatalf("bare Space while typing: query = %q, want %q", p.search().buffer, "nginx ")
 	}
 	if !slices.Equal(p.multiIDs, []string{"e1"}) {
 		t.Fatalf("bare Space while typing should not toggle selection: multiIDs = %v", p.multiIDs)
@@ -378,8 +378,8 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 	if !slices.Equal(p.multiIDs, []string{"e1", "e2"}) {
 		t.Fatalf("after KeyDown + Space: multiIDs = %v, want [e1 e2]", p.multiIDs)
 	}
-	if p.query != "nginx " {
-		t.Fatalf("after KeyDown + Space: query = %q, want %q", p.query, "nginx ")
+	if p.search().buffer != "nginx " {
+		t.Fatalf("after KeyDown + Space: query = %q, want %q", p.search().buffer, "nginx ")
 	}
 
 	// 4. Moving text caret with Left exits listBrowsing; Shift+Space still toggles unconditionally,
@@ -388,12 +388,12 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 	if p.listBrowsing {
 		t.Fatal("expected KeyLeft to exit listBrowsing")
 	}
-	p.queryStart, p.queryEnd = 0, len([]rune(p.query))
+	p.search().start, p.search().end = 0, len([]rune(p.search().buffer))
 	tt.Key(ui.Shift, ui.KeySpace)
 	if !slices.Equal(p.multiIDs, []string{"e1"}) {
 		t.Fatalf("after Shift+Space with text selection: multiIDs = %v, want [e1] (e2 toggled off)", p.multiIDs)
 	}
-	p.queryStart, p.queryEnd = len([]rune(p.query)), len([]rune(p.query))
+	p.search().start, p.search().end = len([]rune(p.search().buffer)), len([]rune(p.search().buffer))
 
 	// 5. In multi-select mode, Cmd+1 / Ctrl+1 toggles row 0 instead of pasting and closing.
 	cmd := ui.Cmd
@@ -1072,13 +1072,13 @@ func TestQuickPanelMultiSelectImageGridScrollsTwoRows(t *testing.T) {
 	p := &quickPanelState{
 		theme: "light",
 
-		kind:    "图片",
 		visible: true,
 		entries: rows,
 		rows:    rows,
 		hovered: -1,
 	}
 	bindFixtureQuick(t, p)
+	p.search().types = []string{"image"}
 	// Starting in 3-row single-select at index 6 (row 2, gridTop=0), entering multi-select
 	// must clamp gridTop to 1 so the active item stays inside the 2-row viewport.
 	p.selectRow(6)

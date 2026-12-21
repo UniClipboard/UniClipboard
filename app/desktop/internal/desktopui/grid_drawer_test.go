@@ -212,15 +212,15 @@ func TestListL1UnifiedSearchU1AndMotionV3(t *testing.T) {
 				t.Fatal("text chip is missing")
 			}
 			tt.ClickAt(ui.Point{X: chip.Bounds.X + chip.Bounds.W/2, Y: chip.Bounds.Y + chip.Bounds.H/2})
-			if d.kind != "文本" {
-				t.Fatalf("kind=%q, want 文本", d.kind)
+			if d.search.kindLabel() != "文本" {
+				t.Fatalf("kind=%q, want 文本", d.search.kindLabel())
 			}
 			// Clear all filters from inside the popover.
 			if err := tt.Click("清除全部"); err != nil {
 				t.Fatalf("click clear all: %v", err)
 			}
-			if d.kind != "" || d.filterOpen {
-				t.Fatalf("clear all did not reset state: kind=%q filterOpen=%v", d.kind, d.filterOpen)
+			if d.search.kindLabel() != "" || d.filterOpen {
+				t.Fatalf("clear all did not reset state: kind=%q filterOpen=%v", d.search.kindLabel(), d.filterOpen)
 			}
 
 			// 3. Switch List -> Grid (V3 directional slide + smooth card-size slider reveal).
@@ -325,15 +325,15 @@ func TestLiveProductionParityHelpers(t *testing.T) {
 			},
 		},
 	}
-	kinds := d.filterPopoverKinds()
+	kinds := searchTypes
 	for _, k := range kinds {
-		if k == "代码" || k == "链接" {
+		if k[1] == "代码" || k[1] == "链接" {
 			t.Fatalf("live filter popover must not expose unsupported kind %q", k)
 		}
 	}
 	foundRich := false
 	for _, k := range kinds {
-		if k == "富文本" {
+		if k[1] == "富文本" {
 			foundRich = true
 		}
 	}

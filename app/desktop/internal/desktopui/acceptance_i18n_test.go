@@ -169,7 +169,7 @@ func scenarioI18n(t *testing.T) {
 						t.Fatal(err)
 					}
 					settleFixtureHistory(t, tt, d)
-					if d.kind != "文件" || len(d.filtered()) != 1 || d.filtered()[0].id != "files" {
+					if d.search.kindLabel() != "文件" || len(d.filtered()) != 1 || d.filtered()[0].id != "files" {
 						t.Fatal("localized filter changed internal identity")
 					}
 					if strings.Contains(fmt.Sprintf(d.tr("已选择 %d 项"), 2), "%!") {

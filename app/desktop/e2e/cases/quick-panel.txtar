@@ -5,6 +5,8 @@
 # Expected: The tag suggestion highlight follows the keyboard in both themes. All panel scenarios retain their selected entries and expected simulated effects.
 #   Deletion selects the next result or the previous result at the end. The highlight and keyboard navigation follow that selection.
 #   A single click selects a result. A double-click copies it once and dismisses the panel without pasting in both list and grid views.
+#   Pasted filters commit once. Caret completion, IME, literal prefixes, Space and single-filter removal preserve the query.
+#   Four filters leave the editor, favorite, type and clear actions reachable at the native panel width in Chinese and Russian.
 # Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
 acceptance desktopui quick-panel

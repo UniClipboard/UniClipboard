@@ -245,60 +245,16 @@ func (s *desktopScenario) verifyPeerContent(snap clip.Snapshot) error {
 
 // spawnPeer starts one owned production service and returns it with its pairing ticket.
 func (s *desktopScenario) spawnPeer() (*pluginPolicyPeer, string, error) {
-	home := filepath.Join(s.private, "policy-peer")
-	if err := os.MkdirAll(home, 0700); err != nil {
-		return nil, "", err
-	}
-	config := "[audit]\nenabled=true\n[telemetry]\nenabled=false\n"
-	if s.externalBackend {
-		config += "[plugins]\norder=['e2e.peer']\n[plugins.instances.\"builtin.tailcat\"]\nenabled=false\n[plugins.instances.\"e2e.peer\"]\nimplementation='e2e.tcp'\n"
-		if s.name == "plugin-management-admission" {
-			config = strings.Replace(strings.Replace(config, "e2e.tcp", "fixture.alpha", 1), "order=['e2e.peer']", "order=['e2e.peer','e2e.other']", 1) + "[plugins.instances.\"e2e.other\"]\nimplementation='fixture.alpha'\n"
-		}
-		if err := s.seedExternalPlugin(home); err != nil {
-			return nil, "", err
-		}
-	}
-	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0600); err != nil {
-		return nil, "", err
-	}
-	if s.systemClipboard {
-		initialize := exec.CommandContext(s.ctx, filepath.Join(os.Getenv("UNIC_DESKTOP_E2E_BIN"), "unic"), "migrate", "--initialize-empty", "--json")
-		initialize.Env = append(os.Environ(), "UNIC_HOME="+home, "XDG_DATA_HOME="+filepath.Join(s.private, "peer-discovery"), "UC_PROFILE=")
-		if output, err := initialize.CombinedOutput(); err != nil {
-			return nil, "", fmt.Errorf("initialize native peer profile: %w (%s)", err, output)
-		}
-	}
 	binary := filepath.Join(os.Getenv("UNIC_DESKTOP_E2E_BIN"), "unicd")
 	if os.PathSeparator == '\\' {
 		binary += ".exe"
 	}
-	cmd := exec.Command(binary)
-	for _, v := range os.Environ() {
-		if !strings.HasPrefix(v, "UNIC_") && !strings.HasPrefix(v, "MYGO_AUTOMATION=") {
-			cmd.Env = append(cmd.Env, v)
-		}
-	}
-	downloads := filepath.Join(s.private, "peer-downloads")
-	if err := os.MkdirAll(downloads, 0o700); err != nil {
+	if err := s.startPeerService(binary); err != nil {
 		return nil, "", err
 	}
-	cmd.Env = append(cmd.Env, "UNIC_HOME="+home, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1", "UNIC_E2E_DOWNLOADS_DIR="+downloads)
-	log, err := os.Create(filepath.Join(s.private, "policy-peer.log"))
-	if err != nil {
-		return nil, "", err
-	}
-	cmd.Stdout = log
-	cmd.Stderr = log
-	if err = cmd.Start(); err != nil {
-		_ = log.Close()
-		return nil, "", err
-	}
-	p := &pluginPolicyPeer{client: api.NewClient(filepath.Join(home, "unic.sock")), cmd: cmd, done: make(chan error, 1)}
-	s.policyPeer = p
-	go func() { err := cmd.Wait(); _ = log.Close(); p.done <- err }()
+	p := s.policyPeer
 	var ticket string
-	if err = s.wait(func() bool {
+	if err := s.wait(func() bool {
 		var e error
 		if s.externalBackend {
 			ticket, e = p.client.ExportTicketVia(s.ctx, "e2e.peer")
@@ -310,4 +266,58 @@ func (s *desktopScenario) spawnPeer() (*pluginPolicyPeer, string, error) {
 		return nil, "", err
 	}
 	return p, ticket, nil
+}
+
+// startPeerService gives the scenario ownership of the child before any RPC.
+// Nearby opens a fresh window without exporting or importing a ticket.
+func (s *desktopScenario) startPeerService(binary string) error {
+	home := filepath.Join(s.private, "policy-peer")
+	if err := os.MkdirAll(home, 0700); err != nil {
+		return err
+	}
+	config := "[audit]\nenabled=true\n[telemetry]\nenabled=false\n"
+	if s.externalBackend {
+		config += "[plugins]\norder=['e2e.peer']\n[plugins.instances.\"builtin.tailcat\"]\nenabled=false\n[plugins.instances.\"e2e.peer\"]\nimplementation='e2e.tcp'\n"
+		if s.name == "plugin-management-admission" {
+			config = strings.Replace(strings.Replace(config, "e2e.tcp", "fixture.alpha", 1), "order=['e2e.peer']", "order=['e2e.peer','e2e.other']", 1) + "[plugins.instances.\"e2e.other\"]\nimplementation='fixture.alpha'\n"
+		}
+		if err := s.seedExternalPlugin(home); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0600); err != nil {
+		return err
+	}
+	if s.systemClipboard {
+		initialize := exec.CommandContext(s.ctx, filepath.Join(os.Getenv("UNIC_DESKTOP_E2E_BIN"), "unic"), "migrate", "--initialize-empty", "--json")
+		initialize.Env = append(os.Environ(), "UNIC_HOME="+home, "XDG_DATA_HOME="+filepath.Join(s.private, "peer-discovery"), "UC_PROFILE=")
+		if output, err := initialize.CombinedOutput(); err != nil {
+			return fmt.Errorf("initialize native peer profile: %w (%s)", err, output)
+		}
+	}
+	cmd := exec.Command(binary)
+	for _, v := range os.Environ() {
+		if !strings.HasPrefix(v, "UNIC_") && !strings.HasPrefix(v, "MYGO_AUTOMATION=") {
+			cmd.Env = append(cmd.Env, v)
+		}
+	}
+	downloads := filepath.Join(s.private, "peer-downloads")
+	if err := os.MkdirAll(downloads, 0o700); err != nil {
+		return err
+	}
+	cmd.Env = append(cmd.Env, "UNIC_HOME="+home, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1", "UNIC_E2E_DOWNLOADS_DIR="+downloads)
+	log, err := os.Create(filepath.Join(s.private, "policy-peer.log"))
+	if err != nil {
+		return err
+	}
+	cmd.Stdout = log
+	cmd.Stderr = log
+	if err = cmd.Start(); err != nil {
+		_ = log.Close()
+		return err
+	}
+	p := &pluginPolicyPeer{client: api.NewClient(filepath.Join(home, "unic.sock")), cmd: cmd, done: make(chan error, 1)}
+	s.policyPeer = p
+	go func() { err := cmd.Wait(); _ = log.Close(); p.done <- err }()
+	return nil
 }

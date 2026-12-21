@@ -39,7 +39,6 @@ func TestLANAdvertisementEndToEnd(t *testing.T) {
 	if v6 {
 		network = "udp6"
 		group.IP = net.ParseIP("ff02::fb")
-		group.Zone = loop.Name
 		endpoint = netip.MustParseAddrPort("[fd00:3318::42]:42318")
 	}
 	socket, err := net.ListenMulticastUDP(network, loop, group)
@@ -47,6 +46,9 @@ func TestLANAdvertisementEndToEnd(t *testing.T) {
 		t.Fatal("multicast listener unavailable")
 	}
 	defer func() { _ = socket.Close() }()
+	if v6 {
+		group.Zone = loop.Name
+	}
 	pc, err := multicast(socket, loop, v6)
 	if err != nil {
 		t.Fatal("observer metadata unavailable")

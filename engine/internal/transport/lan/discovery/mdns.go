@@ -90,7 +90,6 @@ func (m *MDNS) run(ctx context.Context, publish func(Event)) (err error) {
 	if m.Endpoint.Addr().Is6() {
 		network = "udp6"
 		group.IP = net.ParseIP("ff02::fb")
-		group.Zone = m.Interface.Name
 	}
 	stage = "socket"
 	socket, err := net.ListenMulticastUDP(network, m.Interface, group)
@@ -98,6 +97,12 @@ func (m *MDNS) run(ctx context.Context, publish func(Event)) (err error) {
 		return err
 	}
 	defer func() { _ = socket.Close() }()
+	// ListenMulticastUDP binds a wildcard address before joining on the
+	// selected interface. Winsock rejects a zone on that wildcard. Scope
+	// only the link-local destination used for sending.
+	if network == "udp6" {
+		group.Zone = m.Interface.Name
+	}
 	stage = "configure"
 	pc, err := multicast(socket, m.Interface, network == "udp6")
 	if err != nil {

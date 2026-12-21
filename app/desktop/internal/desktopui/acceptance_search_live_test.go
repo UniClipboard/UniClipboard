@@ -197,13 +197,21 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	longID := submit("long", long, "text/plain")
 	separated := submit("separated", "foo ... bar", "text/plain")
 	phrase := submit("phrase", "foo bar", "text/plain")
+	// Keep all positive and single-term negative controls beyond the first page.
+	adjacent := submit("adjacent", "Hi 你好", "text/plain")
+	apart := submit("apart", "Hi ... 你好", "text/plain")
+	reversed := submit("reversed", "你好，HI", "text/plain")
+	literalAnd := submit("literal-and", "Hi and 你好", "text/plain")
+	submit("english-only", "Hi", "text/plain")
+	submit("chinese-only", "你好", "text/plain")
 	htmlID := submit("html", "<html><head><title>head-only-secret</title></head><body><script>hidden-script-secret</script><style>hidden-style-secret</style><p>HTML visible product</p></body></html>", "text/html")
 	for n := 0; n < 55; n++ {
 		submit(fmt.Sprintf("page-%d", n), fmt.Sprintf("unrelated row %d", n), "text/plain")
 	}
-	for _, term := range []string{"产", "产品", "产品讨", "café", "😀", "100%", "_tag", "AND", "a\"b"} {
+	for _, term := range []string{"产", "产品", "产品讨", "café", "😀", "100%", "_tag", "a\"b"} {
 		requireIDs(engineapi.HistorySearchQuery{TextTerms: []string{term}}, longID)
 	}
+	requireIDs(engineapi.HistorySearchQuery{TextTerms: []string{"AND"}}, longID, literalAnd)
 	var full bytes.Buffer
 	if e = client.CopyHistoryContent(ctx, longID, 0, &full); e != nil {
 		t.Fatal(e)
@@ -411,6 +419,61 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		t.Fatal("quick prefetched preview was not immediately ready")
 	}
 	checks = append(checks, "quick-panel results use the same prefetch cache; ready previews preserve hover and avoid loading")
+	// Exercise both production editors against one immutable corpus. Wait for the
+	// requested generation, then compare actual IDs in order, including misses.
+	allTerms := []string{literalAnd, reversed, apart, adjacent}
+	type observation struct {
+		Case                      string
+		MainHits, PanelHits       int
+		MainReadyMS, PanelReadyMS int64
+	}
+	var observed []observation
+	d.search.refresh(d)
+	for _, tc := range []struct {
+		name, input string
+		main, panel []string
+	}{
+		{"two terms", "Hi 你好", allTerms, []string{adjacent}},
+		{"quoted phrase", `"Hi 你好"`, []string{adjacent}, nil},
+		{"reordered terms", "你好 hi", allTerms, nil},
+		{"escaped space", `Hi\ 你好`, []string{adjacent}, nil},
+		{"literal conjunction", "Hi and 你好", []string{literalAnd}, []string{literalAnd}},
+		{"whitespace", "  Hi\t 你好  ", allTerms, nil},
+		{"no match", "Hi missingtoken 你好", nil, nil},
+	} {
+		obs := observation{Case: tc.name}
+		started := time.Now()
+		d.search.buffer = tc.input
+		end := len([]rune(tc.input))
+		d.search.change(d, end, end)
+		wait("main "+tc.name, func() bool {
+			l.poll(d)
+			return !l.loading && l.displayedKey == d.liveQueryKey()
+		})
+		obs.MainReadyMS = time.Since(started).Milliseconds()
+		var mainIDs, panelIDs []string
+		for _, row := range d.entries {
+			mainIDs = append(mainIDs, row.id)
+		}
+		started = time.Now()
+		quick.query = tc.input
+		quick.applySearch()
+		wait("panel "+tc.name, func() bool {
+			quick.live.poll(quick)
+			return !ql.loading && ql.displayedKey == quick.live.d.liveQueryKey()
+		})
+		obs.PanelReadyMS = time.Since(started).Milliseconds()
+		for _, row := range quick.rows {
+			panelIDs = append(panelIDs, row.id)
+		}
+		obs.MainHits, obs.PanelHits = len(mainIDs), len(panelIDs)
+		observed = append(observed, obs)
+		receipt["editor_search"] = observed
+		if !slices.Equal(mainIDs, tc.main) || !slices.Equal(panelIDs, tc.panel) {
+			t.Fatalf("%s: unexpected result IDs or order (main %d, panel %d)", tc.name, len(mainIDs), len(panelIDs))
+		}
+	}
+	checks = append(checks, "both editors exercise mixed-script terms, phrases, escapes and negative controls beyond the first page")
 	quick.query = "foo bar"
 	quick.applySearch()
 	wait("quick phrase", func() bool {

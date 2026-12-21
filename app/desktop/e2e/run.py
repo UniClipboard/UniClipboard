@@ -33,6 +33,7 @@ SMOKE_CASES = (
     'history-search-copy',
     'i18n',
     'production-boundary',
+    'search-contract',
     'setup-onboarding',
     'standalone-quick-panel-lifecycle',
     'startup-lifecycle',

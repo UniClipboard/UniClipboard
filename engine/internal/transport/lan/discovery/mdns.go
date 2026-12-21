@@ -270,18 +270,11 @@ func multicast(s *net.UDPConn, iface *net.Interface, v6 bool) (*multicastSocket,
 		if err := conn.SetMulticastLoopback(true); err != nil {
 			return nil, err
 		}
-		if err := conn.SetControlMessage(ipv6.FlagInterface, true); err != nil {
+		if err := pc.ipv6PacketInfo(conn); err != nil {
 			return nil, err
 		}
 		if err := conn.SetMulticastHopLimit(ttl); err != nil {
 			return nil, err
-		}
-		pc.read = func(b []byte) (int, int, netip.AddrPort, error) {
-			n, cm, src, err := conn.ReadFrom(b)
-			if err != nil || cm == nil {
-				return 0, 0, netip.AddrPort{}, err
-			}
-			return n, cm.IfIndex, src.(*net.UDPAddr).AddrPort(), nil
 		}
 		return pc, nil
 	}
@@ -292,18 +285,11 @@ func multicast(s *net.UDPConn, iface *net.Interface, v6 bool) (*multicastSocket,
 	if err := conn.SetMulticastLoopback(true); err != nil {
 		return nil, err
 	}
-	if err := conn.SetControlMessage(ipv4.FlagInterface, true); err != nil {
+	if err := pc.ipv4PacketInfo(conn); err != nil {
 		return nil, err
 	}
 	if err := conn.SetMulticastTTL(ttl); err != nil {
 		return nil, err
-	}
-	pc.read = func(b []byte) (int, int, netip.AddrPort, error) {
-		n, cm, src, err := conn.ReadFrom(b)
-		if err != nil || cm == nil {
-			return 0, 0, netip.AddrPort{}, err
-		}
-		return n, cm.IfIndex, src.(*net.UDPAddr).AddrPort(), nil
 	}
 	return pc, nil
 }

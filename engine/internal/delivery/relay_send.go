@@ -26,6 +26,7 @@ import (
 const relayCleanupTimeout = relay.CleanupTimeout
 
 type relayPlan struct {
+	waitAuth           relay.AuthWait
 	reservationCleanup func(func())
 	peerPK             []byte
 	route              store.RelayRoute
@@ -170,6 +171,47 @@ func deleteRelayTransfer(parent context.Context, cli *relayclient.Client, route 
 	_ = cli.DeleteTransferAsSender(ctx, route.MailboxID, route.DeliveryToken, transferID)
 }
 
+// A host may be waiting for a profile lock even after cancellation. Only
+// credentials run in the worker. It cannot create or retry a transfer.
+func (d *peerTarget) waitRelayAuth(ctx context.Context, rejected bool, authorize func(context.Context) bool) bool {
+	b, old := d.b, d.s
+	wake, unwatch := b.s.Relay.WatchPeerUp(old.Peer)
+	defer unwatch()
+	rt := b.s.rt
+	if !rt.AdmitWorkers(1) {
+		return false
+	}
+	authCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan bool, 1)
+	go func() {
+		defer rt.Workers.Done()
+		done <- authorize(authCtx)
+	}()
+	// Check after subscribing so a connection published during setup wins too.
+	for {
+		var recheck <-chan time.Time
+		if next, ok := b.ActiveSession(old.Peer); ok && next.Binding == old.Binding && next.BindingRevision == old.BindingRevision &&
+			syncpolicy.OutboundP2P(b.syncSettings()) {
+			if !rejected && b.sessionEvidence != nil && b.SendSessionPath(next.Peer, next.Connection) != rpc.LinkPathDirect {
+				// A path can become direct without a new session. Recheck only
+				// passive evidence until the session can take over.
+				recheck = time.After(100 * time.Millisecond)
+			} else if b.peerDeliveryAuthorized(next) {
+				return false
+			}
+		}
+		select {
+		case <-wake:
+		case <-recheck:
+		case <-ctx.Done():
+			return false
+		case ok := <-done:
+			return ok
+		}
+	}
+}
+
 func (b *PeerBackend) sendViaRelay(ctx context.Context, plan relayPlan, h DispatchReporter, queued time.Time) (fact Fact, err error) {
 	span := b.s.Relay.Load().Quality(plan.route.RelayOrigin).Start()
 	if !queued.IsZero() {
@@ -196,7 +238,7 @@ func (b *PeerBackend) sendViaRelay(ctx context.Context, plan relayPlan, h Dispat
 		return Fact{CanUseCompatibility: canUseCompatibility}, err
 	}
 	plan.effectiveMax = limit
-	cli, _, ok := s.Relay.OutboundClient(ctx, plan.route, true)
+	cli, _, ok := s.Relay.OutboundClient(relay.WithAuthWait(ctx, plan.waitAuth), plan.route, true)
 	if !ok {
 		return Fact{CanUseCompatibility: true}, fault.Retryable(fault.New(api.CodeUnavailable, "relay route or credential is unavailable"))
 	}
@@ -245,13 +287,14 @@ func (b *PeerBackend) sendViaRelay(ctx context.Context, plan relayPlan, h Dispat
 
 func (b *PeerBackend) uploadRelay(ctx context.Context, plan relayPlan, h DispatchReporter, cli *relayclient.Client, env relaycrypto.Envelope, bodies RelayBodies, prep *relayclient.CreatePreparation) (Fact, error) {
 	totalChunks, totalCT := env.TotalChunks, env.TotalCiphertextBytes
-	createResp, err := relay.Create(ctx, cli, plan.delivery(env), bodies, prep, plan.reservationCleanup, plan.clip.Hedged, isTextOnlySendSet(plan.view.Set))
+	createCtx := relay.WithAuthWait(ctx, plan.waitAuth)
+	createResp, err := relay.Create(createCtx, cli, plan.delivery(env), bodies, prep, plan.reservationCleanup, plan.clip.Hedged, isTextOnlySendSet(plan.view.Set))
 	if errors.Is(err, relay.ErrReservation) {
 		return Fact{}, fault.New(api.CodeInvalidState, err.Error())
 	}
 	if err != nil {
 		var rejected *relayclient.Error
-		denied := errors.As(err, &rejected) && (rejected.Status == 413 || rejected.Status == 429)
+		denied := errors.As(err, &rejected) && (rejected.CredentialUnavailable() || rejected.Status == 413 || rejected.Status == 429)
 		return Fact{CanUseCompatibility: denied}, err
 	}
 	if totalChunks == 1 && (createResp.UploadMode == "inline" || createResp.UploadMode == "direct") {

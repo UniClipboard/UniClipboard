@@ -466,7 +466,7 @@ class WindowsReceiver:
         row["observed_e2e_ms"] = int((time.monotonic() - t0) * 1000)
         row["stage"] = "history"
 
-    def verify(self, row, case_dir, before, expected_text, t0, *, delivery_timeout, dup_window):
+    def verify(self, row, case_dir, before, expected_text, t0, *, delivery_timeout, dup_window, nearby=False):
         before_ids, before_hist_count = before
         case_kind = row["kind"]
         paint_case = row["roles"]["consumer"] == "paint"
@@ -474,10 +474,12 @@ class WindowsReceiver:
         expected_dims = row.get("fixture_dims")
         expected_rgba_sha = row.get("fixture_rgba_sha256")
         # Poll Windows receiver for exactly one new remote entry from the paired sender.
-        recv_deadline = time.monotonic() + delivery_timeout
+        recv_deadline = (t0 if nearby else time.monotonic()) + delivery_timeout
         new_ids = []
         while time.monotonic() < recv_deadline:
             cur = self.history()
+            if nearby and time.monotonic() > recv_deadline:
+                raise RuntimeError("Nearby receipt exceeded the delivery deadline")
             cur_ids = collect_remote_ids(cur, self.peer)
             new_ids = [hid for hid in cur_ids if hid not in before_ids]
             if new_ids:
@@ -491,6 +493,8 @@ class WindowsReceiver:
             raise RuntimeError(f"expected 1 new received entry, observed {len(new_ids)}")
 
         hist_id = new_ids[0]
+        if nearby:
+            row["receipt_ms"] = int((time.monotonic() - t0) * 1000)
         export_host_dir = self.exports / row["case_id"]
         export_host_dir.mkdir(parents=True, exist_ok=True)
         desktop_png_host = case_dir / "desktop-window.png"
@@ -568,6 +572,71 @@ class WindowsReceiver:
         row["status"] = "passed"
 
 
+def connected_lan_peer(devices, expected_id, fingerprint, *, allow_connecting=False):
+    """A receipt from a fallback route must never count as a LAN delivery."""
+    peers = devices.get("peers") or []
+    if (devices.get("pending") or len(peers) != 1 or peers[0].get("id") != expected_id
+            or peers[0].get("fingerprint") != fingerprint):
+        raise RuntimeError("Expected the reviewed peer without any pending request")
+    bindings = peers[0].get("bindings") or []
+    if len(bindings) != 1 or bindings[0].get("instance_id") != "engine:lan":
+        raise RuntimeError("Expected only a LAN Direct binding")
+    binding = bindings[0]
+    if binding.get("state") != "authorized" or binding.get("sync_enabled") is not True or binding.get("ticket"):
+        raise RuntimeError("LAN Direct binding is not authorized for sync")
+    if allow_connecting and binding.get("connection") in ("connecting", "disconnected"):
+        return None
+    if binding.get("connection") != "connected" or peers[0].get("connected") is not True:
+        raise RuntimeError("LAN Direct binding is disconnected")
+    return peers[0]
+
+
+def observe_nearby(read_devices, timeout, evidence):
+    """Observe two separate approvals in the native apps. Never vote for either user."""
+    initial = read_devices()
+    if initial.get("peers") or initial.get("pending"):
+        raise RuntimeError("Nearby requires an empty Windows profile")
+    print("Open Nearby on both devices. Select the matching label on iOS. "
+          "Compare both full fingerprints. Wait before approving.", flush=True)
+    deadline = time.monotonic() + timeout
+    request = None
+    while time.monotonic() < deadline:
+        devices = read_devices()
+        pending = devices.get("pending") or []
+        if devices.get("peers"):
+            if not evidence.get("one_vote_pending"):
+                raise RuntimeError("Connection appeared before the one-vote check")
+            # Trust is committed before the authenticated session becomes ready.
+            peer = connected_lan_peer(devices, request[0], request[2], allow_connecting=True)
+            if peer:
+                evidence["lan_only"] = True
+                return peer
+        elif pending:
+            if len(pending) != 1:
+                raise RuntimeError("Unexpected concurrent pairing request")
+            current = pending[0]
+            key = (current.get("id"), current.get("lan_request_id"), current.get("fingerprint"))
+            if not all(key) or current.get("trusted") or current.get("by_code"):
+                raise RuntimeError("Expected an untrusted Nearby request")
+            if request is None:
+                if current.get("lan_request_sent"):
+                    raise RuntimeError("Desktop approved before the initial observation")
+                request = key
+                evidence["fresh_request"] = True
+                print("If both fingerprints match, approve only LAN Direct on Windows.", flush=True)
+            elif request != key:
+                raise RuntimeError("Nearby request changed during review")
+            elif evidence.get("one_vote_pending") and not current.get("lan_request_sent"):
+                raise RuntimeError("Desktop approval disappeared during review")
+            elif current.get("lan_request_sent") and not evidence.get("one_vote_pending"):
+                evidence["one_vote_pending"] = True
+                print("Approve only LAN Direct on iOS. Return to Clipboard on both devices.", flush=True)
+        elif request is not None and not evidence.get("one_vote_pending"):
+            raise RuntimeError("Nearby request disappeared without a connected peer")
+        time.sleep(0.5)
+    raise RuntimeError("Timed out waiting for supervised Nearby pairing")
+
+
 def write_checksums(out_dir):
     sums = []
     for p in sorted(out_dir.rglob("*")):
@@ -602,11 +671,18 @@ def main():
                     help="Ordered Paint cases in a single pairing session (default: tiff)")
     ap.add_argument("--delivery-kind", choices=BASELINE_KINDS,
                     help="Select one baseline delivery per pair (default: both)")
+    ap.add_argument("--nearby", action="store_true",
+                    help="Observe supervised Nearby approval for iOS text delivery over LAN Direct")
     ap.add_argument("--keep-private", action="store_true")
     args = ap.parse_args()
 
     selected_pairs = [p.strip() for p in args.pairs.split(",")]
     fixture = args.paint_ios_fixture
+    if args.nearby:
+        if selected_pairs != ["ios"] or args.delivery_kind != "text":
+            ap.error("--nearby requires --pairs ios --delivery-kind text")
+        if args.delivery_timeout > 45 or args.dup_window < 5:
+            ap.error("--nearby requires delivery within 45 seconds and at least 5 seconds of duplicate observation")
     if args.delivery_kind and (fixture or args.safari_formats or args.paint_formats):
         ap.error("--delivery-kind selects baseline delivery only")
     if args.paint_formats and not fixture:
@@ -695,7 +771,7 @@ def main():
     active_profile_dir = ""
 
     try:
-        if fixture or args.safari_formats:
+        if fixture or args.safari_formats or args.nearby:
             verify_clipboard_isolation(args.vm)
             manifest["preflight"]["clipboard_sharing_disabled"] = True
         if fixture:
@@ -820,6 +896,7 @@ def main():
                     "ProfileDir": active_profile_dir,
                     "DerpMapUrl": derp_info["map_url"],
                     "DeviceName": desktop_name,
+                    "Pairing": "nearby" if args.nearby else "ticket",
                     "AutoSend": "true" if args.safari_formats else "false",
                     "TimeoutSec": args.pairing_timeout,
                 },
@@ -884,9 +961,15 @@ def main():
                 "WorkDir": guest_work_dir, "ProfileDir": active_profile_dir, "DerpMapUrl": derp_info["map_url"],
             }
 
-            def read_pending():
+            def read_devices():
                 response = prl_exec_json(args.vm, guest_script_unc, "pending", guest_params, timeout=15)
-                return response["devices"].get("pending")
+                devices = response["devices"]
+                if args.nearby and devices.get("id") != desktop_id:
+                    raise RuntimeError("Unexpected Desktop profile during pairing")
+                return devices
+
+            def read_pending():
+                return read_devices().get("pending")
 
             def approve_and_wait(peer_id, fingerprint):
                 result = prl_exec_json(
@@ -898,9 +981,15 @@ def main():
                     raise RuntimeError(f"{pair}: peer session did not connect after mutual approval")
                 return result["peer"]
 
-            approved_peer = pair_mobile(
-                pair, device_id, ticket, pair_out / "pair-join", read_pending, approve_and_wait, args.pairing_timeout,
-            )
+            if args.nearby:
+                if ticket:
+                    raise RuntimeError("Unexpected pairing ticket in Nearby mode")
+                manifest["nearby"] = {"supervised": True}
+                approved_peer = observe_nearby(read_devices, args.pairing_timeout, manifest["nearby"])
+            else:
+                approved_peer = pair_mobile(
+                    pair, device_id, ticket, pair_out / "pair-join", read_pending, approve_and_wait, args.pairing_timeout,
+                )
             mobile_peer_id = approved_peer["id"]
             launch_shell()
 
@@ -929,6 +1018,10 @@ def main():
                         windows_to_safari(args, device_id, guest_script_unc, guest_work_dir, stage_dir, case_dir, row)
                         manifest["cases"].append(row)
                         continue
+                    if args.nearby:
+                        verify_clipboard_isolation(args.vm)
+                        connected_lan_peer(read_devices(), mobile_peer_id, approved_peer["fingerprint"])
+                        row["route"] = "engine:lan"
                     before = receiver.snapshot()
                     expected_text = ""
                     if fixture:
@@ -1111,8 +1204,13 @@ def main():
                                         raise RuntimeError("Android image cleanup failed") from None
 
                     receiver.verify(row, case_dir, before, expected_text, t0,
-                                    delivery_timeout=args.delivery_timeout, dup_window=args.dup_window)
+                                    delivery_timeout=args.delivery_timeout, dup_window=args.dup_window,
+                                    nearby=args.nearby)
+                    if args.nearby:
+                        connected_lan_peer(read_devices(), mobile_peer_id, approved_peer["fingerprint"])
+                        manifest["nearby"]["lan_after_receipt"] = True
                 except Exception as exc:
+                    row["status"] = "failed"
                     row["error"] = "external command failed" if isinstance(exc, subprocess.SubprocessError) else str(exc)
                     manifest["cases"].append(row)
                     raise

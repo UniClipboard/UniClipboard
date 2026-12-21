@@ -207,6 +207,16 @@ time 使用 UTC RFC3339Nano；level 使用 `DEBUG`、`INFO`、`WARN`、`ERROR`�
 The local relay address field defined below is the only exception to the address rule.
 Exporter 降级日志只进入本机，按错误分类每分钟最多一条；禁止回送同一远程 exporter。
 
+LAN listener setup and the built-in mDNS responder and browser each emit
+at most one `sync.lan_discovery` warning per failed attempt. Local log level
+and queue capacity determine retention. Disabled operations, cancellation
+and native browser failures emit no such warning. This private diagnostic
+stays outside the remote log bridge. The only fields after the local envelope are `stage` (`link`,
+`listener`, `socket`, `configure`, `advertise` or `browse`), `family` (`ipv4`,
+`ipv6` or `unknown`) and `reason` (`unavailable`, `in_use`, `denied`,
+`unsupported`, `timeout` or `io_failure`). The record excludes interface
+names, addresses, ports, peer information and raw errors.
+
 Desktop startup emits `desktop.startup` to the bounded local log queue before the
 service becomes available. Each record contains a fixed role, phase, result,
 error category and non-negative integer `duration_ms`. Start records have zero

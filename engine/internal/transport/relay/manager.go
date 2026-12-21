@@ -225,7 +225,21 @@ func (f *Manager) Directory(ctx context.Context, refresh bool) (string, []string
 }
 
 func (f *Manager) OutboundClient(ctx context.Context, route store.RelayRoute, refresh bool) (*relayclient.Client, int64, bool) {
-	return f.fleet.Load().Outbound(ctx, route, refresh)
+	fleet := f.fleet.Load()
+	wait, _ := ctx.Value(authWaitKey{}).(AuthWait)
+	if wait == nil || !refresh || fleet == nil || fleet.official == nil {
+		return fleet.Outbound(ctx, route, refresh)
+	}
+	var cli *relayclient.Client
+	var limit int64
+	if !wait(ctx, false, func(ctx context.Context) bool {
+		var ok bool
+		cli, limit, ok = fleet.Outbound(ctx, route, true)
+		return ok
+	}) {
+		return nil, 0, false
+	}
+	return cli, limit, true
 }
 
 func (f *Manager) RelayRoute(peerID string) (store.RelayRoute, error) {
@@ -267,8 +281,10 @@ func (f *Manager) WatchPeerUp(peerID string) (<-chan struct{}, func()) {
 	}
 }
 
-func (f *Manager) OnPeerConnected(peerID string, handoffCap, _ bool) {
-	if !handoffCap || peerID == "" {
+// A regular stream does not require chunk handoff. Handoff consumers check
+// their negotiated capabilities on the current connection after waking.
+func (f *Manager) OnPeerConnected(peerID string, _, _ bool) {
+	if peerID == "" {
 		return
 	}
 	f.wakeMu.Lock()

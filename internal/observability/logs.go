@@ -201,6 +201,28 @@ func safeClipboardApplyAttr(a slog.Attr) (slog.Attr, bool) {
 	return slog.Attr{}, false
 }
 
+func safeLANDiscoveryAttr(a slog.Attr) (slog.Attr, bool) {
+	if a.Value.Kind() != slog.KindString {
+		return slog.Attr{}, false
+	}
+	v := a.Value.String()
+	switch a.Key {
+	case "stage":
+		switch v {
+		case "link", "listener", "socket", "configure", "advertise", "browse":
+			return a, true
+		}
+	case "family":
+		return a, v == "ipv4" || v == "ipv6" || v == "unknown"
+	case "reason":
+		switch v {
+		case "unavailable", "in_use", "denied", "unsupported", "timeout", "io_failure":
+			return a, true
+		}
+	}
+	return slog.Attr{}, false
+}
+
 func safeReconnectCatchupAttr(a slog.Attr) (slog.Attr, bool) {
 	switch a.Key {
 	case "result":
@@ -289,7 +311,8 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 	capture := r.Message == "desktop.clipboard_capture"
 	clipboardApply := r.Message == "desktop.clipboard_apply"
 	reconnectCatchup := r.Message == "sync.reconnect_catchup"
-	localOnly := capture || relay || peerSend || clipboardApply || reconnectCatchup
+	lanDiscovery := r.Message == "sync.lan_discovery"
+	localOnly := capture || relay || peerSend || clipboardApply || reconnectCatchup || lanDiscovery
 	if !localOnly && !events[r.Message] {
 		return nil
 	}
@@ -302,6 +325,8 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 		validate = safeCaptureAttr
 	} else if clipboardApply {
 		validate = safeClipboardApplyAttr
+	} else if lanDiscovery {
+		validate = safeLANDiscoveryAttr
 	} else if reconnectCatchup {
 		validate = safeReconnectCatchupAttr
 	} else if r.Message == "service.hang_detected" {
@@ -320,6 +345,9 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 			}
 			return true
 		})
+	}
+	if lanDiscovery && (r.Level != slog.LevelWarn || len(fields) != 3) {
+		return nil
 	}
 	if capture && (fields["phase"] == "" || fields["result"] == "") {
 		return nil

@@ -524,6 +524,7 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 			}
 			return err
 		},
+		"windows-nearby-listener": (*desktopScenario).windowsNearbyListener,
 		"acceptance": func(s *desktopScenario, a []string) error {
 			if len(a) != 2 {
 				return errors.New("acceptance package scenario-id")

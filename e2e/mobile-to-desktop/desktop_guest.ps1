@@ -8,6 +8,7 @@ param(
     [string]$ProfileDir = "",
     [string]$DerpMapUrl = "",
     [string]$DeviceName = "Windows-E2E-Desktop",
+    [ValidateSet("ticket", "nearby")][string]$Pairing = "ticket",
     [string]$PeerId = "",
     [string]$Fingerprint = "",
     [string]$HistoryId = "",
@@ -465,6 +466,7 @@ start_in_background = false
                     $candidate = $st.stdout | ConvertFrom-Json
                     if ($candidate.daemon -and $candidate.daemon.running -eq $true -and $candidate.id) {
                         $statusObj = $candidate
+                        if ($Pairing -eq "nearby") { break }
                         $addrRes = Invoke-Unic -BinDir $binDir -UnicHome $ProfileDir -DerpUrl $DerpMapUrl -CliArgs @("device", "addr")
                         if ($addrRes.code -eq 0 -and $addrRes.stdout -match "unic-pair:") {
                             $ticket = ($addrRes.stdout -split "`r?`n" | Where-Object { $_ -match "unic-pair:" } | Select-Object -First 1).Trim()
@@ -475,8 +477,8 @@ start_in_background = false
                 }
             }
         }
-        if (-not $ticket) {
-            throw "Desktop-owned service or pairing ticket did not become ready within ${TimeoutSec}s"
+        if (-not $statusObj -or ($Pairing -eq "ticket" -and -not $ticket)) {
+            throw "Desktop-owned service did not reach the requested pairing state within ${TimeoutSec}s"
         }
 
         $unicdProcs = @(Get-Process -Name "unicd" -ErrorAction SilentlyContinue | Where-Object {

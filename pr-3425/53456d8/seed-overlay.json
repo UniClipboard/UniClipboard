@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "prNumber": 3425,
+  "generatedAt": "2026-12-21T14:23:31.299Z",
+  "model": "gpt-6-luna",
+  "summary": "主历史与快捷面板统一了搜索编辑和匹配语义，支持无序多词匹配及带引号的连续短语搜索。",
+  "reason": "基线缺少可直观看出无序多词匹配与连续短语匹配区别的中英文混合样本。",
+  "impactedPages": [
+    "history",
+    "quick-panel"
+  ],
+  "itemCount": 6,
+  "overlay": {
+    "reason": "基线缺少可直观看出无序多词匹配与连续短语匹配区别的中英文混合样本。",
+    "selected": "search-exact",
+    "layout": "list",
+    "entries": [
+      {
+        "id": "search-exact",
+        "title": "Hi 你好",
+        "text": "Hi 你好",
+        "source": "合成搜索样本",
+        "date": "2025-01-03T10:00:00Z",
+        "size": "5 个字符",
+        "sourceAppName": "合成样本",
+        "sourceAppId": "demo.synthetic",
+        "sourceAppIcon": "notion",
+        "kind": "text",
+        "tags": [],
+        "pinned": false
+      },
+      {
+        "id": "search-apart",
+        "title": "Hi ... 你好",
+        "text": "Hi ... 你好",
+        "source": "合成搜索样本",
+        "date": "2025-01-02T10:00:00Z",
+        "size": "9 个字符",
+        "sourceAppName": "合成样本",
+        "sourceAppId": "demo.synthetic",
+        "sourceAppIcon": "notion",
+        "kind": "text",
+        "tags": [],
+        "pinned": false
+      },
+      {
+        "id": "search-reverse",
+        "title": "你好，HI",
+        "text": "你好，HI",
+        "source": "合成搜索样本",
+        "date": "2025-01-01T10:00:00Z",
+        "size": "5 个字符",
+        "sourceAppName": "合成样本",
+        "sourceAppId": "demo.synthetic",
+        "sourceAppIcon": "notion",
+        "kind": "text",
+        "tags": [],
+        "pinned": false
+      }
+    ],
+    "quickEntries": [
+      {
+        "ID": "search-exact",
+        "Title": "Hi 你好",
+        "Text": "Hi 你好",
+        "Kind": "文本",
+        "Source": "合成搜索样本",
+        "Age": "刚刚",
+        "Tags": []
+      },
+      {
+        "ID": "search-apart",
+        "Title": "Hi ... 你好",
+        "Text": "Hi ... 你好",
+        "Kind": "文本",
+        "Source": "合成搜索样本",
+        "Age": "刚刚",
+        "Tags": []
+      },
+      {
+        "ID": "search-reverse",
+        "Title": "你好，HI",
+        "Text": "你好，HI",
+        "Kind": "文本",
+        "Source": "合成搜索样本",
+        "Age": "刚刚",
+        "Tags": []
+      }
+    ]
+  }
+}

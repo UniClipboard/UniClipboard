@@ -17,8 +17,8 @@ jobs:
         run: |
           set -euo pipefail
           git archive HEAD > "$RUNNER_TEMP/source.tar"
-          curl -fsSL https://gitlab.com/api/v4/projects/90530022/repository/files/metadata%2Fapp.uniclipboard.android.yml/raw?ref=aec4770dfdcbcf3db27b4257f2caf99f525f8315 -o recipe.yml
-          echo '256d77ececdc563b6f5448c7a2f3646d798520de7dc61e2871ba9fdd70771537  recipe.yml' | sha256sum -c -
+          curl -fsSL https://gitlab.com/api/v4/projects/90530022/repository/files/metadata%2Fapp.uniclipboard.android.yml/raw?ref=b6d8585d72611e842e854befdacace80ffaa3299 -o recipe.yml
+          echo 'a9ec1237ec163cf2bbc32eed4fdff4efd7c3c886ed5bdc4943134e3fb304567d  recipe.yml' | sha256sum -c -
           image=registry.gitlab.com/fdroid/fdroidserver@sha256:dee12d536b891127ee984a699ce6542486f652b740f9f8ed56a9fa5b9c8a2bf2
           docker run --name rebuild -i -v "$PWD/recipe.yml:/recipe.yml:ro" -v "$RUNNER_TEMP/source.tar:/source.tar:ro" "$image" bash -se <<'BUILD'
           export ANDROID_HOME=/opt/android-sdk
@@ -47,79 +47,3 @@ jobs:
           path: unsigned.apk
           if-no-files-found: error
       - run: sha256sum unsigned.apk
-  sign:
-    needs: rebuild
-    runs-on: ubuntu-24.04
-    environment: mobile-android
-    timeout-minutes: 10
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: fdroid-254
-      - name: Verify the independently rebuilt APK and fetch the legacy certificate
-        run: |
-          set -euo pipefail
-          echo '8d7d926b4778787eafa6e8ed8322163b28b85e4bcf75299b83387d7d64eac530  unsigned.apk' | sha256sum -c -
-          curl -fsSL https://registry.npmjs.org/expo/-/expo-57.0.22.tgz | tar -xzO package/template.tgz | tar -xzO package/android/app/debug.keystore > legacy.keystore
-      - name: Sign with the Android release lineage
-        env:
-          ANDROID_UPLOAD_KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
-          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
-          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
-          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
-        shell: bash
-        run: |
-          : "${ANDROID_UPLOAD_KEYSTORE:?}" "${ANDROID_UPLOAD_STORE_PASSWORD:?}" "${ANDROID_UPLOAD_KEY_PASSWORD:?}" "${ANDROID_UPLOAD_KEY_ALIAS:?}"
-          umask 077
-          keystore=$(mktemp)
-          lineage=$(mktemp)
-          aligned=$(mktemp --suffix=.apk)
-          trap 'rm -f "$keystore" "$lineage" "$aligned"' EXIT
-          printf '%s' "$ANDROID_UPLOAD_KEYSTORE" | base64 --decode > "$keystore"
-          legacy_keystore=legacy.keystore
-          legacy_expected_sha256=fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c
-          legacy_actual_sha256=$(keytool -list -v -keystore "$legacy_keystore" -alias androiddebugkey -storepass android \
-            | awk '/SHA256:/ {gsub(/:/, "", $2); print tolower($2); exit}')
-          if [[ "$legacy_actual_sha256" != "$legacy_expected_sha256" ]]; then
-            echo "error: legacy Android debug.keystore SHA-256 mismatch: got $legacy_actual_sha256" >&2
-            exit 1
-          fi
-          build_tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$build_tools/apksigner" rotate \
-            --out "$lineage" \
-            --old-signer \
-              --ks "$legacy_keystore" \
-              --ks-key-alias androiddebugkey \
-              --ks-pass pass:android \
-              --key-pass pass:android \
-              --set-installed-data true \
-              --set-shared-uid false \
-              --set-permission true \
-              --set-rollback false \
-              --set-auth false \
-            --new-signer \
-              --ks "$keystore" \
-              --ks-key-alias "$ANDROID_UPLOAD_KEY_ALIAS" \
-              --ks-pass env:ANDROID_UPLOAD_STORE_PASSWORD \
-              --key-pass env:ANDROID_UPLOAD_KEY_PASSWORD
-          apk_out=unic-fdroid-source-3.7.0-254-arm64-v8a.apk
-          "$build_tools/zipalign" -c -P 16 4 unsigned.apk
-            "$build_tools/apksigner" sign \
-              --v1-signing-enabled false \
-              --v2-signing-enabled false \
-              --v3-signing-enabled true \
-              --rotation-min-sdk-version 28 \
-              --lineage "$lineage" \
-              --ks "$keystore" \
-              --ks-key-alias "$ANDROID_UPLOAD_KEY_ALIAS" \
-              --ks-pass env:ANDROID_UPLOAD_STORE_PASSWORD \
-              --key-pass env:ANDROID_UPLOAD_KEY_PASSWORD \
-              --out "$apk_out" \
-              --alignment-preserved true unsigned.apk
-          "$build_tools/apksigner" verify --verbose --print-certs "$apk_out" | tee verify.txt
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 743578a9932abe04e37865a3d5e4c54fb7f7ede27b69c88e7603453993d0dc22' verify.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: signed-254
-          path: unic-fdroid-source-3.7.0-254-arm64-v8a.apk
-          if-no-files-found: error

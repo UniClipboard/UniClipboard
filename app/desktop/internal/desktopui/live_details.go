@@ -52,6 +52,7 @@ func copyDetail(dst *entry, src entry) {
 	dst.text, dst.image, dst.rich = src.text, src.image, src.rich
 	dst.picture = src.picture
 	dst.contentError, dst.folder = src.contentError, src.folder
+	dst.contentLost, dst.contentBusy = src.contentLost, src.contentBusy
 	dst.previewError = src.previewError
 	dst.linkPreview, dst.verificationCode, dst.previewRevision = src.linkPreview, src.verificationCode, src.previewRevision
 	dst.verificationCandidate = src.verificationCandidate
@@ -184,11 +185,15 @@ func (l *liveState) loadDetail(d *viewState) {
 			read.cancel()
 		}
 	}
+	// Once a job exhausts its retries, avoid repeating the same burst for
+	// every neighbor. A new selection or query resumes the paused window.
+	prefetchPaused := false
 	for id, v := range l.details {
-		if !l.detailWanted(d, id) {
+		if !l.detailWanted(d, id) || (v.contentBusy && l.detailKey != d.selected) {
 			l.dropDetail(d, id)
 			continue
 		}
+		prefetchPaused = prefetchPaused || v.contentBusy
 		targetEdge := wantedEdge(id)
 		if v.picture == nil || v.picture.matches(targetEdge) {
 			continue
@@ -240,7 +245,7 @@ func (l *liveState) loadDetail(d *viewState) {
 	}
 	order := append([]string{d.selected}, l.detailWindow...)
 	for _, id := range order {
-		if len(l.detailReads) >= detailReadLimit {
+		if len(l.detailReads) >= detailReadLimit || (prefetchPaused && id != d.selected) {
 			break
 		}
 		it, ok := l.items[id]

@@ -33,6 +33,7 @@ type entry struct {
 	syncBackends                        []api.HistoryBackendSync
 	syncTargets                         []api.HistoryTargetSync
 	contentError, previewError          string
+	contentLost, contentBusy            bool
 	syncState                           string
 	createdAt                           int64
 	lastUsedAt                          int64

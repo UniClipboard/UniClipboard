@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,7 +25,7 @@ import (
 // - menu replaces history, loses input focus, includes disabled rows or sends Escape to the history;
 // - paste modifiers, numbered rows and copy-with-selected-text run the wrong action;
 // - image navigation uses list geometry or numbering ignores the visible grid page;
-// - lost payloads paste, or deletion removes the wrong row;
+// - preview limits mark readable text lost, lost payloads paste, or deletion removes the wrong row;
 // - lock, empty and disconnected views expose unavailable actions;
 // - fixtures call real clipboard, host, network or persistence APIs.
 // These scenarios drive the complete mygo views. They do not launch a native window.
@@ -321,11 +322,29 @@ func scenarioQuickPanel(t *testing.T) {
 		receipt["numbered_restore_id"] = id
 		record("restore-modifiers-and-numbering")
 	})
+	t.Run("text-over-preview-limit", func(t *testing.T) {
+		p := &quickPanelState{theme: "dark", visible: true, hovered: -1, keyboard: true}
+		p.entries = []qpEntry{{id: "large", title: "large.mp4", text: strings.Repeat("x", 1<<20+1), kind: "文本"}}
+		clipboard := bindFixtureQuick(t, p)
+		tt := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: true})
+		waitFixtureView(t, tt, func() bool {
+			return len(p.rows) == 1 && p.live.d.live.details["large"].contentError != ""
+		})
+		if p.rows[0].lost {
+			t.Fatal("preview limit marked readable text lost")
+		}
+		tt.Key(0, ui.KeyEnter)
+		waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
+		if id, _ := fixtureClipboardResult(clipboard); id != "large" || p.visible || len(clipboard.applied) != 1 {
+			t.Fatal("text over the preview limit must paste once and dismiss the panel")
+		}
+		record("text-over-preview-limit")
+	})
 	t.Run("lost-delete-and-hover", func(t *testing.T) {
 		p, tt, clipboard := create(t)
 		tt.Type("丢失的文件")
 		tt.Advance(310 * time.Millisecond)
-		waitFixtureView(t, tt, func() bool { return len(p.rows) == 1 && p.rows[0].id == "lost" })
+		waitFixtureView(t, tt, func() bool { return len(p.rows) == 1 && p.rows[0].id == "lost" && p.rows[0].lost })
 		tt.Key(0, ui.KeyEnter)
 		waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
 		if applied, _ := fixtureClipboardResult(clipboard); applied != "" || !p.visible {

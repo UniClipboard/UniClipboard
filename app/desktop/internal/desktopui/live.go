@@ -1685,6 +1685,36 @@ func newRequestID() string {
 	return hex.EncodeToString(b[:])
 }
 
+// The service shares its content readers across views and processes. Retry
+// only refused preview opens, within the original job and its deadline.
+func (v *entry) openPreviewContent(ctx context.Context, client *api.Client, part int, missing string) (api.HistoryContent, bool) {
+	for delay := 25 * time.Millisecond; ; delay *= 2 {
+		r, err := client.HistoryContent(ctx, v.id, part)
+		if err == nil {
+			return r, true
+		}
+		switch engineapi.Code(api.ReasonOf(err)) {
+		case engineapi.CodeNotFound, engineapi.CodeResourceExpired, engineapi.CodeSourceChanged:
+			v.contentError, v.contentLost = missing, true
+			return api.HistoryContent{}, false
+		case engineapi.CodeResourceExhausted:
+			if delay <= 100*time.Millisecond {
+				select {
+				case <-time.After(delay):
+					continue
+				case <-ctx.Done():
+				}
+			}
+			v.contentBusy = true
+		}
+		// A failed read cannot establish that the clipboard content is gone.
+		if !v.contentLost {
+			v.contentError = "读取内容失败。"
+		}
+		return api.HistoryContent{}, false
+	}
+}
+
 func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem, edge int) entry {
 	id := it.ID
 	v := projectHistory(it)
@@ -1721,9 +1751,11 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 			if it.Kind == "directory_reference" && p.Kind != "file" {
 				continue
 			}
-			r, err := client.HistoryContent(ctx, id, i)
-			if err != nil {
-				v.contentError = "目录内容不可用。"
+			r, ok := v.openPreviewContent(ctx, client, i, "目录内容不可用。")
+			if !ok {
+				if v.contentBusy || ctx.Err() != nil {
+					break
+				}
 				continue
 			}
 			if it.Kind == "directory_reference" {
@@ -1792,9 +1824,11 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 			if p.Kind != "file" {
 				continue
 			}
-			r, e := client.HistoryContent(ctx, id, i)
-			if e != nil {
-				v.contentError = "文件内容不可用。"
+			r, ok := v.openPreviewContent(ctx, client, i, "文件内容不可用。")
+			if !ok {
+				if v.contentBusy || ctx.Err() != nil {
+					break
+				}
 				continue
 			}
 			names = append(names, r.Name)
@@ -1819,9 +1853,8 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 			v.contentError = "此内容没有可显示的预览。"
 			break
 		}
-		r, e := client.HistoryContent(ctx, id, part)
-		if e != nil {
-			v.contentError = "内容已不可用。"
+		r, ok := v.openPreviewContent(ctx, client, part, "内容已不可用。")
+		if !ok {
 			break
 		}
 		v.picture, v.contentError, v.previewError = readHistoryImagePreview(ctx, r, edge, false)
@@ -1846,9 +1879,8 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 			v.contentError = "此内容没有可显示的预览。"
 			break
 		}
-		r, e := client.HistoryContent(ctx, id, part)
-		if e != nil {
-			v.contentError = "内容已不可用。"
+		r, ok := v.openPreviewContent(ctx, client, part, "内容已不可用。")
+		if !ok {
 			break
 		}
 		limit := int64(1 << 20)

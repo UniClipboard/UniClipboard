@@ -198,7 +198,7 @@ host requirements triggers a read of the active service identity over the
 profile socket. The reported directory must match the canonical profile
 directory. The CLI cannot supply a version on behalf of a missing host.
 Desktop ownership release takes the same profile installation lock as CLI and service installs. The installer checks requirements under that lock before activation and publication.
-When installation includes enablement, a failed configuration write restores the previous selection under the installation lock. Live replacement uses the same commit callback so the Engine can restore running instances.
+When installation includes enablement, a failed configuration write restores the previous selection under the installation lock. Live replacement preserves the order of enabled plugins. If backend binding fails after enablement, restore the prior configuration only while the written revision still matches. The Engine restores running instances.
 The service rechecks the pinned manifest at startup and leaves incompatible
 instances configured but inactive. It excludes their sync policies from Engine
 settings while preserving the on-disk configuration. Newly enabled instances

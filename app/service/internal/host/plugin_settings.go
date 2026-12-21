@@ -3,8 +3,11 @@ package host
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 
@@ -224,19 +227,23 @@ func (n *Node) InstallPlugin(ctx context.Context, in api.PluginInstallRequest) (
 				return &api.Error{Status: 400, Reason: "invalid_config", Message: "configure the plugin before enabling it"}
 			}
 		}
-		publish := func() error {
-			if err := commit(); err != nil {
-				return err
+		activate := func(publish func() error) error {
+			if running, ok := n.runningPlugins[id]; ok && running.Same(candidate) {
+				return publish()
 			}
-			if in.Enable {
-				return n.setPluginEnabledLocked(id, true)
-			}
-			return nil
+			return n.replaceInstalledPluginLocked(ctx, candidate, publish)
 		}
-		if running, ok := n.runningPlugins[id]; ok && running.Same(candidate) {
-			return publish()
+		if !in.Enable {
+			return activate(commit)
 		}
-		return n.replaceInstalledPluginLocked(ctx, candidate, publish)
+		return n.withInstallEnablement(id, func(enable func() error) error {
+			return activate(func() error {
+				if err := commit(); err != nil {
+					return err
+				}
+				return enable()
+			})
+		})
 	})
 	if err != nil {
 		return api.PluginInfo{}, installAPIError(ctx, err)
@@ -301,7 +308,42 @@ func (n *Node) RollbackPlugin(_ context.Context, id string) (api.PluginInfo, err
 }
 
 func (n *Node) setPluginEnabledLocked(id string, on bool) error {
-	st := n.cfg.State()
+	_, err := n.writePluginEnabled(n.cfg.State(), id, on)
+	return err
+}
+
+// Backend binding can still fail after the Engine calls publish. Undo only our own write.
+func (n *Node) withInstallEnablement(id string, activate func(func() error) error) error {
+	var previous []byte
+	var written string
+	err := activate(func() error {
+		st := n.cfg.State()
+		if slices.Contains(st.Config.ExternalPlugins(), id) {
+			return nil
+		}
+		raw, err := os.ReadFile(st.Path)
+		if err != nil {
+			return err
+		}
+		digest := sha256.Sum256(raw)
+		if hex.EncodeToString(digest[:]) != st.Revision {
+			return config.ErrConflict
+		}
+		next, err := n.writePluginEnabled(st, id, true)
+		if err == nil {
+			previous, written = raw, next.Revision
+		}
+		return err
+	})
+	if err != nil && written != "" {
+		if _, restoreErr := n.cfg.Replace(written, previous); restoreErr != nil {
+			return errors.Join(err, errors.New("could not restore plugin configuration after failed update"))
+		}
+	}
+	return err
+}
+
+func (n *Node) writePluginEnabled(st config.State, id string, on bool) (config.State, error) {
 	cfg := st.Config
 	cfg.Plugins.Lua = slices.DeleteFunc(slices.Clone(cfg.Plugins.Lua), func(x string) bool { return x == id })
 	cfg.Plugins.Order = slices.DeleteFunc(slices.Clone(cfg.Plugins.Order), func(x string) bool { return x == id })
@@ -325,15 +367,16 @@ func (n *Node) setPluginEnabledLocked(id string, on bool) error {
 	}
 	var raw bytes.Buffer
 	if err := toml.NewEncoder(&raw).Encode(cfg); err != nil {
-		return err
+		return config.State{}, err
 	}
-	if _, err := n.cfg.Replace(st.Revision, raw.Bytes()); err != nil {
+	next, err := n.cfg.Replace(st.Revision, raw.Bytes())
+	if err != nil {
 		if errors.Is(err, config.ErrConflict) {
-			return &api.Error{Status: 409, Reason: "conflict", Message: "configuration changed; retry"}
+			return config.State{}, &api.Error{Status: 409, Reason: "conflict", Message: "configuration changed; retry"}
 		}
-		return err
+		return config.State{}, err
 	}
-	return nil
+	return next, nil
 }
 
 func (n *Node) PluginSettings(ctx context.Context, id string) (api.PluginSettings, error) {

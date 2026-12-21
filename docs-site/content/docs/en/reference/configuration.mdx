@@ -159,7 +159,7 @@ When you load an older configuration, Unic reports deprecated keys. A new key ta
 | `on_error` | `"continue"` | Behavior on plugin failure: `continue` discards the plugin's result and syncs normally; `block_sync` keeps the item local only |
 
 <Callout type="warn">
-If you rely on a plugin to block sensitive content from syncing, set `on_error = "block_sync"` for it; otherwise, content will still sync normally if the plugin errors.
+If you rely on a processor to prevent sensitive content from syncing, set `on_error = "block_sync"` for it. If Desktop hands the service over to standalone mode and cancels that processor, the current item stays local. The stopped processor cannot protect new items. Check its running version with `unic plugin list` before copying sensitive content.
 </Callout>
 
 ### `[plugins.instances."<ID>"]`

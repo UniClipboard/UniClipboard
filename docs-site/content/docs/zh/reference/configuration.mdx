@@ -159,7 +159,7 @@ enabled = false
 | `on_error` | `"continue"` | 插件失败时的处理：`continue` 丢弃该插件的结果后照常同步；`block_sync` 让这条内容只留在本机 |
 
 <Callout type="warn">
-如果你依赖某个插件阻止敏感内容外发，请为它设置 `on_error = "block_sync"`，否则插件出错时内容仍会照常同步。
+如果你依赖某个处理器阻止敏感内容外发，请为它设置 `on_error = "block_sync"`。如果桌面端移交服务时取消了这次处理，当前条目会留在本机。已停止的处理器无法保护新内容。复制敏感内容前，请用 `unic plugin list` 确认处理器的运行版本。
 </Callout>
 
 ### `[plugins.instances."<ID>"]`

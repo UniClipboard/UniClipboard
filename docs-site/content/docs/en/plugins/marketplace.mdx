@@ -69,6 +69,8 @@ The Marketplace can update an active plugin in the current service process when 
 
 Installing, uninstalling, or rolling back never deletes your clipboard history or plugin settings.
 
+When Desktop hands a running `unicd` service over to standalone mode, the service stops each instance whose running version requires Desktop. It keeps the enabled setting, plugin data, and channel authorizations. Other plugins continue to run. To restore the stopped instances, have a compatible Desktop version start and own a new service. Reopening Desktop can reuse the standalone service.
+
 ## CLI Operations
 
 Without the desktop app, manage plugins with `unic plugin` (see [CLI Reference](../cli/reference) for all options):
@@ -91,7 +93,7 @@ unic plugin settings show <id>               # Show settings schema and current 
 unic plugin settings save <id> values.json   # Save settings; file format is {"values":{...}}
 ```
 
-`unic plugin list` distinguishes between the version on disk and the version actually running, and indicates whether a restart is required.
+`unic plugin list` shows the installed version, the running version, and whether a restart is required. After handoff, a stopped plugin can still show `CONFIGURED` as `true` and `RUNNING` as `-`. Check `INCOMPATIBLE` for the requirements of the version on disk.
 
 The install URL only accepts GitHub HTTPS repository URLs (`.git` optional). Do not paste `tree/...` or `blob/...` web URLs; use `--path` for subdirectories. Only public repositories are supported.
 
@@ -111,4 +113,5 @@ unic plugin enable unic.wenshushu
 
 - If a plugin crashes, it restarts automatically with 1s, 2s, and 4s backoff, up to 3 times within 60 seconds; after that, it is marked unavailable and must be restarted manually.
 - When a processor errors or times out, the default policy (`continue`) discards that plugin's tags and settings for the item, and the item is saved and synced as usual. If a plugin is meant to block sensitive content from syncing, set its error policy to `block_sync` (see [Configuration Reference](../reference/configuration)).
+- A processor stopped during handoff cannot protect new items. Check that it is running before copying sensitive content.
 - Plugins never receive your device addresses or pairing information, and their error text or output is never written to logs.

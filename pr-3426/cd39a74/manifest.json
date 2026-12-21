@@ -1,0 +1,165 @@
+{
+  "generatedAt": "2026-12-21T15:11:09Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "历史详情与快捷面板现在区分内容确实丢失和预览读取失败，并在内容读取受限时重试及暂停邻项预取。",
+  "changedFiles": [
+    "app/desktop/e2e/cases/incremental-browsing.txtar",
+    "app/desktop/e2e/cases/quick-panel.txtar",
+    "app/desktop/internal/desktopui/acceptance_browsing_test.go",
+    "app/desktop/internal/desktopui/acceptance_quick_panel_test.go",
+    "app/desktop/internal/desktopui/live.go",
+    "app/desktop/internal/desktopui/live_details.go",
+    "app/desktop/internal/desktopui/live_quick.go",
+    "app/desktop/internal/desktopui/view.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history",
+      "reason": "详情内容读取失败状态与内容确实不可用状态被区分，且预览读取加入受限重试。"
+    },
+    {
+      "surface": "quick-panel",
+      "reason": "条目仅在内容确实丢失时显示为不可用；预览超限或临时读取失败时仍可执行粘贴。"
+    }
+  ],
+  "reviewHints": [
+    "确认临时读取失败不会把可用条目标记为丢失或禁用粘贴，确实丢失的条目仍不可粘贴。",
+    "检查预览超限时的错误提示与条目状态是否清晰，并观察受限后邻项预取暂停及选择变化后的恢复。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-preview",
+      "title": "历史详情预览读取状态",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.949987625,
+      "mp4": "history-preview.mp4",
+      "gif": "history-preview.gif",
+      "screenshots": [
+        {
+          "file": "history-preview-01-step-3.png",
+          "name": "step-3",
+          "caption": "记录详情区域内容及列表布局是否保持稳定。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-preview-02-step-5.png",
+          "name": "step-5",
+          "caption": "对比切换后的详情状态与列表布局。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先查看当前历史列表与详情区域的初始状态。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中一条历史记录，检查详情预览的读取状态呈现。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录详情区域内容及列表布局是否保持稳定。",
+          "target": "history-preview-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到另一条文本记录，观察详情预览状态是否随条目更新。",
+          "target": "HTTP 超时与链路追踪中间件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "对比切换后的详情状态与列表布局。",
+          "target": "history-preview-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-content-boundaries",
+      "title": "快捷面板超限文本与丢失条目",
+      "page": "quick-panel",
+      "theme": "dark",
+      "width": 680,
+      "height": 520,
+      "pixelScale": 2,
+      "durationSec": 1.350105064,
+      "mp4": "quick-panel-content-boundaries.mp4",
+      "gif": "quick-panel-content-boundaries.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-content-boundaries-01-step-1.png",
+          "name": "step-1",
+          "caption": "先观察快捷面板中两类新增边界条目的初始状态。",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-content-boundaries-02-step-3.png",
+          "name": "step-3",
+          "caption": "查看超长文本条目的提示，并确认条目仍可操作。",
+          "width": 1640,
+          "height": 796
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "先观察快捷面板中两类新增边界条目的初始状态。",
+          "target": "quick-panel-content-boundaries-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中超长文本，检查内容受限时的状态提示。",
+          "target": "历史：超长文本预览边界",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看超长文本条目的提示，并确认条目仍可操作。",
+          "target": "quick-panel-content-boundaries-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "尝试复制超长文本，检查内容仍可用于粘贴。",
+          "target": "Ctrl+C",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到确实已丢失的文件条目，比较其状态提示。",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "观察丢失文件的状态提示是否与超长文本不同。",
+          "status": "warn"
+        },
+        {
+          "action": "key",
+          "caption": "尝试复制丢失文件，检查该条目是否不可粘贴。",
+          "status": "warn"
+        }
+      ],
+      "warnings": [
+        "tree lookup failed: dial unix /tmp/unic-ui-preview-2400032363/automation.sock: connect: no such file or directory",
+        "screenshot \"step-6\" failed: dial unix /tmp/unic-ui-preview-2400032363/automation.sock: connect: no such file or directory",
+        "key \"Ctrl+C\" failed: dial unix /tmp/unic-ui-preview-2400032363/automation.sock: connect: no such file or directory"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "prNumber": 3426,
+  "generatedAt": "2026-12-21T15:10:51.529Z",
+  "model": "gpt-6-luna",
+  "summary": "历史详情与快捷面板现在区分内容确实丢失和预览读取失败，并在内容读取受限时重试及暂停邻项预取。",
+  "reason": "现有样本没有快捷面板中的超限文本与真实丢失条目，补充这两种边界以检查状态区分及粘贴可用性。",
+  "impactedPages": [
+    "history",
+    "quick-panel"
+  ],
+  "itemCount": 2,
+  "overlay": {
+    "reason": "现有样本没有快捷面板中的超限文本与真实丢失条目，补充这两种边界以检查状态区分及粘贴可用性。",
+    "quickEntries": [
+      {
+        "ID": "preview-over-limit",
+        "Title": "超长文本预览边界",
+        "Text": "用于合成预览超限场景的测试文本",
+        "Kind": "文本",
+        "Source": "本机",
+        "Age": "刚刚",
+        "Tags": []
+      },
+      {
+        "ID": "missing-file",
+        "Title": "已丢失的文件",
+        "Text": "已丢失的文件",
+        "Kind": "文件",
+        "Source": "本机",
+        "Age": "刚刚",
+        "Tags": [],
+        "Lost": true
+      }
+    ]
+  }
+}

@@ -40,7 +40,7 @@ func Result(err error) string {
 		switch {
 		case e.diagnosticCode == "timeout" || e.Status == 408 || e.Status == 504:
 			return "timeout"
-		case e.diagnosticCode == "auth_unavailable" || e.Status == 401 || e.Status == 403:
+		case e.CredentialUnavailable() || e.Status == 403:
 			return "auth"
 		case e.Status == 413 || e.Status == 429:
 			return "limited"

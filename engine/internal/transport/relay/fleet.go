@@ -53,12 +53,30 @@ func (f *Fleet) ensure(ctx context.Context, origin string) bool {
 	return ok
 }
 
+// AuthWait lets one outbound delivery stop waiting for host credentials.
+// Only credential preparation and refresh after a definite 401 may use it.
+type AuthWait func(ctx context.Context, rejected bool, authorize func(context.Context) bool) bool
+
+type authWaitKey struct{}
+
+func WithAuthWait(ctx context.Context, wait AuthWait) context.Context {
+	if wait == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, authWaitKey{}, wait)
+}
+
 func (c Config) dial(origin, key string) (*relayclient.Client, error) {
 	cfg := relayclient.Config{BaseURL: origin, Logger: c.Log, AccessKey: key}
 	if auth := c.Auth; auth != nil {
 		cfg.AccessKey = ""
 		cfg.AccessKeyProvider = func() (string, bool) { return auth.AccessKey(origin) }
-		cfg.OnAuthFailure = func(ctx context.Context, rejected string) bool { return auth.OnUnauthorized(ctx, origin, rejected) }
+		cfg.OnAuthFailure = func(ctx context.Context, rejected string) bool {
+			if wait, ok := ctx.Value(authWaitKey{}).(AuthWait); ok {
+				return wait(ctx, true, func(ctx context.Context) bool { return auth.OnUnauthorized(ctx, origin, rejected) })
+			}
+			return auth.OnUnauthorized(ctx, origin, rejected)
+		}
 	}
 	if c.Configure != nil {
 		c.Configure(&cfg)

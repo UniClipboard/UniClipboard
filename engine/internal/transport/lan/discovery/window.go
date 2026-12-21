@@ -142,7 +142,7 @@ func (w *Window) Run(p *Presence, serve func(context.Context, *landirect.PeerCon
 		return
 	}
 	link, ep := p.Link, p.Endpoint
-	m := &MDNS{Interface: p.mdns.Interface, Endpoint: p.mdns.Endpoint, PairUntil: w.until}
+	m := &MDNS{Interface: p.mdns.Interface, Endpoint: p.mdns.Endpoint, PairUntil: w.until, logger: p.mdns.logger}
 	w.mu.Lock()
 	w.link, w.mdns = link, m
 	w.mu.Unlock()

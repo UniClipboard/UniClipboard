@@ -3,6 +3,7 @@ package discovery
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"net/netip"
 	"sync"
@@ -20,6 +21,7 @@ type MDNS struct {
 	Endpoint    netip.AddrPort
 	PairUntil   time.Time
 	Authorized  bool
+	logger      *slog.Logger
 	mu          sync.Mutex
 	current     announcement
 	advertising bool
@@ -71,13 +73,15 @@ func (m *MDNS) Run(ctx context.Context, publish func(Event)) error {
 	return m.run(ctx, publish)
 }
 
-func (m *MDNS) run(ctx context.Context, publish func(Event)) error {
+func (m *MDNS) run(ctx context.Context, publish func(Event)) (err error) {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if !m.Authorized && !time.Now().Before(m.PairUntil) {
 		return nil
 	}
+	stage := "link"
+	defer func() { logFailure(ctx, m.logger, stage, m.Endpoint.Addr(), err) }()
 	if m.Interface == nil {
 		return net.ErrClosed
 	}
@@ -86,13 +90,20 @@ func (m *MDNS) run(ctx context.Context, publish func(Event)) error {
 	if m.Endpoint.Addr().Is6() {
 		network = "udp6"
 		group.IP = net.ParseIP("ff02::fb")
-		group.Zone = m.Interface.Name
 	}
+	stage = "socket"
 	socket, err := net.ListenMulticastUDP(network, m.Interface, group)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = socket.Close() }()
+	// ListenMulticastUDP binds a wildcard address before joining on the
+	// selected interface. Winsock rejects a zone on that wildcard. Scope
+	// only the link-local destination used for sending.
+	if network == "udp6" {
+		group.Zone = m.Interface.Name
+	}
+	stage = "configure"
 	pc, err := multicast(socket, m.Interface, network == "udp6")
 	if err != nil {
 		return err
@@ -105,8 +116,10 @@ func (m *MDNS) run(ctx context.Context, publish func(Event)) error {
 		return err
 	}
 	if publish == nil {
+		stage = "advertise"
 		return m.respond(ctx, pc, send)
 	}
+	stage = "browse"
 	return m.browse(ctx, pc, send, publish)
 }
 
@@ -270,18 +283,11 @@ func multicast(s *net.UDPConn, iface *net.Interface, v6 bool) (*multicastSocket,
 		if err := conn.SetMulticastLoopback(true); err != nil {
 			return nil, err
 		}
-		if err := conn.SetControlMessage(ipv6.FlagInterface, true); err != nil {
+		if err := pc.ipv6PacketInfo(conn); err != nil {
 			return nil, err
 		}
 		if err := conn.SetMulticastHopLimit(ttl); err != nil {
 			return nil, err
-		}
-		pc.read = func(b []byte) (int, int, netip.AddrPort, error) {
-			n, cm, src, err := conn.ReadFrom(b)
-			if err != nil || cm == nil {
-				return 0, 0, netip.AddrPort{}, err
-			}
-			return n, cm.IfIndex, src.(*net.UDPAddr).AddrPort(), nil
 		}
 		return pc, nil
 	}
@@ -292,18 +298,11 @@ func multicast(s *net.UDPConn, iface *net.Interface, v6 bool) (*multicastSocket,
 	if err := conn.SetMulticastLoopback(true); err != nil {
 		return nil, err
 	}
-	if err := conn.SetControlMessage(ipv4.FlagInterface, true); err != nil {
+	if err := pc.ipv4PacketInfo(conn); err != nil {
 		return nil, err
 	}
 	if err := conn.SetMulticastTTL(ttl); err != nil {
 		return nil, err
-	}
-	pc.read = func(b []byte) (int, int, netip.AddrPort, error) {
-		n, cm, src, err := conn.ReadFrom(b)
-		if err != nil || cm == nil {
-			return 0, 0, netip.AddrPort{}, err
-		}
-		return n, cm.IfIndex, src.(*net.UDPAddr).AddrPort(), nil
 	}
 	return pc, nil
 }

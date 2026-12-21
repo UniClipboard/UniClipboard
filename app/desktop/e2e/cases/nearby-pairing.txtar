@@ -2,8 +2,9 @@
 # Mode: process
 # Environment: local-lan
 # Purpose: Pair two fresh local services through the real Desktop sheets in both directions.
-# Steps: Open both sheets, refresh one window, select the other label, verify fingerprints and approve separately. Repeat with fresh profiles and the opposite initiator.
+# Steps: On Windows first check the initial label and socket lifetime across close and reopen. Open both sheets, refresh one window, select the other label, verify fingerprints and approve separately. Repeat with fresh profiles and the opposite initiator.
 # Expected: Only bilateral approval connects both peers. Closing the sheets stops polling and preserves the connection.
 # Forbidden: External peers, injected observations, automatic approval, system clipboard access or native window claims.
 
+[windows] windows-nearby-listener
 acceptance desktopui nearby-pairing

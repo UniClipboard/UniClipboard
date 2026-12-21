@@ -25,7 +25,7 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 	if os.Getenv("UNIC_LAN_E2E") != "1" {
 		t.Skip("needs a LAN interface")
 	}
-	for _, mode := range []string{"silent", "relay-direct", "relay-offline", "relay-stalled", "relay-only", "unified", "offline", "separated", "restart", "restricted", "fresh", "trusted", "crossed", "repair", "unpair", "cancel", "voted-expiry", "stale", "partial", "disjoint", "both"} {
+	for _, mode := range []string{"silent", "relay-direct", "relay-offline", "relay-stalled", "relay-only", "unified", "offline", "separated", "restart", "restricted", "fresh", "rediscover", "trusted", "crossed", "repair", "unpair", "cancel", "voted-expiry", "stale", "partial", "disjoint", "both"} {
 		t.Run(mode, func(t *testing.T) {
 			var a, b node
 			separated := mode == "separated" || mode == "restart"
@@ -333,6 +333,15 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 			if failures != 0 || xe != nil || ye != nil || x.State != store.BindingAuthorized || y.State != store.BindingAuthorized || len(x.RemoteContext) != 32 || !bytes.Equal(x.RemoteContext, y.RemoteContext) {
 				t.Fatalf("bilateral approval failed: failures=%d states=%s/%s", failures, x.State, y.State)
 			}
+			if mode == "rediscover" {
+				// The isolated direct handshake above needs no discovery. Retire
+				// both temporary endpoints before testing the saved LAN grants.
+				cancel()
+				_ = left.Close()
+				_ = right.Close()
+				verifyApprovedRediscovery(t, a, b)
+				return
+			}
 			if mode == "partial" || mode == "both" || mode == "trusted" {
 				p, e := a.e.st.InstanceBinding(x.DeviceID, string(api.BackendTailcat))
 				if e != nil || (p.State == store.BindingAuthorized) != (mode != "partial") {
@@ -442,4 +451,57 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 			writeReceiveE2EReceipt(t, "lan-"+mode+".json", map[string]any{"actions": 2, "matching_authorization": true})
 		})
 	}
+}
+
+// Fail on a missing saved grant, an address copied from a previous session,
+// a fallback route, lost acknowledgement or a second receiver commit.
+func verifyApprovedRediscovery(t *testing.T, a, b node) {
+	t.Helper()
+	for _, n := range []node{a, b} {
+		if err := n.e.Close(bg); err != nil {
+			t.Fatal("close first-contact engine")
+		}
+	}
+	for _, n := range []*node{&a, &b} {
+		e, err := New(bg, Options{DataDir: n.dir})
+		if err != nil {
+			t.Fatal("reopen approved LAN profile")
+		}
+		t.Cleanup(func() { _ = e.Close(bg) })
+		n.e = e
+		if len(e.dev.RecognitionAccess().Recognize) != 1 {
+			t.Fatal("expected one durable recognition grant")
+		}
+		updateSettings(t, e, func(s *Settings) {
+			s.Sync.TransportPolicy = api.TransportPolicy{Enabled: true, LanDirect: true}
+		})
+		start(t, *n)
+	}
+	eventually(t, "both saved LAN grants to reconnect without new approval or supplied addresses", func() bool {
+		return a.e.deliv.Nearby.Connected(b.e.ident.DeviceID()) && b.e.deliv.Nearby.Connected(a.e.ident.DeviceID())
+	})
+	const sample = "approved LAN rediscovery"
+	if sendText(t, a, b, sample).Outcome != api.OutcomeSuccess {
+		t.Fatal("missing LAN acknowledgement")
+	}
+	r := waitReceived(t, b.e, 1)[0]
+	if r.PeerID != selfID(a.e) || len(r.Content.Parts) != 1 || r.Content.Parts[0].MIME != MimeText {
+		t.Fatal("unexpected LAN receiver or content")
+	}
+	h, err := b.e.RetainContent(bg, r.Content.ID)
+	if err != nil {
+		t.Fatal("retain LAN receipt")
+	}
+	defer func() { _ = b.e.ReleaseContent(bg, h.LeaseID) }()
+	if readAll(t, b.e, h.LeaseID, r.Content.Parts[0].ID) != sample {
+		t.Fatal("LAN content mismatch")
+	}
+	time.Sleep(5 * time.Second)
+	if rs := received(b.e); len(rs) != 1 || rs[0].ReceiptID != r.ReceiptID {
+		t.Fatal("missing or duplicate LAN receipt")
+	}
+	writeReceiveE2EReceipt(t, "lan-rediscover.json", map[string]any{
+		"approval_actions": 2, "cold_restart": true, "injected_addresses_after_restart": 0,
+		"lan_only": true, "acknowledged": true, "matching_receipts": 1, "duplicate_watch_seconds": 5,
+	})
 }

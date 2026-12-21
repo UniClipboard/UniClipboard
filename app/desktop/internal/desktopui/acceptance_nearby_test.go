@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,6 +32,9 @@ func scenarioNearbyPairing(t *testing.T) {
 		}
 	}()
 	exe := filepath.Join(root, "unicd")
+	if runtime.GOOS == "windows" {
+		exe += ".exe"
+	}
 	buildLiveDaemon(ctx, t, exe)
 	binary, err := os.ReadFile(exe)
 	if err != nil {

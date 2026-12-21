@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"log/slog"
 	"net/netip"
 	"sync/atomic"
 
@@ -19,21 +20,24 @@ type Presence struct {
 	access   atomic.Pointer[landirect.PeerAccess]
 }
 
-func Listen(ctx context.Context, local *identity.Identity) (*Presence, error) {
+func Listen(ctx context.Context, local *identity.Identity, logger *slog.Logger) (*Presence, error) {
 	iface, prefix, err := landirect.PairingLink()
 	if err != nil {
+		logFailure(ctx, logger, "link", netip.Addr{}, err)
 		return nil, err
 	}
 	ep, err := landirect.NewPeerEndpointOn(ctx, local, prefix.Addr())
 	if err != nil {
+		logFailure(ctx, logger, "listener", prefix.Addr(), err)
 		return nil, err
 	}
 	addr, err := netip.ParseAddrPort(ep.Addrs()[0])
 	if err != nil {
 		_ = ep.Close()
+		logFailure(ctx, logger, "listener", prefix.Addr(), err)
 		return nil, err
 	}
-	return &Presence{Link: New(ctx, prefix), Endpoint: ep, mdns: &MDNS{Interface: iface, Endpoint: addr, Authorized: true}}, nil
+	return &Presence{Link: New(ctx, prefix), Endpoint: ep, mdns: &MDNS{Interface: iface, Endpoint: addr, Authorized: true, logger: logger}}, nil
 }
 
 func (p *Presence) Current() bool {

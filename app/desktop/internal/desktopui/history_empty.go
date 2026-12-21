@@ -411,7 +411,7 @@ func (d *viewState) activeRelaxations() []historyRelaxation {
 }
 
 func (d *viewState) timeRangeLabel(v string) string {
-	for _, c := range d.searchValues() {
+	for _, c := range d.liveSearchValues() {
 		if c.dimension == "time" && c.value == v {
 			return d.tr(c.label)
 		}

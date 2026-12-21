@@ -456,7 +456,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 			mainIDs = append(mainIDs, row.id)
 		}
 		started = time.Now()
-		quick.query = tc.input
+		quick.search().buffer = tc.input
 		quick.applySearch()
 		wait("panel "+tc.name, func() bool {
 			quick.live.poll(quick)
@@ -474,23 +474,23 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		}
 	}
 	checks = append(checks, "both editors exercise mixed-script terms, phrases, escapes and negative controls beyond the first page")
-	quick.query = `"foo bar"`
+	quick.search().buffer = `"foo bar"`
 	quick.applySearch()
 	wait("quick phrase", func() bool {
 		quick.live.poll(quick)
 		return !quick.live.d.live.loading && len(quick.rows) == 1 && quick.rows[0].id == phrase
 	})
-	quick.query = ""
-	quick.chips = []qpFilter{{dimension: "tag", value: "work"}, {dimension: "tag", value: "design"}}
+	quick.search().buffer = ""
+	quick.search().tags = []string{"work", "design"}
 	quick.applySearch()
 	wait("quick intersection", func() bool {
 		quick.live.poll(quick)
 		return !quick.live.d.live.loading && len(quick.rows) == 1 && quick.rows[0].id == longID
 	})
-	quick.chips = nil
-	quick.query = "no-such-content"
+	quick.search().tags = nil
+	quick.search().buffer = "no-such-content"
 	quick.applySearch()
-	quick.query = `"foo bar"`
+	quick.search().buffer = `"foo bar"`
 	quick.applySearch()
 	wait("quick stale generation", func() bool {
 		quick.live.poll(quick)
@@ -713,7 +713,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	requireIDs(engineapi.HistorySearchQuery{Tags: []string{"favorite"}})
 	favoriteQuick := newLiveQuick(ctx, client, "light", nil)
 	defer favoriteQuick.live.d.live.cancel()
-	favoriteQuick.query = "favorite acceptance marker"
+	favoriteQuick.search().buffer = "favorite acceptance marker"
 	wait("quick panel record", func() bool {
 		favoriteQuick.live.poll(favoriteQuick)
 		return favoriteQuick.active() != nil && favoriteQuick.active().id == favoriteID
@@ -731,10 +731,11 @@ func scenarioHistorySearchProcess(t *testing.T) {
 
 	// Keep the search buffer and selection unchanged while the service replaces
 	// a tag. A cached list must forget the old tag and show the replacement.
-	favoriteQuick.query = "#acceptance-"
-	favoriteQuick.suggestOpen = true
+	favoriteQuick.search().buffer = "#acceptance-"
+	cursor := len([]rune(favoriteQuick.search().buffer))
+	favoriteQuick.search().change(favoriteQuick.live.d, cursor, cursor)
 	hasSuggestion := func(tag string) bool {
-		return slices.ContainsFunc(favoriteQuick.suggestions(), func(f qpFilter) bool {
+		return slices.ContainsFunc(favoriteQuick.suggestions(), func(f searchCandidate) bool {
 			return f.dimension == "tag" && f.value == tag
 		})
 	}

@@ -217,8 +217,7 @@ func (l *liveState) loadCatalogue(d *viewState) {
 			l.catalogueComplete = complete
 			l.catalogueBaseSerial = serial
 			l.catalogue = values
-			l.suggestionSourcesRevision++
-			if !d.isQuickPanel && d.search.initialized {
+			if d.search.initialized && d.search.buffer != "" {
 				d.search.change(d, d.search.start, d.search.end)
 			}
 		}:
@@ -273,21 +272,29 @@ func (d *viewState) liveSearchValues() []searchCandidate {
 		add("type", v[0], v[1])
 	}
 	add("favorite", plugin.TagFavorite, "已收藏")
-	for _, f := range []struct{ field, dim string }{{"tag", "tag"}, {"source", "source"}, {"extension", "extension"}} {
-		for _, v := range d.live.catalogue[f.field] {
-			label := v.Label
-			if f.field == "tag" {
-				label = d.tagLabel(v.Value)
-			}
-			if f.field == "extension" {
-				label = "." + v.Value
-			}
-			add(f.dim, v.Value, label)
+	for _, v := range d.live.catalogue["tag"] {
+		if v.Value != "" && v.Value != plugin.TagFavorite {
+			add("tag", v.Value, v.Label)
 		}
 	}
 	for _, tag := range d.tags {
-		if !slices.ContainsFunc(out, func(v searchCandidate) bool { return v.dimension == "tag" && v.value == tag.id }) {
-			add("tag", tag.id, d.tagLabel(tag.id))
+		if tag.id != "" && tag.id != plugin.TagFavorite && !slices.ContainsFunc(out, func(v searchCandidate) bool { return v.dimension == "tag" && v.value == tag.id }) {
+			add("tag", tag.id, tag.name)
+		}
+	}
+	for _, v := range d.live.catalogue["source"] {
+		if v.Value != "" {
+			add("source", v.Value, v.Label)
+		}
+	}
+	for _, dev := range d.devices {
+		if dev.id != "" && !slices.ContainsFunc(out, func(v searchCandidate) bool { return v.dimension == "source" && v.value == dev.id }) {
+			add("source", dev.id, d.sourceName(dev.id))
+		}
+	}
+	for _, v := range d.live.catalogue["extension"] {
+		if v.Value != "" {
+			add("extension", v.Value, "."+v.Value)
 		}
 	}
 	for _, v := range searchTimes {

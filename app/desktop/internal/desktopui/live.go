@@ -247,9 +247,9 @@ type liveState struct {
 	catalogueBase                              map[string][]engineapi.HistorySearchCandidate
 	catalogueComplete                          map[string]bool
 	catalogue                                  map[string][]engineapi.HistorySearchCandidate
-	suggestionSourcesRevision                  uint64
-	counts                                     map[string]uint64
-	sidebarCounts                              map[string]uint64
+
+	counts        map[string]uint64
+	sidebarCounts map[string]uint64
 
 	ctx                                          context.Context
 	cancel                                       context.CancelFunc
@@ -908,7 +908,6 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 				if !reflect.DeepEqual(d.devices, devices) {
 					d.devices = devices
 				}
-				l.suggestionSourcesRevision++
 				// Keep the fingerprint tab and checked groups through a background
 				// refresh only while the reviewed request is unchanged.
 				reviews := make(map[string]*fingerprintPanelState, len(d.pending))

@@ -36,30 +36,8 @@ func newLiveQuick(ctx context.Context, client *api.Client, theme string, root fu
 	desktop := NewDesktop(ctx, client)
 	p.live = &quickLive{d: desktop.d, root: root, mergeDone: make(chan func(), 4)}
 	p.live.d.isQuickPanel = true
+	p.live.d.search.initialized = true
 	return p
-}
-
-func (p *quickPanelState) syncSearchConditions() {
-	s := &p.live.d.search
-	s.buffer, s.start, s.end = p.query, p.queryStart, p.queryEnd
-	s.searchConditions = searchConditions{query: p.literalQuery(), favorite: p.favoriteOnly}
-	if p.kind != "" {
-		s.types = []string{searchChoiceID(searchTypes, p.kind)}
-	}
-	for _, chip := range p.chips {
-		switch chip.dimension {
-		case "type":
-			s.types = append(s.types, searchChoiceID(searchTypes, chip.value))
-		case "tag":
-			s.tags = append(s.tags, chip.value)
-		case "source":
-			s.sources = append(s.sources, chip.value)
-		case "time":
-			s.timeRange = searchChoiceID(searchTimes, chip.value)
-		case "extension":
-			s.extension = strings.TrimPrefix(strings.ToLower(chip.value), ".")
-		}
-	}
 }
 
 func (q *quickLive) poll(p *quickPanelState) {
@@ -78,7 +56,9 @@ drained:
 	l := d.live
 	// The existing 300 ms editor debounce remains authoritative.
 	if p.queryDue.IsZero() {
-		p.syncSearchConditions()
+		if d.search.last != d.search.buffer {
+			d.search.change(d, d.search.start, d.search.end)
+		}
 		if p.previewID != "" {
 			d.selected = p.previewID
 		}
@@ -232,13 +212,13 @@ func (p *quickPanelState) liveRelaxations() []qpRelaxation {
 		dims = append(dims, dim)
 		queries = append(queries, trial)
 	}
-	add("favorite", p.favoriteOnly, func(q *engineapi.HistorySearchQuery) {
+	add("favorite", p.search().favorite, func(q *engineapi.HistorySearchQuery) {
 		q.Tags = slices.DeleteFunc(q.Tags, func(t string) bool { return t == plugin.TagFavorite })
 	})
 	add("type", len(q.Types) > 0, func(q *engineapi.HistorySearchQuery) { q.Types = nil })
 	hasNonFavTag := slices.ContainsFunc(q.Tags, func(t string) bool { return t != plugin.TagFavorite })
 	add("tag", hasNonFavTag, func(q *engineapi.HistorySearchQuery) {
-		if p.favoriteOnly {
+		if p.search().favorite {
 			q.Tags = []string{plugin.TagFavorite}
 		} else {
 			q.Tags = nil

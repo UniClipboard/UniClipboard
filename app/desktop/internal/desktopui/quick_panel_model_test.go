@@ -16,13 +16,13 @@ func TestQuickPanelSearchRetriesAfterSupersededRequestReleasesSlot(t *testing.T)
 
 	// Model the unsatisfied first query, with its canceled worker still
 	// holding the only search slot when the equivalent edit settles.
-	panel.query = "github.com"
+	panel.search().buffer = "github.com"
 	live.key = panel.live.d.liveQueryKey()
 	live.loading = true
 	live.searchSlots <- struct{}{}
 	live.nextRefresh = time.Now().Add(historyRecoveryInterval)
 
-	panel.query += " "
+	panel.search().buffer += " "
 	panel.queryChanged()
 	view.Advance(350 * time.Millisecond)
 	if !panel.queryDue.IsZero() || len(panel.rows) != 0 {
@@ -54,7 +54,7 @@ func TestQuickPanelDeadlineReplacedAfterIdle(t *testing.T) {
 		mounts++
 		panel.bindPanel(nil)
 		ui.TextInputBase(panel.queryText).OnChange(func() {
-			panel.query = panel.queryText.Peek()
+			panel.search().buffer = panel.queryText.Peek()
 			panel.queryChanged()
 		}).Label("search").AutoFocus()
 	}, 300, 60)
@@ -86,8 +86,8 @@ func TestQuickPanelDeadlineReplacedAfterIdle(t *testing.T) {
 	if panel.panelNow().Before(firstDeadline) || !panel.panelNow().Before(secondDeadline) {
 		t.Fatalf("expected to cross only the first deadline, got %v", panel.panelNow())
 	}
-	if panel.query != "do" || len(panel.rows) != 1 {
-		t.Fatalf("superseded deadline changed the pending query or rows: query %q, rows %d", panel.query, len(panel.rows))
+	if panel.search().buffer != "do" || len(panel.rows) != 1 {
+		t.Fatalf("superseded deadline changed the pending query or rows: query %q, rows %d", panel.search().buffer, len(panel.rows))
 	}
 	generation := live.loadGeneration
 	tt.Advance(180 * time.Millisecond)
@@ -96,8 +96,8 @@ func TestQuickPanelDeadlineReplacedAfterIdle(t *testing.T) {
 	}
 
 	tt.Type("g")
-	if panel.query != "dog" || mounts != 1 || panel.panelMount.cancelTimer == nil {
-		t.Fatalf("retained input lost editing state: query %q, mounts %d", panel.query, mounts)
+	if panel.search().buffer != "dog" || mounts != 1 || panel.panelMount.cancelTimer == nil {
+		t.Fatalf("retained input lost editing state: query %q, mounts %d", panel.search().buffer, mounts)
 	}
 	m := panel.panelMount
 	tt.Close()

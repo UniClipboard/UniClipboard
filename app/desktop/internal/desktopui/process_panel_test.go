@@ -48,9 +48,9 @@ func TestProcessPanelReopenResetsSelectionToFirstRow(t *testing.T) {
 		t.Fatalf("initial selection = (%d, %v), want (0, hist-00)", q1.selected, q1.active())
 	}
 
-	q1.query = "keep-query"
-	q1.kind = "文本"
-	q1.chips = []qpFilter{{dimension: "tag", value: "work", label: "#work"}}
+	q1.search().buffer = "keep-query"
+	q1.search().types = []string{"text"}
+	q1.search().tags = []string{"work"}
 	q1.windowZoom = 1
 	q1.textZoom = 2
 	q1.selectRow(15)
@@ -66,8 +66,8 @@ func TestProcessPanelReopenResetsSelectionToFirstRow(t *testing.T) {
 	panel.state = q2
 	defer panel.release(q2, false)
 
-	if q2.query != "keep-query" || q2.kind != "文本" || len(q2.chips) != 1 || q2.chips[0].value != "work" {
-		t.Fatalf("reopen did not preserve filters: query=%q kind=%q chips=%+v", q2.query, q2.kind, q2.chips)
+	if q2.search().buffer != "keep-query" || q2.search().kindLabel() != "文本" || len(q2.filterChips()) != 1 || q2.filterChips()[0].value != "work" {
+		t.Fatalf("reopen did not preserve filters: query=%q kind=%q chips=%+v", q2.search().buffer, q2.search().kindLabel(), q2.filterChips())
 	}
 	if q2.windowZoom != 1 || q2.textZoom != 2 {
 		t.Fatalf("reopen did not preserve zoom: window=%d text=%d", q2.windowZoom, q2.textZoom)

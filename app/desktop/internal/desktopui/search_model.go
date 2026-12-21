@@ -16,8 +16,7 @@ import (
 	"github.com/uniclipboard/unic/plugin"
 )
 
-// The model follows main's composite-search model and token-range controller.
-// Offsets are runes, matching mygo's editor rather than JavaScript's UTF-16.
+// Both history editors use mygo rune offsets for selection and replacement.
 type searchWord struct {
 	start, end              int
 	dimension, partial, raw string
@@ -154,13 +153,18 @@ func searchChoiceID(choices [][2]string, label string) string {
 	return label
 }
 
+func searchChoiceLabel(choices [][2]string, id string) string {
+	for _, choice := range choices {
+		if choice[0] == id {
+			return choice[1]
+		}
+	}
+	return id
+}
+
 func (c searchConditions) kindLabel() string {
 	if len(c.types) == 1 {
-		for _, kind := range searchTypes {
-			if kind[0] == c.types[0] {
-				return kind[1]
-			}
-		}
+		return searchChoiceLabel(searchTypes, c.types[0])
 	}
 	return ""
 }
@@ -179,16 +183,13 @@ func (c searchConditions) sourceID() string {
 	return ""
 }
 
-func (d *viewState) searchValues() []searchCandidate {
-	return d.liveSearchValues()
-}
 func (d *viewState) searchCandidates(dim, partial string) []searchCandidate {
 	type rankedCandidate struct {
 		c    searchCandidate
 		rank int
 	}
 	var ranked []rankedCandidate
-	for _, c := range d.searchValues() {
+	for _, c := range d.liveSearchValues() {
 		dimOK := dim == "" || dim == c.dimension || (dim == "tag" && c.dimension == "favorite")
 		if !dimOK {
 			continue
@@ -243,11 +244,17 @@ func (s *historySearchState) refresh(d *viewState) {
 	w, typed := s.active()
 	if typed {
 		s.options = d.searchCandidates(w.dimension, w.partial)
+		if d.isQuickPanel {
+			s.options = slices.DeleteFunc(s.options, func(c searchCandidate) bool {
+				return s.selected(c.dimension, c.value)
+			})
+		}
 	} else {
 		s.options = nil
 	}
 	s.query = s.buffer
-	if s.open && typed && (w.partial == "" || len(s.options) > 0) {
+	literalFavorite := w.dimension == "tag" && w.partial == plugin.TagFavorite
+	if s.open && typed && !literalFavorite && (w.partial == "" || len(s.options) > 0) {
 		r := []rune(s.buffer)
 		s.query = strings.TrimSpace(string(r[:w.start]) + string(r[w.end:]))
 	}
@@ -255,37 +262,60 @@ func (s *historySearchState) refresh(d *viewState) {
 		s.highlight = len(s.options) - 1
 	}
 }
-func (d *viewState) setSearchCondition(dim, value string) {
+func (c searchConditions) selected(dim, value string) bool {
+	switch dim {
+	case "favorite":
+		return c.favorite
+	case "type":
+		return slices.Contains(c.types, value)
+	case "source":
+		return slices.Contains(c.sources, value)
+	case "tag":
+		return slices.Contains(c.tags, value)
+	case "time":
+		return c.timeRange == value
+	case "extension":
+		return c.extension == value
+	}
+	return false
+}
+
+// Never mutate a slice shared with a trial count, the previous edit or a
+// dismissed panel. A blank value removes the entire dimension.
+func editSearchValues(values []string, value string, multiple bool) []string {
+	if value == "" || !multiple {
+		return singleSearchValue(value)
+	}
+	if i := slices.Index(values, value); i >= 0 {
+		return slices.Delete(slices.Clone(values), i, i+1)
+	}
+	return append(slices.Clip(values), value)
+}
+
+func (c *searchConditions) edit(dim, value string, multiple bool) {
 	switch dim {
 	case "type":
-		d.search.types = singleSearchValue(value)
+		c.types = editSearchValues(c.types, value, multiple)
 	case "favorite":
-		if value == "" {
-			d.search.favorite = false
-		} else {
-			d.search.favorite = !d.search.favorite
-		}
+		c.favorite = value != "" && !c.favorite
 	case "tag":
-		tags := slices.Clone(d.search.tags)
-		if value == "" {
-			tags = nil
-		} else if i := slices.Index(tags, value); i >= 0 {
-			tags = slices.Delete(tags, i, i+1)
-		} else {
-			tags = append(tags, value)
-		}
-		d.search.tags = tags
+		c.tags = editSearchValues(c.tags, value, true)
 	case "source":
-		d.search.sources = singleSearchValue(value)
+		c.sources = editSearchValues(c.sources, value, multiple)
 	case "time":
-		d.search.timeRange = value
+		c.timeRange = value
 	case "extension":
-		d.search.extension = value
+		c.extension = strings.TrimPrefix(strings.ToLower(value), ".")
 	}
+}
+
+func (d *viewState) setSearchCondition(dim, value string) {
+	d.search.edit(dim, value, d.isQuickPanel)
 	if (dim == "tag" && strings.HasPrefix(d.nav.Value, "tag:")) || (dim == "source" && strings.HasPrefix(d.nav.Value, "device:")) {
 		d.nav.Value = "all"
 	}
 }
+
 func (s *historySearchState) apply(d *viewState, index int) {
 	if index < 0 || index >= len(s.options) {
 		return
@@ -302,6 +332,7 @@ func (s *historySearchState) apply(d *viewState, index int) {
 	s.refresh(d)
 }
 func (s *historySearchState) change(d *viewState, start, end int) {
+	s.initialized = true
 	s.start, s.end = start, end
 	// Completed exact words commit left-to-right, including pasted conditions.
 	var removed []searchWord
@@ -311,16 +342,7 @@ func (s *historySearchState) change(d *viewState, start, end int) {
 		}
 		for _, c := range d.searchCandidates(w.dimension, w.partial) {
 			if isExactCandidateCommit(c.dimension, c.value, d.searchCandidateLabel(c), c.label, w.partial) {
-				switch c.dimension {
-				case "favorite":
-					if !d.search.favorite {
-						d.setSearchCondition(c.dimension, c.value)
-					}
-				case "tag":
-					if !slices.Contains(d.search.tags, c.value) {
-						d.setSearchCondition(c.dimension, c.value)
-					}
-				default:
+				if !s.selected(c.dimension, c.value) {
 					d.setSearchCondition(c.dimension, c.value)
 				}
 				removed = append(removed, w)
@@ -340,15 +362,19 @@ func (s *historySearchState) change(d *viewState, start, end int) {
 		s.start, s.end = 0, 0
 	}
 	s.last = s.buffer
+	s.complete(d)
+}
+
+func (s *historySearchState) complete(d *viewState) {
+	s.open = true
 	s.refresh(d)
-	if w, ok := s.active(); ok && (w.partial == "" || len(s.options) > 0) {
-		s.open = true
+	s.open = len(s.options) != 0
+	s.highlight = -1
+	if s.open {
 		s.highlight = 0
-	} else {
-		s.open = false
-		s.highlight = -1
 	}
 }
+
 func (s *historySearchState) clear(d *viewState) {
 	for _, dim := range searchDimensions {
 		d.setSearchCondition(dim, "")
@@ -391,7 +417,7 @@ func (s *historySearchState) tokens(d *viewState) []desktopkit.SearchFieldToken 
 		add("source", d.sourceName(d.search.sourceID()))
 	}
 	if d.search.timeRange != "" && d.search.timeRange != "all" {
-		for _, c := range d.searchValues() {
+		for _, c := range d.liveSearchValues() {
 			if c.dimension == "time" && c.value == d.search.timeRange {
 				add("time", d.tr(c.label))
 				break
@@ -474,21 +500,7 @@ func (d *viewState) historySearchPresentation() historySearchPresentation {
 			group = d.tr(searchLabels[candidate.dimension])
 			previous = candidate.dimension
 		}
-		selected := false
-		switch candidate.dimension {
-		case "favorite":
-			selected = d.search.favorite || d.nav.Value == "pinned"
-		case "type":
-			selected = d.search.kindLabel() == candidate.label
-		case "source":
-			selected = d.search.sourceID() == candidate.value
-		case "tag":
-			selected = slices.Contains(d.search.tags, candidate.value)
-		case "time":
-			selected = d.search.timeRange == candidate.value
-		case "extension":
-			selected = s.extension == candidate.value
-		}
+		selected := s.selected(candidate.dimension, candidate.value) || (candidate.dimension == "favorite" && d.nav.Value == "pinned")
 		q := trial.historySearchQuery()
 		prospective = append(prospective, q)
 		count, known := d.live.counts[searchQueryKey(q)]
@@ -717,11 +729,7 @@ func (d *viewState) updateHistorySearchSelection(start, end int, publish func())
 	model := &d.search
 	if !model.restore && (model.start != start || model.end != end) {
 		model.start, model.end = start, end
-		model.refresh(d)
-		_, model.open = model.active()
-		if model.open {
-			model.highlight = 0
-		}
+		model.complete(d)
 		publish()
 	}
 }
@@ -756,7 +764,11 @@ func (d *viewState) activeFilterCount() int {
 }
 
 func (d *viewState) filterPopoverKinds() []string {
-	return []string{"文本", "富文本", "图片", "文件", "文件夹"}
+	var labels []string
+	for _, kind := range searchTypes {
+		labels = append(labels, kind[1])
+	}
+	return labels
 }
 
 func (d *viewState) filterPopoverSources() [][2]string {

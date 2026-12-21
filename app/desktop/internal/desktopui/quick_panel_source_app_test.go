@@ -238,11 +238,11 @@ func TestQuickPanelImageGridAndMultiSelectWithSourceApp(t *testing.T) {
 	p := &quickPanelState{
 		theme:    "dark",
 		visible:  true,
-		kind:     "图片",
 		hovered:  -1,
 		keyboard: true,
 	}
 	qpBindStaticEntries(t, p, entries)
+	p.search().types = []string{"image"}
 
 	tt := ui.NewTesterWith(p.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: true})
 	cell, ok := tt.AccessByRole(ui.RoleButton, "图片：Figma mockup.png")
@@ -256,7 +256,7 @@ func TestQuickPanelImageGridAndMultiSelectWithSourceApp(t *testing.T) {
 	}
 
 	// Multi-select satellite renders selected entries with source app icons cleanly.
-	p.kind = ""
+	p.search().types = nil
 	p.multiMode = true
 	p.multiIDs = []string{"i1", "i2"}
 	w, h := p.satelliteSize()

@@ -225,7 +225,7 @@ func TestQuickPanelDebouncePreservesRows(t *testing.T) {
 		},
 	}
 	p.now = time.Now()
-	p.query = "docker"
+	p.search().buffer = "docker"
 	p.queryDue = p.now.Add(300 * time.Millisecond)
 
 	if len(p.rows) == 0 {
@@ -636,8 +636,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		d.live = l
 		p := &quickPanelState{
 			theme: "light", visible: true, hovered: -1, keyboard: true,
-			live:  &quickLive{d: d},
-			query: "docker",
+			live: &quickLive{d: d},
 			rows: []qpEntry{
 				{id: "q1", title: "docker compose up -d --build && go test -race ./app/desktop/...", kind: "代码", source: "MacBook Pro", age: "18:24", favorite: true},
 				{id: "q2", title: "Desktop Alpha build 4 release checklist & docker verification", kind: "文本", source: "MacBook Pro", age: "18:10"},
@@ -646,6 +645,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 				{id: "q5", title: "release-alpha-4-artifacts.pdf", kind: "文件", source: "Linux", age: "昨天"},
 			},
 		}
+		p.search().buffer = "docker"
 		p.now = time.Now()
 		p.queryDue = p.now.Add(2 * time.Second)
 		tt := ui.NewTesterWith(p.panel, 600, 420, ui.TesterOptions{Now: p.now})
@@ -793,7 +793,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		record(16)
 		// Typing "d" -> "do" -> "doc" -> "dock" -> "docker" across 300ms debounce (rows STAY visible!)
 		for _, q := range []string{"d", "do", "doc", "dock", "docker"} {
-			p.query = q
+			p.search().buffer = q
 			p.queryChanged()
 			record(10)
 		}

@@ -86,7 +86,9 @@ type SidebarNavProps struct {
 	Label        string
 	Sections     []SidebarNavSection
 	ReadSections func() []SidebarNavSection
-	OnEvent      func()
+	// ReadCount updates the expanded row label and trailing count in place.
+	ReadCount func(id string) string
+	OnEvent   func()
 	// Announcement renders an optional card pinned above the fixed footer,
 	// outside the scroll viewport and aligned to the 12-DIP sidebar grid.
 	Announcement func()
@@ -206,16 +208,28 @@ func (k Kit) navStatusColor(t StatusTone) s.Color {
 
 // SidebarNavEntry draws a single sidebar list item. OnChange receives user selection.
 func (k Kit) SidebarNavEntry(st *NavState, item SidebarNavItem) ui.Element {
-	return k.sidebarNavEntry(st, item, nil)
+	return k.sidebarNavEntry(st, item, &SidebarNavProps{})
 }
 
-func (k Kit) sidebarNavEntry(st *NavState, item SidebarNavItem, onEvent func()) ui.Element {
+// Use the same count for the accessibility label and the visible caption.
+func navEntryLabels(item SidebarNavItem, readCount func(string) string) (label, count func() string) {
+	count = func() string { return item.Count }
+	if readCount != nil {
+		count = ui.NewMemo(func() string { return readCount(item.ID) }).Get
+	}
+	label = func() string {
+		if n := count(); n != "" {
+			return item.Label + ", " + n
+		}
+		return item.Label
+	}
+	return label, count
+}
+
+func (k Kit) sidebarNavEntry(st *NavState, item SidebarNavItem, p *SidebarNavProps) ui.Element {
 	lk := k.navLook()
 	selected := func() bool { return st.current() == item.ID }
-	accLabel := item.Label
-	if item.Count != "" {
-		accLabel += ", " + item.Count
-	}
+	accLabel, count := navEntryLabels(item, p.ReadCount)
 	height := lk.h
 	if item.Accent {
 		height = 34
@@ -272,22 +286,26 @@ func (k Kit) sidebarNavEntry(st *NavState, item SidebarNavItem, onEvent func()) 
 			return k.Color("text-primary")
 		}), s.Grow(1), s.MinWidth(0))
 		k.navEntryIndicator(item, lk)
-		for _, text := range []string{item.Count, item.ShortcutHint} {
-			if text != "" {
-				navText(text, "caption-1-regular", "caption-1-medium", selected).
+		if p.ReadCount != nil || item.Count != "" {
+			ui.Show(func() bool { return count() != "" }, func() {
+				navText(count, "caption-1-regular", "caption-1-medium", selected).
 					Style(s.NoShrink(true), s.TextColor(k.Color("text-secondary"))).AccessHidden(true)
-			}
+			})
+		}
+		if item.ShortcutHint != "" {
+			navText(item.ShortcutHint, "caption-1-regular", "caption-1-medium", selected).
+				Style(s.NoShrink(true), s.TextColor(k.Color("text-secondary"))).AccessHidden(true)
 		}
 	})
 	row.OnClick(func() {
-		if st.pick(item.ID, onEvent) {
+		if st.pick(item.ID, p.OnEvent) {
 			row.SetChanged()
 		}
 	})
 	return row
 }
 
-func navText(text, regular, medium string, selected func() bool) ui.Element {
+func navText[T ui.StringValue](text T, regular, medium string, selected func() bool) ui.Element {
 	t := boardui.Typography(regular)
 	m := boardui.Typography(medium)
 	return ui.Text(text).Style(s.Font(boardui.FontFamily), s.FontSize(t.Size), s.FixedLineHeight(t.LineHeight),
@@ -406,7 +424,7 @@ func (k Kit) SidebarNav(st *NavState, p SidebarNavProps) ui.Element {
 				if state == nil {
 					state = st
 				}
-				k.navSection(state, sec, lk, p.Label, p.OnEvent)
+				k.navSection(state, sec, lk, &p)
 			}
 			if p.ReadSections != nil {
 				ui.For(p.ReadSections, func(sec SidebarNavSection) string { return sec.ID }, render)
@@ -547,20 +565,20 @@ func (k Kit) sidebarNavFooterButton(st *NavState, item SidebarNavItem, lk navLoo
 	btn.OnClick(func() { st.pick(item.ID, onEvent) })
 }
 
-func (k Kit) navSection(st *NavState, sec SidebarNavSection, lk navLook, navLabel string, onEvent func()) {
+func (k Kit) navSection(st *NavState, sec SidebarNavSection, lk navLook, p *SidebarNavProps) {
 	ui.Column().Key(sec.ID).Style(s.Gap(2), s.NoShrink(true)).Children(func() {
 		if sec.Separator {
 			ui.Box().Key("separator").Style(s.Height(1), s.NoShrink(true), s.Background(k.Color("separator-border")),
 				s.Margin(2, lk.padX, 6, lk.padX))
 		}
 		collapsed := sec.Collapse != nil && sec.Collapse.Collapsed
-		k.navSectionHeader(sec, lk, collapsed, st, onEvent)
+		k.navSectionHeader(sec, lk, collapsed, st, p.OnEvent)
 		if collapsed {
 			return
 		}
-		k.navSectionItems(sec, navLabel, st, onEvent, lk)
+		k.navSectionItems(sec, p, st, lk)
 		if sec.More != nil {
-			k.navMore(sec, st, lk, onEvent)
+			k.navMore(sec, st, lk, p.OnEvent)
 		}
 	})
 }
@@ -595,15 +613,15 @@ func (k Kit) navSectionHeader(sec SidebarNavSection, lk navLook, collapsed bool,
 	})
 }
 
-func (k Kit) navSectionItems(sec SidebarNavSection, navLabel string, st *NavState, onEvent func(), lk navLook) {
+func (k Kit) navSectionItems(sec SidebarNavSection, p *SidebarNavProps, st *NavState, lk navLook) {
 	if len(sec.Items) > 0 {
 		label := sec.Title
 		if label == "" {
-			label = navLabel
+			label = p.Label
 		}
 		ui.Column().Key("items").Role(ui.RoleList).Label(label).Style(s.Gap(2)).Children(func() {
 			for _, it := range sec.Items {
-				k.sidebarNavEntry(st, it, onEvent)
+				k.sidebarNavEntry(st, it, p)
 			}
 		})
 	} else if ph := sec.Placeholder; ph != nil {
@@ -613,7 +631,7 @@ func (k Kit) navSectionItems(sec SidebarNavSection, navLabel string, st *NavStat
 			}
 			if a := ph.Action; a != nil {
 				k.Button(a.Label, ButtonProps{Variant: Subtle, Size: SizeSmall, Icon: a.Icon}).Key("action").
-					OnClick(func() { st.dispatch(NavPlaceholderAct, sec.ID, onEvent) })
+					OnClick(func() { st.dispatch(NavPlaceholderAct, sec.ID, p.OnEvent) })
 			}
 		})
 	}

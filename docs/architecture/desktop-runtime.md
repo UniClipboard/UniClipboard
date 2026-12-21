@@ -993,7 +993,7 @@ The main window and Quick Panel search persisted history through the service. Ea
 
 `searchSnapshot` combines the accepted conditions, free text, sidebar scope, selection policy and sort order. `buildQuery` in `desktopui/live_search.go` constructs the service query for results, pagination and counts. The filter menu and empty-result actions use the same edits for previews and accepted changes. Complete candidate pages survive search edits. History and device changes invalidate them.
 
-In the main window, the toolbar owns focus, grouped badges, the filter menu and the narrow layout.
+In the main window, the toolbar owns focus, grouped badges, the filter menu and the narrow layout. The sidebar updates scope counts and their accessible labels in place. A count update between pointer press and release preserves the click.
 Escape clears the active query and filter tokens. When the field is empty, Escape closes an open filter menu or leaves the field. Focus returns to the narrow toolbar's search button or to the history region in the wide layout.
 Selected full content remains a separate bounded read. Search counts and content reads have independent cancellation and never share the desktop mutation queue.
 Quick Panel keeps its compact field, horizontally scrollable filters, separate suggestion flyout and 300 ms typing delay. It supports multiple types and sources. It can display its first results before device and settings metadata arrives. It skips sidebar counts. Both windows require every selected tag and every text term in one item.

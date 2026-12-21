@@ -2,6 +2,7 @@ package desktopui
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,7 +18,8 @@ import (
 // Failure cases: syntax is sent as literal text; candidate selection loses
 // surrounding text or focus; counts ignore other conditions; chips drift from
 // filter controls; Backspace deletes instead of editing; Escape leaves the
-// candidate menu, query or conditions active.
+// candidate menu, query or conditions active. Updating a count during a
+// press must not detach the sidebar row before release.
 // Drive the full demo with real typing, pointer and keyboard events. No native
 // application is launched; this verifies the event/layout/rendering boundary.
 func scenarioTokenSearch(t *testing.T) {
@@ -44,7 +46,7 @@ func scenarioTokenSearch(t *testing.T) {
 	}()
 	for _, skin := range []string{"boardui"} {
 		for _, theme := range []string{"dark", "light"} {
-			for _, scenario := range []string{"device", "tags", "type", "time", "extension", "middle", "literal", "paste", "pointer", "quote", "filters", "keyboard", "escape", "zero"} {
+			for _, scenario := range []string{"device", "tags", "type", "time", "extension", "middle", "literal", "paste", "pointer", "quote", "filters", "keyboard", "escape", "zero", "scope-count"} {
 				t.Run(skin+"/"+theme+"/"+scenario, func(t *testing.T) {
 					d := newFixtureDesktop(t, "history", theme)
 					tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
@@ -70,6 +72,37 @@ func scenarioTokenSearch(t *testing.T) {
 						settleFixtureHistory(t, tt, d)
 					}
 					switch scenario {
+					case "scope-count":
+						// A favorite write can update the scope label between press and
+						// release. Drive that order without depending on IPC latency.
+						var count uint64
+						var scope ui.AccessInfo
+						waitFixtureView(t, tt, func() bool {
+							var ok bool
+							count, ok = d.live.countFor(favoriteHistoryQuery())
+							if !ok {
+								return false
+							}
+							scope, ok = tt.AccessByRole(ui.RoleListItem, fmt.Sprintf("已收藏, %d", count))
+							return ok
+						})
+						point := ui.Point{X: scope.Bounds.X + scope.Bounds.W/2, Y: scope.Bounds.Y + scope.Bounds.H/2}
+						tt.Press(point, 0)
+						for _, row := range d.entries {
+							if !row.pinned {
+								d.toggleFavorites([]string{row.id})
+								break
+							}
+						}
+						waitFixtureView(t, tt, func() bool {
+							_, ok := tt.AccessByRole(ui.RoleListItem, fmt.Sprintf("已收藏, %d", count+1))
+							return ok
+						})
+						tt.Release(point)
+						settleFixtureHistory(t, tt, d)
+						if d.nav.Value != "pinned" || uint64(len(d.entries)) != count+1 {
+							t.Fatalf("favorite scope lost click during count refresh: scope=%q hits=%d want=%d", d.nav.Value, len(d.entries), count+1)
+						}
 					case "device":
 						tt.Type("@Linux")
 						choose("Linux 工作站")

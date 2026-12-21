@@ -31,7 +31,8 @@ var (
 
 func (d *viewState) sidebar(k desktopkit.Kit) {
 	k.SidebarNav(&d.nav, desktopkit.SidebarNavProps{
-		Label: d.tr("资料库"), ReadSections: d.historySidebarSections, OnEvent: func() {
+		Label: d.tr("资料库"), ReadSections: d.historySidebarSections, ReadCount: d.historySidebarCount,
+		OnEvent: func() {
 			d.handleHistorySidebar()
 			d.publishView()
 		},
@@ -40,20 +41,12 @@ func (d *viewState) sidebar(k desktopkit.Kit) {
 
 func (d *viewState) historySidebarSections() []desktopkit.SidebarNavSection {
 	d.viewRevision().Get()
-	favoriteCount := ""
-	if count, ok := d.live.countFor(favoriteHistoryQuery()); ok {
-		favoriteCount = strconv.FormatUint(count, 10)
-	}
 	tags := []desktopkit.SidebarNavItem{}
 	for _, tag := range d.tags {
 		if !tag.sidebar {
 			continue
 		}
-		tagCountLabel := ""
-		if count, ok := d.live.countFor(tagHistoryQuery(tag.id)); ok {
-			tagCountLabel = strconv.FormatUint(count, 10)
-		}
-		tags = append(tags, desktopkit.SidebarNavItem{ID: "tag:" + tag.id, Label: d.tagLabel(tag.id), Swatch: tag.color, Count: tagCountLabel})
+		tags = append(tags, desktopkit.SidebarNavItem{ID: "tag:" + tag.id, Label: d.tagLabel(tag.id), Swatch: tag.color})
 	}
 	devices := []desktopkit.SidebarNavItem{}
 	for _, v := range d.devices {
@@ -63,10 +56,30 @@ func (d *viewState) historySidebarSections() []desktopkit.SidebarNavSection {
 		devices = append(devices, d.sidebarDeviceItem(v))
 	}
 	return []desktopkit.SidebarNavSection{
-		{ID: "library", Items: []desktopkit.SidebarNavItem{{ID: "all", Label: d.tr("全部项目"), Icon: desktopkit.IconHistory, Count: d.historyCountLabel()}, {ID: "pinned", Label: d.tr("已收藏"), Icon: desktopkit.IconPin, Count: favoriteCount}}},
+		{ID: "library", Items: []desktopkit.SidebarNavItem{{ID: "all", Label: d.tr("全部项目"), Icon: desktopkit.IconHistory}, {ID: "pinned", Label: d.tr("已收藏"), Icon: desktopkit.IconPin}}},
 		{ID: "tags", Title: d.tr("标签"), Items: tags, Action: &desktopkit.NavAction{Label: d.tr("管理标签"), Icon: desktopkit.IconAdd}, More: &desktopkit.NavAction{Label: fmt.Sprintf(d.tr("全部标签 · %d"), len(d.tags))}},
 		{ID: "devices", Title: d.tr("设备"), Items: devices, Action: &desktopkit.NavAction{Label: d.tr("设备管理"), Icon: desktopkit.IconChevronRight}},
 	}
+}
+
+// Counts arrive after the history page. Bind them independently so a count
+// update cannot replace a pressed scope button before pointer release.
+func (d *viewState) historySidebarCount(id string) string {
+	d.viewRevision().Get()
+	if id == "all" {
+		return d.historyCountLabel()
+	}
+	var count uint64
+	var ok bool
+	if id == "pinned" {
+		count, ok = d.live.countFor(favoriteHistoryQuery())
+	} else if tag, scoped := strings.CutPrefix(id, "tag:"); scoped {
+		count, ok = d.live.countFor(tagHistoryQuery(tag))
+	}
+	if !ok {
+		return ""
+	}
+	return strconv.FormatUint(count, 10)
 }
 
 func (d *viewState) handleHistorySidebar() {

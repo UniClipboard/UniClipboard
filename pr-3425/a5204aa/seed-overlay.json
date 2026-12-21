@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "prNumber": 3425,
+  "generatedAt": "2026-12-21T14:28:40.301Z",
+  "model": "gpt-6-luna",
+  "summary": "主工作区与快捷面板统一采用多词、短语及筛选搜索逻辑，影响历史搜索结果和快捷面板交互。",
+  "reason": "基线缺少可直接展示混合文字多词匹配、反向词序和连续短语区别的搜索样本。",
+  "impactedPages": [
+    "history",
+    "quick-panel"
+  ],
+  "itemCount": 3,
+  "overlay": {
+    "reason": "基线缺少可直接展示混合文字多词匹配、反向词序和连续短语区别的搜索样本。",
+    "entries": [
+      {
+        "id": "preview-search-exact",
+        "title": "Hi 你好",
+        "text": "Hi 你好",
+        "source": "local",
+        "date": "今天 10:55",
+        "size": "5 个字符",
+        "sourceAppName": "Notion",
+        "sourceAppId": "notion.id",
+        "sourceAppIcon": "notion",
+        "kind": "text",
+        "tags": [],
+        "pinned": false
+      },
+      {
+        "id": "preview-search-apart",
+        "title": "Hi ... 你好",
+        "text": "Hi ... 你好",
+        "source": "local",
+        "date": "今天 10:55",
+        "size": "9 个字符",
+        "sourceAppName": "Notion",
+        "sourceAppId": "notion.id",
+        "sourceAppIcon": "notion",
+        "kind": "text",
+        "tags": [],
+        "pinned": false
+      },
+      {
+        "id": "preview-search-reverse",
+        "title": "你好，HI",
+        "text": "你好，HI",
+        "source": "local",
+        "date": "今天 10:55",
+        "size": "5 个字符",
+        "sourceAppName": "Notion",
+        "sourceAppId": "notion.id",
+        "sourceAppIcon": "notion",
+        "kind": "text",
+        "tags": [],
+        "pinned": false
+      }
+    ]
+  }
+}

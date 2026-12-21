@@ -1,0 +1,299 @@
+{
+  "generatedAt": "2026-12-21T14:29:13Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "主工作区与快捷面板统一采用多词、短语及筛选搜索逻辑，影响历史搜索结果和快捷面板交互。",
+  "changedFiles": [
+    "app/desktop/README.md",
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/README.md",
+    "app/desktop/e2e/cases/history-search-copy.txtar",
+    "app/desktop/e2e/cases/quick-panel.txtar",
+    "app/desktop/e2e/cases/search-contract.txtar",
+    "app/desktop/e2e/cases/standalone-quick-panel-native.txtar",
+    "app/desktop/e2e/cases/token-search.txtar",
+    "app/desktop/e2e/run.py",
+    "app/desktop/internal/desktopkit/sidebar_nav.go",
+    "app/desktop/internal/desktopui/acceptance_browsing_test.go",
+    "app/desktop/internal/desktopui/acceptance_i18n_test.go",
+    "app/desktop/internal/desktopui/acceptance_live_test.go",
+    "app/desktop/internal/desktopui/acceptance_native_menus_test.go",
+    "app/desktop/internal/desktopui/acceptance_quick_panel_screenshots_test.go",
+    "app/desktop/internal/desktopui/acceptance_quick_panel_test.go",
+    "app/desktop/internal/desktopui/acceptance_search_badge_delete_test.go",
+    "app/desktop/internal/desktopui/acceptance_search_disclosure_test.go",
+    "app/desktop/internal/desktopui/acceptance_search_live_test.go",
+    "app/desktop/internal/desktopui/acceptance_sidebar_navigation_test.go",
+    "app/desktop/internal/desktopui/acceptance_tag_fixed_columns_test.go",
+    "app/desktop/internal/desktopui/acceptance_tag_manager_test.go",
+    "app/desktop/internal/desktopui/acceptance_token_search_test.go",
+    "app/desktop/internal/desktopui/acceptance_toolbar_alignment_test.go",
+    "app/desktop/internal/desktopui/designspec_selection_media_test.go",
+    "app/desktop/internal/desktopui/grid_drawer_test.go",
+    "app/desktop/internal/desktopui/history.go",
+    "app/desktop/internal/desktopui/history_empty.go",
+    "app/desktop/internal/desktopui/history_empty_test.go",
+    "app/desktop/internal/desktopui/history_sort_test.go",
+    "app/desktop/internal/desktopui/history_source_i18n_test.go",
+    "app/desktop/internal/desktopui/i18n.go",
+    "app/desktop/internal/desktopui/keyboard_bindings.go",
+    "app/desktop/internal/desktopui/live.go",
+    "app/desktop/internal/desktopui/live_quick.go",
+    "app/desktop/internal/desktopui/live_search.go",
+    "app/desktop/internal/desktopui/narrow_titlebar_test.go",
+    "app/desktop/internal/desktopui/process_panel.go",
+    "app/desktop/internal/desktopui/process_panel_test.go",
+    "app/desktop/internal/desktopui/quick_panel_model.go",
+    "app/desktop/internal/desktopui/quick_panel_model_test.go",
+    "app/desktop/internal/desktopui/quick_panel_multi.go",
+    "app/desktop/internal/desktopui/quick_panel_multi_test.go",
+    "app/desktop/internal/desktopui/quick_panel_portal_blur_test.go",
+    "app/desktop/internal/desktopui/quick_panel_satellite_test.go",
+    "app/desktop/internal/desktopui/quick_panel_source_app_test.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go",
+    "app/desktop/internal/desktopui/quick_panel_window.go",
+    "app/desktop/internal/desktopui/search_model.go",
+    "app/desktop/internal/desktopui/search_ux_test.go",
+    "app/desktop/internal/desktopui/smooth_search_test.go",
+    "app/desktop/internal/desktopui/tag_manager.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/desktopui/workspace_fixture_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history",
+      "reason": "主工作区搜索改为共享搜索编辑器逻辑，支持多词匹配、引号短语及筛选条件行为变化。"
+    },
+    {
+      "surface": "quick-panel",
+      "reason": "快捷面板搜索与主工作区统一，并调整筛选输入、结果选择与窄宽度下的控件可达性。"
+    }
+  ],
+  "reviewHints": [
+    "检查主工作区中多词查询是否按任意顺序匹配同一条目，而引号查询是否仅匹配连续短语；留意反向词序及部分匹配项。",
+    "检查快捷面板在搜索与筛选交互后的结果、高亮选择和键盘导航是否一致，并确认窄面板中编辑器及操作控件仍可用。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-search-light",
+      "title": "历史搜索：多词匹配与短语区分（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 7.323179545,
+      "mp4": "history-search-light.mp4",
+      "gif": "history-search-light.gif",
+      "screenshots": [
+        {
+          "file": "history-search-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色主题下搜索前的历史列表。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-search-light-02-step-6.png",
+          "name": "step-6",
+          "caption": "记录多词搜索下的匹配结果。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-search-light-03-step-10.png",
+          "name": "step-10",
+          "caption": "记录连续短语搜索结果并对比多词匹配。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先观察历史列表中的合成样本：Hi 你好、Hi ... 你好和你好，HI。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下搜索前的历史列表。",
+          "target": "history-search-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "聚焦历史搜索框。",
+          "target": "搜索历史",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "输入多词查询，检查不同词序及间隔文本的匹配结果。",
+          "target": "搜索历史=\"Hi 你好\"",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "提交多词搜索并查看结果。",
+          "target": "ENTER",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录多词搜索下的匹配结果。",
+          "target": "history-search-light-02-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "重新聚焦搜索框，准备测试连续短语。",
+          "target": "搜索历史",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "输入带引号的连续短语查询。",
+          "target": "搜索历史=\"\\\"Hi 你好\\\"\"",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "提交短语搜索，检查仅连续短语结果是否保留。",
+          "target": "ENTER",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录连续短语搜索结果并对比多词匹配。",
+          "target": "history-search-light-03-step-10.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-search-light",
+      "title": "快捷面板：搜索与结果选择（浅色）",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 920,
+      "height": 620,
+      "pixelScale": 2,
+      "durationSec": 6.986166336,
+      "mp4": "quick-panel-search-light.mp4",
+      "gif": "quick-panel-search-light.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-search-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "记录多词查询的结果与选中状态。",
+          "width": 1640,
+          "height": 936
+        },
+        {
+          "file": "quick-panel-search-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "记录短语查询结果，留意与多词查询的区别。",
+          "width": 1640,
+          "height": 936
+        },
+        {
+          "file": "quick-panel-search-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "记录键盘移动后的选中项反馈。",
+          "width": 1640,
+          "height": 936
+        },
+        {
+          "file": "quick-panel-search-light-04-step-9.png",
+          "name": "step-9",
+          "caption": "查看混合多词查询的快捷面板结果。",
+          "width": 1640,
+          "height": 936
+        },
+        {
+          "file": "quick-panel-search-light-05-step-11.png",
+          "name": "step-11",
+          "caption": "查看引号短语查询后的结果更新。",
+          "width": 760,
+          "height": 732
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察快捷面板当前搜索框与历史结果。",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "输入混合文字多词查询，检查相关结果更新。",
+          "target": "搜索快捷面板=\"超时 中间件\"",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录多词查询的结果与选中状态。",
+          "target": "quick-panel-search-light-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "改为引号短语查询，观察连续短语匹配结果。",
+          "target": "搜索快捷面板=\"\\\"HTTP 超时\\\"\"",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录短语查询结果，留意与多词查询的区别。",
+          "target": "quick-panel-search-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "向下移动选中项，观察键盘导航反馈。",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录键盘移动后的选中项反馈。",
+          "target": "quick-panel-search-light-03-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "",
+          "target": "搜索快捷面板=\"HTTP timeout\"",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看混合多词查询的快捷面板结果。",
+          "target": "quick-panel-search-light-04-step-9.png",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "",
+          "target": "搜索快捷面板=\"\\\"HTTP timeout\\\"\"",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看引号短语查询后的结果更新。",
+          "target": "quick-panel-search-light-05-step-11.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "观察键盘向下导航后的选中反馈。",
+          "status": "warn"
+        }
+      ],
+      "warnings": [
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\"",
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\""
+      ]
+    }
+  ]
+}

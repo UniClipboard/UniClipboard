@@ -124,7 +124,7 @@ min_desktop_version = "2.7.0"`)})
  {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"5.0.0","ref":%q,"platforms":["%s/%s"],"assets":{"%s/%s":{"minimum_os":"9999.1"}}},
  {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"4.0.0","ref":%q,"min_desktop_version":"2.7.0","platforms":["%s/%s"]},
  {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"2.0.0","ref":%q,"platforms":["%s/%s"]},
- {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"3.0.0","ref":%q,"platforms":["unknown/unknown"]},
+ {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"3.0.0","ref":%q,"platforms":["unknown/unknown"],"build_fallback":true},
  {"id":%q,"name":"Demo","author":"Demo","category":"share","summary":"Demo","repository":%q,"version":"1.0.0","ref":%q,"platforms":["%s/%s"]}]}`, id, repository, strings.Repeat("6", 40), runtime.GOOS, runtime.GOARCH, runtime.GOOS, runtime.GOARCH,
 		id, repository, strings.Repeat("5", 40), runtime.GOOS, runtime.GOARCH, runtime.GOOS, runtime.GOARCH,
 		id, repository, blocked, runtime.GOOS, runtime.GOARCH, id, repository, commits[1], runtime.GOOS, runtime.GOARCH, id, repository, commits[2], id, repository, commits[0], runtime.GOOS, runtime.GOARCH)
@@ -151,6 +151,7 @@ min_desktop_version = "2.7.0"`)})
 	}
 	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "unicd"))
 	cmd.Env = slices.DeleteFunc(n.env(), func(value string) bool { return strings.HasPrefix(value, "UNIC_MOCK_CLIPBOARD_DIR=") })
+	cmd.Env = append(cmd.Env, "PATH="+t.TempDir())
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

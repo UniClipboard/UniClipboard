@@ -118,7 +118,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 		icon := marketIcon
 		mu.Unlock()
 		_ = json.NewEncoder(w).Encode(api.PluginMarketplace{
-			Version: 1,
+			Version: 2,
 			Source:  "remote",
 			Plugins: []api.MarketplaceEntry{
 				{
@@ -380,7 +380,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	mu.Lock()
 	gotReq := installReq
 	mu.Unlock()
-	if gotReq.Repository != "https://github.com/UniClipboard/unic-plugin-wenshushu" || !gotReq.Build {
+	if gotReq.Repository != "https://github.com/UniClipboard/unic-plugin-wenshushu" || gotReq.Build || gotReq.Selection == nil || gotReq.Selection.ID != "unic.wenshushu" || gotReq.Selection.Version != "0.1.0" {
 		t.Fatalf("unexpected install request: %+v", gotReq)
 	}
 	if tt.HasText("选项") {

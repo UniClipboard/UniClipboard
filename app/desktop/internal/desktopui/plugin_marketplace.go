@@ -666,7 +666,6 @@ func (d *viewState) updateMarketplacePlugin(entry api.MarketplaceEntry, name str
 		Repository: entry.Repository,
 		Ref:        entry.Ref,
 		Path:       entry.Path,
-		Build:      entry.BuildFallback,
 		Replace:    true,
 	}, name, entry.ID)
 }
@@ -1128,7 +1127,6 @@ func (d *viewState) marketplaceInstallActions(k desktopkit.Kit, entry api.Market
 				Repository: entry.Repository,
 				Ref:        entry.Ref,
 				Path:       entry.Path,
-				Build:      entry.BuildFallback,
 			}, entry.Name, entry.ID)
 		})
 	}

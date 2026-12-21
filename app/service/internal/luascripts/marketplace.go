@@ -433,7 +433,7 @@ func writeMarketplaceCache(path string, rec marketplaceCacheRecord) error {
 }
 
 func platformAvailable(p api.MarketplaceEntry, version func() string) bool {
-	if p.BuildFallback || slices.Contains(p.Platforms, "any") {
+	if slices.Contains(p.Platforms, "any") {
 		return true
 	}
 	platform := runtime.GOOS + "/" + runtime.GOARCH

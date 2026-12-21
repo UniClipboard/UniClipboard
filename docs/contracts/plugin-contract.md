@@ -360,8 +360,8 @@ Version 2 keeps the flat `plugins` array. Each release has a full 40-character
 lowercase commit in `ref`, a strict SemVer `version`, optional host requirements
 and a `platforms` array of `GOOS/GOARCH` strings. Portable v2 scripts declare only `any` and omit `assets`.
 Publish only verified platforms. Verify asset digests against the pinned
-manifest before listing a platform. A release with `build_fallback` also
-permits source builds. Duplicate version precedence within one ID is invalid.
+manifest before listing a platform. A release with `build_fallback`
+advertises source availability. Only an explicit manual request authorizes a build. Duplicate version precedence within one ID is invalid.
 
 For native releases, optional `assets` maps up to 64 published platform keys
 to their requirements. For example, `{"darwin/arm64":{"minimum_os":"13.0"}}`
@@ -375,7 +375,7 @@ independent. A platform claim cannot guarantee the asset remains downloadable.
 Never switch pins on download or integrity failure.
 
 Cache the full catalog and group releases by ID on every read. Select the
-highest compatible release with a platform match or a permitted source build.
+highest compatible release with a platform match. Automatic selection never assumes a local toolchain.
 If no release qualifies, retain the highest release for explanation and
 disable installation. An older compatible selection never triggers a downgrade.
 Installation checks the fetched manifest and the actual asset independently.

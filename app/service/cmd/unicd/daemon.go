@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/service/internal/host"
+	"github.com/uniclipboard/unic/app/service/internal/luascripts"
 	"github.com/uniclipboard/unic/app/service/internal/server"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -184,7 +185,7 @@ func serveDaemon(ctx context.Context, mode servicelifecycle.Mode, cancel context
 	}, cancel)
 	switch mode {
 	case servicelifecycle.ModeDesktop:
-		go lifecycle.WatchOwner(os.Stdin)
+		go lifecycle.WatchOwner(os.Stdin, func() (func(), error) { return luascripts.LockInstallation(luaDir) })
 	case servicelifecycle.ModeCLITemporary:
 		go lifecycle.WatchInitialOwner(os.Stdin)
 	}

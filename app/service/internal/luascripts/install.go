@@ -92,12 +92,18 @@ func writeLock(dir string, lock map[string]installedPlugin) error {
 	return atomicWrite(dir, "installed.lock", raw)
 }
 
-func editLock(root string) (string, map[string]installedPlugin, func(), error) {
+// LockInstallation serializes desktop ownership release with CLI and service installs.
+func LockInstallation(root string) (func(), error) {
 	dir := installedDir(root)
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return "", nil, nil, err
+		return nil, err
 	}
-	unlock, err := lockedfile.MutexAt(filepath.Join(dir, ".lock")).Lock()
+	return lockedfile.MutexAt(filepath.Join(dir, ".lock")).Lock()
+}
+
+func editLock(root string) (string, map[string]installedPlugin, func(), error) {
+	dir := installedDir(root)
+	unlock, err := LockInstallation(root)
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -303,14 +309,17 @@ func (p *PreparedInstall) Commit(ctx context.Context, activate func(Script, func
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if err := p.host.Check(p.required); err != nil {
-		return "", err
-	}
 	dir, lock, unlock, err := editLock(p.root)
 	if err != nil {
 		return "", err
 	}
 	defer unlock()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if err := p.host.Check(p.required); err != nil {
+		return "", err
+	}
 	id := p.id
 	pin := p.pin
 	local, _ := scanLocal(p.root)
@@ -353,6 +362,9 @@ func (p *PreparedInstall) Commit(ctx context.Context, activate func(Script, func
 	previous, hadPrevious := lock[id]
 	committed := false
 	commitPin := func() error {
+		if err := p.host.Check(p.required); err != nil {
+			return err
+		}
 		lock[id] = pin
 		if err := writeLock(dir, lock); err != nil {
 			return err
@@ -360,7 +372,7 @@ func (p *PreparedInstall) Commit(ctx context.Context, activate func(Script, func
 		committed = true
 		return nil
 	}
-	if activate == nil || !hadPrevious {
+	if activate == nil {
 		if err := commitPin(); err != nil {
 			return "", err
 		}
@@ -370,9 +382,16 @@ func (p *PreparedInstall) Commit(ctx context.Context, activate func(Script, func
 	if err != nil {
 		return "", err
 	}
+	if err := p.host.Check(p.required); err != nil {
+		return "", err
+	}
 	if err := activate(candidate, commitPin); err != nil {
 		if committed {
-			lock[id] = previous
+			if hadPrevious {
+				lock[id] = previous
+			} else {
+				delete(lock, id)
+			}
 			if restoreErr := writeLock(dir, lock); restoreErr != nil {
 				return "", errors.New("could not restore the previous plugin installation")
 			}

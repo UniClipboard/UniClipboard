@@ -197,6 +197,7 @@ the installation on disk for activation at service startup. A plugin with
 host requirements triggers a read of the active service identity over the
 profile socket. The reported directory must match the canonical profile
 directory. The CLI cannot supply a version on behalf of a missing host.
+Desktop ownership release takes the same profile installation lock as CLI and service installs. The installer checks requirements under that lock before activation and publication.
 The service rechecks the pinned manifest at startup and leaves incompatible
 instances configured but inactive. It excludes their sync policies from Engine
 settings while preserving the on-disk configuration. Newly enabled instances

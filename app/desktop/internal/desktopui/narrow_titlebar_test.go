@@ -218,8 +218,8 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	// 3. Type query, then open Filter popover inside takeover: takeover must stay open.
 	tt.Type("HTTP 服务示例")
 	settleFixtureHistory(t, tt, d)
-	if d.query != "HTTP 服务示例" || len(d.filtered()) != 1 {
-		t.Fatalf("expected query HTTP 服务示例 -> 1 match, got query=%q len=%d", d.query, len(d.filtered()))
+	if d.search.query != "HTTP 服务示例" || len(d.filtered()) != 1 {
+		t.Fatalf("expected query HTTP 服务示例 -> 1 match, got query=%q len=%d", d.search.query, len(d.filtered()))
 	}
 	if err := tt.Click("筛选条件"); err != nil {
 		t.Fatal(err)
@@ -233,8 +233,8 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 		t.Fatal("filter chip 文本 missing")
 	}
 	tt.ClickAt(ui.Point{X: chip.Bounds.X + chip.Bounds.W/2, Y: chip.Bounds.Y + chip.Bounds.H/2})
-	if d.kind != "文本" || !d.narrowSearchOpen {
-		t.Fatalf("filter chip did not keep takeover open: kind=%q narrowSearchOpen=%v", d.kind, d.narrowSearchOpen)
+	if d.search.kindLabel() != "文本" || !d.narrowSearchOpen {
+		t.Fatalf("filter chip did not keep takeover open: kind=%q narrowSearchOpen=%v", d.search.kindLabel(), d.narrowSearchOpen)
 	}
 
 	// 4. Clicking collapse button exits takeover while preserving query & filter, showing active indicator.
@@ -245,8 +245,8 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	if d.narrowSearchOpen || d.filterOpen {
 		t.Fatalf("collapse button did not close takeover/filter: narrowSearchOpen=%v filterOpen=%v", d.narrowSearchOpen, d.filterOpen)
 	}
-	if d.query != "HTTP 服务示例" || d.kind != "文本" {
-		t.Fatalf("collapsing narrow takeover lost active search/filter: query=%q kind=%q", d.query, d.kind)
+	if d.search.query != "HTTP 服务示例" || d.search.kindLabel() != "文本" {
+		t.Fatalf("collapsing narrow takeover lost active search/filter: query=%q kind=%q", d.search.query, d.search.kindLabel())
 	}
 	assertToolbarNoOverlap(t, tt, "工具栏", 600)
 	saveOptionalCapture(t, tt, "win-600-dark-active-pill")
@@ -267,8 +267,8 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 
 	// 6. Escape chain: first Escape clears query & filters (stays in takeover), second Escape collapses takeover.
 	tt.Key(0, ui.KeyEscape)
-	if d.query != "" || d.kind != "" {
-		t.Fatalf("first Escape should clear active query/filter: query=%q kind=%q", d.query, d.kind)
+	if d.search.query != "" || d.search.kindLabel() != "" {
+		t.Fatalf("first Escape should clear active query/filter: query=%q kind=%q", d.search.query, d.search.kindLabel())
 	}
 	if !d.narrowSearchOpen {
 		t.Fatal("first Escape clearing query should keep search takeover open")
@@ -293,8 +293,8 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	if d.narrowSearchOpen {
 		t.Fatal("clicking list item outside search should collapse narrow takeover")
 	}
-	if d.query != "HTTP" {
-		t.Fatalf("blur collapse should preserve query, got %q", d.query)
+	if d.search.query != "HTTP" {
+		t.Fatalf("blur collapse should preserve query, got %q", d.search.query)
 	}
 
 	// 8. Resize continuity: Wide (focused) -> Narrow preserves Search Takeover; Narrow -> Wide keeps query.
@@ -316,8 +316,8 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	if d.narrowSearchOpen {
 		t.Fatal("widening back to 1100 should leave takeover mode")
 	}
-	if d.query != "HTTP" {
-		t.Fatalf("widening lost query: %q", d.query)
+	if d.search.query != "HTTP" {
+		t.Fatalf("widening lost query: %q", d.search.query)
 	}
 }
 

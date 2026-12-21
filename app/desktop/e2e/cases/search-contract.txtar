@@ -1,11 +1,15 @@
 # Case: History search contract
 # Mode: process
-# Purpose: Literal matching, paging, counts, candidates, repair, cancellation, viewport detail prefetch and persistent favorites.
+# Purpose: Main and Quick Panel editor queries, literal matching, paging, counts, candidates, repair, cancellation, viewport detail prefetch and persistent favorites.
 # Steps:
 #   Execute the registered production-process suite and validate its receipt.
 # Expected:
+#   Both editors return the expected ordered IDs for mixed-script searches, quoted and escaped spaces, literal operators and misses.
+#   Each settled edit causes one result read per window. The predicted tag, type and favorite removals match the actual results.
+#   Removing a type preserves an unfinished suggestion and keeps its prefix out of the result query.
+#   Complete filter catalogues are reused across edits. The standalone panel only requests counts for visible suggestions.
 #   Favorites persist across a service restart, combine with search filters and remain hidden from tag catalogues. The suite emits a successful receipt.
 # Forbidden:
-#   A skipped suite, a missing receipt, or labeling fixtures as native OS acceptance.
+#   Stale or single-term results, a skipped suite, a missing receipt, or labeling fixtures as native OS acceptance.
 
 acceptance desktopui search-contract

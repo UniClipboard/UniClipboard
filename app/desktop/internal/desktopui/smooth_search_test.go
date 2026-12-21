@@ -51,7 +51,7 @@ func TestHistoryHighlightTermsCoverage(t *testing.T) {
 	}
 
 	// Fallback to free-text query words while skipping filter tokens.
-	d.query = "#work @mac /code Release alpha"
+	d.search.query = "#work @mac /code Release alpha"
 	fallback := d.historyHighlightTerms(entry{title: "Release notes"})
 	if len(fallback) != 2 || fallback[0] != "Release" || fallback[1] != "alpha" {
 		t.Fatalf("expected free-text fallback [Release alpha], got %v", fallback)
@@ -133,7 +133,7 @@ func TestSmoothSearchSubtitleAndColdStartSkeleton(t *testing.T) {
 func TestProgressiveDetailAndHighlightViews(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		d := newFixtureDesktop(t, "history", theme)
-		d.query = "release"
+		d.search.query = "release"
 		l := newStaticLiveState()
 		l.loaded = true
 		l.detailBusy = true
@@ -225,7 +225,7 @@ func TestQuickPanelDebouncePreservesRows(t *testing.T) {
 		},
 	}
 	p.now = time.Now()
-	p.query = "docker"
+	editFixtureSearch(d, "docker")
 	p.queryDue = p.now.Add(300 * time.Millisecond)
 
 	if len(p.rows) == 0 {
@@ -370,7 +370,7 @@ func TestSelectionContinuityVsScopeSwitch(t *testing.T) {
 
 	// 2. User selects h2 and refines query in same scope; h2 remains in results -> stays selected!
 	d.selectEntry("h2")
-	d.query = "release"
+	d.search.query = "release"
 	spin("refine keep selection", func() bool { return !d.live.loading && d.live.displayedKey == d.liveQueryKey() })
 	if d.selected != "h2" {
 		t.Fatalf("expected selection continuity to keep h2, got %q", d.selected)
@@ -380,14 +380,14 @@ func TestSelectionContinuityVsScopeSwitch(t *testing.T) {
 	}
 
 	// 3. Refine query so h2 is filtered out -> falls back to first result h1.
-	d.query = "only-h1"
+	d.search.query = "only-h1"
 	spin("refine fallback", func() bool { return !d.live.loading && d.live.displayedKey == d.liveQueryKey() })
 	if d.selected != "h1" || d.live.lastResultKind != "refine" {
 		t.Fatalf("expected fallback to h1/refine, got %q/%q", d.selected, d.live.lastResultKind)
 	}
 
 	// 4. Switch sidebar scope (all -> pinned): even though h1 is still in hits, scope switch selects first item h3.
-	d.query = ""
+	d.search.query = ""
 	d.nav.Value = "pinned"
 	spin("scope switch", func() bool { return !d.live.loading && d.live.displayedKey == d.liveQueryKey() })
 	if d.selected != "h3" || d.live.lastResultKind != "scope" {
@@ -522,7 +522,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "light")
 		l := newStaticLiveState()
 		l.loaded = true
-		d.query = "release"
+		d.search.query = "release"
 		l.key = d.liveQueryKey()
 		l.displayedKey = l.key
 		l.displayedScope = d.liveScopeKey()
@@ -541,7 +541,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "dark")
 		d.layout = "grid"
 		d.inspector = true
-		d.query = "release"
+		d.search.query = "release"
 		l := newStaticLiveState()
 		l.loaded = true
 		l.key = d.liveQueryKey()
@@ -560,7 +560,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 	// Shot 03: Slow Query (>120ms) — 2px Top Hairline Progress + Inline Spinner + Muted Subtitle + Coordinated Dual-Pane Dim
 	{
 		d := newFixtureDesktop(t, "history", "light")
-		d.query = "release"
+		d.search.query = "release"
 		l := newStaticLiveState()
 		l.loaded = true
 		l.foregroundLoading = true
@@ -636,8 +636,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		d.live = l
 		p := &quickPanelState{
 			theme: "light", visible: true, hovered: -1, keyboard: true,
-			live:  &quickLive{d: d},
-			query: "docker",
+			live: &quickLive{d: d},
 			rows: []qpEntry{
 				{id: "q1", title: "docker compose up -d --build && go test -race ./app/desktop/...", kind: "代码", source: "MacBook Pro", age: "18:24", favorite: true},
 				{id: "q2", title: "Desktop Alpha build 4 release checklist & docker verification", kind: "文本", source: "MacBook Pro", age: "18:10"},
@@ -646,6 +645,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 				{id: "q5", title: "release-alpha-4-artifacts.pdf", kind: "文件", source: "Linux", age: "昨天"},
 			},
 		}
+		editFixtureSearch(d, "docker")
 		p.now = time.Now()
 		p.queryDue = p.now.Add(2 * time.Second)
 		tt := ui.NewTesterWith(p.panel, 600, 420, ui.TesterOptions{Now: p.now})
@@ -707,12 +707,12 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 
 		// Phase C (1.8s): Slow search typing "release" (>120ms) — hairline glides, subtitle dims,
 		// List+Detail dim in sync, NO blank wipe!
-		d.query = "rel"
+		d.search.query = "rel"
 		l.foregroundLoading = true
 		l.loadingSince = time.Now().Add(-200 * time.Millisecond)
 		l.key = d.liveQueryKey()
 		record(14)
-		d.query = "release"
+		d.search.query = "release"
 		l.key = d.liveQueryKey()
 		record(30)
 
@@ -793,7 +793,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		record(16)
 		// Typing "d" -> "do" -> "doc" -> "dock" -> "docker" across 300ms debounce (rows STAY visible!)
 		for _, q := range []string{"d", "do", "doc", "dock", "docker"} {
-			p.query = q
+			editFixtureSearch(d, q)
 			p.queryChanged()
 			record(10)
 		}
@@ -939,7 +939,7 @@ func TestSearchScrollsToTop(t *testing.T) {
 			// 2. Search "run": first hit run-d2-00 was at index 15 in the previous list.
 			// Results must be scrolled to the top so run-d2-00 is immediately visible.
 			setQuery := func(q string) {
-				d.query = q
+				d.search.query = q
 				d.search.buffer = q
 				d.search.start = len([]rune(q))
 				d.search.end = d.search.start

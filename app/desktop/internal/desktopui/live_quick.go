@@ -20,7 +20,6 @@ import (
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
-	"github.com/uniclipboard/unic/plugin"
 )
 
 type quickLive struct {
@@ -36,64 +35,11 @@ func newLiveQuick(ctx context.Context, client *api.Client, theme string, root fu
 	p := &quickPanelState{theme: theme, visible: true, hovered: -1, keyboard: true}
 	desktop := NewDesktop(ctx, client)
 	p.live = &quickLive{d: desktop.d, root: root, mergeDone: make(chan func(), 4)}
-	p.live.d.queryOverride = func() engineapi.HistorySearchQuery { return p.searchQuery() }
+	p.live.d.isQuickPanel = true
+	p.live.d.search.initialized = true
 	return p
 }
-func (p *quickPanelState) searchQuery() engineapi.HistorySearchQuery {
-	q := engineapi.HistorySearchQuery{TextTerms: queryLiteral(p.literalQuery()), TagMatch: "all", Sort: p.live.d.historySortMode()}
-	add := func(dim, value string) {
-		switch dim {
-		case "type":
-			switch value {
-			case "文本":
-				q.Types = append(q.Types, "text")
-			case "富文本":
-				q.Types = append(q.Types, "richtext")
-			case "图片":
-				q.Types = append(q.Types, "image")
-			case "文件":
-				q.Types = append(q.Types, "files")
-			case "文件夹":
-				q.Types = append(q.Types, "directory", "directory_reference")
-			}
-		case "tag":
-			if !slices.Contains(q.Tags, value) {
-				q.Tags = append(q.Tags, value)
-			}
-		case "source":
-			q.Sources = append(q.Sources, searchSource(value))
-		case "time":
-			d := viewState{timeRange: map[string]string{
-				"今天":      "today",
-				"昨天":      "yesterday",
-				"前天":      "day_before_yesterday",
-				"最近 7 天":  "last_7d",
-				"最近 30 天": "last_30d",
-				"本周":      "this_week",
-				"上周":      "last_week",
-				"本月":      "this_month",
-				"上月":      "last_month",
-			}[value]}
-			t := d.liveQuery()
-			q.CreatedFromMs, q.CreatedBeforeMs = t.FromMs, t.BeforeMs
-		case "extension":
-			ext := strings.TrimPrefix(strings.ToLower(value), ".")
-			if ext != "" && !slices.Contains(q.Extensions, ext) {
-				q.Extensions = append(q.Extensions, ext)
-			}
-		}
-	}
-	if p.favoriteOnly {
-		add("tag", plugin.TagFavorite)
-	}
-	if p.kind != "" {
-		add("type", p.kind)
-	}
-	for _, f := range p.chips {
-		add(f.dimension, f.value)
-	}
-	return q
-}
+
 func (q *quickLive) poll(p *quickPanelState) {
 	if !p.isBlurPending() && q.mergeDone != nil {
 		for {
@@ -110,9 +56,6 @@ drained:
 	l := d.live
 	// The existing 300 ms editor debounce remains authoritative.
 	if p.queryDue.IsZero() {
-		d.search.buffer = p.query
-		d.search.start = len([]rune(p.query))
-		d.search.end = d.search.start
 		if p.previewID != "" {
 			d.selected = p.previewID
 		}
@@ -252,48 +195,6 @@ func (p *quickPanelState) quickImageLoading(e qpEntry) bool {
 }
 func (p *quickPanelState) quickHasImagePreview(e qpEntry) bool {
 	return e.kind == "图片" || (e.kind == "文件" && (p.quickImageAvailable(e) || p.quickImageLoading(e)))
-}
-func (p *quickPanelState) liveRelaxations() []qpRelaxation {
-	q := p.searchQuery()
-	queries := []engineapi.HistorySearchQuery{}
-	dims := []string{}
-	add := func(dim string, on bool, edit func(*engineapi.HistorySearchQuery)) {
-		if !on {
-			return
-		}
-		trial := copySearchQuery(q)
-		edit(&trial)
-		dims = append(dims, dim)
-		queries = append(queries, trial)
-	}
-	add("favorite", p.favoriteOnly, func(q *engineapi.HistorySearchQuery) {
-		q.Tags = slices.DeleteFunc(q.Tags, func(t string) bool { return t == plugin.TagFavorite })
-	})
-	add("type", len(q.Types) > 0, func(q *engineapi.HistorySearchQuery) { q.Types = nil })
-	hasNonFavTag := slices.ContainsFunc(q.Tags, func(t string) bool { return t != plugin.TagFavorite })
-	add("tag", hasNonFavTag, func(q *engineapi.HistorySearchQuery) {
-		if p.favoriteOnly {
-			q.Tags = []string{plugin.TagFavorite}
-		} else {
-			q.Tags = nil
-		}
-	})
-	add("time", q.CreatedFromMs > 0 || q.CreatedBeforeMs > 0, func(q *engineapi.HistorySearchQuery) { q.CreatedFromMs = 0; q.CreatedBeforeMs = 0 })
-	add("source", len(q.Sources) > 0, func(q *engineapi.HistorySearchQuery) { q.Sources = nil })
-	add("extension", len(q.Extensions) > 0, func(q *engineapi.HistorySearchQuery) { q.Extensions = nil })
-	l := p.live.d.live
-	l.requestCounts(queries)
-	out := []qpRelaxation{}
-	labels := map[string]string{"favorite": "去掉 ★ 已收藏", "type": "去掉所有类型", "tag": "去掉所有标签", "time": "时间范围扩大到全部", "source": "包含所有设备", "extension": "去掉扩展名限制"}
-	for i, q := range queries {
-		if n, ok := l.counts[searchQueryKey(q)]; ok && n > 0 {
-			out = append(out, qpRelaxation{dimension: dims[i], label: p.tr(labels[dims[i]]), count: int(n)})
-		}
-	}
-	if len(out) > 3 {
-		out = out[:3]
-	}
-	return out
 }
 func (p *quickPanelState) liveAction(id string) {
 	if id == "main" || id == "settings" {

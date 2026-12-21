@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 )
 
@@ -20,6 +21,9 @@ import (
 // - the compact panel inherits the desktop's title bar, filters or detail pane;
 // - search steals navigation, accepts a suggestion implicitly or applies stale results;
 // - Escape skips the suggestion/filter/close layers; empty Backspace edits plain text;
+// - pasted filters duplicate, quoted prefixes become filters or completion loses surrounding runes;
+// - multiple filters in a long locale hide the editor or push fixed actions outside the window;
+// - an IME or typing Space selects a row or triggers paste, or an edit bypasses the debounce;
 // - selection wraps, pointer hover changes keyboard selection, or preview races selection;
 // - the satellite root paints an opaque rectangle behind the rounded preview;
 // - menu replaces history, loses input focus, includes disabled rows or sends Escape to the history;
@@ -112,11 +116,11 @@ func scenarioQuickPanel(t *testing.T) {
 	t.Run("search-suggestions-and-escape", func(t *testing.T) {
 		p, tt, _ := create(t)
 		tt.Type("/图片")
-		if p.kind != "" {
+		if p.search().kindLabel() != "" {
 			t.Fatal("typing accepted suggestion")
 		}
 		tt.Key(0, ui.KeyTab)
-		if p.kind != "图片" || p.query != "" {
+		if p.search().kindLabel() != "图片" || p.search().buffer != "" {
 			t.Fatal("Tab did not accept image suggestion")
 		}
 		tt.Advance(310 * time.Millisecond)
@@ -127,7 +131,7 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Fatalf("grid selected %d", p.selected)
 		}
 		tt.Key(0, ui.KeyEscape)
-		if p.kind != "" || !p.visible {
+		if p.search().kindLabel() != "" || !p.visible {
 			t.Fatal("Escape did not clear filters first")
 		}
 		tt.Key(0, ui.KeyEscape)
@@ -189,24 +193,102 @@ func scenarioQuickPanel(t *testing.T) {
 				tt.Key(0, ui.KeyUp)
 				t.Run("after-up", func(t *testing.T) { assertHighlight(t, 1) })
 				tt.Key(0, ui.KeyEnter)
-				if len(p.chips) != 1 || p.chips[0].value != options[1].value {
+				if len(p.filterChips()) != 1 || p.filterChips()[0].value != options[1].value {
 					t.Fatal("Enter did not accept the highlighted tag")
 				}
 			})
 		}
 		record("tag-suggestion-highlight")
 	})
+	t.Run("search-controls-at-panel-width", func(t *testing.T) {
+		for _, locale := range []string{"zh-CN", "ru"} {
+			// Seed the service so its refresh cannot replace a view-only locale.
+			p := &quickPanelState{theme: "dark", visible: true, hovered: -1, keyboard: true}
+			data := fixtures.Desktop(p.theme)
+			data.Config.Desktop.Language = locale
+			openFixtureQuick(t, p, "history", data)
+			tt := ui.NewTesterWith(p.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: true})
+			t.Cleanup(tt.Close)
+			tt.Type("/image /text #工作 on:last_30d Hi 你好")
+			tt.Advance(310 * time.Millisecond)
+			waitFixtureView(t, tt, func() bool { return !p.live.d.live.loading && p.queryDue.IsZero() })
+			if p.live.d.currentLanguage() != locale || len(p.filterChips()) != 4 {
+				t.Fatalf("%s: expected four filters in the selected language", locale)
+			}
+			if dir := os.Getenv("UNIC_DESKTOP_E2E_CASE_ARTIFACTS"); dir != "" {
+				savePNGFile(t, filepath.Join(dir, "filters-"+locale+".png"), tt.Image())
+			}
+			input, ok := tt.AccessByRole(ui.RoleTextField, p.tr("搜索快捷面板"))
+			if !ok || input.Bounds.W < 60 {
+				t.Errorf("%s: search field too narrow with four filters (width %.0f)", locale, input.Bounds.W)
+			}
+			for _, label := range []string{"切换类型", "仅看已收藏", "清空"} {
+				button, ok := tt.AccessByRole(ui.RoleButton, p.tr(label))
+				if !ok || button.Bounds.W <= 0 || button.Bounds.X+button.Bounds.W > qpPanelWidth {
+					t.Errorf("%s: search action outside panel (x %.0f width %.0f)", locale, button.Bounds.X, button.Bounds.W)
+				}
+			}
+		}
+		record("search-controls-at-panel-width")
+	})
+	t.Run("shared-search-editor", func(t *testing.T) {
+		p, tt, _ := create(t)
+		tt.Type("/image /text /image #工作 #工作 ")
+		tt.Advance(310 * time.Millisecond)
+		q := p.live.d.historySearchQuery()
+		if len(q.Types) != 2 || q.Types[0] != "image" || q.Types[1] != "text" || !slices.Equal(q.Tags, []string{"工作"}) || len(q.TextTerms) != 0 {
+			t.Fatal("pasted filters were not committed once each in input order")
+		}
+		tt.Key(0, ui.KeyBackspace)
+		tt.Advance(310 * time.Millisecond)
+		q = p.live.d.historySearchQuery()
+		if len(q.Types) != 2 || len(q.Tags) != 0 {
+			t.Fatal("Backspace must remove just the last panel filter")
+		}
+		tt.Key(0, ui.KeyBackspace)
+		tt.Advance(310 * time.Millisecond)
+		q = p.live.d.historySearchQuery()
+		if len(q.Types) != 1 || q.Types[0] != "image" {
+			t.Fatal("removing one type must keep the other")
+		}
+		tt.Key(0, ui.KeyEscape)
+		tt.Type("好🙂 /ima 后")
+		tt.Key(0, ui.KeyLeft)
+		tt.Key(0, ui.KeyLeft)
+		tt.Key(0, ui.KeyTab)
+		tt.Type("X")
+		tt.Advance(310 * time.Millisecond)
+		q = p.live.d.historySearchQuery()
+		if len(q.Types) != 1 || q.Types[0] != "image" || !slices.Equal(q.TextTerms, []string{"好🙂", "X", "后"}) {
+			t.Fatal("completion in the middle must preserve surrounding runes and restore the caret")
+		}
+		tt.Key(0, ui.KeyEscape)
+		tt.Compose("ni", 2)
+		tt.Key(0, ui.KeySpace)
+		tt.Type("你好")
+		tt.Key(0, ui.KeySpace)
+		tt.Type(" Hi \"/image\" @missing /tmp/file")
+		if p.inMultiSelect() || !p.visible || p.composing || p.queryDue.IsZero() {
+			t.Fatal("IME or typing Space intercepted a query or skipped debounce")
+		}
+		tt.Advance(310 * time.Millisecond)
+		q = p.live.d.historySearchQuery()
+		if !slices.Equal(q.TextTerms, []string{"你好", "Hi", "/image", "@missing", "/tmp/file"}) || len(q.Types)+len(q.Sources) != 0 {
+			t.Fatal("quoted and unknown prefixes must remain searchable text")
+		}
+		record("shared-search-editor")
+	})
 	t.Run("literal-search-and-backspace", func(t *testing.T) {
 		p, tt, _ := create(t)
 		tt.Type("#工作")
 		tt.Key(0, ui.KeyTab)
 		tt.Advance(310 * time.Millisecond)
-		if len(p.chips) != 1 {
+		if len(p.filterChips()) != 1 {
 			t.Fatal("tag not accepted")
 		}
 		tt.Key(0, ui.KeyBackspace)
 		tt.Advance(310 * time.Millisecond)
-		if len(p.chips) != 0 {
+		if len(p.filterChips()) != 0 {
 			t.Fatal("empty Backspace did not remove chip")
 		}
 		tt.Type("does-not-exist")
@@ -217,7 +299,7 @@ func scenarioQuickPanel(t *testing.T) {
 		})
 		tt.Key(0, ui.KeyEscape)
 		tt.Advance(310 * time.Millisecond)
-		waitFixtureView(t, tt, func() bool { return p.query == "" && len(p.rows) > 0 && p.visible })
+		waitFixtureView(t, tt, func() bool { return p.search().buffer == "" && len(p.rows) > 0 && p.visible })
 		record("literal-search-and-backspace")
 	})
 	t.Run("action-menu", func(t *testing.T) {
@@ -258,7 +340,7 @@ func scenarioQuickPanel(t *testing.T) {
 				tt.Type("/图片")
 				tt.Key(0, ui.KeyTab)
 				tt.Advance(310 * time.Millisecond)
-				waitFixtureView(t, tt, func() bool { return p.kind == "图片" && len(p.rows) >= 2 })
+				waitFixtureView(t, tt, func() bool { return p.search().kindLabel() == "图片" && len(p.rows) >= 2 })
 			}
 			entry := p.rows[1]
 			row, ok := tt.AccessByRole(ui.RoleButton, label+entry.title)
@@ -454,7 +536,7 @@ func scenarioQuickPanel(t *testing.T) {
 			tt.Type("/图片")
 			tt.Key(0, ui.KeyTab)
 			tt.Advance(310 * time.Millisecond)
-			waitFixtureView(t, tt, func() bool { return p.kind == "图片" && len(p.rows) >= 10 })
+			waitFixtureView(t, tt, func() bool { return p.search().kindLabel() == "图片" && len(p.rows) >= 10 })
 			top := p.gridTop
 			tt.Scroll(ui.Point{X: 180, Y: 150}, 0, 30)
 			tt.Advance(550 * time.Millisecond)
@@ -480,7 +562,7 @@ func scenarioQuickPanel(t *testing.T) {
 		tt.Advance(310 * time.Millisecond)
 		tt.Key(0, ui.KeyTab)
 		tt.Advance(310 * time.Millisecond)
-		waitFixtureView(t, tt, func() bool { return p.kind == "图片" && len(p.rows) >= 10 })
+		waitFixtureView(t, tt, func() bool { return p.search().kindLabel() == "图片" && len(p.rows) >= 10 })
 		tt.Scroll(ui.Point{X: 180, Y: 150}, 0, 30)
 		if p.gridTop != 1 {
 			t.Fatalf("grid wheel page: %d", p.gridTop)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -133,7 +134,7 @@ func (d *viewState) historyHeadingTitle() string {
 }
 
 func (d *viewState) hasExtraTagFilter() bool {
-	tags := selectedSearchTags(d.tag)
+	tags := d.search.tags
 	if len(tags) == 0 {
 		return false
 	}
@@ -144,10 +145,10 @@ func (d *viewState) hasExtraTagFilter() bool {
 }
 
 func (d *viewState) hasExtraSourceFilter() bool {
-	if d.source == "" || d.source == "all" {
+	if d.search.sourceID() == "" || d.search.sourceID() == "all" {
 		return false
 	}
-	if strings.HasPrefix(d.nav.Value, "device:") && d.source == strings.TrimPrefix(d.nav.Value, "device:") {
+	if strings.HasPrefix(d.nav.Value, "device:") && d.search.sourceID() == strings.TrimPrefix(d.nav.Value, "device:") {
 		return false
 	}
 	return true
@@ -158,9 +159,9 @@ func (d *viewState) hasExtraFavoriteFilter() bool {
 }
 
 func (d *viewState) hasActiveSearchOrFilter() bool {
-	return strings.TrimSpace(d.query) != "" ||
-		(d.kind != "" && d.kind != "all") ||
-		(d.timeRange != "" && d.timeRange != "all") ||
+	return strings.TrimSpace(d.search.query) != "" ||
+		len(d.search.types) > 0 ||
+		(d.search.timeRange != "" && d.search.timeRange != "all") ||
 		d.search.extension != "" ||
 		d.hasExtraFavoriteFilter() ||
 		d.hasExtraTagFilter() ||
@@ -193,216 +194,97 @@ func (d *viewState) clearAllHistoryFilters() {
 }
 
 type historyRelaxation struct {
-	id    string
-	label string
-	query engineapi.HistorySearchQuery
-	count int
-	apply func()
+	id, label string
+	count     int
 }
 
-func (d *viewState) buildRelaxationCandidates() []historyRelaxation {
-	var out []historyRelaxation
-
-	if d.nav.Value != "all" {
-		scopeName := d.tr("已收藏")
-		if strings.HasPrefix(d.nav.Value, "tag:") {
-			scopeName = fmt.Sprintf(d.tr("标签「%s」"), d.tagLabel(strings.TrimPrefix(d.nav.Value, "tag:")))
-		} else if strings.HasPrefix(d.nav.Value, "device:") {
-			scopeName = fmt.Sprintf(d.tr("设备「%s」"), d.sourceName(strings.TrimPrefix(d.nav.Value, "device:")))
+func (c searchSnapshot) without(dim string) searchSnapshot {
+	switch dim {
+	case "query":
+		c.query = ""
+	case "scope":
+		if id, ok := strings.CutPrefix(c.scope, "tag:"); ok && slices.Contains(c.tags, id) {
+			c.tags = editSearchValues(c.tags, id, true)
 		}
-		trial := *d
-		if strings.HasPrefix(trial.nav.Value, "tag:") {
-			navTag := strings.TrimPrefix(trial.nav.Value, "tag:")
-			var kept []string
-			for _, t := range selectedSearchTags(trial.tag) {
-				if t != navTag {
-					kept = append(kept, t)
-				}
-			}
-			trial.tag = strings.Join(kept, "\x1f")
-		} else if strings.HasPrefix(trial.nav.Value, "device:") && trial.source == strings.TrimPrefix(trial.nav.Value, "device:") {
-			trial.source = ""
+		if id, ok := strings.CutPrefix(c.scope, "device:"); ok && c.sourceID() == id {
+			c.sources = nil
 		}
-		trial.nav.Value = "all"
-		out = append(out, historyRelaxation{
-			id:    "scope",
-			label: fmt.Sprintf(d.tr("在「全部项目」中查找（退出%s）"), scopeName),
-			query: trial.historySearchQuery(),
-			count: d.candidateMatchCount(trial),
-			apply: func() {
-				if strings.HasPrefix(d.nav.Value, "tag:") {
-					navTag := strings.TrimPrefix(d.nav.Value, "tag:")
-					var kept []string
-					for _, t := range selectedSearchTags(d.tag) {
-						if t != navTag {
-							kept = append(kept, t)
-						}
-					}
-					d.tag = strings.Join(kept, "\x1f")
-				} else if strings.HasPrefix(d.nav.Value, "device:") && d.source == strings.TrimPrefix(d.nav.Value, "device:") {
-					d.source = ""
-				}
-				d.nav.Value = "all"
-				d.search.refresh(d)
-			},
-		})
-	}
-
-	if d.timeRange != "" && d.timeRange != "all" {
-		timeLabel := d.timeRangeLabel(d.timeRange)
-		trial := *d
-		trial.timeRange = ""
-		out = append(out, historyRelaxation{
-			id:    "time",
-			label: fmt.Sprintf(d.tr("移除时间限制「%s」"), timeLabel),
-			query: trial.historySearchQuery(),
-			count: d.candidateMatchCount(trial),
-			apply: func() {
-				d.timeRange = ""
-				d.search.refresh(d)
-			},
-		})
-	}
-
-	if d.kind != "" && d.kind != "all" {
-		kindLabel := d.tr(d.kind)
-		trial := *d
-		trial.kind = ""
-		out = append(out, historyRelaxation{
-			id:    "type",
-			label: fmt.Sprintf(d.tr("不限内容类型（移除「%s」）"), kindLabel),
-			query: trial.historySearchQuery(),
-			count: d.candidateMatchCount(trial),
-			apply: func() {
-				d.kind = ""
-				d.search.refresh(d)
-			},
-		})
-	}
-
-	if d.hasExtraSourceFilter() {
-		srcLabel := d.sourceName(d.source)
-		trial := *d
-		trial.source = ""
-		out = append(out, historyRelaxation{
-			id:    "source",
-			label: fmt.Sprintf(d.tr("不限来源设备（移除「%s」）"), srcLabel),
-			query: trial.historySearchQuery(),
-			count: d.candidateMatchCount(trial),
-			apply: func() {
-				d.source = ""
-				d.search.refresh(d)
-			},
-		})
-	}
-
-	if d.hasExtraTagFilter() {
-		tags := selectedSearchTags(d.tag)
-		navTag := ""
-		if strings.HasPrefix(d.nav.Value, "tag:") {
-			navTag = strings.TrimPrefix(d.nav.Value, "tag:")
+		c.scope = "all"
+	case "tag":
+		c.tags = nil
+		if id, ok := strings.CutPrefix(c.scope, "tag:"); ok {
+			c.tags = singleSearchValue(id)
 		}
-		var names []string
-		for _, id := range tags {
-			if id != navTag {
-				names = append(names, d.tagLabel(id))
-			}
-		}
-		tagLabel := strings.Join(names, ", ")
-		trial := *d
-		trial.tag = navTag
-		out = append(out, historyRelaxation{
-			id:    "tag",
-			label: fmt.Sprintf(d.tr("移除标签「%s」"), tagLabel),
-			query: trial.historySearchQuery(),
-			count: d.candidateMatchCount(trial),
-			apply: func() {
-				d.tag = navTag
-				d.search.refresh(d)
-			},
-		})
+	default:
+		return c.edited(dim, "")
 	}
-
-	if d.search.extension != "" {
-		ext := "." + d.search.extension
-		trial := *d
-		trial.search.extension = ""
-		out = append(out, historyRelaxation{
-			id:    "extension",
-			label: fmt.Sprintf(d.tr("移除扩展名「%s」"), ext),
-			query: trial.historySearchQuery(),
-			count: d.candidateMatchCount(trial),
-			apply: func() {
-				d.search.extension = ""
-				d.search.refresh(d)
-			},
-		})
-	}
-
-	if d.hasExtraFavoriteFilter() {
-		trial := *d
-		trial.search.favorite = false
-		out = append(out, historyRelaxation{
-			id:    "favorite",
-			label: d.tr("移除「仅看已收藏」限制"),
-			query: trial.historySearchQuery(),
-			count: d.candidateMatchCount(trial),
-			apply: func() {
-				d.search.favorite = false
-				d.search.refresh(d)
-			},
-		})
-	}
-
-	qTrim := strings.TrimSpace(d.query)
-	if qTrim != "" && (d.kind != "" || d.timeRange != "" || d.search.extension != "" || d.hasExtraFavoriteFilter() || d.hasExtraSourceFilter() || d.hasExtraTagFilter()) {
-		trial := *d
-		trial.query = ""
-		trial.search.buffer = ""
-		out = append(out, historyRelaxation{
-			id:    "query",
-			label: fmt.Sprintf(d.tr("清除关键词 “%s”，仅保留筛选条件"), truncRunes(qTrim, 16)),
-			query: trial.historySearchQuery(),
-			count: d.candidateMatchCount(trial),
-			apply: func() {
-				d.query = ""
-				d.search.buffer = ""
-				d.search.last = ""
-				d.search.start, d.search.end = 0, 0
-				d.search.refresh(d)
-			},
-		})
-	}
-
-	return out
+	return c
 }
 
-func (d *viewState) candidateMatchCount(trial viewState) int {
-	if n, ok := d.live.counts[searchQueryKey(trial.historySearchQuery())]; ok {
-		return int(n)
+func (d *viewState) relaxSearch(dim string) {
+	d.applySearchSnapshot(d.searchSnapshot().without(dim))
+	s := &d.search
+	if dim == "query" {
+		s.buffer, s.last = "", ""
+		s.start, s.end = 0, 0
+		s.open = false
 	}
-	return 0
+	// Keep an unfinished suggestion out of the query, just as in the trial.
+	s.refresh(d)
+}
+
+// Keep the display order and number of suggestions specific to each window.
+// Counts and actions both remove one dimension from the same scoped search.
+func (d *viewState) relaxationTrials() ([]string, []engineapi.HistorySearchQuery) {
+	base := d.searchSnapshot()
+	var dims []string
+	var queries []engineapi.HistorySearchQuery
+	add := func(dim string, enabled bool) {
+		if enabled {
+			dims = append(dims, dim)
+			queries = append(queries, base.without(dim).buildQuery())
+		}
+	}
+	if d.isQuickPanel {
+		add("favorite", base.favorite)
+		add("type", len(base.types) != 0)
+		add("tag", len(base.tags) != 0)
+		add("time", base.timeRange != "")
+		add("source", len(base.sources) != 0)
+		add("extension", base.extension != "")
+	} else {
+		add("scope", base.scope != "all" && base.scope != "")
+		scopes := len(dims)
+		add("time", base.timeRange != "" && base.timeRange != "all")
+		add("type", len(base.types) != 0)
+		add("source", d.hasExtraSourceFilter())
+		add("tag", d.hasExtraTagFilter())
+		add("extension", base.extension != "")
+		add("favorite", d.hasExtraFavoriteFilter())
+		add("query", strings.TrimSpace(base.query) != "" && len(dims) > scopes)
+	}
+	return dims, queries
 }
 
 func (d *viewState) searchRelaxationQueries() []engineapi.HistorySearchQuery {
-	if !d.hasActiveSearchOrFilter() || d.unsupportedSearch() {
-		return nil
-	}
-	cands := d.buildRelaxationCandidates()
-	queries := make([]engineapi.HistorySearchQuery, 0, len(cands))
-	for _, r := range cands {
-		queries = append(queries, r.query)
-	}
+	_, queries := d.relaxationTrials()
 	return queries
 }
 
 func (d *viewState) activeRelaxations() []historyRelaxation {
-	cands := d.buildRelaxationCandidates()
+	dims, queries := d.relaxationTrials()
+	limit := 4
+	if d.isQuickPanel {
+		limit = 3
+		d.live.requestCounts(queries)
+	}
 	var out []historyRelaxation
-	for _, r := range cands {
-		if r.count > 0 {
-			out = append(out, r)
-			if len(out) >= 4 {
+	for i, query := range queries {
+		count := d.live.counts[searchQueryKey(query)]
+		if count > 0 {
+			dim := dims[i]
+			out = append(out, historyRelaxation{id: dim, label: d.relaxationLabel(dim), count: int(count)})
+			if len(out) == limit {
 				break
 			}
 		}
@@ -410,13 +292,49 @@ func (d *viewState) activeRelaxations() []historyRelaxation {
 	return out
 }
 
-func (d *viewState) timeRangeLabel(v string) string {
-	for _, c := range d.searchValues() {
-		if c.dimension == "time" && c.value == v {
-			return d.tr(c.label)
+func (d *viewState) extraTagLabels() string {
+	navTag, scoped := strings.CutPrefix(d.nav.Value, "tag:")
+	var names []string
+	for _, id := range d.search.tags {
+		if !scoped || id != navTag {
+			names = append(names, d.tagLabel(id))
 		}
 	}
-	return v
+	return strings.Join(names, ", ")
+}
+
+func (d *viewState) relaxationLabel(dim string) string {
+	if d.isQuickPanel {
+		return d.tr(map[string]string{"favorite": "去掉 ★ 已收藏", "type": "去掉所有类型", "tag": "去掉所有标签", "time": "时间范围扩大到全部", "source": "包含所有设备", "extension": "去掉扩展名限制"}[dim])
+	}
+	switch dim {
+	case "scope":
+		scopeName := d.tr("已收藏")
+		if tag, ok := strings.CutPrefix(d.nav.Value, "tag:"); ok {
+			scopeName = fmt.Sprintf(d.tr("标签「%s」"), d.tagLabel(tag))
+		} else if id, ok := strings.CutPrefix(d.nav.Value, "device:"); ok {
+			scopeName = fmt.Sprintf(d.tr("设备「%s」"), d.sourceName(id))
+		}
+		return fmt.Sprintf(d.tr("在「全部项目」中查找（退出%s）"), scopeName)
+	case "time":
+		return fmt.Sprintf(d.tr("移除时间限制「%s」"), d.timeRangeLabel(d.search.timeRange))
+	case "type":
+		return fmt.Sprintf(d.tr("不限内容类型（移除「%s」）"), d.tr(d.search.kindLabel()))
+	case "source":
+		return fmt.Sprintf(d.tr("不限来源设备（移除「%s」）"), d.sourceName(d.search.sourceID()))
+	case "tag":
+		return fmt.Sprintf(d.tr("移除标签「%s」"), d.extraTagLabels())
+	case "extension":
+		return fmt.Sprintf(d.tr("移除扩展名「%s」"), "."+d.search.extension)
+	case "favorite":
+		return d.tr("移除「仅看已收藏」限制")
+	default:
+		return fmt.Sprintf(d.tr("清除关键词 “%s”，仅保留筛选条件"), truncRunes(strings.TrimSpace(d.search.query), 16))
+	}
+}
+
+func (d *viewState) timeRangeLabel(v string) string {
+	return d.tr(searchChoiceLabel(searchTimes, v))
 }
 
 func truncRunes(s string, maxLen int) string {
@@ -662,7 +580,7 @@ func (d *viewState) renderEmptyPinned(k desktopkit.Kit, p emptyPalette) {
 			emptyActionButton(k, p, lbl, desktopkit.IconBack, "", false, false).OnClick(func() {
 				defer d.publishView()
 				d.nav.Value = "all"
-				d.tag, d.source = "", ""
+				d.search.tags, d.search.sources = nil, nil
 			})
 		} else {
 			emptyActionButton(k, p, d.tr("复制示例试试"), desktopkit.IconCopy, "", false, false).OnClick(func() {
@@ -694,7 +612,7 @@ func (d *viewState) renderEmptyTag(k desktopkit.Kit, p emptyPalette, tagID strin
 			emptyActionButton(k, p, lbl, desktopkit.IconBack, "", false, false).OnClick(func() {
 				defer d.publishView()
 				d.nav.Value = "all"
-				d.tag, d.source = "", ""
+				d.search.tags, d.search.sources = nil, nil
 			})
 		}
 		emptyActionButton(k, p, d.tr("管理标签…"), "", "", false, true).OnClick(func() {
@@ -734,7 +652,7 @@ func (d *viewState) renderEmptyDevice(k desktopkit.Kit, p emptyPalette, devID st
 			emptyActionButton(k, p, lbl, desktopkit.IconBack, "", false, false).OnClick(func() {
 				defer d.publishView()
 				d.nav.Value = "all"
-				d.tag, d.source = "", ""
+				d.search.tags, d.search.sources = nil, nil
 			})
 		}
 		emptyActionButton(k, p, d.tr("查看设备状态…"), "", "", false, true).OnClick(func() {
@@ -747,95 +665,44 @@ func (d *viewState) renderEmptyDevice(k desktopkit.Kit, p emptyPalette, devID st
 type emptyConstraintChip struct {
 	id, field, value string
 	kind             desktopkit.SearchTokenKind
-	remove           func()
 }
 
 func (d *viewState) activeConstraintChips() []emptyConstraintChip {
 	var chips []emptyConstraintChip
+	add := func(id, field, value string, kind desktopkit.SearchTokenKind) {
+		chips = append(chips, emptyConstraintChip{id: id, field: d.tr(field), value: value, kind: kind})
+	}
 	switch {
 	case d.nav.Value == "pinned":
-		chips = append(chips, emptyConstraintChip{
-			id: "scope", field: d.tr("范围"), value: d.tr("已收藏"), kind: desktopkit.SearchKindOther,
-			remove: func() { d.nav.Value = "all" },
-		})
+		add("scope", "范围", d.tr("已收藏"), desktopkit.SearchKindOther)
 	case strings.HasPrefix(d.nav.Value, "tag:"):
-		tid := strings.TrimPrefix(d.nav.Value, "tag:")
-		chips = append(chips, emptyConstraintChip{
-			id: "scope", field: d.tr("范围"), value: d.tagLabel(tid), kind: desktopkit.SearchKindTag,
-			remove: func() {
-				var kept []string
-				for _, t := range selectedSearchTags(d.tag) {
-					if t != tid {
-						kept = append(kept, t)
-					}
-				}
-				d.tag = strings.Join(kept, "\x1f")
-				d.nav.Value = "all"
-			},
-		})
+		add("scope", "范围", d.tagLabel(strings.TrimPrefix(d.nav.Value, "tag:")), desktopkit.SearchKindTag)
 	case strings.HasPrefix(d.nav.Value, "device:"):
-		did := strings.TrimPrefix(d.nav.Value, "device:")
-		chips = append(chips, emptyConstraintChip{
-			id: "scope", field: d.tr("范围"), value: d.sourceName(did), kind: desktopkit.SearchKindSource,
-			remove: func() {
-				if d.source == did {
-					d.source = ""
-				}
-				d.nav.Value = "all"
-			},
-		})
+		add("scope", "范围", d.sourceName(strings.TrimPrefix(d.nav.Value, "device:")), desktopkit.SearchKindSource)
 	}
-	if d.kind != "" && d.kind != "all" {
-		chips = append(chips, emptyConstraintChip{
-			id: "kind", field: d.tr("类型"), value: d.tr(d.kind), kind: desktopkit.SearchKindType,
-			remove: func() { d.kind = ""; d.search.refresh(d) },
-		})
+	if len(d.search.types) > 0 {
+		add("type", "类型", d.tr(d.search.kindLabel()), desktopkit.SearchKindType)
 	}
 	if d.hasExtraTagFilter() {
-		navTag := ""
-		if strings.HasPrefix(d.nav.Value, "tag:") {
-			navTag = strings.TrimPrefix(d.nav.Value, "tag:")
-		}
-		var names []string
-		for _, id := range selectedSearchTags(d.tag) {
-			if id != navTag {
-				names = append(names, d.tagLabel(id))
-			}
-		}
-		chips = append(chips, emptyConstraintChip{
-			id: "tag", field: d.tr("标签"), value: strings.Join(names, ", "), kind: desktopkit.SearchKindTag,
-			remove: func() { d.tag = navTag; d.search.refresh(d) },
-		})
+		add("tag", "标签", d.extraTagLabels(), desktopkit.SearchKindTag)
 	}
 	if d.hasExtraSourceFilter() {
-		chips = append(chips, emptyConstraintChip{
-			id: "source", field: d.tr("设备"), value: d.sourceName(d.source), kind: desktopkit.SearchKindSource,
-			remove: func() { d.source = ""; d.search.refresh(d) },
-		})
+		add("source", "设备", d.sourceName(d.search.sourceID()), desktopkit.SearchKindSource)
 	}
-	if d.timeRange != "" && d.timeRange != "all" {
-		chips = append(chips, emptyConstraintChip{
-			id: "time", field: d.tr("时间"), value: d.timeRangeLabel(d.timeRange), kind: desktopkit.SearchKindTime,
-			remove: func() { d.timeRange = ""; d.search.refresh(d) },
-		})
+	if d.search.timeRange != "" && d.search.timeRange != "all" {
+		add("time", "时间", d.timeRangeLabel(d.search.timeRange), desktopkit.SearchKindTime)
 	}
 	if d.search.extension != "" {
-		chips = append(chips, emptyConstraintChip{
-			id: "ext", field: d.tr("扩展名"), value: "." + d.search.extension, kind: desktopkit.SearchKindOther,
-			remove: func() { d.search.extension = ""; d.search.refresh(d) },
-		})
+		add("extension", "扩展名", "."+d.search.extension, desktopkit.SearchKindOther)
 	}
 	if d.hasExtraFavoriteFilter() {
-		chips = append(chips, emptyConstraintChip{
-			id: "favorite", field: d.tr("范围"), value: "★ " + d.tr("已收藏"), kind: desktopkit.SearchKindOther,
-			remove: func() { d.search.favorite = false; d.search.refresh(d) },
-		})
+		add("favorite", "范围", "★ "+d.tr("已收藏"), desktopkit.SearchKindOther)
 	}
 	return chips
 }
 
 func (d *viewState) renderEmptySearchNoResults(k desktopkit.Kit, p emptyPalette) {
-	qText := strings.TrimSpace(d.query)
+	qText := strings.TrimSpace(d.search.query)
 	chips := d.activeConstraintChips()
 	relaxations := d.activeRelaxations()
 	isFilterOnly := qText == "" && len(chips) > 0
@@ -856,7 +723,7 @@ func (d *viewState) renderEmptySearchNoResults(k desktopkit.Kit, p emptyPalette)
 					Field: chip.field + ":", Value: chip.value, Kind: chip.kind,
 					RemoveLabel: fmt.Sprintf(d.tr("清除%s筛选"), chip.field),
 					OnRemove: func() {
-						chip.remove()
+						d.relaxSearch(chip.id)
 						d.nav.SetValue(d.nav.Value)
 						d.publishView()
 					},
@@ -880,7 +747,7 @@ func (d *viewState) renderEmptySearchNoResults(k desktopkit.Kit, p emptyPalette)
 			sr := *scopeRelax
 			emptyActionButton(k, p, fmt.Sprintf(d.tr("在全部项目中搜索 (%d)"), sr.count), "", "", true, false).OnClick(func() {
 				defer d.publishView()
-				sr.apply()
+				d.relaxSearch(sr.id)
 			})
 			emptyActionButton(k, p, d.tr("清除全部筛选"), "", "Esc", false, false).OnClick(func() {
 				defer d.publishView()
@@ -1002,7 +869,7 @@ func (d *viewState) renderSearchRelaxations(k desktopkit.Kit, p emptyPalette, re
 					})
 					row.OnClick(func() {
 						defer d.publishView()
-						r.apply()
+						d.relaxSearch(r.id)
 					})
 				}
 			})

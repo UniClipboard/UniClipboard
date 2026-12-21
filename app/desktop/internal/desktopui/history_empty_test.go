@@ -126,7 +126,7 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 
 		// Tag empty
 		d.nav.SetValue("tag:归档")
-		d.tag = "归档"
+		d.search.tags = []string{"归档"}
 		d.applyLive()
 		tt.SetDark(false)
 		settleFixtureHistory(t, tt, d)
@@ -137,8 +137,8 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 
 		// Device empty (offline)
 		d.nav.SetValue("device:mba-empty")
-		d.source = "mba-empty"
-		d.tag = ""
+		d.search.sources = []string{"mba-empty"}
+		d.search.tags = nil
 		d.applyLive()
 		tt.SetDark(false)
 		settleFixtureHistory(t, tt, d)
@@ -151,11 +151,11 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 	t.Run("search-composite-relaxation", func(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {
 			d := newFixtureDesktop(t, "history", theme)
-			d.query = "周一"
-			d.kind = "图片"
-			d.timeRange = "today"
-			d.search.buffer = d.query
-			d.search.last = d.query
+			d.search.query = "周一"
+			d.search.types = []string{"image"}
+			d.search.timeRange = "today"
+			d.search.buffer = d.search.query
+			d.search.last = d.search.query
 			d.search.initialized = true
 
 			tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: theme == "dark"})
@@ -189,9 +189,9 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 
 	t.Run("search-keyword-only-and-escape", func(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "dark")
-		d.query = "webpack.config.mjs"
-		d.search.buffer = d.query
-		d.search.last = d.query
+		d.search.query = "webpack.config.mjs"
+		d.search.buffer = d.search.query
+		d.search.last = d.search.query
 		d.search.initialized = true
 
 		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: true})
@@ -210,8 +210,8 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 		}
 		tt.Key(0, ui.KeyEscape)
 		settleFixtureHistory(t, tt, d)
-		if d.query != "" || len(d.filtered()) == 0 {
-			t.Fatalf("Escape did not clear empty search: query=%q items=%d", d.query, len(d.filtered()))
+		if d.search.query != "" || len(d.filtered()) == 0 {
+			t.Fatalf("Escape did not clear empty search: query=%q items=%d", d.search.query, len(d.filtered()))
 		}
 	})
 

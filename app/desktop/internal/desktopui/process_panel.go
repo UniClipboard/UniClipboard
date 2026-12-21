@@ -55,9 +55,8 @@ type panelMergeResume struct {
 }
 
 type panelResume struct {
-	query, kind          string
-	favoriteOnly         bool
-	chips                []qpFilter
+	searchConditions
+	buffer               string
 	windowZoom, textZoom int
 	merge                *panelMergeResume
 }
@@ -138,8 +137,12 @@ func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 	q.live.d.preferredLanguages = append([]string(nil), p.preferredLanguages...)
 	q.live.d.language = q.live.d.live.config.Config.Desktop.Language
 	q.live.d.devices = []device{{id: "local"}}
-	q.query, q.kind, q.chips = p.resume.query, p.resume.kind, p.resume.chips
-	q.favoriteOnly = p.resume.favoriteOnly
+	s := q.search()
+	s.searchConditions = p.resume.searchConditions
+	s.buffer, s.last = p.resume.buffer, p.resume.buffer
+	s.query = s.buffer
+	s.start = len([]rune(s.buffer))
+	s.end = s.start
 	q.windowZoom, q.textZoom = p.resume.windowZoom, p.resume.textZoom
 	q.onStartStack = p.onStartStack
 	if p.resume.merge != nil {
@@ -155,7 +158,6 @@ func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 	if favorites {
 		q.setFavoriteFilter(true)
 	}
-	q.normalizeFilters()
 	q.live.resetSelection = true
 	return q
 }
@@ -355,7 +357,7 @@ func (p *ProcessPanel) release(q *quickPanelState, destroy bool) {
 	if p.onVisibility != nil {
 		p.onVisibility(false)
 	}
-	p.resume = panelResume{query: q.query, kind: q.kind, favoriteOnly: q.favoriteOnly, chips: slices.Clone(q.chips), windowZoom: q.windowZoom, textZoom: q.textZoom}
+	p.resume = panelResume{searchConditions: q.search().searchConditions, buffer: q.search().buffer, windowZoom: q.windowZoom, textZoom: q.textZoom}
 	if !q.visible && q.live != nil && q.live.system != nil {
 		if q.live.system.HiddenFailureMessage() != "" && q.inMultiSelect() && len(q.multiIDs) > 0 && q.mergeCommittedID != "" {
 			p.resume.merge = &panelMergeResume{

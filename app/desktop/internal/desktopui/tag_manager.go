@@ -136,7 +136,7 @@ func (d *viewState) tagAction(action string, ids []string) {
 	}
 	switch {
 	case action == "show":
-		d.tag = ids[0]
+		d.search.tags = []string{ids[0]}
 		d.nav.Value = "all"
 		d.tagsOpen = false
 		d.live.wake()

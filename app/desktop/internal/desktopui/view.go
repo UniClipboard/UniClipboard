@@ -243,10 +243,10 @@ type viewState struct {
 	tags                                                                                []historyTag
 	tagManager                                                                          tagManagerState
 	search                                                                              historySearchState
-	page, prevWorkspace, theme, query, kind, source, tag, timeRange, layout             string
+	page, prevWorkspace, theme, layout                                                  string
 	nav, settings, pluginsNav                                                           desktopkit.NavState
 	list                                                                                desktopkit.ListState
-	queryOverride                                                                       func() engineapi.HistorySearchQuery
+	isQuickPanel                                                                        bool
 	deviceList                                                                          desktopkit.SourceState
 	entries                                                                             []entry
 	syncChannels                                                                        []syncChannel

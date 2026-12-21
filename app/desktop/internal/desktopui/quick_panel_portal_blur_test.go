@@ -92,24 +92,25 @@ func openPortalBlurQuickPanel(t *testing.T, plat quickpanel.Platform, telemetry 
 
 	clip := &stubQuickPanelClipboard{restore: client.UseHistory}
 	p.nativeFocused = plat.OwnsForeground
+	// Deliver completions on the retained UI thread, as the native panel does.
+	// A consent dialog can finish while no search or preview is pending.
+	var owner *ui.Context
 	p.live.system = quickpanel.New(quickpanel.Options{
 		Context:   p.live.d.live.ctx,
 		Client:    client,
 		Clipboard: clip,
 		Platform:  plat,
-		Dispatch: func(apply func()) {
-			select {
-			case p.live.mergeDone <- apply:
-			case <-t.Context().Done():
-			}
-		},
+		Dispatch:  func(apply func()) { owner.Post(apply) },
 		Visible:   func(visible bool) { p.visible = visible; p.update() },
 		Changed:   func() { p.update() },
 		Telemetry: telemetry,
 	})
 	p.live.system.Open()
 
-	tt := ui.NewTesterWith(p.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: false})
+	tt := ui.NewTesterWith(func() {
+		owner = ui.Current()
+		p.panel()
+	}, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: false})
 	t.Cleanup(tt.Close)
 	waitFixtureView(t, tt, func() bool {
 		return p.live.d.live.appliedSerial >= 2 && len(p.rows) > 0
@@ -412,7 +413,7 @@ func TestQuickPanelFilteredEscapeDuringPortalPaste(t *testing.T) {
 			if phase == "warm-write" {
 				clip.restore = func(ctx context.Context, _ string) error { return wait(ctx) }
 			}
-			p.favoriteOnly = true
+			p.search().favorite = true
 			p.restore(true, false, false)
 			var ctx context.Context
 			select {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,7 +53,7 @@ func scenarioSearchBadgeDelete(t *testing.T) {
 					tt.Type(word)
 					tt.Key(0, ui.KeyEnter)
 				}
-				if len(selectedSearchTags(d.tag)) != 2 || d.kind != "文件" {
+				if len(d.search.tags) != 2 || d.search.kindLabel() != "文件" {
 					t.Fatal("badge setup failed")
 				}
 				if action == "backspace" {
@@ -67,15 +68,15 @@ func scenarioSearchBadgeDelete(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if d.tag != "" || d.kind != "文件" || d.search.buffer != "" || d.query != "" {
-					t.Fatalf("badge was not deleted whole: tags=%q type=%q buffer=%q query=%q", d.tag, d.kind, d.search.buffer, d.query)
+				if len(d.search.tags) != 0 || d.search.kindLabel() != "文件" || d.search.buffer != "" || d.search.query != "" {
+					t.Fatalf("badge was not deleted whole: tags=%q type=%q buffer=%q query=%q", strings.Join(d.search.tags, ","), d.search.kindLabel(), d.search.buffer, d.search.query)
 				}
 				tt.Type("界面规范")
 				settleFixtureHistory(t, tt, d)
 				if d.search.buffer != "界面规范" || len(d.filtered()) != 1 {
 					t.Fatal("badge deletion lost input focus or the remaining condition")
 				}
-				results = append(results, result{skin, action, d.query, d.tag, d.source, d.kind})
+				results = append(results, result{skin, action, d.search.query, strings.Join(d.search.tags, ","), d.search.sourceID(), d.search.kindLabel()})
 			})
 		}
 	}
@@ -90,8 +91,8 @@ func scenarioSearchBadgeDelete(t *testing.T) {
 			tt.Type(word)
 			tt.Key(0, ui.KeyTab)
 		}
-		if d.tag == "" || d.source == "" {
-			t.Fatalf("badge setup failed: tag=%q source=%q", d.tag, d.source)
+		if len(d.search.tags) == 0 || d.search.sourceID() == "" {
+			t.Fatalf("badge setup failed: tag=%q source=%q", strings.Join(d.search.tags, ","), d.search.sourceID())
 		}
 		tt.Type("界面规范")
 		for _, width := range []int{1420, 1080, 620, 1080} {
@@ -99,8 +100,8 @@ func scenarioSearchBadgeDelete(t *testing.T) {
 			tt.Advance(350 * time.Millisecond)
 			proof.Capture(t, tt)
 			field, ok := tt.AccessByRole(ui.RoleComboBox, "搜索历史")
-			if !ok || field.Bounds.W < 120 || d.query != "界面规范" {
-				t.Fatalf("at window width %d: editor=%+v query=%q", width, field.Bounds, d.query)
+			if !ok || field.Bounds.W < 120 || d.search.query != "界面规范" {
+				t.Fatalf("at window width %d: editor=%+v query=%q", width, field.Bounds, d.search.query)
 			}
 			if active, _ := tt.TextInputActive(); !active {
 				t.Fatalf("editor lost focus at window width %d", width)

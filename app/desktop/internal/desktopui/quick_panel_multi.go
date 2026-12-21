@@ -44,7 +44,7 @@ func (p *quickPanelState) canSpaceToggleMulti() bool {
 	if p.menu != "" || len(p.suggestions()) > 0 {
 		return false
 	}
-	return p.query == "" || p.listBrowsing
+	return p.search().buffer == "" || p.listBrowsing
 }
 
 func (p *quickPanelState) multiOrder(id string) int {
@@ -126,7 +126,7 @@ func (p *quickPanelState) showMergeBusy() bool {
 }
 
 func (p *quickPanelState) clampGridTopForSelection() {
-	if p.kind != "图片" || len(p.rows) == 0 {
+	if !p.showsImageGrid() || len(p.rows) == 0 {
 		return
 	}
 	visRows := p.imageGridVisibleRows()

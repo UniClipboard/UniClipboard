@@ -66,6 +66,9 @@ func (d *viewState) searchCandidateLabel(c searchCandidate) string {
 		return d.tagLabel(c.value)
 	}
 	if c.dimension == "source" {
+		if c.label == "" {
+			return d.sourceName(c.value)
+		}
 		return d.historyOriginLabel(c.value, c.label)
 	}
 	if c.dimension == "type" || c.dimension == "time" {
@@ -73,7 +76,7 @@ func (d *viewState) searchCandidateLabel(c searchCandidate) string {
 	}
 	return c.label
 }
-func (p *quickPanelState) filterLabel(f qpFilter) string {
+func (p *quickPanelState) filterLabel(f searchCandidate) string {
 	if f.dimension == "favorite" || (f.dimension == "tag" && f.value == plugin.TagFavorite) {
 		return "★ " + p.tr("已收藏")
 	}
@@ -81,15 +84,13 @@ func (p *quickPanelState) filterLabel(f qpFilter) string {
 		return "#" + p.live.d.tagLabel(f.value)
 	}
 	if f.dimension == "source" {
-		if label := p.live.d.historyOriginLabel(f.value, ""); label != "" {
-			return "@" + label
-		}
+		return "@" + p.live.d.sourceName(f.value)
 	}
 	if f.dimension == "type" {
-		return "/" + p.tr(f.value)
+		return "/" + p.tr(searchChoiceLabel(searchTypes, f.value))
 	}
 	if f.dimension == "time" {
-		return p.tr(f.value)
+		return p.tr(searchChoiceLabel(searchTimes, f.value))
 	}
 	if f.dimension == "extension" {
 		return "." + strings.TrimPrefix(f.value, ".")

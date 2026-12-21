@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
-	"strings"
 	"time"
 
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -50,42 +49,73 @@ func (d *viewState) entryDisplayDate(v entry) string {
 
 func searchQueryKey(q engineapi.HistorySearchQuery) string { b, _ := json.Marshal(q); return string(b) }
 func (d *viewState) historySearchQuery() engineapi.HistorySearchQuery {
-	if d.queryOverride != nil {
-		return d.queryOverride()
-	}
-	base := d.liveQuery()
-	q := engineapi.HistorySearchQuery{Tags: selectedSearchTags(d.tag), TagMatch: "all", CreatedFromMs: base.FromMs, CreatedBeforeMs: base.BeforeMs, Sort: d.historySortMode()}
-	favorite := d.nav.Value == "pinned" || d.search.favorite
-	for _, w := range searchWords(d.query) {
-		if w.dimension == "tag" && w.partial == plugin.TagFavorite {
-			favorite = true
-			continue
-		}
-		q.TextTerms = append(q.TextTerms, literalSearchWord(w.raw))
-	}
+	return d.searchSnapshot().buildQuery()
+}
+
+func (c searchSnapshot) buildQuery() engineapi.HistorySearchQuery {
+	q := engineapi.HistorySearchQuery{Tags: slices.Clone(c.tags), TagMatch: "all", Sort: c.order}
+	terms, favorite := c.textTerms()
+	q.TextTerms = terms
+	favorite = favorite || c.scope == "pinned" || c.favorite
 	if favorite && !slices.Contains(q.Tags, plugin.TagFavorite) {
 		q.Tags = append(q.Tags, plugin.TagFavorite)
 	}
-	switch d.kind {
-	case "文本", "text":
-		q.Types = []engineapi.HistorySearchType{"text"}
-	case "富文本", "richtext":
-		q.Types = []engineapi.HistorySearchType{"richtext"}
-	case "图片", "image":
-		q.Types = []engineapi.HistorySearchType{"image"}
-	case "文件", "file":
-		q.Types = []engineapi.HistorySearchType{"files"}
-	case "文件夹", "folder":
-		q.Types = []engineapi.HistorySearchType{"directory", "directory_reference"}
+	for _, kind := range c.types {
+		switch kind {
+		case "text", "richtext", "image":
+			q.Types = append(q.Types, engineapi.HistorySearchType(kind))
+		case "file":
+			q.Types = append(q.Types, "files")
+		case "folder":
+			q.Types = append(q.Types, "directory", "directory_reference")
+		}
 	}
-	if d.source != "" && d.source != "all" {
-		q.Sources = []engineapi.HistorySearchSource{searchSource(d.source)}
+	for _, source := range c.sources {
+		q.Sources = append(q.Sources, searchSource(source))
 	}
-	if d.search.extension != "" {
-		q.Extensions = []string{d.search.extension}
+	if c.extension != "" {
+		q.Extensions = []string{c.extension}
+	}
+	if c.timeRange != "" {
+		q.CreatedFromMs, q.CreatedBeforeMs = searchDateRange(c.timeRange)
 	}
 	return q
 }
+
+func searchDateRange(preset string) (from, before int64) {
+	now := time.Now()
+	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	switch preset {
+	case "today":
+		from = start.UnixMilli()
+	case "yesterday":
+		from = start.AddDate(0, 0, -1).UnixMilli()
+		before = start.UnixMilli()
+	case "day_before_yesterday":
+		from = start.AddDate(0, 0, -2).UnixMilli()
+		before = start.AddDate(0, 0, -1).UnixMilli()
+	case "last_week":
+		days := (int(start.Weekday()) + 6) % 7
+		end := start.AddDate(0, 0, -days)
+		from = end.AddDate(0, 0, -7).UnixMilli()
+		before = end.UnixMilli()
+	case "last_month":
+		end := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+		from = end.AddDate(0, -1, 0).UnixMilli()
+		before = end.UnixMilli()
+	case "last_7d":
+		from = start.AddDate(0, 0, -6).UnixMilli()
+	case "last_30d":
+		from = start.AddDate(0, 0, -29).UnixMilli()
+	case "this_week":
+		days := (int(start.Weekday()) + 6) % 7
+		from = start.AddDate(0, 0, -days).UnixMilli()
+	case "this_month":
+		from = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).UnixMilli()
+	}
+	return from, before
+}
+
 func searchSource(value string) engineapi.HistorySearchSource {
 	switch value {
 	case "local", "external", "migration":
@@ -112,6 +142,16 @@ func mergeSearchCandidates(base, extra []engineapi.HistorySearchCandidate) []eng
 	return out
 }
 
+// Filter values describe history and devices, independently of which search
+// page is visible. Retain the completed page across edits and page changes.
+func (l *liveState) invalidateCatalogue() {
+	l.catalogueBase = nil
+	l.catalogueKey = ""
+	if l.catalogueCancel != nil {
+		l.catalogueCancel()
+	}
+}
+
 func (l *liveState) loadCatalogue(d *viewState) {
 	prefix := ""
 	field := ""
@@ -133,7 +173,7 @@ func (l *liveState) loadCatalogue(d *viewState) {
 	// When the unfiltered base page for this serial is already complete (<=200 items),
 	// keep all candidates in memory so local multilingual and Chinese pinyin matching
 	// never loses matches due to backend raw-value prefix filtering.
-	needBase := l.catalogueBase == nil || l.catalogueBaseSerial != l.appliedSerial
+	needBase := l.catalogueBase == nil
 	if !needBase && (field == "" || prefix == "" || l.catalogueComplete[field]) {
 		return
 	}
@@ -149,7 +189,6 @@ func (l *liveState) loadCatalogue(d *viewState) {
 	ctx, cancel := context.WithTimeout(l.ctx, 6*time.Second)
 	l.catalogueCancel = cancel
 	client := l.client
-	serial := l.appliedSerial
 	prevBase := l.catalogueBase
 	prevComplete := l.catalogueComplete
 	go func() {
@@ -185,21 +224,23 @@ func (l *liveState) loadCatalogue(d *viewState) {
 			}
 			l.catalogueBase = base
 			l.catalogueComplete = complete
-			l.catalogueBaseSerial = serial
 			l.catalogue = values
-			l.suggestionSourcesRevision++
-			if d.queryOverride == nil && d.search.initialized {
-				d.search.change(d, d.search.start, d.search.end)
-			}
+			d.refreshHistoryCompletions()
 		}:
 			l.wake()
 		case <-l.ctx.Done():
 		}
 	}()
 }
+
+const maxSearchCounts = 32
+
 func (l *liveState) requestCounts(queries []engineapi.HistorySearchQuery) {
-	if len(queries) > 32 {
-		queries = queries[:32]
+	if len(queries) == 0 {
+		return
+	}
+	if len(queries) > maxSearchCounts {
+		queries = queries[:maxSearchCounts]
 	}
 	b, _ := json.Marshal(struct {
 		Queries  []engineapi.HistorySearchQuery
@@ -234,34 +275,50 @@ func (l *liveState) requestCounts(queries []engineapi.HistorySearchQuery) {
 		}
 	}()
 }
-func (d *viewState) liveSearchValues() []searchCandidate {
-	out := []searchCandidate{}
-	add := func(dim, value, label string) {
-		out = append(out, searchCandidate{dimension: dim, value: value, label: label, kind: searchKinds[dim]})
+func (d *viewState) liveSearchValues(dim string) []searchCandidate {
+	var out []searchCandidate
+	add := func(field, value, label string) {
+		out = append(out, searchCandidate{dimension: field, value: value, label: label, kind: searchKinds[field]})
 	}
-	for _, v := range [][2]string{{"text", "文本"}, {"richtext", "富文本"}, {"image", "图片"}, {"file", "文件"}, {"folder", "文件夹"}} {
-		add("type", v[0], v[1])
-	}
-	add("favorite", plugin.TagFavorite, "已收藏")
-	for _, f := range []struct{ field, dim string }{{"tag", "tag"}, {"source", "source"}, {"extension", "extension"}} {
-		for _, v := range d.live.catalogue[f.field] {
-			label := v.Label
-			if f.field == "tag" {
-				label = d.tagLabel(v.Value)
-			}
-			if f.field == "extension" {
-				label = "." + v.Value
-			}
-			add(f.dim, v.Value, label)
+	switch dim {
+	case "type":
+		for _, v := range searchTypes {
+			add(dim, v[0], v[1])
 		}
-	}
-	for _, tag := range d.tags {
-		if !slices.ContainsFunc(out, func(v searchCandidate) bool { return v.dimension == "tag" && v.value == tag.id }) {
-			add("tag", tag.id, d.tagLabel(tag.id))
+	case "time":
+		for _, v := range searchTimes {
+			add(dim, v[0], v[1])
 		}
-	}
-	for _, v := range [][2]string{{"today", "今天"}, {"yesterday", "昨天"}, {"day_before_yesterday", "前天"}, {"last_7d", "最近 7 天"}, {"last_30d", "最近 30 天"}, {"this_week", "本周"}, {"last_week", "上周"}, {"this_month", "本月"}, {"last_month", "上月"}} {
-		add("time", v[0], v[1])
+	case "extension":
+		for _, v := range d.live.catalogue[dim] {
+			if v.Value != "" {
+				add(dim, v.Value, "."+v.Value)
+			}
+		}
+	case "tag", "source":
+		seen := make(map[string]bool, len(d.live.catalogue[dim]))
+		unique := func(id, label string) {
+			if id != "" && !seen[id] {
+				seen[id] = true
+				add(dim, id, label)
+			}
+		}
+		if dim == "tag" {
+			add("favorite", plugin.TagFavorite, "已收藏")
+			seen[plugin.TagFavorite] = true
+		}
+		for _, v := range d.live.catalogue[dim] {
+			unique(v.Value, v.Label)
+		}
+		if dim == "tag" {
+			for _, tag := range d.tags {
+				unique(tag.id, tag.name)
+			}
+		} else {
+			for _, dev := range d.devices {
+				unique(dev.id, dev.name)
+			}
+		}
 	}
 	return out
 }
@@ -317,7 +374,7 @@ func (l *liveState) loadSidebarCounts(d *viewState) {
 		if !tag.sidebar {
 			continue
 		}
-		if len(queries) >= 32 {
+		if len(queries) >= maxSearchCounts {
 			break
 		}
 		queries = append(queries, tagHistoryQuery(tag.id))
@@ -370,18 +427,4 @@ func (l *liveState) invalidateSearch() {
 	if l.countCancel != nil {
 		l.countCancel()
 	}
-}
-func copySearchQuery(q engineapi.HistorySearchQuery) engineapi.HistorySearchQuery {
-	q.TextTerms = slices.Clone(q.TextTerms)
-	q.Tags = slices.Clone(q.Tags)
-	q.Types = slices.Clone(q.Types)
-	q.Sources = slices.Clone(q.Sources)
-	q.Extensions = slices.Clone(q.Extensions)
-	return q
-}
-func queryLiteral(s string) []string {
-	if strings.TrimSpace(s) == "" {
-		return nil
-	}
-	return []string{strings.TrimSpace(s)}
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -195,7 +196,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 				tt.Resize(1100, 480)
 				tt.MoveTo(ui.Point{X: work.X + work.W/2, Y: work.Y + work.H/2})
 				tt.Frame()
-				if d.nav.Value != "all" || d.tag != "" {
+				if d.nav.Value != "all" || len(d.search.tags) != 0 {
 					t.Fatal("hover changed history filter")
 				}
 				image := tt.Image()
@@ -238,8 +239,8 @@ func scenarioSidebarNavigation(t *testing.T) {
 				}
 				tt.ClickAt(ui.Point{X: work.X + work.W/2, Y: work.Y + work.H/2})
 				settleFixtureHistory(t, tt, d)
-				if d.nav.Value != "tag:工作" || d.tag != "工作" || len(d.filtered()) != 3 {
-					t.Fatalf("tag selection failed: nav=%s tag=%s results=%d", d.nav.Value, d.tag, len(d.filtered()))
+				if d.nav.Value != "tag:工作" || strings.Join(d.search.tags, ",") != "工作" || len(d.filtered()) != 3 {
+					t.Fatalf("tag selection failed: nav=%s tag=%s results=%d", d.nav.Value, strings.Join(d.search.tags, ","), len(d.filtered()))
 				}
 				a, _ := tt.AccessByRole(ui.RoleListItem, "全部项目, 22")
 				b, _ := tt.AccessByRole(ui.RoleListItem, "工作, 3")
@@ -249,7 +250,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 				all = row("全部项目, 22")
 				tt.ClickAt(ui.Point{X: all.X + all.W/2, Y: all.Y + all.H/2})
 				settleFixtureHistory(t, tt, d)
-				if d.nav.Value != "all" || d.tag != "" || len(d.filtered()) != 22 {
+				if d.nav.Value != "all" || len(d.search.tags) != 0 || len(d.filtered()) != 22 {
 					t.Fatal("all-items navigation did not clear the tag filter")
 				}
 				tt.Scroll(ui.Point{X: scroll.X + scroll.W - 18, Y: scroll.Y + scroll.H/2}, 0, 120)
@@ -382,8 +383,8 @@ func checkSidebarDevices(t *testing.T, theme string) {
 	d.devices[2].bindings = []deviceBinding{connecting}
 	d.publishView()
 	tt.Frame()
-	if err := tt.Click("Laptop"); err != nil || d.source != "mac" {
-		t.Fatalf("device row did not select its history filter: %v, source=%q", err, d.source)
+	if err := tt.Click("Laptop"); err != nil || d.search.sourceID() != "mac" {
+		t.Fatalf("device row did not select its history filter: %v, source=%q", err, d.search.sourceID())
 	}
 	manage, ok := tt.AccessByRole(ui.RoleButton, "设备管理")
 	if !ok || manage.Bounds.W != 24 || manage.Bounds.H != 24 || manage.Bounds.X+manage.Bounds.W != first.X+first.W-4 || manage.Bounds.Y+manage.Bounds.H > first.Y {

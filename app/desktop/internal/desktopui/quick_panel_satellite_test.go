@@ -322,7 +322,7 @@ func TestQuickPanelExitFavoritesResetsSelectionAndAnchor(t *testing.T) {
 	allEntries[25].text = "NixOS/nixpkgs"
 
 	// Step 1-2: enter Favorites with the old record selected at row 0.
-	q.favoriteOnly = true
+	q.search().favorite = true
 	favKey := q.live.d.liveQueryKey()
 	q.live.d.entries = []entry{allEntries[25]}
 	q.live.d.live.loaded = true
@@ -531,23 +531,23 @@ func TestQuickPanelSuggestionFlyoutCompactCaretAnchorAndNoSqueeze(t *testing.T) 
 	p.textZoom = 0
 
 	// Caret-following anchor moves right as text precedes the prefix, and clamps within the panel.
-	p.query = "API 调试 #"
-	p.queryStart = len([]rune(p.query))
-	p.queryEnd = p.queryStart
-	p.suggestOpen = true
+	p.search().buffer = "API 调试 #"
+	p.search().start = len([]rune(p.search().buffer))
+	p.search().end = p.search().start
+	p.search().open = true
 	p.update()
 	tt.Frame()
 	midAnchor := p.suggestionAnchorBounds(qpPanelWidth, sw)
 	if midAnchor.X <= startAnchor.X {
-		t.Fatalf("expected caret anchor to shift right for %q: start.X=%d mid.X=%d", p.query, startAnchor.X, midAnchor.X)
+		t.Fatalf("expected caret anchor to shift right for %q: start.X=%d mid.X=%d", p.search().buffer, startAnchor.X, midAnchor.X)
 	}
 	if midAnchor.X+midAnchor.Width > qpPanelWidth {
 		t.Fatalf("mid caret anchor overflowed panel width: %+v", midAnchor)
 	}
 
-	p.query = strings.Repeat("长前缀文本", 10) + " #"
-	p.queryStart = len([]rune(p.query))
-	p.queryEnd = p.queryStart
+	p.search().buffer = strings.Repeat("长前缀文本", 10) + " #"
+	p.search().start = len([]rune(p.search().buffer))
+	p.search().end = p.search().start
 	p.update()
 	tt.Frame()
 	clampedAnchor := p.suggestionAnchorBounds(qpPanelWidth, sw)
@@ -613,16 +613,16 @@ func TestQuickPanelSuggestionFlyoutDownwardFallbackDirection(t *testing.T) {
 	}
 
 	// Keyboard navigation follows visual top-to-bottom order when placed below.
-	if p.suggestCursor != 0 {
-		t.Fatalf("initial suggestCursor = %d, want 0", p.suggestCursor)
+	if p.search().highlight != 0 {
+		t.Fatalf("initial suggestCursor = %d, want 0", p.search().highlight)
 	}
 	tt.Key(0, ui.KeyDown)
-	if p.suggestCursor != 1 {
-		t.Fatalf("Down in downward flyout: suggestCursor = %d, want 1", p.suggestCursor)
+	if p.search().highlight != 1 {
+		t.Fatalf("Down in downward flyout: suggestCursor = %d, want 1", p.search().highlight)
 	}
 	tt.Key(0, ui.KeyUp)
-	if p.suggestCursor != 0 {
-		t.Fatalf("Up in downward flyout: suggestCursor = %d, want 0", p.suggestCursor)
+	if p.search().highlight != 0 {
+		t.Fatalf("Up in downward flyout: suggestCursor = %d, want 0", p.search().highlight)
 	}
 }
 

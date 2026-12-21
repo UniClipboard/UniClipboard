@@ -66,6 +66,12 @@ func (e *Error) Error() string {
 	return "relay: " + e.Code
 }
 
+// CredentialUnavailable reports a local admission refusal or a 401 challenge.
+// A 403 may revoke the sender's permission and must remain terminal.
+func (e *Error) CredentialUnavailable() bool {
+	return e.diagnosticCode == "auth_unavailable" || e.Status == http.StatusUnauthorized
+}
+
 // Config configures a Direct-to-S3 Relay HTTP client.
 type Config struct {
 	Quality syncdiag.Relay

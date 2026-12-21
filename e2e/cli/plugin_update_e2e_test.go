@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -50,8 +51,9 @@ func TestMarketplaceLivePluginUpdate(t *testing.T) {
 	addVersion := func(index int, commit, repo, pluginID, capability, metadata string) {
 		t.Helper()
 		version := fmt.Sprintf("%d.0.0", index+1)
+		schema := []byte(`{"$schema":"https://json-schema.org/draft/2020-12/schema","x-unic-settings-version":1,"type":"object","additionalProperties":false,"properties":{"marker":{"type":"string"}}}`)
 		binaryPath := filepath.Join(work, "fixture-"+version)
-		build := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X main.version="+version+" -X main.capability="+capability, "-o", binaryPath, "./e2e/cli/fixtures/pluginupdate")
+		build := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X main.version="+version+" -X main.capability="+capability+fmt.Sprintf(" -X main.settingsHash=%x", sha256.Sum256(schema)), "-o", binaryPath, "./e2e/cli/fixtures/pluginupdate")
 		build.Dir = root
 		if out, err := build.CombinedOutput(); err != nil {
 			t.Fatalf("build fixture %s: %v\n%s", version, err, out)
@@ -69,6 +71,9 @@ func TestMarketplaceLivePluginUpdate(t *testing.T) {
 			}
 			pluginIcons[index] = encoded.Bytes()
 			files["repo/icons/fixture.png"] = pluginIcons[index]
+
+			files["repo/settings.schema.json"] = schema
+			metadata += fmt.Sprintf("\nsettings_schema='settings.schema.json'\nsettings_sha256='%x'", sha256.Sum256(schema))
 			metadata += "\nicon = \"icons/fixture.png\""
 		}
 		manifest := fmt.Sprintf(`manifest_version = 1
@@ -220,6 +225,41 @@ min_desktop_version = "2.7.0"`)})
 		t.Fatal(err)
 	}
 	checkCapture(false)
+	// Reject the backend binding after the real start callback has written its configuration.
+	db, err := sql.Open("sqlite", filepath.Join(n.home, "unic.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err = db.Exec(`CREATE TRIGGER reject_binding BEFORE INSERT ON meta WHEN NEW.k LIKE 'backend.instance.example.live-update.%' BEGIN SELECT RAISE(ABORT,'fixture binding rejection'); END`); err != nil {
+		t.Fatal(err)
+	}
+	before, err := client.Config(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = client.StartPlugin(ctx, id); err == nil || !strings.Contains(err.Error(), "bind backend") {
+		t.Fatalf("expected binding rejection: %v", err)
+	}
+	if after, err := client.Config(ctx); err != nil || before.Revision != after.Revision {
+		t.Fatal("direct start changed configuration after rejected binding")
+	}
+	if _, err = client.SaveConfig(ctx, before.Revision, []byte("[audit]\nenabled=true\n[telemetry]\nenabled=false\n[plugins.instances.'builtin.tailcat']\nenabled=false\n[plugins]\norder=['example.live-update']\n")); err != nil {
+		t.Fatal(err)
+	}
+	oldSettings, err := client.PluginSettings(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = client.SavePluginSettings(ctx, id, api.PluginSettingsEdit{Revision: oldSettings.Revision, Values: json.RawMessage(`{"marker":"changed"}`)}); err == nil || !strings.Contains(err.Error(), "bind backend") {
+		t.Fatalf("settings binding rejection: %v", err)
+	}
+	if after, err := client.PluginSettings(ctx, id); err != nil || after.Revision != oldSettings.Revision {
+		t.Fatal("settings survived rejected binding")
+	}
+	if _, err = db.Exec("DROP TRIGGER reject_binding"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := client.StartPlugin(ctx, id); err != nil {
 		t.Fatal(err)
 	}

@@ -83,7 +83,9 @@ func (n *Node) startInstalledPluginLocked(ctx context.Context, id string) error 
 			return err
 		}
 	}
-	return n.activatePluginLocked(ctx, s, id, onError, values, &revision, enable)
+	return n.withInstallEnablement(id, func(commit func() error) error {
+		return n.activatePluginLocked(ctx, s, id, onError, values, &revision, commit)
+	})
 }
 
 func (n *Node) activatePluginLocked(ctx context.Context, s luascripts.Script, id, onError string, values plugin.Config, revision *string, commit func() error) error {

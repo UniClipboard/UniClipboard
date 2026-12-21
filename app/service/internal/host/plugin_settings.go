@@ -437,7 +437,9 @@ func (n *Node) pluginSettings(ctx context.Context, id string, edit *api.PluginSe
 				return out, err
 			}
 			onError, _ := n.cfg.Current().ProcessorSettings(id)
-			if err := n.activatePluginLocked(ctx, s, id, onError, cfg, &revision, persist); err != nil {
+			if err := s.ActivateWithSettings(n.luaDir, func(commit func() error) error {
+				return n.activatePluginLocked(ctx, s, id, onError, cfg, &revision, commit)
+			}, &revision, values); err != nil {
 				return out, err
 			}
 		} else if err := persist(); err != nil {

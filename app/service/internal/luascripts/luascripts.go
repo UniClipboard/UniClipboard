@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 
@@ -125,6 +126,16 @@ func ReadManifest(dir string, installed bool) (Script, error) {
 	md, err := toml.Decode(string(data), &m)
 	if err != nil || len(md.Undecoded()) > 0 || (!installed && m.Defaults != nil) {
 		return Script{}, errors.New("invalid plugin manifest")
+	}
+	for _, key := range md.Keys() {
+		if len(key) != 1 {
+			continue
+		}
+		for _, canonical := range []string{"min_service_version", "min_desktop_version"} {
+			if key[0] != canonical && strings.EqualFold(key[0], canonical) {
+				return Script{}, errors.New("invalid minimum plugin host version key")
+			}
+		}
 	}
 	if md.IsDefined("min_service_version") && !validVersion(m.MinServiceVersion) || md.IsDefined("min_desktop_version") && !validVersion(m.MinDesktopVersion) {
 		return Script{}, errors.New("invalid minimum plugin host version")

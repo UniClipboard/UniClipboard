@@ -85,7 +85,9 @@ surface_rgb_threshold = 12
 # so lower content transitions never shift the sheet top edge or upper primary actions.
 require_fixed_height_for_dynamic_sheets = true
 fixed_height_sheet_files = [
-  "src/screens/pairing/PairingNearbySheet.tsx"
+  "src/screens/pairing/PairingNearbySheet.tsx",
+  "src/components/ReceiveResultsSheet.tsx",
+  "src/screens/SendSheet.tsx"
 ]
 # Dynamic LAN nearby section headers must pin header & status/identity capsule height
 # across probing/scanning/ready/unavailable/denied/expired states.

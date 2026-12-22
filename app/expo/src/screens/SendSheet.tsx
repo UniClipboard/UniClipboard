@@ -252,6 +252,7 @@ export function SendSheet({
       onDismiss={onClose}
       onDidDismiss={onDidDismiss}
       containerColor={colors.surfaceLow}
+      fixedHeightRatio={0.70}
     >
       <View style={styles.container}>
         {/* Contextual M3 Header */}
@@ -394,14 +395,20 @@ export function SendSheet({
         {/* Section Header */}
         {trustedDevices.length > 0 ? (
           <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionLabel, { color: colors.accent }]}>
+            <Text
+              numberOfLines={1}
+              style={[styles.sectionLabel, { color: colors.accent }]}
+            >
               {t("share:send.devices")} ·{" "}
               {t("share:send.availableSummary", {
                 available: availableIds.length,
                 total: trustedDevices.length,
               })}
             </Text>
-            <Text style={[styles.sectionHint, { color: colors.textSecondary }]}>
+            <Text
+              numberOfLines={1}
+              style={[styles.sectionHint, { color: colors.textSecondary }]}
+            >
               {multiSelect ? t("share:send.selectHint") : t("share:send.tapToSendHint")}
             </Text>
           </View>
@@ -431,9 +438,11 @@ export function SendSheet({
             ))}
           </ScrollView>
         ) : (
-          <Text style={{ color: colors.textSecondary, fontSize: 13, paddingVertical: 12 }}>
-            {t(targetItem ? "share:send.noDevices" : "share:compose.noTargets")}
-          </Text>
+          <View style={styles.emptyWrap}>
+            <Text style={{ color: colors.textSecondary, fontSize: 13, paddingVertical: 12 }}>
+              {t(targetItem ? "share:send.noDevices" : "share:compose.noTargets")}
+            </Text>
+          </View>
         )}
 
         {/* Broadcast Strip (Single-Tap Mode) or Multi-Select Action Row */}
@@ -751,11 +760,13 @@ function AndroidItemLeading({
 
 const styles = StyleSheet.create({
   container: {
+    flex: 1,
     paddingHorizontal: 16,
     paddingBottom: 16,
     gap: 12,
   },
   headerRow: {
+    height: 36,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -765,6 +776,7 @@ const styles = StyleSheet.create({
     fontSize: 21,
     fontWeight: "500",
     flex: 1,
+    minWidth: 0,
   },
   headerActions: {
     flexDirection: "row",
@@ -841,20 +853,30 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   sectionHeader: {
+    height: 20,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 8,
     paddingHorizontal: 2,
   },
   sectionLabel: {
     fontSize: 12.5,
     fontWeight: "600",
+    flexShrink: 0,
+    maxWidth: "56%",
   },
   sectionHint: {
     fontSize: 11.5,
+    flexShrink: 1,
+    textAlign: "right",
   },
   gridScroll: {
-    maxHeight: 330,
+    flex: 1,
+    minHeight: 0,
+  },
+  emptyWrap: {
+    flex: 1,
   },
   gridContent: {
     flexDirection: "row",
@@ -898,6 +920,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   broadcastBar: {
+    minHeight: 60,
     borderRadius: 24,
     paddingVertical: 10,
     paddingLeft: 16,
@@ -919,6 +942,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   multiFooter: {
+    minHeight: 60,
     flexDirection: "row",
     gap: 10,
     alignItems: "center",

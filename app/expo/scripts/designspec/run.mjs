@@ -24,6 +24,7 @@ function parseArgs(argv) {
     stabilitySpecPath: null,
     stripsDir: null,
     platform: null,
+    groups: [],
     scanSheets: false,
     json: false,
   };
@@ -42,6 +43,9 @@ function parseArgs(argv) {
       i += 1;
     } else if (argv[i] === "--platform" && argv[i + 1]) {
       args.platform = argv[i + 1];
+      i += 1;
+    } else if (argv[i] === "--group" && argv[i + 1]) {
+      args.groups.push(...argv[i + 1].split(",").map((s) => s.trim()).filter(Boolean));
       i += 1;
     } else if (argv[i] === "--scan-sheets") {
       args.scanSheets = true;
@@ -137,6 +141,12 @@ function main() {
 
     for (const group of groupsToRun) {
       if (args.platform && group.platform !== args.platform) continue;
+      if (
+        args.groups.length > 0 &&
+        !args.groups.some((f) => group.id === f || group.id.startsWith(`${f}:`) || group.id.includes(f))
+      ) {
+        continue;
+      }
       const resolved = new Map();
       for (const name of group.states ?? []) {
         const hit = findFileRecursive(args.stabilityDir, name);

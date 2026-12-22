@@ -175,8 +175,15 @@ export function validateDesignSpec(laws, scenesDoc, stabilityDoc) {
   if (stab.require_fixed_height_for_dynamic_sheets !== true) {
     fail("state_stability.require_fixed_height_for_dynamic_sheets cannot be disabled");
   }
-  if (!Array.isArray(stab.fixed_height_sheet_files) || !stab.fixed_height_sheet_files.includes("src/screens/pairing/PairingNearbySheet.tsx")) {
-    fail("state_stability.fixed_height_sheet_files must include src/screens/pairing/PairingNearbySheet.tsx");
+  const requiredFixedHeightSheets = [
+    "src/screens/pairing/PairingNearbySheet.tsx",
+    "src/components/ReceiveResultsSheet.tsx",
+    "src/screens/SendSheet.tsx",
+  ];
+  for (const reqFile of requiredFixedHeightSheets) {
+    if (!Array.isArray(stab.fixed_height_sheet_files) || !stab.fixed_height_sheet_files.includes(reqFile)) {
+      fail(`state_stability.fixed_height_sheet_files must include ${reqFile}`);
+    }
   }
   if (stab.require_fixed_nearby_header !== true) {
     fail("state_stability.require_fixed_nearby_header cannot be disabled");
@@ -234,7 +241,9 @@ export function runAntiTamperSelfTest(laws, scenes, stabilityGroups) {
     ["loosen state_stability max_anchor_edge_shift_px to 6", (l) => { l.state_stability.max_anchor_edge_shift_px = 6; }],
     ["loosen state_stability max_single_row_height_delta_px to 8", (l) => { l.state_stability.max_single_row_height_delta_px = 8; }],
     ["disable require_fixed_height_for_dynamic_sheets", (l) => { l.state_stability.require_fixed_height_for_dynamic_sheets = false; }],
-    ["drop PairingNearbySheet from fixed_height_sheet_files", (l) => { l.state_stability.fixed_height_sheet_files = []; }],
+    ["drop PairingNearbySheet from fixed_height_sheet_files", (l) => { l.state_stability.fixed_height_sheet_files = l.state_stability.fixed_height_sheet_files.filter((f) => !f.endsWith("PairingNearbySheet.tsx")); }],
+    ["drop ReceiveResultsSheet from fixed_height_sheet_files", (l) => { l.state_stability.fixed_height_sheet_files = l.state_stability.fixed_height_sheet_files.filter((f) => !f.endsWith("ReceiveResultsSheet.tsx")); }],
+    ["drop SendSheet from fixed_height_sheet_files", (l) => { l.state_stability.fixed_height_sheet_files = l.state_stability.fixed_height_sheet_files.filter((f) => !f.endsWith("SendSheet.tsx")); }],
     ["disable require_fixed_nearby_header", (l) => { l.state_stability.require_fixed_nearby_header = false; }],
     ["drop iOS header from nearby_header_files", (l) => { l.state_stability.nearby_header_files = ["src/screens/pairing/NearbyPairingSection.tsx"]; }],
   ];

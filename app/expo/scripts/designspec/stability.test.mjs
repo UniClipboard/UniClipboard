@@ -146,3 +146,61 @@ test("RED counterexample 4: single-row empty/error card height expansion (+64px)
     `Expected SPEC-MOB-STAB-ROW-HEIGHT (64px), got: ${JSON.stringify(res.violations)}`,
   );
 });
+
+test("RED counterexample 5: bottom-anchored footer shift (+18px) and 2-column card shift are caught", () => {
+  const renderTwoColSheet = ({ footerOffsetY = 0, cardOffsetY = 0 } = {}) => {
+    const w = 300;
+    const h = 600;
+    const rgba = new Uint8Array(w * h * 4);
+    fillRect(rgba, w, h, 0, 0, w - 1, h - 1, [242, 242, 247]);
+    // Static preview card
+    fillRect(rgba, w, h, 16, 180, 284, 224, [230, 232, 240]);
+    fillRect(rgba, w, h, 36, 196, 180, 206, [30, 30, 36]);
+    // Two-column tile row (center x=150 stays backdrop!)
+    const cY = 250 + cardOffsetY;
+    fillRect(rgba, w, h, 16, cY, 142, cY + 90, [255, 255, 255]);
+    fillRect(rgba, w, h, 158, cY, 284, cY + 90, [255, 255, 255]);
+    // Footer close button
+    const fY = 530 + footerOffsetY;
+    fillRect(rgba, w, h, 100, fY, 200, fY + 28, [64, 96, 168]);
+    return encodePng(w, h, rgba);
+  };
+
+  const group = {
+    id: "synthetic:two-col-footer",
+    platform: "android",
+    baseline: "a.png",
+    states: ["a.png", "b.png"],
+    frozen_band: [0.29, 0.39],
+    card_band: [0.40, 0.72],
+    card_probe_x: [0.16, 0.25, 0.34],
+    footer_band: [0.85, 0.96],
+    backdrop_sample: [0.50, 0.50],
+  };
+
+  const dir = mkdtempSync(join(tmpdir(), "unic-mob-stab-test-"));
+  try {
+    const p1 = join(dir, "a.png");
+    const p2 = join(dir, "b.png");
+    writeFileSync(p1, renderTwoColSheet());
+    writeFileSync(p2, renderTwoColSheet({ footerOffsetY: 18, cardOffsetY: 12 }));
+    const res = evaluateStabilityGroup(
+      group,
+      new Map([
+        ["a.png", p1],
+        ["b.png", p2],
+      ]),
+      DEFAULT_LAW,
+    );
+    assert.ok(
+      res.violations.some((v) => v.ruleId === "SPEC-MOB-STAB-FOOTER-SHIFT" && v.message.includes("+18px")),
+      `Expected SPEC-MOB-STAB-FOOTER-SHIFT (+18px), got: ${JSON.stringify(res.violations)}`,
+    );
+    assert.ok(
+      res.violations.some((v) => v.ruleId === "SPEC-MOB-STAB-CARD-TOP-SHIFT" && v.message.includes("12px")),
+      `Expected SPEC-MOB-STAB-CARD-TOP-SHIFT (12px), got: ${JSON.stringify(res.violations)}`,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

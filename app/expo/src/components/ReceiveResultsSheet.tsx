@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Alert, Pressable, ScrollView, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { AppBottomSheet, AppButton, AppHost } from "@/components/ui";
 import { buildDeviceNameMap } from "@/engine/mapper";
@@ -89,16 +89,13 @@ export function ReceiveResultsSheet({
   };
 
   return (
-    <AppBottomSheet visible={visible} onDismiss={onClose}>
-      <View style={{ padding: 16, gap: 12, maxHeight: 540 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+    <AppBottomSheet visible={visible} onDismiss={onClose} fixedHeightRatio={0.56}>
+      <View style={styles.container}>
+        <View style={styles.headerRow}>
           <Text
             accessibilityRole="header"
-            style={{
-              color: theme.colors.textPrimary,
-              fontSize: 20,
-              fontWeight: "700",
-            }}
+            numberOfLines={1}
+            style={[styles.headerTitle, { color: theme.colors.textPrimary }]}
           >
             远端接收队列
           </Text>
@@ -108,16 +105,17 @@ export function ReceiveResultsSheet({
                 Alert.alert(t("settingsStorage:setFailed"), error instanceof Error ? error.message : undefined);
               });
             }}
-            style={{
-              paddingHorizontal: 10,
-              paddingVertical: 6,
-              borderRadius: 12,
-              backgroundColor: autoApplyReceived
-                ? theme.colors.accentContainer
-                : theme.colors.surface,
-            }}
+            style={[
+              styles.autoApplyChip,
+              {
+                backgroundColor: autoApplyReceived
+                  ? theme.colors.accentContainer
+                  : theme.colors.surface,
+              },
+            ]}
           >
             <Text
+              numberOfLines={1}
               style={{
                 color: autoApplyReceived
                   ? theme.colors.onAccentContainer
@@ -131,76 +129,74 @@ export function ReceiveResultsSheet({
           </Pressable>
         </View>
 
-        {received.length === 0 ? (
-          <Text style={{ color: theme.colors.textSecondary, paddingVertical: 16 }}>
-            当前没有待应用的远端内容。
-          </Text>
-        ) : (
-          <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: 10 }}>
-            {received.map((entry) => {
-              const sender = entry.peer_id
-                ? deviceNames.get(entry.peer_id) ?? entry.peer_id.slice(0, 8)
-                : entry.channel_id || "远端设备";
-              const isBusy = busyId === entry.receipt_id;
-              return (
-                <View
-                  key={entry.receipt_id}
-                  style={{
-                    padding: 14,
-                    borderRadius: 14,
-                    backgroundColor: theme.colors.surface,
-                    gap: 8,
-                  }}
-                >
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                    <Text
-                      style={{
-                        color: theme.colors.textPrimary,
-                        fontWeight: "600",
-                        fontSize: 15,
-                        flex: 1,
-                      }}
-                      numberOfLines={1}
-                    >
-                      {describeReceivedContent(entry)}
-                    </Text>
+        <View style={styles.body}>
+          {received.length === 0 ? (
+            <View style={[styles.emptyCard, { backgroundColor: theme.colors.surface }]}>
+              <Text style={{ color: theme.colors.textSecondary, fontSize: 14 }}>
+                当前没有待应用的远端内容。
+              </Text>
+            </View>
+          ) : (
+            <ScrollView
+              style={styles.listScroll}
+              contentContainerStyle={styles.listContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {received.map((entry) => {
+                const sender = entry.peer_id
+                  ? deviceNames.get(entry.peer_id) ?? entry.peer_id.slice(0, 8)
+                  : entry.channel_id || "远端设备";
+                const isBusy = busyId === entry.receipt_id;
+                return (
+                  <View
+                    key={entry.receipt_id}
+                    style={[styles.card, { backgroundColor: theme.colors.surface }]}
+                  >
+                    <View style={styles.cardTitleRow}>
+                      <Text
+                        style={[styles.cardTitle, { color: theme.colors.textPrimary }]}
+                        numberOfLines={1}
+                      >
+                        {describeReceivedContent(entry)}
+                      </Text>
+                      <Text style={{ color: theme.colors.textSecondary, fontSize: 12 }}>
+                        {applyStateLabel(entry.apply_state)}
+                      </Text>
+                    </View>
                     <Text style={{ color: theme.colors.textSecondary, fontSize: 12 }}>
-                      {applyStateLabel(entry.apply_state)}
+                      {`来自 ${sender} · ${formatRelativeTime(entry.received_at_ms)}`}
+                      {entry.content?.total_size ? ` · ${formatFileSize(entry.content.total_size)}` : ""}
                     </Text>
-                  </View>
-                  <Text style={{ color: theme.colors.textSecondary, fontSize: 12 }}>
-                    {`来自 ${sender} · ${formatRelativeTime(entry.received_at_ms)}`}
-                    {entry.content?.total_size ? ` · ${formatFileSize(entry.content.total_size)}` : ""}
-                  </Text>
-                  <View style={{ flexDirection: "row", gap: 8, marginTop: 2 }}>
-                    <View style={{ flex: 1 }}>
-                      <AppHost matchContents={{ vertical: true }}>
-                        <AppButton
-                          title="复制到剪贴板"
-                          variant="filled"
-                          fullWidth
-                          disabled={isBusy}
-                          onPress={() => void handleApply(entry)}
-                        />
-                      </AppHost>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <AppHost matchContents={{ vertical: true }}>
-                        <AppButton
-                          title="忽略"
-                          variant="outlined"
-                          fullWidth
-                          disabled={isBusy}
-                          onPress={() => void handleDismiss(entry)}
-                        />
-                      </AppHost>
+                    <View style={styles.cardActions}>
+                      <View style={{ flex: 1 }}>
+                        <AppHost matchContents={{ vertical: true }}>
+                          <AppButton
+                            title="复制到剪贴板"
+                            variant="filled"
+                            fullWidth
+                            disabled={isBusy}
+                            onPress={() => void handleApply(entry)}
+                          />
+                        </AppHost>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <AppHost matchContents={{ vertical: true }}>
+                          <AppButton
+                            title="忽略"
+                            variant="outlined"
+                            fullWidth
+                            disabled={isBusy}
+                            onPress={() => void handleDismiss(entry)}
+                          />
+                        </AppHost>
+                      </View>
                     </View>
                   </View>
-                </View>
-              );
-            })}
-          </ScrollView>
-        )}
+                );
+              })}
+            </ScrollView>
+          )}
+        </View>
 
         <AppHost matchContents={{ vertical: true }}>
           <AppButton
@@ -215,3 +211,70 @@ export function ReceiveResultsSheet({
     </AppBottomSheet>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 12,
+    gap: 12,
+  },
+  headerRow: {
+    height: 36,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: "700",
+    flex: 1,
+    minWidth: 0,
+  },
+  autoApplyChip: {
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  body: {
+    flex: 1,
+    minHeight: 0,
+  },
+  emptyCard: {
+    padding: 16,
+    borderRadius: 14,
+  },
+  listScroll: {
+    flex: 1,
+  },
+  listContent: {
+    gap: 10,
+    paddingBottom: 4,
+  },
+  card: {
+    padding: 14,
+    borderRadius: 14,
+    gap: 8,
+  },
+  cardTitleRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 8,
+  },
+  cardTitle: {
+    fontWeight: "600",
+    fontSize: 15,
+    flex: 1,
+  },
+  cardActions: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 2,
+  },
+});

@@ -39,32 +39,9 @@ import { getDomainGradient, getDomainInitial, type DomainGradient } from '@/util
 import { getFileExtension, getExtensionColor, stripExtension } from '@/utils/fileTypeColor';
 import { formatFileSize } from '@/utils';
 import { useEngineStore } from '@/engine/store';
-import { useEngineOperationsStore } from '@/stores/engineOperationsStore';
-import {
-  extractReceivingTransferId,
-  ReceivingPlaceholderCard,
-} from '@/components/ios/ReceivingPlaceholderCard';
 import type { ClipboardCardProps } from './ClipboardCard.types';
 
-export const ClipboardCard: React.FC<ClipboardCardProps> = React.memo((props) => {
-  const receivingId = extractReceivingTransferId(props.item.profileHash);
-  const receivingTransfer = useEngineOperationsStore((s) =>
-    receivingId ? s.transfers.find((tr) => tr.id === receivingId) : undefined
-  );
-  if (receivingId) {
-    if (!receivingTransfer) return null;
-    return (
-      <ReceivingPlaceholderCard
-        transfer={receivingTransfer}
-        surfaceColor={props.surfaceColor}
-        onPress={() => props.onPress(props.item)}
-      />
-    );
-  }
-  return <ClipboardCardContent {...props} />;
-});
-
-const ClipboardCardContent: React.FC<ClipboardCardProps> = React.memo(
+export const ClipboardCard: React.FC<ClipboardCardProps> = React.memo(
   ({ item, isLatest, isSelected, isSelectMode, onPress, onDoublePress, onLongPress, surfaceColor }) => {
     const { t } = useTranslation('home');
     const { t: tHistory } = useTranslation('history');
@@ -85,15 +62,6 @@ const ClipboardCardContent: React.FC<ClipboardCardProps> = React.memo(
         s.lastAutoAppliedReceipt?.receipt.history_id === item.profileHash &&
         Date.now() - s.lastAutoAppliedReceipt.appliedAtMs < 3500
     );
-    const activeSendProgress = useEngineOperationsStore((s) => {
-      const match = s.transfers.find(
-        (tr) => tr.direction === 'send' && tr.phase === 'active' && tr.historyId === item.profileHash
-      );
-      return match ? match.progress : null;
-    });
-    const isSendingCard = activeSendProgress !== null;
-    const sendPercent = activeSendProgress !== null ? Math.round(activeSendProgress * 100) : 0;
-    const sendBlue = theme.isDark ? '#0A84FF' : '#007AFF';
     const greenText = theme.isDark ? '#30D158' : '#1F8A3C';
     const greenBg = theme.isDark ? 'rgba(48, 209, 88, 0.18)' : 'rgba(52, 199, 89, 0.14)';
     const handleApplyPending = () => {
@@ -149,28 +117,11 @@ const ClipboardCardContent: React.FC<ClipboardCardProps> = React.memo(
             !recessed && iosCardShadow,
             {
               backgroundColor: surfaceColor ?? iosColors!.secondarySystemGroupedBackground,
-              borderColor: isSelected
-                ? iosAccentColor
-                : isSendingCard
-                  ? hexToRgba(sendBlue, 0.38)
-                  : 'transparent',
-              borderWidth: isSelected ? 2.5 : isSendingCard ? 1.5 : 0,
+              borderColor: isSelected ? iosAccentColor : 'transparent',
+              borderWidth: isSelected ? 2.5 : 0,
             },
           ]}
         >
-          {isSendingCard && !isSelectMode && (
-            <View style={styles.sendingBgWrap} pointerEvents="none">
-              <View
-                style={[
-                  styles.sendingBgFill,
-                  {
-                    width: `${Math.max(6, sendPercent)}%`,
-                    backgroundColor: hexToRgba(sendBlue, theme.isDark ? 0.16 : 0.10),
-                  },
-                ]}
-              />
-            </View>
-          )}
           <CardBody
             item={item}
             displayKind={displayKind}
@@ -179,18 +130,8 @@ const ClipboardCardContent: React.FC<ClipboardCardProps> = React.memo(
             relativeTime={relativeTime}
             isLatest={isLatest}
             surfaceColor={surfaceColor}
-            sendingPill={
-              isSendingCard && !isSelectMode ? (
-                <View
-                  testID={`history-card-sending-${item.profileHash}`}
-                  style={[styles.sendingBadge, { backgroundColor: hexToRgba(sendBlue, 0.14) }]}
-                  accessible={false}
-                >
-                  <Text style={[styles.sendingBadgeText, { color: sendBlue }]} numberOfLines={1}>
-                    {tHistory('transfer.sendingCardBadge', { percent: sendPercent })}
-                  </Text>
-                </View>
-              ) : !isSelectMode && !autoApplyReceived && pendingReceipt ? (
+            statusPill={
+              !isSelectMode && !autoApplyReceived && pendingReceipt ? (
                 <Pressable
                   testID="history-card-copy-cta"
                   accessibilityRole="button"
@@ -208,10 +149,10 @@ const ClipboardCardContent: React.FC<ClipboardCardProps> = React.memo(
               ) : !isSelectMode && isAutoCopiedCard ? (
                 <View
                   testID="history-card-auto-copied"
-                  style={[styles.sendingBadge, { backgroundColor: greenBg }]}
+                  style={[styles.statusBadge, { backgroundColor: greenBg }]}
                   accessible={false}
                 >
-                  <Text style={[styles.sendingBadgeText, { color: greenText }]} numberOfLines={1}>
+                  <Text style={[styles.statusBadgeText, { color: greenText }]} numberOfLines={1}>
                     ✓ {tHistory('transfer.autoCopiedBadge')}
                   </Text>
                 </View>
@@ -257,7 +198,7 @@ interface CardBodyProps {
   /** 覆盖的卡底色(与外层 Pressable 背景一致)。SVG 渐隐遮罩/折角缺口需要与卡底色
    *  严格一致,而 SVG 不认 PlatformColor,故仅当传入字符串色值时生效。 */
   surfaceColor?: ClipboardCardProps['surfaceColor'];
-  sendingPill?: React.ReactNode;
+  statusPill?: React.ReactNode;
 }
 
 // 传入 surfaceColor(字符串)时用它,否则按明暗回退 secondarySystemGroupedBackground 的实际色值
@@ -327,17 +268,17 @@ function BottomRow({
   isLatest,
   overlay,
   meta,
-  sendingPill,
+  statusPill,
 }: {
   isLatest: boolean;
   overlay?: boolean;
   meta?: string;
-  sendingPill?: React.ReactNode;
+  statusPill?: React.ReactNode;
 }) {
   return (
     <View style={styles.bottomRow}>
-      {sendingPill ? (
-        sendingPill
+      {statusPill ? (
+        statusPill
       ) : meta ? (
         <Text
           style={[styles.bottomMeta, { color: iosColors!.tertiaryLabel }]}
@@ -427,7 +368,7 @@ const QUOTE_MAX_CHARS = 26;
 // 超出可视区的文本对排版无贡献，截断以免超长剪贴内容拖慢布局
 const PARA_RENDER_CHARS = 400;
 
-function TextCardBody({ item, kindLabel, relativeTime, isLatest, surfaceColor, sendingPill }: CardBodyProps) {
+function TextCardBody({ item, kindLabel, relativeTime, isLatest, surfaceColor, statusPill }: CardBodyProps) {
   const { theme } = useTheme();
   const text = item.text.trim();
   const isQuote = text.length <= QUOTE_MAX_CHARS;
@@ -451,7 +392,7 @@ function TextCardBody({ item, kindLabel, relativeTime, isLatest, surfaceColor, s
           <TextFadeOut color={fadeColor} />
         </View>
       )}
-      <BottomRow isLatest={isLatest} sendingPill={sendingPill} />
+      <BottomRow isLatest={isLatest} statusPill={statusPill} />
     </View>
   );
 }
@@ -480,7 +421,7 @@ function FileCardBody({
   relativeTime,
   isLatest,
   surfaceColor,
-  sendingPill,
+  statusPill,
 }: CardBodyProps) {
   const { t } = useTranslation('history');
   const { theme } = useTheme();
@@ -532,12 +473,12 @@ function FileCardBody({
           </View>
         </View>
       </View>
-      <BottomRow isLatest={isLatest} meta={sizeLabel} sendingPill={sendingPill} />
+      <BottomRow isLatest={isLatest} meta={sizeLabel} statusPill={statusPill} />
     </View>
   );
 }
 
-function ImageCardBody({ item, kindColor, kindLabel, relativeTime, isLatest, sendingPill }: CardBodyProps) {
+function ImageCardBody({ item, kindColor, kindLabel, relativeTime, isLatest, statusPill }: CardBodyProps) {
   const preview = useHistoryImagePreview(item);
   return (
     <View style={styles.imageBody}>
@@ -560,7 +501,7 @@ function ImageCardBody({ item, kindColor, kindLabel, relativeTime, isLatest, sen
       <View style={styles.imageOverlay}>
         <HeaderRow kindLabel={kindLabel} relativeTime={relativeTime} pinned={item.pinned} overlay />
         <View style={styles.spacer} />
-        <BottomRow isLatest={isLatest} overlay sendingPill={sendingPill} />
+        <BottomRow isLatest={isLatest} overlay statusPill={statusPill} />
       </View>
     </View>
   );
@@ -963,29 +904,16 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   copiedBadgeText: { fontSize: 12, fontWeight: '600' },
-  sendingBadge: {
+  statusBadge: {
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 99,
     flexShrink: 1,
   },
-  sendingBadgeText: {
+  statusBadgeText: {
     fontSize: 10.5,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
-  },
-  sendingBgWrap: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-  },
-  sendingBgFill: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
   },
   inlineCopyBtn: {
     paddingHorizontal: 10,

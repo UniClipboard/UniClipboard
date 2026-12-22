@@ -202,8 +202,6 @@
     "receiveBackground": "后台接收",
     "cancel": "取消",
     "remove": "移除",
-    "receivingCardLabel": "接收中",
-    "sendingCardBadge": "↑ 发送中 {{percent}}%",
     "routeP2P": "P2P 直连",
     "routeLanDirect": "局域网直传",
     "routeRelay": "Relay 中转",

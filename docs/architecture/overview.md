@@ -441,7 +441,11 @@ at `0.78`, `SendSheet` at `0.70`, and `ReceiveResultsSheet` at `0.44` as a
 read-only receive activity viewer without duplicate copy or auto-apply controls) so
 bottom-anchored sheets with dynamic lists, mode toggles, or lower sections keep a
 fixed top edge, header, and bottom action anchor (expanding to full screen
-automatically when the soft keyboard opens). Nearby uses compact single-row states, a fixed-height (`28pt`/`28dp`) section
+automatically when the soft keyboard opens). Both iOS and Android keep Clipboard
+history cards and list rows free of in-list receiving placeholder cards and
+sending progress overlays; on iOS, active and failed transfers surface through
+the floating bottom dock (`HomeTransferDock`) and the top-bar menu into the
+in-flight transfer panel (`ReceiveResultsSheet.ios.tsx`). Nearby uses compact single-row states, a fixed-height (`28pt`/`28dp`) section
 header and equal-height status/identity pills, a single left-anchored native
 progress indicator across probing/scanning/ready, and in-place refresh feedback.
 Cross-state layout stability and static structural guards for mobile sheets are

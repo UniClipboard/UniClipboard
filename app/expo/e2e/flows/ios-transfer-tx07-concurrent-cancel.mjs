@@ -21,22 +21,21 @@ export async function startHistorySend(ctx) {
   );
   await id("send-close").tap();
   await expect(id("send-close")).toBeHidden();
-  // VoiceOver may merge the badge into the card's label.
-  const sending = card.filter({ has: id(/^history-card-sending-/) })
-    .or(card.filter({ hasText: /↑ (Sending|发送中) \d+%/ }));
-  await expect(sending).toBeVisible();
+  await expect(id(/^history-card-sending-/)).toBeHidden();
+  const dock = id("home-transfer-dock");
+  await expect(dock).toBeVisible({ timeout: 15000 });
+  await expect(dock).toHaveAccessibleName(/^(Sending to |发送到 )/);
   signal(ctx, "sending");
-  return sending;
+  return dock;
 }
 
 export default async function run(ctx) {
   await beginTransfer(ctx, true, true);
   const { app, expect, id, literal } = ctx;
-  const sending = await startHistorySend(ctx);
-  await expect(id("history-receiving-placeholder")).toBeVisible({ timeout: 30000 });
-  await expect(sending).toBeVisible();
-  const dock = id("home-transfer-dock");
-  await expect(dock).toHaveAccessibleName(/2 (transfers in progress|项传输进行中)/);
+  const dock = await startHistorySend(ctx);
+  await expect(dock).toHaveAccessibleName(/2 (transfers in progress|项传输进行中)/, { timeout: 30000 });
+  await expect(id("history-receiving-placeholder")).toBeHidden();
+  await expect(id(/^history-card-sending-/)).toBeHidden();
   await app.screenshot("tx07-concurrent-home");
   await dock.tap();
 
@@ -55,7 +54,7 @@ export default async function run(ctx) {
   await expect(send.getByText(/^\d+%$/)).toBeVisible();
   await app.screenshot("tx07-after-cancel-one");
   await expect(id("transfer-sheet")).toBeHidden({ timeout: 90000 });
-  await expect(sending).toBeHidden();
+  await expect(dock).toBeHidden({ timeout: 90000 });
   await expect(id("transfer-retry")).toBeHidden();
   await app.screenshot("tx07-concurrent-completed");
 }

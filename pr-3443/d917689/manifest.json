@@ -1,0 +1,177 @@
+{
+  "generatedAt": "2026-12-22T14:33:59Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "插件工作区新增异步加载防闪烁与骨架屏展示，并改善加载后内容呈现及相关唤醒流程。",
+  "changedFiles": [
+    "app/desktop/internal/desktopkit/lazy_loading.go",
+    "app/desktop/internal/desktopkit/lazy_loading_test.go",
+    "app/desktop/internal/desktopkit/loading.go",
+    "app/desktop/internal/desktopui/activity_rail.go",
+    "app/desktop/internal/desktopui/live.go",
+    "app/desktop/internal/desktopui/live_wake.go",
+    "app/desktop/internal/desktopui/plugin_marketplace.go",
+    "app/desktop/internal/desktopui/plugin_marketplace_test.go",
+    "app/desktop/internal/desktopui/plugin_settings.go",
+    "app/desktop/internal/desktopui/settings.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "plugins",
+      "reason": "插件市场接入延迟加载、骨架卡片与列表占位及平滑内容显现，插件配置视图也有相关加载接入调整。"
+    }
+  ],
+  "reviewHints": [
+    "观察插件市场冷加载时是否先保持稳定空白、超过延迟后再显示骨架；加载完成时过渡是否平滑且无闪烁。",
+    "检查浅色与深色下骨架卡片、占位线和边框对比度；已有内容后台刷新时应保持内容与交互状态，不应被骨架替换。"
+  ],
+  "scenarios": [
+    {
+      "id": "plugins-light",
+      "title": "插件市场加载占位与内容呈现（浅色）",
+      "page": "plugins",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.724099329,
+      "mp4": "plugins-light.mp4",
+      "gif": "plugins-light.gif",
+      "screenshots": [
+        {
+          "file": "plugins-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色主题下已加载的市场内容与卡片层级。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查分类切换后的卡片内容与加载后呈现。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录插件视图布局与内容呈现。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先查看插件市场当前呈现的卡片与分类布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下已加载的市场内容与卡片层级。",
+          "target": "plugins-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到同步扩展分类，观察市场内容更新。",
+          "target": "同步扩展",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查分类切换后的卡片内容与加载后呈现。",
+          "target": "plugins-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开 Demo LAN Sync 插件视图，检查配置页面布局。",
+          "target": "Demo LAN Sync · e2e.work",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录插件视图布局与内容呈现。",
+          "target": "plugins-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "plugins-dark",
+      "title": "插件市场加载占位与内容呈现（深色）",
+      "page": "plugins",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.470322777,
+      "mp4": "plugins-dark.mp4",
+      "gif": "plugins-dark.gif",
+      "screenshots": [
+        {
+          "file": "plugins-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前插件卡片及其与深色背景的对比效果。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查分类切换后的骨架表面、边框和 shimmer 对比度，以及加载完成后的卡片呈现。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-dark-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录恢复后的卡片布局与深色主题下的整体视觉对比。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察深色主题下插件市场当前的卡片表面、边框与内容呈现。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前插件卡片及其与深色背景的对比效果。",
+          "target": "plugins-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到官方推荐，观察列表更新时的加载占位与内容过渡。",
+          "target": "官方推荐",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查分类切换后的骨架表面、边框和 shimmer 对比度，以及加载完成后的卡片呈现。",
+          "target": "plugins-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "返回全部插件，观察列表恢复后的内容状态。",
+          "target": "全部",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录恢复后的卡片布局与深色主题下的整体视觉对比。",
+          "target": "plugins-dark-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

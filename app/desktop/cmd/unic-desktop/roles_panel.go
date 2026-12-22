@@ -26,6 +26,7 @@ import (
 // The owner starts accepting requests before AppKit can create the panel.
 // Wait for ready before reading panel, then serialize commands with retirement.
 type panelCommands struct {
+	dir   string
 	ctx   context.Context
 	ready chan struct{}
 	panel *desktopui.ProcessPanel
@@ -69,7 +70,7 @@ func (p *panelCommands) handle(requestCtx context.Context, command string, raw j
 			p.idle.touch()
 		case "activate":
 			p.idle.touch()
-			p.activate(activation, ipcRecvAt)
+			commandErr = p.activate(requestCtx, activation, ipcRecvAt)
 		case "focus":
 			p.idle.touch()
 			p.panel.Focus()
@@ -85,10 +86,10 @@ func (p *panelCommands) handle(requestCtx context.Context, command string, raw j
 	return result, commandErr
 }
 
-func (p *panelCommands) activate(activation host.PanelActivation, ipcRecvAt time.Time) {
+func (p *panelCommands) activate(requestCtx context.Context, activation host.PanelActivation, ipcRecvAt time.Time) error {
 	if p.panel.Visible() {
 		switch activation.Action {
-		case host.PanelToggle:
+		case host.PanelToggle, host.PanelKeepFocus:
 			p.panel.Hide()
 		case host.PanelFavorites:
 			p.panel.FilterFavorites()
@@ -96,7 +97,12 @@ func (p *panelCommands) activate(activation host.PanelActivation, ipcRecvAt time
 		default:
 			p.panel.Focus()
 		}
-		return
+		return nil
+	}
+	keepFocus := activation.Action == host.PanelKeepFocus
+	p.panel.SetKeepFocus(keepFocus)
+	if keepFocus {
+		activation.Action = host.PanelToggle // Both shortcuts count as toggles in telemetry.
 	}
 	p.panel.OpenWithTelemetry(activation.Target, activation.Error, activation.Favorites, desktopui.OpenTelemetryMeta{
 		Trigger:         activation.Trigger,
@@ -107,11 +113,24 @@ func (p *panelCommands) activate(activation host.PanelActivation, ipcRecvAt time
 		ProcessLaunchNs: activation.ProcessLaunchNs,
 		IPCReceivedAt:   ipcRecvAt,
 	})
+	if keepFocus && activation.Opening != "" && p.panel.Visible() {
+		var prefix []quickpanel.PanelKey
+		req := host.PanelActivation{Opening: activation.Opening, Target: activation.Target}
+		call, cancel := context.WithTimeout(requestCtx, time.Second)
+		err := desktopprocess.Call(call, p.dir, desktopprocess.Helper, "take-opening", req, &prefix)
+		cancel()
+		if err != nil {
+			p.panel.Hide()
+			return err
+		}
+		p.panel.ReplayOpening(prefix)
+	}
 	if p.panel.Visible() {
 		observability.StartupStatus(p.ctx, "panel_open", "succeeded", "")
 	} else {
 		observability.StartupStatus(p.ctx, "panel_open", "failed", "unavailable")
 	}
+	return nil
 }
 
 func runPanel(settings *config.Manager) error {
@@ -130,7 +149,7 @@ func runPanel(settings *config.Manager) error {
 		ctx, closeLog = observability.WithStartupLog(ctx, dir, observability.StartupQuickPanel)
 		defer closeLog()
 	}
-	p := panelCommands{ctx: ctx, ready: make(chan struct{})}
+	p := panelCommands{dir: dir, ctx: ctx, ready: make(chan struct{})}
 	var localClipboard *clipboardintegration.PanelClipboard
 	p.idle = panelIdleLifetime{
 		dispatch: func(fn func()) { mygo.RunOnMain(fn) },

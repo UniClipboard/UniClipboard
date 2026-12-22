@@ -69,6 +69,7 @@ type trayRuntime struct {
 	testNotification        func(context.Context) error
 	quit                    func()
 	opening                 sync.Mutex
+	openingKeys             quickpanel.OpeningKeys
 	panelLaunch             sync.Mutex
 	panelCopies             chan struct{}
 	startupMu               sync.Mutex
@@ -485,7 +486,11 @@ func (r *trayRuntime) openPanelFiltered(ctx context.Context, favorites bool) err
 	return r.openPanelActionTrigger(ctx, host.PanelOpen, "tray_menu")
 }
 
-func (r *trayRuntime) openPanelActionTrigger(ctx context.Context, action host.PanelAction, trigger string) (resultErr error) {
+func (r *trayRuntime) openPanelActionTrigger(ctx context.Context, action host.PanelAction, trigger string) error {
+	return r.openPanelWithOpening(ctx, action, trigger, "")
+}
+
+func (r *trayRuntime) openPanelWithOpening(ctx context.Context, action host.PanelAction, trigger, token string) (resultErr error) {
 	startedAt := time.Now()
 	if runtime.GOOS == "windows" {
 		finish := observability.StartupPhase(r.ctx, "panel_request")
@@ -514,7 +519,15 @@ func (r *trayRuntime) openPanelActionTrigger(ctx context.Context, action host.Pa
 	} else if flow.Required() {
 		return r.openGUILocked(ctx, "")
 	}
-	return host.ActivateQuickPanel(ctx, r.dir, action, trigger, startedAt, r.capture, func(launchCtx context.Context) (desktopprocess.Info, error) {
+	capture := r.capture
+	if token != "" {
+		capture = func() host.PanelActivation {
+			a := r.capture()
+			a.Opening = token
+			return a
+		}
+	}
+	return host.ActivateQuickPanel(ctx, r.dir, action, trigger, startedAt, capture, func(launchCtx context.Context) (desktopprocess.Info, error) {
 		r.panelLaunch.Lock()
 		defer r.panelLaunch.Unlock()
 		return host.Launch(launchCtx, r.dir, r.socket, desktopprocess.QuickPanel)

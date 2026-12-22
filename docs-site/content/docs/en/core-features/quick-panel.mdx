@@ -14,7 +14,7 @@ The Quick Panel is a lightweight history window in the desktop app: press a shor
 
 You can also open it from the system tray menu or the button in **Settings → Quick Panel**.
 
-- When unic registers the shortcut, pressing it again closes the panel. Clicking outside also closes it automatically (including on Wayland compositors supporting `wlr-layer-shell`).
+- If Unic registered the shortcut, press it again to close the panel. Clicking outside the regular Quick Panel also closes it (including on Wayland compositors supporting `wlr-layer-shell`).
 - Compositor bindings running `unic-desktop --quick-panel` or `unic-desktop --quick-panel-favorites` open or focus the panel rather than toggling it closed.
 
 <Callout>
@@ -28,6 +28,22 @@ In normal mode, a new local copy prewarms Quick Panel silently in the background
 - **Privacy cleanup**: Both modes release the hidden window, history queries, preview caches, target app window info, and temporary clipboard resources after dismissal. Hot cache keeps only the minimal process state needed to open a new window and read history—never the previous clipboard content or paste target.
 
 ![Standalone Quick Panel floating over an active target application](/images/docs/core-features/quick-panel-overlay.png)
+
+### Keep focus in the current window (Windows only)
+
+Some browser extension popups close as soon as they lose focus. You can open Quick Panel with a separate shortcut that keeps focus in the popup’s text field. This mode is off by default and has no default shortcut.
+
+1. Go to **Settings → Shortcuts → Global shortcuts**.
+2. Find **Toggle Quick Panel without taking focus** directly below **Open quick panel**.
+3. Click the button labeled **Close** in that row, press your preferred key combination, then press `Enter` to confirm.
+4. Place the cursor in the target field and press your new shortcut.
+5. Type in English to search, select an item with `↑` or `↓`, and press `Enter` to paste.
+
+Use the **regular Quick Panel** if you need to compose text with a system input method (IME), such as Pinyin for Chinese.
+
+- Unic clears the search text when you use this shortcut, except when restoring a selection after a failed merge. Filters carry over while the Quick Panel process stays running.
+- The panel only handles typed characters, `Backspace`, the arrow keys, `Enter`, `Shift+Enter`, and `Esc`. The current app or Windows still handles `Tab` and combinations with `Ctrl`, `Alt`, or `Win`.
+- Press the same shortcut again to close the panel. Clicking outside leaves it open. Pressing `Esc` dismisses suggestions first, then clears the search text and filters, then closes the panel.
 
 ## Panel Controls
 
@@ -59,7 +75,7 @@ Before pasting automatically:
 
 - The panel verifies the clipboard has not been replaced and, where supported, confirms the target app is still in front (on Wayland, it waits to lose focus and relies on the compositor to restore focus).
 - If a check fails (for example, lost focus or missing permission), the panel does not retry automatically; if the content is already on the clipboard, you can paste it manually.
-- When opened from unic's own window, there is no external paste target, so only copying is available.
+- From a Unic window, use the regular Quick Panel to copy. Direct paste needs an external target. The Windows shortcut that keeps focus opens the panel only when an external target is active.
 
 ## Multi-Select & Text Merge
 
@@ -103,6 +119,8 @@ Floating Stack lets you collect clipboard items in FIFO order and paste them one
 In **Settings → Shortcuts**, each action supports multiple key bindings: click a keycap to edit or remove it, or click `+` to add another. Two-step chords stay valid within 1 second of the first step.
 
 Global shortcuts include opening Quick Panel, **Floating Collect / Paste in Order** (default `⌘⌃C` / `Ctrl+Alt+C`), plus **Show Main Window** and **Open Favorites in Quick Panel** (unbound by default).
+
+On Windows, you can also assign a separate shortcut to [keep focus in the current window](#keep-focus-in-the-current-window-windows-only). Your regular Quick Panel shortcut stays the same.
 
 Temporary session shortcuts live in the **Floating Stack (active session only)** group and unregister automatically when Floating Stack exits (Wayland falls back to the clickable bottom capsule):
 

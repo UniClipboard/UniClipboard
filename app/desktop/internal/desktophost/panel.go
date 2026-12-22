@@ -15,11 +15,13 @@ type PanelAction string
 const (
 	PanelOpen      PanelAction = "open"
 	PanelToggle    PanelAction = "toggle"
+	PanelKeepFocus PanelAction = "toggle-keep-focus"
 	PanelFavorites PanelAction = "favorites"
 )
 
 // PanelActivation is ephemeral. Never write it to a file or a log.
 type PanelActivation struct {
+	Opening         string            `json:"opening,omitempty"`
 	Target          quickpanel.Target `json:"target"`
 	Error           string            `json:"error,omitempty"`
 	Favorites       bool              `json:"favorites,omitempty"`
@@ -61,7 +63,7 @@ func activateQuickPanelOnce(ctx context.Context, dir string, action PanelAction,
 		switch action {
 		case PanelFavorites:
 			return desktopprocess.Call(ctx, dir, desktopprocess.QuickPanel, "favorites", nil, nil)
-		case PanelToggle:
+		case PanelToggle, PanelKeepFocus:
 			return desktopprocess.Call(ctx, dir, desktopprocess.QuickPanel, "close", nil, nil)
 		default:
 			if info, perr := desktopprocess.Probe(ctx, dir, desktopprocess.QuickPanel); perr == nil {

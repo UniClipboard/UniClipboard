@@ -344,7 +344,7 @@ func TestAuditPerfSeededEvidence(t *testing.T) {
 	if !tooltip || after.Bounds != target.Bounds {
 		t.Fatal("hover must show a tooltip without moving the timeline session")
 	}
-	tt.MoveTo(ui.Point{X: 10, Y: 10})
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	if !bytes.Equal(idle.Pix, tt.Image().Pix) {
 		t.Fatal("moving off the timeline did not restore the original pixels")
 	}
@@ -402,7 +402,7 @@ func TestAuditPerfSeededEvidence(t *testing.T) {
 
 	// 4. Return to all-periods summary
 	_ = tt.Click("全部汇总 (4)")
-	tt.MoveTo(ui.Point{X: 10, Y: 10})
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	capture(tt, 20)
 
 	// 5. Smooth scroll down to Trend Charts + Ranking Table
@@ -432,7 +432,7 @@ func TestAuditPerfSeededEvidence(t *testing.T) {
 
 	// 7. Click legend chip to focus OCR 文字识别
 	_ = tt.Click("聚焦 OCR 文字识别")
-	tt.MoveTo(ui.Point{X: 10, Y: 10})
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	capture(tt, 24)
 	_ = tt.Click("聚焦 OCR 文字识别")
 	capture(tt, 14)

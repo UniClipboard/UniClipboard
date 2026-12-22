@@ -7,48 +7,70 @@ description: unic、unicd 与桌面端读取的环境变量，以及默认数据
 
 | 变量 | 作用 |
 |---|---|
-| `UNIC_HOME` | 数据目录（数据库、配置、日志、插件）。用于运行第二个实例或隔离的配置 |
+| `UNIC_HOME` | 数据目录（数据库、配置、日志、插件），常用于运行隔离实例或第二个节点 |
 | `UNIC_SOCK` | 控制套接字路径，默认 `$UNIC_HOME/unic.sock` |
-| `UNIC_RENDEZVOUS_URL` | 配对码服务地址；配置文件中的 `rendezvous_url` 优先 |
-| `UNIC_RELAY_URL` | `unicd` 读取的显式混合中转服务源地址（支持 `https://` 或用于本地/私网的 `http://`，公网部署应使用 HTTPS）；`config.toml` 中的 `sync.relay.url` 优先于 `UNIC_RELAY_URL`，两者均覆盖 Cloud 下发的源地址（后者严格要求 `https://`）。仅由 `unicd` 评估，`unic cloud` 按已保存的 TOML `sync.relay.url` 判断，详见[混合中转与自部署](../core-features/hybrid-relay) |
-| `UNIC_RELAY_ACCESS_KEY` | 独立的手工带 `relay` 权限 Cloud API Key（`uc_ak_...`）或自部署 `X-Unic-Relay-Key` 后备环境变量；同源下 `config.toml` 中的 `sync.relay.access_key` 优先；`unicd` 仅读取自身宿主环境（桌面 GUI 不读自身环境，且绝不向非默认 Cloud 声明源发送静态后备密钥），`unic cloud logout` 则单独检查 CLI 自身进程环境变量 |
-| `UNIC_CLOUD_URL` | `unic cloud` 使用的 Unic Cloud 授权服务地址（无 `config.toml` 对应项，可用 `--cloud-url` 覆盖），默认 `https://cloud.uniclipboard.app` |
-| `UNIC_PLUGIN_REGISTRY_URL` | 桌面插件市场的注册表地址；设为空字符串时不联网获取 |
+| `UNIC_PROFILE` | 指定命名配置档，等同于全局参数 `--profile` |
+| `UNIC_RENDEZVOUS_URL` | 配对码服务地址；[`config.toml`](./configuration) 中的 `rendezvous_url` 优先 |
+| `UNIC_RELAY_URL` | 供 `unicd` 读取的混合中转服务地址（公网推荐 HTTPS，本机/私网可用 HTTP） |
+| `UNIC_RELAY_ACCESS_KEY` | 手工 Cloud API Key（`uc_ak_...`）或自部署中转接入密钥的后备环境变量 |
+| `UNIC_CLOUD_URL` | `unic cloud` 使用的授权服务地址（可用 `--cloud-url` 覆盖），默认 [cloud.uniclipboard.app](https://cloud.uniclipboard.app) |
+| `UNIC_PLUGIN_REGISTRY_URL` | 桌面[插件市场](../plugins/marketplace)注册表地址；设为空、`off` 或 `none` 时不联网，仅用内置目录 |
 
-例如在同一台电脑上启动第二个本地节点：
+### 中转环境变量优先级与作用范围
+
+- [`config.toml`](./configuration#syncrelay) 中的 `sync.relay.url` 优先于 `UNIC_RELAY_URL`，两者均覆盖 Unic Cloud 默认中转地址。
+- `UNIC_RELAY_URL` 由 `unicd` 评估；`unic cloud` 以 `config.toml` 中保存的 `sync.relay.url` 为准。
+- `config.toml` 中的 `sync.relay.access_key` 优先于 `UNIC_RELAY_ACCESS_KEY`。`unicd` 仅读取自身进程环境（桌面界面不读取），`unic cloud logout` 单独检查 CLI 进程环境。
+- 详见[混合中转](../core-features/hybrid-relay)与[自部署混合中转](../core-features/self-hosting-relay)。
+
+### 启动第二个本地节点示例
+
+<Tabs items={['macOS / Linux', 'Windows (PowerShell)']}>
+<Tab value="macOS / Linux">
 
 ```bash
 UNIC_HOME=/tmp/unicA unicd
 UNIC_HOME=/tmp/unicA unic status
 ```
 
+</Tab>
+<Tab value="Windows (PowerShell)">
+
+```powershell
+$env:UNIC_HOME = "C:\temp\unicA"; unicd
+$env:UNIC_HOME = "C:\temp\unicA"; unic status
+```
+
+</Tab>
+</Tabs>
+
 <Callout type="warn">
-Unix 套接字路径长度有限（macOS 约 104 字节）。使用 `UNIC_HOME` 时请保持路径简短，或用 `UNIC_SOCK` 指定一个短路径。
+Unix 套接字路径存在长度限制（macOS 约 104 字节）。设置 `UNIC_HOME` 时请保持路径简短，或使用 `UNIC_SOCK` 指定更短的套接字路径。
 </Callout>
 
-桌面端在设置了 `UNIC_HOME` 或 `UNIC_SOCK` 时视为自定义配置运行。
+桌面端检测到 `UNIC_HOME` 或 `UNIC_SOCK` 时，会以自定义配置模式运行。
 
 ## 默认数据目录
 
-未设置 `UNIC_HOME` 时按以下顺序决定：
+未设置 `UNIC_HOME` 时，按以下顺序确定数据目录：
 
-1. 可执行文件旁存在普通文件 `portable.dat` 时，使用同目录下的 `data/`（便携模式）。
-2. 否则使用系统配置目录下的 `unic`（开发版本为 `unic-development`）：
+1. 可执行文件旁存在普通文件 `portable.dat` 时，使用同级 `data/` 目录（便携模式）。
+2. Linux AppImage 旁存在 `<AppImage 完整文件名>.unic` 目录（例如 `Unic.AppImage.unic`）时，将该目录作为便携数据目录（显式设置的 `UNIC_HOME` 或 `UNIC_PROFILE` 仍优先）。
+3. 否则使用系统配置目录下的 `unic`（开发构建为 `unic-development`）：
 
-| 系统 | 路径 |
+| 系统 | 默认路径 |
 |---|---|
 | macOS | `~/Library/Application Support/unic` |
 | Windows | `%AppData%\unic` |
 | Linux | `$XDG_CONFIG_HOME/unic`，默认 `~/.config/unic` |
+| Linux (Snap) | `$SNAP_USER_COMMON/unic`，通常为 `~/snap/uniclipboard/common/unic` |
 
-Snap 将 `UNIC_HOME` 设为 `$SNAP_USER_COMMON/unic`，通常对应 `~/snap/uniclipboard/common/unic`。
-
-用 `unic config path` 可以查看实际使用的配置文件位置。
+运行 `unic config path` 可以直接查看当前生效的 [`config.toml`](./configuration) 路径。
 
 ## 插件进程获得的变量
 
-外部 Go 插件进程启动时会收到 `UNIC_PLUGIN_DIR`，指向插件自身的目录。详见 [Go 插件开发](../plugins/develop-go)。
+外部 Go 插件启动时会收到 `UNIC_PLUGIN_DIR`，指向插件自身所在目录。详见[Go 插件开发](../plugins/develop-go)。
 
 <Callout type="warn">
-不要用环境变量传递 v1 旧口令；迁移时请使用 `--passphrase-stdin`，见 [v1 迁移](../migration/v1-to-v2)。
+切勿通过环境变量传递 v1 旧口令。迁移历史时请使用 `--passphrase-stdin`，详见[从 v1 迁移](../migration/v1-to-v2)。
 </Callout>

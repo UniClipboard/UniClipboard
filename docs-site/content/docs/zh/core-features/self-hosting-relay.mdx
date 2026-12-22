@@ -1,0 +1,321 @@
+---
+title: 自部署混合中转
+description: 使用 Docker Compose 或 Cloudflare Workers 自部署 Hyper 混合中转服务（UniClipboard/relay），配置对象存储、公网安全加固与环境变量。
+---
+
+本页介绍如何自行部署开源的 **Hyper 混合中转服务**（[UniClipboard/relay](https://github.com/UniClipboard/relay)）。
+
+<Callout type="info">
+如果你只是想在日常使用离线同步，直接在应用内登录 [Unic Cloud](https://cloud.uniclipboard.app) 即可，无需自建服务器。请先阅读[混合中转](./hybrid-relay)。
+</Callout>
+
+## 选择后端与通知协议兼容性
+
+两种自部署后端使用的实时信箱通知协议不同。请先核对你的客户端版本再选择方案：
+
+| 自部署后端 | 实时通知协议 | 适用客户端 | 适合场景 |
+|---|---|---|---|
+| **Cloudflare Workers + Durable Objects**（推荐） | WebSocket（`wss://`） | 较新版本客户端（如桌面端 2.4.0+、Android / iOS 3.5.0+） | 个人或小团队零运维部署，支持一键部署与双存储分流 |
+| **Docker Compose（独立 Go 容器）** | SSE | 仅支持 SSE 的旧版客户端（如桌面端 2.1.x、Android / iOS 3.0.x） | 已有公网 VPS / 轻量服务器 / NAS，且使用旧版客户端 |
+
+选型前需要注意：
+
+- **两套协议不互通**：在 Docker Go 容器前加反向代理转发 WebSocket 头，无法把 SSE 变成 WebSocket。Cloudflare Worker 收到旧版 SSE 订阅时会返回 `426 Upgrade Required`。
+- **客户端统一填 HTTPS 地址**：无论哪种后端，客户端的 `sync.relay.url` 都填写公网 HTTPS 地址（例如你的域名），WebSocket 客户端会自动使用 `wss://` 订阅。
+- **仅影响实时通知**：客户端启动时的 HTTP 信箱查询，以及 P2P 直连同步，不受通知协议差异影响。
+- **验证方式**：`/healthz` 可检查服务健康状态与共用上传能力；验证实时通知时，请用匹配版本的客户端通过公网地址完成一次离线接收。
+- **前置配对要求**：使用同一自部署实例的所有设备必须填写相同地址，并先通过 P2P 连接至少一次以交换投递路由。
+
+## 第一步：准备对象存储
+
+Hyper Relay 兼容任何支持标准 AWS SigV4 的 S3 对象存储。请先创建一个**私有存储桶**，并获取具备读写删权限的 Access Key 与 Secret Key：
+
+| 对象存储 | `S3_ENDPOINT` | `S3_REGION` | `S3_FORCE_PATH_STYLE` |
+|---|---|---|---|
+| **Cloudflare R2** | `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` | `auto` | `true` |
+| **腾讯云 COS** | `https://cos.<region>.myqcloud.com` | 如 `ap-guangzhou` | `false`（桶名为 `<name>-<appid>`） |
+| **AWS S3** | `https://s3.<region>.amazonaws.com` | 如 `us-east-1` | `false` |
+| **阿里云 OSS** | `https://oss-<region>.aliyuncs.com` | 如 `oss-cn-hangzhou` | `false` |
+| **本地 MinIO** | `http://minio:9000`（配合 `S3_PUBLIC_ENDPOINT`） | `us-east-1` | `true` |
+
+<Callout type="warn">
+**务必配置 1 天兜底生命周期规则。** 在对象存储控制台中，对前缀 `mailboxes/` 添加「创建 1 天后自动删除对象」规则。正常接收或到期后中转会自动清理密文，生命周期规则可兜底清除上传中断遗留的孤立分块。
+</Callout>
+
+## 方案一：Docker Compose（VPS / 轻量应用服务器 / NAS）
+
+适合已有公网 VPS、腾讯云轻量应用服务器 / CVM、Kubernetes 或带公网反代的 NAS。容器镜像为轻量 Go 服务（`ghcr.io/uniclipboard/hyper-relay:latest`），内存占用低且主机成本固定。
+
+<Steps>
+<Step>
+### 准备 `.env` 配置文件
+
+```bash
+git clone https://github.com/UniClipboard/relay.git
+cd relay
+cp .env.example .env
+```
+
+编辑 `.env`，填入你的公网域名、对象存储凭据和访问控制密钥（以下以腾讯云 COS 为例，使用 R2 / S3 / OSS 请按上表替换）：
+
+```dotenv
+# 必填：对外访问的 HTTPS 源地址（必须与客户端配置一致，不含尾斜杠）
+HYPER_ORIGIN=https://relay.example.com
+
+# 防白嫖：二选一或同时启用（详见下文安全加固）
+RELAY_ACCESS_KEY=your-strong-random-key
+RELAY_ALLOWED_PUBKEYS=
+
+# 对象存储配置（腾讯云 COS 示例）
+S3_ENDPOINT=https://cos.ap-guangzhou.myqcloud.com
+S3_REGION=ap-guangzhou
+S3_BUCKET=uniclipboard-relay-1250000000
+S3_ACCESS_KEY_ID=your-access-key-id
+S3_SECRET_ACCESS_KEY=your-secret-access-key
+S3_FORCE_PATH_STYLE=false
+S3_KEY_PREFIX=mailboxes
+S3_PRESIGN_TTL=5m
+
+# 可选配额调整（默认 25 MiB / 10 分钟 TTL / 单信箱最多 32 笔活跃传输）
+HYPER_MAX_TRANSFER_BYTES=26214400
+HYPER_DEFAULT_TTL=10m
+HYPER_MAX_TTL=30m
+```
+
+如果不想使用外部云存储，可在同机启用内置 MinIO（需为 MinIO 单独配置公网 HTTPS 并设置 `S3_PUBLIC_ENDPOINT`）：
+
+```bash
+docker compose --profile minio up -d
+```
+</Step>
+
+<Step>
+### 启动并验证健康检查
+
+```bash
+docker compose up -d
+curl --fail http://127.0.0.1:8080/healthz
+# 预期返回：{"service":"hyper-relay","status":"ok","storage":"s3-direct"}
+```
+</Step>
+
+<Step>
+### 配置 SSE 反向代理
+
+将公网 HTTPS 流量反代至 `127.0.0.1:8080`。Go 容器在 `/v1/relay/mailboxes/{mailbox_id}/events` 提供 SSE 推送流，反代需要关闭缓冲。
+
+<Tabs items={['Nginx', 'Caddy']}>
+<Tab value="Nginx">
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name relay.example.com;
+
+    # TLS 证书配置略
+
+    location ~ ^/v1/relay/mailboxes/[^/]+/events$ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 1h;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        client_max_body_size 2m;
+    }
+}
+```
+
+若将来在支持 WebSocket 的上游前配置反代，请参考 [Nginx WebSocket 代理文档](https://nginx.org/en/docs/http/websocket.html)保留升级头。
+
+</Tab>
+<Tab value="Caddy">
+
+使用 `flush_interval -1` 立即转发 SSE 响应（Caddy 的 [reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) 也会自动处理 WebSocket 升级）：
+
+```text
+relay.example.com {
+    reverse_proxy 127.0.0.1:8080 {
+        flush_interval -1
+    }
+}
+```
+
+</Tab>
+</Tabs>
+</Step>
+</Steps>
+
+## 方案二：Cloudflare Workers + Durable Objects
+
+适合个人或小团队零运维部署，支持较新版本客户端的 WebSocket 实时通知。控制面运行在 Cloudflare Workers 与 SQLite Durable Objects 上，并会自动清理过期记录。对象存储可直连 **Cloudflare R2**，也可跨云连接 **腾讯云 COS / AWS S3 / 阿里云 OSS**。
+
+### 一键部署
+
+点击 [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/UniClipboard/relay/tree/main/deploy/cloudflare)，按网页引导授权仓库并创建 Worker。
+
+### 使用 Wrangler CLI 手动部署
+
+```bash
+git clone https://github.com/UniClipboard/relay.git
+cd relay/deploy/cloudflare
+npm ci
+```
+
+<Steps>
+<Step>
+### 配置非敏感变量
+
+编辑 `wrangler.jsonc` 中的 `vars`（或在 Cloudflare Dashboard → **Worker → Settings → Variables** 中配置）。以 Cloudflare R2 为例：
+
+```jsonc
+"vars": {
+  "RELAY_ORIGIN": "https://relay.example.com",
+  "S3_ENDPOINT": "https://<ACCOUNT_ID>.r2.cloudflarestorage.com",
+  "S3_REGION": "auto",
+  "S3_BUCKET": "uniclipboard-hyper-chunks",
+  "S3_FORCE_PATH_STYLE": "true",
+  "S3_KEY_PREFIX": "mailboxes",
+  "S3_PRESIGN_TTL_SEC": "300"
+}
+```
+</Step>
+
+<Step>
+### 创建 R2 桶并配置 1 天生命周期兜底
+
+```bash
+npx wrangler r2 bucket create uniclipboard-hyper-chunks
+npx wrangler r2 bucket lifecycle add uniclipboard-hyper-chunks expire-orphaned-chunks \
+  --prefix mailboxes/ --expire-days 1
+```
+</Step>
+
+<Step>
+### 通过 Secrets 注入敏感凭据
+
+切勿将密钥写入 `wrangler.jsonc` 或提交到 Git：
+
+```bash
+# 在 Cloudflare Dashboard → R2 → Manage R2 API Tokens 创建仅限该桶读写的 Token
+npx wrangler secret put S3_ACCESS_KEY_ID
+npx wrangler secret put S3_SECRET_ACCESS_KEY
+
+# 强烈建议：设置接入密钥防止他人白嫖
+npx wrangler secret put RELAY_ACCESS_KEY
+```
+</Step>
+
+<Step>
+### 绑定自定义域名并部署
+
+在 `wrangler.jsonc` 中添加 `routes`（`custom_domain: true`）或在 Dashboard 中绑定自有域名，然后执行部署与验证：
+
+```bash
+npx wrangler deploy
+curl --fail https://relay.example.com/healthz
+```
+</Step>
+</Steps>
+
+<Callout type="warn">
+不要长期使用默认的 `*.workers.dev` 子域：该域名在部分地区访问不稳定，且无法挂载 Cloudflare Zone 的 WAF 与限流规则。同时请务必配置 `RELAY_ACCESS_KEY` 或 `RELAY_ALLOWED_PUBKEYS`，防止他人消耗你的 Durable Objects 与 R2 额度。
+</Callout>
+
+<Callout>
+项目暂不提供腾讯云 Serverless 一键模板。腾讯云用户推荐在**轻量应用服务器 / CVM 上运行 Docker Compose + 腾讯云 COS**，或使用 **Cloudflare Workers + 腾讯云 COS** 组合（请按客户端通知协议选择）。
+</Callout>
+
+## 公网安全加固（防白嫖）
+
+公网自部署实例支持两种与零知识加密兼容的准入控制，可单独启用或同时叠加：
+
+### 1. 共享实例接入密钥（`RELAY_ACCESS_KEY`）
+
+- **服务端设置**：在 `.env`（Docker）或 `wrangler secret put RELAY_ACCESS_KEY`（Cloudflare）填入随机密钥。可用 `openssl rand -base64 32` 生成高熵密钥。
+- **拦截机制**：所有控制面请求必须携带一致的 `X-Unic-Relay-Key` 请求头（常量时间比对），未携带或错误直接返回 `401`。
+- **客户端填写**：在桌面端或手机端填写自建**服务地址**后，在只写的**接入密钥**栏输入。也可在 `config.toml` 设置 `sync.relay.access_key`，或通过环境变量 `UNIC_RELAY_ACCESS_KEY` 传入。
+- **秘密隔离**：客户端直连对象存储上传或下载密文分块时，会自动移除所有 `X-Unic-*` 请求头，绝不向对象存储或日志泄露密钥。
+
+### 2. 设备公钥白名单（`RELAY_ALLOWED_PUBKEYS`）
+
+- **服务端设置**：填入逗号分隔的设备 Ed25519 公钥（无填充 base64url 编码）。
+- **拦截机制**：仅允许白名单内的设备管理信箱（登记/吊销投递令牌、订阅事件、下载分块与确认消费）。即便他人知道你的域名，也无法注册信箱或写入对象存储。
+- **推荐组合**：个人自用可先启用 `RELAY_ACCESS_KEY` 拦截全部未授权请求；对安全性要求更高时，再叠加 `RELAY_ALLOWED_PUBKEYS` 锁定具体设备。
+
+### 3. 其它加固建议
+
+- **配额与限流**：按需调低 `HYPER_MAX_TRANSFER_BYTES` 和 `HYPER_MAX_TRANSFERS`，并在反向代理或 Cloudflare 配置速率限制（Rate Limiting）。
+- **监控健康检查**：定期探测 `GET /healthz` 并关注存储桶对象数量；正常情况下，对象数量会在几分钟内随接收确认或 TTL 到期归零。
+
+## 服务端环境变量参考
+
+以下汇总了 `UniClipboard/relay`（Docker Go 容器与 Cloudflare Workers）常用的变量与 Secret。
+
+在 Cloudflare Workers 上使用 R2 时，还可在 `wrangler.jsonc` 中绑定原生 `r2_buckets`（`binding: "R2_BUCKET"`），开启边缘直传以减少往返延迟。
+
+### 1. 基础配置与配额
+
+| 变量名 | 适用后端 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|
+| `HYPER_ORIGIN` | Docker (Go) | 是 | — | 对外访问的规范 HTTPS 源地址（不含尾斜杠），需与客户端配置一致 |
+| `RELAY_ORIGIN` | Cloudflare Workers | 是 | — | Worker 对外源地址（不含尾斜杠），用于校验请求来源与信封绑定 |
+| `HYPER_MAX_TRANSFER_BYTES` | 两者 | 否 | `26214400` (25 MiB) | 单次中转允许的最大密文字节数 |
+| `HYPER_DEFAULT_TTL` / `HYPER_DEFAULT_TTL_SEC` | Docker / Worker | 否 | `10m` / `600` | 中转记录与分块的默认保留时长（Docker 用 Go duration，Worker 用秒数） |
+| `HYPER_MAX_TTL` / `HYPER_MAX_TTL_SEC` | Docker / Worker | 否 | `30m` / `1800` | 单次中转允许的最大保留时长 |
+| `HYPER_MAX_SENDERS` | 两者 | 否 | `64` | 单个信箱最多绑定的授权发送端数量 |
+| `HYPER_MAX_TRANSFERS` | 两者 | 否 | `32` | 单个信箱最多同时存在的活跃传输数 |
+
+### 2. 默认对象存储（`global` / S3 兼容）
+
+| 变量名 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|
+| `S3_ENDPOINT` | Var | 是 | — | S3 兼容 API 端点（如 R2 或 COS 的服务端接入域名） |
+| `S3_PUBLIC_ENDPOINT` | Var | 否 | 同 `S3_ENDPOINT` | 可选的公网/加速端点，仅用于签发客户端直传/直下的预签名 URL（如本地 MinIO 或 COS 全球加速域名） |
+| `S3_REGION` | Var | 否 | `auto` | 对象存储区域（R2 填 `auto`，COS 如 `ap-guangzhou`，AWS 如 `us-east-1`） |
+| `S3_BUCKET` | Var | 是 | — | 私有存储桶名称（腾讯云 COS 需包含 `<name>-<appid>`） |
+| `S3_FORCE_PATH_STYLE` | Var | 否 | `false` | 是否强制 Path-Style 访问（R2 / MinIO 设 `true`，COS / S3 / OSS 设 `false`） |
+| `S3_KEY_PREFIX` | Var | 否 | `mailboxes` | 密文对象键前缀，建议与 1 天生命周期规则前缀保持一致 |
+| `S3_PRESIGN_TTL` / `S3_PRESIGN_TTL_SEC` | Var | 否 | `5m` / `300` | 预签名 PUT/GET URL 的有效期（Docker 用 duration，Worker 用秒数） |
+| `S3_ACCESS_KEY_ID` | **Secret** | 是 | — | 对象存储读写删 Access Key ID（Cloudflare 请用 `wrangler secret put` 注入） |
+| `S3_SECRET_ACCESS_KEY` | **Secret** | 是 | — | 对象存储读写删 Secret Access Key（Cloudflare 请用 `wrangler secret put` 注入） |
+
+### 3. 可选中国区双存储分流（`cn` Profile，仅 Cloudflare Workers）
+
+同时配置以下变量时，来自中国大陆（`request.cf.country === "CN"`）的新建传输会自动存入中国区对象存储（例如腾讯云 COS），其余地区使用默认 `global` 存储，且跨区设备间可透明互通：
+
+| 变量名 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|
+| `S3_CN_ENDPOINT` | Var | 启用 `cn` 时必填 | — | 中国区 S3/COS 服务端 API 端点 |
+| `S3_CN_PUBLIC_ENDPOINT` | Var | 否 | 同 `S3_CN_ENDPOINT` | 可选的客户端预签名公网/加速端点（如 COS 全球加速域名） |
+| `S3_CN_REGION` | Var | 启用 `cn` 时必填 | — | 中国区存储区域（如 `ap-guangzhou`） |
+| `S3_CN_BUCKET` | Var | 启用 `cn` 时必填 | — | 中国区私有存储桶名称（如 `<bucket>-<appid>`） |
+| `S3_CN_FORCE_PATH_STYLE` | Var | 否 | `false` | 中国区存储是否使用 Path-Style（腾讯云 COS 设为 `false`） |
+| `S3_CN_KEY_PREFIX` | Var | 否 | 同 `S3_KEY_PREFIX` | 中国区对象键前缀（默认 `mailboxes`） |
+| `S3_CN_PRESIGN_TTL_SEC` | Var | 否 | 同 `S3_PRESIGN_TTL_SEC` | 中国区预签名 URL 有效期（秒，默认 `300`） |
+| `S3_CN_ACCESS_KEY_ID` | **Secret** | 启用 `cn` 时必填 | — | 中国区对象存储 Access Key ID |
+| `S3_CN_SECRET_ACCESS_KEY` | **Secret** | 启用 `cn` 时必填 | — | 中国区对象存储 Secret Access Key |
+
+### 4. 实例准入与防白嫖
+
+| 变量名 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|
+| `RELAY_ACCESS_KEY` | **Secret** | 强烈建议 | 空 | 共享实例接入密钥，所有控制面请求通过 `X-Unic-Relay-Key` 常量时间校验 |
+| `RELAY_ALLOWED_PUBKEYS` | Var / Secret | 可选 | 空 | 逗号分隔的允许设备 Ed25519 公钥白名单（无填充 base64url），仅白名单设备可管理信箱 |
+
+## 相关页面
+
+- [混合中转](./hybrid-relay)
+- [剪贴板同步](./sync)
+- [隐私与安全](./privacy-and-security)
+- [配置文件](../reference/configuration#syncrelay)
+- [环境变量](../reference/environment)

@@ -7,7 +7,7 @@
  * - ADB / Shizuku 引导是纵向步骤，命令放在终端块里，带 48dp 的复制按钮（经 Engine 原生写入）。
  * 所有面板共用同一个 AppBottomSheet，内容靠 reducer 里的 content 类型切换。
  */
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import {
   createContext,
   memo,

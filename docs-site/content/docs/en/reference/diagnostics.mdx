@@ -3,78 +3,106 @@ title: Diagnostics and Logs
 description: Check service status, view local logs, temporarily raise log levels, export logs, and manage telemetry settings.
 ---
 
+<Callout type="info">
+Just need to export logs for troubleshooting? Desktop and mobile users don't need the CLI—follow the step-by-step [Export Diagnostic Logs guide](../help/export-diagnostic-logs).
+</Callout>
+
 ## Service Status
 
 ```bash
-unic status        # Local device name and ID, connected devices, pending requests
-unic config        # Current configuration, config errors, keys requiring restart
+unic status        # Local device name and ID, connected peers, pending requests
+unic config        # Active configuration, config errors, keys requiring restart
+unic doctor        # Read-only health check on the active profile and daemon
 ```
 
 ## Local Logs
 
-- Location: `$UNIC_HOME/logs/` (directory permissions `0700`, file permissions `0600`).
-- Format: JSON Lines, up to 4 MiB per segment, 20 MiB total, retained for 7 days.
-- Logs never include clipboard payloads, device addresses, pairing tickets, or other secrets.
+- **Location**: [`$UNIC_HOME`](./environment)`/logs/` (directory mode `0700`, file mode `0600`).
+- **Format**: JSON Lines (`segment-*.jsonl`), up to 4 MiB per segment, 20 MiB total, retained for 7 days.
+- **Privacy**: logs never contain clipboard payloads, device addresses, pairing tickets, or other secrets.
 
-If a copy is missing from history, search the local Desktop logs for `desktop.clipboard_capture`. This event stays in local logs. A result of `stalled` means the current capture phase has made no progress for at least five seconds. A result of `active` indicates that the capture loop is running. It does not confirm a history write.
+If a copy is missing from history, search the local Desktop logs for `desktop.clipboard_capture`:
 
-The default level is controlled by `logging.level` (default `info`); see [Configuration File](./configuration#logging-and-telemetry).
+```bash
+grep "desktop.clipboard_capture" "$UNIC_HOME"/logs/segment-*.jsonl
+```
+
+This event stays strictly in local logs. `stalled` means the current capture phase made no progress for at least 5 seconds; `active` means the capture loop is running, though it does not by itself confirm a history write.
+
+The default log level comes from `logging.level` (default `info`); see [Configuration File](./configuration#logging-and-telemetry).
 
 ### Temporarily Adjusting Log Level
 
 ```bash
-unic dev logs level                          # Check current local/remote levels
-unic dev logs level debug --for 15m          # Temporarily set local level to debug
-unic dev logs level debug --target remote    # Temporarily set remote upload level
+unic dev logs level                          # View current local/remote levels
+unic dev logs level debug --for 15m          # Temporarily raise local level to debug
+unic dev logs level debug --target remote    # Temporarily raise remote upload level
 unic dev logs level reset                    # Restore configured levels
 ```
 
-`--for` accepts an integer duration from 1 second to 1 hour (default 15 minutes); the command stays running during that window and automatically restores the level when it expires or exits. Local and remote levels are independent.
+`--for` accepts whole durations from 1 second to 1 hour (default 15 minutes). The command stays active during the window and restores the previous level automatically on expiry or exit; local and remote levels are independent.
 
 ### Exporting Logs
 
-For the Desktop and mobile steps, see [Export diagnostic logs](../help/export-diagnostic-logs).
+For Desktop and mobile walkthroughs, see [Export Diagnostic Logs](../help/export-diagnostic-logs). CLI export works without a running service:
 
 ```bash
-unic dev logs export                       # Creates unic-diagnostics-<timestamp>.zip in the current directory
+unic dev logs export                       # Creates unic-diagnostics-<timestamp>.zip in current directory
 unic dev logs export --output ./logs.zip
 ```
 
-The ZIP contains retained log segments and a manifest with SHA-256 checksums. It also includes redacted service hang snapshots when available. If the running service responds, the manifest can include runtime and diagnostics summaries. The output path must be outside the log directory.
+The ZIP includes retained log segments, a SHA-256 manifest, and redacted service hang snapshots when present. If `unicd` responds, runtime and diagnostics summaries are also added to the manifest. Save the ZIP outside the logs directory.
 
 ## Local Audit Log
 
-Local audit and performance sampling are off by default. Diagnostic logging and telemetry have separate settings. [Enable collection](../core-features/audit-log) before recording an event.
+Local audit and performance sampling are off by default and configured separately from diagnostic logs and telemetry. [Enable collection](../core-features/audit-log) before reproducing an issue:
 
-The Local Audit Log is separate from the local diagnostic logs above:
-
-- Use diagnostic logs (`$UNIC_HOME/logs/`) to troubleshoot and report bugs. Use **Audit Log** to inspect recorded clipboard lifecycle events and system and trust events.
-- **Separate storage**: Stored in segmented SQLite databases inside the local data directory with a default 30-day retention (7 / 30 / 90 days) and a 512 MiB cap. It is **never** bundled by `unic dev logs export` and **never** uploaded via telemetry.
-- **Viewing and export**: Open **Audit Log** from the desktop activity rail to inspect clipboard traces and historical performance. JSONL and CSV export clipboard traces only. Both kinds share retention and storage limits, and clearing local audit removes both. See the [Local Audit Log guide](../core-features/audit-log).
+- **Different purpose**: use diagnostic logs (`$UNIC_HOME/logs/`) to troubleshoot bugs; use **Audit Log** to inspect clipboard lifecycle traces, system events, and trust events.
+- **Separate storage**: stored in segmented SQLite databases inside the data directory (default 30-day retention, configurable 7 / 30 / 90 days, 512 MiB cap). It is **never** included in `unic dev logs export` and **never** uploaded via telemetry.
+- **Viewing and export**: open **Audit Log** in the Desktop sidebar to browse entries; JSONL and CSV export clipboard traces only. Clearing local audit deletes both traces and performance metrics. See the [Local Audit Log guide](../core-features/audit-log).
 
 ## Telemetry
 
-Client telemetry is enabled by default, including remote logs (`warn` and above), metrics, product events, and 1%-sampled traces. Product analytics uses a separate random identifier that is not attached to logs or metrics. The F-Droid build disables telemetry upload and retains local diagnostic export.
+Client telemetry is enabled by default, covering remote logs (`warn` and above), metrics, product events, and 1%-sampled traces. See [Privacy and Security](../core-features/privacy-and-security) for data boundaries.
+
+Product analytics uses a separate random identifier never attached to logs or metrics. F-Droid builds disable telemetry upload while keeping local diagnostic export.
+
+Desktop users can toggle telemetry in **Settings → Diagnostics & Privacy**; from the CLI, changes apply immediately:
 
 ```bash
-unic dev diagnostics telemetry            # View current status of each signal
+unic dev diagnostics telemetry            # View effective state of each signal
 unic config set telemetry.enabled false   # Disable all uploads
 ```
 
-You can also disable individual signals, such as `telemetry.analytics.enabled = false`. Changes take effect immediately.
+You can also disable individual signals, such as `telemetry.analytics.enabled = false`.
 
-The default release endpoint does not receive Relay quality metrics. To collect them locally, enable both `telemetry.enabled` and `telemetry.metrics.enabled`. Set `telemetry.endpoint` to an HTTPS root URL with a literal loopback IP address, such as `https://127.0.0.1:4318`. Restart the service after changing the endpoint. Other enabled telemetry signals also use this endpoint.
+### Advanced (Developers): Local Metrics Collection
+
+The default release telemetry endpoint does not accept Relay quality metrics. To collect them with a local OTLP collector, enable metrics and set `telemetry.endpoint` to a loopback HTTPS URL in `config.toml`.
+
+Restart `unicd` after updating the endpoint. Other enabled telemetry signals also send to this address:
+
+```toml
+[telemetry]
+enabled = true
+endpoint = "https://127.0.0.1:4318"
+
+[telemetry.metrics]
+enabled = true
+```
 
 ## Command Exit Codes
 
+See [Command Reference — Exit Codes](../cli/reference#exit-codes) for full details:
+
 | Code | Meaning |
 |---|---|
-| 0 | Success |
-| 1 | Failure |
-| 2 | Usage error |
-| 3 | Migration partially completed (`unic migrate` only) |
-| 4 | Submitted, but send, approval, or wait window did not complete |
-| 5 | Command completed, but stopping the temporary service failed |
-| 6 | Current data directory has not completed migration initialization (`migration_required`) |
+| `0` | Success |
+| `1` | Failure |
+| `2` | Usage error |
+| `3` | Migration partially completed (`unic migrate` only) |
+| `4` | Committed, but send, approval, or wait window did not complete |
+| `5` | Command completed, but stopping the temporary service failed |
+| `6` | Active data directory has not completed initialization (`migration_required`) |
 
-On non-zero exit, errors are written to stderr as JSON containing `error` and `reason` fields for scripting.
+When `--json` is passed, non-zero exits write `{"error": "...", "reason": "..."}` to stderr for scripting.

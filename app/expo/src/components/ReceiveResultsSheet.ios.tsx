@@ -26,6 +26,7 @@ import {
   type TransferRoute,
 } from '@/stores/engineOperationsStore';
 import { useTransferProgressStore } from '@/stores/transferProgressStore';
+import type { ClipboardItem } from '@/types/clipboard';
 import {
   hexToRgba,
   iosColors,
@@ -45,6 +46,7 @@ export function ReceiveResultsSheet({
 }: {
   visible: boolean;
   onClose: () => void;
+  onSelectItem?: (item: ClipboardItem) => void;
 }) {
   const { t } = useTranslation();
   const { theme } = useTheme();

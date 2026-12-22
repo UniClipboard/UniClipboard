@@ -3,32 +3,43 @@ title: History & Search
 description: Saving, browsing, restoring, searching, and automatically cleaning up local clipboard history.
 ---
 
-Unic saves eligible copies, received items, and Action results in **local history**. See [Clipboard Sync](./sync) for how Unic handles confidential copies. History lives only on the current device. Tags, favorites, and expiration times are never synced to other devices.
+Unic saves eligible copies, received items, and Action results in **local history**. See [Clipboard Sync](./sync) for how Unic handles confidential copies.
+
+History lives only on the current device. Tags, favorites, and expiration times are never synced to other devices.
 
 ## Browse & Restore
 
-By default, the desktop main window sorts history by **Recently Used** (moving an item to the top after copying or pasting it, while unused items fall back to Date Added and date grouping follows the active sort timestamp). You can switch to **Date Added** via the **Sort Order** button next to the list/grid toggle in the top toolbar; this preference is persisted locally and shared with the Quick Panel (`desktop.history_sort`). Both list and grid views load more automatically as you scroll to the bottom. Select an item to preview text, images, files, and folders, and restore it to the system clipboard.
+The desktop main window lets you browse and restore history the way you prefer:
 
-In the main window, if only the first item is selected and it remains visible, each new item that appears at the top becomes selected. The list or grid scrolls to the top and the detail pane shows the new item. To keep your place, select another item or scroll until the first item is out of view. Selecting multiple items also stops automatic selection.
+- **Sorted by Recently Used by default**: Copying or pasting an item from history moves it to the top. Unused items sort by Date Added, and date groups and displayed timestamps follow the active sort mode.
+- **Switch sort order**: Click the **Sort Order** button to the left of the list/grid toggle in the top toolbar to switch back to **Date Added**. This preference is saved locally and shared with the [Quick Panel](./quick-panel) (`desktop.history_sort`).
+- **Browse and restore**: Switch between list and grid views, with automatic loading as you scroll to the bottom. Select any item to preview text, images, files, and folders, and restore it to the system clipboard.
 
-Right-click a file or folder entry in the list or grid and choose **Show in Finder** on macOS or **Show in folder** on Windows and Linux. This opens its existing location on this computer. If the file or folder has been moved or deleted, Unic reports that it is unavailable. The menu command uses the Show in folder setting under Quick Open.
+<Callout type="info">
+When browsing older items, select any item other than the first—or scroll until the first item leaves view—and new copies will not pull the view back to the top. Selecting multiple items also keeps your place. Only when the first item alone is selected and still visible will a new top entry jump back up and update the detail pane.
+</Callout>
 
-With Plugins > Smart Preview enabled, both the main window detail pane and the [Quick Panel](./quick-panel) preview satellite can show top-level entries from ZIP, TAR, TAR.GZ, and TAR.ZST archives, plus headers and the first five data rows of CSV, TSV, and XLSX tables (alongside verification code, color, JSON, link, video metadata, and image QR cards). The preview shows only part of the archive or table. Each sub-preview has its own switch in Smart Preview settings. Restart Desktop after changing these settings.
+Right-click a file or folder entry in the list or grid and choose **Show in Finder** on macOS or **Show in folder** on Windows and Linux to open its location on this computer. If the file or folder has been moved or deleted, Unic reports that it is unavailable. This menu item follows the **Show in folder** setting under [Quick Open](./action-cue#built-in-quick-open-actions).
 
-After you confirm deletion in the list or grid, History selects the next remaining item in the current view. If you delete the last item, History selects the previous one. An empty view clears the selection. The detail pane and arrow keys follow the new selection.
+With **Plugins → [Smart Preview](../reference/configuration#plugins)** enabled, both the main window detail pane and the [Quick Panel](./quick-panel) preview panel display structured cards:
+
+- **Text & image cards**: Verification codes, color swatches, JSON, web links, video metadata, and QR code cards detected in images.
+- **Archive listings**: Top-level entries from ZIP, TAR, TAR.GZ, and TAR.ZST archives (partial listing).
+- **Table previews**: Headers and the first five data rows of CSV, TSV, and XLSX tables (partial columns).
+- **Per-type switches**: Turn individual sub-previews off in Smart Preview settings. Restart Desktop after changing these settings.
+
+After you confirm deletion in the list or grid, History selects the next remaining item in the current view. Deleting the last item selects the previous one, and an empty view clears the selection. The detail pane and arrow keys follow the new selection.
 
 ![Desktop history list/grid view toggle and item preview pane](/images/docs/core-features/history-views-and-preview.png)
 
-The screenshots show local audit enabled. The shield icon is hidden by default.
-
-The main window uses these default shortcuts to open pages. You can change them in Settings > Shortcuts.
+The main window uses these default page shortcuts, which you can customize in **Settings → Shortcuts**:
 
 | Page | macOS | Windows / Linux |
 |---|---|---|
 | History | `Cmd+1` | `Ctrl+1` |
 | Devices | `Cmd+2` | `Ctrl+2` |
 | Plugins | `Cmd+3` | `Ctrl+3` |
-| Audit Log (when enabled) | `Cmd+4` | `Ctrl+4` |
+| [Audit Log](./audit-log) (when enabled) | `Cmd+4` | `Ctrl+4` |
 | Favorites | `Cmd+Shift+F` | `Ctrl+Shift+F` |
 
 In History, select an item and press `F` to toggle its favorite status.
@@ -66,7 +77,7 @@ Search rules:
 - In either window, enter `Hi 你好` to find entries containing both terms in any order.
 - Enter `"Hi 你好"` to find the contiguous phrase, including the space.
 - `%`, `_`, `and` and `or` match literally. Entering `Hi and 你好` requires the term `and` too.
-- Text search skips pinyin matching, OCR, accent folding and web fetching. Filter suggestions support pinyin.
+- Text search skips pinyin matching, OCR, accent folding, and web fetching. Filter suggestions support pinyin.
 
 You can filter by type (text, rich text, image, file, folder), tag, source (local, a specific device, external, migrated), file extension, and time range. See [Search Syntax](../reference/search-syntax) for the exact input syntax.
 
@@ -78,9 +89,15 @@ The CLI does not currently have a full-text search command; `unic history list` 
 
 ## Favorites
 
-You can mark items as favorites in History or the Quick Panel. Favorites use the reserved `favorite` tag, appear together under **Favorites** in the sidebar, and can be found with `#favorite` in either window. Favoriting does not change sort order and **does not** prevent automatic cleanup by default; to keep favorites long-term, add `favorite` to the cleanup exclusion tags (see below).
+You can mark items as favorites in History or the Quick Panel. Favorites use the reserved `favorite` tag, appear together under **Favorites** in the sidebar, and can be found with `#favorite` in either window.
+
+Favoriting does not change sort order and **does not** prevent automatic cleanup by default. To keep favorites long-term, add `favorite` to the cleanup exclusion tags (see below).
 
 ## Auto-cleanup
+
+In Desktop, open **Settings → Storage & Backup → History Retention** to toggle automatic cleanup, adjust retention days and maximum item count, set excluded tags, and configure the local storage budget.
+
+You can also configure the same options in `config.toml` or from the CLI:
 
 | Config Key | Default | Description |
 |---|---|---|
@@ -98,7 +115,7 @@ unic config set history.excluded_tags '["favorite", "work"]'
 - Cleanup starts from the oldest items and runs at startup, after settings changes, after every commit, and every 30 seconds while running.
 - Policy changes apply immediately to existing history; reading or restoring an item does not reset its age.
 - Excluded items do not count toward `max_items`.
-- Deleting history frees app-managed copies. Original source files and files saved by Desktop and CLI in the receive directory remain on disk. The default receive directory is the system Downloads directory. You can set another location with `storage.inbox`.
+- Deleting history frees app-managed copies. Original source files and files saved by Desktop or CLI in the receive directory remain on disk. The default receive directory is the system Downloads directory; use `storage.inbox` to set another location.
 - Manually set expiration times work independently of auto-cleanup:
 
 ```bash
@@ -110,7 +127,7 @@ If cleanup is off or protected items fill the storage budget, new items are reje
 
 ## Clear all history manually
 
-On Desktop, open **Settings → Storage & Backup → History Retention**. Click **Clear history**, then **Confirm clear**. This deletes all local history, including favorites and items excluded from automatic cleanup, and releases app-managed image and file copies once nothing else holds them. This action cannot be undone.
+On Desktop, open **Settings → Storage & Backup → History Retention**. Click **Clear history**, then **Confirm clear**. This deletes all local history—including favorites and items excluded from automatic cleanup—and frees app-managed image and file copies once nothing else holds them. This action cannot be undone.
 
 Source files and files in custom receive directories remain. History on other devices and the system clipboard do not change. If deletion fails partway through, the UI shows how many entries were processed; click **Clear history** again to remove the remaining entries. If history cannot be read, try again.
 
@@ -118,4 +135,5 @@ Source files and files in custom receive directories remain. History on other de
 
 - [Tags & Actions](./tags-and-actions)
 - [Quick Panel](./quick-panel)
+- [Action Cue](./action-cue)
 - [Search Syntax](../reference/search-syntax)

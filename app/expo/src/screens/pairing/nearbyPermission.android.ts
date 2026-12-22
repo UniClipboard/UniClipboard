@@ -3,8 +3,6 @@ import { Linking, PermissionsAndroid, Platform, type Permission } from 'react-na
 export const NEARBY_PLATFORM_COPY = {
   treatDeniedAsUnavailable: false,
   deniedHintKey: 'nearbyDeniedHintAndroid',
-  deniedActionKey: 'nearbyDeniedAction',
-  unavailableHintKey: 'nearbyUnavailableHintAndroid',
   duplicateBannerKey: 'nearbyDuplicateBannerAndroid',
 } as const;
 

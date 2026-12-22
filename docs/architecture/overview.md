@@ -430,6 +430,29 @@ On iOS and Android, the account page opens with Danger Zone collapsed. Expand
 the row to see the account deletion action and its explanation. Starting
 account deletion requires two confirmations.
 
+On iOS and Android, both the Add Device sheet (`PairingSheets.tsx`,
+`PairingNearbySheet.tsx`) and Onboarding pairing step (`NearbyPairingSection.tsx`)
+anchor the static pairing methods (QR scan, 6-digit code/ticket entry, and local
+code/QR) at the top and place dynamic LAN Nearby discovery below them so
+discovery transitions (probing, scanning, discovered peers, duplicate labels,
+timeout, or unavailable LAN) never shift primary controls vertically. On Android,
+`AppBottomSheet` supports a `fixedHeightRatio` detent (used by `PairingNearbySheet`
+at `0.78`, `SendSheet` at `0.70`, and `ReceiveResultsSheet` at `0.44` as a
+read-only receive activity viewer without duplicate copy or auto-apply controls) so
+bottom-anchored sheets with dynamic lists, mode toggles, or lower sections keep a
+fixed top edge, header, and bottom action anchor (expanding to full screen
+automatically when the soft keyboard opens). Both iOS and Android keep Clipboard
+history cards and list rows free of in-list receiving placeholder cards and
+sending progress overlays; on iOS, active and failed transfers surface through
+the floating bottom dock (`HomeTransferDock`) and the top-bar menu into the
+in-flight transfer panel (`ReceiveResultsSheet.ios.tsx`). Nearby uses compact single-row states, a fixed-height (`28pt`/`28dp`) section
+header and equal-height status/identity pills, a single left-anchored native
+progress indicator across probing/scanning/ready, and in-place refresh feedback.
+Cross-state layout stability and static structural guards for mobile sheets are
+enforced by `app/expo/designspec/laws.toml` (`[state_stability]`),
+`app/expo/designspec/stability.toml`, `app/expo/scripts/designspec/stability.mjs`,
+and `app/expo/scripts/designspec/stability.test.mjs`.
+
 Long-pressing a history card opens a three-zone spatial context overlay shared
 through `useCardContextDock` and `useCardContextTransition` with platform
 presentations in `CardContextOverlay.ios.tsx` (Liquid Glass) and
@@ -451,9 +474,14 @@ build in the device's preferred ABI order (`arm64-v8a` or `armeabi-v7a`).
 About shows the available version and active download progress.
 
 Native builds (`modules/unic-engine`) embed the root Go Engine via
-`bindings/mobile`. iOS links `UnicCore.xcframework` in its native host.
-Android loads `libgojni.so` from `unic-engine.aar` in the private `:sync`
-process. `src/engine/` drives live
+`bindings/mobile`. iOS links `UnicCore.xcframework` in its native host and
+implements pairing QR scanning in Swift (`PairingQRScanner`). Android loads
+`libgojni.so` from `unic-engine.aar` in the private `:sync` process and
+implements pairing QR scanning natively via Camera2 + ZXing Core
+(`PairingQRScannerActivity`) without `expo-camera` or ML Kit. Word-picker
+segmentation (`UnicEngine.segmentWords`) uses OS-native tokenizers
+(`NLTokenizer` on iOS and `android.icu.text.BreakIterator` on Android) without
+bundling static JS dictionaries. `src/engine/` drives live
 setup/v1 migration (`MigrationSession`), history queries/previews, pairing code
 and ticket approval with mandatory fingerprint review, device sync management,
 actions and streaming file commits. Demo and production share the same UI
@@ -731,6 +759,9 @@ The Change menu updates the selection without submitting it. Only the primary
 button approves the displayed scope. Keep rejection visible. Submission, rejection and cancellation have distinct feedback.
 The local device row displays the Engine
 device ID. The ticket view clears on close, expiry and backgrounding.
+On iOS, Add Device and code entry close the pairing sheet before opening
+the native QR scanner. Only a scan request starts the scanner after the
+sheet finishes dismissing. The Devices page opens the scanner directly.
 On Android, the pairing sheet opens full screen and gives the code and ticket
 entry form a scrollable viewport with the keyboard open or dismissed.
 History tags use revision-checked updates and Engine tag queries.

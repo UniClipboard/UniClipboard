@@ -3,15 +3,17 @@ title: Quick Transfer
 description: Send content once to another device or browser using a 6-digit code or link, without pairing.
 ---
 
-Quick Transfer is for exchanging content once with an **unpaired** target, such as someone else's computer or the `try.uniclipboard.app` web page. It creates no device record and establishes no trust relationship.
+Quick Transfer sends content once to an **unpaired** recipient—such as someone else's computer or [try.uniclipboard.app](https://try.uniclipboard.app) in a browser. It creates no device entry and establishes no lasting trust relationship.
 
 <Callout>
-Quick Transfer is currently available only in the CLI; there is no desktop UI entry point.
+Quick Transfer is currently available only in the CLI—see [Install CLI](../cli/installation) to get started.
+
+If you want temporary web-link sharing from the Desktop app, install the official [Wenshushu Temporary Share](../plugins/marketplace#example-wenshushu-temporary-share) plugin.
 </Callout>
 
 ## Send
 
-Running `unic send` without `--to` starts a Quick Transfer:
+Run `unic send` without `--to` to start a Quick Transfer:
 
 ```bash
 unic send "hello"
@@ -27,26 +29,26 @@ Link: https://...
 On the other device run: unic recv <code or link>
 ```
 
-- The transfer code is valid for up to 5 minutes and serves a single receiver. If the code service is unavailable, only the link is printed, which works the same way.
-- Press `Ctrl+C` to cancel; nothing is delivered.
-- With `--json`, the first line of output contains the link and transfer code.
+- The transfer code stays valid for up to 5 minutes and works for a single receiver. If the code service is unavailable, only the link is printed and works the same way.
+- Press `Ctrl+C` anytime to cancel before anything is delivered.
+- Pass `--json` to print the link and transfer code on the first line for scripts.
 
 ![Sending via Quick Transfer in the CLI to generate a 6-digit code and receive link](/images/docs/core-features/quick-transfer-terminal-and-web.png)
 
 ## Receive
 
-On another device with unic installed:
+On another device with the CLI installed, run `unic recv`:
 
 ```bash
 unic recv 482913          # Spaces and hyphens can be omitted
-unic recv 'https://...'   # Or paste the link
+unic recv 'https://...'   # Or paste the link directly
 ```
 
-Text is printed directly, and files are written to the local inbox directory. Received items enter local history (with origin `"external"`) and can be viewed with `unic history list` or `unic recv list`, but are **not automatically written to the system clipboard**.
+- Text prints straight to the terminal, and files save to the [local inbox directory](../reference/configuration#storage).
+- Received items appear in local history (labeled `"external"`) and can be viewed with `unic history list` or `unic recv list`, but are **not automatically written to the system clipboard**.
+- Recipients can also open the link directly in a web browser to view or download.
 
-The recipient can also open the link directly in a browser to receive.
-
-## Limits
+## Limits & Notes
 
 | Item | Limit |
 |---|---|
@@ -56,8 +58,8 @@ The recipient can also open the link directly in a browser to receive.
 | Direction | One-way from unic to receiver; web push-back is not supported |
 
 - Transfer codes and pairing codes cannot be mixed: `unic recv` rejects pairing codes, and `unic device add` rejects transfer codes.
-- The receiver is still subject to its own local sync master switch, receive policy, and storage limits.
-- "Delivered" means the receiver verified the content hash and acknowledged receipt; it does not guarantee the receiver wrote it to history or the clipboard.
+- The receiver still applies its own sync switch, receive policy, and storage limits.
+- A "Delivered" status means the receiver downloaded and verified the content, not that they have already pasted it or written it to their clipboard.
 - Transfer codes, links, and addresses are never written to logs.
 
-For ongoing, two-way sync, use [Devices & Pairing](./devices) instead.
+For ongoing two-way sync, use [Devices & Pairing](./devices) instead.

@@ -154,9 +154,10 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
           pairingCode={flow.pairingCode}
           countdown={flow.countdown}
           localTempLabel={flow.localTempLabel}
-          nearbyCountdown={flow.nearbyCountdown}
           nearbyPeers={flow.nearbyPeers}
           nearbyStatus={flow.nearbyStatus}
+          nearbyProbing={flow.nearbyProbing}
+          nearbyRefreshing={flow.nearbyRefreshing}
           selectedPeerLabel={flow.selectedPeerLabel}
           cancelledPeerName={flow.cancelledPeerName}
           ticket={flow.ticket}
@@ -171,8 +172,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
           onBackToNearby={flow.backToNearby}
           onSubmitInput={flow.submitInput}
           onSwitchToScan={() => {
-            flow.close();
-            void handleScanJoin();
+            if (focused) void handleScanJoin();
           }}
           onRegenerateCode={() => void flow.generateCode()}
           onCancelCode={() => void flow.cancelCode()}

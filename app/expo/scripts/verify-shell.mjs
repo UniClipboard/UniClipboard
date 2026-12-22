@@ -66,7 +66,7 @@ function run(name, args) {
     throw new Error(`${name} failed; see dist/verification/${name}.log`);
 }
 const forbidden =
-  /^(?:uc-engine|android-util|app-group-store|clipboard-overlay|foreground-service|native-timer|shortcut|shizuku-clipboard|sms-verification-code|document-exporter|qr-scanner|axios|posthog-react-native|expo-(?:sqlite|clipboard|sharing|camera|file-system|notifications))(?:\/|$)|^@\/(?:features|platform|support|app)\//;
+  /^(?:uc-engine|android-util|app-group-store|clipboard-overlay|foreground-service|native-timer|shortcut|shizuku-clipboard|sms-verification-code|document-exporter|qr-scanner|axios|posthog-react-native|segmentit|expo-(?:sqlite|clipboard|sharing|camera|file-system|notifications))(?:\/|$)|^@\/(?:features|platform|support|app)\//;
 try {
   const inputs = files(root).filter(
     (file) => !file.endsWith("migration-source.json"),
@@ -100,8 +100,11 @@ try {
         ts.isStringLiteral(node.arguments[0])
       )
         specifier = node.arguments[0].text;
-      const pairingScanner = file === join(root, "src", "screens", "PairingScanner.tsx") && specifier === "expo-camera";
-      if (specifier && forbidden.test(specifier) && !pairingScanner)
+      if (specifier === "@expo/vector-icons")
+        throw new Error(
+          `Barrel @expo/vector-icons import in ${relative(root, file)}; use subpath imports (e.g. @expo/vector-icons/Ionicons) to avoid bundling all icon fonts`,
+        );
+      if (specifier && forbidden.test(specifier))
         throw new Error(
           `Integration import in ${relative(root, file)}: ${specifier}`,
         );
@@ -129,10 +132,11 @@ try {
     exitCode: 0,
   });
   const pkg = JSON.parse(readFileSync("package.json"));
-  if (Object.keys(pkg.dependencies).some((name) => name !== "expo-camera" && forbidden.test(name)))
+  if (Object.keys(pkg.dependencies).some((name) => forbidden.test(name)))
     throw new Error("Integration package in dependencies");
   run("types", ["node_modules/typescript/bin/tsc", "--noEmit"]);
   run("designspec", ["scripts/designspec/run.mjs"]);
+  run("designspec-stability-tests", ["--test", "scripts/designspec/stability.test.mjs"]);
   run("search-tab-patch", [
     "scripts/patch-react-native-screens-search-tab.cjs",
   ]);

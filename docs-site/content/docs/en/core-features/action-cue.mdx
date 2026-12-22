@@ -3,7 +3,12 @@ title: Action Cue
 description: A non-activating floating pill at the bottom of the screen that displays live receive progress for incoming transfers and morphs into one-click or one-key follow-up actions.
 ---
 
-Action Cue is a lightweight floating capsule in the desktop app (`unic-desktop`). When receiving files, folders, or larger payloads (`>= 256 KiB`) from another device, the pill floats near the bottom center of the screen to show live transfer progress; when a matching item arrives—such as a web link, file, or plugin-matched entry—the pill appears or morphs seamlessly in place into an action capsule so you can press one key or click once to open the link, reveal or open the file, or run an enabled plugin action. Headless / CLI-only deployments do not show Action Cue.
+Action Cue is a lightweight floating pill in the desktop app (`unic-desktop`). It appears near the bottom center of your screen without interrupting the app you are using; headless and CLI-only deployments do not include this UI.
+
+It helps with two everyday moments:
+
+- **Track large transfers**: When receiving files, folders, or larger items (`>= 256 KiB`) from another device, it displays live progress and lets you cancel anytime with `×`.
+- **Open links or files in one step**: When a web link, file, or item matching an [action plugin](./tags-and-actions) arrives, the pill appears (or morphs seamlessly in place) so you can click once or press one key to open the link, reveal or open the file, or run an action.
 
 ![Close-up of the floating Action Cue pill showing the primary action with a Space keycap, a secondary action, and the circular countdown dismiss button](/images/docs/core-features/action-cue-pill.png)
 
@@ -19,8 +24,9 @@ In action mode, the capsule uses a compact single-row layout that **shows only a
 
 - **Non-activating & click-through**: Showing the pill never steals keyboard focus from your active app, and the transparent shadow area around the pill passes mouse input through to underlying windows.
 - **Hover to pause**: Hovering over the pill pauses the countdown and keeps the Cue slot alive until you move the pointer away.
-- **Ephemeral shortcut**: The default trigger shortcut (`Space`) is active **only while an Action Cue slot is visible (never registered during receive progress)** and is released immediately once triggered, dismissed, or expired, so normal typing is unaffected. On Linux Wayland sessions, this temporary global shortcut is not registered so transient pills do not reopen desktop Global Shortcuts portal dialogs; clicking the pill or running `unic-desktop --cue-trigger` remains available.
-- **Pauses during Quick Panel & Floating Stack**: While the Quick Panel is open or a Floating Stack session is active, Action Cue and its temporary shortcut pause automatically and resume once dismissed.
+- **Temporary shortcut**: The default `Space` shortcut is active **only while an Action Cue pill is visible** (never during receive progress) and releases immediately once triggered, dismissed, or expired, so normal typing is unaffected.
+- **Linux Wayland note**: To avoid repeated desktop Global Shortcuts portal prompts, this temporary global shortcut is not registered on Wayland sessions; clicking the pill or running `unic-desktop --cue-trigger` still works.
+- **Pauses during Quick Panel & Floating Stack**: While [Quick Panel](./quick-panel) is open or [Floating Stack](./quick-panel#floating-stack-sequential-paste) is active, Action Cue and its temporary shortcut pause automatically and resume once dismissed.
 
 ![Action Cue floating cleanly at the bottom center of a Windows 11 desktop without stealing focus from the foreground window](/images/docs/core-features/action-cue-desktop.png)
 
@@ -30,7 +36,7 @@ When receiving inbound files, folders, or payloads of **256 KiB or larger** from
 
 - **Minimal transfer metadata only**: Shows the source device name, content category, progress bar, and received/total bytes (or an indeterminate gliding bar when total size is unknown)—never filenames, file paths, or clipboard text.
 - **Discard mid-transfer**: Clicking the `×` button on the right discards the in-flight transfer and cleans up temporary data.
-- **Seamless transition on completion**: Once received, the pill briefly shows a green completion state. If follow-up actions are available (such as "Open file" / "Reveal in folder" or a plugin action), the same capsule **morphs smoothly in place** into the Action Cue with its 5-second countdown ring; otherwise it auto-dismisses after a brief hold.
+- **Seamless transition on completion**: Once received, the pill briefly shows a green completion state. If follow-up actions are available (such as "Open file" / "Reveal in folder" or a plugin action), it **morphs smoothly in place** into an Action Cue with a 5-second countdown; otherwise it auto-dismisses after a brief hold.
 
 ## Built-in Quick Open Actions
 
@@ -51,16 +57,20 @@ To prevent popups every time you copy locally, Action Cue triggers **only for it
 
 ## Plugin Extensions & Local-Copy Gate
 
-Enabled action plugins can also declare lightweight match rules (by MIME type, size, tags, or RE2 regex) in their manifest. `unicd` evaluates matches in memory without waking the plugin until you actually click a button or press the trigger shortcut.
+Beyond built-in Quick Open, enabled [action plugins](./tags-and-actions) from the [Plugin Marketplace](../plugins/marketplace) can declare lightweight match rules (by MIME type, size, tags, or regex) in their manifest. `unicd` matches directly in the background without starting the plugin early, and runs the plugin only when you click a button or press the trigger shortcut.
 
 If you want plugins that declare local-copy support to also trigger Action Cue when copying on the same machine:
 
-- Turn on **Allow local copies to trigger Cue** under **Settings > Quick Panel > Action Cue**; or
+- Turn on **Allow local copies to trigger Cue** under **Settings → Quick Panel → Action Cue**; or
 - Enable `cue_allow_local_copy = true` under `[plugins.instances."<ID>"]` in `config.toml` for a specific plugin instance.
 
 ## Settings & Configuration
 
-Open **Settings > Quick Panel** in the desktop app and scroll to the **Action Cue** and **Quick Open** groups to configure display duration (`3 s`, `5 s`, `8 s`, `10 s`, or `15 s`), ephemeral shortcut (`Space`, `Alt+Space`, or disabled), local-copy behavior, and individual Quick Open toggles.
+Open **Settings → Quick Panel** in Desktop and scroll to **Action Cue** and **Quick Open** to configure every option:
+
+- **Display duration**: Choose `3 s`, `5 s`, `8 s`, `10 s`, or `15 s` (default: `5 s`).
+- **Temporary shortcut**: Choose `Space`, `Alt+Space`, or **Off**.
+- **Local copies & Quick Open**: Control local-copy triggering and toggle individual Quick Open categories.
 
 Corresponding `config.toml` keys (hot-reloaded on save):
 
@@ -80,9 +90,9 @@ reveal_path = false      # existing local absolute path text
 email = false            # email addresses
 ```
 
-See [Configuration](../reference/configuration) for the full reference.
+See [Configuration](../reference/configuration#desktop) for the full reference.
 
 ## Privacy & Ephemeral Process Model
 
-- **Content-free UI and IPC**: Action mode displays action titles and icons only, and receive-progress mode displays source device, content category, and byte progress only—never clipboard text, filenames, file paths, or URLs. Inter-process notifications carry only opaque identifiers.
+- **No sensitive content exposed**: Action mode displays action titles and icons only, and receive-progress mode displays source device, content category, and byte progress only—never clipboard text, filenames, file paths, or URLs. Inter-process notifications carry only internal IDs without any clipboard content.
 - **On-demand window lifecycle**: The Cue window (`unic-desktop --cue`) is launched on demand and exits automatically once triggered, dismissed, or expired so it keeps no idle GUI window around.

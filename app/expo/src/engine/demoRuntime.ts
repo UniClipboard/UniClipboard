@@ -14,6 +14,7 @@ import type {
   AndroidUpdateCheckResult,
   AndroidUpdateDownloadResult,
   DemoIncomingShareSeed,
+  DemoNearbySeed,
   DemoRuntimeSeed,
   DiagnosticArchiveResult,
   DiagnosticLogLevelState,
@@ -135,6 +136,7 @@ interface DemoInternalState {
   actions: ActionInfo[];
   incomingShares: DemoIncomingShareSeed[];
   pairingCode: PairingCode | null;
+  nearbySeed?: DemoNearbySeed;
   cloudStatus: CloudStatusSnapshot;
   cloudUsage: CloudRelayUsageSnapshot | null;
   backgroundSync: BackgroundSyncStatus;
@@ -195,6 +197,12 @@ function buildDemoState(seed?: DemoRuntimeSeed): DemoInternalState {
       : clone(hydrated.incomingShares),
     pairingCode:
       seed?.pairingCode !== undefined ? clone(seed.pairingCode) : clone(hydrated.pairingCode),
+    nearbySeed:
+      seed?.nearby !== undefined
+        ? clone(seed.nearby)
+        : hydrated.nearby !== undefined
+          ? clone(hydrated.nearby)
+          : undefined,
     cloudStatus: seed?.cloudStatus ? clone(seed.cloudStatus) : clone(hydrated.cloudStatus),
     cloudUsage:
       seed?.cloudUsage !== undefined
@@ -1347,9 +1355,27 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
 
     nearby: async (req) => {
       if (req.action === "open") {
+        const seed = state.nearbySeed;
+        const status = seed?.status ?? "ready";
+        const defaultLabel =
+          status === "denied" || status === "failed" || status === "expired"
+            ? ""
+            : nearby
+              ? String(1000 + Math.floor(Math.random() * 9000))
+              : "9263";
+        const label = seed?.label !== undefined ? seed.label : defaultLabel;
+        const peers =
+          seed?.peers !== undefined
+            ? clone(seed.peers)
+            : status === "ready"
+              ? [...DEMO_NEARBY_PEERS]
+              : [];
         nearby = {
-          window: nextId("nearby"), label: nearby ? String(1000 + Math.floor(Math.random() * 9000)) : "9263",
-          expires_at_ms: Date.now() + 120_000, status: "ready", peers: [...DEMO_NEARBY_PEERS],
+          window: nextId("nearby"),
+          label,
+          expires_at_ms: Date.now() + 120_000,
+          status,
+          peers,
         };
       } else if (!nearby || nearby.window !== req.window) {
         throw new EngineError({ code: "conflict", message: "Window changed" });

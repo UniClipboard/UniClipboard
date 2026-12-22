@@ -1,71 +1,65 @@
 ---
 title: Troubleshooting
-description: Causes and fixes for common errors.
+description: Causes and fixes for common sync, connection, image, file, and CLI errors.
 ---
 
-If Unic fails to start or sync, follow [Export diagnostic logs](./export-diagnostic-logs) to collect a ZIP from each involved device. For CLI status and configuration checks, see [Diagnostics and Logs](../reference/diagnostics).
-
-## Command reports migration_required (exit code 6)
-
-The current data directory has not completed initialization.
-
-- Interactive one-step setup (detects v1 data and offers import or fresh start): run `unic init`.
-- Import v1 history directly: run `unic migrate`.
-- Non-interactive fresh start skipping detected v1 data: run `unic init --fresh` (to abandon a partially imported pending migration, run `unic init --fresh --discard-pending`).
-
-Dry runs (`--dry-run`), partial completions, or failures do not unlock the directory; see [v1 Migration](../migration/v1-to-v2#results-and-retries).
-
-## Configuration changes did not take effect
-
-1. Run `unic config` and check for an `ERROR` at the top. When an error is present, the entire update is ignored and the previous valid configuration remains active.
-2. Common causes: unknown keys, typos, `storage.inbox` not being an absolute path, or values out of range.
-3. `restart unicd to apply` in the output lists keys that require a restart, such as `storage.inbox`, plugin lists, and plugin settings.
+If Unic fails to start or stops syncing, follow [Export diagnostic logs](./export-diagnostic-logs) to save a ZIP from each involved device. For CLI status checks, see [Diagnostics and Logs](../reference/diagnostics).
 
 ## Content is not syncing to other devices
 
-- Confirm both devices appear in `unic status` and are connected.
-- Check `sync.enabled`, `sync.automatic`, and `sync.files`.
+Start with these three checks in the desktop or mobile app:
+
+1. **Check device connection**: Open **Devices** on Desktop or Mobile and confirm both devices are paired and online.
+2. **Check sync switches**: Open **Settings → Sync** on Desktop (or **Settings → Clipboard sync** on Mobile) and confirm sync, automatic sync, and file sync are turned on.
+3. **Check file size and content type**:
+   - Cross-network automatic sync supports up to **100 MiB** per batch by default (check **Settings → Sync → Cross-network file limit** on Desktop or **Settings → Storage → Cross-network file limit** on Mobile).
+   - For larger files, choose **Send to** in history for a paired device on the same LAN, and make sure both sides allow LAN Direct.
+   - Folders do not auto-sync by default—send them manually.
+   - If you just received the same text, Unic may skip auto-sending it back; use **Send to** from history instead. See [Clipboard Sync](../core-features/sync).
+
+**CLI checks**:
+
+- Run `unic status` to confirm both devices appear and are connected.
+- Check `sync.enabled`, `sync.automatic`, `sync.files`, and `sync.cross_network_file_max_bytes` in [Configuration File](../reference/configuration#sync).
 - Check the built-in sync type switches under `[plugins.instances."builtin.tailcat".sync]`.
-- For automatic file sending, check `sync.cross_network_file_max_bytes` on the sender. For cross-network transfers, also check the receiver’s limit. On mobile, find it under **Settings → Storage → Cross-network file limit**. The default is 100 MiB per batch.
-- To send a larger batch, select a paired device on the same LAN. Check that both devices support LAN Direct and can reach each other. See [Clipboard Sync](../core-features/sync). Both peers must grant LAN Direct access. Enabling the feature alone grants no permission.
-- Folders are not auto-synced by default; send them manually.
-- If you just received the same text, Unic may skip automatic sending. Use **Send to** from history.
-- If using plugins, check whether any has `on_error = "block_sync"`.
+- If you use plugins, check whether any sets `on_error = "block_sync"`.
 
-## An image appears twice or does not sync when copied again
+## A new device never appears
 
-Another app may remove or preserve the marker Unic adds to the clipboard. If the marker is lost, Unic may send the image again and create a duplicate history entry. If the marker stays, Unic may skip a deliberate copy of the same image when it cannot tell that you initiated it.
-
-To resend the image, select the original in history, choose **Send to** and select the destination device. See [Clipboard Sync](../core-features/sync).
-
-## An original image does not arrive or preview
-
-- If the send details ask you to update the receiving device, update Unic on that device and send the original again from history.
-- A TIFF or JPEG clipboard image can be up to 128 MiB before transport compression. An offline transfer also has to fit the relay limit.
-- If the image arrives but the preview is unavailable, export the original from its history entry.
-- If a received image appears in history but you cannot paste it on Windows, export the original from history. Unic keeps the previous clipboard contents if it cannot decode the image or if conversion exceeds a limit. Each side must be at most 8,192 pixels, the image must contain at most 20 million pixels, and the resulting PNG must fit within 64 MiB.
+- **Check pending approvals**: Devices added with a pairing code only appear after both sides approve. On Desktop, open **Devices → Pending requests**, verify the fingerprint, and confirm.
+- **Using nearby discovery**: Open **Add device** on both devices and allow local network access. See [Devices & Pairing](../core-features/devices).
+- **Using a 6-digit code**: Only 6-digit codes require network access to the pairing code service (`rendezvous_url`).
+- **Approve via CLI**: Run `unic device list` to see pending requests, then run `unic device approve`.
 
 ## Slow LAN sync, stuck on DERP relay, or offline with Clash / VPN enabled
 
-The following UDP and DERP checks apply to the Tailcat P2P path. LAN Direct keeps clipboard and file data on the LAN.
+The steps below apply to Tailcat P2P connections. **LAN Direct** already keeps clipboard and file traffic strictly on your local network.
 
-Peer-to-peer sync uses DERP (`*.ipn.dev`) for the initial bootstrap handshake and then upgrades to a direct LAN UDP path. When TUN-mode proxies such as Clash or Mihomo are enabled, two issues commonly occur:
+**Simplest fix**: Add **Unic** to the **per-app bypass / split-tunnel exclude list** in Clash, Mihomo, or v2rayNG. Also turn on **Bypass Private Network / Bypass LAN** so `192.168.0.0/16`, `10.0.0.0/8`, and `172.16.0.0/12` stay direct.
 
-- **Devices appear offline when the proxy node fails**: if `*.ipn.dev` or `*.tailscale.com` (DERP map and bootstrap handshake) falls through to a catch-all proxy rule (`MATCH`) on a broken node, or is hijacked by Fake-IP, even the initial bootstrap handshake fails.
-- **Stuck on DERP relay with ~20–150 KB/s throughput**: if direct LAN UDP cannot be established, traffic is relayed through a distant DERP server, causing high RTT (300–500 ms), TCP-over-TCP congestion, and slow or timed-out large file transfers.
+<Callout type="info">
+Android only allows the active VPN app itself to bypass the tunnel, so Unic cannot exclude itself automatically—you must add Unic to the VPN app's bypass list.
+</Callout>
 
-Recommended setup:
+**Why does a VPN cause slowness or offline status?**
 
-1. **Exclude Unic on Android VPN (recommended)**: Android only allows the active VPN app itself to call `VpnService.protect()`, so Unic cannot bypass a third-party TUN VPN from inside the app. Add **Unic** to the per-app bypass / split-tunnel exclude list in Clash, Mihomo, or v2rayNG, and make sure UDP is not blocked.
-2. **Enable Bypass Private Network / exclude private LAN routes**: in Clash or similar Android VPN/proxy apps, enable **Bypass Private Network / Bypass LAN** (excluding RFC 1918 private LAN routes `192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`), and ensure desktop VPN/TUN routes also exclude those ranges so peers can exchange direct LAN UDP packets.
-3. **Direct-route DERP and relay domains**: prepend the following rules in Clash so bootstrap and relay connections do not traverse slow or broken proxy nodes:
+- **Shows offline**: Initial connection handshakes need `*.ipn.dev` and `*.tailscale.com`. If they hit a broken proxy node or get hijacked by Fake-IP, devices cannot connect at all.
+- **Stuck at tens of KB/s**: If direct LAN UDP is blocked by the VPN, traffic falls back to distant DERP relays with high latency and slow file transfers.
+
+**Advanced setup (Clash / Mihomo rule configs)**:
+
+1. **Exclude private LAN ranges on desktop and mobile**: Make sure TUN mode bypasses `192.168.0.0/16`, `10.0.0.0/8`, and `172.16.0.0/12` so LAN UDP packets reach peers directly.
+2. **Direct-route bootstrap and relay domains**: Add these rules at the top of your Clash rules:
+
    ```yaml
    rules:
      - DOMAIN-SUFFIX,ipn.dev,DIRECT
      - DOMAIN-SUFFIX,tailscale.com,DIRECT
      - DOMAIN,relay.uniclipboard.app,DIRECT
    ```
-4. **Add `fake-ip-filter` when Fake-IP is enabled**: if Clash uses `enhanced-mode: fake-ip`, exclude the same domains so they do not resolve to `198.18.x.x` fake IPs:
+
+3. **Add `fake-ip-filter` when Fake-IP is enabled**: If you use `enhanced-mode: fake-ip`, exclude the same domains so they do not resolve to `198.18.x.x` fake IPs:
+
    ```yaml
    dns:
      fake-ip-filter:
@@ -73,41 +67,73 @@ Recommended setup:
        - '+.tailscale.com'
        - 'relay.uniclipboard.app'
    ```
-   If the client uses a regional official Relay, add that hostname to the direct rules and to `fake-ip-filter` when enabled. Leave `sync.relay.url` empty for automatic official Relay selection.
-5. **Verify local delivery**: enable local audit in **Settings → Diagnostics & Privacy**, then resend a file within the cross-network limit. In the desktop [Audit Log](../core-features/audit-log), check that the peer confirmed receipt and that the route is **LAN Direct** or **P2P · UDP direct**.
+
+   If your device uses a regional official [Hybrid Relay](../core-features/hybrid-relay), add that hostname to both lists as well, and leave `sync.relay.url` empty for automatic selection.
+4. **Verify direct delivery**: Turn on **Local audit and performance statistics** in **Settings → Diagnostics & Privacy**, resend a small file, and check in the desktop [Audit Log](../core-features/audit-log) that the route is **LAN Direct** or **P2P · UDP direct**.
 
 ## Cannot establish LAN direct connection on macOS 15+ (Local Network privacy)
 
-macOS 15 (Sequoia) and later strictly enforce Local Network privacy for `.app` bundles and their child processes (`unicd`). If permission is not granted, the kernel silently drops LAN UDP packets, forcing sync onto a DERP relay (typically >300 ms RTT) even on the same Wi-Fi network with VPN disabled.
+macOS 15 (Sequoia) and later strictly enforce Local Network privacy for apps and their background services. Without permission, macOS silently drops LAN UDP packets, forcing traffic onto a distant DERP relay even on the same Wi-Fi with no VPN.
 
 To fix this:
 
 1. Open **System Settings → Privacy & Security → Local Network** and make sure **Unic** / **UniClipboard** is enabled.
-2. If you upgraded from v1 or an earlier build, macOS may keep multiple **Unic** / **UniClipboard** entries for older executable paths—enable **all** of them.
-3. Open the Unic main window once so macOS associates Local Network access with the current app bundle. Enable local audit in **Settings → Diagnostics & Privacy**, then resend an item within the cross-network limit and check for a confirmed receipt on **LAN Direct** or **P2P · UDP direct** in the desktop [Audit Log](../core-features/audit-log).
+2. If you upgraded from v1 or an earlier build, macOS may list multiple **Unic** / **UniClipboard** entries—enable **all** of them.
+3. Open the Unic main window once so macOS associates permission with the current app bundle. Then enable **Local audit and performance statistics** in **Settings → Diagnostics & Privacy**, resend an item, and confirm **LAN Direct** or **P2P · UDP direct** in the desktop [Audit Log](../core-features/audit-log).
 
-## A new device never appears
+## An image appears twice or does not sync when copied again
 
-Devices added via pairing code must be approved locally before joining. Run `unic device list` to view pending requests and `unic device approve` to approve them. Only six-digit codes require the pairing code service (`rendezvous_url`). For [nearby discovery](../core-features/devices), open Add Device on both devices and allow local network access.
+Another app editing the clipboard may strip or preserve Unic's write marker:
+
+- **Marker removed**: Unic may treat the write as a fresh copy, creating a duplicate and sending it again.
+- **Marker kept**: If you deliberately copy the same image again, Unic may skip auto-sending when it cannot tell you initiated the copy.
+
+To resend an image manually, select it in history, choose **Send to**, and pick the target device. See [Clipboard Sync](../core-features/sync).
+
+## An original image does not arrive or preview
+
+- If send details ask you to update the receiving device, update Unic there first and resend the image from history.
+- Clipboard TIFF or JPEG images can be up to 128 MiB before transport compression; offline sends also need to fit within the [Hybrid Relay](../core-features/hybrid-relay) size limit.
+- If an image arrives but cannot be previewed, export the original directly from its history entry.
+- On Windows, if a received image appears in history but cannot be pasted, export the original from history. Windows paste conversion limits images to 8,192 pixels per side, 20 million total pixels, and a 64 MiB converted PNG.
 
 ## Received files are rejected
 
-For cross-network reception, check `sync.cross_network_file_max_bytes` on the receiving device. For LAN Direct, confirm that both devices approved the connection and that the receiver allows incoming files. Check free space on the receiver. On Desktop and CLI, verify write access to the system Downloads directory or your configured `storage.inbox`. Files already saved there remain under your control. Mobile keeps received files in its private inbox.
-
-If app-managed data reaches the storage budget, check `storage.max_bytes` and your history cleanup settings.
+- **Cross-network transfer rejected**: Check `sync.cross_network_file_max_bytes` on the receiving device in [Configuration File](../reference/configuration#sync).
+- **LAN Direct transfer rejected**: Confirm both devices approved LAN Direct and the receiver allows file sync.
+- **Disk space and permissions**: Check free space on the receiver. Desktop and CLI write to your system Downloads folder (or custom `storage.inbox`)—make sure it is writable. Mobile uses its private app inbox.
+- **Storage budget reached**: Check `storage.max_bytes` in [Configuration File](../reference/configuration#storage) and your auto-cleanup settings.
 
 ## Files in history cannot be opened
 
-Files copied from disk are recorded by path only. If the original file is moved or deleted, the history entry can no longer be read.
-
-## Cannot connect to the service when using UNIC_HOME
-
-Unix socket paths that are too long (around 104 bytes on macOS) cause connection failures. Shorten `UNIC_HOME` or set `UNIC_SOCK` to a shorter path; see [Environment Variables](../reference/environment).
+Files copied from disk are recorded by path only. If the original file is moved or deleted later, the history entry can no longer open it.
 
 ## Search reports unavailable
 
-When part of the history has not been indexed yet, text and extension search report unavailable rather than returning incomplete results. Browsing by type, tag, or time still works. See [Search Syntax](../reference/search-syntax#limits).
+When part of your history has not finished indexing yet, text and extension search report unavailable rather than showing incomplete matches. Browsing by type, tag, or time still works—see [Search Syntax](../reference/search-syntax#limits).
 
-## Migration reports partial
+## CLI, Configuration, and Migration Issues
 
-Some items were already missing or corrupted in v1, or v1 cleaned up files while still running. Quit v1 and rerun the same command; already imported items will not be duplicated.
+### Command reports `migration_required` (exit code 6)
+
+The current CLI data directory has not been initialized yet:
+
+- **Interactive one-step setup** (checks for v1 data and offers import or fresh start): run `unic init`.
+- **Import v1 history directly**: run `unic migrate`.
+- **Scripted fresh start skipping v1 data**: run `unic init --fresh` (to abandon a partially imported pending state, run `unic init --fresh --discard-pending`).
+
+Dry runs (`--dry-run`), partial runs, or failures do not unlock the directory—see [v1 Migration: Results and Retries](../migration/v1-to-v2#results-and-retries).
+
+### Configuration changes did not take effect
+
+1. Run `unic config` and look for an `ERROR` notice at the top. If there is an error, the whole edit is ignored and the previous valid config stays active.
+2. Common mistakes: typos in key names, `storage.inbox` not being an absolute path, or out-of-range values. See [Configuration File](../reference/configuration).
+3. Keys listed under `restart unicd to apply` (such as `storage.inbox`, plugin lists, and plugin settings) require restarting `unicd`.
+
+### Cannot connect to the service when using `UNIC_HOME`
+
+Unix socket paths that are too long (around 104 bytes on macOS) fail to connect. Shorten `UNIC_HOME` or point `UNIC_SOCK` to a shorter path—see [Environment Variables](../reference/environment).
+
+### Migration reports `partial`
+
+Some items were already missing or corrupted in v1, or v1 cleaned up files while still running. Quit v1 completely and rerun the same command—already imported items will not be duplicated. See [v1 Migration: Results and Retries](../migration/v1-to-v2#results-and-retries).

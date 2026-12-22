@@ -3,21 +3,31 @@ title: 无头部署
 description: 在服务器或无桌面环境中常驻运行 unicd。
 ---
 
-`unic` 按需启动的临时服务只在命令运行期间存在，命令之间不会接收任何内容。要让一台机器持续在线收发，请常驻运行 `unicd`。
+`unic` 按需启动的临时服务只在命令执行期间存活，命令结束后不会继续接收内容。要让服务器或无桌面主机保持在线收发，请常驻运行 `unicd`。
 
 ## 运行 unicd
 
+最简单的方式是先初始化默认配置档，再启动后台常驻服务：
+
 ```sh
+unic init
+unic daemon start
+```
+
+如需在独立目录中运行隔离实例，可通过 [`UNIC_HOME`](../reference/environment) 指定数据目录并前台运行：
+
+```sh
+UNIC_HOME=/absolute/private/state unic init
 UNIC_HOME=/absolute/private/state unicd
 ```
 
-- 一个数据目录只能有一个服务、一个设备身份和一个历史库。
-- 自己启动的 `unicd` 不会被任何 `unic` 命令停止；`unic` 会直接复用它。
-- `unicd` 不加载任何图形界面库，默认以无头方式启动。
-- 无头环境没有系统剪贴板适配器：`history use`、`history action --apply`、`dev copy`、`dev paste` 不可用；但内容接收不受影响，收到的内容可通过 `unic history` 和 `unic recv list` 读取。
+- 每个数据目录对应一个服务、一个设备身份与一份历史数据库。
+- 常驻运行的 `unicd` 不会被任何 `unic` 命令停止，所有 CLI 命令都会直接复用它。
+- `unicd` 不加载任何图形界面库，默认以无头模式运行。
+- 无头主机没有系统剪贴板适配器，`history use`、`history action --apply`、`dev copy`、`dev paste` 不可用。内容接收不受影响，可通过 `unic history` 或 `unic recv list` 读取。
 
 <Callout type="warn">
-使用前必须先对该数据目录完成[首次初始化](./installation#首次初始化)，例如 `UNIC_HOME=/absolute/private/state unic init`（或脚本中使用 `unic init --json` / `unic migrate --initialize-empty --json`）。
+每个新数据目录在首次使用前都必须完成[首次初始化](./installation#首次初始化)。在自动化脚本中可使用 `unic init --json` 或 `unic migrate --initialize-empty --json`。
 </Callout>
 
 ## 登录时自动启动
@@ -28,19 +38,62 @@ unic service status --json
 unic service disable
 ```
 
-先用 `unic init` 初始化要使用的配置。命名 profile 可用 `unic --profile NAME service enable` 注册，查询和移除时也要选同一个 profile。移动安装目录后，重新执行 `enable` 更新注册路径。
+- 注册前请先运行 `unic init` 完成初始化。使用命名配置档时，注册、查询与停用都需要带上相同的 `--profile NAME`。
+- 如果移动了 `unic` / `unicd` 的安装目录，请重新执行 `unic service enable` 更新路径。
+- `enable` 只注册下次登录时自动启动，不会立即拉起服务；如需马上开始同步，请运行 `unic daemon start`。
+- `disable` 只移除 Unic 为当前配置档创建的登录启动项，不会停止正在运行的服务，也不会删除数据。
+- 全程无需管理员权限：macOS 使用用户级 LaunchAgent，Linux 使用 systemd 用户服务，Windows 使用用户登录任务。
 
-`enable` 只注册后续登录的自启动，不会立即启动服务。如需在当前会话开始同步，运行 `unic daemon start`（使用同一个 profile）。`disable` 只移除由 Unic 为该 profile 创建的登录启动项，不会停止正在运行的服务，也不会删除数据。
+<Callout type="info">
+在无头 Linux 服务器上，默认情况下退出 SSH 会话会停止当前用户的 systemd 服务。如需服务在开机后自动运行并在退出 SSH 后保持存活，请启用用户 linger：
 
-不需要管理员权限：macOS 使用用户级 LaunchAgent，Linux 使用 systemd 用户服务，Windows 使用用户登录任务。Linux 何时启动由 systemd 用户管理器决定。
+```sh
+loginctl enable-linger "$USER"
+```
+</Callout>
 
 ## 用服务管理器托管
 
-如果需要自定义重启策略等，可以继续使用手动配置的 systemd 用户服务。**同一个 profile 只保留一个登录启动项**：保留现有单元，就不要再运行 `unic service enable`；要切换到 Unic 管理的方式，先确认旧单元指向同一个数据目录，再停用旧单元。
+如果你需要自定义重启策略或环境变量，也可以继续使用手动编写的 systemd 用户单元。**同一个配置档只保留一个登录启动项**：保留自定义单元就不要运行 `unic service enable`。
 
-如果旧单元按下方示例命名为 `unicd.service`，可运行 `systemctl --user disable --now unicd.service`。这会停止当前由旧单元托管的服务，同步会暂时中断，但不会删除数据或单元文件。然后为同一个 profile 运行 `unic service enable`，用 `unic service status --json` 核对注册状态；需要立即恢复同步就运行 `unic daemon start`。如果单元用了别的名字，请替换成实际名称。
+### 从手动 `unicd.service` 切换到 `unic service enable`
 
-手动托管示例（路径按实际安装调整）：
+<Steps>
+<Step>
+
+确认旧单元指向同一个数据目录，然后停用并停止它（如单元名称不同，请替换为实际名称）：
+
+```sh
+systemctl --user disable --now unicd.service
+```
+
+这会暂时中断同步，但不会删除任何历史数据或旧单元文件。
+
+</Step>
+<Step>
+
+为同一配置档注册自启动，并核对状态：
+
+```sh
+unic service enable
+unic service status --json
+```
+
+</Step>
+<Step>
+
+立即启动后台服务恢复同步：
+
+```sh
+unic daemon start
+```
+
+</Step>
+</Steps>
+
+### 手动 systemd 单元示例
+
+按实际安装路径调整 `UNIC_HOME` 与 `ExecStart`：
 
 ```ini
 # ~/.config/systemd/user/unicd.service
@@ -61,20 +114,22 @@ systemctl --user daemon-reload
 systemctl --user enable --now unicd
 ```
 
-在同一用户下执行 `unic` 时，务必使用相同的 `UNIC_HOME`（或 `UNIC_SOCK`），才能连接到这个服务。
+同一用户下执行 `unic` 时，请使用相同的 [`UNIC_HOME`](../reference/environment)（或 [`UNIC_SOCK`](../reference/environment)），才能连接到该服务。
 
 ## 配对与发送
 
+配对机制和指纹核验说明见[设备与配对](../core-features/devices)：
+
 ```sh
 export UNIC_HOME=/absolute/private/state
-unic pair                             # 交互式出码、扫码与原地指纹审批（非交互可用 unic device add）
-unic device approve                   # 交互式审批待处理请求（脚本可用 unic device approve <id> '<指纹>'）
+unic pair                             # 交互式出码、扫码与原地指纹审批
+unic device approve                   # 交互式审批待处理请求
 echo hello | unic send --to all --json
 ```
 
 ## 多个本地节点
 
-用不同的 `UNIC_HOME` 可以在同一台机器上运行相互独立的节点，便于测试：
+为每个实例指定不同的 [`UNIC_HOME`](../reference/environment)，即可在同一台机器上运行多个独立节点进行测试：
 
 ```sh
 UNIC_HOME=/tmp/unicA unicd &
@@ -83,25 +138,28 @@ UNIC_HOME=/tmp/unicB unicd &
 
 ## 与桌面版共存
 
-同一 profile 已有独立运行的 `unicd` 时，桌面版会连接到它。若启用了 CLI 登录自启动，但桌面版先启动，它会启动一个独立服务。这两种情况下，退出桌面版都不会停止该服务。若正在运行的是 `unic` 启动的临时服务，等命令结束后再启动桌面版。
+- 如果所选配置档已有独立运行的 `unicd`，桌面版会直接连接复用它。
+- 如果已启用 CLI 登录自启动但桌面版先启动，桌面版会拉起一个独立服务。
+- 以上两种情况下，退出桌面版都不会停止该后台服务。
+- 如果此时正好有 `unic` 临时启动的服务在运行，请等该命令结束后再启动桌面版。
 
 ## 配置与日志
 
-- 配置文件位于数据目录的 `config.toml`，保存即生效；个别项需重启 `unicd`，`unic config` 会列出。参见[配置参考](../reference/configuration)。
-- 远程日志、指标与事件默认开启，可在 `config.toml` 中关闭：
+- 配置文件位于数据目录中的 `config.toml`，多数设置保存即生效；需要重启的键会由 `unic config` 列出，见[配置参考](../reference/configuration)。
+- 如需关闭远程日志、指标与产品事件上传，可在 `config.toml` 中设置：
 
 ```toml
 [telemetry]
 enabled = false
 ```
 
-- 导出本地日志无需服务运行：`unic dev logs export --output ./unic-logs.zip`。参见[诊断](../reference/diagnostics)。
+- 导出本地日志无需服务运行：`unic dev logs export --output ./unic-logs.zip`，详见[诊断与日志](../reference/diagnostics)。
 
 ## 外部剪贴板接口
 
-常驻 `unicd` 可以为本机程序提供 HTTP 剪贴板操作和 SSE 变更通知。监听默认关闭。参见[外部剪贴板接口指南](./external-clipboard-api)，了解如何在无头主机上启用监听、读取收到的内容并提交新内容。
+常驻 `unicd` 可以为本机脚本、编辑器或自动化工具提供 HTTP 剪贴板读写与 SSE 变更订阅。监听默认关闭，启用与调用方法见[外部剪贴板接口](./external-clipboard-api)。
 
 ## 已知限制
 
-- 退出登录会话后服务是否继续运行取决于服务管理器。
-- 进程级验收仅在主机平台运行；macOS、Windows、Linux 的原生剪贴板验收另行进行。
+- 退出登录会话后服务能否继续运行取决于系统服务管理器（Linux 上建议开启 `loginctl enable-linger "$USER"`）。
+- 无头环境缺少桌面剪贴板适配器，因此 `history use`、`history action --apply`、`dev copy` 与 `dev paste` 不可用。

@@ -159,8 +159,8 @@ Rules:
 ### L-030: Keep pressed Desktop controls mounted during content refreshes
 - **Rule**: When a Desktop control receives pointer input, keep its element identity stable across metadata refreshes and update its content in place until the pointer sequence completes.
 - **Why**: Replacing a pressed element can discard the pending release event and lose a click or double-click.
-- **Evidence**: `7fbafbbb8` (2026-12-18, `Review-Source: verifier`) — a Quick Panel result was replaced after metadata changed while pressed, so the second release never reached the button.
-- **Seen**: 1× (2026-12-18)
+- **Evidence**: `7fbafbbb8` (2026-12-18, `Review-Source: verifier`) — a Quick Panel result was replaced after metadata changed while pressed, so the second release never reached the button; `53456d8780` (2026-12-21, PR #3425) — a search-count refresh rebuilt a pressed library section before pointer release and lost the sidebar click.
+- **Seen**: 2× (2026-12-18, 2026-12-21)
 
 ### L-031: Exercise CLI parser replacements through launchers and option edges
 - **Rule**: When replacing a CLI parser or completion tree, replay each shipped launcher name, short and long option forms, and the established error precedence for positional and missing-value inputs.

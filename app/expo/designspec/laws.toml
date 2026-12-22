@@ -68,3 +68,31 @@ developer_pages = [
   "src/screens/settings/ios/DeveloperPage.tsx",
   "src/screens/settings/android/DeveloperSection.tsx"
 ]
+
+[state_stability]
+enabled = true
+# Maximum allowed vertical shift (px) for static anchor bands across mutually-exclusive
+# states of the same screen or modal sheet (catches wrap-content jumps & layout reorder).
+max_region_shift_px = 1
+# Maximum allowed vertical edge drift (px) for dynamic section headers, status capsules,
+# and first dynamic card top edges across sibling states.
+max_anchor_edge_shift_px = 1
+# Maximum allowed height delta (px) across single-row status/empty cards.
+max_single_row_height_delta_px = 1
+# RGB L1 channel delta threshold separating card/capsule surfaces from sheet backdrop.
+surface_rgb_threshold = 12
+# Dynamic multi-state Android bottom sheets must pin height (fullScreen or fixedHeightRatio)
+# so lower content transitions never shift the sheet top edge or upper primary actions.
+require_fixed_height_for_dynamic_sheets = true
+fixed_height_sheet_files = [
+  "src/screens/pairing/PairingNearbySheet.tsx",
+  "src/components/ReceiveResultsSheet.tsx",
+  "src/screens/SendSheet.tsx"
+]
+# Dynamic LAN nearby section headers must pin header & status/identity capsule height
+# across probing/scanning/ready/unavailable/denied/expired states.
+require_fixed_nearby_header = true
+nearby_header_files = [
+  "src/screens/ios/devices/PairingSheets.tsx",
+  "src/screens/pairing/NearbyPairingSection.tsx"
+]

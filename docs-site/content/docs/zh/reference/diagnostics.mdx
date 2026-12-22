@@ -3,22 +3,33 @@ title: 诊断与日志
 description: 查看服务状态、本机日志、临时调高日志等级、导出日志以及遥测设置。
 ---
 
+<Callout type="info">
+只需导出日志发给开发者排查问题？普通桌面端和手机端用户无需使用命令行，请直接查看[导出诊断日志（图文教程）](../help/export-diagnostic-logs)。
+</Callout>
+
 ## 服务状态
 
 ```bash
 unic status        # 本机设备名与 ID、已连接设备、待处理请求
 unic config        # 当前配置、配置错误、需要重启的键
+unic doctor        # 对配置档与后台服务执行只读体检
 ```
 
 ## 本机日志
 
-- 位置：`$UNIC_HOME/logs/`（目录权限 0700，文件 0600）。
-- 格式：JSON Lines，每段最多 4 MiB，合计最多 20 MiB，保留 7 天。
-- 日志不包含剪贴板正文、设备地址、配对票据等秘密。
+- **位置**：[`$UNIC_HOME`](./environment)`/logs/`（目录权限 `0700`，文件权限 `0600`）。
+- **格式**：JSON Lines（`segment-*.jsonl`），单段上限 4 MiB，总计上限 20 MiB，保留 7 天。
+- **隐私**：日志绝不包含剪贴板正文、设备地址、配对票据或其他秘密。
 
-桌面端仅在本机日志中记录 `desktop.clipboard_capture` 事件。复制后没有出现历史记录时，可搜索此事件。`stalled` 表示当前采集阶段至少 5 秒没有进展。`active` 表示采集循环仍在运行，无法据此确认内容已写入历史记录。
+如果复制后没有生成历史记录，可以在桌面端本机日志中搜索 `desktop.clipboard_capture` 事件：
 
-默认等级由 `logging.level` 决定（默认 `info`），见[配置文件](./configuration#logging-与-telemetry)。
+```bash
+grep "desktop.clipboard_capture" "$UNIC_HOME"/logs/segment-*.jsonl
+```
+
+该事件只留在本地日志中。结果里的 `stalled` 表示当前采集阶段至少 5 秒没有进展；`active` 仅表示采集循环仍在运行，不能单独证明内容已写入历史。
+
+默认日志等级由 `logging.level` 控制（默认 `info`），详见[配置文件](./configuration#logging-与-telemetry)。
 
 ### 临时调整日志等级
 
@@ -29,52 +40,65 @@ unic dev logs level debug --target remote    # 临时调整远程上传等级
 unic dev logs level reset                    # 恢复为配置值
 ```
 
-`--for` 取 1 秒到 1 小时的整秒数，默认 15 分钟；命令在此期间保持运行，到期或退出后自动恢复。本机与远程等级相互独立。
+`--for` 支持 1 秒到 1 小时的整秒时长（默认 15 分钟）。命令在窗口期间保持运行，到期或退出后自动恢复；本机与远程等级相互独立。
 
 ### 导出日志
 
-电脑端和手机端的具体操作见[导出诊断日志](../help/export-diagnostic-logs)。
+桌面端和移动端图文步骤见[导出诊断日志](../help/export-diagnostic-logs)。命令行导出无需后台服务运行：
 
 ```bash
 unic dev logs export                       # 在当前目录生成 unic-diagnostics-<时间>.zip
 unic dev logs export --output ./logs.zip
 ```
 
-ZIP 包含保留的日志段和 SHA-256 校验清单。如果有经过脱敏的服务卡顿快照，ZIP 也会包含这些快照。如果后台服务响应，清单还可能包含运行状态和诊断摘要。请将 ZIP 保存到日志目录外。
+导出的 ZIP 包含保留的日志段、SHA-256 校验清单以及脱敏后的服务卡顿快照（如有）。若后台服务在线，清单还会附带运行状态与诊断摘要。请将输出文件放在日志目录外。
 
 ## 本地审计日志
 
-本地审计和性能采样默认关闭。诊断日志和遥测单独配置。请在事件发生前[开启采集](../core-features/audit-log)。
+本地审计和性能采样默认关闭，与诊断日志和遥测各自独立。请在复现前[开启采集](../core-features/audit-log)：
 
-本地审计日志与上方的本机诊断日志相互独立：
-
-- 使用诊断日志（`$UNIC_HOME/logs/`）排查和反馈问题。使用 **审计日志** 查看已记录的剪贴板生命周期事件、系统事件和信任事件。
-- **存储独立**：审计日志以分段 SQLite 存在本机数据目录，默认保留 30 天（可设为 7 / 30 / 90 天）、上限 512 MiB，**不会**被 `unic dev logs export` 打包，也**不会**随遥测上传。
-- **查看与导出**：在桌面端左侧导航栏打开 **审计日志**，可查看复制追踪和历史性能统计。JSONL / CSV 只导出复制追踪。两类数据共享保留期和存储上限；清空本地审计会删除两类数据。详情见[本地审计日志指南](../core-features/audit-log)。
+- **用途不同**：诊断日志（`$UNIC_HOME/logs/`）用于排查和反馈故障；**审计日志**用于查看剪贴板复制追踪、系统事件和信任事件。
+- **存储独立**：保存在本机数据目录的分段 SQLite 数据库中，默认保留 30 天（可选 7 / 30 / 90 天）、上限 512 MiB，**不会**被 `unic dev logs export` 打包，也**不会**随遥测上传。
+- **查看与导出**：在桌面端左侧栏打开 **审计日志** 查看记录；JSONL / CSV 仅导出复制追踪。清空本地审计会同时清除追踪与性能统计，详见[本地审计日志指南](../core-features/audit-log)。
 
 ## 遥测
 
-客户端遥测默认开启，包括远程日志（`warn` 及以上）、指标、产品事件与 1% 采样的链路追踪。产品分析使用独立的随机标识，不附加到日志或指标上。F-Droid 构建关闭遥测上传，并保留本地诊断日志导出。
+客户端遥测默认开启，涵盖远程日志（`warn` 及以上）、指标、产品事件与 1% 采样链路追踪（数据边界见[隐私与安全](../core-features/privacy-and-security)）。产品分析使用独立随机 ID，不关联到日志或指标。F-Droid 构建默认关闭遥测上传并保留本地诊断导出。
+
+桌面端可在 **设置 → 诊断与隐私** 中开关，命令行也可直接调整（修改立即生效）：
 
 ```bash
-unic dev diagnostics telemetry      # 查看各信号的当前状态
+unic dev diagnostics telemetry            # 查看各信号的实际状态
 unic config set telemetry.enabled false   # 关闭所有上传
 ```
 
-也可以单独关闭某一类信号，例如 `telemetry.analytics.enabled = false`。开关修改后立即生效。
+也可以单独关闭某类信号，例如 `telemetry.analytics.enabled = false`。
 
-默认发行版的遥测端点不接收中转质量指标。要在本机采集这些指标，请开启 `telemetry.enabled` 和 `telemetry.metrics.enabled`。将 `telemetry.endpoint` 设为使用回环 IP 地址的 HTTPS 根地址，例如 `https://127.0.0.1:4318`。修改端点后，重启服务。该端点也会接收其他已开启的遥测信号。
+### 开发者进阶：本机采集指标
+
+默认发行版遥测端点不接收中转质量指标。如需在本机 OTLP 收集器中采集，请在 `config.toml` 中开启指标并指向回环 IP 的 HTTPS 根地址，修改后重启 `unicd`（其他已开启的遥测信号也会发往该地址）：
+
+```toml
+[telemetry]
+enabled = true
+endpoint = "https://127.0.0.1:4318"
+
+[telemetry.metrics]
+enabled = true
+```
 
 ## 命令退出码
 
+完整说明见[CLI 命令参考 — 退出码](../cli/reference#退出码)：
+
 | 退出码 | 含义 |
 |---|---|
-| 0 | 成功 |
-| 1 | 失败 |
-| 2 | 用法错误 |
-| 3 | 迁移部分完成（仅 `unic migrate`） |
-| 4 | 已提交，但发送、审批或等待窗口未完成 |
-| 5 | 命令已完成，但停止临时启动的服务失败 |
-| 6 | 当前数据目录尚未完成迁移初始化（`migration_required`） |
+| `0` | 成功 |
+| `1` | 失败 |
+| `2` | 用法错误 |
+| `3` | 迁移部分完成（仅 `unic migrate`） |
+| `4` | 已提交，但发送、审批或等待窗口未完成 |
+| `5` | 命令已完成，但停止临时启动的服务失败 |
+| `6` | 当前数据目录尚未完成初始化（`migration_required`） |
 
-非零退出时，错误会以 JSON 写到标准错误，包含 `error` 与 `reason` 字段，便于脚本处理。
+使用 `--json` 时，非零退出会把 `{"error": "...", "reason": "..."}` 写入 stderr，便于脚本解析。

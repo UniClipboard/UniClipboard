@@ -3,64 +3,68 @@ title: Configuration File
 description: Location of config.toml, hot-reload rules, and all configuration keys with default values.
 ---
 
-unic stores its settings in `config.toml` inside the data directory (see [Environment Variables](./environment) for default locations). If the file does not exist, a fully commented template matching the default values is created.
+<Callout type="info">
+Desktop and mobile users can change settings directly in the app's **Settings** screen without editing `config.toml` by hand.
+</Callout>
+
+Unic stores its settings in `config.toml` inside the data directory (see [Environment Variables](./environment) for default paths). If the file does not exist yet, a commented template matching the defaults is created automatically.
 
 ## Viewing and Editing
 
 ```bash
-unic config path            # Print the configuration file path
-unic config                 # Print the active configuration (TOML)
-unic config --json          # Output as JSON, including errors and keys requiring restart
-unic config set sync.files false      # Set a single key using TOML syntax for the value
-unic config apply ./my-config.toml    # Replace the configuration with a file
+unic config path                        # Print the config file path
+unic config                             # Print active settings (TOML)
+unic config --json                      # Output JSON with errors and keys requiring restart
+unic config set sync.files false        # Update a single key using TOML syntax
+unic config apply ./my-config.toml      # Replace settings from a file
 ```
 
-You can also edit the file directly. Most settings take effect on save. Some require a restart.
+You can also edit `config.toml` directly. Most settings apply immediately on save; a few require restarting `unicd`.
 
 <Callout type="warn">
-If the file contains syntax errors, unknown keys, or invalid values, the entire update is ignored and the previous valid configuration remains active until you fix it. `unic config` displays errors at the top of its output, along with which keys require restarting `unicd`.
+If the file contains syntax errors, unknown keys, or invalid values, the entire update is ignored and the previous valid configuration stays active until fixed. `unic config` prints errors and restart-required keys at the top.
 </Callout>
 
-Size values can be written as byte counts or as strings like `"512MB"` or `"2GiB"` (units are base-1024).
+Size values accept raw byte counts or strings such as `"512MB"` and `"2GiB"` (all units use base-1024).
 
 ## Top-Level Keys
 
 | Key | Default | Description |
 |---|---|---|
-| `device_name` | Local hostname | Name shown to other devices; takes effect on the next connection per device |
-| `rendezvous_url` | `$UNIC_RENDEZVOUS_URL`, otherwise built-in service | Pairing code service URL |
+| `device_name` | Local hostname | Name shown to other devices; applies on the next connection per peer |
+| `rendezvous_url` | `$UNIC_RENDEZVOUS_URL`, otherwise built-in | Pairing code service URL |
 
 ## `[desktop]`
 
-Desktop settings; the CLI service only persists them.
+Desktop-only settings; the CLI service stores them without acting on them.
 
-| Key | Default | Values |
+| Key | Default | Values & Behavior |
 |---|---|---|
-| `color_mode` | `"system"` | `system`, `light`, `dark` |
-| `language` | `""` (OS language) | `zh-CN`, `en`, `ja`, `pt-BR`, `ru`, `de`; takes effect immediately |
-| `mode` | `"normal"` | `normal`, `lightweight`; takes effect on next launch |
-| `launch_at_login` | `false` | Launch at login |
-| `start_in_background` | `false` | Do not show the main window on launch; takes effect on next launch |
-| `system_window_frame` | `false` | Use the native system title bar; takes effect after closing and reopening the window |
-| `tray_icon` | `"cat"` | `cat`, `glyph`; takes effect immediately |
-| `update_channel` | `"stable"` | `stable`, `alpha`; takes effect on the next update check |
-| `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`, others `"Ctrl+Alt+V"` | Also supports ``"Ctrl+`"``, `"CmdOrCtrl+Shift+Space"`, or an empty string |
-| `quick_panel_double_tap` | `""` (disabled) | `alt`, `control`, `meta`: double-tap this modifier key to open the Quick Panel |
-| `quick_panel_cache` | `"low"` | `low`: exit the hidden panel after its idle window; `hot`: retain process-level warm state. Both modes release the hidden window, history queries, preview caches, target identity, and temporary clipboard resources; takes effect immediately |
-| `quick_panel_position` | `"center"` | `center`, `cursor`, `caret`: open the Quick Panel at the screen center, mouse pointer, or text cursor on macOS and Windows |
-| `quick_panel_flip_above` | `true` | On macOS and Windows, flip the Quick Panel bottom-up when `cursor` or `caret` placement opens it above the anchor due to limited space below (places the search field and newest item closest to the anchor and aligns vertical navigation with visual direction) |
-| `history_sort` | `"recent_use"` | History list sort order (shared by the main window and Quick Panel): `recent_use` (Recently Used: move items to the top after copying or pasting; unused items fall back to date added) or `created_at` (Date Added descending); takes effect immediately |
-| `[desktop.shortcuts]` | Built-in shortcuts | Map of action names to key lists, e.g. `"clipboard.search" = ["mod+f"]`; use `[]` to disable |
-| `stack.display_mode` | `"cursor"` | [Floating Stack](../core-features/quick-panel) display mode: `cursor` (follow cursor stacked cards) or `cue` (pinned bottom capsule); takes effect immediately |
-| `stack.intercept_paste` | `true` | On macOS and Windows, temporarily use `⌘V` / `Ctrl+V` for sequential paste while the Floating Stack queue is non-empty; restores automatically when empty or exited; takes effect immediately |
+| `color_mode` | `"system"` | Theme: `system`, `light`, `dark` |
+| `language` | `""` (OS language) | UI language: `zh-CN`, `en`, `ja`, `pt-BR`, `ru`, `de`; applies immediately |
+| `mode` | `"normal"` | Run mode: `normal` or `lightweight`; takes effect on next launch |
+| `launch_at_login` | `false` | Launch automatically at login |
+| `start_in_background` | `false` | Start without showing the main window; takes effect on next launch |
+| `system_window_frame` | `false` | Use native OS title bar; close and reopen the window to apply |
+| `tray_icon` | `"cat"` | Tray icon style: `cat`, `glyph`; applies immediately |
+| `update_channel` | `"stable"` | Release channel: `stable` or `alpha` (see [Install & Release Channels](../getting-started/install)); applies on next update check |
+| `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`, others `"Ctrl+Alt+V"` | Quick Panel shortcut; supports ``"Ctrl+`"``, `"CmdOrCtrl+Shift+Space"`, or `""` |
+| `quick_panel_double_tap` | `""` (off) | `alt`, `control`, `meta`: double-tap this modifier key to open Quick Panel |
+| `quick_panel_cache` | `"low"` | `low` exits the hidden panel after idle; `hot` keeps background warm state; applies immediately |
+| `quick_panel_position` | `"center"` | `center`, `cursor`, `caret`: open at screen center, mouse pointer, or text caret (macOS / Windows) |
+| `quick_panel_flip_above` | `true` | Flip Quick Panel bottom-up when `cursor` / `caret` opens above the anchor near screen bottom (macOS / Windows) |
+| `history_sort` | `"recent_use"` | Sort order (main window & Quick Panel): `recent_use` (Recently Used) or `created_at` (Date Added descending); applies immediately |
+| `[desktop.shortcuts]` | Built-in shortcuts | Map of action names to key lists, e.g. `"clipboard.search" = ["mod+f"]`; `[]` disables |
+| `stack.display_mode` | `"cursor"` | [Floating Stack](../core-features/quick-panel) style: `cursor` (stacked cards) or `cue` (bottom pill); applies immediately |
+| `stack.intercept_paste` | `true` | Temporarily bind `⌘V` / `Ctrl+V` for sequential paste while Floating Stack is non-empty (macOS / Windows); applies immediately |
 | `cue.enabled` | `true` | Enable the desktop [Action Cue](../core-features/action-cue) floating pill |
 | `cue.duration_ms` | `5000` | Auto-dismiss duration in milliseconds when not hovered (`2000`–`15000`) |
-| `cue.shortcut` | `"Space"` | Ephemeral trigger shortcut active only while an Action Cue is visible (not registered during receive progress or on Linux Wayland sessions, where clicking the pill and command triggers remain available); `""` disables keyboard trigger |
+| `cue.shortcut` | `"Space"` | Ephemeral shortcut while Action Cue is visible (disabled during receive progress and on Linux Wayland); `""` disables keyboard trigger |
 | `cue.allow_local_copy` | `false` | Allow eligible plugins to trigger Action Cue on local copies |
-| `quick_open.url` / `reveal` / `file` | `true` | Built-in Quick Open actions: web links, reveal received files/folders, open safe files |
-| `quick_open.app` / `reveal_path` / `email` | `false` | Built-in Quick Open actions: allowlisted app deep links, local absolute path text, email addresses |
+| `quick_open.url` / `reveal` / `file` | `true` | Built-in Quick Open: web links, reveal received files/folders, open safe files |
+| `quick_open.app` / `reveal_path` / `email` | `false` | Built-in Quick Open: allowlisted app deep links, local absolute path text, email addresses |
 
-`tag_colors` and `tag_sidebar` are managed automatically by the desktop app (keyed by tag name hash without storing tag names) and generally do not need manual editing.
+`tag_colors` and `tag_sidebar` are managed automatically by Desktop (keyed by tag hashes without storing plain tag names) and rarely need manual edits.
 
 ## `[audit]`
 
@@ -69,97 +73,128 @@ Desktop settings; the CLI service only persists them.
 enabled = false
 ```
 
-Local audit and performance sampling are **off by default**. In Desktop, open **Settings → Diagnostics & Privacy** and turn on **Local audit and performance statistics**. Changes take effect immediately. From the CLI, run `unic config set audit.enabled true` to enable both. Run `unic config set audit.enabled false` to disable both.
+[Local Audit Log](../core-features/audit-log) and performance sampling are **off by default**. In Desktop, open **Settings → Diagnostics & Privacy** and turn on **Local audit and performance statistics**.
+
+From the CLI, run `unic config set audit.enabled true` to enable both, or `false` to disable both. Changes apply immediately.
 
 ## `[logging]` and `[telemetry]`
 
 | Key | Default | Description |
 |---|---|---|
 | `logging.level` | `"info"` | Local log level: `debug`, `info`, `warn`, `error` |
-| `telemetry.enabled` | `true` | Master switch; set to `false` to stop all uploads |
-| `telemetry.endpoint` | Built-in release endpoint | Must be an HTTPS URL without credentials or query strings; requires restart |
+| `telemetry.enabled` | `true` | Master switch; set `false` to stop all telemetry uploads |
+| `telemetry.endpoint` | Built-in release endpoint | HTTPS URL with no credentials or query string; requires restart |
 | `telemetry.logs.enabled` | `true` | Remote logs |
 | `telemetry.logs.level` | `"warn"` | Remote log level |
 | `telemetry.metrics.enabled` | `true` | Metrics |
 | `telemetry.analytics.enabled` | `true` | Product events |
 | `telemetry.traces.enabled` | `true` | Traces (fixed 1% sampling) |
 
-Individual signal switches support hot reload. See [Diagnostics and Logs](./diagnostics) for details.
+Individual signal switches hot-reload on save. See [Diagnostics and Logs](./diagnostics).
 
 ## `[sync]`
 
 | Key | Default | Description |
 |---|---|---|
-| `enabled` | `true` | Global sync switch; when `false`, sync pauses in both directions while devices stay connected |
+| `enabled` | `true` | Global sync switch; `false` pauses sync in both directions while keeping peers connected |
 | `automatic` | `true` | Automatically send new copies; local history is unaffected |
-| `on_restore` | `false` | Whether to also send when restoring an item from history to the clipboard |
+| `on_restore` | `false` | Whether restoring an item from history also sends it to peers |
 | `files` | `true` | Globally allow sending and receiving files |
-| `introductions` | `true` | Devices introduce trusted devices to each other; results appear as candidates and still require your approval |
-| `directories.automatic` | `false` | Whether to automatically sync copied folders; when off, copies record a reference only and bundle on manual send |
-| `cross_network_file_max_bytes` | `"100MiB"` | Combined file bytes per cross-network batch (0–100 MiB). Set to `0` to disable this file path. |
+| `introductions` | `true` | Peers introduce trusted devices to each other as candidates requiring your approval |
+| `directories.automatic` | `false` | Automatically sync copied folders; when off, copies record a reference and bundle on manual send |
+| `cross_network_file_max_bytes` | `"100MiB"` | Combined file bytes per cross-network batch (0–100 MiB); `0` disables cross-network file sync |
 
 ### `[sync.lan_direct]`
 
-`enabled` defaults to `true`. Both peers must support [LAN Direct](../core-features/sync). A custom outbound policy can select LAN Direct even when this switch is off. Both peers must grant LAN Direct access. Enabling the feature alone grants no permission.
+| Key | Default | Description |
+|---|---|---|
+| `enabled` | `true` | Allow [LAN Direct](../core-features/sync) transfers (both peers must support and approve LAN Direct) |
+
+Turning on this switch alone does not grant permission. Even when it is off, a custom `[sync.transport_policy]` can still choose LAN Direct for outbound transfers.
 
 ### `[sync.transport_policy]`
 
-`enabled` defaults to `false`, which keeps the default routing rules. The three options `p2p`, `cloud`, and `lan_direct` each default to `true`. When you enable the policy, keep at least one option on. Unic sends only over selected routes. The `lan_direct` option overrides the general LAN switch for sending. The `cloud` option still requires a configured and enabled relay. The policy does not block incoming transfers or disable peer signaling.
+| Key | Default | Description |
+|---|---|---|
+| `enabled` | `false` | Enable custom outbound transport routing; off keeps default routing |
+| `p2p` | `true` | Allow outbound sync over P2P direct or DERP |
+| `cloud` | `true` | Allow outbound sync over Hybrid Relay (still requires `[sync.relay]` enabled and configured) |
+| `lan_direct` | `true` | Allow outbound sync over LAN Direct (overrides `[sync.lan_direct].enabled` when sending) |
+
+Keep at least one route enabled when turning on the policy. It affects outbound transfers only and never blocks incoming transfers or peer signaling.
 
 ### `[sync.relay]`
 
-Zero-knowledge end-to-end encrypted temporary HTTP relay settings (completely separate from Tailcat P2P / DERP relays). See [Hybrid Relay & Self-Hosting](../core-features/hybrid-relay).
+Zero-knowledge end-to-end encrypted temporary HTTP relay settings (separate from Tailcat P2P / DERP relays). See [Hybrid Relay](../core-features/hybrid-relay) and [Self-Hosting Hybrid Relay](../core-features/self-hosting-relay).
 
 | Key | Default | Description |
 |---|---|---|
-| `enabled` | `false` | Enables zero-knowledge temporary relay for immediate offline sends and eligible online P2P failures, stalls or sustained slow chunk transfers. Cloud sign-in enables it when the saved TOML `url` is empty. Pass `--no-relay` to `unic cloud login` to skip this step. Sign-in preserves the saved `sync.enabled` value. Self-hosted configuration can also enable it. |
-| `url` | `""` (empty) | Empty uses `$UNIC_RELAY_URL` on `unicd` if set, otherwise official hosted mode. The client uses the global origin or a trusted HTTPS origin from Unic Cloud. The Cloud trust directory and origin-bound device credentials are stored in `cloud-session.json`. Explicit self-hosted URLs (`NormalizeRelayOrigin`) accept canonical `https://` or `http://` and may target a private network (loopback HTTP for local testing; HTTPS recommended publicly). Changing `url` via `PUT /v1/config` (`unic config set`, Desktop UI, or `unic config apply`) drops an omitted previous `access_key`, whereas an `apply` file containing an `access_key` line supplies it explicitly and direct on-disk `config.toml` edits trigger `Reload()` verbatim (clear or replace `access_key` in the same save). `UNIC_RELAY_ACCESS_KEY` env fallback stays independent; `UNIC_CLOUD_URL` has no TOML key |
-| `access_key` | `$UNIC_RELAY_ACCESS_KEY`, empty by default | Write-only manual scoped Cloud API key (`uc_ak_...`, with `relay` scope) or self-hosted `X-Unic-Relay-Key`; never stores Cloud-managed `uc_dc_...` device credentials (which stay in `cloud-session.json`), hidden in official UI when `url` is empty, incompatible with legacy unscoped keys, and never echoed or logged |
-| `max_bytes` | `"25MiB"` | Maximum payload per relay transfer, up to 100 MiB. File batches also obey the cross-network limit. |
+| `enabled` | `false` | Enable temporary relay for offline sends and fallback on P2P failure, stall, or sustained slowness |
+| `url` | `""` (empty) | Empty uses official hosted mode (or falls back to `$UNIC_RELAY_URL`); set a URL to use a self-hosted relay |
+| `access_key` | `$UNIC_RELAY_ACCESS_KEY`, empty by default | Write-only manual scoped Cloud API key (`uc_ak_...`) or self-hosted access key (never echoed, logged, or backed up) |
+| `max_bytes` | `"25MiB"` | Maximum payload per relay transfer, up to 100 MiB (file batches also obey the cross-network limit) |
+
+Key behaviors:
+
+- **Automatic enable on Cloud sign-in**: when `sync.relay.url` is empty, signing in to Unic Cloud enables `sync.relay.enabled` automatically (pass `unic cloud login --no-relay` to skip) without changing global `sync.enabled`.
+- **Official vs. self-hosted**: official hosted device credentials (`uc_dc_...`) live in `cloud-session.json`, never in `access_key`. Self-hosted relays should use HTTPS publicly (HTTP is allowed on local or private networks).
+- **Clearing old keys on URL change**: changing `sync.relay.url` via Desktop, `unic config set`, or `unic config apply` (omitting `access_key`) clears the prior key. For direct edits to `config.toml`, clear or replace `access_key` in the same save.
+- **Environment fallbacks**: `$UNIC_RELAY_URL` and `$UNIC_RELAY_ACCESS_KEY` apply when the corresponding TOML key is empty. `UNIC_CLOUD_URL` has no TOML key; see [Environment Variables](./environment).
 
 ## `[external_api]`
 
 | Key | Default | Description |
 |---|---|---|
-| `enabled` | `false` | Enable the external clipboard API for a persistent service |
-| `listen` | `"127.0.0.1:17420"` | Listen address and port (`1–65535`). Supports loopback `127.0.0.1`, `localhost`, `[::1]`, or `0.0.0.0` for trusted LAN access over unencrypted HTTP |
-| `allow_read` | `true` | Allow clipboard reads and event subscriptions |
+| `enabled` | `false` | Enable the external clipboard API on a persistent service |
+| `listen` | `"127.0.0.1:17420"` | Listen address and port (`1–65535`): `127.0.0.1`, `localhost`, `[::1]`, or `0.0.0.0` (unencrypted HTTP, trusted LAN only) |
+| `allow_read` | `true` | Allow clipboard reads and SSE subscriptions |
 | `allow_write` | `true` | Allow clipboard writes and sync submissions |
 
-Saving the configuration applies these settings to the running service. Temporary CLI services always skip the listener. See the [External Clipboard API guide](../cli/external-clipboard-api).
+Changes apply immediately to a running persistent service; temporary CLI services always skip the listener. See [External Clipboard API](../cli/external-clipboard-api).
 
 ## `[history]`
 
+History retention and automatic cleanup rules; see [History and Search](../core-features/history-and-search).
+
 | Key | Default | Description |
 |---|---|---|
-| `auto_cleanup` | `true` | Automatic cleanup, deleting the oldest entries first |
-| `retention_days` | `180` | Retention period in days (`0` disables time-based cleanup); range 0–36500 |
-| `max_items` | `0` | Maximum number of items (`0` for unlimited); range 0–1000000 |
-| `excluded_tags` | `[]` | Entries with any of these tags (exact match) are never automatically deleted |
+| `auto_cleanup` | `true` | Automatically delete oldest entries first |
+| `retention_days` | `180` | Days to keep history (0–36500); `0` disables age-based cleanup |
+| `max_items` | `0` | Maximum item count (0–1000000); `0` for unlimited |
+| `excluded_tags` | `[]` | Entries with any of these exact tags are never auto-deleted |
 
 ## `[storage]`
 
 | Key | Default | Description |
 |---|---|---|
-| `max_bytes` | `"4GiB"` | Budget for app-managed history and cache data (1–8 GiB). Applies on save. |
-| `inbox` | `""` | Absolute receive directory for Desktop and CLI. Empty selects the system Downloads directory. Requires a service restart. |
+| `max_bytes` | `"4GiB"` | Budget for app-managed history and cache data (1–8 GiB); applies on save |
+| `inbox` | `""` | Absolute folder path for received files on Desktop and CLI; empty uses system Downloads; requires restart |
 
-In Desktop, go to **Settings → Storage & Backup → Folder for received files**. Select **Choose Folder…** to set a location or **Use Default Folder** to return to Downloads. Restart the sync service to apply the change.
+In Desktop, open **Settings → Storage & Backup → Folder for received files** to pick a folder or restore the default, then restart the sync service.
 
-Unic excludes received files in the inbox and references to local source files from the managed storage budget. Automatic cleanup leaves those files on disk. If the default Downloads directory is unavailable, file receipt reports an error.
+Received files in the inbox and references to local source files do not count toward the storage budget and are never auto-deleted. If the default Downloads directory is unavailable, receiving files reports an error.
 
-When you load an older configuration, Unic reports deprecated keys. A new key takes precedence when explicitly set. Otherwise, `limits.max_file_bytes`, `limits.max_total_bytes`, and Tailcat's `sync.auto_file_max_bytes` use the smallest positive limit, capped at 100 MiB. `history.max_bytes` takes precedence over `file_cache.max_bytes` for `storage.max_bytes`. A cache-only budget below 1 GiB uses the 4 GiB default. The old top-level `inbox` supplies `storage.inbox`. A saved Relay limit above 100 MiB uses 100 MiB. Saving writes the new keys.
+### Legacy Configuration Key Compatibility
+
+When loading an older config file, Unic warns about deprecated keys. Any explicitly set new key takes precedence, and saving writes the new keys:
+
+| Legacy Key | Replacement Key | Compatibility Rule |
+|---|---|---|
+| `limits.max_file_bytes`, `limits.max_total_bytes`, Tailcat `sync.auto_file_max_bytes` | `sync.cross_network_file_max_bytes` | Smallest positive value, capped at 100 MiB |
+| `history.max_bytes`, `file_cache.max_bytes` | `storage.max_bytes` | `history.max_bytes` wins; cache-only values below 1 GiB fall back to 4 GiB |
+| Top-level `inbox` | `storage.inbox` | Mapped directly |
+| `sync.relay.max_bytes` above 100 MiB | `sync.relay.max_bytes` | Capped at `100MiB` |
 
 ## `[plugins]`
 
 | Key | Default | Description |
 |---|---|---|
-| `lua` | `[]` | Ordered list of enabled Lua plugin IDs; located at `$UNIC_HOME/plugins/lua/<ID>/`; requires restart |
-| `order` | `[]` | Plugins installed from GitHub and their processing order, e.g. `["owner.plugin"]`; requires restart |
-| `on_error` | `"continue"` | Behavior on plugin failure: `continue` discards the plugin's result and syncs normally; `block_sync` keeps the item local only |
+| `lua` | `[]` | Ordered list of enabled Lua plugin IDs (under `$UNIC_HOME/plugins/lua/<ID>/`); requires restart |
+| `order` | `[]` | GitHub-installed plugins and execution order, e.g. `["owner.plugin"]`; requires restart |
+| `on_error` | `"continue"` | Failure policy: `continue` discards plugin output and syncs normally; `block_sync` keeps item local only |
 
 <Callout type="warn">
-If you rely on a processor to prevent sensitive content from syncing, set `on_error = "block_sync"` for it. If Desktop hands the service over to standalone mode and cancels that processor, the current item stays local. The stopped processor cannot protect new items. Check its running version with `unic plugin list` before copying sensitive content.
+Under the default `continue` policy, an item can still sync if a processor fails. If you rely on a processor to prevent sensitive content from syncing, set `on_error = "block_sync"` for it. With `block_sync`, the current item stays local if Desktop cancels processing during the handoff to standalone mode. New items skip the stopped processor. Check its running version with `unic plugin list` before copying sensitive content.
 </Callout>
 
 ### `[plugins.instances."<ID>"]`
@@ -168,44 +203,44 @@ Per-plugin instance settings:
 
 | Key | Description |
 |---|---|
-| `enabled` | Whether enabled; enabled if omitted (Lua plugins are controlled by the `lua` list and cannot use this key) |
-| `on_error` | Overrides global `on_error`; applies only to processor plugins |
-| `config` | Plugin-specific settings table; stored here and preserved across installs/upgrades; requires restart |
-| `implementation` | Plugin program for an external sync backend instance |
+| `enabled` | Whether enabled; defaults to true when omitted (Lua plugins use the `lua` list instead) |
+| `on_error` | Overrides global `on_error` (processor plugins only) |
+| `config` | Plugin-specific settings table; preserved across installs and upgrades; requires restart |
+| `implementation` | Plugin executable for an external sync backend instance |
+| `sync` | Sync backend policy table (`[plugins.instances."<ID>".sync]`): `text`, `images`, and `files` each default to `true`; external channels also support `auto_file_max_bytes` (defaults to `0`, no extra automatic-send file size cap; built-in `builtin.tailcat` uses `sync.cross_network_file_max_bytes` instead) |
 | `cue_allow_local_copy` | Overrides `desktop.cue.allow_local_copy` for this plugin instance |
 
-Built-in plugin settings:
+Built-in plugin settings (see [Tags and Actions](../core-features/tags-and-actions) for `builtin.classify` rules):
 
 ```toml
-# Built-in peer-to-peer sync (builtin.tailcat) send/receive types; defaults to true if omitted
+# Built-in P2P sync (builtin.tailcat) allowed types; omitted keys default to true
 [plugins.instances."builtin.tailcat".sync]
 text = true      # Plain text, HTML, and other non-image formats
 images = true
 files = true
 
-# Built-in classifier: adds tags such as builtin:text/image/files/folder/link to new items
+# Built-in classifier: adds builtin:text/image/files/folder/link tags to new items
 [plugins.instances."builtin.classify"]
 enabled = true
-disabled_default_tags = ["builtin:email"]   # Disable the default email address rule
-enabled_optional_tags = ["builtin:json"]    # Enable JSON tagging
+disabled_default_tags = ["builtin:email"]   # Disable default email rule
+enabled_optional_tags = ["builtin:json"]    # Enable optional JSON tag
 
-[[plugins.instances."builtin.classify".rules]]   # Custom rules; requires restart
+[[plugins.instances."builtin.classify".rules]]   # Custom regex rules; requires restart
 pattern = '\bUNI-[0-9]+\b'
 tag = "Issue"
-
 ```
 
-The email address rule is enabled by default. `enabled_optional_tags` defaults to `[]` and accepts `builtin:json`, `builtin:table_text`, `builtin:ipv6`, and `builtin:date`. Restart the service to apply classifier changes.
+The email rule is on by default. `enabled_optional_tags` defaults to `[]` and accepts `builtin:json`, `builtin:table_text`, `builtin:ipv6`, and `builtin:date`. Restart the service after editing classifier rules.
 
-Smart Preview is enabled by default. Configure these keys under `[plugins.instances."builtin.preview".preview]`. All boolean keys default to `true`. Restart Desktop after changes.
+Smart Preview is enabled by default under `[plugins.instances."builtin.preview".preview]` (all boolean keys default to `true`; restart Desktop after changes):
 
 | Key | Function |
 |---|---|
-| `link_preview`, `fetch_favicon`, `fetch_thumbnail` | Link, site icon, and web cover previews |
-| `otp_preview`, `color_preview`, `json_preview`, `qr_preview` | Verification code, color, JSON, and image QR code previews |
+| `link_preview`, `fetch_favicon`, `fetch_thumbnail` | Link card, favicon, and web cover previews |
+| `otp_preview`, `color_preview`, `json_preview`, `qr_preview` | OTP code, color swatch, JSON, and image QR previews |
 | `video_preview`, `archive_preview` | Video metadata and top-level archive previews |
-| `csv_preview`, `spreadsheet_preview` | CSV/TSV and XLSX table previews |
-| `request_timeout_sec` | Web preview request timeout; defaults to `8` seconds |
-| `excluded_domains` | Domains excluded from web previews; defaults to `[]` |
+| `csv_preview`, `spreadsheet_preview` | CSV / TSV and XLSX table previews |
+| `request_timeout_sec` | Web preview fetch timeout; defaults to `8` seconds |
+| `excluded_domains` | Domains skipped for web previews; defaults to `[]` |
 
 For plugin development, see [Lua Plugin Development](../plugins/develop-lua) and [Go Plugin Development](../plugins/develop-go).

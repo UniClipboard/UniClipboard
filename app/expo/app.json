@@ -43,18 +43,11 @@
       }
     },
     "plugins": [
-      [
-        "expo-camera",
-        {
-          "cameraPermission": "Take a photo for clipboard history or scan a pairing code.",
-          "microphonePermission": false,
-          "recordAudioAndroid": false
-        }
-      ],
       "./plugins/withAndroidIncomingShare.js",
       "./plugins/withAndroidSplashScreen.js",
       "./plugins/withAndroidProcessLifecycle.js",
       "./plugins/withAndroidSupportFloor.js",
+      "./plugins/withMobilePackageOptimization.js",
       "./plugins/withKeyboardUnicCore.js",
       "./plugins/withAppIntents.js",
       "@bacons/apple-targets",

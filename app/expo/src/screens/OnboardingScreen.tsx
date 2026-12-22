@@ -519,15 +519,16 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
             surface="onboarding"
             testIDPrefix="onboarding"
             localTempLabel={flow.nearby.localTempLabel}
-            nearbyCountdown={flow.nearby.nearbyCountdown}
             nearbyPeers={flow.nearby.nearbyPeers}
             nearbyStatus={flow.nearby.nearbyStatus}
+            nearbyProbing={flow.nearby.nearbyProbing}
+            nearbyRefreshing={flow.nearby.nearbyRefreshing}
             busy={flow.busy || flow.nearby.busy}
             showMyCodeExpanded={flow.showMyCode}
             onConnectNearby={flow.nearby.connectNearbyPeer}
             onRefreshNearby={flow.nearby.refreshNearby}
             onGrantNearbyPermission={flow.nearby.grantNearbyPermission}
-            onPressScan={isFdroidBuild ? undefined : scanner.openScanner}
+            onPressScan={scanner.openScanner}
             onPressEnterCode={() => {
               flow.setError(null);
               flow.setStep('pair-code');
@@ -740,7 +741,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
             onPress={flow.submitCodeForm}
           />
         </AppHost>
-        {!isFdroidBuild && <AppHost style={s.secondaryHost} matchContents={{ vertical: true }}>
+        <AppHost style={s.secondaryHost} matchContents={{ vertical: true }}>
           <AppButton
             title={t('onboarding:guide.pair.switchToScan')}
             variant="text"
@@ -748,7 +749,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
             colors={{ contentColor: segmented ? c.accent : c.textSecondary }}
             onPress={scanner.openScanner}
           />
-        </AppHost>}
+        </AppHost>
       </View>
     </>
   );
@@ -1233,7 +1234,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
         onClose={flow.nearby.backToNearby}
       />
 
-      {!isFdroidBuild && scanner.renderScannerOverlay()}
+      {scanner.renderScannerOverlay()}
       {caps.renderOverlays()}
     </SafeAreaView>
   );

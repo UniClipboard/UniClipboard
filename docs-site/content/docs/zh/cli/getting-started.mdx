@@ -7,30 +7,40 @@ description: 用 unic 发送、接收内容，配对设备并浏览历史。
 
 ## 服务会按需启动
 
-大多数命令需要后台服务 `unicd`。如果当前没有服务在运行，`unic` 会从同一目录临时启动一个，并在最后一个使用它的命令结束后自动停止。你自己启动的 `unicd` 和桌面版的服务永远不会被 `unic` 停止。
+大多数命令依赖后台服务 `unicd`。如果当前没有服务在运行，`unic` 会临时启动同目录的 `unicd`，并在最后一个命令结束后自动停止它。
 
-临时服务只在命令运行期间存在，**命令之间无法持续接收内容**。需要一直在线时，请常驻运行 `unicd` 或桌面版，参见[无头部署](./headless-deployment)。
+你自己常驻启动的 `unicd` 或桌面版服务永远不会被 `unic` 停止。
+
+<Callout type="info">
+临时服务只在命令运行期间存在，**命令之间无法持续接收内容**。如需一直在线收发，请常驻运行 `unicd` 或保持桌面版开启，参见[无头部署](./headless-deployment)。
+</Callout>
 
 ## 不配对，临时传一次
+
+通过[临时传输](../core-features/quick-transfer)可以不配对设备，直接把内容发给另一台设备一次：
 
 ```sh
 unic send "hello"      # 打印 6 位码和链接，等待一个接收方
 ```
 
-在另一台设备上：
+在另一台设备上接收：
 
 ```sh
-unic recv 482913       # 也可以粘贴链接
+unic recv 482913       # 也可以直接粘贴链接
 ```
 
-接收方也可以是浏览器中的 `try.uniclipboard.app` 页面。临时传输不会建立设备或信任关系；单次最多 20 MiB、50 项，6 位码最长有效 5 分钟。临时传输只支持文本、图片和普通文件，不支持目录。
+接收方也可以在浏览器打开 [try.uniclipboard.app](https://try.uniclipboard.app) 输入 6 位码接收。
+
+- 临时传输不会建立设备配对或长期信任关系。
+- 单次上限 20 MiB、最多 50 项，6 位码最长有效 5 分钟。
+- 支持文本、图片与普通文件，不支持文件夹。
 
 ## 配对设备
 
 <Steps>
 <Step>
 
-在设备 A 的终端中运行 `unic pair`（或 `unic device add`），回车默认生成 6 位配对码与紧凑终端二维码。如需隐藏二维码，请加 `--no-qr`：
+在设备 A 的终端运行 `unic pair`，按回车默认生成 6 位配对码和紧凑终端二维码（加 `--no-qr` 可隐藏二维码）：
 
 ```sh
 unic pair
@@ -39,23 +49,36 @@ unic pair
 </Step>
 <Step>
 
-在设备 B 上输入该 6 位码，或粘贴 `unic-pair:` 完整票据。移动端提供扫码入口时，也可以扫描终端二维码：
+在设备 B 上输入该 6 位码，或粘贴完整 `unic-pair:` 票据。移动端也可扫描终端里的二维码：
 
 ```sh
-unic pair 123456
+unic pair 482913
 ```
 
 </Step>
 <Step>
 
-两端终端都会**原地自动切换**到指纹核验卡片，展示完整 8 组十六进制指纹。确认两台设备显示的指纹完全一致后，在两端各自输入 `y` 批准（也可输入 `r` 拒绝或 `n`/回车稍后处理），命令会等待连通后退出：
+两端终端会原地切到指纹核验卡片，展示完整的 8 组十六进制指纹。确认两台设备的指纹完全一致后，在两端各自输入 `y` 批准（`r` 拒绝，`n` 或回车稍后处理）：
+
+```text
+✓ Pairing request from "MacBook-Pro" (used pairing code)
+
+  Fingerprint:
+  4A1F 9C02 7B3E 88D1
+  F056 22AE 19C4 6E3B
+
+Compare all 8 groups on both devices.
+[y] Approve   [r] Reject   [n] Later (default: n): y
+approved: connected to MacBook-Pro (dev_9f8e7d6c)
+```
+
+如果选择了稍后处理，可以随时在终端运行以下命令交互审批：
 
 ```sh
-# 若稍后再处理待审批请求，在终端直接运行即可交互审批：
 unic device approve
 ```
 
-非交互环境（脚本或 `--json`）仍支持 `unic device list` 配合 `unic device approve <id> '<对方设备上显示的指纹>'`。 若列表显示 `lan:<request>`，请使用该请求编号。首次配对时，在两端核对完整指纹，再运行 `unic device approve lan:<request> lan FINGERPRINT`。成功仅表示本机已提交。
+在脚本、`--json` 模式或处理 `lan:<request>` 局域网请求时，可按[device 命令参考](./reference#device)传入设备编号与完整指纹完成审批。
 
 </Step>
 </Steps>
@@ -63,35 +86,47 @@ unic device approve
 ## 发送给已配对设备
 
 ```sh
-unic send --to all "hello"            # 所有已配对设备
-unic send --to laptop "hello"         # 按设备名或 ID
-echo hello | unic send --to all       # 从 stdin 读取
-unic send --to laptop -f report.pdf      # 文件或目录
-unic send --to all --png shot.png     # PNG 图片
+unic send --to all "hello"            # 发送给所有已配对设备
+unic send --to laptop "hello"         # 按设备名或 ID 发送
+echo hello | unic send --to all       # 从 stdin 读取内容
+unic send --to laptop -f report.pdf   # 发送文件或目录
+unic send --to all --png shot.png     # 发送 PNG 图片
 ```
 
-发送超过跨网上限的文件前，请先[在两台设备上批准局域网直连](../core-features/devices)。仅有跨网配对无法发送超限文件。请指定同一局域网内的设备。
+发送超过跨网上限的文件前，请先[在两台设备上批准局域网直连](../core-features/devices)，并在 `--to` 中指定同一局域网内的设备。
 
-`send --to` 会等待本次发送结束；内容已写入历史但发送未完全完成时退出码为 `4`。
+`send --to` 会等待本次发送结束。内容已写入本机历史但未完全送达时，退出码为 [`4`](./reference#退出码)。
 
 ## 浏览历史
 
 ```sh
 unic h list                 # 最新在前，默认 20 条
 unic h show                 # 输出最新一条的内容
-unic h show @2              # 第 2 新的一条
-unic h tag @1 --add work
-unic h delete @3
+unic h show @2              # 查看第 2 新的一条
+unic h tag @1 --add work    # 给最新一条打标签
+unic h delete @3            # 删除第 3 新的一条
 ```
 
-`@N` 表示第 N 新的条目，也可以直接使用条目 ID。
+`@N` 表示第 N 新的条目，也可以直接传入条目 ID。
 
 ## 查看状态与设置
 
 ```sh
-unic status                 # 本机与对端
-unic config                 # 当前设置
+unic status                 # 查看服务、本机与已配对设备状态
+unic config                 # 查看当前生效的配置
 unic config set sync.directories.automatic true
 ```
 
-完整命令见 [命令参考](./reference)。
+`unic status` 的输出示例：
+
+```text
+profile   default (/Users/alice/Library/Application Support/unic)
+daemon    running (standalone, pid 41208, up 14m22s)
+device    Work-MacBook (dev_1a2b3c4d)
+clipboard headless (system clipboard unavailable)
+
+ID            NAME         STATE                 DEVICE           LAST SEEN  SYNC COMPATIBILITY
+dev_9f8e7d6c  MacBook-Pro  online (direct, 4ms)  Computer · macOS 2s ago     -
+```
+
+完整子命令与参数见[命令参考](./reference)。

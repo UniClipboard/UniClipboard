@@ -141,7 +141,16 @@ filename, download URL and SHA-256. GitHub Releases lists the same APKs and chec
 The website lists the Stable APKs. The in-app updater selects the first available
 ABI in Android's supported ABI order. Both ARM variants require Android 11 (API 30) or later.
 An optional `publish_play` flag uploads the signed AAB to Google Play
-(`internal`, `alpha`, or `production`). The GitHub Release and numbered FlareRelease
+(`internal`, `alpha`, or `production`). Direct-download APKs (and F-Droid) enable
+`expo.useLegacyPackaging=true` and `android.enableBundleCompression=true` so
+native libraries, DEX bytecode, and the Hermes bundle are deflated inside the
+APK, while the Google Play AAB keeps both flags `false` so Play handles wire
+compression and serves `mmap`-friendly uncompressed splits. Both Android and
+iOS release builds shrink unused resources/locales (`resourceConfigurations`
+matching the five app languages), strip local symbols from `UnicCore`, pack
+Android Go dynamic relocations with `RELR` (`-androidapi=30`), implement QR
+scanning natively without `expo-camera` or ML Kit, and externalize iOS Hermes
+source maps out of the `.app` bundle. The GitHub Release and numbered FlareRelease
 build use the English and Simplified Chinese bodies from the Android Markdown
 files at the APK candidate's source commit. Alpha GitHub pages show the candidate
 build; Stable GitHub pages group every same-version build through the candidate
@@ -167,9 +176,9 @@ The metadata pins the Linux archive and checksum for the Go version in
 `EXPO_PUBLIC_UNIC_FDROID=1` selects the F-Droid Android distribution in
 the Expo config, Metro, and the mobile binding build. Preparation selects
 Expo module sources, removes legacy local Maven declarations, and removes the
-unused Google Play Install Referrer dependency from Expo Application. The
-distribution omits Expo Camera and uses existing code and ticket entry for
-pairing. The Engine's Android
+unused Google Play Install Referrer dependency from Expo Application. Pairing QR
+scanning uses the native Camera2 + ZXing Core scanner shared with standard
+Android builds, and the Engine's Android
 photo action uses the system camera. This distribution delegates app updates
 to F-Droid. It omits the APK installation and microphone permissions. Telemetry
 upload is disabled. Local diagnostic capture and export remain available.

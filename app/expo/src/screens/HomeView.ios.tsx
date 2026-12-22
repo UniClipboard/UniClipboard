@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
   FadeIn,
@@ -35,11 +35,6 @@ import { HomeSearchFilterBar } from './ios/HomeSearchFilterBar';
 import { useHomeBaseItems } from './ios/useHomeBaseItems';
 import { useIosTransferSummary } from './ios/useIosTransferSummary';
 import { useSearchPullToDismiss } from './ios/useSearchPullToDismiss';
-import {
-  extractReceivingTransferId,
-  makeReceivingPlaceholderItem,
-} from '@/components/ios/ReceivingPlaceholderCard';
-import type { ClipboardItem } from '@/types/clipboard';
 import type { HomeViewProps } from './HomeView.types';
 
 /** 顶栏按钮行高度(玻璃胶囊 44pt) */
@@ -75,7 +70,6 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange }: HomeViewProp
     (state) => state.snapshot?.settings.value.sync.automatic ?? true
   );
   const [readingClipboard, setReadingClipboard] = useState(false);
-  const [scrolledDown, setScrolledDown] = useState(false);
   const mountedRef = useRef(true);
   useEffect(() => () => {
     mountedRef.current = false;
@@ -91,48 +85,13 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange }: HomeViewProp
   const pullToDismiss = useSearchPullToDismiss(c.isSearching, dismissSearch);
   const baseItems = useHomeBaseItems(c);
   const transferSummary = useIosTransferSummary(c.theme.isDark, {
-    scrolledDown,
-    hasInlinePlaceholder: c.historyLayout === 'grid',
     onQuickSendItem: c.openSendTo,
   });
   const handleScrollOffsetChange = useCallback(
     (y: number) => {
       floatingBar?.reportScrollOffset('Clipboard', y);
-      const next = y > 110;
-      setScrolledDown((prev) => (prev === next ? prev : next));
     },
     [floatingBar]
-  );
-  const displayItems = useMemo(() => {
-    // 仅网格视图使用固定高度的就地占位卡；列表视图改由底部悬浮胶囊展示，避免行高变化引发列表跳动。
-    if (c.historyLayout !== 'grid' || transferSummary.receivingTransfers.length === 0) {
-      return baseItems;
-    }
-    const placeholders = transferSummary.receivingTransfers.map(makeReceivingPlaceholderItem);
-    // 置顶项始终排在最前（见 store.ts refreshHistory），占位卡插入首个非置顶位，
-    // 保证传输完成后真实卡片原地落位，不与置顶卡片交换位置。
-    const firstUnpinnedIndex = baseItems.findIndex((item) => !item.pinned);
-    if (firstUnpinnedIndex === -1) {
-      return [...baseItems, ...placeholders];
-    }
-    if (firstUnpinnedIndex === 0) {
-      return [...placeholders, ...baseItems];
-    }
-    return [
-      ...baseItems.slice(0, firstUnpinnedIndex),
-      ...placeholders,
-      ...baseItems.slice(firstUnpinnedIndex),
-    ];
-  }, [c.historyLayout, transferSummary.receivingTransfers, baseItems]);
-  const handleHomeItemPress = useCallback(
-    (item: ClipboardItem) => {
-      if (extractReceivingTransferId(item.profileHash)) {
-        c.setReceiveResultsOpen(true);
-        return;
-      }
-      c.handleItemPress(item);
-    },
-    [c.setReceiveResultsOpen, c.handleItemPress]
   );
   // 搜索层的列表用自己的句柄;c.listRef 始终留给首页(新内容到来时滚回顶部)
   const searchListRef = useRef<AnimatedCardGridHandle>(null);
@@ -243,7 +202,7 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange }: HomeViewProp
 
   /**
    * 统一底部悬浮槽（位于 iOS 26 标签栏正上方 12pt）：
-   * 优先级：1. 活跃多任务/滚离顶部/失败传输胶囊 → 2. 剪贴板读取胶囊 → 3. 收发反馈轻胶囊（纯提示或手动复制/快捷发送）。
+   * 优先级：1. 进行中/失败传输胶囊 → 2. 剪贴板读取胶囊 → 3. 收发反馈轻胶囊（纯提示或手动复制/快捷发送）。
    */
   const renderFloatingDockStack = (bottomOffset: number) => {
     if (!showTransferDock && !showClipboardPrompt && !showFeedbackPill) return null;
@@ -346,9 +305,8 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange }: HomeViewProp
     if (!c.isSearching || !frozenHome.current) {
       const home: HomeController = {
         ...c,
-        items: displayItems,
+        items: baseItems,
         isSearching: false,
-        handleItemPress: handleHomeItemPress,
       };
       frozenHome.current = (
         <HomeCompactView

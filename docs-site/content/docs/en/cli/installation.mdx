@@ -5,38 +5,53 @@ description: Get unic and unicd, and understand the data directory and initial s
 
 The CLI distribution consists of two programs:
 
-- `unic`: the command-line client through which all operations are performed.
-- `unicd`: the background service that holds local history, plugins, and network connections.
+- `unic`: the command-line client used for all operations.
+- `unicd`: the background service that manages local history, plugins, and network connections.
 
-Neither depends on any GUI library, so both can run on headless servers. Release packages also provide `uniclip` as an alias for `unic` (a relative symlink on macOS/Linux, `uniclip.cmd` on Windows) with identical behavior.
+Neither program depends on GUI libraries, so both work in terminals, over SSH, and on headless servers. Release packages also include `uniclip` as an alias for `unic` (a relative symlink on macOS/Linux, `uniclip.cmd` on Windows) with identical behavior.
 
 ## Installation
 
-<Tabs items={['npm', 'Archive', 'Build from source']}>
+<Tabs items={['npm', 'Homebrew', 'Archive', 'Build from source']}>
 <Tab value="npm">
 
-The CLI is distributed via the npm package `@uniclipboard/cli`, which automatically selects the binary package for your platform. The `alpha` tag is the preview channel and `latest` is the stable channel.
+Requires [Node.js](https://nodejs.org/) (which includes `npm`). `@uniclipboard/cli` automatically selects the native binary package for your platform:
 
 ```sh
-npm install -g @uniclipboard/cli          # stable channel
-npm install -g @uniclipboard/cli@alpha    # preview channel
+npm install -g @uniclipboard/cli          # stable channel (latest)
+npm install -g @uniclipboard/cli@alpha    # preview channel (alpha)
 ```
 
-Once installed, `unic`, `uniclip`, and `unicd` are available directly.
+Once installed, `unic`, `uniclip`, and `unicd` are available in your terminal.
+
+</Tab>
+<Tab value="Homebrew">
+
+On macOS, install the CLI Formula through [Homebrew](https://brew.sh) from the official [UniClipboard/homebrew-tap](https://github.com/UniClipboard/homebrew-tap):
+
+```sh
+brew install --formula UniClipboard/tap/uniclipboard
+```
+
+The same tap also hosts the Desktop Cask named `uniclipboard`, so `--formula` ensures Homebrew installs the CLI (`unic`, `uniclip`, and `unicd`).
 
 </Tab>
 <Tab value="Archive">
 
-Versioned archives contain `unic`, `unicd`, and the `uniclip` alias. Extract to any directory to use; `unic` and `unicd` must remain in the same directory because `unic` launches `unicd` from its own directory. Moving the extracted directory does not break the alias.
+Download the CLI archive for your platform and architecture from [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases).
+
+Extract it to any directory. Keep `unic` and `unicd` in the same directory because `unic` launches `unicd` from alongside itself. Moving the extracted directory does not break the `uniclip` alias.
 
 </Tab>
 <Tab value="Build from source">
 
-Requires the Go toolchain:
+Requires the [Go](https://go.dev/dl/) toolchain and Git:
 
 ```sh
+git clone https://github.com/UniClipboard/UniClipboard.git
+cd UniClipboard
 go build -o dist/ ./app/service/cmd/unic ./app/service/cmd/unicd
-# or
+# or using the Makefile
 make build-headless
 ```
 
@@ -44,43 +59,64 @@ make build-headless
 </Tabs>
 
 <Callout type="info">
-The Desktop installer bundles `unic` and `unicd` inside the application's private directory. Installing the Desktop app through Scoop Extras also creates terminal commands for these programs. For other Desktop installation methods, install the CLI separately to use it in a terminal. If you install multiple versions, your command search path determines which one runs.
+The Desktop installer bundles private copies of `unic` and `unicd` and never overwrites a standalone CLI install. Scoop Extras also exposes them in your terminal; for other Desktop installs, install the CLI separately.
+
+When multiple copies exist, your `PATH` order decides which one runs.
 </Callout>
 
 ## Check Version
 
-The following commands do not start the service and do not require initialization:
+These commands neither start the background service nor require initialization:
 
 ```sh
 unic --version --json
 unicd --version --json
 ```
 
-The output includes the product version, build number, and source commit. `unicd` also reports the Engine sync compatibility version in `sync_compat_version`.
+Sample output from `unic --version --json`:
+
+```json
+{"build_number":"42","product":"cli","program":"unic","source_sha":"a1b2c3d","version":"2.0.0"}
+```
+
+`unicd --version --json` also includes `sync_compat_version` to report the Engine sync compatibility version.
 
 ## Data Directory
 
-The data directory (database, config, plugins, socket, etc.) is resolved in the following order:
+The data directory stores the database, configuration, plugins, and control socket. It is resolved in this order:
 
 1. The `UNIC_HOME` environment variable (converted to an absolute path).
-2. If a regular file named `portable.dat` exists next to the executable, the `data/` directory alongside it (portable mode).
-3. Release builds default to `unic/` under the user config directory; development builds with version `dev` use `unic-development/`.
+2. If a regular file named `portable.dat` sits next to the executable, the adjacent `data/` directory (portable mode).
+3. By default, `unic/` under the [user config directory](../reference/environment#default-data-directory) (`unic-development/` for development builds).
 
 The local socket defaults to inside the data directory and can be overridden with `UNIC_SOCK`. See [Environment Variables](../reference/environment).
 
-The v2 data directory is completely separate from v1; replacing the binary does not automatically import v1 data.
+The v2 data directory is completely separate from v1. Replacing the binary never imports v1 data automatically.
 
 ## Initial Setup
 
-Each data directory must be explicitly initialized before first use, otherwise operational commands will refuse to run with exit code `6` (reason `migration_required`). Help, version, `init`, and `migrate` itself are exempt.
+Each data directory must be explicitly initialized before first use. Otherwise, operational commands exit with code [`6`](./reference#exit-codes) (reason `migration_required`). Help, version, `init`, and `migrate` are exempt.
 
 <Steps>
 <Step>
 
-Run initialization (completes immediately if no v1 data exists; in an interactive terminal, prompts to import v1 history or start fresh when v1 data is detected):
+Run initialization. If no v1 data is present it finishes immediately; in an interactive terminal with v1 data present, it prompts you to import or start fresh:
 
 ```sh
 unic init
+```
+
+Sample output on success:
+
+```text
+✓ Initialized profile "default"
+  directory  /Users/alice/Library/Application Support/unic
+  config     /Users/alice/Library/Application Support/unic/config.toml
+
+Next steps:
+  unic daemon start       Keep syncing in the background
+  unic send "hello"       Share once with a 6-digit code
+  unic device add         Pair another device
 ```
 
 </Step>
@@ -96,6 +132,11 @@ unic init --fresh      # start fresh skipping detected v1 data
 </Step>
 </Steps>
 
-Automated scripts can also use `unic init --json` or `unic migrate --initialize-empty --json`. Partial imports, failures, cancellations, or `--dry-run` do not complete initialization; when a partial `pending` import exists, finish it with `unic migrate` or explicitly abandon it with `unic init --fresh --discard-pending`. An import completed in the Desktop app satisfies this requirement, but clicking "Skip" on the Desktop welcome screen does not initialize the directory for the CLI.
+### Scripted Setup & Common Cases
+
+- **Automation and scripts**: use `unic init --json` or `unic migrate --initialize-empty --json`.
+- **When setup does not finish**: partial imports, failures, cancellations, and `--dry-run` leave the directory uninitialized.
+- **Handling `pending` state**: finish an interrupted import by re-running `unic migrate`, or abandon it explicitly with `unic init --fresh --discard-pending`.
+- **Desktop vs. CLI**: an import completed in Desktop satisfies CLI initialization, but clicking "Skip" on the Desktop welcome screen does not initialize the directory for CLI use.
 
 Next: [CLI Quickstart](./getting-started).

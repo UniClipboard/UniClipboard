@@ -463,7 +463,14 @@ try {
       if (suite === "live" && options.platform === "android") {
         flows.splice(2, 0, "live-history-delete", "live-history-batch-delete");
       }
+      if (suite === "live" && options.platform === "ios") {
+        flows.splice(2, 0, "ios-pair-scan");
+      }
       for (const name of flows) {
+        if (name === "ios-pair-scan") {
+          await command("xcrun", ["simctl", "launch", "--terminate-running-process", options.device, appId],
+            "ios-pair-scan-launch", { SIMCTL_CHILD_UNIC_E2E_EMPTY_SCANNER: "1" });
+        }
         if (options.platform === "ios" && name === "live-setup") {
           const groupContainer = await command(
             "xcrun",

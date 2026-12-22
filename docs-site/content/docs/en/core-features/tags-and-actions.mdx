@@ -3,34 +3,28 @@ title: Tags & Actions
 description: Automatic classification tags, custom tags, and user-triggered content transformation Actions.
 ---
 
-unic automatically tags content when saving it, and you can also manage tags manually. When you want to transform content, use a user-triggered **Action**—the result is saved as a new history item while the original item remains unchanged.
+**Tags & Actions** help you organize local clipboard history and process items on demand. unic tags items automatically when saving them, and you can edit tags manually anytime. When you want to export, share, or transform an item, trigger an **Action**—any new text result is saved as a new history entry while the original stays untouched.
 
 ## Auto-tags
 
-The built-in classifier adds tags to copied, explicitly sent, Action-generated, and received items:
+The built-in classifier automatically tags copied, explicitly sent, Action-generated, and received items:
 
 | Tag | Condition |
 |---|---|
 | `builtin:text` / `builtin:image` / `builtin:files` / `builtin:folder` | By content type |
 | `builtin:link` | Contains an HTTP(S) URL within the first 64 KiB of text |
-| Email address (`builtin:email`) | Enabled by default. Matches a complete address within the first 64 KiB of text, such as `name@example.com`. A fragment such as `@example.com` does not match. |
+| Email address (`builtin:email`) | Enabled by default. Matches a complete address within the first 64 KiB of text, such as `name@example.com`. Fragments like `@example.com` do not match. |
 | Color, version, UUID, IPv4, file path | Each rule is enabled by default and matches the entire trimmed text. |
 | JSON, tabular text, IPv6, date | Enable these rules individually. They match complete JSON objects or arrays, CSV or TSV tables, IPv6 addresses, and dates in `YYYY-MM-DD` format. |
 
-- Open **Plugins → Content classification → Automatic tags** in Desktop to change the email and optional format rules. Open the same plugin to add **custom regex rules**. Classifier changes take effect after a service restart. Existing history keeps its tags.
+- Open **Plugins → Content classification → Automatic tags** in Desktop to change the email and optional format rules, or add **custom regex rules**. Classifier changes take effect after a service restart; existing history keeps its tags.
 - The classifier makes no network requests and does not read file contents.
-- Tags belong to local history and do not sync; each device tags items according to its own rules.
+- Tags belong to local history and do not sync; each device tags items using its own rules.
 - Local Lua plugins can also add tags; see [Lua Plugin Development](../plugins/develop-lua).
 
 ## Manual Tags
 
-```bash
-unic history tag @1 --add work,todo
-unic history tag @1 --remove todo
-unic history tag @1 --set work
-```
-
-In the desktop app, you can edit tags on any item, filter by tag in the sidebar, and assign colors to tags. Built-in tags are displayed with localized names and cannot be deleted or renamed.
+In Desktop, you can edit tags on any item, filter by tag in the sidebar, and assign colors to tags. Built-in tags appear with localized names and cannot be deleted or renamed.
 
 ![Sidebar tag filtering and inline tag editing in Desktop](/images/docs/core-features/tags-sidebar-and-editor.png)
 
@@ -40,37 +34,49 @@ Tags can be used for:
 - [Auto-cleanup exclusions](./history-and-search#auto-cleanup) (`history.excluded_tags`)
 - [Favorites](./history-and-search#favorites) (reserved tag `favorite`)
 
+CLI:
+
+```bash
+unic history tag @1 --add work,todo
+unic history tag @1 --remove todo
+unic history tag @1 --set work
+```
+
 ## Actions
 
-Actions are content transformations provided by plugins, such as "Uppercase" or "Strip formatting". They run only when you trigger them and never rewrite your clipboard automatically.
+Actions are operations provided by built-in or third-party plugins—such as saving an image to disk, creating a temporary share link, or transforming text. They run only when you trigger them and never rewrite your clipboard automatically.
 
-### Text tools example
+### Common Action examples
 
-Install and enable the `example.texttools` example plugin to use the following text Actions:
-
-| Action | Effect |
-|---|---|
-| Uppercase / Lowercase | Case conversion |
-| Trim whitespace | Remove leading and trailing whitespace |
-| Plain text | Strip formatting |
+| Action | Plugin | What it does |
+|---|---|---|
+| **Export Image** | Built-in export plugin (`builtin.export`, enabled by default) | Opens the native save dialog for an image item, writes the original file, and lets you reveal it in Finder / Folder |
+| **Share via Wenshushu** | Official marketplace plugin (`unic.wenshushu`, see [Plugin Marketplace](../plugins/marketplace)) | Uploads the selected text, image, or file to Wenshushu and saves the temporary download link as a new text history item |
 
 ### Using in Desktop
 
-Select an Action from a history item's right-click context menu (top-level or **Actions** submenu), or from the bottom action bar `...` more menu. Plugin-declared Actions may also appear in the [Quick Panel](./quick-panel). The default-enabled built-in export plugin (`builtin.export`) adds an **Export Image** action for image items: clicking it opens the native save dialog to write the original image file, then shows a toast with a button to reveal the file in Finder/Folder. For Actions that commit a new history item, Desktop may automatically copy the result, show a notification, open a result window, or select the new item according to the plugin's declaration.
+You can trigger an Action from several places in Desktop:
+
+- **Context menu**: Right-click a history item and pick an Action from the top-level menu or the **Actions** submenu.
+- **Detail action bar**: Click the **More (`···`)** menu at the bottom of the detail pane.
+- **Quick Panel**: Plugin-declared Actions can also appear in the [Quick Panel](./quick-panel) Actions menu.
+- **Result handling**: When an Action creates a new history entry, Desktop follows the plugin's declaration to copy the result, show a notification, open a result window, or select the new item.
 
 ![Triggering a plugin Action from a history item's Actions context submenu](/images/docs/core-features/actions-context-menu.png)
 
-If a new history item matches an enabled [Action Cue](./action-cue) rule, Desktop floats a brief capsule at the bottom of the screen: click an action to run it, or press `Space` (configurable) while the prompt is visible to run the first action. Configure Action Cue and Quick Open under **Settings > Quick Panel**. Plugin Action Cue rules for local copies are off by default.
+When a new item matches an enabled [Action Cue](./action-cue) rule, Desktop floats a brief capsule at the bottom of the screen. Click an action to run it, or press `Space` (configurable) while the pill is visible to run the first action. Configure [Action Cue](./action-cue) and [Quick Open](./action-cue#built-in-quick-open-actions) under **Settings → Quick Panel**. By default, local copies do not trigger plugin Action Cues.
 
-### Using in CLI
+### Using in CLI (developer example)
+
+The CLI can run Actions available for the selected item, regardless of their placement in Desktop. The plugin must be running. Use `<plugin-id>/<action-id>` to specify an Action.
 
 ```bash
-unic history action @1                     # List Actions available for this item
-unic history action @1 example.texttools/upper  # Run an Action
-unic history action @1 example.texttools/upper --apply   # Run and write result to clipboard
+unic history action @1                                  # List Actions available for this item
+unic history action @1 example.texttools/upper          # Run the developer sample "Uppercase" Action
+unic history action @1 example.texttools/upper --apply  # Run and write the result to the clipboard
 ```
 
-Actions are identified as `<plugin-id>/<action-id>`. The CLI can run Actions available for the selected item, regardless of their placement in Desktop. The plugin must be running.
+> The repository includes `example.texttools` as a developer sample for uppercase, lowercase, trimming whitespace, and plain-text conversion. The Plugin Marketplace does not list this sample. Run `unic history action @1` to see the Action IDs available for the selected item.
 
 ### Behavior
 
@@ -81,4 +87,4 @@ Actions are identified as `<plugin-id>/<action-id>`. The CLI can run Actions ava
 - Actions do not take arguments.
 - Side effects on external services (such as uploads) cannot be undone.
 
-For plugin installation and development, see [Plugin Marketplace](../plugins/marketplace) and [Go Plugin Development](../plugins/develop-go).
+For plugin installation and development, see [Plugin Marketplace](../plugins/marketplace), [Lua Plugin Development](../plugins/develop-lua), and [Go Plugin Development](../plugins/develop-go).

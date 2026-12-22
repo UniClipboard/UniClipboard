@@ -35,7 +35,6 @@ Builds:
       - export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
       - export PATH=/opt/unic-tools/node-v22.23.4-linux-x64/bin:/opt/unic-tools/go/bin:$PATH
       - bash app/expo/scripts/build-fdroid-android.sh prepare
-      - rm -rf app/expo/node_modules/expo-camera
       - rm -f app/expo/android/app/debug.keystore
       - chmod -R u+rwX,go+rX app/expo/android
     scanignore:
@@ -51,7 +50,6 @@ Builds:
       - app/expo/node_modules/hermes-compiler/hermesc/osx-bin
       - app/expo/node_modules/hermes-compiler/hermesc/win64-bin
       - app/expo/node_modules/react-native/React/I18n/strings
-      - app/expo/node_modules/zxing-wasm/dist
     build:
       - export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
       - export PATH=/opt/unic-tools/node-v22.23.4-linux-x64/bin:/opt/unic-tools/go/bin:$PATH

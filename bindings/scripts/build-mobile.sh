@@ -110,6 +110,7 @@ EOF
     -Wl,-force_load,"$DEV_FW/UnicCore" \
     -framework Foundation -framework Security -framework Network -framework CoreFoundation -lresolv \
     "$DYN_TMP/keep.m" -o "$DYN_TMP/UnicCore-ios-arm64"
+  strip -x "$DYN_TMP/UnicCore-ios-arm64"
   mv "$DYN_TMP/UnicCore-ios-arm64" "$DEV_FW/UnicCore"
   write_fw_plist "$DEV_FW/Info.plist" "iPhoneOS"
 
@@ -125,6 +126,7 @@ EOF
       -Wl,-force_load,"$DYN_TMP/static-sim-$arch.a" \
       -framework Foundation -framework Security -framework Network -framework CoreFoundation -lresolv \
       "$DYN_TMP/keep.m" -o "$DYN_TMP/UnicCore-sim-$arch"
+    strip -x "$DYN_TMP/UnicCore-sim-$arch"
     SIM_DYLIBS+=("$DYN_TMP/UnicCore-sim-$arch")
   done
   lipo -create "${SIM_DYLIBS[@]}" -output "$DYN_TMP/UnicCore-sim-universal"
@@ -154,12 +156,13 @@ if [[ $PLATFORM != ios ]]; then
 
   echo "==> Building Android AAR ($ANDROID_OUT) using NDK $ANDROID_NDK_HOME ($ANDROID_ABI_TARGETS)"
   rm -f "$ANDROID_OUT"
+  ANDROID_LDFLAGS="$LDFLAGS -extldflags=-Wl,--pack-dyn-relocs=android+relr"
   (
     cd "$BINDINGS_DIR"
     "$BIN_DIR/gomobile" bind \
       -target="$ANDROID_ABI_TARGETS" \
-      -androidapi=24 -tags=sqlite_fts5 \
-      -trimpath -ldflags="$LDFLAGS" \
+      -androidapi=30 -tags=sqlite_fts5 \
+      -trimpath -ldflags="$ANDROID_LDFLAGS" \
       -o "$ANDROID_OUT" \
       github.com/uniclipboard/unic/bindings/mobile
   )

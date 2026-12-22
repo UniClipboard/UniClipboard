@@ -34,6 +34,7 @@ its existing suite before changing that suite.
 | CLI lifecycle C02 (offline help, JSON catalog and completion, with `completion.json`), production startup, daemon restart, plugin staging cleanup, reconnect and compatibility | E1, platform-specific opt-ins require their own evidence | [Headless](headless/README.md), [shutdown replay](../docs/exec/e2e-consolidation.md#headless-shutdown), `make headless-e2e`, `make service-lifecycle-e2e` |
 | Desktop owner release C37–C38. Keep the service, CLI lease, history and control plugins. Fence Desktop-dependent Lua and Go instances through updates, restart backoff and cleanup failures | E1, real owner pipe, private profile, local fixture server and callback counters | [Isolation replay](cli/README.md#desktop-owner-release), `make service-lifecycle-e2e` and `make desktop-e2e CASE=startup-lifecycle` |
 | Pairing across daemon upgrades and shared-host pairwise transfers | E1, two private profiles with loopback DERP, both approvals required | [Compatibility and sync.local replay](../docs/exec/0058-phase-6-evidence.md#shared-host-pairing) |
+| Windows Quick Panel input focus | E3, dedicated Windows desktop with Edge. Check native placement anchors before and after blur, on a button, in read-only text, with a document selection and in editable content. No system clipboard or input injection. | Set `$env:UNIC_WINDOWS_PANEL_E2E="1"` in PowerShell, then run `go test -count=1 -v -run '^TestWindowsPanelInputFocus$' ./app/desktop/internal/quickpanel`. |
 | Windows Show in folder | Native Windows Shell with a process-local folder association and a synthetic executable path. Check the exact parent and reject missing paths. No desktop or transfer claim. | In PowerShell set `$env:UNIC_E2E="1"` and run `go test -count=1 -v -run '^TestWindowsFolderHandler$' ./app/desktop/internal/cuehelper` in a dedicated process. |
 | Window interactions, clipboard, processes and software views | Check mode and guest requirements before claiming E3 | [Desktop cases](../app/desktop/e2e/CASES.md), [runner](../app/desktop/e2e/README.md), `make desktop-e2e CASE=<id>` |
 | History, selection, permissions, settings, image intake | E3, disposable iOS Simulator (`app.uniclipboard.UniClipboard.dev`) or Android emulator (`app.uniclipboard.shell`). Foreground image intake requires fixture readback before checking history. | [Mobile driver](mobile/README.md), [Expo execution](../app/expo/e2e/README.md), flow groups below |
@@ -94,6 +95,8 @@ Use the controller for multi-step suites. Individual modules include setup and f
 ### Live history, device settings and paste access
 
 [devices-settings](../app/expo/e2e/flows/live-devices-settings.mjs),
+[iOS pairing scanner](../app/expo/e2e/flows/ios-pair-scan.mjs) (three entry points,
+stable preview and cancellation on Simulator, [replay](../app/expo/e2e/README.md#ios-pairing-scanner)),
 [history-batch-delete](../app/expo/e2e/flows/live-history-batch-delete.mjs),
 [history-delete](../app/expo/e2e/flows/live-history-delete.mjs),
 [history](../app/expo/e2e/flows/live-history.mjs),

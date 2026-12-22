@@ -1,7 +1,8 @@
 # iOS Transfer UX & Send/Receive Feedback E2E Suite
 
-End-to-end acceptance suite for the redesigned iOS transfer placeholder cards,
-minimalist in-flight Transfer Sheet, and the 2×2 matrix of
+End-to-end acceptance suite for iOS transfer progress presentation (bottom floating dock +
+minimalist in-flight Transfer Sheet, with no in-history placeholder or sending progress cards)
+and the 2×2 matrix of
 **Auto-copy on receive** (`收到自动复制` / `settings-auto-apply`) ×
 **Auto-send on copy** (`复制自动发送` / `settings-auto-push`).
 
@@ -14,12 +15,12 @@ Design reference prototype:
 |---|---|---|---|---|
 | **TX-01** | ON | — | Grid | Receive short text → #1 card lands, bottom pure-info pill ("已收到并自动复制") with **no Copy button**, auto-dismisses, iOS system clipboard updated automatically. |
 | **TX-02** | OFF | OFF | Grid | Check the local sentinel after receipt and before tapping Copy. Verify the copy confirmation, removal of both Copy buttons and the new iOS clipboard value. |
-| **TX-03** | ON | ON | Grid | Verify placeholder progress and Cancel at the top of Home, no duplicate dock, then the matching file card without Copy actions. |
-| **TX-04** | — | — | Grid | Receive large file & scroll down → compact floating bottom dock appears; tapping opens redesigned **Transfer Sheet** (`传输中`); asserts **no** Segmented Tabs, **no** Receive Preferences switch, **no** Recently Completed section, **no** "Continue in Background" button; sheet auto-closes when all transfers finish. |
+| **TX-03** | ON | ON | Grid | Verify large-file reception surfaces via the bottom floating dock with no in-grid placeholder or sending card overlay, then lands as the matching file card without Copy actions. |
+| **TX-04** | — | — | Grid | Receive large file in Grid layout → compact floating bottom dock appears immediately (no in-grid placeholder) and stays visible when scrolled down; tapping opens minimalist **Transfer Sheet** (`传输中`); asserts **no** Segmented Tabs, **no** Receive Preferences switch, **no** Recently Completed section, **no** "Continue in Background" button; sheet auto-closes when all transfers finish. |
 | **TX-05** | ON | ON | Grid | Verify automatic capture or tap Read & Send and check its confirmation pill. Both paths require a matching card, no Quick Send action and exact desktop delivery. |
 | **TX-06** | — | OFF | Grid | Read the local clipboard and verify the History card. Check that the desktop has no matching text before opening Send To and again before selecting the device. Tap the connected device and verify delivery. |
-| **TX-07** | ON | ON | Grid | Send a file from iOS History while receiving a second file. Check the two-task dock and both sheet rows. Cancel only the receive. Require a `remote_discarded` receipt, continued send progress, automatic sheet dismissal and a verified file on the desktop. |
-| **TX-08** | ON | ON | Grid | Interrupt an iOS send after the desktop receives part of the file. Observe the failed send, reconnect the same peer, tap Retry once in the failed row and verify renewed progress and the complete file on the desktop. |
+| **TX-07** | ON | ON | Grid | Send a file from iOS History while receiving a second file. Verify no in-history sending or receiving placeholder card appears; check the two-task dock and both sheet rows. Cancel only the receive. Require a `remote_discarded` receipt, continued send progress, automatic sheet dismissal and a verified file on the desktop. |
+| **TX-08** | ON | ON | Grid | Interrupt an iOS send after the desktop receives part of the file. Observe the failed send via dock and sheet (no in-history sending overlay), reconnect the same peer, tap Retry once in the failed row and verify renewed progress and the complete file on the desktop. |
 | **TX-09** | OFF | — | List | Switch Home to **List** layout → receive large file uses **bottom floating dock** (`home-transfer-dock`, no in-list placeholder row so zero height jump), completes into real list row with Copy CTA parity. |
 
 ## Required `testID` Contract (Implementation Targets)
@@ -28,23 +29,19 @@ The mobile E2E flows use these iOS `testID`s.
 
 | Element | `testID` | Notes |
 |---|---|---|
-| Receiving placeholder card / row | `history-receiving-placeholder` | Rendered at position #1 while receiving |
-| Placeholder background progress fill | `history-receiving-placeholder-progress` | Full-card / full-row background fill |
-| Placeholder cancel button | `history-receiving-placeholder-cancel` | Single `×` button |
-| Sending card progress state | `history-card-sending-<id>` | Card-level background progress while sending |
 | Inline card Copy CTA (Auto-copy OFF) | `history-card-copy-cta` | Only rendered when `autoApplyReceived === false` and receipt unapplied |
 | Inline card Auto-copied badge (Auto-copy ON) | `history-card-auto-copied` | Pure status badge, non-actionable |
 | Unified bottom feedback pill | `home-transfer-feedback-pill` | Pure info or actionable pill above tab bar |
 | Bottom feedback Copy CTA | `home-transfer-feedback-copy` | Only present when `autoApplyReceived === false` |
 | Bottom feedback Quick Send CTA | `home-transfer-feedback-send` | Only present when `sync.automatic === false` after local capture |
-| Bottom floating live transfer dock | `home-transfer-dock` | Shown on multi-transfer, send, failure, or when scrolled past #1 |
+| Bottom floating live transfer dock | `home-transfer-dock` | Shown for any active or failed send/receive in Grid and List layouts; tapping opens Transfer Sheet |
 | Minimalist Transfer Sheet container | `transfer-sheet` | Ephemeral in-flight sheet only |
 | Transfer Sheet title | `transfer-sheet-title` | "传输中" / "Transferring" |
 | Transfer Sheet close button | `transfer-sheet-close` | Single circular `×` |
 | Transfer Sheet task row | `transfer-sheet-row-<id>` | Background-fill task card |
 | Transfer Sheet cancel button | `transfer-sheet-cancel-<id>` | Single `×` cancel |
 | Transfer retry button | `transfer-retry` | The dock opens the sheet. The failed send row resubmits the history item. |
-| Removed legacy elements (asserted absent) | `transfer-tab-all`, `transfer-tab-send`, `transfer-tab-recv`, `transfer-sheet-auto-apply`, `transfer-sheet-recent`, `transfer-continue-background` | Must not exist in redesigned Transfer Sheet |
+| Removed legacy elements (asserted absent) | `history-receiving-placeholder`, `history-card-sending-<id>`, `transfer-tab-all`, `transfer-tab-send`, `transfer-tab-recv`, `transfer-sheet-auto-apply`, `transfer-sheet-recent`, `transfer-continue-background` | Must not appear in history cards/rows or Transfer Sheet |
 
 ## Running the Suite
 
@@ -139,8 +136,9 @@ the desktop to receive the exact synthetic text before the mobile session exits.
 
 Both cases wait for Home, deliver a unique synthetic file to iOS, and require
 `remote_received`. The flow long-presses that file in History and sends it
-back to the only connected peer. It signals `sending` after the sending card
-appears. The controller checks the paired peer and partial byte count through
+back to the only connected peer. It confirms no sending overlay renders on the
+history card and signals `sending` once `home-transfer-dock` reports the send.
+The controller checks the paired peer and partial byte count through
 `/v1/operations?active=true` on the private Unix socket using curl.
 
 - TX-07 starts the second file only after this check. The flow selects the

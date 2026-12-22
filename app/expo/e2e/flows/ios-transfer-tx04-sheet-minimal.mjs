@@ -1,7 +1,7 @@
 import { beginTransfer, signal } from "./ios-transfer-set-prefs.mjs";
 
 export const only = "ios";
-export const title = "TX-04: Scrolled-down floating dock opens minimalist in-flight Transfer Sheet and auto-closes";
+export const title = "TX-04: Floating dock opens minimalist in-flight Transfer Sheet without in-grid placeholder and auto-closes";
 
 export default async function run(ctx) {
   await beginTransfer(ctx, true, true);
@@ -9,9 +9,10 @@ export default async function run(ctx) {
   const last = id(/^history-card-[a-f0-9]+$/i).filter({ hasText: new RegExp(literal("LAST_FILLER")) });
   await expect(last).toBeVisible({ timeout: 90000 });
   signal(ctx, "grid-ready");
-  await expect(id("history-receiving-placeholder")).toBeVisible({ timeout: 30000 });
   const dock = id("home-transfer-dock");
-  await expect(dock).toBeHidden();
+  await expect(dock).toBeVisible({ timeout: 30000 });
+  await expect(dock).toHaveAccessibleName(/^(Receiving|正在接收) · /);
+  await expect(id("history-receiving-placeholder")).toBeHidden();
   await screen.swipe({ from: { x: "50%", y: "76%" }, to: { x: "50%", y: "29%" }, duration: 400 });
   await expect(dock).toBeVisible();
   await expect(dock).toHaveAccessibleName(/^(Receiving|正在接收) · /);

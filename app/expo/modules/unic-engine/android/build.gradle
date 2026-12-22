@@ -55,6 +55,7 @@ dependencies {
   compileOnly 'dev.rikka.hidden:stub:4.4.0'
   implementation 'androidx.core:core-splashscreen:1.2.0'
   implementation 'androidx.documentfile:documentfile:1.1.0'
+  implementation 'com.google.zxing:core:3.5.3'
   implementation 'com.facebook.react:react-android'
   implementation files(new File(unpackedAarDir, "classes.jar"))
 }

@@ -5,9 +5,9 @@ description: Browse, install, enable, update, and uninstall unic plugins on desk
 
 unic supports three types of plugins:
 
-- **Processor** (`processor`): Automatically adds tags, sets expiration, or decides whether to sync when content is copied or received. It does not modify the copied content.
-- **Action**: Runs only when you manually click it, transforming a history item into a new text history item (for example, "Uppercase" or "Create temporary share link").
-- **Sync Backend** (`sync_backend`): Syncs content to destinations outside unic devices, such as [External Channels](./external-channels).
+- **Processor** (`processor`): Automatically adds tags, sets expiration, or decides whether to sync when content is copied or received. It never modifies your copied text.
+- **[Action](../core-features/tags-and-actions)**: Runs only when you manually click it, transforming or sharing a selected history item (for example, "Uppercase" or "Create temporary share link").
+- **Sync Backend** (`sync_backend`): Syncs content to third-party services outside unic devices, such as [External Channels](./external-channels).
 
 Plugins can be written in Lua (lightweight scripts running in a sandbox) or Go (standalone executables). See [Lua Plugin Development](./develop-lua) and [Go Plugin Development](./develop-go).
 
@@ -17,16 +17,20 @@ Go plugins run as standalone processes on your computer. Process isolation is **
 
 ## Desktop Plugin Marketplace
 
-Open **Plugins** from the left activity rail. The workspace opens in **Plugin Marketplace**.
+Open **Plugins** from the left activity rail. The workspace opens directly in **Plugin Marketplace**.
 
-- Search for a plugin or browse by category. With no filters, the first official plugin appears above the grid when available.
-- Select **Install** on a card to install directly. To review usage steps and privacy notes first, open the card. Select **Back to list** or press **Esc** to return to the same search and category.
-- Select a plugin directly under **Built-in plugins** or **Third-Party Plugins** in the sidebar to manage it. Installed plugin details show its settings and available lifecycle actions. Plugins such as Wenshushu temporary share omit the settings form when they need no configuration.
-- Select **Check for updates** in the toolbar to refresh the catalog. Use **Update All** when the marketplace shows available updates, or update one plugin in its details.
-- Use **Execution Order** to arrange plugins within a stage. Use **Advanced Settings** for the global error policy and marketplace download source.
-- To install from a public GitHub repository, choose **Install manually from URL** in the toolbar's **More** menu.
+![Desktop Plugin Marketplace overview showing built-in and third-party plugins in the sidebar alongside categorized plugin cards](/images/docs/plugins/marketplace-overview.png)
 
-Marketplace cards and details display the name, publisher, summary, description, highlights, steps, and privacy note in the selected UI language when translations are available. Each field tries the full language tag, then the primary language tag, then the entry's default text. Installed plugin names and summaries use the plugin manifest first; an empty manifest field falls back to the marketplace entry, and a missing name finally falls back to the plugin ID.
+- **Browse & search**: Search by keyword or filter by category. With no filters active, an official featured plugin appears above the grid.
+- **Install & inspect**: Click **Install** on a card to install immediately, or open the card first to read usage steps and privacy notes. Click **Back to list** or press **Esc** to return to your previous search.
+- **Manage installed plugins**: Select any plugin under **Built-in plugins** or **Third-Party Plugins** in the sidebar to toggle, configure, or uninstall it. Zero-config plugins (such as Wenshushu temporary share) hide the settings form.
+- **Check for updates**: Click **Check for updates** in the toolbar to refresh the catalog. Click **Update All** when updates appear, or update one plugin from its detail page.
+- **Order & advanced settings**: Use **Execution Order** in the sidebar to reorder plugins in the same stage, and **Advanced Settings** to configure the error policy and marketplace download source.
+- **Manual install**: To install an unlisted plugin from a public GitHub repository, open **More (…) → Install manually from URL** in the toolbar.
+
+![Installed plugin detail view showing Enable, Options, and Uninstall buttons alongside description, usage steps, and privacy notes](/images/docs/plugins/plugin-detail-and-settings.png)
+
+Marketplace cards and details automatically display in your current UI language when translations are available, falling back to the default text otherwise.
 
 <Callout type="info">
 The Plugin Marketplace is currently available only on desktop; mobile is not supported yet.
@@ -34,38 +38,48 @@ The Plugin Marketplace is currently available only on desktop; mobile is not sup
 
 ### Plugin management buttons
 
-Select an enabled, running instance with no pending restart. **Plugin settings** shows only operations that the plugin declares and the selected instance currently offers, even if the plugin has no settings form. If the lookup fails, select **Retry**. If an operation becomes unavailable before you select it, Desktop refreshes the list without starting the operation. Select an available operation to open a native dialog. Treat the displayed text and QR code as private. **Continue** acknowledges the display. **Refresh** replaces the current operation. **Close** requests cancellation. Completed external changes can remain in effect. The dialog closes on completion and reloads the settings.
+When a plugin is **enabled and running** with no pending restart, **Plugin settings** can display dedicated action buttons for tasks like QR-code pairing or account authorization. These buttons appear even if the plugin has no regular settings form.
+
+For example, when setting up **WeType Clipboard**, clicking its management button opens a native dialog to join a shared space with a pairing code or QR code:
+
+- **Continue**: Confirms that you have read the prompt or completed the current step.
+- **Refresh**: Restarts the current step (for example, to generate a fresh QR code).
+- **Close**: Requests cancellation. Note that changes the plugin already completed on the third-party service may still remain in effect.
+
+<Callout type="warn">
+Text and QR codes shown in management dialogs are private credentials. **Never screenshot or share them.**
+</Callout>
+
+If loading the buttons fails, click **Retry**. If an operation becomes unavailable before you click it, Desktop refreshes the list without starting it. Once the flow finishes, the dialog closes automatically and reloads the settings page.
 
 ### Where the Marketplace Registry Comes From
 
-The marketplace reads the static registry from the official mirror by default.
+The marketplace reads a static catalog from the official mirror by default:
 
 ```text
 https://plugins.uniclipboard.app/registry-v2.json
 ```
 
-The service selects the highest compatible release for this platform. Check the current and minimum versions in the plugin details. If a required version is unknown or too old, update the affected component and restart Desktop with its own service. The marketplace keeps the installed version when no update qualifies. The service also accepts the legacy `registry.json` catalog.
+How version selection and caching work:
 
-- The marketplace falls back to GitHub if the mirror request fails. In **Plugins**, open **Advanced Settings** and use **Download source** to select direct GitHub or a custom mirror.
-- Once fetched and validated, it is cached at `$UNIC_HOME/plugins/marketplace-cache.json` for 15 minutes; manual refresh bypasses the cache TTL.
-- When the network is unavailable or the registry is invalid, unic uses the local cache first (even if expired), then falls back to the built-in official registry. Desktop shows a notice when it falls back.
-- The `UNIC_PLUGIN_REGISTRY_URL` environment variable overrides the registry URL; setting it to empty, `off`, or `none` disables network requests and uses only the built-in registry. Remote URLs must use HTTPS (HTTP is allowed only for local loopback test servers).
+- **Compatible version matching**: The service picks the highest compatible release for your OS and shows current vs. minimum host version requirements on the detail page. If no update qualifies, your installed version stays intact; if a component is too old, update it and restart Desktop. The legacy `registry.json` catalog is also supported.
+- **Mirror fallback & download source**: If the official mirror is unreachable, unic automatically falls back to GitHub. Open **Plugins → Advanced Settings → Download source** to switch to direct GitHub or a custom mirror.
+- **Local cache & offline fallback**: Validated catalogs are cached at `plugins/marketplace-cache.json` under [`$UNIC_HOME`](../reference/environment) for 15 minutes (manual refresh bypasses the TTL). When offline or invalid, unic falls back to the cached catalog first, then to the built-in official catalog, with a notice in Desktop.
+- **Environment override**: Set [`UNIC_PLUGIN_REGISTRY_URL`](../reference/environment) to override the catalog URL, or set it to empty, `off`, or `none` to stay offline and use only the built-in catalog. Remote URLs must use HTTPS (HTTP is allowed only for local loopback tests).
 
-Marketplace entries are recommendations only and **never** bypass any installer verification.
+Marketplace entries are recommendations only and **never** bypass installer verification.
 
 ## Installation and Activation Rules
 
-Both the marketplace and the CLI use the same installer. The installer downloads from the official mirror by default and can fall back to GitHub.
+Both the marketplace and the CLI use the same installer. It downloads from the official mirror by default and falls back to GitHub if needed:
 
-1. During installation, the repository branch or tag is pinned to a specific commit, and `spec.toml` is read from that commit.
-2. Lua plugins download the script directly and check its syntax.
-3. Go plugins prefer downloading the prebuilt archive for the current OS and architecture and verifying its SHA-256 checksum. If no matching prebuilt archive exists, installation fails by default; only when you explicitly choose "Build from source" (`--build` on the CLI) will it build using the local Go toolchain. Checksum mismatches or corrupted archives fail immediately and never fall back to source builds.
-4. All downloads and builds happen in a temporary directory and are swapped in atomically only after all checks pass; on failure, the existing version and configuration are preserved.
-5. **Newly installed plugins are disabled by default**. For other plugins, CLI `enable`/`disable`, uninstalling, and rolling back take effect after restarting the `unicd` service.
+1. **Pin to a commit**: The installer locks the repository branch or tag to a specific commit and reads `spec.toml` from that commit.
+2. **Lua plugins**: Downloads the script directly and checks its syntax.
+3. **Go plugins**: Downloads the prebuilt archive matching your OS and architecture and verifies its SHA-256 checksum. If no matching archive exists, installation fails by default unless you explicitly enable "Build from source" (`--build` on CLI). Checksum mismatches or corrupted archives always fail immediately and never fall back to source builds.
+4. **Atomic swap**: All downloads and builds happen in a temporary directory and replace the target only after all checks pass; on failure, your existing version and settings stay intact.
+5. **Disabled by default**: Newly installed plugins start disabled. CLI enable/disable, uninstall, and rollback actions generally take effect after restarting `unicd`.
 
-For eligible Go plugins (Action-only plugins, history enrichers, plugins combining Actions and enrichment, and external-channel backends), toggling the enable/disable switch in Desktop **starts and stops the plugin live** in the current service process without restarting `unicd`. If required settings are missing, the first valid settings save starts the plugin automatically.
-
-The Marketplace can update an active plugin in the current service process when both versions support the same live-start capability class. If the update fails, the service restores the previous version. The plugin details show whether a restart is required.
+Some plugins take effect **immediately** when toggled or updated on desktop without restarting `unicd` (such as Action plugins, history enrichers, and external-channel backends); if required settings are missing, saving valid settings starts the plugin automatically. Check the plugin detail page to see whether a restart is required.
 
 Installing, uninstalling, or rolling back never deletes your clipboard history or plugin settings.
 
@@ -73,7 +87,7 @@ When Desktop hands a running `unicd` service over to standalone mode, the servic
 
 ## CLI Operations
 
-Without the desktop app, manage plugins with `unic plugin` (see [CLI Reference](../cli/reference) for all options):
+Without the desktop app, manage plugins with `unic plugin` (see [CLI Reference](../cli/reference) for all flags):
 
 ```sh
 # Install from GitHub (default branch HEAD)
@@ -93,15 +107,15 @@ unic plugin settings show <id>               # Show settings schema and current 
 unic plugin settings save <id> values.json   # Save settings; file format is {"values":{...}}
 ```
 
-`unic plugin list` shows the installed version, the running version, and whether a restart is required. After handoff, a stopped plugin can still show `CONFIGURED` as `true` and `RUNNING` as `-`. Check `INCOMPATIBLE` for the requirements of the version on disk.
+When `unicd` is running, `unic plugin list` shows the version on disk (`VERSION`), the running version (`RUNNING`), and whether a restart is required (`RESTART`). After handoff, a stopped plugin can still show `CONFIGURED` as `true` and `RUNNING` as `-`. The `INCOMPATIBLE` column reports compatibility issues for the version on disk.
 
-The install URL only accepts GitHub HTTPS repository URLs (`.git` optional). Do not paste `tree/...` or `blob/...` web URLs; use `--path` for subdirectories. Only public repositories are supported.
+Only public GitHub HTTPS repository URLs (`.git` optional) are accepted. Do not paste `tree/...` or `blob/...` web links; use `--path` for subdirectories.
 
 ## Example: Wenshushu Temporary Share
 
-The official `unic.wenshushu` plugin provides the "Share via Wenshushu" Action: it uploads the selected text, image, or file to Wenshushu and generates a temporary download link as a new text history item. Uploads happen only when you explicitly click it; directories are not supported.
+The official `unic.wenshushu` plugin (repository: [UniClipboard/unic-plugin-wenshushu](https://github.com/UniClipboard/unic-plugin-wenshushu)) adds the "Share via Wenshushu" Action. It uploads the selected text, image, or file to Wenshushu and saves the temporary download link as a new text history item.
 
-Install and enable it directly from the desktop Plugin Marketplace, or via CLI:
+Uploads happen only when you explicitly click the Action, and directories are not supported. Install and enable it from the Desktop Plugin Marketplace, or via CLI:
 
 ```sh
 unic plugin install https://github.com/UniClipboard/unic-plugin-wenshushu
@@ -111,7 +125,7 @@ unic plugin enable unic.wenshushu
 
 ## What Happens on Errors
 
-- If a plugin crashes, it restarts automatically with 1s, 2s, and 4s backoff, up to 3 times within 60 seconds; after that, it is marked unavailable and must be restarted manually.
-- When a processor errors or times out, the default policy (`continue`) discards that plugin's tags and settings for the item, and the item is saved and synced as usual. If a plugin is meant to block sensitive content from syncing, set its error policy to `block_sync` (see [Configuration Reference](../reference/configuration)).
-- A processor stopped during handoff cannot protect new items. Check that it is running before copying sensitive content.
-- Plugins never receive your device addresses or pairing information, and their error text or output is never written to logs.
+- **Crash backoff**: If a plugin crashes, it restarts automatically after 1s, 2s, and 4s (up to 3 times in 60 seconds). Beyond that limit, it is marked unavailable until you restart it manually.
+- **Processor error policy**: If a processor fails or times out, the default `continue` policy discards its changes. The item can still be saved and synced. If you rely on a processor to block sensitive content from syncing, set its error policy to `block_sync` (see [Configuration Reference](../reference/configuration)).
+  A processor stopped during Desktop handoff cannot block new items from syncing. **Check that it is running before copying sensitive content.**
+- **Privacy isolation**: Plugins never receive your device addresses or pairing info, and their error text or output is never written to logs.

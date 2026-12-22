@@ -1,0 +1,93 @@
+# Registered Cross-State Pixel Stability Groups (iOS & Android).
+# Evaluated by app/expo/scripts/designspec/stability.mjs against rendered
+# simulator/emulator screenshots captured from deterministic Demo Runtime seeds.
+# All coordinate bands are normalized [0, 1] ratios so laws stay DPR- and viewport-agnostic.
+
+version = 1
+
+[[groups]]
+id = "ios:add-device:nearby-states"
+platform = "ios"
+description = "iOS Add Device sheet across probing/scanning/denied/expired/ready/duplicate states"
+baseline = "ios-scanning-zh-light.png"
+states = [
+  "ios-probing-zh-light.png",
+  "ios-scanning-zh-light.png",
+  "ios-denied-zh-light.png",
+  "ios-expired-zh-light.png",
+  "ios-ready-zh-light.png",
+  "ios-duplicate-zh-light.png"
+]
+single_row_states = [
+  "ios-probing-zh-light.png",
+  "ios-scanning-zh-light.png",
+  "ios-denied-zh-light.png",
+  "ios-expired-zh-light.png"
+]
+frozen_band = [0.10, 0.42]
+header_band = [0.44, 0.50]
+header_left_x = [0.06, 0.38]
+header_right_x = [0.68, 0.94]
+card_band = [0.47, 0.80]
+backdrop_sample = [0.02, 0.88]
+
+[[groups]]
+id = "android:add-device:nearby-states"
+platform = "android"
+description = "Android Add Device sheet across probing/scanning/denied/expired/ready/duplicate states"
+baseline = "android-scanning-zh-light.png"
+states = [
+  "android-probing-zh-light.png",
+  "android-scanning-zh-light.png",
+  "android-denied-zh-light.png",
+  "android-expired-zh-light.png",
+  "android-ready-zh-light.png",
+  "android-duplicate-zh-light.png"
+]
+single_row_states = [
+  "android-probing-zh-light.png",
+  "android-scanning-zh-light.png",
+  "android-denied-zh-light.png",
+  "android-expired-zh-light.png"
+]
+frozen_band = [0.22, 0.58]
+header_band = [0.58, 0.635]
+header_left_x = [0.04, 0.36]
+header_right_x = [0.68, 0.94]
+card_band = [0.61, 0.88]
+backdrop_sample = [0.50, 0.92]
+
+[[groups]]
+id = "android:receive-results:queue-states"
+platform = "android"
+description = "Android ReceiveResultsSheet (Proposal A read-only receive activity) across inflight+2, 2-item, and empty states"
+baseline = "android-receive-results-2items.png"
+states = [
+  "android-receive-results-inflight.png",
+  "android-receive-results-2items.png",
+  "android-receive-results-empty.png"
+]
+frozen_band = [0.555, 0.635]
+header_band = [0.59, 0.645]
+header_left_x = [0.04, 0.23]
+header_right_x = [0.85, 0.96]
+card_band = [0.65, 0.94]
+backdrop_sample = [0.02, 0.90]
+
+[[groups]]
+id = "android:send-sheet:mode-states"
+platform = "android"
+description = "Android SendSheet across single-tap, multi-select (0 selected), and multi-select (1 selected) modes"
+baseline = "android-send-sheet-single.png"
+states = [
+  "android-send-sheet-single.png",
+  "android-send-sheet-multiselect.png",
+  "android-send-sheet-selected.png"
+]
+frozen_band = [0.39, 0.48]
+header_band = [0.33, 0.39]
+header_left_x = [0.04, 0.42]
+header_right_x = [0.68, 0.86]
+card_band = [0.50, 0.75]
+card_probe_x = [0.16, 0.25, 0.34]
+backdrop_sample = [0.50, 0.56]

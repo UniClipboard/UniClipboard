@@ -13,6 +13,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
+	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 func TestShellChromeDesignSpecAndGeometry(t *testing.T) {
@@ -167,5 +168,50 @@ func TestShellChromeDesignSpecAndGeometry(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestPluginSidebarClickSurvivesMarketplaceLoadBetweenPressAndRelease(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			d := newFixtureDesktop(t, "plugins", theme)
+			d.live.cancel()
+			d.live.marketplace.Plugins = nil
+			d.live.externalPlugins = []api.PluginInfo{
+				{
+					ID:           "e2e.tcp",
+					Name:         "e2e.tcp",
+					Capabilities: []string{"sync_backend"},
+				},
+			}
+			tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{
+				Dark:        theme == "dark",
+				Preferences: ui.Preferences{ReduceMotion: true},
+			})
+			t.Cleanup(tt.Close)
+			tt.Frame()
+
+			row, ok := tt.AccessByRole(ui.RoleListItem, "e2e.tcp")
+			if !ok {
+				t.Fatal("missing external plugin row e2e.tcp")
+			}
+			pt := row.Bounds.Center()
+			tt.Press(pt, 0)
+
+			// Simulate async marketplace catalog arrival while the pointer is pressed.
+			d.live.marketplace.Plugins = []api.MarketplaceEntry{
+				{ID: "demo.one", Name: "Demo One", Version: "1.0.0"},
+				{ID: "demo.two", Name: "Demo Two", Version: "1.0.0"},
+			}
+			d.publishView()
+			tt.Frame()
+
+			tt.Release(pt)
+			tt.Frame()
+
+			if d.pluginSettings.id != "e2e.tcp" {
+				t.Fatalf("plugin click lost across marketplace refresh: pluginSettings.id=%q, want %q", d.pluginSettings.id, "e2e.tcp")
+			}
+		})
 	}
 }

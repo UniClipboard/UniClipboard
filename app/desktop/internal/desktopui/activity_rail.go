@@ -3,6 +3,7 @@ package desktopui
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -342,7 +343,11 @@ func (d *viewState) pluginsWorkspace(k desktopkit.Kit) workspaceView {
 				k.SidebarNav(&d.pluginsNav, desktopkit.SidebarNavProps{
 					Label: d.tr("插件"),
 					ReadSections: func() []desktopkit.SidebarNavSection {
-						return d.pluginSidebarSections(k)
+						return d.pluginSidebarSections()
+					},
+					ReadCount: d.pluginSidebarCount,
+					RenderLeading: func(item desktopkit.SidebarNavItem) bool {
+						return d.renderPluginSidebarLeading(k, item)
 					},
 					OnEvent: func() {
 						if !d.pluginsNav.Changed() {
@@ -396,7 +401,28 @@ func (d *viewState) pluginsWorkspace(k desktopkit.Kit) workspaceView {
 	}
 }
 
-func (d *viewState) pluginSidebarSections(k desktopkit.Kit) []desktopkit.SidebarNavSection {
+func (d *viewState) pluginSidebarCount(id string) string {
+	d.viewRevision().Get()
+	if id != "marketplace" || d.pluginUpdateCount() > 0 || len(d.live.marketplace.Plugins) == 0 {
+		return ""
+	}
+	return strconv.Itoa(len(d.live.marketplace.Plugins))
+}
+
+func (d *viewState) renderPluginSidebarLeading(k desktopkit.Kit, item desktopkit.SidebarNavItem) bool {
+	tone, hasImg := strings.CutSuffix(item.LeadingKey, ":img")
+	var img ui.ImageSource
+	if hasImg {
+		if ext, ok := d.installedExternalPlugin(item.ID); ok {
+			cat, _ := d.installedPluginCatalog(ext)
+			img = d.installedPluginImage(ext, cat)
+		}
+	}
+	pluginSidebarIcon(k, item.Icon, tone, img, item.Muted)
+	return true
+}
+
+func (d *viewState) pluginSidebarSections() []desktopkit.SidebarNavSection {
 	d.viewRevision().Get()
 
 	marketItem := desktopkit.SidebarNavItem{
@@ -408,8 +434,6 @@ func (d *viewState) pluginSidebarSections(k desktopkit.Kit) []desktopkit.Sidebar
 	if n := d.pluginUpdateCount(); n > 0 {
 		marketItem.Badge = fmt.Sprintf(d.tr("%d 更新"), n)
 		marketItem.BadgeTone = desktopkit.StatusInfo
-	} else if len(d.live.marketplace.Plugins) > 0 {
-		marketItem.Count = strconv.Itoa(len(d.live.marketplace.Plugins))
 	}
 
 	sections := []desktopkit.SidebarNavSection{
@@ -430,14 +454,12 @@ func (d *viewState) pluginSidebarSections(k desktopkit.Kit) []desktopkit.Sidebar
 			ind = desktopkit.StatusPositive
 		}
 		builtinItems = append(builtinItems, desktopkit.SidebarNavItem{
-			ID:        e.id,
-			Label:     d.tr(e.name),
-			Icon:      e.icon,
-			Muted:     !enabled,
-			Indicator: &ind,
-			Leading: func() {
-				pluginSidebarIcon(k, e.icon, e.tone, nil, !enabled)
-			},
+			ID:         e.id,
+			Label:      d.tr(e.name),
+			Icon:       e.icon,
+			Muted:      !enabled,
+			Indicator:  &ind,
+			LeadingKey: e.tone,
 		})
 	}
 	builtinSection := desktopkit.SidebarNavSection{
@@ -465,15 +487,17 @@ func (d *viewState) pluginSidebarSections(k desktopkit.Kit) []desktopkit.Sidebar
 		case item.Configured:
 			ind = desktopkit.StatusPositive
 		}
+		leadingKey := tone
+		if img != nil {
+			leadingKey += ":img"
+		}
 		extItems = append(extItems, desktopkit.SidebarNavItem{
-			ID:        item.ID,
-			Label:     displayName,
-			Icon:      icon,
-			Muted:     !item.Configured,
-			Indicator: &ind,
-			Leading: func() {
-				pluginSidebarIcon(k, icon, tone, img, !item.Configured)
-			},
+			ID:         item.ID,
+			Label:      displayName,
+			Icon:       icon,
+			Muted:      !item.Configured,
+			Indicator:  &ind,
+			LeadingKey: leadingKey,
 		})
 	}
 	sections = append(sections,

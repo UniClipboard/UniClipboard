@@ -130,9 +130,15 @@ edge (`right-end`).
   a missing insertion rectangle from adjacent character bounds. The query uses
   Accessibility permission and skips protected input. Placement uses macOS
   logical screen points and the selected display's work area.
-- Windows uses `GetGUIThreadInfo`, MSAA `OBJID_CARET`, and bounded UI Automation
-  `TextPattern2::GetCaretRange` or `TextPattern::GetSelection`. Its compact
-  input fallback accepts single-line `Edit` and `ComboBox` controls.
+- Windows follows the active text input in the foreground window. It falls
+  back to the pointer after focus leaves the input, including when a document
+  retains the old selection. A native caret must belong to the focused window
+  and be visible. MSAA `OBJID_CARET` must report a successful location and a
+  visible caret. The bounded UI Automation query rejects inactive carets and
+  read-only elements. It accepts a selection as an insertion point only for a
+  single collapsed range with evidence of editability. A focused, writable
+  single-line `Edit` or editable `ComboBox` can supply the control bounds.
+  Read-only fields and list-only native combo boxes fall back to the pointer.
 
 Placement probes can read focus identity, control type, range metadata, and
 geometry. They do not query input text, control names, or window titles.

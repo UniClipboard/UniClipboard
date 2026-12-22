@@ -1,0 +1,366 @@
+{
+  "generatedAt": "2026-12-22T17:42:11Z",
+  "source": "fallback (llm-error)",
+  "model": "deterministic",
+  "coverage": "supported",
+  "summary": "检测到 20 个桌面端 UI 文件变更，已编排 5 组定向预览场景。",
+  "changedFiles": [
+    "app/desktop/cmd/unic-desktop/cue_entry.go",
+    "app/desktop/cmd/unic-desktop/roles_panel.go",
+    "app/desktop/designspec/cues.toml",
+    "app/desktop/internal/cue/controller.go",
+    "app/desktop/internal/cue/icons.go",
+    "app/desktop/internal/cue/send.go",
+    "app/desktop/internal/cue/send_test.go",
+    "app/desktop/internal/cue/view.go",
+    "app/desktop/internal/cue/window.go",
+    "app/desktop/internal/cuehelper/coordinator.go",
+    "app/desktop/internal/cuehelper/coordinator_test.go",
+    "app/desktop/internal/cuehelper/send.go",
+    "app/desktop/internal/desktopui/designspec_cue_test.go",
+    "app/desktop/internal/desktopui/i18n.go",
+    "app/desktop/internal/desktopui/live_quick.go",
+    "app/desktop/internal/desktopui/process_panel.go",
+    "app/desktop/internal/desktopui/quick_panel_model.go",
+    "app/desktop/internal/desktopui/quick_panel_multi.go",
+    "app/desktop/internal/desktopui/quick_panel_previews.go",
+    "app/desktop/internal/desktopui/quick_panel_send_test.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go",
+    "app/desktop/internal/desktopui/quick_panel_window.go",
+    "app/desktop/internal/helper/roles_native.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "动作提示",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "接收进度提示",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "悬浮 Stack 控制条",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "悬浮 Stack 光标卡片",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "Quick Panel",
+      "reason": "检测到快捷面板视图或交互变更"
+    }
+  ],
+  "reviewHints": [
+    "检查受影响页面的布局间距、文字截断与信息层级",
+    "观察点击交互后的选中态与局部刷新是否顺滑无闪烁"
+  ],
+  "scenarios": [
+    {
+      "id": "cue-light",
+      "title": "动作提示",
+      "page": "cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 3.925117275,
+      "mp4": "cue-light.mp4",
+      "gif": "cue-light.gif",
+      "screenshots": [
+        {
+          "file": "cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录动作胶囊当前外观。",
+          "width": 1036,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察动作提示中的快捷操作与按钮布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录动作胶囊当前外观。",
+          "target": "cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停主动作，检查按钮反馈。",
+          "target": "打开链接",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停次动作，检查按钮反馈。",
+          "target": "生成二维码",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停另一项次动作，检查按钮反馈。",
+          "target": "转纯文本",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停关闭按钮，检查反馈。",
+          "target": "关闭",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "receive-cue-light",
+      "title": "接收进度提示",
+      "page": "receive-cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 3.752502056,
+      "mp4": "receive-cue-light.mp4",
+      "gif": "receive-cue-light.gif",
+      "screenshots": [
+        {
+          "file": "receive-cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截取当前接收进度提示浮窗。",
+          "width": 934,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看接收文件数量和来源设备信息。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取当前接收进度提示浮窗。",
+          "target": "receive-cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "确认当前接收进度百分比。",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "查看已接收与总文件大小。",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查取消接收按钮的位置，不触发取消。",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-light",
+      "title": "悬浮 Stack 控制条",
+      "page": "stack",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 2.932033872,
+      "mp4": "stack-light.mp4",
+      "gif": "stack-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图记录点击前的控制条状态。",
+          "width": 1208,
+          "height": 248
+        },
+        {
+          "file": "stack-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "截图记录切换后的控制条状态。",
+          "width": 1208,
+          "height": 248
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察悬浮 Stack 控制条的当前序号与预览内容。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录点击前的控制条状态。",
+          "target": "stack-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击“下一张”，切换当前预览。",
+          "target": "下一张",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查当前序号和预览内容是否随选择更新。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录切换后的控制条状态。",
+          "target": "stack-light-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-cursor-light",
+      "title": "悬浮 Stack 光标卡片",
+      "page": "stack-cursor",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 1.3533483240000002,
+      "mp4": "stack-cursor-light.mp4",
+      "gif": "stack-cursor-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-cursor-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截取当前浅色主题下的卡片画面。",
+          "width": 612,
+          "height": 340
+        },
+        {
+          "file": "stack-cursor-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截取悬停后的卡片状态，检查提示与卡片内容的相对位置。",
+          "width": 612,
+          "height": 340
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察悬浮 Stack 卡片的整体布局，确认堆叠、当前项与猫咪的位置。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取当前浅色主题下的卡片画面。",
+          "target": "stack-cursor-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取悬停后的卡片状态，检查提示与卡片内容的相对位置。",
+          "target": "stack-cursor-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-dark",
+      "title": "快捷面板键盘浏览（深色）",
+      "page": "quick-panel",
+      "theme": "dark",
+      "width": 680,
+      "height": 560,
+      "pixelScale": 2,
+      "durationSec": 1.665310411,
+      "mp4": "quick-panel-dark.mp4",
+      "gif": "quick-panel-dark.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录深色主题下的快捷面板初始列表。",
+          "width": 1640,
+          "height": 822
+        },
+        {
+          "file": "quick-panel-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看第一次键盘切换后的高亮位置。",
+          "width": 1640,
+          "height": 822
+        },
+        {
+          "file": "quick-panel-dark-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录连续键盘切换后的列表高亮状态。",
+          "width": 1640,
+          "height": 822
+        },
+        {
+          "file": "quick-panel-dark-04-step-8.png",
+          "name": "step-8",
+          "caption": "截图记录再次切换后的高亮状态",
+          "width": 1640,
+          "height": 822
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察快捷面板初始列表与当前焦点状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录深色主题下的快捷面板初始列表。",
+          "target": "quick-panel-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "按一次向下键，检查高亮是否移动到下一条记录。",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看第一次键盘切换后的高亮位置。",
+          "target": "quick-panel-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "再次按向下键，确认高亮可继续在列表中切换。",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录连续键盘切换后的列表高亮状态。",
+          "target": "quick-panel-dark-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "继续用方向键向下切换快捷面板高亮项",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录再次切换后的高亮状态",
+          "target": "quick-panel-dark-04-step-8.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\"",
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\"",
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\""
+      ]
+    }
+  ]
+}

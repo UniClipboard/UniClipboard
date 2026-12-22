@@ -64,9 +64,16 @@ type capturedPlatform struct {
 	quickpanel.Platform
 	target       quickpanel.Target
 	captureError error
+	keepFocus    bool
 }
 
 func (p *capturedPlatform) Capture() (quickpanel.Target, error) { return p.target, p.captureError }
+
+// OwnsForeground lets a panel that kept the target's focus hand off to it.
+// Activate then only confirms that the target is still in front.
+func (p *capturedPlatform) OwnsForeground() bool {
+	return p.keepFocus || p.Platform.OwnsForeground()
+}
 func (p *capturedPlatform) ActivateBeforeHide() bool {
 	handoff, ok := p.Platform.(quickpanel.ForegroundHandoff)
 	return ok && handoff.ActivateBeforeHide()
@@ -126,8 +133,7 @@ func (p *ProcessPanel) Focused() bool {
 }
 func (p *ProcessPanel) Focus() {
 	if p.Visible() && p.window != nil {
-		p.window.Show()
-		p.window.Focus()
+		p.showWindow()
 		p.window.Invalidate()
 	}
 }
@@ -137,6 +143,11 @@ func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 	q.live.d.preferredLanguages = append([]string(nil), p.preferredLanguages...)
 	q.live.d.language = q.live.d.live.config.Config.Desktop.Language
 	q.live.d.devices = []device{{id: "local"}}
+	q.keepFocus = p.native.keepFocus
+	// Routed typing appends to the buffer. Keep filters and failed merge recovery.
+	if q.keepFocus && p.resume.merge == nil {
+		p.resume.buffer = ""
+	}
 	s := q.search()
 	s.searchConditions = p.resume.searchConditions
 	s.buffer, s.last = p.resume.buffer, p.resume.buffer
@@ -210,14 +221,16 @@ func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError 
 			return
 		}
 		q.visible = visible
+		if !visible {
+			q.stopRoutedKeys()
+		}
 		if p.onVisibility != nil {
 			p.onVisibility(visible)
 		}
 		q.blurDue = time.Time{}
 		q.blurObservedDuringConsent = false
 		if visible && p.window != nil {
-			p.window.Show()
-			p.window.Focus()
+			p.showWindow()
 		}
 		q.update()
 	}
@@ -276,8 +289,7 @@ func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError 
 	q.live.d.live.loadHistory(q.live.d, false)
 	winStart := time.Now()
 	p.window = openQuickWindow(q, pos, func() { p.release(q, false) })
-	p.window.Show()
-	p.window.Focus()
+	p.showWindow()
 	p.window.Invalidate()
 	q.telemetry.recordWindowCreate(time.Since(winStart))
 }
@@ -370,6 +382,7 @@ func (p *ProcessPanel) release(q *quickPanelState, destroy bool) {
 			}
 		}
 	}
+	q.stopRoutedKeys()
 	w := p.window
 	p.state, p.window = nil, nil
 	if q.live != nil {

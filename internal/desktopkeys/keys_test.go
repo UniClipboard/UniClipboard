@@ -54,3 +54,15 @@ func TestBuildActionsForGOOSFloatingStackDefaults(t *testing.T) {
 		})
 	}
 }
+
+func TestKeepFocusPanelIsOptInOnWindows(t *testing.T) {
+	for _, goos := range []string{"windows", "darwin", "linux"} {
+		i := slices.IndexFunc(buildActionsForGOOS(goos), func(a Action) bool { return a.ID == TogglePanelKeepFocus })
+		if (i >= 0) != (goos == "windows") {
+			t.Fatalf("%s: unexpected action index %d", goos, i)
+		}
+		if i >= 0 && len(buildActionsForGOOS(goos)[i].Defaults) != 0 {
+			t.Fatal("the shortcut must start unbound")
+		}
+	}
+}

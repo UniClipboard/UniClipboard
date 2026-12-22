@@ -47,6 +47,8 @@ type portalShortcutSpec struct {
 type globalShortcuts struct {
 	listeningModifier  string
 	stopModifier       context.CancelFunc
+	stopOpening        func()
+	openingRoutes      []quickpanel.OpeningShortcut
 	winVRuntimeReady   bool
 	ctx                context.Context
 	register           func(context.Context, string, func()) (func(), error)

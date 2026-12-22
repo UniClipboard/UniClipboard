@@ -164,6 +164,12 @@ func (r *trayRuntime) nativeCommand(call context.Context, command string, raw js
 			r.cue.Wake()
 		}
 		return nil, nil
+	case "take-opening":
+		var req host.PanelActivation
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+		return r.openingKeys.Take(req.Opening, req.Target)
 	case "panel-visibility":
 		var in struct {
 			Visible bool `json:"visible"`

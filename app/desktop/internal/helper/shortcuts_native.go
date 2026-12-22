@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -11,6 +12,7 @@ import (
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
+	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 	"github.com/uniclipboard/unic/app/desktop/internal/waylandbinds"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -38,7 +40,14 @@ func (r *trayRuntime) bindShortcuts(nativePlatform quickpanel.Platform, portalAv
 	}
 	shortcutHandlers := map[string]func(){
 		desktopkeys.TogglePanel: func() { host.NativeAsync(r.togglePanel) },
-		desktopkeys.ShowMain:    showDesktop,
+		desktopkeys.TogglePanelKeepFocus: func() {
+			token := r.openingKeys.Claim()
+			host.NativeAsync(func(ctx context.Context) error {
+				defer r.openingKeys.Cancel(token)
+				return r.openPanelWithOpening(ctx, host.PanelKeepFocus, "hotkey", token)
+			})
+		},
+		desktopkeys.ShowMain: showDesktop,
 		desktopkeys.ShowFavorites: func() {
 			host.NativeAsync(func(ctx context.Context) error { return r.openPanelFiltered(ctx, true) })
 		},
@@ -61,6 +70,9 @@ func (r *trayRuntime) bindShortcuts(nativePlatform quickpanel.Platform, portalAv
 	return func() {
 		if shortcuts.stopModifier != nil {
 			shortcuts.stopModifier()
+		}
+		if shortcuts.stopOpening != nil {
+			shortcuts.stopOpening()
 		}
 		_ = shortcuts.apply(config.Desktop{}, true, nil)
 	}
@@ -94,6 +106,9 @@ func (r *trayRuntime) refreshShortcuts(shortcuts *globalShortcuts, nativePlatfor
 	}
 	hadWinV := shortcuts.keys["super+v"] != nil
 	res := shortcuts.apply(desktop, paused, handlers)
+	if err := shortcuts.watchOpening(&r.openingKeys, retry); err != nil {
+		message = "无法启用快捷面板按键保护。"
+	}
 	if !paused {
 		if err := shortcuts.refreshWinV(hadWinV, retry, runtimeReady); err != nil {
 			message = "无法重新注册 Win+V。请重试。"
@@ -122,6 +137,31 @@ func (r *trayRuntime) refreshShortcuts(shortcuts *globalShortcuts, nativePlatfor
 		shortcuts.onBound = func(result globalShortcutsResult) { publish(result) }
 	}
 	return publish(res)
+}
+
+func (g *globalShortcuts) watchOpening(keys *quickpanel.OpeningKeys, retry bool) error {
+	var routes []quickpanel.OpeningShortcut
+	for _, b := range g.plan {
+		if b.actionID == desktopkeys.TogglePanelKeepFocus && b.parseErr == nil && !g.failed[b.first] && !g.failed[b.second] {
+			routes = append(routes, quickpanel.OpeningShortcut{First: shortcutkey.Parse(b.first), Second: shortcutkey.Parse(b.second)})
+		}
+	}
+	if !retry && slices.Equal(routes, g.openingRoutes) {
+		return nil
+	}
+	if g.stopOpening != nil {
+		g.stopOpening()
+		g.stopOpening, g.openingRoutes = nil, nil
+	}
+	if len(routes) == 0 {
+		return nil
+	}
+	stop, err := keys.Watch(routes)
+	if err != nil {
+		return err
+	}
+	g.stopOpening, g.openingRoutes = stop, routes
+	return nil
 }
 
 func (g *globalShortcuts) listenForModifier(platform quickpanel.Platform, modifier string, retry bool, trigger func()) bool {

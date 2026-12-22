@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
@@ -242,6 +243,24 @@ func runPanel(settings *config.Manager) error {
 					HistoryIDs: selected,
 				}, nil)
 			}(slices.Clone(ids))
+		})
+		p.panel.SetSendQueuedCallback(func(notice cuehelper.SendNotice) {
+			go func(n cuehelper.SendNotice) {
+				callCtx, callCancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer callCancel()
+				err := desktopprocess.Call(callCtx, dir, desktopprocess.Helper, "send-cue", n, nil)
+				if !errors.Is(err, desktopprocess.ErrUnavailable) || !settings.Current().Desktop.Cue.EnabledOrDefault() {
+					return
+				}
+				var visible cuehelper.Visibility
+				cueErr := desktopprocess.Call(callCtx, dir, desktopprocess.Cue, "refresh", cuehelper.Visibility{Send: &n}, &visible)
+				if errors.Is(cueErr, desktopprocess.ErrUnavailable) {
+					_, _ = desktopprocess.LaunchEnv(callCtx, dir, socket, desktopprocess.Cue, []string{
+						"UNIC_CUE_SEND_OP=" + n.OperationID,
+						"UNIC_CUE_SEND_REQ=" + n.RequestID,
+					})
+				}
+			}(notice)
 		})
 		p.panel.SetTelemetryCallback(qpReporter.Submit)
 		p.panel.SetViewReleasedCallback(p.idle.touch)

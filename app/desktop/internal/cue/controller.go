@@ -11,10 +11,11 @@ const (
 	maxVisibleCueLifetime = 30 * time.Second
 
 	// Exact timings from prototype/cue-receive-progress.html:
-	completedMorphDelay   = 300 * time.Millisecond
-	completedHoldDuration = 1150 * time.Millisecond
-	failedHoldDuration    = 2000 * time.Millisecond
-	morphDuration         = 360 * time.Millisecond
+	completedMorphDelay       = 300 * time.Millisecond
+	completedHoldDuration     = 1150 * time.Millisecond
+	sendCompletedHoldDuration = 1600 * time.Millisecond
+	failedHoldDuration        = 2000 * time.Millisecond
+	morphDuration             = 360 * time.Millisecond
 )
 
 // Controller owns the ephemeral Floating Pill state machine:
@@ -27,6 +28,7 @@ type Controller struct {
 	pendingSlot   *api.CueSlot
 	receive       *ReceiveSnapshot
 	prevRecv      *ReceiveSnapshot
+	send          *SendSnapshot
 	phaseEntered  time.Time
 	morphStart    time.Time
 	morphT        float32
@@ -51,8 +53,9 @@ type PillState struct {
 	Slot     *api.CueSlot
 	Receive  *ReceiveSnapshot
 	PrevRecv *ReceiveSnapshot // non-nil while morphing from receive -> action
-	MorphT   float32          // 0..1 morph progress (1 when settled in action mode)
-	AnimTime float64          // monotonic seconds for subtle motion cues
+	Send     *SendSnapshot
+	MorphT   float32 // 0..1 morph progress (1 when settled in action mode)
+	AnimTime float64 // monotonic seconds for subtle motion cues
 	Language string
 	Shortcut string
 	Progress float32 // 1.0 = full time remaining, 0.0 = expired
@@ -71,6 +74,12 @@ func (s PillState) IsMorphing() bool {
 // (receiving, completed, or failed) rather than an Action Cue.
 func (s PillState) IsReceiveMode() bool {
 	return s.Slot == nil && s.Receive != nil
+}
+
+// IsSendMode reports whether the pill is currently displaying outbound send
+// progress or completion state.
+func (s PillState) IsSendMode() bool {
+	return s.Slot == nil && s.Receive == nil && s.Send != nil
 }
 
 // NewController creates a Cue controller with the configured display duration
@@ -126,8 +135,15 @@ func (c *Controller) Update(slot api.CueSlot, now time.Time) {
 		}
 	}
 
+	// Defer replacing an active outbound transfer until it finishes.
+	if c.slot == nil && c.receive == nil && c.send != nil && c.send.Phase == SendPhaseSending {
+		c.pendingSlot = &cp
+		return
+	}
+
 	c.receive = nil
 	c.prevRecv = nil
+	c.send = nil
 	c.pendingSlot = nil
 	c.morphStart = time.Time{}
 	c.morphT = 1
@@ -163,9 +179,10 @@ func (c *Controller) UpdateReceive(snap ReceiveSnapshot, now time.Time) {
 		cp.Fraction = 1
 	}
 
-	// Switching from an Action Cue to a new inbound receive clears the Action Cue.
-	if c.slot != nil && snap.Phase == ReceivePhaseReceiving {
+	// Switching from an Action Cue or Send Cue to a new inbound receive clears them.
+	if snap.Phase == ReceivePhaseReceiving && (c.slot != nil || c.send != nil) {
 		c.slot = nil
+		c.send = nil
 		c.prevRecv = nil
 		c.pendingSlot = nil
 		c.morphStart = time.Time{}
@@ -191,6 +208,70 @@ func (c *Controller) ClearReceive(opID string) {
 	defer c.mu.Unlock()
 	if c.receive != nil && (opID == "" || c.receive.OperationID == opID) {
 		c.receive = nil
+		c.pendingSlot = nil
+	}
+}
+
+// UpdateSend updates the active outbound send-progress or completion state in place.
+func (c *Controller) UpdateSend(snap SendSnapshot, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	c.ensureAnimOriginLocked(now)
+
+	prevPhase := SendPhaseNone
+	prevOpID := ""
+	if c.send != nil {
+		prevPhase = c.send.Phase
+		prevOpID = c.send.OperationID
+	}
+
+	// Do not regress a terminal send state back to sending for the same op.
+	if prevOpID != "" && prevOpID == snap.OperationID && prevPhase != SendPhaseNone && prevPhase != SendPhaseSending && snap.Phase == SendPhaseSending {
+		return
+	}
+
+	cp := snap
+	if cp.Phase == SendPhaseCompleted {
+		cp.Fraction = 1
+		cp.Indeterminate = false
+	}
+
+	// An explicit send takes over from an Action Cue or non-active Receive beat.
+	if c.slot != nil {
+		c.slot = nil
+		c.prevRecv = nil
+		c.pendingSlot = nil
+		c.morphStart = time.Time{}
+		c.morphT = 1
+		c.hovered = false
+	}
+	if c.receive != nil && c.receive.Phase != ReceivePhaseReceiving {
+		c.receive = nil
+	}
+
+	c.send = &cp
+	if prevOpID != cp.OperationID || prevPhase != cp.Phase {
+		c.phaseEntered = now
+		c.pulseSeq++
+	}
+	c.lastTick = now
+	if cp.Phase == SendPhaseSending {
+		c.deadline = time.Time{}
+	}
+}
+
+// ClearSend clears the active outbound send view (e.g., when cancelled or dismissed).
+func (c *Controller) ClearSend(opID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.send != nil && (opID == "" || c.send.OperationID == opID) {
+		c.send = nil
 		c.pendingSlot = nil
 	}
 }
@@ -247,7 +328,10 @@ func (c *Controller) NeedsFastTick() bool {
 	if c.slot != nil && c.prevRecv != nil && c.morphT < 1 {
 		return true
 	}
-	return c.slot == nil && c.receive != nil && c.receive.Phase == ReceivePhaseReceiving
+	if c.slot == nil && c.receive != nil && c.receive.Phase == ReceivePhaseReceiving {
+		return true
+	}
+	return c.slot == nil && c.receive == nil && c.send != nil && c.send.Phase == SendPhaseSending
 }
 
 func (c *Controller) advance(now time.Time) (expired, changed bool) {
@@ -265,9 +349,13 @@ func (c *Controller) advance(now time.Time) (expired, changed bool) {
 		c.animTime = newAnim
 	}
 
-	// 1. Receive-only states (receiving / completed / failed)
+	// 1. Receive-only or Send-only states
 	if c.slot == nil {
-		expired, changed = c.advanceReceiveLocked(now)
+		if c.receive != nil {
+			expired, changed = c.advanceReceiveLocked(now)
+		} else {
+			expired, changed = c.advanceSendLocked(now)
+		}
 		c.mu.Unlock()
 		return expired, changed
 	}
@@ -324,6 +412,7 @@ func (c *Controller) Close() {
 	c.pendingSlot = nil
 	c.receive = nil
 	c.prevRecv = nil
+	c.send = nil
 	c.mu.Unlock()
 }
 
@@ -346,6 +435,11 @@ func (c *Controller) Snapshot() PillState {
 		cp := *c.prevRecv
 		prevCopy = &cp
 	}
+	var sendCopy *SendSnapshot
+	if c.send != nil {
+		cp := *c.send
+		sendCopy = &cp
+	}
 	var progress float32
 	if c.total > 0 && c.remaining > 0 {
 		progress = float32(c.remaining) / float32(c.total)
@@ -357,6 +451,7 @@ func (c *Controller) Snapshot() PillState {
 		Slot:     slotCopy,
 		Receive:  recvCopy,
 		PrevRecv: prevCopy,
+		Send:     sendCopy,
 		MorphT:   c.morphT,
 		AnimTime: c.animTime,
 		Language: c.language,
@@ -412,6 +507,43 @@ func (c *Controller) advanceReceiveLocked(now time.Time) (expired, changed bool)
 	case ReceivePhaseFailed:
 		if now.Sub(c.phaseEntered) >= failedHoldDuration {
 			c.receive = nil
+			return true, true
+		}
+		c.lastTick = now
+		return false, false
+	default:
+		return true, false
+	}
+}
+
+func (c *Controller) advanceSendLocked(now time.Time) (expired, changed bool) {
+	if c.send == nil {
+		return true, false
+	}
+	switch c.send.Phase {
+	case SendPhaseSending:
+		c.lastTick = now
+		return false, true
+	case SendPhaseCompleted:
+		elapsed := now.Sub(c.phaseEntered)
+		if c.pendingSlot != nil && elapsed >= completedMorphDelay {
+			slot := *c.pendingSlot
+			c.pendingSlot = nil
+			if slot.ExpiresAtMs > now.UnixMilli() {
+				c.send = nil
+				c.activateSlotLocked(slot, now)
+				return false, true
+			}
+		}
+		if elapsed >= sendCompletedHoldDuration {
+			c.send = nil
+			return true, true
+		}
+		c.lastTick = now
+		return false, false
+	case SendPhasePartial, SendPhaseFailed:
+		if now.Sub(c.phaseEntered) >= failedHoldDuration {
+			c.send = nil
 			return true, true
 		}
 		c.lastTick = now

@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -33,6 +34,7 @@ type ProcessPanel struct {
 	onVisibility       func(bool)
 	onViewReleased     func()
 	onStartStack       func([]string)
+	onSendQueued       func(cuehelper.SendNotice)
 	telemetry          func(observability.QuickPanelSample)
 	state              *quickPanelState
 	window             *mygo.Window
@@ -122,6 +124,10 @@ func (p *ProcessPanel) HasView() bool { return p.state != nil }
 func (p *ProcessPanel) SetStackCallback(fn func([]string)) {
 	p.onStartStack = fn
 }
+
+func (p *ProcessPanel) SetSendQueuedCallback(fn func(cuehelper.SendNotice)) {
+	p.onSendQueued = fn
+}
 func (p *ProcessPanel) SetTelemetryCallback(fn func(observability.QuickPanelSample)) {
 	p.telemetry = fn
 }
@@ -156,6 +162,7 @@ func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 	s.end = s.start
 	q.windowZoom, q.textZoom = p.resume.windowZoom, p.resume.textZoom
 	q.onStartStack = p.onStartStack
+	q.onSendQueued = p.onSendQueued
 	if p.resume.merge != nil {
 		q.multiMode = true
 		q.multiIDs = slices.Clone(p.resume.merge.ids)

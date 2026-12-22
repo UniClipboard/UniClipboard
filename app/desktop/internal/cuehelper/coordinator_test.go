@@ -67,3 +67,53 @@ func TestCoordinatorGlobalShortcutsDisabled(t *testing.T) {
 		t.Fatalf("expected binding restored after re-enabling, got %+v", b)
 	}
 }
+
+func TestCoordinatorPendingSendPreservedAcrossQuickPanelSuppression(t *testing.T) {
+	c := New("", "", nil, nil)
+	c.SetSuppressed("quick_panel", true)
+
+	// Drain wake from SetSuppressed.
+	select {
+	case <-c.wake:
+	default:
+	}
+
+	c.NotifySend(SendNotice{
+		OperationID: "op-qp-1",
+		RequestID:   "req-qp-1",
+		TargetName:  "工作电脑",
+		TargetCount: 1,
+	})
+	select {
+	case <-c.wake:
+	default:
+		t.Fatal("expected Wake() on NotifySend")
+	}
+
+	// Pending send stays available while Quick Panel is still dismissing.
+	got := c.PendingSend()
+	if got == nil || got.OperationID != "op-qp-1" || got.TargetName != "工作电脑" {
+		t.Fatalf("expected pending send notice while suppressed, got %+v", got)
+	}
+
+	// Clearing Quick Panel suppression wakes reconciliation with notice intact.
+	c.SetSuppressed("quick_panel", false)
+	select {
+	case <-c.wake:
+	default:
+		t.Fatal("expected Wake() when quick_panel suppression clears")
+	}
+	if got = c.PendingSend(); got == nil || got.OperationID != "op-qp-1" {
+		t.Fatalf("expected pending send notice after unsuppress, got %+v", got)
+	}
+
+	// Clearing a different operation ID keeps the newer send notice.
+	c.clearPendingSend("op-other")
+	if got = c.PendingSend(); got == nil || got.OperationID != "op-qp-1" {
+		t.Fatalf("clearPendingSend with mismatched opID dropped active notice: %+v", got)
+	}
+	c.clearPendingSend("op-qp-1")
+	if got = c.PendingSend(); got != nil {
+		t.Fatalf("expected nil pending send after clear, got %+v", got)
+	}
+}

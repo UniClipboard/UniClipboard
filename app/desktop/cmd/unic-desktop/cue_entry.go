@@ -142,15 +142,12 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 
 	c := api.NewClient(socket)
 	fetchCtx, cancelFetch := context.WithTimeout(ctx, 2*time.Second)
-	initial := fetchInitialCueState(fetchCtx, c)
+	initial := fetchInitialCueState(fetchCtx, dir, c)
 	cancelFetch()
-	if initial.Slot == nil && initial.Receive == nil {
+	if initial.Slot == nil && initial.Receive == nil && initial.Send == nil {
 		return nil
 	}
 
-	type cueIdentity struct {
-		CueID string `json:"cue_id"`
-	}
 	var visible atomic.Value
 	visible.Store("")
 	signals := make(chan cue.Signal, 8)
@@ -167,7 +164,7 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 			return nil, nil
 
 		case "refresh", "clear":
-			var identity cueIdentity
+			var identity cuehelper.Visibility
 			if len(payload) != 0 {
 				if err := json.Unmarshal(payload, &identity); err != nil {
 					return nil, errors.New("invalid cue command payload")
@@ -180,7 +177,7 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 			defer rcancel()
 			shown := make(chan string, 1)
 			select {
-			case signals <- cue.Signal{Context: rctx, CueID: identity.CueID, Clear: cmd == "clear", Shown: shown}:
+			case signals <- cue.Signal{Context: rctx, CueID: identity.CueID, Send: identity.Send, Clear: cmd == "clear", Shown: shown}:
 			case <-rctx.Done():
 				return nil, rctx.Err()
 			}
@@ -189,14 +186,14 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 			}
 			select {
 			case id := <-shown:
-				return cueIdentity{CueID: id}, nil
+				return cuehelper.Visibility{CueID: id}, nil
 			case <-rctx.Done():
 				return nil, rctx.Err()
 			}
 		case "quit":
 			return desktopprocess.ReplyAfter(map[string]bool{"ok": true}, cancel), nil
 		case "status":
-			return cueIdentity{CueID: visible.Load().(string)}, nil
+			return cuehelper.Visibility{CueID: visible.Load().(string)}, nil
 		default:
 			return nil, errors.New("unknown cue command")
 		}
@@ -222,7 +219,7 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 		notices.Go(func() {
 			nctx, ncancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
 			defer ncancel()
-			_ = desktopprocess.Call(nctx, dir, desktopprocess.Helper, command, cueIdentity{CueID: id}, nil)
+			_ = desktopprocess.Call(nctx, dir, desktopprocess.Helper, command, cuehelper.Visibility{CueID: id}, nil)
 		})
 	}
 	return cue.RunWindow(ctx, c, settings.Current().Desktop, initial, signals, func(id string) {
@@ -236,10 +233,24 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 	})
 }
 
-func fetchInitialCueState(ctx context.Context, c *api.Client) cue.InitialState {
+func fetchInitialCueState(ctx context.Context, dir string, c *api.Client) cue.InitialState {
 	var initial cue.InitialState
 	if st, err := c.Cue(ctx); err == nil && st.Slot != nil {
 		initial.Slot = st.Slot
+	}
+	if notice := fetchPendingSendNotice(ctx, dir); notice != nil {
+		if op, err := c.Operation(ctx, notice.OperationID); err == nil {
+			if ss, ok := cue.SendSnapshotFromOperation(op, func(id engineapi.DeviceID) string {
+				return resolvePeerDisplayName(ctx, c, id)
+			}, *notice); ok {
+				initial.Send = &ss
+				initial.SendNotice = notice
+			}
+		} else if notice.OperationID != "" {
+			ss := cue.SendSnapshotFromNotice(*notice)
+			initial.Send = &ss
+			initial.SendNotice = notice
+		}
 	}
 	ops, err := c.Operations(ctx, api.OperationsFilter{Active: true})
 	if err != nil {
@@ -256,6 +267,23 @@ func fetchInitialCueState(ctx context.Context, c *api.Client) cue.InitialState {
 		}
 	}
 	return initial
+}
+
+func fetchPendingSendNotice(ctx context.Context, dir string) *cuehelper.SendNotice {
+	probeCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	var notice *cuehelper.SendNotice
+	err := desktopprocess.Call(probeCtx, dir, desktopprocess.Helper, "cue-send-status", nil, &notice)
+	cancel()
+	if err == nil && notice != nil && (notice.OperationID != "" || notice.RequestID != "") {
+		return notice
+	}
+	if opID := os.Getenv("UNIC_CUE_SEND_OP"); opID != "" {
+		return &cuehelper.SendNotice{
+			OperationID: opID,
+			RequestID:   os.Getenv("UNIC_CUE_SEND_REQ"),
+		}
+	}
+	return nil
 }
 
 func resolvePeerDisplayName(ctx context.Context, c *api.Client, id engineapi.DeviceID) string {

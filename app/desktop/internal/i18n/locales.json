@@ -20326,5 +20326,40 @@
     "pt-BR": "Ações em lote",
     "ru": "Пакетные действия",
     "de": "Stapelaktionen"
+  },
+  "正在发送到 %s": {
+    "en": "Sending to %s",
+    "ja": "%s に送信中",
+    "pt-BR": "Enviando para %s",
+    "ru": "Отправка на %s",
+    "de": "Sendet an %s"
+  },
+  "已发送到 %s": {
+    "en": "Sent to %s",
+    "ja": "%s に送信済み",
+    "pt-BR": "Enviado para %s",
+    "ru": "Отправлено на %s",
+    "de": "An %s gesendet"
+  },
+  "已发送到 %d 台设备": {
+    "en": "Sent to %d devices",
+    "ja": "%d 台のデバイスに送信済み",
+    "pt-BR": "Enviado para %d dispositivos",
+    "ru": "Отправлено на %d устр.",
+    "de": "An %d Geräte gesendet"
+  },
+  "已发送 %s": {
+    "en": "Sent %s",
+    "ja": "%s を送信済み",
+    "pt-BR": "%s enviado",
+    "ru": "Отправлено %s",
+    "de": "%s gesendet"
+  },
+  "取消发送": {
+    "en": "Cancel send",
+    "ja": "送信をキャンセル",
+    "pt-BR": "Cancelar envio",
+    "ru": "Отменить отправку",
+    "de": "Senden abbrechen"
   }
 }

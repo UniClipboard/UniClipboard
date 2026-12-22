@@ -98,7 +98,7 @@ func (p *quickPanelState) filterLabel(f searchCandidate) string {
 	return f.label
 }
 func (p *quickPanelState) actionLabel(a qpAction) string {
-	if a.id == "send:windows" || a.id == "send:linux" || a.id == "send:phone" {
+	if a.verbatim {
 		return a.label
 	}
 	return p.tr(a.label)

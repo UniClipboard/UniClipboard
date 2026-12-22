@@ -20,8 +20,11 @@ import (
 
 // Visibility identifies a Cue across private Desktop role calls.
 type Visibility struct {
-	CueID string `json:"cue_id"`
+	CueID string      `json:"cue_id,omitempty"`
+	Send  *SendNotice `json:"send,omitempty"`
 }
+
+const pendingSendTTL = 15 * time.Second
 
 type binding struct {
 	cueID   string
@@ -44,6 +47,8 @@ type Coordinator struct {
 	stopped           bool
 	shortcutsDisabled bool
 	suppressed        map[string]bool
+	pendingSend       *SendNotice
+	pendingSendAt     time.Time
 
 	queued     atomic.Bool
 	registered binding // mygo main thread only
@@ -111,6 +116,46 @@ func (c *Coordinator) IsSuppressed() bool {
 	return len(c.suppressed) > 0
 }
 
+// NotifySend records a Quick Panel initiated send so the Cue window displays
+// live progress (for large/slow transfers) or a brief completion capsule once
+// Quick Panel suppression clears.
+func (c *Coordinator) NotifySend(notice SendNotice) {
+	if notice.OperationID == "" && notice.RequestID == "" {
+		return
+	}
+	c.mu.Lock()
+	cp := notice
+	c.pendingSend = &cp
+	c.pendingSendAt = time.Now()
+	c.mu.Unlock()
+	c.Wake()
+}
+
+// PendingSend returns a fresh Quick Panel send notice awaiting Cue presentation.
+func (c *Coordinator) PendingSend() *SendNotice {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pendingSend == nil {
+		return nil
+	}
+	if !c.pendingSendAt.IsZero() && time.Since(c.pendingSendAt) > pendingSendTTL {
+		c.pendingSend = nil
+		c.pendingSendAt = time.Time{}
+		return nil
+	}
+	cp := *c.pendingSend
+	return &cp
+}
+
+func (c *Coordinator) clearPendingSend(opID string) {
+	c.mu.Lock()
+	if c.pendingSend != nil && (opID == "" || c.pendingSend.OperationID == opID) {
+		c.pendingSend = nil
+		c.pendingSendAt = time.Time{}
+	}
+	c.mu.Unlock()
+}
+
 // Hidden releases only the shortcut that belongs to the hidden window.
 func (c *Coordinator) Hidden(cueID string) {
 	if cueID == "" {
@@ -158,9 +203,18 @@ func (c *Coordinator) Run(ctx context.Context) {
 // window or clear a replacement. Each native binding is tied to the matching ID.
 func (c *Coordinator) reconcile(ctx context.Context, shown *string) time.Time {
 	cfg := c.config()
-	if !cfg.EnabledOrDefault() || c.IsSuppressed() {
+	if !cfg.EnabledOrDefault() {
+		c.clearPendingSend("")
 		c.clearWindow(ctx, shown)
 		return time.Time{}
+	}
+	if c.IsSuppressed() {
+		c.clearWindow(ctx, shown)
+		return time.Time{}
+	}
+	if notice := c.PendingSend(); notice != nil {
+		c.reconcileSend(ctx, shown, *notice)
+		return time.Now().Add(2 * time.Second)
 	}
 	read, cancelRead := context.WithTimeout(ctx, time.Second)
 	state, err := c.client.Cue(read)
@@ -239,8 +293,26 @@ func (c *Coordinator) reconcileReceive(ctx context.Context, shown *string) bool 
 	return true
 }
 
+func (c *Coordinator) reconcileSend(ctx context.Context, shown *string, notice SendNotice) {
+	c.mu.Lock()
+	c.candidate, c.hidden, c.desired = "", false, binding{}
+	c.mu.Unlock()
+	c.queueShortcut()
+	*shown = ""
+
+	showCtx, cancelShow := context.WithTimeout(ctx, 2*time.Second)
+	defer cancelShow()
+	var visible Visibility
+	if err := c.showVisibility(showCtx, Visibility{Send: &notice}, &visible); err == nil {
+		c.clearPendingSend(notice.OperationID)
+	}
+}
+
 func (c *Coordinator) show(ctx context.Context, cueID string, visible *Visibility) error {
-	in := Visibility{CueID: cueID}
+	return c.showVisibility(ctx, Visibility{CueID: cueID}, visible)
+}
+
+func (c *Coordinator) showVisibility(ctx context.Context, in Visibility, visible *Visibility) error {
 	err := desktopprocess.Call(ctx, c.dir, desktopprocess.Cue, "refresh", in, visible)
 	if errors.Is(err, desktopprocess.ErrStaleBuild) {
 		if retired, retireErr := desktopprocess.RetireStale(ctx, c.dir, desktopprocess.Cue); retireErr != nil {

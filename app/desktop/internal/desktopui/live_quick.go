@@ -15,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -29,25 +30,39 @@ type quickLive struct {
 	resetSelection    bool
 	root              func(string)
 	mergeDone         chan func()
+	sendDone          chan func()
 }
 
 func newLiveQuick(ctx context.Context, client *api.Client, theme string, root func(string)) *quickPanelState {
 	p := &quickPanelState{theme: theme, visible: true, hovered: -1, keyboard: true}
 	desktop := NewDesktop(ctx, client)
-	p.live = &quickLive{d: desktop.d, root: root, mergeDone: make(chan func(), 4)}
+	p.live = &quickLive{d: desktop.d, root: root, mergeDone: make(chan func(), 4), sendDone: make(chan func(), 4)}
 	p.live.d.isQuickPanel = true
 	p.live.d.search.initialized = true
 	return p
 }
 
 func (q *quickLive) poll(p *quickPanelState) {
-	if !p.isBlurPending() && q.mergeDone != nil {
-		for {
-			select {
-			case fn := <-q.mergeDone:
-				fn()
-			default:
-				goto drained
+	if !p.isBlurPending() {
+		if q.mergeDone != nil {
+			for {
+				select {
+				case fn := <-q.mergeDone:
+					fn()
+				default:
+					goto drainedMerge
+				}
+			}
+		}
+	drainedMerge:
+		if q.sendDone != nil {
+			for {
+				select {
+				case fn := <-q.sendDone:
+					fn()
+				default:
+					goto drained
+				}
 			}
 		}
 	}
@@ -128,6 +143,12 @@ drained:
 			p.schedulePreview()
 		}
 		p.update()
+	}
+
+	if p.menu != "" {
+		if rows := p.actions(); len(rows) > 0 && p.cursor >= len(rows) {
+			p.cursor = len(rows) - 1
+		}
 	}
 
 	if p.queryDue.IsZero() && !l.loading && !time.Now().Before(l.pageRetry) && l.cursor != "" && (p.selected >= len(p.rows)-8 || p.hovered >= len(p.rows)-8) {
@@ -228,8 +249,118 @@ func (p *quickPanelState) liveAction(id string) {
 	case "favorite":
 		d.toggleFavorites([]string{e.id})
 	}
-	p.menu = ""
+	p.closeMenu()
 	p.update()
+}
+
+func (p *quickPanelState) resolveSendTargets(target string) (devices []string, targetName string) {
+	peers := p.remoteDevices()
+	if target == "all" {
+		devices = make([]string, 0, len(peers))
+		for _, peer := range peers {
+			devices = append(devices, peer.id)
+		}
+		if len(peers) == 1 {
+			targetName = peers[0].name
+		}
+		return devices, targetName
+	}
+	for _, peer := range peers {
+		if peer.id == target {
+			return []string{peer.id}, peer.name
+		}
+	}
+	return nil, ""
+}
+
+func submitQuickSend(ctx context.Context, client *api.Client, reqID, entryID string, devices []string) (engine.SubmissionResult, bool) {
+	callCtx, timeoutCancel := context.WithTimeout(ctx, 15*time.Second)
+	defer timeoutCancel()
+
+	out, err := client.Submit(callCtx, api.SubmitInput{
+		RequestID: reqID,
+		HistoryID: entryID,
+		DeviceIDs: devices,
+		Async:     true,
+	})
+	if err == nil && out.Phase == engineapi.SubmissionProcessing {
+		out, err = client.WaitSubmission(callCtx, reqID, nil)
+	}
+	ok := err == nil && out.Error == nil && out.Phase != engineapi.SubmissionFailed && out.SyncDisposition == engineapi.SyncQueued
+	return out, ok
+}
+
+func (p *quickPanelState) finishQuickSend(sendCtx context.Context, gen uint64, cancel context.CancelFunc, notice cuehelper.SendNotice, succeeded bool) {
+	defer cancel()
+	if p.sendGen != gen || !p.visible || sendCtx.Err() != nil {
+		return
+	}
+	p.sendCancel = nil
+	p.sendBusy = false
+	p.sendSince = time.Time{}
+	if !succeeded {
+		p.update()
+		return
+	}
+	if p.onSendQueued != nil {
+		p.onSendQueued(notice)
+	}
+	p.closeMenu()
+	if p.live.system != nil {
+		p.live.system.Dismiss(true)
+	}
+	p.visible = false
+	p.update()
+}
+
+func (p *quickPanelState) liveSendTo(target string) {
+	q := p.live
+	if q == nil || p.sendBusy || q.d.live.busy || (q.system != nil && q.system.Busy) || !p.queryDue.IsZero() {
+		return
+	}
+	e := p.active()
+	if e == nil || e.lost {
+		return
+	}
+	devices, targetName := p.resolveSendTargets(target)
+	if len(devices) == 0 {
+		return
+	}
+	if q.sendDone == nil {
+		q.sendDone = make(chan func(), 4)
+	}
+
+	reqID := newRequestID()
+	entryID := e.id
+	targetCount := len(devices)
+	client := q.d.live.client
+	sendCtx, cancel := context.WithCancel(q.d.live.ctx)
+	gen := p.sendGen
+	p.sendCancel = cancel
+	p.sendBusy = true
+	p.sendSince = p.panelNow()
+	p.update()
+
+	go func() {
+		out, succeeded := submitQuickSend(sendCtx, client, reqID, entryID, devices)
+		if sendCtx.Err() != nil {
+			cancel()
+			return
+		}
+		notice := cuehelper.SendNotice{
+			OperationID: string(out.OperationID),
+			RequestID:   cmp.Or(string(out.RequestID), reqID),
+			TargetName:  targetName,
+			TargetCount: targetCount,
+		}
+		fn := func() { p.finishQuickSend(sendCtx, gen, cancel, notice, succeeded) }
+		select {
+		case q.sendDone <- fn:
+			q.d.live.wake()
+		case <-sendCtx.Done():
+			cancel()
+		}
+	}()
 }
 
 // OpenQuickPanel uses the same target capture path for tray and global activation.

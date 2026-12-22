@@ -328,6 +328,63 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 				Fraction:      0.46,
 			},
 		}
+	case "send-determinate":
+		return cue.PillState{
+			Language: locale,
+			AnimTime: 0.4,
+			Send: &cue.SendSnapshot{
+				OperationID: "op-send-det",
+				RequestID:   "req-send-det",
+				Phase:       cue.SendPhaseSending,
+				TargetName:  "MacBook Pro",
+				TargetCount: 1,
+				BytesSent:   30 << 20,
+				TotalBytes:  48 << 20,
+				Fraction:    0.625,
+			},
+		}
+	case "send-indeterminate":
+		return cue.PillState{
+			Language: locale,
+			AnimTime: 0.65,
+			Send: &cue.SendSnapshot{
+				OperationID:   "op-send-indet",
+				RequestID:     "req-send-indet",
+				Phase:         cue.SendPhaseSending,
+				TargetCount:   3,
+				BytesSent:     2400 * 1024,
+				TotalBytes:    0,
+				Indeterminate: true,
+			},
+		}
+	case "send-completed":
+		return cue.PillState{
+			Language: locale,
+			Send: &cue.SendSnapshot{
+				OperationID: "op-send-done",
+				RequestID:   "req-send-done",
+				Phase:       cue.SendPhaseCompleted,
+				TargetName:  "MacBook Pro",
+				TargetCount: 1,
+				SentCount:   1,
+				Fraction:    1,
+			},
+		}
+	case "send-failed":
+		return cue.PillState{
+			Language: locale,
+			Send: &cue.SendSnapshot{
+				OperationID: "op-send-fail",
+				RequestID:   "req-send-fail",
+				Phase:       cue.SendPhaseFailed,
+				TargetName:  "MacBook Pro",
+				TargetCount: 1,
+				FailedCount: 1,
+				BytesSent:   20 << 20,
+				TotalBytes:  48 << 20,
+				Fraction:    0.42,
+			},
+		}
 	case "morph-mid":
 		return actionCueMorphState(locale, 0.52)
 	default:
@@ -481,6 +538,44 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		st.Receive = &receive
 		st.Receive.Fraction = 0.55
 		st.Receive.BytesReceived = 26 << 20
+		st.AnimTime = 0.7
+		state.Set(st)
+		tt.Frame()
+		afterImg := cloneRGBA(tt.Image())
+		vp := designspec.Viewport{Name: "cue", Width: w, Height: h}
+		allowed := ui.Rect{X: 0, Y: 0, W: dismiss.Bounds.X - 1, H: float32(h)}
+		vs := designspec.EvaluateCueTransition(designspec.CueTransitionInput{
+			Contract:     tr,
+			Context:      designspec.EvalContext{Scene: tr.Scene, Theme: theme, Locale: "zh-CN", Viewport: vp, Scale: 1},
+			BeforeImg:    beforeImg,
+			AfterImg:     afterImg,
+			BeforeNodes:  beforeNodes,
+			AfterNodes:   tt.AccessAll(),
+			AllowedRects: []ui.Rect{allowed},
+		})
+		return vs, afterImg, vp
+
+	case "send_progress_step":
+		st := actionCueDesignSpecState("send-determinate", "zh-CN")
+		st.Send.Fraction = 0.25
+		st.Send.BytesSent = 12 << 20
+		w, h := cue.WindowSize(st)
+		state := ui.NewSignal(st)
+		tt := ui.NewTesterWith(func() {
+			cue.RenderLivePill(state, cue.PillCallbacks{})
+		}, float32(w), float32(h), opts)
+		defer tt.Close()
+		tt.Frame()
+		beforeImg := cloneRGBA(tt.Image())
+		beforeNodes := tt.AccessAll()
+		dismiss, ok := tt.AccessByRole(ui.RoleButton, "取消发送")
+		if !ok {
+			t.Fatal("missing cancel send button")
+		}
+		send := *st.Send
+		st.Send = &send
+		st.Send.Fraction = 0.55
+		st.Send.BytesSent = 26 << 20
 		st.AnimTime = 0.7
 		state.Set(st)
 		tt.Frame()

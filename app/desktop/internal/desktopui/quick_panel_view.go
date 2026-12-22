@@ -619,6 +619,7 @@ func (p *quickPanelState) bindKeys(in *ui.TextInputElement) {
 
 	commands := shortcutCommands(overrides, map[string]func(){
 		desktopkeys.PanelActions:         p.openActions,
+		desktopkeys.PanelSend:            func() { p.openSendMenu(false) },
 		desktopkeys.PanelClear:           p.clear,
 		desktopkeys.PanelFavoritesFilter: p.toggleFavoriteFilter,
 		desktopkeys.PanelFavorite: func() {
@@ -633,6 +634,7 @@ func (p *quickPanelState) bindKeys(in *ui.TextInputElement) {
 	})
 	menuCommands := shortcutCommands(overrides, map[string]func(){
 		desktopkeys.PanelActions: p.openActions,
+		desktopkeys.PanelSend:    func() { p.openSendMenu(p.menu == "main") },
 	})
 	bind := func(mods ui.Modifiers, key ui.Key, fn func()) { handlers[shortcutStroke{mods, key}] = fn }
 	command := ui.Cmd
@@ -645,7 +647,9 @@ func (p *quickPanelState) bindKeys(in *ui.TextInputElement) {
 	p.bindPanelNavigation(command, bind)
 	p.bindPanelActions(command, bind)
 	ui.Shortcut(command, ui.KeyQ, func() {
+		p.closeMenu()
 		p.invalidateMerge()
+		p.invalidateSend()
 		if p.live.system != nil {
 			p.live.system.Dismiss(true)
 		}
@@ -678,7 +682,7 @@ func (p *quickPanelState) activatePanelSelection(plain, keep bool) {
 		return
 	}
 	if p.inMultiSelect() {
-		p.menu = ""
+		p.closeMenu()
 		if plain && !keep {
 			p.startFloatingStack()
 			return
@@ -686,7 +690,7 @@ func (p *quickPanelState) activatePanelSelection(plain, keep bool) {
 		p.mergeAndApply(true, keep)
 		return
 	}
-	p.menu = ""
+	p.closeMenu()
 	p.restore(true, plain, keep)
 }
 
@@ -717,10 +721,21 @@ func (p *quickPanelState) handlePanelMenuKey(key ui.TextKey, command ui.Modifier
 		p.navigate(false)
 	case (key.Mods == 0 && key.Key == ui.KeyDown) || (key.Mods == ui.Ctrl && key.Key == ui.KeyN):
 		p.navigate(true)
+	case key.Mods == 0 && key.Key == ui.KeyRight:
+		rows := p.actions()
+		if p.cursor >= 0 && p.cursor < len(rows) && rows[p.cursor].enabled && rows[p.cursor].submenu {
+			p.runAction(rows[p.cursor].id)
+		}
+	case key.Mods == 0 && (key.Key == ui.KeyLeft || key.Key == ui.KeyBackspace):
+		if p.menu == "send" {
+			p.leaveSendMenu()
+		}
 	case key.Mods == 0 && key.Key == ui.KeyEnter:
 		p.activatePanelSelection(false, false)
 	case key.Mods == command && key.Key == ui.KeyQ:
+		p.closeMenu()
 		p.invalidateMerge()
+		p.invalidateSend()
 		if p.live.system != nil {
 			p.live.system.Dismiss(true)
 		}
@@ -1760,41 +1775,124 @@ func (p *quickPanelState) renderSatellite(win *mygo.Window) {
 }
 
 func (p *quickPanelState) renderPanelMenu(k desktopkit.Kit, a qpPalette) {
-	ui.Text(p.tr("操作")).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet), s.NoShrink(true), s.Padding(qpSatelliteMenuPad))
+	ui.DynamicOn(func() string {
+		p.observePanel()
+		return p.menu + "\x00" + p.menuReturn + "\x00" + p.live.d.currentLanguage()
+	}, func(_ string) {
+		if p.menu == "send" && p.menuReturn == "main" {
+			ui.Row().Key("menu-hdr-back").Style(s.Width(s.Fill), s.Padding(qpSatelliteMenuPad), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				backBtn := ui.ButtonBase().Key("menu-back").Label(p.tr("返回")).KeepFocus().
+					Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Radius(4), s.Hover(s.Background(a.muted)))
+				backBtn.Children(func() {
+					ui.Text("←").Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet))
+					ui.Text(p.tr("发送到")).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet))
+				})
+				backBtn.OnClick(func() { p.leaveSendMenu(); p.input.Focus() })
+			})
+			return
+		}
+		ui.Text(p.menuTitle()).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet), s.NoShrink(true), s.Padding(qpSatelliteMenuPad))
+	})
 	scroll := k.Scroll().Key("satellite-menu-scroll").TrackScroll(p.satelliteScrollState()).Style(s.Grow(1), s.MinHeight(0))
 	scroll.Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(qpSatelliteMenuListPad), s.Gap(qpSatelliteMenuRowGap)).Children(func() {
 			type menuRow struct {
-				qpAction
-				index int
+				action    qpAction
+				index     int
+				separator bool
 			}
-			ui.For(func() []menuRow {
+			ui.ForStore(func() []menuRow {
 				p.observePanel()
 				actions := p.actions()
-				rows := make([]menuRow, len(actions))
-				for i, a := range actions {
-					rows[i] = menuRow{a, i}
+				rows := make([]menuRow, 0, len(actions)+1)
+				for i, act := range actions {
+					if act.separatorBefore {
+						rows = append(rows, menuRow{
+							action:    qpAction{id: "sep:" + act.id},
+							index:     -1,
+							separator: true,
+						})
+					}
+					rows = append(rows, menuRow{action: act, index: i})
 				}
 				return rows
-			}, func(row menuRow) string { return row.id }, func(row menuRow) {
-				b := ui.ButtonBase().Key(row.id).Label(p.actionLabel(row.qpAction)).KeepFocus().Disabled(!row.enabled).
-					Style(s.Width(s.Fill), s.Height(qpSatelliteMenuRowHeight), s.Padding(0, 10, 0, 10), s.Radius(7), s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.Dynamic(func() s.Attr {
-						p.observePanel()
-						if row.index == p.cursor {
-							return s.Of(s.Background(a.primary), s.TextColor(a.white))
-						}
-						return s.Of()
-					}))
-				if !row.enabled {
-					b.Style(s.Opacity(.45))
-				}
-				b.Children(func() {
-					ui.Text(p.actionLabel(row.qpAction)).Style(s.FontSize(p.scaledPanelText(13)), s.Grow(1))
-					if row.shortcut != "" {
-						qpKeycap(row.shortcut, a)
+			}, func(row menuRow) string { return row.action.id }, func(item *ui.Store[menuRow]) {
+				if item.Peek().separator {
+					sepCol := a.border
+					if k.Dark {
+						sepCol = k.Color("border-button-default")
 					}
+					ui.Box().Key(item.Peek().action.id).Style(s.Width(s.Fill), s.Height(qpSatelliteMenuSepHeight), s.Padding(0, 10), s.Justify(s.Center), s.NoShrink(true)).AccessHidden(true).Children(func() {
+						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(sepCol))
+					})
+					return
+				}
+				highlighted := func() bool {
+					p.observePanel()
+					return item.Get().index == p.cursor
+				}
+				b := ui.ButtonBase().Key(item.Peek().action.id).Label(func() string {
+					p.observePanel()
+					return p.actionLabel(item.Get().action)
+				}).KeepFocus().Disabled(func() bool {
+					return !item.Get().action.enabled
+				}).Style(s.Width(s.Fill), s.Height(qpSatelliteMenuRowHeight), s.Padding(0, 10, 0, 10), s.Radius(7), s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.NoShrink(true), s.Dynamic(func() s.Attr {
+					row := item.Get().action
+					attrs := s.Of()
+					if !row.enabled {
+						attrs = s.Of(attrs, s.Opacity(.45))
+					}
+					if highlighted() {
+						return s.Of(attrs, s.Background(a.primary), s.TextColor(a.white))
+					}
+					if row.enabled {
+						return s.Of(attrs, s.Hover(s.Background(a.muted)))
+					}
+					return attrs
+				}))
+				b.Children(func() {
+					ui.Dynamic(func() {
+						row := item.Get().action
+						if row.icon != "" {
+							k.Icon(row.icon, 13).Style(s.NoShrink(true), s.TextColor(func() s.Color {
+								if highlighted() {
+									return a.white
+								}
+								return a.quiet
+							}))
+						}
+						ui.Text(func() string {
+							p.observePanel()
+							return p.actionLabel(row)
+						}).Style(s.FontSize(p.scaledPanelText(13)), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+						if row.hasOnline {
+							ui.Box().Key("dot").Style(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true), s.Background(func() s.Color {
+								if row.online {
+									if highlighted() {
+										return a.white
+									}
+									return k.Color("status-lime-text")
+								}
+								if highlighted() {
+									return a.white.Alpha(.45)
+								}
+								return a.quiet.Alpha(.35)
+							})).AccessHidden(true)
+						}
+						if row.shortcut != "" {
+							qpKeycap(row.shortcut, a)
+						}
+						if row.submenu {
+							ui.Text("›").Style(s.FontSize(p.scaledPanelText(14)), s.NoShrink(true), s.TextColor(func() s.Color {
+								if highlighted() {
+									return a.white.Alpha(.85)
+								}
+								return a.quiet
+							})).AccessHidden(true)
+						}
+					})
 				})
-				b.OnClick(func() { p.runAction(row.id) })
+				b.OnClick(func() { p.runAction(item.Peek().action.id) })
 			})
 		})
 	})

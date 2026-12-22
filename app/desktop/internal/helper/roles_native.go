@@ -179,6 +179,15 @@ func (r *trayRuntime) nativeCommand(call context.Context, command string, raw js
 		}
 		r.cue.SetSuppressed("quick_panel", in.Visible)
 		return nil, nil
+	case "send-cue":
+		var notice cuehelper.SendNotice
+		if err := json.Unmarshal(raw, &notice); err != nil || (notice.OperationID == "" && notice.RequestID == "") {
+			return nil, errors.New("missing send operation id")
+		}
+		r.cue.NotifySend(notice)
+		return nil, nil
+	case "cue-send-status":
+		return r.cue.PendingSend(), nil
 	case "stack-start":
 		var req stackhelper.StartRequest
 		if len(raw) > 0 {

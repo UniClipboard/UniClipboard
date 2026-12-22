@@ -3,7 +3,7 @@ title: Quick Panel
 description: Summon your history in any app with a global shortcut, select an item, and press Enter to paste.
 ---
 
-The Quick Panel is a lightweight history window in the desktop app: press a shortcut in any app, search or pick an item, and press Enter to paste it back into that app. It is available only in the desktop app (`unic-desktop`); pure CLI / headless deployments do not have a Quick Panel.
+The Quick Panel is a lightweight history window in the desktop app: press a shortcut in any app, search or pick an item, and press Enter to paste it back into that app. It is available only in the desktop app (`unic-desktop`); pure CLI / headless deployments do not include a Quick Panel.
 
 ## Opening the Panel
 
@@ -12,45 +12,54 @@ The Quick Panel is a lightweight history window in the desktop app: press a shor
 | macOS | `⌘ ⌃ V` (Command+Control+V) |
 | Windows / Linux | `Ctrl Alt V` |
 
-You can also open it from the tray menu or the button in **Settings > Quick Panel**. When unic registers the shortcut, pressing it again closes the visible panel, and clicking outside closes the panel automatically (including on Wayland compositors supporting `wlr-layer-shell`). Compositor bindings running `unic-desktop --quick-panel` or `unic-desktop --quick-panel-favorites` open or focus the panel rather than toggling it closed.
+You can also open it from the system tray menu or the button in **Settings → Quick Panel**.
+
+- When unic registers the shortcut, pressing it again closes the panel. Clicking outside also closes it automatically (including on Wayland compositors supporting `wlr-layer-shell`).
+- Compositor bindings running `unic-desktop --quick-panel` or `unic-desktop --quick-panel-favorites` open or focus the panel rather than toggling it closed.
 
 <Callout>
-The Desktop Helper registers unic's shortcuts. In normal mode, shortcuts remain active after closing the main window; in lightweight mode, closing it leaves only the background service `unicd`, releasing the Helper's shortcuts until you reopen the desktop app. On Wayland, you can also bind the public commands in your compositor or desktop settings.
+The Desktop Helper registers unic's shortcuts. In normal mode, shortcuts stay active after closing the main window. In [lightweight mode](../reference/configuration#desktop), closing it leaves only the background service `unicd`, releasing Helper shortcuts until you reopen Desktop. Linux Wayland users can also bind the public commands in compositor or desktop settings (see Platform Differences below).
 </Callout>
 
-In normal mode, a new local copy prewarms Quick Panel in the background. The default **low occupancy** mode exits after 60 seconds of inactivity once it no longer needs to keep clipboard data available. You can choose **Hot cache** in **Settings > Quick Panel > Global shortcuts > Background cache** to retain the process and IPC/runtime warm state for faster reopening.
+In normal mode, a new local copy prewarms Quick Panel silently in the background:
 
-Both modes release the hidden window, history queries, preview caches, target identity, and temporary clipboard resources after dismissal. Hot cache retains only the smallest process-level state needed to create a new window and read history. It does not retain the previous history payload or paste target.
+- **Low occupancy (default)**: Exits after 60 seconds of inactivity once it no longer needs to keep clipboard data available.
+- **Hot cache**: Switch to **Hot cache** under **Settings → Quick Panel → Global shortcuts → Background cache** to keep the process and background warm state ready for faster reopening.
+- **Privacy cleanup**: Both modes release the hidden window, history queries, preview caches, target app window info, and temporary clipboard resources after dismissal. Hot cache keeps only the minimal process state needed to open a new window and read history—never the previous clipboard content or paste target.
 
 ![Standalone Quick Panel floating over an active target application](/images/docs/core-features/quick-panel-overlay.png)
 
 ## Panel Controls
 
-In single-select mode, click a history row or image tile to select it. Double-click it to copy it without pasting. The panel closes after the copy succeeds. If the copy fails, the panel stays open. Use `Shift`+click on text or rich text to paste as plain text.
+In single-select mode, click a history row or image tile to select it, or double-click to copy without pasting. The panel closes after a successful copy and stays open if copying fails. `Shift`+click text or rich text to paste as plain text.
 
 | Key | Action |
 |---|---|
-| `Enter` | Accept the highlighted suggestion when the suggestion flyout is open. Otherwise, write the selected item to the clipboard, return to the previous app, and paste |
+| `Enter` | Accept the highlighted suggestion when the suggestion flyout is open; otherwise write the selected item to the clipboard, return to the previous app, and paste |
 | `Shift+Enter` | Paste as plain text (strips rich-text formatting); not supported for images, files, or HTML-only items |
 | `Cmd+Enter` / `Ctrl+Enter` | Paste and reopen the panel for pasting multiple items in a row |
 | Copy | Write to the clipboard only, without simulating keystrokes |
-| `Esc` | Close the suggestion flyout first, then clear active search filters. With neither open nor active, close the panel and return focus to the previous app if unic is still in the foreground |
+| `Esc` | Close the suggestion flyout first, then clear active search filters; with neither active, close the panel and return focus to the previous app if unic is still in front |
 
-Choose **Delete** in the **Actions** menu to remove the active item. The panel selects the next item in the current results. If you delete the last item, it selects the previous one. Empty results clear the selection.
+Choose **Delete** in the **Actions** menu to remove the active item. The panel selects the next item in the current results, selects the previous one when deleting the last item, and clears selection if no results remain.
 
-Quick Panel uses the same [search syntax](../reference/search-syntax) as the main window. Enter `Hi 你好` to find entries containing both terms. Enter `"Hi 你好"` for the contiguous phrase. Scroll horizontally through applied filters when they exceed the available space.
+Quick Panel shares the same [search syntax](../reference/search-syntax) and sort preference (`desktop.history_sort`, defaulting to **Recently Used**) with the main window:
 
-Type `#`, `/`, `@`, `on:`, or `ext:` in the search field to open suggestions in a separate flyout when there are matches. Use the arrow keys to highlight a suggestion. Press `Enter` or `Tab` to accept it.
+- Enter `Hi 你好` to match entries containing both terms, or `"Hi 你好"` for the contiguous phrase; scroll horizontally when applied filters exceed the bar width.
+- Type `#`, `/`, `@`, `on:`, or `ext:` to open suggestions in a flyout, navigate with arrow keys, and press `Enter` or `Tab` to accept.
+- Click the sort button to the left of **Multi-select** in the bottom bar, or open the **Actions** menu (`⌘K` / `Ctrl+K`) to switch between **Recently Used** and **Date Added**.
 
-The panel shares its sort preference (`desktop.history_sort`, defaulting to **Recently Used**) with the main window. Click the sort toggle button to the left of **Multi-select** in the bottom bar to switch immediately, or open the **Actions** menu (`⌘K` / `Ctrl+K`) and choose **Sort: Switch to Date Added** / **Sort: Switch to Recently Used**.
-
-List rows, image tiles, multi-select queue rows and preview headers show the source app icon when available. List rows also show a content-type badge. If only the app name is available, the Quick Panel uses a placeholder icon and keeps the name in the preview header. Entries without source app information use the content-type icon. When the built-in **Smart Preview** plugin (`builtin.preview`) is enabled, the Quick Panel shares its preview capabilities:
+List rows, image tiles, multi-select queue rows, and preview headers display the source app icon when available (using a placeholder icon if only the app name is known, or a content-type icon when no app info is present), and list rows also show a content-type badge. When the built-in **Smart Preview** plugin (`builtin.preview`) is enabled, Quick Panel shares its preview capabilities:
 
 - **Lightweight list cues**: Color entries show a color swatch in the lead icon slot with a monospace `#HEX` title; links without source app metadata show the site favicon and page title; OTP, JSON, QR, video, archive, and table items display compact format badges (`OTP`, `JSON`, `QR`, `MP4`, `ZIP`, `CSV`, etc.).
-- **Preview satellite cards & tag bar**: The right-side preview satellite renders Smart Preview cards (verification codes, color swatches, collapsible JSON trees, link preview cards, video specs, archive top-level listings, CSV/XLSX tables, and QR code cards below image previews) along with a bottom tag bar for the entry's `#tags`.
+- **Right-side preview panel & tag bar**: The preview panel renders Smart Preview cards (verification codes, color swatches, collapsible JSON trees, link previews, video specs, archive top-level listings, CSV/XLSX tables, and QR code cards below image previews) alongside a bottom bar showing the item's `#tags`.
 - **Contextual actions**: Opening the **Actions** menu (`⌘K` / `Ctrl+K`) appends Smart Preview actions matching the active item (such as Copy Code, Copy HEX/RGB, Copy Formatted JSON, Copy Video Info, and Open Link / Copy QR Content).
 
-Before pasting, the panel checks that the clipboard has not been replaced and, where supported, that the target app is still in the foreground. On Wayland, the panel waits until it loses focus and relies on the compositor to restore focus; it cannot verify the target window directly. If a check fails (for example, focus is lost or permission is missing), the panel does not retry automatically. If the content is already on the clipboard, you can paste it manually. When opened from unic's own window, the panel has no paste target, so only copying is available.
+Before pasting automatically:
+
+- The panel verifies the clipboard has not been replaced and, where supported, confirms the target app is still in front (on Wayland, it waits to lose focus and relies on the compositor to restore focus).
+- If a check fails (for example, lost focus or missing permission), the panel does not retry automatically; if the content is already on the clipboard, you can paste it manually.
+- When opened from unic's own window, there is no external paste target, so only copying is available.
 
 ## Multi-Select & Text Merge
 
@@ -58,36 +67,42 @@ The Quick Panel supports ordered multi-select (① → ② → ③) while preser
 
 | Action | Behavior |
 |---|---|
-| `Space` | Toggle selection on the highlighted row when the search box is empty or after navigating rows (`↑`/`↓`, `Ctrl+N`/`P`, `PageUp`/`PageDown`, `Home`/`End`); typing automatically restores normal space input |
+| `Space` | Toggle selection on the highlighted row when the search box is empty or after navigating rows (`↑`/`↓`, `Ctrl+N`/`P`, `PageUp`/`PageDown`, `Home`/`End`); typing restores normal space input |
 | `Shift+Space` | Toggle selection on the highlighted row unconditionally, even while typing a search query |
 | `Shift+↑` / `Shift+↓` | Extend multi-select across adjacent rows |
 | `Cmd+Click` / `Ctrl+Click` or click **Select** | Enter multi-select and toggle the clicked item |
 | `Cmd+1`–`9` / `Ctrl+1`–`9` (in multi-select) | Toggle items 1–9 in the visible list or image grid instead of pasting immediately |
 | `Esc` (layered) | Dismiss suggestions → clear search/filters (keeping selection) → clear selection → exit multi-select → close the panel |
 
-While multi-select is active, the right-side satellite window expands automatically as you add items (scrolling only the queue once it reaches its height cap) with the merge controls pinned at the bottom:
+While multi-select is active, the right-side queue panel expands automatically as you add items (scrolling only the queue once it reaches its height cap), with merge controls pinned at the bottom:
 
-- **Reorder**: Drag rows in the right-side queue to reorder them, click **Reverse** to flip the order, or click `×` on a row to remove it.
-- **Merge & Separator**: When at least 2 selected items are all text, rich text, code, or links (disabled if images or files are included), press `Alt+S` (`⌥S` on macOS) or click a **Separator** chip (**Newline**, **Blank Line**, **Space**, **Comma**, **Tab**, or **None**). Press `Enter` for **Merge & Paste**, or `Cmd+C` / `Ctrl+C` for **Merge & Copy**.
-- **Launch Floating Stack**: Click **Float** at the bottom of the right-side queue or press `Shift+Enter` (`⇧⏎`) to send the selected items (or an empty queue) straight into Floating Stack for sequential paste; in multi-select mode, press `Cmd+K` / `Ctrl+K` to toggle between **Follow cursor** and **Pinned capsule** on the fly.
-- **Local-Only History**: The merged result is saved as a new local history entry without triggering cross-device sync or Action Cue.
+- **Reorder**: Drag rows in the right-side queue panel to reorder them, click **Reverse** to flip the order, or click `×` on a row to remove it.
+- **Merge text items**: Available when at least 2 selected items are all text, rich text, code, or links (disabled if images or files are included).
+  - Press `Alt+S` (`⌥S` on macOS) or click a **Separator** chip to switch between **Newline**, **Blank Line**, **Space**, **Comma**, **Tab**, and **None**.
+  - Press `Enter` for **Merge & Paste**, or `Cmd+C` / `Ctrl+C` for **Merge & Copy**.
+- **Launch Floating Stack**: Click **Float** at the bottom of the right-side queue panel or press `Shift+Enter` (`⇧⏎`) to send the selected items (or an empty queue) straight into Floating Stack for sequential paste. In multi-select mode, press `Cmd+K` / `Ctrl+K` to toggle between **Follow cursor** and **Pinned capsule**.
+- **Local-only history**: The merged result is saved as a new local history entry without triggering cross-device sync or [Action Cue](./action-cue).
 
 ## Floating Stack (Sequential Paste)
 
-Floating Stack lets you collect clipboard items in FIFO order and paste them one by one into target applications—ideal for form filling and multi-field workflows:
+Floating Stack lets you collect clipboard items in FIFO order and paste them one by one into target applications—ideal for filling forms or moving multiple links, snippets, or images:
 
 - **Two ways to start**:
-  - **Global shortcut**: Press `⌘⌃C` (macOS) or `Ctrl+Alt+C` (Windows / Linux) to open an empty collecting stack. Each subsequent copy automatically enqueues in order (up to 50 items, with consecutive duplicates ignored). After pasting the final item, the session returns to empty listening; press the toggle shortcut again or `Esc` to exit.
-  - **From Quick Panel multi-select**: Select items in the Quick Panel and press `Shift+Enter` (or click **Float**) to load them in selection order. The session exits automatically once the last item is pasted.
-- **Local-only sequential paste**: Each paste writes only to the local clipboard and dispatches paste to the active app without triggering cross-device sync, and Action Cue pauses automatically while Floating Stack is active.
-- **Two display modes** (pick visually in **Settings > Quick Panel > Floating Stack**, or toggle via `⌘K` in multi-select):
-  - **Follow cursor (default)**: A click-through stack of up to 3 cards with a perched pixel cat smoothly follows your pointer (falls back automatically to the pinned bottom capsule on Wayland or when cursor coordinates are unavailable).
+  - **Global shortcut**: Press `⌘⌃C` (macOS) or `Ctrl+Alt+C` (Windows / Linux) to open an empty collecting stack. Each copy enqueues in order (up to 50 items, ignoring consecutive duplicates). After pasting the final item, it stays listening; press the shortcut again or `Esc` to exit.
+  - **From Quick Panel multi-select**: Select items in Quick Panel and press `Shift+Enter` (or click **Float**) to load them in selection order. The session exits automatically after the last item is pasted.
+- **Local-only sequential paste**: Each paste writes only to the local clipboard and pastes into the active app without triggering cross-device sync; [Action Cue](./action-cue) pauses automatically during Floating Stack.
+- **Two display modes** (switch visually in **Settings → Quick Panel → Floating Stack**, or toggle via `⌘K` in multi-select):
+  - **Follow cursor (default)**: A click-through stack of up to 3 cards with a perched pixel cat smoothly follows your pointer (falls back to the pinned bottom capsule on Wayland or when cursor coordinates are unavailable).
   - **Pinned capsule (Cue style)**: Anchored at the bottom center of the active screen for keyboard-only `Tab` + paste workflows, with clickable Previous / Next / Paste / Skip / Exit controls.
-- **Temporary system Paste key** (on by default on macOS and Windows): While items are queued, pressing `⌘V` / `Ctrl+V` pastes sequentially and restores native system paste immediately when the queue empties or exits. Turn it off in **Settings > Quick Panel > Floating Stack** (or on Linux) to use only the dedicated paste shortcut (`⌘⌃⇧V` / `Ctrl+Alt+Shift+V`) or the bottom capsule Paste button.
+- **How pasting works**:
+  - **Temporary system Paste key** (on by default on macOS and Windows): While items are queued, press `⌘V` / `Ctrl+V` to paste the next card in order; native system paste restores immediately once the queue empties or exits.
+  - **Dedicated shortcut & button**: Turn off Paste key takeover in **Settings → Quick Panel → Floating Stack**. When off (and on Linux), use the dedicated paste shortcut (`⌘⌃⇧V` / `Ctrl+Alt+Shift+V`) or the bottom capsule **Paste** button.
 
 ## Custom Shortcuts
 
-In **Settings > Shortcuts**, each action supports multiple key bindings (click an existing keycap to edit or remove it, or click `+` to add another; two-step chords stay valid within 1 second of the first step). Global shortcuts include opening the Quick Panel, **Floating Collect / Paste in Order** (default `⌘⌃C` / `Ctrl+Alt+C`), plus **Show Main Window** and **Open Favorites in Quick Panel** (unbound by default).
+In **Settings → Shortcuts**, each action supports multiple key bindings: click a keycap to edit or remove it, or click `+` to add another. Two-step chords stay valid within 1 second of the first step.
+
+Global shortcuts include opening Quick Panel, **Floating Collect / Paste in Order** (default `⌘⌃C` / `Ctrl+Alt+C`), plus **Show Main Window** and **Open Favorites in Quick Panel** (unbound by default).
 
 Temporary session shortcuts live in the **Floating Stack (active session only)** group and unregister automatically when Floating Stack exits (Wayland falls back to the clickable bottom capsule):
 
@@ -96,37 +111,11 @@ Temporary session shortcuts live in the **Floating Stack (active session only)**
 - **Paste current item** (`stack.paste`): defaults to `⌘⌃⇧V` / `Ctrl+Alt+Shift+V`
 - **Exit Floating Stack** (`stack.exit`): defaults to `Esc`
 
-Settings rejects bindings that conflict or share a prefix within the same scope. System-wide global shortcuts register independently per key combination so a conflict on one shortcut does not prevent other global shortcuts from working; whenever a registration conflict exists, a red-dot indicator appears on the **Shortcuts** entry in the Settings sidebar and on the Activity Rail Settings icon, and **Settings > Shortcuts > Global shortcuts** highlights each conflicting action and key combination alongside a Retry button in the group footer.
+How shortcut conflicts are handled:
 
-## Wayland compositor shortcuts
-
-On Linux Wayland sessions that support the Global Shortcuts portal, Unic requests shortcut bindings through the portal. For shortcuts managed by the compositor, the desktop app automatically shows a **Wayland compositor config** row at the bottom of **Settings > Shortcuts > Global shortcuts** (visible on Linux Wayland sessions only):
-
-1. unic detects your active compositor and atomically syncs all configured global shortcuts to a managed file under `$XDG_CONFIG_HOME/unic/` (default `~/.config/unic/`):
-   - **Niri**: `~/.config/unic/niri-binds.kdl` — add the generated `include "..."` line at the top level of `~/.config/niri/config.kdl` (not inside an existing `binds {}` block, because the managed file already wraps its own `binds { ... }` block)
-   - **Hyprland**: `~/.config/unic/hyprland-binds.conf` — add `source = ...` to `~/.config/hypr/hyprland.conf`
-   - **Sway**: `~/.config/unic/sway-binds.conf` — add `include ...` to `~/.config/sway/config`
-   - **Generic commands** (GNOME, KDE, and other desktops): generates ready-to-bind commands for your desktop's custom keyboard shortcut settings
-2. Click **Copy include line** for one-click copy, or click **Configure** to open the **Wayland Compositor Shortcuts** sheet to switch **Compositor format** or toggle between **Include (recommended)** and **Full snippet**.
-3. Future global shortcut edits in **Settings > Shortcuts** update the managed file automatically (two-step chords are skipped because compositor configs only support single-chord bindings). When running from a custom executable path or with `UNIC_HOME` set, the generated commands include the exact executable path and `env UNIC_HOME=...` wrapper.
-
-All four global actions map to these public commands:
-
-| Global Action | Public Command | Behavior |
-|---|---|---|
-| Open Quick Panel | `unic-desktop --quick-panel` | Opens or focuses the Quick Panel |
-| Open Favorites in Quick Panel | `unic-desktop --quick-panel-favorites` | Opens or focuses the Quick Panel filtered to Favorites |
-| Floating Collect / Paste in Order | `unic-desktop --stack` | Toggles Floating Stack collection while the Desktop Helper is running (without the Helper, opens a standalone overlay only) |
-| Show Main Window | `unic-desktop` | Opens or focuses the main window |
-
-If you prefer not to use an auto-synced include file, copy the block from **Configure → Full snippet** or add manual entries to the existing `binds {}` section of `~/.config/niri/config.kdl`:
-
-```kdl
-Ctrl+Alt+V repeat=false { spawn "unic-desktop" "--quick-panel"; }
-Ctrl+Alt+C repeat=false { spawn "unic-desktop" "--stack"; }
-```
-
-`unic-stack` is the Stack process name, not the command to bind; use the absolute path if `unic-desktop` is not on your compositor's `PATH`. For Niri, run `niri validate` to verify syntax; valid edits reload automatically (see [niri's key binding guide](https://github.com/niri-wm/niri/wiki/Configuration:-Key-Bindings)). Keep `unicd` running before invoking `--quick-panel`, `--quick-panel-favorites`, or `--stack`, and run Desktop in normal mode to keep the Helper available for Floating Stack collection. Automatic paste has separate requirements under [Platform Differences & Permissions](#platform-differences--permissions).
+- Settings rejects bindings that conflict or share a prefix within the same scope.
+- System-wide global shortcuts register independently per key combination, so a conflict on one shortcut does not stop other shortcuts from working.
+- If a registration conflict occurs, a red dot appears on **Shortcuts** in the Settings sidebar and on the Activity Rail Settings icon; open **Settings → Shortcuts → Global shortcuts** to see each highlighted conflict and use the Retry button at the bottom of the group.
 
 Corresponding options in `config.toml`:
 
@@ -144,43 +133,88 @@ intercept_paste = true                # Temporarily use ⌘V / Ctrl+V while queu
 "clipboard.search" = ["mod+f"]        # Empty array [] disables the binding
 ```
 
-`quick_panel_double_tap` enables opening the panel by double-tapping a modifier key (off by default; requires Accessibility permission on macOS and is not supported on Wayland). See [Configuration](../reference/configuration) for full details.
+`quick_panel_double_tap` opens the panel by double-tapping a modifier key (off by default; requires Accessibility permission on macOS and is not supported on Wayland). See [Configuration](../reference/configuration#desktop) for full details.
 
 ![Quick Panel settings showing global shortcut, background cache, and preview controls](/images/docs/core-features/quick-panel-settings.png)
 
-The screenshots show local audit enabled. The shield icon is hidden by default.
-
 ## Popup position
 
-On macOS and Windows, open **Settings → Quick Panel → Position → Popup position**. Choose **Screen center** (the default), **Follow mouse pointer**, or **Follow text cursor**.
+On macOS and Windows, open **Settings → Quick Panel → Position → Popup position** and choose **Screen center** (default), **Follow mouse pointer**, or **Follow text cursor**.
 
-**Follow text cursor** opens the panel below the insertion point, or above it if space is limited. If the insertion point is unavailable, the panel tries a compact input field and then the mouse pointer. On macOS, grant Accessibility permission to locate the insertion point or input field.
+**Follow text cursor** opens the panel below the insertion point, or above it when space below is limited. If the insertion point is unavailable, it tries a compact input field and then the mouse pointer. On macOS, locating the insertion point or input field requires Accessibility permission.
 
-The **Flip layout when opening upward** toggle in the same section (`desktop.quick_panel_flip_above`, enabled by default) switches the panel to a bottom-up layout whenever **Follow mouse pointer** or **Follow text cursor** opens above the anchor due to limited space below: the footer moves to the top, the search field and newest item (`⌘1` / `Ctrl+1`) sit at the bottom closest to the cursor with items growing upward, vertical navigation keys (`↑`/`↓`, `Ctrl+P`/`N`, `Shift+↑`/`↓`, `PageUp`/`PageDown`) follow the visual direction, and preview/action satellites continue tracking the active row while multi-select satellites align to the bottom edge. Turn it off to keep the standard top-down layout.
+The **Flip layout when opening upward** toggle in the same section (`desktop.quick_panel_flip_above`, enabled by default) cuts down cursor travel. When **Follow mouse pointer** or **Follow text cursor** opens near the bottom of the screen, the panel automatically flips bottom-up so the search box and newest item stay closest to your cursor:
+
+- **Search & newest item closest to cursor**: The footer moves to the top, while the search field and newest item (`⌘1` / `Ctrl+1`) sit at the bottom closest to your pointer with older items growing upward.
+- **Natural vertical navigation**: `↑`/`↓` (as well as `Ctrl+P`/`N`, `Shift+↑`/`↓`, and `PageUp`/`PageDown`) move in the direction you see on screen.
+- **Aligned side panels**: Preview and action side panels continue tracking the active row, and the multi-select queue panel aligns to the bottom edge.
+- **Keep standard layout**: Turn this toggle off to always use the top-down layout.
 
 ## Platform Differences & Permissions
 
 <Tabs items={['macOS', 'Windows', 'Linux']}>
 <Tab value="macOS">
-Auto-paste requires granting unic **Accessibility** permission. On macOS, first-install setup offers an optional guided step with a floating drag-to-allow helper beside System Settings; if you skipped it via **Not now**, you can check the current permission status anytime in **Settings > Quick Panel**, where clicking **Open System Settings** while permission is not granted also opens the floating drag-to-allow guide and refreshes the status automatically (checking status does not trigger a permission prompt).
+
+Auto-paste requires granting unic **Accessibility** permission.
+
+- First-install setup includes an optional step with a floating drag-to-allow guide beside System Settings.
+- If you clicked **Not now**, check your permission status anytime in **Settings → Quick Panel** (checking status never triggers a system prompt).
+- Clicking **Open System Settings** while permission is not granted reopens the floating drag-to-allow guide and refreshes the status automatically once allowed.
+
 </Tab>
 <Tab value="Windows">
+
 No extra permissions required.
+
 </Tab>
 <Tab value="Linux">
-X11 supports auto-paste. On Wayland, the Quick Panel uses virtual keyboard input if available. Otherwise, your desktop may ask for keyboard access through the Remote Desktop portal. The panel stays open while the permission dialog has focus.
 
-- **Allow access.** The panel waits up to 500 ms to regain focus before copying and pasting. If focus stays elsewhere, the operation stops without changing the clipboard.
-- **Decline access.** The panel copies the selected item automatically. Paste it manually in the target app.
-- **Neither input method is available.** Choose **Copy** in the panel, then paste manually.
+**Auto-paste & portal permissions**
+
+X11 supports auto-paste out of the box. On Wayland, Quick Panel uses virtual keyboard input if available; otherwise your desktop may ask for keyboard access through the Remote Desktop portal, and the panel stays open while the dialog has focus:
+
+- **Allow access**: The panel waits up to 500 ms to regain focus before copying and pasting. If focus remains elsewhere, the operation stops without changing the clipboard.
+- **Decline access**: The panel copies the selected item automatically so you can paste manually in the target app.
+- **Neither input method is available**: Choose **Copy** in the panel, then paste manually.
 
 Canceling the panel action, a timeout, or a portal error does not trigger an automatic copy.
+
+**Wayland compositor shortcuts**
+
+On Linux Wayland sessions that support the Global Shortcuts portal, Unic requests shortcut bindings through the portal. For compositor-managed shortcuts, Desktop automatically shows a **Wayland compositor config** row at the bottom of **Settings → Shortcuts → Global shortcuts** (visible on Linux Wayland sessions only):
+
+1. unic detects your active compositor and syncs all configured global shortcuts to a managed file under `$XDG_CONFIG_HOME/unic/` (default `~/.config/unic/`):
+   - **Niri**: `~/.config/unic/niri-binds.kdl`. Add the generated `include "..."` line at the top level of `~/.config/niri/config.kdl` (not inside an existing `binds {}` block, since the managed file already wraps its own `binds { ... }` block).
+   - **Hyprland**: `~/.config/unic/hyprland-binds.conf` — add `source = ...` to `~/.config/hypr/hyprland.conf`
+   - **Sway**: `~/.config/unic/sway-binds.conf` — add `include ...` to `~/.config/sway/config`
+   - **Generic commands** (GNOME, KDE, and other desktops): generates ready-to-bind commands for your desktop's custom keyboard shortcut settings
+2. Click **Copy include line** for one-click copy, or click **Configure** to switch **Compositor format** or toggle between **Include (recommended)** and **Full snippet**.
+3. Future global shortcut edits in **Settings → Shortcuts** update the managed file automatically (two-step chords are skipped because compositor configs only support single-chord bindings). When running from a custom executable path or with [`UNIC_HOME`](../reference/environment) set, the generated commands include the exact executable path and `env UNIC_HOME=...` wrapper.
+
+All four global actions map to these public commands:
+
+| Global Action | Public Command | Behavior |
+|---|---|---|
+| Open Quick Panel | `unic-desktop --quick-panel` | Opens or focuses the Quick Panel |
+| Open Favorites in Quick Panel | `unic-desktop --quick-panel-favorites` | Opens or focuses the Quick Panel filtered to Favorites |
+| Floating Collect / Paste in Order | `unic-desktop --stack` | Toggles Floating Stack collection while the Desktop Helper is running (without the Helper, opens a standalone overlay only) |
+| Show Main Window | `unic-desktop` | Opens or focuses the main window |
+
+If you prefer not to use an auto-synced include file, copy the snippet from **Configure → Full snippet** or add manual entries to the existing `binds {}` section of `~/.config/niri/config.kdl`:
+
+```kdl
+Ctrl+Alt+V repeat=false { spawn "unic-desktop" "--quick-panel"; }
+Ctrl+Alt+C repeat=false { spawn "unic-desktop" "--stack"; }
+```
+
+Manual setup notes:
+
+- Bind `unic-desktop` (`unic-stack` is the Stack process name, not the command to bind); use the absolute path if `unic-desktop` is not on your compositor's `PATH`.
+- For Niri, run `niri validate` to check syntax; valid edits reload automatically (see [niri's key binding guide](https://github.com/niri-wm/niri/wiki/Configuration:-Key-Bindings)).
+- Keep `unicd` running before invoking `--quick-panel`, `--quick-panel-favorites`, or `--stack`, and run Desktop in normal mode so the Helper stays available for Floating Stack collection. Auto-paste also requires the Wayland permissions described above.
+
 </Tab>
 </Tabs>
-
-<Callout type="warn">
-Process integration for the Quick Panel is implemented, but real-world pasting across apps, permission flows, and different keyboard layouts have not yet completed full native acceptance on all platforms.
-</Callout>
 
 ## Privacy
 

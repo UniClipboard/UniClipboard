@@ -5,10 +5,10 @@ description: 复制一次，在每台设备上粘贴。免登录的跨设备加�
 
 Unic（命令行名 `unic`）在你的电脑与手机之间同步剪贴板：在一台设备上复制，在另一台设备上直接粘贴。
 
-- **跨平台**：支持 Windows、macOS、Linux 桌面端，iOS 与 Android 移动端，以及命令行工具，同一 Wi-Fi 或跨网络均可同步。
-- **免登录使用**：无需登录即可使用本地历史和设备加密直连同步。剪贴板历史只保存在你的设备上。你可以选择登录 Unic Cloud，启用[官方混合中转](./core-features/hybrid-relay)，让离线设备重新上线后也能收到内容。官方中转通过账号验证防止滥用。
-- **轻量**：后台同步服务 `unicd` 空闲时约占 14 MB 内存（macOS Apple Silicon、空历史下测得）。
-- **内容齐全**：文本、图片、文件和整个文件夹。
+- **跨平台**：支持 Windows、macOS、Linux 桌面端，iOS 与 Android 移动端，以及命令行工具。同一 Wi-Fi 或跨网络都能同步。
+- **免登录，默认直连**：无需注册账号就能保存本机历史，并在设备间加密直连同步。剪贴板内容只留在你的设备上。如果想在手机锁屏或离线时也能收到内容，可按需开启[混合中转](./core-features/hybrid-relay)。
+- **轻巧省资源**：后台静默运行，日常空闲内存占用极低，不拖慢电脑。
+- **内容齐全**：支持文本、图片、文件和整个文件夹。
 
 <Callout type="info">
 Unic v2 已为 macOS、Windows 和 Linux 提供官方桌面端安装包。下载链接和安装步骤见[安装](./getting-started/install)。
@@ -16,16 +16,16 @@ Unic v2 已为 macOS、Windows 和 Linux 提供官方桌面端安装包。下载
 
 ![Unic 桌面端主界面总览：左侧边栏导航、中间剪贴板历史列表与右侧内容预览](/images/docs/overview/desktop-main-window.png)
 
-截图中已开启本地审计。默认设置下，桌面端隐藏盾牌图标。
-
 ## 快速入口
 
 <Cards>
-  <Card title="安装" href="./getting-started/install" description="获取桌面端、移动端与命令行，了解发布通道" />
+  <Card title="安装" href="./getting-started/install" description="获取桌面端、移动端与命令行，了解版本通道" />
   <Card title="快速上手" href="./getting-started/quick-start" description="三步连接第二台设备并开始同步" />
   <Card title="移动端" href="./core-features/mobile" description="iOS 键盘与分享面板、Android 后台自动同步" />
   <Card title="同步" href="./core-features/sync" description="自动同步的内容类型与规则" />
-  <Card title="快速传送" href="./core-features/quick-transfer" description="不配对，用 6 位取件码发送内容" />
+  <Card title="快捷面板" href="./core-features/quick-panel" description="任意应用中按快捷键搜索历史并一键粘贴" />
+  <Card title="动作轻提示" href="./core-features/action-cue" description="同步进度浮层，收到链接或文件时一键打开" />
+  <Card title="临时传输" href="./core-features/quick-transfer" description="命令行专用：不用配对，用 6 位取件码临时发送内容" />
   <Card title="历史与搜索" href="./core-features/history-and-search" description="用关键词、#标签、@设备、/类型查找历史" />
   <Card title="命令行" href="./cli/getting-started" description="在终端、SSH 或脚本中使用 unic" />
   <Card title="插件" href="./plugins/marketplace" description="从插件工作区安装插件" />
@@ -35,7 +35,7 @@ Unic v2 已为 macOS、Windows 和 Linux 提供官方桌面端安装包。下载
 ## 隐私概要
 
 - 设备之间端到端加密，Unic 不运行任何保存你剪贴板内容的服务器。
-- 每台新设备都需要你核对指纹并批准；移除的设备立即失去访问权限。
+- 每台新设备都需要你[核对指纹并批准](./core-features/devices)；移除的设备立即失去访问权限。
 - 剪贴板内容、文件路径和设备地址不会写入日志。
 
 更多说明见[隐私与安全](./core-features/privacy-and-security)。

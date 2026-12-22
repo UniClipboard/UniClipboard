@@ -1,0 +1,321 @@
+---
+title: Self-Hosting Hybrid Relay
+description: Self-host the open-source Hyper Relay server (UniClipboard/relay) with Docker Compose or Cloudflare Workers, configure S3 object storage, harden public access, and check all environment variables.
+---
+
+This guide covers deploying your own instance of the open-source **Hyper Relay** server ([UniClipboard/relay](https://github.com/UniClipboard/relay)).
+
+<Callout type="info">
+If you just want offline sync for daily use, sign in to [Unic Cloud](https://cloud.uniclipboard.app) inside the app—no server setup required. See [Hybrid Relay](./hybrid-relay) first.
+</Callout>
+
+## Choosing a Backend & Notification Compatibility
+
+The two self-hosted backends use different live mailbox notification protocols. Pick the one that matches your installed Unic clients:
+
+| Backend | Live notification protocol | Matching clients | Best for |
+|---|---|---|---|
+| **Cloudflare Workers + Durable Objects** (Recommended) | WebSocket (`wss://`) | Newer clients (e.g., Desktop 2.4.0+, Android / iOS 3.5.0+) | Zero-ops personal or small-team hosting, one-click deploy, optional dual-region storage |
+| **Docker Compose (Standalone Go Container)** | SSE | Older SSE-only clients (e.g., Desktop 2.1.x, Android / iOS 3.0.x) | Existing VPS, cloud VM, or NAS running older SSE clients |
+
+Key compatibility notes:
+
+- **The two notification protocols are not interchangeable**: forwarding WebSocket upgrade headers in front of the Go container does not turn SSE into WebSocket, and the Cloudflare Worker returns `426 Upgrade Required` to older SSE subscriptions.
+- **Always configure an HTTPS URL in clients**: enter your public HTTPS origin in `sync.relay.url`. WebSocket clients upgrade to `wss://` automatically.
+- **Only live notifications differ**: startup HTTP mailbox checks and direct P2P sync are unaffected by notification protocol differences.
+- **How to verify**: check `/healthz` for service health and shared-upload support, then test an offline relayed receive through your public URL with a matching client build.
+- **Pairing requirement**: every device using the same self-hosted relay must configure the exact same URL and connect over P2P at least once to exchange delivery routes.
+
+## Step 1: Prepare Object Storage
+
+Hyper Relay works with any S3-compatible object storage supporting standard AWS SigV4. Create a **private bucket** and an Access Key / Secret Key scoped to read, write, and delete objects in that bucket:
+
+| Provider | `S3_ENDPOINT` | `S3_REGION` | `S3_FORCE_PATH_STYLE` |
+|---|---|---|---|
+| **Cloudflare R2** | `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` | `auto` | `true` |
+| **Tencent Cloud COS** | `https://cos.<region>.myqcloud.com` | e.g. `ap-guangzhou` | `false` (bucket `<name>-<appid>`) |
+| **AWS S3** | `https://s3.<region>.amazonaws.com` | e.g. `us-east-1` | `false` |
+| **Aliyun OSS** | `https://oss-<region>.aliyuncs.com` | e.g. `oss-cn-hangzhou` | `false` |
+| **Local MinIO** | `http://minio:9000` (with `S3_PUBLIC_ENDPOINT`) | `us-east-1` | `true` |
+
+<Callout type="warn">
+**Add a 1-day bucket expiration lifecycle rule.** In your storage provider console, expire objects under prefix `mailboxes/` after **1 day**. Relay cleans up normal completed or expired transfers automatically, and this rule catches objects orphaned by interrupted uploads.
+</Callout>
+
+## Option 1: Docker Compose (VPS / Cloud VM / NAS)
+
+Ideal for an existing VPS, Tencent Cloud Lighthouse / CVM, Kubernetes cluster, or NAS behind a public reverse proxy. The image (`ghcr.io/uniclipboard/hyper-relay:latest`) is a lightweight distroless Go binary with low memory usage and flat-rate hosting costs.
+
+<Steps>
+<Step>
+### Prepare `.env`
+
+```bash
+git clone https://github.com/UniClipboard/relay.git
+cd relay
+cp .env.example .env
+```
+
+Edit `.env` with your public HTTPS origin, S3 credentials, and admission controls (Tencent Cloud COS example below; swap values from the table above for R2 / S3 / OSS):
+
+```dotenv
+# Required: public HTTPS origin matching client configuration (no trailing slash)
+HYPER_ORIGIN=https://relay.example.com
+
+# Abuse protection: enable either or both (see Hardening below)
+RELAY_ACCESS_KEY=your-strong-random-key
+RELAY_ALLOWED_PUBKEYS=
+
+# Object storage (Tencent Cloud COS example)
+S3_ENDPOINT=https://cos.ap-guangzhou.myqcloud.com
+S3_REGION=ap-guangzhou
+S3_BUCKET=uniclipboard-relay-1250000000
+S3_ACCESS_KEY_ID=your-access-key-id
+S3_SECRET_ACCESS_KEY=your-secret-access-key
+S3_FORCE_PATH_STYLE=false
+S3_KEY_PREFIX=mailboxes
+S3_PRESIGN_TTL=5m
+
+# Optional quota overrides (defaults: 25 MiB / 10m TTL / 32 active transfers per mailbox)
+HYPER_MAX_TRANSFER_BYTES=26214400
+HYPER_DEFAULT_TTL=10m
+HYPER_MAX_TTL=30m
+```
+
+If you prefer not to use external cloud storage, enable the bundled MinIO profile on the same host (expose MinIO over public HTTPS and set `S3_PUBLIC_ENDPOINT`):
+
+```bash
+docker compose --profile minio up -d
+```
+</Step>
+
+<Step>
+### Start and Verify Health
+
+```bash
+docker compose up -d
+curl --fail http://127.0.0.1:8080/healthz
+# Expected: {"service":"hyper-relay","status":"ok","storage":"s3-direct"}
+```
+</Step>
+
+<Step>
+### Configure an SSE Reverse Proxy
+
+Terminate TLS in front of `127.0.0.1:8080`. The Go container serves an SSE stream at `/v1/relay/mailboxes/{mailbox_id}/events`, so disable proxy buffering on that route.
+
+<Tabs items={['Nginx', 'Caddy']}>
+<Tab value="Nginx">
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name relay.example.com;
+
+    # TLS certificates omitted
+
+    location ~ ^/v1/relay/mailboxes/[^/]+/events$ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 1h;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        client_max_body_size 2m;
+    }
+}
+```
+
+If you place Nginx in front of a WebSocket-capable upstream, forward upgrade headers as shown in the [Nginx WebSocket documentation](https://nginx.org/en/docs/http/websocket.html).
+
+</Tab>
+<Tab value="Caddy">
+
+Use `flush_interval -1` to stream SSE immediately (Caddy's [reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) also handles WebSocket upgrades automatically):
+
+```text
+relay.example.com {
+    reverse_proxy 127.0.0.1:8080 {
+        flush_interval -1
+    }
+}
+```
+
+</Tab>
+</Tabs>
+</Step>
+</Steps>
+
+## Option 2: Cloudflare Workers + Durable Objects
+
+Best for zero-ops personal or small-team deployments running newer WebSocket clients. The control plane runs on Cloudflare Workers and SQLite Durable Objects (with automatic TTL cleanup) and works with **Cloudflare R2**, **Tencent Cloud COS**, **AWS S3**, or **Aliyun OSS**.
+
+### One-Click Deploy
+
+Click [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/UniClipboard/relay/tree/main/deploy/cloudflare) and follow the guided setup.
+
+### Manual Wrangler CLI Deployment
+
+```bash
+git clone https://github.com/UniClipboard/relay.git
+cd relay/deploy/cloudflare
+npm ci
+```
+
+<Steps>
+<Step>
+### Configure Non-Secret Variables
+
+Edit `vars` in `wrangler.jsonc` (or in Cloudflare Dashboard → **Worker → Settings → Variables**). Example for Cloudflare R2:
+
+```jsonc
+"vars": {
+  "RELAY_ORIGIN": "https://relay.example.com",
+  "S3_ENDPOINT": "https://<ACCOUNT_ID>.r2.cloudflarestorage.com",
+  "S3_REGION": "auto",
+  "S3_BUCKET": "uniclipboard-hyper-chunks",
+  "S3_FORCE_PATH_STYLE": "true",
+  "S3_KEY_PREFIX": "mailboxes",
+  "S3_PRESIGN_TTL_SEC": "300"
+}
+```
+</Step>
+
+<Step>
+### Create the R2 Bucket and 1-Day Lifecycle Rule
+
+```bash
+npx wrangler r2 bucket create uniclipboard-hyper-chunks
+npx wrangler r2 bucket lifecycle add uniclipboard-hyper-chunks expire-orphaned-chunks \
+  --prefix mailboxes/ --expire-days 1
+```
+</Step>
+
+<Step>
+### Inject Credentials as Wrangler Secrets
+
+Never commit secrets to `wrangler.jsonc` or Git:
+
+```bash
+# Create an R2 API Token scoped to Object Read & Write on this bucket in the Cloudflare Dashboard
+npx wrangler secret put S3_ACCESS_KEY_ID
+npx wrangler secret put S3_SECRET_ACCESS_KEY
+
+# Strongly recommended: protect your personal instance from unauthorized use
+npx wrangler secret put RELAY_ACCESS_KEY
+```
+</Step>
+
+<Step>
+### Bind a Custom Domain and Deploy
+
+Add a custom domain route (`custom_domain: true`) in `wrangler.jsonc` or the Dashboard, then deploy and verify:
+
+```bash
+npx wrangler deploy
+curl --fail https://relay.example.com/healthz
+```
+</Step>
+</Steps>
+
+<Callout type="warn">
+Avoid relying on the default `*.workers.dev` subdomain in daily use: it can be unreliable in some regions and cannot attach Cloudflare Zone WAF or rate-limiting rules. Always configure `RELAY_ACCESS_KEY` or `RELAY_ALLOWED_PUBKEYS` so strangers cannot consume your Durable Objects or R2 quota.
+</Callout>
+
+<Callout>
+This project does not currently provide a one-click Tencent Cloud Serverless template. On Tencent Cloud, run **Docker Compose on Lighthouse / CVM with Tencent Cloud COS**, or pair **Cloudflare Workers with Tencent Cloud COS** depending on your clients' notification protocol.
+</Callout>
+
+## Hardening Public Instances
+
+Public self-hosted instances support two zero-knowledge-compatible admission controls that can be enabled individually or together:
+
+### 1. Shared Instance Access Key (`RELAY_ACCESS_KEY`)
+
+- **Server setup**: set a high-entropy random secret (for example, `openssl rand -base64 32`) in `.env` (Docker) or via `wrangler secret put RELAY_ACCESS_KEY` (Cloudflare).
+- **Enforcement**: every control-plane request must send a matching `X-Unic-Relay-Key` header checked in constant time; missing or invalid keys receive `401`.
+- **Client setup**: enter your custom **Server URL** in Desktop or Mobile settings to reveal the write-only **Access key** field, or configure `sync.relay.access_key` / `UNIC_RELAY_ACCESS_KEY`.
+- **Secret isolation**: clients strip `X-Unic-Relay-Key` and all `X-Unic-*` headers when uploading or downloading chunks directly from presigned object storage URLs, and never log keys.
+
+### 2. Device Public-Key Allowlist (`RELAY_ALLOWED_PUBKEYS`)
+
+- **Server setup**: provide a comma-separated list of allowed device Ed25519 public keys (unpadded base64url).
+- **Enforcement**: only allowlisted devices can manage mailboxes (register or revoke delivery tokens, subscribe to events, download chunks, or acknowledge transfers). Even if someone finds your hostname, they cannot create mailboxes or trigger storage writes.
+- **Recommended setup**: start with `RELAY_ACCESS_KEY` to block unauthorized requests at the edge, and optionally layer `RELAY_ALLOWED_PUBKEYS` to pin specific devices.
+
+### 3. Additional Tips
+
+- **Quotas & rate limiting**: tune `HYPER_MAX_TRANSFER_BYTES`, `HYPER_MAX_TRANSFERS`, and reverse-proxy or Cloudflare Rate Limiting rules to cap traffic spikes.
+- **Health monitoring**: probe `GET /healthz` and monitor bucket object counts; under normal operation, object counts return to zero within minutes as transfers are confirmed or expire.
+
+## Server Environment Variables Reference
+
+The tables below cover all non-secret variables and secrets for `UniClipboard/relay` (Docker Go container and Cloudflare Workers).
+
+When deploying on Cloudflare Workers with R2, you can also bind native `r2_buckets` (`binding: "R2_BUCKET"`) in `wrangler.jsonc` for lower-latency edge uploads.
+
+### 1. Core Settings & Quotas
+
+| Variable | Backend | Required | Default | Description |
+|---|---|---|---|---|
+| `HYPER_ORIGIN` | Docker (Go) | Yes | — | Canonical public HTTPS origin (no trailing slash); must match client configuration |
+| `RELAY_ORIGIN` | Cloudflare Workers | Yes | — | Canonical public origin of the Worker (no trailing slash) used for origin and envelope checks |
+| `HYPER_MAX_TRANSFER_BYTES` | Both | No | `26214400` (25 MiB) | Maximum ciphertext byte size permitted for a single transfer |
+| `HYPER_DEFAULT_TTL` / `HYPER_DEFAULT_TTL_SEC` | Docker / Worker | No | `10m` / `600` | Default retention TTL for staged transfers and chunks (Go duration for Docker, seconds for Worker) |
+| `HYPER_MAX_TTL` / `HYPER_MAX_TTL_SEC` | Docker / Worker | No | `30m` / `1800` | Maximum allowed retention TTL per transfer |
+| `HYPER_MAX_SENDERS` | Both | No | `64` | Maximum authorized sender tokens per mailbox |
+| `HYPER_MAX_TRANSFERS` | Both | No | `32` | Maximum concurrent active transfers per mailbox |
+
+### 2. Primary Object Storage (`global` / S3-Compatible)
+
+| Variable | Kind | Required | Default | Description |
+|---|---|---|---|---|
+| `S3_ENDPOINT` | Var | Yes | — | S3-compatible API endpoint (such as your R2 or COS service endpoint) |
+| `S3_PUBLIC_ENDPOINT` | Var | No | Same as `S3_ENDPOINT` | Optional public or accelerated endpoint used only for client presigned PUT/GET URLs (such as local MinIO or COS global acceleration) |
+| `S3_REGION` | Var | No | `auto` | Storage region (`auto` for R2, `ap-guangzhou` for COS, `us-east-1` for AWS S3) |
+| `S3_BUCKET` | Var | Yes | — | Private bucket name (Tencent Cloud COS uses `<name>-<appid>`) |
+| `S3_FORCE_PATH_STYLE` | Var | No | `false` | Force path-style addressing (`true` for R2 / MinIO; `false` for COS / S3 / OSS) |
+| `S3_KEY_PREFIX` | Var | No | `mailboxes` | Ciphertext object key prefix; keep aligned with your 1-day bucket expiration rule |
+| `S3_PRESIGN_TTL` / `S3_PRESIGN_TTL_SEC` | Var | No | `5m` / `300` | Validity window for presigned PUT/GET URLs (duration for Docker, seconds for Worker) |
+| `S3_ACCESS_KEY_ID` | **Secret** | Yes | — | Object storage Access Key ID with read/write/delete scope (inject via `wrangler secret put` on Cloudflare) |
+| `S3_SECRET_ACCESS_KEY` | **Secret** | Yes | — | Object storage Secret Access Key (inject via `wrangler secret put` on Cloudflare) |
+
+### 3. Optional China Geo-Routed Storage (`cn` Profile, Cloudflare Workers)
+
+When configured alongside `global`, new transfers created from mainland China (`request.cf.country === "CN"`) stage in the `cn` bucket (such as Tencent Cloud COS) while other regions use `global`, with seamless cross-region downloads:
+
+| Variable | Kind | Required | Default | Description |
+|---|---|---|---|---|
+| `S3_CN_ENDPOINT` | Var | Required if `cn` enabled | — | China S3/COS server-side API endpoint |
+| `S3_CN_PUBLIC_ENDPOINT` | Var | No | Same as `S3_CN_ENDPOINT` | Optional public or accelerated endpoint for client presigned URLs |
+| `S3_CN_REGION` | Var | Required if `cn` enabled | — | China storage region (for example, `ap-guangzhou`) |
+| `S3_CN_BUCKET` | Var | Required if `cn` enabled | — | Private China bucket name (for example, `<bucket>-<appid>`) |
+| `S3_CN_FORCE_PATH_STYLE` | Var | No | `false` | Use path-style addressing for the `cn` bucket (`false` for Tencent Cloud COS) |
+| `S3_CN_KEY_PREFIX` | Var | No | Same as `S3_KEY_PREFIX` | Object key prefix for the `cn` bucket (defaults to `mailboxes`) |
+| `S3_CN_PRESIGN_TTL_SEC` | Var | No | Same as `S3_PRESIGN_TTL_SEC` | Presigned URL TTL in seconds for the `cn` bucket (defaults to `300`) |
+| `S3_CN_ACCESS_KEY_ID` | **Secret** | Required if `cn` enabled | — | Access Key ID for the `cn` bucket |
+| `S3_CN_SECRET_ACCESS_KEY` | **Secret** | Required if `cn` enabled | — | Secret Access Key for the `cn` bucket |
+
+### 4. Instance Admission & Abuse Protection
+
+| Variable | Kind | Required | Default | Description |
+|---|---|---|---|---|
+| `RELAY_ACCESS_KEY` | **Secret** | Strongly recommended | Empty | Shared instance access key checked in constant time against `X-Unic-Relay-Key` on all control-plane requests |
+| `RELAY_ALLOWED_PUBKEYS` | Var / Secret | Optional | Empty | Comma-separated allowlist of device Ed25519 public keys (unpadded base64url) permitted to manage mailboxes |
+
+## Related Pages
+
+- [Hybrid Relay](./hybrid-relay)
+- [Clipboard Sync](./sync)
+- [Privacy & Security](./privacy-and-security)
+- [Configuration File](../reference/configuration#syncrelay)
+- [Environment Variables](../reference/environment)

@@ -3,64 +3,68 @@ title: 配置文件
 description: config.toml 的位置、热加载规则以及全部配置键与默认值。
 ---
 
-unic 的设置保存在数据目录下的 `config.toml`（默认数据目录见[环境变量](./environment)）。文件不存在时会写入一份全部注释掉的模板，内容等同于默认值。
+<Callout type="info">
+普通桌面端和手机端用户可以直接在应用的 **设置** 界面修改，无需手动编辑 `config.toml`。
+</Callout>
+
+Unic 的设置保存在数据目录下的 `config.toml`（默认位置见[环境变量](./environment)）。文件不存在时会自动写入一份注释模板，内容等同于默认值。
 
 ## 查看与修改
 
 ```bash
-unic config path            # 打印配置文件路径
-unic config                 # 打印当前生效的配置（TOML）
-unic config --json          # 以 JSON 输出，含错误与需重启的键
-unic config set sync.files false      # 修改单个键，值按 TOML 语法书写
-unic config apply ./my-config.toml    # 用整个文件替换配置
+unic config path                        # 打印配置文件路径
+unic config                             # 打印当前生效的配置（TOML）
+unic config --json                      # 以 JSON 输出，含错误与需重启的键
+unic config set sync.files false        # 修改单个键，值按 TOML 语法书写
+unic config apply ./my-config.toml      # 用整个文件替换配置
 ```
 
-也可以直接编辑配置文件。大部分设置保存后生效。部分设置需要重启。
+也可以直接编辑 `config.toml`。大部分设置保存后立即生效，少数需要重启 `unicd`。
 
 <Callout type="warn">
-文件有语法错误、未知键或非法值时，整份修改会被忽略，继续沿用上一份有效配置，直到你修正为止。`unic config` 会在输出顶部显示错误，以及哪些键需要重启 `unicd` 才能生效。
+如果文件存在语法错误、未知键或非法值，整份修改会被忽略，继续沿用上一份有效配置直到修正。`unic config` 会在顶部显示具体错误以及需要重启的键。
 </Callout>
 
-大小类的值可以写字节数，也可以写 `"512MB"`、`"2GiB"` 这样的字符串（单位均按 1024 进制）。
+大小类的值可写字节数，也可写 `"512MB"`、`"2GiB"` 等字符串（均按 1024 进制换算）。
 
 ## 顶层键
 
 | 键 | 默认值 | 说明 |
 |---|---|---|
-| `device_name` | 本机主机名 | 其它设备看到的名称；对每台设备的下一次连接生效 |
+| `device_name` | 本机主机名 | 其他设备看到的名称；对每台设备的下一次连接生效 |
 | `rendezvous_url` | `$UNIC_RENDEZVOUS_URL`，否则内置服务 | 配对码服务地址 |
 
 ## `[desktop]`
 
-桌面端设置，命令行服务只负责保存。
+桌面端专用设置，命令行服务只负责保存。
 
-| 键 | 默认值 | 取值 |
+| 键 | 默认值 | 说明与取值 |
 |---|---|---|
-| `color_mode` | `"system"` | `system`、`light`、`dark` |
-| `language` | `""`（跟随系统语言） | `zh-CN`、`en`、`ja`、`pt-BR`、`ru`、`de`；立即生效 |
-| `mode` | `"normal"` | `normal`、`lightweight`；下次启动生效 |
-| `launch_at_login` | `false` | 登录时启动 |
+| `color_mode` | `"system"` | 外观主题：`system`、`light`、`dark` |
+| `language` | `""`（跟随系统） | 界面语言：`zh-CN`、`en`、`ja`、`pt-BR`、`ru`、`de`；立即生效 |
+| `mode` | `"normal"` | 运行模式：`normal` 或 `lightweight`；下次启动生效 |
+| `launch_at_login` | `false` | 开机登录后自动启动 |
 | `start_in_background` | `false` | 启动时不显示主窗口；下次启动生效 |
-| `system_window_frame` | `false` | 使用系统原生标题栏；关闭并重新打开窗口后生效 |
-| `tray_icon` | `"cat"` | `cat`、`glyph`；立即生效 |
-| `update_channel` | `"stable"` | `stable`、`alpha`；下次检查更新时生效 |
-| `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`，其它 `"Ctrl+Alt+V"` | 也可为 ``"Ctrl+`"``、`"CmdOrCtrl+Shift+Space"` 或空字符串 |
+| `system_window_frame` | `false` | 使用系统原生标题栏；关闭并重开窗口后生效 |
+| `tray_icon` | `"cat"` | 托盘图标样式：`cat`、`glyph`；立即生效 |
+| `update_channel` | `"stable"` | 更新通道：`stable` 或 `alpha`（见[安装与发布通道](../getting-started/install)）；下次检查更新生效 |
+| `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`，其他 `"Ctrl+Alt+V"` | 快捷面板快捷键；支持 ``"Ctrl+`"``、`"CmdOrCtrl+Shift+Space"` 或 `""` |
 | `quick_panel_double_tap` | `""`（关闭） | `alt`、`control`、`meta`：双击该修饰键打开快捷面板 |
-| `quick_panel_cache` | `"low"` | `low`：隐藏面板在空闲窗口后退出；`hot`：保留进程级预热状态。两种模式都会释放隐藏窗口、历史查询、预览缓存、目标身份和临时剪贴板资源；立即生效 |
-| `quick_panel_position` | `"center"` | `center`、`cursor`、`caret`：在 macOS 和 Windows 上，分别在屏幕中央、鼠标指针或插入光标附近打开快捷面板 |
-| `quick_panel_flip_above` | `true` | 在 macOS 和 Windows 上，当 `cursor` 或 `caret` 因下方空间不足而在锚点上方打开快捷面板时，是否将面板反转为自下而上布局（搜索框与最新条目贴近光标，方向键按视觉方向移动） |
-| `history_sort` | `"recent_use"` | 历史列表排序方式（主窗口与快捷面板共用）：`recent_use`（最近使用：复制或粘贴后移到最前，未使用条目按入库时间参与排序）或 `created_at`（入库时间倒序）；立即生效 |
-| `[desktop.shortcuts]` | 内置快捷键 | 动作名到按键列表的映射，例如 `"clipboard.search" = ["mod+f"]`；写 `[]` 表示禁用 |
-| `stack.display_mode` | `"cursor"` | [悬浮模式](../core-features/quick-panel)展示形态：`cursor`（跟随光标堆叠卡片）或 `cue`（底部固定胶囊）；立即生效 |
-| `stack.intercept_paste` | `true` | macOS / Windows 上悬浮队列非空时是否临时接管 `⌘V` / `Ctrl+V` 直接顺序粘贴；空栈或退出自动恢复，立即生效 |
+| `quick_panel_cache` | `"low"` | `low` 在隐藏空闲后退出面板进程；`hot` 保留后台预热状态；立即生效 |
+| `quick_panel_position` | `"center"` | `center`、`cursor`、`caret`：在屏幕中央、鼠标位置或输入光标处打开（macOS / Windows） |
+| `quick_panel_flip_above` | `true` | 当 `cursor` / `caret` 贴近屏幕底部而在上方展开时，是否反转为自下而上布局（macOS / Windows） |
+| `history_sort` | `"recent_use"` | 历史排序（主窗口与快捷面板共用）：`recent_use`（最近使用）或 `created_at`（入库时间倒序）；立即生效 |
+| `[desktop.shortcuts]` | 内置快捷键 | 动作名到按键列表的映射，如 `"clipboard.search" = ["mod+f"]`；写 `[]` 禁用 |
+| `stack.display_mode` | `"cursor"` | [悬浮模式](../core-features/quick-panel)形态：`cursor`（跟随光标堆叠）或 `cue`（底部胶囊）；立即生效 |
+| `stack.intercept_paste` | `true` | 悬浮队列非空时临时接管 `⌘V` / `Ctrl+V` 顺序粘贴（macOS / Windows）；立即生效 |
 | `cue.enabled` | `true` | 是否启用桌面端[动作轻提示](../core-features/action-cue)悬浮胶囊 |
 | `cue.duration_ms` | `5000` | 未悬停时的停留时长（毫秒），范围 `2000`–`15000` |
-| `cue.shortcut` | `"Space"` | 动作轻提示可见期间的临时触发快捷键（接收进度期间与 Linux Wayland 会话下不注册，仍可点击胶囊或用命令行触发）；设为空字符串 `""` 可禁用键盘触发 |
+| `cue.shortcut` | `"Space"` | 轻提示可见期间的临时快捷键（接收进度与 Linux Wayland 下不注册）；设 `""` 禁用键盘触发 |
 | `cue.allow_local_copy` | `false` | 是否允许声明支持本机复制的插件在本地复制时触发轻提示 |
-| `quick_open.url` / `reveal` / `file` | `true` | 宿主内置「快捷打开」：网页链接、在文件夹中显示、打开安全类型文件 |
-| `quick_open.app` / `reveal_path` / `email` | `false` | 宿主内置「快捷打开」：白名单应用深链、本机绝对路径文本、邮件地址 |
+| `quick_open.url` / `reveal` / `file` | `true` | 内置「快捷打开」：网页链接、在文件夹中显示、打开安全类型文件 |
+| `quick_open.app` / `reveal_path` / `email` | `false` | 内置「快捷打开」：白名单应用深链、本机绝对路径文本、邮件地址 |
 
-`tag_colors`、`tag_sidebar` 由桌面端自动维护（以标签名的哈希为键，不保存标签名），一般无需手动编辑。
+`tag_colors` 与 `tag_sidebar` 由桌面端自动维护（仅存标签名哈希，不保存原文），一般无需手动修改。
 
 ## `[audit]`
 
@@ -69,143 +73,171 @@ unic config apply ./my-config.toml    # 用整个文件替换配置
 enabled = false
 ```
 
-本地审计和性能采样**默认关闭**。在桌面端打开**设置 → 诊断与隐私**，开启**本地审计与性能统计**。开关立即生效，无需重启。也可以执行 `unic config set audit.enabled true` 可同时开启两项功能。执行 `unic config set audit.enabled false` 可同时关闭。
+[本地审计日志](../core-features/audit-log)和性能采样**默认关闭**。在桌面端打开 **设置 → 诊断与隐私**，开启 **本地审计与性能统计** 即可立即生效。也可以执行 `unic config set audit.enabled true` 同时开启两项功能，或设为 `false` 同时关闭。
 
 ## `[logging]` 与 `[telemetry]`
 
 | 键 | 默认值 | 说明 |
 |---|---|---|
 | `logging.level` | `"info"` | 本机日志等级：`debug`、`info`、`warn`、`error` |
-| `telemetry.enabled` | `true` | 总开关；设为 `false` 停止所有上传 |
-| `telemetry.endpoint` | 发行版内置地址 | 必须是不含凭据、查询串的 HTTPS 地址；修改需重启 |
+| `telemetry.enabled` | `true` | 总开关；设为 `false` 停止所有遥测上传 |
+| `telemetry.endpoint` | 发行版内置地址 | 不含凭据与查询参数的 HTTPS 地址；修改需重启 |
 | `telemetry.logs.enabled` | `true` | 远程日志 |
 | `telemetry.logs.level` | `"warn"` | 远程日志等级 |
 | `telemetry.metrics.enabled` | `true` | 指标 |
 | `telemetry.analytics.enabled` | `true` | 产品事件 |
 | `telemetry.traces.enabled` | `true` | 链路追踪（固定 1% 采样） |
 
-各信号开关支持热加载。详情见[诊断与日志](./diagnostics)。
+各信号开关均支持热加载，详见[诊断与日志](./diagnostics)。
 
 ## `[sync]`
 
 | 键 | 默认值 | 说明 |
 |---|---|---|
 | `enabled` | `true` | 全局同步开关；`false` 时双向暂停，设备保持连接 |
-| `automatic` | `true` | 自动发送新的复制；本机历史不受影响 |
-| `on_restore` | `false` | 从历史恢复到剪贴板时是否也发送 |
+| `automatic` | `true` | 自动发送新复制的内容；不影响本机历史记录 |
+| `on_restore` | `false` | 从历史恢复到剪贴板时是否同时发送给其他设备 |
 | `files` | `true` | 全局允许收发文件 |
-| `introductions` | `true` | 设备间互相引荐已信任的设备，结果只作为候选，仍需你确认 |
-| `directories.automatic` | `false` | 复制文件夹时是否自动同步；关闭时复制只记录引用，手动发送时才打包 |
-| `cross_network_file_max_bytes` | `"100MiB"` | 单次跨网传输的文件总字节数（0–100 MiB）。设为 `0` 会关闭此文件传输路径。 |
+| `introductions` | `true` | 设备间互相引荐已信任设备；结果仅作候选，仍需你确认 |
+| `directories.automatic` | `false` | 复制文件夹时是否自动同步；关闭时仅记录引用，手动发送才打包 |
+| `cross_network_file_max_bytes` | `"100MiB"` | 单次跨网文件传输上限（0–100 MiB）；设为 `0` 关闭跨网文件传输 |
 
 ### `[sync.lan_direct]`
 
-`enabled` 默认为 `true`。两台设备都需要支持[局域网直传](../core-features/sync)。即使关闭此开关，自定义传输策略仍可选择局域网直连发送。 双方都必须允许局域网直连。仅开启此功能不会授予权限。
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `enabled` | `true` | 允许[局域网直传](../core-features/sync)（两台设备都必须支持并显式批准局域网直连） |
+
+仅开启此开关不会自动授予权限。即使关闭此项，自定义的 `[sync.transport_policy]` 仍可单独指定通过局域网发送。
 
 ### `[sync.transport_policy]`
 
-`enabled` 默认为 `false`，此时使用默认路由。`p2p`、`cloud` 和 `lan_direct` 均默认为 `true`。开启自定义策略后，至少保留一个通道。Unic 只通过选中的通道发送。发送时，`lan_direct` 优先于常规局域网开关。`cloud` 仍需配置并启用中转服务。此策略不会阻止接收或关闭设备间的控制信令。
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `enabled` | `false` | 是否启用自定义出站路由策略；关闭时使用默认路由 |
+| `p2p` | `true` | 允许通过 P2P 直连或 DERP 发送 |
+| `cloud` | `true` | 允许通过混合中转发送（仍需启用并配置 `[sync.relay]`） |
+| `lan_direct` | `true` | 允许通过局域网直传发送（发送时优先于 `[sync.lan_direct].enabled`） |
+
+启用自定义策略时至少需保留一个通道。该策略只控制发送路径，不会阻止接收内容或设备间的控制信令。
 
 ### `[sync.relay]`
 
-零知识端到端加密临时 HTTP 中转配置（与 Tailcat P2P / DERP 中继节点相互独立），详情见[混合中转与自部署](../core-features/hybrid-relay)。
+零知识端到端加密的临时 HTTP 中转配置，与 Tailcat P2P / DERP 中继相互独立。详见[混合中转](../core-features/hybrid-relay)与[自部署混合中转](../core-features/self-hosting-relay)。
 
 | 键 | 默认值 | 说明 |
 |---|---|---|
-| `enabled` | `false` | 启用零知识临时中转，支持离线时立即发送，并在符合条件的在线 P2P 传输失败、停滞或分块传输持续低速时继续发送。已保存的 TOML `url` 为空时，登录 Cloud 会开启中转。向 `unic cloud login` 传入 `--no-relay` 可跳过此步骤。登录保留已保存的 `sync.enabled` 值。自部署配置也可开启中转。 |
-| `url` | `""`（空） | 留空时若 `unicd` 设置了 `$UNIC_RELAY_URL` 则使用它，否则进入官方托管模式。客户端使用全球入口或 Unic Cloud 提供的可信 HTTPS 源。Cloud 信任目录和按源绑定的设备凭证保存在 `cloud-session.json`。显式自部署地址（`NormalizeRelayOrigin`）支持规范的 `https://` 或 `http://` 并允许私网地址（本地测试可用回环 HTTP，公网推荐 HTTPS）。经 `PUT /v1/config`（`unic config set`、桌面端或 `unic config apply`）换址且省略 `access_key` 时会丢弃旧密钥，但 `apply` 文件若含 `access_key` 行会作为显式输入保存；直接手改磁盘 `config.toml` 则走 `Reload()` 原文重载（需在同一保存中清空或替换旧 `access_key` 行）。宿主 `UNIC_RELAY_ACCESS_KEY` 独立生效；`config.toml` 不提供 `UNIC_CLOUD_URL` 对应键 |
-| `access_key` | `$UNIC_RELAY_ACCESS_KEY`，默认为空 | 只写字段，用于手工创建的带 `relay` 权限 Cloud API Key（`uc_ak_...`）或自部署实例接入密钥（`X-Unic-Relay-Key`）；绝不存放官方托管设备凭证（`uc_dc_...` 保存在 `cloud-session.json`），官方模式下在桌面端与移动端界面隐藏，不兼容无作用域旧版密钥，且不回显、不入日志与设置备份 |
-| `max_bytes` | `"25MiB"` | 单次中转载荷上限，最大 100 MiB。文件批次也受跨网上限约束。 |
+| `enabled` | `false` | 启用临时中转，支持离线先发以及 P2P 失败、停滞或持续低速时自动接管 |
+| `url` | `""`（空） | 留空时默认官方托管模式（或回退到 `$UNIC_RELAY_URL`）；填写地址即切换为自部署模式 |
+| `access_key` | `$UNIC_RELAY_ACCESS_KEY`，默认为空 | 只写字段，用于手工配置的 Cloud API Key（`uc_ak_...`）或自部署接入密钥（不回显、不入日志与备份） |
+| `max_bytes` | `"25MiB"` | 单次中转载荷上限，最大 100 MiB（文件批次同时受跨网上限约束） |
+
+行为要点：
+
+- **自动启用**：当 `sync.relay.url` 为空时，登录 Unic Cloud 会自动开启 `sync.relay.enabled`。传入 `unic cloud login --no-relay` 可跳过，且不会改动全局 `sync.enabled`。
+- **官方与自部署区别**：官方托管模式的设备凭证（`uc_dc_...`）保存在 `cloud-session.json`，不会写入 `access_key`；自部署地址公网推荐 HTTPS，本机或私网测试可使用 HTTP。
+- **更换地址时的密钥清理**：通过桌面端、`unic config set` 或 `unic config apply` 更换 `sync.relay.url` 且省略 `access_key` 时，会自动清除旧密钥。直接手改 `config.toml` 时，请在同一保存中清空或替换旧 `access_key`。
+- **环境变量回退**：`$UNIC_RELAY_URL` 与 `$UNIC_RELAY_ACCESS_KEY` 在对应键为空时生效。`UNIC_CLOUD_URL` 不在 `config.toml` 中配置，详见[环境变量](./environment)。
 
 ## `[external_api]`
 
 | 键 | 默认值 | 说明 |
 |---|---|---|
 | `enabled` | `false` | 为常驻服务启用外部剪贴板接口 |
-| `listen` | `"127.0.0.1:17420"` | 监听地址和端口（`1–65535`）。支持回环地址 `127.0.0.1`、`localhost`、`[::1]`，或 `0.0.0.0`（用于受信任局域网的明文 HTTP 访问） |
-| `allow_read` | `true` | 允许读取剪贴板及订阅事件 |
-| `allow_write` | `true` | 允许写入剪贴板及提交同步 |
+| `listen` | `"127.0.0.1:17420"` | 监听地址与端口（`1–65535`）；支持 `127.0.0.1`、`localhost`、`[::1]` 或 `0.0.0.0`（明文 HTTP，仅限受信任局域网） |
+| `allow_read` | `true` | 允许读取剪贴板与订阅 SSE 事件 |
+| `allow_write` | `true` | 允许写入剪贴板与提交同步 |
 
-保存后，正在运行的服务立即应用此配置。CLI 临时服务始终跳过监听。参见[外部剪贴板接口指南](../cli/external-clipboard-api)。
+保存后立即应用到运行中的常驻服务，CLI 临时服务始终跳过监听。详见[外部剪贴板接口](../cli/external-clipboard-api)。
 
 ## `[history]`
 
+历史记录与自动清理策略，功能说明见[历史与搜索](../core-features/history-and-search)。
+
 | 键 | 默认值 | 说明 |
 |---|---|---|
-| `auto_cleanup` | `true` | 自动清理，最旧的条目先删 |
-| `retention_days` | `180` | 保留天数，`0` 表示不按时间清理；范围 0–36500 |
-| `max_items` | `0` | 最多条数，`0` 表示不限；范围 0–1000000 |
+| `auto_cleanup` | `true` | 自动清理旧记录，最旧的条目优先删除 |
+| `retention_days` | `180` | 保留天数（0–36500）；`0` 表示不按时间清理 |
+| `max_items` | `0` | 最大保留条数（0–1000000）；`0` 表示不限 |
 | `excluded_tags` | `[]` | 带有其中任一标签（精确匹配）的条目不会被自动删除 |
 
 ## `[storage]`
 
 | 键 | 默认值 | 说明 |
 |---|---|---|
-| `max_bytes` | `"4GiB"` | 应用管理的历史与缓存数据上限（1–8 GiB）。保存后生效。 |
-| `inbox` | `""` | 桌面端和 CLI 的接收目录，必须为绝对路径。留空时使用系统下载目录。需重启服务。 |
+| `max_bytes` | `"4GiB"` | 应用管理的历史与缓存总量上限（1–8 GiB）；保存即生效 |
+| `inbox` | `""` | 桌面端和 CLI 的接收文件保存目录（须为绝对路径）；留空使用系统下载目录；需重启服务 |
 
-在桌面端打开 **设置 → 存储与备份 → 接收文件保存目录**。点击 **选择文件夹…** 设置目录，或点击 **使用默认目录** 恢复为系统下载目录。重启同步服务以应用更改。
+桌面端可在 **设置 → 存储与备份 → 接收文件保存目录** 中选择目录或恢复默认。修改后需重启同步服务。
 
-接收目录中的文件和本地文件引用不计入应用存储上限。自动清理不会删除这些文件。默认下载目录不可用时，接收文件会报错。
+接收目录中的文件与本地文件引用不计入存储上限，也不会被自动清理删除。如果默认下载目录不可用，接收文件会报错。
 
-加载旧配置时，Unic 会提示已弃用的键。显式设置的新键优先。否则，`limits.max_file_bytes`、`limits.max_total_bytes` 和 Tailcat 的 `sync.auto_file_max_bytes` 取最小的正值，最高为 100 MiB。`history.max_bytes` 优先于 `file_cache.max_bytes` 用于设置 `storage.max_bytes`。只设置低于 1 GiB 的缓存上限时，使用默认 4 GiB。旧的顶层 `inbox` 映射到 `storage.inbox`。已保存的中转上限超过 100 MiB 时采用 100 MiB。保存时写入新键。
+### 旧版配置键自动兼容
+
+加载旧版配置文件时，Unic 会提示已弃用的键；如果同时存在新旧键，显式设置的新键始终优先，下次保存会写入新键：
+
+| 旧版键 | 对应新键 | 兼容规则 |
+|---|---|---|
+| `limits.max_file_bytes`、`limits.max_total_bytes`、Tailcat `sync.auto_file_max_bytes` | `sync.cross_network_file_max_bytes` | 取最小的正值，上限 100 MiB |
+| `history.max_bytes`、`file_cache.max_bytes` | `storage.max_bytes` | `history.max_bytes` 优先；仅设缓存且低于 1 GiB 时改用默认 4 GiB |
+| 顶层 `inbox` | `storage.inbox` | 直接映射 |
+| 超过 100 MiB 的 `sync.relay.max_bytes` | `sync.relay.max_bytes` | 自动限制为 `100MiB` |
 
 ## `[plugins]`
 
 | 键 | 默认值 | 说明 |
 |---|---|---|
-| `lua` | `[]` | 启用的 Lua 插件 ID 列表，按顺序执行；插件位于 `$UNIC_HOME/plugins/lua/<ID>/`；修改列表需重启 |
-| `order` | `[]` | 从 GitHub 安装的插件与处理顺序，如 `["owner.plugin"]`；需重启 |
-| `on_error` | `"continue"` | 插件失败时的处理：`continue` 丢弃该插件的结果后照常同步；`block_sync` 让这条内容只留在本机 |
+| `lua` | `[]` | 启用的 Lua 插件 ID 列表（位于 `$UNIC_HOME/plugins/lua/<ID>/`），按顺序执行；需重启 |
+| `order` | `[]` | 从 GitHub 安装的插件及执行顺序，如 `["owner.plugin"]`；需重启 |
+| `on_error` | `"continue"` | 插件失败时的策略：`continue` 忽略该插件并照常同步；`block_sync` 阻止外发仅留本机 |
 
 <Callout type="warn">
-如果你依赖某个插件阻止敏感内容外发，请为它设置 `on_error = "block_sync"`，否则插件出错时内容仍会照常同步。
+如果你依赖某个插件阻止敏感内容同步，请为其设置 `on_error = "block_sync"`，否则插件出错时内容仍会照常外发。
 </Callout>
 
 ### `[plugins.instances."<ID>"]`
 
-每个插件实例的设置：
+每个插件实例的独立配置：
 
 | 键 | 说明 |
 |---|---|
-| `enabled` | 是否启用，省略即启用（Lua 插件由 `lua` 列表控制，不能写此键） |
-| `on_error` | 覆盖全局 `on_error`；只适用于处理器插件 |
-| `config` | 插件自己的设置表；保存在这里，安装或升级插件不会覆盖；需重启 |
+| `enabled` | 是否启用，省略即为启用（Lua 插件由 `lua` 列表控制，不使用此键） |
+| `on_error` | 覆盖全局 `on_error`，仅适用于处理器插件 |
+| `config` | 插件自定义设置表；安装或升级插件时保留；需重启 |
 | `implementation` | 外部同步后端实例对应的插件程序 |
-| `cue_allow_local_copy` | 覆盖 `desktop.cue.allow_local_copy`，允许或禁止该插件在本地复制时触发动作轻提示 |
+| `cue_allow_local_copy` | 覆盖 `desktop.cue.allow_local_copy`，控制该插件在本地复制时是否触发轻提示 |
 
-内置插件的专有设置：
+内置插件专有配置（`builtin.classify` 分类与自定义规则详见[标签与动作](../core-features/tags-and-actions)）：
 
 ```toml
-# 内置点对点同步（builtin.tailcat）发送和接收什么；省略即为 true
+# 内置点对点同步（builtin.tailcat）收发类型；省略即为 true
 [plugins.instances."builtin.tailcat".sync]
 text = true      # 文本、HTML 等非图片格式
 images = true
 files = true
 
-# 内置分类器：给新内容添加 builtin:text/image/files/folder/link 等标签
+# 内置分类器：为新内容自动添加 builtin:text/image/files/folder/link 等标签
 [plugins.instances."builtin.classify"]
 enabled = true
-disabled_default_tags = ["builtin:email"]   # 关闭默认的邮箱地址规则
-enabled_optional_tags = ["builtin:json"]    # 开启 JSON 标签
+disabled_default_tags = ["builtin:email"]   # 关闭默认邮箱地址规则
+enabled_optional_tags = ["builtin:json"]    # 开启可选 JSON 标签
 
-[[plugins.instances."builtin.classify".rules]]   # 自定义规则，需重启
+[[plugins.instances."builtin.classify".rules]]   # 自定义正则规则，需重启
 pattern = '\bUNI-[0-9]+\b'
 tag = "Issue"
-
 ```
 
-邮箱地址规则默认开启。`enabled_optional_tags` 默认为 `[]`，可填写 `builtin:json`、`builtin:table_text`、`builtin:ipv6` 和 `builtin:date`。分类设置在服务重启后生效。
+邮箱地址规则默认开启；`enabled_optional_tags` 默认为 `[]`，可选 `builtin:json`、`builtin:table_text`、`builtin:ipv6` 与 `builtin:date`。修改分类设置需重启服务生效。
 
-智能预览默认启用。可在 `[plugins.instances."builtin.preview".preview]` 中设置以下键。所有布尔键默认都是 `true`。修改后需重启桌面端。
+智能预览默认启用，可在 `[plugins.instances."builtin.preview".preview]` 中按需关闭（所有布尔键默认为 `true`，修改需重启桌面端）：
 
 | 键 | 功能 |
 |---|---|
-| `link_preview`、`fetch_favicon`、`fetch_thumbnail` | 网页链接、网站图标和网页封面图预览 |
-| `otp_preview`、`color_preview`、`json_preview`、`qr_preview` | 验证码、颜色、JSON 和图片二维码预览 |
-| `video_preview`、`archive_preview` | 视频元数据和压缩包第一层预览 |
-| `csv_preview`、`spreadsheet_preview` | CSV/TSV 和 XLSX 表格预览 |
-| `request_timeout_sec` | 网页预览请求超时；默认 `8` 秒 |
-| `excluded_domains` | 不进行网页预览的域名；默认 `[]` |
+| `link_preview`、`fetch_favicon`、`fetch_thumbnail` | 网页链接、网站图标与封面图预览 |
+| `otp_preview`、`color_preview`、`json_preview`、`qr_preview` | 验证码、颜色、JSON 与图片二维码预览 |
+| `video_preview`、`archive_preview` | 视频元数据与压缩包第一层预览 |
+| `csv_preview`、`spreadsheet_preview` | CSV / TSV 与 XLSX 表格预览 |
+| `request_timeout_sec` | 网页预览请求超时，默认 `8` 秒 |
+| `excluded_domains` | 不抓取网页预览的域名列表，默认 `[]` |
 
-插件开发相关内容见 [Lua 插件开发](../plugins/develop-lua) 与 [Go 插件开发](../plugins/develop-go)。
+插件开发详见[Lua 插件开发](../plugins/develop-lua)与[Go 插件开发](../plugins/develop-go)。

@@ -3,36 +3,56 @@ title: Go Plugin Development
 description: Write standalone-process unic plugins with the Go SDK—interfaces, manifests and prebuilt artifacts, settings schema, local debugging, and publishing.
 ---
 
-This page is self-contained: you can hand the entire page to an AI agent as a complete reference for writing unic Go plugins. Examples are taken from `plugins/examples/emailtag`, `plugins/examples/settingsdemo`, and the official standalone plugin `unic-plugin-wenshushu`.
+This page is self-contained: you can hand it directly to an AI agent as a complete reference for writing unic Go plugins. Examples come from [plugins/examples/emailtag](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/emailtag), [plugins/examples/settingsdemo](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/settingsdemo), and the official standalone plugin [unic-plugin-wenshushu](https://github.com/UniClipboard/unic-plugin-wenshushu).
 
 <Callout type="info" title="Quickstart with the official template repository">
-Start a new `unic-plugin-<slug>` repository by clicking **Use this template** on [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) and running `./scripts/init.sh --lang go ...`. It ships with standard directory layering, `AGENTS.md`, pre-configured `go.mod` `replace`, generated settings Schema, real subprocess RPC E2E tests, and a one-click 6-platform GitHub Actions release workflow.
+Click **Use this template** on [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) to create a `unic-plugin-<slug>` repository, then run `./scripts/init.sh --lang go ...`. It generates:
+
+- Standard directory layout, `AGENTS.md`, and `go.mod` with pre-configured `replace`
+- Automatic settings Schema generation and real subprocess RPC E2E tests
+- Deterministic 6-platform packaging and a one-click GitHub Actions release workflow
 </Callout>
 
 ## Architecture and Constraints
 
-- A Go plugin is a **standalone executable**. `unicd` launches it and communicates over binary-framed RPC on stdin/stdout; it is not compiled into the host, does not use Go shared libraries, and does not listen on any port.
-- The SDK package is `github.com/uniclipboard/unic/plugin` (settings helpers in `github.com/uniclipboard/unic/plugin/settings`), with entry point `plugin.Serve(p)`.
+A Go plugin is a **standalone executable**. `unicd` launches the binary and communicates over binary-framed RPC on stdin/stdout; it is never compiled into the host, uses no Go shared libraries, and opens no network ports.
+
+```mermaid
+sequenceDiagram
+  participant H as unicd (Host process)
+  participant P as Go plugin process (plugin.Serve)
+  H->>P: Spawn child (stdin/stdout pipes, stderr discarded)
+  P-->>H: Handshake Spec() (verified against spec.toml)
+  H->>P: Init(cfg) → Start()
+  loop Serial runtime RPC
+    H->>P: Process / Run / OnEvent / Manage
+    P-->>H: Return annotations, Action result, or Host.Notify
+  end
+  H->>P: Close() or close pipe
+  P-->>H: Cancel background tasks and exit
+```
+
+- SDK package: `github.com/uniclipboard/unic/plugin` (settings helpers in `github.com/uniclipboard/unic/plugin/settings`), entry point `plugin.Serve(p)`.
 - Each enabled plugin runs as one long-lived process reused across calls.
-- Process isolation is **not** a permission sandbox: plugins are trusted native code.
-- Capabilities:
+- Process isolation is **not** a permission sandbox: Go plugins are trusted native code.
+
+Supported capabilities:
 
 | Capability | Interface | When it runs | What it can do |
 |---|---|---|---|
-| `processor` | `plugin.Processor` | Automatically when content is copied/received | Annotate only: tags, expiration, persistence, sync; **cannot modify content** |
-| `action` | `plugin.Actor` | Only when triggered by the user | Read source content (text/image/files) and produce a new text history item or a bounded host intent (`commit_text`, `open_url`, `notify`, `export_file`) |
-| `observer` | `plugin.Observer` | After history change events | Read-only notifications, history ID only |
-| `sync_backend` | `plugin.SyncBackend` | Sync | Sync backend (including [External Channels](./external-channels)), interface still evolving |
+| `processor` | `plugin.Processor` | Automatically when content is copied or received | Annotate only: tags, expiration, persistence, sync; **cannot modify content** |
+| `action` | `plugin.Actor` | Only when triggered by the user | Read source content (text/image/files) and return a new text history item or host intent (`commit_text`, `open_url`, `notify`, `export_file`) |
+| `observer` | `plugin.Observer` | After history change events | Read-only notifications with the history ID only |
+| `sync_backend` | `plugin.SyncBackend` | During sync | Sync backend (including [External Channels](./external-channels)), interface still evolving |
 
 ### Runtime Rules
 
-- **`Init` validates config strictly**, returning `plugin.ErrInvalidConfig` on unknown keys; `Init` does not access the network, and background tasks start in `Start`.
-- **Callbacks must respect `ctx`**: processors default to a 200ms timeout; on timeout `ctx` is cancelled first, and after a 1s grace period the host terminates the process. Actions default to 10s and can declare up to 300000ms in `TimeoutMS`.
-- Callbacks for the same instance run serially; panics are caught by the SDK and converted to stable error codes.
-- **Error text does not cross process boundaries**—the host only sees stable error codes; **stderr is discarded**. Never log clipboard content anywhere.
-- `Host.Notify` is limited to 5 calls/second and 1024 bytes per message, for short user-facing notices only.
-- Crashed plugins restart automatically with 1s/2s/4s backoff, up to 3 times within 60 seconds, after which they are marked unavailable.
-- When the parent process closes the pipe, the SDK cancels background tasks and exits.
+- **Strict validation in `Init`**: Return `plugin.ErrInvalidConfig` on unknown keys. Never access the network in `Init`; start background work in `Start`.
+- **Respect `ctx` in callbacks**: Processors default to a 200ms timeout (`ctx` cancels first, followed by process termination after a 1s grace period). Actions default to 10s and can set `TimeoutMS` up to 300000ms.
+- **Serial execution & recovery**: Callbacks for one instance run serially; panics are caught by the SDK and translated into stable error codes.
+- **Privacy & logging**: Error text never crosses process boundaries (the host only sees stable error codes), and **stderr is discarded**. Never log clipboard content anywhere.
+- **Notification limits**: `Host.Notify` is capped at 5 calls/second and 1024 bytes per message for short user-facing notices.
+- **Crash restarts & shutdown**: Crashed plugins restart automatically with 1s/2s/4s backoff (up to 3 times in 60s), after which they are marked unavailable. Closing the parent pipe cancels background tasks and exits the plugin.
 
 ## Interface Signatures
 
@@ -149,11 +169,15 @@ type ActionSource interface {
 type Event struct{ Kind, ItemID string; AtMs int64 }
 ```
 
-Event constants: `EventCaptured`, `EventReceived` (processor); `EventCommitted`, `EventUpdated`, `EventDeleted`, `EventExpired`, `EventPasted`, `EventAppStarted`, `EventAppShutdown` (observer). `clipboard.pasted` only indicates history applied through the host UI, not all system pastes; `ItemID` is empty for `app.*`.
+Key interface notes:
 
-`Spec().Capabilities` must match the implemented interfaces, and `Actions` must accompany the `action` capability; otherwise startup is rejected.
+- **Event constants**: Processors use `EventCaptured` and `EventReceived`. Observers use `EventCommitted`, `EventUpdated`, `EventDeleted`, `EventExpired`, `EventPasted`, `EventAppStarted`, and `EventAppShutdown` (`clipboard.pasted` only covers history applied through the host UI; `ItemID` is empty for `app.*`).
+- **Action Cue**: Include `cue` in `Placements` and populate `ActionCueSpec` to integrate with [Action Cue](../core-features/action-cue).
+- **Consistency check**: `Spec().Capabilities` must match the implemented interfaces, and `Actions` must accompany the `action` capability; otherwise startup is rejected.
 
 ## Minimal Example: Processor (`emailtag`)
+
+Full source in [plugins/examples/emailtag](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/emailtag):
 
 ```go
 // Command emailtag tags text containing an email address.
@@ -258,11 +282,23 @@ func (*upper) Run(ctx context.Context, ac plugin.ActionContext) error {
 }
 ```
 
-Actions that accept images or files read source bytes via `ac.(plugin.ActionSource)`: iterate `Parts()`, open with `OpenPart(ctx, i)`, and `Close` when done. Readers are valid only for the current call and are invalidated when the call ends or is cancelled; local file paths are never exposed. The result follows the declared `Effect`: `commit_text` commits a new text history item (for example, the Wenshushu plugin returns a download link), `open_url` returns a URL intent, `notify` returns a single-line notice, and `export_file` returns a host-owned save-dialog export intent for a source part without creating history.
+**Reading image or file bytes**:
+
+- Actions that accept images or files type-assert `ac.(plugin.ActionSource)`, iterate `Parts()`, open each part with `OpenPart(ctx, i)`, and call `Close()` when finished.
+- Readers stay valid only during the active call and are invalidated on return or cancellation; local file paths are never exposed.
+
+**Returning results by `Effect`**:
+
+| `Effect` | Method to call | Host behavior |
+|---|---|---|
+| `commit_text` (default) | `ac.SetText(s)` | Saves a new text history item (for example, [unic-plugin-wenshushu](https://github.com/UniClipboard/unic-plugin-wenshushu) returns a share link) |
+| `open_url` | `ac.OpenURL(u)` | Returns a URL-open intent to the host |
+| `notify` | `ac.SetNotice(s)` | Shows a single-line status notice without creating history |
+| `export_file` | `ac.ExportFile(spec)` | Opens a host-owned save dialog and streams the selected part out without creating history |
 
 ## Manifest spec.toml
 
-GitHub installation requires `spec.toml` in the repo root (or `--path` subdirectory), along with `go.mod`/`go.sum` matching `module`:
+GitHub installation requires `spec.toml` at the repo root (or `--path` subdirectory), plus `go.mod` and `go.sum` matching `module`:
 
 ```toml
 manifest_version = 1
@@ -296,7 +332,7 @@ sha256 = "<64-char hex SHA-256 of asset>"
 tag = "email"
 ```
 
-Action plugins declare `[[actions]]` in the manifest, which must match `Spec().Actions` exactly:
+Action plugins declare `[[actions]]` in `spec.toml`, matching `Spec().Actions` exactly:
 
 ```toml
 capabilities = ["action"]
@@ -310,27 +346,27 @@ post_actions = ["copy", "notify"]
 # timeout_ms = 60000
 ```
 
-Rules:
+Manifest rules:
 
-- **Manifest and handshake Spec must match** (ID, version, API, capabilities, Actions, `SettingsSHA256`, etc.), otherwise startup fails.
-- At most one `[[artifacts]]` per GOOS/GOARCH pair; the installer never guesses filenames.
-- `name`, `summary`, and `[i18n.*]` are for display only and are not part of the handshake; up to 16 languages, `name` ≤64 chars, `summary` ≤200 chars.
-- Plugin ID matches `[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*)+`, ≤128 bytes; `builtin.*` is reserved.
+- **Handshake match**: `spec.toml` and the runtime `Spec()` must match (ID, version, API, capabilities, Actions, `SettingsSHA256`, etc.), or startup fails.
+- **Prebuilt artifacts**: At most one `[[artifacts]]` per `GOOS`/`GOARCH` pair; the installer never guesses archive filenames.
+- **Display metadata**: `name`, `summary`, and `[i18n.*]` are display-only and excluded from the handshake; up to 16 languages, `name` ≤64 chars, `summary` ≤200 chars.
+- **Plugin ID**: Matches `[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*)+`, ≤128 bytes; `builtin.*` is reserved.
 
 ### Original images over external channels
 
-Add these declarations to a `sync_backend` only when its external channels transfer the original encoded image bytes. Directions are relative to the host.
+Add these declarations to a `sync_backend` only when its external channels transfer original encoded image bytes. Directions are relative to the host:
 
 | Direction | Capability | Behavior when omitted |
 | --- | --- | --- |
 | Host → plugin | `original_send:<mime>` | The host removes originals of this format from the submission. |
 | Plugin → host | `original_receive:<mime>` | The host rejects any incoming request containing an original of this format. |
 
-Replace `<mime>` with `image/jpeg`, `image/tiff`, `image/webp`, `image/gif`, `image/heic` or `image/heif`. Declare each format and direction separately. PNG uses its existing transfer path and needs no additional declaration.
+Replace `<mime>` with `image/jpeg`, `image/tiff`, `image/webp`, `image/gif`, `image/heic`, or `image/heif`. Declare each format and direction separately; PNG keeps its existing transfer path and needs no declaration.
 
 #### Example of receiving JPEG originals only
 
-Set these top-level fields in `spec.toml`.
+Set these top-level fields in `spec.toml`:
 
 ```toml
 capabilities = ["sync_backend", "original_receive:image/jpeg"]
@@ -338,7 +374,7 @@ transport_kind = "object_store"
 external_channels = true
 ```
 
-Set the matching fields on the `plugin.Spec` returned by the plugin’s `Spec()` method.
+Return the matching fields from your plugin's `Spec()` method:
 
 ```go
 spec.Capabilities = []string{
@@ -349,21 +385,28 @@ spec.TransportKind = plugin.TransportObjectStore
 spec.ExternalChannels = true
 ```
 
-The plugin cannot start if the manifest and runtime declarations differ. Users must still enable the channel and image sync. All parts in a single submission or receive request must fit within 16 MiB. The host may enforce a lower limit.
+If manifest and runtime declarations differ, the plugin will not start. Users must still enable both the channel and image sync; all parts in one submission or receive request must fit within 16 MiB (the host may enforce a lower limit).
 
 ### Optional management operations
 
-Add this top-level field to `spec.toml`. Set `Spec.Management` to the same ordered list. Implement the optional `plugin.Manager` interface with `Manage(context.Context, plugin.ManagementRequest) (plugin.ManagementResult, error)`. Report available operation IDs in `describe`. Handle `start`, `read`, `submit` and `cancel` for the supplied run ID. Send private text and QR data only in the display step. Desktop consumes that data once. Keep labels and step IDs public.
+If a running plugin needs interactive actions such as QR-code pairing or account authorization, implement the optional `plugin.Manager` interface:
 
 ```toml
 management = [{ id = "connect", label = "Connect" }]
 ```
 
+Follow these four steps:
+
+1. **Declare operations**: Add `management` at the top level of `spec.toml`, and set `Spec.Management` to the same ordered list.
+2. **List available operations (`describe`)**: Implement `Manage(context.Context, plugin.ManagementRequest) (plugin.ManagementResult, error)` and return the currently available operation IDs when `Method` is `describe`.
+3. **Drive runs by ID (`start` / `read` / `submit` / `cancel`)**: Create a run on `start`, then handle status polling (`read`), user confirmation/input (`submit`), and cancellation (`cancel`) keyed by the supplied run ID.
+4. **Protect sensitive data**: Return private text and QR payloads only in the display step—Desktop consumes them once. Keep button labels and step IDs strictly public.
+
 ## Settings Schema
 
-Use `plugin/settings` to generate a static JSON Schema from a config struct. The host uses it to render native settings forms, and `Init` uses the same schema to validate and apply defaults. The host **never runs the plugin to obtain the schema**.
+Use `plugin/settings` to generate a static JSON Schema from a Go config struct. The host renders native settings forms from that schema, and `Init` uses the same schema to validate and apply defaults. The host **never runs the plugin to obtain the schema**.
 
-### 1. Define Config (`settingsdemo/config.go` excerpt)
+### 1. Define Config ([plugins/examples/settingsdemo](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/settingsdemo) excerpt)
 
 ```go
 package settingsdemo
@@ -387,7 +430,17 @@ type Retry struct {
 }
 ```
 
-Supported tags: `json`, `required`, `secret` (maps to `writeOnly`), `title`, `description`, `widget`, `group`, `default` (JSON literal; strings must be quoted), `enum`, `optionLabels` (JSON array), `minimum`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`, `order`, `i18n`. Supports primitive types, structs, and slices of primitives; anonymous embedding, pointers, maps, interfaces, `[]byte`, `float32`, and custom marshalers are not supported.
+Supported struct tags:
+
+| Category | Supported Tags |
+|---|---|
+| Field & required | `json`, `required`, `secret` (maps to `writeOnly`) |
+| Labels & layout | `title`, `description`, `widget`, `group`, `order`, `i18n` |
+| Defaults & enums | `default` (JSON literal; strings must be quoted), `enum`, `optionLabels` (JSON array) |
+| Bounds & length | `minimum`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems` |
+
+- **Supported Go types**: primitive types, structs, and slices of primitives.
+- **Unsupported Go types**: anonymous embedding, pointers, maps, interfaces, `[]byte`, `float32`, and custom marshalers.
 
 ### 2. Generate Schema (`cmd/schema/main.go`)
 
@@ -414,7 +467,7 @@ func main() {
 }
 ```
 
-Run `go generate ./...` to update `settings.schema.json`, commit it to the repo, and set `settings_schema` and `settings_sha256` in the manifest.
+Run `go generate ./...` to update `settings.schema.json`, commit it to the repo, and set `settings_schema` and `settings_sha256` in `spec.toml`.
 
 ### 3. Embed and Validate in the Plugin (`settingsdemo/plugin.go` excerpt)
 
@@ -457,28 +510,37 @@ func (p *Plugin) Init(_ context.Context, _ plugin.Host, cfg plugin.Config) error
 
 ### Schema Rules Summary
 
-- Root must include `"x-unic-settings-version": 1` and `"type": "object"`, and every object level must set `"additionalProperties": false`.
-- Supported keywords only: `type`, `title`, `description`, `properties`, `required`, `additionalProperties`, `items` (primitives only), `minItems`, `maxItems`, `enum` (≤128 items), `default`, `minimum`, `maximum`, `minLength`, `maxLength` (counted in Unicode characters), `writeOnly` (strings only; `default` and `enum` forbidden), `x-unic-ui`.
-- `x-unic-ui` supports only `widget`, `order`, `group`, `option_labels`, and `i18n`.
-- Limits: schema ≤256 KiB, depth ≤16, nodes ≤512; config ≤64 KiB; numeric magnitude ≤9007199254740991 with no precision loss.
-- Secret fields are omitted from read responses and only report whether they are set; on write, omitting preserves the value and sending `null` clears it.
+Supported keywords:
+
+| Category | Supported Keywords & Notes |
+|---|---|
+| Structure & types | `type`, `properties`, `required`, `additionalProperties` (must be `false` at every object level), `items` (primitives only) |
+| Labels & defaults | `title`, `description`, `default` |
+| Validation | `enum` (≤128 items), `minimum`, `maximum`, `minLength`, `maxLength` (Unicode characters), `minItems`, `maxItems` |
+| Secrets & UI | `writeOnly` (strings only; `default` and `enum` forbidden), `x-unic-ui` (`widget`, `order`, `group`, `option_labels`, `i18n` only) |
+
+Additional constraints:
+
+- **Root requirements**: Must include `"x-unic-settings-version": 1` and `"type": "object"`.
+- **Size & numeric limits**: Schema ≤256 KiB, depth ≤16, nodes ≤512; config ≤64 KiB; numeric magnitude ≤9007199254740991 with no precision loss.
+- **Secret fields**: Omitted from read responses (only report whether set). On write, omitting preserves the existing value and sending `null` clears it.
 
 ### Settings Localization
 
-The untagged `title`, `description`, `group`, and `option_labels` are the default text; `x-unic-ui.i18n` overrides them per language:
+Untagged `title`, `description`, `group`, and `option_labels` serve as default text, while `x-unic-ui.i18n` overrides them per language:
 
 ```go
 Mode string `json:"mode" title:"Mode" required:"true" default:"\"plain\"" enum:"[\"plain\",\"markdown\"]" optionLabels:"[\"Plain text\",\"Markdown\"]" i18n:"{\"zh-CN\":{\"title\":\"处理模式\",\"option_labels\":[\"纯文本\",\"Markdown\"]}}"`
 ```
 
-Lookup order: full language tag → primary language (e.g., `pt-BR` → `pt`, case-insensitive) → default text, per field. `option_labels` length must match `enum`. Plugin name and summary translations go in `[i18n.<lang>]` in the manifest; Action titles are currently single-language only.
+Each field resolves in order: full language tag → primary language (e.g. `pt-BR` → `pt`, case-insensitive) → default text. `option_labels` length must match `enum`. Plugin name and summary translations belong in `[i18n.<lang>]` in `spec.toml`; Action titles are currently single-language only.
 
 ## Local Debugging
 
 <Steps>
 <Step>
 
-**Unit tests**: Test plugin methods directly, e.g., with a mock `ProcessContext` (see `plugins/examples/emailtag/main_test.go`).
+**Unit tests**: Test plugin methods directly with a mock `ProcessContext` (see [plugins/examples/emailtag/main_test.go](https://github.com/UniClipboard/UniClipboard/blob/main/plugins/examples/emailtag/main_test.go)):
 
 ```sh
 go test -race ./...
@@ -487,7 +549,7 @@ go test -race ./...
 </Step>
 <Step>
 
-**Install on an isolated node**: After pushing to GitHub, install into a test `UNIC_HOME` without affecting daily data:
+**Install on an isolated node**: Push to GitHub and install into a test [`UNIC_HOME`](../reference/environment) without touching daily data:
 
 ```sh
 export UNIC_HOME=/tmp/unic-plugin-dev
@@ -495,7 +557,7 @@ unic plugin install https://github.com/you/unic-plugin-demo --ref main --build -
 unic plugin list
 ```
 
-`--build` is required when no prebuilt archive exists, and a compatible Go toolchain must be installed locally; the installer only runs `go build -mod=readonly` and never executes repo scripts or `go generate`.
+`--build` is required when no prebuilt archive exists (a compatible local Go toolchain is needed). The installer runs only `go build -mod=readonly` and never executes repo scripts or `go generate`.
 
 </Step>
 <Step>
@@ -507,29 +569,66 @@ unic plugin settings show yourname.demo
 echo '{"values":{"prefix":"clip"}}' | unic plugin settings save yourname.demo -
 ```
 
-Saving settings for a running Go plugin requires restarting the service to pick up the new configuration.
+Saving settings for a running Go plugin requires restarting `unicd` for the new configuration to take effect.
 
 </Step>
 <Step>
 
-**Iterate**: Push a new commit, reinstall with `--replace`, and restart the service. Use `unic plugin rollback <id>` to revert to the previous version.
+**Iterate & roll back**: Push a new commit, reinstall with `--replace`, and restart the service. Run `unic plugin rollback <id>` to revert to the previous version.
 
 </Step>
 </Steps>
 
 <Callout type="info">
-stderr is discarded and error text does not cross process boundaries, so debugging relies primarily on unit tests and the runtime status in `unic plugin list`. Never log clipboard content for debugging.
+Because stderr is discarded and error text never crosses process boundaries, rely on unit tests and the runtime status in `unic plugin list`. Never log clipboard content while debugging.
 </Callout>
 
 ## Publishing and Listing
 
-1. **Standalone repository**: Name it `unic-plugin-<slug>` (like the official `unic-plugin-wenshushu`) and make it public. Starting from [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) includes a `Release` workflow (`workflow_dispatch`) that automates version bumping, 6-platform deterministic packaging, updating `spec.toml` SHA-256 hashes, tagging, uploading Release assets, and printing a ready-to-paste `registry.json` snippet in the Job Summary. Keep the implementation, manifest, dependency lockfiles, and release artifacts in this repo.
-2. **Build prebuilt archives**: Run `GOOS=<os> GOARCH=<arch> go build` for each target platform, package into `.tar.gz` (containing the file specified by `executable`), compute SHA-256 (`shasum -a 256 <asset>`), and upload to a GitHub Release.
-3. **Update the manifest**: Add each platform's `[[artifacts]]` (`release`, `asset`, `executable`, `sha256`) to `spec.toml` and commit. The manifest is read from the pinned commit, so the commit corresponding to the Release must contain the updated manifest.
-4. **Verify installation**: Install without `--build` in a clean `UNIC_HOME` to confirm the prebuilt archive is used directly.
-5. The client prefers `registry-v2.json` when available. List each release separately with a full commit SHA in `ref`, a complete SemVer `version` and supported `platforms` (`GOOS/GOARCH` or `any`). If the plugin requires a minimum service or Desktop version, set `min_service_version` or `min_desktop_version` in `spec.toml` and copy the same values into the release entry. Updating only the legacy catalog will not update an active v2 catalog.
+1. **Create a public repository**: Name it `unic-plugin-<slug>` (like the official [unic-plugin-wenshushu](https://github.com/UniClipboard/unic-plugin-wenshushu)) and keep source, manifest, lockfiles, and releases together. Starting from [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) includes a `Release` workflow (`workflow_dispatch`) that automates version bumping, 6-platform packaging, updating `spec.toml` SHA-256 hashes, publishing Releases, and printing a registry snippet.
+2. **Build prebuilt archives**: Run `GOOS=<os> GOARCH=<arch> go build` for each target and package the `executable` binary into a `.tar.gz` archive. Compute its checksum with `shasum -a 256 <asset>`, then upload the archive to a GitHub Release.
+3. **Commit the manifest**: Write every platform's `[[artifacts]]` (`release`, `asset`, `executable`, `sha256`) into `spec.toml` and commit. Because the installer reads `spec.toml` from the pinned commit, the Release commit must contain the updated manifest.
+4. **Verify prebuilt install**: Run an install **without `--build`** in a clean [`UNIC_HOME`](../reference/environment) to confirm the prebuilt archive is used directly.
+5. **Submit to the marketplace catalog**: Open a PR against [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins) to add your entry to `registry-v2.json` (clients prefer v2; updating only legacy `registry.json` will not update active v2 catalogs).
+   - v2 allows multiple distinct versions per ID, with a required full 40-character commit SHA in `ref` and a `platforms` array; legacy `registry.json` requires unique IDs and an optional `ref`.
+   - If your plugin requires a minimum host version, set `min_service_version` or `min_desktop_version` in both `spec.toml` and the catalog entry.
+   - `i18n` accepts up to 16 language tags, and translated `highlights` / `how_to` arrays must match the default item counts. Marketplace entries never grant source-build or execution permission; installation still runs full verification.
 
-   Submit entries to [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins). Legacy `registry.json` requires unique IDs and allows an optional `ref`. In v2, each ID can have multiple distinct versions with a required `ref` per version. Both catalogs require `id`, `name`, `author`, `category` (`share`, `text`, `organize`, `sync`), `version`, `summary`, `repository`. Optional fields include `official`, `description`, `highlights`, `how_to`, `privacy`, `zero_config`, `path`, `build_fallback`, `capabilities`, `i18n`. The `i18n` map accepts up to 16 language tags and may override the name, publisher, summary, description, highlights, steps, and privacy note. Translated highlight and step arrays must match the default item counts. Marketplace entries do not grant source-build or execution permissions. Installation still goes through full verification.
+Key `registry-v2.json` fields:
+
+| Field | Required | Description |
+|---|---|---|
+| `id`, `name`, `author`, `summary`, `repository` | Yes | Plugin ID, display metadata, and public GitHub repo URL |
+| `category` | Yes | One of `share`, `text`, `organize`, `sync` |
+| `version`, `ref` | Yes | Complete SemVer version and full 40-character commit SHA |
+| `platforms` | Yes | Published `GOOS/GOARCH` targets (e.g. `darwin/arm64`, `linux/amd64`, `windows/amd64`) |
+| `min_service_version`, `min_desktop_version` | No | Minimum required service or Desktop version (must match `spec.toml`) |
+| `capabilities`, `zero_config`, `path`, `build_fallback` | No | Capabilities list, zero-config flag, subdirectory path, source-build availability |
+| `official`, `description`, `highlights`, `how_to`, `privacy`, `i18n` | No | Detail page copy, usage steps, privacy note, and localized overrides |
+
+Minimal `registry-v2.json` entry snippet (add inside the top-level `plugins` array):
+
+```json
+{
+  "id": "yourname.emailtag",
+  "name": "Email Tags",
+  "author": "yourname",
+  "category": "organize",
+  "version": "1.0.0",
+  "ref": "0123456789abcdef0123456789abcdef01234567",
+  "platforms": ["darwin/arm64", "linux/amd64", "windows/amd64"],
+  "summary": "Automatically tag text containing email addresses.",
+  "repository": "https://github.com/you/unic-plugin-emailtag",
+  "capabilities": ["processor"],
+  "build_fallback": true,
+  "i18n": {
+    "zh-CN": {
+      "name": "邮箱标签",
+      "summary": "自动为包含邮箱地址的文本打标签。"
+    }
+  }
+}
+```
 
 ## Common Errors
 
@@ -538,9 +637,9 @@ stderr is discarded and error text does not cross process boundaries, so debuggi
 | Install asks for `--build` | No `[[artifacts]]` matches the current GOOS/GOARCH, or the Release asset is missing |
 | Install reports checksum mismatch | `sha256` does not match the asset; recompute and commit the manifest (never falls back to source build) |
 | Handshake fails on startup | `Spec()` does not match `spec.toml` (version, capabilities, Actions, `SettingsSHA256`) |
-| Startup reports `invalid_config` | `Init` rejected the config: unknown key, wrong type, or `[config]` defaults do not match schema |
-| Plugin enabled but not running | `unicd` not restarted; or required settings missing (list shows settings required) |
-| Capability rejected | Declared capabilities do not match implemented interfaces; Actions declared without `action` capability |
+| Startup reports `invalid_config` | `Init` rejected the config (unknown key or wrong type), or `[config]` defaults do not match schema |
+| Plugin enabled but not running | `unicd` not restarted, or required settings missing (`unic plugin list` shows settings required) |
+| Capability rejected | Declared capabilities do not match implemented interfaces, or Actions declared without `action` capability |
 | Processor always times out | Callback does not check `ctx` or makes network requests; processors default to 200ms |
 | Action fails | Result method for the declared `Effect` (`SetText` / `OpenURL` / `SetNotice` / `ExportFile`) not called, mismatched, or called multiple times; exceeded `TimeoutMS` |
 | Plugin repeatedly becomes unavailable | Crashed more than 3 times in 60s; fix and manually restart the plugin or service |

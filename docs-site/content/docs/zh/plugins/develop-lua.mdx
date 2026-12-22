@@ -3,27 +3,41 @@ title: Lua 插件开发
 description: 用 Lua 编写 unic 处理器、Action 和观察者插件：清单格式、接口、沙箱限制、设置 Schema、本地调试与发布。
 ---
 
-本页自成一体：可以把整页交给 AI agent，作为编写 unic Lua 插件的完整参考。示例均来自仓库 `plugins/examples/lua/`。
+本页自成一体，可直接交给 AI agent 作为编写 unic Lua 插件的完整参考。文中示例均来自仓库的 [plugins/examples/lua/](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/lua)。
 
 <Callout type="info" title="从官方模板仓库快速开始">
-推荐直接基于 [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) 点击 **Use this template** 创建你的 `unic-plugin-<slug>` 仓库，运行 `./scripts/init.sh --lang lua ...` 即可获得完整 `spec.toml`、`settings.schema.json`、`AGENTS.md`、本地热重载脚本（`scripts/link-local.sh`）以及校验与一键发版 GitHub Actions workflow。
+推荐在 [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) 点击 **Use this template** 创建 `unic-plugin-<slug>` 仓库。运行 `./scripts/init.sh --lang lua ...` 即可生成：
+
+- 完整的 `spec.toml`、`settings.schema.json` 与 `AGENTS.md`
+- 本地热重载脚本 `scripts/link-local.sh`
+- 校验 CI 与一键发版 GitHub Actions workflow
 </Callout>
 
 ## 架构与约束
 
-- Lua 插件是一个目录，包含 `spec.toml` 清单和入口脚本（通常是 `main.lua`）。脚本**返回一张插件表**。
-- 插件运行在 unic 服务（`unicd`）进程内的增强 Lua 5.1 沙箱中（基于 gopher-lua），没有独立进程。
-- 支持三种能力：
+Lua 插件是一个包含 `spec.toml` 清单与入口脚本（通常为 `main.lua`）的目录，脚本运行后**返回一张插件表**。插件运行在 `unicd` 进程内的增强 Lua 5.1 沙箱（基于 gopher-lua）中，不启动独立进程。
+
+下图展示了三种能力在剪贴板生命周期中的运行位置：
+
+```mermaid
+flowchart LR
+  A["复制 / 收到内容"] --> B["processor（自动标注）"]
+  B --> C["写入本机历史"]
+  C --> D["observer（只读事件，仅 ID）"]
+  C -.->|"用户手动点击"| E["action（读取文本，产出结果）"]
+```
 
 | 能力 | 运行时机 | 能做什么 |
 |---|---|---|
-| `processor` | 复制（`clipboard.captured`）或收到（`clipboard.received`）内容时自动运行 | 只能**标注**：加/删标签、设置过期、是否持久保存、是否同步。**不能改正文** |
-| `action` | 只在用户手动触发时运行 | 读取一条文本历史，产出**一条新的**文本历史（来源条目不变） |
-| `observer` | 历史提交、更新、删除、过期等事件后 | 只读通知，只拿到历史 ID，不含正文 |
+| `processor` | 复制（`clipboard.captured`）或收到（`clipboard.received`）内容时自动运行 | 只能**标注**：加/删标签、设置过期、控制是否保存或同步，**不能修改正文** |
+| `action` | 仅在用户手动触发时运行 | 读取一条文本历史，产出**一条新的**文本历史或宿主意图（原条目不变） |
+| `observer` | 历史提交、更新、删除、过期等事件后 | 只读通知，仅收到历史 ID，不包含正文 |
 
-- Lua 不能做同步后端；Lua Action 只接受文本。
-- 回调串行执行；不能创建后台任务；没有文件、网络、进程、`require` 能力。
-- 标签和过期只保存在本机历史中，不会同步到其他设备。
+核心约束：
+
+- Lua 不能实现同步后端；Lua Action 只接受纯文本。
+- 回调串行执行，不能创建后台任务，也没有文件、网络、进程和 `require` 权限。
+- 标签和过期时间只保存在本机历史中，不会同步到其他设备。
 
 ## 清单 spec.toml
 
@@ -50,12 +64,12 @@ summary = "Tag single links with url and their host."
 tag = "url"
 ```
 
-规则：
+清单规则：
 
-- **插件 ID**：匹配 `[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*)+`，最多 128 字节，例如 `yourname.urltag`。`builtin.*` 保留给内置插件。同一 ID 不能同时以 Lua 和 Go 安装。
-- 清单中的 `id`、`version`、`api_version`、`capabilities` 必须与脚本返回的表一致。
-- `name`、`summary`、`[i18n.*]` 是纯文本，不属于插件身份，修改不需要重启。语言键如 `en`、`ja`、`pt-BR`，最多 16 种；非法键、未知字段、超长或含控制字符会使整个清单被拒绝。
-- `events` 省略时：processor 订阅 captured + received；observer 订阅全部事件。
+- **插件 ID**：需匹配 `[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*)+`，最多 128 字节（如 `yourname.urltag`）。`builtin.*` 保留给内置插件，同一 ID 不能同时以 Lua 和 Go 安装。
+- **身份一致性**：清单中的 `id`、`version`、`api_version`、`capabilities` 必须与脚本返回的表完全一致。
+- **多语言展示文本**：`name`、`summary` 和 `[i18n.*]` 为纯文本，修改无需重启。语言键（如 `en`、`ja`、`pt-BR`）最多 16 种；非法键、未知字段、超长或含控制字符会导致整个清单被拒绝。
+- **默认事件订阅**：省略 `events` 时，`processor` 默认订阅 captured + received，`observer` 默认订阅全部事件。
 
 ## 插件表接口
 
@@ -70,7 +84,7 @@ return {
     id = "title",                       -- [a-z][a-z0-9_-]*，≤64 字节，插件内唯一
     title = "Title Case",               -- 1..64 字节纯文本（单语言）
     accepts = { "text" },               -- Lua 只支持 text
-    placements = { "history.item_menu", "history.toolbar" }, -- 还可用 "history.context_menu"、"history.actionbar_more"、"quick_panel"，或用 "cue" 并声明 cue 配置块
+    placements = { "history.item_menu", "history.toolbar" },
     post_actions = { "copy", "notify" },-- copy/notify/present/select/none（none 互斥）
   } },
 
@@ -85,59 +99,78 @@ return {
 }
 ```
 
+`placements` 还支持 `history.context_menu`、`history.actionbar_more`、`quick_panel`，或填写 `cue` 并声明 `cue` 配置块以接入[动作轻提示](../core-features/action-cue)。
+
 ### init(host, config)
 
-- `config` 是配置表（来自设置或 `[config]` 默认值）。遇到**未知键必须报错**：`error("unknown config key")`。
-- `host:notify(msg)` 给用户显示一条短提示（≤512 字节，宿主会限流）。
+- `config` 为配置表（来自用户设置或 `[config]` 默认值）。遇到**未知键必须报错**：`error("unknown config key")`。
+- `host:notify(msg)` 用于向用户展示一条短提示（≤512 字节，宿主会限流）。
 
 ### process(ctx)
 
-| 字段/方法 | 说明 |
+| 字段 / 方法 | 说明 |
 |---|---|
 | `ctx.item.id` | 处理对象 ID（不一定等于历史 ID） |
 | `ctx.item.type` | `text`、`image`、`files`、`directory`、`directory_reference` |
 | `ctx.item.text` | 文本内容（只读；非文本为空串） |
 | `ctx.item.formats` | 格式列表 |
 | `ctx.item.files` | `{ {name=, size=}, ... }`，不含路径 |
-| `ctx.item.origin` | `{kind=, device_id=, plugin_id=}`；kind 为 `local_system`、`remote_device`、`explicit`、`action` |
+| `ctx.item.origin` | `{kind=, device_id=, plugin_id=}`；`kind` 为 `local_system`、`remote_device`、`explicit` 或 `action` |
 | `ctx.policy` | `{persist=, sync=, tags={...}, expire_ms=}` 只读快照 |
 | `ctx:add_tag(s)` / `ctx:remove_tag(s)` | 标签最多 32 个，每个 ≤64 UTF-8 字节 |
 | `ctx:set_persist(bool)` | 是否保存到历史 |
 | `ctx:set_sync(bool)` | 是否同步到其他设备 |
-| `ctx:set_expire(ms)` | 整数毫秒（如 `600000` 表示 10 分钟），必须大于 0，不接受 `"30s"` 这类字符串；自提交时起算 |
-| `ctx:notify(msg)` | 短提示 |
+| `ctx:set_expire(ms)` | 正整数毫秒（如 `600000` 表示 10 分钟），不接受 `"30s"` 等字符串；自提交时起算 |
+| `ctx:notify(msg)` | 显示短提示 |
 
-任何方法出错或回调抛错，会**回滚本次回调的全部修改**。
+任何方法出错或回调抛错，都会**回滚本次回调的全部修改**。
 
 ### run_action(ctx)
 
-- `ctx.action` 是被触发的 Action ID；`ctx.item` 同上（只读）。
-- 按声明的 `effect` 恰好调用一次结果方法。`commit_text`（默认）调用 `ctx:set_text(s)`，`open_url` 调用 `ctx:open_url(s)`，`notify` 调用 `ctx:set_notice(s)`。只有 `commit_text` 会创建历史条目。
-- `ctx:notify(msg)` 可用。
+- `ctx.action` 是被触发的 Action ID，`ctx.item` 结构同上（只读），`ctx:notify(msg)` 可用。
+- 必须按声明的 `effect` 恰好调用一次结果方法：
+  - `commit_text`（默认）：调用 `ctx:set_text(s)`，只有该模式会创建新历史条目。
+  - `open_url`：调用 `ctx:open_url(s)`。
+  - `notify`：调用 `ctx:set_notice(s)`。
 
 ### on_event(ev)
 
-`ev.kind`（如 `clipboard.committed`、`clipboard.updated`、`clipboard.deleted`、`clipboard.expired`、`clipboard.pasted`、`app.started`、`app.shutdown`）、`ev.item_id`（`app.*` 为空）、`ev.at_ms`。只读。
+`ev` 是只读事件对象，包含以下字段：
+
+| 字段 | 说明 |
+|---|---|
+| `ev.kind` | 事件类型：`clipboard.committed`、`clipboard.updated`、`clipboard.deleted`、`clipboard.expired`、`clipboard.pasted`、`app.started`、`app.shutdown` |
+| `ev.item_id` | 关联的历史条目 ID（`app.*` 事件为空字符串） |
+| `ev.at_ms` | 事件时间戳（毫秒） |
 
 ## 沙箱与资源限制
 
 | 项目 | 默认上限 |
 |---|---|
-| 单次执行（顶层求值、init、process 等） | 200ms、1,000,000 条 VM 指令 |
+| 单次执行（顶层求值、`init`、`process` 等） | 200ms、1,000,000 条 VM 指令 |
 | 原生函数工作量 | 每回调 8 MiB 扫描/复制字节、1,000,000 次原生迭代 |
-| 源码 | 256 KiB；语法嵌套 ≤128 |
+| 源码大小 | 256 KiB；语法嵌套 ≤128 |
 | 单个字符串 | 1 MiB |
 | 每个状态累计逻辑分配 | 16 MiB（不随 GC 返还） |
 | 调用栈 | 128 层 |
 
-- 可用基础函数：`assert error ipairs pairs next pcall xpcall select tonumber tostring type unpack`；`string`、`table`、`math` 按函数白名单提供有界版本；`utf8` 只有 `utf8.valid(s)`、`utf8.len(s)`、`utf8.sub(s, i, j)`（1 起闭区间）。
-- **不可用**：`os io debug package coroutine require load loadstring dofile print collectgarbage getmetatable setmetatable rawget rawset` 等。
-- 超时或超预算后 `pcall` 无法恢复。**任何执行失败都会销毁该插件的 Lua 状态**并标记为不可用，直到重新加载成功。
-- 模式匹配用 Lua 模式（不是正则）；对大文本先判断长度再匹配，避免超预算。
+沙箱全局环境：
+
+| 范围 | 可用 / 禁用项 |
+|---|---|
+| 可用基础函数 | `assert`、`error`、`ipairs`、`pairs`、`next`、`pcall`、`xpcall`、`select`、`tonumber`、`tostring`、`type`、`unpack` |
+| 有界标准库 | `string`、`table`、`math`（按函数白名单提供有界实现） |
+| `utf8` 子集 | 仅 `utf8.valid(s)`、`utf8.len(s)`、`utf8.sub(s, i, j)`（1 起闭区间） |
+| 禁用项 | `os`、`io`、`debug`、`package`、`coroutine`、`require`、`load`、`loadstring`、`dofile`、`print`、`collectgarbage`、`getmetatable`、`setmetatable`、`rawget`、`rawset` 等 |
+
+注意事项：
+
+- 超时或超预算后 `pcall` 无法恢复。**任何执行失败都会销毁该插件的 Lua 状态**，并标记为不可用，直到重新加载成功。
+- 模式匹配采用 Lua 模式（非正则表达式）。处理大文本前请先检查长度，避免触发指令预算上限。
 
 ## 完整示例
 
-### 处理器：链接标签（`plugins/examples/lua/urltag`）
+### 处理器：链接标签（[plugins/examples/lua/urltag](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/lua/urltag)）
 
 ```lua
 -- Tags text that is a single http(s) link, and records its host as a second tag.
@@ -169,7 +202,7 @@ return {
 }
 ```
 
-### 处理器：敏感内容不同步、10 分钟后过期（`sensitive`）
+### 处理器：敏感内容不同步、10 分钟后过期（[sensitive](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/lua/sensitive)）
 
 ```lua
 local ten_minutes = 10 * 60 * 1000
@@ -198,10 +231,10 @@ return {
 ```
 
 <Callout type="warn">
-插件出错时默认策略 `continue` 会让这条内容照常同步。如果插件用于阻止敏感内容外发，请把它的出错策略设为 `block_sync`（见 [配置参考](../reference/configuration)）。
+插件出错时默认策略 `continue` 会让内容照常同步。若插件用于拦截敏感内容外发，请将其出错策略设为 `block_sync`（见[配置参考](../reference/configuration)）。
 </Callout>
 
-### Action：首字母大写（`textcase`）
+### Action：首字母大写（[textcase](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/lua/textcase)）
 
 ```lua
 return {
@@ -233,7 +266,7 @@ capabilities = ["action"]
 
 ## 设置 Schema 与多语言
 
-需要在桌面端生成设置表单时，在插件目录放一个 JSON Schema 文件，并在清单中声明 `settings_schema`（发布到 GitHub 时还要声明 `settings_sha256`，即该文件原始字节的 SHA-256，可用 `shasum -a 256 settings.schema.json` 计算）。
+若需在桌面端自动生成设置表单，可在插件目录放置 JSON Schema 文件，并在 `spec.toml` 中声明 `settings_schema`。发布到 GitHub 时还需提供 `settings_sha256`（文件原始字节的 SHA-256，可用 `shasum -a 256 settings.schema.json` 计算）。
 
 ```json
 {
@@ -259,18 +292,32 @@ capabilities = ["action"]
 }
 ```
 
-只支持 JSON Schema 的一个子集：`type`（单一类型）、`title`、`description`、`properties`、`required`、`additionalProperties`（每层对象必须为 `false`）、`items`、`minItems`、`maxItems`、`enum`、`default`、`minimum`、`maximum`、`minLength`、`maxLength`、`writeOnly`（秘密字符串）以及 `x-unic-ui`。不支持 `$ref`、`pattern`、`format`、`oneOf` 等。`x-unic-ui` 可用 `widget`（`input`、`inputnumber`、`switch`、`select`、`textarea`、`password`、`group`、`list`）、`order`、`group`、`option_labels`、`i18n`。完整规则与 Go 插件页的 [设置 Schema](./develop-go#设置-schema) 相同。
+支持的 JSON Schema 子集（完整规则见 [Go 插件开发 → 设置 Schema](./develop-go#设置-schema)）：
 
-- 必填字段缺少值时，插件保持未运行，直到你在设置中保存有效值。
-- 运行中的 Lua 插件保存设置后会热替换：新配置先完成 `init`/`start`，成功才切换；失败保留旧实例。
-- 秘密字段（`writeOnly`）请通过设置界面或 `unic plugin settings save` 填写，不要写进 `config.toml`。
+| 分类 | 支持的关键字 |
+|---|---|
+| 结构与类型 | `type`（单一类型）、`properties`、`required`、`additionalProperties`（每层对象必须为 `false`）、`items` |
+| 展示与默认值 | `title`、`description`、`default` |
+| 校验约束 | `enum`、`minimum`、`maximum`、`minLength`、`maxLength`、`minItems`、`maxItems` |
+| 秘密与界面 | `writeOnly`（秘密字符串）、`x-unic-ui` |
+
+不支持 `$ref`、`pattern`、`format`、`oneOf` 等关键字。`x-unic-ui` 支持以下字段：
+
+- `widget`：`input`、`inputnumber`、`switch`、`select`、`textarea`、`password`、`group`、`list`
+- 布局与文案：`order`、`group`、`option_labels`、`i18n`
+
+运行时规则：
+
+- 缺少必填项时，插件保持未运行，直到在设置中保存有效值。
+- 运行中的 Lua 插件保存设置后会热替换：新配置先执行 `init` 与 `start`，成功后再切换，失败则保留旧实例。
+- 秘密字段（`writeOnly`）请通过设置界面或 `unic plugin settings save` 填写，不要写入 `config.toml`。
 
 ## 本地调试
 
 <Steps>
 <Step>
 
-**放置插件目录**。运行 `unic plugin list` 查看插件目录位置；Lua 插件放在 `$UNIC_HOME/plugins/lua/<名称>/`，目录内包含 `spec.toml` 和 `main.lua`。
+**放置插件目录**。运行 `unic plugin list` 查看插件路径，并将包含 `spec.toml` 和 `main.lua` 的目录放到 [`$UNIC_HOME`](../reference/environment) 下的 `plugins/lua/<名称>/`。
 
 </Step>
 <Step>
@@ -290,45 +337,81 @@ unic plugin enable yourname.demo
 | 手动放入 `plugins/lua/` 的本地插件 | `[plugins] lua = ["yourname.demo"]` |
 | 通过 `unic plugin install` 从 GitHub 安装的插件（记录了 Commit） | `[plugins] order = ["yourname.demo"]` |
 
-`unic plugin disable` 会同时从这两个列表中移除该 ID。如果插件声明了设置 Schema，启用前必须先完成必填设置。两种方式都要重启 `unicd` 才生效。
+`unic plugin disable` 会同时从两处移除该 ID。若插件声明了设置 Schema，启用前需先填好必填项。两种方式均需重启 `unicd` 生效。
 
 </Step>
 <Step>
 
-**修改即生效**：保存脚本后会原子热替换（ID、版本、API 版本、能力不变的前提下）；修改启用列表需要重启。
+**修改即生效**：保存脚本后会原子热替换（前提是 ID、版本、API 版本和能力不变）；增删启用列表仍需重启服务。
 
 </Step>
 <Step>
 
-**验证**：复制一段测试文本，在历史中查看标签；Action 在历史条目右键菜单或底部操作栏「…」菜单中触发。插件不可用时 `unic plugin list` 会显示状态。可以用 `UNIC_HOME=/tmp/unicA` 启动一个独立的测试节点，避免影响日常数据。
+**验证效果**：复制测试文本并在历史中检查标签；Action 可在历史条目右键菜单或底部操作栏「…」菜单中触发。如果插件不可用，`unic plugin list` 会显示状态。调试时可用 `UNIC_HOME=/tmp/unicA`（见[环境变量](../reference/environment)）启动独立测试节点，避免影响日常数据。
 
 </Step>
 </Steps>
 
 ## 发布与上架
 
-1. 新建独立 GitHub 公共仓库，命名为 `unic-plugin-<slug>`（如 `unic-plugin-urltag`）。仓库名只是分发约定，不替代插件 ID。基于 [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) 初始化后自带 `CI` 与 `Release` workflow（`workflow_dispatch` 自动更新版本号、打 tag、创建 Release 并在 Job Summary 输出 `registry.json` 条目）。
-2. 把 `spec.toml`、入口脚本（以及 Schema）放在仓库根目录，或放在子目录并在安装时用 `--path` 指定。一个目录一个插件，不支持依赖其他插件或安装脚本。
-3. 打 tag 发布。用户安装：
+1. **创建公开仓库**：命名为 `unic-plugin-<slug>`（如 `unic-plugin-urltag`），仓库名仅为分发约定，不替代插件 ID。基于 [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) 初始化后，自带 `CI` 与 `Release` workflow（`workflow_dispatch` 可自动更新版本、打 tag、发布 Release 并输出目录条目）。
+2. **组织目录结构**：把 `spec.toml`、入口脚本和 Schema 放在仓库根目录，或放在子目录并在安装时用 `--path` 指定。一个目录只放一个插件，不支持依赖其他插件或安装脚本。
+3. **打 tag 发布**：
 
    ```sh
    unic plugin install https://github.com/you/unic-plugin-urltag --ref v1.0.0 --enable
    ```
 
-   安装器会把 ref 锁定到具体 commit；升级用 `--replace`，回滚用 `unic plugin rollback <id>`。
-4. 客户端优先使用可用的 `registry-v2.json`。每个版本单独列一条。`ref` 填写完整提交 SHA，`version` 填写完整的语义化版本号，`platforms` 列出支持的平台（`GOOS/GOARCH` 或 `any`）。如果插件要求最低服务版本或桌面端版本，请在 `spec.toml` 中设置 `min_service_version` 或 `min_desktop_version`，并将相同的值写入版本条目。仅更新旧目录不会更新正在使用的 v2 目录。
+   安装器会把 ref 锁定到具体 commit；升级加 `--replace`，回滚用 `unic plugin rollback <id>`。
+4. **提交插件市场目录**：向 [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins) 提交 `registry-v2.json` 条目（客户端优先读取 v2，仅更新旧版 `registry.json` 不会更新 v2 目录）。
+   - `registry-v2.json` 允许同一 ID 列出多个不同版本，每条都必须填写完整提交 SHA（`ref`）；旧版 `registry.json` 要求 ID 唯一且 `ref` 可选。
+   - 若插件要求最低宿主版本，需在 `spec.toml` 与目录条目中同时写入 `min_service_version` 或 `min_desktop_version`。
+   - 整个目录不超过 512 KiB、256 条；`i18n` 最多 16 种语言，且 `highlights` 与 `how_to` 的翻译项数须与默认数组一致。
 
-   向 [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins) 提交条目。旧版 `registry.json` 要求 ID 唯一，`ref` 可选。v2 允许同一 ID 有多个不同版本，每个版本都必须填写 `ref`。两个目录都必须填写 `id`、`name`、`author`、`category`（`share`、`text`、`organize`、`sync` 之一）、`version`、`summary`、`repository`。可选字段包括 `official`、`description`、`highlights`、`how_to`、`privacy`、`zero_config`、`path`、`build_fallback`、`capabilities`、`i18n`。`i18n` 最多包含 16 个语言标签，可分别覆盖名称、作者、简介、详细说明、亮点、步骤和隐私说明。亮点与步骤的翻译数量必须与默认数组相同。目录整体不超过 512 KiB、256 个条目。
+常用 `registry-v2.json` 字段：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `id`、`name`、`author`、`summary`、`repository` | 是 | 插件标识、展示信息与公开 GitHub 仓库地址 |
+| `category` | 是 | `share`、`text`、`organize`、`sync` 之一 |
+| `version`、`ref` | 是 | 完整语义版本号与 40 位提交 SHA |
+| `platforms` | 是 | 支持的平台；Lua 插件固定填 `["any"]` |
+| `min_service_version`、`min_desktop_version` | 否 | 最低服务版本或桌面端版本（须与 `spec.toml` 一致） |
+| `capabilities`、`zero_config`、`path`、`build_fallback` | 否 | 能力列表、是否免配置、子目录路径、是否允许源码构建 |
+| `official`、`description`、`highlights`、`how_to`、`privacy`、`i18n` | 否 | 详情页文案、使用步骤、隐私说明与多语言覆盖 |
+
+最小 `registry-v2.json` 条目示例（添加到顶层 `plugins` 数组中）：
+
+```json
+{
+  "id": "yourname.lua-urltag",
+  "name": "链接标签",
+  "author": "yourname",
+  "category": "organize",
+  "version": "1.0.0",
+  "ref": "0123456789abcdef0123456789abcdef01234567",
+  "platforms": ["any"],
+  "summary": "给单个链接自动打上 url 和域名标签。",
+  "repository": "https://github.com/you/unic-plugin-urltag",
+  "capabilities": ["processor"],
+  "i18n": {
+    "en": {
+      "name": "URL Tags",
+      "summary": "Automatically tag single links with url and their host."
+    }
+  }
+}
+```
 
 ## 常见错误
 
 | 现象 | 原因与处理 |
 |---|---|
 | 插件不出现在列表 | 目录不在 `plugins/lua/` 下，或缺少 `spec.toml` |
-| 启用后不运行 | 尚未重启 `unicd`；或必填设置缺失 |
-| 启动报配置错误 | `init` 遇到未知键，或配置类型不对；清单 `[config]` 与 Schema 不一致 |
+| 启用后不运行 | 尚未重启 `unicd`，或必填设置缺失 |
+| 启动报配置错误 | `init` 遇到未知键或类型不符，或清单 `[config]` 与 Schema 不一致 |
 | 清单被拒绝 | `id` 格式错误、与脚本返回值不一致、`name`/`summary` 超长或 i18n 键非法 |
 | 插件变为不可用 | 超时、超指令/内存预算或运行时报错；修复脚本并保存以重新加载 |
-| Action 不显示 | 缺少 `action` 能力或 `actions` 声明；`accepts` 不是 `{"text"}`；`placements`、`cue` 或 `post_actions` 无效 |
+| Action 不显示 | 缺少 `action` 能力或 `actions` 声明；`accepts` 不是 `{"text"}`；`placements`、[cue](../core-features/action-cue) 或 `post_actions` 无效 |
 | Action 失败 | 结果方法与 `effect` 不符，或调用次数不是一次 |
-| 使用 `print`、`os.time`、`require` 报错 | 沙箱中不可用，改用 `ctx:notify` 或去掉依赖 |
+| 使用 `print`、`os.time`、`require` 报错 | 沙箱中不可用，请改用 `ctx:notify` 或移除依赖 |

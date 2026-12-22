@@ -3,21 +3,31 @@ title: Headless Deployment
 description: Run unicd continuously on a server or in a desktop-free environment.
 ---
 
-The temporary service started on demand by `unic` only exists while a command is running, so nothing is received between commands. To keep a machine online continuously for sending and receiving, run `unicd` as a persistent service.
+The temporary service started on demand by `unic` lives only while a command runs, so nothing is received between commands. To keep a server or desktop-free host online continuously, run `unicd` as a persistent service.
 
 ## Running unicd
 
+The simplest path is to initialize the default profile and start the background daemon:
+
 ```sh
+unic init
+unic daemon start
+```
+
+To run an isolated instance in a custom state directory, set [`UNIC_HOME`](../reference/environment) and run `unicd` directly:
+
+```sh
+UNIC_HOME=/absolute/private/state unic init
 UNIC_HOME=/absolute/private/state unicd
 ```
 
 - Each data directory holds one service, one device identity, and one history database.
-- A `unicd` you started yourself is never stopped by any `unic` command; `unic` reuses it directly.
-- `unicd` loads no GUI libraries and starts headless by default.
-- Headless environments have no system clipboard adapter: `history use`, `history action --apply`, `dev copy`, and `dev paste` are unavailable; receiving content is unaffected and received items can be read with `unic history` and `unic recv list`.
+- A persistent `unicd` is never stopped by any `unic` command; CLI commands reuse it directly.
+- `unicd` loads no GUI libraries and runs headless by default.
+- Headless hosts have no system clipboard adapter, so `history use`, `history action --apply`, `dev copy`, and `dev paste` are unavailable. Receiving still works normally and items can be read with `unic history` or `unic recv list`.
 
 <Callout type="warn">
-You must complete [initial setup](./installation#initial-setup) on the data directory before use, e.g. `UNIC_HOME=/absolute/private/state unic init` (or `unic init --json` / `unic migrate --initialize-empty --json` in scripts).
+Every new data directory must complete [initial setup](./installation#initial-setup) before first use. In automated scripts, use `unic init --json` or `unic migrate --initialize-empty --json`.
 </Callout>
 
 ## Start at User Login
@@ -28,13 +38,62 @@ unic service status --json
 unic service disable
 ```
 
-Initialize the profile first with `unic init`. Use `--profile NAME` to select a named profile. Run `enable` again after moving the installation. Run `unic daemon start` to start syncing in the current session.
+- Run `unic init` before enabling login startup. For named profiles, pass the same `--profile NAME` to `enable`, `status`, and `disable`.
+- If you move the `unic` / `unicd` binaries later, re-run `unic service enable` to update the registered path.
+- `enable` registers future logins only and does not start the service right away. Run `unic daemon start` to start syncing in the current session.
+- `disable` removes only the login entry created by Unic for that profile; any running service and all profile data remain untouched.
+- No administrator privileges are required: macOS uses a user LaunchAgent, Linux uses a systemd user service, and Windows uses a user logon task.
 
-This feature uses a user LaunchAgent on macOS, a systemd user service on Linux, or a user logon task on Windows. It needs no administrator privileges. The Linux systemd user manager controls when its user session starts. Disabling startup leaves the current service and all profile data in place.
+<Callout type="info">
+On headless Linux servers, logging out of SSH stops user systemd services by default. To keep `unicd` running after SSH logout and start it at boot, enable lingering for your user:
+
+```sh
+loginctl enable-linger "$USER"
+```
+</Callout>
 
 ## Managing with a Service Manager
 
-For a separately managed Linux deployment, use a systemd unit with your preferred service policy. Use one service manager entry per profile. This example uses the current user's systemd manager.
+If you need a custom restart policy or environment variables, you can manage `unicd` with your own systemd user unit. **Keep only one login entry per profile**: if you keep a manual unit, do not also run `unic service enable`.
+
+### Migrating from a Manual `unicd.service` to `unic service enable`
+
+<Steps>
+<Step>
+
+Confirm the old unit uses the same data directory, then disable and stop it (substitute your actual unit name if different):
+
+```sh
+systemctl --user disable --now unicd.service
+```
+
+Sync pauses briefly, while your profile data and the unit file remain intact.
+
+</Step>
+<Step>
+
+Register login startup for the same profile and verify the status:
+
+```sh
+unic service enable
+unic service status --json
+```
+
+</Step>
+<Step>
+
+Start the daemon right away to resume syncing:
+
+```sh
+unic daemon start
+```
+
+</Step>
+</Steps>
+
+### Manual systemd Unit Example
+
+Adjust `UNIC_HOME` and `ExecStart` to match your installation:
 
 ```ini
 # ~/.config/systemd/user/unicd.service
@@ -55,20 +114,22 @@ systemctl --user daemon-reload
 systemctl --user enable --now unicd
 ```
 
-When running `unic` as the same user, be sure to use the same `UNIC_HOME` (or `UNIC_SOCK`) to connect to this service.
+When running `unic` as the same user, pass the same [`UNIC_HOME`](../reference/environment) (or [`UNIC_SOCK`](../reference/environment)) so it connects to this service.
 
 ## Pairing and Sending
 
+See [Devices and Pairing](../core-features/devices) for pairing methods and fingerprint verification:
+
 ```sh
 export UNIC_HOME=/absolute/private/state
-unic pair                             # interactive code/QR and inline fingerprint approval (or `unic device add`)
-unic device approve                   # interactive pending review (scripts: `unic device approve <id> '<fingerprint>'`)
+unic pair                             # interactive code/QR and inline fingerprint approval
+unic device approve                   # interactive review of pending requests
 echo hello | unic send --to all --json
 ```
 
 ## Multiple Local Nodes
 
-Use distinct `UNIC_HOME` directories to run independent nodes on the same machine for testing:
+Set distinct [`UNIC_HOME`](../reference/environment) directories to run independent nodes on the same machine for testing:
 
 ```sh
 UNIC_HOME=/tmp/unicA unicd &
@@ -77,25 +138,28 @@ UNIC_HOME=/tmp/unicB unicd &
 
 ## Coexisting with Desktop
 
-If standalone `unicd` is already running for the selected profile, Desktop connects to it. If Desktop starts first while CLI login startup is enabled, Desktop starts a standalone service. Quitting Desktop leaves that service running in either case. If a temporary `unic`-managed service is running, retry Desktop startup after the command finishes.
+- If standalone `unicd` is already running for the selected profile, Desktop connects to it directly.
+- If CLI login startup is enabled and Desktop launches first, Desktop starts a standalone service.
+- In both cases, quitting Desktop leaves that background service running.
+- If a temporary `unic`-managed service is currently running, wait for the CLI command to finish before starting Desktop.
 
 ## Configuration and Logs
 
-- The configuration file is `config.toml` in the data directory and reloads on save; a few keys require restarting `unicd` and are listed by `unic config`. See [Configuration Reference](../reference/configuration).
-- Remote logs, metrics, and events are enabled by default and can be disabled in `config.toml`:
+- Settings live in `config.toml` inside the data directory and hot-reload on save. Keys requiring a restart are listed by `unic config`; see [Configuration Reference](../reference/configuration).
+- To disable remote logs, metrics, and product events, update `config.toml`:
 
 ```toml
 [telemetry]
 enabled = false
 ```
 
-- Exporting local logs does not require the service to be running: `unic dev logs export --output ./unic-logs.zip`. See [Diagnostics](../reference/diagnostics).
+- Exporting local logs does not require a running service: `unic dev logs export --output ./unic-logs.zip`. See [Diagnostics and Logs](../reference/diagnostics).
 
-## External clipboard API
+## External Clipboard API
 
-A persistent `unicd` can provide HTTP clipboard operations and SSE change notifications to local programs. The listener defaults to off. See the [External Clipboard API guide](./external-clipboard-api) to enable the listener, read received content and submit new content on a headless host.
+A persistent `unicd` can serve HTTP clipboard read/write endpoints and SSE change notifications to local scripts, editors, and automations. The listener is off by default; see the [External Clipboard API guide](./external-clipboard-api).
 
 ## Known Limitations
 
-- Whether the service continues running after logging out depends on your service manager.
-- Process-level acceptance runs on the host platform only; native clipboard acceptance on macOS, Windows, and Linux is tracked separately.
+- Whether the service stays alive after logging out depends on your service manager (on Linux, enable `loginctl enable-linger "$USER"`).
+- Without a desktop clipboard adapter, `history use`, `history action --apply`, `dev copy`, and `dev paste` are unavailable on headless hosts.

@@ -1,71 +1,109 @@
 ---
 title: FAQ
-description: Frequently asked questions about Unic v2 sync, data, privacy, and migration.
+description: Frequently asked questions about Unic v2 accounts, privacy, sync, history retention, passwords, and migration.
 ---
 
-## Can v2 sync with v1 devices?
+## Do I need an account or a subscription?
 
-No. v2 is a brand-new implementation whose protocol, database, and device identity are incompatible with v1. Upgrade all devices to v2 and pair them again; old history can be [migrated](../migration/v1-to-v2).
+No account is required, and core features are free.
 
-## Does v2 still have "Spaces" and space passphrases?
+Local history, LAN direct sync, and cross-network peer-to-peer sync all work without signing in. You only need a Unic Cloud account if you choose to enable the official [Hybrid Relay](../core-features/hybrid-relay) for offline delivery (to prevent service abuse)—or you can self-host your own relay.
 
-No. v2 manages trust per device: you can add a nearby device or use a pairing code or full ticket and each one requires your local approval. See [Devices](../core-features/devices).
+## Are passwords copied from password managers synced?
 
-## Where is data stored?
+No, not by default.
 
-Unic keeps history, configuration, and local logs in the [data directory](../reference/environment#default-data-directory). Desktop and CLI save received files under the system Downloads directory by default. Set `storage.inbox` to use a different directory. History stays on the device. Local audit is off by default. When enabled, records are kept for 30 days by default and can be cleared from Desktop.
+Unic includes built-in sensitive content protection that recognizes common password managers (such as 1Password, Apple Passwords, Bitwarden, and KeePassXC) as well as private keys and API tokens, blocking them from history and sync by default. On macOS, clipboard items marked as confidential by the system are also skipped automatically.
 
-## Does everything copied on one device sync to other devices?
+You can check intercepted copies in the [Local Audit Log](../core-features/audit-log), or read more in [Privacy & Security](../core-features/privacy-and-security).
 
-Text, images, and files sync automatically by default. They will not sync when:
+## Will my history stay if I switch phones or reinstall my OS?
 
-- `sync.enabled` or `sync.automatic` is disabled;
-- The combined file bytes exceed `sync.cross_network_file_max_bytes` (100 MiB by default). To send such files, select a paired device on the same LAN.
-- A folder is copied (not auto-synced by default; must be sent manually);
-- You copied text recently received from a paired device, or Unic recognized an image as its own clipboard write. To resend the item, choose **Send to** in history. See [Clipboard Sync](../core-features/sync).
-- A plugin with `block_sync` fails.
+It will not restore automatically from the cloud.
 
-See [Configuration File](../reference/configuration#sync).
+Unic stores clipboard history locally on each device and never backs up your clipboard to a server. Before reinstalling your OS, back up your [data directory](../reference/environment#default-data-directory). When moving to a new device, [pair it again](../core-features/devices); history stored on your other devices remains untouched.
 
 ## How do I pause sync?
 
-```bash
-unic config set sync.enabled false
-```
+- **Desktop**: Open **Settings → Sync** and turn off **Enable sync**.
+- **Mobile**: Open **Settings → Clipboard sync** and turn off **Auto-send copied** and **Auto-copy received**.
+- **CLI**:
 
-Devices stay connected, but sending and receiving pause in both directions.
+  ```bash
+  unic config set sync.enabled false
+  ```
+
+Devices remain paired, while sending and receiving pause in both directions.
+
+## Does everything copied on one device sync to other devices?
+
+Text, images, and files sync automatically by default. Items will not auto-sync when:
+
+- Sync or automatic sync is turned off in settings.
+- A file batch exceeds the cross-network limit (100 MiB by default). To send larger files, manually use **Send to** for a paired device on the same LAN.
+- A folder is copied (saved locally only; send folders manually).
+- The copy comes from a password manager, carries a system confidentiality marker, or matches the sensitive content guard.
+- You copied text or an image just received from a paired device. To send it again, select **Send to** in history—see [Clipboard Sync](../core-features/sync).
+- An enabled plugin with `block_sync` fails.
+
+For full sync switches, see [Configuration File](../reference/configuration#sync).
 
 ## Is history kept forever?
 
-Unic automatically cleans up entries older than 180 days by default. Use `storage.max_bytes` to change the 4 GiB app-managed storage budget. Use `history.excluded_tags` to protect entries with specific tags.
+By default, Unic cleans up items older than **180 days** and caps app-managed storage at **4 GiB**.
+
+- **Desktop**: Adjust retention days, storage limits, and protected tags (such as favorites) in **Settings → Storage & Backup**.
+- **Mobile**: Adjust them in **Settings → Storage** and **Settings → History**.
+- **CLI / Config**: Configure `storage.max_bytes` and `history.excluded_tags`.
+
+See [History & Search: Auto-cleanup](../core-features/history-and-search#auto-cleanup).
+
+## Where is data stored?
+
+Unic saves history, settings, and local logs inside your local [data directory](../reference/environment#default-data-directory) rather than on a server.
+
+Desktop and CLI save received files in your system Downloads folder by default (configurable via `storage.inbox`). [Local audit](../core-features/audit-log) is off by default; once enabled, records stay on disk for 30 days by default and can be cleared anytime on Desktop.
 
 ## Is usage data collected?
 
-Client telemetry is enabled by default, never includes clipboard payloads, device addresses, or other secrets, and can be turned off at any time: `unic config set telemetry.enabled false`. The F-Droid build disables telemetry upload. See [Diagnostics and Logs](../reference/diagnostics#telemetry).
+Anonymous diagnostics and usage telemetry are on by default to help improve reliability, and **never include clipboard text, passwords, or device addresses**. The F-Droid build disables uploads by default.
+
+You can turn it off anytime:
+
+- **Desktop**: Open **Settings → Diagnostics & Privacy** and turn off **Send usage data and diagnostics**.
+- **Mobile**: Open **Settings → Privacy** and turn off telemetry sharing.
+- **CLI**: Run `unic config set telemetry.enabled false`.
+
+See [Diagnostics and Logs](../reference/diagnostics#telemetry) and [Privacy & Security](../core-features/privacy-and-security).
+
+## Why is LAN file transfer very slow (especially from Android)?
+
+First [enable local audit](../core-features/audit-log), resend an item, and check whether the transfer route fell back to **DERP**.
+
+If you run Clash or another VPN, the simplest fix is to add **Unic** to the VPN app's **per-app bypass / split-tunnel exclude list** and enable **Bypass Private Network / Bypass LAN**. For Clash rules, Fake-IP settings, and macOS Local Network privacy, see [Troubleshooting](./troubleshooting#slow-lan-sync-stuck-on-derp-relay-or-offline-with-clash--vpn-enabled).
+
+## Are iOS and Android supported?
+
+Yes. The iOS and Android apps embed the same sync engine as desktop, with local history, photo and file sending, the iOS keyboard and Share Sheet extensions, Android background auto-sync, and v1 history migration. See the [Mobile Guide](../core-features/mobile).
+
+## Can iOS Shortcuts sync a HEIF image from the clipboard?
+
+Not yet. `Get Clipboard → Sync to Unic` does not currently support HEIF clipboard images.
+
+Use `Select File → Sync to Unic` in Shortcuts and pick the original HEIF file instead to keep the original bytes. This limit applies only to HEIF clipboard input in Shortcuts; see [Mobile Guide: iOS Highlights](../core-features/mobile#ios-highlights) for more tips.
+
+## Can v2 sync with v1 devices?
+
+No. v2 is a brand-new architecture whose protocol, database, and device identity are incompatible with v1. Upgrade all devices to v2 and [pair them again](../core-features/devices); you can [migrate old history](../migration/v1-to-v2) offline.
+
+## Does v2 still have "Spaces" and space passphrases?
+
+No. v2 manages trust per device: add devices via nearby discovery, a 6-digit pairing code, or a full ticket, and verify the fingerprint before approving each one. See [Devices & Pairing](../core-features/devices).
 
 ## Can I run multiple instances on the same machine?
 
-Yes. Use `UNIC_HOME` to specify different data directories, e.g., `UNIC_HOME=/tmp/unicA unicd`.
+Yes. Set [`UNIC_HOME`](../reference/environment) to separate data directories—for example, `UNIC_HOME=/tmp/unicA unicd`.
 
 ## Does it work on a headless server without a GUI?
 
 Yes. `unic` and `unicd` have no GUI dependencies. See [Headless Deployment](../cli/headless-deployment).
-
-## Are iOS and Android supported?
-
-Yes. The iOS and Android apps embed the same sync engine as desktop, with local history, camera/photo/file sending, the iOS keyboard and Share Sheet extensions, Android background auto-sync, and v1 history migration. See the [Mobile Guide](../core-features/mobile).
-
-## Can iOS Shortcuts sync a HEIF image from the clipboard?
-
-Not yet. `Get Clipboard → Sync to Unic` currently does not support HEIF clipboard images. Use `Select File → Sync to Unic` in Shortcuts and choose the original HEIF file. This file route preserves the original image bytes. This limitation applies only to HEIF clipboard input through iOS Shortcuts.
-
-## Why is LAN file transfer very slow (especially from Android)?
-
-[Enable local audit](../core-features/audit-log) and resend an item. Check the route in the desktop audit log. **LAN Direct** uses the local network without DERP. Check the local connection and network permissions on both devices. If the route is **P2P** over **DERP**, a VPN or proxy in TUN mode may be blocking direct UDP traffic. The following steps apply to that P2P route.
-
-Because Android only allows the active VPN app itself to call `VpnService.protect()`, Unic cannot bypass a third-party VPN from inside the app. Fix it with either option:
-
-1. **Recommended on Android**: Add **Unic** to the VPN app's **per-app bypass / split-tunnel exclude list**.
-2. **Enable Bypass Private Network (exclude private LAN routes)**: In Clash or similar Android VPN/proxy apps, enable **Bypass Private Network / Bypass LAN** (excluding private LAN routes `192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`), direct-route `*.ipn.dev`, `*.tailscale.com`, and `relay.uniclipboard.app`, and add them to `fake-ip-filter` if Fake-IP is enabled. Include the regional official Relay hostname if the client uses one.
-
-Resend the item. Look for a confirmed receipt over **LAN Direct** or **P2P · UDP direct** in the desktop [Audit Log](../core-features/audit-log). For full steps (including macOS Local Network privacy), see [Troubleshooting](./troubleshooting#slow-lan-sync-stuck-on-derp-relay-or-offline-with-clash--vpn-enabled).

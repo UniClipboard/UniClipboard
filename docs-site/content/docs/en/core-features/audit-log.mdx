@@ -7,13 +7,13 @@ When copying across devices, you may want clear answers to everyday questions: "
 
 **Local Audit Log** shows the steps Desktop recorded for a clipboard item, from capture and security checks to local history and cross-device sync. The log stays on your device and excludes clipboard content.
 
-Local audit and performance sampling are **off by default**. In Desktop, open **Settings → Diagnostics & Privacy** and turn on **Local audit and performance statistics**. Changes take effect immediately. From the CLI, run `unic config set audit.enabled true` to enable both. Run `unic config set audit.enabled false` to disable both.
+Local audit and performance sampling are **off by default**. In Desktop, open **Settings → Diagnostics & Privacy** and turn on **Local audit and performance statistics**—changes take effect immediately. From the CLI, run `unic config set audit.enabled true` to enable both, or `unic config set audit.enabled false` to disable both.
 
-While disabled, Desktop hides the shield icon and disables the Audit Log shortcut. Collection stops and performance queries are unavailable. Existing records stay on disk. Enable collection before reproducing an issue.
+While disabled, Desktop hides the shield icon and disables the Audit Log shortcut. Collection stops and performance queries are unavailable, while existing records remain on disk. Enable collection before reproducing an issue.
 
 ![Desktop Audit Log workspace showing impact filters on the left, date-grouped traces in the middle, and the 6-stage timeline with per-device delivery receipts on the right](/images/docs/core-features/audit-log-overview-en.png)
 
-The illustrations on this page use demo data and predate both the **Performance** sidebar view and underlying P2P transport-path labels (such as **P2P · UDP direct** and **P2P · DERP relay**). The overview shows a **Synced** badge. Desktop shows **Partial** for the mix of receipts in this example. Check each target's receipt to confirm delivery.
+The screenshots on this page use demo data. Current Desktop builds also include the **Performance** view in the sidebar and detailed route labels (such as **P2P · UDP direct** and **P2P · DERP relay**). When only some target devices confirm receipt, Desktop shows **Partial**—check each target device's receipt to confirm delivery.
 
 ## Trace a clipboard item in 3 steps
 
@@ -49,25 +49,36 @@ In the **Sync** stage, unic shows results for each target device by route, inclu
 | **Stored by Relay (unconfirmed)** (`relay_stored`) | The relay temporarily stored the encrypted payload. Receipt by the peer remains unconfirmed. |
 | **Peer confirmed receipt** (`remote_received`) | unic on the peer device acknowledged receipt. This confirms delivery to the app, not that the peer wrote it to its system clipboard or pasted it. |
 
-In the example above, **Peer confirmed receipt** confirms delivery to `iPhone 16 Pro` over P2P. For `Windows Desktop`, P2P timed out and **Stored by Relay (unconfirmed)** confirms only relay storage. If a LAN Direct receipt is lost, the app can query the original result over a newly authenticated connection without resending the content. Delivery remains unconfirmed until the peer confirms receipt.
+In the example above, **Peer confirmed receipt** confirms delivery to `iPhone 16 Pro` over P2P. For `Windows Desktop`, P2P timed out, and **Stored by Relay (unconfirmed)** confirms only relay storage.
+
+If a LAN Direct receipt is lost, the app can query the original result over a newly authenticated connection without resending the content. Delivery remains unconfirmed until the peer confirms receipt.
 
 <Callout>
 If the workspace reports a collection gap or a trace is incomplete, treat any missing outcome as unknown.
 </Callout>
 
-When an automatic send skips files over the cross-network limit, the audit log (if enabled) records `large_file_auto_sync_blocked`. The item stays in local history.
+When an automatic send skips files over the cross-network limit, the audit log (if enabled) records `large_file_auto_sync_blocked`, and the item stays in local history.
 
 ## Check which path carried a received item
 
-Content rejected before receipt by a size limit can leave a **Received from peer** audit trace with reason code `size_limit`. Such a trace has no received body, history item, or receive-path evidence. The trace may be absent when local audit is disabled or its bounded queue drops the event. The path guidance below applies to accepted content.
+Choose **Received from peer** in the left sidebar, select a trace, and expand **Receive · From a remote source** to see how an accepted item arrived:
 
-Choose **Received from peer**, select a trace, and open **Receive · From a remote source**. The panel shows **P2P only**, **Relay only**, or **P2P + relay**, along with **Live delivery** or **Catch-up delivery**. When the underlying P2P tunnel path is available, both the receive panel and sync target pills distinguish **UDP direct**, **DERP relay**, **Peer relay**, and **Unknown path** so DERP-relayed P2P sessions are clearly separated from direct UDP. The **Received over P2P** and **Received over relay** cards show bytes, chunk counts, and **Cumulative time** when available. For chunked transfers, the panel also shows chunk attribution and byte share by path.
+- **Route and timing**: Shows **P2P only**, **Relay only**, or **P2P + relay**, plus whether the item arrived via **Live delivery** or **[catch-up delivery](./sync#catch-up-after-reconnecting)**.
+- **Underlying P2P tunnel**: When detectable, both the receive panel and sync target pills distinguish **UDP direct**, **DERP relay**, **Peer relay**, and **Unknown path** so DERP-relayed P2P is clearly separated from direct UDP.
+- **LAN Direct**: When clipboard content or an explicit large-file transfer uses LAN Direct, both send and receive views label the data path **LAN Direct** (coordination over the paired session may use another path).
+- **Bytes, chunks, and timing**: The **Received over P2P** and **Received over relay** cards show recorded bytes, chunk counts, and **Cumulative time**. For chunked transfers, they also show chunk attribution and byte share by path; if the same chunk arrives on both paths, unic credits the first path to verify and stage it.
+- **Special cases**:
+  - **Receive stage time** covers the entire stage, while per-path cumulative times are tracked separately and can overlap.
+  - Plain non-chunked streams show **Chunk count not applicable**, and older traces without path evidence show **Not recorded**.
+  - Content rejected before receipt by a size limit can leave a **Received from peer** trace with reason code `size_limit` (with no received body, history item, or path evidence; it may be omitted when audit is off or its bounded queue is full).
 
-When clipboard content or an explicit large-file transfer uses LAN Direct, the send and receive views show **LAN Direct** as the data path. The paired session can use a separate path for coordination.
+<Callout type="info" title="Advanced details: allowlisted JSON and export fields">
+Switch to **Allowed JSON fields** in the detail toolbar or inspect a JSONL export to check these structured fields:
 
-When the same chunk arrives via both paths, unic credits the first path to verify and stage it. Plain streams show **Chunk count not applicable**. Older traces without path evidence show **Not recorded**. **Receive stage time** covers the stage as a whole. The cumulative times measure each path separately and can overlap. The allowlisted `receive_transfer` and `transport_path` metadata is also available in **Allowed JSON fields** and JSONL exports.
-
-Find reconnect catch-up records in **Allowed JSON fields** and JSONL exports by looking for `reconnect_catchup` in `meta.trigger`. This value identifies what started the sync. The audit records the transfer path separately. `use.apply_deferred` means Unic kept the receiving device's clipboard. If the recovered item was saved to History, you can copy it manually there.
+- `receive_transfer` and `transport_path`: Recorded receive transfer metrics and transport route.
+- `meta.trigger = "reconnect_catchup"`: Identifies a sync triggered by [catch-up after reconnecting](./sync#catch-up-after-reconnecting); the actual transfer path is recorded separately.
+- `use.apply_deferred`: Means Unic kept the receiving device's current clipboard; if saved to History, you can copy the recovered item manually there.
+</Callout>
 
 ## Review recorded security blocks
 
@@ -75,7 +86,7 @@ Choose **Policy or security blocks** in the left sidebar to inspect recorded blo
 
 ![Desktop Audit Log security block detail showing a blocked 1Password copy](/images/docs/core-features/audit-log-security-block-en.png)
 
-- A **Blocked before capture** entry means the host kept the copy out of the capture pipeline. If macOS presents the concealment marker before the clipboard read, Unic skips reading the content.
+- **Blocked before capture**: The host kept the copy out of the capture pipeline. If macOS presents the concealment marker before reading the clipboard, Unic skips reading the content.
 - **Blocked by security rules**: When the sensitive content guard is enabled and text matches an enabled rule, the guard blocks sync and records the reason code in the timeline. The selected guard mode determines whether the item remains in history.
 
 <Callout type="info">
@@ -90,15 +101,21 @@ Switch to **System and trust** at the top of the left sidebar to review local tr
 
 ## Inspect local performance
 
-In **Audit Log**, select **Performance** in the left sidebar. Use the runtime filter to inspect core processes, independent plugins, Lua plugins, or built-in plugins. Use the charts and ranking table to compare CPU, memory, and activity measurements; click table headers to sort, and click a chart legend or table row to focus its trend line.
+Select **Performance** in the left sidebar of **Audit Log** to inspect CPU, memory, and activity data across core processes and plugins:
 
-Select a preset range from the last 15 minutes to 90 days, or select **Custom range**, enter the start and end times, and select **View range**. Retained performance samples remain available after the service restarts. A blank CPU chart interval means no sample was collected. The memory chart also breaks where older samples use a different metric or a memory reading is unavailable. A blank interval does not mean zero usage. Lua and built-in plugin activity uses elapsed callback time.
+- **Filter and compare**: Filter by core processes, independent plugins, Lua plugins, or built-in plugins. Click table headers to sort, and click a chart legend or table row to focus its trend line.
+- **Time range**: Pick a preset from the last 15 minutes to 90 days, or choose **Custom range**, enter start and end times, and click **View range**. Retained samples stay available after service restarts.
+- **Chart gaps**: A blank CPU interval means no sample was collected; memory charts also break when older samples use a different metric or a reading is unavailable. A blank interval does not mean zero usage. Lua and built-in plugin activity uses elapsed callback time.
+- **Background performance without GUI**: Switch between **All Periods** and **Latest Period**, or click any session block in **Background Session Timeline** to inspect an individual period (hover to preview its summary; click again to return).
+  - The background total and resource breakdown cover the service, Helper, and [Quick Panel](./quick-panel). After Quick Panel exits, it counts as zero toward background CPU and memory averages at valid sample points, while peaks and sample counts keep actual readings.
+  - [Action Cue](./action-cue) and [Floating Stack](./quick-panel#floating-stack-sequential-paste) appear separately as short-lived processes.
+- **Shared storage cap**: Performance samples and clipboard traces share the same local audit segments, one retention period, and a **512 MiB** cap. Disk pressure can remove older data before the selected retention period ends.
 
-Memory statistics use private working set on Windows, memory footprint on macOS, and PSS on Linux. Older samples using a different metric still contribute to CPU statistics but not memory statistics. Background memory totals skip samples with incomplete readings for running background processes. If no complete samples remain, the total appears as unavailable.
-
-Under **Background performance without GUI**, switch between **All Periods** and **Latest Period**, or click any session block in **Background Session Timeline** to inspect an individual period (hover to preview its summary, and click again to return to the summary). The background total and resource breakdown cover the service, Helper, and Quick Panel. After Quick Panel exits, its contribution to the background CPU and memory averages is zero at valid sampling points. Peaks and sample counts reflect actual readings. Cue and Stack appear separately as short-lived processes.
-
-Performance samples and clipboard traces use the same local audit segments. They share one retention period and a 512 MiB storage cap. Disk pressure can remove older data before the selected retention period ends.
+<Callout type="info" title="Advanced details: OS memory metrics">
+- **Platform metrics**: Windows uses private working set, macOS uses memory footprint, and Linux uses PSS.
+- **Older metric samples**: Samples using an older memory metric still contribute to CPU statistics, but not memory statistics.
+- **Incomplete readings**: Background memory totals skip samples with incomplete readings for running background processes; if no complete samples remain, the total shows as unavailable.
+</Callout>
 
 ## Export, retention, and clearing records
 
@@ -108,7 +125,7 @@ Open the **More (`···`)** menu in the top-right toolbar for full management o
 
 | Action | What it does |
 | --- | --- |
-| **Export Audit Log…** | Export clipboard traces only: the selected trace or current filter results as **JSONL** or **CSV**. Exports exclude clipboard content and performance samples. Performance history remains available in the local app. |
+| **Export Audit Log…** | Export clipboard traces only: the selected trace or current filter results as **JSONL** or **CSV**. Exports exclude clipboard content and performance samples; performance history remains available in the local app. |
 | **Audit Log Retention…** | Keep clipboard traces and performance samples for **7**, **30** (default), or **90 days**. Both share the **512 MiB** storage cap. Older records are removed when they expire or the cap is reached. |
 | **Clear Audit Log…** | Permanently delete local clipboard traces and performance history, then leave a single clear receipt. This cannot be undone and **does not delete your clipboard history**. |
 

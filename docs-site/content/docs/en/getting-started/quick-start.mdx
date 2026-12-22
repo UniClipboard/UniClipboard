@@ -3,16 +3,23 @@ title: Quick Start
 description: From initial launch and pairing desktops (Windows / Linux / macOS) and phones (iOS / Android) to your first cross-device copy and paste.
 ---
 
-Unic (`unic`) syncs your clipboard end-to-end encrypted across **Windows, Linux, and macOS desktops** and **iOS and Android phones**. Devices connect directly over your LAN or the internet with no cloud account required; when a phone is offline or suspended in the background, you can optionally enable [Hybrid Relay](../core-features/hybrid-relay) for zero-wait delivery.
+Unic (`unic`) syncs your clipboard end-to-end encrypted across **Windows, Linux, and macOS desktops** and **iOS and Android phones**.
+
+No cloud account is needed—devices connect directly over your local Wi-Fi or the internet. If you also want instant delivery while a phone is locked or offline, you can optionally enable [Hybrid Relay](../core-features/hybrid-relay).
 
 <Steps>
 <Step>
 ### Install and launch on two devices
 
-Follow [Installation](./install) to run Unic on your computer or phone:
+Follow [Installation](./install) to run Unic on both devices:
 
-- **Desktop (Windows / Linux / macOS)**: On first launch, a 7-page interactive onboarding guide walks through core features (**Continue** / **Back**). Click **Get Started** on the final page to generate your device's local identity key; if v1 data is detected, a confirmation dialog lets you choose **Migrate Data** (opening the single-screen offline migration view) or **Skip and Enter**. On macOS, if Accessibility permission is not yet granted, setup also offers an optional **Enable auto-paste** step: click **Enable now** to open System Settings with a floating drag-to-allow guide beside it, or choose **Not now** to skip and enable it later.
-- **Mobile (iOS / Android)**: First launch opens a brief setup guide where you can pair your first device via same-LAN nearby discovery, QR code, or a 6-digit pairing code (or skip straight to clipboard history), with the full sync engine and a local SQLite history database built in.
+- **Desktop (Windows / Linux / macOS)**:
+  - On first launch, walk through the 7-page onboarding guide (**Continue** / **Back**) and click **Get started** on the last page to generate your device identity.
+  - If existing v1 data is detected, choose **[Migrate old data](../migration/v1-to-v2)** to import your history, or skip and start fresh.
+  - On macOS, setup also offers an optional **Enable auto-paste** step: click **Enable now** to grant Accessibility permission with the floating guide, or click **Not now** to set it up later.
+- **Mobile (iOS / Android)**:
+  - First launch opens a quick setup guide where you can pair your first device via nearby discovery, QR code, or a 6-digit code—or skip straight to clipboard history.
+  - Your clipboard history stays stored locally on your device with no cloud account required.
 
 ![Desktop First-Install Setup wizard shown on initial launch](/images/docs/getting-started/first-install-setup.png)
 </Step>
@@ -20,7 +27,7 @@ Follow [Installation](./install) to run Unic on your computer or phone:
 <Step>
 ### Pair a second device (Desktop ↔ Desktop / Desktop ↔ Mobile)
 
-On the same local network, open **Devices → Add Device** on both devices. Select the row matching the four digits on the other device. Compare the full fingerprints, then confirm the connection on both devices. The default is **Automatic sync**. See [Devices & Pairing](../core-features/devices).
+When both devices are on the same local network, **nearby discovery** is the fastest option: open **Devices → Add device** on both devices, select the entry matching the other device's 4-digit temporary label, verify the full fingerprint, and confirm on both sides. See [Devices & Pairing](../core-features/devices).
 
 <div className="my-4 flex justify-center">
   <img
@@ -30,18 +37,19 @@ On the same local network, open **Devices → Add Device** on both devices. Sele
   />
 </div>
 
-To use a code instead, on the first computer open **Devices → Add Device → Show Pairing Code** to display a one-time **6-digit pairing code** (valid for 5 minutes) and a **QR code**. Join from the second device:
+If the devices are on different networks or you prefer a code, open **Devices → Add device → Show Pairing Code** on the first computer. It displays a one-time **6-digit pairing code** (valid for 5 minutes) and a **QR code**. Then join from the second device:
 
 <Tabs items={['Desktop ↔ Desktop (Windows / Linux / macOS)', 'Desktop ↔ Mobile (iOS / Android)', 'CLI']}>
   <Tab value="Desktop ↔ Desktop (Windows / Linux / macOS)">
-    On the second computer, open **Devices → Add Device → Enter Pairing Code** and type the 6-digit pairing code.
-
-    On each computer, open **Pending requests** in the device sidebar if the approval screen is closed. Select **Full fingerprint** and compare all eight groups on the two computers. Proceed only if all groups match. Keep **Automatic sync** or open **Advanced Settings** and select **LAN Direct only** for a new pairing. Select **Confirm & Connect**.
+    1. On the second computer, open **Devices → Add device → Enter Pairing Code** and type the 6-digit code.
+    2. If the approval screen closes, open **Pending requests** in the **Devices** sidebar on each computer.
+    3. Select **Full fingerprint** and verify that all 8 groups of characters match on both screens.
+    4. Keep the default **Automatic sync** (or open **Advanced Settings** and pick **LAN Direct only**), then click **Confirm & Connect** on both sides.
   </Tab>
   <Tab value="Desktop ↔ Mobile (iOS / Android)">
-    On iPhone or Android, open **Devices → Add Device → Enter 6-digit code** and enter the 6-digit code. You can also tap **Scan pairing QR code** under **Add Device** to scan the QR code on the computer.
-
-    When the verification screen appears, view the full fingerprint. Proceed on both devices only if all eight groups match. Keep **Automatic sync** or open **Advanced** and select **LAN Direct only** for a new pairing. Select **Confirm & Connect**.
+    1. On your phone, open **Devices → Add device** and tap **Enter 6-digit code** or **Scan pairing QR code**.
+    2. When the verification screen appears, expand **Full fingerprint** and check that all 8 groups match the computer.
+    3. Keep **Automatic sync** (or choose **LAN Direct only** under **Advanced**), then tap **Confirm & Connect** on both devices.
   </Tab>
   <Tab value="CLI">
     For headless Linux machines or SSH sessions, pair interactively from the terminal:
@@ -53,7 +61,7 @@ To use a code instead, on the first computer open **Devices → Add Device → S
     # Device B: enter the code (or scan the QR on mobile)
     unic pair 719705
 
-    # Both terminals show the 8-group fingerprint inline; press y on each side to approve and connect
+    # Both terminals show the 8-group fingerprint inline; press y on each side to approve
     # To review pending requests later:
     unic device approve
     ```
@@ -61,52 +69,48 @@ To use a code instead, on the first computer open **Devices → Add Device → S
 </Tabs>
 
 <Callout type="warn">
-Pairing codes help devices find each other. Verify the full fingerprint before approving on each device. The pixel cat helps you spot differences. Sync starts after both devices approve.
+During pairing, both devices draw a **pixel cat** from the encrypted fingerprint. If the two cats look identical, you can quickly tell you are on the right track—then compare all 8 groups of characters to be sure. Sync starts only after both devices approve.
 </Callout>
 </Step>
 
 <Step>
 ### Copy and paste across devices
 
-Once approved on both sides, copy normally on any device. Text, images, and files sync by default. File batches up to 100 MiB use ordinary sync, subject to the receiver's settings. To send larger files, use **Send to** and select a paired device on the same LAN.
+Once both sides approve, copy normally on any device. Text, images, and files sync automatically (up to 100 MiB per file batch by default; for larger files, right-click an item in history and choose **Send to** a paired device on the same LAN).
 
-Unic may skip automatic sending when copied text matches text recently received from a paired device. For images, Unic checks both the image and a local write marker. See [Clipboard Sync](../core-features/sync).
+For supported content types and how duplicate copies are handled, see [Clipboard Sync](../core-features/sync).
 
 <Tabs items={['Windows', 'Linux', 'macOS', 'iOS', 'Android']}>
   <Tab value="Windows">
-    - Press `Ctrl+C` in any app to copy text, images, or files; items enter local history first and sync automatically to online peers.
-    - Incoming items from other devices are written to the Windows clipboard automatically—just press `Ctrl+V` to paste.
-    - Press `Ctrl+Alt+V` (or switch to `Win+V` in **Settings → Quick Panel**) to open the **Quick Panel** and press Enter or `Ctrl+1`–`9` to paste into the active window.
+    - Press `Ctrl+C` in any app to copy text, images, or files; items save locally and sync immediately to online peers.
+    - Incoming items are written to the Windows clipboard automatically—press `Ctrl+V` to paste.
+    - Press `Ctrl+Alt+V` (or switch to `Win+V` in **Settings → Quick panel**) to open the [Quick Panel](../core-features/quick-panel) and paste with Enter or `Ctrl+1`–`9`.
 
     ![Windows 11 VM demo: Unic Desktop receiving text, image, and release-notes.md from Arch Linux with delivery status](/images/docs/core-features/sync-windows-demo.png)
   </Tab>
   <Tab value="Linux">
-    - Works on both **X11** and **Wayland** (GNOME, KDE, Sway, Niri, etc.): copied text, images, and files sync automatically; received items are written to X11 `CLIPBOARD` or Wayland clipboard for `Ctrl+V` (`Ctrl+Shift+V` in terminals).
-    - Press `Ctrl+Alt+V` to open the **Quick Panel**. On X11, press Enter to paste. On Wayland, auto-paste depends on available keyboard input and permissions. See [Quick Panel](../core-features/quick-panel) for requirements and how to copy instead.
+    - Works on both **X11** and **Wayland** (GNOME, KDE, Sway, Niri, and more): copies sync automatically, and received items go straight to your clipboard for `Ctrl+V` (`Ctrl+Shift+V` in terminals).
+    - Press `Ctrl+Alt+V` to open the [Quick Panel](../core-features/quick-panel). On X11, press Enter to paste; for Wayland auto-paste requirements and manual copy options, see [Quick Panel](../core-features/quick-panel).
 
     ![Arch Linux Wayland VM demo: exchanging release-notes.md and text with Windows 11](/images/docs/core-features/sync-linux-demo.png)
   </Tab>
   <Tab value="macOS">
-    - Press `⌘C` to copy. Unic records and sends eligible copies according to your settings. Press `⌘V` to paste incoming items. See [Clipboard Sync](../core-features/sync) for how Unic handles confidential copies.
-    - Press `⌘ ⌃ V` to open the **Quick Panel** and press Enter to paste back into your previous app (requires Accessibility permission, or falls back to copying to clipboard).
+    - Press `⌘C` to copy and `⌘V` to paste incoming items. See [Clipboard Sync](../core-features/sync) for how confidential copies from password managers are skipped.
+    - Press `⌘ ⌃ V` to open the [Quick Panel](../core-features/quick-panel) and press Enter to paste into your previous app (requires Accessibility permission, or copies to the clipboard instead).
   </Tab>
   <Tab value="iOS">
-    Due to iOS background and pasteboard restrictions, there are three complementary workflows:
-    1. **In the Unic app**, allow clipboard access without repeated prompts by choosing **System Settings → Apps → Unic → Paste from Other Apps → Allow**. When you return to Unic with **Detect clipboard changes** enabled and **Auto-send copied** on under **Settings → Clipboard sync**, Unic reads and syncs new clipboard content automatically. If you keep detection enabled and turn off **Auto-send copied**, tap **Read** in the clipboard prompt on Home to add the content to your history.
-    2. **Unic Keyboard (Recommended)**: Enable **Unic** in System Keyboard settings and turn on **Allow Full Access**. Switch to the Unic keyboard via the globe key in any app to **receive and paste desktop items live** and auto-push what you just copied on iPhone.
+    Because iOS restricts background apps and clipboard reads, three complementary workflows work together:
+
+    1. **In the Unic app**: Go to **System Settings → Apps → Unic → Paste from Other Apps → Allow** to stop repeated prompts. With **Detect clipboard changes** and **Settings → Clipboard sync → Auto-send copied** turned on, returning to Unic automatically reads and syncs new clipboard items; if auto-send is off, tap **Read** on Home to save it to history.
+    2. **Unic Keyboard (recommended)**: Add **Unic** in **System Settings → Keyboards**. Turn on **Allow Full Access** to receive desktop items live while typing, paste with one tap, and send what you just copied on iPhone.
     3. **Share Sheet**: Tap **Share → Unic** in Photos, Safari, or Files to send items directly without copying first.
 
-    <div className="my-4 flex justify-center">
-      <img
-        src="/images/docs/core-features/ios-approved-sync.png"
-        alt="iPhone waiting for peer confirmation after approving Work Mac"
-        className="w-[240px] rounded-2xl border shadow-sm"
-      />
-    </div>
+    See [Mobile Guide: iOS Highlights](../core-features/mobile#ios-highlights) for full setup details.
   </Tab>
   <Tab value="Android">
-    - In **Settings → Clipboard sync**, toggle **Auto-copy received** and **Auto-send copied** independently.
-    - Go to **Settings → Background** and turn on **Background auto-sync** and **Ignore battery optimization**. Under **Background reading**, set up **Shizuku** (recommended) or **ADB events** so copies sync automatically when Unic is in the background. Tap `+` to send photos, camera shots, or files directly.
+    - Open **Settings → Clipboard sync** to toggle **Auto-copy received** and **Auto-send copied** independently.
+    - Go to **Settings → Background**, turn on **Background auto-sync** and **Ignore battery optimization**, and configure [**Shizuku** (recommended) or **ADB events**](../core-features/mobile#background-clipboard-access-methods) so copies sync automatically from other apps.
+    - Tap `+` at the bottom of Home to send photos, camera shots, or files directly.
 
     <div className="my-4 flex justify-center">
       <img
@@ -117,17 +121,19 @@ Unic may skip automatic sending when copied text matches text recently received 
     </div>
   </Tab>
 </Tabs>
+
+**Verify sync works**: Copy a short test phrase (such as `hello unic`) on your first device. Within seconds, it should appear in the second device's history and be ready to paste. If it does not show up, see [Troubleshooting](../help/troubleshooting).
 </Step>
 </Steps>
 
 ## Common Actions
 
-- **Paste anywhere with Quick Panel**: Press `Ctrl+Alt+V` (`⌘ ⌃ V` on macOS) in any app. Search by keyword or use a prefix such as `#tag`, `/type`, or `@device`. If suggestions appear, press `Tab` to accept the highlighted filter. Select a history item and press `Enter` to paste into the active window. See [Quick Panel](../core-features/quick-panel).
+- **Paste anywhere with [Quick Panel](../core-features/quick-panel)**: Press `Ctrl+Alt+V` (`⌘ ⌃ V` on macOS) in any app. Search by keyword or filter with [`#tag`, `/type`, or `@device`](../reference/search-syntax). Press `Tab` to accept a highlighted suggestion, then `Enter` to paste.
 
 ![Quick Panel floating above Windows 11 Notepad with Ctrl+1–6 shortcuts and instant paste](/images/docs/core-features/quick-panel-overlay.png)
 
-- **Send without pairing**: Use [Quick Transfer](../core-features/quick-transfer) to generate a 6-digit pickup code or web link for temporary sharing with anyone.
-- **Zero-wait delivery when mobile is offline**. Sign in to Cloud or configure a self-hosted Relay to encrypt and stage desktop copies immediately. When your phone connects to Relay, it automatically pulls only the newest complete, unexpired transfer. See [Hybrid Relay & Self-Hosting](../core-features/hybrid-relay).
+- **Send without pairing**: Use [Quick Transfer](../core-features/quick-transfer) to create a 6-digit pickup code or web link for temporary sharing with anyone.
+- **Send while your phone is offline**: Enable [Hybrid Relay](../core-features/hybrid-relay) so desktop copies are encrypted and staged immediately. When your phone reconnects, it automatically pulls the newest complete, unexpired transfer.
 
 ## Using the CLI
 
@@ -139,4 +145,4 @@ unic recv 482913                  # Receive using the transfer code
 unic history list                 # Browse local history
 ```
 
-`unic` automatically starts a temporary `unicd` from the same directory when needed and stops it afterward. Before using the CLI in a new data directory for the first time, run `unic init` (if v1 data is detected, it prompts to import or start fresh). See [CLI Getting Started](../cli/getting-started) for details.
+`unic` automatically starts a temporary background service from the same directory when needed and stops it afterward. Before using the CLI in a new data directory for the first time, run `unic init`. See [CLI Getting Started](../cli/getting-started) for details.

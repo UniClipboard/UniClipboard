@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.icu.text.BreakIterator
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -38,6 +39,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -1934,6 +1936,26 @@ class UnicEngineModule : Module() {
 
     Function("hideAndroidSplashScreen") {
       AndroidSplashController.hide()
+    }
+
+    Function("segmentWords") { text: String ->
+      if (text.isEmpty()) return@Function emptyList<String>()
+      val iterator = BreakIterator.getWordInstance(Locale.getDefault())
+      iterator.setText(text)
+      val words = ArrayList<String>()
+      var start = iterator.first()
+      var end = iterator.next()
+      while (end != BreakIterator.DONE) {
+        if (iterator.ruleStatus != BreakIterator.WORD_NONE) {
+          val token = text.substring(start, end)
+          if (token.isNotEmpty()) {
+            words.add(token)
+          }
+        }
+        start = end
+        end = iterator.next()
+      }
+      words
     }
 
     Function("getDemoLaunchConfig") { ->

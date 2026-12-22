@@ -50,7 +50,7 @@ output directory before repeating a failed measurement.
 | `history-scroll` | Fast vertical inertial scrolling on `FlashList` (cell recycling, image/text layout, deceleration) |
 | `tab-and-detail` | Card → Detail push/pop and bottom tab switching (`react-native-screens`, `expo-blur` / `expo-glass-effect`, Reanimated) |
 | `settings-subpages` | Settings root scroll + push/pop navigation across Sync, History, Storage, and Network subpages |
-| `search-typing` | Opening search, live typing/erasing queries, and list re-filtering (`segmentit` + Engine search) |
+| `search-typing` | Opening search, live typing/erasing queries, and list re-filtering (Engine search) |
 
 > Seed 200–500 synthetic text and image items before running `history-scroll` and `search-typing` so measurements reflect real workloads.
 

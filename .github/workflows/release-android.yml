@@ -159,11 +159,19 @@ jobs:
         run: |
           read -ra apk_abis <<< "$APK_ABIS"
           for abi in "${apk_abis[@]}"; do
-            ./gradlew --build-cache :app:assembleRelease -PreactNativeArchitectures="$abi" -PunicAbiFilters="$abi"
+            ./gradlew --build-cache :app:assembleRelease \
+              -PreactNativeArchitectures="$abi" \
+              -PunicAbiFilters="$abi" \
+              -Pexpo.useLegacyPackaging=true \
+              -Pandroid.enableBundleCompression=true
             cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/unsigned-$abi.apk"
           done
           if [[ "$BUILD_AAB" == true ]]; then
-            ./gradlew --build-cache :app:bundleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 -PunicAbiFilters=arm64-v8a,x86_64
+            ./gradlew --build-cache :app:bundleRelease \
+              -PreactNativeArchitectures=arm64-v8a,x86_64 \
+              -PunicAbiFilters=arm64-v8a,x86_64 \
+              -Pexpo.useLegacyPackaging=false \
+              -Pandroid.enableBundleCompression=false
           fi
       - name: Sign and verify candidate
         env:

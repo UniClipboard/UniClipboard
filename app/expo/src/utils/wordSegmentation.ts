@@ -1,13 +1,13 @@
-import { Segment, useDefault } from 'segmentit';
+import { segmentNativeWords } from '@/engine/nativeRuntime';
 
 /**
  * 分词选择浮层的纯逻辑核心：切词、字符区间、选区映射、复制文本拼装。
  *
  * 关键不变式：任何切词函数返回的 tokens 连续覆盖 [0, text.length)，
- * 即 tokens.map(t => t.text).join('') === text。segmentit 的 doSegment
- * 会静默丢弃空白字符（空格 / 换行），直接累加 token 长度推算字符位置
- * 会在含空白的文本上整体漂移——所以这里把分词结果对齐回原文，
- * 丢掉的空隙物化成显式的 whitespace token。
+ * 即 tokens.map(t => t.text).join('') === text。原生分词器（iOS NLTokenizer /
+ * Android ICU BreakIterator）会跳过空白和标点，直接累加 token 长度推算字符位置
+ * 会在含空白或标点的文本上整体漂移——所以这里把分词结果对齐回原文，
+ * 丢掉的空隙物化成显式的 whitespace / punctuation / char token。
  */
 
 export interface SegToken {
@@ -55,14 +55,25 @@ export function truncateForPicker(text: string): { text: string; truncated: bool
   return { text: text.slice(0, end), truncated: true };
 }
 
-// 模块级懒单例：useDefault 同步加载全量词典（Hermes 上百 ms 量级），
-// 调用方负责把首次调用挪到入场动画之后
-let segmentInstance: Segment | null = null;
-function getSegment(): Segment {
-  if (!segmentInstance) {
-    segmentInstance = useDefault(new Segment());
+type IntlSegmenterCtor = new (
+  locales?: string | string[],
+  options?: { granularity?: 'grapheme' | 'word' | 'sentence' }
+) => {
+  segment(input: string): Iterable<{ segment: string; isWordLike?: boolean }>;
+};
+
+function segmentWordsRaw(text: string): string[] | null {
+  const nativeWords = segmentNativeWords(text);
+  if (nativeWords !== null) return nativeWords;
+  const Segmenter = (globalThis.Intl as { Segmenter?: IntlSegmenterCtor } | undefined)?.Segmenter;
+  if (typeof Segmenter === 'function') {
+    const words: string[] = [];
+    for (const part of new Segmenter(undefined, { granularity: 'word' }).segment(text)) {
+      if (part.isWordLike) words.push(part.segment);
+    }
+    return words;
   }
-  return segmentInstance;
+  return null;
 }
 
 function makeToken(text: string, start: number, selectablePunctuation = false): SegToken {
@@ -91,17 +102,16 @@ export function tokenizeByChar(
   return tokens;
 }
 
-/** 词模式：segmentit 分词后对齐回原文，物化被丢弃的空隙 */
+/** 词模式：调用原生分词（或 Intl.Segmenter 兜底）后对齐回原文，物化被丢弃的空隙 */
 export function tokenizeWords(text: string): SegToken[] {
   if (!text) return [];
-  let words: string[];
+  let words: string[] | null;
   try {
-    words = getSegment()
-      .doSegment(text)
-      .map((t) => t.w);
+    words = segmentWordsRaw(text);
   } catch {
     return tokenizeByChar(text);
   }
+  if (!words) return tokenizeByChar(text);
 
   const tokens: SegToken[] = [];
   const pushGap = (from: number, to: number) => {

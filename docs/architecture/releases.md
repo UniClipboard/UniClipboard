@@ -141,7 +141,16 @@ filename, download URL and SHA-256. GitHub Releases lists the same APKs and chec
 The website lists the Stable APKs. The in-app updater selects the first available
 ABI in Android's supported ABI order. Both ARM variants require Android 11 (API 30) or later.
 An optional `publish_play` flag uploads the signed AAB to Google Play
-(`internal`, `alpha`, or `production`). The GitHub Release and numbered FlareRelease
+(`internal`, `alpha`, or `production`). Direct-download APKs (and F-Droid) enable
+`expo.useLegacyPackaging=true` and `android.enableBundleCompression=true` so
+native libraries, DEX bytecode, and the Hermes bundle are deflated inside the
+APK, while the Google Play AAB keeps both flags `false` so Play handles wire
+compression and serves `mmap`-friendly uncompressed splits. Both Android and
+iOS release builds shrink unused resources/locales (`resourceConfigurations`
+matching the five app languages), strip local symbols from `UnicCore`, pack
+Android Go dynamic relocations with `RELR` (`-androidapi=30`), exclude unused
+`expo-camera` autolinking on iOS, and externalize iOS Hermes source maps out of
+the `.app` bundle. The GitHub Release and numbered FlareRelease
 build use the English and Simplified Chinese bodies from the Android Markdown
 files at the APK candidate's source commit. Alpha GitHub pages show the candidate
 build; Stable GitHub pages group every same-version build through the candidate

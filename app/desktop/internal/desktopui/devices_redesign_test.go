@@ -1004,3 +1004,52 @@ func TestCaptureDevicePolicyEvidence(t *testing.T) {
 	ttMulti.Frame()
 	save("03-devices-multi-channel-policy.png", ttMulti)
 }
+
+func TestPairingUnavailableErrorVisual(t *testing.T) {
+	outDir := os.Getenv("UNIC_SAVE_PAIRING_ERROR_SHOTS")
+	if outDir != "" {
+		if err := os.MkdirAll(outDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	errMsg := liveErrorMessage(&api.Error{Reason: "unavailable", Message: "raw"})
+	cases := []struct {
+		name  string
+		lang  string
+		theme string
+		task  string
+	}{
+		{name: "01-pairing-connect-unavailable-en-dark.png", lang: "en", theme: "dark", task: "connect"},
+		{name: "02-pairing-connect-unavailable-zh-light.png", lang: "zh-CN", theme: "light", task: "connect"},
+		{name: "03-pairing-connect-unavailable-de-dark.png", lang: "de", theme: "dark", task: "connect"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newFixtureDesktop(t, "devices", tc.theme)
+			setFixtureLanguage(d, tc.lang)
+			d.deviceList.Value = "local"
+			d.deviceTask = tc.task
+			d.connectInput = "123-456"
+			d.fieldError = errMsg
+			d.live.pairingBackend = "builtin.tailcat"
+			tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{Dark: tc.theme == "dark"})
+			tt.SetScale(2)
+			tt.Frame()
+			tt.Advance(400 * time.Millisecond)
+			tt.Frame()
+			translated := d.tr(errMsg)
+			if !tt.HasText(translated) {
+				t.Fatalf("missing translated unavailable error text %q in rendered pairing modal", translated)
+			}
+			if outDir != "" {
+				var buf bytes.Buffer
+				if err := png.Encode(&buf, tt.Image()); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(outDir, tc.name), buf.Bytes(), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}

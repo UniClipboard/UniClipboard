@@ -6691,12 +6691,12 @@
     "ru": "Выбранный локальный канал несовместим с этим билетом. Выберите подходящий канал.",
     "de": "Der ausgewählte lokale Synchronisierungskanal ist mit diesem Ticket nicht kompatibel. Wechsle zum passenden Kanal."
   },
-  "对应同步渠道当前不可用，请检查插件运行状态。": {
-    "en": "The selected sync channel is currently unavailable. Check its plugin status.",
-    "ja": "対応する同期チャネルは現在利用できません。プラグインの稼働状態を確認してください。",
-    "pt-BR": "O canal selecionado está indisponível. Verifique o status do plugin.",
-    "ru": "Выбранный канал сейчас недоступен. Проверьте состояние плагина.",
-    "de": "Der entsprechende Synchronisierungskanal ist derzeit nicht verfügbar. Überprüfe den Status des Plugins."
+  "对应同步渠道或网络当前不可用，请检查网络连接与插件状态。": {
+    "en": "The selected sync channel or network is unavailable. Check your connection and plugin status.",
+    "ja": "同期チャネルまたはネットワークが利用できません。接続とプラグインの状態を確認してください。",
+    "pt-BR": "O canal ou a rede está indisponível. Verifique a conexão e o status do plugin.",
+    "ru": "Канал синхронизации или сеть недоступны. Проверьте подключение и состояние плагина.",
+    "de": "Synchronisierungskanal oder Netzwerk nicht verfügbar. Prüfe Verbindung und Plugin-Status."
   },
   "设备身份校验不匹配，请核对指纹或重新配对。": {
     "en": "Device identity mismatch. Verify the fingerprint or pair again.",

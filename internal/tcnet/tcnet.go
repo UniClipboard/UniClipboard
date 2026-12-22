@@ -152,7 +152,7 @@ func (t *Transport) pairingRegion(ctx context.Context, pub tailcat.NodePublic) (
 	}
 	dm, err := tailcat.FetchDERPMap(ctx, opts...)
 	if err != nil {
-		return nil, errors.New("pairing relay map unavailable")
+		return nil, fmt.Errorf("pairing relay map unavailable: %w: %w", session.ErrUnavailable, err)
 	}
 	var best *tailcfg.DERPRegion
 	var score [32]byte
@@ -166,7 +166,7 @@ func (t *Transport) pairingRegion(ctx context.Context, pub tailcat.NodePublic) (
 		}
 	}
 	if best == nil {
-		return nil, errors.New("no pairing relay region")
+		return nil, fmt.Errorf("no pairing relay region: %w", session.ErrUnavailable)
 	}
 	return best, nil
 }
@@ -192,7 +192,7 @@ func (t *Transport) Start() error {
 			opts = append(opts, tailcat.DERPMapURL(t.derpMapURL))
 		}
 		if err := ci.Expand(t.startCtx, opts...); err != nil {
-			return fmt.Errorf("start tailcat: %w", err)
+			return fmt.Errorf("start tailcat: %w: %w", session.ErrUnavailable, err)
 		}
 		expanded = ci
 	}

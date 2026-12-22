@@ -86,6 +86,8 @@ func reason(err error) string {
 		}
 	case errors.As(err, &ne), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.ErrClosedPipe):
 		return "io_failure"
+	case errors.Is(err, ErrUnavailable):
+		return "unavailable"
 	}
 	return "unknown"
 }

@@ -30,9 +30,10 @@ export interface PairingFlowModalProps {
   pairingCode: PairingCode | null;
   countdown: string;
   localTempLabel: string;
-  nearbyCountdown: string;
   nearbyPeers: readonly NearbyPairingPeer[];
   nearbyStatus: NearbyPairingStatus;
+  nearbyProbing?: boolean;
+  nearbyRefreshing?: boolean;
   selectedPeerLabel?: string;
   cancelledPeerName: string;
   ticket: SensitiveTicket | null;
@@ -78,9 +79,10 @@ export function PairingFlowModal({
   pairingCode,
   countdown,
   localTempLabel,
-  nearbyCountdown,
   nearbyPeers,
   nearbyStatus,
+  nearbyProbing = false,
+  nearbyRefreshing = false,
   selectedPeerLabel,
   cancelledPeerName,
   ticket,
@@ -202,9 +204,10 @@ export function PairingFlowModal({
         pairingCode={pairingCode}
         countdown={countdown}
         localTempLabel={localTempLabel}
-        nearbyCountdown={nearbyCountdown}
         nearbyPeers={nearbyPeers}
         nearbyStatus={nearbyStatus}
+        nearbyProbing={nearbyProbing}
+        nearbyRefreshing={nearbyRefreshing}
         ticket={ticket}
         exportingTicket={exportingTicket}
         onSelectTab={onSelectTab}

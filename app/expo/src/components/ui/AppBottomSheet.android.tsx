@@ -54,6 +54,7 @@ export function AppBottomSheet({
   children,
   containerColor,
   fullScreen = false,
+  fixedHeightRatio,
 }: AppBottomSheetProps) {
   const { t } = useTranslation('history');
   const { theme } = useTheme();
@@ -63,6 +64,10 @@ export function AppBottomSheet({
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const keyboardOpen = keyboardHeight > 0;
   const expanded = fullScreen || keyboardOpen;
+  const fixedHeight =
+    !expanded && fixedHeightRatio != null
+      ? Math.round(windowHeight * Math.min(0.9, Math.max(0.3, fixedHeightRatio)))
+      : undefined;
 
   // 0 = 完全收起,1 = 完全展开;面板高度首帧布局前按整屏兜底(保证初始在屏外)
   const progress = useSharedValue(0);
@@ -191,6 +196,7 @@ export function AppBottomSheet({
             {
               backgroundColor: containerColor ?? theme.colors.surfaceLow,
               top: expanded ? 0 : undefined,
+              height: fixedHeight,
               paddingTop: expanded ? insets.top : 0,
               paddingBottom: keyboardOpen ? keyboardHeight : Math.max(insets.bottom, 12),
               maxHeight: expanded ? windowHeight : windowHeight * 0.9,
@@ -214,7 +220,9 @@ export function AppBottomSheet({
               </View>
             </GestureDetector>
           ) : null}
-          <View style={expanded ? s.contentExpanded : s.content}>{children}</View>
+          <View style={expanded || fixedHeight !== undefined ? s.contentExpanded : s.content}>
+            {children}
+          </View>
         </Animated.View>
       </GestureHandlerRootView>
     </Modal>

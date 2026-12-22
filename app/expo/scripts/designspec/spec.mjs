@@ -71,7 +71,7 @@ const LEGAL_APPLE_HIG_SIZES = new Set([11, 12, 13, 15, 16, 17, 20, 22, 28, 34]);
  * Enforces hard anti-tamper meta-invariants (SPEC_TAMPERED),
  * mirroring app/desktop/internal/desktopui/designspec/spec.go.
  */
-export function validateDesignSpec(laws, scenesDoc) {
+export function validateDesignSpec(laws, scenesDoc, stabilityDoc) {
   const fail = (reason) => {
     const err = new Error(`SPEC_TAMPERED: ${reason}`);
     err.code = "SPEC_TAMPERED";
@@ -155,19 +155,63 @@ export function validateDesignSpec(laws, scenesDoc) {
       !pages.includes("src/screens/settings/android/DeveloperSection.tsx")) {
     fail("settings_interaction must cover both Developer Options pages");
   }
+
+  const stab = laws.state_stability;
+  if (!stab || stab.enabled !== true) {
+    fail("state_stability.enabled cannot be disabled");
+  }
+  if (typeof stab.max_region_shift_px !== "number" || stab.max_region_shift_px < 0 || stab.max_region_shift_px > 2) {
+    fail("state_stability.max_region_shift_px must be in [0, 2]");
+  }
+  if (typeof stab.max_anchor_edge_shift_px !== "number" || stab.max_anchor_edge_shift_px < 0 || stab.max_anchor_edge_shift_px > 2) {
+    fail("state_stability.max_anchor_edge_shift_px must be in [0, 2]");
+  }
+  if (typeof stab.max_single_row_height_delta_px !== "number" || stab.max_single_row_height_delta_px < 0 || stab.max_single_row_height_delta_px > 2) {
+    fail("state_stability.max_single_row_height_delta_px must be in [0, 2]");
+  }
+  if (typeof stab.surface_rgb_threshold !== "number" || stab.surface_rgb_threshold < 6 || stab.surface_rgb_threshold > 30) {
+    fail("state_stability.surface_rgb_threshold must be in [6, 30]");
+  }
+  if (stab.require_fixed_height_for_dynamic_sheets !== true) {
+    fail("state_stability.require_fixed_height_for_dynamic_sheets cannot be disabled");
+  }
+  if (!Array.isArray(stab.fixed_height_sheet_files) || !stab.fixed_height_sheet_files.includes("src/screens/pairing/PairingNearbySheet.tsx")) {
+    fail("state_stability.fixed_height_sheet_files must include src/screens/pairing/PairingNearbySheet.tsx");
+  }
+  if (stab.require_fixed_nearby_header !== true) {
+    fail("state_stability.require_fixed_nearby_header cannot be disabled");
+  }
+  if (
+    !Array.isArray(stab.nearby_header_files) ||
+    !stab.nearby_header_files.includes("src/screens/ios/devices/PairingSheets.tsx") ||
+    !stab.nearby_header_files.includes("src/screens/pairing/NearbyPairingSection.tsx")
+  ) {
+    fail("state_stability.nearby_header_files must cover both iOS and Android nearby headers");
+  }
+
+  const groups = stabilityDoc?.groups;
+  if (!Array.isArray(groups) || groups.length < 2) {
+    fail("stability.toml must register both iOS and Android stability groups");
+  }
+  const hasIosGroup = groups.some((g) => g.platform === "ios" && Array.isArray(g.states) && g.states.length >= 2);
+  const hasAndroidGroup = groups.some((g) => g.platform === "android" && Array.isArray(g.states) && g.states.length >= 2);
+  if (!hasIosGroup || !hasAndroidGroup) {
+    fail("stability.toml must include multi-state groups for both ios and android");
+  }
 }
 
 export function loadDesignSpec(expoRoot) {
   const laws = parseToml(readFileSync(resolve(expoRoot, "designspec/laws.toml"), "utf8"));
   const scenesDoc = parseToml(readFileSync(resolve(expoRoot, "designspec/scenes.toml"), "utf8"));
-  validateDesignSpec(laws, scenesDoc);
-  return { laws, scenes: scenesDoc.scenes };
+  const stabilityDoc = parseToml(readFileSync(resolve(expoRoot, "designspec/stability.toml"), "utf8"));
+  validateDesignSpec(laws, scenesDoc, stabilityDoc);
+  return { laws, scenes: scenesDoc.scenes, stabilityGroups: stabilityDoc.groups };
 }
 
 /**
  * Fault-injection self-test verifying that SPEC_TAMPERED catches loosened laws.
  */
-export function runAntiTamperSelfTest(laws, scenes) {
+export function runAntiTamperSelfTest(laws, scenes, stabilityGroups) {
   const clone = (v) => JSON.parse(JSON.stringify(v));
   const cases = [
     ["disable ios_typography", (l) => { l.ios_typography.enabled = false; }],
@@ -185,6 +229,14 @@ export function runAntiTamperSelfTest(laws, scenes) {
     ["disable sheet_keyboard require_primary_input_fullscreen", (l) => { l.sheet_keyboard.require_primary_input_fullscreen = false; }],
     ["empty sheet_keyboard primary_input_sheet_files", (l) => { l.sheet_keyboard.primary_input_sheet_files = []; }],
     ["omit a Developer Options page", (l) => { l.settings_interaction.developer_pages.pop(); }],
+    ["disable state_stability gate", (l) => { l.state_stability.enabled = false; }],
+    ["loosen state_stability max_region_shift_px to 5", (l) => { l.state_stability.max_region_shift_px = 5; }],
+    ["loosen state_stability max_anchor_edge_shift_px to 6", (l) => { l.state_stability.max_anchor_edge_shift_px = 6; }],
+    ["loosen state_stability max_single_row_height_delta_px to 8", (l) => { l.state_stability.max_single_row_height_delta_px = 8; }],
+    ["disable require_fixed_height_for_dynamic_sheets", (l) => { l.state_stability.require_fixed_height_for_dynamic_sheets = false; }],
+    ["drop PairingNearbySheet from fixed_height_sheet_files", (l) => { l.state_stability.fixed_height_sheet_files = []; }],
+    ["disable require_fixed_nearby_header", (l) => { l.state_stability.require_fixed_nearby_header = false; }],
+    ["drop iOS header from nearby_header_files", (l) => { l.state_stability.nearby_header_files = ["src/screens/pairing/NearbyPairingSection.tsx"]; }],
   ];
 
   for (const [label, mutate] of cases) {
@@ -192,12 +244,23 @@ export function runAntiTamperSelfTest(laws, scenes) {
     mutate(mutated);
     let caught = false;
     try {
-      validateDesignSpec(mutated, { scenes });
+      validateDesignSpec(mutated, { scenes }, { groups: stabilityGroups });
     } catch (err) {
       if (err && err.code === "SPEC_TAMPERED") caught = true;
     }
     if (!caught) {
       throw new Error(`Anti-tamper self-test failed to reject: ${label}`);
     }
+  }
+
+  // Also ensure deleting stability groups is rejected.
+  let emptyGroupsCaught = false;
+  try {
+    validateDesignSpec(clone(laws), { scenes }, { groups: [] });
+  } catch (err) {
+    if (err && err.code === "SPEC_TAMPERED") emptyGroupsCaught = true;
+  }
+  if (!emptyGroupsCaught) {
+    throw new Error("Anti-tamper self-test failed to reject empty stability.toml groups");
   }
 }

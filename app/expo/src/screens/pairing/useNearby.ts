@@ -3,7 +3,7 @@ import { isDemoRuntime, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
 import type { ApprovalScope, EngineDevice, NearbyPairingPeer, NearbyState } from '@/engine/types';
 import { allowNearby, requestNearbyPermission } from './nearbyPermission';
-import { approvalDefaultScope, deviceDisplayName, formatCountdown, hasDuplicateNearbyLabels } from './pairingUtils';
+import { approvalDefaultScope, deviceDisplayName, hasDuplicateNearbyLabels } from './pairingUtils';
 import type { PairingFlowStage } from './usePairingFlow';
 
 type View = {
@@ -18,7 +18,8 @@ type View = {
 export function useNearby(active: boolean) {
   const [generation, setGeneration] = useState(0);
   const [view, setView] = useState<View>({ stage: 'idle' });
-  const [now, setNow] = useState(Date.now);
+  const [refreshing, setRefreshing] = useState(false);
+  const wasActiveRef = useRef(false);
   const actions = useRef<{
     select(peer: NearbyPairingPeer): void;
     decide(device: EngineDevice, allow: boolean, scope?: ApprovalScope): void;
@@ -26,18 +27,41 @@ export function useNearby(active: boolean) {
   const queue = useRef(Promise.resolve());
 
   useEffect(() => {
-    setView({ stage: 'idle' });
-    if (!active) return;
+    if (!active) {
+      wasActiveRef.current = false;
+      setView({ stage: 'idle' });
+      setRefreshing(false);
+      return;
+    }
+    const isRefresh = wasActiveRef.current;
+    wasActiveRef.current = true;
+    if (!isRefresh) {
+      setView({ stage: 'idle' });
+      setRefreshing(false);
+    } else {
+      setView((prev) => (prev.stage === 'idle' ? prev : { stage: 'idle' }));
+      setRefreshing(true);
+    }
     let disposed = false;
     let window = '';
     let timer: ReturnType<typeof setTimeout> | undefined;
     let current: View = { stage: 'idle' };
+    let holdingRefresh = isRefresh;
     let voted = '';
     let pending = false;
 
     function show(next: View) {
       if (disposed) return;
       current = next;
+      const waitForLabel =
+        holdingRefresh &&
+        next.stage === 'idle' &&
+        !next.unavailable &&
+        next.state?.status === 'scanning' &&
+        !next.state.label;
+      if (waitForLabel) return;
+      holdingRefresh = false;
+      setRefreshing(false);
       setView(next);
     }
 
@@ -67,7 +91,6 @@ export function useNearby(active: boolean) {
       if (disposed) return;
       if (!window || state.window !== window) throw new Error('Window changed');
       const device = () => useEngineStore.getState().devices.find(d => d.id === state.peer_id);
-      setNow(Date.now());
       switch (state.status) {
         case 'ready':
         case 'duplicate':
@@ -121,6 +144,7 @@ export function useNearby(active: boolean) {
 
     async function poll() {
       if (!window || pending) return;
+      holdingRefresh = false;
       const state = await unicEngineNative.nearby({ action: 'status', window });
       if (!pending) await update(state);
     }
@@ -184,13 +208,18 @@ export function useNearby(active: boolean) {
   }, [active, generation]);
 
   const refresh = () => setGeneration(value => value + 1);
+  const nearbyProbing =
+    view.stage === 'idle' &&
+    !view.unavailable &&
+    (!view.state || (view.state.status === 'scanning' && !view.state.label));
   return {
     stage: view.stage,
     busy: !!view.busy,
-    localTempLabel: view.state?.label || '—',
+    localTempLabel: view.state?.label ?? '',
     nearbyStatus: view.unavailable ?? view.state?.status ?? 'scanning',
+    nearbyProbing,
+    nearbyRefreshing: refreshing,
     nearbyPeers: view.state?.peers ?? [],
-    nearbyCountdown: view.state ? formatCountdown(view.state.expires_at_ms, now) : '',
     selectedPeerLabel: view.selectedLabel ?? '',
     verifyDevice: view.stage === 'verify' ? view.device ?? null : null,
     approvedDevice: view.stage === 'connected' ? view.device ?? null : null,

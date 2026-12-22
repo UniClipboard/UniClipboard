@@ -1,26 +1,52 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   evaluateKeyboardSheetFullscreenPixels,
   evaluateScreenshotPixels,
 } from "./pixel.mjs";
-import { evaluateSheetKeyboardLaws } from "./sheet_keyboard.mjs";
 import { evaluateSettingsInteractions } from "./settings.mjs";
-import { loadDesignSpec, runAntiTamperSelfTest } from "./spec.mjs";
+import { evaluateSheetKeyboardLaws } from "./sheet_keyboard.mjs";
+import { loadDesignSpec, parseToml, runAntiTamperSelfTest } from "./spec.mjs";
+import {
+  evaluateStabilityGroup,
+  evaluateStateStabilityCodeLaws,
+  scanDynamicSheetRisks,
+} from "./stability.mjs";
 import { evaluateIosTypographyLaws } from "./typography.mjs";
 
 const expoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 function parseArgs(argv) {
-  const args = { screenshotsDir: null, platform: null };
+  const args = {
+    screenshotsDir: null,
+    stabilityDir: null,
+    stabilitySpecPath: null,
+    stripsDir: null,
+    platform: null,
+    scanSheets: false,
+    json: false,
+  };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--screenshots" && argv[i + 1]) {
       args.screenshotsDir = resolve(argv[i + 1]);
       i += 1;
+    } else if (argv[i] === "--stability-dir" && argv[i + 1]) {
+      args.stabilityDir = resolve(argv[i + 1]);
+      i += 1;
+    } else if (argv[i] === "--stability-spec" && argv[i + 1]) {
+      args.stabilitySpecPath = resolve(argv[i + 1]);
+      i += 1;
+    } else if (argv[i] === "--strips-dir" && argv[i + 1]) {
+      args.stripsDir = resolve(argv[i + 1]);
+      i += 1;
     } else if (argv[i] === "--platform" && argv[i + 1]) {
       args.platform = argv[i + 1];
       i += 1;
+    } else if (argv[i] === "--scan-sheets") {
+      args.scanSheets = true;
+    } else if (argv[i] === "--json") {
+      args.json = true;
     }
   }
   return args;
@@ -42,19 +68,37 @@ function findFileRecursive(dir, filename) {
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
-  const { laws, scenes } = loadDesignSpec(expoRoot);
+  const { laws, scenes, stabilityGroups } = loadDesignSpec(expoRoot);
+
+  // Optional static codebase risk scanner for unpinned dynamic Android bottom sheets.
+  if (args.scanSheets) {
+    const findings = scanDynamicSheetRisks(expoRoot);
+    if (args.json) {
+      console.log(JSON.stringify(findings, null, 2));
+    } else {
+      console.log(`Dynamic Android <AppBottomSheet> Risk Scan (${findings.length} sheet(s)):`);
+      for (const f of findings) {
+        const tag = f.risk.toUpperCase().padEnd(6);
+        console.log(
+          `  [${tag}] ${f.file}:${f.line}  (${f.pinMode})  triggers=[${f.triggers.join(", ")}]`,
+        );
+      }
+    }
+    return;
+  }
 
   // 1. Anti-tamper fault-injection self-test (SPEC_TAMPERED).
-  runAntiTamperSelfTest(laws, scenes);
+  runAntiTamperSelfTest(laws, scenes, stabilityGroups);
 
-  // 2. Evaluate iOS HIG typography & hit-target laws on scoped surfaces.
+  // 2. Evaluate static design laws on scoped surfaces.
   const violations = [
     ...evaluateIosTypographyLaws(expoRoot, laws.ios_typography),
     ...evaluateSheetKeyboardLaws(expoRoot, laws.sheet_keyboard),
     ...evaluateSettingsInteractions(expoRoot, laws.settings_interaction),
+    ...evaluateStateStabilityCodeLaws(expoRoot, laws.state_stability),
   ];
 
-  // 3. Evaluate pixel laws on rendered simulator screenshots if provided.
+  // 3. Evaluate single-frame pixel laws on rendered simulator screenshots if provided.
   let screenshotsChecked = 0;
   if (args.screenshotsDir) {
     for (const scene of scenes) {
@@ -83,6 +127,50 @@ function main() {
     }
   }
 
+  // 4. Evaluate cross-state pixel stability groups if `--stability-dir` (or custom spec) is provided.
+  let stabilityGroupsChecked = 0;
+  const stabilityReports = [];
+  if (args.stabilityDir) {
+    const groupsToRun = args.stabilitySpecPath
+      ? (parseToml(readFileSync(args.stabilitySpecPath, "utf8")).groups ?? [])
+      : stabilityGroups;
+
+    for (const group of groupsToRun) {
+      if (args.platform && group.platform !== args.platform) continue;
+      const resolved = new Map();
+      for (const name of group.states ?? []) {
+        const hit = findFileRecursive(args.stabilityDir, name);
+        if (hit) resolved.set(name, hit);
+      }
+      const res = evaluateStabilityGroup(group, resolved, laws.state_stability, {
+        stripsDir: args.stripsDir,
+      });
+      stabilityGroupsChecked += 1;
+      stabilityReports.push(res);
+      violations.push(...res.violations);
+    }
+  }
+
+  if (args.json) {
+    console.log(
+      JSON.stringify(
+        {
+          passed: violations.length === 0,
+          scopedFiles: laws.ios_typography.scoped_files.length,
+          scenes: scenes.length,
+          screenshotsChecked,
+          stabilityGroupsChecked,
+          stabilityReports,
+          violations,
+        },
+        null,
+        2,
+      ),
+    );
+    if (violations.length > 0) process.exit(1);
+    return;
+  }
+
   if (violations.length > 0) {
     console.error(`Mobile DesignSpec FAILED (${violations.length} violation(s)):`);
     for (const v of violations) {
@@ -92,7 +180,7 @@ function main() {
   }
 
   console.log(
-    `Mobile DesignSpec PASSED (anti-tamper=ok, scoped_files=${laws.ios_typography.scoped_files.length}, scenes=${scenes.length}, screenshots=${screenshotsChecked})`,
+    `Mobile DesignSpec PASSED (anti-tamper=ok, scoped_files=${laws.ios_typography.scoped_files.length}, scenes=${scenes.length}, screenshots=${screenshotsChecked}, stability_groups=${stabilityGroupsChecked})`,
   );
 }
 

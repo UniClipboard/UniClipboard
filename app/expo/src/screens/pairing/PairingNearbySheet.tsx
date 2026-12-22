@@ -30,9 +30,10 @@ export interface PairingNearbySheetProps {
   pairingCode: PairingCode | null;
   countdown: string;
   localTempLabel: string;
-  nearbyCountdown: string;
   nearbyPeers: readonly NearbyPairingPeer[];
   nearbyStatus: NearbyPairingStatus;
+  nearbyProbing?: boolean;
+  nearbyRefreshing?: boolean;
   ticket: SensitiveTicket | null;
   exportingTicket: boolean;
   onSelectTab: (tab: PairingFlowTab) => void;
@@ -63,9 +64,10 @@ export function PairingNearbySheet({
   pairingCode,
   countdown,
   localTempLabel,
-  nearbyCountdown,
   nearbyPeers,
   nearbyStatus,
+  nearbyProbing = false,
+  nearbyRefreshing = false,
   ticket,
   exportingTicket,
   onSelectTab,
@@ -90,7 +92,7 @@ export function PairingNearbySheet({
   const title = isShowTab ? pair('showMyCodeRow') : pair('addDeviceTitle');
 
   return (
-    <AppBottomSheet visible={visible} onDismiss={busy ? () => {} : onClose}>
+    <AppBottomSheet visible={visible} fixedHeightRatio={0.78} onDismiss={busy ? () => {} : onClose}>
       <View style={s.navbar}>
         {isShowTab ? (
           <Pressable
@@ -136,27 +138,23 @@ export function PairingNearbySheet({
         contentContainerStyle={s.scrollContent}
       >
         {tab === 'nearby' ? (
-          <>
-            <Text style={[s.leadHint, { color: c.textSecondary }]}>
-              {pair('addDeviceLeadHint')}
-            </Text>
-            <NearbyPairingSection
-              segmented
-              surface="sheet"
-              testIDPrefix="devices"
-              localTempLabel={localTempLabel}
-              nearbyCountdown={nearbyCountdown}
-              nearbyPeers={nearbyPeers}
-              nearbyStatus={nearbyStatus}
-              busy={busy}
-              onConnectNearby={onConnectNearby}
-              onRefreshNearby={onRefreshNearby}
-              onGrantNearbyPermission={onGrantNearbyPermission}
-              onPressScan={onSwitchToScan}
-              onPressEnterCode={() => onSelectTab('enter')}
-              onPressShowMyCode={() => onSelectTab('show')}
-            />
-          </>
+          <NearbyPairingSection
+            segmented
+            surface="sheet"
+            testIDPrefix="devices"
+            localTempLabel={localTempLabel}
+            nearbyPeers={nearbyPeers}
+            nearbyStatus={nearbyStatus}
+            nearbyProbing={nearbyProbing}
+            nearbyRefreshing={nearbyRefreshing}
+            busy={busy}
+            onConnectNearby={onConnectNearby}
+            onRefreshNearby={onRefreshNearby}
+            onGrantNearbyPermission={onGrantNearbyPermission}
+            onPressScan={onSwitchToScan}
+            onPressEnterCode={() => onSelectTab('enter')}
+            onPressShowMyCode={() => onSelectTab('show')}
+          />
         ) : (
           <>
             <View style={[s.myCodeBox, { backgroundColor: c.surfaceHigh }]}>
@@ -346,12 +344,6 @@ const s = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 18,
     paddingTop: 2,
-    paddingBottom: 14,
-  },
-  leadHint: {
-    fontSize: 13,
-    lineHeight: 18,
-    paddingHorizontal: 4,
     paddingBottom: 14,
   },
 

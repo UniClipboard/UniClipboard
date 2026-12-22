@@ -1,0 +1,58 @@
+# Registered Cross-State Pixel Stability Groups (iOS & Android).
+# Evaluated by app/expo/scripts/designspec/stability.mjs against rendered
+# simulator/emulator screenshots captured from deterministic Demo Runtime seeds.
+# All coordinate bands are normalized [0, 1] ratios so laws stay DPR- and viewport-agnostic.
+
+version = 1
+
+[[groups]]
+id = "ios:add-device:nearby-states"
+platform = "ios"
+description = "iOS Add Device sheet across probing/scanning/denied/expired/ready/duplicate states"
+baseline = "ios-scanning-zh-light.png"
+states = [
+  "ios-probing-zh-light.png",
+  "ios-scanning-zh-light.png",
+  "ios-denied-zh-light.png",
+  "ios-expired-zh-light.png",
+  "ios-ready-zh-light.png",
+  "ios-duplicate-zh-light.png"
+]
+single_row_states = [
+  "ios-probing-zh-light.png",
+  "ios-scanning-zh-light.png",
+  "ios-denied-zh-light.png",
+  "ios-expired-zh-light.png"
+]
+frozen_band = [0.10, 0.42]
+header_band = [0.44, 0.50]
+header_left_x = [0.06, 0.38]
+header_right_x = [0.68, 0.94]
+card_band = [0.47, 0.80]
+backdrop_sample = [0.02, 0.88]
+
+[[groups]]
+id = "android:add-device:nearby-states"
+platform = "android"
+description = "Android Add Device sheet across probing/scanning/denied/expired/ready/duplicate states"
+baseline = "android-scanning-zh-light.png"
+states = [
+  "android-probing-zh-light.png",
+  "android-scanning-zh-light.png",
+  "android-denied-zh-light.png",
+  "android-expired-zh-light.png",
+  "android-ready-zh-light.png",
+  "android-duplicate-zh-light.png"
+]
+single_row_states = [
+  "android-probing-zh-light.png",
+  "android-scanning-zh-light.png",
+  "android-denied-zh-light.png",
+  "android-expired-zh-light.png"
+]
+frozen_band = [0.22, 0.58]
+header_band = [0.58, 0.635]
+header_left_x = [0.04, 0.36]
+header_right_x = [0.68, 0.94]
+card_band = [0.61, 0.88]
+backdrop_sample = [0.50, 0.92]

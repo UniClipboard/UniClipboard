@@ -23,9 +23,11 @@ import {
   controlSize,
   cornerRadius,
   disabled,
+  fixedSize,
   font,
   foregroundStyle,
   frame,
+  lineLimit,
   listRowBackground,
   multilineTextAlignment,
   onSubmit,
@@ -58,10 +60,6 @@ const warningPillBg = DynamicColorIOS({
   light: 'rgba(255, 149, 0, 0.18)',
   dark: 'rgba(255, 159, 10, 0.24)',
 });
-const selfStripBg = DynamicColorIOS({
-  light: 'rgba(118, 118, 128, 0.06)',
-  dark: 'rgba(255, 255, 255, 0.04)',
-});
 
 export interface PairingFlowSheetProps {
   visible: boolean;
@@ -74,9 +72,10 @@ export interface PairingFlowSheetProps {
   pairingCode: PairingCode | null;
   countdown: string;
   localTempLabel: string;
-  nearbyCountdown: string;
   nearbyPeers: readonly NearbyPairingPeer[];
   nearbyStatus: NearbyPairingStatus;
+  nearbyProbing?: boolean;
+  nearbyRefreshing?: boolean;
   selectedPeerLabel?: string;
   cancelledPeerName: string;
   ticket: SensitiveTicket | null;
@@ -121,9 +120,10 @@ export function PairingFlowSheet({
   pairingCode,
   countdown,
   localTempLabel,
-  nearbyCountdown,
   nearbyPeers,
   nearbyStatus,
+  nearbyProbing = false,
+  nearbyRefreshing = false,
   selectedPeerLabel,
   cancelledPeerName,
   ticket,
@@ -186,11 +186,25 @@ export function PairingFlowSheet({
   const isExpiredNearby = nearbyStatus === 'expired' || nearbyStatus === 'closed';
   // Engine denial also covers missing links and discovery startup failures.
   const nearbyUnavailable = nearbyStatus === 'denied' || nearbyStatus === 'failed';
+  const isProbingNearby = !isExpiredNearby && !nearbyUnavailable && nearbyProbing;
   const isDuplicateNearby =
     !isExpiredNearby &&
     !nearbyUnavailable &&
+    !isProbingNearby &&
     (nearbyStatus === 'duplicate' || hasDuplicateNearbyLabels(nearbyPeers));
-  const showSelfStrip = !isExpiredNearby && !nearbyUnavailable;
+  const isSearchingNearby =
+    !isExpiredNearby && !nearbyUnavailable && !isProbingNearby && !isDuplicateNearby;
+  const nearbyFooterText = isProbingNearby
+    ? ''
+    : nearbyUnavailable
+      ? pair('nearbyUnavailableFooter')
+      : isExpiredNearby || isDuplicateNearby
+        ? ''
+        : nearbyPeers.length > 0 && localTempLabel
+            ? pair('nearbyReadyFooter', { label: localTempLabel })
+            : localTempLabel
+              ? pair('nearbyScanningFooter', { label: localTempLabel })
+              : pair('nearbyFooter');
 
   const title = isOutcomeStage
     ? ''
@@ -273,354 +287,13 @@ export function PairingFlowSheet({
                   <>
                     <Section
                       header={
-                        <VStack alignment="leading" spacing={10} modifiers={[frame({ maxWidth: Infinity })]}>
-                          <SwiftUIText
-                            modifiers={[
-                              font({ size: 13 }),
-                              foregroundStyle('secondary'),
-                              padding({ bottom: 2 }),
-                            ]}
-                          >
-                            {pair('addDeviceLeadHint')}
-                          </SwiftUIText>
-                          <HStack alignment="center" modifiers={[frame({ maxWidth: Infinity })]}>
-                            <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
-                              {pair('nearbyTitle')}
-                            </SwiftUIText>
-                            <Spacer />
-                            {isExpiredNearby ? (
-                              <SwiftUIText
-                                modifiers={[
-                                  font({ size: 11, weight: 'semibold' }),
-                                  foregroundStyle(warningSoftText),
-                                  padding({ horizontal: 8, vertical: 3 }),
-                                  background(warningSoftBg, shapes.capsule()),
-                                ]}
-                              >
-                                {pair('nearbyStatusChipExpired')}
-                              </SwiftUIText>
-                            ) : nearbyUnavailable ? (
-                              <SwiftUIText
-                                modifiers={[
-                                  font({ size: 11, weight: 'semibold' }),
-                                  foregroundStyle('secondary'),
-                                  padding({ horizontal: 8, vertical: 3 }),
-                                  background(PlatformColor('tertiarySystemFill'), shapes.capsule()),
-                                ]}
-                              >
-                                {pair('nearbyStatusChipUnavailable')}
-                              </SwiftUIText>
-                            ) : (
-                              <HStack
-                                spacing={5}
-                                alignment="center"
-                                modifiers={[
-                                  padding({ horizontal: 8, vertical: 3 }),
-                                  background(PlatformColor('tertiarySystemFill'), shapes.capsule()),
-                                ]}
-                              >
-                                <Image systemName="circle.fill" size={7} color={statusGreen} />
-                                <SwiftUIText
-                                  modifiers={[
-                                    font({ size: 11, weight: 'semibold', design: 'monospaced' }),
-                                    foregroundStyle('secondary'),
-                                  ]}
-                                >
-                                  {`${nearbyPeers.length > 0 ? pair('nearbySameLan') : pair('nearbyStatusChipScanning')}${nearbyCountdown ? ` · ${nearbyCountdown}` : ''}`}
-                                </SwiftUIText>
-                              </HStack>
-                            )}
-                          </HStack>
-                        </VStack>
-                      }
-                    >
-                      {isExpiredNearby ? (
-                        <VStack
-                          alignment="center"
-                          spacing={8}
-                          modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 14 })]}
-                        >
-                          <Image
-                            systemName="clock"
-                            size={18}
-                            color={settingsTileColors.orange}
-                            modifiers={[
-                              frame({ width: 42, height: 42 }),
-                              background(warningSoftBg),
-                              cornerRadius(13),
-                            ]}
-                          />
-                          <SwiftUIText modifiers={[font({ size: 15, weight: 'semibold' })]}>
-                            {pair('nearbyExpiredTitle')}
-                          </SwiftUIText>
-                          <SwiftUIText
-                            modifiers={[
-                              font({ size: 13 }),
-                              foregroundStyle('secondary'),
-                              multilineTextAlignment('center'),
-                            ]}
-                          >
-                            {pair('nearbyExpiredBody')}
-                          </SwiftUIText>
-                          <SwiftUIButton
-                            testID="devices-nearby-refresh-expired"
-                            onPress={onRefreshNearby}
-                            modifiers={[
-                              ...iosProminentButtonModifiers(),
-                              buttonBorderShape('capsule'),
-                              controlSize('regular'),
-                            ]}
-                          >
-                            <HStack spacing={6} alignment="center">
-                              <Image systemName="arrow.clockwise" size={13} />
-                              <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
-                                {pair('nearbyRefreshAndContinue')}
-                              </SwiftUIText>
-                            </HStack>
-                          </SwiftUIButton>
-                        </VStack>
-                      ) : nearbyUnavailable ? (
-                        <VStack
-                          alignment="center"
-                          spacing={8}
-                          modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 14 })]}
-                        >
-                          <Image
-                            systemName="wifi.slash"
-                            size={18}
-                            color={PlatformColor('secondaryLabel')}
-                            modifiers={[
-                              frame({ width: 42, height: 42 }),
-                              background(PlatformColor('tertiarySystemFill')),
-                              cornerRadius(13),
-                            ]}
-                          />
-                          <SwiftUIText modifiers={[font({ size: 15, weight: 'semibold' })]}>
-                            {pair('nearbyUnavailable')}
-                          </SwiftUIText>
-                          <SwiftUIText
-                            modifiers={[
-                              font({ size: 13 }),
-                              foregroundStyle('secondary'),
-                              multilineTextAlignment('center'),
-                            ]}
-                          >
-                            {pair(NEARBY_PLATFORM_COPY.unavailableHintKey)}
-                          </SwiftUIText>
-                          <HStack spacing={12} alignment="center">
-                            <SwiftUIButton
-                              testID="devices-nearby-refresh"
-                              onPress={onRefreshNearby}
-                              modifiers={[
-                                ...iosProminentButtonModifiers(),
-                                buttonBorderShape('capsule'),
-                                controlSize('regular'),
-                              ]}
-                            >
-                              <HStack spacing={6} alignment="center">
-                                <Image systemName="arrow.clockwise" size={13} />
-                                <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
-                                  {t('common:action.refresh')}
-                                </SwiftUIText>
-                              </HStack>
-                            </SwiftUIButton>
-                            <SwiftUIButton
-                              testID="devices-nearby-grant"
-                              onPress={onGrantNearbyPermission}
-                              modifiers={[buttonStyle('borderless')]}
-                            >
-                              <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
-                                {t('settingsPermissions:action.openSettings')}
-                              </SwiftUIText>
-                            </SwiftUIButton>
-                          </HStack>
-                        </VStack>
-                      ) : nearbyPeers.length === 0 ? (
-                        <VStack
-                          alignment="center"
-                          spacing={8}
-                          modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 14 })]}
-                        >
-                          <VStack
-                            alignment="center"
-                            modifiers={[
-                              frame({ width: 44, height: 44 }),
-                              background(PlatformColor('tertiarySystemFill'), shapes.circle()),
-                            ]}
-                          >
-                            <Image systemName="dot.radiowaves.left.and.right" size={18} />
-                          </VStack>
-                          <SwiftUIText modifiers={[font({ size: 15, weight: 'semibold' })]}>
-                            {pair('nearbyScanning')}
-                          </SwiftUIText>
-                          <SwiftUIText
-                            modifiers={[
-                              font({ size: 13 }),
-                              foregroundStyle('secondary'),
-                              multilineTextAlignment('center'),
-                            ]}
-                          >
-                            {pair('nearbyScanningHint')}
-                          </SwiftUIText>
-                        </VStack>
-                      ) : (
-                        nearbyPeers.map((peer) => (
-                          <HStack
-                            key={peer.handle}
-                            spacing={12}
-                            alignment="center"
-                            modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 2 })]}
-                          >
-                            <Image
-                              systemName="dot.radiowaves.left.and.right"
-                              size={16}
-                              color={isDuplicateNearby ? 'white' : undefined}
-                              modifiers={[
-                                frame({ width: 34, height: 34 }),
-                                background(
-                                  isDuplicateNearby
-                                    ? settingsTileColors.orange
-                                    : PlatformColor('tertiarySystemFill'),
-                                ),
-                                cornerRadius(9),
-                              ]}
-                            />
-                            <VStack alignment="leading" spacing={2}>
-                              <SwiftUIText modifiers={[font({ size: 15, weight: 'semibold' })]}>
-                                {`${pair('nearbyTitle')} · ${peer.label}`}
-                              </SwiftUIText>
-                              <SwiftUIText
-                                modifiers={[
-                                  font({ size: 12 }),
-                                  foregroundStyle(
-                                    isDuplicateNearby ? settingsTileColors.orange : 'secondary',
-                                  ),
-                                ]}
-                              >
-                                {isDuplicateNearby
-                                  ? pair('nearbyDuplicateRow')
-                                  : pair('nearbySameLan')}
-                              </SwiftUIText>
-                            </VStack>
-                            <Spacer />
-                            <SwiftUIButton
-                              testID={`devices-nearby-connect-${peer.label}`}
-                              onPress={() => onConnectNearby(peer)}
-                              modifiers={[
-                                ...iosProminentButtonModifiers(),
-                                buttonBorderShape('capsule'),
-                                controlSize('small'),
-                                disabled(isDuplicateNearby),
-                              ]}
-                            >
-                              <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
-                                {pair('connectShort')}
-                              </SwiftUIText>
-                            </SwiftUIButton>
-                          </HStack>
-                        ))
-                      )}
-
-                      {showSelfStrip ? (
-                        <HStack
-                          spacing={10}
-                          alignment="center"
-                          modifiers={[
-                            frame({ maxWidth: Infinity }),
-                            padding({ vertical: 2 }),
-                            listRowBackground(selfStripBg),
-                          ]}
-                        >
-                          <VStack alignment="leading" spacing={2}>
-                            <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
-                              {pair('localLabelTitle')}
-                            </SwiftUIText>
-                            <SwiftUIText
-                              modifiers={[font({ size: 12 }), foregroundStyle('secondary')]}
-                            >
-                              {pair('localLabelHint')}
-                            </SwiftUIText>
-                          </VStack>
-                          <Spacer />
-                          <SwiftUIText
-                            testID="devices-local-temp-label"
-                            modifiers={[font({ size: 20, weight: 'bold', design: 'monospaced' })]}
-                          >
-                            {localTempLabel}
-                          </SwiftUIText>
-                          <SwiftUIButton
-                            testID="devices-nearby-refresh"
-                            onPress={onRefreshNearby}
-                            modifiers={[
-                              buttonStyle('plain'),
-                              frame({ width: 30, height: 30 }),
-                              background(PlatformColor('tertiarySystemFill'), shapes.circle()),
-                              accessibilityLabelModifier(pair('refreshTempLabel')),
-                            ]}
-                          >
-                            <Image
-                              systemName="arrow.clockwise"
-                              size={13}
-                              color={PlatformColor('secondaryLabel')}
-                              modifiers={[frame({ width: 30, height: 30 })]}
-                            />
-                          </SwiftUIButton>
-                        </HStack>
-                      ) : null}
-                    </Section>
-
-                    {isDuplicateNearby ? (
-                      <Section>
-                        <HStack
-                          spacing={10}
-                          alignment="center"
-                          modifiers={[
-                            frame({ maxWidth: Infinity }),
-                            listRowBackground(warningSoftBg),
-                          ]}
-                        >
-                          <Image
-                            systemName="exclamationmark.triangle.fill"
-                            size={15}
-                            color={warningSoftText}
-                          />
-                          <SwiftUIText
-                            modifiers={[font({ size: 12 }), foregroundStyle(warningSoftText)]}
-                          >
-                            {pair(NEARBY_PLATFORM_COPY.duplicateBannerKey)}
-                          </SwiftUIText>
-                          <Spacer />
-                          <SwiftUIButton
-                            testID="devices-nearby-dup-refresh"
-                            onPress={onRefreshNearby}
-                            modifiers={[
-                              buttonStyle('plain'),
-                              padding({ horizontal: 11, vertical: 5 }),
-                              background(warningPillBg, shapes.capsule()),
-                            ]}
-                          >
-                            <SwiftUIText
-                              modifiers={[
-                                font({ size: 12, weight: 'semibold' }),
-                                foregroundStyle(warningSoftText),
-                              ]}
-                            >
-                              {pair('nearbyRefreshShort')}
-                            </SwiftUIText>
-                          </SwiftUIButton>
-                        </HStack>
-                      </Section>
-                    ) : null}
-
-                    <Section
-                      header={
                         <SwiftUIText
                           modifiers={[
                             font({ size: 13, weight: 'semibold' }),
                             foregroundStyle('secondary'),
                           ]}
                         >
-                          {pair('otherMethodsHeading')}
+                          {pair('chooseMethodHeading')}
                         </SwiftUIText>
                       }
                     >
@@ -648,6 +321,403 @@ export function PairingFlowSheet({
                         subtitle={pair('showMyCodeRowSub')}
                         onPress={() => onSelectTab('show')}
                       />
+                    </Section>
+
+                    <Section
+                      header={
+                        <HStack
+                          alignment="center"
+                          spacing={8}
+                          modifiers={[frame({ maxWidth: Infinity, height: 28 })]}
+                        >
+                          <HStack
+                            spacing={6}
+                            alignment="center"
+                            modifiers={[frame({ height: 28 })]}
+                          >
+                            <SwiftUIText
+                              modifiers={[
+                                font({ size: 13, weight: 'semibold' }),
+                                foregroundStyle('secondary'),
+                                lineLimit(1),
+                              ]}
+                            >
+                              {pair('nearbySectionHeading')}
+                            </SwiftUIText>
+                            {isProbingNearby || isSearchingNearby ? (
+                              <ProgressView modifiers={[controlSize('small')]} />
+                            ) : null}
+                          </HStack>
+                          <Spacer />
+                          {isProbingNearby ? (
+                            <SwiftUIText
+                              modifiers={[
+                                fixedSize(),
+                                font({ size: 12, weight: 'semibold' }),
+                                foregroundStyle('secondary'),
+                                padding({ horizontal: 10 }),
+                                frame({ height: 28 }),
+                                background(PlatformColor('tertiarySystemFill'), shapes.capsule()),
+                              ]}
+                            >
+                              {pair('nearbyStatusChipProbing')}
+                            </SwiftUIText>
+                          ) : isExpiredNearby ? (
+                            <SwiftUIText
+                              modifiers={[
+                                fixedSize(),
+                                font({ size: 12, weight: 'semibold' }),
+                                foregroundStyle(warningSoftText),
+                                padding({ horizontal: 10 }),
+                                frame({ height: 28 }),
+                                background(warningSoftBg, shapes.capsule()),
+                              ]}
+                            >
+                              {pair('nearbyStatusChipExpired')}
+                            </SwiftUIText>
+                          ) : nearbyUnavailable ? (
+                            <SwiftUIText
+                              modifiers={[
+                                fixedSize(),
+                                font({ size: 12, weight: 'semibold' }),
+                                foregroundStyle('secondary'),
+                                padding({ horizontal: 10 }),
+                                frame({ height: 28 }),
+                                background(PlatformColor('tertiarySystemFill'), shapes.capsule()),
+                              ]}
+                            >
+                              {pair('nearbyStatusChipUnavailable')}
+                            </SwiftUIText>
+                          ) : localTempLabel ? (
+                            <HStack
+                              spacing={6}
+                              alignment="center"
+                              modifiers={[
+                                fixedSize(),
+                                padding({ leading: 10, trailing: 3 }),
+                                frame({ height: 28 }),
+                                background(PlatformColor('tertiarySystemFill'), shapes.capsule()),
+                              ]}
+                            >
+                              <HStack spacing={4} alignment="center">
+                                <SwiftUIText
+                                  modifiers={[
+                                    font({ size: 11, weight: 'semibold' }),
+                                    foregroundStyle('secondary'),
+                                  ]}
+                                >
+                                  {pair('localLabelChipPrefix')}
+                                </SwiftUIText>
+                                <SwiftUIText
+                                  testID="devices-local-temp-label"
+                                  modifiers={[
+                                    font({ size: 12, weight: 'bold', design: 'monospaced' }),
+                                    foregroundStyle('primary'),
+                                  ]}
+                                >
+                                  {localTempLabel}
+                                </SwiftUIText>
+                              </HStack>
+                              <SwiftUIButton
+                                testID="devices-nearby-refresh"
+                                onPress={onRefreshNearby}
+                                modifiers={[
+                                  buttonStyle('plain'),
+                                  frame({ width: 22, height: 22 }),
+                                  background(
+                                    PlatformColor('secondarySystemGroupedBackground'),
+                                    shapes.circle(),
+                                  ),
+                                  accessibilityLabelModifier(pair('refreshTempLabel')),
+                                  disabled(nearbyRefreshing),
+                                ]}
+                              >
+                                {nearbyRefreshing ? (
+                                  <ProgressView modifiers={[controlSize('small')]} />
+                                ) : (
+                                  <Image
+                                    systemName="arrow.clockwise"
+                                    size={11}
+                                    color={PlatformColor('secondaryLabel')}
+                                    modifiers={[frame({ width: 22, height: 22 })]}
+                                  />
+                                )}
+                              </SwiftUIButton>
+                            </HStack>
+                          ) : null}
+                        </HStack>
+                      }
+                      footer={nearbyFooterText ? <SwiftUIText>{nearbyFooterText}</SwiftUIText> : undefined}
+                    >
+                      {isProbingNearby ? (
+                        <HStack
+                          spacing={12}
+                          alignment="center"
+                          modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 3 })]}
+                        >
+                          <Image
+                            systemName="dot.radiowaves.left.and.right"
+                            size={16}
+                            modifiers={[
+                              frame({ width: 34, height: 34 }),
+                              background(PlatformColor('tertiarySystemFill')),
+                              cornerRadius(9),
+                            ]}
+                          />
+                          <VStack alignment="leading" spacing={2}>
+                            <SwiftUIText modifiers={[font({ size: 15, weight: 'semibold' })]}>
+                              {pair('nearbyProbingTitle')}
+                            </SwiftUIText>
+                            <SwiftUIText
+                              modifiers={[font({ size: 12 }), foregroundStyle('secondary')]}
+                            >
+                              {pair('nearbyProbingSub')}
+                            </SwiftUIText>
+                          </VStack>
+                          <Spacer />
+                        </HStack>
+                      ) : isExpiredNearby ? (
+                        <HStack
+                          spacing={12}
+                          alignment="center"
+                          modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 3 })]}
+                        >
+                          <Image
+                            systemName="clock"
+                            size={16}
+                            color={settingsTileColors.orange}
+                            modifiers={[
+                              frame({ width: 34, height: 34 }),
+                              background(warningSoftBg),
+                              cornerRadius(9),
+                            ]}
+                          />
+                          <VStack alignment="leading" spacing={2}>
+                            <SwiftUIText modifiers={[font({ size: 15, weight: 'semibold' })]}>
+                              {pair('nearbyExpiredCompactTitle')}
+                            </SwiftUIText>
+                            <SwiftUIText
+                              modifiers={[font({ size: 12 }), foregroundStyle('secondary')]}
+                            >
+                              {pair('nearbyExpiredCompactSub')}
+                            </SwiftUIText>
+                          </VStack>
+                          <Spacer />
+                          <SwiftUIButton
+                            testID="devices-nearby-refresh-expired"
+                            onPress={onRefreshNearby}
+                            modifiers={[
+                              ...iosSecondaryButtonModifiers(),
+                              buttonBorderShape('capsule'),
+                              controlSize('small'),
+                              fixedSize(),
+                              disabled(nearbyRefreshing),
+                            ]}
+                          >
+                            {nearbyRefreshing ? (
+                              <ProgressView modifiers={[controlSize('small')]} />
+                            ) : (
+                              <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
+                                {pair('nearbyRestartShort')}
+                              </SwiftUIText>
+                            )}
+                          </SwiftUIButton>
+                        </HStack>
+                      ) : nearbyUnavailable ? (
+                        <HStack
+                          spacing={12}
+                          alignment="center"
+                          modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 3 })]}
+                        >
+                          <Image
+                            systemName="wifi.slash"
+                            size={16}
+                            color={PlatformColor('secondaryLabel')}
+                            modifiers={[
+                              frame({ width: 34, height: 34 }),
+                              background(PlatformColor('tertiarySystemFill')),
+                              cornerRadius(9),
+                            ]}
+                          />
+                          <VStack alignment="leading" spacing={2}>
+                            <SwiftUIText modifiers={[font({ size: 15, weight: 'semibold' })]}>
+                              {pair('nearbyUnavailableCompactTitle')}
+                            </SwiftUIText>
+                            <SwiftUIText
+                              modifiers={[font({ size: 12 }), foregroundStyle('secondary')]}
+                            >
+                              {pair('nearbyUnavailableCompactSub')}
+                            </SwiftUIText>
+                          </VStack>
+                          <Spacer />
+                          <HStack spacing={8} alignment="center" modifiers={[fixedSize()]}>
+                            <SwiftUIButton
+                              testID="devices-nearby-refresh"
+                              onPress={onRefreshNearby}
+                              modifiers={[
+                                buttonStyle('plain'),
+                                frame({ width: 30, height: 30 }),
+                                background(PlatformColor('tertiarySystemFill'), shapes.circle()),
+                                accessibilityLabelModifier(t('common:action.refresh')),
+                                disabled(nearbyRefreshing),
+                              ]}
+                            >
+                              {nearbyRefreshing ? (
+                                <ProgressView modifiers={[controlSize('small')]} />
+                              ) : (
+                                <Image
+                                  systemName="arrow.clockwise"
+                                  size={13}
+                                  color={PlatformColor('secondaryLabel')}
+                                  modifiers={[frame({ width: 30, height: 30 })]}
+                                />
+                              )}
+                            </SwiftUIButton>
+                            <SwiftUIButton
+                              testID="devices-nearby-grant"
+                              onPress={onGrantNearbyPermission}
+                              modifiers={[buttonStyle('borderless'), fixedSize()]}
+                            >
+                              <SwiftUIText
+                                modifiers={[
+                                  font({ size: 13, weight: 'semibold' }),
+                                  foregroundStyle(settingsTileColors.blue),
+                                ]}
+                              >
+                                {pair('settingsShort')}
+                              </SwiftUIText>
+                            </SwiftUIButton>
+                          </HStack>
+                        </HStack>
+                      ) : nearbyPeers.length === 0 ? (
+                        <HStack
+                          spacing={12}
+                          alignment="center"
+                          modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 3 })]}
+                        >
+                          <Image
+                            systemName="dot.radiowaves.left.and.right"
+                            size={16}
+                            modifiers={[
+                              frame({ width: 34, height: 34 }),
+                              background(PlatformColor('tertiarySystemFill')),
+                              cornerRadius(9),
+                            ]}
+                          />
+                          <VStack alignment="leading" spacing={2}>
+                            <SwiftUIText modifiers={[font({ size: 15, weight: 'semibold' })]}>
+                              {pair('nearbyScanning')}
+                            </SwiftUIText>
+                            <SwiftUIText
+                              modifiers={[font({ size: 12 }), foregroundStyle('secondary')]}
+                            >
+                              {pair('nearbyScanningCompactSub')}
+                            </SwiftUIText>
+                          </VStack>
+                          <Spacer />
+                        </HStack>
+                      ) : (
+                        <>
+                          {isDuplicateNearby ? (
+                            <HStack
+                              spacing={10}
+                              alignment="center"
+                              modifiers={[
+                                frame({ maxWidth: Infinity }),
+                                listRowBackground(warningSoftBg),
+                              ]}
+                            >
+                              <Image
+                                systemName="exclamationmark.triangle.fill"
+                                size={15}
+                                color={warningSoftText}
+                              />
+                              <SwiftUIText
+                                modifiers={[font({ size: 12 }), foregroundStyle(warningSoftText)]}
+                              >
+                                {pair(NEARBY_PLATFORM_COPY.duplicateBannerKey)}
+                              </SwiftUIText>
+                              <Spacer />
+                              <SwiftUIButton
+                                testID="devices-nearby-dup-refresh"
+                                onPress={onRefreshNearby}
+                                modifiers={[
+                                  buttonStyle('plain'),
+                                  fixedSize(),
+                                  padding({ horizontal: 11, vertical: 5 }),
+                                  background(warningPillBg, shapes.capsule()),
+                                  disabled(nearbyRefreshing),
+                                ]}
+                              >
+                                <SwiftUIText
+                                  modifiers={[
+                                    font({ size: 12, weight: 'semibold' }),
+                                    foregroundStyle(warningSoftText),
+                                  ]}
+                                >
+                                  {pair('nearbyRefreshShort')}
+                                </SwiftUIText>
+                              </SwiftUIButton>
+                            </HStack>
+                          ) : null}
+                          {nearbyPeers.map((peer) => (
+                            <HStack
+                              key={peer.handle}
+                              spacing={12}
+                              alignment="center"
+                              modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 2 })]}
+                            >
+                              <Image
+                                systemName="dot.radiowaves.left.and.right"
+                                size={16}
+                                color={isDuplicateNearby ? 'white' : undefined}
+                                modifiers={[
+                                  frame({ width: 34, height: 34 }),
+                                  background(
+                                    isDuplicateNearby
+                                      ? settingsTileColors.orange
+                                      : PlatformColor('tertiarySystemFill'),
+                                  ),
+                                  cornerRadius(9),
+                                ]}
+                              />
+                              <VStack alignment="leading" spacing={2}>
+                                <SwiftUIText modifiers={[font({ size: 15, weight: 'semibold' })]}>
+                                  {`${pair('nearbyTitle')} · ${peer.label}`}
+                                </SwiftUIText>
+                                <SwiftUIText
+                                  modifiers={[
+                                    font({ size: 12 }),
+                                    foregroundStyle(
+                                      isDuplicateNearby ? settingsTileColors.orange : 'secondary',
+                                    ),
+                                  ]}
+                                >
+                                  {isDuplicateNearby
+                                    ? pair('nearbyDuplicateRow')
+                                    : pair('nearbySameLan')}
+                                </SwiftUIText>
+                              </VStack>
+                              <Spacer />
+                              <SwiftUIButton
+                                testID={`devices-nearby-connect-${peer.label}`}
+                                onPress={() => onConnectNearby(peer)}
+                                modifiers={[
+                                  ...iosProminentButtonModifiers(),
+                                  buttonBorderShape('capsule'),
+                                  controlSize('small'),
+                                  fixedSize(),
+                                  disabled(isDuplicateNearby),
+                                ]}
+                              >
+                                <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
+                                  {pair('connectShort')}
+                                </SwiftUIText>
+                              </SwiftUIButton>
+                            </HStack>
+                          ))}
+                        </>
+                      )}
                     </Section>
                   </>
                 ) : tab === 'enter' ? (

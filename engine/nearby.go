@@ -17,11 +17,12 @@ import (
 // nearbyRuntime is guarded by the runtime lock. Windows rotate independently
 // of the network generation shared by established, authorized sessions.
 type nearbyRuntime struct {
-	network  context.Context
-	retire   context.CancelFunc
-	window   *discovery.Window
-	presence *discovery.Presence
-	changed  chan struct{}
+	network     context.Context
+	retire      context.CancelFunc
+	window      *discovery.Window
+	presence    *discovery.Presence
+	changed     chan struct{}
+	pairingLink func() bool
 }
 
 func (n *nearbyRuntime) reset() bool {
@@ -29,8 +30,41 @@ func (n *nearbyRuntime) reset() bool {
 		return false
 	}
 	n.retire()
-	*n = nearbyRuntime{}
+	*n = nearbyRuntime{pairingLink: n.pairingLink}
 	return true
+}
+
+func (n *nearbyRuntime) hasPairingLink() bool {
+	if n.pairingLink != nil {
+		return n.pairingLink()
+	}
+	_, _, err := landirect.PairingLink()
+	return err == nil
+}
+
+func (e *Engine) openNearbyLocked(window, handle string) (api.NearbyState, error) {
+	if window != "" || handle != "" {
+		return api.NearbyState{}, fault.New(api.CodeInvalidArgument, "unexpected selection")
+	}
+	s := e.pol.Settings.Sync
+	if !e.rt.Active() || !e.rt.NetworkUp() || !s.Enabled || !syncpolicy.LanListenerEnabled(s) {
+		return api.NearbyState{}, fault.New(api.CodeInvalidState, "LAN pairing is inactive")
+	}
+	n := &e.nearby
+	if n.window != nil {
+		n.window.Close()
+	}
+	if n.presence == nil && !n.hasPairingLink() {
+		w := discovery.NewWindow(e.rt.Run())
+		w.Deny()
+		n.window = w
+		return w.State(), nil
+	}
+	e.startNearbyLocked()
+	w := discovery.NewWindow(n.network)
+	n.window = w
+	n.wake()
+	return w.State(), nil
 }
 
 // Nearby opens, reads, selects from or closes the current pairing window.
@@ -39,24 +73,10 @@ func (e *Engine) Nearby(ctx context.Context, req api.NearbyRequest) (api.NearbyS
 	return admitVal(ctx, e, lifecycle.AdmitMutation, func() (api.NearbyState, error) {
 		e.rt.Lock()
 		defer e.rt.Unlock()
-		n := &e.nearby
 		if req.Action == "open" {
-			if req.Window != "" || req.Handle != "" {
-				return api.NearbyState{}, fault.New(api.CodeInvalidArgument, "unexpected selection")
-			}
-			s := e.pol.Settings.Sync
-			if !e.rt.Active() || !e.rt.NetworkUp() || !s.Enabled || !syncpolicy.LanListenerEnabled(s) {
-				return api.NearbyState{}, fault.New(api.CodeInvalidState, "LAN pairing is inactive")
-			}
-			if n.window != nil {
-				n.window.Close()
-			}
-			e.startNearbyLocked()
-			w := discovery.NewWindow(n.network)
-			n.window = w
-			n.wake()
-			return w.State(), nil
+			return e.openNearbyLocked(req.Window, req.Handle)
 		}
+		n := &e.nearby
 		if req.Action != "select" && req.Handle != "" {
 			return api.NearbyState{}, fault.New(api.CodeInvalidArgument, "unexpected selection")
 		}

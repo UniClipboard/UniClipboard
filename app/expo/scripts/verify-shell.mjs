@@ -133,6 +133,7 @@ try {
     throw new Error("Integration package in dependencies");
   run("types", ["node_modules/typescript/bin/tsc", "--noEmit"]);
   run("designspec", ["scripts/designspec/run.mjs"]);
+  run("designspec-stability-tests", ["--test", "scripts/designspec/stability.test.mjs"]);
   run("search-tab-patch", [
     "scripts/patch-react-native-screens-search-tab.cjs",
   ]);

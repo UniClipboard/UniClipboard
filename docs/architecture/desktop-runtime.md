@@ -737,6 +737,9 @@ earlier process acceptance and native-file-panel boundaries.
 On macOS, first-install setup offers an optional Accessibility step before
 entering Desktop when permission is missing. The step can open a floating guide
 beside System Settings, where the user grants permission. Users can skip the step.
+The guide appears and reappears without taking keyboard focus from System
+Settings or its authorization prompt. After a grant, the success message
+stays visible while the main window regains keyboard focus.
 
 Quick Panel settings display the current application's Accessibility permission
 status and provide Refresh and Open System Settings actions. If permission is

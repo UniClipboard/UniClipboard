@@ -311,7 +311,7 @@ func (g *AccessibilityGuide) handleGranted() {
 		g.mu.Unlock()
 		g.updateView()
 		if win != nil {
-			win.Show()
+			win.ShowInactive()
 		}
 		if g.cfg.OnGranted != nil {
 			g.cfg.OnGranted()
@@ -362,7 +362,8 @@ func (g *AccessibilityGuide) syncPlacement(settings GuideRect, show bool) {
 			g.updateView()
 		}
 		if !wasVisible {
-			win.Show()
+			// A nonactivating panel can still take keyboard focus from System Settings.
+			win.ShowInactive()
 		}
 	})
 }

@@ -430,6 +430,22 @@ On iOS and Android, the account page opens with Danger Zone collapsed. Expand
 the row to see the account deletion action and its explanation. Starting
 account deletion requires two confirmations.
 
+On iOS and Android, both the Add Device sheet (`PairingSheets.tsx`,
+`PairingNearbySheet.tsx`) and Onboarding pairing step (`NearbyPairingSection.tsx`)
+anchor the static pairing methods (QR scan, 6-digit code/ticket entry, and local
+code/QR) at the top and place dynamic LAN Nearby discovery below them so
+discovery transitions (probing, scanning, discovered peers, duplicate labels,
+timeout, or unavailable LAN) never shift primary controls vertically. On Android,
+`AppBottomSheet` supports a `fixedHeightRatio` detent (used by `PairingNearbySheet`
+at `0.78`) so bottom-anchored sheets with dynamic lower sections keep a fixed top
+edge. Nearby uses compact single-row states, a fixed-height (`28pt`/`28dp`) section
+header and equal-height status/identity pills, a single left-anchored native
+progress indicator across probing/scanning/ready, and in-place refresh feedback.
+Cross-state layout stability and static structural guards for mobile sheets are
+enforced by `app/expo/designspec/laws.toml` (`[state_stability]`),
+`app/expo/designspec/stability.toml`, `app/expo/scripts/designspec/stability.mjs`,
+and `app/expo/scripts/designspec/stability.test.mjs`.
+
 Long-pressing a history card opens a three-zone spatial context overlay shared
 through `useCardContextDock` and `useCardContextTransition` with platform
 presentations in `CardContextOverlay.ios.tsx` (Liquid Glass) and

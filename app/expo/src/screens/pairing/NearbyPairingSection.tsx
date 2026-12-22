@@ -1,12 +1,10 @@
-import { useEffect, useRef } from 'react';
 import {
-  Animated,
-  Easing,
+  ActivityIndicator,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
-  type ColorValue,
   type ViewStyle,
 } from 'react-native';
 import {
@@ -38,9 +36,10 @@ export interface NearbyPairingSectionProps {
   /** Visual surface context: full-screen onboarding page vs bottom sheet. */
   surface: 'onboarding' | 'sheet';
   localTempLabel: string;
-  nearbyCountdown: string;
   nearbyPeers: readonly NearbyPairingPeer[];
   nearbyStatus: NearbyPairingStatus;
+  nearbyProbing?: boolean;
+  nearbyRefreshing?: boolean;
   busy?: boolean;
   showMyCodeExpanded?: boolean;
   testIDPrefix?: 'devices' | 'onboarding';
@@ -50,115 +49,8 @@ export interface NearbyPairingSectionProps {
   onPressScan?: () => void;
   onPressEnterCode: () => void;
   onPressShowMyCode: () => void;
-  /** Optional inline content rendered right below the methods list (e.g. expanded pairing code card in onboarding). */
+  /** Optional inline content rendered right below the static methods list (e.g. expanded pairing code card in onboarding). */
   afterMethods?: React.ReactNode;
-}
-
-function PulseDot({ color, animate }: { color: ColorValue; animate: boolean }) {
-  const pulse = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (!animate) {
-      pulse.setValue(0);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.timing(pulse, {
-        toValue: 1,
-        duration: 1800,
-        easing: Easing.out(Easing.ease),
-        useNativeDriver: true,
-      }),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [animate, pulse]);
-
-  const ringScale = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.8, 2.3] });
-  const ringOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.55, 0] });
-
-  return (
-    <View style={s.pulseWrap}>
-      {animate ? (
-        <Animated.View
-          style={[
-            s.pulseRing,
-            {
-              backgroundColor: color,
-              opacity: ringOpacity,
-              transform: [{ scale: ringScale }],
-            },
-          ]}
-        />
-      ) : null}
-      <View style={[s.pulseDot, { backgroundColor: color }]} />
-    </View>
-  );
-}
-
-function RadarEmblem({
-  bg,
-  fg,
-  scanning,
-}: {
-  bg: ColorValue;
-  fg: ColorValue;
-  scanning: boolean;
-}) {
-  const ring1 = useRef(new Animated.Value(0)).current;
-  const ring2 = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (!scanning) {
-      ring1.setValue(0);
-      ring2.setValue(0);
-      return;
-    }
-    const anim1 = Animated.loop(
-      Animated.timing(ring1, {
-        toValue: 1,
-        duration: 2200,
-        easing: Easing.out(Easing.ease),
-        useNativeDriver: true,
-      }),
-    );
-    let anim2: Animated.CompositeAnimation | null = null;
-    const delayTimer = setTimeout(() => {
-      anim2 = Animated.loop(
-        Animated.timing(ring2, {
-          toValue: 1,
-          duration: 2200,
-          easing: Easing.out(Easing.ease),
-          useNativeDriver: true,
-        }),
-      );
-      anim2.start();
-    }, 1100);
-    anim1.start();
-    return () => {
-      clearTimeout(delayTimer);
-      anim1.stop();
-      anim2?.stop();
-    };
-  }, [scanning, ring1, ring2]);
-
-  const styleFor = (val: Animated.Value) => ({
-    borderColor: fg,
-    opacity: val.interpolate({ inputRange: [0, 1], outputRange: [0.55, 0] }),
-    transform: [{ scale: val.interpolate({ inputRange: [0, 1], outputRange: [0.65, 1.65] }) }],
-  });
-
-  return (
-    <View style={[s.radarEmblem, { backgroundColor: bg }]}>
-      {scanning ? (
-        <>
-          <Animated.View pointerEvents="none" style={[s.radarRing, styleFor(ring1)]} />
-          <Animated.View pointerEvents="none" style={[s.radarRing, styleFor(ring2)]} />
-        </>
-      ) : null}
-      <Radio size={18} color={fg as string} />
-    </View>
-  );
 }
 
 function segCorners(index: number, total: number): ViewStyle {
@@ -173,16 +65,18 @@ function segCorners(index: number, total: number): ViewStyle {
 }
 
 /**
- * Unified Nearby Discovery + Local Identity + Other Methods block shared by
- * Onboarding Step 1/2 (iOS & Android) and the Android M3 Add Device Modal Sheet.
+ * Static pairing methods anchored at top + dynamic LAN Nearby discovery below
+ * (iOS Settings / Bluetooth paradigm — 0pt layout shift on primary actions).
+ * Shared by Onboarding Step 2 (iOS & Android) and the Android M3 Add Device Modal Sheet.
  */
 export function NearbyPairingSection({
   segmented,
   surface,
   localTempLabel,
-  nearbyCountdown,
   nearbyPeers,
   nearbyStatus,
+  nearbyProbing = false,
+  nearbyRefreshing = false,
   busy = false,
   showMyCodeExpanded = false,
   testIDPrefix = 'devices',
@@ -207,25 +101,93 @@ export function NearbyPairingSection({
   const isUnavailable =
     nearbyStatus === 'failed' ||
     (NEARBY_PLATFORM_COPY.treatDeniedAsUnavailable && nearbyStatus === 'denied');
+  const isProbing = !isDenied && !isExpired && !isUnavailable && nearbyProbing;
   const isDup =
     !isDenied &&
     !isExpired &&
     !isUnavailable &&
+    !isProbing &&
     (nearbyStatus === 'duplicate' || hasDuplicateNearbyLabels(nearbyPeers));
-  const showSelf = !isDenied && !isExpired && !isUnavailable;
+  const isSearching = !isDenied && !isExpired && !isUnavailable && !isProbing && !isDup;
 
-  // Surface colors matching the mockup tokens in both Light & Dark themes
   const iosCardBg = c.surfaceLow;
   const m3SegBg = isSheet ? c.surfaceHigh : c.surfaceMid;
-  const m3SelfBg = isSheet ? c.surfaceHighest : c.surfaceHigh;
   const m3MethodIconBg = isSheet ? c.surfaceLow : c.surfaceHighest;
   const chipBg = segmented ? c.surfaceHigh : c.fillTertiary;
-  const refreshBg = segmented ? (isSheet ? c.surfaceHigh : c.surfaceHighest) : c.fillTertiary;
+  const miniRefreshBg = segmented ? (isSheet ? c.surfaceLow : c.surfaceHighest) : c.surfaceLow;
+  const actionBtnBg = segmented ? (isSheet ? c.surfaceHighest : c.surfaceHigh) : c.fillTertiary;
+  const spinnerColor = (segmented ? c.accent : c.textSecondary) as string;
+  const inlineSpinnerSize = Platform.OS === 'android' ? 14 : ('small' as const);
+  const inlineSpinnerStyle = Platform.OS === 'android' ? undefined : s.tinySpinner;
 
   const idPrefix = testIDPrefix === 'onboarding' ? 'onboarding' : 'devices';
 
-  // Live Status Chip in section header
-  const renderStatusChip = () => {
+  // Static primary pairing methods (anchored at top — never shift vertically)
+  const methods: Array<{
+    key: string;
+    testID: string;
+    iosTileColor: string;
+    icon: React.ReactNode;
+    title: string;
+    subtitle: string;
+    onPress: () => void;
+    disabled?: boolean;
+  }> = [];
+
+  if (onPressScan) {
+    methods.push({
+      key: 'scan',
+      testID: testIDPrefix === 'onboarding' ? 'onboarding-pair-scan' : 'devices-other-scan',
+      iosTileColor: '#007AFF',
+      icon: <ScanLine size={17} color={segmented ? (c.textSecondary as string) : '#FFFFFF'} />,
+      title: pair('scanQrRowTitle'),
+      subtitle: pair('scanQrRowSub'),
+      onPress: onPressScan,
+      disabled: busy,
+    });
+  }
+
+  methods.push(
+    {
+      key: 'enter',
+      testID: testIDPrefix === 'onboarding' ? 'onboarding-pair-code' : 'devices-other-enter',
+      iosTileColor: '#5856D6',
+      icon: <Hash size={17} color={segmented ? (c.textSecondary as string) : '#FFFFFF'} />,
+      title: pair('enterCodeRowTitle'),
+      subtitle: pair('enterCodeRowSub'),
+      onPress: onPressEnterCode,
+    },
+    {
+      key: 'show',
+      testID: testIDPrefix === 'onboarding' ? 'onboarding-pair-my-code' : 'devices-other-show',
+      iosTileColor: '#34C759',
+      icon: isSheet ? (
+        <QrCode size={17} color={segmented ? (c.textSecondary as string) : '#FFFFFF'} />
+      ) : (
+        <Smartphone size={17} color={segmented ? (c.textSecondary as string) : '#FFFFFF'} />
+      ),
+      title: isSheet ? pair('showMyCodeRow') : t('onboarding:guide.pair.myCodeRowTitle'),
+      subtitle: isSheet
+        ? pair('showMyCodeRowSub')
+        : showMyCodeExpanded
+          ? t('onboarding:guide.pair.myCodeHide')
+          : t('onboarding:guide.pair.myCodeRowSub'),
+      onPress: onPressShowMyCode,
+      disabled: !isSheet && busy,
+    },
+  );
+
+  // Nearby section header trailing badge / local temp identity pill
+  const renderNearbyHeaderRight = () => {
+    if (isProbing) {
+      return (
+        <View style={[s.liveChip, { backgroundColor: chipBg }]}>
+          <Text style={[s.liveChipText, { color: c.textSecondary }]}>
+            {pair('nearbyStatusChipProbing')}
+          </Text>
+        </View>
+      );
+    }
     if (isDenied) {
       return (
         <View style={[s.liveChip, { backgroundColor: c.warningContainer }]}>
@@ -253,46 +215,111 @@ export function NearbyPairingSection({
         </View>
       );
     }
-    const label = nearbyPeers.length > 0 ? pair('nearbySameLan') : pair('nearbyStatusChipScanning');
+    if (!localTempLabel) return null;
+
     return (
-      <View style={[s.liveChip, { backgroundColor: chipBg }]}>
-        <PulseDot color={c.success} animate={nearbyPeers.length === 0} />
-        <Text style={[s.liveChipText, { color: c.textSecondary }]}>
-          {nearbyCountdown ? `${label} · ${nearbyCountdown}` : label}
+      <View style={[s.idChip, { backgroundColor: chipBg }]}>
+        <Text style={[s.idChipPrefix, { color: c.textSecondary }]}>
+          {pair('localLabelChipPrefix')}
         </Text>
+        <Text
+          testID={`${idPrefix}-local-temp-label`}
+          style={[s.idChipDigits, { color: segmented ? c.accent : c.textPrimary }]}
+        >
+          {localTempLabel}
+        </Text>
+        <Pressable
+          testID={`${idPrefix}-nearby-refresh`}
+          accessibilityRole="button"
+          accessibilityLabel={pair('refreshTempLabel')}
+          disabled={nearbyRefreshing}
+          onPress={onRefreshNearby}
+          hitSlop={8}
+          style={({ pressed }) => [
+            s.miniRefreshBtn,
+            { backgroundColor: miniRefreshBg },
+            pressed && !nearbyRefreshing && s.pressedScale,
+          ]}
+        >
+          {nearbyRefreshing ? (
+            <ActivityIndicator
+              size={inlineSpinnerSize}
+              color={spinnerColor}
+              style={inlineSpinnerStyle}
+            />
+          ) : (
+            <RefreshCw size={11} color={c.textSecondary as string} />
+          )}
+        </Pressable>
       </View>
     );
   };
 
-  // Nearby state box (denied / expired / unavailable / scanning)
-  const renderStateBox = () => {
-    if (isDenied) {
+  // Compact single-row nearby state renderer
+  const renderCompactStateRow = () => {
+    const rowStyle = segmented ? s.m3PeerRow : s.iosPeerRow;
+
+    if (isProbing) {
       return (
-        <View style={s.stateBox}>
+        <View style={rowStyle}>
           <View
             style={[
-              s.stateEmblem,
-              segmented && s.stateEmblemRound,
+              segmented ? s.m3CircleIcon : s.iosTile,
+              { backgroundColor: segmented ? c.accentContainer : c.fillTertiary },
+            ]}
+          >
+            <Radio
+              size={18}
+              color={(segmented ? c.onAccentContainer : c.textPrimary) as string}
+            />
+          </View>
+          <View style={s.rowMeta}>
+            <Text style={[s.rowTitle, { color: c.textPrimary }]} numberOfLines={1}>
+              {pair('nearbyProbingTitle')}
+            </Text>
+            <Text style={[s.rowSub, { color: c.textSecondary }]} numberOfLines={2}>
+              {pair('nearbyProbingSub')}
+            </Text>
+          </View>
+        </View>
+      );
+    }
+
+    if (isDenied) {
+      return (
+        <View style={rowStyle}>
+          <View
+            style={[
+              segmented ? s.m3CircleIcon : s.iosTile,
               { backgroundColor: segmented ? c.warningContainer : c.warning },
             ]}
           >
-            <Lock size={18} color={segmented ? (c.warning as string) : '#FFFFFF'} />
+            <Lock size={17} color={segmented ? (c.warning as string) : '#FFFFFF'} />
           </View>
-          <Text style={[s.stateTitle, { color: c.textPrimary }]}>{pair('nearbyDeniedTitle')}</Text>
-          <Text style={[s.stateDesc, { color: c.textSecondary }]}>
-            {pair(NEARBY_PLATFORM_COPY.deniedHintKey)}
-          </Text>
+          <View style={s.rowMeta}>
+            <Text style={[s.rowTitle, { color: c.textPrimary }]} numberOfLines={1}>
+              {pair('nearbyDeniedTitle')}
+            </Text>
+            <Text style={[s.rowSub, { color: c.textSecondary }]} numberOfLines={2}>
+              {pair('nearbyDeniedCompactSub')}
+            </Text>
+          </View>
           <Pressable
             testID={`${idPrefix}-nearby-grant`}
             onPress={onGrantNearbyPermission}
             style={({ pressed }) => [
-              s.stateCta,
-              { backgroundColor: c.accent },
+              s.compactPillBtn,
+              { backgroundColor: segmented ? c.accentContainer : c.fillTertiary },
               pressed && s.pressedScale,
             ]}
           >
-            <Text style={[s.stateCtaText, { color: c.onAccent }]}>
-              {pair(NEARBY_PLATFORM_COPY.deniedActionKey)}
+            <Text
+              style={[
+                s.compactPillText,
+                { color: segmented ? c.onAccentContainer : c.accent },
+              ]}
+            >
+              {pair('nearbyAllowShort')}
             </Text>
           </Pressable>
         </View>
@@ -301,31 +328,44 @@ export function NearbyPairingSection({
 
     if (isExpired) {
       return (
-        <View style={s.stateBox}>
+        <View style={rowStyle}>
           <View
             style={[
-              s.stateEmblem,
-              segmented && s.stateEmblemRound,
+              segmented ? s.m3CircleIcon : s.iosTile,
               { backgroundColor: c.warningContainer },
             ]}
           >
-            <Clock size={18} color={c.warning as string} />
+            <Clock size={17} color={c.warning as string} />
           </View>
-          <Text style={[s.stateTitle, { color: c.textPrimary }]}>{pair('nearbyExpiredTitle')}</Text>
-          <Text style={[s.stateDesc, { color: c.textSecondary }]}>{pair('nearbyExpiredBody')}</Text>
+          <View style={s.rowMeta}>
+            <Text style={[s.rowTitle, { color: c.textPrimary }]} numberOfLines={1}>
+              {pair('nearbyExpiredCompactTitle')}
+            </Text>
+            <Text style={[s.rowSub, { color: c.textSecondary }]} numberOfLines={2}>
+              {pair('nearbyExpiredCompactSub')}
+            </Text>
+          </View>
           <Pressable
             testID={`${idPrefix}-nearby-refresh-expired`}
+            disabled={nearbyRefreshing}
             onPress={onRefreshNearby}
             style={({ pressed }) => [
-              s.stateCta,
-              { backgroundColor: c.accent },
-              pressed && s.pressedScale,
+              s.compactPillBtn,
+              { backgroundColor: actionBtnBg },
+              pressed && !nearbyRefreshing && s.pressedScale,
             ]}
           >
-            <RefreshCw size={14} color={c.onAccent as string} />
-            <Text style={[s.stateCtaText, { color: c.onAccent }]}>
-              {pair('nearbyRefreshAndContinue')}
-            </Text>
+            {nearbyRefreshing ? (
+              <ActivityIndicator
+                size={inlineSpinnerSize}
+                color={spinnerColor}
+                style={inlineSpinnerStyle}
+              />
+            ) : (
+              <Text style={[s.compactPillText, { color: c.textPrimary }]}>
+                {pair('nearbyRestartShort')}
+              </Text>
+            )}
           </Pressable>
         </View>
       );
@@ -333,52 +373,64 @@ export function NearbyPairingSection({
 
     if (isUnavailable) {
       return (
-        <View style={s.stateBox}>
+        <View style={rowStyle}>
           <View
             style={[
-              s.stateEmblem,
-              segmented && s.stateEmblemRound,
+              segmented ? s.m3CircleIcon : s.iosTile,
               { backgroundColor: segmented ? c.surfaceHighest : c.fillTertiary },
             ]}
           >
-            <WifiOff size={18} color={c.textSecondary as string} />
+            <WifiOff size={17} color={c.textSecondary as string} />
           </View>
-          <Text style={[s.stateTitle, { color: c.textPrimary }]}>{pair('nearbyUnavailable')}</Text>
-          <Text style={[s.stateDesc, { color: c.textSecondary }]}>
-            {pair(NEARBY_PLATFORM_COPY.unavailableHintKey)}
-          </Text>
-          <View style={s.stateActions}>
+          <View style={s.rowMeta}>
+            <Text style={[s.rowTitle, { color: c.textPrimary }]} numberOfLines={1}>
+              {pair('nearbyUnavailableCompactTitle')}
+            </Text>
+            <Text style={[s.rowSub, { color: c.textSecondary }]} numberOfLines={2}>
+              {pair('nearbyUnavailableCompactSub')}
+            </Text>
+          </View>
+          <View style={s.unavailActions}>
             <Pressable
               testID={
                 NEARBY_PLATFORM_COPY.treatDeniedAsUnavailable
                   ? `${idPrefix}-nearby-refresh`
                   : `${idPrefix}-nearby-retry`
               }
+              accessibilityRole="button"
+              accessibilityLabel={
+                NEARBY_PLATFORM_COPY.treatDeniedAsUnavailable
+                  ? t('common:action.refresh')
+                  : t('common:action.retry')
+              }
+              disabled={nearbyRefreshing}
               onPress={onRefreshNearby}
+              hitSlop={8}
               style={({ pressed }) => [
-                s.stateCta,
-                { backgroundColor: c.accent },
-                pressed && s.pressedScale,
+                s.refreshCircleBtn,
+                { backgroundColor: actionBtnBg },
+                pressed && !nearbyRefreshing && s.pressedScale,
               ]}
             >
-              <RefreshCw size={14} color={c.onAccent as string} />
-              <Text style={[s.stateCtaText, { color: c.onAccent }]}>
-                {NEARBY_PLATFORM_COPY.treatDeniedAsUnavailable
-                  ? t('common:action.refresh')
-                  : t('common:action.retry')}
-              </Text>
+              {nearbyRefreshing ? (
+                <ActivityIndicator
+                  size={inlineSpinnerSize}
+                  color={spinnerColor}
+                  style={inlineSpinnerStyle}
+                />
+              ) : (
+                <RefreshCw size={14} color={c.textSecondary as string} />
+              )}
             </Pressable>
             {NEARBY_PLATFORM_COPY.treatDeniedAsUnavailable ? (
               <Pressable
                 testID={`${idPrefix}-nearby-grant`}
                 onPress={onGrantNearbyPermission}
-                style={({ pressed }) => [
-                  s.stateSecondaryCta,
-                  pressed && s.pressedScale,
-                ]}
+                hitSlop={6}
+                style={({ pressed }) => [s.linkBtn, pressed && { opacity: 0.6 }]}
               >
-                <Text style={[s.stateCtaText, { color: c.accent }]}>
-                  {t('settingsPermissions:action.openSettings')}
+                <Text style={[s.linkBtnText, { color: c.info }]}>
+                  {pair('settingsShort')}
                 </Text>
               </Pressable>
             ) : null}
@@ -388,28 +440,73 @@ export function NearbyPairingSection({
     }
 
     return (
-      <View style={s.stateBox}>
-        <RadarEmblem
-          bg={segmented ? c.accentContainer : c.fillTertiary}
-          fg={segmented ? c.onAccentContainer : c.textPrimary}
-          scanning
-        />
-        <Text style={[s.stateTitle, { color: c.textPrimary }]}>{pair('nearbyScanning')}</Text>
-        <Text style={[s.stateDesc, { color: c.textSecondary }]}>{pair('nearbyScanningHint')}</Text>
+      <View style={rowStyle}>
+        <View
+          style={[
+            segmented ? s.m3CircleIcon : s.iosTile,
+            { backgroundColor: segmented ? c.accentContainer : c.fillTertiary },
+          ]}
+        >
+          <Radio
+            size={18}
+            color={(segmented ? c.onAccentContainer : c.textPrimary) as string}
+          />
+        </View>
+        <View style={s.rowMeta}>
+          <Text style={[s.rowTitle, { color: c.textPrimary }]} numberOfLines={1}>
+            {pair('nearbyScanning')}
+          </Text>
+          <Text style={[s.rowSub, { color: c.textSecondary }]} numberOfLines={2}>
+            {pair('nearbyScanningCompactSub')}
+          </Text>
+        </View>
       </View>
     );
   };
 
+  // Inline duplicate warning bar inside the nearby card
+  const renderDupInlineRow = () => (
+    <View
+      style={[
+        s.dupInlineRow,
+        {
+          backgroundColor: c.warningContainer,
+          borderBottomColor: c.warningContainerBorder,
+        },
+        !segmented && s.dupInlineBorder,
+      ]}
+    >
+      <AlertTriangle size={15} color={c.onWarningContainer as string} />
+      <Text style={[s.dupInlineText, { color: c.onWarningContainer }]}>
+        {pair(NEARBY_PLATFORM_COPY.duplicateBannerKey)}
+      </Text>
+      <Pressable
+        testID={`${idPrefix}-nearby-dup-refresh`}
+        disabled={nearbyRefreshing}
+        onPress={onRefreshNearby}
+        style={({ pressed }) => [
+          s.dupRefreshBtn,
+          { backgroundColor: c.warningContainerBorder },
+          pressed && !nearbyRefreshing && { opacity: 0.72 },
+        ]}
+      >
+        <Text style={[s.dupRefreshText, { color: c.onWarningContainer }]}>
+          {pair('nearbyRefreshShort')}
+        </Text>
+      </Pressable>
+    </View>
+  );
+
   // Peer row renderer
-  const renderPeerRow = (peer: NearbyPairingPeer, idx: number) => (
+  const renderPeerRow = (peer: NearbyPairingPeer, idx: number, showTopDivider: boolean) => (
     <View
       key={peer.handle}
       style={[
         segmented ? s.m3PeerRow : s.iosPeerRow,
-        !segmented && idx > 0 && s.iosRowWithDivider,
+        !segmented && showTopDivider && s.iosRowWithDivider,
       ]}
     >
-      {!segmented && idx > 0 ? (
+      {!segmented && showTopDivider ? (
         <View style={[s.iosInsetDivider, { backgroundColor: c.separator }]} />
       ) : null}
       <View
@@ -470,54 +567,11 @@ export function NearbyPairingSection({
     </View>
   );
 
-  // Integrated local identity strip
-  const renderSelfStrip = () => (
-    <View
-      style={[
-        segmented ? s.m3SelfRow : s.iosSelfStrip,
-        !segmented && {
-          backgroundColor: c.fillQuaternary,
-          borderTopWidth: StyleSheet.hairlineWidth,
-          borderTopColor: c.separator,
-        },
-      ]}
-    >
-      <View style={s.rowMeta}>
-        <Text
-          style={[segmented ? s.m3SelfTitle : s.iosSelfTitle, { color: c.textPrimary }]}
-          numberOfLines={1}
-        >
-          {pair('localLabelTitle')}
-        </Text>
-        <Text style={[s.rowSub, { color: c.textSecondary }]} numberOfLines={1}>
-          {pair('localLabelHint')}
-        </Text>
-      </View>
-      <Text
-        testID={`${idPrefix}-local-temp-label`}
-        style={[s.selfDigits, { color: segmented ? c.accent : c.textPrimary }]}
-      >
-        {localTempLabel}
-      </Text>
-      <Pressable
-        testID={`${idPrefix}-nearby-refresh`}
-        accessibilityRole="button"
-        accessibilityLabel={pair('refreshTempLabel')}
-        onPress={onRefreshNearby}
-        hitSlop={8}
-        style={({ pressed }) => [
-          s.refreshBtn,
-          { backgroundColor: refreshBg },
-          pressed && s.pressedScale,
-        ]}
-      >
-        <RefreshCw size={14} color={c.textSecondary as string} />
-      </Pressable>
-    </View>
-  );
-
   // Build nearby card / segmented group
   const renderNearbyCard = () => {
+    const isEmptyOrState =
+      isProbing || isDenied || isExpired || isUnavailable || nearbyPeers.length === 0;
+
     if (!segmented) {
       return (
         <View
@@ -526,28 +580,28 @@ export function NearbyPairingSection({
             { backgroundColor: iosCardBg, borderColor: c.separator },
           ]}
         >
-          {isDenied || isExpired || isUnavailable || nearbyPeers.length === 0 ? (
-            renderStateBox()
+          {isEmptyOrState ? (
+            renderCompactStateRow()
           ) : (
             <View style={s.iosNearbyBody}>
-              {nearbyPeers.map((peer, idx) => renderPeerRow(peer, idx))}
+              {isDup ? renderDupInlineRow() : null}
+              {nearbyPeers.map((peer, idx) => renderPeerRow(peer, idx, idx > 0))}
             </View>
           )}
-          {showSelf ? renderSelfStrip() : null}
         </View>
       );
     }
 
-    const segments: Array<{ key: string; isSelf?: boolean; node: React.ReactNode }> = [];
-    if (isDenied || isExpired || isUnavailable || nearbyPeers.length === 0) {
-      segments.push({ key: 'state', node: renderStateBox() });
+    const segments: Array<{ key: string; isWarn?: boolean; node: React.ReactNode }> = [];
+    if (isEmptyOrState) {
+      segments.push({ key: 'state', node: renderCompactStateRow() });
     } else {
+      if (isDup) {
+        segments.push({ key: 'dup', isWarn: true, node: renderDupInlineRow() });
+      }
       nearbyPeers.forEach((peer, idx) => {
-        segments.push({ key: peer.handle, node: renderPeerRow(peer, idx) });
+        segments.push({ key: peer.handle, node: renderPeerRow(peer, idx, false) });
       });
-    }
-    if (showSelf) {
-      segments.push({ key: 'self', isSelf: true, node: renderSelfStrip() });
     }
 
     return (
@@ -558,7 +612,7 @@ export function NearbyPairingSection({
             style={[
               s.m3SegItem,
               segCorners(idx, segments.length),
-              { backgroundColor: seg.isSelf ? m3SelfBg : m3SegBg },
+              { backgroundColor: seg.isWarn ? c.warningContainer : m3SegBg },
             ]}
           >
             {seg.node}
@@ -568,63 +622,23 @@ export function NearbyPairingSection({
     );
   };
 
-  // Methods list
-  const methods: Array<{
-    key: string;
-    testID: string;
-    iosTileColor: string;
-    icon: React.ReactNode;
-    title: string;
-    subtitle: string;
-    onPress: () => void;
-    disabled?: boolean;
-  }> = [];
-
-  if (onPressScan) {
-    methods.push({
-      key: 'scan',
-      testID: testIDPrefix === 'onboarding' ? 'onboarding-pair-scan' : 'devices-other-scan',
-      iosTileColor: '#007AFF',
-      icon: <ScanLine size={17} color={segmented ? (c.textSecondary as string) : '#FFFFFF'} />,
-      title: pair('scanQrRowTitle'),
-      subtitle: pair('scanQrRowSub'),
-      onPress: onPressScan,
-      disabled: busy,
-    });
-  }
-
-  methods.push(
-    {
-      key: 'enter',
-      testID: testIDPrefix === 'onboarding' ? 'onboarding-pair-code' : 'devices-other-enter',
-      iosTileColor: '#5856D6',
-      icon: <Hash size={17} color={segmented ? (c.textSecondary as string) : '#FFFFFF'} />,
-      title: pair('enterCodeRowTitle'),
-      subtitle: pair('enterCodeRowSub'),
-      onPress: onPressEnterCode,
-    },
-    {
-      key: 'show',
-      testID: testIDPrefix === 'onboarding' ? 'onboarding-pair-my-code' : 'devices-other-show',
-      iosTileColor: '#34C759',
-      icon: isSheet ? (
-        <QrCode size={17} color={segmented ? (c.textSecondary as string) : '#FFFFFF'} />
-      ) : (
-        <Smartphone size={17} color={segmented ? (c.textSecondary as string) : '#FFFFFF'} />
-      ),
-      title: isSheet ? pair('showMyCodeRow') : t('onboarding:guide.pair.myCodeRowTitle'),
-      subtitle: isSheet
-        ? pair('showMyCodeRowSub')
-        : showMyCodeExpanded
-          ? t('onboarding:guide.pair.myCodeHide')
-          : t('onboarding:guide.pair.myCodeRowSub'),
-      onPress: onPressShowMyCode,
-      disabled: !isSheet && busy,
-    },
-  );
+  const nearbyFooterText = isProbing
+    ? ''
+    : isDenied
+      ? pair(NEARBY_PLATFORM_COPY.deniedHintKey)
+      : isUnavailable
+        ? pair('nearbyUnavailableFooter')
+        : isExpired || isDup
+          ? ''
+          : nearbyPeers.length > 0 && localTempLabel
+              ? pair('nearbyReadyFooter', { label: localTempLabel })
+              : localTempLabel
+                ? pair('nearbyScanningFooter', { label: localTempLabel })
+                : pair('nearbyFooter');
 
   return (
     <View>
+      {/* 1. Static primary pairing methods anchored at top (0pt shift across all nearby transitions) */}
       <View style={s.secHead}>
         <Text
           style={[
@@ -632,77 +646,67 @@ export function NearbyPairingSection({
             { color: segmented ? c.accent : c.textSecondary },
           ]}
         >
-          {pair('nearbyTitle')}
+          {pair('chooseMethodHeading')}
         </Text>
-        {renderStatusChip()}
       </View>
 
-      {renderNearbyCard()}
-
-      {isDup ? (
+      {!segmented ? (
         <View
           style={[
-            s.dupBanner,
-            {
-              backgroundColor: c.warningContainer,
-              borderRadius: segmented ? 16 : 14,
-            },
+            s.iosCard,
+            { backgroundColor: iosCardBg, borderColor: c.separator },
           ]}
         >
-          <AlertTriangle size={16} color={c.onWarningContainer as string} />
-          <Text style={[s.dupBannerText, { color: c.onWarningContainer }]}>
-            {pair(NEARBY_PLATFORM_COPY.duplicateBannerKey)}
-          </Text>
-          <Pressable
-            testID={`${idPrefix}-nearby-dup-refresh`}
-            onPress={onRefreshNearby}
-            style={({ pressed }) => [
-              s.dupRefreshBtn,
-              { backgroundColor: c.warningContainerBorder },
-              pressed && { opacity: 0.72 },
-            ]}
-          >
-            <Text style={[s.dupRefreshText, { color: c.onWarningContainer }]}>
-              {pair('nearbyRefreshShort')}
-            </Text>
-          </Pressable>
+          {methods.map((m, idx) => (
+            <Pressable
+              key={m.key}
+              testID={m.testID}
+              disabled={m.disabled}
+              onPress={m.onPress}
+              style={({ pressed }) => [
+                s.iosMethodRow,
+                pressed && { backgroundColor: c.fillQuaternary },
+              ]}
+            >
+              {idx > 0 ? (
+                <View style={[s.iosInsetDivider, { backgroundColor: c.separator }]} />
+              ) : null}
+              <View style={[s.iosTile, { backgroundColor: m.iosTileColor }]}>{m.icon}</View>
+              <View style={s.rowMeta}>
+                <Text style={[s.rowTitle, { color: c.textPrimary }]} numberOfLines={1}>
+                  {m.title}
+                </Text>
+                <Text style={[s.rowSub, { color: c.textSecondary }]} numberOfLines={1}>
+                  {m.subtitle}
+                </Text>
+              </View>
+              <ChevronRight size={16} color={c.textTertiary as string} />
+            </Pressable>
+          ))}
         </View>
-      ) : null}
-
-      <View style={s.methodsBlock}>
-        <View style={s.secHead}>
-          <Text
-            style={[
-              s.secLabel,
-              { color: segmented ? c.accent : c.textSecondary },
-            ]}
-          >
-            {pair('otherMethodsHeading')}
-          </Text>
-        </View>
-
-        {!segmented ? (
-          <View
-            style={[
-              s.iosCard,
-              { backgroundColor: iosCardBg, borderColor: c.separator },
-            ]}
-          >
-            {methods.map((m, idx) => (
+      ) : (
+        <View style={s.m3SegGroup}>
+          {methods.map((m, idx) => (
+            <View
+              key={m.key}
+              style={[
+                s.m3SegItem,
+                segCorners(idx, methods.length),
+                { backgroundColor: m3SegBg },
+              ]}
+            >
               <Pressable
-                key={m.key}
                 testID={m.testID}
                 disabled={m.disabled}
                 onPress={m.onPress}
                 style={({ pressed }) => [
-                  s.iosMethodRow,
-                  pressed && { backgroundColor: c.fillQuaternary },
+                  s.m3MethodRow,
+                  pressed && { opacity: 0.72 },
                 ]}
               >
-                {idx > 0 ? (
-                  <View style={[s.iosInsetDivider, { backgroundColor: c.separator }]} />
-                ) : null}
-                <View style={[s.iosTile, { backgroundColor: m.iosTileColor }]}>{m.icon}</View>
+                <View style={[s.m3CircleIcon, { backgroundColor: m3MethodIconBg }]}>
+                  {m.icon}
+                </View>
                 <View style={s.rowMeta}>
                   <Text style={[s.rowTitle, { color: c.textPrimary }]} numberOfLines={1}>
                     {m.title}
@@ -713,47 +717,45 @@ export function NearbyPairingSection({
                 </View>
                 <ChevronRight size={16} color={c.textTertiary as string} />
               </Pressable>
-            ))}
-          </View>
-        ) : (
-          <View style={s.m3SegGroup}>
-            {methods.map((m, idx) => (
-              <View
-                key={m.key}
-                style={[
-                  s.m3SegItem,
-                  segCorners(idx, methods.length),
-                  { backgroundColor: m3SegBg },
-                ]}
-              >
-                <Pressable
-                  testID={m.testID}
-                  disabled={m.disabled}
-                  onPress={m.onPress}
-                  style={({ pressed }) => [
-                    s.m3MethodRow,
-                    pressed && { opacity: 0.72 },
-                  ]}
-                >
-                  <View style={[s.m3CircleIcon, { backgroundColor: m3MethodIconBg }]}>
-                    {m.icon}
-                  </View>
-                  <View style={s.rowMeta}>
-                    <Text style={[s.rowTitle, { color: c.textPrimary }]} numberOfLines={1}>
-                      {m.title}
-                    </Text>
-                    <Text style={[s.rowSub, { color: c.textSecondary }]} numberOfLines={1}>
-                      {m.subtitle}
-                    </Text>
-                  </View>
-                  <ChevronRight size={16} color={c.textTertiary as string} />
-                </Pressable>
-              </View>
-            ))}
-          </View>
-        )}
+            </View>
+          ))}
+        </View>
+      )}
 
-        {afterMethods}
+      {afterMethods}
+
+      {/* 2. Dynamic LAN nearby discovery below (grows naturally downward) */}
+      <View style={s.nearbyBlock}>
+        <View style={s.nearbySecHead}>
+          <View style={s.secTitleWrap}>
+            <Text
+              style={[
+                s.secLabel,
+                s.secLabelShrink,
+                { color: segmented ? c.accent : c.textSecondary },
+              ]}
+              numberOfLines={1}
+            >
+              {pair('nearbySectionHeading')}
+            </Text>
+            {isProbing || isSearching ? (
+              <ActivityIndicator
+                size={inlineSpinnerSize}
+                color={spinnerColor}
+                style={inlineSpinnerStyle}
+              />
+            ) : null}
+          </View>
+          {renderNearbyHeaderRight()}
+        </View>
+
+        {renderNearbyCard()}
+
+        {nearbyFooterText ? (
+          <Text style={[s.nearbyFooter, { color: c.textSecondary }]}>
+            {nearbyFooterText}
+          </Text>
+        ) : null}
       </View>
     </View>
   );
@@ -768,40 +770,75 @@ const s = StyleSheet.create({
     paddingBottom: 8,
     gap: 8,
   },
+  nearbySecHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 4,
+    height: 28,
+    marginBottom: 8,
+    gap: 8,
+  },
+  secTitleWrap: {
+    flex: 1,
+    minWidth: 0,
+    height: 28,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   secLabel: {
     fontSize: 13,
     fontWeight: '600',
     letterSpacing: 0.1,
   },
+  secLabelShrink: {
+    flexShrink: 1,
+  },
+  tinySpinner: {
+    transform: [{ scale: 0.72 }],
+  },
   liveChip: {
+    height: 28,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 2.5,
+    paddingHorizontal: 10,
     borderRadius: 999,
+    flexShrink: 0,
   },
   liveChipText: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontWeight: '600',
-    fontVariant: ['tabular-nums'],
   },
-  pulseWrap: {
-    width: 10,
-    height: 10,
+  idChip: {
+    height: 28,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 5,
+    paddingLeft: 10,
+    paddingRight: 3,
+    borderRadius: 999,
+    flexShrink: 0,
   },
-  pulseDot: {
-    width: 6.5,
-    height: 6.5,
-    borderRadius: 3.25,
+  idChipPrefix: {
+    fontSize: 11,
+    fontWeight: '600',
   },
-  pulseRing: {
-    position: 'absolute',
-    width: 6.5,
-    height: 6.5,
-    borderRadius: 3.25,
+  idChipDigits: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    fontVariant: ['tabular-nums'],
+  },
+  miniRefreshBtn: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 
   iosCard: {
@@ -810,7 +847,7 @@ const s = StyleSheet.create({
     overflow: 'hidden',
   },
   iosNearbyBody: {
-    paddingVertical: 2,
+    paddingVertical: 0,
   },
   iosPeerRow: {
     flexDirection: 'row',
@@ -818,6 +855,7 @@ const s = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
+    minHeight: 62,
     position: 'relative',
   },
   iosRowWithDivider: {
@@ -836,6 +874,7 @@ const s = StyleSheet.create({
     borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   iosConnectBtn: {
     height: 32,
@@ -843,20 +882,10 @@ const s = StyleSheet.create({
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   iosConnectDisabled: {
     opacity: 0.32,
-  },
-  iosSelfStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-  },
-  iosSelfTitle: {
-    fontSize: 13,
-    fontWeight: '600',
   },
   iosMethodRow: {
     flexDirection: 'row',
@@ -879,6 +908,7 @@ const s = StyleSheet.create({
     gap: 13,
     paddingHorizontal: 15,
     paddingVertical: 13,
+    minHeight: 66,
   },
   m3CircleIcon: {
     width: 40,
@@ -886,6 +916,7 @@ const s = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   m3ConnectBtn: {
     height: 36,
@@ -893,20 +924,10 @@ const s = StyleSheet.create({
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   m3ConnectDisabled: {
     opacity: 0.36,
-  },
-  m3SelfRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 15,
-    paddingVertical: 12,
-  },
-  m3SelfTitle: {
-    fontSize: 13.5,
-    fontWeight: '600',
   },
   m3MethodRow: {
     flexDirection: 'row',
@@ -938,118 +959,76 @@ const s = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
-  selfDigits: {
-    fontSize: 20,
-    fontWeight: '700',
-    letterSpacing: 3,
-    fontVariant: ['tabular-nums'],
-  },
-  refreshBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
 
-  stateBox: {
-    alignItems: 'center',
-    paddingTop: 20,
-    paddingHorizontal: 18,
-    paddingBottom: 18,
-    gap: 7,
-  },
-  radarEmblem: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 2,
-  },
-  radarRing: {
-    position: 'absolute',
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1.5,
-  },
-  stateEmblem: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 2,
-  },
-  stateEmblemRound: {
-    borderRadius: 21,
-  },
-  stateTitle: {
-    fontSize: 14.5,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  stateDesc: {
-    fontSize: 12.5,
-    lineHeight: 18,
-    textAlign: 'center',
-    maxWidth: 270,
-  },
-  stateActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    flexWrap: 'wrap',
-  },
-  stateCta: {
-    marginTop: 6,
-    height: 36,
-    paddingHorizontal: 18,
+  compactPillBtn: {
+    height: 32,
+    paddingHorizontal: 13,
     borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  compactPillText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  unavailActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    flexShrink: 0,
   },
-  stateSecondaryCta: {
-    marginTop: 6,
-    height: 36,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    flexDirection: 'row',
+  refreshCircleBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  stateCtaText: {
+  linkBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+  },
+  linkBtnText: {
     fontSize: 13,
     fontWeight: '600',
   },
 
-  dupBanner: {
+  dupInlineRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 13,
+    gap: 9,
+    paddingHorizontal: 14,
     paddingVertical: 10,
-    marginTop: 10,
   },
-  dupBannerText: {
+  dupInlineBorder: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  dupInlineText: {
     flex: 1,
     fontSize: 12,
     lineHeight: 17,
+    fontWeight: '500',
   },
   dupRefreshBtn: {
     borderRadius: 999,
     paddingHorizontal: 11,
     paddingVertical: 5,
+    flexShrink: 0,
   },
   dupRefreshText: {
     fontSize: 12,
     fontWeight: '600',
   },
 
-  methodsBlock: {
+  nearbyBlock: {
     marginTop: 22,
+  },
+  nearbyFooter: {
+    fontSize: 12,
+    lineHeight: 17,
+    paddingHorizontal: 6,
+    paddingTop: 7,
   },
   pressedScale: {
     transform: [{ scale: 0.96 }],

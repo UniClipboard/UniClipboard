@@ -519,9 +519,10 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
             surface="onboarding"
             testIDPrefix="onboarding"
             localTempLabel={flow.nearby.localTempLabel}
-            nearbyCountdown={flow.nearby.nearbyCountdown}
             nearbyPeers={flow.nearby.nearbyPeers}
             nearbyStatus={flow.nearby.nearbyStatus}
+            nearbyProbing={flow.nearby.nearbyProbing}
+            nearbyRefreshing={flow.nearby.nearbyRefreshing}
             busy={flow.busy || flow.nearby.busy}
             showMyCodeExpanded={flow.showMyCode}
             onConnectNearby={flow.nearby.connectNearbyPeer}

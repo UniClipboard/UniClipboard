@@ -24,6 +24,8 @@ import type {
   KeyboardExtensionStatus,
   MigrationProgress,
   MigrationRunResult,
+  NearbyPairingPeer,
+  NearbyPairingStatus,
   NearbyRequest,
   NearbyState,
   PairingCode,
@@ -143,6 +145,12 @@ export interface DemoIncomingShareSeed {
   text?: string;
 }
 
+export interface DemoNearbySeed {
+  status?: NearbyPairingStatus;
+  label?: string;
+  peers?: NearbyPairingPeer[];
+}
+
 export interface DemoRuntimeSeed {
   initialStage?: DemoRuntimeStage;
   self?: { id: string; name: string };
@@ -163,6 +171,7 @@ export interface DemoRuntimeSeed {
   setupSource?: SourceDetectionResult;
   incomingShares?: DemoIncomingShareSeed[];
   pairingCode?: PairingCode | null;
+  nearby?: DemoNearbySeed;
   telemetry?: TelemetryState;
   cloudStatus?: CloudStatusSnapshot;
   cloudUsage?: CloudRelayUsageSnapshot | null;

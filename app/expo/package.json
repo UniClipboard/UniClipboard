@@ -16,6 +16,8 @@
     "prebuild": "expo prebuild",
     "type-check": "tsc --noEmit",
     "designspec": "node scripts/designspec/run.mjs",
+    "designspec:test": "node --test scripts/designspec/stability.test.mjs",
+    "designspec:scan": "node scripts/designspec/run.mjs --scan-sheets",
     "build:engine": "../../bindings/scripts/build-mobile.sh",
     "scenes:list": "node scripts/capture-demo-scenes.mjs --list-scenes",
     "scenes:capture": "node scripts/capture-demo-scenes.mjs",

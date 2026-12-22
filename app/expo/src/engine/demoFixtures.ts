@@ -15,6 +15,7 @@ import { getDemoSceneDefinition } from "./demoScenes";
 import defaultSeedJson from "./demoSeed.default.json";
 import type {
   DemoIncomingShareSeed,
+  DemoNearbySeed,
   DemoRuntimeSeed,
   DemoRuntimeStage,
   SmoothnessSnapshot,
@@ -162,6 +163,7 @@ export interface DemoSeedDocument {
   setup_source?: SourceDetectionResult;
   incoming_shares?: DemoIncomingShareSeed[];
   pairing_code?: DemoSeedPairingCodeEntry | null;
+  nearby?: DemoNearbySeed;
   telemetry?: TelemetryState;
   devices?: DemoSeedDeviceEntry[];
   candidates?: DemoSeedCandidateEntry[];
@@ -496,7 +498,7 @@ export function hydrateDemoSeedDocument(
     | "keyboardStatus"
     | "shortcutPreferences"
   >
-> {
+> & { nearby?: DemoNearbySeed } {
   const iconUri = resolveDemoIconUri();
   const base = defaultSeedJson as DemoSeedDocument;
   const merged = mergeDemoSeedDocuments(base, doc);
@@ -751,6 +753,7 @@ export function hydrateDemoSeedDocument(
     setupSource,
     incomingShares,
     pairingCode,
+    nearby: merged.nearby,
     telemetry,
     devices,
     candidates,

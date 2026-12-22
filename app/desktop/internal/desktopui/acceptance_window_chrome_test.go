@@ -46,7 +46,7 @@ func scenarioWindowChrome(t *testing.T) {
 				t.Error("incorrect native buttons", platform, system)
 			}
 			if platform == "darwin" && !system {
-				if opts.TrafficLightPosition == nil || *opts.TrafficLightPosition != (mygo.Point{X: 14, Y: 18}) {
+				if opts.TrafficLightPosition == nil || *opts.TrafficLightPosition != (mygo.Point{X: 14, Y: 14}) {
 					t.Fatal("native traffic lights must fit the application title bar")
 				}
 			}
@@ -57,25 +57,25 @@ func scenarioWindowChrome(t *testing.T) {
 	}
 	// Only macOS integrates native traffic lights into the application top band.
 	if runtime.GOOS == "darwin" {
-		// v1's shipped macOS SplitView owns one 52-DIP top band. It must not
+		// macOS SplitView owns one unified 44-DIP top band. It must not
 		// overlap real traffic lights or introduce a second window title row.
 		for _, theme := range []string{"light", "dark"} {
 			for _, page := range []string{"history", "settings"} {
 				t.Run("mac-integrated/"+theme+"/"+page, func(t *testing.T) {
 					d := newFixtureDesktop(t, page, theme)
 					tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
-					tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+					tt.SetTitleBar(ui.TitleBar{Height: 44, Left: 80})
 					proof.Capture(t, tt)
 					label, first, title := "切换侧栏", "全部项目, 22", "工具栏"
 					if page == "settings" {
 						label, first, title = "切换设置侧栏", "通用", "通用"
 					}
 					bar, ok := tt.AccessByRole(ui.RoleToolbar, title)
-					if !ok || bar.Bounds.Y != 0 || bar.Bounds.H != 52 {
-						t.Fatalf("content must start at the window top with one 52-DIP band: %+v", bar.Bounds)
+					if !ok || bar.Bounds.Y != 0 || bar.Bounds.H != 44 {
+						t.Fatalf("content must start at the window top with one 44-DIP band: %+v", bar.Bounds)
 					}
 					item, ok := tt.AccessByRole(ui.RoleListItem, first)
-					if !ok || item.Bounds.Y < 52 {
+					if !ok || item.Bounds.Y < 44 {
 						t.Fatalf("sidebar navigation overlaps the native traffic-light band: %+v", item.Bounds)
 					}
 					if err := tt.Click(label); err != nil {
@@ -83,7 +83,7 @@ func scenarioWindowChrome(t *testing.T) {
 					}
 					tt.Advance(350 * time.Millisecond)
 					toggle, ok := tt.AccessByRole(ui.RoleButton, label)
-					if !ok || toggle.Bounds.X < 88 || toggle.Bounds.Y < 0 || toggle.Bounds.Y+toggle.Bounds.H > 52 {
+					if !ok || toggle.Bounds.X < 88 || toggle.Bounds.Y < 0 || toggle.Bounds.Y+toggle.Bounds.H > 44 {
 						t.Fatalf("collapsed sidebar toggle overlaps native controls: %+v", toggle.Bounds)
 					}
 					tt.Resize(600, 600)
@@ -324,7 +324,7 @@ func scenarioWindowChrome(t *testing.T) {
 			d.hostLeadingW = windowchrome.SideControlsWidth([]string{"close"})
 			d.hostTrailingW = windowchrome.SideControlsWidth([]string{"minimize", "maximize"})
 			tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{})
-			assertDual(tt, 1100, 52.1, &minimized, &closed, &maximized)
+			assertDual(tt, 1100, 44.1, &minimized, &closed, &maximized)
 		}
 
 		minimized, closed, maximized := 0, 0, false
@@ -348,7 +348,7 @@ func scenarioWindowChrome(t *testing.T) {
 		ttFallback := ui.NewTesterWith(func() {
 			windowchrome.ViewWithLayout(actions, "zh-CN", []string{"close"}, []string{"minimize", "maximize"}, nil, func() {})
 		}, 780, 560, ui.TesterOptions{})
-		assertDual(ttFallback, 780, 48.1, &minimized, &closed, &maximized)
+		assertDual(ttFallback, 780, 44.1, &minimized, &closed, &maximized)
 	})
 
 }

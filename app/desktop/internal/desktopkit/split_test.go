@@ -103,7 +103,7 @@ func TestSplitViewTitleLeadingAlignment(t *testing.T) {
 				k.UiRoot(func() {
 					p := props
 					p.Sidebar = func() { k.Text("SB", TextProps{}) }
-					p.ActivityRail = func() { ui.Box().Key("rail").Style(style.Width(ActivityRailWidth)) }
+					p.ActivityRail = func() { ui.Box().Key("rail").Style(style.Width(k.ShellChrome().ActivityRailWidth)) }
 					k.SplitView(p, func() {
 						k.Text("Body", TextProps{})
 					})
@@ -111,8 +111,12 @@ func TestSplitViewTitleLeadingAlignment(t *testing.T) {
 			}
 			tt := ui.NewTesterWith(view, 1100, 640, ui.TesterOptions{Dark: k.Dark})
 			tt.SetTitleBar(titleBar)
+			barH := k.ShellChrome().TitleBarHeight
+			if titleBar.Height > barH {
+				barH = titleBar.Height
+			}
 			for _, n := range tt.AccessAll() {
-				if n.Role == ui.RoleText && n.Name == props.Title && n.Bounds.Y < 52 {
+				if n.Role == ui.RoleText && n.Name == props.Title && n.Bounds.Y < barH {
 					return n.Bounds
 				}
 			}
@@ -125,7 +129,7 @@ func TestSplitViewTitleLeadingAlignment(t *testing.T) {
 			titleBar ui.TitleBar
 		}{
 			{name: "host-caption", titleBar: ui.TitleBar{}},
-			{name: "integrated-caption", titleBar: ui.TitleBar{Height: 52, Left: 80}},
+			{name: "integrated-caption", titleBar: ui.TitleBar{Height: 44, Left: 80}},
 		} {
 			t.Run(mode.name, func(t *testing.T) {
 				searchCentered := measure(t, mode.titleBar, SplitViewProps{
@@ -188,33 +192,37 @@ func TestSplitViewRailFrameSeamlessCorner(t *testing.T) {
 			return im.RGBAAt(x*scale, y*scale)
 		}
 
+		chrome := k.ShellChrome()
+		railW := int(chrome.ActivityRailWidth)
+		barH := int(chrome.TitleBarHeight)
+
 		// Reference color of the seamless top-bar + ActivityRail L-frame.
 		railBg := at(10, 10)
-		// 1. No horizontal divider line between the top toolbar and the ActivityRail (y=51..52, x < ActivityRailWidth).
-		for x := 4; x < ActivityRailWidth-2; x += 4 {
-			for _, y := range []int{50, 51, 52, 53} {
+		// 1. No horizontal divider line between the top toolbar and the ActivityRail.
+		for x := 4; x < railW-2; x += 4 {
+			for _, y := range []int{barH - 2, barH - 1, barH, barH + 1} {
 				if got := at(x, y); got != railBg {
 					t.Fatalf("unexpected seam pixel at (%d,%d) between toolbar and ActivityRail: got %v, want rail bg %v", x, y, got, railBg)
 				}
 			}
 		}
-		// 2. Top-left corner (x=ActivityRailWidth, y=52) is rounded, while bottom-left stays square.
-		sidebarBg := at(ActivityRailWidth+40, 80)
+		// 2. Top-left corner (x=railW, y=barH) is rounded, while bottom-left stays square.
+		sidebarBg := at(railW+40, barH+28)
 		if sidebarBg == railBg {
 			t.Fatalf("expected sidebar background %v to differ from rail background %v", sidebarBg, railBg)
 		}
-		if got := at(ActivityRailWidth+1, 53); got != railBg {
-			t.Fatalf("expected rounded top-left corner at (%d,53) to reveal rail background %v, got %v (sidebar=%v)", ActivityRailWidth+1, railBg, got, sidebarBg)
+		if got := at(railW+1, barH+1); got != railBg {
+			t.Fatalf("expected rounded top-left corner at (%d,%d) to reveal rail background %v, got %v (sidebar=%v)", railW+1, barH+1, railBg, got, sidebarBg)
 		}
-		if got := at(ActivityRailWidth+2, 598); got != sidebarBg {
-			t.Fatalf("expected square bottom-left corner at (%d,598) to keep sidebar background %v, got %v (rail=%v)", ActivityRailWidth+2, sidebarBg, got, railBg)
+		if got := at(railW+2, 598); got != sidebarBg {
+			t.Fatalf("expected square bottom-left corner at (%d,598) to keep sidebar background %v, got %v (rail=%v)", railW+2, sidebarBg, got, railBg)
 		}
 		// 3. The hairline border continues along the top edge after the corner arc and down the left edge below it.
-		if got := at(ActivityRailWidth+40, 52); got == railBg || got == sidebarBg {
-			t.Fatalf("expected top workspace hairline at (%d,52), got %v (rail=%v sidebar=%v)", ActivityRailWidth+40, got, railBg, sidebarBg)
+		if got := at(railW+40, barH); got == railBg || got == sidebarBg {
+			t.Fatalf("expected top workspace hairline at (%d,%d), got %v (rail=%v sidebar=%v)", railW+40, barH, got, railBg, sidebarBg)
 		}
-		if got := at(ActivityRailWidth, 90); got == railBg || got == sidebarBg {
-			t.Fatalf("expected left workspace hairline at (%d,90), got %v (rail=%v sidebar=%v)", ActivityRailWidth, got, railBg, sidebarBg)
+		if got := at(railW, barH+38); got == railBg || got == sidebarBg {
+			t.Fatalf("expected left workspace hairline at (%d,%d), got %v (rail=%v sidebar=%v)", railW, barH+38, got, railBg, sidebarBg)
 		}
 	})
 }
@@ -261,9 +269,12 @@ func TestSplitViewWorkspaceCornerRadiusOverride(t *testing.T) {
 		im := tt.Image()
 		scale := max(1, im.Bounds().Dx()/1000)
 		at := func(x, y int) color.RGBA { return im.RGBAAt(x*scale, y*scale) }
-		// Point (ActivityRailWidth+3, 55) is inside an 8-DIP arc (sidebarBg)
+		chrome := k.ShellChrome()
+		railW := int(chrome.ActivityRailWidth)
+		barH := int(chrome.TitleBarHeight)
+		// Point (railW+3, barH+3) is inside an 8-DIP arc (sidebarBg)
 		// and outside a 16-DIP arc (railBg).
-		return at(10, 10), at(ActivityRailWidth+40, 80), at(ActivityRailWidth+3, 55)
+		return at(10, 10), at(railW+40, barH+28), at(railW+3, barH+3)
 	}
 
 	rail8, side8, top8 := render(8)

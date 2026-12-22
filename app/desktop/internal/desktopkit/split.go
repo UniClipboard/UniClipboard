@@ -100,7 +100,7 @@ func ToolbarLayoutWithHost(c *ui.Context, contentScale, sidebarWidth, hostLeadin
 	caption := c.TitleBar().Get()
 	integratedCaption := runtime.GOOS == "darwin" && caption.Left > 0
 	contentW := max(0, w-sidebarWidth)
-	padLeft := float32(16)
+	padLeft := DefaultShellChrome().ToolbarPadLeft
 	padRight := float32(16)
 	if integratedCaption {
 		padLeft = max(16, caption.Left+48-sidebarWidth)
@@ -152,8 +152,8 @@ type SplitViewProps struct {
 	WorkspaceCornerRadius float32
 	// Sidebar is drawn on the sidebar window region. Leave nil for a window without one.
 	Sidebar func()
-	// SidebarWidth overrides the default sidebar width (250 DIP standalone, or
-	// ActivitySidebarWidth when paired with ActivityRail).
+	// SidebarWidth overrides the default sidebar width (ShellChrome.StandaloneSidebarWidth
+	// standalone, or ShellChrome.SidebarWidth when paired with ActivityRail).
 	SidebarWidth float32
 	// SidebarHeader holds navigation in the top band above the sidebar body.
 	// With leading host controls, it uses the adjacent content toolbar.
@@ -211,11 +211,11 @@ type SplitViewProps struct {
 // TitleBarHeight returns the exact height of the SplitView's top band so a full-height
 // global drawer can align its own top bar seam with the main window toolbar.
 func (k Kit) TitleBarHeight() float32 {
-	return splitTitleBarHeight(ui.Current().TitleBar().Get())
+	return splitTitleBarHeight(k.ShellChrome(), ui.Current().TitleBar().Get())
 }
 
-func splitTitleBarHeight(caption ui.TitleBar) float32 {
-	h := float32(52)
+func splitTitleBarHeight(chrome ShellChrome, caption ui.TitleBar) float32 {
+	h := chrome.TitleBarHeight
 	if runtime.GOOS == "darwin" && caption.Left > 0 {
 		h = max(h, caption.Height)
 	}
@@ -262,17 +262,18 @@ func (k Kit) SplitView(p SplitViewProps, body func()) ui.Element {
 }
 
 func (l *splitLayout) preferredSidebarWidth() float32 {
+	chrome := l.kit.ShellChrome()
 	switch p := l.props; {
 	case p.Sidebar == nil:
 		return 0
 	case p.SidebarWidth > 0:
 		return p.SidebarWidth
 	case l.unifiedTop && p.ActivityRailHidden:
-		return UltraNarrowDrawerWidth
+		return chrome.UltraNarrowDrawerWidth
 	case l.unifiedTop:
-		return ActivitySidebarWidth
+		return chrome.SidebarWidth
 	default:
-		return 250
+		return chrome.StandaloneSidebarWidth
 	}
 }
 
@@ -284,7 +285,7 @@ func (l *splitLayout) title() string {
 }
 
 func (l *splitLayout) caption() ui.TitleBar { return l.context.TitleBar().Get() }
-func (l *splitLayout) band() float32        { return splitTitleBarHeight(l.caption()) }
+func (l *splitLayout) band() float32        { return splitTitleBarHeight(l.kit.ShellChrome(), l.caption()) }
 func (l *splitLayout) integrated() bool     { return runtime.GOOS == "darwin" && l.caption().Left > 0 }
 
 func (l *splitLayout) windowWidth() float32 {
@@ -591,7 +592,7 @@ func (l *splitLayout) renderToolbar() {
 		case mode.takeover:
 			return 12
 		default:
-			return 16
+			return l.kit.ShellChrome().ToolbarPadLeft
 		}
 	}
 	gap := func() float32 {

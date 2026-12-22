@@ -40,7 +40,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 				}
 				tt := ui.NewTesterWith(func() { d.view() }, 1100, 900, ui.TesterOptions{Dark: theme == "dark"})
 				tt.SetScale(scale)
-				tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+				tt.SetTitleBar(ui.TitleBar{Height: 44, Left: 80})
 				proof.Capture(t, tt)
 				row := func(label string) ui.Rect {
 					t.Helper()
@@ -51,11 +51,11 @@ func scenarioSidebarNavigation(t *testing.T) {
 					return a.Bounds
 				}
 				all, work := row("全部项目, 22"), row("工作, 3")
-				// Overall layout: 58-DIP ActivityRail + 214-DIP contextual sidebar (total 272 DIP)
-				// below the unified 52-DIP top chrome bar, with symmetric 12-DIP margins inside
-				// the contextual sidebar (X=70, right edge=260, H=30).
-				railW := float32(desktopkit.ActivityRailWidth)
-				totalNavW := float32(desktopkit.ActivityRailWidth + desktopkit.ActivitySidebarWidth)
+				// Overall layout: ActivityRail + contextual sidebar below the unified top chrome bar,
+				// with symmetric 12-DIP margins inside the contextual sidebar (H=30).
+				chrome := desktopkit.DefaultShellChrome()
+				railW := chrome.ActivityRailWidth
+				totalNavW := chrome.ActivityRailWidth + chrome.SidebarWidth
 				if all.X != railW+12 || all.H != 30 || work.X != all.X || work.H != all.H || all.X+all.W != totalNavW-12 {
 					t.Errorf("sidebar has asymmetric padding or inconsistent row density: all=%+v tag=%+v", all, work)
 				}
@@ -75,12 +75,12 @@ func scenarioSidebarNavigation(t *testing.T) {
 				}
 				if runtime.GOOS == "darwin" {
 					// Solution A: toggle sits inside the unified top chrome bar cleanly after macOS traffic lights (Left=80 + 12 = 92).
-					if toggle.Bounds.X != 92 || toggle.Bounds.Y < 0 || toggle.Bounds.Y+toggle.Bounds.H > 52 {
+					if toggle.Bounds.X != 92 || toggle.Bounds.Y < 0 || toggle.Bounds.Y+toggle.Bounds.H > chrome.TitleBarHeight {
 						t.Errorf("macOS unified top-bar toggle is misaligned: %+v", toggle.Bounds)
 					}
 				} else {
 					bar, found := tt.AccessByRole(ui.RoleToolbar, "工具栏")
-					if !found || toggle.Bounds.X != bar.Bounds.X+16 || toggle.Bounds.Y < bar.Bounds.Y || toggle.Bounds.Y+toggle.Bounds.H > bar.Bounds.Y+bar.Bounds.H {
+					if !found || toggle.Bounds.X != bar.Bounds.X+chrome.ToolbarPadLeft || toggle.Bounds.Y < bar.Bounds.Y || toggle.Bounds.Y+toggle.Bounds.H > bar.Bounds.Y+bar.Bounds.H {
 						t.Errorf("host toolbar toggle is outside its leading inset: toggle=%+v toolbar=%+v", toggle.Bounds, bar.Bounds)
 					}
 				}
@@ -228,9 +228,10 @@ func scenarioSidebarNavigation(t *testing.T) {
 					return button.Bounds
 				}
 				railBtns := [...]ui.Rect{railBounds(railLabels[0]), railBounds(railLabels[1]), railBounds(railLabels[2]), railBounds(railLabels[3])}
+				wantBtnX := (chrome.ActivityRailWidth - chrome.ActivityButtonSize) / 2
 				for i, btn := range railBtns {
-					// ActivityRail starts cleanly below the 52-DIP unified top bar so traffic lights never cross a vertical divider.
-					if btn.X != 7 || btn.W != 44 || btn.H != 44 || btn.Y < 52 || btn.Y+btn.H > 480 {
+					// ActivityRail starts cleanly below the unified top bar so traffic lights never cross a vertical divider.
+					if btn.X != wantBtnX || btn.W != chrome.ActivityButtonSize || btn.H != chrome.ActivityButtonSize || btn.Y < chrome.TitleBarHeight || btn.Y+btn.H > 480 {
 						t.Fatalf("activity rail button %q out of rail bounds: %+v", railLabels[i], btn)
 					}
 					if i > 0 && btn.Y <= railBtns[i-1].Y+railBtns[i-1].H {

@@ -161,7 +161,11 @@ func TestActivityRailIconOnlyWithoutIndicatorBar(t *testing.T) {
 		auditBtn, _ := tt.AccessByRole(ui.RoleButton, "审计日志")
 		b := auditBtn.Bounds
 		railBg := img.RGBAAt(int(b.X)+2, int(b.Y)+2)
-		bottomStart := int(b.Y + b.H - 10)
+		iconSize := k.ShellChrome().ActivityIconSize
+		if compact {
+			iconSize = 16
+		}
+		bottomStart := int(b.Y + (b.H+iconSize)/2 + 2)
 		bottomEnd := int(b.Y + b.H - 2)
 		for y := bottomStart; y < bottomEnd; y++ {
 			for x := int(b.X) + 2; x < int(b.X+b.W)-2; x++ {

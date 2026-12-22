@@ -301,8 +301,8 @@ func (d *viewState) deviceSideLabel(k desktopkit.Kit, title, subtitle string, se
 		titleWeight = 600
 	}
 	ui.Column().Key("label").Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-		ui.Text(title).Key("title").Style(s.FontSize(13), s.FontWeight(s.Weight(titleWeight)), s.TextColor(k.Color("text-primary")), s.SingleLine(true), s.MinWidth(0))
-		ui.Text(subtitle).Key("subtitle").Style(s.FontSize(11), s.TextColor(k.Color("text-secondary")), s.SingleLine(true), s.MinWidth(0))
+		ui.Text(title).Key("title").Style(s.FontSize(13), s.FixedLineHeight(18), s.FontWeight(s.Weight(titleWeight)), s.TextColor(k.Color("text-primary")), s.SingleLine(true), s.MinWidth(0))
+		ui.Text(subtitle).Key("subtitle").Style(s.FontSize(11), s.FixedLineHeight(15), s.TextColor(k.Color("text-secondary")), s.SingleLine(true), s.MinWidth(0))
 	})
 }
 

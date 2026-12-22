@@ -202,3 +202,9 @@ func TestApplyFloatingLinuxCaps(t *testing.T) {
 		t.Fatalf("expected floating Wayland CSD WindowBorder=true")
 	}
 }
+
+func TestCaptionButtonHeight(t *testing.T) {
+	if captionButtonHeightDIP != 30 {
+		t.Fatalf("captionButtonHeightDIP = %v, want 30", captionButtonHeightDIP)
+	}
+}

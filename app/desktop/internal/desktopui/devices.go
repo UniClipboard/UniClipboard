@@ -921,11 +921,11 @@ func (d *viewState) devicesWorkspace(k desktopkit.Kit, leading, trailing func())
 				d.devicesSidebar(k, true)
 			},
 			Toolbar: func() {
-				type refreshState struct{ busy, disabled, narrow bool }
+				type refreshState struct{ busy, disabled, compact bool }
 				ui.DynamicOn(func() refreshState {
 					d.viewRevision().Get()
-					narrow := desktopkit.ToolbarLayoutWithHost(c, scale, 0, hostLeadingW, hostTrailingW).Narrow
-					return refreshState{d.refreshingDevices && d.refreshingDeviceID == "", d.refreshingDevices || d.live.showBusy(), narrow}
+					compact := desktopkit.ToolbarLayoutWithHost(c, scale, 0, hostLeadingW, hostTrailingW).Compact
+					return refreshState{d.refreshingDevices && d.refreshingDeviceID == "", d.refreshingDevices || d.live.showBusy(), compact}
 				}, func(state refreshState) {
 					refreshLabel := d.tr("刷新状态")
 					refreshBusy := state.busy
@@ -933,7 +933,7 @@ func (d *viewState) devicesWorkspace(k desktopkit.Kit, leading, trailing func())
 						refreshLabel = d.tr("检测中…")
 					}
 					refreshDisabled := state.disabled
-					if state.narrow {
+					if state.compact {
 						k.ToolbarIconButton(desktopkit.ToolbarIconButtonProps{
 							Icon:     desktopkit.IconRetry,
 							Label:    refreshLabel,
@@ -983,12 +983,13 @@ func (d *viewState) devicesWorkspace(k desktopkit.Kit, leading, trailing func())
 								width    float32
 							}
 							ui.DynamicOn(func() sections {
+								chrome := k.ShellChrome()
 								width := logicalWidth() - 2*desktopkit.WorkspaceInset
 								if !d.ultraNarrow {
-									width -= desktopkit.ActivityRailWidth
+									width -= chrome.ActivityRailWidth
 								}
 								if !d.sidebarHidden && !d.compact {
-									width -= desktopkit.ActivitySidebarWidth
+									width -= chrome.SidebarWidth
 								}
 								return sections{d.viewRevision().Get(), width}
 							}, func(s sections) {

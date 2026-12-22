@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/service/internal/host"
-	"github.com/uniclipboard/unic/app/service/internal/luascripts"
 	"github.com/uniclipboard/unic/app/service/internal/server"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -183,9 +182,20 @@ func serveDaemon(ctx context.Context, mode servicelifecycle.Mode, cancel context
 		ServiceVersion: releaseinfo.Version, DesktopVersion: desktopVersion,
 		ID: hex.EncodeToString(generation[:]), PID: os.Getpid(), Directory: dir, Mode: mode,
 	}, cancel)
+	var started chan *host.Node
 	switch mode {
 	case servicelifecycle.ModeDesktop:
-		go lifecycle.WatchOwner(os.Stdin, func() (func(), error) { return luascripts.LockInstallation(luaDir) })
+		// A valid release can arrive during assembly. Borrow the fully started
+		// generation before changing membership. Invalid EOF still cancels at once.
+		started = make(chan *host.Node, 1)
+		go lifecycle.WatchOwner(os.Stdin, func() (func(), error) {
+			select {
+			case n := <-started:
+				return n.PrepareStandalone(ctx)
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		})
 	case servicelifecycle.ModeCLITemporary:
 		go lifecycle.WatchInitialOwner(os.Stdin)
 	}
@@ -219,6 +229,9 @@ func serveDaemon(ctx context.Context, mode servicelifecycle.Mode, cancel context
 	endEngine(err)
 	if err != nil {
 		return err
+	}
+	if started != nil {
+		started <- n
 	}
 	endSocket := observability.StartupPhase(ctx, "socket_listen")
 	ln, err = server.Listen(sock)

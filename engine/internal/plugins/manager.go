@@ -121,7 +121,6 @@ type BackendHost[B any, P any] struct {
 	HasBackendLocked             func(api.PluginID) bool
 	BackendCountLocked           func() int
 	SetBackendsLocked            func([]B)
-	RegisterPeerBackend          func(B)
 	PrepareClose                 func(B)
 	SetPreparing                 func(B, bool)
 	ImageFilesAsImages           func(B) bool
@@ -298,11 +297,6 @@ func (m *Manager[B, P]) Load(ctx context.Context, list []Launch[B]) *fault.Error
 	}
 	if unsupported {
 		return fault.New(api.CodeUnsupported, "sync backend plugins are not supported yet")
-	}
-	for _, in := range m.reg.Ordered {
-		if !m.host.IsZero(in.Backend) {
-			m.host.RegisterPeerBackend(in.Backend)
-		}
 	}
 	m.publishLocked(m.reg.Ordered)
 	return nil

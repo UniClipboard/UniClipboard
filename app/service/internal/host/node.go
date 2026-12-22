@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
+
 	"github.com/uniclipboard/unic/app/service/internal/extapi"
 	"github.com/uniclipboard/unic/app/service/internal/luascripts"
 	"github.com/uniclipboard/unic/engine"
@@ -26,6 +28,7 @@ import (
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/internal/pluginlifetime"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinexport"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
@@ -104,11 +107,13 @@ type Node struct {
 	dataDir          string
 	luaDir           string
 	pluginMu         sync.Mutex
+	retirePlugins    pluginlifetime.Retire
 	pluginIcons      map[string][]byte // validated PNGs for immutable installation versions
 	runningPluginsMu sync.RWMutex      // configuration callbacks also read runningPlugins
 	runningPlugins   map[string]luascripts.Script
 	pluginRevisions  map[string]string
 	lua              map[string]luascripts.Script // as running, by plugin ID
+	luaWatcher       *fsnotify.Watcher            // guarded by pluginMu
 
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -294,6 +299,9 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 			n.runningPlugins[id] = s
 		}
 		endDiscover(nil)
+	}
+	if serviceInfo().Mode == servicelifecycle.ModeDesktop {
+		ctx = pluginlifetime.Capture(ctx, &n.retirePlugins)
 	}
 	e, err := engine.New(ctx, opts)
 	if err != nil {

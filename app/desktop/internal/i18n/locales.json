@@ -14643,6 +14643,13 @@
     "ru": "Загрузка записей аудита…",
     "de": "Audit-Einträge werden geladen…"
   },
+  "正在加载插件市场…": {
+    "en": "Loading plugin marketplace…",
+    "ja": "プラグインマーケットを読み込み中…",
+    "pt-BR": "Carregando loja de plugins…",
+    "ru": "Загрузка магазина плагинов…",
+    "de": "Plugin-Marktplatz wird geladen…"
+  },
   "空列表仅表示未找到匹配记录，不代表不存在未落盘的操作。": {
     "en": "An empty list only indicates no matching records were found.",
     "ja": "空の一覧は一致する記録がないことのみを示します。",

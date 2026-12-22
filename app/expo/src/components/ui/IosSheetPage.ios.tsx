@@ -5,7 +5,9 @@ import {
   background,
   frame,
   listRowBackground,
+  listRowInsets,
   listRowSeparator,
+  listSectionMargins,
   listStyle,
   navigationTitle,
   scrollContentBackground,
@@ -22,7 +24,6 @@ import {
   useIosFloatingBar,
 } from '@/navigation/ios/iosFloatingBarContext';
 import { iosAccentColor, iosColors } from '@/theme/iosDesignTokens';
-import { IosTabHeader } from './IosTabHeader.ios';
 import { SheetHeader, type SheetHeaderProps } from './SheetHeader';
 
 export interface IosSheetPageProps extends SheetHeaderProps {
@@ -93,10 +94,11 @@ export function IosSheetPage({
 }: IosSheetPageProps) {
   const chrome = useIosPageChrome();
   if (tabRoot) {
+    // 根标签页顶部由外层统一的 IosTabHeader 悬浮渲染（与首页全出血顶栏及顶部渐进遮罩完全一致），
+    // 此处仅提供滚动上下文并把整张页面交由 IosSheetForm 全出血滚过顶栏背后。
     return (
       <IosTabRootScrollContext.Provider value={scrollTab ?? null}>
         <VStack spacing={spacing} modifiers={[...sheetPageBaseModifiers, ...modifiers]}>
-          <IosTabHeader title={title} trailing={rightSlots ?? right} />
           {children}
         </VStack>
       </IosTabRootScrollContext.Provider>
@@ -160,6 +162,19 @@ export function IosSheetForm({ children, modifiers = [] }: IosSheetFormProps) {
         ...modifiers,
       ]}
     >
+      {scrollTab ? (
+        <Section modifiers={[listSectionMargins({ edges: 'vertical', length: 0 })]}>
+          <Spacer
+            modifiers={[
+              frame({ height: 4 }),
+              listRowInsets({ top: 0, leading: 0, bottom: 0, trailing: 0 }),
+              listRowBackground('transparent'),
+              listRowSeparator('hidden'),
+              accessibilityHidden(true),
+            ]}
+          />
+        </Section>
+      ) : null}
       {children}
       {scrollTab ? (
         <Section>

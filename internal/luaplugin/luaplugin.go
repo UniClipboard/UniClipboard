@@ -367,13 +367,14 @@ func (b *base) Start(ctx context.Context) error {
 func (b *base) Close(ctx context.Context) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	var err error
 	if b.started && !b.dead {
-		_ = b.callLocked(ctx, "close")
+		err = b.callLocked(ctx, "close")
 	}
 	b.started = false
 	b.dead = true
 	b.sb.Close()
-	return nil
+	return err
 }
 
 // Reload replaces the script (empty src: reload the original source). The

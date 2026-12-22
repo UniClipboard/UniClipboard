@@ -75,6 +75,7 @@ type Conn struct {
 	nextStream          uint64
 	lastPeer            uint64
 	pending             map[uint64]*pendingCall
+	waitingToClose      bool
 	handlers            map[uint64]*inflight
 	recv                map[uint64]*RecvStream
 	send                map[uint64]*SendStream
@@ -361,6 +362,9 @@ func (c *Conn) onResponse(f Frame) error {
 		return c.drainLocked(len(f.Payload))
 	}
 	delete(c.pending, f.RequestID)
+	if c.waitingToClose && len(c.pending) == 0 {
+		c.broadcastLocked()
+	}
 	if p.timer != nil {
 		p.timer.Stop()
 	}
@@ -437,6 +441,20 @@ func (c *Conn) Call(ctx context.Context, o CallOptions, result any) (uint64, err
 		c.mu.Unlock()
 		return 0, NewError(CodeUnavailable)
 	}
+	if c.opts.Role == RoleEngine && o.Method == MethodClose {
+		// Cancellation writes a frame but returns before the plugin responds.
+		// Keep Close behind those responses, within its own deadline. The
+		// reader and cancellation writes do not need reqMu.
+		for len(c.pending) != 0 {
+			c.waitingToClose = true
+			err := c.waitLocked(ctx)
+			c.waitingToClose = false
+			if err != nil {
+				c.mu.Unlock()
+				return 0, toError(err)
+			}
+		}
+	}
 	if len(c.pending) >= c.lim.MaxRequests {
 		c.mu.Unlock()
 		return 0, NewError(CodeExhausted)
@@ -485,6 +503,9 @@ func (c *Conn) Call(ctx context.Context, o CallOptions, result any) (uint64, err
 	payload, err := Encode(Request{Method: o.Method, TimeoutMs: U64(ms), Parent: U64(o.Parent), Params: rawParams})
 	if err != nil || len(payload) > c.lim.ControlBytes {
 		return fail(NewError(CodeLimitExceeded))
+	}
+	if err := ctx.Err(); err != nil {
+		return fail(toError(err))
 	}
 	if err := c.write(Frame{Type: TypeRequest, RequestID: id, Payload: payload}); err != nil {
 		return fail(NewError(CodeUnavailable))

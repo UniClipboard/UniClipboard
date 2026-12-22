@@ -64,7 +64,7 @@ How version selection and caching work:
 
 - **Compatible version matching**: The service picks the highest compatible release for your OS and shows current vs. minimum host version requirements on the detail page. If no update qualifies, your installed version stays intact; if a component is too old, update it and restart Desktop. The legacy `registry.json` catalog is also supported.
 - **Mirror fallback & download source**: If the official mirror is unreachable, unic automatically falls back to GitHub. Open **Plugins → Advanced Settings → Download source** to switch to direct GitHub or a custom mirror.
-- **Local cache & offline fallback**: Validated catalogs are cached at `plugins/marketplace-cache.json` under [`$UNIC_HOME`](../reference/environment) for 15 minutes (manual refresh bypasses the TTL). When offline or invalid, unic falls back to the cached catalog first, then to the built-in official catalog, with a notice in Desktop.
+- **Local cache & background refresh**: Validated catalogs are cached at `plugins/marketplace-cache.json` under [`$UNIC_HOME`](../reference/environment) (15-minute default freshness window). Each time you open the desktop Plugin Marketplace, it shows the local cache right away and silently refreshes the latest catalog in the background; if no cache exists yet, it displays a loading skeleton. When a manual **Check for updates** or initial load fails, unic falls back to the cached catalog first, then to the built-in official catalog, with a notice in Desktop.
 - **Environment override**: Set [`UNIC_PLUGIN_REGISTRY_URL`](../reference/environment) to override the catalog URL, or set it to empty, `off`, or `none` to stay offline and use only the built-in catalog. Remote URLs must use HTTPS (HTTP is allowed only for local loopback tests).
 
 Marketplace entries are recommendations only and **never** bypass installer verification.
@@ -82,6 +82,8 @@ Both the marketplace and the CLI use the same installer. It downloads from the o
 Some plugins take effect **immediately** when toggled or updated on desktop without restarting `unicd` (such as Action plugins, history enrichers, and external-channel backends); if required settings are missing, saving valid settings starts the plugin automatically. Check the plugin detail page to see whether a restart is required.
 
 Installing, uninstalling, or rolling back never deletes your clipboard history or plugin settings.
+
+When Desktop hands a running `unicd` service over to standalone mode, the service stops each instance whose running version requires Desktop. It keeps the enabled setting, plugin data, and channel authorizations. Other plugins continue to run. To restore the stopped instances, have a compatible Desktop version start and own a new service. Reopening Desktop can reuse the standalone service.
 
 ## CLI Operations
 
@@ -105,7 +107,7 @@ unic plugin settings show <id>               # Show settings schema and current 
 unic plugin settings save <id> values.json   # Save settings; file format is {"values":{...}}
 ```
 
-`unic plugin list` distinguishes between the version on disk and the version currently running, and indicates whether a restart is required.
+When `unicd` is running, `unic plugin list` shows the version on disk (`VERSION`), the running version (`RUNNING`), and whether a restart is required (`RESTART`). After handoff, a stopped plugin can still show `CONFIGURED` as `true` and `RUNNING` as `-`. The `INCOMPATIBLE` column reports compatibility issues for the version on disk.
 
 Only public GitHub HTTPS repository URLs (`.git` optional) are accepted. Do not paste `tree/...` or `blob/...` web links; use `--path` for subdirectories.
 
@@ -124,5 +126,6 @@ unic plugin enable unic.wenshushu
 ## What Happens on Errors
 
 - **Crash backoff**: If a plugin crashes, it restarts automatically after 1s, 2s, and 4s (up to 3 times in 60 seconds). Beyond that limit, it is marked unavailable until you restart it manually.
-- **Processor error policy**: Under the default `continue` policy, a failing processor's tags and rules are discarded and the item saves and syncs normally. If a plugin exists to block sensitive content from syncing, set its error policy to `block_sync` (see [Configuration Reference](../reference/configuration)).
+- **Processor error policy**: If a processor fails or times out, the default `continue` policy discards its changes. The item can still be saved and synced. If you rely on a processor to block sensitive content from syncing, set its error policy to `block_sync` (see [Configuration Reference](../reference/configuration)).
+  A processor stopped during Desktop handoff cannot block new items from syncing. **Check that it is running before copying sensitive content.**
 - **Privacy isolation**: Plugins never receive your device addresses or pairing info, and their error text or output is never written to logs.

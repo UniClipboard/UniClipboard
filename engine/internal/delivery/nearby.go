@@ -158,6 +158,9 @@ func (o *nearbyOffer) choices(ctx context.Context, peer string, v BackendView) [
 
 // Both policies must permit the exact same view at admission and execution.
 func (b *PeerBackend) alternative(ctx context.Context, peer string, v BackendView) (BackendView, peerChoice, bool) {
+	if b.process != nil && b.process.Err() != nil {
+		return BackendView{}, peerChoice{}, false
+	}
 	binding, revision, ok := b.TrustedBinding(peer)
 	if !ok || !binding.SyncEnabled {
 		return BackendView{}, peerChoice{}, false
@@ -183,9 +186,13 @@ func (b *PeerBackend) alternative(ctx context.Context, peer string, v BackendVie
 type deviceReporter struct {
 	DispatchReporter
 	target Target
+	source *PeerBackend
 }
 
-func (r deviceReporter) Report(_ Target, update Update) { r.DispatchReporter.Report(r.target, update) }
+func (r deviceReporter) Report(_ Target, update Update) {
+	update.source = r.source
+	r.DispatchReporter.Report(r.target, update)
+}
 
 // Race readiness only. The winner still passes through normal authorization
 // and dispatch. Never send an offer or open a content source in the probe.
@@ -278,7 +285,9 @@ func (d *peerTarget) fallback(ctx context.Context) (Fact, error) {
 		}
 		next.dispatcher, _ = b.pb.(plugin.PeerDispatcher)
 		next.expiredDirect = d.expiredDirect
-		next.h = deviceReporter{d.h, d.key}
+		// Keep the selected instance on the original target's final report.
+		d.h = deviceReporter{d.h, d.key, b}
+		next.h = d.h
 		next.queued, next.log = d.queued, d.log
 		next.clip.TraceParent = d.clip.TraceParent
 		fact, sendErr := next.send(ctx)

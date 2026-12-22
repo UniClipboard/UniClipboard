@@ -93,7 +93,7 @@ func (d *viewState) pluginsToolbarActions(k desktopkit.Kit) {
 	p := &d.pluginSettings
 	ui.DynamicOn(func() bool {
 		d.viewRevision().Get()
-		return l.marketplaceLoading
+		return l.showMarketplaceRefreshBusy()
 	}, func(loading bool) {
 		k.ToolbarQuietButton(d.tr("检查更新"), desktopkit.ToolbarQuietButtonProps{
 			Icon: desktopkit.IconRetry, Busy: loading, Disabled: loading,
@@ -338,7 +338,6 @@ func (d *viewState) pluginBusy() bool {
 }
 
 func (d *viewState) builtinPluginsContent(k desktopkit.Kit) {
-	d.ensureMarketplaceLoaded(false)
 	d.pluginManualInstallDialog(k)
 	d.pluginConfirmDialogs(k)
 	p := &d.pluginSettings
@@ -350,6 +349,8 @@ func (d *viewState) builtinPluginsContent(k desktopkit.Kit) {
 			d.marketplaceWorkspace(k)
 			return
 		}
+		d.leaveMarketplace()
+		d.ensureMarketplaceLoaded(false)
 		d.pluginSettingsContent(k, route[0], route[1])
 	})
 }

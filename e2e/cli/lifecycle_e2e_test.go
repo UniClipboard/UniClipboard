@@ -37,6 +37,7 @@ import (
 var lifecycleScenarios = []string{
 	"C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08", "C09", "C10", "C11", "C12", "C13", "C14", "C15",
 	"C16", "C17", "C18", "C19", "C19b", "C20", "C25", "C27", "C28", "C29", "C30", "C31", "C32", "C33", "C35",
+	"C37", "C38",
 }
 
 // notRun records scenarios that this suite deliberately does not exercise, with the reason.
@@ -299,6 +300,15 @@ func TestServiceLifecycle(t *testing.T) {
 			rec.result(id, "PASS", "")
 		}
 	}
+
+	scenario("C37", func(t *testing.T) {
+		l := newLab(t, rec, root, "c37", "UNIC_DESKTOP_VERSION=2.7.0")
+		l.desktopPluginRelease()
+	})
+
+	scenario("C38", func(t *testing.T) {
+		newLab(t, rec, root, "c38", "UNIC_DESKTOP_VERSION=2.7.0").processIsolation()
+	})
 
 	scenario("C01", func(t *testing.T) {
 		l := newLab(t, rec, root, "c01")

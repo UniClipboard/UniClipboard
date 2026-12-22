@@ -85,12 +85,13 @@ func (s *Service) Info() Instance {
 // WatchOwner releases ownership only for one exact marker followed by EOF.
 // Every other EOF, read error or message retires the service. The inherited
 // anonymous pipe is the authority; no local API can request this transition.
-func (s *Service) WatchOwner(input io.Reader, lockInstallation func() (func(), error)) {
+func (s *Service) WatchOwner(input io.Reader, prepareRelease func() (func(), error)) {
 	raw, err := io.ReadAll(io.LimitReader(input, int64(len(OwnerReleaseMarker)+1)))
-	// CLI installs query Info while holding the installation lock. Acquire it first.
+	// Preparation serializes plugin changes and CLI installs through the mode
+	// switch. Both paths may query Info, so never hold mu during preparation.
 	if err == nil && string(raw) == OwnerReleaseMarker {
 		var unlock func()
-		unlock, err = lockInstallation()
+		unlock, err = prepareRelease()
 		if err == nil {
 			defer unlock()
 		}

@@ -68,7 +68,7 @@ unic history tag @1 --set work
 
 ### 在命令行使用（开发者示例）
 
-命令行可以运行所有已启用的动作，不受桌面端显示位置限制。动作以 `插件ID/动作ID` 标识：
+命令行可运行当前条目可用的动作，不受桌面端显示位置限制。提供动作的插件必须正在运行。请用 `插件ID/动作ID` 指定动作。
 
 ```bash
 unic history action @1                                  # 列出当前条目可用的 Action
@@ -76,7 +76,7 @@ unic history action @1 example.texttools/upper          # 运行开发者示例�
 unic history action @1 example.texttools/upper --apply  # 运行并把结果写入剪贴板
 ```
 
-> `example.texttools` 是仓库内置的文本工具开发者示例插件（提供转大写、转小写、去除首尾空白、纯文本等动作），供本地开发调试使用，不在插件市场中上架。日常使用请先运行 `unic history action @1` 查看你已安装插件的动作 ID。
+> `example.texttools` 是仓库中的开发者示例插件，提供转大写、转小写、去除首尾空白和转为纯文本等动作。插件市场未上架此示例。请先运行 `unic history action @1` 查看当前条目可用的动作 ID。
 
 ### 行为说明
 

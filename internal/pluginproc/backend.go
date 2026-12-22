@@ -30,7 +30,7 @@ func (m backM) PairChannel(ctx context.Context, code string) ([]byte, string, er
 		return nil, "", ErrUnavailable
 	}
 	var out rpc.ChannelPairResult
-	_, err := s.conn.Call(ctx, rpc.CallOptions{Method: rpc.MethodPairChannel, Timeout: m.p.callTimeout(ctx, 90*time.Second),
+	_, err := s.call(ctx, rpc.CallOptions{Method: rpc.MethodPairChannel, Timeout: m.p.callTimeout(ctx, 90*time.Second),
 		Params: rpc.ChannelPair{Code: code}}, &out)
 	return out.RemoteContext, out.ReportedName, err
 }
@@ -122,7 +122,7 @@ func (p *Proxy) submit(ctx context.Context, v plugin.SyncView, h plugin.SyncHost
 	p.bmu.Unlock()
 
 	var res rpc.SubmitResult
-	id, err := s.conn.Call(ctx, rpc.CallOptions{Method: rpc.MethodSubmit, Timeout: p.callTimeout(ctx, p.opts.ProcessTimeout),
+	id, err := s.call(ctx, rpc.CallOptions{Method: rpc.MethodSubmit, Timeout: p.callTimeout(ctx, p.opts.ProcessTimeout),
 		Build: func(id uint64) (any, error) {
 			out := rpc.Submit{SourceApplication: v.SourceApplication.Clone(), TransferID: v.ID, TimestampMs: rpc.U64(v.TimestampMs), Targets: slices.Clone(v.Targets)}
 			for _, sp := range parts {
@@ -166,7 +166,7 @@ func (p *Proxy) leaveChannel(ctx context.Context, channelID string) error {
 	if s == nil {
 		return ErrUnavailable
 	}
-	_, err := s.conn.Call(ctx, rpc.CallOptions{Method: rpc.MethodLeaveChannel, Timeout: p.callTimeout(ctx, p.opts.ProcessTimeout),
+	_, err := s.call(ctx, rpc.CallOptions{Method: rpc.MethodLeaveChannel, Timeout: p.callTimeout(ctx, p.opts.ProcessTimeout),
 		Params: rpc.LeaveChannel{ChannelID: channelID}}, nil)
 	return err
 }

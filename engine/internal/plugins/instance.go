@@ -3,6 +3,7 @@ package plugins
 import (
 	"iter"
 	"slices"
+	"sync/atomic"
 
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -14,12 +15,16 @@ type Instance struct {
 	Plugin   plugin.Plugin
 	Actions  []Action
 	Enricher *Enricher
-	Gate     Gate
+	Gate     *Gate
 }
 
-// Chain is built once, before the first event. Live replacement is restricted
-// to plugins without processors or observers.
+// Chain is assembled before the first event. Detachment publishes a filtered
+// copy so dispatchers can finish walking their original snapshot.
 type Chain struct {
+	current atomic.Pointer[callbacks]
+}
+
+type callbacks struct {
 	processors [2][]*Processor
 	observers  []*observer
 }
@@ -29,7 +34,7 @@ type Processor struct {
 	BlockSync bool
 	Impl      plugin.Processor
 	events    []string
-	gate      Gate
+	gate      *Gate
 }
 
 // Activate binds validated capabilities only after a successful Start.
@@ -50,17 +55,21 @@ func (c *Chain) Activate(impl plugin.Plugin, spec plugin.Spec, events []string, 
 	}
 	if processes || observes {
 		events = slices.Clone(events)
+		if c.current.Load() == nil {
+			c.current.Store(&callbacks{})
+		}
 	}
+	live := c.current.Load()
 	if processes {
 		p := &Processor{ID: spec.ID, Stage: plugin.EffectiveProcessorStage(spec.ProcessorStage), BlockSync: blockSync, Impl: proc, events: events, gate: in.Gate}
 		stage := 1
 		if p.Stage == plugin.ProcessorStageGuard {
 			stage = 0
 		}
-		c.processors[stage] = append(c.processors[stage], p)
+		live.processors[stage] = append(live.processors[stage], p)
 	}
 	if observes {
-		c.observers = append(c.observers, newObserver(events, obs, in.Gate))
+		live.observers = append(live.observers, newObserver(events, obs, in.Gate))
 	}
 	return in
 }
@@ -68,7 +77,11 @@ func (c *Chain) Activate(impl plugin.Plugin, spec plugin.Spec, events []string, 
 // Processors preserves activation order inside each stage.
 func (c *Chain) Processors(event string) iter.Seq[*Processor] {
 	return func(yield func(*Processor) bool) {
-		for _, stage := range c.processors {
+		live := c.current.Load()
+		if live == nil {
+			return
+		}
+		for _, stage := range live.processors {
 			for _, p := range stage {
 				if (len(p.events) == 0 || slices.Contains(p.events, event)) && !yield(p) {
 					return

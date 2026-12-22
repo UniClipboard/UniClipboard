@@ -42,7 +42,10 @@
       "sourceAppId": "notion.id",
       "sourceAppIcon": "notion",
       "kind": "text",
-      "tags": ["工作", "发布"],
+      "tags": [
+        "工作",
+        "发布"
+      ],
       "pinned": true
     },
     {
@@ -58,7 +61,9 @@
       "sourceAppId": "com.microsoft.VSCode",
       "sourceAppIcon": "vscode",
       "kind": "code",
-      "tags": ["开发"],
+      "tags": [
+        "开发"
+      ],
       "pinned": true
     },
     {
@@ -74,7 +79,10 @@
       "sourceAppId": "com.google.Chrome",
       "sourceAppIcon": "chrome",
       "kind": "text",
-      "tags": ["工作", "link"],
+      "tags": [
+        "工作",
+        "link"
+      ],
       "pinned": false
     },
     {
@@ -90,7 +98,9 @@
       "sourceAppId": "com.figma.Desktop",
       "sourceAppIcon": "figma",
       "kind": "image",
-      "tags": ["设计"],
+      "tags": [
+        "设计"
+      ],
       "pinned": false
     },
     {
@@ -106,7 +116,10 @@
       "sourceAppId": "com.apple.finder",
       "sourceAppIcon": "finder",
       "kind": "file",
-      "tags": ["设计", "工作"],
+      "tags": [
+        "设计",
+        "工作"
+      ],
       "pinned": false
     },
     {
@@ -122,7 +135,9 @@
       "sourceAppId": "com.tinyspeck.slackmacgap",
       "sourceAppIcon": "slack",
       "kind": "text",
-      "tags": ["工作"],
+      "tags": [
+        "工作"
+      ],
       "pinned": false
     },
     {
@@ -138,7 +153,9 @@
       "sourceAppId": "com.microsoft.VSCode",
       "sourceAppIcon": "vscode",
       "kind": "code",
-      "tags": ["开发"],
+      "tags": [
+        "开发"
+      ],
       "pinned": false
     },
     {
@@ -154,7 +171,10 @@
       "sourceAppId": "com.tencent.xinWeChat",
       "sourceAppIcon": "wechat",
       "kind": "text",
-      "tags": ["设计", "工作"],
+      "tags": [
+        "设计",
+        "工作"
+      ],
       "pinned": false
     }
   ],
@@ -163,49 +183,87 @@
       "title": "剪贴板历史搜索防抖阈值调整说明",
       "text": "将本地模糊匹配防抖保持在 16ms 内，避免快速键入中文拼音时候选列表闪烁。",
       "source": "local",
-      "app": ["Notion", "notion.id", "notion"],
+      "app": [
+        "Notion",
+        "notion.id",
+        "notion"
+      ],
       "kind": "text",
-      "tags": ["工作"]
+      "tags": [
+        "工作"
+      ]
     },
     {
       "title": "Docker Compose 本地联调配置",
       "text": "services:\n  relay:\n    image: ghcr.io/uniclipboard/relay:dev\n    ports:\n      - \"8443:8443\"",
       "source": "linux",
-      "app": ["VS Code", "com.microsoft.VSCode", "vscode"],
+      "app": [
+        "VS Code",
+        "com.microsoft.VSCode",
+        "vscode"
+      ],
       "kind": "code",
-      "tags": ["开发"]
+      "tags": [
+        "开发"
+      ]
     },
     {
       "title": "组件圆角与阴影层级对照图.png",
       "text": "组件圆角与阴影层级对照图.png",
       "source": "local",
-      "app": ["Figma", "com.figma.Desktop", "figma"],
+      "app": [
+        "Figma",
+        "com.figma.Desktop",
+        "figma"
+      ],
       "kind": "image",
-      "tags": ["设计"]
+      "tags": [
+        "设计"
+      ]
     },
     {
       "title": "多端设备配对文案校对表.csv",
       "text": "多端设备配对文案校对表.csv\n多语言术语表-zh-en.xlsx",
       "source": "windows",
-      "app": ["访达", "com.apple.finder", "finder"],
+      "app": [
+        "访达",
+        "com.apple.finder",
+        "finder"
+      ],
       "kind": "file",
-      "tags": ["发布", "工作"]
+      "tags": [
+        "发布",
+        "工作"
+      ]
     },
     {
       "title": "Tailcat 直连与 DERP 回退指标说明",
       "text": "局域网内优先直连（延迟 < 5ms）；跨网段自动切换中转节点并保留端到端加密。",
       "source": "windows",
-      "app": ["Slack", "com.tinyspeck.slackmacgap", "slack"],
+      "app": [
+        "Slack",
+        "com.tinyspeck.slackmacgap",
+        "slack"
+      ],
       "kind": "text",
-      "tags": ["开发"]
+      "tags": [
+        "开发"
+      ]
     },
     {
       "title": "图标规范与无障碍标签审查链接",
       "text": "https://docs.uniclipboard.dev/design/accessibility-labels",
       "source": "local",
-      "app": ["Google Chrome", "com.google.Chrome", "chrome"],
+      "app": [
+        "Google Chrome",
+        "com.google.Chrome",
+        "chrome"
+      ],
       "kind": "text",
-      "tags": ["设计", "link"]
+      "tags": [
+        "设计",
+        "link"
+      ]
     }
   ],
   "quickEntries": [
@@ -219,7 +277,10 @@
       "SourceAppName": "Notion",
       "SourceAppID": "notion.id",
       "SourceAppIcon": "notion",
-      "Tags": ["工作", "发布"],
+      "Tags": [
+        "工作",
+        "发布"
+      ],
       "Favorite": true
     },
     {
@@ -232,7 +293,10 @@
       "SourceAppName": "VS Code",
       "SourceAppID": "com.microsoft.VSCode",
       "SourceAppIcon": "vscode",
-      "Tags": ["代码", "开发"],
+      "Tags": [
+        "代码",
+        "开发"
+      ],
       "Favorite": true
     },
     {
@@ -245,7 +309,10 @@
       "SourceAppName": "Google Chrome",
       "SourceAppID": "com.google.Chrome",
       "SourceAppIcon": "chrome",
-      "Tags": ["链接", "工作"]
+      "Tags": [
+        "链接",
+        "工作"
+      ]
     },
     {
       "ID": "figma-shot",
@@ -257,7 +324,9 @@
       "SourceAppName": "Figma",
       "SourceAppID": "com.figma.Desktop",
       "SourceAppIcon": "figma",
-      "Tags": ["设计"]
+      "Tags": [
+        "设计"
+      ]
     },
     {
       "ID": "release-bundle",
@@ -269,7 +338,10 @@
       "SourceAppName": "访达",
       "SourceAppID": "com.apple.finder",
       "SourceAppIcon": "finder",
-      "Tags": ["设计", "工作"]
+      "Tags": [
+        "设计",
+        "工作"
+      ]
     },
     {
       "ID": "meeting-sync",
@@ -281,7 +353,9 @@
       "SourceAppName": "Slack",
       "SourceAppID": "com.tinyspeck.slackmacgap",
       "SourceAppIcon": "slack",
-      "Tags": ["工作"]
+      "Tags": [
+        "工作"
+      ]
     },
     {
       "ID": "sql-query",
@@ -293,7 +367,9 @@
       "SourceAppName": "VS Code",
       "SourceAppID": "com.microsoft.VSCode",
       "SourceAppIcon": "vscode",
-      "Tags": ["开发"]
+      "Tags": [
+        "开发"
+      ]
     },
     {
       "ID": "lost-archive",
@@ -302,9 +378,121 @@
       "Kind": "文件",
       "Source": "工作电脑",
       "Age": "3天前",
-      "Tags": ["设计"],
+      "Tags": [
+        "设计"
+      ],
       "Lost": true
     }
   ],
-  "edgeCases": []
+  "edgeCases": [
+    {
+      "id": "pr-3083",
+      "prNumber": 3083,
+      "prTitle": "feat(desktop): share Smart Preview cards and tags in Quick Panel",
+      "reason": "基线 quickEntries 未带标签与智能类型样本，无法复现新增的卫星标签胶囊、智能徽标与 favicon；补充最小合成条目以覆盖这些边界",
+      "quickEntries": [
+        {
+          "ID": "pr3083-sprint-review",
+          "Title": "Q4 桌面端发布检查清单",
+          "Text": "1. 历史列表虚拟滚动性能\n2. 快捷面板智能预览\n3. 深色模式对比度复核",
+          "Kind": "文本",
+          "Source": "Notion",
+          "Age": "12 分钟前",
+          "Tags": [
+            "工作",
+            "发布"
+          ],
+          "Favorite": true
+        },
+        {
+          "ID": "qp-json-cfg",
+          "Title": "sync.channel 配置片段",
+          "Text": "{\"channel\":\"relay\",\"timeout_ms\":1500,\"retry\":2}",
+          "Kind": "代码",
+          "Source": "VS Code",
+          "Age": "5 分钟前",
+          "Tags": [
+            "开发"
+          ]
+        },
+        {
+          "ID": "pr3083-repo-link",
+          "Title": "github.com/UniClipboard/UniClipboard",
+          "Text": "https://github.com/UniClipboard/UniClipboard",
+          "Kind": "链接",
+          "Source": "Safari",
+          "Age": "1 小时前",
+          "Tags": [
+            "工作",
+            "link"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pr-3088",
+      "prNumber": 3088,
+      "prTitle": "feat(shared): report peer sync compatibility",
+      "reason": "基线设备数据不带 syncCompatibility 字段，无法复现侧边栏第三行文案与详情页兼容性标签（含上次确认版本时间）的排布效果",
+      "devices": [
+        {
+          "id": "peer-win-stale",
+          "name": "工作室 Windows 台机",
+          "userName": "",
+          "reportedName": "工作室 Windows 台机",
+          "kind": "computer",
+          "os": "windows",
+          "fingerprint": "FP-1A2B-3C4D",
+          "online": true,
+          "bindings": []
+        },
+        {
+          "id": "peer-linux-old",
+          "name": "家用 Linux 小主机",
+          "userName": "",
+          "reportedName": "家用 Linux 小主机",
+          "kind": "computer",
+          "os": "linux",
+          "fingerprint": "FP-2A2B-3C4D",
+          "online": false,
+          "bindings": []
+        },
+        {
+          "id": "peer-phone-unknown",
+          "name": "Pixel 8 · 移动端",
+          "userName": "",
+          "reportedName": "Pixel 8 · 移动端",
+          "kind": "phone",
+          "os": "android",
+          "fingerprint": "FP-3A2B-3C4D",
+          "online": true,
+          "bindings": []
+        }
+      ]
+    },
+    {
+      "id": "pr-3115",
+      "prNumber": 3115,
+      "prTitle": "feat(desktop): reveal files from history context menus",
+      "reason": "基线仅有一个多文件「设计交付包」条目，reveal 语义含糊；补充一条来自其他设备的单个接收文件条目，用于在单选状态下清晰展示「在文件夹中显示」菜单项与文本条目的菜单差异。",
+      "entries": [
+        {
+          "id": "recv-report",
+          "title": "季度报告最终版.pdf",
+          "text": "季度报告最终版.pdf",
+          "source": "windows",
+          "date": "今天 09:50",
+          "size": "1.8 MB",
+          "sourceAppName": "文件接收",
+          "sourceAppId": "notion.id",
+          "sourceAppIcon": "notion",
+          "kind": "file",
+          "tags": [
+            "工作"
+          ],
+          "pinned": false
+        }
+      ]
+    }
+  ]
 }

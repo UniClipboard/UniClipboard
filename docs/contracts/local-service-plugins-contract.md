@@ -19,7 +19,7 @@ See the [plugin icon syntax and limits](plugin-contract.md#display-icon).
 
 | Method and path | Request | Result |
 |---|---|---|
-| `GET /v1/plugins/marketplace` | Optional `refresh=1` or `refresh=true` | `{version,source,updated_at?,warning?,service_version?,desktop_version?,plugins}` |
+| `GET /v1/plugins/marketplace` | Optional `refresh=1`/`true` or `cache_only=1`/`true` | `{version,source,updated_at?,warning?,service_version?,desktop_version?,plugins}` |
 | `POST /v1/plugins/install` | `{repository,ref?,path?,build?,replace?,enable?,selection?}` | Installed `PluginInfo` |
 | `POST /v1/plugins/{id}/start` | None | Enabled or configuration-pending `PluginInfo` |
 | `DELETE /v1/plugins/{id}` | None | `{ok:true}` |
@@ -31,6 +31,13 @@ a desktop-owned generation. Standalone and CLI-temporary services have no
 Desktop owner. Releasing ownership clears the Desktop version. A file-based
 CLI operation reads the service socket when the manifest requires a host.
 It cannot substitute the CLI version or infer a missing Desktop version.
+
+When the service enters `standalone`, it preserves `configured_enabled`
+and clears `running_version` for each instance whose running pin requires
+Desktop, including aliases. The service computes `incompatible` from the
+selected pin. The two pins can differ while an update awaits restart.
+The [plugin lifecycle](plugin-contract.md#2-生命周期与失败) defines cancellation
+and recovery. No additional owner message or plugin setting is required.
 
 Marketplace entries and installed records may carry `min_service_version`,
 `min_desktop_version` and an `incompatible` reason. When a newer release
@@ -74,8 +81,12 @@ configuration remain intact.
 `configured_enabled`, `running_version` and `restart_required` fields remain
 the source of activation state.
 
-Marketplace `source` is `remote`, `cache` or `bundled`. A network or registry
-validation failure returns a usable fallback catalog with an optional warning.
+Marketplace `source` is `remote`, `cache` or `bundled`. Passing `cache_only=1`
+(without `refresh=1`) reads the validated disk cache without network I/O
+regardless of cache age, returning `version: 0` with `source: "cache"` on a
+cache miss (or `source: "bundled"` when offline mode is configured). A network
+or registry validation failure returns a usable fallback catalog with an
+optional warning.
 Each catalog entry includes `id`, `name`, `author`, `category`, `version`,
 `summary` and `repository`. Optional fields are `official`, `description`,
 `highlights`, `how_to`, `privacy`, `zero_config`, `ref`, `path`,

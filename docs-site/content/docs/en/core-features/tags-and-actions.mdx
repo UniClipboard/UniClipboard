@@ -68,7 +68,7 @@ When a new item matches an enabled [Action Cue](./action-cue) rule, Desktop floa
 
 ### Using in CLI (developer example)
 
-The CLI can run any enabled Action regardless of desktop display placement. Actions are identified as `<plugin-id>/<action-id>`:
+The CLI can run Actions available for the selected item, regardless of their placement in Desktop. The plugin must be running. Use `<plugin-id>/<action-id>` to specify an Action.
 
 ```bash
 unic history action @1                                  # List Actions available for this item
@@ -76,7 +76,7 @@ unic history action @1 example.texttools/upper          # Run the developer samp
 unic history action @1 example.texttools/upper --apply  # Run and write the result to the clipboard
 ```
 
-> `example.texttools` is a built-in developer sample plugin from the repository (providing uppercase, lowercase, trim whitespace, and plain-text transforms) for local development and testing; it is not listed in the Plugin Marketplace. For everyday use, run `unic history action @1` first to see the Action IDs from your installed plugins.
+> The repository includes `example.texttools` as a developer sample for uppercase, lowercase, trimming whitespace, and plain-text conversion. The Plugin Marketplace does not list this sample. Run `unic history action @1` to see the Action IDs available for the selected item.
 
 ### Behavior
 

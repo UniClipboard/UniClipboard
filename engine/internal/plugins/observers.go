@@ -21,13 +21,13 @@ const (
 type observer struct {
 	events []string
 	impl   plugin.Observer
-	gate   Gate
+	gate   *Gate
 	queue  chan plugin.Event
 	stop   chan struct{}
 	done   chan struct{}
 }
 
-func newObserver(events []string, impl plugin.Observer, gate Gate) *observer {
+func newObserver(events []string, impl plugin.Observer, gate *Gate) *observer {
 	o := &observer{events: events, impl: impl, gate: gate,
 		queue: make(chan plugin.Event, ObserverQueue), stop: make(chan struct{}), done: make(chan struct{})}
 	go o.run()
@@ -81,11 +81,12 @@ func (o *observer) close() {
 // Notify queues one event per ID for every subscribed observer.
 // It never blocks and takes no engine lock.
 func (c *Chain) Notify(kind string, ids ...string) {
-	if len(c.observers) == 0 {
+	live := c.current.Load()
+	if live == nil || len(live.observers) == 0 {
 		return
 	}
 	at := time.Now().UnixMilli()
-	for _, o := range c.observers {
+	for _, o := range live.observers {
 		if len(o.events) != 0 && !slices.Contains(o.events, kind) {
 			continue
 		}
@@ -99,8 +100,11 @@ func (c *Chain) Notify(kind string, ids ...string) {
 }
 
 func (c *Chain) Drain() {
-	for _, o := range c.observers {
+	live := c.current.Swap(nil)
+	if live == nil {
+		return
+	}
+	for _, o := range live.observers {
 		o.close()
 	}
-	*c = Chain{}
 }

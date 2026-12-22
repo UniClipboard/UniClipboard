@@ -99,6 +99,27 @@ The service checks required Schema values before handing an external plugin to
 Engine. An incomplete instance stays inactive and editable while the service
 starts. See the [settings contract](plugin-settings-contract.md#4-runtime-configuration).
 
+When Desktop releases ownership, the service retires all running instances
+whose effective pin requires Desktop. This includes aliases and distribution
+requirements. The service serializes the transition with activation, replacement,
+rollback and Lua reload. A release during startup waits for the running set.
+
+Before publishing standalone mode, stop admitting calls to the selected
+instances, including queued observer events, actions, management operations,
+enrichment, sends, retries and automatic restarts. Cancel in-flight work and
+discard late processor patches, action results, enrichments and successful
+delivery reports. If an item already selected a processor, cancellation
+applies the configured error policy to that item. New items skip the retired
+processor and its error policy.
+Close each detached runtime once. Report incomplete cleanup on timeout and
+keep the detached instances unavailable. External effects that already took
+place cannot be undone.
+
+This transition preserves configured enablement, installation records, plugin
+data and channel authorizations. For instances that support live Stop, an
+explicit user Stop still disables the instance.
+An enabled instance can run again at a compatible Desktop-owned start.
+
 同一实例的 Process/OnEvent 串行，不同内容也遵守；Sync Send 允许跨目标并发。RPC 读写不能被回调阻塞，Engine 不持业务锁调用插件。处理超时默认 200ms，Go 先发取消，再给 1 秒宽限，仍不响应则终止子进程并回收；Lua 终止该次调用并丢弃失败状态，等待显式重载；后续调用仍遵循错误策略。SDK 恢复 Go 回调 panic，返回稳定错误码。迟到响应不得提交。
 
 Stop 先取消新工作与在途请求，再 Close；默认 5 秒退出窗口，超时结束插件进程树并 wait，释放流、预留配额和句柄。Close 幂等，可清理部分初始化实例，使用独立清理 context。未完成回收不能报告资源已释放。父进程管道 EOF 时 SDK 取消后台任务并退出，避免孤儿进程继续持有网络连接。
@@ -401,10 +422,14 @@ identity regardless of whether a mirror served the bytes.
 The service limits remote catalogs to 512 KiB and 256 entries. It validates
 unique plugin IDs in v1, unique ID and version pairs in v2, GitHub repositories, local subpaths, metadata bounds and
 categories (`share`, `text`, `organize`, `sync`). A validated catalog is cached
-at `$UNIC_HOME/plugins/marketplace-cache.json` for 15 minutes. Explicit refresh
-bypasses the cache age. Fetch or validation failure uses a valid cache,
-including an expired cache, then the bundled official catalog. The response
-identifies its source and provides a warning when fallback follows failure.
+at `$UNIC_HOME/plugins/marketplace-cache.json` (default freshness TTL 15 minutes).
+Cache-only reads (`cache_only=1`) return any valid persisted cache immediately
+without network I/O regardless of age so clients can render cached entries first
+and revalidate silently in the background. Explicit refresh (`refresh=1`)
+bypasses the cache age and replaces the persisted cache on success. Fetch or
+validation failure uses a valid cache, including an expired cache, then the
+bundled official catalog. The response identifies its source and provides a
+warning when fallback follows failure.
 
 Catalog entries may provide an optional `i18n` map with up to 16 language tags.
 Each language may override `name`, `author`, `summary`, `description`,

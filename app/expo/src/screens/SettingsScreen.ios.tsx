@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Host, NavigationDestination, NavigationStack, ZStack } from '@expo/ui/swift-ui';
 import { frame, tint } from '@expo/ui/swift-ui/modifiers';
+import { useTranslation } from 'react-i18next';
 
 import { IosPageChromeProvider, type IosPageChrome } from '@/components/ui';
+import { IosTabHeader } from '@/components/ui/IosTabHeader.ios';
 import { unicEngineNative } from '@/engine/nativeModule';
 import type { SettingsSubSection } from '@/navigation/AppNavigator.types';
 import { useHideTabBarOnSubPage } from '@/navigation/ios/useHideTabBarOnSubPage';
@@ -51,6 +53,7 @@ const IOS_SETTINGS_PAGES = new Set<string>([
  * 剪贴板授权图文引导、分享收藏引导与文本编辑 sheet 均作为导航栈兄弟节点由本稳定宿主持有。
  */
 export function SettingsScreen({ initialSection }: { initialSection?: SettingsSubSection } = {}) {
+  const { t } = useTranslation('home');
   const [previousSection, setPreviousSection] = useState(initialSection);
   const [path, setPath] = useState<string[]>(() =>
     initialSection && IOS_SETTINGS_PAGES.has(initialSection) ? [initialSection] : [],
@@ -82,64 +85,67 @@ export function SettingsScreen({ initialSection }: { initialSection?: SettingsSu
   }, []);
 
   return (
-    <Host style={styles.host}>
-      <ZStack modifiers={[fillModifier, ...(iosAccentColor ? [tint(iosAccentColor)] : [])]}>
-        <IosPageChromeProvider value={NAVIGATION_CHROME}>
-          <NavigationStack path={path} onPathChange={setPath}>
-            <SettingsRootPage onNavigate={openSubPage} />
-            <NavigationDestination value="account">
-              <AccountPage onClose={popSubPage} />
-            </NavigationDestination>
-            <NavigationDestination value="sync">
-              <SyncPage onEdit={setFieldEdit} />
-            </NavigationDestination>
-            <NavigationDestination value="history">
-              <HistoryPage onEdit={setFieldEdit} />
-            </NavigationDestination>
-            <NavigationDestination value="storage">
-              <StoragePage />
-            </NavigationDestination>
-            <NavigationDestination value="network">
-              <NetworkPage onEdit={setFieldEdit} onOpenAccount={() => openSubPage('account')} />
-            </NavigationDestination>
-            <NavigationDestination value="clipboard">
-              <ClipboardAccessPage onOpenSettingsGuide={() => setClipboardGuideVisible(true)} />
-            </NavigationDestination>
-            <NavigationDestination value="keyboard">
-              <KeyboardPage />
-            </NavigationDestination>
-            <NavigationDestination value="share">
-              <SharePage onOpenFavoritesGuide={() => setShareGuideVisible(true)} />
-            </NavigationDestination>
-            <NavigationDestination value="shortcuts">
-              <ShortcutsPage />
-            </NavigationDestination>
-            <NavigationDestination value="diagnostics">
-              <DiagnosticsPage />
-            </NavigationDestination>
-            <NavigationDestination value="privacy">
-              <PrivacyPage />
-            </NavigationDestination>
-            <NavigationDestination value="about">
-              <AboutPage />
-            </NavigationDestination>
-            <NavigationDestination value="developer">
-              <DeveloperPage />
-            </NavigationDestination>
-          </NavigationStack>
-        </IosPageChromeProvider>
+    <View style={styles.host}>
+      <Host style={styles.host}>
+        <ZStack modifiers={[fillModifier, ...(iosAccentColor ? [tint(iosAccentColor)] : [])]}>
+          <IosPageChromeProvider value={NAVIGATION_CHROME}>
+            <NavigationStack path={path} onPathChange={setPath}>
+              <SettingsRootPage onNavigate={openSubPage} />
+              <NavigationDestination value="account">
+                <AccountPage onClose={popSubPage} />
+              </NavigationDestination>
+              <NavigationDestination value="sync">
+                <SyncPage onEdit={setFieldEdit} />
+              </NavigationDestination>
+              <NavigationDestination value="history">
+                <HistoryPage onEdit={setFieldEdit} />
+              </NavigationDestination>
+              <NavigationDestination value="storage">
+                <StoragePage />
+              </NavigationDestination>
+              <NavigationDestination value="network">
+                <NetworkPage onEdit={setFieldEdit} onOpenAccount={() => openSubPage('account')} />
+              </NavigationDestination>
+              <NavigationDestination value="clipboard">
+                <ClipboardAccessPage onOpenSettingsGuide={() => setClipboardGuideVisible(true)} />
+              </NavigationDestination>
+              <NavigationDestination value="keyboard">
+                <KeyboardPage />
+              </NavigationDestination>
+              <NavigationDestination value="share">
+                <SharePage onOpenFavoritesGuide={() => setShareGuideVisible(true)} />
+              </NavigationDestination>
+              <NavigationDestination value="shortcuts">
+                <ShortcutsPage />
+              </NavigationDestination>
+              <NavigationDestination value="diagnostics">
+                <DiagnosticsPage />
+              </NavigationDestination>
+              <NavigationDestination value="privacy">
+                <PrivacyPage />
+              </NavigationDestination>
+              <NavigationDestination value="about">
+                <AboutPage />
+              </NavigationDestination>
+              <NavigationDestination value="developer">
+                <DeveloperPage />
+              </NavigationDestination>
+            </NavigationStack>
+          </IosPageChromeProvider>
 
-        <ClipboardSettingsGuideSheet
-          visible={clipboardGuideVisible}
-          onClose={() => setClipboardGuideVisible(false)}
-        />
-        <ShareFavoritesGuideSheet
-          visible={shareGuideVisible}
-          onClose={() => setShareGuideVisible(false)}
-        />
-        <SettingFieldSheet edit={fieldEdit} onClose={() => setFieldEdit(null)} />
-      </ZStack>
-    </Host>
+          <ClipboardSettingsGuideSheet
+            visible={clipboardGuideVisible}
+            onClose={() => setClipboardGuideVisible(false)}
+          />
+          <ShareFavoritesGuideSheet
+            visible={shareGuideVisible}
+            onClose={() => setShareGuideVisible(false)}
+          />
+          <SettingFieldSheet edit={fieldEdit} onClose={() => setFieldEdit(null)} />
+        </ZStack>
+      </Host>
+      {path.length === 0 ? <IosTabHeader overlay title={t('nav.settings')} /> : null}
+    </View>
   );
 }
 

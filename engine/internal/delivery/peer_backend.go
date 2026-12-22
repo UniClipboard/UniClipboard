@@ -57,6 +57,7 @@ type PeerBackend struct {
 	implementation string
 	id             api.PluginID
 	pb             plugin.PeerBackend
+	process        context.Context // External process lifetime, including restart backoff.
 	bindingID      string
 
 	sessionEvidence           func(string, string) (string, string)
@@ -447,6 +448,9 @@ func (s *Service) ConnectPeerPlugin(id api.PluginID, implID string, builtin bool
 		originalImages: builtin && id == api.BackendTailcat,
 		Authority:      s.authority(id),
 		scheduler:      NewScheduler[relaySharedBatch](s.rt.AdmitWorkers, &s.rt.Workers),
+	}
+	if child, ok := raw.(interface{ ProcessLifetime() context.Context }); ok {
+		pp.process = child.ProcessLifetime()
 	}
 	if p, ok := peerAware.(interface {
 		SendSessionEvidence(string, string) (string, string)

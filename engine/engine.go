@@ -37,6 +37,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/identity"
+	"github.com/uniclipboard/unic/internal/pluginlifetime"
 	"github.com/uniclipboard/unic/internal/startuptrace"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/syncdiag"
@@ -188,6 +189,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		endCleanup(nil)
 	}
 	e.ctrl.Logf(slog.LevelInfo, "engine created")
+	pluginlifetime.Bind(ctx, e.plugs.Retire)
 	return e, nil
 }
 

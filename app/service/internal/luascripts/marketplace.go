@@ -127,6 +127,28 @@ func marketplaceCachePath(root string) string {
 	return filepath.Join(filepath.Dir(root), marketplaceCacheFile)
 }
 
+// CachedMarketplace reads the validated persistent disk cache without making
+// any network requests, regardless of cache age. In offline mode it returns
+// the bundled official catalog. When no valid cache exists on disk it returns
+// ok=false so callers can show a loading state and fetch remotely.
+func CachedMarketplace(root, mirrorURL string) (api.PluginMarketplace, bool) {
+	if _, offline := marketplaceRegistryURLs(mirrorURL); offline {
+		return BundledMarketplace(), true
+	}
+	cachePath := marketplaceCachePath(root)
+	if cachePath == "" {
+		return api.PluginMarketplace{Source: "cache"}, false
+	}
+	rec, err := readMarketplaceCache(cachePath)
+	if err != nil {
+		return api.PluginMarketplace{Source: "cache"}, false
+	}
+	out := rec.Catalog
+	out.Source = "cache"
+	out.Warning = ""
+	return out, true
+}
+
 // FetchMarketplace loads the online plugin registry with disk cache and bundled
 // fallback. Network or validation failures never fail the UI; they fall back to
 // cache or bundled official plugins and attach a human-readable warning.
@@ -425,7 +447,7 @@ func writeMarketplaceCache(path string, rec marketplaceCacheRecord) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
-	raw, err := json.MarshalIndent(rec, "", "  ")
+	raw, err := json.Marshal(rec)
 	if err != nil || len(raw) > marketplaceMaxBytes+4096 {
 		return errors.New("marketplace cache too large")
 	}

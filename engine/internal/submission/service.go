@@ -413,6 +413,10 @@ func (s *Service) publishSubmission(ctx context.Context, req SubmitRequest, entr
 	if failure == nil {
 		failure = s.checkSubmissionLocked(ctx)
 	}
+	// A detached actor may have returned while its result was being imported.
+	if failure == nil && req.action != nil && req.action.act.plugin.Gate.Retired() {
+		failure = fault.New(api.CodeUnavailable, "the action's plugin is no longer running")
+	}
 	if failure == nil && p.history != nil {
 		evictions, failure = s.maint.CommitLocked(ctx, p.content.ProcessedContent, p.history, nil, false)
 	}

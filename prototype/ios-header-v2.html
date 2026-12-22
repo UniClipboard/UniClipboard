@@ -1,0 +1,1116 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>unic · iOS Header 设计探索 v2（6 套克制高质方向）</title>
+<!--
+  Round 2 iOS Header Design Gallery — 6 fundamentally distinct, clutter-free iOS header paradigms
+  crafted for UniClipboard (app/expo). Zero extra status/filter clutter; focuses purely on
+  typography, proportion, spatial hierarchy, material craft, and thumb ergonomics.
+  Self-contained HTML prototype, zero external dependencies.
+-->
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+    /* Gallery Chrome (Light) */
+    --stage-bg: #eef0f4;
+    --bar-bg: rgba(255, 255, 255, 0.84);
+    --bar-border: rgba(15, 23, 42, 0.08);
+    --text: #111318;
+    --muted: #5f6775;
+    --faint: #8e96a4;
+    --surface: #e6e9f0;
+    --card-bg: #ffffff;
+    --card-shadow: 0 20px 52px -20px rgba(15, 23, 42, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+    --bezel: #1a1b1f;
+    --bezel-edge: rgba(0, 0, 0, 0.16);
+
+    /* iOS Light Semantic Palette */
+    --ios-bg: #f2f2f7;
+    --ios-bg-rgb: 242, 242, 247;
+    --ios-card: #ffffff;
+    --ios-card-border: rgba(0, 0, 0, 0.045);
+    --ios-card-shadow: 0 1px 4px rgba(0, 0, 0, 0.04), 0 0.5px 1px rgba(0, 0, 0, 0.03);
+    --ios-label: #000000;
+    --ios-secondary: rgba(60, 60, 67, 0.58);
+    --ios-tertiary: rgba(60, 60, 67, 0.34);
+    --ios-sep: rgba(60, 60, 67, 0.13);
+    --ios-fill: rgba(120, 120, 128, 0.11);
+    --ios-cap-bg: rgba(255, 255, 255, 0.90);
+
+    --accent: #15171c;
+    --on-accent: #ffffff;
+    --tint-blue: #007aff;
+    --tint-blue-soft: rgba(0, 122, 255, 0.10);
+    --tint-green: #34c759;
+    --tint-orange: #ff9500;
+    --tint-orange-soft: rgba(255, 149, 0, 0.12);
+
+    /* Authentic Liquid Glass (Light) */
+    --lg-bg: rgba(255, 255, 255, 0.62);
+    --lg-border: rgba(255, 255, 255, 0.85);
+    --lg-outer: rgba(0, 0, 0, 0.08);
+    --lg-shadow: 0 8px 24px rgba(15, 23, 42, 0.09), 0 0.5px 1px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -0.5px 0 rgba(0, 0, 0, 0.05);
+    --lg-tab-active: rgba(120, 120, 128, 0.14);
+    --soft-btn-bg: rgba(0, 0, 0, 0.045);
+    --soft-btn-border: rgba(0, 0, 0, 0.05);
+  }
+
+  [data-theme="dark"] {
+    --stage-bg: #08090c;
+    --bar-bg: rgba(16, 17, 21, 0.84);
+    --bar-border: rgba(255, 255, 255, 0.08);
+    --text: #f3f5f8;
+    --muted: #8e96a6;
+    --faint: #596070;
+    --surface: #181a20;
+    --card-bg: #111216;
+    --card-shadow: 0 28px 68px -22px rgba(0, 0, 0, 0.82), 0 0 0 0.5px rgba(255, 255, 255, 0.075);
+    --bezel: #151619;
+    --bezel-edge: rgba(255, 255, 255, 0.13);
+
+    /* iOS Dark Semantic Palette */
+    --ios-bg: #000000;
+    --ios-bg-rgb: 0, 0, 0;
+    --ios-card: #1c1c1e;
+    --ios-card-border: rgba(255, 255, 255, 0.068);
+    --ios-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+    --ios-label: #ffffff;
+    --ios-secondary: rgba(235, 235, 245, 0.56);
+    --ios-tertiary: rgba(235, 235, 245, 0.30);
+    --ios-sep: rgba(255, 255, 255, 0.10);
+    --ios-fill: rgba(120, 120, 128, 0.24);
+    --ios-cap-bg: rgba(16, 16, 19, 0.88);
+
+    --accent: #f4f2ee;
+    --on-accent: #15171c;
+    --tint-blue: #0a84ff;
+    --tint-blue-soft: rgba(10, 132, 255, 0.18);
+    --tint-green: #30d158;
+    --tint-orange: #ff9f0a;
+    --tint-orange-soft: rgba(255, 159, 10, 0.18);
+
+    /* Authentic Translucent Liquid Glass (Dark) */
+    --lg-bg: rgba(38, 38, 44, 0.52);
+    --lg-border: rgba(255, 255, 255, 0.17);
+    --lg-outer: rgba(255, 255, 255, 0.12);
+    --lg-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), inset 0 0.75px 0 rgba(255, 255, 255, 0.26), inset 0 -0.5px 0 rgba(255, 255, 255, 0.06);
+    --lg-tab-active: rgba(255, 255, 255, 0.13);
+    --soft-btn-bg: rgba(255, 255, 255, 0.07);
+    --soft-btn-border: rgba(255, 255, 255, 0.09);
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    font-family: var(--font-sans);
+    background: var(--stage-bg);
+    color: var(--text);
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+  button {
+    font-family: inherit; border: none; background: none; color: inherit; cursor: pointer; padding: 0;
+  }
+  svg { display: block; flex-shrink: 0; }
+
+  /* ======================== Minimal Studio Topbar ======================== */
+  .topbar {
+    position: sticky; top: 0; z-index: 80;
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    background: var(--bar-bg);
+    border-bottom: 1px solid var(--bar-border);
+    padding: 11px 24px;
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 11px; }
+  .brand-cat {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: #000; border: 1px solid rgba(255, 255, 255, 0.16);
+    overflow: hidden; flex-shrink: 0;
+  }
+  .brand-title { font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
+  .brand-sub { font-size: 11.5px; color: var(--muted); }
+
+  .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .seg {
+    display: inline-flex; align-items: center; gap: 2px;
+    background: var(--surface); padding: 3px; border-radius: 10px;
+    border: 1px solid var(--bar-border);
+  }
+  .seg-btn {
+    padding: 5px 11px; border-radius: 7px;
+    font-size: 12px; font-weight: 550; color: var(--muted);
+    transition: all 0.15s ease; white-space: nowrap;
+  }
+  .seg-btn:hover { color: var(--text); }
+  .seg-btn.active {
+    background: var(--card-bg); color: var(--text);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+  }
+  .slider-pill {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 4px 11px; border-radius: 10px;
+    background: var(--surface); border: 1px solid var(--bar-border);
+    font-size: 12px; color: var(--muted);
+  }
+  .slider-pill input { width: 84px; accent-color: var(--tint-blue); cursor: pointer; }
+  .slider-pill span.num { font-family: var(--font-mono); font-size: 11px; color: var(--text); min-width: 34px; text-align: right; }
+
+  /* ======================== Stage & Gallery ======================== */
+  .stage {
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 24px 24px 64px;
+  }
+
+  .gallery-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 24px;
+  }
+  @media (max-width: 1220px) { .gallery-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 780px) { .gallery-grid { grid-template-columns: 1fr; } }
+
+  .gallery-item {
+    background: var(--card-bg);
+    border: 1px solid var(--bar-border);
+    border-radius: 24px;
+    padding: 18px 18px 20px;
+    box-shadow: var(--card-shadow);
+    display: flex; flex-direction: column; align-items: center; gap: 14px;
+    transition: border-color 0.18s ease, transform 0.18s ease;
+  }
+  .gallery-item:hover { border-color: var(--faint); }
+  .g-head {
+    width: 100%;
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  }
+  .g-num {
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+    color: var(--muted); letter-spacing: 0.04em;
+  }
+  .g-ref {
+    font-size: 11px; color: var(--faint); font-weight: 500;
+  }
+  .g-title { font-size: 15px; font-weight: 700; letter-spacing: -0.015em; margin-top: 2px; }
+  .g-desc { font-size: 12px; color: var(--muted); line-height: 1.48; margin-top: 4px; }
+  .g-zoom-btn {
+    padding: 5px 10px; border-radius: 8px;
+    background: var(--surface); border: 1px solid var(--bar-border);
+    font-size: 11.5px; font-weight: 600; color: var(--text); white-space: nowrap;
+  }
+  .g-zoom-btn:hover { opacity: 0.85; }
+
+  /* Focus Mode */
+  .focus-layout {
+    display: grid;
+    grid-template-columns: 420px minmax(0, 1fr);
+    gap: 28px;
+    align-items: start;
+  }
+  @media (max-width: 980px) { .focus-layout { grid-template-columns: 1fr; } }
+  .focus-pills {
+    display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px;
+  }
+  .focus-pill {
+    padding: 7px 13px; border-radius: 99px;
+    background: var(--card-bg); border: 1px solid var(--bar-border);
+    font-size: 12.5px; font-weight: 600; color: var(--muted);
+    transition: all 0.15s ease;
+  }
+  .focus-pill:hover { color: var(--text); }
+  .focus-pill.active {
+    background: var(--accent); color: var(--on-accent); border-color: transparent;
+  }
+  .detail-panel {
+    background: var(--card-bg);
+    border: 1px solid var(--bar-border);
+    border-radius: 22px;
+    padding: 24px 26px;
+    box-shadow: var(--card-shadow);
+    display: flex; flex-direction: column; gap: 18px;
+  }
+  .detail-panel h2 { margin: 4px 0 6px; font-size: 22px; font-weight: 750; letter-spacing: -0.025em; }
+  .detail-panel p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.65; }
+  .spec-list {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+  }
+  @media (max-width: 640px) { .spec-list { grid-template-columns: 1fr; } }
+  .spec-box {
+    background: var(--surface); border: 1px solid var(--bar-border);
+    border-radius: 14px; padding: 13px 15px;
+  }
+  .spec-box-k { font-size: 11px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+  .spec-box-v { font-size: 13px; color: var(--text); line-height: 1.5; }
+
+  /* ======================== Realistic iPhone Frame ======================== */
+  .phone {
+    width: 390px; height: 756px;
+    border-radius: 52px;
+    background: var(--bezel);
+    padding: 10px;
+    box-shadow:
+      0 26px 64px -18px rgba(0, 0, 0, 0.56),
+      0 0 0 1px var(--bezel-edge),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    position: relative;
+    flex-shrink: 0;
+    user-select: none;
+  }
+  .phone.compact {
+    width: 348px; height: 636px;
+    border-radius: 46px;
+    padding: 9px;
+  }
+  .screen {
+    width: 100%; height: 100%;
+    border-radius: 42px;
+    background: var(--ios-bg);
+    color: var(--ios-label);
+    position: relative;
+    overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+  .compact .screen { border-radius: 38px; }
+
+  /* Status Bar */
+  .sb {
+    position: absolute; top: 0; left: 0; right: 0; height: 52px;
+    padding: 14px 24px 0;
+    display: flex; align-items: flex-start; justify-content: space-between;
+    z-index: 45; pointer-events: none; color: var(--ios-label);
+  }
+  .compact .sb { height: 46px; padding: 11px 20px 0; }
+  .sb-time { font-size: 14.5px; font-weight: 650; letter-spacing: -0.02em; }
+  .sb-island {
+    position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    width: 112px; height: 30px; border-radius: 99px; background: #000;
+  }
+  .compact .sb-island { width: 96px; height: 26px; top: 8px; }
+  .sb-right { display: flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 650; margin-top: 2px; }
+  .sb-bat {
+    width: 23px; height: 11.5px; border-radius: 3.2px; border: 1.2px solid currentColor;
+    display: grid; place-items: center; font-size: 8px; font-weight: 800; position: relative;
+  }
+  .sb-bat::after {
+    content: ""; position: absolute; right: -2.8px; top: 3px; width: 1.8px; height: 4.2px;
+    background: currentColor; opacity: 0.55; border-radius: 0 1px 1px 0;
+  }
+
+  .home-ind {
+    position: absolute; bottom: 7px; left: 50%; transform: translateX(-50%);
+    width: 120px; height: 4.5px; border-radius: 99px;
+    background: var(--ios-label); opacity: 0.26; z-index: 50; pointer-events: none;
+  }
+
+  /* Scroll area */
+  .scroller {
+    flex: 1; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; position: relative;
+  }
+  .scroller::-webkit-scrollbar { display: none; }
+
+  /* Cards (exact match to UniClipboard iOS dark/light aesthetic) */
+  .grid-wrap { padding: 8px 16px 112px; }
+  .compact .grid-wrap { padding: 6px 14px 104px; }
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 11px;
+  }
+  .clip {
+    background: var(--ios-card);
+    border-radius: 15px;
+    padding: 11px 12px 12px;
+    border: 0.5px solid var(--ios-card-border);
+    box-shadow: var(--ios-card-shadow);
+    display: flex; flex-direction: column; gap: 7px;
+    min-height: 130px; min-width: 0; overflow: hidden;
+  }
+  .compact .clip { min-height: 116px; padding: 10px 11px; }
+  .clip-top {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    font-size: 11px; color: var(--ios-secondary); font-weight: 500;
+  }
+  .clip-text {
+    font-size: 13.5px; line-height: 1.44; color: var(--ios-label);
+    display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
+    overflow: hidden; word-break: break-word;
+  }
+  .clip-text.mono { font-family: var(--font-mono); font-size: 11.5px; }
+  .clip-photo {
+    height: 74px; border-radius: 10px;
+    background: linear-gradient(135deg, #1d4ed8 0%, #6d28d9 52%, #db2777 100%);
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 4px;
+    padding: 6px 8px; color: #fff; font-size: 9.5px; font-weight: 600;
+  }
+  .clip-photo.warm {
+    background: linear-gradient(135deg, #ea580c 0%, #e11d48 56%, #7e22ce 100%);
+  }
+  .clip-url {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 3.5px 7.5px; border-radius: 7px;
+    background: var(--tint-blue-soft); color: var(--tint-blue);
+    font-size: 10.5px; font-weight: 600; max-width: 100%;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .clip-file {
+    display: flex; align-items: center; gap: 8px; margin-top: 2px;
+  }
+  .clip-ext {
+    width: 32px; height: 32px; border-radius: 8px;
+    background: var(--tint-orange-soft); color: var(--tint-orange);
+    display: grid; place-items: center; font-size: 9.5px; font-weight: 800; flex-shrink: 0;
+  }
+
+  /* ======================== Shared Header Layer & Glass ======================== */
+  .hdr-fixed {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 35;
+    pointer-events: none;
+  }
+  .hdr-fixed * { pointer-events: auto; }
+
+  .lg-pill {
+    background: var(--lg-bg);
+    backdrop-filter: blur(22px) saturate(190%);
+    -webkit-backdrop-filter: blur(22px) saturate(190%);
+    border: 0.6px solid var(--lg-outer);
+    box-shadow: var(--lg-shadow);
+    border-radius: 999px;
+  }
+  .lg-circle {
+    background: var(--lg-bg);
+    backdrop-filter: blur(22px) saturate(190%);
+    -webkit-backdrop-filter: blur(22px) saturate(190%);
+    border: 0.6px solid var(--lg-outer);
+    box-shadow: var(--lg-shadow);
+    border-radius: 50%;
+    display: grid; place-items: center;
+    color: var(--ios-label);
+  }
+  .icon-btn {
+    width: 38px; height: 38px; border-radius: 999px;
+    display: grid; place-items: center;
+    color: var(--ios-label);
+    transition: opacity 0.14s ease, background 0.14s ease, transform 0.14s ease;
+  }
+  .icon-btn:hover { background: var(--ios-fill); }
+  .icon-btn:active { transform: scale(0.92); opacity: 0.65; }
+
+  /* Progressive Blur Mask (iOS 26 signature) */
+  .pblur {
+    position: absolute; top: 0; left: 0; right: 0; pointer-events: none !important; z-index: -1;
+  }
+
+  /* ============================================================================
+     01 · CENTERED MINIMAL BAR (Things 3 / Linear / Craft)
+     ============================================================================ */
+  .h01-bar {
+    padding: 50px 10px 6px;
+    height: 94px;
+    display: flex; align-items: center; justify-content: space-between;
+    position: relative;
+    background: rgba(var(--ios-bg-rgb), 0.78);
+    backdrop-filter: blur(22px) saturate(160%);
+    -webkit-backdrop-filter: blur(22px) saturate(160%);
+    border-bottom: 0.5px solid transparent;
+    transition: border-color 0.2s ease, background 0.2s ease;
+  }
+  .compact .h01-bar { padding: 44px 10px 4px; height: 86px; }
+  .is-scrolled .h01-bar {
+    border-bottom-color: var(--ios-sep);
+    background: rgba(var(--ios-bg-rgb), 0.86);
+  }
+  .h01-title {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    font-size: 16.5px; font-weight: 650; letter-spacing: -0.015em;
+    max-width: 58%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  /* ============================================================================
+     02 · BRAND PIXEL-CAT SIGNATURE HEADER (Unic Identity)
+     ============================================================================ */
+  .h02-bar {
+    padding: 52px 12px 10px 18px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    background: linear-gradient(
+      to bottom,
+      rgba(var(--ios-bg-rgb), 0.96) 0%,
+      rgba(var(--ios-bg-rgb), 0.88) 76%,
+      rgba(var(--ios-bg-rgb), 0) 100%
+    );
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    -webkit-mask-image: linear-gradient(to bottom, #000 80%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 80%, transparent 100%);
+  }
+  .compact .h02-bar { padding: 46px 10px 8px 16px; }
+  .h02-left {
+    display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1;
+  }
+  .h02-cat {
+    width: 26px; height: 26px; border-radius: 7px;
+    background: var(--accent); color: var(--on-accent);
+    display: grid; place-items: center; flex-shrink: 0;
+    transition: width 0.2s ease, height 0.2s ease, border-radius 0.2s ease;
+  }
+  .is-scrolled .h02-cat { width: 22px; height: 22px; border-radius: 6px; }
+  .h02-title {
+    font-size: 21px; font-weight: 700; letter-spacing: -0.02em; margin: 0;
+    transition: font-size 0.2s ease;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .is-scrolled .h02-title { font-size: 17.5px; }
+  .h02-actions {
+    display: flex; align-items: center; gap: 2px; flex-shrink: 0;
+  }
+
+  /* ============================================================================
+     03 · ZERO-CHROME / BOTTOM-ANCHORED SEARCH (Thumb-First)
+     ============================================================================ */
+  .h03-bar {
+    padding: 50px 14px 8px 18px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .compact .h03-bar { padding: 44px 12px 6px 16px; }
+  .h03-blur {
+    height: 92px;
+    background: linear-gradient(to bottom, rgba(var(--ios-bg-rgb), 0.96) 0%, rgba(var(--ios-bg-rgb), 0.84) 64%, rgba(var(--ios-bg-rgb), 0) 100%);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    -webkit-mask-image: linear-gradient(to bottom, #000 66%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 66%, transparent 100%);
+  }
+  .h03-kicker {
+    font-size: 14px; font-weight: 600; color: var(--ios-secondary); letter-spacing: -0.01em;
+    transition: color 0.2s ease;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .is-scrolled .h03-kicker { color: var(--ios-label); }
+  .h03-more {
+    width: 34px; height: 34px; border-radius: 50%;
+    display: grid; place-items: center; color: var(--ios-secondary);
+  }
+  .h03-more:hover { background: var(--ios-fill); color: var(--ios-label); }
+
+  /* ============================================================================
+     04 · EDITORIAL TYPOGRAPHY (Apple Journal / Flighty)
+     ============================================================================ */
+  .h04-fixed-bar {
+    padding: 50px 16px 8px;
+    display: flex; align-items: center; justify-content: space-between;
+    position: relative;
+  }
+  .compact .h04-fixed-bar { padding: 44px 14px 6px; }
+  .h04-blur {
+    height: 98px;
+    background: linear-gradient(to bottom, rgba(var(--ios-bg-rgb), 0.97) 0%, rgba(var(--ios-bg-rgb), 0.88) 66%, rgba(var(--ios-bg-rgb), 0) 100%);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    -webkit-mask-image: linear-gradient(to bottom, #000 68%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 68%, transparent 100%);
+    opacity: 0; transition: opacity 0.2s ease;
+  }
+  .is-scrolled .h04-blur { opacity: 1; }
+  .h04-inline {
+    position: absolute; left: 50%; transform: translateX(-50%) translateY(5px);
+    font-size: 16px; font-weight: 650; opacity: 0; pointer-events: none !important;
+    transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .is-scrolled .h04-inline { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .h04-soft-group {
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .h04-soft-btn {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: var(--soft-btn-bg);
+    border: 0.5px solid var(--soft-btn-border);
+    display: grid; place-items: center; color: var(--ios-label);
+  }
+  .h04-editorial {
+    padding: 56px 16px 10px;
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
+  }
+  .compact .h04-editorial { padding: 48px 14px 8px; }
+  .h04-eyebrow {
+    font-size: 10.5px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--ios-tertiary); margin-bottom: 3px;
+  }
+  .h04-title {
+    font-size: 28px; font-weight: 750; letter-spacing: -0.03em; line-height: 1.08; margin: 0;
+  }
+  .compact .h04-title { font-size: 25px; }
+  .h04-actions-inline {
+    opacity: 1; transition: opacity 0.16s ease;
+  }
+  .is-scrolled .h04-actions-inline { opacity: 0; pointer-events: none; }
+  .h04-actions-fixed {
+    opacity: 0; pointer-events: none; transition: opacity 0.18s ease;
+  }
+  .is-scrolled .h04-actions-fixed { opacity: 1; pointer-events: auto; }
+
+  /* ============================================================================
+     05 · TRUE TRANSLUCENT LIQUID GLASS OVER FULL-BLEED CARDS (iOS 26)
+     ============================================================================ */
+  .h05-bar {
+    padding: 52px 16px 8px 18px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .compact .h05-bar { padding: 45px 14px 6px 16px; }
+  .h05-blur {
+    height: 108px;
+    background: linear-gradient(to bottom, rgba(var(--ios-bg-rgb), 0.94) 0%, rgba(var(--ios-bg-rgb), 0.78) 62%, rgba(var(--ios-bg-rgb), 0) 100%);
+    backdrop-filter: blur(22px) saturate(170%);
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 64%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 64%, transparent 100%);
+  }
+  .h05-title {
+    font-size: 22px; font-weight: 750; letter-spacing: -0.025em; margin: 0;
+    text-shadow: 0 1px 12px rgba(var(--ios-bg-rgb), 0.65);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .h05-glass-capsule {
+    height: 36px; padding: 0 3px;
+    display: inline-flex; align-items: center; gap: 0;
+    flex-shrink: 0;
+  }
+  .h05-glass-btn {
+    width: 36px; height: 34px; border-radius: 999px;
+    display: grid; place-items: center; color: var(--ios-label);
+  }
+  .h05-div {
+    width: 0.75px; height: 15px; background: var(--ios-sep); opacity: 0.85;
+  }
+
+  /* ============================================================================
+     06 · SPLIT SURFACE FROSTED CAP (Apple Notes / Bear Calm Precision)
+     ============================================================================ */
+  .h06-cap {
+    padding: 52px 12px 10px 18px;
+    background: var(--ios-cap-bg);
+    backdrop-filter: blur(26px) saturate(150%);
+    -webkit-backdrop-filter: blur(26px) saturate(150%);
+    border-bottom: 0.5px solid var(--ios-sep);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .compact .h06-cap { padding: 45px 10px 8px 16px; }
+  .h06-title {
+    font-size: 21px; font-weight: 700; letter-spacing: -0.02em; margin: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .h06-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+
+  /* ======================== Bottom Floating Nav Bar ======================== */
+  .bottom-dock {
+    position: absolute; left: 16px; right: 16px; bottom: 20px; z-index: 40;
+    display: flex; align-items: center; justify-content: space-between; gap: 9px;
+    pointer-events: none;
+  }
+  .compact .bottom-dock { left: 14px; right: 14px; bottom: 16px; }
+  .bottom-dock * { pointer-events: auto; }
+  .nav-pill {
+    height: 54px; padding: 4px; flex: 1; max-width: 244px;
+    display: flex; align-items: center; gap: 2px;
+    transition: all 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .compact .nav-pill { height: 48px; }
+  .is-scrolled .nav-pill {
+    flex: 0 0 46px; width: 46px; height: 46px; padding: 0; justify-content: center;
+  }
+  .nav-item {
+    flex: 1; height: 100%; border-radius: 999px;
+    display: grid; place-items: center; color: var(--ios-secondary);
+  }
+  .nav-item.active { background: var(--lg-tab-active); color: var(--ios-label); }
+  .is-scrolled .nav-item:not(.active) { display: none; }
+  .is-scrolled .nav-item.active { background: transparent; width: 46px; height: 46px; }
+  .fab-group { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .fab-btn {
+    width: 54px; height: 54px;
+    transition: all 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .compact .fab-btn { width: 48px; height: 48px; }
+  .is-scrolled .fab-btn { width: 46px; height: 46px; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-cat" id="brandCat"></div>
+    <div>
+      <div class="brand-title">unic · iOS Header 方案重设（v2 · 零杂项克制美学）</div>
+      <div class="brand-sub">去掉一切多余徽标/筛选噪音 · 专注排版比例、品牌气质、材质透度与单手人体工学</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="seg">
+      <button class="seg-btn active" data-view="gallery">6 方案画廊</button>
+      <button class="seg-btn" data-view="focus">单机细节</button>
+    </div>
+    <div class="seg">
+      <button class="seg-btn active" data-theme-btn="dark">深色</button>
+      <button class="seg-btn" data-theme-btn="light">浅色</button>
+    </div>
+    <div class="seg">
+      <button class="seg-btn active" data-locale-btn="zh">中文</button>
+      <button class="seg-btn" data-locale-btn="en">EN</button>
+      <button class="seg-btn" data-locale-btn="de">DE</button>
+    </div>
+    <label class="slider-pill">
+      <span>滚动</span>
+      <input id="scrollRange" type="range" min="0" max="220" value="0">
+      <span id="scrollNum" class="num">0pt</span>
+    </label>
+  </div>
+</header>
+
+<main class="stage" id="stage"></main>
+
+<script>
+const UNIC_CAT_PATH = "M313 274H425V336H482V397H537V460H717V397H772V336H829V274H941V590H1006V663H941V725H1067V785H941V843H1006V909H941V874H878V952H376V874H313V909H247V843H313V785H186V725H313V663H247V590H313ZM392 460H457V523H392ZM797 460H862V523H797ZM454 634H521V742H454ZM733 634H801V742H733ZM565 779H689V829H653V875H601V829H565Z";
+
+const CAT_SVG = (s = 18, fill = 'currentColor') =>
+  `<svg width="${s}" height="${s}" viewBox="160 220 934 790"><path fill="${fill}" fill-rule="evenodd" d="${UNIC_CAT_PATH}"/></svg>`;
+
+document.getElementById('brandCat').innerHTML =
+  `<svg width="30" height="30" viewBox="0 0 1254 1254"><rect width="1254" height="1254" fill="#000"/><path fill="#fff" fill-rule="evenodd" d="${UNIC_CAT_PATH}"/></svg>`;
+
+const IC = {
+  search: (s = 19, sw = 1.9) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round"><circle cx="11" cy="11" r="7.2"/><path d="m20 20-3.8-3.8"/></svg>`,
+  more: (s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.65"/><circle cx="12" cy="12" r="1.65"/><circle cx="18.5" cy="12" r="1.65"/></svg>`,
+  plus: (s = 21) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
+  clipboard: (s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2.5" width="8" height="3.5" rx="1.2"/><path d="M16 4h2a2 2 0 0 1 2 2v13.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M8.5 11.5h7M8.5 15.5h5"/></svg>`,
+  devices: (s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h8"/><path d="M10 19v-3.96 3.15"/><path d="M7 19h5"/><rect width="6" height="10" x="16" y="12" rx="1.8"/></svg>`,
+  settings: (s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`,
+  signal: () => `<svg width="15" height="10" viewBox="0 0 16 11" fill="currentColor"><rect x="0" y="7" width="2.8" height="4" rx="1"/><rect x="4.2" y="5" width="2.8" height="6" rx="1"/><rect x="8.4" y="2.5" width="2.8" height="8.5" rx="1"/><rect x="12.6" y="0" width="2.8" height="11" rx="1"/></svg>`,
+  link: () => `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`,
+};
+
+const L = {
+  zh: { title: '剪贴板', eyebrow: 'TODAY · 12月22日', text: '文本', image: '图片', link: '链接', file: '文件' },
+  en: { title: 'Clipboard', eyebrow: 'TODAY · DEC 22', text: 'Text', image: 'Image', link: 'Link', file: 'File' },
+  de: { title: 'Zwischenablage', eyebrow: 'HEUTE · 22. DEZ', text: 'Text', image: 'Bild', link: 'Link', file: 'Datei' },
+};
+
+const CARDS = [
+  { kind: 'text', time: '11秒前', body: '我先在笔记里确认 SV 对应的全部配置参数，稍后直接同步到桌面端' },
+  { kind: 'text', time: '1小时前', body: 'feat(ios): refine header proportions and typography across root tabs' },
+  { kind: 'image', time: '2小时前', title: 'IMG_4821.HEIC', size: '2.4 MB', warm: false },
+  { kind: 'link', time: '3小时前', domain: 'github.com', body: 'uniclipboard/uniclipboard — Pull Request #3434' },
+  { kind: 'file', time: '昨天', ext: 'PDF', title: 'Header_Spec_v2.pdf', size: '1.8 MB' },
+  { kind: 'text', time: '昨天', mono: true, body: 'TMPDIR=/private/tmp go test -race ./engine/...' },
+  { kind: 'image', time: '2天前', title: 'Sunset_RAW.jpg', size: '4.1 MB', warm: true },
+  { kind: 'text', time: '3天前', body: '少即是多：克制的顶栏让剪贴板内容本身成为画面的唯一焦点。' },
+];
+
+const DIRECTIONS = [
+  {
+    id: '01',
+    ref: 'Things 3 / Linear / Craft',
+    name: '极致居中极简栏',
+    short: '放弃笨重 34pt 大字，回归 44pt 黄金对称单行：左 🔍 · 中 17pt 标题 · 右 ⋯，零胶囊边框。',
+    philosophy: '工具类 App 每天打开几十次，不需要每次都用 34pt 超大黑体大喊“剪贴板”。把顶栏压回纯粹的 44pt 对称单行，无任何多余气泡或圆框，首屏直接多露出近一整行卡片；滚动后仅浮现一条 0.5px 极细发丝分割线与通透毛玻璃。',
+    specs: [
+      ['顶栏结构', '44pt 单行对称（左搜索 / 中 17pt 标题 / 右更多）'],
+      ['材质处理', '静止纯平透明；滚动后毛玻璃 + 0.5px 细分割线'],
+      ['首屏收益', '比现版节省 28pt 顶部高度，呼吸感极佳'],
+      ['三 Tab 统一', '剪贴板 / 设备 / 设置可直接全栈统一为居中细栏'],
+    ],
+  },
+  {
+    id: '02',
+    ref: 'Unic 专属 · Reeder / Raycast',
+    name: '像素猫品牌署名顶栏',
+    short: '用 Unic 标志性像素猫徽标 + 克制的 21pt 标题替代呆板大字，右侧纯无框图标。',
+    philosophy: '原截图之所以显得像“默认模板”，是因为孤零零的 34pt「剪贴板」没有任何产品气质。将 UniClipboard 真正的像素猫 Logo（UnicBrandLogo）缩小为 26pt 精巧徽标，配 21pt 标题与无框细线图标，既有独立精品 App 的品牌温度，又保持极高克制度。',
+    specs: [
+      ['顶栏结构', '左：26pt 像素猫徽标 + 21pt 标题 · 右：无框 🔍 ⋯'],
+      ['滚动过渡', '徽标柔和收至 22pt、标题缩至 17.5pt，顶部渐隐毛玻璃'],
+      ['品牌辨识', '极高——一眼认出 Unic，告别通用工具模板感'],
+      ['视觉负担', '零彩色噪音，严格遵守单色墨（Monochrome Ink）规范'],
+    ],
+  },
+  {
+    id: '03',
+    ref: '单手人体工学 · Photos / Safari',
+    name: '隐形零顶栏 · 搜索下沉底栏',
+    short: '把单手最难够到的 🔍 下沉至底部悬浮栏；顶部只留极轻小号眉题与单个 ⋯，画面全让给卡片。',
+    philosophy: '大屏 iPhone 单手握持时，屏幕最右上角的搜索按钮其实是“拇指死角”。大胆把 🔍 移入底部悬浮操作区（紧邻 + 按钮，且天然衔接已有的底部 HomeSearchDock），顶部彻底做减法——只留 14pt 低调眉题与右侧单个轻量 ⋯，卡片几乎铺满整个屏幕！',
+    specs: [
+      ['顶栏结构', '极矮 36pt 轻眉题「剪贴板」+ 右侧孤立 ⋯（无框）'],
+      ['搜索入口', '下沉到底部悬浮玻璃区（Tab 胶囊 + 🔍 圆钮 + + 圆钮）'],
+      ['首屏收益', '六套中内容视野最大，打开即直达剪贴板内容'],
+      ['交互连贯', '点击底部 🔍 直接原地展开底部 HomeSearchDock，动线零跳跃'],
+    ],
+  },
+  {
+    id: '04',
+    ref: '杂志排版 · Apple Journal / Flighty',
+    name: '杂志眉标双行排版',
+    short: '保留标题仪式感但彻底重做字级节奏：微型日期眉标 + 收敛 28pt 标题 + 10pt 软圆角微键。',
+    philosophy: '如果还是希望保留左对齐标题的存在感，就应该把它做成杂志级排版：用一行极克制的 10.5pt 大写眉标（TODAY · 12月22日）托起收敛后的 28pt 标题，与下方卡片严格共用 16pt 左垂直轴；右侧改用低调的 34pt 软圆角按键（非突兀黑胶囊），滚动后平滑折叠为居中细栏。',
+    specs: [
+      ['顶栏结构', '双行排版（10.5pt 眉标 + 28pt 标题）+ 34pt 软圆角微键'],
+      ['滚动过渡', '眉标与大字滑走，顶部淡入居中 16pt 标题与毛玻璃'],
+      ['对齐精度', '眉标、标题、卡片左沿严格同轴（16pt）'],
+      ['气质特点', '精致、克制、有杂志编辑感，完全不臃肿'],
+    ],
+  },
+  {
+    id: '05',
+    ref: 'iOS 26 旗舰 · 真全出血液态玻璃',
+    name: '真高透液态玻璃（卡片全出血）',
+    short: '卡片直接顶到状态栏渐进模糊下；左侧无底色 22pt 标题，右侧 36pt 纤细高透折射胶囊。',
+    philosophy: '真正高级的 iOS 26 Liquid Glass 不是黑乎乎的厚胶囊，而是极薄、高透、带微弱镜面高光的光学玻璃——并且必须有内容从它背后流过。卡片从顶栏背后全出血向上滑过，标题无底色、胶囊压薄至 36pt 并内置 0.75px 垂直细线分隔 🔍 与 ⋯，动起来极具通透感。',
+    specs: [
+      ['顶栏结构', '无底色 22pt 标题 + 36pt 纤细高透玻璃胶囊（带中隔线）'],
+      ['背景处理', '全出血卡片流 + 顶部 102pt 渐进模糊（Progressive Blur）'],
+      ['暗黑质感', '顶缘 0.75px 镜面高光清晰勾勒玻璃，绝不融进纯黑'],
+      ['动态惊艳度', '向下滚动卡片穿过玻璃背后时折射层次极佳'],
+    ],
+  },
+  {
+    id: '06',
+    ref: 'Apple Notes / Bear · 物理分层',
+    name: '深炭磨砂顶盖（冷静无框）',
+    short: '用微妙色阶的磨砂顶盖 + 0.5px 物理收口线区分头身，21pt 左对齐标题 + 纯净无框图标。',
+    philosophy: '彻底告别“浮在黑洞上的图标”：给 Header 一块与纯黑背景有极细微温差的深炭磨砂顶盖（浅色下为纯净纸白），下沿用 0.5px 发丝线干净利落地托住边界。内部克制到只剩 21pt 标题与两枚留白充裕的无框图标，越看越耐看。',
+    specs: [
+      ['顶栏结构', '深炭/纸白磨砂顶盖 + 0.5px 细底线 + 21pt 标题 + 无框图标'],
+      ['滚动表现', '卡片在磨砂顶盖下柔化透出，边界始终稳固不乱'],
+      ['视觉疲劳度', '最低——零圆框、零胶囊、零装饰点'],
+      ['长语种适配', '21pt 字号足够容纳德语 Zwischenablage，单行零裁切'],
+    ],
+  },
+];
+
+const st = {
+  view: 'gallery', // 'gallery' | 'focus'
+  activeId: '01',
+  theme: 'dark',
+  locale: 'zh',
+  scroll: 0,
+};
+
+function renderCards() {
+  const dict = L[st.locale];
+  const kindLabel = { text: dict.text, image: dict.image, link: dict.link, file: dict.file };
+  return `
+    <div class="grid-wrap">
+      <div class="grid">
+        ${CARDS.map((c) => {
+          let inner = '';
+          if (c.kind === 'image') {
+            inner = `<div class="clip-photo ${c.warm ? 'warm' : ''}"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${c.title}</span><span style="flex-shrink:0;">${c.size}</span></div>`;
+          } else if (c.kind === 'link') {
+            inner = `<span class="clip-url">${IC.link()} ${c.domain}</span><div class="clip-text" style="-webkit-line-clamp:2;font-size:12.5px;">${c.body}</div>`;
+          } else if (c.kind === 'file') {
+            inner = `<div class="clip-file"><div class="clip-ext">${c.ext}</div><div style="min-width:0;"><div style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${c.title}</div><div style="font-size:10.5px;color:var(--ios-secondary);margin-top:2px;">${c.size}</div></div></div>`;
+          } else {
+            inner = `<div class="clip-text ${c.mono ? 'mono' : ''}">${c.body}</div>`;
+          }
+          return `
+            <div class="clip">
+              <div class="clip-top"><span>${kindLabel[c.kind]}</span><span>${c.time}</span></div>
+              ${inner}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderStatusBar() {
+  return `
+    <div class="sb">
+      <span class="sb-time">19:10</span>
+      <div class="sb-island"></div>
+      <div class="sb-right">${IC.signal()}<span>5G</span><span class="sb-bat">61</span></div>
+    </div>
+  `;
+}
+
+function renderBottomDock(id) {
+  const hasBottomSearch = id === '03';
+  return `
+    <div class="bottom-dock">
+      <div class="lg-pill nav-pill" ${hasBottomSearch ? 'style="max-width:196px;"' : ''}>
+        <button class="nav-item active" aria-label="Clipboard">${IC.clipboard()}</button>
+        <button class="nav-item" aria-label="Devices">${IC.devices()}</button>
+        <button class="nav-item" aria-label="Settings">${IC.settings()}</button>
+      </div>
+      <div class="fab-group">
+        ${hasBottomSearch ? `<button class="lg-circle fab-btn" aria-label="Search">${IC.search(20, 2)}</button>` : ''}
+        <button class="lg-circle fab-btn" aria-label="Add">${IC.plus()}</button>
+      </div>
+    </div>
+  `;
+}
+
+function renderPhone(id, compact) {
+  const dict = L[st.locale];
+  const scrolled = st.scroll > 30;
+  let fixedHdr = '';
+  let scrollTopContent = '';
+  let spacerH = 0;
+
+  if (id === '01') {
+    fixedHdr = `
+      <div class="hdr-fixed">
+        <div class="h01-bar">
+          <button class="icon-btn" aria-label="Search">${IC.search(19, 1.85)}</button>
+          <div class="h01-title">${dict.title}</div>
+          <button class="icon-btn" aria-label="More">${IC.more(19)}</button>
+        </div>
+      </div>
+    `;
+    spacerH = compact ? 88 : 96;
+  } else if (id === '02') {
+    fixedHdr = `
+      <div class="hdr-fixed">
+        <div class="h02-bar">
+          <div class="h02-left">
+            <div class="h02-cat">${CAT_SVG(16)}</div>
+            <h1 class="h02-title">${dict.title}</h1>
+          </div>
+          <div class="h02-actions">
+            <button class="icon-btn" aria-label="Search">${IC.search(19, 1.9)}</button>
+            <button class="icon-btn" aria-label="More">${IC.more(20)}</button>
+          </div>
+        </div>
+      </div>
+    `;
+    spacerH = compact ? 92 : 98;
+  } else if (id === '03') {
+    fixedHdr = `
+      <div class="hdr-fixed">
+        <div class="pblur h03-blur"></div>
+        <div class="h03-bar">
+          <span class="h03-kicker">${dict.title}</span>
+          <button class="h03-more" aria-label="More">${IC.more(18)}</button>
+        </div>
+      </div>
+    `;
+    spacerH = compact ? 78 : 86;
+  } else if (id === '04') {
+    fixedHdr = `
+      <div class="hdr-fixed">
+        <div class="pblur h04-blur"></div>
+        <div class="h04-fixed-bar">
+          <div style="width:74px;"></div>
+          <div class="h04-inline">${dict.title}</div>
+          <div class="h04-soft-group h04-actions-fixed">
+            <button class="h04-soft-btn" aria-label="Search">${IC.search(16, 2)}</button>
+            <button class="h04-soft-btn" aria-label="More">${IC.more(17)}</button>
+          </div>
+        </div>
+      </div>
+    `;
+    scrollTopContent = `
+      <div class="h04-editorial">
+        <div style="min-width:0;flex:1;">
+          <div class="h04-eyebrow">${dict.eyebrow}</div>
+          <h1 class="h04-title">${dict.title}</h1>
+        </div>
+        <div class="h04-soft-group h04-actions-inline" style="margin-bottom:2px;">
+          <button class="h04-soft-btn" aria-label="Search">${IC.search(16, 2)}</button>
+          <button class="h04-soft-btn" aria-label="More">${IC.more(17)}</button>
+        </div>
+      </div>
+    `;
+  } else if (id === '05') {
+    fixedHdr = `
+      <div class="hdr-fixed">
+        <div class="pblur h05-blur"></div>
+        <div class="h05-bar">
+          <h1 class="h05-title">${dict.title}</h1>
+          <div class="lg-pill h05-glass-capsule">
+            <button class="h05-glass-btn" aria-label="Search">${IC.search(16.5, 2)}</button>
+            <span class="h05-div"></span>
+            <button class="h05-glass-btn" aria-label="More">${IC.more(18)}</button>
+          </div>
+        </div>
+      </div>
+    `;
+    spacerH = compact ? 86 : 94;
+  } else if (id === '06') {
+    fixedHdr = `
+      <div class="hdr-fixed">
+        <div class="h06-cap">
+          <h1 class="h06-title">${dict.title}</h1>
+          <div class="h06-actions">
+            <button class="icon-btn" aria-label="Search">${IC.search(18.5, 1.9)}</button>
+            <button class="icon-btn" aria-label="More">${IC.more(19)}</button>
+          </div>
+        </div>
+      </div>
+    `;
+    spacerH = compact ? 92 : 100;
+  }
+
+  return `
+    <div class="phone ${compact ? 'compact' : ''} ${scrolled ? 'is-scrolled' : ''}" data-pid="${id}">
+      <div class="screen">
+        ${renderStatusBar()}
+        ${fixedHdr}
+        <div class="scroller" data-scroller="${id}">
+          ${spacerH ? `<div style="height:${spacerH}px;"></div>` : ''}
+          ${scrollTopContent}
+          ${renderCards()}
+        </div>
+        ${renderBottomDock(id)}
+        <div class="home-ind"></div>
+      </div>
+    </div>
+  `;
+}
+
+function render() {
+  document.documentElement.setAttribute('data-theme', st.theme);
+  const stage = document.getElementById('stage');
+
+  if (st.view === 'gallery') {
+    stage.innerHTML = `
+      <div class="gallery-grid">
+        ${DIRECTIONS.map((d) => `
+          <article class="gallery-item">
+            <div class="g-head">
+              <div>
+                <div><span class="g-num">DIRECTION ${d.id}</span> · <span class="g-ref">${d.ref}</span></div>
+                <div class="g-title">${d.name}</div>
+                <div class="g-desc">${d.short}</div>
+              </div>
+              <button class="g-zoom-btn" data-zoom="${d.id}">细节</button>
+            </div>
+            ${renderPhone(d.id, true)}
+          </article>
+        `).join('')}
+      </div>
+    `;
+  } else {
+    const cur = DIRECTIONS.find((d) => d.id === st.activeId) || DIRECTIONS[0];
+    stage.innerHTML = `
+      <div class="focus-pills">
+        ${DIRECTIONS.map((d) => `
+          <button class="focus-pill ${d.id === cur.id ? 'active' : ''}" data-pick="${d.id}">${d.id} · ${d.name}</button>
+        `).join('')}
+      </div>
+      <div class="focus-layout">
+        <div style="display:flex;justify-content:center;">
+          ${renderPhone(cur.id, false)}
+        </div>
+        <aside class="detail-panel">
+          <div>
+            <div class="g-num">DIRECTION ${cur.id} · ${cur.ref}</div>
+            <h2>${cur.name}</h2>
+            <p>${cur.philosophy}</p>
+          </div>
+          <div class="spec-list">
+            ${cur.specs.map(([k, v]) => `
+              <div class="spec-box">
+                <div class="spec-box-k">${k}</div>
+                <div class="spec-box-v">${v}</div>
+              </div>
+            `).join('')}
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="g-zoom-btn" data-qscroll="0">静止态 (0pt)</button>
+            <button class="g-zoom-btn" data-qscroll="110">滚动中 (110pt)</button>
+            <button class="g-zoom-btn" data-view-back="gallery">返回 6 方案画廊</button>
+          </div>
+        </aside>
+      </div>
+    `;
+  }
+
+  syncScroll();
+  bindScrollers();
+}
+
+let lock = false;
+function syncScroll() {
+  document.querySelectorAll('.scroller').forEach((el) => {
+    if (Math.abs(el.scrollTop - st.scroll) > 2) el.scrollTop = st.scroll;
+  });
+  const scrolled = st.scroll > 30;
+  document.querySelectorAll('.phone').forEach((p) => p.classList.toggle('is-scrolled', scrolled));
+  document.getElementById('scrollRange').value = String(Math.round(st.scroll));
+  document.getElementById('scrollNum').textContent = `${Math.round(st.scroll)}pt`;
+}
+
+function bindScrollers() {
+  document.querySelectorAll('.scroller').forEach((el) => {
+    el.addEventListener('scroll', () => {
+      if (lock) return;
+      lock = true;
+      st.scroll = Math.max(0, Math.min(220, el.scrollTop));
+      syncScroll();
+      requestAnimationFrame(() => { lock = false; });
+    }, { passive: true });
+  });
+}
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.view) {
+    st.view = b.dataset.view;
+    document.querySelectorAll('[data-view]').forEach((x) => x.classList.toggle('active', x.dataset.view === st.view));
+    render();
+  } else if (b.dataset.viewBack) {
+    st.view = 'gallery';
+    document.querySelectorAll('[data-view]').forEach((x) => x.classList.toggle('active', x.dataset.view === 'gallery'));
+    render();
+  } else if (b.dataset.themeBtn) {
+    st.theme = b.dataset.themeBtn;
+    document.querySelectorAll('[data-theme-btn]').forEach((x) => x.classList.toggle('active', x.dataset.themeBtn === st.theme));
+    render();
+  } else if (b.dataset.localeBtn) {
+    st.locale = b.dataset.localeBtn;
+    document.querySelectorAll('[data-locale-btn]').forEach((x) => x.classList.toggle('active', x.dataset.localeBtn === st.locale));
+    render();
+  } else if (b.dataset.zoom) {
+    st.activeId = b.dataset.zoom;
+    st.view = 'focus';
+    document.querySelectorAll('[data-view]').forEach((x) => x.classList.toggle('active', x.dataset.view === 'focus'));
+    render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } else if (b.dataset.pick) {
+    st.activeId = b.dataset.pick;
+    render();
+  } else if (b.dataset.qscroll !== undefined) {
+    st.scroll = Number(b.dataset.qscroll);
+    syncScroll();
+  }
+});
+
+document.getElementById('scrollRange').addEventListener('input', (e) => {
+  st.scroll = Number(e.target.value);
+  syncScroll();
+});
+
+(function hydrate() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('view') === 'focus' || q.get('view') === 'gallery') st.view = q.get('view');
+  if (q.get('theme') === 'light' || q.get('theme') === 'dark') st.theme = q.get('theme');
+  if (['zh', 'en', 'de'].includes(q.get('locale'))) st.locale = q.get('locale');
+  if (DIRECTIONS.some((d) => d.id === q.get('id'))) st.activeId = q.get('id');
+  if (q.has('scroll')) st.scroll = Math.max(0, Math.min(220, Number(q.get('scroll')) || 0));
+  document.querySelectorAll('[data-view]').forEach((x) => x.classList.toggle('active', x.dataset.view === st.view));
+  document.querySelectorAll('[data-theme-btn]').forEach((x) => x.classList.toggle('active', x.dataset.themeBtn === st.theme));
+  document.querySelectorAll('[data-locale-btn]').forEach((x) => x.classList.toggle('active', x.dataset.localeBtn === st.locale));
+})();
+
+render();
+</script>
+</body>
+</html>

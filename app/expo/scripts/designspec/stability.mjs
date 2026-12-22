@@ -199,14 +199,14 @@ export function estimateVerticalShiftPx(baseSig, targetSig, height, bandRatio, m
  * surface runs that differ from `backdrop` across 3 interior probe columns (median-filtered
  * so a stray icon or glyph does not split a card run).
  */
-export function detectFirstCardBounds(img, backdrop, cardBandRatio, rgbThreshold) {
+export function detectFirstCardBounds(img, backdrop, cardBandRatio, rgbThreshold, probeXRatios = null) {
   const y0 = clampInt(img.height * cardBandRatio[0], 0, img.height - 2);
   const y1 = clampInt(img.height * cardBandRatio[1], y0 + 1, img.height - 1);
-  const probeXs = [
-    clampInt(img.width * 0.44, 0, img.width - 1),
-    clampInt(img.width * 0.50, 0, img.width - 1),
-    clampInt(img.width * 0.56, 0, img.width - 1),
-  ];
+  const ratios =
+    Array.isArray(probeXRatios) && probeXRatios.length >= 3
+      ? probeXRatios
+      : [0.44, 0.50, 0.56];
+  const probeXs = ratios.map((r) => clampInt(img.width * r, 0, img.width - 1));
   const minRunHeight = Math.max(24, Math.floor(img.height * 0.025));
 
   const isSurfaceRow = (y) => {
@@ -214,7 +214,7 @@ export function detectFirstCardBounds(img, backdrop, cardBandRatio, rgbThreshold
     for (const x of probeXs) {
       if (l1Diff(rgbAt(img, x, y), backdrop) > rgbThreshold) hits += 1;
     }
-    return hits >= 2;
+    return hits >= Math.ceil(probeXs.length * 0.6);
   };
 
   let inCard = false;
@@ -443,25 +443,47 @@ export function evaluateStabilityGroup(group, resolvedFiles, law, opts = {}) {
     return { groupId: group.id, statesChecked: decodedList.length, metrics: [], violations };
   }
 
-  const baseSig = group.frozen_band ? buildRowSignatures(baseEntry.img) : null;
+  const baseSig = group.frozen_band || group.footer_band ? buildRowSignatures(baseEntry.img) : null;
   const metricsByName = new Map();
 
   for (const item of decodedList) {
     const backdrop = sampleBackdropColor(item.img, group.backdrop_sample);
+    const targetSig =
+      item !== baseEntry && (group.frozen_band || group.footer_band)
+        ? buildRowSignatures(item.img)
+        : null;
     const shift = group.frozen_band
       ? item === baseEntry
         ? { dy: 0, scoreZero: 0, scoreBest: 0 }
         : estimateVerticalShiftPx(
             baseSig,
-            buildRowSignatures(item.img),
+            targetSig,
             baseH,
             group.frozen_band,
-            group.max_search_ratio ?? 0.25,
+            group.max_search_ratio ?? 0.30,
+          )
+      : null;
+
+    const footerShift = group.footer_band
+      ? item === baseEntry
+        ? { dy: 0, scoreZero: 0, scoreBest: 0 }
+        : estimateVerticalShiftPx(
+            baseSig,
+            targetSig,
+            baseH,
+            group.footer_band,
+            group.max_search_ratio ?? 0.30,
           )
       : null;
 
     const card = group.card_band
-      ? detectFirstCardBounds(item.img, backdrop, group.card_band, law.surface_rgb_threshold)
+      ? detectFirstCardBounds(
+          item.img,
+          backdrop,
+          group.card_band,
+          law.surface_rgb_threshold,
+          group.card_probe_x,
+        )
       : null;
 
     const header = group.header_band
@@ -476,13 +498,20 @@ export function evaluateStabilityGroup(group, resolvedFiles, law, opts = {}) {
         )
       : null;
 
-    metricsByName.set(item.name, { name: item.name, shift, header, card });
+    metricsByName.set(item.name, { name: item.name, shift, footerShift, header, card });
 
     if (shift && Math.abs(shift.dy) > law.max_region_shift_px) {
       violations.push({
         ruleId: "SPEC-MOB-STAB-FROZEN-SHIFT",
         location: `${group.id} (${item.name} vs ${baseEntry.name})`,
         message: `Static frozen_band [${group.frozen_band.join(", ")}] shifted vertically by ${shift.dy > 0 ? "+" : ""}${shift.dy}px (max allowed: ±${law.max_region_shift_px}px)`,
+      });
+    }
+    if (footerShift && Math.abs(footerShift.dy) > law.max_region_shift_px) {
+      violations.push({
+        ruleId: "SPEC-MOB-STAB-FOOTER-SHIFT",
+        location: `${group.id} (${item.name} vs ${baseEntry.name})`,
+        message: `Static footer_band [${group.footer_band.join(", ")}] shifted vertically by ${footerShift.dy > 0 ? "+" : ""}${footerShift.dy}px (max allowed: ±${law.max_region_shift_px}px)`,
       });
     }
   }

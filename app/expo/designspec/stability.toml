@@ -56,3 +56,38 @@ header_left_x = [0.04, 0.36]
 header_right_x = [0.68, 0.94]
 card_band = [0.61, 0.88]
 backdrop_sample = [0.50, 0.92]
+
+[[groups]]
+id = "android:receive-results:queue-states"
+platform = "android"
+description = "Android ReceiveResultsSheet (Proposal A read-only receive activity) across inflight+2, 2-item, and empty states"
+baseline = "android-receive-results-2items.png"
+states = [
+  "android-receive-results-inflight.png",
+  "android-receive-results-2items.png",
+  "android-receive-results-empty.png"
+]
+frozen_band = [0.555, 0.635]
+header_band = [0.59, 0.645]
+header_left_x = [0.04, 0.23]
+header_right_x = [0.85, 0.96]
+card_band = [0.65, 0.94]
+backdrop_sample = [0.02, 0.90]
+
+[[groups]]
+id = "android:send-sheet:mode-states"
+platform = "android"
+description = "Android SendSheet across single-tap, multi-select (0 selected), and multi-select (1 selected) modes"
+baseline = "android-send-sheet-single.png"
+states = [
+  "android-send-sheet-single.png",
+  "android-send-sheet-multiselect.png",
+  "android-send-sheet-selected.png"
+]
+frozen_band = [0.39, 0.48]
+header_band = [0.33, 0.39]
+header_left_x = [0.04, 0.42]
+header_right_x = [0.68, 0.86]
+card_band = [0.50, 0.75]
+card_probe_x = [0.16, 0.25, 0.34]
+backdrop_sample = [0.50, 0.56]

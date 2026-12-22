@@ -1,0 +1,342 @@
+{
+  "generatedAt": "2026-12-22T15:46:02Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "统一主窗口 chrome 尺寸并调整活动栏、侧边栏与工具栏布局，影响多个工作区的导航和窗口顶部对齐。",
+  "changedFiles": [
+    "app/desktop/UI-DEMO.md",
+    "app/desktop/internal/desktopkit/activity_rail.go",
+    "app/desktop/internal/desktopkit/activity_rail_test.go",
+    "app/desktop/internal/desktopkit/kit.go",
+    "app/desktop/internal/desktopkit/shell_chrome.go",
+    "app/desktop/internal/desktopkit/shell_chrome_test.go",
+    "app/desktop/internal/desktopkit/sidebar_nav.go",
+    "app/desktop/internal/desktopkit/split.go",
+    "app/desktop/internal/desktopkit/split_test.go",
+    "app/desktop/internal/desktopui/acceptance_sidebar_navigation_test.go",
+    "app/desktop/internal/desktopui/acceptance_sidebar_test.go",
+    "app/desktop/internal/desktopui/acceptance_toolbar_alignment_test.go",
+    "app/desktop/internal/desktopui/acceptance_window_chrome_test.go",
+    "app/desktop/internal/desktopui/activity_rail.go",
+    "app/desktop/internal/desktopui/audit.go",
+    "app/desktop/internal/desktopui/audit_perf_test.go",
+    "app/desktop/internal/desktopui/devices.go",
+    "app/desktop/internal/desktopui/devices_redesign_test.go",
+    "app/desktop/internal/desktopui/devices_sidebar.go",
+    "app/desktop/internal/desktopui/narrow_titlebar_test.go",
+    "app/desktop/internal/desktopui/shell_chrome_test.go",
+    "app/desktop/internal/windowchrome/chrome.go",
+    "app/desktop/internal/windowchrome/session.go",
+    "app/desktop/internal/windowchrome/session_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "主窗口 chrome 与分栏布局",
+      "reason": "新增统一 ShellChrome 尺寸配置，并调整工具栏高度、活动栏宽度、侧边栏宽度及窄屏抽屉布局。"
+    },
+    {
+      "surface": "活动栏与侧边栏导航",
+      "reason": "活动栏按钮尺寸、间距、指示点位置及导航布局发生变化；宿主可直接呈现这些共享导航组件。"
+    },
+    {
+      "surface": "设备工作区",
+      "reason": "设备工作区及其侧边栏有专门布局调整，可在 devices 页面检查与统一 chrome 的组合效果。"
+    },
+    {
+      "surface": "审计工作区",
+      "reason": "审计工作区有布局相关调整，可检查共享 chrome 下的列表与详情区域呈现。"
+    },
+    {
+      "surface": "History、插件与设置工作区",
+      "reason": "这些主工作区共享窗口工具栏、活动栏和分栏 chrome，顶部高度与导航宽度调整会改变其可见布局。"
+    }
+  ],
+  "reviewHints": [
+    "检查工具栏 44 DIP 高度与活动栏按钮、侧边栏切换按钮是否垂直对齐，尤其留意窗口顶部及活动栏与工作区之间的接缝。",
+    "检查活动栏收窄后的图标、状态点和徽标是否仍清晰，并确认设备页侧边栏与各工作区内容没有挤压或错位。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-shell-light",
+      "title": "历史工作区统一窗口 chrome 与导航（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1100,
+      "height": 720,
+      "pixelScale": 2,
+      "durationSec": 4.893464387,
+      "mp4": "history-shell-light.mp4",
+      "gif": "history-shell-light.gif",
+      "screenshots": [
+        {
+          "file": "history-shell-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前浅色历史工作区中工具栏、侧边栏及历史列表和详情区域的分栏布局。",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "history-shell-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查切换记录后的历史列表与详情区域分栏宽度和内容排布。",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "history-shell-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录侧栏切换后的窗口顶部对齐和历史分栏布局。",
+          "width": 2200,
+          "height": 1440
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察 44 DIP 工具栏、活动栏按钮与侧边栏切换按钮的基准对齐。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前浅色历史工作区中工具栏、侧边栏及历史列表和详情区域的分栏布局。",
+          "target": "history-shell-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换历史记录，观察列表选中状态及右侧详情区域的布局响应。",
+          "target": "HTTP 超时与链路追踪中间件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查切换记录后的历史列表与详情区域分栏宽度和内容排布。",
+          "target": "history-shell-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换侧栏显示状态，核对活动栏按钮与工具栏的相对位置及主内容区布局。",
+          "target": "切换侧栏",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录侧栏切换后的窗口顶部对齐和历史分栏布局。",
+          "target": "history-shell-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "devices-shell-light",
+      "title": "设备工作区侧边栏与活动栏布局（浅色）",
+      "page": "devices",
+      "theme": "light",
+      "width": 1100,
+      "height": 720,
+      "pixelScale": 2,
+      "durationSec": 4.358650701,
+      "mp4": "devices-shell-light.mp4",
+      "gif": "devices-shell-light.gif",
+      "screenshots": [
+        {
+          "file": "devices-shell-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色主题下统一 chrome 尺寸的初始对齐状态。",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "devices-shell-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看侧边栏收起后顶部与设备内容区的对齐情况。",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "devices-shell-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录侧边栏恢复后的活动栏、导航栏与内容区布局。",
+          "width": 2200,
+          "height": 1440
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察设备工作区顶部工具栏、活动栏、侧边栏与内容区的当前布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下统一 chrome 尺寸的初始对齐状态。",
+          "target": "devices-shell-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "收起设备导航侧边栏，检查内容区与活动栏的空间分配变化。",
+          "target": "切换侧栏",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看侧边栏收起后顶部与设备内容区的对齐情况。",
+          "target": "devices-shell-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "重新展开设备导航侧边栏，恢复完整布局。",
+          "target": "切换侧栏",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录侧边栏恢复后的活动栏、导航栏与内容区布局。",
+          "target": "devices-shell-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "audit-shell-light",
+      "title": "审计工作区统一 chrome 布局（浅色）",
+      "page": "audit",
+      "theme": "light",
+      "width": 1100,
+      "height": 720,
+      "pixelScale": 2,
+      "durationSec": 5.555853638,
+      "mp4": "audit-shell-light.mp4",
+      "gif": "audit-shell-light.gif",
+      "screenshots": [
+        {
+          "file": "audit-shell-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "截图检查切换记录后的列表和详情布局。",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "audit-shell-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "截图检查白名单 JSON 视图及其与详情区域边界的关系。",
+          "width": 2200,
+          "height": 1440
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察浅色审计页的顶部工具栏、活动栏、侧边栏及列表与详情区域边界。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到另一条审计记录，检查列表与详情区域的对齐和空间分配。",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图检查切换记录后的列表和详情布局。",
+          "target": "audit-shell-light-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换详情视图，检查新工具栏尺寸下详情内容区域的布局。",
+          "target": "白名单 JSON",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图检查白名单 JSON 视图及其与详情区域边界的关系。",
+          "target": "audit-shell-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "恢复时间线视图，确认阶段内容在详情区域中的布局。",
+          "target": "时间线",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-shell-light",
+      "title": "设置工作区窗口顶部与导航布局（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1100,
+      "height": 720,
+      "pixelScale": 2,
+      "durationSec": 4.499929625,
+      "mp4": "settings-shell-light.mp4",
+      "gif": "settings-shell-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-shell-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前浅色设置页的顶部对齐、侧边栏宽度和内容区可用空间。",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "settings-shell-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查侧边栏收起状态下工具栏与活动栏顶部对齐，以及内容区宽度。",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "settings-shell-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录恢复后的侧边栏和内容区布局。",
+          "width": 2200,
+          "height": 1440
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察设置页顶部工具栏、工作区活动栏、设置侧边栏与内容区的当前布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前浅色设置页的顶部对齐、侧边栏宽度和内容区可用空间。",
+          "target": "settings-shell-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换设置侧栏，检查侧边栏收起后内容区空间的变化。",
+          "target": "切换设置侧栏",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查侧边栏收起状态下工具栏与活动栏顶部对齐，以及内容区宽度。",
+          "target": "settings-shell-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "恢复设置侧边栏，确认原有布局与宽度。",
+          "target": "切换设置侧栏",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录恢复后的侧边栏和内容区布局。",
+          "target": "settings-shell-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

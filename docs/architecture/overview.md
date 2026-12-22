@@ -437,7 +437,8 @@ code/QR) at the top and place dynamic LAN Nearby discovery below them so
 discovery transitions (probing, scanning, discovered peers, duplicate labels,
 timeout, or unavailable LAN) never shift primary controls vertically. On Android,
 `AppBottomSheet` supports a `fixedHeightRatio` detent (used by `PairingNearbySheet`
-at `0.78`, `SendSheet` at `0.70`, and `ReceiveResultsSheet` at `0.48`) so
+at `0.78`, `SendSheet` at `0.70`, and `ReceiveResultsSheet` at `0.44` as a
+read-only receive activity viewer without duplicate copy or auto-apply controls) so
 bottom-anchored sheets with dynamic lists, mode toggles, or lower sections keep a
 fixed top edge, header, and bottom action anchor (expanding to full screen
 automatically when the soft keyboard opens). Nearby uses compact single-row states, a fixed-height (`28pt`/`28dp`) section

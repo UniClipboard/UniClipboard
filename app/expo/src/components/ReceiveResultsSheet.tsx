@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Pressable,
   ScrollView,
@@ -12,28 +11,52 @@ import {
 import * as Haptics from "expo-haptics";
 import {
   AlertCircle,
+  ArrowDown,
   Check,
-  ClipboardCheck,
-  Copy,
   FileText,
   Folder,
   Image as ImageIcon,
-  Inbox,
   X,
 } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
 
-import { AppBottomSheet, AppHost, AppSwitch } from "@/components/ui";
+import { AppBottomSheet } from "@/components/ui";
 import { buildDeviceNameMap } from "@/engine/mapper";
 import { useEngineStore } from "@/engine/store";
 import type { ReceivedContent } from "@/engine/types";
 import { useTheme } from "@/hooks/useTheme";
+import {
+  acquireOperationsWatcher,
+  formatBytesPair,
+  formatTransferSpeed,
+  useEngineOperationsStore,
+  type EngineTransferItem,
+  type TransferRoute,
+} from "@/stores/engineOperationsStore";
+import { alpha } from "@/theme";
+import type { ClipboardItem } from "@/types/clipboard";
 import { formatFileSize } from "@/utils";
 import { formatRelativeTime } from "@/utils/displayKind";
 
 type ReceivedContentKind = "file" | "image" | "text" | "other";
 
-function resolveReceivedKind(entry: ReceivedContent): ReceivedContentKind {
+interface ReceiveActivityRow {
+  key: string;
+  source: "transfer" | "receipt";
+  id: string;
+  historyId?: string;
+  kind: ReceivedContentKind;
+  title: string;
+  sender: string;
+  route: TransferRoute;
+  status: "receiving" | "applying" | "done" | "failed";
+  pct: number;
+  subtitle: string;
+  timestampMs: number;
+  clearable: boolean;
+}
+
+function resolveReceiptKind(entry: ReceivedContent): ReceivedContentKind {
   const parts = entry.content?.parts ?? [];
   if (parts.some((p) => p.kind === "file")) return "file";
   if (parts.some((p) => p.mime?.startsWith("image/"))) return "image";
@@ -41,7 +64,14 @@ function resolveReceivedKind(entry: ReceivedContent): ReceivedContentKind {
   return "other";
 }
 
-function describeReceivedContent(
+function resolveTransferKind(item: EngineTransferItem): ReceivedContentKind {
+  if (item.contentKind === "file" || item.contentKind === "files" || item.fileCount > 0) return "file";
+  if (item.contentKind === "image") return "image";
+  if (item.contentKind === "text") return "text";
+  return "other";
+}
+
+function describeReceiptTitle(
   entry: ReceivedContent,
   t: (key: string, opts?: Record<string, unknown>) => string,
 ): string {
@@ -62,125 +92,228 @@ function describeReceivedContent(
   return t("history:receiveQueue.clipboardContent");
 }
 
-function applyStateLabel(
-  state: string,
-  t: (key: string) => string,
+function describeTransferTitle(
+  item: EngineTransferItem,
+  recordMap: Map<string, ClipboardItem>,
+  t: (key: string, opts?: Record<string, unknown>) => string,
 ): string {
-  switch (state) {
-    case "applied":
-      return t("history:receiveQueue.state.applied");
-    case "applying":
-      return t("history:receiveQueue.state.applying");
-    case "failed":
-      return t("history:receiveQueue.state.failed");
-    case "deferred":
-      return t("history:receiveQueue.state.deferred");
-    default:
-      return t("history:receiveQueue.state.pending");
+  if (item.historyId) {
+    const rec = recordMap.get(item.historyId);
+    if (rec) {
+      return rec.dataName || rec.text?.trim().slice(0, 48) || t("history:receiveQueue.clipboardContent");
+    }
   }
+  if (item.fileCount > 1) {
+    return t("history:receiveQueue.filesCount", { count: item.fileCount });
+  }
+  if (item.contentKind === "image") return t("history:receiveQueue.imageContent");
+  if (item.contentKind === "file" || item.contentKind === "files") return t("history:kind.file");
+  if (item.contentKind === "text") return t("history:receiveQueue.textContent");
+  return t("history:receiveQueue.clipboardContent");
+}
+
+function normalizeDeliveryRoute(mode?: string): TransferRoute {
+  if (mode === "lan_direct" || mode === "p2p" || mode === "relay" || mode === "hybrid") {
+    return mode;
+  }
+  return "";
 }
 
 /**
- * Android / cross-platform Receive Queue sheet aligned with Material 3 Expressive:
- * - Fixed-height bottom sheet (`fixedHeightRatio={0.48}`) so queue transitions
- *   (N items → 1 item → empty) and auto-apply toggling never shift upper controls.
- * - Header matches SendSheet (21sp title + live count pill + circular top-right Close).
- * - Static top tonal preference card hosts the native M3 Auto-Apply switch.
- * - Compact single-row M3 cards (leading 42dp squircle + metadata + inline Copy pill & Dismiss ×).
- * - Balanced full-body centered completion/empty state avoids dead whitespace when cleared.
+ * Android / cross-platform Receive Activity sheet — Proposal A (Minimalist Status Stream):
+ * - Pure read-only status viewer aligned with iOS (`ReceiveResultsSheet.ios.tsx`):
+ *   no redundant per-row Copy buttons and no duplicate Auto-Apply toggle (already in Settings).
+ * - Fixed-height detent (`fixedHeightRatio={0.44}`) so transitions across active transfers,
+ *   completed items, failed receives, and cleared empty states stay locked at 0px vertical shift.
+ * - In-flight receives use full-card soft progress fill + right percentage; completed items show
+ *   a read-only status pill and open their history detail on tap when available.
  */
 export function ReceiveResultsSheet({
   visible,
   onClose,
+  onSelectItem,
 }: {
   visible: boolean;
   onClose: () => void;
+  onSelectItem?: (item: ClipboardItem) => void;
 }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const colors = theme.colors;
   const received = useEngineStore((s) => s.received);
   const devices = useEngineStore((s) => s.devices);
-  const autoApplyReceived = useEngineStore((s) => s.autoApplyReceived);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [dismissingAll, setDismissingAll] = useState(false);
+  const records = useEngineStore((s) => s.records);
+  const transfers = useEngineOperationsStore((s) => s.transfers);
+  const dismissTransfer = useEngineOperationsStore((s) => s.dismissTransfer);
+
+  const [clearing, setClearing] = useState(false);
   const hadItemsWhileOpen = useRef(false);
+
+  useEffect(() => {
+    if (!visible) return;
+    return acquireOperationsWatcher();
+  }, [visible]);
+
+  const deviceNames = useMemo(() => buildDeviceNameMap(devices), [devices]);
+  const recordMap = useMemo(() => new Map(records.map((r) => [r.profileHash, r])), [records]);
+
+  const rows = useMemo<ReceiveActivityRow[]>(() => {
+    const deviceLabel = (peerId?: string, fallback?: string) => {
+      if (peerId) return deviceNames.get(peerId) ?? peerId.slice(0, 8);
+      return fallback || t("history:receiveQueue.remoteDevice");
+    };
+
+    const out: ReceiveActivityRow[] = [];
+    const seenHistoryIds = new Set<string>();
+    const seenIds = new Set<string>();
+
+    const receiveTransfers = transfers.filter((item) => item.direction === "receive");
+    for (const item of receiveTransfers) {
+      if (item.phase === "discarded") continue;
+      seenIds.add(item.id);
+      if (item.historyId) seenHistoryIds.add(item.historyId);
+
+      const sender = deviceLabel(item.peerId);
+      const pct = Math.round(item.progress * 100);
+      const bytesText = formatBytesPair(item.bytesTransferred, item.totalBytes);
+      const speedText = formatTransferSpeed(item.speedBps);
+
+      let status: ReceiveActivityRow["status"] = "done";
+      let subtitle = t("history:receiveQueue.fromSender", {
+        sender,
+        time: formatRelativeTime(item.updatedAtMs),
+      });
+
+      if (item.phase === "active") {
+        status = "receiving";
+        const fromLabel = t("home:detail.fromDevice", { device: sender });
+        subtitle = [fromLabel, bytesText, speedText].filter(Boolean).join(" · ");
+      } else if (item.phase === "failed") {
+        status = "failed";
+        const reason = item.errorMessage || t("history:receiveQueue.state.failed");
+        subtitle = `${sender} · ${reason}`;
+      } else if (item.totalBytes > 0) {
+        subtitle = `${subtitle} · ${formatFileSize(item.totalBytes)}`;
+      }
+
+      out.push({
+        key: `tx:${item.id}`,
+        source: "transfer",
+        id: item.id,
+        historyId: item.historyId,
+        kind: resolveTransferKind(item),
+        title: describeTransferTitle(item, recordMap, t),
+        sender,
+        route: item.route,
+        status,
+        pct,
+        subtitle,
+        timestampMs: item.updatedAtMs,
+        clearable: item.phase !== "active",
+      });
+    }
+
+    for (const entry of received) {
+      if (seenIds.has(entry.receipt_id)) continue;
+      if (entry.history_id && seenHistoryIds.has(entry.history_id)) continue;
+
+      const sender = deviceLabel(entry.peer_id, entry.channel_id);
+      const isFailed = entry.apply_state === "failed";
+      const isApplying = entry.apply_state === "applying";
+      const sizeSuffix = entry.content?.total_size
+        ? ` · ${formatFileSize(entry.content.total_size)}`
+        : "";
+      const baseMeta = t("history:receiveQueue.fromSender", {
+        sender,
+        time: formatRelativeTime(entry.received_at_ms),
+      });
+      const subtitle = isFailed
+        ? `${sender} · ${t("history:receiveQueue.state.failed")}`
+        : `${baseMeta}${sizeSuffix}`;
+
+      out.push({
+        key: `rcpt:${entry.receipt_id}`,
+        source: "receipt",
+        id: entry.receipt_id,
+        historyId: entry.history_id,
+        kind: resolveReceiptKind(entry),
+        title: describeReceiptTitle(entry, t),
+        sender,
+        route: normalizeDeliveryRoute(entry.delivery_mode),
+        status: isFailed ? "failed" : isApplying ? "applying" : "done",
+        pct: 100,
+        subtitle,
+        timestampMs: entry.received_at_ms,
+        clearable: true,
+      });
+    }
+
+    out.sort((a, b) => {
+      if (a.status === "receiving" && b.status !== "receiving") return -1;
+      if (b.status === "receiving" && a.status !== "receiving") return 1;
+      return b.timestampMs - a.timestampMs;
+    });
+
+    return out;
+  }, [transfers, received, deviceNames, recordMap, t]);
 
   useEffect(() => {
     if (!visible) {
       hadItemsWhileOpen.current = false;
       return;
     }
-    if (received.length > 0) {
+    if (rows.length > 0) {
       hadItemsWhileOpen.current = true;
     }
-  }, [visible, received.length]);
+  }, [visible, rows.length]);
 
-  const deviceNames = useMemo(() => buildDeviceNameMap(devices), [devices]);
-  const isActionLocked = busyId !== null || dismissingAll;
+  const clearableRows = useMemo(() => rows.filter((r) => r.clearable), [rows]);
 
-  const handleToggleAutoApply = (next: boolean) => {
-    void Haptics.selectionAsync().catch(() => {});
-    void useEngineStore
-      .getState()
-      .setAutoApplyReceived(next)
-      .catch((error) => {
-        Alert.alert(
-          t("settingsStorage:setFailed"),
-          error instanceof Error ? error.message : undefined,
-        );
-      });
-  };
-
-  const handleApply = async (entry: ReceivedContent) => {
-    if (isActionLocked) return;
+  const handleClearAll = async () => {
+    if (clearing || clearableRows.length === 0) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    setBusyId(entry.receipt_id);
+    setClearing(true);
     try {
-      await useEngineStore.getState().applyReceivedToClipboard(entry.receipt_id);
-    } catch (err) {
-      Alert.alert(
-        t("common:action.copy"),
-        err instanceof Error ? err.message : t("shell:unavailable"),
-      );
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleDismiss = async (entry: ReceivedContent) => {
-    if (isActionLocked) return;
-    void Haptics.selectionAsync().catch(() => {});
-    setBusyId(entry.receipt_id);
-    try {
-      await useEngineStore.getState().dismissReceived(entry.receipt_id);
-    } catch (err) {
-      Alert.alert(
-        t("common:action.close"),
-        err instanceof Error ? err.message : t("shell:unavailable"),
-      );
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleDismissAll = async () => {
-    if (isActionLocked || received.length === 0) return;
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    setDismissingAll(true);
-    try {
-      const ids = received.map((item) => item.receipt_id);
-      for (const receiptId of ids) {
-        await useEngineStore.getState().dismissReceived(receiptId);
+      for (const row of clearableRows) {
+        if (row.source === "transfer") {
+          dismissTransfer(row.id);
+        } else {
+          await useEngineStore.getState().dismissReceived(row.id);
+        }
       }
     } catch (err) {
       Alert.alert(
-        t("common:action.close"),
+        t("history:receiveQueue.clearAll"),
         err instanceof Error ? err.message : t("shell:unavailable"),
       );
     } finally {
-      setDismissingAll(false);
+      setClearing(false);
     }
+  };
+
+  const routeBadge = (route: TransferRoute) => {
+    if (route === "lan_direct") {
+      return {
+        label: t("history:receiveQueue.routeLan"),
+        bg: colors.successContainer,
+        fg: colors.onSuccessContainer,
+      };
+    }
+    if (route === "relay" || route === "hybrid") {
+      return {
+        label: route === "hybrid" ? "Hybrid" : t("history:receiveQueue.routeRelay"),
+        bg: colors.infoContainer,
+        fg: colors.onInfoContainer,
+      };
+    }
+    if (route === "p2p") {
+      return {
+        label: "P2P",
+        bg: colors.accentContainer,
+        fg: colors.onAccentContainer,
+      };
+    }
+    return null;
   };
 
   return (
@@ -188,10 +321,10 @@ export function ReceiveResultsSheet({
       visible={visible}
       onDismiss={onClose}
       containerColor={colors.surfaceLow}
-      fixedHeightRatio={0.48}
+      fixedHeightRatio={0.44}
     >
       <View style={styles.container}>
-        {/* M3 Header Row (matches SendSheet: 36dp height, live count pill + circular close) */}
+        {/* M3 Header Row (fixed 36dp height: title + tabular count pill + Clear + circular close) */}
         <View style={styles.headerRow}>
           <View style={styles.headerTitleGroup}>
             <Text
@@ -199,14 +332,14 @@ export function ReceiveResultsSheet({
               numberOfLines={1}
               style={[styles.headerTitle, { color: colors.textPrimary }]}
             >
-              {t("history:receiveQueue.title")}
+              {t("history:receiveQueue.activityTitle")}
             </Text>
             <View
               style={[
                 styles.countPill,
                 {
                   backgroundColor:
-                    received.length > 0 ? colors.accentContainer : colors.surfaceHigh,
+                    rows.length > 0 ? colors.accentContainer : colors.surfaceHigh,
                 },
               ]}
             >
@@ -215,121 +348,53 @@ export function ReceiveResultsSheet({
                   styles.countPillText,
                   {
                     color:
-                      received.length > 0 ? colors.onAccentContainer : colors.textSecondary,
+                      rows.length > 0 ? colors.onAccentContainer : colors.textSecondary,
                   },
                 ]}
               >
-                {received.length}
+                {rows.length}
               </Text>
             </View>
           </View>
-          <Pressable
-            testID="receive-results-close"
-            accessibilityRole="button"
-            accessibilityLabel={t("common:action.close")}
-            onPress={onClose}
-            android_ripple={{ color: colors.fillTertiary as string, borderless: true }}
-            style={styles.closeBtn}
-          >
-            <X size={20} color={colors.textSecondary as string} />
-          </Pressable>
-        </View>
 
-        {/* Static Top Preference Anchor Card (fixed 64dp height, 0px shift across states) */}
-        <View style={[styles.prefCard, { backgroundColor: colors.surfaceHigh }]}>
-          <Pressable
-            testID="receive-auto-apply-toggle"
-            accessibilityRole="switch"
-            accessibilityState={{ checked: autoApplyReceived }}
-            onPress={() => handleToggleAutoApply(!autoApplyReceived)}
-            style={styles.prefCardLeading}
-          >
-            <View
-              style={[
-                styles.prefIconBox,
-                {
-                  backgroundColor: autoApplyReceived
-                    ? colors.accentContainer
-                    : colors.surfaceLowest,
-                },
-              ]}
-            >
-              <ClipboardCheck
-                size={19}
-                color={
-                  (autoApplyReceived
-                    ? colors.onAccentContainer
-                    : colors.textSecondary) as string
-                }
-              />
-            </View>
-            <View style={styles.prefTextCol}>
-              <Text
-                numberOfLines={1}
-                style={[styles.prefTitle, { color: colors.textPrimary }]}
+          <View style={styles.headerRight}>
+            {clearableRows.length > 0 ? (
+              <Pressable
+                testID="receive-clear-all"
+                accessibilityRole="button"
+                disabled={clearing}
+                hitSlop={6}
+                onPress={() => void handleClearAll()}
+                android_ripple={{ color: colors.fillTertiary as string, borderless: true }}
+                style={[styles.clearBtn, { opacity: clearing ? 0.45 : 1 }]}
               >
-                {t("history:receiveQueue.autoApply")}
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={[styles.prefSub, { color: colors.textSecondary }]}
-              >
-                {autoApplyReceived
-                  ? t("history:receiveQueue.autoApplyOnHint")
-                  : t("history:receiveQueue.autoApplyOffHint")}
-              </Text>
-            </View>
-          </Pressable>
-          <View style={styles.prefSwitchWrap}>
-            <AppHost matchContents>
-              <AppSwitch
-                value={autoApplyReceived}
-                onValueChange={handleToggleAutoApply}
-              />
-            </AppHost>
-          </View>
-        </View>
-
-        {/* Fixed Section Header Row (22dp height, single-line for verbose locales) */}
-        <View style={styles.sectionHeader}>
-          <Text
-            numberOfLines={1}
-            style={[styles.sectionLabel, { color: colors.accent }]}
-          >
-            {t("history:receiveQueue.queueSection", { count: received.length })}
-          </Text>
-          {received.length > 1 ? (
+                <Text
+                  numberOfLines={1}
+                  style={[styles.clearBtnText, { color: colors.textSecondary }]}
+                >
+                  {t("history:receiveQueue.clearAll")}
+                </Text>
+              </Pressable>
+            ) : null}
             <Pressable
-              testID="receive-dismiss-all"
+              testID="receive-results-close"
               accessibilityRole="button"
-              disabled={isActionLocked}
-              hitSlop={8}
-              onPress={() => void handleDismissAll()}
-              style={{ opacity: isActionLocked ? 0.45 : 1 }}
+              accessibilityLabel={t("common:action.close")}
+              onPress={onClose}
+              android_ripple={{ color: colors.fillTertiary as string, borderless: true }}
+              style={styles.closeBtn}
             >
-              <Text
-                numberOfLines={1}
-                style={[styles.dismissAllText, { color: colors.textSecondary }]}
-              >
-                {t("history:receiveQueue.dismissAll")}
-              </Text>
+              <X size={20} color={colors.textSecondary as string} />
             </Pressable>
-          ) : received.length === 1 ? (
-            <Text
-              numberOfLines={1}
-              style={[styles.sectionHint, { color: colors.textSecondary }]}
-            >
-              {t("history:receiveQueue.tapCopyHint")}
-            </Text>
-          ) : null}
+          </View>
         </View>
 
-        {/* Dynamic Queue Viewport (flex: 1 — smooth scroll for 3+, centered M3 card when empty) */}
+        {/* Minimalist Receive Activity Viewport (flex: 1 — 0px top anchor across states) */}
         <View style={styles.body}>
-          {received.length === 0 ? (
+          {rows.length === 0 ? (
             <View
               testID="receive-results-empty"
-              style={[styles.emptyStateCard, { backgroundColor: colors.surfaceLowest }]}
+              style={[styles.emptyCard, { backgroundColor: colors.surfaceLowest }]}
             >
               <View
                 style={[
@@ -343,15 +408,15 @@ export function ReceiveResultsSheet({
               >
                 {hadItemsWhileOpen.current ? (
                   <Check
-                    size={22}
+                    size={21}
                     color={colors.onSuccessContainer as string}
                     strokeWidth={2.5}
                   />
                 ) : (
-                  <Inbox
-                    size={22}
+                  <ArrowDown
+                    size={21}
                     color={colors.textSecondary as string}
-                    strokeWidth={2}
+                    strokeWidth={2.2}
                   />
                 )}
               </View>
@@ -359,17 +424,13 @@ export function ReceiveResultsSheet({
                 numberOfLines={1}
                 style={[styles.emptyTitle, { color: colors.textPrimary }]}
               >
-                {hadItemsWhileOpen.current
-                  ? t("history:receiveQueue.allHandled")
-                  : t("history:receiveQueue.empty")}
+                {t("history:receiveQueue.activityEmpty")}
               </Text>
               <Text
                 numberOfLines={2}
                 style={[styles.emptySub, { color: colors.textSecondary }]}
               >
-                {autoApplyReceived
-                  ? t("history:receiveQueue.autoApplyOnHint")
-                  : t("history:receiveQueue.emptySub")}
+                {t("history:receiveQueue.activityEmptySub")}
               </Text>
             </View>
           ) : (
@@ -378,164 +439,170 @@ export function ReceiveResultsSheet({
               contentContainerStyle={styles.listContent}
               showsVerticalScrollIndicator={false}
             >
-              {received.map((entry) => {
-                const sender = entry.peer_id
-                  ? deviceNames.get(entry.peer_id) ?? entry.peer_id.slice(0, 8)
-                  : entry.channel_id || t("history:receiveQueue.remoteDevice");
-                const isBusy = busyId === entry.receipt_id || dismissingAll;
-                const isApplied = entry.apply_state === "applied";
-                const isFailed = entry.apply_state === "failed";
-                const isApplying = entry.apply_state === "applying";
-                const kind = resolveReceivedKind(entry);
+              {rows.map((row) => {
+                const isLive = row.status === "receiving";
+                const isFailed = row.status === "failed";
+                const isApplying = row.status === "applying";
+                const badge = routeBadge(row.route);
+                const linkedRecord =
+                  row.historyId && row.status === "done"
+                    ? recordMap.get(row.historyId)
+                    : undefined;
+                const canOpenDetail = Boolean(linkedRecord && onSelectItem);
 
-                const iconBg: ColorValue = isApplied
-                  ? colors.successContainer
-                  : isFailed
-                    ? colors.errorContainer
-                    : colors.accentContainer;
+                const iconBg: ColorValue = isFailed
+                  ? colors.errorContainer
+                  : isLive
+                    ? colors.accentContainer
+                    : colors.successContainer;
                 const iconFg = (
-                  isApplied
-                    ? colors.onSuccessContainer
-                    : isFailed
-                      ? colors.onErrorContainer
-                      : colors.onAccentContainer
+                  isFailed
+                    ? colors.onErrorContainer
+                    : isLive
+                      ? colors.onAccentContainer
+                      : colors.onSuccessContainer
                 ) as string;
 
-                const metaColor: ColorValue = isApplied
-                  ? colors.success
-                  : isFailed
-                    ? colors.error
-                    : colors.textSecondary;
-
-                const senderMeta = t("history:receiveQueue.fromSender", {
-                  sender,
-                  time: formatRelativeTime(entry.received_at_ms),
-                });
-                const sizeSuffix = entry.content?.total_size
-                  ? ` · ${formatFileSize(entry.content.total_size)}`
-                  : "";
-                const subtitleText =
-                  isApplied || isFailed || isApplying
-                    ? `${applyStateLabel(entry.apply_state, t)} · ${sender}`
-                    : `${senderMeta}${sizeSuffix}`;
-
                 return (
-                  <View
-                    key={entry.receipt_id}
-                    testID={`receive-item-${entry.receipt_id}`}
+                  <Pressable
+                    key={row.key}
+                    testID={`receive-item-${row.id}`}
+                    disabled={!canOpenDetail}
+                    onPress={() => {
+                      if (!linkedRecord || !onSelectItem) return;
+                      void Haptics.selectionAsync().catch(() => {});
+                      onSelectItem(linkedRecord);
+                    }}
+                    android_ripple={
+                      canOpenDetail ? { color: colors.fillTertiary as string } : undefined
+                    }
                     style={[styles.itemCard, { backgroundColor: colors.surfaceLowest }]}
                   >
-                    <View style={[styles.itemIconBox, { backgroundColor: iconBg }]}>
-                      {isApplied ? (
-                        <Check size={19} color={iconFg} strokeWidth={2.5} />
-                      ) : isFailed ? (
-                        <AlertCircle size={19} color={iconFg} strokeWidth={2.2} />
-                      ) : kind === "image" ? (
-                        <ImageIcon size={19} color={iconFg} />
-                      ) : kind === "file" ? (
-                        <Folder size={19} color={iconFg} />
-                      ) : (
-                        <FileText size={19} color={iconFg} />
-                      )}
-                    </View>
+                    {isLive ? (
+                      <View style={styles.progressBg} pointerEvents="none">
+                        <View
+                          style={[
+                            styles.progressFill,
+                            {
+                              width: `${Math.max(6, row.pct)}%`,
+                              backgroundColor: alpha(
+                                colors.accent,
+                                theme.isDark ? 0.18 : 0.12,
+                              ),
+                            },
+                          ]}
+                        />
+                      </View>
+                    ) : null}
 
-                    <View style={styles.itemMetaCol}>
-                      <Text
-                        numberOfLines={1}
-                        style={[styles.itemTitle, { color: colors.textPrimary }]}
-                      >
-                        {describeReceivedContent(entry, t)}
-                      </Text>
-                      <Text
-                        numberOfLines={1}
-                        style={[styles.itemSub, { color: metaColor }]}
-                      >
-                        {subtitleText}
-                      </Text>
-                    </View>
+                    <View style={styles.itemInner}>
+                      <View style={[styles.itemIconBox, { backgroundColor: iconBg }]}>
+                        {isFailed ? (
+                          <AlertCircle size={18} color={iconFg} strokeWidth={2.2} />
+                        ) : row.kind === "image" ? (
+                          <ImageIcon size={18} color={iconFg} />
+                        ) : row.kind === "file" ? (
+                          <Folder size={18} color={iconFg} />
+                        ) : (
+                          <FileText size={18} color={iconFg} />
+                        )}
+                      </View>
 
-                    <View style={styles.itemActions}>
-                      <Pressable
-                        testID={`receive-item-apply-${entry.receipt_id}`}
-                        accessibilityRole="button"
-                        accessibilityLabel={t("history:receiveQueue.copyToClipboard")}
-                        disabled={isBusy}
-                        hitSlop={4}
-                        onPress={() => void handleApply(entry)}
-                        android_ripple={{ color: colors.fillTertiary as string }}
-                        style={[
-                          styles.copyBtn,
-                          {
-                            backgroundColor: isApplied
-                              ? colors.successContainer
-                              : colors.accent,
-                            opacity: isBusy ? 0.55 : 1,
-                          },
-                        ]}
-                      >
-                        {isBusy && busyId === entry.receipt_id ? (
-                          <ActivityIndicator
-                            size="small"
-                            color={(isApplied ? colors.onSuccessContainer : colors.onAccent) as string}
-                          />
-                        ) : isApplied ? (
-                          <>
+                      <View style={styles.itemMetaCol}>
+                        <View style={styles.itemTitleRow}>
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.itemTitle, { color: colors.textPrimary }]}
+                          >
+                            {row.title}
+                          </Text>
+                          {badge ? (
+                            <View style={[styles.routeTag, { backgroundColor: badge.bg }]}>
+                              <Text
+                                numberOfLines={1}
+                                style={[styles.routeTagText, { color: badge.fg }]}
+                              >
+                                {badge.label}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.itemSub,
+                            { color: isFailed ? colors.error : colors.textSecondary },
+                          ]}
+                        >
+                          {row.subtitle}
+                        </Text>
+                      </View>
+
+                      <View style={styles.itemRight}>
+                        {isLive ? (
+                          <Text style={[styles.pctText, { color: colors.accent }]}>
+                            {row.pct}%
+                          </Text>
+                        ) : isFailed ? (
+                          <View
+                            style={[
+                              styles.statusPill,
+                              { backgroundColor: colors.errorContainer },
+                            ]}
+                          >
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                styles.statusPillText,
+                                { color: colors.onErrorContainer },
+                              ]}
+                            >
+                              {t("history:receiveQueue.failedBadge")}
+                            </Text>
+                          </View>
+                        ) : isApplying ? (
+                          <View
+                            style={[
+                              styles.statusPill,
+                              { backgroundColor: colors.accentContainer },
+                            ]}
+                          >
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                styles.statusPillText,
+                                { color: colors.onAccentContainer },
+                              ]}
+                            >
+                              {t("history:receiveQueue.state.applying")}
+                            </Text>
+                          </View>
+                        ) : (
+                          <View
+                            style={[
+                              styles.statusPill,
+                              { backgroundColor: colors.successContainer },
+                            ]}
+                          >
                             <Check
-                              size={13}
+                              size={12}
                               color={colors.onSuccessContainer as string}
-                              strokeWidth={2.6}
+                              strokeWidth={2.7}
                             />
                             <Text
                               numberOfLines={1}
                               style={[
-                                styles.copyBtnText,
+                                styles.statusPillText,
                                 { color: colors.onSuccessContainer },
                               ]}
                             >
-                              {t("history:receiveQueue.copiedShort")}
+                              {t("history:receiveQueue.receivedBadge")}
                             </Text>
-                          </>
-                        ) : (
-                          <>
-                            <Copy
-                              size={13}
-                              color={colors.onAccent as string}
-                              strokeWidth={2.3}
-                            />
-                            <Text
-                              numberOfLines={1}
-                              style={[styles.copyBtnText, { color: colors.onAccent }]}
-                            >
-                              {t("common:action.copy")}
-                            </Text>
-                          </>
+                          </View>
                         )}
-                      </Pressable>
-
-                      <Pressable
-                        testID={`receive-item-dismiss-${entry.receipt_id}`}
-                        accessibilityRole="button"
-                        accessibilityLabel={t("history:receiveQueue.dismiss")}
-                        disabled={isBusy}
-                        hitSlop={4}
-                        onPress={() => void handleDismiss(entry)}
-                        android_ripple={{ color: colors.fillTertiary as string, borderless: true }}
-                        style={[
-                          styles.dismissBtn,
-                          {
-                            backgroundColor: colors.surfaceHigh,
-                            opacity: isBusy ? 0.45 : 1,
-                          },
-                        ]}
-                      >
-                        <X
-                          size={16}
-                          color={colors.textSecondary as string}
-                          strokeWidth={2.2}
-                        />
-                      </Pressable>
+                      </View>
                     </View>
-                  </View>
+                  </Pressable>
                 );
               })}
             </ScrollView>
@@ -568,23 +635,40 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   headerTitle: {
-    fontSize: 21,
-    fontWeight: "500",
+    fontSize: 20,
+    fontWeight: "600",
     flexShrink: 1,
   },
   countPill: {
-    height: 24,
-    minWidth: 24,
-    paddingHorizontal: 8,
+    height: 22,
+    minWidth: 22,
+    paddingHorizontal: 7,
     borderRadius: 99,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
   },
   countPillText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
+  },
+  headerRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    flexShrink: 0,
+  },
+  clearBtn: {
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: 99,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  clearBtnText: {
+    fontSize: 12.5,
+    fontWeight: "600",
   },
   closeBtn: {
     width: 36,
@@ -594,117 +678,73 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     flexShrink: 0,
   },
-  prefCard: {
-    height: 64,
-    borderRadius: 20,
-    paddingHorizontal: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  prefCardLeading: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  prefIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-  },
-  prefTextCol: {
-    flex: 1,
-    minWidth: 0,
-    gap: 2,
-  },
-  prefTitle: {
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  prefSub: {
-    fontSize: 12,
-  },
-  prefSwitchWrap: {
-    flexShrink: 0,
-  },
-  sectionHeader: {
-    height: 22,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-    paddingHorizontal: 2,
-  },
-  sectionLabel: {
-    fontSize: 12.5,
-    fontWeight: "600",
-    flexShrink: 0,
-    maxWidth: "56%",
-  },
-  dismissAllText: {
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  sectionHint: {
-    fontSize: 11.5,
-    flexShrink: 1,
-    textAlign: "right",
-  },
   body: {
     flex: 1,
     minHeight: 0,
   },
-  emptyStateCard: {
+  emptyCard: {
     flex: 1,
-    borderRadius: 22,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 24,
-    gap: 8,
+    gap: 7,
   },
   emptyIconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 2,
   },
   emptyTitle: {
-    fontSize: 15,
+    fontSize: 14.5,
     fontWeight: "600",
     textAlign: "center",
   },
   emptySub: {
-    fontSize: 12.5,
+    fontSize: 12,
     lineHeight: 18,
     textAlign: "center",
+    maxWidth: 260,
   },
   listScroll: {
     flex: 1,
   },
   listContent: {
-    gap: 10,
+    gap: 9,
     paddingBottom: 4,
   },
   itemCard: {
-    minHeight: 74,
-    borderRadius: 20,
+    minHeight: 68,
+    borderRadius: 18,
+    overflow: "hidden",
+  },
+  progressBg: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  progressFill: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
+  },
+  itemInner: {
     paddingHorizontal: 12,
-    paddingVertical: 12,
+    paddingVertical: 11,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 11,
   },
   itemIconBox: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
+    width: 38,
+    height: 38,
+    borderRadius: 13,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
@@ -712,41 +752,52 @@ const styles = StyleSheet.create({
   itemMetaCol: {
     flex: 1,
     minWidth: 0,
-    gap: 3,
+    gap: 2,
   },
-  itemTitle: {
-    fontSize: 14.5,
-    fontWeight: "600",
-  },
-  itemSub: {
-    fontSize: 12,
-  },
-  itemActions: {
+  itemTitleRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+  },
+  itemTitle: {
+    fontSize: 14,
+    fontWeight: "600",
+    flexShrink: 1,
+  },
+  routeTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 5,
     flexShrink: 0,
   },
-  copyBtn: {
-    height: 36,
-    paddingHorizontal: 13,
-    borderRadius: 99,
+  routeTagText: {
+    fontSize: 10.5,
+    fontWeight: "700",
+  },
+  itemSub: {
+    fontSize: 12,
+    fontVariant: ["tabular-nums"],
+  },
+  itemRight: {
+    flexShrink: 0,
+    alignItems: "flex-end",
+    justifyContent: "center",
+  },
+  pctText: {
+    fontSize: 13.5,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  statusPill: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 5,
-    overflow: "hidden",
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 99,
   },
-  copyBtnText: {
-    fontSize: 12.5,
+  statusPillText: {
+    fontSize: 11.5,
     fontWeight: "600",
-  },
-  dismissBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
   },
 });

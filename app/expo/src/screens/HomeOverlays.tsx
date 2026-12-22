@@ -24,6 +24,10 @@ export function HomeOverlays({ c }: { c: HomeController }) {
       <ReceiveResultsSheet
         visible={c.receiveResultsOpen}
         onClose={() => c.setReceiveResultsOpen(false)}
+        onSelectItem={(item) => {
+          c.setReceiveResultsOpen(false);
+          c.openDetailPage(item);
+        }}
       />
       <HistoryTagEditor item={c.tagEditItem} onClose={c.closeTagEditor} />
       <CardContextOverlay

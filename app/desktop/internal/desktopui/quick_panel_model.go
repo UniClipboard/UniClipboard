@@ -11,6 +11,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -32,6 +34,12 @@ type qpEntry struct {
 type qpAction struct {
 	id, label, shortcut string
 	enabled             bool
+	icon                desktopkit.IconName
+	submenu             bool
+	verbatim            bool
+	separatorBefore     bool
+	hasOnline           bool
+	online              bool
 }
 
 type qpPanelMount struct {
@@ -82,12 +90,16 @@ type quickPanelState struct {
 	mergeCancel                               context.CancelFunc
 	mergeReqKey, mergeReqID, mergeCommittedID string
 	mergeReqUnconfirmed                       bool
+	sendBusy                                  bool
+	sendSince                                 time.Time
+	sendGen                                   uint64
+	sendCancel                                context.CancelFunc
 	entries, rows                             []qpEntry
 	selected, hovered, gridTop                int
 	visible, keyboard, suggestFocused         bool
 	bottomUp                                  bool
 	suggestBelow                              bool
-	menu                                      string
+	menu, menuReturn                          string
 	cursor                                    int
 	previewID, pendingPreview, lastPreviewID  string
 	expanded                                  bool
@@ -103,6 +115,7 @@ type quickPanelState struct {
 	pointerKnown                              bool
 	onUpdate                                  func()
 	onStartStack                              func([]string)
+	onSendQueued                              func(cuehelper.SendNotice)
 	measureText                               func(float32, ui.Span) (float32, float32)
 	stableSatellite                           bool
 	satelliteWidth, satelliteHeight           int
@@ -140,12 +153,70 @@ func (p *quickPanelState) hasActiveFilter() bool {
 	return s.buffer != "" || p.live.d.activeFilterCount() != 0
 }
 
+func (p *quickPanelState) closeMenu() {
+	p.menu = ""
+	p.menuReturn = ""
+}
+
+func (p *quickPanelState) remoteDevices() []device {
+	if p.live == nil || p.live.d == nil {
+		return nil
+	}
+	var out []device
+	for _, peer := range p.live.d.devices {
+		if peer.id == "" || peer.id == "local" {
+			continue
+		}
+		out = append(out, peer)
+	}
+	return out
+}
+
+func (p *quickPanelState) showSendBusy() bool {
+	if p.sendBusy && !p.sendSince.IsZero() && !p.panelNow().Before(p.sendSince.Add(foregroundLoadingIndicatorDelay)) {
+		return true
+	}
+	return p.live.d.live.showBusy()
+}
+
+func (p *quickPanelState) invalidateSend() {
+	p.sendGen++
+	if p.sendCancel != nil {
+		p.sendCancel()
+		p.sendCancel = nil
+	}
+	p.sendBusy = false
+	p.sendSince = time.Time{}
+}
+
+func (p *quickPanelState) canSendActive() bool {
+	if p.inMultiSelect() || !p.queryDue.IsZero() {
+		return false
+	}
+	e := p.active()
+	if e == nil || e.lost {
+		return false
+	}
+	if p.live.d.live.busy || (p.live.system != nil && p.live.system.Busy) || p.showSendBusy() {
+		return false
+	}
+	return len(p.remoteDevices()) > 0
+}
+
+func (p *quickPanelState) menuTitle() string {
+	if p.menu == "send" {
+		return p.tr("发送到")
+	}
+	return p.tr("操作")
+}
+
 func (p *quickPanelState) queryChanged() {
 	p.listBrowsing = false
 	p.suggestFocused = p.search().open
 	p.hovered = -1
 	p.keyboard = true
-	p.menu = ""
+	p.closeMenu()
+	p.invalidateSend()
 	p.queryDue = p.panelNow().Add(300 * time.Millisecond)
 	p.update()
 }
@@ -207,7 +278,9 @@ func (p *quickPanelState) dismissBlur() {
 	}
 	p.blurDue = time.Time{}
 	p.blurObservedDuringConsent = false
+	p.closeMenu()
 	p.invalidateMerge()
+	p.invalidateSend()
 	p.telemetry.setOutcome("dismissed_blur")
 	if p.live != nil && p.live.system != nil {
 		p.live.system.Dismiss(false)
@@ -293,6 +366,9 @@ func (p *quickPanelState) refreshPanelDeadline() {
 		}
 	}
 	if showAt := p.mergeSince.Add(foregroundLoadingIndicatorDelay); p.mergeBusy && !p.mergeSince.IsZero() && now.Before(showAt) && (due.IsZero() || showAt.Before(due)) {
+		due = showAt
+	}
+	if showAt := p.sendSince.Add(foregroundLoadingIndicatorDelay); p.sendBusy && !p.sendSince.IsZero() && now.Before(showAt) && (due.IsZero() || showAt.Before(due)) {
 		due = showAt
 	}
 	if due.Equal(m.deadline) {
@@ -501,6 +577,7 @@ func (p *quickPanelState) selectRow(at int) {
 	if len(p.rows) == 0 {
 		return
 	}
+	p.invalidateSend()
 	p.selected = max(0, min(at, len(p.rows)-1))
 	p.revealSelection = true
 	p.input.Focus()
@@ -529,7 +606,7 @@ func (p *quickPanelState) accept(f searchCandidate) {
 
 func (p *quickPanelState) clear() {
 	p.search().clear(p.live.d)
-	p.menu = ""
+	p.closeMenu()
 	p.queryChanged()
 }
 
@@ -582,10 +659,34 @@ func (p *quickPanelState) restore(paste, plain, keep bool) {
 		return
 	}
 	_ = p.live.system.Start(e.id, plain, paste, keep)
-	p.menu = ""
+	p.closeMenu()
 	p.update()
 }
 func (p *quickPanelState) actions() []qpAction {
+	if p.menu == "send" {
+		peers := p.remoteDevices()
+		canSend := p.canSendActive()
+		rows := make([]qpAction, 0, len(peers)+1)
+		rows = append(rows, qpAction{
+			id:      "send:all",
+			label:   "所有设备",
+			enabled: canSend,
+			icon:    desktopkit.IconDevices,
+		})
+		for i, peer := range peers {
+			rows = append(rows, qpAction{
+				id:              "send:" + peer.id,
+				label:           peer.name,
+				enabled:         canSend,
+				icon:            peer.icon,
+				verbatim:        true,
+				separatorBefore: i == 0,
+				hasOnline:       true,
+				online:          peer.online,
+			})
+		}
+		return rows
+	}
 	if p.inMultiSelect() {
 		canMerge, _ := p.mergeEligibility()
 		visualBusy := p.showMergeBusy()
@@ -595,19 +696,20 @@ func (p *quickPanelState) actions() []qpAction {
 			stackModeLabel = "悬浮形态：切换到跟随光标"
 		}
 		return []qpAction{
-			{"merge_paste", "合并并粘贴", "⏎", canPaste},
-			{"merge_copy", "合并并复制", p.commandLabel() + "C", canMerge && !visualBusy},
-			{"start_stack", "悬浮", "⇧⏎", !visualBusy},
-			{"toggle_stack_mode", stackModeLabel, "", !visualBusy},
-			{"reverse_multi", "反转已选顺序", "", len(p.multiIDs) >= 2 && !visualBusy},
-			{"clear_multi", "清空已选条目", "Esc", len(p.multiIDs) > 0 && !visualBusy},
-			{"exit_multi", "退出多选模式", "", !visualBusy},
+			{id: "merge_paste", label: "合并并粘贴", shortcut: "⏎", enabled: canPaste},
+			{id: "merge_copy", label: "合并并复制", shortcut: p.commandLabel() + "C", enabled: canMerge && !visualBusy},
+			{id: "start_stack", label: "悬浮", shortcut: "⇧⏎", enabled: !visualBusy},
+			{id: "toggle_stack_mode", label: stackModeLabel, enabled: !visualBusy},
+			{id: "reverse_multi", label: "反转已选顺序", enabled: len(p.multiIDs) >= 2 && !visualBusy},
+			{id: "clear_multi", label: "清空已选条目", shortcut: "Esc", enabled: len(p.multiIDs) > 0 && !visualBusy},
+			{id: "exit_multi", label: "退出多选模式", enabled: !visualBusy},
 		}
 	}
 	e := p.active()
 
 	available := e != nil && !p.live.d.live.busy && (p.live.system == nil || !p.live.system.Busy)
 	canPaste := available && p.live.system != nil && p.live.system.CanPaste
+	canSend := available && !e.lost && !p.showSendBusy() && len(p.remoteDevices()) > 0
 	favorite := "收藏"
 	if e != nil && e.favorite {
 		favorite = "取消收藏"
@@ -618,19 +720,20 @@ func (p *quickPanelState) actions() []qpAction {
 		sortActionLabel = "排序：切换到最近使用"
 	}
 	rows := []qpAction{
-		{"paste", "粘贴到原应用", "⏎", canPaste},
-		{"plain", "纯文本粘贴", "⇧⏎", canPaste && (e.kind == "文本" || e.kind == "富文本")},
-		{"keep", "粘贴并保持面板", p.commandLabel() + "⏎", canPaste},
-		{"copy", "复制到剪贴板", p.commandLabel() + "C", available},
+		{id: "paste", label: "粘贴到原应用", shortcut: "⏎", enabled: canPaste},
+		{id: "plain", label: "纯文本粘贴", shortcut: "⇧⏎", enabled: canPaste && (e.kind == "文本" || e.kind == "富文本")},
+		{id: "keep", label: "粘贴并保持面板", shortcut: p.commandLabel() + "⏎", enabled: canPaste},
+		{id: "copy", label: "复制到剪贴板", shortcut: p.commandLabel() + "C", enabled: available},
+		{id: "send", label: "发送到…", shortcut: shortcutHint(overrides, desktopkeys.PanelSend), enabled: canSend, submenu: true},
 	}
 	rows = append(rows, p.quickSmartPreviewActions(e)...)
 	return append(rows,
-		qpAction{"enter_multi", "进入多选模式", "Space", !p.live.d.live.busy},
-		qpAction{"favorite", favorite, shortcutHint(overrides, desktopkeys.PanelFavorite), available},
-		qpAction{"toggle_sort", sortActionLabel, "", true},
-		qpAction{"delete", "删除", p.commandLabel() + "⇧⌫", available},
-		qpAction{"main", "打开主窗口", p.commandLabel() + "⇧O", true},
-		qpAction{"settings", "设置…", p.commandLabel() + ",", true},
+		qpAction{id: "enter_multi", label: "进入多选模式", shortcut: "Space", enabled: !p.live.d.live.busy},
+		qpAction{id: "favorite", label: favorite, shortcut: shortcutHint(overrides, desktopkeys.PanelFavorite), enabled: available},
+		qpAction{id: "toggle_sort", label: sortActionLabel, enabled: true},
+		qpAction{id: "delete", label: "删除", shortcut: p.commandLabel() + "⇧⌫", enabled: available},
+		qpAction{id: "main", label: "打开主窗口", shortcut: p.commandLabel() + "⇧O", enabled: true},
+		qpAction{id: "settings", label: "设置…", shortcut: p.commandLabel() + ",", enabled: true},
 	)
 }
 func (p *quickPanelState) openActions() {
@@ -639,14 +742,16 @@ func (p *quickPanelState) openActions() {
 		return
 	}
 	if p.menu != "" {
-		p.menu = ""
+		p.closeMenu()
 		p.schedulePreview()
 		p.update()
 		return
 	}
 	p.menu = "main"
+	p.menuReturn = ""
 	p.expanded = true
 	p.previewDue = time.Time{}
+	p.satelliteScrollState().ScrollTo(0, 0)
 	p.cursor = 0
 	for i, row := range p.actions() {
 		if row.enabled {
@@ -656,42 +761,112 @@ func (p *quickPanelState) openActions() {
 	}
 	p.update()
 }
+
+func (p *quickPanelState) openSendMenu(fromMain bool) {
+	p.input.Focus()
+	if !p.canSendActive() {
+		return
+	}
+	if p.menu == "send" && !fromMain {
+		p.closeMenu()
+		p.schedulePreview()
+		p.update()
+		return
+	}
+	if fromMain {
+		p.menuReturn = "main"
+	} else {
+		p.menuReturn = ""
+	}
+	p.menu = "send"
+	p.expanded = true
+	p.previewDue = time.Time{}
+	p.satelliteScrollState().ScrollTo(0, 0)
+	p.cursor = 0
+	for i, row := range p.actions() {
+		if row.enabled {
+			p.cursor = i
+			break
+		}
+	}
+	p.update()
+}
+
+func (p *quickPanelState) leaveSendMenu() {
+	if p.menu != "send" {
+		return
+	}
+	if p.menuReturn == "main" {
+		p.menu = "main"
+		p.menuReturn = ""
+		p.satelliteScrollState().ScrollTo(0, 0)
+		rows := p.actions()
+		p.cursor = 0
+		for i, row := range rows {
+			if row.id == "send" && row.enabled {
+				p.cursor = i
+				break
+			}
+		}
+		if len(rows) > 0 && !rows[p.cursor].enabled {
+			for i, row := range rows {
+				if row.enabled {
+					p.cursor = i
+					break
+				}
+			}
+		}
+	} else {
+		p.closeMenu()
+		p.schedulePreview()
+	}
+	p.update()
+}
+
 func (p *quickPanelState) runAction(id string) {
 	switch id {
+	case "send":
+		p.openSendMenu(true)
+		return
 	case "enter_multi":
 		p.enterMultiSelect()
 		return
 	case "merge_paste":
-		p.menu = ""
+		p.closeMenu()
 		p.mergeAndApply(true, false)
 		return
 	case "merge_copy":
-		p.menu = ""
+		p.closeMenu()
 		p.mergeAndApply(false, false)
 		return
 	case "start_stack":
-		p.menu = ""
+		p.closeMenu()
 		p.startFloatingStack()
 		return
 	case "toggle_stack_mode":
-		p.menu = ""
+		p.closeMenu()
 		p.toggleStackDisplayMode()
 		return
 	case "toggle_sort":
-		p.menu = ""
+		p.closeMenu()
 		p.toggleHistorySort()
 		return
 	case "reverse_multi":
-		p.menu = ""
+		p.closeMenu()
 		p.reverseMultiSelect()
 		return
 	case "clear_multi":
-		p.menu = ""
+		p.closeMenu()
 		p.clearMultiSelection()
 		return
 	case "exit_multi":
-		p.menu = ""
+		p.closeMenu()
 		p.exitMultiSelect()
+		return
+	}
+
+	if target, ok := strings.CutPrefix(id, "send:"); ok {
+		p.liveSendTo(target)
 		return
 	}
 
@@ -704,6 +879,12 @@ func (p *quickPanelState) runAction(id string) {
 func (p *quickPanelState) navigate(down bool) {
 	if p.menu != "" {
 		rows := p.actions()
+		if len(rows) == 0 {
+			return
+		}
+		if p.cursor < 0 || p.cursor >= len(rows) {
+			p.cursor = 0
+		}
 		step := 1
 		if !down {
 			step = -1
@@ -834,8 +1015,11 @@ func (p *quickPanelState) escape() {
 		p.live.system.CancelPortalOperation()
 	}
 	switch {
+	case p.menu == "send" && p.menuReturn == "main":
+		p.leaveSendMenu()
+		return
 	case p.menu != "":
-		p.menu = ""
+		p.closeMenu()
 		p.schedulePreview()
 	case len(p.suggestions()) > 0:
 		p.search().dismissed = true
@@ -852,6 +1036,7 @@ func (p *quickPanelState) escape() {
 		p.blurDue = time.Time{}
 		p.blurObservedDuringConsent = false
 		p.invalidateMerge()
+		p.invalidateSend()
 		if p.live.system != nil {
 			p.live.system.Dismiss(true)
 		}
@@ -885,7 +1070,7 @@ func (p *quickPanelState) host(action string) {
 
 func (p *quickPanelState) toggleFavoriteFilter() {
 	p.live.d.setSearchCondition("favorite", plugin.TagFavorite)
-	p.menu = ""
+	p.closeMenu()
 	p.search().open, p.suggestFocused = false, false
 	p.queryDue = time.Time{}
 	p.applySearch()
@@ -895,7 +1080,7 @@ func (p *quickPanelState) toggleFavoriteFilter() {
 func (p *quickPanelState) setFavoriteFilter(enabled bool) {
 	if enabled {
 		p.search().clear(p.live.d)
-		p.menu = ""
+		p.closeMenu()
 		p.queryDue = time.Time{}
 		p.suggestFocused = false
 	}

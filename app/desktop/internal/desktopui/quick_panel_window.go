@@ -28,6 +28,7 @@ const (
 	qpSatelliteMenuPad       = 12
 	qpSatelliteMenuListPad   = 6
 	qpSatelliteMenuRowHeight = 30
+	qpSatelliteMenuSepHeight = 9
 	qpSatelliteMenuRowGap    = 2
 	qpSatelliteHeaderPadTop  = 12
 	qpSatelliteHeaderPadSide = 16
@@ -55,7 +56,9 @@ type qpSatelliteSizeKey struct {
 	language        string
 	stableSatellite bool
 	menu            string
+	menuReturn      string
 	actionRows      int
+	actionSeps      int
 	multi           bool
 	multiCount      int
 	multiCanMerge   bool
@@ -85,7 +88,14 @@ func (p *quickPanelState) satelliteSizeKey() qpSatelliteSizeKey {
 		menu:            p.menu,
 	}
 	if p.menu != "" {
-		key.actionRows = len(p.actions())
+		key.menuReturn = p.menuReturn
+		actions := p.actions()
+		key.actionRows = len(actions)
+		for _, act := range actions {
+			if act.separatorBefore {
+				key.actionSeps++
+			}
+		}
 		return key
 	}
 	if p.inMultiSelect() {
@@ -152,12 +162,20 @@ func (p *quickPanelState) computeSatelliteSize(scale float32, minHeight, maxHeig
 
 	if p.menu != "" {
 		width = max(1, int(math.Round(float64(qpSatelliteMenuWidth*scale))))
-		title := p.tr("操作")
+		title := p.menuTitle()
 		headerW := max(float32(1), float32(width)-2*qpSatelliteBorder-2*qpSatelliteMenuPad)
 		headerH := p.measureTextHeight(headerW, title, "", 11*textScale, 0, float32(maxHeight)) + 2*qpSatelliteMenuPad
 		footerH := p.measureTextHeight(headerW, p.tr("↑↓ 选择 · ⏎ 执行 · esc 返回"), "", 11*textScale, 0, float32(maxHeight)) + 20
-		rows := len(p.actions())
-		listH := float32(2*qpSatelliteMenuListPad + rows*qpSatelliteMenuRowHeight + max(0, rows-1)*qpSatelliteMenuRowGap)
+		actions := p.actions()
+		rows := len(actions)
+		seps := 0
+		for _, act := range actions {
+			if act.separatorBefore {
+				seps++
+			}
+		}
+		items := rows + seps
+		listH := float32(2*qpSatelliteMenuListPad + rows*qpSatelliteMenuRowHeight + seps*qpSatelliteMenuSepHeight + max(0, items-1)*qpSatelliteMenuRowGap)
 		total := float32(2*qpSatelliteBorder) + headerH + listH + footerH
 		height = max(minHeight, min(maxHeight, int(math.Ceil(float64(total)))))
 		return width, height

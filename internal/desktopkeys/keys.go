@@ -46,6 +46,7 @@ const (
 	PanelFavorite        = "quickPanel.favorite"
 	PanelFavoritesFilter = "quickPanel.favoritesFilter"
 	PanelActions         = "quickPanel.actions"
+	PanelSend            = "quickPanel.send"
 	PanelClear           = "quickPanel.clear"
 )
 
@@ -98,6 +99,7 @@ func buildActionsForGOOS(goos string) []Action {
 		{PanelFavorite, Panel, "切换收藏", []string{"mod+shift+f"}},
 		{PanelFavoritesFilter, Panel, "切换仅看已收藏", []string{"mod+f"}},
 		{PanelActions, Panel, "打开动作菜单", []string{"mod+k"}},
+		{PanelSend, Panel, "发送到设备", []string{"mod+shift+d"}},
 		{PanelClear, Panel, "清空搜索和筛选", []string{"mod+backspace"}},
 		{StackPrev, Stack, "上一张", []string{"shift+arrowleft", "shift+arrowup"}},
 		{StackNext, Stack, "下一张", []string{"shift+arrowright", "shift+arrowdown"}},

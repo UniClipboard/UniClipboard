@@ -22,17 +22,20 @@ import (
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
-// InitialState seeds the Cue window with either an Action Cue slot, an active
-// inbound ReceiveSnapshot, or both.
+// InitialState seeds the Cue window with an Action Cue slot, an active
+// inbound ReceiveSnapshot, an outbound SendSnapshot, or combinations thereof.
 type InitialState struct {
-	Slot    *api.CueSlot
-	Receive *ReceiveSnapshot
+	Slot       *api.CueSlot
+	Receive    *ReceiveSnapshot
+	Send       *SendSnapshot
+	SendNotice *cuehelper.SendNotice
 }
 
 // Signal is a private IPC request to refresh or clear the Cue window.
 type Signal struct {
 	Context context.Context
 	CueID   string
+	Send    *cuehelper.SendNotice
 	Clear   bool
 	Shown   chan<- string
 }
@@ -69,6 +72,9 @@ type cueWindow struct {
 	visibleID    string
 
 	activeReceiveID atomic.Value
+
+	activeSendMu sync.Mutex
+	activeSend   cuehelper.SendNotice
 }
 
 // RunWindow displays the current Cue (receive progress and/or action capsule)
@@ -124,11 +130,46 @@ func newCueWindow(ctx context.Context, client *api.Client, cfg config.Desktop, i
 	} else {
 		w.activeReceiveID.Store("")
 	}
+	if initial.Send != nil {
+		w.ctrl.UpdateSend(*initial.Send, now)
+		if initial.Send.Phase == SendPhaseSending {
+			notice := cuehelper.SendNotice{
+				OperationID: initial.Send.OperationID,
+				RequestID:   initial.Send.RequestID,
+				TargetName:  initial.Send.TargetName,
+				TargetCount: initial.Send.TargetCount,
+			}
+			if initial.SendNotice != nil {
+				notice = *initial.SendNotice
+			}
+			w.setActiveSend(notice)
+		}
+	}
 	if initial.Slot != nil {
 		w.ctrl.Update(*initial.Slot, now)
 		w.currentID = initial.Slot.CueID
 	}
 	return w
+}
+
+func (w *cueWindow) setActiveSend(notice cuehelper.SendNotice) {
+	w.activeSendMu.Lock()
+	w.activeSend = notice
+	w.activeSendMu.Unlock()
+}
+
+func (w *cueWindow) getActiveSend() cuehelper.SendNotice {
+	w.activeSendMu.Lock()
+	defer w.activeSendMu.Unlock()
+	return w.activeSend
+}
+
+func (w *cueWindow) clearActiveSend(opID string) {
+	w.activeSendMu.Lock()
+	if opID == "" || w.activeSend.OperationID == opID {
+		w.activeSend = cuehelper.SendNotice{}
+	}
+	w.activeSendMu.Unlock()
 }
 
 func (w *cueWindow) sendKeepAlive(cueID string) {
@@ -235,7 +276,8 @@ func (w *cueWindow) clearCue(id string) {
 	if w.nextSlot != nil && id == w.nextSlot.CueID {
 		w.nextSlot = nil
 	}
-	if !w.acting && id != "" && id == w.currentID && w.ctrl.Snapshot().Receive == nil {
+	snap := w.ctrl.Snapshot()
+	if !w.acting && id != "" && id == w.currentID && snap.Receive == nil && snap.Send == nil {
 		w.quit()
 	}
 }
@@ -312,6 +354,24 @@ func (w *cueWindow) cancelReceive(opID string) {
 	}()
 }
 
+func (w *cueWindow) cancelSend(opID, reqID string) {
+	if w.acting || w.ctx.Err() != nil {
+		return
+	}
+	w.acting = true
+	w.clearActiveSend(opID)
+	w.ctrl.ClearSend(opID)
+	w.hide()
+	go func() {
+		if reqID != "" {
+			dctx, dcancel := context.WithTimeout(w.ctx, 2*time.Second)
+			defer dcancel()
+			_ = w.client.CancelSubmission(dctx, reqID)
+		}
+		w.actionDone <- struct{}{}
+	}()
+}
+
 func (w *cueWindow) presentSlot(slot *api.CueSlot) {
 	if !w.ctrl.Snapshot().IsReceiveMode() {
 		w.publish("")
@@ -333,6 +393,22 @@ func (w *cueWindow) presentReceive(rs ReceiveSnapshot) {
 		w.activeReceiveID.Store(rs.OperationID)
 	} else {
 		w.activeReceiveID.Store("")
+	}
+	w.showPill()
+}
+
+func (w *cueWindow) presentSend(ss SendSnapshot, notice cuehelper.SendNotice) {
+	if w.ctrl.Snapshot().Slot != nil {
+		w.publish("")
+		w.currentID = ""
+	}
+	w.ctrl.UpdateSend(ss, time.Now())
+	if ss.Phase == SendPhaseSending {
+		notice.OperationID = ss.OperationID
+		notice.RequestID = ss.RequestID
+		w.setActiveSend(notice)
+	} else {
+		w.clearActiveSend(ss.OperationID)
 	}
 	w.showPill()
 }
@@ -411,6 +487,7 @@ func (w *cueWindow) onAppReady() {
 				OnTrigger:       w.trigger,
 				OnDismiss:       w.dismiss,
 				OnCancelReceive: w.cancelReceive,
+				OnCancelSend:    w.cancelSend,
 				OnHover:         w.onHover,
 				onLayout:        w.onLayout,
 			})
@@ -514,6 +591,51 @@ func selectReceiveOperation(ops []engine.Operation, tracked string) *engine.Oper
 	return activeOp
 }
 
+func (w *cueWindow) reconcileSend(notice cuehelper.SendNotice, fromSignal bool) {
+	if notice.OperationID == "" {
+		notice = w.getActiveSend()
+		if notice.OperationID == "" {
+			return
+		}
+	}
+	rctx, rcancel := context.WithTimeout(w.ctx, time.Second)
+	op, err := w.client.Operation(rctx, notice.OperationID)
+	rcancel()
+	if err != nil {
+		if fromSignal {
+			ss := SendSnapshotFromNotice(notice)
+			mygo.RunOnMain(func() {
+				if w.acting || w.ctx.Err() != nil {
+					return
+				}
+				w.presentSend(ss, notice)
+			})
+		}
+		return
+	}
+	ss, ok := SendSnapshotFromOperation(op, w.resolvePeerName, notice)
+	if !ok {
+		opID := notice.OperationID
+		w.clearActiveSend(opID)
+		mygo.RunOnMain(func() {
+			w.ctrl.ClearSend(opID)
+			snap := w.ctrl.Snapshot()
+			if snap.Slot == nil && snap.Receive == nil && !w.acting {
+				w.quit()
+			} else if !w.acting {
+				w.pill.Set(snap)
+			}
+		})
+		return
+	}
+	mygo.RunOnMain(func() {
+		if w.acting || w.ctx.Err() != nil {
+			return
+		}
+		w.presentSend(ss, notice)
+	})
+}
+
 func (w *cueWindow) reconcileCue() {
 	cctx, ccancel := context.WithTimeout(w.ctx, time.Second)
 	st, err := w.client.Cue(cctx)
@@ -533,6 +655,13 @@ func (w *cueWindow) reconcileCue() {
 func (w *cueWindow) handleSignal(sig Signal) {
 	if sig.Clear {
 		mygo.RunOnMain(func() { w.clearCue(sig.CueID) })
+		return
+	}
+	if sig.Send != nil {
+		notice := *sig.Send
+		w.setActiveSend(notice)
+		w.reconcileSend(notice, true)
+		sig.Shown <- ""
 		return
 	}
 	if sig.CueID == "" {
@@ -640,9 +769,13 @@ func (w *cueWindow) runLoop() {
 			mygo.RunOnMain(func() { w.clearCue(id) })
 		case <-w.opsWake:
 			w.reconcileReceive()
+			w.reconcileSend(cuehelper.SendNotice{}, false)
 		case <-opsPollTicker.C:
 			if tracked, _ := w.activeReceiveID.Load().(string); tracked != "" {
 				w.reconcileReceive()
+			}
+			if w.getActiveSend().OperationID != "" {
+				w.reconcileSend(cuehelper.SendNotice{}, false)
 			}
 		case <-w.cueWake:
 			w.reconcileCue()

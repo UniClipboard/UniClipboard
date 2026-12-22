@@ -107,6 +107,46 @@ controls = [
 ]
 
 [[cues]]
+id = "action-cue:send-determinate"
+family = "action"
+toolbar_name_key = "快捷操作"
+pill_color_token = "cue.bg"
+min_interactive_controls = 1
+controls = [
+  { id = "dismiss", role = "button", kind = "circular_30", name_key = "取消发送" },
+]
+
+[[cues]]
+id = "action-cue:send-indeterminate"
+family = "action"
+toolbar_name_key = "快捷操作"
+pill_color_token = ""
+min_interactive_controls = 1
+controls = [
+  { id = "dismiss", role = "button", kind = "circular_30", name_key = "取消发送" },
+]
+
+[[cues]]
+id = "action-cue:send-completed"
+family = "action"
+toolbar_name_key = "快捷操作"
+pill_color_token = "cue.bg+ok_wash"
+min_interactive_controls = 1
+controls = [
+  { id = "dismiss", role = "button", kind = "circular_30", name_key = "关闭" },
+]
+
+[[cues]]
+id = "action-cue:send-failed"
+family = "action"
+toolbar_name_key = "快捷操作"
+pill_color_token = "cue.bg+err_bg"
+min_interactive_controls = 1
+controls = [
+  { id = "dismiss", role = "button", kind = "circular_30", name_key = "关闭" },
+]
+
+[[cues]]
 id = "action-cue:morph-mid"
 family = "action"
 toolbar_name_key = "快捷操作"
@@ -234,6 +274,14 @@ zero_pixel_diff_outside = true
 id = "SPEC-CUE-DYN-RECEIVE-PROGRESS"
 scene = "action-cue:receive-determinate"
 action = "receive_progress_step"
+allow_regions = ["left_of_dismiss"]
+zero_bounds_shift = true
+zero_pixel_diff_outside = true
+
+[[transitions]]
+id = "SPEC-CUE-DYN-SEND-PROGRESS"
+scene = "action-cue:send-determinate"
+action = "send_progress_step"
 allow_regions = ["left_of_dismiss"]
 zero_bounds_shift = true
 zero_pixel_diff_outside = true

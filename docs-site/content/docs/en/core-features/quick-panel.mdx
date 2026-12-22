@@ -39,9 +39,19 @@ In single-select mode, click a history row or image tile to select it, or double
 | `Shift+Enter` | Paste as plain text (strips rich-text formatting); not supported for images, files, or HTML-only items |
 | `Cmd+Enter` / `Ctrl+Enter` | Paste and reopen the panel for pasting multiple items in a row |
 | Copy | Write to the clipboard only, without simulating keystrokes |
-| `Esc` | Close the suggestion flyout first, then clear active search filters; with neither active, close the panel and return focus to the previous app if unic is still in front |
+| `Cmd+Shift+D` / `Ctrl+Shift+D` | Open the **Send to** device picker to send the selected item to all paired devices or a specific peer (also under **Actions → Send to…**) |
+| `Esc` | Close the suggestion flyout or step back from a submenu first, then clear active search filters; with neither active, close the panel and return focus to the previous app if unic is still in front |
 
 Choose **Delete** in the **Actions** menu to remove the active item. The panel selects the next item in the current results, selects the previous one when deleting the last item, and clears selection if no results remain.
+
+### Send to Another Device
+
+In single-select mode, press `Cmd+Shift+D` (macOS) or `Ctrl+Shift+D` (Windows / Linux)—or choose **Send to…** in the **Actions** menu (`⌘K` / `Ctrl+K`)—to send the active item directly to other devices:
+
+- **Device list & online indicators**: Lists **All devices** at the top, followed by each paired remote peer with an online/offline status dot (offline peers remain selectable, for example when using [Hybrid Relay](./hybrid-relay)). The local device is never listed.
+- **Full keyboard navigation**: Press `→` or `Enter` on **Send to…** in the **Actions** menu to open the submenu; use `↑`/`↓` and `Enter` to send, or press `←`, `Backspace`, or `Esc` to step back to the **Actions** menu (or close the picker when opened via shortcut).
+- **Progress & completion feedback**: Once queued, Quick Panel closes and restores focus to your previous app, handing status feedback to the bottom [Action Cue](./action-cue) pill (a brief green notice for fast sends, live byte progress with `×` cancel for large transfers, or a red notice on partial/failed sends). If queueing fails, Quick Panel stays open.
+- **Availability**: Available in single-select mode only; disabled when no remote peer is paired or the item's content is unavailable.
 
 Quick Panel shares the same [search syntax](../reference/search-syntax) and sort preference (`desktop.history_sort`, defaulting to **Recently Used**) with the main window:
 
@@ -102,7 +112,7 @@ Floating Stack lets you collect clipboard items in FIFO order and paste them one
 
 In **Settings → Shortcuts**, each action supports multiple key bindings: click a keycap to edit or remove it, or click `+` to add another. Two-step chords stay valid within 1 second of the first step.
 
-Global shortcuts include opening Quick Panel, **Floating Collect / Paste in Order** (default `⌘⌃C` / `Ctrl+Alt+C`), plus **Show Main Window** and **Open Favorites in Quick Panel** (unbound by default).
+Global shortcuts include opening Quick Panel, **Floating Collect / Paste in Order** (default `⌘⌃C` / `Ctrl+Alt+C`), plus **Show Main Window** and **Open Favorites in Quick Panel** (unbound by default). Quick Panel actions—including **Send to device** (`quickPanel.send`, default `Cmd+Shift+D` / `Ctrl+Shift+D`)—can also be customized or disabled on the same page.
 
 Temporary session shortcuts live in the **Floating Stack (active session only)** group and unregister automatically when Floating Stack exits (Wayland falls back to the clickable bottom capsule):
 
@@ -131,6 +141,7 @@ intercept_paste = true                # Temporarily use ⌘V / Ctrl+V while queu
 
 [desktop.shortcuts]
 "clipboard.search" = ["mod+f"]        # Empty array [] disables the binding
+"quickPanel.send" = ["mod+shift+d"]   # Quick Panel "Send to device"; [] disables
 ```
 
 `quick_panel_double_tap` opens the panel by double-tapping a modifier key (off by default; requires Accessibility permission on macOS and is not supported on Wayland). See [Configuration](../reference/configuration#desktop) for full details.

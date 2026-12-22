@@ -143,16 +143,18 @@ func (p *quickPanelState) clampGridTopForSelection() {
 func (p *quickPanelState) enterMultiSelect() {
 	p.multiMode = true
 	p.listBrowsing = true
-	p.menu = ""
+	p.closeMenu()
+	p.invalidateSend()
 	p.clampGridTopForSelection()
 	p.update()
 }
 
 func (p *quickPanelState) toggleMultiSelect(e qpEntry) {
 	p.invalidateMerge()
+	p.invalidateSend()
 	p.multiMode = true
 	p.listBrowsing = true
-	p.menu = ""
+	p.closeMenu()
 	if p.multiEntries == nil {
 		p.multiEntries = map[string]qpEntry{}
 	}
@@ -170,7 +172,7 @@ func (p *quickPanelState) toggleMultiSelect(e qpEntry) {
 func (p *quickPanelState) addMultiEntry(e qpEntry) {
 	p.multiMode = true
 	p.listBrowsing = true
-	p.menu = ""
+	p.closeMenu()
 	if p.multiEntries == nil {
 		p.multiEntries = map[string]qpEntry{}
 	}
@@ -388,7 +390,7 @@ func (p *quickPanelState) startFloatingStack() {
 		return
 	}
 	p.onStartStack(slices.Clone(p.multiIDs))
-	p.menu = ""
+	p.closeMenu()
 	p.resetMultiSelect()
 	if p.live.system != nil {
 		p.live.system.Dismiss(true)

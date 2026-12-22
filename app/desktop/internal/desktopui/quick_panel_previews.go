@@ -476,7 +476,7 @@ func (p *quickPanelState) runSmartPreviewAction(id string) bool {
 	default:
 		return false
 	}
-	p.menu = ""
+	p.closeMenu()
 	p.update()
 	return true
 }

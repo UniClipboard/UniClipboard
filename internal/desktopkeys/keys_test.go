@@ -51,6 +51,9 @@ func TestBuildActionsForGOOSFloatingStackDefaults(t *testing.T) {
 			if got := find(StackPaste); !slices.Equal(got, tc.wantStackPaste) {
 				t.Fatalf("StackPaste defaults for %s = %v, want %v", tc.goos, got, tc.wantStackPaste)
 			}
+			if got := find(PanelSend); !slices.Equal(got, []string{"mod+shift+d"}) {
+				t.Fatalf("PanelSend defaults for %s = %v, want [mod+shift+d]", tc.goos, got)
+			}
 		})
 	}
 }

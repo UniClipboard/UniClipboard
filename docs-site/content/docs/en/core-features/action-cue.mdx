@@ -1,13 +1,14 @@
 ---
 title: Action Cue
-description: A non-activating floating pill at the bottom of the screen that displays live receive progress for incoming transfers and morphs into one-click or one-key follow-up actions.
+description: A non-activating floating pill at the bottom of the screen that displays live send/receive progress and quick send feedback, and morphs into one-click or one-key follow-up actions.
 ---
 
 Action Cue is a lightweight floating pill in the desktop app (`unic-desktop`). It appears near the bottom center of your screen without interrupting the app you are using; headless and CLI-only deployments do not include this UI.
 
-It helps with two everyday moments:
+It helps with three everyday moments:
 
-- **Track large transfers**: When receiving files, folders, or larger items (`>= 256 KiB`) from another device, it displays live progress and lets you cancel anytime with `×`.
+- **Track incoming transfers**: When receiving files, folders, or larger items (`>= 256 KiB`) from another device, it displays live progress and lets you cancel anytime with `×`.
+- **Confirm sends from Quick Panel**: After sending an item to another device from [Quick Panel](./quick-panel), it shows a brief completion pill for quick sends or live progress with cancel support for large transfers.
 - **Open links or files in one step**: When a web link, file, or item matching an [action plugin](./tags-and-actions) arrives, the pill appears (or morphs seamlessly in place) so you can click once or press one key to open the link, reveal or open the file, or run an action.
 
 ![Close-up of the floating Action Cue pill showing the primary action with a Space keycap, a secondary action, and the circular countdown dismiss button](/images/docs/core-features/action-cue-pill.png)
@@ -24,7 +25,7 @@ In action mode, the capsule uses a compact single-row layout that **shows only a
 
 - **Non-activating & click-through**: Showing the pill never steals keyboard focus from your active app, and the transparent shadow area around the pill passes mouse input through to underlying windows.
 - **Hover to pause**: Hovering over the pill pauses the countdown and keeps the Cue slot alive until you move the pointer away.
-- **Temporary shortcut**: The default `Space` shortcut is active **only while an Action Cue pill is visible** (never during receive progress) and releases immediately once triggered, dismissed, or expired, so normal typing is unaffected.
+- **Temporary shortcut**: The default `Space` shortcut is active **only while an Action Cue pill is visible** (never during send or receive progress) and releases immediately once triggered, dismissed, or expired, so normal typing is unaffected.
 - **Linux Wayland note**: To avoid repeated desktop Global Shortcuts portal prompts, this temporary global shortcut is not registered on Wayland sessions; clicking the pill or running `unic-desktop --cue-trigger` still works.
 - **Pauses during Quick Panel & Floating Stack**: While [Quick Panel](./quick-panel) is open or [Floating Stack](./quick-panel#floating-stack-sequential-paste) is active, Action Cue and its temporary shortcut pause automatically and resume once dismissed.
 
@@ -37,6 +38,15 @@ When receiving inbound files, folders, or payloads of **256 KiB or larger** from
 - **Minimal transfer metadata only**: Shows the source device name, content category, progress bar, and received/total bytes (or an indeterminate gliding bar when total size is unknown)—never filenames, file paths, or clipboard text.
 - **Discard mid-transfer**: Clicking the `×` button on the right discards the in-flight transfer and cleans up temporary data.
 - **Seamless transition on completion**: Once received, the pill briefly shows a green completion state. If follow-up actions are available (such as "Open file" / "Reveal in folder" or a plugin action), it **morphs smoothly in place** into an Action Cue with a 5-second countdown; otherwise it auto-dismisses after a brief hold.
+
+## Send Progress and Feedback from Quick Panel
+
+When you send an item from [Quick Panel](./quick-panel) using `Cmd+Shift+D` / `Ctrl+Shift+D` (or **Actions → Send to…**), Quick Panel closes once queued and hands status feedback to the same bottom floating pill:
+
+- **Quick sends**: Briefly displays a green completion capsule (such as "Sent to \<device\>" or "Sent to N devices") and auto-dismisses.
+- **Large or slower transfers**: Shows the target device (or device count), percentage, progress bar, and transferred/total bytes (or an indeterminate gliding bar when total size is unknown). Click `×` on the right anytime to cancel sending.
+- **Partial or failed sends**: Briefly displays a red status capsule (showing the delivered/total count for partial sends) before auto-dismissing.
+- Follows the same **Action Cue** toggle (`desktop.cue.enabled`), and does not register the temporary Cue shortcut while displaying send progress.
 
 ## Built-in Quick Open Actions
 
@@ -52,7 +62,7 @@ The desktop host includes built-in **Quick Open** actions that work out of the b
 | Email addresses | `email` | Off | Synced email addresses to compose in the default mail client |
 
 <Callout>
-To prevent popups every time you copy locally, Action Cue triggers **only for items synced from other devices** by default.
+To prevent popups every time you copy locally, Quick Open and plugin Action Cues trigger **only for items synced from other devices** by default; explicit sends from Quick Panel still use the same pill for progress and completion feedback.
 </Callout>
 
 ## Plugin Extensions & Local-Copy Gate
@@ -94,5 +104,5 @@ See [Configuration](../reference/configuration#desktop) for the full reference.
 
 ## Privacy & Ephemeral Process Model
 
-- **No sensitive content exposed**: Action mode displays action titles and icons only, and receive-progress mode displays source device, content category, and byte progress only—never clipboard text, filenames, file paths, or URLs. Inter-process notifications carry only internal IDs without any clipboard content.
+- **No sensitive content exposed**: Action mode displays action titles and icons only, and send/receive progress modes display device names or counts, transfer status, content category, and byte progress only—never clipboard text, filenames, file paths, URLs, or device addresses. Inter-process notifications carry only internal IDs without any clipboard content.
 - **On-demand window lifecycle**: The Cue window (`unic-desktop --cue`) is launched on demand and exits automatically once triggered, dismissed, or expired so it keeps no idle GUI window around.

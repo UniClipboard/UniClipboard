@@ -38,6 +38,7 @@ type PillCallbacks struct {
 	OnTrigger       func(cueID, actionKey string)
 	OnDismiss       func(cueID string)
 	OnCancelReceive func(opID string)
+	OnCancelSend    func(opID, reqID string)
 	OnHover         func(hovered bool)
 	onLayout        func(cueID string, bounds ui.Rect)
 }
@@ -230,7 +231,7 @@ func RenderLivePill(state *ui.Signal[PillState], cb PillCallbacks) {
 		Children(func() {
 			ui.Show(func() bool {
 				snap := state.Get()
-				return actionVisible(snap) || snap.Receive != nil
+				return actionVisible(snap) || snap.Receive != nil || snap.Send != nil
 			}, func() {
 				renderCapsule(state, pal, cb)
 			})
@@ -264,32 +265,25 @@ func renderCapsule(state *ui.Signal[PillState], pal Palette, cb PillCallbacks) {
 		).
 		OnHover(cb.OnHover)
 
-	type washState struct {
-		receive ReceiveSnapshot
-		alpha   float32
-		time    float64
-	}
-	wash := ui.NewMemo(func() washState {
+	wash := ui.NewMemo(func() pillWashState {
 		snap := state.Get()
-		recv, alpha := snap.Receive, float32(1)
-		if actionVisible(snap) && snap.IsMorphing() {
-			recv = snap.PrevRecv
-			alpha = 1 - easeOutMorph(clamp01(snap.MorphT/0.78))
+		if actionVisible(snap) && snap.IsMorphing() && snap.PrevRecv != nil {
+			alpha := 1 - easeOutMorph(clamp01(snap.MorphT/0.78))
+			return washStateFromReceive(snap.PrevRecv, alpha, snap.AnimTime)
 		}
-		if recv == nil {
-			return washState{}
+		if !actionVisible(snap) && snap.Receive != nil {
+			return washStateFromReceive(snap.Receive, 1, snap.AnimTime)
 		}
-		data := washState{receive: *recv, alpha: alpha}
-		if recv.Indeterminate && recv.Phase == ReceivePhaseReceiving {
-			data.time = snap.AnimTime
+		if !actionVisible(snap) && snap.Send != nil {
+			return washStateFromSend(snap.Send, 1, snap.AnimTime)
 		}
-		return data
+		return pillWashState{}
 	})
 	pill.Draw(func(p *ui.Painter, r ui.Rect) {
 		w := wash.Peek()
-		drawAmbientWash(p, r, &w.receive, w.alpha, w.time, pal)
+		drawTransferWash(p, r, w.kind, w.fraction, w.indeterminate, w.alpha, w.time, pal)
 	})
-	ui.Watch(wash.Get, func(_, _ washState) { pill.Repaint() })
+	ui.Watch(wash.Get, func(_, _ pillWashState) { pill.Repaint() })
 
 	if cb.onLayout != nil {
 		c := ui.Current()
@@ -330,6 +324,8 @@ func renderCapsule(state *ui.Signal[PillState], pal Palette, cb PillCallbacks) {
 				return 2
 			case actionVisible(snap):
 				return 1
+			case snap.Receive == nil && snap.Send != nil:
+				return 3
 			default:
 				return 0
 			}
@@ -339,6 +335,8 @@ func renderCapsule(state *ui.Signal[PillState], pal Palette, cb PillCallbacks) {
 				renderPillMorph(state, pal, cb)
 			case 1:
 				renderPillActions(state, pal, cb)
+			case 3:
+				renderPillSend(state, pal)
 			default:
 				renderPillReceive(state, func(s PillState) *ReceiveSnapshot { return s.Receive }, pal)
 			}
@@ -375,16 +373,24 @@ func renderPillMorph(state *ui.Signal[PillState], pal Palette, cb PillCallbacks)
 }
 
 func renderPillDismiss(state *ui.Signal[PillState], pal Palette, cb PillCallbacks) {
-	cancel := func() bool {
+	cancelReceive := func() bool {
 		snap := state.Get()
 		return !actionVisible(snap) && snap.Receive != nil && snap.Receive.Phase == ReceivePhaseReceiving
 	}
+	cancelSend := func() bool {
+		snap := state.Get()
+		return !actionVisible(snap) && snap.Receive == nil && snap.Send != nil && snap.Send.Phase == SendPhaseSending
+	}
+	cancel := func() bool { return cancelReceive() || cancelSend() }
 	closeHover := ui.NewSignal(false)
 	closeBtn := ui.ButtonBase().Key("cue-dismiss").
 		Label(func() string {
 			snap := state.Get()
-			if cancel() {
+			if cancelReceive() {
 				return i18n.Translate(snap.Language, "放弃接收")
+			}
+			if cancelSend() {
+				return i18n.Translate(snap.Language, "取消发送")
 			}
 			return i18n.Translate(snap.Language, "关闭")
 		}).
@@ -446,6 +452,12 @@ func dismissPill(state *ui.Signal[PillState], cb PillCallbacks) {
 	case (snap.Receive != nil && snap.Receive.Phase == ReceivePhaseReceiving) && !actionVisible(snap):
 		if cb.OnCancelReceive != nil {
 			cb.OnCancelReceive(snap.Receive.OperationID)
+		} else if cb.OnDismiss != nil {
+			cb.OnDismiss("")
+		}
+	case (snap.Receive == nil && snap.Send != nil && snap.Send.Phase == SendPhaseSending) && !actionVisible(snap):
+		if cb.OnCancelSend != nil {
+			cb.OnCancelSend(snap.Send.OperationID, snap.Send.RequestID)
 		} else if cb.OnDismiss != nil {
 			cb.OnDismiss("")
 		}
@@ -636,18 +648,174 @@ func renderReceiveLayer(state *ui.Signal[PillState], receive func(PillState) *Re
 		})
 }
 
-func drawAmbientWash(p *ui.Painter, r ui.Rect, recv *ReceiveSnapshot, alpha float32, animTime float64, pal Palette) {
-	if recv == nil || alpha <= 0.01 {
+func renderPillSend(state *ui.Signal[PillState], pal Palette) {
+	ui.DynamicOn(func() SendPhase {
+		if send := state.Get().Send; send != nil {
+			return send.Phase
+		}
+		return 0
+	}, func(phase SendPhase) {
+		badge, ink := pal.AccentSoft, pal.Accent500
+		switch phase {
+		case SendPhaseCompleted:
+			badge, ink = pal.OkBg, pal.OkFg
+		case SendPhasePartial, SendPhaseFailed:
+			badge, ink = pal.ErrBg, pal.ErrFg
+		}
+		renderSendLayer(state, phase, badge, ink, pal)
+	})
+}
+
+func renderSendLayer(state *ui.Signal[PillState], phase SendPhase, badgeBG, ink style.Color, pal Palette) {
+	snapshot := ui.NewMemo(func() SendSnapshot {
+		if send := state.Get().Send; send != nil {
+			return *send
+		}
+		return SendSnapshot{}
+	})
+	sending := phase == SendPhaseSending
+	ui.Row().Key("cue-send-layer").
+		Style(style.Height(PrimaryButtonHeight), style.Gap(9), style.Padding(0, 4, 0, 0), style.Align(style.Center), style.NoShrink(true)).
+		Children(func() {
+			badge := ui.Row().Key("cue-send-badge").
+				Style(style.Width(CircularButtonSize), style.Height(CircularButtonSize), style.Radius(CircularButtonSize/2),
+					style.Background(badgeBG), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
+			if phase == SendPhaseCompleted {
+				badge.Style(style.Scale(1.04))
+			}
+			badge.Children(func() {
+				icon := ui.Icon(sendStatusIconSVG(phase)).Key("cue-send-ico").
+					Style(style.Width(15), style.Height(15), style.TextColor(ink), style.NoShrink(true)).
+					AccessHidden(true)
+				if sending {
+					icon.Style(style.Y(func() float32 {
+						wave := float32(0.5 * (1 - math.Cos(2*math.Pi*state.Get().AnimTime/1.35)))
+						return 1 - 2.5*wave
+					}))
+				}
+			})
+			language := ui.NewMemo(func() string { return state.Get().Language })
+			ui.Column().Key("cue-send-info").
+				Style(style.MinWidth(196), style.Gap(4), style.Justify(style.Center), style.NoShrink(true)).
+				Children(func() {
+					ui.Row().Key("cue-send-top").
+						Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center), style.Justify(style.SpaceBetween)).
+						Children(func() {
+							ui.Text(func() string {
+								s := snapshot.Get()
+								return formatSendTitle(language.Get(), &s)
+							}).Key("cue-send-title").
+								Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(pal.TextPrimary), style.SingleLine(true))
+							ui.Text(func() string {
+								s := snapshot.Get()
+								return formatSendBadgeText(language.Get(), &s)
+							}).Key("cue-send-pct").
+								Style(style.Font("monospace"), style.FontSize(11), style.FontWeight(600), style.TextColor(ink), style.SingleLine(true))
+						})
+
+					ui.Row().Key("cue-send-bottom").
+						Style(style.Width(style.Fill), style.Height(11), style.Gap(8), style.Align(style.Center)).
+						Children(func() {
+							type progressState struct {
+								fraction      float32
+								indeterminate bool
+								time          float64
+							}
+							progress := ui.NewMemo(func() progressState {
+								s := snapshot.Get()
+								data := progressState{fraction: s.Fraction, indeterminate: s.Indeterminate && sending}
+								if sending {
+									data.time = state.Get().AnimTime
+								}
+								return data
+							})
+							track := ui.Box().Key("cue-send-track").
+								Style(style.MinWidth(96), style.Grow(1), style.Height(3.5), style.Radius(2), style.Background(pal.TrackBg)).
+								Draw(func(p *ui.Painter, r ui.Rect) {
+									data := progress.Peek()
+									drawProgressBar(p, r, data.fraction, data.indeterminate, sending, data.time, ink)
+								})
+							ui.Watch(progress.Get, func(_, _ progressState) { track.Repaint() })
+							bytes := ui.NewMemo(func() string {
+								s := snapshot.Get()
+								return formatSendBytesText(language.Get(), &s)
+							})
+							ui.Show(func() bool { return bytes.Get() != "" }, func() {
+								ui.Text(bytes).Key("cue-send-bytes").
+									Style(style.Font("monospace"), style.FontSize(10.5), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+							})
+						})
+				})
+		})
+}
+
+type pillWashKind uint8
+
+const (
+	pillWashNone pillWashKind = iota
+	pillWashProgress
+	pillWashCompleted
+	pillWashFailed
+)
+
+type pillWashState struct {
+	kind          pillWashKind
+	fraction      float32
+	indeterminate bool
+	alpha         float32
+	time          float64
+}
+
+func washStateFromReceive(recv *ReceiveSnapshot, alpha float32, animTime float64) pillWashState {
+	if recv == nil {
+		return pillWashState{}
+	}
+	w := pillWashState{fraction: recv.Fraction, indeterminate: recv.Indeterminate, alpha: alpha}
+	switch recv.Phase {
+	case ReceivePhaseCompleted:
+		w.kind = pillWashCompleted
+	case ReceivePhaseFailed:
+		w.kind = pillWashFailed
+	default:
+		w.kind = pillWashProgress
+		if recv.Indeterminate {
+			w.time = animTime
+		}
+	}
+	return w
+}
+
+func washStateFromSend(send *SendSnapshot, alpha float32, animTime float64) pillWashState {
+	if send == nil {
+		return pillWashState{}
+	}
+	w := pillWashState{fraction: send.Fraction, indeterminate: send.Indeterminate, alpha: alpha}
+	switch send.Phase {
+	case SendPhaseCompleted:
+		w.kind = pillWashCompleted
+	case SendPhasePartial, SendPhaseFailed:
+		w.kind = pillWashFailed
+	default:
+		w.kind = pillWashProgress
+		if send.Indeterminate {
+			w.time = animTime
+		}
+	}
+	return w
+}
+
+func drawTransferWash(p *ui.Painter, r ui.Rect, kind pillWashKind, frac float32, indeterminate bool, alpha float32, animTime float64, pal Palette) {
+	if kind == pillWashNone || alpha <= 0.01 {
 		return
 	}
 	p.Clip(r, PillHeight/2, func() {
-		switch recv.Phase {
-		case ReceivePhaseCompleted:
+		switch kind {
+		case pillWashCompleted:
 			p.Fill(r, withAlphaMul(pal.OkWash, alpha), 0)
-		case ReceivePhaseFailed:
+		case pillWashFailed:
 			p.Fill(r, withAlphaMul(pal.ErrBg, alpha), 0)
 		default:
-			if recv.Indeterminate {
+			if indeterminate {
 				// Gliding 45% soft highlight band matching @keyframes washGlide (1.5s).
 				cycle := float32(math.Mod(animTime/1.5, 1.0))
 				bandW := r.W * 0.45
@@ -664,7 +832,7 @@ func drawAmbientWash(p *ui.Painter, r ui.Rect, recv *ReceiveSnapshot, alpha floa
 				}, 0)
 				return
 			}
-			w := r.W * clamp01(recv.Fraction)
+			w := r.W * clamp01(frac)
 			if w <= 0.5 {
 				return
 			}
@@ -847,6 +1015,22 @@ func estimateReceivePillWidth(lang string, recv *ReceiveSnapshot) int {
 	return clampPillWidth(infoW + 107)
 }
 
+func estimateSendPillWidth(lang string, send *SendSnapshot) int {
+	if send == nil {
+		return 280
+	}
+	titleW := estimateTextWidth(formatSendTitle(lang, send), 13, 8)
+	pctW := estimateTextWidth(formatSendBadgeText(lang, send), 12, 7)
+	topW := titleW + 12 + pctW
+
+	bytesW := estimateTextWidth(formatSendBytesText(lang, send), 11, 7)
+	bottomW := 96 + 8 + bytesW
+	infoW := max(196, max(topW, bottomW))
+
+	// outer padding(12) + badge(30) + gap(9) + infoW + padRight(4) + gap(6) + close(30) + font margin(16)
+	return clampPillWidth(infoW + 107)
+}
+
 func clampPillWidth(w int) int {
 	if w < 180 {
 		return 180
@@ -858,8 +1042,9 @@ func clampPillWidth(w int) int {
 }
 
 // EstimatePillWidth estimates a conservative capsule width in DIPs for the
-// active state (Action Cue, Receive Progress, or the wider of the two while
-// morphing so the native window does not jump during the width animation).
+// active state (Action Cue, Receive Progress, Send Progress, or the wider of
+// the two while morphing so the native window does not jump during the width
+// animation).
 func EstimatePillWidth(state PillState) int {
 	hasAction := state.Slot != nil && len(state.Slot.Actions) > 0
 	if hasAction && state.PrevRecv != nil && state.MorphT < 1 {
@@ -873,6 +1058,9 @@ func EstimatePillWidth(state PillState) int {
 	}
 	if state.Receive != nil {
 		return estimateReceivePillWidth(state.Language, state.Receive)
+	}
+	if state.Send != nil {
+		return estimateSendPillWidth(state.Language, state.Send)
 	}
 	return 180
 }

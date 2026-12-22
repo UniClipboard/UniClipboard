@@ -168,9 +168,19 @@ bar, and byte progress, without exposing filenames or clipboard text) with a
 discard button (`POST /v1/operations/{id}/discard`). On completion, if a
 follow-up Action Cue slot arrives, the same pill briefly shows completion and
 morphs in place (width + cross-fade) into the Action Cue; otherwise it holds the
-completed status briefly and dismisses. Helper registers its Cue shortcut only
-for a confirmed visible Action Cue slot (never during receive progress) and
-releases the shortcut when that slot clears, hides, expires, or is replaced. A
+completed status briefly and dismisses. When the Quick Panel queues an explicit
+outbound **Send to** request (`quickPanel.send`, `POST /v1/submissions` with
+`async=true`), it hands off a `cuehelper.SendNotice` to Helper (`send-cue`, with
+standalone fallback launching `--role cue` directly) and hides the panel. Cue
+reconciles the send operation over `/v1/events` + `/v1/operations`: fast/short
+sends display a brief green completion pill ("已发送到 …" / "Sent to …") for
+1.6s, while slower/large sends display live determinate or indeterminate upload
+progress with a cancel button (`DELETE /v1/submissions/{request_id}`) before
+transitioning to the completion or failure pill. Helper preserves pending send
+notices across Quick Panel dismissal suppression and registers its Cue shortcut
+only for a confirmed visible Action Cue slot (never during receive or send
+progress), releasing the shortcut when that slot clears, hides, expires, or is
+replaced. A
 pointer action can complete after the service consumes its slot and broadcasts
 the clear event. On Windows, the shortcut and pointer action share the reveal
 executor. It quotes the validated path separately from Explorer's `/select,`

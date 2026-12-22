@@ -46,7 +46,7 @@ buildGoModule {
     description = "Headless CLI and sync daemon for Unic";
     homepage = "https://uniclipboard.app";
     changelog = "https://github.com/UniClipboard/UniClipboard/releases";
-    license = lib.licenses.agpl3Only;
+    license = lib.licenses.gpl3Only;
     platforms = lib.platforms.unix;
     mainProgram = "unic";
   };

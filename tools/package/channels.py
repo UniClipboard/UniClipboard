@@ -58,7 +58,7 @@ def homebrew_formula(manifest_path):
     url "{cli_base + binaries["amd64"]["file"]}"
     sha256 "{binaries["amd64"]["sha256"]}"
   end
-  license "AGPL-3.0-only"
+  license "GPL-3.0-only"
 
   depends_on :macos
 
@@ -262,7 +262,7 @@ end
                     "version": f"{version}.{build}",
                     "description": "Cross-device clipboard synchronization",
                     "homepage": "https://uniclipboard.app",
-                    "license": "AGPL-3.0-only",
+                    "license": "GPL-3.0-only",
                     "notes": [
                         "Portable v2 data stays in the persisted data directory. This package provides the bundled unic and unicd commands.",
                         "v1 history is not imported automatically. Use the Desktop setup wizard on first launch to import it.",
@@ -327,7 +327,7 @@ end
                     PackageLocale="en-US",
                     Publisher=APP_NAME,
                     PackageName=APP_NAME,
-                    License="AGPL-3.0-only",
+                    License="GPL-3.0-only",
                     ShortDescription="Cross-device clipboard synchronization",
                     ManifestType="defaultLocale",
                 ),
@@ -419,7 +419,7 @@ stdenv.mkDerivation {{
   postFixup = ''
     wrapGApp $out/bin/uniclipboard --prefix LD_LIBRARY_PATH : "${{lib.makeLibraryPath runtimeLibs}}"
   '';
-  meta = {{ description = "Cross-device clipboard synchronization"; homepage = "https://uniclipboard.app"; license = lib.licenses.agpl3Only; platforms = [ "x86_64-linux" "aarch64-linux" ]; mainProgram = "uniclipboard"; }};
+  meta = {{ description = "Cross-device clipboard synchronization"; homepage = "https://uniclipboard.app"; license = lib.licenses.gpl3Only; platforms = [ "x86_64-linux" "aarch64-linux" ]; mainProgram = "uniclipboard"; }};
 }}
 ''',
             )
@@ -437,7 +437,7 @@ stdenv.mkDerivation {{
 Version: {rpm_version}
 Release: {build}%{{?dist}}
 Summary: Cross-device clipboard synchronization
-License: AGPL-3.0-only
+License: GPL-3.0-only
 URL: https://uniclipboard.app
 Source0: {amd["url"]}
 Source1: {arm["url"]}
@@ -508,7 +508,7 @@ pkgrel={build}
 pkgdesc='Cross-device clipboard synchronization'
 arch=('x86_64' 'aarch64')
 url='https://uniclipboard.app'
-license=('AGPL-3.0-only')
+license=('GPL-3.0-only')
 depends=('gtk4>=1:4.14' 'gtk4-layer-shell' 'libxext' 'libpulse')
 provides=('uniclipboard')
 conflicts=('uniclipboard' 'uniclipboard-bin' 'uniclipboard-git')

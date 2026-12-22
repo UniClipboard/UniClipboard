@@ -130,7 +130,7 @@ buildGoModule {
     description = "Cross-device encrypted peer-to-peer clipboard synchronization";
     homepage = "https://uniclipboard.app";
     changelog = "https://github.com/UniClipboard/UniClipboard/releases";
-    license = lib.licenses.agpl3Only;
+    license = lib.licenses.gpl3Only;
     platforms = lib.platforms.linux;
     mainProgram = "uniclipboard";
   };

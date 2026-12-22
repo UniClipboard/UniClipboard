@@ -30,7 +30,7 @@ fi
 
 if [[ $PHASE != prepare ]]; then
   cd "$EXPO_DIR/android"
-  if ! grep -Fq "expoAutolinking.exclude = ['expo-camera']" settings.gradle; then
+  if [[ ! -f settings.gradle ]]; then
     echo 'error: run the F-Droid prepare phase before assembling' >&2
     exit 1
   fi
@@ -43,6 +43,10 @@ if [[ $PHASE != prepare ]]; then
   else
     gradle=gradle
   fi
-  "$gradle" :app:assembleRelease -PreactNativeArchitectures=arm64-v8a -PunicAbiFilters=arm64-v8a
+  "$gradle" :app:assembleRelease \
+    -PreactNativeArchitectures=arm64-v8a \
+    -PunicAbiFilters=arm64-v8a \
+    -Pexpo.useLegacyPackaging=true \
+    -Pandroid.enableBundleCompression=true
   echo "$EXPO_DIR/android/app/build/outputs/apk/release/app-release-unsigned.apk"
 fi

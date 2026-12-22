@@ -9,9 +9,6 @@ const demoLoaderPath = path.resolve(__dirname, 'src/engine/demoRuntimeLoader.ts'
 const demoLoaderProdPath = path.resolve(__dirname, 'src/engine/demoRuntimeLoader.prod.ts');
 
 config.resolver.resolveRequest = (context, name, platform) => {
-  if (platform === 'android' && name === 'expo-camera' && process.env.EXPO_PUBLIC_UNIC_FDROID === '1') {
-    return { type: 'empty' };
-  }
   if (platform === 'ios' && shims[name]) return { type: 'sourceFile', filePath: path.resolve(__dirname, 'ios-shims', shims[name]) };
   const resolved = context.resolveRequest(context, name, platform);
   if (

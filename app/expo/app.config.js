@@ -38,11 +38,6 @@ module.exports = ({ config }) => {
   }
 
   const plugins = [...config.plugins, "./plugins/withUnsignedAndroidRelease.js"];
-  if (fdroid) {
-    const cameraIndex = plugins.findIndex((plugin) => Array.isArray(plugin) && plugin[0] === "expo-camera");
-    if (cameraIndex === -1) throw new Error("Expected expo-camera config plugin");
-    plugins.splice(cameraIndex, 1, "./plugins/withFdroidAndroid.js");
-  }
 
   return {
     ...config,
@@ -72,7 +67,6 @@ module.exports = ({ config }) => {
       package: android.application_id,
       versionCode: android.build_number,
       ...(fdroid && {
-        permissions: [...(config.android.permissions ?? []), "android.permission.CAMERA"],
         blockedPermissions: [
           ...(config.android.blockedPermissions ?? []),
           "android.permission.RECORD_AUDIO",

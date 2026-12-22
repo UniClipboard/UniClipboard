@@ -14,7 +14,7 @@ Pod::Spec.new do |s|
   s.dependency 'ExpoModulesCore'
   s.vendored_frameworks = 'Frameworks/UnicCore.xcframework'
   s.source_files   = '*.{h,m,swift}'
-  s.frameworks     = 'AVFoundation', 'MetricKit', 'Network', 'Security', 'UIKit', 'UniformTypeIdentifiers', 'VisionKit'
+  s.frameworks     = 'AVFoundation', 'MetricKit', 'NaturalLanguage', 'Network', 'Security', 'UIKit', 'UniformTypeIdentifiers', 'VisionKit'
   s.weak_frameworks = 'ActivityKit'
   s.libraries      = 'resolv'
 

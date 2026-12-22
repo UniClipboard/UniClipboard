@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import ImageIO
+import NaturalLanguage
 import Photos
 import PhotosUI
 @preconcurrency import ExpoModulesCore
@@ -2076,6 +2077,18 @@ public final class UnicEngineModule: Module {
 
     Function("resetSmoothnessMetrics") { () in
       self.smoothnessMonitor.reset()
+    }
+
+    Function("segmentWords") { (text: String) -> [String] in
+      guard !text.isEmpty else { return [] }
+      let tokenizer = NLTokenizer(unit: .word)
+      tokenizer.string = text
+      var words: [String] = []
+      tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
+        words.append(String(text[range]))
+        return true
+      }
+      return words
     }
 
     Function("getDemoLaunchConfig") { () -> String? in

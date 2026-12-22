@@ -9,8 +9,8 @@
  * 4. Suggested devices introduced by trusted peers (when present).
  * 5. Compact "This device" row at the bottom (tap to copy ID).
  */
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
-import { Alert, AppState, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
@@ -52,7 +52,6 @@ import { parseEngineError, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
 import type { EngineCandidate, EngineDevice } from '@/engine/types';
 import { useTheme } from '@/hooks/useTheme';
-import { isFdroidBuild } from '@/lib/distribution';
 import type { RootStackParamList, SpaceDeviceTarget } from '@/navigation/AppNavigator.types';
 import { DeviceAvatar } from '@/screens/pairing/DeviceAvatar';
 import { FingerprintVerifyPanel } from '@/screens/pairing/FingerprintVerifyPanel';
@@ -74,7 +73,6 @@ import { SettingsSectionItem, useSettingsSectionRowColors } from '@/screens/sett
 import { SettingsListRow } from '@/screens/settings/android/SettingsListRow';
 import { useMessageStore } from '@/stores/messageStore';
 import { MATERIAL_SEED_COLOR } from '@/theme/colors';
-import { PairingScanner } from './PairingScanner';
 
 const HERO_TITLE_STYLE = { fontSize: 20, fontWeight: '500', letterSpacing: 0 } as const;
 const CODE_STYLE = { fontSize: 22, fontWeight: '700', letterSpacing: 2 } as const;
@@ -410,8 +408,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
   const candidates = useEngineStore((s) => s.candidates);
 
   const flow = usePairingFlow(focused);
-  const [scanOpen, setScanOpen] = useState(false);
-  const [foreground, setForeground] = useState(AppState.currentState === 'active');
+  const scanningRef = useRef(false);
   const [selectedDeviceID, setSelectedDeviceID] = useState<string | null>(null);
   const [selectedCandidate, setSelectedCandidate] = useState<EngineCandidate | null>(null);
   const [name, setName] = useState('');
@@ -456,18 +453,31 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
     return () => navigation.setOptions({ headerRight: undefined });
   }, [mode, navigation, run, t, theme.colors]);
 
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      const active = state === 'active';
-      setForeground(active);
-      if (!active) setScanOpen(false);
-    });
-    return () => sub.remove();
-  }, []);
-
-  useEffect(() => {
-    if (!focused || mode !== 'live') setScanOpen(false);
-  }, [focused, mode]);
+  const handleScanJoin = useCallback(async () => {
+    if (scanningRef.current) return;
+    scanningRef.current = true;
+    try {
+      const scanned = await unicEngineNative.scanQRCode(
+        t('common:action.cancel'),
+        t('settingsSync:lan.qr.hint'),
+      );
+      if (scanned) flow.submitInput(scanned);
+    } catch (error) {
+      const parsed = parseEngineError(error);
+      if (parsed.code === 'permission_denied') {
+        Alert.alert(t('settingsSync:lan.qr.permissionTitle'), pair('cameraPermission'), [
+          { text: t('common:action.cancel'), style: 'cancel' },
+          { text: pair('openSettings'), onPress: () => void Linking.openSettings() },
+        ]);
+      } else if (parsed.code === 'unsupported') {
+        Alert.alert(pair('actionFailed'), t('home:toast.cameraUnavailable'));
+      } else {
+        Alert.alert(pair('actionFailed'), errorText(error));
+      }
+    } finally {
+      scanningRef.current = false;
+    }
+  }, [errorText, flow, pair, t]);
 
   const contentPadding = {
     start: 16,
@@ -511,7 +521,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                 usePairingUIStore.getState().openManualApproval(pendingDevices[0].id);
               }
             }}
-            onOpenScan={isFdroidBuild ? undefined : () => setScanOpen(true)}
+            onOpenScan={() => void handleScanJoin()}
             onOpenAddDevice={flow.openAddDevice}
             onOpenCodeSheet={(tab) => flow.openCodeSheet(tab)}
           />
@@ -629,9 +639,9 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
         onGrantNearbyPermission={flow.grantNearbyPermission}
         onBackToNearby={flow.backToNearby}
         onSubmitInput={flow.submitInput}
-        onSwitchToScan={isFdroidBuild ? undefined : () => {
+        onSwitchToScan={() => {
           flow.close();
-          setScanOpen(true);
+          void handleScanJoin();
         }}
         onRegenerateCode={() => void flow.generateCode()}
         onCancelCode={() => void flow.cancelCode()}
@@ -644,32 +654,6 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
         onRetryEntry={flow.retryEntry}
         onClose={flow.close}
       />
-
-      {/* QR Scanner Sheet */}
-      <AppBottomSheet visible={scanOpen} onDismiss={() => setScanOpen(false)}>
-        <View style={styles.sheetBody}>
-          <Text style={[styles.sheetTitle, { color: c.textPrimary }]}>{pair('scanShort')}</Text>
-          {scanOpen && focused && foreground ? (
-            <PairingScanner
-              onRead={(value) => {
-                setScanOpen(false);
-                flow.submitInput(value);
-              }}
-            />
-          ) : null}
-          <AppHost matchContents={{ vertical: true }}>
-            <AppButton
-              title={pair('switchToCode')}
-              variant="text"
-              fullWidth
-              onPress={() => {
-                setScanOpen(false);
-                flow.openCodeSheet('enter');
-              }}
-            />
-          </AppHost>
-        </View>
-      </AppBottomSheet>
 
       {/* Suggested Device Sheet */}
       <AppBottomSheet

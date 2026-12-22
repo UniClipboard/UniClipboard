@@ -5,6 +5,7 @@ package quickpanel
 import (
 	"math"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -17,6 +18,8 @@ var (
 	getCursorPos        = user32.NewProc("GetCursorPos")
 	getWindowRect       = user32.NewProc("GetWindowRect")
 	getClassNameW       = user32.NewProc("GetClassNameW")
+	realGetWindowClassW = user32.NewProc("RealGetWindowClassW")
+	getWindowLongW      = user32.NewProc("GetWindowLongW")
 	getGUIThreadInfo    = user32.NewProc("GetGUIThreadInfo")
 	mapWindowPoints     = user32.NewProc("MapWindowPoints")
 	enumDisplayMonitors = user32.NewProc("EnumDisplayMonitors")
@@ -30,6 +33,7 @@ var (
 	coCreateInstance        = ole32.NewProc("CoCreateInstance")
 	coUninitialize          = ole32.NewProc("CoUninitialize")
 	oleaut32                = windows.NewLazySystemDLL("oleaut32.dll")
+	variantClear            = oleaut32.NewProc("VariantClear")
 	safeArrayGetLBound      = oleaut32.NewProc("SafeArrayGetLBound")
 	safeArrayGetUBound      = oleaut32.NewProc("SafeArrayGetUBound")
 	safeArrayAccessData     = oleaut32.NewProc("SafeArrayAccessData")
@@ -42,6 +46,10 @@ var (
 const (
 	objidCaret              = uintptr(uint32(0xFFFFFFF8))
 	vtI4                    = 3
+	vtBool                  = 11
+	stateSystemInvisible    = 0x8000
+	stateSystemOffscreen    = 0x10000
+	guiCaretBlinking        = 0x0001
 	childIDShelf            = 0
 	coinitMultithreaded     = 0x0
 	clsctxInprocServer      = 0x1
@@ -50,6 +58,8 @@ const (
 
 	uiaTextPatternID         = 10014
 	uiaTextPattern2ID        = 10024
+	uiaValueIsReadOnlyID     = 30046
+	uiaIsReadOnlyAttributeID = 40015
 	uiaComboBoxControlTypeID = 50003
 	uiaEditControlTypeID     = 50004
 	uiaTextUnitCharacter     = 0
@@ -57,17 +67,22 @@ const (
 	// COM vtable indices verified against Microsoft Windows SDK / windows-rs metadata.
 	vtblRelease                       = 2
 	vtblQueryInterface                = 0
+	vtblIAccessibleAccState           = 14
 	vtblIAccessibleAccLocation        = 22 // IDispatch(7) + 15
 	vtblUIAGetFocusedElement          = 8  // IUnknown(3) + 5
 	vtblUIA2PutConnectionTimeout      = 61 // IUIAutomation(58) + 3
 	vtblUIA2PutTransactionTimeout     = 63 // IUIAutomation(58) + 5
+	vtblUIAElemGetCurrentPropertyEx   = 11
 	vtblUIAElemGetCurrentPatternAs    = 14 // IUnknown(3) + 11
 	vtblUIAElemGetCurrentControlType  = 21 // IUnknown(3) + 18
+	vtblUIAElemHasKeyboardFocus       = 26
 	vtblUIAElemGetCurrentBoundingRect = 43 // IUnknown(3) + 40
 	vtblUIATextPatternGetSelection    = 5  // IUnknown(3) + 2
 	vtblUIATextPattern2GetCaretRange  = 10 // IUIAutomationTextPattern(9) + 1
 	vtblUIATextRangeArrayGetLength    = 3  // IUnknown(3) + 0
 	vtblUIATextRangeArrayGetElement   = 4  // IUnknown(3) + 1
+	vtblUIATextRangeCompareEndpoints  = 5
+	vtblUIATextRangeGetAttribute      = 9
 	vtblUIATextRangeExpandToEnclosing = 6  // IUnknown(3) + 3
 	vtblUIATextRangeGetBoundingRects  = 10 // IUnknown(3) + 7
 	vtblUIATextRangeMove              = 13 // IUnknown(3) + 10
@@ -250,28 +265,46 @@ func (p *windowsPlatform) probeCaretOrInput(fgHwnd uintptr, windowRect Rect) (An
 	var gti winGUIThreadInfo
 	gti.Size = uint32(unsafe.Sizeof(gti))
 	tid, _, _ := getWindowPID.Call(fgHwnd, 0)
-	var focusHwnd uintptr
-	if tid != 0 {
-		if ok, _, _ := getGUIThreadInfo.Call(tid, uintptr(unsafe.Pointer(&gti))); ok != 0 {
-			focusHwnd = gti.HwndFocus
-			caretHwnd := gti.HwndCaret
-			if caretHwnd == 0 {
-				caretHwnd = gti.HwndFocus
-			}
-			if caretHwnd != 0 && (gti.RcCaret.Right > gti.RcCaret.Left || gti.RcCaret.Bottom > gti.RcCaret.Top) {
-				rc := gti.RcCaret
-				_, _, _ = mapWindowPoints.Call(caretHwnd, 0, uintptr(unsafe.Pointer(&rc)), 2)
-				r := rc.toRect()
-				if caretRectPlausible(r, true, windowRect) {
-					return AnchorCaret, r, true
-				}
-			}
+	if tid == 0 {
+		return AnchorNone, Rect{}, false
+	}
+	ok, _, _ := getGUIThreadInfo.Call(tid, uintptr(unsafe.Pointer(&gti)))
+	if ok == 0 || gti.HwndFocus == 0 || nonEditableNativeControl(gti.HwndFocus) {
+		return AnchorNone, Rect{}, false
+	}
+	if gti.HwndCaret == gti.HwndFocus && gti.Flags&guiCaretBlinking != 0 {
+		rc := gti.RcCaret
+		_, _, _ = mapWindowPoints.Call(gti.HwndCaret, 0, uintptr(unsafe.Pointer(&rc)), 2)
+		if r := rc.toRect(); caretRectPlausible(r, true, windowRect) {
+			return AnchorCaret, r, true
 		}
 	}
 
 	// Layer 2 & 3: MSAA + UI Automation on the bounded background worker so a
 	// hung or slow target never blocks opening the Quick Panel past uiaProbeBudget.
-	return p.probeAccessibilityCaret(fgHwnd, focusHwnd, windowRect)
+	return p.probeAccessibilityCaret(fgHwnd, gti.HwndFocus, windowRect)
+}
+
+// A native read-only edit can own a visible caret. A list-only combo can
+// report a writable UIA value even though it accepts no text.
+func nonEditableNativeControl(hwnd uintptr) bool {
+	const (
+		gwlStyle        = ^uintptr(15) // GWL_STYLE (-16)
+		esReadOnly      = 0x0800
+		cbsDropDownList = 0x0003
+	)
+	var buf [96]uint16
+	n, _, _ := realGetWindowClassW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	class := strings.ToLower(windows.UTF16ToString(buf[:n]))
+	switch {
+	case class == "edit", strings.HasPrefix(class, "richedit"), strings.Contains(class, ".richedit"):
+		style, _, _ := getWindowLongW.Call(hwnd, gwlStyle)
+		return style&esReadOnly != 0
+	case class == "combobox":
+		style, _, _ := getWindowLongW.Call(hwnd, gwlStyle)
+		return style&cbsDropDownList == cbsDropDownList
+	}
+	return false
 }
 
 func probeMSAACaret(focusHwnd, fgHwnd uintptr, windowRect Rect) (Rect, bool) {
@@ -295,7 +328,7 @@ func probeMSAACaret(focusHwnd, fgHwnd uintptr, windowRect Rect) (Rect, bool) {
 			uintptr(unsafe.Pointer(&iidIAccessible)),
 			uintptr(unsafe.Pointer(&acc)),
 		)
-		if int32(uint32(hr)) < 0 || acc == 0 {
+		if hr != 0 || acc == 0 {
 			continue
 		}
 		var left, top, width, height int32
@@ -309,8 +342,14 @@ func probeMSAACaret(focusHwnd, fgHwnd uintptr, windowRect Rect) (Rect, bool) {
 			uintptr(unsafe.Pointer(&height)),
 			uintptr(unsafe.Pointer(&v)),
 		)
+		// Chromium can return S_FALSE with the previous coordinates after
+		// blur. Only S_OK describes a usable location.
+		var state winVariant
+		visible := locHR == 0 && comCall(acc, vtblIAccessibleAccState,
+			uintptr(unsafe.Pointer(&v)), uintptr(unsafe.Pointer(&state))) == 0 &&
+			state.vt == vtI4 && state.val1&(stateSystemInvisible|stateSystemOffscreen) == 0
 		comRelease(acc)
-		if int32(uint32(locHR)) < 0 {
+		if !visible {
 			continue
 		}
 		r := Rect{X: int(left), Y: int(top), Width: int(width), Height: int(height)}
@@ -491,92 +530,119 @@ func createUIAutomation() uintptr {
 	return uia
 }
 
-// queryUIACaret reads ONLY geometric bounding rectangles from the focused UIA
-// element; it never queries text content, control names, or values.
+// UIA can return a reserved COM object instead of a boolean for unsupported
+// or mixed attributes. Release it and distinguish that result from false.
+func (v *winVariant) takeBool(hr uintptr) (value, known bool) {
+	known = hr == 0 && v.vt == vtBool
+	value = known && uint16(v.val1) != 0
+	_, _, _ = variantClear.Call(uintptr(unsafe.Pointer(v)))
+	return value, known
+}
+
+// Query only focus, editability and geometry, never names or text.
 func queryUIACaret(uia uintptr, windowRect Rect) (AnchorKind, Rect, bool) {
 	var elem uintptr
-	hr := comCall(uia, vtblUIAGetFocusedElement, uintptr(unsafe.Pointer(&elem)))
-	if int32(uint32(hr)) < 0 || elem == 0 {
+	if comCall(uia, vtblUIAGetFocusedElement, uintptr(unsafe.Pointer(&elem))) != 0 || elem == 0 {
 		return AnchorNone, Rect{}, false
 	}
 	defer comRelease(elem)
 
-	// 3a: IUIAutomationTextPattern2::GetCaretRange (Chrome, Edge, VS Code, Electron, WinUI 3, WPF).
+	var focused int32
+	if comCall(elem, vtblUIAElemHasKeyboardFocus, uintptr(unsafe.Pointer(&focused))) != 0 || focused == 0 {
+		return AnchorNone, Rect{}, false
+	}
+	// Ignore the default false for providers without ValuePattern. A read-only
+	// document can retain a writable selection from a field that lost focus.
+	var prop winVariant
+	hr := comCall(elem, vtblUIAElemGetCurrentPropertyEx, uiaValueIsReadOnlyID, 1, uintptr(unsafe.Pointer(&prop)))
+	readOnly, hasValue := prop.takeBool(hr)
+	if readOnly {
+		return AnchorNone, Rect{}, false
+	}
+
+	// An explicitly inactive caret rules out all fallbacks on the same element.
 	var tp2 uintptr
-	hr = comCall(
-		elem,
-		vtblUIAElemGetCurrentPatternAs,
-		uintptr(uiaTextPattern2ID),
-		uintptr(unsafe.Pointer(&iidIUIAutomationTextPattern2)),
-		uintptr(unsafe.Pointer(&tp2)),
-	)
-	if int32(uint32(hr)) >= 0 && tp2 != 0 {
+	hr = comCall(elem, vtblUIAElemGetCurrentPatternAs, uiaTextPattern2ID,
+		uintptr(unsafe.Pointer(&iidIUIAutomationTextPattern2)), uintptr(unsafe.Pointer(&tp2)))
+	if hr == 0 && tp2 != 0 {
 		var isActive int32
 		var textRange uintptr
-		caretHR := comCall(
-			tp2,
-			vtblUIATextPattern2GetCaretRange,
-			uintptr(unsafe.Pointer(&isActive)),
-			uintptr(unsafe.Pointer(&textRange)),
-		)
+		caretHR := comCall(tp2, vtblUIATextPattern2GetCaretRange,
+			uintptr(unsafe.Pointer(&isActive)), uintptr(unsafe.Pointer(&textRange)))
 		comRelease(tp2)
-		if int32(uint32(caretHR)) >= 0 && textRange != 0 {
-			r, ok := extractTextRangeRect(textRange, windowRect)
-			comRelease(textRange)
-			if ok && isActive != 0 {
+		defer comRelease(textRange)
+		if caretHR == 0 && isActive == 0 {
+			return AnchorNone, Rect{}, false
+		}
+		if caretHR == 0 && textRange != 0 {
+			if r, ok := inputRangeRect(textRange, hasValue, windowRect); ok {
 				return AnchorCaret, r, true
 			}
 		}
 	}
-
-	// 3b: IUIAutomationTextPattern::GetSelection (Windows Terminal and older TextPattern controls).
-	var tp uintptr
-	hr = comCall(
-		elem,
-		vtblUIAElemGetCurrentPatternAs,
-		uintptr(uiaTextPatternID),
-		uintptr(unsafe.Pointer(&iidIUIAutomationTextPattern)),
-		uintptr(unsafe.Pointer(&tp)),
-	)
-	if int32(uint32(hr)) >= 0 && tp != 0 {
-		var ranges uintptr
-		selHR := comCall(tp, vtblUIATextPatternGetSelection, uintptr(unsafe.Pointer(&ranges)))
-		comRelease(tp)
-		if int32(uint32(selHR)) >= 0 && ranges != 0 {
-			var count int32
-			lenHR := comCall(ranges, vtblUIATextRangeArrayGetLength, uintptr(unsafe.Pointer(&count)))
-			if int32(uint32(lenHR)) >= 0 && count > 0 {
-				var textRange uintptr
-				elemHR := comCall(ranges, vtblUIATextRangeArrayGetElement, 0, uintptr(unsafe.Pointer(&textRange)))
-				if int32(uint32(elemHR)) >= 0 && textRange != 0 {
-					r, ok := extractTextRangeRect(textRange, windowRect)
-					comRelease(textRange)
-					if ok {
-						comRelease(ranges)
-						return AnchorCaret, r, true
-					}
-				}
-			}
-			comRelease(ranges)
-		}
+	if r, ok := selectionCaret(elem, hasValue, windowRect); ok {
+		return AnchorCaret, r, true
 	}
 
-	// 3c: Compact single-line input control fallback (e.g. search bar or address bar).
+	// Compact input fallback requires a writable control, not just its shape.
 	var controlType int32
-	if int32(uint32(comCall(elem, vtblUIAElemGetCurrentControlType, uintptr(unsafe.Pointer(&controlType))))) >= 0 {
-		if controlType == uiaEditControlTypeID || controlType == uiaComboBoxControlTypeID {
-			var br winRect
-			if int32(uint32(comCall(elem, vtblUIAElemGetCurrentBoundingRect, uintptr(unsafe.Pointer(&br))))) >= 0 {
-				r := br.toRect()
-				dpi := monitorDPIForRect(r)
-				if inputControlRectPlausible(r, dpi, true, windowRect) {
-					return AnchorInputControl, r, true
-				}
-			}
+	if !hasValue || comCall(elem, vtblUIAElemGetCurrentControlType, uintptr(unsafe.Pointer(&controlType))) != 0 ||
+		(controlType != uiaEditControlTypeID && controlType != uiaComboBoxControlTypeID) {
+		return AnchorNone, Rect{}, false
+	}
+	var br winRect
+	if comCall(elem, vtblUIAElemGetCurrentBoundingRect, uintptr(unsafe.Pointer(&br))) == 0 {
+		r := br.toRect()
+		if inputControlRectPlausible(r, monitorDPIForRect(r), true, windowRect) {
+			return AnchorInputControl, r, true
 		}
 	}
-
 	return AnchorNone, Rect{}, false
+}
+
+func selectionCaret(elem uintptr, hasValue bool, windowRect Rect) (Rect, bool) {
+	var tp uintptr
+	hr := comCall(elem, vtblUIAElemGetCurrentPatternAs, uiaTextPatternID,
+		uintptr(unsafe.Pointer(&iidIUIAutomationTextPattern)), uintptr(unsafe.Pointer(&tp)))
+	if hr != 0 || tp == 0 {
+		return Rect{}, false
+	}
+	defer comRelease(tp)
+	var ranges uintptr
+	if comCall(tp, vtblUIATextPatternGetSelection, uintptr(unsafe.Pointer(&ranges))) != 0 || ranges == 0 {
+		return Rect{}, false
+	}
+	defer comRelease(ranges)
+	var count int32
+	if comCall(ranges, vtblUIATextRangeArrayGetLength, uintptr(unsafe.Pointer(&count))) != 0 || count != 1 {
+		return Rect{}, false
+	}
+	var textRange uintptr
+	if comCall(ranges, vtblUIATextRangeArrayGetElement, 0, uintptr(unsafe.Pointer(&textRange))) != 0 || textRange == 0 {
+		return Rect{}, false
+	}
+	defer comRelease(textRange)
+
+	// A selection represents an insertion point only when its ends coincide.
+	const start, end = 0, 1
+	var delta int32
+	if comCall(textRange, vtblUIATextRangeCompareEndpoints, start, textRange, end, uintptr(unsafe.Pointer(&delta))) != 0 || delta != 0 {
+		return Rect{}, false
+	}
+	return inputRangeRect(textRange, hasValue, windowRect)
+}
+
+func inputRangeRect(textRange uintptr, hasValue bool, windowRect Rect) (Rect, bool) {
+	// TextPattern-only providers such as WPF RichTextBox expose editability
+	// on the range. Check before expanding the range for geometry.
+	if !hasValue {
+		var attr winVariant
+		hr := comCall(textRange, vtblUIATextRangeGetAttribute, uiaIsReadOnlyAttributeID, uintptr(unsafe.Pointer(&attr)))
+		if readOnly, known := attr.takeBool(hr); !known || readOnly {
+			return Rect{}, false
+		}
+	}
+	return extractTextRangeRect(textRange, windowRect)
 }
 
 func extractTextRangeRect(textRange uintptr, windowRect Rect) (Rect, bool) {

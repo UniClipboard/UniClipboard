@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 )
 
@@ -147,16 +148,18 @@ func scenarioToolbarAlignment(t *testing.T) {
 							}
 						}
 
-						if math.Abs(float64(bar.Bounds.H-52)) > .1 {
-							t.Errorf("toolbar height=%v, want 52", bar.Bounds.H)
+						chrome := desktopkit.DefaultShellChrome()
+						if math.Abs(float64(bar.Bounds.H-chrome.TitleBarHeight)) > .1 {
+							t.Errorf("toolbar height=%v, want %v", bar.Bounds.H, chrome.TitleBarHeight)
 						}
+						minInset := min(float32(8), (chrome.TitleBarHeight-32)/2)
 						for _, a := range tt.AccessAll() {
 							if a.Name != "显示方式" && a.Role != ui.RoleSearch {
 								continue
 							}
 							results[name][string(a.Role)+":"+a.Name] = a.Bounds
 							b := a.Bounds
-							if b.X < bar.Bounds.X || b.X+b.W > bar.Bounds.X+bar.Bounds.W+.1 || b.Y < bar.Bounds.Y+8 || b.Y+b.H > bar.Bounds.Y+bar.Bounds.H-8+.1 {
+							if b.X < bar.Bounds.X || b.X+b.W > bar.Bounds.X+bar.Bounds.W+.1 || b.Y < bar.Bounds.Y+minInset-.1 || b.Y+b.H > bar.Bounds.Y+bar.Bounds.H-minInset+.1 {
 								t.Errorf("%s outside toolbar insets: control=%+v toolbar=%+v", a.Name, b, bar.Bounds)
 							}
 						}

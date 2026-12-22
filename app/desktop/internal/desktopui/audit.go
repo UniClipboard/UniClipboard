@@ -477,11 +477,12 @@ func (d *viewState) renderAuditWorkspaceBody(k desktopkit.Kit, pal auditPalette,
 			return width
 		}
 		width := winWidth()
+		chrome := k.ShellChrome()
 		switch {
 		case width >= desktopkit.SidebarOverlayWidth:
-			return max(width-270, 320)
+			return max(width-(chrome.ActivityRailWidth+chrome.SidebarWidth), 320)
 		case width >= desktopkit.SinglePaneWidth:
-			return max(width-56, 320)
+			return max(width-chrome.ActivityRailWidth, 320)
 		default:
 			return width
 		}

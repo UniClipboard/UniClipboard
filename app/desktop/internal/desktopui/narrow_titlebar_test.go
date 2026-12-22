@@ -40,11 +40,11 @@ func assertToolbarNoOverlapScaled(t *testing.T, tt *ui.Tester, toolbarTitle stri
 	if !ok {
 		t.Fatalf("missing toolbar %q", toolbarTitle)
 	}
-	wantH := 52 * scale
+	wantH := desktopkit.DefaultShellChrome().TitleBarHeight * scale
 	if bar.Bounds.H < wantH-0.2 || bar.Bounds.H > wantH+0.2 {
 		t.Errorf("toolbar height=%v, want %v", bar.Bounds.H, wantH)
 	}
-	inset := 6 * scale
+	inset := min(float32(6), (desktopkit.DefaultShellChrome().TitleBarHeight-32)/2) * scale
 	var controls []ui.AccessInfo
 	for _, n := range tt.AccessAll() {
 		if n.Bounds.W <= 0 || n.Bounds.H <= 0 {
@@ -362,7 +362,7 @@ func TestNarrowTitlebarDevicesAndMacIntegrated(t *testing.T) {
 		t.Run("mac-integrated-600", func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "dark")
 			tt := ui.NewTesterWith(func() { d.view() }, 600, 480, ui.TesterOptions{Dark: true})
-			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+			tt.SetTitleBar(ui.TitleBar{Height: 44, Left: 80})
 			tt.SetScale(2)
 			assertToolbarNoOverlap(t, tt, "工具栏", 600)
 			if _, ok := tt.AccessByRole(ui.RoleButton, "搜索历史"); !ok {
@@ -404,7 +404,8 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 				t.Fatalf("width=%d should keep sidebar docked: compact=%v sidebarHidden=%v", width, d.compact, d.sidebarHidden)
 			}
 			pane, ok := tt.AccessByRole(ui.RoleRegion, "历史列表")
-			wantDockedW := float32(desktopkit.ActivityRailWidth + desktopkit.ActivitySidebarWidth)
+			chrome := desktopkit.DefaultShellChrome()
+			wantDockedW := chrome.ActivityRailWidth + chrome.SidebarWidth
 			if !ok || pane.Bounds.X < wantDockedW-0.5 || pane.Bounds.X > wantDockedW+0.5 {
 				t.Fatalf("width=%d expected docked %.0f DIP rail+sidebar before list pane, got %+v", width, wantDockedW, pane.Bounds)
 			}
@@ -427,7 +428,7 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 			t.Run("docked-mac-900/"+theme, func(t *testing.T) {
 				d := newFixtureDesktop(t, "history", theme)
 				tt := ui.NewTesterWith(func() { d.view() }, 900, 640, ui.TesterOptions{Dark: theme == "dark"})
-				tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+				tt.SetTitleBar(ui.TitleBar{Height: 44, Left: 80})
 				tt.SetScale(2)
 				if d.compact || d.sidebarHidden {
 					t.Fatalf("macOS 900 DIP should keep sidebar docked: compact=%v sidebarHidden=%v", d.compact, d.sidebarHidden)
@@ -515,7 +516,7 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 				}
 				tt := ui.NewTesterWith(func() { d.view() }, float32(tc.width), float32(tc.height), ui.TesterOptions{Dark: tc.theme == "dark"})
 				if tc.macOS {
-					tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+					tt.SetTitleBar(ui.TitleBar{Height: 44, Left: 80})
 				}
 				tt.SetScale(2)
 				if !d.compact || !d.sidebarHidden {
@@ -535,12 +536,13 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 				if !ok || bar.Bounds.W < float32(tc.width)-1 {
 					t.Fatalf("%s expected unified top toolbar to stay anchored at full width: bar=%+v width=%d", tc.name, bar.Bounds, tc.width)
 				}
+				chrome := desktopkit.DefaultShellChrome()
 				pane, ok := tt.AccessByRole(ui.RoleRegion, "历史列表")
-				if !ok || pane.Bounds.Y != 52 {
-					t.Fatalf("%s expected main content canvas to stay crisp and stationary (Y=52): pane=%+v", tc.name, pane.Bounds)
+				if !ok || pane.Bounds.Y != chrome.TitleBarHeight {
+					t.Fatalf("%s expected main content canvas to stay crisp and stationary (Y=%v): pane=%+v", tc.name, chrome.TitleBarHeight, pane.Bounds)
 				}
 				drawer, ok := tt.AccessByRole(ui.RoleDialog, "Sidebar")
-				if !ok || drawer.Bounds.X != float32(desktopkit.ActivityRailWidth) || drawer.Bounds.W != float32(desktopkit.ActivitySidebarWidth) {
+				if !ok || drawer.Bounds.X != chrome.ActivityRailWidth || drawer.Bounds.W != chrome.SidebarWidth {
 					t.Fatalf("%s expected Crisp Edge Slide overlay drawer beside ActivityRail: drawer=%+v", tc.name, drawer.Bounds)
 				}
 				// Verify the scrim is transparent/non-obscuring so underlying content remains visible.
@@ -605,7 +607,7 @@ func TestWorkspacePageTitleAlignment(t *testing.T) {
 		titleBar        ui.TitleBar
 	}{
 		{name: "windows-host-chrome", windowsControls: true, titleBar: ui.TitleBar{}},
-		{name: "macos-integrated-chrome", windowsControls: false, titleBar: ui.TitleBar{Height: 52, Left: 80}},
+		{name: "macos-integrated-chrome", windowsControls: false, titleBar: ui.TitleBar{Height: 44, Left: 80}},
 	} {
 		t.Run(mode.name, func(t *testing.T) {
 			var want ui.Rect
@@ -618,15 +620,19 @@ func TestWorkspacePageTitleAlignment(t *testing.T) {
 				tt.SetTitleBar(mode.titleBar)
 				var got ui.Rect
 				found := false
+				barH := desktopkit.DefaultShellChrome().TitleBarHeight
+				if mode.titleBar.Height > barH {
+					barH = mode.titleBar.Height
+				}
 				for _, n := range tt.AccessAll() {
-					if n.Role == ui.RoleText && n.Name == tc.title && n.Bounds.Y >= 0 && n.Bounds.Y+n.Bounds.H <= 52 {
+					if n.Role == ui.RoleText && n.Name == tc.title && n.Bounds.Y >= 0 && n.Bounds.Y+n.Bounds.H <= barH {
 						got = n.Bounds
 						found = true
 						break
 					}
 				}
 				if !found {
-					t.Fatalf("page %q title %q not found in 52-DIP top toolbar", tc.page, tc.title)
+					t.Fatalf("page %q title %q not found in %.0f-DIP top toolbar", tc.page, tc.title, barH)
 				}
 				saveOptionalCapture(t, tt, "title-align-"+mode.name+"-"+tc.page)
 				if i == 0 {

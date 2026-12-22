@@ -481,6 +481,8 @@ func captionColor(token string) style.Color {
 	return style.LightDark(desktopkit.For(false).Color(token), desktopkit.For(true).Color(token))
 }
 
+const captionButtonHeightDIP = 30
+
 func captionButton(id string, name func() string, action func()) ui.Element {
 	ink := captionColor("foreground-icon-primary")
 	hover, pressed := captionInkAlpha(.08), captionInkAlpha(.14)
@@ -490,7 +492,7 @@ func captionButton(id string, name func() string, action func()) ui.Element {
 		pressed = captionColor("gradient-button-danger-active-to")
 	}
 	button := ui.ButtonBase().Key(id).Style(
-		style.Width(42), style.Height(32), style.NoShrink(true), style.Radius(5),
+		style.Width(42), style.Height(captionButtonHeightDIP), style.NoShrink(true), style.Radius(5),
 		style.Align(style.Center), style.Justify(style.Center),
 		style.TextColor(captionColor("foreground-icon-secondary")),
 		style.Hover(style.Background(hover), style.TextColor(ink)),

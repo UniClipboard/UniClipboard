@@ -17,6 +17,11 @@ type Kit struct {
 func For(dark bool) Kit           { return Kit{Dark: dark} }
 func (k Kit) native() boardui.Kit { return boardui.Kit{Dark: k.Dark, Colors: k.Colors} }
 
+// ShellChrome returns the unified main-window chrome dimensions.
+func (k Kit) ShellChrome() ShellChrome {
+	return DefaultShellChrome()
+}
+
 // Color accepts only canonical BoardUI token names.
 func (k Kit) Color(name string) s.Color { return k.native().Color(name) }
 func (k Kit) Theme() *ui.Theme          { return k.native().Theme() }

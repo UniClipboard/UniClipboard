@@ -76,8 +76,9 @@ func scenarioSidebarCollapse(t *testing.T) {
 		}
 		tt.Release(ui.Point{X: target.Bounds.X + target.Bounds.W/2, Y: target.Bounds.Y + target.Bounds.H/2})
 	}
-	railW := float32(desktopkit.ActivityRailWidth)
-	openW := float32(desktopkit.ActivityRailWidth + desktopkit.ActivitySidebarWidth)
+	chrome := desktopkit.DefaultShellChrome()
+	railW := chrome.ActivityRailWidth
+	openW := chrome.ActivityRailWidth + chrome.SidebarWidth
 	initial := read("open", 0)
 	if initial.ContentX != openW {
 		t.Fatalf("initial rail+sidebar width: got %v, want %v", initial, openW)

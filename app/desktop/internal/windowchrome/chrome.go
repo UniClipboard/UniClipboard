@@ -85,7 +85,7 @@ func Configure(opts *mygo.WindowOptions, platform string, system bool) {
 	if system {
 		opts.TitleBarStyle = mygo.TitleBarDefault
 	} else if platform == "darwin" {
-		opts.TrafficLightPosition = &mygo.Point{X: 14, Y: 18}
+		opts.TrafficLightPosition = &mygo.Point{X: 14, Y: 14}
 	} else if platform == "linux" && display.Detect(platform) == display.X11 && LinuxX11Composited() {
 		// On composited X11 with GTK CSD (enabled in configureLinuxWindow), an ARGB
 		// transparent surface lets GTK draw rounded corners and drop shadows cleanly
@@ -125,9 +125,10 @@ func Controls(actions Actions, language string) {
 func View(actions Actions, language string, body func()) {
 	c := ui.Current()
 	k := desktopkit.For(c.Theme().Dark)
+	h := desktopkit.DefaultShellChrome().TitleBarHeight
 	k.UiRoot(func() {
 		body()
-		ui.Row().Key("caption").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(48), s.Align(s.Center), s.Justify(s.End)).DragWindow().Children(func() {
+		ui.Row().Key("caption").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(h), s.Align(s.Center), s.Justify(s.End)).DragWindow().Children(func() {
 			Controls(actions, language)
 		})
 	})
@@ -137,9 +138,10 @@ func View(actions Actions, language string, body func()) {
 func ViewWithLayout(actions Actions, language string, startButtons, endButtons []string, decorateRoot func(ui.Element), body func()) {
 	c := ui.Current()
 	k := desktopkit.For(c.Theme().Dark)
+	h := desktopkit.DefaultShellChrome().TitleBarHeight
 	root := k.UiRoot(func() {
 		body()
-		ui.Row().Key("caption").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(48), s.Padding(0, 12, 0, 16), s.Gap(8), s.Align(s.Center)).DragWindow().Children(func() {
+		ui.Row().Key("caption").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(h), s.Padding(0, 12, 0, 16), s.Gap(8), s.Align(s.Center)).DragWindow().Children(func() {
 			if len(FilterCaptionButtons(startButtons)) > 0 {
 				ControlsForSide(ControlsLeading, actions, language, startButtons)
 			}

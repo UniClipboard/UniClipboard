@@ -8,19 +8,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// ActivityRailWidth is the docked width of the persistent global workspace rail.
-const ActivityRailWidth = 58
-
-// ActivitySidebarWidth is the default contextual sidebar width when paired with ActivityRail.
-const ActivitySidebarWidth = 214
-
 // UltraNarrowWidth is the scaled window width below which the docked ActivityRail
 // moves into the overlay sidebar drawer so single-pane content keeps full width.
 const UltraNarrowWidth = 540
-
-// UltraNarrowDrawerWidth is the width of the merged workspace+sidebar overlay
-// drawer when the docked ActivityRail is hidden below UltraNarrowWidth.
-const UltraNarrowDrawerWidth = 266
 
 // ActivityRailItem describes one top-level workspace button in ActivityRail.
 type ActivityRailItem struct {
@@ -101,18 +91,22 @@ func (k Kit) ActivityRail(p ActivityRailProps) {
 		})
 		return
 	}
+	chrome := k.ShellChrome()
+	railW := chrome.ActivityRailWidth
+	btnSize := chrome.ActivityButtonSize
+	btnStep := btnSize + chrome.ActivityButtonGap
 	rail := ui.Column().Key("activity-rail").Role(ui.RoleNavigation).Label(label).
-		Style(s.Width(ActivityRailWidth), s.NoShrink(true), s.MinHeight(0), s.ZIndex(22), s.Align(s.Center), s.Padding(8, 0, 10, 0), s.Gap(6), s.Background(k.activityRailSurface()))
+		Style(s.Width(railW), s.NoShrink(true), s.MinHeight(0), s.ZIndex(22), s.Align(s.Center), s.Padding(chrome.ActivityPadTop, 0, chrome.ActivityPadBottom, 0), s.Gap(chrome.ActivityButtonGap), s.Background(k.activityRailSurface()))
 	rail.Children(func() {
 		ui.Show(func() bool { return activeTop.Get() >= 0 }, func() {
-			y := activityRailSlide(func() float32 { return 8 + float32(activeTop.Get())*50 })
-			k.activitySelection(10, s.Left(float32(ActivityRailWidth-44)/2), s.Top(0), s.Width(44), s.Height(44), s.Y(y))
+			y := activityRailSlide(func() float32 { return chrome.ActivityPadTop + float32(activeTop.Get())*btnStep })
+			k.activitySelection(chrome.ActivityButtonRadius, s.Left((railW-btnSize)/2), s.Top(0), s.Width(btnSize), s.Height(btnSize), s.Y(y))
 		})
-		ui.Column().Key("rail-top").Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true), s.ZIndex(1)).Children(func() {
+		ui.Column().Key("rail-top").Style(s.Align(s.Center), s.Gap(chrome.ActivityButtonGap), s.NoShrink(true), s.ZIndex(1)).Children(func() {
 			buttons(top, func() bool { return false })
 		})
 		ui.Box().Key("rail-spacer").Style(s.Grow(1), s.MinHeight(8))
-		ui.Column().Key("rail-bottom").Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true), s.ZIndex(1)).Children(func() {
+		ui.Column().Key("rail-bottom").Style(s.Align(s.Center), s.Gap(chrome.ActivityButtonGap), s.NoShrink(true), s.ZIndex(1)).Children(func() {
 			buttons(bottom, func() bool { return true })
 		})
 	})
@@ -162,16 +156,18 @@ func (k Kit) activityRailButton(item *ui.Store[ActivityRailItem], compact bool, 
 	}
 	active := item.Select(func(current *ActivityRailItem) bool { return current.Active })
 	press := ui.NewSignal(false)
+	chrome := k.ShellChrome()
+	btnSize := chrome.ActivityButtonSize
 	pressScale := float32(.93)
-	radius, iconSize, focusOffset := float32(10), float32(18), float32(2)
-	badgeSize, badgeRight, badgePadding, badgeFont := float32(15), float32(2), float32(4), float32(9.5)
-	dotSize, dotRight := float32(6.5), float32(4.5)
-	buttonSize := s.Of(s.Width(44), s.Height(44))
+	radius, iconSize, focusOffset := chrome.ActivityButtonRadius, chrome.ActivityIconSize, float32(2)
+	badgeSize, badgeRight, badgePadding, badgeFont := float32(14), float32(1.5), float32(3.5), float32(9)
+	dotSize, dotTop, dotRight := float32(6), float32(4), float32(4)
+	buttonSize := s.Of(s.Width(btnSize), s.Height(btnSize))
 	if compact {
 		pressScale = .94
 		radius, iconSize, focusOffset = 8, 16, 1
 		badgeSize, badgeRight, badgePadding, badgeFont = 14, 3, 3.5, 9
-		dotSize, dotRight = 6, 4
+		dotSize, dotTop, dotRight = 6, 5, 4
 		buttonSize = s.Of(s.Grow(1), s.MinWidth(0), s.Height(40))
 	} else {
 		buttonSize = s.Of(buttonSize, s.NoShrink(true))
@@ -224,7 +220,7 @@ func (k Kit) activityRailButton(item *ui.Store[ActivityRailItem], compact bool, 
 			})
 		}, func() {
 			ui.Show(func() bool { return item.Get().Indicator != nil }, func() {
-				ui.Box().Style(s.Position(s.Absolute), s.Top(5), s.Right(dotRight), s.Width(dotSize), s.Height(dotSize), s.Radius(dotSize/2), s.ZIndex(2), s.Background(func() s.Color {
+				ui.Box().Style(s.Position(s.Absolute), s.Top(dotTop), s.Right(dotRight), s.Width(dotSize), s.Height(dotSize), s.Radius(dotSize/2), s.ZIndex(2), s.Background(func() s.Color {
 					if tone := item.Get().Indicator; tone != nil {
 						return k.navStatusColor(*tone)
 					}

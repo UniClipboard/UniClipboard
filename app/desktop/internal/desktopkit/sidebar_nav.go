@@ -25,9 +25,10 @@ type SidebarNavItem struct {
 	Label     string
 	Icon      IconName
 	IconLabel string
-	// Leading renders a custom leading visual (e.g. a plugin spec icon tile or PNG)
-	// in place of the default monochrome Icon glyph.
-	Leading func()
+	// LeadingKey enables SidebarNavProps.RenderLeading for a custom leading visual
+	// (e.g. a plugin spec icon tile or PNG) while keeping SidebarNavItem comparable
+	// so unrelated view refreshes do not remount pressed sidebar rows.
+	LeadingKey string
 	// Muted softens the row label for inactive/disabled entries.
 	Muted bool
 	// Accent gives a primary entry (e.g. Plugin Marketplace) an accented selection tint.
@@ -88,7 +89,9 @@ type SidebarNavProps struct {
 	ReadSections func() []SidebarNavSection
 	// ReadCount updates the expanded row label and trailing count in place.
 	ReadCount func(id string) string
-	OnEvent   func()
+	// RenderLeading renders a custom leading visual for items with a non-empty LeadingKey.
+	RenderLeading func(item SidebarNavItem) bool
+	OnEvent       func()
 	// Announcement renders an optional card pinned above the fixed footer,
 	// outside the scroll viewport and aligned to the 12-DIP sidebar grid.
 	Announcement func()
@@ -257,8 +260,7 @@ func (k Kit) sidebarNavEntry(st *NavState, item SidebarNavItem, p *SidebarNavPro
 	}
 	row.Children(func() {
 		switch {
-		case item.Leading != nil:
-			item.Leading()
+		case p.RenderLeading != nil && item.LeadingKey != "" && p.RenderLeading(item):
 		case item.Status != nil:
 			navDotTile(lk.icon, 7, k.navStatusColor(*item.Status))
 		case item.Swatch != "":

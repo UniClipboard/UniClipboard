@@ -440,12 +440,12 @@ UI-free service stores the preference and never adds this host-only key to
 With the preference off, the host uses mygo's hidden native title bar, retaining
 resize edges, rounded corners and shadows. macOS keeps its real system traffic
 lights over the application-owned window top. History and Settings use one
-52-DIP top band, following the shipped v1 SplitView structure. There is no separate
+44-DIP top band across macOS, Windows, and Linux. There is no separate
 application-name row. The full-height sidebar reserves the native control band;
 its persistent toggle remains outside the hidden/inert sidebar. The content
 heading leads its toolbar, and view/search/actions trail. Collapsed/overlay
 layouts continuously clear the native control area reported by mygo. Traffic
-lights use a (14,18)-DIP native inset; no replacement buttons are drawn.
+lights use a (14,14)-DIP native inset; no replacement buttons are drawn.
 Setup extends its panel backgrounds behind the traffic lights and reserves a
 draggable area. Loading and startup-error views fill the client area, including
 the top band. A transparent drag area overlays the matrix below the native
@@ -455,7 +455,7 @@ At Linux Desktop startup, an empty `GDK_BACKEND` is cleared so GTK can select
 the display backend from the session. Nonempty overrides pass through to GTK.
 
 Linux custom mode (`desktop.system_window_frame = false`) removes the separate
-`NativeView` white strip and shares the same unified 52-DIP Unic application
+`NativeView` white strip and shares the same unified 44-DIP Unic application
 toolbar across History, Settings, Devices, and full-bleed Setup (`Settings >
 Appearance` labels this switch `"使用系统原生边框"`). `windowchrome` probes runtime
 `SessionCaps` (`Display` of type `display.Server`, `Decoration` of type `DecorationMode`, `StartButtons`, `EndButtons`,
@@ -492,7 +492,7 @@ omitting duplicate in-toolbar caption controls and fallback bands.
 Windows custom mode disables native caption buttons. The existing SplitView
 provides a trailing toolbar slot. The host supplies Minimize, Maximize/Restore
 and Close after the existing history commands. Search, history commands and
-caption buttons share one 52-DIP band. Settings and plugin details use the same
+caption buttons share one 44-DIP band. Settings and plugin details use the same
 slot. Ordinary pages have no separate `unic` caption row. Search shrinks to the
 available width while caption and command hit targets retain their sizes.
 
@@ -500,7 +500,7 @@ Setup and offline migration extend their panel backgrounds to the window top.
 The same controls occupy the top-right of a transparent 40-DIP draggable
 region. Setup reserves space for the region in both wide and compact layouts.
 Loading and startup-error pages extend the matrix to the window top. A
-transparent 48-DIP drag region overlays the matrix and holds caption actions.
+transparent 44-DIP drag region overlays the matrix and holds caption actions.
 Linux positions those actions according to the session button layout.
 Only empty toolbar regions drag. Interactive children retain input. mygo owns
 native hit testing, edge resize and double-click maximize. Maximize/Restore reads
@@ -1139,7 +1139,7 @@ Device management renders service responses with BoardUI and uses "sync channel"
 
 The centered detail workspace manages the selected item: the local device displays inline rename (`config.DeviceName`), the local `DeviceID` (never a fabricated pairing fingerprint), and a clickable channel status overview; a trusted device supports revision-checked inline rename (`PATCH /v1/peers/{id}`, clearing to revert to `reported_name`), a top inline pending-path approval card whose rejection removes only the pending binding via `DELETE /v1/bindings/{id}` without unpairing the device, per-path sync switches (`PATCH /v1/bindings/{id}`) and overflow actions (channel policy jump and confirmed path removal), a pairing cat and the full fingerprint, a batch pause/resume button shown only when two or more authorized paths exist, and confirmed device removal (`DELETE /v1/peers/{id}?revision=N`); external channels expose name/enable/auto-apply controls (`PATCH /v1/channels/{id}`) and revocation-aware confirmed removal (`DELETE /v1/channels/{id}?revision=N`). A removed plugin default stays absent after restarting the daemon or plugin; a disabled channel stays disabled, and users can explicitly add the channel again.
 
-In the split workspace, Device Management uses the shared 214-DIP activity
+In the split workspace, Device Management uses the shared 196-DIP activity
 sidebar width and the same horizontal insets as the other workspace sidebars.
 The roster scrolls with the compact pending-request row at the top. The sync
 channel status card stays in the footer and opens the channel overview.

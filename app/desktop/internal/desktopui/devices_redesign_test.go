@@ -669,8 +669,9 @@ func TestDevicesSidebarRowsAndWorkspaceWidth(t *testing.T) {
 }
 
 func TestDevicesSidebarMatchesWorkspaceWidthAndGrid(t *testing.T) {
-	railW := float32(desktopkit.ActivityRailWidth)
-	totalNavW := float32(desktopkit.ActivityRailWidth + desktopkit.ActivitySidebarWidth)
+	chrome := desktopkit.DefaultShellChrome()
+	railW := chrome.ActivityRailWidth
+	totalNavW := chrome.ActivityRailWidth + chrome.SidebarWidth
 	wantLeft := railW + 12
 	wantRight := totalNavW - 12
 

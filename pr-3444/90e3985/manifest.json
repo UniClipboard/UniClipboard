@@ -1,0 +1,396 @@
+{
+  "generatedAt": "2026-12-22T14:50:54Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "统一主窗口标题栏、活动导航栏和侧边栏尺寸，并调整设备与审计工作区的布局；这些改动可由 demo 的离线合成数据真实呈现。",
+  "changedFiles": [
+    "app/desktop/UI-DEMO.md",
+    "app/desktop/internal/desktopkit/activity_rail.go",
+    "app/desktop/internal/desktopkit/activity_rail_test.go",
+    "app/desktop/internal/desktopkit/kit.go",
+    "app/desktop/internal/desktopkit/shell_chrome.go",
+    "app/desktop/internal/desktopkit/shell_chrome_test.go",
+    "app/desktop/internal/desktopkit/split.go",
+    "app/desktop/internal/desktopkit/split_test.go",
+    "app/desktop/internal/desktopui/acceptance_sidebar_navigation_test.go",
+    "app/desktop/internal/desktopui/acceptance_sidebar_test.go",
+    "app/desktop/internal/desktopui/acceptance_toolbar_alignment_test.go",
+    "app/desktop/internal/desktopui/acceptance_window_chrome_test.go",
+    "app/desktop/internal/desktopui/audit.go",
+    "app/desktop/internal/desktopui/devices.go",
+    "app/desktop/internal/desktopui/devices_redesign_test.go",
+    "app/desktop/internal/desktopui/devices_sidebar.go",
+    "app/desktop/internal/desktopui/narrow_titlebar_test.go",
+    "app/desktop/internal/desktopui/shell_chrome_test.go",
+    "app/desktop/internal/windowchrome/chrome.go",
+    "app/desktop/internal/windowchrome/session.go",
+    "app/desktop/internal/windowchrome/session_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "主窗口壳层与活动导航栏",
+      "reason": "共享 chrome 尺寸、导航按钮和标题栏高度调整，会影响使用主窗口框架的工作区布局与对齐。"
+    },
+    {
+      "surface": "设备管理工作区",
+      "reason": "设备页面及侧边栏布局有直接调整，可检查设备区与共享导航、标题栏的空间关系。"
+    },
+    {
+      "surface": "审计日志工作区",
+      "reason": "审计页面布局有直接调整，可检查列表、详情区与共享窗口 chrome 的衔接。"
+    },
+    {
+      "surface": "剪贴板历史工作区",
+      "reason": "历史页使用共享主窗口壳层，导航栏宽度与标题栏高度变化会影响其整体工作区几何。"
+    },
+    {
+      "surface": "插件工作区",
+      "reason": "插件页使用共享主窗口壳层，需确认统一导航和标题栏尺寸下布局正常。"
+    },
+    {
+      "surface": "设置工作区",
+      "reason": "设置页使用共享主窗口壳层，需确认统一导航和标题栏尺寸下布局正常。"
+    }
+  ],
+  "reviewHints": [
+    "重点检查活动导航栏与侧边栏切换按钮的水平中心对齐，以及 44 DIP 标题栏与 48 DIP 导航栏之间是否无缝衔接。",
+    "检查设备与审计页内容区域在侧边栏宽度调整后是否仍有合适的可用空间，且窄窗口下布局没有溢出或遮挡。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-shell",
+      "title": "历史工作区统一窗口壳层",
+      "page": "history",
+      "theme": "light",
+      "width": 1100,
+      "height": 720,
+      "pixelScale": 2,
+      "durationSec": 4.460350484,
+      "mp4": "history-shell.mp4",
+      "gif": "history-shell.gif",
+      "screenshots": [
+        {
+          "file": "history-shell-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录标题栏、活动导航栏、侧边栏与历史列表和详情区的整体尺寸及对齐。",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "history-shell-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查切换条目后的历史列表和详情区布局对齐。",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "history-shell-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录图片条目选中后的列表与详情区布局。",
+          "width": 2200,
+          "height": 1440
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看历史工作区当前窗口壳层、导航栏、资料库侧栏及左右分栏布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录标题栏、活动导航栏、侧边栏与历史列表和详情区的整体尺寸及对齐。",
+          "target": "history-shell-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换历史条目，检查列表选中项与右侧详情区的衔接。",
+          "target": "HTTP 超时与链路追踪中间件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查切换条目后的历史列表和详情区布局对齐。",
+          "target": "history-shell-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再切换到图片条目，观察不同内容类型下详情区的位置与分栏关系。",
+          "target": "主窗口三栏布局-2x.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录图片条目选中后的列表与详情区布局。",
+          "target": "history-shell-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "devices-shell",
+      "title": "设备管理工作区布局",
+      "page": "devices",
+      "theme": "light",
+      "width": 1100,
+      "height": 720,
+      "pixelScale": 2,
+      "durationSec": 4.2143861529999995,
+      "mp4": "devices-shell.mp4",
+      "gif": "devices-shell.gif",
+      "screenshots": [
+        {
+          "file": "devices-shell-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前本机信息及同步渠道区域在主内容区中的空间关系。",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "devices-shell-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查本机卡片、设备 ID 和渠道概览的排列。",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "devices-shell-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录已配对设备详情与共享导航栏、侧边栏的空间关系。",
+          "width": 2200,
+          "height": 1440
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先观察设备管理页的标题栏、工作区导航、设备侧栏与详情区布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前本机信息及同步渠道区域在主内容区中的空间关系。",
+          "target": "devices-shell-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "查看本机设备条目与详情区域的布局。",
+          "target": "MacBook Pro · 设计评审机",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查本机卡片、设备 ID 和渠道概览的排列。",
+          "target": "devices-shell-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到一台已配对设备，查看设备详情布局。",
+          "target": "工作室 Windows 台机",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录已配对设备详情与共享导航栏、侧边栏的空间关系。",
+          "target": "devices-shell-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "查看外部渠道条目对应的设备工作区布局。",
+          "target": "微信输入法 · 个人组",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "audit-shell",
+      "title": "审计工作区布局",
+      "page": "audit",
+      "theme": "light",
+      "width": 1100,
+      "height": 720,
+      "pixelScale": 2,
+      "durationSec": 3.720278452,
+      "mp4": "audit-shell.mp4",
+      "gif": "audit-shell.gif",
+      "screenshots": [
+        {
+          "file": "audit-shell-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录审计记录列表和右侧详情区域在新窗口尺寸下的整体衔接。",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "audit-shell-02-step-5.png",
+          "name": "step-5",
+          "caption": "确认切换记录后，审计列表和详情内容仍在主窗口内协调排布。",
+          "width": 2200,
+          "height": 1440
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察统一后的主窗口标题栏与左侧审计导航布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录审计记录列表和右侧详情区域在新窗口尺寸下的整体衔接。",
+          "target": "audit-shell-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "查看当前选中记录与详情区域的对应关系。",
+          "target": "Notion 复制内容 · 328 B",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到另一条审计记录，检查列表项与详情区的更新衔接。",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "确认切换记录后，审计列表和详情内容仍在主窗口内协调排布。",
+          "target": "audit-shell-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "plugins-shell",
+      "title": "插件工作区统一导航布局",
+      "page": "plugins",
+      "theme": "light",
+      "width": 1100,
+      "height": 720,
+      "pixelScale": 2,
+      "durationSec": 2.579071729,
+      "mp4": "plugins-shell.mp4",
+      "gif": "plugins-shell.gif",
+      "screenshots": [
+        {
+          "file": "plugins-shell-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录插件市场页面及插件卡片的当前呈现。",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "plugins-shell-02-step-4.png",
+          "name": "step-4",
+          "caption": "记录插件配置视图在统一布局下的呈现。",
+          "width": 2200,
+          "height": 1440
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "检查插件市场当前的标题栏、活动导航栏和侧边栏布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录插件市场页面及插件卡片的当前呈现。",
+          "target": "plugins-shell-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开内置插件的配置视图，检查侧边栏导航切换。",
+          "target": "跨网络同步",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录插件配置视图在统一布局下的呈现。",
+          "target": "plugins-shell-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-shell",
+      "title": "设置工作区统一导航布局",
+      "page": "settings",
+      "theme": "light",
+      "width": 1100,
+      "height": 720,
+      "pixelScale": 2,
+      "durationSec": 4.196538798,
+      "mp4": "settings-shell.mp4",
+      "gif": "settings-shell.gif",
+      "screenshots": [
+        {
+          "file": "settings-shell-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录标题栏与主导航栏的尺寸和位置，以及设置内容区的对齐状态。",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "settings-shell-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查侧栏收起后内容区与活动导航栏的相对位置。",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "settings-shell-03-step-6.png",
+          "name": "step-6",
+          "caption": "确认侧栏与设置内容恢复后仍保持整齐对齐。",
+          "width": 2200,
+          "height": 1440
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "检查标题栏、活动导航栏、设置侧栏与内容区的当前布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录标题栏与主导航栏的尺寸和位置，以及设置内容区的对齐状态。",
+          "target": "settings-shell-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "收起设置侧栏，观察内容区是否随布局调整。",
+          "target": "切换设置侧栏",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查侧栏收起后内容区与活动导航栏的相对位置。",
+          "target": "settings-shell-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "重新展开设置侧栏，恢复完整设置布局。",
+          "target": "切换设置侧栏",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "确认侧栏与设置内容恢复后仍保持整齐对齐。",
+          "target": "settings-shell-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

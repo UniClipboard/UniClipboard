@@ -139,6 +139,7 @@ func (t *Task) Seal() Result {
 // can accompany bytes or a terminal state. Relay storage and remote delivery
 // retain their different meanings throughout the operation.
 type Update struct {
+	source   Backend // Plugin instance that registered this offer, if any.
 	Route    api.TransportRoute
 	Path     string
 	Progress *api.TransferProgress

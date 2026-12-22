@@ -11,6 +11,7 @@ paths:
   - internal/relayclient
   - internal/localpaths
   - internal/logarchive
+  - internal/pluginlifetime
   - internal/releaseinfo
   - internal/servicelifecycle
   - internal/servicelaunch
@@ -27,6 +28,7 @@ paths:
   - internal/webtransfer
   - internal/tcnet/ephemeral.go
   - engine/api/transfers.go
+  - engine/internal/plugins/lifetime.go
   - engine/transfers.go
   - engine/internal/receive/transfer.go
   - e2e/headless
@@ -205,6 +207,25 @@ settings while preserving the on-disk configuration. Newly enabled instances
 must resolve to a valid installed implementation before a config write.
 See [version admission](../contracts/plugin-contract.md#host-version-requirements).
 
+### Plugin lifetime on Desktop release
+
+The service tracks the effective requirements of each running pin, including
+its aliases. A valid owner release waits for startup. Under the plugin and
+installation locks, the service selects every running instance that requires
+Desktop. It uses an internal binding to retire those instances in the existing
+Engine before the service reports `standalone`. A pending disk update cannot
+change which running pin the service checks.
+
+The Engine stops admission, cancels active work and removes the selected
+callbacks, transports and backend policies. The service drops their running
+versions and Lua reload handles. The host gives the detached observers and
+runtimes a shared five-second cleanup budget. A timeout or cleanup error
+detected by the host produces a warning and leaves the instances isolated.
+A child can finish shutdown later.
+The PID, service generation, history, CLI leases and unrelated plugins survive.
+The service preserves configuration, installed versions, plugin data and channel
+authorizations for a later compatible Desktop-owned start.
+
 ## On-demand service for CLI commands
 
 Each `unic` leaf command declares one requirement: `local`, `service`, `service+clipboard` or `offline`
@@ -307,6 +328,7 @@ configuration, credentials, databases or history. See section 12 of the
 | `app/service/cmd/unic` | CLI, streams and explicit export |
 | `app/service/cmd/unicd` | Service lifecycle, socket server and opt-in native clipboard adapter |
 | `app/service/internal/host` | Engine assembly, session ownership, local request handling |
+| `internal/pluginlifetime`, `engine/internal/plugins/lifetime.go` | Private construction binding and group retirement for one Engine |
 | `app/desktop/cmd/unic-desktop` | Public launcher and on-demand window roles |
 | `app/desktop/cmd/unic-helper`, `app/desktop/internal/helper` | Private resident entry, tray, shortcuts and service lifetime |
 | `app/desktop/internal/desktopprocess` | Profile-scoped role locks, private activation IPC and OS peer executable verification |

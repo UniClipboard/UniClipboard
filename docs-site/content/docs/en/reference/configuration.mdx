@@ -194,7 +194,7 @@ When loading an older config file, Unic warns about deprecated keys. Any explici
 | `on_error` | `"continue"` | Failure policy: `continue` discards plugin output and syncs normally; `block_sync` keeps item local only |
 
 <Callout type="warn">
-If you rely on a plugin to block sensitive items from syncing, set `on_error = "block_sync"` for it—otherwise an errored plugin will still allow the item to sync.
+Under the default `continue` policy, an item can still sync if a processor fails. If you rely on a processor to prevent sensitive content from syncing, set `on_error = "block_sync"` for it. With `block_sync`, the current item stays local if Desktop cancels processing during the handoff to standalone mode. New items skip the stopped processor. Check its running version with `unic plugin list` before copying sensitive content.
 </Callout>
 
 ### `[plugins.instances."<ID>"]`

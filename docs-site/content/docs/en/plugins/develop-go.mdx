@@ -638,7 +638,7 @@ Minimal `registry-v2.json` entry snippet (add inside the top-level `plugins` arr
 | Install reports checksum mismatch | `sha256` does not match the asset; recompute and commit the manifest (never falls back to source build) |
 | Handshake fails on startup | `Spec()` does not match `spec.toml` (version, capabilities, Actions, `SettingsSHA256`) |
 | Startup reports `invalid_config` | `Init` rejected the config (unknown key or wrong type), or `[config]` defaults do not match schema |
-| Plugin enabled but not running | `unicd` not restarted, or required settings missing (`unic plugin list` shows settings required) |
+| Plugin enabled but not running | Check `RESTART` in `unic plugin list` and verify that all required settings are present. If the plugin requires Desktop and the service is now standalone, have a compatible Desktop version start and own a new service. |
 | Capability rejected | Declared capabilities do not match implemented interfaces, or Actions declared without `action` capability |
 | Processor always times out | Callback does not check `ctx` or makes network requests; processors default to 200ms |
 | Action fails | Result method for the declared `Effect` (`SetText` / `OpenURL` / `SetNotice` / `ExportFile`) not called, mismatched, or called multiple times; exceeded `TimeoutMS` |

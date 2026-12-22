@@ -20,15 +20,16 @@ node-start alpha
 node-start beta
 install-plugin alpha sensitive
 u alpha plugin list
-stdout '^example\.lua-sensitive\s+example\.lua-sensitive\s+1\.0\.0\s+local\s+false\s+-\s+false$'
+stdout 'RESTART\s+INCOMPATIBLE$'
+stdout '^example\.lua-sensitive\s+example\.lua-sensitive\s+1\.0\.0\s+local\s+false\s+-\s+false[ \t]*$'
 u alpha plugin enable example.lua-sensitive
 until alpha '^example\.lua-sensitive\s+\S+\s+\S+\s+local\s+true\s' plugin list
 u alpha plugin list
-stdout '^example\.lua-sensitive\s+example\.lua-sensitive\s+1\.0\.0\s+local\s+true\s+-\s+true$'
+stdout '^example\.lua-sensitive\s+example\.lua-sensitive\s+1\.0\.0\s+local\s+true\s+-\s+true[ \t]*$'
 node-stop alpha
 node-start alpha
 u alpha plugin list
-stdout '^example\.lua-sensitive\s+example\.lua-sensitive\s+1\.0\.0\s+local\s+true\s+1\.0\.0\s+false$'
+stdout '^example\.lua-sensitive\s+example\.lua-sensitive\s+1\.0\.0\s+local\s+true\s+1\.0\.0\s+false[ \t]*$'
 pair alpha beta
 
 board-set alpha text plain.txt

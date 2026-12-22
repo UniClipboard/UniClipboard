@@ -83,6 +83,8 @@ https://plugins.uniclipboard.app/registry-v2.json
 
 安装、卸载和回滚都不会删除你的剪贴板历史和插件设置。
 
+桌面端释放 `unicd` 的所有权时，服务会切换到独立模式。如果插件当前运行的版本依赖桌面端，服务会停止该插件的所有相关实例。服务保留启用设置、插件数据和渠道授权。其他插件继续运行。要恢复已停止的实例，请让版本兼容的桌面端启动并持有新服务。仅重新打开桌面端可能会复用独立服务。
+
 ## 命令行操作
 
 不使用桌面端时，可用 `unic plugin` 管理插件（完整参数见 [CLI 命令参考](../cli/reference)）：
@@ -105,7 +107,7 @@ unic plugin settings show <id>               # 查看设置 Schema 和当前值�
 unic plugin settings save <id> values.json   # 保存设置，文件内容为 {"values":{...}}
 ```
 
-`unic plugin list` 会区分磁盘版本与实际运行版本，并提示是否需要重启。
+`unicd` 运行时，`unic plugin list` 会显示磁盘版本（`VERSION`）、运行版本（`RUNNING`）和是否需要重启（`RESTART`）。服务移交后，已停止的插件仍可能显示 `CONFIGURED` 为 `true`，`RUNNING` 为 `-`。`INCOMPATIBLE` 列显示磁盘上所选版本的兼容性问题。
 
 安装地址只接受公开 GitHub 仓库的 HTTPS 地址（可带 `.git`），不要粘贴 `tree/...` 或 `blob/...` 网页链接；子目录请用 `--path` 指定。
 
@@ -124,5 +126,6 @@ unic plugin enable unic.wenshushu
 ## 出错时会怎样
 
 - **自动重启上限**：插件崩溃后按 1、2、4 秒退避自动重启，60 秒内最多 3 次；超限后标记为不可用，需要手动重新启动。
-- **处理器容错策略**：默认策略（`continue`）会忽略出错插件对当前内容的标注，内容照常保存和同步。如果插件用于阻止敏感内容同步，请把出错策略改为 `block_sync`（见[配置参考](../reference/configuration)）。
+- **处理器容错策略**：处理器出错或超时时，默认策略 `continue` 会丢弃该处理器对当前条目的修改。条目照常保存和同步。如果插件用于阻止敏感内容同步，请把出错策略改为 `block_sync`（见[配置参考](../reference/configuration)）。
+  桌面端移交服务时停止的处理器无法阻止新内容同步。**复制敏感内容前，请确认处理器正在运行。**
 - **隐私隔离**：插件不会收到你的设备地址或配对信息，其错误文本和输出也不会写入日志。

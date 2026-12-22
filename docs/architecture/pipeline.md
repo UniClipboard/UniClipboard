@@ -233,6 +233,18 @@ system-root variables, Unix TLS certificate variables, and outbound HTTP proxy
 variables) without inheriting unrelated host environment variables or
 credentials.
 
+On [Desktop owner release](headless.md#plugin-lifetime-on-desktop-release),
+Engine retires the service-selected instances together. A dispatcher holding
+an older processor or observer snapshot must still pass the instance gate.
+The gate rejects queued calls and cancels active work. An item that already
+selected the processor retains its failure policy. In particular, cancellation
+discards the patch and `block_sync` keeps that item local. Later snapshots
+omit the processor. Delivery rechecks the
+originating backend under the runtime lock at target registration and when
+applying status reports. A process exit fails pending transfers even during
+restart backoff. The host waits for outstanding outbound RPC responses
+before sending Close, within the close request deadline.
+
 ## Built-in content tags
 
 The service assembles `builtin.security` (Guard stage, enabled by default and user-disableable via `plugins.instances."builtin.security"`) and `builtin.classify` by default. The service ignores the retired `builtin.text` instance and order entry when reading an existing configuration.

@@ -25,15 +25,22 @@ func (n *Node) watchLua(ctx context.Context) {
 	}
 	defer func() { _ = w.Close() }()
 	// Directories are watched, not files: editors save by renaming over.
-	watch := func() {
-		_ = w.Add(n.luaDir)
+	watch := func() bool {
 		n.pluginMu.Lock()
 		defer n.pluginMu.Unlock()
+		if len(n.lua) == 0 {
+			return false
+		}
+		n.luaWatcher = w
+		_ = w.Add(n.luaDir)
 		for _, s := range n.lua {
 			_ = w.Add(s.Dir)
 		}
+		return true
 	}
-	watch()
+	if !watch() {
+		return
+	}
 	var timer *time.Timer
 	var fire <-chan time.Time
 	for {
@@ -59,7 +66,9 @@ func (n *Node) watchLua(ctx context.Context) {
 		case <-fire:
 			fire = nil
 			n.rescanLua(ctx)
-			watch()
+			if !watch() {
+				return
+			}
 		case err, ok := <-w.Errors:
 			if !ok {
 				return

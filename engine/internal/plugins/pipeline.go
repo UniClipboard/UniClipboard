@@ -66,7 +66,7 @@ func (s *Pipeline) ProcessContent(ctx context.Context, event string, c *content.
 			s.Obs.RecordPluginExec(p.ID, time.Since(started))
 			return err
 		})
-		if auditEnabled {
+		if auditEnabled && (!step.Started.IsZero() || step.TimedOut) {
 			pol := processing.Policy()
 			w.AuditRecs = append(w.AuditRecs, observability.ProcessorAuditRecord{
 				PluginID: p.ID, Stage: p.Stage, BlockSync: p.BlockSync,

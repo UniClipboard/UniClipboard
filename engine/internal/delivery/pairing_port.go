@@ -166,11 +166,6 @@ func (s *Service) PluginBackendHost(
 		HasBackendLocked:   s.HasBackendLocked,
 		BackendCountLocked: func() int { return len(s.BackendsLocked()) },
 		SetBackendsLocked:  s.SetBackendsLocked,
-		RegisterPeerBackend: func(b Backend) {
-			if peer, ok := b.(*PeerBackend); ok {
-				s.AddPeerProc(peer)
-			}
-		},
 		PrepareClose: func(b Backend) {
 			if pb, ok := b.(*PluginBackend); ok {
 				pb.SetPreparing(true)

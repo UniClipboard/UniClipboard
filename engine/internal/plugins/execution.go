@@ -13,25 +13,54 @@ import (
 
 // A Gate serializes one plugin instance. Waiting consumes the same deadline
 // as the call. A nil release means the plugin was never entered.
-type Gate chan struct{}
+type Gate struct {
+	slot    chan struct{}
+	mu      sync.Mutex
+	cancel  context.CancelFunc
+	retired bool
+}
 
 // instanceActionConcurrency bounds simultaneous invocations on one plugin instance.
 const instanceActionConcurrency = 1
 
-func NewGate() Gate { return make(Gate, instanceActionConcurrency) }
+func NewGate() *Gate { return &Gate{slot: make(chan struct{}, instanceActionConcurrency)} }
 
-func (g Gate) Enter(ctx context.Context, budget time.Duration) (context.Context, func()) {
+// Retire also fences callers that resolved a capability before detachment.
+func (g *Gate) retire() {
+	g.mu.Lock()
+	g.retired = true
+	cancel := g.cancel
+	g.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (g *Gate) Retired() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.retired
+}
+
+func (g *Gate) Enter(ctx context.Context, budget time.Duration) (context.Context, func()) {
 	call, cancel := context.WithTimeout(ctx, budget)
 	select {
-	case g <- struct{}{}:
+	case g.slot <- struct{}{}:
 		// Both cases can be ready when a waiting caller is cancelled.
-		if call.Err() == nil {
+		g.mu.Lock()
+		if !g.retired && call.Err() == nil {
+			g.cancel = cancel
+			g.mu.Unlock()
 			return call, func() {
 				cancel()
-				<-g
+				g.mu.Lock()
+				g.cancel = nil
+				g.mu.Unlock()
+				<-g.slot
 			}
 		}
-		<-g
+		g.mu.Unlock()
+		<-g.slot
 	case <-call.Done():
 	}
 	cancel()

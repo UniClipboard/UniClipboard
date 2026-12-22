@@ -180,7 +180,18 @@ func (s *Service) deviceChanged(id string) {
 
 // SetBackendsLocked replaces the active sync backends list. Caller holds rt.Lock.
 func (s *Service) SetBackendsLocked(backends []Backend) {
+	// Peer dispatch also has readers outside the runtime lock. Derive both
+	// views from the same membership, including after a group is detached.
+	var peers []*PeerBackend
+	for _, b := range backends {
+		if peer, ok := b.(*PeerBackend); ok {
+			peers = append(peers, peer)
+		}
+	}
+	s.peerProcsMu.Lock()
+	s.peerProcs = peers
 	s.syncBackends = backends
+	s.peerProcsMu.Unlock()
 }
 
 // BackendsLocked returns the active sync backends slice. Caller holds rt.Lock.
@@ -464,6 +475,11 @@ func (s *Service) auditTransportPath(k Target, effectiveRoute, cached string) st
 func (d *Dispatch) Report(k Target, u Update) {
 	s := d.svc
 	s.rt.Lock()
+	// A final response can race detachment after the transport has consumed
+	// its pending target. Check the originating instance at publication.
+	if u.source != nil && !slices.Contains(s.syncBackends, u.source) {
+		u = Update{State: api.TargetFailed, Cause: fault.New(api.CodeUnavailable, "the sync backend is inactive")}
+	}
 	o := d.op
 	if o == nil || o.Send == nil || o.Unpublished {
 		s.rt.Unlock()
@@ -570,16 +586,26 @@ func (d *Dispatch) seal(failure *fault.Error) {
 
 type offerSink struct {
 	d          *Dispatch
+	source     Backend
 	ready      chan *fault.Error
 	registered []Target
 	returned   bool
 }
 
-func (o *offerSink) Report(k Target, u Update) { o.d.Report(k, u) }
+func (o *offerSink) Report(k Target, u Update) {
+	if u.source == nil {
+		u.source = o.source
+	}
+	o.d.Report(k, u)
+}
 
 func (o *offerSink) Register(keys []Target) *fault.Error {
 	d := o.d
 	d.svc.rt.Lock()
+	if o.source != nil && !slices.Contains(d.svc.syncBackends, o.source) {
+		d.svc.rt.Unlock()
+		return fault.New(api.CodeUnavailable, "the sync backend is inactive")
+	}
 	if o.returned {
 		d.svc.rt.Unlock()
 		return fault.New(api.CodeInvalidState, "backend registration has ended")
@@ -626,8 +652,13 @@ func (o *offerSink) run(submit func(DispatchReporter) (bool, *fault.Error)) (boo
 	return true, nil
 }
 
-func (d *Dispatch) offer(submit func(DispatchReporter) (bool, *fault.Error)) (bool, *fault.Error) {
+func (d *Dispatch) offer(backend Backend, submit func(DispatchReporter) (bool, *fault.Error)) (bool, *fault.Error) {
 	sink := &offerSink{d: d}
+	// LAN offers use a host-owned transport outside plugin membership.
+	switch backend.(type) {
+	case *PluginBackend, *PeerBackend:
+		sink.source = backend
+	}
 	if !d.staged {
 		return sink.run(submit)
 	}
@@ -832,8 +863,9 @@ func (s *Service) offerProcessed(ctx, workContext context.Context, d *Dispatch, 
 	}
 	results := make([]operations.BackendSubmissionResult, 0, len(backends))
 	for _, b := range backends {
-		view.BackendPolicy = settings.BackendPolicy(b.ID())
-		if !d.staged {
+		if d.staged {
+			view.BackendPolicy = settings.BackendPolicy(b.ID())
+		} else {
 			view.BackendPolicy = s.policyOf(b.ID())
 		}
 		result := s.offerBackend(ctx, d, b, view, settings)
@@ -865,7 +897,7 @@ func (s *Service) offerBackend(ctx context.Context, d *Dispatch, backend Backend
 	}
 	var filtered bool
 	view.Set, view.Filtered = set, &filtered
-	queued, err := d.offer(func(h DispatchReporter) (bool, *fault.Error) {
+	queued, err := d.offer(backend, func(h DispatchReporter) (bool, *fault.Error) {
 		return backend.Submit(ctx, view, h)
 	})
 	switch {

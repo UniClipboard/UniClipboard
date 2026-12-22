@@ -83,6 +83,8 @@ Some plugins take effect **immediately** when toggled or updated on desktop with
 
 Installing, uninstalling, or rolling back never deletes your clipboard history or plugin settings.
 
+When Desktop hands a running `unicd` service over to standalone mode, the service stops each instance whose running version requires Desktop. It keeps the enabled setting, plugin data, and channel authorizations. Other plugins continue to run. To restore the stopped instances, have a compatible Desktop version start and own a new service. Reopening Desktop can reuse the standalone service.
+
 ## CLI Operations
 
 Without the desktop app, manage plugins with `unic plugin` (see [CLI Reference](../cli/reference) for all flags):
@@ -105,7 +107,7 @@ unic plugin settings show <id>               # Show settings schema and current 
 unic plugin settings save <id> values.json   # Save settings; file format is {"values":{...}}
 ```
 
-`unic plugin list` distinguishes between the version on disk and the version currently running, and indicates whether a restart is required.
+When `unicd` is running, `unic plugin list` shows the version on disk (`VERSION`), the running version (`RUNNING`), and whether a restart is required (`RESTART`). After handoff, a stopped plugin can still show `CONFIGURED` as `true` and `RUNNING` as `-`. The `INCOMPATIBLE` column reports compatibility issues for the version on disk.
 
 Only public GitHub HTTPS repository URLs (`.git` optional) are accepted. Do not paste `tree/...` or `blob/...` web links; use `--path` for subdirectories.
 
@@ -124,5 +126,6 @@ unic plugin enable unic.wenshushu
 ## What Happens on Errors
 
 - **Crash backoff**: If a plugin crashes, it restarts automatically after 1s, 2s, and 4s (up to 3 times in 60 seconds). Beyond that limit, it is marked unavailable until you restart it manually.
-- **Processor error policy**: Under the default `continue` policy, a failing processor's tags and rules are discarded and the item saves and syncs normally. If a plugin exists to block sensitive content from syncing, set its error policy to `block_sync` (see [Configuration Reference](../reference/configuration)).
+- **Processor error policy**: If a processor fails or times out, the default `continue` policy discards its changes. The item can still be saved and synced. If you rely on a processor to block sensitive content from syncing, set its error policy to `block_sync` (see [Configuration Reference](../reference/configuration)).
+  A processor stopped during Desktop handoff cannot block new items from syncing. **Check that it is running before copying sensitive content.**
 - **Privacy isolation**: Plugins never receive your device addresses or pairing info, and their error text or output is never written to logs.

@@ -638,7 +638,7 @@ stderr 会被丢弃、错误文本不跨进程，排查问题主要依靠单元�
 | 安装报摘要错误 | `sha256` 与资产不符；重新计算并提交清单（不会自动改用源码构建） |
 | 启动时握手失败 | `Spec()` 与 `spec.toml` 不一致（版本、能力、Actions、`SettingsSHA256`） |
 | 启动报 `invalid_config` | `Init` 拒绝了配置（未知键或类型不对），或 `[config]` 默认值与 Schema 不符 |
-| 插件已启用但未运行 | 未重启 `unicd`，或必填设置缺失（列表会提示需要设置） |
+| 插件已启用但未运行 | 查看 `unic plugin list` 的 `RESTART` 列，并检查是否缺少必填设置。如果插件依赖桌面端且服务已独立运行，请让版本兼容的桌面端启动并持有新服务。 |
 | 能力被拒绝 | 声明的能力与实现的接口不一致，或声明了 Actions 却缺少 `action` 能力 |
 | 处理总是超时 | 回调未检查 `ctx` 或做了网络请求；处理器默认仅 200ms |
 | Action 失败 | 未调用、调错或多次调用对应 `Effect` 的结果方法（`SetText` / `OpenURL` / `SetNotice` / `ExportFile`），或超过 `TimeoutMS` |

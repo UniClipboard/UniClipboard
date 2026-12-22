@@ -49,7 +49,7 @@ func (p *Proxy) send(ctx context.Context, in rpc.Send, src plugin.SendSource) (r
 	a := &activeSend{in: in, src: src, totalBytes: total, opened: map[int]bool{}}
 	var res rpc.SendResult
 	var root uint64
-	id, err := s.conn.Call(ctx, rpc.CallOptions{Method: rpc.MethodSend, Timeout: p.callTimeout(ctx, p.opts.SendTimeout),
+	id, err := s.call(ctx, rpc.CallOptions{Method: rpc.MethodSend, Timeout: p.callTimeout(ctx, p.opts.SendTimeout),
 		Build: func(id uint64) (any, error) {
 			root = id
 			p.bmu.Lock()

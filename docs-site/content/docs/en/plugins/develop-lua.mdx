@@ -232,6 +232,7 @@ return {
 
 <Callout type="warn">
 Under the default `continue` error policy, items still sync if the plugin errors. If a plugin blocks sensitive content from leaving the device, set its error policy to `block_sync` (see [Configuration Reference](../reference/configuration)).
+A processor stopped during Desktop handoff cannot block new items from syncing.
 </Callout>
 
 ### Action: Title Case ([textcase](https://github.com/UniClipboard/UniClipboard/tree/main/plugins/examples/lua/textcase))
@@ -342,7 +343,7 @@ unic plugin enable yourname.demo
 </Step>
 <Step>
 
-**Edit and reload**: Saving the script triggers an atomic hot-reload (provided ID, version, API version, and capabilities stay unchanged); editing the enabled list still requires a restart.
+**Save the script to reload a running plugin.** The reload is atomic if the ID, version, API version, and capabilities stay the same. Changing the enabled list requires restarting `unicd`. Saving a script cannot restart a plugin stopped during Desktop handoff.
 
 </Step>
 <Step>
@@ -408,7 +409,7 @@ Minimal `registry-v2.json` entry snippet (add inside the top-level `plugins` arr
 | Symptom | Cause and Fix |
 |---|---|
 | Plugin not listed | Directory is not under `plugins/lua/`, or `spec.toml` is missing |
-| Enabled but not running | `unicd` has not been restarted, or required settings are missing |
+| Enabled but not running | Check `RESTART` in `unic plugin list` and verify that all required settings are present. If the plugin requires Desktop and the service is now standalone, have a compatible Desktop version start and own a new service. |
 | Config error on startup | `init` encountered an unknown key or wrong type, or manifest `[config]` does not match schema |
 | Manifest rejected | Invalid `id` format, mismatch with script return value, `name`/`summary` too long, or invalid i18n key |
 | Plugin becomes unavailable | Timeout, instruction/memory budget exceeded, or runtime error; fix the script and save to reload |

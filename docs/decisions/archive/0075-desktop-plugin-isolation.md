@@ -1,7 +1,12 @@
 # 0075 · Isolate plugins when Desktop releases ownership
 
-- Status — Draft. Design only. No Engine API change is authorized.
-- Landing page — [Headless service](../../architecture/headless.md).
+- 状态：已归档（2026-12-22）
+- 落地：[Headless service](../../architecture/headless.md#plugin-lifetime-on-desktop-release), [Pipeline](../../architecture/pipeline.md), [Plugin lifecycle](../../contracts/plugin-contract.md#2-生命周期与失败), [Plugin status](../../contracts/local-service-plugins-contract.md)
+
+The service obtains a private retirement function during Engine construction.
+It selects running pins under the activation and installation locks. The Engine
+detaches their capabilities before waiting for cleanup. A timeout leaves the
+instances isolated. The public Engine API and the owner pipe remain unchanged.
 
 ## Reproduction and constraints
 

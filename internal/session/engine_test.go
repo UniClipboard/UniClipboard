@@ -272,6 +272,7 @@ func TestReceivePreservesTimeoutErrorForSessionReason(t *testing.T) {
 type gatedTransport struct {
 	mu       sync.Mutex
 	startCh  chan error
+	dialCh   chan string
 	starts   int
 	listens  int
 	closed   bool
@@ -320,6 +321,15 @@ func (g *gatedTransport) Listen(ctx context.Context) (net.Listener, error) {
 }
 
 func (g *gatedTransport) Dial(ctx context.Context, addr string) (net.Conn, error) {
+	g.mu.Lock()
+	ch := g.dialCh
+	g.mu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- addr:
+		default:
+		}
+	}
 	return nil, errors.New("unused")
 }
 
@@ -391,13 +401,13 @@ func TestApplyStateRetriesAfterAsyncTransportStartFailure(t *testing.T) {
 	}
 	defer func() { _ = b.Close(context.Background()) }()
 
-	tr.startCh <- errors.New("temporary network failure")
 	if err := b.ApplyState(context.Background(), rpc.SyncState{BackendID: "builtin.tailcat", BindingID: "b1", Runtime: "active", Revision: 1}); err != nil {
 		t.Fatalf("ApplyState #1: %v", err)
 	}
-	// Wait for the first Start attempt to complete and fail.
-	if _, err := b.PairingAddress(context.Background(), "export"); err == nil {
-		t.Fatal("expected PairingAddress to fail after failed Transport.Start")
+	// Release the first Start failure while waitTransport is observing attempt #1.
+	tr.startCh <- errors.New("temporary network failure")
+	if err := b.waitTransport(context.Background()); err == nil {
+		t.Fatal("expected waitTransport to fail after failed Transport.Start")
 	}
 
 	// A later active ApplyState must retry Transport.Start and bring up the listener.
@@ -412,5 +422,104 @@ func TestApplyStateRetriesAfterAsyncTransportStartFailure(t *testing.T) {
 	}
 	if addr, err := b.PairingAddress(context.Background(), "export"); err != nil || addr == "" {
 		t.Fatalf("PairingAddress after retry = (%q, %v)", addr, err)
+	}
+}
+
+func TestPairingAddressRetriesAfterTransportStartFailure(t *testing.T) {
+	tr := &gatedTransport{
+		startCh:  make(chan error, 2),
+		listenCh: make(chan struct{}, 2),
+	}
+	b := New(Config{Transport: tr})
+	if err := b.Bind(context.Background(), rpc.Bind{BindingID: "b1", SelfID: "self", SelfName: "self", WireVersion: 1, BackendID: "builtin.tailcat", TransportKind: "peer_sessions"}); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.Close(context.Background()) }()
+
+	// Initial startup fails with 0 paired peers, so serveRun exits.
+	tr.startCh <- ErrUnavailable
+	if err := b.ApplyState(context.Background(), rpc.SyncState{BackendID: "builtin.tailcat", BindingID: "b1", Runtime: "active", Revision: 1}); err != nil {
+		t.Fatalf("ApplyState: %v", err)
+	}
+	if err := b.waitTransport(context.Background()); err == nil {
+		t.Fatal("expected initial Transport.Start to fail")
+	}
+	// Wait for serveRun to observe the failed startup and exit.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		b.mu.Lock()
+		serving := b.run != nil && b.run.serving
+		used := b.trUsed
+		b.mu.Unlock()
+		if !serving && !used {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// PairingAddress must retry Transport.Start on demand and bring up the listener.
+	tr.startCh <- nil
+	addr, err := b.PairingAddress(context.Background(), "export")
+	if err != nil || addr == "" {
+		t.Fatalf("PairingAddress retry = (%q, %v)", addr, err)
+	}
+	select {
+	case <-tr.listenCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("listener did not start after PairingAddress retried Transport.Start")
+	}
+	tr.mu.Lock()
+	starts := tr.starts
+	tr.mu.Unlock()
+	if starts != 2 {
+		t.Fatalf("Transport.Start calls = %d, want 2", starts)
+	}
+}
+
+func TestConnectRetriesAfterTransportStartFailure(t *testing.T) {
+	tr := &gatedTransport{
+		startCh:  make(chan error, 2),
+		dialCh:   make(chan string, 1),
+		listenCh: make(chan struct{}, 2),
+	}
+	b := New(Config{Transport: tr})
+	if err := b.Bind(context.Background(), rpc.Bind{BindingID: "b1", SelfID: "self", SelfName: "self", WireVersion: 1, BackendID: "builtin.tailcat", TransportKind: "peer_sessions"}); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.Close(context.Background()) }()
+
+	tr.startCh <- ErrUnavailable
+	if err := b.ApplyState(context.Background(), rpc.SyncState{BackendID: "builtin.tailcat", BindingID: "b1", Runtime: "active", Revision: 1}); err != nil {
+		t.Fatalf("ApplyState: %v", err)
+	}
+	if err := b.waitTransport(context.Background()); err == nil {
+		t.Fatal("expected initial Transport.Start to fail")
+	}
+
+	// Connect must retry Transport.Start and reach Transport.Dial instead of returning unavailable immediately.
+	tr.startCh <- nil
+	_, _ = b.Connect(context.Background(), rpc.Connect{Address: "127.0.0.1:8888", AttemptID: "att-1"})
+	select {
+	case got := <-tr.dialCh:
+		if got != "127.0.0.1:8888" {
+			t.Fatalf("dialed %q, want 127.0.0.1:8888", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Connect did not retry Transport.Start and attempt Transport.Dial")
+	}
+	select {
+	case <-tr.listenCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("listener did not start after Connect retried Transport.Start")
+	}
+}
+
+func TestReasonClassifiesTransportUnavailable(t *testing.T) {
+	if got := reason(ErrUnavailable); got != "unavailable" {
+		t.Fatalf("reason(ErrUnavailable) = %q, want unavailable", got)
+	}
+	// Specific timeout/cancellation errors take precedence over wrapped ErrUnavailable.
+	if got := reason(fmt.Errorf("start tailcat: %w: %w", ErrUnavailable, context.DeadlineExceeded)); got != "timeout" {
+		t.Fatalf("reason(wrapped timeout) = %q, want timeout", got)
 	}
 }

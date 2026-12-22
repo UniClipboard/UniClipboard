@@ -1178,7 +1178,7 @@ func liveErrorMessage(err error) string {
 	case "unsupported":
 		return "当前选择的本地同步渠道与该票据不兼容，请切换为对应的同步渠道。"
 	case "unavailable":
-		return "对应同步渠道当前不可用，请检查插件运行状态。"
+		return "对应同步渠道或网络当前不可用，请检查网络连接与插件状态。"
 	case "identity_mismatch":
 		return "设备身份校验不匹配，请核对指纹或重新配对。"
 	case "timeout":

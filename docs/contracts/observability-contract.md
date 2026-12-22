@@ -238,8 +238,7 @@ These phases describe local state and do not report foreground ownership.
 
 Quick Panel emits `desktop.quick_panel` at local `DEBUG` level to the bounded local log queue (excluded from remote OTLP logs). Each record contains fixed categorical fields (`event`, optional `trigger`/`warmth`/`action`/`milestone`/`stage`/`kind`/`result`/`code`/`reason`/`outcome`/`mode`/`content_kind`/`placement_mode`/`placement_fallback` and non-negative integer `duration_ms`). No target application identity, window title, PID, shortcut text, search query, filter text, clipboard content, path, portal restore token, or raw error enters the record.
 
-The built-in peer-session backend emits `sync.connection` at local DEBUG level.
-It uses the bounded local log queue even when telemetry is disabled. The remote log bridge excludes this event and its fields.
+The built-in peer-session backend emits `sync.connection` to the bounded local log queue even when telemetry is disabled. Failed `network_start` and `listener_start` attempts use local `WARN` level so default `INFO` diagnostic archives retain startup failures; all other `sync.connection` records use local `DEBUG` level. The remote log bridge excludes this event and its fields.
 Each entry includes `phase`, `direction`, `result`, `reason`, and a non-negative integer `duration_ms`.
 The phase is `network_start`, `listener_start`, `listener_end`, `dial`, `identity_handshake`, `session_publish`, `session_end`, `manual_check`, `network_changed`, or one of the probe phases below.
 The direction is `none`, `incoming`, or `outgoing`. The result is `started`, `succeeded`, `failed`, `cancelled`, `pending`, `rejected`, `superseded`, or `closed`.

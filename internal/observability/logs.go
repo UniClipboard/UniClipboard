@@ -405,10 +405,18 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 }
 
 // LogSyncConnection accepts only finite, local connection diagnostics. It
-// bypasses the remote log bridge and respects the local debug override.
+// bypasses the remote log bridge and respects the local log level. Startup
+// failures (network_start and listener_start) are logged at WARN so default
+// INFO diagnostic archives capture them; all other records stay at DEBUG.
 func (c *Controller) LogSyncConnection(r syncdiag.Record) {
 	if !r.ValidConnectionLog() {
 		return
+	}
+	level := slog.LevelDebug
+	levelText := "DEBUG"
+	if r.Result == "failed" && (r.Phase == "network_start" || r.Phase == "listener_start") {
+		level = slog.LevelWarn
+		levelText = "WARN"
 	}
 	c.mu.Lock()
 	expired := c.expireLevelsLocked()
@@ -418,11 +426,12 @@ func (c *Controller) LogSyncConnection(r syncdiag.Record) {
 		}
 	}()
 	defer c.mu.Unlock()
-	if c.closed || c.levelLocked(0).Effective != "debug" {
+	local, _ := Level(c.levelLocked(0).Effective)
+	if c.closed || level < local {
 		return
 	}
 	obj := map[string]any{
-		"time": time.Now().UTC().Format(time.RFC3339Nano), "level": "DEBUG", "msg": "sync.connection",
+		"time": time.Now().UTC().Format(time.RFC3339Nano), "level": levelText, "msg": "sync.connection",
 		"phase": r.Phase, "direction": r.Direction, "result": r.Result, "reason": r.Reason, "duration_ms": r.Duration.Milliseconds(),
 	}
 	if r.Path != "" {

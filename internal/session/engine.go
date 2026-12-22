@@ -72,7 +72,9 @@ var (
 	ErrProtocol = clipstream.ErrProtocol
 	// ErrBadAddress: a peer address the transport cannot use.
 	ErrBadAddress = errors.New("invalid peer address")
-	b64           = base64.RawURLEncoding
+	// ErrUnavailable: the transport cannot reach its relay or network endpoint.
+	ErrUnavailable = errors.New("transport unavailable")
+	b64            = base64.RawURLEncoding
 )
 
 const (
@@ -508,6 +510,10 @@ func (b *Backend) waitTransport(ctx context.Context) error {
 	b.mu.Lock()
 	ready, used, done := b.trReady, b.trUsed, b.trDone
 	b.mu.Unlock()
+	return b.waitTransportDone(ctx, ready, used, done)
+}
+
+func (b *Backend) waitTransportDone(ctx context.Context, ready, used bool, done <-chan struct{}) error {
 	if ready {
 		return nil
 	}
@@ -526,6 +532,45 @@ func (b *Backend) waitTransport(ctx context.Context) error {
 	case <-ctx.Done():
 		return rpc.NewError(rpc.CodeCancelled)
 	}
+}
+
+// ensureTransportAndServe retries transport startup on demand when an active
+// run's initial startup attempt failed (for example, before any peers are
+// paired) and ensures the incoming listener loop is running for that run.
+func (b *Backend) ensureTransportAndServe(ctx context.Context) error {
+	b.mu.Lock()
+	if r := b.run; r != nil && b.trReady && r.serving {
+		b.mu.Unlock()
+		return nil
+	}
+	b.mu.Unlock()
+
+	b.life.Lock()
+	b.mu.Lock()
+	r := b.run
+	if r == nil || r.ctx.Err() != nil {
+		b.mu.Unlock()
+		b.life.Unlock()
+		return rpc.NewError(rpc.CodeUnavailable)
+	}
+	b.ensureTransportLocked()
+	needServe := !r.serving
+	if needServe {
+		r.serving = true
+	}
+	ready, used, done := b.trReady, b.trUsed, b.trDone
+	b.mu.Unlock()
+	if needServe {
+		if !b.spawn(r, func() { b.serveRun(r) }) {
+			b.mu.Lock()
+			if b.run == r {
+				r.serving = false
+			}
+			b.mu.Unlock()
+		}
+	}
+	b.life.Unlock()
+	return b.waitTransportDone(ctx, ready, used, done)
 }
 
 func (b *Backend) serveRun(r *runState) {
@@ -709,7 +754,7 @@ func (b *Backend) PairingAddress(ctx context.Context, _ string) (string, error) 
 	if b.running() == nil {
 		return "", rpc.NewError(rpc.CodeUnavailable)
 	}
-	if err := b.waitTransport(ctx); err != nil {
+	if err := b.ensureTransportAndServe(ctx); err != nil {
 		return "", err
 	}
 	if b.running() == nil {
@@ -729,7 +774,7 @@ func (b *Backend) Connect(ctx context.Context, c rpc.Connect) (rpc.ConnectResult
 	if r == nil {
 		return rpc.ConnectResult{}, rpc.NewError(rpc.CodeUnavailable)
 	}
-	if err := b.waitTransport(ctx); err != nil {
+	if err := b.ensureTransportAndServe(ctx); err != nil {
 		return rpc.ConnectResult{}, err
 	}
 	if b.running() != r {

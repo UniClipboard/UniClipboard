@@ -42,11 +42,11 @@ Rules:
 - **Evidence**: `7535fff53` (2026-12-07, PR #2745 review) — `localapi.SubmitInput.DeviceIDs` with `omitempty` dropped explicit empty `[]`, bypassing local-only validation
 - **Seen**: 1× (2026-12-07)
 
-### L-004: Guard async Desktop UI callbacks against stage or session transitions
-- **Rule**: Before mutating Desktop UI state or applying clipboard actions from an asynchronous callback, verify that the screen stage or panel session token is still current and discard stale completions.
-- **Why**: Late async completions arriving after the user advances a setup stage or closes a Quick Panel session overwrite active state or apply unintended actions.
-- **Evidence**: `a8c743886` (2026-12-07) — late async v1 detection result overwrote setup `Stage` after entering the accessibility step; `bbb283d8a` (2026-12-07, PR #2745 review) — async merged text could apply after the Quick Panel session ended
-- **Seen**: 1× (2026-12-07)
+### L-004: Guard asynchronous UI actions against stage or session transitions
+- **Rule**: Before applying an asynchronous UI result or presenting a screen, verify that its stage or session is still active; when replacing a native sheet, wait for the departing sheet's dismissal callback.
+- **Why**: A late callback can overwrite the active screen or present a new sheet while the previous sheet is dismissing, causing the new sheet to close unexpectedly.
+- **Evidence**: `a8c743886` (2026-12-07) — late async v1 detection result overwrote setup `Stage` after entering the accessibility step; `bbb283d8a` (2026-12-07, PR #2745 review) — async merged text could apply after the Quick Panel session ended; `09996c959` (2026-12-22, PR #3434) — iOS scanner presented before Add Device dismissal was itself dismissed, and a scan request needed to be ignored after Devices lost focus.
+- **Seen**: 2× (2026-12-07, 2026-12-22)
 
 ### L-006: Retry `WinError 32` on Windows temp-dir cleanup after binary execution
 - **Rule**: In Windows smoke or release scripts that execute a freshly unpacked `.exe` inside a temporary directory, wrap cleanup in a bounded retry loop for `WinError 32` (sharing violation) instead of relying on immediate `TemporaryDirectory` teardown.

@@ -1,5 +1,5 @@
 import { PairingApprovalSheet } from '@/screens/pairing/PairingApprovalSheet';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DynamicColorIOS, Image as RNImage, PlatformColor, StyleSheet } from 'react-native';
 import {
   Button as SwiftUIButton,
@@ -155,6 +155,13 @@ export function PairingFlowSheet({
   const [input, setInput] = useState('');
   const [ticketMode, setTicketMode] = useState(false);
   const inputState = useNativeState('');
+  const scanAfterDismiss = useRef(false);
+
+  // UIKit dismisses the scanner too if the closing sheet presents it.
+  const requestScan = () => {
+    scanAfterDismiss.current = true;
+    onClose();
+  };
 
   useEffect(() => {
     if (!visible || stage !== 'idle') {
@@ -223,6 +230,11 @@ export function PairingFlowSheet({
     <IosBottomSheet
       visible={inputSheetVisible}
       onDismiss={onClose}
+      onDidDismiss={() => {
+        if (!scanAfterDismiss.current) return;
+        scanAfterDismiss.current = false;
+        if (!visible) onSwitchToScan();
+      }}
       detents={['large']}
       interactiveDismissDisabled={busy}
     >
@@ -618,7 +630,7 @@ export function PairingFlowSheet({
                         iconColor={settingsTileColors.blue}
                         title={pair('scanQrRowTitle')}
                         subtitle={pair('scanQrRowSub')}
-                        onPress={onSwitchToScan}
+                        onPress={requestScan}
                       />
                       <SettingsNavRow
                         testID="devices-other-enter"
@@ -936,7 +948,7 @@ export function PairingFlowSheet({
                   </SwiftUIButton>
                   <SwiftUIButton
                     testID="devices-switch-scan"
-                    onPress={onSwitchToScan}
+                    onPress={requestScan}
                     modifiers={[
                       ...iosSecondaryButtonModifiers({ fullWidth: true }),
                       buttonBorderShape('capsule'),

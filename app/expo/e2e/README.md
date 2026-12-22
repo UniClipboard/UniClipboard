@@ -174,6 +174,30 @@ uses the verified app UID on a disposable Google APIs emulator to stage the
 default private paths. Both Debug and Release exercise discovery without
 intent overrides. The runner checks eight rows before repair and nine after.
 
+### iOS pairing scanner
+
+The iOS `live` suite opens the scanner from Devices, Add Device and code
+entry. Each scan must keep the framing hint and Cancel button visible for
+two seconds without input. Cancel must return to Devices. Closing Add Device
+normally must leave the scanner closed.
+
+For focused replay, install the native Release development build on a
+disposable simulator and complete `live-setup`. Run from the repository root
+with a fresh output directory.
+
+```sh
+SIMCTL_CHILD_UNIC_E2E_EMPTY_SCANNER=1 xcrun simctl launch --terminate-running-process \
+  "$UDID" app.uniclipboard.UniClipboard.dev
+node e2e/mobile/run-flow.mjs --platform ios --device "$UDID" \
+  --flow app/expo/e2e/flows/ios-pair-scan.mjs --record-video --output "$OUTPUT"
+```
+
+Only the development app on Simulator accepts the empty preview flag.
+It uses the native scanner presentation, overlay and cancellation path
+without camera access. On an authorized iPhone, repeat the three actions
+facing a blank surface. Then scan a valid pairing QR code and verify that
+the app still requires fingerprint approval.
+
 ## Execution and evidence
 
 The suite harness verifies and installs the supplied artifact. It passes

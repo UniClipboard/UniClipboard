@@ -282,9 +282,11 @@ func (d *viewState) pluginsWorkspace(k desktopkit.Kit) workspaceView {
 	var toolbar func()
 	var detailOpen func() bool
 
-	d.ensureMarketplaceLoaded(false)
 	if p.showingMarketplace() {
 		detailOpen = func() bool { d.viewRevision().Get(); return p.marketDetailOpen }
+	} else {
+		d.leaveMarketplace()
+		d.ensureMarketplaceLoaded(false)
 	}
 	readTitle := func() string {
 		d.viewRevision().Get()
@@ -324,8 +326,12 @@ func (d *viewState) pluginsWorkspace(k desktopkit.Kit) workspaceView {
 	title := ui.Untrack(readTitle)
 	return workspaceView{
 		props: desktopkit.SplitViewProps{
-			Toolbar:    toolbar,
-			ReadTitle:  readTitle,
+			Toolbar:   toolbar,
+			ReadTitle: readTitle,
+			ReadToolbarLoading: func() bool {
+				d.viewRevision().Get()
+				return d.live.showMarketplaceToolbarLoading()
+			},
 			DetailOpen: detailOpen,
 			BackLabel:  d.tr("返回列表"),
 			OnDetailBack: func() {
@@ -354,18 +360,20 @@ func (d *viewState) pluginsWorkspace(k desktopkit.Kit) workspaceView {
 						case "marketplace":
 							p.id = ""
 							p.view = "marketplace"
-
-							d.ensureMarketplaceLoaded(false)
+							d.enterMarketplace()
 
 						case "order":
 							p.id = ""
 							p.view = "order"
+							d.leaveMarketplace()
 						case "advanced":
 							p.id = ""
 							p.view = "advanced"
+							d.leaveMarketplace()
 						default:
 							p.id = d.pluginsNav.Value
 							p.view = ""
+							d.leaveMarketplace()
 						}
 						if d.compact {
 							d.sidebarHidden = true

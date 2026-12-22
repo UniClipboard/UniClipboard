@@ -190,6 +190,16 @@ func (n *Node) PluginMarketplace(ctx context.Context, refresh bool) (api.PluginM
 	return n.pluginHost().SelectMarketplace(ctx, luascripts.FetchMarketplaceWithMirror(ctx, n.luaDir, refresh, n.cfg.Current().Plugins.MirrorURL)), nil
 }
 
+func (n *Node) CachedPluginMarketplace(ctx context.Context) (api.PluginMarketplace, error) {
+	cat, ok := luascripts.CachedMarketplace(n.luaDir, n.cfg.Current().Plugins.MirrorURL)
+	if !ok {
+		host := n.pluginHost()
+		cat.ServiceVersion, cat.DesktopVersion = host.Service, host.Desktop
+		return cat, nil
+	}
+	return n.pluginHost().SelectMarketplace(ctx, cat), nil
+}
+
 func (n *Node) InstallPlugin(ctx context.Context, in api.PluginInstallRequest) (api.PluginInfo, error) {
 	if n.luaDir == "" {
 		return api.PluginInfo{}, &api.Error{Status: 400, Reason: "unsupported", Message: "plugin installation unavailable"}

@@ -401,10 +401,14 @@ identity regardless of whether a mirror served the bytes.
 The service limits remote catalogs to 512 KiB and 256 entries. It validates
 unique plugin IDs in v1, unique ID and version pairs in v2, GitHub repositories, local subpaths, metadata bounds and
 categories (`share`, `text`, `organize`, `sync`). A validated catalog is cached
-at `$UNIC_HOME/plugins/marketplace-cache.json` for 15 minutes. Explicit refresh
-bypasses the cache age. Fetch or validation failure uses a valid cache,
-including an expired cache, then the bundled official catalog. The response
-identifies its source and provides a warning when fallback follows failure.
+at `$UNIC_HOME/plugins/marketplace-cache.json` (default freshness TTL 15 minutes).
+Cache-only reads (`cache_only=1`) return any valid persisted cache immediately
+without network I/O regardless of age so clients can render cached entries first
+and revalidate silently in the background. Explicit refresh (`refresh=1`)
+bypasses the cache age and replaces the persisted cache on success. Fetch or
+validation failure uses a valid cache, including an expired cache, then the
+bundled official catalog. The response identifies its source and provides a
+warning when fallback follows failure.
 
 Catalog entries may provide an optional `i18n` map with up to 16 language tags.
 Each language may override `name`, `author`, `summary`, `description`,

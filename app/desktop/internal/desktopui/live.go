@@ -296,6 +296,11 @@ type liveState struct {
 	marketplace                                                                              api.PluginMarketplace
 	marketplaceLoaded                                                                        bool
 	marketplaceLoading                                                                       bool
+	marketplaceLoadingSince                                                                  time.Time
+	marketplaceExplicitRefresh                                                               bool
+	marketplaceSilentRefreshing                                                              bool
+	marketplaceSeq                                                                           uint64
+	marketplaceVisitActive                                                                   bool
 	marketplaceError                                                                         string
 	peers                                                                                    map[string]api.PeerStatus
 	pending                                                                                  map[string]api.PendingPeer

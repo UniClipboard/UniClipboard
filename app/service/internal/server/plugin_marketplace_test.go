@@ -11,12 +11,14 @@ import (
 
 type fakePlugins struct {
 	fake
-	refreshed    bool
-	installReq   api.PluginInstallRequest
-	uninstallID  string
-	rollbackID   string
-	marketplace  api.PluginMarketplace
-	installedRes api.PluginInfo
+	refreshed      bool
+	cacheOnlyCalls int
+	marketplace    api.PluginMarketplace
+	cachedCatalog  api.PluginMarketplace
+	installReq     api.PluginInstallRequest
+	uninstallID    string
+	rollbackID     string
+	installedRes   api.PluginInfo
 }
 
 func (f *fakePlugins) Plugins(context.Context) ([]api.PluginInfo, error) {
@@ -31,6 +33,10 @@ func (f *fakePlugins) SavePluginSettings(context.Context, string, api.PluginSett
 func (f *fakePlugins) PluginMarketplace(_ context.Context, refresh bool) (api.PluginMarketplace, error) {
 	f.refreshed = refresh
 	return f.marketplace, f.err
+}
+func (f *fakePlugins) CachedPluginMarketplace(_ context.Context) (api.PluginMarketplace, error) {
+	f.cacheOnlyCalls++
+	return f.cachedCatalog, f.err
 }
 func (f *fakePlugins) InstallPlugin(_ context.Context, in api.PluginInstallRequest) (api.PluginInfo, error) {
 	f.installReq = in
@@ -52,11 +58,31 @@ func TestPluginMarketplaceAndLifecycleRoutes(t *testing.T) {
 			Source:  "remote",
 			Plugins: []api.MarketplaceEntry{{ID: "unic.wenshushu", Name: "文叔叔临时分享"}},
 		},
+		cachedCatalog: api.PluginMarketplace{
+			Version: 1,
+			Source:  "cache",
+			Plugins: []api.MarketplaceEntry{{ID: "unic.wenshushu", Name: "文叔叔临时分享", Version: "0.1.0"}},
+		},
 		installedRes: api.PluginInfo{ID: "unic.wenshushu", Version: "0.1.0"},
 	}
 	h := Handler(f, config.Static(config.Default()))
 
-	rec := do(t, h, "GET", "/v1/plugins/marketplace?refresh=1", "")
+	rec := do(t, h, "GET", "/v1/plugins/marketplace?cache_only=1", "")
+	if rec.Code != 200 || f.cacheOnlyCalls != 1 || f.refreshed {
+		t.Fatalf("cache_only marketplace = %d cacheCalls=%d refreshed=%v body=%s", rec.Code, f.cacheOnlyCalls, f.refreshed, rec.Body)
+	}
+	var cached api.PluginMarketplace
+	if err := json.Unmarshal(rec.Body.Bytes(), &cached); err != nil || cached.Source != "cache" || len(cached.Plugins) != 1 || cached.Plugins[0].Version != "0.1.0" {
+		t.Fatalf("bad cache_only marketplace response: %v %+v", err, cached)
+	}
+
+	// refresh=1 takes precedence over cache_only=1.
+	rec = do(t, h, "GET", "/v1/plugins/marketplace?refresh=1&cache_only=1", "")
+	if rec.Code != 200 || !f.refreshed || f.cacheOnlyCalls != 1 {
+		t.Fatalf("refresh+cache_only marketplace = %d cacheCalls=%d refreshed=%v body=%s", rec.Code, f.cacheOnlyCalls, f.refreshed, rec.Body)
+	}
+
+	rec = do(t, h, "GET", "/v1/plugins/marketplace?refresh=1", "")
 	if rec.Code != 200 || !f.refreshed {
 		t.Fatalf("marketplace = %d refreshed=%v body=%s", rec.Code, f.refreshed, rec.Body)
 	}

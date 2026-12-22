@@ -1,6 +1,7 @@
 package desktopkit
 
 import (
+	"math"
 	"strings"
 	"time"
 
@@ -134,6 +135,13 @@ func (k Kit) TopHairlineProgress(active bool) {
 // ShimmerBox draws a calm BoardUI skeleton block with a low-contrast shimmer sweep.
 // When ReduceMotion is enabled it renders a static tinted box with no animation loop.
 func (k Kit) ShimmerBox(radius float32) ui.Element {
+	return k.ShimmerBoxPhase(radius, 0)
+}
+
+// ShimmerBoxPhase draws a BoardUI skeleton block whose shimmer sweep is offset
+// by phaseOffset (0..1 of one cycle), allowing stacked cards or rows to cascade
+// smoothly without rebuilding the view tree each frame.
+func (k Kit) ShimmerBoxPhase(radius, phaseOffset float32) ui.Element {
 	base := k.Color("background-tertiary-default")
 	hi := k.Color("background-primary-default").Alpha(.72)
 	if k.Dark {
@@ -150,7 +158,8 @@ func (k Kit) ShimmerBox(radius float32) ui.Element {
 			return
 		}
 		const period = 1350 * time.Millisecond
-		phase := float32(p.Now().UnixNano()%period.Nanoseconds()) / float32(period.Nanoseconds())
+		raw := float64(p.Now().UnixNano()%period.Nanoseconds())/float64(period.Nanoseconds()) - float64(phaseOffset)
+		phase := float32(raw - math.Floor(raw))
 		bandW := r.W * 0.65
 		x := r.X - bandW + (r.W+bandW)*phase
 		band := ui.Rect{X: x, Y: r.Y, W: bandW, H: r.H}

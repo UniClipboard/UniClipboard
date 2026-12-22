@@ -5,6 +5,8 @@ import (
 	"weak"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
 // Bind moves background completions onto the window's retained UI thread.
@@ -80,6 +82,12 @@ func (l *liveState) scheduleWake(d *viewState) {
 	}
 	if l.foregroundLoading && !l.loadingSince.IsZero() {
 		showAt := l.loadingSince.Add(foregroundLoadingIndicatorDelay)
+		if time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
+			due = showAt
+		}
+	}
+	if l.marketplaceLoading && !l.marketplaceLoadingSince.IsZero() {
+		showAt := l.marketplaceLoadingSince.Add(desktopkit.LazyLoadDelay)
 		if time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
 			due = showAt
 		}

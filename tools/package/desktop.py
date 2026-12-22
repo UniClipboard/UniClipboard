@@ -807,7 +807,7 @@ def package(args):
                 "maintainer": f"{APP_NAME} <support@uniclipboard.app>",
                 "description": "Cross-device clipboard synchronization",
                 "homepage": "https://uniclipboard.app",
-                "license": "AGPL-3.0-only",
+                "license": "GPL-3.0-only",
                 "contents": contents,
                 "depends": dependencies[kind],
             }

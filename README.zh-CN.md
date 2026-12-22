@@ -20,7 +20,7 @@
 
 <p>
   <a href="https://github.com/UniClipboard/UniClipboard/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/UniClipboard/UniClipboard?style=flat-square&color=E5B650&logo=github&label=Stars" /></a>
-  <a href="LICENSE"><img alt="AGPL-3.0 许可证" src="https://img.shields.io/badge/License-AGPL--3.0-22c55e?style=flat-square" /></a>
+  <a href="LICENSE"><img alt="GPL-3.0 许可证" src="https://img.shields.io/badge/License-GPL--3.0-22c55e?style=flat-square" /></a>
 </p>
 
 <p>
@@ -218,4 +218,4 @@ go test -race ./...
 
 ## 许可证
 
-[AGPL-3.0](LICENSE)
+[GPL-3.0](LICENSE)

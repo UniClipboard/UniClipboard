@@ -248,7 +248,7 @@ def assemble(args):
                 {
                     "name": name,
                     "version": version,
-                    "license": "AGPL-3.0-only",
+                    "license": "GPL-3.0-only",
                     "os": [NODE_OS[operating_system]],
                     "cpu": [NODE_ARCH[arch]],
                     "files": ["bin"],
@@ -297,7 +297,7 @@ if (require.main === module) module.exports('unic');
             {
                 "name": "@uniclipboard/cli",
                 "version": version,
-                "license": "AGPL-3.0-only",
+                "license": "GPL-3.0-only",
                 "bin": {
                     "unic": "launcher.cjs",
                     "uniclip": "launcher.cjs",

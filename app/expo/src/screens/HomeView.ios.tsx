@@ -8,10 +8,14 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { Host } from '@expo/ui/swift-ui';
 import { DefaultTopBar, SelectModeTopBar } from '@/components/HomeTopBar';
 import type { AnimatedCardGridHandle } from '@/components/AnimatedCardGrid';
-import { IosTabHeader } from '@/components/ui/IosTabHeader.ios';
+import {
+  IOS_TAB_HEADER_ROW_HEIGHT,
+  IosTabHeader,
+  IosTopEdgeFade,
+  iosTabHeaderHeight,
+} from '@/components/ui/IosTabHeader.ios';
 import { useEngineStore } from '@/engine/store';
 import {
   IOS_FLOATING_BAR_MINIMIZED_LIFT,
@@ -38,7 +42,7 @@ import { useSearchPullToDismiss } from './ios/useSearchPullToDismiss';
 import type { HomeViewProps } from './HomeView.types';
 
 /** 顶栏按钮行高度(玻璃胶囊 44pt) */
-const TOP_BAR_ROW_HEIGHT = 44;
+const TOP_BAR_ROW_HEIGHT = IOS_TAB_HEADER_ROW_HEIGHT;
 
 /** 底部统一悬浮槽（传输浮窗 / 剪贴板读取胶囊）高度(54pt) + 上方余量(12pt) */
 const FLOATING_DOCK_CLEARANCE = 66;
@@ -52,7 +56,8 @@ const SEARCH_LAYER_EXITING = FadeOutDown.duration(240);
  * - compact  : iPhone(含横屏)/ iPad 分屏 —— 单栏(HomeCompactView)。
  * - expanded : iPad 全屏 / 大屏 —— 方案 B 三栏工作台 · inset(HomeExpandedView)。
  *
- * 单栏:固定大标题与 Liquid Glass 按钮组同行（顶栏右上为 🔍 搜索 + ⋯ 更多）；
+ * 单栏:紧凑 title2 标题与高透 Liquid Glass 胶囊同行悬浮于全出血可滚动卡片之上，
+ * 背后衬顶部渐进遮罩（顶栏右上为带细隔线的 🔍 搜索 | ⋯ 更多）；
  * 底部悬浮导航栏由 MainScreen 统一托管（左侧纯图标胶囊 + 右侧「+」胶囊梯队），
  * 首页向下滚动时同步收起底栏，搜索 / 多选 / 详情页打开时隐藏底栏。
  * 搜索是盖在首页上的独立一层:首页在下面保持进入搜索前的样子,退出搜索时搜索层退场即露出首页,
@@ -255,36 +260,32 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange }: HomeViewProp
     );
   };
 
-  const titleBar = (
-    <View style={[styles.titleBar, { paddingTop: c.insets.top }]}>
-      <Host matchContents={{ vertical: true }} style={styles.heading}>
-        <IosTabHeader title={c.t('nav.clipboard')} />
-      </Host>
-      <DefaultTopBar
-        onSearch={c.openSearch}
-        onSettings={c.onOpenSettings}
-        onSelectMode={() => {
-          c.setIsSelectMode(true);
-          c.clearSelection();
-        }}
-        historyLayout={mode === 'compact' ? c.historyLayout : undefined}
-        onHistoryLayoutChange={mode === 'compact' ? c.setHistoryLayout : undefined}
-        receiveResults={
-          transferSummary.hasInFlightTransfers
-            ? {
-                count: transferSummary.totalBadgeCount,
-                onOpen: () => c.setReceiveResultsOpen(true),
-                dotColor: transferSummary.dock?.dotColor ?? (c.theme.isDark ? '#30D158' : '#34C759'),
-              }
-            : undefined
-        }
-        theme={c.theme}
-      />
-    </View>
+  const topBarTrailing = (
+    <DefaultTopBar
+      onSearch={c.openSearch}
+      onSettings={c.onOpenSettings}
+      onSelectMode={() => {
+        c.setIsSelectMode(true);
+        c.clearSelection();
+      }}
+      historyLayout={mode === 'compact' ? c.historyLayout : undefined}
+      onHistoryLayoutChange={mode === 'compact' ? c.setHistoryLayout : undefined}
+      receiveResults={
+        transferSummary.hasInFlightTransfers
+          ? {
+              count: transferSummary.totalBadgeCount,
+              onOpen: () => c.setReceiveResultsOpen(true),
+              dotColor: transferSummary.dock?.dotColor ?? (c.theme.isDark ? '#30D158' : '#34C759'),
+            }
+          : undefined
+      }
+      theme={c.theme}
+    />
   );
 
   if (mode === 'compact') {
     const searchTopBarHeight = c.insets.top + TOP_BAR_ROW_HEIGHT;
+    const defaultOverlayTopBarHeight = iosTabHeaderHeight(c.insets.top);
     const selectModeTopBar = (
       <SelectModeTopBar
         count={c.selectedIds.size}
@@ -296,7 +297,7 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange }: HomeViewProp
     );
 
     // 搜索结果数与主标题使用相同的屏幕左边距。
-    const headerInset = c.historyLayout === 'grid' ? 20 : 4;
+    const headerInset = c.historyLayout === 'grid' ? 16 : 4;
 
     const floatingClearance =
       showTransferDock || showClipboardPrompt || showFeedbackPill ? FLOATING_DOCK_CLEARANCE : 0;
@@ -308,22 +309,34 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange }: HomeViewProp
         items: baseItems,
         isSearching: false,
       };
+      const homeOverlayHeight = home.isSelectMode ? searchTopBarHeight : defaultOverlayTopBarHeight;
       frozenHome.current = (
         <HomeCompactView
           c={home}
           screenWidth={screenWidth}
           refreshTintColor={undefined}
-          overlayTopBarHeight={home.isSelectMode ? searchTopBarHeight : 0}
+          overlayTopBarHeight={homeOverlayHeight}
           gridBottomPadding={iosFloatingBarClearance(c.insets.bottom) + floatingClearance}
           showAddActionsFab={false}
           renderOverlays={false}
           onScrollOffsetChange={handleScrollOffsetChange}
           renderCollection={getHomeHistoryCollection(home)}
-          topBar={home.isSelectMode ? (
-            <View pointerEvents="box-none" style={[styles.topBar, { paddingTop: c.insets.top }]}>
-              {selectModeTopBar}
-            </View>
-          ) : titleBar}
+          topBar={
+            home.isSelectMode ? (
+              <View pointerEvents="box-none" style={styles.floatingHeaderWrap}>
+                <IosTopEdgeFade height={homeOverlayHeight} isDark={c.theme.isDark} />
+                <View pointerEvents="box-none" style={[styles.topBar, { paddingTop: c.insets.top }]}>
+                  {selectModeTopBar}
+                </View>
+              </View>
+            ) : (
+              <IosTabHeader
+                title={c.t('nav.clipboard')}
+                trailing={topBarTrailing}
+                topInset={c.insets.top}
+              />
+            )
+          }
         />
       );
     }
@@ -394,7 +407,16 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange }: HomeViewProp
         refreshTintColor={undefined}
         gutterColor={iosColors?.systemGroupedBackground ?? (c.theme.colors.background as string)}
         paneColor={iosColors?.secondarySystemGroupedBackground ?? c.theme.colors.surfaceLow}
-        topBar={c.isSearching || c.isSelectMode ? undefined : titleBar}
+        topBar={
+          c.isSearching || c.isSelectMode ? undefined : (
+            <IosTabHeader
+              title={c.t('nav.clipboard')}
+              trailing={topBarTrailing}
+              showEdgeFade={false}
+              topInset={c.insets.top}
+            />
+          )
+        }
       />
       {renderFloatingDockStack(Math.max(16, c.insets.bottom + 12))}
     </KeyboardAvoidingView>
@@ -403,8 +425,7 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange }: HomeViewProp
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  titleBar: { flexDirection: 'row', alignItems: 'center', paddingEnd: 20 },
-  heading: { flex: 1, minWidth: 0 },
+  floatingHeaderWrap: { position: 'relative' },
   topBar: { paddingHorizontal: 16 },
   searchFilterTopBar: { justifyContent: 'center' },
   floatingDockRow: {

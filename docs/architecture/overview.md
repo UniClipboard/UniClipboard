@@ -401,11 +401,15 @@ supplies the shared setting options. Each locale directory exports its
 namespaces through `index.ts`.
 
 Clipboard, Devices, and Settings align their root titles within each platform.
-On iOS, the root header places the large title on the leading edge and page
-actions on the trailing edge of the same row (Search and More on Clipboard).
-Related actions share a Liquid Glass group, and each grouped button has a
-44-by-44-point touch target. Long titles can wrap within the leading area. See
-Apple's guidance on
+On iOS, Clipboard, Devices, and Settings share the same `IosTabHeader` component
+using a compact `title2` (22pt bold) title on the leading edge aligned to the
+16pt content margin and detached 44-by-44-point native Liquid Glass circular
+action buttons on the trailing edge of the same row (Search and More on
+Clipboard, Refresh on Devices). On iPhone, all three root tabs float this header
+over full-bleed scrollable content with a soft top scroll-edge fade veil, and
+the More button uses a native UIKit `UIMenu` with a window-level dismiss shield
+to prevent outside-tap pass-through. Long titles can wrap within the leading
+area. See Apple's guidance on
 [toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)
 and [buttons](https://developer.apple.com/design/human-interface-guidelines/buttons).
 Bottom navigation on iOS uses an icon-only Liquid Glass floating capsule paired

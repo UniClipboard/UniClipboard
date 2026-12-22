@@ -17,7 +17,6 @@ import {
   font,
   foregroundStyle,
   frame,
-  labelStyle,
   padding,
   shapes,
 } from '@expo/ui/swift-ui/modifiers';
@@ -63,7 +62,6 @@ export interface DevicesRootPageProps {
   candidates: EngineCandidate[];
   pairingCode: PairingCode | null;
   pairingCodeCountdown: string;
-  onRefresh: () => void;
   onCopyLocalID: () => void;
   onOpenScanJoin: () => void;
   onOpenAddDevice: () => void;
@@ -87,7 +85,6 @@ export function DevicesRootPage({
   candidates,
   pairingCode,
   pairingCodeCountdown,
-  onRefresh,
   onCopyLocalID,
   onOpenScanJoin,
   onOpenAddDevice,
@@ -139,19 +136,8 @@ export function DevicesRootPage({
         ? pair('overviewAllOffline', { count: trustedDevices.length })
         : pair('overviewEmptyBody');
 
-  const refreshButton = (
-    <SwiftUIButton
-      key="refresh"
-      testID="devices-refresh"
-      systemImage="arrow.clockwise"
-      label={t('common:action.refresh')}
-      modifiers={[labelStyle('iconOnly')]}
-      onPress={onRefresh}
-    />
-  );
-
   return (
-    <IosSheetPage tabRoot scrollTab="Devices" title={t('home:nav.devices')} right={refreshButton}>
+    <IosSheetPage tabRoot scrollTab="Devices" title={t('home:nav.devices')}>
       <IosSheetForm>
         {/* ── Overview Hero Card ── */}
         <Section>

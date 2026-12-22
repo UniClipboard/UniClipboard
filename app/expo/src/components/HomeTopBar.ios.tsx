@@ -1,16 +1,17 @@
-import React from 'react';
-import { View, Text, TextInput, StyleSheet, Pressable, Keyboard } from 'react-native';
-import { useTranslation } from 'react-i18next';
-import { Check, Ellipsis, Search, X, XCircle } from 'lucide-react-native';
+import React, { useCallback, useMemo } from 'react';
 import {
-  Menu,
-  Button as SwiftUIButton,
-  Host,
-  Label,
-  Picker,
-  Section,
-} from '@expo/ui/swift-ui';
-import { pickerStyle, tag } from '@expo/ui/swift-ui/modifiers';
+  View,
+  Text,
+  TextInput,
+  StyleSheet,
+  Pressable,
+  Keyboard,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
+import { requireNativeView } from 'expo';
+import { useTranslation } from 'react-i18next';
+import { Check, Search, X, XCircle } from 'lucide-react-native';
 import type { SFSymbol } from 'sf-symbols-typescript';
 import type { HistoryLayout } from '@/hooks/useHistoryDisplaySettings';
 import { GlassContainer } from '@/components/ui';
@@ -22,6 +23,41 @@ import type {
   SelectModeTopBarProps,
 } from './HomeTopBar.types';
 
+interface NativeMenuActionItem {
+  id: string;
+  title: string;
+  systemImage?: SFSymbol;
+  state?: 'on' | 'off';
+  testID?: string;
+}
+
+interface NativeMenuSectionItem {
+  title: string;
+  singleSelection?: boolean;
+  testID?: string;
+  items: NativeMenuActionItem[];
+}
+
+type NativeMenuEntry = NativeMenuActionItem | NativeMenuSectionItem;
+
+interface UnicNativeMenuViewProps {
+  items: NativeMenuEntry[];
+  isDark: boolean;
+  searchAccessibilityLabel?: string;
+  searchTestID?: string;
+  menuAccessibilityLabel?: string;
+  menuTestID?: string;
+  badgeColorHex?: string | null;
+  onPressSearch?: () => void;
+  onSelectItem?: (event: { nativeEvent: { id: string } }) => void;
+  style?: StyleProp<ViewStyle>;
+}
+
+const UnicNativeMenuView = requireNativeView<UnicNativeMenuViewProps>(
+  'UnicEngine',
+  'UnicNativeMenuView'
+);
+
 export function DefaultTopBar({
   onSearch,
   onSelectMode,
@@ -31,75 +67,70 @@ export function DefaultTopBar({
   theme,
 }: DefaultTopBarProps) {
   const { t } = useTranslation('home');
-  const iconColor = theme.colors.textPrimary;
+  const hasReceiveResults = receiveResults != null;
+  const hasLayoutPicker = historyLayout != null && onHistoryLayoutChange != null;
+
+  const menuItems = useMemo<NativeMenuEntry[]>(() => {
+    const entries: NativeMenuEntry[] = [
+      {
+        id: 'select',
+        title: t('action.select', { ns: 'common' }),
+        systemImage: 'checkmark.circle',
+        testID: 'home-menu-select',
+      },
+    ];
+    if (hasReceiveResults) {
+      entries.push({
+        id: 'receive-results',
+        title: t('receive.menuEntry'),
+        systemImage: 'arrow.down.doc',
+        testID: 'home-menu-receive-results',
+      });
+    }
+    if (hasLayoutPicker && historyLayout) {
+      entries.push({
+        title: t('layout.title', { ns: 'history' }),
+        singleSelection: true,
+        testID: 'home-menu-layout',
+        items: HISTORY_LAYOUTS.map((layout) => ({
+          id: `layout:${layout}`,
+          title: t(`layout.${layout}`, { ns: 'history' }),
+          systemImage: LAYOUT_SYMBOLS[layout],
+          state: historyLayout === layout ? 'on' : 'off',
+        })),
+      });
+    }
+    return entries;
+  }, [t, hasReceiveResults, hasLayoutPicker, historyLayout]);
+
+  const handleSelectItem = useCallback(
+    (event: { nativeEvent: { id: string } }) => {
+      const id = event.nativeEvent.id;
+      if (id === 'select') {
+        onSelectMode();
+      } else if (id === 'receive-results') {
+        receiveResults?.onOpen();
+      } else if (id.startsWith('layout:')) {
+        onHistoryLayoutChange?.(id.slice('layout:'.length) as HistoryLayout);
+      }
+    },
+    [onSelectMode, receiveResults, onHistoryLayoutChange]
+  );
+
   return (
     <View pointerEvents="box-none" style={s.defaultRow}>
-      <GlassContainer shape="capsule" interactive style={s.actionPill}>
-        <Pressable
-          testID="history-search-open"
-          onPress={onSearch}
-          accessibilityRole="button"
-          accessibilityLabel={t('action.search', { ns: 'common' })}
-          style={({ pressed }) => [s.pillButton, pressed && s.pillPressed]}
-        >
-          <Search size={20} color={iconColor} strokeWidth={2.1} />
-        </Pressable>
-        <Host style={s.pillButton}>
-          <Menu
-            testID="home-menu"
-            label={
-              <View style={s.pillButton} accessibilityLabel={t('a11y.more')}>
-                <Ellipsis size={22} color={iconColor} />
-                {receiveResults?.dotColor ? (
-                  <View
-                    style={[
-                      s.moreBadgeDot,
-                      {
-                        backgroundColor: receiveResults.dotColor,
-                        borderColor: theme.isDark ? '#1C1C1E' : '#FFFFFF',
-                      },
-                    ]}
-                  />
-                ) : null}
-              </View>
-            }
-          >
-            <SwiftUIButton
-              testID="home-menu-select"
-              systemImage="checkmark.circle"
-              label={t('action.select', { ns: 'common' })}
-              onPress={onSelectMode}
-            />
-            {receiveResults ? (
-              <SwiftUIButton
-                testID="home-menu-receive-results"
-                systemImage="arrow.down.doc"
-                label={t('receive.menuEntry')}
-                onPress={receiveResults.onOpen}
-              />
-            ) : null}
-            {historyLayout && onHistoryLayoutChange ? (
-              <Section title={t('layout.title', { ns: 'history' })}>
-                <Picker
-                  testID="home-menu-layout"
-                  selection={historyLayout}
-                  onSelectionChange={(value) => onHistoryLayoutChange(value as HistoryLayout)}
-                  modifiers={[pickerStyle('inline')]}
-                >
-                  {HISTORY_LAYOUTS.map((layout) => (
-                    <Label
-                      key={layout}
-                      title={t(`layout.${layout}`, { ns: 'history' })}
-                      systemImage={LAYOUT_SYMBOLS[layout]}
-                      modifiers={[tag(layout)]}
-                    />
-                  ))}
-                </Picker>
-              </Section>
-            ) : null}
-          </Menu>
-        </Host>
-      </GlassContainer>
+      <UnicNativeMenuView
+        items={menuItems}
+        isDark={theme.isDark}
+        searchAccessibilityLabel={t('action.search', { ns: 'common' })}
+        searchTestID="history-search-open"
+        menuAccessibilityLabel={t('a11y.more')}
+        menuTestID="home-menu"
+        badgeColorHex={receiveResults?.dotColor ?? null}
+        onPressSearch={onSearch}
+        onSelectItem={handleSelectItem}
+        style={s.nativeActionGroup}
+      />
     </View>
   );
 }
@@ -254,18 +285,7 @@ export function SelectModeTopBar({
 
 const s = StyleSheet.create({
   defaultRow: { height: 44, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center' },
-  actionPill: { height: 44, paddingHorizontal: 2, flexDirection: 'row', alignItems: 'center' },
-  pillButton: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
-  pillPressed: { opacity: 0.55 },
-  moreBadgeDot: {
-    position: 'absolute',
-    top: 9,
-    right: 9,
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    borderWidth: 1.5,
-  },
+  nativeActionGroup: { width: 98, height: 44 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

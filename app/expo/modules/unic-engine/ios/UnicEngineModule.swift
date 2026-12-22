@@ -2933,5 +2933,37 @@ public final class UnicEngineModule: Module {
         throw UnicModuleException(formatGoError(error))
       }
     }.runOnQueue(engineQueue)
+
+    View(UnicNativeMenuView.self) {
+      Events("onPressSearch", "onSelectItem")
+
+      Prop("items") { (view: UnicNativeMenuView, items: [[String: Any]]) in
+        view.setItems(items)
+      }
+
+      Prop("isDark") { (view: UnicNativeMenuView, isDark: Bool) in
+        view.setIsDark(isDark)
+      }
+
+      Prop("searchAccessibilityLabel") { (view: UnicNativeMenuView, label: String?) in
+        view.setSearchAccessibilityLabel(label)
+      }
+
+      Prop("searchTestID") { (view: UnicNativeMenuView, testID: String?) in
+        view.setSearchTestID(testID)
+      }
+
+      Prop("menuAccessibilityLabel") { (view: UnicNativeMenuView, label: String?) in
+        view.setMenuAccessibilityLabel(label)
+      }
+
+      Prop("menuTestID") { (view: UnicNativeMenuView, testID: String?) in
+        view.setMenuTestID(testID)
+      }
+
+      Prop("badgeColorHex") { (view: UnicNativeMenuView, hex: String?) in
+        view.setBadgeColorHex(hex)
+      }
+    }
   }
 }

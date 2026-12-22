@@ -171,8 +171,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
           onBackToNearby={flow.backToNearby}
           onSubmitInput={flow.submitInput}
           onSwitchToScan={() => {
-            flow.close();
-            void handleScanJoin();
+            if (focused) void handleScanJoin();
           }}
           onRegenerateCode={() => void flow.generateCode()}
           onCancelCode={() => void flow.cancelCode()}

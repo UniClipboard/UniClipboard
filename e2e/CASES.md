@@ -94,6 +94,8 @@ Use the controller for multi-step suites. Individual modules include setup and f
 ### Live history, device settings and paste access
 
 [devices-settings](../app/expo/e2e/flows/live-devices-settings.mjs),
+[iOS pairing scanner](../app/expo/e2e/flows/ios-pair-scan.mjs) (three entry points,
+stable preview and cancellation on Simulator, [replay](../app/expo/e2e/README.md#ios-pairing-scanner)),
 [history-batch-delete](../app/expo/e2e/flows/live-history-batch-delete.mjs),
 [history-delete](../app/expo/e2e/flows/live-history-delete.mjs),
 [history](../app/expo/e2e/flows/live-history.mjs),

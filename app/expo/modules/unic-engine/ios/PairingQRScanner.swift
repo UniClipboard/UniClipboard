@@ -3,6 +3,12 @@
 import UIKit
 import VisionKit
 
+#if targetEnvironment(simulator)
+// Exercise the real full-screen presentation and cancellation without a camera.
+private let emptyScannerPreview = Bundle.main.bundleIdentifier == "app.uniclipboard.UniClipboard.dev"
+  && mobileLaunchOverride("UNIC_E2E_EMPTY_SCANNER") == "1"
+#endif
+
 @MainActor
 final class PairingQRScanner {
   private let promise: Promise
@@ -25,6 +31,12 @@ final class PairingQRScanner {
   }
 
   func start() {
+    #if targetEnvironment(simulator)
+    if emptyScannerPreview {
+      presentScanner()
+      return
+    }
+    #endif
     switch AVCaptureDevice.authorizationStatus(for: .video) {
     case .authorized:
       presentScanner()
@@ -52,6 +64,12 @@ final class PairingQRScanner {
       return
     }
 
+    #if targetEnvironment(simulator)
+    if emptyScannerPreview {
+      presentAVCaptureScanner(from: presenter)
+      return
+    }
+    #endif
     if #available(iOS 16.0, *),
        DataScannerViewController.isSupported,
        DataScannerViewController.isAvailable {
@@ -388,6 +406,13 @@ private final class AVCaptureQRScannerViewController: UIViewController, AVCaptur
     super.viewDidLoad()
     view.backgroundColor = .black
 
+    #if targetEnvironment(simulator)
+    if emptyScannerPreview {
+      addOverlay()
+      return
+    }
+    #endif
+
     guard let videoDevice = AVCaptureDevice.default(for: .video),
           let videoInput = try? AVCaptureDeviceInput(device: videoDevice),
           session.canAddInput(videoInput) else {
@@ -415,7 +440,15 @@ private final class AVCaptureQRScannerViewController: UIViewController, AVCaptur
     preview.frame = view.bounds
     view.layer.addSublayer(preview)
     previewLayer = preview
+    addOverlay()
 
+    let captureSession = session
+    sessionQueue.async {
+      captureSession.startRunning()
+    }
+  }
+
+  private func addOverlay() {
     PairingQRScanner.installOverlay(
       in: view,
       buttonContainer: view,
@@ -424,11 +457,6 @@ private final class AVCaptureQRScannerViewController: UIViewController, AVCaptur
       target: self,
       cancelAction: #selector(cancel)
     )
-
-    let captureSession = session
-    sessionQueue.async {
-      captureSession.startRunning()
-    }
   }
 
   override func viewDidLayoutSubviews() {

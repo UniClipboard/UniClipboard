@@ -60,19 +60,18 @@ backdrop_sample = [0.50, 0.92]
 [[groups]]
 id = "android:receive-results:queue-states"
 platform = "android"
-description = "Android ReceiveResultsSheet across 2-item, 1-item, and empty queue states"
+description = "Android ReceiveResultsSheet (M3 Expressive) across 2-item, 1-item, and empty queue states"
 baseline = "android-receive-results-2items.png"
 states = [
   "android-receive-results-2items.png",
   "android-receive-results-1item.png",
   "android-receive-results-empty.png"
 ]
-frozen_band = [0.43, 0.54]
-header_band = [0.48, 0.54]
-header_left_x = [0.04, 0.44]
-header_right_x = [0.64, 0.96]
-card_band = [0.53, 0.78]
-footer_band = [0.89, 0.96]
+frozen_band = [0.60, 0.70]
+header_band = [0.55, 0.61]
+header_left_x = [0.04, 0.34]
+header_right_x = [0.84, 0.96]
+card_band = [0.71, 0.94]
 backdrop_sample = [0.02, 0.90]
 
 [[groups]]

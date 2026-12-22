@@ -523,14 +523,14 @@ func TestPluginMirrorSettingsUI(t *testing.T) {
 		if shotDir == "" {
 			return
 		}
-		if err := os.MkdirAll(shotDir, 0755); err != nil {
+		if err := os.MkdirAll(shotDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		var out bytes.Buffer
 		if err := png.Encode(&out, tt.Image()); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(shotDir, name), out.Bytes(), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(shotDir, name), out.Bytes(), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -706,14 +706,14 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 		if shotDir == "" {
 			return
 		}
-		if err := os.MkdirAll(shotDir, 0755); err != nil {
+		if err := os.MkdirAll(shotDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		var out bytes.Buffer
 		if err := png.Encode(&out, tt.Image()); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(shotDir, name), out.Bytes(), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(shotDir, name), out.Bytes(), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1623,4 +1623,425 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 	hold(30)
 
 	t.Logf("captured %d frames into %s", frameIdx, outDir)
+}
+
+func TestPluginMarketplacePersistentCacheSWRAndLazyLoading(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "unic.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+
+	cacheFile := filepath.Join(dir, "marketplace-cache.json")
+	writeDiskCache := func(cat api.PluginMarketplace) {
+		raw, err := json.Marshal(cat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cacheFile, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readDiskCache := func() (api.PluginMarketplace, bool) {
+		raw, err := os.ReadFile(cacheFile)
+		if err != nil {
+			return api.PluginMarketplace{}, false
+		}
+		var cat api.PluginMarketplace
+		if err := json.Unmarshal(raw, &cat); err != nil || cat.Version == 0 {
+			return api.PluginMarketplace{}, false
+		}
+		cat.Source = "cache"
+		cat.Warning = ""
+		return cat, true
+	}
+
+	makeCatalog := func(ver string, extra bool) api.PluginMarketplace {
+		plugins := []api.MarketplaceEntry{
+			{
+				ID:           "unic.wenshushu",
+				Name:         "文叔叔临时分享",
+				Author:       "Unic 官方",
+				Official:     true,
+				Category:     "share",
+				Version:      ver,
+				Summary:      "一键生成约 24 小时有效的临时下载链接。",
+				Description:  "无需登录账号、无需配置。",
+				ZeroConfig:   true,
+				Repository:   "https://github.com/UniClipboard/unic-plugin-wenshushu",
+				Capabilities: []string{"action"},
+			},
+			{
+				ID:           "unic.wormhole",
+				Name:         "Wormhole 临时分享",
+				Author:       "Unic 官方",
+				Official:     true,
+				Category:     "share",
+				Version:      "0.1.0",
+				Summary:      "端到端加密的临时下载链接。",
+				ZeroConfig:   true,
+				Repository:   "https://github.com/UniClipboard/unic-plugin-wormhole",
+				Capabilities: []string{"action"},
+			},
+		}
+		if extra {
+			plugins = append(plugins, api.MarketplaceEntry{
+				ID:           "unic.syncclipboard",
+				Name:         "SyncClipboard 同步",
+				Author:       "Unic 官方",
+				Category:     "sync",
+				Version:      "0.2.0",
+				Summary:      "通过 SyncClipboard 客户端双向同步。",
+				Repository:   "https://github.com/UniClipboard/unic-plugin-syncclipboard",
+				Capabilities: []string{"sync_backend"},
+			})
+		}
+		return api.PluginMarketplace{
+			Version: 2,
+			Source:  "remote",
+			Plugins: plugins,
+		}
+	}
+
+	var mu sync.Mutex
+	remoteCatalog := makeCatalog("0.1.0", false)
+	remoteFail := false
+	remoteGate := make(chan struct{})
+	remoteStarted := make(chan struct{}, 16)
+	cacheOnlyHits := 0
+	refreshHits := 0
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/status", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(api.Status{ID: "svc-1", Name: "Test Mac", Peers: []api.PeerStatus{}, Pending: []api.PendingPeer{}})
+	})
+	mux.HandleFunc("GET /v1/config", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(config.State{Revision: "rev-1", Config: config.Default()})
+	})
+	mux.HandleFunc("GET /v1/plugins", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode([]api.PluginInfo{})
+	})
+	mux.HandleFunc("GET /v1/actions", func(w http.ResponseWriter, r *http.Request) { _ = json.NewEncoder(w).Encode([]api.Action{}) })
+	mux.HandleFunc("GET /v1/sync-backends", func(w http.ResponseWriter, r *http.Request) { _ = json.NewEncoder(w).Encode([]api.SyncBackendInfo{}) })
+	mux.HandleFunc("GET /v1/history", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(api.HistoryPage{Items: []api.HistoryItem{}})
+	})
+	mux.HandleFunc("POST /v1/history/search", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(api.HistorySearchPage{Hits: []api.HistorySearchHit{}})
+	})
+	mux.HandleFunc("GET /v1/history/tags", func(w http.ResponseWriter, r *http.Request) { _ = json.NewEncoder(w).Encode([]string{}) })
+	mux.HandleFunc("GET /v1/candidates", func(w http.ResponseWriter, r *http.Request) { _ = json.NewEncoder(w).Encode([]api.Candidate{}) })
+	mux.HandleFunc("GET /v1/plugins/marketplace", func(w http.ResponseWriter, r *http.Request) {
+		cacheOnly := r.URL.Query().Get("cache_only") == "1"
+		refresh := r.URL.Query().Get("refresh") == "1"
+		if cacheOnly && !refresh {
+			mu.Lock()
+			cacheOnlyHits++
+			cached, ok := readDiskCache()
+			mu.Unlock()
+			if !ok {
+				_ = json.NewEncoder(w).Encode(api.PluginMarketplace{Source: "cache"})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(cached)
+			return
+		}
+
+		mu.Lock()
+		refreshHits++
+		gate := remoteGate
+		mu.Unlock()
+		select {
+		case remoteStarted <- struct{}{}:
+		default:
+		}
+		if gate != nil {
+			select {
+			case <-gate:
+			case <-r.Context().Done():
+				return
+			}
+		}
+
+		mu.Lock()
+		fail := remoteFail
+		cat := remoteCatalog
+		cached, hasCache := readDiskCache()
+		if !fail {
+			writeDiskCache(cat)
+		}
+		mu.Unlock()
+
+		if fail {
+			if hasCache {
+				cached.Warning = "未能连接在线插件市场，当前展示上次缓存目录。"
+				_ = json.NewEncoder(w).Encode(cached)
+				return
+			}
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(cat)
+	})
+
+	srv := &http.Server{Handler: mux}
+	go func() { _ = srv.Serve(ln) }()
+	defer func() { _ = srv.Close() }()
+
+	shotDir := os.Getenv("UNIC_MARKETPLACE_CACHE_SHOTS")
+	saveShot := func(tt *ui.Tester, name string) {
+		if shotDir == "" {
+			return
+		}
+		if err := os.MkdirAll(shotDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := png.Encode(&out, tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(shotDir, name), out.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	waitCond := func(tt *ui.Tester, label string, cond func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			tt.Advance(20 * time.Millisecond)
+			if cond() {
+				return
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		t.Fatalf("timeout waiting for %s; texts=%v", label, tt.Texts())
+	}
+
+	// Phase 1: Cold start with NO disk cache -> reusable lazy-loading skeleton animation -> remote loads & persists cache.
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	defer cancel1()
+	desktop1 := NewDesktop(ctx1, api.NewClient(sock))
+	defer desktop1.Close()
+	d1 := desktop1.d
+	d1.theme = "light"
+	d1.page = "plugins"
+
+	tt1 := ui.NewTesterWith(desktop1.View, 1120, 760, ui.TesterOptions{Dark: false})
+	tt1.SetTitleBar(ui.TitleBar{Height: 52, Left: 78})
+
+	select {
+	case <-remoteStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("cold visit did not start remote fetch after cache miss")
+	}
+
+	// Within the anti-flash delay or during cold load, empty state "无匹配插件" must never appear.
+	if tt1.HasText("无匹配插件") {
+		t.Fatalf("cold loading must not show empty state: %v", tt1.Texts())
+	}
+
+	// After 120ms threshold, reusable skeleton animation must appear and animate across frames.
+	time.Sleep(140 * time.Millisecond)
+	d1.publishView()
+	waitCond(tt1, "cold skeleton visible", func() bool {
+		_, ok := tt1.AccessByRole(ui.RoleStatus, "正在加载插件市场…")
+		return ok
+	})
+	if tt1.HasText("无匹配插件") {
+		t.Fatalf("skeleton phase must not show empty state: %v", tt1.Texts())
+	}
+	saveShot(tt1, "01-cold-skeleton-light.png")
+
+	var skelFrame1, skelFrame2 bytes.Buffer
+	if err := png.Encode(&skelFrame1, tt1.Image()); err != nil {
+		t.Fatal(err)
+	}
+	tt1.Advance(320 * time.Millisecond)
+	if err := png.Encode(&skelFrame2, tt1.Image()); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(skelFrame1.Bytes(), skelFrame2.Bytes()) {
+		t.Fatal("expected cold skeleton shimmer animation to advance across frames")
+	}
+
+	// Also capture dark-theme cold skeleton if screenshot export is enabled.
+	if shotDir != "" {
+		d1.theme = "dark"
+		d1.publishView()
+		tt1.Advance(200 * time.Millisecond)
+		saveShot(tt1, "02-cold-skeleton-dark.png")
+		d1.theme = "light"
+		d1.publishView()
+		tt1.Advance(40 * time.Millisecond)
+	}
+
+	// Release cold remote fetch -> skeleton disappears, real cards appear, disk cache persisted.
+	close(remoteGate)
+	waitCond(tt1, "cold remote loaded", func() bool {
+		return d1.live.marketplaceLoaded && !d1.live.marketplaceLoading && tt1.HasText("文叔叔临时分享") && tt1.HasText("Unic 官方 · v0.1.0")
+	})
+	if _, ok := tt1.AccessByRole(ui.RoleStatus, "正在加载插件市场…"); ok {
+		t.Fatal("skeleton status must disappear once loaded")
+	}
+	tt1.Advance(220 * time.Millisecond)
+	saveShot(tt1, "03-loaded-remote-v010.png")
+	desktop1.Close()
+
+	// Phase 2: Fresh Desktop launch (restart) with persistent disk cache (v0.1.0),
+	// while remote already has newer v0.2.0 + 3rd plugin and is initially blocked.
+	mu.Lock()
+	remoteCatalog = makeCatalog("0.2.0", true)
+	remoteGate = make(chan struct{})
+	mu.Unlock()
+
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	desktop2 := NewDesktop(ctx2, api.NewClient(sock))
+	defer desktop2.Close()
+	d2 := desktop2.d
+	d2.theme = "light"
+	d2.page = "plugins"
+
+	tt2 := ui.NewTesterWith(desktop2.View, 1120, 760, ui.TesterOptions{Dark: false})
+	tt2.SetTitleBar(ui.TitleBar{Height: 52, Left: 78})
+
+	// Cached v0.1.0 must render immediately even while silent remote fetch is still blocked!
+	waitCond(tt2, "immediate persisted cache display", func() bool {
+		return d2.live.marketplaceLoaded && !d2.live.marketplaceLoading && tt2.HasText("Unic 官方 · v0.1.0")
+	})
+	if _, ok := tt2.AccessByRole(ui.RoleStatus, "正在加载插件市场…"); ok {
+		t.Fatal("persisted cache hit must not show loading skeleton")
+	}
+	if btn, ok := tt2.AccessByRole(ui.RoleButton, "检查更新"); !ok || btn.Disabled {
+		t.Fatalf("silent background refresh must keep 检查更新 button enabled: ok=%v btn=%+v", ok, btn)
+	}
+	select {
+	case <-remoteStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("expected silent background refresh to start after showing persisted cache")
+	}
+
+	// Release silent remote fetch -> replaces disk cache and updates displayed UI to v0.2.0 + SyncClipboard!
+	mu.Lock()
+	gate2 := remoteGate
+	mu.Unlock()
+	close(gate2)
+	waitCond(tt2, "silent refresh replaced cache and UI", func() bool {
+		return !d2.live.marketplaceSilentRefreshing && tt2.HasText("Unic 官方 · v0.2.0") && tt2.HasText("SyncClipboard 同步")
+	})
+	saveShot(tt2, "04-silent-refreshed-v020.png")
+
+	// Verify disk cache was replaced with v0.2.0.
+	mu.Lock()
+	diskAfterSilent, ok := readDiskCache()
+	mu.Unlock()
+	if !ok || len(diskAfterSilent.Plugins) != 3 || diskAfterSilent.Plugins[0].Version != "0.2.0" {
+		t.Fatalf("disk cache was not updated after silent refresh: ok=%v cat=%+v", ok, diskAfterSilent)
+	}
+
+	// Phase 3: Intra-marketplace interactions (category filter, open/close card detail) must NOT trigger extra refreshes.
+	mu.Lock()
+	hitsBeforeIntra := refreshHits
+	mu.Unlock()
+	if err := tt2.Click("分享与导出"); err != nil {
+		t.Fatal(err)
+	}
+	tt2.Advance(60 * time.Millisecond)
+	if err := tt2.Click("全部"); err != nil {
+		t.Fatal(err)
+	}
+	tt2.Advance(60 * time.Millisecond)
+	if err := tt2.Click("文叔叔临时分享"); err != nil {
+		t.Fatal(err)
+	}
+	tt2.Advance(60 * time.Millisecond)
+	if err := tt2.Click("返回列表"); err != nil {
+		t.Fatal(err)
+	}
+	tt2.Advance(60 * time.Millisecond)
+	mu.Lock()
+	hitsAfterIntra := refreshHits
+	mu.Unlock()
+	if hitsAfterIntra != hitsBeforeIntra {
+		t.Fatalf("intra-marketplace actions must not re-fetch remote: before=%d after=%d", hitsBeforeIntra, hitsAfterIntra)
+	}
+
+	// Phase 4: Subsequent visit (leave to another plugin & come back) immediately shows cached v0.2.0
+	// and silently fetches latest v0.3.0 to replace old cache and displayed content.
+	mu.Lock()
+	remoteCatalog = makeCatalog("0.3.0", true)
+	remoteGate = make(chan struct{})
+	mu.Unlock()
+
+	if err := tt2.Click("智能预览"); err != nil {
+		t.Fatalf("navigate away to builtin plugin: %v", err)
+	}
+	tt2.Advance(60 * time.Millisecond)
+	if err := tt2.Click("插件市场"); err != nil {
+		t.Fatalf("revisit marketplace: %v", err)
+	}
+	// Cached v0.2.0 stays immediately visible while silent refresh for v0.3.0 is in flight.
+	tt2.Advance(40 * time.Millisecond)
+	if !tt2.HasText("Unic 官方 · v0.2.0") {
+		t.Fatalf("revisit must immediately show cached content: %v", tt2.Texts())
+	}
+	select {
+	case <-remoteStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("revisiting marketplace did not trigger silent background refresh")
+	}
+	mu.Lock()
+	gate3 := remoteGate
+	mu.Unlock()
+	close(gate3)
+	waitCond(tt2, "revisit silent refresh updated UI to v0.3.0", func() bool {
+		return !d2.live.marketplaceSilentRefreshing && tt2.HasText("Unic 官方 · v0.3.0")
+	})
+
+	// Phase 5: Revisit from another workspace page (History -> Plugins) when remote fails silently:
+	// keeps cached v0.3.0 intact and shows ZERO warning/error toast.
+	mu.Lock()
+	remoteFail = true
+	remoteGate = nil
+	mu.Unlock()
+
+	d2.switchWorkspace("history")
+	tt2.Advance(60 * time.Millisecond)
+	d2.switchWorkspace("plugins")
+	waitCond(tt2, "silent failure revisit settles cleanly", func() bool {
+		return d2.page == "plugins" && !d2.live.marketplaceSilentRefreshing && tt2.HasText("Unic 官方 · v0.3.0")
+	})
+	if tt2.HasText("未能连接在线插件市场") || tt2.HasText("未能加载插件市场目录") {
+		t.Fatalf("silent background refresh failure must not show warning toast while cache is displayed: %v", tt2.Texts())
+	}
+
+	// Phase 6: Explicit "检查更新" click surfaces warning when offline, and updates when online.
+	if err := tt2.Click("检查更新"); err != nil {
+		t.Fatalf("click 检查更新: %v", err)
+	}
+	waitCond(tt2, "explicit refresh shows offline fallback warning", func() bool {
+		return !d2.live.marketplaceLoading && tt2.HasText("未能连接在线插件市场，当前展示上次缓存目录。")
+	})
+
+	mu.Lock()
+	remoteFail = false
+	remoteCatalog = makeCatalog("0.4.0", true)
+	mu.Unlock()
+	if err := tt2.Click("检查更新"); err != nil {
+		t.Fatalf("click 检查更新 online: %v", err)
+	}
+	waitCond(tt2, "explicit refresh updates to v0.4.0", func() bool {
+		return !d2.live.marketplaceLoading && tt2.HasText("Unic 官方 · v0.4.0")
+	})
+
+	mu.Lock()
+	gotCacheHits := cacheOnlyHits
+	gotRefreshHits := refreshHits
+	mu.Unlock()
+	if gotCacheHits < 2 || gotRefreshHits < 5 {
+		t.Fatalf("unexpected hit counts: cacheOnlyHits=%d refreshHits=%d", gotCacheHits, gotRefreshHits)
+	}
 }

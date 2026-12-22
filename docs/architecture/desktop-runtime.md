@@ -1195,7 +1195,14 @@ from the official mirror by default and falls back
 to GitHub. `UNIC_PLUGIN_REGISTRY_URL` overrides the registry and accepts `off`
 for offline bundled mode. The service caches
 validated entries locally under `$UNIC_HOME/plugins/marketplace-cache.json`,
-and falls back to the cached or bundled official catalog when offline. The
+and falls back to the cached or bundled official catalog when offline. On every
+visit to the Plugin Marketplace, Desktop displays the persisted disk cache
+immediately via `cache_only=1` (or the already-loaded catalog on revisits) and
+silently triggers `refresh=1` in the background to replace the disk cache and
+update the view when fresh remote metadata arrives, suppressing failure toasts
+while cached content is displayed. Cold visits without a persisted cache show
+the reusable `desktopkit.LazyLoad` / `SkeletonCardGrid` shimmer placeholder
+after the 120 ms anti-flash delay instead of an empty state. The
 bundled catalog includes the zero-configuration [Wenshushu](https://github.com/UniClipboard/unic-plugin-wenshushu)
 and [Wormhole](https://github.com/UniClipboard/unic-plugin-wormhole) share
 Actions. The Wormhole link contains the decryption key and follows normal

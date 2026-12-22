@@ -131,6 +131,7 @@ func (d *viewState) openPluginSettings(instanceID string) {
 	if instanceID == "" {
 		d.pluginSettings = builtinPluginSettings{view: "marketplace", managementDone: done}
 	} else {
+		d.leaveMarketplace()
 		d.pluginSettings = builtinPluginSettings{id: instanceID, managementDone: done}
 	}
 	d.publishView()

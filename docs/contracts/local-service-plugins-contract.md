@@ -19,7 +19,7 @@ See the [plugin icon syntax and limits](plugin-contract.md#display-icon).
 
 | Method and path | Request | Result |
 |---|---|---|
-| `GET /v1/plugins/marketplace` | Optional `refresh=1` or `refresh=true` | `{version,source,updated_at?,warning?,service_version?,desktop_version?,plugins}` |
+| `GET /v1/plugins/marketplace` | Optional `refresh=1`/`true` or `cache_only=1`/`true` | `{version,source,updated_at?,warning?,service_version?,desktop_version?,plugins}` |
 | `POST /v1/plugins/install` | `{repository,ref?,path?,build?,replace?,enable?,selection?}` | Installed `PluginInfo` |
 | `POST /v1/plugins/{id}/start` | None | Enabled or configuration-pending `PluginInfo` |
 | `DELETE /v1/plugins/{id}` | None | `{ok:true}` |
@@ -74,8 +74,12 @@ configuration remain intact.
 `configured_enabled`, `running_version` and `restart_required` fields remain
 the source of activation state.
 
-Marketplace `source` is `remote`, `cache` or `bundled`. A network or registry
-validation failure returns a usable fallback catalog with an optional warning.
+Marketplace `source` is `remote`, `cache` or `bundled`. Passing `cache_only=1`
+(without `refresh=1`) reads the validated disk cache without network I/O
+regardless of cache age, returning `version: 0` with `source: "cache"` on a
+cache miss (or `source: "bundled"` when offline mode is configured). A network
+or registry validation failure returns a usable fallback catalog with an
+optional warning.
 Each catalog entry includes `id`, `name`, `author`, `category`, `version`,
 `summary` and `repository`. Optional fields are `official`, `description`,
 `highlights`, `how_to`, `privacy`, `zero_config`, `ref`, `path`,

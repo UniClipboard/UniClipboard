@@ -475,6 +475,9 @@ type workspaceView struct {
 }
 
 func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
+	if d.page != "plugins" {
+		d.leaveMarketplace()
+	}
 	leading := d.leadingToolbar()
 	trailing := d.trailingToolbar()
 	var ws workspaceView

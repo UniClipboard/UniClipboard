@@ -119,43 +119,226 @@ func (d *viewState) syncPluginInstallToasts() {
 	}
 }
 
-func (d *viewState) ensureMarketplaceLoaded(refresh bool) {
+func (l *liveState) marketplaceHasData() bool {
+	return l != nil && (l.marketplaceLoaded || len(l.marketplace.Plugins) > 0)
+}
+
+func (l *liveState) marketplaceLazyPhase() desktopkit.LazyLoadPhase {
+	if l == nil {
+		return desktopkit.LazyLoadReady
+	}
+	return desktopkit.ResolveLazyLoadPhase(
+		l.marketplaceHasData(),
+		l.marketplaceLoading,
+		l.marketplaceLoadingSince,
+		time.Now(),
+		desktopkit.LazyLoadDelay,
+	)
+}
+
+func (l *liveState) showMarketplaceToolbarLoading() bool {
+	if l == nil || !l.marketplaceLoading || l.marketplaceLoadingSince.IsZero() {
+		return false
+	}
+	if !l.marketplaceExplicitRefresh && l.marketplaceHasData() {
+		return false
+	}
+	return time.Since(l.marketplaceLoadingSince) >= desktopkit.LazyLoadDelay
+}
+
+func (l *liveState) showMarketplaceRefreshBusy() bool {
+	if l == nil || !l.marketplaceLoading {
+		return false
+	}
+	if l.marketplaceExplicitRefresh {
+		return true
+	}
+	return !l.marketplaceHasData() && !l.marketplaceLoadingSince.IsZero() && time.Since(l.marketplaceLoadingSince) >= desktopkit.LazyLoadDelay
+}
+
+func (d *viewState) leaveMarketplace() {
+	if d.live != nil {
+		d.live.marketplaceVisitActive = false
+	}
+}
+
+// enterMarketplace triggers cache-first loading on first entry and silent
+// background revalidation on every visit so persisted cache is shown
+// immediately while fresh remote metadata replaces it seamlessly.
+func (d *viewState) enterMarketplace() {
 	l := d.live
-	if l == nil || l.marketplaceLoading || (l.marketplaceLoaded && !refresh) {
+	if l == nil || l.marketplaceVisitActive {
 		return
 	}
-	l.marketplaceLoading = true
-	if refresh {
-		d.publishView()
+	l.marketplaceVisitActive = true
+	if l.marketplaceHasData() {
+		d.startSilentMarketplaceRefresh()
+		return
 	}
+	d.startMarketplaceColdLoad()
+}
+
+func (d *viewState) ensureMarketplaceLoaded(refresh bool) {
+	l := d.live
+	if l == nil {
+		return
+	}
+	if refresh {
+		d.startExplicitMarketplaceRefresh()
+		return
+	}
+	if !l.marketplaceLoaded && !l.marketplaceLoading {
+		d.startMarketplaceColdLoad()
+	}
+}
+
+func (d *viewState) ensureMarketplaceSelection(cat api.PluginMarketplace) {
+	if d.pluginSettings.marketSelected == "" && len(cat.Plugins) > 0 {
+		d.pluginSettings.marketSelected = cat.Plugins[0].ID
+	}
+}
+
+func (d *viewState) postMarketplaceResult(l *liveState, apply func()) {
+	select {
+	case <-l.ctx.Done():
+	case l.results <- apply:
+		l.wake()
+	}
+}
+
+func (d *viewState) startMarketplaceColdLoad() {
+	l := d.live
+	if l == nil || l.marketplaceLoading || l.client == nil || l.ctx.Err() != nil {
+		return
+	}
+	l.marketplaceSeq++
+	seq := l.marketplaceSeq
+	l.marketplaceLoading = true
+	l.marketplaceExplicitRefresh = false
+	l.marketplaceSilentRefreshing = false
+	l.marketplaceLoadingSince = time.Now()
 	l.marketplaceError = ""
+	l.scheduleWake(d)
+	client := l.client
+	go d.runMarketplaceColdLoad(l, client, seq)
+}
+
+func (d *viewState) runMarketplaceColdLoad(l *liveState, client *api.Client, seq uint64) {
+	cacheCtx, cacheCancel := context.WithTimeout(l.ctx, 3*time.Second)
+	cached, cacheErr := client.CachedPluginMarketplace(cacheCtx)
+	cacheCancel()
+
+	if cacheErr == nil && cached.Version > 0 {
+		needSilent := cached.Source == "cache"
+		d.postMarketplaceResult(l, func() {
+			if l.marketplaceSeq != seq {
+				return
+			}
+			l.marketplaceLoading = false
+			l.marketplaceExplicitRefresh = false
+			l.marketplaceLoadingSince = time.Time{}
+			l.marketplaceLoaded = true
+			l.marketplace = cached
+			l.marketplaceSilentRefreshing = needSilent
+			d.ensureMarketplaceSelection(cached)
+		})
+		if !needSilent {
+			return
+		}
+		remoteCtx, remoteCancel := context.WithTimeout(l.ctx, 10*time.Second)
+		latest, err := client.PluginMarketplace(remoteCtx, true)
+		remoteCancel()
+		d.postMarketplaceResult(l, func() {
+			d.applySilentMarketplaceResult(l, seq, latest, err)
+		})
+		return
+	}
+
+	remoteCtx, remoteCancel := context.WithTimeout(l.ctx, 10*time.Second)
+	latest, err := client.PluginMarketplace(remoteCtx, true)
+	remoteCancel()
+	d.postMarketplaceResult(l, func() {
+		d.applyForegroundMarketplaceResult(l, seq, latest, err)
+	})
+}
+
+func (d *viewState) startSilentMarketplaceRefresh() {
+	l := d.live
+	if l == nil || l.marketplaceLoading || l.marketplaceSilentRefreshing || l.client == nil || l.ctx.Err() != nil {
+		return
+	}
+	l.marketplaceSeq++
+	seq := l.marketplaceSeq
+	l.marketplaceSilentRefreshing = true
 	client := l.client
 	go func() {
 		ctx, cancel := context.WithTimeout(l.ctx, 10*time.Second)
 		defer cancel()
-		cat, err := client.PluginMarketplace(ctx, refresh)
-		apply := func() {
-			l.marketplaceLoading = false
-			if err != nil {
-				l.marketplaceError = "未能加载插件市场目录。"
-				d.toastWarning(d.tr(l.marketplaceError), desktopkit.ToastOptions{ID: "marketplace-load"})
-				return
-			}
-			l.marketplaceLoaded = true
-			l.marketplace = cat
-			if cat.Warning != "" {
-				d.toastWarning(cat.Warning, desktopkit.ToastOptions{ID: "marketplace-warning"})
-			}
-			if d.pluginSettings.marketSelected == "" && len(cat.Plugins) > 0 {
-				d.pluginSettings.marketSelected = cat.Plugins[0].ID
-			}
-		}
-		select {
-		case <-l.ctx.Done():
-		case l.results <- apply:
-			l.wake()
-		}
+		latest, err := client.PluginMarketplace(ctx, true)
+		d.postMarketplaceResult(l, func() {
+			d.applySilentMarketplaceResult(l, seq, latest, err)
+		})
 	}()
+}
+
+func (d *viewState) startExplicitMarketplaceRefresh() {
+	l := d.live
+	if l == nil || l.marketplaceLoading || l.client == nil || l.ctx.Err() != nil {
+		return
+	}
+	l.marketplaceSeq++
+	seq := l.marketplaceSeq
+	l.marketplaceLoading = true
+	l.marketplaceExplicitRefresh = true
+	l.marketplaceSilentRefreshing = false
+	l.marketplaceLoadingSince = time.Now()
+	l.marketplaceError = ""
+	l.scheduleWake(d)
+	d.publishView()
+	client := l.client
+	go func() {
+		ctx, cancel := context.WithTimeout(l.ctx, 10*time.Second)
+		defer cancel()
+		latest, err := client.PluginMarketplace(ctx, true)
+		d.postMarketplaceResult(l, func() {
+			d.applyForegroundMarketplaceResult(l, seq, latest, err)
+		})
+	}()
+}
+
+func (d *viewState) applyForegroundMarketplaceResult(l *liveState, seq uint64, cat api.PluginMarketplace, err error) {
+	if l.marketplaceSeq != seq {
+		return
+	}
+	l.marketplaceLoading = false
+	l.marketplaceExplicitRefresh = false
+	l.marketplaceLoadingSince = time.Time{}
+	if err != nil {
+		l.marketplaceError = "未能加载插件市场目录。"
+		d.toastWarning(d.tr(l.marketplaceError), desktopkit.ToastOptions{ID: "marketplace-load"})
+		return
+	}
+	l.marketplaceLoaded = true
+	l.marketplace = cat
+	if cat.Warning != "" {
+		d.toastWarning(cat.Warning, desktopkit.ToastOptions{ID: "marketplace-warning"})
+	}
+	d.ensureMarketplaceSelection(cat)
+}
+
+func (d *viewState) applySilentMarketplaceResult(l *liveState, seq uint64, latest api.PluginMarketplace, err error) {
+	if l.marketplaceSeq != seq {
+		return
+	}
+	l.marketplaceSilentRefreshing = false
+	if err != nil || latest.Source != "remote" {
+		return
+	}
+	l.marketplaceLoaded = true
+	if !reflect.DeepEqual(l.marketplace, latest) {
+		l.marketplace = latest
+	}
+	d.ensureMarketplaceSelection(latest)
 }
 
 func (d *viewState) categoryLabel(cat string) string {
@@ -677,7 +860,6 @@ func (d *viewState) updateAllMarketplacePlugins() {
 }
 
 func (d *viewState) pluginsMarketplaceWorkspace(k desktopkit.Kit) {
-	d.ensureMarketplaceLoaded(false)
 	d.pluginManualInstallDialog(k)
 	d.pluginConfirmDialogs(k)
 	p := &d.pluginSettings
@@ -689,6 +871,8 @@ func (d *viewState) pluginsMarketplaceWorkspace(k desktopkit.Kit) {
 			d.marketplaceWorkspace(k)
 			return
 		}
+		d.leaveMarketplace()
+		d.ensureMarketplaceLoaded(false)
 		k.SettingsContent(desktopkit.SettingsContentProps{FullWidth: true, Label: d.tr("插件")}, func() {
 			d.pluginSettingsContent(k, route[0], route[1])
 		})
@@ -696,6 +880,7 @@ func (d *viewState) pluginsMarketplaceWorkspace(k desktopkit.Kit) {
 }
 
 func (d *viewState) marketplaceWorkspace(k desktopkit.Kit) {
+	d.enterMarketplace()
 	c := ui.Current()
 	p := &d.pluginSettings
 	if p.marketCategory == "" {
@@ -894,6 +1079,7 @@ func marketplaceColumn(body func()) {
 }
 
 func (d *viewState) marketplaceList(k desktopkit.Kit, entries func() []api.MarketplaceEntry, recommend func() bool) {
+	wide := d.wideMarketplace()
 	ui.Column().Key("market-left").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 		k.Scroll().Key("market-cards-scroll").Role(ui.RoleRegion).Label(d.tr("插件市场")).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Key("market-cards-pad").Style(s.Padding(16, desktopkit.WorkspaceInset, 20, desktopkit.WorkspaceInset), s.MinWidth(0)).Children(func() {
@@ -902,14 +1088,34 @@ func (d *viewState) marketplaceList(k desktopkit.Kit, entries func() []api.Marke
 						d.viewRevision().Get()
 						return d.pluginUpdateCount()
 					}, func(count int) { d.marketplaceUpdateBanner(k, count) })
-					ui.Show(func() bool { return len(entries()) == 0 }, func() {
-						ui.Column().Key("market-empty").Style(s.Padding(32, 20), s.Radius(13), s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(deviceCardBorder(k)), s.Align(s.Center), s.Gap(6)).Children(func() {
-							k.Text(d.tr("无匹配插件"), desktopkit.TextProps{Emphasized: true}).Key("t")
-							k.Text(d.tr("尝试更换关键词或切换分类。"), secondary).Key("d")
+					k.LazyLoad(desktopkit.LazyLoadProps{
+						Label: d.tr("正在加载插件市场…"),
+						ReadPhase: func() desktopkit.LazyLoadPhase {
+							d.viewRevision().Get()
+							return d.live.marketplaceLazyPhase()
+						},
+					}, func() {
+						ui.DynamicOn(wide, func(isWide bool) {
+							k.SkeletonCardGrid(desktopkit.SkeletonCardGridProps{
+								Featured:     true,
+								Wide:         isWide,
+								SectionTitle: true,
+								Count:        4,
+								CardBasis:    300,
+								Gap:          14,
+								Radius:       16,
+							})
 						})
-					})
-					ui.Dynamic(func() {
-						d.marketplaceGrid(k, entries(), recommend())
+					}, func() {
+						ui.Show(func() bool { return len(entries()) == 0 }, func() {
+							ui.Column().Key("market-empty").Style(s.Padding(32, 20), s.Radius(13), s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(deviceCardBorder(k)), s.Align(s.Center), s.Gap(6)).Children(func() {
+								k.Text(d.tr("无匹配插件"), desktopkit.TextProps{Emphasized: true}).Key("t")
+								k.Text(d.tr("尝试更换关键词或切换分类。"), secondary).Key("d")
+							})
+						})
+						ui.Dynamic(func() {
+							d.marketplaceGrid(k, entries(), recommend())
+						})
 					})
 				})
 			})

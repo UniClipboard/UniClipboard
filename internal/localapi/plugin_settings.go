@@ -159,6 +159,11 @@ func (c *Client) PluginMarketplace(ctx context.Context, refresh bool) (out Plugi
 	return
 }
 
+func (c *Client) CachedPluginMarketplace(ctx context.Context) (out PluginMarketplace, err error) {
+	err = c.do(ctx, http.MethodGet, "/v1/plugins/marketplace?cache_only=1", nil, &out)
+	return
+}
+
 func (c *Client) InstallPlugin(ctx context.Context, in PluginInstallRequest) (out PluginInfo, err error) {
 	err = c.do(ctx, http.MethodPost, "/v1/plugins/install", in, &out)
 	return

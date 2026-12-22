@@ -60,6 +60,20 @@ func pluginRoutes(mux *http.ServeMux, backend api.Backend) {
 			return
 		}
 		refresh := r.URL.Query().Get("refresh") == "1" || r.URL.Query().Get("refresh") == "true"
+		cacheOnly := r.URL.Query().Get("cache_only") == "1" || r.URL.Query().Get("cache_only") == "true"
+		if cacheOnly && !refresh {
+			if cb, ok := backend.(interface {
+				CachedPluginMarketplace(context.Context) (api.PluginMarketplace, error)
+			}); ok {
+				out, err := cb.CachedPluginMarketplace(r.Context())
+				if err != nil {
+					fail(w, 500, err)
+					return
+				}
+				reply(w, 200, out)
+				return
+			}
+		}
 		out, err := mb.PluginMarketplace(r.Context(), refresh)
 		if err != nil {
 			fail(w, 500, err)

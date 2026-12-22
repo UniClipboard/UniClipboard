@@ -1,53 +1,101 @@
 ---
 title: Privacy & Security
-description: How unic protects device trust, clipboard content, and diagnostic data, and how to disable telemetry.
+description: Understand Unic's data privacy boundaries, device trust, secret handling, local audit log, and how to disable telemetry anytime.
 ---
+
+Unic follows three clear principles: **clipboard history stays local by default, cross-device sync is end-to-end encrypted, and telemetry never contains clipboard content and can be turned off in one click**.
+
+## Privacy Boundaries at a Glance
+
+```mermaid
+flowchart TB
+  subgraph Local["Local Only (Never Uploaded)"]
+    L1["Clipboard history DB & tags"]
+    L2["Device identity private key (device.key)"]
+    L3["Local audit log (off by default)"]
+  end
+  subgraph E2EE["End-to-End Encrypted Sync (Approved Devices Only)"]
+    E1["LAN Direct / Direct P2P"]
+    E2["Hybrid Relay staging (10 min expiry default)"]
+  end
+  subgraph Telemetry["Optional Allowlisted Diagnostics (No Content, Toggleable)"]
+    T1["Redacted logs, performance metrics & anonymous events"]
+  end
+  Local -->|"Only items you allow to sync"| E2EE
+  Local -.->|"Disable anytime in Settings"| Telemetry
+```
 
 ## Device Trust
 
-- **Device identity**: Each device generates an Ed25519 identity key on first launch, stored in `<data-dir>/identity/device.key` (readable only by the owner). The private key never leaves the device, and sync plugins cannot use it to sign arbitrary data. If the key is missing or corrupted, the service refuses to start rather than silently regenerating it.
-- **Nearby discovery** — Devices advertise temporary service names and omit their real names. The four digits help you select a device. Check the full fingerprint before approving. New pairings default to **Automatic sync**. They allow cross-network sync when both devices approve it. Choose **LAN Direct only** in advanced settings to restrict a new pairing. Closing **Add Device** ends new nearby pairing requests. Existing approvals remain valid. With an active LAN approval and network access, the app may continue listening for connections and sending anonymous mDNS announcements. Other devices on the LAN can see these announcements.
-- **Mutual approval**: Pairing codes and tickets only prove possession of the current ticket—they do not grant trust. Two devices sync only after you verify the fingerprint and approve, and the peer approves as well. See [Devices & Pairing](./devices).
-- **Engine-verified identity**: Identity proofs during the handshake are verified inside unic core, bound to the current connection, and protected against replay; claims by a sync backend that a peer is "verified" are never trusted.
-- **Instant revocation**: Removing a device immediately revokes all paths and terminates active sessions; a removed device must be approved again.
+- **Local identity key**: Each device creates an Ed25519 identity key on first launch at `<data-dir>/identity/device.key` (readable only by the owner). The private key never leaves the device, plugins cannot use it to sign arbitrary data, and the service refuses to start if the key is missing or damaged rather than silently regenerating it.
+- **Mutual approval**: Pairing codes and tickets only establish a connection—they never grant trust. Sync begins only after both sides verify fingerprints and approve; see [Devices & Pairing](./devices).
+- **Core-verified identity**: The Unic Engine core verifies identity proofs directly during the handshake, bound to the current connection with replay protection. Third-party sync plugins cannot spoof a "verified" device.
+- **Instant revocation**: Removing a device revokes every path and terminates live sessions right away; it must be approved again to reconnect.
+- **Nearby discovery privacy**:
+  - Nearby discovery advertises only a temporary service name and **omits your real device name**. The 4-digit label only distinguishes devices—always check the full fingerprint before approving.
+  - New pairings default to **Automatic sync** (which allows cross-network sync when both sides permit it); pick **LAN Direct only** in advanced settings to keep a pairing local.
+  - Closing **Add Device** immediately stops new nearby pairing requests. While an approved LAN pairing remains active and network access is allowed, the app may continue sending anonymous mDNS announcements so paired LAN devices can reconnect automatically.
 
 ## Handling Secrets
 
-Device addresses, pairing codes, pairing tickets, Quick Transfer links, relay delivery tokens, presigned storage URLs, and self-hosted relay access keys are treated as secrets:
+Device addresses, pairing codes, pairing tickets, [Quick Transfer](./quick-transfer) links, [Hybrid Relay](./hybrid-relay) delivery tokens, presigned storage URLs, and self-hosted relay access keys are treated as secrets:
 
-- Never written to logs, events, or error messages (errors expose only stable error codes);
-- Never shown in device lists or service status, and only obtainable via explicit export (`unic device addr` or **Generate Ticket** in the GUI);
-- Single-use and valid for up to 5 minutes.
-
-Target app names, window identifiers, and clipboard fingerprints used by the Quick Panel are kept only in memory.
+- Never written to logs, events, or error messages (errors expose only stable error codes).
+- Never shown in device lists or service status; obtainable only via explicit export (`unic device addr` or **Generate Ticket** in the UI).
+- Pairing codes, tickets, and Quick Transfer codes are single-use and expire within 5 minutes.
+- Target app names, window identifiers, and clipboard fingerprints used by the [Quick Panel](./quick-panel) stay strictly in memory and are never written to disk.
 
 ## Local History
 
-Clipboard history is stored in a local database. You control how long it is kept and can configure automatic cleanup; see [History & Search](./history-and-search). Tags and expiration settings are never synced to other devices.
+Clipboard history lives in a local database on your device. You control retention periods and automatic cleanup; see [History & Search](./history-and-search). Tags and expiration rules stay local and are never synced to other devices.
 
 ## Local Audit Log
 
-Local audit and performance sampling are off by default. Diagnostic logging and telemetry have separate settings. [Enable collection](../core-features/audit-log) before recording an event.
+Local audit and performance sampling are **off by default** and configured separately from diagnostic logging and telemetry. [Enable collection](./audit-log) before reproducing an issue.
 
-Open **Audit Log** from the desktop activity rail to inspect recorded clipboard lifecycle events and system events such as pairing, approval, revocation, and configuration changes. Collection failures can leave gaps in a trace.
+Open **Audit Log** from the desktop sidebar to inspect clipboard lifecycle traces and system events such as pairing, approval, revocation, and config changes (collection failures can leave gaps in a trace):
 
-- **Local-only storage**: Stored in segmented SQLite databases inside the local data directory; never synced to other devices and never included in telemetry uploads or diagnostic log archives.
-- **Allowlisted metadata only**: Records controlled metadata such as content kind, byte size, source application, policy reason codes, and delivery outcomes—**never clipboard payloads, file paths, credentials, device addresses, or raw error text**.
-- **Explicit evidence boundaries**: Distinguishes local transport write (`local_written`), relay storage (`relay_stored`), and peer receipt confirmation (`remote_received`) so sending is never conflated with delivery.
-- **Retention and management**: Clipboard traces and performance samples share a 30-day default retention period (configurable to 7, 30, or 90 days) and a 512 MiB storage cap. Desktop JSONL and CSV exports contain clipboard traces only. Clearing audit removes both kinds of data and leaves a single `audit.cleared` receipt.
+- **Local-only storage**: Saved in segmented SQLite databases inside your local data directory; never synced to other devices and never included in telemetry or diagnostic log exports.
+- **Allowlisted metadata only**: Records content kind, byte size, source app, policy reason codes, and delivery results—**never clipboard text, file paths, credentials, device addresses, or raw error text**.
+- **Clear delivery boundaries**: Separates local transport writes (`local_written`), relay staging (`relay_stored`), and peer confirmation (`remote_received`) so sending is never confused with delivery.
+- **Controlled retention**: Clipboard traces and performance samples share a 30-day default retention (configurable to 7, 30, or 90 days) and a 512 MiB cap. Desktop JSONL / CSV exports contain clipboard traces only; clearing audit removes both datasets and records a single `audit.cleared` entry.
 
-See [Local Audit Log](./audit-log) for the Desktop walkthrough and examples of transfer evidence.
+See [Local Audit Log](./audit-log) for Desktop steps and transfer evidence examples.
 
 ## Telemetry & Diagnostics
 
-unic enables four diagnostic upload signals by default: logs, metrics, sampled traces (fixed 1% root sampling), and product analytics events. The F-Droid build disables diagnostic uploads.
+Unic enables four redacted diagnostic upload signals by default: logs, metrics, sampled traces (fixed 1% sampling), and anonymous product events. The F-Droid build disables uploads by default.
 
-- An allowlist filters uploads. They **never include clipboard content**, device addresses, or tickets. Resource attributes include the service name, version, OS type, and architecture.
-- Relay quality metrics require an explicitly configured [local collector](../reference/diagnostics). They summarize counts, durations, and transfer speeds by node category, platform, stage, outcome, and size class. They exclude node addresses, device IDs, and transfer IDs.
-- Product analytics uses a separate random identifier unrelated to your device identity; disabling and re-enabling analytics rotates this identifier. No user profiling or GeoIP processing is performed.
-- Failed uploads are not retried and never block clipboard sync.
+- **Allowlist filtered**: Uploads **never include clipboard content**, device addresses, or tickets—only basic metadata such as app name, version, OS type, and CPU architecture.
+- **No personal tracking**: Product analytics uses a separate random ID unrelated to your device identity; toggling it off and on rotates the ID, with no user profiling or GeoIP lookup.
+- **Non-intrusive**: Failed uploads are never retried and never slow down clipboard sync.
+- **Relay quality metrics stay off by default**: Collected only when you configure a [local collector](../reference/diagnostics), grouped by category and size bucket with no node addresses, device IDs, or transfer IDs.
 
-Disable in `config.toml` (takes effect on save):
+### How to Turn Off Telemetry
+
+<Tabs items={['Desktop', 'Mobile (iOS / Android)', 'CLI / Config File']}>
+<Tab value="Desktop">
+
+1. Open **Settings → Diagnostics & Privacy**.
+2. Under **Privacy & Telemetry**, turn off **Send usage data and diagnostics** to stop all uploads immediately.
+3. You can also keep the master switch on and turn off individual signals (logs, metrics, traces, or anonymous usage events).
+
+</Tab>
+<Tab value="Mobile (iOS / Android)">
+
+1. Open **Settings → Privacy**.
+2. Turn off **Share usage and diagnostics** to stop uploads immediately (shown in builds that support telemetry; F-Droid disables uploads by default).
+
+</Tab>
+<Tab value="CLI / Config File">
+
+Turn off all telemetry uploads in one command (takes effect immediately):
+
+```bash
+unic config set telemetry.enabled false
+```
+
+Or toggle individual signals in `config.toml` (takes effect on save):
 
 ```toml
 [telemetry]
@@ -64,14 +112,19 @@ enabled = false
 enabled = false
 ```
 
-Changing `telemetry.endpoint` requires a service restart. Environment variables cannot enable uploads or change the upload destination.
+Changing `telemetry.endpoint` requires a service restart; environment variables cannot enable uploads or change the destination.
 
-Local logs are separate from uploads: written as JSON Lines in the data directory, up to 4 MiB per file, 20 MiB total, retained for 7 days. The local log level is controlled by `[logging] level` (default `info`). See [Diagnostics](../reference/diagnostics) for exporting logs and temporarily raising log levels.
+</Tab>
+</Tabs>
+
+Local logs are separate from telemetry uploads: written as JSON Lines in your data directory (up to 4 MiB per file, 20 MiB total, 7 days retention, default level `info`). See [Diagnostics and Logs](../reference/diagnostics) for exporting logs or raising log verbosity temporarily.
 
 ## Release Verification
 
-Current locally packaged v2 archives include a SHA-256 manifest, but are **not yet signed**: checksums prove file integrity only, not publisher identity. Do not reuse v1 update signing keys for v2.
+Current v2 release archives include a SHA-256 manifest, but are **not yet code-signed**. Checksums verify file integrity only, not publisher identity. Do not reuse v1 update signing keys for v2.
 
 ## Reporting Security Issues
 
-Submit reports through GitHub's [private vulnerability reporting](https://github.com/UniClipboard/UniClipboard/security/advisories/new) rather than disclosing unpatched vulnerabilities in public issues. Include the branch and commit or version, reproduction steps, affected platforms, and impact, and remove any clipboard content, credentials, device addresses, or pairing tickets from attachments.
+Please report security vulnerabilities through GitHub's [private vulnerability reporting](https://github.com/UniClipboard/UniClipboard/security/advisories/new) instead of opening a public issue.
+
+Include the branch or version, reproduction steps, affected platforms, and impact—and strip any clipboard content, credentials, device addresses, or pairing tickets from attachments.

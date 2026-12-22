@@ -3,69 +3,89 @@ title: External Channels
 description: Sync clipboard content with third-party services that do not have a unic identity via sync backend plugins.
 ---
 
-**External channels** are a special kind of sync target: the other side is not a device running unic, but a third-party service or app (such as a clipboard sync group in an input method). Because they have no unic device keys and cannot verify fingerprints, unic does not treat them as devices and instead manages them separately as "channels".
+**External channels** are third-party sync targets outside the unic ecosystem (such as SyncClipboard or a WeType shared clipboard space). Because they have no unic device keys and cannot verify fingerprints, unic manages them separately as "channels" rather than regular [devices](../core-features/devices).
 
-Install SyncClipboard or the WeType clipboard plugin from the [Plugin Marketplace](./marketplace). After you configure the plugin, open **Devices** in Desktop. Select a channel under **External channel** in the sidebar.
+Install SyncClipboard or WeType Clipboard from the [Plugin Marketplace](./marketplace). After setup, manage your channels under **Devices → External channel** in Desktop.
 
 ## How They Differ from Devices
 
-| | unic Device | External Channel |
+Compared with regular [unic devices](../core-features/devices), external channels have different trust and sync boundaries:
+
+| Aspect | unic Device | External Channel |
 |---|---|---|
 | Identity | Device key and fingerprint | None; no fingerprint verification |
 | Authorization | Pairing code + your approval | Pair in the third-party service, then enable in unic |
-| Send target | Single device | A group; group members are shown for display only and cannot be authorized individually |
-| Removal | Revokes trust and disconnects the peer | Local-only effect (depends on backend capability) |
+| Send target | Single device | A sync group (members are display-only and cannot be authorized individually) |
+| Removal | Revokes trust and disconnects the peer | Usually local-only (depends on backend capability) |
 
-The channel details show its source plugin and whether sync is enabled.
+**Where to find External Channels on desktop**: After installing and configuring a sync plugin, open **Devices** from the left activity rail and select a channel under **External channel** in the sidebar. The detail pane shows:
 
-<Callout type="info" title="Screenshot Placeholder">
-**Target path**: `/images/docs/plugins/external-channels-in-devices.png`
-
-**Screenshot prompt**: After configuring SyncClipboard or WeType Clipboard, select a channel under **External channel**. Capture the sidebar and the channel details, including the source plugin and **Auto-apply received items to clipboard**.
-
-**Caption**: The external channel section and the selected channel's controls in Desktop Devices.
-</Callout>
+- The **source plugin** and current connection status
+- The **sync enable/disable** toggle
+- The **Auto-apply received items to clipboard** toggle
 
 ## Pairing and Enabling
 
-Follow the setup steps in the plugin details. SyncClipboard uses the client credentials configured in the plugin. A WeType shared space uses a code from WeType. In Desktop, open **Plugins** from the activity rail and select **WeType Clipboard** under **Third-Party Plugins** in the sidebar. Follow the prompts to join. For a backend that supports pairing codes, you can also use the CLI:
+<Tabs items={['Desktop (Recommended)', 'CLI']}>
+  <Tab value="Desktop (Recommended)">
+    **SyncClipboard**:
 
-```sh
-unic channel pair <backend-instance-id>            # Enter the service's pairing code when prompted
-unic channel pair <backend-instance-id> --resume   # Resume an incomplete pairing
-```
+    1. Open **Plugins → Plugin Marketplace**, then install and enable **SyncClipboard Sync**.
+    2. Select the plugin under **Third-Party Plugins** in the sidebar, enter your SyncClipboard client credentials, and save.
+    3. Open **Devices → External channel**, select the created channel, and enable sync.
 
-Enable the channel to authorize local sync. If the backend requires remote approval, complete that step in the third-party service.
+    **WeType Clipboard**:
+
+    1. Open **Plugins → Plugin Marketplace**, then install and enable **WeType Clipboard**.
+    2. Select the plugin under **Third-Party Plugins** in the sidebar, click its management button, and enter the pairing code from WeType to join the shared space.
+    3. Open **Devices → External channel**, select the shared-space channel, and enable sync.
+  </Tab>
+  <Tab value="CLI">
+    For backends that support pairing codes, you can pair directly in the terminal:
+
+    ```sh
+    unic channel pair <backend-instance-id>            # Enter the service's pairing code when prompted
+    unic channel pair <backend-instance-id> --resume   # Resume an incomplete pairing
+    ```
+
+    After pairing finishes, open **Devices → External channel** in Desktop and enable the channel to start syncing.
+  </Tab>
+</Tabs>
+
+Enabling a channel authorizes local bidirectional sync. If the third-party service also requires remote approval, complete that step in its app.
 
 <Callout type="info">
-Content sent to an external channel enters a third-party service. Available content types depend on plugin capabilities and sync settings. SyncClipboard and WeType Clipboard support text and images. Sending a single image file as an image requires plugin support and enabled image sync.
+Content sent to an external channel enters a third-party service, and supported content types depend on plugin capabilities and sync settings. SyncClipboard and WeType Clipboard support text and images; sending a single image file as an image requires plugin support and image sync to be enabled.
 </Callout>
 
 ## Original image transfers
 
-Enable the channel and image sync. Each plugin determines which formats it can send and receive. For example, a channel may receive JPEG originals without supporting outgoing JPEG originals.
+Once the channel and image sync are enabled, plugins can transfer original encoded image bytes according to their declared formats and directions. For example, a channel may receive JPEG originals without supporting outgoing JPEG originals.
 
-- **Formats** include JPEG, TIFF, WebP, GIF, HEIC and HEIF. PNG transfers work as before.
-- **Size limits** apply to the combined contents of each transfer, up to 16 MiB. The host or third-party service may set a lower limit.
+- **Supported formats**: JPEG, TIFF, WebP, GIF, HEIC, and HEIF. PNG uses the existing transfer path.
+- **Size limit**: All parts in one transfer must fit within 16 MiB combined; the host or third-party service may enforce a lower limit.
 
 Plugin developers can follow [Original images over external channels](./develop-go#original-images-over-external-channels).
 
 ## Received Content
 
-- **Auto-apply received items to clipboard** is on by default. If you turn it off, unic saves received items in history only.
-- Received items go through processor plugins and enter history as usual, with their origin marked as `external:<backend-instance>`, not attributed to any device.
-- If the same content arrives via both tailcat and an external channel, it is saved only once.
-- The meaning of delivery receipts depends on the backend. For example, some services' receipts only mean "delivered to server", not that the peer has written it to their clipboard.
+- **Auto-apply to clipboard**: **Auto-apply received items to clipboard** is on by default. Turn it off to save received items to history only.
+- **Separate origin label**: Received items run through processor plugins and enter history normally, marked as `external:<backend-instance>` with no device attribution.
+- **Deduplication**: If the same item arrives via both Tailcat and an external channel, history stores it only once.
+- **Delivery receipts**: Receipt semantics depend on the backend. Some services' receipts only mean "delivered to server", not written to the peer's clipboard.
 
 ## Disabling and Removing
 
 - **Disable**: Immediately stops sending and receiving on the channel and drops in-flight tasks.
-- **Remove**: Stops sync and removes the local channel record. If the plugin supplies a default channel, it stays removed across restarts until you explicitly add it again. The plugin manages provider credentials.
+- **Remove**: Stops sync and removes the local channel record. If a plugin provides a default channel, it stays removed across restarts until you add it again. The plugin manages provider credentials.
 
-A backend plugin declares whether it supports remote exit (`remote_revocation`). When unsupported, removal **takes effect locally only**—this device remains in the third-party group, and you must remove it in the third-party app. Content already sent cannot be recalled.
+A backend plugin declares whether it supports remote exit (`remote_revocation`). When unsupported, removal **takes effect locally only**—this device remains in the third-party group until you remove it in the third-party app. Content already sent cannot be recalled.
 
-Credentials and server addresses are stored in the backend instance's private directory and never appear in logs, events, or error messages.
+Credentials and server addresses stay inside the backend instance's private directory and never appear in logs, events, or error messages.
 
 ## Developing a Channel Backend
 
-A channel backend is a Go sync backend plugin that declares `external_channels` and communicates with unic via plugin RPC. See [Go Plugin Development](./develop-go) for plugin basics; the sync backend interface is still evolving, so read `docs/contracts/sync-backend-contract.md` and `docs/contracts/plugin-contract.md` in the repository before developing.
+A channel backend is a Go sync backend plugin that declares `external_channels` and communicates with unic over plugin RPC.
+
+- See [Go Plugin Development](./develop-go) for plugin basics.
+- Because the sync backend interface is still evolving, read the repository contracts before developing: [docs/contracts/sync-backend-contract.md](https://github.com/UniClipboard/UniClipboard/blob/main/docs/contracts/sync-backend-contract.md) and [docs/contracts/plugin-contract.md](https://github.com/UniClipboard/UniClipboard/blob/main/docs/contracts/plugin-contract.md).

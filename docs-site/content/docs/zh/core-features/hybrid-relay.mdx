@@ -1,109 +1,125 @@
 ---
-title: 混合中转与自部署
-description: 对端离线 0 等待的零知识端到端加密临时中转如何与局域网直传和 P2P 配合，以及配置与 Docker Compose / Cloudflare 自部署方法。
+title: 混合中转
+description: 对端离线也能自动收到的端到端加密临时中转：一键登录 Unic Cloud、与直连/DERP 的区别、工作原理及命令行配置。
 ---
 
-默认情况下，有可用的已认证本地连接时，Unic 优先通过[局域网直传](./sync)同步剪贴板。否则，Unic 优先使用 P2P 直连会话。启用**混合中转（Hyper Relay）**后，目标设备离线或 P2P 直连不可用时，符合条件的发送可立即通过中转开始。在线发送的 P2P 连接失效、接收进度停滞或分块传输持续低速时，符合条件的发送可通过中转继续。
+电脑复制完，手机正锁屏或没开 App？开启**混合中转**后，内容会先加密暂存，手机解锁上线就能自动收到。
 
-双方均支持撤回中转路由时，设备退出 Unic Cloud 并失去中转访问资格后，会通知已配对的对端停止向自己的中转信箱投递。仍在线的 P2P 会话可以继续传输剪贴板，包括通过 Tailcat DERP 建立的会话。
-
-已配对设备也可以在重新连接后[补收最新一条符合条件的纯文本](./sync#重连补收)。该功能在关闭混合中转时也可使用。
+所有内容全程端到端加密，默认 10 分钟后自动销毁。两台设备都在线时，Unic 依然优先走[局域网直传](./sync)或 P2P 直连，不会经过中转。
 
 <Callout>
-混合中转短时暂存端到端加密的内容，默认 10 分钟过期。接收设备将内容保存到本机历史后，确认接收并移除自己的信箱条目。只有临时回执时，信箱条目会保留至到期。共用上传的密文会在最后一台设备的条目释放后或传输到期时清理。只有已配对的设备才能解密正文、文件名、MIME 类型和来源应用。
+本地历史、[设备配对](./devices)和 P2P 直连同步都**无需登录账号**。即使不开启混合中转，已配对设备重新连接后也可以[补收最新一条纯文本](./sync#重连补收)。只有在需要官方离线中转时，才需要登录 [Unic Cloud](https://cloud.uniclipboard.app)。
 </Callout>
 
-## 两类独立中继程序的区别
+## 一键开启官方混合中转（推荐）
 
-unic 生态中存在**两类职责完全正交、独立部署**的中继程序，请勿混淆：
+使用官方中转时，只需登录一次 [Unic Cloud](https://cloud.uniclipboard.app) 账号。保持**服务地址**留空，客户端会自动签发并静默轮换本机凭证，无需手工复制或填写密钥。
 
-| 维度 | Tailcat P2P / DERP 中继节点 | Hyper 混合中转服务（`UniClipboard/relay`） |
-|---|---|---|
-| **作用层次** | 传输 / 隧道层：协助 `builtin.tailcat` 完成 NAT 穿透与 WireGuard 实时字节转发 | 应用 / 分块层：对端离线时的 0 等待 E2EE 临时分块控制面 + 信箱实时通知（WebSocket 或 SSE，取决于后端） |
-| **是否暂存载荷** | 否，纯在线实时转发，要求两端同时在线完成隧道握手 | 是。中转将密文暂存在信箱或对象存储中。接收设备保存到本机历史后，确认接收并释放对应信箱条目。最后一个条目释放或传输到期后清理密文，默认 10 分钟到期。 |
-| **密文数据流向** | 经由 DERP 节点转发加密隧道流量 | 短文本可暂存在信箱中。中转可将符合条件的单块密文（原始载荷不超过 2 MiB）直接写入对象存储。设备通过预签名 URL 传输较大的内容。 |
-| **独立与自部署关系** | 归属 `builtin.tailcat` 传输栈，与混合中转完全解耦 | 独立 HTTP 服务（Go 容器或 Cloudflare Workers），可与 DERP 各自独立自部署或同时自部署 |
+<Tabs items={['桌面端', '手机端（iOS / Android）', '命令行（CLI）']}>
+<Tab value="桌面端">
 
-下文如无特别说明，“混合中转”均指 **Hyper 混合中转服务**（开源仓库：[UniClipboard/relay](https://github.com/UniClipboard/relay)）。
+1. 打开 **设置 → 云服务**，点击 **登录**（或在 **设置 → 同步 → 混合中转** 中开启）。
+2. 登录完成后，官方混合中转会自动启用。
+3. 如需调整单次中转大小上限（官方默认 **25 MiB**，最高 **100 MiB**）或填写自建地址，请前往 **设置 → 同步 → 混合中转**。
 
-## 工作原理
+![桌面端「设置 → 云服务」官方模式配置界面](/images/docs/core-features/hybrid-relay-cloud-settings.png)
 
-如果文本只有一个分块，且密文不超过 64 KiB，支持离线内联的 Cloudflare Worker 可以在接收设备离线时将密文暂存在信箱中。接收设备必须在最近一次通过身份验证的订阅中声明支持内联。每个信箱最多暂存 1 MiB 内联密文。独立部署的 Go 服务端仍要求接收设备保持内联订阅。
+</Tab>
+<Tab value="手机端（iOS / Android）">
 
-无法内联时，支持此功能的发送设备可以让 Worker 将同一份密文直接写入对象存储。写入成功后，发送设备无需再次上传或单独提交分块。接收设备可以在密文到期前领取。
+1. 打开 **设置** 顶部的 **云服务**，点按 **登录账号**。
+2. 登录完成后即可启用官方混合中转。
+3. 如需手动开关或填写自建地址，请前往 **设置 → 高级网络 → 混合中转**。
 
-下图展示预签名上传流程。较大的内容和需要回退的传输使用此流程。
+</Tab>
+<Tab value="命令行（CLI）">
 
-```mermaid
-flowchart LR
-  S["发送设备"] -->|1. 提交签名信封| R["Hyper Relay 控制面"]
-  R -->|2. 返回短时 SigV4 预签名 PUT URL| S
-  S -->|3. 直传 AES-256-GCM 密文分块| O["对象存储 (R2 / COS / S3 / MinIO)"]
-  S -->|4. commit 校验| R
-  R -->|5. 信箱实时通知| D["接收设备"]
-  D -->|6. 获取预签名 GET URL 并直下解密| O
-  D -->|7. 保存到历史后确认| R
-```
-
-以下规则适用于默认路由。如果[自定义传输策略](./sync)未选择云中转，设备离线时也不能通过中转发送。仅选择云中转时，即使 P2P 已连接，Unic 也只使用中转。选择此通道不会自动启用中转服务。
-
-- **P2P 直连传输正常时**，本次传输的混合中转请求数为 0。
-- **离线 0 等待回退**：目标设备暂无活跃 P2P 连接，且内容大小不超过单次中转上限（官方默认 **25 MiB**）时，立即走 HTTPS 加密上传，同时后台异步唤醒 P2P 重连。
-- **离线设备共用上传**。多台支持此功能的设备离线且使用同一个中转时，同一份待发送内容可以只上传一次。官方中转按这份密文字节扣一次发送账号的月度额度。每台设备上线后各自下载，旧版客户端继续单独中转。
-- 接收端启动或重新连上中转时，只自动补拉已上传完整且未过期的最新一条。较早的积压可在到期前通过移动端首页下拉刷新领取。默认从创建传输起保留 10 分钟。
-- **文件传输**也受跨网文件上限约束。使用局域网直传时，文件数据只在局域网传输。
-- **原格式剪贴板图片**：目标离线时，JPEG、TIFF、WebP、GIF、HEIC 和 HEIF 可以在单次中转大小上限内通过中转发送。TIFF 可先做无损压缩。接收设备必须支持对应的原图能力；WebP、GIF、HEIC 和 HEIF 还需要 `original_images_v2` 能力。目标在线时，这些图片使用普通直连，不走下文的 P2P 到中转分块续传。
-- **官方中转路由与 Direct-to-S3**。Unic Cloud 在有可用节点时推荐区域中转。支持多节点的客户端向接收设备选定的可信信箱投递。全球入口（`https://relay.uniclipboard.app`）服务旧版客户端，并在 Cloud 目录允许时提供回退。进行中的传输继续使用原信箱。使用预签名上传时，中转签发短时效 URL，供客户端直接通过对象存储收发加密分片。官方中转在中国大陆可使用腾讯云 COS，在其他地区可使用 Cloudflare R2。自部署中转支持 S3 兼容存储。
-- **双向分块接力续传（Relay ↔ P2P）**：
-  - **中转 → P2P**：发送策略允许 P2P 且剩余分块足够时，设备会通过 P2P 试传一个分块。只有接收端确认该分块且预计能更快传完时，才会主动切回 P2P。仅云端模式不会发送 P2P 探测分块。
-  - **P2P → 中转**采用自适应加密分块。多分块载荷不超过 2 MiB 时，分块大小为 256 KiB。超过 2 MiB 时，分块大小为 1 MiB。P2P 失败、3 秒没有接收进度或 30 秒没有新通过校验的分块，都可以触发中转。对于仍有进度的大文件，如果连续两次测量都表明中转预计能缩短至少 25% 的剩余时间，也可以启动中转。中转补传缺失分块。接收端合并两条路径的分块，只保存一条历史记录。中转失败时，P2P 可以继续。中转按完整密文大小计算额度。
-- **零知识端到端加密**：直接复用既有设备配对的 Ed25519 身份密钥（映射为 X25519）与随机 AES-256-GCM 内容密钥（CEK）。已配对的设备可继续使用原有配对关系。移除设备或暂停同步时，本机中止正在发送的中转。信箱撤回由中转服务另行处理，其他设备仍可领取各自的条目。
-
-## 客户端配置与 Unic Cloud 登录
-
-官方托管中转服务（`https://relay.uniclipboard.app` 或经授权的 Cloud HTTPS 中转源）需要登录 **Unic Cloud**（`https://cloud.uniclipboard.app`）账号，以防止滥用。登录 Cloud 账号后，客户端会在仅本机属主可读的 `cloud-session.json`（权限 `0600`）中自动签发并静默轮换短中效、带作用域的**托管设备凭证**（`uc_dc_...`）并开启官方混合中转；在登录或配置自建中转前，混合中转默认关闭。本地历史、设备配对和 P2P 直连同步免登录。需要官方中转提供离线投递时，可选择登录。自建中转使用其自身的接入配置。
-
-### 一键登录 Unic Cloud（推荐）
-
-在官方模式（**服务地址** / `sync.relay.url` 留空）下，桌面端与移动端会**完全隐藏接入密钥控件**，无需手工复制、清除或重新获取密钥：
-
-- **桌面端**：打开「设置 → 云服务」，点击 **「登录」**（或在「设置 → 同步 → 混合中转」直接开启）。也可在「设置 → 同步 → 混合中转」中调整单次大小上限或切换为自建地址。
-- **移动端（iOS / Android）**：打开「设置」顶部的 **「云服务」**，点击 **「登录账号」**；随后可在「设置 → 高级网络 → 混合中转」中开关或配置自建地址。
-
-![桌面端「设置 → 云服务 / 混合中转」官方模式配置界面](/images/docs/core-features/hybrid-relay-cloud-settings.png)
-
-截图中已开启本地审计。默认设置下，桌面端隐藏盾牌图标。
-
-- **命令行（CLI）**：使用 `unic cloud` 管理账号登录、查看状态与退出（`--no-browser` 仅打印登录链接，浏览器仍需能访问运行 `unic` 的主机上的 `127.0.0.1` 回环回调端口，例如通过 SSH 端口转发；若只想登录账号暂不在官方模式下自动开启 `sync.relay.enabled`，可加 `--no-relay`。CLI 按配置文件已保存的 `sync.relay.url` 判断，不受 `unicd` 的 `UNIC_RELAY_URL` 影响，且不会打开全局 `sync.enabled`）：
+使用 `unic cloud` 管理账号登录、查看状态与退出：
 
 ```bash
-# 登录 Unic Cloud 并自动开通官方混合中转（仅已保存 sync.relay.url 为空时）
+# 登录 Unic Cloud 并自动开启官方混合中转（未配置自建地址时）
 unic cloud login
 
-# 查看当前登录的 Cloud 账号状态
+# 查看当前登录状态
 unic cloud status
 
-# 退出 Cloud 账号（先在有界请求内尽力吊销远端，远端失败后仍尝试清理本机 cloud-session.json；
-# --keep-relay 仅跳过 CLI 写 config.toml，unicd 会按自身宿主 UNIC_RELAY_URL / UNIC_RELAY_ACCESS_KEY 判断并仍可关闭官方中转）
+# 退出账号并清理本机凭证
 unic cloud logout
 ```
 
+- **无桌面浏览器**：可加上 `--no-browser` 只打印登录链接。登录浏览器仍需能访问本机的回环回调端口（例如通过 SSH 端口转发）。
+- **仅登录不开启中转**：加上 `--no-relay` 参数。登录不会改动已关闭的全局 `sync.enabled`。
+- **退出时保留配置**：`unic cloud logout --keep-relay` 不会改写 `config.toml` 中的中转开关。
+
+</Tab>
+</Tabs>
+
 <Callout>
-存在活跃会话时，客户端退出登录会先按有界请求上下文尽力向云端请求吊销设备凭证与会话（仅当服务端成功处理吊销请求时才更新 Cloud D1；在 `https://cloud.uniclipboard.app/account/devices` 主动吊销则会直接在服务端更新 D1），随后即使远端吊销失败或离线，仍会尝试删除本机 `cloud-session.json` 并仅在删档成功后清空内存会话快照（本机锁或文件读写/删除本身仍可能失败，不承诺立即清除、固定总耗时或离线必成功）。吊销只会使本次登录会话下的所有托管设备凭证（`uc_dc_...`）失效，同一账号下的其余设备、手工创建的 API Key（`uc_ak_...`）以及自部署配置均不受影响。下游 `UniClipboard/relay` 实例使用可配置的正向校验缓存（`d51e721` 默认 60 秒）。
+退出账号时，客户端会先通知云端撤销本次登录的设备凭证，再删除本机登录文件 `cloud-session.json`；即使当时离线，也会继续清理本机文件。
+
+你也可以随时在 [Unic Cloud 设备管理](https://cloud.uniclipboard.app/account/devices) 页面远程撤销某台设备的访问权限。撤销仅影响当前设备的登录会话，不会影响同一账号下的其他设备、手工 API Key 或自部署配置。
 </Callout>
 
-### 手工 API Key（无头服务器 / 脚本）、配置文件与命令行
+当设备退出账号并失去中转访问资格时（双方客户端均支持该能力），本机会通知已配对设备停止向中转信箱投递。仍在线的 P2P 会话不受影响，可以继续同步。
 
-如果需要在无浏览器交互的无头服务器或自动化脚本中使用官方中转，可前往 `https://cloud.uniclipboard.app/account/api-keys` 创建带 `relay` 权限的 **API Key**（`uc_ak_...`），写入 `sync.relay.access_key` 或服务宿主环境变量 `UNIC_RELAY_ACCESS_KEY`（不支持无 `scopes` 的旧版 `uc_rk_` 密钥，请重新生成）。若部署了自己的 `UniClipboard/relay` 实例，请设置 `sync.relay.url`（在桌面端或移动端填写自建**服务地址**后，界面会显示只写的**接入密钥**设置项）。
+## P2P 直连、DERP 中继与混合中转的区别
 
-编辑 `$UNIC_HOME/config.toml`（保存即重载生效），或使用 `unic config set` / `unic config apply`：
+Unic 的传输路径里，**Tailcat DERP 中继**和**混合中转**是**互不干扰的两种服务**，各自解决不同问题：
+
+| 方式 | 什么时候用 | 是否暂存内容 | 是否需要两端同时在线 | 能否自部署 |
+|---|---|---|---|---|
+| **局域网直传 / P2P 直连** | 两台设备同时在线且网络互通（默认首选） | 否，端到端直接传输 | 是 | 无需部署 |
+| **Tailcat DERP 中继** | 双方在线，但无法打洞直连时实时转发加密网络包 | 否，只做实时转发 | 是 | 属于 Tailcat 传输层，可独立部署 |
+| **混合中转（Hyper Relay）** | 对方离线、P2P 连不上，或在线大文件传输卡住/持续很慢 | 是，加密暂存（默认 10 分钟后销毁） | **否**，发完即可关闭，对方上线后领取 | 可通过 [UniClipboard/relay](https://github.com/UniClipboard/relay) [独立自部署](./self-hosting-relay) |
+
+## 工作原理
+
+发送内容走混合中转时，所有数据先在发送端加密，再暂存到中转服务。接收端上线后下载解密，保存到本机历史即通知中转清理。
+
+```mermaid
+flowchart LR
+  S["发送设备（本机加密）"] -->|1. 上传密文| R["混合中转控制面"]
+  R -->|2. 暂存密文（默认 10 分钟）| O["加密暂存存储"]
+  R -->|3. 上线通知| D["接收设备（本机解密）"]
+  D -->|4. 下载密文| O
+  D -->|5. 写入历史后确认清理| R
+```
+
+日常使用中，以下规则会自动生效：
+
+- **在线优先直连**：局域网直传或 P2P 直连正常时，不会向混合中转发出任何请求，也不消耗月度额度。
+- **零知识端到端加密**：复用已有配对密钥与随机 AES-256-GCM 密钥，中转服务器无法读取正文、文件名、类型或来源应用。
+- **自动销毁与释放**：接收端把内容保存到本机历史后，会立即确认并释放自己的信箱条目；所有设备领取完毕或到期（默认 10 分钟）后，密文自动清理。
+- **短文本秒存信箱**：不超过 64 KiB 的单条短文本密文，支持离线内联的服务端可直接暂存在信箱中；较大内容通过加密对象存储中转。
+- **多台离线设备共用一次上传**：多台支持此功能的离线设备使用同一中转时，同一份内容只需上传一次，官方中转只扣一次月度额度。
+- **上线自动补拉**：接收端启动或重新连上中转时，会自动补拉最新一条完整且未过期的记录。更早的未过期记录可在手机端首页下拉刷新领取。
+- **大文件智能接力（P2P ↔ 中转）**：在线传输大内容时，若 P2P 断开、3 秒无进展或明显慢于中转，混合中转会自动补传缺失分块，接收端合并为一条历史；若 P2P 恢复且更快，也会自动切回。
+- **文件与原图限制**：文件批次同时受[跨网文件同步上限](./sync)限制。JPEG、TIFF、WebP、GIF、HEIC、HEIF 原图在对方离线且未超限时也可走中转（需接收端支持对应原图格式；对方在线时仍走直连）。
+- **官方就近路由**：官方模式下，[Unic Cloud](https://cloud.uniclipboard.app) 会自动分配就近区域节点（如中国大陆腾讯云 COS 或海外 Cloudflare R2），并只信任官方目录中的 HTTPS 节点。
+
+<Callout type="info">
+如果你在[自定义传输策略](./sync#进阶自定义传输策略开发者选项)中关闭了云中转，设备离线时不会使用中转；如果只勾选了云中转，在线时也会强制走中转。
+</Callout>
+
+## 进阶：无头服务器 API Key 与配置文件
+
+在没有浏览器的 Linux 服务器或自动化脚本中，可以使用手工创建的 API Key 接入官方中转，或直接配置自建中转地址。
+
+### 使用 API Key（无浏览器环境）
+
+1. 前往 [Unic Cloud API Keys](https://cloud.uniclipboard.app/account/api-keys) 创建一个带 `relay` 权限的 **API Key**（前缀为 `uc_ak_`，不支持旧版无权限前缀 `uc_rk_` 的密钥）。
+2. 将密钥写入 `config.toml` 的 `sync.relay.access_key`，或通过服务宿主环境变量 `UNIC_RELAY_ACCESS_KEY` 传入。
+
+### 通过配置文件或命令行设置
+
+编辑 `$UNIC_HOME/config.toml`（保存即生效），或运行 `unic config set`：
 
 ```toml
 [sync.relay]
 enabled = true
-url = ""                           # 留空为官方模式（也可填写自建 https://... 或使用 $UNIC_RELAY_URL）
-access_key = ""                    # 可选：手工 Cloud API Key（uc_ak_...）或自部署 X-Unic-Relay-Key
-max_bytes = "25MiB"                 # 单次中转上限，最高 100 MiB
+url = ""                 # 留空使用官方中转；自部署请填写公网 HTTPS 地址
+access_key = ""          # 可选：Cloud API Key（uc_ak_...）或自部署接入密钥
+max_bytes = "25MiB"      # 单次中转上限，最高 100 MiB
 ```
 
 ```bash
@@ -115,278 +131,26 @@ unic config set sync.relay.url '"https://relay.example.com"'
 unic config set sync.relay.max_bytes '"100MiB"'
 ```
 
-也可以通过服务宿主环境变量 `UNIC_RELAY_URL`、`UNIC_RELAY_ACCESS_KEY` 以及仅用于 `unic cloud` 的 `UNIC_CLOUD_URL` 提供默认值（`--cloud-url` 可覆盖 `UNIC_CLOUD_URL`；`config.toml` **没有** `cloud_url` 配置项，且宿主 `UNIC_RELAY_ACCESS_KEY` 作为独立后备不因切换配置地址而失效）。`unic config set` 与 `unic config apply` 均经带修订号的 `PUT /v1/config` 服务接口保存：`unic config set` 与桌面端从脱敏快照构造请求（不含旧 `access_key`），换址时会自动清除先前保存的 `sync.relay.access_key`；而 `unic config apply <file>` 若省略 `access_key` 会在换址时清除旧密钥，**若文件内仍带有旧 `access_key = "..."` 行则会将其作为显式输入保存**。只有**直接编辑磁盘 `config.toml` 文件**才走 `Reload()` 原文解析——手工编辑换址时请在同次保存中清空（`access_key = ""` 或删去该行）或替换 `access_key`。官方托管设备凭证（`uc_dc_...`）仅保存在 `cloud-session.json` 并严格绑定到其授权源地址，绝不写入 `config.toml`。见[环境变量](../reference/environment)。
+修改地址时的注意事项：
+
+- 在桌面端、手机端或使用 `unic config set` 更换中转地址时，旧的 `access_key` 会自动清空，避免把旧密钥发往新服务器。
+- 如果直接手工编辑磁盘上的 `config.toml` 来更换地址，请记得在同一编辑中清空或替换旧的 `access_key`。
+- 一键登录获取的托管凭证仅保存在仅本人可读的 `cloud-session.json` 中，绝不会写入 `config.toml`。
+- 也可用 `UNIC_RELAY_URL`、`UNIC_RELAY_ACCESS_KEY` 等环境变量提供默认值，见[环境变量](../reference/environment)。
+
+## 想要自部署中转服务？
+
+如果你希望把中转控制面和临时存储完全部署在自己的 Cloudflare 账号、VPS 或 NAS 上，请查看完整的部署指南：
+
+- 👉 **[自部署混合中转服务](./self-hosting-relay)**（支持 Cloudflare Workers + Durable Objects 与 Docker Compose，兼容 R2 / 腾讯云 COS / AWS S3 / 阿里云 OSS / MinIO）
 
 <Callout type="warn">
-当 Unic Cloud 提供多节点信任目录时，官方中转只接受已配对设备公布的信箱，且信箱的 HTTPS 源必须在当前目录中。旧版 Cloud 未提供目录时，客户端继续使用单源校验。已取得的目录到期且无法刷新时，客户端暂停启动新的中转传输。显式配置的自部署 `sync.relay.url` 或 `UNIC_RELAY_URL` 支持规范的 HTTPS 或 HTTP 地址，也可使用私网地址。使用同一自部署实例的设备必须填写相同的中转地址，并至少建立一次 P2P 连接以交换投递路由。公网部署请使用 HTTPS。
+接入同一个自部署实例的所有设备必须填写相同的中转地址，并先通过 P2P 连接至少一次以交换投递路由。公网部署请务必使用 HTTPS。
 </Callout>
-
-## 信箱通知协议与版本兼容性
-
-两种自部署后端的实时通知协议不同：
-
-- **Docker Compose / Go 容器**：本文所述的 [独立 Go 服务](https://github.com/UniClipboard/relay/blob/94d6c5f3a0fda37d1cbfa69f0ca4c0fc436a45f8/internal/hyper/server.go#L1129-L1134) 使用 SSE。反向代理转发 WebSocket 升级头，并不能把 SSE 上游变成 WebSocket。仅使用 WebSocket 的客户端（包括下表所列的 WebSocket 版本）无法从该容器接收实时信箱通知。
-- **Cloudflare Workers + Durable Objects**：[Worker 实现](https://github.com/UniClipboard/relay/blob/94d6c5f3a0fda37d1cbfa69f0ca4c0fc436a45f8/deploy/cloudflare/src/index.ts#L445-L449) 仅支持 WebSocket；旧客户端的 SSE 订阅会收到 `426 Upgrade Required`。客户端仍填写 `https://relay.example.com`，WebSocket 客户端会通过 `wss://` 订阅。若在支持 WebSocket 的上游前再加反向代理，请保留 [Nginx 的 WebSocket 升级头](https://nginx.org/en/docs/http/websocket.html)，或使用自动处理升级的 [Caddy reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)。
-
-选择后端时，请核对已安装客户端使用的信箱通知协议，不要只看发布渠道。下表是按发布标签源码核对的示例，不代表各协议最早受支持的版本。`/healthz` 报告服务健康状态，也可声明是否支持共用上传。要验证实时通知，请用匹配的客户端通过公网地址完成一次中转接收。启动时的 HTTP 信箱查询是独立请求，P2P 直连不受通知协议变更影响。
-
-| 平台 | 使用 SSE 的旧版客户端 | 使用 WebSocket 的客户端 |
-| --- | --- | --- |
-| 桌面端 | [2.1.0 build 9](https://github.com/UniClipboard/UniClipboard/blob/desktop/v2.1.0-build.9/internal/relayclient/client.go#L1486) | [2.4.0 build 6](https://github.com/UniClipboard/UniClipboard/blob/desktop/v2.4.0-build.6/internal/relayclient/client.go#L1694-L1759) |
-| Android | [3.0.1 build 215](https://github.com/UniClipboard/UniClipboard/blob/android/v3.0.1-build.215/internal/relayclient/client.go#L1430) | [3.5.0 build 238](https://github.com/UniClipboard/UniClipboard/blob/android/v3.5.0-build.238/internal/relayclient/client.go#L1694-L1759) |
-| iOS | [3.0.0 build 217](https://github.com/UniClipboard/UniClipboard/blob/ios/v3.0.0-build.217/internal/relayclient/client.go#L1486) | [3.5.0 build 238](https://github.com/UniClipboard/UniClipboard/blob/ios/v3.5.0-build.238/internal/relayclient/client.go#L1694-L1759) |
-
-## 自部署准备：配置对象存储
-
-Hyper Relay 兼容任何支持标准 AWS SigV4 的 S3 对象存储。请先准备一个**私有存储桶**，并获取具备该桶读写与删除权限的 Access Key / Secret Key：
-
-| 对象存储 | `S3_ENDPOINT` | `S3_REGION` | `S3_FORCE_PATH_STYLE` |
-|---|---|---|---|
-| **Cloudflare R2** | `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` | `auto` | `true` |
-| **腾讯云 COS** | `https://cos.<region>.myqcloud.com` | 如 `ap-guangzhou` | `false`（桶名为 `<name>-<appid>`） |
-| **AWS S3** | `https://s3.<region>.amazonaws.com` | 如 `us-east-1` | `false` |
-| **阿里云 OSS** | `https://oss-<region>.aliyuncs.com` | 如 `oss-cn-hangzhou` | `false` |
-| **本地 MinIO** | `http://minio:9000`（配合 `S3_PUBLIC_ENDPOINT`） | `us-east-1` | `true` |
-
-<Callout type="warn">
-**配置存储桶 1 天兜底生命周期规则。** 在对象存储控制台中，对前缀 `mailboxes/` 添加「创建 1 天后自动删除对象」规则。最后一个信箱条目释放或传输到期后，中转会安排清理。存储桶生命周期规则也会清除上传中断遗留的密文分块。
-</Callout>
-
-## 自部署方案一：Docker Compose（VPS / 轻量应用服务器 / NAS）
-
-适合已有公网 VPS、腾讯云轻量应用服务器 / CVM、Kubernetes 或带公网反代的 NAS。容器镜像为轻量 distroless Go 服务（`ghcr.io/uniclipboard/hyper-relay:latest`），内存占用极低，适合维持长连接，且主机成本固定。
-
-### 1. 准备配置文件
-
-```bash
-git clone https://github.com/UniClipboard/relay.git
-cd relay
-cp .env.example .env
-```
-
-编辑 `.env`，填入你的公网域名、对象存储凭据和访问控制密钥（以腾讯云 COS 为例，若用 R2/S3/OSS 请按上表替换）：
-
-```dotenv
-# 必填：对外访问的 HTTPS 源地址（必须与客户端配置一致，不含尾斜杠）
-HYPER_ORIGIN=https://relay.example.com
-
-# 防白嫖：二选一或同时启用（详见下文）
-RELAY_ACCESS_KEY=your-strong-random-key
-RELAY_ALLOWED_PUBKEYS=
-
-# 对象存储配置（示例为腾讯云 COS）
-S3_ENDPOINT=https://cos.ap-guangzhou.myqcloud.com
-S3_REGION=ap-guangzhou
-S3_BUCKET=uniclipboard-relay-1250000000
-S3_ACCESS_KEY_ID=your-access-key-id
-S3_SECRET_ACCESS_KEY=your-secret-access-key
-S3_FORCE_PATH_STYLE=false
-S3_KEY_PREFIX=mailboxes
-S3_PRESIGN_TTL=5m
-
-# 可选配额调整（默认 25 MiB / 10 分钟 TTL / 单信箱最多 32 笔活跃传输）
-HYPER_MAX_TRANSFER_BYTES=26214400
-HYPER_DEFAULT_TTL=10m
-HYPER_MAX_TTL=30m
-```
-
-如果不想使用外部云对象存储，可在同机启用内置 MinIO profile（需为 MinIO 单独配置公网 HTTPS 入口并填入 `S3_PUBLIC_ENDPOINT`）：
-
-```bash
-docker compose --profile minio up -d
-```
-
-### 2. 启动并验证健康检查
-
-```bash
-docker compose up -d
-curl --fail http://127.0.0.1:8080/healthz
-# 预期返回：{"service":"hyper-relay","status":"ok","storage":"s3-direct"}
-```
-
-### 3. 配置 SSE 反向代理
-
-将公网 HTTPS 流量反代至 `127.0.0.1:8080`。Go 容器的 `/v1/relay/mailboxes/{mailbox_id}/events` 返回 SSE 流。以下 **Nginx** 配置关闭该路径的缓冲和缓存，并延长读取超时：
-
-```nginx
-server {
-    listen 443 ssl http2;
-    server_name relay.example.com;
-
-    # TLS 证书配置略
-
-    location ~ ^/v1/relay/mailboxes/[^/]+/events$ {
-        proxy_pass http://127.0.0.1:8080;
-        proxy_http_version 1.1;
-        proxy_set_header Connection "";
-        proxy_buffering off;
-        proxy_cache off;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 1h;
-    }
-
-    location / {
-        proxy_pass http://127.0.0.1:8080;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        client_max_body_size 2m;
-    }
-}
-```
-
-**Caddy** 可用 `flush_interval -1` 立即转发 SSE 响应：
-
-```text
-relay.example.com {
-    reverse_proxy 127.0.0.1:8080 {
-        flush_interval -1
-    }
-}
-```
-
-## 自部署方案二：Cloudflare Workers + Durable Objects 一键部署
-
-适合个人或小团队零运维部署。控制面运行在 Cloudflare Workers 与 SQLite Durable Objects 上（按 `mailbox_id` 分片，通过 `alarm()` 自动清理过期记录），对象存储可直连 **Cloudflare R2**，也可跨云直连 **腾讯云 COS / AWS S3 / 阿里云 OSS**。
-
-### 一键部署
-
-点击 [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/UniClipboard/relay/tree/main/deploy/cloudflare) 按引导授权仓库并创建 Worker。
-
-### 手动 Wrangler CLI 部署
-
-```bash
-git clone https://github.com/UniClipboard/relay.git
-cd relay/deploy/cloudflare
-npm ci
-```
-
-1. **配置非敏感变量**：编辑 `wrangler.jsonc` 中的 `vars`（或在 Cloudflare Dashboard → Worker → Settings → Variables 中配置）。以 Cloudflare R2 为例：
-
-```jsonc
-"vars": {
-  "RELAY_ORIGIN": "https://relay.example.com",
-  "S3_ENDPOINT": "https://<ACCOUNT_ID>.r2.cloudflarestorage.com",
-  "S3_REGION": "auto",
-  "S3_BUCKET": "uniclipboard-hyper-chunks",
-  "S3_FORCE_PATH_STYLE": "true",
-  "S3_KEY_PREFIX": "mailboxes",
-  "S3_PRESIGN_TTL_SEC": "300"
-}
-```
-
-2. **创建 R2 桶并配置 1 天生命周期兜底**（若使用 R2）：
-
-```bash
-npx wrangler r2 bucket create uniclipboard-hyper-chunks
-npx wrangler r2 bucket lifecycle add uniclipboard-hyper-chunks expire-orphaned-chunks \
-  --prefix mailboxes/ --expire-days 1
-```
-
-3. **通过 Secrets 注入敏感凭据**（切勿将密钥写入 `wrangler.jsonc` 或 Git）：
-
-```bash
-# 在 Cloudflare Dashboard → R2 → Manage R2 API Tokens 创建仅限该桶读写的 Token
-npx wrangler secret put S3_ACCESS_KEY_ID
-npx wrangler secret put S3_SECRET_ACCESS_KEY
-
-# 强烈建议：为个人自部署配置接入密钥防白嫖
-npx wrangler secret put RELAY_ACCESS_KEY
-```
-
-4. **绑定自定义域名并部署**：在 `wrangler.jsonc` 中添加 `routes`（`custom_domain: true`）或在 Dashboard 中绑定自有域名，然后执行：
-
-```bash
-npx wrangler deploy
-curl --fail https://relay.example.com/healthz
-```
-
-<Callout type="warn">
-不要将默认的 `*.workers.dev` 子域长期用于日常同步：该域名在部分地区访问不稳定，且无法挂载 Cloudflare Zone 级 WAF 与限流规则。同时请务必配置 `RELAY_ACCESS_KEY` 或 `RELAY_ALLOWED_PUBKEYS`，避免他人创建陌生信箱消耗你的 Durable Objects 与 R2 额度。
-</Callout>
-
-<Callout>
-本项目目前不提供腾讯云 Serverless 一键模板。腾讯云用户推荐在**轻量应用服务器 / CVM 上运行 Docker Compose + 腾讯云 COS**，或使用 **Cloudflare Workers + 腾讯云 COS** 组合。请根据客户端的通知协议选择后端。
-</Callout>
-
-## 防白嫖与公网安全加固
-
-自部署实例暴露在公网时，支持两类**零知识兼容**的实例准入控制，可单独启用或同时叠加：
-
-### 1. 共享实例接入密钥（`RELAY_ACCESS_KEY`）
-
-- **服务端**：在 `.env`（Docker）或 `wrangler secret put RELAY_ACCESS_KEY`（Cloudflare）设置高熵随机密钥（例如 `openssl rand -base64 32`）。
-- **验证方式**：服务端对所有控制面请求（含 Owner Auth 与发送方 `Bearer` 请求）使用常量时间校验 HTTP Header `X-Unic-Relay-Key`，未携带或错误直接返回 `401`。
-- **客户端**：在桌面端/移动端填入自建**服务地址**后在只写的**接入密钥**处输入，或在 `config.toml` 设置 `sync.relay.access_key`，或通过服务宿主环境变量 `UNIC_RELAY_ACCESS_KEY` 传入。（官方 Cloud 用户直接登录账号，无需填写密钥。）
-- **秘密保护**：客户端向预签名对象存储 URL 直传/直下时会自动**剥离** `X-Unic-Relay-Key` 与所有 `X-Unic-*` 请求头，绝不向对象存储或日志泄露密钥。
-
-### 2. 设备公钥白名单（`RELAY_ALLOWED_PUBKEYS`）
-
-- **服务端**：设置逗号分隔的设备 Ed25519 公钥（无填充 base64url 编码），仅允许白名单内的设备执行 Owner Auth（登记/吊销投递令牌、订阅信箱事件、拉取分块与确认消费）。
-- 即使陌生人猜到你的中转域名，也无法在你的实例上注册信箱或触发对象存储写入。
-- **推荐组合**：个人自用时可先开启 `RELAY_ACCESS_KEY` 快速拦截全部未授权请求；对安全性要求更高时再叠加 `RELAY_ALLOWED_PUBKEYS` 锁定具体设备。
-
-### 3. 其它加固建议
-
-- **配额与限流**：合理设置 `HYPER_MAX_TRANSFER_BYTES`、`HYPER_MAX_TRANSFERS` 与反向代理/Cloudflare 速率限制（Rate Limiting），防止突发流量打满对象存储请求数。
-- **监控健康检查**：定期探测 `GET /healthz` 并关注存储桶对象数量；正常情况下对象数量会在几分钟内随消费确认或 TTL 自动归零。
-
-## 自部署服务端环境变量参考
-
-下表汇总了自部署 `UniClipboard/relay`（Docker Go 容器与 Cloudflare Workers）常用的非敏感变量与 Secret。使用 Cloudflare Workers 且存储为 R2 时，还可在 `wrangler.jsonc` 中绑定原生 `r2_buckets`（`binding: "R2_BUCKET"`），以启用 1-RTT 边缘流式直传并减少对象存储控制面往返。
-
-### 1. 基础配置与配额
-
-| 变量名 | 适用后端 | 必填 | 默认值 | 说明 |
-|---|---|---|---|---|
-| `HYPER_ORIGIN` | Docker (Go) | 是 | — | 对外访问的规范 HTTPS 源地址（不含尾斜杠，如 `https://relay.example.com`），需与客户端配置一致 |
-| `RELAY_ORIGIN` | Cloudflare Workers | 是 | — | Worker 对外源地址（不含尾斜杠），用于校验请求来源与信封绑定 |
-| `HYPER_MAX_TRANSFER_BYTES` | 两者 | 否 | `26214400` (25 MiB) | 单次中转允许的最大密文字节数 |
-| `HYPER_DEFAULT_TTL` / `HYPER_DEFAULT_TTL_SEC` | Docker / Worker | 否 | `10m` / `600` | 中转记录与分块的默认保留时长（Docker 用 Go duration，Worker 用秒数） |
-| `HYPER_MAX_TTL` / `HYPER_MAX_TTL_SEC` | Docker / Worker | 否 | `30m` / `1800` | 单次中转允许的最大保留时长 |
-| `HYPER_MAX_SENDERS` | 两者 | 否 | `64` | 单个信箱最多绑定的授权发送端数量 |
-| `HYPER_MAX_TRANSFERS` | 两者 | 否 | `32` | 单个信箱最多同时存在的活跃传输数 |
-
-### 2. 默认对象存储（`global` / S3 兼容）
-
-| 变量名 | 类型 | 必填 | 默认值 | 说明 |
-|---|---|---|---|---|
-| `S3_ENDPOINT` | Var | 是 | — | S3 兼容 API 端点（如 R2 `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`、COS `https://cos.<region>.myqcloud.com`） |
-| `S3_PUBLIC_ENDPOINT` | Var | 否 | 同 `S3_ENDPOINT` | 可选的公网/加速访问端点，仅用于签发给客户端直传/直下的预签名 URL（如本地 MinIO 或 COS 全球加速域名） |
-| `S3_REGION` | Var | 否 | `auto` | 对象存储区域（R2 填 `auto`，COS 填如 `ap-guangzhou`，AWS 填如 `us-east-1`） |
-| `S3_BUCKET` | Var | 是 | — | 私有存储桶名称（腾讯云 COS 需包含 `<name>-<appid>`） |
-| `S3_FORCE_PATH_STYLE` | Var | 否 | `false` | 是否强制 Path-Style 访问（R2 / MinIO 设 `true`，COS / S3 / OSS 设 `false`） |
-| `S3_KEY_PREFIX` | Var | 否 | `mailboxes` | 密文对象键前缀，建议与存储桶 1 天生命周期规则前缀保持一致 |
-| `S3_PRESIGN_TTL` / `S3_PRESIGN_TTL_SEC` | Var | 否 | `5m` / `300` | 预签名 PUT/GET URL 的有效期（Docker 用 duration，Worker 用秒数） |
-| `S3_ACCESS_KEY_ID` | **Secret** | 是 | — | 对象存储读写删 Access Key ID（Cloudflare 请用 `wrangler secret put` 注入） |
-| `S3_SECRET_ACCESS_KEY` | **Secret** | 是 | — | 对象存储读写删 Secret Access Key（Cloudflare 请用 `wrangler secret put` 注入） |
-
-### 3. 可选中国区双存储分流（`cn` Profile，仅 Cloudflare Workers）
-
-当同时配置以下变量时，来自中国大陆（`request.cf.country === "CN"`）的新建传输会自动路由到中国区对象存储（例如腾讯云 COS），其余地区继续走默认 `global` 存储，且跨区设备间可透明互通：
-
-| 变量名 | 类型 | 必填 | 默认值 | 说明 |
-|---|---|---|---|---|
-| `S3_CN_ENDPOINT` | Var | 启用 `cn` 时必填 | — | 中国区 S3/COS 服务端 API 端点（如 `https://cos.ap-guangzhou.myqcloud.com`） |
-| `S3_CN_PUBLIC_ENDPOINT` | Var | 否 | 同 `S3_CN_ENDPOINT` | 可选的客户端预签名公网/加速端点（如 `https://cos.accelerate.myqcloud.com`） |
-| `S3_CN_REGION` | Var | 启用 `cn` 时必填 | — | 中国区存储区域（如 `ap-guangzhou`） |
-| `S3_CN_BUCKET` | Var | 启用 `cn` 时必填 | — | 中国区私有存储桶名称（如 `<bucket>-<appid>`） |
-| `S3_CN_FORCE_PATH_STYLE` | Var | 否 | `false` | 中国区存储是否使用 Path-Style（腾讯云 COS 设为 `false`） |
-| `S3_CN_KEY_PREFIX` | Var | 否 | 同 `S3_KEY_PREFIX` | 中国区对象键前缀（默认 `mailboxes`） |
-| `S3_CN_PRESIGN_TTL_SEC` | Var | 否 | 同 `S3_PRESIGN_TTL_SEC` | 中国区预签名 URL 有效期（秒，默认 `300`） |
-| `S3_CN_ACCESS_KEY_ID` | **Secret** | 启用 `cn` 时必填 | — | 中国区对象存储 Access Key ID |
-| `S3_CN_SECRET_ACCESS_KEY` | **Secret** | 启用 `cn` 时必填 | — | 中国区对象存储 Secret Access Key |
-
-### 4. 实例准入与防白嫖
-
-| 变量名 | 类型 | 必填 | 默认值 | 说明 |
-|---|---|---|---|---|
-| `RELAY_ACCESS_KEY` | **Secret** | 强烈建议 | 空 | 共享实例接入密钥，所有控制面请求需通过 `X-Unic-Relay-Key` 常量时间校验 |
-| `RELAY_ALLOWED_PUBKEYS` | Var / Secret | 可选 | 空 | 逗号分隔的允许设备 Ed25519 公钥白名单（无填充 base64url），仅白名单设备可管理信箱 |
 
 ## 相关页面
 
+- [自部署混合中转](./self-hosting-relay)
 - [剪贴板同步](./sync)
 - [设备与配对](./devices)
 - [隐私与安全](./privacy-and-security)

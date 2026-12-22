@@ -9,36 +9,52 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
 
 <Tabs items={['macOS', 'Windows', 'Linux']}>
   <Tab value="macOS">
-    下载 `.dmg` 镜像（支持 Apple Silicon 与 Intel），打开后将 **Unic** 拖入「应用程序」文件夹即可。请保留完整的应用包。Unic 会自动启动后台辅助程序。
+    下载 `.dmg` 镜像（支持 Apple Silicon 与 Intel），打开后将 **Unic** 拖入「应用程序」文件夹即可。
 
-    如果使用 Homebrew：
+    请保留完整的应用包，Unic 启动时会自动拉起后台辅助程序。
+
+    也可以使用 [Homebrew](https://brew.sh) 安装：
 
     ```sh
     brew install --cask uniclipboard
     ```
   </Tab>
   <Tab value="Windows">
-    提供两种选择（支持 x64 与 ARM64）：
+    提供两种选择（支持 x64 与 ARM64）。不确定选哪个？**直接下载 `.exe` 安装程序**，最省心。
 
-    - **安装程序（`.exe`）**：双击运行安装向导，支持自动更新。
-    - **便携版（`.zip`）**：完整解压后，运行 `unic-desktop.exe`。请在同一目录中保留本次构建的 `unic-helper.exe` 和 `unic-desktop.roles`。便携版不会写入系统安装记录。在**设置 → 关于**中检查更新或开启后台下载，确认重启后原地更新并保留 `data/` 目录。通过 Scoop 安装时，请使用 `scoop update uniclipboard` 更新。
+    - **安装程序（`.exe`，推荐）**：双击运行安装向导，支持自动更新。
+    - **便携版（`.zip`）**：不写入系统安装记录，适合放进 U 盘或独立目录：
+      - 完整解压压缩包后，运行 `unic-desktop.exe`。
+      - 请把同一次构建的 `unic-helper.exe` 和 `unic-desktop.roles` 保留在同一目录中。
+      - 在 **设置 → 关于** 中可检查更新或开启后台下载，确认重启后原地更新并保留 `data/` 目录。
+      - 如果是通过 [Scoop](https://scoop.sh) 安装的，请运行 `scoop update uniclipboard` 更新。
   </Tab>
   <Tab value="Linux">
-    请按发行版安装完整的软件包（支持 x64 和 ARM64）。从应用程序菜单启动 Unic。启动器会自动启动配套的后台辅助程序。
+    按发行版选择对应的安装包（支持 x64 和 ARM64）。安装后从应用程序菜单启动 Unic，启动器会自动拉起配套的后台辅助程序。
 
-    - **Debian / Ubuntu**：在 Ubuntu 24.04 LTS 或更高版本上，使用 `apt` 安装 `.deb`。在 Debian 上，使用提供 GTK 4.14 或更高版本的发行版。
-    - **Fedora / RHEL**：在提供 GTK 4.14 或更高版本及 `gtk4-layer-shell` 的发行版上，使用 `dnf install` 安装 `.rpm`。
-    - **Arch Linux**：下载 pacman 二进制包，或通过 AUR 安装。
-    - **Snap**：在 Ubuntu 20.04 上，如果 [Snap 商店](https://snapcraft.io/uniclipboard) 已为你的架构提供 GTK4 构建，请从商店安装。Snap 自带 GTK 运行时。请通过 Snap 商店更新。
-    - **AppImage**：下载 `.AppImage`，赋予可执行权限，然后在提供 GTK 4.14 或更高版本的系统上运行。更新时，请从发布页下载新版 AppImage。
+    - **Debian / Ubuntu**（Ubuntu 24.04 LTS+ 或提供 GTK 4.14+ 的 Debian）：
 
-    要将现有 v2 配置档案移至 Snap，请先退出 Unic，并停止使用该配置档案的服务。备份完整的源配置档案。标准 Ubuntu 安装的默认原生 v2 配置档案位于 `~/.config/unic`。首次打开 Snap 前，将配置档案内容（含隐藏文件）复制到空的 `~/snap/uniclipboard/common/unic` 目录。确认 Snap 显示历史记录和已配对设备后，再处理备份。如果目标目录已有数据，请保留两份配置档案，并在复制前选择要使用的一份。
+      ```sh
+      sudo apt install ./unic*.deb
+      ```
 
-    AppImage 使用系统音频库播放文件接收提示音。
+    - **Fedora / RHEL**（需要 GTK 4.14+ 及 `gtk4-layer-shell`）：
 
-    要让 Unic 数据随 AppImage 携带，在旁边新建一个目录，名称为 AppImage 的完整文件名加 `.unic`，例如 `Unic.AppImage.unic`。移动或重命名 AppImage 时，同步调整该目录的位置和名称。显式设置的 `UNIC_HOME` 或 `UNIC_PROFILE` 优先。只启用 `.unic` 目录时，Unic 使用主机的默认浏览器和文件关联。
+      ```sh
+      sudo dnf install ./unic*.rpm
+      ```
 
-    要从旧的 `.home` 或 `.config` 目录切换，先退出 Unic 并停止使用该配置档案的服务。默认 v2 配置档案通常位于 `<AppImage>.home` 内的 `.config/unic` 或 `<AppImage>.config` 内的 `unic`。将旧配置档案目录中的所有内容（含隐藏文件）复制到新的 `.unic` 目录，让 `config.toml` 直接位于该目录内。重新启动前，将 AppImage 旁所有旧的 `.home` 和 `.config` 目录重命名为备份。
+    - **Arch Linux**：下载 pacman 二进制包，或通过 [AUR](https://aur.archlinux.org) 安装。
+    - **Snap**：在 Ubuntu 20.04 等旧系统上，如果 [Snap 商店](https://snapcraft.io/uniclipboard) 已为你的架构提供 GTK4 构建，可直接安装并由 Snap 商店更新。
+    - **AppImage**（需要 GTK 4.14+，通过系统音频库播放文件提示音）：
+
+      ```sh
+      chmod +x Unic*.AppImage && ./Unic*.AppImage
+      ```
+
+      更新时重新下载新版 AppImage 即可。
+
+    需要将旧数据迁移到 Snap，或让 AppImage 随身携带数据时，请看下方的 [Linux 进阶：Snap 与 AppImage 数据迁移](#linux-进阶snap-与-appimage-数据迁移)。
   </Tab>
 </Tabs>
 
@@ -46,50 +62,58 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
 如果目标平台尚未出现正式发布的安装包，可以先使用下方的[从源码运行（开发者）](#从源码运行开发者)体验。
 </Callout>
 
-桌面端安装包内自带私有的 `unic` 与 `unicd`，不会覆盖你单独安装的命令行工具。通过 Scoop Extras 安装时，Scoop 会为这两个程序创建同名终端命令。若已单独安装 CLI，终端实际运行哪个版本由命令搜索路径决定。
+桌面端安装包自带私有的 `unic` 与 `unicd`，不会覆盖你单独安装的命令行工具。通过 [Scoop](https://scoop.sh) Extras 安装桌面版时，Scoop 会额外创建同名终端命令；如果已单独安装 CLI，终端实际运行的以命令搜索路径为准。
 
 ## 下载移动端（iOS / Android）
 
 <Tabs items={['iOS', 'Android']}>
   <Tab value="iOS">
-    通过 App Store 或 TestFlight 安装 **Unic**（iOS / iPadOS），内置完整同步引擎、系统分享面板与 Unic 键盘扩展。
+    通过 App Store 或 TestFlight 安装 **Unic**（iOS / iPadOS）。应用内置完整同步引擎、系统分享面板与 Unic 键盘扩展。
 
-    首次使用建议查看[移动端使用指南](../core-features/mobile#ios-使用要点)完成「允许粘贴」与 Unic 键盘配置。
+    首次使用建议查看[移动端使用指南](../core-features/mobile#ios-使用要点)，完成「允许粘贴」与 Unic 键盘配置。
   </Tab>
   <Tab value="Android">
-    Android APK 要求 Android 11（API 30）或更新版本。
+    需要 Android 11（API 30）或更新版本。
 
-    从[官网下载页](https://www.uniclipboard.app/download)或 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载 APK。64 位 ARM 系统选择 `arm64-v8a`，32 位 ARM 系统选择 `armeabi-v7a`。在**设置 → 关于**中检查更新。
+    前往[官网下载页](https://uniclipboard.app/download)或 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载 APK：
 
-    后台自动同步与剪贴板读取方式配置见[移动端使用指南](../core-features/mobile#android-使用要点)。
+    - **绝大多数新款安卓手机**都选择 `arm64-v8a`（64 位）。
+    - 仅非常老旧的 32 位设备需要选择 `armeabi-v7a`。
+
+    安装后可在 **设置 → 关于** 中检查更新。后台自动同步与剪贴板读取配置见[移动端使用指南](../core-features/mobile#android-使用要点)。
   </Tab>
 </Tabs>
 
 ## 安装命令行（CLI）
 
-如果你只需要在终端、服务器或 SSH 环境下使用，可以单独安装 `unic` 与后台服务 `unicd`（压缩包内同时提供 `uniclip` 作为 `unic` 的别名）：
+如果你只需要在终端、服务器或 SSH 环境下使用，可以单独安装 `unic` 与后台服务 `unicd`（发行包内同时提供 `uniclip` 作为别名）：
 
-- **npm**：
+- **npm**（自动匹配当前系统的原生程序）：
 
   ```sh
-  npm install -g @uniclipboard/cli          # stable 通道（latest）
-  npm install -g @uniclipboard/cli@alpha    # alpha 通道
+  npm install -g @uniclipboard/cli          # 稳定版（latest）
+  npm install -g @uniclipboard/cli@alpha    # 尝鲜版（alpha）
   ```
 
-  主包会自动匹配当前系统的原生二进制包。
+- **[Homebrew](https://brew.sh) Tap**：
 
-- **GitHub Releases / Homebrew**：在 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载对应平台的 headless 压缩包，或通过 Homebrew Tap 安装 `uniclipboard` Formula。
+  ```sh
+  brew tap UniClipboard/tap
+  brew install uniclipboard
+  ```
+
+- **压缩包**：前往 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载对应平台的 headless 压缩包。
 
 详见[命令行安装](../cli/installation)与[无头部署](../cli/headless-deployment)。
 
-## 发布通道：stable 与 alpha
+## 版本通道：stable 与 alpha
 
-应用内更新渠道适用于两种 ARM 架构的安卓 APK、直接安装的桌面端，以及自行解压安装的 Windows 便携版。
+直接安装的桌面端、自行解压的 Windows 便携版以及 Android APK，都支持在应用内选择更新通道：
 
-- **stable** 只获取明确晋升到正式渠道的构建。npm 对应 `latest` 标签。
-- **alpha** 获取测试渠道与正式渠道中较新的已晋升构建。安装正式版后，应用内更新渠道保持 `alpha`。npm 的 `alpha` 标签和 GitHub Releases 的预发布标记用于标识测试版。
+- **stable（稳定版，推荐）**：只推送经过完整验证的正式版本，日常使用最稳妥。npm 对应 `latest` 标签。
+- **alpha（尝鲜版）**：可以抢先体验新功能，也会同步获取更新的稳定版。安装稳定版后，应用内更新通道仍保持 `alpha`。npm 使用 `alpha` 标签，GitHub Releases 会标为预发布（Prerelease）。
 
-通道名不出现在版本号中，版本号形如 `2.0.0-build.N`。同一通道内，v2 桌面端会替换已安装的 v1 并保留用户数据；`alpha` 与 `stable` 共用同一安装身份。
+版本号形如 `2.0.0-build.N`，其中不带通道名。同一通道内安装 v2 桌面端会替换已有的 v1 并保留用户数据；`alpha` 与 `stable` 共用同一安装身份。
 
 ## 查看版本
 
@@ -98,11 +122,38 @@ unic --version --json
 unicd --version --json
 ```
 
-无需启动服务即可读取产品版本、构建号和源码提交。`unicd` 还通过 `sync_compat_version` 报告引擎的同步兼容版本。
+无需启动服务即可查看版本号、构建号和源码提交。`unicd` 还会通过 `sync_compat_version` 输出引擎的同步兼容版本。
+
+## Linux 进阶：Snap 与 AppImage 数据迁移
+
+仅当你正在从普通 Linux 安装切换到 Snap，或希望用 AppImage 携带便携数据时，才需要查看本节。
+
+### 将现有 v2 数据移至 Snap
+
+1. 先退出 Unic，并停止使用该数据目录的后台服务。
+2. 完整备份原数据目录。标准 Ubuntu 安装的默认 v2 目录为 `~/.config/unic`。
+3. 首次打开 Snap 版前，将原目录内的全部内容（含隐藏文件）复制到空的 `~/snap/uniclipboard/common/unic`。
+4. 如果目标目录已有数据，请先保留两份备份，决定保留哪一份后再复制。
+5. 打开 Snap 版，确认历史记录和已配对设备都显示正常，再清理备份。
+
+### 让 AppImage 随身携带数据（`.unic` 目录）
+
+在 AppImage 文件旁边新建一个同名文件夹并加上 `.unic` 后缀，例如 `Unic.AppImage.unic`。
+
+- 移动或重命名 AppImage 时，同步移动或重命名 `.unic` 文件夹。
+- 如果显式设置了 [`UNIC_HOME`](../reference/environment) 或 `UNIC_PROFILE`，环境变量优先。
+- 只启用 `.unic` 目录时，Unic 会继续使用系统的默认浏览器和文件关联。
+
+如果之前用的是旧版 `.home` 或 `.config` 便携目录，按以下步骤切换：
+
+1. 退出 Unic 并停止对应后台服务。
+2. 找到旧数据目录，通常位于 `<AppImage>.home/.config/unic` 或 `<AppImage>.config/unic`。
+3. 将其中全部内容（含隐藏文件）复制到新的 `.unic` 目录，确保 `config.toml` 直接位于 `.unic` 目录内。
+4. 重新启动前，将 AppImage 旁的旧 `.home` 和 `.config` 目录重命名作为备份。
 
 ## 从源码运行（开发者）
 
-请安装 [Go](https://go.dev/dl/)、Git 和 Make。要构建 macOS 版，请使用已安装 Xcode 命令行工具的 Mac。构建过程需要 cgo 和 `codesign`。
+请先安装 [Go](https://go.dev/dl/)、Git 和 Make。构建 macOS 版本需要已安装 Xcode 命令行工具，且构建过程依赖 cgo 与 `codesign`。
 
 <Steps>
 <Step>
@@ -120,11 +171,11 @@ cd UniClipboard
 make run-desktop
 ```
 
-该命令在 `dist/` 中生成 `unic`、`unicd`、`unic-desktop` 和 `unic-helper`。Windows 可执行文件使用 `.exe` 后缀。请在同一目录中保留同一次构建的 `unic-desktop`、`unic-helper` 和签名文件 `unic-desktop.roles`。该命令还会启动桌面端，并使用仓库内的 `.cache/desktop-dev` 作为独立数据目录。
+命令会在 `dist/` 目录生成 `unic`、`unicd`、`unic-desktop` 和 `unic-helper`（Windows 带 `.exe` 后缀）。请将同一次构建的 `unic-desktop`、`unic-helper` 和签名文件 `unic-desktop.roles` 放在一起。桌面端会随后启动，并使用仓库内的 `.cache/desktop-dev` 作为独立数据目录。
 </Step>
 </Steps>
 
-仅构建无界面命令行与服务：
+只构建无界面命令行与后台服务：
 
 ```sh
 make build-headless
@@ -133,4 +184,4 @@ make build-headless
 ## 下一步
 
 - [快速上手](./quick-start)
-- 已在用 v1？先看[从 v1 迁移](../migration/v1-to-v2)
+- 正在使用 v1？先看[从 v1 迁移](../migration/v1-to-v2)

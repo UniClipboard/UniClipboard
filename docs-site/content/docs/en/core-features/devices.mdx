@@ -1,115 +1,203 @@
 ---
 title: Devices & Pairing
-description: Add nearby devices or use a pairing code or ticket, verify fingerprints to approve, and pause or remove devices.
+description: Pair devices via nearby discovery, 6-digit codes, or full tickets, verify with the pixel cat and fingerprint, and pause or remove devices.
 ---
 
-unic syncs only between devices that have **mutually approved** each other. Each device generates a local-only identity key on first launch, and its device ID is derived from the public key; pairing codes only help two devices find each other and do not grant trust.
+Unic syncs only between devices that have **mutually approved** each other. Each device generates a unique local-only identity key on first launch; pairing codes only help two devices find each other and never grant trust by themselves.
 
-## Pair on the same local network
+## Choosing a Pairing Method
 
-1. Connect both devices to the same local network. Open **Devices → Add Device** on both and allow local network access. Keep both windows open.
-2. On either device, find the row matching the **four digits** shown on the other device and select Connect. The digits only distinguish devices. You do not need to enter them. If the window expires, tap **Resume** in the nearby card on mobile (or click **Refresh & Continue** on desktop). If two labels match, tap **Refresh** to rotate the temporary label and compare again.
-3. Compare all eight groups of the full fingerprint on both devices. Confirm the connection only if they all match. **Automatic sync** grants the methods both devices approve. If both allow cross-network sync, you can leave the LAN immediately after pairing. The devices can connect later when both are online. To restrict a new pairing to the local network, select **Advanced Settings → LAN Direct only**. Existing permissions stay in effect.
+| Method | Best for | Needs internet? | Highlights |
+|---|---|---|---|
+| **Nearby Discovery (Recommended)** | Two devices on the same Wi-Fi / LAN | No | Spot the peer right in the list and tap to connect |
+| **6-Digit Code / QR Code** | Devices on different networks, or scanning from mobile | Yes (uses pairing code service) | Enter 6 digits or scan QR; single-use, valid for 5 minutes |
+| **Full Ticket (Serverless)** | Isolated LANs or avoiding any rendezvous server | No | Copy a single-use ticket straight to the peer; valid for 5 minutes |
 
-Nearby discovery uses mDNS. Other devices on the network can see a temporary service, network address and pairing window status. The announcement omits your device name. This flow works without internet access or a pairing code service. Nearby discovery requires Android 14 or later on Android. If nearby discovery is unavailable or the list is empty, check local network permissions and whether the network allows devices to communicate, or scan a QR code or use a pairing code or full ticket instead.
-
-## Use a six-digit pairing code
+## Method 1: Pair on the Same Local Network (Recommended)
 
 <Steps>
 <Step>
-### Generate a pairing code on Device A
+### Open "Add Device" on Both Devices
 
-In Desktop, open **Devices** and select **Add Device → Show Pairing Code**. To generate a code from the CLI, run:
+Connect both devices to the same Wi-Fi or LAN. Open **Devices → Add Device** on both and allow [Local Network access](../help/troubleshooting#cannot-establish-lan-direct-connection-on-macos-15-local-network-privacy). Keep both windows open.
+</Step>
 
-```bash
-unic pair          # Interactive wizard (press Enter for a code, or run `unic device add`)
-```
+<Step>
+### Select the Matching 4-Digit Label
 
-This displays a 6-digit pairing code in `NNN-NNN` format alongside a compact terminal QR code (pass `--no-qr` to hide it), valid for up to 5 minutes for a single device. Generating a new code invalidates the previous one.
+On either device, find the entry matching the **4-digit temporary label** shown on the other device and click Connect. The digits only help you pick the right device—you do not type them in.
+
+- If the window expires, tap **Resume** in the nearby card on mobile (or click **Refresh & Continue** on desktop).
+- If two nearby devices happen to share the same 4 digits, click / tap **Refresh** to rotate the temporary label and compare again.
+
+<div className="my-4 flex flex-wrap justify-center gap-6">
+  <img
+    src="/images/docs/getting-started/ios-nearby.png"
+    alt="Add Device on iOS with QR code and pairing code options above and LAN nearby devices and local temporary label below"
+    className="w-[220px] rounded-2xl border shadow-sm"
+  />
+</div>
+</Step>
+
+<Step>
+### Compare the Pixel Cat & 8-Group Fingerprint
+
+Confirm the **pixel cat** and all **8 groups of the full fingerprint** match on both devices, then confirm on both sides.
+
+- The default **Automatic sync** enables every sync method both devices allow. If both allow cross-network sync, you can leave the LAN right away and they will reconnect over the internet later.
+- To limit a new pairing to your local network, select **Advanced Settings → LAN Direct only**. Existing permissions stay untouched.
+</Step>
+</Steps>
+
+Nearby discovery uses LAN mDNS without internet access and omits your real device name (it advertises only a temporary service name, address, and pairing window state). Android requires Android 14 or later. If nearby discovery is unavailable or the list stays empty, check [Local Network permissions](../help/troubleshooting#cannot-establish-lan-direct-connection-on-macos-15-local-network-privacy) and whether your router blocks client-to-client traffic (AP isolation), or scan a QR code or use a 6-digit code or full ticket instead.
+
+## Method 2: Use a 6-Digit Pairing Code or QR Code
+
+Use a 6-digit code when devices are on different networks or when you prefer scanning a QR code on mobile.
+
+<Tabs items={['Desktop / Mobile', 'CLI']}>
+<Tab value="Desktop / Mobile">
+
+<Steps>
+<Step>
+### Generate a Code on Device A
+
+Open **Devices** and choose **Add Device → Show Pairing Code** (on mobile, **Show This Device’s Code**). A 6-digit code (`NNN-NNN`) and QR code appear, valid for up to 5 minutes for one device.
 </Step>
 <Step>
-### Enter the pairing code on Device B
+### Enter the Code or Scan QR on Device B
 
-```bash
-unic pair 123456   # or `unic device add 123456`
-```
-
-Both terminals transition inline to show the full 8-group (4+4) hex **fingerprint**.
+Open **Add Device** and select **Enter Pairing Code** (on mobile, **Enter 6-digit code** or **Scan pairing QR code**).
 </Step>
 <Step>
-### Verify fingerprints and approve on both sides
+### Verify the Pixel Cat & Fingerprint on Both Sides
 
-Confirm all 8 groups match on both devices, then press `y` on each terminal to approve (`r` rejects, `n` or Enter defers). Syncing starts only **after both devices approve**.
+Select the request under **Pending requests** in the desktop sidebar (or the approval sheet on mobile). Confirm the **pixel cat** and all **8 fingerprint groups** match, then click **Confirm & Connect** on both devices to start syncing.
+</Step>
+</Steps>
 
-To review pending requests later, or in non-interactive scripts:
+</Tab>
+<Tab value="CLI">
+
+<Steps>
+<Step>
+### Generate a Code on Device A
 
 ```bash
-unic device approve                                               # Interactive review in a terminal
-unic device list                                                  # List pending requests and fingerprints
-unic device approve <device-id> '<fingerprint-shown-on-other-device>' # Non-interactive scripted approval
+unic pair          # Interactive wizard (press Enter for a code; pass --no-qr to hide QR)
+```
+
+Generating a new code immediately invalidates the previous one.
+</Step>
+<Step>
+### Enter the Code on Device B
+
+```bash
+unic pair 123456   # or unic device add 123456
+```
+
+Both terminals display the full 8-group (4+4) hex fingerprint inline.
+</Step>
+<Step>
+### Verify and Approve on Both Sides
+
+Once all 8 groups match, press `y` on each terminal to approve (`r` rejects, `n` or Enter defers). To review later or approve in scripts:
+
+```bash
+unic device approve                                                   # Interactive terminal review
+unic device list                                                      # Show pending requests and fingerprints
+unic device approve <device-id> '<fingerprint-shown-on-other-device>' # Non-interactive approval
 ```
 </Step>
 </Steps>
 
+</Tab>
+</Tabs>
+
+### Using the Pixel Cat & Fingerprint Check
+
+During pairing, both devices draw a **pixel cat** derived from the cryptographic fingerprint:
+
+- **Spot mismatches instantly**: If the two cats look different, you are not looking at the right device—reject immediately.
+- **Verify all 8 groups**: Once the cats match, compare all 8 groups under **Full fingerprint** (click matching groups to track your progress, or open **Verification QR** to view the full fingerprint as a QR code).
+- **Permissions & waiting**: Keep **Automatic sync** or choose **LAN Direct only** under **Advanced Settings**, then click **Confirm & Connect** and wait for the other device (you can cancel while waiting). Adding [LAN Direct](./sync) permission to an already trusted device requires no second fingerprint check.
+
+![Desktop Devices screen showing the pixel cat visual helper and full fingerprint check](/images/docs/core-features/device-fingerprint-approval.png)
+
 <Callout type="warn">
-Devices joining by code or ticket require manual approval. Rejecting a LAN request or cancelling a submitted choice ends only that request. Existing permissions stay in place. To unpair, remove the device separately.
+Devices joining by code or ticket always require manual approval on both sides. Rejecting a LAN request or canceling while waiting only ends that single request and leaves existing permissions intact. To unpair permanently, use "Remove a Device" below.
 </Callout>
 
-In Desktop, select **Pending requests** in the device sidebar. The pixel cat helps you spot differences. Compare all eight groups under **Full fingerprint** before you accept. Select each matching group to track your progress. **Verification QR** displays a code that contains the full fingerprint. Keep **Automatic sync** or open **Advanced Settings** and select **LAN Direct only** for a new pairing. Select **Confirm & Connect**. A trusted device can request LAN Direct without another fingerprint check. After submitting, wait for the other device to approve. You can cancel while waiting.
+## Method 3: Full Ticket Without a Server
 
-### Full Ticket Without a Server
-
-Pairing codes relay addresses through a rendezvous service. You can also export a full ticket and pass it directly to the other device (also single-use, valid for up to 5 minutes):
+Pairing codes exchange connection addresses through a rendezvous service. To avoid any server completely, export a single-use full ticket instead (also valid for up to 5 minutes):
 
 ```bash
 unic device addr              # Export a unic-pair:… ticket on Device A
 unic device add 'unic-pair:…' # Use it on Device B
 ```
 
-Tickets and pairing codes contain connection addresses and are secrets—do not share them publicly.
+- Tickets and pairing codes contain connection addresses and are secrets—**never share them publicly**.
+- You can set a custom rendezvous service via `rendezvous_url` or `UNIC_RENDEZVOUS_URL`; see [Environment Variables](../reference/environment).
 
-The rendezvous service URL can be set via `rendezvous_url` in config or the `UNIC_RENDEZVOUS_URL` environment variable; see [Environment Variables](../reference/environment).
+## Manage Devices & Pause Sync
 
-## Device List
+You can inspect connection health, pause syncing with one device, or set separate send/receive rules for text, images, and files from Desktop, Mobile, or CLI.
+
+### In Desktop / Mobile
+
+- **Desktop**: Open **Devices** and click a device under **My devices**:
+  - Click **Check Connection** (or **Refresh Status** in the toolbar) to see transport type, latency, and last check time.
+  - Click **Pause all paths** / **Resume all paths** at the top to pause or resume syncing with this device in one click.
+  - Expand a sync path to toggle that path individually, or choose directions (**Both**, **Send only**, **Receive only**, **Off**) separately for **Text**, **Images**, and **Files**.
+  - Select **Sync channel status** at the bottom of the sidebar to check channel health and linked devices.
+- **Mobile**: Open **Devices**, tap a paired device, and toggle **Pause automatic sync** or adjust sync preferences.
+
+![Desktop Devices screen showing paired devices, per-path pause toggle, and per-type sync directions](/images/docs/core-features/devices-list-and-paths.png)
+
+Good to know about names and file limits:
+
+- **Device names**: Your custom label for a peer is saved separately from the name it advertises. To change the name this device advertises to others, edit `device_name` in the [Configuration File](../reference/configuration) (defaults to hostname; applies on the next connection).
+- **File size limits**: The cross-network file limit under **Settings → Sync** applies to automatic sends and cross-network receives. [LAN Direct](./sync) ignores the receiver's cross-network cap, though the receiver must still allow files. For external channels, see `auto_file_max_bytes` in the [Configuration Reference](../reference/configuration#plugins).
+
+### In the CLI
 
 ```bash
-unic device list [--refresh] [--json]
+unic device list [--refresh] [--json]                 # List devices (--refresh checks live links first)
+unic device path pause|resume|remove <path-id> <rev>  # Pause, resume, or remove a single path
+unic device backends                                  # List configured sync backends
 ```
 
-Use `--refresh` to check connections before listing devices. In Desktop, choose **Refresh Status** in the Devices toolbar or **Check Connection** in the details for a supported device. A path shows its transport, latency, and last check time when the backend provides them.
+To target a specific backend when pairing, pass `--backend <instance>` (such as `unic device add … --backend <instance>`); if that backend does not support pairing, the command fails without falling back.
 
-Device states are Pending, Trusted, and Removed. A device can connect over multiple sync backends; each connection is a "path" that can be paused independently:
+## Sync Compatibility Reminders
 
-```bash
-unic device path pause|resume|remove <path-id> <revision>
-unic device backends          # List configured sync backends
-```
+When two paired devices report different sync compatibility versions, Desktop, Android, and iOS display an update reminder in the device list and details so you know which side to update.
 
-To specify a backend instance when pairing, use `unic device add … --backend <instance>` or `unic device addr --backend <instance>`; if the chosen backend does not support pairing, the command fails directly without falling back to the default backend.
-
-The name you assign to a peer device is stored separately from the name it advertises. To change the name this device advertises to others, set `device_name` in config (defaults to hostname; takes effect on next connection).
-
-Select a device under **My devices** to open its details. If the device has multiple sync paths, expand the path you want to change. Set the sync direction for text, images, and files in that path. The file limit under **Settings → Sync** applies to automatic sending and cross-network reception. LAN Direct reception still requires permission to receive files, even though the receiver’s cross-network limit does not apply. For other channels, see `auto_file_max_bytes` in the [configuration reference](../reference/configuration#plugins). Select **Sync channel status** at the bottom of the sidebar to see channel health and linked devices.
-
-## Sync compatibility reminders
-
-Desktop, Android, and iOS show an update reminder in the device list and details when two paired devices report different sync compatibility versions. Follow the reminder to check for updates on this device or on the other device.
-
-On Desktop, an indicator appears on the **Devices** rail icon and the device row; click the update pill in device details to open a popover with the last confirmed time and a quick action to recheck the peer or check for updates on this device.
-
-When an update reminder uses a saved peer version, it shows when the app last confirmed that version. On Android and iOS, if the app has no known version for the other device, the device details show **Sync version unknown**. The reminder does not change device approval or sync settings.
+- **Desktop**: An indicator appears on the **Devices** sidebar icon and device row. Click the update pill in device details to see when the version was last checked, recheck the peer, or check for updates on this device.
+- **Mobile**: If the peer's version is not yet known, device details display **Sync version unknown**.
+- Reminders are purely informational and never alter device approvals or sync switches.
 
 ## Remove a Device
+
+You can revoke a device anytime:
+
+- **Desktop**: Open **Devices** → select the device → click **Remove device** and confirm.
+- **Mobile**: Open **Devices** → tap the device → choose **Remove device** and confirm.
+- **CLI**:
 
 ```bash
 unic device remove <device-id>
 ```
 
-Removing a device immediately revokes all of its paths and terminates existing connections. If a removed device connects again, it appears only as **Pending** and must be verified and approved again.
+Removing a device immediately revokes all of its paths and drops active connections. If it connects again later, it appears as **Pending** and must be verified and approved from scratch.
 
 ## Device Suggestions
 
-When `sync.introductions` is enabled (on by default), trusted devices recommend other devices they trust to you. Suggestions are advisory only—they never establish trust automatically, and names in suggestions are unverified; suggestions expire if not re-recommended within 7 days.
+With `sync.introductions` enabled in the [Configuration File](../reference/configuration) (on by default), trusted devices recommend other devices they trust to you.
+
+- Suggestions are advisory only—they never grant trust automatically, names are unverified, and suggestions expire if not re-recommended within 7 days.
+- Pairing from a suggestion still requires fingerprint verification and approval on both sides.
 
 ```bash
 unic device suggestions
@@ -118,8 +206,6 @@ unic device suggest-ignore <id>
 unic device suggest-restore <id>
 ```
 
-Pairing from a suggestion still requires both sides to verify fingerprints and approve.
-
 ## External Channels
 
-Third-party peers without a unic identity, such as WeChat Input Method, are called "external channels". They are not devices and have no fingerprints; see [External Channels](../plugins/external-channels).
+Third-party peers without a Unic device identity—such as WeChat Input Method or SyncClipboard—are called "external channels". They are not devices and have no fingerprints; see [External Channels](../plugins/external-channels).

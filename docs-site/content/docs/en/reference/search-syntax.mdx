@@ -3,64 +3,71 @@ title: Search Syntax
 description: Keywords, filter prefixes, and matching rules for the desktop history search box.
 ---
 
-Search runs against local history using an index maintained by the service; nothing is uploaded.
+Search runs entirely against your local history using an index maintained by the background service. No clipboard content is uploaded.
 
 ## Keywords
 
-The main window and Quick Panel use the same rules. Separate keywords with spaces. **Every keyword must appear in the same history entry**, in any order.
+The [main window](../core-features/history-and-search) and [Quick Panel](../core-features/quick-panel) share the same search rules. Separate multiple keywords with spaces—**a history entry must contain every keyword**, in any order.
 
 | Input | Matches |
 |---|---|
-| `Hi 你好` | Entries containing both `Hi` and `你好`, including `你好，Hi` and `Hi ... 你好`. |
-| `"Hi 你好"` | The contiguous phrase `Hi 你好`, including the space. |
-| `Hi and 你好` | Entries containing all three terms, including the literal substring `and`. |
+| `Hi 你好` | Entries containing both `Hi` and `你好` (such as `你好，Hi` or `Hi ... 你好`) |
+| `"Hi 你好"` | The contiguous phrase `Hi 你好`, including the space |
+| `Hi and 你好` | Entries containing all three literal terms (`Hi`, `and`, `你好`) |
 
-Use a backslash to escape a space. `Hi\ 你好` matches the same phrase as `"Hi 你好"`.
+Escape a space with a backslash: `Hi\ 你好` behaves the same as `"Hi 你好"`.
 
-- Search matches substrings regardless of case. Even a single Chinese character can match.
-- `%`, `_`, `AND` and `OR` match literally.
-- Text search preserves accents and Unicode forms. Filter suggestions support pinyin.
+- Matching is case-insensitive substring search; even a single Chinese character matches.
+- `%`, `_`, `AND`, and `OR` are treated as literal text.
+- Full-text search matches exact characters and preserves accents/Unicode forms (pinyin search is not supported for item body text), while filter suggestions support pinyin when picking tags, types, or devices.
 
-What is searched:
+What is indexed for each type:
 
 | Type | Searched Content |
 |---|---|
 | Plain text | Full text |
 | HTML-only | Visible text after stripping tags, scripts, and styles |
-| Files | Each file's **filename**; with Smart Preview enabled, up to 16 top-level archive names, 12 XLSX sheet names, and 8 header fields. Full file contents and table data rows are not indexed. |
+| Files | Each file's **filename**; with [Smart Preview](./configuration#plugins) enabled, also up to 16 top-level archive names, 12 XLSX sheet names, and 8 header fields (full file contents and data rows are not indexed) |
 | Images | Pixel content is not searched (no OCR) |
 
 ## Filter Prefixes
 
-Enter a prefix from the table. If there are matches, the search box shows suggestions. Select one to add a filter.
+Type a prefix from the table below to open matching suggestions and turn them into filter chips:
 
-| Prefix | Dimension | Example |
+![History search filter chips](/images/docs/core-features/history-search-filters.png)
+
+| Prefix | Dimension | Common Values |
 |---|---|---|
-| `/` | Type: text, rich text, image, file, folder | `/image` |
-| `#` | Tag | `#Issue` |
-| `@` | Source device (this device, other devices, external channels, migrated) | `@laptop` |
-| `on:` | Time: today, yesterday, last 7 days, last 30 days, this week, this month | `on:today` |
-| `ext:` | File extension (lowercase, without the leading dot) | `ext:pdf` |
+| `/` | Type | `/text`, `/richtext`, `/image`, `/file`, `/folder` |
+| `#` | Tags & Favorites | Custom tags (e.g. `#Issue`), built-in tags (e.g. `#link`, `#code`, `#email`), and `#favorite` |
+| `@` | Source | `@local` (this device), device names (e.g. `@laptop`), `@external` (external channels), `@migration` (migrated) |
+| `on:` | Time range | `on:today`, `on:yesterday`, `on:day_before_yesterday`, `on:last_7d`, `on:last_30d`, `on:this_week`, `on:last_week`, `on:this_month`, `on:last_month` (shortcuts like `on:7d`, `on:30d`, `on:week`, `on:month` also match in suggestions) |
+| `ext:` | File extension (lowercase, no leading dot) | `ext:pdf`, `ext:png`, `ext:zip` |
 
-Rules:
+Filter rules:
 
-- Different dimensions are combined with AND.
-- In both the main window and the Quick Panel, an entry must have **all** selected tags to match.
-- Time ranges use the local calendar, with weeks starting on Monday.
-- Enter `#favorite` in either window to limit results to favorites. Quick Panel also has a Favorites toggle.
-- The main window accepts one type and one source at a time. In Quick Panel, you can choose several types and sources. An entry can match any selected type and any selected source.
+- Different dimensions combine with AND. Selecting multiple tags requires an item to have **all** selected tags.
+- The [main window](../core-features/history-and-search) allows one type and one source at a time; [Quick Panel](../core-features/quick-panel) supports multiple types and sources (OR within each group).
+- Time ranges follow the local calendar with weeks starting on Monday.
+- Highlight a suggestion with arrow keys and press `Enter` or `Tab`, or type an exact filter followed by a space (e.g. `/text Hi 你好`). To search for literal `/text`, wrap it in quotes: `"/text"`.
+- When counts are available, the main window's filter menu previews how many items match after adding or removing a filter.
 
-Use the arrow keys to highlight a suggestion. Press `Enter` or `Tab` to accept it. You can also type an exact filter followed by a space, as in `/text Hi 你好`. To search for the literal text `/text`, enter `"/text"`.
+## Practical Examples
 
-When counts are available, the main window’s filter menu shows how many entries would match after you apply or remove a filter.
+| Query | Matches |
+|---|---|
+| `/image on:today` | All images copied or received today |
+| `/file ext:pdf @laptop` | PDF files received from `laptop` |
+| `#favorite #link` | Favorited web links |
+| `/text on:last_7d "API key"` | Text entries from the last 7 days containing the phrase `API key` |
 
 ## Limits
 
 - Up to 16 keywords; at most 4096 bytes per keyword and 8192 bytes total.
 - Up to 64 values per filter dimension.
 - 2-second timeout per search.
-- If part of the history is not yet indexed, text and extension search report unavailable rather than returning incomplete results; browsing by type, tag, or time still works.
+- If part of the history is not indexed yet, text and extension search report unavailable rather than returning incomplete results; browsing by type, tag, or time still works.
 
 <Callout>
-The CLI does not currently have a full-text search command; `unic history list` supports `--type`, `--tag`, and `--origin` filters. See [CLI Reference](../cli/reference).
+The CLI does not provide full-text search yet; `unic history list` supports `--type`, `--tag`, and `--origin` filters. See [Command Reference](../cli/reference).
 </Callout>

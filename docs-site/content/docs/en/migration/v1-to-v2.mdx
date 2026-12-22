@@ -1,86 +1,112 @@
 ---
 title: Migrating from v1 to v2
-description: Import local history from Unic v1 into v2 using unic migrate or desktop first-install setup.
+description: Import local history from Unic v1 into v2 using desktop first-install setup, mobile settings, or unic migrate.
 ---
 
-Unic v2 is a brand-new implementation. It **cannot sync with v1** and cannot directly use v1 databases, full settings, or device identities. Offline migration imports local history and selected supported preferences into v2, without migrating device identities, trust relationships, or network/sync settings.
+Unic v2 is a brand-new implementation. It **cannot sync with v1** and cannot directly reuse v1 databases or device identities.
+
+Offline migration imports your local history and supported preferences into v2 without modifying or deleting your original v1 data.
 
 ## What Is Migrated
 
 | Content | Migrated |
 |---|---|
 | Text, HTML | Yes |
-| Images | Yes; JPEG/TIFF/WebP are converted to PNG |
-| Files | Yes; copied as v2-managed copies; folders preserve directory structure as ZIP archives |
-| Tags and tag colors | Yes; built-in link/image/folder/code tags are mapped to their v2 equivalents |
+| Images | Yes; JPEG / TIFF / WebP are converted to PNG |
+| Files | Yes; copied as v2-managed copies; folders preserve structure as ZIP archives |
+| Tags and tag colors | Yes; built-in link, image, folder, and code tags map to v2 equivalents |
 | Creation time and ordering | Yes |
-| Selected preferences (unset device name, theme, analytics toggle, favorite retention exclusion, tag sidebar layout, supported shortcuts) | Yes; existing v2 overrides are preserved |
-| Favorites | Persisted favorites (`is_favorited`) migrate as the reserved `favorite` tag; older schemas without that column count `favorited` index rows under `unsupported_tags` and report `partial` |
-| Device identity, trust relationships, network/sync settings, and other settings | No |
+| Selected preferences (device name, theme, analytics toggle, supported shortcuts, etc.) | Yes; existing v2 overrides are kept |
+| Favorites | Favorites saved by newer v1 builds migrate as the reserved `favorite` tag; very old v1 formats cannot be imported automatically and report `partial` |
+| Device identity, trust relationships, and network/sync settings | No; pair your devices again after upgrading |
 
-Migration does not modify v1 data. Missing or corrupted items are counted as partial migration in the report.
+If any items were already missing or corrupted in v1, migration finishes the rest and reports `partial`.
 
 ## Before Migrating
 
-1. **Back up your v1 data** and keep the backup until you have verified the v2 history.
-2. Quit v1 and stop any `unicd` using the target data directory (migration does not stop it for you).
-3. After all devices are upgraded to v2, [pair them again](../core-features/devices).
+1. **Back up your v1 data**: Copy and keep a backup of your v1 data folder until you verify your v2 history (for portable or custom installs, back up that folder instead):
+
+   | Platform | Default v1 Desktop Data Directory |
+   |---|---|
+   | **macOS** | `~/Library/Application Support/app.uniclipboard.desktop` |
+   | **Windows** | `%LOCALAPPDATA%\app.uniclipboard.desktop` |
+   | **Linux** | `~/.local/share/app.uniclipboard.desktop` |
+
+2. **Stop running apps**: Quit v1 and stop any `unicd` using the target data directory (migration does not stop it for you).
+3. **Plan to re-pair**: After all devices are upgraded to v2, [pair them again](../core-features/devices).
 
 ## Using the Desktop App
 
-On a fresh install, launching the v2 desktop app opens the 7-page interactive onboarding guide. After clicking **Get Started** on the final page, if local v1 data is detected, a confirmation dialog asks whether to migrate: choosing **Migrate Data** opens the single-screen migration view (left step rail + right live status covering directory/scope confirmation, credential/passphrase unlock, progress, and report) using the same offline migration flow as the CLI; choosing **Skip and Enter** goes directly to the main view (you can still migrate later in **Settings → Storage & Backup**).
+<Steps>
+<Step>
+### Finish initial onboarding
+
+Launch the newly installed v2 desktop app, step through the 7-page guide, and click **Get started** on the last page.
+</Step>
+<Step>
+### Choose whether to import
+
+If local v1 data is detected, a dialog asks what you want to do:
+
+- Choose **Migrate old data** to open the offline migration screen (using the same import flow as the CLI).
+- Choose **Skip** to enter the main window right away; you can still start migration later under **Settings → Storage & Backup**.
+</Step>
+<Step>
+### Unlock and wait for import
+
+Confirm the source directory, grant credential access (or enter your v1 passphrase if prompted), and review the summary once import completes.
+</Step>
+</Steps>
 
 ![Desktop First-Install Setup wizard prompting to import detected v1 history](/images/docs/migration/desktop-v1-import-wizard.png)
 
 ## Using the Mobile App (iOS & Android)
 
-On first launch, the mobile setup flow automatically checks for legacy mobile databases (`uniclipboard.db`). You can also open **Settings → Storage** later to manually choose a folder containing a legacy mobile or desktop v1 backup. Imports are idempotent and verified, and existing devices still need to be paired again.
+On first launch, the mobile setup flow automatically checks for legacy mobile databases (`uniclipboard.db`).
+
+You can also open **Settings → Storage** later to choose a folder containing a legacy mobile or desktop v1 backup. Imports are resumable and verified, and existing devices still need to be [paired again](../core-features/devices).
 
 ## Using the CLI
 
+By default, the CLI reads from the local v1 desktop directory listed above and writes into [`UNIC_HOME`](../reference/environment) or your standard v2 data directory.
+
 <Steps>
 <Step>
-
-### Dry run (does not write to target, optional)
+### Dry run (optional, does not write to target)
 
 ```bash
 unic migrate --dry-run
 ```
-
 </Step>
 <Step>
-
 ### Import and verify
 
 ```bash
 unic migrate
 ```
 
-In an interactive terminal, you can also run `unic init` directly; when v1 data is detected, it offers a choice to import your v1 history or start fresh. During import, the system requests credential access; if reading credentials fails, the reason is shown and you are prompted for your v1 passphrase (hidden input, up to 3 attempts). Unlock failures or `Ctrl+C` cancellations do not lock the profile, so you can still run `unic init --fresh` anytime.
+In an interactive terminal, you can also run `unic init` directly; if v1 data is found, it prompts you to import or start fresh.
 
+During import, the system requests credential access. If that fails, Unic explains why and prompts for your v1 passphrase (hidden input, up to 3 attempts). Unlock failures or `Ctrl+C` do not lock the directory, so you can still run `unic init --fresh` anytime.
 </Step>
 <Step>
+### Check the summary and start the service
 
-### Check the summary
-
-After verifying the summary and v2 history, start `unicd` (add `--json` for machine-readable progress and reports in scripts).
-
+After checking the summary and v2 history, start `unicd`. Add `--json` for machine-readable progress and reports in scripts.
 </Step>
 </Steps>
-
-The default source is the local v1 desktop data directory (macOS `~/Library/Application Support/app.uniclipboard.desktop`, Windows `%LOCALAPPDATA%\app.uniclipboard.desktop`, Linux `~/.local/share/app.uniclipboard.desktop`); the default target is `UNIC_HOME` or the standard unic data directory.
 
 ### Options
 
 | Option | Description |
 |---|---|
-| `--source DIR` | v1 data directory; required for custom or portable v1 installations |
-| `--target DIR` | v2 data directory |
-| `--service NAME` | Legacy credential service name, defaults to `UniClipboard`; named profiles use `UniClipboard-<profile>` |
+| `--source DIR` | v1 data directory; required for custom or portable v1 installs |
+| `--target DIR` | v2 destination data directory |
+| `--service NAME` | Legacy credential service name, defaults to `UniClipboard` (`UniClipboard-<profile>` for named profiles) |
 | `--dry-run` | Read and verify only without modifying the target |
 | `--json` | Output JSON progress and final report |
 | `--passphrase-stdin` | Read one line of the legacy passphrase from stdin for automation |
-| `--initialize-empty` | Explicitly initialize when no v1 data exists (scripted); can only be used with `--target` and `--json` |
+| `--initialize-empty` | Explicitly initialize when no v1 data exists (scripted); only works with `--target` and `--json` |
 
 <Callout type="error">
 Never pass the passphrase in command-line arguments or environment variables. Use `--passphrase-stdin` for automation.
@@ -88,28 +114,28 @@ Never pass the passphrase in command-line arguments or environment variables. Us
 
 ### When There Is No v1 Data or Skipping Migration
 
-Each CLI data directory must complete initialization before first use; otherwise, regular commands exit with code 6 (`migration_required`).
+Each CLI data directory must be initialized before first use; otherwise regular commands exit with code 6 ([`migration_required`](../help/troubleshooting)):
 
-- Standard setup (completes immediately when no v1 data exists, or prompts interactively when v1 is found): `unic init`
-- Non-interactive/scripted fresh start skipping detected v1 data: `unic init --fresh`
-- Abandon a partially imported pending migration: `unic init --fresh --discard-pending`
-- Scripted no-source check initialization: `unic migrate --initialize-empty --json` (refuses if v1 data or a pending import exists)
+- **Standard setup** (completes immediately if no v1 data exists, or prompts interactively if found): `unic init`
+- **Scripted fresh start skipping v1 data**: `unic init --fresh`
+- **Abandon a partially imported pending state**: `unic init --fresh --discard-pending`
+- **Scripted empty initialization** (refuses if v1 data or a pending import exists): `unic migrate --initialize-empty --json`
 
 ## Results and Retries
 
 | Exit Code | Status |
 |---|---|
-| 0 | `ready` (dry run passed) or `complete` (import and verification finished) |
-| 3 | `partial` (some items missing or failed) |
-| 1 | `failed` or `cancelled` |
+| `0` | `ready` (dry run passed) or `complete` (import and verification finished) |
+| `3` | `partial` (some items missing or failed) |
+| `1` | `failed` or `cancelled` |
 
-- Dry runs, partial completions, failures, and cancellations **do not count as complete**; the data directory remains locked until a full import succeeds.
+- Dry runs, partial completions, failures, and cancellations **do not count as complete**; the data directory stays locked until a full import succeeds.
 - If interrupted, rerun the same command: already imported items are not duplicated, failed items are retried, and new items are added.
-- Each import automatically fills in missing tags and tag colors; items you edited or deleted in v2 are preserved and will not be overwritten or resurrected.
-- Check `tag_repairs_skipped`, `color_failures`, and `colors_missing` in the report and handle them manually in v2 if needed.
+- Each rerun fills in missing tags and tag colors while preserving items you already edited or deleted in v2.
+- Check `tag_repairs_skipped`, `color_failures`, and `colors_missing` in the report and adjust manually in v2 if needed.
 - Migration progress and reports contain only counts and error categories—no payloads, paths, or filenames.
-- When the target is a v2 directory that already has history, migration appends and merges without replacing its identity or configuration.
+- If the target v2 directory already has history, migration appends and merges without replacing its device identity or settings.
 
 <Callout>
-Migration is primarily validated against newer v1 data formats; unknown formats fail explicitly rather than guessing.
+Migration is validated against newer v1 data formats; unknown legacy formats fail explicitly rather than guessing.
 </Callout>

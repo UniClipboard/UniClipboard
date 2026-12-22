@@ -1,0 +1,99 @@
+name: Docs Site Weekly Audit
+
+on:
+  schedule:
+    # Every Monday at 02:17 UTC (10:17 CST)
+    - cron: '17 2 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Preview audit report without creating a GitHub issue'
+        type: boolean
+        required: false
+        default: false
+      skip_llm:
+        description: 'Skip optional LLM readability review and run mechanical checks only'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: docs-site-weekly-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: >-
+      github.repository == 'UniClipboard/UniClipboard' ||
+      (github.event_name == 'workflow_dispatch' && inputs.dry_run == true)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      AUDIT_SCRIPT: .agents/skills/unic-docs-site-audit/scripts/audit_docs_site.py
+      AUDIT_OUT: .build/docs-site-audit
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Run docs-site consistency check (check:docs)
+        id: check_docs
+        run: |
+          mkdir -p "$AUDIT_OUT"
+          (cd docs-site && bun install --frozen-lockfile)
+          set +e
+          (cd docs-site && bun run check:docs) 2>&1 | tee "$AUDIT_OUT/check-docs.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "exit_code=${rc}" >> "$GITHUB_OUTPUT"
+
+      - name: Run weekly readability & quality audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
+          CODEX_API_ENDPOINT: ${{ secrets.CODEX_API_ENDPOINT }}
+          CODEX_MODEL: ${{ vars.CODEX_MODEL }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          SKIP_LLM: ${{ inputs.skip_llm }}
+          CHECK_DOCS_EXIT: ${{ steps.check_docs.outputs.exit_code }}
+        run: |
+          args=(
+            run
+            --out "$AUDIT_OUT"
+            --check-docs-log "$AUDIT_OUT/check-docs.log"
+            --check-docs-exit "${CHECK_DOCS_EXIT:-0}"
+          )
+          if [ "${DRY_RUN}" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          if [ "${SKIP_LLM}" = "true" ]; then
+            args+=(--skip-llm)
+          fi
+          python3 "$AUDIT_SCRIPT" "${args[@]}"
+          if [ -f "$AUDIT_OUT/report.md" ]; then
+            cat "$AUDIT_OUT/report.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload audit artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: docs-site-weekly-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .build/docs-site-audit/mechanical.json
+            .build/docs-site-audit/review.json
+            .build/docs-site-audit/report.md
+            .build/docs-site-audit/issue.json
+            .build/docs-site-audit/check-docs.log
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 30

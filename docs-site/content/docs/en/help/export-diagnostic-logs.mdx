@@ -3,44 +3,92 @@ title: Export diagnostic logs
 description: Save a diagnostic ZIP from a computer or phone when Unic fails to start or the clipboard does not sync.
 ---
 
-The Desktop screenshots were captured on a Mac. The mobile screenshots were captured on iOS and Android simulators with test data.
+<Callout type="info">
+Exported diagnostic ZIP files **never include** clipboard text, passwords, file paths, or device addresses, so you can share them safely when reporting an issue. See [Privacy & Security](../core-features/privacy-and-security) for details.
+</Callout>
 
 ## Desktop cannot start
 
-1. If Unic stays on the preparation screen or shows **Could not start the app**, click **Export diagnostic logs** in the bottom-right corner. This can export retained logs even when the background service is unavailable.
-2. Choose a folder in the save dialog and save the ZIP file. Note the error message and the time of the failed launch.
+<Steps>
+<Step>
+### Click Export diagnostic logs
+
+If Unic stays on the preparation screen or shows **Could not start the app**, click **Export diagnostic logs** in the bottom-right corner. Retained logs can still be exported even when the background service is down.
+</Step>
+<Step>
+### Save the ZIP file
+
+Pick a folder in the save dialog and save the ZIP. Note the error message and the time of the failed launch.
+</Step>
+</Steps>
 
 ![Unic startup error on macOS with Export diagnostic logs in the bottom-right corner](/images/docs/diagnostic-logs/macos-startup-error.png)
 
-If no Unic window opens and you have the Unic CLI installed, export from the data directory used by Desktop:
+If no Unic window opens at all and you have the Unic CLI installed, export directly from the terminal:
 
-- For the default data directory, run `unic dev logs export`.
-- For a named profile, run `unic --profile work dev logs export`. Replace `work` with the Desktop profile name.
-- For a custom data directory, set [`UNIC_HOME`](../reference/environment) to the same directory used by Desktop, then run `unic dev logs export`.
+- Default data directory: run `unic dev logs export`.
+- Separate profile (`--profile`): run `unic --profile work dev logs export` (replace `work` with your profile name).
+- Custom data directory: set [`UNIC_HOME`](../reference/environment) to the directory used by Desktop, then run `unic dev logs export`.
 
-The command prints the path to the ZIP. See [Diagnostics and Logs](../reference/diagnostics).
+The command prints the saved ZIP path. See [Diagnostics and Logs](../reference/diagnostics).
 
 ## Clipboard does not sync on Desktop
 
-1. Open **Settings → Diagnostics & Privacy**.
-2. Under **Diagnostic logs**, click **Debug 15m** in the **Local log level** row. The temporary level returns to the saved level after 15 minutes.
-3. While the countdown is active, repeat the copy or **Send to** action that failed. Note the time and which device should have received the item.
-4. Return to **Diagnostics & Privacy**. Under **Diagnostic files**, click **Export diagnostic logs** and save the ZIP. Repeat on the receiving device if you can collect its logs.
+<Steps>
+<Step>
+### Open Diagnostics & Privacy
+
+Go to **Settings → Diagnostics & Privacy** on Desktop.
+</Step>
+<Step>
+### Enable 15-minute debug logging
+
+Under **Diagnostic logs**, click **Debug 15m** in the **Local log level** row. It returns to your normal log level automatically after 15 minutes.
+</Step>
+<Step>
+### Reproduce the issue
+
+While the countdown is active, repeat the copy or **Send to** action that failed. Note the time and which device should have received the item.
+</Step>
+<Step>
+### Export the diagnostic ZIP
+
+Return to **Settings → Diagnostics & Privacy**, click **Export diagnostic logs** under **Diagnostic files**, and save the ZIP. Collect logs from the receiving device too if you have access to it.
+</Step>
+</Steps>
 
 ![macOS settings showing Debug 15m in the Local log level row and the Export diagnostic logs button under Diagnostic files](/images/docs/diagnostic-logs/macos-settings.png)
 
-The screenshots show local audit enabled. The shield icon is hidden by default. The screenshot predates the **Local audit and performance statistics** switch at the top of **Diagnostics & Privacy**.
+To inspect the exact delivery route of each copy right inside the app, you can also enable [local audit](../core-features/audit-log) on the same settings page.
 
 ## Clipboard does not sync on iPhone or Android
 
-1. Open Unic. In **Settings**, scroll to **Support** and tap **Diagnostic logs**.
-2. Tap **Start detailed recording (10 minutes)**. The recording stays on the device and captures activity from this point forward.
-3. While **Recording** is visible, repeat the action that failed. For example, copy a short test string and check whether it appears on the receiving device.
-4. Return to **Diagnostic logs** and tap **Export diagnostic bundle**.
+<Steps>
+<Step>
+### Open Diagnostic logs
+
+Open Unic on your phone, scroll to **Support** in **Settings**, and tap **Diagnostic logs**.
+</Step>
+<Step>
+### Start 10-minute detailed recording
+
+Tap **Start detailed recording (10 minutes)**. Detailed logs stay on your device and capture events starting from that moment.
+</Step>
+<Step>
+### Reproduce the issue
+
+While **Recording** is shown, repeat the action that failed—for example, copy a short test phrase and check whether it appears on the other device.
+</Step>
+<Step>
+### Export the diagnostic bundle
+
+Return to **Diagnostic logs**, tap **Export diagnostic bundle**, and save the ZIP using the platform steps below.
+</Step>
+</Steps>
 
 ### Save the ZIP on iPhone
 
-Tap **Save to Files** in the share sheet. Choose a location, such as **On My iPhone**. Tap **Save**.
+Tap **Save to Files** in the share sheet, choose a folder such as **On My iPhone**, and tap **Save**.
 
 <div className="my-4 grid gap-4 sm:grid-cols-2">
   <figure className="m-0 max-w-[280px]">
@@ -63,7 +111,7 @@ Tap **Save to Files** in the share sheet. Choose a location, such as **On My iPh
 
 ### Save the ZIP on Android
 
-Choose **Export file**. In the system file picker, choose a folder, such as **Downloads**. Tap **Save**.
+Choose **Export file**, pick a folder such as **Downloads** in the system file picker, and tap **Save**.
 
 <div className="my-4 grid gap-4 sm:grid-cols-2">
   <figure className="m-0 max-w-[280px]">
@@ -84,8 +132,8 @@ Choose **Export file**. In the system file picker, choose a folder, such as **Do
   </figure>
 </div>
 
-To export retained logs directly, open **Diagnostic logs** and tap **Export diagnostic bundle**. If the phone app closes before you can reach Settings, report the app version, OS version, time, and what appeared on screen. If a computer was involved, export its diagnostic logs as well.
+To export existing logs right away, open **Diagnostic logs** and tap **Export diagnostic bundle**. If the phone app closes before you can open Settings, include the app version, OS version, time, and what appeared on screen; if a computer was involved, export its logs too.
 
 ## Attach the ZIP to a report
 
-Attach the ZIP files to the [bug report](https://github.com/UniClipboard/UniClipboard/issues/new/choose). Include the app version and OS on each involved device, the direction of sync, the time with its time zone, and the steps you took. Review the files before posting them publicly.
+Attach the saved ZIP files in a [bug report](https://github.com/UniClipboard/UniClipboard/issues/new/choose). Include the app version and OS on each device, the sync direction, the time with time zone, and your reproduction steps, and double-check your attachments before posting publicly.

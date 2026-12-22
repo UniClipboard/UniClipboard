@@ -7,48 +7,70 @@ description: Environment variables read by unic, unicd, and the desktop app, plu
 
 | Variable | Purpose |
 |---|---|
-| `UNIC_HOME` | Data directory (database, config, logs, plugins). Used to run a second instance or an isolated profile |
+| `UNIC_HOME` | Data directory (database, config, logs, plugins); useful for isolated profiles or a second node |
 | `UNIC_SOCK` | Control socket path; defaults to `$UNIC_HOME/unic.sock` |
-| `UNIC_RENDEZVOUS_URL` | Pairing code service URL; `rendezvous_url` in the config file takes precedence |
-| `UNIC_RELAY_URL` | Explicit hybrid relay origin on `unicd` (`https://`, or `http://` for local/private-network use; public deployments should use HTTPS); `sync.relay.url` in `config.toml` takes precedence over `UNIC_RELAY_URL`, and both override Cloud-advertised origins (which strictly require `https://`). Checked by `unicd`, whereas `unic cloud` checks saved TOML `sync.relay.url`; see [Hybrid Relay & Self-Hosting](../core-features/hybrid-relay) |
-| `UNIC_RELAY_ACCESS_KEY` | Independent fallback credential for a manual scoped Cloud API key (`uc_ak_...` with `relay` scope) or self-hosted `X-Unic-Relay-Key`; `sync.relay.access_key` in `config.toml` takes precedence per origin; `unicd` evaluates its own host env (never Desktop GUI env, and never sends static fallback to non-default Cloud-advertised origins), while `unic cloud logout` checks the CLI process's own `UNIC_RELAY_ACCESS_KEY` separately |
-| `UNIC_CLOUD_URL` | Unic Cloud authorization service origin for `unic cloud` (no `config.toml` key; overridden by `--cloud-url`); defaults to `https://cloud.uniclipboard.app` |
-| `UNIC_PLUGIN_REGISTRY_URL` | Registry URL for the desktop plugin marketplace; set to an empty string to disable network fetches |
+| `UNIC_PROFILE` | Selects a named profile, equivalent to the global `--profile` flag |
+| `UNIC_RENDEZVOUS_URL` | Pairing code service URL; `rendezvous_url` in [`config.toml`](./configuration) takes precedence |
+| `UNIC_RELAY_URL` | Explicit hybrid relay origin read by `unicd` (HTTPS publicly; HTTP allowed on local/private networks) |
+| `UNIC_RELAY_ACCESS_KEY` | Fallback credential for a manual scoped Cloud API key (`uc_ak_...`) or self-hosted relay access key |
+| `UNIC_CLOUD_URL` | Authorization origin for `unic cloud` (overridden by `--cloud-url`); defaults to [cloud.uniclipboard.app](https://cloud.uniclipboard.app) |
+| `UNIC_PLUGIN_REGISTRY_URL` | Registry URL for the desktop [Plugin Marketplace](../plugins/marketplace); set to empty, `off`, or `none` to stay offline with the built-in catalog |
 
-For example, to start a second local node on the same machine:
+### Relay Variable Precedence & Scope
+
+- `sync.relay.url` in [`config.toml`](./configuration#syncrelay) takes precedence over `UNIC_RELAY_URL`, and both override Unic Cloud's default relay address.
+- `UNIC_RELAY_URL` is evaluated by `unicd`, whereas `unic cloud` checks `sync.relay.url` saved in `config.toml`.
+- `sync.relay.access_key` in `config.toml` takes precedence over `UNIC_RELAY_ACCESS_KEY`. `unicd` reads its own process environment (Desktop GUI does not), and `unic cloud logout` checks the CLI process environment separately.
+- See [Hybrid Relay](../core-features/hybrid-relay) and [Self-Hosting Hybrid Relay](../core-features/self-hosting-relay).
+
+### Starting a Second Local Node
+
+<Tabs items={['macOS / Linux', 'Windows (PowerShell)']}>
+<Tab value="macOS / Linux">
 
 ```bash
 UNIC_HOME=/tmp/unicA unicd
 UNIC_HOME=/tmp/unicA unic status
 ```
 
+</Tab>
+<Tab value="Windows (PowerShell)">
+
+```powershell
+$env:UNIC_HOME = "C:\temp\unicA"; unicd
+$env:UNIC_HOME = "C:\temp\unicA"; unic status
+```
+
+</Tab>
+</Tabs>
+
 <Callout type="warn">
-Unix socket paths have a length limit (around 104 bytes on macOS). Keep `UNIC_HOME` short, or set `UNIC_SOCK` to a shorter path.
+Unix socket paths have a length limit (about 104 bytes on macOS). Keep `UNIC_HOME` short, or set `UNIC_SOCK` to a shorter path.
 </Callout>
 
-When `UNIC_HOME` or `UNIC_SOCK` is set, the desktop app runs in custom-profile mode.
+When `UNIC_HOME` or `UNIC_SOCK` is set, Desktop runs in custom-profile mode.
 
 ## Default Data Directory
 
-When `UNIC_HOME` is not set, the location is resolved in this order:
+When `UNIC_HOME` is not set, the data directory is resolved in this order:
 
-1. If a regular file named `portable.dat` exists next to the executable, `data/` in the same directory is used (portable mode).
-2. Otherwise, `unic` inside the system configuration directory is used (`unic-development` for development builds):
+1. If a regular file named `portable.dat` sits next to the executable, `data/` in the same directory is used (portable mode).
+2. On Linux AppImage, if a directory named `<AppImage filename>.unic` (such as `Unic.AppImage.unic`) exists next to the AppImage, it is used as a portable data directory (explicit `UNIC_HOME` or `UNIC_PROFILE` still takes precedence).
+3. Otherwise, `unic` inside the system config directory is used (`unic-development` for development builds):
 
-| OS | Path |
+| OS | Default Path |
 |---|---|
 | macOS | `~/Library/Application Support/unic` |
 | Windows | `%AppData%\unic` |
 | Linux | `$XDG_CONFIG_HOME/unic`, defaulting to `~/.config/unic` |
+| Linux (Snap) | `$SNAP_USER_COMMON/unic`, normally `~/snap/uniclipboard/common/unic` |
 
-The Snap sets `UNIC_HOME` to `$SNAP_USER_COMMON/unic`, normally `~/snap/uniclipboard/common/unic`.
-
-Run `unic config path` to see the exact configuration file path in use.
+Run `unic config path` to print the active [`config.toml`](./configuration) location.
 
 ## Variables Passed to Plugin Processes
 
 External Go plugin processes receive `UNIC_PLUGIN_DIR` on startup, pointing to the plugin's own directory. See [Go Plugin Development](../plugins/develop-go).
 
 <Callout type="warn">
-Do not pass a v1 passphrase via environment variables; use `--passphrase-stdin` when migrating. See [v1 Migration](../migration/v1-to-v2).
+Never pass a v1 passphrase via environment variables. Use `--passphrase-stdin` when migrating; see [Migrate from v1](../migration/v1-to-v2).
 </Callout>

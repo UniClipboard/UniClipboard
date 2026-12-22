@@ -3,40 +3,65 @@ title: Command Reference
 description: All unic subcommands, aliases, flags, JSON output, and exit codes.
 ---
 
-This page is compiled from the command table in the `unic` source. Run `unic help` for brief help, or `unic help --json` for machine-readable command declarations.
+This page is compiled from the command table in the `unic` source. Run `unic help` for concise help, or `unic help --json` for machine-readable command declarations.
 
 ## Conventions
 
-- **Command aliases**: `s` = `send`, `r` = `recv`, `h` = `history`, `-h` / `--help` = `help`. `history list` can be written `history ls`, and `history delete` can be written `history rm`. Legacy command names have been removed with no compatibility aliases.
-- **`uniclip`**: alias for `unic` included in release packages, with identical behavior.
-- **Service requirement**: each command declares one requirement:
+### Global Flags
+
+| Flag | Description |
+|---|---|
+| `-p, --profile NAME` | Use a named profile (also via `UNIC_PROFILE`; must appear before `--`) |
+| `--json` | Output JSON where supported; errors write `{"error": "...", "reason": "..."}` to stderr |
+| `-h, --help` | Show help for any command |
+| `--version` | Print version information (works before initial setup) |
+
+### Aliases and Service Requirements
+
+- **Command aliases**: `s` = `send`, `r` = `recv`, `h` = `history`, `-h` / `--help` = `help`. `history list`, `device list`, `profile list`, and `plugin list` accept `ls`; `history delete` and `device remove` accept `rm`.
+- **`uniclip`**: alias for `unic` shipped in release packages with identical behavior.
+- **`ref`**: history item reference, either an item ID or `@N` (Nth newest, `@1` is latest).
+- Styled terminal output and progress indicators write to stderr; redirected output, `NO_COLOR`, or `TERM=dumb` switches to plain text.
+
+Each command declares one service requirement:
 
 | Requirement | Meaning |
 |---|---|
-| `local` | Never starts a temporary service. Some commands can query an existing service. |
-| `service` | Reuses a running `unicd`, or starts one temporarily |
-| `service+clipboard` | Same as above, and requires the clipboard adapter provided by Desktop |
+| `local` | Never starts a temporary service; some commands query an already running service |
+| `service` | Reuses a running `unicd`, or starts one temporarily and stops it afterward |
+| `service+clipboard` | Same as above, plus requires the Desktop clipboard adapter |
 | `offline` | Requires no running service for the target data directory |
 
-- **`--json`**: commands supporting `--json` output JSON. On error, if `--json` is present on the command line, the error is written to stderr as `{"error": "...", "reason": "..."}`.
-- **`ref`**: a history item reference, either an item ID or `@N` (Nth newest, `@1` is the latest).
-- Styled output and progress in a terminal go to stderr; when output is redirected, or `NO_COLOR` or `TERM=dumb` is set, plain text is used.
+## Shell Completion
 
-## Shell completion
+Each script registers both `unic` and `uniclip`. Help, version, and completion work offline without reading configuration or contacting `unicd`.
 
-Each script registers both `unic` and `uniclip`. For Fish, use the name you type as the completion filename, or link the file under both names. Help, version and completion work offline. Script generation and candidate queries read no user configuration and contact no service. Successful generation writes only the script to stdout.
+The first line in each tab loads completion for the current session; run the remaining lines once to make it persistent.
 
-The first line in each block loads completion for the current session. Run the remaining lines once to persist it. Load bash-completion first in Bash. In Zsh run `autoload -Uz compinit && compinit` before loading the script.
+<Tabs items={['Bash', 'Zsh', 'Fish', 'PowerShell']}>
+<Tab value="Bash">
+
+Load `bash-completion` first in Bash:
 
 ```bash
 source <(uniclip completion bash)
 echo 'source <(uniclip completion bash)' >> ~/.bashrc
 ```
 
+</Tab>
+<Tab value="Zsh">
+
+Run `autoload -Uz compinit && compinit` before loading the script in Zsh:
+
 ```zsh
 source <(uniclip completion zsh)
 echo 'source <(uniclip completion zsh)' >> ~/.zshrc
 ```
+
+</Tab>
+<Tab value="Fish">
+
+Fish loads completion files by command name. Use the name you type (or symlink the other name):
 
 ```fish
 uniclip completion fish | source
@@ -44,11 +69,17 @@ mkdir -p ~/.config/fish/completions
 uniclip completion fish > ~/.config/fish/completions/uniclip.fish
 ```
 
+</Tab>
+<Tab value="PowerShell">
+
 ```powershell
 uniclip completion powershell | Out-String | Invoke-Expression
 New-Item -ItemType Directory -Force -Path (Split-Path $PROFILE) | Out-Null
 Add-Content -Path $PROFILE -Value 'uniclip completion powershell | Out-String | Invoke-Expression'
 ```
+
+</Tab>
+</Tabs>
 
 ## Exit Codes
 
@@ -58,12 +89,12 @@ Add-Content -Path $PROFILE -Value 'uniclip completion powershell | Out-String | 
 | `1` | Failed |
 | `2` | Usage error |
 | `3` | Migration partially completed |
-| `4` | Committed but incomplete (send, approval, or wait window did not complete; one-off transfer cancelled or undelivered) |
+| `4` | Committed but incomplete (send, approval, or wait window did not complete; Quick Transfer cancelled or undelivered) |
 | `5` | Command completed, but stopping the temporary `unicd` failed |
 | `6` | Initialization required (`migration_required`); run `unic init` or `unic migrate` |
 
 <Callout type="warn">
-Currently some general syntax errors and ticket type errors return `1` instead of `2`. Do not rely solely on `2` in scripts to detect usage errors.
+Some syntax and ticket-type errors currently exit with `1` instead of `2`. Do not rely solely on exit code `2` in scripts to detect usage errors.
 </Callout>
 
 ## send
@@ -72,21 +103,29 @@ Currently some general syntax errors and ticket type errors return `1` instead o
 unic send [TEXT...] [--to all|DEVICE] [-f] [--png PATH] [--request-id KEY] [--json]
 ```
 
-Requirement: `service`. Provide content using exactly one of: text arguments, `-f` followed by files/directories, or `--png`. Without text arguments, content is read from stdin (up to 64 MiB).
+Requirement: `service`. Provide content in exactly one way: text arguments, `-f` with files/directories, or `--png`. Without text arguments, input is read from stdin (up to 64 MiB).
 
 | Flag | Description |
 |---|---|
-| `--to all\|DEVICE` | Send to all paired devices, or a specific device by ID or name. Omit for a one-off transfer |
-| `-f` | Treat positional arguments as files or directories (only regular files and directories are accepted) |
+| `--to all\|DEVICE` | Send to all paired devices, or one device by ID or name; omit for a [Quick Transfer](../core-features/quick-transfer) |
+| `-f` | Treat positional arguments as files or directories (regular files and directories only) |
 | `--png PATH` | Send a PNG image |
-| `--request-id KEY` | Idempotency key, only used with `--to`; auto-generated if omitted |
+| `--request-id KEY` | Idempotency key, used only with `--to`; auto-generated when omitted |
 | `--json` | Output submission and network results |
 
-**Sending to paired devices** (`--to`): stderr prints `request_id=…` first so you can query it later with `unic dev submission` if interrupted. The command only observes the current send and reports `success`, `partial`, `failed`, `superseded`, `timeout`, `interrupted`, or `none` on completion. Text output is a single line `request_id=… history_id=… phase=… sync=… send=…`; `--json` outputs `{"submission": {...}, "send": {"outcome": "...", "operation": {...}}}`. Exit code is `4` if content was committed but sending did not fully succeed.
+**Sending to paired devices (`--to`)**:
 
-For files over the cross-network limit, [approve LAN Direct on both devices](../core-features/devices). Cross-network pairing alone is insufficient. Select the device on the same LAN with `unic send --to DEVICE -f PATH`. The CLI extends its wait while the transfer makes progress.
+- stderr prints `request_id=…` first so you can inspect it later with `unic dev submission` if interrupted.
+- Completion reports `success`, `partial`, `failed`, `superseded`, `timeout`, `interrupted`, or `none`.
+- Text output is one line: `request_id=… history_id=… phase=… sync=… send=…`; `--json` outputs `{"submission": {...}, "send": {"outcome": "...", "operation": {...}}}`.
+- If content was committed to history but sending did not fully succeed, the exit code is `4`.
+- For files above the cross-network limit, [approve LAN Direct on both devices](../core-features/devices) and target the peer on the same LAN with `--to DEVICE`; the CLI extends its wait while bytes continue flowing.
 
-**One-off transfer** (without `--to`): prints a 6-digit code and link, waiting for a single receiver until delivered, failed, or expired; `Ctrl+C` cancels. With `--json`, the first JSON line carries the code and link, and a final status line is printed on completion. Exit code is `4` if undelivered or cancelled. Directories cannot be sent via one-off transfer; `--to` is required.
+**Quick Transfer (without `--to`)**:
+
+- Prints a 6-digit code and link, then waits for one receiver until delivered, failed, or expired (`Ctrl+C` cancels).
+- With `--json`, the first JSON line carries the code and link, followed by a final status line on completion.
+- Exits with `4` if undelivered or cancelled. Directories are not supported in [Quick Transfer](../core-features/quick-transfer) and require `--to`.
 
 ## recv
 
@@ -99,28 +138,42 @@ unic recv dismiss ID
 
 Requirement: `service`.
 
-- `recv CODE|LINK`: receive from a one-off transfer. Spaces or hyphens are allowed in the 6-digit code. Text content is written to stdout; other content reports name and size to stderr; content is saved to history. `--json` outputs the receive result. Pairing codes cannot be used with `recv`.
+- `recv CODE|LINK`: receive from a [Quick Transfer](../core-features/quick-transfer) (spaces or hyphens are allowed in the 6-digit code). Text writes to stdout; other content reports name and size to stderr and saves to history. Pairing codes cannot be used with `recv`.
 - `recv` / `recv list`: list recently received items as JSON.
-- `recv show ID [PART]`: write a part (default `0`) of a received item to stdout.
+- `recv show ID [PART]`: write the selected part (default `0`) of a received item to stdout.
 - `recv dismiss ID`: remove an item from the received list.
 
 ## history (h)
 
-Requirement: `service`; `use` requires `service+clipboard`, and `action --apply` also elevates to `service+clipboard`. `unic history help` is `local`.
+Requirement: `service`; `use` and `action --apply` require `service+clipboard`. `unic history help` is `local`.
 
 | Subcommand | Usage | Description |
 |---|---|---|
 | `list` (`ls`) | `list [--type text,image,files] [--tag T] [--origin O,...] [-n\|--limit N] [--json]` | Newest first, without content; 20 items by default |
-| `show` | `show [ref] [--part N] [--json]` | Print content, defaulting to the newest item and first text part; `--json` outputs item details |
-| `send` | `send ref [--to DEVICE\|all] [--request-id KEY] [--json]` | Resend source or retained snapshot; `--to` defaults to `all`; does not write to local clipboard |
-| `use` | `use ref [--request-id KEY] [--json]` | Restore to local clipboard; whether it syncs follows `sync.on_restore`; `--json` separates local and network results |
-| `delete` (`rm`) | `delete ref... [-y\|--yes]` | Delete items; prompts for confirmation when run in a terminal |
-| `tag` | `tag ref [--add a,b] [--remove c] [--set a,b]` | Add or remove tags; `--set` replaces all |
-| `expire` | `expire ref DURATION\|never` | e.g. `24h`, `7d`, `never` |
-| `export` | `export ref --output DIR` | Write user-owned copies without overwriting existing files |
-| `action` | `action ref [KEY] [--apply] [--request-id KEY]` | Run a plugin Action; omit `KEY` to list available Actions; `--apply` writes the result to the clipboard |
+| `show` | `show [ref] [--part N] [--json]` | Print content, defaulting to the newest item's first text part; `--json` outputs details |
+| `send` | `send ref [--to DEVICE\|all] [--request-id KEY] [--json]` | Resend an item; `--to` defaults to `all`; leaves local clipboard untouched |
+| `use` | `use ref [--request-id KEY] [--json]` | Restore to local clipboard; whether it syncs follows `sync.on_restore` |
+| `delete` (`rm`) | `delete ref... [-y\|--yes]` | Delete items; prompts for confirmation in interactive terminals |
+| `tag` | `tag ref [--add a,b] [--remove c] [--set a,b]` | Add or remove tags; `--set` replaces all tags |
+| `expire` | `expire ref DURATION\|never` | Set expiration such as `24h`, `7d`, or `never` |
+| `export` | `export ref --output DIR` | Export user-owned copies without overwriting existing files |
+| `action` | `action ref [KEY] [--apply] [--request-id KEY]` | Run a plugin Action; omit `KEY` to list Actions; `--apply` writes the result to the clipboard |
 
-`use` and `action --apply` require the Desktop clipboard adapter and report unavailable in a pure headless environment. See [Tags and Actions](../core-features/tags-and-actions) and [Search Syntax](../reference/search-syntax).
+`use` and `action --apply` require the Desktop clipboard adapter and are unavailable on headless hosts. See [Tags and Actions](../core-features/tags-and-actions) and [Search Syntax](../reference/search-syntax).
+
+## pair
+
+```sh
+unic pair [CODE|TICKET] [--backend INSTANCE] [--no-qr]
+```
+
+Requirement: `service`. Interactive pairing wizard for generating codes, joining with a code or ticket, and reviewing pending requests.
+
+- **Without arguments (interactive terminal)**: prompts to review pending requests first if any exist; otherwise lets you display a 6-digit pairing code with a compact terminal QR code, or enter a code/ticket from another device.
+- **With `CODE` or `TICKET`**: joins directly using a 6-digit code or `unic-pair:` ticket, then displays an inline 8-group fingerprint verification card (`y` approve, `r` reject, `n` or Enter defer).
+- **`--backend INSTANCE`**: target a specific sync backend instance.
+- **`--no-qr`**: skip rendering the terminal QR code when generating a pairing code.
+- In non-interactive terminals or `--json` mode without arguments, displays a pairing code and waits like `unic device add`.
 
 ## device
 
@@ -128,22 +181,23 @@ Requirement: `service`.
 
 | Subcommand | Usage | Description |
 |---|---|---|
-| `add` | `add [CODE\|ADDRESS] [--backend INSTANCE]` | Without arguments, displays a pairing code and keeps the service running for a limited window; with an argument, initiates pairing and waits for approval |
-| `addr` | `addr [--backend INSTANCE]` | Print this device's address. **Addresses are secret**; do not share publicly |
-| `list` | `list [--refresh] [--json]` | List paired and pending devices. Use `--refresh` to check connections first. JSON includes binding IDs, revisions, and connection state. Text and JSON output use the same sync compatibility fields as [status](#status). |
-| `approve` | `approve ID FINGERPRINT` / `approve lan:<request> SCOPE [FINGERPRINT]` | Supply the verified full fingerprint for a new device. For a LAN request choose an available scope, `lan` (LAN Direct), `tailcat` (cross-network sync) or `both`. |
-| `reject` | `reject ID` / `reject lan:<request>` | Use the device ID to reject a pending device. The request ID declines only that request or cancels it while waiting for the peer. |
-| `remove` | `remove ID` | Forget a device and revoke all its paths |
-| `backends` | `backends` | List sync backend instances and their status |
-| `path` | `path pause\|resume\|remove BINDING_ID REVISION` | Manage an individual device–backend path |
-| `suggestions` | `suggestions` | Devices suggested by your other devices |
+| `add` | `add [CODE\|ADDRESS] [--backend INSTANCE]` | Without arguments, shows a pairing code and waits; with an argument, initiates pairing |
+| `addr` | `addr [--backend INSTANCE]` | Print this device's address. **Addresses are secret**—never share publicly |
+| `list` (`ls`) | `list [--refresh] [--json]` | List paired and pending devices; `--refresh` probes connections first; compatibility matches [status](#status) |
+| `approve` | `approve [ID FINGERPRINT]` / `approve lan:<request> SCOPE [FINGERPRINT]` | Interactive review without arguments; scripts must pass full fingerprint for new devices; LAN scope is `lan`, `tailcat`, or `both` |
+| `reject` | `reject ID` / `reject lan:<request>` | Reject a pending device, or decline/cancel a specific LAN request |
+| `rename` | `rename ID [NAME] [--clear] [--json]` | Set a custom label for a paired device, or `--clear` to reset |
+| `remove` (`rm`) | `remove ID` | Forget a device and revoke all its sync paths |
+| `backends` | `backends` | List sync backend instances and status |
+| `path` | `path pause\|resume\|remove BINDING_ID REVISION` | Pause, resume, or remove an individual device–backend path |
+| `suggestions` | `suggestions` | List devices introduced by your other devices |
 | `suggest-pair` | `suggest-pair ID BACKEND` | Pair a suggested device |
 | `suggest-ignore` | `suggest-ignore ID` | Ignore a suggestion |
 | `suggest-restore` | `suggest-restore ID` | Restore an ignored suggestion |
 | `channel-add` | `channel-add INSTANCE NAME` | Authorize an external backend instance to use a named local channel |
 | `channel` | `channel pause\|resume\|remove ID REVISION` | Pause, resume, or remove an external channel |
 
-Devices joining via a pairing code always require approval. See [Devices and Pairing](../core-features/devices).
+Devices joining via a pairing code always require explicit approval. See [Devices and Pairing](../core-features/devices).
 
 ## channel
 
@@ -153,15 +207,75 @@ unic channel pair INSTANCE [--resume]
 
 Requirement: `service`. Pair an external clipboard channel; see [External Channels](../plugins/external-channels).
 
+## daemon
+
+```sh
+unic daemon start [--foreground] [--json]
+unic daemon stop [--json]
+unic daemon restart [--json]
+unic daemon status [--json]
+unic daemon logs [-n LINES] [-f|--follow]
+```
+
+Requirement: `local` (`start` and `restart` require an initialized profile). Manage the persistent `unicd` background service for the active profile.
+
+| Subcommand | Description |
+|---|---|
+| `start` | Start persistent `unicd` in the background; `--foreground` keeps it attached to the terminal (cannot be combined with `--json`) |
+| `stop` | Stop a running standalone `unicd` (leaves Desktop-managed services and temporary CLI sessions untouched) |
+| `restart` | Restart standalone `unicd` to apply configuration or plugin changes |
+| `status` | Inspect daemon state, PID, uptime, leases, and clipboard capabilities without starting a service |
+| `logs` | Print the tail of `daemon.log` (`-n` / `--lines` defaults to 50; `-f` / `--follow` streams new lines) |
+
+## service
+
+```sh
+unic service enable [--json]
+unic service status [--json]
+unic service disable [--json]
+```
+
+Requirement: `local`. Manage login startup for the active profile (macOS LaunchAgent, Linux systemd user unit, Windows user logon task) without administrator privileges.
+
+- `enable`: registers the current `unicd` binary for future logins (requires an initialized profile, valid `config.toml`, and the default profile socket without `UNIC_SOCK`). Does not start the service immediately.
+- `status`: reports registration, enabled, and running state for the active profile.
+- `disable`: removes the login entry created by Unic without stopping a running service or deleting data.
+
+See [Headless Deployment](./headless-deployment) for details.
+
 ## status
 
 ```sh
 unic status [--json]
 ```
 
-Requirement: `service`. Show local device name and ID, peers, and pending devices.
+Requirement: `local`. Inspects the active profile and background service without starting a temporary service; when running, also displays local device identity, paired devices, and pending requests.
 
-The `SYNC COMPATIBILITY` column indicates which device to check for updates when known sync compatibility versions differ. It shows the last confirmation time when the reminder uses a saved peer version. If the peer version is unknown, the column shows `Sync version unknown`. With `--json`, paired devices can include `sync_compatibility` in `peers[]`.
+When known sync compatibility versions differ, the `SYNC COMPATIBILITY` column points to the device to update; unknown peer versions show `Sync version unknown`. With `--json`, paired peers can include `sync_compatibility` inside `peers[]`.
+
+## profile
+
+```sh
+unic profile [list|ls] [--json]
+unic profile path
+```
+
+Requirement: `local`. List and inspect local profiles.
+
+- `list` (`ls`, default when no subcommand is given): lists local profiles, active marker, initialization status, daemon state, and directory path.
+- `path`: prints the active profile's data directory path.
+
+Use the global `-p, --profile NAME` flag (or `UNIC_PROFILE`) to target a named profile.
+
+## doctor
+
+```sh
+unic doctor [--json]
+```
+
+Requirement: `local`. Runs read-only diagnostics on the active profile and daemon without starting a temporary service.
+
+Checks the profile directory and permissions, initialization state, `config.toml` syntax, companion `unicd` executable, daemon reachability, and—when running—clipboard capabilities and peer summary. Exits with `1` if any check reports `fail`.
 
 ## config
 
@@ -172,12 +286,12 @@ unic config apply FILE
 unic config path
 ```
 
-- `config`: print the active settings (TOML) and file path; if the last edit was invalid, reports the error and shows the last valid settings; lists keys that require restarting `unicd`. `--json` outputs full status. Requirement: `service`.
-- `config set`: update a single key from the redacted snapshot via `PUT /v1/config`; value is parsed as TOML, e.g. `unic config set sync.directories.automatic true` (changing `sync.relay.url` omits and clears any prior saved `sync.relay.access_key`).
-- `config apply`: replace the configuration from a file via `PUT /v1/config` (omitting `sync.relay.access_key` on URL change clears the prior key; any `access_key` line present in the file is saved explicitly). Only direct on-disk `config.toml` edits reload verbatim (`Reload()`).
-- `config path`: print the config file path only, without connecting to the service (`local`).
+- `config` (requirement: `service`): print the active settings (TOML) and file path; reports any syntax or value error while keeping the last valid config, and lists keys that require restarting `unicd`.
+- `config set` (requirement: `service`): update a single key using TOML syntax, e.g. `unic config set sync.directories.automatic true`. Changing `sync.relay.url` automatically clears any previously saved `sync.relay.access_key`.
+- `config apply` (requirement: `service`): replace settings from a TOML file. When changing `sync.relay.url`, omitting `sync.relay.access_key` clears the old key, while including it saves the supplied value.
+- `config path` (requirement: `local`): print only the configuration file path without contacting the service.
 
-See [Configuration Reference](../reference/configuration) for keys and defaults.
+See [Configuration Reference](../reference/configuration) for all keys and defaults.
 
 ## api
 
@@ -186,9 +300,12 @@ unic api token show
 unic api token rotate
 ```
 
-Use the selected profile. `show` prints its bearer token and creates it on first use. `rotate` generates a new token and disconnects event streams authorized by the previous token. Both commands work without starting `unicd`.
+Requirement: `local`; works even while `unicd` is stopped. Manages the active profile's External Clipboard API bearer token:
 
-See the [External Clipboard API guide](./external-clipboard-api) for setup, endpoint details and examples.
+- `show`: prints the bearer token and creates one on first use.
+- `rotate`: issues a new token and disconnects SSE event streams authorized with the previous token.
+
+See [External Clipboard API](./external-clipboard-api) for setup, endpoints, and examples.
 
 ## cloud
 
@@ -198,17 +315,30 @@ unic cloud status [--json]
 unic cloud logout [--keep-relay] [--json]
 ```
 
-Requirement: `local` (reads and updates `cloud-session.json` and `config.toml` directly; `--json` never prints raw tokens or managed credentials).
+Requirement: `local` (reads and updates `cloud-session.json` and `config.toml` directly; `--json` never prints raw tokens or credentials).
 
-- `login`: completes browser OAuth 2.0 + PKCE sign-in (`--no-browser` prints the URL without launching a browser, while `unic` still runs a local `127.0.0.1` loopback callback that the browser must be able to reach), saves `cloud-session.json` (`0600`), and—only when saved TOML `sync.relay.url` is empty (ignoring `unicd`'s `UNIC_RELAY_URL`) and `--no-relay` is omitted—provisions a `uc_dc_...` device credential and sets `sync.relay.enabled = true` (without enabling global `sync.enabled`).
-- `status`: prints the active Cloud account, whether re-authentication is required, and the managed credential prefix (no secrets).
-- `logout`: when an active session exists, first attempts best-effort remote credential/session revocation under a 10s request context (10s bounds the remote calls only, not total command duration; Cloud D1 updates only when Cloud processes the request, and downstream `UniClipboard/relay` uses a configurable positive verify cache defaulting to 60s), then attempts to remove local `cloud-session.json` and clear the session snapshot even if the remote attempt fails (local lock, read, or delete errors can still fail the command; the snapshot is cleared only after file removal succeeds). After local cleanup succeeds, disables official `sync.relay.enabled` unless `--keep-relay` is passed, `config.toml` has a non-empty `sync.relay.url` / `sync.relay.access_key`, or the CLI process has `UNIC_RELAY_ACCESS_KEY` (`--keep-relay` only skips the CLI's write—a running `unicd` evaluates its own host `UNIC_RELAY_URL` and `UNIC_RELAY_ACCESS_KEY` independently and may still disable official relay once `cloud-session.json` is deleted; never deletes `sync.relay.access_key` or disables self-hosted `sync.relay.url`).
+**`login`**:
 
-See [Hybrid Relay & Self-Hosting](../core-features/hybrid-relay).
+- Completes browser OAuth 2.0 + PKCE sign-in to Unic Cloud and saves the local session to `cloud-session.json` (mode `0600`).
+- `--no-browser` prints the sign-in URL instead of opening a browser (your browser still needs to reach `unic`'s local `127.0.0.1` callback).
+- When `sync.relay.url` in `config.toml` is empty and `--no-relay` is omitted, provisions a managed device credential and sets `sync.relay.enabled = true` (leaving global `sync.enabled` unchanged).
+
+**`status`**:
+
+- Shows the signed-in Unic Cloud account, whether re-authentication is required, and the managed credential prefix (no secrets).
+
+**`logout`**:
+
+- When a session is active, first attempts remote revocation of the session and device credential within a 10-second request timeout (relay verification caches may take up to ~60 seconds to reflect revocation).
+- Even if offline or remote revocation fails, still removes local `cloud-session.json` so this device signs out cleanly.
+- After local cleanup succeeds, disables official `sync.relay.enabled` unless `--keep-relay` is passed, or a custom `sync.relay.url`, manual `sync.relay.access_key`, or `UNIC_RELAY_ACCESS_KEY` is configured. Manual keys and self-hosted relay URLs are never removed.
+- `--keep-relay` skips only the CLI's config edit; a running `unicd` evaluates its own relay environment independently and may still turn off official relay once `cloud-session.json` is deleted.
+
+See [Hybrid Relay](../core-features/hybrid-relay).
 
 ## plugin
 
-Most plugin commands work offline. The `settings` commands require a running service. When a plugin declares a minimum host version, install, enable and rollback also require a running service to report the required versions. For a Desktop requirement, start the service from Desktop. The CLI rejects the operation if it cannot confirm compatibility.
+Most plugin commands work offline (`local`); `settings` requires a running service (`service`). When a plugin declares a minimum host version, install, enable, and rollback also need a running service to verify compatibility.
 
 ```sh
 unic plugin install URL [--ref REF] [--path DIR] [--build] [--replace] [--enable]
@@ -222,11 +352,11 @@ unic plugin settings show ID
 unic plugin settings save ID JSON-FILE|-
 ```
 
-- `install`: install from a public GitHub repository and pin to a commit; prefers verified release assets and only builds from source when `--build` is passed. Install timeout is 5 minutes.
+- `install`: install from a public GitHub repository pinned to a commit; prefers verified prebuilt assets and builds from source only with `--build` (5-minute timeout).
 - `instance add`: create a disabled-by-default instance with independent settings for an installed Go sync backend.
 - `enable` / `disable`: writes to config; **takes effect after restarting `unicd`**.
 - `uninstall`: remove a GitHub installation; `rollback`: switch back to the previous installed commit.
-- `settings show`: output Schema and redacted settings; `settings save` reads `{"values": {...}}` from a file or stdin (`-`). Both commands require the service.
+- `settings show` / `save`: inspect schema and redacted values, or save `{"values": {...}}` from a file or stdin (`-`).
 
 See [Plugin Marketplace](../plugins/marketplace).
 
@@ -236,13 +366,13 @@ See [Plugin Marketplace](../plugins/marketplace).
 unic init [--name NAME] [--fresh [--discard-pending]] [--json]
 ```
 
-Requirement: `offline`. Initializes the active profile for first use. In an interactive terminal, if v1 data is detected, prompts to import v1 history or start fresh; non-interactive or `--json` invocations refuse with `source_present`.
+Requirement: `offline`. Initializes the active profile for first use. In an interactive terminal with v1 data present, prompts to import or start fresh; non-interactive or `--json` invocations refuse with `source_present`.
 
 | Flag | Description |
 |---|---|
 | `--name NAME` | Set this device's display name in `config.toml` |
-| `--fresh` | Start a fresh empty profile even if v1 data exists |
-| `--discard-pending` | With `--fresh`, abandon an incomplete `pending` migration (preserves existing data; asks `y/N` in interactive TTY) |
+| `--fresh` | Initialize a fresh empty profile even if v1 data exists |
+| `--discard-pending` | With `--fresh`, abandon an incomplete `pending` migration (preserves existing data; asks confirmation in interactive terminals) |
 | `--json` | Output result as JSON |
 
 ## migrate
@@ -252,19 +382,19 @@ unic migrate [--source DIR] [--target DIR] [--service NAME] [--dry-run] [--passp
 unic migrate --initialize-empty [--target DIR] [--json]
 ```
 
-Requirement: `offline`. Imports in-process without starting networking or clipboard. Runs directly with the default source and target when called without arguments; `-h` / `--help` (and `unic help migrate`) print concise usage guidance.
+Requirement: `offline`. Imports v1 data in-process without starting networking or clipboard. Runs with default source and target when called without arguments; `-h` / `--help` prints usage.
 
 | Flag | Description |
 |---|---|
-| `--source DIR` | v1 data directory, defaulting to the local Desktop config; required for custom or portable v1 configs |
-| `--target DIR` | v2 data directory, defaulting to `UNIC_HOME` or the default directory |
-| `--service NAME` | Legacy credential service name, defaulting to `UniClipboard`; named profiles use `UniClipboard-PROFILE` |
-| `--dry-run` | Read and validate content without modifying the target |
-| `--passphrase-stdin` | Read a single line of the legacy passphrase from stdin. Do not pass passphrases in arguments or environment variables |
-| `--initialize-empty` | Explicitly initialize when there is no v1 data; can only be combined with `--target` and `--json` |
+| `--source DIR` | v1 data directory (defaults to local Desktop config; required for custom or portable v1 setups) |
+| `--target DIR` | v2 data directory (defaults to `UNIC_HOME` or default directory) |
+| `--service NAME` | Legacy credential service name (`UniClipboard` by default; `UniClipboard-PROFILE` for named profiles) |
+| `--dry-run` | Read and validate without modifying the target |
+| `--passphrase-stdin` | Read a single line of the legacy passphrase from stdin; never pass passphrases in flags or environment variables |
+| `--initialize-empty` | Explicitly initialize when no v1 data exists; only combinable with `--target` and `--json` |
 | `--json` | Output JSON progress and final report |
 
-Exit codes: `0` completed, `3` partially completed, `1` failed, `2` usage error. Target creation and `pending` state happen only after unlock succeeds; re-running the same command is idempotent to resume or repair. See [Migrate from v1](../migration/v1-to-v2).
+Exit codes: `0` completed, `3` partially completed, `1` failed, `2` usage error. Re-running the same command is idempotent to resume or repair. See [Migrate from v1](../migration/v1-to-v2).
 
 ## dev
 
@@ -273,18 +403,18 @@ Development and diagnostic commands. Running `unic watch`, `unic copy`, etc. dir
 | Subcommand | Requirement | Description |
 |---|---|---|
 | `dev help` | `local` | Print usage |
-| `dev submission REQUEST_ID` | `service` | Query a submission (JSON) |
+| `dev submission REQUEST_ID` | `service` | Query a send submission (JSON) |
 | `dev capabilities` | `service` | Service capabilities (JSON) |
 | `dev watch` | `service` | Stream events until stopped |
-| `dev logs level [debug\|info\|warn\|error\|reset] [--target local\|remote] [--for 15m]` | `service` | Temporarily adjust log level; `--target` defaults to `local`, `--for` defaults to 15m; keeps the service running during the window |
-| `dev logs export [--output FILE]` | `local` | Export local retained logs as ZIP (with SHA-256 manifest) without the service; does not overwrite existing files |
+| `dev logs level [debug\|info\|warn\|error\|reset] [--target local\|remote] [--for 15m]` | `service` | Temporarily adjust log level (`--target` defaults to `local`, `--for` to 15m) |
+| `dev logs export [--output FILE]` | `local` | Export local retained logs as ZIP (with SHA-256 manifest) without the service; never overwrites existing files |
 | `dev logs help` | `local` | Print logs usage |
 | `dev diagnostics telemetry` | `service` | Effective state of each telemetry signal (JSON) |
-| `dev cache [--json]` | `service` | Cache usage |
+| `dev cache [--json]` | `service` | Inspect cache usage |
 | `dev copy [TEXT]`, `dev copy -f FILE...` | `service+clipboard` | Write to system clipboard |
 | `dev paste` | `service+clipboard` | Read from system clipboard |
 
-See [Diagnostics](../reference/diagnostics).
+See [Diagnostics and Logs](../reference/diagnostics).
 
 ## Version
 
@@ -292,4 +422,4 @@ See [Diagnostics](../reference/diagnostics).
 unic --version --json
 ```
 
-This command works before profile initialization. Use `unic daemon start` to start the background `unicd` process.
+Works before profile initialization and does not start the background service.

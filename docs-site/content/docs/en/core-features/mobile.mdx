@@ -1,25 +1,34 @@
 ---
 title: Mobile (iOS & Android)
-description: Use Unic on iPhone, iPad, and Android—iOS keyboard live sync, Share Sheet, and Shortcuts, plus Android background clipboard access, media sending, and migration.
+description: Use Unic on iPhone, iPad, and Android—iOS keyboard sync, Share Sheet, and Shortcuts, plus Android background clipboard access, file sharing, and migration.
 ---
 
-The Unic mobile app (iOS and Android) embeds the full sync engine with a local SQLite history database on your device, pairing directly with your desktop and CLI devices over end-to-end encrypted links.
+The Unic mobile app (iOS and Android) embeds the full sync engine with a local database right on your device, pairing directly with your desktop and CLI devices over end-to-end encrypted connections.
 
 ## Key Capabilities
 
-- **Local History & Search**: Browse synced and locally saved text, links, images, files, and directories (up to 200 entries in the directory viewer) with keyword search, tag filters, and multi-selection.
-- **Send Directly**: Tap the `+` menu to take a photo with the camera, pick images from your photo library, or choose files from the system document picker.
-- **Nearby access** — On Android, nearby discovery requires Android 14 or later. Allow local network access when prompted. If you denied access, use the inline button in the Nearby Devices card to request permission or open system settings, or use a six-digit code.
-- **Device Pairing & Verification**: In **Devices → Add Device**, match the four-digit label of a [nearby device](./devices), compare the full fingerprints on both devices. You can also generate or enter 6-digit pairing codes and verify fingerprints before approving devices. You can also scan a pairing QR code. Keep **Automatic sync** or open **Advanced** and select **LAN Direct only** for a new pairing. Select **Confirm & Connect**. You can cancel while waiting for the other device.
-- **Export & Share**: For a single available image or video file, including PNG or MP4 files received from another device, long-press its history card and choose **Save to gallery**, or open its details and choose the same action from the top-right **More** menu. Use **Save file** for other files. History details also open `http(s)` links and invoke the system share sheet.
-- **Storage & Diagnostics**: Manage the app storage limit, clear local image preview caches, or import v1 history under **Settings → Storage**; export redacted local diagnostic logs under **Settings → Diagnostic logs**. Telemetry controls are available in builds that support telemetry.
-- **Cloud & Hybrid Relay**: Sign in to Unic Cloud at the top of **Settings** for zero-wait, zero-knowledge E2EE temporary relay, or configure a self-hosted relay URL under **Settings → Advanced Network → Hybrid Relay**. See [Hybrid Relay & Self-Hosting](./hybrid-relay).
+- **Local History & Search**: Browse text, links, images, files, and folders (up to 200 items in the folder viewer) with keyword search, tag filters, and multi-select.
+- **Send Directly**: Tap the bottom `+` menu to take a photo, pick images from your photo library, or select files from the system document picker.
+- **Device Pairing & Nearby Discovery**: In **Devices → Add Device**, tap a [nearby device](./devices) on the same LAN using its 4-digit label, scan a QR code, or use a 6-digit pairing code. Verify the full fingerprint and tap **Confirm & Connect** (you can cancel anytime while waiting).
+  - New pairings default to **Automatic sync**; choose **LAN Direct only** under **Advanced** to restrict a pairing to your local network.
+  - On Android, nearby discovery requires Android 14 or later—allow local network access when prompted (or tap the button on the Nearby Devices card to request permission again, or use a 6-digit code).
+- **Export & Share**: For a single image or video file (including PNG or MP4 received from another device), long-press its card or open **More** in details and choose **Save to gallery**. Use **Save file** for other files. Details also open web links and the system share sheet.
+- **Storage & Diagnostics**: Manage storage limits, clear preview caches, or [import v1 history](../migration/v1-to-v2) under **Settings → Storage**; export redacted [diagnostic logs](../help/export-diagnostic-logs) under **Settings → Diagnostic logs**. Builds with telemetry also show a telemetry switch in Settings.
+- **Cloud & Hybrid Relay**: Sign in to Unic Cloud at the top of **Settings** to enable offline [Hybrid Relay](./hybrid-relay), or enter a [self-hosted](./self-hosting-relay) URL under **Settings → Advanced Network → Hybrid Relay**.
 
-Photos selected from the photo library keep the file format supplied by the system. The history list can show a thumbnail for a single HEIC or HEIF file if the device can decode it. Sending and exporting use the original file.
+<div className="my-4 flex flex-wrap justify-center gap-6">
+  <img
+    src="/images/docs/getting-started/ios-nearby.png"
+    alt="Add Device on iOS with QR code and pairing code options above and LAN nearby devices and local temporary label below"
+    className="w-[220px] rounded-2xl border shadow-sm"
+  />
+</div>
 
-Set **Settings → Storage → Cross-network file limit** to control automatic file sending and cross-network reception. A batch over the sender’s limit stays in local history. To send it manually, [approve LAN Direct on both devices](./devices), then select the nearby device in **Send to**. The receiver’s cross-network limit does not apply to authenticated LAN Direct transfers, even when set to zero. Ordinary file batches still have a 100 MiB protocol limit. Clipboard images have separate limits. See [Clipboard Sync](./sync).
+File and image sync notes:
 
-On Android, history displays received TIFF clipboard images as image cards. Unic generates a preview when needed. If it cannot preview the image, you can still export the original TIFF.
+- **Cross-network file limit**: Set it under **Settings → Storage → Cross-network file limit** (up to 100 MiB per batch). Larger batches stay in local history; to send one manually on your local network, [approve LAN Direct on both devices](./devices) and choose that peer in **Send to** (LAN Direct ignores the receiver's cross-network limit, even when set to 0). See [Clipboard Sync](./sync).
+- **Original library photos**: Photos picked from your library keep the format supplied by the OS. If the device can decode it, history shows a thumbnail for a single HEIC / HEIF file; sending and exporting always use the original file.
+- **TIFF images on Android**: Received TIFF clipboard images appear as image cards with on-demand previews; even if a preview cannot render, you can still export the original TIFF.
 
 <Callout type="info">
 The [Plugin Marketplace](../plugins/marketplace) is currently available on Desktop only and is not yet supported on mobile.
@@ -27,20 +36,22 @@ The [Plugin Marketplace](../plugins/marketplace) is currently available on Deskt
 
 ## iOS Highlights
 
-Because iOS restricts background execution and clipboard access, Unic supports the following workflows:
+Because iOS limits background execution and silent clipboard reads, Unic gives you five practical workflows:
 
 ### 1. Paste Without Repeated Prompts (iOS 16+)
 
-By default, iOS asks for confirmation every time an app reads the clipboard after you switch back to it. Trigger a prompt once in **Settings → Clipboard Access**, or allow it permanently in system settings:
+By default, iOS shows a "Allow Paste" prompt every time you switch back to an app that reads the clipboard. Trigger permission once in **Settings → Clipboard Access**, or allow it permanently in iOS Settings:
 
-- Path: **Settings → Apps → Unic → Paste from Other Apps → Allow** (on iOS 17 and earlier, Unic appears near the bottom of the main Settings list).
+- Path: **Settings → Apps → Unic → Paste from Other Apps → Allow** (on iOS 17 and earlier, find Unic near the bottom of the main Settings list).
 
-### 2. Unic Keyboard Extension (Live Sync While Active)
+### 2. Unic Keyboard Extension (Works Offline, Optional Live Sync)
 
-Switch to the Unic keyboard in a supported text field. Tap text or a link from the history on this device to insert it. This works without a network connection or **Allow Full Access**. When **Allow Full Access** is enabled, the keyboard also performs **live two-way sync while open**:
+Switch to the **Unic** keyboard in any supported text field and tap text or links from local history to insert them—**no internet connection or Allow Full Access required**.
 
-- **Auto-capture & send**: While the keyboard is open, it automatically reads new text and images from the system clipboard, saves them to local history, and sends them to online paired devices (it only reads the clipboard while open and never logs external keystrokes).
-- **Live receive**: Incoming text or images from other devices refresh the keyboard list in real time and are written automatically to the iOS system clipboard.
+When you turn on **Allow Full Access**, the keyboard also runs **live two-way sync while open**:
+
+- **Auto-capture & send**: Automatically reads new text and images from the system clipboard while open, saves them locally, and sends them to online paired devices (never logs external keystrokes).
+- **Live receive**: Incoming text and images from other devices appear in the keyboard list right away and write automatically to the iOS clipboard.
 
 <Steps>
 <Step>
@@ -51,89 +62,113 @@ Open **Settings → Apps → Unic → Keyboards** (or **Settings → General →
 <Step>
 ### Enable Live Sync (Optional)
 
-Turn on **Allow Full Access** to sync over the network while the Unic keyboard is open. This option also enables image clipboard actions and changes to pins from the keyboard.
+Turn on **Allow Full Access** to sync over the network while the keyboard is open, use image clipboard actions, and edit pins from the keyboard. Without it, you can still insert local text and links offline.
 </Step>
 <Step>
 ### Switch and Try It
 
-Long-press the globe key in a supported text field and choose **Unic**. In the app's **Settings → Keyboard**, you can check live sync setup, toggle **Auto-read and sync clipboard**, and configure key click sounds and haptics.
+Long-press the globe key in any text field and choose **Unic**. Inside Unic, open **Settings → Keyboard** to check setup status, toggle **Auto-read and sync clipboard**, and adjust key sounds and haptics.
 </Step>
 </Steps>
 
 ### 3. System Share Sheet (Share Extension)
 
-Tap **Share** in any app and choose **Unic** to send text, links, images, or files directly to selected paired devices without copying first.
+Tap **Share → Unic** in any app to send text, links, images, or files straight to chosen paired devices without copying first.
 
-- Unic appears in the Share Sheet automatically after installation. You can follow the guide in **Settings → Share** to pin Unic to Favorites at the front of the share row.
+- Unic appears automatically in the Share Sheet after installation. Follow **Settings → Share** to pin Unic to Favorites at the front of the list.
 
 ### 4. Sync the Clipboard with Shortcuts
 
-Use a version that includes the target device fix, first included in iOS `v3.2.0-build.225` (Alpha). Open Unic, complete setup, and [pair the receiving device](./devices).
+Requires iOS 3.2.0 or later. Before setting up, open Unic to finish initial setup and [pair the receiving device](./devices).
 
-**Set up the shortcut**
+<Steps>
+<Step>
+### Create the Shortcut
 
-1. Create a shortcut in Apple Shortcuts. Add the built-in **Get Clipboard** action.
-2. Add Unic’s **Sync to Unic** action immediately after it. Check that **Content** uses the clipboard output from the previous action.
-3. Select a paired device in **Target Device**. If you leave it empty, the action uses the selection in **Unic → Settings → Shortcuts → Default target device**. To send to all paired devices, select **All paired devices** there and leave **Target Device** empty in the action.
+1. Create a shortcut in Apple Shortcuts and add the built-in **Get Clipboard** action.
+2. Add Unic's **Sync to Unic** action right after it and make sure **Content** uses the clipboard output from the previous step.
+3. Choose a paired device in **Target Device**. Leaving it empty uses **Unic → Settings → Shortcuts → Default target device** (to send to every device, select **All paired devices** there and leave **Target Device** empty in the action).
+</Step>
+<Step>
+### Verify Receipt
 
-**Verify receipt**
+1. Keep the receiving device online and copy a fresh test string on the sender (such as `Unic Shortcuts test 01`; change the number each retry).
+2. Run the shortcut and allow clipboard access if prompted.
+3. Open Unic history on the receiving device and confirm the exact string arrives. A **Synced** message on the sender can mean the send is queued—always verify in the receiver's history.
+</Step>
+</Steps>
 
-1. Keep the receiving device online. On the sending device, copy a unique test string such as `Unic Shortcuts test 01`. Use a new number for each retry.
-2. Run the shortcut in Apple Shortcuts. If the system asks for access to the clipboard, allow it.
-3. Open Unic history on the receiving device. A new entry with the exact test string confirms receipt. The **Synced** message on the sending device can appear once the send is queued. Use the receiving device’s history to confirm delivery.
-
-If you see **Target device is unavailable**, check the pairing and select the target again. The fixed version stops the send. If the test string still does not appear, check the device connection or [Hybrid Relay](./hybrid-relay) settings and retry with a new test string.
+If you see **Target device is unavailable**, Unic stops the send—check pairing status and select the target device again. If the text still does not arrive, check device connectivity or [Hybrid Relay](./hybrid-relay) settings and retry with a new test string.
 
 ### 5. Live Transfer Progress & Dynamic Island
 
-When sending or receiving large images or files on iOS, Unic surfaces live transfer feedback across three layers:
+When sending or receiving larger images or files on iOS, Unic keeps progress clear and unobtrusive:
 
-- **Home transfer progress & completion feedback**:
-  - **Grid view**: Incoming items appear in place right after pinned cards as a square receiving placeholder card with a soft full-card background progress fill (suppressing the bottom progress dock for a single top-visible receive), then morph into the final card upon completion; outgoing sends also show a full-card background fill and an `↑ Sending` badge on the source card.
-  - **List view / multi-task / scrolled**: A Liquid Glass transfer dock floats above the bottom tab bar showing send (`↑`), receive (`↓`), or concurrent progress without shifting list row heights; when new local clipboard content is detected at the same time, the clipboard prompt collapses coaxially into a circular read button on the right.
-  - **Post-receive feedback**: When **Auto-copy received** is on, a compact informational pill (and brief card/row badge) confirms the item was auto-copied with no redundant Copy button; when it is off, both the feedback pill and the newly arrived item offer a one-tap **Copy** button.
-- **Ephemeral “Transferring” sheet**: Tap the Grid placeholder card, the floating dock, or the top-right `…` menu (while transfers are active or failed) to open **Transferring**. It focuses strictly on in-flight and failed tasks with full-row background progress fills, bytes transferred, speed, transport route (`LAN Direct` / `P2P` / `Relay` / `Hybrid`), and per-device delivery chips; you can cancel active sends/receives or retry failed tasks, and the sheet auto-closes once all transfers finish.
-- **Dynamic Island & Lock Screen Live Activity (iOS 16.2+)**: With system Live Activities enabled, active send and receive progress continues to update in the Dynamic Island and on the Lock Screen when you switch apps.
+- **Home screen progress**: In Grid view, progress fills directly across the card at the top. In List view or while scrolled down, a floating bar at the bottom shows send (`↑`) and receive (`↓`) progress.
+- **Quick receive actions**: When **Auto-copy received** is on, a brief notice confirms the item was copied; when it is off, both the notice bar and the new item offer a one-tap **Copy** button.
+- **"Transferring" sheet**: Tap the progress card, bottom progress bar, or top-right `…` menu to view transferred bytes, speed, transport path (`LAN Direct`, `P2P`, or `Relay`), and per-device delivery status. You can cancel or retry tasks, and the sheet closes automatically once finished.
+- **Dynamic Island & Lock Screen (iOS 16.2+)**: With Live Activities enabled, send and receive progress continues updating in Dynamic Island and on the Lock Screen when you switch apps.
 
 ## Android Highlights
 
+<div className="my-4 flex flex-wrap justify-center gap-6">
+  <img
+    src="/images/docs/core-features/android-clipboard-list.png"
+    alt="Android card-based clipboard history showing text, links, images, and files"
+    className="w-[220px] rounded-2xl border shadow-sm"
+  />
+  <img
+    src="/images/docs/core-features/android-sync-settings.png"
+    alt="Android Clipboard Sync and background settings screen"
+    className="w-[220px] rounded-2xl border shadow-sm"
+  />
+</div>
+
 ### Background Auto-Sync
 
-On Android, go to **Settings → Background**, turn on **Background auto-sync**, and follow the prompts to grant system permissions.
+Open **Settings → Background**, turn on **Background auto-sync**, and grant the prompted permissions:
 
-- **Persistent service notification**: Improves background service stability.
-- **Ignore battery optimization**: Prevents power-saving modes from interrupting background sync.
-- **Continue background sync on mobile data**: When turned off, background sync runs only on Wi-Fi.
-- **Download from remote** and **Upload local clipboard**: Independently control background receiving and sending.
+- **Persistent service notification**: Recommended for better background reliability.
+- **Ignore battery optimization**: Prevents power-saving modes from stopping background sync.
+- **Continue background sync on mobile data**: Turn off to sync in the background on Wi-Fi only.
+- **Download from remote / Upload local clipboard**: Control background receive and send directions independently.
 
 ### Background Clipboard Access Methods
 
-Android restricts background apps from reading the clipboard directly. Open **Settings → Background** and tap **Background reading** to choose a method. If you select **Timed polling**, the settings row shows **Polling**.
+Android prevents background apps from reading the clipboard directly. Go to **Settings → Background → Background reading** to choose a method (if you choose **Timed polling**, the settings row displays **Polling**):
 
 | Method | Experience & Trade-offs | Requirements |
 |---|---|---|
-| **Shizuku** (Recommended) | Checks the clipboard every second without a floating overlay. After 30 seconds without a clipboard change, it checks every two seconds. Shizuku can also help resolve clipboard restrictions on some systems, such as MIUI. | Install, start, and grant Shizuku permission on the phone (typically needs restarting after device reboot) |
-| **ADB events** | Reads only after a copy event; low interference and battery-friendly | Run a one-time `adb` command from a computer and grant overlay permission (must be re-run after reinstalling the app) |
-| **Timed polling** | No computer required; checks every second by briefly taking focus | Overlay permission only; can interrupt typing, dismiss the keyboard, or disturb full-screen apps (best for quick trials) |
+| **[Shizuku](https://shizuku.rikka.app/)** (Recommended) | Checks every second without an overlay, slowing to every 2 seconds after 30 seconds of no changes; also helps bypass clipboard blocks on systems like MIUI | Install, start, and grant Shizuku permission on the phone (typically needs restarting after reboot) |
+| **ADB events** | Reads only after a copy event; low interference and battery-friendly | Run a one-time `adb` command from a computer and grant overlay permission (must re-run after reinstalling) |
+| **Timed polling** | No computer required; checks every second by briefly taking focus | Overlay permission only; may interrupt typing, dismiss the keyboard, or disturb full-screen apps (best for quick trials) |
 
-When you select Shizuku, **Ready** appears only after the clipboard service connects. If you see **Clipboard service connection failed**, tap **Open Shizuku** and restart Shizuku. The page updates automatically when the service reconnects.
+After selecting Shizuku, **Ready** appears once the clipboard service connects. If you see **Clipboard service connection failed**, tap **Open Shizuku** and restart Shizuku; the page updates automatically once connected.
 
-### In-App Updates
+### In-App Updates & F-Droid
 
-Both `arm64-v8a` and `armeabi-v7a` APKs support updates under **Settings → About**. The updater selects a compatible APK from the `stable` or `alpha` channel, verifies its SHA-256 digest, and opens the system installer.
-
-The F-Droid build leaves app updates to F-Droid instead of using the in-app updater. It supports QR code and 6-digit code pairing, keeps local diagnostic export available, and disables telemetry upload.
+- **Direct APK updates**: Both `arm64-v8a` and `armeabi-v7a` builds support update checks under **Settings → About**. The updater downloads the matching APK from `stable` or `alpha`, verifies SHA-256, and opens the system installer.
+- **[F-Droid](https://f-droid.org/) build**: Updates via F-Droid instead of the in-app updater, supports both QR code and 6-digit code pairing, keeps local diagnostic log export, and disables telemetry uploads by default.
 
 ## Background Suspension & Offline Delivery
 
-On iOS and Android, open **Settings → Developer options → Transport policy**. Enable **Custom transport policy**, choose at least one route, and check **Active policy**. This choice persists after restart. Choose **Reset to default** to restore [default routing](./sync). Reopening **Send To** for the same item shows ongoing transfers without carrying over completed or failed results.
+Mobile operating systems (especially iOS) suspend background apps quickly, pausing active P2P links.
 
-Mobile operating systems (especially iOS) suspend apps shortly after they move to the background, pausing active P2P connections. Enable [Hybrid Relay](./hybrid-relay) to stage transfers immediately when the receiving phone is offline or suspended. When the phone reconnects to Relay, it automatically pulls only the newest complete, unexpired transfer. Pull to refresh on the home screen to fetch older transfers before they expire.
+With [Hybrid Relay](./hybrid-relay) enabled, copies sent while your phone is locked or suspended stage encrypted right away. When your phone reconnects to Relay, it automatically pulls the newest complete, unexpired item; pull to refresh on the home screen to fetch older unexpired items.
+
+## Advanced: Custom Transport Policy
+
+Keep default routing for everyday use. To test networks or restrict outbound routes on iOS or Android, open **Settings → Developer options → Transport policy**:
+
+- Enable **Custom transport policy**, pick at least one route, and verify **Active policy**. The setting persists across restarts.
+- Tap **Reset to default** to restore [default routing](./sync).
+- Reopening **Send to** for the same item shows ongoing transfers without carrying over previous completed or failed results.
 
 ## Related Pages
 
-- [Export diagnostic logs](../help/export-diagnostic-logs)
+- [Export Diagnostic Logs](../help/export-diagnostic-logs)
 - [Installation](../getting-started/install)
 - [Devices & Pairing](./devices)
 - [Clipboard Sync](./sync)
+- [Hybrid Relay](./hybrid-relay)
 - [Migrating from v1](../migration/v1-to-v2)

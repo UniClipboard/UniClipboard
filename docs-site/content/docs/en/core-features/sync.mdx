@@ -1,145 +1,161 @@
 ---
 title: Clipboard Sync
-description: The clipboard sync pipeline across desktop (Windows / Linux / macOS) and mobile (iOS / Android), real VM and device walkthroughs, supported content types, and sync settings.
+description: How clipboard sync works across desktop (Windows / Linux / macOS) and mobile (iOS / Android), real-device demos, supported content types, and common settings.
 ---
 
-Unic (`unic`) syncs your clipboard between devices that are paired and mutually approved. Copies that pass the capture and history rules enter **local history first**, then sync according to your settings. Network outages or failed sends **never roll back local history**. Received items are **never forwarded again** to a third device.
+Unic automatically syncs your clipboard between devices that are paired and mutually approved.
+
+Everything you copy is **saved to local history first**, then sent according to your settings. Network outages or failed sends **never erase local history**. Received items are **never forwarded again** to a third device.
 
 ## What happens on a copy
 
-The diagram shows default routing. To restrict sends on this device, open **Settings → Developer Options → Transport policy** and enable **Custom transport policy**. Select one or more routes. With LAN Direct alone, an unreachable peer causes the send to fail without a P2P or relay fallback. With Cloud Relay alone, even online sends require a working relay. Incoming transfers and peer signaling remain available. Turn off the custom policy to restore default routing.
+By default, Unic picks the fastest available path across three routes: **LAN Direct** on the same network, **Direct P2P** across networks, and **Hybrid Relay** if a peer is offline or P2P stalls.
 
 ```mermaid
 flowchart LR
-  A["Copy / Explicit Send"] --> B["Process (tag, decide save/sync)"]
-  B --> C["Write to local SQLite history"]
-  C --> D{"File batch over cross-network limit?"}
-  D -->|"Yes, automatic"| L["Keep in local history"]
-  D -->|"Yes, explicit with selected device"| H["LAN Direct"]
-  D -->|"No"| M{"Can use LAN Direct?"}
-  M -->|"Yes"| H
-  M -->|"No"| E["Tailcat P2P if available"]
-  E -->|"Eligible offline, failed, stalled or persistently slow send"| F["Hybrid Relay if enabled"]
-  H --> G["Peer commits history and confirms receipt"]
+  A["Copy / Explicit Send"] --> B["Classify & Filter"]
+  B --> C["Save to Local History"]
+  C --> D{"Authorized on same LAN?"}
+  D -->|"Yes"| H["LAN Direct"]
+  D -->|"No"| E["Direct P2P"]
+  E -->|"Peer offline or P2P stalls"| F["Hybrid Relay (if enabled)"]
+  H --> G["Peer saves & confirms"]
   E --> G
   F --> G
 ```
 
-- **Processing**: Built-in classifiers and plugins can only add tags (such as `#code`, `#color`, `#file`), set expiration, or block sync—they **never modify the payload**. What you copy is what gets synced.
-- **Commit**: Content is saved to local history first; even if sync is off, no devices are paired, or you are offline, local history is preserved.
-- **Send & Receipt**. Sending starts after the local commit succeeds. Unic tries LAN Direct first when both devices support and authorize it and the local connection is available. Otherwise, Unic prefers a direct Tailcat P2P session. When Hybrid Relay is enabled, eligible sends can use it if direct P2P is unavailable, fails, stalls, or stays slow during a chunked transfer. Once the peer commits the item to history, it returns a receipt and the detail pane shows `Delivered to X/Y devices`. Failed sends remain in the item's sync status. After a service restart, incomplete sends show as interrupted.
-- **Receive**: The peer checks payload size, type policy, and available storage before accepting the item. It applies the item to its system clipboard when the format is supported and the settings allow it. Received items are never automatically re-forwarded.
+The sync pipeline runs in four steps:
 
-When file sync completes, Unic Desktop plays one chime per received batch. Clipboard text and images stay silent. To disable the chime, turn off **Settings → Notifications → System Notifications**.
+- **Classify & filter**: Built-in classifiers and plugins can automatically [add tags](./tags-and-actions) (such as `#code`, `#color`, `#file`), set expiration, or block sensitive items from syncing—they **never modify the content**.
+- **Save locally first**: Items commit to your local database first. Even if sync is off, no devices are paired, or you are offline, local history stays intact.
+- **Send & receipt**:
+  - When both devices support and authorize LAN Direct on the same network, Unic tries **LAN Direct** first; otherwise it uses **Direct P2P**.
+  - With [Hybrid Relay](./hybrid-relay) enabled, eligible sends automatically start or continue over Relay if the peer is offline or P2P fails, stalls, or stays slow.
+  - Once the peer saves the item, it returns a receipt and the detail pane shows `Delivered to X/Y devices`. Failed sends stay visible in the sync status; after a service restart, unfinished sends show as interrupted.
+- **Receive & apply**: The peer checks size limits, type settings, and free space before accepting. If the format is supported and allowed by settings, it is written to the system clipboard.
 
-When you paste ordinary synced files in Finder or File Explorer, they keep their original names where the receiving system supports them. If a name already exists in Unic's receive folder, Unic keeps the incoming file's original name and saves it in a separate subfolder. Finder or File Explorer handles any name conflict in the folder you paste into.
+Everyday behavior details:
 
-On macOS and iOS, Unic writes received or restored history content to the system clipboard for pasting on the current device. The iOS keyboard extension follows the same rule. Apple Universal Clipboard excludes these writes. Ordinary copies in other apps can still use Handoff.
-
-For content such as text, Unic checks for a match with content recently received from paired devices. A match follows the local history rules and skips automatic sending.
+- **File chime**: Unic Desktop plays one subtle chime per received file batch, while text and images stay silent. To turn it off, disable **Settings → Notifications → System Notifications**.
+- **Original file names**: Synced files keep their original names when pasted in Finder or File Explorer. If the receive folder already has a file with the same name, Unic places the new file in a separate subfolder instead of overwriting it.
+- **No Apple Universal Clipboard bounce**: On macOS and iOS, clipboard writes made by Unic stay on the current device and are excluded from Apple Universal Clipboard (regular copies in other apps still work with Handoff).
+- **Echo prevention**: If text you just received triggers another clipboard event, Unic recognizes it and skips re-sending it automatically.
 
 ### Copying the same image again
 
-On supported systems, Unic adds a local marker when it writes an image to the clipboard. If the clipboard reports the same image with the current marker, Unic can recognize its own write and skip both a new history entry and a return send. This can also work when an app presents the image as a single image file.
+On supported systems, Unic attaches a local marker when writing an image to the clipboard so it does not re-send images you just received.
 
-When another app rewrites the clipboard, two things can happen.
+When another app rewrites the clipboard, two things can happen:
 
-- **The image appears twice.** If the app removes the marker, Unic may treat the rewrite as a new copy, add another history entry and send the image again.
-- **Copying the image again does not trigger sync.** If the app preserves the current marker and the image is unchanged, Unic may skip your copy unless the system tells Unic that you initiated it.
+- **The image appears twice**: The other app removed the marker, so Unic treats the rewrite as a new copy and sends it again.
+- **Re-copying the same image does not sync**: The other app kept the old marker and the OS did not indicate a user-initiated copy, so Unic may skip it.
 
-To resend the image, select the original image in history, choose **Send to** and select the destination device.
+To resend that image, select it in history, click **Send to**, and choose the destination device.
 
 ## Catch up after reconnecting
 
-When two already paired devices reconnect and both support this feature, Unic can recover the latest plain-text item in the sender's history that is eligible for automatic sync. This works with Hybrid Relay turned off. Your existing sync settings still apply.
+When two paired devices reconnect (and both support this feature), Unic can automatically recover the latest plain-text item from the sender's history that qualifies for automatic sync. **This works even with Hybrid Relay turned off.**
 
-If you copied something new on the receiving device, or Unic cannot confirm that its clipboard stayed unchanged, Unic keeps the receiving device's clipboard. Your existing history rules determine whether the recovered text is saved. You can copy saved text manually from **History**.
+- If you copied something new on the receiving device, or Unic cannot confirm the clipboard stayed unchanged, it leaves your current clipboard untouched.
+- Recovered text follows your normal history rules and can be copied manually from **History** anytime.
 
 ## Cross-Platform Real-Device Demos
 
-Here is how clipboard sync looks in practice across **Windows 11 VM**, **Arch Linux (Wayland) VM**, **macOS**, **iOS**, and **Android**:
+Here is how sync works across **Windows 11**, **Linux (Wayland)**, **macOS**, **iOS**, and **Android**:
 
 <Tabs items={['Windows Desktop', 'Linux Desktop', 'macOS Desktop', 'iOS Mobile', 'Android Mobile']}>
-  <Tab value="Windows Desktop">
-    On Windows 11, copying text, hex colors, images, or files (OLE `FileDropList`) syncs automatically to online Linux, macOS, and mobile peers with live delivery receipts (`Delivered to 1/1 devices`). Incoming items from other devices (such as `icon.png`) appear in history and apply to the Windows clipboard—press `Ctrl+V` or `Ctrl+Alt+V` (or optional `Win+V`) to paste via the Quick Panel.
+<Tab value="Windows Desktop">
 
-    ![Windows 11 VM real demo: bidirectional sync of text, image, and release-notes.md with Arch-Linux-Wayland](/images/docs/core-features/sync-windows-demo.png)
-  </Tab>
-  <Tab value="Linux Desktop">
-    On Linux (supporting both X11 and Wayland—GNOME, KDE, Sway, Niri, etc.), the desktop app monitors the system clipboard and writes incoming items to X11 `CLIPBOARD` or the Wayland clipboard. Below is Arch Linux Wayland receiving `release-notes.md` and `#2563EB` from Windows 11—notice `Sync status: Not requested` on the right, confirming received items are never re-forwarded.
+On Windows 11, copying text, hex colors, images, or files automatically syncs to online Linux, macOS, and mobile devices with live delivery receipts (`Delivered to 1/1 devices`).
 
-    ![Arch Linux Wayland VM real demo: receiving release-notes.md and text from Windows-11-PC](/images/docs/core-features/sync-linux-demo.png)
-  </Tab>
-  <Tab value="macOS Desktop">
-    On macOS, Unic skips history and sync when it detects the source app's concealment marker during capture. The content remains available for local paste. Incoming items apply to `NSPasteboard` so `⌘V` pastes immediately. Press `⌘ ⌃ V` anytime to search and paste older items with the Quick Panel.
+Incoming files appear right in your history—press `Ctrl+V` to paste, or press `Ctrl+Alt+V` (or optional `Win+V`) to pick items from the [Quick Panel](./quick-panel).
 
-    ![Mixed content types and per-target delivery status in the desktop history view](/images/docs/core-features/sync-history-status.png)
-  </Tab>
-  <Tab value="iOS Mobile">
-    Because iOS suspends background apps and restricts silent pasteboard reads, combine these three workflows:
-    - **Live sync while typing (Unic Keyboard)**: Switch to the **Unic** keyboard with **Allow Full Access** enabled in any input field. While active, it captures newly copied text/images to send to your computers and updates live with incoming items, applying them to the iOS pasteboard.
-    - **Send without copying (Share Sheet)**: Tap **Share → Unic** in Safari, Photos, or Files to send directly to a chosen device.
-    - **Zero-wait offline delivery**: Enable [Hybrid Relay](./hybrid-relay) to encrypt and stage desktop copies while your iPhone is locked. When the phone connects to Relay, it automatically pulls only the newest complete, unexpired transfer.
+![Windows 11 VM real demo: bidirectional sync of text, image, and release-notes.md with Arch-Linux-Wayland](/images/docs/core-features/sync-windows-demo.png)
 
-    <div className="my-4 flex flex-wrap justify-center gap-6">
-      <img
-        src="/images/docs/core-features/ios-approved-sync.png"
-        alt="iOS waiting for peer confirmation after approving Work Mac"
-        className="w-[220px] rounded-2xl border shadow-sm"
-      />
-    </div>
-  </Tab>
-  <Tab value="Android Mobile">
-    On Android, toggle **Auto-copy received** and **Auto-send copied** independently under **Settings → Clipboard sync**. Go to **Settings → Background → Background reading** and choose **Shizuku** (recommended) for adaptive polling without an overlay, **ADB events** for clipboard reads triggered by copy events, or **Timed polling** for regular checks using an overlay. See [Background Clipboard Access Methods](./mobile#background-clipboard-access-methods) for polling intervals and setup requirements.
+</Tab>
+<Tab value="Linux Desktop">
 
-    <div className="my-4 flex flex-wrap justify-center gap-6">
-      <img
-        src="/images/docs/core-features/android-clipboard-list.png"
-        alt="Android card-based clipboard history showing text, links, images, and files"
-        className="w-[220px] rounded-2xl border shadow-sm"
-      />
-      <img
-        src="/images/docs/core-features/android-sync-settings.png"
-        alt="Android Clipboard Sync settings for Auto-copy received, Auto-send copied, and background access"
-        className="w-[220px] rounded-2xl border shadow-sm"
-      />
-    </div>
-  </Tab>
+Supports both X11 and Wayland (GNOME, KDE, Sway, Niri, and more). The desktop app automatically monitors and writes incoming items to the system clipboard.
+
+Below is Arch Linux Wayland receiving `release-notes.md` and `#2563EB` from Windows 11. Notice `Sync status: Not requested` on the right—confirming received items are never forwarded again.
+
+![Arch Linux Wayland VM real demo: receiving release-notes.md and text from Windows-11-PC](/images/docs/core-features/sync-linux-demo.png)
+
+</Tab>
+<Tab value="macOS Desktop">
+
+On macOS, Unic automatically skips history and sync when it detects a concealment marker from the source app (such as a password manager), while keeping the item available for local paste.
+
+Incoming items write straight to the macOS system clipboard so `⌘V` pastes immediately. Press `⌘ ⌃ V` anytime to search and paste older items from the [Quick Panel](./quick-panel).
+
+![Mixed content types and per-target delivery status in the desktop history view](/images/docs/core-features/sync-history-status.png)
+
+</Tab>
+<Tab value="iOS Mobile">
+
+Because iOS suspends background apps and limits silent clipboard reads, combine these three workflows (see [iOS Highlights](./mobile#ios-highlights) for full steps):
+
+- **Sync while typing ([Unic Keyboard](./mobile#ios-highlights))**: Switch to the Unic keyboard in any text field to insert local history; turn on **Allow Full Access** to capture new copies and receive items from your computer live while the keyboard is open.
+- **Send without copying ([Share Sheet](./mobile#ios-highlights))**: Tap **Share → Unic** in Safari, Photos, or Files to send directly to a chosen device.
+- **Receive while locked**: Enable [Hybrid Relay](./hybrid-relay) so desktop copies stage encrypted while your iPhone is locked and pull automatically when you reconnect.
+
+</Tab>
+<Tab value="Android Mobile">
+
+On Android, toggle **Auto-copy received** and **Auto-send copied** separately under **Settings → Clipboard sync**.
+
+Open **Settings → Background → Background reading** to choose a method: **Shizuku** (recommended, no overlay), **ADB events** (triggered on copy), or **Timed polling** (no computer needed). See [Background Clipboard Access Methods](./mobile#background-clipboard-access-methods) for setup details.
+
+<div className="my-4 flex flex-wrap justify-center gap-6">
+  <img
+    src="/images/docs/core-features/android-clipboard-list.png"
+    alt="Android card-based clipboard history showing text, links, images, and files"
+    className="w-[220px] rounded-2xl border shadow-sm"
+  />
+  <img
+    src="/images/docs/core-features/android-sync-settings.png"
+    alt="Android Clipboard Sync settings for Auto-copy received, Auto-send copied, and background access"
+    className="w-[220px] rounded-2xl border shadow-sm"
+  />
+</div>
+
+</Tab>
 </Tabs>
 
 ## Supported Content
 
-| Type | Notes & Default Policy |
+| Type | Default Sync Behavior |
 |---|---|
-| **Text / Rich Text** | Plain text and text with HTML; synced automatically in both directions by default |
-| **Images** | Use the image sync policy and sync automatically by default |
-| **Files** | The default cross-network limit is **100 MiB** per batch. Larger batches stay in local history and can be sent explicitly using LAN Direct. |
-| **Folders** | **Not synced automatically** by default (only a source reference is recorded locally); send explicitly, see [Folders](#folders) |
+| **Text / Rich Text** | Plain text and HTML rich text; synced automatically in both directions |
+| **Images** | Follows the image sync setting; synced automatically in both directions |
+| **Files** | Cross-network default is **100 MiB** per batch; larger batches stay in local history and can be sent explicitly over LAN Direct |
+| **Folders** | **Not synced automatically** (only a local reference is stored); send explicitly when needed, see [Folders](#folders) |
 
-When you copy an image on macOS, Unic can keep the original PNG, JPEG, TIFF, WebP, GIF, HEIC, or HEIF bytes if the source app provides an encoded representation. The limit is 64 MiB for PNG and 128 MiB for each other format. TIFF can be compressed without loss during transfer. The receiving device must support the corresponding original-image capability; update it if the send status asks for an update. Unic keeps the selected original bytes in local history for you to send again.
+Notes on original-format images:
 
-Manual clipboard upload on iOS and Android preserves the encoded image when the clipboard provides it. Images copied as files from Finder or imported as files, including JPEG and HEIC, follow the file sync settings.
-
-On Windows, Unic can convert a single JPEG, TIFF, WebP, GIF, HEIC or HEIF image to a full-resolution PNG for pasting. This happens locally when the image arrives or when you copy it from history or Quick Panel. Animated images paste as the first frame. History, exports and subsequent sends keep the original image.
+- **macOS original bytes**: When the source app provides encoded data, Unic preserves original PNG (up to 64 MiB) and JPEG, TIFF, WebP, GIF, HEIC, or HEIF (up to 128 MiB) bytes; TIFF can be losslessly compressed in transit. Make sure the receiving device is updated to support those original image formats.
+- **Mobile images**: Manual clipboard upload on iOS and Android preserves encoded images; images copied as files from Finder or imported as files follow file sync settings.
+- **Windows paste compatibility**: When you receive or copy a single JPEG, TIFF, WebP, GIF, HEIC, or HEIF image from history or the [Quick Panel](./quick-panel) on Windows, Unic converts it locally to a full-resolution PNG for pasting (animated images paste as the first frame), while keeping the original in history and exports.
 
 ## Common Settings
 
-Change these in Desktop **Settings → Sync**, Mobile **Settings → Clipboard sync**, or write them to `config.toml` via `unic config set` (takes effect on save):
+Change these in Desktop **Settings → Sync** or Mobile **Settings → Clipboard sync**, or set them via `unic config set` in `config.toml` (takes effect on save):
 
 | Config Key | Default | Purpose |
 |---|---|---|
-| `sync.enabled` | `true` | Master switch; when off, history is recorded locally only |
-| `sync.automatic` | `true` | Auto-send after copy; when off, only explicit sends sync |
-| `sync.files` | `true` | Whether to send and receive files (applies in both directions) |
-| `sync.on_restore` | `false` | Whether restoring an item from history sends it to other devices again |
+| `sync.enabled` | `true` | Master sync switch; when off, history stays local with zero network traffic |
+| `sync.automatic` | `true` | Auto-send new copies; when off, only explicit **Send to…** or `unic send` syncs |
+| `sync.files` | `true` | Allow sending and receiving files (applies both ways) |
+| `sync.on_restore` | `false` | Whether restoring an item from history sends it to peers again |
 | `sync.directories.automatic` | `false` | Whether copying a folder automatically prepares and sends a snapshot |
-| `sync.relay.enabled` | `false` | Enables zero-knowledge temporary relay for immediate offline sends and eligible online P2P failures, stalls or sustained slow chunk transfers. [Hybrid Relay & Self-Hosting](./hybrid-relay) explains Cloud sign-in and self-hosting. |
-| `sync.cross_network_file_max_bytes` | `100MiB` | Maximum combined file bytes for cross-network sends and receives. A value of `0` disables this file path. |
-| `sync.lan_direct.enabled` | `true` | Allow LAN Direct for clipboard sync and explicit large-file sends between paired devices that support it. Both peers must grant LAN Direct access. Enabling the feature alone grants no permission. |
+| `sync.relay.enabled` | `false` | Enable zero-knowledge temporary relay for offline sends and P2P handoff; see [Hybrid Relay](./hybrid-relay) and [Self-Hosting](./self-hosting-relay) |
+| `sync.cross_network_file_max_bytes` | `100MiB` | Max combined file size per cross-network batch (`0` disables cross-network files) |
+| `sync.lan_direct.enabled` | `true` | Allow LAN Direct sync and explicit large-file transfers between authorized peers |
 
-On Desktop, find **LAN Direct** under **Settings → Sync → Sync behavior**.
+Where to find these in the UI:
 
-Use **Settings → Sync → Cross-network file limit** on Desktop or **Settings → Storage → Cross-network file limit** on mobile. The limit can be set to at most 100 MiB. A file batch over the limit stays in local history when automatic sync skips it. If enabled, the audit log records `large_file_auto_sync_blocked`. Hybrid Relay has a separate payload limit.
+- **LAN Direct toggle**: on Desktop, open **Settings → Sync → Sync behavior** (both devices must also grant LAN Direct approval).
+- **Cross-network file limit**: open **Settings → Sync → Cross-network file limit** on Desktop or **Settings → Storage → Cross-network file limit** on Mobile (up to 100 MiB). If automatic sync skips an oversized batch while the [Audit Log](./audit-log) is on, it logs `large_file_auto_sync_blocked`. Hybrid Relay has its own separate size cap.
 
 ```bash
 unic config set sync.automatic false
@@ -148,9 +164,9 @@ unic config set sync.cross_network_file_max_bytes '"50MiB"'
 
 See [Configuration File](../reference/configuration) for all options.
 
-## Explicit Send
+## Explicit Send & Large Files on LAN
 
-When you don't want to wait for automatic sync, when `sync.automatic` is disabled, or when targeting a specific device, click **Send to…** in the desktop detail pane or use `unic send`:
+When automatic sync is off, or you only want to send an item to one specific device, click **Send to…** in the desktop detail pane or context menu, or use the **Send to** sheet on mobile. In the CLI, run `unic send`:
 
 ```bash
 echo hello | unic send --to all          # Send to all paired devices
@@ -159,41 +175,57 @@ unic send --to laptop -f ./report.pdf    # Send a file to one paired device
 unic history send @1 --to laptop         # Resend the latest history item
 ```
 
-`unic send` waits for the send to finish: if the content is saved but sending did not complete for all targets, it exits with code `4`. Omitting `--to` starts a [Quick Transfer](./quick-transfer) instead and prints a 6-digit pickup code.
+- `unic send` waits for delivery and exits with code `4` if some targets did not receive the item. Omitting `--to` starts a [Quick Transfer](./quick-transfer) and prints a 6-digit code.
+- A local connection created via [nearby pairing](./devices) works without internet and reconnects automatically while both approvals remain active. During a LAN file transfer, auto-synced plain text up to 64 KiB can still arrive before the file finishes.
 
-An active LAN connection established through [nearby pairing](./devices) supports sending in both directions without a pairing code service or a cross-network connection. Devices can reconnect automatically while both approvals remain valid and the systems allow network activity. During a file transfer on this connection, automatically synced plain text up to 64 KiB can arrive before the file finishes.
+To send a file batch larger than the cross-network limit (100 MiB):
 
-To send a file batch over the cross-network limit, copy the files on Desktop, then right-click the history item and choose **Send to**. On mobile, use the file picker and the existing **Send to** sheet. Select a paired device on the same LAN. Both devices must support, enable and authorize LAN Direct. A new code or ticket pairing can grant LAN access at the same time. Existing devices keep their permissions. Use Nearby Devices only if LAN approval is missing. Once approved, the devices can transfer files without Tailcat. An older device that lacks independent LAN support can still sync ordinary content over its authorized cross-network connection. If LAN Direct cannot connect, the send fails without transferring file data over DERP or Hybrid Relay.
+1. Copy the files on Desktop, right-click the history entry, and select **Send to** (on Mobile, pick files and open the **Send to** sheet).
+2. Choose a paired device on the same LAN.
+3. Both devices must enable and approve LAN Direct. New pairing-code or ticket pairings can grant LAN access at the same time; use **Nearby Devices** only if LAN approval is missing.
+4. LAN Direct stays strictly on your local network—if it cannot connect, the send fails instead of pushing large files over DERP or Hybrid Relay.
 
 ## Folders
 
-When you copy a folder, unic by default records only a **source reference** in local history without scanning its contents or sending it. Send explicitly when needed:
+When you copy a folder, Unic records only a **source reference** in local history by default without scanning or sending its contents. Send it explicitly when needed:
 
 ```bash
 unic send --to laptop -f /absolute/path/to/folder
 unic history send @1 --to Windows-11-PC
 ```
 
-An explicit send reads the folder's current contents. Ordinary sync creates an immutable snapshot. When the folder exceeds the cross-network limit or ordinary directory snapshot limits, an explicit send to a selected device can use LAN Direct.
+Explicit sends read the folder's current contents. Regular cross-network sync creates an immutable snapshot; if a folder exceeds cross-network or snapshot limits, an explicit send to a peer on the same LAN uses LAN Direct.
 
 - You can mix files and folders in one selection; empty folders and hidden files are preserved.
-- Symlinks, junctions, and special files cause the entire send to fail rather than being skipped.
+- Symlinks, junctions, and special files fail the entire send rather than being skipped silently.
 - Owners, permissions, timestamps, and extended attributes are not preserved.
 - Ordinary directory snapshots allow up to 128 top-level items, 4,096 entries, and 2,048 files.
-- Folders must be sent to paired devices (`--to`); [Quick Transfer](./quick-transfer) does not support folders.
-- Changes to the source folder after sending are not synced automatically.
+- Folders can only be sent to paired devices; [Quick Transfer](./quick-transfer) does not support folders.
+- Later edits to the source folder are not synced automatically.
 
-When `sync.directories.automatic` is enabled, copying a folder also automatically prepares and sends it; a newer copy cancels any unfinished folder preparation.
+When `sync.directories.automatic` is enabled, copying a folder automatically prepares and sends it; a newer copy cancels any unfinished folder preparation.
 
 <Callout type="warn">
-The Linux desktop app currently cannot distinguish "copying the same folder again"; use explicit send for repeated selections. Native clipboard and cross-app paste acceptance across platforms is still in progress.
+The Linux desktop app currently cannot distinguish copying the same folder again. Use explicit send when you need to resend the same folder.
 </Callout>
+
+## Advanced: Custom Transport Policy (Developer Options)
+
+Keep default routing for everyday use. If you are testing networks or want strict control over outbound routes on this device:
+
+- Open **Settings → Developer Options → Transport policy**, turn on **Custom transport policy**, and select at least one route (LAN Direct, P2P, or Cloud Relay).
+- **LAN Direct only**: if the peer is unreachable on LAN, sends fail without falling back to P2P or Relay.
+- **Cloud Relay only**: even online sends require a working [Hybrid Relay](./hybrid-relay) service.
+- This policy applies only to outbound sends—incoming transfers and peer signaling continue working. Turn off the switch to restore default routing.
 
 ## Related Pages
 
 - [Mobile (iOS & Android)](./mobile)
-- [Hybrid Relay & Self-Hosting](./hybrid-relay)
+- [Hybrid Relay](./hybrid-relay)
+- [Self-Hosting Hybrid Relay](./self-hosting-relay)
 - [Devices & Pairing](./devices)
 - [Quick Panel](./quick-panel)
+- [Tags & Actions](./tags-and-actions)
+- [Local Audit Log](./audit-log)
 - [Quick Transfer](./quick-transfer)
 - [History & Search](./history-and-search)

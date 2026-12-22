@@ -7,30 +7,40 @@ Before you begin, complete [installation and initial setup](./installation#initi
 
 ## On-Demand Service
 
-Most commands require the background service `unicd`. If no service is running, `unic` temporarily starts one from the same directory and stops it automatically after the last command using it finishes. A `unicd` you started yourself or the Desktop app's service is never stopped by `unic`.
+Most commands talk to the background service `unicd`. If no service is running, `unic` temporarily starts `unicd` from the same directory and stops it after the last command finishes.
 
-The temporary service only exists while commands are running, so **content cannot be received between commands**. To stay online continuously, run `unicd` as a daemon or keep the Desktop app running; see [Headless Deployment](./headless-deployment).
+A `unicd` you started yourself or the Desktop app's service is never stopped by `unic`.
 
-## One-Off Transfer Without Pairing
+<Callout type="info">
+A temporary service exists only while commands are running, so **content cannot be received between commands**. To stay online continuously, run `unicd` persistently or keep the Desktop app open. See [Headless Deployment](./headless-deployment).
+</Callout>
+
+## Quick Transfer (One-Off Transfer Without Pairing)
+
+Use [Quick Transfer](../core-features/quick-transfer) (one-off transfer) to send content once without pairing devices:
 
 ```sh
 unic send "hello"      # prints a 6-digit code and link, waits for one receiver
 ```
 
-On another device:
+Receive it on another device:
 
 ```sh
 unic recv 482913       # you can also paste the link
 ```
 
-The receiver can also be `try.uniclipboard.app` in a browser. One-off transfers do not establish a device or trust relationship; each transfer is limited to 20 MiB and 50 items, and the 6-digit code is valid for up to 5 minutes. One-off transfers only support text, images, and regular files, not directories.
+The receiver can also open [try.uniclipboard.app](https://try.uniclipboard.app) in a browser and enter the 6-digit code.
+
+- Quick Transfers do not pair devices or create long-term trust.
+- Each transfer is limited to 20 MiB and 50 items, and the 6-digit code expires after 5 minutes.
+- Text, images, and regular files are supported; directories are not.
 
 ## Pair Devices
 
 <Steps>
 <Step>
 
-Run `unic pair` (or `unic device add`) in a terminal on device A and press Enter to display a 6-digit pairing code and a compact terminal QR code (pass `--no-qr` to hide the QR code):
+Run `unic pair` on device A and press Enter to show a 6-digit pairing code and a compact terminal QR code (pass `--no-qr` to hide the QR code):
 
 ```sh
 unic pair
@@ -39,23 +49,36 @@ unic pair
 </Step>
 <Step>
 
-Enter that 6-digit code on device B or pass a full `unic-pair:` ticket. On mobile, you can also scan the terminal QR code:
+Enter the 6-digit code on device B, or paste a full `unic-pair:` ticket. Mobile apps can also scan the terminal QR code:
 
 ```sh
-unic pair 123456
+unic pair 482913
 ```
 
 </Step>
 <Step>
 
-Both terminals transition **inline** to a fingerprint verification card showing all 8 hex groups. Confirm the fingerprints match on both devices, then press `y` on each side to approve (`r` rejects, `n`/Enter defers). The command waits for the connection to open before exiting:
+Both terminals switch inline to a fingerprint verification card showing all 8 hex groups. Confirm both devices display the exact same fingerprint, then press `y` on each side (`r` rejects, `n` or Enter defers):
+
+```text
+✓ Pairing request from "MacBook-Pro" (used pairing code)
+
+  Fingerprint:
+  4A1F 9C02 7B3E 88D1
+  F056 22AE 19C4 6E3B
+
+Compare all 8 groups on both devices.
+[y] Approve   [r] Reject   [n] Later (default: n): y
+approved: connected to MacBook-Pro (dev_9f8e7d6c)
+```
+
+If you deferred approval, review pending requests interactively at any time:
 
 ```sh
-# To review pending requests later in a terminal:
 unic device approve
 ```
 
-In non-interactive scripts or `--json` mode, use `unic device list` and `unic device approve <id> '<fingerprint-shown-on-peer>'`. For a `lan:<request>` entry, use the request identifier. On first pairing, compare the full fingerprint on both devices before running `unic device approve lan:<request> lan FINGERPRINT`. Success acknowledges only the local decision.
+For scripts, `--json` mode, or `lan:<request>` LAN Direct approvals, see the [device command reference](./reference#device).
 
 </Step>
 </Steps>
@@ -66,13 +89,13 @@ In non-interactive scripts or `--json` mode, use `unic device list` and `unic de
 unic send --to all "hello"            # all paired devices
 unic send --to laptop "hello"         # by device name or ID
 echo hello | unic send --to all       # read from stdin
-unic send --to laptop -f report.pdf      # file or directory
+unic send --to laptop -f report.pdf   # file or directory
 unic send --to all --png shot.png     # PNG image
 ```
 
-For files over the cross-network limit, [approve LAN Direct on both devices](../core-features/devices). Cross-network pairing alone is insufficient. Select the device on the same LAN.
+For files above the cross-network limit, [approve LAN Direct on both devices](../core-features/devices) first and target the peer on the same LAN with `--to`.
 
-`send --to` waits for the send operation to finish; if the content is committed to history but sending did not fully complete, the exit code is `4`.
+`send --to` waits for the transfer to finish. If the item is saved to local history but sending did not fully complete, the exit code is [`4`](./reference#exit-codes).
 
 ## Browse History
 
@@ -80,18 +103,30 @@ For files over the cross-network limit, [approve LAN Direct on both devices](../
 unic h list                 # newest first, 20 items by default
 unic h show                 # print content of the newest item
 unic h show @2              # 2nd newest item
-unic h tag @1 --add work
-unic h delete @3
+unic h tag @1 --add work    # tag the newest item
+unic h delete @3            # delete the 3rd newest item
 ```
 
-`@N` refers to the Nth newest item; you can also use an item ID directly.
+`@N` refers to the Nth newest item; you can also pass an item ID directly.
 
 ## Check Status and Settings
 
 ```sh
-unic status                 # local device and peers
-unic config                 # current settings
+unic status                 # check service, local device, and peers
+unic config                 # print active settings
 unic config set sync.directories.automatic true
 ```
 
-See the full command list in [Command Reference](./reference).
+Sample output from `unic status`:
+
+```text
+profile   default (/Users/alice/Library/Application Support/unic)
+daemon    running (standalone, pid 41208, up 14m22s)
+device    Work-MacBook (dev_1a2b3c4d)
+clipboard headless (system clipboard unavailable)
+
+ID            NAME         STATE                 DEVICE           LAST SEEN  SYNC COMPATIBILITY
+dev_9f8e7d6c  MacBook-Pro  online (direct, 4ms)  Computer · macOS 2s ago     -
+```
+
+See the full subcommand list in [Command Reference](./reference).

@@ -6,37 +6,52 @@ description: 获取 unic 与 unicd，了解数据目录与首次初始化。
 命令行版本由两个程序组成：
 
 - `unic`：命令行客户端，所有操作都通过它完成。
-- `unicd`：后台服务，持有本机历史、插件与网络连接。
+- `unicd`：后台服务，负责维护本机历史、插件与网络连接。
 
-两者都不依赖任何图形界面库，可以在无桌面环境的服务器上运行。发行包中还提供 `uniclip` 作为 `unic` 的别名（macOS/Linux 为相对符号链接，Windows 为 `uniclip.cmd`），用法完全相同。
+两者不依赖任何图形界面库，适合终端、SSH 与无头服务器。发行包还提供 `uniclip` 作为 `unic` 的别名（macOS / Linux 为相对符号链接，Windows 为 `uniclip.cmd`），用法完全相同。
 
 ## 获取方式
 
-<Tabs items={['npm', '压缩包', '从源码构建']}>
+<Tabs items={['npm', 'Homebrew', '压缩包', '从源码构建']}>
 <Tab value="npm">
 
-CLI 通过 npm 包 `@uniclipboard/cli` 分发，按平台自动选择对应的二进制包。`alpha` 标签为预览通道，`latest` 为稳定通道。
+需要先安装 [Node.js](https://nodejs.org/)（自带 `npm`）。`@uniclipboard/cli` 会自动下载当前平台对应的原生二进制包：
 
 ```sh
-npm install -g @uniclipboard/cli          # 稳定通道
-npm install -g @uniclipboard/cli@alpha    # 预览通道
+npm install -g @uniclipboard/cli          # 稳定通道（latest）
+npm install -g @uniclipboard/cli@alpha    # 预览通道（alpha）
 ```
 
-安装后可直接使用 `unic`、`uniclip` 与 `unicd`。
+安装完成后即可直接使用 `unic`、`uniclip` 与 `unicd`。
+
+</Tab>
+<Tab value="Homebrew">
+
+macOS 用户可以通过 [Homebrew](https://brew.sh) 安装。官方 Tap 位于 [UniClipboard/homebrew-tap](https://github.com/UniClipboard/homebrew-tap)：
+
+```sh
+brew install --formula UniClipboard/tap/uniclipboard
+```
+
+该仓库同时包含同名的桌面端 Cask，加上 `--formula` 可以明确安装命令行版（包含 `unic`、`uniclip` 和 `unicd`）。
 
 </Tab>
 <Tab value="压缩包">
 
-版本化压缩包内含 `unic`、`unicd` 与 `uniclip` 别名。解压到任意目录即可使用；`unic` 与 `unicd` 必须保持在同一目录，因为 `unic` 会从自身所在目录启动 `unicd`。移动解压后的目录不会破坏别名。
+从 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载对应平台与架构的 CLI 压缩包。
+
+解压到任意目录即可使用。请把 `unic` 和 `unicd` 留在同一目录下，因为 `unic` 会从自身所在目录启动 `unicd`。移动整个目录不会破坏 `uniclip` 别名。
 
 </Tab>
 <Tab value="从源码构建">
 
-需要 Go 工具链：
+需要先安装 [Go](https://go.dev/dl/) 工具链和 Git：
 
 ```sh
+git clone https://github.com/UniClipboard/UniClipboard.git
+cd UniClipboard
 go build -o dist/ ./app/service/cmd/unic ./app/service/cmd/unicd
-# 或
+# 或使用 Makefile
 make build-headless
 ```
 
@@ -44,49 +59,68 @@ make build-headless
 </Tabs>
 
 <Callout type="info">
-桌面版安装包已自带 `unic` / `unicd`，放在应用私有目录中。通过 Scoop Extras 安装桌面版时，Scoop 也会为这两个程序创建终端命令。其他桌面安装方式如需在终端使用命令行，请单独安装 CLI。如果同时安装多个版本，终端使用的版本由命令搜索路径决定。
+桌面版安装包已自带私有的 `unic` 与 `unicd`，不会覆盖独立安装的 CLI。通过 Scoop Extras 安装桌面版时，Scoop 也会为它们创建终端命令；其他桌面安装方式如需在终端使用，请单独安装 CLI。如果装了多个版本，终端以 `PATH` 搜索顺序为准。
 </Callout>
 
 ## 检查版本
 
-以下命令不会启动服务，也不需要初始化：
+以下命令不会启动后台服务，也不需要提前初始化：
 
 ```sh
 unic --version --json
 unicd --version --json
 ```
 
-输出包含产品版本、构建号与源码提交。`unicd` 还通过 `sync_compat_version` 报告引擎的同步兼容版本。
+`unic --version --json` 的输出示例：
+
+```json
+{"build_number":"42","product":"cli","program":"unic","source_sha":"a1b2c3d","version":"2.0.0"}
+```
+
+`unicd --version --json` 还会额外返回 `sync_compat_version`，用于标识当前引擎的同步兼容版本。
 
 ## 数据目录
 
-数据目录（数据库、配置、插件、套接字等）按以下顺序确定：
+数据目录存放数据库、配置文件、插件与控制套接字，按以下顺序确定：
 
-1. 环境变量 `UNIC_HOME`（会被转为绝对路径）。
-2. 可执行文件旁存在普通文件 `portable.dat` 时，使用同级的 `data/` 目录（便携模式）。
-3. 发行版默认使用用户配置目录下的 `unic/`；版本号为 `dev` 的开发构建使用 `unic-development/`。
+1. 环境变量 `UNIC_HOME`（自动转为绝对路径）。
+2. 可执行文件旁存在普通文件 `portable.dat` 时，使用同级 `data/` 目录（便携模式）。
+3. 默认使用[用户配置目录](../reference/environment#默认数据目录)下的 `unic/`（开发构建为 `unic-development/`）。
 
-本地套接字默认位于数据目录内，可用 `UNIC_SOCK` 覆盖。详见[环境变量](../reference/environment)。
+本地套接字默认位于数据目录内，可用 `UNIC_SOCK` 覆盖，详见[环境变量](../reference/environment)。
 
-v2 的数据目录与 v1 完全独立，替换程序不会自动导入 v1 数据。
+v2 的数据目录与 v1 完全独立，升级或替换程序不会自动导入 v1 数据。
 
 ## 首次初始化
 
-每个数据目录在第一次使用前都必须显式完成初始化，否则业务命令会以退出码 `6`（原因 `migration_required`）拒绝执行。帮助、版本、`init` 与 `migrate` 本身不受限制。
+每个数据目录在首次使用前必须显式初始化。未初始化时，业务命令会以退出码 [`6`](./reference#退出码)（原因 `migration_required`）拒绝执行；帮助、版本、`init` 与 `migrate` 不受此限制。
 
 <Steps>
 <Step>
 
-运行初始化向导（没有 v1 数据时直接完成；交互终端中检测到 v1 数据时会提示选择导入或全新开始）：
+运行初始化向导。若没有检测到 v1 数据会直接完成；在交互终端检测到 v1 数据时，会提示导入旧历史或全新开始：
 
 ```sh
 unic init
 ```
 
+成功后的输出示例：
+
+```text
+✓ Initialized profile "default"
+  directory  /Users/alice/Library/Application Support/unic
+  config     /Users/alice/Library/Application Support/unic/config.toml
+
+Next steps:
+  unic daemon start       Keep syncing in the background
+  unic send "hello"       Share once with a 6-digit code
+  unic device add         Pair another device
+```
+
 </Step>
 <Step>
 
-如需直接导入 v1 历史（参见 [从 v1 迁移](../migration/v1-to-v2)），或跳过已知 v1 数据全新开始：
+如需直接导入 v1 历史（见[从 v1 迁移](../migration/v1-to-v2)），或跳过已知 v1 数据全新开始：
 
 ```sh
 unic migrate           # 直接导入默认 v1 数据
@@ -96,6 +130,11 @@ unic init --fresh      # 非交互跳过已知 v1 数据
 </Step>
 </Steps>
 
-自动化脚本也可使用 `unic init --json` 或 `unic migrate --initialize-empty --json`。部分导入、失败、取消或 `--dry-run` 都不会完成初始化；存在真实部分导入形成的 `pending` 状态时，需重跑 `unic migrate` 完成，或显式运行 `unic init --fresh --discard-pending` 放弃。在桌面版中完成的导入同样满足该要求，但桌面版欢迎页上的“跳过”不会为 CLI 完成初始化。
+### 脚本初始化与常见问题
+
+- **非交互与自动化脚本**：可使用 `unic init --json` 或 `unic migrate --initialize-empty --json`。
+- **不会完成初始化的情况**：部分导入、执行失败、中途取消或使用 `--dry-run` 时，目录仍保持未就绪。
+- **处理 `pending` 状态**：如果存在未完成的迁移，请重跑 `unic migrate` 继续完成；若决定放弃，可显式运行 `unic init --fresh --discard-pending`。
+- **与桌面端的关系**：在桌面端完成 v1 导入同样满足 CLI 初始化要求；但点击桌面端欢迎页上的“跳过”，不会为 CLI 完成初始化。
 
 下一步：[CLI 快速上手](./getting-started)。

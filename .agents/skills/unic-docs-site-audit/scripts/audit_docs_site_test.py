@@ -223,11 +223,11 @@ class AuditDocsSiteTest(unittest.TestCase):
             # UI-heavy page with 0 real images, broken images, and placeholders
             write_file(
                 site / "content/docs/zh/core-features/meta.json",
-                json.dumps({"title": "核心功能", "pages": ["sync", "empty-ui"]}),
+                json.dumps({"title": "核心功能", "pages": ["sync", "empty-ui", "diagrammed", "self-hosting-relay"]}),
             )
             write_file(
                 site / "content/docs/en/core-features/meta.json",
-                json.dumps({"title": "Core", "pages": ["sync", "empty-ui"]}),
+                json.dumps({"title": "Core", "pages": ["sync", "empty-ui", "diagrammed", "self-hosting-relay"]}),
             )
             write_file(
                 site / "content/docs/zh/meta.json",
@@ -271,6 +271,22 @@ Replace later.
                 site / "content/docs/en/core-features/empty-ui.mdx",
                 "---\ntitle: Empty UI\n---\n\nA UI-heavy page with no screenshots.\n",
             )
+            write_file(
+                site / "content/docs/zh/core-features/diagrammed.mdx",
+                "---\ntitle: 架构图页\n---\n\n```mermaid\nflowchart LR\n  A --> B\n```\n",
+            )
+            write_file(
+                site / "content/docs/en/core-features/diagrammed.mdx",
+                "---\ntitle: Diagrammed\n---\n\n```mermaid\nflowchart LR\n  A --> B\n```\n",
+            )
+            write_file(
+                site / "content/docs/zh/core-features/self-hosting-relay.mdx",
+                "---\ntitle: 自部署混合中转\n---\n\n使用 Docker Compose 部署服务。\n",
+            )
+            write_file(
+                site / "content/docs/en/core-features/self-hosting-relay.mdx",
+                "---\ntitle: Self-Hosting Hybrid Relay\n---\n\nDeploy with Docker Compose.\n",
+            )
 
             mech = audit.scan_docs_site(site)
             by_rule = {}
@@ -282,6 +298,8 @@ Replace later.
             self.assertGreaterEqual(len(by_rule.get("screenshot-placeholder", [])), 3)
             missing_ui_files = {f["file"] for f in by_rule.get("missing-ui-screenshot", [])}
             self.assertIn("docs-site/content/docs/zh/core-features/empty-ui.mdx", missing_ui_files)
+            self.assertNotIn("docs-site/content/docs/zh/core-features/diagrammed.mdx", missing_ui_files)
+            self.assertNotIn("docs-site/content/docs/zh/core-features/self-hosting-relay.mdx", missing_ui_files)
             self.assertNotIn("docs-site/content/docs/zh/cli/reference.mdx", missing_ui_files)
 
     def test_detects_links_cards_autolinks_and_backtick_urls(self) -> None:

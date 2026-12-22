@@ -35,6 +35,11 @@ LANGS = ("zh", "en")
 
 UI_HEAVY_PREFIXES = ("getting-started/", "core-features/", "migration/")
 UI_HEAVY_EXACT = ("plugins/marketplace.mdx", "plugins/external-channels.mdx")
+UI_HEAVY_EXCLUDED = (
+    "getting-started/install.mdx",
+    "core-features/self-hosting-relay.mdx",
+)
+MERMAID_BLOCK_RE = re.compile(r"^\s*`{3,}\s*mermaid\b", re.MULTILINE)
 
 SEVERITY_ORDER = {"P0": 0, "P1": 1, "P2": 2}
 VALID_CATEGORIES = (
@@ -228,6 +233,8 @@ def is_within(child: Path, parent: Path) -> bool:
 
 
 def is_ui_heavy_page(rel_posix: str) -> bool:
+    if rel_posix in UI_HEAVY_EXCLUDED:
+        return False
     return rel_posix.startswith(UI_HEAVY_PREFIXES) or rel_posix in UI_HEAVY_EXACT
 
 
@@ -844,8 +851,9 @@ def scan_docs_site(
                             )
                         )
 
-            # UI-heavy page with 0 screenshots
-            if is_ui_heavy_page(rel) and page_image_count == 0:
+            # UI-heavy page with 0 screenshots or Mermaid diagrams
+            has_mermaid = bool(MERMAID_BLOCK_RE.search(src))
+            if is_ui_heavy_page(rel) and page_image_count == 0 and not has_mermaid:
                 findings.append(
                     make_finding(
                         source="mechanical",
@@ -855,7 +863,7 @@ def scan_docs_site(
                         file=file_rel,
                         line=0,
                         title="UI-heavy page has 0 screenshots",
-                        evidence=f"{lang}/{rel} is in a UI-focused section but embeds 0 images.",
+                        evidence=f"{lang}/{rel} is in a UI-focused section but embeds 0 images or diagrams.",
                         fix="Add real UI screenshot(s) under docs-site/public/images/docs/ where visual steps help beginners (never fabricate screenshots).",
                     )
                 )

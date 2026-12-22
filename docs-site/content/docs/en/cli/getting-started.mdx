@@ -15,9 +15,9 @@ A `unicd` you started yourself or the Desktop app's service is never stopped by 
 A temporary service exists only while commands are running, so **content cannot be received between commands**. To stay online continuously, run `unicd` persistently or keep the Desktop app open. See [Headless Deployment](./headless-deployment).
 </Callout>
 
-## One-Off Transfer Without Pairing
+## Quick Transfer (One-Off Transfer Without Pairing)
 
-Use [one-off transfers](../core-features/quick-transfer) to send content once without pairing devices:
+Use [Quick Transfer](../core-features/quick-transfer) (one-off transfer) to send content once without pairing devices:
 
 ```sh
 unic send "hello"      # prints a 6-digit code and link, waits for one receiver
@@ -31,7 +31,7 @@ unic recv 482913       # you can also paste the link
 
 The receiver can also open [try.uniclipboard.app](https://try.uniclipboard.app) in a browser and enter the 6-digit code.
 
-- One-off transfers do not pair devices or create long-term trust.
+- Quick Transfers do not pair devices or create long-term trust.
 - Each transfer is limited to 20 MiB and 50 items, and the 6-digit code expires after 5 minutes.
 - Text, images, and regular files are supported; directories are not.
 

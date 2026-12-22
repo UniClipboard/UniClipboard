@@ -89,7 +89,7 @@ Add-Content -Path $PROFILE -Value 'uniclip completion powershell | Out-String | 
 | `1` | Failed |
 | `2` | Usage error |
 | `3` | Migration partially completed |
-| `4` | Committed but incomplete (send, approval, or wait window did not complete; one-off transfer cancelled or undelivered) |
+| `4` | Committed but incomplete (send, approval, or wait window did not complete; Quick Transfer cancelled or undelivered) |
 | `5` | Command completed, but stopping the temporary `unicd` failed |
 | `6` | Initialization required (`migration_required`); run `unic init` or `unic migrate` |
 
@@ -107,7 +107,7 @@ Requirement: `service`. Provide content in exactly one way: text arguments, `-f`
 
 | Flag | Description |
 |---|---|
-| `--to all\|DEVICE` | Send to all paired devices, or one device by ID or name; omit for a [one-off transfer](../core-features/quick-transfer) |
+| `--to all\|DEVICE` | Send to all paired devices, or one device by ID or name; omit for a [Quick Transfer](../core-features/quick-transfer) |
 | `-f` | Treat positional arguments as files or directories (regular files and directories only) |
 | `--png PATH` | Send a PNG image |
 | `--request-id KEY` | Idempotency key, used only with `--to`; auto-generated when omitted |
@@ -121,11 +121,11 @@ Requirement: `service`. Provide content in exactly one way: text arguments, `-f`
 - If content was committed to history but sending did not fully succeed, the exit code is `4`.
 - For files above the cross-network limit, [approve LAN Direct on both devices](../core-features/devices) and target the peer on the same LAN with `--to DEVICE`; the CLI extends its wait while bytes continue flowing.
 
-**One-off transfer (without `--to`)**:
+**Quick Transfer (without `--to`)**:
 
 - Prints a 6-digit code and link, then waits for one receiver until delivered, failed, or expired (`Ctrl+C` cancels).
 - With `--json`, the first JSON line carries the code and link, followed by a final status line on completion.
-- Exits with `4` if undelivered or cancelled. Directories are not supported in [one-off transfers](../core-features/quick-transfer) and require `--to`.
+- Exits with `4` if undelivered or cancelled. Directories are not supported in [Quick Transfer](../core-features/quick-transfer) and require `--to`.
 
 ## recv
 
@@ -138,7 +138,7 @@ unic recv dismiss ID
 
 Requirement: `service`.
 
-- `recv CODE|LINK`: receive from a [one-off transfer](../core-features/quick-transfer) (spaces or hyphens are allowed in the 6-digit code). Text writes to stdout; other content reports name and size to stderr and saves to history. Pairing codes cannot be used with `recv`.
+- `recv CODE|LINK`: receive from a [Quick Transfer](../core-features/quick-transfer) (spaces or hyphens are allowed in the 6-digit code). Text writes to stdout; other content reports name and size to stderr and saves to history. Pairing codes cannot be used with `recv`.
 - `recv` / `recv list`: list recently received items as JSON.
 - `recv show ID [PART]`: write the selected part (default `0`) of a received item to stdout.
 - `recv dismiss ID`: remove an item from the received list.

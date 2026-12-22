@@ -207,6 +207,7 @@ Per-plugin instance settings:
 | `on_error` | Overrides global `on_error` (processor plugins only) |
 | `config` | Plugin-specific settings table; preserved across installs and upgrades; requires restart |
 | `implementation` | Plugin executable for an external sync backend instance |
+| `sync` | Sync backend policy table (`[plugins.instances."<ID>".sync]`): `text`, `images`, and `files` each default to `true`; external channels also support `auto_file_max_bytes` (defaults to `0`, no extra automatic-send file size cap; built-in `builtin.tailcat` uses `sync.cross_network_file_max_bytes` instead) |
 | `cue_allow_local_copy` | Overrides `desktop.cue.allow_local_copy` for this plugin instance |
 
 Built-in plugin settings (see [Tags and Actions](../core-features/tags-and-actions) for `builtin.classify` rules):

@@ -205,6 +205,7 @@ enabled = false
 | `on_error` | 覆盖全局 `on_error`，仅适用于处理器插件 |
 | `config` | 插件自定义设置表；安装或升级插件时保留；需重启 |
 | `implementation` | 外部同步后端实例对应的插件程序 |
+| `sync` | 同步后端的收发策略表（`[plugins.instances."<ID>".sync]`）：`text`、`images`、`files` 默认均为 `true`；外部渠道还可设置 `auto_file_max_bytes`（默认 `0`，不额外限制自动发送文件大小；内置 `builtin.tailcat` 改由 `sync.cross_network_file_max_bytes` 控制） |
 | `cue_allow_local_copy` | 覆盖 `desktop.cue.allow_local_copy`，控制该插件在本地复制时是否触发轻提示 |
 
 内置插件专有配置（`builtin.classify` 分类与自定义规则详见[标签与动作](../core-features/tags-and-actions)）：

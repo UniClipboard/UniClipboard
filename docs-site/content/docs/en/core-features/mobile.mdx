@@ -10,7 +10,7 @@ The Unic mobile app (iOS and Android) embeds the full sync engine with a local S
 - **Local History & Search**: Browse synced and locally saved text, links, images, files, and directories (up to 200 entries in the directory viewer) with keyword search, tag filters, and multi-selection.
 - **Send Directly**: Tap the `+` menu to take a photo with the camera, pick images from your photo library, or choose files from the system document picker.
 - **Nearby access** — On Android, nearby discovery requires Android 14 or later. Allow local network access when prompted. If you denied access, use the inline button in the Nearby Devices card to request permission or open system settings, or use a six-digit code.
-- **Device Pairing & Verification**: In **Devices → Add Device**, match the four-digit label of a [nearby device](./devices), compare the full fingerprints on both devices. You can also generate or enter 6-digit pairing codes and verify fingerprints before approving devices. Scan a QR code when the app offers a scanner. Keep **Automatic sync** or open **Advanced** and select **LAN Direct only** for a new pairing. Select **Confirm & Connect**. You can cancel while waiting for the other device.
+- **Device Pairing & Verification**: In **Devices → Add Device**, match the four-digit label of a [nearby device](./devices), compare the full fingerprints on both devices. You can also generate or enter 6-digit pairing codes and verify fingerprints before approving devices. You can also scan a pairing QR code. Keep **Automatic sync** or open **Advanced** and select **LAN Direct only** for a new pairing. Select **Confirm & Connect**. You can cancel while waiting for the other device.
 - **Export & Share**: For a single available image or video file, including PNG or MP4 files received from another device, long-press its history card and choose **Save to gallery**, or open its details and choose the same action from the top-right **More** menu. Use **Save file** for other files. History details also open `http(s)` links and invoke the system share sheet.
 - **Storage & Diagnostics**: Manage the app storage limit, clear local image preview caches, or import v1 history under **Settings → Storage**; export redacted local diagnostic logs under **Settings → Diagnostic logs**. Telemetry controls are available in builds that support telemetry.
 - **Cloud & Hybrid Relay**: Sign in to Unic Cloud at the top of **Settings** for zero-wait, zero-knowledge E2EE temporary relay, or configure a self-hosted relay URL under **Settings → Advanced Network → Hybrid Relay**. See [Hybrid Relay & Self-Hosting](./hybrid-relay).
@@ -122,7 +122,7 @@ When you select Shizuku, **Ready** appears only after the clipboard service conn
 
 Both `arm64-v8a` and `armeabi-v7a` APKs support updates under **Settings → About**. The updater selects a compatible APK from the `stable` or `alpha` channel, verifies its SHA-256 digest, and opens the system installer.
 
-The F-Droid build uses 6-digit pairing codes and leaves app updates to F-Droid. It keeps local diagnostic export available and disables telemetry upload.
+The F-Droid build leaves app updates to F-Droid instead of using the in-app updater. It supports QR code and 6-digit code pairing, keeps local diagnostic export available, and disables telemetry upload.
 
 ## Background Suspension & Offline Delivery
 

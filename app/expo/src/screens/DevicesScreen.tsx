@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
-import { Alert, AppState, Text, TextInput, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Alert, Linking, Text, TextInput, View } from 'react-native';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTranslation } from 'react-i18next';
 
 import { AppBottomSheet, AppButton, AppHost } from '@/components/ui';
-import { parseEngineError } from '@/engine/nativeModule';
+import { parseEngineError, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
 import type { EngineCandidate } from '@/engine/types';
 import { useTheme } from '@/hooks/useTheme';
@@ -26,7 +26,6 @@ import {
 } from '@/screens/pairing/pairingUtils';
 import { usePairingFlow } from '@/screens/pairing/usePairingFlow';
 import { SettingsPage } from '@/screens/settings/SettingsPage';
-import { PairingScanner } from './PairingScanner';
 
 export function DevicesScreen(_props: SpaceDeviceTarget) {
   const { t } = useTranslation();
@@ -42,28 +41,40 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
   const candidates = useEngineStore((s) => s.candidates);
 
   const flow = usePairingFlow(focused);
-  const [scanOpen, setScanOpen] = useState(false);
-  const [foreground, setForeground] = useState(AppState.currentState === 'active');
+  const scanningRef = useRef(false);
   const [selectedDeviceID, setSelectedDeviceID] = useState<string | null>(null);
   const [selectedCandidate, setSelectedCandidate] = useState<EngineCandidate | null>(null);
   const [name, setName] = useState('');
 
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      const active = state === 'active';
-      setForeground(active);
-      if (!active) setScanOpen(false);
-    });
-    return () => sub.remove();
-  }, []);
-
-  useEffect(() => {
-    if (!focused || mode !== 'live') setScanOpen(false);
-  }, [focused, mode]);
-
   const errorText = (error: unknown) => {
     const code = parseEngineError(error).code;
     return t(`errors:engine.${code}`, { defaultValue: t('errors:engine.internal') });
+  };
+
+  const handleScanJoin = async () => {
+    if (scanningRef.current) return;
+    scanningRef.current = true;
+    try {
+      const scanned = await unicEngineNative.scanQRCode(
+        t('common:action.cancel'),
+        t('settingsSync:lan.qr.hint'),
+      );
+      if (scanned) flow.submitInput(scanned);
+    } catch (error) {
+      const parsed = parseEngineError(error);
+      if (parsed.code === 'permission_denied') {
+        Alert.alert(t('settingsSync:lan.qr.permissionTitle'), pair('cameraPermission'), [
+          { text: t('common:action.cancel'), style: 'cancel' },
+          { text: pair('openSettings'), onPress: () => void Linking.openSettings() },
+        ]);
+      } else if (parsed.code === 'unsupported') {
+        Alert.alert(pair('actionFailed'), t('home:toast.cameraUnavailable'));
+      } else {
+        Alert.alert(pair('actionFailed'), errorText(error));
+      }
+    } finally {
+      scanningRef.current = false;
+    }
   };
 
   const run = async (action: () => Promise<unknown>) => {
@@ -96,7 +107,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
             title: pair('newDevice'),
             footer: pair('overviewEmptyBody'),
             rows: [
-              { id: 'devices-scan', title: pair('scanShort'), onPress: () => setScanOpen(true) },
+              { id: 'devices-scan', title: pair('scanShort'), onPress: () => void handleScanJoin() },
               {
                 id: 'devices-join',
                 title: pair('codeShort'),
@@ -210,7 +221,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
         onSubmitInput={flow.submitInput}
         onSwitchToScan={() => {
           flow.close();
-          setScanOpen(true);
+          void handleScanJoin();
         }}
         onRegenerateCode={() => void flow.generateCode()}
         onCancelCode={() => void flow.cancelCode()}
@@ -222,28 +233,6 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
         onRetryEntry={flow.retryEntry}
         onClose={flow.close}
       />
-
-      <AppBottomSheet visible={scanOpen} onDismiss={() => setScanOpen(false)}>
-        <View style={{ padding: 16, gap: 12 }}>
-          <Text style={titleStyle}>{pair('scanShort')}</Text>
-          {scanOpen && focused && foreground ? (
-            <PairingScanner
-              onRead={(value) => {
-                setScanOpen(false);
-                flow.submitInput(value);
-              }}
-            />
-          ) : null}
-          <AppHost matchContents={{ vertical: true }}>
-            <AppButton
-              title={t('common:action.cancel')}
-              variant="text"
-              fullWidth
-              onPress={() => setScanOpen(false)}
-            />
-          </AppHost>
-        </View>
-      </AppBottomSheet>
 
       <AppBottomSheet
         visible={selectedCandidate !== null}

@@ -30,7 +30,7 @@ fi
 
 if [[ $PHASE != prepare ]]; then
   cd "$EXPO_DIR/android"
-  if ! grep -Fq "expoAutolinking.exclude = ['expo-camera']" settings.gradle; then
+  if [[ ! -f settings.gradle ]]; then
     echo 'error: run the F-Droid prepare phase before assembling' >&2
     exit 1
   fi

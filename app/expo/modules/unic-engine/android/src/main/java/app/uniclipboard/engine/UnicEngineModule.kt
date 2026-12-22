@@ -49,6 +49,7 @@ private const val REQ_PICK_SETUP_FOLDER = 0x5501
 private const val REQ_PICK_UPLOAD_FILE = 0x5502
 private const val REQ_PICK_IMAGE = 0x5503
 private const val REQ_SAVE_FILES = 0x5504
+private const val REQ_SCAN_QR = 0x5505
 
 class UnicEngineModule : Module() {
   private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
@@ -86,6 +87,7 @@ class UnicEngineModule : Module() {
 
   private var pendingPickerCommit: PickerCommit? = null
   private var pendingImage: ImageRequest? = null
+  private var pendingQRScan: Promise? = null
   private var pendingExport: ExportRequest? = null
 
   private val uiListener = object : IEngineUi.Stub() {
@@ -790,6 +792,8 @@ class UnicEngineModule : Module() {
         bridge = null
       }
       pendingImage?.cameraFile?.delete()
+      pendingQRScan?.resolve(null)
+      pendingQRScan = null
       pendingPickerCommit?.cancel?.invoke()
       pendingPickerCommit = null
       pendingExport?.staged?.directory?.deleteRecursively()
@@ -875,6 +879,24 @@ class UnicEngineModule : Module() {
           val uri = payload.data!!.data!!
           commitAfterResume(promise) {
             promise.resolve(commitPickedFile(uri, deviceIdsJson, sendSessionID, documentPicker = true))
+          }
+        }
+
+        REQ_SCAN_QR -> {
+          val promise = pendingQRScan ?: return@OnActivityResult
+          pendingQRScan = null
+          when (payload.resultCode) {
+            Activity.RESULT_OK -> {
+              val value = payload.data?.getStringExtra(PairingQRScannerActivity.EXTRA_QR_VALUE)
+              promise.resolve(value)
+            }
+            PairingQRScannerActivity.RESULT_ERROR -> {
+              val code = payload.data?.getStringExtra(PairingQRScannerActivity.EXTRA_ERROR_CODE) ?: "internal"
+              val message = payload.data?.getStringExtra(PairingQRScannerActivity.EXTRA_ERROR_MESSAGE)
+                ?: "QR scanner failed"
+              promise.reject(rawCodeException(code, message))
+            }
+            else -> promise.resolve(null)
           }
         }
       }
@@ -1345,6 +1367,49 @@ class UnicEngineModule : Module() {
         val permissions = appContext.permissions
         val permission = Manifest.permission.CAMERA
         if (!camera || permissions?.hasGrantedPermissions(permission) == true) {
+          open()
+        } else if (permissions == null) {
+          promise.reject(rawCodeException("permission_denied", "camera access unavailable"))
+        } else {
+          permissions.askForPermissions({ result ->
+            if (result[permission]?.status == PermissionsStatus.GRANTED) open()
+            else promise.reject(rawCodeException("permission_denied", "camera access denied"))
+          }, permission)
+        }
+      }
+    }
+
+    AsyncFunction("scanQRCode") { cancelLabel: String, hint: String, promise: Promise ->
+      val open = {
+        val activity = appContext.currentActivity
+        if (activity == null) {
+          promise.reject(rawCodeException("invalid_state", "no foreground activity"))
+        } else if (pendingQRScan != null) {
+          promise.reject(rawCodeException("invalid_state", "QR scanner already active"))
+        } else if (!PairingQRScannerActivity.hasCamera(activity)) {
+          promise.reject(rawCodeException("unsupported", "QR scanning is unavailable on this device"))
+        } else {
+          try {
+            val intent = Intent(activity, PairingQRScannerActivity::class.java).apply {
+              putExtra(PairingQRScannerActivity.EXTRA_CANCEL_LABEL, cancelLabel)
+              putExtra(PairingQRScannerActivity.EXTRA_HINT, hint)
+            }
+            pendingQRScan = promise
+            activity.startActivityForResult(intent, REQ_SCAN_QR)
+          } catch (error: Exception) {
+            pendingQRScan = null
+            promise.reject(moduleException(error))
+          }
+        }
+      }
+      mainHandler.post {
+        val activity = appContext.currentActivity
+        val skipPermission = activity != null &&
+          activity.packageName == "app.uniclipboard.shell" &&
+          mobileLaunchOverride(activity, "UNIC_E2E_EMPTY_SCANNER") == "1"
+        val permissions = appContext.permissions
+        val permission = Manifest.permission.CAMERA
+        if (skipPermission || permissions?.hasGrantedPermissions(permission) == true) {
           open()
         } else if (permissions == null) {
           promise.reject(rawCodeException("permission_denied", "camera access unavailable"))

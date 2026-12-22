@@ -104,8 +104,7 @@ try {
         throw new Error(
           `Barrel @expo/vector-icons import in ${relative(root, file)}; use subpath imports (e.g. @expo/vector-icons/Ionicons) to avoid bundling all icon fonts`,
         );
-      const pairingScanner = file === join(root, "src", "screens", "PairingScanner.tsx") && specifier === "expo-camera";
-      if (specifier && forbidden.test(specifier) && !pairingScanner)
+      if (specifier && forbidden.test(specifier))
         throw new Error(
           `Integration import in ${relative(root, file)}: ${specifier}`,
         );
@@ -133,7 +132,7 @@ try {
     exitCode: 0,
   });
   const pkg = JSON.parse(readFileSync("package.json"));
-  if (Object.keys(pkg.dependencies).some((name) => name !== "expo-camera" && forbidden.test(name)))
+  if (Object.keys(pkg.dependencies).some((name) => forbidden.test(name)))
     throw new Error("Integration package in dependencies");
   run("types", ["node_modules/typescript/bin/tsc", "--noEmit"]);
   run("designspec", ["scripts/designspec/run.mjs"]);

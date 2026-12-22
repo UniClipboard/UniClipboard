@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.CAMERA" />
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -15,12 +16,20 @@
   <uses-permission android:name="android.permission.READ_LOGS" />
   <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
+  <uses-feature android:name="android.hardware.camera" android:required="false" />
+  <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+
   <!-- Package visibility (Android 11+) so Unic can detect and launch Shizuku. -->
   <queries>
     <package android:name="moe.shizuku.privileged.api" />
   </queries>
 
   <application>
+    <activity
+      android:name=".PairingQRScannerActivity"
+      android:exported="false"
+      android:theme="@android:style/Theme.Black.NoTitleBar" />
+
     <service
       android:name=".BackgroundSyncService"
       android:process=":sync"

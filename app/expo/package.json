@@ -34,7 +34,6 @@
     "expo": "57.0.22",
     "expo-application": "57.0.3",
     "expo-blur": "57.0.3",
-    "expo-camera": "57.0.6",
     "expo-crypto": "57.0.4",
     "expo-font": "57.0.4",
     "expo-glass-effect": "57.0.3",
@@ -62,14 +61,5 @@
     "babel-preset-expo": "57.0.11",
     "sf-symbols-typescript": "2.2.0",
     "typescript": "6.0.3"
-  },
-  "expo": {
-    "autolinking": {
-      "ios": {
-        "exclude": [
-          "expo-camera"
-        ]
-      }
-    }
   }
 }

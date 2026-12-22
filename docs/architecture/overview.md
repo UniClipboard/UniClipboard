@@ -452,11 +452,13 @@ About shows the available version and active download progress.
 
 Native builds (`modules/unic-engine`) embed the root Go Engine via
 `bindings/mobile`. iOS links `UnicCore.xcframework` in its native host and
-excludes unused `expo-camera` autolinking (using Swift `PairingQRScanner`
-instead). Android loads `libgojni.so` from `unic-engine.aar` in the private
-`:sync` process. Word-picker segmentation (`UnicEngine.segmentWords`) uses
-OS-native tokenizers (`NLTokenizer` on iOS and `android.icu.text.BreakIterator`
-on Android) without bundling static JS dictionaries. `src/engine/` drives live
+implements pairing QR scanning in Swift (`PairingQRScanner`). Android loads
+`libgojni.so` from `unic-engine.aar` in the private `:sync` process and
+implements pairing QR scanning natively via Camera2 + ZXing Core
+(`PairingQRScannerActivity`) without `expo-camera` or ML Kit. Word-picker
+segmentation (`UnicEngine.segmentWords`) uses OS-native tokenizers
+(`NLTokenizer` on iOS and `android.icu.text.BreakIterator` on Android) without
+bundling static JS dictionaries. `src/engine/` drives live
 setup/v1 migration (`MigrationSession`), history queries/previews, pairing code
 and ticket approval with mandatory fingerprint review, device sync management,
 actions and streaming file commits. Demo and production share the same UI

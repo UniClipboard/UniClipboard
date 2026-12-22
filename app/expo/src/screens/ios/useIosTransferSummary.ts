@@ -11,7 +11,6 @@ import {
   formatTransferSpeed,
   shouldDisplayTransfer,
   useEngineOperationsStore,
-  type EngineTransferItem,
 } from '@/stores/engineOperationsStore';
 import type { ClipboardItem } from '@/types/clipboard';
 import { formatFileSize } from '@/utils';
@@ -32,7 +31,6 @@ export interface IosTransferDockModel {
 export interface IosTransferSummaryResult {
   dock: IosTransferDockModel | null;
   feedbackPill: TransferFeedbackModel | null;
-  receivingTransfers: EngineTransferItem[];
   hasInFlightTransfers: boolean;
   totalBadgeCount: number;
   notifyLocalRead: (autoSend: boolean, item?: ClipboardItem) => void;
@@ -69,25 +67,20 @@ interface EphemeralBanner {
 }
 
 /**
- * 汇总 iOS 首页的就地接收占位卡、底部极简传输胶囊、收发反馈胶囊与灵动岛 Live Activity。
+ * 汇总 iOS 首页底部极简传输胶囊、收发反馈胶囊与灵动岛 Live Activity。
  *
  * 规则：
- * 1. 单条接收且用户停在首页顶部（!scrolledDown）时，占位卡已在 #1 位展示进度，
- *    底部不重复弹进度 Dock；滚离顶部、发送中、多任务并发或失败时才浮出底部 Dock。
- * 2. 打开「收到自动复制」时，仅弹纯提示胶囊（无复制按钮，2.6s 自动消失）；
+ * 1. 发送与接收进度不侵入历史卡片或列表行，统一由底部悬浮胶囊提示并点击进入「传输中」面板查看详情。
+ * 2. 打开「收到自动复制」时，仅弹纯提示胶囊（无复制按钮，自动消失）；
  *    关闭「收到自动复制」时，才显示「复制」按钮。
  * 3. 打开「复制自动发送」时，读取后弹纯提示；关闭时弹「已存入本机历史」+ 可选「发送」按钮。
  */
 export function useIosTransferSummary(
   isDark: boolean,
   options?: {
-    scrolledDown?: boolean;
-    hasInlinePlaceholder?: boolean;
     onQuickSendItem?: (item: ClipboardItem) => void;
   },
 ): IosTransferSummaryResult {
-  const scrolledDown = options?.scrolledDown ?? false;
-  const hasInlinePlaceholder = options?.hasInlinePlaceholder ?? true;
   const onQuickSendItem = options?.onQuickSendItem;
 
   const { t } = useTranslation();
@@ -185,14 +178,6 @@ export function useIosTransferSummary(
     [transfers],
   );
 
-  const receivingTransfers = useMemo(
-    () => [
-      ...activeReceives,
-      ...failedTransfers.filter((item) => item.direction === 'receive'),
-    ],
-    [activeReceives, failedTransfers],
-  );
-
   const pendingManualReceived = useMemo(
     () =>
       autoApplyReceived
@@ -262,15 +247,6 @@ export function useIosTransferSummary(
   const dock = useMemo<IosTransferDockModel | null>(() => {
     if (mode !== 'live') return null;
 
-    // Suppress duplicate bottom dock only when Grid view already displays a single #1 placeholder card at top.
-    const onlySingleVisibleReceive =
-      hasInlinePlaceholder &&
-      activeReceives.length === 1 &&
-      activeSends.length === 0 &&
-      failedTransfers.length === 0 &&
-      !scrolledDown;
-    if (onlySingleVisibleReceive) return null;
-
     // 1. Concurrent send + receive (or multiple active transfers)
     if (activeSends.length > 0 && activeReceives.length > 0) {
       const sendPct = Math.round(
@@ -290,7 +266,7 @@ export function useIosTransferSummary(
       };
     }
 
-    // 2. Active receive(s) when scrolled down or >1 simultaneous receives
+    // 2. Active receive(s)
     if (activeReceives.length > 0) {
       const primary = activeReceives[0];
       const pct = Math.round(primary.progress * 100);
@@ -357,8 +333,6 @@ export function useIosTransferSummary(
     return null;
   }, [
     mode,
-    scrolledDown,
-    hasInlinePlaceholder,
     activeSends,
     activeReceives,
     failedTransfers,
@@ -542,7 +516,6 @@ export function useIosTransferSummary(
   return {
     dock,
     feedbackPill,
-    receivingTransfers,
     hasInFlightTransfers,
     totalBadgeCount,
     notifyLocalRead,

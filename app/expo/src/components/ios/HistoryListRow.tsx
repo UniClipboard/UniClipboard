@@ -34,7 +34,6 @@ import { useTheme } from '@/hooks/useTheme';
 import { useURLMetadata } from '@/hooks/useURLMetadata';
 import { hexToRgba, iosAccentColor, iosColors, iosKindTints, iosOnAccentColor } from '@/theme/iosDesignTokens';
 import { useEngineStore } from '@/engine/store';
-import { useEngineOperationsStore } from '@/stores/engineOperationsStore';
 import type { ClipboardItem } from '@/types/clipboard';
 import { formatFileSize } from '@/utils';
 import {
@@ -141,15 +140,6 @@ export const HistoryListRow = React.memo(function HistoryListRow({
       s.lastAutoAppliedReceipt?.receipt.history_id === item.profileHash &&
       Date.now() - s.lastAutoAppliedReceipt.appliedAtMs < 3500
   );
-  const activeSendProgress = useEngineOperationsStore((s) => {
-    const match = s.transfers.find(
-      (tr) => tr.direction === 'send' && tr.phase === 'active' && tr.historyId === item.profileHash
-    );
-    return match ? match.progress : null;
-  });
-  const isSendingRow = activeSendProgress !== null;
-  const sendPercent = activeSendProgress !== null ? Math.round(activeSendProgress * 100) : 0;
-  const sendBlue = theme.isDark ? '#0A84FF' : '#007AFF';
   const greenText = theme.isDark ? '#30D158' : '#1F8A3C';
   const greenBg = theme.isDark ? 'rgba(48, 209, 88, 0.18)' : 'rgba(52, 199, 89, 0.14)';
   const handleApplyPending = () => {
@@ -291,19 +281,6 @@ export const HistoryListRow = React.memo(function HistoryListRow({
               },
             ]}
           >
-            {isSendingRow && !isSelectMode ? (
-              <View style={styles.sendingBgWrap} pointerEvents="none">
-                <View
-                  style={[
-                    styles.sendingBgFill,
-                    {
-                      width: `${Math.max(6, sendPercent)}%`,
-                      backgroundColor: hexToRgba(sendBlue, theme.isDark ? 0.16 : 0.10),
-                    },
-                  ]}
-                />
-              </View>
-            ) : null}
             {showSeparator ? (
               <View
                 style={[
@@ -357,14 +334,7 @@ export const HistoryListRow = React.memo(function HistoryListRow({
                     </View>
                   )}
                 </View>
-                {isSendingRow && !isSelectMode ? (
-                  <View
-                    testID={`history-card-sending-${item.profileHash}`}
-                    style={[styles.statusPill, { backgroundColor: hexToRgba(sendBlue, 0.14) }]}
-                  >
-                    <Text style={[styles.statusPillText, { color: sendBlue }]}>{sendPercent}%</Text>
-                  </View>
-                ) : !isSelectMode && !autoApplyReceived && pendingReceipt ? (
+                {!isSelectMode && !autoApplyReceived && pendingReceipt ? (
                   <Pressable
                     testID="history-card-copy-cta"
                     accessibilityRole="button"
@@ -652,19 +622,6 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   actionLabel: { fontSize: 13, fontWeight: '600', color: '#FFFFFF' },
-  sendingBgWrap: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-  },
-  sendingBgFill: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-  },
   statusPill: {
     paddingHorizontal: 8,
     paddingVertical: 3,

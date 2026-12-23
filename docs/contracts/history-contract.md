@@ -287,6 +287,7 @@ History deletion, expiry, and content release must not unlink host-managed files
 Imported archive payloads remain under their existing history ownership rules.
 A generic history apply stays local. The desktop explicit restore can resend after successful apply through `SyncRestoredHistory`.
 Restore resend respects the stored processor sync prohibition and does not rerun processors or create a new record.
+The apply token retains the origin device of the restored occurrence. A subsequent repeat can update the history source without changing which peer the restore excludes. Resend still checks the current stored sync restriction.
 See [desktop runtime](../architecture/desktop-runtime.md).
 
 ## Local headless host

@@ -25,13 +25,19 @@ def attempts(report):
     current = int(report["attempt"])
     completed = {}
     elapsed, runner, queued = [], 0, 0
-    for row in rows:
+    for row in sorted(rows, key=lambda job: job["run_attempt"]):
         attempt = row["run_attempt"]
         if attempt > current:
             continue
         name = row["name"]
-        if name not in completed or completed[name]["run_attempt"] < attempt:
-            completed[name] = row
+        previous = completed.get(name)
+        # GitHub copies a reused job into the rerun after its original execution
+        # ended. Keep the producer of the receipt and count its runtime only once.
+        if (previous and row["conclusion"] == previous["conclusion"] == "success"
+                and row["started_at"] == previous["started_at"]
+                and row["completed_at"] == previous["completed_at"] < row["created_at"]):
+            continue
+        completed[name] = row
         if attempt != current or row["conclusion"] in (None, "skipped") or not row["started_at"]:
             continue
         created, start, end = (datetime.fromisoformat(row[key].replace("Z", "+00:00"))

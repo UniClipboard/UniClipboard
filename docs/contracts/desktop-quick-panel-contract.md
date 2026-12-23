@@ -75,6 +75,14 @@ within system-wide bindings. A step claimed by a system-wide binding cannot
 also belong to a window binding. History and main window scopes overlap.
 The two independent windows may share bindings.
 
+The Quick Panel key combinations described above are defaults. Settings >
+Shortcuts lets users change panel actions, navigation, preview controls,
+multi-select and numbered results. On each opening, the panel uses the first
+active binding for each panel action hint and hides hints for disabled actions.
+If a saved global or panel shortcut already uses a newly configurable default,
+the panel omits that default without changing the saved settings. The editor
+checks new assignments against the active bindings.
+
 Settings and the configuration file also accept `hold:<key>:<duration>` for
 system-wide actions. For example, `"global.toggleQuickPanel" = ["hold:alt:2s"]` toggles
 the panel after two seconds. The array replaces the preset. A hold uses one

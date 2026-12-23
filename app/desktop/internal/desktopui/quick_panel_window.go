@@ -165,7 +165,7 @@ func (p *quickPanelState) computeSatelliteSize(scale float32, minHeight, maxHeig
 		title := p.menuTitle()
 		headerW := max(float32(1), float32(width)-2*qpSatelliteBorder-2*qpSatelliteMenuPad)
 		headerH := p.measureTextHeight(headerW, title, "", 11*textScale, 0, float32(maxHeight)) + 2*qpSatelliteMenuPad
-		footerH := p.measureTextHeight(headerW, p.tr("↑↓ 选择 · ⏎ 执行 · esc 返回"), "", 11*textScale, 0, float32(maxHeight)) + 20
+		footerH := p.measureTextHeight(headerW, p.navigationHints(false), "", 11*textScale, 0, float32(maxHeight)) + 20
 		actions := p.actions()
 		rows := len(actions)
 		seps := 0

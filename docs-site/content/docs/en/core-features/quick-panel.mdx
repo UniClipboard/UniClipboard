@@ -59,12 +59,12 @@ Both paste options use the same safety checks as keyboard shortcuts. If you swit
 
 This setting leaves multi-select controls unchanged. A single click still selects an item. `Shift`+click text or rich text to paste as plain text.
 
-| Key | Action |
+| [Default shortcut](#custom-shortcuts) | Action |
 |---|---|
 | `Enter` | Accept the highlighted suggestion when the suggestion flyout is open; otherwise write the selected item to the clipboard, return to the previous app, and paste |
 | `Shift+Enter` | Paste as plain text (strips rich-text formatting); not supported for images, files, or HTML-only items |
 | `Cmd+Enter` / `Ctrl+Enter` | Paste and reopen the panel for pasting multiple items in a row |
-| Copy | Write to the clipboard only, without simulating keystrokes |
+| `Cmd+C` / `Ctrl+C` | Copy the item without pasting. If you selected text in the search box, copy that text instead. |
 | `Cmd+Shift+D` / `Ctrl+Shift+D` | Open the **Send to** device picker to send the selected item to all paired devices or a specific peer (also under **Actions → Send to…**) |
 | `Esc` | Close the suggestion flyout or step back from a submenu first, then clear active search filters; with neither active, close the panel and return focus to the previous app if unic is still in front |
 
@@ -136,11 +136,20 @@ Floating Stack lets you collect clipboard items in FIFO order and paste them one
 
 ## Custom Shortcuts
 
-In **Settings → Shortcuts**, each action supports multiple key bindings: click a keycap to edit or remove it, or click `+` to add another. Two-step chords stay valid within 1 second of the first step.
+In **Settings → Shortcuts**, scroll to the **Quick Panel** groups. You can change shortcuts for actions, navigation, previews, and multiple selection. **Paste by position** and **Paste plain text by position** let you assign a shortcut to each numbered result.
+
+To change the shortcut for showing the preview, follow these steps.
+
+1. Find **Show or hide preview** under **Quick Panel · Preview**.
+2. Click the shortcut you want to replace. To keep it and add another, click `+`.
+3. Press the new key combination, such as `Ctrl+Shift+J`. Press `Enter` to save or `Esc` to cancel.
+4. Reopen Quick Panel, select an item, and press your new shortcut to see the preview. Shortcut hints show the first binding for each action.
+
+You can also record two key combinations in sequence. When using the shortcut, press the second combination within one second of the first. To disable an action’s shortcuts, choose **Clear Binding** from its row menu. Choose **Reset** to restore its defaults.
 
 On macOS, Unic shows `Alt` as `Option` (`⌥`). For example, `Ctrl+Alt+V` in your configuration file appears as `Ctrl+Option+V` in Settings. You can keep your existing configuration.
 
-Global shortcuts include opening Quick Panel, **Floating Collect / Paste in Order** (default `⌘⌃C` / `Ctrl+Alt+C`), plus **Open main window** and **Open Quick Panel with Favorites** (unbound by default). Quick Panel actions—including **Send to device** (`quickPanel.send`, default `Cmd+Shift+D` / `Ctrl+Shift+D`)—can also be customized or disabled on the same page.
+Under **Global shortcuts**, you can change **Open Quick Panel** and **Floating Collect / Paste in Order** (default `⌘⌃C` / `Ctrl+Alt+C`). **Open main window** and **Open Quick Panel with Favorites** have no shortcuts by default.
 
 On Windows, you can also assign a separate shortcut to [keep focus in the current window](#keep-focus-in-the-current-window-windows-only). Your regular Quick Panel shortcut stays the same.
 

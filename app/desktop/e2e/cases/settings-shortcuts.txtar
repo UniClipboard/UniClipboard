@@ -4,6 +4,7 @@
 # Steps: Save a global sequence with modifier and function-key holds. Reopen it and try invalid hold bindings.
 #   Dispatch the default main-window navigation and Favorites shortcuts. Save a two-step shortcut and a disabled binding. Reopen and dispatch the saved sequence. Reject a conflicting prefix. Read denied/granted/unsupported/error states. Explicitly request settings guidance without granting permission. Overlap an outstanding read with opening settings. Replace callbacks and cancel a late completion.
 # Expected: Command/Ctrl+1/2/3/4 open History, Devices, Plugins, and Audit; Command/Ctrl+Shift+F opens Favorites; bindings survive reopening and rejected conflicts preserve the revision; reads never request permission or open settings; opening settings never grants permission; operations do not block each other; stale or cancelled results do not replace current state.
+#   Reopening preserves the two-step Quick Panel copy binding and disabled preview.
 #   The reopened shortcut hint names Alt as Option on macOS and Alt elsewhere in both steps.
 # Forbidden: Native permission calls, GUI, renderer, browser, system settings launch, system clipboard, OS shortcut registration.
 

@@ -159,6 +159,8 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		desktopkeys.Search:       {"mod+shift+j mod+s"},
 		desktopkeys.Tags:         {},
 		desktopkeys.PanelActions: {"mod+k"},
+		"quickPanel.copy":        {"mod+j mod+c"},
+		"quickPanel.preview":     {},
 		desktopkeys.ShowMain:     {"ctrl+alt+j ctrl+alt+h"},
 		desktopkeys.TogglePanel:  {"ctrl+alt+u ctrl+alt+p", "hold:alt:2s", "hold:f8:750ms"},
 	}
@@ -187,6 +189,10 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	if bindings, ok := saved[desktopkeys.Tags]; !ok || len(bindings) != 0 {
 		t.Fatal("disabled shortcut did not survive reopening the binding")
 	}
+	if keys, ok := saved["quickPanel.preview"]; !ok || len(keys) != 0 || strings.Join(saved["quickPanel.copy"], " ") != "mod+j mod+c" {
+		t.Fatal("reopened panel lost disabled preview or two-step copy")
+	}
+	checks = append(checks, "reopened panel retains two-step copy and disabled preview")
 	var ran int
 	bindings := shortcutCommands(saved, map[string]func(){desktopkeys.Search: func() { ran++ }})
 	var sequence shortcutSequence

@@ -53,8 +53,11 @@ func (p *quickPanelState) commandLabel() string {
 	return "Ctrl+"
 }
 func qpKeycap(text string, a qpPalette) {
+	if text == "" {
+		return
+	}
 	ui.Row().Style(s.MinWidth(18), s.Height(18), s.Padding(0, 5, 0, 5), s.Radius(4), s.Background(a.muted), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
-		ui.Text(text).Style(s.Font("monospace"), s.FontSize(10.5), s.TextColor(a.quiet), s.SingleLine(true))
+		ui.Text(text).Tooltip(text).Style(s.MaxWidth(96), s.Ellipsis("…"), s.Font("monospace"), s.FontSize(10.5), s.TextColor(a.quiet), s.SingleLine(true))
 	})
 }
 func (p *quickPanelState) panel() {
@@ -328,9 +331,9 @@ func (p *quickPanelState) panelFooter(k desktopkit.Kit, a qpPalette) {
 			p.observePanel()
 			return p.live.system != nil && p.live.system.CanPaste
 		}, func(canPaste bool) {
-			shortcut := "⏎"
+			shortcut := p.hint(desktopkeys.PanelPaste)
 			if !canPaste {
-				shortcut = p.commandLabel() + "C"
+				shortcut = p.hint(desktopkeys.PanelCopy)
 			}
 			qpKeycap(shortcut, a)
 		})
@@ -374,7 +377,7 @@ func (p *quickPanelState) panelFooter(k desktopkit.Kit, a qpPalette) {
 		b := ui.ButtonBase().Key("actions").Label(p.tr("操作")).KeepFocus().Style(s.Direction(s.Horizontal), s.Gap(6), s.Align(s.Center))
 		b.Children(func() {
 			ui.Text(p.tr("操作")).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
-			hint := shortcutHint(p.live.d.live.config.Config.Desktop.Shortcuts, desktopkeys.PanelActions)
+			hint := p.hint(desktopkeys.PanelActions)
 			if hint != "" {
 				qpKeycap(hint, a)
 			}
@@ -469,7 +472,7 @@ func (p *quickPanelState) searchRow(k desktopkit.Kit, a qpPalette) {
 				}
 				return p.tr(p.search().kindLabel())
 			}).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.SingleLine(true), s.MaxWidth(66), s.Ellipsis("…"))
-			qpKeycap("⇥", a)
+			qpKeycap(p.hint(desktopkeys.PanelTab), a)
 		})
 		b.OnClick(func() { p.tab(false); p.input.Focus() })
 		ui.Show(hasFilter, func() {
@@ -498,10 +501,10 @@ func (p *quickPanelState) panelSearchInput(c *ui.Context, a qpPalette) *ui.TextI
 		if p.menu != "" {
 			return
 		}
-		if p.suppressSpaceText {
-			p.suppressSpaceText = false
-			if p.queryText.Peek() != p.suppressSpaceQuery {
-				p.queryText.Set(p.suppressSpaceQuery)
+		if p.suppressKeyText {
+			p.suppressKeyText = false
+			if p.queryText.Peek() != p.suppressKeyQuery {
+				p.queryText.Set(p.suppressKeyQuery)
 				p.update()
 				return
 			}
@@ -542,9 +545,7 @@ func (p *quickPanelState) panelSearchInput(c *ui.Context, a qpPalette) *ui.TextI
 		}
 	})
 	in.OnKeyUp(func(ev ui.KeyEvent) bool {
-		if ev.Key == ui.KeySpace {
-			p.suppressSpaceText = false
-		}
+		p.suppressKeyText = false
 		return false
 	})
 	in.OnKey(func(ev ui.KeyEvent) bool {
@@ -554,37 +555,6 @@ func (p *quickPanelState) panelSearchInput(c *ui.Context, a qpPalette) *ui.TextI
 		return p.handlePanelSearchKey(in, ev)
 	})
 	return in
-}
-
-func (p *quickPanelState) handlePanelSearchKey(in *ui.TextInputElement, ev ui.KeyEvent) bool {
-	if !p.visible {
-		return false
-	}
-	p.suppressSpaceText = false
-	if p.menu != "" || p.composing || ev.Repeat {
-		return false
-	}
-	p.search().start, p.search().end = in.TextSelection()
-	if ev.Mods == ui.Alt && ev.Key == ui.KeyS && p.inMultiSelect() && len(p.suggestions()) == 0 {
-		p.cycleMergeSeparator()
-		return true
-	}
-	if ev.Key == ui.KeySpace && len(p.suggestions()) == 0 {
-		if ev.Mods == ui.Shift || (ev.Mods == 0 && p.search().start == p.search().end && p.canSpaceToggleMulti()) {
-			if e := p.active(); e != nil {
-				p.suppressSpaceText = true
-				p.suppressSpaceQuery = p.search().buffer
-				p.toggleMultiSelect(*e)
-				return true
-			}
-			if ev.Mods == ui.Shift {
-				p.suppressSpaceText = true
-				p.suppressSpaceQuery = p.search().buffer
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func (p *quickPanelState) renderPanelFavoriteFilter(k desktopkit.Kit, a qpPalette, overrides map[string][]string) {
@@ -612,51 +582,6 @@ func (p *quickPanelState) renderPanelFavoriteFilter(k desktopkit.Kit, a qpPalett
 		})
 	})
 	favBtn.OnClick(func() { p.toggleFavoriteFilter(); p.input.Focus() })
-}
-
-func (p *quickPanelState) bindKeys(in *ui.TextInputElement) {
-	handlers := make(map[shortcutStroke]func())
-	overrides := p.live.d.live.config.Config.Desktop.Shortcuts
-
-	commands := shortcutCommands(overrides, map[string]func(){
-		desktopkeys.PanelActions:         p.openActions,
-		desktopkeys.PanelSend:            func() { p.openSendMenu(false) },
-		desktopkeys.PanelClear:           p.clear,
-		desktopkeys.PanelFavoritesFilter: p.toggleFavoriteFilter,
-		desktopkeys.PanelFavorite: func() {
-			if p.active() != nil && p.queryDue.IsZero() {
-				p.runAction("favorite")
-			}
-		},
-		desktopkeys.PanelWindowIn:  func() { p.windowZoom = min(5, p.windowZoom+1) },
-		desktopkeys.PanelWindowOut: func() { p.windowZoom = max(-2, p.windowZoom-1) },
-		desktopkeys.PanelTextIn:    func() { p.textZoom = min(4, p.textZoom+1) },
-		desktopkeys.PanelTextOut:   func() { p.textZoom = max(-2, p.textZoom-1) },
-	})
-	menuCommands := shortcutCommands(overrides, map[string]func(){
-		desktopkeys.PanelActions: p.openActions,
-		desktopkeys.PanelSend:    func() { p.openSendMenu(p.menu == "main") },
-	})
-	bind := func(mods ui.Modifiers, key ui.Key, fn func()) { handlers[shortcutStroke{mods, key}] = fn }
-	command := ui.Cmd
-	if runtime.GOOS != "darwin" {
-		command = ui.Ctrl
-	}
-	in.OnTextKey(func(key ui.TextKey) bool {
-		return p.handlePanelTextKey(in, key, command, handlers, commands, menuCommands)
-	})
-	p.bindPanelNavigation(command, bind)
-	p.bindPanelActions(command, bind)
-	ui.Shortcut(command, ui.KeyQ, func() {
-		p.closeMenu()
-		p.invalidateMerge()
-		p.invalidateSend()
-		if p.live.system != nil {
-			p.live.system.Dismiss(true)
-		}
-		p.visible = false
-		p.update()
-	})
 }
 
 func (p *quickPanelState) activatePanelSelection(plain, keep bool) {
@@ -710,80 +635,6 @@ func (p *quickPanelState) stepPanelImageColumn(right bool) {
 	p.selectRow(at)
 }
 
-func (p *quickPanelState) handlePanelMenuKey(key ui.TextKey, command ui.Modifiers, menuCommands []shortcutCommand) {
-	if p.keySequence.take(shortcutStroke{key.Mods, key.Key}, menuCommands) {
-		p.update()
-		return
-	}
-	switch {
-	case key.Mods == 0 && key.Key == ui.KeyEscape:
-		p.escape()
-	case (key.Mods == 0 && key.Key == ui.KeyUp) || (key.Mods == ui.Ctrl && key.Key == ui.KeyP):
-		p.navigate(false)
-	case (key.Mods == 0 && key.Key == ui.KeyDown) || (key.Mods == ui.Ctrl && key.Key == ui.KeyN):
-		p.navigate(true)
-	case key.Mods == 0 && key.Key == ui.KeyRight:
-		rows := p.actions()
-		if p.cursor >= 0 && p.cursor < len(rows) && rows[p.cursor].enabled && rows[p.cursor].submenu {
-			p.runAction(rows[p.cursor].id)
-		}
-	case key.Mods == 0 && (key.Key == ui.KeyLeft || key.Key == ui.KeyBackspace):
-		if p.menu == "send" {
-			p.leaveSendMenu()
-		}
-	case key.Mods == 0 && key.Key == ui.KeyEnter:
-		p.activatePanelSelection(false, false)
-	case key.Mods == command && key.Key == ui.KeyQ:
-		p.closeMenu()
-		p.invalidateMerge()
-		p.invalidateSend()
-		if p.live.system != nil {
-			p.live.system.Dismiss(true)
-		}
-		p.visible = false
-		p.update()
-	}
-}
-
-func (p *quickPanelState) handlePanelEmptyQueryKey(key ui.TextKey, command ui.Modifiers) bool {
-	switch {
-	case key.Mods == 0 && key.Key == ui.KeyBackspace:
-		return p.removePanelFilterWithBackspace()
-	case key.Mods == command && key.Key == ui.KeyV:
-		if p.inMultiSelect() {
-			p.mergeAndApply(true, false)
-			return true
-		}
-		p.restore(true, false, false)
-		p.update()
-		return true
-	case key.Mods == (command|ui.Shift) && key.Key == ui.KeyV:
-		if p.inMultiSelect() {
-			p.mergeAndApply(true, false)
-			return true
-		}
-		p.restore(true, true, false)
-		p.update()
-		return true
-	case key.Mods == 0 && key.Key == ui.KeyHome:
-		if len(p.rows) > 0 {
-			p.listBrowsing = true
-			p.selectRow(0)
-			return true
-		}
-	case key.Mods == 0 && key.Key == ui.KeyEnd:
-		if len(p.rows) > 0 {
-			p.listBrowsing = true
-			p.selectRow(len(p.rows) - 1)
-			return true
-		}
-	case key.Mods == 0 && (key.Key == ui.KeyLeft || key.Key == ui.KeyRight) && p.showsImageGrid():
-		p.stepPanelImageColumn(key.Key == ui.KeyRight)
-		return true
-	}
-	return false
-}
-
 func (p *quickPanelState) removePanelFilterWithBackspace() bool {
 	if chips := p.filterChips(); len(chips) != 0 {
 		p.removeFilter(chips[len(chips)-1])
@@ -801,181 +652,6 @@ func (p *quickPanelState) removePanelFilterWithBackspace() bool {
 		return true
 	}
 	return false
-}
-
-func (p *quickPanelState) handlePanelEditingShortcut(key ui.TextKey, command ui.Modifiers, emptySelection, emptyQuery bool) (handled, intercept bool) {
-	if p.inMultiSelect() && emptySelection && (emptyQuery || p.listBrowsing) && len(p.suggestions()) == 0 {
-		if (key.Mods == command || key.Mods == (command|ui.Shift)) && key.Key == ui.KeyV {
-			p.mergeAndApply(true, false)
-			return true, true
-		}
-	}
-	if key.Mods == command && key.Key == ui.KeyC {
-		if emptySelection {
-			if p.inMultiSelect() {
-				p.mergeAndApply(false, false)
-				return true, true
-			}
-			p.restore(false, false, false)
-			p.update()
-			return true, true
-		}
-		return false, true
-	}
-	if key.Mods == command && key.Key == ui.Key0 {
-		if p.toggleImageActualSize() {
-			return true, true
-		}
-		if runtime.GOOS == "linux" {
-			p.selectAndPaste(9, false)
-			return true, true
-		}
-	}
-	return false, false
-}
-
-func (p *quickPanelState) handlePanelTextKey(in *ui.TextInputElement, key ui.TextKey, command ui.Modifiers, handlers map[shortcutStroke]func(), commands, menuCommands []shortcutCommand) bool {
-	if !p.visible {
-		return false
-	}
-	p.search().buffer = key.Text()
-	selStart, selEnd := in.TextSelection()
-	p.search().start, p.search().end = selStart, selEnd
-	before := p.search().buffer
-
-	// When the action menu is open, handle menu navigation and lock the
-	// search box so stray character keys never wipe out the menu.
-	if p.menu != "" {
-		p.handlePanelMenuKey(key, command, menuCommands)
-		return true
-	}
-
-	// Live query-dependent shortcuts evaluated against current key.Text().
-	if before == "" {
-		if p.handlePanelEmptyQueryKey(key, command) {
-			return true
-		}
-	}
-	if handled, intercept := p.handlePanelEditingShortcut(key, command, selStart == selEnd, before == ""); intercept {
-		return handled
-	}
-
-	taken := p.keySequence.take(shortcutStroke{key.Mods, key.Key}, commands)
-	if !taken {
-		fn := handlers[shortcutStroke{key.Mods, key.Key}]
-		if fn == nil {
-			p.listBrowsing = false
-			return false
-		}
-		fn()
-	}
-	if before != p.search().buffer {
-		key.SetText(p.search().buffer)
-		in.SetTextSelection(p.search().start, p.search().end)
-		p.search().restore = false
-	}
-	p.update()
-	return true
-}
-
-func (p *quickPanelState) bindPanelNavigation(command ui.Modifiers, bind func(ui.Modifiers, ui.Key, func())) {
-	bind(0, ui.KeyEscape, p.escape)
-	bind(0, ui.KeyTab, func() { p.tab(false) })
-	bind(ui.Shift, ui.KeyTab, func() { p.tab(true) })
-	bind(0, ui.KeyUp, func() { p.navigate(false) })
-	bind(0, ui.KeyDown, func() { p.navigate(true) })
-	bind(ui.Shift, ui.KeyUp, func() {
-		p.extendMultiSelect(p.verticalListStep(false, 1, 3))
-	})
-	bind(ui.Shift, ui.KeyDown, func() {
-		p.extendMultiSelect(p.verticalListStep(true, 1, 3))
-	})
-	bind(ui.Alt, ui.KeyS, func() {
-		if p.inMultiSelect() {
-			p.cycleMergeSeparator()
-		}
-	})
-	bind(ui.Ctrl, ui.KeyN, func() { p.navigate(true) })
-	bind(ui.Ctrl, ui.KeyP, func() { p.navigate(false) })
-	bind(0, ui.KeyPageUp, func() { p.pageNavigate(false) })
-	bind(0, ui.KeyPageDown, func() { p.pageNavigate(true) })
-	bind(ui.Alt, ui.KeyHome, func() {
-		if len(p.rows) > 0 {
-			p.listBrowsing = true
-			p.selectRow(0)
-		}
-	})
-	bind(ui.Alt, ui.KeyEnd, func() {
-		if len(p.rows) > 0 {
-			p.listBrowsing = true
-			p.selectRow(len(p.rows) - 1)
-		}
-	})
-	bind(command, ui.KeyHome, func() {
-		if len(p.rows) > 0 {
-			p.listBrowsing = true
-			p.selectRow(0)
-		}
-	})
-	bind(command, ui.KeyEnd, func() {
-		if len(p.rows) > 0 {
-			p.listBrowsing = true
-			p.selectRow(len(p.rows) - 1)
-		}
-	})
-	bind(ui.Alt, ui.KeyLeft, func() { p.stepPanelImageColumn(false) })
-	bind(ui.Alt, ui.KeyRight, func() { p.stepPanelImageColumn(true) })
-	bind(ui.Alt, ui.KeyUp, func() { p.scrollPreview(-120) })
-	bind(ui.Alt, ui.KeyDown, func() { p.scrollPreview(120) })
-	bind(ui.Shift, ui.KeyPageUp, func() { p.scrollPreview(-220) })
-	bind(ui.Shift, ui.KeyPageDown, func() { p.scrollPreview(220) })
-	bind(ui.Ctrl, ui.KeySpace, p.togglePreviewNow)
-	bind(ui.Alt, ui.KeySpace, p.togglePreviewNow)
-	bind(ui.Alt, ui.Key0, func() { p.toggleImageActualSize() })
-	bind(0, ui.KeyEnter, func() { p.activatePanelSelection(false, false) })
-	bind(ui.Shift, ui.KeyEnter, func() { p.activatePanelSelection(true, false) })
-	bind(command, ui.KeyEnter, func() { p.activatePanelSelection(false, true) })
-	bind(command|ui.Shift, ui.KeyEnter, func() { p.activatePanelSelection(false, true) })
-}
-
-func (p *quickPanelState) bindPanelActions(command ui.Modifiers, bind func(ui.Modifiers, ui.Key, func())) {
-	bind(command|ui.Shift, ui.KeyBackspace, func() { p.runAction("delete") })
-	if runtime.GOOS == "linux" {
-		bind(ui.Alt, ui.KeyBackspace, func() { p.runAction("delete") })
-		bind(ui.Alt, ui.KeyEnter, func() { p.activatePanelSelection(true, false) })
-		for i, key := range []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9, ui.Key0} {
-			idx := i
-			bind(command|ui.Alt, key, func() { p.selectAndPaste(idx, true) })
-		}
-	}
-	bind(command, ui.KeyO, func() {
-		e := p.active()
-		if e != nil && (e.kind == "链接" || e.kind == "文件") {
-			p.runAction("open")
-		}
-	})
-	bind(command|ui.Shift, ui.KeyO, func() { p.host("main") })
-	bind(command, ui.KeyComma, func() { p.host("settings") })
-	for i, key := range []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9} {
-		idx := i
-		for _, plain := range []bool{false, true} {
-			isPlain := plain
-			mods := command
-			if isPlain {
-				mods |= ui.Shift
-			}
-			bind(mods, key, func() {
-				if !isPlain && len(p.rows) == 0 && len(p.suggestions()) == 0 {
-					opts := p.relaxations()
-					if idx < len(opts) {
-						p.relax(opts[idx].id)
-						return
-					}
-				}
-				p.selectAndPaste(idx, isPlain)
-			})
-		}
-	}
 }
 
 func (p *quickPanelState) imageGridVisibleRows() int {
@@ -1069,7 +745,7 @@ func (p *quickPanelState) renderSuggestions(win *mygo.Window) {
 				}), s.Padding(0, 8, 0, 8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 					ui.Text(p.tr("建议")).Style(s.FontSize(p.scaledPanelText(11)), s.FontWeight(s.Bold), s.TextColor(a.quiet))
 					ui.Spacer()
-					ui.Text("↑↓ · ⏎/⇥").Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet))
+					ui.Text(p.navigationHints(true)).Style(s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1), s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet))
 				})
 				ui.For(func() []panelSuggestionItem {
 					return p.visibleSuggestionItems(options(), cursor.Get())
@@ -1159,9 +835,9 @@ func (p *quickPanelState) renderSuggestionRow(a qpPalette, f searchCandidate, id
 			colors := a
 			if active {
 				colors.muted, colors.quiet = s.Transparent, a.onAccent
-				qpKeycap("⏎", colors)
+				qpKeycap(p.hint(desktopkeys.PanelPaste), colors)
 			} else {
-				qpKeycap("⇥", colors)
+				qpKeycap(p.hint(desktopkeys.PanelTab), colors)
 			}
 		})
 	})
@@ -1435,7 +1111,7 @@ func (p *quickPanelState) resultRow(k desktopkit.Kit, a qpPalette, item *ui.Stor
 			}
 			ui.Text(e.age).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(quiet), s.NoShrink(true))
 			if i < 9 {
-				qpKeycap(p.commandLabel()+strconv.Itoa(i+1), a)
+				qpKeycap(p.hint(desktopkeys.PanelResult(i, false)), a)
 			}
 		})
 	})
@@ -1655,7 +1331,7 @@ func (p *quickPanelState) imageTile(k desktopkit.Kit, a qpPalette, item *ui.Stor
 					}
 				})
 			}
-			ui.Row().Style(s.Position(s.Absolute), s.Right(4), s.Bottom(4)).Children(func() { qpKeycap(p.commandLabel()+strconv.Itoa(slot+1), a) })
+			ui.Row().Style(s.Position(s.Absolute), s.Right(4), s.Bottom(4)).Children(func() { qpKeycap(p.hint(desktopkeys.PanelResult(slot, false)), a) })
 		})
 	})
 	p.bindPanelRow(b, item)
@@ -1715,7 +1391,7 @@ func (p *quickPanelState) emptyView(a qpPalette) {
 						return s.Transparent
 					}))
 				b.Children(func() {
-					qpKeycap(p.commandLabel()+strconv.Itoa(item.index+1), a)
+					qpKeycap(p.hint(desktopkeys.PanelResult(item.index, false)), a)
 					ui.Text(item.label).Style(s.FontSize(p.scaledPanelText(13)), s.Grow(1))
 					ui.Textf(p.tr("%d 条"), item.count).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
 				})
@@ -1723,19 +1399,9 @@ func (p *quickPanelState) emptyView(a qpPalette) {
 			})
 			ui.Button(p.tr("清空筛选")).KeepFocus().OnClick(func() { p.clear(); p.input.Focus() })
 		}, func() {
-			ui.Text(func() string {
-				p.observePanel()
-				d := p.live.d
-				bindings := panelToggleBindings(&d.live.config.Config.Desktop)
-				if len(bindings) == 0 {
-					return ""
-				}
-				labels := make([]string, len(bindings))
-				for i, binding := range bindings {
-					labels[i] = d.shortcutLabel(binding)
-				}
-				return p.tr("随时唤起  ") + strings.Join(labels, " / ")
-			}).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.Width(s.Fill), s.TextAlign(s.Center), s.SingleLine(true), s.Ellipsis("…"))
+			if hint := p.hint(desktopkeys.TogglePanel); hint != "" {
+				ui.Text(p.tr("随时唤起  ")+hint).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.Width(s.Fill), s.TextAlign(s.Center), s.SingleLine(true), s.Ellipsis("…"))
+			}
 		})
 	})
 }
@@ -1911,7 +1577,7 @@ func (p *quickPanelState) renderPanelMenu(k desktopkit.Kit, a qpPalette) {
 			})
 		})
 	})
-	ui.Text(p.tr("↑↓ 选择 · ⏎ 执行 · esc 返回")).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet), s.Padding(10, 12), s.NoShrink(true))
+	ui.Text(p.navigationHints(false)).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet), s.Padding(10, 12), s.NoShrink(true))
 }
 
 func (p *quickPanelState) renderPanelPreview(k desktopkit.Kit, a qpPalette) {

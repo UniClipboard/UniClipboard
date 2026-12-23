@@ -12,6 +12,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
+	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -588,6 +589,10 @@ func (d *viewState) quickPanelShortcutSettings(k desktopkit.Kit, cfg *config.Con
 	l := d.live
 	liveSettingsGroup(k, "shortcut", d.tr("全局快捷键"), func() {
 		d.quickPanelShortcutPresetRow(k, cfg, save)
+		altLabel := "Option / Alt"
+		if runtime.GOOS == "darwin" {
+			altLabel = "Option"
+		}
 		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label: d.tr("双击修饰键打开快捷面板"),
 		}, nil, func() {
@@ -600,7 +605,7 @@ func (d *viewState) quickPanelShortcutSettings(k desktopkit.Kit, cfg *config.Con
 					save()
 				}), Disabled: l.showBusy(),
 				Items: []desktopkit.SelectItem{
-					{Value: "", Label: d.tr("关闭")}, {Value: "alt", Label: "Option / Alt"},
+					{Value: "", Label: d.tr("关闭")}, {Value: "alt", Label: altLabel},
 					{Value: "control", Label: "Ctrl"}, {Value: "meta", Label: "Command / Win / Super"},
 				},
 			})
@@ -774,7 +779,7 @@ func (d *viewState) actionCueSettings(k desktopkit.Kit, cfg *config.Config, save
 				Disabled: l.showBusy() || !cueOn,
 				Items: []desktopkit.SelectItem{
 					{Value: "Space", Label: "Space"},
-					{Value: "Alt+Space", Label: "Alt+Space"},
+					{Value: "Alt+Space", Label: shortcutkey.DisplayLabel("Alt+Space")},
 					{Value: "", Label: d.tr("关闭")},
 				},
 			}).Key("cue-shortcut-select")
@@ -842,7 +847,7 @@ func (d *viewState) quickPanelShortcutPresetRow(k desktopkit.Kit, cfg *config.Co
 			return
 		}
 		items := []desktopkit.SelectItem{
-			{Value: "Ctrl+Alt+V", Label: "Ctrl+Alt+V"},
+			{Value: "Ctrl+Alt+V", Label: shortcutkey.DisplayLabel("Ctrl+Alt+V")},
 			{Value: "Cmd+Ctrl+V", Label: "Command+Ctrl+V"},
 			{Value: "Ctrl+`", Label: "Ctrl+`"},
 			{Value: "CmdOrCtrl+Shift+Space", Label: "Command/Ctrl+Shift+Space"},

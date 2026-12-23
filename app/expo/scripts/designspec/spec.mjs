@@ -243,6 +243,41 @@ export function validateDesignSpec(laws, scenesDoc, stabilityDoc) {
   if (typeof swipe.max_separator_left_drift_px !== "number" || swipe.max_separator_left_drift_px < 0 || swipe.max_separator_left_drift_px > 3) {
     fail("ios_swipe_motion.max_separator_left_drift_px must be in [0, 3]");
   }
+
+  const refresh = laws.refresh_feedback;
+  if (!refresh || refresh.enabled !== true) {
+    fail("refresh_feedback.enabled cannot be disabled");
+  }
+  if (
+    typeof refresh.min_feedback_duration_ms !== "number" ||
+    refresh.min_feedback_duration_ms < 400 ||
+    refresh.min_feedback_duration_ms > 1000
+  ) {
+    fail("refresh_feedback.min_feedback_duration_ms must be in [400, 1000]");
+  }
+  if (
+    typeof refresh.max_feedback_duration_ms !== "number" ||
+    refresh.max_feedback_duration_ms < refresh.min_feedback_duration_ms ||
+    refresh.max_feedback_duration_ms > 1500
+  ) {
+    fail("refresh_feedback.max_feedback_duration_ms must be in [min_feedback_duration_ms, 1500]");
+  }
+  if (
+    typeof refresh.min_video_episode_ms !== "number" ||
+    refresh.min_video_episode_ms < 400 ||
+    refresh.min_video_episode_ms > 1000
+  ) {
+    fail("refresh_feedback.min_video_episode_ms must be in [400, 1000]");
+  }
+  if (!Number.isInteger(refresh.min_rotated_poses) || refresh.min_rotated_poses < 3) {
+    fail("refresh_feedback.min_rotated_poses must be at least 3");
+  }
+  if (
+    !Array.isArray(refresh.target_files) ||
+    !refresh.target_files.includes("src/screens/pairing/useNearby.ts")
+  ) {
+    fail("refresh_feedback.target_files must include src/screens/pairing/useNearby.ts");
+  }
 }
 
 export function loadDesignSpec(expoRoot) {
@@ -294,6 +329,11 @@ export function runAntiTamperSelfTest(laws, scenes, stabilityGroups) {
     ["loosen ios_swipe_motion max_post_stall_jump_px to 180", (l) => { l.ios_swipe_motion.max_post_stall_jump_px = 180; }],
     ["disable ios_swipe_motion require_stationary_separator", (l) => { l.ios_swipe_motion.require_stationary_separator = false; }],
     ["loosen ios_swipe_motion max_separator_left_drift_px to 20", (l) => { l.ios_swipe_motion.max_separator_left_drift_px = 20; }],
+    ["disable refresh_feedback gate", (l) => { l.refresh_feedback.enabled = false; }],
+    ["lower refresh_feedback min_feedback_duration_ms", (l) => { l.refresh_feedback.min_feedback_duration_ms = 399; }],
+    ["lower refresh_feedback min_video_episode_ms", (l) => { l.refresh_feedback.min_video_episode_ms = 399; }],
+    ["accept two alternating glyph states", (l) => { l.refresh_feedback.min_rotated_poses = 2; }],
+    ["drop useNearby.ts from refresh_feedback.target_files", (l) => { l.refresh_feedback.target_files = []; }],
   ];
 
   for (const [label, mutate] of cases) {

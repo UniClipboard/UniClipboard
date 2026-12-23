@@ -1,4 +1,5 @@
 import { PairingApprovalSheet } from '@/screens/pairing/PairingApprovalSheet';
+import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import { DynamicColorIOS, Image as RNImage, PlatformColor, StyleSheet } from 'react-native';
 import {
@@ -16,6 +17,8 @@ import {
 } from '@expo/ui/swift-ui';
 import {
   accessibilityLabel as accessibilityLabelModifier,
+  Animation,
+  animation,
   autocorrectionDisabled,
   background,
   buttonBorderShape,
@@ -32,6 +35,7 @@ import {
   multilineTextAlignment,
   onSubmit,
   padding,
+  rotationEffect,
   shapes,
   submitLabel,
   textInputAutocapitalization,
@@ -154,8 +158,29 @@ export function PairingFlowSheet({
     t(`settingsSync:pairing.${key}`, values);
   const [input, setInput] = useState('');
   const [ticketMode, setTicketMode] = useState(false);
+  const [refreshTurns, setRefreshTurns] = useState(0);
   const inputState = useNativeState('');
   const scanAfterDismiss = useRef(false);
+
+  // Spin the refresh arrow a full 360° per cycle while refreshing (min 1 turn).
+  useEffect(() => {
+    if (!visible) {
+      setRefreshTurns(0);
+      return;
+    }
+    if (!nearbyRefreshing) return;
+    setRefreshTurns((n) => n + 1);
+    const timer = setInterval(() => {
+      setRefreshTurns((n) => n + 1);
+    }, 680);
+    return () => clearInterval(timer);
+  }, [visible, nearbyRefreshing]);
+
+  const handleRefreshNearby = () => {
+    if (nearbyRefreshing) return;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    onRefreshNearby();
+  };
 
   // UIKit dismisses the scanner too if the closing sheet presents it.
   const requestScan = () => {
@@ -420,7 +445,7 @@ export function PairingFlowSheet({
                               </HStack>
                               <SwiftUIButton
                                 testID="devices-nearby-refresh"
-                                onPress={onRefreshNearby}
+                                onPress={handleRefreshNearby}
                                 modifiers={[
                                   buttonStyle('plain'),
                                   frame({ width: 22, height: 22 }),
@@ -429,19 +454,18 @@ export function PairingFlowSheet({
                                     shapes.circle(),
                                   ),
                                   accessibilityLabelModifier(pair('refreshTempLabel')),
-                                  disabled(nearbyRefreshing),
                                 ]}
                               >
-                                {nearbyRefreshing ? (
-                                  <ProgressView modifiers={[controlSize('small')]} />
-                                ) : (
-                                  <Image
-                                    systemName="arrow.clockwise"
-                                    size={11}
-                                    color={PlatformColor('secondaryLabel')}
-                                    modifiers={[frame({ width: 22, height: 22 })]}
-                                  />
-                                )}
+                                <Image
+                                  systemName="arrow.clockwise"
+                                  size={11}
+                                  color={PlatformColor('secondaryLabel')}
+                                  modifiers={[
+                                    frame({ width: 22, height: 22 }),
+                                    rotationEffect(refreshTurns * 360),
+                                    animation(Animation.easeInOut({ duration: 0.6 }), refreshTurns),
+                                  ]}
+                                />
                               </SwiftUIButton>
                             </HStack>
                           ) : null}
@@ -505,7 +529,7 @@ export function PairingFlowSheet({
                           <Spacer />
                           <SwiftUIButton
                             testID="devices-nearby-refresh-expired"
-                            onPress={onRefreshNearby}
+                            onPress={handleRefreshNearby}
                             modifiers={[
                               ...iosSecondaryButtonModifiers(),
                               buttonBorderShape('capsule'),
@@ -553,25 +577,24 @@ export function PairingFlowSheet({
                           <HStack spacing={8} alignment="center" modifiers={[fixedSize()]}>
                             <SwiftUIButton
                               testID="devices-nearby-refresh"
-                              onPress={onRefreshNearby}
+                              onPress={handleRefreshNearby}
                               modifiers={[
                                 buttonStyle('plain'),
                                 frame({ width: 30, height: 30 }),
                                 background(PlatformColor('tertiarySystemFill'), shapes.circle()),
                                 accessibilityLabelModifier(t('common:action.refresh')),
-                                disabled(nearbyRefreshing),
                               ]}
                             >
-                              {nearbyRefreshing ? (
-                                <ProgressView modifiers={[controlSize('small')]} />
-                              ) : (
-                                <Image
-                                  systemName="arrow.clockwise"
-                                  size={13}
-                                  color={PlatformColor('secondaryLabel')}
-                                  modifiers={[frame({ width: 30, height: 30 })]}
-                                />
-                              )}
+                              <Image
+                                systemName="arrow.clockwise"
+                                size={13}
+                                color={PlatformColor('secondaryLabel')}
+                                modifiers={[
+                                  frame({ width: 30, height: 30 }),
+                                  rotationEffect(refreshTurns * 360),
+                                  animation(Animation.easeInOut({ duration: 0.6 }), refreshTurns),
+                                ]}
+                              />
                             </SwiftUIButton>
                             <SwiftUIButton
                               testID="devices-nearby-grant"
@@ -640,7 +663,7 @@ export function PairingFlowSheet({
                               <Spacer />
                               <SwiftUIButton
                                 testID="devices-nearby-dup-refresh"
-                                onPress={onRefreshNearby}
+                                onPress={handleRefreshNearby}
                                 modifiers={[
                                   buttonStyle('plain'),
                                   fixedSize(),

@@ -207,8 +207,9 @@ shasum -a 256 -c dist/verification/android.sha256
 ```
 
 The command checks integration boundaries, TypeScript, navigation patches,
-Expo prebuild without native dependency installation, and both real Metro/Hermes
-bundles. It writes logs, source identity, bundle module counts and checksums to
+[nearby refresh recordings](designspec/refresh/README.md), Expo prebuild
+without native dependency installation, and both real Metro/Hermes bundles.
+It writes logs, source identity, bundle module counts and checksums to
 `dist/verification/`. Both bundle directories include source maps. The CI workflow
 runs the same command and uploads its artifacts. This is bundle acceptance, not
 native build, visual or interaction acceptance.

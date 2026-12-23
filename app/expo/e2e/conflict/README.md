@@ -1,7 +1,7 @@
 # Mobile clipboard conflict acceptance
 
 Use a booted disposable simulator or emulator with no Unic shell
-installation. This runner uses synthetic text, performs real pairing with
+installation. This runner uses synthetic content, performs real pairing with
 the local daemon, and declines mobile telemetry. It leaves the installed shell
 and fixture in the disposable device so a first failure can be inspected.
 
@@ -9,6 +9,8 @@ Prepare isolated Release builds for iOS (`app.uniclipboard.UniClipboard.dev`)
 and Android (`app.uniclipboard.shell`). Follow the [mobile E2E build instructions](../README.md).
 Keep the iOS Share Extension and App Group entitlements in the signed bundle.
 Build the desktop-side binaries and fixture from the same source snapshot.
+Install `ffmpeg` on the simulator host to include a short MP4 in the iOS
+mixed share. Without the encoder the receipt marks the movie as `NOT_RUN`.
 
 ```sh
 work=$(mktemp -d /private/tmp/unic-conflict.XXXXXX)
@@ -46,17 +48,46 @@ python3 -B app/expo/e2e/conflict/run.py --platform android --device "$android_de
 Each case keeps its main UI sequence in one mobile test. The controller uses
 empty signal files in a private temporary directory to coordinate native
 launch, system screenshots and the Relay probe. Closing the CLI can terminate
-the foreground app. The Android clipboard fixture runs separately before and
-after the main test.
+the foreground app. On iOS the controller starts the source in share mode
+before attaching the runner. Starting the fixture without arguments clears
+the simulator clipboard. The controller compares the clipboard before and
+after launching the source and again after the share. The extension records
+only the change count on exit. The old copy must stay manual-only when Unic
+opens. A later copy with a new change count is eligible for capture in E2E-03.
+The Android clipboard fixture runs separately before and after the main test.
 
 - E2E-01 requires a `relay_stored` sender receipt. The test checks the shared
   text and absence of a paste prompt, waits for the controller to observe a
   new Relay acknowledgement since launch, then checks the sheet again before
-  dismissing it. It verifies the received item and the unchanged clipboard.
-- E2E-02 taps the paired Desktop tile once and waits for its sent state. After
-  dismissal, the controller checks that the old mobile copy remains on the
-  mobile clipboard and the explicit share stays first in Desktop history
-  after the app resumes.
+  dismissing it. On iOS, check that the source app returns before explicitly
+  opening Unic. Verify the received item, the absence of the discarded draft
+  and the unchanged clipboard.
+- E2E-02 on iOS checks a preview with Send disabled before the first Unic
+  launch. It then pairs two isolated desktops with full fingerprint checks.
+  The controller stops Unic before it opens the source fixture. Choose Unic
+  in the system share sheet, select, deselect and reselect the first desktop,
+  then tap Send. The runner checks both histories before Send, requires the
+  remote receipt and checks the exact text only on the selected desktop.
+  Process checks at each checkpoint require the source app to be running and
+  the containing app to be absent. Done must return to the source app.
+  Review the saved history item in Unic without a second send picker.
+  For a fresh draft, dismiss the continuation prompt once, then confirm the
+  handoff and open Unic manually. Verify the picker, close it and relaunch.
+  Neither desktop should receive the handoff item. Finally, share a PNG, ZIP,
+  optional MP4 and web link together. Export the exact new history entries
+  and compare their SHA-256 digests. Check the archive and movie names
+  against their original bytes and verify the unselected desktop. The
+  transient receive list can be empty after automatic clipboard application.
+  Use `--case E2E-02` to exercise direct transfer without setting up Relay.
+  This run also stops the second desktop and selects both recipients for a
+  new text item. Require one remote receipt and one retry action. Reconnect
+  the second desktop with the same identity. Verify that the second desktop
+  receives nothing until Retry. After Retry, require both receipts, the
+  original first history ID and one matching item on the second desktop.
+  The full run keeps the private Relay enabled. On Android the existing tile
+  sends immediately. After dismissal, both platforms verify the original
+  mobile clipboard and the explicit share at the top of desktop history
+  after resuming the app.
 - E2E-03 requires a `relay_stored` receipt and a new Relay acknowledgement
   after ordinary launch. It checks both history items, their display order
   and the unchanged mobile clipboard.
@@ -71,6 +102,19 @@ The runner leaves the host's system clipboard untouched.
 E2E-02 records that clipboard checkpoint as `NOT_RUN` and E2E-04 is outside
 this runner. Use the separate cross-route process test to verify E2E-04 with a
 directory clipboard fixture.
+
+On macOS, you can also check a private named AppKit pasteboard for E2E-02.
+Use the test build of the receiver and pass the probe to the runner. The
+runner creates a unique pasteboard name and releases it after the test.
+
+```sh
+go build -trimpath -tags unic_e2e -o "$work/bin/unicd" ./app/service/cmd/unicd
+xcrun swiftc app/expo/e2e/conflict/desktop-clipboard.swift -o "$work/desktop-clipboard"
+python3 -B app/expo/e2e/conflict/run.py --platform ios --device "$ios_device" \
+  --app "$ios_app" --fixture "$ios_fixture" --bin-dir "$work/bin" \
+  --derp-bin "$work/bin/derp" --desktop-clipboard "$work/desktop-clipboard" \
+  --case E2E-01 --case E2E-02 --output "$work/ios-relay-and-share"
+```
 
 `receipt.json` records tested artifact hashes, source state at test time,
 selected device, Relay evidence and per-case outcomes. The output also contains

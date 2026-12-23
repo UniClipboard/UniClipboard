@@ -110,7 +110,16 @@ final class ClipboardFixtureSceneDelegate: UIResponder, UIWindowSceneDelegate {
 
   @objc private func shareText() {
     guard let text = UserDefaults.standard.string(forKey: "shareText") else { return }
-    let controller = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+    var items: [Any] = [text]
+    if UserDefaults.standard.bool(forKey: "shareFiles") {
+      guard let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+            let files = try? FileManager.default.contentsOfDirectory(
+              at: root.appendingPathComponent("ShareSamples"), includingPropertiesForKeys: nil
+            ), !files.isEmpty, let link = URL(string: text) else { return }
+      items = files.sorted { $0.lastPathComponent < $1.lastPathComponent }
+      items.append(link)
+    }
+    let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
     controller.popoverPresentationController?.sourceView = share
     window?.rootViewController?.present(controller, animated: true)
   }

@@ -1,7 +1,7 @@
 export const title = "Live Engine devices and diagnostics";
 
 export default async function run(ctx) {
-  const { app, device, screen, expect, platform, id, text, tapSwitch, retry, settle } = ctx;
+  const { app, device, screen, expect, platform, id, text, tapSwitch, retry } = ctx;
   if (platform === "ios") {
     await device.closeApp();
     await app.restart();
@@ -59,23 +59,31 @@ export default async function run(ctx) {
   await app.screenshot("live-diagnostics");
   if (platform === "ios") {
     await id("diagnostics-export").tap();
-    const shareToUnic = screen.getByRole("listitem", { name: /^Unic$/ });
-    await expect(shareToUnic).toBeVisible({ timeout: 30000 });
-    await settle(2000);
-    const sheet = await id("ShareSheet.RemoteContainerView").boundingBox();
-    const content = await id("UIActivityContentView").boundingBox();
-    const cell = await shareToUnic.boundingBox();
-    if (!sheet || !content || !cell) throw new Error("Could not locate the iOS share target");
-    // UIKit can report the remote share cells relative to their content view.
-    // Use the host container to place the selected icon on the device screen.
-    await screen.tapAt({
-      x: sheet.x + cell.x - content.x + cell.width / 2,
-      y: sheet.y + cell.y - content.y + cell.height / 3,
-    });
+    await chooseUnic(ctx);
     await expect(id("send-close")).toBeVisible({ timeout: 20000 });
     await expect(text(/^unic-diagnostics-.*\.zip$/)).toBeVisible();
     await app.screenshot("live-diagnostics-send-to");
     await id("send-close").tap();
     await expect(id("send-close")).toBeHidden();
   }
+}
+
+export async function chooseUnic({ app, screen, expect, id, settle }, screenshot) {
+  const shareToUnic = screen.getByRole("listitem", { name: /^Unic$/ });
+  await expect(shareToUnic).toBeVisible({ timeout: 30000 });
+  await settle(2000);
+  if (screenshot) await app.screenshot(screenshot);
+  const sheet = await id("ShareSheet.RemoteContainerView").boundingBox();
+  const activity = id("UIActivityContentView");
+  // Mixed-provider sheets can omit the intermediate content view. Their
+  // accessibility frames already start at the remote container's origin.
+  const content = await activity.isVisible() ? await activity.boundingBox() : { x: 0, y: 0 };
+  const cell = await shareToUnic.boundingBox();
+  if (!sheet || !content || !cell) throw new Error("Could not locate the iOS share target");
+  // UIKit can report the remote share cells relative to their content view.
+  // Use the host container to place the selected icon on the device screen.
+  await screen.tapAt({
+    x: sheet.x + cell.x - content.x + cell.width / 2,
+    y: sheet.y + cell.y - content.y + cell.height / 3,
+  });
 }

@@ -205,6 +205,44 @@ export function validateDesignSpec(laws, scenesDoc, stabilityDoc) {
   if (!hasIosGroup || !hasAndroidGroup) {
     fail("stability.toml must include multi-state groups for both ios and android");
   }
+
+  const swipe = laws.ios_swipe_motion;
+  if (!swipe || swipe.enabled !== true) {
+    fail("ios_swipe_motion.enabled cannot be disabled");
+  }
+  if (swipe.row_file !== "src/components/ios/HistoryListRow.tsx") {
+    fail("ios_swipe_motion.row_file must target src/components/ios/HistoryListRow.tsx");
+  }
+  if (swipe.logic_file !== "src/components/ios/historyRowSwipe.ts") {
+    fail("ios_swipe_motion.logic_file must target src/components/ios/historyRowSwipe.ts");
+  }
+  if (swipe.forbid_translucent_pressed_swap !== true) {
+    fail("ios_swipe_motion.forbid_translucent_pressed_swap cannot be disabled");
+  }
+  if (typeof swipe.max_bleed_through_ratio !== "number" || swipe.max_bleed_through_ratio < 0 || swipe.max_bleed_through_ratio > 0.02) {
+    fail("ios_swipe_motion.max_bleed_through_ratio must be in [0, 0.02]");
+  }
+  if (swipe.require_proportional_actions !== true) {
+    fail("ios_swipe_motion.require_proportional_actions cannot be disabled");
+  }
+  if (typeof swipe.min_mid_swipe_secondary_ratio !== "number" || swipe.min_mid_swipe_secondary_ratio < 0.2 || swipe.min_mid_swipe_secondary_ratio > 0.5) {
+    fail("ios_swipe_motion.min_mid_swipe_secondary_ratio must be in [0.2, 0.5]");
+  }
+  if (swipe.require_spring_snap !== true) {
+    fail("ios_swipe_motion.require_spring_snap cannot be disabled");
+  }
+  if (typeof swipe.max_snap_stall_frames !== "number" || swipe.max_snap_stall_frames < 1 || swipe.max_snap_stall_frames > 3) {
+    fail("ios_swipe_motion.max_snap_stall_frames must be in [1, 3]");
+  }
+  if (typeof swipe.max_post_stall_jump_px !== "number" || swipe.max_post_stall_jump_px < 20 || swipe.max_post_stall_jump_px > 80) {
+    fail("ios_swipe_motion.max_post_stall_jump_px must be in [20, 80]");
+  }
+  if (swipe.require_stationary_separator !== true) {
+    fail("ios_swipe_motion.require_stationary_separator cannot be disabled");
+  }
+  if (typeof swipe.max_separator_left_drift_px !== "number" || swipe.max_separator_left_drift_px < 0 || swipe.max_separator_left_drift_px > 3) {
+    fail("ios_swipe_motion.max_separator_left_drift_px must be in [0, 3]");
+  }
 }
 
 export function loadDesignSpec(expoRoot) {
@@ -246,6 +284,16 @@ export function runAntiTamperSelfTest(laws, scenes, stabilityGroups) {
     ["drop SendSheet from fixed_height_sheet_files", (l) => { l.state_stability.fixed_height_sheet_files = l.state_stability.fixed_height_sheet_files.filter((f) => !f.endsWith("SendSheet.tsx")); }],
     ["disable require_fixed_nearby_header", (l) => { l.state_stability.require_fixed_nearby_header = false; }],
     ["drop iOS header from nearby_header_files", (l) => { l.state_stability.nearby_header_files = ["src/screens/pairing/NearbyPairingSection.tsx"]; }],
+    ["disable ios_swipe_motion gate", (l) => { l.ios_swipe_motion.enabled = false; }],
+    ["disable ios_swipe_motion forbid_translucent_pressed_swap", (l) => { l.ios_swipe_motion.forbid_translucent_pressed_swap = false; }],
+    ["loosen ios_swipe_motion max_bleed_through_ratio to 0.2", (l) => { l.ios_swipe_motion.max_bleed_through_ratio = 0.2; }],
+    ["disable ios_swipe_motion require_proportional_actions", (l) => { l.ios_swipe_motion.require_proportional_actions = false; }],
+    ["lower ios_swipe_motion min_mid_swipe_secondary_ratio to 0.05", (l) => { l.ios_swipe_motion.min_mid_swipe_secondary_ratio = 0.05; }],
+    ["disable ios_swipe_motion require_spring_snap", (l) => { l.ios_swipe_motion.require_spring_snap = false; }],
+    ["loosen ios_swipe_motion max_snap_stall_frames to 8", (l) => { l.ios_swipe_motion.max_snap_stall_frames = 8; }],
+    ["loosen ios_swipe_motion max_post_stall_jump_px to 180", (l) => { l.ios_swipe_motion.max_post_stall_jump_px = 180; }],
+    ["disable ios_swipe_motion require_stationary_separator", (l) => { l.ios_swipe_motion.require_stationary_separator = false; }],
+    ["loosen ios_swipe_motion max_separator_left_drift_px to 20", (l) => { l.ios_swipe_motion.max_separator_left_drift_px = 20; }],
   ];
 
   for (const [label, mutate] of cases) {

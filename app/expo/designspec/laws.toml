@@ -96,3 +96,26 @@ nearby_header_files = [
   "src/screens/ios/devices/PairingSheets.tsx",
   "src/screens/pairing/NearbyPairingSection.tsx"
 ]
+
+[ios_swipe_motion]
+enabled = true
+row_file = "src/components/ios/HistoryListRow.tsx"
+logic_file = "src/components/ios/historyRowSwipe.ts"
+# 1. Opaque foreground & zero bleed-through during press/drag:
+#    Row Pressable must never replace opaque card fill with translucent systemFill.
+forbid_translucent_pressed_swap = true
+#    Rendered pixels: max fraction of active swipe frames allowed to exhibit translucent
+#    pressed-grey bleed-through exposing full-width action trays underneath row content.
+max_bleed_through_ratio = 0.0
+# 2. Native UITableView flush inset-grouped proportional reveal + full-swipe takeover:
+require_proportional_actions = true
+#    Mid-open left-swipe frames (pre-takeover band) must show both trailing actions
+#    proportionally rather than curtain-wiping Delete alone while More stays 0px.
+min_mid_swipe_secondary_ratio = 0.25
+# 3. Physics spring snap + zero main-thread copy stall/teleport:
+require_spring_snap = true
+max_snap_stall_frames = 2
+max_post_stall_jump_px = 60
+# 4. Stationary indented separator + clean gesture lifecycle:
+require_stationary_separator = true
+max_separator_left_drift_px = 2

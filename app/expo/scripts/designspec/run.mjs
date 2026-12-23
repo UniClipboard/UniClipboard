@@ -13,6 +13,11 @@ import {
   evaluateStateStabilityCodeLaws,
   scanDynamicSheetRisks,
 } from "./stability.mjs";
+import {
+  evaluateIosSwipeMotionCodeLaws,
+  evaluateSwipeSequencePixels,
+  evaluateSwipeVideoPixels,
+} from "./swipe_motion.mjs";
 import { evaluateIosTypographyLaws } from "./typography.mjs";
 
 const expoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -23,6 +28,8 @@ function parseArgs(argv) {
     stabilityDir: null,
     stabilitySpecPath: null,
     stripsDir: null,
+    swipeFramesDir: null,
+    swipeVideoPath: null,
     platform: null,
     groups: [],
     scanSheets: false,
@@ -40,6 +47,12 @@ function parseArgs(argv) {
       i += 1;
     } else if (argv[i] === "--strips-dir" && argv[i + 1]) {
       args.stripsDir = resolve(argv[i + 1]);
+      i += 1;
+    } else if (argv[i] === "--swipe-frames" && argv[i + 1]) {
+      args.swipeFramesDir = resolve(argv[i + 1]);
+      i += 1;
+    } else if (argv[i] === "--swipe-video" && argv[i + 1]) {
+      args.swipeVideoPath = resolve(argv[i + 1]);
       i += 1;
     } else if (argv[i] === "--platform" && argv[i + 1]) {
       args.platform = argv[i + 1];
@@ -100,6 +113,7 @@ function main() {
     ...evaluateSheetKeyboardLaws(expoRoot, laws.sheet_keyboard),
     ...evaluateSettingsInteractions(expoRoot, laws.settings_interaction),
     ...evaluateStateStabilityCodeLaws(expoRoot, laws.state_stability),
+    ...evaluateIosSwipeMotionCodeLaws(expoRoot, laws.ios_swipe_motion),
   ];
 
   // 3. Evaluate single-frame pixel laws on rendered simulator screenshots if provided.
@@ -161,6 +175,20 @@ function main() {
     }
   }
 
+  // 5. Evaluate iOS swipe motion pixel sequence (PNG frames directory or MP4 recording) if provided.
+  let swipeReport = null;
+  if (args.swipeFramesDir) {
+    const frames = readdirSync(args.swipeFramesDir)
+      .filter((f) => f.endsWith(".png"))
+      .sort()
+      .map((f) => join(args.swipeFramesDir, f));
+    swipeReport = evaluateSwipeSequencePixels(frames, laws.ios_swipe_motion, args.swipeFramesDir);
+    violations.push(...swipeReport.violations);
+  } else if (args.swipeVideoPath) {
+    swipeReport = evaluateSwipeVideoPixels(args.swipeVideoPath, laws.ios_swipe_motion);
+    violations.push(...swipeReport.violations);
+  }
+
   if (args.json) {
     console.log(
       JSON.stringify(
@@ -171,6 +199,7 @@ function main() {
           screenshotsChecked,
           stabilityGroupsChecked,
           stabilityReports,
+          swipeReport,
           violations,
         },
         null,

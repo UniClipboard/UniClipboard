@@ -24,7 +24,10 @@ module.exports = ({ config }) => {
       },
     },
   };
-  if (variant === "test") return config;
+  if (variant === "test") {
+    config.ios.icon = "./assets/icon-ios-dev.png";
+    return config;
+  }
   if (variant !== "production") throw new Error("Invalid UNIC_MOBILE_VARIANT");
 
   const python =

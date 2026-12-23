@@ -8,7 +8,9 @@ project under `app/expo/ios`.
 ## Development builds
 
 Use the default Expo test variant for development on devices and Simulator.
-The Xcode Release configuration also uses this development identity when
+The development icon shows a calico pixel cat on mint green. The production
+icon shows a white cat on black. The Xcode Release configuration also uses
+the development identity when
 `UNIC_MOBILE_VARIANT=test`. Regenerate the iOS project and install Pods after
 changing variants or updating an older checkout.
 

@@ -21,7 +21,9 @@
 - 通过共享动态框架封装与 `GOGC`/`GOMEMLIMIT` 内存预算，键盘扩展内运行完整 Go Engine + `builtin.tailcat` 收发文本及图片时，`phys_footprint` 峰值为 18–23.6 MB（实测 Jetsam 上限 177 MB，对 48–60 MB 老机型亦留有安全余量）；
 - 主 App 退后台关闭 Engine 释放 `flock` 仅需 7–13 ms，键盘随后接管共享 `DataDir` 零 `0xdead10cc` 与锁冲突。
 
-因此本决策修订 0031 的 iOS 扩展边界：**改为由主 App 与 `.Keyboard` 扩展分时互斥持有同一 App Group `DataDir` 上的单一 Engine 实例**；`.Share` 扩展保持不链接 Go Engine。
+因此本决策修订 0031 的 iOS 扩展边界：**改为由主 App 与 `.Keyboard` 扩展分时互斥持有同一 App Group `DataDir` 上的单一 Engine 实例**。
+
+[0076](0076-ios-native-share-sheet.md) extends the same exclusive profile ownership to the visible Share Extension.
 
 ---
 
@@ -36,7 +38,7 @@
   - 仅嵌入一份至 `App.app/Frameworks/UnicCoreRuntime.framework` 并随宿主签名；
   - 主 App（`UnicEngine` Pod）使用 `@executable_path/Frameworks` 动态链接；
   - `.Keyboard` 扩展通过 Expo Config Plugin / target 配置使用 `@executable_path/../../Frameworks` 动态链接，扩展自身可执行文件保持在 ~200–300 KB 级；
-  - `.Share` 扩展不链接该框架。
+  - Under 0076, `.Share` links the same app-embedded `UnicCore.framework` using the keyboard runpath.
 - **发布与签名**：延续 [0018](0018-independent-product-build-and-release.md) 的开发/商店双套配置，CI 与 Store 打包流程确保 `UnicCoreRuntime.framework` 使用对应分发证书签名并仅保留目标架构。
 
 ### 2. 共享 `DataDir`、存量迁移与双进程分时互斥协议

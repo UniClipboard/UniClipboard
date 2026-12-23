@@ -147,8 +147,10 @@ The native settings page supports a 10-minute temporary local `debug` log-level
 override (`SetLocalLogLevelOverride`) and exports a redacted `.zip` diagnostic
 bundle (`ExportDiagnosticArchive`) through the operating system share sheet (and
 Android document save). On iOS, selecting Unic stages the ZIP through its share
-extension. The host refreshes the incoming share queue after the system share
-sheet closes and opens Send To for the imported file. The archive flushes the local log worker within a
+extension. The user can select the recipient there when the profile is free.
+If the app still owns the profile, confirm **Unic ↗** to import the ZIP
+and choose a recipient in the app. The host checks the inbox when the
+system share sheet closes. The archive flushes the local log worker within a
 bounded timeout, streams retained on-disk `logs/segment-*.jsonl` files under
 `os.Root` size/symlink limits into `logs/engine/`, and writes `manifest.json`
 with per-file SHA-256 digests plus safe app/runtime/telemetry/log-level state

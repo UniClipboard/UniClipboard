@@ -77,7 +77,7 @@
     "testMessage": "Teilungstest von Unic 👋",
     "hero": {
       "title": "Aus jeder App senden",
-      "description": "Teile etwas und wähle Unic. Unic öffnet sich mit dem Inhalt, sodass du auswählen kannst, an welche Geräte er gesendet wird."
+      "description": "Wähle beim Teilen Unic, markiere die Geräte und tippe auf „Senden“. Das Ergebnis siehst du direkt in deiner App."
     },
     "flow": {
       "tapShare": "Auf „Teilen“ tippen",

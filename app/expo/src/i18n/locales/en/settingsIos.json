@@ -77,7 +77,7 @@
     "testMessage": "Share test from Unic 👋",
     "hero": {
       "title": "Send from any app",
-      "description": "Share something and pick Unic. Unic opens with the item ready, so you choose which devices get it."
+      "description": "Choose Unic in the share sheet, select devices, then tap Send. Check the result without leaving the current app."
     },
     "flow": {
       "tapShare": "Tap Share",

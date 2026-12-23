@@ -74,10 +74,6 @@ final class KeyboardEngineSession {
   private static let sendOfflineGraceSeconds: TimeInterval = 5.5
   private static let lifecycleLog = Logger(subsystem: "app.uniclipboard", category: "keyboard-lifecycle")
 
-  private static let configureMemoryOnce: Void = {
-    MobileConfigureRuntimeMemory(25, 18)
-  }()
-
   private let store: KeyboardSnapshotStore
   private let queue = DispatchQueue(label: "app.uniclipboard.keyboard.engine", qos: .userInitiated)
   private let resourceCollector = KeyboardResourceCollector()
@@ -155,83 +151,16 @@ final class KeyboardEngineSession {
         return
       }
 
-      guard let dataDir = self.store.sharedEngineDataDir,
-            let cacheDir = self.store.sharedEngineCacheDir else {
+      let eng: MobileEngine
+      do {
+        eng = try ExtensionEngine.open(for: .keyboard) { self.isVisible(gen) }
+      } catch is CancellationError {
+        return
+      } catch let failure as ExtensionEngine.Failure where failure != .unavailable {
         self.emitState(.degraded, generation: gen)
         return
-      }
-
-      // Do not initialize a brand-new database inside the keyboard extension before
-      // the main app completes first-install setup / v1 migration.
-      let dbURL = dataDir.appendingPathComponent("unic.db")
-      guard FileManager.default.fileExists(atPath: dbURL.path) else {
-        self.emitState(.degraded, generation: gen)
-        return
-      }
-
-      _ = Self.configureMemoryOnce
-      let attrs: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
-      try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true, attributes: attrs)
-
-      let (deviceName, deviceKind): (String, String) = DispatchQueue.main.sync {
-        let kind: String
-        switch UIDevice.current.userInterfaceIdiom {
-        case .phone:
-          kind = "phone"
-        case .pad:
-          kind = "tablet"
-        default:
-          kind = "unknown"
-        }
-        return (UIDevice.current.name, kind)
-      }
-      let cfg: [String: Any] = [
-        "data_dir": dataDir.resolvingSymlinksInPath().path,
-        "cache_dir": cacheDir.resolvingSymlinksInPath().path,
-        "device_name": deviceName,
-        "device_info": [
-          "kind": deviceKind,
-          "os": "ios",
-        ],
-        "extension_mode": true,
-        "host_capabilities": [
-          "read_formats": ["text/plain", "text/html", "image/png"],
-          "write_formats": ["text/plain", "text/html", "image/png"],
-          "read_files": false,
-          "write_files": false,
-          "observe": "available",
-          "apply": "available",
-        ],
-      ]
-      guard let cfgData = try? JSONSerialization.data(withJSONObject: cfg),
-            let cfgJSON = String(data: cfgData, encoding: .utf8) else {
+      } catch {
         self.emitState(.error, generation: gen)
-        return
-      }
-
-      // Short retry on `in_use` in case the main app just entered background and is finishing its ~10ms close().
-      var created: MobileEngine?
-      var sawInUse = false
-      for attempt in 0..<4 {
-        guard self.isVisible(gen) else { return }
-        var err: NSError?
-        if let eng = MobileNewEngine(cfgJSON, &err) {
-          created = eng
-          break
-        }
-        let msg = err?.localizedDescription ?? ""
-        if msg.contains("\"in_use\"") {
-          sawInUse = true
-          if attempt < 3 {
-            Thread.sleep(forTimeInterval: 0.05)
-            continue
-          }
-        }
-        break
-      }
-
-      guard let eng = created else {
-        self.emitState(sawInUse ? .degraded : .error, generation: gen)
         return
       }
       self.ownedEngine = eng

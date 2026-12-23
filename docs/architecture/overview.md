@@ -783,23 +783,43 @@ entry form a scrollable viewport with the keyboard open or dismissed.
 History tags use revision-checked updates and Engine tag queries.
 
 Android SAF copies the selected v1 backup to private cache before passing
-it to the existing migration session. Android share intents and the iOS
-Share Extension stage items for import in the main application.
-Android and iOS each cap pending share payloads at 4 GiB and keep separate item-count limits.
-The iOS Share Extension declares support for movies shared from Photos and
-stages them through the existing file import path.
-The iOS extension uses the provider's suggested file name when available.
-Otherwise it uses the name from the source URL, including for typed file
-representations. For a file URL, the extension infers the type from its name.
-After staging succeeds, the iOS extension requests a handoff using the host
-bundle identifier as the URL scheme and `share` as the URL host. The URL
-carries no shared content. The main application reads the App Group queue
-on mount, on receipt of the share URL, and when the app becomes active.
+it to the existing migration session. Android share intents stage
+items for import in the main application. Both platforms cap pending share
+payloads at 4 GiB and keep separate item-count limits.
+
+The iOS 17+ Share Extension presents its SwiftUI device picker in the source
+app. The app, keyboard and share targets link one app-embedded dynamic
+`UnicCore.framework`. Only one process can own the initialized App Group
+profile at a time. The extension uses the same bounded lock acquisition as
+the keyboard. Clipboard observation and application are unavailable. The
+extension does not open the containing app or read clipboard contents.
+
+Each presentation privately stages up to 20 text, URL, image, movie or file
+providers. It reserves space across active drafts and published items under
+a short lock, with a 64-item total and a 256 KiB limit per text item.
+File copies use the provider's suggested name or source name and preserve
+the bytes. File URLs use the source extension for type inference. A live
+directory lock protects each draft from abandoned-draft cleanup.
+
+Selection starts empty. Only Send commits each item locally, checks for a
+retained history ID and calls `SendHistory` with the selected trusted devices.
+The extension rechecks trust before dispatch, serializes items and tracks
+each device in the returned operation. Only `remote_received` confirms a
+remote commit. Relay storage and refusal have separate outcomes. A local
+write waits for a receipt and remains unconfirmed if none arrives. Only
+retryable pairs reuse the same history ID for a user-requested retry.
+Stopping cannot undo a delivery. An unconfirmed close retains the Engine
+and prevents another acquisition. Unpublished drafts are released after the
+last provider callback. No background delivery is promised.
+
+On explicit confirmation, **Unic ↗** moves only uncommitted items into
+the App Group inbox, one atomic UUID directory rename per item. The user
+then opens the app manually. After a commit, the same action points to
+history without importing a copy. A commit without retained history stops
+the batch. The host reads the queue on mount and activation.
 The iOS native host defers queue reads and saves while it is in the background
 and prompts another scan after it restores the Engine in the foreground.
-If iOS declines the handoff, the staged items remain available when the user
-opens the app.
-The main application saves staged content to local Engine history without
+For these handoffs and Android shares, the main application saves staged content to local Engine history without
 requesting network dispatch. Once saved, the item opens in the same device
 send sheet as the history action. The first saved item in an incoming batch
 advances an open send sheet to the shared item without a manual dismissal.
@@ -810,7 +830,7 @@ reuse the stored record when sending. The sheet reads transfer status from the E
 When local dispatch rejects the send for exceeding a size limit, the sheet
 directs the user to Settings → Storage to adjust the single-file or total
 content limit.
-Each opening ranks trusted devices by descending local count of explicit
+Each opening of the in-app sheet ranks trusted devices by descending local count of explicit
 sends queued from the sheet. Ties use the Engine's device creation order.
 The app saves the counts on this device across restarts. The ranking uses the
 counts from when the sheet opened. Connection and relay availability update
@@ -877,8 +897,11 @@ work. Send To holds the share session through import and dismissal. While the
 session is active, automatic clipboard capture and application pause. Remote
 receipts remain available for manual copy. On Android, the UI reports the
 share session to the Engine owner before it reports foreground activation.
-After dismissal, iOS offers manual
-capture for the clipboard content that was already present. Android uses the
+After dismissal, iOS offers manual capture for the clipboard content that
+was already present. The native Share Extension writes only the pasteboard
+change counter into the App Group at dismissal. When Unic opens, the
+same counter keeps that copy manual even if the user sent directly or
+discarded the draft. A newer copy still uses automatic capture. Android uses the
 next readable clipboard snapshot as a baseline. Subsequent copies use the
 ordinary capture path.
 

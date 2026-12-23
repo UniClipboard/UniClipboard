@@ -134,9 +134,10 @@ npm run android -- --device <device-id>
 `npm run prebuild` generates the ignored `ios/` and `android/` directories under
 this directory. The sibling `app/ios` and `app/android` directories are not build
 inputs. The development app uses `app.uniclipboard.UniClipboard.dev` on iOS
-and `app.uniclipboard.shell` on Android. The iOS Share Extension (`.Share`, no Go Engine linkage) and iOS Keyboard
-Extension (`.Keyboard`, dynamically linking the app-embedded `UnicCore.framework`
-for time-sliced live sync while active) use the separate
+and `app.uniclipboard.shell` on Android. The iOS Share Extension (`.Share`) and Keyboard
+Extension (`.Keyboard`) link the app-embedded `UnicCore.framework` and acquire
+the same profile exclusively while visible. Share uses a native picker and
+waits for per-device delivery receipts. Both extensions use the separate
 `group.app.uniclipboard.UniClipboard.dev` App Group
 (`Library/Application Support/unic-v2/`, `incoming-share/`, and `keyboard-bridge/`
 subdirectories). The [iOS development signing checks](../ios/README.md#development-builds)

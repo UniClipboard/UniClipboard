@@ -654,8 +654,12 @@ secret file and in-memory Engine settings state (ignoring restore errors). On
 startup, `loadRelaySecretForTarget` admits a persisted key only when its
 recorded canonical target matches the loaded `sync.relay.url`; unattributed
 legacy records, target mismatches, or malformed records are rejected and
-attempted to be removed (healing `has_access_key`) before Engine starts. The
-binding also manages Unic Cloud PKCE session exchange,
+scheduled for removal before networking starts. Only the owner of the
+profile lock can remove an invalid record or correct `has_access_key`.
+Before writing a repair, the binding checks that the settings and credential
+still match its startup reads. A competing app or extension leaves both
+files untouched and can retry after the owner releases the profile.
+The binding also manages Unic Cloud PKCE session exchange,
 `cloud-session.json` persistence, scoped relay device credential rotation,
 HTTPS-only advertised `relay_url` binding, non-blocking admission via
 `engine.Options.RelayAuth`, and authoritative revocation inside the in-process Go

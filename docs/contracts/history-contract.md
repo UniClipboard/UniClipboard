@@ -42,7 +42,15 @@ transport replays within their deduplication windows do not update recency.
 A `persist=false` occurrence neither inserts nor refreshes an item.
 Action results retain their own records. Offline import retains its source and record identity.
 
-Upgrade preserves existing IDs and initializes the last occurrence from creation time.
+Before upgrading, stop all processes that use the profile and back up the entire profile directory.
+Protect the backup like the live profile. It contains private history and device credentials.
+Opening the profile upgrades the database to schema 16. Engines that support only earlier schemas
+cannot open it. To keep subsequent history and receipts, use an Engine that supports schema 16.
+To run the earlier Engine, stop all profile users and restore the complete pre-upgrade backup
+to a separate directory. That snapshot lacks history and receipts recorded after the backup.
+Never run both copies of the same device identity at once.
+
+The upgrade preserves existing IDs and initializes the last occurrence from creation time.
 Index older snapshots of matching kind and size on demand. If several old records match,
 prefer the latest live occurrence and break ties by descending sequence.
 Leave older records intact to protect their independent labels and annotations.

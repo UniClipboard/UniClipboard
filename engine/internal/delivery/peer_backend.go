@@ -61,6 +61,7 @@ type PeerBackend struct {
 	bindingID      string
 
 	sessionEvidence           func(string, string) (string, string)
+	probeSendPath             func(context.Context, string, string) bool
 	originalImages            bool // Only the trusted built-in transport can negotiate these formats.
 	supportsRuntimeGeneration bool
 	supportsSendSequence      bool
@@ -456,6 +457,11 @@ func (s *Service) ConnectPeerPlugin(id api.PluginID, implID string, builtin bool
 		SendSessionEvidence(string, string) (string, string)
 	}); ok {
 		pp.sessionEvidence = p.SendSessionEvidence
+	}
+	if p, ok := peerAware.(interface {
+		ProbeSendPath(context.Context, string, string) bool
+	}); ok && builtin {
+		pp.probeSendPath = p.ProbeSendPath
 	}
 	if generations, ok := raw.(interface{ SupportsPeerRuntimeGeneration() bool }); ok && builtin {
 		pp.supportsRuntimeGeneration = generations.SupportsPeerRuntimeGeneration()

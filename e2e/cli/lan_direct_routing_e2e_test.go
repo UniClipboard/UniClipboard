@@ -107,7 +107,11 @@ func TestLANDirectMixedRoutes(t *testing.T) {
 	}
 	baseline := written()
 	payload := strings.Repeat("one operation, three routes\n", 224)
+	// A connected LAN socket must still win the readiness race. Hold only
+	// the competing receiver's pong until the mixed send has finished.
+	syncControl(t, b, "hold-pong")
 	op, exit := lanFixtureSendOperation(t, a, []string{lanID, directID, relayID}, payload)
+	syncControl(t, b, "release-pong")
 	if exit != 0 || op.Outcome != engineapi.OutcomeSuccess || len(op.Targets) != 3 {
 		t.Fatalf("mixed send exit=%d outcome=%s targets=%d", exit, op.Outcome, len(op.Targets))
 	}

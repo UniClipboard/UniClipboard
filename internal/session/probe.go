@@ -133,6 +133,25 @@ func (b *Backend) CheckSendSession(ctx context.Context, peerID, connID string, f
 	return rpc.NewError(rpc.CodeUnavailable)
 }
 
+// ProbeSendPath checks only the selected session. The authenticated round trip
+// refreshes the incoming server's status too. A pong alone can traverse DERP.
+// Keep this decision local to the send, independent of the link display cache.
+func (b *Backend) ProbeSendPath(ctx context.Context, peerID, connID string) bool {
+	b.mu.Lock()
+	s := b.authorizedSessionLocked(peerID)
+	generation := b.st.NetworkGeneration
+	b.mu.Unlock()
+	if s == nil || s.connID != connID || b.CheckSendSession(ctx, peerID, connID, true) != nil || ctx.Err() != nil {
+		return false
+	}
+	if b.classifyPath(ctx, s, true) != rpc.LinkPathDirect {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return ctx.Err() == nil && b.authorizedSessionLocked(peerID) == s && b.st.NetworkGeneration == generation
+}
+
 // SendSessionEvidence inspects the selected authorized session using current
 // passive evidence. Display snapshots and prior probes cannot classify it.
 func (b *Backend) SendSessionEvidence(peerID, connID string) (path, detail string) {

@@ -39,6 +39,18 @@ func syncFixtureRoutes(mux *http.ServeMux, n *host.Node) {
 			syncFixtureTransport.setPath("direct")
 		case "path-unknown":
 			syncFixtureTransport.setPath("unknown")
+		case "hold-pong", "release-pong":
+			tr := syncFixtureTransport
+			tr.mu.Lock()
+			if r.PathValue("operation") == "hold-pong" {
+				if tr.holdPong == nil {
+					tr.holdPong = make(chan struct{})
+				}
+			} else if tr.holdPong != nil {
+				close(tr.holdPong)
+				tr.holdPong = nil
+			}
+			tr.mu.Unlock()
 		case "disconnect":
 			syncFixtureTransport.disconnect()
 		case "dial-timeout":

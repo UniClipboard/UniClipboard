@@ -65,6 +65,16 @@ func (b *PeerBackend) clipOf(v BackendView) rpc.Clip {
 	return c
 }
 
+const directPreference = 100 * time.Millisecond
+
+// Keep the initial evidence separate from the outcome. The decision belongs
+// to this send and cannot be transferred to a replacement connection.
+type directCheck struct {
+	backend                  *PeerBackend
+	connection, path, detail string
+	direct                   bool
+}
+
 // peerTarget owns one peer destination from planning through queue scheduling,
 // route attempts, and final target settlement.
 type peerTarget struct {
@@ -73,6 +83,7 @@ type peerTarget struct {
 	nearby          lan.Binding
 	alternatives    []peerChoice
 	expiredDirect   *PeerBackend
+	checked         directCheck
 	b               *PeerBackend
 	h               DispatchReporter
 	dispatcher      plugin.PeerDispatcher
@@ -369,7 +380,7 @@ func (d *peerTarget) sendPeer(ctx context.Context, allowRelay bool) (Fact, error
 	if err := d.checkPeerFormats(); err != nil {
 		return Fact{}, err
 	}
-	path := b.reportPeerRoute(d.h, d.key, current)
+	path := d.reportPeerRoute(current)
 	if allowRelay && (b.sessionEvidence == nil || path == rpc.LinkPathDirect) && syncpolicy.OutboundCloud(b.syncSettings()) {
 		d.attempt = time.Now()
 		if fact, handled, err := d.hedge(ctx, current); handled {
@@ -418,9 +429,40 @@ func (d *peerTarget) preferPeerSession() bool {
 	if d.b.sessionEvidence == nil {
 		return true
 	}
+	if p := d.checked; p.backend == d.b && p.connection == d.s.Connection {
+		d.log.P2PPath, d.log.P2PDetail = p.path, p.detail
+		return p.direct
+	}
 	path, detail := d.b.sessionEvidence(d.key.ID, d.s.Connection)
 	d.log.P2PPath, d.log.P2PDetail = path, detail
 	return path == rpc.LinkPathDirect
+}
+
+// A blocked session writer must not hold up the Relay fallback. The worker
+// owns no payload and cannot dispatch a late result after the deadline.
+func (d *peerTarget) refreshStale(ctx context.Context) bool {
+	b, peer, conn := d.b, d.key.ID, d.s.Connection
+	if d.log.P2PDetail != "stale" || d.checked.backend != nil || b.probeSendPath == nil || !b.s.rt.AdmitWorkers(1) {
+		return false
+	}
+	probe, cancel := context.WithTimeout(ctx, directPreference)
+	defer cancel()
+	done := make(chan bool, 1)
+	go func() {
+		defer b.s.rt.Workers.Done()
+		done <- b.probeSendPath(probe, peer, conn)
+	}()
+	select {
+	case direct := <-done:
+		deadline, _ := probe.Deadline()
+		if !direct || probe.Err() != nil || !time.Now().Before(deadline) || !b.peerDeliveryAuthorized(d.s) {
+			return false
+		}
+		d.checked = directCheck{backend: b, connection: conn, path: d.log.P2PPath, detail: d.log.P2PDetail, direct: true}
+		return true
+	case <-probe.Done():
+		return false
+	}
 }
 
 func (d *peerTarget) selectPeerRoute(ctx context.Context) (Fact, error) {
@@ -454,6 +496,12 @@ func (d *peerTarget) selectPeerRoute(ctx context.Context) (Fact, error) {
 		plan, sizeErr, ok := b.relayPlanForPeer(d.view, k.ID)
 		relayErr = sizeErr
 		if ok && (!allowP2P || d.s.Connection == "" || plan.rejection == nil) {
+			if allowP2P && d.s.Connection != "" && d.expiredDirect != b && d.refreshStale(ctx) {
+				return d.sendPeer(ctx, true)
+			}
+			if ctx.Err() != nil {
+				return Fact{}, context.Cause(ctx)
+			}
 			return d.sendRelayFirst(ctx, plan, allowP2P)
 		}
 	}
@@ -581,16 +629,21 @@ func (d *peerTarget) stream(ctx context.Context, current devices.Session[operati
 		}
 		d.measure(ctx, api.TargetFailed, err, ev.authorized)
 		current = next
-		b.reportPeerRoute(d.h, d.key, current)
+		d.reportPeerRoute(current)
 	}
 }
 
-func (b *PeerBackend) reportPeerRoute(h DispatchReporter, k Target, s devices.Session[operations.CatchupClipboard]) string {
+func (d *peerTarget) reportPeerRoute(s devices.Session[operations.CatchupClipboard]) string {
 	var path string
-	if b.sessionEvidence != nil {
-		path = b.SendSessionPath(s.Peer, s.Connection)
+	if d.b.sessionEvidence != nil {
+		var detail string
+		path, detail = d.b.sessionEvidence(s.Peer, s.Connection)
+		// A fresh direct reply can precede the passive status update.
+		if p := d.checked; detail == "stale" && p.direct && p.detail == "stale" && p.backend == d.b && p.connection == s.Connection {
+			path = rpc.LinkPathDirect
+		}
 	}
-	h.Report(k, Update{Route: api.RouteP2P, Path: path})
+	d.h.Report(d.key, Update{Route: api.RouteP2P, Path: path})
 	return path
 }
 

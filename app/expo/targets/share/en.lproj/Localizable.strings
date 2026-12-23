@@ -8,6 +8,8 @@
 "Choose devices" = "Choose devices";
 "Close" = "Close";
 "Connected" = "Connected";
+"Connecting…" = "Connecting…";
+"Connection timed out" = "Connection timed out";
 "Couldn’t open Unic. Open it manually." = "Couldn’t open Unic. Open it manually.";
 "Couldn’t save to history" = "Couldn’t save to history";
 "Declined" = "Declined";
@@ -17,12 +19,12 @@
 "Finding devices…" = "Finding devices…";
 "Items already received can’t be recalled." = "Items already received can’t be recalled.";
 "Keep waiting" = "Keep waiting";
-"Not connected" = "Not connected";
 "Not sent" = "Not sent";
 "Open Unic to set up this device first." = "Open Unic to set up this device first.";
 "Open Unic" = "Open Unic";
 "Opening Unic…" = "Opening Unic…";
 "Pair a device in Unic first." = "Pair a device in Unic first.";
+"Paired" = "Paired";
 "Preparing…" = "Preparing…";
 "Queued" = "Queued";
 "Receipt unconfirmed" = "Receipt unconfirmed";

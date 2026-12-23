@@ -12,7 +12,7 @@ Follow Apple's [Share Extension guide](https://developer.apple.com/library/archi
 
 1. In Photos, Files, Safari or another source app, choose Share and then Unic. iOS owns the system picker. Unic presents one native extension view over the source app. Fill the system extension container with the picker. A nested sheet cannot make the system container transparent. Omit the content preview.
 2. Tap one or more trusted devices. Tapping again deselects a device. Start with no selection. Show a checkmark, a clear border and the device name or count in the primary action. Do not send on selection, refresh, reconnect or presentation.
-3. Tap Send once. Freeze the selection. Keep progress on each selected avatar. Show a spinner without a percentage until the Engine supplies byte counts. At the end of the write, keep the panel open for the receiver result.
+3. Tap Send once. Freeze the selection. Keep progress on each selected avatar. Show a slowing arc while connecting. Show a percentage only when the Engine supplies byte counts. At the end of the write, keep the panel open for the receiver result.
 4. Show the result on the same cards. Done closes the extension and returns to the source app. Keep the result visible until the user dismisses it. A failed target offers a targeted retry.
 
 The existing [iOS Send To view](../../../app/expo/src/screens/SendSheet.ios.tsx) supplies the visual language. Keep the grouped background, two equal columns, 12 pt gap, 18 pt card corners, 68 pt avatar rings, device badges and pixel cats. Use a 44 pt header action and a 52 pt minimum primary button above the safe area. Keep the heading and action fixed. Scroll the device list. Use the width provided by the extension, including iPad presentations. At accessibility sizes switch to one column and let the status wrap. Use a short action label if needed. VoiceOver reads the full name, selection and state. Announce phase changes and outcomes once.
@@ -23,7 +23,9 @@ Use the same tap-to-select interaction for one or several devices. This adds a c
 
 | Observation for the selected item and device | Presentation | Next action |
 |---|---|---|
-| Content still loading or trust unverified | Show progress or a specific blocked state | Disable Send. Retry a busy session or open Unic |
+| Paired device selected while loading | Preparing | Accept Send once. Finish staging and recheck live trust before dispatch |
+| No operation and no eligible target with P2P enabled | Connecting | Wait up to 30 seconds for a route, then offer retry |
+| Engine busy or trust unverified | Show the specific blocked state | Retry a busy session or open Unic |
 | Local save, queue admission or bytes in flight | Preparing, queued or sending | Wait or request a stop |
 | Local write complete, receiver result pending | Waiting for confirmation | Keep the same panel and targets |
 | `remote_received` | Received, with a checkmark | Done. This confirms the remote Engine commit only |

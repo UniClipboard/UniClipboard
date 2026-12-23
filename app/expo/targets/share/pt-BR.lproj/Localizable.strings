@@ -8,6 +8,8 @@
 "Choose devices" = "Escolha os dispositivos";
 "Close" = "Fechar";
 "Connected" = "Conectado";
+"Connecting…" = "Conectando…";
+"Connection timed out" = "Tempo de conexão esgotado";
 "Couldn’t open Unic. Open it manually." = "Não foi possível abrir o Unic. Abra o app manualmente.";
 "Couldn’t save to history" = "Não salvo no histórico";
 "Declined" = "Recusado";
@@ -17,12 +19,12 @@
 "Finding devices…" = "Procurando dispositivos…";
 "Items already received can’t be recalled." = "Não é possível remover os itens já recebidos dos dispositivos de destino.";
 "Keep waiting" = "Continuar aguardando";
-"Not connected" = "Desconectado";
 "Not sent" = "Não enviado";
 "Open Unic to set up this device first." = "Abra o Unic para configurar este dispositivo primeiro.";
 "Open Unic" = "Abrir Unic";
 "Opening Unic…" = "Abrindo o Unic…";
 "Pair a device in Unic first." = "Primeiro, emparelhe um dispositivo no Unic.";
+"Paired" = "Pareado";
 "Preparing…" = "Preparando…";
 "Queued" = "Na fila";
 "Receipt unconfirmed" = "Recebimento não confirmado";

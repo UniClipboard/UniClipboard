@@ -18,6 +18,7 @@ final class ShareModel: ObservableObject {
   private var history = [String: String]()
   private var draft: ShareDraft?
   private var staging: Task<Void, Never>?
+  private var startup: Task<AsyncStream<Void>?, Never>?
   private var watching: Task<Void, Never>?
   private var work: Task<Void, Never>?
   private var engine = ShareEngine()
@@ -28,11 +29,12 @@ final class ShareModel: ObservableObject {
   var finish: ((Bool) -> Void)?
 
   var locked: Bool { [.sending, .stopping, .opening, .closing].contains(phase) }
-  var ready: Bool { !selection.isEmpty && !preparingDevices && problem == nil && draft != nil }
+  var ready: Bool { !selection.isEmpty && !preparingDevices && problem == nil }
   var canRetryStart: Bool { phase == .picking && (problem == .busy || problem == .unavailable) }
   var canRetrySend: Bool { phase == .finished && results.values.contains { $0.values.contains(where: \.retryable) } }
   var received: Int { results.values.reduce(0) { $0 + $1.values.filter { $0 == .received }.count } }
   var total: Int { items.count * selection.count }
+  var connecting: Bool { results.values.contains { $0.values.contains(.connecting) } }
   var confirming: Bool { results.values.contains { $0.values.contains(.confirming) } }
 
   func prepare(_ providers: [NSItemProvider]) {
@@ -66,29 +68,50 @@ final class ShareModel: ObservableObject {
     guard phase == .picking else { return }
     preparingDevices = true
     problem = nil
-    watching = Task {
+    let startup = Task<AsyncStream<Void>?, Never> {
       do {
         guard Self.unreleased == nil else { throw ExtensionEngine.Failure.busy }
-        let updates = try await engine.start()
-        for await _ in updates {
-          guard phase == .picking else { continue }
+        return try await engine.start { [weak self] list in
+          guard let self, self.phase == .picking else { return }
+          self.refresh(list)
+          self.preparingDevices = false
+        }
+      } catch {
+        guard !Task.isCancelled else { return nil }
+        await connectionFailed(error)
+        return nil
+      }
+    }
+    self.startup = startup
+    watching = Task {
+      guard let updates = await startup.value else { return }
+      for await _ in updates {
+        guard phase == .picking else { continue }
+        do {
           let list = try await engine.devices()
           guard !Task.isCancelled, phase == .picking else { continue }
           refresh(list)
           preparingDevices = false
-        }
-      } catch {
-        guard phase == .picking else { return }
-        await releaseEngine()
-        guard !Task.isCancelled, phase == .picking else { return }
-        preparingDevices = false
-        guard problem != .limit && problem != .unreadable else { return }
-        switch error {
-        case ExtensionEngine.Failure.notInitialized: problem = .uninitialized
-        case ExtensionEngine.Failure.busy: problem = .busy
-        default: problem = .unavailable
+        } catch {
+          guard phase == .picking else { continue }
+          await connectionFailed(error)
+          return
         }
       }
+    }
+  }
+
+  private func connectionFailed(_ error: Error) async {
+    preparingDevices = true
+    await releaseEngine()
+    guard !Task.isCancelled, phase != .closing, phase != .opening else { return }
+    preparingDevices = false
+    phase = .picking
+    guard problem != .limit && problem != .unreadable else { return }
+    switch error {
+    case ExtensionEngine.Failure.notInitialized: problem = .uninitialized
+    case ExtensionEngine.Failure.busy: problem = .busy
+    default: problem = .unavailable
     }
   }
 
@@ -102,7 +125,7 @@ final class ShareModel: ObservableObject {
   }
 
   func toggle(_ device: ShareDevice) {
-    guard phase == .picking, !preparingDevices, devices.contains(device) else { return }
+    guard phase == .picking, !preparingDevices, devices.contains(where: { $0.id == device.id }) else { return }
     if problem == .trustChanged { problem = nil }
     if !selection.insert(device.id).inserted { selection.remove(device.id) }
   }
@@ -110,55 +133,93 @@ final class ShareModel: ObservableObject {
   func send() {
     guard (phase == .picking && ready) || canRetrySend else { return }
     let retry = phase == .finished
-    let tasks = items.compactMap { item -> (ShareItem, Set<String>)? in
-      let targets = selection.filter { !retry || results[item.id]?[$0]?.retryable == true }
-      return targets.isEmpty ? nil : (item, targets)
-    }
-    guard !tasks.isEmpty else { return }
     openFailed = false
     phase = .sending
     work = Task {
-      for (item, targets) in tasks {
-        guard !Task.isCancelled else { break }
-        do {
-          try await engine.validate(targets)
-          mark(item, targets, .preparing)
-          if history[item.id] == nil {
-            history[item.id] = try await engine.commit(item)
+      if !retry {
+        guard await startup?.value != nil else { return }
+        await staging?.value
+        guard phase != .closing else { return }
+        guard draft != nil, !Task.isCancelled else { phase = .picking; return }
+      }
+      let tasks = items.compactMap { item -> (ShareItem, Set<String>)? in
+        let targets = selection.filter { !retry || results[item.id]?[$0]?.retryable == true }
+        return targets.isEmpty ? nil : (item, targets)
+      }
+      let recipients = Set(tasks.flatMap { $0.1 })
+      do {
+        try await engine.validate(recipients)
+      } catch {
+        guard phase != .closing else { return }
+        selection.removeAll()
+        results.removeAll()
+        if let list = try? await engine.devices() { refresh(list) }
+        guard phase != .closing else { return }
+        problem = .trustChanged
+        phase = .picking
+        return
+      }
+      for (item, targets) in tasks { mark(item, targets, .preparing) }
+      // Commit each item once. A slow peer can only delay its own next item.
+      await withTaskGroup(of: Void.self) { group in
+        typealias Job = (item: ShareItem, history: String)
+        var queues = [String: AsyncStream<Job>.Continuation]()
+        for device in recipients {
+          let (jobs, queue) = AsyncStream<Job>.makeStream()
+          queues[device] = queue
+          group.addTask { [self] in
+            var timedOut = false
+            for await job in jobs {
+              if Task.isCancelled { return }
+              if timedOut {
+                await mark(job.item, [device], .timedOut)
+              } else {
+                let result = await deliver(job.item, history: job.history, to: device)
+                timedOut = result == .timedOut
+              }
+            }
           }
-          try Task.checkCancellation()
-          guard let saved = history[item.id] else { throw ShareEngine.Failure.notSaved }
-          mark(item, targets, .queued)
-          try await engine.send(history: saved, to: targets) { [weak self] update in
-            self?.results[item.id, default: [:]].merge(update) { _, new in new }
+        }
+        defer { for queue in queues.values { queue.finish() } }
+        for (item, targets) in tasks {
+          guard !Task.isCancelled else { break }
+          do {
+            if history[item.id] == nil {
+              history[item.id] = try await engine.commit(item)
+            }
+            guard let saved = history[item.id] else { break }
+            mark(item, targets, .queued)
+            for device in targets { queues[device]?.yield((item, saved)) }
+          } catch is CancellationError {
+            break
+          } catch {
+            mark(item, targets, .notSaved)
+            break
           }
-        } catch is CancellationError {
-          mark(item, targets, .stopped)
-          break
-        } catch ShareEngine.Failure.notRetained {
-          mark(item, targets, .notSaved)
-          break
-        } catch ShareEngine.Failure.notSaved {
-          mark(item, targets, .notSaved)
-          break
-        } catch {
-          if history.isEmpty && !retry {
-            selection.removeAll()
-            results.removeAll()
-            if let list = try? await engine.devices() { refresh(list) }
-            guard !Task.isCancelled else { break }
-            problem = .trustChanged
-            phase = .picking
-            return
-          }
-          mark(item, targets, .unavailable)
         }
       }
       for (item, targets) in tasks {
-        for id in targets where results[item.id]?[id] == nil { mark(item, [id], .stopped) }
+        for id in targets where results[item.id]?[id]?.active == true { mark(item, [id], .stopped) }
       }
       if phase != .closing { phase = .finished }
     }
+  }
+
+  private func deliver(_ item: ShareItem, history: String, to device: String) async -> ShareDelivery {
+    let result: ShareDelivery
+    do {
+      result = try await engine.send(history: history, to: device) { [weak self] state in
+        self?.mark(item, [device], state)
+      }
+    } catch is CancellationError {
+      result = .stopped
+    } catch ShareEngine.Failure.trustChanged {
+      result = .blocked
+    } catch {
+      result = .unavailable
+    }
+    mark(item, [device], result)
+    return result
   }
 
   private func mark(_ item: ShareItem, _ targets: Set<String>, _ delivery: ShareDelivery) {
@@ -180,6 +241,7 @@ final class ShareModel: ObservableObject {
     let previous = phase
     phase = .opening
     openFailed = false
+    startup?.cancel()
     watching?.cancel()
     work = Task {
       // Release the shared profile before the app starts its own Engine.
@@ -220,6 +282,7 @@ final class ShareModel: ObservableObject {
     let completed = !history.isEmpty || phase == .opening
     phase = .closing
     staging?.cancel()
+    startup?.cancel()
     watching?.cancel()
     work?.cancel()
     Task {

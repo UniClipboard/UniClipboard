@@ -8,6 +8,8 @@
 "Choose devices" = "Выберите устройства";
 "Close" = "Закрыть";
 "Connected" = "Подключено";
+"Connecting…" = "Подключение…";
+"Connection timed out" = "Время подключения истекло";
 "Couldn’t open Unic. Open it manually." = "Не удалось открыть Unic. Откройте приложение вручную.";
 "Couldn’t save to history" = "Не сохранено в истории";
 "Declined" = "Отклонено";
@@ -17,12 +19,12 @@
 "Finding devices…" = "Поиск устройств…";
 "Items already received can’t be recalled." = "Полученные объекты нельзя отозвать.";
 "Keep waiting" = "Продолжить ожидание";
-"Not connected" = "Нет подключения";
 "Not sent" = "Не отправлено";
 "Open Unic to set up this device first." = "Сначала откройте Unic и настройте это устройство.";
 "Open Unic" = "Открыть Unic";
 "Opening Unic…" = "Открываем Unic…";
 "Pair a device in Unic first." = "Сначала выполните сопряжение в Unic.";
+"Paired" = "Сопряжено";
 "Preparing…" = "Подготовка…";
 "Queued" = "В очереди";
 "Receipt unconfirmed" = "Получение не подтверждено";

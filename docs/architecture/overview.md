@@ -811,7 +811,9 @@ a second sheet. Device discovery and input staging run in parallel. While discov
 first row of device cards. Reduce Motion disables their pulse and fade.
 The picker shows devices without displaying the shared content or decoding
 image thumbnails. Compact layouts use smaller avatars. The send button stays below the scrolling
-content and requires an explicit selection and a ready draft.
+content. Local trusted devices are selectable before networking starts.
+Send accepts the selection while staging finishes. Dispatch requires a
+ready draft, a running Engine and a fresh trust check.
 
 The app, keyboard and share targets link one app-embedded dynamic
 `UnicCore.framework`. Only one process can own the initialized App Group
@@ -839,8 +841,13 @@ directory lock protects each draft from abandoned-draft cleanup.
 
 Selection starts empty. Only Send commits each item locally, checks for a
 retained history ID and calls `SendHistory` with the selected trusted devices.
-The extension rechecks trust before dispatch, serializes items and tracks
-each device in the returned operation. Only `remote_received` confirms a
+Each recipient has a separate ordered queue. The extension reuses one local
+history entry per item. It tries each recipient immediately so that LAN
+Direct and Relay can work independently of P2P. Only a committed
+`no_targets` result without an operation permits waiting for a route when
+P2P is allowed. A live route triggers a new request after a trust check.
+The extension waits up to 30 seconds for a connection. A waiting arc shows
+no percentage. Transfer percentages use only Engine byte counts. Only `remote_received` confirms a
 remote commit. Relay storage and refusal have separate outcomes. A local
 write waits for a receipt and remains unconfirmed if none arrives. Only
 retryable pairs reuse the same history ID for a user-requested retry.

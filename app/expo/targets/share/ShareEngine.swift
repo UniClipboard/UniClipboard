@@ -11,17 +11,17 @@ struct ShareDevice: Identifiable, Equatable {
 }
 
 enum ShareDelivery: Equatable {
-  case preparing, queued, sending(Double?), confirming
+  case preparing, connecting, queued, sending(Double?), confirming, timedOut
   case received, stored, unconfirmed, declined, tooLarge, failed, blocked, unavailable, notSaved, stopped
 
   var active: Bool {
     switch self {
-    case .preparing, .queued, .sending, .confirming: true
+    case .preparing, .connecting, .queued, .sending, .confirming: true
     default: false
     }
   }
 
-  var retryable: Bool { self == .failed || self == .unavailable }
+  var retryable: Bool { self == .failed || self == .unavailable || self == .timedOut }
 }
 
 private struct Submission: Decodable {
@@ -77,17 +77,28 @@ private struct SendOperation: Decodable {
 // Callbacks only invalidate reads. A callback payload never supplies a receipt.
 private final class ShareEvents: NSObject, MobileEventSinkProtocol {
   let devices = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-  let operations = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+  // Each concurrent send needs its own wake-up, including when another recipient stops.
+  private let lock = NSLock()
+  private var observers = [String: AsyncStream<Void>.Continuation]()
+
+  func observe(_ id: String, _ continuation: AsyncStream<Void>.Continuation?) {
+    lock.withLock { observers[id] = continuation }
+  }
+
+  private func wakeObservers() {
+    let listeners = lock.withLock { observers.values }
+    for listener in listeners { listener.yield() }
+  }
 
   func onEvent(_ event: String?) {
     guard let event else { return }
     if event.contains("\"devices\"") || event.contains("\"settings\"") { devices.continuation.yield() }
-    if event.contains("\"operations\"") { operations.continuation.yield() }
+    if event.contains("\"operations\"") { wakeObservers() }
   }
 
   func onResyncRequired(_ reason: String?) {
     devices.continuation.yield()
-    operations.continuation.yield()
+    wakeObservers()
   }
 }
 
@@ -103,10 +114,12 @@ actor ShareEngine {
     return decoder
   }()
 
-  func start() async throws -> AsyncStream<Void> {
+  func start(paired: (@MainActor ([ShareDevice]) -> Void)? = nil) async throws -> AsyncStream<Void> {
     guard engine == nil, let token = MobileNewCancelToken() else { throw ExtensionEngine.Failure.busy }
     let eng = try ExtensionEngine.open(for: .share) { !Task.isCancelled }
     engine = eng
+    // Local trusted devices can be queried before networking starts.
+    if let paired, let initial = try? devices(), !initial.isEmpty { await paired(initial) }
     var error: NSError?
     _ = eng.subscribe(events, error: &error)
     if let error { throw error }
@@ -140,6 +153,12 @@ actor ShareEngine {
     }
   }
 
+  private func syncSettings(_ engine: MobileEngine) -> Object? {
+    let state = engine.getState(nil)
+    let settings = (try? JSONSerialization.jsonObject(with: Data(state.utf8)) as? Object)?["settings"] as? Object
+    return (settings?["value"] as? Object)?["sync"] as? Object
+  }
+
   func devices() throws -> [ShareDevice] {
     guard let engine else { throw ExtensionEngine.Failure.unavailable }
     var relayAllowed: Bool?
@@ -148,9 +167,7 @@ actor ShareEngine {
       let connected = bindings.contains { $0["connection"] as? String == "connected" }
       let relay = bindings.contains { $0["relay_route_ready"] as? Bool == true }
       if !connected, relay, relayAllowed == nil {
-        let state = engine.getState(nil)
-        let settings = (try? JSONSerialization.jsonObject(with: Data(state.utf8)) as? Object)?["settings"] as? Object
-        let sync = (settings?["value"] as? Object)?["sync"] as? Object
+        let sync = syncSettings(engine)
         let policy = sync?["transport_policy"] as? Object
         relayAllowed = (sync?["relay"] as? Object)?["enabled"] as? Bool == true &&
           (policy?["enabled"] as? Bool != true || policy?["cloud"] as? Bool == true)
@@ -181,63 +198,90 @@ actor ShareEngine {
     return history
   }
 
-  func send(history: String, to ids: Set<String>,
-            report: @MainActor ([String: ShareDelivery]) -> Void) async throws {
-    guard let engine, let token = MobileNewCancelToken() else { throw ExtensionEngine.Failure.unavailable }
+  func send(history: String, to device: String,
+            report: @MainActor (ShareDelivery) -> Void) async throws -> ShareDelivery {
+    guard let engine else { throw ExtensionEngine.Failure.unavailable }
+    // Always try the Engine first. LAN Direct and Relay can work without a live P2P link.
+    let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+    var attemptedRoute: ShareDevice.Route?
+    while true {
+      try Task.checkCancellation()
+      let delivery = try await attempt(engine, history: history, device: device, report: report)
+      guard delivery == .connecting else { return delivery }
+      let policy = syncSettings(engine)?["transport_policy"] as? Object
+      if policy?["enabled"] as? Bool == true && policy?["p2p"] as? Bool != true { return .unavailable }
+      await report(.connecting)
+      // Only a definitive no_targets without an operation can reach this loop.
+      // Do not resubmit a queued send, lost result or missing receipt.
+      while true {
+        try await Task.sleep(for: .milliseconds(500))
+        guard ContinuousClock.now < deadline else { return .timedOut }
+        guard let current = try devices().first(where: { $0.id == device }) else { return .blocked }
+        if current.route == .unknown {
+          attemptedRoute = nil
+        } else if current.route != attemptedRoute {
+          attemptedRoute = current.route
+          break
+        }
+      }
+    }
+  }
+
+  private func attempt(_ engine: MobileEngine, history: String, device: String,
+                       report: @MainActor (ShareDelivery) -> Void) async throws -> ShareDelivery {
+    guard let token = MobileNewCancelToken() else { throw ExtensionEngine.Failure.unavailable }
     let request = UUID().uuidString.lowercased()
     let payload = try JSONSerialization.data(withJSONObject: [
-      "request_id": request, "history_id": history, "device_ids": ids.sorted(), "cancel_on_context": true,
+      "request_id": request, "history_id": history, "device_ids": [device], "cancel_on_context": true,
     ])
-    try validate(ids)
+    try validate([device])
     try Task.checkCancellation()
-    await withTaskCancellationHandler {
+    return await withTaskCancellationHandler {
       defer { token.cancel() }
       var error: NSError?
       let raw = engine.resendHistoryItem(token, reqJSON: String(decoding: payload, as: UTF8.self), error: &error)
-      // Cancellation can race with queue admission. Recover the original
-      // submission from this instance without issuing another send.
       let submitted = error == nil ? raw : engine.getSubmission(request, error: nil)
       guard let result = try? decoder.decode(Submission.self, from: Data(submitted.utf8)),
-            result.requestId == request, result.historyId == history else {
-        await report(ids.states(.unconfirmed))
-        return
-      }
+            result.requestId == request, result.historyId == history else { return .unconfirmed }
       guard result.phase == "committed", result.syncDisposition == "queued",
             let id = result.operationId, !id.isEmpty else {
-        let delivery: ShareDelivery
         switch result.syncDisposition {
-        case "queued": delivery = .unconfirmed
-        case "no_targets": delivery = .unavailable
-        case "no_backend", "disabled", "policy_filtered": delivery = .blocked
+        case "queued": return .unconfirmed
+        case "no_targets":
+          guard result.phase == "committed", result.operationId?.isEmpty != false else { return .unconfirmed }
+          return .connecting
+        case "no_backend", "disabled", "policy_filtered": return .blocked
         default:
-          if result.syncError?.code == "limit_exceeded" { delivery = .tooLarge }
-          else { delivery = result.syncError?.retryable == true ? .failed : .blocked }
+          if result.syncError?.code == "limit_exceeded" { return .tooLarge }
+          return result.syncError?.retryable == true ? .failed : .blocked
         }
-        await report(ids.states(delivery))
-        return
       }
-      await observe(engine, id: id, request: request, history: history, ids: ids, token: token, report: report)
+      return await observe(engine, id: id, request: request, history: history, device: device, token: token, report: report)
     } onCancel: { token.cancel() }
   }
 
   private func observe(_ engine: MobileEngine, id: String, request: String, history: String,
-                       ids: Set<String>, token: MobileCancelToken,
-                       report: @MainActor ([String: ShareDelivery]) -> Void) async {
-    // A bounded reconciliation tick recovers dropped notifications. It exists
-    // only while waiting for this operation in this exact Engine instance.
-    let ticks = Task { [events] in
+                       device: String, token: MobileCancelToken,
+                       report: @MainActor (ShareDelivery) -> Void) async -> ShareDelivery {
+    let (updates, wake) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    events.observe(id, wake)
+    let ticks = Task {
       while !Task.isCancelled {
         try await Task.sleep(for: .milliseconds(750))
-        events.operations.continuation.yield()
+        wake.yield()
       }
     }
-    defer { ticks.cancel() }
-    var previous = ids.states(.queued)
+    defer {
+      events.observe(id, nil)
+      ticks.cancel()
+      wake.finish()
+    }
+    var previous = ShareDelivery.queued
+    await report(previous)
     var deadline = ContinuousClock.now.advanced(by: .seconds(30))
-    var iterator = events.operations.stream.makeAsyncIterator()
+    var iterator = updates.makeAsyncIterator()
     repeat {
-      // Read once after requesting cancellation. Keep any verified receipts
-      // that arrived during the race, including on an inactivity timeout.
+      // Preserve receipts that win the cancellation race.
       let stopping = Task.isCancelled || ContinuousClock.now >= deadline
       if stopping { token.cancel() }
       var error: NSError?
@@ -246,31 +290,17 @@ actor ShareEngine {
             op.id == id, op.requestId == request, op.kind == "send",
             op.historyId == nil || op.historyId == history else { break }
       let ended = op.done || stopping
-      var current = previous
-      for target in op.targets ?? [] {
-        guard let device = target.targetId ?? target.peerId, ids.contains(device) else { continue }
+      if let target = op.targets?.first(where: { ($0.targetId ?? $0.peerId) == device }) {
         let next = target.delivery(ended: ended)
-        if current[device] == .received || (current[device] == .stored && next != .received) { continue }
-        current[device] = next
-      }
-      if current != previous {
-        deadline = ContinuousClock.now.advanced(by: .seconds(30))
-        previous = current
-        await report(current)
+        if previous != next && previous != .received && (previous != .stored || next == .received) {
+          deadline = ContinuousClock.now.advanced(by: .seconds(30))
+          previous = next
+          await report(next)
+        }
       }
       if ended { break }
-      // Cancellation can finish the stream. A later targeted retry must
-      // continue polling at the same bounded cadence.
-      if await iterator.next() == nil && !Task.isCancelled {
-        try? await Task.sleep(for: .milliseconds(750))
-      }
+      _ = await iterator.next()
     } while true
-    await report(previous.mapValues { $0.active ? .unconfirmed : $0 })
-  }
-}
-
-private extension Set where Element == String {
-  func states(_ state: ShareDelivery) -> [String: ShareDelivery] {
-    Dictionary(uniqueKeysWithValues: map { ($0, state) })
+    return previous.active ? .unconfirmed : previous
   }
 }

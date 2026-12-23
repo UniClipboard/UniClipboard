@@ -8,6 +8,8 @@ private extension ShareDelivery {
   var text: String {
     switch self {
     case .preparing: label("Preparing…")
+    case .connecting: label("Connecting…")
+    case .timedOut: label("Connection timed out")
     case .queued: label("Queued")
     case .sending(let fraction): fraction.map { label("Sending %d%%", Int($0 * 100)) } ?? label("Sending…")
     case .confirming: label("Waiting for receipt")
@@ -21,6 +23,23 @@ private extension ShareDelivery {
     case .notSaved: label("Couldn’t save to history")
     case .stopped: label("Not sent")
     }
+  }
+}
+
+// A waiting arc has no percentage or completion state. Only Engine bytes drive the transfer ring.
+private struct ConnectionArc: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var portion = 0.08
+
+  var body: some View {
+    Circle().trim(from: 0, to: reduceMotion ? 0.2 : portion)
+      .stroke(Color.blue, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+      .padding(1.25).rotationEffect(.degrees(-90))
+      .onAppear {
+        guard !reduceMotion else { return }
+        withAnimation(.timingCurve(0.08, 0.75, 0.2, 1, duration: 30)) { portion = 0.72 }
+      }
+      .accessibilityHidden(true)
   }
 }
 
@@ -191,9 +210,9 @@ struct ShareSheet: View {
     let route = switch device.route {
     case .connected: label("Connected")
     case .relay: label("Relay available")
-    case .unknown: label("Not connected")
+    case .unknown: label("Paired")
     }
-    let status = result?.text ?? (chosen && model.locked ? label("Queued") : route)
+    let status = result?.text ?? (chosen && model.phase == .sending ? label("Preparing…") : route)
     let (tint, badge) = appearance(result, device: device)
     let size = height.avatar
     let compact = height == .short && !large
@@ -203,8 +222,10 @@ struct ShareSheet: View {
         ZStack {
           Circle().strokeBorder(.secondary.opacity(0.2), lineWidth: 2.5)
           if let result {
-            if case .sending(let portion?) = result {
-              ring(tint, portion)
+            if result == .connecting {
+              ConnectionArc()
+            } else if case .sending(let portion?) = result {
+              ring(tint, portion).animation(reduceMotion ? nil : .linear(duration: 0.18), value: portion)
             } else if result.active {
               ProgressView().tint(tint).scaleEffect(size / 22)
             } else { ring(tint, 1) }
@@ -214,6 +235,7 @@ struct ShareSheet: View {
           DeviceCat(features: device.cat).frame(width: height == .short ? 26 : 36, height: height == .short ? 24 : 33)
         }
         .frame(width: size, height: size)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: result == .connecting)
         .overlay(alignment: .bottomTrailing) {
           Image(systemName: badge).font(.system(size: result == nil ? 12 : 16, weight: .semibold))
             .foregroundStyle(result == nil ? Color.secondary : tint).frame(width: 21, height: 21)
@@ -233,8 +255,8 @@ struct ShareSheet: View {
       .background(card, in: shape)
       .overlay { shape.strokeBorder(tint.opacity(chosen ? 1 : 0), lineWidth: 1.5) }
       .overlay(alignment: .topLeading) {
-        if !large && picking {
-          Circle().fill(device.route == .connected ? Color.green : device.route == .relay ? .blue : .gray)
+        if !large && picking && device.route != .unknown {
+          Circle().fill(device.route == .connected ? Color.green : .blue)
             .frame(width: 7, height: 7).padding(14)
         }
       }
@@ -288,7 +310,9 @@ struct ShareSheet: View {
   private var summary: String {
     switch model.phase {
     case .picking: return model.selection.isEmpty ? "" : label("Tap Send to confirm.")
-    case .sending: return model.confirming ? label("Waiting for receipt") : label("Sending…")
+    case .sending:
+      if model.connecting { return label("Connecting…") }
+      return model.confirming ? label("Waiting for receipt") : label("Sending…")
     case .stopping: return label("Stopping…")
     case .opening: return label("Opening Unic…")
     case .closing: return ""

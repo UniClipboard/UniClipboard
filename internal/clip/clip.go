@@ -211,6 +211,7 @@ func PNGChunkCRCs(png []byte) string {
 		return ""
 	}
 	var crcs strings.Builder
+	hasData := false
 	chunks := png[8:]
 	for i := 0; i < 1024 && len(chunks) >= 12; i++ {
 		n := binary.BigEndian.Uint32(chunks[:4])
@@ -218,10 +219,17 @@ func PNGChunkCRCs(png []byte) string {
 			return ""
 		}
 		end := 8 + int(n)
-		switch string(chunks[4:8]) {
-		case "IDAT":
+		// Pixel indices alone cannot identify a palette or transparency edit.
+		kind := string(chunks[4:8])
+		switch kind {
+		case "IHDR", "PLTE", "tRNS", "IDAT", "cHRM", "gAMA", "iCCP", "sRGB", "cICP", "acTL", "fcTL", "fdAT":
+			hasData = hasData || kind == "IDAT"
+			crcs.WriteString(kind)
 			crcs.Write(chunks[end : end+4])
 		case "IEND":
+			if !hasData {
+				return ""
+			}
 			return crcs.String()
 		}
 		chunks = chunks[end+4:]

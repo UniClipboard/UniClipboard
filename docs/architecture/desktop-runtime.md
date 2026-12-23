@@ -1042,7 +1042,8 @@ The panel submits bounded interaction measurements to the current profile's
 Settings > Shortcuts groups actions by where they run. All actions accept
 one or two recorded key combinations. For global actions, the editor also
 offers a single-key hold with a duration in seconds. Suggested holds only
-update the draft. Both modes share validation and the normal settings save
+update the draft. Clicking the key selector again closes its list and keeps
+the editor and draft open. Both modes share validation and the normal settings save
 path. Window navigation, history actions and quick-panel actions read
 the current profile preferences. The tray registers each system-wide key
 independently so a conflict on one global shortcut does not block unrelated

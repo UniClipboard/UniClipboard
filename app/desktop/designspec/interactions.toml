@@ -118,6 +118,21 @@ forbid_origin_teleport = true
 zero_pixel_diff_outside = true
 test_rebuild_stability = true
 
+# Repeated activation closes both a nested and a standalone Select.
+[[popup_interactions]]
+id = "SPEC-STAB-SELECT-RECLICK"
+scene = "settings:shortcuts"
+action = "select_reclick"
+popup_role = "listbox"
+dismiss_on_reclick = true
+
+[[popup_interactions]]
+id = "SPEC-STAB-LANGUAGE-SELECT-RECLICK"
+scene = "settings"
+action = "select_reclick"
+popup_role = "listbox"
+dismiss_on_reclick = true
+
 [[state_interactions]]
 id = "SPEC-STAB-QP-MERGE-SEPARATOR"
 scene = "quick-panel:multi-satellite"

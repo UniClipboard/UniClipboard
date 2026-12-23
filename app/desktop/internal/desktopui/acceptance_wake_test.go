@@ -5,11 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -140,6 +143,8 @@ func scenarioEventWakeup(t *testing.T) {
 		return current != nil && current.text == eventText
 	})
 	checks = append(checks, "the new row's full content appears after selection without manual polling")
+	checkSearchReplacement(ctx, t, home, eventText, wait, receipt)
+	checks = append(checks, "a cancelled search releases its slot and only the new selection renders without more input or duplicate reads")
 
 	quick := newLiveQuick(ctx, client, "system", nil)
 	defer quick.live.d.live.cancel()
@@ -188,4 +193,113 @@ func scenarioEventWakeup(t *testing.T) {
 	receipt["recovery_serial_before"] = serial
 	receipt["recovery_serial_after"] = live.appliedSerial
 	checks = append(checks, fmt.Sprintf("real service and both production bindings completed; frames=%d quick_frames=%d", frames, quickFrames))
+}
+
+// Hold a real response across cancellation. A second read must wait for release,
+// wake the idle view on its own and replace the original page exactly once.
+func checkSearchReplacement(ctx context.Context, t *testing.T, home, want string, wait func(string, func() bool), receipt map[string]any) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	client := api.NewClient(filepath.Join(home, "unic.sock"))
+	var reads, probes, status, candidates, counts, content atomic.Int64
+	held, cancelled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	client.WrapTransport(func(next http.RoundTripper) http.RoundTripper {
+		return browsingTransport(func(r *http.Request) (*http.Response, error) {
+			switch r.URL.Path {
+			case "/v1/status":
+				status.Add(1)
+			case "/v1/history":
+				probes.Add(1)
+			case "/v1/history/search/candidates":
+				candidates.Add(1)
+			case "/v1/history/search/counts":
+				counts.Add(1)
+			default:
+				if strings.HasSuffix(r.URL.Path, "/content") {
+					content.Add(1)
+				}
+			}
+			if r.URL.Path != "/v1/history/search" || reads.Add(1) != 2 {
+				return next.RoundTrip(r)
+			}
+			res, err := next.RoundTrip(r)
+			if err != nil {
+				return nil, err
+			}
+			close(held)
+			select {
+			case <-r.Context().Done():
+				if !errors.Is(r.Context().Err(), context.Canceled) {
+					t.Error("search timed out instead of cancelling on edit")
+				}
+				close(cancelled)
+			case <-ctx.Done():
+			}
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			return res, nil
+		})
+	})
+	started := time.Now()
+	desktop := NewDesktop(ctx, client)
+	defer desktop.Close()
+	view := ui.NewTester(desktop.View, 1100, 720)
+	defer view.Close()
+	defer func() {
+		receipt["replacement_result_reads"] = reads.Load()
+		receipt["replacement_revision_probes"] = probes.Load()
+		receipt["replacement_status_probes"] = status.Load()
+		receipt["replacement_candidate_reads"] = candidates.Load()
+		receipt["replacement_count_reads"] = counts.Load()
+		receipt["replacement_content_reads"] = content.Load()
+	}()
+	d := desktop.d
+	wait("cold history rows", func() bool {
+		view.Advance(20 * time.Millisecond)
+		return len(d.entries) == 2 && !d.live.loading
+	})
+	receipt["cold_open_observed_ms"] = time.Since(started).Milliseconds()
+	if reads.Load() != 1 || d.selected != d.entries[0].id {
+		t.Fatalf("expected one search and the first row selected on open, got %d searches", reads.Load())
+	}
+	serial := d.live.appliedSerial
+	if err := view.Click("搜索历史"); err != nil {
+		t.Fatal(err)
+	}
+	view.Type("initial")
+	await := func(label string, signal <-chan struct{}) {
+		wait(label, func() bool {
+			view.Advance(20 * time.Millisecond)
+			select {
+			case <-signal:
+				return true
+			default:
+				return false
+			}
+		})
+	}
+	await("held history search", held)
+	view.Key(ui.Cmd, ui.KeyA)
+	view.Type("asynchronous")
+	await("superseded history search", cancelled)
+	if reads.Load() != 2 || d.live.appliedSerial != serial {
+		t.Fatal("replacement overlapped the held request or accepted obsolete history")
+	}
+	released := time.Now()
+	close(release)
+	wait("replacement displayed without further input", func() bool {
+		view.Advance(20 * time.Millisecond)
+		_, visible := view.AccessByRole(ui.RoleListItem, want)
+		return visible && !d.live.loading && len(d.entries) == 1 && d.selected == d.entries[0].id
+	})
+	receipt["replacement_after_release_ms"] = time.Since(released).Milliseconds()
+	view.Resize(900, 600)
+	view.Resize(1100, 720)
+	view.Advance(2 * time.Second)
+	if d.live.appliedSerial != serial+1 || reads.Load() != 3 || d.live.loading {
+		t.Fatalf("expected one accepted replacement, got %d pages and %d total reads", d.live.appliedSerial-serial, reads.Load())
+	}
 }

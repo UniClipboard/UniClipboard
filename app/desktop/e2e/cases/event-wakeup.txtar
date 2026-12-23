@@ -3,9 +3,11 @@
 # Purpose: Exercise actual service events, content completions and recovery through stopped production renderers.
 # Steps:
 #   Start isolated unicd, render both production bindings, advance idle UI time, submit real history, open the new history row and await independent deadline recovery.
+#   Hold a main-window search response, replace the input, release the cancelled read and resize the settled list.
 # Expected:
 #   No idle heartbeat builds. A service event shows the new row without input, selecting it loads the detail, and the quick panel and recovery timer wake independently.
+#   One read opens history. Only the replacement updates the visible selection after the held read. Resizing issues no additional search.
 # Forbidden:
-#   Manual polling to deliver completions, future 200 ms frame requests, native OS claims or missing receipt.
+#   Overlapping result reads, an obsolete page, extra input to resume search, manual polling to deliver completions, future 200 ms frame requests, native OS claims or missing receipt.
 
 acceptance desktopui event-wakeup

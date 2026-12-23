@@ -1,0 +1,199 @@
+{
+  "generatedAt": "2026-12-23T13:43:26Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "快捷键设置及提示会按平台显示 Alt/Option 名称，macOS 使用 Option，其他平台保留 Alt。",
+  "changedFiles": [
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/cases/settings-shortcuts.txtar",
+    "app/desktop/internal/cue/view.go",
+    "app/desktop/internal/desktopui/acceptance_settings_shortcuts_process_test.go",
+    "app/desktop/internal/desktopui/keyboard_bindings.go",
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/shortcutkey/stroke.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "settings（快捷键）",
+      "reason": "全局快捷键预设、动作提示快捷键选项及双击修饰键选项新增平台相关的 Alt/Option 显示。"
+    },
+    {
+      "surface": "cue",
+      "reason": "动作提示中的快捷键徽标改为使用平台相关名称，macOS 上将 Alt 显示为 Option。"
+    }
+  ],
+  "reviewHints": [
+    "在 macOS 设置页检查快捷键预设、动作提示快捷键和双击修饰键选项均显示 Option；其他平台应显示 Alt 或 Option / Alt。",
+    "检查 cue 动作提示中的 Alt 快捷键徽标是否显示为 Option，并确认仅改变展示名称、不影响快捷键存储与派发。"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-shortcuts-light",
+      "title": "快捷键设置的平台名称展示（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 2.978371074,
+      "mp4": "settings-shortcuts-light.mp4",
+      "gif": "settings-shortcuts-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-shortcuts-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "记录浅色主题下快捷键选项的布局与可读性。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-shortcuts-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "确认快捷键设置页面的整体展示效果。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "click",
+          "caption": "打开快捷键设置页，查看平台相关名称展示。",
+          "target": "快捷键",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查快捷键设置页中的预设、双击修饰键和动作提示选项。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下快捷键选项的布局与可读性。",
+          "target": "settings-shortcuts-light-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "确认快捷键设置页面的整体展示效果。",
+          "target": "settings-shortcuts-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "cue-light",
+      "title": "动作提示快捷键徽标的平台名称展示",
+      "page": "cue",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.333336375,
+      "mp4": "cue-light.mp4",
+      "gif": "cue-light.gif",
+      "screenshots": [
+        {
+          "file": "cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图检查 Alt/Option 名称及主次动作、关闭按钮的初始状态。",
+          "width": 1036,
+          "height": 200
+        },
+        {
+          "file": "cue-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图检查主动作悬停状态及快捷键名称。",
+          "width": 1036,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察动作提示胶囊及其快捷键徽标。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图检查 Alt/Option 名称及主次动作、关闭按钮的初始状态。",
+          "target": "cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停主动作，观察快捷键徽标和按钮反馈。",
+          "target": "打开链接",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图检查主动作悬停状态及快捷键名称。",
+          "target": "cue-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停次动作，观察按钮反馈。",
+          "target": "生成二维码",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停关闭按钮，观察其反馈；不点击关闭。",
+          "target": "关闭",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "receive-cue-light",
+      "title": "接收进度提示",
+      "page": "receive-cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 3.765267284,
+      "mp4": "receive-cue-light.mp4",
+      "gif": "receive-cue-light.gif",
+      "screenshots": [
+        {
+          "file": "receive-cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前接收提示的整体布局与浅色主题。",
+          "width": 934,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察接收文件数量及来源设备信息。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前接收提示的整体布局与浅色主题。",
+          "target": "receive-cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察文件接收进度百分比。",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "核对已接收与文件总大小。",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查取消接收按钮是否显示。",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

@@ -52,8 +52,9 @@ the foreground app. On iOS the controller starts the source in share mode
 before attaching the runner. Starting the fixture without arguments clears
 the simulator clipboard. The controller compares the clipboard before and
 after launching the source and again after the share. The extension records
-only the change count on exit. The old copy must stay manual-only when Unic
-opens. A later copy with a new change count is eligible for capture in E2E-03.
+the change count before enabling Send and refreshes it at exit. The old copy
+must stay manual-only when Unic opens. A later copy with a new change count
+is eligible for capture in E2E-03.
 The Android clipboard fixture runs separately before and after the main test.
 
 - E2E-01 requires a `relay_stored` sender receipt. The test checks the shared

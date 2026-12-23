@@ -818,9 +818,10 @@ last provider callback. No background delivery is promised.
 
 On explicit confirmation, **Unic ↗** moves only uncommitted items into
 the App Group inbox, one atomic UUID directory rename per item. The user
-then opens the app manually. After a commit, the same action points to
-history without importing a copy. A commit without retained history stops
-the batch. The host reads the queue on mount and activation.
+then opens the app manually. If only part of a batch committed, the
+handoff offers to save the remaining draft items. When all items have
+committed, the action points to history without importing another copy.
+A commit without retained history stops the batch. The host reads the queue on mount and activation.
 The iOS native host defers queue reads and saves while it is in the background
 and prompts another scan after it restores the Engine in the foreground.
 For these handoffs and Android shares, the main application saves staged content to local Engine history without

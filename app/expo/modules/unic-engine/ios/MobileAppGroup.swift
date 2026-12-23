@@ -18,8 +18,25 @@ func mobileAppGroupCacheDirectory(_ group: URL) -> URL {
   group.appendingPathComponent("Library/Caches/unic-cache", isDirectory: true)
 }
 
-// A native share can end while the containing app is stopped. Keep only the
-// system change counter. A later copy must still take the normal capture path.
-func mobileShareExitVersionURL() -> URL? {
-  mobileSharedAppGroupContainerURL()?.appendingPathComponent("incoming-share/.share-exit-version")
+private func mobileShareExitVersionURL() throws -> URL {
+  guard let group = mobileSharedAppGroupContainerURL() else { throw CocoaError(.fileNoSuchFile) }
+  return group.appendingPathComponent("incoming-share/.share-exit-version")
+}
+
+// Persist the counter before enabling Send. Atomic replacement at dismissal
+// preserves the original counter if the extension stops or the disk fills up.
+func recordMobileShareVersion(_ changeCount: Int) throws {
+  try Data(String(changeCount).utf8).write(to: mobileShareExitVersionURL(), options: .atomic)
+}
+
+func mobileShareRequiresManualCapture(_ changeCount: Int) -> Bool {
+  do {
+    let raw = try String(contentsOf: mobileShareExitVersionURL(), encoding: .utf8)
+    guard let saved = Int(raw), saved >= 0 else { return true }
+    return saved == changeCount
+  } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+    return false // No native share has created a marker.
+  } catch {
+    return true // An unreadable marker must never authorize automatic capture.
+  }
 }

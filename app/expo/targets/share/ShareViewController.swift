@@ -28,9 +28,7 @@ final class ShareViewController: UIViewController {
     model.finish = { completed in
       // This metadata access neither requests paste permission nor reads
       // content. Preserve the host's manual-only rule across process launch.
-      if let url = mobileShareExitVersionURL() {
-        try? Data(String(UIPasteboard.general.changeCount).utf8).write(to: url, options: .atomic)
-      }
+      try? recordMobileShareVersion(UIPasteboard.general.changeCount)
       if completed { context.completeRequest(returningItems: nil) }
       else { context.cancelRequest(withError: CocoaError(.userCancelled)) }
     }

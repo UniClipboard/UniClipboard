@@ -902,10 +902,14 @@ session is active, automatic clipboard capture and application pause. Remote
 receipts remain available for manual copy. On Android, the UI reports the
 share session to the Engine owner before it reports foreground activation.
 After dismissal, iOS offers manual capture for the clipboard content that
-was already present. The native Share Extension writes only the pasteboard
-change counter into the App Group at dismissal. When Unic opens, the
-same counter keeps that copy manual even if the user sent directly or
-discarded the draft. A newer copy still uses automatic capture. Android uses the
+was already present. The native Share Extension stores the pasteboard
+change counter in the App Group before enabling Send. At dismissal it
+atomically refreshes that counter. If the refresh fails, the original
+counter still protects the earlier copy. Unic requires manual capture for
+a matching counter or an unreadable record. A newer copy follows the usual
+capture policy after a direct share. After an in-app handoff, the first
+probe after dismissal treats the current copy as manual even if its counter
+changed during the handoff. Android uses the
 next readable clipboard snapshot as a baseline. Subsequent copies use the
 ordinary capture path.
 

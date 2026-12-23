@@ -804,7 +804,7 @@ public final class UnicEngineModule: Module {
     // Only foreground probes need to reconcile a share that ran in another
     // process. The extension never posts an inbox entry for a direct send.
     let nativeShareExit = consumeShortcutRequest && self.manualClipboardChangeCount != changeCount &&
-      mobileShareExitVersionURL().flatMap { try? String(contentsOf: $0, encoding: .utf8) } == String(changeCount)
+      mobileShareRequiresManualCapture(changeCount)
     let manualOnly = self.shareExitProbePending || nativeShareExit
     self.shareExitProbePending = false
     if manualOnly { self.manualClipboardChangeCount = changeCount }

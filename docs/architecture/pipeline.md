@@ -215,6 +215,8 @@ defines the size and format bounds.
   encoded image and HTML offers as representations. The mobile binding
   streams their original bytes to Engine for validation. Other attachments
   such as archives and movies keep their file names and use the file path.
+  A file URL uses `application/octet-stream` because another type offered
+  by the same provider may represent different bytes.
   The Share Extension observes only
   the operations returned by its own history sends. It uses per-device
   receipts and never writes to the clipboard. See the

@@ -79,7 +79,8 @@ The Android clipboard fixture runs separately before and after the main test.
   together. Export the exact new history entries and compare their SHA-256
   digests. Require the original image and HTML representations with their
   MIME types. Require plain text for the link. Check the archive and movie
-  names against their original bytes and verify the unselected desktop.
+  names against their original bytes. Require `application/octet-stream`
+  for these file URLs and verify the unselected desktop.
   With the receipt still visible, send a new ZIP from the selected desktop
   to its paired iOS device. Require the mobile receipt while the containing
   app stays stopped. The transient receive list can be empty after automatic

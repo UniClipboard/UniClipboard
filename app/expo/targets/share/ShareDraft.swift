@@ -102,9 +102,8 @@ final class ShareDraft {
       let html = isURL ? nil : types.first { $0.conforms(to: .html) }
       let file = types.first { $0.conforms(to: .data) && !$0.conforms(to: .text) && !$0.conforms(to: .url) }
       let fileURL = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
-      let representation = image ?? html
-      if let type = representation ?? file ?? (fileURL ? .fileURL : nil) {
-        items.append(try await copy(provider, type: type, fromFileURL: fileURL && representation == nil, to: dir))
+      if let type = image ?? html ?? (fileURL ? .fileURL : file) {
+        items.append(try await copy(provider, type: type, to: dir))
       } else {
         let type: UTType = isURL ? .url : .plainText
         let item = try await provider.loadItem(forTypeIdentifier: type.identifier)
@@ -137,7 +136,7 @@ final class ShareDraft {
     try JSONSerialization.data(withJSONObject: entry).write(to: dir.appendingPathComponent("entry.json"), options: .atomic)
   }
 
-  private func copy(_ provider: NSItemProvider, type: UTType, fromFileURL: Bool, to dir: URL) async throws -> ShareItem {
+  private func copy(_ provider: NSItemProvider, type: UTType, to dir: URL) async throws -> ShareItem {
     let suggestedName = provider.suggestedName
     return try await withCheckedThrowingContinuation { continuation in
       // Provider URLs can expire when this callback returns.
@@ -163,8 +162,8 @@ final class ShareDraft {
           if URL(fileURLWithPath: name).pathExtension.isEmpty, let ext = content?.preferredFilenameExtension {
             name += "." + ext
           }
-          // Only an explicit representation offer can select the image or HTML
-          // policy. A filename extension alone does not establish the encoding.
+          // A file URL can point to different bytes than a parallel typed offer.
+          // Its extension helps the preview but cannot establish the MIME type.
           let offeredMIME = type == .fileURL ? nil : type.preferredMIMEType
           let mime = offeredMIME ?? "application/octet-stream"
           let representation = IOSClipboardFormats.read.contains(mime)
@@ -178,9 +177,9 @@ final class ShareDraft {
           continuation.resume(throwing: error)
         }
       }
-      if fromFileURL {
+      if type == .fileURL {
         // The temporary file from loadFileRepresentation can have a generated name.
-        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { item, error in copyFile(item as? URL, error) }
+        provider.loadItem(forTypeIdentifier: type.identifier) { item, error in copyFile(item as? URL, error) }
       } else {
         provider.loadFileRepresentation(forTypeIdentifier: type.identifier, completionHandler: copyFile)
       }

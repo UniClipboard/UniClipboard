@@ -332,6 +332,8 @@ def mixed_share(mobile, signals, row, cli, control_cli, inputs):
                     if parts[0]["kind"] != "representation" or parts[0]["mime"] != typed[digest]:
                         raise RuntimeError(f"Lost the original {typed[digest]} representation")
                 elif parts[0]["kind"] == "file":
+                    if parts[0]["mime"] != "application/octet-stream":
+                        raise RuntimeError("File URL inherited a parallel representation's MIME type")
                     exported[output[0].name] = digest
         missing = Counter(expected) - Counter(digests)
         if missing:

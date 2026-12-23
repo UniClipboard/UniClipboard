@@ -141,6 +141,12 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			ForbidOriginTeleport: true,
 			ZeroPixelDiffOutside: true,
 			TestRebuildStability: true,
+		}, {
+			ID: "SPEC-STAB-SELECT-RECLICK", Scene: "settings:shortcuts", Action: "select_reclick",
+			PopupRole: "listbox", DismissOnReclick: true,
+		}, {
+			ID: "SPEC-STAB-LANGUAGE-SELECT-RECLICK", Scene: "settings", Action: "select_reclick",
+			PopupRole: "listbox", DismissOnReclick: true,
 		}},
 	}
 	scenes := ScenesFile{
@@ -1299,6 +1305,30 @@ func TestPopupStabilityAntiTamper(t *testing.T) {
 				it.PopupInteractions[0].TestRebuildStability = false
 			},
 		},
+		{
+			name: "remove_select_reclick",
+			mutate: func(_ *LawsFile, it *InteractionsFile) {
+				it.PopupInteractions = it.PopupInteractions[:1]
+			},
+		},
+		{
+			name: "disable_select_reclick",
+			mutate: func(_ *LawsFile, it *InteractionsFile) {
+				it.PopupInteractions[1].DismissOnReclick = false
+			},
+		},
+		{
+			name: "replace_nested_select_with_plain_select",
+			mutate: func(_ *LawsFile, it *InteractionsFile) {
+				it.PopupInteractions[1].Scene = "settings"
+			},
+		},
+		{
+			name: "replace_listbox_with_menu",
+			mutate: func(_ *LawsFile, it *InteractionsFile) {
+				it.PopupInteractions[2].PopupRole = "menu"
+			},
+		},
 	}
 
 	for _, tc := range cases {
@@ -1308,6 +1338,35 @@ func TestPopupStabilityAntiTamper(t *testing.T) {
 			_, err := Compile(laws, interactions, scenes)
 			if err == nil || !strings.Contains(err.Error(), "SPEC_TAMPERED") {
 				t.Fatalf("expected SPEC_TAMPERED error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestSelectReclickPixels(t *testing.T) {
+	_, interactions, _ := validBaseSpec()
+	contract := interactions.PopupInteractions[1]
+	ctx := EvalContext{Scene: contract.Scene, Scale: 2}
+	bounds := ui.Rect{X: 4, Y: 3, W: 4, H: 5}
+	base := image.NewRGBA(image.Rect(0, 0, 20, 20))
+	open := image.NewRGBA(base.Bounds())
+	fillRect(open, image.Rect(8, 6, 16, 16), color.RGBA{A: 255})
+	edge := image.NewRGBA(base.Bounds())
+	edge.SetRGBA(15, 15, color.RGBA{A: 255})
+	for _, tc := range []struct {
+		name           string
+		opened, closed *image.RGBA
+		wantFailure    bool
+	}{
+		{"restored", open, base, false},
+		{"never_painted", base, base, true},
+		{"reopened", open, open, true},
+		{"one_pixel_left_at_2x", open, edge, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vs := EvaluateSelectReclickPixels(contract, ctx, bounds, base, tc.opened, tc.closed)
+			if (len(vs) > 0) != tc.wantFailure {
+				t.Fatalf("unexpected select result: %v", vs)
 			}
 		})
 	}

@@ -65,7 +65,7 @@ reports the result of the last registration attempt.
 Other platforms use their default shortcut when the stored preset is Win+V.
 The stored value remains available when the profile returns to Windows.
 
-Settings stores recorded alternatives in `desktop.shortcuts`. Each binding
+Settings stores shortcut alternatives in `desktop.shortcuts`. A recorded sequence
 contains one or two space-separated key combinations. A two-step sequence
 expires one second after its first combination. An empty array disables an
 action. An absent entry uses the action default. For panel activation only, the
@@ -78,19 +78,48 @@ The two independent windows may share bindings.
 The Quick Panel key combinations described above are defaults. Settings >
 Shortcuts lets users change panel actions, navigation, preview controls,
 multi-select and numbered results. On each opening, the panel uses the first
-active binding for each hint and hides hints for disabled actions. If a saved
-global or panel shortcut already uses a newly configurable default, the panel
-omits that default without changing the saved settings. The editor checks
-new assignments against the active bindings.
+active binding for each panel action hint and hides hints for disabled actions.
+If a saved global or panel shortcut already uses a newly configurable default,
+the panel omits that default without changing the saved settings. The editor
+checks new assignments against the active bindings.
 
-The shortcut editor opens beside the selected binding. Unmodified Enter
-confirms the recorded sequence and Escape dismisses the editor. Pressing Enter
-without a recorded combination leaves the binding unchanged. The row menu
-provides clear and reset actions.
+Settings and the configuration file also accept `hold:<key>:<duration>` for
+system-wide actions. For example, `"global.toggleQuickPanel" = ["hold:alt:2s"]` toggles
+the panel after two seconds. The array replaces the preset. A hold uses one
+shortcut key or modifier and a positive Go duration such as `750ms` or `2s`.
+Left and right modifiers count as one key. Aliases such as Option and Alt
+refer to the same key. A key can have only one hold and cannot also be a
+standalone step of a system-wide shortcut. Modified combinations remain valid.
 
-The tray registers the complete replacement set before releasing superseded
-registrations. If registration fails, it rolls back added registrations and
-reports the previous effective panel binding. A saved preference can differ
+Helper samples each configured key every 20 ms. It fires once while the key
+is down and requires a release before another activation. A release before
+the threshold cancels the hold. Other keys neither cancel nor trigger it.
+A key already down at registration or after an unavailable sample must be
+released first. Transitions between samples can be missed. No hold is enabled
+by default. Holds pass through to the foreground application.
+
+macOS requires Accessibility permission and suspends detection during secure
+input. Windows and native X11 also support holds. On Wayland, or when a key
+cannot be observed at registration, Helper reports that binding as a conflict
+and keeps unrelated shortcuts active.
+
+The shortcut editor opens beside the selected binding. The plus button adds
+an alternative and preserves the current bindings, including a fallback
+preset. Only system-wide actions offer the Hold tab. Selecting a suggestion
+fills the key and duration fields. The duration field accepts positive seconds
+with a decimal point or comma. The user confirms the draft before Settings
+writes it. On Wayland the editor explains the limitation and disables saving
+a hold. Existing holds can still be removed or replaced by a sequence.
+The empty panel shows the same configured opening shortcuts and localized
+hold labels as Settings. Clearing the bindings hides this hint.
+
+Unmodified Enter confirms a recorded sequence or submits the duration field.
+Pressing Enter without a recorded combination leaves the binding unchanged.
+Escape dismisses the editor without saving. The row menu provides clear and
+reset actions.
+
+The tray retains unchanged registrations, releases superseded registrations
+and reports failures for individual bindings. A saved preference can differ
 from an effective binding. The user can retry registration. On Wayland a mygo
 portal request is asynchronous and does not establish user approval. The tray
 drops its registrations on pause, explicit quit or lightweight retirement.

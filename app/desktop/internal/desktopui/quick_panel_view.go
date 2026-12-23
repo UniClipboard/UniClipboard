@@ -1400,7 +1400,7 @@ func (p *quickPanelState) emptyView(a qpPalette) {
 			ui.Button(p.tr("清空筛选")).KeepFocus().OnClick(func() { p.clear(); p.input.Focus() })
 		}, func() {
 			if hint := p.hint(desktopkeys.TogglePanel); hint != "" {
-				ui.Text(p.tr("随时唤起  ")+hint).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
+				ui.Text(p.tr("随时唤起  ")+hint).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.Width(s.Fill), s.TextAlign(s.Center), s.SingleLine(true), s.Ellipsis("…"))
 			}
 		})
 	})

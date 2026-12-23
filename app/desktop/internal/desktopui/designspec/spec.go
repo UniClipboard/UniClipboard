@@ -213,13 +213,13 @@ type StateInteractionSpec struct {
 	ForbidConditionalHeightRow bool   `toml:"forbid_conditional_height_row"`
 }
 
-// PopupInteractionSpec declares a pixel-level stability contract for
-// pointer-anchored popups/context menus during container scroll and view rebuild.
+// PopupInteractionSpec declares how an anchored popup must dismiss.
 type PopupInteractionSpec struct {
 	ID                   string `toml:"id"`
 	Scene                string `toml:"scene"`
 	Action               string `toml:"action"`
 	PopupRole            string `toml:"popup_role"`
+	DismissOnReclick     bool   `toml:"dismiss_on_reclick"`
 	DismissOnScroll      bool   `toml:"dismiss_on_scroll"`
 	ForbidOriginTeleport bool   `toml:"forbid_origin_teleport"`
 	ZeroPixelDiffOutside bool   `toml:"zero_pixel_diff_outside"`
@@ -734,13 +734,23 @@ func validateInteractions(f InteractionsFile) error {
 }
 
 func validatePopupInteractions(items []PopupInteractionSpec) error {
-	if len(items) == 0 {
-		return errors.New("SPEC_TAMPERED: interactions.toml must define at least one popup_interactions stability contract")
+	selectScenes := map[string]string{
+		"SPEC-STAB-SELECT-RECLICK":          "settings:shortcuts",
+		"SPEC-STAB-LANGUAGE-SELECT-RECLICK": "settings",
 	}
+	hasScroll := false
 	for _, p := range items {
 		if p.ID == "" || p.Scene == "" || p.Action == "" {
 			return fmt.Errorf("SPEC_TAMPERED: popup interaction missing id/scene/action: %+v", p)
 		}
+		if p.Action == "select_reclick" {
+			if selectScenes[p.ID] != p.Scene || p.PopupRole != "listbox" || !p.DismissOnReclick {
+				return fmt.Errorf("SPEC_TAMPERED: invalid select re-click contract %s for %s", p.ID, p.Scene)
+			}
+			delete(selectScenes, p.ID)
+			continue
+		}
+		hasScroll = true
 		role, ok := ParseRole(p.PopupRole)
 		if !ok || !IsOverlayContainer(role) {
 			return fmt.Errorf("SPEC_TAMPERED: popup interaction %s has invalid popup_role %q", p.ID, p.PopupRole)
@@ -751,6 +761,9 @@ func validatePopupInteractions(items []PopupInteractionSpec) error {
 		if !p.TestRebuildStability {
 			return fmt.Errorf("SPEC_TAMPERED: popup interaction %s must enforce test_rebuild_stability", p.ID)
 		}
+	}
+	if !hasScroll || len(selectScenes) != 0 {
+		return errors.New("SPEC_TAMPERED: missing scroll or select re-click stability contract")
 	}
 	return nil
 }

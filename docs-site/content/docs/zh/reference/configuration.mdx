@@ -67,6 +67,17 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 
 `tag_colors` 与 `tag_sidebar` 由桌面端自动维护（仅存标签名哈希，不保存原文），一般无需手动修改。
 
+可以在 [设置 → 快捷键 → 全局快捷键](../core-features/quick-panel#自定义快捷键) 中设置长按。直接编辑文件时，在 `[desktop.shortcuts]` 中使用 `hold:按键:时长`。只有全局操作支持长按。每次长按只能指定一个键。时长必须大于零并带单位，例如 `2s` 或 `750ms`。
+
+在 Windows 或使用 X11 的 Linux 上，以下配置会保留 `Ctrl+Alt+V`，并增加长按 `Alt` 2 秒的打开方式。
+
+```toml
+[desktop.shortcuts]
+"global.toggleQuickPanel" = ["Ctrl+Alt+V", "hold:alt:2s"]
+```
+
+列表会替代 `quick_panel_shortcut` 预设。在 macOS 上，使用 `["Cmd+Ctrl+V", "hold:cmd:2s"]` 可保留默认快捷键，并增加长按 `Cmd` 2 秒的打开方式。每个键只能设置一个长按操作。该键仍可用于组合键，但不能再单独设为全局快捷键。左右两侧的同名修饰键算同一个键。
+
 ## `[audit]`
 
 ```toml

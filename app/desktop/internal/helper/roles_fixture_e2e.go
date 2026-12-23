@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"time"
 
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
@@ -59,8 +60,21 @@ func runProcessFixture(settings *config.Manager, _ bool) error {
 	defer r.close()
 	reporter := host.StartResourceReporter(ctx, "tray", socket, settings, "background")
 	defer reporter.Close()
+	shortcuts := globalShortcuts{
+		ctx: ctx, holdSource: fixtureHoldSource(dir),
+		register: func(context.Context, string, func()) (func(), error) {
+			return nil, errors.New("no native accelerators in the process fixture")
+		},
+	}
+	handlers := r.shortcutHandlers()
 	settings.OnChange = func(previous, current config.Config, err error) {
 		if err == nil {
+			if os.Getenv("UNIC_DESKTOP_E2E_HOLDS") == "1" {
+				result := shortcuts.apply(current.Desktop, false, handlers)
+				r.mu.Lock()
+				r.state.Shortcut = host.ShortcutStatus{Effective: result.EffectiveQuickPanel, Conflicts: result.Conflicts}
+				r.mu.Unlock()
+			}
 			reporter.ApplySettings(current)
 			if previous.Audit.Enabled != current.Audit.Enabled {
 				go notifyAuditChange(ctx, r.dir)
@@ -96,4 +110,29 @@ func runProcessFixture(settings *config.Manager, _ bool) error {
 	<-ctx.Done()
 	return nil
 
+}
+
+// Only the private process fixture reads synthetic key levels. Acknowledge
+// each transition so a slow test host cannot silently skip a short press.
+type fixtureHoldSource string
+
+func (dir fixtureHoldSource) HoldKey(key string) func() (bool, bool) {
+	if key != "alt" && key != "f8" {
+		return nil
+	}
+	path := filepath.Join(string(dir), "fixture-"+key)
+	last := ""
+	return func() (bool, bool) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return false, false
+		}
+		if string(data) != last {
+			last = string(data)
+			if err := os.WriteFile(path+".observed", data, 0o600); err != nil {
+				return false, false
+			}
+		}
+		return last == "down", last == "down" || last == "up"
+	}
 }

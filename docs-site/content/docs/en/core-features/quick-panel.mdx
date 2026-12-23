@@ -153,6 +153,21 @@ Under **Global shortcuts**, you can change **Open Quick Panel** and **Floating C
 
 On Windows, you can also assign a separate shortcut to [keep focus in the current window](#keep-focus-in-the-current-window-windows-only). Your regular Quick Panel shortcut stays the same.
 
+**Hold one key to open Quick Panel**
+
+Only global shortcuts support a hold. Holds are off by default. You can use them on Windows, Linux with X11, and macOS with Accessibility permission. Wayland does not support holds.
+
+1. Go to **Settings → Shortcuts → Global shortcuts**.
+2. Click `+` beside **Open quick panel** to keep your current shortcut. Select **Hold**.
+3. Pick a suggestion to hold `Ctrl` for 2 seconds. The other suggestion uses `Cmd` on macOS or `Alt` on Windows and X11.
+   - To customize the hold, choose a **Key** and enter a positive **Duration (seconds)** such as `0.75`.
+   - Click the key selector again to close the list without changing your choice.
+4. Click **Confirm** to save. Hold the key for the chosen time to open the panel. Release it and hold it again to close the panel.
+
+Unic checks only the keys you set up for holds. Releasing a key early cancels the hold. Pressing another key does not stop the timer, and the active app still receives the keystrokes. If you often hold a modifier while typing, try a function key such as `F8`.
+
+When your history is empty, the panel shows your configured opening shortcuts. Clearing them hides the hint.
+
 Temporary session shortcuts live in the **Floating Stack (active session only)** group and unregister automatically when Floating Stack exits (Wayland falls back to the clickable bottom capsule):
 
 - **Previous** (`stack.prev`): defaults to `Shift+←`, `Shift+↑` (registered only while `>= 2` items are queued)
@@ -234,13 +249,13 @@ Canceling the panel action, a timeout, or a portal error does not trigger an aut
 
 On Linux Wayland sessions that support the Global Shortcuts portal, Unic requests shortcut bindings through the portal. For compositor-managed shortcuts, Desktop automatically shows a **Wayland compositor config** row at the bottom of **Settings → Shortcuts → Global shortcuts** (visible on Linux Wayland sessions only):
 
-1. unic detects your active compositor and syncs all configured global shortcuts to a managed file under `$XDG_CONFIG_HOME/unic/` (default `~/.config/unic/`):
+1. unic detects your active compositor and syncs supported global shortcuts to a managed file under `$XDG_CONFIG_HOME/unic/` (default `~/.config/unic/`):
    - **Niri**: `~/.config/unic/niri-binds.kdl`. Add the generated `include "..."` line at the top level of `~/.config/niri/config.kdl` (not inside an existing `binds {}` block, since the managed file already wraps its own `binds { ... }` block).
    - **Hyprland**: `~/.config/unic/hyprland-binds.conf` — add `source = ...` to `~/.config/hypr/hyprland.conf`
    - **Sway**: `~/.config/unic/sway-binds.conf` — add `include ...` to `~/.config/sway/config`
    - **Generic commands** (GNOME, KDE, and other desktops): generates ready-to-bind commands for your desktop's custom keyboard shortcut settings
 2. Click **Copy include line** for one-click copy, or click **Configure** to switch **Compositor format** or toggle between **Include (recommended)** and **Full snippet**.
-3. Future global shortcut edits in **Settings → Shortcuts** update the managed file automatically (two-step chords are skipped because compositor configs only support single-chord bindings). When running from a custom executable path or with [`UNIC_HOME`](../reference/environment) set, the generated commands include the exact executable path and `env UNIC_HOME=...` wrapper.
+3. Future global shortcut edits in **Settings → Shortcuts** update the managed file automatically (the file includes only single key combinations and skips two-step shortcuts and holds). When running from a custom executable path or with [`UNIC_HOME`](../reference/environment) set, the generated commands include the exact executable path and `env UNIC_HOME=...` wrapper.
 
 All four global actions map to these public commands:
 

@@ -2,110 +2,13 @@ package clipboard
 
 import (
 	"bytes"
-	"context"
-	"crypto/sha256"
-	"encoding/binary"
-	"image"
-	"image/draw"
-	"image/jpeg"
-	"image/png"
-	"io"
 	"path/filepath"
 	"strings"
 
-	"github.com/disintegration/imaging"
-
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/internal/clip"
-	"github.com/uniclipboard/unic/internal/imagecapture"
 )
-
-const (
-	maxImageBytes = 8 << 20
-	maxPixels     = 2_000_000
-)
-
-func imageFingerprint(ctx context.Context, source Source, index int, p Part) fingerprint {
-	key := fingerprint{exact: clip.ImageDigest(p.Data, p.SHA256), size: p.Size}
-	if p.Size > maxImageBytes || (p.MIME != clip.PNG && p.MIME != clip.JPEG) {
-		return key
-	}
-	data := p.Data
-	if data == nil {
-		data = source.ReadImage(ctx, index)
-	}
-	if int64(len(data)) == key.size && ctx.Err() == nil {
-		key.pixels = pixelDigest(ctx, p.MIME, data)
-	}
-	return key
-}
-
-type pixelReader struct {
-	ctx context.Context
-	r   io.Reader
-}
-
-func (r pixelReader) Read(p []byte) (int, error) {
-	if err := r.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return r.r.Read(p)
-}
-
-// Pixel comparison covers single-frame PNG and JPEG. PNGs carrying an
-// animation or EXIF orientation still have an exact encoded fingerprint.
-func pixelDigest(ctx context.Context, mime string, data []byte) digest {
-	readConfig, decode := png.DecodeConfig, png.Decode
-	if mime == clip.JPEG {
-		if bytes.Contains(data, []byte("ICC_PROFILE\x00")) || bytes.Contains(data, []byte("MPF\x00")) {
-			return digest{}
-		}
-		readConfig = jpeg.DecodeConfig
-		decode = func(r io.Reader) (image.Image, error) { return imaging.Decode(r, imaging.AutoOrientation(true)) }
-	} else if !plainPNG(data) {
-		return digest{}
-	}
-	cfg, err := readConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxPixels/cfg.Height {
-		return digest{}
-	}
-	img, err := decode(pixelReader{ctx, bytes.NewReader(data)})
-	if err != nil || ctx.Err() != nil {
-		return digest{}
-	}
-	size := img.Bounds().Size()
-	pixels := image.NewNRGBA64(image.Rectangle{Max: size})
-	draw.Draw(pixels, pixels.Bounds(), img, img.Bounds().Min, draw.Src)
-
-	var dimensions [8]byte
-	binary.BigEndian.PutUint32(dimensions[:4], uint32(size.X))
-	binary.BigEndian.PutUint32(dimensions[4:], uint32(size.Y))
-	h := sha256.New()
-	_, _ = h.Write(dimensions[:])
-	_, _ = h.Write(pixels.Pix)
-	var key digest
-	h.Sum(key[:0])
-	return key
-}
-
-func plainPNG(data []byte) bool {
-	if len(data) < 8 {
-		return false
-	}
-	for chunks := data[8:]; len(chunks) >= 12; {
-		size := uint64(binary.BigEndian.Uint32(chunks[:4]))
-		if size > uint64(len(chunks)-12) {
-			return false
-		}
-		switch string(chunks[4:8]) {
-		case "acTL", "eXIf", "iCCP", "cICP", "gAMA", "cHRM":
-			return false
-		case "IEND":
-			return true
-		}
-		chunks = chunks[size+12:]
-	}
-	return false
-}
 
 // Hosts keep the marker stable across format changes, but advance the
 // native generation. Only a successful apply can establish a binding.
@@ -121,61 +24,56 @@ func imageWriteMarker(id string) string {
 	return marker
 }
 
-// imageWrite belongs only to the current verified read-back. A marker alone
-// cannot suppress edited pixels, a new caption, HTML or another attachment.
+// Only a verified native write establishes ownership. Never infer it
+// from dimensions, byte counts or an extension alone.
 type imageWrite struct {
-	marker string
-	image  fingerprint
+	marker, mime, pngCRCs string
+	size                  int64
+	width, height         int
 }
 
-func bindImageWrite(ctx context.Context, marker string, source Source) *imageWrite {
-	key, ok := markedImage(ctx, source)
-	if !ok {
-		return nil
-	}
-	return &imageWrite{marker: marker, image: key}
-}
-
-func (w *imageWrite) matches(ctx context.Context, source Source) bool {
-	key, ok := markedImage(ctx, source)
-	return ok && w.image.matches(key)
-}
-
-func markedImage(ctx context.Context, source Source) (fingerprint, bool) {
-	ctx, cancel := context.WithTimeout(ctx, readTimeout)
-	defer cancel()
-	_, count, _ := source.Summary()
-	index := -1
-	var imagePart Part
-	for i := range count {
-		p := source.Part(i)
-		switch {
-		case p.RegularFile && count == 1 && p.Size > 0 && p.Size <= maxFileBytes:
-			p.Data = source.ReadImage(ctx, i)
-			if int64(len(p.Data)) != p.Size {
-				return fingerprint{}, false
-			}
-			p.MIME = imagecapture.HeaderMIME(p.Data, p.Size)
-			if p.MIME == "" {
-				return fingerprint{}, false
-			}
-			p.SHA256 = ""
-		case !p.RegularFile && (p.MIME == clip.PNG || clip.IsOriginalImage(p.MIME)):
-			if index >= 0 || (len(p.Data) == 0 && p.SHA256 == "") {
-				return fingerprint{}, false
-			}
-		case !p.RegularFile && p.MIME == clip.Text && imagePath(p.Data):
+func bindImageWrite(marker string, c *content.Object) *imageWrite {
+	var image *imageWrite
+	for _, p := range c.Parts {
+		d := &p.Desc
+		if d.Kind == api.PartRepresentation && d.MIME == clip.Text && imagePath(p.Data) {
 			continue
-		default:
-			return fingerprint{}, false
 		}
-		index, imagePart = i, p
+		if image != nil || d.Size <= 0 {
+			return nil
+		}
+		if d.Kind == api.PartFile {
+			if len(c.Parts) != 1 || !clip.ImageExtension(d.Name) || d.Size > clip.MaxFileImageBytes {
+				return nil
+			}
+		} else if !content.IsImageRepresentation(d.MIME) {
+			return nil
+		}
+		image = &imageWrite{marker: marker, mime: d.MIME, size: d.Size, width: p.PNGWidth, height: p.PNGHeight, pngCRCs: p.PNGChunkCRCs}
+		if d.Kind == api.PartFile {
+			image.mime = ""
+		}
 	}
-	if index < 0 || ctx.Err() != nil {
-		return fingerprint{}, false
+	return image
+}
+
+func (w *imageWrite) matches(c *content.Object) bool {
+	next := bindImageWrite(w.marker, c)
+	if next == nil {
+		return false
 	}
-	key := imageFingerprint(ctx, source, index, imagePart)
-	return key, ctx.Err() == nil
+	if next.mime != "" && w.mime != "" && next.mime != w.mime {
+		return false
+	}
+	if next.width != 0 && w.width != 0 {
+		if next.width != w.width || next.height != w.height || w.pngCRCs == "" {
+			return false
+		}
+		// A different image chunk can be an edit or a re-encode.
+		// The write marker alone cannot distinguish the two.
+		return next.pngCRCs == w.pngCRCs
+	}
+	return w.size == next.size
 }
 
 // An auxiliary path must be a single absolute image path. Never open it.

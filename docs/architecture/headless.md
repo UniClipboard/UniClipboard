@@ -102,6 +102,24 @@ History restore continues to respect `sync.on_restore`.
 
 ### Native clipboard observation
 
+The built-in adapter subscribes to the service event stream before the
+readiness snapshot. A new receipt wakes the same serialized application
+path as the 400 ms reconciliation timer. The host has already read the
+receipt for its normal notifications. A missed event only delays that
+check. The timer also covers listener and session recovery. The adapter
+continues to ignore the initial receipt IDs and checks for a newer user
+copy before writing. Embedded Engine observers subscribe directly and
+reconcile once on subscription or resubscription.
+
+On macOS, the native listener checks only the active console user's
+pasteboard change count every 25 ms. It coalesces signals while the
+observer is busy. The observer verifies the generation before reading
+content. AppKit can clear the board and publish the new payload under
+the same generation. The first unmarked empty capture gets one more
+read after 25 ms. Two empty reads of the same generation confirm it.
+Before writing, the adapter still checks the live contents and privacy
+markers. A confirmed empty generation needs no second delay.
+
 On Windows, the adapter checks the sequence before and after a read. A new
 stable sequence can represent another copy of the same bytes. Verified writes
 and Quick Panel read-backs establish the corresponding baseline to prevent echo.

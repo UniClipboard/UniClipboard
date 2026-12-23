@@ -181,7 +181,7 @@ func (s *Service) ReportApplyResult(ctx context.Context, r api.ApplyResult) erro
 		release()
 		report.emit(ctx, s)
 	}()
-	report, failure := s.reportApply(ctx, r)
+	report, failure := s.reportApply(r)
 	if report.history != "" && s.hist != nil && s.st != nil {
 		if s.hist.Touch(string(report.history)) {
 			s.rt.Lock()
@@ -221,7 +221,7 @@ func (r applyReport) emit(ctx context.Context, s *Service) {
 	}
 }
 
-func (s *Service) reportApply(ctx context.Context, r api.ApplyResult) (applyReport, *fault.Error) {
+func (s *Service) reportApply(r api.ApplyResult) (applyReport, *fault.Error) {
 	if err := validateApplyResult(r); err != nil {
 		return applyReport{}, err
 	}
@@ -244,15 +244,20 @@ func (s *Service) reportApply(ctx context.Context, r api.ApplyResult) (applyRepo
 		if c != nil {
 			defer s.cs.Drop(c)
 		}
-		key = content.Key(c)
+		key = content.ObservationKey(c)
 		if marker := imageWriteMarker(r.CopyID); c != nil && marker != "" {
-			write = bindImageWrite(ctx, marker, echoSource{c})
+			write = bindImageWrite(marker, c)
 		}
 	}
 
 	s.rt.Lock()
 	defer s.rt.Unlock()
 	done, conflict := s.state.Finish(r, key)
+	if done.State == api.ApplyApplied && r.Epoch != "" && r.CopyID != "" {
+		// A new native generation after this verified write cannot be
+		// attributed to this receipt or one that preceded the write.
+		s.state.writtenThrough = t.Host.Started
+	}
 	if done.State != "" {
 		s.auditFinishApply(t, done.State, done.Code)
 		if t.Host.Receipt != nil && t.Host.Receipt.SetState != nil {

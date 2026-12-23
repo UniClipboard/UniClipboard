@@ -97,14 +97,16 @@ func (t *tomb) add(id string) {
 func (t *tomb) has(id string) bool { _, ok := t.set[id]; return ok }
 
 type Part struct {
-	TreeRoots []string
-	Cache     string
-	Desc      api.PartDescriptor
-	Data      []byte         // representation
-	Path      string         // file or representation the engine owns
-	SHA256    string         // original image digest, in lowercase hexadecimal
-	Source    api.FileSource // file the host keeps
-	Meta      api.FileMeta   // source identity observed at import
+	TreeRoots           []string
+	Cache               string
+	Desc                api.PartDescriptor
+	Data                []byte // representation
+	Path                string // file or representation the engine owns
+	SHA256              string // original image digest, in lowercase hexadecimal
+	PNGChunkCRCs        string
+	PNGWidth, PNGHeight int            // from required import validation, never decode again for clipboard comparison
+	Source              api.FileSource // file the host keeps
+	Meta                api.FileMeta   // source identity observed at import
 }
 
 // Object lives while a lease, reader, operation or received item holds it.
@@ -615,18 +617,21 @@ func (cs *Store) importRepresentation(ctx context.Context, c *Object, r api.Repr
 	if err != nil {
 		return nil, err
 	}
+	part := &Part{Data: buf, Desc: api.PartDescriptor{ID: c.NextPart(), Kind: api.PartRepresentation, MIME: r.MIME, Size: r.Size}}
 	switch r.MIME {
 	case MimeText, MimeHTML:
 		if !utf8.Valid(buf) {
 			return nil, fault.New(api.CodeInvalidArgument, "text is not valid UTF-8")
 		}
 	case MimePNG:
-		if _, err := png.DecodeConfig(bytes.NewReader(buf)); err != nil {
+		cfg, err := png.DecodeConfig(bytes.NewReader(buf))
+		if err != nil {
 			return nil, fault.New(api.CodeInvalidArgument, "the image is not a valid PNG")
 		}
+		part.PNGWidth, part.PNGHeight = cfg.Width, cfg.Height
+		part.PNGChunkCRCs = clip.PNGChunkCRCs(buf)
 	}
-
-	return &Part{Data: buf, Desc: api.PartDescriptor{ID: c.NextPart(), Kind: api.PartRepresentation, MIME: r.MIME, Size: r.Size}}, nil
+	return part, nil
 }
 
 func (cs *Store) importFile(ctx context.Context, c *Object, i int, f api.FileInput) (*Part, *fault.Error) {

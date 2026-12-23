@@ -69,7 +69,7 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, socket st
 				if closer, ok := native.(interface{ Close() }); ok {
 					defer closer.Close()
 				}
-				_ = clipboardintegration.RunRemoteReady(ctx, client, tracked, ready, n.ImportAdapterContent, n.CompleteAdapterRead, n.RecordCaptureBlock, n.Diagnostics().Logger())
+				_ = clipboardintegration.RunRemoteReady(ctx, client, tracked, ready, n, n.Diagnostics().Logger())
 			}()
 		}
 		awaitReady := ready

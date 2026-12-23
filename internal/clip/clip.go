@@ -4,11 +4,13 @@ package clip
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/uniclipboard/unic/sourceapp"
@@ -126,7 +128,9 @@ func (s Snapshot) ReleaseOriginalImages() {
 // Hash identifies the content: equal content gives an equal hash on every
 // device, which is how echoes are told apart from real changes. Files are
 // identified by name and size, not by content, to keep polling cheap.
-func (s Snapshot) Hash() string {
+func (s Snapshot) Hash() string { return s.hash(false) }
+
+func (s Snapshot) hash(observation bool) string {
 	if s.Empty() {
 		return ""
 	}
@@ -134,6 +138,17 @@ func (s Snapshot) Hash() string {
 	sort.Slice(parts, func(i, j int) bool { return parts[i].Format < parts[j].Format })
 	h := sha256.New()
 	for _, p := range parts {
+		if observation && (p.Format == PNG || IsOriginalImage(p.Format)) {
+			size := int64(len(p.Data))
+			if p.Path != "" {
+				size = p.Size
+			}
+			_, _ = fmt.Fprintf(h, "I%d:%s:%d:", len(p.Format), p.Format, size)
+			if p.Format == PNG && s.CopyID == "" {
+				_, _ = fmt.Fprint(h, PNGChunkCRCs(p.Data))
+			}
+			continue
+		}
 		if IsOriginalImage(p.Format) {
 			size := int64(len(p.Data))
 			if p.Path != "" {
@@ -187,11 +202,38 @@ func (s Snapshot) Summary() string {
 	return "empty"
 }
 
+// PNGChunkCRCs returns the encoder-supplied image chunk checksums from an
+// in-memory PNG. Jump over each chunk body using its declared length. Never
+// read or decompress its payload, recompute a CRC, or open a backing file.
+// Missing or excessive metadata cannot confirm a marked rewrite.
+func PNGChunkCRCs(png []byte) string {
+	if len(png) < 8 || string(png[:8]) != "\x89PNG\r\n\x1a\n" {
+		return ""
+	}
+	var crcs strings.Builder
+	chunks := png[8:]
+	for i := 0; i < 1024 && len(chunks) >= 12; i++ {
+		n := binary.BigEndian.Uint32(chunks[:4])
+		if uint64(n) > uint64(len(chunks)-12) {
+			return ""
+		}
+		end := 8 + int(n)
+		switch string(chunks[4:8]) {
+		case "IDAT":
+			crcs.Write(chunks[end : end+4])
+		case "IEND":
+			return crcs.String()
+		}
+		chunks = chunks[end+4:]
+	}
+	return ""
+}
+
 // ObservationHash tracks copy actions without walking directory contents.
 func (s Snapshot) ObservationHash() string {
-	h := s.Hash()
+	h := s.hash(true)
 	if len(s.FileImagePNG) > 0 {
-		return h + "/image/" + fmt.Sprintf("%x", sha256.Sum256(s.FileImagePNG))
+		return h + "/image/" + strconv.Itoa(len(s.FileImagePNG))
 	}
 	for _, f := range s.Files {
 		if f.Directory {

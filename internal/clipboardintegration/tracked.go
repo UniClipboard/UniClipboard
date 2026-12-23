@@ -160,14 +160,14 @@ func (b *TrackedBoard) Matches(mark string) bool {
 	return err == nil && marker == "" && clipboardMark(s) == b.fingerprint
 }
 
-// Clipboard ownership also includes file paths. clip.Hash intentionally excludes
-// paths for sync deduplication; paste must detect a same-name file replacement.
+// Paste ownership includes the native generation and local file paths.
+// The observation key alone cannot identify a same-name replacement.
 func clipboardMark(s clip.Snapshot) string {
 	if s.Empty() {
 		return ""
 	}
 	h := sha256.New()
-	_, _ = fmt.Fprint(h, s.Hash())
+	_, _ = fmt.Fprintf(h, "%d:%s:%s", len(s.CopyID), s.CopyID, s.ObservationHash())
 	files := slices.Clone(s.Files)
 	slices.SortFunc(files, func(a, b clip.File) int {
 		if a.Path < b.Path {

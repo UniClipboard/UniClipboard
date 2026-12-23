@@ -30,6 +30,7 @@ type Clipboard struct {
 	board  Board
 	poll   time.Duration
 	emit   func(api.Event)
+	events <-chan api.Event
 	logger *slog.Logger
 	diag   *captureLog
 	name   func(ctx context.Context, id engineapi.DeviceID) string
@@ -328,6 +329,12 @@ func (c *Clipboard) Run(ctx context.Context) {
 		}
 	}
 	c.Initialize(ctx)
+	events := c.events
+	if local, ok := c.e.(interface {
+		receiptEvents(context.Context) <-chan api.Event
+	}); ok {
+		events = local.receiptEvents(ctx)
+	}
 	t := time.NewTicker(c.poll)
 	defer t.Stop()
 	var changes <-chan struct{}
@@ -346,6 +353,12 @@ func (c *Clipboard) Run(ctx context.Context) {
 		case <-t.C:
 			c.tryApply(ctx)
 			c.tick(ctx)
+		case ev, ok := <-events:
+			if !ok {
+				events = nil
+			} else if ev.Kind == "received" {
+				c.tryApply(ctx)
+			}
 		case <-retryListener:
 			retryListener = nil
 			changes = source.ClipboardChanges(ctx)
@@ -359,6 +372,9 @@ func (c *Clipboard) Run(ctx context.Context) {
 				changes = nil
 				continue
 			}
+			// As on a timer tick, check pending receipts before advancing the
+			// baseline. A newer local copy must win even if both hints are ready.
+			c.tryApply(ctx)
 			c.tick(ctx)
 		}
 	}

@@ -143,7 +143,9 @@ If any method fails or the callback throws an error, **all changes from that cal
 | `ev.item_id` | Associated history item ID (empty string for `app.*` events) |
 | `ev.at_ms` | Event timestamp in milliseconds |
 
-A new item triggers `clipboard.committed`. Copying or receiving identical content again triggers `clipboard.updated` with the same `ev.item_id`. Tag and expiration changes also trigger `clipboard.updated`.
+Unic emits `clipboard.committed` for a new item. When Unic verifies an exact match with an available, unexpired item, it emits `clipboard.updated` with the same `ev.item_id`. If Unic cannot verify the contents of a folder reference, it can create a new item. Tag and expiration changes also trigger `clipboard.updated`.
+
+Observer delivery is best effort. A full queue drops new events. Read history directly when you need a complete list.
 
 ## Sandbox and Resource Limits
 

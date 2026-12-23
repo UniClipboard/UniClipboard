@@ -149,7 +149,7 @@ Requirement: `service`; `use` and `action --apply` require `service+clipboard`. 
 
 | Subcommand | Usage | Description |
 |---|---|---|
-| `list` (`ls`) | `list [--type text,image,files] [--tag T] [--origin O,...] [-n\|--limit N] [--json]` | Lists 20 items by default, most recently recorded (`TIME`) first. Omits content. |
+| `list` (`ls`) | `list [--type text,image,files] [--tag T] [--origin O,...] [-n\|--limit N] [--json]` | Lists the 20 most recently recorded items by default, newest first. `TIME` shows when Unic last recorded each item. Omits content. |
 | `show` | `show [ref] [--part N] [--json]` | Print content, defaulting to the newest item's first text part; `--json` outputs details |
 | `send` | `send ref [--to DEVICE\|all] [--request-id KEY] [--json]` | Resend an item; `--to` defaults to `all`; leaves local clipboard untouched |
 | `use` | `use ref [--request-id KEY] [--json]` | Restore to local clipboard; whether it syncs follows `sync.on_restore` |

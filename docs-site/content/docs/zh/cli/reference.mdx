@@ -149,7 +149,7 @@ unic recv dismiss ID
 
 | 子命令 | 用法 | 说明 |
 |---|---|---|
-| `list`（`ls`） | `list [--type text,image,files] [--tag T] [--origin O,...] [-n\|--limit N] [--json]` | 按最近记录时间（`TIME`）倒序列出，默认 20 条。省略正文 |
+| `list`（`ls`） | `list [--type text,image,files] [--tag T] [--origin O,...] [-n\|--limit N] [--json]` | 按记录顺序从新到旧列出，默认 20 条。`TIME` 显示每个条目上次记录的时间。省略正文 |
 | `show` | `show [ref] [--part N] [--json]` | 输出内容，默认最新一条的第一个文本部分；`--json` 输出详情 |
 | `send` | `send ref [--to DEVICE\|all] [--request-id KEY] [--json]` | 重新发送条目，`--to` 默认 `all`；不修改本机剪贴板 |
 | `use` | `use ref [--request-id KEY] [--json]` | 恢复到本机剪贴板；是否同步遵循 `sync.on_restore` |

@@ -246,3 +246,4 @@ Run these E1 replays from the repository root.
 | --- | --- | --- |
 | PR description, tip trailers and merge preview | [`bash tools/docscheck/e2e-pr-review.sh`](../tools/docscheck/e2e-pr-review.sh) | Compare local and hosted decisions in `.artifacts/docscheck/pr-review.*/` and verify `SHA256SUMS`. |
 | Required jobs and test receipts | [`python3 -B tools/ci/pr_evidence_e2e.py`](../tools/ci/pr_evidence_e2e.py) | Inspect the two-package replay under `.artifacts/0074/<revision>/`. Check that a copied success retains its receipt and adds no time. Reject new executions without fresh receipts, failed docs and abandoned memory jobs. |
+| Merged PR audit | [`python3 -B .agents/skills/unic-pr-checks-audit/scripts/replay.py`](../.agents/skills/unic-pr-checks-audit/scripts/replay.py) | Inspect `.build/pr-audit-replay.json` for the preserved findings. The replay uses a local GitHub fixture and the installed DevLoop renderer. |

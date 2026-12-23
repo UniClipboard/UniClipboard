@@ -1,15 +1,63 @@
 #!/usr/bin/env python3
 """Offline CLI replay. Replace gh and model output, keep the real DevLoop renderer."""
 import base64
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 HERE = Path(__file__).resolve().parent
 STATE = Path("state.json")
+REPORT = "Verify PR test evidence"
+DOCS = "repository_docs / Repository docs lifecycle check"
+MEMORY = "Bench memory (macOS ARM64)"
+# PRs 1 and 21 are successful. Only the first two failures are pure upstream errors.
+CASES = dict(enumerate((
+    "docs", "unassigned", "mixed", "wrong-attempt", "wrong-head", "missing-test", "successful-docs",
+    "no-report", "expired", "assigned", "damaged", "different-candidate", "invalid-errors", "disabled",
+    "missing-shard", "missing-package", "future-plan", "oversized", "failed-upload",
+), start=2))
+
+
+def report_zip(n):
+    case = CASES[n]
+    name, status = ("bench_memory", "abandoned") if case in ("unassigned", "assigned") else ("repository_docs", "failure")
+    data = dict(run=str(n), attempt="1", candidate="a" * 40, tree="b" * 40,
+                plan=dict(run=str(n), attempt="1", head=f"{n:040x}", candidate="a" * 40, tree="b" * 40,
+                          jobs={name: dict(scope="run")}, expected={}), results={},
+                counts={"pass": 20, "skip": 1, "missing": 0, "fail": 0}, missing_packages=0,
+                jobs={name: status}, errors=[f"{name} expected success, observed {status}"])
+    if case == "mixed":
+        data["errors"].append("missing or stale evidence for private-shard")
+    if case == "wrong-attempt":
+        data["attempt"] = "2"
+    if case == "wrong-head":
+        data["plan"]["head"] = "f" * 40
+    if case == "missing-test":
+        data["counts"]["missing"] = 1
+    if case == "damaged":
+        sys.stdout.buffer.write(b"damaged archive")
+        return
+    if case == "different-candidate":
+        data["plan"]["candidate"] = "c" * 40
+    if case == "invalid-errors":
+        data["errors"] = dict.fromkeys(data["errors"])
+    if case == "disabled":
+        data["plan"]["jobs"][name]["scope"] = "off"
+    if case == "missing-shard":
+        data["plan"]["expected"] = {"core": {}}
+    if case == "missing-package":
+        data["missing_packages"] = 1
+    if case == "future-plan":
+        data["plan"]["attempt"] = "2"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as archive:
+        archive.writestr("report.json", json.dumps(data))
+    sys.stdout.buffer.write(buf.getvalue())
 
 
 def fake_gh():
@@ -47,11 +95,34 @@ def fake_gh():
         result = [dict(filename="tools/ci/example.py", changes=1, patch="+example", status="added")]
     elif path.endswith("/runs"):
         n = int(sys.argv[4].split("head_sha=")[1].split("&")[0], 16)
-        result = dict(workflow_runs=[dict(id=n, run_attempt=1, pull_requests=[dict(number=n)],
-                                         created_at="2026-12-16T00:00:00Z", status="completed", conclusion="success")])
+        result = dict(workflow_runs=[dict(id=n, head_sha=f"{n:040x}", run_attempt=1, pull_requests=[dict(number=n)],
+                                         created_at="2026-12-16T00:00:00Z", status="completed",
+                                         conclusion="failure" if n in CASES else "success")])
     elif path.endswith("/jobs"):
-        result = dict(jobs=[dict(name="Test", conclusion="success", started_at="2026-12-16T00:00:00Z",
-                                 completed_at="2026-12-16T00:08:00Z")])
+        n = int(path.split("/")[2])
+        job = dict(name="Test", conclusion="success", started_at="2026-12-16T00:00:00Z",
+                   completed_at="2026-12-16T00:08:00Z")
+        result = dict(jobs=[job])
+        if n in CASES:
+            case = CASES[n]
+            memory = case in ("unassigned", "assigned")
+            result["jobs"].extend([
+                dict(job, name=MEMORY if memory else DOCS, runner_id=0 if case == "unassigned" else 1, steps=[],
+                     conclusion="cancelled" if memory else "success" if case == "successful-docs" else "failure"),
+                dict(job, name=REPORT, conclusion="failure",
+                     steps=[dict(name="Check job outcomes, shards and tests", conclusion="failure")]),
+            ])
+            if case == "failed-upload":
+                result["jobs"][-1]["steps"].append(dict(name="Upload report", conclusion="failure"))
+    elif path.endswith("/artifacts"):
+        n = int(path.split("/")[2])
+        case = CASES[n]
+        assert case != "failed-upload" and "name=pr-test-report-1" in sys.argv[4]
+        size = 2_000_001 if case == "oversized" else 1000
+        result = dict(artifacts=[] if case == "no-report" else [dict(id=n, size_in_bytes=size, expired=case == "expired")])
+    elif path.endswith("/zip"):
+        report_zip(int(path.split("/")[2]))
+        return
     elif path == "issues" and method == "GET":
         result = state["issues"]
     elif path == "issues" and method == "POST":
@@ -98,19 +169,36 @@ def run():
         review.write_text(json.dumps(dict(reviewed=first, findings=[dict(finding, run=999)])))
         cli("publish", fail=True)
         assert not json.loads(STATE.read_text())["issues"]
-        review.write_text(json.dumps(dict(reviewed=first, findings=[finding])))
+
+        def repair(n):
+            return dict(finding, pr=n, run=n, job=REPORT, kind="repair")
+
+        review.write_text(json.dumps(dict(reviewed=first, findings=[repair(2), repair(3)])))
+        cli("preview")
+        assert json.loads(Path("out/draft.json").read_text()) is None
+        review.write_text(json.dumps(dict(reviewed=first, findings=[finding, repair(2), repair(3),
+                                                                    dict(repair(2), job=DOCS)])))
         cli("record")
         cli("publish", FAIL_CHECKPOINT="1", fail=True)
         state = json.loads(STATE.read_text())
         assert len(state["issues"]) == 1
+        assert DOCS in state["issues"][0]["body"] and REPORT not in state["issues"][0]["body"]
         state["count"] = 21
         STATE.write_text(json.dumps(state))
         cli("publish", fail=True)  # Previous local claim is stale.
         assert collect("--pending") == first
         cli("review", CODEX_API_KEY="")  # Durable review must suppress a fresh model call.
         cli("publish")
+        retained = []
         for group in (list(range(4, 11)), list(range(11, 21))):
             assert collect("--pending") == group
+            assert "private-shard" not in batch.read_text()
+            for n in group:
+                review.write_text(json.dumps(dict(reviewed=group, findings=[repair(n)])))
+                cli("preview")
+                draft = json.loads(Path("out/draft.json").read_text())
+                assert draft and REPORT in draft["title"], CASES[n]
+                retained.append(CASES[n])
             review.write_text(json.dumps(dict(reviewed=group, findings=[])))
             cli("publish")
         assert not collect("--pending")
@@ -125,9 +213,11 @@ def run():
         state = json.loads(STATE.read_text())
         files = state["files"]
         assert files["cursor.json"]["count"] == 21
+        assert [item["job"] for item in files["batches/000001.json"]["findings"]] == ["Test", DOCS]
         assert [p["pr"] for i in range(1, 5) for p in files[f"batches/{i:06d}.json"]["prs"]] == list(range(1, 22))
         assert len(state["issues"]) == 1
         assert {x["name"] for x in state["issues"][0]["labels"]} == {"ci:pr-checks", "status:triage", "enhancement"}
+        state["retained_repairs"] = retained
         dest.write_text(json.dumps(state, indent=2))
         print(dest)
 

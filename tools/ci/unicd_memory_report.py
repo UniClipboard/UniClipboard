@@ -138,19 +138,23 @@ def memory_report(run_id, url):
     return f"{table}\n\n{details}" if details else table
 
 
-def test_summary(run, url):
-    # Only interpolate bounded counts. The contributing workflow controls every byte in the zip.
+def read_test_report(run, fetch=api):
+    """Read one bounded report for this attempt. All text in it remains untrusted."""
     name = f"pr-test-report-{run['run_attempt']}"
-    artifacts = json.loads(api(f"actions/runs/{run['id']}/artifacts?name={name}"))["artifacts"]
+    artifacts = json.loads(fetch(f"actions/runs/{run['id']}/artifacts?name={name}"))["artifacts"]
     if not artifacts:
-        return "No test execution report for this attempt."
+        return None
     artifact, = artifacts
     if artifact["expired"] or artifact["size_in_bytes"] > 2_000_000:
         raise ValueError("Test report unavailable")
-    with zipfile.ZipFile(io.BytesIO(api(f"actions/artifacts/{artifact['id']}/zip"))) as archive:
+    artifact_id = int(artifact["id"])
+    payload = fetch(f"actions/artifacts/{artifact_id}/zip")
+    if len(payload) > 2_000_000:
+        raise ValueError("Test archive too large")
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
         entry, = [e for e in archive.infolist() if e.filename == "report.json"]
-        if entry.file_size > 8_000_000:
-            raise ValueError("Test report too large")
+        if entry.file_size > 8_000_000 or entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            raise ValueError("Unexpected test report size or compression")
         data = json.loads(archive.read(entry))
     if (data["run"], data["attempt"]) != (str(run["id"]), str(run["run_attempt"])):
         raise ValueError("Test report identity mismatch")
@@ -160,11 +164,21 @@ def test_summary(run, url):
     counts = data["counts"]
     if any(type(counts[k]) is not int or not 0 <= counts[k] <= 10_000_000 for k in ("pass", "skip", "fail", "missing")):
         raise ValueError("Invalid test counts")
+    return data, artifact_id
+
+
+def test_summary(run, url):
+    # Only interpolate bounded counts. The contributing workflow controls every byte in the zip.
+    report = read_test_report(run)
+    if not report:
+        return "No test execution report for this attempt."
+    data, artifact_id = report
+    plan, counts = data.get("plan", {}), data["counts"]
     return (f"{len(plan.get('paths', []))} changed paths · Top-level Go tests and Desktop cases per shard · "
             f"{counts['pass']} passed · {counts['skip']} skipped · {counts['fail']} failed · "
             f"{counts['missing']} missing · {len(data['errors'])} evidence issues · "
             f"{len(data.get('previous_failures', []))} earlier failures "
-            f"· [Report]({url}/artifacts/{int(artifact['id'])})")
+            f"· [Report]({url}/artifacts/{artifact_id})")
 
 
 def main():

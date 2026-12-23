@@ -71,14 +71,15 @@ func (m *Engine) ListKeyboardHistory(limit int, pinned bool) (string, error) {
 }
 
 // Read mixed items in Engine order. Wall times can tie or go backwards.
-// Once the regular window fills, the remaining files are already in order.
+// A search hit may expire without a revision change. Include it only if the
+// mixed listing still contains that particular file.
 func (m *Engine) keyboardCandidates(ctx context.Context, tags []string, limit int, files engineapi.HistorySearchPage) (engineapi.HistoryPage, bool) {
-	var images []engineapi.HistoryItem
+	images := make(map[engineapi.HistoryID]bool, len(files.Hits))
 	for _, hit := range files.Hits {
 		item := hit.Item
 		if len(item.Parts) == 1 && item.Parts[0].Kind == engineapi.PartFile && item.Parts[0].Available &&
 			item.Parts[0].Size <= filePreviewMaxBytes {
-			images = append(images, item)
+			images[item.ID] = true
 		}
 	}
 	if len(images) == 0 {
@@ -99,16 +100,20 @@ func (m *Engine) keyboardCandidates(ctx context.Context, tags []string, limit in
 		}
 		for _, item := range page.Items {
 			if item.Kind == engineapi.HistoryFiles {
-				if len(images) == 0 || item.ID != images[0].ID {
+				if !images[item.ID] {
 					continue
 				}
-				images = images[1:]
-			} else {
+				delete(images, item.ID)
+				if !item.Parts[0].Available {
+					continue
+				}
+			} else if limit > 0 {
 				limit--
+			} else {
+				continue
 			}
 			result.Items = append(result.Items, item)
-			if limit == 0 {
-				result.Items = append(result.Items, images...)
+			if limit == 0 && len(images) == 0 {
 				return result, true
 			}
 		}

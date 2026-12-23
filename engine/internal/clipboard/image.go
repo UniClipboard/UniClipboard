@@ -52,6 +52,10 @@ func bindImageWrite(marker string, c *content.Object) *imageWrite {
 		image = &imageWrite{marker: marker, mime: d.MIME, size: d.Size, width: p.PNGWidth, height: p.PNGHeight, pngCRCs: p.PNGChunkCRCs}
 		if d.Kind == api.PartFile {
 			image.mime = ""
+		} else if d.MIME == clip.PNG && p.PNGWidth == 0 {
+			// A host can use the received lease itself as its baseline.
+			// That lease did not pass through local import validation.
+			image.pngCRCs = clip.PNGChunkCRCs(p.Data)
 		}
 	}
 	return image
@@ -65,13 +69,13 @@ func (w *imageWrite) matches(c *content.Object) bool {
 	if next.mime != "" && w.mime != "" && next.mime != w.mime {
 		return false
 	}
-	if next.width != 0 && w.width != 0 {
-		if next.width != w.width || next.height != w.height || w.pngCRCs == "" {
+	if next.mime == clip.PNG && w.mime == clip.PNG {
+		if next.width != 0 && w.width != 0 && (next.width != w.width || next.height != w.height) {
 			return false
 		}
 		// A different image chunk can be an edit or a re-encode.
 		// The write marker alone cannot distinguish the two.
-		return next.pngCRCs == w.pngCRCs
+		return w.pngCRCs != "" && next.pngCRCs == w.pngCRCs
 	}
 	return w.size == next.size
 }

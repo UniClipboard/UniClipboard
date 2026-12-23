@@ -281,6 +281,32 @@ func TestClipboardEchoE2E(t *testing.T) {
 			check(t, phone, got, err, api.DispSubmitted, num)
 		}
 	})
+	run("marked-palette-edit", func(t *testing.T) {
+		// Palette changes leave the compressed pixel indices unchanged.
+		indexed := func(shade uint8) api.ContentInput {
+			img := image.NewPaletted(image.Rect(0, 0, 2, 2), color.Palette{color.Gray{Y: shade}, color.White})
+			var data bytes.Buffer
+			if err := png.Encode(&data, img); err != nil {
+				t.Fatal(err)
+			}
+			return api.ContentInput{Representations: []api.RepresentationInput{rep(MimePNG, data.String())}}
+		}
+		rc := send(t, mac, phone, stage(t, mac, indexed(39)), phoneID)
+		ticket, err := phone.e.BeginApply(ctx, api.ApplyRequest{ReceiptID: rc.ReceiptID, ExpectedEpoch: epoch, ExpectedSequence: sequence, Automatic: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = phone.e.ReleaseContent(bg, ticket.LeaseID) }()
+		sequence++
+		if err := phone.e.ReportApplyResult(ctx, api.ApplyResult{Token: ticket.Token, Outcome: api.ApplyOutcomeApplied, BaselineLeaseID: ticket.LeaseID, Epoch: epoch, Sequence: sequence, CopyID: marker + "write"}); err != nil {
+			t.Fatal(err)
+		}
+		o := nextObservation(stage(t, phone, indexed(40)))
+		o.CopyID = marker + o.CopyID
+		before := sendCount(t, phone)
+		got, err := phone.e.ObserveClipboard(ctx, o)
+		check(t, phone, got, err, api.DispSubmitted, before)
+	})
 	run("unmarked-image-file", func(t *testing.T) {
 		photo := func() api.ContentInput {
 			return api.ContentInput{Files: []api.FileInput{fileIn("photo.bin", string(pngBytes(t)))}}

@@ -537,6 +537,151 @@ class PrepareReleaseScriptTests(unittest.TestCase):
         ), strict=True):
             self.assertEqual((self.repo / relative).read_text(encoding="utf-8").splitlines()[4:], bullets)
 
+    def test_finalize_changelog_handles_fullwidth_chinese_commit_citations_and_rejects_leaks(self):
+        baseline = run_git(self.repo, "rev-parse", "HEAD")
+        run_git(self.repo, "commit", "--allow-empty", "-m", "Unify iOS floating header (#3442)")
+        pr_commit = run_git(self.repo, "rev-parse", "HEAD")
+        run_git(self.repo, "commit", "--allow-empty", "-m", "Preserve palette edits in PNG copies")
+        direct_commit = run_git(self.repo, "rev-parse", "HEAD")
+
+        en_rel, zh_rel = prepare_release.changelog_paths("ios", "3.8.0", 260)
+        en_path = self.repo / en_rel
+        zh_path = self.repo / zh_rel
+        en_path.parent.mkdir(parents=True, exist_ok=True)
+        en_path.write_text(
+            "## v3.8.0-build.260 (ios) - 2026-12-23\n\n### Features\n\n"
+            f"- Unified the floating header. (commit {pr_commit})\n\n"
+            "### Fixes\n\n"
+            f"- Preserved palette edits in PNG copies. (commit {direct_commit})\n",
+            encoding="utf-8",
+        )
+        zh_path.write_text(
+            "## v3.8.0-build.260 (ios) - 2026-12-23\n\n### 新功能\n\n"
+            f"- 统一悬浮式顶部栏。（#9999）（commit {pr_commit}）\n\n"
+            "### 修复\n\n"
+            f"- 修复复制 PNG 时调色板编辑丢失的问题。（commit {direct_commit}）\n",
+            encoding="utf-8",
+        )
+
+        self.run_cli(
+            "finalize-changelog", "--repo-root", str(self.repo),
+            "--platform", "ios", "--version", "3.8.0", "--build-number", "260",
+            "--previous-tag", baseline,
+        )
+        self.assertEqual(
+            en_path.read_text(encoding="utf-8"),
+            "## v3.8.0-build.260 (ios) - 2026-12-23\n\n### Features\n\n"
+            "- Unified the floating header. (#3442)\n\n"
+            "### Fixes\n\n"
+            "- Preserved palette edits in PNG copies.\n",
+        )
+        self.assertEqual(
+            zh_path.read_text(encoding="utf-8"),
+            "## v3.8.0-build.260 (ios) - 2026-12-23\n\n### 新功能\n\n"
+            "- 统一悬浮式顶部栏。 (#3442)\n\n"
+            "### 修复\n\n"
+            "- 修复复制 PNG 时调色板编辑丢失的问题。\n",
+        )
+
+        zh_path.write_text(
+            "## v3.8.0-build.260 (ios) - 2026-12-23\n\n### 修复\n\n"
+            f"- 中间残留（commit {direct_commit}）的说明。\n",
+            encoding="utf-8",
+        )
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_cli(
+                "finalize-changelog", "--repo-root", str(self.repo),
+                "--platform", "ios", "--version", "3.8.0", "--build-number", "260",
+                "--previous-tag", baseline,
+            )
+
+    def test_render_prompt_filters_noise_and_labels_shared_engine_for_mobile(self):
+        run_git(self.repo, "tag", "ios/v3.8.0-build.258")
+        run_git(self.repo, "tag", "android/v3.8.0-build.258")
+
+        def commit_files(files, message):
+            for rel, content in files.items():
+                target = self.repo / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+                run_git(self.repo, "add", rel)
+            run_git(self.repo, "commit", "-m", message)
+            return run_git(self.repo, "rev-parse", "HEAD")
+
+        desktop_sha = commit_files(
+            {
+                "app/desktop/internal/desktopui/panel.go": "package desktopui\n",
+                "internal/desktopkeys/keys.go": "package desktopkeys\n",
+                "internal/winjob/job.go": "package winjob\n",
+            },
+            "feat(desktop): add Windows Quick Panel shortcut",
+        )
+        docs_sha = commit_files(
+            {
+                "docs/architecture/pipeline.md": "# Pipeline\n",
+                "engine/clipboard_echo_e2e_test.go": "package engine\n",
+            },
+            "docs(shared): explain clipboard echo checks",
+        )
+        shared_sha = commit_files(
+            {
+                "internal/tcnet/tcnet.go": "package tcnet\n",
+                "engine/internal/clipboard/image.go": "package clipboard\n",
+                "app/desktop/internal/desktopui/live.go": "package desktopui\n",
+            },
+            "fix(shared): retry Tailcat transport startup on pairing\n\n"
+            "Retry built-in transport startup during pairing when an earlier attempt failed.\n\n"
+            "Docs-Verified: docs/architecture/pipeline.md\n"
+            "Review-Source: verifier\n",
+        )
+        ios_sha = commit_files(
+            {
+                "app/expo/src/screens/HomeView.ios.tsx": "export const Home = () => null;\n",
+            },
+            "feat(ios): unify floating root header",
+        )
+        both_mobile_sha = commit_files(
+            {
+                "app/expo/src/engine/runtime.ts": "export const sync = true;\n",
+                "engine/api/devices.go": "package api\n",
+            },
+            "feat(shared): unify device pairing across paths",
+        )
+
+        ios_prompt = self.run_cli(
+            "render-prompt", "--template", str(PROMPT_TEMPLATE), "--platform", "ios",
+            "--channel", "alpha", "--version", "3.8.0", "--build-number", "260",
+            "--previous-tag", "ios/v3.8.0-build.258", "--previous-version", "3.8.0-build.258",
+            "--range-expression", "ios/v3.8.0-build.258..HEAD", "--date", "2026-12-23",
+            "--repo-root", str(self.repo),
+        )
+        self.assertNotIn(desktop_sha, ios_prompt)
+        self.assertNotIn(docs_sha, ios_prompt)
+        self.assertIn(f"{shared_sha} fix(shared): retry Tailcat transport startup on pairing", ios_prompt)
+        self.assertIn("Scope: shared-engine (compiled into ios via bindings/mobile)", ios_prompt)
+        self.assertIn("Summary: Retry built-in transport startup during pairing when an earlier attempt failed.", ios_prompt)
+        self.assertNotIn("Docs-Verified:", ios_prompt)
+        self.assertNotIn("Review-Source:", ios_prompt)
+        self.assertIn("Shared engine paths: engine/internal/clipboard/image.go, internal/tcnet/tcnet.go", ios_prompt)
+        self.assertIn("Other platform paths: app/desktop/internal/desktopui/live.go", ios_prompt)
+        self.assertIn(f"{ios_sha} feat(ios): unify floating root header", ios_prompt)
+        self.assertIn(f"{both_mobile_sha} feat(shared): unify device pairing across paths", ios_prompt)
+        self.assertIn("Scope: direct, shared-engine (compiled into ios via bindings/mobile)", ios_prompt)
+
+        android_prompt = self.run_cli(
+            "render-prompt", "--template", str(PROMPT_TEMPLATE), "--platform", "android",
+            "--channel", "alpha", "--version", "3.8.0", "--build-number", "260",
+            "--previous-tag", "android/v3.8.0-build.258", "--previous-version", "3.8.0-build.258",
+            "--range-expression", "android/v3.8.0-build.258..HEAD", "--date", "2026-12-23",
+            "--repo-root", str(self.repo),
+        )
+        self.assertNotIn(desktop_sha, android_prompt)
+        self.assertNotIn(docs_sha, android_prompt)
+        self.assertNotIn(ios_sha, android_prompt)
+        self.assertIn(f"{shared_sha} fix(shared): retry Tailcat transport startup on pairing", android_prompt)
+        self.assertIn("Scope: shared-engine (compiled into android via bindings/mobile)", android_prompt)
+        self.assertIn(f"{both_mobile_sha} feat(shared): unify device pairing across paths", android_prompt)
+
     def test_changelog_init_render_validate_and_parse_branch(self):
         run_git(self.repo, "tag", "desktop/v2.0.0-build.11")
         self.run_cli(
@@ -739,8 +884,13 @@ class WorkflowExecutionTests(unittest.TestCase):
             self.prepare_wf["env"]["RELEASE_CHANGELOG_MODEL"],
             "${{ vars.CODEX_MODEL || 'gpt-6-luna' }}",
         )
+        self.assertEqual(
+            self.prepare_wf["env"]["RELEASE_CHANGELOG_EFFORT"],
+            "${{ vars.CODEX_REASONING_EFFORT || '' }}",
+        )
         for step in (codex_step, ios_codex_step):
             self.assertEqual(step["with"]["model"], "${{ env.RELEASE_CHANGELOG_MODEL }}")
+            self.assertEqual(step["with"]["effort"], "${{ env.RELEASE_CHANGELOG_EFFORT }}")
             self.assertEqual(step["with"]["sandbox"], "read-only")
             self.assertEqual(step["with"]["output-schema"], "${{ env.RELEASE_CHANGELOG_SCHEMA }}")
         codex_jobs = sorted(

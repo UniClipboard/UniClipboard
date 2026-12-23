@@ -28,10 +28,12 @@ DAILY_ALPHA_WORKFLOWS = {
     "ios": "release-ios.yml",
 }
 DESKTOP_INTERNAL = {
-    "benchstartup", "climigration", "clipboardintegration",
+    "benchstartup", "climigration", "clipboardintegration", "desktopkeys",
     "desktopupdate", "localapi", "logarchive", "nativeboard", "pairnotice",
     "quickopen", "serviceautostart", "servicelaunch", "waylandwire", "webtransfer",
+    "winjob",
 }
+CLI_EXCLUDED_DESKTOP_INTERNAL = {"desktopupdate", "quickopen", "pairnotice"}
 MOBILE_PLATFORMS = {"android", "ios"}
 BUILD_RE = r"[1-9][0-9]{0,8}"
 BRANCH_RE = re.compile(
@@ -59,9 +61,17 @@ MAINTENANCE_CHANGELOG = {
 }
 MERGE_PR_RE = re.compile(r"^Merge pull request #([1-9][0-9]*) from ")
 SQUASH_PR_RE = re.compile(r" \(#([1-9][0-9]*)\)$")
-CHANGELOG_SOURCE_RE = re.compile(r"[ \t]+\(commit ([^()\s]+)\)[ \t]*$")
-GENERATED_PR_SUFFIX_RE = re.compile(r"[ \t]*\(#[0-9]+\)")
+CHANGELOG_SOURCE_RE = re.compile(r"[ \t]*[\(（]commit[ \t]+([^()（）\s]+)[\)）][ \t]*$")
+GENERATED_PR_SUFFIX_RE = re.compile(r"[ \t]*[\(（]#[0-9]+[\)）]")
 GENERATED_PR_REF_RE = re.compile(r"(?<!\w)#[0-9]+\b|github\.com/[^/\s]+/[^/\s]+/pull/[0-9]+", re.I)
+UNRESOLVED_COMMIT_REF_RE = re.compile(r"[\(（]commit[ \t]+[0-9a-f]{7,40}[\)）]", re.I)
+TRAILER_LINE_RE = re.compile(
+    r"^(?:Docs-Verified|Review-Source|Review-Issue|Signed-off-by|Co-authored-by|Refs|Fixes|Closes):",
+    re.I,
+)
+MAX_COMMIT_BODY_CHARS = 500
+MAX_PATHS_PER_GROUP = 12
+MAX_OTHER_PATHS = 6
 
 
 def parse_version(raw):
@@ -386,15 +396,21 @@ def write_github_output(path, values):
                 stream.write(f"{key}={text}\n")
 
 
-def release_platforms(path):
+def is_ignored_release_path(path):
     parts = path.split("/")
     name = parts[-1]
-    if (
+    return (
         name.endswith((".md", "_test.go"))
         or ".test." in name or ".spec." in name
-        or {"e2e", "designspec", "__tests__", "testdata"}.intersection(parts)
-    ):
+        or bool({"e2e", "designspec", "__tests__", "testdata"}.intersection(parts))
+    )
+
+
+def release_platforms(path):
+    if is_ignored_release_path(path):
         return set()
+    parts = path.split("/")
+    name = parts[-1]
     if path.startswith(("app/desktop/", "app/service/", "packaging/", "tools/package/")):
         return {"desktop"}
     if parts[0] == "internal" and len(parts) > 2:
@@ -434,6 +450,39 @@ def release_platforms(path):
     if name in {"androidUpdater.ts", "build-fdroid-android.sh", "prepare-fdroid-expo.cjs"}:
         return {"android"}
     return MOBILE_PLATFORMS
+
+
+def path_scope_for_platform(path, platform):
+    """Classify a changed path for a changelog target platform.
+
+    Returns "direct" for platform-owned code, "shared-engine" for shared Go
+    core code compiled into the platform, or "" when the path does not affect
+    the platform.
+    """
+    if is_ignored_release_path(path):
+        return ""
+    parts = path.split("/")
+    if parts[0] == "internal" and len(parts) > 2:
+        package = parts[1]
+        if package in {"relayserver", "testboard", "texttoolsfixture"}:
+            return ""
+        if package in DESKTOP_INTERNAL:
+            if platform == "desktop":
+                return "direct"
+            if platform == "cli" and package not in CLI_EXCLUDED_DESKTOP_INTERNAL:
+                return "direct"
+            return ""
+        if package == "mobilemigration":
+            return "direct" if platform in MOBILE_PLATFORMS else ""
+    if path in {"go.mod", "go.sum"} or path.startswith(("engine/", "internal/", "plugin/", "sourceapp/")):
+        return "shared-engine"
+    if platform == "cli":
+        if path.startswith(("app/service/", "packaging/", "tools/package/")):
+            return "direct"
+        return ""
+    if platform in release_platforms(path):
+        return "direct"
+    return ""
 
 
 def latest_published_release(platform, releases):
@@ -838,10 +887,12 @@ def attribute_changelog(body, pull_requests, path):
             raise ValueError(f"changelog file {path} contains a direct PR reference")
         source = CHANGELOG_SOURCE_RE.search(line)
         if source:
-            line = line[:source.start()]
+            line = line[:source.start()].rstrip()
             pull_request = pull_requests.get(source[1])
             if pull_request and line.startswith("- "):
                 line += f" (#{pull_request})"
+        if UNRESOLVED_COMMIT_REF_RE.search(line):
+            raise ValueError(f"changelog file {path} contains an unresolved commit reference")
         lines.append(line)
     return "\n".join(lines)
 
@@ -915,6 +966,108 @@ def cmd_write_fdroid_changelog(args):
         target.write_text(note, encoding="utf-8", newline="\n")
 
 
+def clean_commit_body(body):
+    lines = []
+    for raw_line in body.replace("\r\n", "\n").splitlines():
+        line = raw_line.strip()
+        if not line:
+            if lines and lines[-1] != "":
+                lines.append("")
+            continue
+        if TRAILER_LINE_RE.match(line):
+            continue
+        lines.append(line)
+    while lines and lines[-1] == "":
+        lines.pop()
+    text = " ".join(part for part in lines if part)
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) > MAX_COMMIT_BODY_CHARS:
+        text = text[: MAX_COMMIT_BODY_CHARS - 1].rstrip() + "…"
+    return text
+
+
+def format_path_group(paths, limit):
+    if len(paths) <= limit:
+        return ", ".join(paths)
+    return ", ".join(paths[:limit]) + f" (+{len(paths) - limit} more)"
+
+
+def render_commit_history(repo_root, platform, range_expression):
+    raw = subprocess.check_output(
+        [
+            "git", "log", "--no-merges", "--name-only", "--no-renames", "-z",
+            "--format=%x1e%H%x1f%s%x1f%b%x1f", "--end-of-options", range_expression, "--",
+        ],
+        cwd=repo_root,
+    )
+    entries = []
+    for chunk in raw.split(b"\x1e"):
+        if not chunk:
+            continue
+        parts = chunk.split(b"\x1f", 3)
+        if len(parts) != 4:
+            continue
+        sha = parts[0].decode("utf-8", errors="replace").strip()
+        subject = parts[1].decode("utf-8", errors="replace").strip()
+        body = clean_commit_body(parts[2].decode("utf-8", errors="replace"))
+        files = [
+            item.decode("utf-8", errors="replace").strip("\n")
+            for item in parts[3].lstrip(b"\x00\n").split(b"\x00")
+            if item and item != b"\n"
+        ]
+        direct_paths = []
+        shared_paths = []
+        other_paths = []
+        for path in files:
+            scope = path_scope_for_platform(path, platform)
+            if scope == "direct":
+                direct_paths.append(path)
+            elif scope == "shared-engine":
+                shared_paths.append(path)
+            elif not is_ignored_release_path(path) and release_platforms(path):
+                other_paths.append(path)
+        if not direct_paths and not shared_paths:
+            continue
+
+        scope_labels = []
+        if direct_paths:
+            scope_labels.append("direct")
+        if shared_paths:
+            if platform in MOBILE_PLATFORMS:
+                scope_labels.append(f"shared-engine (compiled into {platform} via bindings/mobile)")
+            else:
+                scope_labels.append("shared-engine")
+
+        block = [
+            f"{sha} {subject}",
+            f"Scope: {', '.join(scope_labels)}",
+        ]
+        if body:
+            block.append(f"Summary: {body}")
+        if direct_paths:
+            block.append(f"Direct {platform} paths: {format_path_group(direct_paths, MAX_PATHS_PER_GROUP)}")
+        if shared_paths:
+            block.append(f"Shared engine paths: {format_path_group(shared_paths, MAX_PATHS_PER_GROUP)}")
+        if other_paths:
+            block.append(f"Other platform paths: {format_path_group(other_paths, MAX_OTHER_PATHS)}")
+        entries.append("\n".join(block))
+
+    if not entries:
+        return f"(No product code changes matched {platform} in {range_expression}.)\n", False
+
+    selected = []
+    total_bytes = 0
+    truncated = False
+    for entry in entries:
+        encoded = (entry + "\n\n").encode("utf-8")
+        if total_bytes + len(encoded) > MAX_PROMPT_HISTORY_BYTES:
+            truncated = True
+            break
+        selected.append(entry)
+        total_bytes += len(encoded)
+    return "\n\n".join(selected) + "\n", truncated
+
+
 def cmd_render_prompt(args):
     version = parse_version(args.version)
     build_number = int(args.build_number)
@@ -933,10 +1086,24 @@ def cmd_render_prompt(args):
     template = Path(args.template).read_text(encoding="utf-8")
     release_date = args.date or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
     scope_hints = {
-        "desktop": "Desktop app (macOS/Windows/Linux GUI, Quick Panel, tray, updater, sync UX, and bundled CLI/service behavior noticeable to desktop users).",
-        "cli": "Standalone CLI and headless daemon (`unic`, `unicd`, `uniclip`, CLI flags, migration, npm package behavior).",
-        "android": "Android app (`app/expo/` Android behavior, mobile sync, Android migration and sharing).",
-        "ios": "iOS app (`app/expo/` iOS behavior, Share Extension, Keyboard Extension, mobile sync, iOS migration).",
+        "desktop": (
+            "Desktop app (macOS/Windows/Linux GUI, Quick Panel, tray, updater, sync UX, "
+            "shared Go Engine in `engine/` and shared `internal/`, and bundled CLI/service behavior noticeable to desktop users)."
+        ),
+        "cli": (
+            "Standalone CLI and headless daemon (`unic`, `unicd`, `uniclip`, CLI flags, migration, "
+            "npm package behavior, and shared Go Engine in `engine/` and shared `internal/`)."
+        ),
+        "android": (
+            "Android app (`app/expo/` Android behavior, `bindings/mobile/`, and the in-process Go Engine compiled from "
+            "`engine/`, shared `internal/`, `plugin/`, and `sourceapp/` — including sync, pairing, clipboard handling, "
+            "Relay/LAN transport, Android migration, and sharing)."
+        ),
+        "ios": (
+            "iOS app (`app/expo/` iOS behavior, Share Extension, Keyboard Extension, `bindings/mobile/`, and the in-process "
+            "Go Engine compiled from `engine/`, shared `internal/`, `plugin/`, and `sourceapp/` — including sync, pairing, "
+            "clipboard handling, Relay/LAN transport, iOS migration, and sharing)."
+        ),
     }
     replacements = {
         "{{PLATFORM}}": args.platform,
@@ -955,14 +1122,10 @@ def cmd_render_prompt(args):
     for token, value in replacements.items():
         rendered = rendered.replace(token, value)
 
-    history = subprocess.check_output(
-        ["git", "log", "--format=%H %s", "--name-only", "--end-of-options", args.range_expression, "--"],
-        cwd=args.repo_root,
-    )
-    if len(history) > MAX_PROMPT_HISTORY_BYTES:
-        history = history[:MAX_PROMPT_HISTORY_BYTES].rpartition(b"\n")[0]
+    history_text, truncated = render_commit_history(args.repo_root, args.platform, args.range_expression)
+    if truncated:
         rendered += "\nOnly the newest commit summaries fit below. Use the full comparison range if needed.\n"
-    rendered += "\n## Commit summaries\n\n" + history.decode("utf-8", errors="replace")
+    rendered += "\n## Commit summaries\n\n" + history_text
 
     if args.output:
         Path(args.output).write_text(rendered, encoding="utf-8")

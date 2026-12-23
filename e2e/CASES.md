@@ -30,6 +30,7 @@ its existing suite before changing that suite.
 | Unified nearby and ticket pairing | Two isolated Engines, LAN interface, loopback and production Tailcat with a local DERP server. Verify LAN-only consent and delayed startup. In silent, drop LAN replies without closing TCP and require a single targeted send to reach loopback P2P with a remote receipt before the LAN timeout. In separated and restart, close LAN before restoring each relay directory independently. Require resolved endpoints and bidirectional delivery. | `UNIC_LAN_E2E=1 UNIC_E2E_ARTIFACTS="$PWD/.build/pairing" go test -count=1 -v ./engine -run 'Test(LANBilateralApprovalEndToEnd|UnifiedTicketEndToEnd)$'` |
 | LAN discovery failure and recovery | Start with no selected interface. Require one local warning, fresh IPv4 and IPv6 observations after recovery and clean retirement. Verify a positive control reaches an isolated TLS collector while rejected fields and discovery records stay out of the export. | `UNIC_MDNS_E2E=1 go test -race -count=1 -v ./engine/internal/transport/lan/discovery ./internal/observability -run '^TestLAN(MDNSLifecycle|MDNSFamilies|DiscoveryLocalLog)EndToEnd$'` |
 | Approved LAN rediscovery without first-contact multicast | Two isolated Engines approve each other over a direct fixture. Close both endpoints and reopen both profiles without supplied addresses or another transport. Require both sessions, a LAN-only acknowledgement, one matching item and no duplicate for five seconds. | [Bilateral approval](../engine/lan_approval_e2e_test.go), `UNIC_LAN_E2E=1 UNIC_E2E_ARTIFACTS="$PWD/.build/rediscovery" go test -count=1 -v ./engine -run '^TestLANBilateralApprovalEndToEnd$/^rediscover$'` |
+| First route for text, PNG, JPEG and files | E1, [two isolated Engines](../engine/delivery_route_matrix_e2e_test.go), local HTTP Relay, controlled peer path and optional approved LAN. Check 13 content classes in five initial states. | [Replay all 65 combinations or one cell](#delivery-route-matrix) |
 | Silent LAN loss with P2P and HTTP Relay | [Two approved Engines](../engine/lan_approval_e2e_test.go), [loopback peer and local Relay](../engine/lan_loss_e2e_test.go). Require one healthy LAN delivery without uploads. Drop LAN replies without closing TCP. With Relay disabled (silent) or ready (relay-direct), require direct P2P and no Relay creates. For relay-offline (P2P disconnected), relay-stalled (P2P writes held for 800 ms) and relay-only (cloud policy), require one Relay create within 350 ms including local setup, a stored receipt and one matching receiver body. Check for late duplicates after 600 ms. | `UNIC_LAN_E2E=1 UNIC_E2E_ARTIFACTS="$PWD/.build/relay-loss" go test -race -count=1 -v ./engine -run '^TestLANBilateralApprovalEndToEnd$/^(silent\|relay-.*)$'` |
 | First automatic text after restart during Relay authentication | E1, [two isolated Engines](../engine/reconnect_relay_auth_e2e_test.go) and a local TLS Relay. Reopen the paired phone profile and capture one change during the initial handshake without a network change notification. Require a remote receipt on the original send within one second of unblocking the peer, then one matching history item after 600 ms. Exercise close after receipt, a DERP path that becomes direct on the same connection, a direct connection that becomes ready after five seconds of pending credentials, delayed credential results, successful Relay storage, HTTP 403, uncertain creation, cancellation, cloud-only policy and an offline peer. Inspect each `reconnect-auth.json`. This does not measure native app launch or OS clipboard access. | `go test -race -count=1 -artifacts -v ./engine -run '^TestReconnectDuringRelayAuthE2E$'` |
 | P2P stall, Relay contribution and P2P recovery | [Two Engine processes](../engine/relay_continuation_e2e_test.go), local DERP with controlled direct path evidence and a local HTTP Relay. In resume, block P2P chunk 1 until the receiver verifies Relay chunk 3. Require the original session to finish chunks 1 and 2, one matching history entry, a remote receipt and clean teardown. Pace chunk 1 identically in sustained, slow_relay and unmeasured. Require zero peer offers or chunks during the cloud-only sample upload. Require early Relay commits for chunks 2 and 3 only after a fast prior upload. Require no Relay create during the measured send with a slow or missing sample. Use a fresh results path. | `UNIC_0042_PHASE2_RESULTS="$PWD/handoff-$(date +%s).jsonl" go test -race -count=1 -v ./engine -run '^TestPhase2ProcessE2E$/^(healthy_large\|sustained\|slow_relay\|unmeasured\|stall\|resume\|disconnect\|slow\|cooldown\|reject_429)$'` |
@@ -45,6 +46,7 @@ its existing suite before changing that suite.
 | Windows Show in folder | Native Windows Shell with a process-local folder association and a synthetic executable path. Check the exact parent and reject missing paths. No desktop or transfer claim. | In PowerShell set `$env:UNIC_E2E="1"` and run `go test -count=1 -v -run '^TestWindowsFolderHandler$' ./app/desktop/internal/cuehelper` in a dedicated process. |
 | Window interactions, clipboard, processes and software views | Check mode and guest requirements before claiming E3 | [Desktop cases](../app/desktop/e2e/CASES.md), [runner](../app/desktop/e2e/README.md), `make desktop-e2e CASE=<id>` |
 | History, selection, permissions, settings, image intake | E3, disposable iOS Simulator (`app.uniclipboard.UniClipboard.dev`) or Android emulator (`app.uniclipboard.shell`). Foreground image intake requires fixture readback before checking history. | [Mobile driver](mobile/README.md), [Expo execution](../app/expo/e2e/README.md), flow groups below |
+| Mobile nearby refresh feedback | E1, replay three taps in each of six recorded demo clips. Reject short flashes, missing taps and stationary highlights. Ignore motion outside the button. | [Expo DesignSpec replay](../app/expo/designspec/refresh/README.md), `cd app/expo && npm run designspec -- --json` |
 | Local saves across a mobile binding restart | E1, separate writer and reader processes. Reopen four items, compare PNG and file bytes and reject any send operation. | [Local commit](../bindings/e2e/local-commit/main.go), `go -C bindings run ./e2e/local-commit` |
 | Multiple production services | E2, macOS, Linux, Windows | [Real sync](real/README.md), private lab selectors below |
 | Cross-app delivery and actual paste | E4, simulated mobile endpoints and Windows VM or supervised physical Mac and Android | [Cross-app runner](mobile-to-desktop/README.md), directions below |
@@ -53,6 +55,52 @@ its existing suite before changing that suite.
 | Passive routes, same-listener redial, listener restart and relay isolation | E1, two production services and private DERP/STUN. Use a short system temporary path for Unix sockets. Check both exporters and both active directions. Require an outgoing unknown increase after idle. In direct mode, remove the only relay and verify delivery. In forced DERP mode, keep the relay running and reject direct samples through service shutdown. | `make sync-path-e2e`, [passive and opt-in cloud](syncpath/syncpath_test.go), [reconnect](syncpath/reconnect_test.go) |
 | Content provider, audit target, failure and descriptor registration | E1, process and stream boundaries | `go test -count=1 ./e2e/actioncontent ./e2e/rpcstreams`, [actions](actioncontent/), [streams](rpcstreams/) |
 | Browser interoperability | Requires website checkout, Bun and public transfer permission. Verify saved bytes and external history in a private profile | [Browser case](webinterop/webinterop_test.go), `make web-interop-e2e` |
+
+## Delivery route matrix
+
+Use a host with permission to discover and approve peers on a private LAN.
+Each cell starts two fresh Engine profiles. A loopback peer transport reports
+direct or DERP connectivity. For LAN-eligible clipboard content the LAN column
+holds the competing peer reply so LAN can answer first. JPEG-only originals
+require a LAN policy filter and delivery over the direct peer session.
+The other columns cover direct with Relay, DERP
+with Relay, DERP after Relay revocation and a disconnected peer with Relay.
+The receiver can still fetch from Relay when the peer stream is offline.
+The run uses synthetic content and scaled limits. It leaves the system
+clipboard untouched. Physical DERP connectivity requires separate evidence.
+
+Run from the repository root. Keep the JSON output for each attempt.
+
+```sh
+mkdir -p .artifacts
+out=$(mktemp -d .artifacts/delivery-route.XXXXXXXX)
+UNIC_LAN_E2E=1 go test -race -tags unic_e2e -count=1 -json -timeout=15m -run '^TestDeliveryRouteMatrix$' ./engine > "$out/tests.jsonl"
+```
+
+Require 65 distinct passing cells and zero skips. Check the first route,
+final receipt, Relay writes and receiver digest for deliveries. The 10 MiB
+file with DERP and Relay must start on Relay. A verified P2P chunk makes
+the result hybrid. Check for a remote receipt or a successful HTTP
+chunk commit with Relay storage. Verify the full file in either case. Check the reason, zero peer writes,
+zero Relay transfers and an empty receiver for refusals.
+To select just short text with an active
+DERP session and eligible Relay, replace the filter with
+`-run '^TestDeliveryRouteMatrix$/^01-short-text$/^derp-relay$'`.
+
+### Stale path and shared deadline
+
+Run the following checks from the same working directory with the same
+private LAN access. The [stale path cases](../engine/delivery_route_matrix_e2e_test.go)
+reuse the two Engine profiles and receiver checks above. They exercise
+text, images, files, direct recovery, indirect and late replies, and policy
+and size exclusions. The [LAN loss lab](../engine/lan_loss_e2e_test.go)
+requires overlapping checks and covers primary loss during the check. It verifies the
+winner, one history item per send, the HTTP create count and the shared
+100 ms deadline. Allow local queue and HTTP overhead outside that deadline.
+
+```sh
+UNIC_LAN_E2E=1 go test -race -tags unic_e2e -count=1 -json -timeout=4m -run '^TestDeliveryStalePath$|^TestLANBilateralApprovalEndToEnd$/^(relay-.*|silent)$' ./engine > "$out/probes.jsonl"
+```
 
 ## Real sync scenarios
 

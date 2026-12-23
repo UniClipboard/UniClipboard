@@ -81,21 +81,10 @@ func TestTransportPolicyLANEndToEnd(t *testing.T) {
 				}); err != nil {
 					t.Fatal(err)
 				}
-				waitUntil(t, 5*time.Second, "expected P2P state and available Relay", func() bool {
-					ds, err := a.ListDevices(ctx)
-					if err != nil || len(ds) != 1 || len(ds[0].Bindings) != 2 {
-						return false
-					}
-					var ordinary, local bool
-					for _, link := range ds[0].Bindings {
-						if link.InstanceID == api.LANInstance {
-							local = link.Connection == api.Connected
-						} else {
-							ordinary = (link.Connection == api.Connected) != offline && link.RelayRouteReady
-						}
-					}
-					return ordinary && (phase == "ready" || !local)
-				})
+				waitPolicyBindings(t, a, phase == "ready", !offline)
+				if want == lan && tc.policy.P2P {
+					defer holdPeerReplies(trB)()
+				}
 				before := creates()
 				id := "tp-" + phase + "-" + tc.name
 				res, op := commitTextAndWait(t, a, id, id, api.DeviceID(bID))
@@ -132,6 +121,36 @@ func TestTransportPolicyLANEndToEnd(t *testing.T) {
 				return
 			}
 		}
+	}
+}
+
+func waitPolicyBindings(t *testing.T, a *engine.Engine, lan, peer bool) {
+	t.Helper()
+	waitUntil(t, 5*time.Second, "expected LAN and P2P state with available Relay", func() bool {
+		ds, err := a.ListDevices(t.Context())
+		if err != nil || len(ds) != 1 || len(ds[0].Bindings) != 2 {
+			return false
+		}
+		var ordinary, local bool
+		for _, link := range ds[0].Bindings {
+			if link.InstanceID == api.LANInstance {
+				local = link.Connection == api.Connected
+			} else {
+				ordinary = (link.Connection == api.Connected) == peer && link.RelayRouteReady
+			}
+		}
+		return ordinary && local == lan
+	})
+}
+
+// A connected LAN socket and a fresh P2P pong compete at dispatch. Hold
+// the receiver's peer writes so the LAN-ready cases control which replies first.
+func holdPeerReplies(tr *toggleTransport) func() {
+	release := make(chan struct{})
+	tr.SetWriteHook(func(int) { <-release })
+	return func() {
+		tr.SetWriteHook(nil)
+		close(release)
 	}
 }
 

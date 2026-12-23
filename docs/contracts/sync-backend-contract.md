@@ -309,21 +309,23 @@ On Android cold start, the first eligible new automatic clipboard change may als
 When a queued clipboard send has an independently eligible alternative,
 check the authenticated LAN primary before offering any content. Half-close
 an empty multiplexed stream and wait for the peer to close its end. This
-sends no clipboard metadata. Concurrently check the eligible built-in P2P
-session with a fresh authenticated ping. Recent traffic alone cannot win
-the race. When P2P replies first, immediately recheck the eligible alternative
-and dispatch without waiting for the LAN timeout. Prefer LAN on a tie.
-Only the selected path may offer the clipboard. Check local Relay eligibility
-without creating a transfer. When an authorized Relay route accepts the same
-view, give LAN and P2P one shared preference window. Use twice the last
-successful LAN probe duration on this socket, clamped to 50–200 ms. Use
-100 ms when the sample is missing or older than one minute. A fresh reply
-can win immediately. On expiry, revalidate Relay before dispatch and skip
-the cached direct preference for that backend. The preference deadline
-alone does not invalidate either session. Without eligible Relay, retain the
-500 ms LAN probe limit. Always respect the existing setup deadline. Retire a failed primary for new
-work and let existing streams drain. A faster P2P reply or cancellation
-alone does not retire a healthy LAN primary.
+sends no clipboard metadata. Run the eligible P2P check at the same time.
+Recent traffic or a matching pong alone cannot establish a direct path.
+Prefer LAN on a tie. Only the selected path may offer the clipboard.
+
+When the same content is eligible for Relay, give both checks a single
+100 ms deadline. A known direct P2P path needs a fresh authenticated
+reply to win the race. For stale P2P evidence, use the [bounded path
+check](#peer-session-liveness-probes-and-link-inspection) within the same
+deadline. A confirmed direct reply can win immediately. A DERP reply leaves
+the LAN check running. If LAN fails early, use only the time left for P2P.
+Do not start another check on fallback. Revalidate the winning route before
+sending. Do not create a Relay transfer during the checks.
+The preference deadline alone does not invalidate either session.
+Without eligible Relay, retain the 500 ms LAN probe limit and the eligible
+peer session as a compatibility path. Honor earlier caller and setup deadlines.
+Retire a failed primary for new work and let existing streams drain.
+A faster P2P reply or cancellation alone does not retire a healthy LAN primary.
 Do not run idle probes or change receipt recovery after an offer.
 
 If a queued primary becomes unavailable before an offer, only independently authorized peer routes eligible at registration may take over. Recheck the original and alternate binding identities and authorization revisions, the alternate policy and the exact view hash. Preserve the original wire ID, sequence, operation and history target. Do not start a second queue job or extend the setup deadline. A failed identity check or revocation must not enable fallback. A sequenced text-only submission up to 64 KiB can use a separate serial lane on the same authenticated session. Native application still respects send sequence.
@@ -435,7 +437,8 @@ The RPC reader accepts a receive root before its child requests, but their handl
 Built-in `peer_sessions` connections support lightweight authenticated control frames `{"t":"ping","id":"<nonce>"}` and `{"t":"pong","id":"<nonce>"}` (wire version remains 1). No periodic background probes run while idle:
 
 - When `NetworkGeneration` advances (e.g. host sleep/wake or interface change), the built-in session backend resets dial backoff for disconnected peers and launches a bounded asynchronous `ping`/`pong` warmup probe (4s timeout) on each live session. Sessions that fail to respond while idle are closed promptly so fresh recovery starts before the next clipboard copy. Probe waits for the write slot and for the pong use independent `4s` budgets. Active bulk body transfers with I/O progress within the body idle timeout (`30s`) and sessions whose sender still awaits a `clip_ack` are not falsely closed by a concurrent probe.
-- When a queued send starts and its authenticated session has had no inbound activity for five seconds, the built-in backend checks the selected session. One second covers the write slot, ping write, and matching pong. Inbound activity during the check, recent body progress, or an active clip send can keep the session alive. If the session is still idle after a timeout, the backend closes it and wakes the dialer. Engine can immediately select an eligible Relay route for that delivery. A send racing session publication uses the normal dispatch barrier. The send check does not run transport path discovery.
+- When a queued send selects P2P and its authenticated session has had no inbound activity for five seconds, the built-in backend checks the selected session. One second covers the write slot, ping write, and matching pong. Inbound activity during the check, recent body progress, or an active clip send can keep the session alive. If the session is still idle after a timeout, the backend closes it and wakes the dialer. Engine can immediately select an eligible Relay route for that delivery. A send racing session publication uses the normal dispatch barrier. This liveness check does not run transport path discovery.
+- Before choosing eligible Relay over a `stale` observation, check the current authorized P2P session once if policy permits. With or without a LAN competitor, allow at most 100 ms for the authenticated reply and transport check together. Require `direct` on the same connection and network generation before the deadline. Discard late results. A replacement session cannot inherit the result. Leave other unknown reasons, known indirect paths and missing sessions on the usual routing order. Keep this check independent of the link display cache.
 - The built-in backend and Engine apply [authenticated runtime generation](identity-protocol.md#authenticated-runtime-generation) before dialer priority. A newer verified generation can replace an older one without a probe. Equal or unavailable generations retain the existing election rule. If the preferred old session blocks an authenticated candidate, the built-in backend probes that session and retries publication after it closes. This check uses the existing probe and transfer protection.
 
 ## Distributed trace propagation
@@ -454,7 +457,7 @@ The intent is `automatic` or `explicit`. Zero or omission indicates an
 unsequenced send. Wire v1 receivers ignore unfamiliar JSON keys. The Engine
 sends these RPC fields only to an in-process backend that opts in. External
 plugins continue to receive the existing shape through the strict decoder.
-- Optional in-process capability `plugin.PeerLinkInspector` (`LinkSnapshots`, `ProbePeers`) exposes sanitized per-peer link status (`connected` / `connecting` / `disconnected`, finite path category `direct` / `derp` / `peer_relay` / `unknown`, `latency_ms`, and `last_checked_ms`) for explicit user-triggered connection refreshes. For `builtin.tailcat`, incoming paths use fresh `Server.Status()` snapshots and outgoing active checks may run one bounded `Client.DiscoPing` exclusively during explicit manual refresh, reducing the result to a finite category inside `internal/tcnet` without feeding passive OTLP path metrics. Backends that do not implement `PeerLinkInspector` continue to work unchanged.
+- Optional in-process capability `plugin.PeerLinkInspector` (`LinkSnapshots`, `ProbePeers`) exposes sanitized per-peer link status (`connected` / `connecting` / `disconnected`, finite path category `direct` / `derp` / `peer_relay` / `unknown`, `latency_ms`, and `last_checked_ms`) for explicit user-triggered connection refreshes. For `builtin.tailcat`, incoming paths use fresh `Server.Status()` snapshots and outgoing active checks may run one bounded `Client.DiscoPing` during manual refresh, network-change warmup or the stale send check, reducing the result to a finite category inside `internal/tcnet` without feeding passive OTLP path metrics. Backends that do not implement `PeerLinkInspector` continue to work unchanged.
 
 ## Transfer progress reporting and remote receipt ACK (0034)
 

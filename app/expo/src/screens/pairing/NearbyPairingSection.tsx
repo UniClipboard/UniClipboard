@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import * as Haptics from 'expo-haptics';
 import {
   ActivityIndicator,
   Platform,
@@ -7,6 +9,12 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import {
   AlertTriangle,
   ChevronRight,
@@ -64,6 +72,41 @@ function segCorners(index: number, total: number): ViewStyle {
   };
 }
 
+function SpinningRefreshIcon({
+  spinning,
+  size,
+  color,
+}: {
+  spinning: boolean;
+  size: number;
+  color: string;
+}) {
+  const rotation = useSharedValue(0);
+
+  useEffect(() => {
+    if (!spinning) return;
+    const spinOnce = () => {
+      rotation.value = withTiming(rotation.value + 360, {
+        duration: 600,
+        easing: Easing.inOut(Easing.cubic),
+      });
+    };
+    spinOnce();
+    const timer = setInterval(spinOnce, 680);
+    return () => clearInterval(timer);
+  }, [spinning, rotation]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rotation.value}deg` }],
+  }));
+
+  return (
+    <Animated.View style={animatedStyle}>
+      <RefreshCw size={size} color={color} />
+    </Animated.View>
+  );
+}
+
 /**
  * Static pairing methods anchored at top + dynamic LAN Nearby discovery below
  * (iOS Settings / Bluetooth paradigm — 0pt layout shift on primary actions).
@@ -119,6 +162,12 @@ export function NearbyPairingSection({
   const spinnerColor = (segmented ? c.accent : c.textSecondary) as string;
   const inlineSpinnerSize = Platform.OS === 'android' ? 14 : ('small' as const);
   const inlineSpinnerStyle = Platform.OS === 'android' ? undefined : s.tinySpinner;
+
+  const handleRefreshNearby = () => {
+    if (nearbyRefreshing) return;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    onRefreshNearby();
+  };
 
   const idPrefix = testIDPrefix === 'onboarding' ? 'onboarding' : 'devices';
 
@@ -232,8 +281,7 @@ export function NearbyPairingSection({
           testID={`${idPrefix}-nearby-refresh`}
           accessibilityRole="button"
           accessibilityLabel={pair('refreshTempLabel')}
-          disabled={nearbyRefreshing}
-          onPress={onRefreshNearby}
+          onPress={handleRefreshNearby}
           hitSlop={8}
           style={({ pressed }) => [
             s.miniRefreshBtn,
@@ -241,15 +289,11 @@ export function NearbyPairingSection({
             pressed && !nearbyRefreshing && s.pressedScale,
           ]}
         >
-          {nearbyRefreshing ? (
-            <ActivityIndicator
-              size={inlineSpinnerSize}
-              color={spinnerColor}
-              style={inlineSpinnerStyle}
-            />
-          ) : (
-            <RefreshCw size={11} color={c.textSecondary as string} />
-          )}
+          <SpinningRefreshIcon
+            spinning={nearbyRefreshing}
+            size={11}
+            color={c.textSecondary as string}
+          />
         </Pressable>
       </View>
     );
@@ -348,7 +392,7 @@ export function NearbyPairingSection({
           <Pressable
             testID={`${idPrefix}-nearby-refresh-expired`}
             disabled={nearbyRefreshing}
-            onPress={onRefreshNearby}
+            onPress={handleRefreshNearby}
             style={({ pressed }) => [
               s.compactPillBtn,
               { backgroundColor: actionBtnBg },
@@ -403,8 +447,7 @@ export function NearbyPairingSection({
                   ? t('common:action.refresh')
                   : t('common:action.retry')
               }
-              disabled={nearbyRefreshing}
-              onPress={onRefreshNearby}
+              onPress={handleRefreshNearby}
               hitSlop={8}
               style={({ pressed }) => [
                 s.refreshCircleBtn,
@@ -412,15 +455,11 @@ export function NearbyPairingSection({
                 pressed && !nearbyRefreshing && s.pressedScale,
               ]}
             >
-              {nearbyRefreshing ? (
-                <ActivityIndicator
-                  size={inlineSpinnerSize}
-                  color={spinnerColor}
-                  style={inlineSpinnerStyle}
-                />
-              ) : (
-                <RefreshCw size={14} color={c.textSecondary as string} />
-              )}
+              <SpinningRefreshIcon
+                spinning={nearbyRefreshing}
+                size={14}
+                color={c.textSecondary as string}
+              />
             </Pressable>
             {NEARBY_PLATFORM_COPY.treatDeniedAsUnavailable ? (
               <Pressable
@@ -483,7 +522,7 @@ export function NearbyPairingSection({
       <Pressable
         testID={`${idPrefix}-nearby-dup-refresh`}
         disabled={nearbyRefreshing}
-        onPress={onRefreshNearby}
+        onPress={handleRefreshNearby}
         style={({ pressed }) => [
           s.dupRefreshBtn,
           { backgroundColor: c.warningContainerBorder },

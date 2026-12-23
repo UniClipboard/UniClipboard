@@ -378,7 +378,7 @@ seconds. It stops its sampling timer when no work remains. Disable tears down th
 worker and clears baselines. The collector does not dial or call Ping/DiscoPing.
 The transport shares one server status snapshot across inbound sessions per collection. Each outgoing connection reads its own client status. Only finite path categories leave the transport.
 Incoming mapping uses the pinned tailcat ULA/node-key representation and rejects
-ambiguous matches. Active status must have a LastWrite within 30 seconds. A valid
+ambiguous matches. Active status requires a LastWrite within 30 seconds. The transport compares it with `mono.Now().WallTime()` on the same clock scale that magicsock uses for LastWrite. A surviving process can retain a wall-clock offset after device sleep or a system clock change. A valid
 selected direct endpoint wins over a configured relay. Raw status never enters queues.
 A missing client snapshot or a client snapshot without exactly one peer gives an unknown path. Real-stack path and shutdown acceptance must be reported separately from
 loopback/fake-path export acceptance in the [0020 receipt](../exec/0020-tailcat-sync-observability.md).

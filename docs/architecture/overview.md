@@ -455,7 +455,13 @@ sending progress overlays; on iOS, active and failed transfers surface through
 the floating bottom dock (`HomeTransferDock`) and the top-bar menu into the
 in-flight transfer panel (`ReceiveResultsSheet.ios.tsx`). Nearby uses compact single-row states, a fixed-height (`28pt`/`28dp`) section
 header and equal-height status/identity pills, a single left-anchored native
-progress indicator across probing/scanning/ready, and in-place refresh feedback.
+progress indicator across probing/scanning/ready, and in-place 360° refresh-icon
+rotation. On a manual refresh, `useNearby.ts` holds fast idle results until
+600 ms have elapsed. The [mobile refresh gate](../../app/expo/designspec/refresh/README.md)
+checks both render paths and replays six recorded controls by default. Each
+accepted tap must show at least 400 ms of feedback and three distinct rotated
+poses inside the fixed button crop. The adjacent scan indicator and changing
+local label cannot extend that interval.
 Cross-state layout stability and static structural guards for mobile sheets are
 enforced by `app/expo/designspec/laws.toml` (`[state_stability]`),
 `app/expo/designspec/stability.toml`, `app/expo/scripts/designspec/stability.mjs`,

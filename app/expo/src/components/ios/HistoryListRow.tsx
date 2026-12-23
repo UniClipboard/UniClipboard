@@ -7,8 +7,8 @@ import Animated, {
   useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
-  Easing,
   type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -32,7 +32,15 @@ import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import { useDoubleTap } from '@/hooks/useDoubleTap';
 import { useTheme } from '@/hooks/useTheme';
 import { useURLMetadata } from '@/hooks/useURLMetadata';
-import { hexToRgba, iosAccentColor, iosColors, iosKindTints, iosOnAccentColor } from '@/theme/iosDesignTokens';
+import {
+  hexToRgba,
+  iosAccent,
+  iosAccentColor,
+  iosColors,
+  iosKindTints,
+  iosOnAccent,
+  iosOnAccentColor,
+} from '@/theme/iosDesignTokens';
 import { useEngineStore } from '@/engine/store';
 import type { ClipboardItem } from '@/types/clipboard';
 import { formatFileSize } from '@/utils';
@@ -45,9 +53,10 @@ import {
 import { getFileExtension } from '@/utils/fileTypeColor';
 import { formatHistoryRowTime, type HistoryRowPosition } from '@/utils/historyDayGroups';
 import {
-  isSwipeArmed,
+  applySwipeResistance,
+  isCopyArmed,
+  isFullDeleteArmed,
   resolveRowSwipe,
-  LEADING_ACTION_WIDTH,
   SWIPE_ACTIVATION,
   SWIPE_VERTICAL_SLOP,
   TRAILING_ACTIONS_WIDTH,
@@ -64,16 +73,33 @@ const KIND_ICON: Record<DisplayKind, LucideIcon> = {
   group: Layers,
 };
 
-/** 分组外圆角(iOS 26 分组列表) */
+/** 分组外圆角（iOS 26 贴边圆角分组列表） */
 const GROUP_RADIUS = 24;
 const PREVIEW_RENDER_CHARS = 300;
-const SNAP = { duration: 220, easing: Easing.bezier(0.2, 0.9, 0.1, 1) };
-const COPY_FILL = '#15171C';
-const MORE_FILL = '#8E8E93';
-const DELETE_FILL = '#FF3B30';
+/** 临界阻尼弹簧：继承松手初速度，无过冲（不会闪出对侧底槽） */
+const SNAP_SPRING = {
+  damping: 28,
+  stiffness: 320,
+  mass: 0.85,
+  overshootClamping: true,
+  restDisplacementThreshold: 0.5,
+  restSpeedThreshold: 10,
+} as const;
+/** 全滑删除吞并「更多」按钮的弹性过渡 */
+const TAKEOVER_SPRING = {
+  damping: 22,
+  stiffness: 360,
+  mass: 0.72,
+  overshootClamping: true,
+} as const;
+
+const MORE_FILL_LIGHT = '#8E8E93';
+const MORE_FILL_DARK = '#636366';
+const DELETE_FILL_LIGHT = '#FF3B30';
+const DELETE_FILL_DARK = '#FF453A';
 
 /**
- * 同一时刻只让一行保持展开:任一行开始滑动时写入自己的 key,其他已展开的行在 UI 线程上收起。
+ * 同一时刻只让一行保持展开：任一行开始滑动时写入自己的 key，其他已展开的行在 UI 线程上收起。
  */
 const OpenRowContext = createContext<SharedValue<string> | null>(null);
 export const HistoryOpenRowProvider = OpenRowContext.Provider;
@@ -86,9 +112,9 @@ export interface HistoryListRowProps {
   isSelected: boolean;
   isSelectMode: boolean;
   onPress: (item: ClipboardItem) => void;
-  /** 复制到系统剪贴板(双击 / 右滑 / 读屏「复制」),返回是否成功 */
+  /** 复制到系统剪贴板（双击 / 右滑 / 读屏「复制」），返回是否成功 */
   onCopy?: (item: ClipboardItem) => Promise<boolean> | void;
-  /** 长按或左滑「更多」:打开该行的上下文菜单 */
+  /** 长按或左滑「更多」：打开该行的上下文菜单 */
   onLongPress: (item: ClipboardItem, anchor: CardAnchorRect | null) => void;
   /** 左滑「删除」 / 全滑删除 / 读屏「删除」 */
   onDelete: (item: ClipboardItem) => void;
@@ -106,9 +132,10 @@ function cornerRadii(position: HistoryRowPosition): ViewStyle {
 }
 
 /**
- * iOS 历史分组列表的一行。整行可点(尾部空白同样):单击看详情、双击复制、长按上下文菜单。
- * 右滑复制;左滑露出「更多 / 删除」,拖到底直接删除。多选模式下关闭滑动,前导图标换成选择圈。
- * comfortable:36pt 类型图标 + 两行预览 + `设备 · 时间`,图片带缩略图;compact:一行 46pt。
+ * iOS 历史分组列表的一行（原生 UITableView 贴边圆角分组内嵌式）：
+ * 整行可点（尾部空白同样）：单击看详情、双击复制、长按上下文菜单。
+ * 右滑贴边等比拉出「复制」；左滑贴边按比例同步展开「更多 / 删除」，拖过阈值由「删除」弹簧吞并直删。
+ * 多选模式下关闭滑动，前导图标换成选择圈。
  */
 export const HistoryListRow = React.memo(function HistoryListRow({
   item,
@@ -155,6 +182,11 @@ export const HistoryListRow = React.memo(function HistoryListRow({
   const tint = iosKindTints[displayKind];
   const KindIcon = KIND_ICON[displayKind];
 
+  const copyFill = theme.isDark ? iosAccent.dark : iosAccent.light;
+  const copyFg = theme.isDark ? iosOnAccent.dark : iosOnAccent.light;
+  const moreFill = theme.isDark ? MORE_FILL_DARK : MORE_FILL_LIGHT;
+  const deleteFill = theme.isDark ? DELETE_FILL_DARK : DELETE_FILL_LIGHT;
+
   const openContextMenu = useCallback(() => {
     const node = rowRef.current;
     if (!node) {
@@ -179,8 +211,8 @@ export const HistoryListRow = React.memo(function HistoryListRow({
     rowKey
   );
   const handlePress = () => {
-    // 已展开时点按只收起,不打开详情
-    if (swipe.closeIfOpen()) return;
+    // 任意行处于展开态时点按只收起，不打开详情
+    if (swipe.closeAnyOpen()) return;
     tap();
   };
 
@@ -216,39 +248,103 @@ export const HistoryListRow = React.memo(function HistoryListRow({
 
   return (
     <View style={[styles.clip, radii]} onLayout={swipe.onLayout}>
-      <Animated.View style={[styles.leadingAction, swipe.leadingStyle]} accessible={false}>
-        <Copy size={20} color="#FFFFFF" />
-        <Text style={styles.actionLabel}>{t('action.copy', { ns: 'common' })}</Text>
+      {/* 左侧贴边「复制」动作区（严格随右滑位移等比展开，贴合分组外圆角） */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.leadingAction,
+          { backgroundColor: copyFill },
+          swipe.leadingActionStyle,
+        ]}
+        accessible={false}
+      >
+        <Animated.View style={[styles.actionContent, swipe.leadingContentStyle]}>
+          <Copy size={compact ? 18 : 20} color={copyFg} strokeWidth={2.1} />
+          {!compact ? (
+            <Text style={[styles.actionLabel, { color: copyFg }]} numberOfLines={1}>
+              {t('action.copy', { ns: 'common' })}
+            </Text>
+          ) : null}
+        </Animated.View>
       </Animated.View>
-      <Animated.View style={[styles.trailingActions, swipe.trailingStyle]}>
-        <Pressable
-          testID={`history-row-more-${item.profileHash}`}
-          accessibilityRole="button"
-          accessibilityLabel={t('a11y.more')}
-          onPress={() => {
-            swipe.close();
-            openContextMenu();
-          }}
-          style={[styles.trailingButton, { backgroundColor: MORE_FILL }]}
+
+      {/* 右侧贴边「更多 / 删除」双动作区（同步 1:1 等比展开，全滑时删除弹簧吞并更多） */}
+      <Animated.View style={[styles.trailingActions, swipe.trailingActionsStyle]}>
+        <Animated.View
+          style={[
+            styles.actionSlot,
+            { backgroundColor: moreFill },
+            swipe.moreSlotStyle,
+          ]}
         >
-          <Ellipsis size={20} color="#FFFFFF" />
-          <Text style={styles.actionLabel}>{t('a11y.more')}</Text>
-        </Pressable>
-        <Animated.View style={[styles.deleteSlot, swipe.deleteStyle]}>
+          <Pressable
+            testID={`history-row-more-${item.profileHash}`}
+            accessibilityRole="button"
+            accessibilityLabel={t('a11y.more')}
+            onPress={() => {
+              swipe.close();
+              openContextMenu();
+            }}
+            style={styles.actionPress}
+          >
+            <Animated.View style={[styles.actionContent, swipe.moreContentStyle]}>
+              <Ellipsis size={compact ? 18 : 20} color="#FFFFFF" strokeWidth={2.2} />
+              {!compact ? (
+                <Text style={styles.actionLabel} numberOfLines={1}>
+                  {t('a11y.more')}
+                </Text>
+              ) : null}
+            </Animated.View>
+          </Pressable>
+        </Animated.View>
+
+        <Animated.View
+          style={[
+            styles.actionSlot,
+            { backgroundColor: deleteFill },
+            swipe.deleteSlotStyle,
+          ]}
+        >
           <Pressable
             testID={`history-row-delete-${item.profileHash}`}
             accessibilityRole="button"
             accessibilityLabel={t('action.delete', { ns: 'common' })}
             onPress={swipe.deleteNow}
-            style={[styles.trailingButton, styles.fill, { backgroundColor: DELETE_FILL }]}
+            style={styles.actionPress}
           >
-            <Trash2 size={20} color="#FFFFFF" />
-            <Text style={styles.actionLabel}>{t('action.delete', { ns: 'common' })}</Text>
+            <Animated.View style={[styles.actionContent, swipe.deleteContentStyle]}>
+              <Trash2 size={compact ? 18 : 20} color="#FFFFFF" strokeWidth={2.1} />
+              {!compact ? (
+                <Text style={styles.actionLabel} numberOfLines={1}>
+                  {t('action.delete', { ns: 'common' })}
+                </Text>
+              ) : null}
+            </Animated.View>
           </Pressable>
         </Animated.View>
       </Animated.View>
+
+      {/* 静止层缩进分隔线：固定在分组容器上不随行横移，滑动时平滑淡出 */}
+      {showSeparator ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.separator,
+            { left: compact ? 46 : 68, backgroundColor: iosColors?.separator },
+            swipe.separatorStyle,
+          ]}
+        />
+      ) : null}
+
+      {/* 前景行：始终保持不透明卡底，按压态通过内部覆盖层叠加并在滑动启动瞬间清零 */}
       <GestureDetector gesture={swipe.gesture}>
-        <Animated.View style={swipe.rowStyle}>
+        <Animated.View
+          style={[
+            styles.rowSurface,
+            { backgroundColor: iosColors?.secondarySystemGroupedBackground },
+            swipe.rowStyle,
+          ]}
+        >
           <Pressable
             ref={rowRef}
             testID={`history-row-${item.profileHash}`}
@@ -258,7 +354,6 @@ export const HistoryListRow = React.memo(function HistoryListRow({
             accessibilityRole={isSelectMode ? 'checkbox' : 'button'}
             accessibilityLabel={[kindLabel, content.primary, device, time].filter(Boolean).join(', ')}
             accessibilityHint={t(isSelectMode ? 'a11y.toggleSelection' : 'a11y.openItemDetail')}
-            // 双击与滑动对读屏用户不可靠,复制 / 删除以 VoiceOver「操作」转子提供
             accessibilityActions={
               isSelectMode
                 ? undefined
@@ -272,92 +367,91 @@ export const HistoryListRow = React.memo(function HistoryListRow({
               if (event.nativeEvent.actionName === 'delete') onDelete(item);
             }}
             accessibilityState={{ checked: isSelectMode ? isSelected : undefined }}
-            style={({ pressed }) => [
-              compact ? styles.compactRow : styles.row,
-              {
-                backgroundColor: pressed
-                  ? iosColors?.tertiarySystemFill
-                  : iosColors?.secondarySystemGroupedBackground,
-              },
-            ]}
+            style={compact ? styles.compactRow : styles.row}
           >
-            {showSeparator ? (
-              <View
-                style={[
-                  styles.separator,
-                  { left: compact ? 46 : 68, backgroundColor: iosColors?.separator },
-                ]}
-              />
-            ) : null}
-            {leading}
-            {compact ? (
+            {({ pressed }) => (
               <>
-                <Text style={[styles.compactText, { color: colors.textPrimary }]} numberOfLines={1}>
-                  {/* 单行呈现时把换行折叠成空格,多行文本不会只剩第一行 */}
-                  {content.primary.replace(/\s+/g, ' ')}
-                </Text>
-                {justCopied ? (
-                  copiedLabel
-                ) : (
-                  <View style={styles.metaRow}>
-                    {item.pinned ? <Pin size={12} strokeWidth={2.3} color="#FF9500" /> : null}
-                    <Text style={[styles.compactTime, { color: colors.textSecondary }]}>{time}</Text>
-                  </View>
-                )}
-              </>
-            ) : (
-              <>
-                <View style={styles.body}>
-                  <Text
+                {pressed ? (
+                  <Animated.View
+                    pointerEvents="none"
                     style={[
-                      styles.preview,
-                      displayKind === 'text' && content.monospace && styles.mono,
-                      { color: colors.textPrimary },
+                      StyleSheet.absoluteFill,
+                      { backgroundColor: iosColors?.tertiarySystemFill },
+                      swipe.pressedOverlayStyle,
                     ]}
-                    numberOfLines={content.secondary ? 1 : 2}
-                  >
-                    {content.primary}
-                  </Text>
-                  {content.secondary ? (
-                    <Text style={[styles.secondary, { color: colors.textSecondary }]} numberOfLines={1}>
-                      {content.secondary}
-                    </Text>
-                  ) : null}
-                  {justCopied ? (
-                    copiedLabel
-                  ) : (
-                    <View style={styles.metaRow}>
-                      {item.pinned ? <Pin size={12} strokeWidth={2.3} color="#FF9500" /> : null}
-                      <Text style={[styles.meta, { color: colors.textSecondary }]} numberOfLines={1}>
-                        {`${device} · ${time}`}
-                      </Text>
-                    </View>
-                  )}
-                </View>
-                {!isSelectMode && !autoApplyReceived && pendingReceipt ? (
-                  <Pressable
-                    testID="history-card-copy-cta"
-                    accessibilityRole="button"
-                    accessibilityLabel={tHistory('transfer.copyAction')}
-                    onPress={handleApplyPending}
-                    style={[styles.inlineCopyBtn, { backgroundColor: iosAccentColor }]}
-                  >
-                    <Text style={[styles.inlineCopyText, { color: iosOnAccentColor }]}>
-                      {tHistory('transfer.copyAction')}
-                    </Text>
-                  </Pressable>
-                ) : !isSelectMode && isAutoCopiedRow ? (
-                  <View
-                    testID="history-card-auto-copied"
-                    style={[styles.statusPill, { backgroundColor: greenBg }]}
-                  >
-                    <Text style={[styles.statusPillText, { color: greenText }]}>
-                      ✓ {tHistory('transfer.autoCopiedBadge')}
-                    </Text>
-                  </View>
-                ) : displayKind === 'image' ? (
-                  <RowThumbnail item={item} />
+                  />
                 ) : null}
+                {leading}
+                {compact ? (
+                  <>
+                    <Text style={[styles.compactText, { color: colors.textPrimary }]} numberOfLines={1}>
+                      {/* 单行呈现时把换行折叠成空格，多行文本不会只剩第一行 */}
+                      {content.primary.replace(/\s+/g, ' ')}
+                    </Text>
+                    {justCopied ? (
+                      copiedLabel
+                    ) : (
+                      <View style={styles.metaRow}>
+                        {item.pinned ? <Pin size={12} strokeWidth={2.3} color="#FF9500" /> : null}
+                        <Text style={[styles.compactTime, { color: colors.textSecondary }]}>{time}</Text>
+                      </View>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <View style={styles.body}>
+                      <Text
+                        style={[
+                          styles.preview,
+                          displayKind === 'text' && content.monospace && styles.mono,
+                          { color: colors.textPrimary },
+                        ]}
+                        numberOfLines={content.secondary ? 1 : 2}
+                      >
+                        {content.primary}
+                      </Text>
+                      {content.secondary ? (
+                        <Text style={[styles.secondary, { color: colors.textSecondary }]} numberOfLines={1}>
+                          {content.secondary}
+                        </Text>
+                      ) : null}
+                      {justCopied ? (
+                        copiedLabel
+                      ) : (
+                        <View style={styles.metaRow}>
+                          {item.pinned ? <Pin size={12} strokeWidth={2.3} color="#FF9500" /> : null}
+                          <Text style={[styles.meta, { color: colors.textSecondary }]} numberOfLines={1}>
+                            {`${device} · ${time}`}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                    {!isSelectMode && !autoApplyReceived && pendingReceipt ? (
+                      <Pressable
+                        testID="history-card-copy-cta"
+                        accessibilityRole="button"
+                        accessibilityLabel={tHistory('transfer.copyAction')}
+                        onPress={handleApplyPending}
+                        style={[styles.inlineCopyBtn, { backgroundColor: iosAccentColor }]}
+                      >
+                        <Text style={[styles.inlineCopyText, { color: iosOnAccentColor }]}>
+                          {tHistory('transfer.copyAction')}
+                        </Text>
+                      </Pressable>
+                    ) : !isSelectMode && isAutoCopiedRow ? (
+                      <View
+                        testID="history-card-auto-copied"
+                        style={[styles.statusPill, { backgroundColor: greenBg }]}
+                      >
+                        <Text style={[styles.statusPillText, { color: greenText }]}>
+                          ✓ {tHistory('transfer.autoCopiedBadge')}
+                        </Text>
+                      </View>
+                    ) : displayKind === 'image' ? (
+                      <RowThumbnail item={item} />
+                    ) : null}
+                  </>
+                )}
               </>
             )}
           </Pressable>
@@ -368,8 +462,11 @@ export const HistoryListRow = React.memo(function HistoryListRow({
 });
 
 /**
- * 行的横滑:位移 1:1 跟手,两侧动作区随方向显现;越过触发阈值时给一次触感提示。
- * 松手按 resolveRowSwipe 判定:复制后弹回、停在右侧按钮全露、或滑出删除。
+ * 原生 UITableView 贴边圆角分组内嵌式横滑动效：
+ * - 起手扣除激活死区位移，零跳变跟手；
+ * - 前景行始终不透明并在滑动激活瞬间清零按压覆盖层，零透视穿帮；
+ * - 两侧贴边动作区严格随露出宽度同步等比展开，左滑越过全滑阈值后「删除」弹簧吞并「更多」；
+ * - 松手使用继承速度的临界阻尼弹簧，右滑复制在回弹完成后执行以避免主线程冻结瞬移。
  */
 function useRowSwipe({
   rowKey,
@@ -385,35 +482,51 @@ function useRowSwipe({
   const openRow = useContext(OpenRowContext);
   const offset = useSharedValue(0);
   const start = useSharedValue(0);
+  const dragOriginX = useSharedValue(0);
+  const startedOpenTrailing = useSharedValue(false);
+  const isSwiping = useSharedValue(0);
   const width = useSharedValue(0);
-  const armed = useSharedValue(false);
+  const fullSwipe = useSharedValue(0);
+  const copyArmedSV = useSharedValue(0);
+  const copyPop = useSharedValue(0);
 
-  // FlashList 复用单元格切换到新条目时,在绘制前立刻复位滑动位移与触发态
+  // FlashList 复用单元格切换到新条目时，在绘制前立刻复位滑动位移与触发态
   useLayoutEffect(() => {
     cancelAnimation(offset);
+    cancelAnimation(fullSwipe);
+    cancelAnimation(copyPop);
     offset.value = 0;
     start.value = 0;
-    armed.value = false;
-  }, [rowKey, offset, start, armed]);
+    dragOriginX.value = 0;
+    startedOpenTrailing.value = false;
+    isSwiping.value = 0;
+    fullSwipe.value = 0;
+    copyArmedSV.value = 0;
+    copyPop.value = 0;
+  }, [rowKey, offset, start, dragOriginX, startedOpenTrailing, isSwiping, fullSwipe, copyArmedSV, copyPop]);
 
   const haptic = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
   }, []);
 
-  // 其他行开始滑动时收起本行
+  // 其他行开始滑动或外部清空 openRow 时，本行弹簧收起
   useAnimatedReaction(
     () => openRow?.value ?? '',
     (current) => {
-      if (current !== rowKey && offset.value !== 0) offset.value = withTiming(0, SNAP);
+      if (current !== rowKey && offset.value !== 0) {
+        fullSwipe.value = withSpring(0, TAKEOVER_SPRING);
+        offset.value = withSpring(0, SNAP_SPRING);
+      }
     },
     [rowKey]
   );
 
   const deleteNow = useCallback(() => {
-    offset.value = withTiming(-Math.max(width.value, 400), { duration: 200 }, () => {
+    fullSwipe.value = withSpring(1, TAKEOVER_SPRING);
+    offset.value = withTiming(-Math.max(width.value, 420), { duration: 200 }, () => {
       scheduleOnRN(onDelete);
     });
-  }, [offset, width, onDelete]);
+  }, [offset, fullSwipe, width, onDelete]);
 
   const gesture = useMemo(
     () =>
@@ -421,42 +534,116 @@ function useRowSwipe({
         .enabled(enabled)
         .activeOffsetX([-SWIPE_ACTIVATION, SWIPE_ACTIVATION])
         .failOffsetY([-SWIPE_VERTICAL_SLOP, SWIPE_VERTICAL_SLOP])
-        .onStart(() => {
+        .onStart((event) => {
+          cancelAnimation(offset);
+          isSwiping.value = 1;
           start.value = offset.value;
+          dragOriginX.value = event.translationX;
+          startedOpenTrailing.value = offset.value < -1;
           if (openRow) openRow.value = rowKey;
         })
         .onUpdate((event) => {
-          offset.value = start.value + event.translationX;
-          const nowArmed = isSwipeArmed(offset.value, width.value);
-          if (nowArmed && !armed.value) scheduleOnRN(haptic);
-          armed.value = nowArmed;
+          let raw = start.value + (event.translationX - dragOriginX.value);
+          // 已展开右侧按钮时向右拉回关闭：在 0 处锁停，避免滑过头误触发左侧复制
+          if (startedOpenTrailing.value && raw > 0) {
+            raw = 0;
+          }
+          const next = applySwipeResistance(raw, width.value);
+          offset.value = next;
+
+          const nowCopy = isCopyArmed(next);
+          if (nowCopy && copyArmedSV.value === 0) {
+            copyArmedSV.value = 1;
+            copyPop.value = withSpring(1, { damping: 14, stiffness: 380, mass: 0.6 }, () => {
+              copyPop.value = withSpring(0, { damping: 18, stiffness: 320, mass: 0.7 });
+            });
+            scheduleOnRN(haptic);
+          } else if (!nowCopy && copyArmedSV.value === 1) {
+            copyArmedSV.value = 0;
+          }
+
+          const nowFullDelete = isFullDeleteArmed(next, width.value);
+          if (nowFullDelete && fullSwipe.value < 0.5) {
+            fullSwipe.value = withSpring(1, TAKEOVER_SPRING);
+            scheduleOnRN(haptic);
+          } else if (!nowFullDelete && fullSwipe.value >= 0.5) {
+            fullSwipe.value = withSpring(0, TAKEOVER_SPRING);
+          }
         })
-        .onEnd((event) => {
-          armed.value = false;
+        .onEnd((event, success) => {
+          isSwiping.value = 0;
+          copyArmedSV.value = 0;
+          if (!success) {
+            fullSwipe.value = withSpring(0, TAKEOVER_SPRING);
+            const fallback = startedOpenTrailing.value ? -TRAILING_ACTIONS_WIDTH : 0;
+            offset.value = withSpring(fallback, { ...SNAP_SPRING, velocity: event.velocityX });
+            return;
+          }
           const outcome = resolveRowSwipe(offset.value, event.velocityX, width.value);
           if (outcome.kind === 'delete') {
-            offset.value = withTiming(-Math.max(width.value, 400), { duration: 200 }, () => {
+            fullSwipe.value = withSpring(1, TAKEOVER_SPRING);
+            offset.value = withTiming(-Math.max(width.value, 420), { duration: 200 }, () => {
               scheduleOnRN(onDelete);
             });
             return;
           }
-          offset.value = withTiming(outcome.kind === 'openTrailing' ? -TRAILING_ACTIONS_WIDTH : 0, SNAP);
-          if (outcome.kind === 'copy') scheduleOnRN(onCopy);
+          fullSwipe.value = withSpring(0, TAKEOVER_SPRING);
+          if (outcome.kind === 'copy') {
+            if (openRow && openRow.value === rowKey) openRow.value = '';
+            // 等弹性回弹落位再写入剪贴板，避免主线程 Pasteboard IPC 冻结中段帧导致瞬移
+            offset.value = withSpring(
+              0,
+              { ...SNAP_SPRING, velocity: event.velocityX },
+              () => {
+                scheduleOnRN(onCopy);
+              }
+            );
+            return;
+          }
+          const target = outcome.kind === 'openTrailing' ? -TRAILING_ACTIONS_WIDTH : 0;
+          if (target === 0 && openRow && openRow.value === rowKey) openRow.value = '';
+          offset.value = withSpring(target, { ...SNAP_SPRING, velocity: event.velocityX });
         })
         .onFinalize(() => {
-          armed.value = false;
+          isSwiping.value = 0;
+          copyArmedSV.value = 0;
         }),
-    [enabled, offset, start, width, armed, openRow, rowKey, haptic, onCopy, onDelete]
+    [
+      enabled,
+      offset,
+      start,
+      dragOriginX,
+      startedOpenTrailing,
+      isSwiping,
+      width,
+      fullSwipe,
+      copyArmedSV,
+      copyPop,
+      openRow,
+      rowKey,
+      haptic,
+      onCopy,
+      onDelete,
+    ]
   );
 
   const close = useCallback(() => {
-    offset.value = withTiming(0, SNAP);
-  }, [offset]);
-  const closeIfOpen = useCallback(() => {
-    if (offset.value === 0) return false;
-    offset.value = withTiming(0, SNAP);
+    fullSwipe.value = withSpring(0, TAKEOVER_SPRING);
+    offset.value = withSpring(0, SNAP_SPRING);
+    if (openRow && openRow.value === rowKey) openRow.value = '';
+  }, [offset, fullSwipe, openRow, rowKey]);
+
+  const closeAnyOpen = useCallback(() => {
+    const hasGlobalOpen = openRow ? openRow.value !== '' : false;
+    const isSelfOpen = Math.abs(offset.value) > 0.5;
+    if (!hasGlobalOpen && !isSelfOpen) return false;
+    if (openRow) openRow.value = '';
+    if (isSelfOpen) {
+      fullSwipe.value = withSpring(0, TAKEOVER_SPRING);
+      offset.value = withSpring(0, SNAP_SPRING);
+    }
     return true;
-  }, [offset]);
+  }, [offset, fullSwipe, openRow]);
 
   const onLayout = useCallback(
     (event: { nativeEvent: { layout: { width: number } } }) => {
@@ -465,34 +652,115 @@ function useRowSwipe({
     [width]
   );
 
-  const rowStyle = useAnimatedStyle(() => ({ transform: [{ translateX: offset.value }] }));
-  const leadingStyle = useAnimatedStyle(() => ({
-    opacity: offset.value > 0 ? 1 : 0,
-    width: Math.max(LEADING_ACTION_WIDTH, offset.value),
+  // 前景行：纯平移，外圆角由静止分组容器 clip 裁切
+  const rowStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: offset.value }],
   }));
-  const trailingStyle = useAnimatedStyle(() => ({
-    opacity: offset.value < 0 ? 1 : 0,
-    width: Math.max(TRAILING_ACTIONS_WIDTH, -offset.value),
+
+  // UI 线程门控按压态：横滑一旦激活或行有位移，按压灰层在首帧立即清零
+  const pressedOverlayStyle = useAnimatedStyle(() => ({
+    opacity: isSwiping.value === 0 && Math.abs(offset.value) < 0.5 ? 1 : 0,
   }));
-  // 拖过按钮区后「删除」按钮随之拉宽,占满露出的区域(系统全滑删除的样子)
-  const deleteStyle = useAnimatedStyle(() => ({
-    width: Math.max(TRAILING_BUTTON_WIDTH, -offset.value - TRAILING_BUTTON_WIDTH),
+
+  // 静止缩进分隔线：横滑时平滑淡出，不随前景漂移
+  const separatorStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(0, 1 - Math.abs(offset.value) / 14),
   }));
+
+  // ---- 左侧贴边「复制」动作区（严格随 offset 从 0 展开） ----
+  const leadingActionStyle = useAnimatedStyle(() => {
+    const revealed = Math.max(0, offset.value);
+    return {
+      opacity: revealed > 0.5 ? 1 : 0,
+      width: revealed,
+    };
+  });
+
+  const leadingContentStyle = useAnimatedStyle(() => {
+    const revealed = Math.max(0, offset.value);
+    const progress = Math.max(0, Math.min(1, (revealed - 28) / 36));
+    const scale = 0.8 + 0.2 * progress + copyPop.value * 0.1;
+    return {
+      opacity: progress,
+      transform: [{ scale }],
+    };
+  });
+
+  // ---- 右侧贴边「更多 / 删除」双动作区（同步等比展开 + 全滑吞并） ----
+  const trailingActionsStyle = useAnimatedStyle(() => {
+    const revealed = Math.max(0, -offset.value);
+    return {
+      opacity: revealed > 0.5 ? 1 : 0,
+      width: revealed,
+    };
+  });
+
+  const moreSlotStyle = useAnimatedStyle(() => {
+    const revealed = Math.max(0, -offset.value);
+    const takeover = fullSwipe.value;
+    const baseMore =
+      revealed <= TRAILING_ACTIONS_WIDTH
+        ? revealed * 0.5
+        : Math.min(TRAILING_BUTTON_WIDTH, revealed * 0.5);
+    return {
+      width: Math.max(0, baseMore * (1 - takeover)),
+      opacity: 1 - takeover,
+    };
+  });
+
+  const moreContentStyle = useAnimatedStyle(() => {
+    const revealed = Math.max(0, -offset.value);
+    const takeover = fullSwipe.value;
+    const progress = Math.max(0, Math.min(1, (revealed - 52) / 48)) * (1 - takeover);
+    return {
+      opacity: progress,
+      transform: [{ scale: 0.8 + 0.2 * progress }],
+    };
+  });
+
+  const deleteSlotStyle = useAnimatedStyle(() => {
+    const revealed = Math.max(0, -offset.value);
+    const takeover = fullSwipe.value;
+    const baseMore =
+      revealed <= TRAILING_ACTIONS_WIDTH
+        ? revealed * 0.5
+        : Math.min(TRAILING_BUTTON_WIDTH, revealed * 0.5);
+    const baseDelete = Math.max(0, revealed - baseMore);
+    return {
+      width: Math.max(0, baseDelete + baseMore * takeover),
+    };
+  });
+
+  const deleteContentStyle = useAnimatedStyle(() => {
+    const revealed = Math.max(0, -offset.value);
+    const progress = Math.max(0, Math.min(1, (revealed - 52) / 48));
+    const scale = 0.8 + 0.2 * progress + fullSwipe.value * 0.06;
+    return {
+      opacity: progress,
+      transform: [{ scale }],
+    };
+  });
 
   return {
     gesture,
     rowStyle,
-    leadingStyle,
-    trailingStyle,
-    deleteStyle,
+    pressedOverlayStyle,
+    separatorStyle,
+    leadingActionStyle,
+    leadingContentStyle,
+    trailingActionsStyle,
+    moreSlotStyle,
+    moreContentStyle,
+    deleteSlotStyle,
+    deleteContentStyle,
     close,
-    closeIfOpen,
+    closeAnyOpen,
     deleteNow,
     onLayout,
   };
 }
 
-/** 行的主文本与可选第二行:有第二行(链接地址、文件大小、组信息)时主文本收为一行 */
+/** 行的主文本与可选第二行：有第二行（链接地址、文件大小、组信息）时主文本收为一行 */
 function useRowContent(
   item: ClipboardItem,
   kind: DisplayKind,
@@ -519,7 +787,7 @@ function useRowContent(
       };
     case 'text':
     default: {
-      // 超出两行的文本对排版无贡献,截断以免超长剪贴内容拖慢布局
+      // 超出两行的文本对排版无贡献，截断以免超长剪贴内容拖慢布局
       const text = item.text.trim().slice(0, PREVIEW_RENDER_CHARS);
       return { primary: text, monospace: looksLikeCode(text) };
     }
@@ -552,8 +820,13 @@ function RowThumbnail({ item }: { item: ClipboardItem }) {
 }
 
 const styles = StyleSheet.create({
-  clip: { overflow: 'hidden' },
-  fill: { flex: 1 },
+  clip: {
+    overflow: 'hidden',
+    borderCurve: 'continuous',
+  },
+  rowSurface: {
+    overflow: 'hidden',
+  },
   row: {
     minHeight: 74,
     paddingHorizontal: 16,
@@ -569,7 +842,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 14,
   },
-  separator: { position: 'absolute', right: 0, top: 0, height: StyleSheet.hairlineWidth },
+  separator: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    height: StyleSheet.hairlineWidth,
+    zIndex: 2,
+  },
   leading: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   leadingTile: { borderRadius: 9, borderCurve: 'continuous' },
   compactLeading: { alignItems: 'center', justifyContent: 'center' },
@@ -597,10 +876,9 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: COPY_FILL,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
   },
   trailingActions: {
     position: 'absolute',
@@ -608,14 +886,26 @@ const styles = StyleSheet.create({
     bottom: 0,
     right: 0,
     flexDirection: 'row',
+    overflow: 'hidden',
   },
-  trailingButton: {
-    width: TRAILING_BUTTON_WIDTH,
+  actionSlot: {
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionPress: {
+    flex: 1,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionContent: {
+    minWidth: TRAILING_BUTTON_WIDTH - 4,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
+    paddingHorizontal: 4,
   },
-  deleteSlot: { flexDirection: 'row' },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',

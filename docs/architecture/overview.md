@@ -457,7 +457,17 @@ progress indicator across probing/scanning/ready, and in-place refresh feedback.
 Cross-state layout stability and static structural guards for mobile sheets are
 enforced by `app/expo/designspec/laws.toml` (`[state_stability]`),
 `app/expo/designspec/stability.toml`, `app/expo/scripts/designspec/stability.mjs`,
-and `app/expo/scripts/designspec/stability.test.mjs`.
+and `app/expo/scripts/designspec/stability.test.mjs`. On iOS, grouped clipboard
+history list rows (`HistoryListRow.tsx` and `historyRowSwipe.ts`) keep an
+always-opaque card foreground with a UI-thread swipe-gated pressed overlay,
+reveal flush inset-grouped trailing More/Delete and leading Copy actions
+proportionally with spring-driven full-swipe delete takeover and rubber-band
+resistance, snap with velocity-preserving critically-damped springs (deferring
+clipboard copy writes until snap completion), and keep indented row separators
+stationary outside the translated surface; these invariants are enforced by
+`app/expo/designspec/laws.toml` (`[ios_swipe_motion]`),
+`app/expo/scripts/designspec/swipe_motion.mjs`, and
+`app/expo/scripts/designspec/swipe_motion.test.mjs`.
 
 Long-pressing a history card opens a three-zone spatial context overlay shared
 through `useCardContextDock` and `useCardContextTransition` with platform

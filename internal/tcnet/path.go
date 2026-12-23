@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"tailscale.com/ipn/ipnstate"
+	"tailscale.com/tstime/mono"
 	"tailscale.com/types/key"
 )
 
@@ -20,8 +21,8 @@ func (t *Transport) Path(conn net.Conn, outgoing bool) string {
 	return t.PathSnapshot()(conn, false)
 }
 
-// ProbePath classifies an active session's transport path for an explicit
-// user-initiated check. Incoming sessions read a fresh Server.Status snapshot;
+// ProbePath classifies an active session for a bounded path check.
+// Incoming sessions read a fresh Server.Status snapshot;
 // outgoing sessions issue one bounded Client.DiscoPing and reduce the result to
 // a finite category before leaving tcnet so raw endpoints and regions never leak.
 func (t *Transport) ProbePath(ctx context.Context, conn net.Conn, outgoing bool) string {
@@ -96,7 +97,7 @@ func (t *Transport) pathSnapshot(classify func(*ipnstate.PeerStatus, time.Time) 
 	if status == nil {
 		return fallback
 	}
-	now := time.Now()
+	now := peerStatusNow()
 	paths := make(map[netip.Addr]string, len(status.Peer))
 	for node, p := range status.Peer {
 		ip := tunnelIP(node)
@@ -138,12 +139,17 @@ func clientEvidence(conn net.Conn, classify func(*ipnstate.PeerStatus, time.Time
 	if status == nil || len(status.Peer) != 1 {
 		return "unknown"
 	}
-	now := time.Now()
+	now := peerStatusNow()
 	for _, p := range status.Peer {
 		return classify(p, now)
 	}
 	return "unknown"
 }
+
+// Magicsock exports LastWrite as lastSendExt.WallTime(). Its process-wide
+// conversion can drift from the system clock across device sleep. Compare
+// both timestamps on the same scale, including after an Engine restart.
+func peerStatusNow() time.Time { return mono.Now().WallTime() }
 
 func classifyPeerStatus(p *ipnstate.PeerStatus, now time.Time) string {
 	switch evidence := peerEvidence(p, now); evidence {

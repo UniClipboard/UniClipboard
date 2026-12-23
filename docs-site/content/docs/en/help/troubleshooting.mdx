@@ -33,6 +33,8 @@ Start with these three checks in the desktop or mobile app:
 
 ## Slow LAN sync, stuck on DERP relay, or offline with Clash / VPN enabled
 
+If your phone shows **Stored on relay**, check [Hybrid Relay](../core-features/hybrid-relay) first. This status confirms encrypted storage. It does not tell you whether P2P used DERP.
+
 The steps below apply to Tailcat P2P connections. **LAN Direct** already keeps clipboard and file traffic strictly on your local network.
 
 **Simplest fix**: Add **Unic** to the **per-app bypass / split-tunnel exclude list** in Clash, Mihomo, or v2rayNG. Also turn on **Bypass Private Network / Bypass LAN** so `192.168.0.0/16`, `10.0.0.0/8`, and `172.16.0.0/12` stay direct.
@@ -44,7 +46,7 @@ Android only allows the active VPN app itself to bypass the tunnel, so Unic cann
 **Why does a VPN cause slowness or offline status?**
 
 - **Shows offline**: Initial connection handshakes need `*.ipn.dev` and `*.tailscale.com`. If they hit a broken proxy node or get hijacked by Fake-IP, devices cannot connect at all.
-- **Stuck at tens of KB/s**: If direct LAN UDP is blocked by the VPN, traffic falls back to distant DERP relays with high latency and slow file transfers.
+- **Stuck at tens of KB/s**: If direct LAN UDP is blocked by the VPN, P2P traffic may fall back to distant DERP relays with high latency and slow file transfers.
 
 **Advanced setup (Clash / Mihomo rule configs)**:
 
@@ -73,7 +75,7 @@ Android only allows the active VPN app itself to bypass the tunnel, so Unic cann
 
 ## Cannot establish LAN direct connection on macOS 15+ (Local Network privacy)
 
-macOS 15 (Sequoia) and later strictly enforce Local Network privacy for apps and their background services. Without permission, macOS silently drops LAN UDP packets, forcing traffic onto a distant DERP relay even on the same Wi-Fi with no VPN.
+macOS 15 (Sequoia) and later strictly enforce Local Network privacy for apps and their background services. Without permission, macOS silently drops LAN UDP packets, which can route P2P traffic through a distant DERP relay even on the same Wi-Fi with no VPN.
 
 To fix this:
 

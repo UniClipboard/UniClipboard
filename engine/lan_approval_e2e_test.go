@@ -25,7 +25,9 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 	if os.Getenv("UNIC_LAN_E2E") != "1" {
 		t.Skip("needs a LAN interface")
 	}
-	for _, mode := range []string{"silent", "relay-direct", "relay-offline", "relay-stalled", "relay-only", "unified", "offline", "separated", "restart", "restricted", "fresh", "rediscover", "trusted", "crossed", "repair", "unpair", "cancel", "voted-expiry", "stale", "partial", "disjoint", "both"} {
+	for _, mode := range []string{"silent", "relay-direct", "relay-offline", "relay-stalled", "relay-only",
+		"relay-stale-lan", "relay-stale-direct", "relay-stale-timeout", "relay-stale-lost", "relay-stale-derp",
+		"unified", "offline", "separated", "restart", "restricted", "fresh", "rediscover", "trusted", "crossed", "repair", "unpair", "cancel", "voted-expiry", "stale", "partial", "disjoint", "both"} {
 		t.Run(mode, func(t *testing.T) {
 			var a, b node
 			separated := mode == "separated" || mode == "restart"
@@ -59,6 +61,9 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 					start(t, *target)
 				}
 			} else if loss {
+				if strings.HasPrefix(mode, "relay-stale-") {
+					paths.race = &pathRace{mode: mode, lan: make(chan struct{}), peer: make(chan struct{})}
+				}
 				a, b = paths.start(t, withRelay)
 				defer paths.resume()
 			} else if unified {
@@ -145,7 +150,7 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 			var silent atomic.Bool
 			right.Serve(func() landirect.PeerAccess { return access(a) }, func(c *landirect.PeerConn) {
 				if loss {
-					c.Conn = silentLANConn{c.Conn, &silent}
+					c.Conn = silentLANConn{c.Conn, &silent, paths.race}
 				}
 				session, e := b.e.dev.NegotiateLAN(ctx, c, false)
 				results <- e

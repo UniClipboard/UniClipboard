@@ -39,18 +39,23 @@ Everyday behavior details:
 - **File chime**: Unic Desktop plays one subtle chime per received file batch, while text and images stay silent. To turn it off, disable **Settings → Notifications → System Notifications**.
 - **Original file names**: Synced files keep their original names when pasted in Finder or File Explorer. If the receive folder already has a file with the same name, Unic places the new file in a separate subfolder instead of overwriting it.
 - **No Apple Universal Clipboard bounce**: On macOS and iOS, clipboard writes made by Unic stay on the current device and are excluded from Apple Universal Clipboard (regular copies in other apps still work with Handoff).
-- **Echo prevention**: If text you just received triggers another clipboard event, Unic recognizes it and skips re-sending it automatically.
+
+### Copying text or files again
+
+If your system identifies a new copy, you can sync the same item again by copying it. You don't need to wait a few seconds between copies.
+
+- Unic checks text received from paired devices in the last 3 seconds to avoid sending it straight back. It starts sending without waiting for messages from other devices.
+- If two devices copy the same text at nearly the same time, each may send it once. When the incoming text exactly matches what you just copied, Unic leaves your clipboard alone. You can still copy the received text from history.
+- Unic uses the file name, size, and the copy ID supplied by your system to recognize its own clipboard writes without reading the files again. If the system provides no copy ID, Unic may miss a change between files with the same name and size.
 
 ### Copying the same image again
 
-On supported systems, Unic attaches a local marker when writing an image to the clipboard so it does not re-send images you just received.
+On supported systems, Unic marks images it puts on the clipboard. It checks the marker and details such as image format and dimensions to recognize its own writes without reading the pixels again.
 
-When another app rewrites the clipboard, two things can happen:
+- If another app removes the marker or re-encodes the image, Unic may send the image again.
+- If the app keeps the marker and image details and the system cannot identify your deliberate copy, Unic may skip sending it.
 
-- **The image appears twice**: The other app removed the marker, so Unic treats the rewrite as a new copy and sends it again.
-- **Re-copying the same image does not sync**: The other app kept the old marker and the OS did not indicate a user-initiated copy, so Unic may skip it.
-
-To resend that image, select it in history, click **Send to**, and choose the destination device.
+If copying again doesn't trigger sync, select the item in history, click **Send to**, and choose the destination device.
 
 ## Catch up after reconnecting
 

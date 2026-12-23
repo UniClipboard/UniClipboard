@@ -15,7 +15,7 @@ Start with these three checks in the desktop or mobile app:
    - Cross-network automatic sync supports up to **100 MiB** per batch by default (check **Settings → Sync → Cross-network file limit** on Desktop or **Settings → Storage → Cross-network file limit** on Mobile).
    - For larger files, choose **Send to** in history for a paired device on the same LAN, and make sure both sides allow LAN Direct.
    - Folders do not auto-sync by default—send them manually.
-   - If you just received the same text, Unic may skip auto-sending it back; use **Send to** from history instead. See [Clipboard Sync](../core-features/sync).
+4. If your system cannot identify a new copy, Unic may skip sending text you just received. Choose **Send to** in history. See [Clipboard Sync](../core-features/sync).
 
 **CLI checks**:
 
@@ -83,10 +83,8 @@ To fix this:
 
 ## An image appears twice or does not sync when copied again
 
-Another app editing the clipboard may strip or preserve Unic's write marker:
-
-- **Marker removed**: Unic may treat the write as a fresh copy, creating a duplicate and sending it again.
-- **Marker kept**: If you deliberately copy the same image again, Unic may skip auto-sending when it cannot tell you initiated the copy.
+- If another app removes Unic's marker or re-encodes the image, Unic may treat it as a new copy and send it again.
+- If the app keeps the marker and image details and the system cannot identify your deliberate copy, Unic may skip sending it.
 
 To resend an image manually, select it in history, choose **Send to**, and pick the target device. See [Clipboard Sync](../core-features/sync).
 

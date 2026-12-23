@@ -1193,6 +1193,8 @@ channel status card stays in the footer and opens the channel overview.
 
 Device invitation and connection tasks select a running peer-sessions channel (hiding the selector when only one channel is running, and replacing the form with plugin-settings guidance when zero are running). External-channel and unsupported object-store types do not enter device pairing. Opening the pairing sheet snapshots existing pending revisions so inline approval switches only for matching new or updated requests.
 
+When Nearby opens or refreshes, the device list and local label reserve their space. After 120 ms without a label they show the shared Desktop skeletons. Once the local label is ready, an empty list shows a pixel cat searching for a food can. Only the illustration requests repaints, at 10 frames per second. Reduced Motion keeps it still. Results and errors replace the illustration.
+
 The invitation sheet places the QR code beside the six-digit code or full ticket. It reserves the QR and text areas while the request is pending. After 120 ms without a value, it shows the shared Desktop skeletons in those areas. The copy and refresh controls stay in place. Only a current code shows a countdown.
 
 History detail shows a collapsed delivery summary when an entry is selected. The list detail pane and grid drawer preserve the user's expansion choice when background history or preview updates refresh that same entry. Live operations show device and external-channel rows with progress, failure details and eligible retry actions. When the live operation is unavailable, the view uses stored backend outcomes or the overall sync state. See [delivery status and disclosure](overview.md#live-desktop-composition).

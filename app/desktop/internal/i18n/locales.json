@@ -20264,12 +20264,12 @@
     "ru": "Обновить",
     "de": "Erneuern"
   },
-  "不在同一局域网？使用其他连接方式": {
-    "en": "Not on the same network? Other ways to connect",
-    "ja": "別のネットワークですか？その他の接続方法",
-    "pt-BR": "Em redes diferentes? Outras formas de conectar",
-    "ru": "В разных сетях? Другие способы подключения",
-    "de": "Nicht im selben Netzwerk? Weitere Verbindungsarten"
+  "未找到附近设备？使用其他连接方式": {
+    "en": "Can’t find a nearby device? Try another way to connect",
+    "ja": "近くのデバイスが見つからない場合は、別の方法で接続してください",
+    "pt-BR": "Não encontrou dispositivos próximos? Tente outra forma de conexão",
+    "ru": "Не нашли устройство поблизости? Выберите другой способ подключения",
+    "de": "Kein Gerät in der Nähe gefunden? Anders verbinden"
   },
   "手机扫码、6 位码或完整票据": {
     "en": "QR code, 6-digit code, or full ticket",

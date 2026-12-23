@@ -727,7 +727,7 @@
       "completed": "配对握手已完成"
     },
     "addDeviceTitle": "添加设备",
-    "chooseMethodHeading": "选择配对方式",
+    "chooseMethodHeading": "未找到附近设备？使用其他连接方式",
     "connectShort": "连接",
     "nearbyTitle": "附近的设备",
     "nearbySectionHeading": "附近的设备（局域网）",

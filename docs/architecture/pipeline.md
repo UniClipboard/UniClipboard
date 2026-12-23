@@ -211,7 +211,11 @@ defines the size and format bounds.
 - **iOS transfer progress**. The iOS host lists retained Engine operations to
   restore send and receive progress. The transfer Live Activity shows the
   direction and progress. A discard request for an active peer receive goes
-  through the mobile binding to Engine. The Share Extension observes only
+  through the mobile binding to Engine. During sharing, the iOS host stages
+  encoded image and HTML offers as representations. The mobile binding
+  streams their original bytes to Engine for validation. Other attachments
+  such as archives and movies keep their file names and use the file path.
+  The Share Extension observes only
   the operations returned by its own history sends. It uses per-device
   receipts and never writes to the clipboard. See the
   [mobile host lifecycle](overview.md#expo-mobile-client-and-in-process-engine).

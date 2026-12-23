@@ -29,7 +29,6 @@ enum ExtensionEngine {
       return (device.name, kind)
     }
     let keyboard = host == .keyboard
-    let formats = ["text/plain", "text/html", "image/png"]
     var config: [String: Any] = [
       "data_dir": data.resolvingSymlinksInPath().path,
       "cache_dir": cache.resolvingSymlinksInPath().path,
@@ -37,8 +36,8 @@ enum ExtensionEngine {
       "device_info": ["kind": kind, "os": "ios"],
       "extension_mode": true,
       "host_capabilities": [
-        "read_formats": formats,
-        "write_formats": keyboard ? formats : [],
+        "read_formats": IOSClipboardFormats.read,
+        "write_formats": keyboard ? IOSClipboardFormats.write : [],
         "read_files": !keyboard,
         "write_files": false,
         "observe": keyboard ? "available" : "unavailable",

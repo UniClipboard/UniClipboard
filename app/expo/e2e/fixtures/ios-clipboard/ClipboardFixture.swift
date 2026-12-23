@@ -1,5 +1,6 @@
 import UIKit
 import CryptoKit
+import UniformTypeIdentifiers
 
 @main
 final class ClipboardFixtureDelegate: UIResponder, UIApplicationDelegate {}
@@ -110,16 +111,34 @@ final class ClipboardFixtureSceneDelegate: UIResponder, UIWindowSceneDelegate {
 
   @objc private func shareText() {
     guard let text = UserDefaults.standard.string(forKey: "shareText") else { return }
-    var items: [Any] = [text]
+    let controller: UIActivityViewController
     if UserDefaults.standard.bool(forKey: "shareFiles") {
       guard let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
             let files = try? FileManager.default.contentsOfDirectory(
               at: root.appendingPathComponent("ShareSamples"), includingPropertiesForKeys: nil
             ), !files.isEmpty, let link = URL(string: text) else { return }
-      items = files.sorted { $0.lastPathComponent < $1.lastPathComponent }
-      items.append(link)
+      var providers = [NSItemProvider]()
+      for url in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+        guard let type = UTType(filenameExtension: url.pathExtension) else { return }
+        if type.conforms(to: .image) || type == .html {
+          // Offer the original encoding without passing through UIImage or a file URL.
+          let provider = NSItemProvider()
+          provider.suggestedName = url.lastPathComponent
+          provider.registerFileRepresentation(for: type, visibility: .all, openInPlace: false) { completion in
+            completion(url, false, nil)
+            return nil
+          }
+          providers.append(provider)
+        } else {
+          guard let provider = NSItemProvider(contentsOf: url) else { return }
+          providers.append(provider)
+        }
+      }
+      providers.append(NSItemProvider(object: link as NSURL))
+      controller = UIActivityViewController(activityItemsConfiguration: UIActivityItemsConfiguration(itemProviders: providers))
+    } else {
+      controller = UIActivityViewController(activityItems: [text], applicationActivities: nil)
     }
-    let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
     controller.popoverPresentationController?.sourceView = share
     window?.rootViewController?.present(controller, animated: true)
   }

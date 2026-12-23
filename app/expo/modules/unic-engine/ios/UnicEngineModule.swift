@@ -547,8 +547,8 @@ public final class UnicEngineModule: Module {
   private func hostCapabilities(foreground: Bool) -> [String: Any] {
     let observe = clipboardReadAvailable ? "available" : "permission_required"
     return [
-      "read_formats": ["text/plain", "text/html", "image/png"],
-      "write_formats": ["text/plain", "text/html", "image/png"],
+      "read_formats": IOSClipboardFormats.read,
+      "write_formats": IOSClipboardFormats.write,
       "read_files": true,
       "write_files": true,
       "observe": foreground ? observe : "unavailable",

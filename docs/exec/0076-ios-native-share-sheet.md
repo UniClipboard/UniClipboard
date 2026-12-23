@@ -27,10 +27,12 @@ desktop system clipboard untouched.
   confirmation. Confirming **Save and finish** then returned to the source.
   Opening Unic manually presented the in-app picker once. The picker
   stayed closed on the next launch. Neither desktop received that draft.
-- One activity shared a PNG, ZIP, MP4 and HTTPS link. The sheet showed four
-  confirmed items. The selected desktop matched all four original SHA-256
-  digests and both file names for the archive and video. The control's
-  history did not change. The simulator clipboard kept the original sample.
+- One activity shared eleven items. The receiving desktop exported all
+  eleven with matching SHA-256 digests. PNG, JPEG, TIFF, WebP, GIF, HEIC,
+  HEIF and HTML kept their original MIME types. The HTTPS link arrived
+  as plain text. The ZIP and MP4 remained files with their original names.
+  The control's history did not change. The simulator clipboard kept the
+  original sample.
 - For a fresh text item the operator selected both desktops with the second
   offline. The first desktop received it. The other card offered a retry.
   Reconnecting the second desktop did not send the item. After the operator

@@ -801,6 +801,13 @@ profile at a time. The extension uses the same bounded lock acquisition as
 the keyboard. Clipboard observation and application are unavailable. The
 extension does not open the containing app or read clipboard contents.
 
+The app, Shortcuts, keyboard and Share Extension use the same
+[iOS format list](../../app/expo/modules/unic-engine/ios/IOSClipboardFormats.swift)
+for plain text, HTML, PNG, JPEG, TIFF, WebP, GIF, HEIC and HEIF. The
+clipboard and Shortcuts image selectors use the image subset. Native image
+write-back remains PNG-only. The Share Extension advertises no write
+formats. Its input comes from the source app's item providers.
+
 Each presentation privately stages up to 20 text, URL, image, movie or file
 providers. It reserves space across active drafts and published items under
 a short lock, with a 64-item total and a 256 KiB limit per text item.

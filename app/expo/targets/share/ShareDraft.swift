@@ -14,6 +14,7 @@ struct ShareItem: Identifiable {
 // Only the confirmed handoff moves UUIDs to the top level, where IncomingShare
 // can see them. Keep a directory lock until even the last provider callback exits.
 final class ShareDraft {
+  private static let maxTextBytes = 256 * 1024
   private let root: URL
   private let directory: URL
   private let lease: Int32
@@ -78,7 +79,7 @@ final class ShareDraft {
       for dir in entries {
         let reserved = try? String(contentsOf: dir.appendingPathComponent("size"), encoding: .utf8)
         let size = reserved.flatMap(Int.init) ?? (try? dir.appendingPathComponent("payload")
-          .resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 256 * 1024
+          .resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? Self.maxTextBytes
         guard size >= 0 && size <= remaining else { throw CocoaError(.fileWriteOutOfSpace) }
         remaining -= size
       }
@@ -95,19 +96,23 @@ final class ShareDraft {
       try Task.checkCancellation()
       let dir = directory.appendingPathComponent(UUID().uuidString.lowercased(), isDirectory: true)
       let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
+      let isURL = provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)
+      // A generic data offer can accompany a more specific encoded image.
+      let image = types.first { $0.preferredMIMEType.map(IOSClipboardFormats.images.contains) == true }
+      let html = isURL ? nil : types.first { $0.conforms(to: .html) }
       let file = types.first { $0.conforms(to: .data) && !$0.conforms(to: .text) && !$0.conforms(to: .url) }
       let fileURL = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
-      if let type = file ?? (fileURL ? .fileURL : nil) {
-        items.append(try await copy(provider, type: type, to: dir))
+      let representation = image ?? html
+      if let type = representation ?? file ?? (fileURL ? .fileURL : nil) {
+        items.append(try await copy(provider, type: type, fromFileURL: fileURL && representation == nil, to: dir))
       } else {
-        let isURL = provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)
         let type: UTType = isURL ? .url : .plainText
         let item = try await provider.loadItem(forTypeIdentifier: type.identifier)
-        guard let text = (item as? URL)?.absoluteString ?? (item as? String), !text.isEmpty else {
+        guard let text = try Self.text(item, isURL: isURL), !text.isEmpty else {
           throw CocoaError(.fileReadUnsupportedScheme)
         }
         let bytes = text.utf8.count
-        guard bytes <= 256 * 1024 else { throw CocoaError(.fileWriteOutOfSpace) }
+        guard bytes <= Self.maxTextBytes else { throw CocoaError(.fileWriteOutOfSpace) }
         try reserve(bytes, at: dir)
         try write(["kind": "text", "text": text], to: dir)
         items.append(ShareItem(directory: dir, title: String(text.prefix(200)),
@@ -116,11 +121,23 @@ final class ShareDraft {
     }
   }
 
+  // A provider can return an archived NSURL. Let Foundation decode its wire format.
+  private static func text(_ item: NSSecureCoding, isURL: Bool) throws -> String? {
+    if let data = item as? Data {
+      guard data.count <= maxTextBytes else { throw CocoaError(.fileWriteOutOfSpace) }
+      if isURL {
+        return try NSURL.object(withItemProviderData: data, typeIdentifier: UTType.url.identifier).absoluteString
+      }
+      return String(data: data, encoding: .utf8)
+    }
+    return (item as? URL)?.absoluteString ?? (item as? String)
+  }
+
   private func write(_ entry: [String: String], to dir: URL) throws {
     try JSONSerialization.data(withJSONObject: entry).write(to: dir.appendingPathComponent("entry.json"), options: .atomic)
   }
 
-  private func copy(_ provider: NSItemProvider, type: UTType, to dir: URL) async throws -> ShareItem {
+  private func copy(_ provider: NSItemProvider, type: UTType, fromFileURL: Bool, to dir: URL) async throws -> ShareItem {
     let suggestedName = provider.suggestedName
     return try await withCheckedThrowingContinuation { continuation in
       // Provider URLs can expire when this callback returns.
@@ -133,6 +150,7 @@ final class ShareDraft {
           guard values.isRegularFile == true, values.isSymbolicLink != true, let size = values.fileSize else {
             throw CocoaError(.fileReadUnsupportedScheme)
           }
+          if type.conforms(to: .html), size > Self.maxTextBytes { throw CocoaError(.fileWriteOutOfSpace) }
           try reserve(size, at: dir)
           let payload = dir.appendingPathComponent("payload")
           try fs.copyItem(at: url, to: payload)
@@ -145,7 +163,12 @@ final class ShareDraft {
           if URL(fileURLWithPath: name).pathExtension.isEmpty, let ext = content?.preferredFilenameExtension {
             name += "." + ext
           }
-          try write(["kind": "file", "name": name, "mime": content?.preferredMIMEType ?? "application/octet-stream"], to: dir)
+          // Only an explicit representation offer can select the image or HTML
+          // policy. A filename extension alone does not establish the encoding.
+          let offeredMIME = type == .fileURL ? nil : type.preferredMIMEType
+          let mime = offeredMIME ?? "application/octet-stream"
+          let representation = IOSClipboardFormats.read.contains(mime)
+          try write(["kind": representation ? "representation" : "file", "name": name, "mime": mime], to: dir)
           let image = content?.conforms(to: .image) == true
           let video = content?.conforms(to: .movie) == true
           let preview = items.isEmpty && image ? Self.thumbnail(payload) : nil
@@ -155,8 +178,9 @@ final class ShareDraft {
           continuation.resume(throwing: error)
         }
       }
-      if type == .fileURL {
-        provider.loadItem(forTypeIdentifier: type.identifier) { item, error in copyFile(item as? URL, error) }
+      if fromFileURL {
+        // The temporary file from loadFileRepresentation can have a generated name.
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { item, error in copyFile(item as? URL, error) }
       } else {
         provider.loadFileRepresentation(forTypeIdentifier: type.identifier, completionHandler: copyFile)
       }

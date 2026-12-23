@@ -268,7 +268,20 @@ def mixed_share(mobile, signals, row, cli, control_cli, inputs):
     """Drive a real multi-provider activity and compare the receiver's raw parts."""
     samples = Path(mobile.simctl("get_app_container", FIXTURE, "data")) / "Documents" / "ShareSamples"
     samples.mkdir()
-    shutil.copyfile(EXPO_E2E / "fixtures/history-delete.png", samples / "preview.png")
+    fixtures = EXPO_E2E / "fixtures"
+    originals = ROOT / "engine/testdata/original-image-v2"
+    sources = {
+        "preview.png": ("image/png", fixtures / "history-delete.png"),
+        "sample.jpg": ("image/jpeg", fixtures / "android-clipboard/images/source.jpg"),
+        "sample.tiff": ("image/tiff", fixtures / "android-clipboard/images/source.tiff"),
+        "sample.webp": ("image/webp", originals / "animation.webp"),
+        "sample.gif": ("image/gif", originals / "animation.gif"),
+        "sample.heic": ("image/heic", originals / "still.heic"),
+        "sample.heif": ("image/heif", originals / "still.heif"),
+    }
+    for name, (_, source) in sources.items():
+        shutil.copyfile(source, samples / name)
+    (samples / "snippet.html").write_text("<strong>Unic</strong>", encoding="utf-8")
     with ZipFile(samples / "report.zip", "w") as archive:
         archive.writestr("note.txt", inputs["SHARED_TEXT"])
     if shutil.which("ffmpeg"):
@@ -277,8 +290,11 @@ def mixed_share(mobile, signals, row, cli, control_cli, inputs):
     files = list(samples.iterdir())
     link = "https://example.invalid/" + inputs["SHARED_TEXT"]
     expected = [hashlib.sha256(file.read_bytes()).hexdigest() for file in files]
-    named = {file.name: digest for file, digest in zip(files, expected) if file.suffix != ".png"}
+    representations = {name: mime for name, (mime, _) in sources.items()} | {"snippet.html": "text/html"}
+    typed = {digest: representations[file.name] for file, digest in zip(files, expected) if file.name in representations}
+    named = {file.name: digest for file, digest in zip(files, expected) if file.name not in representations}
     expected.append(hashlib.sha256(link.encode()).hexdigest())
+    typed[expected[-1]] = "text/plain"
 
     def entries(command):
         return json.loads(command("history", "list", "--origin", "remote_device", "--json"))
@@ -309,10 +325,15 @@ def mixed_share(mobile, signals, row, cli, control_cli, inputs):
                     raise RuntimeError("Expected a single exported part")
                 digest = hashlib.sha256(output[0].read_bytes()).hexdigest()
                 digests.append(digest)
-                if parts[0]["kind"] == "file":
+                if digest in typed:
+                    if parts[0]["kind"] != "representation" or parts[0]["mime"] != typed[digest]:
+                        raise RuntimeError(f"Lost the original {typed[digest]} representation")
+                elif parts[0]["kind"] == "file":
                     exported[output[0].name] = digest
-        if Counter(digests) != Counter(expected):
-            raise RuntimeError("Mixed share changed the original bytes")
+        missing = Counter(expected) - Counter(digests)
+        if missing:
+            formats = sorted(typed.get(digest, "file") for digest in missing)
+            raise RuntimeError(f"Missing original bytes in mixed share for {', '.join(formats)}")
         if any(exported.get(name) != digest for name, digest in named.items()):
             raise RuntimeError("A file name did not match its original bytes")
 
@@ -321,9 +342,18 @@ def mixed_share(mobile, signals, row, cli, control_cli, inputs):
         mobile.stop()
     run_case(mobile, signals, "E2E-02", row, None, verify,
              **(inputs | {"SHARE_FILES": "1", "SHARED_TEXT": link, "ITEM_COUNT": str(len(expected))}))
-    row.update(verified_sha256=expected, control_deliveries=0, file_names="PASS")
+    row.update(verified_sha256=expected, verified_formats=sorted(typed.values()), control_deliveries=0, file_names="PASS")
     if (samples / "sample.mp4").exists():
         row["movie"] = "PASS"
+
+
+def received_text(command):
+    # The text category also contains HTML-only entries. history show
+    # without a part index requires a plain-text representation.
+    entries = json.loads(command("history", "list", "--type", "text", "--origin", "remote_device", "--json"))
+    for entry in entries:
+        if any(part["mime"] == "text/plain" for part in entry["parts"]):
+            yield entry["id"], command("history", "show", entry["id"])
 
 
 def retry_share(mobile, signals, row, cli, control_cli, restart, inputs):
@@ -331,10 +361,7 @@ def retry_share(mobile, signals, row, cli, control_cli, restart, inputs):
     first = []
 
     def matches(command):
-        entries = json.loads(command("history", "list", "--type", "text", "--origin",
-                                     "remote_device", "--json"))
-        return [entry["id"] for entry in entries
-                if command("history", "show", entry["id"]) == inputs["SHARED_TEXT"]]
+        return [item_id for item_id, text in received_text(command) if text == inputs["SHARED_TEXT"]]
 
     def reconnect():
         first.extend(matches(cli))
@@ -399,8 +426,7 @@ def run(options, receipt):
             return json.loads(cli("status", "--json"))
 
         def history():
-            entries = json.loads(cli("history", "list", "--type", "text", "--origin", "remote_device", "--json"))
-            return [cli("history", "show", entry["id"]) for entry in entries]
+            return [text for _, text in received_text(cli)]
 
         def connected():
             return any(peer.get("connected") for peer in status().get("peers") or [])
@@ -566,10 +592,8 @@ def run(options, receipt):
             def check_delivery(expected, sample=shared):
                 if history().count(sample) != expected:
                     raise RuntimeError("Unexpected selected receiver delivery count")
-                if control_id:
-                    entries = json.loads(control_cli("history", "list", "--type", "text", "--origin", "remote_device", "--json"))
-                    if any(control_cli("history", "show", entry["id"]) == sample for entry in entries):
-                        raise RuntimeError("Share leaked to the unselected device")
+                if control_id and any(text == sample for _, text in received_text(control_cli)):
+                    raise RuntimeError("Share leaked to the unselected device")
 
             inputs = dict(
                 LOCAL_TEXT=local, REMOTE_LABEL=remote_label, REMOTE_TEXT=remote, SHARED_TEXT=shared,

@@ -74,10 +74,12 @@ The Android clipboard fixture runs separately before and after the main test.
   Review the saved history item in Unic without a second send picker.
   For a fresh draft, dismiss the continuation prompt once, then confirm the
   handoff and open Unic manually. Verify the picker, close it and relaunch.
-  Neither desktop should receive the handoff item. Finally, share a PNG, ZIP,
-  optional MP4 and web link together. Export the exact new history entries
-  and compare their SHA-256 digests. Check the archive and movie names
-  against their original bytes and verify the unselected desktop. The
+  Neither desktop should receive the handoff item. Finally, share PNG, JPEG,
+  TIFF, WebP, GIF, HEIC, HEIF, HTML, a web link, a ZIP and an optional MP4
+  together. Export the exact new history entries and compare their SHA-256
+  digests. Require the original image and HTML representations with their
+  MIME types. Require plain text for the link. Check the archive and movie
+  names against their original bytes and verify the unselected desktop. The
   transient receive list can be empty after automatic clipboard application.
   Use `--case E2E-02` to exercise direct transfer without setting up Relay.
   This run also stops the second desktop and selects both recipients for a

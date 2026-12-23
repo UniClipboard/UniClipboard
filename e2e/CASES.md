@@ -167,7 +167,7 @@ stable preview and cancellation on Simulator, [replay](../app/expo/e2e/README.md
 [android-clipboard](../app/expo/e2e/flows/conflict-android-clipboard.mjs),
 [history](../app/expo/e2e/flows/conflict-history.mjs),
 [setup](../app/expo/e2e/flows/conflict-setup.mjs),
-[sheet](../app/expo/e2e/flows/conflict-sheet.mjs) covers iOS cancellation during Relay delivery (E2E-01), first setup, explicit selection and remote receipt without opening Unic, an unselected control, manual handoff, and mixed file and URL delivery (E2E-02). Running E2E-02 alone also exercises two selected recipients and a targeted retry after reconnect.
+[sheet](../app/expo/e2e/flows/conflict-sheet.mjs) covers iOS cancellation during Relay delivery (E2E-01), first setup, explicit selection and remote receipt without opening Unic, an unselected control, manual handoff, and mixed delivery of seven original image formats, HTML, a URL and files (E2E-02). It checks the received part kinds, MIME types and original bytes. Running E2E-02 alone also exercises two selected recipients and a targeted retry after reconnect.
 
 ### [iOS transfer UX](../app/expo/e2e/transfer-ux/README.md), settings, cancellation, progress and retry
 

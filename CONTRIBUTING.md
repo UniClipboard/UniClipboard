@@ -82,6 +82,21 @@ preflight before opening a pull request even if the branch is already on
 GitHub. The release preparation workflow checks the finalized release branch
 before it pushes the branch and opens the pull request.
 
+Save the final PR description in a file outside the checkout. Set `body` to
+its path. For each [reviewed architecture page](docs/architecture/README.md#verification),
+put the same `Docs-Verified` trailer at the end of the description and the
+branch tip commit message. Leave a blank line before the trailers.
+
+```sh
+git fetch origin main
+DOCSCHECK_PR_BODY="$(cat "$body")" go run ./tools/docscheck -pr-tip-base origin/main
+```
+
+Use that exact description when opening the PR. Repeat the check after
+editing the description or updating either branch. If the merge preview
+changes a reviewed path, update the branch and review the page again.
+GitHub checks the actual merge preview on the server.
+
 Keep changes focused. Describe the problem, resulting behavior and checks run.
 State checks that were not run. Update architecture pages or contracts when
 behavior changes, and follow the verification-marker procedure in AGENTS.md.

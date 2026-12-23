@@ -237,3 +237,11 @@ and Wi-Fi to cellular transitions require dedicated E5 evidence.
 [Catalog checker replay](../tools/docscheck/e2e-catalog.sh) exercises discovery,
 missing and repeated entries, broken links and recovery in an isolated checkout.
 See [maintenance instructions](README.md#maintain-the-index).
+
+## Repository checks
+
+Run these E1 replays from the repository root.
+
+| Check | Command | Evidence |
+| --- | --- | --- |
+| PR description, tip trailers and merge preview | [`bash tools/docscheck/e2e-pr-review.sh`](../tools/docscheck/e2e-pr-review.sh) | Compare local and hosted decisions in `.artifacts/docscheck/pr-review.*/` and verify `SHA256SUMS`. |

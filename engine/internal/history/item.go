@@ -15,7 +15,7 @@ func (h *Records) ProjectItem(it store.HistoryItem) api.HistoryItem {
 		ID: api.HistoryID(it.ID), Revision: it.Revision, Kind: api.HistoryKind(it.Kind),
 		Origin:            api.HistoryOrigin{Kind: api.HistoryOriginKind(it.OriginKind), DeviceID: api.DeviceID(it.DeviceID), PluginID: api.PluginID(it.PluginID)},
 		SourceApplication: sourceapp.Decode(it.SourceApplication),
-		CreatedAtMs:       it.CreatedMs, UpdatedAtMs: it.UpdatedMs, LastUsedAtMs: it.LastUsedMs, ExpiresAtMs: it.ExpiresMs,
+		CreatedAtMs:       it.CreatedMs, LastSeenAtMs: it.LastSeenMs, UpdatedAtMs: it.UpdatedMs, LastUsedAtMs: it.LastUsedMs, ExpiresAtMs: it.ExpiresMs,
 		Tags: append([]string{}, it.Tags...), TotalBytes: it.TotalBytes, SyncState: api.HistorySyncState(it.SyncState),
 		Parts:             make([]api.HistoryPartSummary, len(it.Parts)),
 		BackendSyncStates: make([]api.HistoryBackendSyncState, 0, len(it.BackendStates)),

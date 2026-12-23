@@ -33,7 +33,8 @@ func (f *transfer) finish() {
 }
 
 func (f *transfer) send(ctx context.Context, msg wire.LANControl) error {
-	return f.transport.send(ctx, f.link, f.id, msg)
+	_, err := f.transport.send(ctx, f.link, f.id, msg)
+	return err
 }
 
 // Session readers must not wait for a file operation or an answer write.
@@ -169,6 +170,6 @@ func (t *Transport) replyFile(ctx context.Context, p link, id string) bool {
 			return p.local.writeFrame(ctx, resumeReply{T: fileResume, V: fileVersion, ID: id}) == nil
 		}
 	}
-	_ = t.send(ctx, p, id, frame)
+	_, _ = t.send(ctx, p, id, frame)
 	return false
 }

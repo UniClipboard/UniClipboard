@@ -92,25 +92,119 @@ func (s *SendOp) Snapshot() operations.Operation {
 	return out
 }
 
+// The last published send owns each target and backend disposition until
+// its summary is written. A backend-only key identifies the disposition.
+// Releasing the owner never restores an older send's right to update it.
+type historyTarget struct {
+	history api.HistoryID
+	target  key
+}
+
+// A submission can fail at publication without starting an operation.
+// Its immutable result slice stays alive through the history projection.
+type summaryOwner struct {
+	operation api.OperationID
+	failure   *operations.BackendSubmissionResult
+}
+
+func (s *Service) claimLocked(id api.HistoryID, k key, owner summaryOwner) {
+	if s.syncOwners == nil {
+		s.syncOwners = make(map[historyTarget]summaryOwner)
+	}
+	s.syncOwners[historyTarget{id, k}] = owner
+}
+
+func (d *Dispatch) claimTargetLocked(k key) {
+	if d.req.HistoryID != "" && !d.req.ReconnectCatchup {
+		d.svc.claimLocked(d.req.HistoryID, k, summaryOwner{operation: d.op.Op.ID})
+	}
+}
+
+func (d *Dispatch) claimBackendsLocked() {
+	for _, r := range d.op.Send.Results {
+		d.claimTargetLocked(key{Backend: r.BackendID})
+	}
+}
+
+func failedSummary(results []operations.BackendSubmissionResult) bool {
+	return slices.ContainsFunc(results, func(r operations.BackendSubmissionResult) bool { return r.Disposition == api.BackendFailed })
+}
+
+// ClaimFailureLocked orders operation-free failures with normal sends at
+// publication. A later writer can supersede any subset of these backends.
+func (s *Service) ClaimFailureLocked(id api.HistoryID, results []operations.BackendSubmissionResult) {
+	if id == "" || !failedSummary(results) {
+		return
+	}
+	for _, r := range results {
+		s.claimLocked(id, key{Backend: r.BackendID}, summaryOwner{failure: &results[0]})
+	}
+}
+
+func (s *Service) releaseSummary(id api.HistoryID, owner summaryOwner, task *Task, results []operations.BackendSubmissionResult) {
+	s.rt.Lock()
+	defer s.rt.Unlock()
+	release := func(k key) {
+		target := historyTarget{id, k}
+		if s.syncOwners[target] == owner {
+			delete(s.syncOwners, target)
+		}
+	}
+	if task != nil {
+		for k := range task.index {
+			release(k)
+		}
+	}
+	for _, r := range results {
+		release(key{Backend: r.BackendID})
+	}
+}
+
+// A backend can fail before it registers any target. Its disposition has
+// its own lifetime, independent of successful targets on other backends.
+func (s *Service) currentBackendsLocked(id api.HistoryID, owner summaryOwner, results []operations.BackendSubmissionResult) []operations.BackendSubmissionResult {
+	stale := func(r operations.BackendSubmissionResult) bool {
+		return s.syncOwners[historyTarget{id, key{Backend: r.BackendID}}] != owner
+	}
+	if slices.ContainsFunc(results, stale) {
+		// Keep the submission and the operation's own results immutable.
+		return slices.DeleteFunc(slices.Clone(results), stale)
+	}
+	return results
+}
+
 // RecordSync projects either an active operation or its frozen terminal targets.
 // Take the live snapshot inside History's writer. A terminal projection that
 // wins the writer first must never be overwritten by a pending snapshot.
-func (s *Service) RecordSync(id api.HistoryID, active api.OperationID, results []operations.BackendSubmissionResult, targets []operations.TargetStatus) {
-	if active == "" && targets == nil && !slices.ContainsFunc(results, func(r operations.BackendSubmissionResult) bool { return r.Disposition == api.BackendFailed }) {
-		return
+func (s *Service) RecordSync(id api.HistoryID, operation api.OperationID, results []operations.BackendSubmissionResult, targets []operations.TargetStatus) {
+	owner := summaryOwner{operation: operation}
+	if operation == "" {
+		if !failedSummary(results) {
+			return
+		}
+		owner.failure = &results[0]
+		defer s.releaseSummary(id, owner, nil, results)
 	}
 	updated := s.hist.WriteSyncSummary(string(id), func(item store.HistoryItem, nowMs int64) (string, map[string]store.BackendSync, []store.TargetSync) {
-		if active != "" {
-			s.rt.Lock()
-			o := s.LookupSendLocked(active)
+		s.rt.Lock()
+		if operation != "" && targets == nil {
+			o := s.LookupSendLocked(operation)
 			if o == nil || o.Send == nil {
 				s.rt.Unlock()
 				return "", nil, nil
 			}
-			targets = o.Send.Targets()
-			s.rt.Unlock()
+			targets = o.Send.targets
 		}
 		updates := SyncTargetUpdates(targets, nowMs)
+		updates = slices.DeleteFunc(updates, func(t store.TargetSync) bool {
+			k := key{api.PluginID(t.BackendID), api.SyncTargetKind(t.TargetKind), t.TargetID}
+			return s.syncOwners[historyTarget{id, k}] != owner
+		})
+		results = s.currentBackendsLocked(id, owner, results)
+		s.rt.Unlock()
+		if len(results) == 0 && len(updates) == 0 {
+			return "", nil, nil
+		}
 		state, backends := SummaryForHistory(item, results, updates)
 		return string(state), backends, updates
 	})

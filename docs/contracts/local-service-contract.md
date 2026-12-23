@@ -49,7 +49,9 @@ A retry with an identical snapshot returns the first result. A different snapsho
 Client disconnection does not cancel admitted processing. Service shutdown cancels the waiting host operation.
 The CLI prints a generated key to stderr before sending. Scripts that require retry control supply `--request-id`.
 The request cache and Engine operation handles do not survive a service restart.
-A committed history item and its identity remain durable under history policy.
+History metadata includes `last_seen_at_ms`, the most recent persisted occurrence on this device. A clock rollback cannot decrease this value.
+A distinct submission or receipt can return the same history ID with updated source and occurrence time.
+Creation and successful history application retain separate times. See the [history contract](history-contract.md).
 
 `queued` means network dispatch admission. It does not prove remote receipt or system application.
 `no_targets`, `no_backend`, `disabled` and policy dispositions remain successful local commits.

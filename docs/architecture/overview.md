@@ -362,6 +362,8 @@ Desktop and CLI share the Engine-owned [directory content model](../contracts/di
 
 ## Expo mobile client and in-process Engine
 
+Mobile history displays the last persisted occurrence of each record. Content identity and the latest source device come from Engine.
+
 Mobile hosts include the native clipboard generation and available write marker in the local copy identity. Android allows explicit image reads and new image generations through its fingerprint filter. Engine checks the current verified write before admitting a capture.
 
 Android keeps one private digest of the most recent timestamped clipboard

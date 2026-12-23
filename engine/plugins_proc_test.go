@@ -143,10 +143,12 @@ func TestHungProcessPluginDoesNotBlockCommit(t *testing.T) {
 	if err != nil || len(it.Tags) != 0 {
 		t.Fatalf("a failed processor must leave no annotations: %v %v", it.Tags, err)
 	}
-	// the plugin is restarted and works again
+	// Each recovery probe needs fresh content. A repeat keeps the tags
+	// from the first commit even when a later processor succeeds.
 	deadline := time.Now().Add(10 * time.Second)
-	for {
-		r = commitText(t, n.e, "ok"+time.Now().String(), "mail me@example.com")
+	for i := 0; ; i++ {
+		req := fmt.Sprintf("ok%d", i)
+		r = commitText(t, n.e, req, "mail "+req+"@example.com")
 		if it, _ := n.e.GetItem(bg, r.HistoryID); slices.Contains(it.Tags, "email") {
 			break
 		}

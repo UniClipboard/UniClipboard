@@ -453,7 +453,7 @@ func (d *viewState) storageSettings(k desktopkit.Kit, cfg *config.Config, save f
 	liveSettingsGroup(k, "history", d.tr("历史保留"), func() {
 		d.liveSettingsToggle(k, save, "cleanup", d.tr("自动清理历史"), d.tr("定期清理过期历史记录及应用管理的关联文件。"), &cfg.History.AutoCleanup, false, false)
 		dim := !cfg.History.AutoCleanup
-		d.liveSettingsNumber(k, save, "days", d.tr("历史保留时间"), d.tr("按记录创建时间计算。"), &cfg.History.RetentionDays, []int{7, 30, 90, 180, 365, 0}, d.tr("天"), dim, dim)
+		d.liveSettingsNumber(k, save, "days", d.tr("历史保留时间"), d.tr("按最近记录时间计算。"), &cfg.History.RetentionDays, []int{7, 30, 90, 180, 365, 0}, d.tr("天"), dim, dim)
 		d.liveSettingsNumber(k, save, "count", d.tr("最大历史条目数"), d.tr("排除标签命中的记录不计入上限。"), &cfg.History.MaxItems, []int{100, 500, 1000, 5000, 0}, d.tr("条"), dim, dim)
 		d.historyExcludedTagsSettingsRow(k, cfg, dim, save)
 		d.clearHistorySettingsRow(k)

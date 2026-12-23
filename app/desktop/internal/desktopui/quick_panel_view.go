@@ -337,9 +337,9 @@ func (p *quickPanelState) panelFooter(k desktopkit.Kit, a qpPalette) {
 		sortTip := func() string {
 			p.observePanel()
 			if p.sortByCreatedAt() {
-				return p.tr("排序：入库时间（点击切换为最近使用）")
+				return p.tr("排序：最近记录（点击切换为最近使用）")
 			}
-			return p.tr("排序：最近使用（点击切换为入库时间）")
+			return p.tr("排序：最近使用（点击切换为最近记录）")
 		}
 		sortBtn := ui.ButtonBase().Key("sort-toggle").Label(p.tr("排序方式")).Tooltip(sortTip).KeepFocus().
 			Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Padding(3, 5), s.Radius(5), p.panelToggleStyle(a, p.sortByCreatedAt))

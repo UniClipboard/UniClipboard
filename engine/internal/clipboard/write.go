@@ -41,6 +41,7 @@ type Write struct {
 	Host          ApplyDetails
 	Token         api.ApplyToken
 	HistoryID     string
+	restoreOrigin api.DeviceID
 	InvalidatedAt time.Time
 	changed       bool
 	automaticPeer string
@@ -55,6 +56,7 @@ type writes struct {
 		token   api.ApplyToken
 		params  [sha256.Size]byte
 		restore string
+		origin  api.DeviceID
 	}
 	autoApplied map[string]uint64
 }
@@ -122,7 +124,8 @@ type Completion struct {
 func (s *State) Finish(r api.ApplyResult, key string) (Completion, *fault.Error) {
 	w := s.active
 	s.active = nil
-	s.last.token, s.last.params, s.last.restore = w.Token, applyIdentity(r), ""
+	s.last.token, s.last.params = w.Token, applyIdentity(r)
+	s.last.restore, s.last.origin = "", ""
 
 	var conflict *fault.Error
 	if r.Outcome == api.ApplyOutcomeApplied && (w.changed || w.Invalidated() || r.Epoch != s.epoch || (r.Epoch != "" && r.Sequence <= s.sequence)) {
@@ -148,7 +151,8 @@ func (s *State) Finish(r api.ApplyResult, key string) (Completion, *fault.Error)
 		}
 		s.autoApplied[w.automaticPeer] = w.sendSequence
 	}
-	s.last.restore = w.HistoryID
+	// A repeat can update the row's device before the host consumes this token.
+	s.last.restore, s.last.origin = w.HistoryID, w.restoreOrigin
 	return Completion{api.ApplyApplied, "succeeded", ""}, nil
 }
 
@@ -160,11 +164,11 @@ func (s *writes) ForgetPeer(peer string) { delete(s.autoApplied, peer) }
 
 // TakeRestore consumes permission even when sync is disabled or fails.
 // Replaying the last report cannot grant a second dispatch.
-func (s *writes) TakeRestore(token api.ApplyToken) (string, *fault.Error) {
+func (s *writes) TakeRestore(token api.ApplyToken) (string, api.DeviceID, *fault.Error) {
 	if token != s.last.token || s.last.restore == "" {
-		return "", fault.New(api.CodeConflict, "no successful unsent history restore for this token")
+		return "", "", fault.New(api.CodeConflict, "no successful unsent history restore for this token")
 	}
-	history := s.last.restore
-	s.last.restore = ""
-	return history, nil
+	history, origin := s.last.restore, s.last.origin
+	s.last.restore, s.last.origin = "", ""
+	return history, origin, nil
 }

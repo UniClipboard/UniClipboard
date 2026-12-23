@@ -72,7 +72,8 @@ func (s *Service) dispatchLAN(ctx context.Context, d *Dispatch) PreparedDispatch
 		}
 		target := &peerTarget{
 			b: b.PeerBackend, nearby: grant, key: Target{Backend: api.LANInstance, Kind: api.TargetDevice, ID: peer},
-			view: view, files: catalog, fileHistory: d.req.HistoryID,
+			view: view, files: catalog, fileHistory: &d.req.HistoryID,
+			fileRetry: d.req.HistoryID != "" && !d.req.Restored,
 		}
 		target.view.ID = wire.NewID()
 		targets = append(targets, target)
@@ -109,24 +110,57 @@ func (d *peerTarget) sendFiles(ctx context.Context) (Fact, error) {
 }
 
 // Only an explicit send from the same retained row may revisit a missing
-// receipt. Persist before the offer so a sender crash cannot lose its ID.
+// receipt. A fresh send must own the recovery entry before serving data.
 func (d *peerTarget) transferFiles(ctx context.Context) *fault.Error {
 	st := d.b.s.st
-	peer, row := d.key.ID, string(d.fileHistory)
-	remember := row != ""
-	id := d.view.ID
-	var lookup bool
-	if remember {
-		var err *fault.Error
-		id, lookup, err = d.prepareFileSend(ctx, row)
+	peer, row := d.key.ID, string(*d.fileHistory)
+	var pending store.LANFileSend
+	if row != "" && d.fileRetry {
+		var err error
+		pending, err = st.PendingLANFile(ctx, row, peer)
 		if err != nil {
-			return err
+			return history.StoreError(err)
 		}
 	}
-	reason := d.b.s.lanBackend.Transport.SendFiles(ctx, peer, d.nearby, id, d.files, lookup, func(n int64) {
+	id := d.view.ID
+	if pending.Transfer != "" {
+		if pending.Authority != d.nearby.Scope() {
+			return lan.Reason(lan.Rejected)
+		}
+		if pending.Manifest == "" {
+			return lan.Reason(lan.InvalidManifest)
+		}
+		id = pending.Transfer
+	}
+	var beforeData func(context.Context) bool
+	var saveErr error
+	if row != "" && pending.Transfer == "" {
+		manifest, err := d.files.ManifestKey()
+		if err != nil {
+			return lan.Reason(lan.InvalidManifest)
+		}
+		record := store.LANFileSend{Transfer: id, Authority: d.nearby.Scope(), Manifest: manifest}
+		reserved, err := st.ReserveLANFile(ctx, row, peer, record)
+		if err != nil {
+			return history.StoreError(err)
+		}
+		if !reserved && d.fileRetry {
+			return lan.Reason(lan.Busy)
+		}
+		if !reserved {
+			beforeData = func(ctx context.Context) bool {
+				saveErr = st.ReplaceLANFile(ctx, row, peer, record)
+				return saveErr == nil
+			}
+		}
+	}
+	reason := d.b.s.lanBackend.Transport.SendFiles(ctx, peer, d.nearby, id, d.files, pending.Manifest, beforeData, func(n int64) {
 		d.h.Report(d.key, Update{Progress: &api.TransferProgress{BytesSent: n, TotalBytes: d.files.Total, PartCount: d.files.Files}})
 	})
-	if remember && (reason == "" || !lookup && reason != lan.Unconfirmed && reason != lan.Interrupted) {
+	if saveErr != nil {
+		return history.StoreError(saveErr)
+	}
+	if row != "" && (reason == "" || pending.Transfer == "" && reason != lan.Unconfirmed && reason != lan.Interrupted) {
 		if err := st.ForgetLANFile(row, peer, id); err != nil && reason != "" {
 			return history.StoreError(err)
 		}
@@ -135,30 +169,4 @@ func (d *peerTarget) transferFiles(ctx context.Context) *fault.Error {
 		return lan.Reason(reason)
 	}
 	return nil
-}
-
-func (d *peerTarget) prepareFileSend(ctx context.Context, row string) (string, bool, *fault.Error) {
-	st, peer := d.b.s.st, d.key.ID
-	pending, err := st.PendingLANFile(ctx, row, peer)
-	if err != nil {
-		return "", false, history.StoreError(err)
-	}
-	manifest, err := d.files.ManifestKey()
-	if err != nil {
-		return "", false, lan.Reason(lan.InvalidManifest)
-	}
-	if pending.Transfer != "" {
-		if pending.Authority != d.nearby.Scope() {
-			return "", false, lan.Reason(lan.Rejected)
-		}
-		if pending.Manifest != manifest {
-			return "", false, lan.Reason(lan.SourceChanged)
-		}
-		return pending.Transfer, true, nil
-	}
-	record := store.LANFileSend{Transfer: d.view.ID, Authority: d.nearby.Scope(), Manifest: manifest}
-	if err := st.RememberLANFile(ctx, row, peer, record); err != nil {
-		return "", false, history.StoreError(err)
-	}
-	return record.Transfer, false, nil
 }

@@ -33,6 +33,7 @@ struct ShareSheet: View {
   @ObservedObject var model: ShareModel
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var prompt: Prompt?
 
   private var large: Bool { textSize >= .xxLarge }
@@ -44,28 +45,17 @@ struct ShareSheet: View {
     GeometryReader { bounds in
       let small = bounds.size.height < 580
       VStack(spacing: 0) {
-        header.padding(.vertical, small ? 6 : 12)
+        header.padding(.top, 16).padding(.bottom, small ? 6 : 12)
         ScrollView {
-          VStack(spacing: 12) {
+          VStack(spacing: small ? 9 : 12) {
             preview
             if model.phase == .publishFailed {
               Text(label("Couldn’t save these items. Try again."))
               ForEach(model.pending) { Text(verbatim: $0.title).lineLimit(2) }
             } else {
               if picking, let notice { Text(notice).multilineTextAlignment(.center).padding(.vertical, 8) }
-              if !model.devices.isEmpty {
-                HStack {
-                  Text(picking ? label("Choose devices") : label("Recipients")).fontWeight(.semibold)
-                  Spacer()
-                  Text(model.selection.isEmpty ? label("Select one or more") : label("%d selected", model.selection.count))
-                }
-                .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
-                                          count: large || bounds.size.width < 310 ? 1 : 2), spacing: 12) {
-                  ForEach(model.devices) { device in tile(device, small: small) }
-                }
-              } else if model.preparingDevices {
-                ProgressView(label("Finding devices…")).padding()
+              if model.preparingDevices || !model.devices.isEmpty {
+                devices(small: small, columns: large || bounds.size.width < 310 ? 1 : 2)
               }
               if !picking, model.items.count > 1 {
                 ForEach(model.devices.filter { model.selection.contains($0.id) }) { device in
@@ -84,7 +74,7 @@ struct ShareSheet: View {
             }
           }.padding(.bottom, 6)
         }.scrollBounceBehavior(.basedOnSize)
-        if !large { summaryView.frame(minHeight: small ? 36 : 48) }
+        if !large { summaryView.frame(minHeight: small ? 30 : 48) }
         action.padding(.vertical, small ? 5 : 10)
       }
       .padding(.horizontal, small ? 12 : 16)
@@ -166,11 +156,71 @@ struct ShareSheet: View {
         Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
         Text(label("Share unavailable"))
       } else {
-        ProgressView()
+        Image(systemName: "doc").font(.system(size: 23)).foregroundStyle(.secondary)
+          .frame(width: 44, height: 44).background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+          .accessibilityHidden(true)
         Text(label("Preparing…"))
       }
       Spacer(minLength: 0)
-    }.padding(12).background(card, in: RoundedRectangle(cornerRadius: 18))
+    }.padding(10).background(card, in: RoundedRectangle(cornerRadius: 18))
+  }
+
+  private func devices(small: Bool, columns: Int) -> some View {
+    let count = model.selection.count
+    let hint = count == 0 ? label("Select one or more") : label("%d selected", count)
+    return VStack(spacing: small ? 9 : 12) {
+      HStack {
+        Text(picking ? label("Choose devices") : label("Recipients")).fontWeight(.semibold)
+        Spacer()
+        Text(model.preparingDevices ? label("Finding devices…") : hint)
+          .multilineTextAlignment(.trailing)
+      }
+      .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
+      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: columns), spacing: 12) {
+        if model.preparingDevices {
+          ForEach(0..<columns, id: \.self) { _ in
+            placeholder(small: small).accessibilityHidden(true)
+          }
+        } else {
+          ForEach(model.devices) { device in tile(device, small: small) }
+        }
+      }
+      .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: model.preparingDevices)
+    }
+  }
+
+  private var deviceLayout: AnyLayout {
+    large ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 6))
+  }
+
+  private func tileHeight(small: Bool) -> CGFloat {
+    large ? 100 : small ? 116 : 149
+  }
+
+  @ViewBuilder private func placeholder(small: Bool) -> some View {
+    let size: CGFloat = small ? 52 : 68
+    let silhouette = deviceLayout {
+      Circle().frame(width: size, height: size)
+      VStack(alignment: large ? .leading : .center, spacing: 7) {
+        Capsule().frame(width: 96, height: 12)
+        Capsule().frame(width: 58, height: 9)
+      }
+      .frame(minHeight: 38)
+      if large { Spacer() }
+    }
+    .foregroundStyle(Color(uiColor: .secondarySystemFill))
+    .padding(8)
+    .frame(maxWidth: .infinity, minHeight: tileHeight(small: small))
+
+    Group {
+      if reduceMotion { silhouette }
+      else {
+        silhouette.phaseAnimator([0.6, 1.0]) { content, opacity in
+          content.opacity(opacity)
+        } animation: { _ in .easeInOut(duration: 0.85) }
+      }
+    }
+    .background(card, in: RoundedRectangle(cornerRadius: 18))
   }
 
   private func tile(_ device: ShareDevice, small: Bool) -> some View {
@@ -185,11 +235,10 @@ struct ShareSheet: View {
     }
     let status = result?.text ?? (chosen && model.locked ? label("Queued") : route)
     let (tint, badge) = appearance(result, device: device)
-    let size: CGFloat = small ? 56 : 68
+    let size: CGFloat = small ? 52 : 68
     let shape = RoundedRectangle(cornerRadius: 18)
-    let row = large ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 6))
     return Button { model.toggle(device) } label: {
-      row {
+      deviceLayout {
         ZStack {
           Circle().strokeBorder(.secondary.opacity(0.2), lineWidth: 2.5)
           if let result {
@@ -216,8 +265,8 @@ struct ShareSheet: View {
         }
         if large { Spacer(minLength: 16) }
       }
-      .padding(.horizontal, 8).padding(.vertical, 8)
-      .frame(maxWidth: .infinity, minHeight: large ? 100 : small ? 123 : 149)
+      .padding(8)
+      .frame(maxWidth: .infinity, minHeight: tileHeight(small: small))
       .background(card, in: shape)
       .overlay { shape.strokeBorder(tint.opacity(chosen ? 1 : 0), lineWidth: 1.5) }
       .overlay(alignment: .topLeading) {

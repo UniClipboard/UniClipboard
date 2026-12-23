@@ -17,6 +17,15 @@ unselected receiver had none. The extension displayed the remote receipt.
 Done returned to the source. Process samples found the source running
 without the containing app throughout the interaction.
 
+The picker opened at medium height on the portrait iPhone. A swipe up
+expanded the picker. Swiping down returned to the system share menu.
+For a separate loading check, a second SQLite connection held a write
+reservation in the disposable simulator profile. It rolled back without
+writing data 3.45 seconds after staging began. The extension displayed
+the preview, two placeholders and a disabled Send button during the wait.
+The Close and Send button frames stayed identical when the cards appeared.
+The delivery runs used no such delay.
+
 The simulator clipboard retained a separate local sample. Resuming Unic
 kept that version available for manual capture without a paste prompt.
 The selected desktop's latest text stayed unchanged for twelve seconds.

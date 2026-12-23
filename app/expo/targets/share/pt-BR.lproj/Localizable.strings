@@ -4,7 +4,7 @@
 "%d selected" = "%d selecionados";
 "Can’t load devices. Try again." = "Não foi possível carregar os dispositivos. Tente novamente.";
 "Can’t read every item. Check the files and share again." = "Alguns itens não puderam ser lidos. Confira os arquivos e compartilhe novamente.";
-"Can’t send without a saved history item." = "Salve o item no histórico para enviá-lo.";
+"Can’t send without a saved history item." = "Só é possível enviar itens salvos no histórico.";
 "Check the recipient before sending again." = "Verifique o dispositivo de destino antes de reenviar.";
 "Choose devices" = "Escolha os dispositivos";
 "Close" = "Fechar";
@@ -17,7 +17,7 @@
 "Devices changed. Choose again." = "Os dispositivos mudaram. Selecione novamente.";
 "Done" = "Concluído";
 "Finding devices…" = "Procurando dispositivos…";
-"Items already received can’t be recalled." = "Não é possível recuperar itens já recebidos.";
+"Items already received can’t be recalled." = "Não é possível remover os itens já recebidos dos dispositivos de destino.";
 "Keep waiting" = "Continuar aguardando";
 "Not connected" = "Desconectado";
 "Not sent" = "Não enviado";

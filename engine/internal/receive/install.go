@@ -218,11 +218,8 @@ type receiveCleanup struct {
 func (s *Service) installReceive(t *receiveTicket, pc *plugins.ProcessedContent, prepared *history.Prepared, dedup *store.Dedup, rc *Receipt, echo clipboard.Receipt) (receiveCleanup, Outcome, *fault.Error) {
 	s.rt.Commits.RLock()
 	defer s.rt.Commits.RUnlock()
-	s.hist.Visibility.Lock()
+	s.maint.LockPublication(t.workCtx, prepared)
 	defer s.hist.Visibility.Unlock()
-	if prepared != nil {
-		s.maint.LockWriter(prepared)
-	}
 	s.rt.Lock()
 	defer s.rt.Unlock()
 

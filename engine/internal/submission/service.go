@@ -393,7 +393,7 @@ func (s *Service) publishSubmission(ctx context.Context, req SubmitRequest, entr
 	s.rt.Commits.RLock()
 	defer s.rt.Commits.RUnlock()
 	if failure == nil && p.history != nil {
-		defer s.maint.BeginPublication(p.history)()
+		defer s.maint.BeginPublication(ctx, p.history)()
 	}
 	s.rt.Lock()
 	defer s.rt.Unlock()

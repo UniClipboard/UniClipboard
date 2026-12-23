@@ -43,7 +43,7 @@ type Prepared struct {
 	Item      store.HistoryItem
 	Stored    int64
 	Published bool
-	rejected  []int64
+	checked   map[int64][]os.FileInfo // nil value rejects this row for this occurrence
 
 	// Valid only while the publication writer is held.
 	excess    int
@@ -166,7 +166,7 @@ func (h *Records) Prepare(ctx context.Context, in PrepareInput) (result *Prepare
 			if part.Cache != "" {
 				digests[i] = part.SHA256
 				if digests[i] == "" {
-					digests[i] = h.storedDigest(ctx, *p)
+					digests[i], _ = h.storedDigest(ctx, *p)
 				}
 			}
 		case InlinePart(*p) && part.Data != nil:
@@ -192,8 +192,10 @@ func (h *Records) Prepare(ctx context.Context, in PrepareInput) (result *Prepare
 		if err := h.indexOlder(ctx, it); err != nil {
 			return nil, StoreError(err)
 		}
-		if err := h.verifyPayloads(ctx, prepared); err != nil {
-			return nil, StoreError(err)
+		if slices.ContainsFunc(it.Parts, onDisk) {
+			if err := h.verifyPayloads(ctx, prepared, it.CreatedMs); err != nil {
+				return nil, StoreError(err)
+			}
 		}
 	}
 	h.Index(it, h.content.Limit())
@@ -203,12 +205,31 @@ func (h *Records) Prepare(ctx context.Context, in PrepareInput) (result *Prepare
 	return prepared, nil
 }
 
-// LockWriter serializes history mutations and settings updates. Count eligible
-// rows before taking the runtime lock. Admission and live holds are checked
-// later, so a revoked receive never publishes or exposes a storage error.
-func (m *Maintainer) LockWriter(p *Prepared) {
-	m.hist.Writer.Lock()
-	p.lookupErr = m.RetentionLocked().resolve(p, Now().UnixMilli())
+// LockPublication returns with visibility and, for persistent content, the
+// writer held. A concurrent commit may have added a disk match after staging.
+// Release both locks before hashing that new candidate and then select again.
+func (m *Maintainer) LockPublication(ctx context.Context, p *Prepared) {
+	for {
+		m.hist.Visibility.Lock()
+		if p == nil {
+			return
+		}
+		m.hist.Writer.Lock()
+		if p.lookupErr != nil {
+			return
+		}
+		now := Now().UnixMilli()
+		p.lookupErr = m.RetentionLocked().resolve(p, now)
+		if p.match == nil || !slices.ContainsFunc(p.match.Parts, onDisk) {
+			return
+		}
+		if _, ok := p.checked[p.match.Seq]; ok {
+			return
+		}
+		m.hist.Writer.Unlock()
+		m.hist.Visibility.Unlock()
+		p.lookupErr = m.hist.verifyPayloads(ctx, p, now)
+	}
 }
 
 // Resolve the target without replacing staged metadata. The match may
@@ -233,9 +254,8 @@ func (r Retention) resolve(p *Prepared, now int64) error {
 	return nil
 }
 
-func (m *Maintainer) BeginPublication(p *Prepared) func() {
-	m.hist.Visibility.Lock()
-	m.LockWriter(p)
+func (m *Maintainer) BeginPublication(ctx context.Context, p *Prepared) func() {
+	m.LockPublication(ctx, p)
 	return func() {
 		m.hist.Writer.Unlock()
 		m.hist.Visibility.Unlock()

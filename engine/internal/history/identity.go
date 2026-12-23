@@ -67,7 +67,7 @@ func (h *Records) indexOlder(ctx context.Context, incoming *store.HistoryItem) e
 			return err
 		}
 		before = old.Seq
-		key := h.storedKey(ctx, &old)
+		key := h.storedKey(ctx, &old, nil)
 		if key == nil {
 			// A missing or unreadable payload may become available later.
 			continue
@@ -78,7 +78,7 @@ func (h *Records) indexOlder(ctx context.Context, incoming *store.HistoryItem) e
 	}
 }
 
-func (h *Records) storedKey(ctx context.Context, it *store.HistoryItem) []byte {
+func (h *Records) storedKey(ctx context.Context, it *store.HistoryItem, files []os.FileInfo) []byte {
 	digests := make([]string, len(it.Parts))
 	for i, part := range it.Parts {
 		if part.Ref != "" && !strings.HasPrefix(part.Ref, "cache:") {
@@ -86,63 +86,83 @@ func (h *Records) storedKey(ctx context.Context, it *store.HistoryItem) []byte {
 			// empty key keeps them out of subsequent upgrade scans.
 			return []byte{}
 		}
-		digests[i] = h.storedDigest(ctx, part)
+		digest, info := h.storedDigest(ctx, part)
+		digests[i] = digest
+		if files != nil {
+			files[i] = info
+		}
 	}
 	return snapshotKey(it, digests)
 }
 
-func (h *Records) storedDigest(ctx context.Context, p store.HistoryPart) string {
-	var f *os.File
-	var err error
-	switch {
-	case strings.HasPrefix(p.Ref, "cache:") && h.content.Cache != nil:
-		f, err = h.content.Cache.OpenSnapshot(strings.TrimPrefix(p.Ref, "cache:"))
-	case p.Ref != "":
-		return ""
-	case p.Blob != "":
-		f, err = os.OpenInRoot(h.Dir, filepath.Join(p.Blob, BlobName(p)))
-	case p.Kind == "rep" && int64(len(p.Inline)) == p.Size:
-		return inlineDigest(p.Inline)
-	default:
-		return ""
+func (h *Records) openPayload(p store.HistoryPart) (*os.File, error) {
+	if id, ok := strings.CutPrefix(p.Ref, "cache:"); ok && h.content.Cache != nil {
+		return h.content.Cache.OpenSnapshot(id)
 	}
+	if p.Ref == "" && p.Blob != "" {
+		return os.OpenInRoot(h.Dir, filepath.Join(p.Blob, BlobName(p)))
+	}
+	return nil, os.ErrNotExist
+}
+
+func (h *Records) storedDigest(ctx context.Context, p store.HistoryPart) (string, os.FileInfo) {
+	if p.Blob == "" && p.Ref == "" && p.Kind == "rep" && int64(len(p.Inline)) == p.Size {
+		return inlineDigest(p.Inline), nil
+	}
+	f, err := h.openPayload(p)
 	if err != nil {
-		return ""
+		return "", nil
 	}
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() != p.Size {
-		return ""
+		return "", nil
 	}
 	hash := sha256.New()
 	if n, err := io.Copy(hash, content.ContextReader{Context: ctx, Reader: f}); err != nil || n != p.Size {
-		return ""
+		return "", nil
 	}
-	return hex.EncodeToString(hash.Sum(nil))
+	if current, err := f.Stat(); err != nil || !samePayload(info, current) {
+		return "", nil
+	}
+	return hex.EncodeToString(hash.Sum(nil)), info
+}
+
+func samePayload(verified, current os.FileInfo) bool {
+	return os.SameFile(verified, current) && current.Size() == verified.Size() && current.ModTime().Equal(verified.ModTime())
+}
+
+func onDisk(part store.HistoryPart) bool { return part.Blob != "" || part.Ref != "" }
+
+func (p *Prepared) recordCheck(seq int64, files []os.FileInfo) {
+	if p.checked == nil {
+		p.checked = make(map[int64][]os.FileInfo)
+	}
+	p.checked[seq] = files
 }
 
 // A host can edit a cache file without changing its size. Verify existing
 // disk payloads outside the writer lock. Reject mismatches for this commit
 // only, since the user may restore a temporarily unavailable file.
-func (h *Records) verifyPayloads(ctx context.Context, p *Prepared) error {
-	if !slices.ContainsFunc(p.Item.Parts, func(part store.HistoryPart) bool {
-		return part.Blob != "" || part.Ref != ""
-	}) {
-		return nil
-	}
+func (h *Records) verifyPayloads(ctx context.Context, p *Prepared, now int64) error {
 	beforeTime, beforeSeq := int64(math.MaxInt64), int64(math.MaxInt64)
 	for {
-		old, err := h.db.MatchHistory(p.Item.ContentKey, p.Item.CreatedMs, beforeTime, beforeSeq, true)
+		old, err := h.db.MatchHistory(p.Item.ContentKey, now, beforeTime, beforeSeq, true)
 		if err != nil || old.Seq == 0 {
 			return err
 		}
-		if !bytes.Equal(h.storedKey(ctx, &old), p.Item.ContentKey) {
-			p.rejected = append(p.rejected, old.Seq)
+		beforeTime, beforeSeq = old.LastSeenMs, old.Seq
+		if _, checked := p.checked[old.Seq]; checked {
+			continue
 		}
+		files := make([]os.FileInfo, len(old.Parts))
+		if !bytes.Equal(h.storedKey(ctx, &old, files), p.Item.ContentKey) {
+			files = nil
+		}
+		p.recordCheck(old.Seq, files)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		beforeTime, beforeSeq = old.LastSeenMs, old.Seq
 	}
 }
 
@@ -155,25 +175,42 @@ func (h *Records) match(p *Prepared, now int64) (store.HistoryItem, error) {
 	beforeTime, beforeSeq := int64(math.MaxInt64), int64(math.MaxInt64)
 	for {
 		row, err := h.db.MatchHistory(p.Item.ContentKey, now, beforeTime, beforeSeq, needInline)
-		if err != nil || row.Seq == 0 || !slices.Contains(p.rejected, row.Seq) && h.available(row.Parts) {
+		files, checked := p.checked[row.Seq]
+		if err != nil || row.Seq == 0 || !checked || files != nil {
 			return row, err
 		}
 		beforeTime, beforeSeq = row.LastSeenMs, row.Seq
 	}
 }
 
-// Missing storage cannot supply a new receipt or a subsequent restore.
-func (h *Records) available(parts []store.HistoryPart) bool {
-	for _, part := range parts {
-		if part.Blob != "" {
-			info, err := os.Lstat(filepath.Join(h.Dir, part.Blob, BlobName(part)))
-			if err != nil || !info.Mode().IsRegular() || info.Size() != part.Size {
-				return false
-			}
+// Recheck the exact files that supplied the digest after eviction planning.
+// Opening through the cache also revalidates the root and the ledger.
+func (h *Records) unchanged(row *store.HistoryItem, files []os.FileInfo) bool {
+	for i, part := range row.Parts {
+		if !onDisk(part) {
+			continue
 		}
-		if id, ok := strings.CutPrefix(part.Ref, "cache:"); ok && (h.content.Cache == nil || !h.content.Cache.Available(id)) {
+		if i >= len(files) || files[i] == nil {
+			return false
+		}
+		current, err := h.payloadInfo(part)
+		if err != nil || !samePayload(files[i], current) {
 			return false
 		}
 	}
 	return true
+}
+
+// A blob must remain a regular file. The managed cache additionally checks
+// the current root identity and the persistent ledger before opening it.
+func (h *Records) payloadInfo(part store.HistoryPart) (os.FileInfo, error) {
+	if part.Ref == "" {
+		return os.Lstat(filepath.Join(h.Dir, part.Blob, BlobName(part)))
+	}
+	f, err := h.openPayload(part)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return f.Stat()
 }

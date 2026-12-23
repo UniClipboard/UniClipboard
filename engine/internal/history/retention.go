@@ -32,7 +32,7 @@ type Eviction struct {
 }
 
 // Only the source metadata changes the storage charge on a repeat. If the
-// target expires during planning, recompute eligibility and both budgets.
+// target expires or changes during planning, reconsider both budgets.
 func (r Retention) planCommit(p *Prepared, c *content.Object) ([]Eviction, error) {
 	for {
 		stored := p.Stored
@@ -46,11 +46,12 @@ func (r Retention) planCommit(p *Prepared, c *content.Object) ([]Eviction, error
 			return plan, err
 		}
 		now := Now().UnixMilli()
-		if p.match.ExpiresMs == 0 || p.match.ExpiresMs > now {
+		if (p.match.ExpiresMs == 0 || p.match.ExpiresMs > now) && r.Records.unchanged(p.match, p.checked[p.match.Seq]) {
 			p.Item.ID, p.Item.Seq, p.Item.Tags = p.match.ID, p.match.Seq, p.match.Tags
 			p.Item.LastSeenMs = now
 			return plan, err
 		}
+		p.recordCheck(p.match.Seq, nil)
 		if err := r.resolve(p, now); err != nil {
 			return nil, err
 		}

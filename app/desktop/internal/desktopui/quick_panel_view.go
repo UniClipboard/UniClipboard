@@ -16,6 +16,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
+	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 type qpPalette struct {
@@ -1559,7 +1560,9 @@ func (p *quickPanelState) bindPanelRow(b ui.Element, item *ui.Store[qpIndexedEnt
 		if mods&ui.Shift != 0 {
 			p.restore(true, true, false)
 		} else if doubleClick {
-			p.restore(false, false, false)
+			action := p.live.d.live.config.Config.Desktop.QuickPanelDoubleClickOrDefault()
+			reopen := action == config.QuickPanelDoubleClickPasteReopen
+			p.restore(action == config.QuickPanelDoubleClickPaste || reopen, false, reopen)
 		}
 	})
 }

@@ -286,6 +286,9 @@ func scenarioQuickPanelProcess(t *testing.T) {
 		if e != nil || got.Hash() != snapshot.Hash() || !controller.Sent {
 			t.Fatalf("%s restore mismatch: %s", key, controller.Message)
 		}
+		if key == "file" && (len(got.Files) != 1 || got.Files[0].Path != file || got.CopyID == "" || got.CopyID != tracked.ClipboardGeneration()) {
+			t.Fatal("file restore lost its path or clipboard generation")
+		}
 	}
 	checks = append(checks, "image and file history restore through the same real IPC adapter before paste")
 
@@ -502,6 +505,10 @@ func scenarioQuickPanelProcess(t *testing.T) {
 		t.Fatalf("default shortcut: got %q, want %q", st.Config.Desktop.QuickPanelShortcut, defaultKey)
 	}
 	checks = append(checks, "platform default shortcut matches macOS Command+Ctrl+V or Windows/Linux Ctrl+Alt+V")
+	if st.Config.Desktop.QuickPanelDoubleClickOrDefault() != "copy" {
+		t.Fatal("an unset double-click action must only copy")
+	}
+	st.Config.Desktop.QuickPanelDoubleClick = "paste_reopen"
 	st.Config.Desktop.QuickPanelShortcut = "Win+V"
 	raw, e := toml.Marshal(st.Config)
 	if e != nil {
@@ -523,6 +530,22 @@ func scenarioQuickPanelProcess(t *testing.T) {
 		t.Fatalf("Windows shortcut preset on %s: got %q, want %q", runtime.GOOS, got, platformPreset)
 	}
 	checks = append(checks, "Win+V survives service config persistence and uses the local default outside Windows")
+	if st.Config.Desktop.QuickPanelDoubleClick != "paste_reopen" {
+		t.Fatal("double-click action did not survive the service configuration round trip")
+	}
+	invalid := st.Config
+	invalid.Desktop.QuickPanelDoubleClick = "invalid"
+	raw, e = toml.Marshal(invalid)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = client.SaveConfig(ctx, st.Revision, raw); e == nil {
+		t.Fatal("service accepted an unknown double-click action")
+	}
+	if current, err := client.Config(ctx); err != nil || current.Revision != st.Revision || current.Config.Desktop.QuickPanelDoubleClick != "paste_reopen" {
+		t.Fatal("invalid double-click action changed the saved preference or revision")
+	}
+	checks = append(checks, "double-click defaults to copy, persists the saved action and rejects invalid values without changing the revision")
 	oldRevision := st.Revision
 	st.Config.Desktop.QuickPanelShortcut = "Ctrl+unsupported"
 	raw, e = toml.Marshal(st.Config)
@@ -791,6 +814,17 @@ func (b *fixtureBoard) Read() (clip.Snapshot, error) {
 	b.baseline.Do(func() { time.Sleep(200 * time.Millisecond) })
 	return b.base.Read()
 }
+
+// The directory board assigns a generation when it writes the file list.
+// Expose it to the same ownership check used by native clipboards.
+func (b *fixtureBoard) ClipboardGeneration() string {
+	s, err := b.base.Read()
+	if err != nil {
+		return ""
+	}
+	return s.CopyID
+}
+
 func (b *fixtureBoard) Write(s clip.Snapshot) error {
 	b.mu.Lock()
 	block := b.next

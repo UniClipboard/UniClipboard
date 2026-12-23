@@ -1,0 +1,290 @@
+{
+  "generatedAt": "2026-12-23T10:33:10Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "历史记录排序与保留期文案改为基于“最近记录时间”，并相应更新历史列表和快捷面板的日期逻辑与排序提示。",
+  "changedFiles": [
+    "app/desktop/cmd/unic-desktop/history_gui.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/history.go",
+    "app/desktop/internal/desktopui/history_sort_test.go",
+    "app/desktop/internal/desktopui/live.go",
+    "app/desktop/internal/desktopui/live_search.go",
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/desktopui/quick_panel_model.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history",
+      "reason": "历史列表的排序选项从“入库时间”改为“最近记录”，日期展示和排序基准改用最近记录时间。"
+    },
+    {
+      "surface": "quick-panel",
+      "reason": "快捷面板的排序切换提示改为“最近记录”，与新的排序语义保持一致。"
+    },
+    {
+      "surface": "settings",
+      "reason": "存储设置中的历史保留期说明改为按最近记录时间计算。"
+    }
+  ],
+  "reviewHints": [
+    "在历史页切换“最近使用”和“最近记录”，核对排序结果、日期分组及选项说明是否一致。",
+    "检查快捷面板排序提示和设置页历史保留期说明的翻译与新语义是否准确。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-sort",
+      "title": "历史记录排序与日期展示",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 6.042514439,
+      "mp4": "history-sort.mp4",
+      "gif": "history-sort.gif",
+      "screenshots": [
+        {
+          "file": "history-sort-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前历史工作区的列表与日期分组状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-sort-02-step-5.png",
+          "name": "step-5",
+          "caption": "截图记录排序菜单，供下一轮继续选择排序并检查列表变化。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-sort-03-step-8.png",
+          "name": "step-8",
+          "caption": "截取排序菜单与历史列表当前状态，核对最近记录时间语义。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察历史列表当前的时间分组、条目顺序和排序入口。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前历史工作区的列表与日期分组状态。",
+          "target": "history-sort-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "将鼠标移到排序方式入口，准备查看排序选项。",
+          "target": "排序方式",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开排序菜单，检查最近使用与最近记录的文案。",
+          "target": "排序方式",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录排序菜单，供下一轮继续选择排序并检查列表变化。",
+          "target": "history-sort-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "重新打开排序菜单，查看可用排序选项及其文案。",
+          "target": "排序方式",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查排序菜单是否显示，以及历史列表和日期分组的变化。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取排序菜单与历史列表当前状态，核对最近记录时间语义。",
+          "target": "history-sort-03-step-8.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-sort",
+      "title": "快捷面板排序提示",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 720,
+      "height": 520,
+      "pixelScale": 2,
+      "durationSec": 4.444511353999999,
+      "mp4": "quick-panel-sort.mp4",
+      "gif": "quick-panel-sort.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-sort-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录切换排序前的快捷面板状态。",
+          "width": 1640,
+          "height": 822
+        },
+        {
+          "file": "quick-panel-sort-02-step-5.png",
+          "name": "step-5",
+          "caption": "记录排序选项弹出后的界面，供下一轮继续切换确认。",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-sort-03-step-7.png",
+          "name": "step-7",
+          "caption": "记录当前排序提示文案。",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-sort-04-step-9.png",
+          "name": "step-9",
+          "caption": "确认切换后的最近记录与最近使用提示。",
+          "width": 760,
+          "height": 732
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看快捷面板当前历史列表与底部排序区域。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录切换排序前的快捷面板状态。",
+          "target": "quick-panel-sort-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "定位底部排序方式控件。",
+          "target": "排序方式",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开排序选项，检查最近记录与最近使用的说明。",
+          "target": "排序方式",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录排序选项弹出后的界面，供下一轮继续切换确认。",
+          "target": "quick-panel-sort-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查快捷面板当前排序状态及底部提示。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前排序提示文案。",
+          "target": "quick-panel-sort-03-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再次切换排序方式，核对排序说明是否更新。",
+          "target": "排序方式",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "确认切换后的最近记录与最近使用提示。",
+          "target": "quick-panel-sort-04-step-9.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-retention",
+      "title": "历史保留期说明",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.027991083,
+      "mp4": "settings-retention.mp4",
+      "gif": "settings-retention.gif",
+      "screenshots": [
+        {
+          "file": "settings-retention-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前设置页面状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-retention-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看存储设置页面，准备核对历史保留时间说明。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-retention-03-step-6.png",
+          "name": "step-6",
+          "caption": "截图记录历史保留时间说明，确认文案为“按最近记录时间计算。”",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看当前设置页面与侧栏，定位存储设置入口。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前设置页面状态。",
+          "target": "settings-retention-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开“存储与备份”设置。",
+          "target": "存储与备份",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看存储设置页面，准备核对历史保留时间说明。",
+          "target": "settings-retention-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查存储与备份页面中的历史保留设置。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录历史保留时间说明，确认文案为“按最近记录时间计算。”",
+          "target": "settings-retention-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

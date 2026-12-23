@@ -5,12 +5,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
-	"io"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -21,20 +17,15 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/richtext"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/engine/api/directory"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
-	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
-	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/sourceapp"
 )
 
@@ -63,7 +54,7 @@ func newLiveState(parent context.Context, client *api.Client, panel bool) *liveS
 	l := &liveState{
 		ctx: ctx, cancel: cancel, client: client,
 		jobs: make(chan func(context.Context) func(), 16), results: make(chan func(), 32),
-		items: map[string]api.HistoryItem{}, details: map[string]entry{},
+		items:   map[string]api.HistoryItem{},
 		pending: map[string]api.PendingPeer{}, opsByHistory: map[string]engine.Operation{},
 		pluginInstalls: map[string]*pluginInstallTask{},
 	}
@@ -247,9 +238,6 @@ type liveState struct {
 	appliedSerial, contentSerial uint64
 	resultEpoch                  uint64
 
-	detailEpoch      uint64
-	detailWindow     []string
-	detailReads      map[string]*detailRead
 	trackPreviewHeap bool
 	previewHeapDue   time.Time
 	lastHistoryPaint time.Time
@@ -261,9 +249,8 @@ type liveState struct {
 
 	catalogue map[string][]engineapi.HistorySearchCandidate
 
-	ctx          context.Context
-	cancel       context.CancelFunc
-	actionCancel context.CancelFunc
+	ctx    context.Context
+	cancel context.CancelFunc
 
 	client  *api.Client
 	jobs    chan func(context.Context) func()
@@ -283,7 +270,8 @@ type liveState struct {
 
 	retained                       *entry
 	items                          map[string]api.HistoryItem
-	details                        map[string]entry
+	details                        history.Details
+	media                          map[string]detailMedia
 	config                         config.State
 	actions                        []api.Action
 	syncBackends                   []api.SyncBackendInfo
@@ -466,7 +454,7 @@ func projectHistoryRow(it desktopmodel.HistoryRow) entry {
 		kind = desktopkit.KindFile
 		title = "文件"
 	}
-	v := entry{generatedTitle: true, id: it.ID, title: title, source: it.Source, date: formatDate(it.CreatedAt), size: humanBytes(it.TotalBytes), kind: kind, tags: withFavoriteTag(it.Tags, false), pinned: slices.Contains(it.Tags, plugin.TagFavorite), createdAt: it.CreatedAt, lastUsedAt: it.LastUsedAt, sourceBackendID: it.SourceBackendID, preview: it.Preview.Text, highlights: it.Preview.Highlights}
+	v := entry{generatedTitle: true, id: it.ID, title: title, source: it.Source, date: formatDate(it.CreatedAt), size: humanBytes(it.TotalBytes), kind: kind, tags: history.VisibleTags(it.Tags), pinned: history.IsFavorite(it.Tags), createdAt: it.CreatedAt, lastUsedAt: it.LastUsedAt, sourceBackendID: it.SourceBackendID, preview: it.Preview.Text, highlights: it.Preview.Highlights}
 	if v.preview != "" {
 		v.title = shortText(v.preview, 90)
 	}
@@ -532,23 +520,18 @@ func formatRelativeAt(t, now time.Time) string {
 	return t.Format("2006-01-02 15:04")
 }
 
-var (
-	errHistoryCopy            = errors.New("history copy failed")
-	errHistoryCopyUnsupported = errors.New("history copy unsupported")
-)
-
 func liveErrorMessage(err error) string {
-	if errors.Is(err, errHistoryCopyUnsupported) {
+	if errors.Is(err, history.ErrCopyUnsupported) {
 		return "此设备不支持复制该内容。"
 	}
-	if errors.Is(err, errHistoryCopy) {
+	if errors.Is(err, history.ErrCopy) {
 		return "复制失败，请重试。"
 	}
 	switch api.ReasonOf(err) {
 	case "config_apply_failed":
 		return "设置已保存，但未能生效。请检查设置后重试。"
 	case "action_apply_failed":
-		return "动作结果已保存到历史记录。未能复制到剪贴板。"
+		return actionApplyFailed
 	case "conflict":
 		return "数据已变化。请刷新后重试。"
 	case "invalid":
@@ -723,10 +706,6 @@ func shortText(s string, n int) string {
 	return s
 }
 
-func historyContentChanged(old, next api.HistoryItem) bool {
-	return old.Kind != next.Kind || old.TotalBytes != next.TotalBytes || !slices.Equal(old.Parts, next.Parts)
-}
-
 func (l *liveState) startBusy(notice string) {
 	l.busy = true
 	l.busySince = time.Now()
@@ -805,73 +784,17 @@ func (d *viewState) markDockCopied(id string) {
 	d.dockCopiedUntil = now.Add(1500 * time.Millisecond)
 }
 func (d *viewState) useEntry() {
-	cur := d.current()
-	if cur == nil {
+	if d.live.busy || d.current() == nil {
 		return
 	}
 
 	id := d.selected
-	request := "desktop-" + newRequestID()
-	d.mutateOnSuccess(refresh.History, d.live.copyHistory(id, request), "已复制", func() {
+	l := d.live
+	restore := l.history.PrepareRestore(id, l.clipboardUnavailable, l.copyFallback)
+	d.mutateOnSuccess(refresh.History, restore, "已复制", func() {
 		d.markDockCopied(id)
 	})
 }
-func (l *liveState) copyHistory(id, request string) func(context.Context) error {
-	fallback := l.clipboardUnavailable != nil && l.clipboardUnavailable()
-	return func(ctx context.Context) error {
-		var err error
-		if fallback {
-			err = l.copyFallback(ctx, id)
-		} else {
-			_, err = l.client.RestoreHistory(ctx, id, request)
-		}
-		switch api.ReasonOf(err) {
-		case "unsupported":
-			return errHistoryCopyUnsupported
-		case "unavailable":
-			return errHistoryCopy
-		}
-		return err
-	}
-}
-
-func (d *viewState) setEntryTags(id string, tags []string) {
-	it, ok := d.live.items[id]
-	if !ok {
-		return
-	}
-	tags = withFavoriteTag(tags, slices.Contains(it.Tags, plugin.TagFavorite))
-	client := d.live.client
-	d.mutate(refresh.History, func(ctx context.Context) error {
-		_, err := client.UpdateHistory(ctx, id, api.HistoryUpdate{Revision: it.Revision, Tags: &tags})
-		return err
-	}, "标签已保存")
-}
-func (d *viewState) deleteLiveEntries(ids []string, onSuccess func()) {
-	if len(ids) == 0 {
-		return
-	}
-	records := []api.HistoryItem{}
-	for _, id := range ids {
-		if it, ok := d.live.items[id]; ok {
-			records = append(records, it)
-		} else {
-			d.live.message = "历史已变化。请刷新后重试。"
-			d.toastWarning(d.tr(d.live.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
-			return
-		}
-	}
-	client := d.live.client
-	d.mutateOnSuccess(refresh.History, func(ctx context.Context) error {
-		for _, it := range records {
-			if err := client.DeleteHistory(ctx, it.ID, it.Revision); err != nil {
-				return err
-			}
-		}
-		return nil
-	}, "已删除", onSuccess)
-}
-
 func (d *viewState) saveLiveConfig(cfg config.Config) {
 	d.saveLiveConfigThen(cfg, nil)
 }
@@ -1017,533 +940,4 @@ func newRequestID() string {
 		panic(err)
 	}
 	return hex.EncodeToString(b[:])
-}
-
-// The service shares its content readers across views and processes. Retry
-// only refused preview opens, within the original job and its deadline.
-func (v *entry) openPreviewContent(ctx context.Context, client *api.Client, part int, missing string) (api.HistoryContent, bool) {
-	for delay := 25 * time.Millisecond; ; delay *= 2 {
-		r, err := client.HistoryContent(ctx, v.id, part)
-		if err == nil {
-			return r, true
-		}
-		switch engineapi.Code(api.ReasonOf(err)) {
-		case engineapi.CodeNotFound, engineapi.CodeResourceExpired, engineapi.CodeSourceChanged:
-			v.contentError, v.contentLost = missing, true
-			return api.HistoryContent{}, false
-		case engineapi.CodeResourceExhausted:
-			if delay <= 100*time.Millisecond {
-				select {
-				case <-time.After(delay):
-					continue
-				case <-ctx.Done():
-				}
-			}
-			v.contentBusy = true
-		}
-		// A failed read cannot establish that the clipboard content is gone.
-		if !v.contentLost {
-			v.contentError = "读取内容失败。"
-		}
-		return api.HistoryContent{}, false
-	}
-}
-
-func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem, edge int) entry {
-	id := it.ID
-	v := projectHistory(it)
-	fileCount := 0
-	if it.Kind == "files" {
-		for _, p := range it.Parts {
-			if p.Kind == "file" {
-				fileCount++
-			}
-		}
-	}
-	// Single-file MIME/name may only become known after the response opens.
-	// Admit those possible image previews conservatively, without gating text.
-	if it.Kind == "image" || (it.Kind == "files" && fileCount == 1) {
-		if err := imageRequests.acquire(ctx, edge == 0); err != nil {
-			v.contentError = "读取内容失败。"
-			return v
-		}
-		defer imageRequests.release()
-		if ctx.Err() != nil {
-			v.contentError = "读取内容失败。"
-			return v
-		}
-	}
-	switch it.Kind {
-	case "directory", "directory_reference":
-		var names []string
-		info := &folderInfo{reference: it.Kind == "directory_reference"}
-		v.folder = info
-		for i, p := range it.Parts {
-			if it.Kind == "directory" && p.MIME != directory.MIME {
-				continue
-			}
-			if it.Kind == "directory_reference" && p.Kind != "file" {
-				continue
-			}
-			r, ok := v.openPreviewContent(ctx, client, i, "目录内容不可用。")
-			if !ok {
-				if v.contentBusy || ctx.Err() != nil {
-					break
-				}
-				continue
-			}
-			if it.Kind == "directory_reference" {
-				names = append(names, r.Name)
-				_ = r.Close()
-				continue
-			}
-			data, err := io.ReadAll(io.LimitReader(r, (512<<10)+1))
-			_ = r.Close()
-			var manifest directory.Manifest
-			if err != nil || len(data) > 512<<10 || json.Unmarshal(data, &manifest) != nil {
-				v.contentError = "目录内容不可用。"
-				continue
-			}
-			for _, root := range manifest.Roots {
-				names = append(names, root.Name)
-			}
-			const maxRows = 200
-			for _, e := range manifest.Entries {
-				if e.Path == "" {
-					continue // a root itself
-				}
-				if e.Directory {
-					info.dirs++
-				} else {
-					info.files++
-					info.bytes += e.Size
-				}
-				if len(info.rows) >= maxRows {
-					info.truncated = true
-					continue
-				}
-				parts := strings.Split(e.Path, "/")
-				info.rows = append(info.rows, folderRow{depth: len(parts) - 1, name: parts[len(parts)-1], dir: e.Directory, size: e.Size})
-			}
-		}
-		info.names = names
-		if info.reference {
-			// Look at the live folder once per preview: direct children only.
-			if l, err := client.HistoryFolder(ctx, id); err != nil {
-				info.listError = true
-			} else {
-				for _, e := range l.Entries {
-					if e.Directory {
-						info.dirs++
-					} else {
-						info.files++
-						info.bytes += e.Size
-					}
-					info.rows = append(info.rows, folderRow{name: e.Name, dir: e.Directory, size: e.Size})
-				}
-				info.truncated = l.Truncated
-			}
-		}
-		if len(names) > 0 {
-			v.title = shortText(strings.Join(names, ", "), 90)
-		}
-		v.text = strings.Join(names, "\n") + "\n目录快照。发送时使用已保存的内容。"
-		if it.Kind == "directory_reference" {
-			v.text = strings.Join(names, "\n") + "\n源目录引用。主动发送时读取当前目录内容。"
-		}
-		return v
-	case "files":
-		var names []string
-		for i, p := range it.Parts {
-			if p.Kind != "file" {
-				continue
-			}
-			r, ok := v.openPreviewContent(ctx, client, i, "文件内容不可用。")
-			if !ok {
-				if v.contentBusy || ctx.Err() != nil {
-					break
-				}
-				continue
-			}
-			names = append(names, r.Name)
-			// Preview a single image file without changing its file/copy semantics.
-			// Damaged or oversized images retain the ordinary file preview.
-			if fileCount == 1 && p.Size <= streamPreviewBytes {
-				v.picture, _, _ = readHistoryImagePreview(ctx, r, edge, true)
-				if v.picture != nil {
-					v.image = v.picture.bitmap
-				}
-			}
-			_ = r.Close()
-		}
-		v.text = strings.Join(names, "\n")
-		if len(names) > 0 {
-			v.title = shortText(names[0], 90)
-			v.generatedTitle = false
-		}
-	case "image":
-		part := imagePreviewPart(it.Parts)
-		if part < 0 {
-			v.contentError = "此内容没有可显示的预览。"
-			break
-		}
-		r, ok := v.openPreviewContent(ctx, client, part, "内容已不可用。")
-		if !ok {
-			break
-		}
-		v.picture, v.contentError, v.previewError = readHistoryImagePreview(ctx, r, edge, false)
-		if v.picture != nil {
-			v.image = v.picture.bitmap
-		}
-		_ = r.Close()
-		v.refreshPreviews(ctx, client, it, edge)
-	default:
-		part := slices.IndexFunc(it.Parts, func(p api.HistoryPart) bool { return p.MIME == "text/plain" })
-		isHTML := false
-		if part < 0 && it.Kind == "text" {
-			for i, p := range it.Parts {
-				if p.MIME == "text/html" {
-					part = i
-					isHTML = true
-					break
-				}
-			}
-		}
-		if part < 0 {
-			v.contentError = "此内容没有可显示的预览。"
-			break
-		}
-		r, ok := v.openPreviewContent(ctx, client, part, "内容已不可用。")
-		if !ok {
-			break
-		}
-		limit := int64(1 << 20)
-		raw, e := io.ReadAll(io.LimitReader(r, limit+1))
-		_ = r.Close()
-		if e != nil {
-			v.contentError = "读取内容失败。"
-			break
-		}
-		if int64(len(raw)) > limit {
-			v.contentError = "内容超过预览大小限制。"
-			break
-		}
-		v.text = strings.ToValidUTF8(string(raw), "�")
-		if isHTML {
-			parsed := richtext.ParseHTML(v.text)
-			v.rich = richtext.NewDocument(parsed)
-			v.text = parsed.PlainText()
-		} else if it.Kind == "text" {
-			v.verificationCandidate, _ = builtinpreview.FindVerificationCode(v.text)
-		}
-		v.refreshPreviews(ctx, client, it, edge)
-		v.title = shortText(strings.TrimSpace(v.text), 90)
-		v.generatedTitle = false
-	}
-	return v
-}
-
-func (d *viewState) findLiveAction(key string) (api.Action, bool) {
-	for _, a := range d.live.actions {
-		if a.Key == key {
-			return a, true
-		}
-	}
-	return api.Action{}, false
-}
-
-func (d *viewState) runHistoryAction(id, key string) {
-	l := d.live
-	if l == nil || l.busy {
-		return
-	}
-	act, ok := d.findLiveAction(key)
-	if !ok {
-		act = api.Action{Key: key, Title: key, PostActions: []string{plugin.ActionPostCopy, plugin.ActionPostNotify}}
-	}
-	wantCopy := slices.Contains(act.PostActions, plugin.ActionPostCopy)
-	wantNotify := slices.Contains(act.PostActions, plugin.ActionPostNotify)
-	wantPresent := slices.Contains(act.PostActions, plugin.ActionPostPresent)
-	wantSelect := slices.Contains(act.PostActions, plugin.ActionPostSelect)
-
-	title := d.tr(act.Title)
-	pluginLabel := d.actionPluginLabel(act.PluginID)
-	client := l.client
-	selected := d.selected
-	request := api.ActionInput{
-		RequestID:       "desktop-" + newRequestID(),
-		Apply:           wantCopy,
-		CancelOnContext: true,
-	}
-
-	l.invalidateSearch()
-	l.startBusy("正在处理…")
-	l.message = ""
-	d.toasts.Info(fmt.Sprintf(d.tr("正在执行「%s」…"), title), desktopkit.ToastOptions{
-		ID:             toastIDActionRun,
-		Loading:        true,
-		Duration:       desktopkit.ToastPersistent,
-		NonDismissible: true,
-		Actions: []desktopkit.ToastAction{{
-			Label:    d.tr("取消"),
-			Variant:  "secondary",
-			KeepOpen: true,
-			OnClick:  d.cancelRunningAction,
-		}},
-	})
-	actionCtx, actionCancel := context.WithCancel(l.ctx)
-	l.actionCancel = actionCancel
-
-	const presentMaxBytes = 64 << 10
-	queued := l.enqueueWithin(func(ctx context.Context) func() {
-		callCtx, stopCancel := context.WithCancel(ctx)
-		stopLink := context.AfterFunc(actionCtx, stopCancel)
-		defer func() {
-			stopLink()
-			stopCancel()
-		}()
-
-		result, err := client.ExecuteAction(callCtx, id, key, request)
-		var resultText string
-		var resultURL string
-		var qrImg *image.NRGBA
-		var truncated bool
-		var exportedPath string
-		var exportedMIME string
-		var exportCancelled bool
-		var exportErr error
-		if err == nil && result.Effect != nil && result.Effect.Kind == plugin.ActionEffectExportFile && result.Effect.Export != nil {
-			exp := result.Effect.Export
-			exportedMIME = exp.MIME
-			destPath, pickErr := d.pickExportDestination(title, exp.SuggestedName, exp.MIME)
-			switch {
-			case pickErr != nil:
-				exportErr = pickErr
-			case destPath == "":
-				exportCancelled = true
-			default:
-				if werr := writeExportedHistoryPart(callCtx, client, string(exp.HistoryID), exp.PartIndex, destPath); werr != nil {
-					exportErr = werr
-				} else {
-					exportedPath = destPath
-				}
-			}
-		}
-		if err == nil && wantPresent && result.Item.ID != "" {
-			if rc, cerr := client.HistoryContent(callCtx, result.Item.ID, 0); cerr == nil {
-				raw, rerr := io.ReadAll(io.LimitReader(rc, presentMaxBytes+1))
-				_ = rc.Close()
-				if rerr == nil {
-					if len(raw) > presentMaxBytes {
-						raw = raw[:presentMaxBytes]
-						truncated = true
-					}
-					resultText = strings.ToValidUTF8(string(raw), "")
-					resultURL = validHTTPURL(resultText)
-					qrImg = encodeActionQRImage(resultURL)
-				}
-			}
-		}
-
-		return func() {
-			cancelledByUser := actionCtx.Err() != nil && l.ctx.Err() == nil
-			actionCancel()
-			l.actionCancel = nil
-			l.stopBusy()
-			l.history.Changed()
-
-			if err != nil {
-				if cancelledByUser {
-					l.message = ""
-					d.notice = ""
-					if wantNotify {
-						d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("已取消「%s」"), title), desktopkit.ToastOptions{
-							Status:   desktopkit.ToastWarning,
-							Duration: 3 * time.Second,
-						})
-					} else {
-						d.toastDismiss(toastIDActionRun)
-					}
-					return
-				}
-				l.message = liveErrorMessage(err)
-				d.notice = "操作失败"
-				d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("「%s」执行失败"), title), desktopkit.ToastOptions{
-					Description: d.tr(l.message),
-					Status:      desktopkit.ToastError,
-					Duration:    4 * time.Second,
-				})
-				return
-			}
-
-			if result.HostOpen != nil {
-				var openErr error
-				if result.HostOpen.Target == "uri" {
-					openErr = d.openExternalURL(result.HostOpen.Value)
-				} else {
-					openErr = cuehelper.ExecuteOpenEffect(result.HostOpen.Target, result.HostOpen.Value)
-				}
-				if openErr != nil {
-					l.message = liveErrorMessage(openErr)
-					d.notice = "操作失败"
-					d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("「%s」执行失败"), title), desktopkit.ToastOptions{
-						Description: d.tr(l.message),
-						Status:      desktopkit.ToastError,
-						Duration:    4 * time.Second,
-					})
-					return
-				}
-				d.toastDismiss(toastIDActionRun)
-				return
-			}
-
-			if result.Effect != nil && result.Effect.Kind == plugin.ActionEffectOpenURL {
-				if openErr := d.openExternalURL(result.Effect.URL); openErr != nil {
-					l.message = liveErrorMessage(openErr)
-					d.notice = "操作失败"
-					d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("「%s」执行失败"), title), desktopkit.ToastOptions{
-						Description: d.tr(l.message),
-						Status:      desktopkit.ToastError,
-						Duration:    4 * time.Second,
-					})
-					return
-				}
-				if wantNotify {
-					d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("已执行「%s」"), title), desktopkit.ToastOptions{
-						Status:   desktopkit.ToastSuccess,
-						Duration: 3 * time.Second,
-					})
-				} else {
-					d.toastDismiss(toastIDActionRun)
-				}
-				return
-			}
-
-			if result.Effect != nil && result.Effect.Kind == plugin.ActionEffectNotify {
-				d.toasts.Update(toastIDActionRun, result.Effect.Notice, desktopkit.ToastOptions{
-					Status:   desktopkit.ToastSuccess,
-					Duration: 3 * time.Second,
-				})
-				return
-			}
-
-			if result.Effect != nil && result.Effect.Kind == plugin.ActionEffectExportFile {
-				if exportCancelled {
-					l.message = ""
-					d.notice = ""
-					d.toastDismiss(toastIDActionRun)
-					return
-				}
-				if exportErr != nil {
-					l.message = liveErrorMessage(exportErr)
-					d.notice = "操作失败"
-					d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("「%s」执行失败"), title), desktopkit.ToastOptions{
-						Description: d.tr(l.message),
-						Status:      desktopkit.ToastError,
-						Duration:    4 * time.Second,
-					})
-					return
-				}
-				l.message = ""
-				d.notice = ""
-				successTitle := d.tr("已导出文件")
-				if strings.HasPrefix(strings.ToLower(exportedMIME), "image/") {
-					successTitle = d.tr("已导出图片")
-				}
-				savedPath := exportedPath
-				d.toasts.Update(toastIDActionRun, successTitle, desktopkit.ToastOptions{
-					Description: filepath.Base(savedPath),
-					Status:      desktopkit.ToastSuccess,
-					Duration:    5 * time.Second,
-					Actions: []desktopkit.ToastAction{{
-						Label:   d.revealInFolderLabel(),
-						Variant: "secondary",
-						OnClick: func() {
-							_ = d.revealExportedFile(savedPath)
-						},
-					}},
-				})
-				return
-			}
-
-			applyFailed := wantCopy && !result.Applied
-			if wantSelect && result.Item.ID != "" {
-				d.focusHistoryItem(result.Item.ID)
-			}
-
-			if wantPresent {
-				if applyFailed {
-					l.message = ""
-					d.notice = ""
-					d.toasts.Update(toastIDActionRun, d.tr("已保存到历史，但未能写入剪贴板。"), desktopkit.ToastOptions{
-						Status:   desktopkit.ToastWarning,
-						Duration: 4 * time.Second,
-					})
-				} else {
-					d.toastDismiss(toastIDActionRun)
-					if wantCopy {
-						l.message = ""
-						d.notice = "已复制"
-					} else {
-						l.message = ""
-						d.notice = ""
-					}
-				}
-				d.actionResult = actionResultState{
-					open:        true,
-					title:       title,
-					plugin:      pluginLabel,
-					historyID:   result.Item.ID,
-					text:        resultText,
-					url:         resultURL,
-					qr:          newActionResultQR(qrImg),
-					copied:      wantCopy && result.Applied,
-					applyFailed: applyFailed,
-					truncated:   truncated,
-				}
-				if d.selected != selected && !wantSelect {
-					d.notice = ""
-				}
-				return
-			}
-
-			if applyFailed {
-				l.message = liveErrorMessage(&api.Error{Reason: "action_apply_failed", Message: "action saved to history"})
-				d.notice = "操作失败"
-				d.toasts.Update(toastIDActionRun, d.tr("已保存到历史，但未能写入剪贴板。"), desktopkit.ToastOptions{
-					Status:   desktopkit.ToastWarning,
-					Duration: 4 * time.Second,
-				})
-				return
-			}
-
-			l.message = ""
-			if wantCopy {
-				d.notice = "已复制"
-			} else {
-				d.notice = ""
-			}
-			if d.selected != selected && !wantSelect {
-				d.notice = ""
-			}
-			if wantNotify {
-				msg := fmt.Sprintf(d.tr("已完成「%s」"), title)
-				if wantCopy {
-					msg = fmt.Sprintf(d.tr("已完成「%s」· 已复制"), title)
-				}
-				d.toasts.Update(toastIDActionRun, msg, desktopkit.ToastOptions{
-					Status:   desktopkit.ToastSuccess,
-					Duration: 4 * time.Second,
-				})
-			} else {
-				d.toastDismiss(toastIDActionRun)
-			}
-		}
-	}, 5*time.Minute+30*time.Second)
-	if !queued {
-		actionCancel()
-		l.actionCancel = nil
-		l.stopBusy()
-		d.toastDismiss(toastIDActionRun)
-	}
 }

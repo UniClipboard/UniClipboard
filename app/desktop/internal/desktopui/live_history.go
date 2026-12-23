@@ -20,7 +20,7 @@ func (l *liveState) post(f func()) {
 func (d *viewState) historyViewport() history.Viewport {
 	first, _ := d.list.VisibleRange()
 	ids := d.list.Selection()
-	return history.Viewport{Visible: d.live.detailWindow, First: first, Single: len(ids) == 1 && ids[0] == d.selected}
+	return history.Viewport{Visible: d.live.details.Window, First: first, Single: len(ids) == 1 && ids[0] == d.selected}
 }
 
 func (d *viewState) browseHistory(direction history.Direction) {
@@ -121,33 +121,22 @@ func (d *viewState) applyHistoryPage(page desktopmodel.HistoryPage, batch []entr
 }
 
 func (l *liveState) resetDetail(d *viewState) {
-	l.detailEpoch++
-	l.detailWindow = nil
-	for _, read := range l.detailReads {
-		read.obsolete = true
-		read.cancel()
-	}
+	l.details.Reset()
 	l.detailKey, l.detailBusy = "", false
 	l.retained = nil
 	d.quickLook = false
 }
 
-// The session supplies the new window. Only detail and bitmap lifetimes
-// remain in the binding. Reuse projections for rows retained during append.
+// Reuse retained row projections. Bind accepted content to new metadata.
 func (d *viewState) bindRows(page desktopmodel.HistoryPage, batch []entry) {
 	l := d.live
 	items := l.history.Items()
-	for id, old := range l.items {
-		it, ok := items[id]
-		if !ok || historyContentChanged(old, it) || old.Revision != it.Revision && l.details[id].contentError != "" {
-			l.dropDetail(d, id)
-		}
-	}
+	l.details.Reconcile(l.items, items, d.publishDetail)
 	l.retained = d.retainedDetail(page, items)
 	l.items = items
 	for i := range batch {
-		if cached, ok := l.details[batch[i].id]; ok {
-			copyDetail(&batch[i], cached)
+		if cached, ok := l.details.Content[batch[i].id]; ok {
+			projectDetail(&batch[i], cached, l.media[batch[i].id])
 		}
 	}
 	reused := len(page.Rows) - len(batch)
@@ -170,11 +159,11 @@ func (d *viewState) retainedDetail(page desktopmodel.HistoryPage, items map[stri
 	}
 	old := d.live.items[id]
 	v := projectHistory(it)
-	if prev := d.current(); prev != nil && prev.id == id && !historyContentChanged(old, it) {
+	if prev := d.current(); prev != nil && prev.id == id && !history.ContentChanged(old, it) {
 		v.title, v.preview, v.highlights = prev.title, prev.preview, prev.highlights
 	}
-	if cached, ok := d.live.details[id]; ok {
-		copyDetail(&v, cached)
+	if cached, ok := d.live.details.Content[id]; ok {
+		projectDetail(&v, cached, d.live.media[id])
 	}
 	return &v
 }

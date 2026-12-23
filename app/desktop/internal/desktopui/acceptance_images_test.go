@@ -31,6 +31,7 @@ import (
 	"golang.org/x/image/bmp"
 	"golang.org/x/image/tiff"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -175,7 +176,7 @@ func scenarioImagePreviews(t *testing.T) {
 	l.prefetchDetails(d, d.entries, 0, 7)
 	wait("image prefetch", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return len(l.details) == 8 && len(l.detailReads) == 0
+		return len(l.details.Content) == 8 && len(l.details.Reads) == 0
 	})
 	var pixels int64
 	for _, v := range d.entries {
@@ -205,13 +206,16 @@ func scenarioImagePreviews(t *testing.T) {
 			return false
 		}
 		w, h := ui.ImageSize(v.image)
-		return w == 1024 && h == 1024 && len(l.detailReads) == 0
+		return w == 1024 && h == 1024 && len(l.details.Reads) == 0
 	})
 	wait("former original downgraded", func() bool {
 		view.Advance(20 * time.Millisecond)
-		v := l.details[old]
-		w, h := ui.ImageSize(v.image)
-		return w > 0 && w <= 256 && h <= 256 && len(l.detailReads) == 0
+		pic := l.media[old].picture
+		if pic == nil {
+			return false
+		}
+		w, h := ui.ImageSize(pic.bitmap)
+		return w > 0 && w <= 256 && h <= 256 && len(l.details.Reads) == 0
 	})
 	stream, err := client.HistoryContent(ctx, selected, 0)
 	if err != nil {
@@ -275,10 +279,10 @@ func scenarioImagePreviews(t *testing.T) {
 	l.prefetchDetails(d, d.entries, 0, 8)
 	wait("EXIF thumbnail", func() bool {
 		view.Advance(20 * time.Millisecond)
-		v, ok := l.details[id]
-		return ok && v.image != nil && len(l.detailReads) == 0
+		_, ok := l.details.Content[id]
+		return ok && l.media[id].picture != nil && l.media[id].picture.bitmap != nil && len(l.details.Reads) == 0
 	})
-	w, h := ui.ImageSize(l.details[id].image)
+	w, h := ui.ImageSize(l.media[id].picture.bitmap)
 	if w >= h || h > 256 {
 		t.Fatalf("thumbnail lost EXIF orientation: %.0fx%.0f", w, h)
 	}
@@ -293,7 +297,7 @@ func scenarioImagePreviews(t *testing.T) {
 			return false
 		}
 		w, h := ui.ImageSize(v.image)
-		return w == 300 && h == 600 && len(l.detailReads) == 0
+		return w == 300 && h == 600 && len(l.details.Reads) == 0
 	})
 	checks = append(checks, "JPEG EXIF orientation and original dimensions preserved")
 	preview := d.current().picture
@@ -306,7 +310,7 @@ func scenarioImagePreviews(t *testing.T) {
 		t.Fatal("software repaint did not preserve the selected preview and its CPU pixels")
 	}
 	checks = append(checks, "software repaint preserves the selected preview and its CPU pixels")
-	receipt["cached_details"] = len(l.details)
+	receipt["cached_details"] = len(l.details.Content)
 	receipt["peak_image_body_readers"] = peak.Load()
 	if peak.Load() != 1 {
 		t.Fatalf("image reads overlap: peak=%d", peak.Load())
@@ -532,21 +536,18 @@ func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Clie
 	desktop.d.selectEntry(id)
 	desktop.d.live.loadDetail(desktop.d)
 	desktop.d.publishView()
+	// Use the same selection and wake as keyboard navigation. Assigning
+	// previewID directly leaves a quiescent panel on its previous row.
 	wait(name+" Quick Panel metadata", func() bool {
 		panel.Advance(20 * time.Millisecond)
 		for i, row := range quick.rows {
 			if row.id == id {
-				quick.selected = i
+				quick.selectRow(i)
 				return true
 			}
 		}
 		return false
 	})
-	quick.hovered = -1
-	quick.keyboard = true
-	quick.previewID = id
-	quick.pendingPreview = id
-	quick.previewDue = time.Time{}
 	for _, surface := range []struct {
 		name   string
 		state  *viewState
@@ -558,8 +559,8 @@ func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Clie
 		wait(name+" "+surface.name+" preview", func() bool {
 			surface.tester.Advance(20 * time.Millisecond)
 			v := surface.state.current()
-			_, loaded := surface.state.live.details[id]
-			return v != nil && v.id == id && loaded && surface.state.live.detailReads[id] == nil
+			_, loaded := surface.state.live.details.Content[id]
+			return v != nil && v.id == id && loaded && surface.state.live.details.Reads[id] == nil && (v.picture == nil || v.picture.edge == 0)
 		})
 		v := surface.state.current()
 		if v.picture == nil {
@@ -582,7 +583,7 @@ func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Clie
 		}
 	}
 	exportPath := filepath.Join(filepath.Dir(path), "export-"+name)
-	if err := writeExportedHistoryPart(ctx, client, id, 0, exportPath); err != nil {
+	if err := history.WriteExportedHistoryPart(ctx, client, id, 0, exportPath); err != nil {
 		t.Fatal(err)
 	}
 	exported, err := os.ReadFile(exportPath)

@@ -4,6 +4,7 @@
 # Steps:
 #   Execute the registered production-process suite and validate its receipt.
 #   Replay accepted criteria including every filter removal in a separate UI-free process against the private service. Render its pages in the production software list with no client.
+#   Hold a completed detail, select another real item and change its metadata revision. Check that two content reads produce one accepted payload.
 #   Hold a completed read on the serial owner, replace it twice, then request a specific row before applying the last completion.
 #   Keep a main selection while closing a panel with a queued result. Reopen the panel and recover the main session alone.
 # Expected:

@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -316,7 +317,7 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 	if err != nil || len(blobsBefore) == 0 {
 		t.Fatalf("expected app-owned history blob before clear: %v", err)
 	}
-	deleted, total, err := clearHistorySnapshot(ctx, client)
+	deleted, total, err := history.ClearSnapshot(ctx, client)
 	if err != nil || deleted != 203 || total != 203 {
 		t.Fatalf("clear result deleted=%d total=%d err=%v", deleted, total, err)
 	}

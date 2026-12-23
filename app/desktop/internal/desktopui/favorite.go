@@ -1,70 +1,67 @@
 package desktopui
 
 import (
-	"context"
-	"slices"
-
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	api "github.com/uniclipboard/unic/internal/localapi"
-	"github.com/uniclipboard/unic/plugin"
 )
-
-func withFavoriteTag(tags []string, on bool) []string {
-	tags = slices.DeleteFunc(slices.Clone(tags), func(tag string) bool { return tag == plugin.TagFavorite })
-	if on {
-		tags = append(tags, plugin.TagFavorite)
-	}
-	return tags
-}
-
-func (d *viewState) allFavorited(ids []string) bool {
-	for _, id := range ids {
-		if !slices.Contains(d.live.items[id].Tags, plugin.TagFavorite) {
-			return false
-		}
-		continue
-	}
-	return len(ids) > 0
-}
 
 func (d *viewState) togglePin() {
 	d.toggleFavorites(d.list.Selection())
 }
 
 func (d *viewState) toggleFavorites(ids []string) {
-	if len(ids) == 0 {
+	if len(ids) == 0 || d.live.busy {
 		return
 	}
-	on := !d.allFavorited(ids)
-
-	if d.live.busy {
+	work, on := d.live.history.PrepareFavorites(ids, d.applyHistoryTags)
+	if work == nil {
+		d.historySelectionChanged()
 		return
 	}
-	records := make([]api.HistoryItem, 0, len(ids))
-	for _, id := range ids {
-		it, ok := d.live.items[id]
-		if !ok {
-			d.live.message = "历史已变化。请刷新后重试。"
-			d.toastWarning(d.tr(d.live.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
-			return
-		}
-		if slices.Contains(it.Tags, plugin.TagFavorite) != on {
-			records = append(records, it)
-		}
-	}
-	client := d.live.client
 	success := d.tr("取消收藏")
 	if on {
 		success = d.tr("已收藏")
 	}
-	d.mutate(refresh.History, func(ctx context.Context) error {
-		for _, it := range records {
-			tags := withFavoriteTag(it.Tags, on)
-			if _, err := client.UpdateHistory(ctx, it.ID, api.HistoryUpdate{Revision: it.Revision, Tags: &tags}); err != nil {
-				return err
-			}
+	d.mutate(refresh.History, work, success)
+}
+
+func (d *viewState) historySelectionChanged() {
+	d.live.message = "历史已变化。请刷新后重试。"
+	d.toastWarning(d.tr(d.live.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
+}
+
+func (d *viewState) applyHistoryTags(changed map[string][]string) {
+	apply := func(row *entry) {
+		if tags, ok := changed[row.id]; ok {
+			row.tags, row.pinned = history.VisibleTags(tags), history.IsFavorite(tags)
 		}
-		return nil
-	}, success)
+	}
+	for i := range d.entries {
+		apply(&d.entries[i])
+	}
+	if d.live.retained != nil {
+		apply(d.live.retained)
+	}
+	if d.isQuickPanel && len(changed) > 0 {
+		d.live.contentSerial++
+	}
+}
+
+func (d *viewState) setEntryTags(id string, tags []string) {
+	if work := d.live.history.PrepareTags(id, tags, d.applyHistoryTags); work != nil {
+		d.mutate(refresh.History, work, "标签已保存")
+	}
+}
+
+func (d *viewState) deleteLiveEntries(ids []string, onSuccess func()) {
+	if len(ids) == 0 || d.live.busy {
+		return
+	}
+	work := d.live.history.PrepareDelete(ids)
+	if work == nil {
+		d.historySelectionChanged()
+		return
+	}
+	d.mutateOnSuccess(refresh.History, work, "已删除", onSuccess)
 }

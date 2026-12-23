@@ -2,7 +2,6 @@ package desktopui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -11,8 +10,8 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
@@ -31,50 +30,6 @@ type storageSettingsState struct {
 	pickingReceiveDirectory    bool
 }
 
-// clearHistorySnapshot resolves the complete current history before deleting
-// any record. Entries committed after the first page do not join this action.
-func clearHistorySnapshot(ctx context.Context, client *api.Client) (deleted, total int, err error) {
-	type target struct {
-		id       string
-		revision uint64
-	}
-	var targets []target
-	cursor := ""
-	for {
-		page, listErr := client.QueryHistory(ctx, api.HistoryQuery{Limit: 200, Cursor: cursor})
-		if listErr != nil {
-			return 0, 0, listErr
-		}
-		for _, item := range page.Items {
-			targets = append(targets, target{id: item.ID, revision: item.Revision})
-		}
-		if page.NextCursor == "" {
-			break
-		}
-		if page.NextCursor == cursor {
-			return 0, 0, errors.New("history cursor did not advance")
-		}
-		cursor = page.NextCursor
-	}
-	total = len(targets)
-	for _, item := range targets {
-		deleteErr := client.DeleteHistory(ctx, item.id, item.revision)
-		if api.ReasonOf(deleteErr) == "conflict" {
-			current, getErr := client.GetHistory(ctx, item.id)
-			if getErr == nil {
-				deleteErr = client.DeleteHistory(ctx, item.id, current.Revision)
-			} else {
-				deleteErr = getErr
-			}
-		}
-		if deleteErr != nil && api.ReasonOf(deleteErr) != "not_found" {
-			return deleted, total, deleteErr
-		}
-		deleted++
-	}
-	return deleted, total, nil
-}
-
 func (d *viewState) clearAllHistory() {
 	l := d.live
 	if l == nil || l.busy || d.storage.clearing {
@@ -84,7 +39,7 @@ func (d *viewState) clearAllHistory() {
 	l.startBusy("正在处理…")
 	client := l.client
 	if !l.enqueueWithin(func(ctx context.Context) func() {
-		deleted, total, err := clearHistorySnapshot(ctx, client)
+		deleted, total, err := history.ClearSnapshot(ctx, client)
 		return func() {
 			d.storage.clearing = false
 			l.stopBusy()

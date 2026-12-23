@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -62,7 +63,7 @@ func (d *viewState) buildMultiSelectionSummary(ids []string) multiSelectionSumma
 
 		pinned := false
 		if hasLive {
-			pinned = slices.Contains(liveItem.Tags, plugin.TagFavorite)
+			pinned = history.IsFavorite(liveItem.Tags)
 		} else if v != nil {
 			pinned = v.pinned
 		}
@@ -188,7 +189,7 @@ func (d *viewState) multiSelectionFavCount(ids []string) int {
 	n := 0
 	for _, id := range ids {
 		if liveItem, ok := d.live.items[id]; ok {
-			if slices.Contains(liveItem.Tags, plugin.TagFavorite) {
+			if history.IsFavorite(liveItem.Tags) {
 				n++
 			}
 			continue

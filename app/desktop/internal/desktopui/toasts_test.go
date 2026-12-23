@@ -30,7 +30,7 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 		results: make(chan func(), 32),
 		jobs:    make(chan func(context.Context) func(), 16),
 		items:   map[string]api.HistoryItem{},
-		details: map[string]entry{},
+
 		pending: map[string]api.PendingPeer{},
 		config:  config.State{Revision: "rev-1", Config: config.Default()},
 	}
@@ -119,10 +119,10 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 				loaded:  true,
 				loading: true,
 
-				results:    make(chan func(), 32),
-				jobs:       make(chan func(context.Context) func(), 16),
-				items:      map[string]api.HistoryItem{},
-				details:    map[string]entry{},
+				results: make(chan func(), 32),
+				jobs:    make(chan func(context.Context) func(), 16),
+				items:   map[string]api.HistoryItem{},
+
 				pending:    map[string]api.PendingPeer{},
 				config:     config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}},
 				restartApp: func(bool, func(error)) {},
@@ -158,10 +158,10 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 		loaded:  true,
 		loading: true,
 
-		results:           make(chan func(), 32),
-		jobs:              make(chan func(context.Context) func(), 16),
-		items:             map[string]api.HistoryItem{},
-		details:           map[string]entry{},
+		results: make(chan func(), 32),
+		jobs:    make(chan func(context.Context) func(), 16),
+		items:   map[string]api.HistoryItem{},
+
 		pending:           map[string]api.PendingPeer{},
 		config:            config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}},
 		restartApp:        func(bool, func(error)) {},

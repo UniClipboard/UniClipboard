@@ -67,10 +67,10 @@ func replayHistorySearch(ctx context.Context, t *testing.T, root, private, home 
 		t.Fatalf("history driver: %v\n%s", err, stderr.String())
 	}
 	var result struct {
-		Pages                                     []desktopmodel.HistoryPage
-		Reads, ReplacementReads, IndependentReads int64
+		Pages                                                   []desktopmodel.HistoryPage
+		Reads, ReplacementReads, IndependentReads, ContentReads int64
 	}
-	if err := json.Unmarshal(out, &result); err != nil || len(result.Pages) != len(observations) || result.Reads != int64(len(observations)) || result.ReplacementReads != 2 || result.IndependentReads != 4 {
+	if err := json.Unmarshal(out, &result); err != nil || len(result.Pages) != len(observations) || result.Reads != int64(len(observations)) || result.ReplacementReads != 2 || result.IndependentReads != 4 || result.ContentReads != 2 {
 		t.Fatalf("incomplete standalone history replay: %v", err)
 	}
 	for i, page := range result.Pages {
@@ -84,6 +84,7 @@ func replayHistorySearch(ctx context.Context, t *testing.T, root, private, home 
 		}
 		replayHistoryList(t, page)
 	}
+	receipt["history_driver_content_reads"] = result.ContentReads
 	receipt["independent_window_reads"] = result.IndependentReads
 	receipt["history_driver_result_reads"] = result.Reads
 	receipt["history_driver_replacement_reads"] = result.ReplacementReads

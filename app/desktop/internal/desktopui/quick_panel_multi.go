@@ -332,8 +332,8 @@ func (p *quickPanelState) mergeEligibility() (bool, string) {
 }
 
 func (p *quickPanelState) entryPreviewText(e qpEntry) string {
-	if detail, ok := p.live.d.live.details[e.id]; ok && detail.text != "" {
-		return detail.text
+	if detail, ok := p.live.d.live.details.Content[e.id]; ok && detail.Text != "" {
+		return detail.Text
 	}
 
 	if e.text != "" {

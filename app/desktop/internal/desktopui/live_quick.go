@@ -212,7 +212,7 @@ func (p *quickPanelState) quickImageLoading(e qpEntry) bool {
 		return false
 	}
 	l := p.live.d.live
-	if _, cached := l.details[e.id]; cached {
+	if _, cached := l.details.Content[e.id]; cached {
 		return false
 	}
 	for _, v := range p.live.d.entries {

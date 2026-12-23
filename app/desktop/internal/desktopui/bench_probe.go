@@ -138,8 +138,10 @@ func ReadBenchCacheSnapshot() (BenchCacheSnapshot, bool) {
 			seen[e.picture] = struct{}{}
 		}
 	}
-	for _, e := range l.details {
-		add(e)
+	for _, e := range l.media {
+		if e.picture != nil {
+			seen[e.picture] = struct{}{}
+		}
 	}
 	for _, e := range d.entries {
 		add(e)
@@ -164,9 +166,9 @@ func ReadBenchCacheSnapshot() (BenchCacheSnapshot, bool) {
 	return BenchCacheSnapshot{
 		Entries:           len(d.entries),
 		MetadataItems:     len(l.items),
-		Details:           len(l.details),
-		DetailWindow:      len(l.detailWindow),
-		DetailReads:       len(l.detailReads),
+		Details:           len(l.details.Content),
+		DetailWindow:      len(l.details.Window),
+		DetailReads:       len(l.details.Reads),
 		ImageOwners:       len(seen),
 		SelectedOriginals: originals,
 		ReleasedImages:    released,

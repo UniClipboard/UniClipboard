@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/plugins/builtinexport"
@@ -113,7 +114,7 @@ func TestWriteExportedHistoryPartAndRevealToast(t *testing.T) {
 	dest := filepath.Join(dir, "clip.png")
 	wantBytes := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1, 2, 3, 4}
 
-	if err := writeExportedHistoryPart(context.Background(), fakeExportClient{content: wantBytes}, "img-1", 0, dest); err != nil {
+	if err := history.WriteExportedHistoryPart(context.Background(), fakeExportClient{content: wantBytes}, "img-1", 0, dest); err != nil {
 		t.Fatalf("writeExportedHistoryPart: %v", err)
 	}
 	got, err := os.ReadFile(dest)
@@ -126,7 +127,7 @@ func TestWriteExportedHistoryPartAndRevealToast(t *testing.T) {
 
 	d := &viewState{live: &liveState{}}
 	var revealed string
-	d.revealFile = func(p string) error {
+	d.openFile = func(_ string, p string) error {
 		revealed = p
 		return nil
 	}
@@ -146,12 +147,12 @@ func TestWriteExportedHistoryPartAndRevealToast(t *testing.T) {
 			Label:   d.revealInFolderLabel(),
 			Variant: "secondary",
 			OnClick: func() {
-				_ = d.revealExportedFile(dest)
+				_ = d.revealHistoryPath(dest)
 			},
 		}},
 	})
-	if err := d.revealExportedFile(dest); err != nil {
-		t.Fatalf("revealExportedFile: %v", err)
+	if err := d.revealHistoryPath(dest); err != nil {
+		t.Fatalf("revealHistoryPath: %v", err)
 	}
 	if revealed != dest {
 		t.Fatalf("revealed = %q, want %q", revealed, dest)

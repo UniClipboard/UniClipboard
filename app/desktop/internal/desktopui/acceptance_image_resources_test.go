@@ -213,9 +213,9 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 		wait("metadata", func() bool { return !desktop.d.live.loading && len(desktop.d.entries) >= 8 })
 		d, l := desktop.d, desktop.d.live
 		l.prefetchDetails(d, d.entries, 0, len(d.entries)-1)
-		wait("cached image neighbors", func() bool { return len(l.detailReads) == 0 && len(l.details) >= 8 })
+		wait("cached image neighbors", func() bool { return len(l.details.Reads) == 0 && len(l.details.Content) >= 8 })
 		target := ""
-		for id, v := range l.details {
+		for id, v := range l.media {
 			if id != d.selected && l.items[id].Kind == "image" && v.picture != nil && v.picture.edge > 0 {
 				target = id
 				break
@@ -233,7 +233,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 			t.Fatal(ctx.Err())
 		}
 		count := 0
-		for id, v := range l.details {
+		for id, v := range l.media {
 			if id != target && id != d.selected && v.picture != nil {
 				l.dropDetail(d, id)
 				count++
@@ -246,7 +246,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 			t.Fatal("need four pending neighbors")
 		}
 		l.loadDetail(d)
-		wait("four occupied view jobs", func() bool { return len(l.detailReads) == 4 })
+		wait("four occupied view jobs", func() bool { return len(l.details.Reads) == 4 })
 		d.selectEntry(target)
 		view.Frame()
 		until := time.Now().Add(150 * time.Millisecond)
@@ -262,7 +262,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 		}
 		wait("cached selection upgraded", func() bool {
 			v := d.current()
-			return v != nil && v.picture != nil && v.picture.edge == 0 && len(l.detailReads) == 0
+			return v != nil && v.picture != nil && v.picture.edge == 0 && len(l.details.Reads) == 0
 		})
 		mu.Lock()
 		defer mu.Unlock()

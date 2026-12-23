@@ -7,8 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -19,12 +22,15 @@ import (
 
 type counter struct {
 	http.RoundTripper
-	reads atomic.Int64
+	reads, content atomic.Int64
 }
 
 func (c *counter) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.URL.Path == "/v1/history/search" {
 		c.reads.Add(1)
+	}
+	if strings.HasSuffix(r.URL.Path, "/content") {
+		c.content.Add(1)
 	}
 	return c.RoundTripper.RoundTrip(r)
 }
@@ -52,6 +58,7 @@ func run() error {
 	owner := make(chan func(), 1)
 	session := history.New(ctx, client, false, func(f func()) { owner <- f })
 	var pages []desktopmodel.HistoryPage
+	var contentReads int64
 	for i, criteria := range edits {
 		before := calls.reads.Load()
 		var states []desktopmodel.HistoryPage
@@ -74,6 +81,13 @@ func run() error {
 		}
 		page := states[1]
 		pages = append(pages, page)
+		if i == 0 {
+			var err error
+			contentReads, err = replayDetail(ctx, client, session.Items(), &calls)
+			if err != nil {
+				return err
+			}
+		}
 	}
 	settled := calls.reads.Load()
 	replacementReads, err := replaceEdits(ctx, client, pages, &calls)
@@ -85,9 +99,9 @@ func run() error {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(struct {
-		Pages                                     []desktopmodel.HistoryPage
-		Reads, ReplacementReads, IndependentReads int64
-	}{pages, settled, replacementReads, independentReads})
+		Pages                                                   []desktopmodel.HistoryPage
+		Reads, ReplacementReads, IndependentReads, ContentReads int64
+	}{pages, settled, replacementReads, independentReads, contentReads})
 }
 
 // Hold the owner after a real response. A cancelled read still owns the slot.
@@ -209,4 +223,72 @@ func independentWindows(ctx context.Context, client *api.Client, pages []desktop
 		return 0, errors.New("recovery failed to renew just the main window and retain its selection")
 	}
 	return reads, nil
+}
+
+// Exercise the production scheduler without a view. Hold a real completion
+// while changing the selection. No fixture bytes may cross stdout.
+func replayDetail(ctx context.Context, client *api.Client, items map[string]api.HistoryItem, calls *counter) (int64, error) {
+	var ids []string
+	for id, it := range items {
+		if it.Kind == "text" && len(it.Parts) > 0 && it.Parts[0].MIME == "text/plain" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) < 2 {
+		return 0, errors.New("detail replay requires two text fixtures")
+	}
+	slices.Sort(ids)
+	before := calls.content.Load()
+	owner := make(chan func(), 2)
+	focus := history.DetailFocus{Items: items, Selected: ids[0], Original: true}
+	var details history.Details
+	var accepted []string
+	output := history.DetailOutput{
+		Current: func() history.DetailFocus { return focus },
+		Post:    func(done func()) { owner <- done },
+		Publish: func(id string, _ bool) { accepted = append(accepted, id) },
+	}
+	details.Update(ctx, client, output)
+	select {
+	case stale := <-owner:
+		focus.Selected = ids[1]
+		details.Update(ctx, client, output)
+		stale()
+		if len(accepted) != 0 {
+			return 0, errors.New("obsolete detail reached the binding")
+		}
+	case <-ctx.Done():
+		return 0, errors.New("detail cancellation deadline exceeded")
+	}
+	select {
+	case done := <-owner:
+		done()
+	case <-ctx.Done():
+		return 0, errors.New("replacement detail deadline exceeded")
+	}
+	v := details.Content[focus.Selected]
+	if len(accepted) != 1 || accepted[0] != ids[1] || v.Text == "" || v.Problem != history.ContentOK || len(details.Reads) != 0 {
+		return 0, errors.New("replacement detail was not delivered exactly once")
+	}
+	// Change a metadata revision in an isolated snapshot. A fresh annotation
+	// may be due, but the text must be available without a content request.
+	updated := maps.Clone(items)
+	current := updated[focus.Selected]
+	current.Revision++
+	updated[current.ID] = current
+	details.Reconcile(items, updated, output.Publish)
+	focus.Items = updated
+	details.Update(ctx, client, output)
+	for len(details.Reads) > 0 {
+		select {
+		case done := <-owner:
+			done()
+		case <-ctx.Done():
+			return 0, errors.New("metadata refresh deadline exceeded")
+		}
+	}
+	if len(details.Content) != 1 || details.Content[focus.Selected].Text != v.Text || calls.content.Load()-before != 2 {
+		return 0, errors.New("metadata change replaced valid history content")
+	}
+	return calls.content.Load() - before, nil
 }

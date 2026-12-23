@@ -56,7 +56,17 @@ func (k Kit) Sheet(p SheetProps, body func()) {
 			return
 		}
 		target.Set(0)
-		if prev && p.OnClose != nil {
+		if !prev {
+			return
+		}
+		// A native surface can stop delivering frames during the exit.
+		// End modal ownership on the same deadline even then. Reopening
+		// or unmounting the sheet cancels this watch's timer.
+		ui.OnCleanup(ctx.After(duration, func() {
+			progress.Jump(0)
+			scrim.Jump(0)
+		}))
+		if p.OnClose != nil {
 			p.OnClose()
 		}
 	})

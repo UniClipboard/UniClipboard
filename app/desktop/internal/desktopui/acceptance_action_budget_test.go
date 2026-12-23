@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -48,6 +49,7 @@ func TestActionWorkerBudgetE2E(t *testing.T) {
 		return actionBudgetTransport{base: base, budgets: budgets}
 	})
 	d := &viewState{live: live}
+	live.history = history.New(ctx, live.client, false, live.post)
 	go live.work()
 	d.runHistoryAction("synthetic-history", "example.content/share")
 	select {

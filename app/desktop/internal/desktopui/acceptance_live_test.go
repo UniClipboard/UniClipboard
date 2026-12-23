@@ -417,7 +417,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	spin("selection race", func() bool {
 		return !d.live.detailBusy && d.live.detailKey == imageID && d.current() != nil && d.current().image != nil
 	})
-	if len(d.live.details) > 1 {
+	if len(d.live.details.Content) > 1 {
 		t.Fatal("full payload cache grew beyond one record")
 	}
 	checks = append(checks, "late content reads cannot replace the selected record and full payload cache stays bounded")

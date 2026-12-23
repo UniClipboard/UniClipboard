@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -504,6 +505,7 @@ func TestHistoryItemContextMenuRevealsReceivedFile(t *testing.T) {
 			}))
 			desktop := NewDesktop(t.Context(), client)
 			t.Cleanup(desktop.Close)
+			desktop.SetHistoryFiles(nil, cuehelper.ExecuteOpenEffect)
 			desktop.SetInitialWorkspace("history", tc.layout, "")
 			desktop.SetPreferredLanguages([]string{"zh-CN"})
 			desktop.SetRemoteAnnouncements(nil)
@@ -674,12 +676,11 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	live := &liveState{
-		ctx:         ctx,
-		client:      api.NewClient(socket),
-		jobs:        make(chan func(context.Context) func(), 4),
-		results:     make(chan func(), 4),
-		details:     map[string]entry{},
-		detailReads: map[string]*detailRead{},
+		ctx:     ctx,
+		client:  api.NewClient(socket),
+		jobs:    make(chan func(context.Context) func(), 4),
+		results: make(chan func(), 4),
+
 		items: map[string]api.HistoryItem{
 			"note":  {ID: "note", Kind: "text"},
 			"code":  {ID: "code", Kind: "text"},
@@ -693,6 +694,7 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 			{Key: "unic.wenshushu/share", PluginID: "unic.wenshushu", Title: "临时分享", Accepts: []string{"text", "image", "files"}, Placements: []string{plugin.ActionPlacementHistoryItemMenu}, PostActions: []string{plugin.ActionPostCopy, plugin.ActionPostPresent}},
 		},
 	}
+	live.history = history.New(ctx, live.client, false, live.post)
 	go live.work()
 
 	d := newFixtureDesktop(t, "history", "light")

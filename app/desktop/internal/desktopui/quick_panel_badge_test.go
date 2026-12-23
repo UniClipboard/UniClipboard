@@ -282,7 +282,7 @@ func TestMainWindowImageFilePreviews(t *testing.T) {
 			file.image = src
 			file.picture = &historyImage{bitmap: src, width: 64, height: 48}
 			file.text = "PixPin_2026-11-24_10-31-22.png"
-			app.d.live.details[file.id] = *file
+			seedFixtureDetail(app.d.live, *file)
 			tt := ui.NewTesterWith(func() { app.d.view() }, 960, 640, ui.TesterOptions{})
 			if !hasPixelColor(tt.Image(), sentinel, 8) {
 				t.Fatalf("expected %s layout to render preview image for single .png file entry", layout)

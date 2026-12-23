@@ -75,14 +75,14 @@ func scenarioProductionBoundary(t *testing.T) {
 		}
 	}
 	checks = append(checks, "separate installed commands keep the resident runtime and window packages apart")
-	for _, pkg := range []string{"internal/desktopmodel", "internal/desktopapp/history", "internal/desktopapp/refresh", "e2e/historydriver"} {
+	for _, pkg := range []string{"internal/desktopmodel", "internal/desktopapp/history", "internal/desktopapp/refresh", "internal/previewhost", "e2e/historydriver"} {
 		graph := run("list", "-deps", "-tags", launcherTags, prefix+pkg)
 		for dep := range strings.FieldsSeq(graph) {
 			if strings.HasPrefix(dep, "github.com/egoist/mygo") {
 				t.Fatalf("%s links %s", pkg, dep)
 			}
 			if strings.HasPrefix(dep, prefix) && dep != prefix+pkg && dep != prefix+"internal/desktopmodel" &&
-				(pkg != "e2e/historydriver" || dep != prefix+"internal/desktopapp/history") {
+				((pkg != "e2e/historydriver" && pkg != "internal/previewhost") || dep != prefix+"internal/desktopapp/history") {
 				t.Fatalf("unexpected desktop dependency from %s to %s", pkg, dep)
 			}
 			if pkg == "internal/desktopmodel" && (strings.HasSuffix(dep, "/internal/localapi") || strings.HasSuffix(dep, "/internal/localconfig")) {
@@ -90,7 +90,7 @@ func scenarioProductionBoundary(t *testing.T) {
 			}
 		}
 	}
-	checks = append(checks, "browsing, event routing and the standalone driver exclude UI dependencies and the shared model excludes service clients")
+	checks = append(checks, "browsing, previews, history edits, event routing and the standalone driver exclude UI dependencies and the shared model excludes service clients")
 	for _, required := range []string{"internal/desktopui", "internal/i18n"} {
 		if !strings.Contains(deps, prefix+required+"\n") {
 			t.Fatalf("missing production dependency: %s", required)

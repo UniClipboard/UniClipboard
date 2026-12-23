@@ -30,10 +30,10 @@ func newRestartNoticeTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 		loaded:  true,
 		loading: true, // suppress background refresh in unit test
 
-		results:           make(chan func(), 32),
-		jobs:              make(chan func(context.Context) func(), 16),
-		items:             map[string]api.HistoryItem{},
-		details:           map[string]entry{},
+		results: make(chan func(), 32),
+		jobs:    make(chan func(context.Context) func(), 16),
+		items:   map[string]api.HistoryItem{},
+
 		pending:           map[string]api.PendingPeer{},
 		config:            config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}},
 		marketplaceLoaded: true,

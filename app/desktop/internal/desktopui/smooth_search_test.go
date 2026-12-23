@@ -67,10 +67,9 @@ func newStaticLiveState() *liveState {
 		cancel:  cancel,
 		results: make(chan func(), 4),
 
-		items:       map[string]api.HistoryItem{},
-		details:     map[string]entry{},
-		detailReads: map[string]*detailRead{},
-		loading:     true, // keep poll() from launching a nil-client loadHistory
+		items: map[string]api.HistoryItem{},
+
+		loading: true, // keep poll() from launching a nil-client loadHistory
 
 	}
 }

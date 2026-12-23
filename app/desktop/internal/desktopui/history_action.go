@@ -1,0 +1,137 @@
+package desktopui
+
+import (
+	"context"
+	"fmt"
+	"image"
+	"path/filepath"
+	"time"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+)
+
+const actionApplyFailed = "动作结果已保存到历史记录。未能复制到剪贴板。"
+
+func (d *viewState) runHistoryAction(id, key string) {
+	l := d.live
+	if l == nil || l.busy {
+		return
+	}
+	action := l.history.PrepareAction(l.actions, id, key)
+	title, pluginLabel := d.tr(action.Title), d.actionPluginLabel(action.PluginID)
+	selected, save := d.selected, d.saveExportFile
+	l.invalidateSearch()
+	l.startBusy("正在处理…")
+	l.message = ""
+	d.toasts.Info(fmt.Sprintf(d.tr("正在执行「%s」…"), title), desktopkit.ToastOptions{
+		ID: toastIDActionRun, Loading: true, Duration: desktopkit.ToastPersistent, NonDismissible: true,
+		Actions: []desktopkit.ToastAction{{
+			Label: d.tr("取消"), Variant: "secondary", KeepOpen: true, OnClick: action.Cancel,
+		}},
+	})
+	if !l.enqueueWithin(func(ctx context.Context) func() {
+		out := action.Execute(ctx, title, save)
+		qr := encodeActionQRImage(out.URL)
+		return func() {
+			if l.ctx.Err() != nil {
+				action.Cancel()
+				return
+			}
+			action.Finish(&out, d.openExternalURL, d.openFile)
+			l.stopBusy()
+			l.history.Changed()
+			d.showHistoryAction(title, pluginLabel, selected, out, qr)
+		}
+	}, history.ActionTimeout) {
+		action.Cancel()
+		l.stopBusy()
+		d.toastDismiss(toastIDActionRun)
+	}
+}
+
+func (d *viewState) showHistoryAction(title, pluginLabel, selected string, out history.ActionOutcome, qr *image.NRGBA) {
+	l := d.live
+	switch out.Kind {
+	case history.Failed:
+		l.message = liveErrorMessage(out.Err)
+		d.notice = "操作失败"
+		d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("「%s」执行失败"), title), desktopkit.ToastOptions{
+			Description: d.tr(l.message), Status: desktopkit.ToastError, Duration: 4 * time.Second,
+		})
+	case history.Cancelled:
+		l.message, d.notice = "", ""
+		if out.Notify {
+			d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("已取消「%s」"), title), desktopkit.ToastOptions{
+				Status: desktopkit.ToastWarning, Duration: 3 * time.Second,
+			})
+		} else {
+			d.toastDismiss(toastIDActionRun)
+		}
+	case history.Opened:
+		if out.Notify {
+			d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("已执行「%s」"), title), desktopkit.ToastOptions{
+				Status: desktopkit.ToastSuccess, Duration: 3 * time.Second,
+			})
+		} else {
+			d.toastDismiss(toastIDActionRun)
+		}
+	case history.Notice:
+		d.toasts.Update(toastIDActionRun, out.Text, desktopkit.ToastOptions{
+			Status: desktopkit.ToastSuccess, Duration: 3 * time.Second,
+		})
+	case history.ExportCancelled:
+		l.message, d.notice = "", ""
+		d.toastDismiss(toastIDActionRun)
+	case history.Exported:
+		l.message, d.notice = "", ""
+		successTitle := d.tr("已导出文件")
+		if out.ExportImage {
+			successTitle = d.tr("已导出图片")
+		}
+		savedPath := out.ExportPath
+		d.toasts.Update(toastIDActionRun, successTitle, desktopkit.ToastOptions{
+			Description: filepath.Base(savedPath), Status: desktopkit.ToastSuccess, Duration: 5 * time.Second,
+			Actions: []desktopkit.ToastAction{{
+				Label: d.revealInFolderLabel(), Variant: "secondary",
+				OnClick: func() { _ = d.revealHistoryPath(savedPath) },
+			}},
+		})
+	case history.Committed:
+		d.showCommittedAction(title, pluginLabel, selected, out, qr)
+	}
+}
+
+func (d *viewState) showCommittedAction(title, pluginLabel, selected string, out history.ActionOutcome, qr *image.NRGBA) {
+	if out.Select && out.HistoryID != "" {
+		d.focusHistoryItem(out.HistoryID)
+	}
+	d.live.message, d.notice = "", ""
+	if out.Copied && (d.selected == selected || out.Select) {
+		d.notice = "已复制"
+	}
+	if out.ApplyFailed {
+		d.toasts.Update(toastIDActionRun, d.tr("已保存到历史，但未能写入剪贴板。"), desktopkit.ToastOptions{
+			Status: desktopkit.ToastWarning, Duration: 4 * time.Second,
+		})
+		if !out.Present {
+			d.live.message = actionApplyFailed
+			d.notice = "操作失败"
+		}
+	} else if !out.Present && out.Notify {
+		msg := fmt.Sprintf(d.tr("已完成「%s」"), title)
+		if out.Copied {
+			msg = fmt.Sprintf(d.tr("已完成「%s」· 已复制"), title)
+		}
+		d.toasts.Update(toastIDActionRun, msg, desktopkit.ToastOptions{Status: desktopkit.ToastSuccess, Duration: 4 * time.Second})
+	} else {
+		d.toastDismiss(toastIDActionRun)
+	}
+	if out.Present {
+		d.actionResult = actionResultState{
+			open: true, title: title, plugin: pluginLabel, historyID: out.HistoryID,
+			text: out.Text, url: out.URL, qr: newActionResultQR(qr), copied: out.Copied,
+			applyFailed: out.ApplyFailed, truncated: out.Truncated,
+		}
+	}
+}

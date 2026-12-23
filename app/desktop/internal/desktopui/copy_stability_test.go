@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+
 	"github.com/egoist/mygo/ui"
 
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -50,11 +52,11 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 		jobs:    make(chan func(context.Context) func(), 4),
 		results: make(chan func(), 4),
 
-		items:       map[string]api.HistoryItem{selected.id: {ID: selected.id, Kind: "text"}},
-		details:     map[string]entry{selected.id: *d.current()},
-		detailReads: map[string]*detailRead{},
-		loaded:      true,
-		key:         d.liveQueryKey(),
+		items:   map[string]api.HistoryItem{selected.id: {ID: selected.id, Kind: "text"}},
+		details: history.Details{Content: map[string]history.Detail{selected.id: {ID: selected.id, Text: d.current().text}}},
+
+		loaded: true,
+		key:    d.liveQueryKey(),
 
 		actions: []api.Action{{
 			Key:         "example.texttools/upper",
@@ -370,7 +372,7 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 		return live.loaded && !live.loading && !live.detailBusy &&
 			d.current() != nil && d.current().id == "text-1" &&
 			d.current().text == "https://github.com/UniClipboard/UniClipboard/releases" &&
-			len(live.actions) == 1 && len(live.detailReads) == 0 && live.details["img-1"].picture != nil
+			len(live.actions) == 1 && len(live.details.Reads) == 0 && live.media["img-1"].picture != nil
 	})
 
 	moreBefore, ok := tt.AccessByRole(ui.RoleMenuButton, "更多动作")
@@ -443,7 +445,7 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 	d.selectEntry("img-1")
 	waitFor("img-1 original preview loaded", func() bool {
 		current := d.current()
-		return !live.detailBusy && len(live.detailReads) == 0 && current != nil &&
+		return !live.detailBusy && len(live.details.Reads) == 0 && current != nil &&
 			current.id == "img-1" && current.picture != nil && current.picture.edge == 0
 	})
 	imageBefore := d.current().picture
@@ -485,13 +487,13 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 	// Sanity check: an actual Parts availability change MUST still invalidate cached detail.
 	oldItem := api.HistoryItem{Kind: "image", TotalBytes: 100, Parts: []api.HistoryPart{{Available: false, Kind: "representation", MIME: "image/png", Size: 100}}}
 	newItem := api.HistoryItem{Kind: "image", TotalBytes: 100, Parts: []api.HistoryPart{{Available: true, Kind: "representation", MIME: "image/png", Size: 100}}}
-	if !historyContentChanged(oldItem, newItem) {
+	if !history.ContentChanged(oldItem, newItem) {
 		t.Fatal("expected Parts.Available change to count as content change")
 	}
 	sameContent := newItem
 	sameContent.Revision++
 	sameContent.Tags = []string{plugin.TagFavorite}
-	if historyContentChanged(newItem, sameContent) {
+	if history.ContentChanged(newItem, sameContent) {
 		t.Fatal("expected metadata-only favorite change not to count as content change")
 	}
 }

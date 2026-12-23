@@ -77,7 +77,7 @@ func (l *liveState) scheduleWake(d *viewState) {
 			due = retry
 		}
 	}
-	if len(l.detailReads) == 0 && !l.previewHeapDue.IsZero() && (due.IsZero() || l.previewHeapDue.Before(due)) {
+	if len(l.details.Reads) == 0 && !l.previewHeapDue.IsZero() && (due.IsZero() || l.previewHeapDue.Before(due)) {
 		due = l.previewHeapDue
 	}
 	if l.foregroundLoading && !l.loadingSince.IsZero() {

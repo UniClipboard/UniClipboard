@@ -667,11 +667,10 @@ func newMockLiveState(ctx context.Context, cancel context.CancelFunc, d *viewSta
 		jobs:    make(chan func(context.Context) func(), 4),
 		results: nil,
 
-		items:       map[string]api.HistoryItem{},
-		details:     map[string]entry{},
-		detailReads: map[string]*detailRead{},
-		loaded:      true,
-		key:         d.liveQueryKey(),
+		items: map[string]api.HistoryItem{},
+
+		loaded: true,
+		key:    d.liveQueryKey(),
 	}
 }
 
@@ -746,7 +745,7 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 			defer cancel()
 			live := newMockLiveState(ctx, cancel, d)
 			live.items[selected.id] = api.HistoryItem{ID: selected.id, Kind: "text"}
-			live.details[selected.id] = *selected
+			seedFixtureDetail(live, *selected)
 			live.actions = []api.Action{{
 				Key:         "example.texttools/upper",
 				PluginID:    "example.texttools",

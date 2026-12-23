@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -23,8 +24,8 @@ func TestValidHTTPURL(t *testing.T) {
 		"https://wss.ink/f/abc123",
 		"  http://example.com/path?q=1#frag  ",
 	} {
-		if got := validHTTPURL(good); got == "" {
-			t.Errorf("validHTTPURL(%q) = empty, want valid", good)
+		if got := history.HTTPURL(good); got == "" {
+			t.Errorf("history.HTTPURL(%q) = empty, want valid", good)
 		}
 	}
 	for _, bad := range []string{
@@ -35,22 +36,22 @@ func TestValidHTTPURL(t *testing.T) {
 		"https://example.com/with space",
 		"not a url",
 	} {
-		if got := validHTTPURL(bad); got != "" {
-			t.Errorf("validHTTPURL(%q) = %q, want empty", bad, got)
+		if got := history.HTTPURL(bad); got != "" {
+			t.Errorf("history.HTTPURL(%q) = %q, want empty", bad, got)
 		}
 	}
 }
 
 func TestQRScannableURL(t *testing.T) {
-	exactMax := "https://example.com/" + strings.Repeat("a", maxActionQRURLBytes-len("https://example.com/"))
+	exactMax := "https://example.com/" + strings.Repeat("a", history.MaxActionQRURLBytes-len("https://example.com/"))
 	for _, good := range []string{
 		"https://wss.ink/f/demo2026share",
 		"https://wormhole.app/demo123#k9vX_secretKeyFragment",
 		"  http://192.168.1.20:8080/dl/file.zip  ",
 		exactMax,
 	} {
-		if got := qrScannableURL(good); got == "" {
-			t.Errorf("qrScannableURL(%q) = empty, want scannable", good)
+		if got := history.QRScannableURL(good); got == "" {
+			t.Errorf("history.QRScannableURL(%q) = empty, want scannable", good)
 		}
 	}
 	tooLong := exactMax + "x"
@@ -66,8 +67,8 @@ func TestQRScannableURL(t *testing.T) {
 		"http://0.0.0.0:8080/share",
 		tooLong,
 	} {
-		if got := qrScannableURL(bad); got != "" {
-			t.Errorf("qrScannableURL(%q) = %q, want empty", bad, got)
+		if got := history.QRScannableURL(bad); got != "" {
+			t.Errorf("history.QRScannableURL(%q) = %q, want empty", bad, got)
 		}
 	}
 }
@@ -180,12 +181,11 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	live := &liveState{
-		ctx:         ctx,
-		client:      api.NewClient(socket),
-		jobs:        make(chan func(context.Context) func(), 4),
-		results:     make(chan func(), 4),
-		details:     map[string]entry{},
-		detailReads: map[string]*detailRead{},
+		ctx:     ctx,
+		client:  api.NewClient(socket),
+		jobs:    make(chan func(context.Context) func(), 4),
+		results: make(chan func(), 4),
+
 		items: map[string]api.HistoryItem{
 			"code": {ID: "code", Kind: "text"},
 		},
@@ -232,6 +232,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 			},
 		},
 	}
+	live.history = history.New(ctx, live.client, false, live.post)
 	go live.work()
 
 	drain := func(t *testing.T, d *viewState) {

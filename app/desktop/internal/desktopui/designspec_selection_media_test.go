@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -108,7 +110,7 @@ func runQuickPanelSelectionMediaCell(
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(10 * time.Millisecond)
-		if len(p.live.d.live.detailReads) == 0 && p.live.d.selected == "img-2" {
+		if len(p.live.d.live.details.Reads) == 0 && p.live.d.selected == "img-2" {
 			break
 		}
 		time.Sleep(time.Millisecond)
@@ -117,10 +119,10 @@ func runQuickPanelSelectionMediaCell(
 	settledImg := cloneRGBA(tt.Image())
 
 	// Verify tier upgrade/downgrade completed and retained thumbnail for instant demotion.
-	if got := p.live.d.live.details["img-2"].picture; got == nil || got.edge != 0 || got.thumbnail == nil || got.thumbnail.edge <= 0 {
+	if got := p.live.d.live.media["img-2"].picture; got == nil || got.edge != 0 || got.thumbnail == nil || got.thumbnail.edge <= 0 {
 		t.Fatalf("expected img-2 upgraded to edge=0 with retained thumbnail, got %+v", got)
 	}
-	if got := p.live.d.live.details["img-1"].picture; got == nil || got.edge <= 0 {
+	if got := p.live.d.live.media["img-1"].picture; got == nil || got.edge <= 0 {
 		t.Fatalf("expected img-1 downgraded to thumbnail tier (edge>0), got %+v", got)
 	}
 
@@ -129,7 +131,7 @@ func runQuickPanelSelectionMediaCell(
 	p.selectRow(0)
 	tt.Advance(200 * time.Millisecond)
 	backImg := cloneRGBA(tt.Image())
-	if got := p.live.d.live.details["img-2"].picture; got == nil || got.edge <= 0 {
+	if got := p.live.d.live.media["img-2"].picture; got == nil || got.edge <= 0 {
 		t.Fatalf("expected img-2 to demote instantly to thumbnail tier on switch back, got %+v", got)
 	}
 
@@ -261,7 +263,10 @@ func newQuickPanelMediaFixture(t *testing.T, theme, locale string, imageGrid boo
 	d.entries = nil
 	d.selected = "img-1"
 	for _, s := range specs {
-		pic, errMsg := readPreviewImage(ctx, bytes.NewReader(rawByID[s.id]), s.edge)
+		var media detailMedia
+		picture, problem := history.ReadPreviewImage(ctx, bytes.NewReader(rawByID[s.id]), s.edge, media.decoder())
+		media.bind(history.Detail{Picture: picture}, detailMedia{}, false)
+		pic, errMsg := media.picture, detailMessage(problem)
 		if errMsg != "" || pic == nil {
 			t.Fatalf("readPreviewImage(%s, edge=%d) failed: %s", s.id, s.edge, errMsg)
 		}
@@ -280,7 +285,7 @@ func newQuickPanelMediaFixture(t *testing.T, theme, locale string, imageGrid boo
 			date:    "今天 10:46",
 			picture: pic,
 		}
-		live.details[s.id] = e
+		seedFixtureDetail(live, e)
 		d.entries = append(d.entries, e)
 	}
 
@@ -298,7 +303,7 @@ func newQuickPanelMediaFixture(t *testing.T, theme, locale string, imageGrid boo
 	d.isQuickPanel = true
 	live.key = d.liveQueryKey()
 	live.displayedKey = live.key
-	live.detailWindow = []string{"img-1", "img-2", "img-3"}
+	live.details.Window = []string{"img-1", "img-2", "img-3"}
 	live.appliedSerial = 1
 	live.contentSerial = 1
 	p.live.poll(p)

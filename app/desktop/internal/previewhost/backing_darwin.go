@@ -1,14 +1,16 @@
-package desktopui
+package previewhost
 
 import (
 	"io"
 	"os"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+
 	"golang.org/x/sys/unix"
 )
 
 func init() {
-	mapPreviewOriginal = mapOriginalPNG
+	MapOriginal = mapOriginalPNG
 }
 
 // The unlinked file keeps the reconstruction bytes available as clean,
@@ -28,8 +30,8 @@ func mapOriginalPNG(r io.Reader) ([]byte, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if size > streamPreviewBytes {
-		return nil, nil, errPreviewInputTooLarge
+	if size > history.StreamPreviewBytes {
+		return nil, nil, history.ErrPreviewInputTooLarge
 	}
 	if size == 0 {
 		return []byte{}, nil, nil

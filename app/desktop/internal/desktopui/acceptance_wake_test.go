@@ -112,7 +112,7 @@ func scenarioEventWakeup(t *testing.T) {
 	defer view.Close()
 	wait("initial async completion", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return desktop.d.live.loaded && !desktop.d.live.loading && len(desktop.d.live.detailReads) == 0 && desktop.d.current() != nil && desktop.d.current().text == "wake initial text"
+		return desktop.d.live.loaded && !desktop.d.live.loading && len(desktop.d.live.details.Reads) == 0 && desktop.d.current() != nil && desktop.d.current().text == "wake initial text"
 	})
 	// Let all initial query/count/catalogue completions and component motion end.
 	for n := 0; n < 30; n++ {
@@ -156,7 +156,7 @@ func scenarioEventWakeup(t *testing.T) {
 	defer panel.Close()
 	wait("quick-panel initial results", func() bool {
 		panel.Advance(20 * time.Millisecond)
-		return quick.live.d.live.loaded && !quick.live.d.live.loading && len(quick.live.d.live.detailReads) == 0
+		return quick.live.d.live.loaded && !quick.live.d.live.loading && len(quick.live.d.live.details.Reads) == 0
 	})
 	for n := 0; n < 30; n++ {
 		time.Sleep(10 * time.Millisecond)

@@ -6,17 +6,15 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	api "github.com/uniclipboard/unic/internal/localapi"
-	"github.com/uniclipboard/unic/plugin"
 )
 
 type tagEditorState struct {
@@ -42,49 +40,23 @@ func (d *viewState) openTagEditor() {
 
 // The shared registry owns names, counts and colors. The editor owns only one intent.
 func (d *viewState) tagSuggestions(v *entry, query string) []desktopkit.SearchSuggestion {
-	name := strings.TrimSpace(query)
-	needle := strings.ToLower(name)
-	exists := false
-	var similar, frequent []historyTag
+	choices := make([]history.TagChoice, 0, len(d.tags))
 	for _, tag := range d.tags {
-		if strings.EqualFold(d.tagLabel(tag.id), name) || tag.id == name {
-			exists = true
+		choice := history.TagChoice{ID: tag.id, Label: tag.name, Builtin: tag.builtin}
+		if tag.builtin {
+			choice.Label = d.tr(tag.name)
+		} else {
+			choice.Count = d.tagCount(tag.id)
 		}
-		if tag.builtin || slices.Contains(v.tags, tag.id) {
-			continue
-		}
-		frequent = append(frequent, tag)
-		if needle != "" && strings.Contains(strings.ToLower(tag.name), needle) {
-			similar = append(similar, tag)
-		}
+		choices = append(choices, choice)
 	}
-	byUse := func(a, b historyTag) int { return d.tagCount(b.id) - d.tagCount(a.id) }
-	candidates := similar
-	limit := 6
-	if len(similar) == 0 {
-		candidates = frequent
-		if needle != "" {
-			limit = 3
-		}
-	}
-	slices.SortStableFunc(candidates, func(a, b historyTag) int {
-		if len(similar) > 0 {
-			ap, bp := strings.HasPrefix(strings.ToLower(a.name), needle), strings.HasPrefix(strings.ToLower(b.name), needle)
-			if ap != bp {
-				if ap {
-					return -1
-				}
-				return 1
-			}
-		}
-		return byUse(a, b)
-	})
+	name, candidates := history.SuggestTags(query, v.tags, choices)
 	var out []desktopkit.SearchSuggestion
-	if name != "" && name != plugin.TagFavorite && !exists && !strings.HasPrefix(name, "builtin:") && utf8.RuneCountInString(name) <= 64 {
+	if name != "" {
 		out = append(out, desktopkit.SearchSuggestion{ID: name, Label: fmt.Sprintf(d.tr("新建 #%s"), name), Create: true})
 	}
-	for _, tag := range candidates[:min(limit, len(candidates))] {
-		out = append(out, desktopkit.SearchSuggestion{ID: tag.id, Label: "#" + d.tagLabel(tag.id), Swatch: tag.color, Detail: fmt.Sprintf(d.tr("%d 项"), d.tagCount(tag.id))})
+	for _, tag := range candidates {
+		out = append(out, desktopkit.SearchSuggestion{ID: tag.ID, Label: "#" + tag.Label, Swatch: d.tagColor(tag.ID), Detail: fmt.Sprintf(d.tr("%d 项"), tag.Count)})
 	}
 	return out
 }
@@ -123,7 +95,7 @@ func (d *viewState) detailTags(k desktopkit.Kit, v *entry) {
 				Color: tag.color, RemoveLabel: tag.removeLabel,
 				OnRemove: func() {
 					if item := current(); item != nil && !d.live.busy {
-						tags := slices.DeleteFunc(slices.Clone(item.tags), func(id string) bool { return id == tag.id })
+						tags := history.RemoveTag(item.tags, tag.id)
 						d.setEntryTags(item.id, tags)
 						d.live.wake()
 						d.publishView()
@@ -217,10 +189,13 @@ func (d *viewState) mountTagEditor(k desktopkit.Kit, current func() *entry) {
 }
 
 func (d *viewState) pickTag(v *entry, s desktopkit.SearchSuggestion, color desktopkit.TagColor) {
-	if d.selected != v.id || s.ID == plugin.TagFavorite || d.live.busy || slices.Contains(v.tags, s.ID) {
+	if d.selected != v.id || d.live.busy {
 		return
 	}
-	tags := append(slices.Clone(v.tags), s.ID)
+	tags, ok := history.AddTag(v.tags, s.ID)
+	if !ok {
+		return
+	}
 	if !s.Create {
 		d.setEntryTags(v.id, tags)
 		d.tagEditor.open = false
@@ -235,12 +210,10 @@ func (d *viewState) pickTag(v *entry, s desktopkit.SearchSuggestion, color deskt
 	}
 	cfg.Desktop.TagColors[tagColorKey(s.ID)] = string(color)
 	revision := d.live.config.Revision
-	item, ok := d.live.items[v.id]
-	if !ok {
+	saveTags := d.live.history.PrepareTags(v.id, tags, d.applyHistoryTags)
+	if saveTags == nil {
 		return
 	}
-	tags = withFavoriteTag(tags, slices.Contains(item.Tags, plugin.TagFavorite))
-	entryID := v.id
 	client := d.live.client
 	d.mutate(refresh.History|refresh.Config, func(ctx context.Context) error {
 		var buf bytes.Buffer
@@ -254,8 +227,7 @@ func (d *viewState) pickTag(v *entry, s desktopkit.SearchSuggestion, color deskt
 		if state.ApplyError != "" {
 			return &api.Error{Reason: "config_apply_failed"}
 		}
-		_, err = client.UpdateHistory(ctx, entryID, api.HistoryUpdate{Revision: item.Revision, Tags: &tags})
-		return err
+		return saveTags(ctx)
 	}, "标签已保存")
 	d.tagEditor.open = false
 }

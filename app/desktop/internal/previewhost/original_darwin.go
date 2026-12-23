@@ -1,7 +1,7 @@
 //go:build darwin && cgo
 
 //nolint:gocritic // dupImport reports cgo's generated unsafe imports as duplicates.
-package desktopui
+package previewhost
 
 /*
 #cgo CFLAGS: -x objective-c
@@ -109,10 +109,9 @@ import (
 	"github.com/uniclipboard/unic/internal/imagepreview"
 )
 
+func init() { RenderOriginal = renderOriginalImagePreview }
+
 func renderOriginalImagePreview(ctx context.Context, source *os.File, size int64, mediaType string, maxEdge int) ([]byte, image.Point, error) {
-	if mediaType != clip.JPEG && mediaType != clip.TIFF {
-		return renderGoImagePreview(ctx, source, mediaType, maxEdge)
-	}
 	// The native provider only needs the open descriptor. Drop the name before
 	// calling the decoder so an interrupted decode cannot leave the original.
 	unlinkErr := os.Remove(source.Name())

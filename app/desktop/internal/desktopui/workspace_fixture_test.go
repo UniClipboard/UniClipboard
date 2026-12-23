@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/announcements"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
@@ -69,13 +70,12 @@ func newFixtureHistory(t *testing.T, layout, selected string, entries []fixtures
 	desktop := openFixtureDesktop(t, "history", data)
 	for i := range desktop.d.entries {
 		row := &desktop.d.entries[i]
-		detail := loadSearchEntry(t.Context(), desktop.d.live.client, desktop.d.live.items[row.id], 0)
-		copyDetail(row, detail)
+		loadFixtureDetail(t.Context(), desktop.d.live.client, desktop.d.live.items[row.id], 0, row)
 	}
 	// These cases inspect preloaded content presentation. Individual tests
 	// supply the enrichment or bitmap they want to measure.
 	desktop.d.live.cancel()
-	desktop.d.live.detailEpoch++
+	desktop.d.live.details.Reset()
 	return desktop
 }
 
@@ -198,10 +198,10 @@ func waitFixtureHistoryPreviews(t *testing.T, view *ui.Tester, d *viewState) {
 	t.Helper()
 	waitFixtureView(t, view, func() bool {
 		live := d.live
-		if len(live.detailWindow) == 0 || len(live.detailReads) != 0 {
+		if len(live.details.Window) == 0 || len(live.details.Reads) != 0 {
 			return false
 		}
-		for _, id := range live.detailWindow {
+		for _, id := range live.details.Window {
 			if !d.detailCached(id) {
 				return false
 			}
@@ -217,4 +217,32 @@ func settleFixtureHistory(t *testing.T, view *ui.Tester, d *viewState) {
 		l := d.live
 		return l.loaded && !l.busy && !l.loading && l.displayedKey == d.liveQueryKey()
 	})
+}
+
+func loadFixtureDetail(ctx context.Context, client *api.Client, it api.HistoryItem, edge int, row *entry) {
+	var media detailMedia
+	v := history.LoadDetail(ctx, client, it, edge, media.decoder())
+	media.bind(v, detailMedia{}, false)
+	projectDetail(row, v, media)
+}
+
+func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem, edge int) entry {
+	row := projectHistory(it)
+	loadFixtureDetail(ctx, client, it, edge, &row)
+	return row
+}
+
+func seedFixtureDetail(l *liveState, e entry) {
+	if l.details.Content == nil {
+		l.details.Content = map[string]history.Detail{}
+	}
+	if l.media == nil {
+		l.media = map[string]detailMedia{}
+	}
+	v := history.Detail{ID: e.id, Text: e.text, Folder: e.folder, PreviewRevision: e.previewRevision}
+	if e.picture != nil {
+		v.Picture = &history.Picture{Edge: e.picture.edge, Width: e.picture.width, Height: e.picture.height}
+	}
+	l.details.Content[e.id] = v
+	l.media[e.id] = detailMedia{picture: e.picture, rich: e.rich}
 }

@@ -123,6 +123,35 @@ func scenarioSheetExitStability(t *testing.T) {
 				if len(d.tagManager.selected) != 0 {
 					t.Fatal("selection not cleaned after exit")
 				}
+				if closeBy != "done" {
+					return
+				}
+
+				// A new open request during exit must cancel the old deadline.
+				// The modal still captures input, so replay the owner request.
+				if err := tt.Click("管理标签"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Advance(350 * time.Millisecond)
+				if err := tt.Click("完成"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Advance(60 * time.Millisecond)
+				d.tagsOpen = true
+				d.publishView()
+				tt.Frame()
+				tt.Advance(350 * time.Millisecond)
+				reopened, ok := tt.AccessByRole(ui.RoleDialog, "管理标签")
+				if !ok || math.Abs(float64(rest.Bounds.W-reopened.Bounds.W)) > .5 {
+					t.Fatal("previous exit interrupted the reopened sheet")
+				}
+				if err := tt.Click("完成"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Advance(350 * time.Millisecond)
+				if _, ok := tt.AccessByRole(ui.RoleDialog, "管理标签"); ok {
+					t.Fatal("reopened sheet retained modal input after Done")
+				}
 			})
 		}
 	}

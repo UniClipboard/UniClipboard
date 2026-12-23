@@ -26,7 +26,7 @@ func (l *liveState) noteHistoryPaint(d *viewState, frameTime time.Time) {
 // releasePreviewHeap returns unused pages after preview work and painting settle.
 // The view thread owns the deadline. Collection itself runs in the background.
 func (l *liveState) releasePreviewHeap() {
-	if l.previewHeapDue.IsZero() || len(l.detailReads) != 0 || time.Now().Before(l.previewHeapDue) {
+	if l.previewHeapDue.IsZero() || len(l.details.Reads) != 0 || time.Now().Before(l.previewHeapDue) {
 		return
 	}
 	l.previewHeapDue = time.Time{}

@@ -215,6 +215,7 @@ func runPanel(settings *config.Manager) error {
 			})
 		})
 		p.panel.SetPreferredLanguages(mygo.App.PreferredLanguages())
+		p.panel.SetOpenExternal(host.OpenHTTPURL)
 		p.panel.SetProfileDir(dir)
 		p.panel.SetVisibilityCallback(func(visible bool) {
 			if visible {

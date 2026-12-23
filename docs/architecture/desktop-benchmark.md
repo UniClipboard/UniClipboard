@@ -11,6 +11,8 @@ paths:
   - app/desktop/internal/helper/roles_native.go
   - app/desktop/internal/desktopui/live.go
   - app/desktop/internal/desktopapp/history/session.go
+  - app/desktop/internal/desktopapp/history/details.go
+  - app/desktop/internal/desktopui/live_details.go
   - app/desktop/internal/desktopapp/history/browse.go
   - app/desktop/internal/desktopapp/history/projection.go
   - app/desktop/internal/desktopui/live_history.go
@@ -110,6 +112,7 @@ and retains the checksummed evidence on failure.
   - **Track A (`production`)** uses the native clipboard and stripped release binaries with `-trimpath` and `-ldflags="-s -w"`. Windows adds `-H windowsgui`. This build excludes race detection, automation sockets and benchmark probes.
   - **Track B (`interactive`)** adds `bench_probe` to `unicd` and `desktop_e2e,bench_probe` to the Desktop pair. `UNIC_DESKTOP_E2E_STATE_DIR` isolates clipboard state. `UNIC_DESKTOP_E2E_AUTOMATION_SOCKET` selects the UI automation socket. The five-second JSONL probe requires a nonempty `UNIC_BENCH_METRICS_DIR`. Helper reports runtime counters. Only the GUI and Quick Panel sample window caches on the main thread.
   - Track B `bench_probe` 采集 `runtime/metrics`（`heap_alloc`、`heap_inuse`、`heap_sys`、`heap_released`、`stack_inuse`、`num_gc`、`goroutines`）以及桌面 UI 缓存与 `weak.Pointer` 对象存活归因（条目数、detail 缓存、image owner、原图、GPU 纹理存活）。探针严禁监听端口、记录剪贴板/历史正文或调用 `runtime.GC()` / 覆盖 `GOGC` / `GOMEMLIMIT`。
+  - The cache probe counts accepted details, viewport IDs and occupied read slots in the application scheduler. It counts distinct bitmap owners from the render binding, visible rows and retained selection. Cancelled reads remain occupied until dispatch.
   - The original-preview probe emits readiness once per selection within a view. Each warm Quick Panel reopen creates a new view, so selecting the same image emits a fresh event with process-wide monotonic sequence numbers.
 - **双平台指标物理口径与事后归因（不可混算）**：
   - **macOS**：headline 指标采用内核 `ri_phys_footprint`（`PhysFootprintBytes`，对齐 Activity Monitor 内存列），同步采样 `RSSBytes`、`LifetimeMaxPhysFootprintBytes`、`cpu_total_ns`、idle/interrupt wakeups、threads、FDs；阶段末采集 `footprint -j` 区域归因与 `top` 交叉校验。

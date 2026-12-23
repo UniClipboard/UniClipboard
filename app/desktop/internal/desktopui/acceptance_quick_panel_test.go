@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
@@ -410,7 +412,7 @@ func scenarioQuickPanel(t *testing.T) {
 		clipboard := bindFixtureQuick(t, p)
 		tt := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: true})
 		waitFixtureView(t, tt, func() bool {
-			return len(p.rows) == 1 && p.live.d.live.details["large"].contentError != ""
+			return len(p.rows) == 1 && p.live.d.live.details.Content["large"].Problem != history.ContentOK
 		})
 		if p.rows[0].lost {
 			t.Fatal("preview limit marked readable text lost")

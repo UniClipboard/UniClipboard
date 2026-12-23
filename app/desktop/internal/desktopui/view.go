@@ -16,6 +16,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
@@ -34,7 +35,7 @@ type entry struct {
 	syncBackends                        []api.HistoryBackendSync
 	syncTargets                         []api.HistoryTargetSync
 	contentError, previewError          string
-	contentLost, contentBusy            bool
+	contentLost                         bool
 	syncState                           string
 	createdAt                           int64
 	lastUsedAt                          int64
@@ -42,9 +43,8 @@ type entry struct {
 	kind                                desktopkit.ContentKind
 	tags                                []string
 	pinned                              bool
-	folder                              *folderInfo
+	folder                              *desktopmodel.Folder
 	linkPreview                         *linkPreviewInfo
-	verificationCandidate               builtinpreview.VerificationCodeRange
 	verificationCode                    string
 	colorPreview                        *builtinpreview.RGBColor
 	jsonPreview                         *builtinpreview.JSONSummary
@@ -63,24 +63,6 @@ type linkPreviewInfo struct {
 	canonical   string
 	favicon     ui.ImageSource
 	thumbnail   *historyImage
-}
-
-// folderInfo is the display model of a folder entry. Rows exist only for snapshots.
-type folderInfo struct {
-	names     []string
-	reference bool
-	files     int
-	dirs      int
-	bytes     int64
-	rows      []folderRow
-	truncated bool
-	listError bool // the live folder could not be read
-}
-type folderRow struct {
-	depth int
-	name  string
-	dir   bool
-	size  int64
 }
 
 func humanBytes(n int64) string {
@@ -236,7 +218,7 @@ type viewState struct {
 	copyText                                                            func(string) error
 	openQuickPanel                                                      func()
 	saveExportFile                                                      func(title, defaultName, mime string) (string, error)
-	revealFile                                                          func(string) error
+	openFile                                                            func(target, value string) error
 	announcement                                                        announcementState
 	lightweightClose                                                    lightweightCloseState
 
@@ -699,10 +681,6 @@ func (d *viewState) applyConfirmation() {
 		d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error { return client.RemoveChannel(ctx, id, rev) }, "外部渠道已移除")
 	default:
 		ids := d.confirmEntries
-		d.deleteLiveEntries(ids, func() {
-			if slices.Contains(ids, d.selected) {
-				d.live.history.DeletedID = d.selected
-			}
-		})
+		d.deleteLiveEntries(ids, func() { d.live.history.ConfirmDeleted(ids) })
 	}
 }

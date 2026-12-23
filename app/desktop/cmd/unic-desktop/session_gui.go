@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
@@ -348,6 +349,8 @@ func (s *desktopSession) openHistory(flow *setupflow.Flow) {
 		screen.OnFirstHistoryFrame(func() { s.startup.send("", "ready") })
 	}
 	screen.SetPreferredLanguages(mygo.App.PreferredLanguages())
+	screen.SetOpenExternal(host.OpenHTTPURL)
+	screen.SetHistoryFiles(host.PickHistoryExport, cuehelper.ExecuteOpenEffect)
 	bindStorageActions(screen, s.g.win, s.dir)
 	bindDesktopDiagnostics(screen, s.dir, s.g.c, s.currentLanguage)
 	bindBackupActions(screen, s.currentLanguage)

@@ -49,7 +49,7 @@ func TestHistoryMultiSelectInspectorAndDock(t *testing.T) {
 	if err := tt.Click("收藏"); err != nil {
 		t.Fatalf("click favorite: %v", err)
 	}
-	waitFixtureView(t, tt, func() bool { return !d.live.busy && d.allFavorited([]string{"e1", "e2", "e3"}) })
+	waitFixtureView(t, tt, func() bool { return !d.live.busy && d.live.history.AllFavorited([]string{"e1", "e2", "e3"}) })
 	if !tt.HasText("3 / 3") {
 		t.Fatal("favorite fact did not update to 3 / 3")
 	}

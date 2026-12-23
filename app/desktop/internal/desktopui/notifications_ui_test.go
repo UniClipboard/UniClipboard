@@ -41,7 +41,7 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 		results: make(chan func(), 32),
 		jobs:    make(chan func(context.Context) func(), 16),
 		items:   map[string]api.HistoryItem{},
-		details: map[string]entry{},
+
 		pending: map[string]api.PendingPeer{
 			"dev-m02": {ID: "dev-m02", Name: "M02 Physical", ByCode: true, Fingerprint: "8F18 D856 C0E4 D7DF", Revision: 1},
 		},
@@ -125,7 +125,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 		results: make(chan func(), 32),
 		jobs:    make(chan func(context.Context) func(), 16),
 		items:   map[string]api.HistoryItem{},
-		details: map[string]entry{},
+
 		pending: map[string]api.PendingPeer{},
 		config:  config.State{Revision: "rev-1", Config: config.Default()},
 	}
@@ -233,7 +233,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 			results: make(chan func(), 32),
 			jobs:    make(chan func(context.Context) func(), 16),
 			items:   map[string]api.HistoryItem{},
-			details: map[string]entry{},
+
 			pending: map[string]api.PendingPeer{
 				"dev-m02": {ID: "dev-m02", Name: "M02 Physical", ByCode: true, Fingerprint: "8F18 D856 C0E4 D7DF D6BD C71F 5D28 B72C", Revision: 1},
 			},
@@ -285,7 +285,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 				results: make(chan func(), 32),
 				jobs:    make(chan func(context.Context) func(), 16),
 				items:   map[string]api.HistoryItem{},
-				details: map[string]entry{},
+
 				pending: map[string]api.PendingPeer{},
 				config:  config.State{Revision: "rev-1", Config: config.Default()},
 			}

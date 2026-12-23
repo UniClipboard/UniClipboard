@@ -4,12 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
-	"net/netip"
-	"net/url"
-	"os/exec"
-	"runtime"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -17,11 +12,11 @@ import (
 	"github.com/skip2/go-qrcode"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
 const (
-	maxActionQRURLBytes  = 1024
 	actionQRMediumCutoff = 512
 	actionQRMinPixels    = 512
 )
@@ -39,47 +34,10 @@ type actionResultState struct {
 	truncated   bool
 }
 
-// validHTTPURL returns a trimmed single-line http(s) URL, or "" if raw is not one.
-func validHTTPURL(raw string) string {
-	s := strings.TrimSpace(raw)
-	if s == "" || strings.ContainsAny(s, "\r\n\t ") {
-		return ""
-	}
-	u, err := url.Parse(s)
-	if err != nil || u.Host == "" {
-		return ""
-	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return ""
-	}
-	return s
-}
-
-// qrScannableURL returns a trimmed http(s) URL suitable for a phone-scannable
-// QR code, or "" when raw is not a valid non-loopback URL within length bounds.
-func qrScannableURL(raw string) string {
-	target := validHTTPURL(raw)
-	if target == "" || len(target) > maxActionQRURLBytes {
-		return ""
-	}
-	u, err := url.Parse(target)
-	if err != nil {
-		return ""
-	}
-	host := strings.ToLower(u.Hostname())
-	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
-		return ""
-	}
-	if addr, err := netip.ParseAddr(host); err == nil && (addr.IsLoopback() || addr.IsUnspecified()) {
-		return ""
-	}
-	return target
-}
-
 // encodeActionQRImage renders a local, integer-scaled QR code with the standard
 // four-module white quiet zone. It never performs network I/O or logs the URL.
 func encodeActionQRImage(raw string) *image.NRGBA {
-	target := qrScannableURL(raw)
+	target := history.QRScannableURL(raw)
 	if target == "" {
 		return nil
 	}
@@ -97,32 +55,15 @@ func newActionResultQR(img *image.NRGBA) *ui.Bitmap {
 	return ui.NewBitmap(img)
 }
 
-func openSystemURL(raw string) error {
-	target := validHTTPURL(raw)
-	if target == "" {
-		return errors.New("only http and https URLs are supported")
-	}
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.Command("open", target)
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", target)
-	default:
-		cmd = exec.Command("xdg-open", target)
-	}
-	return cmd.Start()
-}
-
 func (d *viewState) openExternalURL(raw string) error {
-	target := validHTTPURL(raw)
+	target := history.HTTPURL(raw)
 	if target == "" {
 		return errors.New("only http and https URLs are supported")
 	}
 	if d.openURL != nil {
 		return d.openURL(target)
 	}
-	return openSystemURL(target)
+	return errors.New("URL opener unavailable")
 }
 
 func (d *viewState) copyHistoryID(id string, onApplied func()) {
@@ -133,12 +74,11 @@ func (d *viewState) copyHistoryID(id string, onApplied func()) {
 	if l.busy {
 		return
 	}
-	request := "desktop-" + newRequestID()
-	copy := l.copyHistory(id, request)
+	restore := l.history.PrepareRestore(id, l.clipboardUnavailable, l.copyFallback)
 	l.startBusy("")
 	l.message = ""
 	if !l.enqueue(func(ctx context.Context) func() {
-		err := copy(ctx)
+		err := restore(ctx)
 		return func() {
 			l.stopBusy()
 			l.history.Changed()
@@ -175,12 +115,6 @@ func (d *viewState) focusHistoryItem(id string) {
 	d.live.history.PendingID = id
 	d.live.history.Changed()
 	d.live.wake()
-}
-
-func (d *viewState) cancelRunningAction() {
-	if d.live.actionCancel != nil {
-		d.live.actionCancel()
-	}
 }
 
 func (d *viewState) actionResultDialog(k desktopkit.Kit) {

@@ -32,6 +32,7 @@ type ProcessPanel struct {
 	native             *capturedPlatform
 	settings           func() config.Config
 	root               func(string)
+	openURL            func(string) error
 	onVisibility       func(bool)
 	onViewReleased     func()
 	onStartStack       func([]string)
@@ -42,6 +43,9 @@ type ProcessPanel struct {
 	resume             panelResume
 	preferredLanguages []string
 }
+
+// SetOpenExternal supplies the native link handler to every new panel opening.
+func (p *ProcessPanel) SetOpenExternal(open func(string) error) { p.openURL = open }
 
 // SetPreferredLanguages sets the OS preferred languages used when desktop.language is unset.
 func (p *ProcessPanel) SetPreferredLanguages(langs []string) {
@@ -146,6 +150,7 @@ func (p *ProcessPanel) Focus() {
 }
 func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 	q := newLiveQuick(p.ctx, p.client, "system", p.root)
+	q.live.d.openURL = p.openURL
 	q.live.d.live.config.Config = p.settings()
 	q.live.d.preferredLanguages = append([]string(nil), p.preferredLanguages...)
 	q.live.d.language = q.live.d.live.config.Config.Desktop.Language

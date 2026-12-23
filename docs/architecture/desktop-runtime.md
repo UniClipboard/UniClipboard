@@ -16,6 +16,7 @@ paths:
   - app/desktop/internal/desktopui
   - app/desktop/internal/desktopapp
   - app/desktop/internal/desktopmodel
+  - app/desktop/internal/previewhost
   - app/desktop/internal/desktopdemo
   - app/desktop/cmd/unic-desktop-demo
   - internal/localapi
@@ -539,6 +540,12 @@ Desktop loads history in 50-entry cursor pages as the list or grid approaches it
 
 When a replacement query publishes results, the main history list or grid scrolls to the first group header. If the results contain an item that Desktop has requested to reveal, Desktop scrolls that item into view instead.
 
+The [tag manager sheet](../../app/desktop/internal/desktopkit/sheet.go)
+keeps its modal scope and selection through the exit animation. The native
+owner schedules the end of that animation at the BoardUI deadline so input
+returns to history even if the host stops delivering frames. Reopening the
+sheet cancels the previous deadline.
+
 ### History previews
 
 When copying a history item returns `unsupported`, Desktop tells the user that
@@ -961,7 +968,7 @@ Cleanup does not enumerate unknown default-cache directories merely because thei
 - [History reads](../../app/desktop/internal/desktopapp/history/browse.go) probe the service revision and traverse the bounded window.
 - [Service events](../../app/desktop/internal/desktopapp/refresh/events.go) select the affected readers. [Metadata reads](../../app/desktop/internal/desktopapp/refresh/metadata.go) fetch only the requested fields after startup. The [operation reader](../../app/desktop/internal/desktopapp/refresh/operations.go) tracks transfers and retries independently of history.
 - [Search values](../../app/desktop/internal/desktopmodel/history.go) carry criteria, preview facts and selected IDs without a renderer or service client.
-- [History binding](../../app/desktop/internal/desktopui/live_history.go) projects both sessions into their own lists and detail caches.
+- [History binding](../../app/desktop/internal/desktopui/live_history.go) projects each session into its list and binds the corresponding render resources.
 
 - `internal/localconfig/manager.go`: serialized saves, raw-file revision, watcher, and restart status.
 - `app/service/cmd/unic/cli.go`: configuration commands and cache inventory.
@@ -1032,7 +1039,11 @@ The `search-contract` process runs both sessions without a renderer. It holds a 
 
 In the main window, the toolbar owns focus, grouped badges, the filter menu and the narrow layout. The sidebar updates scope counts and their accessible labels in place. A count update between pointer press and release preserves the click.
 Escape clears the active query and filter tokens. When the field is empty, Escape closes an open filter menu or leaves the field. Focus returns to the narrow toolbar's search button or to the history region in the wide layout.
-Selected full content remains a separate bounded read. Search counts and content reads have independent cancellation and never share the desktop mutation queue.
+The [detail scheduler](../../app/desktop/internal/desktopapp/history/details.go) owns one bounded cache per window. It gives the selection first access to four read slots. Cancelled jobs hold their slots until the owner receives their completions. A process-wide queue admits one main image or single-file read before opening its stream. Thumbnail sizing and encoded preview bytes have separate 32 MiB bounds. Search counts and content reads have independent cancellation and never share the desktop mutation queue.
+
+The [reader](../../app/desktop/internal/desktopapp/history/content.go) selects representations, validates annotation payloads and closes streams. Only confirmed missing, expired or changed content marks an item lost. A busy service pauses prefetch after bounded backoff. The renderer prepares rich text and bitmaps on the worker and installs them on the serial owner after the ID, revision, query and viewport checks. The [native adapter](../../app/desktop/internal/previewhost/original.go) supplies optional mapped storage and platform decoding. A successful bitmap owns its mapping until the renderer drops it. Software paint retains CPU pixels.
+
+History owns favorites, tag edits, accepted deletions, restore, action results and original-byte export. The binding keeps selection gestures, prompts and visual progress. The main window supplies file pickers and external open actions. Quick Panel uses its own open action. These writes retain the existing request identity and use the same local service as the read session.
 Quick Panel keeps its compact field, horizontally scrollable filters, separate suggestion flyout and 300 ms typing delay. It supports multiple types and sources. It can display its first results before device and settings metadata arrives. It skips sidebar counts. Both windows require every selected tag and every text term in one item.
 Search edits that cancel a request keep the latest query pending until a search slot is available, even when trimming whitespace leaves the query key unchanged.
 The Quick Panel highlights the current filter suggestion across the full row with a BoardUI accent fill and on-accent text in both color schemes. The highlight follows arrow-key navigation.

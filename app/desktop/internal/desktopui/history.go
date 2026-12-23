@@ -15,12 +15,11 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
-	"github.com/uniclipboard/unic/internal/quickopen"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -442,7 +441,7 @@ func isImageFilename(name string) bool {
 }
 
 func (d *viewState) detailCached(id string) bool {
-	_, ok := d.live.details[id]
+	_, ok := d.live.details.Content[id]
 	return ok
 }
 
@@ -463,7 +462,7 @@ func (d *viewState) expectImagePreview(v entry) bool {
 				size = p.Size
 			}
 		}
-		if fileCount != 1 || size > streamPreviewBytes {
+		if fileCount != 1 || size > history.StreamPreviewBytes {
 			return false
 		}
 	}
@@ -497,7 +496,7 @@ func (d *viewState) previewTextWhileLoading(v entry) (string, bool) {
 
 func (d *viewState) renderDetailImagePreview(k desktopkit.Kit, v entry, height float32) {
 	img := d.entryImage(v)
-	upgrading := v.picture != nil && !v.picture.matches(0)
+	upgrading := v.picture != nil && v.picture.edge > 0
 	stage := ui.Box().Key("img-stage").Style(style.Width(style.Fill), style.Height(height), style.Overflow(style.Clip), style.Align(style.Center), style.Justify(style.Center))
 	stage.Children(func() {
 		if img.source == nil {
@@ -1043,22 +1042,7 @@ func (d *viewState) historyActionsFor(id, idPrefix string, placements ...string)
 		return nil
 	}
 	var actions []desktopkit.MenuEntry
-	seen := make(map[string]bool)
-	for _, action := range d.live.actions {
-		if seen[action.Key] || !slices.Contains(action.Accepts, item.Kind) {
-			continue
-		}
-		matched := false
-		for _, p := range placements {
-			if slices.Contains(action.Placements, p) {
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			continue
-		}
-		seen[action.Key] = true
+	for action := range history.ActionsFor(d.live.actions, item.Kind, placements) {
 		actions = append(actions, desktopkit.MenuEntry{
 			ID:       idPrefix + action.Key,
 			Label:    d.tr(action.Title),
@@ -1072,7 +1056,7 @@ func (d *viewState) historyActionsFor(id, idPrefix string, placements ...string)
 
 func (d *viewState) historyItemMenu(ids []string) []desktopkit.MenuEntry {
 	pinLabel := d.tr("收藏")
-	if d.allFavorited(ids) {
+	if d.live.history.AllFavorited(ids) {
 		pinLabel = d.tr("取消收藏")
 	}
 	rawSend := d.sendMenuItems()
@@ -1115,15 +1099,7 @@ func (d *viewState) historyItemMenu(ids []string) []desktopkit.MenuEntry {
 
 func (d *viewState) canRevealHistoryItem(id string) bool {
 	l := d.live
-	item := l.items[id]
-	switch item.Kind {
-	case "files", "directory", "directory_reference":
-		return l.config.Config.Desktop.QuickOpen.RevealOrDefault() && slices.ContainsFunc(item.Parts, func(part api.HistoryPart) bool {
-			return part.Available
-		})
-	default:
-		return false
-	}
+	return history.CanReveal(l.items[id], l.config.Config.Desktop.QuickOpen.RevealOrDefault())
 }
 
 func (d *viewState) revealHistoryItem(id string) {
@@ -1132,19 +1108,16 @@ func (d *viewState) revealHistoryItem(id string) {
 	}
 	l := d.live
 	l.enqueue(func(ctx context.Context) func() {
-		result, err := l.client.ExecuteAction(ctx, id, "host.open/reveal", api.ActionInput{})
+		path, unavailable := l.history.ResolveReveal(ctx, id)
 		return func() {
 			if l.ctx.Err() != nil {
 				return
 			}
-			if effect := result.HostOpen; err == nil && effect != nil && effect.Target == quickopen.TargetReveal {
-				if cuehelper.ExecuteOpenEffect(effect.Target, effect.Value) == nil {
-					return
-				}
+			if path != "" && d.revealHistoryPath(path) == nil {
+				return
 			}
 			opts := desktopkit.ToastOptions{ID: toastIDLiveMessage}
-			switch api.ReasonOf(err) {
-			case "unavailable", "not_found", "resource_expired", "source_changed":
+			if unavailable {
 				opts.Description = d.tr("文件内容不可用。")
 			}
 			d.toastError(fmt.Sprintf(d.tr("「%s」执行失败"), d.revealInFolderLabel()), opts)
@@ -1246,7 +1219,7 @@ func (d *viewState) detailDock(k desktopkit.Kit, allowMulti bool) {
 			return dockState{
 				mode:      "multi",
 				lang:      d.currentLanguage(),
-				allPinned: d.allFavorited(ids),
+				allPinned: d.live.history.AllFavorited(ids),
 				busy:      d.live.showBusy(),
 			}
 		}

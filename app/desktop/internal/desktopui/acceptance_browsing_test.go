@@ -503,7 +503,7 @@ func checkPanelPreviewRecovery(ctx context.Context, t *testing.T, client *api.Cl
 	if sustained {
 		waitLiveService(ctx, t, "neighbor reads paused", func() bool {
 			view.Advance(20 * time.Millisecond)
-			return len(p.rows) == 10 && rejected.Load() > 0 && len(l.detailReads) == 0
+			return len(p.rows) == 10 && rejected.Load() > 0 && len(l.details.Reads) == 0
 		})
 		// At most four jobs with one initial attempt and three retries each.
 		receipt["quick_panel_busy_rejections"] = rejected.Load()
@@ -515,7 +515,7 @@ func checkPanelPreviewRecovery(ctx context.Context, t *testing.T, client *api.Cl
 		waitLiveService(ctx, t, "selection resumes paused previews", func() bool {
 			view.Advance(20 * time.Millisecond)
 			return p.selected == 1 && len(p.rows) == 10 && !slices.ContainsFunc(p.rows, func(row qpEntry) bool {
-				return row.lost || l.details[row.id].text == ""
+				return row.lost || l.details.Content[row.id].Text == ""
 			})
 		})
 		return
@@ -528,7 +528,7 @@ func checkPanelPreviewRecovery(ctx context.Context, t *testing.T, client *api.Cl
 		if p.rows[0].lost {
 			t.Fatalf("temporary contention marked a readable row lost (429=%d, 200=%d)", rejected.Load(), opened.Load())
 		}
-		return l.details[selected].text == "browsing row 001" && len(l.detailReads) == 0
+		return l.details.Content[selected].Text == "browsing row 001" && len(l.details.Reads) == 0
 	})
 	receipt["quick_panel_preview"] = map[string]int32{"rejected": rejected.Load(), "opened": opened.Load()}
 	if rejected.Load() == 0 || rejected.Load() > 3 || opened.Load() != 1 {

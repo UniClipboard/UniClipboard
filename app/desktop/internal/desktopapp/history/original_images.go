@@ -1,4 +1,4 @@
-package desktopui
+package history
 
 import (
 	"bufio"
@@ -11,8 +11,6 @@ import (
 	"net/http"
 	"os"
 	"slices"
-
-	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/imagecapture"
@@ -29,19 +27,19 @@ func imagePreviewPart(parts []api.HistoryPart) int {
 	})
 }
 
-func readHistoryImagePreview(ctx context.Context, content api.HistoryContent, edge int, file bool) (picture *historyImage, contentError, previewError string) {
+func readHistoryImagePreview(ctx context.Context, content api.HistoryContent, edge int, file bool, decoder Decoder) (picture *Picture, contentError, previewError Problem) {
 	maxBytes := int64(imagepreview.MaxSourceBytes)
 	var prefix []byte
 	if file {
-		maxBytes = streamPreviewBytes
+		maxBytes = StreamPreviewBytes
 		if content.Size > maxBytes {
-			return nil, "", "内容超过预览大小限制。"
+			return nil, ContentOK, TooLarge
 		}
 		buffer := bufio.NewReaderSize(previewContextReader{ctx: ctx, reader: content}, imagecapture.HeaderBytes)
 		var err error
 		prefix, err = buffer.Peek(imagecapture.HeaderBytes)
 		if err != nil && !errors.Is(err, io.EOF) {
-			return nil, "读取内容失败。", ""
+			return nil, ReadFailed, ContentOK
 		}
 		content.ReadCloser = struct {
 			io.Reader
@@ -54,29 +52,29 @@ func readHistoryImagePreview(ctx context.Context, content api.HistoryContent, ed
 	}
 	switch formatFor(content.MIME, file, prefix).mode {
 	case previewStream:
-		picture, message := readPreviewImage(ctx, content, edge)
+		picture, message := ReadPreviewImage(ctx, content, edge, decoder)
 		if picture != nil {
-			picture.mediaType = content.MIME
+			picture.MediaType = content.MIME
 		}
-		return picture, message, ""
+		return picture, message, ContentOK
 	case previewStage:
-		picture, message := readStagedImagePreview(ctx, content, edge, maxBytes)
-		return picture, "", message
+		picture, message := readStagedImagePreview(ctx, content, edge, maxBytes, decoder)
+		return picture, ContentOK, message
 	default:
-		return nil, "此内容没有可显示的预览。", ""
+		return nil, NoPreview, ContentOK
 	}
 }
 
-func readStagedImagePreview(ctx context.Context, content api.HistoryContent, edge int, maxBytes int64) (*historyImage, string) {
+func readStagedImagePreview(ctx context.Context, content api.HistoryContent, edge int, maxBytes int64, decoder Decoder) (*Picture, Problem) {
 	if content.Size > maxBytes {
-		return nil, "内容超过预览大小限制。"
+		return nil, TooLarge
 	}
 	if ctx.Err() != nil {
-		return nil, "读取内容失败。"
+		return nil, ReadFailed
 	}
 	source, err := os.CreateTemp("", "unic-image-preview-*")
 	if err != nil {
-		return nil, "图片无法预览。"
+		return nil, InvalidImage
 	}
 	defer func() {
 		_ = source.Close()
@@ -85,31 +83,33 @@ func readStagedImagePreview(ctx context.Context, content api.HistoryContent, edg
 	r := previewContextReader{ctx: ctx, reader: content}
 	size, err := io.Copy(source, io.LimitReader(r, maxBytes+1))
 	if size > maxBytes {
-		return nil, "内容超过预览大小限制。"
+		return nil, TooLarge
 	}
 	if err != nil || size == 0 || (content.Size > 0 && size != content.Size) {
-		return nil, "读取内容失败。"
+		return nil, ReadFailed
 	}
 	if ctx.Err() != nil {
-		return nil, "读取内容失败。"
+		return nil, ReadFailed
 	}
 	maxEdge := edge
 	if maxEdge == 0 {
 		maxEdge = imagepreview.MaxEdge
 	}
-	raw, original, err := renderOriginalImagePreview(ctx, source, size, content.MIME, maxEdge)
+	var raw []byte
+	var original image.Point
+	if decoder.RenderOriginal != nil && (content.MIME == clip.JPEG || content.MIME == clip.TIFF) {
+		raw, original, err = decoder.RenderOriginal(ctx, source, size, content.MIME, maxEdge)
+	} else {
+		raw, original, err = renderGoImagePreview(ctx, source, content.MIME, maxEdge)
+	}
 	if err != nil || ctx.Err() != nil {
-		return nil, "图片无法预览。"
+		return nil, InvalidImage
 	}
-	bitmap, err := ui.DecodeBitmap(raw)
+	dim, err := decoder.decode(raw, nil)
 	if err != nil {
-		return nil, "图片无法预览。"
+		return nil, InvalidImage
 	}
-	w, h := bitmap.Size()
-	return &historyImage{
-		bitmap: bitmap, width: original.X, height: original.Y, edge: edge,
-		mediaType: content.MIME, reduced: w != original.X || h != original.Y,
-	}, ""
+	return &Picture{Width: original.X, Height: original.Y, Edge: edge, MediaType: content.MIME, Reduced: dim != original}, ContentOK
 }
 
 func renderGoImagePreview(ctx context.Context, source *os.File, mediaType string, maxEdge int) ([]byte, image.Point, error) {

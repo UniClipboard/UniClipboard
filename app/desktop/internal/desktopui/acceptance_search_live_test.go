@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -350,20 +352,20 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		l.prefetchDetails(d, d.entries, first, last)
 		wait("prefetch window", func() bool {
 			l.poll(d)
-			if len(l.detailReads) > detailReadLimit {
+			if len(l.details.Reads) > history.DetailReadLimit {
 				t.Fatal("content read concurrency exceeds bound")
 			}
 			for i := max(0, first-10); i <= min(len(d.entries)-1, last+10); i++ {
-				if _, ok := l.details[d.entries[i].id]; !ok {
+				if _, ok := l.details.Content[d.entries[i].id]; !ok {
 					return false
 				}
 			}
-			return len(l.detailReads) == 0
+			return len(l.details.Reads) == 0
 		})
 	}
 	window(20, 39)
-	if len(l.details) != 40 {
-		t.Fatalf("20 visible plus ten each side: got %d", len(l.details))
+	if len(l.details.Content) != 40 {
+		t.Fatalf("20 visible plus ten each side: got %d", len(l.details.Content))
 	}
 	serialBefore := l.contentSerial
 	for i := 20; i <= 39; i++ {
@@ -373,12 +375,12 @@ func scenarioHistorySearchProcess(t *testing.T) {
 			t.Fatal("prefetched selection is not immediately ready")
 		}
 	}
-	if l.contentSerial != serialBefore || len(l.detailReads) != 0 {
+	if l.contentSerial != serialBefore || len(l.details.Reads) != 0 {
 		t.Fatal("cached selection reread content")
 	}
 	window(40, 49)
-	if len(l.details) != 20 {
-		t.Fatalf("bottom window retained %d details", len(l.details))
+	if len(l.details.Content) != 20 {
+		t.Fatalf("bottom window retained %d details", len(l.details.Content))
 	}
 	for i := 0; i < 30; i++ {
 		v := d.entries[i]
@@ -387,13 +389,13 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		}
 	}
 	window(0, 19)
-	if len(l.details) != 30 {
+	if len(l.details.Content) != 30 {
 		t.Fatal("reverse scroll did not refill top window")
 	}
 	// Keep the active detail while its list row leaves the prefetch window.
 	d.selectEntry(d.entries[0].id)
 	l.prefetchDetails(d, d.entries, 40, 49)
-	wait("active detail retained", func() bool { l.poll(d); return len(l.detailReads) == 0 && len(l.details) == 21 })
+	wait("active detail retained", func() bool { l.poll(d); return len(l.details.Reads) == 0 && len(l.details.Content) == 21 })
 	if d.current().text == "" {
 		t.Fatal("scrolling removed the active detail")
 	}
@@ -402,7 +404,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	appliedBefore := l.appliedSerial
 	l.history.Schedule(time.Time{})
 	wait("prefetch reconciliation", func() bool { l.poll(d); return !l.history.Deadline().IsZero() && !l.loading })
-	if l.appliedSerial != appliedBefore || l.contentSerial != serialBefore || len(l.detailReads) != 0 {
+	if l.appliedSerial != appliedBefore || l.contentSerial != serialBefore || len(l.details.Reads) != 0 {
 		t.Fatal("unchanged reconciliation reread details")
 	}
 	// Leave active reads outstanding before replacing the search generation.
@@ -414,13 +416,13 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		d.live.poll(d)
 		return !d.live.loading && len(d.entries) == 1 && d.entries[0].id == longID
 	})
-	for id := range l.details {
+	for id := range l.details.Content {
 		if id != longID {
 			t.Fatal("obsolete query payload survived")
 		}
 	}
 	l.prefetchDetails(d, d.entries, 0, 0)
-	wait("search detail prefetch", func() bool { l.poll(d); _, ok := l.details[longID]; return ok && len(l.detailReads) == 0 })
+	wait("search detail prefetch", func() bool { l.poll(d); _, ok := l.details.Content[longID]; return ok && len(l.details.Reads) == 0 })
 	serialBefore = l.contentSerial
 	l.loadDetail(d)
 	if l.detailBusy || l.contentSerial != serialBefore {
@@ -433,7 +435,10 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	wait("quick prefetch metadata", func() bool { quick.live.poll(quick); return len(quick.rows) == 50 && !quick.live.d.live.loading })
 	ql := quick.live.d.live
 	ql.prefetchDetails(quick.live.d, quick.live.d.entries, 20, 39)
-	wait("quick prefetch", func() bool { quick.live.poll(quick); return len(ql.details) >= 40 && len(ql.detailReads) == 0 })
+	wait("quick prefetch", func() bool {
+		quick.live.poll(quick)
+		return len(ql.details.Content) >= 40 && len(ql.details.Reads) == 0
+	})
 	quick.hovered = 22
 	quick.previewID = quick.rows[22].id
 	quick.live.poll(quick)

@@ -161,6 +161,49 @@ delivery without user input. Linux amd64 and Windows amd64 received
 static dependency checks only. No physical paste or system clipboard
 behavior was assessed.
 
-Detail reads, previews, edits and delivery decisions remain in their
+At the end of stage 2, detail reads, previews, edits and delivery decisions remained in their
 existing bindings. The panel still uses its editor and preview state.
 It opens its own history session without constructing a main window.
+
+## Stage 3. History content and edits
+
+Run each selector with `make desktop-e2e CASE=<id>`. The existing txtar
+scenarios drive a private service and directory clipboard. The process
+driver receives fixture criteria on stdin. The software views use the
+production scheduler. Keep the first failure, the source manifest, the
+cleanup receipt and the report checksums together.
+
+| Failure to exclude | Existing scenario and driver | Plan |
+|---|---|---|
+| An obsolete completion publishes content or a metadata edit opens it again | `search-contract`, independent process and software views | EXTEND the serial owner replay. Hold a completion, cancel it, accept the replacement and check exact content reads within the driver deadline. |
+| A late or cancelled read frees a slot early, leaks a response or replaces selection | `image-previews`, `incremental-browsing`, software views and recorded service requests | REUSE the four-read bound, selected priority, 429 recovery, stream, image budget and disposal checks. |
+| An annotation changes copy content, or a tag edit evicts valid content | `history-link-preview`, `history-smart-previews`, `data-binding`, service and software views | REUSE source, preview and read-count checks. |
+| A write repeats, edits another item or resurrects a deleted target | `history-favorites`, `history-delete-selection`, `tag-editor`, `tag-manager`, `quick-panel`, native favorites and software views | REUSE the existing action, selection and activation checks. |
+| The application requires a renderer or the resident role links a window | `production-boundary`, production dependency graphs | EXTEND the import check to cover the content path. |
+
+A passing software case cannot certify GPU upload or physical paste.
+Keep those observations separate from the serial owner replay.
+
+The clean stage 2 reference timed out on a Quick Panel JPEG file in
+`image-previews`. A diagnostic replay let pending updates settle before
+the fixture wrote the selection fields directly. It reproduced the stall
+on an animated WebP file. The target was cached with zero readers, while
+the view still selected the previous ID. The driver now invokes the same
+row selection and wake as keyboard navigation. It checks the original
+tier before the existing dimensions and pixels. Deadlines are unchanged.
+
+The first `search-contract` replay tried to start a detail read on the
+disconnected list. The detail owner now skips admission without a client.
+The replay delivered 16 pages to the disconnected view. The separate
+selection and annotation probe opened content twice, including the
+superseded selection. The metadata edit needed no additional body.
+The action menu fixture now initializes its history session before input.
+
+The first `history-favorites` run and the clean reference both retained
+the tag dialog for the entire 20-second dismissal check. A reference trace
+recorded Done, a closed request and only one exit frame. The sheet now
+finishes both animations at the BoardUI deadline if frames stop. Reopening
+or disposal cancels that deadline. Native favorite removal passed with
+the original timeout. `history-search-copy`, `image-previews`,
+`history-link-preview` and `history-smart-previews` passed in the same
+replay. The isolated clipboard does not establish physical paste.

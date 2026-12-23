@@ -3,7 +3,6 @@ package desktopui
 import (
 	"bytes"
 	"cmp"
-	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
 	"fmt"
@@ -17,8 +16,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	colorful "github.com/lucasb-eyer/go-colorful"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 )
 
@@ -112,103 +111,6 @@ func (d *viewState) copyPreviewText(text, successMsg string) {
 	}
 	if successMsg != "" {
 		d.toastSuccess(successMsg)
-	}
-}
-
-func (v *entry) canLoadPreviews(it api.HistoryItem) bool {
-	if canLoadLinkPreview(it) || v.verificationCandidate.End != 0 {
-		return true
-	}
-	if it.Kind == "files" {
-		return true
-	}
-	if it.Kind == "image" {
-		return v.picture != nil && it.TotalBytes <= builtinpreview.MaxQRImageBytes
-	}
-	if it.Kind != "text" || v.rich != nil || len(v.text) > 32<<10 {
-		return false
-	}
-	raw := strings.TrimSpace(v.text)
-	return len(raw) != 0 && (strings.ContainsRune("#[{", rune(raw[0])) ||
-		(len(raw) >= 4 && strings.EqualFold(raw[:4], "rgb(")))
-}
-
-func (v *entry) refreshPreviews(ctx context.Context, client *api.Client, it api.HistoryItem, edge int) {
-	v.previewRevision = it.Revision
-	v.linkPreview, v.verificationCode = nil, ""
-	v.colorPreview, v.jsonPreview, v.qrPreview = nil, nil, ""
-	v.videoPreview, v.archivePreview, v.tablePreview = nil, nil, nil
-	codeRange := v.verificationCandidate
-	if client == nil || !v.canLoadPreviews(it) {
-		return
-	}
-	anns, err := client.HistoryAnnotations(ctx, it.ID)
-	if err != nil {
-		return
-	}
-	if canLoadLinkPreview(it) {
-		v.linkPreview = loadLinkPreview(ctx, client, it.ID, edge, anns)
-	}
-	for _, ann := range anns {
-		if len(ann.Assets) != 0 {
-			continue
-		}
-		switch ann.Type {
-		case builtinpreview.VerificationCodeAnnotation:
-			if codeRange.End == 0 || v.verificationCode != "" {
-				continue
-			}
-			var stored builtinpreview.VerificationCodeRange
-			if err := json.Unmarshal(ann.Payload, &stored); err == nil && stored == codeRange {
-				v.verificationCode = v.text[stored.Start:stored.End]
-			}
-		case builtinpreview.ColorAnnotation:
-			if it.Kind != "text" || v.rich != nil || v.colorPreview != nil {
-				continue
-			}
-			var stored builtinpreview.RGBColor
-			if color, ok := builtinpreview.ParseColor(v.text); ok && json.Unmarshal(ann.Payload, &stored) == nil && stored == color {
-				v.colorPreview = &color
-			}
-		case builtinpreview.JSONAnnotation:
-			if it.Kind != "text" || v.rich != nil || v.jsonPreview != nil {
-				continue
-			}
-			var stored builtinpreview.JSONSummary
-			if summary, ok := builtinpreview.ReadJSONPreview(v.text, nil); ok && json.Unmarshal(ann.Payload, &stored) == nil && stored == summary {
-				v.jsonPreview = &summary
-			}
-		case builtinpreview.QRAnnotation:
-			if it.Kind != "image" || v.qrPreview != "" {
-				continue
-			}
-			var decoded string
-			if json.Unmarshal(ann.Payload, &decoded) == nil && builtinpreview.ValidQRText(decoded) {
-				v.qrPreview = decoded
-			}
-		case builtinpreview.VideoAnnotation:
-			if it.Kind != "files" || v.videoPreview != nil {
-				continue
-			}
-			var vp builtinpreview.VideoPreview
-			if json.Unmarshal(ann.Payload, &vp) == nil && vp.Valid() {
-				v.videoPreview = &vp
-			}
-		case builtinpreview.ArchiveAnnotation:
-			if it.Kind != "files" || v.archivePreview != nil {
-				continue
-			}
-			if ap, ok := builtinpreview.ParseArchivePreview(ann.Payload); ok {
-				v.archivePreview = &ap
-			}
-		case builtinpreview.TableAnnotation:
-			if it.Kind != "files" || v.tablePreview != nil {
-				continue
-			}
-			if tp, ok := builtinpreview.ParseTablePreview(ann.Payload); ok {
-				v.tablePreview = &tp
-			}
-		}
 	}
 }
 
@@ -536,7 +438,7 @@ func renderJSONNodes(k desktopkit.Kit, nodes []jsonDetailNode, border style.Colo
 }
 
 func qrLink(text string) *url.URL {
-	u, err := url.Parse(validHTTPURL(text))
+	u, err := url.Parse(history.HTTPURL(text))
 	if err != nil || u.Hostname() == "" || u.User != nil {
 		return nil
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
@@ -64,9 +65,7 @@ func holdKeyLabel(key string) string {
 			return "Win"
 		}
 	case "alt":
-		if runtime.GOOS == "darwin" {
-			return "Option"
-		}
+		return shortcutkey.DisplayLabel("Alt")
 	case "pageup":
 		return "Page Up"
 	case "pagedown":

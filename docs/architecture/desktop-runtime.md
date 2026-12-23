@@ -655,6 +655,10 @@ Settings > Sync preserves the cross-network file limit menu and keyboard focus
 when unrelated settings refresh. Selecting a limit updates the latest configuration
 so the save preserves other changes.
 
+On macOS, shortcut labels, the Quick Panel double-tap selector and action
+Cue badges show `Option` for the Alt key. Stored bindings and shortcut
+registration keep their original values.
+
 Settings > Quick Panel keeps the double-click and position menus open through
 unrelated background refreshes. Both controls save against the latest configuration
 snapshot. Only macOS and Windows show the position controls.

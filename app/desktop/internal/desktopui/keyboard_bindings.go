@@ -91,7 +91,7 @@ func newShortcutModReplacer() *strings.Replacer {
 	} else if runtime.GOOS == "windows" {
 		super = "Win+"
 	}
-	return strings.NewReplacer("ctrl+", "Ctrl+", "alt+", "Alt+", "shift+", "Shift+", "super+", super)
+	return strings.NewReplacer("ctrl+", "Ctrl+", "alt+", shortcutkey.DisplayLabel("Alt+"), "shift+", "Shift+", "super+", super)
 }
 
 func formatShortcutBindings(values []string) string {

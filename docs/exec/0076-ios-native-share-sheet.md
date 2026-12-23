@@ -8,8 +8,8 @@ requires approval after a full fingerprint comparison.
 
 ## Simulator observations before the content preview was removed
 
-These results describe the earlier build. The current device picker omits the
-content preview. No simulator run was requested for that change.
+These results describe the earlier build. They do not verify the current
+picker without a preview or the one-tap Open Unic action.
 
 On 2026-12-23 the Release simulator build ran on an iPhone 17 Pro with
 iOS 26.5. Before initial setup, the extension displayed a preview and kept

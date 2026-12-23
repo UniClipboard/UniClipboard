@@ -7,8 +7,8 @@ struct ShareItem: Identifiable {
   let title: String
 }
 
-// Only the confirmed handoff moves UUIDs to the top level, where IncomingShare
-// can see them. Keep a directory lock until even the last provider callback exits.
+// Drafts stay outside the host inbox scan, even when the user opens Unic.
+// Keep the lock until the last provider callback exits.
 final class ShareDraft {
   private static let maxTextBytes = 256 * 1024
   private let root: URL
@@ -174,18 +174,5 @@ final class ShareDraft {
         provider.loadFileRepresentation(forTypeIdentifier: type.identifier, completionHandler: copyFile)
       }
     }
-  }
-
-  // Return the unpublished tail on failure. Never recreate a moved item even
-  // if the containing app consumes it before the user retries.
-  func publish(_ pending: [ShareItem]) -> [ShareItem] {
-    for (index, item) in pending.enumerated() {
-      do {
-        try Self.withInboxLock(root) {
-          try fs.moveItem(at: item.directory, to: root.appendingPathComponent(item.id, isDirectory: true))
-        }
-      } catch { return Array(pending[index...]) }
-    }
-    return []
   }
 }

@@ -8,8 +8,7 @@
 "Choose devices" = "Выберите устройства";
 "Close" = "Закрыть";
 "Connected" = "Подключено";
-"Continue in Unic?" = "Продолжить в Unic?";
-"Couldn’t save these items. Try again." = "Не удалось сохранить эти объекты. Повторите попытку.";
+"Couldn’t open Unic. Open it manually." = "Не удалось открыть Unic. Откройте приложение вручную.";
 "Couldn’t save to history" = "Не сохранено в истории";
 "Declined" = "Отклонено";
 "Device unavailable" = "Устройство недоступно";
@@ -20,8 +19,9 @@
 "Keep waiting" = "Продолжить ожидание";
 "Not connected" = "Нет подключения";
 "Not sent" = "Не отправлено";
-"Open Unic manually to view history. Nothing will be sent again." = "Откройте Unic для просмотра истории. Повторной отправки не будет.";
 "Open Unic to set up this device first." = "Сначала откройте Unic и настройте это устройство.";
+"Open Unic" = "Открыть Unic";
+"Opening Unic…" = "Открываем Unic…";
 "Pair a device in Unic first." = "Сначала выполните сопряжение в Unic.";
 "Preparing…" = "Подготовка…";
 "Queued" = "В очереди";
@@ -31,9 +31,6 @@
 "Recipients" = "Получатели";
 "Relay available" = "Ретранслятор доступен";
 "Retry failed transfers" = "Повторить неудачные отправки";
-"Save and finish" = "Сохранить и закрыть";
-"Save unsent items, then open Unic manually to choose devices. Nothing sends automatically." = "Сохраните неотправленные объекты. Затем откройте Unic и выберите устройства. Автоматической отправки не будет.";
-"Saving…" = "Сохранение…";
 "Select one or more" = "Можно выбрать несколько";
 "Send (%d)" = "Отправить (%d)";
 "Send to %@" = "Отправить на %@";
@@ -43,7 +40,6 @@
 "Sending %d%%" = "Отправка %d%%";
 "Sending…" = "Отправка…";
 "Size limit exceeded" = "Превышен размер";
-"Stay here" = "Остаться";
 "Stop sending" = "Остановить";
 "Stop sending?" = "Остановить отправку?";
 "Stopping…" = "Остановка…";
@@ -52,6 +48,5 @@
 "Too many items or too much data. Share fewer items." = "Слишком большой объём данных. Поделитесь меньшим числом объектов.";
 "Transfer failed" = "Ошибка отправки";
 "Try again" = "Повторить";
-"Unic is busy. Try again or continue in Unic." = "Unic занят. Повторите попытку или продолжите в Unic.";
-"View in Unic" = "Посмотреть в Unic";
+"Unic is busy. Try again." = "Unic занят. Повторите попытку.";
 "Waiting for receipt" = "Ждём подтверждения";

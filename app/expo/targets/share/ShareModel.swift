@@ -2,7 +2,7 @@ import SwiftUI
 
 @MainActor
 final class ShareModel: ObservableObject {
-  enum Phase { case picking, sending, stopping, finished, publishing, publishFailed, closing }
+  enum Phase { case picking, sending, stopping, finished, opening, closing }
   enum Problem { case unreadable, limit, uninitialized, busy, unavailable, trustChanged }
 
   @Published private(set) var phase = Phase.picking {
@@ -13,24 +13,22 @@ final class ShareModel: ObservableObject {
   @Published private(set) var preparingDevices = true
   @Published private(set) var problem: Problem?
   @Published private(set) var items = [ShareItem]()
-  @Published private(set) var pending = [ShareItem]()
+  @Published private(set) var openFailed = false
   @Published private(set) var results = [String: [String: ShareDelivery]]()
   private var history = [String: String]()
   private var draft: ShareDraft?
   private var staging: Task<Void, Never>?
   private var watching: Task<Void, Never>?
   private var work: Task<Void, Never>?
-  private let engine = ShareEngine()
+  private var engine = ShareEngine()
   // If Close throws, this process must not forget the previous profile owner.
   private static var unreleased: ShareEngine?
   var setLocked: ((Bool) -> Void)?
+  var openHost: (() async -> Bool)?
   var finish: ((Bool) -> Void)?
 
-  var locked: Bool { [.sending, .stopping, .publishing, .closing].contains(phase) }
+  var locked: Bool { [.sending, .stopping, .opening, .closing].contains(phase) }
   var ready: Bool { !selection.isEmpty && !preparingDevices && problem == nil && draft != nil }
-  var canContinue: Bool {
-    draft != nil && !locked && phase != .publishFailed && (!pending.isEmpty || !history.isEmpty)
-  }
   var canRetryStart: Bool { phase == .picking && (problem == .busy || problem == .unavailable) }
   var canRetrySend: Bool { phase == .finished && results.values.contains { $0.values.contains(where: \.retryable) } }
   var received: Int { results.values.reduce(0) { $0 + $1.values.filter { $0 == .received }.count } }
@@ -45,7 +43,6 @@ final class ShareModel: ObservableObject {
         try Task.checkCancellation()
         draft = loaded
         items = loaded.items
-        pending = items
       } catch {
         guard !Task.isCancelled else { return }
         problem = (error as? CocoaError)?.code == .fileWriteOutOfSpace ? .limit : .unreadable
@@ -118,6 +115,7 @@ final class ShareModel: ObservableObject {
       return targets.isEmpty ? nil : (item, targets)
     }
     guard !tasks.isEmpty else { return }
+    openFailed = false
     phase = .sending
     work = Task {
       for (item, targets) in tasks {
@@ -127,7 +125,6 @@ final class ShareModel: ObservableObject {
           mark(item, targets, .preparing)
           if history[item.id] == nil {
             history[item.id] = try await engine.commit(item)
-            pending.removeAll { $0.id == item.id }
           }
           try Task.checkCancellation()
           guard let saved = history[item.id] else { throw ShareEngine.Failure.notSaved }
@@ -139,8 +136,6 @@ final class ShareModel: ObservableObject {
           mark(item, targets, .stopped)
           break
         } catch ShareEngine.Failure.notRetained {
-          // Policy accepted this commit without retaining it. Do not import it again.
-          pending.removeAll { $0.id == item.id }
           mark(item, targets, .notSaved)
           break
         } catch ShareEngine.Failure.notSaved {
@@ -180,19 +175,35 @@ final class ShareModel: ObservableObject {
     work?.cancel()
   }
 
-  func publish() {
-    guard let draft, !locked, !pending.isEmpty else { return }
-    phase = .publishing
+  func openApp() {
+    guard !locked, let openHost else { return }
+    let previous = phase
+    phase = .opening
+    openFailed = false
+    watching?.cancel()
     work = Task {
-      pending = await Self.publish(draft, pending)
-      guard phase == .publishing else { return }
-      if pending.isEmpty { close() }
-      else { phase = .publishFailed }
+      // Release the shared profile before the app starts its own Engine.
+      await watching?.value
+      await releaseEngine()
+      guard phase == .opening else { return }
+      if await openHost() {
+        close()
+        return
+      }
+      guard phase == .opening else { return }
+      openFailed = true
+      // Cancelling the old device watcher terminates its event stream.
+      if Self.unreleased == nil { engine = ShareEngine() }
+      if previous == .finished && canRetrySend && Self.unreleased == nil {
+        do { _ = try await engine.start() }
+        catch { await releaseEngine() }
+        guard phase == .opening else { return }
+      }
+      phase = previous
+      if previous == .picking && problem != .unreadable && problem != .limit {
+        connect()
+      }
     }
-  }
-
-  private nonisolated static func publish(_ draft: ShareDraft, _ items: [ShareItem]) async -> [ShareItem] {
-    draft.publish(items)
   }
 
   private func releaseEngine() async {
@@ -206,7 +217,7 @@ final class ShareModel: ObservableObject {
 
   func close() {
     guard phase != .closing else { return }
-    let completed = !history.isEmpty || phase == .publishing || (phase == .publishFailed && pending.count < items.count)
+    let completed = !history.isEmpty || phase == .opening
     phase = .closing
     staging?.cancel()
     watching?.cancel()

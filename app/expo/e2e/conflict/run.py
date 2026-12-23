@@ -650,27 +650,22 @@ def run(options, receipt):
                     row["control_deliveries"] = 0
                     if mobile.running(mobile.app_id):
                         mobile.stop()
-                    handoff = prefix + "H"
-                    mobile.open(share=handoff)
-                    mobile.assert_no_shell(row, "handoff_source")
-                    print(case, "manual handoff", flush=True)
-                    mobile.flow("conflict-sheet", case + "-handoff", CONFLICT_CASE="handoff",
-                                SHARED_TEXT=handoff, SHARE_FIXTURE="1")
-                    if mobile.running(mobile.app_id):
-                        raise RuntimeError("Saving a draft launched the containing app")
-                    row["handoff_without_shell"] = "PASS"
-                    mobile.open()
-                    mobile.flow("conflict-sheet", case + "-import", CONFLICT_CASE="review-handoff",
-                                SHARED_TEXT=handoff)
-                    if mobile.running(mobile.app_id):
-                        mobile.stop()
+                    draft = prefix + "H"
+                    mobile.open(share=draft)
+                    mobile.assert_no_shell(row, "open_unic_source")
+                    print(case, "open Unic from the share extension", flush=True)
+                    mobile.flow("conflict-sheet", case + "-open-unic", CONFLICT_CASE="open-unic",
+                                SHARE_FIXTURE="1")
+                    if not mobile.running(mobile.app_id):
+                        raise RuntimeError("Tapping Unic did not launch the containing app")
+                    mobile.stop()
                     mobile.open()
                     mobile.flow("conflict-sheet", case + "-reopen", CONFLICT_CASE="review-reopened",
-                                SHARED_TEXT=handoff)
-                    check_delivery(0, handoff)
+                                SHARED_TEXT=draft)
+                    check_delivery(0, draft)
                     check_delivery(1)
-                    mobile.assert_clipboard(local, case + "-handoff-clipboard")
-                    row["manual_handoff"] = "PASS"
+                    mobile.assert_clipboard(local, case + "-open-unic-clipboard")
+                    row["open_without_import"] = "PASS"
                     row["mixed"] = {}
                     mixed_share(mobile, private / "mixed", row["mixed"], cli, control_cli, inputs)
                     mobile.assert_clipboard(local, case + "-mixed-clipboard")

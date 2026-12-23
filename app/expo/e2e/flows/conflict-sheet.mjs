@@ -65,27 +65,19 @@ async function sendFromExtension(ctx) {
   await expect(text(/Allow Paste|允许粘贴/)).toBeHidden();
   await app.screenshot("conflict-received");
   await checkpoint(ctx, "received");
-  await id("share-continue").tap();
-  await expect(text(/Open Unic manually to view history|请打开 Unic 查看历史记录/)).toBeVisible();
-  await text(/^(Stay here|留在此处)$/).tap();
   await id("share-done").tap();
 }
 
-async function handoff(ctx) {
+async function openUnic(ctx) {
   const { app, expect, id, text } = ctx;
   await text(/^Share fixture text$/).tap();
   await chooseUnic(ctx);
-  await verifySheet(ctx, "handoff-draft");
+  await verifySheet(ctx, "open-unic-draft");
   await id("share-continue").tap();
-  const save = text(/^(Save and finish|保留并完成)$/);
-  await expect(save).toBeVisible();
-  await app.screenshot("handoff-confirm");
-  await text(/^(Stay here|留在此处)$/).tap();
-  await expect(id("share-send")).toBeDisabled();
-  await id("share-continue").tap();
-  await save.tap();
-  await expect(text(/^Share fixture text$/)).toBeVisible({ timeout: 15000 });
-  await app.screenshot("handoff-back-in-source");
+  await expect(id("home-add-menu")).toBeVisible({ timeout: 30000 });
+  await expect(id("send-close")).toBeHidden();
+  await expect(text(/Allow Paste|允许粘贴/)).toBeHidden();
+  await app.screenshot("open-unic-home");
 }
 
 async function reviewHistory(ctx, scenario) {
@@ -93,15 +85,10 @@ async function reviewHistory(ctx, scenario) {
   const paste = text(/^(Allow Paste|允许粘贴)$/);
   await expect(paste.or(id("send-close")).or(id("home-add-menu")).first()).toBeVisible({ timeout: 30000 });
   await expect(paste).toBeHidden();
-  if (scenario === "review-cancel") {
-    await verifyHistory(ctx, false);
+  if (scenario === "review-cancel" || scenario === "review-reopened") {
+    if (scenario === "review-cancel") await verifyHistory(ctx, false);
     await expect(text(new RegExp(literal("SHARED_TEXT")))).toBeHidden();
   } else {
-    if (scenario === "review-handoff") {
-      await verifySheet(ctx, "handoff-host");
-      await expect(id("share-continue")).toBeHidden();
-      await id("send-close").tap();
-    }
     await expect(text(new RegExp(literal("SHARED_TEXT")))).toBeVisible({ timeout: 30000 });
   }
   await expect(id("home-add-menu")).toBeVisible({ timeout: 30000 });
@@ -113,7 +100,7 @@ async function reviewHistory(ctx, scenario) {
 export default async function run(ctx) {
   const { app, expect, id, param, platform, text } = ctx;
   const scenario = param("CONFLICT_CASE");
-  if (scenario === "handoff" && platform === "ios") return handoff(ctx);
+  if (scenario === "open-unic" && platform === "ios") return openUnic(ctx);
   if (scenario.startsWith("review-") && platform === "ios") return reviewHistory(ctx, scenario);
   if (scenario === "uninitialized" && platform === "ios") {
     await text(/^Share fixture text$/).tap();

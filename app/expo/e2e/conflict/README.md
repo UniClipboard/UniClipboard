@@ -72,9 +72,9 @@ The Android clipboard fixture runs separately before and after the main test.
   Process checks at each checkpoint require the source app to be running and
   the containing app to be absent. Done must return to the source app.
   Review the saved history item in Unic without a second send picker.
-  For a fresh draft, dismiss the continuation prompt once, then confirm the
-  handoff and open Unic manually. Verify the picker, close it and relaunch.
-  Neither desktop should receive the handoff item. Finally, share PNG, JPEG,
+  For a fresh draft, tap Unic once. Verify that the app opens without a
+  confirmation or a send picker. Relaunch and check that the draft is absent
+  from history. Neither desktop should receive the draft. Finally, share PNG, JPEG,
   TIFF, WebP, GIF, HEIC, HEIF, HTML, a web link, a ZIP and an optional MP4
   together. Export the exact new history entries and compare their SHA-256
   digests. Require the original image and HTML representations with their

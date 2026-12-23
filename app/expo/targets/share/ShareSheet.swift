@@ -25,11 +25,6 @@ private extension ShareDelivery {
 }
 
 struct ShareSheet: View {
-  private enum Prompt: String, Identifiable {
-    case stop, handoff, history
-    var id: String { rawValue }
-  }
-
   // A medium detent on a short phone must still expose the recipient names.
   private enum Height {
     case short, regular, expanded
@@ -47,7 +42,7 @@ struct ShareSheet: View {
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(\.colorScheme) private var scheme
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var prompt: Prompt?
+  @State private var confirmStop = false
 
   private var large: Bool { textSize >= .xxLarge }
   private var ink: Color { Color(uiColor: .label) }
@@ -62,29 +57,27 @@ struct ShareSheet: View {
         header.padding(.top, short ? 12 : 16).padding(.bottom, height == .expanded ? 12 : 6)
         ScrollView {
           VStack(spacing: height.spacing) {
-            if model.phase == .publishFailed {
-              Text(label("Couldn’t save these items. Try again."))
-              ForEach(model.pending) { Text(verbatim: $0.title).lineLimit(2) }
-            } else {
-              if picking, let notice { Text(notice).multilineTextAlignment(.center).padding(.vertical, 8) }
-              if model.preparingDevices || !model.devices.isEmpty {
-                devices(height: height, columns: large || bounds.size.width < 310 ? 1 : 2)
-              }
-              if !picking, model.items.count > 1 {
-                ForEach(model.devices.filter { model.selection.contains($0.id) }) { device in
-                  DisclosureGroup(device.name) {
-                    ForEach(model.items) { item in
-                      HStack {
-                        Text(verbatim: item.title).lineLimit(1)
-                        Spacer()
-                        Text(model.results[item.id]?[device.id]?.text ?? label("Queued")).layoutPriority(1)
-                      }.font(.footnote)
-                    }
+            if model.openFailed {
+              Text(label("Couldn’t open Unic. Open it manually.")).multilineTextAlignment(.center)
+            }
+            if picking, let notice { Text(notice).multilineTextAlignment(.center).padding(.vertical, 8) }
+            if model.preparingDevices || !model.devices.isEmpty {
+              devices(height: height, columns: large || bounds.size.width < 310 ? 1 : 2)
+            }
+            if !picking, model.items.count > 1 {
+              ForEach(model.devices.filter { model.selection.contains($0.id) }) { device in
+                DisclosureGroup(device.name) {
+                  ForEach(model.items) { item in
+                    HStack {
+                      Text(verbatim: item.title).lineLimit(1)
+                      Spacer()
+                      Text(model.results[item.id]?[device.id]?.text ?? label("Queued")).layoutPriority(1)
+                    }.font(.footnote)
                   }
                 }
               }
-              if large { summaryView }
             }
+            if large { summaryView }
           }.padding(.bottom, 6)
         }.scrollBounceBehavior(.basedOnSize)
         if !large { summaryView.frame(minHeight: short ? 18 : height == .regular ? 30 : 48) }
@@ -96,29 +89,17 @@ struct ShareSheet: View {
     .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
     .interactiveDismissDisabled(model.locked)
     .onChange(of: model.phase) { _, next in
-      prompt = nil
+      confirmStop = false
       if next != .closing { AccessibilityNotification.Announcement(summary).post() }
     }
     .onChange(of: model.confirming) { _, waiting in
       if waiting { AccessibilityNotification.Announcement(label("Waiting for receipt")).post() }
     }
-    .alert(item: $prompt) { item in
-      switch item {
-      case .stop:
-        Alert(title: Text(label("Stop sending?")), message: Text(label("Items already received can’t be recalled.")),
-              primaryButton: .destructive(Text(label("Stop sending")), action: model.stop),
-              secondaryButton: .cancel(Text(label("Keep waiting"))))
-      case .handoff:
-        Alert(title: Text(label("Continue in Unic?")),
-              message: Text(label("Save unsent items, then open Unic manually to choose devices. Nothing sends automatically.")),
-              primaryButton: .default(Text(label("Save and finish")), action: model.publish),
-              secondaryButton: .cancel(Text(label("Stay here"))))
-      case .history:
-        Alert(title: Text(label("View in Unic")),
-              message: Text(label("Open Unic manually to view history. Nothing will be sent again.")),
-              primaryButton: .default(Text(label("Done")), action: model.close),
-              secondaryButton: .cancel(Text(label("Stay here"))))
-      }
+    .alert(label("Stop sending?"), isPresented: $confirmStop) {
+      Button(label("Stop sending"), role: .destructive, action: model.stop)
+      Button(label("Keep waiting"), role: .cancel) {}
+    } message: {
+      Text(label("Items already received can’t be recalled."))
     }
   }
 
@@ -127,17 +108,17 @@ struct ShareSheet: View {
       Text(label("Send to")).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
         .padding(.horizontal, 84).accessibilityAddTraits(.isHeader)
       HStack {
-        Button { prompt = model.pending.isEmpty ? .history : .handoff } label: {
+        Button(action: model.openApp) {
           HStack(spacing: 5) {
             Text(verbatim: "Unic").font(.system(size: 15, weight: .semibold))
             Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .semibold))
           }.frame(width: 80, height: 44).background(card, in: Capsule())
         }
-        .accessibilityLabel(model.pending.isEmpty ? label("View in Unic") : label("Continue in Unic?"))
+        .accessibilityLabel(label("Open Unic"))
         .accessibilityIdentifier("share-continue")
-        .disabled(!model.canContinue).opacity(model.canContinue ? 1 : 0.4)
+        .disabled(model.locked).opacity(model.locked ? 0.4 : 1)
         Spacer()
-        Button { if model.phase == .sending { prompt = .stop } else { model.close() } } label: {
+        Button { if model.phase == .sending { confirmStop = true } else { model.close() } } label: {
           Image(systemName: "xmark").font(.system(size: 16, weight: .semibold))
             .frame(width: 44, height: 44).background(card, in: Circle())
         }
@@ -296,7 +277,7 @@ struct ShareSheet: View {
     case .limit: return label("Too many items or too much data. Share fewer items.")
     case .unreadable: return label("Can’t read every item. Check the files and share again.")
     case .uninitialized: return label("Open Unic to set up this device first.")
-    case .busy: return label("Unic is busy. Try again or continue in Unic.")
+    case .busy: return label("Unic is busy. Try again.")
     case .unavailable: return label("Can’t load devices. Try again.")
     case .trustChanged: return label("Devices changed. Choose again.")
     case nil:
@@ -309,8 +290,8 @@ struct ShareSheet: View {
     case .picking: return model.selection.isEmpty ? "" : label("Tap Send to confirm.")
     case .sending: return model.confirming ? label("Waiting for receipt") : label("Sending…")
     case .stopping: return label("Stopping…")
-    case .publishing: return label("Saving…")
-    case .publishFailed, .closing: return ""
+    case .opening: return label("Opening Unic…")
+    case .closing: return ""
     case .finished:
       let states = model.results.values.flatMap(\.values)
       if states.contains(.unconfirmed) { return label("Check the recipient before sending again.") }
@@ -341,7 +322,6 @@ struct ShareSheet: View {
       }
       return model.selection.isEmpty ? label("Send") : label("Send to %d devices", model.selection.count)
     case .finished: return model.canRetrySend ? label("Retry failed transfers") : label("Done")
-    case .publishFailed: return label("Try again")
     case .closing: return label("Done")
     default: return summary
     }
@@ -352,7 +332,6 @@ struct ShareSheet: View {
     let done = model.phase == .finished && !model.canRetrySend
     return Button {
       if model.canRetryStart { model.connect() }
-      else if model.phase == .publishFailed { model.publish() }
       else if done { model.close() }
       else { model.send() }
     } label: {

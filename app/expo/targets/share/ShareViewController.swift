@@ -18,6 +18,13 @@ final class ShareViewController: UIViewController {
       host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
     ])
     host.didMove(toParent: self)
+    model.openHost = { [weak self] in
+      // Expo registers a separate scheme for each build. Never pass a draft or a share route.
+      guard let scene = self?.viewIfLoaded?.window?.windowScene,
+            let id = Bundle.main.bundleIdentifier, id.hasSuffix(".Share"),
+            let url = URL(string: "\(id.dropLast(".Share".count))://open") else { return false }
+      return await scene.open(url, options: nil)
+    }
     model.setLocked = { [weak self] locked in self?.isModalInPresentation = locked }
   }
 

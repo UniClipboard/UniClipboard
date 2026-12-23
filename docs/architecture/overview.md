@@ -848,15 +848,17 @@ Stopping cannot undo a delivery. An unconfirmed close retains the Engine
 and prevents another acquisition. Unpublished drafts are released after the
 last provider callback. No background delivery is promised.
 
-On explicit confirmation, **Unic ↗** moves only uncommitted items into
-the App Group inbox, one atomic UUID directory rename per item. The user
-then opens the app manually. If only part of a batch committed, the
-handoff offers to save the remaining draft items. When all items have
-committed, the action points to history without importing another copy.
-A commit without retained history stops the batch. The host reads the queue on mount and activation.
+**Unic ↗** only requests app activation. The extension releases its Engine
+before asking its window scene to open the matching app variant. The URL
+carries no share data. Opening Unic does not publish the draft, send content,
+or request another picker. If iOS declines, the extension stays open and
+shows an inline message. The action is disabled during delivery.
+A commit without retained history stops the batch.
+
+The host reads the queue on mount and activation.
 The iOS native host defers queue reads and saves while it is in the background
 and prompts another scan after it restores the Engine in the foreground.
-For these handoffs and Android shares, the main application saves staged content to local Engine history without
+For existing inbox entries and Android shares, the main application saves staged content to local Engine history without
 requesting network dispatch. Once saved, the item opens in the same device
 send sheet as the history action. The first saved item in an incoming batch
 advances an open send sheet to the shared item without a manual dismissal.

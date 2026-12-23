@@ -8,8 +8,7 @@
 "Choose devices" = "Choose devices";
 "Close" = "Close";
 "Connected" = "Connected";
-"Continue in Unic?" = "Continue in Unic?";
-"Couldn’t save these items. Try again." = "Couldn’t save these items. Try again.";
+"Couldn’t open Unic. Open it manually." = "Couldn’t open Unic. Open it manually.";
 "Couldn’t save to history" = "Couldn’t save to history";
 "Declined" = "Declined";
 "Device unavailable" = "Device unavailable";
@@ -20,8 +19,9 @@
 "Keep waiting" = "Keep waiting";
 "Not connected" = "Not connected";
 "Not sent" = "Not sent";
-"Open Unic manually to view history. Nothing will be sent again." = "Open Unic manually to view history. Nothing will be sent again.";
 "Open Unic to set up this device first." = "Open Unic to set up this device first.";
+"Open Unic" = "Open Unic";
+"Opening Unic…" = "Opening Unic…";
 "Pair a device in Unic first." = "Pair a device in Unic first.";
 "Preparing…" = "Preparing…";
 "Queued" = "Queued";
@@ -31,9 +31,6 @@
 "Recipients" = "Recipients";
 "Relay available" = "Relay available";
 "Retry failed transfers" = "Retry failed transfers";
-"Save and finish" = "Save and finish";
-"Save unsent items, then open Unic manually to choose devices. Nothing sends automatically." = "Save unsent items, then open Unic manually to choose devices. Nothing sends automatically.";
-"Saving…" = "Saving…";
 "Select one or more" = "Select one or more";
 "Send (%d)" = "Send (%d)";
 "Send to %@" = "Send to %@";
@@ -43,7 +40,6 @@
 "Sending %d%%" = "Sending %d%%";
 "Sending…" = "Sending…";
 "Size limit exceeded" = "Size limit exceeded";
-"Stay here" = "Stay here";
 "Stop sending" = "Stop sending";
 "Stop sending?" = "Stop sending?";
 "Stopping…" = "Stopping…";
@@ -52,6 +48,5 @@
 "Too many items or too much data. Share fewer items." = "Too many items or too much data. Share fewer items.";
 "Transfer failed" = "Transfer failed";
 "Try again" = "Try again";
-"Unic is busy. Try again or continue in Unic." = "Unic is busy. Try again or continue in Unic.";
-"View in Unic" = "View in Unic";
+"Unic is busy. Try again." = "Unic is busy. Try again.";
 "Waiting for receipt" = "Waiting for receipt";

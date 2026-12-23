@@ -8,8 +8,7 @@
 "Choose devices" = "Geräte wählen";
 "Close" = "Schließen";
 "Connected" = "Verbunden";
-"Continue in Unic?" = "In Unic fortfahren?";
-"Couldn’t save these items. Try again." = "Diese Objekte konnten nicht gesichert werden. Versuche es erneut.";
+"Couldn’t open Unic. Open it manually." = "Unic konnte nicht geöffnet werden. Öffne Unic manuell.";
 "Couldn’t save to history" = "Nicht im Verlauf gesichert";
 "Declined" = "Abgelehnt";
 "Device unavailable" = "Gerät nicht verfügbar";
@@ -20,8 +19,9 @@
 "Keep waiting" = "Weiter warten";
 "Not connected" = "Nicht verbunden";
 "Not sent" = "Nicht gesendet";
-"Open Unic manually to view history. Nothing will be sent again." = "Öffne Unic, um den Verlauf anzusehen. Es wird nichts erneut gesendet.";
 "Open Unic to set up this device first." = "Öffne zuerst Unic, um dieses Gerät einzurichten.";
+"Open Unic" = "Unic öffnen";
+"Opening Unic…" = "Unic wird geöffnet…";
 "Pair a device in Unic first." = "Kopple zuerst ein Gerät in Unic.";
 "Preparing…" = "Vorbereitung…";
 "Queued" = "In Warteschlange";
@@ -31,9 +31,6 @@
 "Recipients" = "Empfänger";
 "Relay available" = "Relay verfügbar";
 "Retry failed transfers" = "Fehlgeschlagene erneut senden";
-"Save and finish" = "Sichern und beenden";
-"Save unsent items, then open Unic manually to choose devices. Nothing sends automatically." = "Sichere ungesendete Objekte. Öffne dann Unic und wähle die Geräte. Es wird nichts automatisch gesendet.";
-"Saving…" = "Sichern…";
 "Select one or more" = "Mehrfachauswahl";
 "Send (%d)" = "Senden (%d)";
 "Send to %@" = "An %@ senden";
@@ -43,7 +40,6 @@
 "Sending %d%%" = "Senden %d%%";
 "Sending…" = "Senden…";
 "Size limit exceeded" = "Größenlimit überschritten";
-"Stay here" = "Hier bleiben";
 "Stop sending" = "Senden stoppen";
 "Stop sending?" = "Senden stoppen?";
 "Stopping…" = "Wird gestoppt…";
@@ -52,6 +48,5 @@
 "Too many items or too much data. Share fewer items." = "Zu viele oder zu große Objekte. Teile weniger auf einmal.";
 "Transfer failed" = "Senden fehlgeschlagen";
 "Try again" = "Erneut versuchen";
-"Unic is busy. Try again or continue in Unic." = "Unic ist beschäftigt. Versuche es erneut oder fahre in Unic fort.";
-"View in Unic" = "In Unic ansehen";
+"Unic is busy. Try again." = "Unic ist beschäftigt. Versuche es erneut.";
 "Waiting for receipt" = "Warte auf Bestätigung";

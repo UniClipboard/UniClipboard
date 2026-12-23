@@ -982,6 +982,7 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # quick_panel_flip_above = true    # flip panel layout bottom-up when placed above cursor/caret
 # [desktop.shortcuts]
 # "clipboard.search" = ["mod+f"]  # [] disables the binding
+# "global.toggleQuickPanel" = ["hold:alt:2s"]  # hold Alt for two seconds, replacing the preset
 # [desktop.notifications]
 # enabled = true         # master switch for desktop system notifications
 # device_pairing = true  # notify when a device requests to join or add a sync path

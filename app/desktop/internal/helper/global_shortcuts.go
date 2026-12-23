@@ -45,6 +45,8 @@ type portalShortcutSpec struct {
 
 // The tray owns the OS registrations. All methods run on the main thread.
 type globalShortcuts struct {
+	holdSource         holdSource
+	holds              map[string]activeHold
 	listeningModifier  string
 	stopModifier       context.CancelFunc
 	stopOpening        func()
@@ -69,6 +71,7 @@ type globalShortcuts struct {
 type plannedGlobalBinding struct {
 	actionID string
 	raw      string
+	hold     desktopkeys.Hold
 	first    string
 	second   string
 	parseErr error
@@ -103,6 +106,11 @@ func planGlobalBindings(desktop config.Desktop, translate func(string) string) (
 		}
 		validIndex := 0
 		for _, value := range values {
+			hold, err := desktopkeys.ParseHold(value)
+			if err != nil || hold.Key != "" {
+				planned = append(planned, plannedGlobalBinding{actionID: action.ID, raw: value, hold: hold, parseErr: err})
+				continue
+			}
 			normalized, err := desktopkeys.Normalize(value)
 			if err != nil {
 				planned = append(planned, plannedGlobalBinding{actionID: action.ID, raw: value, parseErr: err})
@@ -210,7 +218,7 @@ func (g *globalShortcuts) apply(desktop config.Desktop, paused bool, handlers ma
 
 	var commands []globalCommand
 	for _, b := range planned {
-		if b.parseErr != nil || failedKeys[b.first] || (b.second != "" && failedKeys[b.second]) {
+		if b.parseErr != nil || b.hold.Key != "" || failedKeys[b.first] || (b.second != "" && failedKeys[b.second]) {
 			continue
 		}
 		commands = append(commands, globalCommand{b.first, b.second, handlers[b.actionID]})
@@ -218,6 +226,7 @@ func (g *globalShortcuts) apply(desktop config.Desktop, paused bool, handlers ma
 
 	g.keys, g.specs, g.commands, g.leader = nextKeys, nextSpecs, commands, ""
 	g.plan, g.failed = planned, failedKeys
+	g.applyHolds(handlers)
 	return g.result()
 }
 
@@ -225,12 +234,12 @@ func (g *globalShortcuts) result() globalShortcutsResult {
 	var result globalShortcutsResult
 	var panelAlive []string
 	for _, b := range g.plan {
-		if b.parseErr != nil || g.failed[b.first] || g.failed[b.second] {
+		if b.parseErr != nil || g.failed[b.first] || g.failed[b.second] || (b.hold.Key != "" && g.holds[b.hold.Key].stop == nil) {
 			result.Conflicts = append(result.Conflicts, host.ShortcutConflict{ActionID: b.actionID, Binding: b.raw})
 			continue
 		}
 		binding := b.raw
-		if g.portal {
+		if g.portal && b.hold.Key == "" {
 			first, ready := g.bound[b.first]
 			second, secondReady := g.bound[b.second]
 			if (ready && first == "") || (b.second != "" && secondReady && second == "") {

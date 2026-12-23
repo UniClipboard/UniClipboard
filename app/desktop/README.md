@@ -240,7 +240,16 @@ The process case uses a private service. The two native cases use an isolated cl
 
 ### Quick-panel system commands
 
-The production host registers Command+Ctrl+V on macOS and Ctrl+Alt+V on Windows/Linux by default. Change or disable it in Settings > Quick Panel. A conflicting replacement preserves the previous working registration and offers retry. The tray also opens the panel. The tray owns this shortcut. In normal mode the GUI need not be open. Lightweight GUI close also stops the tray and shortcut; open the application icon to return.
+The production host registers Command+Ctrl+V on macOS and Ctrl+Alt+V on Windows/Linux by default. Change or disable it in Settings > Quick Panel. Settings > Shortcuts reports conflicts and offers retry. The tray also opens the panel. The tray owns this shortcut. In normal mode the GUI need not be open. Lightweight GUI close also stops the tray and shortcut. Open the application icon to return.
+
+To toggle Quick Panel by holding Alt (Option on macOS) for two seconds, add this binding to `config.toml`.
+
+```toml
+[desktop.shortcuts]
+"global.toggleQuickPanel" = ["hold:alt:2s"]
+```
+
+The list replaces the preset. To keep the preset, include its key combination in the same list. Use a single key and a duration for each hold, for example `hold:f8:750ms`. Helper fires once per press and leaves the key available to other applications. Holding Alt while using another key still counts. Holds work on Windows, macOS with Accessibility permission, and native X11. Wayland does not expose the required key state.
 
 On Windows, choose Win+V in Settings > Quick Panel to use the Windows clipboard shortcut for Quick Panel while the tray runs. If a custom binding is active, reset the Open Quick Panel action in Settings > Shortcuts to return to the preset selector. Changing away from Win+V or stopping the tray returns the shortcut to Windows.
 

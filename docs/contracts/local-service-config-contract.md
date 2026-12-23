@@ -23,8 +23,10 @@ Exact semantics and errors are in the [history search contract](history-search-c
 ### Desktop shortcut preferences
 
 The revision-checked configuration accepts `desktop.shortcuts`, a mapping
-from supported action IDs to arrays of one- or two-step bindings. Empty arrays
-disable an action. Omitted entries select defaults. The existing
+from supported action IDs to arrays of up to eight alternatives. Each alternative
+is a one- or two-step binding. System-wide actions also accept a single-key
+hold such as `hold:alt:2s`. Empty arrays disable an action. Omitted entries
+select defaults. The existing
 `desktop.quick_panel_shortcut` preference remains the preset fallback for panel
 activation. `desktop.quick_panel_double_tap` accepts an empty string (off),
 `alt`, `control`, or `meta`. Validation rejects ambiguous bindings and retains

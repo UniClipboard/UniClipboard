@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -157,7 +158,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		desktopkeys.Search:       {"mod+shift+j mod+s"},
 		desktopkeys.Tags:         {},
 		desktopkeys.PanelActions: {"mod+k"},
-		desktopkeys.ShowMain:     {"ctrl+alt+j ctrl+alt+h"},
+		desktopkeys.ShowMain:     {"ctrl+alt+j ctrl+alt+h", "hold:alt:2s", "hold:f8:750ms"},
 	}
 	d.saveLiveConfig(cfg)
 	wait("saved shortcut configuration", func() bool {
@@ -170,6 +171,9 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		return reopened.d.live.loaded && !reopened.d.live.loading
 	})
 	saved := reopened.d.live.config.Config.Desktop.Shortcuts
+	if !slices.Equal(saved[desktopkeys.ShowMain], cfg.Desktop.Shortcuts[desktopkeys.ShowMain]) {
+		t.Fatal("global sequence and hold alternatives did not survive reopening")
+	}
 	if bindings, ok := saved[desktopkeys.Tags]; !ok || len(bindings) != 0 {
 		t.Fatal("disabled shortcut did not survive reopening the binding")
 	}
@@ -194,6 +198,34 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		t.Fatalf("rejected collision changed the configuration: %v", err)
 	}
 	checks = append(checks, "real service persists two-step, disabled, and separate-scope shortcuts, and rejects a prefix collision without a revision change")
+	for _, invalid := range []struct{ action, binding string }{
+		{desktopkeys.Search, "hold:k:1s"},
+		{desktopkeys.ShowFavorites, "hold:option:1s"},
+		{desktopkeys.ShowFavorites, "f8"},
+		{desktopkeys.ShowFavorites, "hold:ctrl+v:2s"},
+		{desktopkeys.ShowFavorites, "hold:k j:2s"},
+		{desktopkeys.ShowFavorites, "hold:k\u00a0j:2s"},
+		{desktopkeys.ShowFavorites, "hold::2s"},
+		{desktopkeys.ShowFavorites, "hold:unknown:2s"},
+		{desktopkeys.ShowFavorites, "hold:shift:0s"},
+		{desktopkeys.ShowFavorites, "hold:shift:-1s"},
+		{desktopkeys.ShowFavorites, "hold:shift:2"},
+		{desktopkeys.ShowFavorites, "hold:shift:999999999999h"},
+	} {
+		state.Config.Desktop.Shortcuts[invalid.action] = []string{invalid.binding}
+		raw, err := toml.Marshal(state.Config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = client.SaveConfig(ctx, state.Revision, raw); err == nil {
+			t.Fatalf("service accepted invalid hold %s for %s", invalid.binding, invalid.action)
+		}
+		state, err = client.Config(ctx)
+		if err != nil || state.Revision != conflict.Revision {
+			t.Fatalf("rejected hold changed the configuration: %v", err)
+		}
+	}
+	checks = append(checks, "global holds coexist with sequences and survive reopening. Invalid keys, scopes, durations and duplicate holds preserve the revision")
 	var opens atomic.Int32
 	open := func(context.Context) error { opens.Add(1); return nil }
 	for _, status := range []string{"denied", "granted", "unknown", "unsupported"} {

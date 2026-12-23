@@ -18,7 +18,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BurntSushi/toml"
+
+	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/desktopkeys"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
@@ -113,7 +117,7 @@ func scenarioDesktopProcesses(t *testing.T) {
 			env = append(env, "UNIC_E2E_START_DELAY_MS=4000")
 		}
 		if home == homes[0] {
-			env = append(env, "UNIC_DESKTOP_E2E_PANEL_IDLE_TIMEOUT="+panelIdleWindow.String())
+			env = append(env, "UNIC_DESKTOP_E2E_PANEL_IDLE_TIMEOUT="+panelIdleWindow.String(), "UNIC_DESKTOP_E2E_HOLDS=1")
 		}
 		return append(env, "UNIC_HOME="+home, "UNIC_SOCK="+filepath.Join(home, "unic.sock"), "UNIC_DESKTOP_E2E_PROFILE="+home, "MYGO_AUTOMATION=", "UNIC_DESKTOP_E2E_PROCESS_FIXTURE=1", "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1", "HOME="+discovery, "USERPROFILE="+discovery, "APPDATA="+filepath.Join(discovery, "roaming"), "LOCALAPPDATA="+filepath.Join(discovery, "local"), "XDG_CONFIG_HOME="+filepath.Join(discovery, "config"), "XDG_DATA_HOME="+filepath.Join(discovery, "data"))
 	}
@@ -122,6 +126,11 @@ func scenarioDesktopProcesses(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, filepath.Join(bin, name+suffix), args...)
 		cmd.Env = envFor(home)
+		if len(args) == 4 && args[2] == "--command" && args[3] == "status" {
+			// Keep status polling faster than the hold threshold. Only the
+			// short-lived CLI skips the race detector's post-exit delay.
+			cmd.Env = append(cmd.Env, "GORACE="+os.Getenv("GORACE")+" atexit_sleep_ms=0")
+		}
 		return cmd.CombinedOutput()
 	}
 	success := func(home, name string, args ...string) []byte {
@@ -474,6 +483,13 @@ func scenarioDesktopProcesses(t *testing.T) {
 		t.Fatalf("hot-cache panel remained visible after close: %v", status)
 	}
 	checks = append(checks, "hot-cache Quick Panel releases its view after close but keeps the process resident past the idle window")
+	exercisePanelHolds(t, home, cFor(home), func(role string) host.RoleStatus {
+		var state host.RoleStatus
+		must(t, command(home, role, "status", &state))
+		return state
+	})
+	must(t, command(home, "quick-panel", "close", nil))
+	checks = append(checks, "Helper ignores initial, short, unbound and interrupted presses, toggles the panel once per sustained press and stops on removal")
 	success(home, "unic", "config", "set", "desktop.quick_panel_cache", `"low"`)
 	waitGone(home, "quick-panel", hotPanel.PID)
 	must(t, command(home, "helper", "open-quick-panel", nil))
@@ -1434,6 +1450,98 @@ func scenarioLightweightClose(t *testing.T) {
 	}
 	receipt["cold_background_manual_race"] = "NOT_REPRODUCED"
 	checks = append(checks, "four real cold-service background/manual races completed without reproduction; both launchers succeeded, manual GUI stayed visible and lightweight close retained the same standalone core")
+}
+
+// Exercise the running Helper through its settings watcher and the panel's
+// actual role IPC. Only the OS key state is supplied by the process fixture.
+func exercisePanelHolds(t *testing.T, home string, client *api.Client, status func(string) host.RoleStatus) {
+	t.Helper()
+	const threshold = 300 * time.Millisecond
+	save := func(bindings ...string) {
+		t.Helper()
+		state, err := client.Config(t.Context())
+		must(t, err)
+		state.Config.Desktop.Shortcuts = map[string][]string{
+			desktopkeys.TogglePanel: bindings, desktopkeys.ToggleStack: {},
+		}
+		raw, err := toml.Marshal(state.Config)
+		must(t, err)
+		_, err = client.SaveConfig(t.Context(), state.Revision, raw)
+		must(t, err)
+		eventually(t, func() bool {
+			s := status("helper").Shortcut
+			return s.Effective == strings.Join(bindings, " / ") && len(s.Conflicts) == 0
+		})
+	}
+	write := func(key, level string) {
+		t.Helper()
+		path := filepath.Join(home, "fixture-"+key)
+		must(t, os.WriteFile(path+".next", []byte(level), 0o600))
+		must(t, os.Rename(path+".next", path))
+	}
+	key := func(name, level string) {
+		t.Helper()
+		write(name, level)
+		eventually(t, func() bool {
+			data, err := os.ReadFile(filepath.Join(home, "fixture-"+name+".observed"))
+			return err == nil && string(data) == level
+		})
+	}
+	stable := func(visible bool) {
+		t.Helper()
+		until := time.Now().Add(2 * threshold)
+		for {
+			// Take the final sample after the whole observation window.
+			final := time.Now().After(until)
+			if status("quick-panel").Visible != visible {
+				t.Fatalf("unexpected hold action, expected panel visibility %t", visible)
+			}
+			if final {
+				return
+			}
+			time.Sleep(80 * time.Millisecond)
+		}
+	}
+	write("alt", "down")
+	save("hold:alt:300ms")
+	stable(false)
+	key("alt", "up")
+	write("f8", "down")
+	key("alt", "down")
+	key("alt", "up")
+	stable(false)
+	if _, err := os.Stat(filepath.Join(home, "fixture-f8.observed")); !os.IsNotExist(err) {
+		t.Fatal("Helper sampled F8 before it was configured")
+	}
+	key("alt", "down")
+	key("alt", "unavailable")
+	key("alt", "down")
+	stable(false)
+	key("alt", "up")
+	key("alt", "down")
+	eventually(t, func() bool { return status("quick-panel").Visible })
+	stable(true)
+	key("alt", "up")
+	key("alt", "down")
+	eventually(t, func() bool { return !status("quick-panel").Visible })
+	write("f8", "up")
+	save("hold:f8:300ms")
+	key("f8", "down")
+	eventually(t, func() bool { return status("quick-panel").Visible })
+	save()
+	write("f8", "up")
+	write("alt", "up")
+	stable(true)
+	for _, name := range []string{"alt", "f8"} {
+		data, err := os.ReadFile(filepath.Join(home, "fixture-"+name+".observed"))
+		must(t, err)
+		if string(data) != "down" {
+			t.Fatalf("Helper kept sampling %s after removal", name)
+		}
+	}
+	write("alt", "down")
+	write("f8", "down")
+	stable(true)
 }
 
 func roleImageHash(binaries map[string]string, role string) string {

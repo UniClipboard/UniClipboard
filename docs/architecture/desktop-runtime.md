@@ -1047,6 +1047,15 @@ global bindings; any failed global bindings are surfaced per action and per key
 chip in Settings > Shortcuts (with a retry footer bar and a red-dot indicator on
 the Shortcuts sidebar entry and Activity Rail settings icon), while Settings >
 Quick Panel no longer displays a shortcut registration status or conflict row.
+
+Helper also accepts single-key holds on global actions through
+`desktop.shortcuts`. It resolves each configured key in the native platform
+adapter and dispatches to the same action handlers as ordinary shortcuts.
+Holds bypass system accelerator registration and portal requests. An unchanged
+hold survives a settings refresh. Removing the binding, pausing or stopping
+Helper stops its reader. With no holds configured, no hold reader runs.
+See the [quick-panel contract](../contracts/desktop-quick-panel-contract.md).
+
 On Wayland, the tray supplies its installed desktop entry ID (`app.uniclipboard.Unic`, aligning `GIO_LAUNCHED_DESKTOP_FILE` when unset so MyGo shares the same identity and session token) on the shared GIO session connection before GTK reads settings from the portal, passes stable action IDs and localized descriptions to `GlobalShortcuts`, and disables dynamic temporary portal shortcut registration in `cuehelper` and `stackhelper` (keeping Action Cue pointer/command triggers and Floating Stack's clickable control bar fallback) so transient overlays do not reopen portal confirmation dialogs. The tray reports the effective bindings from the portal's response. Compositor-managed bindings for Niri, Hyprland and Sway use a separate generated include. The compositor runs the Desktop commands after the user adds the include to its configuration.
 Normal mode keeps shortcuts available after the GUI closes. Lightweight mode
 releases all Desktop registrations when only unicd remains.

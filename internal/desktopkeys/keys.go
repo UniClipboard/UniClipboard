@@ -2,10 +2,12 @@
 package desktopkeys
 
 import (
+	"errors"
 	"fmt"
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 )
 
 const (
@@ -155,6 +157,69 @@ func Accelerator(stroke string) string {
 	return mods + strings.TrimPrefix(key, "arrow")
 }
 
+func modifierName(name string) string {
+	switch name {
+	case "meta", "command", "cmd", "win", "super":
+		return "super"
+	case "control", "ctrl":
+		return "ctrl"
+	case "option", "alt":
+		return "alt"
+	case "cmdorctrl", "commandorcontrol", "mod":
+		return "mod"
+	case "shift":
+		return "shift"
+	}
+	return ""
+}
+
+func keyName(key string) (string, error) {
+	if name, ok := punctuationNames[key]; ok {
+		return name, nil
+	}
+	if (len(key) == 1 && strings.IndexByte("abcdefghijklmnopqrstuvwxyz0123456789", key[0]) >= 0) || slices.Contains(NamedKeys, key) {
+		return key, nil
+	}
+	return "", fmt.Errorf("unsupported shortcut key %q", key)
+}
+
+// Hold describes a single key observed by Helper without claiming an accelerator.
+type Hold struct {
+	Key      string
+	Duration time.Duration
+}
+
+// ParseHold returns a zero Hold for ordinary strokes and sequences. Keep these
+// grammars separate so a hold can never reach a native accelerator or a portal.
+func ParseHold(binding string) (Hold, error) {
+	kind, raw, ok := strings.Cut(strings.TrimSpace(binding), ":")
+	if !ok || !strings.EqualFold(kind, "hold") {
+		return Hold{}, nil
+	}
+	key, duration, ok := strings.Cut(raw, ":")
+	if !ok || key == "" {
+		return Hold{}, errors.New("expected hold:<single key>:<duration>")
+	}
+	key = strings.ToLower(key)
+	if mod := modifierName(key); mod != "" {
+		key = mod
+		if key == "mod" {
+			key = platformMod()
+		}
+	} else {
+		var err error
+		key, err = keyName(key)
+		if err != nil {
+			return Hold{}, err
+		}
+	}
+	d, err := time.ParseDuration(duration)
+	if err != nil || d <= 0 {
+		return Hold{}, errors.New("hold duration must be positive with a unit such as 2s or 750ms")
+	}
+	return Hold{Key: key, Duration: d}, nil
+}
+
 func Normalize(binding string) (string, error) {
 	strokes := strings.Fields(strings.ToLower(binding))
 	if len(strokes) < 1 || len(strokes) > 2 {
@@ -162,27 +227,15 @@ func Normalize(binding string) (string, error) {
 	}
 	for i, stroke := range strokes {
 		parts := strings.Split(stroke, "+")
-		key := parts[len(parts)-1]
-		if name, ok := punctuationNames[key]; ok {
-			key = name
-		}
-		if (len(key) != 1 || !strings.Contains("abcdefghijklmnopqrstuvwxyz0123456789", key)) && !slices.Contains(NamedKeys, key) {
-			return "", fmt.Errorf("unsupported shortcut key %q", key)
+		key, err := keyName(parts[len(parts)-1])
+		if err != nil {
+			return "", err
 		}
 		seen := map[string]bool{}
-		for _, part := range parts[:len(parts)-1] {
-			switch part {
-			case "meta", "command", "cmd", "win":
-				part = "super"
-			case "control":
-				part = "ctrl"
-			case "option":
-				part = "alt"
-			case "cmdorctrl", "commandorcontrol":
-				part = "mod"
-			case "alt", "ctrl", "shift", "super", "mod":
-			default:
-				return "", fmt.Errorf("unsupported shortcut modifier %q", part)
+		for _, raw := range parts[:len(parts)-1] {
+			part := modifierName(raw)
+			if part == "" {
+				return "", fmt.Errorf("unsupported shortcut modifier %q", raw)
 			}
 			if seen[part] {
 				return "", fmt.Errorf("repeated shortcut modifier %q", part)
@@ -200,17 +253,20 @@ func Normalize(binding string) (string, error) {
 	return strings.Join(strokes, " "), nil
 }
 
-func Physical(binding string) string {
-	mod := "ctrl"
+func platformMod() string {
 	if runtime.GOOS == "darwin" {
-		mod = "super"
+		return "super"
 	}
+	return "ctrl"
+}
+
+func Physical(binding string) string {
 	strokes := strings.Fields(binding)
 	for i, stroke := range strokes {
 		parts := strings.Split(stroke, "+")
 		for j := range len(parts) - 1 {
 			if parts[j] == "mod" {
-				parts[j] = mod
+				parts[j] = platformMod()
 			}
 		}
 		normalized, _ := Normalize(strings.Join(parts, "+"))
@@ -247,12 +303,8 @@ func Validate(overrides map[string][]string, panelDefault string) error {
 		if !slices.ContainsFunc(actions, func(a Action) bool { return a.ID == id }) || len(values) > 8 {
 			return fmt.Errorf("unsupported shortcut action or too many bindings for %q", id)
 		}
-		for _, value := range values {
-			if _, err := Normalize(value); err != nil {
-				return fmt.Errorf("%s: %w", id, err)
-			}
-		}
 	}
+	holds := make(map[string]string)
 	type binding struct{ scope, key, id string }
 	var used []binding
 	for _, action := range actions {
@@ -261,7 +313,24 @@ func Validate(overrides map[string][]string, panelDefault string) error {
 			values = []string{panelDefault}
 		}
 		for _, value := range values {
-			normalized, _ := Normalize(value)
+			hold, err := ParseHold(value)
+			if err != nil {
+				return fmt.Errorf("%s: %w", action.ID, err)
+			}
+			if hold.Key != "" {
+				if action.Scope != Global {
+					return fmt.Errorf("%s: holds require a global action", action.ID)
+				}
+				if other := holds[hold.Key]; other != "" {
+					return fmt.Errorf("%s: key already has a hold binding for %s", action.ID, other)
+				}
+				holds[hold.Key] = action.ID
+				continue
+			}
+			normalized, err := Normalize(value)
+			if err != nil {
+				return fmt.Errorf("%s: %w", action.ID, err)
+			}
 			key := Physical(normalized)
 			if key == "" || strings.Contains(key, "  ") || strings.HasPrefix(key, " ") || strings.HasSuffix(key, " ") {
 				return fmt.Errorf("repeated platform modifier for %s", action.ID)
@@ -272,6 +341,15 @@ func Validate(overrides map[string][]string, panelDefault string) error {
 				}
 			}
 			used = append(used, binding{action.Scope, key, action.ID})
+		}
+	}
+	for _, b := range used {
+		if b.scope == Global && len(holds) > 0 {
+			for stroke := range strings.FieldsSeq(b.key) {
+				if id := holds[stroke]; id != "" {
+					return fmt.Errorf("%s: shortcut conflicts with a hold for %s", b.id, id)
+				}
+			}
 		}
 	}
 	return nil

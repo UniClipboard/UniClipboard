@@ -10,6 +10,8 @@ import (
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgb/xtest"
+
+	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
 type x11Platform struct {
@@ -195,28 +197,70 @@ func (p *x11Platform) Paste(t Target) error {
 	return nil
 }
 
-func (p *x11Platform) modifierSnapshot(modifier string) func() (bool, bool) {
-	symbols := map[string][]xproto.Keysym{
-		"alt": {0xffe9, 0xffea}, "control": {0xffe3, 0xffe4}, "meta": {0xffeb, 0xffec, 0xffe7, 0xffe8},
-	}[modifier]
+func (p *x11Platform) keycodes(symbols []xproto.Keysym) []byte {
 	setup := xproto.Setup(p.conn)
 	count := int(setup.MaxKeycode) - int(setup.MinKeycode) + 1
 	reply, err := xproto.GetKeyboardMapping(p.conn, setup.MinKeycode, byte(count)).Reply()
-	if len(symbols) == 0 || err != nil || reply.KeysymsPerKeycode == 0 {
+	if len(symbols) == 0 || err != nil || reply == nil || reply.KeysymsPerKeycode == 0 {
 		return nil
 	}
-	var selected [32]byte
+	var codes []byte
 	for i := range count {
 		sym := reply.Keysyms[i*int(reply.KeysymsPerKeycode)]
 		for _, wanted := range symbols {
 			if sym == wanted {
-				key := int(setup.MinKeycode) + i
-				selected[key/8] |= 1 << (key % 8)
+				codes = append(codes, byte(setup.MinKeycode)+byte(i))
 			}
 		}
 	}
-	if selected == ([32]byte{}) {
+	return codes
+}
+
+func (p *x11Platform) HoldKey(key string) func() (bool, bool) {
+	name := desktopkeys.Accelerator(key)
+	var symbols []xproto.Keysym
+	if len(name) == 1 {
+		symbols = []xproto.Keysym{xproto.Keysym(name[0])}
+	} else {
+		symbols = map[string][]xproto.Keysym{
+			"alt": {0xffe9, 0xffea}, "ctrl": {0xffe3, 0xffe4}, "shift": {0xffe1, 0xffe2}, "super": {0xffeb, 0xffec},
+			"enter": {0xff0d}, "escape": {0xff1b}, "backspace": {0xff08}, "tab": {0xff09}, "space": {0x20},
+			"delete": {0xffff}, "insert": {0xff63}, "home": {0xff50}, "end": {0xff57}, "pageup": {0xff55}, "pagedown": {0xff56},
+			"left": {0xff51}, "up": {0xff52}, "right": {0xff53}, "down": {0xff54},
+			"f1": {0xffbe}, "f2": {0xffbf}, "f3": {0xffc0}, "f4": {0xffc1}, "f5": {0xffc2}, "f6": {0xffc3},
+			"f7": {0xffc4}, "f8": {0xffc5}, "f9": {0xffc6}, "f10": {0xffc7}, "f11": {0xffc8}, "f12": {0xffc9},
+		}[name]
+	}
+	codes := p.keycodes(symbols)
+	if len(codes) == 0 {
 		return nil
+	}
+	return func() (bool, bool) {
+		// X11 returns a fixed bitmap. Inspect only the configured key's bits.
+		keys, err := xproto.QueryKeymap(p.conn).Reply()
+		if err != nil || keys == nil {
+			return false, false
+		}
+		for _, code := range codes {
+			if keys.Keys[code/8]&(1<<(code%8)) != 0 {
+				return true, true
+			}
+		}
+		return false, true
+	}
+}
+
+func (p *x11Platform) modifierSnapshot(modifier string) func() (bool, bool) {
+	symbols := map[string][]xproto.Keysym{
+		"alt": {0xffe9, 0xffea}, "control": {0xffe3, 0xffe4}, "meta": {0xffeb, 0xffec, 0xffe7, 0xffe8},
+	}[modifier]
+	codes := p.keycodes(symbols)
+	if len(codes) == 0 {
+		return nil
+	}
+	var selected [32]byte
+	for _, code := range codes {
+		selected[code/8] |= 1 << (code % 8)
 	}
 	return func() (down, other bool) {
 		keys, err := xproto.QueryKeymap(p.conn).Reply()

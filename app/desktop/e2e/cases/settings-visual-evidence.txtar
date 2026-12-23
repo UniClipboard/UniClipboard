@@ -1,8 +1,9 @@
 # Case: Native settings screenshots for the parallel settings delivery
 # Mode: native
-# Purpose: Capture the actual settings composition for diagnostics, storage, appearance, permission guidance and portable backup.
+# Purpose: Capture the actual settings composition for diagnostics, storage, appearance, Quick Panel double-click actions, permission guidance and portable backup.
 # Steps:
 #   Start an isolated production desktop, visit each implemented settings section, reveal its controls and retain native window captures.
+#   Choose each Quick Panel double-click action and verify the saved configuration.
 # Expected:
 #   Settings controls render in the live composition; the real service supplies diagnostic and cache values; screenshots and a continuous recording are retained.
 # Forbidden:
@@ -38,6 +39,22 @@ screenshot appearance-dark
 ui-click button 跟随系统
 config-equals desktop.color_mode '"system"'
 ui-click listItem 快捷面板
+ui-value popUpButton 双击行为 复制并关闭
+ui-click popUpButton 双击行为
+ui-wait listItem 粘贴并关闭
+screenshot double-click-actions
+ui-click listItem 粘贴并关闭
+config-equals desktop.quick_panel_double_click '"paste"'
+ui-value popUpButton 双击行为 粘贴并关闭
+screenshot double-click-paste
+ui-click popUpButton 双击行为
+ui-click listItem 粘贴后重新打开面板
+config-equals desktop.quick_panel_double_click '"paste_reopen"'
+ui-value popUpButton 双击行为 粘贴后重新打开面板
+ui-click popUpButton 双击行为
+ui-click listItem 复制并关闭
+config-equals desktop.quick_panel_double_click '"copy"'
+ui-value popUpButton 双击行为 复制并关闭
 ui-wait button 刷新权限状态
 ui-enabled button 刷新权限状态
 screenshot shortcut-permissions

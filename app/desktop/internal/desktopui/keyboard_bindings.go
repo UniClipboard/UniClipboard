@@ -35,6 +35,7 @@ type shortcutSequence struct {
 type shortcutCommand struct {
 	first, second shortcutStroke
 	run           func()
+	action        string
 }
 
 func shortcutCommands(overrides map[string][]string, commands map[string]func()) []shortcutCommand {
@@ -44,27 +45,42 @@ func shortcutCommands(overrides map[string][]string, commands map[string]func())
 		if run == nil {
 			continue
 		}
-		for _, value := range desktopkeys.Bindings(overrides, action) {
-			normalized, err := desktopkeys.Normalize(value)
-			if err != nil {
-				continue
-			}
-			first, second, _ := strings.Cut(normalized, " ")
-			result = append(result, shortcutCommand{parseStroke(first), parseStroke(second), run})
+		result = appendShortcutCommands(result, action, desktopkeys.Bindings(overrides, action), run)
+	}
+	return result
+}
+
+func appendShortcutCommands(result []shortcutCommand, action desktopkeys.Action, keys []string, run func()) []shortcutCommand {
+	for _, value := range keys {
+		normalized, err := desktopkeys.Normalize(value)
+		if err != nil {
+			continue
 		}
+		first, second, _ := strings.Cut(normalized, " ")
+		result = append(result, shortcutCommand{first: parseStroke(first), second: parseStroke(second), run: run, action: action.ID})
 	}
 	return result
 }
 
 func (s *shortcutSequence) take(stroke shortcutStroke, commands []shortcutCommand) bool {
+	command, taken := s.match(stroke, commands)
+	if command.run != nil {
+		command.run()
+	}
+	return taken
+}
+
+// A prefix consumes the stroke without dispatching an action.
+func (s *shortcutSequence) match(stroke shortcutStroke, commands []shortcutCommand) (shortcutCommand, bool) {
 	now := time.Now()
 	first := s.first
 	active := now.Before(s.until)
 	*s = shortcutSequence{}
-	for _, command := range commands {
-		if active && first == command.first && stroke == command.second {
-			command.run()
-			return true
+	if active {
+		for _, command := range commands {
+			if first == command.first && stroke == command.second {
+				return command, true
+			}
 		}
 	}
 	for _, command := range commands {
@@ -72,13 +88,12 @@ func (s *shortcutSequence) take(stroke shortcutStroke, commands []shortcutComman
 			continue
 		}
 		if command.second.key == ui.KeyUnknown {
-			command.run()
-		} else {
-			s.first, s.until = stroke, now.Add(time.Second)
+			return command, true
 		}
-		return true
+		s.first, s.until = stroke, now.Add(time.Second)
+		return shortcutCommand{}, true
 	}
-	return false
+	return shortcutCommand{}, false
 }
 
 var shortcutModReplacer = newShortcutModReplacer()
@@ -90,7 +105,7 @@ func newShortcutModReplacer() *strings.Replacer {
 	} else if runtime.GOOS == "windows" {
 		super = "Win+"
 	}
-	return strings.NewReplacer("ctrl+", "Ctrl+", "alt+", "Alt+", "shift+", "Shift+", "super+", super)
+	return strings.NewReplacer("ctrl+", "Ctrl+", "alt+", shortcutkey.DisplayLabel("Alt+"), "shift+", "Shift+", "super+", super)
 }
 
 func formatShortcutBindings(values []string) string {
@@ -103,10 +118,26 @@ func formatShortcutBindings(values []string) string {
 		}
 		strokes := strings.Fields(desktopkeys.Physical(normalized))
 		for i, stroke := range strokes {
-			stroke = shortcutModReplacer.Replace(desktopkeys.Accelerator(stroke))
-			if last := stroke[len(stroke)-1:]; last >= "a" && last <= "z" && (len(stroke) == 1 || strings.HasSuffix(stroke[:len(stroke)-1], "+") || strings.HasSuffix(stroke[:len(stroke)-1], "⌘")) {
-				stroke = stroke[:len(stroke)-1] + strings.ToUpper(last)
+			stroke = desktopkeys.Accelerator(stroke)
+			at := strings.LastIndexByte(stroke, '+') + 1
+			key := stroke[at:]
+			switch key {
+			case "pageup":
+				key = "Page Up"
+			case "pagedown":
+				key = "Page Down"
+			case "left":
+				key = "←"
+			case "right":
+				key = "→"
+			case "up":
+				key = "↑"
+			case "down":
+				key = "↓"
+			default:
+				key = strings.ToUpper(key[:1]) + key[1:]
 			}
+			stroke = shortcutModReplacer.Replace(stroke[:at]) + key
 			strokes[i] = stroke
 		}
 		labels = append(labels, strings.Join(strokes, " "))
@@ -222,24 +253,13 @@ func (d *viewState) bindKeyboardCommands() {
 	overrides := d.live.config.Config.Desktop.Shortcuts
 
 	actions := desktopkeys.ActionsForPlatform()
-	bindings := make([]shortcutCommand, 0, len(actions)+6)
+	bindings := make([]shortcutCommand, 0, 32)
 	for _, action := range actions {
 		if !d.hasKeyboardAction(action.ID) {
 			continue
 		}
 		actionID := action.ID
-		for _, value := range desktopkeys.Bindings(overrides, action) {
-			normalized, err := desktopkeys.Normalize(value)
-			if err != nil {
-				continue
-			}
-			first, second, _ := strings.Cut(normalized, " ")
-			bindings = append(bindings, shortcutCommand{
-				first:  parseStroke(first),
-				second: parseStroke(second),
-				run:    func() { d.runKeyboardAction(actionID) },
-			})
-		}
+		bindings = appendShortcutCommands(bindings, action, desktopkeys.Bindings(overrides, action), func() { d.runKeyboardAction(actionID) })
 	}
 	if d.page == "history" {
 		bindings = append(bindings,
@@ -333,15 +353,52 @@ func globalShortcutConflictIndex(conflicts []GlobalShortcutConflict) (map[string
 func (d *viewState) editShortcuts(k desktopkit.Kit, cfg *localconfig.Config, commit func()) {
 	editor := &d.shortcutEditor
 	panelPreset := cfg.Desktop.QuickPanelShortcutForPlatform()
+	effective := desktopkeys.ResolvePanelDefaults(cfg.Desktop.Shortcuts)
 	conflicts := d.currentGlobalShortcutConflicts()
 	conflictByAction, conflictKeySet := globalShortcutConflictIndex(conflicts)
-	for _, scope := range []struct{ id, title string }{
-		{desktopkeys.Global, "全局快捷键"},
-		{desktopkeys.Stack, "悬浮模式（仅悬浮时临时生效）"},
-		{desktopkeys.Window, "主窗口"},
-		{desktopkeys.History, "历史记录"},
-		{desktopkeys.Panel, "快捷面板"},
-	} {
+	type group struct {
+		id, title string
+		actions   []desktopkeys.Action
+	}
+	groups := []group{
+		{id: desktopkeys.Global, title: "全局快捷键"},
+		{id: desktopkeys.Stack, title: "悬浮模式（仅悬浮时临时生效）"},
+		{id: desktopkeys.Window, title: "主窗口"},
+		{id: desktopkeys.History, title: "历史记录"},
+		{id: desktopkeys.Panel, title: "快捷面板"},
+	}
+	for _, action := range desktopkeys.ActionsForPlatform() {
+		if action.Scope == desktopkeys.Panel {
+			var title string
+			switch action.ID {
+			case desktopkeys.PanelPaste:
+				title = "快捷面板 · 操作"
+			case desktopkeys.PanelEscape:
+				title = "快捷面板 · 导航"
+			case desktopkeys.PanelPreview:
+				title = "快捷面板 · 预览"
+			case desktopkeys.PanelSelect:
+				title = "快捷面板 · 多选"
+			case desktopkeys.PanelResult(0, false):
+				title = "快捷面板 · 按位置粘贴"
+			case desktopkeys.PanelResult(0, true):
+				title = "快捷面板 · 按位置纯文本粘贴"
+			}
+			if title != "" {
+				groups = append(groups, group{id: action.ID, title: title})
+			}
+			g := &groups[len(groups)-1]
+			g.actions = append(g.actions, action)
+			continue
+		}
+		for i := range groups {
+			if action.Scope == groups[i].id {
+				groups[i].actions = append(groups[i].actions, action)
+				break
+			}
+		}
+	}
+	for _, scope := range groups {
 		groupProps := desktopkit.SettingsGroupProps{Title: d.tr(scope.title)}
 		if scope.id == desktopkeys.Global && len(conflictByAction) > 0 {
 			conflictCount := len(conflictByAction)
@@ -351,10 +408,11 @@ func (d *viewState) editShortcuts(k desktopkit.Kit, cfg *localconfig.Config, com
 		}
 
 		k.SettingsGroup(groupProps, func() {
-			for _, action := range desktopkeys.ActionsForPlatform() {
-				if action.Scope != scope.id {
-					continue
+			for i, action := range scope.actions {
+				if strings.Contains(action.Label, "%d") {
+					action.Label = fmt.Sprintf(d.tr(action.Label), i+1)
 				}
+				action.Defaults = desktopkeys.Bindings(effective, action)
 				d.shortcutSettingsRow(k, cfg, action, panelPreset, conflictByAction[action.ID], conflictKeySet[action.ID], commit)
 			}
 			if scope.id == desktopkeys.Global {
@@ -642,7 +700,15 @@ func (d *viewState) applyShortcut(cfg *localconfig.Config, id string, keys []str
 	} else {
 		next[id] = keys
 	}
-	if err := desktopkeys.Validate(next, cfg.Desktop.QuickPanelShortcutForPlatform()); err != nil {
+	// A replacement must also respect defaults visible before this edit.
+	effective := desktopkeys.ResolvePanelDefaults(cfg.Desktop.Shortcuts)
+	check := maps.Clone(next)
+	for key, value := range effective {
+		if _, set := cfg.Desktop.Shortcuts[key]; !set && key != id {
+			check[key] = value
+		}
+	}
+	if err := desktopkeys.Validate(check, cfg.Desktop.QuickPanelShortcutForPlatform()); err != nil {
 		message := d.tr("此快捷键与现有绑定冲突。")
 		if d.shortcutEditor.id == id {
 			d.shortcutEditor.error = message

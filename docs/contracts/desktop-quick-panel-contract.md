@@ -75,6 +75,14 @@ within system-wide bindings. A step claimed by a system-wide binding cannot
 also belong to a window binding. History and main window scopes overlap.
 The two independent windows may share bindings.
 
+The Quick Panel key combinations described above are defaults. Settings >
+Shortcuts lets users change panel actions, navigation, preview controls,
+multi-select and numbered results. On each opening, the panel uses the first
+active binding for each hint and hides hints for disabled actions. If a saved
+global or panel shortcut already uses a newly configurable default, the panel
+omits that default without changing the saved settings. The editor checks
+new assignments against the active bindings.
+
 The shortcut editor opens beside the selected binding. Unmodified Enter
 confirms the recorded sequence and Escape dismisses the editor. Pressing Enter
 without a recorded combination leaves the binding unchanged. The row menu
@@ -92,6 +100,21 @@ of Alt, Ctrl or the platform Super key. The setting defaults to off. The tray
 samples only the selected modifier and the presence of other keys while this
 feature is active. macOS requires Accessibility permission. Windows and native
 X11 support the feature. Wayland cannot observe the global modifier gesture.
+
+In single-select mode, a primary click selects a result. A primary double-click
+on a history row or image tile applies the selected result once according to
+[`desktop.quick_panel_double_click`](local-service-config-contract.md#desktop-shortcut-preferences).
+
+| Value | Action |
+| --- | --- |
+| `copy` (default) | Copy without sending input. Close on success and stay open on failure. |
+| `paste` | Use the same full-format paste as Enter and close the panel. |
+| `paste_reopen` | Use the same paste and conditional reopen as Command/Ctrl+Enter. |
+
+Both paste actions use the original captured target and the keyboard path's
+permission, focus and clipboard checks. A double-click never captures a new
+target. Shift-click still requests plain text. Multi-select and Command/Ctrl+click
+take priority over the double-click preference.
 
 `desktop.quick_panel_cache` selects the hidden Quick Panel process policy and
 defaults to `"low"`. `"low"` keeps the current behavior: a hidden panel exits

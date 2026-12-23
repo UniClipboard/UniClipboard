@@ -291,7 +291,8 @@ Run `make desktop-e2e CASE=search-contract` for real-service viewport scheduling
 `unic-desktop-demo --page quick-panel` uses the same native BoardUI palette,
 typography and glyphs as the main interface.
 `desktopdemo/fixtures` supplies synthetic history to the demo local API handler. The Quick Panel demo reads that history through the production client and panel view.
-`quick_panel_view.go` owns the 380 × 366 history composition, filter suggestions, nine result shortcuts, 3 × 3 image grid, empty states and action list.
+`quick_panel_view.go` owns the 380 × 366 history composition, filter suggestions, 3 × 3 image grid, empty states and action list.
+`quick_panel_shortcuts.go` resolves panel actions and their visible key labels from the same profile settings each time the panel opens.
 `quick_panel_image.go` owns image fit, actual-size and bounded pan.
 `quick_panel_window.go` creates the frameless history window and a parent-owned nonfocusable mygo Flyout.
 The preview is 400 points wide; actions use the same satellite at 380 points wide.

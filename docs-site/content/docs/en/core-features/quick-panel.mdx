@@ -47,14 +47,24 @@ Use the **regular Quick Panel** if you need to compose text with a system input 
 
 ## Panel Controls
 
-In single-select mode, click a history row or image tile to select it, or double-click to copy without pasting. The panel closes after a successful copy and stays open if copying fails. `Shift`+click text or rich text to paste as plain text.
+To paste with the mouse, go to **Settings → Quick Panel → Panel behavior → Double-click action** and select **Paste and close**. Place the cursor where you want to paste, open the panel with its shortcut, and double-click a history row or image tile.
 
-| Key | Action |
+| Double-click action | What happens in single-select mode |
+|---|---|
+| **Copy and close** (default) | Copies the item to the clipboard without pasting. The panel closes if the copy succeeds and stays open if it fails. |
+| **Paste and close** | Closes the panel, returns to the previous app, and pastes once, just like pressing `Enter` on a selected item. |
+| **Paste and reopen** | Pastes and reopens the panel so you can choose the next item, just like pressing `Cmd+Enter` or `Ctrl+Enter`. |
+
+Both paste options use the same safety checks as keyboard shortcuts. If you switch to another app before the panel reopens, it stays closed.
+
+This setting leaves multi-select controls unchanged. A single click still selects an item. `Shift`+click text or rich text to paste as plain text.
+
+| [Default shortcut](#custom-shortcuts) | Action |
 |---|---|
 | `Enter` | Accept the highlighted suggestion when the suggestion flyout is open; otherwise write the selected item to the clipboard, return to the previous app, and paste |
 | `Shift+Enter` | Paste as plain text (strips rich-text formatting); not supported for images, files, or HTML-only items |
 | `Cmd+Enter` / `Ctrl+Enter` | Paste and reopen the panel for pasting multiple items in a row |
-| Copy | Write to the clipboard only, without simulating keystrokes |
+| `Cmd+C` / `Ctrl+C` | Copy the item without pasting. If you selected text in the search box, copy that text instead. |
 | `Cmd+Shift+D` / `Ctrl+Shift+D` | Open the **Send to** device picker to send the selected item to all paired devices or a specific peer (also under **Actions → Send to…**) |
 | `Esc` | Close the suggestion flyout or step back from a submenu first, then clear active search filters; with neither active, close the panel and return focus to the previous app if unic is still in front |
 
@@ -126,9 +136,20 @@ Floating Stack lets you collect clipboard items in FIFO order and paste them one
 
 ## Custom Shortcuts
 
-In **Settings → Shortcuts**, each action supports multiple key bindings: click a keycap to edit or remove it, or click `+` to add another. Two-step chords stay valid within 1 second of the first step.
+In **Settings → Shortcuts**, scroll to the **Quick Panel** groups. You can change shortcuts for actions, navigation, previews, and multiple selection. **Paste by position** and **Paste plain text by position** let you assign a shortcut to each numbered result.
 
-Global shortcuts include opening Quick Panel, **Floating Collect / Paste in Order** (default `⌘⌃C` / `Ctrl+Alt+C`), plus **Show Main Window** and **Open Favorites in Quick Panel** (unbound by default). Quick Panel actions—including **Send to device** (`quickPanel.send`, default `Cmd+Shift+D` / `Ctrl+Shift+D`)—can also be customized or disabled on the same page.
+To change the shortcut for showing the preview, follow these steps.
+
+1. Find **Show or hide preview** under **Quick Panel · Preview**.
+2. Click the shortcut you want to replace. To keep it and add another, click `+`.
+3. Press the new key combination, such as `Ctrl+Shift+J`. Press `Enter` to save or `Esc` to cancel.
+4. Reopen Quick Panel, select an item, and press your new shortcut to see the preview. Shortcut hints show the first binding for each action.
+
+You can also record two key combinations in sequence. When using the shortcut, press the second combination within one second of the first. To disable an action’s shortcuts, choose **Clear Binding** from its row menu. Choose **Reset** to restore its defaults.
+
+On macOS, Unic shows `Alt` as `Option` (`⌥`). For example, `Ctrl+Alt+V` in your configuration file appears as `Ctrl+Option+V` in Settings. You can keep your existing configuration.
+
+Under **Global shortcuts**, you can change **Open Quick Panel** and **Floating Collect / Paste in Order** (default `⌘⌃C` / `Ctrl+Alt+C`). **Open main window** and **Open Quick Panel with Favorites** have no shortcuts by default.
 
 On Windows, you can also assign a separate shortcut to [keep focus in the current window](#keep-focus-in-the-current-window-windows-only). Your regular Quick Panel shortcut stays the same.
 
@@ -151,6 +172,7 @@ Corresponding options in `config.toml`:
 [desktop]
 quick_panel_shortcut = "Ctrl+Alt+V"   # Default "Cmd+Ctrl+V" on macOS
 quick_panel_double_tap = ""           # off, alt, control, or meta
+quick_panel_double_click = "copy"     # copy, paste, or paste_reopen
 quick_panel_cache = "low"             # "low" low occupancy; "hot" hot cache
 
 [desktop.stack]
@@ -164,11 +186,11 @@ intercept_paste = true                # Temporarily use ⌘V / Ctrl+V while queu
 
 `quick_panel_double_tap` opens the panel by double-tapping a modifier key (off by default; requires Accessibility permission on macOS and is not supported on Wayland). See [Configuration](../reference/configuration#desktop) for full details.
 
-![Quick Panel settings showing global shortcut, background cache, and preview controls](/images/docs/core-features/quick-panel-settings.png)
+![Double-click action under Panel behavior in Quick Panel settings](/images/docs/core-features/quick-panel-settings.png)
 
 ## Popup position
 
-On macOS and Windows, open **Settings → Quick Panel → Position → Popup position** and choose **Screen center** (default), **Follow mouse pointer**, or **Follow text cursor**.
+On macOS and Windows, open **Settings → Quick Panel → Panel behavior → Popup position** and choose **Screen center** (default), **Follow mouse pointer**, or **Follow text cursor**.
 
 **Follow text cursor** opens the panel below the insertion point, or above it when space below is limited. If the insertion point is unavailable, it tries a compact input field and then the mouse pointer. On macOS, locating the insertion point or input field requires Accessibility permission.
 

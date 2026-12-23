@@ -1,13 +1,15 @@
 # Case: Quick panel
 # Mode: view
-# Purpose: Quick-panel keyboard, search, actions, previews, scrolling and simulated effects.
+# Purpose: Quick-panel keyboard, double-click actions, search, previews, scrolling and simulated effects.
 # Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 # Expected: The tag suggestion highlight follows the keyboard in both themes. All panel scenarios retain their selected entries and expected simulated effects.
 #   Deletion selects the next result or the previous result at the end. The highlight and keyboard navigation follow that selection.
-#   A single click selects a result. A double-click copies it once and dismisses the panel without pasting in both list and grid views.
+#   Single clicks only select. In lists and grids, a double-click copies once by default, or pastes once and closes or reopens as configured.
+#   Missing targets prevent paste. Shift-click still pastes plain text and multi-select still toggles results.
 #   A missing file is struck through and cannot be pasted. Text exceeding the preview limit remains usable.
 #   Pasted filters commit once. Caret completion, IME, literal prefixes, Space and single-filter removal preserve the query.
 #   Four filters leave the editor, favorite, type and clear actions reachable at the native panel width in Chinese and Russian.
+#   Record a two-step copy binding in Settings. Reject a collision. Verify panel hints, remapped navigation, multi-select and copy. Disabled or replaced shortcuts have no effect.
 # Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
 acceptance desktopui quick-panel

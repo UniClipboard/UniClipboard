@@ -49,12 +49,13 @@ Desktop-only settings; the CLI service stores them without acting on them.
 | `tray_icon` | `"cat"` | Tray icon style: `cat`, `glyph`; applies immediately |
 | `update_channel` | `"stable"` | Release channel: `stable` or `alpha` (see [Install & Release Channels](../getting-started/install)); applies on next update check |
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`, others `"Ctrl+Alt+V"` | Quick Panel shortcut; supports ``"Ctrl+`"``, `"CmdOrCtrl+Shift+Space"`, or `""` |
-| `quick_panel_double_tap` | `""` (off) | `alt`, `control`, `meta`: double-tap this modifier key to open Quick Panel |
+| `quick_panel_double_tap` | `""` (off) | Double-press a modifier to open Quick Panel. Choose `alt` (shown as `Option` on macOS), `control`, or `meta`. |
+| `quick_panel_double_click` | `"copy"` | When you double-click a single item in [Quick Panel](../core-features/quick-panel), `copy` copies and closes the panel, `paste` pastes and closes it, and `paste_reopen` pastes and reopens it |
 | `quick_panel_cache` | `"low"` | `low` exits the hidden panel after idle; `hot` keeps background warm state; applies immediately |
 | `quick_panel_position` | `"center"` | `center`, `cursor`, `caret`: open at screen center, mouse pointer, or text caret (macOS / Windows) |
 | `quick_panel_flip_above` | `true` | Flip Quick Panel bottom-up when `cursor` / `caret` opens above the anchor near screen bottom (macOS / Windows) |
 | `history_sort` | `"recent_use"` | Shared by the main window and Quick Panel. Choose `recent_use` (Recently Used) or `created_at` (Last Recorded). Changes apply immediately. |
-| `[desktop.shortcuts]` | Built-in shortcuts | Map of action names to key lists, e.g. `"clipboard.search" = ["mod+f"]`; `[]` disables |
+| `[desktop.shortcuts]` | Built-in shortcuts | [Customize Quick Panel shortcuts](../core-features/quick-panel#custom-shortcuts) in **Settings → Shortcuts**. Each action has a list of bindings, such as `"quickPanel.preview" = ["ctrl+shift+j"]`. Use `[]` to disable shortcuts for that action. |
 | `stack.display_mode` | `"cursor"` | [Floating Stack](../core-features/quick-panel) style: `cursor` (stacked cards) or `cue` (bottom pill); applies immediately |
 | `stack.intercept_paste` | `true` | Temporarily bind `⌘V` / `Ctrl+V` for sequential paste while Floating Stack is non-empty (macOS / Windows); applies immediately |
 | `cue.enabled` | `true` | Enable the desktop [Action Cue](../core-features/action-cue) floating pill |

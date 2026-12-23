@@ -49,12 +49,13 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 | `tray_icon` | `"cat"` | 托盘图标样式：`cat`、`glyph`；立即生效 |
 | `update_channel` | `"stable"` | 更新通道：`stable` 或 `alpha`（见[安装与发布通道](../getting-started/install)）；下次检查更新生效 |
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`，其他 `"Ctrl+Alt+V"` | 快捷面板快捷键；支持 ``"Ctrl+`"``、`"CmdOrCtrl+Shift+Space"` 或 `""` |
-| `quick_panel_double_tap` | `""`（关闭） | `alt`、`control`、`meta`：双击该修饰键打开快捷面板 |
+| `quick_panel_double_tap` | `""`（关闭） | 双击修饰键打开快捷面板。可选 `alt`（macOS 上显示为 `Option`）、`control` 或 `meta` |
+| `quick_panel_double_click` | `"copy"` | 在[快捷面板](../core-features/quick-panel)单选模式下双击条目时，`copy` 复制并关闭，`paste` 粘贴并关闭，`paste_reopen` 粘贴后重新打开面板 |
 | `quick_panel_cache` | `"low"` | `low` 在隐藏空闲后退出面板进程；`hot` 保留后台预热状态；立即生效 |
 | `quick_panel_position` | `"center"` | `center`、`cursor`、`caret`：在屏幕中央、鼠标位置或输入光标处打开（macOS / Windows） |
 | `quick_panel_flip_above` | `true` | 当 `cursor` / `caret` 贴近屏幕底部而在上方展开时，是否反转为自下而上布局（macOS / Windows） |
 | `history_sort` | `"recent_use"` | 主窗口和快捷面板共用的排序方式。选 `recent_use`（最近使用）或 `created_at`（最近记录）。修改后立即生效 |
-| `[desktop.shortcuts]` | 内置快捷键 | 动作名到按键列表的映射，如 `"clipboard.search" = ["mod+f"]`；写 `[]` 禁用 |
+| `[desktop.shortcuts]` | 内置快捷键 | 在 **设置 → 快捷键** 中[自定义快捷面板快捷键](../core-features/quick-panel#自定义快捷键)。每个操作对应一个按键列表，如 `"quickPanel.preview" = ["ctrl+shift+j"]`。用 `[]` 禁用该操作的快捷键 |
 | `stack.display_mode` | `"cursor"` | [悬浮模式](../core-features/quick-panel)形态：`cursor`（跟随光标堆叠）或 `cue`（底部胶囊）；立即生效 |
 | `stack.intercept_paste` | `true` | 悬浮队列非空时临时接管 `⌘V` / `Ctrl+V` 顺序粘贴（macOS / Windows）；立即生效 |
 | `cue.enabled` | `true` | 是否启用桌面端[动作轻提示](../core-features/action-cue)悬浮胶囊 |

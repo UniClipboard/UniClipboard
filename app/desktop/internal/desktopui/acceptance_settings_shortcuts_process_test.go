@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -157,11 +158,13 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		desktopkeys.Search:       {"mod+shift+j mod+s"},
 		desktopkeys.Tags:         {},
 		desktopkeys.PanelActions: {"mod+k"},
+		"quickPanel.copy":        {"mod+j mod+c"},
+		"quickPanel.preview":     {},
 		desktopkeys.ShowMain:     {"ctrl+alt+j ctrl+alt+h"},
 	}
 	d.saveLiveConfig(cfg)
 	wait("saved shortcut configuration", func() bool {
-		return !d.live.busy && len(d.live.config.Config.Desktop.Shortcuts) == 4
+		return !d.live.busy && len(d.live.config.Config.Desktop.Shortcuts) == len(cfg.Desktop.Shortcuts)
 	})
 	reopened := NewDesktopWithAudit(ctx, client, true)
 	defer reopened.Close()
@@ -170,9 +173,21 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		return reopened.d.live.loaded && !reopened.d.live.loading
 	})
 	saved := reopened.d.live.config.Config.Desktop.Shortcuts
+	wantHint := "Ctrl+Alt+J Ctrl+Alt+H"
+	if runtime.GOOS == "darwin" {
+		wantHint = "Ctrl+Option+J Ctrl+Option+H"
+	}
+	if got := shortcutHint(saved, desktopkeys.ShowMain); got != wantHint {
+		t.Fatalf("reopened shortcut hint = %q, want %q", got, wantHint)
+	}
+	checks = append(checks, "reopened shortcut hint uses "+wantHint)
 	if bindings, ok := saved[desktopkeys.Tags]; !ok || len(bindings) != 0 {
 		t.Fatal("disabled shortcut did not survive reopening the binding")
 	}
+	if keys, ok := saved["quickPanel.preview"]; !ok || len(keys) != 0 || strings.Join(saved["quickPanel.copy"], " ") != "mod+j mod+c" {
+		t.Fatal("reopened panel lost disabled preview or two-step copy")
+	}
+	checks = append(checks, "reopened panel retains two-step copy and disabled preview")
 	var ran int
 	bindings := shortcutCommands(saved, map[string]func(){desktopkeys.Search: func() { ran++ }})
 	var sequence shortcutSequence

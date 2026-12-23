@@ -120,7 +120,7 @@ func buildActionsForGOOS(goos string) []Action {
 			Action{PanelTextOut, Panel, "缩小快捷面板文字", []string{"ctrl+shift+minus"}},
 		)
 	}
-	return actions
+	return append(actions, panelActions(goos)...)
 }
 
 func Bindings(overrides map[string][]string, action Action) []string {

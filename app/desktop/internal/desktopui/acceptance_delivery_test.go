@@ -45,9 +45,10 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 		language: "zh-CN",
 		devices:  []device{{id: "phone", name: "Phone"}},
 		channels: []externalChannel{{id: "channel", name: "WeType"}},
-		live:     &liveState{ctx: ctx, client: client, opsDirty: true, results: make(chan func(), 1)},
+		live:     &liveState{ctx: ctx, client: client, results: make(chan func(), 1)},
 	}
-	d.live.loadOperations(d)
+	d.live.operations.Request()
+	d.live.operations.Update(ctx, client, d.live.post, d.live.applyOperations)
 	select {
 	case apply := <-d.live.results:
 		apply()

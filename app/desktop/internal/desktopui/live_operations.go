@@ -1,7 +1,6 @@
 package desktopui
 
 import (
-	"context"
 	"fmt"
 	"math"
 	"slices"
@@ -10,16 +9,13 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
-	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
-const (
-	historyDeliveryRecentWindow = 8 * time.Second
-	historyDeliveryPollPeriod   = 500 * time.Millisecond
-)
+const historyDeliveryRecentWindow = 8 * time.Second
 
 type historyRetry struct {
 	targets   []engine.TargetStatus
@@ -29,13 +25,8 @@ type historyRetry struct {
 }
 
 func (l *liveState) markOperationsDirty() {
-	if l.opsChanged == nil {
-		return
-	}
-	select {
-	case l.opsChanged <- struct{}{}:
+	if l.changes.Notify(refresh.Operations) {
 		l.wake()
-	default:
 	}
 }
 
@@ -45,38 +36,6 @@ func (l *liveState) operationForHistory(id string) (engine.Operation, bool) {
 	}
 	op, ok := l.opsByHistory[id]
 	return op, ok
-}
-
-func (l *liveState) loadOperations(_ *viewState) {
-	if l == nil || l.opsLoading || l.client == nil {
-		return
-	}
-	now := time.Now()
-	if !l.opsDirty && (l.opsNextRefresh.IsZero() || now.Before(l.opsNextRefresh)) {
-		return
-	}
-	l.opsDirty = false
-	l.opsLoading = true
-	go func() {
-		ctx, cancel := context.WithTimeout(l.ctx, 5*time.Second)
-		ops, err := l.client.Operations(ctx, api.OperationsFilter{})
-		cancel()
-		apply := func() {
-			l.opsLoading = false
-			if err != nil {
-				if l.opsNextRefresh.IsZero() || time.Now().After(l.opsNextRefresh) {
-					l.opsNextRefresh = time.Now().Add(2 * time.Second)
-				}
-				return
-			}
-			l.applyOperations(ops)
-		}
-		select {
-		case <-l.ctx.Done():
-		case l.results <- apply:
-			l.wake()
-		}
-	}()
 }
 
 func (l *liveState) applyOperations(ops []engine.Operation) {
@@ -135,14 +94,7 @@ func (l *liveState) applyOperations(ops []engine.Operation) {
 	}
 	l.opsByHistory = byHistory
 	l.activeOps = active
-	switch {
-	case hasInFlight:
-		l.opsNextRefresh = now.Add(historyDeliveryPollPeriod)
-	case !nextExpiry.IsZero():
-		l.opsNextRefresh = nextExpiry
-	default:
-		l.opsNextRefresh = time.Time{}
-	}
+	l.operations.Schedule(now, hasInFlight, nextExpiry)
 }
 
 func indexRetryOperations(ops []engine.Operation, retries map[engineapi.RequestID]historyRetry) map[engineapi.OperationID]engine.Operation {

@@ -360,7 +360,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	defer func() { showQuickPanelPositionSetting = prevShowPos }()
 
 	// Defer periodic background refreshes while interacting with the transient Select popup.
-	live.nextRefresh = time.Now().Add(time.Minute)
+	live.history.Schedule(time.Now().Add(time.Minute))
 	d.page = "settings"
 	d.settings.Value = "quickPanel"
 	d.publishView()
@@ -416,7 +416,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}
 
 	// 4. Settings > Quick Panel: toggling "向上弹出时反转布局" writes back in-place.
-	live.nextRefresh = time.Now().Add(time.Minute)
+	live.history.Schedule(time.Now().Add(time.Minute))
 	tt.Frame()
 	flipSw, ok := tt.AccessByRole(ui.RoleSwitch, "向上弹出时反转布局")
 	if !ok {

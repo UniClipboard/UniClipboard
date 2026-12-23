@@ -253,8 +253,8 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "dark")
 	d.layout = "grid"
 	live.key = d.liveQueryKey()
-	live.nextRefresh = time.Now().Add(time.Hour)
-	live.catalogueKey = `["","",0]`
+	live.history.Schedule(time.Now().Add(time.Hour))
+
 	d.live = live
 	var openedURL string
 	d.openURL = func(u string) error { openedURL = u; return nil }
@@ -268,7 +268,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	if !d.actionResult.open || !d.actionResult.copied || d.actionResult.url != "https://wss.ink/f/demo2026share" || d.actionResult.qr == nil {
 		t.Fatalf("unexpected share actionResult: %+v", d.actionResult)
 	}
-	live.nextRefresh = time.Now().Add(time.Hour)
+	live.history.Schedule(time.Now().Add(time.Hour))
 	live.message = ""
 	live.readError = ""
 
@@ -330,7 +330,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	if !d.actionResult.open || d.actionResult.url != "https://wormhole.app/demo123#secretKeyFragment" || d.actionResult.qr == nil {
 		t.Fatalf("unexpected wormhole actionResult: %+v", d.actionResult)
 	}
-	live.nextRefresh = time.Now().Add(time.Hour)
+	live.history.Schedule(time.Now().Add(time.Hour))
 	live.message = ""
 	live.readError = ""
 	d.theme = "light"
@@ -364,7 +364,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	if !d.actionResult.open || d.actionResult.url != "http://127.0.0.1:8080/preview" || d.actionResult.qr != nil {
 		t.Fatalf("unexpected loopback actionResult: %+v", d.actionResult)
 	}
-	live.nextRefresh = time.Now().Add(time.Hour)
+	live.history.Schedule(time.Now().Add(time.Hour))
 	live.message = ""
 	live.readError = ""
 	ttLocal := ui.NewTesterWith((&Desktop{d: d}).View, 1180, 760, ui.TesterOptions{Dark: true})

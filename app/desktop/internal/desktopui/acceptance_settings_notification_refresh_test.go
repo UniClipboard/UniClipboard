@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
-	engineapi "github.com/uniclipboard/unic/engine/api"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
@@ -35,7 +34,6 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 			d.live = &liveState{
 				ctx: ctx, loaded: true, loading: true, key: d.liveQueryKey(),
 				config: config.State{Config: cfg}, results: make(chan func(), 8),
-				catalogueBase: map[string][]engineapi.HistorySearchCandidate{},
 			}
 			screen := &Desktop{d: d}
 			type result struct {

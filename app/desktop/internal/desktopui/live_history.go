@@ -1,7 +1,6 @@
 package desktopui
 
 import (
-	"context"
 	"slices"
 	"time"
 
@@ -10,7 +9,7 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
-func (l *liveState) postHistory(f func()) {
+func (l *liveState) post(f func()) {
 	select {
 	case l.results <- f:
 		l.wake()
@@ -18,94 +17,110 @@ func (l *liveState) postHistory(f func()) {
 	}
 }
 
-func (l *liveState) searchFirst(d *viewState, search history.Search) {
-	var status api.Status
-	var metadata historyMetadata
-	var window history.Window
-	var hits []api.HistorySearchHit
-	var entries []entry
-	client := l.client
-	l.history.Search(l.ctx, client, search, history.Output{
-		Post: l.postHistory,
-		Prepare: func(ctx context.Context, st api.Status, next history.Window, records []api.HistorySearchHit, rows []desktopmodel.HistoryRow) error {
-			status, window, hits = st, next, records
-			entries = make([]entry, len(rows))
-			for i, row := range rows {
-				entries[i] = projectHistoryRow(row)
-				attachHistoryMetadata(&entries[i], records[i].Item)
-			}
-			return metadata.load(ctx, client)
-		},
-		Publish: func(page desktopmodel.HistoryPage) bool {
-			if page.Loading {
-				l.loading = true
-				l.startForegroundLoading()
-				l.key = search.Key
-				l.nextRefresh = time.Now().Add(historyRecoveryInterval)
-				return true
-			}
-			if !l.acceptHistory(d, search.Key, page.Problem, page.Connected) {
-				return false
-			}
-			if l.historyInvalid || page.Revision != l.historyRevision || status.ID != l.serviceID || l.expiredHistory() {
-				l.invalidateCatalogue()
-			}
-			l.serviceID = status.ID
-			l.beginPage(d, page.IndexIncomplete, true)
-			l.bindRows(d, hits, entries, "", false)
-			l.windowOffset = 0
-			l.window = window
-			l.historyRevision = page.Revision
-			l.historyInvalid = false
-			l.pageRetry = time.Time{}
-			l.selectFirst(d, search, page.Selected, page.OpenedPending)
-			return true
-		},
-		AfterPage: func() { metadata.apply(l, d, status) },
-	})
+func (d *viewState) historyViewport() history.Viewport {
+	first, _ := d.list.VisibleRange()
+	ids := d.list.Selection()
+	return history.Viewport{Visible: d.live.detailWindow, First: first, Single: len(ids) == 1 && ids[0] == d.selected}
 }
 
-func (l *liveState) expiredHistory() bool {
-	now := time.Now().UnixMilli()
-	for _, it := range l.items {
-		if it.ExpiresAt > 0 && it.ExpiresAt <= now {
-			return true
-		}
-	}
-	return false
-}
-
-func (l *liveState) acceptHistory(d *viewState, key string, problem desktopmodel.SearchProblem, connected bool) bool {
-	l.loading = false
-	l.stopForegroundLoading()
-	if key != d.liveQueryKey() {
-		l.nextRefresh = time.Time{}
-		return false
-	}
-	if problem != "" {
-		l.connected = connected
-		l.readError = "无法完成搜索。请稍后重试。"
-		if problem == desktopmodel.SearchInvalid {
-			l.readError = "搜索条件无效或超过限制。"
-		}
-		l.pageRetry = time.Now().Add(2 * time.Second)
-		l.nextRefresh = l.pageRetry
-		return false
-	}
-	return true
-}
-
-func (l *liveState) beginPage(d *viewState, incomplete, changed bool) {
-	l.appliedSerial++
-	l.connected = true
-	l.loaded = true
-	l.readError = ""
-	if incomplete {
-		l.readError = "部分内容的搜索索引不可用。元数据仍可浏览。"
-	}
-	if !changed {
+func (d *viewState) browseHistory(direction history.Direction) {
+	l := d.live
+	if l.busy {
 		return
 	}
+	l.history.Browse(d.searchSnapshot().HistoryCriteria, direction, d.historyOutput)
+}
+
+func (d *viewState) historyOutput() history.Output {
+	l := d.live
+	var batch []entry
+	return history.Output{
+		CurrentKey: d.liveQueryKey, Viewport: d.historyViewport,
+		Prepare: func(rows []desktopmodel.HistoryRow, hits []api.HistorySearchHit) {
+			batch = make([]entry, len(rows))
+			for i, row := range rows {
+				batch[i] = projectHistoryRow(row)
+				attachHistoryMetadata(&batch[i], hits[i].Item)
+			}
+		},
+		Barrier: l.metadata.Barrier(l.client, d.applyMetadata),
+		Publish: func(page desktopmodel.HistoryPage) {
+			if page.Loading {
+				l.key = d.liveQueryKey()
+				l.loading = true
+				if page.Kind != "" {
+					l.startForegroundLoading()
+				} else {
+					l.stopForegroundLoading()
+				}
+				return
+			}
+			d.applyHistoryPage(page, batch)
+		},
+	}
+}
+
+func (d *viewState) applyHistoryPage(page desktopmodel.HistoryPage, batch []entry) {
+	l := d.live
+	l.loading = false
+	l.stopForegroundLoading()
+	l.connected = page.Connected
+	l.readError = ""
+	if page.Problem != "" {
+		l.readError = "无法完成搜索。请稍后重试。"
+		if page.Problem == desktopmodel.SearchInvalid {
+			l.readError = "搜索条件无效或超过限制。"
+		}
+		return
+	}
+	if page.Unchanged {
+		return
+	}
+	if page.IndexIncomplete {
+		l.readError = "部分内容的搜索索引不可用。元数据仍可浏览。"
+	}
+	l.appliedSerial++
+	l.loaded = true
+	first, _ := d.list.VisibleRange()
+	var anchor string
+	if page.Kind != "" {
+		l.resetDetail(d)
+		l.lastResultKind = page.Kind
+		l.displayedKey = l.key
+		l.resultEpoch++
+	} else if !page.FollowedHead && first >= 0 && first < len(d.entries) {
+		anchor = d.entries[first].id
+	}
+	d.bindRows(page, batch)
+	if anchor != "" && (first >= len(d.entries) || d.entries[first].id != anchor) {
+		d.list.AnchorNextLayout(anchor)
+	}
+	if d.isQuickPanel {
+		// Panel navigation and its delayed preview can point at different IDs.
+		// The panel binding applies the active ID to its own keyboard cursor.
+		if d.selected == "" || d.current() == nil {
+			d.selected = page.Selected
+		}
+		return
+	}
+	if page.Selected != d.selected || page.Kind != "" || page.OpenedPending {
+		d.quickLook = false
+		d.selectEntry(page.Selected)
+	}
+	if page.OpenedPending {
+		d.detailOpen, d.inspector = true, true
+		d.list.ScrollTo(page.Selected)
+	} else if page.Kind != "" || page.FollowedHead {
+		d.list.ScrollToTop()
+	}
+	if page.Selected == "" {
+		l.detailKey = ""
+		l.detailLoadingSince = time.Time{}
+		d.quickLook, d.detailOpen, d.inspector = false, false, false
+	}
+}
+
+func (l *liveState) resetDetail(d *viewState) {
 	l.detailEpoch++
 	l.detailWindow = nil
 	for _, read := range l.detailReads {
@@ -117,61 +132,49 @@ func (l *liveState) beginPage(d *viewState, incomplete, changed bool) {
 	d.quickLook = false
 }
 
-func (l *liveState) bindRows(d *viewState, hits []api.HistorySearchHit, entries []entry, selected string, more bool) {
-	if !more {
-		fresh := make(map[string]api.HistoryItem, len(hits))
-		for _, hit := range hits {
-			fresh[hit.Item.ID] = hit.Item
-		}
-		for id, old := range l.items {
-			if it, ok := fresh[id]; (!ok && id != selected) || (ok && (historyContentChanged(old, it) || (old.Revision != it.Revision && l.details[id].contentError != ""))) {
-				l.dropDetail(d, id)
-			}
-		}
-		d.entries = nil
-		l.items = fresh
-	}
-	l.countKey = ""
-	l.counts = nil
-	for i, hit := range hits {
-		it := hit.Item
-		if more {
-			l.items[it.ID] = it
-		}
-		if cached, ok := l.details[it.ID]; ok {
-			copyDetail(&entries[i], cached)
-		}
-		at := slices.IndexFunc(d.entries, func(e entry) bool { return e.id == it.ID })
-		if at < 0 {
-			d.entries = append(d.entries, entries[i])
-		} else {
-			d.entries[at] = entries[i]
+// The session supplies the new window. Only detail and bitmap lifetimes
+// remain in the binding. Reuse projections for rows retained during append.
+func (d *viewState) bindRows(page desktopmodel.HistoryPage, batch []entry) {
+	l := d.live
+	items := l.history.Items()
+	for id, old := range l.items {
+		it, ok := items[id]
+		if !ok || historyContentChanged(old, it) || old.Revision != it.Revision && l.details[id].contentError != "" {
+			l.dropDetail(d, id)
 		}
 	}
-	// Keep detail memory bounded by the visible page set.
-	for id := range l.details {
-		if _, ok := l.items[id]; !ok && id != selected {
-			delete(l.details, id)
+	l.retained = d.retainedDetail(page, items)
+	l.items = items
+	for i := range batch {
+		if cached, ok := l.details[batch[i].id]; ok {
+			copyDetail(&batch[i], cached)
 		}
+	}
+	reused := len(page.Rows) - len(batch)
+	if reused == 0 {
+		d.entries = batch
+	} else {
+		if reused < len(d.entries) {
+			d.entries = slices.Concat(d.entries[len(d.entries)-reused:], batch)
+			return
+		}
+		d.entries = append(d.entries, batch...)
 	}
 }
 
-func (l *liveState) selectFirst(d *viewState, search history.Search, id string, pending bool) {
-	l.lastResultKind = search.Kind()
-	l.displayedKey = search.Key
-	l.displayedScope = d.liveScopeKey()
-	l.resultEpoch++
-	l.deletedHistorySelectionID = ""
-	d.selectEntry(id)
-	if pending {
-		d.detailOpen, d.inspector = true, true
-		d.list.ScrollTo(id)
-		return
+func (d *viewState) retainedDetail(page desktopmodel.HistoryPage, items map[string]api.HistoryItem) *entry {
+	id := page.Selected
+	it, ok := items[id]
+	if !ok || slices.ContainsFunc(page.Rows, func(row desktopmodel.HistoryRow) bool { return row.ID == id }) {
+		return nil
 	}
-	d.list.ScrollToTop()
-	if id == "" {
-		l.detailKey = ""
-		l.detailLoadingSince = time.Time{}
-		d.quickLook, d.detailOpen, d.inspector = false, false, false
+	old := d.live.items[id]
+	v := projectHistory(it)
+	if prev := d.current(); prev != nil && prev.id == id && !historyContentChanged(old, it) {
+		v.title, v.preview, v.highlights = prev.title, prev.preview, prev.highlights
 	}
+	if cached, ok := d.live.details[id]; ok {
+		copyDetail(&v, cached)
+	}
+	return &v
 }

@@ -21,18 +21,18 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 
 	d := newFixtureDesktop(t, "history", "light")
 	d.live = &liveState{
-		ctx:         ctx,
-		cancel:      cancel,
-		client:      api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-		loaded:      true,
-		loading:     true,
-		nextRefresh: time.Now().Add(time.Hour),
-		results:     make(chan func(), 32),
-		jobs:        make(chan func(context.Context) func(), 16),
-		items:       map[string]api.HistoryItem{},
-		details:     map[string]entry{},
-		pending:     map[string]api.PendingPeer{},
-		config:      config.State{Revision: "rev-1", Config: config.Default()},
+		ctx:     ctx,
+		cancel:  cancel,
+		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+		loaded:  true,
+		loading: true,
+
+		results: make(chan func(), 32),
+		jobs:    make(chan func(context.Context) func(), 16),
+		items:   map[string]api.HistoryItem{},
+		details: map[string]entry{},
+		pending: map[string]api.PendingPeer{},
+		config:  config.State{Revision: "rev-1", Config: config.Default()},
 	}
 	screen := &Desktop{d: d}
 
@@ -113,19 +113,19 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {
 			sd := newFixtureDesktop(t, "history", theme)
 			sd.live = &liveState{
-				ctx:         ctx,
-				cancel:      cancel,
-				client:      api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-				loaded:      true,
-				loading:     true,
-				nextRefresh: time.Now().Add(time.Hour),
-				results:     make(chan func(), 32),
-				jobs:        make(chan func(context.Context) func(), 16),
-				items:       map[string]api.HistoryItem{},
-				details:     map[string]entry{},
-				pending:     map[string]api.PendingPeer{},
-				config:      config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}},
-				restartApp:  func(bool, func(error)) {},
+				ctx:     ctx,
+				cancel:  cancel,
+				client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+				loaded:  true,
+				loading: true,
+
+				results:    make(chan func(), 32),
+				jobs:       make(chan func(context.Context) func(), 16),
+				items:      map[string]api.HistoryItem{},
+				details:    map[string]entry{},
+				pending:    map[string]api.PendingPeer{},
+				config:     config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}},
+				restartApp: func(bool, func(error)) {},
 			}
 			sc := &Desktop{d: sd}
 			sc.ShowToast(desktopkit.ToastSuccess, "配置已导出", desktopkit.ToastOptions{
@@ -152,12 +152,12 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 	d := newFixtureDesktop(t, "settings", "light")
 	d.page = "plugins"
 	d.live = &liveState{
-		ctx:               ctx,
-		cancel:            cancel,
-		client:            api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-		loaded:            true,
-		loading:           true,
-		nextRefresh:       time.Now().Add(time.Hour),
+		ctx:     ctx,
+		cancel:  cancel,
+		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+		loaded:  true,
+		loading: true,
+
 		results:           make(chan func(), 32),
 		jobs:              make(chan func(context.Context) func(), 16),
 		items:             map[string]api.HistoryItem{},

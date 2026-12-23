@@ -49,20 +49,16 @@ func run() error {
 		calls.RoundTripper = next
 		return &calls
 	})
-	var session history.Session
-	var previous history.Previous
 	owner := make(chan func(), 1)
+	session := history.New(ctx, client, false, func(f func()) { owner <- f })
 	var pages []desktopmodel.HistoryPage
 	for i, criteria := range edits {
 		before := calls.reads.Load()
 		var states []desktopmodel.HistoryPage
-		search := history.NewSearch(criteria, previous)
-		session.Search(ctx, client, search, history.Output{
-			Post: func(f func()) { owner <- f },
-			Publish: func(page desktopmodel.HistoryPage) bool {
+		session.Browse(criteria, history.Reconcile, func() history.Output {
+			return history.Output{Publish: func(page desktopmodel.HistoryPage) {
 				states = append(states, page)
-				return true
-			},
+			}}
 		})
 		if len(states) != 1 || !states[0].Loading {
 			return fmt.Errorf("missing loading state at edit %d", i)
@@ -78,17 +74,20 @@ func run() error {
 		}
 		page := states[1]
 		pages = append(pages, page)
-		previous = history.Previous{Loaded: true, Key: search.Key, Scope: criteria.Scope, Selected: page.Selected}
 	}
 	settled := calls.reads.Load()
 	replacementReads, err := replaceEdits(ctx, client, pages, &calls)
 	if err != nil {
 		return err
 	}
+	independentReads, err := independentWindows(ctx, client, pages, &calls)
+	if err != nil {
+		return err
+	}
 	return json.NewEncoder(os.Stdout).Encode(struct {
-		Pages                   []desktopmodel.HistoryPage
-		Reads, ReplacementReads int64
-	}{pages, settled, replacementReads})
+		Pages                                     []desktopmodel.HistoryPage
+		Reads, ReplacementReads, IndependentReads int64
+	}{pages, settled, replacementReads, independentReads})
 }
 
 // Hold the owner after a real response. A cancelled read still owns the slot.
@@ -97,19 +96,11 @@ func replaceEdits(ctx context.Context, client *api.Client, pages []desktopmodel.
 	if len(pages) < 3 || len(pages[0].Rows) < 2 {
 		return 0, errors.New("replacement fixture requires multiple matches")
 	}
-	var session history.Session
 	var published []desktopmodel.HistoryPage
 	owner := make(chan func(), 1)
+	session := history.New(ctx, client, false, func(f func()) { owner <- f })
 	submit := func(page desktopmodel.HistoryPage) {
-		session.Search(ctx, client, history.NewSearch(page.Criteria, history.Previous{}), history.Output{
-			Post: func(f func()) { owner <- f },
-			Publish: func(p desktopmodel.HistoryPage) bool {
-				if !p.Loading {
-					published = append(published, p)
-				}
-				return true
-			},
-		})
+		session.Browse(page.Criteria, history.Reconcile, collectPages(&published))
 	}
 	dispatch := func(before func()) error {
 		select {
@@ -147,4 +138,75 @@ func replaceEdits(ctx context.Context, client *api.Client, pages []desktopmodel.
 		return 0, errors.New("invalidation retained or published the completed read")
 	}
 	return replaced, nil
+}
+
+func collectPages(pages *[]desktopmodel.HistoryPage) func() history.Output {
+	return func() history.Output {
+		return history.Output{Publish: func(p desktopmodel.HistoryPage) {
+			if !p.Loading {
+				*pages = append(*pages, p)
+			}
+		}}
+	}
+}
+
+// Keep the panel owner stalled on a completed service response while the
+// main owner keeps browsing. A new opening gets a different session.
+func independentWindows(ctx context.Context, client *api.Client, pages []desktopmodel.HistoryPage, calls *counter) (int64, error) {
+	before := calls.reads.Load()
+	want := pages[0].Rows[1].ID
+	owner := make(chan func(), 4)
+	post := func(f func()) { owner <- f }
+	main := history.New(ctx, client, false, post)
+	reopened := history.New(ctx, client, true, post)
+	var visible []desktopmodel.HistoryPage
+	out := collectPages(&visible)
+	deliver := func(s *history.Session) error {
+		for s.Busy() {
+			select {
+			case f := <-owner:
+				f()
+			case <-ctx.Done():
+				return errors.New("window replay deadline exceeded")
+			}
+		}
+		return nil
+	}
+	main.Browse(pages[0].Criteria, history.Reconcile, out)
+	if err := deliver(&main); err != nil {
+		return 0, err
+	}
+	main.Select(want)
+	panelCtx, closePanel := context.WithCancel(ctx)
+	defer closePanel()
+	panel := history.New(panelCtx, client, true, post)
+	panel.Browse(pages[1].Criteria, history.Reconcile, out)
+	var late func()
+	select {
+	case late = <-owner:
+	case <-ctx.Done():
+		return 0, errors.New("missing queued panel page")
+	}
+	closePanel()
+	reopened.Browse(pages[0].Criteria, history.Reconcile, out)
+	if err := deliver(&reopened); err != nil {
+		return 0, err
+	}
+	late()
+	if err := deliver(&panel); err != nil {
+		return 0, err
+	}
+	if len(visible) != 2 || main.ActiveID() != want || reopened.ActiveID() != pages[0].Rows[0].ID || panel.ActiveID() != "" {
+		return 0, errors.New("closing a panel published its held page or changed another active row")
+	}
+	main.Recover()
+	main.Browse(pages[0].Criteria, history.Reconcile, out)
+	if err := deliver(&main); err != nil {
+		return 0, err
+	}
+	reads := calls.reads.Load() - before
+	if reads != 4 || len(visible) != 3 || visible[2].Problem != "" || visible[2].Selected != want || reopened.ActiveID() != pages[0].Rows[0].ID {
+		return 0, errors.New("recovery failed to renew just the main window and retain its selection")
+	}
+	return reads, nil
 }

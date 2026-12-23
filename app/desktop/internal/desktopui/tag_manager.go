@@ -101,7 +101,7 @@ func (d *viewState) entryHasTag(e entry, id string) bool {
 	return slices.Contains(e.tags, id)
 }
 func (d *viewState) tagCount(id string) int {
-	if n, ok := d.live.countFor(tagHistoryQuery(id)); ok {
+	if n, ok := d.live.history.ScopeCount("tag:" + id); ok {
 		return int(n)
 	}
 

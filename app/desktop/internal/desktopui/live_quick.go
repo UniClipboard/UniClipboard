@@ -16,6 +16,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -35,11 +37,28 @@ type quickLive struct {
 
 func newLiveQuick(ctx context.Context, client *api.Client, theme string, root func(string)) *quickPanelState {
 	p := &quickPanelState{theme: theme, visible: true, hovered: -1, keyboard: true}
-	desktop := NewDesktop(ctx, client)
-	p.live = &quickLive{d: desktop.d, root: root, mergeDone: make(chan func(), 4), sendDone: make(chan func(), 4)}
-	p.live.d.isQuickPanel = true
-	p.live.d.search.initialized = true
+	d := &viewState{isQuickPanel: true, theme: "system", nav: desktopkit.NavState{Value: "all"}, live: newLiveState(ctx, client, true)}
+	d.search.initialized = true
+	benchRegisterView(d)
+	p.live = &quickLive{d: d, root: root, mergeDone: make(chan func(), 4), sendDone: make(chan func(), 4)}
 	return p
+}
+
+// Keep keyboard selection independent of the delayed hover preview.
+func (q *quickLive) advance(p *quickPanelState) {
+	d := q.d
+	l := d.live
+	if p.selected >= 0 && p.selected < len(p.rows) && q.seen == l.appliedSerial {
+		l.history.Select(p.rows[p.selected].id)
+	}
+	if p.previewID != "" {
+		d.selected = p.previewID
+	}
+	d.receiveUpdates()
+	d.browseHistory(history.Reconcile)
+	l.loadDetail(d)
+	l.releasePreviewHeap()
+	l.scheduleWake(d)
 }
 
 func (q *quickLive) poll(p *quickPanelState) {
@@ -71,10 +90,7 @@ drained:
 	l := d.live
 	// The existing 300 ms editor debounce remains authoritative.
 	if p.queryDue.IsZero() {
-		if p.previewID != "" {
-			d.selected = p.previewID
-		}
-		l.poll(d)
+		q.advance(p)
 	}
 	if !l.loaded && l.readError != "" {
 		p.telemetry.onHistoryReady(true)
@@ -85,7 +101,11 @@ drained:
 	if !staleQuery && (q.seen != l.appliedSerial || q.contentSeen != l.contentSerial) {
 		resultsChanged := q.seen != l.appliedSerial
 		q.seen, q.contentSeen = l.appliedSerial, l.contentSerial
-		previousRows := p.rows
+		previousIndex := p.selected
+		var previousID string
+		if previousIndex >= 0 && previousIndex < len(p.rows) {
+			previousID = p.rows[previousIndex].id
+		}
 		p.entries = nil
 		for _, v := range d.entries {
 			kind := kindName(v.kind)
@@ -131,7 +151,11 @@ drained:
 			p.keyboard = true
 			p.anchor = ui.Rect{}
 		} else {
-			p.reconcileSelection(previousRows)
+			p.selected = max(0, slices.IndexFunc(p.rows, func(row qpEntry) bool { return row.id == l.history.ActiveID() }))
+			if p.selected != previousIndex || previousID != l.history.ActiveID() {
+				p.revealSelection = true
+				p.clampGridTopForSelection()
+			}
 			if wasEmpty && len(p.rows) > 0 {
 				p.revealSelection = true
 			}
@@ -151,26 +175,10 @@ drained:
 		}
 	}
 
-	if p.queryDue.IsZero() && !l.loading && !time.Now().Before(l.pageRetry) && l.window.HasMore() && (p.selected >= len(p.rows)-8 || p.hovered >= len(p.rows)-8) {
-		l.loadHistory(d, true)
+	if p.queryDue.IsZero() {
+		l.browseRange(d, -1, max(p.selected, p.hovered), len(p.rows))
 	}
 	benchNotifyView(d)
-}
-
-func (p *quickPanelState) reconcileSelection(previousRows []qpEntry) {
-	if p.selected < 0 || p.selected >= len(previousRows) || len(p.rows) == 0 {
-		p.selected = 0
-		return
-	}
-	selectedID := previousRows[p.selected].id
-	if at := slices.IndexFunc(p.rows, func(row qpEntry) bool { return row.id == selectedID }); at >= 0 {
-		p.selected = at
-		return
-	}
-	// After removal the next result occupies the vacated position.
-	p.selected = min(p.selected, len(p.rows)-1)
-	p.revealSelection = true
-	p.clampGridTopForSelection()
 }
 
 func (p *quickPanelState) quickImageSize(e qpEntry) (float32, float32) {

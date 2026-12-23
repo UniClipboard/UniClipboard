@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -293,7 +294,7 @@ func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError 
 	q.telemetry.recordPlacement(time.Since(placeStart), q.live.d.live.config.Config.Desktop.QuickPanelPositionOrDefault())
 	// The first-page read runs while the native window is being created.
 	q.telemetry.markHistoryLoadStart()
-	q.live.d.live.loadHistory(q.live.d, false)
+	q.live.d.browseHistory(history.Reconcile)
 	winStart := time.Now()
 	p.window = openQuickWindow(q, pos, func() { p.release(q, false) })
 	p.showWindow()

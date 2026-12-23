@@ -32,16 +32,16 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 		},
 	}
 	d.live = &liveState{
-		ctx:         ctx,
-		cancel:      cancel,
-		client:      api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-		loaded:      true,
-		loading:     true,
-		nextRefresh: time.Now().Add(time.Hour),
-		results:     make(chan func(), 32),
-		jobs:        make(chan func(context.Context) func(), 16),
-		items:       map[string]api.HistoryItem{},
-		details:     map[string]entry{},
+		ctx:     ctx,
+		cancel:  cancel,
+		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+		loaded:  true,
+		loading: true,
+
+		results: make(chan func(), 32),
+		jobs:    make(chan func(context.Context) func(), 16),
+		items:   map[string]api.HistoryItem{},
+		details: map[string]entry{},
 		pending: map[string]api.PendingPeer{
 			"dev-m02": {ID: "dev-m02", Name: "M02 Physical", ByCode: true, Fingerprint: "8F18 D856 C0E4 D7DF", Revision: 1},
 		},
@@ -116,18 +116,18 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "light")
 	d.pending = nil
 	d.live = &liveState{
-		ctx:         ctx,
-		cancel:      cancel,
-		client:      api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-		loaded:      true,
-		loading:     true,
-		nextRefresh: time.Now().Add(time.Hour),
-		results:     make(chan func(), 32),
-		jobs:        make(chan func(context.Context) func(), 16),
-		items:       map[string]api.HistoryItem{},
-		details:     map[string]entry{},
-		pending:     map[string]api.PendingPeer{},
-		config:      config.State{Revision: "rev-1", Config: config.Default()},
+		ctx:     ctx,
+		cancel:  cancel,
+		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+		loaded:  true,
+		loading: true,
+
+		results: make(chan func(), 32),
+		jobs:    make(chan func(context.Context) func(), 16),
+		items:   map[string]api.HistoryItem{},
+		details: map[string]entry{},
+		pending: map[string]api.PendingPeer{},
+		config:  config.State{Revision: "rev-1", Config: config.Default()},
 	}
 	screen := &Desktop{d: d}
 
@@ -224,16 +224,16 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 			},
 		}
 		sd.live = &liveState{
-			ctx:         ctx,
-			cancel:      cancel,
-			client:      api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-			loaded:      true,
-			loading:     true,
-			nextRefresh: time.Now().Add(time.Hour),
-			results:     make(chan func(), 32),
-			jobs:        make(chan func(context.Context) func(), 16),
-			items:       map[string]api.HistoryItem{},
-			details:     map[string]entry{},
+			ctx:     ctx,
+			cancel:  cancel,
+			client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+			loaded:  true,
+			loading: true,
+
+			results: make(chan func(), 32),
+			jobs:    make(chan func(context.Context) func(), 16),
+			items:   map[string]api.HistoryItem{},
+			details: map[string]entry{},
 			pending: map[string]api.PendingPeer{
 				"dev-m02": {ID: "dev-m02", Name: "M02 Physical", ByCode: true, Fingerprint: "8F18 D856 C0E4 D7DF D6BD C71F 5D28 B72C", Revision: 1},
 			},
@@ -276,18 +276,18 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 			nd.pending = nil
 			nd.settings.Value = "notifications"
 			nd.live = &liveState{
-				ctx:         ctx,
-				cancel:      cancel,
-				client:      api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-				loaded:      true,
-				loading:     true,
-				nextRefresh: time.Now().Add(time.Hour),
-				results:     make(chan func(), 32),
-				jobs:        make(chan func(context.Context) func(), 16),
-				items:       map[string]api.HistoryItem{},
-				details:     map[string]entry{},
-				pending:     map[string]api.PendingPeer{},
-				config:      config.State{Revision: "rev-1", Config: config.Default()},
+				ctx:     ctx,
+				cancel:  cancel,
+				client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+				loaded:  true,
+				loading: true,
+
+				results: make(chan func(), 32),
+				jobs:    make(chan func(context.Context) func(), 16),
+				items:   map[string]api.HistoryItem{},
+				details: map[string]entry{},
+				pending: map[string]api.PendingPeer{},
+				config:  config.State{Revision: "rev-1", Config: config.Default()},
 			}
 			nsc := &Desktop{d: nd}
 			nsc.SetNotificationActions(

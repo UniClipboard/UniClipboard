@@ -22,6 +22,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -294,7 +296,7 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	for attempts := 0; len(seen) < 621 && attempts < 20; attempts++ {
 		serial := d.live.appliedSerial
 		for n := 0; n < 20; n++ {
-			d.live.loadHistory(d, true)
+			d.browseHistory(history.Older)
 		}
 		spin("coalesced page", func() bool { return !d.live.loading && d.live.appliedSerial > serial })
 		window := map[string]bool{}
@@ -318,7 +320,7 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 		t.Fatal("paging lost selected detail")
 	}
 	checks = append(checks, "621 fixture records traversed exactly once per window; at most 500 rows plus one selected detail")
-	d.live.loadPrevious(d)
+	d.browseHistory(history.Newer)
 	spin("newer window", func() bool { return !d.live.loading })
 	if d.current() == nil || d.current().text != selectedText {
 		t.Fatal("backward paging lost selected detail")
@@ -369,7 +371,7 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	if d.live.appliedSerial != serial {
 		t.Fatal("missed-event test refreshed before recovery")
 	}
-	d.live.nextRefresh = time.Time{}
+	d.live.history.Schedule(time.Time{})
 	spin("missed-event revision recovery", func() bool {
 		_, ok := d.live.items[lost]
 		return !ok && !d.live.loading && d.live.appliedSerial > serial
@@ -413,10 +415,7 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	})
 	// Force a post-disconnect recovery, including cursor instance renewal.
 	serial = d.live.appliedSerial
-	select {
-	case d.live.recovery <- struct{}{}:
-	default:
-	}
+	d.live.changes.Notify(refresh.Recovery)
 	spin("reconnect reconciliation", func() bool { return !d.live.loading && d.live.appliedSerial > serial })
 	if d.search.query != "row 001" || len(d.entries) != 1 || d.selected != selected {
 		t.Fatal("restart lost query or selection")

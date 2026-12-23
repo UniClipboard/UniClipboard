@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -112,12 +113,12 @@ func (d *viewState) applyNearby(state engineapi.NearbyState) {
 			n.peers = append(n.peers, nearbyPeer{handle: p.Handle, instance: p.Instance, label: p.Label})
 		}
 	case "review":
-		d.live.nextRefresh = time.Time{}
+		d.live.metadata.Request(refresh.Devices | refresh.Candidates)
 	case "connecting":
 		n.outcome = "connecting"
 	case "connected":
 		n.outcome = "ok"
-		d.live.nextRefresh = time.Time{}
+		d.live.metadata.Request(refresh.Devices | refresh.Candidates)
 	case "expired":
 		n.outcome = "expired"
 	case "closed":

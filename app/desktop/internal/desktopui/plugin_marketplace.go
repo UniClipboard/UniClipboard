@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/mod/semver"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -464,7 +465,7 @@ func (d *viewState) startExternalPlugin(id string) {
 		info, err := l.client.StartPlugin(ctx, id)
 		return func() {
 			l.stopBusy()
-			l.nextRefresh = time.Time{}
+			l.metadata.Request(refresh.Plugins | refresh.Devices | refresh.Config)
 			if err != nil {
 				p.installError = d.tr("启动失败") + " · " + liveErrorMessage(err)
 				d.toastError(p.installError, desktopkit.ToastOptions{ID: toastIDPluginFeedback})
@@ -497,7 +498,7 @@ func (d *viewState) stopExternalPlugin(id string) {
 		info, err := l.client.StopPlugin(ctx, id)
 		return func() {
 			l.stopBusy()
-			l.nextRefresh = time.Time{}
+			l.metadata.Request(refresh.Plugins | refresh.Devices | refresh.Config)
 			if err != nil {
 				p.installError = d.tr("停用失败") + " · " + liveErrorMessage(err)
 				d.toastError(p.installError, desktopkit.ToastOptions{ID: toastIDPluginFeedback})
@@ -609,7 +610,7 @@ func (d *viewState) installMarketplacePlugin(req api.PluginInstallRequest, displ
 			if saved.Revision != "" && !l.busy && l.config.Revision == configRevision {
 				l.config = saved
 			}
-			l.nextRefresh = time.Time{}
+			l.metadata.Request(refresh.Plugins | refresh.Devices | refresh.Config)
 
 			if strings.TrimSpace(p.manualRepo) == req.Repository {
 				p.manualRepo, p.manualRef, p.manualPath = "", "", ""

@@ -51,7 +51,7 @@ func (d *viewState) watchManagement(id string) {
 	}
 	d.pluginSettings.availability = ui.NewAsync(func() key {
 		d.viewRevision().Get()
-		return key{l.serviceID, d.pluginSettings.managementDone}
+		return key{l.history.ServiceID(), d.pluginSettings.managementDone}
 	}, func(ctx context.Context, k key) (managementAvailability, error) {
 		if k.done != nil {
 			select {

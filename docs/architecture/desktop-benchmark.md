@@ -11,6 +11,8 @@ paths:
   - app/desktop/internal/helper/roles_native.go
   - app/desktop/internal/desktopui/live.go
   - app/desktop/internal/desktopapp/history/session.go
+  - app/desktop/internal/desktopapp/history/browse.go
+  - app/desktop/internal/desktopapp/history/projection.go
   - app/desktop/internal/desktopui/live_history.go
   - Makefile
   - app/service/cmd/unicd/bench_probe.go
@@ -145,7 +147,7 @@ Each repetition starts with the isolated profile's Desktop roles and service sto
 
 The report breaks that interval into launcher-to-tray entry, tray native initialization, tray readiness to service acquisition, service startup and readiness, remaining tray work, main window initialization, initial status and revision reads, the first history page query, row projection and auxiliary reads, main-thread application, and observation of the visible history row. The final stage includes automation polling. Stage samples for a given repetition sum to its total. Percentiles summarize each stage independently.
 
-The [history session](../../app/desktop/internal/desktopapp/history/session.go) records its startup milestones only after the main window accepts a nonempty first page. The application timestamp follows row binding and selection. It precedes applying auxiliary metadata to the view.
+The [history session](../../app/desktop/internal/desktopapp/history/browse.go) records its [startup milestones](../../app/desktop/internal/desktopapp/history/projection.go) only after the main window accepts a nonempty first page. The application timestamp follows row binding and selection. It precedes applying auxiliary metadata to the view.
 
 The `bench_probe` build records milestones in an isolated directory for each repetition. Probe writes contribute to the measured interval. The runner verifies milestone order and binds each milestone to the owned tray or GUI process. A missing or invalid milestone fails the repetition. Release builds do not write milestone files.
 

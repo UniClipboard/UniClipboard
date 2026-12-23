@@ -79,18 +79,17 @@ func newTestAboutLive(t *testing.T) (*Desktop, *viewState) {
 	}
 	cfg := config.Default()
 	d.live = &liveState{
-		ctx:         ctx,
-		cancel:      cancel,
-		client:      api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-		jobs:        make(chan func(context.Context) func(), 16),
-		results:     make(chan func(), 32),
-		changed:     make(chan struct{}, 1),
-		recovery:    make(chan struct{}, 1),
-		loaded:      true,
-		connected:   true,
-		key:         d.liveQueryKey(),
-		nextRefresh: time.Now().Add(time.Hour),
-		config:      config.State{Config: cfg},
+		ctx:     ctx,
+		cancel:  cancel,
+		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+		jobs:    make(chan func(context.Context) func(), 16),
+		results: make(chan func(), 32),
+
+		loaded:    true,
+		connected: true,
+		key:       d.liveQueryKey(),
+
+		config: config.State{Config: cfg},
 	}
 	return &Desktop{d: d}, d
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -140,7 +141,7 @@ func scenarioWeTypePairing(t *testing.T) {
 		t.Fatal("pairing accepts a code before restart")
 	}
 	running.Store(true)
-	d.live.nextRefresh = time.Time{}
+	d.live.changes.Notify(refresh.Plugins)
 	wait("pairing code field", inputVisible)
 	if _, found := view.AccessByRole(ui.RoleTextField, "实例 ID"); found {
 		t.Fatal("default pairing shows an instance ID field")

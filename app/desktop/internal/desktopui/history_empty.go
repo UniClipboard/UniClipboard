@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -116,10 +115,6 @@ func emptyPaletteFor(k desktopkit.Kit) emptyPalette {
 	}
 }
 
-func allHistoryQuery() engineapi.HistorySearchQuery {
-	return engineapi.HistorySearchQuery{TagMatch: "all"}
-}
-
 func (d *viewState) historyHeadingTitle() string {
 	switch {
 	case d.nav.Value == "pinned":
@@ -133,53 +128,18 @@ func (d *viewState) historyHeadingTitle() string {
 	}
 }
 
-func (d *viewState) hasExtraTagFilter() bool {
-	tags := d.search.tags
-	if len(tags) == 0 {
-		return false
-	}
-	if strings.HasPrefix(d.nav.Value, "tag:") && len(tags) == 1 && tags[0] == strings.TrimPrefix(d.nav.Value, "tag:") {
-		return false
-	}
-	return true
-}
-
-func (d *viewState) hasExtraSourceFilter() bool {
-	if d.search.sourceID() == "" || d.search.sourceID() == "all" {
-		return false
-	}
-	if strings.HasPrefix(d.nav.Value, "device:") && d.search.sourceID() == strings.TrimPrefix(d.nav.Value, "device:") {
-		return false
-	}
-	return true
-}
-
-func (d *viewState) hasExtraFavoriteFilter() bool {
-	return d.search.favorite && d.nav.Value != "pinned"
-}
-
-func (d *viewState) hasActiveSearchOrFilter() bool {
-	return strings.TrimSpace(d.search.query) != "" ||
-		len(d.search.types) > 0 ||
-		(d.search.timeRange != "" && d.search.timeRange != "all") ||
-		d.search.extension != "" ||
-		d.hasExtraFavoriteFilter() ||
-		d.hasExtraTagFilter() ||
-		d.hasExtraSourceFilter()
-}
-
 func (d *viewState) isSearchUnavailableState() bool {
 	if d.unsupportedSearch() {
 		return true
 	}
-	return d.live.readError != "" && d.hasActiveSearchOrFilter()
+	return d.live.readError != "" && d.searchSnapshot().HasActiveSearchOrFilter()
 }
 
 func (d *viewState) totalHistoryCount() (int, bool) {
-	if count, ok := d.live.countFor(allHistoryQuery()); ok {
+	if count, ok := d.live.history.ScopeCount("all"); ok {
 		return int(count), true
 	}
-	if d.nav.Value == "all" && !d.hasActiveSearchOrFilter() && d.live.loaded {
+	if d.nav.Value == "all" && !d.searchSnapshot().HasActiveSearchOrFilter() && d.live.loaded {
 		return len(d.entries), true
 	}
 	return 0, false
@@ -198,31 +158,8 @@ type historyRelaxation struct {
 	count     int
 }
 
-func (c searchSnapshot) without(dim string) searchSnapshot {
-	switch dim {
-	case "query":
-		c.query = ""
-	case "scope":
-		if id, ok := strings.CutPrefix(c.scope, "tag:"); ok && slices.Contains(c.tags, id) {
-			c.tags = editSearchValues(c.tags, id, true)
-		}
-		if id, ok := strings.CutPrefix(c.scope, "device:"); ok && c.sourceID() == id {
-			c.sources = nil
-		}
-		c.scope = "all"
-	case "tag":
-		c.tags = nil
-		if id, ok := strings.CutPrefix(c.scope, "tag:"); ok {
-			c.tags = singleSearchValue(id)
-		}
-	default:
-		return c.edited(dim, "")
-	}
-	return c
-}
-
 func (d *viewState) relaxSearch(dim string) {
-	d.applySearchSnapshot(d.searchSnapshot().without(dim))
+	d.applySearchSnapshot(d.searchSnapshot().Without(dim))
 	s := &d.search
 	if dim == "query" {
 		s.buffer, s.last = "", ""
@@ -233,54 +170,21 @@ func (d *viewState) relaxSearch(dim string) {
 	s.refresh(d)
 }
 
-// Keep the display order and number of suggestions specific to each window.
-// Counts and actions both remove one dimension from the same scoped search.
-func (d *viewState) relaxationTrials() ([]string, []engineapi.HistorySearchQuery) {
-	base := d.searchSnapshot()
-	var dims []string
-	var queries []engineapi.HistorySearchQuery
-	add := func(dim string, enabled bool) {
-		if enabled {
-			dims = append(dims, dim)
-			queries = append(queries, base.without(dim).buildQuery())
-		}
-	}
-	if d.isQuickPanel {
-		add("favorite", base.favorite)
-		add("type", len(base.types) != 0)
-		add("tag", len(base.tags) != 0)
-		add("time", base.timeRange != "")
-		add("source", len(base.sources) != 0)
-		add("extension", base.extension != "")
-	} else {
-		add("scope", base.scope != "all" && base.scope != "")
-		scopes := len(dims)
-		add("time", base.timeRange != "" && base.timeRange != "all")
-		add("type", len(base.types) != 0)
-		add("source", d.hasExtraSourceFilter())
-		add("tag", d.hasExtraTagFilter())
-		add("extension", base.extension != "")
-		add("favorite", d.hasExtraFavoriteFilter())
-		add("query", strings.TrimSpace(base.query) != "" && len(dims) > scopes)
-	}
-	return dims, queries
-}
-
 func (d *viewState) searchRelaxationQueries() []engineapi.HistorySearchQuery {
-	_, queries := d.relaxationTrials()
+	_, queries := d.searchSnapshot().RelaxationTrials()
 	return queries
 }
 
 func (d *viewState) activeRelaxations() []historyRelaxation {
-	dims, queries := d.relaxationTrials()
+	dims, queries := d.searchSnapshot().RelaxationTrials()
 	limit := 4
 	if d.isQuickPanel {
 		limit = 3
-		d.live.requestCounts(queries)
+		d.live.history.RequestCounts(queries)
 	}
 	var out []historyRelaxation
 	for i, query := range queries {
-		count := d.live.counts[searchQueryKey(query)]
+		count, _ := d.live.history.Count(query)
 		if count > 0 {
 			dim := dims[i]
 			out = append(out, historyRelaxation{id: dim, label: d.relaxationLabel(dim), count: int(count)})
@@ -378,8 +282,7 @@ func (d *viewState) trySampleCopy() {
 			if out.HistoryID != "" {
 				l.history.PendingID = string(out.HistoryID)
 			}
-			l.historyInvalid = true
-			l.nextRefresh = time.Time{}
+			l.history.Reload()
 			d.notice = "已捕获新剪贴板内容"
 		}:
 			l.wake()
@@ -403,7 +306,7 @@ func (d *viewState) historyEmptyState(k desktopkit.Kit) {
 					switch {
 					case d.isSearchUnavailableState():
 						d.renderEmptySearchUnavailable(k, p)
-					case d.hasActiveSearchOrFilter():
+					case d.searchSnapshot().HasActiveSearchOrFilter():
 						d.renderEmptySearchNoResults(k, p)
 					case d.nav.Value == "pinned":
 						d.renderEmptyPinned(k, p)
@@ -441,8 +344,7 @@ func (d *viewState) renderEmptySearchUnavailable(k desktopkit.Kit, p emptyPalett
 			emptyActionButton(k, p, d.tr("重试搜索"), "", "", false, false).OnClick(func() {
 				defer d.publishView()
 				d.live.readError = ""
-				d.live.historyInvalid = true
-				d.live.nextRefresh = time.Time{}
+				d.live.history.Reload()
 			})
 		}
 	})
@@ -683,10 +585,10 @@ func (d *viewState) activeConstraintChips() []emptyConstraintChip {
 	if len(d.search.types) > 0 {
 		add("type", "类型", d.tr(d.search.kindLabel()), desktopkit.SearchKindType)
 	}
-	if d.hasExtraTagFilter() {
+	if d.searchSnapshot().HasExtraTagFilter() {
 		add("tag", "标签", d.extraTagLabels(), desktopkit.SearchKindTag)
 	}
-	if d.hasExtraSourceFilter() {
+	if d.searchSnapshot().HasExtraSourceFilter() {
 		add("source", "设备", d.sourceName(d.search.sourceID()), desktopkit.SearchKindSource)
 	}
 	if d.search.timeRange != "" && d.search.timeRange != "all" {
@@ -695,7 +597,7 @@ func (d *viewState) activeConstraintChips() []emptyConstraintChip {
 	if d.search.extension != "" {
 		add("extension", "扩展名", "."+d.search.extension, desktopkit.SearchKindOther)
 	}
-	if d.hasExtraFavoriteFilter() {
+	if d.searchSnapshot().HasExtraFavoriteFilter() {
 		add("favorite", "范围", "★ "+d.tr("已收藏"), desktopkit.SearchKindOther)
 	}
 	return chips

@@ -26,6 +26,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -483,9 +484,9 @@ func scenarioDesktopLiveData(t *testing.T) {
 				raw, err := os.ReadFile(s.Files[0].Path)
 				return err == nil && bytes.Equal(raw, sample.data)
 			})
-			d.live.nextRefresh = time.Time{}
+			d.live.history.Schedule(time.Time{})
 			serial := d.live.appliedSerial
-			spin("preview revision probe", func() bool { return !d.live.nextRefresh.IsZero() && !d.live.loading })
+			spin("preview revision probe", func() bool { return !d.live.history.Deadline().IsZero() && !d.live.loading })
 			if d.live.readError != "" {
 				t.Fatalf("preview revision probe failed: %s", d.live.readError)
 			}
@@ -537,8 +538,8 @@ func scenarioDesktopLiveData(t *testing.T) {
 	for n := 0; n < 53; n++ {
 		submit(fmt.Sprintf("page-%d", n), clip.Snapshot{Parts: []clip.Part{{Format: "text/plain", Data: []byte(fmt.Sprintf("row %d", n))}}})
 	}
-	spin("first page", func() bool { return len(d.entries) == 50 && d.live.window.HasMore() && !d.live.loading })
-	d.live.loadHistory(d, true)
+	spin("first page", func() bool { return len(d.entries) == 50 && d.live.history.HasMore() && !d.live.loading })
+	d.browseHistory(history.Older)
 	if d.live.foregroundLoading {
 		t.Fatal("pagination exposed foreground loading above existing rows")
 	}
@@ -1088,7 +1089,7 @@ func checkHistoryResend(ctx context.Context, t *testing.T, desktop *Desktop, cli
 			t.Fatal(err)
 		}
 	}
-	spin("delivery projection settles", func() bool { return !d.live.opsLoading && !d.live.opsDirty })
+	spin("delivery projection settles", func() bool { return !d.live.operations.Busy() })
 
 	// Project the retained failed delivery that exposes Retry. The send after
 	// the click goes to the same real service as the Send to action.

@@ -88,8 +88,7 @@ func (d *viewState) clearAllHistory() {
 		return func() {
 			d.storage.clearing = false
 			l.stopBusy()
-			l.historyInvalid = true
-			l.nextRefresh = time.Time{}
+			l.history.Reload()
 			if deleted > 0 {
 				d.refreshStorageUsage()
 			}

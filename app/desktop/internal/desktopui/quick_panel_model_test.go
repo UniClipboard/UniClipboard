@@ -20,7 +20,7 @@ func TestQuickPanelSearchRetriesAfterSupersededRequestReleasesSlot(t *testing.T)
 	live.key = panel.live.d.liveQueryKey()
 	live.loading = true
 	held := live.history.BeginBrowse(t.Context())
-	live.nextRefresh = time.Now().Add(historyRecoveryInterval)
+	live.history.Schedule(time.Now().Add(30 * time.Second))
 
 	editFixtureSearch(panel.live.d, panel.search().buffer+" ")
 	panel.queryChanged()

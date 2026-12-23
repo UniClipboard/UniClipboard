@@ -7,6 +7,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -143,7 +144,7 @@ func (d *viewState) pairWeType(id string, resume bool) {
 		_, err := l.client.PairChannel(ctx, req)
 		return func() {
 			l.stopBusy()
-			l.nextRefresh = time.Time{}
+			l.metadata.Request(refresh.Devices | refresh.Plugins)
 			if d.pluginSettings.id != id || p.attempt != attempt {
 				return
 			}

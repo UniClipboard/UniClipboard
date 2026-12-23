@@ -71,10 +71,10 @@ func (l *liveState) stopWake() {
 // frame heartbeats. Completions and events wake the window independently.
 func (l *liveState) scheduleWake(d *viewState) {
 	var due time.Time
-	if !l.loading && !l.busy {
-		due = l.nextRefresh
-		if l.pageRetry.After(due) {
-			due = l.pageRetry
+	if !l.history.Busy() && !l.busy {
+		due = l.history.Deadline()
+		if retry := l.metadata.Deadline(); !retry.IsZero() && (due.IsZero() || retry.Before(due)) {
+			due = retry
 		}
 	}
 	if len(l.detailReads) == 0 && !l.previewHeapDue.IsZero() && (due.IsZero() || l.previewHeapDue.Before(due)) {
@@ -138,8 +138,8 @@ func (l *liveState) scheduleWake(d *viewState) {
 	if d.page == "settings" && d.settings.Value == "quickPanel" && !d.shortcuts.loading && !d.shortcuts.nextRead.IsZero() && (due.IsZero() || d.shortcuts.nextRead.Before(due)) {
 		due = d.shortcuts.nextRead
 	}
-	if !l.opsLoading && !l.opsNextRefresh.IsZero() && (due.IsZero() || l.opsNextRefresh.Before(due)) {
-		due = l.opsNextRefresh
+	if at := l.operations.Deadline(); !at.IsZero() && (due.IsZero() || at.Before(due)) {
+		due = at
 	}
 	l.wakeMu.Lock()
 	defer l.wakeMu.Unlock()

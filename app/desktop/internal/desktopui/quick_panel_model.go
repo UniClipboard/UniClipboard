@@ -519,13 +519,11 @@ func (p *quickPanelState) applySearch() {
 	p.update()
 	l := p.live.d.live
 	l.invalidateSearch()
-	// The canceled request may still hold the search slot. Keep the query
-	// pending even when an edit leaves its normalized key unchanged.
-	l.key = ""
+	l.history.Select("")
 	p.telemetry.onSearchStart("remote_query")
 	// A completion posted during debounce could not release its read slot
 	// while polling was paused. Drain it after invalidating the old edit.
-	l.poll(p.live.d)
+	p.live.advance(p)
 }
 func (p *quickPanelState) activeIndex() int {
 	at := p.selected

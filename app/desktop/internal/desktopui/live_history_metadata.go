@@ -1,72 +1,105 @@
 package desktopui
 
 import (
-	"context"
 	"reflect"
 	"slices"
 	"strings"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	api "github.com/uniclipboard/unic/internal/localapi"
-	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
-// This binding preserves the existing main-window metadata barrier. The
-// panel can still publish its first page before these reads complete.
-type historyMetadata struct {
-	saved           config.State
-	actions         []api.Action
-	externalPlugins []api.PluginInfo
-	syncBackends    []api.SyncBackendInfo
-	tags            []string
-	candidates      []api.Candidate
+// Drain on the owner. Retire a disconnected generation before delivering
+// queued completions, including a read that already returned successfully.
+func (d *viewState) receiveUpdates() {
+	l := d.live
+	d.receiveChanges(l.changes.Take())
+	for {
+		select {
+		case f := <-l.results:
+			f()
+		default:
+			d.receiveChanges(l.changes.Take())
+			l.operations.Update(l.ctx, l.client, l.post, l.applyOperations)
+			if l.loaded {
+				if !l.busy && !l.history.Busy() {
+					l.metadata.Update(l.ctx, l.client, l.post, d.applyMetadata)
+				}
+				l.loadCatalogue(d)
+			}
+			return
+		}
+	}
 }
 
-func (m *historyMetadata) load(ctx context.Context, client *api.Client) error {
-	var err error
-	m.saved, err = client.Config(ctx)
-	m.actions, _ = client.Actions(ctx)
-	m.externalPlugins, _ = client.Plugins(ctx)
-	m.syncBackends, _ = client.SyncBackends(ctx)
-	if err == nil {
-		m.tags, err = client.HistoryTags(ctx)
+func (d *viewState) receiveChanges(fields refresh.Set) {
+	if fields == 0 {
+		return
 	}
-	if err == nil {
-		m.candidates, err = client.Candidates(ctx)
+	l := d.live
+	if fields&refresh.Recovery != 0 {
+		l.operations.Recover()
+		l.history.Recover()
+		l.metadata.Recover()
+		fields |= refresh.Audit
+	} else if fields&refresh.History != 0 {
+		l.history.Changed()
 	}
-	return err
+	if fields&refresh.Operations != 0 {
+		l.operations.Request()
+	}
+	if fields&refresh.Audit != 0 && d.audit != nil {
+		d.audit.dirty = true
+	}
+	l.metadata.Request(fields)
 }
 
-func (m *historyMetadata) apply(l *liveState, d *viewState, status api.Status) {
-	l.connected = true
+func (d *viewState) applyMetadata(m refresh.Metadata) {
+	l := d.live
 	previousLanguage := d.currentLanguage()
-	l.config = m.saved
-	if m.saved.ApplyError == "" || !m.saved.Config.Audit.Enabled {
-		d.setAuditEnabled(m.saved.Config.Audit.Enabled)
+	if m.Fields&refresh.Config != 0 {
+		l.config = m.Saved
+		if m.Saved.ApplyError == "" || !m.Saved.Config.Audit.Enabled {
+			d.setAuditEnabled(m.Saved.Config.Audit.Enabled)
+		}
+		d.projectLiveConfig()
 	}
-	l.actions = m.actions
-	l.externalPlugins = m.externalPlugins
-	l.syncBackends = m.syncBackends
-	d.projectLiveSyncChannels()
-	d.projectLiveConfig()
-	d.projectTags(m.tags)
-	m.applyDevices(l, d, status)
-	if previousLanguage != d.currentLanguage() {
+	if m.Fields&refresh.Plugins != 0 {
+		l.actions, l.externalPlugins, l.syncBackends = m.Actions, m.Plugins, m.Backends
+	}
+	if m.Fields&(refresh.Config|refresh.Plugins) != 0 {
+		d.projectLiveSyncChannels()
+	}
+	if m.Fields&refresh.Tags != 0 {
+		l.tagIDs = m.Tags
+	}
+	if m.Fields&(refresh.Tags|refresh.Config) != 0 {
+		d.projectTags(l.tagIDs)
+	}
+	devicesChanged := false
+	if m.Fields&refresh.Devices != 0 {
+		l.connected = true
+		devicesChanged = d.applyDevices(m.Status)
+		d.applyPending(m.Status)
+		d.applyJoin(m.Status)
+	}
+	languageChanged := previousLanguage != d.currentLanguage()
+	if languageChanged {
 		d.refreshHistoryCompletions()
 	}
-	m.applyPending(l, d, status)
-	m.applyCandidates(l, d, status)
-	if d.selected == "" && len(d.entries) > 0 {
-		d.selectEntry(d.entries[0].id)
+	if m.Fields&refresh.Candidates != 0 {
+		d.applyCandidates(m.Candidates)
 	}
-	if d.current() == nil {
-		d.selectEntry("")
-		l.detailKey = ""
-		d.quickLook, d.detailOpen, d.inspector = false, false, false
+	if d.isQuickPanel && (devicesChanged || languageChanged) {
+		// Refresh source labels without announcing another result page,
+		// moving the hovered row or restarting its preview.
+		l.contentSerial++
 	}
 }
 
-func (m *historyMetadata) applyDevices(l *liveState, d *viewState, status api.Status) {
+func (d *viewState) applyDevices(status api.Status) bool {
+	l := d.live
 	previousName := ""
 	if len(d.devices) > 0 {
 		previousName = d.devices[0].name
@@ -77,10 +110,10 @@ func (m *historyMetadata) applyDevices(l *liveState, d *viewState, status api.St
 		d.deviceName = status.Name
 	}
 	implByID := map[string]string{}
-	for _, b := range m.syncBackends {
+	for _, b := range l.syncBackends {
 		implByID[b.ID] = b.ImplementationID
 	}
-	for _, pl := range m.externalPlugins {
+	for _, pl := range l.externalPlugins {
 		if _, ok := implByID[pl.ID]; !ok {
 			implByID[pl.ID] = pl.ImplementationID
 		}
@@ -107,13 +140,16 @@ func (m *historyMetadata) applyDevices(l *liveState, d *viewState, status api.St
 	}
 	// Preserve row identity during reconciliation of an unchanged
 	// catalogue. The action dock tracks that identity.
-	if !reflect.DeepEqual(d.devices, devices) {
-		d.devices = devices
-		l.invalidateCatalogue()
+	if reflect.DeepEqual(d.devices, devices) {
+		return false
 	}
+	d.devices = devices
+	l.history.InvalidateCatalogue()
+	return true
 }
 
-func (m *historyMetadata) applyPending(l *liveState, d *viewState, status api.Status) {
+func (d *viewState) applyPending(status api.Status) {
+	l := d.live
 	// Keep the fingerprint tab and checked groups through a background
 	// refresh only while the reviewed request is unchanged.
 	reviews := make(map[string]*fingerprintPanelState, len(d.pending))
@@ -149,13 +185,17 @@ func (m *historyMetadata) applyPending(l *liveState, d *viewState, status api.St
 	}
 }
 
-func (m *historyMetadata) applyCandidates(l *liveState, d *viewState, status api.Status) {
+func (d *viewState) applyCandidates(candidates []api.Candidate) {
 	d.candidates = nil
-	for _, c := range m.candidates {
+	for _, c := range candidates {
 		if !c.Ignored {
 			d.candidates = append(d.candidates, deviceCandidate{id: c.ID, name: c.Name, introducer: strings.Join(c.IntroducedBy, "、"), backendID: c.BackendID, icon: desktopkit.IconDesktop})
 		}
 	}
+}
+
+func (d *viewState) applyJoin(status api.Status) {
+	l := d.live
 	if l.join != nil {
 		inPeers := slices.ContainsFunc(status.Peers, func(p api.PeerStatus) bool { return p.ID == l.join.ID })
 		inPending := slices.ContainsFunc(status.Pending, func(p api.PendingPeer) bool { return p.ID == l.join.ID })

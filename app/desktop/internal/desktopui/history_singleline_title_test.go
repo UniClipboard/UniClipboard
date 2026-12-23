@@ -20,7 +20,6 @@ func TestHistoryListLeadingBlankLineTitle(t *testing.T) {
 	l.loaded = true
 	l.key = d.liveQueryKey()
 	l.displayedKey = l.key
-	l.displayedScope = d.liveScopeKey()
 	d.live = l
 	d.entries = []entry{
 		{

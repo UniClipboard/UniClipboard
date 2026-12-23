@@ -759,8 +759,8 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "dark")
 			d.layout = layout
 			live.key = d.liveQueryKey()
-			live.nextRefresh = time.Now().Add(time.Hour)
-			live.catalogueKey = `["","",0]`
+			live.history.Schedule(time.Now().Add(time.Hour))
+
 			live.message = ""
 			live.readError = ""
 			d.live = live

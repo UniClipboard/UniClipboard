@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cliinstall"
-	engineapi "github.com/uniclipboard/unic/engine/api"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
@@ -23,13 +22,12 @@ func newCLIInstallTestDesktop(t *testing.T, lang string) (*Desktop, *viewState, 
 	cfg := config.Default()
 	cfg.Desktop.Language = lang
 	d.live = &liveState{
-		ctx:           ctx,
-		loaded:        true,
-		loading:       true,
-		key:           d.liveQueryKey(),
-		config:        config.State{Config: cfg},
-		results:       make(chan func(), 16),
-		catalogueBase: map[string][]engineapi.HistorySearchCandidate{},
+		ctx:     ctx,
+		loaded:  true,
+		loading: true,
+		key:     d.liveQueryKey(),
+		config:  config.State{Config: cfg},
+		results: make(chan func(), 16),
 	}
 	screen := &Desktop{d: d}
 	screen.OpenFromPanel("settings:general")

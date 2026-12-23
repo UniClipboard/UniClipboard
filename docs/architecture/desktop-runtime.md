@@ -14,7 +14,7 @@ paths:
   - app/desktop/internal/display
   - app/desktop/e2e
   - app/desktop/internal/desktopui
-  - app/desktop/internal/desktopapp/history
+  - app/desktop/internal/desktopapp
   - app/desktop/internal/desktopmodel
   - app/desktop/internal/desktopdemo
   - app/desktop/cmd/unic-desktop-demo
@@ -626,7 +626,7 @@ Quick-panel reopening invalidates its cleared row projection even when the
 service reuses an unchanged query/revision. It preserves the service cache and
 reconstructs the real result list and satellite instead of an empty panel.
 
-Service events trigger metadata revision checks. A 30-second bounded recovery probe detects missed notifications. An unchanged revision does not reload search results. Stream failure renews cursors, while query changes cancel stale generations. When the first result remains visible and singly selected in the main history list or grid, Desktop follows incoming results from the first page, selects the new first result, scrolls to the top and updates its detail. Otherwise, background reconciliation preserves the selection and scroll anchor. Filters and open detail state persist. Deleting the selected item closes its detail and preview. See the [search contract](../contracts/history-search-contract.md#incremental-desktop-browsing) and [execution receipt](../exec/desktop-incremental-browsing.md).
+History events trigger revision checks. Configuration, peer, candidate and operation events wake their own readers. A 30-second bounded recovery probe detects missed notifications. An unchanged revision does not reload search results. Stream failure renews cursors, while query changes cancel stale generations. When the first result remains visible and singly selected in the main history list or grid, Desktop follows incoming results from the first page, selects the new first result, scrolls to the top and updates its detail. Otherwise, background reconciliation preserves the selection and scroll anchor. Filters and open detail state persist. Deleting the selected item closes its detail and preview. See the [search contract](../contracts/history-search-contract.md#incremental-desktop-browsing) and [execution receipt](../exec/desktop-incremental-browsing.md).
 
 ## History source application
 
@@ -957,9 +957,11 @@ Cleanup does not enumerate unknown default-cache directories merely because thei
 
 ## Code map and validation
 
-- [History session](../../app/desktop/internal/desktopapp/history/session.go) handles first-page admission, cancellation and selection.
+- [History session](../../app/desktop/internal/desktopapp/history/session.go) owns per-window admission, paging, selection and recovery.
+- [History reads](../../app/desktop/internal/desktopapp/history/browse.go) probe the service revision and traverse the bounded window.
+- [Service events](../../app/desktop/internal/desktopapp/refresh/events.go) select the affected readers. [Metadata reads](../../app/desktop/internal/desktopapp/refresh/metadata.go) fetch only the requested fields after startup. The [operation reader](../../app/desktop/internal/desktopapp/refresh/operations.go) tracks transfers and retries independently of history.
 - [Search values](../../app/desktop/internal/desktopmodel/history.go) carry criteria, preview facts and selected IDs without a renderer or service client.
-- [History binding](../../app/desktop/internal/desktopui/live_history.go) connects the main window to the session and the existing detail cache.
+- [History binding](../../app/desktop/internal/desktopui/live_history.go) projects both sessions into their own lists and detail caches.
 
 - `internal/localconfig/manager.go`: serialized saves, raw-file revision, watcher, and restart status.
 - `app/service/cmd/unic/cli.go`: configuration commands and cache inventory.
@@ -1020,19 +1022,13 @@ The main window and Quick Panel search persisted history through the service. Ea
 
 The editor projects accepted filters, free text, sidebar scope and sort order into `desktopmodel.HistoryCriteria`. Both windows use the tokenizer and query builder in `desktopapp/history/query.go` for results, pagination and empty-result suggestions. Main-window filter previews use the same builder. The sidebar constructs separate scope queries. The filter menu and empty-result actions use the same edits for previews and accepted changes. Complete candidate pages survive search edits. History and device changes invalidate them.
 
-When the main window opens or the query key differs from the displayed key,
-it submits a first-page read to `history.Session`. The session admits one active read. When an edit
-cancels it, the latest accepted edit starts as the old completion releases
-the slot on the owner thread. The application first looks for the activation ID on the returned page.
-A refinement retains the selected ID if it occurs on that page in the same scope.
-Otherwise the first match becomes selected. An empty page clears selection.
+Each window constructs its own `history.Session`. The session accepts one active traversal. A new query cancels that traversal and keeps the latest edit until the old worker releases its slot. Returning a result checks the generation, window lifetime and requested query. The owner processes each completion on its serial queue. The view supplies stable visible IDs and the current selection. The session resolves activation, selection after removal and whether to follow a new head row. Explicit activation takes priority. A main-window refinement retains an existing match in the same scope. Quick Panel resets its active row for a new query. A delayed hover preview does not change that row.
 
-The main window still waits for auxiliary metadata. The Desktop binding
-retains raw records for detail and action handlers. It also schedules
-background refresh, counts, suggestions, paging and the Quick Panel's early
-page. The session and the independent `search-contract` process use the same
-first-page code. The scenario replays the returned data through the software
-list with no service client. See the [execution record](../exec/desktop-history-search.md).
+A service event marks only the affected readers. History changes schedule a revision probe. A new revision renews the tag list, counts and candidate catalogues. A peer change updates device facts. A configuration event also covers plugin and backend changes. A sort change yields a new query key. Color changes reuse the current page. The operation reader retains its own schedule. A broken event stream invalidates pending work before the owner applies queued results. The next reconciliation starts with fresh cursors.
+
+On first open, the main window publishes the rows after the auxiliary reads. A failed device candidate read can still prevent that first page from appearing. Quick Panel publishes the rows first and keeps them if the auxiliary read fails. The binding retains raw record references for existing detail and action handlers. The panel uses a separate binding for these controls and opens no main window.
+
+The `search-contract` process runs both sessions without a renderer. It holds a result while closing and reopening a panel and checks the main selection after recovery. The software list replays pages without a service client. See the [execution record](../exec/desktop-history-search.md).
 
 In the main window, the toolbar owns focus, grouped badges, the filter menu and the narrow layout. The sidebar updates scope counts and their accessible labels in place. A count update between pointer press and release preserves the click.
 Escape clears the active query and filter tokens. When the field is empty, Escape closes an open filter menu or leaves the field. Focus returns to the narrow toolbar's search button or to the history region in the wide layout.

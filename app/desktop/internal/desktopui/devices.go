@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -2079,7 +2080,7 @@ func (d *viewState) candidateDetail(k desktopkit.Kit, id string) {
 					k.Button(d.tr("忽略"), desktopkit.ButtonProps{Disabled: busy}).Key("ignore").OnClick(func() {
 						defer d.publishView()
 						client := d.live.client
-						d.mutate(func(ctx context.Context) error { return client.IgnoreCandidate(ctx, cd.id, true) }, "已忽略")
+						d.mutate(refresh.Candidates, func(ctx context.Context) error { return client.IgnoreCandidate(ctx, cd.id, true) }, "已忽略")
 					})
 					k.Button(d.tr("发起连接"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Disabled: busy}).Key("join").OnClick(func() {
 						defer d.publishView()
@@ -2765,10 +2766,10 @@ func (d *viewState) pairingApproval(k desktopkit.Kit, p pendingDevice, inModal b
 		}
 		client := d.live.client
 
-		d.mutateWithinOnSuccess(func(ctx context.Context) error {
+		d.mutateOnSuccess(refresh.Candidates|refresh.Devices, func(ctx context.Context) error {
 			_, err := client.Approve(ctx, p.id, a)
 			return err
-		}, notice, 15*time.Second, func() {
+		}, notice, func() {
 			if inModal && session != nil {
 				if d.nearby.session == session {
 					d.applyNearbyDecision(p, a)

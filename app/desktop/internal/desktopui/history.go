@@ -69,13 +69,7 @@ func (d *viewState) historySidebarCount(id string) string {
 	if id == "all" {
 		return d.historyCountLabel()
 	}
-	var count uint64
-	var ok bool
-	if id == "pinned" {
-		count, ok = d.live.countFor(favoriteHistoryQuery())
-	} else if tag, scoped := strings.CutPrefix(id, "tag:"); scoped {
-		count, ok = d.live.countFor(tagHistoryQuery(tag))
-	}
+	count, ok := d.live.history.ScopeCount(id)
 	if !ok {
 		return ""
 	}
@@ -187,7 +181,7 @@ func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func())
 		switch {
 		case drawerOpen():
 			closeDetail()
-		case len(d.filtered()) == 0 && (d.hasActiveSearchOrFilter() || d.isSearchUnavailableState()) &&
+		case len(d.filtered()) == 0 && (d.searchSnapshot().HasActiveSearchOrFilter() || d.isSearchUnavailableState()) &&
 			!d.tagsOpen && !d.tagEditor.open && !d.actionResult.open && d.deviceTask == "" &&
 			d.confirm == "" && !d.filterOpen && !d.sortMenuOpen && !d.narrowSearchOpen:
 			d.clearAllHistoryFilters()
@@ -745,7 +739,7 @@ func (d *viewState) historyGridCard(v entry) desktopkit.GridItem {
 		CopyLabel:     d.tr("复制"),
 		PinLabel:      d.tr("切换收藏"),
 		OnCopy: func() {
-			d.selected = id
+			d.setActiveEntry(id)
 			d.list.Select(id)
 			d.useEntry()
 		},
@@ -832,7 +826,7 @@ func (d *viewState) historyListRow(v entry) desktopkit.ItemListItem {
 		Tags:          d.historyUserTags(v),
 		CopyLabel:     d.tr("复制"),
 		OnCopy: func() {
-			d.selected = id
+			d.setActiveEntry(id)
 			d.list.Select(id)
 			d.useEntry()
 		},
@@ -943,23 +937,25 @@ func (d *viewState) handleHistoryListEvent(items []entry) {
 	if d.list.Changed() {
 		if ids := d.list.Selection(); len(ids) > 0 {
 			changed = true
-			d.selected, d.notice, d.detailOpen, d.inspector = ids[0], "", true, true
+			d.setActiveEntry(ids[0])
+			d.notice, d.detailOpen, d.inspector = "", true, true
 		}
 	} else if id, ok := d.list.Clicked(); ok && d.layout == "grid" {
 		if ids := d.list.Selection(); len(ids) == 1 {
 			changed = true
-			d.selected, d.notice, d.detailOpen, d.inspector = id, "", true, true
+			d.setActiveEntry(id)
+			d.notice, d.detailOpen, d.inspector = "", true, true
 		}
 	}
 	if id, ok := d.list.Activated(); ok {
 		changed = true
-		d.selected = id
+		d.setActiveEntry(id)
 		d.useEntry()
 		d.detailOpen, d.inspector = true, true
 	}
 	if cmd, ids, ok := d.list.MenuChosen(); ok && len(ids) > 0 {
 		changed = true
-		d.selected = ids[0]
+		d.setActiveEntry(ids[0])
 		switch {
 		case cmd == "copy":
 			d.useEntry()
@@ -1873,10 +1869,10 @@ func syncStateLabel(s string) string {
 }
 
 func (d *viewState) historyCountLabel() string {
-	if count, ok := d.live.countFor(allHistoryQuery()); ok {
+	if count, ok := d.live.history.ScopeCount("all"); ok {
 		return strconv.FormatUint(count, 10)
 	}
-	if d.live.window.HasMore() {
+	if d.live.history.HasMore() {
 		return fmt.Sprintf("%d+", len(d.entries))
 	}
 	if !d.live.loaded {
@@ -2015,7 +2011,7 @@ func (d *viewState) startHistorySend(id, target, retryItem string, previous engi
 			l.sendRequest = ""
 			l.sendRetryItem, l.sendStage = "", ""
 			l.sendCancelling = false
-			l.nextRefresh = time.Time{}
+			l.history.Changed()
 			l.markOperationsDirty()
 			if retry, ok := l.retryTargets[engineapi.RequestID(request)]; ok {
 				// The operation feed can report the retry before the result is

@@ -62,17 +62,16 @@ func newStaticLiveState() *liveState {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	return &liveState{
-		client:      api.NewClient("/nonexistent-test-sock"),
-		ctx:         ctx,
-		cancel:      cancel,
-		results:     make(chan func(), 4),
-		changed:     make(chan struct{}, 1),
-		recovery:    make(chan struct{}, 1),
+		client:  api.NewClient("/nonexistent-test-sock"),
+		ctx:     ctx,
+		cancel:  cancel,
+		results: make(chan func(), 4),
+
 		items:       map[string]api.HistoryItem{},
 		details:     map[string]entry{},
 		detailReads: map[string]*detailRead{},
 		loading:     true, // keep poll() from launching a nil-client loadHistory
-		nextRefresh: time.Now().Add(time.Hour),
+
 	}
 }
 
@@ -525,7 +524,6 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		d.search.query = "release"
 		l.key = d.liveQueryKey()
 		l.displayedKey = l.key
-		l.displayedScope = d.liveScopeKey()
 		d.live = l
 		d.entries = makeEvidenceEntries(fullImg, thumbImg)
 		d.selectEntry("e1")
@@ -546,7 +544,6 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		l.loaded = true
 		l.key = d.liveQueryKey()
 		l.displayedKey = l.key
-		l.displayedScope = d.liveScopeKey()
 		d.live = l
 		d.entries = makeEvidenceEntries(fullImg, thumbImg)
 		d.selectEntry("e2")
@@ -567,7 +564,6 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		l.loadingSince = time.Now().Add(-360 * time.Millisecond)
 		l.key = d.liveQueryKey()
 		l.displayedKey = "prev-query"
-		l.displayedScope = d.liveScopeKey()
 		d.live = l
 		d.entries = makeEvidenceEntries(fullImg, thumbImg)
 		d.selectEntry("e1")
@@ -699,7 +695,6 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		l.loadingSince = time.Time{}
 		l.lastResultKind = "cold"
 		l.displayedKey = d.liveQueryKey()
-		l.displayedScope = d.liveScopeKey()
 		l.resultEpoch++
 		d.entries = allEntries
 		d.selectEntry("e2") // User reading item #2 (code)

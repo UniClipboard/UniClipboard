@@ -44,19 +44,18 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	live := &liveState{
-		client:      api.NewClient("/nonexistent-test-sock"),
-		ctx:         ctx,
-		cancel:      cancel,
-		jobs:        make(chan func(context.Context) func(), 4),
-		results:     make(chan func(), 4),
-		changed:     make(chan struct{}, 1),
-		recovery:    make(chan struct{}, 1),
+		client:  api.NewClient("/nonexistent-test-sock"),
+		ctx:     ctx,
+		cancel:  cancel,
+		jobs:    make(chan func(context.Context) func(), 4),
+		results: make(chan func(), 4),
+
 		items:       map[string]api.HistoryItem{selected.id: {ID: selected.id, Kind: "text"}},
 		details:     map[string]entry{selected.id: *d.current()},
 		detailReads: map[string]*detailRead{},
 		loaded:      true,
 		key:         d.liveQueryKey(),
-		nextRefresh: time.Now().Add(time.Hour),
+
 		actions: []api.Action{{
 			Key:         "example.texttools/upper",
 			PluginID:    "example.texttools",

@@ -114,3 +114,53 @@ The next stage owns background refresh, cursor reconciliation, suggestions,
 counts, independent panel browsing and metadata scheduling. The current
 service still owns search semantics and the index. No local API, persisted
 state, command or role protocol changed.
+
+## Stage 2. Independent browsing
+
+Start from a clean `636c82b5947f62e246be08b8ed31f80a0e59a8b9`.
+Use the same macOS lab, isolated profile, race build and root command as
+stage 0. The Desktop runner freezes the source and records checksums,
+cleanup and the first failure in `.build/desktop-e2e/<run-id>/index.html`.
+The process driver gets at most 45 seconds. Each software wakeup observation
+gets 15 seconds within the two-minute scenario. Record only request counts
+and outcomes in the public receipt.
+
+| Action and forbidden effect | Owner, roles and input | Desktop selector | Starting observation | Candidate evidence |
+|---|---|---|---|---|
+| Hold the device candidate response after a real search. Preserve the different first-page error paths | Software main window and panel, controlled transport to one private service | EXTEND `event-wakeup` | A fault injected before the refactor reproduced both paths | PASS. Both made one search and one candidate read. The main window had zero rows and a read error. The panel kept two rows without a read error |
+| Submit a history row and save a color change. No unrelated probes through completion and resize | Production event stream and two software views | EXTEND `event-wakeup` | The reference used one shared dirty flag | PASS. One new result read and zero unrelated requests for a new record. Zero history, tag or result reads for a color change |
+| Navigate separate results. Close the panel with its response queued. No cross-window selection or late publication after reopen | Standalone application driver, same service as the editors | EXTEND `search-contract` | Both editors and one headless session passed | PASS. Four reads, three current results. The main selection survived panel closure and service recovery |
+| Traverse both directions. No duplicate page, lost anchor, stale cursor or lost retained selection after a dropped event or restart | Production scrolling and private service | REUSE `incremental-browsing` | Passed | PASS. All 621 records, a 500-row limit plus one retained selection, reverse paging, 60 insertions, a dropped event and a service restart |
+| Remove selected results. No activation of a stale or unrelated row | Main window and panel | REUSE `history-delete-selection` and `quick-panel` | Both passed | PASS. Both selectors retained their existing selection and activation rules |
+| Keep service access out of the model and UI dependencies out of browsing and event routing | Production build tags and transitive Go imports | EXTEND `production-boundary` | Stage 1 checked the history package and driver | PASS. The launcher and Helper use separate dependencies. Both application packages and the process driver exclude UI libraries |
+
+The [search replay](../../app/desktop/internal/desktopui/acceptance_history_replay_test.go)
+records the ordered IDs and active selection after 13 input changes and
+three filter removals. Each input used one result read in each editor.
+The application driver read 16 pages. The disconnected list rendered
+all 16. A burst of three edits produced two reads and one published
+page. A settled panel revision check made zero result requests.
+
+The first build failed because the binding omitted a required type in a
+struct literal. The first running replay omitted filter removals. That
+made two adjacent searches identical and the session coalesced them.
+The corrected replay includes those transitions. It exposed a second
+issue. The panel treated an unchanged metadata refresh as a new page.
+The binding now keeps page delivery separate from label updates. The
+scenario checks both result publication and actual request counts.
+
+The full race run then exposed three fixture setup paths that still
+waited for a second result page. They now wait for the first page and
+the device catalogue. Their interaction checks and timeouts are unchanged.
+
+The main window and standalone panel used separate native windows on
+macOS arm64. The `history-search-copy` and `standalone-quick-panel-native`
+selectors verified mixed-script matching and exact bytes in a private
+directory clipboard. The `idle-event-wakeup` selector verified native
+delivery without user input. Linux amd64 and Windows amd64 received
+static dependency checks only. No physical paste or system clipboard
+behavior was assessed.
+
+Detail reads, previews, edits and delivery decisions remain in their
+existing bindings. The panel still uses its editor and preview state.
+It opens its own history session without constructing a main window.

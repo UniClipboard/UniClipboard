@@ -209,12 +209,6 @@ func (d *viewState) enqueueAudit(job func(context.Context) func()) bool {
 	})
 }
 
-func (l *liveState) markAuditDirty() {
-	if !l.auditChanged.Swap(true) {
-		l.wake()
-	}
-}
-
 func (l *liveState) loadAudit(d *viewState, force bool, cursor string) {
 	if l == nil || d.audit.loading {
 		return

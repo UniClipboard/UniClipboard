@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -27,9 +28,9 @@ func (d *viewState) approveLiveWithScope(id string, accept bool, approval api.Ap
 	l := d.live
 	client := l.client
 	if !accept {
-		d.mutateWithinOnSuccess(func(ctx context.Context) error {
+		d.mutateOnSuccess(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
 			return client.Reject(ctx, id)
-		}, "请求已处理", 15*time.Second, func() {
+		}, "请求已处理", func() {
 			d.removeLivePending(id)
 		})
 		return
@@ -39,11 +40,11 @@ func (d *viewState) approveLiveWithScope(id string, accept bool, approval api.Ap
 		approval = api.Approval{Fingerprint: p.Fingerprint, Revision: p.Revision, Bindings: slices.Clone(p.Bindings)}
 	}
 	var peer api.PeerStatus
-	d.mutateWithinOnSuccess(func(ctx context.Context) error {
+	d.mutateOnSuccess(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
 		var err error
 		peer, err = client.Approve(ctx, id, approval)
 		return err
-	}, "请求已处理", 15*time.Second, func() {
+	}, "请求已处理", func() {
 		if peer.ID == "" {
 			return
 		}
@@ -111,14 +112,14 @@ func (d *viewState) rejectLivePendingPaths(id string) {
 		return
 	}
 	client := d.live.client
-	d.mutateWithinOnSuccess(func(ctx context.Context) error {
+	d.mutateOnSuccess(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
 		for _, t := range targets {
 			if err := client.RemoveBinding(ctx, t.id, t.rev); err != nil {
 				return err
 			}
 		}
 		return nil
-	}, "已拒绝新增路径请求", 15*time.Second, func() {
+	}, "已拒绝新增路径请求", func() {
 		d.removeLivePending(id)
 		if dev := d.deviceByID(id); dev != nil {
 			dev.bindings = slices.DeleteFunc(dev.bindings, func(b deviceBinding) bool {
@@ -231,7 +232,7 @@ func (d *viewState) renameLivePeer(id string, rev int64, name string) {
 	if name == "" {
 		msg = "已恢复为对方自报名"
 	}
-	d.mutate(func(ctx context.Context) error {
+	d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
 		peer, err := client.RenamePeer(ctx, id, api.PeerRename{Revision: rev, Name: name})
 		if err == nil && peer.ID != "" {
 			select {
@@ -258,7 +259,7 @@ func (d *viewState) setLiveBindingSync(bindingID string, rev int64, enabled bool
 		prevEnabled = b.syncEnabled
 		b.syncEnabled = enabled
 	}
-	d.mutate(func(ctx context.Context) error {
+	d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
 		updated, err := client.SetBindingSync(ctx, bindingID, api.BindingEdit{Revision: rev, Enabled: &en})
 		if err == nil {
 			if updated.ID != "" {
@@ -310,7 +311,7 @@ func (d *viewState) setLiveBindingPolicy(bindingID string, rev int64, enabled *b
 			b.syncEnabled = *enabled
 		}
 	}
-	d.mutate(func(ctx context.Context) error {
+	d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
 		updated, err := client.SetBindingSync(ctx, bindingID, api.BindingEdit{Revision: rev, Enabled: enabled, Policy: &pol})
 		if err == nil {
 			if updated.ID != "" {
@@ -375,7 +376,7 @@ func (d *viewState) setLiveAllBindingsSync(bindings []deviceBinding, enabled boo
 	if enabled {
 		msg = "已恢复全部路径"
 	}
-	d.mutate(func(ctx context.Context) error {
+	d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
 		var updatedList []engineapi.DeviceBinding
 		var firstErr error
 		for _, t := range targets {
@@ -445,7 +446,7 @@ func (d *viewState) updateLiveChannel(id string, u api.ChannelUpdate) {
 			ch.autoApply = *u.AutoApply
 		}
 	}
-	d.mutate(func(ctx context.Context) error {
+	d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
 		updated, err := client.UpdateChannel(ctx, id, u)
 		if err == nil {
 			if updated.ID != "" {
@@ -493,7 +494,7 @@ func (d *viewState) pairLive(input string, backend string) {
 	client := d.live.client
 	localBackend := d.live.pairingBackend
 	d.fieldError = ""
-	d.mutate(func(ctx context.Context) error {
+	d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
 		var result api.PairResult
 		var err error
 		switch {
@@ -564,10 +565,7 @@ func (d *viewState) refreshLiveDevices(deviceID string) {
 				l.message = "无法刷新连接状态，请重试。"
 				d.toastWarning(d.tr(l.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
 			}
-			select {
-			case l.changed <- struct{}{}:
-			default:
-			}
+			l.metadata.Request(refresh.Devices | refresh.Candidates)
 		}
 		select {
 		case l.results <- apply:

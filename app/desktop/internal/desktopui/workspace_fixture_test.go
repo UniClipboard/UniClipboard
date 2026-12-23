@@ -139,10 +139,15 @@ func openFixtureQuick(t *testing.T, p *quickPanelState, mode string, data fixtur
 	})
 	p.live.system.Open()
 	waitFixtureQuick(t, p, func() bool {
-		live := p.live.d.live
-		return live.appliedSerial >= 2 || mode == "disconnected" && live.readError != ""
+		return fixtureQuickReady(p) || mode == "disconnected" && p.live.d.live.readError != ""
 	})
 	return clipboard
+}
+
+// Quick Panel publishes rows first. The device catalogue arrives separately.
+func fixtureQuickReady(p *quickPanelState) bool {
+	d := p.live.d
+	return d.live.loaded && len(d.devices) > 0
 }
 
 // Drive the same edit transition as a paste at the end of the search box.

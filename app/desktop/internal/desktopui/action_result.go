@@ -141,7 +141,7 @@ func (d *viewState) copyHistoryID(id string, onApplied func()) {
 		err := copy(ctx)
 		return func() {
 			l.stopBusy()
-			l.nextRefresh = time.Time{}
+			l.history.Changed()
 			if err != nil {
 				l.message = liveErrorMessage(err)
 				d.notice = "操作失败"
@@ -173,7 +173,7 @@ func (d *viewState) focusHistoryItem(id string) {
 	}
 
 	d.live.history.PendingID = id
-	d.live.nextRefresh = time.Time{}
+	d.live.history.Changed()
 	d.live.wake()
 }
 

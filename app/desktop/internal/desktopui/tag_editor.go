@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
@@ -241,7 +242,7 @@ func (d *viewState) pickTag(v *entry, s desktopkit.SearchSuggestion, color deskt
 	tags = withFavoriteTag(tags, slices.Contains(item.Tags, plugin.TagFavorite))
 	entryID := v.id
 	client := d.live.client
-	d.mutate(func(ctx context.Context) error {
+	d.mutate(refresh.History|refresh.Config, func(ctx context.Context) error {
 		var buf bytes.Buffer
 		if err := toml.NewEncoder(&buf).Encode(cfg); err != nil {
 			return err

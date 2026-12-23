@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -62,7 +63,7 @@ func TestActionWorkerBudgetE2E(t *testing.T) {
 		t.Fatalf("long Action did not complete: %s", live.message)
 	}
 	observed := make(chan time.Duration, 1)
-	d.mutate(func(ctx context.Context) error {
+	d.mutate(refresh.History, func(ctx context.Context) error {
 		deadline, ok := ctx.Deadline()
 		if !ok {
 			t.Error("mutation has no deadline")

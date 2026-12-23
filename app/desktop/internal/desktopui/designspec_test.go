@@ -661,19 +661,17 @@ func settleIdleFrame(tt *ui.Tester) *image.RGBA {
 
 func newMockLiveState(ctx context.Context, cancel context.CancelFunc, d *viewState) *liveState {
 	return &liveState{
-		client:      api.NewClient("/nonexistent-test-sock"),
-		ctx:         ctx,
-		cancel:      cancel,
-		jobs:        make(chan func(context.Context) func(), 4),
-		results:     nil,
-		changed:     make(chan struct{}, 1),
-		recovery:    make(chan struct{}, 1),
+		client:  api.NewClient("/nonexistent-test-sock"),
+		ctx:     ctx,
+		cancel:  cancel,
+		jobs:    make(chan func(context.Context) func(), 4),
+		results: nil,
+
 		items:       map[string]api.HistoryItem{},
 		details:     map[string]entry{},
 		detailReads: map[string]*detailRead{},
 		loaded:      true,
 		key:         d.liveQueryKey(),
-		nextRefresh: time.Now().Add(time.Hour),
 	}
 }
 

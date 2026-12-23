@@ -318,7 +318,7 @@ func TestQuickPanelSendToFailureReentrancyAndStaleGeneration(t *testing.T) {
 			Visible: func(visible bool) { p.visible = visible },
 		})
 		p.live.system.Open()
-		waitFixtureQuick(t, p, func() bool { return p.live.d.live.appliedSerial >= 2 })
+		waitFixtureQuick(t, p, func() bool { return fixtureQuickReady(p) })
 		return p
 	}
 

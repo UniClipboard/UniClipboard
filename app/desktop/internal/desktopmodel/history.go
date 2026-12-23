@@ -28,9 +28,13 @@ const (
 	SearchInvalid SearchProblem = "invalid"
 )
 
-// HistoryPage is a read-only observation of one accepted edit.
+// HistoryPage is a read-only observation of one session. Kind is set only
+// for a cold open, scope change or refinement. An unchanged revision carries
+// no replacement rows. The binding keeps the composed list and detail.
 type HistoryPage struct {
 	Criteria                 HistoryCriteria
+	Kind                     string
+	Unchanged, FollowedHead  bool
 	Loading, Connected       bool
 	Problem                  SearchProblem
 	Rows                     []HistoryRow

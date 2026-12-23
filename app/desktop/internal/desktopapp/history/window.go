@@ -42,25 +42,25 @@ func rememberHistoryCheckpoint(points []historyCheckpoint, p historyCheckpoint) 
 	return points
 }
 
-// Window keeps service cursors private. Copy it by value before starting
+// window keeps service cursors private. Copy it by value before starting
 // a traversal so an obsolete read cannot change the displayed window.
-type Window struct {
+type window struct {
 	cursor string
 	points []historyCheckpoint
 }
 
-func (w Window) HasMore() bool { return w.cursor != "" }
+func (w window) HasMore() bool { return w.cursor != "" }
 
-// Traversal describes the displayed range for an existing browsing session.
+// traversal describes the displayed range for an existing browsing session.
 // The zero value reads the first page of a new query.
-type Traversal struct {
+type traversal struct {
 	More, Previous        bool
 	Offset, Target, Count int
 	Anchors               []string
 	Revision              uint64
 }
 
-func (w Window) Read(ctx context.Context, client *api.Client, query engineapi.HistorySearchQuery, t Traversal) (api.HistorySearchPage, int, Window, error) {
+func (w window) read(ctx context.Context, client *api.Client, query engineapi.HistorySearchQuery, t traversal) (api.HistorySearchPage, int, window, error) {
 	q := engineapi.HistorySearchRequest{Query: query, Limit: PageSize}
 	var points []historyCheckpoint
 	if t.More || t.Previous {
@@ -71,14 +71,14 @@ func (w Window) Read(ctx context.Context, client *api.Client, query engineapi.Hi
 		points = rememberHistoryCheckpoint(points, historyCheckpoint{t.Offset + t.Count, w.cursor})
 	}
 	page, start, points, err := readHistoryWindow(ctx, client, q, t, points)
-	return page, start, Window{cursor: page.NextCursor, points: points}, err
+	return page, start, window{cursor: page.NextCursor, points: points}, err
 }
 
 // readHistoryWindow consumes Engine cursors one page at a time. Older reads
 // append one page. Newer reads start at the closest retained checkpoint.
 // Reconciliation starts a fresh traversal and locates a surviving old anchor.
 // It retains only one bounded window even while scanning a distant anchor.
-func readHistoryWindow(ctx context.Context, client *api.Client, q engineapi.HistorySearchRequest, t Traversal, points []historyCheckpoint) (api.HistorySearchPage, int, []historyCheckpoint, error) {
+func readHistoryWindow(ctx context.Context, client *api.Client, q engineapi.HistorySearchRequest, t traversal, points []historyCheckpoint) (api.HistorySearchPage, int, []historyCheckpoint, error) {
 	var out api.HistorySearchPage
 	start := 0
 	if t.More {

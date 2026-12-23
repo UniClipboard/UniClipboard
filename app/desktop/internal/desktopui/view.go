@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -583,12 +584,19 @@ func (d *viewState) current() *entry {
 	return nil
 }
 
+func (d *viewState) setActiveEntry(id string) {
+	d.selected = id
+	if d.live != nil && !d.isQuickPanel {
+		d.live.history.Select(id)
+	}
+}
+
 func (d *viewState) selectEntry(id string) {
 	changed := d.selected != id
 	if changed {
 		d.tagEditor = tagEditorState{}
 	}
-	d.selected = id
+	d.setActiveEntry(id)
 	if id == "" {
 		d.list.Select()
 	} else {
@@ -661,7 +669,7 @@ func (d *viewState) applyConfirmation() {
 		} else if dev := d.deviceByID(id); dev != nil {
 			rev = dev.revision
 		}
-		d.mutate(func(ctx context.Context) error {
+		d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
 			if rev > 0 {
 				return client.UnpairAt(ctx, id, rev)
 			}
@@ -680,7 +688,7 @@ func (d *viewState) applyConfirmation() {
 			}
 		}
 		client := d.live.client
-		d.mutate(func(ctx context.Context) error { return client.RemoveBinding(ctx, bindID, rev) }, "同步路径已移除")
+		d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error { return client.RemoveBinding(ctx, bindID, rev) }, "同步路径已移除")
 	case strings.HasPrefix(d.confirmID, "channel:"):
 		id := strings.TrimPrefix(d.confirmID, "channel:")
 		var rev int64
@@ -688,12 +696,12 @@ func (d *viewState) applyConfirmation() {
 			rev = ch.revision
 		}
 		client := d.live.client
-		d.mutate(func(ctx context.Context) error { return client.RemoveChannel(ctx, id, rev) }, "外部渠道已移除")
+		d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error { return client.RemoveChannel(ctx, id, rev) }, "外部渠道已移除")
 	default:
 		ids := d.confirmEntries
 		d.deleteLiveEntries(ids, func() {
 			if slices.Contains(ids, d.selected) {
-				d.live.deletedHistorySelectionID = d.selected
+				d.live.history.DeletedID = d.selected
 			}
 		})
 	}

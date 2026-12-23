@@ -42,6 +42,7 @@ paths:
   - app/desktop/cmd/unic-desktop/gui.go
   - app/desktop/internal/desktopui/live.go
   - app/desktop/internal/desktopui/live_history_metadata.go
+  - app/desktop/internal/desktopapp/refresh
   - app/desktop/internal/desktopui/live_devices.go
   - app/desktop/internal/desktopui/devices.go
   - app/desktop/internal/desktopui/fingerprint_cat.go
@@ -139,7 +140,7 @@ In a terminal, `unic pair`, `unic device add` (code issuer, code joiner, or tick
 For noninteractive joins or `--json` mode, the CLI prints manual approval instructions where each side's command uses that side's pending request ID.
 The desktop process owns no second Engine or identity store.
 The normal desktop uses the approved mygo composition and opens history directly.
-`desktopui/live_history_metadata.go` retains an open fingerprint review across refreshes only while the pending request remains unchanged.
+The device reader refreshes peers and pending requests from service status. A history-only refresh leaves them alone. `desktopui/live_history_metadata.go` retains an open fingerprint review across refreshes only while the pending request remains unchanged.
 `desktopui/live_devices.go` submits the displayed fingerprint, device revision and complete binding revision set through the shared client.
 While an invitation or a join-wait task is open and a request is pending, the desktop shows the approval (name, fingerprint, Accept and Reject) inside that task panel. The user does not return to the device sheet. A successful `Approve` closes the task and selects the new device. Reject closes the task. The device sheet still lists pending requests as a fallback.
 The Desktop and Expo add-device screens open on Nearby. A four-digit label identifies a choice within a two-minute display window. It grants no trust and cannot replace a pairing code or ticket. Desktop uses the local service and Expo uses the in-process binding to open the same [Engine window](../contracts/engine-contract.md#nearby-pairing). Both hosts can initiate first contact or review a proven incoming peer. Approval uses the live request, fingerprint and revisions. Only mutual readiness admits the selected socket. Code and ticket entry remain independent.

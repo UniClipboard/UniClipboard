@@ -5,7 +5,6 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -25,12 +24,12 @@ func newRestartNoticeTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 		deviceList: desktopkit.SourceState{Value: "local"},
 	}
 	d.live = &liveState{
-		ctx:               ctx,
-		cancel:            cancel,
-		client:            api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
-		loaded:            true,
-		loading:           true, // suppress background refresh in unit test
-		nextRefresh:       time.Now().Add(time.Hour),
+		ctx:     ctx,
+		cancel:  cancel,
+		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
+		loaded:  true,
+		loading: true, // suppress background refresh in unit test
+
 		results:           make(chan func(), 32),
 		jobs:              make(chan func(context.Context) func(), 16),
 		items:             map[string]api.HistoryItem{},

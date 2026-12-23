@@ -400,8 +400,8 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	// Reconciliation must preserve ready content and must not refetch it.
 	serialBefore = l.contentSerial
 	appliedBefore := l.appliedSerial
-	l.nextRefresh = time.Time{}
-	wait("prefetch reconciliation", func() bool { l.poll(d); return !l.nextRefresh.IsZero() && !l.loading })
+	l.history.Schedule(time.Time{})
+	wait("prefetch reconciliation", func() bool { l.poll(d); return !l.history.Deadline().IsZero() && !l.loading })
 	if l.appliedSerial != appliedBefore || l.contentSerial != serialBefore || len(l.detailReads) != 0 {
 		t.Fatal("unchanged reconciliation reread details")
 	}
@@ -456,7 +456,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	wait("both base catalogues", func() bool {
 		l.poll(d)
 		quick.live.poll(quick)
-		return l.catalogueBase != nil && ql.catalogueBase != nil && l.catalogueComplete["tag"] && ql.catalogueComplete["tag"]
+		return l.history.CatalogueComplete("tag") && ql.history.CatalogueComplete("tag")
 	})
 	warmed := catalogueReads.Load()
 	d.search.refresh(d)
@@ -491,10 +491,8 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		})
 		obs.MainReadyMS = time.Since(started).Milliseconds()
 		obs.MainRequests = resultReads.Load() - before
-		var mainIDs, panelIDs []string
-		for _, row := range d.entries {
-			mainIDs = append(mainIDs, row.id)
-		}
+		main := observeHistory(d)
+		var panelIDs []string
 		before = resultReads.Load()
 		started = time.Now()
 		editFixtureSearch(quick.live.d, tc.input)
@@ -508,15 +506,15 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		for _, row := range quick.rows {
 			panelIDs = append(panelIDs, row.id)
 		}
-		replay = append(replay, historyObservation{d.searchSnapshot().criteria(), mainIDs, d.selected})
-		obs.MainHits, obs.PanelHits = len(mainIDs), len(panelIDs)
+		replay = append(replay, main)
+		obs.MainHits, obs.PanelHits = len(main.ids), len(panelIDs)
 		observed = append(observed, obs)
 		receipt["editor_search"] = observed
 		if obs.MainRequests != 1 || obs.PanelRequests != 1 {
 			t.Fatalf("%s: expected a single result request per settled edit (main %d, panel %d)", tc.name, obs.MainRequests, obs.PanelRequests)
 		}
-		if !slices.Equal(mainIDs, tc.want) || !slices.Equal(panelIDs, tc.want) {
-			t.Fatalf("%s: unexpected result IDs or order (main %d, panel %d)", tc.name, len(mainIDs), len(panelIDs))
+		if !slices.Equal(main.ids, tc.want) || !slices.Equal(panelIDs, tc.want) {
+			t.Fatalf("%s: unexpected result IDs or order (main %d, panel %d)", tc.name, len(main.ids), len(panelIDs))
 		}
 		// Predict the removal of a filter with zero hits. The action must
 		// preserve both terms and produce exactly the predicted rows.
@@ -534,7 +532,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		wait("same "+dim+" relaxation count", func() bool {
 			l.poll(d)
 			quick.live.poll(quick)
-			l.requestCounts(d.searchRelaxationQueries())
+			l.history.RequestCounts(d.searchRelaxationQueries())
 			mainOptions, panelOptions := d.activeRelaxations(), quick.relaxations()
 			return slices.ContainsFunc(mainOptions, matches) && slices.ContainsFunc(panelOptions, matches)
 		})
@@ -547,6 +545,9 @@ func scenarioHistorySearchProcess(t *testing.T) {
 			quick.live.poll(quick)
 			return !l.loading && !ql.loading && l.displayedKey == d.liveQueryKey() && ql.displayedKey == quick.live.d.liveQueryKey()
 		})
+		// Removing a filter is also a settled edit. Omitting this step
+		// would turn the next unfinished prefix into a duplicate query.
+		replay = append(replay, observeHistory(d))
 		if len(d.entries) != len(allTerms) || len(quick.rows) != len(allTerms) {
 			t.Fatalf("%s: predicted %d results, got main %d and panel %d", tc.name, len(allTerms), len(d.entries), len(quick.rows))
 		}
@@ -596,16 +597,18 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	})
 	checks = append(checks, "quick-panel phrase/intersection queries use real global search and discard obsolete generations")
 	serial := quick.live.d.live.appliedSerial
-	quick.live.d.live.nextRefresh = time.Time{}
+	readsBeforeProbe := resultReads.Load()
+	quick.live.d.live.history.Schedule(time.Time{})
 	quick.live.poll(quick)
 	if quick.live.d.live.foregroundLoading || len(quick.rows) != 1 || quick.rows[0].id != phrase {
 		t.Fatal("quick-panel background reconciliation replaced existing search results")
 	}
 	wait("quick silent reconciliation", func() bool {
 		quick.live.poll(quick)
-		return !quick.live.d.live.nextRefresh.IsZero() && !quick.live.d.live.loading
+		return !quick.live.d.live.history.Deadline().IsZero() && !quick.live.d.live.loading
 	})
-	if quick.live.d.live.appliedSerial != serial {
+	receipt["panel_probe_result_reads"] = resultReads.Load() - readsBeforeProbe
+	if quick.live.d.live.appliedSerial != serial || resultReads.Load() != readsBeforeProbe {
 		t.Fatal("unchanged quick-panel probe reloaded history")
 	}
 	checks = append(checks, "quick-panel revision probe preserves results without reloading unchanged history")

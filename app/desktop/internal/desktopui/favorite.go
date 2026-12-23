@@ -4,15 +4,11 @@ import (
 	"context"
 	"slices"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
-
-func favoriteHistoryQuery() engineapi.HistorySearchQuery {
-	return engineapi.HistorySearchQuery{Tags: []string{plugin.TagFavorite}}
-}
 
 func withFavoriteTag(tags []string, on bool) []string {
 	tags = slices.DeleteFunc(slices.Clone(tags), func(tag string) bool { return tag == plugin.TagFavorite })
@@ -62,7 +58,7 @@ func (d *viewState) toggleFavorites(ids []string) {
 	if on {
 		success = d.tr("已收藏")
 	}
-	d.mutate(func(ctx context.Context) error {
+	d.mutate(refresh.History, func(ctx context.Context) error {
 		for _, it := range records {
 			tags := withFavoriteTag(it.Tags, on)
 			if _, err := client.UpdateHistory(ctx, it.ID, api.HistoryUpdate{Revision: it.Revision, Tags: &tags}); err != nil {

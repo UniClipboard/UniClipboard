@@ -230,7 +230,7 @@ func (d *viewState) deselectHistoryEntry(id string) {
 		d.live.loadDetail(d)
 	default:
 		d.list.Select(remaining...)
-		d.selected = remaining[0]
+		d.setActiveEntry(remaining[0])
 		d.notice = ""
 	}
 	d.publishView()

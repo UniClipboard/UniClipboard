@@ -282,19 +282,17 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 	d.inviteCode = ""
 	d.pending = nil
 	d.live = &liveState{
-		ctx:            ctx,
-		cancel:         cancel,
-		client:         client,
-		jobs:           make(chan func(context.Context) func(), 8),
-		results:        make(chan func(), 16),
-		changed:        make(chan struct{}, 1),
-		recovery:       make(chan struct{}, 1),
+		ctx:     ctx,
+		cancel:  cancel,
+		client:  client,
+		jobs:    make(chan func(context.Context) func(), 8),
+		results: make(chan func(), 16),
+
 		pairingBackend: "builtin.tailcat",
 		pending:        map[string]api.PendingPeer{},
 		peers:          map[string]api.PeerStatus{},
 		// Prevent unrelated background history/catalogue fetches in this focused unit test.
-		nextRefresh:      time.Now().Add(time.Hour),
-		pageRetry:        time.Now().Add(time.Hour),
+
 		key:              d.liveQueryKey(),
 		codeAttempted:    true,
 		ticketAttempted:  true,

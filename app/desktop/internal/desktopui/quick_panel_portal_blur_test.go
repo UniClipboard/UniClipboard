@@ -113,7 +113,7 @@ func openPortalBlurQuickPanel(t *testing.T, plat quickpanel.Platform, telemetry 
 	}, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: false})
 	t.Cleanup(tt.Close)
 	waitFixtureView(t, tt, func() bool {
-		return p.live.d.live.appliedSerial >= 2 && len(p.rows) > 0
+		return fixtureQuickReady(p) && len(p.rows) > 0
 	})
 	return p, tt, clip
 }

@@ -30,15 +30,33 @@ const (
 	exportMaxAge         = 24 * time.Hour
 )
 
-// ListKeyboardHistory returns bounded candidates for the iOS keyboard. Separate
-// queries keep ordinary files from displacing the existing text and image window.
+// ListKeyboardHistory keeps independent windows for regular items and image
+// files. Ordinary files must not displace text or images in the keyboard.
 func (m *Engine) ListKeyboardHistory(limit int, pinned bool) (string, error) {
-	ctx := context.Background()
 	var tags []string
 	if pinned {
 		tags = []string{"pinned"}
 	}
-	page, err := m.e.ListHistory(ctx, engineapi.ListHistoryRequest{
+	if limit == 0 {
+		limit = 50
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	defer cancel()
+	files, err := m.e.SearchHistory(ctx, engineapi.HistorySearchRequest{
+		Limit: limit,
+		Query: engineapi.HistorySearchQuery{
+			Types:      []engineapi.HistorySearchType{"files"},
+			Extensions: []string{"png", "jpg", "jpeg"},
+			Tags:       tags,
+		},
+	})
+	if err == nil && len(files.Hits) > 0 {
+		if page, ok := m.keyboardCandidates(ctx, tags, limit, files); ok {
+			return marshalJSON(page)
+		}
+	}
+	// Keep text and images available if search is busy or the revision changed.
+	page, err := m.e.ListHistory(context.Background(), engineapi.ListHistoryRequest{
 		Limit: limit,
 		Filter: engineapi.HistoryFilter{
 			Kinds: []engineapi.HistoryKind{engineapi.HistoryText, engineapi.HistoryImage},
@@ -48,36 +66,58 @@ func (m *Engine) ListKeyboardHistory(limit int, pinned bool) (string, error) {
 	if err != nil {
 		return "", wrapErr(err)
 	}
-	searchCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
-	defer cancel()
-	files, err := m.e.SearchHistory(searchCtx, engineapi.HistorySearchRequest{
-		Limit: limit,
-		Query: engineapi.HistorySearchQuery{
-			Types:      []engineapi.HistorySearchType{"files"},
-			Extensions: []string{"png", "jpg", "jpeg"},
-			Tags:       tags,
-		},
-	})
-	// Keep text and image history usable if the index is unavailable or busy.
-	if err == nil {
-		regular := page.Items
-		page.Items = make([]engineapi.HistoryItem, 0, len(regular)+len(files.Hits))
-		for _, hit := range files.Hits {
-			item := hit.Item
-			if len(item.Parts) != 1 || item.Parts[0].Kind != engineapi.PartFile || !item.Parts[0].Available ||
-				item.Parts[0].Size > filePreviewMaxBytes {
-				continue
-			}
-			for len(regular) > 0 && regular[0].LastSeenAtMs >= item.LastSeenAtMs {
-				page.Items = append(page.Items, regular[0])
-				regular = regular[1:]
-			}
-			page.Items = append(page.Items, item)
-		}
-		page.Items = append(page.Items, regular...)
-	}
 	page.NextCursor = ""
 	return marshalJSON(page)
+}
+
+// Read mixed items in Engine order. Wall times can tie or go backwards.
+// Once the regular window fills, the remaining files are already in order.
+func (m *Engine) keyboardCandidates(ctx context.Context, tags []string, limit int, files engineapi.HistorySearchPage) (engineapi.HistoryPage, bool) {
+	var images []engineapi.HistoryItem
+	for _, hit := range files.Hits {
+		item := hit.Item
+		if len(item.Parts) == 1 && item.Parts[0].Kind == engineapi.PartFile && item.Parts[0].Available &&
+			item.Parts[0].Size <= filePreviewMaxBytes {
+			images = append(images, item)
+		}
+	}
+	if len(images) == 0 {
+		return engineapi.HistoryPage{}, false
+	}
+	req := engineapi.ListHistoryRequest{
+		Limit: min(200, limit+len(files.Hits)),
+		Filter: engineapi.HistoryFilter{
+			Kinds: []engineapi.HistoryKind{engineapi.HistoryText, engineapi.HistoryImage, engineapi.HistoryFiles},
+			Tags:  tags,
+		},
+	}
+	result := engineapi.HistoryPage{HistoryRevision: files.HistoryRevision}
+	for ctx.Err() == nil {
+		page, err := m.e.ListHistory(ctx, req)
+		if err != nil || page.HistoryRevision != files.HistoryRevision {
+			break
+		}
+		for _, item := range page.Items {
+			if item.Kind == engineapi.HistoryFiles {
+				if len(images) == 0 || item.ID != images[0].ID {
+					continue
+				}
+				images = images[1:]
+			} else {
+				limit--
+			}
+			result.Items = append(result.Items, item)
+			if limit == 0 {
+				result.Items = append(result.Items, images...)
+				return result, true
+			}
+		}
+		if page.NextCursor == "" {
+			return result, true
+		}
+		req.Cursor = page.NextCursor
+	}
+	return engineapi.HistoryPage{}, false
 }
 
 func (m *Engine) GetFileCacheState() (string, error) {

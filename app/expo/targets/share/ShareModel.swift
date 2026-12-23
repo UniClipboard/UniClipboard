@@ -56,8 +56,11 @@ final class ShareModel: ObservableObject {
 
   private nonisolated static func stage(_ providers: [NSItemProvider]) async throws -> ShareDraft {
     let draft = try ShareDraft()
-    let version = await MainActor.run { UIPasteboard.general.changeCount }
-    try recordMobileShareVersion(version)
+    // Serialize both marker writes with dismissal, without waiting for providers.
+    try await MainActor.run {
+      try Task.checkCancellation()
+      try recordMobileShareVersion(UIPasteboard.general.changeCount)
+    }
     try await draft.stage(providers)
     return draft
   }

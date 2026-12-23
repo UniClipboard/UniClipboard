@@ -5506,7 +5506,7 @@
     "ja": "ネットワーク越え・CLI 接続には完全チケットを使用 →",
     "pt-BR": "Pareamento remoto ou CLI? Usar tíquete completo →",
     "ru": "Удалённое или CLI-сопряжение? Полный билет →",
-    "de": "Kopplung über verschiedene Netzwerke oder per CLI? Vollständiges Ticket verwenden →"
+    "de": "Anderes Netzwerk oder CLI? Vollständiges Ticket →"
   },
   "← 返回 6 位配对码": {
     "en": "← Back to 6-digit code",
@@ -12129,20 +12129,6 @@
     "pt-BR": "Escaneie o código QR ou digite o código ou bilhete abaixo em \"%s\" e confirme a impressão digital para adicionar o caminho.",
     "ru": "Отсканируйте QR-код или введите код либо билет ниже на «%s» и сверьте отпечаток, чтобы добавить путь.",
     "de": "Scanne den QR-Code auf „%s“ oder gib dort den Kopplungscode oder das Ticket unten ein. Vergleiche die Fingerabdrücke, um diesen Synchronisierungspfad hinzuzufügen."
-  },
-  "使用手机端扫码，或手动输入配对码": {
-    "en": "Scan on your phone or enter the code manually",
-    "ja": "スマートフォンでスキャンするか手動で入力",
-    "pt-BR": "Escaneie no celular ou digite o código",
-    "ru": "Отсканируйте телефоном или введите вручную",
-    "de": "Mit dem Smartphone scannen oder Code manuell eingeben"
-  },
-  "使用手机端扫码配对，或复制下方完整票据": {
-    "en": "Scan on your phone to pair, or copy the full ticket below",
-    "ja": "スマートフォンでスキャンするか、下の完全チケットをコピー",
-    "pt-BR": "Escaneie no celular para parear ou copie o bilhete completo abaixo",
-    "ru": "Отсканируйте телефоном для сопряжения или скопируйте полный билет ниже",
-    "de": "Mit dem Smartphone scannen, um zu koppeln, oder das vollständige Ticket unten kopieren"
   },
   "切换仅看已收藏": {
     "en": "Toggle favorites filter",

@@ -9,12 +9,11 @@ import (
 )
 
 const (
-	pairingQRMinPixels   = 512
-	maxPairingQRBytes    = 2953 // QR version 40 byte capacity at Low recovery level.
-	pairingCodeQRSize    = 126
-	pairingCodeQRPadding = 3
-	pairingTicketQRSize  = 152
-	pairingTicketQRPad   = 3
+	pairingQRMinPixels  = 512
+	maxPairingQRBytes   = 2953 // QR version 40 byte capacity at Low recovery level.
+	pairingCodeQRSize   = 160
+	pairingQRPadding    = 4
+	pairingTicketQRSize = 184
 )
 
 // pairingQRCache caches the current invitation QR bitmap for the exact secret

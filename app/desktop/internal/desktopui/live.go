@@ -1600,6 +1600,7 @@ func (d *viewState) newLiveCode() {
 	if d.live.busy || d.live.pairingBackend == "" {
 		return
 	}
+	d.deviceNote = ""
 	d.live.codeAttempted = true
 	client := d.live.client
 	backend := d.live.pairingBackend

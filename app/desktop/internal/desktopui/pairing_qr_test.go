@@ -339,6 +339,30 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 	}
 	dlgPlaceholder, _ := tt.AccessByRole(ui.RoleDialog, "")
 
+	// The fast path must not flash a skeleton. A slow request must keep the
+	// controls in place and expose neither a QR image nor a zero countdown.
+	d.live.startBusy("")
+	d.live.busySince = time.Now().Add(time.Second)
+	d.publishView()
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleStatus, "正在生成…"); ok || tt.HasText("暂无二维码") {
+		t.Fatal("pending request flashed a loading or empty state")
+	}
+	d.live.busySince = time.Now().Add(-time.Second)
+	d.publishView()
+	tt.Advance(350 * time.Millisecond)
+	if _, ok := tt.AccessByRole(ui.RoleStatus, "正在生成…"); !ok || tt.HasText("0 秒内有效，仅可使用一次。") {
+		t.Fatal("slow request must show a skeleton without a countdown")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleImage, "配对二维码"); ok {
+		t.Fatal("skeleton must not expose a scannable QR code")
+	}
+	refresh, ok := tt.AccessByRole(ui.RoleButton, "刷新")
+	if !ok || !refresh.Disabled {
+		t.Fatal("refresh should stay visible and disabled during slow generation")
+	}
+	d.live.stopBusy()
+
 	// 2. Request a live pairing code; QR appears without changing the dialog height.
 	d.newLiveCode()
 	drain("newLiveCode 1")
@@ -351,6 +375,9 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 	}
 	if d.pairingQR.payload != "601-301" {
 		t.Fatalf("pairingQR payload = %q, want 601-301", d.pairingQR.payload)
+	}
+	if ready, ok := tt.AccessByRole(ui.RoleButton, "刷新"); !ok || ready.Bounds != refresh.Bounds || ready.Disabled {
+		t.Fatal("refresh moved or stayed disabled after generation")
 	}
 	dlgReady, _ := tt.AccessByRole(ui.RoleDialog, "")
 	if dlgReady.Bounds.H != dlgPlaceholder.Bounds.H {

@@ -33,6 +33,12 @@ The Desktop tray owns system-wide registration, retry and effective status.
 No target identity or OS input command enters service DTOs. See the
 [Desktop quick-panel contract](desktop-quick-panel-contract.md).
 
+`desktop.quick_panel_double_click` is an optional Desktop preference in TOML
+and the `/v1/config` response. It accepts `"copy"`, `"paste"` and
+`"paste_reopen"`. An omitted or empty value selects `"copy"`. An unknown value
+rejects the save and preserves the current revision. The service stores the
+choice without a restart. Only Desktop handles the pointer action.
+
 `desktop.quick_panel_cache` accepts `"low"` or `"hot"` and defaults to
 `"low"`. It controls whether the hidden Quick Panel process retires after its
 idle window or keeps its process-level runtime warm. The setting does not

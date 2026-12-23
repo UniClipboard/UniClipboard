@@ -28,6 +28,8 @@ import (
 // - the satellite root paints an opaque rectangle behind the rounded preview;
 // - menu replaces history, loses input focus, includes disabled rows or sends Escape to the history;
 // - paste modifiers, numbered rows and copy-with-selected-text run the wrong action;
+// - double-click ignores the current preference, pastes twice or bypasses target checks;
+// - selecting, Shift-clicking or toggling a multi-selection runs a double-click action;
 // - image navigation uses list geometry or numbering ignores the visible grid page;
 // - preview limits mark readable text lost, lost payloads paste, or deletion removes the wrong row;
 // - lock, empty and disconnected views expose unavailable actions;
@@ -333,7 +335,8 @@ func scenarioQuickPanel(t *testing.T) {
 		})
 		record("action-menu")
 	})
-	t.Run("double-click-copy", func(t *testing.T) {
+	checkDoubleClick := func(t *testing.T, action string, paste, reopen bool) {
+		t.Helper()
 		for _, label := range []string{"历史：", "图片："} {
 			p, tt, clipboard := create(t)
 			if label == "图片：" {
@@ -343,6 +346,7 @@ func scenarioQuickPanel(t *testing.T) {
 				waitFixtureView(t, tt, func() bool { return p.search().kindLabel() == "图片" && len(p.rows) >= 2 })
 			}
 			entry := p.rows[1]
+			p.live.d.live.config.Config.Desktop.QuickPanelDoubleClick = action
 			row, ok := tt.AccessByRole(ui.RoleButton, label+entry.title)
 			if !ok {
 				t.Fatalf("%s missing second result", label)
@@ -376,11 +380,59 @@ func scenarioQuickPanel(t *testing.T) {
 			}
 			tt.ReleaseButton(point, 0)
 			waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
-			if id, plain := fixtureClipboardResult(clipboard); id != entry.id || plain || len(clipboard.applied) != 1 || p.visible || p.live.system.Sent {
-				t.Fatalf("%s double click should copy once and dismiss without pasting (same=%t plain=%t writes=%d visible=%t sent=%t selected=%d)", label, id == entry.id, plain, len(clipboard.applied), p.visible, p.live.system.Sent, p.selected)
+			if id, plain := fixtureClipboardResult(clipboard); id != entry.id || plain || len(clipboard.applied) != 1 || p.visible != reopen || p.live.system.Sent != paste {
+				t.Fatalf("%s double click action %q failed (same=%t plain=%t writes=%d visible=%t sent=%t selected=%d)", label, action, id == entry.id, plain, len(clipboard.applied), p.visible, p.live.system.Sent, p.selected)
 			}
 		}
+	}
+	t.Run("double-click-copy", func(t *testing.T) {
+		checkDoubleClick(t, "", false, false)
+		checkDoubleClick(t, "copy", false, false)
 		record("double-click-copy")
+	})
+	t.Run("double-click-paste", func(t *testing.T) {
+		checkDoubleClick(t, "paste", true, false)
+		checkDoubleClick(t, "paste_reopen", true, true)
+		record("double-click-paste")
+	})
+	t.Run("double-click-guards", func(t *testing.T) {
+		for _, mode := range []string{"no-target", "shift", "multi"} {
+			p, tt, clipboard := create(t)
+			p.live.d.live.config.Config.Desktop.QuickPanelDoubleClick = "paste_reopen"
+			entry := p.rows[0]
+			row, ok := tt.AccessByRole(ui.RoleButton, "历史："+entry.title)
+			if !ok {
+				t.Fatal("missing first history result")
+			}
+			point := row.Bounds.Center()
+			switch mode {
+			case "no-target":
+				p.live.system.CanPaste = false
+				tt.ClickCount(point, 1)
+				tt.ClickCount(point, 2)
+			case "shift":
+				tt.Press(point, ui.Shift)
+				tt.Release(point)
+				waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
+				if id, plain := fixtureClipboardResult(clipboard); id != entry.id || !plain || len(clipboard.applied) != 1 || !p.live.system.Sent || p.visible {
+					t.Fatal("Shift-click did not paste plain text once and close")
+				}
+				continue
+			case "multi":
+				tt.Key(ui.Shift, ui.KeySpace)
+				if !slices.Equal(p.multiIDs, []string{entry.id}) {
+					t.Fatal("failed to select the first result")
+				}
+				tt.ClickCount(point, 2)
+				if !p.inMultiSelect() || len(p.multiIDs) != 0 {
+					t.Fatal("double-click did not toggle the multi-selection")
+				}
+			}
+			if !p.visible || p.live.system.Busy || p.live.system.Sent || len(clipboard.applied) != 0 {
+				t.Fatalf("%s unexpectedly applied a result or closed the panel", mode)
+			}
+		}
+		record("double-click-guards")
 	})
 	t.Run("restore-modifiers-and-numbering", func(t *testing.T) {
 		for _, item := range []struct {

@@ -47,7 +47,17 @@ Use the **regular Quick Panel** if you need to compose text with a system input 
 
 ## Panel Controls
 
-In single-select mode, click a history row or image tile to select it, or double-click to copy without pasting. The panel closes after a successful copy and stays open if copying fails. `Shift`+click text or rich text to paste as plain text.
+To paste with the mouse, go to **Settings → Quick Panel → Panel behavior → Double-click action** and select **Paste and close**. Place the cursor where you want to paste, open the panel with its shortcut, and double-click a history row or image tile.
+
+| Double-click action | What happens in single-select mode |
+|---|---|
+| **Copy and close** (default) | Copies the item to the clipboard without pasting. The panel closes if the copy succeeds and stays open if it fails. |
+| **Paste and close** | Closes the panel, returns to the previous app, and pastes once, just like pressing `Enter` on a selected item. |
+| **Paste and reopen** | Pastes and reopens the panel so you can choose the next item, just like pressing `Cmd+Enter` or `Ctrl+Enter`. |
+
+Both paste options use the same safety checks as keyboard shortcuts. If you switch to another app before the panel reopens, it stays closed.
+
+This setting leaves multi-select controls unchanged. A single click still selects an item. `Shift`+click text or rich text to paste as plain text.
 
 | Key | Action |
 |---|---|
@@ -153,6 +163,7 @@ Corresponding options in `config.toml`:
 [desktop]
 quick_panel_shortcut = "Ctrl+Alt+V"   # Default "Cmd+Ctrl+V" on macOS
 quick_panel_double_tap = ""           # off, alt, control, or meta
+quick_panel_double_click = "copy"     # copy, paste, or paste_reopen
 quick_panel_cache = "low"             # "low" low occupancy; "hot" hot cache
 
 [desktop.stack]
@@ -166,11 +177,11 @@ intercept_paste = true                # Temporarily use ⌘V / Ctrl+V while queu
 
 `quick_panel_double_tap` opens the panel by double-tapping a modifier key (off by default; requires Accessibility permission on macOS and is not supported on Wayland). See [Configuration](../reference/configuration#desktop) for full details.
 
-![Quick Panel settings showing global shortcut, background cache, and preview controls](/images/docs/core-features/quick-panel-settings.png)
+![Double-click action under Panel behavior in Quick Panel settings](/images/docs/core-features/quick-panel-settings.png)
 
 ## Popup position
 
-On macOS and Windows, open **Settings → Quick Panel → Position → Popup position** and choose **Screen center** (default), **Follow mouse pointer**, or **Follow text cursor**.
+On macOS and Windows, open **Settings → Quick Panel → Panel behavior → Popup position** and choose **Screen center** (default), **Follow mouse pointer**, or **Follow text cursor**.
 
 **Follow text cursor** opens the panel below the insertion point, or above it when space below is limited. If the insertion point is unavailable, it tries a compact input field and then the mouse pointer. On macOS, locating the insertion point or input field requires Accessibility permission.
 

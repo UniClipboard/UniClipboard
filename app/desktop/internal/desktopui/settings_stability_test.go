@@ -431,4 +431,51 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 		t.Fatalf("quick_panel_flip_above not written back in-place (flipSw=%+v): got %v", flipSw.Bounds, live.config.Config.Desktop.QuickPanelFlipAboveOrDefault())
 	}
 	waitFor("quick_panel_flip_above config save completed", func() bool { return !live.busy && !live.loading })
+
+	// An unrelated refresh must not close the menu, overwrite newer settings,
+	// move adjacent controls or allow a second save while the first is pending.
+	tt.Frame()
+	action, ok := tt.AccessByRole(ui.RolePopUpButton, "双击行为")
+	if !ok || action.Value != "复制并关闭" {
+		t.Fatal("missing default double-click action")
+	}
+	before, ok := tt.AccessByRole(ui.RolePopUpButton, "弹出位置")
+	if !ok {
+		t.Fatal("missing position selector")
+	}
+	imageBefore := cloneRGBA(tt.Image())
+	tt.ClickAt(action.Bounds.Center())
+	live.config.Config.Sync.Automatic = false
+	d.applyLive()
+	tt.Frame()
+	gate := make(chan struct{})
+	mu.Lock()
+	saveGate = gate
+	mu.Unlock()
+	func() {
+		defer close(gate)
+		if err := tt.Click("粘贴后重新打开面板"); err != nil {
+			t.Fatal(err)
+		}
+		live.busySince = time.Now().Add(5 * time.Second)
+		tt.Advance(300 * time.Millisecond)
+		after, ok := tt.AccessByRole(ui.RolePopUpButton, "弹出位置")
+		if !ok || after.Disabled || before.Bounds != after.Bounds || !regionPixelsEqual(imageBefore, tt.Image(), before.Bounds) {
+			t.Fatal("position selector changed during a fast double-click setting save")
+		}
+		if current, ok := tt.AccessByRole(ui.RolePopUpButton, "双击行为"); !ok || current.Value != "粘贴后重新打开面板" || current.Bounds != action.Bounds {
+			t.Fatal("double-click action did not update in place")
+		}
+		clickSwitch("向上弹出时反转布局")
+	}()
+	waitFor("double-click action persisted", func() bool { return !live.busy && !live.loading })
+	mu.Lock()
+	saved := curCfg
+	mu.Unlock()
+	if saved.Desktop.QuickPanelDoubleClick != "paste_reopen" || saved.Sync.Automatic || saved.Desktop.QuickPanelFlipAboveOrDefault() || saveCalls.Load() != 7 {
+		t.Fatal("double-click save lost the refresh or admitted a concurrent edit")
+	}
+	if current, ok := tt.AccessByRole(ui.RolePopUpButton, "双击行为"); !ok || current.Value != "粘贴后重新打开面板" {
+		t.Fatal("saved action reverted")
+	}
 }

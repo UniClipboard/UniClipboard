@@ -659,9 +659,9 @@ On macOS, shortcut labels, the Quick Panel double-tap selector and action
 Cue badges show `Option` for the Alt key. Stored bindings and shortcut
 registration keep their original values.
 
-Settings > Quick Panel keeps the position menu open through background refreshes
-when the position controls are unchanged. Applying a position change uses the
-latest configuration snapshot to preserve unrelated settings.
+Settings > Quick Panel keeps the double-click and position menus open through
+unrelated background refreshes. Both controls save against the latest configuration
+snapshot. Only macOS and Windows show the position controls.
 
 Settings > Cloud and Settings > Sync > Hybrid Relay separate managed Cloud sign-in
 from self-hosted relay keys: when `sync.relay.url` is empty (official hosted relay),
@@ -1060,7 +1060,7 @@ from the selected source profile. Existing v2 overrides take priority. An
 imported v1 binding takes priority over an overlapping newly added default.
 Migration reports unsupported bindings. See the [quick-panel contract](../contracts/desktop-quick-panel-contract.md).
 
-In single-select mode, a primary click selects a history row or image tile. A double-click copies that result and hides the panel after the clipboard write succeeds. A failed write leaves the panel open. Shift-click still pastes plain text.
+In single-select mode, a primary click selects a history row or image tile. The shared row handler reads the current double-click preference on release. By default it copies and closes after a successful write. The other choices reuse the Enter or Command/Ctrl+Enter paste path. Shift-click still pastes plain text. Multi-select takes precedence over these actions.
 
 Enter applies history through the service-coordinated clipboard path, returns keyboard focus to the captured target, and sends one paste chord after both panel windows are hidden. Command+1–9 on macOS and Ctrl+1–9 on Windows select the visible row and use the same paste path. Shift+Enter applies the plain-text representation from a new history item prepared by the service. Command/Ctrl+Enter waits 150 ms after input dispatch and reopens the panel only if the target still owns focus. Copy does not inject keyboard input. The panel opts in to the native adapter in `unicd` on demand. It calls `/v1/desktop/clipboard/apply` and `/v1/desktop/clipboard/match`. Linux sessions that cannot enable a daemon adapter can use the local clipboard under the bounded explicit `/v1/desktop/panel-apply/*` protocol. Local writes that hold managed files use event-driven ownership monitoring and release their leases when the clipboard changes or the local process exits.
 

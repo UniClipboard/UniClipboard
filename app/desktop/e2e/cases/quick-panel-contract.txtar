@@ -1,9 +1,10 @@
 # Case: Quick-panel system ordering
 # Mode: process
-# Purpose: Target session, clipboard application, cancellation and paste-request ordering with OS fixtures.
+# Purpose: Double-click preferences, target sessions, clipboard application, cancellation and paste-request ordering with OS fixtures.
 # Steps:
 #   Delay the initial clipboard baseline and verify adapter command readiness.
 #   Verify cancellation during a blocked write, then confirm the adapter accepts commands before testing delayed focus.
+#   Verify file clipboard ownership and check the default, saved and rejected double-click actions through the service.
 #   Execute the remaining production-process assertions and validate the receipt.
 # Expected:
 #   The suite runs, passes its assertions and emits a successful receipt.

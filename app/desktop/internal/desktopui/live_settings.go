@@ -575,7 +575,7 @@ func (d *viewState) groupedSettings(k desktopkit.Kit, page string) {
 			return
 		}
 		render(func(cfg *config.Config, save func()) { d.quickPanelShortcutSettings(k, cfg, save) })
-		d.quickPanelPositionSettings(k)
+		d.quickPanelBehaviorSettings(k)
 		render(func(cfg *config.Config, save func()) {
 			d.floatingStackSettings(k, cfg, save)
 			d.actionCueSettings(k, cfg, save)
@@ -648,27 +648,52 @@ func (d *viewState) quickPanelShortcutSettings(k desktopkit.Kit, cfg *config.Con
 	})
 }
 
-func (d *viewState) quickPanelPositionSettings(k desktopkit.Kit) {
-	if !showQuickPanelPositionSetting {
-		return
-	}
+func (d *viewState) quickPanelBehaviorSettings(k desktopkit.Kit) {
 	l := d.live
-	type positionView struct {
-		position                          string
+	type behaviorView struct {
+		doubleClick, position, language   string
 		flipAbove, writePending, disabled bool
 	}
 	// Keep the menu mounted when background updates do not change these controls.
-	ui.DynamicOn(func() positionView {
+	ui.DynamicOn(func() behaviorView {
 		d.viewRevision().Get()
 		desktop := l.config.Config.Desktop
-		return positionView{
+		return behaviorView{
+			doubleClick:  desktop.QuickPanelDoubleClickOrDefault(),
+			language:     d.currentLanguage(),
 			position:     desktop.QuickPanelPositionOrDefault(),
 			flipAbove:    desktop.QuickPanelFlipAboveOrDefault(),
 			writePending: l.busy,
 			disabled:     l.showBusy(),
 		}
-	}, func(state positionView) {
-		liveSettingsGroup(k, "quick-panel-position", d.tr("显示位置"), func() {
+	}, func(state behaviorView) {
+		liveSettingsGroup(k, "quick-panel-behavior", d.tr("面板行为"), func() {
+			label := d.tr("双击行为")
+			k.SettingsRow(desktopkit.SettingsRowProps{
+				Label: label, Description: d.tr("在单选模式下双击历史条目或图片时执行。"),
+			}, nil, func() {
+				k.Select(desktopkit.SelectProps{
+					Label: label,
+					Value: settingsValue(state.doubleClick, func(next string) {
+						if l.busy {
+							return
+						}
+						cfg := l.config.Config
+						cfg.Desktop.QuickPanelDoubleClick = next
+						d.saveLiveConfig(cfg)
+						d.publishView()
+					}),
+					Disabled: state.disabled,
+					Items: []desktopkit.SelectItem{
+						{Value: config.QuickPanelDoubleClickCopy, Label: d.tr("复制并关闭")},
+						{Value: config.QuickPanelDoubleClickPaste, Label: d.tr("粘贴并关闭")},
+						{Value: config.QuickPanelDoubleClickPasteReopen, Label: d.tr("粘贴后重新打开面板")},
+					},
+				}).Style(s.Width(220))
+			}).Key("quick-panel-double-click")
+			if !showQuickPanelPositionSetting {
+				return
+			}
 			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label:       d.tr("弹出位置"),
 				Description: d.tr("选择快捷面板打开时的位置。选“跟随输入框”时，无法获取光标则锚定输入框下方或跟随鼠标。"),

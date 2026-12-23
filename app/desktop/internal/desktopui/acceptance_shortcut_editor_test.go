@@ -192,7 +192,7 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 			if !slices.Equal(d.live.config.Config.Desktop.Shortcuts[desktopkeys.TogglePanel], []string{preset, "ctrl+alt+j"}) {
 				t.Fatal("ordinary recording failed")
 			}
-			chip("Shift+left")
+			chip("Shift+←")
 			if _, found := view.AccessByRole(ui.RoleToggleButton, mode); d.shortcutEditor.id != desktopkeys.StackPrev || found {
 				t.Fatal("a local action offered a hold")
 			}

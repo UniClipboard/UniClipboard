@@ -1,0 +1,158 @@
+{
+  "generatedAt": "2026-12-23T12:55:31Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "快捷面板新增可配置的双击动作（复制并关闭、粘贴并关闭或粘贴后重新打开），并在设置页提供对应选择控件。",
+  "changedFiles": [
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/cases/quick-panel-contract.txtar",
+    "app/desktop/e2e/cases/quick-panel.txtar",
+    "app/desktop/e2e/cases/settings-visual-evidence.txtar",
+    "app/desktop/internal/desktopui/acceptance_quick_panel_test.go",
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go",
+    "app/desktop/internal/desktopui/settings_stability_test.go",
+    "app/desktop/internal/i18n/locales.json",
+    "app/desktop/internal/quickpanel/acceptance_process_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "quick-panel",
+      "reason": "双击历史条目或图片的行为受偏好设置控制；录屏可检查双击动作以及面板关闭或重新打开的结果。"
+    },
+    {
+      "surface": "settings",
+      "reason": "快捷面板设置中新增“双击行为”选项，需检查选项呈现和当前值。"
+    }
+  ],
+  "reviewHints": [
+    "确认设置页“双击行为”控件的标签、描述、选中值和可读性，并检查不同选项切换后的显示。",
+    "确认快捷面板双击只执行配置的动作；特别留意粘贴动作后的面板状态，以及单击、Shift-click 和多选操作不被误判为双击动作。"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-quick-panel-actions",
+      "title": "快捷面板双击行为设置",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.102373654,
+      "mp4": "settings-quick-panel-actions.mp4",
+      "gif": "settings-quick-panel-actions.gif",
+      "screenshots": [
+        {
+          "file": "settings-quick-panel-actions-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前设置页面和侧栏状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-quick-panel-actions-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看快捷面板设置页及双击行为选项。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前位于设置页，并定位快捷面板设置入口。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前设置页面和侧栏状态。",
+          "target": "settings-quick-panel-actions-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开快捷面板相关设置。",
+          "target": "快捷面板",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看快捷面板设置页及双击行为选项。",
+          "target": "settings-quick-panel-actions-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-double-click",
+      "title": "快捷面板双击动作",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.558876709,
+      "mp4": "quick-panel-double-click.mp4",
+      "gif": "quick-panel-double-click.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-double-click-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录快捷面板当前状态，确认可见的历史内容。",
+          "width": 1640,
+          "height": 822
+        },
+        {
+          "file": "quick-panel-double-click-02-step-7.png",
+          "name": "step-7",
+          "caption": "截取粘贴操作后的界面。",
+          "width": 1640,
+          "height": 822
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察快捷面板中的历史条目与当前操作控件。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录快捷面板当前状态，确认可见的历史内容。",
+          "target": "quick-panel-double-click-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "定位一条历史记录，准备检查其交互效果。",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开历史记录操作菜单，查看可用动作。",
+          "target": "操作",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "执行粘贴到原应用，检查面板是否关闭。",
+          "target": "仅看已收藏",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察粘贴后的面板状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取粘贴操作后的界面。",
+          "target": "quick-panel-double-click-02-step-7.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

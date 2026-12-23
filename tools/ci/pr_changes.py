@@ -591,6 +591,8 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
         hits.setdefault("desktop_e2e", "runtime dependency")
     if "headless" in runtime:
         hits.setdefault("headless", "runtime dependency")
+    if "bench_memory" in runtime:
+        hits.setdefault("unicd_memory", "service benchmark dependency")
     if "desktop_ui_race" in runtime:
         hits.setdefault("test", "Desktop UI dependency")
         hits.setdefault("desktop_ui", "Desktop UI dependency")

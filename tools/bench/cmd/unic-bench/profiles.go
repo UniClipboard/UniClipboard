@@ -43,7 +43,7 @@ func (p *profileFlags) resolve(fs *flag.FlagSet) (string, int, error) {
 func configure(w *workload, profile string, rounds int) {
 	w.Repetitions = rounds
 	w.Warmups = 1
-	if w.Limit != 0 {
+	if w.Fixed() {
 		w.Warmups = 0
 		w.Repetitions = 1
 	}
@@ -68,6 +68,8 @@ func configure(w *workload, profile string, rounds int) {
 
 func window(w *workload, profile string, t *scenarios.Timings) string {
 	switch w.ID {
+	case "service.clipboard-latency":
+		return "one pass, 5 host phases with 6 transfers each, one first write per fresh pair of private macOS pasteboards"
 	case "desktop.helper-memory":
 		return fmt.Sprintf("%ds warm-up, %d one-second Helper samples", scenarios.HelperWarmup, scenarios.HelperSamples)
 	case "desktop.idle-memory":

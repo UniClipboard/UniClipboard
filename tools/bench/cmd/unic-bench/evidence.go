@@ -54,7 +54,7 @@ func (r *receipt) summarize(dir, side string) (*report.Report, error) {
 		}
 		rep.Scenarios = append(rep.Scenarios, report.ScenarioResult{ID: w.ID, Track: w.Track, Dataset: w.Dataset, Status: "PASS", Rounds: w.Repetitions, Metrics: metrics})
 	}
-	if _, err := report.MemoryFindings(rep); err != nil {
+	if _, err := report.GateFindings(rep); err != nil {
 		return nil, err
 	}
 	path := filepath.Join(dir, side+".json")
@@ -69,12 +69,19 @@ func (r *receipt) publish(dir string) error {
 	}
 	opts := report.HTMLOptions{Reports: []*report.Report{candidate}}
 	md := report.RenderMarkdown(candidate)
-	if r.Base == "" && slices.ContainsFunc(r.Work, func(w workload) bool { return w.Limit != 0 }) {
-		r.Findings, err = report.MemoryFindings(candidate)
+	if r.Base == "" && slices.ContainsFunc(r.Work, workload.Fixed) {
+		r.Findings, err = report.GateFindings(candidate)
 		if err != nil {
 			return err
 		}
 		r.Verdict = "within_limits"
+		for _, w := range r.Work {
+			if w.ID == report.ClipboardLatency {
+				for _, name := range report.ClipboardObservations() {
+					r.Unassessed = append(r.Unassessed, w.ID+"/"+name)
+				}
+			}
+		}
 		if len(r.Findings) > 0 {
 			r.Verdict = "regression"
 		}

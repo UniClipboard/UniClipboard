@@ -82,5 +82,9 @@
   "job:headless": {
     "inputs": ["plugins/examples/texttools/"],
     "builds": ["app/service/cmd/unic", "app/service/cmd/unicd"]
+  },
+  "job:bench_memory": {
+    "inputs": ["engine/clipboard_latency_darwin_test.go"],
+    "builds": ["tools/bench/cmd/unic-bench"]
   }
 }

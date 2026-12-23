@@ -109,8 +109,8 @@ func discover(ctx context.Context, cmd string, args []string, stdout, stderr io.
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(work, func(w workload) bool { return w.Limit != 0 }) && (profile != "standard" || flags.explicit) {
-		return &exitError{exitUsage, errors.New("native memory checks require one full fixed pass without profile overrides")}
+	if slices.ContainsFunc(work, workload.Fixed) && (profile != "standard" || flags.explicit) {
+		return &exitError{exitUsage, errors.New("native gates require one full fixed pass without profile overrides")}
 	}
 	if cmd == "doctor" || cmd == "run" || cmd == "compare" {
 		if err := requireWork(work, *asJSON, stdout); err != nil {

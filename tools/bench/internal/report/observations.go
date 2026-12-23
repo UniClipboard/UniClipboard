@@ -74,10 +74,10 @@ type MetricDiff struct {
 }
 
 func compatible(a, b *Report) bool {
-	if _, err := MemoryFindings(a); err != nil {
+	if _, err := GateFindings(a); err != nil {
 		return false
 	}
-	if _, err := MemoryFindings(b); err != nil {
+	if _, err := GateFindings(b); err != nil {
 		return false
 	}
 	if a.Harness == "" || a.Harness != b.Harness || a.InputHash == "" || b.InputHash == "" || a.Preset != b.Preset || len(a.Scenarios) == 0 || len(a.Scenarios) != len(b.Scenarios) || a.Environment.HostArch != b.Environment.HostArch || a.Environment.GoVersion != b.Environment.GoVersion {
@@ -156,6 +156,9 @@ func usesLatencyTail(row MetricDiff, x, y Distribution, b ScenarioBudget) bool {
 }
 
 func assess(row MetricDiff, x, y Distribution, t Thresholds, b ScenarioBudget) (string, bool) {
+	if row.Scenario == ClipboardLatency {
+		return clipboardRule(row.Name, y.Median)
+	}
 	if rule, failed := memoryRule(row.Scenario, row.Name, y.Max); rule != "" {
 		return rule, failed
 	}
@@ -230,6 +233,9 @@ func observationMarkdown(r *Report) string {
 		}
 	}
 	if msg := r.MemorySummary(); msg != "" {
+		fmt.Fprintf(&b, "\n%s\n", msg)
+	}
+	if msg := r.ClipboardSummary(); msg != "" {
 		fmt.Fprintf(&b, "\n%s\n", msg)
 	}
 	return b.String()

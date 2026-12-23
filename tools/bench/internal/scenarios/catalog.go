@@ -9,6 +9,8 @@ import (
 
 // Workload describes a selectable scenario and its effective plan.
 type Workload struct {
+	MedianLimits map[string]float64 `json:"median_limits_ms,omitempty"`
+
 	Limit       uint64   `json:"limit_bytes,omitempty"`
 	Arch        string   `json:"arch,omitempty"`
 	Warmups     int      `json:"warmup_rounds"`
@@ -28,6 +30,10 @@ type Workload struct {
 	Comparisons []string `json:"comparisons"`
 	Estimate    *int     `json:"estimated_seconds"`
 	Repetitions int      `json:"repetitions"`
+}
+
+func (w Workload) Fixed() bool {
+	return w.Limit != 0 || len(w.MedianLimits) != 0
 }
 
 func Catalog() []Workload {
@@ -60,6 +66,11 @@ func Catalog() []Workload {
 			w.Effects = append(w.Effects, "local sockets")
 		}
 		switch id {
+		case report.ClipboardLatency:
+			w.Platforms = []string{"darwin"}
+			w.Tags = []string{"unic_e2e"}
+			w.Effects = append(w.Effects, "two private named pasteboards", "local HTTP Relay")
+			w.MedianLimits = report.ClipboardMedianLimits()
 		case "service.idle", "service.image", "service.image-paired":
 			w.Platforms = []string{"darwin", "windows"}
 		case "service.audit":
@@ -85,6 +96,7 @@ func Catalog() []Workload {
 	add("engine.contention", "Profile concurrent commits", "", "pprof", "3 batches of 20", "cumulative mutex delay", true)
 	add("engine.lifecycle", "Reopen after failed starts", "", "test", "6 failures", "heap, goroutines", true)
 	add("service.memory-gate", "Check nine daemon footprint windows", "", "production+probe", "audit, production paired images, search and eight peers", "9 peak footprints, search P95 and recovery time", false)
+	add(report.ClipboardLatency, "Check clipboard processing on both sides of a local Relay", "", "test", "10 copies each of 128-byte text, 1 MiB PNG and 5 MiB file", "median ms from copy to first Relay request and receive commit to clipboard write, including first writes to 5 fresh pasteboards, plus transfer and copy to readback observations", false)
 	add("service.audit-memory", "Check startup and settled audit footprint", "", "production", "12 segments, 60000 samples, 3 queries", "2 peak footprints", false)
 	add("service.reconnect", "Check offline, search and reconnect footprint", "", "production+probe", "4396 records, 3 Lua plugins, 8 peers", "3 peak footprints, search P95 and recovery time", false)
 	add("desktop.helper-memory", "Check the resident Helper with no windows", "", "production", "empty", "Helper idle peak physical footprint", false)

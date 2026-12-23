@@ -3,6 +3,7 @@ paths:
   - bench
   - tools/bench
   - e2e/testderp
+  - engine/clipboard_latency_darwin_test.go
   - internal/benchstartup
   - app/desktop/prototype/helper
   - app/desktop/internal/desktophost/roles.go
@@ -46,6 +47,53 @@ Run `./bench list --json` for stable IDs and default membership. `./bench plan d
 Each completed run includes `candidate.json`, per-round evidence, `report.md`, `report.html` and recursive `SHA256SUMS`. Paired runs add `base.json` and `comparison.json`. Compare existing reports with `./bench compare BASE.json CANDIDATE.json --json`. Use `render --in FILE --out FILE.html` offline. Counts exclude warm-up. Pooled percentiles use nearest rank with at least 100 samples and three rounds. Relative thresholds apply to CPU medians above a 0.05% baseline and to footprint or private working set medians with a positive baseline. Unified scenarios accept the existing primary memory, peak memory, CPU, leak slope and latency P95 budgets for applicable metrics. Key a latency budget by its full metric name. Set an explicit per-metric median ceiling with `--budget` and `{"scenarios":{"engine.selection":{"max_median":{"select_1_allocs":40}}}}`. Metrics without an applicable decision rule remain unassessed. The command never treats cumulative mutex delay or clock uncertainty as operation latency.
 
 `./bench affected --base REV --json` compares the working tree with the named commit. It includes tracked changes, both sides of renames and untracked non-ignored paths. Each JSON recommendation cites matching paths and includes purpose, track, dataset and metrics from the catalog. Check the effective plan for profile-specific overrides. The Desktop UI rules select settings, audit and Quick Panel workloads before the general Desktop fallback. Recommendations describe possible impact. Check that the operation and its cost are both covered. See the [benchmark development guide](../guidelines/benchmark-development.md) for coverage gaps. `unmatched` lists paths without a rule. Repeat `--add ID` to extend the selection. The command never runs workloads. See the [agent skill](../../.agents/skills/unic-bench/SKILL.md).
+
+### Clipboard latency gate
+
+Run `./bench run service.clipboard-latency --json` on a Mac with an active
+console session. To compare revisions, use
+`./bench compare service.clipboard-latency --base REV --json`.
+Both sides use the same [Engine fixture](../../engine/clipboard_latency_darwin_test.go).
+One fixed pass sends ten different samples per format. Five start offsets
+vary the phase of the two observers. Shortened and extended profiles are
+invalid for this gate.
+
+Two paired Engine profiles use the default clipboard adapter timing,
+private named macOS pasteboards and a loopback HTTP Relay. The general
+pasteboard stays untouched. The test disables direct peer routes and checks
+the sender's Relay receipt. It requires a verified native write, an
+independent read of the matching generation, byte equality, a separate
+destination file and no duplicate or reverse sends. Missing or incomplete
+samples fail the run. Each round retains `clipboard-latency.json` with
+payload sizes, digests and timing samples.
+
+| Payload | Copy to first request, median | Receive to native write, median |
+|---|---:|---:|
+| 128 B text | ≤ 30 ms | ≤ 10 ms |
+| 1 MiB PNG | ≤ 50 ms | ≤ 10 ms |
+| 5 MiB file | ≤ 80 ms | ≤ 10 ms |
+
+The sender timer starts immediately before the source pasteboard write
+and stops at the first Relay create request. Each format has one limit
+for the full interval. It includes change detection, clipboard processing,
+metadata comparison and request preparation.
+
+Receipt events wake the adapter directly. The receiver budget is 10 ms
+per format. A separate 10 ms median limit covers the first write to each of the five empty
+receiver pasteboards. This catches a repeated wait on empty pasteboards
+that the per-format medians can hide. The receiver
+timer starts at the receipt event published under the commit lock and
+ends when the native write returns. The event timestamp has millisecond
+precision. This can add less than 1 ms to the write interval and subtract
+the same amount from the transfer interval.
+
+The report also shows request-to-receive and copy-to-verified-readback
+time. These include transport, so only the seven client medians determine
+the absolute verdict. Ten samples per format do not support a P95 claim.
+The fixture uses embedded adapters. It excludes service socket overhead,
+source application icon lookup, Internet latency and rendering in a paste
+target. The PR benchmark job runs this check with the service selection
+and retains the checksummed evidence on failure.
 
 ## 现状
 

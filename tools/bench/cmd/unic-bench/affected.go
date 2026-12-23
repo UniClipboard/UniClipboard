@@ -40,18 +40,20 @@ func recommend(path string) string {
 		}
 	}
 	switch {
+	case strings.HasPrefix(path, "internal/nativeboard/"), strings.HasPrefix(path, "internal/clip"), strings.HasPrefix(path, "internal/relay"), strings.HasPrefix(path, "internal/syncdiag/"):
+		return "service.clipboard-latency,service.memory-gate"
 	case strings.HasPrefix(path, "engine/internal/history/"), strings.HasPrefix(path, "engine/history"), strings.HasPrefix(path, "internal/store/"), strings.HasPrefix(path, "internal/sqldb/"):
-		return "engine.retention,engine.commit,service.memory-gate"
+		return "engine.retention,engine.commit,service.memory-gate,service.clipboard-latency"
 	case strings.HasPrefix(path, "engine/internal/delivery/"), strings.HasPrefix(path, "engine/internal/receive/"), strings.HasPrefix(path, "engine/internal/transport/"), strings.HasPrefix(path, "internal/peerbackend/"), strings.HasPrefix(path, "internal/wire/"):
-		return "engine.selection,sync.local,service.memory-gate"
+		return "engine.selection,sync.local,service.memory-gate,service.clipboard-latency"
 	case strings.HasPrefix(path, "engine/internal/runtime/"), strings.HasPrefix(path, "engine/runtime"):
-		return "engine.contention,engine.lifecycle,service.memory-gate"
+		return "engine.contention,engine.lifecycle,service.memory-gate,service.clipboard-latency"
 	case strings.HasPrefix(path, "engine/internal/submission/"):
-		return "engine.commit,engine.contention,service.memory-gate"
+		return "engine.commit,engine.contention,service.memory-gate,service.clipboard-latency"
 	case strings.HasPrefix(path, "engine/internal/events/"), strings.HasPrefix(path, "engine/internal/devices/"):
-		return "engine.subscription,service.memory-gate"
+		return "engine.subscription,service.memory-gate,service.clipboard-latency"
 	case strings.HasPrefix(path, "engine/"):
-		return "engine,service.memory-gate"
+		return "engine,service.memory-gate,service.clipboard-latency"
 	case strings.HasPrefix(path, "app/desktop/internal/quickpanel"), strings.HasPrefix(path, "internal/quickopen/"):
 		return "desktop.quick-panel"
 	case strings.HasPrefix(path, "app/desktop/"):
@@ -59,21 +61,21 @@ func recommend(path string) string {
 	case strings.HasPrefix(path, "internal/localconfig/"), strings.HasPrefix(path, "internal/observability/"), strings.HasPrefix(path, "internal/pairnotice/"), strings.HasPrefix(path, "internal/plugins/builtin"):
 		return "desktop.helper-memory,service.memory-gate"
 	case path == ".github/workflows/pr-checks.yml", path == ".github/workflows/unicd-memory-report.yml", path == "tools/ci/unicd_memory_report.py", path == "tools/ci/pr_changes.py":
-		return "service.memory-gate,desktop.helper-memory,desktop.idle-memory"
+		return "service.memory-gate,desktop.helper-memory,desktop.idle-memory,service.clipboard-latency"
 	case strings.HasPrefix(path, "internal/benchstartup/"):
 		return "desktop.startup"
 	case strings.HasPrefix(path, "internal/audit/"):
 		return "service.audit,desktop.audit,service.audit-memory,service.memory-gate"
 	case strings.HasPrefix(path, "app/service/"), strings.HasPrefix(path, "internal/localapi/"), strings.HasPrefix(path, "internal/service"):
-		return "service,sync.local,service.memory-gate"
+		return "service,sync.local,service.memory-gate,service.clipboard-latency"
 	case strings.HasPrefix(path, "internal/image"):
-		return "service.image,service.image-paired,desktop.interaction,service.memory-gate"
+		return "service.image,service.image-paired,desktop.interaction,service.memory-gate,service.clipboard-latency"
 	case strings.HasPrefix(path, "plugins/examples/lua/"):
 		return "service.memory-gate,service.reconnect"
 	case strings.HasPrefix(path, "internal/tcnet/"):
 		return "sync.local,service.memory-gate,service.reconnect"
 	case path == "bench", path == "go.mod", path == "go.sum", strings.HasPrefix(path, "tools/bench/"):
-		return "engine,service,desktop,sync,service.memory-gate,desktop.idle-memory,desktop.helper-memory"
+		return "engine,service,desktop,sync,service.memory-gate,desktop.idle-memory,desktop.helper-memory,service.clipboard-latency"
 	case strings.HasPrefix(path, "e2e/real"):
 		return "sync.local"
 	default:

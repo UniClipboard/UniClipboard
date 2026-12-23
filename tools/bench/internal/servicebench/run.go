@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/tools/bench/internal/report"
 	"github.com/uniclipboard/unic/tools/bench/internal/sample"
 )
 
@@ -22,6 +23,10 @@ func Missing(id, inventory string) []string {
 	tools := []string{"go"}
 	var missing []string
 	switch id {
+	case report.ClipboardLatency:
+		if runtime.GOOS != "darwin" {
+			missing = append(missing, "named pasteboards require macOS")
+		}
 	case "service.idle", "service.image", "service.image-paired", "service.audit":
 		if runtime.GOOS != "darwin" && (runtime.GOOS != "windows" || id == "service.audit") {
 			missing = append(missing, "native service sampling requires macOS or Windows (audit requires macOS)")
@@ -61,6 +66,8 @@ func Run(ctx context.Context, root, out, id, profile, inventory string) ([]sampl
 	}
 	r := run{root, out, profile}
 	switch id {
+	case report.ClipboardLatency:
+		return r.clipboardLatency(ctx)
 	case "service.memory-gate", "service.audit-memory", "service.reconnect":
 		return r.memoryGate(ctx, id)
 	case "sync.local", "sync.devices":

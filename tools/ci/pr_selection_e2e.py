@@ -29,10 +29,12 @@ def exercise(repo):
     # Include pending selector edits for local replay before committing them.
     for path in ("tools/ci", ".github/workflows"):
         shutil.copytree(ROOT / path, repo / path, dirs_exist_ok=True)
+    latency = "engine/clipboard_latency_darwin_test.go"
+    shutil.copyfile(ROOT / latency, repo / latency)
     # Declare new consumers in the base. The feature changes only the input.
     manifest = "tools/ci/pr_owners.json"
     owners = json.loads((repo / manifest).read_text())
-    for owner in ("job:desktop-e2e", "job:headless", "app/desktop/internal/desktopui"):
+    for owner in ("job:desktop-e2e", "job:headless", "job:bench_memory", "app/desktop/internal/desktopui"):
         owners[owner]["inputs"].append("tools/uipreview/plan.mjs")
     parent = "plugins/examples/settingsdemo"
     owners[parent] = {"inputs": [parent + "/cmd/schema/"]}
@@ -40,7 +42,7 @@ def exercise(repo):
     owners["internal/identity"]["inputs"].append("app/desktop/internal/desktopui/updatewindow/")
     owners["internal/identity"]["inputs"].append("docs/contracts/engine-contract.md")
     (repo / manifest).write_text(json.dumps(owners))
-    git("add", "--", "tools/ci", ".github/workflows")
+    git("add", "--", "tools/ci", ".github/workflows", latency)
     base = git("commit-tree", git("write-tree"), "-p", revision, "-m", "baseline")
     git("checkout", "--detach", "-q", base)
     plan = repo.parent / "plan.json"
@@ -210,11 +212,18 @@ def exercise(repo):
     catalog = "app/desktop/e2e/CASES.md"
     evaluate("catalog-alone", catalog, level="L1", companion=source)
     evaluate("catalog-cli", "e2e/cli/CASES.md", level="L2", companion=source)
-    evaluate("new-consumers", "tools/uipreview/plan.mjs", ["job:headless", "job:desktop-e2e"])
+    evaluate("new-consumers", "tools/uipreview/plan.mjs", ["job:headless", "job:desktop-e2e", "job:bench_memory"])
     changed = json.loads(plan.read_text())
-    if (any(changed["outputs"][job] != "true" for job in ("headless", "desktop_e2e", "desktop_ui"))
+    if (any(changed["outputs"][job] != "true" for job in ("headless", "desktop_e2e", "desktop_ui", "unicd_memory"))
             or not {"ui-A-H", "ui-remaining", "smoke-1", "smoke-2"} <= changed["expected"].keys()):
         raise AssertionError("runtime owner did not reach its job or shards")
+    evaluate("clipboard-latency", latency, ["job:bench_memory"])
+    latency_plan = json.loads(plan.read_text())
+    if latency_plan["outputs"]["unicd_memory"] != "true" or latency_plan["jobs"]["bench_memory"]["scope"] == "off":
+        raise AssertionError("clipboard latency edit bypassed the service benchmark gate")
+    evaluate("clipboard-with-desktop", "tools/uipreview/plan.mjs", ["job:bench_memory"], companion=source)
+    if json.loads(plan.read_text())["outputs"]["unicd_memory"] != "true":
+        raise AssertionError("Desktop-only memory selection hid the service benchmark gate")
     evaluate("module", "plugins/examples/texttools/go.mod", level="L3")
     module = json.loads(plan.read_text())
     if any(module["outputs"][job] != "true" for job in

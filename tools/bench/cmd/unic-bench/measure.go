@@ -112,12 +112,16 @@ func (r *receipt) runFrozen(ctx context.Context, stderr io.Writer, root, frozen 
 	if q.Base != "" {
 		sides = []string{"base", "candidate"}
 	}
+	var fixtures []string
+	if slices.ContainsFunc(q.Work, func(w workload) bool { return w.ID == report.ClipboardLatency }) {
+		fixtures = append(fixtures, "engine/clipboard_latency_darwin_test.go")
+	}
 	for _, side := range sides {
 		ref := q.Candidate
 		if side == "base" {
 			ref = q.Base
 		}
-		id, err := snapshot.Freeze(ctx, root, filepath.Join(frozen, side), ref)
+		id, err := snapshot.Freeze(ctx, root, filepath.Join(frozen, side), ref, fixtures...)
 		if errors.Is(err, snapshot.ErrRevision) {
 			return &exitError{exitUsage, err}
 		}

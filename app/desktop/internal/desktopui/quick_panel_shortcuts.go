@@ -23,14 +23,17 @@ func (p *quickPanelState) loadShortcuts() {
 		if a.Scope != desktopkeys.Panel && a.ID != desktopkeys.TogglePanel {
 			continue
 		}
-		keys := desktopkeys.Bindings(cfg.Shortcuts, a)
 		if a.ID == desktopkeys.TogglePanel {
-			if _, set := cfg.Shortcuts[a.ID]; !set && cfg.QuickPanelShortcutForPlatform() != "" {
-				keys = []string{cfg.QuickPanelShortcutForPlatform()}
+			keys := panelToggleBindings(&cfg)
+			labels := make([]string, len(keys))
+			for i, key := range keys {
+				labels[i] = p.live.d.shortcutLabel(key)
 			}
-		} else {
-			p.bindings = appendShortcutCommands(p.bindings, a, keys, nil)
+			p.hints[a.ID] = strings.Join(labels, " / ")
+			continue
 		}
+		keys := desktopkeys.Bindings(cfg.Shortcuts, a)
+		p.bindings = appendShortcutCommands(p.bindings, a, keys, nil)
 		if len(keys) > 0 {
 			label := formatShortcutBindings(keys[:1])
 			if p.commandLabelOverride != "" {

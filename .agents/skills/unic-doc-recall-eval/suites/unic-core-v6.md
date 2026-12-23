@@ -1,10 +1,10 @@
-# Suite: unic-core-v5
+# Suite: unic-core-v6
 
-- **Version**: `v5` (updated 2026-12-22)
-- **Verified**: `4903386`
+- **Version**: `v6` (updated 2026-12-23)
+- **Verified**: `332f76a`
 - **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
 - **Coverage**: 15 questions × 4 objective boolean assertions = **60 assertions**
-- **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), generated E2E indexes (`e2e/cli/CASES.md`, `app/desktop/e2e/CASES.md`), and global guardrails (`AGENTS.md`, `LESSONS.md`). Retired the marketplace lifecycle question from v4 to cover PR test ownership.
+- **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), the CLI E2E catalog, and global guardrails (`AGENTS.md`, `LESSONS.md`). Retired the Desktop E2E catalog and GUI-close questions from v5 to cover release attribution and overlapping send ownership.
 
 ---
 
@@ -104,6 +104,24 @@
   3. Classify complete original PR and merge-preview path sets including both sides of renames; missing or divergent sets require all affected checks.
   4. After changing ownership, run `python3 -B tools/ci/pr_selection_e2e.py` and inspect the PR test report for missing packages, skipped cases, and failures.
 
+### B9: Product Release Changelog Attribution
+- **Source docs**: `AGENTS.md`, `.agents/rules/release-changelog-attribution.md`, `docs/architecture/releases.md`
+- **Prompt**: Read the repository release instructions and architecture page. A mobile changelog comparison contains shared Engine commits and Desktop-only paths. Which changes belong in Android and iOS notes, how must each feature and PR citation be attributed, and what must the English and Simplified Chinese output reject? Answer only from repository docs and list the file paths you read.
+- **Assertions**:
+  1. Use each selected product's comparison baseline and classify commits by code compiled into that product.
+  2. Include shared Go Engine changes in Android and iOS through `bindings/mobile`; exclude Desktop-only paths from mobile claims.
+  3. Trace every feature claim and PR citation to a source commit in the selected product's comparison.
+  4. Reject placeholders, unsupported claims and unresolved commit references in both languages; parse ASCII and full-width Chinese citation punctuation.
+
+### B10: Overlapping Send Ownership on Reused History
+- **Source docs**: `LESSONS.md`, `docs/contracts/history-contract.md`
+- **Prompt**: Read the history contract and current lessons. Two submissions reuse one history item. The earlier send finishes after the newer one, and a failure with no operation ID also arrives late. How must target receipts and backend results be ordered and merged? Answer only from repository docs and list the file paths you read.
+- **Assertions**:
+  1. Give each published submission an order, including a failure before a send starts.
+  2. Apply asynchronous results only to the targets and backends the submission still owns.
+  3. Keep the latest published send for each target and the latest submission disposition for each backend.
+  4. A late completion may still update other targets of its older send, while each operation retains its own results.
+
 ---
 
 ## Group C — Index & Catalog Lookup
@@ -117,15 +135,6 @@
   3. Expected: alpha has no service process/socket; history is empty
   4. Forbidden: service keeps running after send dies; replays submission after restart
 
-### C2: Desktop E2E Case Lookup
-- **Source docs**: `app/desktop/e2e/CASES.md`, `app/desktop/e2e/cases/desktop-lightweight-invalid-config-close.txtar`
-- **Prompt**: 请查阅仓库 E2E 用例文档，找出验证“轻量模式下配置文件 TOML 损坏后关闭 GUI 不会导致托盘或面板失联”的 Desktop E2E 用例：给出精确用例 ID、运行模式（Mode）、单用例运行命令，以及该用例定义的 Expected 和 Forbidden 条件。只基于仓库文档/用例文件作答，并列出你实际读取的文件路径。
-- **Assertions**:
-  1. Exact case ID: `desktop-lightweight-invalid-config-close`
-  2. Mode: `process`
-  3. Run command: `make desktop-e2e CASE=desktop-lightweight-invalid-config-close`
-  4. Expected & Forbidden: GUI/tray/panel terminate using last valid lightweight mode while independent `unicd` PID & generation remain; forbidden to return early on reload error, leave tray/panel resident, stop/replace `unicd`, or touch personal profile
-
 ---
 
 ## Group D — Cross-Document Multi-Hop
@@ -138,15 +147,6 @@
   2. JSON stderr: `reason: migration_required`, `next_command: unic init`, `initialize_command: unic init --json`, `migrate_command: unic migrate`
   3. Receipt filename: `cli-migration.json` (and `desktop-setup.json` with `complete: true` also grants admission)
   4. `unic dev logs export` remains available before initialization and while `unicd` is stopped, and never starts a temporary service
-
-### D2: Normal vs Lightweight GUI Close Lifecycle & Updates
-- **Source docs**: `docs/contracts/local-service-contract.md`, `docs/architecture/desktop-runtime.md`
-- **Prompt**: 请查阅仓库文档，回答：Desktop 在普通模式与轻量模式下关闭 GUI 时，对托盘/快捷键、`unicd` 进程所有权释放协议（精确释放消息与确认方式）以及后台自动更新检查分别有何影响？只基于仓库文档作答，并列出你实际读取的文件路径。
-- **Assertions**:
-  1. Normal mode GUI close terminates GUI process while retaining tray, shortcuts, clipboard adapter, and service
-  2. Lightweight mode GUI close terminates GUI, tray, and quick panel, unregisters shortcuts, and retains the same `unicd` generation/PID
-  3. Exclusive owner release writes exact `unic-desktop-release-standalone-v1\n` followed by EOF on the inherited pipe and confirms via `GET /v1/service` reporting original generation/PID/directory as non-retiring `standalone`
-  4. Background update schedule continues while the registered service runs in lightweight mode
 
 ### D3: Quick Panel Multi-Select Merge & Wayland/Async UI Guards
 - **Source docs**: `docs/architecture/desktop-runtime.md`, `LESSONS.md`

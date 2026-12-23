@@ -38,23 +38,8 @@ func (r *trayRuntime) bindShortcuts(nativePlatform quickpanel.Platform, portalAv
 		portal:             portal,
 		preferredLanguages: mygo.App.PreferredLanguages,
 	}
-	shortcutHandlers := map[string]func(){
-		desktopkeys.TogglePanel: func() { host.NativeAsync(r.togglePanel) },
-		desktopkeys.TogglePanelKeepFocus: func() {
-			token := r.openingKeys.Claim()
-			host.NativeAsync(func(ctx context.Context) error {
-				defer r.openingKeys.Cancel(token)
-				return r.openPanelWithOpening(ctx, host.PanelKeepFocus, "hotkey", token)
-			})
-		},
-		desktopkeys.ShowMain: showDesktop,
-		desktopkeys.ShowFavorites: func() {
-			host.NativeAsync(func(ctx context.Context) error { return r.openPanelFiltered(ctx, true) })
-		},
-		desktopkeys.ToggleStack: func() {
-			go func() { _ = r.stack.ToggleEmpty(ctx) }()
-		},
-	}
+	shortcuts.holdSource, _ = nativePlatform.(holdSource)
+	shortcutHandlers := r.shortcutHandlers()
 	r.shortcut = func(retry bool) host.ShortcutStatus {
 		done := make(chan host.ShortcutStatus, 1)
 		mygo.RunOnMain(func() {
@@ -75,6 +60,26 @@ func (r *trayRuntime) bindShortcuts(nativePlatform quickpanel.Platform, portalAv
 			shortcuts.stopOpening()
 		}
 		_ = shortcuts.apply(config.Desktop{}, true, nil)
+	}
+}
+
+func (r *trayRuntime) shortcutHandlers() map[string]func() {
+	return map[string]func(){
+		desktopkeys.TogglePanel: func() { host.NativeAsync(r.togglePanel) },
+		desktopkeys.TogglePanelKeepFocus: func() {
+			token := r.openingKeys.Claim()
+			host.NativeAsync(func(ctx context.Context) error {
+				defer r.openingKeys.Cancel(token)
+				return r.openPanelWithOpening(ctx, host.PanelKeepFocus, "hotkey", token)
+			})
+		},
+		desktopkeys.ShowMain: showDesktop,
+		desktopkeys.ShowFavorites: func() {
+			host.NativeAsync(func(ctx context.Context) error { return r.openPanelFiltered(ctx, true) })
+		},
+		desktopkeys.ToggleStack: func() {
+			go func() { _ = r.stack.ToggleEmpty(r.ctx) }()
+		},
 	}
 }
 
@@ -142,7 +147,7 @@ func (r *trayRuntime) refreshShortcuts(shortcuts *globalShortcuts, nativePlatfor
 func (g *globalShortcuts) watchOpening(keys *quickpanel.OpeningKeys, retry bool) error {
 	var routes []quickpanel.OpeningShortcut
 	for _, b := range g.plan {
-		if b.actionID == desktopkeys.TogglePanelKeepFocus && b.parseErr == nil && !g.failed[b.first] && !g.failed[b.second] {
+		if b.actionID == desktopkeys.TogglePanelKeepFocus && b.hold.Key == "" && b.parseErr == nil && !g.failed[b.first] && !g.failed[b.second] {
 			routes = append(routes, quickpanel.OpeningShortcut{First: shortcutkey.Parse(b.first), Second: shortcutkey.Parse(b.second)})
 		}
 	}

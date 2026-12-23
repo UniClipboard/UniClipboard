@@ -1045,13 +1045,18 @@ In normal Desktop mode, a new local clipboard copy triggers asynchronous prewarm
 The panel submits bounded interaction measurements to the current profile's
 `unicd`. See [Quick Panel interaction telemetry](observability.md#quick-panel-interaction-telemetry).
 
-Settings > Shortcuts records one or two key combinations and groups actions by
-where they run. Window navigation, history actions and quick-panel actions read
+Settings > Shortcuts groups actions by where they run. All actions accept
+one or two recorded key combinations. For global actions, the editor also
+offers a single-key hold with a duration in seconds. Suggested holds only
+update the draft. Clicking the key selector again closes its list and keeps
+the editor and draft open. Both modes share validation and the normal settings save
+path. Window navigation, history actions and quick-panel actions read
 the current profile preferences.
 
 Quick Panel resolves its shortcuts from `internal/desktopkeys` at each opening.
 Settings groups actions, navigation, preview, multi-select and numbered results
 under Shortcuts. The list, grid, menus and footers show the first active binding.
+The empty panel shows all opening shortcuts, including localized holds.
 An empty binding list hides the hint and disables that keyboard action.
 Saved global or panel shortcuts take precedence over newly exposed defaults.
 The editor checks new assignments against the effective bindings.
@@ -1065,6 +1070,15 @@ global bindings; any failed global bindings are surfaced per action and per key
 chip in Settings > Shortcuts (with a retry footer bar and a red-dot indicator on
 the Shortcuts sidebar entry and Activity Rail settings icon), while Settings >
 Quick Panel no longer displays a shortcut registration status or conflict row.
+
+Helper also accepts single-key holds on global actions through
+`desktop.shortcuts`. It resolves each configured key in the native platform
+adapter and dispatches to the same action handlers as ordinary shortcuts.
+Holds bypass system accelerator registration and portal requests. An unchanged
+hold survives a settings refresh. Removing the binding, pausing or stopping
+Helper stops its reader. With no holds configured, no hold reader runs.
+See the [quick-panel contract](../contracts/desktop-quick-panel-contract.md).
+
 On Wayland, the tray supplies its installed desktop entry ID (`app.uniclipboard.Unic`, aligning `GIO_LAUNCHED_DESKTOP_FILE` when unset so MyGo shares the same identity and session token) on the shared GIO session connection before GTK reads settings from the portal, passes stable action IDs and localized descriptions to `GlobalShortcuts`, and disables dynamic temporary portal shortcut registration in `cuehelper` and `stackhelper` (keeping Action Cue pointer/command triggers and Floating Stack's clickable control bar fallback) so transient overlays do not reopen portal confirmation dialogs. The tray reports the effective bindings from the portal's response. Compositor-managed bindings for Niri, Hyprland and Sway use a separate generated include. The compositor runs the Desktop commands after the user adds the include to its configuration.
 Normal mode keeps shortcuts available after the GUI closes. Lightweight mode
 releases all Desktop registrations when only unicd remains.

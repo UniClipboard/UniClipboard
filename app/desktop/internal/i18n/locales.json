@@ -10765,6 +10765,111 @@
     "ru": "Изменить сочетания клавиш",
     "de": "Tastenkürzel bearbeiten"
   },
+  "点击快捷键或「+」，即可设置组合键或长按单个按键。": {
+    "en": "Click a shortcut or + to set a key combination or hold a single key.",
+    "ja": "ショートカットまたは「+」をクリックして、キーの組み合わせや単一キーの長押しを設定できます。",
+    "pt-BR": "Clique em um atalho ou em + para configurar uma combinação ou o pressionamento longo de uma tecla.",
+    "ru": "Нажмите на сочетание или «+», чтобы настроить комбинацию или удержание одной клавиши.",
+    "de": "Klicke auf ein Tastenkürzel oder auf „+“, um eine Tastenkombination oder das Halten einer Taste einzurichten."
+  },
+  "触发方式": {
+    "en": "Trigger",
+    "ja": "操作方法",
+    "pt-BR": "Acionamento",
+    "ru": "Способ активации",
+    "de": "Auslöser"
+  },
+  "组合键": {
+    "en": "Key combination",
+    "ja": "キーの組み合わせ",
+    "pt-BR": "Combinação",
+    "ru": "Сочетание клавиш",
+    "de": "Tastenkombination"
+  },
+  "长按": {
+    "en": "Hold",
+    "ja": "長押し",
+    "pt-BR": "Manter pressionada",
+    "ru": "Удержание",
+    "de": "Gedrückt halten"
+  },
+  "按键": {
+    "en": "Key",
+    "ja": "キー",
+    "pt-BR": "Tecla",
+    "ru": "Клавиша",
+    "de": "Taste"
+  },
+  "时长（秒）": {
+    "en": "Duration (seconds)",
+    "ja": "時間（秒）",
+    "pt-BR": "Duração (segundos)",
+    "ru": "Время (сек.)",
+    "de": "Dauer (Sekunden)"
+  },
+  "推荐": {
+    "en": "Suggested",
+    "ja": "おすすめ",
+    "pt-BR": "Sugestões",
+    "ru": "Варианты",
+    "de": "Vorschläge"
+  },
+  "%s · 2 秒": {
+    "en": "%s · 2 s",
+    "ja": "%s · 2 秒",
+    "pt-BR": "%s · 2 s",
+    "ru": "%s · 2 с",
+    "de": "%s · 2 s"
+  },
+  "长按 %s %s 秒": {
+    "en": "Hold %s for %s s",
+    "ja": "%s を %s 秒長押し",
+    "pt-BR": "Manter %s por %s s",
+    "ru": "Удерживать %s %s с",
+    "de": "%s für %s s halten"
+  },
+  "请输入大于 0 的秒数。": {
+    "en": "Enter a duration greater than zero.",
+    "ja": "0 より大きい秒数を入力してください。",
+    "pt-BR": "Insira uma duração maior que zero.",
+    "ru": "Введите число секунд больше нуля.",
+    "de": "Gib eine Dauer größer als 0 ein."
+  },
+  "需要辅助功能权限。按其他键不会中断计时。": {
+    "en": "Requires Accessibility access. Other keys do not interrupt the hold.",
+    "ja": "アクセシビリティの許可が必要です。他のキーを押しても長押しは続きます。",
+    "pt-BR": "Requer acesso à Acessibilidade. Outras teclas não interrompem a contagem.",
+    "ru": "Разрешите управление в «Универсальном доступе». Другие клавиши не сбрасывают таймер.",
+    "de": "Erfordert Zugriff auf Bedienungshilfen. Andere Tasten stoppen den Timer nicht."
+  },
+  "按其他键不会中断计时。": {
+    "en": "Pressing other keys does not interrupt the hold.",
+    "ja": "他のキーを押しても長押しは続きます。",
+    "pt-BR": "Pressionar outras teclas não interrompe a contagem.",
+    "ru": "Нажатие других клавиш не прерывает отсчёт.",
+    "de": "Andere Tasten unterbrechen die Zeitmessung nicht."
+  },
+  "Wayland 不支持长按快捷键。": {
+    "en": "Hold shortcuts are unavailable on Wayland.",
+    "ja": "Wayland では長押しを使用できません。",
+    "pt-BR": "Atalhos por pressão longa não estão disponíveis no Wayland.",
+    "ru": "Удержание клавиш недоступно в Wayland.",
+    "de": "Unter Wayland ist langes Drücken nicht verfügbar."
+  },
+  "无法监听长按。请检查系统权限和桌面会话。": {
+    "en": "Cannot detect held keys. Check system permissions and your desktop session.",
+    "ja": "長押しを検出できません。システムの権限とデスクトップセッションを確認してください。",
+    "pt-BR": "Não foi possível detectar a tecla pressionada. Verifique as permissões e a sessão da área de trabalho.",
+    "ru": "Не удалось распознать удержание. Проверьте разрешения и сеанс рабочего стола.",
+    "de": "Langes Drücken wurde nicht erkannt. Prüfe die Systemrechte und die Desktopsitzung."
+  },
+  "按 Enter 确认，按 Esc 取消。": {
+    "en": "Press Enter to confirm or Esc to cancel.",
+    "ja": "Enter で確定、Esc でキャンセルします。",
+    "pt-BR": "Pressione Enter para confirmar ou Esc para cancelar.",
+    "ru": "Нажмите Enter для подтверждения или Esc для отмены.",
+    "de": "Mit Enter bestätigen, mit Esc abbrechen."
+  },
   "录制快捷键": {
     "en": "Record Shortcut",
     "ja": "ショートカットを記録",

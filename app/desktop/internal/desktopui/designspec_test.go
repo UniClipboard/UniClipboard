@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -1229,6 +1230,10 @@ func TestDesignSpecPopupStability(t *testing.T) {
 								runHistoryContextMenuScrollStability(t, spec, contract, "list", theme, locale, vp, scale, shotDir)
 							case "history_grid_context_menu_scroll":
 								runHistoryContextMenuScrollStability(t, spec, contract, "grid", theme, locale, vp, scale, shotDir)
+							case "select_reclick":
+								runSelectReclick(t, contract, designspec.EvalContext{
+									Scene: contract.Scene, Theme: theme, Locale: locale, Viewport: vp, Scale: scale,
+								}, shotDir)
 							default:
 								t.Fatalf("unknown popup stability action %q in %s", contract.Action, contract.ID)
 							}
@@ -1237,6 +1242,90 @@ func TestDesignSpecPopupStability(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func runSelectReclick(t *testing.T, contract designspec.PopupInteractionSpec, ctx designspec.EvalContext, shotDir string) {
+	d := newDesignSpecDesktopFixture(t, ctx.Scene, ctx.Theme)
+	d.live.cancel()
+	setFixtureLanguage(d, ctx.Locale)
+	tt := ui.NewTesterWith(func() { d.view() }, float32(ctx.Viewport.Width), float32(ctx.Viewport.Height), ui.TesterOptions{Dark: ctx.Theme == "dark"})
+	t.Cleanup(tt.Close)
+	tt.SetScale(ctx.Scale)
+	tt.Frame()
+	control := func(role ui.AccessRole, label string) ui.AccessInfo {
+		t.Helper()
+		n, ok := tt.AccessByRole(role, label)
+		if !ok || n.Offscreen || n.Disabled {
+			t.Fatalf("[%s] missing enabled %q in %s", contract.ID, label, ctx.Scene)
+		}
+		return n
+	}
+	label := d.tr("界面语言")
+	if ctx.Scene == "settings:shortcuts" {
+		tt.ClickAt(control(ui.RoleButton, d.tr("录制快捷键")+" +").Bounds.Center())
+		tt.ClickAt(control(ui.RoleToggleButton, d.tr("长按")).Bounds.Center())
+		key := "Alt"
+		if runtime.GOOS == "darwin" {
+			key = "Cmd"
+		}
+		tt.ClickAt(control(ui.RoleButton, fmt.Sprintf(d.tr("%s · 2 秒"), key)).Bounds.Center())
+		label = d.tr("按键")
+	}
+	// Keep the same hover state on both sides of the list and let both the
+	// popover (150 ms) and its chevron (200 ms) finish animating.
+	const settle = 250 * time.Millisecond
+	trigger := func() ui.AccessInfo { return control(ui.RolePopUpButton, label) }
+	tt.Advance(settle)
+	initial := trigger()
+	point := initial.Bounds.Center()
+	tt.MoveTo(point)
+	tt.Advance(settle)
+	before := tt.Image()
+	tt.ClickAt(point)
+	tt.Advance(settle)
+	list := control(ui.RoleList, label)
+	if initial.Expanded || !trigger().Expanded || !list.Selectable || len(boarduiPopupEntries(tt)) == 0 {
+		t.Fatalf("[%s] first click did not expand a visible listbox", contract.ID)
+	}
+	opened := tt.Image()
+
+	// Focus can move back to the trigger on press, before click fires on release.
+	tt.PressButton(point, 0, 1)
+	tt.Advance(50 * time.Millisecond)
+	pressed := trigger().Expanded
+	tt.ReleaseButton(point, 0)
+	released := trigger().Expanded
+	tt.Advance(settle)
+	final := trigger()
+	closed := tt.Image()
+	_, visible := tt.AccessByRole(ui.RoleList, label)
+	t.Logf("second click expanded on press=%t release=%t settled=%t, list=%v", pressed, released, final.Expanded, list.Bounds)
+	vs := designspec.EvaluateSelectReclickPixels(contract, ctx, list.Bounds, before, opened, closed)
+	if released || final.Expanded || visible || final.Bounds != initial.Bounds || final.Value != initial.Value {
+		vs = append(vs, designspec.Violation{
+			SpecID: contract.ID, Context: ctx, Highlight: &initial.Bounds,
+			Summary: "Clicking the expanded trigger must dismiss only its listbox and preserve its value and position.",
+			Details: []string{fmt.Sprintf("expanded on release=%t settled=%t list visible=%t value=%q -> %q", released, final.Expanded, visible, initial.Value, final.Value)},
+			Hint:    "Keep the trigger and its listbox in the same focus scope so one click toggles only once.",
+		})
+	}
+	if shouldSaveDesignSpecShot(shotDir, len(vs) != 0) {
+		base := fmt.Sprintf("%s-%s-%s-%s-%gx", contract.ID, ctx.Theme, ctx.Locale, ctx.Viewport.Name, ctx.Scale)
+		saveDesignSpecShot(t, shotDir, base+"-before.png", before)
+		saveDesignSpecShot(t, shotDir, base+"-open.png", opened)
+		saveDesignSpecShot(t, shotDir, base+"-closed.png", closed)
+		if len(vs) != 0 {
+			saveDesignSpecShot(t, shotDir, base+"-failure.png", designspec.AnnotateImage(closed, vs, ctx.Scale))
+		}
+	}
+	if len(vs) != 0 {
+		t.Fatal(designspec.FormatViolations(vs))
+	}
+	tt.ClickAt(point)
+	tt.Advance(settle)
+	if !trigger().Expanded || !control(ui.RoleList, label).Selectable {
+		t.Fatalf("[%s] third click did not reopen the listbox", contract.ID)
 	}
 }
 

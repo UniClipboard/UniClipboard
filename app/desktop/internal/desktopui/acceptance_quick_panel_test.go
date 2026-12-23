@@ -16,6 +16,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
+	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
 // Failure inventory (written before implementation):
@@ -35,6 +36,7 @@ import (
 // - image navigation uses list geometry or numbering ignores the visible grid page;
 // - preview limits mark readable text lost, lost payloads paste, or deletion removes the wrong row;
 // - lock, empty and disconnected views expose unavailable actions;
+// - an empty panel shows a fixed opening shortcut after adding or clearing a hold;
 // - fixtures call real clipboard, host, network or persistence APIs.
 // These scenarios drive the complete mygo views. They do not launch a native window.
 func scenarioQuickPanel(t *testing.T) {
@@ -821,6 +823,35 @@ func scenarioQuickPanel(t *testing.T) {
 			}
 		}
 		record("themes-and-platform-modifiers")
+	})
+	t.Run("empty-opening-shortcuts", func(t *testing.T) {
+		wantChord := "Ctrl+Alt+V"
+		if runtime.GOOS == "darwin" {
+			wantChord = "Ctrl+Option+V"
+		}
+		for _, tc := range []struct {
+			keys []string
+			want string
+		}{
+			{nil, wantChord},
+			{[]string{"hold:ctrl:2s"}, "长按 Ctrl 2 秒"},
+			{[]string{"ctrl+alt+v", "hold:shift:750ms"}, wantChord + " / 长按 Shift 0.75 秒"},
+			{[]string{}, ""},
+		} {
+			data := fixtures.Desktop("light")
+			data.Config.Desktop.QuickPanelShortcut = "Ctrl+Alt+V"
+			if tc.keys != nil {
+				data.Config.Desktop.Shortcuts = map[string][]string{desktopkeys.TogglePanel: tc.keys}
+			}
+			p := &quickPanelState{theme: "light", visible: true, hovered: -1, keyboard: true}
+			openFixtureQuick(t, p, "empty", data)
+			tt := ui.NewTester(p.panel, 380, 366)
+			if tc.want == "" && tt.HasText("随时唤起") || tc.want != "" && !tt.HasExactText("随时唤起  "+tc.want) {
+				t.Fatalf("unexpected empty panel shortcuts for %v: %v", tc.keys, tt.Texts())
+			}
+			proof.Capture(t, tt)
+		}
+		record("empty-opening-shortcuts")
 	})
 	t.Run("disconnected-empty", func(t *testing.T) {
 		for _, mode := range []string{"disconnected", "empty"} {

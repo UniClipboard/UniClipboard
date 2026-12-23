@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/plugin"
@@ -13,7 +14,7 @@ func (d *viewState) historySortMode() engineapi.HistorySearchSort {
 	if d == nil || d.live == nil {
 		return engineapi.HistorySearchSortRecentUse
 	}
-	if d.live.config.Config.Desktop.HistorySortOrDefault() == config.HistorySortCreatedAt {
+	if d.live.config.Current().Config.Desktop.HistorySortOrDefault() == config.HistorySortCreatedAt {
 		return engineapi.HistorySearchSortCreatedAt
 	}
 	return engineapi.HistorySearchSortRecentUse
@@ -27,15 +28,10 @@ func (d *viewState) setHistorySortMode(mode engineapi.HistorySearchSort) {
 	if mode == engineapi.HistorySearchSortCreatedAt {
 		next = config.HistorySortCreatedAt
 	}
-	if d.live.config.Config.Desktop.HistorySortOrDefault() == next {
+	if d.live.config.Current().Config.Desktop.HistorySortOrDefault() == next {
 		return
 	}
-	cfg := d.live.config.Config
-	cfg.Desktop.HistorySort = next
-	d.live.config.Config.Desktop.HistorySort = next
-	if d.live.client != nil {
-		d.saveLiveConfig(cfg)
-	}
+	d.editSettings(settings.HistorySort(next))
 }
 
 func (d *viewState) entryDisplayDate(v entry) string {

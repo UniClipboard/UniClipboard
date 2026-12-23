@@ -4,6 +4,8 @@ import (
 	"image"
 	"strings"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/skip2/go-qrcode"
 )
@@ -77,10 +79,13 @@ func encodeQRMatrixImage(payload string, level qrcode.RecoveryLevel, minPixels i
 // Non-pairing strings and oversized payloads return nil.
 func encodePairingQRImage(raw string) *image.NRGBA {
 	s := strings.TrimSpace(raw)
-	switch {
-	case pairCodePattern.MatchString(s):
+	switch devices.Classify(s) {
+	case devices.Code:
 		return encodeQRMatrixImage(s, qrcode.Medium, pairingQRMinPixels)
-	case pairTicketPattern.MatchString(s) && len(s) <= maxPairingQRBytes:
+	case devices.Ticket:
+		if len(s) > maxPairingQRBytes {
+			return nil
+		}
 		return encodeQRMatrixImage(s, qrcode.Low, pairingQRMinPixels)
 	default:
 		return nil

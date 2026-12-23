@@ -12,6 +12,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
@@ -116,7 +117,7 @@ func scenarioSharedPluginIcons(t *testing.T) {
 			d.devices = []device{{id: deviceID, deviceID: deviceID, name: deviceName}}
 			d.channels = []externalChannel{{id: channelID, name: channelName, backendID: instanceID, enabled: true}}
 			d.live = &liveState{
-				ctx: context.Background(), loaded: true, config: config.State{Config: cfg}, marketplaceLoaded: true,
+				ctx: context.Background(), loaded: true, config: settings.New(config.State{Config: cfg}), marketplaceLoaded: true,
 				syncBackends: []api.SyncBackendInfo{{ID: instanceID, ImplementationID: pluginID, State: "running", ExternalChannels: true}},
 			}
 			marketEntry, item := market, installed

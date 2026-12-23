@@ -2,12 +2,11 @@ package desktopui
 
 import (
 	"reflect"
-	"slices"
 	"strings"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 )
 
 // Drain on the owner. Retire a disconnected generation before delivering
@@ -42,6 +41,13 @@ func (d *viewState) receiveChanges(fields refresh.Set) {
 		l.operations.Recover()
 		l.history.Recover()
 		l.metadata.Recover()
+		l.config.Recover()
+		l.devices.Recover()
+		d.clearPairingQR()
+		if d.deviceTask == "nearby" {
+			d.startNearby()
+		}
+		d.projectLiveConfig()
 		fields |= refresh.Audit
 	} else if fields&refresh.History != 0 {
 		l.history.Changed()
@@ -59,11 +65,8 @@ func (d *viewState) applyMetadata(m refresh.Metadata) {
 	l := d.live
 	previousLanguage := d.currentLanguage()
 	if m.Fields&refresh.Config != 0 {
-		l.config = m.Saved
-		if m.Saved.ApplyError == "" || !m.Saved.Config.Audit.Enabled {
-			d.setAuditEnabled(m.Saved.Config.Audit.Enabled)
-		}
-		d.projectLiveConfig()
+		l.config.Observe(m.Saved)
+		d.projectSavedSettings()
 	}
 	if m.Fields&refresh.Plugins != 0 {
 		l.actions, l.externalPlugins, l.syncBackends = m.Actions, m.Plugins, m.Backends
@@ -80,9 +83,13 @@ func (d *viewState) applyMetadata(m refresh.Metadata) {
 	devicesChanged := false
 	if m.Fields&refresh.Devices != 0 {
 		l.connected = true
-		devicesChanged = d.applyDevices(m.Status)
-		d.applyPending(m.Status)
-		d.applyJoin(m.Status)
+		joined := l.devices.Accept(m.Status, d.deviceTaskForID != "")
+		devicesChanged = d.projectDevices()
+		d.projectPending()
+		if joined != "" {
+			d.deviceTask, d.deviceTaskForID = "", ""
+			d.deviceList.Value = joined
+		}
 	}
 	languageChanged := previousLanguage != d.currentLanguage()
 	if languageChanged {
@@ -98,112 +105,63 @@ func (d *viewState) applyMetadata(m refresh.Metadata) {
 	}
 }
 
-func (d *viewState) applyDevices(status api.Status) bool {
+func (d *viewState) projectDevices() bool {
 	l := d.live
-	previousName := ""
-	if len(d.devices) > 0 {
-		previousName = d.devices[0].name
+	facts := &l.devices
+	if d.deviceName == "" || len(d.devices) > 0 && d.deviceName == d.devices[0].name {
+		d.deviceName = facts.LocalName
 	}
-	localInfo := localDeviceInfo()
-	devices := []device{{id: "local", name: status.Name, deviceID: status.ID, icon: deviceKindIcon(&localInfo), deviceInfo: &localInfo, online: true}}
-	if d.deviceName == "" || d.deviceName == previousName {
-		d.deviceName = status.Name
+	local := localDeviceInfo()
+	rows := make([]device, 1, 1+len(facts.Peers()))
+	rows[0] = device{id: "local", name: facts.LocalName, deviceID: facts.LocalID, icon: deviceKindIcon(&local), deviceInfo: &local, online: true}
+	for _, p := range facts.Peers() {
+		rows = append(rows, d.projectLivePeer(p))
 	}
-	implByID := map[string]string{}
-	for _, b := range l.syncBackends {
-		implByID[b.ID] = b.ImplementationID
-	}
-	for _, pl := range l.externalPlugins {
-		if _, ok := implByID[pl.ID]; !ok {
-			implByID[pl.ID] = pl.ImplementationID
-		}
-	}
-	l.peers = make(map[string]api.PeerStatus, len(status.Peers))
-	d.channels = nil
-	for _, p := range status.Peers {
-		l.peers[p.ID] = p
-		if p.Kind == "external" {
-			d.channels = append(d.channels, externalChannel{
-				id:               p.ID,
-				name:             p.Name,
-				backendID:        p.BackendID,
-				enabled:          p.Enabled,
-				autoApply:        p.AutoApply,
-				remoteRevocation: p.RemoteRevocation,
-				revision:         p.Revision,
-				lastSeen:         formatSeen(p.LastSeen),
-				lastError:        p.LastError,
-			})
-			continue
-		}
-		devices = append(devices, projectLivePeer(p, implByID))
-	}
-	// Preserve row identity during reconciliation of an unchanged
-	// catalogue. The action dock tracks that identity.
-	if reflect.DeepEqual(d.devices, devices) {
+	d.projectChannels()
+	// A stable device list keeps the action dock mounted.
+	if reflect.DeepEqual(d.devices, rows) {
 		return false
 	}
-	d.devices = devices
+	d.devices = rows
 	l.history.InvalidateCatalogue()
 	return true
 }
 
-func (d *viewState) applyPending(status api.Status) {
-	l := d.live
-	// Keep the fingerprint tab and checked groups through a background
-	// refresh only while the reviewed request is unchanged.
-	reviews := make(map[string]*fingerprintPanelState, len(d.pending))
-	for _, previous := range d.pending {
-		reviews[previous.id] = previous.review
-	}
-	oldPending := l.pending
-	d.pending = nil
-	l.pending = map[string]api.PendingPeer{}
-	for _, p := range status.Pending {
-		l.pending[p.ID] = p
-		review := reviews[p.ID]
-		if review == nil || !reflect.DeepEqual(oldPending[p.ID], p) {
-			review = newFingerprintPanelState()
-		}
-		paths := make([]pendingPath, 0, len(p.Paths))
-		for _, path := range p.Paths {
-			if path.State == "pending" {
-				paths = append(paths, pendingPath{id: path.ID, instanceID: path.InstanceID, state: path.State, revision: path.Revision})
-			}
-		}
-		d.pending = append(d.pending, pendingDevice{
-			review:      review,
-			id:          p.ID,
-			name:        p.Name,
-			via:         p.Via,
-			byCode:      p.ByCode,
-			fingerprint: p.Fingerprint,
-			revision:    p.Revision,
-			icon:        desktopkit.IconDesktop,
-			paths:       paths,
+func (d *viewState) projectChannels() {
+	d.channels = d.channels[:0]
+	for _, ch := range d.live.devices.Channels() {
+		d.channels = append(d.channels, externalChannel{
+			id: ch.ID, name: ch.Name, backendID: ch.BackendID, enabled: ch.Enabled,
+			autoApply: ch.AutoApply, remoteRevocation: ch.RemoteRevocation,
+			revision: ch.Revision, lastSeen: formatSeen(ch.LastSeen), lastError: ch.LastError,
 		})
 	}
 }
 
-func (d *viewState) applyCandidates(candidates []api.Candidate) {
-	d.candidates = nil
-	for _, c := range candidates {
-		if !c.Ignored {
-			d.candidates = append(d.candidates, deviceCandidate{id: c.ID, name: c.Name, introducer: strings.Join(c.IntroducedBy, "、"), backendID: c.BackendID, icon: desktopkit.IconDesktop})
+func (d *viewState) projectPending() {
+	previous := make(map[uint64]*fingerprintPanelState, len(d.pending))
+	for _, p := range d.pending {
+		previous[p.snapshot.Version] = p.review
+	}
+	d.pending = nil
+	for _, v := range d.live.devices.Reviews() {
+		review := previous[v.Version]
+		if review == nil {
+			review = newFingerprintPanelState()
 		}
+		d.pending = append(d.pending, pendingDevice{
+			review: review, snapshot: v, id: v.ID, name: v.Name, via: v.Via, byCode: v.ByCode,
+			fingerprint: v.Fingerprint, revision: v.Revision, icon: desktopkit.IconDesktop,
+		})
+	}
+	if d.deviceTask == "invite" && d.matchingInlinePending() != nil {
+		d.clearPairingQR()
 	}
 }
 
-func (d *viewState) applyJoin(status api.Status) {
-	l := d.live
-	if l.join != nil {
-		inPeers := slices.ContainsFunc(status.Peers, func(p api.PeerStatus) bool { return p.ID == l.join.ID })
-		inPending := slices.ContainsFunc(status.Pending, func(p api.PendingPeer) bool { return p.ID == l.join.ID })
-		if inPeers && !inPending && (d.deviceTaskForID == "" || d.deviceHasAuthorizedBackend(l.join.ID, l.pairingBackend)) {
-			d.deviceTask = ""
-			d.deviceTaskForID = ""
-			d.deviceList.Value = l.join.ID
-			l.join = nil
-		}
+func (d *viewState) applyCandidates(candidates []desktopmodel.DeviceCandidate) {
+	d.candidates = nil
+	for _, c := range candidates {
+		d.candidates = append(d.candidates, deviceCandidate{id: c.ID, name: c.Name, introducer: strings.Join(c.IntroducedBy, "、"), backendID: c.BackendID, icon: desktopkit.IconDesktop})
 	}
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/cloudauth"
@@ -72,7 +73,7 @@ func TestRelaySettingsGroupRenderAndInteractions(t *testing.T) {
 			ctx:     context.Background(),
 			loaded:  true,
 			results: make(chan func(), 8),
-			config:  config.State{Config: cfg},
+			config:  settings.New(config.State{Config: cfg}),
 		},
 	}
 
@@ -188,7 +189,7 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 			ctx:     context.Background(),
 			loaded:  true,
 			results: make(chan func(), 8),
-			config:  config.State{Revision: "rev-1", Path: filepath.Join(dir, "config.toml"), Config: cfg},
+			config:  settings.New(config.State{Revision: "rev-1", Path: filepath.Join(dir, "config.toml"), Config: cfg}),
 		},
 		cloud: cloudAccountState{
 			httpClient: cloudSrv.Client(),
@@ -242,7 +243,7 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for relay provisioning")
 	}
-	d.live.busy = true // prevent saveLiveConfig from calling nil client in unit test; real IPC tested in settings-cloud-relay
+	d.live.busy = true // skip service writes here. settings-cloud-relay exercises real IPC.
 	fn()
 	d.live.busy = false
 	d.live.busySince = time.Time{}
@@ -251,7 +252,7 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 		t.Fatalf("expected 1 provision call and persisted dc-2, provCalls=%d ok=%v err=%v cred=%+v", provCalls, ok, err, loaded.DeviceCredential)
 	}
 	cfg.Sync.Relay.Enabled = true
-	d.live.config.Config.Sync.Relay.Enabled = true
+	d.live.config.Current().Config.Sync.Relay.Enabled = true
 	d.publishView()
 	tester.Frame()
 	assertAbsentTexts(t, strings.Join(tester.Texts(), " | "), "uc_dc_", "secretvalue")
@@ -318,7 +319,7 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	}
 	d.cloud.lastStatAt = time.Time{}
 	t.Setenv("UNIC_RELAY_ACCESS_KEY", "desktop-only-must-be-ignored")
-	cfg = d.live.config.Config
+	cfg = d.live.config.Current().Config
 	cfg.Sync.Relay.Enabled = false
 	cfg.Sync.Relay.AccessKeySet = false
 	cfg.Sync.Relay.EnvAccessKeySet = false
@@ -343,7 +344,7 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 
 	// Non-default Cloud-advertised RelayURL keeps sync.relay.url empty in config.
 	d.live.busy = true
-	d.live.config.Config.Sync.Relay.URL = ""
+	d.live.config.Current().Config.Sync.Relay.URL = ""
 	d.applyCloudRelayCredential(cloudauth.DeviceCredential{ID: "dc-nondefault", RelayURL: "http://127.0.0.1:45678"})
 	if d.relay.urlSynced != "" || d.relay.urlDraft != "" {
 		t.Fatalf("expected empty official url drafts after non-default cloud relay_url, got (%q, %q)", d.relay.urlDraft, d.relay.urlSynced)
@@ -405,7 +406,7 @@ func TestCloudAccountLoginPersistsSessionAndProvisionsRelay(t *testing.T) {
 			ctx:     context.Background(),
 			loaded:  true,
 			results: make(chan func(), 8),
-			config:  config.State{Revision: "rev-1", Path: filepath.Join(dir, "config.toml"), Config: cfg},
+			config:  settings.New(config.State{Revision: "rev-1", Path: filepath.Join(dir, "config.toml"), Config: cfg}),
 		},
 		cloud: cloudAccountState{
 			httpClient: cloudSrv.Client(),
@@ -492,7 +493,7 @@ func TestCloudRelayUsageQuotaDisplay(t *testing.T) {
 		live: &liveState{
 			ctx:     context.Background(),
 			results: make(chan func(), 4),
-			config:  config.State{Config: cfg, Path: filepath.Join(dir, "config.toml")},
+			config:  settings.New(config.State{Config: cfg, Path: filepath.Join(dir, "config.toml")}),
 		},
 		cloud: cloudAccountState{
 			signedIn: true,

@@ -583,10 +583,10 @@ func checkAuditManagement(t *testing.T, ctx context.Context, desktop *Desktop, c
 		tt.ClickAt(sw.Bounds.Center())
 		spin("apply audit switch", func() bool {
 			tt.Frame()
-			return !d.live.busy && (d.audit != nil) == enabled && d.live.config.Config.Audit.Enabled == enabled
+			return !d.live.busy && (d.audit != nil) == enabled && d.live.config.Current().Config.Audit.Enabled == enabled
 		})
 		_, err := client.GetAuditPluginPerf(ctx, engineapi.AuditPluginPerfQuery{Window: "1h"})
-		if (err == nil) != enabled || d.live.config.Config.Telemetry.Enabled || len(d.live.config.RestartRequired) > 0 {
+		if (err == nil) != enabled || d.live.config.Current().Config.Telemetry.Enabled || len(d.live.config.Current().RestartRequired) > 0 {
 			t.Fatalf("unexpected performance or config state after toggle to %t: %v", enabled, err)
 		}
 	}

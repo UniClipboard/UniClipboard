@@ -11,6 +11,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -151,9 +152,9 @@ func (p *ProcessPanel) Focus() {
 func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 	q := newLiveQuick(p.ctx, p.client, "system", p.root)
 	q.live.d.openURL = p.openURL
-	q.live.d.live.config.Config = p.settings()
+	q.live.d.live.config = settings.New(config.State{Config: p.settings()})
 	q.live.d.preferredLanguages = append([]string(nil), p.preferredLanguages...)
-	q.live.d.language = q.live.d.live.config.Config.Desktop.Language
+	q.live.d.language = q.live.d.live.config.Current().Config.Desktop.Language
 	q.live.d.devices = []device{{id: "local"}}
 	q.keepFocus = p.native.keepFocus
 	// Routed typing appends to the buffer. Keep filters and failed merge recovery.
@@ -296,7 +297,7 @@ func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError 
 	q.live.system.Open()
 	placeStart := time.Now()
 	pos := p.resolvePanelPosition(q, target)
-	q.telemetry.recordPlacement(time.Since(placeStart), q.live.d.live.config.Config.Desktop.QuickPanelPositionOrDefault())
+	q.telemetry.recordPlacement(time.Since(placeStart), q.live.d.live.config.Current().Config.Desktop.QuickPanelPositionOrDefault())
 	// The first-page read runs while the native window is being created.
 	q.telemetry.markHistoryLoadStart()
 	q.live.d.browseHistory(history.Reconcile)
@@ -313,7 +314,7 @@ func (p *ProcessPanel) resolvePanelPosition(q *quickPanelState, target quickpane
 	if !ok {
 		return nil
 	}
-	cfg := q.live.d.live.config.Config.Desktop
+	cfg := q.live.d.live.config.Current().Config.Desktop
 	mode := cfg.QuickPanelPositionOrDefault()
 	anchor, captured := resolver.CapturePlacement(mode, target)
 	if !captured {

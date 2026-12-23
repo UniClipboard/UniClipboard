@@ -3,7 +3,6 @@ package desktopui
 import (
 	"context"
 	"fmt"
-	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -15,13 +14,14 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
 	"github.com/uniclipboard/unic/plugin"
-	"github.com/uniclipboard/unic/plugin/settings"
+	pluginsettings "github.com/uniclipboard/unic/plugin/settings"
 )
 
 const (
@@ -372,7 +372,7 @@ func (d *viewState) marketplaceEntry(id string) (api.MarketplaceEntry, bool) {
 // specific language overrides its primary language, which overrides the
 // catalog's default text. Installation and identity fields are untouched.
 func (d *viewState) localizedMarketplaceEntry(entry api.MarketplaceEntry) api.MarketplaceEntry {
-	chain := settings.LanguageChain(d.currentLanguage())
+	chain := pluginsettings.LanguageChain(d.currentLanguage())
 	for _, tag := range slices.Backward(chain) {
 		for language, text := range entry.I18N {
 			if !strings.EqualFold(language, tag) {
@@ -413,7 +413,7 @@ func (d *viewState) installedExternalPlugin(id string) (api.PluginInfo, bool) {
 	return api.PluginInfo{}, false
 }
 
-func (d *viewState) setExternalPluginEnabled(cfg config.Config, id string, on bool) {
+func (d *viewState) setExternalPluginEnabled(id string, on bool) {
 	if d.live.busy {
 		return
 	}
@@ -428,26 +428,13 @@ func (d *viewState) setExternalPluginEnabled(cfg config.Config, id string, on bo
 		d.stopExternalPlugin(id)
 		return
 	}
-	cfg.Plugins.Lua = slices.DeleteFunc(slices.Clone(cfg.Plugins.Lua), func(x string) bool { return x == id })
-	cfg.Plugins.Order = slices.DeleteFunc(slices.Clone(cfg.Plugins.Order), func(x string) bool { return x == id })
-	if cfg.Plugins.Instances != nil {
-		cfg.Plugins.Instances = maps.Clone(cfg.Plugins.Instances)
-		if in, known := cfg.Plugins.Instances[id]; known {
-			in.Enabled = nil
-			if !on {
-				in.Enabled = &on
-			}
-			cfg.Plugins.Instances[id] = in
+	d.editSettingsThen(settings.ExternalPluginEnabled(id, on), func() {
+		if idx := slices.IndexFunc(d.live.externalPlugins, func(item api.PluginInfo) bool { return item.ID == id }); idx >= 0 {
+			d.live.externalPlugins = slices.Clone(d.live.externalPlugins)
+			d.live.externalPlugins[idx].Configured = on
 		}
-	}
-	if on {
-		cfg.Plugins.Order = append(cfg.Plugins.Order, id)
-	}
-	if idx := slices.IndexFunc(d.live.externalPlugins, func(item api.PluginInfo) bool { return item.ID == id }); idx >= 0 {
-		d.live.externalPlugins = slices.Clone(d.live.externalPlugins)
-		d.live.externalPlugins[idx].Configured = on
-	}
-	d.savePluginConfig(cfg)
+	})
+	d.publishView()
 }
 
 func (d *viewState) startExternalPlugin(id string) {
@@ -552,18 +539,17 @@ func (d *viewState) installMarketplacePlugin(req api.PluginInstallRequest, displ
 	d.publishView()
 
 	client := l.client
-	configRevision := l.config.Revision
+	saved := l.config.Read()
 	settingsID := p.id
 	go func() {
 		defer installCancel()
 		info, err := client.InstallPlugin(installCtx, req)
 		var plugins []api.PluginInfo
-		var saved config.State
 		if err == nil {
 			refreshCtx, refreshCancel := context.WithTimeout(l.ctx, 5*time.Second)
 			plugins, _ = client.Plugins(refreshCtx)
 			if req.Enable {
-				saved, _ = client.Config(refreshCtx)
+				saved.Load(refreshCtx, client)
 			}
 			refreshCancel()
 		}
@@ -607,8 +593,8 @@ func (d *viewState) installMarketplacePlugin(req api.PluginInstallRequest, displ
 				}
 			}
 			l.applyPluginInstall(info, plugins)
-			if saved.Revision != "" && !l.busy && l.config.Revision == configRevision {
-				l.config = saved
+			if !l.busy && l.config.Accept(saved) {
+				d.projectSavedSettings()
 			}
 			l.metadata.Request(refresh.Plugins | refresh.Devices | refresh.Config)
 
@@ -712,15 +698,18 @@ func (d *viewState) uninstallExternalPlugin(id, displayName string) {
 	l.startBusy("")
 	defer l.scheduleWake(d)
 	client := l.client
+	saved := l.config.Read()
 	if !l.enqueue(func(ctx context.Context) func() {
 		err := client.UninstallPlugin(ctx, id)
 		var plugins []api.PluginInfo
-		var saved config.State
 		if err == nil {
 			plugins, _ = client.Plugins(ctx)
-			saved, _ = client.Config(ctx)
+			saved.Load(ctx, client)
 		}
 		return func() {
+			if l.config.Accept(saved) {
+				d.projectSavedSettings()
+			}
 			l.stopBusy()
 			p.uninstallOpen = false
 			if err != nil {
@@ -730,9 +719,6 @@ func (d *viewState) uninstallExternalPlugin(id, displayName string) {
 			}
 			if plugins != nil {
 				l.externalPlugins = plugins
-			}
-			if saved.Revision != "" {
-				l.config = saved
 			}
 			if p.id == id {
 				p.id = ""
@@ -1369,7 +1355,7 @@ func (d *viewState) marketplaceInstalledActions(k desktopkit.Kit, entry api.Mark
 				return
 			}
 			defer d.publishView()
-			d.setExternalPluginEnabled(l.config.Config, inst.ID, true)
+			d.setExternalPluginEnabled(inst.ID, true)
 		})
 	} else {
 		k.Button(d.tr("停用"), desktopkit.ButtonProps{}).Key("m-disable").Disabled(func() bool { return installing || d.pluginBusy() }).OnClick(func() {
@@ -1377,7 +1363,7 @@ func (d *viewState) marketplaceInstalledActions(k desktopkit.Kit, entry api.Mark
 				return
 			}
 			defer d.publishView()
-			d.setExternalPluginEnabled(l.config.Config, inst.ID, false)
+			d.setExternalPluginEnabled(inst.ID, false)
 		})
 	}
 	if pluginConfigurable(inst) {
@@ -1530,25 +1516,6 @@ func stageEffectiveOrder(configuredOrder, candidates []string) []string {
 	return out
 }
 
-// reorderPluginStage swaps idx and idx+delta within stageOrder and writes the
-// updated stage sequence back into configuredOrder without dropping any other
-// enabled external plugins (sync backends, actions, or other stages).
-func reorderPluginStage(configuredOrder, stageOrder []string, idx, delta int) []string {
-	target := idx + delta
-	if idx < 0 || idx >= len(stageOrder) || target < 0 || target >= len(stageOrder) {
-		return slices.Clone(configuredOrder)
-	}
-	swapped := slices.Clone(stageOrder)
-	swapped[idx], swapped[target] = swapped[target], swapped[idx]
-	next := make([]string, 0, len(configuredOrder)+len(swapped))
-	for _, id := range configuredOrder {
-		if !slices.Contains(stageOrder, id) {
-			next = append(next, id)
-		}
-	}
-	return append(next, swapped...)
-}
-
 func (d *viewState) pluginOrderIconTile(k desktopkit.Kit, id string) func() {
 	if b, ok := builtinPluginByID(id); ok {
 		return func() {
@@ -1677,6 +1644,7 @@ func (d *viewState) pipelineOverviewCard(k desktopkit.Kit) {
 }
 
 func (d *viewState) renderPluginStageGroup(k desktopkit.Kit, key, title, footer, emptyText string, stageOrder []string) {
+	reviewed := d.live.config.Current().Config.Plugins
 	l := d.live
 
 	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr(title), Footer: d.tr(footer)}, func() {
@@ -1707,18 +1675,14 @@ func (d *viewState) renderPluginStageGroup(k desktopkit.Kit, key, title, footer,
 						return
 					}
 					defer d.publishView()
-					cfg := d.live.config.Config
-					cfg.Plugins.Order = reorderPluginStage(cfg.Plugins.Order, stageOrder, idx, -1)
-					d.savePluginConfig(cfg)
+					d.editSettings(settings.MovePlugin(stageOrder, pluginID, -1).ForPlugins(reviewed))
 				})
 				k.Button(d.tr("下移"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall}).Key("down-" + pluginID).Disabled(func() bool { return idx == len(stageOrder)-1 || d.pluginBusy() }).Style(s.Disabled(s.Opacity(.5))).OnClick(func() {
 					if l.busy {
 						return
 					}
 					defer d.publishView()
-					cfg := d.live.config.Config
-					cfg.Plugins.Order = reorderPluginStage(cfg.Plugins.Order, stageOrder, idx, 1)
-					d.savePluginConfig(cfg)
+					d.editSettings(settings.MovePlugin(stageOrder, pluginID, 1).ForPlugins(reviewed))
 				})
 			}).Key("ord-" + pluginID)
 		}
@@ -1804,7 +1768,7 @@ func (d *viewState) pluginMirrorSettingsGroup(k desktopkit.Kit, cfg config.Confi
 				{Value: "custom", Label: d.tr("自定义镜像")},
 			}
 			d.pluginSelect(mirrorMode, d.tr("下载源"), items, func(mode string) {
-				d.applyPluginMirrorMode(d.live.config.Config, mode)
+				d.applyPluginMirrorMode(mode)
 			}, k).Key("plugin-mirror-mode")
 		}).Key("plugin-mirror-select")
 		ui.Show(func() bool { d.viewRevision().Get(); return p.mirrorCustomOpen }, func() {
@@ -1813,20 +1777,18 @@ func (d *viewState) pluginMirrorSettingsGroup(k desktopkit.Kit, cfg config.Confi
 	}).Key("plugin-mirror-group")
 }
 
-func (d *viewState) applyPluginMirrorMode(cfg config.Config, mirrorMode string) {
+func (d *viewState) applyPluginMirrorMode(mirrorMode string) {
 	p := &d.pluginSettings
 	p.mirrorError = ""
 	switch mirrorMode {
 	case "direct":
 		p.mirrorCustomOpen = false
 		p.mirrorDraft = ""
-		cfg.Plugins.MirrorURL = ""
-		d.savePluginConfig(cfg)
+		d.editSettings(settings.PluginMirror(""))
 	case "official":
 		p.mirrorCustomOpen = false
 		p.mirrorDraft = config.OfficialPluginMirrorURL
-		cfg.Plugins.MirrorURL = config.OfficialPluginMirrorURL
-		d.savePluginConfig(cfg)
+		d.editSettings(settings.PluginMirror(config.OfficialPluginMirrorURL))
 	case "custom":
 		p.mirrorCustomOpen = true
 		if p.mirrorDraft == "" || p.mirrorDraft == config.OfficialPluginMirrorURL {
@@ -1852,9 +1814,8 @@ func (d *viewState) pluginMirrorCustomForm(k desktopkit.Kit) {
 		}
 		p.mirrorError = ""
 		errorText.Set("")
-		cfg := l.config.Config
-		cfg.Plugins.MirrorURL = next
-		d.savePluginConfig(cfg)
+		d.editSettings(settings.PluginMirror(next))
+		d.publishView()
 	}
 	ui.Column().Key("plugin-mirror-custom").Style(s.Padding(10, 14), s.Gap(8)).Children(func() {
 		field := k.FormField(desktopkit.FormFieldProps{
@@ -1890,9 +1851,7 @@ func (d *viewState) pluginsAdvancedView(k desktopkit.Kit, cfg config.Config) {
 				{Value: "block_sync", Label: d.tr("禁止同步此条目")},
 			}
 			d.pluginSelect(policy, d.tr("当插件运行出错时"), items, func(policy string) {
-				next := l.config.Config
-				next.Plugins.OnError = policy
-				d.savePluginConfig(next)
+				d.editSettings(settings.GlobalPluginErrorPolicy(policy))
 			}, k).Key("global-on-error-select")
 		}).Key("global-on-error")
 	}).Key("plugin-global-error")

@@ -64,10 +64,10 @@ func scenarioSheetResizeMotion(t *testing.T) {
 					click("显示本机配对码")
 					tt.Advance(350 * time.Millisecond)
 					// Establish the same populated QR state before measuring each opening.
-					if d.inviteCode == "" && !d.live.busy {
+					if d.live.devices.Pairing.Code == "" && !d.live.busy {
 						click("刷新")
 					}
-					waitFixtureView(t, tt, func() bool { return d.inviteCode != "" && !d.live.busy })
+					waitFixtureView(t, tt, func() bool { return d.live.devices.Pairing.Code != "" && !d.live.busy })
 					tt.Advance(350 * time.Millisecond)
 				}
 				read := func(step string) ui.Rect {

@@ -28,7 +28,7 @@ func TestGlobalShortcutConflictShownInShortcutsNotQuickPanel(t *testing.T) {
 	retried := 0
 
 	d := newFixtureDesktop(t, "settings", "light")
-	d.live.config.Config = cfg
+	d.live.config.Current().Config = cfg
 	d.shortcuts.status = "granted"
 	d.shortcuts.loaded = true
 	d.globalShortcutConflicts = func() []GlobalShortcutConflict { return conflicts }

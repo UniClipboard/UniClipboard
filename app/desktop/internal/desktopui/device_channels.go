@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 )
 
 func (d *viewState) syncChannelOverview(k desktopkit.Kit, width float32, local bool) {
@@ -44,7 +45,7 @@ func (d *viewState) syncChannelOverview(k desktopkit.Kit, width float32, local b
 
 			for start := 0; start < len(d.syncChannels); start += columns {
 				items := d.syncChannels[start:min(start+columns, len(d.syncChannels))]
-				ui.Row().Key(items[0].id).Style(s.Gap(12), s.Align(s.Stretch)).Children(func() {
+				ui.Row().Key(items[0].ID).Style(s.Gap(12), s.Align(s.Stretch)).Children(func() {
 					for _, ch := range items {
 
 						d.syncChannelCard(k, ch, local)
@@ -58,9 +59,9 @@ func (d *viewState) syncChannelOverview(k desktopkit.Kit, width float32, local b
 	})
 }
 
-func (d *viewState) syncChannelCard(k desktopkit.Kit, ch syncChannel, local bool) {
+func (d *viewState) syncChannelCard(k desktopkit.Kit, ch desktopmodel.SyncChannel, local bool) {
 	tone := desktopkit.StatusNeutral
-	switch ch.state {
+	switch ch.State {
 	case "running":
 		tone = desktopkit.StatusPositive
 	case "unavailable":
@@ -69,13 +70,13 @@ func (d *viewState) syncChannelCard(k desktopkit.Kit, ch syncChannel, local bool
 		tone = desktopkit.StatusWarning
 	}
 	var kinds []string
-	if !ch.noText {
+	if !ch.NoText {
 		kinds = append(kinds, d.tr("文本"))
 	}
-	if !ch.noImages {
+	if !ch.NoImages {
 		kinds = append(kinds, d.tr("图片"))
 	}
-	if !ch.noFiles {
+	if !ch.NoFiles {
 		kinds = append(kinds, d.tr("文件"))
 	}
 	if len(kinds) == 0 {
@@ -87,22 +88,22 @@ func (d *viewState) syncChannelCard(k desktopkit.Kit, ch syncChannel, local bool
 			ui.Column().Key("meta").Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 				ui.Row().Key("title-row").Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 
-					if icon := d.syncPluginImage(ch.id); icon != nil {
+					if icon := d.syncPluginImage(ch.ID); icon != nil {
 						ui.Image(func() ui.ImageSource { return icon }).Fit(ui.Contain).Key("icon").Style(s.Width(18), s.Height(18), s.NoShrink(true)).AccessHidden(true)
 					}
 
-					k.Text(d.channelDisplayName(ch.id), desktopkit.TextProps{Emphasized: true, Truncate: true}).Key("name").Style(s.MinWidth(0))
+					k.Text(d.channelDisplayName(ch.ID), desktopkit.TextProps{Emphasized: true, Truncate: true}).Key("name").Style(s.MinWidth(0))
 				})
 				meta := strings.Join(kinds, " · ")
-				if showImplementationID(ch.implementationID) {
-					meta = ch.implementationID + " · " + meta
+				if showImplementationID(ch.ImplementationID) {
+					meta = ch.ImplementationID + " · " + meta
 				}
 				k.Text(meta, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true}).Key("meta-line")
 			})
 
-			d.statusPill(k, d.channelStateLabel(ch.state), tone).Style(s.NoShrink(true))
+			d.statusPill(k, d.channelStateLabel(ch.State), tone).Style(s.NoShrink(true))
 		})
-		if ch.restart {
+		if ch.Restart {
 
 			d.inlineBadge(k, d.tr("需重启"), desktopkit.StatusWarning).Style(s.AlignSelf(s.Start))
 		}
@@ -116,26 +117,26 @@ func (d *viewState) syncChannelCard(k desktopkit.Kit, ch syncChannel, local bool
 			k.Button(d.tr("插件设置"), desktopkit.ButtonProps{
 				Variant: desktopkit.Link, Size: desktopkit.SizeSmall,
 			}).Key("settings").Style(s.Shrink(0)).OnClick(func() {
-				d.openPluginSettings(ch.id)
+				d.openPluginSettings(ch.ID)
 			})
 		})
 	})
 }
 
-func (d *viewState) syncChannelLinks(ch syncChannel) string {
+func (d *viewState) syncChannelLinks(ch desktopmodel.SyncChannel) string {
 	var links []string
 	label := "关联设备：%s"
-	if ch.externalChannels {
+	if ch.ExternalChannels {
 		label = "外部渠道：%s"
 		for _, external := range d.channels {
-			if external.backendID == ch.id {
+			if external.backendID == ch.ID {
 				links = append(links, external.name)
 			}
 		}
 	} else {
 		for _, v := range d.devices {
 			if slices.ContainsFunc(v.bindings, func(b deviceBinding) bool {
-				return b.state == "authorized" && b.instanceID == ch.id
+				return b.state == "authorized" && b.instanceID == ch.ID
 			}) {
 				links = append(links, v.displayName())
 			}

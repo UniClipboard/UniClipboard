@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	desktopsettings "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -399,8 +400,8 @@ func TestUnicSecuritySchemaFormAndStagedOrderUI(t *testing.T) {
 
 	desk.d.live.externalPlugins = []api.PluginInfo{thirdPartySync, thirdPartyAnnotator, secPlugin}
 	// Simulate user installing third-party sync & annotator first, then unic.security last.
-	desk.d.live.config.Config.Plugins.Order = []string{"thirdparty.sync", "thirdparty.tagger", "unic.security"}
-	desk.d.live.config.Config.Desktop.Language = "zh-CN"
+	desk.d.live.config.Current().Config.Plugins.Order = []string{"thirdparty.sync", "thirdparty.tagger", "unic.security"}
+	desk.d.live.config.Current().Config.Desktop.Language = "zh-CN"
 
 	form := &pluginSettingsForm{}
 	if err := form.load(api.PluginSettings{
@@ -492,7 +493,7 @@ func TestReorderPluginStagePreservesSyncBackendsAndOtherStages(t *testing.T) {
 	configured := []string{"thirdparty.sync", "thirdparty.tagger", "unic.security"}
 	annotateStage := []string{"builtin.classify", "example.texttools", "thirdparty.tagger"}
 
-	next := reorderPluginStage(configured, annotateStage, 2, -1)
+	next := desktopsettings.ReorderPluginStage(configured, annotateStage, 2, -1)
 	// Sync backend and guard plugin must remain enabled in plugins.order.
 	for _, mustKeep := range []string{"thirdparty.sync", "unic.security", "thirdparty.tagger"} {
 		if !slices.Contains(next, mustKeep) {

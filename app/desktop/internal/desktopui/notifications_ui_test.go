@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	engineapi "github.com/uniclipboard/unic/engine/api"
+
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -20,17 +22,6 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 	defer cancel()
 
 	d := newFixtureDesktop(t, "history", "light")
-	d.pending = []pendingDevice{
-		{
-			id:          "dev-m02",
-			name:        "M02 Physical",
-			byCode:      true,
-			fingerprint: "8F18 D856 C0E4 D7DF",
-			revision:    1,
-			icon:        desktopkit.IconDesktop,
-			paths:       []pendingPath{{id: "bp-1", instanceID: "builtin.tailcat", state: "pending", revision: 1}},
-		},
-	}
 	d.live = &liveState{
 		ctx:     ctx,
 		cancel:  cancel,
@@ -42,11 +33,13 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 		jobs:    make(chan func(context.Context) func(), 16),
 		items:   map[string]api.HistoryItem{},
 
-		pending: map[string]api.PendingPeer{
-			"dev-m02": {ID: "dev-m02", Name: "M02 Physical", ByCode: true, Fingerprint: "8F18 D856 C0E4 D7DF", Revision: 1},
-		},
-		config: config.State{Revision: "rev-1", Config: config.Default()},
+		config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
 	}
+	d.live.devices.Accept(api.Status{Pending: []api.PendingPeer{
+		{ID: "dev-m02", Name: "M02 Physical", ByCode: true, Fingerprint: "8F18 D856 C0E4 D7DF", Revision: 1, Paths: []engineapi.DeviceBinding{{ID: "bp-1", InstanceID: "builtin.tailcat", State: "pending", Revision: 1}}},
+	}}, false)
+	d.projectPending()
+
 	screen := &Desktop{d: d}
 
 	var badgeCounts []int
@@ -100,7 +93,7 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 	// Clearing pending items updates badge count to 0.
 	d.live.results <- func() {
 		d.pending = nil
-		d.live.pending = map[string]api.PendingPeer{}
+		d.live.devices.Accept(api.Status{}, false)
 	}
 	d.live.wake()
 	tt.Frame()
@@ -126,8 +119,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 		jobs:    make(chan func(context.Context) func(), 16),
 		items:   map[string]api.HistoryItem{},
 
-		pending: map[string]api.PendingPeer{},
-		config:  config.State{Revision: "rev-1", Config: config.Default()},
+		config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
 	}
 	screen := &Desktop{d: d}
 
@@ -212,17 +204,6 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 
 		// 1. History page (dark) with red badge on 管理设备… and pending guidance toast.
 		sd := newFixtureDesktop(t, "history", "dark")
-		sd.pending = []pendingDevice{
-			{
-				id:          "dev-m02",
-				name:        "M02 Physical",
-				byCode:      true,
-				fingerprint: "8F18 D856 C0E4 D7DF D6BD C71F 5D28 B72C",
-				revision:    1,
-				icon:        desktopkit.IconDesktop,
-				paths:       []pendingPath{{id: "bp-1", instanceID: "builtin.tailcat", state: "pending", revision: 1}},
-			},
-		}
 		sd.live = &liveState{
 			ctx:     ctx,
 			cancel:  cancel,
@@ -234,11 +215,13 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 			jobs:    make(chan func(context.Context) func(), 16),
 			items:   map[string]api.HistoryItem{},
 
-			pending: map[string]api.PendingPeer{
-				"dev-m02": {ID: "dev-m02", Name: "M02 Physical", ByCode: true, Fingerprint: "8F18 D856 C0E4 D7DF D6BD C71F 5D28 B72C", Revision: 1},
-			},
-			config: config.State{Revision: "rev-1", Config: config.Default()},
+			config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
 		}
+		sd.live.devices.Accept(api.Status{Pending: []api.PendingPeer{
+			{ID: "dev-m02", Name: "M02 Physical", ByCode: true, Fingerprint: "8F18 D856 C0E4 D7DF D6BD C71F 5D28 B72C", Revision: 1, Paths: []engineapi.DeviceBinding{{ID: "bp-1", InstanceID: "builtin.tailcat", State: "pending", Revision: 1}}},
+		}}, false)
+		sd.projectPending()
+
 		sc := &Desktop{d: sd}
 		st := ui.NewTesterWith(sc.View, 1100, 720, ui.TesterOptions{Dark: true})
 		st.SetScale(2)
@@ -286,8 +269,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 				jobs:    make(chan func(context.Context) func(), 16),
 				items:   map[string]api.HistoryItem{},
 
-				pending: map[string]api.PendingPeer{},
-				config:  config.State{Revision: "rev-1", Config: config.Default()},
+				config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
 			}
 			nsc := &Desktop{d: nd}
 			nsc.SetNotificationActions(

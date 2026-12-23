@@ -172,7 +172,7 @@ func (d *viewState) workspaceSidebarBadge() *desktopkit.StatusTone {
 }
 
 func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []desktopkit.ActivityRailItem) {
-	overrides := d.live.config.Config.Desktop.Shortcuts
+	overrides := d.live.config.Current().Config.Desktop.Shortcuts
 
 	historyItem := desktopkit.ActivityRailItem{
 		ID:     "history",
@@ -444,7 +444,7 @@ func (d *viewState) pluginSidebarSections() []desktopkit.SidebarNavSection {
 		},
 	}
 
-	cfg := d.live.config.Config
+	cfg := d.live.config.Current().Config
 	builtinItems := make([]desktopkit.SidebarNavItem, 0, len(builtinPluginEntries))
 	for _, entry := range builtinPluginEntries {
 		e := entry

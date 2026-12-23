@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -160,7 +161,7 @@ func scenarioSettingsAppearance(t *testing.T) {
 	}
 	project := func(state config.State, expected string) {
 		t.Helper()
-		d := &viewState{live: &liveState{config: state}}
+		d := &viewState{live: &liveState{config: settings.New(state)}}
 		d.projectLiveConfig()
 		if d.theme != expected {
 			t.Fatalf("production config projection: got %q, want %q", d.theme, expected)

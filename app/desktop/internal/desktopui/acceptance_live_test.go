@@ -23,10 +23,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+
 	"github.com/BurntSushi/toml"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -102,8 +105,16 @@ func scenarioDesktopLiveData(t *testing.T) {
 	defer stop()
 	client := api.NewClient(filepath.Join(home, "unic.sock"))
 	sendInputs := make(chan api.SubmitInput, 2)
+	var pairStatus atomic.Int32
 	client.WrapTransport(func(next http.RoundTripper) http.RoundTripper {
 		return historySendTransport(func(r *http.Request) (*http.Response, error) {
+			if r.Method == http.MethodPost && r.URL.Path == "/v1/peers" {
+				res, err := next.RoundTrip(r)
+				if res != nil {
+					pairStatus.Store(int32(res.StatusCode))
+				}
+				return res, err
+			}
 			if r.Method == http.MethodPost && r.URL.Path == "/v1/submissions" {
 				body, err := r.GetBody()
 				if err != nil {
@@ -313,7 +324,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	if e != nil || bytes.Contains(rawColors, []byte("palette-created")) || bytes.Contains(rawColors, []byte("acceptance")) {
 		t.Fatal("color presentation leaked tag names", e)
 	}
-	for _, overrides := range []map[string]string{{"raw-name": "blue"}, {tagColorKey("acceptance"): "red"}} {
+	for _, overrides := range []map[string]string{{"raw-name": "blue"}, {settings.TagKey("acceptance"): "red"}} {
 		invalid := savedColors.Config
 		invalid.Desktop.TagColors = overrides
 		var data bytes.Buffer
@@ -327,7 +338,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	checks = append(checks, "create-and-attach saves name-free color configuration and real history; invalid keys/colors are rejected")
 	// A stale color command must not overwrite another client's valid config.
 	changed := savedColors.Config
-	changed.Desktop.TagColors = map[string]string{tagColorKey("acceptance"): "green", tagColorKey("palette-created"): "blue", tagColorKey("builtin:link"): "#123abc", tagColorKey("builtin:code"): "#ab12cd"}
+	changed.Desktop.TagColors = map[string]string{settings.TagKey("acceptance"): "green", settings.TagKey("palette-created"): "blue", settings.TagKey("builtin:link"): "#123abc", settings.TagKey("builtin:code"): "#ab12cd"}
 	var colorData bytes.Buffer
 	if e = toml.NewEncoder(&colorData).Encode(changed); e != nil {
 		t.Fatal(e)
@@ -545,19 +556,17 @@ func scenarioDesktopLiveData(t *testing.T) {
 	}
 	spin("next page", func() bool { return len(d.entries) == 56 && !d.live.loading })
 	checks = append(checks, "cursor pagination keeps earlier loaded records")
-	cfg := d.live.config.Config
+	cfg := d.live.config.Current().Config
 	cfg.Sync.Automatic = false
-	d.saveLiveConfig(cfg)
-	spin("save config", func() bool { return !d.live.busy && !d.live.config.Config.Sync.Automatic })
+	d.editSettings(settings.SyncPreferences(cfg.Sync))
+	spin("save config", func() bool { return !d.live.busy && !d.live.config.Current().Config.Sync.Automatic })
 	saved, e := client.Config(ctx)
 	if e != nil || saved.Config.Sync.Automatic {
 		t.Fatal("config not saved", e)
 	}
 	checks = append(checks, "configuration CAS persists existing settings")
 	for _, language := range []string{"en", "ja", "pt-BR", "ru", "de", "zh-CN"} {
-		cfg = d.live.config.Config
-		cfg.Desktop.Language = language
-		d.saveLiveConfig(cfg)
+		d.editSettings(settings.Language(language))
 		spin("save language "+language, func() bool { return !d.live.busy && d.currentLanguage() == language })
 		saved, e = client.Config(ctx)
 		if e != nil || saved.Config.Desktop.Language != language {
@@ -612,9 +621,39 @@ func scenarioDesktopLiveData(t *testing.T) {
 	var ticket string
 	wait("peer ticket", func() bool { ticket, e = remote.ExportTicket(ctx); return e == nil })
 	d.pairLive(ticket, "")
-	spin("pending approval", func() bool { return !d.live.busy && len(d.pending) == 1 })
+	if !d.live.busy {
+		t.Fatal("Desktop did not admit the pairing request")
+	}
+	spin("pending approval", func() bool {
+		if !d.live.busy && d.live.message != "" {
+			t.Fatalf("pairing failed before approval (HTTP %d)", pairStatus.Load())
+		}
+		return !d.live.busy && len(d.pending) == 1
+	})
+	if status := pairStatus.Load(); status < 200 || status >= 300 {
+		t.Fatalf("no successful pairing response (HTTP %d)", status)
+	}
 	reviewed := d.pending[0]
-	d.approveLive(reviewed.id, true)
+	// The active request exists on both production services. An obsolete
+	// confirmation must never become an admissible write, even for that ID.
+	for _, change := range []func(*desktopmodel.DeviceReview){
+		func(v *desktopmodel.DeviceReview) { v.Version-- },
+		func(v *desktopmodel.DeviceReview) { v.Revision++ },
+		func(v *desktopmodel.DeviceReview) { v.Fingerprint = "different" },
+	} {
+		stale := reviewed.snapshot
+		change(&stale)
+		d.decidePairing(stale, desktopmodel.AcceptPairing, false, "")
+		if d.live.busy || len(d.pending) != 1 || d.pending[0].snapshot.Version != reviewed.snapshot.Version {
+			t.Fatal("a stale review admitted approval or replaced the current request")
+		}
+	}
+	pendingBeforeApproval, pendingErr := client.Pending(ctx)
+	if pendingErr != nil || len(pendingBeforeApproval) != 1 || pendingBeforeApproval[0].ID != reviewed.snapshot.ID {
+		t.Fatal("approval did not wait for the current explicit confirmation")
+	}
+	checks = append(checks, "stale confirmation generation, revision and fingerprint leave the actual request pending")
+	d.decidePairing(reviewed.snapshot, desktopmodel.AcceptPairing, false, "")
 	spin("local approval", func() bool { return !d.live.busy })
 	wait("remote pending", func() bool { p, e := remote.Pending(ctx); return e == nil && len(p) == 1 })
 	requests, e := remote.Pending(ctx)
@@ -625,7 +664,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	if _, e = remote.Approve(ctx, r.ID, api.Approval{Fingerprint: r.Fingerprint, Revision: r.Revision, Bindings: r.Bindings}); e != nil {
 		t.Fatal(e)
 	}
-	spin("paired devices", func() bool { return len(d.devices) == 2 && d.live.join == nil })
+	spin("paired devices", func() bool { return len(d.devices) == 2 && d.live.devices.Pairing.Join == nil })
 	checks = append(checks, "desktop ticket pairing and exact fingerprint/revision approval connect two production services")
 	sendID := d.entries[0].id
 	checkHistorySendCancellation(t, ctx, client.Path, sendID)
@@ -633,7 +672,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	checkHistoryResend(ctx, t, desktop, client, remote, sendID, d.devices[1].id, sendInputs, spin)
 	checks = append(checks, "Send to all devices and Retry leave the original sender history IDs intact; a successful Retry shows remote receipt and preserves the history action dock")
 	// The snapshot revision remains authoritative for settings too.
-	staleConfig := d.live.config.Config
+	staleConfig := d.live.config.Current().Config
 	active, e := client.Config(ctx)
 	if e != nil {
 		t.Fatal(e)
@@ -642,7 +681,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	if _, e = client.SaveConfig(ctx, active.Revision, raw); e != nil {
 		t.Fatal(e)
 	}
-	d.saveLiveConfig(staleConfig)
+	d.editSettings(settings.SyncPreferences(staleConfig.Sync))
 	spin("config conflict", func() bool { return !d.live.busy && d.live.message != "" })
 	actual, e := client.Config(ctx)
 	if e != nil || actual.Config.DeviceName != "Concurrent name" {
@@ -712,7 +751,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 		tt.CancelPress()
 		spin("failure policy "+step.choice, func() bool {
 			tt.Frame()
-			return !d.live.busy && d.live.config.Config.Plugins.Instances["builtin.classify"].OnError == step.want
+			return !d.live.busy && d.live.config.Current().Config.Plugins.Instances["builtin.classify"].OnError == step.want
 		})
 		saved, e := client.Config(ctx)
 		if e != nil || saved.Config.Plugins.Instances["builtin.classify"].OnError != step.want || saved.Config.Plugins.Instances["builtin.security"].OnError != "" {

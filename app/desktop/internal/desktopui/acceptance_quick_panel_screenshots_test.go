@@ -166,7 +166,7 @@ func checkFloatingHints(t *testing.T, dir string) {
 	snap := stackhelper.Snapshot{Active: true, Mode: stackhelper.ModeEmptyCollect, Capacity: 50, ShortcutsActive: true}
 	w, h := stackui.WindowSize(stackui.DisplayCursorStack, snap)
 	for _, lang := range []string{"en", "zh-CN", "de", "ru", "pt-BR", "ja"} {
-		p.live.d.live.config.Config.Desktop.Language = lang
+		p.live.d.live.config.Current().Config.Desktop.Language = lang
 		options := ui.TesterOptions{Dark: true}
 		panel := ui.NewTesterWith(p.panel, 380, 366, options)
 		stack := ui.NewTesterWith(func() {

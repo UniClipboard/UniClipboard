@@ -2,7 +2,6 @@ package desktopui
 
 import (
 	"fmt"
-	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -11,6 +10,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -316,22 +316,6 @@ func isPluginGlyph(name string) bool {
 	return false
 }
 
-// pluginConfigForEdit isolates the mutable instance map from the service snapshot.
-func (d *viewState) pluginConfigForEdit() config.Config {
-	cfg := d.live.config.Config
-	cfg.Plugins.Instances = maps.Clone(cfg.Plugins.Instances)
-	if cfg.Plugins.Instances == nil {
-		cfg.Plugins.Instances = make(map[string]config.Instance)
-	}
-	return cfg
-}
-
-func (d *viewState) savePluginConfig(cfg config.Config) {
-	d.saveLiveConfig(cfg)
-	d.live.scheduleWake(d)
-	d.publishView()
-}
-
 func (d *viewState) pluginBusy() bool {
 	d.viewRevision().Get()
 	return d.live.showBusy()
@@ -370,10 +354,10 @@ func (d *viewState) pluginSettingsContent(k desktopkit.Kit, id, view string) {
 	}
 	state := ui.NewMemoFunc(func() snapshot {
 		d.viewRevision().Get()
-		cfg := l.config.Config
+		cfg := l.config.Current().Config
 		var next snapshot
 		next.config = cfg.Plugins
-		for _, key := range l.config.RestartRequired {
+		for _, key := range l.config.Current().RestartRequired {
 			if key == "plugins" || strings.HasPrefix(key, "plugins.") {
 				next.restart = true
 				break
@@ -400,9 +384,9 @@ func (d *viewState) pluginSettingsContent(k desktopkit.Kit, id, view string) {
 
 func (d *viewState) renderPluginSettingsContent(k desktopkit.Kit) {
 	l := d.live
-	cfg := d.pluginConfigForEdit()
+	cfg := l.config.Current().Config
 	pending := false
-	for _, key := range l.config.RestartRequired {
+	for _, key := range l.config.Current().RestartRequired {
 		if key == "plugins" || strings.HasPrefix(key, "plugins.") {
 			pending = true
 		}
@@ -488,19 +472,12 @@ func (d *viewState) renderPluginSettingsContent(k desktopkit.Kit) {
 				{Value: "block_sync", Label: d.tr("禁止同步此条目")},
 			}
 			d.pluginSelect(policy, d.tr("处理失败时"), items, func(next string) {
-				cfg := d.pluginConfigForEdit()
-				instance := cfg.Plugins.Instances[entry.id]
-				instance.OnError = ""
-				if next != "inherit" {
-					instance.OnError = next
-				}
-				cfg.Plugins.Instances[entry.id] = instance
-				d.savePluginConfig(cfg)
+				d.editSettings(settings.PluginErrorPolicy(entry.id, next))
 			}, k)
 
 		}).Key("failure")
 	}).Key("plugin-detail-" + p.id)
-	d.classificationRules(k, cfg, instance)
+	d.classificationRules(k, instance)
 }
 
 func (d *viewState) builtinPluginStatus(pending, enabled bool) (string, desktopkit.StatusTone) {
@@ -530,15 +507,10 @@ func (d *viewState) builtinPluginHeader(k desktopkit.Kit, entry builtinPluginEnt
 			k.Switch(on, desktopkit.SwitchProps{Label: d.tr("启用") + name}).Key("header-enable").
 				Disabled(d.pluginBusy).OnChange(func() {
 				if l.busy {
-					on.Set(d.live.config.Config.PluginEnabled(entry.id))
+					on.Set(d.live.config.Current().Config.PluginEnabled(entry.id))
 					return
 				}
-				next := d.pluginConfigForEdit()
-				value := on.Peek()
-				current := next.Plugins.Instances[entry.id]
-				current.Enabled = &value
-				next.Plugins.Instances[entry.id] = current
-				d.savePluginConfig(next)
+				d.editSettings(settings.PluginEnabled(entry.id, on.Peek()))
 				d.publishView()
 			})
 		}
@@ -585,11 +557,10 @@ func (d *viewState) syncPluginPolicy(k desktopkit.Kit, id string, cfg config.Con
 	p := &d.pluginSettings
 	instance := cfg.Plugins.Instances[id]
 	update := func(change func(*config.Instance)) {
-		next := d.pluginConfigForEdit()
-		current := next.Plugins.Instances[id]
+		current := l.config.Current().Config.Plugins.Instances[id]
 		change(&current)
-		next.Plugins.Instances[id] = current
-		d.savePluginConfig(next)
+		d.editSettings(settings.PluginSync(id, current.Sync))
+		d.publishView()
 	}
 	toggle := func(key, label, desc string, current *bool, change func(*config.Instance, *bool)) {
 		k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr(label), Description: d.tr(desc)}, nil, func() {
@@ -606,8 +577,8 @@ func (d *viewState) syncPluginPolicy(k desktopkit.Kit, id string, cfg config.Con
 		}).Key(key)
 	}
 	hasPluginThreshold := id != string(engineapi.BackendTailcat)
-	if hasPluginThreshold && (p.revision != l.config.Revision || p.thresholdID != id) {
-		p.revision, p.thresholdID = l.config.Revision, id
+	if hasPluginThreshold && (p.revision != l.config.Current().Revision || p.thresholdID != id) {
+		p.revision, p.thresholdID = l.config.Current().Revision, id
 		p.threshold = strconv.FormatFloat(float64(instance.Sync.AutoFileMaxBytes)/(1<<20), 'f', -1, 64)
 		p.thresholdError = ""
 	}

@@ -93,8 +93,8 @@ func TestBuiltinSecuritySettingsListDetailAndGuardStage(t *testing.T) {
 	}
 
 	// 3. Expire mode reveals both expire_seconds and tag rows.
-	desk.d.live.config.Revision = "rev-2"
-	desk.d.live.config.Config.Plugins.Instances = map[string]config.Instance{
+	desk.d.live.config.Current().Revision = "rev-2"
+	desk.d.live.config.Current().Config.Plugins.Instances = map[string]config.Instance{
 		builtinsecurity.ID: {
 			Security: &builtinsecurity.Settings{
 				Mode: builtinsecurity.ModeExpire,
@@ -118,7 +118,7 @@ func TestBuiltinSecuritySettingsListDetailAndGuardStage(t *testing.T) {
 		ExternalChannels: true,
 		Configured:       true,
 	}}
-	desk.d.live.config.Config.Plugins.Order = []string{"thirdparty.sync"}
+	desk.d.live.config.Current().Config.Plugins.Order = []string{"thirdparty.sync"}
 	desk.d.pluginSettings.id = ""
 	desk.d.pluginSettings.view = "order"
 	ttAdv := ui.NewTesterWith(desk.View, 1100, 960, ui.TesterOptions{})

@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
@@ -24,8 +25,8 @@ func (d *viewState) smartPreviewSettings(k desktopkit.Kit, cfg config.Config, in
 	if instance.Preview != nil {
 		s = *instance.Preview
 	}
-	if ps.revision != l.config.Revision {
-		ps.revision = l.config.Revision
+	if ps.revision != l.config.Current().Revision {
+		ps.revision = l.config.Current().Revision
 		ps.excludedDraft = strings.Join(s.ExcludedDomains, ", ")
 		ps.excludedError = ""
 	}
@@ -43,16 +44,12 @@ func (d *viewState) smartPreviewSettings(k desktopkit.Kit, cfg config.Config, in
 	csvOn := ui.NewSignal(s.CSVPreviewEnabled())
 	sheetOn := ui.NewSignal(s.SpreadsheetPreviewEnabled())
 
+	reviewed := l.config.Current().Config.Plugins
 	save := func(nextEnabled bool, next builtinpreview.Settings) {
 		if l.busy {
 			return
 		}
-		en := nextEnabled
-		instance.Enabled = &en
-		copySettings := next
-		instance.Preview = &copySettings
-		cfg.Plugins.Instances[builtinpreview.ID] = instance
-		d.saveLiveConfig(cfg)
+		d.editSettings(settings.Preview(nextEnabled, next).ForPlugins(reviewed))
 	}
 
 	k.SettingsGroup(desktopkit.SettingsGroupProps{

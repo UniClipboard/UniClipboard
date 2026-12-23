@@ -29,6 +29,8 @@ unic-desktop --quick-panel / --role quick-panel --+
 | `internal/desktopui` | Shared renderer, editor and remaining service bindings |
 | `internal/desktopapp/history` | Per-window search, filters, counts, paging, active row, preview scheduling, history edits and event recovery |
 | `internal/previewhost` | Optional native image decoding and private mapped files |
+| `internal/desktopapp/settings` | Revision checks, pending edits and saved configuration |
+| `internal/desktopapp/devices` | Peer snapshots, invitations, approval and channel changes |
 | `internal/desktopapp/refresh` | Service event routing and scoped reads of configuration, tags, devices and plugins |
 | `internal/desktopmodel` | Accepted search criteria and read-only page values |
 | `internal/i18n` | Embedded translation catalogue and lookup |

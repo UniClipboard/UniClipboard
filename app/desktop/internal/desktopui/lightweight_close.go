@@ -3,6 +3,7 @@ package desktopui
 import (
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
@@ -74,9 +75,7 @@ func (d *viewState) lightweightCloseDialog(k desktopkit.Kit) {
 		},
 		OnCancel: func() {
 			state.open = false
-			cfg := d.live.config.Config
-			cfg.Desktop.Mode = "normal"
-			d.saveLiveConfig(cfg)
+			d.editSettings(settings.Mode("normal"))
 			d.live.wake()
 			d.publishView()
 		},

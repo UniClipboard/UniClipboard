@@ -6,8 +6,11 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -34,8 +37,7 @@ func newRestartNoticeTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 		jobs:    make(chan func(context.Context) func(), 16),
 		items:   map[string]api.HistoryItem{},
 
-		pending:           map[string]api.PendingPeer{},
-		config:            config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}},
+		config:            settings.New(config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}}),
 		marketplaceLoaded: true,
 	}
 	return &Desktop{d: d}, cancel
@@ -132,8 +134,8 @@ func TestRestartWarningButtonInGeneralSettingsAndDevices(t *testing.T) {
 	// 1. Settings -> Appearance with windowFrame mismatch (host-only restart).
 	frame := false
 	screen.d.windowFrame = &frame
-	screen.d.live.config.RestartRequired = nil
-	screen.d.live.config.Config.Desktop.SystemWindowFrame = true
+	screen.d.live.config.Current().RestartRequired = nil
+	screen.d.live.config.Current().Config.Desktop.SystemWindowFrame = true
 	screen.d.settings.Value = "appearance"
 
 	tt := ui.NewTester(screen.View, 1100, 720)
@@ -151,7 +153,7 @@ func TestRestartWarningButtonInGeneralSettingsAndDevices(t *testing.T) {
 	// 2. Devices view sync-channel strip (both running and zero-channel states).
 	screen.d.page = "devices"
 	screen.d.restartPending = true
-	screen.d.syncChannels = []syncChannel{{id: "builtin.tailcat", implementationID: "builtin.tailcat", state: "running", restart: true}}
+	screen.d.syncChannels = []desktopmodel.SyncChannel{{ID: "builtin.tailcat", ImplementationID: "builtin.tailcat", State: "running", Restart: true}}
 	screen.d.publishView()
 	tt.Frame()
 	if !tt.HasText("同步渠道设置已保存，请退出并重新启动桌面端以生效。") {
@@ -165,7 +167,7 @@ func TestRestartWarningButtonInGeneralSettingsAndDevices(t *testing.T) {
 	}
 	tt.Frame()
 
-	screen.d.syncChannels = []syncChannel{{id: "builtin.tailcat", implementationID: "builtin.tailcat", state: "disabled", restart: true}}
+	screen.d.syncChannels = []desktopmodel.SyncChannel{{ID: "builtin.tailcat", ImplementationID: "builtin.tailcat", State: "disabled", Restart: true}}
 	screen.d.publishView()
 	tt.Frame()
 	if !tt.HasText("同步渠道配置已更改，请退出并重新启动桌面端以生效。") {

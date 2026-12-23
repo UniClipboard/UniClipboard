@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -149,7 +150,7 @@ func scenarioSettingsBackup(t *testing.T) {
 	defer screen.Close()
 	wait("loaded", func() bool { return screen.d.live.loaded })
 
-	cfg := screen.d.live.config.Config
+	cfg := screen.d.live.config.Current().Config
 	cfg.Logging.Level = "warn"
 	cfg.History.RetentionDays = 90
 	cfg.Storage.MaxBytes = 2 << 30
@@ -159,7 +160,7 @@ func scenarioSettingsBackup(t *testing.T) {
 	cfg.Sync.Relay.Enabled = true
 	cfg.Sync.Relay.URL = "https://relay.private.example"
 	cfg.Sync.Relay.AccessKey = "backup-must-never-include-relay-key"
-	encoded, err := encodePortableSettings(cfg)
+	encoded, err := settings.EncodeBackup(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,8 +174,8 @@ func scenarioSettingsBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	screen.d.prepareBackupImport(encoded, screen.d.live.config)
-	if screen.d.backup.preview == nil || len(screen.d.backup.preview.changes) < 3 {
+	screen.d.prepareBackupImport(encoded, *screen.d.live.config.Current())
+	if screen.d.backup.preview == nil || len(screen.d.backup.preview.Changes) < 3 {
 		t.Fatal("missing readable preview")
 	}
 	still, err := os.ReadFile(filepath.Join(home, "config.toml"))
@@ -191,7 +192,7 @@ func scenarioSettingsBackup(t *testing.T) {
 	checks = append(checks, "preview and cancellation never mutate configuration")
 	invalid := [][]byte{[]byte("{"), append(append([]byte{}, encoded...), []byte("{}")...), bytes.Replace(encoded, []byte(`"version": 2`), []byte(`"version": 3`), 1), bytes.Replace(encoded, []byte(`"logging.level": "warn"`), []byte(`"logging.level": "invalid"`), 1), []byte(strings.Repeat(" ", MaxSettingsBackupBytes+1)), bytes.Replace(encoded, []byte(`"logging.level": "warn"`), []byte(`"plugin.secret": "sensitive"`), 1)}
 	for i, data := range invalid {
-		screen.d.prepareBackupImport(data, screen.d.live.config)
+		screen.d.prepareBackupImport(data, *screen.d.live.config.Current())
 		if screen.d.backup.preview != nil || screen.d.backup.err == "" {
 			t.Fatalf("invalid input %d accepted", i)
 		}
@@ -201,23 +202,25 @@ func scenarioSettingsBackup(t *testing.T) {
 		}
 	}
 	checks = append(checks, "malformed oversize unknown version invalid value unknown key and trailing JSON rejected")
-	screen.d.prepareBackupImport(encoded, screen.d.live.config)
+	screen.d.prepareBackupImport(encoded, *screen.d.live.config.Current())
 	if screen.d.backup.preview == nil {
 		t.Fatal("valid import not prepared")
 	}
 	screen.d.confirmBackupImport()
-	wait("import saved", func() bool { return !screen.d.live.busy && screen.d.live.config.Config.Logging.Level == "warn" })
-	if screen.d.live.config.Config.Desktop.Language != "en" || screen.d.live.config.Config.History.RetentionDays != 90 {
+	wait("import saved", func() bool {
+		return !screen.d.live.busy && screen.d.live.config.Current().Config.Logging.Level == "warn"
+	})
+	if screen.d.live.config.Current().Config.Desktop.Language != "en" || screen.d.live.config.Current().Config.History.RetentionDays != 90 {
 		t.Fatal("portable values not applied")
 	}
-	if screen.d.live.config.Config.DeviceName != cfg.DeviceName || screen.d.live.config.Config.Storage.Inbox != cfg.Storage.Inbox || screen.d.live.config.Config.RendezvousURL != cfg.RendezvousURL {
+	if screen.d.live.config.Current().Config.DeviceName != cfg.DeviceName || screen.d.live.config.Current().Config.Storage.Inbox != cfg.Storage.Inbox || screen.d.live.config.Current().Config.RendezvousURL != cfg.RendezvousURL {
 		t.Fatal("excluded local state changed")
 	}
-	if applied := screen.d.live.config.Config; applied.Storage.MaxBytes != 2<<30 || applied.Sync.CrossNetworkFileMaxBytes != 0 || applied.Sync.LanDirect.Enabled {
+	if applied := screen.d.live.config.Current().Config; applied.Storage.MaxBytes != 2<<30 || applied.Sync.CrossNetworkFileMaxBytes != 0 || applied.Sync.LanDirect.Enabled {
 		t.Fatal("new storage and sync preferences were not applied")
 	}
 	checks = append(checks, "confirmed import applies through revision-checked production config and preserves excluded state")
-	var oldDoc settingsBackupDocument
+	var oldDoc settings.BackupDocument
 	if err := json.Unmarshal(encoded, &oldDoc); err != nil {
 		t.Fatal(err)
 	}
@@ -241,16 +244,16 @@ func scenarioSettingsBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	screen.d.prepareBackupImport(oldBackup, screen.d.live.config)
-	if preview := screen.d.backup.preview; preview == nil || preview.config.Storage.MaxBytes != 4<<30 || preview.config.Sync.CrossNetworkFileMaxBytes != 25<<20 || preview.config.Sync.LanDirect.Enabled {
+	screen.d.prepareBackupImport(oldBackup, *screen.d.live.config.Current())
+	if preview := screen.d.backup.preview; preview == nil || preview.Preferences().StorageMaxBytes != 4<<30 || preview.Preferences().CrossNetworkFileMaxBytes != 25<<20 || preview.Preferences().LanDirectEnabled {
 		t.Fatal("legacy backup did not map portable limits and preserve current LAN Direct preference")
 	}
 	screen.d.cancelBackupImport()
 	checks = append(checks, "version 1 backup maps old limits and keeps the current LAN Direct preference")
-	saved := screen.d.live.config
+	saved := *screen.d.live.config.Current()
 	changed := saved.Config
 	changed.Logging.Level = "error"
-	updated, err := encodePortableSettings(changed)
+	updated, err := settings.EncodeBackup(changed)
 	if err != nil {
 		t.Fatal(err)
 	}

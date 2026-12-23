@@ -2,7 +2,6 @@ package desktopui
 
 import (
 	"fmt"
-	"maps"
 	"runtime"
 	"slices"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
@@ -219,7 +219,7 @@ func (d *viewState) runKeyboardAction(actionID string) {
 
 func (d *viewState) bindKeyboardCommands() {
 	c := ui.Current()
-	overrides := d.live.config.Config.Desktop.Shortcuts
+	overrides := d.live.config.Current().Config.Desktop.Shortcuts
 
 	actions := desktopkeys.ActionsForPlatform()
 	bindings := make([]shortcutCommand, 0, len(actions)+6)
@@ -635,14 +635,8 @@ func (d *viewState) recordedShortcutPreview(k desktopkit.Kit, draft *ui.Signal[s
 }
 
 func (d *viewState) applyShortcut(cfg *localconfig.Config, id string, keys []string) bool {
-	next := make(map[string][]string, len(cfg.Desktop.Shortcuts)+1)
-	maps.Copy(next, cfg.Desktop.Shortcuts)
-	if keys == nil {
-		delete(next, id)
-	} else {
-		next[id] = keys
-	}
-	if err := desktopkeys.Validate(next, cfg.Desktop.QuickPanelShortcutForPlatform()); err != nil {
+	next, err := settings.WithShortcut(cfg.Desktop, id, keys)
+	if err != nil {
 		message := d.tr("此快捷键与现有绑定冲突。")
 		if d.shortcutEditor.id == id {
 			d.shortcutEditor.error = message

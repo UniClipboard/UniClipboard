@@ -52,7 +52,7 @@ func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, s
 	var cloudIndicator *desktopkit.StatusTone
 	if d.cloud.reauthRequired {
 		cloudIndicator = &warnTone
-	} else if showsOfficialRelayQuota(d.live.config.Config) && d.cloud.signedIn && d.cloud.usageLoaded && d.cloud.usage.QuotaBytes > 0 {
+	} else if showsOfficialRelayQuota(d.live.config.Current().Config) && d.cloud.signedIn && d.cloud.usageLoaded && d.cloud.usage.QuotaBytes > 0 {
 		m := d.relayUsageMetrics()
 		if m.level == "err" {
 			cloudIndicator = &critTone
@@ -93,7 +93,7 @@ func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, s
 					it.Indicator = &warnTone
 				}
 			case "developer":
-				if d.live.config.Config.Sync.TransportPolicy.Enabled {
+				if d.live.config.Current().Config.Sync.TransportPolicy.Enabled {
 					it.Indicator = &warnTone
 				}
 			}

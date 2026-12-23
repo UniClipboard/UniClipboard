@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/internal/cloudauth"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -225,7 +226,7 @@ func (d *viewState) refreshCloudUsage(cfg config.Config) {
 				return
 			}
 			d.cloud.usageLoading = false
-			if !showsOfficialRelayQuota(live.config.Config) {
+			if !showsOfficialRelayQuota(live.config.Current().Config) {
 				d.clearCloudUsage()
 				return
 			}
@@ -306,10 +307,10 @@ func (d *viewState) newCloudManager(profileDir, deviceName string) *cloudauth.Ma
 }
 
 func (d *viewState) cloudProfileDir() string {
-	if strings.TrimSpace(d.live.config.Path) == "" {
+	if strings.TrimSpace(d.live.config.Current().Path) == "" {
 		return ""
 	}
-	return filepath.Dir(d.live.config.Path)
+	return filepath.Dir(d.live.config.Current().Path)
 }
 
 func (d *viewState) ensureCloudSessionLoaded() {
@@ -933,11 +934,11 @@ func (d *viewState) startCloudLogout(curCfg config.Config) {
 			d.cloud.session = cloudauth.Session{}
 			d.cloud.err = ""
 			d.clearCloudUsage()
-			liveCfg := d.live.config.Config
+			liveCfg := d.live.config.Current().Config
 			if strings.TrimSpace(liveCfg.Sync.Relay.URL) == "" && liveCfg.Sync.Relay.Enabled && !hasRelayFallbackKey(liveCfg) {
-				nextCfg := liveCfg
-				nextCfg.Sync.Relay.Enabled = false
-				d.saveLiveConfig(nextCfg)
+				relay := liveCfg.Sync.Relay
+				relay.Enabled = false
+				d.editSettings(settings.Relay(relay))
 			}
 		}
 		select {
@@ -949,12 +950,12 @@ func (d *viewState) startCloudLogout(curCfg config.Config) {
 }
 
 func (d *viewState) applyCloudRelayCredential(_ cloudauth.DeviceCredential) {
-	nextCfg := d.live.config.Config
+	nextCfg := d.live.config.Current().Config
 	nextCfg.Sync.Relay.Enabled = true
 	// Keep sync.relay.url empty so official mode stays official even when Cloud
 	// advertises a non-default relay origin inside cloud-session.json.
 	nextCfg.Sync.Relay.URL = ""
 	d.relay.urlDraft = nextCfg.Sync.Relay.URL
 	d.relay.urlSynced = nextCfg.Sync.Relay.URL
-	d.saveLiveConfig(nextCfg)
+	d.editSettings(settings.Relay(nextCfg.Sync.Relay))
 }

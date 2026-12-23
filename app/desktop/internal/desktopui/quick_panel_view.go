@@ -373,7 +373,7 @@ func (p *quickPanelState) panelFooter(k desktopkit.Kit, a qpPalette) {
 		b := ui.ButtonBase().Key("actions").Label(p.tr("操作")).KeepFocus().Style(s.Direction(s.Horizontal), s.Gap(6), s.Align(s.Center))
 		b.Children(func() {
 			ui.Text(p.tr("操作")).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
-			hint := shortcutHint(p.live.d.live.config.Config.Desktop.Shortcuts, desktopkeys.PanelActions)
+			hint := shortcutHint(p.live.d.live.config.Current().Config.Desktop.Shortcuts, desktopkeys.PanelActions)
 			if hint != "" {
 				qpKeycap(hint, a)
 			}
@@ -404,7 +404,7 @@ func (p *quickPanelState) panelToggleInk(a qpPalette, on func() bool) func() s.C
 
 func (p *quickPanelState) searchRow(k desktopkit.Kit, a qpPalette) {
 	c := ui.Current()
-	overrides := p.live.d.live.config.Config.Desktop.Shortcuts
+	overrides := p.live.d.live.config.Current().Config.Desktop.Shortcuts
 	searchBorder := s.BorderWidth(0, 0, 1, 0)
 	if p.bottomUp {
 		searchBorder = s.BorderWidth(1, 0, 0, 0)
@@ -615,7 +615,7 @@ func (p *quickPanelState) renderPanelFavoriteFilter(k desktopkit.Kit, a qpPalett
 
 func (p *quickPanelState) bindKeys(in *ui.TextInputElement) {
 	handlers := make(map[shortcutStroke]func())
-	overrides := p.live.d.live.config.Config.Desktop.Shortcuts
+	overrides := p.live.d.live.config.Current().Config.Desktop.Shortcuts
 
 	commands := shortcutCommands(overrides, map[string]func(){
 		desktopkeys.PanelActions:         p.openActions,

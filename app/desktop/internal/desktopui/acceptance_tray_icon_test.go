@@ -223,7 +223,7 @@ func scenarioTrayIconSettings(t *testing.T) {
 			view.Advance(20 * time.Millisecond)
 			drain()
 			// Current can change before OnChange enqueues the image delivery.
-			return !d.live.busy && d.live.config.Config.Desktop.TrayIcon == value && manager.Current().Desktop.TrayIcon == value && deliveredStyle == value
+			return !d.live.busy && d.live.config.Current().Config.Desktop.TrayIcon == value && manager.Current().Desktop.TrayIcon == value && deliveredStyle == value
 		})
 		state, err := client.Config(ctx)
 		if err != nil || state.Config.Desktop.TrayIcon != value {
@@ -277,7 +277,7 @@ func scenarioTrayIconSettings(t *testing.T) {
 	reopened := NewDesktop(ctx, client)
 	defer reopened.Close()
 	wait("reopened style", func() bool { reopened.d.live.poll(reopened.d); return reopened.d.live.loaded })
-	if reopened.d.live.config.Config.Desktop.TrayIcon != "golden-shaded" {
+	if reopened.d.live.config.Current().Config.Desktop.TrayIcon != "golden-shaded" {
 		t.Fatal("style lost on reopen")
 	}
 	reopenedManager, err := config.Open(path, nil)

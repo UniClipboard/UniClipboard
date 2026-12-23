@@ -93,7 +93,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 	cfg.ExternalAPI.Listen = "127.0.0.1:17420"
 	cfg.ExternalAPI.Listening = true
 	d.live.loaded = true
-	d.live.config = config.State{Config: cfg, Revision: "rev-1"}
+	d.live.config.Observe(config.State{Config: cfg, Revision: "rev-1"})
 	d.page = "settings"
 	d.settings.Value = "external-api"
 
@@ -177,7 +177,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 	}
 
 	// Bind 0.0.0.0 shows security warning and LAN pill.
-	d.live.config.Config.ExternalAPI.Listen = "0.0.0.0:18080"
+	d.live.config.Current().Config.ExternalAPI.Listen = "0.0.0.0:18080"
 	d.publishView()
 	view.Frame()
 	if !view.HasText("局域网可访问") || !view.HasText("http://0.0.0.0:18080") {
@@ -185,7 +185,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 	}
 
 	// Port conflict state shows 监听失败 pill.
-	d.live.config.Config.ExternalAPI.ListenError = "cannot bind external API listener"
+	d.live.config.Current().Config.ExternalAPI.ListenError = "cannot bind external API listener"
 	d.publishView()
 	view.Frame()
 	if !view.HasText("监听失败") {

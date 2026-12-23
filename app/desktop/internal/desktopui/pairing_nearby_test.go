@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+
 	"github.com/egoist/mygo/ui"
 
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -28,13 +30,13 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 			d.language = "zh-CN"
 			// Freeze service refreshes while stepping through the rendered snapshots.
 			d.live.cancel()
-			d.nearby = nearbyPairingState{
-				status:     "ready",
-				localLabel: "4821",
-				expiresAt:  time.Now().Add(2 * time.Minute),
-				peers: []nearbyPeer{
-					{handle: "peer-1", instance: "0123456789abcdef0123456789abcdef", label: "9263"},
-					{handle: "peer-2", instance: "fedcba9876543210fedcba9876543210", label: "7352"},
+			d.live.devices.Discovery.State = desktopmodel.Nearby{
+				Status:  "ready",
+				Label:   "4821",
+				Expires: time.Now().Add(2 * time.Minute),
+				Peers: []engineapi.NearbyPeer{
+					{Handle: "peer-1", Instance: "0123456789abcdef0123456789abcdef", Label: "9263"},
+					{Handle: "peer-2", Instance: "fedcba9876543210fedcba9876543210", Label: "7352"},
 				},
 			}
 
@@ -74,10 +76,10 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 			save(fmt.Sprintf("desktop-nearby-%s.png", theme))
 
 			// 2. Duplicate temporary labels disable Connect and show collision banner.
-			d.nearby.status = "duplicate"
-			d.nearby.peers = []nearbyPeer{
-				{handle: "dup-1", instance: "00000000000000000000000000000001", label: "9263"},
-				{handle: "dup-2", instance: "00000000000000000000000000000002", label: "9263"},
+			d.live.devices.Discovery.State.Status = "duplicate"
+			d.live.devices.Discovery.State.Peers = []engineapi.NearbyPeer{
+				{Handle: "dup-1", Instance: "00000000000000000000000000000001", Label: "9263"},
+				{Handle: "dup-2", Instance: "00000000000000000000000000000002", Label: "9263"},
 			}
 			d.publishView()
 			tt.Advance(350 * time.Millisecond)
@@ -89,7 +91,7 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 			}
 
 			// 3. Connect sub-view rejects 4-digit temporary numeric labels.
-			d.nearby.status = "ready"
+			d.live.devices.Discovery.State.Status = "ready"
 			d.setDeviceTask("connect")
 			tt.Advance(250 * time.Millisecond)
 			d.connectInput = "4821"
@@ -101,8 +103,8 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 
 			// 4. Inline spacious 3-beat LAN approval modal.
 			d.setDeviceTask("nearby")
-			d.nearby.status, d.nearby.peerID = "review", "iphone-nearby"
-			d.live.pending["iphone-nearby"] = api.PendingPeer{
+			d.live.devices.Discovery.State.Status, d.live.devices.Discovery.State.PeerID = "review", "iphone-nearby"
+			d.live.devices.Accept(api.Status{Pending: []api.PendingPeer{{
 				ID:           "iphone-nearby",
 				Name:         "Mark 的 iPhone",
 				Fingerprint:  "A72C 09BF 83D1 E564 72A8 F9C0 16BE 4D35",
@@ -111,13 +113,8 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 				Paths: []engineapi.DeviceBinding{
 					{ID: "b-lan-1", InstanceID: engineapi.LANInstance, State: engineapi.BindingPending, Revision: 1},
 				},
-			}
-			d.pending = append(d.pending, pendingDevice{
-				id:          "iphone-nearby",
-				name:        "Mark 的 iPhone",
-				fingerprint: "A72C 09BF 83D1 E564 72A8 F9C0 16BE 4D35",
-				revision:    2,
-			})
+			}}}, false)
+			d.projectPending()
 			d.publishView()
 			tt.Advance(250 * time.Millisecond)
 			if !tt.HasText("两台设备上的小猫一致吗？") || !tt.HasText("允许局域网直连") {
@@ -126,9 +123,9 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 			save(fmt.Sprintf("desktop-verify-%s.png", theme))
 
 			// 5. Compact 432px Outcome Modals: Cancelled, Expired, Connected.
-			delete(d.live.pending, "iphone-nearby")
-			d.nearby.outcome = "deny"
-			d.nearby.outcomePeer = "Mark 的 iPhone"
+			d.live.devices.Accept(api.Status{}, false)
+			d.live.devices.Discovery.State.Outcome = "deny"
+			d.live.devices.Discovery.State.PeerName = "Mark 的 iPhone"
 
 			d.publishView()
 			tt.Advance(350 * time.Millisecond)
@@ -144,7 +141,7 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 			}
 			save(fmt.Sprintf("desktop-outcome-deny-%s.png", theme))
 
-			d.nearby.outcome = "expired"
+			d.live.devices.Discovery.State.Outcome = "expired"
 			d.publishView()
 			tt.Advance(200 * time.Millisecond)
 			if !tt.HasText("配对窗口已超时") || !tt.HasText("刷新并继续") {
@@ -154,7 +151,7 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 				save("desktop-outcome-expired-light.png")
 			}
 
-			d.nearby.outcome = "ok"
+			d.live.devices.Discovery.State.Outcome = "ok"
 			d.publishView()
 			tt.Advance(200 * time.Millisecond)
 			if !tt.HasText("已连接 Mark 的 iPhone") || !tt.HasText("完成") {

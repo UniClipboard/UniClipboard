@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
@@ -53,22 +54,17 @@ func (d *viewState) securityGuardSettings(k desktopkit.Kit, cfg config.Config, i
 	if instance.Security != nil {
 		s = *instance.Security
 	}
-	if ss.revision != l.config.Revision {
-		ss.syncFrom(l.config.Revision, s)
+	if ss.revision != l.config.Current().Revision {
+		ss.syncFrom(l.config.Current().Revision, s)
 	}
 
 	busy := l.showBusy()
 	logicBusy := l.busy
 	enabled := cfg.PluginEnabled(builtinsecurity.ID)
 
+	reviewed := l.config.Current().Config.Plugins
 	save := func(nextEnabled bool, nextOnError string, next builtinsecurity.Settings) {
-		en := nextEnabled
-		instance.Enabled = &en
-		instance.OnError = nextOnError
-		copySettings := next
-		instance.Security = &copySettings
-		cfg.Plugins.Instances[builtinsecurity.ID] = instance
-		d.saveLiveConfig(cfg)
+		d.editSettings(settings.Security(nextEnabled, nextOnError, next).ForPlugins(reviewed))
 	}
 
 	saveSettings := func(next builtinsecurity.Settings) { save(enabled, instance.OnError, next) }
@@ -495,7 +491,7 @@ func (d *viewState) securityRulesFooter(k desktopkit.Kit, s *builtinsecurity.Set
 			ui.Row().Key("btns").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 				k.Button(d.tr("重置"), desktopkit.ButtonProps{Disabled: busy}).Key("reset-rules").OnClick(func() {
 					defer d.publishView()
-					ss.syncFrom(d.live.config.Revision, *s)
+					ss.syncFrom(d.live.config.Current().Revision, *s)
 				})
 				k.Button(d.tr("保存规则"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Disabled: busy || !enabled}).Key("save-rules").OnClick(func() {
 					if logicBusy {

@@ -2,7 +2,6 @@
 package desktopui
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -14,7 +13,6 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -78,21 +76,6 @@ func humanBytes(n int64) string {
 	return fmt.Sprintf("%.1f %cB", f, u[i])
 }
 
-type syncChannel struct {
-	id               string
-	implementationID string
-	transportKind    string
-	state            string // running, restarting, unavailable, suspended, disabled
-	pairing          bool
-	externalChannels bool
-	restart          bool
-	policy           string
-	noText           bool
-	noImages         bool
-	noFiles          bool
-	autoFileMaxBytes int64
-}
-
 type deviceBinding struct {
 	id               string
 	instanceID       string
@@ -152,14 +135,8 @@ type externalChannel struct {
 	lastError        string
 }
 
-type pendingPath struct {
-	id         string
-	instanceID string
-	state      string
-	revision   int64
-}
-
 type pendingDevice struct {
+	snapshot    desktopmodel.DeviceReview
 	review      *fingerprintPanelState
 	id          string
 	name        string
@@ -168,7 +145,6 @@ type pendingDevice struct {
 	fingerprint string
 	revision    int64
 	icon        desktopkit.IconName
-	paths       []pendingPath
 }
 
 type deviceCandidate struct {
@@ -222,22 +198,21 @@ type viewState struct {
 	announcement                                                        announcementState
 	lightweightClose                                                    lightweightCloseState
 
-	stackPreview                                                                        *stackModePreviewPair
-	tags                                                                                []historyTag
-	tagManager                                                                          tagManagerState
-	search                                                                              historySearchState
-	page, prevWorkspace, theme, layout                                                  string
-	nav, settings, pluginsNav                                                           desktopkit.NavState
-	list                                                                                desktopkit.ListState
-	isQuickPanel                                                                        bool
-	deviceList                                                                          desktopkit.SourceState
-	entries                                                                             []entry
-	syncChannels                                                                        []syncChannel
-	devices                                                                             []device
-	expandedBindings                                                                    map[string]bool
-	lanScopeReqID, lanScope                                                             string
-	refreshingDevices                                                                   bool
-	refreshingDeviceID                                                                  string
+	stackPreview                       *stackModePreviewPair
+	tags                               []historyTag
+	tagManager                         tagManagerState
+	search                             historySearchState
+	page, prevWorkspace, theme, layout string
+	nav, settings, pluginsNav          desktopkit.NavState
+	list                               desktopkit.ListState
+	isQuickPanel                       bool
+	deviceList                         desktopkit.SourceState
+	entries                            []entry
+	syncChannels                       []desktopmodel.SyncChannel
+	devices                            []device
+	expandedBindings                   map[string]bool
+	lanScopeReqID, lanScope            string
+
 	channels                                                                            []externalChannel
 	selected                                                                            string
 	confirmEntries                                                                      []string
@@ -259,10 +234,9 @@ type viewState struct {
 	deviceName                                                                          string
 	pending                                                                             []pendingDevice
 	candidates                                                                          []deviceCandidate
-	inviteCode, inviteMode, connectInput, renameValue, deviceNote                       string
+	inviteMode, connectInput, renameValue, deviceNote                                   string
 	compatPopoverDeviceID                                                               string
 	pairingQR                                                                           pairingQRCache
-	nearby                                                                              nearbyPairingState
 	renaming, deviceDetailOpen, restartPending                                          bool
 }
 
@@ -281,7 +255,7 @@ type workspaceLayout struct {
 
 func (d *viewState) publishViewState() {
 	if d.page != "devices" && d.deviceTask == "nearby" {
-		d.stopNearby()
+		d.live.devices.Discovery.Stop()
 		d.deviceTask = ""
 	}
 	if d.workspaceLayout != nil {
@@ -400,7 +374,7 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 			devicesEscape:  d.page == "devices",
 		}
 		if keys.commands {
-			keys.configRevision = d.live.config.Revision
+			keys.configRevision = d.live.config.Current().Revision
 		}
 		return keys
 	}, func(keys shortcuts) {
@@ -643,42 +617,12 @@ func (d *viewState) applyConfirmation() {
 	case d.confirmID == "history:clear-all":
 		d.clearAllHistory()
 	case strings.HasPrefix(d.confirmID, "device:"):
-		id := strings.TrimPrefix(d.confirmID, "device:")
-		client := d.live.client
-		rev := int64(0)
-		if peer, ok := d.live.peers[id]; ok {
-			rev = peer.Revision
-		} else if dev := d.deviceByID(id); dev != nil {
-			rev = dev.revision
-		}
-		d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
-			if rev > 0 {
-				return client.UnpairAt(ctx, id, rev)
-			}
-			return client.Unpair(ctx, id)
-		}, "设备已移除")
+		d.finishDeviceEdit(d.live.devices.Unpair(d.live.client, strings.TrimPrefix(d.confirmID, "device:")), "设备已移除")
 	case strings.HasPrefix(d.confirmID, "binding:"):
-		rest := strings.TrimPrefix(d.confirmID, "binding:")
-		devID, bindID, _ := strings.Cut(rest, ":")
-		var rev int64
-		if dev := d.deviceByID(devID); dev != nil {
-			for _, b := range dev.bindings {
-				if b.id == bindID {
-					rev = b.revision
-					break
-				}
-			}
-		}
-		client := d.live.client
-		d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error { return client.RemoveBinding(ctx, bindID, rev) }, "同步路径已移除")
+		deviceID, bindingID, _ := strings.Cut(strings.TrimPrefix(d.confirmID, "binding:"), ":")
+		d.finishDeviceEdit(d.live.devices.RemoveBinding(d.live.client, deviceID, bindingID), "同步路径已移除")
 	case strings.HasPrefix(d.confirmID, "channel:"):
-		id := strings.TrimPrefix(d.confirmID, "channel:")
-		var rev int64
-		if ch := d.channelByID(id); ch != nil {
-			rev = ch.revision
-		}
-		client := d.live.client
-		d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error { return client.RemoveChannel(ctx, id, rev) }, "外部渠道已移除")
+		d.finishDeviceEdit(d.live.devices.RemoveChannel(d.live.client, strings.TrimPrefix(d.confirmID, "channel:")), "外部渠道已移除")
 	default:
 		ids := d.confirmEntries
 		d.deleteLiveEntries(ids, func() { d.live.history.ConfirmDeleted(ids) })

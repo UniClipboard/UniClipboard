@@ -171,7 +171,7 @@ func waitFixtureQuick(t *testing.T, p *quickPanelState, ready func() bool) {
 
 func setFixtureLanguage(d *viewState, locale string) {
 	d.language = locale
-	d.live.config.Config.Desktop.Language = locale
+	d.live.config.Current().Config.Desktop.Language = locale
 }
 func demoSponsors() []Sponsor {
 	return []Sponsor{

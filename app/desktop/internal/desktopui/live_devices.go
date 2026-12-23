@@ -2,575 +2,224 @@ package desktopui
 
 import (
 	"context"
-	"slices"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	engineapi "github.com/uniclipboard/unic/engine/api"
-	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
-func (d *viewState) approveLive(id string, accept bool) {
-	d.approveLiveWithScope(id, accept, api.Approval{})
+const deviceFields = refresh.Devices | refresh.Candidates
+
+// The shared queue admits every Desktop mutation. Resolve the feature's
+// result and update the affected controls before releasing the busy guard.
+func (d *viewState) writeDevice(fields refresh.Set, write devices.Write, notice string, update func(error)) bool {
+	run := d.live.devices.Begin(write)
+	if run == nil {
+		return false
+	}
+	if d.mutateWithResult(fields, func(ctx context.Context) func() error {
+		finish := run(ctx)
+		return func() error {
+			err := finish()
+			if update != nil {
+				update(err)
+			}
+			return err
+		}
+	}, notice, nil) {
+		return true
+	}
+	write.Cancel()
+	return false
 }
 
-func (d *viewState) approveLiveWithScope(id string, accept bool, approval api.Approval) {
-	if !accept && d.isExistingPendingDevice(id) {
-		d.rejectLivePendingPaths(id)
-		return
-	}
-	p, ok := d.live.pending[id]
-	if !ok || p.LANRequestID != "" {
-		return
-	}
+func (d *viewState) finishDeviceEdit(write devices.Write, notice string) {
+	d.writeDevice(deviceFields, write, notice, func(err error) {
+		if err == nil {
+			d.projectDevices()
+		}
+	})
+}
+
+func (d *viewState) decidePairing(shown desktopmodel.DeviceReview, choice desktopmodel.PairingChoice, modal bool, notice string) {
 	l := d.live
-	client := l.client
-	if !accept {
-		d.mutateOnSuccess(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
-			return client.Reject(ctx, id)
-		}, "请求已处理", func() {
-			d.removeLivePending(id)
-		})
+	if l.busy {
 		return
 	}
-	// Preserve the exact displayed approval snapshot across the asynchronous call.
-	if approval.PairingScope == "" {
-		approval = api.Approval{Fingerprint: p.Fingerprint, Revision: p.Revision, Bindings: slices.Clone(p.Bindings)}
+	nearby := modal && d.deviceTask == "nearby"
+	write := l.devices.Decide(l.client, shown, choice, nearby)
+	if !shown.LAN {
+		notice = "请求已处理"
+		if choice == desktopmodel.RejectPairing && d.isExistingPendingDevice(shown.ID) {
+			notice = "已拒绝新增路径请求"
+		}
 	}
-	var peer api.PeerStatus
-	d.mutateOnSuccess(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
-		var err error
-		peer, err = client.Approve(ctx, id, approval)
-		return err
-	}, "请求已处理", func() {
-		if peer.ID == "" {
+	task, sheet := d.deviceTask, l.devices.Sheet()
+	admitted := d.writeDevice(deviceFields, write, notice, func(err error) {
+		if err != nil {
 			return
 		}
-		if l.peers == nil {
-			l.peers = map[string]api.PeerStatus{}
+		d.projectPending()
+		if shown.LAN {
+			if !nearby {
+				d.toastSuccess(notice, desktopkit.ToastOptions{ID: toastIDLiveMessage})
+			}
+			return
 		}
-		l.peers[peer.ID] = peer
-		implByID := make(map[string]string, len(d.syncChannels))
-		for _, ch := range d.syncChannels {
-			implByID[ch.id] = ch.implementationID
+		d.projectDevices()
+		if choice == desktopmodel.RejectPairing || d.deviceByID(shown.ID) == nil || l.devices.Review(shown.ID).ID != "" {
+			return
 		}
-		projected := projectLivePeer(peer, implByID)
-		if existing := d.deviceByID(peer.ID); existing != nil {
-			*existing = projected
-		} else {
-			d.devices = append(d.devices, projected)
-		}
-		d.removeLivePending(id)
-		if d.deviceTask == "invite" || d.deviceTask == "wait" {
+		if d.deviceTask == task && sheet == l.devices.Sheet() && (task == "invite" || task == "wait") {
+			l.devices.Pairing.Close()
 			d.deviceTask, d.deviceTaskForID = "", ""
-			l.join = nil
 			d.clearPairingQR()
 			if d.page == "devices" {
-				d.selectDeviceDetail(peer.ID)
+				d.selectDeviceDetail(shown.ID)
 			}
-		} else if d.page == "devices" && (d.deviceList.Value == pendingQueue || d.deviceList.Value == "pending:"+id) {
-			d.selectDeviceDetail(peer.ID)
+		} else if d.page == "devices" && (d.deviceList.Value == pendingQueue || d.deviceList.Value == "pending:"+shown.ID) {
+			d.selectDeviceDetail(shown.ID)
 		}
 	})
-}
-
-func (d *viewState) removeLivePending(id string) {
-	delete(d.live.pending, id)
-	d.pending = slices.DeleteFunc(d.pending, func(p pendingDevice) bool { return p.id == id })
-}
-
-// rejectLivePendingPaths removes only pending bindings on an already-trusted device,
-// preserving the trusted device record and all existing authorized paths.
-func (d *viewState) rejectLivePendingPaths(id string) {
-	if d.live.pending[id].LANRequestID != "" {
-		return
+	if admitted && modal && !shown.LAN && choice == desktopmodel.RejectPairing {
+		d.setDeviceTask("")
 	}
-	type target struct {
-		id  string
-		rev int64
-	}
-	var targets []target
-	if p, ok := d.live.pending[id]; ok {
-		for _, path := range p.Paths {
-			if path.State == "pending" {
-				targets = append(targets, target{id: path.ID, rev: path.Revision})
-			}
-		}
-	}
-	if len(targets) == 0 {
-		if dev := d.deviceByID(id); dev != nil {
-			for _, b := range dev.bindings {
-				if b.state == "pending" {
-					targets = append(targets, target{id: b.id, rev: b.revision})
-				}
-			}
-		}
-	}
-	if len(targets) == 0 {
-		return
-	}
-	client := d.live.client
-	d.mutateOnSuccess(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
-		for _, t := range targets {
-			if err := client.RemoveBinding(ctx, t.id, t.rev); err != nil {
-				return err
-			}
-		}
-		return nil
-	}, "已拒绝新增路径请求", func() {
-		d.removeLivePending(id)
-		if dev := d.deviceByID(id); dev != nil {
-			dev.bindings = slices.DeleteFunc(dev.bindings, func(b deviceBinding) bool {
-				return b.state == "pending" && slices.ContainsFunc(targets, func(t target) bool { return t.id == b.id })
-			})
-		}
-	})
-}
-
-func (d *viewState) findDeviceBinding(bindingID string) (*device, *deviceBinding) {
-	for i := range d.devices {
-		for j := range d.devices[i].bindings {
-			if d.devices[i].bindings[j].id == bindingID {
-				return &d.devices[i], &d.devices[i].bindings[j]
-			}
-		}
-	}
-	return nil, nil
-}
-
-func (d *viewState) applyLiveBindingUpdate(updated engineapi.DeviceBinding) {
-	if updated.ID == "" {
-		return
-	}
-	_, b := d.findDeviceBinding(updated.ID)
-	if b == nil {
-		return
-	}
-	b.syncEnabled = updated.SyncEnabled
-	b.policy = updated.Policy.Normalized()
-	if updated.Revision > 0 {
-		b.revision = updated.Revision
-	}
-	if updated.State != "" {
-		b.state = updated.State
-	}
-	if updated.Connection != "" {
-		b.connection = string(updated.Connection)
-	}
-	if updated.ConnectionPath != "" {
-		b.connectionPath = updated.ConnectionPath
-	}
-	if updated.LatencyMs > 0 {
-		b.latencyMs = updated.LatencyMs
-	}
-	if updated.LastCheckedMs > 0 {
-		b.lastChecked = formatLastActiveMs(updated.LastCheckedMs)
-	}
-	if updated.LastActiveMs > 0 {
-		b.lastActive = formatLastActiveMs(updated.LastActiveMs)
-	}
-	b.lastError = updated.LastError
-}
-
-func (d *viewState) applyLiveChannelUpdate(updated api.PeerStatus) {
-	if updated.ID == "" {
-		return
-	}
-	ch := d.channelByID(updated.ID)
-	if ch == nil {
-		return
-	}
-	if updated.Name != "" {
-		ch.name = updated.Name
-	}
-	ch.enabled = updated.Enabled
-	ch.autoApply = updated.AutoApply
-	ch.remoteRevocation = updated.RemoteRevocation
-	if updated.Revision > 0 {
-		ch.revision = updated.Revision
-	}
-	if updated.LastSeen > 0 {
-		ch.lastSeen = formatSeen(updated.LastSeen)
-	}
-	ch.lastError = updated.LastError
-}
-
-func (d *viewState) applyLivePeerRename(updated api.PeerStatus) {
-	if updated.ID == "" {
-		return
-	}
-	dev := d.deviceByID(updated.ID)
-	if dev == nil {
-		return
-	}
-	if updated.Name != "" {
-		dev.name = updated.Name
-	}
-	dev.userName = updated.UserName
-	if updated.ReportedName != "" {
-		dev.reportedName = updated.ReportedName
-	}
-	if updated.Revision > 0 {
-		dev.revision = updated.Revision
-	}
-	if updated.DeviceInfo != nil {
-		norm := engine.NormalizeDeviceInfo(*updated.DeviceInfo)
-		dev.deviceInfo = &norm
-		dev.icon = deviceKindIcon(dev.deviceInfo)
-	}
-	dev.syncCompatibility = updated.SyncCompatibility
 }
 
 func (d *viewState) renameLivePeer(id string, rev int64, name string) {
-	if d.live.busy {
+	l := d.live
+	if l.busy {
 		return
 	}
-	client := d.live.client
 	msg := "设备名称已保存"
 	if name == "" {
 		msg = "已恢复为对方自报名"
 	}
-	d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
-		peer, err := client.RenamePeer(ctx, id, api.PeerRename{Revision: rev, Name: name})
-		if err == nil && peer.ID != "" {
-			select {
-			case d.live.results <- func() { d.applyLivePeerRename(peer) }:
-				d.live.wake()
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
-		return err
-	}, msg)
-}
-
-func (d *viewState) setLiveBindingSync(bindingID string, rev int64, enabled bool) {
-	if d.live.busy {
-		return
-	}
-	client := d.live.client
-	en := enabled
-	hadPrev := false
-	prevEnabled := false
-	if _, b := d.findDeviceBinding(bindingID); b != nil {
-		hadPrev = true
-		prevEnabled = b.syncEnabled
-		b.syncEnabled = enabled
-	}
-	d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
-		updated, err := client.SetBindingSync(ctx, bindingID, api.BindingEdit{Revision: rev, Enabled: &en})
+	d.writeDevice(deviceFields, l.devices.Rename(l.client, id, rev, name), msg, func(err error) {
 		if err == nil {
-			if updated.ID != "" {
-				select {
-				case d.live.results <- func() { d.applyLiveBindingUpdate(updated) }:
-					d.live.wake()
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-			}
-			return nil
+			d.patchLivePeer(id)
+			l.history.InvalidateCatalogue()
 		}
-		if hadPrev {
-			select {
-			case d.live.results <- func() {
-				if _, b := d.findDeviceBinding(bindingID); b != nil && b.revision == rev {
-					b.syncEnabled = prevEnabled
-				}
-			}:
-				d.live.wake()
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
-		return err
-	}, "同步路径设置已保存")
-	if !d.live.busy && hadPrev {
-		if _, b := d.findDeviceBinding(bindingID); b != nil && b.revision == rev {
-			b.syncEnabled = prevEnabled
-		}
+	})
+}
+
+func (d *viewState) patchLivePeer(id string) {
+	row := d.deviceByID(id)
+	if peer, ok := d.live.devices.Peer(id); ok && row != nil {
+		*row = d.projectLivePeer(peer)
 	}
 }
 
-func (d *viewState) setLiveBindingPolicy(bindingID string, rev int64, enabled *bool, policy engineapi.BindingSyncPolicy) {
-	if d.live.busy {
+func (d *viewState) editLiveBinding(id string, rev int64, enabled *bool, policy *engineapi.BindingSyncPolicy, notice string) {
+	l := d.live
+	if l.busy {
 		return
 	}
-	client := d.live.client
-	pol := policy.Normalized()
-	hadPrev := false
-	var prevEnabled bool
-	var prevPolicy engineapi.BindingSyncPolicy
-	if _, b := d.findDeviceBinding(bindingID); b != nil {
-		hadPrev = true
-		prevEnabled = b.syncEnabled
-		prevPolicy = b.policy
-		b.policy = pol
-		if enabled != nil {
-			b.syncEnabled = *enabled
-		}
-	}
-	d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
-		updated, err := client.SetBindingSync(ctx, bindingID, api.BindingEdit{Revision: rev, Enabled: enabled, Policy: &pol})
-		if err == nil {
-			if updated.ID != "" {
-				select {
-				case d.live.results <- func() { d.applyLiveBindingUpdate(updated) }:
-					d.live.wake()
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-			}
-			return nil
-		}
-		if hadPrev {
-			select {
-			case d.live.results <- func() {
-				if _, b := d.findDeviceBinding(bindingID); b != nil && b.revision == rev {
-					b.syncEnabled = prevEnabled
-					b.policy = prevPolicy
-				}
-			}:
-				d.live.wake()
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
-		return err
-	}, "同步策略已保存")
-	if !d.live.busy && hadPrev {
-		if _, b := d.findDeviceBinding(bindingID); b != nil && b.revision == rev {
-			b.syncEnabled = prevEnabled
-			b.policy = prevPolicy
-		}
-	}
+	peerID := l.devices.BindingOwner(id)
+	write := l.devices.EditBinding(l.client, id, rev, enabled, policy)
+	d.writeDevice(deviceFields, write, notice, func(error) { d.patchLivePeer(peerID) })
+	d.patchLivePeer(peerID)
 }
 
-func (d *viewState) setLiveAllBindingsSync(bindings []deviceBinding, enabled bool) {
+func (d *viewState) setBindingDirection(b deviceBinding, kind string, dir engineapi.SyncDirection) {
 	if d.live.busy {
 		return
 	}
-	type target struct {
-		id          string
-		rev         int64
-		prevEnabled bool
-	}
-	var targets []target
-	for _, b := range bindings {
-		if b.state == "authorized" && b.syncEnabled != enabled {
-			targets = append(targets, target{id: b.id, rev: b.revision, prevEnabled: b.syncEnabled})
-		}
-	}
-	if len(targets) == 0 {
+	enabled, policy := devices.WithDirection(b.syncEnabled, b.policy, kind, dir)
+	d.setLiveBindingPolicy(b.id, b.revision, enabled, policy)
+}
+
+func (d *viewState) setLiveBindingPolicy(id string, rev int64, enabled *bool, policy engineapi.BindingSyncPolicy) {
+	d.editLiveBinding(id, rev, enabled, &policy, "同步策略已保存")
+}
+
+func (d *viewState) setLiveAllBindingsSync(id string, enabled bool) {
+	l := d.live
+	if l.busy {
 		return
 	}
-	for _, t := range targets {
-		if _, b := d.findDeviceBinding(t.id); b != nil {
-			b.syncEnabled = enabled
-		}
-	}
-	client := d.live.client
-	en := enabled
 	msg := "已暂停全部路径"
 	if enabled {
 		msg = "已恢复全部路径"
 	}
-	d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
-		var updatedList []engineapi.DeviceBinding
-		var firstErr error
-		for _, t := range targets {
-			updated, err := client.SetBindingSync(ctx, t.id, api.BindingEdit{Revision: t.rev, Enabled: &en})
-			if err != nil {
-				firstErr = err
-				break
-			}
-			if updated.ID != "" {
-				updatedList = append(updatedList, updated)
-			}
-		}
-		if len(updatedList) > 0 || firstErr != nil {
-			done := make(map[string]bool, len(updatedList))
-			for _, u := range updatedList {
-				done[u.ID] = true
-			}
-			select {
-			case d.live.results <- func() {
-				for _, u := range updatedList {
-					d.applyLiveBindingUpdate(u)
-				}
-				if firstErr != nil {
-					for _, t := range targets {
-						if done[t.id] {
-							continue
-						}
-						if _, b := d.findDeviceBinding(t.id); b != nil && b.revision == t.rev {
-							b.syncEnabled = t.prevEnabled
-						}
-					}
-				}
-			}:
-				d.live.wake()
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
-		return firstErr
-	}, msg)
-	if !d.live.busy {
-		for _, t := range targets {
-			if _, b := d.findDeviceBinding(t.id); b != nil && b.revision == t.rev {
-				b.syncEnabled = t.prevEnabled
-			}
-		}
-	}
+	d.writeDevice(deviceFields, l.devices.SetAll(l.client, id, enabled), msg, func(error) { d.patchLivePeer(id) })
+	d.patchLivePeer(id)
 }
 
-func (d *viewState) updateLiveChannel(id string, u api.ChannelUpdate) {
-	if d.live.busy {
-		return
-	}
-	client := d.live.client
-	hadPrev := false
-	var prev externalChannel
-	if ch := d.channelByID(id); ch != nil {
-		hadPrev = true
-		prev = *ch
-		if u.Name != nil {
-			ch.name = *u.Name
-		}
-		if u.Enabled != nil {
-			ch.enabled = *u.Enabled
-		}
-		if u.AutoApply != nil {
-			ch.autoApply = *u.AutoApply
-		}
-	}
-	d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
-		updated, err := client.UpdateChannel(ctx, id, u)
-		if err == nil {
-			if updated.ID != "" {
-				select {
-				case d.live.results <- func() { d.applyLiveChannelUpdate(updated) }:
-					d.live.wake()
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-			}
-			return nil
-		}
-		if hadPrev {
-			select {
-			case d.live.results <- func() {
-				if ch := d.channelByID(id); ch != nil && ch.revision == prev.revision {
-					ch.name = prev.name
-					ch.enabled = prev.enabled
-					ch.autoApply = prev.autoApply
-				}
-			}:
-				d.live.wake()
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
-		return err
-	}, "渠道设置已保存")
-	if !d.live.busy && hadPrev {
-		if ch := d.channelByID(id); ch != nil && ch.revision == prev.revision {
-			ch.name = prev.name
-			ch.enabled = prev.enabled
-			ch.autoApply = prev.autoApply
-		}
-	}
+func (d *viewState) updateLiveChannel(write devices.Write) {
+	d.writeDevice(deviceFields, write, "渠道设置已保存", func(error) { d.projectChannels() })
+	d.projectChannels()
 }
 
 func (d *viewState) enableLiveGlobalSync() {
-	cfg := d.live.config.Config
-	cfg.Sync.Enabled = true
-	d.saveLiveConfig(cfg)
+	d.editSettings(settings.SyncEnabled(true))
 }
 
-func (d *viewState) pairLive(input string, backend string) {
-	client := d.live.client
-	localBackend := d.live.pairingBackend
+func (d *viewState) pairLive(input, backend string) {
+	l := d.live
+	if l.busy {
+		return
+	}
+	sheet := l.devices.Sheet()
 	d.fieldError = ""
-	d.mutate(refresh.Devices|refresh.Candidates, func(ctx context.Context) error {
-		var result api.PairResult
-		var err error
-		switch {
-		case backend != "":
-			result, err = client.PairCandidate(ctx, input, backend)
-		case connectKind(input) == "配对码":
-			result, err = client.JoinVia(ctx, input, localBackend)
-		default:
-			result, err = client.PairVia(ctx, input, localBackend)
+	d.writeDevice(deviceFields, l.devices.Pairing.Connect(l.client, input, backend), "请求已发送，请核对指纹", func(err error) {
+		if sheet != l.devices.Sheet() {
+			return
 		}
 		if err != nil {
-			msg := liveErrorMessage(err)
-			select {
-			case d.live.results <- func() {
-				if d.deviceTask == "connect" {
-					d.fieldError = msg
-				}
-			}:
-				d.live.wake()
-			case <-ctx.Done():
-				return ctx.Err()
+			if d.deviceTask == "connect" {
+				d.fieldError = liveErrorMessage(err)
 			}
-			return err
+		} else if l.devices.Pairing.Join != nil {
+			d.fieldError, d.deviceTask = "", "wait"
 		}
-		select {
-		case d.live.results <- func() {
-			d.live.join = &result
-			d.fieldError = ""
-			d.deviceTask = "wait"
-		}:
-			d.live.wake()
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-		return nil
-	}, "请求已发送，请核对指纹")
+	})
+}
+
+func (d *viewState) invitationVisible() bool {
+	return !d.live.busy && d.page == "devices" && d.deviceTask == "invite" && d.matchingInlinePending() == nil
+}
+
+func (d *viewState) updateInvitation() {
+	kind := d.live.devices.Pairing.Due(d.invitationVisible(), d.inviteMode == "ticket", time.Now())
+	if kind != devices.Invalid {
+		d.generateInvitation(kind)
+	}
+}
+
+func (d *viewState) generateInvitation(kind devices.InputKind) {
+	if !d.invitationVisible() {
+		return
+	}
+	notice := "配对码已生成"
+	if kind == devices.Ticket {
+		notice = "票据已生成"
+	}
+	l := d.live
+	d.writeDevice(refresh.Devices, l.devices.Invite(l.client, kind), notice, nil)
 }
 
 func (d *viewState) cancelLiveInvitation() {
 	l := d.live
-	l.ticket = ""
-	l.code = api.Code{}
-	d.inviteCode = ""
 	d.clearPairingQR()
-	l.enqueue(func(ctx context.Context) func() {
-		_ = l.client.CancelCode(ctx)
-		return func() { l.code = api.Code{}; l.ticket = ""; d.inviteCode = ""; d.clearPairingQR() }
-	})
+	l.enqueue(l.devices.Pairing.Cancel(l.client))
 }
 
-func (d *viewState) refreshLiveDevices(deviceID string) {
-	if d.live.busy || d.refreshingDevices {
+func (d *viewState) refreshLiveDevices(id string) {
+	l := d.live
+	if l.busy || l.devices.Refreshing {
 		return
 	}
-	l := d.live
-	client := l.client
-	d.refreshingDevices = true
-	d.refreshingDeviceID = deviceID
 	l.message = ""
-	go func() {
-		rctx, cancel := context.WithTimeout(l.ctx, 12*time.Second)
-		_, err := client.RefreshDevices(rctx, deviceID)
-		cancel()
-		apply := func() {
-			d.refreshingDevices = false
-			d.refreshingDeviceID = ""
-			if err != nil {
-				l.message = "无法刷新连接状态，请重试。"
-				d.toastWarning(d.tr(l.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
-			}
-			l.metadata.Request(refresh.Devices | refresh.Candidates)
+	l.devices.Refresh(l.ctx, l.client, id, l.post, func(err error) {
+		if err != nil {
+			l.message = "无法刷新连接状态，请重试。"
+			d.toastWarning(d.tr(l.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
 		}
-		select {
-		case l.results <- apply:
-			l.wake()
-		case <-l.ctx.Done():
-		}
-	}()
+		l.metadata.Request(deviceFields)
+	})
 }

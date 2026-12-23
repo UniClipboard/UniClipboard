@@ -232,22 +232,6 @@ func (d *viewState) deliveryTargetMeta(t engine.TargetStatus) (name string, icon
 		}
 	}
 
-	if p, ok := d.live.peers[id]; ok {
-		if p.Kind == "external" {
-			external = true
-		}
-		if name == "" && p.Name != "" {
-			name = p.Name
-		}
-		if devInfo == nil && p.DeviceInfo != nil {
-			norm := engine.NormalizeDeviceInfo(*p.DeviceInfo)
-			devInfo = &norm
-		}
-		if !external && retryTarget == "" && p.ID != "" {
-			retryTarget = p.ID
-		}
-	}
-
 	if name == "" {
 		if id != "" {
 			name = id

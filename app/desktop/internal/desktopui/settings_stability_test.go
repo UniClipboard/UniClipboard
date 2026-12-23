@@ -208,10 +208,10 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	// Concurrent toggle of sibling while busy must be ignored.
 	clickSwitch("同步文件")
 	clickSwitch("局域网直传")
-	if !live.config.Config.Sync.Files {
+	if !live.config.Current().Config.Sync.Files {
 		t.Fatal("concurrent sibling switch click bypassed busy guard")
 	}
-	if !live.config.Config.Sync.LanDirect.Enabled {
+	if !live.config.Current().Config.Sync.LanDirect.Enabled {
 		t.Fatal("concurrent LAN Direct switch click bypassed busy guard")
 	}
 
@@ -238,8 +238,8 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	tt.Press(ui.Point{X: limit.Bounds.X + limit.Bounds.W/2, Y: limit.Bounds.Y + limit.Bounds.H/2}, 0)
 	tt.Release(ui.Point{X: limit.Bounds.X + limit.Bounds.W/2, Y: limit.Bounds.Y + limit.Bounds.H/2})
 	// A refresh can dismiss the list, reset keyboard focus, or leave a stale save callback.
-	refreshedRestore := !live.config.Config.Sync.OnRestore
-	live.config.Config.Sync.OnRestore = refreshedRestore
+	refreshedRestore := !live.config.Current().Config.Sync.OnRestore
+	live.config.Current().Config.Sync.OnRestore = refreshedRestore
 	d.applyLive()
 	tt.Frame()
 	for range 6 {
@@ -255,7 +255,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	live.busySince = time.Now().Add(5 * time.Second)
 	tt.Frame()
 	limit, ok = tt.AccessByRole(ui.RolePopUpButton, "跨网文件同步上限")
-	if !ok || limit.Value != "禁用（0）" || limit.Disabled || live.config.Config.Sync.CrossNetworkFileMaxBytes != 0 {
+	if !ok || limit.Value != "禁用（0）" || limit.Disabled || live.config.Current().Config.Sync.CrossNetworkFileMaxBytes != 0 {
 		t.Fatalf("disabled cross-network files did not update in place: %+v", limit)
 	}
 	// The exiting listbox overlaps this switch in the retained renderer.
@@ -384,7 +384,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	tt.Press(ui.Point{X: posSel.Bounds.X + posSel.Bounds.W/2, Y: posSel.Bounds.Y + posSel.Bounds.H/2}, 0)
 	tt.Release(ui.Point{X: posSel.Bounds.X + posSel.Bounds.W/2, Y: posSel.Bounds.Y + posSel.Bounds.H/2})
 	// Publish an unrelated config change while the position menu is open.
-	live.config.Config.Sync.Automatic = true
+	live.config.Current().Config.Sync.Automatic = true
 	d.applyLive()
 	tt.Frame()
 	if err := tt.Click("跟随输入框"); err != nil {
@@ -394,8 +394,8 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	qpInflight := cloneRGBA(tt.Image())
 
-	if live.config.Config.Desktop.QuickPanelPosition != "caret" {
-		t.Fatalf("quick_panel_position not written back in-place: got %q", live.config.Config.Desktop.QuickPanelPosition)
+	if live.config.Current().Config.Desktop.QuickPanelPosition != "caret" {
+		t.Fatalf("quick_panel_position not written back in-place: got %q", live.config.Current().Config.Desktop.QuickPanelPosition)
 	}
 	dtInflight, ok := tt.AccessByRole(ui.RolePopUpButton, "双击修饰键打开快捷面板")
 	if !ok || dtInflight.Disabled || dtInflight.Bounds != doubleTapBefore.Bounds {
@@ -427,8 +427,8 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}
 	tt.Press(ui.Point{X: flipSw.Bounds.X + flipSw.Bounds.W/2, Y: flipSw.Bounds.Y + flipSw.Bounds.H/2}, 0)
 	tt.Release(ui.Point{X: flipSw.Bounds.X + flipSw.Bounds.W/2, Y: flipSw.Bounds.Y + flipSw.Bounds.H/2})
-	if live.config.Config.Desktop.QuickPanelFlipAbove == nil || live.config.Config.Desktop.QuickPanelFlipAboveOrDefault() {
-		t.Fatalf("quick_panel_flip_above not written back in-place (flipSw=%+v): got %v", flipSw.Bounds, live.config.Config.Desktop.QuickPanelFlipAboveOrDefault())
+	if live.config.Current().Config.Desktop.QuickPanelFlipAbove == nil || live.config.Current().Config.Desktop.QuickPanelFlipAboveOrDefault() {
+		t.Fatalf("quick_panel_flip_above not written back in-place (flipSw=%+v): got %v", flipSw.Bounds, live.config.Current().Config.Desktop.QuickPanelFlipAboveOrDefault())
 	}
 	waitFor("quick_panel_flip_above config save completed", func() bool { return !live.busy && !live.loading })
 }

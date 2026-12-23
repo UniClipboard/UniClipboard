@@ -128,10 +128,12 @@ func (d *viewState) pairWeType(id string, resume bool) {
 	if l.busy || p.busy {
 		return
 	}
-	req := api.ChannelPairRequest{BackendID: id, Resume: resume}
-	if !resume {
-		req.Code = p.code
+	write := l.devices.PairChannel(l.client, id, p.code, resume)
+	run := l.devices.Begin(write)
+	if run == nil {
+		return
 	}
+	l.metadata.Invalidate(refresh.Devices)
 	p.code, p.message = "", ""
 	d.toastDismiss(toastIDWeTypePair)
 	p.busy = true
@@ -141,8 +143,12 @@ func (d *viewState) pairWeType(id string, resume bool) {
 	defer d.publishView()
 	defer l.scheduleWake(d)
 	if !l.enqueueWithin(func(ctx context.Context) func() {
-		_, err := l.client.PairChannel(ctx, req)
+		finish := run(ctx)
 		return func() {
+			err := finish()
+			if err == nil {
+				d.projectChannels()
+			}
 			l.stopBusy()
 			l.metadata.Request(refresh.Devices | refresh.Plugins)
 			if d.pluginSettings.id != id || p.attempt != attempt {

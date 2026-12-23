@@ -12,7 +12,6 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
-	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 type qpMultiDragItem struct {
@@ -368,21 +367,19 @@ func (p *quickPanelState) mergeAndApply(paste, keep bool) {
 }
 
 func (p *quickPanelState) currentStackDisplayMode() string {
-	return p.live.d.live.config.Config.Desktop.Stack.DisplayModeOrDefault()
+	return p.live.d.live.config.StackDisplayMode()
 }
 
 func (p *quickPanelState) toggleStackDisplayMode() {
-	next := config.StackDisplayCue
-	if p.currentStackDisplayMode() == config.StackDisplayCue {
-		next = config.StackDisplayCursor
-	}
-
-	cfg := p.live.d.live.config.Config
-	cfg.Desktop.Stack.DisplayMode = next
-	p.live.d.live.config.Config.Desktop.Stack.DisplayMode = next
-	p.live.d.saveLiveConfig(cfg)
-
+	p.live.d.live.config.ToggleStackMode()
+	p.saveStackMode()
 	p.update()
+}
+
+func (p *quickPanelState) saveStackMode() {
+	if edit, ready := p.live.d.live.config.TakeStackEdit(); ready {
+		p.live.d.editSettingsThen(edit, p.saveStackMode)
+	}
 }
 
 func (p *quickPanelState) startFloatingStack() {
@@ -449,7 +446,7 @@ func (p *quickPanelState) renderMultiFooterTop(a qpPalette, count func() int) {
 		actBtn.Style(p.panelToggleStyle(a, func() bool { return p.menu != "" }))
 		actBtn.Children(func() {
 			ui.Text(p.tr("操作")).Style(style.FontSize(p.scaledPanelText(11.5)), style.TextColor(a.quiet))
-			hint := shortcutHint(p.live.d.live.config.Config.Desktop.Shortcuts, desktopkeys.PanelActions)
+			hint := shortcutHint(p.live.d.live.config.Current().Config.Desktop.Shortcuts, desktopkeys.PanelActions)
 
 			if hint != "" {
 				qpKeycap(hint, a)

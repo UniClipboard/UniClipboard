@@ -1,20 +1,16 @@
 package desktopui
 
 import (
-	"bytes"
-	"context"
 	"fmt"
-	"maps"
 	"slices"
 
-	"github.com/BurntSushi/toml"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 type tagEditorState struct {
@@ -203,31 +199,12 @@ func (d *viewState) pickTag(v *entry, s desktopkit.SearchSuggestion, color deskt
 	}
 	// A single user intent uses the existing config CAS and revision-checked history APIs.
 	// A failed config save must never publish a color that was not persisted.
-	cfg := d.live.config.Config
-	cfg.Desktop.TagColors = maps.Clone(cfg.Desktop.TagColors)
-	if cfg.Desktop.TagColors == nil {
-		cfg.Desktop.TagColors = map[string]string{}
-	}
-	cfg.Desktop.TagColors[tagColorKey(s.ID)] = string(color)
-	revision := d.live.config.Revision
 	saveTags := d.live.history.PrepareTags(v.id, tags, d.applyHistoryTags)
 	if saveTags == nil {
 		return
 	}
-	client := d.live.client
-	d.mutate(refresh.History|refresh.Config, func(ctx context.Context) error {
-		var buf bytes.Buffer
-		if err := toml.NewEncoder(&buf).Encode(cfg); err != nil {
-			return err
-		}
-		state, err := client.SaveConfig(ctx, revision, buf.Bytes())
-		if err != nil {
-			return err
-		}
-		if state.ApplyError != "" {
-			return &api.Error{Reason: "config_apply_failed"}
-		}
-		return saveTags(ctx)
-	}, "标签已保存")
+	d.editSettingsThen(settings.TagColor(s.ID, string(color)), func() {
+		d.mutate(refresh.History, saveTags, "标签已保存")
+	})
 	d.tagEditor.open = false
 }

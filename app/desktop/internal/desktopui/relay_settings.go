@@ -10,6 +10,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -361,7 +362,7 @@ func (d *viewState) relayAccessKeyEditor(k desktopkit.Kit, cfg *config.Config, s
 			Disabled: l.showBusy() || syncPaused, Error: d.relay.accessKeyErr,
 			OnSubmit: func() {
 				if !l.busy && !syncPaused {
-					d.submitRelayAccessKey(*cfg)
+					d.submitRelayAccessKey()
 					d.publishView()
 				}
 			},
@@ -380,7 +381,7 @@ func (d *viewState) relayAccessKeyEditor(k desktopkit.Kit, cfg *config.Config, s
 				return
 			}
 			defer d.publishView()
-			d.submitRelayAccessKey(*cfg)
+			d.submitRelayAccessKey()
 		})
 		k.Button(d.tr("取消"), desktopkit.ButtonProps{
 			Size:     desktopkit.SizeSmall,
@@ -430,7 +431,7 @@ func (d *viewState) relayAccessKeyActions(k desktopkit.Kit, cfg *config.Config, 
 				d.relay.editingKey = false
 				d.relay.accessKeyErr = ""
 				d.relay.accessKeyDraft = ""
-				d.clearLiveRelayAccessKey(*cfg, nil)
+				d.editSettings(settings.RelayKey(""))
 			})
 		}
 	})
@@ -512,7 +513,7 @@ func (d *viewState) relayQuotaSummary(k desktopkit.Kit, cfg *config.Config, sync
 	}).Key("relay-quota-summary")
 }
 
-func (d *viewState) submitRelayAccessKey(cfg config.Config) {
+func (d *viewState) submitRelayAccessKey() {
 	key := strings.TrimSpace(d.relay.accessKeyDraft)
 	if key == "" {
 		d.relay.accessKeyErr = d.tr("请输入密钥")
@@ -524,8 +525,6 @@ func (d *viewState) submitRelayAccessKey(cfg config.Config) {
 	}
 	d.relay.accessKeyErr = ""
 	d.relay.editingKey = false
-	nextCfg := cfg
-	nextCfg.Sync.Relay.AccessKey = key
 	d.relay.accessKeyDraft = ""
-	d.saveLiveConfig(nextCfg)
+	d.editSettings(settings.RelayKey(key))
 }

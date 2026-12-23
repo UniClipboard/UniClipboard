@@ -153,10 +153,10 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState
 		case page == "settings":
 			d.settings.Value = subTab
 			if subTab == "shortcuts" {
-				if d.live.config.Config.Desktop.Shortcuts == nil {
-					d.live.config.Config.Desktop.Shortcuts = map[string][]string{}
+				if d.live.config.Current().Config.Desktop.Shortcuts == nil {
+					d.live.config.Current().Config.Desktop.Shortcuts = map[string][]string{}
 				}
-				d.live.config.Config.Desktop.Shortcuts[desktopkeys.ShowFavorites] = []string{"ctrl+backquote"}
+				d.live.config.Current().Config.Desktop.Shortcuts[desktopkeys.ShowFavorites] = []string{"ctrl+backquote"}
 			}
 			if subTab == "diagnostics" {
 				seedFixtureDiagnostics(d)
@@ -806,13 +806,13 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 
 func seedFixtureDiagnostics(d *viewState) {
 	if d.live != nil {
-		d.live.config.Config.Telemetry.Enabled = true
-		d.live.config.Config.Telemetry.Logs.Enabled = true
-		d.live.config.Config.Telemetry.Metrics.Enabled = true
-		d.live.config.Config.Telemetry.Traces.Enabled = true
-		d.live.config.Config.Telemetry.Analytics.Enabled = true
-		d.live.config.Config.Logging.Level = "info"
-		d.live.config.Config.Telemetry.Logs.Level = "warn"
+		d.live.config.Current().Config.Telemetry.Enabled = true
+		d.live.config.Current().Config.Telemetry.Logs.Enabled = true
+		d.live.config.Current().Config.Telemetry.Metrics.Enabled = true
+		d.live.config.Current().Config.Telemetry.Traces.Enabled = true
+		d.live.config.Current().Config.Telemetry.Analytics.Enabled = true
+		d.live.config.Current().Config.Logging.Level = "info"
+		d.live.config.Current().Config.Telemetry.Logs.Level = "warn"
 	}
 	d.diagnostics.loaded = true
 	d.diagnostics.nextRead = time.Now().Add(time.Hour)
@@ -887,7 +887,7 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 				live := newMockLiveState(ctx, cancel, d)
 				live.client = api.NewClient(sock)
 				live.results = make(chan func(), 1)
-				live.config = d.live.config
+				live.config.Observe(*d.live.config.Current())
 				d.live = live
 				defer live.stopWake()
 				seedFixtureDiagnostics(d)

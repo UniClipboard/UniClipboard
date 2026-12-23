@@ -3,6 +3,7 @@ package desktopui
 import (
 	"testing"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -23,7 +24,7 @@ func TestPluginDisplayUsesLocalizedManifestText(t *testing.T) {
 	for _, c := range cases {
 		state := config.State{Config: config.Default()}
 		state.Config.Desktop.Language = c.language
-		d := &viewState{live: &liveState{loaded: true, config: state}}
+		d := &viewState{live: &liveState{loaded: true, config: settings.New(state)}}
 		if name, summary := d.pluginDisplay(item); name != c.name || summary != c.summary {
 			t.Errorf("%q: got %q / %q", c.language, name, summary)
 		}
@@ -31,7 +32,7 @@ func TestPluginDisplayUsesLocalizedManifestText(t *testing.T) {
 }
 
 func TestPluginDisplayFallsBackWithoutRepeatingTheID(t *testing.T) {
-	d := &viewState{live: &liveState{loaded: true, config: config.State{Config: config.Default()}}}
+	d := &viewState{live: &liveState{loaded: true, config: settings.New(config.State{Config: config.Default()})}}
 	item := api.PluginInfo{ID: "unic.wxime", ImplementationID: "unic.wxime", Version: "0.1.0"}
 	name, summary := d.pluginDisplay(item)
 	if name != "unic.wxime" || summary != "" {

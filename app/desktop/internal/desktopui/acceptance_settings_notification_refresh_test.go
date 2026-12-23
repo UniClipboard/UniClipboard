@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -33,7 +34,7 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 			cfg.Desktop.Language = tc.language
 			d.live = &liveState{
 				ctx: ctx, loaded: true, loading: true, key: d.liveQueryKey(),
-				config: config.State{Config: cfg}, results: make(chan func(), 8),
+				config: settings.New(config.State{Config: cfg}), results: make(chan func(), 8),
 			}
 			screen := &Desktop{d: d}
 			type result struct {

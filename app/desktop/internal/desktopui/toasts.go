@@ -89,9 +89,9 @@ func (d *viewState) syncStateToasts() {
 	}
 
 	// 1. Config apply error (saved but failed to apply).
-	if l.config.ApplyError != "" {
-		if d.dismissedApply != l.config.ApplyError {
-			key := l.config.ApplyError
+	if l.config.Current().ApplyError != "" {
+		if d.dismissedApply != l.config.Current().ApplyError {
+			key := l.config.Current().ApplyError
 			opts := desktopkit.ToastOptions{
 				Status: desktopkit.ToastError,
 				OnDismiss: func() {
@@ -116,9 +116,9 @@ func (d *viewState) syncStateToasts() {
 	}
 
 	// 2. Invalid config file warning.
-	if l.config.Error != "" {
-		if d.dismissedCfgErr != l.config.Error {
-			key := l.config.Error
+	if l.config.Current().Error != "" {
+		if d.dismissedCfgErr != l.config.Current().Error {
+			key := l.config.Current().Error
 			d.toasts.SyncPersistent(toastIDConfigInvalid, d.tr("配置文件无效。当前保留上一份有效设置。"), desktopkit.ToastOptions{
 				Status: desktopkit.ToastWarning,
 				OnDismiss: func() {
@@ -133,18 +133,18 @@ func (d *viewState) syncStateToasts() {
 
 	// 3. Restart required warning (devices sync channels, plugins, or general settings).
 	pluginsPending := false
-	for _, key := range l.config.RestartRequired {
+	for _, key := range l.config.Current().RestartRequired {
 		if key == "plugins" || strings.HasPrefix(key, "plugins.") {
 			pluginsPending = true
 			break
 		}
 	}
 	p := &d.pluginSettings
-	if external, ok := d.installedExternalPlugin(p.id); ok && (external.Restart || (p.form != nil && p.form.state.Restart)) {
+	if external, ok := d.installedExternalPlugin(p.id); ok && (external.Restart || (p.form != nil && p.form.state.RestartRequired())) {
 		pluginsPending = true
 	}
-	restartService := len(l.config.RestartRequired) > 0 || pluginsPending
-	windowFrameMismatch := d.windowFrame != nil && *d.windowFrame != l.config.Config.Desktop.SystemWindowFrame
+	restartService := len(l.config.Current().RestartRequired) > 0 || pluginsPending
+	windowFrameMismatch := d.windowFrame != nil && *d.windowFrame != l.config.Current().Config.Desktop.SystemWindowFrame
 
 	switch {
 	case d.page == "devices" && d.restartPending:
@@ -177,7 +177,7 @@ func (d *viewState) syncStateToasts() {
 
 func (d *viewState) syncPendingDeviceToast() {
 	l := d.live
-	if l == nil || len(l.pending) == 0 || len(d.pending) == 0 {
+	if l == nil || len(l.devices.Reviews()) == 0 || len(d.pending) == 0 {
 		d.dismissedPending = ""
 		d.toasts.Dismiss(toastIDPendingDevices)
 		return

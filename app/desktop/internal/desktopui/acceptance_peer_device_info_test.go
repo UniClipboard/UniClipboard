@@ -158,17 +158,17 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 
 		// Pair real second unicd via ticket and verify pending omits badge/OS, then paired populates real device_info.
 		var ticket string
+		var exportErr error
 		deadline := time.Now().Add(15 * time.Second)
 		for time.Now().Before(deadline) {
-			var err error
-			ticket, err = remote.ExportTicket(ctx)
-			if err == nil {
+			ticket, exportErr = remote.ExportTicket(ctx)
+			if exportErr == nil {
 				break
 			}
 			time.Sleep(25 * time.Millisecond)
 		}
 		if ticket == "" {
-			t.Fatal("failed to export ticket from remote unicd")
+			t.Fatalf("remote service did not export a ticket (reason %q, error type %T)", api.ReasonOf(exportErr), exportErr)
 		}
 		d.pairLive(ticket, "")
 		spin("pending request", func() bool { return !d.live.busy && len(d.pending) == 1 })

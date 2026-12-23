@@ -129,7 +129,7 @@ func runNearbyPair(ctx context.Context, t *testing.T, exe string, initiator int,
 		w.Advance(400 * time.Millisecond)
 		if err := w.Click(label); err != nil {
 			captureLiveFrame(t, w, fmt.Sprintf("failure-%d-%d", initiator, i))
-			t.Fatalf("cannot click %s on node %d (visible=%t, state=%s)", label, i, w.HasExactText(label), nodes[i].screen.d.nearby.status)
+			t.Fatalf("cannot click %s on node %d (visible=%t, state=%s)", label, i, w.HasExactText(label), nodes[i].screen.d.live.devices.Discovery.State.Status)
 		}
 	}
 	click(0, "添加设备")
@@ -137,8 +137,8 @@ func runNearbyPair(ctx context.Context, t *testing.T, exe string, initiator int,
 	click(initiator, "刷新临时标识")
 	step("mutual discovery", func() bool {
 		for i, n := range nodes {
-			state := n.screen.d.nearby
-			if state.status != "ready" || len(state.peers) != 1 || state.peers[0].label == "" || state.peers[0].label != nodes[1-i].screen.d.nearby.localLabel {
+			state := n.screen.d.live.devices.Discovery.State
+			if state.Status != "ready" || len(state.Peers) != 1 || state.Peers[0].Label == "" || state.Peers[0].Label != nodes[1-i].screen.d.live.devices.Discovery.State.Label {
 				return false
 			}
 		}
@@ -147,7 +147,7 @@ func runNearbyPair(ctx context.Context, t *testing.T, exe string, initiator int,
 	click(initiator, "连接")
 	step("both review the other local identity", func() bool {
 		for i, n := range nodes {
-			if !n.window.HasExactText("自动同步") || !n.window.HasExactText("高级设置") || !n.window.HasExactText("两台设备上的小猫一致吗？") || n.screen.d.nearby.peerID != nodes[1-i].id {
+			if !n.window.HasExactText("自动同步") || !n.window.HasExactText("高级设置") || !n.window.HasExactText("两台设备上的小猫一致吗？") || n.screen.d.live.devices.Discovery.State.PeerID != nodes[1-i].id {
 				return false
 			}
 		}
@@ -162,12 +162,12 @@ func runNearbyPair(ctx context.Context, t *testing.T, exe string, initiator int,
 	}
 	click(0, "确认并连接")
 	step("one approval waits", func() bool {
-		return nodes[0].window.HasExactText("等待对方批准") && nodes[0].screen.d.nearby.status == "review" && nodes[1].window.HasExactText("确认并连接")
+		return nodes[0].window.HasExactText("等待对方批准") && nodes[0].screen.d.live.devices.Discovery.State.Status == "review" && nodes[1].window.HasExactText("确认并连接")
 	})
 	click(1, "确认并连接")
 	step("bilateral connection", func() bool {
 		for _, n := range nodes {
-			if n.screen.d.nearby.status != "connected" || !n.window.HasExactText("完成") {
+			if n.screen.d.live.devices.Discovery.State.Status != "connected" || !n.window.HasExactText("完成") {
 				return false
 			}
 		}

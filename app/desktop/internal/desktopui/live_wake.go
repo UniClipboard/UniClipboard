@@ -118,11 +118,8 @@ func (l *liveState) scheduleWake(d *viewState) {
 			}
 		}
 	}
-	if d.page == "devices" && d.deviceTask == "invite" && d.inviteMode != "ticket" && !l.busy && l.code.ExpiresAtMs > 0 {
-		expires := time.UnixMilli(l.code.ExpiresAtMs)
-		if due.IsZero() || expires.Before(due) {
-			due = expires
-		}
+	if expires := l.devices.Pairing.Deadline(d.invitationVisible(), d.inviteMode == "ticket"); !expires.IsZero() && (due.IsZero() || expires.Before(due)) {
+		due = expires
 	}
 	if d.page == "settings" && d.settings.Value == "diagnostics" && !d.diagnostics.busy {
 		if !d.diagnostics.nextRead.IsZero() && (due.IsZero() || d.diagnostics.nextRead.Before(due)) {

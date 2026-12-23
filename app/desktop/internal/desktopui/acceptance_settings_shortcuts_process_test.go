@@ -1,14 +1,19 @@
 package desktopui
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
+	"maps"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,9 +21,11 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 // Written before the permission UI and host implementation. Failures: passive
@@ -152,16 +159,16 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		}
 	}
 	checks = append(checks, "default Command/Ctrl+1/2/3/4 navigates History, Devices, Plugins, and Audit; Command/Ctrl+Shift+F opens Favorites")
-	cfg := d.live.config.Config
+	cfg := d.live.config.Current().Config
 	cfg.Desktop.Shortcuts = map[string][]string{
 		desktopkeys.Search:       {"mod+shift+j mod+s"},
 		desktopkeys.Tags:         {},
 		desktopkeys.PanelActions: {"mod+k"},
 		desktopkeys.ShowMain:     {"ctrl+alt+j ctrl+alt+h"},
 	}
-	d.saveLiveConfig(cfg)
+	d.editSettings(settings.Shortcuts(cfg.Desktop.Shortcuts))
 	wait("saved shortcut configuration", func() bool {
-		return !d.live.busy && len(d.live.config.Config.Desktop.Shortcuts) == 4
+		return !d.live.busy && len(d.live.config.Current().Config.Desktop.Shortcuts) == 4
 	})
 	reopened := NewDesktopWithAudit(ctx, client, true)
 	defer reopened.Close()
@@ -169,7 +176,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		reopened.d.live.poll(reopened.d)
 		return reopened.d.live.loaded && !reopened.d.live.loading
 	})
-	saved := reopened.d.live.config.Config.Desktop.Shortcuts
+	saved := reopened.d.live.config.Current().Config.Desktop.Shortcuts
 	if bindings, ok := saved[desktopkeys.Tags]; !ok || len(bindings) != 0 {
 		t.Fatal("disabled shortcut did not survive reopening the binding")
 	}
@@ -180,7 +187,8 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		!sequence.take(parseStroke("mod+s"), bindings) || ran != 1 {
 		t.Fatal("persisted two-step shortcut did not dispatch exactly once")
 	}
-	conflict := reopened.d.live.config
+	conflict := *reopened.d.live.config.Current()
+	conflict.Config.Desktop.Shortcuts = maps.Clone(conflict.Config.Desktop.Shortcuts)
 	conflict.Config.Desktop.Shortcuts[desktopkeys.Tags] = []string{"mod+shift+j"}
 	raw, err := toml.Marshal(conflict.Config)
 	if err != nil {
@@ -194,6 +202,45 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		t.Fatalf("rejected collision changed the configuration: %v", err)
 	}
 	checks = append(checks, "real service persists two-step, disabled, and separate-scope shortcuts, and rejects a prefix collision without a revision change")
+	verifyRevisionWrites(ctx, t, filepath.Join(home, "unic.sock"), state)
+	checks = append(checks, "two writers observe a real 409, ignore a superseded reply and preserve a saved revision after an injected application failure")
+	// A fast second toggle must be visible immediately. It must use the
+	// returned revision, without racing or resubmitting the first write.
+	panelClient := api.NewClient(filepath.Join(home, "unic.sock"))
+	var panelWrites atomic.Int32
+	panelClient.WrapTransport(func(next http.RoundTripper) http.RoundTripper {
+		return browsingTransport(func(r *http.Request) (*http.Response, error) {
+			if r.Method == http.MethodPut && r.URL.Path == "/v1/config" {
+				panelWrites.Add(1)
+			}
+			return next.RoundTrip(r)
+		})
+	})
+	panel := newLiveQuick(ctx, panelClient, "light", nil)
+	defer panel.live.d.live.cancel()
+	wait("panel configuration", func() bool {
+		panel.live.poll(panel)
+		return panel.live.d.live.config.Current().Revision != ""
+	})
+	panel.runAction("toggle_stack_mode")
+	if panel.currentStackDisplayMode() != config.StackDisplayCue {
+		t.Fatal("first stack toggle was not projected immediately")
+	}
+	panel.runAction("toggle_stack_mode")
+	if panel.currentStackDisplayMode() != config.StackDisplayCursor {
+		t.Fatal("second stack toggle was lost while waiting for a reply")
+	}
+	wait("serial stack writes", func() bool {
+		panel.live.poll(panel)
+		return !panel.live.d.live.busy
+	})
+	persisted, err := client.Config(ctx)
+	if err != nil || panelWrites.Load() != 2 || panel.live.d.live.message != "" ||
+		panel.live.d.live.config.Current().Revision != persisted.Revision ||
+		persisted.Config.Desktop.Stack.DisplayModeOrDefault() != config.StackDisplayCursor {
+		t.Fatal("stack toggles did not persist in order with the returned revision")
+	}
+	checks = append(checks, "two rapid stack toggles reflect both intents and persist through two serial writes")
 	var opens atomic.Int32
 	open := func(context.Context) error { opens.Add(1); return nil }
 	for _, status := range []string{"denied", "granted", "unknown", "unsupported"} {
@@ -275,4 +322,79 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		t.Fatal("cancelled settings action published a late success")
 	}
 	checks = append(checks, "cancelled Desktop actions cannot publish late settings-open success")
+}
+
+// Both windows use the real service. Only the post-save apply failure and
+// restart notice are injected into the third successful response.
+func verifyRevisionWrites(ctx context.Context, t *testing.T, socket string, initial config.State) {
+	t.Helper()
+	client := api.NewClient(socket)
+	var puts int
+	var inject bool
+	client.WrapTransport(func(next http.RoundTripper) http.RoundTripper {
+		return browsingTransport(func(r *http.Request) (*http.Response, error) {
+			response, err := next.RoundTrip(r)
+			if r.Method != http.MethodPut || r.URL.Path != "/v1/config" {
+				return response, err
+			}
+			puts++
+			if err != nil || !inject || response.StatusCode != http.StatusOK {
+				return response, err
+			}
+			inject = false
+			var saved config.State
+			err = json.NewDecoder(response.Body).Decode(&saved)
+			_ = response.Body.Close()
+			if err != nil {
+				return nil, err
+			}
+			saved.ApplyError = "fixture"
+			saved.RestartRequired = []string{"plugins.settings"}
+			raw, err := json.Marshal(saved)
+			if err != nil {
+				return nil, err
+			}
+			response.Body = io.NopCloser(bytes.NewReader(raw))
+			response.ContentLength = int64(len(raw))
+			return response, nil
+		})
+	})
+	a, b := settings.New(initial), settings.New(initial)
+	begin := func(s *settings.Session, mode string) *settings.Write {
+		w, err := s.Begin(settings.ColorMode(mode))
+		if err != nil {
+			t.Fatal("settings write was not admitted")
+		}
+		return w
+	}
+	old := a.Read()
+	old.Load(ctx, client)
+	first := begin(&a, "dark")
+	if _, err := a.Begin(settings.ColorMode("light")); err == nil || a.Current().Config.Desktop.ColorMode != "dark" {
+		t.Fatal("duplicate intent replaced the pending controls")
+	}
+	held := first.Save(ctx, client)
+	conflict := begin(&b, "light").Save(ctx, client)
+	err := b.Finish(conflict)
+	failure, ok := errors.AsType[*api.Error](err)
+	if !ok || failure.Status != http.StatusConflict || puts != 2 || b.Current().Revision == initial.Revision || b.Current().Config.Desktop.ColorMode != "dark" {
+		t.Fatal("a conflict must reconcile without a second PUT")
+	}
+	if err := b.Finish(begin(&b, "light").Save(ctx, client)); err != nil {
+		t.Fatal("reconciled writer did not use latest revision")
+	}
+	current := *b.Current()
+	a.Observe(current)
+	if a.Finish(held) == nil || a.Accept(old) || a.Current().Revision != current.Revision || a.Current().Config.Desktop.ColorMode != "light" {
+		t.Fatal("held completion or stale refresh replaced newer configuration")
+	}
+	inject = true
+	err = a.Finish(begin(&a, "dark").Save(ctx, client))
+	persisted, readErr := client.Config(ctx)
+	if readErr != nil || api.ReasonOf(err) != "config_apply_failed" || a.Current().Revision == current.Revision || a.Current().Revision != persisted.Revision || a.Current().ApplyError == "" || !slices.Contains(a.Current().RestartRequired, "plugins.settings") {
+		t.Fatal("saved but unapplied response lost revision or restart notice")
+	}
+	if err := a.Finish(begin(&a, "system").Save(ctx, client)); err != nil || puts != 5 {
+		t.Fatal("next intent failed to use the stored revision exactly once")
+	}
 }

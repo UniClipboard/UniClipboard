@@ -50,26 +50,22 @@ func TestLanApprovalPrimaryHierarchyAndScopeSelection(t *testing.T) {
 		client:  client,
 		jobs:    make(chan func(context.Context) func(), 4),
 		results: make(chan func(), 8),
-		pending: map[string]api.PendingPeer{
-			"iphone-new": {
-				ID:           "iphone-new",
-				Name:         "iPhone 16 Pro",
-				Fingerprint:  "8A42 7C91 2F60 B3D8 41E5 9A0C 7D12 5F3E",
-				Revision:     3,
-				LANRequestID: "req_dual_1",
-				Paths: []engineapi.DeviceBinding{
-					{ID: "b-lan", InstanceID: engineapi.LANInstance, State: engineapi.BindingPending, Revision: 1},
-					{ID: "b-tc", InstanceID: string(engineapi.BackendTailcat), State: engineapi.BindingPending, Revision: 2},
-				},
-			},
-		},
 	}
+	status := api.Status{Pending: []api.PendingPeer{
+		{
+			ID:           "iphone-new",
+			Name:         "iPhone 16 Pro",
+			Fingerprint:  "8A42 7C91 2F60 B3D8 41E5 9A0C 7D12 5F3E",
+			Revision:     3,
+			LANRequestID: "req_dual_1",
+			Paths: []engineapi.DeviceBinding{
+				{ID: "b-lan", InstanceID: engineapi.LANInstance, State: engineapi.BindingPending, Revision: 1},
+				{ID: "b-tc", InstanceID: string(engineapi.BackendTailcat), State: engineapi.BindingPending, Revision: 2},
+			},
+		}}}
+	d.live.devices.Accept(status, false)
+	d.projectPending()
 	go d.live.work()
-	d.pending = []pendingDevice{{
-		id:          "iphone-new",
-		name:        "iPhone 16 Pro",
-		fingerprint: "8A42 7C91 2F60 B3D8 41E5 9A0C 7D12 5F3E",
-	}}
 	d.deviceList.Value = "pending:iphone-new"
 
 	drain := func() {
@@ -162,22 +158,22 @@ func TestLanApprovalTrustedInlineAndWaitingCancel(t *testing.T) {
 		client:  client,
 		jobs:    make(chan func(context.Context) func(), 4),
 		results: make(chan func(), 8),
-		pending: map[string]api.PendingPeer{
-			"linux": {
-				ID:           "linux",
-				Name:         "Linux Desktop",
-				Trusted:      true,
-				Revision:     4,
-				LANRequestID: "req_lan_only",
-				Paths: []engineapi.DeviceBinding{
-					{ID: "b-lan", InstanceID: engineapi.LANInstance, State: engineapi.BindingPending, Revision: 1},
-					{ID: "b-tc", InstanceID: string(engineapi.BackendTailcat), State: engineapi.BindingAuthorized, Revision: 2},
-				},
-			},
-		},
 	}
+	status := api.Status{Pending: []api.PendingPeer{
+		{
+			ID:           "linux",
+			Name:         "Linux Desktop",
+			Trusted:      true,
+			Revision:     4,
+			LANRequestID: "req_lan_only",
+			Paths: []engineapi.DeviceBinding{
+				{ID: "b-lan", InstanceID: engineapi.LANInstance, State: engineapi.BindingPending, Revision: 1},
+				{ID: "b-tc", InstanceID: string(engineapi.BackendTailcat), State: engineapi.BindingAuthorized, Revision: 2},
+			},
+		}}}
+	d.live.devices.Accept(status, false)
+	d.projectPending()
 	go d.live.work()
-	d.pending = []pendingDevice{{id: "linux", name: "Linux Desktop"}}
 	d.deviceList.Value = "linux"
 
 	tt := ui.NewTester(func() { d.view() }, 1120, 760)
@@ -192,9 +188,9 @@ func TestLanApprovalTrustedInlineAndWaitingCancel(t *testing.T) {
 	}
 
 	// Waiting state shows cancel without destructive device removal.
-	p := d.live.pending["linux"]
-	p.LANRequestSent = true
-	d.live.pending["linux"] = p
+	status.Pending[0].LANRequestSent = true
+	d.live.devices.Accept(status, false)
+	d.projectPending()
 	d.publishView()
 	tt.Frame()
 

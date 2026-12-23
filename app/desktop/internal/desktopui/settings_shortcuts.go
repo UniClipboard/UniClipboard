@@ -367,7 +367,7 @@ func (d *viewState) waylandShortcutSheet(k desktopkit.Kit) {
 		ui.DynamicOn(d.viewRevision().Get, func(_ uint64) {
 			desktop := w.lastDesktop
 			if d.live != nil {
-				desktop = d.live.config.Config.Desktop
+				desktop = d.live.config.Current().Config.Desktop
 			}
 			d.renderWaylandSheetBody(k, d.syncWaylandShortcutState(desktop))
 		})

@@ -16,6 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
@@ -194,38 +197,36 @@ func TestBatchPauseButtonVisibility(t *testing.T) {
 }
 
 func TestPreciseInlineApprovalFiltering(t *testing.T) {
-	d := &viewState{
-		deviceTask: "invite",
-		live: &liveState{
-			pairingBackend: "e2e.work",
-			taskKnownPending: map[string]int64{
-				"old-peer": 3,
-			},
-		},
-		pending: []pendingDevice{
-			{id: "old-peer", name: "Old", revision: 3, byCode: true, paths: []pendingPath{{id: "b0", instanceID: "e2e.work", state: "pending"}}},
-		},
-	}
-
+	d := &viewState{deviceTask: "invite", live: &liveState{}}
+	status := api.Status{Pending: []api.PendingPeer{
+		{ID: "old-peer", Name: "Old", Revision: 3, ByCode: true, Paths: []engineapi.DeviceBinding{{ID: "b0", InstanceID: "e2e.work", State: "pending"}}},
+	}}
+	d.live.devices.Accept(status, false)
+	d.projectPending()
+	d.live.devices.OpenPairing("e2e.work", []string{"e2e.work"})
 	// Pre-existing pending request must NOT hijack the pairing sheet.
 	if got := d.matchingInlinePending(); got != nil {
 		t.Fatalf("pre-existing pending hijacked inline approval: %+v", got)
 	}
 
 	// Unrelated new pending on a different backend (not byCode) must NOT hijack either.
-	d.pending = append(d.pending, pendingDevice{
-		id: "other-be", name: "Other", revision: 1, byCode: false,
-		paths: []pendingPath{{id: "b1", instanceID: "builtin.tailcat", state: "pending"}},
+	status.Pending = append(status.Pending, api.PendingPeer{
+		ID: "other-be", Name: "Other", Revision: 1, ByCode: false,
+		Paths: []engineapi.DeviceBinding{{ID: "b1", InstanceID: "builtin.tailcat", State: "pending"}},
 	})
+	d.live.devices.Accept(status, false)
+	d.projectPending()
 	if got := d.matchingInlinePending(); got != nil {
 		t.Fatalf("different-backend pending hijacked inline approval: %+v", got)
 	}
 
 	// New pending matching active pairing backend MUST match.
-	d.pending = append(d.pending, pendingDevice{
-		id: "new-peer", name: "New", revision: 1, byCode: false,
-		paths: []pendingPath{{id: "b2", instanceID: "e2e.work", state: "pending"}},
+	status.Pending = append(status.Pending, api.PendingPeer{
+		ID: "new-peer", Name: "New", Revision: 1, ByCode: false,
+		Paths: []engineapi.DeviceBinding{{ID: "b2", InstanceID: "e2e.work", State: "pending"}},
 	})
+	d.live.devices.Accept(status, false)
+	d.projectPending()
 	got := d.matchingInlinePending()
 	if got == nil || got.id != "new-peer" {
 		t.Fatalf("expected new-peer match, got %+v", got)
@@ -233,7 +234,7 @@ func TestPreciseInlineApprovalFiltering(t *testing.T) {
 
 	// When waiting on join.ID, ONLY join.ID matches.
 	d.deviceTask = "wait"
-	d.live.join = &api.PairResult{PeerStatus: api.PeerStatus{ID: "other-be"}}
+	d.live.devices.Pairing.Join = &devices.Join{ID: "other-be"}
 	got = d.matchingInlinePending()
 	if got == nil || got.id != "other-be" {
 		t.Fatalf("wait mode expected join.ID match (other-be), got %+v", got)
@@ -273,23 +274,22 @@ func TestTrustedDevicePendingPathRejectUsesRemoveBinding(t *testing.T) {
 			client:  client,
 			jobs:    make(chan func(context.Context) func(), 4),
 			results: make(chan func(), 8),
-			pending: map[string]api.PendingPeer{
-				"trusted-1": {
-					ID: "trusted-1", Name: "Work PC", Revision: 5,
-					Paths: []engineapi.DeviceBinding{
-						{ID: "b-auth", InstanceID: "builtin.tailcat", State: "authorized", Revision: 2},
-						{ID: "b-pend", InstanceID: "e2e.work", State: "pending", Revision: 7},
-					},
-				},
-				"brand-new": {
-					ID: "brand-new", Name: "New Laptop", Revision: 1,
-					Paths: []engineapi.DeviceBinding{
-						{ID: "b-new", InstanceID: "builtin.tailcat", State: "pending", Revision: 1},
-					},
-				},
+		}}
+	d.live.devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: "trusted-1", Name: "Work PC", Revision: 5}}, Pending: []api.PendingPeer{
+		{
+			ID: "trusted-1", Name: "Work PC", Revision: 5,
+			Paths: []engineapi.DeviceBinding{
+				{ID: "b-auth", InstanceID: "builtin.tailcat", State: "authorized", Revision: 2},
+				{ID: "b-pend", InstanceID: "e2e.work", State: "pending", Revision: 7},
 			},
 		},
-	}
+		{
+			ID: "brand-new", Name: "New Laptop", Revision: 1,
+			Paths: []engineapi.DeviceBinding{
+				{ID: "b-new", InstanceID: "builtin.tailcat", State: "pending", Revision: 1},
+			},
+		}}}, false)
+	d.projectPending()
 	go d.live.work()
 
 	drain := func(label string) {
@@ -310,7 +310,7 @@ func TestTrustedDevicePendingPathRejectUsesRemoveBinding(t *testing.T) {
 	}
 
 	// 1. Rejecting pending path on trusted device MUST call DELETE /v1/bindings/b-pend?revision=7, NEVER Reject or Unpair.
-	d.approveLive("trusted-1", false)
+	d.decidePairing(d.live.devices.Review("trusted-1"), desktopmodel.RejectPairing, false, "")
 	drain("reject pending path")
 
 	mu.Lock()
@@ -322,7 +322,7 @@ func TestTrustedDevicePendingPathRejectUsesRemoveBinding(t *testing.T) {
 	}
 
 	// 2. Rejecting brand-new pending device MUST call POST /v1/pending/brand-new/reject.
-	d.approveLive("brand-new", false)
+	d.decidePairing(d.live.devices.Review("brand-new"), desktopmodel.RejectPairing, false, "")
 	drain("reject brand new")
 
 	mu.Lock()
@@ -374,7 +374,7 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 
 			// Return to devices and check global sync disabled warning + one-click re-enable.
 			d.page = "devices"
-			d.live.config.Config.Sync.Enabled = false
+			d.live.config.Current().Config.Sync.Enabled = false
 			d.publishView()
 			tt.Frame()
 			if !tt.HasText("全局同步已关闭") || !tt.HasText("开启同步") {
@@ -383,8 +383,8 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 			if err := tt.Click("开启同步"); err != nil {
 				t.Fatal(err)
 			}
-			waitFixtureView(t, tt, func() bool { return d.live.config.Config.Sync.Enabled && !d.live.busy })
-			if !d.live.config.Config.Sync.Enabled {
+			waitFixtureView(t, tt, func() bool { return d.live.config.Current().Config.Sync.Enabled && !d.live.busy })
+			if !d.live.config.Current().Config.Sync.Enabled {
 				t.Fatal("one-click 开启同步 did not re-enable global sync")
 			}
 
@@ -399,7 +399,7 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 			// Freeze service refreshes while simulating zero running pairing channels.
 			d.live.cancel()
 			for i := range d.syncChannels {
-				d.syncChannels[i].state = "disabled"
+				d.syncChannels[i].State = "disabled"
 			}
 			d.openPairingSheet("", "")
 			tt.Frame()
@@ -792,8 +792,8 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 
 				// Upper-layer channel ceiling locks Files when channel disables files.
 				for i := range d.syncChannels {
-					if d.syncChannels[i].id == "builtin.tailcat" {
-						d.syncChannels[i].noFiles = true
+					if d.syncChannels[i].ID == "builtin.tailcat" {
+						d.syncChannels[i].NoFiles = true
 					}
 				}
 				d.publishView()
@@ -802,8 +802,8 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 					t.Fatal("upper-layer channel lock badge not shown")
 				}
 				for i := range d.syncChannels {
-					if d.syncChannels[i].id == "builtin.tailcat" {
-						d.syncChannels[i].noFiles = false
+					if d.syncChannels[i].ID == "builtin.tailcat" {
+						d.syncChannels[i].NoFiles = false
 					}
 				}
 				d.publishView()
@@ -918,9 +918,9 @@ func TestCaptureDevicePolicyEvidence(t *testing.T) {
 	makeScreenshotState := func(theme string) *viewState {
 		d := newFixtureDesktop(t, "devices", theme)
 		d.pending = nil
-		d.syncChannels = []syncChannel{
-			{id: "builtin.tailcat", implementationID: "builtin.tailcat", state: "running", pairing: true},
-			{id: "unic.wxime", implementationID: "unic.wxime", state: "running", externalChannels: true},
+		d.syncChannels = []desktopmodel.SyncChannel{
+			{ID: "builtin.tailcat", ImplementationID: "builtin.tailcat", State: "running", Pairing: true},
+			{ID: "unic.wxime", ImplementationID: "unic.wxime", State: "running", ExternalChannels: true},
 		}
 		d.devices = []device{
 			{id: "local", name: "LNG-8XN9C54", icon: desktopkit.IconDesktop},
@@ -967,7 +967,7 @@ func TestCaptureDevicePolicyEvidence(t *testing.T) {
 
 	// 2. Dark mode: upper-layer channel ceiling lock on Files + custom policy.
 	dDark := makeScreenshotState("dark")
-	dDark.syncChannels[0].noFiles = true
+	dDark.syncChannels[0].NoFiles = true
 	dDark.devices[2].bindings[0].policy = engineapi.BindingSyncPolicy{
 		Text:   engineapi.SyncDirectionReceiveOnly,
 		Images: engineapi.SyncDirectionBidirectional,
@@ -1031,7 +1031,7 @@ func TestPairingUnavailableErrorVisual(t *testing.T) {
 			d.deviceTask = tc.task
 			d.connectInput = "123-456"
 			d.fieldError = errMsg
-			d.live.pairingBackend = "builtin.tailcat"
+			d.live.devices.Pairing.Backend = "builtin.tailcat"
 			tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{Dark: tc.theme == "dark"})
 			tt.SetScale(2)
 			tt.Frame()

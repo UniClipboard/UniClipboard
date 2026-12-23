@@ -508,7 +508,7 @@ func (d *viewState) historySearch(k desktopkit.Kit, tm desktopkit.ToolbarMetrics
 				publish()
 			},
 			Label: d.tr("搜索历史"), Value: value, Placeholder: d.tr("搜索或筛选…"),
-			ShortcutHint: shortcutHint(d.live.config.Config.Desktop.Shortcuts, desktopkeys.Search),
+			ShortcutHint: shortcutHint(d.live.config.Current().Config.Desktop.Shortcuts, desktopkeys.Search),
 			Open:         open, Highlighted: highlight, FilterOpen: filterOpen,
 			ReadTokens: func() []desktopkit.SearchFieldToken {
 				revision.Get()

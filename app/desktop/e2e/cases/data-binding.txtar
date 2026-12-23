@@ -3,6 +3,7 @@
 # Purpose: History, tags, tag color persistence, restore, pairing, resend and reconnect through real services.
 # Steps:
 #   Execute the registered production-process suite and validate its receipt.
+#   Reject stale approval generations, revisions and fingerprints before approving the reviewed identity.
 # Expected:
 #   The suite runs, passes its assertions and emits a successful receipt.
 #   Built-in and custom tag colors persist through a refresh and Desktop reopen.

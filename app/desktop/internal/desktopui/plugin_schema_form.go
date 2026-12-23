@@ -16,6 +16,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
+	desktopsettings "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -24,7 +25,7 @@ import (
 )
 
 type pluginSettingsForm struct {
-	state       api.PluginSettings
+	state       desktopsettings.PluginForm
 	schema      settings.Schema
 	values      map[string]any
 	savedValues []byte
@@ -48,7 +49,8 @@ func (f *pluginSettingsForm) load(state api.PluginSettings) error {
 		return err
 	}
 	saved, _ := json.Marshal(values)
-	f.state, f.schema, f.values, f.savedValues, f.ready = state, schema, values, saved, true
+	f.state.Observe(state)
+	f.schema, f.values, f.savedValues, f.ready = schema, values, saved, true
 	f.touched = map[string]bool{}
 	f.message = ""
 	f.generation++
@@ -224,14 +226,7 @@ func (d *viewState) externalPluginProcessorPolicy(k desktopkit.Kit, item api.Plu
 			}
 			ui.Box().Key("on-error-box").Style(s.Width(220)).Children(func() {
 				d.pluginSelect(policy, d.tr("处理失败时"), items, func(policy string) {
-					next := d.pluginConfigForEdit()
-					instance := next.Plugins.Instances[item.ID]
-					instance.OnError = ""
-					if policy != "inherit" {
-						instance.OnError = policy
-					}
-					next.Plugins.Instances[item.ID] = instance
-					d.savePluginConfig(next)
+					d.editSettings(desktopsettings.PluginErrorPolicy(item.ID, policy))
 				}, k)
 			})
 		}).Key("external-plugin-on-error")
@@ -321,7 +316,7 @@ func (d *viewState) externalPluginHeader(k desktopkit.Kit, item api.PluginInfo, 
 					on.Set(item.Configured)
 					return
 				}
-				d.setExternalPluginEnabled(l.config.Config, item.ID, on.Peek())
+				d.setExternalPluginEnabled(item.ID, on.Peek())
 				d.publishView()
 			})
 		},
@@ -600,7 +595,7 @@ func (d *viewState) pluginFormStatus(k desktopkit.Kit, f *pluginSettingsForm) {
 		switch {
 		case !f.lastValid && (dirty || len(f.touched) > 0):
 			return "invalid"
-		case f.state.Restart:
+		case f.state.RestartRequired():
 			return "restart"
 		case dirty:
 			return "dirty"
@@ -622,13 +617,13 @@ func (d *viewState) savePluginForm(id string, f *pluginSettingsForm) {
 	if f == nil || !f.ready || !f.lastValid || d.live.busy || d.pluginSettings.form != f || d.pluginSettings.id != id {
 		return
 	}
-	raw, err := json.Marshal(f.values)
-	if err != nil || len(raw) > settings.MaxConfigBytes {
+	edit, err := f.state.Edit(f.values)
+	if err != nil {
 		f.message = "插件设置超过大小限制。"
 		d.toastError(d.tr(f.message), desktopkit.ToastOptions{ID: toastIDPluginFeedback})
 		return
 	}
-	d.refreshPluginForm(id, f, &api.PluginSettingsEdit{Revision: f.state.Revision, Values: raw})
+	d.refreshPluginForm(id, f, edit)
 }
 
 func (d *viewState) syncPluginUnsavedToast() {
@@ -746,10 +741,14 @@ func (d *viewState) createPluginInstance(k desktopkit.Kit, item api.PluginInfo) 
 						if targetID == "" {
 							targetID = nextSuggestedInstanceID(item.ImplementationID, l.externalPlugins)
 						}
-						in := api.PluginInstanceCreate{ID: targetID, ImplementationID: item.ImplementationID, Revision: l.config.Revision}
-						p.instanceName = ""
-						draft.Set("")
-						d.mutate(refresh.Config|refresh.Plugins|refresh.Devices, func(ctx context.Context) error { _, err := l.client.CreatePluginInstance(ctx, in); return err }, "实例已创建。请配置并启用。")
+						edit := desktopsettings.CreateInstance(item.ImplementationID, targetID)
+						original := draft.Peek()
+						d.saveSettings(edit, refresh.Config|refresh.Plugins|refresh.Devices, "实例已创建。请配置并启用。", func() {
+							if p.instanceName == original {
+								p.instanceName = ""
+								draft.Set("")
+							}
+						})
 						d.publishView()
 						l.scheduleWake(d)
 					})
@@ -767,17 +766,12 @@ func (d *viewState) refreshPluginForm(id string, f *pluginSettingsForm, edit *ap
 	l.startBusy("")
 	defer d.publishView()
 	defer l.scheduleWake(d)
+	client, request := l.client, f.state.Request(id, edit)
 	if !l.enqueue(func(ctx context.Context) func() {
-		var state api.PluginSettings
-		var err error
-		if edit == nil {
-			state, err = l.client.PluginSettings(ctx, id)
-		} else {
-			state, err = l.client.SavePluginSettings(ctx, id, *edit)
-		}
+		state, err := request.Run(ctx, client)
 		return func() {
 			l.stopBusy()
-			if d.pluginSettings.form != f || d.pluginSettings.id != id {
+			if d.pluginSettings.form != f || d.pluginSettings.id != id || !f.state.Current(request) {
 				return
 			}
 			if err == nil {
@@ -854,7 +848,7 @@ func (f *pluginSettingsForm) validObject(schema *settings.Schema, values map[str
 		required := slices.Contains(schema.Required, key)
 		path := pluginFieldPath(parent, key)
 		if field.WriteOnly {
-			if !present && (f.state.Secrets[path] || !required) || present && value == nil && !required {
+			if !present && (f.state.HasSecret(path) || !required) || present && value == nil && !required {
 				continue
 			}
 			if validatePluginField(field, value) != nil {
@@ -886,6 +880,7 @@ func (f *pluginSettingsForm) validObject(schema *settings.Schema, values map[str
 }
 
 func (d *viewState) pluginFormEdited(f *pluginSettingsForm) {
+	f.state.Modified()
 	f.lastValid = f.validObject(&f.schema, f.values, "")
 	d.publishView()
 }
@@ -1178,7 +1173,7 @@ func initialFieldValue(field *settings.Schema) any {
 }
 
 func (d *viewState) pluginSecretField(k desktopkit.Kit, f *pluginSettingsForm, field *settings.Schema, values map[string]any, key, path, label string, required bool, disabled func() bool, set func(any)) {
-	saved := f.state.Secrets[path]
+	saved := f.state.HasSecret(path)
 	value, edited := values[key]
 	initial, _ := value.(string)
 	draft := ui.NewSignal(initial)

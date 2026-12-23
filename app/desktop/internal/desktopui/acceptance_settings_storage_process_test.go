@@ -224,7 +224,8 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 		t.Fatal("directory failure missing or leaked private error")
 	}
 	checks = append(checks, "directory host callback and sanitized failure without file-manager launch")
-	d.live.config, d.live.loaded = state, true
+	d.live.config.Observe(state)
+	d.live.loaded = true
 	for _, pickErr := range []error{nil, errors.New("private picker error")} {
 		desktop.SetReceiveDirectoryPicker(func(string, string) (string, error) { return "", pickErr })
 		d.chooseReceiveDirectory()
@@ -244,7 +245,7 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 	if pickerStart != state.ResolvedInbox {
 		t.Fatal("picker did not use the active destination")
 	}
-	if saved := d.live.config; saved.Config.Storage.Inbox != custom || saved.ResolvedInbox != state.ResolvedInbox || !slices.Contains(saved.RestartRequired, "storage.inbox") {
+	if saved := d.live.config.Current(); saved.Config.Storage.Inbox != custom || saved.ResolvedInbox != state.ResolvedInbox || !slices.Contains(saved.RestartRequired, "storage.inbox") {
 		t.Fatal("desktop did not publish the saved destination with restart pending")
 	}
 	stop()
@@ -262,10 +263,10 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 		t.Fatal("custom user file changed")
 	}
 	checks = append(checks, "directory selection saves the custom destination for the next service generation; cancellation and picker failure do not write")
-	d.live.config = state
+	d.live.config.Observe(state)
 	d.setReceiveDirectory("")
 	drain(func() bool { return !d.live.busy })
-	if saved := d.live.config; saved.Config.Storage.Inbox != "" || saved.ResolvedInbox != custom || !slices.Contains(saved.RestartRequired, "storage.inbox") {
+	if saved := d.live.config.Current(); saved.Config.Storage.Inbox != "" || saved.ResolvedInbox != custom || !slices.Contains(saved.RestartRequired, "storage.inbox") {
 		t.Fatal("desktop did not save the default destination with restart pending")
 	}
 	stop()

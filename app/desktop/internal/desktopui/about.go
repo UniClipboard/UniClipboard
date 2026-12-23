@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/internal/releaseinfo"
 )
@@ -179,7 +180,7 @@ func (d *viewState) currentUpdateStatus() UpdateStatus {
 }
 
 func (d *viewState) currentUpdateChannel() string {
-	if ch := d.live.config.Config.Desktop.UpdateChannel; ch == "alpha" || ch == "stable" {
+	if ch := d.live.config.Current().Config.Desktop.UpdateChannel; ch == "alpha" || ch == "stable" {
 		return ch
 	}
 	return "stable"
@@ -242,8 +243,6 @@ func (d *viewState) commitUpdateChannel(channel string, checkAfter bool) {
 		return
 	}
 
-	cfg := d.live.config.Config
-	cfg.Desktop.UpdateChannel = channel
 	var after func()
 	if checkAfter {
 		st := d.currentUpdateStatus()
@@ -251,7 +250,7 @@ func (d *viewState) commitUpdateChannel(channel string, checkAfter bool) {
 			after = d.about.updateCheck
 		}
 	}
-	d.saveLiveConfigThen(cfg, after)
+	d.editSettingsThen(settings.UpdateChannel(channel), after)
 }
 
 func (d *viewState) aboutContent(k desktopkit.Kit) {

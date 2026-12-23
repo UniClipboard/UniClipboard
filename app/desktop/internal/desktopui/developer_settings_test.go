@@ -175,7 +175,7 @@ func TestDeveloperTransportPolicySettings(t *testing.T) {
 	})
 	tt.Frame()
 
-	got := live.config.Config.Sync.TransportPolicy
+	got := live.config.Current().Config.Sync.TransportPolicy
 	if !got.Enabled || got.P2P || !got.Cloud || got.LanDirect {
 		t.Fatalf("expected Cloud-only policy, got %+v", got)
 	}
@@ -187,8 +187,8 @@ func TestDeveloperTransportPolicySettings(t *testing.T) {
 	}
 	clickRole(ui.RoleSwitch, d.tr("Cloud（云中继）"))
 	tt.Frame()
-	if saveCalls.Load() != 3 || !live.config.Config.Sync.TransportPolicy.Cloud {
-		t.Fatalf("disabling the last transport must not save: calls=%d policy=%+v", saveCalls.Load(), live.config.Config.Sync.TransportPolicy)
+	if saveCalls.Load() != 3 || !live.config.Current().Config.Sync.TransportPolicy.Cloud {
+		t.Fatalf("disabling the last transport must not save: calls=%d policy=%+v", saveCalls.Load(), live.config.Current().Config.Sync.TransportPolicy)
 	}
 
 	// Reset restores default routing.
@@ -196,7 +196,7 @@ func TestDeveloperTransportPolicySettings(t *testing.T) {
 	waitFor("reset transport policy saved", func() bool {
 		return !live.busy && saveCalls.Load() == 4
 	})
-	got = live.config.Config.Sync.TransportPolicy
+	got = live.config.Current().Config.Sync.TransportPolicy
 	if got.Enabled || !got.P2P || !got.Cloud || !got.LanDirect {
 		t.Fatalf("expected default policy after reset, got %+v", got)
 	}

@@ -101,8 +101,8 @@ func (d *viewState) renderExternalChannelsSection(k desktopkit.Kit) {
 		for _, ch := range d.channels {
 			id := "channel:" + ch.id
 			provider := ch.backendID
-			if backend := d.syncChannelByID(ch.backendID); backend != nil && backend.implementationID != "" {
-				provider = backend.implementationID
+			if backend := d.syncChannelByID(ch.backendID); backend != nil && backend.ImplementationID != "" {
+				provider = backend.ImplementationID
 			}
 			sub := provider + " · " + d.tr("第三方")
 			selected := d.deviceList.Value == id
@@ -235,7 +235,7 @@ func (d *viewState) renderChannelsFooter(k desktopkit.Kit) {
 			ch := running[0]
 			ui.Row().Key("channels").Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
 				deviceSideStatusDot(k, desktopkit.StatusPositive)
-				ui.Text(d.channelDisplayName(ch.id)).Key("name").Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(k.Color("text-primary")), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+				ui.Text(d.channelDisplayName(ch.ID)).Key("name").Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(k.Color("text-primary")), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 				if len(running) > 1 {
 					ui.Textf("+%d", len(running)-1).Key("more").Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true), s.NoShrink(true))
 				}

@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -89,7 +90,7 @@ func newTestAboutLive(t *testing.T) (*Desktop, *viewState) {
 		connected: true,
 		key:       d.liveQueryKey(),
 
-		config: config.State{Config: cfg},
+		config: settings.New(config.State{Config: cfg}),
 	}
 	return &Desktop{d: d}, d
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -37,8 +38,7 @@ func newSmartPreviewTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 		jobs:    make(chan func(context.Context) func(), 16),
 		items:   map[string]api.HistoryItem{},
 
-		pending:           map[string]api.PendingPeer{},
-		config:            config.State{Revision: "rev-1", Config: config.Default()},
+		config:            settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
 		marketplaceLoaded: true,
 	}
 	return &Desktop{d: d}, cancel
@@ -76,14 +76,14 @@ func TestSmartPreviewSettingsListAndDetailRender(t *testing.T) {
 	}
 	saveSnap("smart-preview-list-light.png", tt)
 
-	desk.d.live.config.Config.Desktop.Language = "en"
+	desk.d.live.config.Current().Config.Desktop.Language = "en"
 	ttEn := ui.NewTesterWith(desk.View, 1100, 820, ui.TesterOptions{})
 	if !ttEn.HasText("Smart Preview") {
 		t.Fatalf("expected Smart Preview entry in en built-in plugin list; texts=%v", ttEn.Texts())
 	}
 
 	// Open Smart Preview detail page in zh-CN (light & dark) and en (light) and verify dedicated controls.
-	desk.d.live.config.Config.Desktop.Language = "zh-CN"
+	desk.d.live.config.Current().Config.Desktop.Language = "zh-CN"
 	desk.d.pluginSettings.id = builtinpreview.ID
 	ttDetail := ui.NewTesterWith(desk.View, 1100, 820, ui.TesterOptions{})
 	for _, want := range []string{
@@ -113,7 +113,7 @@ func TestSmartPreviewSettingsListAndDetailRender(t *testing.T) {
 	saveSnap("smart-preview-detail-dark.png", ttDetailDark)
 
 	desk.d.theme = "light"
-	desk.d.live.config.Config.Desktop.Language = "en"
+	desk.d.live.config.Current().Config.Desktop.Language = "en"
 	ttDetailEn := ui.NewTesterWith(desk.View, 1100, 820, ui.TesterOptions{})
 	for _, want := range []string{
 		"Smart Preview", "Enable Smart Preview",

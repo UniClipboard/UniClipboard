@@ -1,256 +1,30 @@
 package desktopui
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"sort"
 	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
-// MaxSettingsBackupBytes bounds native backup reads and parser input.
-const MaxSettingsBackupBytes = 256 << 10
-const settingsBackupFormat = "unic-portable-preferences"
-const settingsBackupVersion = 2
+// MaxSettingsBackupBytes bounds reads made by native file pickers.
+const MaxSettingsBackupBytes = settings.MaxSettingsBackupBytes
 
-// The explicit field list is intentionally independent of Config's full shape.
-// Adding a private config field cannot silently expand the backup surface.
-type portableSettings struct {
-	portableSettingsCommon
-	CrossNetworkFileMaxBytes config.Size `json:"sync.cross_network_file_max_bytes"`
-	LanDirectEnabled         bool        `json:"sync.lan_direct.enabled"`
-	StorageMaxBytes          config.Size `json:"storage.max_bytes"`
-}
-
-type portableSettingsCommon struct {
-	Language          string `json:"desktop.language"`
-	ColorMode         string `json:"desktop.color_mode"`
-	TrayIcon          string `json:"desktop.tray_icon"`
-	UpdateChannel     string `json:"desktop.update_channel"`
-	SystemWindowFrame bool   `json:"desktop.system_window_frame"`
-	Mode              string `json:"desktop.mode"`
-	StartInBackground bool   `json:"desktop.start_in_background"`
-	LoggingLevel      string `json:"logging.level"`
-	TelemetryEnabled  bool   `json:"telemetry.enabled"`
-	LogsEnabled       bool   `json:"telemetry.logs.enabled"`
-	LogsLevel         string `json:"telemetry.logs.level"`
-	MetricsEnabled    bool   `json:"telemetry.metrics.enabled"`
-	TracesEnabled     bool   `json:"telemetry.traces.enabled"`
-	AnalyticsEnabled  bool   `json:"telemetry.analytics.enabled"`
-	SyncEnabled       bool   `json:"sync.enabled"`
-	SyncAutomatic     bool   `json:"sync.automatic"`
-	SyncOnRestore     bool   `json:"sync.on_restore"`
-	SyncFiles         bool   `json:"sync.files"`
-	SyncDirectories   bool   `json:"sync.directories.automatic"`
-	HistoryCleanup    bool   `json:"history.auto_cleanup"`
-	RetentionDays     int    `json:"history.retention_days"`
-	MaxItems          int    `json:"history.max_items"`
-}
-
-type portableSettingsV1 struct {
-	portableSettingsCommon
-	HistoryBytes  config.Size `json:"history.max_bytes"`
-	CacheBytes    config.Size `json:"file_cache.max_bytes"`
-	MaxFileBytes  config.Size `json:"limits.max_file_bytes"`
-	MaxTotalBytes config.Size `json:"limits.max_total_bytes"`
-}
-
-type settingsBackupDocument struct {
-	Format      string          `json:"format"`
-	Version     int             `json:"version"`
-	Preferences json.RawMessage `json:"preferences"`
-}
-
-type backupChange struct{ key, before, after string }
-type backupPreview struct {
-	config   config.Config
-	revision string
-	changes  []backupChange
-}
 type backupSettingsState struct {
 	busy, confirmOpen, scopeOpen bool
-	preview                      *backupPreview
+	preview                      *settings.BackupPreview
 	err, notice                  string
 	export                       func(context.Context, []byte) (string, error)
 	read                         func(context.Context) ([]byte, error)
-}
-
-func portableSettingsFrom(c config.Config) portableSettings {
-	return portableSettings{
-		Language: c.Desktop.Language, ColorMode: c.Desktop.ColorMode, TrayIcon: c.Desktop.TrayIcon, UpdateChannel: c.Desktop.UpdateChannel,
-		SystemWindowFrame: c.Desktop.SystemWindowFrame, Mode: c.Desktop.Mode, StartInBackground: c.Desktop.StartInBackground,
-		LoggingLevel: c.Logging.Level, TelemetryEnabled: c.Telemetry.Enabled, LogsEnabled: c.Telemetry.Logs.Enabled, LogsLevel: c.Telemetry.Logs.Level,
-		MetricsEnabled: c.Telemetry.Metrics.Enabled, TracesEnabled: c.Telemetry.Traces.Enabled, AnalyticsEnabled: c.Telemetry.Analytics.Enabled,
-		SyncEnabled: c.Sync.Enabled, SyncAutomatic: c.Sync.Automatic, SyncOnRestore: c.Sync.OnRestore, SyncFiles: c.Sync.Files, SyncDirectories: c.Sync.Directories.Automatic,
-		HistoryCleanup: c.History.AutoCleanup, RetentionDays: c.History.RetentionDays, MaxItems: c.History.MaxItems,
-		CrossNetworkFileMaxBytes: c.Sync.CrossNetworkFileMaxBytes,
-		LanDirectEnabled:         c.Sync.LanDirect.Enabled,
-		StorageMaxBytes:          c.Storage.MaxBytes,
-	}
-}
-
-func (p portableSettings) apply(c config.Config) config.Config {
-	c.Desktop.Language = p.Language
-	c.Desktop.ColorMode = p.ColorMode
-	c.Desktop.TrayIcon = p.TrayIcon
-	c.Desktop.UpdateChannel = p.UpdateChannel
-	c.Desktop.SystemWindowFrame = p.SystemWindowFrame
-	c.Desktop.Mode = p.Mode
-	c.Desktop.StartInBackground = p.StartInBackground
-	c.Logging.Level = p.LoggingLevel
-	c.Telemetry.Enabled = p.TelemetryEnabled
-	c.Telemetry.Logs.Enabled = p.LogsEnabled
-	c.Telemetry.Logs.Level = p.LogsLevel
-	c.Telemetry.Metrics.Enabled = p.MetricsEnabled
-	c.Telemetry.Traces.Enabled = p.TracesEnabled
-	c.Telemetry.Analytics.Enabled = p.AnalyticsEnabled
-	c.Sync.Enabled = p.SyncEnabled
-	c.Sync.Automatic = p.SyncAutomatic
-	c.Sync.OnRestore = p.SyncOnRestore
-	c.Sync.Files = p.SyncFiles
-	c.Sync.Directories.Automatic = p.SyncDirectories
-	c.History.AutoCleanup = p.HistoryCleanup
-	c.History.RetentionDays = p.RetentionDays
-	c.History.MaxItems = p.MaxItems
-	c.Sync.CrossNetworkFileMaxBytes = p.CrossNetworkFileMaxBytes
-	c.Sync.LanDirect.Enabled = p.LanDirectEnabled
-	c.Storage.MaxBytes = p.StorageMaxBytes
-	return c
-}
-
-func encodePortableSettings(c config.Config) ([]byte, error) {
-	if err := c.Validate(); err != nil {
-		return nil, errors.New("settings are invalid")
-	}
-	preferences, err := json.Marshal(portableSettingsFrom(c))
-	if err != nil {
-		return nil, errors.New("cannot encode portable settings")
-	}
-	data, err := json.MarshalIndent(settingsBackupDocument{Format: settingsBackupFormat, Version: settingsBackupVersion, Preferences: preferences}, "", "  ")
-	if err != nil || len(data) >= MaxSettingsBackupBytes {
-		return nil, errors.New("cannot encode portable settings")
-	}
-	return append(data, '\n'), nil
-}
-
-func decodeBackupJSON(data []byte, value any) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(value); err != nil {
-		return errors.New("invalid settings backup")
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return errors.New("settings backup has trailing content")
-	}
-	return nil
-}
-
-func decodeBackupPreferences(data []byte, prefs any) error {
-	if err := decodeBackupJSON(data, prefs); err != nil {
-		return err
-	}
-	// Require every portable field. Missing values must never silently reset a
-	// preference to Go's zero value. Unknown fields were rejected above.
-	var incoming map[string]json.RawMessage
-	if err := json.Unmarshal(data, &incoming); err != nil {
-		return errors.New("invalid settings backup")
-	}
-	fields, err := json.Marshal(prefs)
-	if err != nil {
-		return errors.New("cannot inspect portable settings")
-	}
-	var expected map[string]json.RawMessage
-	if err := json.Unmarshal(fields, &expected); err != nil {
-		return errors.New("cannot inspect portable settings")
-	}
-	if len(incoming) != len(expected) {
-		return errors.New("settings backup is incomplete")
-	}
-	for key := range expected {
-		if value, ok := incoming[key]; !ok || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			return errors.New("settings backup is incomplete")
-		}
-	}
-	return nil
-}
-
-func portablePreferences(doc settingsBackupDocument, current config.Config) (portableSettings, error) {
-	if doc.Format != settingsBackupFormat {
-		return portableSettings{}, errors.New("unsupported settings backup")
-	}
-	switch doc.Version {
-	case settingsBackupVersion:
-		var prefs portableSettings
-		err := decodeBackupPreferences(doc.Preferences, &prefs)
-		return prefs, err
-	case 1:
-		var old portableSettingsV1
-		if err := decodeBackupPreferences(doc.Preferences, &old); err != nil {
-			return portableSettings{}, err
-		}
-		if old.HistoryBytes <= 0 || old.HistoryBytes > 8<<30 || old.CacheBytes <= 0 || old.CacheBytes > 8<<30 ||
-			old.MaxFileBytes < 0 || old.MaxFileBytes > 4<<30 || old.MaxTotalBytes <= 0 || old.MaxTotalBytes > 4<<30 {
-			return portableSettings{}, errors.New("settings backup values are invalid")
-		}
-		return portableSettings{
-			portableSettingsCommon:   old.portableSettingsCommon,
-			CrossNetworkFileMaxBytes: config.LegacyCrossNetworkFileLimit(old.MaxFileBytes, old.MaxTotalBytes),
-			LanDirectEnabled:         current.Sync.LanDirect.Enabled,
-			StorageMaxBytes:          config.LegacyStorageBudget(old.HistoryBytes, old.CacheBytes),
-		}, nil
-	default:
-		return portableSettings{}, errors.New("unsupported settings backup")
-	}
-}
-
-func previewPortableSettings(data []byte, current config.State) (*backupPreview, error) {
-	if len(data) == 0 || len(data) > MaxSettingsBackupBytes || current.Revision == "" || current.Error != "" {
-		return nil, errors.New("settings backup or current configuration is unavailable")
-	}
-	var doc settingsBackupDocument
-	if err := decodeBackupJSON(data, &doc); err != nil {
-		return nil, err
-	}
-	prefs, err := portablePreferences(doc, current.Config)
-	if err != nil {
-		return nil, err
-	}
-	merged := prefs.apply(current.Config)
-	if err := merged.Validate(); err != nil {
-		return nil, errors.New("settings backup values are invalid")
-	}
-	previous, _ := json.Marshal(portableSettingsFrom(current.Config))
-	var old map[string]json.RawMessage
-	if err := json.Unmarshal(previous, &old); err != nil {
-		return nil, errors.New("cannot inspect current settings")
-	}
-	result := &backupPreview{config: merged, revision: current.Revision}
-	// Canonical typed serialization makes textual whitespace irrelevant.
-	currentValues, err := json.Marshal(prefs)
-	if err != nil {
-		return nil, errors.New("cannot inspect portable settings")
-	}
-	var canonical map[string]json.RawMessage
-	if err := json.Unmarshal(currentValues, &canonical); err != nil {
-		return nil, errors.New("cannot inspect portable settings")
-	}
-	for key, value := range canonical {
-		if !bytes.Equal(old[key], value) {
-			result.changes = append(result.changes, backupChange{key: key, before: string(old[key]), after: string(value)})
-		}
-	}
-	sort.Slice(result.changes, func(i, j int) bool { return result.changes[i].key < result.changes[j].key })
-	return result, nil
 }
 
 // SetBackupActions binds native file panels. Callbacks run outside the shared
@@ -266,14 +40,14 @@ func (d *viewState) prepareBackupImport(data []byte, current config.State) {
 	s.confirmOpen = false
 	s.err = ""
 	s.notice = ""
-	preview, err := previewPortableSettings(data, current)
+	preview, err := settings.PreviewBackup(data, current)
 	if err != nil {
 		s.err = d.tr("无法导入此配置备份。请检查格式、版本和设置值。")
 		d.toastError(s.err, desktopkit.ToastOptions{ID: "backup-feedback"})
 		return
 	}
 	s.preview = preview
-	if len(preview.changes) == 0 {
+	if len(preview.Changes) == 0 {
 		s.notice = d.tr("备份与当前可移动设置相同。")
 		d.toastInfo(s.notice, desktopkit.ToastOptions{ID: "backup-feedback"})
 	}
@@ -288,17 +62,18 @@ func (d *viewState) confirmBackupImport() {
 		return
 	}
 	preview := s.preview
-	if l.config.Revision != preview.revision {
+	edit, err := l.config.ConfirmBackup(preview)
+	if api.ReasonOf(err) == "conflict" {
 		s.err = d.tr("设置已更改。请重新选择备份并检查预览。")
 		d.toastWarning(s.err, desktopkit.ToastOptions{ID: "backup-feedback"})
 		s.confirmOpen = false
 		return
 	}
-	if len(preview.changes) == 0 {
+	if len(preview.Changes) == 0 {
 		d.cancelBackupImport()
 		return
 	}
-	if err := preview.config.Validate(); err != nil {
+	if err != nil {
 		s.err = d.tr("无法导入此配置备份。请检查格式、版本和设置值。")
 		d.toastError(s.err, desktopkit.ToastOptions{ID: "backup-feedback"})
 		return
@@ -307,7 +82,7 @@ func (d *viewState) confirmBackupImport() {
 	s.confirmOpen = false
 	s.err = ""
 	s.notice = ""
-	d.saveLiveConfigThen(preview.config, func() {
+	d.editSettingsThen(edit, func() {
 		s.notice = d.tr("配置已导入。请检查需要重启的设置。")
 		d.toastSuccess(s.notice, desktopkit.ToastOptions{ID: "backup-feedback"})
 	})
@@ -319,13 +94,13 @@ func (d *viewState) runBackupAction(export bool) {
 	if l == nil || !l.loaded || l.busy || s.busy || (export && s.export == nil) || (!export && s.read == nil) {
 		return
 	}
-	current := l.config
+	current := *l.config.Current()
 	if current.Error != "" {
 		s.err = d.tr("当前配置无效。请先修复配置。")
 		d.toastWarning(s.err, desktopkit.ToastOptions{ID: "backup-feedback"})
 		return
 	}
-	data, err := encodePortableSettings(current.Config)
+	data, err := settings.EncodeBackup(current.Config)
 	if err != nil {
 		s.err = d.tr("无法导出当前设置。")
 		d.toastError(s.err, desktopkit.ToastOptions{ID: "backup-feedback"})
@@ -451,7 +226,7 @@ func (d *viewState) backupDisplayValue(key, value string) string {
 func (d *viewState) backupSettingsContent(k desktopkit.Kit) {
 	s := &d.backup
 	l := d.live
-	disabled := s.busy || l.showBusy() || !l.loaded || l.config.Error != ""
+	disabled := s.busy || l.showBusy() || !l.loaded || l.config.Current().Error != ""
 
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title: d.tr("配置备份"),
@@ -532,27 +307,27 @@ func (d *viewState) backupSettingsContent(k desktopkit.Kit) {
 				ui.Row().Key("left").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 					k.Text(d.tr("导入预览"), desktopkit.TextProps{Emphasized: true}).Key("title")
 
-					settingsPill(k, fmt.Sprintf(d.tr("%d 项变更"), len(s.preview.changes)), desktopkit.StatusInfo, false, false)
+					settingsPill(k, fmt.Sprintf(d.tr("%d 项变更"), len(s.preview.Changes)), desktopkit.StatusInfo, false, false)
 				})
 			})
-			for _, change := range s.preview.changes {
+			for _, change := range s.preview.Changes {
 				change := change
 				var extra func()
-				if change.key == "desktop.system_window_frame" {
+				if change.Key == "desktop.system_window_frame" {
 					extra = func() {
 						settingsPill(k, d.tr("需重启"), desktopkit.StatusWarning, false, false)
 					}
 				}
 				k.SettingsRow(desktopkit.SettingsRowProps{
-					Label: d.tr(portableSettingLabels[change.key]),
+					Label: d.tr(portableSettingLabels[change.Key]),
 				}, extra, func() {
 					ui.Row().Key("diff").Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
-						k.Text(d.backupDisplayValue(change.key, change.before), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("old")
+						k.Text(d.backupDisplayValue(change.Key, change.Before), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("old")
 						k.Text("→", desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary}).Key("arr")
 
-						ui.Text(d.backupDisplayValue(change.key, change.after)).Key("new").Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(accentFg))
+						ui.Text(d.backupDisplayValue(change.Key, change.After)).Key("new").Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(accentFg))
 					})
-				}).Key("ch-" + change.key)
+				}).Key("ch-" + change.Key)
 			}
 
 			settingsFooterBar(k, d.tr("预览阶段尚未写入任何配置。确认后仅替换上方列出的可移动设置。"), false, func() {
@@ -569,7 +344,7 @@ func (d *viewState) backupSettingsContent(k desktopkit.Kit) {
 				k.Button(d.tr("应用导入"), desktopkit.ButtonProps{
 					Variant:  desktopkit.Primary,
 					Size:     desktopkit.SizeSmall,
-					Disabled: disabled || len(s.preview.changes) == 0,
+					Disabled: disabled || len(s.preview.Changes) == 0,
 				}).Key("confirm-settings-preview").OnClick(func() {
 					if l.busy {
 						return
@@ -604,7 +379,7 @@ func (d *viewState) backupImportDialog(k desktopkit.Kit) {
 		ReadConfirmDisabled: func() bool {
 			d.viewRevision().Get()
 			l := d.live
-			return s.busy || l == nil || l.showBusy() || !l.loaded || l.config.Error != ""
+			return s.busy || l == nil || l.showBusy() || !l.loaded || l.config.Current().Error != ""
 		},
 		OnConfirm: func() {
 			d.confirmBackupImport()

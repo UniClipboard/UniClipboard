@@ -10,6 +10,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
@@ -34,24 +35,26 @@ func (d *viewState) renderLiveSettingsContent(k desktopkit.Kit, page string) {
 		k.Text(d.tr("正在读取设置…"), secondary)
 		return
 	}
-	cfg := l.config.Config
-	cfg.History.ExcludedTags = slices.Clone(cfg.History.ExcludedTags)
-	save := func() {
-		d.saveLiveConfig(cfg)
+	snapshot := l.config.Current()
+	cfg, revision := snapshot.Config, snapshot.Revision
+	save := func(edit settings.Edit) {
+		d.editSettings(edit.At(revision))
 		d.publishView()
 	}
 	switch page {
 	case "appearance":
-		d.liveAppearanceContent(k, &cfg, save)
+		d.liveAppearanceContent(k, &cfg, func() {
+			save(settings.Appearance(cfg.Desktop.ColorMode, cfg.Desktop.TrayIcon, cfg.Desktop.SystemWindowFrame))
+		})
 
 	case "external-api":
-		d.liveExternalAPISettings(k, &cfg, save)
+		d.liveExternalAPISettings(k, &cfg, func() { save(settings.ExternalAPI(cfg.ExternalAPI)) })
 
 	case "diagnostics":
-		d.diagnosticsSettings(k, &cfg, save)
+		d.diagnosticsSettings(k, &cfg, func() { save(settings.Diagnostics(cfg.Audit.Enabled, cfg.Logging, cfg.Telemetry)) })
 
 	case "developer":
-		d.developerSettings(k, &cfg, save)
+		d.developerSettings(k, &cfg, func() { save(settings.TransportPolicy(cfg.Sync.TransportPolicy)) })
 
 	case "plugins":
 		d.builtinPluginsContent(k)
@@ -60,13 +63,14 @@ func (d *viewState) renderLiveSettingsContent(k desktopkit.Kit, page string) {
 		d.cloudSettingsContent(k, &cfg)
 
 	case "storage":
-		d.storageSettings(k, &cfg, save)
+		cfg.History.ExcludedTags = slices.Clone(cfg.History.ExcludedTags)
+		d.storageSettings(k, &cfg, func() { save(settings.Storage(cfg.History, cfg.Storage.MaxBytes)) })
 
 	case "shortcuts":
-		d.editShortcuts(k, &cfg, save)
+		d.editShortcuts(k, &cfg, func() { save(settings.Shortcuts(cfg.Desktop.Shortcuts)) })
 
 	case "notifications":
-		d.notificationSettingsContent(k, &cfg, save)
+		d.notificationSettingsContent(k, &cfg, func() { save(settings.Notifications(cfg.Desktop.Notifications)) })
 
 	case "about":
 		d.aboutContent(k)
@@ -156,9 +160,7 @@ func (d *viewState) languageAndDeviceSettings(k desktopkit.Kit) {
 			ui.Box().Key("device-name-box").Style(s.Width(220)).Children(func() {
 				k.TextField(settingsDraft(&d.deviceName, desktopkit.TextFieldProps{Label: d.tr("设备名称"), OnSubmit: func() {
 					if !l.busy && strings.TrimSpace(d.deviceName) != "" {
-						cfg := l.config.Config
-						cfg.DeviceName = strings.TrimSpace(d.deviceName)
-						d.saveLiveConfig(cfg)
+						d.editSettings(settings.DeviceName(strings.TrimSpace(d.deviceName)))
 						d.publishView()
 					}
 				}}))
@@ -180,7 +182,7 @@ func (d *viewState) startupSettings(k desktopkit.Kit) {
 	// and its release reach the same switch.
 	ui.DynamicOn(func() startupSettingsView {
 		d.viewRevision().Get()
-		cfg := l.config.Config.Desktop
+		cfg := l.config.Current().Config.Desktop
 		state := startupSettingsView{
 			mode: cfg.Mode, language: d.currentLanguage(),
 			launchAtLogin: cfg.LaunchAtLogin, startInBackground: cfg.StartInBackground,
@@ -198,12 +200,8 @@ func (d *viewState) startupSettings(k desktopkit.Kit) {
 
 func (d *viewState) renderStartupSettings(k desktopkit.Kit, state startupSettingsView) {
 	l := d.live
-	save := func() {
-		cfg := l.config.Config
-		cfg.Desktop.Mode = state.mode
-		cfg.Desktop.LaunchAtLogin = state.launchAtLogin
-		cfg.Desktop.StartInBackground = state.startInBackground
-		d.saveLiveConfig(cfg)
+	save := func(edit settings.Edit) {
+		d.editSettings(edit)
 		d.publishView()
 	}
 	var startupTrailing func()
@@ -230,8 +228,7 @@ func (d *viewState) renderStartupSettings(k desktopkit.Kit, state startupSetting
 					if l.busy {
 						return
 					}
-					state.mode = next
-					save()
+					save(settings.Mode(next))
 				}),
 				Disabled: state.busy,
 				Items: []desktopkit.SelectItem{
@@ -240,9 +237,9 @@ func (d *viewState) renderStartupSettings(k desktopkit.Kit, state startupSetting
 				},
 			})
 		}).Key("mode")
-		d.liveSettingsToggle(k, save, "startup", d.tr("登录时启动"), d.tr("登录操作系统后自动启动 Unic。"), &state.launchAtLogin, false, false)
+		d.liveSettingsToggle(k, func() { save(settings.LaunchAtLogin(state.launchAtLogin)) }, "startup", d.tr("登录时启动"), d.tr("登录操作系统后自动启动 Unic。"), &state.launchAtLogin, false, false)
 		lightweight := state.mode == "lightweight"
-		d.liveSettingsToggle(k, save, "background", d.tr("后台启动"), d.tr("仅控制常规模式的登录启动；手动点击应用图标始终打开主窗口。"), &state.startInBackground, lightweight, lightweight)
+		d.liveSettingsToggle(k, func() { save(settings.StartInBackground(state.startInBackground)) }, "background", d.tr("后台启动"), d.tr("仅控制常规模式的登录启动；手动点击应用图标始终打开主窗口。"), &state.startInBackground, lightweight, lightweight)
 		d.loginStatusSettingsNotice(k, state.hasLoginStatus, state.loginEnabled, state.launchAtLogin, state.loginMessage)
 		d.stopServiceSettingsRow(k)
 	}).Key("startup")
@@ -409,7 +406,7 @@ func (d *viewState) syncFileLimitSettings(k desktopkit.Kit) {
 	// Keep the open list and its keyboard focus across unrelated refreshes.
 	ui.DynamicOn(func() limitView {
 		d.viewRevision().Get()
-		return limitView{limit: l.config.Config.Sync.CrossNetworkFileMaxBytes, language: d.currentLanguage(), writePending: l.busy, disabled: l.showBusy()}
+		return limitView{limit: l.config.Current().Config.Sync.CrossNetworkFileMaxBytes, language: d.currentLanguage(), writePending: l.busy, disabled: l.showBusy()}
 	}, func(state limitView) {
 		liveSettingsGroup(k, "limits", d.tr("文件传输"), func() {
 			label := d.tr("跨网文件同步上限")
@@ -436,9 +433,7 @@ func (d *viewState) syncFileLimitSettings(k desktopkit.Kit) {
 						return
 					}
 					if size, err := strconv.ParseInt(next, 10, 64); err == nil {
-						cfg := l.config.Config
-						cfg.Sync.CrossNetworkFileMaxBytes = config.Size(size)
-						d.saveLiveConfig(cfg)
+						d.editSettings(settings.CrossNetworkFileLimit(config.Size(size)))
 						d.publishView()
 					}
 				}), Items: items, Disabled: state.disabled})
@@ -558,24 +553,34 @@ func (d *viewState) groupedSettings(k desktopkit.Kit, page string) {
 			k.Text(d.tr("正在读取设置…"), secondary)
 			return
 		}
-		render := func(body func(*config.Config, func())) {
+		render := func(body func(*config.Config, func(settings.Edit))) {
 			ui.DynamicOn(revision.Get, func(_ uint64) {
-				cfg := d.live.config.Config
-				body(&cfg, func() {
-					d.saveLiveConfig(cfg)
+				snapshot := d.live.config.Current()
+				cfg, rev := snapshot.Config, snapshot.Revision
+				body(&cfg, func(edit settings.Edit) {
+					d.editSettings(edit.At(rev))
 					d.publishView()
 				})
 			})
 		}
 		if page == "sync" {
-			render(func(cfg *config.Config, save func()) { d.syncSettings(k, cfg, save) })
+			render(func(cfg *config.Config, save func(settings.Edit)) {
+				d.syncSettings(k, cfg, func() { save(settings.SyncPreferences(cfg.Sync)) })
+			})
 			d.syncFileLimitSettings(k)
-			render(func(cfg *config.Config, save func()) { d.relaySettingsGroup(k, cfg, save) })
+			render(func(cfg *config.Config, save func(settings.Edit)) {
+				d.relaySettingsGroup(k, cfg, func() { save(settings.Relay(cfg.Sync.Relay)) })
+			})
 			return
 		}
-		render(func(cfg *config.Config, save func()) { d.quickPanelShortcutSettings(k, cfg, save) })
+		render(func(cfg *config.Config, save func(settings.Edit)) {
+			d.quickPanelShortcutSettings(k, cfg, func() {
+				save(settings.PanelActivation(cfg.Desktop.QuickPanelShortcut, cfg.Desktop.QuickPanelDoubleTap, cfg.Desktop.QuickPanelCache))
+			})
+		})
 		d.quickPanelPositionSettings(k)
-		render(func(cfg *config.Config, save func()) {
+		render(func(cfg *config.Config, submit func(settings.Edit)) {
+			save := func() { submit(settings.PanelActions(cfg.Desktop.Stack, cfg.Desktop.Cue, cfg.Desktop.QuickOpen)) }
 			d.floatingStackSettings(k, cfg, save)
 			d.actionCueSettings(k, cfg, save)
 			d.quickOpenSettings(k, cfg, save)
@@ -655,7 +660,7 @@ func (d *viewState) quickPanelPositionSettings(k desktopkit.Kit) {
 	// Keep the menu mounted when background updates do not change these controls.
 	ui.DynamicOn(func() positionView {
 		d.viewRevision().Get()
-		desktop := l.config.Config.Desktop
+		desktop := l.config.Current().Config.Desktop
 		return positionView{
 			position:     desktop.QuickPanelPositionOrDefault(),
 			flipAbove:    desktop.QuickPanelFlipAboveOrDefault(),
@@ -674,9 +679,7 @@ func (d *viewState) quickPanelPositionSettings(k desktopkit.Kit) {
 						if l.busy {
 							return
 						}
-						cfg := l.config.Config
-						cfg.Desktop.QuickPanelPosition = next
-						d.saveLiveConfig(cfg)
+						d.editSettings(settings.PanelPosition(next))
 						d.publishView()
 					}),
 					Disabled: state.disabled,
@@ -695,9 +698,7 @@ func (d *viewState) quickPanelPositionSettings(k desktopkit.Kit) {
 					if l.busy {
 						return
 					}
-					cfg := l.config.Config
-					cfg.Desktop.QuickPanelFlipAbove = &next
-					d.saveLiveConfig(cfg)
+					d.editSettings(settings.PanelFlipAbove(next))
 					d.publishView()
 				}), desktopkit.SwitchProps{Label: d.tr("向上弹出时反转布局"), Disabled: state.disabled}).Key("quick-panel-flip-above-switch")
 			}).Key("quick-panel-flip-above")

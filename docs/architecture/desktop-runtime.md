@@ -808,6 +808,12 @@ The existing backend automatic-size filter remains a separate backend policy.
 
 ## Configuration writes
 
+Each Desktop window owns one [settings session](../../app/desktop/internal/desktopapp/settings/session.go). Appearance, sort, panel, shortcut, backup, tag color and plugin changes share a serialized writer. The session applies the pending edit to a display snapshot. It rejects reentry and checks the reviewed revision or plugin draft before submission. A queue rejection clears only that edit. Quick Panel shows the latest stack mode while a write is pending. It saves a remaining change only after the previous write succeeds. Rejection or reconnection clears that intent.
+
+The owner accepts the returned revision before it admits another edit. A conflict or uncertain response triggers a read without repeating the PUT. An unsuccessful read blocks further edits until authoritative metadata arrives. A saved configuration with an application error retains its revision and restart notice. It does not start a dependent history write. A late result cannot replace newer state.
+
+The [device session](../../app/desktop/internal/desktopapp/devices/session.go) owns discovery, invitations, channel and binding edits. Each action uses a captured request and a completion tied to its service generation. The UI owns input fields, modal selection, QR bitmaps and the visible busy delay. See [identity and trust](identity-and-trust.md) for approval requirements.
+
 `GET /v1/config` returns the saved typed configuration, its raw-file hash revision, errors, and restart requirements.
 `PUT /v1/config` accepts `{revision,toml}` and rejects stale or observed external edits with HTTP 409.
 The daemon validates the whole document and replaces the file from a private temporary file in the same directory.

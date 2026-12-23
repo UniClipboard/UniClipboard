@@ -1,16 +1,14 @@
 package desktopui
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -48,14 +46,14 @@ func builtinTags() []historyTag {
 }
 func (d *viewState) projectTags(ids []string) {
 	sidebar := func(id string, fallback bool) bool {
-		if saved, ok := d.live.config.Config.Desktop.TagSidebar[tagColorKey(id)]; ok {
+		if saved, ok := d.live.config.Current().Config.Desktop.TagSidebar[settings.TagKey(id)]; ok {
 			return saved
 		}
 		return fallback
 	}
 	builtins := builtinTags()
 	for i := range builtins {
-		if saved := d.live.config.Config.Desktop.TagColors[tagColorKey(builtins[i].id)]; saved != "" {
+		if saved := d.live.config.Current().Config.Desktop.TagColors[settings.TagKey(builtins[i].id)]; saved != "" {
 			builtins[i].color = desktopkit.TagColor(saved)
 		}
 
@@ -66,7 +64,7 @@ func (d *viewState) projectTags(ids []string) {
 		if d.tagByID(id) == nil {
 			color := desktopkit.TagColor("gray")
 
-			if saved := d.live.config.Config.Desktop.TagColors[tagColorKey(id)]; saved != "" {
+			if saved := d.live.config.Current().Config.Desktop.TagColors[settings.TagKey(id)]; saved != "" {
 				color = desktopkit.TagColor(saved)
 			}
 
@@ -385,9 +383,9 @@ func (d *viewState) tagSheetRow(k desktopkit.Kit, id string) {
 
 func (d *viewState) tagSheetSidebarSwitch(k desktopkit.Kit, id string, showBusy func() bool) {
 	revision := d.viewRevision()
-	visibilityKey := tagColorKey(id)
+	visibilityKey := settings.TagKey(id)
 	inSidebar := func() bool {
-		if saved, ok := d.live.config.Config.Desktop.TagSidebar[visibilityKey]; ok {
+		if saved, ok := d.live.config.Current().Config.Desktop.TagSidebar[visibilityKey]; ok {
 			return saved
 		}
 		if tag := d.tagByID(id); tag != nil {
@@ -481,20 +479,8 @@ func (d *viewState) tagSheetPalette(k desktopkit.Kit, id string, color func() de
 	})
 }
 
-// Hash IDs so the presentation-only configuration never contains user tag names.
-func tagColorKey(id string) string {
-	sum := sha256.Sum256([]byte(id))
-	return hex.EncodeToString(sum[:])
-}
-
 func (d *viewState) setTagSidebar(id string, visible bool) {
-	cfg := d.live.config.Config
-	cfg.Desktop.TagSidebar = maps.Clone(cfg.Desktop.TagSidebar)
-	if cfg.Desktop.TagSidebar == nil {
-		cfg.Desktop.TagSidebar = map[string]bool{}
-	}
-	cfg.Desktop.TagSidebar[tagColorKey(id)] = visible
-	d.saveLiveConfigThen(cfg, func() {
+	d.editSettingsThen(settings.TagSidebar(id, visible), func() {
 		if tag := d.tagByID(id); tag != nil {
 			tag.sidebar = visible
 		}
@@ -507,15 +493,9 @@ func (d *viewState) setTagColor(id string, color desktopkit.TagColor) {
 		return
 	}
 
-	cfg := d.live.config.Config
-	cfg.Desktop.TagColors = maps.Clone(cfg.Desktop.TagColors)
-	if cfg.Desktop.TagColors == nil {
-		cfg.Desktop.TagColors = map[string]string{}
-	}
-	cfg.Desktop.TagColors[tagColorKey(id)] = string(color)
-	d.saveLiveConfigThen(cfg, func() {
+	d.editSettingsThen(settings.TagColor(id, string(color)), func() {
 		if tag := d.tagByID(id); tag != nil {
-			tag.color = desktopkit.TagColor(d.live.config.Config.Desktop.TagColors[tagColorKey(id)])
+			tag.color = desktopkit.TagColor(d.live.config.Current().Config.Desktop.TagColors[settings.TagKey(id)])
 		}
 	})
 }

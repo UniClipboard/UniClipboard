@@ -2,16 +2,17 @@ package desktopui
 
 import (
 	"fmt"
-	"regexp"
+	"strconv"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/identity"
-	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 const (
@@ -19,46 +20,12 @@ const (
 	pairingModalCompactWidth float32 = 432
 )
 
-var tempLabelPattern = regexp.MustCompile(`^\d{4}$`)
-
-type nearbyPeer struct {
-	handle   string
-	instance string
-	label    string
-}
-
-type nearbyPairingState struct {
-	session     *nearbySession
-	previous    <-chan struct{}
-	peerID      string
-	status      string
-	localLabel  string
-	expiresAt   time.Time
-	peers       []nearbyPeer
-	outcome     string // "" | "connecting" | "ok" | "deny" | "expired"
-	outcomePeer string
-}
-
 func isTempLabelInput(raw string) bool {
-	return tempLabelPattern.MatchString(strings.TrimSpace(raw))
-}
-
-func (d *viewState) nearbyHasDuplicateLabels() bool {
-	if d.nearby.status == "duplicate" {
-		return true
-	}
-	seen := make(map[string]string, len(d.nearby.peers))
-	for _, p := range d.nearby.peers {
-		if prev, ok := seen[p.label]; ok && prev != p.instance {
-			return true
-		}
-		seen[p.label] = p.instance
-	}
-	return false
+	return devices.Classify(raw) == devices.TemporaryLabel
 }
 
 func (d *viewState) pairingModalIsCompactOutcome() bool {
-	switch d.nearby.outcome {
+	switch d.live.devices.Discovery.State.Outcome {
 	case "connecting", "ok", "deny", "expired":
 		return true
 	}
@@ -123,9 +90,9 @@ func (d *viewState) deviceTaskSheetHeader(k desktopkit.Kit, open *ui.Signal[bool
 }
 
 func (d *viewState) pairingNearbyView(k desktopkit.Kit) {
-	denied := d.nearby.status == "denied" || d.nearby.status == "failed"
-	dup := d.nearbyHasDuplicateLabels()
-	hasPeers := !denied && len(d.nearby.peers) > 0
+	denied := d.live.devices.Discovery.State.Status == "denied" || d.live.devices.Discovery.State.Status == "failed"
+	dup := d.live.devices.Discovery.Duplicates()
+	hasPeers := !denied && len(d.live.devices.Discovery.State.Peers) > 0
 
 	ui.Column().Key("nearby-root").Style(style.Gap(16)).Children(func() {
 		ui.Column().Key("nearby-top").Style(style.Gap(8)).Children(func() {
@@ -180,7 +147,7 @@ func (d *viewState) pairingNearbyListCard(k desktopkit.Kit, denied, dup, hasPeer
 			})
 			return
 		}
-		for idx, peer := range d.nearby.peers {
+		for idx, peer := range d.live.devices.Discovery.State.Peers {
 			if idx > 0 {
 				ui.Box().Key(fmt.Sprintf("sep-%d", idx)).Style(style.Height(1), style.Background(k.Color("separator-border")))
 			}
@@ -201,12 +168,12 @@ func (d *viewState) pairingNearbyDeniedBody(k desktopkit.Kit) {
 	})
 }
 
-func (d *viewState) pairingNearbyPeerRow(k desktopkit.Kit, idx int, peer nearbyPeer, dup bool) {
+func (d *viewState) pairingNearbyPeerRow(k desktopkit.Kit, idx int, peer engineapi.NearbyPeer, dup bool) {
 	p := peer
-	ui.Row().Key(fmt.Sprintf("peer-%d-%s", idx, p.handle)).Style(style.Padding(12, 14), style.Gap(11), style.Align(style.Center)).Children(func() {
+	ui.Row().Key(fmt.Sprintf("peer-%d-%s", idx, p.Handle)).Style(style.Padding(12, 14), style.Gap(11), style.Align(style.Center)).Children(func() {
 		d.pairingNearbyIconTile(k, desktopkit.IconDevices, dup)
 		ui.Column().Key("meta").Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-			ui.Text(fmt.Sprintf("%s · %s", d.tr("附近的设备"), p.label)).Key("name").
+			ui.Text(fmt.Sprintf("%s · %s", d.tr("附近的设备"), p.Label)).Key("name").
 				Style(style.FontSize(13.5), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
 			sub := d.tr("同一局域网")
 			if dup {
@@ -218,7 +185,7 @@ func (d *viewState) pairingNearbyPeerRow(k desktopkit.Kit, idx int, peer nearbyP
 			Variant:  desktopkit.Primary,
 			Size:     desktopkit.SizeSmall,
 			Disabled: dup,
-		}).Key("connect-" + p.handle).OnClick(func() {
+		}).Key("connect-" + p.Handle).OnClick(func() {
 			defer d.publishView()
 			d.selectNearbyPeer(p)
 		})
@@ -268,22 +235,22 @@ func (d *viewState) pairingLocalLabelCard(k desktopkit.Kit, denied bool) {
 			return
 		}
 
-		if d.nearby.localLabel == "" {
+		if d.live.devices.Discovery.State.Label == "" {
 			k.Text(d.tr("正在生成…"), footnote)
 			return
 		}
 		ui.Column().Key("digits-wrap").Style(style.Gap(6)).Children(func() {
-			spaced := strings.Join(strings.Split(d.nearby.localLabel, ""), " ")
+			spaced := strings.Join(strings.Split(d.live.devices.Discovery.State.Label, ""), " ")
 			ui.Text(spaced).Key("digits").Style(
 				style.Font("monospace"), style.FontSize(26), style.FontWeight(700),
 				style.FontFeatures("tnum"), style.TextColor(k.Color("text-primary")), style.SingleLine(true),
 			)
-			k.Text(fmt.Sprintf(d.tr("在另一台设备上点选 %s 也可连接到本机"), d.nearby.localLabel), footnote).Key("self-hint")
+			k.Text(fmt.Sprintf(d.tr("在另一台设备上点选 %s 也可连接到本机"), d.live.devices.Discovery.State.Label), footnote).Key("self-hint")
 		})
 
 		ui.Column().Key("ttl-wrap").Style(style.Gap(6)).Children(func() {
 			ui.Box().Key("sep").Style(style.Height(1), style.Background(k.Color("separator-border")))
-			remaining := deviceCountdown(d.nearby.expiresAt)
+			remaining := deviceCountdown(d.live.devices.Discovery.State.Expires)
 			ui.Row().Key("ttl-row").Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				k.Text(d.tr("退出窗口失效"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary})
 				ui.Text(func() string {
@@ -349,30 +316,26 @@ func (d *viewState) pairingAltMethodCard(k desktopkit.Kit, key string, icon desk
 	btn.OnClick(onClick)
 }
 
-func (d *viewState) selectNearbyPeer(peer nearbyPeer) {
-	if d.nearbyHasDuplicateLabels() {
-		return
-	}
-	n := &d.nearby
-	if n.session == nil || n.status != "ready" || peer.handle == "" || d.live.busy {
-		return
-	}
-	select {
-	case n.session.selectPeer <- peer.handle:
-		n.status = "connecting"
-		n.outcome = "connecting"
-		n.outcomePeer = fmt.Sprintf("%s · %s", d.tr("附近的设备"), peer.label)
-	default:
+func (d *viewState) selectNearbyPeer(peer engineapi.NearbyPeer) {
+	if !d.live.busy {
+		d.live.devices.Discovery.Select(peer)
 	}
 }
 
-func (d *viewState) pairingOutcomeView(k desktopkit.Kit) {
-	outcome := d.nearby.outcome
-	peerName := d.nearby.outcomePeer
-	if peerName == "" {
-		peerName = d.tr("对方设备")
+func (d *viewState) nearbyName() string {
+	peer := d.live.devices.Discovery.State
+	if peer.PeerName != "" {
+		return peer.PeerName
 	}
+	if peer.SelectedLabel != "" {
+		return fmt.Sprintf("%s · %s", d.tr("附近的设备"), peer.SelectedLabel)
+	}
+	return d.tr("对方设备")
+}
 
+func (d *viewState) pairingOutcomeView(k desktopkit.Kit) {
+	outcome := d.live.devices.Discovery.State.Outcome
+	peerName := d.nearbyName()
 	var emblemBg, emblemFg style.Color
 	var icon desktopkit.IconName
 	var title, desc, primaryLabel, secondaryLabel string
@@ -454,8 +417,8 @@ func (d *viewState) pairingOutcomeView(k desktopkit.Kit) {
 
 // pairingModalReview renders the spacious 3-beat approval modal matching the
 // adopted 640px Desktop prototype (peer + route -> verify cat/hex -> decision).
-func (d *viewState) pairingModalReview(k desktopkit.Kit, p pendingDevice, snapshot api.PendingPeer, both, busy bool, submit func(api.Approval, string)) {
-	scope := d.lanSelectedScope(reviewKey(snapshot), both)
+func (d *viewState) pairingModalReview(k desktopkit.Kit, p pendingDevice, snapshot desktopmodel.DeviceReview, both, busy bool, submit func(desktopmodel.PairingChoice, string)) {
+	scope := d.lanSelectedScope(strconv.FormatUint(snapshot.Version, 10), both)
 	fpState := p.reviewState()
 	hasCat := false
 	if _, err := identity.CatFeaturesFromFingerprint(p.fingerprint); err == nil {
@@ -479,7 +442,7 @@ func (d *viewState) pairingModalReview(k desktopkit.Kit, p pendingDevice, snapsh
 			tone := desktopkit.StatusPositive
 			d.statusPill(k, d.lanScopeSummary(scope), tone)
 			if both {
-				d.lanScopeMenu(k, reviewKey(snapshot), scope, busy)
+				d.lanScopeMenu(k, strconv.FormatUint(snapshot.Version, 10), scope, busy)
 			}
 		})
 	})
@@ -518,11 +481,11 @@ func (d *viewState) pairingModalReview(k desktopkit.Kit, p pendingDevice, snapsh
 		k.Text(d.tr("请先核对两台设备上的指纹"), footnote).Key("reassure").Style(style.Grow(1))
 		ui.Row().Key("acts").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 			deviceQuietDangerButton(k, d.tr("拒绝"), busy).OnClick(func() {
-				submit(reviewDecision(snapshot, false, false), d.tr("已拒绝授权请求"))
+				submit(desktopmodel.RejectPairing, d.tr("已拒绝授权请求"))
 			})
 			deviceApproveButton(k, d.lanApproveLabel(scope, both), busy).OnClick(func() {
 				allowTC := both && scope == lanScopeBoth
-				submit(reviewDecision(snapshot, true, allowTC), d.tr("已提交授权选择"))
+				submit(devices.Scope(allowTC), d.tr("已提交授权选择"))
 			})
 		})
 	})

@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -26,9 +27,7 @@ func TestHistoryToolbarFollowsLiveLanguage(t *testing.T) {
 		t.Fatal("history search did not use the English fallback")
 	}
 
-	cfg := d.live.config.Config
-	cfg.Desktop.Language = "zh-CN"
-	d.saveLiveConfig(cfg)
+	d.editSettings(settings.Language("zh-CN"))
 	waitFixtureView(t, view, func() bool { return !d.live.busy && d.currentLanguage() == "zh-CN" })
 	if _, ok := view.AccessByRole(ui.RoleComboBox, "搜索历史"); !ok {
 		t.Fatal("mounted history search did not switch to the configured language")
@@ -107,8 +106,8 @@ func scenarioI18n(t *testing.T) {
 							label string
 							value func() bool
 						}{
-							{"登录时启动", func() bool { return d.live.config.Config.Desktop.LaunchAtLogin }},
-							{"后台启动", func() bool { return d.live.config.Config.Desktop.StartInBackground }},
+							{"登录时启动", func() bool { return d.live.config.Current().Config.Desktop.LaunchAtLogin }},
+							{"后台启动", func() bool { return d.live.config.Current().Config.Desktop.StartInBackground }},
 						} {
 							label := d.tr(item.label)
 							count := 0

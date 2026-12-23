@@ -408,13 +408,13 @@ func checkEventRouting(ctx context.Context, t *testing.T, home string, writer *a
 		t.Fatalf("history event made %d unrelated reads and %d result reads", metadata.Load()-start, searches.Load()-rows)
 	}
 	active, before, rows, labels := d.selected, probes.Load(), searches.Load(), tags.Load()
-	state, err := writer.SaveConfig(ctx, d.live.config.Revision, []byte("[telemetry]\nenabled=false\n[sync]\nenabled=false\n[desktop]\ncolor_mode=\"dark\"\n"))
+	state, err := writer.SaveConfig(ctx, d.live.config.Current().Revision, []byte("[telemetry]\nenabled=false\n[sync]\nenabled=false\n[desktop]\ncolor_mode=\"dark\"\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	wait("color event applied", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return d.live.config.Revision == state.Revision && d.theme == "dark"
+		return d.live.config.Current().Revision == state.Revision && d.theme == "dark"
 	})
 	view.Resize(930, 646)
 	view.Advance(2 * time.Second)

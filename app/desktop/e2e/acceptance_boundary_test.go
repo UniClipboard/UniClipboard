@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -75,22 +76,34 @@ func scenarioProductionBoundary(t *testing.T) {
 		}
 	}
 	checks = append(checks, "separate installed commands keep the resident runtime and window packages apart")
-	for _, pkg := range []string{"internal/desktopmodel", "internal/desktopapp/history", "internal/desktopapp/refresh", "internal/previewhost", "e2e/historydriver"} {
+	// Compile the same source set as the installed role. Allow only the
+	// specific model and feature dependencies used by each owner.
+	noUI := func(pkg string, allow ...string) {
+		t.Helper()
 		graph := run("list", "-deps", "-tags", launcherTags, prefix+pkg)
 		for dep := range strings.FieldsSeq(graph) {
 			if strings.HasPrefix(dep, "github.com/egoist/mygo") {
 				t.Fatalf("%s links %s", pkg, dep)
 			}
-			if strings.HasPrefix(dep, prefix) && dep != prefix+pkg && dep != prefix+"internal/desktopmodel" &&
-				((pkg != "e2e/historydriver" && pkg != "internal/previewhost") || dep != prefix+"internal/desktopapp/history") {
+			if strings.HasPrefix(dep, prefix) && dep != prefix+pkg && !slices.Contains(allow, strings.TrimPrefix(dep, prefix)) {
 				t.Fatalf("unexpected desktop dependency from %s to %s", pkg, dep)
 			}
-			if pkg == "internal/desktopmodel" && (strings.HasSuffix(dep, "/internal/localapi") || strings.HasSuffix(dep, "/internal/localconfig")) {
-				t.Fatalf("history model imports %s", dep)
+			if strings.HasPrefix(pkg, "internal/desktopmodel") && (strings.HasSuffix(dep, "/internal/localapi") || strings.HasSuffix(dep, "/internal/localconfig")) {
+				t.Fatalf("%s imports %s", pkg, dep)
 			}
 		}
 	}
-	checks = append(checks, "browsing, previews, history edits, event routing and the standalone driver exclude UI dependencies and the shared model excludes service clients")
+	const model = "internal/desktopmodel"
+	const history = "internal/desktopapp/history"
+	const devices = "internal/desktopapp/devices"
+	noUI(model)
+	noUI(history, model)
+	noUI(devices, model)
+	noUI("internal/desktopapp/settings")
+	noUI("internal/desktopapp/refresh", model, devices)
+	noUI("internal/previewhost", model, history)
+	noUI("e2e/historydriver", model, history)
+	checks = append(checks, "history, previews, settings, devices and event routing exclude UI dependencies and the shared model excludes service clients")
 	for _, required := range []string{"internal/desktopui", "internal/i18n"} {
 		if !strings.Contains(deps, prefix+required+"\n") {
 			t.Fatalf("missing production dependency: %s", required)

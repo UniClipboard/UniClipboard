@@ -9,6 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
@@ -22,19 +23,18 @@ type classificationSettings struct {
 	invalid bool
 }
 
-func (d *viewState) classificationRules(k desktopkit.Kit, cfg config.Config, instance config.Instance) {
+func (d *viewState) classificationRules(k desktopkit.Kit, instance config.Instance) {
 	form := &d.pluginSettings.classification
 	if !slices.Equal(form.saved, instance.Rules) {
 		*form = classificationSettings{saved: instance.Rules}
 	}
 	busy := d.live.showBusy()
 
-	d.optionalClassificationRules(k, &cfg, &instance, busy)
-	d.defaultClassificationRules(k, &cfg, &instance, busy)
+	d.optionalClassificationRules(k, &instance, busy)
+	d.defaultClassificationRules(k, &instance, busy)
+	reviewed := d.live.config.Current().Config.Plugins
 	save := func(rules []builtinclassify.Rule) {
-		instance.Rules = rules
-		cfg.Plugins.Instances[builtinclassify.ID] = instance
-		d.saveLiveConfigThen(cfg, func() {
+		d.editSettingsThen(settings.ClassificationRules(rules).ForPlugins(reviewed), func() {
 			*form = classificationSettings{saved: rules}
 		})
 	}
@@ -62,7 +62,7 @@ func (d *viewState) classificationRules(k desktopkit.Kit, cfg config.Config, ins
 	k.Text(d.tr("Lua 规则使用本地插件。脚本通过 ctx:add_tag 添加标签。"), footnote)
 }
 
-func (d *viewState) optionalClassificationRules(k desktopkit.Kit, cfg *config.Config, instance *config.Instance, busy bool) {
+func (d *viewState) optionalClassificationRules(k desktopkit.Kit, instance *config.Instance, busy bool) {
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title:  d.tr("自动标签"),
 		Footer: d.tr("重启服务后为匹配的新记录添加标签。"),
@@ -82,22 +82,14 @@ func (d *viewState) optionalClassificationRules(k desktopkit.Kit, cfg *config.Co
 					if d.live.busy {
 						return
 					}
-					tags := slices.Clone(*overrides)
-					if on.Peek() != rule.DefaultEnabled {
-						tags = append(tags, rule.Tag)
-					} else {
-						tags = slices.DeleteFunc(tags, func(id string) bool { return id == rule.Tag })
-					}
-					*overrides = tags
-					cfg.Plugins.Instances[builtinclassify.ID] = *instance
-					d.saveLiveConfig(*cfg)
+					d.editSettings(settings.ClassificationTag(rule.Tag, on.Peek(), rule.DefaultEnabled))
 				})
 			}).Key(row)
 		}
 	}).Key("optional-classification-rules")
 }
 
-func (d *viewState) defaultClassificationRules(k desktopkit.Kit, cfg *config.Config, instance *config.Instance, busy bool) {
+func (d *viewState) defaultClassificationRules(k desktopkit.Kit, instance *config.Instance, busy bool) {
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title:  d.tr("默认正则规则"),
 		Footer: d.tr("匹配整段文本。重启服务后生效。"),
@@ -112,15 +104,7 @@ func (d *viewState) defaultClassificationRules(k desktopkit.Kit, cfg *config.Con
 					if d.live.busy {
 						return
 					}
-					disabled := slices.Clone(instance.DisabledDefaultTags)
-					if on.Peek() {
-						disabled = slices.DeleteFunc(disabled, func(id string) bool { return id == tag })
-					} else {
-						disabled = append(disabled, tag)
-					}
-					instance.DisabledDefaultTags = disabled
-					cfg.Plugins.Instances[builtinclassify.ID] = *instance
-					d.saveLiveConfig(*cfg)
+					d.editSettings(settings.ClassificationTag(tag, on.Peek(), true))
 				})
 			}).Key(row)
 		}

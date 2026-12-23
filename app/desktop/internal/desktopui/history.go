@@ -1099,7 +1099,7 @@ func (d *viewState) historyItemMenu(ids []string) []desktopkit.MenuEntry {
 
 func (d *viewState) canRevealHistoryItem(id string) bool {
 	l := d.live
-	return history.CanReveal(l.items[id], l.config.Config.Desktop.QuickOpen.RevealOrDefault())
+	return history.CanReveal(l.items[id], l.config.Current().Config.Desktop.QuickOpen.RevealOrDefault())
 }
 
 func (d *viewState) revealHistoryItem(id string) {

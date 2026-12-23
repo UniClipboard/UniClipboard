@@ -66,7 +66,7 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 	}
 
 	d := newFixtureDesktop(t, "settings", "light")
-	d.live.config.Config = cfg
+	d.live.config.Current().Config = cfg
 	d.settings.Value = "shortcuts"
 	d.shortcuts.wayland = waylandShortcutUIState{
 		forceShow:   true,
@@ -96,7 +96,7 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 					})
 					rowWrap = ui.Column().Key("wayland-wrap").Style(style.Width(style.Fill))
 					rowWrap.Children(func() {
-						ui.DynamicOn(d.viewRevision().Get, func(_ uint64) { d.waylandShortcutExportRow(k, &d.live.config.Config) })
+						ui.DynamicOn(d.viewRevision().Get, func(_ uint64) { d.waylandShortcutExportRow(k, &d.live.config.Current().Config) })
 					})
 				})
 			})
@@ -185,7 +185,7 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 	}
 
 	// Updating shortcuts in config automatically updates the managed file on next render.
-	d.live.config.Config.Desktop.Shortcuts[desktopkeys.TogglePanel] = []string{"super+v"}
+	d.live.config.Current().Config.Desktop.Shortcuts[desktopkeys.TogglePanel] = []string{"super+v"}
 	d.publishView()
 	tt.Frame()
 	updated, err := os.ReadFile(managedPath)
@@ -218,7 +218,7 @@ func TestWaylandShortcutScreenshots(t *testing.T) {
 			theme = "dark"
 		}
 		d := newFixtureDesktop(t, "settings", theme)
-		d.live.config.Config = cfg
+		d.live.config.Current().Config = cfg
 		d.settings.Value = "shortcuts"
 		d.shortcuts.wayland = waylandShortcutUIState{
 			forceShow:   true,
@@ -242,7 +242,7 @@ func TestWaylandShortcutScreenshots(t *testing.T) {
 						k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr("切换悬浮栈")}, nil, func() {
 							k.Button("Ctrl+Alt+C", desktopkit.ButtonProps{Size: desktopkit.SizeSmall})
 						})
-						d.waylandShortcutExportRow(k, &d.live.config.Config)
+						d.waylandShortcutExportRow(k, &d.live.config.Current().Config)
 					})
 					k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("悬浮模式（仅悬浮时临时生效）")}, func() {
 						k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr("粘贴下一项")}, nil, func() {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -18,7 +20,7 @@ type Metadata struct {
 	Backends   []api.SyncBackendInfo
 	Tags       []string
 	Status     api.Status
-	Candidates []api.Candidate
+	Candidates []desktopmodel.DeviceCandidate
 }
 
 func read(ctx context.Context, client *api.Client, fields Set, status *api.Status) (Metadata, error) {
@@ -46,7 +48,7 @@ func read(ctx context.Context, client *api.Client, fields Set, status *api.Statu
 		m.Tags, err = client.HistoryTags(ctx)
 	}
 	if err == nil && fields&Candidates != 0 {
-		m.Candidates, err = client.Candidates(ctx)
+		m.Candidates, err = devices.ReadCandidates(ctx, client)
 	}
 	return m, err
 }

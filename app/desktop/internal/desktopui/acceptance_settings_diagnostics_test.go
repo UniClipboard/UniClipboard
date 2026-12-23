@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -152,14 +153,16 @@ func scenarioSettingsDiagnostics(t *testing.T) {
 		t.Fatal("telemetry unexpectedly active")
 	}
 	checks = append(checks, "read actual effective diagnostic state")
-	cfg := screen.d.live.config.Config
+	cfg := screen.d.live.config.Current().Config
 	cfg.Logging.Level = "warn"
 	cfg.Telemetry.Logs.Level = "error"
 	cfg.Telemetry.Logs.Enabled = false
 	cfg.Telemetry.Traces.Enabled = false
 	cfg.Telemetry.Analytics.Enabled = false
-	screen.d.saveLiveConfig(cfg)
-	wait("saved logging", func() bool { return !screen.d.live.busy && screen.d.live.config.Config.Logging.Level == "warn" })
+	screen.d.editSettings(settings.Diagnostics(cfg.Audit.Enabled, cfg.Logging, cfg.Telemetry))
+	wait("saved logging", func() bool {
+		return !screen.d.live.busy && screen.d.live.config.Current().Config.Logging.Level == "warn"
+	})
 	screen.d.refreshDiagnostics()
 	wait("effective logging", func() bool {
 		return !screen.d.diagnostics.busy && screen.d.diagnostics.levels.Local.Configured == "warn"
@@ -175,22 +178,22 @@ func scenarioSettingsDiagnostics(t *testing.T) {
 	if screen.d.diagnostics.levels.Local.Effective != "debug" || screen.d.diagnostics.levels.Local.Expires == nil {
 		t.Fatal("override not bounded")
 	}
-	if screen.d.diagnostics.levels.Remote.Effective != "error" || screen.d.live.config.Config.Logging.Level != "warn" {
+	if screen.d.diagnostics.levels.Remote.Effective != "error" || screen.d.live.config.Current().Config.Logging.Level != "warn" {
 		t.Fatal("override changed unrelated saved/remote level")
 	}
 	screen.d.setDiagnosticsOverride("local", true)
 	wait("override reset", func() bool { return !screen.d.diagnostics.busy && screen.d.diagnostics.levels.Local.Source == "config" })
 	checks = append(checks, "bounded local override and reset preserve remote/saved levels")
-	before := screen.d.live.config
+	before := *screen.d.live.config.Current()
 	external := exec.CommandContext(ctx, cli, "config", "set", "device_name", "\"external edit\"")
 	external.Env = env
 	if b, err := external.CombinedOutput(); err != nil {
 		t.Fatalf("external edit: %v %s", err, b)
 	}
-	screen.d.live.config = before
+	screen.d.live.config.Observe(before)
 	cfg = before.Config
 	cfg.Logging.Level = "debug"
-	screen.d.saveLiveConfig(cfg)
+	screen.d.editSettings(settings.Diagnostics(cfg.Audit.Enabled, cfg.Logging, cfg.Telemetry))
 	wait("revision refusal", func() bool { return !screen.d.live.busy })
 	if screen.d.live.message == "" {
 		t.Fatal("conflict was silent")

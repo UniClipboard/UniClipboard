@@ -1,7 +1,6 @@
 package desktopui
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -15,17 +14,17 @@ import (
 	"unicode/utf8"
 	"weak"
 
-	"github.com/BurntSushi/toml"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
-	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/sourceapp"
 )
 
@@ -54,8 +53,7 @@ func newLiveState(parent context.Context, client *api.Client, panel bool) *liveS
 	l := &liveState{
 		ctx: ctx, cancel: cancel, client: client,
 		jobs: make(chan func(context.Context) func(), 16), results: make(chan func(), 32),
-		items:   map[string]api.HistoryItem{},
-		pending: map[string]api.PendingPeer{}, opsByHistory: map[string]engine.Operation{},
+		items:          map[string]api.HistoryItem{},
 		pluginInstalls: map[string]*pluginInstallTask{},
 	}
 	l.history = history.New(ctx, client, panel, l.post)
@@ -169,13 +167,9 @@ func (d *viewState) trailingToolbar() func() {
 
 func (s *Desktop) Close() {
 	s.d.live.cancel()
-	s.d.stopNearby()
-	if done := s.d.nearby.previous; done != nil {
-		select {
-		case <-done:
-		case <-time.After(4 * time.Second):
-		}
-	}
+	s.d.live.devices.Discovery.Close()
+	s.d.live.devices.Pairing.Close()
+	s.d.clearPairingQR()
 	if closeClipboard := s.d.live.closeClipboardFallback; closeClipboard != nil {
 		closeClipboard()
 	}
@@ -268,35 +262,28 @@ type liveState struct {
 	busyNotice                                                       string
 	message, readError, key, displayedKey, lastResultKind, detailKey string
 
-	retained                       *entry
-	items                          map[string]api.HistoryItem
-	details                        history.Details
-	media                          map[string]detailMedia
-	config                         config.State
-	actions                        []api.Action
-	syncBackends                   []api.SyncBackendInfo
-	pairingBackend                 string
-	externalPlugins                []api.PluginInfo
-	pluginInstalls                 map[string]*pluginInstallTask
-	pluginInstallOrder             []string
-	marketplace                    api.PluginMarketplace
-	marketplaceLoaded              bool
-	marketplaceLoading             bool
-	marketplaceLoadingSince        time.Time
-	marketplaceExplicitRefresh     bool
-	marketplaceSilentRefreshing    bool
-	marketplaceSeq                 uint64
-	marketplaceVisitActive         bool
-	marketplaceError               string
-	peers                          map[string]api.PeerStatus
-	pending                        map[string]api.PendingPeer
-	taskKnownPending               map[string]int64
-	join                           *api.PairResult
-	codeAttempted, ticketAttempted bool
-	code                           api.Code
-	ticket                         string
-	loginStatus                    func() (bool, string)
-	retryLogin                     func()
+	retained                    *entry
+	items                       map[string]api.HistoryItem
+	details                     history.Details
+	media                       map[string]detailMedia
+	config                      settings.Session
+	actions                     []api.Action
+	syncBackends                []api.SyncBackendInfo
+	externalPlugins             []api.PluginInfo
+	pluginInstalls              map[string]*pluginInstallTask
+	pluginInstallOrder          []string
+	marketplace                 api.PluginMarketplace
+	marketplaceLoaded           bool
+	marketplaceLoading          bool
+	marketplaceLoadingSince     time.Time
+	marketplaceExplicitRefresh  bool
+	marketplaceSilentRefreshing bool
+	marketplaceSeq              uint64
+	marketplaceVisitActive      bool
+	marketplaceError            string
+	devices                     devices.Session
+	loginStatus                 func() (bool, string)
+	retryLogin                  func()
 }
 
 func (l *liveState) work() {
@@ -341,15 +328,7 @@ func (l *liveState) poll(d *viewState) {
 	l.loadSidebarCounts(d)
 	l.loadDetail(d)
 	l.releasePreviewHeap()
-	// Pairing codes are created only while the invitation page is visible and no inline approval has taken over.
-	if d.page == "devices" && d.deviceTask == "invite" && d.matchingInlinePending() == nil && l.pairingBackend != "" {
-		if d.inviteMode != "ticket" && !l.busy && ((l.code.Code == "" && !l.codeAttempted) || (l.code.Code != "" && time.Now().UnixMilli() >= l.code.ExpiresAtMs)) {
-			d.newLiveCode()
-		}
-		if d.inviteMode == "ticket" && !l.busy && l.ticket == "" && !l.ticketAttempted {
-			d.newLiveTicket()
-		}
-	}
+	d.updateInvitation()
 	l.scheduleWake(d)
 }
 func (d *viewState) liveQueryKey() string { return searchQueryKey(d.historySearchQuery()) }
@@ -357,12 +336,12 @@ func (d *viewState) liveQueryKey() string { return searchQueryKey(d.historySearc
 func (d *viewState) unsupportedSearch() bool {
 	return slices.Contains(d.search.types, "code") || slices.Contains(d.search.types, "link")
 }
-func projectLivePeer(p api.PeerStatus, implByID map[string]string) device {
+func (d *viewState) projectLivePeer(p desktopmodel.Peer) device {
 	bindings := make([]deviceBinding, 0, len(p.Bindings))
 	for _, b := range p.Bindings {
-		impl := implByID[b.InstanceID]
-		if impl == "" {
-			impl = b.InstanceID
+		impl := b.InstanceID
+		if ch := d.syncChannelByID(b.InstanceID); ch != nil && ch.ImplementationID != "" {
+			impl = ch.ImplementationID
 		}
 		bindings = append(bindings, deviceBinding{
 			id:               b.ID,
@@ -381,11 +360,7 @@ func projectLivePeer(p api.PeerStatus, implByID map[string]string) device {
 			relayRouteReady:  b.RelayRouteReady,
 		})
 	}
-	var info *engineapi.DeviceInfo
-	if p.DeviceInfo != nil {
-		norm := engine.NormalizeDeviceInfo(*p.DeviceInfo)
-		info = &norm
-	}
+	info := p.DeviceInfo
 	return device{
 		id:                p.ID,
 		name:              p.Name,
@@ -556,149 +531,13 @@ func liveErrorMessage(err error) string {
 
 func (d *viewState) projectLiveSyncChannels() {
 	l := d.live
-	cfg := l.config.Config
-	pluginByID := map[string]api.PluginInfo{}
-	for _, pl := range l.externalPlugins {
-		pluginByID[pl.ID] = pl
-	}
-	seen := map[string]bool{}
-	channels := make([]syncChannel, 0, len(l.syncBackends)+len(l.externalPlugins)+1)
-	boolOff := func(v *bool) bool { return v != nil && !*v }
-	for _, b := range l.syncBackends {
-		seen[b.ID] = true
-		restart := false
-		if pl, ok := pluginByID[b.ID]; ok {
-			restart = pl.Restart
-		} else if b.ID == "builtin.tailcat" && !cfg.PluginEnabled("builtin.tailcat") {
-			restart = true
-		}
-		sc := cfg.Plugins.Instances[b.ID].Sync
-		channels = append(channels, syncChannel{
-			id:               b.ID,
-			implementationID: b.ImplementationID,
-			transportKind:    b.TransportKind,
-			state:            b.State,
-			pairing:          b.Pairing,
-			externalChannels: b.ExternalChannels,
-			restart:          restart,
-			policy:           syncPolicyLabel(sc),
-			noText:           boolOff(sc.Text),
-			noImages:         boolOff(sc.Images),
-			noFiles:          boolOff(sc.Files),
-			autoFileMaxBytes: int64(sc.AutoFileMaxBytes),
-		})
-	}
-	if !seen["builtin.tailcat"] {
-		seen["builtin.tailcat"] = true
-		sc := cfg.Plugins.Instances["builtin.tailcat"].Sync
-		channels = append(channels, syncChannel{
-			id:               "builtin.tailcat",
-			implementationID: "builtin.tailcat",
-			transportKind:    "peer_sessions",
-			state:            "disabled",
-			pairing:          true,
-			restart:          cfg.PluginEnabled("builtin.tailcat"),
-			policy:           syncPolicyLabel(sc),
-			noText:           boolOff(sc.Text),
-			noImages:         boolOff(sc.Images),
-			noFiles:          boolOff(sc.Files),
-			autoFileMaxBytes: int64(sc.AutoFileMaxBytes),
-		})
-	}
-	for _, pl := range l.externalPlugins {
-		if seen[pl.ID] || !slices.Contains(pl.Capabilities, "sync_backend") {
-			continue
-		}
-		seen[pl.ID] = true
-		sc := cfg.Plugins.Instances[pl.ID].Sync
-		channels = append(channels, syncChannel{
-			id:               pl.ID,
-			implementationID: pl.ImplementationID,
-			transportKind:    pl.TransportKind,
-			state:            "disabled",
-			pairing:          pl.TransportKind == "peer_sessions" && !pl.ExternalChannels,
-			externalChannels: pl.ExternalChannels,
-			restart:          pl.Restart || pl.Configured,
-			policy:           syncPolicyLabel(sc),
-			noText:           boolOff(sc.Text),
-			noImages:         boolOff(sc.Images),
-			noFiles:          boolOff(sc.Files),
-			autoFileMaxBytes: int64(sc.AutoFileMaxBytes),
-		})
-	}
-	d.syncChannels = channels
-	restartPending := false
-	for _, key := range l.config.RestartRequired {
-		if key == "plugins" || strings.HasPrefix(key, "plugins.") {
-			restartPending = true
-			break
-		}
-	}
-	if !restartPending {
-		for _, ch := range channels {
-			if ch.restart {
-				restartPending = true
-				break
-			}
-		}
-	}
-	d.restartPending = restartPending
-
-	// Keep l.pairingBackend pinned to a currently running pairing channel.
-	stillValid := false
-	for _, b := range l.syncBackends {
-		if b.ID == l.pairingBackend && b.Pairing && b.State == "running" {
-			stillValid = true
-			break
-		}
-	}
-	if !stillValid {
-		l.pairingBackend = ""
-		for _, b := range l.syncBackends {
-			if b.Pairing && b.State == "running" {
-				l.pairingBackend = b.ID
-				if b.ID == "builtin.tailcat" {
-					break
-				}
-			}
-		}
+	previous := l.devices.Pairing.Backend
+	d.syncChannels, d.restartPending = l.devices.Pairing.SyncChannels(l.config.Current(), l.syncBackends, l.externalPlugins)
+	if previous != l.devices.Pairing.Backend {
+		d.clearPairingQR()
 	}
 }
 
-func syncPolicyLabel(syncCfg config.BackendSync) string {
-	on := func(v *bool) bool { return v == nil || *v }
-	var parts []string
-	if on(syncCfg.Text) {
-		parts = append(parts, "文本")
-	}
-	if on(syncCfg.Images) {
-		parts = append(parts, "图片")
-	}
-	if on(syncCfg.Files) {
-		if syncCfg.AutoFileMaxBytes > 0 {
-			parts = append(parts, fmt.Sprintf("文件 ≤%d MB", int64(syncCfg.AutoFileMaxBytes)/(1<<20)))
-		} else {
-			parts = append(parts, "文件")
-		}
-	}
-	return strings.Join(parts, " · ")
-}
-
-func (d *viewState) deviceHasAuthorizedBackend(deviceID, backendID string) bool {
-	if backendID == "" {
-		return true
-	}
-	dev := d.deviceByID(deviceID)
-	if dev == nil {
-		return false
-	}
-	for _, b := range dev.bindings {
-		if b.state == "authorized" && b.instanceID == backendID {
-			return true
-		}
-	}
-	return false
-}
 func shortText(s string, n int) string {
 	if utf8.RuneCountInString(s) > n {
 		return string([]rune(s)[:n]) + "…"
@@ -734,9 +573,18 @@ func (d *viewState) mutate(fields refresh.Set, work func(context.Context) error,
 }
 
 func (d *viewState) mutateOnSuccess(fields refresh.Set, work func(context.Context) error, success string, onSuccess func()) {
+	d.mutateWithResult(fields, func(ctx context.Context) func() error {
+		err := work(ctx)
+		return func() error { return err }
+	}, success, onSuccess)
+}
+
+// Reconcile worker results on the serial owner before releasing the shared
+// admission guard. A full queue never leaves an optimistic edit behind.
+func (d *viewState) mutateWithResult(fields refresh.Set, work func(context.Context) func() error, success string, onSuccess func()) bool {
 	l := d.live
 	if l.busy {
-		return
+		return false
 	}
 	selected := d.selected
 	l.metadata.Invalidate(fields)
@@ -746,8 +594,9 @@ func (d *viewState) mutateOnSuccess(fields refresh.Set, work func(context.Contex
 	l.startBusy("正在处理…")
 	l.message = ""
 	if !l.enqueue(func(ctx context.Context) func() {
-		err := work(ctx)
+		finish := work(ctx)
 		return func() {
+			err := finish()
 			l.stopBusy()
 			d.receiveChanges(fields)
 			if err != nil {
@@ -767,9 +616,10 @@ func (d *viewState) mutateOnSuccess(fields refresh.Set, work func(context.Contex
 		}
 	}) {
 		l.stopBusy()
-		return
+		return false
 	}
 	l.scheduleWake(d)
+	return true
 }
 
 func (d *viewState) markDockCopied(id string) {
@@ -795,145 +645,15 @@ func (d *viewState) useEntry() {
 		d.markDockCopied(id)
 	})
 }
-func (d *viewState) saveLiveConfig(cfg config.Config) {
-	d.saveLiveConfigThen(cfg, nil)
-}
-func (d *viewState) saveLiveConfigThen(cfg config.Config, after func()) {
-	d.saveLiveConfigTOMLThen(cfg, false, after)
-}
-
-func (d *viewState) clearLiveRelayAccessKey(cfg config.Config, after func()) {
-	d.saveLiveConfigTOMLThen(cfg, true, after)
-}
-
-func (d *viewState) saveLiveConfigTOMLThen(cfg config.Config, clearRelayAccessKey bool, after func()) {
-	if d.live.busy {
-		return
-	}
-	revision := d.live.config.Revision
-	prevCfg := d.live.config.Config
-	d.live.config.Config = cfg
-	d.projectLiveConfig()
-	client := d.live.client
-	rollback := func(ctx context.Context) {
-		select {
-		case d.live.results <- func() {
-			if d.live.config.Revision == revision {
-				d.live.config.Config = prevCfg
-				d.projectLiveConfig()
-			}
-		}:
-			d.live.wake()
-		case <-ctx.Done():
-		}
-	}
-	d.mutate(refresh.Config, func(ctx context.Context) error {
-		var raw []byte
-		if clearRelayAccessKey {
-			cfg.Sync.Relay.AccessKey = ""
-			var err error
-			raw, err = config.Set(cfg, "sync.relay.access_key", `""`)
-			if err != nil {
-				rollback(ctx)
-				return err
-			}
-		} else {
-			var buf bytes.Buffer
-			if err := toml.NewEncoder(&buf).Encode(cfg); err != nil {
-				rollback(ctx)
-				return err
-			}
-			raw = buf.Bytes()
-		}
-		state, err := client.SaveConfig(ctx, revision, raw)
-		if err == nil {
-			// Publish the saved snapshot before mutate enables another write.
-			// Waiting for a later history refresh can expose the old switch
-			// value and revision to a second user intent.
-			select {
-			case d.live.results <- func() {
-				d.live.config = state
-				if state.ApplyError == "" || !state.Config.Audit.Enabled {
-					d.setAuditEnabled(state.Config.Audit.Enabled)
-				}
-				d.projectLiveConfig()
-				if after != nil && state.ApplyError == "" {
-					after()
-				}
-			}:
-				d.live.wake()
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		} else {
-			rollback(ctx)
-		}
-		if err == nil && state.ApplyError != "" {
-			return &api.Error{Message: "saved but not applied", Reason: "config_apply_failed"}
-		}
-		return err
-	}, "设置已保存")
-	if !d.live.busy && d.live.config.Revision == revision {
-		d.live.config.Config = prevCfg
-		d.projectLiveConfig()
-	}
-}
 func (d *viewState) projectLiveConfig() {
-	c := d.live.config.Config
+	c := d.live.config.Current().Config
 	d.theme = c.Desktop.ColorMode
-	if c.Sync.Relay.URL != d.relay.urlSynced {
+	if c.Sync.Relay.URL != d.relay.urlSynced && d.relay.urlDraft == d.relay.urlSynced {
 		d.relay.urlDraft = c.Sync.Relay.URL
 		d.relay.urlSynced = c.Sync.Relay.URL
 		d.relay.urlErr = ""
 	}
 }
-func (d *viewState) newLiveCode() {
-	if d.live.busy || d.live.pairingBackend == "" {
-		return
-	}
-	d.live.codeAttempted = true
-	client := d.live.client
-	backend := d.live.pairingBackend
-	d.mutate(refresh.Devices, func(ctx context.Context) error {
-		code, err := client.NewCodeVia(ctx, backend)
-		if err == nil {
-			select {
-			case d.live.results <- func() {
-				d.live.code = code
-				d.inviteCode = code.Code
-				d.live.ticket = ""
-				d.live.ticketAttempted = false
-			}:
-				d.live.wake()
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
-		return err
-	}, "配对码已生成")
-}
-
-func (d *viewState) newLiveTicket() {
-	if d.live.busy || d.live.pairingBackend == "" {
-		return
-	}
-	d.live.ticketAttempted = true
-	client := d.live.client
-	backend := d.live.pairingBackend
-	d.mutate(refresh.Devices, func(ctx context.Context) error {
-		ticket, err := client.ExportTicketVia(ctx, backend)
-		if err == nil {
-			select {
-			case d.live.results <- func() { d.live.ticket = ticket }:
-				d.live.wake()
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
-		return err
-	}, "票据已生成")
-}
-
 func newRequestID() string {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {

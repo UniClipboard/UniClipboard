@@ -207,3 +207,39 @@ or disposal cancels that deadline. Native favorite removal passed with
 the original timeout. `history-search-copy`, `image-previews`,
 `history-link-preview` and `history-smart-previews` passed in the same
 replay. The isolated clipboard does not establish physical paste.
+
+## Stage 4. Settings and devices
+
+Use the same private Desktop runner and existing txtar scenarios.
+Extend `settings-shortcuts` at the service boundary. Start two writers
+from one revision. Reject a concurrent edit before another PUT. Hold the
+first response, cause a real 409 and reject the late result. Inject a
+saved-but-unapplied response after a real successful PUT. Check the
+returned revision and restart notice before the next write. No operation
+can retry a PUT or overwrite a newer observation. Use the scenario's
+three-minute deadline.
+
+Reuse `settings-backup` for a revision-bound restore, `data-binding` for
+tag and peer refresh, and `pairing-inline-approval` for explicit approval
+and reviewed identity. No scenario may grant OS permission or export a
+ticket to a report. Keep failure logs, source identity and cleanup receipts.
+
+### Stage 4 verification
+
+The first race run failed when the panel received a second stack mode
+toggle before the first reply. The settings session now retains the latest
+choice separately from the immutable request. The existing rapid-toggle
+check passed with the race detector. The private service recorded exactly
+two PUTs for two opposite clicks, with the final mode and revision matching
+the panel. A superseded or rejected response cannot submit another edit.
+
+The first grouped run timed out during remote ticket export in
+`peer-device-info` and before pending approval in `data-binding`. Neither
+failure recorded the transport outcome. The clean stage 2 comparison
+passed both cases. The scenarios now distinguish a refused Desktop action,
+a failed pairing request and a missing pending state. The ticket diagnostic
+records only the error code and type. The focused run passed without
+changing the original deadlines. It verified that stale generation,
+revision and fingerprint values cannot authorize the pending peer.
+A fresh run passed both cases again, including the inline approval and
+reconnect scenarios. The initial timeouts remain unexplained.

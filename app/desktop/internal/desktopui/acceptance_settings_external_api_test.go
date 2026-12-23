@@ -173,7 +173,7 @@ func scenarioSettingsExternalAPI(t *testing.T) {
 			t.Fatal("read change failed to update immediately or disturbed the write switch")
 		}
 		clickSwitch(writeLabel)
-		if !d.live.config.Config.ExternalAPI.AllowWrite {
+		if !d.live.config.Current().Config.ExternalAPI.AllowWrite {
 			t.Fatal("concurrent write switch input escaped the busy guard")
 		}
 		release()
@@ -188,7 +188,7 @@ func scenarioSettingsExternalAPI(t *testing.T) {
 	reopened := NewDesktop(ctx, client)
 	defer reopened.Close()
 	wait("reopened settings loaded", func() bool { reopened.d.live.poll(reopened.d); return reopened.d.live.loaded })
-	saved := reopened.d.live.config.Config.ExternalAPI
+	saved := reopened.d.live.config.Current().Config.ExternalAPI
 	if !saved.Enabled || saved.AllowRead || !saved.AllowWrite {
 		t.Fatalf("unexpected saved permissions: %+v", saved)
 	}

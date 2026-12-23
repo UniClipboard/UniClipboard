@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -82,10 +83,10 @@ func (d *viewState) chooseReceiveDirectory() {
 		return
 	}
 	pick := s.pickReceiveDirectory
-	current := l.config.Config.Storage.Inbox
+	current := l.config.Current().Config.Storage.Inbox
 	start := current
-	if start == "" && !slices.Contains(l.config.RestartRequired, "storage.inbox") {
-		start = l.config.ResolvedInbox
+	if start == "" && !slices.Contains(l.config.Current().RestartRequired, "storage.inbox") {
+		start = l.config.Current().ResolvedInbox
 	}
 	title := d.tr("接收文件保存目录")
 	s.pickingReceiveDirectory = true
@@ -99,7 +100,7 @@ func (d *viewState) chooseReceiveDirectory() {
 			case err != nil:
 				d.toastError(d.tr("无法选择接收目录。请选择应用数据目录之外的可用文件夹。"))
 			case selected == "":
-			case l.busy || l.config.Config.Storage.Inbox != current:
+			case l.busy || l.config.Current().Config.Storage.Inbox != current:
 				d.toastWarning(d.tr("无法保存接收目录。请重新选择。"))
 			default:
 				d.setReceiveDirectory(selected)
@@ -112,12 +113,10 @@ func (d *viewState) chooseReceiveDirectory() {
 
 func (d *viewState) setReceiveDirectory(directory string) {
 	l := d.live
-	if l == nil || !l.loaded || l.busy || d.storage.pickingReceiveDirectory || l.config.Config.Storage.Inbox == directory {
+	if l == nil || !l.loaded || l.busy || d.storage.pickingReceiveDirectory || l.config.Current().Config.Storage.Inbox == directory {
 		return
 	}
-	cfg := l.config.Config
-	cfg.Storage.Inbox = directory
-	d.saveLiveConfig(cfg)
+	d.editSettings(settings.Inbox(directory))
 }
 
 func (d *viewState) refreshStorageUsage() {
@@ -218,10 +217,10 @@ func (d *viewState) storageBudgetGroup(k desktopkit.Kit, cfg *config.Config, sav
 			}), Items: items, Disabled: l.showBusy()})
 		}).Key("quota")
 
-		pending := slices.Contains(l.config.RestartRequired, "storage.inbox")
+		pending := slices.Contains(l.config.Current().RestartRequired, "storage.inbox")
 		inbox := cfg.Storage.Inbox
 		if inbox == "" && !pending {
-			inbox = l.config.ResolvedInbox
+			inbox = l.config.Current().ResolvedInbox
 		}
 		if inbox == "" {
 			inbox = d.tr("系统默认目录")

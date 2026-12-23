@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -31,8 +32,7 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 		jobs:    make(chan func(context.Context) func(), 16),
 		items:   map[string]api.HistoryItem{},
 
-		pending: map[string]api.PendingPeer{},
-		config:  config.State{Revision: "rev-1", Config: config.Default()},
+		config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
 	}
 	screen := &Desktop{d: d}
 
@@ -70,7 +70,7 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 	}
 
 	// Persistent restart warning respects manual dismissal until condition changes.
-	d.live.config.RestartRequired = []string{"plugins"}
+	d.live.config.Current().RestartRequired = []string{"plugins"}
 	d.publishView()
 	tt.Frame()
 	if !tt.HasText("插件设置已保存。请退出并重新启动桌面端以生效。") {
@@ -85,10 +85,10 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 	}
 
 	// Clearing and re-triggering shows the toast again.
-	d.live.config.RestartRequired = nil
+	d.live.config.Current().RestartRequired = nil
 	d.publishView()
 	tt.Frame()
-	d.live.config.RestartRequired = []string{"plugins"}
+	d.live.config.Current().RestartRequired = []string{"plugins"}
 	d.publishView()
 	tt.Frame()
 	if !tt.HasText("插件设置已保存。请退出并重新启动桌面端以生效。") {
@@ -123,8 +123,7 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 				jobs:    make(chan func(context.Context) func(), 16),
 				items:   map[string]api.HistoryItem{},
 
-				pending:    map[string]api.PendingPeer{},
-				config:     config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}},
+				config:     settings.New(config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}}),
 				restartApp: func(bool, func(error)) {},
 			}
 			sc := &Desktop{d: sd}
@@ -162,8 +161,7 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 		jobs:    make(chan func(context.Context) func(), 16),
 		items:   map[string]api.HistoryItem{},
 
-		pending:           map[string]api.PendingPeer{},
-		config:            config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}},
+		config:            settings.New(config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}}),
 		restartApp:        func(bool, func(error)) {},
 		marketplaceLoaded: true,
 	}
@@ -225,7 +223,7 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 	// options must remain clear of the toast and choosing "继续处理" must save.
 	d.live.loading = false
 	d.live.busy = false
-	d.live.config.Config.Plugins.Instances = map[string]config.Instance{
+	d.live.config.Current().Config.Plugins.Instances = map[string]config.Instance{
 		"builtin.classify": {OnError: "block_sync"},
 	}
 	tt = ui.NewTesterWith(screen.View, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
@@ -253,7 +251,7 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 		t.Fatalf("boarduiChooseMenu: %v", err)
 	}
 	if !d.live.busy {
-		t.Fatalf("clicking 继续处理 during background loading did not trigger saveLiveConfig (toast=%+v trigger=%+v)", toastRegion.Bounds, trigger.Bounds)
+		t.Fatalf("clicking 继续处理 during background loading did not submit the settings change (toast=%+v trigger=%+v)", toastRegion.Bounds, trigger.Bounds)
 	}
 
 	// 4. History page: bottom-center toast must stay clear of top toolbar / search box.

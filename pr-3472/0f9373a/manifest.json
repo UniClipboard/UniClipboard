@@ -1,0 +1,187 @@
+{
+  "generatedAt": "2026-12-23T14:33:15Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "快捷面板新增可配置的多步快捷键及禁用绑定处理，并在面板提示中展示快捷键；设置页增加相应录制与冲突反馈。",
+  "changedFiles": [
+    "app/desktop/e2e/cases/quick-panel.txtar",
+    "app/desktop/e2e/cases/settings-shortcuts.txtar",
+    "app/desktop/internal/desktopui/acceptance_quick_panel_test.go",
+    "app/desktop/internal/desktopui/acceptance_settings_shortcuts_process_test.go",
+    "app/desktop/internal/desktopui/keyboard_bindings.go",
+    "app/desktop/internal/desktopui/quick_panel_keys.go",
+    "app/desktop/internal/desktopui/quick_panel_model.go",
+    "app/desktop/internal/desktopui/quick_panel_multi.go",
+    "app/desktop/internal/desktopui/quick_panel_shortcuts.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go",
+    "app/desktop/internal/desktopui/quick_panel_window.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "quick-panel",
+      "reason": "快捷键提示、面板导航、多选与复制动作受自定义、替换或禁用绑定影响；宿主支持展示快捷面板及其键盘交互。"
+    },
+    {
+      "surface": "settings / 快捷键",
+      "reason": "新增快捷面板动作的快捷键录制、冲突校验与禁用绑定展示；宿主支持设置页快捷键视图。"
+    }
+  ],
+  "reviewHints": [
+    "检查快捷面板中复制、预览、导航和多选的提示是否与实际绑定一致，特别留意两步快捷键和禁用绑定。",
+    "检查快捷键录制的冲突反馈及窄窗口布局，确认长快捷键提示不会遮挡操作。"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-shortcuts-light",
+      "title": "快捷面板快捷键录制与冲突反馈",
+      "page": "settings",
+      "theme": "light",
+      "width": 900,
+      "height": 650,
+      "pixelScale": 2,
+      "durationSec": 2.688984492,
+      "mp4": "settings-shortcuts-light.mp4",
+      "gif": "settings-shortcuts-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-shortcuts-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前窗口布局，作为进入快捷键设置前的画面。",
+          "width": 1800,
+          "height": 1300
+        },
+        {
+          "file": "settings-shortcuts-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截取快捷键设置页，检查动作列表与录制、冲突反馈区域。",
+          "width": 1800,
+          "height": 1300
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先确认当前设置页与侧栏入口。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前窗口布局，作为进入快捷键设置前的画面。",
+          "target": "settings-shortcuts-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开快捷键设置，查看快捷面板相关动作与录制入口。",
+          "target": "快捷键",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取快捷键设置页，检查动作列表与录制、冲突反馈区域。",
+          "target": "settings-shortcuts-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-dark",
+      "title": "快捷面板自定义快捷键提示与交互",
+      "page": "quick-panel",
+      "theme": "dark",
+      "width": 680,
+      "height": 520,
+      "pixelScale": 2,
+      "durationSec": 5.049433298,
+      "mp4": "quick-panel-dark.mp4",
+      "gif": "quick-panel-dark.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前快捷键提示及列表布局，确认「复制到剪贴板」对应 Ctrl+C。",
+          "width": 1640,
+          "height": 822
+        },
+        {
+          "file": "quick-panel-dark-02-step-7.png",
+          "name": "step-7",
+          "caption": "复核多选及复制后的界面反馈和快捷键提示。",
+          "width": 1640,
+          "height": 796
+        },
+        {
+          "file": "quick-panel-dark-03-step-10.png",
+          "name": "step-10",
+          "caption": "截图记录选择反馈与快捷键提示的呈现。",
+          "width": 1640,
+          "height": 796
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察快捷面板当前列表、底部快捷键提示与操作区。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前快捷键提示及列表布局，确认「复制到剪贴板」对应 Ctrl+C。",
+          "target": "quick-panel-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中一条历史记录，检查选中状态与复制提示是否清晰。",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "用方向键移动列表焦点，检查键盘导航反馈。",
+          "status": "warn"
+        },
+        {
+          "action": "click",
+          "caption": "切换多选模式，检查多选入口及其状态反馈。",
+          "target": "多选",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "触发复制快捷键，检查复制反馈是否与提示一致。",
+          "target": "Control+C",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "复核多选及复制后的界面反馈和快捷键提示。",
+          "target": "quick-panel-dark-02-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "在主面板选择另一条历史记录，检查多选队列是否同步更新。",
+          "target": "历史：sync.channel 配置片段",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察卫星窗中的已选数量、勾选顺序提示及合并操作状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录选择反馈与快捷键提示的呈现。",
+          "target": "quick-panel-dark-03-step-10.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\""
+      ]
+    }
+  ]
+}

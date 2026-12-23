@@ -523,7 +523,9 @@ func (p *quickPanelState) applySearch() {
 	// pending even when an edit leaves its normalized key unchanged.
 	l.key = ""
 	p.telemetry.onSearchStart("remote_query")
-	l.loadHistory(p.live.d, false)
+	// A completion posted during debounce could not release its read slot
+	// while polling was paused. Drain it after invalidating the old edit.
+	l.poll(p.live.d)
 }
 func (p *quickPanelState) activeIndex() int {
 	at := p.selected

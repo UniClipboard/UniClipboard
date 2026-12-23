@@ -68,3 +68,49 @@ and process IDs to distinguish the two possible checks that failed.
 The run gives no valid startup latency. Use `startup-lifecycle` for the
 independent process ownership check. Keep the original startup timing
 markers in place during the extraction.
+
+## Stage 1. Main-window first page
+
+The [history session](../../app/desktop/internal/desktopapp/history/session.go)
+accepts a query and the previous selection. It issues one result read for
+each settled edit. The serial owner discards obsolete completions, starts
+the last queued edit and resolves any activation received during the read.
+The [binding](../../app/desktop/internal/desktopui/live_history.go) applies
+the accepted page. It retains the existing metadata barrier, detail cache,
+scroll actions and startup observation points.
+
+The Quick Panel still delivers its initial page before metadata. During
+debounce it suspends polling. The first implementation left an old
+completion queued there. The owner could not release the read slot.
+The panel now invalidates the old edit and drains queued work when the new
+edit settles. Selection, superseded requests and deadline replacement
+each passed five consecutive race-enabled runs after this correction.
+
+The macOS arm64 run passed all ten selectors. The six reference cases were
+`search-contract`, `event-wakeup`, `incremental-browsing`, `production-boundary`,
+`history-search-copy` and `startup-lifecycle`. The additional cases were
+`token-search`, `search-disclosure`, `quick-panel` and `data-binding`.
+Every report recorded a stable source snapshot and successful cleanup.
+
+| Observation | Reference | Stage 1 |
+|---|---|---|
+| Main window and Quick Panel, 13 settled edits each | 13 reads each | 13 reads each |
+| Additional candidate reads after warmup | 0 | 0 |
+| Open, blocked read and replacement | 3 reads | 3 reads |
+| Observed main-window median and range | 43 ms (20–44 ms) | 43 ms (42–45 ms) |
+| Observed panel median and range | 42 ms (21–44 ms) | 44 ms (20–65 ms) |
+| Standalone application and disconnected list | No standalone workflow | 13 pages matched at both widths |
+| Standalone owner with three rapid submissions | No standalone workflow | Two reads and one published result |
+
+The [process driver](../../app/desktop/e2e/historydriver/main.go) uses the
+same private service as the editors. It checks late activation and rejects a
+completed read after invalidation. A separate software list renders the
+results at widths of 960 and 720 without a service client. The native copy
+case uses a different fixture and the directory clipboard. The editor
+timings above include fixture polling. Use them only to identify gross
+delays during replay.
+
+The next stage owns background refresh, cursor reconciliation, suggestions,
+counts, independent panel browsing and metadata scheduling. The current
+service still owns search semantics and the index. No local API, persisted
+state, command or role protocol changed.

@@ -12,14 +12,14 @@ func TestQuickPanelSearchRetriesAfterSupersededRequestReleasesSlot(t *testing.T)
 	live := panel.live.d.live
 	view := ui.NewTester(panel.panel, qpPanelWidth, qpPanelHeight)
 	t.Cleanup(view.Close)
-	waitFixtureView(t, view, func() bool { return len(live.searchSlots) == 0 })
+	waitFixtureView(t, view, func() bool { return !live.history.Busy() })
 
 	// Model the unsatisfied first query, with its canceled worker still
 	// holding the only search slot when the equivalent edit settles.
 	editFixtureSearch(panel.live.d, "github.com")
 	live.key = panel.live.d.liveQueryKey()
 	live.loading = true
-	live.searchSlots <- struct{}{}
+	held := live.history.BeginBrowse(t.Context())
 	live.nextRefresh = time.Now().Add(historyRecoveryInterval)
 
 	editFixtureSearch(panel.live.d, panel.search().buffer+" ")
@@ -29,7 +29,7 @@ func TestQuickPanelSearchRetriesAfterSupersededRequestReleasesSlot(t *testing.T)
 		t.Fatal("expected the debounced search to wait for the occupied slot")
 	}
 
-	<-live.searchSlots
+	held.Finish()
 	live.wake()
 	waitFixtureView(t, view, func() bool {
 		return len(panel.rows) == 1 && panel.rows[0].id == "link"
@@ -39,8 +39,8 @@ func TestQuickPanelSearchRetriesAfterSupersededRequestReleasesSlot(t *testing.T)
 func TestQuickPanelDeadlineReplacedAfterIdle(t *testing.T) {
 	live := newStaticLiveState()
 	live.loaded = true
-	live.searchSlots = make(chan struct{}, 1)
-	live.searchSlots <- struct{}{}
+	held := live.history.BeginBrowse(t.Context())
+	defer held.Finish()
 	d := &viewState{live: live}
 	panel := &quickPanelState{
 		live:    &quickLive{d: d},
@@ -89,10 +89,10 @@ func TestQuickPanelDeadlineReplacedAfterIdle(t *testing.T) {
 	if panel.search().buffer != "do" || len(panel.rows) != 1 {
 		t.Fatalf("superseded deadline changed the pending query or rows: query %q, rows %d", panel.search().buffer, len(panel.rows))
 	}
-	generation := live.loadGeneration
+	generation := live.history.Generation()
 	tt.Advance(180 * time.Millisecond)
-	if !panel.queryDue.IsZero() || len(panel.rows) != 0 || live.loadGeneration != generation+1 {
-		t.Fatalf("latest debounce did not apply once: due %v, rows %d, search generation %d", panel.queryDue, len(panel.rows), live.loadGeneration)
+	if !panel.queryDue.IsZero() || len(panel.rows) != 0 || live.history.Generation() != generation+1 {
+		t.Fatalf("latest debounce did not apply once: due %v, rows %d, search generation %d", panel.queryDue, len(panel.rows), live.history.Generation())
 	}
 
 	tt.Type("g")

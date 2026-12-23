@@ -376,7 +376,7 @@ func (d *viewState) trySampleCopy() {
 			}
 			d.clearAllHistoryFilters()
 			if out.HistoryID != "" {
-				l.pendingSelectID = string(out.HistoryID)
+				l.history.PendingID = string(out.HistoryID)
 			}
 			l.historyInvalid = true
 			l.nextRefresh = time.Time{}

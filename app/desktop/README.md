@@ -26,7 +26,9 @@ unic-desktop --quick-panel / --role quick-panel --+
 | `internal/board` | Native clipboard access |
 | `boardui` | Public native BoardUI controls and source-bound resources |
 | `internal/desktopkit` | Application-only compositions using the shared BoardUI presentation |
-| `internal/desktopui` | Shared desktop renderer and production service binding |
+| `internal/desktopui` | Shared renderer, editor and remaining service bindings |
+| `internal/desktopapp/history` | UI-free search parsing, page reads and main-window first-page session |
+| `internal/desktopmodel` | Accepted search criteria and read-only page values |
 | `internal/i18n` | Embedded translation catalogue and lookup |
 | `internal/desktopdemo` | Independent preview launcher and synthetic fixtures |
 
@@ -232,6 +234,7 @@ See the [test guide](e2e/README.md) for requirements, evidence boundaries and ad
 The main window and Quick Panel search all persisted history through the service.
 Text, HTML fallback, file basenames, extensions, tags, source and calendar filters use the [Engine search contract](../../docs/contracts/history-search-contract.md).
 Both windows use the history editor in `internal/desktopui/search_model.go`. Each window keeps its own input, filters, selection and read generation. `Hi 你好` finds both terms in one item in either order. `"Hi 你好"` requires a contiguous phrase. `Hi and 你好` also requires the literal substring `and`. Both windows require every selected tag.
+The main window uses `internal/desktopapp/history` to load the first page and select a result after a query change. The same session runs without a window in `make desktop-e2e CASE=search-contract`. The case compares ordered results and selection, then replays the pages through the software list without a client.
 Open Quick Panel from Settings or the history menu. Its Copy/Delete actions use the service. OS paste and global activation preferences remain separate.
 
 Run `make desktop-e2e CASE=search-contract` to check both editors against the same service. The `history-search-copy` and `standalone-quick-panel-native` cases verify visible results in native windows. See the [test guide](e2e/README.md).

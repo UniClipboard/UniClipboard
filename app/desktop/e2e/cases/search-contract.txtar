@@ -3,13 +3,17 @@
 # Purpose: Main and Quick Panel editor queries, literal matching, paging, counts, candidates, repair, cancellation, viewport detail prefetch and persistent favorites.
 # Steps:
 #   Execute the registered production-process suite and validate its receipt.
+#   Replay accepted criteria in a separate UI-free process against the private service. Render its pages in the production software list with no client.
+#   Hold a completed read on the serial owner, replace it twice, then request a specific row before applying the last completion.
 # Expected:
 #   Both editors return the expected ordered IDs for mixed-script searches, quoted and escaped spaces, literal operators and misses.
+#   The standalone application returns the same IDs and selection. Each edit produces one result read. The disconnected list preserves order and selection across resize.
+#   Three rapid edits issue two result reads. Only the last page is published. A late activation selects its requested row. Invalidating a completed read prevents publication.
 #   Each settled edit causes one result read per window. The predicted tag, type and favorite removals match the actual results.
 #   Removing a type preserves an unfinished suggestion and keeps its prefix out of the result query.
 #   Complete filter catalogues are reused across edits. The standalone panel only requests counts for visible suggestions.
 #   Favorites persist across a service restart, combine with search filters and remain hidden from tag catalogues. The suite emits a successful receipt.
 # Forbidden:
-#   Stale or single-term results, a skipped suite, a missing receipt, or labeling fixtures as native OS acceptance.
+#   Stale or single-term results, a UI dependency in the standalone process, service access during replay, a skipped suite, a missing receipt, or labeling fixtures as native OS acceptance.
 
 acceptance desktopui search-contract

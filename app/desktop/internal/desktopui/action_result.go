@@ -172,7 +172,7 @@ func (d *viewState) focusHistoryItem(id string) {
 		return
 	}
 
-	d.live.pendingSelectID = id
+	d.live.history.PendingID = id
 	d.live.nextRefresh = time.Time{}
 	d.live.wake()
 }

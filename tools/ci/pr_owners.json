@@ -21,7 +21,7 @@
   },
   "app/desktop/internal/desktopui": {
     "inputs": ["app/desktop/internal/i18n/locales.json", "app/desktop/designspec/"],
-    "builds": ["app/service/cmd/unicd", "app/service/cmd/unic", "tools/i18ncheck"]
+    "builds": ["app/service/cmd/unicd", "app/service/cmd/unic", "tools/i18ncheck", "app/desktop/e2e/historydriver"]
   },
   "app/desktop/cmd/unic-desktop": {
     "builds": ["app/service/cmd/unic", "app/service/cmd/unicd"]
@@ -29,7 +29,7 @@
   "app/desktop/e2e": {
     "builds": [
       "app/service/cmd/unic", "app/service/cmd/unicd", "app/desktop/cmd/unic-desktop",
-      "app/desktop/cmd/unic-helper", "plugins/examples/loopback/cmd/plugin"
+      "app/desktop/cmd/unic-helper", "plugins/examples/loopback/cmd/plugin", "app/desktop/e2e/historydriver"
     ]
   },
   "engine": {
@@ -76,7 +76,7 @@
     "inputs": ["app/desktop/e2e/cases/", "plugins/examples/loopback/settings.schema.json"],
     "builds": [
       "app/service/cmd/unic", "app/service/cmd/unicd", "app/desktop/cmd/unic-desktop",
-      "app/desktop/cmd/unic-helper", "plugins/examples/loopback/cmd/plugin", "tools/i18ncheck"
+      "app/desktop/cmd/unic-helper", "plugins/examples/loopback/cmd/plugin", "tools/i18ncheck", "app/desktop/e2e/historydriver"
     ]
   },
   "job:headless": {

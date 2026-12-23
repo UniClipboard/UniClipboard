@@ -5,23 +5,17 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	"github.com/uniclipboard/unic/plugin"
 )
 
-// Both history editors use mygo rune offsets for selection and replacement.
-type searchWord struct {
-	start, end              int
-	dimension, partial, raw string
-	committed               bool
-}
 type searchCandidate struct {
 	dimension, value, label string
 	kind                    desktopkit.SearchTokenKind
@@ -66,114 +60,21 @@ type historySearchState struct {
 	options                               []searchCandidate
 }
 
-var searchDimensions = []string{"type", "tag", "source", "time", "extension"}
-var searchPrefixes = map[string]string{"type": "/", "tag": "#", "source": "@", "time": "on:", "extension": "ext:"}
 var searchLabels = map[string]string{"type": "类型", "favorite": "收藏", "tag": "标签", "source": "设备", "time": "时间", "extension": "扩展名"}
 var searchKinds = map[string]desktopkit.SearchTokenKind{"type": desktopkit.SearchKindType, "favorite": desktopkit.SearchKindOther, "tag": desktopkit.SearchKindTag, "source": desktopkit.SearchKindSource, "time": desktopkit.SearchKindTime, "extension": desktopkit.SearchKindOther}
-
-func searchWords(buffer string) []searchWord {
-	r := []rune(buffer)
-	var out []searchWord
-	for i := 0; i < len(r); {
-		if unicode.IsSpace(r[i]) {
-			i++
-			continue
-		}
-		start := i
-		var quote rune
-		for i < len(r) {
-			ch := r[i]
-			if ch == '\\' && i+1 < len(r) {
-				i += 2
-				continue
-			}
-			if quote != 0 {
-				if ch == quote {
-					quote = 0
-				}
-				i++
-				continue
-			}
-			if ch == '"' || ch == '\'' {
-				quote = ch
-				i++
-				continue
-			}
-			if unicode.IsSpace(ch) {
-				break
-			}
-			i++
-		}
-		raw := string(r[start:i])
-		w := searchWord{start: start, end: i, raw: raw, committed: i < len(r) && unicode.IsSpace(r[i])}
-		if r[start] != '"' && r[start] != '\'' && r[start] != '\\' {
-			for _, dim := range searchDimensions {
-				prefix := searchPrefixes[dim]
-				if strings.HasPrefix(strings.ToLower(raw), prefix) {
-					w.dimension = dim
-					w.partial = literalSearchWord(raw[len(prefix):])
-					break
-				}
-			}
-			if w.dimension == "type" && strings.ContainsAny(w.partial, "/\\") {
-				w.dimension = ""
-			}
-		}
-		out = append(out, w)
-	}
-	return out
-}
-
-func (c searchConditions) textTerms() (terms []string, favorite bool) {
-	for _, word := range searchWords(c.query) {
-		if word.dimension == "tag" && word.partial == plugin.TagFavorite {
-			favorite = true
-			continue
-		}
-		terms = append(terms, literalSearchWord(word.raw))
-	}
-	return terms, favorite
-}
 
 // Use parsed free text while the service has no current highlight ranges.
 // An active or unresolved filter word must not highlight a partial label.
 func searchHighlightTerms(query string) []string {
 	var terms []string
-	for _, word := range searchWords(query) {
-		if word.dimension == "" {
-			if term := literalSearchWord(word.raw); term != "" {
+	for _, word := range history.Words(query) {
+		if word.Dimension == "" {
+			if term := history.Literal(word.Raw); term != "" {
 				terms = append(terms, term)
 			}
 		}
 	}
 	return terms
-}
-
-func literalSearchWord(s string) string {
-	if strings.HasPrefix(s, "\"") {
-		if v, err := strconv.Unquote(s); err == nil {
-			return v
-		}
-	}
-	if len(s) >= 2 && s[0] == '\'' && s[len(s)-1] == '\'' {
-		s = s[1 : len(s)-1]
-	}
-	var out strings.Builder
-	escape := false
-	for _, r := range s {
-		if escape {
-			out.WriteRune(r)
-			escape = false
-		} else if r == '\\' {
-			escape = true
-		} else {
-			out.WriteRune(r)
-		}
-	}
-	if escape {
-		out.WriteRune('\\')
-	}
-	return out.String()
 }
 
 var searchTypes = [][2]string{{"text", "文本"}, {"richtext", "富文本"}, {"image", "图片"}, {"file", "文件"}, {"folder", "文件夹"}}
@@ -232,21 +133,21 @@ func (d *viewState) searchCandidates(dim, partial string) []searchCandidate {
 	}
 	return out
 }
-func (s *historySearchState) active() (searchWord, bool) {
-	for _, w := range searchWords(s.buffer) {
-		if w.dimension != "" && w.start <= s.start && w.end >= s.end {
+func (s *historySearchState) active() (history.Word, bool) {
+	for _, w := range history.Words(s.buffer) {
+		if w.Dimension != "" && w.Start <= s.start && w.End >= s.end {
 			return w, true
 		}
 	}
-	return searchWord{}, false
+	return history.Word{}, false
 }
-func (s *historySearchState) withoutWord(w searchWord) string {
+func (s *historySearchState) withoutWord(w history.Word) string {
 	r := []rune(s.buffer)
-	return string(r[:w.start]) + string(r[w.end:])
+	return string(r[:w.Start]) + string(r[w.End:])
 }
-func (s *historySearchState) removeWord(w searchWord) {
+func (s *historySearchState) removeWord(w history.Word) {
 	s.buffer = s.withoutWord(w)
-	s.start = w.start
+	s.start = w.Start
 	s.end = s.start
 	if strings.TrimSpace(s.buffer) == "" {
 		s.buffer = ""
@@ -266,7 +167,7 @@ func (s *historySearchState) refresh(d *viewState) {
 	}
 	w, typed := s.active()
 	if typed {
-		s.options = d.searchCandidates(w.dimension, w.partial)
+		s.options = d.searchCandidates(w.Dimension, w.Partial)
 		if d.isQuickPanel {
 			s.options = slices.DeleteFunc(s.options, func(c searchCandidate) bool {
 				return s.selected(c.dimension, c.value)
@@ -276,7 +177,7 @@ func (s *historySearchState) refresh(d *viewState) {
 		s.options = nil
 	}
 	s.query = s.buffer
-	literalFavorite := w.dimension == "tag" && w.partial == plugin.TagFavorite
+	literalFavorite := w.Dimension == "tag" && w.Partial == plugin.TagFavorite
 	if s.open && len(s.options) > 0 && !literalFavorite {
 		s.query = strings.TrimSpace(s.withoutWord(w))
 	}
@@ -375,13 +276,13 @@ func (s *historySearchState) change(d *viewState, start, end int) {
 	s.initialized = true
 	s.start, s.end = start, end
 	// Completed exact words commit left-to-right, including pasted conditions.
-	var removed []searchWord
-	for _, w := range searchWords(s.buffer) {
-		if w.dimension == "" || !w.committed || w.end >= s.start || w.partial == "" {
+	var removed []history.Word
+	for _, w := range history.Words(s.buffer) {
+		if w.Dimension == "" || !w.Committed || w.End >= s.start || w.Partial == "" {
 			continue
 		}
-		for _, c := range d.searchCandidates(w.dimension, w.partial) {
-			if isExactCandidateCommit(c.dimension, c.value, d.searchCandidateLabel(c), c.label, w.partial) {
+		for _, c := range d.searchCandidates(w.Dimension, w.Partial) {
+			if isExactCandidateCommit(c.dimension, c.value, d.searchCandidateLabel(c), c.label, w.Partial) {
 				if !s.selected(c.dimension, c.value) && (c.dimension != "favorite" || d.nav.Value != "pinned") {
 					d.setSearchCondition(c.dimension, c.value)
 				}
@@ -394,8 +295,8 @@ func (s *historySearchState) change(d *viewState, start, end int) {
 		w := removed[i]
 		a, b := s.start, s.end
 		s.removeWord(w)
-		s.start = a - (w.end - w.start)
-		s.end = b - (w.end - w.start)
+		s.start = a - (w.End - w.Start)
+		s.end = b - (w.End - w.Start)
 	}
 	if strings.TrimSpace(s.buffer) == "" {
 		s.buffer = ""
@@ -442,7 +343,7 @@ func (s *historySearchState) complete(d *viewState) {
 }
 
 func (s *historySearchState) clear(d *viewState) {
-	for _, dim := range searchDimensions {
+	for _, dim := range history.Dimensions() {
 		d.setSearchCondition(dim, "")
 	}
 	s.favorite = false
@@ -594,9 +495,9 @@ func (d *viewState) historySearchPresentation() historySearchPresentation {
 	feedback := ""
 	if completing {
 		if len(s.options) > 0 {
-			feedback = d.tr("按 Enter 或 Tab 选择") + d.tr(searchLabels[active.dimension]) + d.tr("条件，保留已有搜索文字。")
+			feedback = d.tr("按 Enter 或 Tab 选择") + d.tr(searchLabels[active.Dimension]) + d.tr("条件，保留已有搜索文字。")
 		} else {
-			feedback = d.tr("没有匹配的") + d.tr(searchLabels[active.dimension]) + d.tr("条件，按原文字搜索。")
+			feedback = d.tr("没有匹配的") + d.tr(searchLabels[active.Dimension]) + d.tr("条件，按原文字搜索。")
 		}
 	}
 	return historySearchPresentation{suggestions, feedback}

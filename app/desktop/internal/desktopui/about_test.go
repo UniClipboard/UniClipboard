@@ -86,7 +86,6 @@ func newTestAboutLive(t *testing.T) (*Desktop, *viewState) {
 		results:     make(chan func(), 32),
 		changed:     make(chan struct{}, 1),
 		recovery:    make(chan struct{}, 1),
-		searchSlots: make(chan struct{}, 1),
 		loaded:      true,
 		connected:   true,
 		key:         d.liveQueryKey(),

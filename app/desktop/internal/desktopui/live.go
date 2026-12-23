@@ -11,7 +11,6 @@ import (
 	"image"
 	"io"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -26,11 +25,12 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/api/directory"
-	"github.com/uniclipboard/unic/internal/benchstartup"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
@@ -53,7 +53,7 @@ func NewDesktop(ctx context.Context, client *api.Client) *Desktop {
 func NewDesktopWithAudit(ctx context.Context, client *api.Client, enabled bool) *Desktop {
 	d := &viewState{page: "history", theme: "system", layout: "list", nav: desktopkit.NavState{Value: "all"}, settings: desktopkit.NavState{Value: "general"}, deviceList: desktopkit.SourceState{Value: "local"}, gridSize: .4}
 	ctx, cancel := context.WithCancel(ctx)
-	d.live = &liveState{ctx: ctx, cancel: cancel, client: client, jobs: make(chan func(context.Context) func(), 16), results: make(chan func(), 32), changed: make(chan struct{}, 1), opsChanged: make(chan struct{}, 1), opsDirty: true, recovery: make(chan struct{}, 1), searchSlots: make(chan struct{}, 1), items: map[string]api.HistoryItem{}, details: map[string]entry{}, pending: map[string]api.PendingPeer{}, opsByHistory: map[string]engine.Operation{}, pluginInstalls: map[string]*pluginInstallTask{}}
+	d.live = &liveState{ctx: ctx, cancel: cancel, client: client, jobs: make(chan func(context.Context) func(), 16), results: make(chan func(), 32), changed: make(chan struct{}, 1), opsChanged: make(chan struct{}, 1), opsDirty: true, recovery: make(chan struct{}, 1), items: map[string]api.HistoryItem{}, details: map[string]entry{}, pending: map[string]api.PendingPeer{}, opsByHistory: map[string]engine.Operation{}, pluginInstalls: map[string]*pluginInstallTask{}}
 	d.setAuditEnabled(enabled)
 	context.AfterFunc(ctx, d.live.stopWake)
 	go d.live.work()
@@ -74,7 +74,7 @@ func (s *Desktop) SetInitialWorkspace(page, layout, selected string) {
 	if layout == "grid" || layout == "list" {
 		s.d.layout = layout
 	}
-	s.d.live.pendingSelectID = selected
+	s.d.live.history.PendingID = selected
 }
 
 // SetTextClipboard delegates copying standalone text to the host.
@@ -222,95 +222,94 @@ type liveState struct {
 	wakeTimer   *time.Timer
 	wakeDue     time.Time
 
-	openMigration                              func()
-	restartApp                                 func(restartService bool, done func(error))
-	restarting                                 bool
-	stopServiceAndQuit                         func(done func(error))
-	stoppingService                            bool
-	sendCancel                                 context.CancelFunc
-	sendRequest                                engineapi.RequestID
-	sendStage, sendRetryItem                   string
-	sendCancelling                             bool
-	appliedSerial, contentSerial               uint64
-	resultEpoch                                uint64
-	searchCancel, catalogueCancel, countCancel context.CancelFunc
-	sidebarCountCancel                         context.CancelFunc
-	detailEpoch                                uint64
-	detailWindow                               []string
-	detailReads                                map[string]*detailRead
-	trackPreviewHeap                           bool
-	previewHeapDue                             time.Time
-	lastHistoryPaint                           time.Time
-	loadGeneration                             uint64
-	catalogueKey, countKey, sidebarCountKey    string
-	catalogueBase                              map[string][]engineapi.HistorySearchCandidate
-	catalogueComplete                          map[string]bool
-	catalogue                                  map[string][]engineapi.HistorySearchCandidate
+	openMigration                           func()
+	restartApp                              func(restartService bool, done func(error))
+	restarting                              bool
+	stopServiceAndQuit                      func(done func(error))
+	stoppingService                         bool
+	sendCancel                              context.CancelFunc
+	sendRequest                             engineapi.RequestID
+	sendStage, sendRetryItem                string
+	sendCancelling                          bool
+	appliedSerial, contentSerial            uint64
+	resultEpoch                             uint64
+	catalogueCancel, countCancel            context.CancelFunc
+	sidebarCountCancel                      context.CancelFunc
+	detailEpoch                             uint64
+	detailWindow                            []string
+	detailReads                             map[string]*detailRead
+	trackPreviewHeap                        bool
+	previewHeapDue                          time.Time
+	lastHistoryPaint                        time.Time
+	history                                 history.Session
+	catalogueKey, countKey, sidebarCountKey string
+	catalogueBase                           map[string][]engineapi.HistorySearchCandidate
+	catalogueComplete                       map[string]bool
+	catalogue                               map[string][]engineapi.HistorySearchCandidate
 
 	counts        map[string]uint64
 	sidebarCounts map[string]uint64
 
-	ctx                                          context.Context
-	cancel                                       context.CancelFunc
-	actionCancel                                 context.CancelFunc
-	pendingSelectID                              string
-	deletedHistorySelectionID                    string
-	client                                       *api.Client
-	jobs                                         chan func(context.Context) func()
-	results                                      chan func()
-	changed                                      chan struct{}
-	opsChanged                                   chan struct{}
-	auditChanged                                 atomic.Bool
-	auditExporter                                func(context.Context, string, engineapi.AuditListQuery) (string, error)
-	opsLoading, opsDirty                         bool
-	opsNextRefresh                               time.Time
-	activeOps                                    []engine.Operation
-	opsByHistory                                 map[string]engine.Operation
-	retryTargets                                 map[engineapi.RequestID]historyRetry
-	recovery                                     chan struct{}
-	searchSlots                                  chan struct{}
+	ctx                       context.Context
+	cancel                    context.CancelFunc
+	actionCancel              context.CancelFunc
+	deletedHistorySelectionID string
+	client                    *api.Client
+	jobs                      chan func(context.Context) func()
+	results                   chan func()
+	changed                   chan struct{}
+	opsChanged                chan struct{}
+	auditChanged              atomic.Bool
+	auditExporter             func(context.Context, string, engineapi.AuditListQuery) (string, error)
+	opsLoading, opsDirty      bool
+	opsNextRefresh            time.Time
+	activeOps                 []engine.Operation
+	opsByHistory              map[string]engine.Operation
+	retryTargets              map[engineapi.RequestID]historyRetry
+	recovery                  chan struct{}
+
 	connected, loaded, loading, busy, detailBusy bool
 	// loading serializes all history reads; foregroundLoading controls visible loading.
-	foregroundLoading                                                                        bool
-	loadingSince, detailLoadingSince, busySince                                              time.Time
-	busyNotice                                                                               string
-	message, readError, cursor, key, displayedKey, displayedScope, lastResultKind, detailKey string
-	nextRefresh                                                                              time.Time
-	pageRetry                                                                                time.Time
-	historyRevision                                                                          uint64
-	historyInvalid                                                                           bool
-	serviceID                                                                                string
-	windowOffset                                                                             int
-	previousPage                                                                             bool
-	checkpoints                                                                              []historyCheckpoint
-	retained                                                                                 *entry
-	items                                                                                    map[string]api.HistoryItem
-	details                                                                                  map[string]entry
-	config                                                                                   config.State
-	actions                                                                                  []api.Action
-	syncBackends                                                                             []api.SyncBackendInfo
-	pairingBackend                                                                           string
-	externalPlugins                                                                          []api.PluginInfo
-	pluginInstalls                                                                           map[string]*pluginInstallTask
-	pluginInstallOrder                                                                       []string
-	marketplace                                                                              api.PluginMarketplace
-	marketplaceLoaded                                                                        bool
-	marketplaceLoading                                                                       bool
-	marketplaceLoadingSince                                                                  time.Time
-	marketplaceExplicitRefresh                                                               bool
-	marketplaceSilentRefreshing                                                              bool
-	marketplaceSeq                                                                           uint64
-	marketplaceVisitActive                                                                   bool
-	marketplaceError                                                                         string
-	peers                                                                                    map[string]api.PeerStatus
-	pending                                                                                  map[string]api.PendingPeer
-	taskKnownPending                                                                         map[string]int64
-	join                                                                                     *api.PairResult
-	codeAttempted, ticketAttempted                                                           bool
-	code                                                                                     api.Code
-	ticket                                                                                   string
-	loginStatus                                                                              func() (bool, string)
-	retryLogin                                                                               func()
+	foregroundLoading                                                                bool
+	loadingSince, detailLoadingSince, busySince                                      time.Time
+	busyNotice                                                                       string
+	message, readError, key, displayedKey, displayedScope, lastResultKind, detailKey string
+	nextRefresh                                                                      time.Time
+	pageRetry                                                                        time.Time
+	historyRevision                                                                  uint64
+	historyInvalid                                                                   bool
+	serviceID                                                                        string
+	windowOffset                                                                     int
+	previousPage                                                                     bool
+	window                                                                           history.Window
+	retained                                                                         *entry
+	items                                                                            map[string]api.HistoryItem
+	details                                                                          map[string]entry
+	config                                                                           config.State
+	actions                                                                          []api.Action
+	syncBackends                                                                     []api.SyncBackendInfo
+	pairingBackend                                                                   string
+	externalPlugins                                                                  []api.PluginInfo
+	pluginInstalls                                                                   map[string]*pluginInstallTask
+	pluginInstallOrder                                                               []string
+	marketplace                                                                      api.PluginMarketplace
+	marketplaceLoaded                                                                bool
+	marketplaceLoading                                                               bool
+	marketplaceLoadingSince                                                          time.Time
+	marketplaceExplicitRefresh                                                       bool
+	marketplaceSilentRefreshing                                                      bool
+	marketplaceSeq                                                                   uint64
+	marketplaceVisitActive                                                           bool
+	marketplaceError                                                                 string
+	peers                                                                            map[string]api.PeerStatus
+	pending                                                                          map[string]api.PendingPeer
+	taskKnownPending                                                                 map[string]int64
+	join                                                                             *api.PairResult
+	codeAttempted, ticketAttempted                                                   bool
+	code                                                                             api.Code
+	ticket                                                                           string
+	loginStatus                                                                      func() (bool, string)
+	retryLogin                                                                       func()
 }
 
 func (l *liveState) work() {
@@ -384,6 +383,19 @@ func (l *liveState) enqueueWithin(job func(context.Context) func(), budget time.
 	}
 }
 func (l *liveState) poll(d *viewState) {
+	dirty := false
+	select {
+	case <-l.recovery:
+		l.historyInvalid = true
+		l.invalidateSearch()
+		l.opsDirty = true
+		if d.audit != nil {
+			d.audit.dirty = true
+		}
+		dirty = true
+	default:
+	}
+
 	for {
 		select {
 		case f := <-l.results:
@@ -393,7 +405,6 @@ func (l *liveState) poll(d *viewState) {
 		}
 	}
 drained:
-	dirty := false
 	select {
 	case <-l.changed:
 		dirty = true
@@ -406,17 +417,6 @@ drained:
 	}
 	if l.auditChanged.Swap(false) && d.audit != nil {
 		d.audit.dirty = true
-	}
-	select {
-	case <-l.recovery:
-		l.historyInvalid = true
-		l.invalidateSearch()
-		l.opsDirty = true
-		if d.audit != nil {
-			d.audit.dirty = true
-		}
-		dirty = true
-	default:
 	}
 	if dirty {
 		l.nextRefresh = time.Time{}
@@ -466,40 +466,43 @@ func (d *viewState) followsHistoryHead() bool {
 }
 
 func (l *liveState) loadHistory(d *viewState, more bool) {
-	if l.loading {
+	if l.loading || l.ctx.Err() != nil {
 		return
 	}
-	if l.searchSlots == nil {
-		l.searchSlots = make(chan struct{}, 1)
-	}
-	select {
-	case l.searchSlots <- struct{}{}:
-	default:
+	search := history.NewSearch(d.searchSnapshot().criteria(), history.Previous{
+		Loaded: l.loaded, Key: l.displayedKey, Scope: l.displayedScope, Selected: d.selected,
+	})
+	key, queryChanged := search.Key, search.Changed()
+	if more && (!l.window.HasMore() || key != l.key || queryChanged) {
 		return
 	}
-	started := false
-	defer func() {
-		if !started {
-			<-l.searchSlots
-		}
-	}()
-	q := engineapi.HistorySearchRequest{Query: d.historySearchQuery(), Limit: 50}
-	favoritesOnly := slices.Contains(q.Query.Tags, plugin.TagFavorite) && q.Query.TagMatch != "any"
+	if queryChanged && !d.isQuickPanel {
+		l.previousPage = false
+		l.searchFirst(d, search)
+		return
+	}
+	read := l.history.BeginBrowse(l.ctx)
+	if read == nil {
+		return
+	}
+	ctx := read.Context
+	q := search.Query
+	favoritesOnly := slices.Contains(q.Tags, plugin.TagFavorite) && q.TagMatch != "any"
 	previous := l.previousPage
 	l.previousPage = false
-	target := min(historyWindowLimit, max(50, len(d.entries)))
+	target := min(historyWindowLimit, max(history.PageSize, len(d.entries)))
 	offset := l.windowOffset
-	points := slices.Clone(l.checkpoints)
+	window := l.window
+	count := len(d.entries)
 	// These are stable IDs from the last rendered viewport. A binding with
 	// no rendered viewport has no scroll anchor to preserve.
-	anchors := slices.Clone(l.detailWindow[:min(50, len(l.detailWindow))])
+	anchors := slices.Clone(l.detailWindow[:min(history.PageSize, len(l.detailWindow))])
 	if len(anchors) == 0 && offset > 0 {
-		for _, v := range d.entries[:min(50, len(d.entries))] {
+		for _, v := range d.entries[:min(history.PageSize, len(d.entries))] {
 			anchors = append(anchors, v.id)
 		}
 	}
 	selected := d.selected
-	prevSelected := d.selected
 	selectedItem := l.items[selected]
 	prevSelectedItem := selectedItem
 	var selectedEntry *entry
@@ -510,23 +513,13 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 	revision, serviceID := l.historyRevision, l.serviceID
 	invalid := l.historyInvalid
 	selectedRevision := selectedItem.Revision
-	key := searchQueryKey(q.Query)
-	scope := d.liveScopeKey()
 	wasLoaded := l.loaded
-	queryChanged := !l.loaded || key != l.displayedKey
-	foreground := queryChanged
-	expired := false
-	for _, it := range l.items {
-		if it.ExpiresAt > 0 && it.ExpiresAt <= time.Now().UnixMilli() {
-			expired = true
-			break
-		}
-	}
+	expired := l.expiredHistory()
 	if queryChanged {
 		previous = false
-		target = 50
+		target = history.PageSize
 		offset = 0
-		points = nil
+		window = history.Window{}
 		anchors = nil
 		selected = ""
 		selectedEntry = nil
@@ -536,37 +529,16 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 	if followHead {
 		anchors = nil
 	}
-	if more {
-		if l.cursor == "" || key != l.key || queryChanged {
-			return
-		}
-		q.Cursor = l.cursor
-		points = rememberHistoryCheckpoint(points, historyCheckpoint{offset + len(d.entries), q.Cursor})
-	}
-	if foreground {
+	if queryChanged {
 		l.startForegroundLoading()
 	} else {
 		l.stopForegroundLoading()
 	}
 	l.loading = true
-	l.loadGeneration++
-	generation := l.loadGeneration
-	ctx, cancel := context.WithTimeout(l.ctx, 10*time.Second)
-	if l.searchCancel != nil {
-		l.searchCancel()
-	}
-	l.searchCancel = cancel
 	l.key = key
 	l.nextRefresh = time.Now().Add(historyRecoveryInterval)
 	firstPanelPage := d.isQuickPanel && !wasLoaded && !more && !previous
-	started = true
 	go func() {
-		defer func() {
-			// The woken view may need the slot for a replacement search.
-			<-l.searchSlots
-			l.wake()
-		}()
-		defer cancel()
 		publish := func(apply func()) bool {
 			select {
 			case l.results <- apply:
@@ -576,10 +548,6 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 			}
 		}
 		apply := func() func() {
-			var historyStarted, queryStarted, queryReady, metadataReady time.Time
-			if !wasLoaded && !more && !previous && !firstPanelPage {
-				historyStarted = benchstartup.Now()
-			}
 			var status api.Status
 			var err error
 			if !firstPanelPage {
@@ -587,12 +555,8 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 			}
 			var page api.HistorySearchPage
 			var entries []entry
-			var saved config.State
-			var actions []api.Action
-			var externalPlugins []api.PluginInfo
-			var syncBackends []api.SyncBackendInfo
-			var tags []string
-			var candidates []api.Candidate
+			var firstRows []desktopmodel.HistoryRow
+			var metadata historyMetadata
 			historyChanged := more || previous
 			// Query state was captured on the view thread.
 			historyChanged = historyChanged || invalid
@@ -602,15 +566,12 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 				historyChanged = historyChanged || probe.Revision != revision || status.ID != serviceID || expired
 			}
 			// A new query always has a foreground load, regardless of revision.
-			historyChanged = historyChanged || foreground
+			historyChanged = historyChanged || queryChanged
 			if err == nil && historyChanged {
-				if !historyStarted.IsZero() {
-					queryStarted = benchstartup.Now()
-				}
-				page, offset, points, err = readHistoryWindow(ctx, l.client, q, more, previous, offset, target, anchors, points, revision)
-				if !historyStarted.IsZero() {
-					queryReady = benchstartup.Now()
-				}
+				page, offset, window, err = window.Read(ctx, l.client, q, history.Traversal{
+					More: more, Previous: previous, Offset: offset, Target: target,
+					Count: count, Anchors: anchors, Revision: revision,
+				})
 				if err == nil && selectedEntry != nil && !more {
 					current, e := l.client.GetHistory(ctx, selected)
 					if e != nil && api.ReasonOf(e) != "not_found" {
@@ -633,35 +594,25 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 				}
 			}
 			if err == nil {
-				for _, hit := range page.Hits {
-					v := projectHistory(hit.Item)
-					if hit.Preview.Text != "" {
-						v.title = shortText(hit.Preview.Text, 90)
+				entries = make([]entry, len(page.Hits))
+				if queryChanged {
+					firstRows = make([]desktopmodel.HistoryRow, len(page.Hits))
+				}
+				for i, hit := range page.Hits {
+					row := history.Row(hit.Item, hit.Preview)
+					if queryChanged {
+						firstRows[i] = row
 					}
-					v.highlights = hit.Preview.Highlights
-					v.preview = hit.Preview.Text
-					entries = append(entries, v)
+					entries[i] = projectHistoryRow(row)
+					attachHistoryMetadata(&entries[i], hit.Item)
 				}
 			}
 			applyPage := func(err error, statusID string) bool {
-				if generation != l.loadGeneration {
+				if !read.Current() || l.ctx.Err() != nil {
 					return false
 				}
-				l.loading = false
-				l.stopForegroundLoading()
-				if key != d.liveQueryKey() {
-					l.nextRefresh = time.Time{}
-					return false
-				}
-				if err != nil {
-					l.connected = statusID != ""
-					l.readError = "无法完成搜索。请稍后重试。"
-					if api.ReasonOf(err) == "invalid_argument" {
-						l.readError = "搜索条件无效或超过限制。"
-					}
-					l.pageRetry = time.Now().Add(2 * time.Second)
-					l.nextRefresh = l.pageRetry
-					if more || previous {
+				if !l.acceptHistory(d, key, history.Problem(err), statusID != "") {
+					if err != nil && (more || previous) {
 						l.historyInvalid = true
 					}
 					return false
@@ -680,66 +631,14 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 					}
 					// Recheck after the asynchronous read so a user navigation wins.
 					if followHead && d.selected == selected && selectedEntry != nil && d.followsHistoryHead() &&
-						l.pendingSelectID == "" && len(entries) > 0 && entries[0].id != selected {
+						l.history.PendingID == "" && len(entries) > 0 && entries[0].id != selected {
 						d.selectEntry(entries[0].id)
 						d.list.ScrollToTop()
 						anchor = ""
 						selectedEntry = nil
 					}
-					l.appliedSerial++
-					l.connected = true
-					l.loaded = true
-					l.readError = ""
-					if page.IndexIncomplete {
-						l.readError = "部分内容的搜索索引不可用。元数据仍可浏览。"
-					}
-					if queryChanged {
-						l.detailEpoch++
-						l.detailWindow = nil
-						for _, read := range l.detailReads {
-							read.obsolete = true
-							read.cancel()
-						}
-						l.detailKey, l.detailBusy = "", false
-						l.retained = nil
-						d.quickLook = false
-					}
-					if !more {
-						fresh := make(map[string]api.HistoryItem, len(page.Hits))
-						for _, hit := range page.Hits {
-							fresh[hit.Item.ID] = hit.Item
-						}
-						for id, old := range l.items {
-							if it, ok := fresh[id]; (!ok && id != selected) || (ok && (historyContentChanged(old, it) || (old.Revision != it.Revision && l.details[id].contentError != ""))) {
-								l.dropDetail(d, id)
-							}
-						}
-					}
-					if !more {
-						d.entries = nil
-						l.items = map[string]api.HistoryItem{}
-					}
-					l.countKey = ""
-					l.counts = nil
-					for i, hit := range page.Hits {
-						it := hit.Item
-						l.items[it.ID] = it
-						if cached, ok := l.details[it.ID]; ok {
-							copyDetail(&entries[i], cached)
-						}
-						at := slices.IndexFunc(d.entries, func(e entry) bool { return e.id == it.ID })
-						if at < 0 {
-							d.entries = append(d.entries, entries[i])
-						} else {
-							d.entries[at] = entries[i]
-						}
-					}
-					// Keep detail memory bounded by the visible page set.
-					for id := range l.details {
-						if _, ok := l.items[id]; !ok && id != selected {
-							delete(l.details, id)
-						}
-					}
+					l.beginPage(d, page.IndexIncomplete, queryChanged)
+					l.bindRows(d, page.Hits, entries, selected, more)
 					if selectedEntry != nil {
 						if historyContentChanged(prevSelectedItem, selectedItem) || (selectedItem.Revision != selectedRevision && l.details[selected].contentError != "") {
 							l.dropDetail(d, selected)
@@ -760,7 +659,7 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 						d.list.AnchorNextLayout(anchor)
 					}
 					l.windowOffset = offset
-					l.checkpoints = points
+					l.window = window
 					l.historyRevision = page.HistoryRevision
 					l.historyInvalid = false
 					l.pageRetry = time.Time{}
@@ -774,47 +673,24 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 							l.dropDetail(d, id)
 						}
 					}
-					l.cursor = page.NextCursor
+					if queryChanged {
+						id, pending := search.Selection(firstRows, l.history.PendingID)
+						l.history.PendingID = ""
+						l.selectFirst(d, search, id, pending)
+						return true
+					}
 					selectedPending := false
-					if l.pendingSelectID != "" {
-						if slices.ContainsFunc(d.entries, func(e entry) bool { return e.id == l.pendingSelectID }) {
-							d.selectEntry(l.pendingSelectID)
+					if l.history.PendingID != "" {
+						if slices.ContainsFunc(d.entries, func(e entry) bool { return e.id == l.history.PendingID }) {
+							d.selectEntry(l.history.PendingID)
 							d.detailOpen, d.inspector = true, true
-							d.list.ScrollTo(l.pendingSelectID)
+							d.list.ScrollTo(l.history.PendingID)
 							selectedPending = true
 						}
-						l.pendingSelectID = ""
-					}
-					if queryChanged {
-						sameScope := wasLoaded && l.displayedScope == scope
-						if !wasLoaded {
-							l.lastResultKind = "cold"
-						} else if !sameScope {
-							l.lastResultKind = "scope"
-						} else {
-							l.lastResultKind = "refine"
-						}
-						l.displayedKey = key
-						l.displayedScope = scope
-						l.resultEpoch++
-						if !selectedPending {
-							d.list.ScrollToTop()
-							if len(d.entries) > 0 {
-								if sameScope && prevSelected != "" && slices.ContainsFunc(d.entries, func(e entry) bool { return e.id == prevSelected }) {
-									d.selectEntry(prevSelected)
-								} else {
-									d.selectEntry(d.entries[0].id)
-								}
-							} else {
-								d.selectEntry("")
-								l.detailKey = ""
-								l.detailLoadingSince = time.Time{}
-								d.quickLook, d.detailOpen, d.inspector = false, false, false
-							}
-						}
+						l.history.PendingID = ""
 					}
 					if !more {
-						if !queryChanged && !selectedPending {
+						if !selectedPending {
 							d.selectAfterHistoryDeletion(previousEntries)
 						}
 						l.deletedHistorySelectionID = ""
@@ -833,23 +709,11 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 				status, err = l.client.Status(ctx)
 			}
 			if err == nil {
-				saved, err = l.client.Config(ctx)
-				actions, _ = l.client.Actions(ctx)
-				externalPlugins, _ = l.client.Plugins(ctx)
-				syncBackends, _ = l.client.SyncBackends(ctx)
-			}
-			if err == nil {
-				tags, err = l.client.HistoryTags(ctx)
-			}
-			if err == nil {
-				candidates, err = l.client.Candidates(ctx)
-			}
-			if !historyStarted.IsZero() {
-				metadataReady = benchstartup.Now()
+				err = metadata.load(ctx, l.client)
 			}
 			return func() {
 				if firstPanelPage {
-					if err != nil || generation != l.loadGeneration || key != d.liveQueryKey() || key != l.displayedKey {
+					if err != nil || !read.Current() || key != d.liveQueryKey() || key != l.displayedKey {
 						return
 					}
 					l.appliedSerial++
@@ -857,135 +721,15 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 				} else if !applyPage(err, status.ID) {
 					return
 				}
-				if !historyStarted.IsZero() && len(entries) > 0 {
-					applied := benchstartup.Now()
-					benchstartup.Record(benchstartup.HistoryStart, historyStarted)
-					benchstartup.Record(benchstartup.QueryStart, queryStarted)
-					benchstartup.Record(benchstartup.QueryReady, queryReady)
-					benchstartup.Record(benchstartup.MetadataReady, metadataReady)
-					benchstartup.Record(benchstartup.HistoryApplied, applied)
-				}
-				l.connected = true
-				previousLanguage := d.currentLanguage()
-				l.config = saved
-				if saved.ApplyError == "" || !saved.Config.Audit.Enabled {
-					d.setAuditEnabled(saved.Config.Audit.Enabled)
-				}
-				l.actions = actions
-				l.externalPlugins = externalPlugins
-				l.syncBackends = syncBackends
-				d.projectLiveSyncChannels()
-				d.projectLiveConfig()
-				d.projectTags(tags)
-				previousName := ""
-				if len(d.devices) > 0 {
-					previousName = d.devices[0].name
-				}
-				localInfo := localDeviceInfo()
-				devices := []device{{id: "local", name: status.Name, deviceID: status.ID, icon: deviceKindIcon(&localInfo), deviceInfo: &localInfo, online: true}}
-				if d.deviceName == "" || d.deviceName == previousName {
-					d.deviceName = status.Name
-				}
-				implByID := map[string]string{}
-				for _, b := range syncBackends {
-					implByID[b.ID] = b.ImplementationID
-				}
-				for _, pl := range externalPlugins {
-					if _, ok := implByID[pl.ID]; !ok {
-						implByID[pl.ID] = pl.ImplementationID
-					}
-				}
-				l.peers = make(map[string]api.PeerStatus, len(status.Peers))
-				d.channels = nil
-				for _, p := range status.Peers {
-					l.peers[p.ID] = p
-					if p.Kind == "external" {
-						d.channels = append(d.channels, externalChannel{
-							id:               p.ID,
-							name:             p.Name,
-							backendID:        p.BackendID,
-							enabled:          p.Enabled,
-							autoApply:        p.AutoApply,
-							remoteRevocation: p.RemoteRevocation,
-							revision:         p.Revision,
-							lastSeen:         formatSeen(p.LastSeen),
-							lastError:        p.LastError,
-						})
-						continue
-					}
-					devices = append(devices, projectLivePeer(p, implByID))
-				}
-				// Preserve row identity during reconciliation of an unchanged
-				// catalogue. The action dock tracks that identity.
-				if !reflect.DeepEqual(d.devices, devices) {
-					d.devices = devices
-					l.invalidateCatalogue()
-				}
-				if previousLanguage != d.currentLanguage() {
-					d.refreshHistoryCompletions()
-				}
-				// Keep the fingerprint tab and checked groups through a background
-				// refresh only while the reviewed request is unchanged.
-				reviews := make(map[string]*fingerprintPanelState, len(d.pending))
-				for _, previous := range d.pending {
-					reviews[previous.id] = previous.review
-				}
-				oldPending := l.pending
-				d.pending = nil
-				l.pending = map[string]api.PendingPeer{}
-				for _, p := range status.Pending {
-					l.pending[p.ID] = p
-					review := reviews[p.ID]
-					if review == nil || !reflect.DeepEqual(oldPending[p.ID], p) {
-						review = newFingerprintPanelState()
-					}
-					paths := make([]pendingPath, 0, len(p.Paths))
-					for _, path := range p.Paths {
-						if path.State == "pending" {
-							paths = append(paths, pendingPath{id: path.ID, instanceID: path.InstanceID, state: path.State, revision: path.Revision})
-						}
-					}
-					d.pending = append(d.pending, pendingDevice{
-						review:      review,
-						id:          p.ID,
-						name:        p.Name,
-						via:         p.Via,
-						byCode:      p.ByCode,
-						fingerprint: p.Fingerprint,
-						revision:    p.Revision,
-						icon:        desktopkit.IconDesktop,
-						paths:       paths,
-					})
-				}
-				d.candidates = nil
-				for _, c := range candidates {
-					if !c.Ignored {
-						d.candidates = append(d.candidates, deviceCandidate{id: c.ID, name: c.Name, introducer: strings.Join(c.IntroducedBy, "、"), backendID: c.BackendID, icon: desktopkit.IconDesktop})
-					}
-				}
-				if l.join != nil {
-					inPeers := slices.ContainsFunc(status.Peers, func(p api.PeerStatus) bool { return p.ID == l.join.ID })
-					inPending := slices.ContainsFunc(status.Pending, func(p api.PendingPeer) bool { return p.ID == l.join.ID })
-					if inPeers && !inPending && (d.deviceTaskForID == "" || d.deviceHasAuthorizedBackend(l.join.ID, l.pairingBackend)) {
-						d.deviceTask = ""
-						d.deviceTaskForID = ""
-						d.deviceList.Value = l.join.ID
-						l.join = nil
-					}
-				}
-				if d.selected == "" && len(d.entries) > 0 {
-					d.selectEntry(d.entries[0].id)
-				}
-				if d.current() == nil {
-					d.selectEntry("")
-					l.detailKey = ""
-					d.quickLook, d.detailOpen, d.inspector = false, false, false
-				}
+				metadata.apply(l, d, status)
 			}
 		}()
-		if apply != nil {
-			publish(apply)
-		}
+		l.postHistory(func() {
+			defer read.Finish()
+			if apply != nil {
+				apply()
+			}
+		})
 	}()
 }
 func projectLivePeer(p api.PeerStatus, implByID map[string]string) device {
@@ -1063,6 +807,12 @@ func deviceKindIcon(info *engineapi.DeviceInfo) desktopkit.IconName {
 }
 
 func projectHistory(it api.HistoryItem) entry {
+	v := projectHistoryRow(history.Row(it, engineapi.HistorySearchPreview{}))
+	attachHistoryMetadata(&v, it)
+	return v
+}
+
+func projectHistoryRow(it desktopmodel.HistoryRow) entry {
 	kind := desktopkit.KindText
 	title := "文本"
 	switch it.Kind {
@@ -1079,17 +829,15 @@ func projectHistory(it api.HistoryItem) entry {
 		kind = desktopkit.KindFile
 		title = "文件"
 	}
-	source := it.DeviceID
-	if source == "" {
-		source = "local"
+	v := entry{generatedTitle: true, id: it.ID, title: title, source: it.Source, date: formatDate(it.CreatedAt), size: humanBytes(it.TotalBytes), kind: kind, tags: withFavoriteTag(it.Tags, false), pinned: slices.Contains(it.Tags, plugin.TagFavorite), createdAt: it.CreatedAt, lastUsedAt: it.LastUsedAt, sourceBackendID: it.SourceBackendID, preview: it.Preview.Text, highlights: it.Preview.Highlights}
+	if v.preview != "" {
+		v.title = shortText(v.preview, 90)
 	}
-	if it.Origin == "external" || it.Origin == "migration" {
-		source = it.Origin
-	}
-	v := entry{generatedTitle: true, id: it.ID, title: title, source: source, date: formatDate(it.CreatedAt), size: humanBytes(it.TotalBytes), kind: kind, tags: withFavoriteTag(it.Tags, false), pinned: slices.Contains(it.Tags, plugin.TagFavorite), createdAt: it.CreatedAt, lastUsedAt: it.LastUsedAt, syncState: it.SyncState}
-	if it.Origin == string(engineapi.OriginKindExternal) {
-		v.sourceBackendID = it.PluginID
-	}
+	return v
+}
+
+func attachHistoryMetadata(v *entry, it api.HistoryItem) {
+	v.syncState = it.SyncState
 	v.syncBackends = it.Backends
 	v.syncTargets = it.SyncTargets
 	if app := it.SourceApplication; app != nil {
@@ -1101,7 +849,6 @@ func projectHistory(it api.HistoryItem) entry {
 			v.sourceAppIcon, _ = ui.DecodeImage(app.IconPNG)
 		}
 	}
-	return v
 }
 func formatDate(ms int64) string {
 	t := time.UnixMilli(ms)

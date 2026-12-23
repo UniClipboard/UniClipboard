@@ -45,7 +45,7 @@ func scenarioProductionBoundary(t *testing.T) {
 	binaries := buildDesktopPair(t, root, private, suffix, "", race)
 	// Inspect the installed programs and reuse their actual tags, including
 	// the builder's client-only options. An untagged launcher includes the tray.
-	dependencies := func(name string) string {
+	tags := func(name string) string {
 		t.Helper()
 		info, err := buildinfo.ReadFile(filepath.Join(private, name+suffix))
 		must(t, err)
@@ -54,17 +54,18 @@ func scenarioProductionBoundary(t *testing.T) {
 		}
 		for _, setting := range info.Settings {
 			if setting.Key == "-tags" {
-				return run("list", "-deps", "-tags", setting.Value, info.Path)
+				return setting.Value
 			}
 		}
 		t.Fatalf("missing build tags for %s", name)
 		return ""
 	}
-	deps := dependencies("unic-desktop")
+	launcherTags := tags("unic-desktop")
+	deps := run("list", "-deps", "-tags", launcherTags, prefix+"cmd/unic-desktop")
 	if strings.Contains(deps, prefix+"internal/helper\n") {
 		t.Fatal("installed launcher imports the resident runtime")
 	}
-	resident := dependencies("unic-helper")
+	resident := run("list", "-deps", "-tags", tags("unic-helper"), prefix+"cmd/unic-helper")
 	if !strings.Contains(resident, prefix+"internal/helper\n") {
 		t.Fatal("missing resident runtime")
 	}
@@ -74,6 +75,22 @@ func scenarioProductionBoundary(t *testing.T) {
 		}
 	}
 	checks = append(checks, "separate installed commands keep the resident runtime and window packages apart")
+	for _, pkg := range []string{"internal/desktopmodel", "internal/desktopapp/history", "e2e/historydriver"} {
+		graph := run("list", "-deps", "-tags", launcherTags, prefix+pkg)
+		for dep := range strings.FieldsSeq(graph) {
+			if strings.HasPrefix(dep, "github.com/egoist/mygo") {
+				t.Fatalf("%s links %s", pkg, dep)
+			}
+			if strings.HasPrefix(dep, prefix) && dep != prefix+pkg && dep != prefix+"internal/desktopmodel" &&
+				(pkg != "e2e/historydriver" || dep != prefix+"internal/desktopapp/history") {
+				t.Fatalf("unexpected desktop dependency from %s to %s", pkg, dep)
+			}
+			if pkg == "internal/desktopmodel" && (strings.HasSuffix(dep, "/internal/localapi") || strings.HasSuffix(dep, "/internal/localconfig")) {
+				t.Fatalf("history model imports %s", dep)
+			}
+		}
+	}
+	checks = append(checks, "the history session and standalone driver exclude UI dependencies and the shared model excludes service clients")
 	for _, required := range []string{"internal/desktopui", "internal/i18n"} {
 		if !strings.Contains(deps, prefix+required+"\n") {
 			t.Fatalf("missing production dependency: %s", required)

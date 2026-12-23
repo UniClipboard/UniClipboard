@@ -14,6 +14,8 @@ paths:
   - app/desktop/internal/display
   - app/desktop/e2e
   - app/desktop/internal/desktopui
+  - app/desktop/internal/desktopapp/history
+  - app/desktop/internal/desktopmodel
   - app/desktop/internal/desktopdemo
   - app/desktop/cmd/unic-desktop-demo
   - internal/localapi
@@ -955,6 +957,10 @@ Cleanup does not enumerate unknown default-cache directories merely because thei
 
 ## Code map and validation
 
+- [History session](../../app/desktop/internal/desktopapp/history/session.go) handles first-page admission, cancellation and selection.
+- [Search values](../../app/desktop/internal/desktopmodel/history.go) carry criteria, preview facts and selected IDs without a renderer or service client.
+- [History binding](../../app/desktop/internal/desktopui/live_history.go) connects the main window to the session and the existing detail cache.
+
 - `internal/localconfig/manager.go`: serialized saves, raw-file revision, watcher, and restart status.
 - `app/service/cmd/unic/cli.go`: configuration commands and cache inventory.
 - `app/desktop/internal/lifecycle/service.go`: tray acquisition policy (borrow a standalone service, start an owned service when absent, refuse another desktop owner or CLI-temporary service); process primitives are in `internal/servicelaunch`.
@@ -1012,7 +1018,21 @@ The startup acceptance manifest binds the current source and executable hashes.
 
 The main window and Quick Panel search persisted history through the service. Each window owns a `historySearchState` in `desktopui/search_model.go`. It tracks the editable text, rune selection, active filter word, ranked suggestions and accepted filter IDs. The windows share the editor implementation and keep independent input and request state. While matching suggestions are open, the active word stays out of the text terms. An unquoted `#favorite` activates the Favorites filter immediately.
 
-`searchSnapshot` combines the accepted conditions, free text, sidebar scope, selection policy and sort order. `buildQuery` in `desktopui/live_search.go` constructs the service query for results, pagination and counts. The filter menu and empty-result actions use the same edits for previews and accepted changes. Complete candidate pages survive search edits. History and device changes invalidate them.
+The editor projects accepted filters, free text, sidebar scope and sort order into `desktopmodel.HistoryCriteria`. Both windows use the tokenizer and query builder in `desktopapp/history/query.go` for results, pagination and empty-result suggestions. Main-window filter previews use the same builder. The sidebar constructs separate scope queries. The filter menu and empty-result actions use the same edits for previews and accepted changes. Complete candidate pages survive search edits. History and device changes invalidate them.
+
+When the main window opens or the query key differs from the displayed key,
+it submits a first-page read to `history.Session`. The session admits one active read. When an edit
+cancels it, the latest accepted edit starts as the old completion releases
+the slot on the owner thread. The application first looks for the activation ID on the returned page.
+A refinement retains the selected ID if it occurs on that page in the same scope.
+Otherwise the first match becomes selected. An empty page clears selection.
+
+The main window still waits for auxiliary metadata. The Desktop binding
+retains raw records for detail and action handlers. It also schedules
+background refresh, counts, suggestions, paging and the Quick Panel's early
+page. The session and the independent `search-contract` process use the same
+first-page code. The scenario replays the returned data through the software
+list with no service client. See the [execution record](../exec/desktop-history-search.md).
 
 In the main window, the toolbar owns focus, grouped badges, the filter menu and the narrow layout. The sidebar updates scope counts and their accessible labels in place. A count update between pointer press and release preserves the click.
 Escape clears the active query and filter tokens. When the field is empty, Escape closes an open filter menu or leaves the field. Focus returns to the narrow toolbar's search button or to the history region in the wide layout.

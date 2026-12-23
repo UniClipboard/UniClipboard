@@ -470,10 +470,10 @@ func (p *quickPanelState) suggestionAnchorBounds(panelWidth, flyoutWidth int) my
 		baseX = p.searchInputBounds.X
 	}
 	var prefixOffset float32
-	if w, ok := p.search().active(); ok && w.start > 0 {
+	if w, ok := p.search().active(); ok && w.Start > 0 {
 		runes := []rune(p.search().buffer)
-		if w.start <= len(runes) {
-			prefixOffset = p.measureSingleLineWidth(string(runes[:w.start]), 15*zoomScale(p.textZoom))
+		if w.Start <= len(runes) {
+			prefixOffset = p.measureSingleLineWidth(string(runes[:w.Start]), 15*zoomScale(p.textZoom))
 		}
 	}
 	// Nudge slightly left so the compact flyout aligns cleanly over the active prefix character.

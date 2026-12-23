@@ -295,7 +295,6 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 		// Prevent unrelated background history/catalogue fetches in this focused unit test.
 		nextRefresh:      time.Now().Add(time.Hour),
 		pageRetry:        time.Now().Add(time.Hour),
-		searchSlots:      make(chan struct{}, 4),
 		key:              d.liveQueryKey(),
 		codeAttempted:    true,
 		ticketAttempted:  true,

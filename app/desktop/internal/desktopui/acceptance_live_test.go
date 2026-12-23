@@ -537,7 +537,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	for n := 0; n < 53; n++ {
 		submit(fmt.Sprintf("page-%d", n), clip.Snapshot{Parts: []clip.Part{{Format: "text/plain", Data: []byte(fmt.Sprintf("row %d", n))}}})
 	}
-	spin("first page", func() bool { return len(d.entries) == 50 && d.live.cursor != "" && !d.live.loading })
+	spin("first page", func() bool { return len(d.entries) == 50 && d.live.window.HasMore() && !d.live.loading })
 	d.live.loadHistory(d, true)
 	if d.live.foregroundLoading {
 		t.Fatal("pagination exposed foreground loading above existing rows")

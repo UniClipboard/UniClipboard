@@ -1876,7 +1876,7 @@ func (d *viewState) historyCountLabel() string {
 	if count, ok := d.live.countFor(allHistoryQuery()); ok {
 		return strconv.FormatUint(count, 10)
 	}
-	if d.live.cursor != "" {
+	if d.live.window.HasMore() {
 		return fmt.Sprintf("%d+", len(d.entries))
 	}
 	if !d.live.loaded {

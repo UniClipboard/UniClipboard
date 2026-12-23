@@ -27,7 +27,7 @@ import (
 )
 
 // Process scenarios and failure modes precede implementation in the search contract.
-// No renderer, native window or system clipboard is started.
+// The disconnected replay uses a software renderer. No native window or system clipboard is started.
 func scenarioHistorySearchProcess(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
@@ -451,6 +451,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		MainRequests, PanelRequests int64
 	}
 	var observed []observation
+	var replay []historyObservation
 	var unsolicitedCounts int64
 	wait("both base catalogues", func() bool {
 		l.poll(d)
@@ -507,6 +508,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		for _, row := range quick.rows {
 			panelIDs = append(panelIDs, row.id)
 		}
+		replay = append(replay, historyObservation{d.searchSnapshot().criteria(), mainIDs, d.selected})
 		obs.MainHits, obs.PanelHits = len(mainIDs), len(panelIDs)
 		observed = append(observed, obs)
 		receipt["editor_search"] = observed
@@ -561,6 +563,8 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		}
 		receipt[dim+"_relaxation_hits"] = len(allTerms)
 	}
+	replayHistorySearch(ctx, t, root, private, home, replay, receipt)
+	checks = append(checks, "standalone session and disconnected software list match the accepted main-window searches and selections")
 	extra := catalogueReads.Load() - warmed
 	receipt["panel_counts_before_relaxation"] = unsolicitedCounts
 	receipt["candidate_reads_after_warmup"] = extra

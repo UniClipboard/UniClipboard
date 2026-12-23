@@ -30,6 +30,16 @@ jq -e '[.scenarios[].limit_bytes] == [32000000,15000000,100000000] and
   all(.scenarios[]; .repetitions==1 and .warmup_rounds==0 and .default==false)' "$out/gates.json" >/dev/null
 check shortened 2 run service.memory-gate --quick
 check helper-shortened 2 run desktop.helper-memory --quick
+check clipboard 0 plan service.clipboard-latency
+jq -e '.scenarios[0] | .platforms == ["darwin"] and .build_tags == ["unic_e2e"] and
+  .default == false and .repetitions == 1 and .warmup_rounds == 0 and
+  .median_limits_ms == {
+    text_copy_to_request_ms:30, image_copy_to_request_ms:50, file_copy_to_request_ms:80,
+    text_commit_to_write_ms:10, image_commit_to_write_ms:10, file_commit_to_write_ms:10,
+    first_commit_to_write_ms:10
+  } and
+  .limit_bytes == null' "$out/clipboard.json" >/dev/null
+check clipboard-shortened 2 run service.clipboard-latency --quick
 check conflicting 2 plan engine --quick --soak
 check affected 0 affected --base HEAD --add engine.retention
 jq -e '[.scenarios[].id] | index("engine.retention") != null and index("sync.devices") == null' "$out/affected.json" >/dev/null
@@ -46,7 +56,7 @@ jq -e '[.scenarios[].id] | index("engine.retention") != null and index("sync.dev
     check automatic 0 affected --base HEAD
     jq -e '
       .unmatched == ["unknown.go"] and
-      ([.scenarios[].id] == ["desktop.settings","engine.commit","engine.retention","service.memory-gate"]) and
+      ([.scenarios[].id] == ["desktop.settings","engine.commit","engine.retention","service.clipboard-latency","service.memory-gate"]) and
       all(.scenarios[]; ([.purpose,.metrics,.dataset,.track] | all(type=="string" and length>0))) and
       any(.scenarios[]; .id=="engine.retention" and .reasons==["engine/internal/history/retention.go"])
     ' "$out/automatic.json" >/dev/null
@@ -54,6 +64,10 @@ jq -e '[.scenarios[].id] | index("engine.retention") != null and index("sync.dev
     touch app/desktop/cmd/unic-helper/main.go
     check helper-affected 0 affected --base HEAD
     jq -e 'any(.scenarios[]; .id=="desktop.helper-memory" and .reasons==["app/desktop/cmd/unic-helper/main.go"])' "$out/helper-affected.json" >/dev/null
+    mkdir -p internal/nativeboard
+    touch internal/nativeboard/observe.go
+    check clipboard-affected 0 affected --base HEAD
+    jq -e 'any(.scenarios[]; .id=="service.clipboard-latency" and (.reasons | index("internal/nativeboard/observe.go")))' "$out/clipboard-affected.json" >/dev/null
 )
 check revision 2 run engine.selection --candidate invalid~benchmark~revision --output "$out"
 check invalid 2 run --suite invalid
@@ -92,6 +106,32 @@ check strictservice 3 compare "$out/nine.json" "$out/service-limit.json"
 jq -e '[.findings[].metric]==["online_peak_bytes"]' "$out/strictservice.json" >/dev/null
 jq 'del(.scenarios[0].metrics.connected_idle_receiver_peak_bytes)' "$out/nine.json" >"$out/missing-windows.json"
 check incomplete 5 compare "$out/missing-windows.json" "$out/missing-windows.json"
+jq --slurpfile plan "$out/clipboard.json" '
+    $plan[0].scenarios[0] as $w | .scenarios[0] |=
+    (.id=$w.id | .track=$w.track | .dataset=$w.dataset | .metrics=($w.median_limits_ms +
+      (["text","image","file"] | map({(.+"_transfer_ms"):5,(.+"_copy_to_readback_ms"):750}) | add) |
+      map_values({unit:"ms",rounds:1,n:10,min:.,median:.,max:.}) |
+      .first_commit_to_write_ms.n=5))' "$out/under.json" >"$out/clipboard-at.json"
+check clipboard-equal 0 compare "$out/clipboard-at.json" "$out/clipboard-at.json"
+jq -e '.verdict=="no_regression_detected" and (.metric_diffs|length)==13 and (.unassessed|length)==6' "$out/clipboard-equal.json" >/dev/null
+jq '.scenarios[0].metrics.first_commit_to_write_ms |= (.median+=0.001|.max+=0.001)' "$out/clipboard-at.json" >"$out/clipboard-first-over.json"
+check clipboard-first-limit 3 compare "$out/clipboard-at.json" "$out/clipboard-first-over.json"
+jq -e '[.findings[].metric]==["first_commit_to_write_ms"]' "$out/clipboard-first-limit.json" >/dev/null
+jq '.scenarios[0].metrics.first_commit_to_write_ms.n=4' "$out/clipboard-at.json" >"$out/clipboard-first-short.json"
+check clipboard-first-incomplete 5 compare "$out/clipboard-first-short.json" "$out/clipboard-first-short.json"
+for kind in text image file; do
+    for interval in copy_to_request_ms commit_to_write_ms; do
+        metric="${kind}_$interval"
+        jq --arg metric "$metric" '.scenarios[0].metrics[$metric] |= (.median+=0.001|.max+=0.001)' \
+            "$out/clipboard-at.json" >"$out/$metric-over.json"
+        check "$metric-limit" 3 compare "$out/clipboard-at.json" "$out/$metric-over.json"
+        jq -e --arg metric "$metric" '[.findings[].metric]==[$metric]' "$out/$metric-limit.json" >/dev/null
+    done
+done
+jq '.scenarios[0].metrics.file_commit_to_write_ms.n=9' "$out/clipboard-at.json" >"$out/clipboard-incomplete.json"
+check clipboard-incompatible 5 compare "$out/clipboard-incomplete.json" "$out/clipboard-incomplete.json"
+jq 'del(.scenarios[0].metrics.file_copy_to_readback_ms)' "$out/clipboard-at.json" >"$out/clipboard-missing.json"
+check clipboard-missing-control 5 compare "$out/clipboard-missing.json" "$out/clipboard-missing.json"
 check render 0 render "$rep" --out "$out/offline.html"
 grep -q select_1_allocs "$out/offline.html"
 check equal 0 compare "$rep" "$rep"

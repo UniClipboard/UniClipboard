@@ -172,6 +172,11 @@ def inventory(plan, args, diff, token):
     candidate = plan["proposal"]
     if plan["ownership_errors"]:
         candidate.update(level="L3", reason="ownership validation failed")
+    # A Desktop-only bench job does not run the service checks. Those
+    # checks also run during preflight, before the integration suites.
+    suites = set() if args.preflight else set(candidate["separate"])
+    if "bench_memory" in candidate["suites"] and plan["outputs"]["unicd_memory"] != "true":
+        suites.add("bench_memory")
     if candidate["level"] == "L3" and not plan["fallback"]:
         broad = plan_checks(args, replace(diff, fallback=candidate["reason"], desktop_only=False))
         if not plan["ownership_errors"]:
@@ -179,8 +184,8 @@ def inventory(plan, args, diff, token):
                 broad["jobs"][name] = jobs[name]
             broad["outputs"]["compare"] = plan["outputs"]["compare"]
         plan.update(jobs=broad["jobs"], outputs=broad["outputs"], fallback=candidate["reason"])
-    elif candidate["separate"] and not args.preflight:
-        expanded = plan_checks(args, diff, candidate["separate"])
+    elif suites:
+        expanded = plan_checks(args, diff, suites)
         plan.update(jobs=expanded["jobs"], outputs=expanded["outputs"])
         candidate["separate"] = [s for s in candidate["separate"] if plan["jobs"][s]["scope"] == "off"]
     if jobs["test_core"]["scope"] != plan["jobs"]["test_core"]["scope"]:

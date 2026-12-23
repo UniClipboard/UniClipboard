@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/uniclipboard/unic/e2e/sourcecapture"
@@ -31,7 +32,7 @@ type Identity struct {
 // Freeze writes to a new or empty absolute directory. Pass an empty ref for
 // working tree inputs or a Git revision for committed product inputs. Both
 // modes take the benchmark and native fixtures from the current checkout.
-func Freeze(ctx context.Context, root, dest, ref string) (Identity, error) {
+func Freeze(ctx context.Context, root, dest, ref string, fixtures ...string) (Identity, error) {
 	if !filepath.IsAbs(dest) {
 		return Identity{}, errors.New("snapshot destination must be absolute")
 	}
@@ -50,7 +51,8 @@ func Freeze(ctx context.Context, root, dest, ref string) (Identity, error) {
 		return Identity{}, errors.New("snapshot destination must be empty")
 	}
 
-	harness := []string{"tools/bench", "e2e", "app/desktop/prototype/helper"}
+	dirs := []string{"tools/bench", "e2e", "app/desktop/prototype/helper"}
+	harness := slices.Concat(dirs, fixtures)
 	var tracked []string
 	untracked := []string{"app", "bindings", "cmd", "engine", "internal", "plugin", "plugins", "sourceapp", ":(glob)*.go", "go.mod", "go.sum", "go.work", "go.work.sum"}
 	var commit string
@@ -74,12 +76,19 @@ func Freeze(ctx context.Context, root, dest, ref string) (Identity, error) {
 		return Identity{}, err
 	}
 	h := sha256.New()
-	for _, name := range harness {
+	for _, name := range dirs {
 		sum, err := treeHash(ctx, filepath.Join(dest, name))
 		if err != nil {
 			return Identity{}, err
 		}
 		_, _ = io.WriteString(h, sum)
+	}
+	for _, name := range fixtures {
+		data, err := os.ReadFile(filepath.Join(dest, name))
+		if err != nil {
+			return Identity{}, err
+		}
+		_, _ = fmt.Fprintf(h, "%s\x00%x\n", name, sha256.Sum256(data))
 	}
 	return Identity{Commit: commit, Hash: hash, Harness: hex.EncodeToString(h.Sum(nil)), WorkingTree: ref == ""}, nil
 }

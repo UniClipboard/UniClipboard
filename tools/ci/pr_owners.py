@@ -25,7 +25,7 @@ def bind(graph, entries, jobs, root=ROOT):
         raise ValueError("empty runtime dependency manifest")
     for key, spec in edges.items():
         if key.startswith("job:"):
-            if key[4:] not in jobs or key[4:] not in {"desktop-e2e", "headless"}:
+            if key[4:] not in jobs or key[4:] not in {"desktop-e2e", "headless", "bench_memory"}:
                 raise ValueError(f"missing job {key}")
             owner = key
         else:

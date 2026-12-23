@@ -530,6 +530,28 @@ jobs:
           overwrite: true
           path: .build/bench/unicd-memory-gate
           retention-days: 14
+      - name: Measure service.clipboard-latency
+        if: "!cancelled() && steps.setup.outcome == 'success' && needs.changes.outputs.unicd_memory == 'true'"
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=.build/bench/clipboard-latency
+          mkdir -p "$root"
+          ./bench run service.clipboard-latency --output "$root" --json | tee "$root/result.json"
+          jq -se 'length == 1 and (.[0] |
+            .status == "ok" and .complete == true and .verdict == "within_limits" and
+            .completed == ["service.clipboard-latency"] and .skipped == {})' "$root/result.json"
+          cd "$root"/run-*
+          shasum -a 256 -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always() && needs.changes.outputs.unicd_memory == 'true'
+        with:
+          name: clipboard-latency
+          overwrite: true
+          path: .build/bench/clipboard-latency
+          if-no-files-found: error
+          retention-days: 14
       # Either the service or Desktop selection exercises the resident Helper.
       - uses: actions/setup-python@v6
         if: "!cancelled() && steps.setup.outcome == 'success'"

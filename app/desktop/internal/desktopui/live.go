@@ -1086,7 +1086,7 @@ func projectHistory(it api.HistoryItem) entry {
 	if it.Origin == "external" || it.Origin == "migration" {
 		source = it.Origin
 	}
-	v := entry{generatedTitle: true, id: it.ID, title: title, source: source, date: formatDate(it.CreatedAt), size: humanBytes(it.TotalBytes), kind: kind, tags: withFavoriteTag(it.Tags, false), pinned: slices.Contains(it.Tags, plugin.TagFavorite), createdAt: it.CreatedAt, lastUsedAt: it.LastUsedAt, syncState: it.SyncState}
+	v := entry{generatedTitle: true, id: it.ID, title: title, source: source, date: formatDate(it.OccurredAt()), size: humanBytes(it.TotalBytes), kind: kind, tags: withFavoriteTag(it.Tags, false), pinned: slices.Contains(it.Tags, plugin.TagFavorite), lastSeenAt: it.OccurredAt(), lastUsedAt: it.LastUsedAt, syncState: it.SyncState}
 	if it.Origin == string(engineapi.OriginKindExternal) {
 		v.sourceBackendID = it.PluginID
 	}

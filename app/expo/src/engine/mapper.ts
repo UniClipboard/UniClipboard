@@ -77,7 +77,7 @@ export function mapEngineHistoryItem(
     isFolder,
     photoMediaKind,
     size: item.total_bytes || undefined,
-    timestamp: item.created_at_ms,
+    timestamp: item.last_seen_at_ms ?? item.created_at_ms,
     lastModified: item.updated_at_ms,
     lastAccessed: item.updated_at_ms,
     deviceName: originDeviceName,

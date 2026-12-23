@@ -18,13 +18,13 @@ func TestHistorySortMainWindowToggleAndDateGrouping(t *testing.T) {
 		t.Fatalf("default search query Sort = %q, want %q", got, engineapi.HistorySearchSortRecentUse)
 	}
 
-	// An item created yesterday and used today displays under today in recent_use mode
+	// An item last recorded yesterday and used today displays under today in recent_use mode
 	// and back under yesterday in created_at mode.
 	now := time.Now()
 	yesterday := now.AddDate(0, 0, -1)
 	e := entry{
 		id:         "hist-1",
-		createdAt:  yesterday.UnixMilli(),
+		lastSeenAt: yesterday.UnixMilli(),
 		lastUsedAt: now.UnixMilli(),
 		date:       formatDate(yesterday.UnixMilli()),
 	}
@@ -43,8 +43,8 @@ func TestHistorySortMainWindowToggleAndDateGrouping(t *testing.T) {
 	}
 	tt.Frame()
 
-	if err := tt.Click("入库时间"); err != nil {
-		t.Fatalf("click 入库时间: %v", err)
+	if err := tt.Click("最近记录"); err != nil {
+		t.Fatalf("click 最近记录: %v", err)
 	}
 	tt.Frame()
 
@@ -76,7 +76,7 @@ func TestHistorySortQuickPanelFooterToggleAndActionMenu(t *testing.T) {
 		}
 		return false
 	}
-	if !hasAction("排序：切换到入库时间") {
+	if !hasAction("排序：切换到最近记录") {
 		t.Fatalf("expected toggle_sort action for switching to created_at, got %+v", p.actions())
 	}
 

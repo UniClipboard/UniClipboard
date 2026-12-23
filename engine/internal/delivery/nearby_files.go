@@ -72,7 +72,7 @@ func (s *Service) dispatchLAN(ctx context.Context, d *Dispatch) PreparedDispatch
 		}
 		target := &peerTarget{
 			b: b.PeerBackend, nearby: grant, key: Target{Backend: api.LANInstance, Kind: api.TargetDevice, ID: peer},
-			view: view, files: catalog, fileHistory: d.req.HistoryID,
+			view: view, files: catalog, fileHistory: &d.req.HistoryID,
 		}
 		target.view.ID = wire.NewID()
 		targets = append(targets, target)
@@ -112,7 +112,7 @@ func (d *peerTarget) sendFiles(ctx context.Context) (Fact, error) {
 // receipt. Persist before the offer so a sender crash cannot lose its ID.
 func (d *peerTarget) transferFiles(ctx context.Context) *fault.Error {
 	st := d.b.s.st
-	peer, row := d.key.ID, string(d.fileHistory)
+	peer, row := d.key.ID, string(*d.fileHistory)
 	remember := row != ""
 	id := d.view.ID
 	var lookup bool

@@ -53,7 +53,7 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 | `quick_panel_cache` | `"low"` | `low` 在隐藏空闲后退出面板进程；`hot` 保留后台预热状态；立即生效 |
 | `quick_panel_position` | `"center"` | `center`、`cursor`、`caret`：在屏幕中央、鼠标位置或输入光标处打开（macOS / Windows） |
 | `quick_panel_flip_above` | `true` | 当 `cursor` / `caret` 贴近屏幕底部而在上方展开时，是否反转为自下而上布局（macOS / Windows） |
-| `history_sort` | `"recent_use"` | 历史排序（主窗口与快捷面板共用）：`recent_use`（最近使用）或 `created_at`（入库时间倒序）；立即生效 |
+| `history_sort` | `"recent_use"` | 主窗口和快捷面板共用的排序方式。选 `recent_use`（最近使用）或 `created_at`（最近记录）。修改后立即生效 |
 | `[desktop.shortcuts]` | 内置快捷键 | 动作名到按键列表的映射，如 `"clipboard.search" = ["mod+f"]`；写 `[]` 禁用 |
 | `stack.display_mode` | `"cursor"` | [悬浮模式](../core-features/quick-panel)形态：`cursor`（跟随光标堆叠）或 `cue`（底部胶囊）；立即生效 |
 | `stack.intercept_paste` | `true` | 悬浮队列非空时临时接管 `⌘V` / `Ctrl+V` 顺序粘贴（macOS / Windows）；立即生效 |
@@ -156,8 +156,8 @@ enabled = false
 
 | 键 | 默认值 | 说明 |
 |---|---|---|
-| `auto_cleanup` | `true` | 自动清理旧记录，最旧的条目优先删除 |
-| `retention_days` | `180` | 保留天数（0–36500）；`0` 表示不按时间清理 |
+| `auto_cleanup` | `true` | 开启自动清理，优先删除最近记录时间最早的条目 |
+| `retention_days` | `180` | 从最近记录时间起算的保留天数（0–36500）。设为 `0` 可关闭按天清理 |
 | `max_items` | `0` | 最大保留条数（0–1000000）；`0` 表示不限 |
 | `excluded_tags` | `[]` | 带有其中任一标签（精确匹配）的条目不会被自动删除 |
 

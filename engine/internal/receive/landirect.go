@@ -157,11 +157,11 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, route *Route, ro
 		return failure
 	}
 	defer prepared.Discard(s.hist.Dir)
-	id := api.HistoryID(prepared.Item.ID)
 	evictions, failure := i.publish(ctx, d, route, processed, prepared)
 	if failure != nil {
 		return failure
 	}
+	id := api.HistoryID(prepared.Item.ID)
 	generation := ticket.auditGen
 	s.maint.RecordEvictions(generation, evictions)
 	if generation != 0 {

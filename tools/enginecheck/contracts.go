@@ -539,6 +539,12 @@ func checkDataType(before, after types.Object) {
 	if before.Name() == "ApproveDeviceRequest" && before.Pkg().Path() == contractPath && strings.HasPrefix(want, "struct{ID ") && strings.HasPrefix(shape(after), "struct{PairingScope ") {
 		want = strings.Replace(want, "struct{", `struct{PairingScope string "";`, 1)
 	}
+	// The approved history contract places the occurrence immediately
+	// before last use. Keep the exact comparison on subsequent revisions.
+	if before.Name() == "HistoryItem" && before.Pkg().Path() == contractPath &&
+		!strings.Contains(want, ";LastSeenAtMs ") && strings.Contains(shape(after), ";LastSeenAtMs ") {
+		want = strings.Replace(want, ";LastUsedAtMs ", `;LastSeenAtMs int64 "json:\"last_seen_at_ms\"";LastUsedAtMs `, 1)
+	}
 	// 0058 adds only these three optional request fields to Device. Once
 	// present in the baseline, they receive the ordinary exact comparison.
 	if before.Name() == "Device" && before.Pkg().Path() == contractPath && strings.HasPrefix(want, "struct{ID ") && strings.HasPrefix(shape(after), "struct{LANRequestID ") {

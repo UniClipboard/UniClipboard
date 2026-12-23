@@ -124,6 +124,15 @@ func Send(b Batch) { _ = make(map[string]bool, len(b.IDs)) }
 		}
 		return dir
 	}
+	// Accept only the reviewed timestamp. Reject incorrect tags, loss of
+	// the field on a later revision and simultaneous edits to older fields.
+	const oldHistory = "type HistoryItem struct { UpdatedAtMs int64; LastUsedAtMs int64 }"
+	const newHistory = "type HistoryItem struct { UpdatedAtMs int64; LastSeenAtMs int64 `json:\"last_seen_at_ms\"`; LastUsedAtMs int64 }"
+	historyBefore, historyAfter := contract("", oldHistory), contract("", newHistory)
+	check("history occurrence", historyBefore, historyAfter, false)
+	check("wrong occurrence tag", historyBefore, contract("", strings.Replace(newHistory, "last_seen_at_ms", "last_seen", 1)), true, "HistoryItem")
+	check("changed history timestamp", historyBefore, contract("", strings.Replace(newHistory, "LastUsedAtMs int64", "LastUsedAtMs int", 1)), true, "HistoryItem")
+	check("removed occurrence", historyAfter, historyBefore, true, "HistoryItem")
 	// Derived clipboard fields are append-only. Changes to type, tag or
 	// an existing field must still fail the complete shape comparison.
 	const oldClipboard = "type ApplyTicket struct { Token string }; type HostCapabilities struct { Apply string }"

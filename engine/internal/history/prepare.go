@@ -2,7 +2,10 @@ package history
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -40,10 +43,12 @@ type Prepared struct {
 	Item      store.HistoryItem
 	Stored    int64
 	Published bool
+	rejected  []int64
 
 	// Valid only while the publication writer is held.
-	excess   int
-	countErr error
+	excess    int
+	lookupErr error
+	match     *store.HistoryItem
 }
 
 // Discard removes unpublished staged blobs. Safe to call after CommitLocked.
@@ -84,7 +89,7 @@ func PersistentRef(p *content.Part) string {
 }
 
 // WriteBlob copies one content part into a newly allocated history blob dir.
-func (h *Records) WriteBlob(ctx context.Context, p *content.Part, fname string) (string, *fault.Error) {
+func (h *Records) WriteBlob(ctx context.Context, p *content.Part, fname string, digest io.Writer) (string, *fault.Error) {
 	rc, oerr := content.OpenPart(ctx, p)
 	if oerr != nil {
 		return "", oerr
@@ -95,7 +100,7 @@ func (h *Records) WriteBlob(ctx context.Context, p *content.Part, fname string) 
 	if err := os.Mkdir(tmp, 0o700); err != nil {
 		return "", fault.New(api.CodeUnavailable, "cannot store the history item")
 	}
-	if eerr := h.content.CopyIn(ctx, filepath.Join(tmp, fname), rc, p.Desc.Size); eerr != nil {
+	if eerr := h.content.CopyIn(ctx, filepath.Join(tmp, fname), io.TeeReader(rc, digest), p.Desc.Size); eerr != nil {
 		_ = os.RemoveAll(tmp)
 		if eerr.Code == api.CodeInvalidArgument {
 			return "", fault.New(api.CodeSourceChanged, "the file changed while it was saved")
@@ -152,23 +157,43 @@ func (h *Records) Prepare(ctx context.Context, in PrepareInput) (result *Prepare
 			prepared.Discard(h.Dir)
 		}
 	}()
+	digests := make([]string, len(c.Parts))
 	for i, part := range c.Parts {
 		p := &it.Parts[i]
 		switch {
 		case p.Ref != "":
-			// Persistent files remain owned by their host or cache.
+			// Only the Engine cache verified bytes during promotion.
+			if part.Cache != "" {
+				digests[i] = part.SHA256
+				if digests[i] == "" {
+					digests[i] = h.storedDigest(ctx, *p)
+				}
+			}
 		case InlinePart(*p) && part.Data != nil:
 			p.Inline = slices.Clone(part.Data)
+			digests[i] = inlineDigest(p.Inline)
 		default:
-			blob, err := h.WriteBlob(ctx, part, BlobName(*p))
+			digest := sha256.New()
+			blob, err := h.WriteBlob(ctx, part, BlobName(*p), digest)
 			if err != nil {
 				return nil, err
 			}
 			p.Blob = blob
+			digests[i] = hex.EncodeToString(digest.Sum(nil))
 		}
 		if len(part.TreeRoots) > 0 {
 			roots, _ := json.Marshal(part.TreeRoots)
 			p.Ref = string(roots)
+			digests[i] = ""
+		}
+	}
+	it.ContentKey = snapshotKey(it, digests)
+	if len(it.ContentKey) > 0 {
+		if err := h.indexOlder(ctx, it); err != nil {
+			return nil, StoreError(err)
+		}
+		if err := h.verifyPayloads(ctx, prepared); err != nil {
+			return nil, StoreError(err)
 		}
 	}
 	h.Index(it, h.content.Limit())
@@ -183,10 +208,29 @@ func (h *Records) Prepare(ctx context.Context, in PrepareInput) (result *Prepare
 // later, so a revoked receive never publishes or exposes a storage error.
 func (m *Maintainer) LockWriter(p *Prepared) {
 	m.hist.Writer.Lock()
-	r := m.RetentionLocked()
-	if r.AutoCleanup && r.MaxItems > 0 {
-		p.excess, p.countErr = r.excessCount(&p.Item)
+	p.lookupErr = m.RetentionLocked().resolve(p, Now().UnixMilli())
+}
+
+// Resolve the target without replacing staged metadata. The match may
+// expire while publication waits for the runtime lock or plans evictions.
+func (r Retention) resolve(p *Prepared, now int64) error {
+	p.match = nil
+	if len(p.Item.ContentKey) > 0 {
+		match, err := r.Records.match(p, now)
+		if err != nil {
+			return err
+		}
+		if match.Seq != 0 {
+			p.match = &match
+			return nil
+		}
 	}
+	if r.AutoCleanup && r.MaxItems > 0 {
+		var err error
+		p.excess, err = r.excessCount(&p.Item)
+		return err
+	}
+	return nil
 }
 
 func (m *Maintainer) BeginPublication(p *Prepared) func() {
@@ -204,30 +248,46 @@ func (h *Records) CommitPreparedLocked(ctx context.Context, r Retention, c *cont
 	if err := ctx.Err(); err != nil {
 		return nil, fault.Context(err)
 	}
-	if prepared.countErr != nil {
-		return nil, StoreError(prepared.countErr)
+	if prepared.lookupErr != nil {
+		return nil, StoreError(prepared.lookupErr)
 	}
-	sharedNeeded := h.content.ReplacementShortfall(c, prepared.Stored)
-	historyNeeded := h.Bytes.Load() + prepared.Stored - h.MaxBytes
-	evictions, err := r.CommitLocked(ctx, prepared, dedup, historyNeeded, sharedNeeded)
+	evictions, err := r.commitLocked(ctx, prepared, dedup, c)
 	if err != nil {
 		return nil, err
 	}
-	prepared.Published = true
+	prepared.Published = prepared.Item.Seq == 0
 	if detachRepBlobs {
-		var detachedBytes int64
-		for index, part := range prepared.Item.Parts {
-			if part.Kind != "rep" || part.Blob == "" {
-				continue
-			}
-			c.Parts[index].Path = filepath.Join(h.Dir, part.Blob, "data")
-			c.Parts[index].Data = nil
-			h.content.Blobs.Attach(c, content.PayloadRef{Blob: part.Blob}, part.Size)
-			detachedBytes += part.Size
-		}
-		h.content.DetachOwned(c, detachedBytes)
+		h.attachRepresentations(c, prepared)
 	}
 	return evictions, nil
+}
+
+// A receipt outlives staging. Bind its representations by MIME, because
+// the original snapshot can have a different part order or storage layout.
+func (h *Records) attachRepresentations(c *content.Object, p *Prepared) {
+	var detachedBytes int64
+	for i, part := range p.Item.Parts {
+		if part.Kind != "rep" || part.Blob == "" {
+			continue
+		}
+		if p.match != nil {
+			for _, stored := range p.match.Parts {
+				if stored.MIME == part.MIME && stored.Kind == "rep" {
+					part = stored
+					break
+				}
+			}
+		}
+		if part.Blob == "" {
+			c.Parts[i].Path, c.Parts[i].Data = "", part.Inline
+			continue
+		}
+		c.Parts[i].Path = filepath.Join(h.Dir, part.Blob, "data")
+		c.Parts[i].Data = nil
+		h.content.Blobs.Attach(c, content.PayloadRef{Blob: part.Blob}, part.Size)
+		detachedBytes += part.Size
+	}
+	h.content.DetachOwned(c, detachedBytes)
 }
 
 // PrepareProcessed builds the durable history staging transaction for a processed pc.Item.
@@ -271,6 +331,10 @@ func (m *Maintainer) PublishLocked(id api.HistoryID, evictions []Eviction) {
 // LAN Direct records its transfer audit between those two notifications.
 func (m *Maintainer) NotifyCommitted(generation int64, prepared *Prepared) {
 	item := &prepared.Item
+	if item.Seq != 0 {
+		m.notifyObservers(plugin.EventUpdated, item.ID)
+		return
+	}
 	m.enricher.EnqueueCommit(generation, item.ID, item.Kind, item.Tags)
 	m.notifyObservers(plugin.EventCommitted, item.ID)
 }

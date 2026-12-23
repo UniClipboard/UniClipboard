@@ -2,8 +2,11 @@ package content
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -101,6 +104,18 @@ func (c *Cache) byPathLocked(path string) *cacheFile {
 
 func (c *Cache) availableLocked(f *cacheFile) bool {
 	return f != nil && f.Available && c.root.Available(f.ID, f.Name, f.Size)
+}
+
+// OpenSnapshot opens the current file inside the managed root. The handle
+// stays valid even if a concurrent history deletion releases the cache entry.
+func (c *Cache) OpenSnapshot(id string) (*os.File, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f := c.files[id]
+	if !c.availableLocked(f) {
+		return nil, os.ErrNotExist
+	}
+	return c.root.root.Open(filepath.Join(id, f.Name))
 }
 
 func (c *Cache) Hold(id string) (string, bool) {
@@ -209,7 +224,8 @@ func (r *Incoming) promote(p *Part) error {
 	f := c.track(row)
 	c.reserved -= size
 	r.cache -= size
-	err := c.root.Save(p.Path, id, f.Name, size)
+	digest := sha256.New()
+	err := c.root.Save(p.Path, id, f.Name, size, digest)
 	if err == nil {
 		f.CompletedMs = time.Now().UnixMilli()
 		err = c.st.PublishCachedFile(id, f.CompletedMs)
@@ -221,6 +237,7 @@ func (r *Incoming) promote(p *Part) error {
 	f.Available = true
 	f.holders++
 	p.Cache, p.Path = id, c.path(f)
+	p.SHA256 = hex.EncodeToString(digest.Sum(nil))
 	return nil
 }
 

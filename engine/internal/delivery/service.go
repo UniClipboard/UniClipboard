@@ -530,6 +530,7 @@ func (d *Dispatch) PublishLocked(historyID api.HistoryID) {
 	if d == nil || d.op == nil {
 		return
 	}
+	d.req.HistoryID = historyID
 	d.op.Op.HistoryID = historyID
 	d.publishedTargets = d.pendingAudit
 	d.pendingAudit = nil

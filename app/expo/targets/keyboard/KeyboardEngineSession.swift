@@ -1221,7 +1221,8 @@ final class KeyboardEngineSession {
       }
 
       let revision = String(describing: raw["revision"] ?? "1")
-      let createdAtMs = (raw["created_at_ms"] as? NSNumber)?.int64Value ?? nowMs
+      let lastSeenAtMs = (raw["last_seen_at_ms"] as? NSNumber)?.int64Value
+        ?? (raw["created_at_ms"] as? NSNumber)?.int64Value ?? nowMs
       let tags = (raw["tags"] as? [String]) ?? []
       let pinned = tags.contains("pinned")
       let deviceName = resolveDeviceName(raw: raw)
@@ -1279,7 +1280,7 @@ final class KeyboardEngineSession {
           thumbnailFile: thumbName,
           imageFile: copiedImageName,
           deviceName: deviceName,
-          createdAtMs: createdAtMs,
+          createdAtMs: lastSeenAtMs,
           pinned: pinned
         ))
         imageCount += 1
@@ -1310,7 +1311,7 @@ final class KeyboardEngineSession {
         thumbnailFile: nil,
         imageFile: nil,
         deviceName: deviceName,
-        createdAtMs: createdAtMs,
+        createdAtMs: lastSeenAtMs,
         pinned: pinned
       ))
     }

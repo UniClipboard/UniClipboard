@@ -279,6 +279,7 @@ export interface HistoryItem {
   origin: HistoryOrigin;
   source_application?: { name?: string };
   created_at_ms: number;
+  last_seen_at_ms?: number;
   updated_at_ms: number;
   expires_at_ms: number;
   tags: string[];

@@ -94,6 +94,7 @@ unic-desktop --quick-panel / --role quick-panel --+
 
 The service accepts explicit text, PNG and file-reference submissions without a clipboard observation epoch.
 Directory snapshot export runs in the CLI and reconstructs independently owned roots under `rN/<original-name>`. It validates manifest bounds and member hashes, preserves empty directories and rejects existing root containers. Failed exports roll back only their newly created containers. See the [directory export contract](../contracts/directory-contract.md#cli-snapshot-export).
+History metadata carries the first creation, latest occurrence and latest successful restore independently. The CLI shows the occurrence in its history time column.
 Incoming content remains readable through history or the bounded transient Received list.
 The service also exposes stored history annotations, their assets and explicit enrichment requests through the [local service contract](../contracts/local-service-plugins-contract.md#history-annotations-and-enrichment).
 Clipboard ability does not filter headless content reception.

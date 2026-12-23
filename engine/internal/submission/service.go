@@ -322,17 +322,12 @@ func (s *Service) prepareSubmission(ctx context.Context, req *SubmitRequest, ent
 	}
 	d := &p.result
 	d.ItemID = entry.ItemID
-	if p.history != nil {
-		d.HistoryID = api.HistoryID(p.history.Item.ID)
-	}
 	var prepared delivery.PreparedDispatch
 	if sequenceErr != nil {
 		prepared = delivery.FailedDispatch(s.deliv.SelectBackends(req.BackendIDs), sequenceErr)
 	} else {
 		// The staged queue starts only after this history row commits.
-		dispatch := *req
-		dispatch.History = d.HistoryID
-		prepared, err = s.PrepareDispatch(ctx, dispatch, p.content, trace.traceID, trace.attemptID, true)
+		prepared, err = s.PrepareDispatch(ctx, *req, p.content, trace.traceID, trace.attemptID, true)
 	}
 	p.dispatch = prepared.Dispatch
 	d.OperationID, d.SyncDisposition, d.BackendResults, d.SyncError = prepared.OperationID, prepared.Disposition, prepared.Results, prepared.SyncError
@@ -413,6 +408,7 @@ func (s *Service) publishSubmission(ctx context.Context, req SubmitRequest, entr
 	}
 	if failure == nil && p.history != nil {
 		evictions, failure = s.maint.CommitLocked(ctx, p.content.ProcessedContent, p.history, nil, false)
+		p.result.HistoryID = api.HistoryID(p.history.Item.ID)
 	}
 	dispatchErr := failure
 	entry.LocalOnly = req.LocalOnly

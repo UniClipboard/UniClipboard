@@ -1265,10 +1265,10 @@ func runHistoryContextMenuScrollStability(
 			e.title = fmt.Sprintf("Clipboard item %02d for scroll context menu gate", i+1)
 			e.preview = fmt.Sprintf("Preview excerpt %02d — deterministic scroll test row", i+1)
 			if i < 4 {
-				e.createdAt = now.Add(-time.Duration(i*5) * time.Minute).UnixMilli()
+				e.lastSeenAt = now.Add(-time.Duration(i*5) * time.Minute).UnixMilli()
 				e.date = "今天 09:00"
 			} else {
-				e.createdAt = now.Add(-24*time.Hour - time.Duration(i*5)*time.Minute).UnixMilli()
+				e.lastSeenAt = now.Add(-24*time.Hour - time.Duration(i*5)*time.Minute).UnixMilli()
 				e.date = "昨天 18:00"
 			}
 			e.pinned = i == 0

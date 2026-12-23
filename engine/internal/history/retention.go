@@ -31,8 +31,34 @@ type Eviction struct {
 	Reason string
 }
 
-func (r Retention) CommitLocked(ctx context.Context, prepared *Prepared, dedup *store.Dedup, historyNeeded, sharedNeeded int64) ([]Eviction, *fault.Error) {
-	plan, err := r.plan(prepared, historyNeeded, sharedNeeded)
+// Only the source metadata changes the storage charge on a repeat. If the
+// target expires during planning, recompute eligibility and both budgets.
+func (r Retention) planCommit(p *Prepared, c *content.Object) ([]Eviction, error) {
+	for {
+		stored := p.Stored
+		if p.match != nil {
+			stored = int64(len(p.Item.SourceApplication) - len(p.match.SourceApplication))
+		}
+		sharedNeeded := r.Records.content.ReplacementShortfall(c, stored)
+		historyNeeded := r.Records.Bytes.Load() + stored - r.Records.MaxBytes
+		plan, err := r.plan(p, historyNeeded, sharedNeeded)
+		if p.match == nil {
+			return plan, err
+		}
+		now := Now().UnixMilli()
+		if p.match.ExpiresMs == 0 || p.match.ExpiresMs > now {
+			p.Item.ID, p.Item.Seq, p.Item.Tags = p.match.ID, p.match.Seq, p.match.Tags
+			p.Item.LastSeenMs = now
+			return plan, err
+		}
+		if err := r.resolve(p, now); err != nil {
+			return nil, err
+		}
+	}
+}
+
+func (r Retention) commitLocked(ctx context.Context, prepared *Prepared, dedup *store.Dedup, c *content.Object) ([]Eviction, *fault.Error) {
+	plan, err := r.planCommit(prepared, c)
 	if errors.Is(err, errFull) {
 		return nil, fault.Retryable(fault.New(api.CodeResourceExhausted, "not enough storage for this history item"))
 	}
@@ -127,10 +153,14 @@ func (r Retention) plan(incoming *Prepared, historyNeeded, sharedNeeded int64) (
 	// A live reservation rechecks the actual shortfall after each removal.
 	// A commit plans all victims before changing any records.
 	if incoming == nil && overBudget() {
-		return r.scan(now, 0, 0, historyNeeded, sharedNeeded, nil)
+		return r.scan(now, 0, 0, historyNeeded, sharedNeeded, nil, 0)
 	}
 	var excess int
+	var keep int64
 	if incoming != nil {
+		if incoming.match != nil {
+			keep = incoming.match.Seq
+		}
 		excess = incoming.excess
 	} else {
 		var err error
@@ -146,24 +176,24 @@ func (r Retention) plan(incoming *Prepared, historyNeeded, sharedNeeded int64) (
 	if !overBudget() && cutoff == 0 && excess <= 0 {
 		return nil, nil
 	}
-	return r.scan(now, cutoff, excess, historyNeeded, sharedNeeded, make(map[string]int))
+	return r.scan(now, cutoff, excess, historyNeeded, sharedNeeded, make(map[string]int), keep)
 }
 
 // A nil selection stops at the first victim. Atomic commits retain reference
 // counts across pages until both storage budgets are satisfied.
-func (r Retention) scan(now time.Time, cutoff int64, excess int, historyNeeded, sharedNeeded int64, selected map[string]int) ([]Eviction, error) {
+func (r Retention) scan(now time.Time, cutoff int64, excess int, historyNeeded, sharedNeeded int64, selected map[string]int, keep int64) ([]Eviction, error) {
 	single := selected == nil
 	overBudget := func() bool { return historyNeeded > 0 || sharedNeeded > 0 }
 	var plan []Eviction
 	var after store.CleanupCandidate
 	for {
-		items, err := r.Records.db.HistoryCleanupCandidates(r.ExcludedTags, after, batchSize, single, overBudget())
+		items, err := r.Records.db.HistoryCleanupCandidates(r.ExcludedTags, keep, after, batchSize, single, overBudget())
 		if err != nil {
 			return nil, err
 		}
 		page := cleanupPage{items: items}
 		for _, item := range items {
-			reason := evictionReason(item.CreatedMs, cutoff, excess, overBudget())
+			reason := evictionReason(item.LastSeenMs, cutoff, excess, overBudget())
 			if reason == "" {
 				return plan, nil
 			}
@@ -196,8 +226,8 @@ func (r Retention) scan(now time.Time, cutoff int64, excess int, historyNeeded, 
 }
 
 // Age and count take precedence when a deletion also frees needed bytes.
-func evictionReason(created, cutoff int64, excess int, overBudget bool) string {
-	if cutoff > 0 && created <= cutoff {
+func evictionReason(lastSeen, cutoff int64, excess int, overBudget bool) string {
+	if cutoff > 0 && lastSeen <= cutoff {
 		return audit.ReasonHistoryRetention
 	}
 	if excess > 0 {

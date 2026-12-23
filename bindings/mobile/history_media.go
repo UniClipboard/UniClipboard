@@ -68,7 +68,7 @@ func (m *Engine) ListKeyboardHistory(limit int, pinned bool) (string, error) {
 				item.Parts[0].Size > filePreviewMaxBytes {
 				continue
 			}
-			for len(regular) > 0 && regular[0].CreatedAtMs >= item.CreatedAtMs {
+			for len(regular) > 0 && regular[0].LastSeenAtMs >= item.LastSeenAtMs {
 				page.Items = append(page.Items, regular[0])
 				regular = regular[1:]
 			}

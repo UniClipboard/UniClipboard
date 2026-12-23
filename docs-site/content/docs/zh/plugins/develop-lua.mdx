@@ -143,6 +143,8 @@ return {
 | `ev.item_id` | 关联的历史条目 ID（`app.*` 事件为空字符串） |
 | `ev.at_ms` | 事件时间戳（毫秒） |
 
+新增历史条目时，插件会收到 `clipboard.committed`。再次复制或收到完全相同的内容时，插件会收到 `clipboard.updated`，其中的 `ev.item_id` 保持不变。修改标签或过期时间也会触发 `clipboard.updated`。
+
 ## 沙箱与资源限制
 
 | 项目 | 默认上限 |

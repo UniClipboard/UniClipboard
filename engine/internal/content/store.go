@@ -102,7 +102,7 @@ type Part struct {
 	Desc                api.PartDescriptor
 	Data                []byte // representation
 	Path                string // file or representation the engine owns
-	SHA256              string // original image digest, in lowercase hexadecimal
+	SHA256              string // original image or verified cached file digest, in lowercase hexadecimal
 	PNGChunkCRCs        string
 	PNGWidth, PNGHeight int            // from required import validation, never decode again for clipboard comparison
 	Source              api.FileSource // file the host keeps

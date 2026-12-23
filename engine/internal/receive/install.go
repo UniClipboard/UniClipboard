@@ -170,14 +170,12 @@ func (s *Service) commitReceive(t *receiveTicket, pc *plugins.ProcessedContent, 
 	c.PruneReceiveStaging(files)
 	desc := c.Descriptor()
 
-	var hid api.HistoryID
 	if pc.Policy.Persist {
 		var err *fault.Error
 		prepared, err = s.maint.PrepareProcessed(t.workCtx, pc, store.CatchupCandidate{})
 		if err != nil {
 			return Unconfirmed, err
 		}
-		hid = api.HistoryID(prepared.Item.ID)
 	}
 	dedup := s.dedupRecord(t.claim.key)
 	if sequencedPeer(t.backend) && t.channel == "" && !t.ephemeral {
@@ -189,7 +187,7 @@ func (s *Service) commitReceive(t *receiveTicket, pc *plugins.ProcessedContent, 
 	rc := &Receipt{quality: t.quality, ContentObj: c, Backend: t.backend, TraceCtx: t.traceCtx, Expires: expires, AuditGen: t.auditGen}
 	rc.ReceivedContent = api.ReceivedContent{
 		ReceiptID: api.ReceiptID(s.instance.Next()), Content: desc, PeerID: t.peer(), ChannelID: t.channel, ReceivedAtMs: now.UnixMilli(),
-		ExpiresAtMs: expires.UnixMilli(), ApplyState: api.ApplyAvailable, HistoryID: hid, DeliveryMode: t.deliveryMode,
+		ExpiresAtMs: expires.UnixMilli(), ApplyState: api.ApplyAvailable, DeliveryMode: t.deliveryMode,
 		SendSeq: t.sendSeq, SendIntent: t.sendIntent,
 	}
 
@@ -203,10 +201,10 @@ func (s *Service) commitReceive(t *receiveTicket, pc *plugins.ProcessedContent, 
 	if after.staging != "" {
 		_ = os.RemoveAll(after.staging)
 	}
-	if hid != "" {
+	if rc.HistoryID != "" {
 		s.maint.RecordEvictions(t.auditGen, after.evictions)
 		s.maint.NotifyCommitted(t.auditGen, prepared)
-		s.pipeline.PublishCue(hid, pc)
+		s.pipeline.PublishCue(rc.HistoryID, pc)
 	}
 	return result, nil
 }
@@ -233,6 +231,7 @@ func (s *Service) installReceive(t *receiveTicket, pc *plugins.ProcessedContent,
 	if failure == nil {
 		if prepared != nil {
 			after.evictions, failure = s.maint.CommitLocked(t.workCtx, pc, prepared, dedup, true)
+			rc.HistoryID = api.HistoryID(prepared.Item.ID)
 		} else if err := s.st.CommitReceive(t.workCtx, *dedup); err != nil {
 			failure = history.StoreError(err)
 		}

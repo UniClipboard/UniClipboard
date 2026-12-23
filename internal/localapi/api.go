@@ -212,6 +212,7 @@ type HistoryItem struct {
 	PluginID          string                 `json:"plugin_id,omitempty"` // backend for origin "external", plugin for "action"
 	CreatedAt         int64                  `json:"created_at_ms"`
 	UpdatedAt         int64                  `json:"updated_at_ms"`
+	LastSeenAt        int64                  `json:"last_seen_at_ms"`
 	LastUsedAt        int64                  `json:"last_used_at_ms,omitempty"`
 	ExpiresAt         int64                  `json:"expires_at_ms"` // 0: never
 	Tags              []string               `json:"tags"`
@@ -220,6 +221,12 @@ type HistoryItem struct {
 	SyncState         string                 `json:"sync_state"`
 	Backends          []HistoryBackendSync   `json:"backends"`
 	SyncTargets       []HistoryTargetSync    `json:"sync_targets,omitempty"`
+}
+
+// OccurredAt is the list time. Creation remains the lower bound for
+// imported records and clients reading a profile without a later copy.
+func (it HistoryItem) OccurredAt() int64 {
+	return max(it.CreatedAt, it.LastSeenAt)
 }
 
 // Action is something a plugin can do to a history record when asked.

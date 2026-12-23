@@ -16,11 +16,17 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/about"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/audit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/cloud"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/delivery"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/plugins"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/update"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/engine"
@@ -44,6 +50,7 @@ func NewDesktop(ctx context.Context, client *api.Client) *Desktop {
 func NewDesktopWithAudit(ctx context.Context, client *api.Client, enabled bool) *Desktop {
 	d := &viewState{page: "history", theme: "system", layout: "list", nav: desktopkit.NavState{Value: "all"}, settings: desktopkit.NavState{Value: "general"}, deviceList: desktopkit.SourceState{Value: "local"}, gridSize: .4}
 	d.live = newLiveState(ctx, client, false)
+	d.live.announcements = about.NewAnnouncements()
 	d.setAuditEnabled(enabled)
 	benchRegisterView(d)
 	return &Desktop{d: d}
@@ -54,11 +61,11 @@ func newLiveState(parent context.Context, client *api.Client, panel bool) *liveS
 	l := &liveState{
 		ctx: ctx, cancel: cancel, client: client,
 		jobs: make(chan func(context.Context) func(), 16), results: make(chan func(), 32),
-		items:          map[string]api.HistoryItem{},
-		pluginInstalls: map[string]*pluginInstallTask{},
+		items: map[string]api.HistoryItem{},
 	}
 	l.history = history.New(ctx, client, panel, l.post)
 	l.delivery = delivery.New(ctx, client, l.post)
+	l.market = marketplace.New(ctx, client, l.post, &l.config)
 	context.AfterFunc(ctx, l.stopWake)
 	go l.work()
 	go l.changes.Follow(ctx, client, l.wake)
@@ -168,6 +175,8 @@ func (d *viewState) trailingToolbar() func() {
 
 func (s *Desktop) Close() {
 	s.d.live.cancel()
+	s.d.extAPI.hide()
+	s.d.notifications.Hide()
 	s.d.live.devices.Discovery.Close()
 	s.d.live.devices.Pairing.Close()
 	s.d.clearPairingQR()
@@ -247,7 +256,8 @@ type liveState struct {
 	jobs    chan func(context.Context) func()
 	results chan func()
 
-	auditExporter func(context.Context, string, engineapi.AuditListQuery) (string, error)
+	audit         *audit.Session
+	auditExporter audit.Destination
 
 	connected, loaded, loading, busy, detailBusy bool
 	// The binding tracks visible progress. The session owns read admission.
@@ -256,28 +266,22 @@ type liveState struct {
 	busyNotice                                                       string
 	message, readError, key, displayedKey, lastResultKind, detailKey string
 
-	retained                    *entry
-	items                       map[string]api.HistoryItem
-	details                     history.Details
-	media                       map[string]detailMedia
-	config                      settings.Session
-	actions                     []api.Action
-	syncBackends                []api.SyncBackendInfo
-	externalPlugins             []api.PluginInfo
-	pluginInstalls              map[string]*pluginInstallTask
-	pluginInstallOrder          []string
-	marketplace                 api.PluginMarketplace
-	marketplaceLoaded           bool
-	marketplaceLoading          bool
-	marketplaceLoadingSince     time.Time
-	marketplaceExplicitRefresh  bool
-	marketplaceSilentRefreshing bool
-	marketplaceSeq              uint64
-	marketplaceVisitActive      bool
-	marketplaceError            string
-	devices                     devices.Session
-	loginStatus                 func() (bool, string)
-	retryLogin                  func()
+	retained      *entry
+	items         map[string]api.HistoryItem
+	details       history.Details
+	media         map[string]detailMedia
+	config        settings.Session
+	cloud         cloud.Session
+	announcements about.Announcements
+	sponsors      about.Sponsors
+	updates       update.Workspace
+	actions       []api.Action
+	syncBackends  []api.SyncBackendInfo
+	market        marketplace.Session
+	pluginSession plugins.Session
+	devices       devices.Session
+	loginStatus   func() (bool, string)
+	retryLogin    func()
 }
 
 func (l *liveState) work() {
@@ -318,11 +322,17 @@ func (l *liveState) enqueueWithin(job func(context.Context) func(), budget time.
 }
 func (l *liveState) poll(d *viewState) {
 	d.receiveUpdates()
+	if l.audit != nil {
+		l.audit.Update()
+	}
 	d.browseHistory(history.Reconcile)
 	l.loadSidebarCounts(d)
 	l.loadDetail(d)
 	l.releasePreviewHeap()
 	d.updateInvitation()
+	if d.workspaceLayout != nil && d.page == "settings" && d.settings.Value == "diagnostics" && l.loaded {
+		d.checkDiagnostics()
+	}
 	l.scheduleWake(d)
 }
 func (d *viewState) liveQueryKey() string { return searchQueryKey(d.historySearchQuery()) }
@@ -526,7 +536,7 @@ func liveErrorMessage(err error) string {
 func (d *viewState) projectLiveSyncChannels() {
 	l := d.live
 	previous := l.devices.Pairing.Backend
-	d.syncChannels, d.restartPending = l.devices.Pairing.SyncChannels(l.config.Current(), l.syncBackends, l.externalPlugins)
+	d.syncChannels, d.restartPending = l.devices.Pairing.SyncChannels(l.config.Current(), l.syncBackends, l.market.Installed)
 	if previous != l.devices.Pairing.Backend {
 		d.clearPairingQR()
 	}

@@ -1,7 +1,6 @@
 package desktopui
 
 import (
-	"context"
 	"fmt"
 	"reflect"
 	"strings"
@@ -11,87 +10,38 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
-const maxAuditDetailCacheEntries = 64
-
-type cachedAuditDetail struct {
-	detail           engineapi.AuditTraceDetail
-	historyAvailable bool
+type auditActions interface {
+	Refresh(desktopmodel.AuditFilter, string, string)
+	More()
+	Select(string, bool)
+	ApplyRange(string, string) bool
+	Export(string, bool, func(string, bool))
+	SaveRetention(int, func(bool))
+	Clear(func(bool))
 }
 
 type auditWorkspaceState struct {
-	ctx                    context.Context
-	cancel                 context.CancelFunc
-	management             auditManagementState
-	perf                   auditPerfState
-	nav                    desktopkit.NavState
-	search                 string
-	searchValue            *ui.Signal[string]
-	targetFilter           string
-	timeRange              string // "24h", "7d", "30d", "all"
-	traces                 []engineapi.AuditTraceSummary
-	nextCursor             string
-	availability           engineapi.AuditAvailability
-	selectedID             string
-	detail                 *engineapi.AuditTraceDetail
-	detailLoadedID         string
-	detailHistoryAvailable bool
-	detailFailed           bool
-	detailCache            map[string]cachedAuditDetail
-	detailCacheOrder       []string
-	detailLoadingID        string
-	detailLoadingSince     time.Time
-	detailRequestSeq       uint64
-	returnTraceID          string
-	readRevision           uint64
-	loading                bool
-	detailLoading          bool
-	loaded                 bool
-	dirty                  bool
-	listFailed             bool
-	lastQueryKey           string
-	mode                   *ui.Signal[string]
-	detailOpen             bool
-	narrowSearchOpen       bool
-	collapsedStages        map[string]bool
-	highlightStage         string
-	highlightUntil         time.Time
-}
-
-func (a *auditWorkspaceState) clearDetailLoading() {
-	a.detailLoading = false
-	a.detailLoadingID = ""
-	a.detailLoadingSince = time.Time{}
-}
-
-func (a *auditWorkspaceState) cacheDetail(traceID string, detail engineapi.AuditTraceDetail, histAvail bool) {
-	if traceID == "" {
-		return
-	}
-	if a.detailCache == nil {
-		a.detailCache = make(map[string]cachedAuditDetail)
-	}
-	if _, exists := a.detailCache[traceID]; !exists {
-		a.detailCacheOrder = append(a.detailCacheOrder, traceID)
-	}
-	a.detailCache[traceID] = cachedAuditDetail{
-		detail:           detail,
-		historyAvailable: histAvail,
-	}
-	for len(a.detailCacheOrder) > maxAuditDetailCacheEntries {
-		evict := a.detailCacheOrder[0]
-		a.detailCacheOrder = a.detailCacheOrder[1:]
-		if evict != traceID && evict != a.selectedID {
-			delete(a.detailCache, evict)
-		}
-	}
-}
-
-func (a *auditWorkspaceState) clearDetailCache() {
-	a.detailCache = nil
-	a.detailCacheOrder = nil
+	desktopmodel.AuditPage
+	actions          auditActions
+	canWrite         func() bool
+	canExport        bool
+	management       auditManagementState
+	perf             auditPerfState
+	nav              desktopkit.NavState
+	search           string
+	searchValue      *ui.Signal[string]
+	targetFilter     string
+	timeRange        string // "24h", "7d", "30d", "all"
+	mode             *ui.Signal[string]
+	detailOpen       bool
+	narrowSearchOpen bool
+	collapsedStages  map[string]bool
+	highlightStage   string
+	highlightUntil   time.Time
 }
 
 func (d *viewState) auditNavValue() string {
@@ -119,225 +69,16 @@ func (d *viewState) auditTimeRange() string {
 	return d.audit.timeRange
 }
 
-func (d *viewState) auditQuery() engineapi.AuditListQuery {
-	q := engineapi.AuditListQuery{
-		Search:   strings.TrimSpace(d.audit.search),
-		TargetID: strings.TrimSpace(d.audit.targetFilter),
-		Limit:    50,
+func (d *viewState) auditFilter() desktopmodel.AuditFilter {
+	return desktopmodel.AuditFilter{
+		Section: d.auditNavValue(), TimeRange: d.auditTimeRange(),
+		Search: d.audit.search, Target: d.audit.targetFilter,
 	}
-	now := time.Now()
-	switch d.auditTimeRange() {
-	case "24h":
-		q.SinceMs = now.Add(-24 * time.Hour).UnixMilli()
-	case "7d":
-		q.SinceMs = now.Add(-7 * 24 * time.Hour).UnixMilli()
-	case "30d":
-		q.SinceMs = now.Add(-30 * 24 * time.Hour).UnixMilli()
-	}
-	switch d.auditNavValue() {
-	case "blocked":
-		q.Impact = "blocked"
-	case "synced":
-		q.Impact = "synced"
-	case "failed":
-		q.Impact = "failed"
-	case "received":
-		q.Origin = "remote"
-	case "unknown":
-		q.Impact = "unknown"
-	case "system":
-		q.Kind = "system"
-	}
-	return q
 }
 
-func (d *viewState) auditQueryKey() string {
-	return fmt.Sprintf("%s|%s|%s|%s",
-		d.auditNavValue(),
-		d.auditTimeRange(),
-		strings.TrimSpace(d.audit.search),
-		strings.TrimSpace(d.audit.targetFilter),
-	)
-}
-
-func (d *viewState) refreshAudit(force bool) {
-	if force {
-		d.audit.dirty = true
-	}
-	d.live.loadAudit(d, force, "")
+func (d *viewState) refreshAudit() {
+	d.audit.actions.Refresh(d.auditFilter(), d.auditPerfWindow(), d.auditPerfRuntime())
 	d.publishView()
-}
-
-func (d *viewState) setAuditEnabled(enabled bool) {
-	if (d.audit != nil) == enabled {
-		return
-	}
-	if enabled {
-		ctx, cancel := context.WithCancel(d.live.ctx)
-		d.audit = &auditWorkspaceState{ctx: ctx, cancel: cancel}
-		d.audit.management.export = d.live.auditExporter
-		return
-	}
-	if d.page == "audit" {
-		d.returnToHistory()
-	}
-	if d.prevWorkspace == "audit" {
-		d.prevWorkspace = "history"
-	}
-	d.audit.cancel()
-	d.audit = nil
-	d.live.scheduleWake(d)
-}
-
-// A queued read or write belongs to exactly one workspace, even across rapid off/on changes.
-func (d *viewState) enqueueAudit(job func(context.Context) func()) bool {
-	session := d.audit.ctx
-	return d.live.enqueue(func(ctx context.Context) func() {
-		if session.Err() != nil {
-			return func() {}
-		}
-		ctx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		detach := context.AfterFunc(session, cancel)
-		defer detach()
-		apply := job(ctx)
-		return func() {
-			if session.Err() == nil {
-				apply()
-			}
-		}
-	})
-}
-
-func (l *liveState) loadAudit(d *viewState, force bool, cursor string) {
-	if l == nil || d.audit.loading {
-		return
-	}
-	key := d.auditQueryKey()
-	if !force && cursor == "" && d.audit.loaded && !d.audit.dirty && key == d.audit.lastQueryKey {
-		return
-	}
-	q := d.auditQuery()
-	q.Cursor = cursor
-	d.audit.loading = true
-	d.audit.dirty = false
-	d.audit.lastQueryKey = key
-	appendPage := cursor != ""
-	revision := d.audit.readRevision
-	if !d.enqueueAudit(func(ctx context.Context) func() {
-		reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		res, err := l.client.ListAuditTraces(reqCtx, q)
-		return func() {
-			if d.audit.readRevision != revision {
-				return
-			}
-			d.audit.loading = false
-			if d.auditQueryKey() != key {
-				if d.page == "audit" && d.auditTabValue() != "perf" {
-					l.loadAudit(d, false, "")
-				}
-				return
-			}
-			d.audit.loaded = true
-			d.audit.listFailed = err != nil
-			if err != nil {
-				return
-			}
-			d.audit.availability = res.Availability
-			d.audit.nextCursor = res.NextCursor
-			if appendPage {
-				d.audit.traces = append(d.audit.traces, res.Traces...)
-			} else {
-				d.audit.traces = res.Traces
-				d.audit.clearDetailCache()
-			}
-			if d.audit.selectedID != "" && d.audit.returnTraceID == "" {
-				found := false
-				for _, tr := range d.audit.traces {
-					if tr.TraceID == d.audit.selectedID {
-						found = true
-						break
-					}
-				}
-				if !found {
-					d.selectAuditTrace("")
-				}
-			}
-			if d.audit.selectedID == "" && len(d.audit.traces) > 0 {
-				d.audit.selectedID = d.audit.traces[0].TraceID
-			}
-			if d.audit.selectedID != "" {
-				l.loadAuditDetail(d, d.audit.selectedID, true)
-			}
-		}
-	}) {
-		d.audit.loading = false
-		d.audit.dirty = true
-	}
-}
-
-func (l *liveState) loadAuditDetail(d *viewState, traceID string, force bool) {
-	if l == nil || traceID == "" {
-		return
-	}
-	if d.audit.detailLoading && d.audit.detailLoadingID == traceID && !force {
-		return
-	}
-	if !force && d.audit.detailLoadedID == traceID && d.audit.detail != nil {
-		return
-	}
-	d.audit.detailRequestSeq++
-	reqSeq := d.audit.detailRequestSeq
-	d.audit.detailLoading = true
-	d.audit.detailLoadingID = traceID
-	if d.audit.detail == nil || d.audit.detail.Trace.TraceID != traceID {
-		d.audit.detailLoadingSince = time.Now()
-		l.scheduleWake(d)
-	} else {
-		d.audit.detailLoadingSince = time.Time{}
-	}
-	revision := d.audit.readRevision
-	if !d.enqueueAudit(func(ctx context.Context) func() {
-		reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		detail, err := l.client.GetAuditTrace(reqCtx, traceID)
-		histAvail := false
-		if err == nil && detail.Trace.HistoryID != "" {
-			if _, herr := l.client.GetHistory(reqCtx, detail.Trace.HistoryID); herr == nil {
-				histAvail = true
-			}
-		}
-		return func() {
-			if d.audit.readRevision != revision {
-				return
-			}
-			current := d.audit.detailRequestSeq == reqSeq
-			if err == nil && (current || d.audit.selectedID != traceID) {
-				d.audit.cacheDetail(traceID, detail, histAvail)
-			}
-			if current {
-				d.audit.clearDetailLoading()
-			}
-			if !current || d.audit.selectedID != traceID {
-				return
-			}
-			if err != nil {
-				d.audit.detail = nil
-				d.audit.detailLoadedID = ""
-				d.audit.detailFailed = true
-				return
-			}
-			d.audit.detailFailed = false
-			d.audit.detail = &detail
-			d.audit.detailLoadedID = traceID
-			d.audit.detailHistoryAvailable = histAvail
-		}
-	}) {
-		if d.audit.detailRequestSeq == reqSeq {
-			d.audit.clearDetailLoading()
-		}
-	}
 }
 
 func (d *viewState) auditWorkspace(k desktopkit.Kit) workspaceView {
@@ -370,23 +111,22 @@ func (d *viewState) auditWorkspace(k desktopkit.Kit) workspaceView {
 			return ""
 		}
 		if tab() == "perf" {
-			data := d.audit.perf.data
+			data := d.audit.Performance.Data
 			seconds := data.SampleIntervalMs / 1000
 			if seconds <= 0 {
 				seconds = 5
 			}
 			return fmt.Sprintf(d.tr("%d 个进程与插件 · 采样间隔 %ds"), len(data.Plugins), seconds)
 		}
-		av := d.audit.availability
-		if av.Status == "unavailable" && d.audit.loaded {
+		av := d.audit.Availability
+		if av.Status == "unavailable" && d.audit.Loaded {
 			return d.tr("采集不可用")
 		}
 		if av.Degraded || len(av.Gaps) > 0 {
 			return d.tr("采集降级")
 		}
-		return fmt.Sprintf(d.tr("共 %d 条"), len(d.audit.traces))
+		return fmt.Sprintf(d.tr("共 %d 条"), len(d.audit.Traces))
 	}
-	d.watchAuditWorkspace(revision)
 	ui.Watch(narrow, func(on, _ bool) {
 		if !on && d.audit.narrowSearchOpen {
 			d.audit.narrowSearchOpen = false
@@ -402,7 +142,7 @@ func (d *viewState) auditWorkspace(k desktopkit.Kit) workspaceView {
 				if tab() == "perf" {
 					return d.auditPerfShowBusy()
 				}
-				return d.audit.loading
+				return d.audit.Loading
 			},
 			Sidebar: func() { d.renderAuditSidebar(k, pal) },
 			Search: func() {
@@ -424,11 +164,11 @@ func (d *viewState) auditWorkspace(k desktopkit.Kit) workspaceView {
 						ui.Show(func() bool { return !narrow() }, func() { d.renderAuditToolbarFilters(k, 30, 8) })
 						ui.DynamicOn(func() bool {
 							revision.Get()
-							return d.audit.loading
+							return d.audit.Loading
 						}, func(busy bool) {
 							k.ToolbarIconButton(desktopkit.ToolbarIconButtonProps{
 								Icon: desktopkit.IconRetry, Label: d.tr("刷新"), Tooltip: d.tr("刷新审计日志"), Busy: busy, Disabled: busy,
-							}).Key("audit-refresh").OnClick(func() { d.refreshAudit(true) })
+							}).Key("audit-refresh").OnClick(func() { d.refreshAudit() })
 						})
 						d.renderAuditManagementMenu(k)
 					})
@@ -440,31 +180,7 @@ func (d *viewState) auditWorkspace(k desktopkit.Kit) workspaceView {
 	}
 }
 
-func (d *viewState) watchAuditWorkspace(revision *ui.Signal[uint64]) {
-	if d.live != nil && d.live.ctx.Err() == nil {
-		ui.Watch(revision.Get, func(_, _ uint64) {
-			if d.audit == nil {
-				return
-			}
-			before := [3]bool{d.audit.loading, d.audit.detailLoading, d.audit.perf.loading}
-			if d.auditTabValue() == "perf" {
-				d.live.loadAuditPerf(d, false)
-			} else {
-				d.live.loadAudit(d, false, "")
-				if !d.audit.detailFailed {
-					d.live.loadAuditDetail(d, d.audit.selectedID, false)
-				}
-			}
-			after := [3]bool{d.audit.loading, d.audit.detailLoading, d.audit.perf.loading}
-			if before != after {
-				d.publishView()
-			}
-		})
-	}
-}
-
 func (d *viewState) renderAuditWorkspaceBody(k desktopkit.Kit, pal auditPalette, tab func() string, winWidth func() float32) {
-	c := ui.Current()
 	body := ui.Column().Key("audit-body").Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Background(pal.workspaceBg))
 	bodyWidth := func() float32 {
 		if width := body.Size().Get().Width; width > 0 {
@@ -483,7 +199,6 @@ func (d *viewState) renderAuditWorkspaceBody(k desktopkit.Kit, pal auditPalette,
 	}
 	body.Children(func() {
 		ui.Show(func() bool { return tab() == "perf" }, func() {
-			d.scheduleAuditPerfUpdates(c)
 			d.renderAuditPerfViewResponsive(k, pal, bodyWidth)
 		}, func() {
 			d.renderAuditAvailabilityBanner(k)
@@ -513,7 +228,7 @@ func (d *viewState) renderAuditSearch(k desktopkit.Kit, pal auditPalette, narrow
 			Placeholder: d.tr("搜索 Trace ID、历史 ID、原因码…"),
 			OnChange: func() {
 				d.audit.search = value.Peek()
-				d.refreshAudit(true)
+				d.refreshAudit()
 			},
 			OnEscape: func() {
 				if narrow() {
@@ -580,13 +295,13 @@ func (d *viewState) renderAuditToolbarFilters(k desktopkit.Kit, controlH, contro
 	ui.Watch(device.Get, func(next, _ string) {
 		if d.audit.targetFilter != next {
 			d.audit.targetFilter = next
-			d.refreshAudit(true)
+			d.refreshAudit()
 		}
 	})
 	ui.Watch(timeRange.Get, func(next, _ string) {
 		if d.auditTimeRange() != next {
 			d.audit.timeRange = next
-			d.refreshAudit(true)
+			d.refreshAudit()
 		}
 	})
 	items := ui.NewMemoFunc(func() []desktopkit.SelectItem {
@@ -620,7 +335,7 @@ func (d *viewState) renderAuditToolbarFilters(k desktopkit.Kit, controlH, contro
 			if d.auditTabValue() == "copy" {
 				d.audit.nav.SetValue("all")
 			}
-			d.refreshAudit(true)
+			d.refreshAudit()
 		})
 	})
 }
@@ -664,29 +379,23 @@ func (d *viewState) renderAuditSidebar(k desktopkit.Kit, pal auditPalette) {
 			}
 			ui.DynamicOn(func() storage {
 				d.viewRevision().Get()
-				av := d.audit.availability
+				av := d.audit.Availability
 				unavailable, writing, _ := d.auditManagementStatus()
-				return storage{d.audit.loaded, unavailable, writing, av.RetentionDays, av.DiskBytes, av.DiskLimitBytes}
+				return storage{d.audit.Loaded, unavailable, writing, av.RetentionDays, av.DiskBytes, av.DiskLimitBytes}
 			}, func(_ storage) { d.renderAuditSidebarFooter(k, pal) })
 		},
 		OnEvent: func() {
 			if !d.audit.nav.Changed() {
 				return
 			}
-			d.audit.returnTraceID = ""
 			d.audit.detailOpen = false
-			d.selectAuditTrace("")
-			if d.auditNavValue() == "perf" {
-				d.refreshAuditPerf()
-			} else {
-				d.refreshAudit(true)
-			}
+			d.refreshAudit()
 		},
 	}).Style(s.Grow(1))
 }
 
 func (d *viewState) renderAuditSidebarFooter(k desktopkit.Kit, pal auditPalette) {
-	av := d.audit.availability
+	av := d.audit.Availability
 	retDays := av.RetentionDays
 	if retDays <= 0 {
 		retDays = 30
@@ -754,11 +463,11 @@ func (d *viewState) renderAuditAvailabilityBanner(k desktopkit.Kit) {
 }
 
 func (d *viewState) auditAvailabilityBanner() (desktopkit.StatusTone, string) {
-	av := d.audit.availability
-	if d.audit.listFailed {
+	av := d.audit.Availability
+	if d.audit.ListFailed {
 		return desktopkit.StatusCritical, d.tr("无法读取本地审计日志。请重试。")
 	}
-	if av.Status == "unavailable" && d.audit.loaded {
+	if av.Status == "unavailable" && d.audit.Loaded {
 		return desktopkit.StatusWarning, d.tr("本机审计采集当前不可用，无法确认该时段内的操作记录。")
 	}
 	if av.Degraded || len(av.Gaps) > 0 {
@@ -814,7 +523,7 @@ func (d *viewState) renderAuditSplit(k desktopkit.Kit, pal auditPalette, width f
 func (d *viewState) renderAuditMasterEmpty(k desktopkit.Kit, pal auditPalette) {
 	msg := d.tr("暂无匹配的生命周期记录")
 	hint := d.tr("请调整筛选条件。空列表只表示没有匹配的记录。")
-	if d.audit.loading {
+	if d.audit.Loading {
 		msg = d.tr("正在加载审计记录…")
 		hint = ""
 	}
@@ -835,12 +544,12 @@ func (d *viewState) renderAuditMasterList(k desktopkit.Kit, pal auditPalette) {
 		ui.Column().Key("col").Children(func() {
 			traces := ui.NewMemoFunc(func() []engineapi.AuditTraceSummary {
 				revision.Get()
-				return d.audit.traces
+				return d.audit.Traces
 			}, func(a, b []engineapi.AuditTraceSummary) bool { return reflect.DeepEqual(a, b) })
 			ui.Show(func() bool { return len(traces.Get()) == 0 }, func() {
 				ui.DynamicOn(func() bool {
 					revision.Get()
-					return d.audit.loading
+					return d.audit.Loading
 				}, func(_ bool) { d.renderAuditMasterEmpty(k, pal) })
 			}, func() {
 				ui.Dynamic(func() {
@@ -856,12 +565,12 @@ func (d *viewState) renderAuditMasterList(k desktopkit.Kit, pal auditPalette) {
 				})
 				ui.Show(func() bool {
 					revision.Get()
-					return d.audit.nextCursor != ""
+					return d.audit.HasMore
 				}, func() {
 					ui.Row().Key("more-wrap").Style(s.Padding(12, 16), s.Justify(s.Center)).Children(func() {
 						k.Button(d.tr("加载更多"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall}).
-							Key("more").Disabled(func() bool { revision.Get(); return d.audit.loading }).OnClick(func() {
-							d.live.loadAudit(d, true, d.audit.nextCursor)
+							Key("more").Disabled(func() bool { revision.Get(); return d.audit.Loading }).OnClick(func() {
+							d.audit.actions.More()
 							d.publishView()
 						})
 					})
@@ -871,47 +580,21 @@ func (d *viewState) renderAuditMasterList(k desktopkit.Kit, pal auditPalette) {
 	})
 }
 
-func (d *viewState) selectAuditTrace(traceID string) {
-	if d.audit.selectedID == traceID {
-		return
-	}
-	d.audit.selectedID = traceID
-	d.audit.detailFailed = false
-	if traceID == "" {
-		d.audit.detail = nil
-		d.audit.detailLoadedID = ""
-		d.audit.clearDetailLoading()
-		return
-	}
-	if cached, ok := d.audit.detailCache[traceID]; ok {
-		det := cached.detail
-		d.audit.detail = &det
-		d.audit.detailHistoryAvailable = cached.historyAvailable
-		d.audit.clearDetailLoading()
-		if det.Trace.Stages.Sync == "pending" || det.Trace.Stages.Sync == "in_flight" {
-			d.audit.detailLoadedID = ""
-		} else {
-			d.audit.detailLoadedID = traceID
-		}
-		return
-	}
-}
-
 func (d *viewState) renderAuditInspectorPane(k desktopkit.Kit, pal auditPalette, singlePane bool, width func() float32) {
 	revision := d.viewRevision()
 	stage := ui.Column().Key("detail-stage").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Background(pal.workspaceBg), s.Overflow(s.Clip))
 	active := func() string {
 		revision.Get()
-		if d.audit.selectedID != "" && !d.audit.detailFailed && d.audit.detail != nil {
-			return d.audit.detail.Trace.TraceID
+		if d.audit.SelectedID != "" && !d.audit.DetailFailed && d.audit.Detail != nil {
+			return d.audit.Detail.Trace.TraceID
 		}
 		return ""
 	}
 	switchProgress := desktopkit.DetailSwitchProgress(active)
 	desktopkit.ApplyStaleDimming(stage, func() bool {
 		revision.Get()
-		return d.audit.detailLoading && d.audit.detail != nil && d.audit.detail.Trace.TraceID != d.audit.selectedID &&
-			!d.audit.detailLoadingSince.IsZero() && time.Since(d.audit.detailLoadingSince) >= foregroundLoadingIndicatorDelay
+		return d.audit.DetailLoading && d.audit.Detail != nil && d.audit.Detail.Trace.TraceID != d.audit.SelectedID &&
+			!d.audit.DetailLoadingSince.IsZero() && time.Since(d.audit.DetailLoadingSince) >= foregroundLoadingIndicatorDelay
 	})
 	stage.Children(func() {
 		ui.DynamicOn(active, func(id string) {
@@ -938,7 +621,7 @@ func (d *viewState) renderAuditInspectorPane(k desktopkit.Kit, pal auditPalette,
 					case w > 0 && w < 540:
 						tier = 460
 					}
-					return inspector{d.audit.detail, d.audit.returnTraceID, d.audit.selectedID != "", d.audit.detailFailed, d.audit.detailHistoryAvailable, tier}
+					return inspector{d.audit.Detail, d.audit.ReturnTraceID, d.audit.SelectedID != "", d.audit.DetailFailed, d.audit.DetailHistoryAvailable, tier}
 				}, func(state inspector) {
 					d.renderAuditInspector(k, pal, singlePane, float32(state.widthTier))
 				})

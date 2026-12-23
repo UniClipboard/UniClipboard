@@ -10,6 +10,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/plugins"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -38,8 +40,8 @@ func newSmartPreviewTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 		jobs:    make(chan func(context.Context) func(), 16),
 		items:   map[string]api.HistoryItem{},
 
-		config:            settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
-		marketplaceLoaded: true,
+		config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
+		market: marketplace.Session{Loaded: true},
 	}
 	return &Desktop{d: d}, cancel
 }
@@ -129,7 +131,7 @@ func TestSmartPreviewSettingsListAndDetailRender(t *testing.T) {
 }
 
 func TestParseExcludedDomainsDraft(t *testing.T) {
-	got := parseExcludedDomainsDraft(" intranet.example , corp.local，, internal.test ")
+	got := plugins.ExcludedDomains(" intranet.example , corp.local，, internal.test ")
 	want := []string{"intranet.example", "corp.local", "internal.test"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)

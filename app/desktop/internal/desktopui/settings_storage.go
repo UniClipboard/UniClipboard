@@ -1,182 +1,107 @@
 package desktopui
 
 import (
-	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/storage"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
-// Storage settings retain aggregate ledger data and host-owned UI actions.
-// Configuration owns the saved and active receive paths.
 type storageSettingsState struct {
-	requested, loaded, loading bool
-	storedBytes, reservedBytes int64
-	fileCount, heldCount       int
-	message                    string
-	openDirectory              func() error
-	opening                    bool
-	openMessage                string
-	clearing                   bool
-	pickReceiveDirectory       func(title, start string) (string, error)
-	pickingReceiveDirectory    bool
+	storage.Session
+	openMessage string
 }
 
 func (d *viewState) clearAllHistory() {
 	l := d.live
-	if l == nil || l.busy || d.storage.clearing {
+	if l == nil || l.busy {
 		return
 	}
-	d.storage.clearing = true
-	l.startBusy("正在处理…")
-	client := l.client
-	if !l.enqueueWithin(func(ctx context.Context) func() {
-		deleted, total, err := history.ClearSnapshot(ctx, client)
-		return func() {
-			d.storage.clearing = false
-			l.stopBusy()
-			l.history.Reload()
-			if deleted > 0 {
-				d.refreshStorageUsage()
-			}
-			switch {
-			case err != nil && total > 0:
-				d.toastError(fmt.Sprintf(d.tr("清空历史失败。已处理 %d/%d 条，请重试。"), deleted, total), desktopkit.ToastOptions{ID: "history-clear"})
-			case err != nil:
-				d.toastError(d.tr("无法清空历史。请重试。"), desktopkit.ToastOptions{ID: "history-clear"})
-			case total == 0:
-				d.toastInfo(d.tr("没有可清空的历史记录。"), desktopkit.ToastOptions{ID: "history-clear"})
-			default:
-				d.toastSuccess(fmt.Sprintf(d.tr("已删除 %d 条历史记录。"), deleted), desktopkit.ToastOptions{ID: "history-clear"})
-			}
-		}
-	}, 10*time.Minute) {
-		d.storage.clearing = false
+	if d.storage.Clear(l.client, l.enqueueWithin, &l.history, d.storageReadFailed, func(deleted, total int, failed bool) {
 		l.stopBusy()
+		switch {
+		case failed && total > 0:
+			d.toastError(fmt.Sprintf(d.tr("清空历史失败。已处理 %d/%d 条，请重试。"), deleted, total), desktopkit.ToastOptions{ID: "history-clear"})
+		case failed:
+			d.toastError(d.tr("无法清空历史。请重试。"), desktopkit.ToastOptions{ID: "history-clear"})
+		case total == 0:
+			d.toastInfo(d.tr("没有可清空的历史记录。"), desktopkit.ToastOptions{ID: "history-clear"})
+		default:
+			d.toastSuccess(fmt.Sprintf(d.tr("已删除 %d 条历史记录。"), deleted), desktopkit.ToastOptions{ID: "history-clear"})
+		}
+	}) {
+		l.startBusy("正在处理…")
 	}
 }
 
 // SetStorageDirectoryOpener binds the host-owned profile directory action.
 // Configure the callback on the view thread; it runs on the existing I/O worker.
 func (s *Desktop) SetStorageDirectoryOpener(open func() error) {
-	s.d.storage.openDirectory = open
+	s.d.storage.OpenDirectory = open
 }
 
 // SetReceiveDirectoryPicker binds the host-owned folder picker. An empty path
 // with no error means the user canceled.
 func (s *Desktop) SetReceiveDirectoryPicker(pick func(title, start string) (string, error)) {
-	s.d.storage.pickReceiveDirectory = pick
+	s.d.storage.PickDirectory = pick
 }
 
 func (d *viewState) chooseReceiveDirectory() {
-	l, s := d.live, &d.storage
-	if l == nil || !l.loaded || l.busy || s.pickingReceiveDirectory || s.pickReceiveDirectory == nil {
+	l := d.live
+	if l == nil || !l.loaded || l.busy {
 		return
 	}
-	pick := s.pickReceiveDirectory
-	current := l.config.Current().Config.Storage.Inbox
-	start := current
-	if start == "" && !slices.Contains(l.config.Current().RestartRequired, "storage.inbox") {
-		start = l.config.Current().ResolvedInbox
-	}
-	title := d.tr("接收文件保存目录")
-	s.pickingReceiveDirectory = true
-	go func() {
-		selected, err := pick(title, start)
-		select {
-		case <-l.ctx.Done():
-		case l.results <- func() {
-			s.pickingReceiveDirectory = false
-			switch {
-			case err != nil:
-				d.toastError(d.tr("无法选择接收目录。请选择应用数据目录之外的可用文件夹。"))
-			case selected == "":
-			case l.busy || l.config.Current().Config.Storage.Inbox != current:
-				d.toastWarning(d.tr("无法保存接收目录。请重新选择。"))
-			default:
-				d.setReceiveDirectory(selected)
-			}
-		}:
-			l.wake()
+	d.storage.Choose(l.ctx, l.post, d.tr("接收文件保存目录"), &l.config, func(edit settings.Edit, err error) {
+		switch {
+		case errors.Is(err, storage.ErrPick):
+			d.toastError(d.tr("无法选择接收目录。请选择应用数据目录之外的可用文件夹。"))
+		case err != nil || l.busy || !l.loaded:
+			d.toastWarning(d.tr("无法保存接收目录。请重新选择。"))
+		default:
+			d.editSettings(edit)
 		}
-	}()
+	})
 }
 
 func (d *viewState) setReceiveDirectory(directory string) {
 	l := d.live
-	if l == nil || !l.loaded || l.busy || d.storage.pickingReceiveDirectory || l.config.Current().Config.Storage.Inbox == directory {
+	if l == nil || !l.loaded || l.busy || d.storage.Picking || l.config.Current().Config.Storage.Inbox == directory {
 		return
 	}
 	d.editSettings(settings.Inbox(directory))
 }
 
 func (d *viewState) refreshStorageUsage() {
-	l := d.live
-	if l == nil || d.storage.loading {
-		return
-	}
-	d.storage.requested, d.storage.loading = true, true
-	client := l.client
-	if !l.enqueueWithin(func(ctx context.Context) func() {
-		state, err := client.FileCache(ctx)
-		return func() {
-			d.storage.loading = false
-			if err != nil {
-				d.storage.message = "无法刷新缓存用量。请重试。"
-				msg := d.tr(d.storage.message)
-				if d.storage.loaded {
-					msg += " " + d.tr("下方显示上次成功读取的用量。")
-				}
-				d.toastWarning(msg, desktopkit.ToastOptions{ID: "storage-usage"})
-				return
-			}
-			held := 0
-			for _, file := range state.Files {
-				if file.Held {
-					held++
-				}
-			}
-			d.storage.storedBytes, d.storage.reservedBytes = state.StoredBytes, state.ReservedBytes
-			d.storage.fileCount, d.storage.heldCount = len(state.Files), held
-			d.storage.loaded, d.storage.message = true, ""
-		}
-	}, 5*time.Second) {
-		d.storage.loading = false
-		d.storage.message = "无法刷新缓存用量。请重试。"
-		d.toastWarning(d.tr(d.storage.message), desktopkit.ToastOptions{ID: "storage-usage"})
+	if l := d.live; l != nil {
+		d.storage.Refresh(l.client, l.enqueueWithin, d.storageReadFailed)
 	}
 }
 
+func (d *viewState) storageReadFailed() {
+	msg := d.tr("无法刷新缓存用量。请重试。")
+	if d.storage.Loaded {
+		msg += " " + d.tr("下方显示上次成功读取的用量。")
+	}
+	d.toastWarning(msg, desktopkit.ToastOptions{ID: "storage-usage"})
+}
+
 func (d *viewState) openStorageDirectory() {
-	l := d.live
-	open := d.storage.openDirectory
-	if l == nil || open == nil || d.storage.opening {
+	if d.live == nil {
 		return
 	}
-	d.storage.opening, d.storage.openMessage = true, ""
-	if !l.enqueue(func(context.Context) func() {
-		err := open()
-		return func() {
-			d.storage.opening = false
-			if err != nil {
-				d.storage.openMessage = "无法打开数据目录。请重试。"
-				d.toastError(d.tr(d.storage.openMessage), desktopkit.ToastOptions{ID: "storage-open"})
-			}
-		}
-	}) {
-		d.storage.opening = false
+	d.storage.openMessage = ""
+	d.storage.Open(d.live.enqueue, func() {
 		d.storage.openMessage = "无法打开数据目录。请重试。"
 		d.toastError(d.tr(d.storage.openMessage), desktopkit.ToastOptions{ID: "storage-open"})
-	}
+	})
 }
 
 func (d *viewState) storageBudgetGroup(k desktopkit.Kit, cfg *config.Config, save func()) {
@@ -217,11 +142,7 @@ func (d *viewState) storageBudgetGroup(k desktopkit.Kit, cfg *config.Config, sav
 			}), Items: items, Disabled: l.showBusy()})
 		}).Key("quota")
 
-		pending := slices.Contains(l.config.Current().RestartRequired, "storage.inbox")
-		inbox := cfg.Storage.Inbox
-		if inbox == "" && !pending {
-			inbox = l.config.Current().ResolvedInbox
-		}
+		inbox, pending := storage.ReceiveDirectory(l.config.Current())
 		if inbox == "" {
 			inbox = d.tr("系统默认目录")
 		}
@@ -234,10 +155,10 @@ func (d *viewState) storageBudgetGroup(k desktopkit.Kit, cfg *config.Config, sav
 			Description:        description,
 			KeepControlsInline: true,
 		}, nil, func() {
-			disabled := l.showBusy() || d.storage.pickingReceiveDirectory
+			disabled := l.showBusy() || d.storage.Picking
 			ui.Column().Key("inbox-actions").Style(style.Align(style.End), style.Gap(4)).Children(func() {
 				k.Button(d.tr("选择文件夹…"), desktopkit.ButtonProps{
-					Size: desktopkit.SizeSmall, Disabled: disabled || d.storage.pickReceiveDirectory == nil,
+					Size: desktopkit.SizeSmall, Disabled: disabled || d.storage.PickDirectory == nil,
 				}).Key("choose-receive-directory").OnClick(func() {
 					defer d.publishView()
 					d.chooseReceiveDirectory()
@@ -263,9 +184,6 @@ func (d *viewState) storageBudgetGroup(k desktopkit.Kit, cfg *config.Config, sav
 }
 
 func (d *viewState) storageCacheGroup(k desktopkit.Kit) {
-	if !d.storage.requested {
-		d.refreshStorageUsage()
-	}
 	s := &d.storage
 
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
@@ -275,8 +193,8 @@ func (d *viewState) storageCacheGroup(k desktopkit.Kit) {
 				Variant:  desktopkit.Subtle,
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconRetry,
-				Disabled: s.loading,
-				Busy:     s.loading,
+				Disabled: s.Loading,
+				Busy:     s.Loading,
 			}).Key("refresh-storage").OnClick(func() {
 				defer d.publishView()
 				d.refreshStorageUsage()
@@ -285,13 +203,13 @@ func (d *viewState) storageCacheGroup(k desktopkit.Kit) {
 		Footer: d.tr("仅显示应用管理的接收文件缓存。"),
 	}, func() {
 		ui.Column().Key("cache-metrics").Style(style.Padding(14, 16), style.Gap(10), style.MinWidth(0)).Children(func() {
-			if s.loaded {
+			if s.Loaded {
 				ui.Row().Key("facts").Style(style.Wrap(true), style.Gap(8), style.MinWidth(0)).Children(func() {
 					for _, tile := range []struct{ id, label, value string }{
-						{"stored", d.tr("已存储文件"), humanBytes(s.storedBytes)},
-						{"reserved", d.tr("传输预留空间"), humanBytes(s.reservedBytes)},
-						{"files", d.tr("缓存文件数"), fmt.Sprint(s.fileCount)},
-						{"held", d.tr("使用中文件数"), fmt.Sprint(s.heldCount)},
+						{"stored", d.tr("已存储文件"), humanBytes(s.StoredBytes)},
+						{"reserved", d.tr("传输预留空间"), humanBytes(s.ReservedBytes)},
+						{"files", d.tr("缓存文件数"), strconv.Itoa(s.FileCount)},
+						{"held", d.tr("使用中文件数"), strconv.Itoa(s.HeldCount)},
 					} {
 						ui.Column().Key(tile.id).Style(style.Basis(140), style.Grow(1), style.MinWidth(120), style.Padding(9, 11), style.Gap(2), style.Radius(9), style.Background(k.SubtleCardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("border-button-default"))).Children(func() {
 							k.Text(tile.label, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("l")
@@ -300,7 +218,7 @@ func (d *viewState) storageCacheGroup(k desktopkit.Kit) {
 						})
 					}
 				})
-			} else if s.loading {
+			} else if s.Loading {
 				k.Text(d.tr("正在读取缓存用量…"), footnote).Key("loading")
 			}
 		})
@@ -319,7 +237,7 @@ func (d *viewState) storageLocalDataGroup(k desktopkit.Kit) {
 			k.Button(d.tr("打开数据目录"), desktopkit.ButtonProps{
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconFolder,
-				Disabled: s.openDirectory == nil || s.opening,
+				Disabled: s.OpenDirectory == nil || s.Opening,
 			}).Key("open-data-directory").OnClick(func() {
 				defer d.publishView()
 				d.openStorageDirectory()

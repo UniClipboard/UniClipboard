@@ -145,7 +145,7 @@ func (d *viewState) generalSettings(k desktopkit.Kit) {
 			}
 		}, func(_ languageAndDeviceView) { d.languageAndDeviceSettings(k) })
 		d.startupSettings(k)
-		ui.DynamicOn(revision.Get, func(_ uint64) { d.cliInstallSettingsGroup(k) })
+		d.cliInstallSettings(k)
 	})
 }
 
@@ -527,10 +527,10 @@ func (d *viewState) clearHistorySettingsRow(k desktopkit.Kit) {
 	}, nil, func() {
 		k.Button(d.tr("清空历史"), desktopkit.ButtonProps{
 			Size:     desktopkit.SizeSmall,
-			Disabled: l.showBusy() || d.storage.clearing,
-			Busy:     d.storage.clearing,
+			Disabled: l.showBusy() || d.storage.Clearing,
+			Busy:     d.storage.Clearing,
 		}).Key("clear").OnClick(func() {
-			if l.busy || d.storage.clearing {
+			if l.busy || d.storage.Clearing {
 				return
 			}
 			defer d.publishView()

@@ -5,17 +5,15 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/cloud"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	engineapi "github.com/uniclipboard/unic/engine/api"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/relayclient"
-	"github.com/uniclipboard/unic/internal/relaycrypto"
 )
 
 type relaySettingsState struct {
@@ -27,35 +25,12 @@ type relaySettingsState struct {
 	accessKeyErr   string
 }
 
-func (d *viewState) relayReadyCounts() (ready, total int) {
-	for _, dev := range d.devices {
-		hasTailcat := false
-		isReady := false
-		for _, b := range dev.bindings {
-			if b.instanceID == string(engineapi.BackendTailcat) && b.state == "authorized" {
-				hasTailcat = true
-				if b.relayRouteReady {
-					isReady = true
-				}
-			}
-		}
-		if hasTailcat {
-			total++
-			if isReady {
-				ready++
-			}
-		}
-	}
-	return ready, total
-}
-
 func (d *viewState) relaySettingsGroup(k desktopkit.Kit, cfg *config.Config, save func()) {
-	d.ensureCloudSessionLoaded()
 	syncPaused := !cfg.Sync.Enabled
 	relayDim := syncPaused || !cfg.Sync.Relay.Enabled
-	officialMode := strings.TrimSpace(cfg.Sync.Relay.URL) == ""
-	hasFallback := hasRelayFallbackKey(*cfg)
-	readyDevices, totalDevices := d.relayReadyCounts()
+	officialMode := cloud.UsesOfficialRelay(cfg.Sync.Relay)
+	hasFallback := cloud.HasFallback(cfg.Sync.Relay)
+	readyDevices, totalDevices := cloud.ReadyCounts(d.live.devices.Peers())
 	if cfg.Sync.Relay.URL != d.relay.urlSynced && d.relay.urlDraft == d.relay.urlSynced {
 		d.relay.urlDraft = cfg.Sync.Relay.URL
 		d.relay.urlSynced = cfg.Sync.Relay.URL
@@ -64,11 +39,11 @@ func (d *viewState) relaySettingsGroup(k desktopkit.Kit, cfg *config.Config, sav
 		Title:    d.tr("混合中转"),
 		Trailing: func() { d.relayStatusPill(k, syncPaused, cfg.Sync.Relay.Enabled, readyDevices, totalDevices) },
 	}, func() {
-		d.relayEnabledRow(k, cfg, save, syncPaused, officialMode, hasFallback)
+		d.relayEnabledRow(k, cfg, save, syncPaused)
 		d.relayURLRow(k, cfg, save, syncPaused)
 		d.relayMaxBytesRow(k, cfg, save, relayDim)
 		if officialMode {
-			d.relayCloudAccountRow(k, cfg, syncPaused, hasFallback)
+			d.relayCloudAccountRow(k, syncPaused, hasFallback)
 		} else {
 			d.relayAccessKeyRow(k, cfg, syncPaused)
 		}
@@ -102,26 +77,21 @@ func (d *viewState) relayStatusPill(k desktopkit.Kit, syncPaused, enabled bool, 
 
 func (d *viewState) applyRelayURL(cfg *config.Config, save func(), trimmed string) {
 	prevURL := cfg.Sync.Relay.URL
+	if err := d.live.cloud.ChangeOrigin(&cfg.Sync.Relay, trimmed); err != nil {
+		d.relay.urlErr = d.tr("请输入有效的 http(s) 地址")
+		return
+	}
 	d.relay.urlErr = ""
-	d.relay.urlDraft = trimmed
-	d.relay.urlSynced = trimmed
-	cfg.Sync.Relay.URL = trimmed
-	if trimmed != prevURL {
+	d.relay.urlDraft, d.relay.urlSynced = cfg.Sync.Relay.URL, cfg.Sync.Relay.URL
+	if cfg.Sync.Relay.URL != prevURL {
 		d.relay.editingKey = false
 		d.relay.accessKeyDraft = ""
 		d.relay.accessKeyErr = ""
-		d.cloud.err = ""
-		d.cloud.lastStatAt = time.Time{}
-		d.clearCloudUsage()
-		cfg.Sync.Relay.AccessKeySet = false
-		if trimmed == "" && !d.cloud.signedIn && !cfg.Sync.Relay.EnvAccessKeySet {
-			cfg.Sync.Relay.Enabled = false
-		}
 	}
 	save()
 }
 
-func (d *viewState) relayEnabledRow(k desktopkit.Kit, cfg *config.Config, save func(), syncPaused, officialMode, hasFallback bool) {
+func (d *viewState) relayEnabledRow(k desktopkit.Kit, cfg *config.Config, save func(), syncPaused bool) {
 	l := d.live
 	k.SettingsRow(desktopkit.SettingsRowProps{
 		Label:       d.tr("启用混合中转"),
@@ -130,25 +100,19 @@ func (d *viewState) relayEnabledRow(k desktopkit.Kit, cfg *config.Config, save f
 	}, nil, func() {
 		relaySwitch := cfg.Sync.Relay.Enabled
 		k.Switch(settingsValue(relaySwitch, func(next bool) {
-			if l.busy || syncPaused || d.cloud.busy {
+			if l.busy || syncPaused || d.live.cloud.Busy() {
 				d.publishView()
 				return
 			}
-			relaySwitch = next
-			if relaySwitch && !cfg.Sync.Relay.Enabled && officialMode && !d.cloud.session.HasActiveCredential(time.Now()) && !hasFallback {
-				if d.cloud.signedIn {
-					d.provisionCloudRelay(*cfg)
-				} else {
-					d.startCloudLogin(*cfg, true)
-				}
+			if op := d.live.cloud.Toggle(&cfg.Sync.Relay, next); op != cloud.Idle {
+				d.startCloud(op)
 				d.publishView()
-			} else {
-				cfg.Sync.Relay.Enabled = relaySwitch
-				save()
+				return
 			}
+			save()
 		}), desktopkit.SwitchProps{
 			Label:    d.tr("启用混合中转"),
-			Disabled: l.showBusy() || syncPaused || d.cloud.showBusy(),
+			Disabled: l.showBusy() || syncPaused || d.showCloudBusy(),
 		})
 	}).Key("relay-enabled")
 }
@@ -167,7 +131,7 @@ func (d *viewState) relayURLRow(k desktopkit.Kit, cfg *config.Config, save func(
 					return
 				}
 				defer d.publishView()
-				d.saveRelayURL(cfg, save)
+				d.applyRelayURL(cfg, save, d.relay.urlDraft)
 			}
 			props := settingsDraft(&d.relay.urlDraft, desktopkit.TextFieldProps{
 				Label: d.tr("服务地址"), Placeholder: relayclient.DefaultURL, Disabled: l.showBusy() || syncPaused,
@@ -196,20 +160,6 @@ func (d *viewState) relayURLRow(k desktopkit.Kit, cfg *config.Config, save func(
 			}
 		})
 	}).Key("relay-url")
-}
-
-func (d *viewState) saveRelayURL(cfg *config.Config, save func()) {
-	trimmed := strings.TrimSpace(d.relay.urlDraft)
-	if trimmed == "" {
-		d.applyRelayURL(cfg, save, "")
-		return
-	}
-	normalized, err := relaycrypto.NormalizeRelayOrigin(trimmed)
-	if err != nil {
-		d.relay.urlErr = d.tr("请输入有效的 http(s) 地址")
-		return
-	}
-	d.applyRelayURL(cfg, save, normalized)
 }
 
 func (d *viewState) relayMaxBytesRow(k desktopkit.Kit, cfg *config.Config, save func(), relayDim bool) {
@@ -258,16 +208,16 @@ func (d *viewState) relayMaxBytesRow(k desktopkit.Kit, cfg *config.Config, save 
 	}).Key("relay-max-bytes")
 }
 
-func (d *viewState) relayCloudAccountRow(k desktopkit.Kit, cfg *config.Config, syncPaused, hasFallback bool) {
+func (d *viewState) relayCloudAccountRow(k desktopkit.Kit, syncPaused, hasFallback bool) {
 	l := d.live
-	disabled := func() bool { return l.showBusy() || syncPaused || d.cloud.showBusy() }
-	logout := func() { d.runRelayAccountAction(syncPaused, func() { d.startCloudLogout(*cfg) }) }
-	login := func() { d.runRelayAccountAction(syncPaused, func() { d.startCloudLogin(*cfg, true) }) }
+	disabled := func() bool { return l.showBusy() || syncPaused || d.showCloudBusy() }
+	logout := func() { d.runRelayAccountAction(syncPaused, func() { d.startCloud(cloud.Logout) }) }
+	login := func() { d.runRelayAccountAction(syncPaused, func() { d.startCloud(cloud.Login) }) }
 	switch {
-	case d.cloud.signedIn:
+	case d.live.cloud.SignedIn():
 		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("云服务账号"),
-			Description: fmt.Sprintf(d.tr("已登录 %s"), d.cloud.session.User.DisplayLabel()),
+			Description: fmt.Sprintf(d.tr("已登录 %s"), d.live.cloud.Label()),
 			Dim:         syncPaused,
 		}, nil, func() {
 			ui.Row().Key("relay-cloud-actions").Style(s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -279,7 +229,7 @@ func (d *viewState) relayCloudAccountRow(k desktopkit.Kit, cfg *config.Config, s
 				}).Key("relay-cloud-logout").OnClick(logout)
 			})
 		}).Key("relay-cloud-account")
-	case d.cloud.reauthRequired:
+	case d.live.cloud.ReauthRequired():
 		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("云服务账号"),
 			Description: d.tr("登录已失效，请重新登录。"),
@@ -304,8 +254,8 @@ func (d *viewState) relayCloudAccountRow(k desktopkit.Kit, cfg *config.Config, s
 			Description: accountDesc,
 			Dim:         syncPaused,
 		}, nil, func() {
-			if d.cloud.showBusy() {
-				settingsPill(k, d.cloud.busyLabel, desktopkit.StatusWarning, true, false)
+			if d.showCloudBusy() {
+				settingsPill(k, d.cloudBusyLabel(), desktopkit.StatusWarning, true, false)
 			} else {
 				k.Button(d.tr("登录"), desktopkit.ButtonProps{
 					Size:     desktopkit.SizeSmall,
@@ -315,13 +265,13 @@ func (d *viewState) relayCloudAccountRow(k desktopkit.Kit, cfg *config.Config, s
 			}
 		}).Key("relay-cloud-account")
 	}
-	if d.cloud.err != "" {
-		settingsNoteRow(k, d.cloud.err)
+	if d.live.cloud.Err != nil {
+		settingsNoteRow(k, d.cloudError())
 	}
 }
 
 func (d *viewState) runRelayAccountAction(syncPaused bool, action func()) {
-	if d.live.busy || syncPaused || d.cloud.busy {
+	if d.live.busy || syncPaused || d.live.cloud.Busy() {
 		return
 	}
 	defer d.publishView()
@@ -346,7 +296,7 @@ func (d *viewState) relayAccessKeyRow(k desktopkit.Kit, cfg *config.Config, sync
 		Dim:         syncPaused,
 	}, keyLabelExtra, func() {
 		if d.relay.editingKey && !syncPaused {
-			d.relayAccessKeyEditor(k, cfg, syncPaused)
+			d.relayAccessKeyEditor(k, syncPaused)
 			return
 		}
 
@@ -354,7 +304,7 @@ func (d *viewState) relayAccessKeyRow(k desktopkit.Kit, cfg *config.Config, sync
 	}).Key("relay-access-key")
 }
 
-func (d *viewState) relayAccessKeyEditor(k desktopkit.Kit, cfg *config.Config, syncPaused bool) {
+func (d *viewState) relayAccessKeyEditor(k desktopkit.Kit, syncPaused bool) {
 	l := d.live
 	ui.Row().Key("relay-key-edit").Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 		props := settingsDraft(&d.relay.accessKeyDraft, desktopkit.TextFieldProps{
@@ -438,15 +388,14 @@ func (d *viewState) relayAccessKeyActions(k desktopkit.Kit, cfg *config.Config, 
 }
 
 func (d *viewState) relayQuotaRows(k desktopkit.Kit, cfg *config.Config, syncPaused bool) {
-	if !showsOfficialRelayQuota(*cfg) || !d.cloud.signedIn {
+	if !cloud.ShowsQuota(cfg.Sync.Relay) || !d.live.cloud.SignedIn() {
 		return
 	}
-	d.ensureCloudUsageLoaded(*cfg)
-	if d.cloud.usageLoaded && d.cloud.usage.QuotaBytes > 0 {
+	if d.live.cloud.UsageLoaded() && d.live.cloud.Usage.QuotaBytes > 0 {
 		d.relayQuotaSummary(k, cfg, syncPaused)
 		return
 	}
-	if d.cloud.usageLoading {
+	if d.live.cloud.UsageLoading {
 		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("本月用量"),
 			Description: d.tr("正在读取官方中转额度…"),
@@ -466,19 +415,19 @@ func (d *viewState) relayQuotaSummary(k desktopkit.Kit, cfg *config.Config, sync
 		})
 	}
 
-	u := d.cloud.usage
+	u := d.live.cloud.Usage
 	fillCol := k.Color("accent-500")
 	valCol := k.Color("text-primary")
 	var pillExtra func()
 	desc := fmt.Sprintf(d.tr("将于 %s 重置 · 共享账号月度额度"), m.resetText)
 	switch m.level {
-	case "warn":
+	case cloud.Warning:
 		fillCol = k.Color("status-yellow-text")
 		valCol = k.Color("status-yellow-text")
 		pillExtra = func() {
 			settingsPill(k, d.tr("偏高"), desktopkit.StatusWarning, true, false)
 		}
-	case "err":
+	case cloud.Exhausted:
 		fillCol = k.Color("text-error-primary")
 		valCol = k.Color("text-error-primary")
 		desc = d.tr("本月额度已用完，P2P 直连不受影响。")
@@ -514,17 +463,17 @@ func (d *viewState) relayQuotaSummary(k desktopkit.Kit, cfg *config.Config, sync
 }
 
 func (d *viewState) submitRelayAccessKey() {
-	key := strings.TrimSpace(d.relay.accessKeyDraft)
-	if key == "" {
+	edit, issue := cloud.AccessKey(d.relay.accessKeyDraft)
+	switch issue {
+	case cloud.MissingKey:
 		d.relay.accessKeyErr = d.tr("请输入密钥")
 		return
-	}
-	if len(key) > 512 || strings.ContainsAny(key, "\r\n\x00") {
+	case cloud.InvalidKey:
 		d.relay.accessKeyErr = d.tr("密钥格式无效")
 		return
 	}
 	d.relay.accessKeyErr = ""
 	d.relay.editingKey = false
 	d.relay.accessKeyDraft = ""
-	d.editSettings(settings.RelayKey(key))
+	d.editSettings(edit)
 }

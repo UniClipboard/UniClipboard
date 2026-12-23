@@ -1,19 +1,18 @@
 package settings
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
-	"github.com/uniclipboard/unic/plugin/settings"
 )
 
 // ForPlugins binds a multi-field form to the plugin settings it displayed.
@@ -46,8 +45,29 @@ func PluginErrorPolicy(id, policy string) Edit {
 	return pluginEdit(id, func(in *config.Instance) { in.OnError = policy })
 }
 
-func PluginSync(id string, sync config.BackendSync) Edit {
-	return pluginEdit(id, func(in *config.Instance) { in.Sync = sync })
+func PluginsNeedRestart(keys []string) bool {
+	return slices.ContainsFunc(keys, func(k string) bool { return k == "plugins" || strings.HasPrefix(k, "plugins.") })
+}
+
+// Apply only the selected switch to the latest revision. A second change
+// must retain another field that was saved while the controls were mounted.
+func PluginSyncText(id string, on bool) Edit {
+	return pluginEdit(id, func(in *config.Instance) { in.Sync.Text = &on })
+}
+func PluginSyncImages(id string, on bool) Edit {
+	return pluginEdit(id, func(in *config.Instance) { in.Sync.Images = &on })
+}
+func PluginSyncFiles(id string, on bool) Edit {
+	return pluginEdit(id, func(in *config.Instance) { in.Sync.Files = &on })
+}
+
+func HasPluginThreshold(id string) bool { return id != string(engineapi.BackendTailcat) }
+func PluginThreshold(id, draft string) (Edit, bool) {
+	value, err := strconv.ParseInt(strings.TrimSpace(draft), 10, 64)
+	if !HasPluginThreshold(id) || err != nil || value < 0 || value > 4096 {
+		return Edit{}, false
+	}
+	return pluginEdit(id, func(in *config.Instance) { in.Sync.AutoFileMaxBytes = config.Size(value * (1 << 20)) }), true
 }
 
 func Security(enabled bool, onError string, options builtinsecurity.Settings) Edit {
@@ -122,53 +142,6 @@ func MovePlugin(stage []string, id string, delta int) Edit {
 // The service owns validation of the implementation and the new instance ID.
 func CreateInstance(implementation, id string) Edit {
 	return Edit{instance: &api.PluginInstanceCreate{ImplementationID: implementation, ID: id}}
-}
-
-// Instance settings have an independent service revision. Their write-only
-// fields must never enter a config snapshot, a backup or the response state.
-type PluginForm struct {
-	revision string
-	secrets  map[string]bool
-	restart  bool
-	version  uint64
-}
-
-func (f *PluginForm) Observe(saved api.PluginSettings) {
-	f.revision, f.secrets, f.restart = saved.Revision, saved.Secrets, saved.Restart
-	f.version++
-}
-
-func (f *PluginForm) Modified()                  { f.version++ }
-func (f *PluginForm) RestartRequired() bool      { return f.restart }
-func (f *PluginForm) HasSecret(path string) bool { return f.secrets[path] }
-
-func (f *PluginForm) Edit(values map[string]any) (*api.PluginSettingsEdit, error) {
-	raw, err := json.Marshal(values)
-	if err != nil || len(raw) > settings.MaxConfigBytes {
-		return nil, errors.New("invalid plugin settings")
-	}
-	return &api.PluginSettingsEdit{Revision: f.revision, Values: raw}, nil
-}
-
-// A reply belongs only to the form and draft from which it was requested.
-type PluginRequest struct {
-	id      string
-	edit    *api.PluginSettingsEdit
-	version uint64
-}
-
-func (f *PluginForm) Request(id string, edit *api.PluginSettingsEdit) PluginRequest {
-	f.version++
-	return PluginRequest{id: id, edit: edit, version: f.version}
-}
-
-func (f *PluginForm) Current(request PluginRequest) bool { return f.version == request.version }
-
-func (r PluginRequest) Run(ctx context.Context, client *api.Client) (api.PluginSettings, error) {
-	if r.edit == nil {
-		return client.PluginSettings(ctx, r.id)
-	}
-	return client.SavePluginSettings(ctx, r.id, *r.edit)
 }
 
 // ReorderPluginStage swaps idx and idx+delta within stageOrder and writes the

@@ -86,8 +86,8 @@ func (l *liveState) scheduleWake(d *viewState) {
 			due = showAt
 		}
 	}
-	if l.marketplaceLoading && !l.marketplaceLoadingSince.IsZero() {
-		showAt := l.marketplaceLoadingSince.Add(desktopkit.LazyLoadDelay)
+	if l.market.Loading() {
+		showAt := l.market.LoadingSince.Add(desktopkit.LazyLoadDelay)
 		if time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
 			due = showAt
 		}
@@ -98,20 +98,23 @@ func (l *liveState) scheduleWake(d *viewState) {
 			due = showAt
 		}
 	}
-	if l.busy && !l.busySince.IsZero() {
-		showAt := l.busySince.Add(foregroundLoadingIndicatorDelay)
+	for _, started := range []time.Time{l.busySince, l.pluginSession.FormReadSince} {
+		showAt := started.Add(foregroundLoadingIndicatorDelay)
+		if !started.IsZero() && time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
+			due = showAt
+		}
+	}
+	if l.cloud.Busy() && !l.cloud.BusySince.IsZero() {
+		showAt := l.cloud.BusySince.Add(foregroundLoadingIndicatorDelay)
 		if time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
 			due = showAt
 		}
 	}
-	if d.cloud.busy && !d.cloud.busySince.IsZero() {
-		showAt := d.cloud.busySince.Add(foregroundLoadingIndicatorDelay)
-		if time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
-			due = showAt
+	if l.audit != nil && l.audit.Visible() {
+		if next := l.audit.Deadline(); !next.IsZero() && (due.IsZero() || next.Before(due)) {
+			due = next
 		}
-	}
-	if d.page == "audit" {
-		for _, started := range []time.Time{d.audit.management.writeSince, d.audit.management.exportSince, d.audit.detailLoadingSince} {
+		for _, started := range []time.Time{d.audit.WriteSince, d.audit.ExportSince, d.audit.DetailLoadingSince, d.audit.Performance.LoadingSince} {
 			showAt := started.Add(foregroundLoadingIndicatorDelay)
 			if !started.IsZero() && time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
 				due = showAt
@@ -121,19 +124,16 @@ func (l *liveState) scheduleWake(d *viewState) {
 	if expires := l.devices.Pairing.Deadline(d.invitationVisible(), d.inviteMode == "ticket"); !expires.IsZero() && (due.IsZero() || expires.Before(due)) {
 		due = expires
 	}
-	if d.page == "settings" && d.settings.Value == "diagnostics" && !d.diagnostics.busy {
-		if !d.diagnostics.nextRead.IsZero() && (due.IsZero() || d.diagnostics.nextRead.Before(due)) {
-			due = d.diagnostics.nextRead
-		}
-		if d.diagnostics.loaded && (d.diagnostics.levels.Local.Expires != nil || d.diagnostics.levels.Remote.Expires != nil) {
-			tick := time.Now().Add(time.Second)
-			if due.IsZero() || tick.Before(due) {
-				due = tick
-			}
+	if d.workspaceLayout != nil && d.page == "settings" && d.settings.Value == "diagnostics" {
+		if at := d.diagnostics.Deadline(time.Now()); !at.IsZero() && (due.IsZero() || at.Before(due)) {
+			due = at
 		}
 	}
 	if d.page == "settings" && d.settings.Value == "quickPanel" && !d.shortcuts.loading && !d.shortcuts.nextRead.IsZero() && (due.IsZero() || d.shortcuts.nextRead.Before(due)) {
 		due = d.shortcuts.nextRead
+	}
+	if at := l.announcements.Deadline(); !at.IsZero() && (due.IsZero() || at.Before(due)) {
+		due = at
 	}
 	if at := l.delivery.Deadline(); !at.IsZero() && (due.IsZero() || at.Before(due)) {
 		due = at

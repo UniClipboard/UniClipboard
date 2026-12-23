@@ -146,7 +146,6 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 			},
 		})
 		setFixtureLanguage(d, "en")
-		d.announcement.fetchLocale = "en"
 
 		tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{
 			Preferences: ui.Preferences{ReduceMotion: true},

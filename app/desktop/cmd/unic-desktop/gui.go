@@ -22,8 +22,8 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/notifications"
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -95,7 +95,7 @@ type gui struct {
 	loginError                  string
 	clipboardUnavailable        bool
 	shortcut                    host.ShortcutStatus
-	updates                     desktopui.UpdateStatus
+	updates                     desktopmodel.UpdateStatus
 }
 
 // The E2E build overrides both initial and post-startup window dimensions.

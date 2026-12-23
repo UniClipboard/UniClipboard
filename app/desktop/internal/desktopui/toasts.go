@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
@@ -132,15 +133,9 @@ func (d *viewState) syncStateToasts() {
 	}
 
 	// 3. Restart required warning (devices sync channels, plugins, or general settings).
-	pluginsPending := false
-	for _, key := range l.config.Current().RestartRequired {
-		if key == "plugins" || strings.HasPrefix(key, "plugins.") {
-			pluginsPending = true
-			break
-		}
-	}
+	pluginsPending := settings.PluginsNeedRestart(l.config.Current().RestartRequired)
 	p := &d.pluginSettings
-	if external, ok := d.installedExternalPlugin(p.id); ok && (external.Restart || (p.form != nil && p.form.state.RestartRequired())) {
+	if external, ok := d.installedExternalPlugin(p.id); ok && (external.Restart || (p.form != nil && p.form.RestartRequired())) {
 		pluginsPending = true
 	}
 	restartService := len(l.config.Current().RestartRequired) > 0 || pluginsPending

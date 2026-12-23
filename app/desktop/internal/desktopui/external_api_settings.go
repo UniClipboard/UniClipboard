@@ -1,101 +1,53 @@
 package desktopui
 
 import (
-	"context"
 	"fmt"
 	"net"
 	"strconv"
 	"strings"
-	"sync"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 const (
-	externalAPIDefaultPort = "17420"
-	externalAPIDocsURLZH   = "https://docs.uniclipboard.app/zh/cli/external-clipboard-api"
-	externalAPIDocsURLEN   = "https://docs.uniclipboard.app/en/cli/external-clipboard-api"
+	externalAPIDocsURLZH = "https://docs.uniclipboard.app/zh/cli/external-clipboard-api"
+	externalAPIDocsURLEN = "https://docs.uniclipboard.app/en/cli/external-clipboard-api"
 )
 
 type externalAPISettingsState struct {
-	portDraft        string
-	syncedListen     string
-	token            string
-	tokenLoaded      bool
-	tokenLoading     bool
-	tokenBusy        bool
+	portDraft    string
+	syncedListen string
+	settings.ExternalSession
+	lookupLAN        func() string
 	tokenVisible     bool
 	tokenJustUpdated bool
 	rotateDialogOpen bool
 }
 
-var (
-	lanIPOnce   sync.Once
-	cachedLANIP string
-)
-
-func detectLANIPv4() string {
-	lanIPOnce.Do(func() {
-		ifaces, err := net.Interfaces()
-		if err != nil {
-			return
-		}
-		for _, iface := range ifaces {
-			if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
-				continue
-			}
-			addrs, err := iface.Addrs()
-			if err != nil {
-				continue
-			}
-			for _, addr := range addrs {
-				var ip net.IP
-				switch v := addr.(type) {
-				case *net.IPNet:
-					ip = v.IP
-				case *net.IPAddr:
-					ip = v.IP
-				}
-				ip4 := ip.To4()
-				if ip4 == nil || ip4.IsLoopback() || ip4.IsLinkLocalUnicast() {
-					continue
-				}
-				cachedLANIP = ip4.String()
-				return
-			}
-		}
-	})
-	return cachedLANIP
+// SetLANAddressLookup binds a host-owned lookup. It runs only for LAN listeners.
+func (desktop *Desktop) SetLANAddressLookup(lookup func() string) {
+	desktop.d.extAPI.lookupLAN = lookup
 }
 
-func splitExternalListen(listen string) (host, port string) {
-	h, p, err := net.SplitHostPort(strings.TrimSpace(listen))
-	if err != nil {
-		return "127.0.0.1", externalAPIDefaultPort
-	}
-	if h == "" {
-		h = "127.0.0.1"
-	}
-	if p == "" {
-		p = externalAPIDefaultPort
-	}
-	return h, p
+func (state *externalAPISettingsState) hide() {
+	state.Hide()
+	state.tokenVisible, state.tokenJustUpdated, state.rotateDialogOpen = false, false, false
 }
 
 func validateExternalPort(raw string) (portNum uint16, errMsg, warnMsg string) {
-	trimmed := strings.TrimSpace(raw)
-	n, err := strconv.ParseUint(trimmed, 10, 16)
-	if err != nil || n == 0 || strconv.FormatUint(n, 10) != trimmed {
+	n, privileged := settings.ExternalPort(raw)
+	if n == 0 {
 		return 0, "请输入 1 至 65535 之间的整数端口号。", ""
 	}
-	if n < 1024 {
-		return uint16(n), "", "1024 以下为系统保留端口，部分系统可能需要管理员权限才能监听。"
+	if privileged {
+		return n, "", "1024 以下为系统保留端口，部分系统可能需要管理员权限才能监听。"
 	}
-	return uint16(n), "", ""
+	return n, "", ""
 }
 
 func maskExternalAPIToken(token string) string {
@@ -125,90 +77,32 @@ func (d *viewState) openExternalAPIDocs() {
 	}
 }
 
-func (d *viewState) loadExternalAPIToken() {
-	l := d.live
-	if l == nil || l.client == nil || d.extAPI.tokenLoading {
-		return
-	}
-	d.extAPI.tokenLoading = true
-	client := l.client
-	if !l.enqueue(func(ctx context.Context) func() {
-		res, err := client.ExternalAPIToken(ctx)
-		return func() {
-			d.extAPI.tokenLoading = false
-			d.extAPI.tokenLoaded = true
-			if err == nil {
-				d.extAPI.token = res.Token
-			}
-		}
-	}) {
-		d.extAPI.tokenLoading = false
-	}
-}
-
-func (d *viewState) ensureExternalAPIToken() {
-	l := d.live
-	if l == nil || l.client == nil || d.extAPI.tokenBusy {
-		return
-	}
-	d.extAPI.tokenBusy = true
-	client := l.client
-	if !l.enqueue(func(ctx context.Context) func() {
-		res, err := client.EnsureExternalAPIToken(ctx)
-		return func() {
-			d.extAPI.tokenBusy = false
-			if err != nil {
+func (d *viewState) changeExternalAPIToken(rotate bool) {
+	d.extAPI.ChangeToken(rotate, func(ok bool) {
+		if !ok {
+			if rotate {
+				d.toastError(d.tr("重新生成访问令牌失败"))
+			} else {
 				d.toastError(d.tr("生成访问令牌失败"))
-				return
 			}
-			d.extAPI.token = res.Token
-			d.extAPI.tokenLoaded = true
-			d.extAPI.tokenVisible = true
-			d.extAPI.tokenJustUpdated = true
+			return
+		}
+		d.extAPI.tokenVisible, d.extAPI.tokenJustUpdated = true, true
+		if rotate {
+			d.toastSuccess(d.tr("已重新生成访问令牌，旧令牌已失效"))
+		} else {
 			d.toastSuccess(d.tr("已生成新的访问令牌"))
 		}
-	}) {
-		d.extAPI.tokenBusy = false
-	}
-}
-
-func (d *viewState) rotateExternalAPIToken() {
-	l := d.live
-	if l == nil || l.client == nil || d.extAPI.tokenBusy {
-		return
-	}
-	d.extAPI.tokenBusy = true
-	client := l.client
-	if !l.enqueue(func(ctx context.Context) func() {
-		res, err := client.RotateExternalAPIToken(ctx)
-		return func() {
-			d.extAPI.tokenBusy = false
-			if err != nil {
-				d.toastError(d.tr("重新生成访问令牌失败"))
-				return
-			}
-			d.extAPI.token = res.Token
-			d.extAPI.tokenLoaded = true
-			d.extAPI.tokenVisible = true
-			d.extAPI.tokenJustUpdated = true
-			d.toastSuccess(d.tr("已重新生成访问令牌，旧令牌已失效"))
-		}
-	}) {
-		d.extAPI.tokenBusy = false
-	}
+	})
 }
 
 func (d *viewState) liveExternalAPISettings(k desktopkit.Kit, cfg *config.Config, save func()) {
 	apiCfg := &cfg.ExternalAPI
-	host, port := splitExternalListen(apiCfg.Listen)
+	host, port := settings.SplitExternalListen(apiCfg.Listen)
 	if d.extAPI.syncedListen != apiCfg.Listen {
 		d.extAPI.syncedListen = apiCfg.Listen
 		d.extAPI.portDraft = port
 	}
-	if apiCfg.Enabled && !d.extAPI.tokenLoaded && !d.extAPI.tokenLoading {
-		d.loadExternalAPIToken()
-	}
-
 	isLAN := host == "0.0.0.0"
 	hasConflict := apiCfg.Enabled && apiCfg.ListenError != ""
 
@@ -246,9 +140,6 @@ func (d *viewState) externalAPIServiceGroup(k desktopkit.Kit, apiCfg *config.Ext
 				}
 				apiCfg.Enabled = next
 				save()
-				if apiCfg.Enabled {
-					d.extAPI.tokenLoaded = false
-				}
 			}), desktopkit.SwitchProps{Label: d.tr("启用外部接口"), Disabled: l.showBusy()})
 		}).Key("enabled")
 		if !apiCfg.Enabled {
@@ -401,15 +292,15 @@ func (d *viewState) externalAPIPortControls(k desktopkit.Kit, apiCfg *config.Ext
 		k.Button(d.tr("应用"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall}).
 			Key("port-apply").Disabled(func() bool { err, _ := issue(); return l.showBusy() || err != "" }).OnClick(applyPort)
 	})
-	ui.Show(func() bool { return port != externalAPIDefaultPort || dirty() }, func() {
+	ui.Show(func() bool { return port != settings.ExternalAPIDefaultPort || dirty() }, func() {
 		k.Button(d.tr("恢复默认"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: l.showBusy()}).
 			Key("port-reset").OnClick(func() {
 			if l.busy {
 				return
 			}
-			apiCfg.Listen = net.JoinHostPort(host, externalAPIDefaultPort)
+			apiCfg.Listen = net.JoinHostPort(host, settings.ExternalAPIDefaultPort)
 			d.extAPI.syncedListen = apiCfg.Listen
-			d.extAPI.portDraft = externalAPIDefaultPort
+			d.extAPI.portDraft = settings.ExternalAPIDefaultPort
 			save()
 		})
 	})
@@ -461,7 +352,7 @@ func (d *viewState) externalAPIEndpointDesc(port string, isLAN bool) string {
 	if !isLAN {
 		return d.tr("本机 HTTP 监听地址，所有端点以 /ext/v1 开头。")
 	}
-	if lanIP := detectLANIPv4(); lanIP != "" {
+	if lanIP := d.extAPI.LANAddress; lanIP != "" {
 		return fmt.Sprintf(d.tr("局域网访问示例：http://%s:%s"), lanIP, port)
 	}
 	return d.tr("已监听所有网络接口，可使用本机局域网 IP 访问 /ext/v1 端点。")
@@ -486,12 +377,12 @@ func (d *viewState) externalAPIRotateDialog(k desktopkit.Kit) {
 		CancelLabel:  d.tr("取消"),
 		ConfirmLabel: d.tr("确认重新生成"),
 		Destructive:  true,
-		OnConfirm:    d.rotateExternalAPIToken,
+		OnConfirm:    func() { d.changeExternalAPIToken(true) },
 	}, nil)
 }
 
 func (d *viewState) externalAPITokenRow(k desktopkit.Kit) {
-	hasToken := d.extAPI.token != ""
+	hasToken := d.extAPI.Token != ""
 	ui.Column().Style(s.Padding(14, 16), s.Gap(10), s.MinWidth(0)).Children(func() {
 		d.externalAPITokenHeader(k, hasToken)
 		if hasToken {
@@ -527,10 +418,10 @@ func (d *viewState) externalAPITokenHeaderAction(k desktopkit.Kit, hasToken bool
 			Variant:  desktopkit.Subtle,
 			Size:     desktopkit.SizeSmall,
 			Icon:     desktopkit.IconRetry,
-			Disabled: d.extAPI.tokenBusy,
-			Busy:     d.extAPI.tokenBusy,
+			Disabled: d.extAPI.Busy,
+			Busy:     d.extAPI.Busy,
 		}).Key("rotate").OnClick(func() {
-			if d.extAPI.tokenBusy {
+			if d.extAPI.Busy {
 				return
 			}
 			defer d.publishView()
@@ -541,14 +432,14 @@ func (d *viewState) externalAPITokenHeaderAction(k desktopkit.Kit, hasToken bool
 	k.Button(d.tr("生成令牌"), desktopkit.ButtonProps{
 		Variant:  desktopkit.Primary,
 		Size:     desktopkit.SizeSmall,
-		Disabled: d.extAPI.tokenBusy,
-		Busy:     d.extAPI.tokenBusy,
+		Disabled: d.extAPI.Busy,
+		Busy:     d.extAPI.Busy,
 	}).Key("generate").OnClick(func() {
-		if d.extAPI.tokenBusy {
+		if d.extAPI.Busy {
 			return
 		}
 		defer d.publishView()
-		d.ensureExternalAPIToken()
+		d.changeExternalAPIToken(false)
 	})
 }
 
@@ -559,10 +450,10 @@ func (d *viewState) externalAPITokenSecretBar(k desktopkit.Kit) {
 	if k.Dark {
 		bg = s.RGB(23, 23, 26)
 	}
-	displayToken := maskExternalAPIToken(d.extAPI.token)
+	displayToken := maskExternalAPIToken(d.extAPI.Token)
 	visLabel := d.tr("显示")
 	if d.extAPI.tokenVisible {
-		displayToken = d.extAPI.token
+		displayToken = d.extAPI.Token
 		visLabel = d.tr("隐藏")
 	}
 
@@ -585,7 +476,7 @@ func (d *viewState) externalAPITokenSecretBar(k desktopkit.Kit) {
 			Icon:    desktopkit.IconCopy,
 		}).Key("copy-token").OnClick(func() {
 			defer d.publishView()
-			d.copyPreviewText(d.extAPI.token, d.tr("已复制访问令牌"))
+			d.copyPreviewText(d.extAPI.Token, d.tr("已复制访问令牌"))
 		})
 	})
 }

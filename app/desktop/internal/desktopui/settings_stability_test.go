@@ -283,7 +283,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	d.page = "plugins"
 	d.pluginSettings.id = "builtin.classify"
 	d.pluginSettings.view = ""
-	d.live.marketplaceLoaded = true
+	d.live.market.Loaded = true
 	d.publishView()
 	tt.Frame()
 

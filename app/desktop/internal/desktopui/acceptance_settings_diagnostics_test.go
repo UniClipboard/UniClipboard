@@ -145,11 +145,11 @@ func scenarioSettingsDiagnostics(t *testing.T) {
 	defer screen.Close()
 	wait("loaded", func() bool { return screen.d.live.loaded })
 	screen.d.refreshDiagnostics()
-	wait("diagnostic status", func() bool { return screen.d.diagnostics.loaded && !screen.d.diagnostics.busy })
-	if screen.d.diagnostics.err != "" {
-		t.Fatal(screen.d.diagnostics.err)
+	wait("diagnostic status", func() bool { return screen.d.diagnostics.Loaded && screen.d.diagnostics.BusyKind == "" })
+	if screen.d.diagnostics.Failed {
+		t.Fatal("effective diagnostic status unavailable")
 	}
-	if screen.d.diagnostics.telemetry.Effective {
+	if screen.d.diagnostics.Telemetry.Effective {
 		t.Fatal("telemetry unexpectedly active")
 	}
 	checks = append(checks, "read actual effective diagnostic state")
@@ -165,24 +165,26 @@ func scenarioSettingsDiagnostics(t *testing.T) {
 	})
 	screen.d.refreshDiagnostics()
 	wait("effective logging", func() bool {
-		return !screen.d.diagnostics.busy && screen.d.diagnostics.levels.Local.Configured == "warn"
+		return screen.d.diagnostics.BusyKind == "" && screen.d.diagnostics.Levels.Local.Configured == "warn"
 	})
-	if screen.d.diagnostics.levels.Local.Effective != "warn" || screen.d.diagnostics.levels.Remote.Configured != "error" {
+	if screen.d.diagnostics.Levels.Local.Effective != "warn" || screen.d.diagnostics.Levels.Remote.Configured != "error" {
 		t.Fatal("saved/effective levels disagree")
 	}
 	checks = append(checks, "persistent local and remote settings apply")
 	screen.d.setDiagnosticsOverride("local", false)
 	wait("override", func() bool {
-		return !screen.d.diagnostics.busy && screen.d.diagnostics.levels.Local.Source == "override"
+		return screen.d.diagnostics.BusyKind == "" && screen.d.diagnostics.Levels.Local.Source == "override"
 	})
-	if screen.d.diagnostics.levels.Local.Effective != "debug" || screen.d.diagnostics.levels.Local.Expires == nil {
+	if screen.d.diagnostics.Levels.Local.Effective != "debug" || screen.d.diagnostics.Levels.Local.Expires == nil {
 		t.Fatal("override not bounded")
 	}
-	if screen.d.diagnostics.levels.Remote.Effective != "error" || screen.d.live.config.Current().Config.Logging.Level != "warn" {
+	if screen.d.diagnostics.Levels.Remote.Effective != "error" || screen.d.live.config.Current().Config.Logging.Level != "warn" {
 		t.Fatal("override changed unrelated saved/remote level")
 	}
 	screen.d.setDiagnosticsOverride("local", true)
-	wait("override reset", func() bool { return !screen.d.diagnostics.busy && screen.d.diagnostics.levels.Local.Source == "config" })
+	wait("override reset", func() bool {
+		return screen.d.diagnostics.BusyKind == "" && screen.d.diagnostics.Levels.Local.Source == "config"
+	})
 	checks = append(checks, "bounded local override and reset preserve remote/saved levels")
 	before := *screen.d.live.config.Current()
 	external := exec.CommandContext(ctx, cli, "config", "set", "device_name", "\"external edit\"")

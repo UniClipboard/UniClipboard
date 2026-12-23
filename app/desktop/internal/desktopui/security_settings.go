@@ -219,8 +219,8 @@ func (d *viewState) securityExpireRow(k desktopkit.Kit, s *builtinsecurity.Setti
 						return
 					}
 					defer d.publishView()
-					val, err := strconv.Atoi(strings.TrimSpace(ss.expireDraft))
-					if err != nil || val < builtinsecurity.MinExpireSeconds || val > builtinsecurity.MaxExpireSeconds {
+					val, ok := settings.SecurityExpiry(ss.expireDraft)
+					if !ok {
 						ss.expireError = "请输入 10 到 86400 之间的整数。"
 					} else {
 						ss.expireError = ""
@@ -250,13 +250,12 @@ func (d *viewState) securityTagRow(k desktopkit.Kit, s *builtinsecurity.Settings
 						return
 					}
 					defer d.publishView()
-					candidate := *s
-					candidate.Tag = strings.TrimSpace(ss.tagDraft)
-					if candidate.Tag == "" || candidate.Validate() != nil {
+					tag, ok := settings.SecurityTag(*s, ss.tagDraft)
+					if !ok {
 						ss.tagError = "请输入 1 到 64 字节的有效标签名。"
 					} else {
 						ss.tagError = ""
-						s.Tag = candidate.Tag
+						s.Tag = tag
 						save(*s)
 					}
 				},
@@ -351,8 +350,8 @@ func (d *viewState) securityScanLimitRow(k desktopkit.Kit, s *builtinsecurity.Se
 						return
 					}
 					defer d.publishView()
-					val, err := strconv.Atoi(strings.TrimSpace(ss.scanDraft))
-					if err != nil || val < builtinsecurity.MinMaxScanBytes || val > builtinsecurity.MaxMaxScanBytes {
+					val, ok := settings.SecurityScanLimit(ss.scanDraft)
+					if !ok {
 						ss.scanError = "请输入 1024 到 1048576 之间的整数。"
 					} else {
 						ss.scanError = ""
@@ -507,21 +506,10 @@ func (d *viewState) securityRulesFooter(k desktopkit.Kit, s *builtinsecurity.Set
 
 func (d *viewState) saveSecurityRules(s builtinsecurity.Settings, save func(builtinsecurity.Settings)) {
 	ss := &d.pluginSettings.security
-	clean := func(in []string) []string {
-		var out []string
-		for _, v := range in {
-			if t := strings.TrimSpace(v); t != "" {
-				out = append(out, t)
-			}
-		}
-		return out
-	}
-	candidate := s
-	candidate.BlockedApps = clean(ss.blockedApps)
-	candidate.AllowedApps = clean(ss.allowedApps)
-	candidate.CustomPatterns = clean(ss.customPatterns)
-	candidate.CustomKeywords = clean(ss.customKeywords)
-	if err := candidate.Validate(); err != nil {
+	s.BlockedApps, s.AllowedApps = ss.blockedApps, ss.allowedApps
+	s.CustomPatterns, s.CustomKeywords = ss.customPatterns, ss.customKeywords
+	candidate, err := settings.SecurityRules(s)
+	if err != nil {
 		ss.rulesError = "规则格式无效，请检查正则表达式语法或条目长度。"
 	} else {
 		ss.rulesError = ""

@@ -194,8 +194,8 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 	}
 	d.refreshStorageUsage()
 	d.refreshStorageUsage()
-	drain(func() bool { return !d.storage.loading })
-	if !d.storage.loaded || d.storage.message != "" || d.storage.storedBytes != 0 || d.storage.reservedBytes != 0 || d.storage.fileCount != 0 {
+	drain(func() bool { return !d.storage.Loading })
+	if !d.storage.Loaded || d.storage.Failed || d.storage.StoredBytes != 0 || d.storage.ReservedBytes != 0 || d.storage.FileCount != 0 {
 		t.Fatal("initial cache inventory differs from the empty ledger")
 	}
 	state, err := client.Config(ctx)
@@ -213,13 +213,13 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 	opened := 0
 	desktop.SetStorageDirectoryOpener(func() error { opened++; return nil })
 	d.openStorageDirectory()
-	drain(func() bool { return !d.storage.opening })
+	drain(func() bool { return !d.storage.Opening })
 	if opened != 1 || d.storage.openMessage != "" {
 		t.Fatal("directory action did not invoke the host callback")
 	}
 	desktop.SetStorageDirectoryOpener(func() error { return errors.New("private /secret/profile should not appear") })
 	d.openStorageDirectory()
-	drain(func() bool { return !d.storage.opening })
+	drain(func() bool { return !d.storage.Opening })
 	if d.storage.openMessage == "" || strings.Contains(d.storage.openMessage, "/secret") {
 		t.Fatal("directory failure missing or leaked private error")
 	}
@@ -229,7 +229,7 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 	for _, pickErr := range []error{nil, errors.New("private picker error")} {
 		desktop.SetReceiveDirectoryPicker(func(string, string) (string, error) { return "", pickErr })
 		d.chooseReceiveDirectory()
-		drain(func() bool { return !d.storage.pickingReceiveDirectory && !d.live.busy })
+		drain(func() bool { return !d.storage.Picking && !d.live.busy })
 		current, e := client.Config(ctx)
 		if e != nil || current.Revision != state.Revision {
 			t.Fatalf("canceled or failed selection changed configuration: %v", e)
@@ -241,7 +241,7 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 		return custom, nil
 	})
 	d.chooseReceiveDirectory()
-	drain(func() bool { return !d.storage.pickingReceiveDirectory && !d.live.busy })
+	drain(func() bool { return !d.storage.Picking && !d.live.busy })
 	if pickerStart != state.ResolvedInbox {
 		t.Fatal("picker did not use the active destination")
 	}
@@ -251,8 +251,8 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 	stop()
 	start()
 	d.refreshStorageUsage()
-	drain(func() bool { return !d.storage.loading })
-	if !d.storage.loaded || d.storage.storedBytes != 0 || d.storage.fileCount != 0 {
+	drain(func() bool { return !d.storage.Loading })
+	if !d.storage.Loaded || d.storage.StoredBytes != 0 || d.storage.FileCount != 0 {
 		t.Fatal("custom destination was counted as managed cache")
 	}
 	state, err = client.Config(ctx)
@@ -336,8 +336,8 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 	checks = append(checks, "all text, image and file-reference history removed; owned image blob reclaimed; custom source preserved")
 	stop()
 	d.refreshStorageUsage()
-	drain(func() bool { return !d.storage.loading })
-	if d.storage.message == "" || !d.storage.loaded {
+	drain(func() bool { return !d.storage.Loading })
+	if !d.storage.Failed || !d.storage.Loaded {
 		t.Fatal("failed refresh lost prior sample or reported fresh success")
 	}
 	checks = append(checks, "unavailable service exposes refresh failure with previous sample retained")

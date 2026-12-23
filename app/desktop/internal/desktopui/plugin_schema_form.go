@@ -1,20 +1,20 @@
 package desktopui
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/plugins"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	desktopsettings "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -24,82 +24,25 @@ import (
 	"github.com/uniclipboard/unic/plugin/settings"
 )
 
-type pluginSettingsForm struct {
-	state       desktopsettings.PluginForm
-	schema      settings.Schema
-	values      map[string]any
-	savedValues []byte
-	touched     map[string]bool
-	message     string
-	ready       bool
-	lastValid   bool
-	generation  uint64
-}
-
-func (f *pluginSettingsForm) load(state api.PluginSettings) error {
-	if _, err := settings.Parse(state.Schema); err != nil {
-		return err
-	}
-	var schema settings.Schema
-	if err := json.Unmarshal(state.Schema, &schema); err != nil {
-		return err
-	}
-	values, err := settings.DecodeValues(state.Values)
-	if err != nil {
-		return err
-	}
-	saved, _ := json.Marshal(values)
-	f.state.Observe(state)
-	f.schema, f.values, f.savedValues, f.ready = schema, values, saved, true
-	f.touched = map[string]bool{}
-	f.message = ""
-	f.generation++
-	f.lastValid = f.validObject(&f.schema, f.values, "")
-	return nil
-}
-
-func (f *pluginSettingsForm) isDirty() bool {
-	if !f.ready {
-		return false
-	}
-	cur, err := json.Marshal(f.values)
-	if err != nil {
-		return true
-	}
-	return !bytes.Equal(cur, f.savedValues)
-}
-
 func (d *viewState) externalPluginStatus(item api.PluginInfo) (string, desktopkit.StatusTone) {
-	if item.Incompatible != "" {
+	var backends []api.SyncBackendInfo
+	if d.live != nil {
+		backends = d.live.syncBackends
+	}
+	switch plugins.Status(item, backends) {
+	case plugins.Incompatible:
 		return d.tr("不兼容"), desktopkit.StatusWarning
-	}
-	if item.NeedsSettings {
+	case plugins.NeedsSettings:
 		return d.tr("需要配置"), desktopkit.StatusWarning
-	}
-	l := d.live
-	if l != nil && slices.Contains(item.Capabilities, "sync_backend") {
-		for _, backend := range l.syncBackends {
-			if backend.ID == item.ID {
-				switch backend.State {
-				case "running":
-					return d.tr("运行中"), desktopkit.StatusPositive
-				case "restarting":
-					return d.tr("正在重启"), desktopkit.StatusWarning
-				case "unavailable":
-					return d.tr("不可用"), desktopkit.StatusCritical
-				case "suspended":
-					return d.tr("已暂停"), desktopkit.StatusWarning
-				}
-			}
-		}
-	}
-	if item.RunningVersion != "" {
-		if item.Restart {
-			return d.tr("需要重启"), desktopkit.StatusWarning
-		}
+	case plugins.Running:
 		return d.tr("运行中"), desktopkit.StatusPositive
-	}
-	if item.Restart && item.Configured {
+	case plugins.Restarting:
+		return d.tr("正在重启"), desktopkit.StatusWarning
+	case plugins.BackendUnavailable:
+		return d.tr("不可用"), desktopkit.StatusCritical
+	case plugins.Suspended:
+		return d.tr("已暂停"), desktopkit.StatusWarning
+	case plugins.NeedsRestart:
 		return d.tr("需要重启"), desktopkit.StatusWarning
 	}
 	return d.tr("已停用"), desktopkit.StatusNeutral
@@ -170,21 +113,21 @@ func (d *viewState) externalPluginCapsLabel(item api.PluginInfo) string {
 	return strings.Join(parts, " · ")
 }
 
-func (d *viewState) externalPluginUpdateButton(k desktopkit.Kit, cat api.MarketplaceEntry, title string, updateTask *pluginInstallTask) {
+func (d *viewState) externalPluginUpdateButton(k desktopkit.Kit, cat api.MarketplaceEntry, title string, updateTask *marketplace.Task) {
 	if updateTask != nil {
 		cancelLabel := d.tr("取消更新")
-		if updateTask.cancelling {
+		if updateTask.Cancelling {
 			cancelLabel = d.tr("正在取消…")
 		}
 
-		k.Button(cancelLabel, desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Busy: updateTask.cancelling, Disabled: updateTask.cancelling}).Key("update-cancel").OnClick(func() {
+		k.Button(cancelLabel, desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Busy: updateTask.Cancelling, Disabled: updateTask.Cancelling}).Key("update-cancel").OnClick(func() {
 			defer d.publishView()
-			d.cancelPluginInstall(updateTask.trackID)
+			d.cancelPluginInstall(updateTask.TrackID)
 		})
 		k.Button(d.tr("正在更新…"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall, Busy: true, Disabled: true}).Key("update")
 		return
 	}
-	dirty := d.pluginSettings.form != nil && d.pluginSettings.form.isDirty()
+	dirty := d.pluginSettings.form != nil && d.pluginSettings.form.Dirty()
 	props := desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall, Disabled: dirty}
 	if dirty {
 		props.Tooltip = d.tr("有未保存的更改。")
@@ -261,7 +204,7 @@ func (d *viewState) externalPluginDetail(k desktopkit.Kit, item api.PluginInfo, 
 	d.externalPluginManagement(k, item, title, updating)
 }
 
-func (d *viewState) externalPluginHeader(k desktopkit.Kit, item api.PluginInfo, cat api.MarketplaceEntry, hasCat bool, title, summary string, isGuard bool, updateTask *pluginInstallTask) {
+func (d *viewState) externalPluginHeader(k desktopkit.Kit, item api.PluginInfo, cat api.MarketplaceEntry, hasCat bool, title, summary string, isGuard bool, updateTask *marketplace.Task) {
 	l := d.live
 	p := &d.pluginSettings
 	desc := pluginSubtitle(item, summary)
@@ -306,7 +249,7 @@ func (d *viewState) externalPluginHeader(k desktopkit.Kit, item api.PluginInfo, 
 			if canUpdate || updating {
 				ui.DynamicOn(func() bool {
 					d.viewRevision().Get()
-					return p.form != nil && p.form.isDirty()
+					return p.form != nil && p.form.Dirty()
 				}, func(_ bool) { d.externalPluginUpdateButton(k, cat, title, updateTask) })
 			}
 			on := ui.NewSignal(item.Configured)
@@ -387,9 +330,9 @@ func (d *viewState) externalPluginIntro(k desktopkit.Kit, cat api.MarketplaceEnt
 }
 
 func (d *viewState) externalPluginSettingsSections(k desktopkit.Kit, item api.PluginInfo, cfg config.Config, isSyncBackend, updating bool) {
-	stateText, stateTone := d.externalPluginStatus(item)
-	if d.hasManagement(item) {
-		d.watchManagement(item.ID)
+	stateText, _ := d.externalPluginStatus(item)
+	if plugins.CanManage(item) {
+
 		if item.HasSettings {
 			d.externalPluginSettings(k, item, updating)
 		} else {
@@ -397,7 +340,7 @@ func (d *viewState) externalPluginSettingsSections(k desktopkit.Kit, item api.Pl
 		}
 	}
 	weType := isWeType(item)
-	canPair := item.Configured && !item.Restart && stateTone == desktopkit.StatusPositive
+	canPair := plugins.CanPair(item, d.live.syncBackends)
 	if weType {
 
 		d.weTypePairingContent(k, item, stateText, canPair)
@@ -414,7 +357,7 @@ func (d *viewState) externalPluginSettingsSections(k desktopkit.Kit, item api.Pl
 		}
 	}
 
-	if item.HasSettings && !d.hasManagement(item) {
+	if item.HasSettings && !plugins.CanManage(item) {
 		d.externalPluginSettings(k, item, updating)
 	}
 
@@ -515,19 +458,9 @@ func (d *viewState) externalPluginManagement(k desktopkit.Kit, item api.PluginIn
 }
 
 func (d *viewState) externalPluginSettings(k desktopkit.Kit, item api.PluginInfo, updating bool) {
-	l := d.live
 	p := &d.pluginSettings
-	ui.Watch(func() bool {
-		d.viewRevision().Get()
-		return p.form == nil && !updating && !l.busy
-	}, func(load, _ bool) {
-		if load && p.id == item.ID {
-			p.form = &pluginSettingsForm{}
-			d.refreshPluginForm(item.ID, p.form, nil)
-		}
-	})
 	type mount struct {
-		form       *pluginSettingsForm
+		form       *plugins.Form
 		generation uint64
 	}
 	ui.DynamicOn(func() mount {
@@ -535,19 +468,26 @@ func (d *viewState) externalPluginSettings(k desktopkit.Kit, item api.PluginInfo
 		if p.form == nil {
 			return mount{}
 		}
-		return mount{p.form, p.form.generation}
+		return mount{p.form, p.form.Generation()}
 	}, func(state mount) {
 		f := state.form
-		disabled := func() bool { return updating || d.pluginBusy() }
-		if f == nil || !f.ready {
+		disabled := func() bool { return updating || d.pluginFormBusy() }
+		if f == nil || !f.Ready() {
 			d.pluginSettingsRetry(k, item, disabled, updating)
 			return
 		}
 
-		f.lastValid = f.validObject(&f.schema, f.values, "")
 		d.pluginFormTopLevel(k, item, f, disabled)
 		d.pluginFormActions(k, item.ID, f, disabled, updating)
 	})
+}
+
+func (d *viewState) pluginFormBusy() bool {
+	if d.pluginBusy() {
+		return true
+	}
+	started := d.live.pluginSession.FormReadSince
+	return !started.IsZero() && time.Since(started) >= foregroundLoadingIndicatorDelay
 }
 
 func (d *viewState) pluginSettingsRetry(k desktopkit.Kit, item api.PluginInfo, disabled func() bool, updating bool) {
@@ -560,14 +500,14 @@ func (d *viewState) pluginSettingsRetry(k desktopkit.Kit, item api.PluginInfo, d
 		}, nil, func() {
 			k.Button(d.tr("重试"), desktopkit.ButtonProps{}).Key("load-plugin-settings").Disabled(disabled).OnClick(func() {
 				if current := p.form; current != nil && !updating {
-					d.refreshPluginForm(item.ID, current, nil)
+					d.requestPluginForm(item.ID, current, false)
 				}
 			})
 		}).Key("retry-row")
 	}).Key("schema-loading")
 }
 
-func (d *viewState) pluginFormActions(k desktopkit.Kit, id string, f *pluginSettingsForm, disabled func() bool, updating bool) {
+func (d *viewState) pluginFormActions(k desktopkit.Kit, id string, f *plugins.Form, disabled func() bool, updating bool) {
 	ui.Row().Key("schema-actions").Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.MinWidth(0)).Children(func() {
 		ui.Box().Key("status").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 			d.pluginFormStatus(k, f)
@@ -575,27 +515,27 @@ func (d *viewState) pluginFormActions(k desktopkit.Kit, id string, f *pluginSett
 		ui.Row().Key("buttons").Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			k.Button(d.tr("重新加载"), desktopkit.ButtonProps{}).Key("reload-plugin-settings").Disabled(disabled).OnClick(func() {
 				if !updating {
-					d.refreshPluginForm(id, f, nil)
+					d.requestPluginForm(id, f, false)
 				}
 			})
 			k.Button(d.tr("保存"), desktopkit.ButtonProps{Variant: desktopkit.Primary}).Key("save-plugin-settings").
-				Disabled(func() bool { d.viewRevision().Get(); return !f.lastValid || disabled() }).OnClick(func() {
+				Disabled(func() bool { d.viewRevision().Get(); return !f.Valid() || disabled() }).OnClick(func() {
 				if !updating {
-					d.savePluginForm(id, f)
+					d.requestPluginForm(id, f, true)
 				}
 			})
 		})
 	})
 }
 
-func (d *viewState) pluginFormStatus(k desktopkit.Kit, f *pluginSettingsForm) {
+func (d *viewState) pluginFormStatus(k desktopkit.Kit, f *plugins.Form) {
 	ui.DynamicOn(func() string {
 		d.viewRevision().Get()
-		dirty := f.isDirty()
+		dirty := f.Dirty()
 		switch {
-		case !f.lastValid && (dirty || len(f.touched) > 0):
+		case f.ShowInvalid():
 			return "invalid"
-		case f.state.RestartRequired():
+		case f.RestartRequired():
 			return "restart"
 		case dirty:
 			return "dirty"
@@ -613,31 +553,15 @@ func (d *viewState) pluginFormStatus(k desktopkit.Kit, f *pluginSettingsForm) {
 	})
 }
 
-func (d *viewState) savePluginForm(id string, f *pluginSettingsForm) {
-	if f == nil || !f.ready || !f.lastValid || d.live.busy || d.pluginSettings.form != f || d.pluginSettings.id != id {
-		return
-	}
-	edit, err := f.state.Edit(f.values)
-	if err != nil {
-		f.message = "插件设置超过大小限制。"
-		d.toastError(d.tr(f.message), desktopkit.ToastOptions{ID: toastIDPluginFeedback})
-		return
-	}
-	d.refreshPluginForm(id, f, edit)
-}
-
 func (d *viewState) syncPluginUnsavedToast() {
 	p := &d.pluginSettings
 	onPluginDetail := d.page == "plugins" && p.view == "" && p.id != ""
 	if !onPluginDetail {
-		if p.form != nil {
-			p.form = nil
-		}
 		d.toasts.Dismiss(toastIDPluginUnsaved)
 		return
 	}
 	f := p.form
-	if f == nil || !f.ready || !f.isDirty() {
+	if f == nil || !f.Ready() || !f.Dirty() {
 		d.toasts.Dismiss(toastIDPluginUnsaved)
 		return
 	}
@@ -647,10 +571,10 @@ func (d *viewState) syncPluginUnsavedToast() {
 		return
 	}
 	updating := d.pluginInstallTask(pluginImplementationID(item)) != nil
-	busy := d.live.showBusy() || updating
+	busy := d.pluginFormBusy() || updating
 	id := p.id
 	title := d.tr("有未保存的更改，点击保存以应用设置。")
-	if !f.lastValid {
+	if !f.Valid() {
 		title = d.tr("请修正无效配置项后再保存。")
 	}
 	d.toasts.SyncPersistent(toastIDPluginUnsaved, title, desktopkit.ToastOptions{
@@ -663,37 +587,23 @@ func (d *viewState) syncPluginUnsavedToast() {
 				Disabled: busy,
 				OnClick: func() {
 					if d.pluginSettings.form == f && d.pluginSettings.id == id {
-						d.refreshPluginForm(id, f, nil)
+						d.requestPluginForm(id, f, false)
 					}
 				},
 			},
 			{
 				Label:    d.tr("保存"),
 				Variant:  "primary",
-				Disabled: !f.lastValid || busy,
+				Disabled: !f.Valid() || busy,
 				KeepOpen: true,
 				OnClick: func() {
-					if d.pluginSettings.form == f && d.pluginSettings.id == id && f.lastValid {
-						d.savePluginForm(id, f)
+					if d.pluginSettings.form == f && d.pluginSettings.id == id && f.Valid() {
+						d.requestPluginForm(id, f, true)
 					}
 				},
 			},
 		},
 	})
-}
-
-func nextSuggestedInstanceID(implID string, existing []api.PluginInfo) string {
-	used := make(map[string]bool, len(existing))
-	for _, it := range existing {
-		used[it.ID] = true
-	}
-	for n := 2; n < 100; n++ {
-		candidate := fmt.Sprintf("%s.%d", implID, n)
-		if !used[candidate] {
-			return candidate
-		}
-	}
-	return implID + ".extra"
 }
 
 func (d *viewState) createPluginInstance(k desktopkit.Kit, item api.PluginInfo) {
@@ -711,7 +621,7 @@ func (d *viewState) createPluginInstance(k desktopkit.Kit, item api.PluginInfo) 
 			k.Button(d.tr("新增同步实例"), desktopkit.ButtonProps{Variant: desktopkit.Link, Icon: toggleIcon}).Key("create-instance-toggle").OnClick(func() {
 				p.createInstanceOpen = !open
 				if p.createInstanceOpen && strings.TrimSpace(p.instanceName) == "" {
-					p.instanceName = nextSuggestedInstanceID(item.ImplementationID, l.externalPlugins)
+					p.instanceName = plugins.InstanceID(item.ImplementationID, "", l.market.Installed)
 				}
 				d.publishView()
 			})
@@ -719,7 +629,7 @@ func (d *viewState) createPluginInstance(k desktopkit.Kit, item api.PluginInfo) 
 		if !open {
 			return
 		}
-		suggested := nextSuggestedInstanceID(item.ImplementationID, l.externalPlugins)
+		suggested := plugins.InstanceID(item.ImplementationID, "", l.market.Installed)
 		draft := ui.NewSignal(p.instanceName)
 		k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("新增同步实例")}, func() {
 			k.SettingsRow(desktopkit.SettingsRowProps{
@@ -737,10 +647,7 @@ func (d *viewState) createPluginInstance(k desktopkit.Kit, item api.PluginInfo) 
 						if l.busy {
 							return
 						}
-						targetID := strings.TrimSpace(draft.Peek())
-						if targetID == "" {
-							targetID = nextSuggestedInstanceID(item.ImplementationID, l.externalPlugins)
-						}
+						targetID := plugins.InstanceID(item.ImplementationID, draft.Peek(), l.market.Installed)
 						edit := desktopsettings.CreateInstance(item.ImplementationID, targetID)
 						original := draft.Peek()
 						d.saveSettings(edit, refresh.Config|refresh.Plugins|refresh.Devices, "实例已创建。请配置并启用。", func() {
@@ -756,38 +663,6 @@ func (d *viewState) createPluginInstance(k desktopkit.Kit, item api.PluginInfo) 
 			}).Key("create-instance-row")
 		})
 	})
-}
-
-func (d *viewState) refreshPluginForm(id string, f *pluginSettingsForm, edit *api.PluginSettingsEdit) {
-	l := d.live
-	if l.busy {
-		return
-	}
-	l.startBusy("")
-	defer d.publishView()
-	defer l.scheduleWake(d)
-	client, request := l.client, f.state.Request(id, edit)
-	if !l.enqueue(func(ctx context.Context) func() {
-		state, err := request.Run(ctx, client)
-		return func() {
-			l.stopBusy()
-			if d.pluginSettings.form != f || d.pluginSettings.id != id || !f.state.Current(request) {
-				return
-			}
-			if err == nil {
-				err = f.load(state)
-			}
-			if err != nil {
-				f.message = "无法应用插件设置。请检查字段后重试。"
-				if api.ReasonOf(err) == "conflict" {
-					f.message = "数据已变化。请刷新后重试。"
-				}
-				d.toastError(d.tr(f.message), desktopkit.ToastOptions{ID: toastIDPluginFeedback})
-			}
-		}
-	}) {
-		l.stopBusy()
-	}
 }
 
 func schemaOrder(field *settings.Schema) int {
@@ -836,62 +711,13 @@ func isBlockSchemaField(field *settings.Schema) bool {
 	return field.Type == "string" && field.UI != nil && field.UI.Widget == "textarea"
 }
 
-func pluginFieldPath(parent, key string) string {
-	return parent + "/" + strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")
-}
-
-// validObject checks the draft, treating an omitted write-only value as the
-// saved secret when the service reports one at that path.
-func (f *pluginSettingsForm) validObject(schema *settings.Schema, values map[string]any, parent string) bool {
-	for key, field := range schema.Properties {
-		value, present := values[key]
-		required := slices.Contains(schema.Required, key)
-		path := pluginFieldPath(parent, key)
-		if field.WriteOnly {
-			if !present && (f.state.HasSecret(path) || !required) || present && value == nil && !required {
-				continue
-			}
-			if validatePluginField(field, value) != nil {
-				return false
-			}
-			continue
-		}
-		if !present {
-			if !required {
-				continue
-			}
-			if len(field.Default) == 0 {
-				return false
-			}
-			value = initialFieldValue(field)
-		}
-		if field.Type == "object" {
-			nested, ok := value.(map[string]any)
-			if !ok || !f.validObject(field, nested, path) {
-				return false
-			}
-			continue
-		}
-		if validatePluginField(field, value) != nil {
-			return false
-		}
-	}
-	return true
-}
-
-func (d *viewState) pluginFormEdited(f *pluginSettingsForm) {
-	f.state.Modified()
-	f.lastValid = f.validObject(&f.schema, f.values, "")
-	d.publishView()
-}
-
 // pluginFormTopLevel renders each x-unic-ui.group as its own settings card.
-func (d *viewState) pluginFormTopLevel(k desktopkit.Kit, item api.PluginInfo, f *pluginSettingsForm, disabled func() bool) {
-	schema, values := &f.schema, f.values
-	names, groups, texts := orderedSchemaGroups(schema, d.currentLanguage())
+func (d *viewState) pluginFormTopLevel(k desktopkit.Kit, item api.PluginInfo, f *plugins.Form, disabled func() bool) {
+	root := f.Root()
+	names, groups, texts := orderedSchemaGroups(root.Schema, d.currentLanguage())
 	settingsTitle := d.tr("插件设置")
 	defaultGroup := len(names) == 1 && names[0] == ""
-	if d.hasManagement(item) && !defaultGroup && !slices.Contains(names, settingsTitle) {
+	if plugins.CanManage(item) && !defaultGroup && !slices.Contains(names, settingsTitle) {
 		d.managementGroup(k, item)
 	}
 	for gi, group := range names {
@@ -908,14 +734,14 @@ func (d *viewState) pluginFormTopLevel(k desktopkit.Kit, item api.PluginInfo, f 
 				d.managementButtons(k, item)
 			}
 			for _, key := range groups[group] {
-				d.pluginFormProperty(k, f, schema, values, key, texts[key], "", disabled, nil)
+				d.pluginFormProperty(k, root.Property(key), key, texts[key], disabled)
 			}
 		}).Key("schema-group-" + strconv.Itoa(gi))
 	}
 }
 
-func (d *viewState) pluginFormNestedObject(k desktopkit.Kit, f *pluginSettingsForm, schema *settings.Schema, values map[string]any, parent string, disabled func() bool, attach func()) {
-	names, groups, texts := orderedSchemaGroups(schema, d.currentLanguage())
+func (d *viewState) pluginFormNestedObject(k desktopkit.Kit, root plugins.Object, disabled func() bool) {
+	names, groups, texts := orderedSchemaGroups(root.Schema, d.currentLanguage())
 	ui.Column().Key("nested-card").Style(s.MinWidth(0), s.Radius(8), s.Background(deviceInsetBg(k, false)), s.BorderWidth(1), s.BorderColor(deviceCardBorder(k)), s.Overflow(s.Clip)).Dividers(s.Rule{Width: 1, Color: deviceCardBorder(k)}).Children(func() {
 		for _, group := range names {
 			if group != "" {
@@ -924,7 +750,7 @@ func (d *viewState) pluginFormNestedObject(k desktopkit.Kit, f *pluginSettingsFo
 				})
 			}
 			for _, key := range groups[group] {
-				d.pluginFormProperty(k, f, schema, values, key, texts[key], parent, disabled, attach)
+				d.pluginFormProperty(k, root.Property(key), key, texts[key], disabled)
 			}
 		}
 	})
@@ -937,42 +763,36 @@ func isDirectOptionalText(field *settings.Schema) bool {
 	return field.UI == nil || field.UI.Widget == "" || field.UI.Widget == "input"
 }
 
-func (d *viewState) pluginFormProperty(k desktopkit.Kit, f *pluginSettingsForm, schema *settings.Schema, values map[string]any, key string, text settings.Text, parent string, disabled func() bool, attach func()) {
-	field := schema.Properties[key]
-	path := pluginFieldPath(parent, key)
+func (d *viewState) pluginFormProperty(k desktopkit.Kit, property plugins.Property, key string, text settings.Text, disabled func() bool) {
+	field, path := property.Schema, property.Path
 	label := text.Title
 	if label == "" {
 		label = key
 	}
-	required := slices.Contains(schema.Required, key)
-	_, exists := values[key]
+	required := property.Required
+	initial, exists := property.Value()
 	present := ui.NewSignal(exists)
 	row := desktopkit.SettingsRowProps{Label: label, Description: text.Description}
 	set := func(value any) {
-		if attach != nil {
-			attach()
-		}
-		values[key] = value
-		f.touched[path] = true
+		property.Set(value)
 		if !required {
 			present.Set(true)
 		}
-		d.pluginFormEdited(f)
+		d.publishView()
 	}
 	unset := func() {
-		delete(values, key)
-		delete(f.touched, path)
+		property.Unset()
 		present.Set(false)
-		d.pluginFormEdited(f)
+		d.publishView()
 	}
 	if field.WriteOnly {
 		k.SettingsRow(row, nil, func() {
-			d.pluginSecretField(k, f, field, values, key, path, label, required, disabled, set)
+			d.pluginSecretField(k, property, label, disabled, set)
 		}).Key(path)
 		return
 	}
 	if !required && isDirectOptionalText(field) {
-		value, _ := values[key].(string)
+		value, _ := initial.(string)
 		d.pluginOptionalTextField(k, field, row, path, value, present, disabled, set, unset)
 		return
 	}
@@ -981,14 +801,11 @@ func (d *viewState) pluginFormProperty(k desktopkit.Kit, f *pluginSettingsForm, 
 			k.SettingsRow(row, nil, func() {
 				k.Text(d.tr("未设置"), footnote).Key("unset")
 				k.Button(d.tr("设置"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall}).
-					Key("set").Disabled(disabled).OnClick(func() { set(initialFieldValue(field)) })
+					Key("set").Disabled(disabled).OnClick(func() { set(plugins.InitialValue(field)) })
 			}).Key(path)
 			return
 		}
-		value := values[key]
-		if !present {
-			value = initialFieldValue(field)
-		}
+		value := property.EffectiveValue()
 		if !isBlockSchemaField(field) {
 			k.SettingsRow(row, nil, func() {
 				d.pluginScalarControl(k, field, value, label, text.OptionLabels, present, disabled, set)
@@ -998,15 +815,10 @@ func (d *viewState) pluginFormProperty(k desktopkit.Kit, f *pluginSettingsForm, 
 			}).Key(path)
 			return
 		}
-		d.pluginFormBlock(k, f, field, row, path, value, disabled, set, func() {
+		d.pluginFormBlock(k, property, row, value, disabled, set, func() {
 			if !required {
 				d.pluginRemovePropertyButton(k, disabled, unset)
 			}
-		}, func(child map[string]any) {
-			if attach != nil {
-				attach()
-			}
-			values[key] = child
 		})
 	})
 }
@@ -1037,33 +849,25 @@ func (d *viewState) pluginOptionalTextField(k desktopkit.Kit, field *settings.Sc
 	}).Key(path)
 }
 
-func (d *viewState) pluginFormBlock(k desktopkit.Kit, f *pluginSettingsForm, field *settings.Schema, row desktopkit.SettingsRowProps, path string, value any, disabled func() bool, set func(any), remove func(), attach func(map[string]any)) {
+func (d *viewState) pluginFormBlock(k desktopkit.Kit, property plugins.Property, row desktopkit.SettingsRowProps, value any, disabled func() bool, set func(any), remove func()) {
+	field, path := property.Schema, property.Path
 	label := row.Label
 	ui.Column().Key(path).Style(s.Padding(12, 16), s.Gap(8), s.MinWidth(0)).Children(func() {
 		var length *ui.Signal[int]
-		var list []any
 		if field.Type == "array" {
-			list, _ = value.([]any)
-			length = ui.NewSignal(len(list))
+			length = ui.NewSignal(len(property.Items()))
 		}
 		d.pluginFormBlockHeader(k, row, length, func() {
 			if length != nil {
-				d.pluginArrayAddButton(k, field, &list, length, disabled, set)
+				d.pluginArrayAddButton(k, property, length, disabled)
 			}
 			remove()
 		})
 		switch field.Type {
 		case "array":
-			d.pluginArrayItems(k, field, label, &list, length, disabled, set)
+			d.pluginArrayItems(k, property, label, length, disabled)
 		case "object":
-			child, _ := value.(map[string]any)
-			if child == nil {
-				child = make(map[string]any)
-			}
-			// Keep an absent group out of the request until a nested edit.
-			d.pluginFormNestedObject(k, f, field, child, path, disabled, func() {
-				attach(child)
-			})
+			d.pluginFormNestedObject(k, property.Object(value), disabled)
 		default:
 			draft := ui.NewSignal(fmt.Sprint(value))
 			ui.TextArea(draft).Key("textarea").Label(label).Disabled(disabled).Style(s.Height(88), s.Width(s.Fill)).
@@ -1096,42 +900,39 @@ func (d *viewState) pluginFormBlockHeader(k desktopkit.Kit, row desktopkit.Setti
 	})
 }
 
-func (d *viewState) pluginArrayAddButton(k desktopkit.Kit, field *settings.Schema, list *[]any, length *ui.Signal[int], disabled func() bool, set func(any)) {
-	atMax := func() bool { return field.MaxItems != nil && length.Get() >= *field.MaxItems }
+func (d *viewState) pluginArrayAddButton(k desktopkit.Kit, property plugins.Property, length *ui.Signal[int], disabled func() bool) {
 	k.Button(d.tr("添加"), desktopkit.ButtonProps{Icon: desktopkit.IconAdd, Size: desktopkit.SizeSmall}).
-		Key("add").Disabled(func() bool { return disabled() || atMax() }).OnClick(func() {
-		if field.MaxItems != nil && len(*list) >= *field.MaxItems {
-			return
-		}
-		*list = append(*list, initialFieldValue(field.Items))
-		set(*list)
-		length.Set(len(*list))
+		Key("add").Disabled(func() bool { return disabled() || !property.CanAppend(length.Get()) }).OnClick(func() {
+		property.AppendItem()
+		length.Set(len(property.Items()))
+		d.publishView()
 	})
 }
 
-func (d *viewState) pluginArrayItems(k desktopkit.Kit, field *settings.Schema, label string, list *[]any, length *ui.Signal[int], disabled func() bool, set func(any)) {
+func (d *viewState) pluginArrayItems(k desktopkit.Kit, property plugins.Property, label string, length *ui.Signal[int], disabled func() bool) {
+	field := property.Schema
 	ui.DynamicOn(length.Get, func(n int) {
 		if n == 0 {
 			k.Text(d.tr("暂无配置项"), footnote).Key("empty")
 			return
 		}
 		ui.Column().Key("items").Style(s.Gap(6), s.MinWidth(0)).Children(func() {
-			for i, value := range *list {
+			for i, value := range property.Items() {
 				index := strconv.Itoa(i)
 				ui.Row().Key(index).Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill), s.MinWidth(0)).Children(func() {
 					ui.Box().Key("ctrl").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 						d.pluginScalarControl(k, field.Items, value, label+" "+index, nil, true, disabled, func(value any) {
-							(*list)[i] = value
-							set(*list)
+							property.SetItem(i, value)
+							d.publishView()
 						})
 					})
 					k.Button("", desktopkit.ButtonProps{
 						Variant: desktopkit.Subtle, Icon: desktopkit.IconDelete, Size: desktopkit.SizeSmall,
 						Label: d.tr("删除"), Tooltip: d.tr("删除"),
 					}).Key("remove").Disabled(disabled).OnClick(func() {
-						*list = slices.Delete(*list, i, i+1)
-						set(*list)
-						length.Set(len(*list))
+						property.RemoveItem(i)
+						length.Set(len(property.Items()))
+						d.publishView()
 					})
 				})
 			}
@@ -1139,7 +940,7 @@ func (d *viewState) pluginArrayItems(k desktopkit.Kit, field *settings.Schema, l
 	})
 	d.pluginSchemaError(k, func() string {
 		d.viewRevision().Get()
-		return d.pluginFieldError(field, *list)
+		return d.pluginFieldError(field, property.Items())
 	})
 }
 
@@ -1149,32 +950,9 @@ func (d *viewState) pluginSchemaError(k desktopkit.Kit, errorText func() string)
 	})
 }
 
-func initialFieldValue(field *settings.Schema) any {
-	raw := field.Default
-	if len(raw) == 0 && len(field.Enum) != 0 {
-		raw = field.Enum[0]
-	}
-	if len(raw) != 0 {
-		if values, err := settings.DecodeValues(append(append([]byte("{\"value\":"), raw...), '}')); err == nil {
-			return values["value"]
-		}
-	}
-	switch field.Type {
-	case "object":
-		return map[string]any{}
-	case "array":
-		return []any{}
-	case "boolean":
-		return false
-	case "integer", "number":
-		return json.Number("0")
-	}
-	return ""
-}
-
-func (d *viewState) pluginSecretField(k desktopkit.Kit, f *pluginSettingsForm, field *settings.Schema, values map[string]any, key, path, label string, required bool, disabled func() bool, set func(any)) {
-	saved := f.state.HasSecret(path)
-	value, edited := values[key]
+func (d *viewState) pluginSecretField(k desktopkit.Kit, property plugins.Property, label string, disabled func() bool, set func(any)) {
+	field, required, saved := property.Schema, property.Required, property.HasSecret()
+	value, edited := property.Value()
 	initial, _ := value.(string)
 	draft := ui.NewSignal(initial)
 	hasEdit := ui.NewSignal(edited)
@@ -1226,8 +1004,8 @@ func (d *viewState) pluginScalarControl(k desktopkit.Kit, field *settings.Schema
 		}
 		ui.Box().Key("enum-box").Style(s.Width(240)).Children(func() {
 			k.Select(desktopkit.SelectProps{Label: label, Value: selected, Items: options}).Key("enum").Disabled(disabled).OnChange(func() {
-				if parsed, err := settings.DecodeValues([]byte(fmt.Sprintf("{\"value\":%s}", selected.Peek()))); err == nil {
-					set(parsed["value"])
+				if value, ok := plugins.DecodeOption(selected.Peek()); ok {
+					set(value)
 				}
 			})
 		})
@@ -1268,20 +1046,8 @@ func (d *viewState) pluginTextInput(k desktopkit.Kit, draft *ui.Signal[string], 
 
 func (d *viewState) pluginNumberControl(k desktopkit.Kit, field *settings.Schema, text, label string, disabled func() bool, set func(any)) {
 	draft := ui.NewSignal(text)
-	minimum, maximum := -float64(settings.MaxSafeNumber), float64(settings.MaxSafeNumber)
-	if field.Minimum != nil {
-		minimum = *field.Minimum
-	}
-	if field.Maximum != nil {
-		maximum = *field.Maximum
-	}
 	errorText := func() string { return d.pluginFieldError(field, json.Number(draft.Get())) }
-	step := func(delta float64) (float64, bool) {
-		text := draft.Get()
-		number, err := strconv.ParseFloat(text, 64)
-		next := number + delta
-		return next, err == nil && errorText() == "" && next >= minimum && next <= maximum
-	}
+	step := func(delta float64) (string, bool) { return plugins.StepNumber(field, draft.Get(), delta) }
 	ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 		ui.Box().Key("num-box").Style(s.Width(132)).Children(func() {
 			d.pluginTextInput(k, draft, label, "", false, disabled, errorText, func() {
@@ -1295,12 +1061,8 @@ func (d *viewState) pluginNumberControl(k desktopkit.Kit, field *settings.Schema
 				if !valid {
 					return
 				}
-				text := strconv.FormatFloat(next, 'f', -1, 64)
-				if field.Type == "integer" {
-					text = strconv.FormatInt(int64(math.Round(next)), 10)
-				}
-				draft.Set(text)
-				set(json.Number(text))
+				draft.Set(next)
+				set(json.Number(next))
 			})
 		}
 		button("dec", "减少", desktopkit.IconRemove, -1)
@@ -1308,15 +1070,8 @@ func (d *viewState) pluginNumberControl(k desktopkit.Kit, field *settings.Schema
 	})
 }
 
-func validatePluginField(field *settings.Schema, value any) error {
-	if number, ok := value.(json.Number); ok && number == "" {
-		return &settings.Error{Code: "type"}
-	}
-	return settings.ValidateField(field, value)
-}
-
 func (d *viewState) pluginFieldError(field *settings.Schema, value any) string {
-	err := validatePluginField(field, value)
+	err := plugins.ValidateField(field, value)
 	if err == nil {
 		return ""
 	}

@@ -115,7 +115,7 @@ func (d *viewState) groupAuditTracesByDay(traces []engineapi.AuditTraceSummary) 
 }
 
 func (d *viewState) renderAuditTraceRow(k desktopkit.Kit, pal auditPalette, tr engineapi.AuditTraceSummary) {
-	selected := func() bool { d.viewRevision().Get(); return d.audit.selectedID == tr.TraceID }
+	selected := func() bool { d.viewRevision().Get(); return d.audit.SelectedID == tr.TraceID }
 	row := ui.ButtonBase().Key(tr.TraceID).
 		Role(ui.RoleOption).
 		Label(d.auditTraceTitle(tr)).
@@ -160,11 +160,8 @@ func (d *viewState) renderAuditTraceRow(k desktopkit.Kit, pal auditPalette, tr e
 	})
 
 	row.OnClick(func() {
-		d.audit.returnTraceID = ""
-		d.selectAuditTrace(tr.TraceID)
+		d.audit.actions.Select(tr.TraceID, false)
 		d.audit.detailOpen = true
-
-		d.live.loadAuditDetail(d, tr.TraceID, false)
 		d.publishView()
 	})
 }
@@ -258,7 +255,7 @@ func (d *viewState) renderAuditNeutralChip(k desktopkit.Kit, pal auditPalette, l
 }
 
 func (d *viewState) renderAuditInspector(k desktopkit.Kit, pal auditPalette, singlePane bool, inspectorW float32) {
-	if d.audit.selectedID == "" {
+	if d.audit.SelectedID == "" {
 		ui.Column().Key("none").Style(style.Padding(56, 24), style.Gap(10), style.Align(style.Center)).Children(func() {
 			ui.Row().Key("ic-box").Style(style.Width(46), style.Height(46), style.Radius(13), style.Align(style.Center), style.Justify(style.Center), style.Background(pal.insetBg)).Children(func() {
 				k.Icon(desktopkit.IconShield, 22).Key("ic").Style(style.TextColor(k.Color("text-tertiary")))
@@ -268,20 +265,20 @@ func (d *viewState) renderAuditInspector(k desktopkit.Kit, pal auditPalette, sin
 		})
 		return
 	}
-	if d.audit.detailFailed {
+	if d.audit.DetailFailed {
 		ui.Column().Key("loading").Style(style.Padding(48, 24), style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Text(d.tr("追踪详情不可用。")).Key("t").Style(style.TextColor(k.Color("text-secondary")), style.FontSize(13))
 		})
 		return
 	}
-	if d.audit.detail == nil {
+	if d.audit.Detail == nil {
 		ui.Column().Key("loading").Style(style.Padding(48, 24), style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Text(d.tr("正在加载追踪详情…")).Key("t").Style(style.TextColor(k.Color("text-secondary")), style.FontSize(13))
 		})
 		return
 	}
 
-	det := d.audit.detail
+	det := d.audit.Detail
 	narrowHead := inspectorW > 0 && inspectorW < 460
 	narrowGrid := inspectorW > 0 && inspectorW < 420
 	headPadH := float32(18)
@@ -304,16 +301,14 @@ func (d *viewState) renderAuditInspectorHeader(k desktopkit.Kit, pal auditPalett
 				})
 			})
 		}
-		if d.audit.returnTraceID != "" {
+		if d.audit.ReturnTraceID != "" {
 			ui.Row().Key("ret-row").Children(func() {
 				k.Button(d.tr("返回原追踪"), desktopkit.ButtonProps{
 					Variant: desktopkit.Subtle,
 					Icon:    desktopkit.IconBack,
 					Size:    desktopkit.SizeSmall,
 				}).Key("return-trace").Style(style.Height(26), style.Radius(6)).OnClick(func() {
-					d.selectAuditTrace(d.audit.returnTraceID)
-					d.audit.returnTraceID = ""
-					d.live.loadAuditDetail(d, d.audit.selectedID, false)
+					d.audit.actions.Select(d.audit.ReturnTraceID, false)
 					d.publishView()
 				})
 			})
@@ -353,7 +348,7 @@ func (d *viewState) renderAuditHeaderTitle(k desktopkit.Kit, tr engineapi.AuditT
 func (d *viewState) renderAuditHeaderActions(k desktopkit.Kit, tr engineapi.AuditTraceSummary) {
 	ui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		if tr.HistoryID != "" {
-			if d.audit.detailHistoryAvailable {
+			if d.audit.DetailHistoryAvailable {
 				k.Button(d.tr("重新发送"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconSend}).
 					Key("resend").Style(style.Height(28), style.Radius(7)).OnClick(func() {
 					d.startHistorySend(tr.HistoryID, "all")
@@ -369,7 +364,7 @@ func (d *viewState) renderAuditHeaderActions(k desktopkit.Kit, tr engineapi.Audi
 		}).Key("export-one").Style(style.Height(28), style.Radius(7)).Disabled(func() bool {
 			d.viewRevision().Get()
 			unavailable, _, exporting := d.auditManagementStatus()
-			return unavailable || exporting || d.audit.management.export == nil
+			return unavailable || exporting || !d.audit.canExport
 		}).OnClick(func() { d.openAuditExport("selected") })
 	})
 }
@@ -393,7 +388,7 @@ func (d *viewState) renderAuditHeaderMeta(k desktopkit.Kit, pal auditPalette, tr
 
 		if tr.HistoryID != "" {
 			hLabel := "#" + compactAuditID(tr.HistoryID)
-			if !d.audit.detailHistoryAvailable {
+			if !d.audit.DetailHistoryAvailable {
 				hLabel += d.tr(" · 已移除")
 			}
 			d.renderAuditNeutralChip(k, pal, hLabel)
@@ -490,8 +485,9 @@ func (d *viewState) renderAuditStageRibbon(k desktopkit.Kit, pal auditPalette, d
 				until := time.Now().Add(900 * time.Millisecond)
 				d.audit.highlightUntil = until
 				d.publishView()
+				workspace := d.audit
 				c.After(900*time.Millisecond, func() {
-					if d.audit.highlightUntil.Equal(until) {
+					if d.audit == workspace && workspace.highlightUntil.Equal(until) {
 						d.audit.highlightStage = ""
 						d.publishView()
 					}
@@ -741,7 +737,7 @@ func (d *viewState) renderAuditStageBody(k desktopkit.Kit, pal auditPalette, sta
 	}
 
 	// 4. Commit stage: Jump to history entry link
-	if stageKey == "commit" && tr.HistoryID != "" && d.audit.detailHistoryAvailable {
+	if stageKey == "commit" && tr.HistoryID != "" && d.audit.DetailHistoryAvailable {
 		ui.Row().Key("jump-hist").Style(style.Justify(style.End), style.Padding(2, 0, 0, 0)).Children(func() {
 			d.renderAuditLinkButton(k, fmt.Sprintf(d.tr("跳转到历史条目 #%s →"), compactAuditID(tr.HistoryID)), func() {
 				d.selectEntry(tr.HistoryID)
@@ -954,11 +950,7 @@ func (d *viewState) renderAuditLineageBanner(k desktopkit.Kit, pal auditPalette,
 			return
 		}
 		d.renderAuditLinkButton(k, btnLabel, func() {
-			if d.audit.returnTraceID == "" {
-				d.audit.returnTraceID = d.audit.selectedID
-			}
-			d.selectAuditTrace(targetTraceID)
-			d.live.loadAuditDetail(d, targetTraceID, false)
+			d.audit.actions.Select(targetTraceID, true)
 			d.publishView()
 		})
 
@@ -1809,7 +1801,7 @@ func (d *viewState) auditStageKV(stageKey string, det *engineapi.AuditTraceDetai
 		}
 		return rows
 	case "end":
-		retDays := d.audit.availability.RetentionDays
+		retDays := d.audit.Availability.RetentionDays
 		if retDays <= 0 {
 			retDays = 30
 		}

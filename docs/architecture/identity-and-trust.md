@@ -44,6 +44,7 @@ paths:
   - app/desktop/internal/desktopui/live_history_metadata.go
   - app/desktop/internal/desktopapp/refresh
   - app/desktop/internal/desktopapp/devices
+  - app/desktop/internal/desktopapp/plugins
   - app/desktop/internal/desktopmodel/devices.go
   - app/desktop/internal/desktopui/live_devices.go
   - app/desktop/internal/desktopui/devices.go

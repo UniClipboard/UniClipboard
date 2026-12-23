@@ -369,11 +369,13 @@ func (s *desktopSession) openHistory(flow *setupflow.Flow) {
 	}
 	screen.SetPreferredLanguages(mygo.App.PreferredLanguages())
 	screen.SetOpenExternal(host.OpenHTTPURL)
+	screen.SetTextClipboard(func(text string) error { mygo.Clipboard.WriteText(text); return nil })
+	screen.SetLANAddressLookup(host.LANIPv4)
 	screen.SetHistoryFiles(host.PickHistoryExport, cuehelper.ExecuteOpenEffect)
 	bindStorageActions(screen, s.g.win, s.dir)
 	bindDesktopDiagnostics(screen, s.dir, s.g.c, s.currentLanguage)
 	bindBackupActions(screen, s.currentLanguage)
-	bindAuditActions(screen, s.g.c, s.currentLanguage)
+	bindAuditActions(screen, s.currentLanguage)
 	bindDesktopShortcutPermissions(ctx, screen, s.currentLanguage, func() {
 		if s.g != nil && s.g.win != nil {
 			s.g.win.Show()
@@ -417,7 +419,7 @@ func (s *desktopSession) openHistory(flow *setupflow.Flow) {
 		}, fallback.Close)
 	}
 	screen.SetUpdater(
-		func() desktopui.UpdateStatus {
+		func() desktopmodel.UpdateStatus {
 			s.g.mu.Lock()
 			defer s.g.mu.Unlock()
 			return s.g.updates
@@ -509,13 +511,7 @@ func (s *desktopSession) saveUpdatePreferences(autoCheck, autoDownload *bool) {
 		err := desktopprocess.Call(ctx, s.dir, desktopprocess.Helper, "set-update-prefs", req, &st)
 		if err == nil {
 			s.g.mu.Lock()
-			s.g.updates = desktopui.UpdateStatus{
-				Supported:          st.Supported,
-				Owner:              st.Owner,
-				AutoCheckUpdate:    st.AutoCheckUpdate,
-				AutoDownloadUpdate: st.AutoDownloadUpdate,
-				AvailableVersion:   st.AvailableVersion,
-			}
+			s.g.updates = st
 			s.g.mu.Unlock()
 			if s.g.win != nil {
 				s.invalidate()
@@ -571,13 +567,7 @@ func (s *desktopSession) followHost(ctx context.Context) {
 		err := desktopprocess.Call(probe, s.dir, desktopprocess.Helper, "status", nil, &state)
 		cancel()
 		if err == nil {
-			nextUpdates := desktopui.UpdateStatus{
-				Supported:          state.Updates.Supported,
-				Owner:              state.Updates.Owner,
-				AutoCheckUpdate:    state.Updates.AutoCheckUpdate,
-				AutoDownloadUpdate: state.Updates.AutoDownloadUpdate,
-				AvailableVersion:   state.Updates.AvailableVersion,
-			}
+			nextUpdates := state.Updates
 			s.g.mu.Lock()
 			changed := s.g.loginEnabled != state.LoginEnabled ||
 				s.g.loginError != state.LoginError ||

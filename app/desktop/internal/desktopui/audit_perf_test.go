@@ -95,8 +95,8 @@ func TestAuditPerfSchemeAView(t *testing.T) {
 			d := newFixtureDesktop(t, "audit", theme)
 			d.audit.nav.Value = "perf"
 			d.live.cancel()
-			d.audit.perf.loaded = true
-			d.audit.perf.data = sampleAuditPerfData()
+			d.audit.Performance.Loaded = true
+			d.audit.Performance.Data = sampleAuditPerfData()
 
 			tt := ui.NewTesterWith(func() { d.view() }, 1280, 820, ui.TesterOptions{Dark: theme == "dark"})
 
@@ -301,10 +301,10 @@ func TestAuditPerfSeededEvidence(t *testing.T) {
 	d.audit.nav.Value = "perf"
 	d.audit.perf.window = "24h"
 	d.live.cancel()
-	d.audit.perf.loaded = true
-	d.audit.perf.data = perf
-	d.audit.perf.backgroundLoaded = true
-	d.audit.perf.background = bg
+	d.audit.Performance.Loaded = true
+	d.audit.Performance.Data = perf
+	d.audit.Performance.BackgroundLoaded = true
+	d.audit.Performance.Background = bg
 	d.audit.perf.backgroundSelection = "summary"
 
 	tt := ui.NewTesterWith(func() { d.view() }, 1360, 880, ui.TesterOptions{})
@@ -445,10 +445,10 @@ func TestAuditPerfSeededEvidence(t *testing.T) {
 	dDark := newFixtureDesktop(t, "audit", "dark")
 	dDark.audit.nav.Value = "perf"
 	dDark.audit.perf.window = "24h"
-	dDark.audit.perf.loaded = true
-	dDark.audit.perf.data = perf
-	dDark.audit.perf.backgroundLoaded = true
-	dDark.audit.perf.background = bg
+	dDark.audit.Performance.Loaded = true
+	dDark.audit.Performance.Data = perf
+	dDark.audit.Performance.BackgroundLoaded = true
+	dDark.audit.Performance.Background = bg
 	dDark.audit.perf.backgroundSelection = "summary"
 	ttDark := ui.NewTesterWith(func() { dDark.view() }, 1360, 880, ui.TesterOptions{Dark: true})
 	t.Cleanup(ttDark.Close)

@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/cloud"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
@@ -47,18 +48,14 @@ func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, s
 	critTone := desktopkit.StatusCritical
 	qpWarn := d.shortcuts.status == "denied"
 	shortcutConflict := d.hasGlobalShortcutConflicts()
-	storageWarn := d.storage.message != ""
-	diagActive := d.diagnostics.loaded && (d.diagnostics.levels.Local.Expires != nil || d.diagnostics.levels.Remote.Expires != nil)
+	storageWarn := d.storage.Failed
+	diagActive := d.diagnostics.OverrideActive()
 	var cloudIndicator *desktopkit.StatusTone
-	if d.cloud.reauthRequired {
+	switch d.live.cloud.Indicator(d.live.config.Current().Config.Sync.Relay) {
+	case cloud.Warning:
 		cloudIndicator = &warnTone
-	} else if showsOfficialRelayQuota(d.live.config.Current().Config) && d.cloud.signedIn && d.cloud.usageLoaded && d.cloud.usage.QuotaBytes > 0 {
-		m := d.relayUsageMetrics()
-		if m.level == "err" {
-			cloudIndicator = &critTone
-		} else if m.pct >= 90 {
-			cloudIndicator = &warnTone
-		}
+	case cloud.Exhausted:
+		cloudIndicator = &critTone
 	}
 
 	sections := make([]desktopkit.SidebarNavSection, 0, len(settingsSections))
@@ -81,7 +78,7 @@ func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, s
 					it.Indicator = &warnTone
 				}
 			case "notifications":
-				if d.notifications.status == "denied" {
+				if d.notifications.Status == "denied" {
 					it.Indicator = &warnTone
 				}
 			case "storage":
@@ -123,16 +120,14 @@ func (d *viewState) openPluginSettings(instanceID string) {
 	d.page = "plugins"
 	d.renaming = false
 	d.deviceDetailOpen = false
-	done := d.pluginSettings.managementDone
 	if old := d.pluginSettings.management; old != nil {
-		old.stop()
+		d.live.pluginSession.Cancel()
 		old.clear()
 	}
 	if instanceID == "" {
-		d.pluginSettings = builtinPluginSettings{view: "marketplace", managementDone: done}
+		d.pluginSettings = builtinPluginSettings{view: "marketplace"}
 	} else {
-		d.leaveMarketplace()
-		d.pluginSettings = builtinPluginSettings{id: instanceID, managementDone: done}
+		d.pluginSettings = builtinPluginSettings{id: instanceID}
 	}
 	d.publishView()
 }

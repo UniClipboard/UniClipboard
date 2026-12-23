@@ -176,8 +176,8 @@ func TestPluginSidebarClickSurvivesMarketplaceLoadBetweenPressAndRelease(t *test
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "plugins", theme)
 			d.live.cancel()
-			d.live.marketplace.Plugins = nil
-			d.live.externalPlugins = []api.PluginInfo{
+			d.live.market.Catalog.Plugins = nil
+			d.live.market.Installed = []api.PluginInfo{
 				{
 					ID:           "e2e.tcp",
 					Name:         "e2e.tcp",
@@ -199,7 +199,7 @@ func TestPluginSidebarClickSurvivesMarketplaceLoadBetweenPressAndRelease(t *test
 			tt.Press(pt, 0)
 
 			// Simulate async marketplace catalog arrival while the pointer is pressed.
-			d.live.marketplace.Plugins = []api.MarketplaceEntry{
+			d.live.market.Catalog.Plugins = []api.MarketplaceEntry{
 				{ID: "demo.one", Name: "Demo One", Version: "1.0.0"},
 				{ID: "demo.two", Name: "Demo Two", Version: "1.0.0"},
 			}

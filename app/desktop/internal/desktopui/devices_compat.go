@@ -223,12 +223,7 @@ func (d *viewState) renderDeviceCompatPopover(
 func (d *viewState) openLocalUpdateCheck() {
 	d.settings.Value = "about"
 	d.switchWorkspace("settings")
-	var status UpdateStatus
-	if d.about.updateRead != nil {
-		status = d.about.updateRead()
-	}
-	isExternalOwner := status.Owner != "" && status.Owner != "direct" && status.Owner != "portable"
-	if !d.live.busy && !d.about.updateChecking {
-		d.triggerAboutUpdateCheck(status, isExternalOwner)
+	if !d.live.busy {
+		d.showUpdateResult(d.live.updates.Trigger())
 	}
 }

@@ -1,7 +1,6 @@
 package desktopui
 
 import (
-	"context"
 	"fmt"
 	"math"
 	"reflect"
@@ -25,23 +24,11 @@ type auditPerfState struct {
 	runtimeFilter                     string // "all", "proc", "lua", "builtin"
 	customFrom                        string
 	customUntil                       string
-	sinceMs                           int64
-	untilMs                           int64
 	rangeError                        bool
-	background                        engineapi.AuditBackgroundPerfResult
-	backgroundLoaded                  bool
 	backgroundSelection               string
 	sortCol                           string // "cpu", "cpuPeak", "mem", "memPeak"
 	sortAsc                           bool
 	focusedSeries                     string
-	data                              engineapi.AuditPluginPerfResult
-	loaded                            bool
-	loading                           bool
-	loadingSince                      time.Time
-	failed                            bool
-	lastQueryKey                      string
-	lastLoadedAt                      time.Time
-	requestSeq                        uint64
 }
 
 func (d *viewState) auditPerfWindow() string {
@@ -55,7 +42,7 @@ func (d *viewState) auditPerfWindow() string {
 
 func (d *viewState) selectAuditPerfWindow(window string) {
 	d.audit.perf.window = window
-	if window == "custom" && d.audit.perf.sinceMs == 0 {
+	if window == "custom" && d.audit.Performance.SinceMs == 0 {
 		until := time.Now().Truncate(time.Minute)
 		from := until.Add(-time.Hour)
 		d.audit.perf.customFrom = from.Format("2006-01-02 15:04")
@@ -64,26 +51,19 @@ func (d *viewState) selectAuditPerfWindow(window string) {
 			d.audit.perf.customFromValue.Set(d.audit.perf.customFrom)
 			d.audit.perf.customUntilValue.Set(d.audit.perf.customUntil)
 		}
-		d.audit.perf.sinceMs = from.UnixMilli()
-		d.audit.perf.untilMs = until.Add(time.Minute - time.Millisecond).UnixMilli()
+		d.audit.actions.ApplyRange(d.audit.perf.customFrom, d.audit.perf.customUntil)
 	}
 	d.audit.perf.backgroundSelection = ""
-	d.refreshAuditPerf()
+	d.refreshAudit()
 }
 
 func (d *viewState) applyAuditPerfCustomRange() {
-	defer d.publishView()
-	from, fromErr := time.ParseInLocation("2006-01-02 15:04", strings.TrimSpace(d.audit.perf.customFrom), time.Local)
-	until, untilErr := time.ParseInLocation("2006-01-02 15:04", strings.TrimSpace(d.audit.perf.customUntil), time.Local)
-	if fromErr != nil || untilErr != nil || from.After(until) {
-		d.audit.perf.rangeError = true
-		return
+	p := &d.audit.perf
+	p.rangeError = !d.audit.actions.ApplyRange(p.customFrom, p.customUntil)
+	if !p.rangeError {
+		p.backgroundSelection = ""
 	}
-	d.audit.perf.rangeError = false
-	d.audit.perf.sinceMs = from.UnixMilli()
-	d.audit.perf.untilMs = until.Add(time.Minute - time.Millisecond).UnixMilli()
-	d.audit.perf.backgroundSelection = ""
-	d.refreshAuditPerf()
+	d.publishView()
 }
 
 func (d *viewState) auditPerfRuntime() string {
@@ -104,140 +84,10 @@ func (d *viewState) auditPerfSortCol() string {
 	}
 }
 
-func (d *viewState) auditPerfQueryKey() string {
-	if d.auditPerfWindow() == "custom" {
-		return fmt.Sprintf("custom|%s|%d|%d", d.auditPerfRuntime(), d.audit.perf.sinceMs, d.audit.perf.untilMs)
-	}
-	return d.auditPerfWindow() + "|" + d.auditPerfRuntime()
-}
-
 func (d *viewState) auditPerfShowBusy() bool {
-	return d.audit.perf.loading &&
-		!d.audit.perf.loadingSince.IsZero() &&
-		time.Since(d.audit.perf.loadingSince) >= foregroundLoadingIndicatorDelay
-}
-
-func (d *viewState) refreshAuditPerf() {
-	d.live.loadAuditPerf(d, true)
-	d.publishView()
-}
-
-func (l *liveState) loadAuditPerf(d *viewState, force bool) {
-	if l == nil || d.audit.perf.loading {
-		return
-	}
-	key := d.auditPerfQueryKey()
-	if !force && key == d.audit.perf.lastQueryKey && time.Since(d.audit.perf.lastLoadedAt) < 5*time.Second {
-		return
-	}
-	q := engineapi.AuditPluginPerfQuery{
-		Window:  d.auditPerfWindow(),
-		Runtime: d.auditPerfRuntime(),
-	}
-	if q.Window == "custom" {
-		q.SinceMs, q.UntilMs = d.audit.perf.sinceMs, d.audit.perf.untilMs
-		q.Window = ""
-	}
-	bgQuery := engineapi.AuditBackgroundPerfQuery{SinceMs: q.SinceMs, UntilMs: q.UntilMs, Limit: 100}
-	if q.Window != "" {
-		var duration time.Duration
-		switch q.Window {
-		case "15m":
-			duration = 15 * time.Minute
-		case "24h":
-			duration = 24 * time.Hour
-		case "7d":
-			duration = 7 * 24 * time.Hour
-		case "30d":
-			duration = 30 * 24 * time.Hour
-		case "90d":
-			duration = 90 * 24 * time.Hour
-		default:
-			duration = time.Hour
-		}
-		bgQuery.UntilMs = time.Now().UnixMilli()
-		bgQuery.SinceMs = bgQuery.UntilMs - duration.Milliseconds()
-	}
-	d.audit.perf.requestSeq++
-	reqSeq := d.audit.perf.requestSeq
-	d.audit.perf.loading = true
-	d.audit.perf.loadingSince = time.Now()
-	d.audit.perf.lastQueryKey = key
-	l.scheduleWake(d)
-
-	if !d.enqueueAudit(func(ctx context.Context) func() {
-		reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		res, err := l.client.GetAuditPluginPerf(reqCtx, q)
-		var background engineapi.AuditBackgroundPerfResult
-		if err == nil {
-			background, err = l.client.GetAuditBackgroundPerf(reqCtx, bgQuery)
-		}
-		return func() {
-			if d.audit.perf.requestSeq != reqSeq {
-				return
-			}
-			d.audit.perf.loading = false
-			d.audit.perf.loadingSince = time.Time{}
-			if d.auditPerfQueryKey() != key {
-				if d.page == "audit" && d.auditTabValue() == "perf" {
-					l.loadAuditPerf(d, false)
-				}
-				return
-			}
-			d.audit.perf.lastLoadedAt = time.Now()
-			if err != nil {
-				d.audit.perf.failed = true
-				return
-			}
-			d.audit.perf.failed = false
-			d.audit.perf.loaded = true
-			d.audit.perf.data = res
-			d.audit.perf.background = background
-			d.audit.perf.backgroundLoaded = true
-		}
-	}) {
-		if d.audit.perf.requestSeq == reqSeq {
-			d.audit.perf.loading = false
-			d.audit.perf.loadingSince = time.Time{}
-		}
-	}
-}
-
-func (d *viewState) scheduleAuditPerfUpdates(c *ui.Context) {
-	if d.live == nil || d.live.ctx.Err() != nil {
-		return
-	}
-	var cancelRefresh func()
-	var refresh func()
-	refresh = func() {
-		d.live.loadAuditPerf(d, false)
-		d.publishView()
-		cancelRefresh = c.After(5*time.Second, refresh)
-	}
-	cancelRefresh = c.After(5*time.Second, refresh)
-	ui.OnCleanup(func() { cancelRefresh() })
-
-	var cancelBusy func()
-	ui.Watch(func() time.Time {
-		d.viewRevision().Get()
-		return d.audit.perf.loadingSince
-	}, func(started, _ time.Time) {
-		if cancelBusy != nil {
-			cancelBusy()
-			cancelBusy = nil
-		}
-		if !started.IsZero() {
-			if remaining := time.Until(started.Add(foregroundLoadingIndicatorDelay)); remaining > 0 {
-				cancelBusy = c.After(remaining, d.publishView)
-			}
-		}
-	})
-	ui.OnCleanup(func() {
-		if cancelBusy != nil {
-			cancelBusy()
-		}
-	})
+	return d.audit.Performance.Loading &&
+		!d.audit.Performance.LoadingSince.IsZero() &&
+		time.Since(d.audit.Performance.LoadingSince) >= foregroundLoadingIndicatorDelay
 }
 
 func (d *viewState) renderAuditPerfToolbar(k desktopkit.Kit, controlH, controlR float32, narrow func() bool) {
@@ -248,7 +98,7 @@ func (d *viewState) renderAuditPerfToolbar(k desktopkit.Kit, controlH, controlR 
 				if value != d.auditPerfRuntime() {
 					d.audit.perf.runtimeFilter = value
 					d.audit.perf.focusedSeries = ""
-					d.refreshAuditPerf()
+					d.refreshAudit()
 				}
 			})
 			k.Select(desktopkit.SelectProps{
@@ -269,7 +119,7 @@ func (d *viewState) renderAuditPerfToolbar(k desktopkit.Kit, controlH, controlR 
 		}, func(busy bool) {
 			k.ToolbarIconButton(desktopkit.ToolbarIconButtonProps{
 				Icon: desktopkit.IconRetry, Label: d.tr("刷新"), Tooltip: d.tr("刷新性能统计"), Busy: busy, Disabled: busy,
-			}).Key("perf-refresh").OnClick(d.refreshAuditPerf)
+			}).Key("perf-refresh").OnClick(d.refreshAudit)
 		})
 	})
 }
@@ -405,7 +255,7 @@ func (d *viewState) renderAuditPerfViewResponsive(k desktopkit.Kit, pal auditPal
 	}
 	ui.Show(func() bool {
 		revision.Get()
-		return d.audit.perf.failed && !d.audit.perf.loaded
+		return d.audit.Performance.Failed && !d.audit.Performance.Loaded
 	}, func() {
 		d.renderAuditBannerBox(k, desktopkit.StatusCritical, d.tr("无法读取插件性能统计数据。请重试。"))
 	})
@@ -415,7 +265,7 @@ func (d *viewState) renderAuditPerfViewResponsive(k desktopkit.Kit, pal auditPal
 		ui.Column().Key("perf-pad").Style(style.Grow(1), style.MinWidth(0), style.Align(style.Stretch)).Children(func() {
 			ui.Show(func() bool {
 				revision.Get()
-				av := d.audit.perf.data.Availability
+				av := d.audit.Performance.Data.Availability
 				return av != nil && (av.Degraded || len(av.Gaps) > 0)
 			}, func() {
 				d.renderAuditBannerBox(k, desktopkit.StatusWarning, d.tr("性能采集存在缺口，所选时间段的统计可能不完整。"))
@@ -423,11 +273,11 @@ func (d *viewState) renderAuditPerfViewResponsive(k desktopkit.Kit, pal auditPal
 			d.renderAuditPerfRangeControls(k, pal, func() bool { return bodyWidth() < 820 })
 			ui.Show(func() bool {
 				revision.Get()
-				return !d.audit.perf.loaded && len(d.audit.perf.data.Plugins) == 0
+				return !d.audit.Performance.Loaded && len(d.audit.Performance.Data.Plugins) == 0
 			}, func() { d.renderAuditPerfEmpty(k, pal) }, func() {
 				data := ui.NewMemoFunc(func() engineapi.AuditPluginPerfResult {
 					revision.Get()
-					return d.audit.perf.data
+					return d.audit.Performance.Data
 				}, func(a, b engineapi.AuditPluginPerfResult) bool { return reflect.DeepEqual(a, b) })
 				type layout struct {
 					width  int
@@ -436,7 +286,7 @@ func (d *viewState) renderAuditPerfViewResponsive(k desktopkit.Kit, pal auditPal
 				}
 				ui.DynamicOn(func() layout {
 					revision.Get()
-					return layout{bodyWidth(), d.auditPerfWindow(), d.audit.perf.untilMs}
+					return layout{bodyWidth(), d.auditPerfWindow(), d.audit.Performance.UntilMs}
 				}, func(l layout) {
 					ui.Dynamic(func() {
 						data := data.Get()
@@ -512,7 +362,7 @@ func (d *viewState) renderAuditPerfRangeControls(k desktopkit.Kit, pal auditPale
 }
 
 func (d *viewState) renderAuditPerfEmpty(k desktopkit.Kit, pal auditPalette) {
-	loading := func() bool { d.viewRevision().Get(); return d.audit.perf.loading }
+	loading := func() bool { d.viewRevision().Get(); return d.audit.Performance.Loading }
 	msg := func() string {
 		if loading() {
 			return d.tr("正在采样插件性能数据…")
@@ -537,7 +387,7 @@ func (d *viewState) renderAuditPerfKPIRow(
 	metas map[string]perfSeriesMeta,
 	bodyW float32,
 ) {
-	historical := d.auditPerfWindow() == "custom" && d.audit.perf.untilMs > 0 && d.audit.perf.untilMs < time.Now().Add(-time.Minute).UnixMilli()
+	historical := d.auditPerfWindow() == "custom" && d.audit.Performance.UntilMs > 0 && d.audit.Performance.UntilMs < time.Now().Add(-time.Minute).UnixMilli()
 	var topCPU, topMem *engineapi.AuditPluginPerfSeries
 	for i := range data.Plugins {
 		p := &data.Plugins[i]
@@ -602,10 +452,10 @@ func (d *viewState) renderAuditPerfKPIRow(
 }
 
 func (d *viewState) selectedAuditBackgroundWindow(fallback *engineapi.AuditBackgroundPerfWindow) *engineapi.AuditBackgroundPerfWindow {
-	if !d.audit.perf.backgroundLoaded {
+	if !d.audit.Performance.BackgroundLoaded {
 		return fallback
 	}
-	history := d.audit.perf.background
+	history := d.audit.Performance.Background
 	selected := d.audit.perf.backgroundSelection
 	if selected == "" || selected == "summary" {
 		return history.Summary

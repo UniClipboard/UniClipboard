@@ -27,7 +27,7 @@ func (d *viewState) renderAuditBackgroundView(k desktopkit.Kit, pal auditPalette
 	}
 	history := ui.NewMemoFunc(func() backgroundResult {
 		rev.Get()
-		return backgroundResult{d.audit.perf.background, d.audit.perf.backgroundLoaded}
+		return backgroundResult{d.audit.Performance.Background, d.audit.Performance.BackgroundLoaded}
 	}, func(a, b backgroundResult) bool {
 		return a.loaded == b.loaded && reflect.DeepEqual(a.data, b.data)
 	})
@@ -98,7 +98,7 @@ func (d *viewState) renderAuditBackgroundHeader(
 				Style(style.FontSize(11), style.TextColor(k.Color("text-tertiary")))
 		})
 
-		if d.audit.perf.backgroundLoaded && len(history.Sessions) > 0 {
+		if d.audit.Performance.BackgroundLoaded && len(history.Sessions) > 0 {
 			d.renderAuditBackgroundScopeToggle(k, pal, history.Sessions)
 		}
 	})
@@ -141,7 +141,7 @@ func renderPerfSegButton(k desktopkit.Kit, pal auditPalette, label string, activ
 
 func (d *viewState) renderAuditBackgroundEmpty(k desktopkit.Kit, pal auditPalette) {
 	message := d.tr("GUI 退出后，服务会采集后台进程。进入此页可查看最近一次后台时段。")
-	if d.audit.perf.backgroundLoaded {
+	if d.audit.Performance.BackgroundLoaded {
 		message = d.tr("所选时间段暂无后台性能统计")
 	}
 	ui.Column().Style(style.Padding(22, 16), style.Gap(4), style.Radius(10), style.Background(pal.insetBg), style.BorderWidth(1), style.BorderColor(pal.sep), style.Align(style.Center)).Children(func() {
@@ -150,7 +150,7 @@ func (d *viewState) renderAuditBackgroundEmpty(k desktopkit.Kit, pal auditPalett
 }
 
 func (d *viewState) backgroundStatusDisplay(status string) (string, string) {
-	if !d.audit.perf.backgroundLoaded {
+	if !d.audit.Performance.BackgroundLoaded {
 		if status == "active" {
 			return d.tr("正在采集"), "active"
 		}
@@ -210,11 +210,11 @@ func (d *viewState) auditPerfTimelineRange(sessions []engineapi.AuditBackgroundP
 			endMs = s.EndedAtMs
 		}
 	}
-	if d.auditPerfWindow() == "custom" && d.audit.perf.sinceMs > 0 && d.audit.perf.untilMs > d.audit.perf.sinceMs {
-		startMs = min(startMs, d.audit.perf.sinceMs)
-		endMs = max(endMs, d.audit.perf.untilMs)
-	} else if len(d.audit.perf.data.TimestampsMs) >= 2 {
-		ts := d.audit.perf.data.TimestampsMs
+	if d.auditPerfWindow() == "custom" && d.audit.Performance.SinceMs > 0 && d.audit.Performance.UntilMs > d.audit.Performance.SinceMs {
+		startMs = min(startMs, d.audit.Performance.SinceMs)
+		endMs = max(endMs, d.audit.Performance.UntilMs)
+	} else if len(d.audit.Performance.Data.TimestampsMs) >= 2 {
+		ts := d.audit.Performance.Data.TimestampsMs
 		if ts[0] > 0 && (startMs == 0 || ts[0] < startMs) {
 			startMs = ts[0]
 		}

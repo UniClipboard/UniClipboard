@@ -12,6 +12,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
@@ -60,13 +61,13 @@ func scenarioSharedPluginIcons(t *testing.T) {
 		draw          func(*viewState, desktopkit.Kit)
 	}{
 		{"market-card", pluginName, true, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.marketplaceCard(k, d.live.marketplace.Plugins[0], false)
+			d.marketplaceCard(k, d.live.market.Catalog.Plugins[0], false)
 		}},
 		{"market-detail", pluginName, true, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.marketplaceDetailInspector(k, d.live.marketplace.Plugins[0])
+			d.marketplaceDetailInspector(k, d.live.market.Catalog.Plugins[0])
 		}},
 		{"sidebar-external-plugin-enabled", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.live.externalPlugins[0].Configured = true
+			d.live.market.Installed[0].Configured = true
 			ws := d.pluginsWorkspace(k)
 			ws.props.Sidebar()
 		}},
@@ -75,14 +76,14 @@ func scenarioSharedPluginIcons(t *testing.T) {
 			ws.props.Sidebar()
 		}},
 		{"order-stage-row", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.live.externalPlugins[0].Configured = true
+			d.live.market.Installed[0].Configured = true
 			d.pluginsOrderView(k, cfg)
 		}},
 		{"installed-detail", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.externalPluginDetail(k, d.live.externalPlugins[0], cfg)
+			d.externalPluginDetail(k, d.live.market.Installed[0], cfg)
 		}},
 		{"missing-image-fallback", pluginName, false, false, "", func(d *viewState, k desktopkit.Kit) {
-			d.externalPluginDetail(k, d.live.externalPlugins[0], cfg)
+			d.externalPluginDetail(k, d.live.market.Installed[0], cfg)
 		}},
 		{"channel-detail", channelName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.externalChannelDetail(k, channelID)
@@ -117,7 +118,7 @@ func scenarioSharedPluginIcons(t *testing.T) {
 			d.devices = []device{{id: deviceID, deviceID: deviceID, name: deviceName}}
 			d.channels = []externalChannel{{id: channelID, name: channelName, backendID: instanceID, enabled: true}}
 			d.live = &liveState{
-				ctx: context.Background(), loaded: true, config: settings.New(config.State{Config: cfg}), marketplaceLoaded: true,
+				ctx: context.Background(), loaded: true, config: settings.New(config.State{Config: cfg}), market: marketplace.Session{Loaded: true},
 				syncBackends: []api.SyncBackendInfo{{ID: instanceID, ImplementationID: pluginID, State: "running", ExternalChannels: true}},
 			}
 			marketEntry, item := market, installed
@@ -127,9 +128,9 @@ func scenarioSharedPluginIcons(t *testing.T) {
 				if sample.name != "missing-image-fallback" {
 					item.IconPNG = fixtureIcon
 				}
-				d.live.externalPlugins = []api.PluginInfo{item}
+				d.live.market.Installed = []api.PluginInfo{item}
 			}
-			d.live.marketplace = api.PluginMarketplace{Version: 1, Plugins: []api.MarketplaceEntry{marketEntry}}
+			d.live.market.Catalog = api.PluginMarketplace{Version: 1, Plugins: []api.MarketplaceEntry{marketEntry}}
 			d.projectLiveSyncChannels()
 			k := desktopkit.Kit{}
 			view := ui.NewTester(func() {

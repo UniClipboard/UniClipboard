@@ -301,6 +301,18 @@ or via Quick Panel multi-select's `⌘K` action menu) hot-reload into the active
 `desktopapp/stack` coordinator without restarting Desktop. See
 [Floating Stack contract](../contracts/desktop-quick-panel-contract.md#floating-stack-desktopstack).
 
+## Workspace lifetimes
+
+The main window reports navigation to each session. A retained control can
+rebuild without starting another task. The service owns persisted configuration and installed plugin state.
+The host reads operating system permissions.
+
+- The [marketplace](../../app/desktop/internal/desktopapp/marketplace/catalog.go) requests the disk cache on the first automatic load. Explicit refresh and revalidation of a loaded catalog request remote data directly. Leaving Plugins cancels catalog reads. Returning can revalidate a retained catalog. [Installation](../../app/desktop/internal/desktopapp/marketplace/install.go) tracks one task per implementation or manual repository. Closing the catalog leaves an explicit install running. A completed install updates its own implementation and instances.
+- The [plugin session](../../app/desktop/internal/desktopapp/plugins/management.go) cancels the previous form read and retires management operations on instance or service changes. Form reads leave the window write queue available. [Forms](../../app/desktop/internal/desktopapp/plugins/form.go) use the selected instance. Host configuration changes go through the existing revision-checked settings writer.
+- The [audit session](../../app/desktop/internal/desktopapp/audit/session.go) starts reads only for a mounted Audit Log. Leaving cancels queries and stops Performance page polling. The service continues sampling while `audit.enabled` is true. Returning starts a fresh visit. The host supplies the save dialog and export destination. The view retains disclosure, selection controls and drawing resources.
+- [Settings bindings](../../app/desktop/internal/desktopui/live_settings_pages.go) attach notification, storage, diagnostic, external API and command work to the selected page. [Notification permission](../../app/desktop/internal/desktopapp/notifications/permission.go) refreshes five seconds after a completed read while visible. The host installs CLI tools and supplies local network addresses.
+- The [cloud session](../../app/desktop/internal/desktopapp/cloud/session.go) handles login and relay configuration. Leaving the Cloud and Sync pages stops usage reads. About loads sponsors while visible. [Window announcements](../../app/desktop/internal/desktopapp/about/announcements.go) use the current version, release channel and language. The main window owns the refresh deadline. The [update workspace](../../app/desktop/internal/desktopapp/update/workspace.go) evaluates status and confirmation. Helper resolves the update source and forwards preferences. The Update process runs installation and restart.
+
 ## Built-in plugin management
 
 Open Plugins from the Activity Rail. Its sidebar links directly to each built-in
@@ -670,7 +682,7 @@ The [Desktop source application receipt](../exec/desktop-source-application.md) 
 Settings organizes active categories into three grouped sidebar sections:
 General & Experience (`general`, `appearance`, `shortcuts`, `quickPanel`, `notifications`), Sync & Data
 (`cloud`, `sync`, `external-api`, `storage`), and Diagnostics & System (`diagnostics`,
-`about`), removing unimplemented placeholder categories from the navigation.
+`developer`, `about`).
 
 Settings > Sync preserves the cross-network file limit menu and keyboard focus
 when unrelated settings refresh. Selecting a limit updates the latest configuration
@@ -694,9 +706,8 @@ default to `false`. In official fleet mode, `sync.relay.url` stays empty in
 and the credential for each origin from `cloud-session.json`. Entering a custom `sync.relay.url` reveals the write-only access key controls
 exclusively for that self-hosted server and hides the Cloud account row. Managed
 device credentials remain isolated in `cloud-session.json` and are never shown or
-written into `config.toml`; visual disabled/busy states across both `liveState` and
-`cloudAccountState` follow the `120ms` `showBusy()` threshold while write handlers
-guard concurrency via `busy`.
+written into `config.toml`. The Cloud session guards concurrent operations
+immediately. The view delays the busy indicator by 120 ms.
 
 When Cloud sign-out leaves official Relay without a fallback key, the service
 saves Relay as disabled and notifies the Engine. A temporary credential hold
@@ -731,8 +742,8 @@ per-signal telemetry switches with inline runtime/dropped status pills,
 effective diagnostic state and bounded fifteen-minute debug overrides with live
 countdown badges. Overrides use existing diagnostic operations without editing
 the saved configuration. The view schedules status refreshes while this page is
-open. Native Desktop callbacks select an archive destination and run the private
-sibling CLI against the current profile. Export safety follows the offline log
+open. The Desktop host selects the archive destination and calls
+`logarchive.Export` in the current process for the active profile. Export safety follows the offline log
 archive contract. Opening the logs directory remains host-owned. See the
 [diagnostic receipt](../exec/desktop-settings-diagnostics.md).
 
@@ -824,7 +835,7 @@ The existing backend automatic-size filter remains a separate backend policy.
 
 ## Configuration writes
 
-Each Desktop window owns one [settings session](../../app/desktop/internal/desktopapp/settings/session.go). Appearance, sort, panel, shortcut, backup, tag color and plugin changes share a serialized writer. The session applies the pending edit to a display snapshot. It rejects reentry and checks the reviewed revision or plugin draft before submission. A queue rejection clears only that edit. Quick Panel shows the latest stack mode while a write is pending. It saves a remaining change only after the previous write succeeds. Rejection or reconnection clears that intent.
+Each Desktop window owns one [settings session](../../app/desktop/internal/desktopapp/settings/session.go). Appearance, sort, panel, shortcut, backup, tag color and host plugin configuration changes share a serialized writer. Each instance form submits its own schema revision through `SavePluginSettings`. The session applies the pending edit to a display snapshot. It rejects reentry and checks the reviewed revision or plugin draft before submission. A queue rejection clears only that edit. Quick Panel shows the latest stack mode while a write is pending. It saves a remaining change only after the previous write succeeds. Rejection or reconnection clears that intent.
 
 The owner accepts the returned revision before it admits another edit. A conflict or uncertain response triggers a read without repeating the PUT. An unsuccessful read blocks further edits until authoritative metadata arrives. A saved configuration with an application error retains its revision and restart notice. It does not start a dependent history write. A late result cannot replace newer state.
 
@@ -1257,12 +1268,13 @@ from the official mirror by default and falls back
 to GitHub. `UNIC_PLUGIN_REGISTRY_URL` overrides the registry and accepts `off`
 for offline bundled mode. The service caches
 validated entries locally under `$UNIC_HOME/plugins/marketplace-cache.json`,
-and falls back to the cached or bundled official catalog when offline. On every
-visit to the Plugin Marketplace, Desktop displays the persisted disk cache
-immediately via `cache_only=1` (or the already-loaded catalog on revisits) and
-silently triggers `refresh=1` in the background to replace the disk cache and
-update the view when fresh remote metadata arrives, suppressing failure toasts
-while cached content is displayed. Cold visits without a persisted cache show
+and falls back to the cached or bundled official catalog when offline. On the first automatic load, Desktop requests
+`cache_only=1`. A valid cached result appears immediately while Desktop
+requests `refresh=1`. A valid result from another source completes the visit.
+An empty cache or failed cache read also leads to a remote request. Subsequent
+visits keep the loaded catalog visible during revalidation. Silent revalidation
+preserves it on failure. Explicit refresh skips the disk lookup.
+Cold visits without a persisted cache show
 the reusable `desktopkit.LazyLoad` / `SkeletonCardGrid` shimmer placeholder
 after the 120 ms anti-flash delay instead of an empty state. The
 bundled catalog includes the zero-configuration [Wenshushu](https://github.com/UniClipboard/unic-plugin-wenshushu)

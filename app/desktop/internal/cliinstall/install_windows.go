@@ -13,6 +13,8 @@ import (
 	"github.com/tailscale/go-winio"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/commands"
 )
 
 const (
@@ -83,7 +85,7 @@ func otherCommand(bin string) error {
 		if slices.Contains(exts, strings.ToLower(filepath.Ext(name))) {
 			path := filepath.Join(bin, name)
 			if isExecutable(path) {
-				return &Problem{Kind: ErrConflict, Detail: path}
+				return &commands.Problem{Kind: commands.ErrConflict, Detail: path}
 			}
 		}
 	}

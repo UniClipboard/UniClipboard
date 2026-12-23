@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 
 	"github.com/egoist/mygo/ui"
@@ -37,8 +38,8 @@ func newRestartNoticeTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 		jobs:    make(chan func(context.Context) func(), 16),
 		items:   map[string]api.HistoryItem{},
 
-		config:            settings.New(config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}}),
-		marketplaceLoaded: true,
+		config: settings.New(config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}}),
+		market: marketplace.Session{Loaded: true},
 	}
 	return &Desktop{d: d}, cancel
 }

@@ -7,31 +7,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/notifications"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
-
-const notificationPermissionRefreshInterval = 5 * time.Second
-
-// notificationSettingsState manages passive OS notification permission reads,
-// explicit System Settings navigation, and user-initiated test notifications.
-type notificationSettingsState struct {
-	read             func(context.Context) (string, error)
-	open             func(context.Context) error
-	sendTest         func(context.Context) error
-	status           string
-	loaded           bool
-	loading          bool
-	opening          bool
-	testing          bool
-	generation       uint64
-	scheduleNextRead bool
-	nextRead         time.Time
-	firstReadAt      time.Time
-	manualReadAt     time.Time
-	openingAt        time.Time
-	testingAt        time.Time
-}
 
 // SetNotificationActions binds host-owned passive notification status reading,
 // opening OS notification settings, and sending an explicit test notification.
@@ -41,146 +20,37 @@ func (s *Desktop) SetNotificationActions(
 	open func(context.Context) error,
 	sendTest func(context.Context) error,
 ) {
-	previous := s.d.notifications.generation
-	s.d.notifications = notificationSettingsState{
-		read:       read,
-		open:       open,
-		sendTest:   sendTest,
-		status:     "unknown",
-		generation: previous + 1,
+	s.d.notifications.Hide()
+	s.d.notifications = notifications.PermissionSession{
+		Read: read, Open: open, SendTest: sendTest,
+		Status: "unknown",
 	}
-}
-
-// A zero manualAt marks a passive read with no busy presentation.
-func (d *viewState) refreshNotificationPermission(now, manualAt time.Time) {
-	l, s := d.live, &d.notifications
-	if l == nil || l.ctx.Err() != nil {
-		return
-	}
-	if s.loading {
-		if !manualAt.IsZero() && s.manualReadAt.IsZero() {
-			s.manualReadAt = manualAt
-		}
-		return
-	}
-	if s.read == nil {
-		s.status, s.loaded = "unsupported", true
-		return
-	}
-	s.loading = true
-	s.scheduleNextRead = false
-	if !s.loaded && s.firstReadAt.IsZero() {
-		s.firstReadAt = now
-	}
-	s.manualReadAt = manualAt
-	read, generation := s.read, s.generation
-	go func() {
-		ctx, cancel := context.WithTimeout(l.ctx, 5*time.Second)
-		defer cancel()
-		status, err := read(ctx)
-		if ctx.Err() != nil {
-			err = ctx.Err()
-		}
-		apply := func() {
-			if l.ctx.Err() != nil || s.generation != generation {
-				return
-			}
-			s.loading, s.loaded = false, true
-			s.manualReadAt = time.Time{}
-			s.scheduleNextRead = true
-			if err != nil {
-				d.toastWarning(d.tr("通知权限状态读取失败，请重试。"), desktopkit.ToastOptions{ID: "notif-perm"})
-				return
-			}
-			switch status {
-			case "granted", "denied", "not_determined", "supported", "unsupported", "unknown":
-				s.status = status
-			default:
-				s.status = "unknown"
-			}
-		}
-		select {
-		case l.results <- apply:
-			l.wake()
-		case <-l.ctx.Done():
-		}
-	}()
+	s.d.rebindSettingsPage("notifications")
 }
 
 func (d *viewState) openNotificationSystemSettings(now time.Time) {
-	l, s := d.live, &d.notifications
-	if l == nil || l.ctx.Err() != nil || s.opening || s.open == nil {
-		return
-	}
-	s.opening = true
-	s.openingAt = now
-	open, generation := s.open, s.generation
-	go func() {
-		ctx, cancel := context.WithTimeout(l.ctx, 5*time.Second)
-		defer cancel()
-		err := open(ctx)
-		if ctx.Err() != nil {
-			err = ctx.Err()
+	d.notifications.OpenSettings(now, func(err error) {
+		opts := desktopkit.ToastOptions{ID: "notif-perm-open"}
+		if err != nil {
+			d.toastError(d.tr("无法打开系统通知设置，请手动在系统设置中查看。"), opts)
+			return
 		}
-		apply := func() {
-			if l.ctx.Err() != nil || s.generation != generation {
-				return
-			}
-			s.opening = false
-			s.openingAt = time.Time{}
-			if err != nil {
-				d.toastError(d.tr("无法打开系统通知设置，请手动在系统设置中查看。"), desktopkit.ToastOptions{ID: "notif-perm-open"})
-				return
-			}
-			d.toastInfo(d.tr("已请求打开系统通知设置。调整后请点击刷新查看最新状态。"), desktopkit.ToastOptions{ID: "notif-perm-open"})
-		}
-		select {
-		case l.results <- apply:
-			l.wake()
-		case <-l.ctx.Done():
-		}
-	}()
+		d.toastInfo(d.tr("已请求打开系统通知设置。调整后请点击刷新查看最新状态。"), opts)
+	})
 }
 
 func (d *viewState) sendTestNotification(now time.Time) {
-	l, s := d.live, &d.notifications
-	if l == nil || l.ctx.Err() != nil || s.testing || s.sendTest == nil {
-		return
-	}
-	s.testing = true
-	s.testingAt = now
-	sendTest, generation := s.sendTest, s.generation
-	go func() {
-		ctx, cancel := context.WithTimeout(l.ctx, 8*time.Second)
-		defer cancel()
-		err := sendTest(ctx)
-		if ctx.Err() != nil {
-			err = ctx.Err()
+	d.notifications.Test(now, func(err error) {
+		opts := desktopkit.ToastOptions{ID: "notif-test"}
+		switch {
+		case errors.Is(err, errors.ErrUnsupported):
+			d.toastWarning(d.tr("当前运行环境不支持系统通知。"), opts)
+		case err != nil:
+			d.toastWarning(d.tr("测试通知发送失败，请检查系统通知权限后重试。"), opts)
+		default:
+			d.toastSuccess(d.tr("已发送测试通知。"), opts)
 		}
-		apply := func() {
-			if l.ctx.Err() != nil || s.generation != generation {
-				return
-			}
-			s.testing = false
-			s.testingAt = time.Time{}
-			if err != nil {
-				if errors.Is(err, errors.ErrUnsupported) {
-					d.toastWarning(d.tr("当前运行环境不支持系统通知。"), desktopkit.ToastOptions{ID: "notif-test"})
-				} else {
-					d.toastWarning(d.tr("测试通知发送失败，请检查系统通知权限后重试。"), desktopkit.ToastOptions{ID: "notif-test"})
-				}
-			} else {
-				d.toastSuccess(d.tr("已发送测试通知。"), desktopkit.ToastOptions{ID: "notif-test"})
-			}
-			s.scheduleNextRead = false
-			s.nextRead = time.Time{}
-		}
-		select {
-		case l.results <- apply:
-			l.wake()
-		case <-l.ctx.Done():
-		}
-	}()
+	})
 }
 
 func (d *viewState) delayedActionBusy(now, startedAt time.Time, active bool) bool {
@@ -202,19 +72,6 @@ func (d *viewState) notificationSettingsContent(k desktopkit.Kit, cfg *config.Co
 	l := d.live
 	s := &d.notifications
 	now := c.Now()
-	if s.scheduleNextRead {
-		s.scheduleNextRead = false
-		s.nextRead = now.Add(notificationPermissionRefreshInterval)
-	}
-	if !s.loading {
-		switch {
-		case !s.loaded || (s.read != nil && !now.Before(s.nextRead)):
-			d.refreshNotificationPermission(now, time.Time{})
-		case s.read != nil:
-			ui.OnCleanup(c.After(s.nextRead.Sub(now), d.publishView))
-		}
-	}
-
 	masterOn := cfg.Desktop.Notifications.EnabledOrDefault()
 	pairingOn := cfg.Desktop.Notifications.DevicePairing == nil || *cfg.Desktop.Notifications.DevicePairing
 
@@ -255,7 +112,7 @@ func (d *viewState) notificationSettingsContent(k desktopkit.Kit, cfg *config.Co
 	label := d.tr("状态未知")
 	tone := desktopkit.StatusNeutral
 	footer := d.tr("如在系统设置中更改了通知权限，请点击刷新以更新状态。")
-	switch s.status {
+	switch s.Status {
 	case "granted":
 		label = d.tr("已授权")
 		tone = desktopkit.StatusPositive
@@ -274,14 +131,14 @@ func (d *viewState) notificationSettingsContent(k desktopkit.Kit, cfg *config.Co
 		footer = d.tr("仅打包后的桌面应用支持系统通知；应用内红点与弹窗指引仍会正常显示。")
 	}
 
-	unsupported := s.status == "unsupported"
-	showPill := s.loaded || d.delayedActionBusy(now, s.firstReadAt, s.loading)
-	refreshBusy := d.delayedActionBusy(now, s.manualReadAt, s.loading)
-	openBusy := d.delayedActionBusy(now, s.openingAt, s.opening)
-	testBusy := d.delayedActionBusy(now, s.testingAt, s.testing)
+	unsupported := s.Status == "unsupported"
+	showPill := s.Loaded || d.delayedActionBusy(now, s.FirstReadAt, s.Loading)
+	refreshBusy := d.delayedActionBusy(now, s.ManualReadAt, s.Loading)
+	openBusy := d.delayedActionBusy(now, s.OpeningAt, s.Opening)
+	testBusy := d.delayedActionBusy(now, s.TestingAt, s.Testing)
 
 	openVariant := desktopkit.Standard
-	if s.status == "denied" {
+	if s.Status == "denied" {
 		openVariant = desktopkit.Primary
 	}
 
@@ -298,12 +155,11 @@ func (d *viewState) notificationSettingsContent(k desktopkit.Kit, cfg *config.Co
 				Icon:     desktopkit.IconRetry,
 				Label:    d.tr("刷新权限状态"),
 				Tooltip:  d.tr("刷新权限状态"),
-				Disabled: s.read == nil,
+				Disabled: s.Read == nil,
 				Busy:     refreshBusy,
 			}).Key("refresh").OnClick(func() {
 				defer d.publishView()
-				clickTime := c.Now()
-				d.refreshNotificationPermission(clickTime, clickTime)
+				s.Refresh(c.Now())
 			})
 		},
 	}, func() {
@@ -316,7 +172,7 @@ func (d *viewState) notificationSettingsContent(k desktopkit.Kit, cfg *config.Co
 				Variant:  openVariant,
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconSettings,
-				Disabled: unsupported || s.open == nil,
+				Disabled: unsupported || s.Open == nil,
 				Busy:     openBusy,
 			}).Key("open-settings").OnClick(func() {
 				defer d.publishView()
@@ -331,7 +187,7 @@ func (d *viewState) notificationSettingsContent(k desktopkit.Kit, cfg *config.Co
 			k.Button(d.tr("发送测试通知"), desktopkit.ButtonProps{
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconSend,
-				Disabled: unsupported || s.sendTest == nil,
+				Disabled: unsupported || s.SendTest == nil,
 				Busy:     testBusy,
 			}).Key("test").OnClick(func() {
 				defer d.publishView()

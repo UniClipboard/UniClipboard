@@ -107,7 +107,7 @@ func TestBuiltinSecuritySettingsListDetailAndGuardStage(t *testing.T) {
 	}
 
 	// 4. Advanced view places builtin.security in Guard stage ahead of Annotate and Sync even with third-party sync installed.
-	desk.d.live.externalPlugins = []api.PluginInfo{{
+	desk.d.live.market.Installed = []api.PluginInfo{{
 		ID:               "thirdparty.sync",
 		ImplementationID: "thirdparty.sync",
 		Name:             "第三方同步插件",

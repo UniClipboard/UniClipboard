@@ -14,15 +14,16 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 func TestExternalAPIHelpers(t *testing.T) {
-	if h, p := splitExternalListen("0.0.0.0:18080"); h != "0.0.0.0" || p != "18080" {
+	if h, p := settings.SplitExternalListen("0.0.0.0:18080"); h != "0.0.0.0" || p != "18080" {
 		t.Fatalf("splitExternalListen = (%q, %q), want (0.0.0.0, 18080)", h, p)
 	}
-	if h, p := splitExternalListen("invalid"); h != "127.0.0.1" || p != externalAPIDefaultPort {
+	if h, p := settings.SplitExternalListen("invalid"); h != "127.0.0.1" || p != settings.ExternalAPIDefaultPort {
 		t.Fatalf("splitExternalListen(invalid) = (%q, %q)", h, p)
 	}
 
@@ -117,7 +118,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 
 	// Token starts empty -> shows 生成令牌 button.
 	wait("initial empty token loaded", func() bool {
-		return d.extAPI.tokenLoaded && view.HasText("生成令牌") && view.HasText("http://127.0.0.1:17420")
+		return d.extAPI.Loaded && view.HasText("生成令牌") && view.HasText("http://127.0.0.1:17420")
 	})
 
 	// Click 生成令牌 -> calls POST /v1/external-api/token and reveals generated token.
@@ -125,7 +126,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 		t.Fatalf("click generate token: %v", err)
 	}
 	wait("token generated", func() bool {
-		return d.extAPI.token != "" && view.HasText("unic_ext_initialtokenvalue1234567890abcdef1234")
+		return d.extAPI.Token != "" && view.HasText("unic_ext_initialtokenvalue1234567890abcdef1234")
 	})
 	if ensureCalls != 1 {
 		t.Fatalf("ensureCalls = %d, want 1", ensureCalls)
@@ -161,7 +162,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 		t.Fatalf("click confirm rotate: %v", err)
 	}
 	wait("token rotated", func() bool {
-		return d.extAPI.token == "unic_ext_rotatedtokenvalue1234567890abcdef9999"
+		return d.extAPI.Token == "unic_ext_rotatedtokenvalue1234567890abcdef9999"
 	})
 	if rotateCalls != 1 {
 		t.Fatalf("rotateCalls = %d, want 1", rotateCalls)

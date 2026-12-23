@@ -20,11 +20,18 @@ import (
 // Failure inventory: the detail occludes the compact list, back or Escape exits the workspace,
 // a builtin switch disables Tailcat, an alias starts or cancels a separate replacement,
 // cancelling discards settings, or a successful replacement leaves old fields and revision.
+// Ordinary history must never open optional plugin workflows. Leaving a held catalogue
+// read must cancel its request without starting another read on the hidden page.
+// An abandoned instance read must not block the next selection or publish a stale form.
 func scenarioPluginWorkspace(t *testing.T) {
 	const pluginID, aliasID = "fixture.sync", "fixture.office"
 	const syncName, shareName = "Fixture Sync", "Fixture Share"
 	const repository = "https://github.com/example/fixture-sync"
 	var replaced, holdPluginList atomic.Bool
+	var installation atomic.Int32
+	var lists, catalogues, settingsReads, management atomic.Int32
+	var holdCatalogue, cancelledCatalogue atomic.Bool
+	var holdSettings, cancelledSettings atomic.Bool
 	pluginListReady := make(chan struct{})
 	started := make(chan api.PluginInstallRequest, 3)
 	canceled := make(chan struct{}, 1)
@@ -67,14 +74,38 @@ func scenarioPluginWorkspace(t *testing.T) {
 	mux.HandleFunc("GET /v1/candidates", reply([]api.Candidate{}))
 	mux.HandleFunc("GET /v1/actions", reply([]api.Action{}))
 	mux.HandleFunc("GET /v1/sync-backends", reply([]api.SyncBackendInfo{}))
-	mux.HandleFunc("GET /v1/plugins/marketplace", reply(api.PluginMarketplace{ServiceVersion: "2.7.0", DesktopVersion: "2.6.0",
+	mux.HandleFunc("POST /v1/plugin-management", func(w http.ResponseWriter, _ *http.Request) {
+		management.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	})
+	catalogue := reply(api.PluginMarketplace{ServiceVersion: "2.7.0", DesktopVersion: "2.6.0",
 		Plugins: []api.MarketplaceEntry{
 			{ID: pluginID, Name: syncName, Repository: repository, Version: "2.0.0", Category: "sync",
 				LatestVersion: "3.0.0", LatestIncompatible: "no matching platform asset", LatestRequirements: &plugin.HostRequirements{MinServiceVersion: "2.6.0"}},
 			{MinDesktopVersion: "2.7.0", Incompatible: "requires Desktop >= 2.7.0", ID: "fixture.share", Name: shareName, Version: "1.0.0", Category: "share"},
 		},
-	}))
+	})
+	mux.HandleFunc("GET /v1/plugins/marketplace", func(w http.ResponseWriter, r *http.Request) {
+		catalogues.Add(1)
+		if holdCatalogue.Load() && r.URL.Query().Get("cache_only") == "" {
+			<-r.Context().Done()
+			cancelledCatalogue.Store(true)
+			return
+		}
+		catalogue(w, r)
+	})
 	mux.HandleFunc("GET /v1/plugins", func(w http.ResponseWriter, r *http.Request) {
+		lists.Add(1)
+		switch installation.Load() {
+		case 1:
+			reply([]api.PluginInfo{})(w, r)
+			return
+		case 2:
+			disabled := info(pluginID)
+			disabled.Configured, disabled.RunningVersion = false, ""
+			reply([]api.PluginInfo{disabled})(w, r)
+			return
+		}
 		if holdPluginList.Load() {
 			select {
 			case <-pluginListReady:
@@ -85,6 +116,12 @@ func scenarioPluginWorkspace(t *testing.T) {
 		reply([]api.PluginInfo{info(pluginID), info(aliasID)})(w, r)
 	})
 	mux.HandleFunc("GET /v1/plugins/{id}/settings", func(w http.ResponseWriter, r *http.Request) {
+		settingsReads.Add(1)
+		if holdSettings.Load() && r.PathValue("id") == aliasID {
+			<-r.Context().Done()
+			cancelledSettings.Store(true)
+			return
+		}
 		reply(settings())(w, r)
 	})
 	mux.HandleFunc("PUT /v1/plugins/"+aliasID+"/settings", func(w http.ResponseWriter, r *http.Request) {
@@ -127,6 +164,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 		t.Helper()
 		desktop := NewDesktop(t.Context(), api.NewClient(sock))
 		t.Cleanup(desktop.Close)
+		desktop.SetRemoteAnnouncements(nil)
 		desktop.d.zoomStep = zoom
 		desktop.d.language = "zh-CN"
 		view := ui.NewTesterWith(desktop.View, width, height, ui.TesterOptions{
@@ -135,6 +173,70 @@ func scenarioPluginWorkspace(t *testing.T) {
 		proof.Capture(t, view)
 		return view, desktop
 	}
+	for mode, label := range []string{"enabled", "absent", "disabled"} {
+		t.Run("ordinary-history/"+label, func(t *testing.T) {
+			installation.Store(int32(mode))
+			before := lists.Load()
+			view, desktop := newView(t, 1150, 860, 0, false)
+			waitPluginWorkspace(t, view, "history with plugin metadata", func() bool {
+				return desktop.HistoryReady() && lists.Load() > before
+			})
+			for range 5 {
+				desktop.PublishHostState()
+				view.Advance(50 * time.Millisecond)
+			}
+			if catalogues.Load() != 0 || settingsReads.Load() != 0 || management.Load() != 0 {
+				t.Fatal("history started an optional plugin request")
+			}
+		})
+	}
+	installation.Store(0)
+	t.Run("leave-during-read", func(t *testing.T) {
+		holdCatalogue.Store(true)
+		defer holdCatalogue.Store(false)
+		view, _ := newView(t, 1150, 860, 0, false)
+		pluginWorkspaceClick(t, view, "插件")
+		waitPluginWorkspace(t, view, "held remote catalogue read", func() bool { return catalogues.Load() == 2 })
+		pluginWorkspaceClick(t, view, "历史")
+		waitPluginWorkspace(t, view, "cancellation after leaving Plugins", cancelledCatalogue.Load)
+		view.Advance(250 * time.Millisecond)
+		if catalogues.Load() != 2 {
+			t.Fatal("hidden workspace started another catalogue request")
+		}
+		holdCatalogue.Store(false)
+		pluginWorkspaceClick(t, view, "插件")
+		waitPluginWorkspace(t, view, "market after cancelled visit", func() bool {
+			_, ok := view.AccessByRole(ui.RoleButton, shareName)
+			return ok
+		})
+		if n := catalogues.Load(); n != 4 {
+			t.Fatalf("expected one cache and one remote read per visit, got %d calls", n)
+		}
+	})
+	t.Run("leave-instance-during-read", func(t *testing.T) {
+		view, _ := newView(t, 1150, 860, 0, false)
+		pluginWorkspaceClick(t, view, "插件")
+		waitPluginWorkspace(t, view, "instance list", func() bool {
+			return view.HasText(syncName + " · " + aliasID)
+		})
+		before := settingsReads.Load()
+		holdSettings.Store(true)
+		defer holdSettings.Store(false)
+		pluginWorkspaceClick(t, view, syncName+" · "+aliasID)
+		waitPluginWorkspace(t, view, "held instance settings", func() bool { return settingsReads.Load() == before+1 })
+		pluginWorkspaceClick(t, view, "跨网络同步")
+		waitPluginWorkspace(t, view, "cancelled settings after switching instances", cancelledSettings.Load)
+		view.Advance(250 * time.Millisecond)
+		if view.HasText("Old address") || settingsReads.Load() != before+1 {
+			t.Fatal("a hidden instance published or reloaded its form")
+		}
+		holdSettings.Store(false)
+		pluginWorkspaceClick(t, view, syncName+" · "+aliasID)
+		waitPluginWorkspace(t, view, "new instance visit", func() bool { return view.HasText("Old address") })
+		if n := settingsReads.Load() - before; n != 2 {
+			t.Fatalf("expected one settings read per visit, got %d", n)
+		}
+	})
 	for _, dark := range []bool{false, true} {
 		theme := "light"
 		if dark {
@@ -163,11 +265,15 @@ func scenarioPluginWorkspace(t *testing.T) {
 			}
 			t.Run("blocked", func(t *testing.T) { proof.Capture(t, view) })
 			t.Run("blocked-de", func(t *testing.T) {
-				defer setFixtureLanguage(desktop.d, "zh-CN")
-				waitPluginWorkspace(t, view, "German install label", func() bool {
-					setFixtureLanguage(desktop.d, "de")
-					return view.HasText("Installieren")
-				})
+				changeLanguage := func(locale string) {
+					setFixtureLanguage(desktop.d, locale)
+					desktop.PublishHostState()
+					view.Frame()
+				}
+				// Capture the German frame before restoring the list's hit targets.
+				t.Cleanup(func() { changeLanguage("zh-CN") })
+				changeLanguage("de")
+				waitPluginWorkspace(t, view, "German install label", func() bool { return view.HasText("Installieren") })
 				if btn, ok := view.AccessByRole(ui.RoleButton, "Installieren"); !ok || !btn.Disabled || btn.Offscreen {
 					t.Fatal("German install control must remain visible and disabled")
 				}

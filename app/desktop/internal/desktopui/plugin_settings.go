@@ -10,9 +10,9 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/plugins"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/plugins/builtinexport"
@@ -23,9 +23,7 @@ import (
 // Built-in settings are host policy, not plugin-specific Schema fields.
 // Keep draft text separate from the authoritative service snapshot.
 type builtinPluginSettings struct {
-	availability                            *ui.Async[managementAvailability]
 	management                              *managementDialog
-	managementDone                          <-chan struct{}
 	id, revision, threshold, thresholdError string
 	instanceName, thresholdID               string
 	channelPair                             weTypePairing
@@ -48,7 +46,7 @@ type builtinPluginSettings struct {
 	rollbackID, rollbackName, rollbackVer   string
 	mirrorCustomOpen                        bool
 	mirrorDraft, mirrorSynced, mirrorError  string
-	form                                    *pluginSettingsForm
+	form                                    *plugins.Form
 	classification                          classificationSettings
 	preview                                 previewSettingsState
 	security                                securitySettingsState
@@ -98,7 +96,7 @@ func (d *viewState) pluginsToolbarActions(k desktopkit.Kit) {
 		k.ToolbarQuietButton(d.tr("检查更新"), desktopkit.ToolbarQuietButtonProps{
 			Icon: desktopkit.IconRetry, Busy: loading, Disabled: loading,
 		}).Key("tb-refresh-marketplace").OnClick(func() {
-			d.ensureMarketplaceLoaded(true)
+			d.refreshMarketplace()
 		})
 	})
 	k.ToolbarIconMenu(desktopkit.ToolbarIconMenuProps{
@@ -333,8 +331,6 @@ func (d *viewState) builtinPluginsContent(k desktopkit.Kit) {
 			d.marketplaceWorkspace(k)
 			return
 		}
-		d.leaveMarketplace()
-		d.ensureMarketplaceLoaded(false)
 		d.pluginSettingsContent(k, route[0], route[1])
 	})
 }
@@ -357,21 +353,16 @@ func (d *viewState) pluginSettingsContent(k desktopkit.Kit, id, view string) {
 		cfg := l.config.Current().Config
 		var next snapshot
 		next.config = cfg.Plugins
-		for _, key := range l.config.Current().RestartRequired {
-			if key == "plugins" || strings.HasPrefix(key, "plugins.") {
-				next.restart = true
-				break
-			}
-		}
+		next.restart = settings.PluginsNeedRestart(l.config.Current().RestartRequired)
 		if view == "order" {
-			next.plugins = l.externalPlugins
-			next.marketplace = l.marketplace.Plugins
+			next.plugins = l.market.Installed
+			next.marketplace = l.market.Catalog.Plugins
 		}
 		if item, ok := d.installedExternalPlugin(id); ok {
 			next.item = item
 			next.catalog, _ = d.installedPluginCatalog(item)
 			if task := d.pluginInstallTask(pluginImplementationID(item)); task != nil {
-				next.task, next.cancelling = true, task.cancelling
+				next.task, next.cancelling = true, task.Cancelling
 			}
 		}
 		return next
@@ -385,12 +376,7 @@ func (d *viewState) pluginSettingsContent(k desktopkit.Kit, id, view string) {
 func (d *viewState) renderPluginSettingsContent(k desktopkit.Kit) {
 	l := d.live
 	cfg := l.config.Current().Config
-	pending := false
-	for _, key := range l.config.Current().RestartRequired {
-		if key == "plugins" || strings.HasPrefix(key, "plugins.") {
-			pending = true
-		}
-	}
+	pending := settings.PluginsNeedRestart(l.config.Current().RestartRequired)
 	p := &d.pluginSettings
 	external, externalSelected := d.installedExternalPlugin(p.id)
 
@@ -447,7 +433,7 @@ func (d *viewState) renderPluginSettingsContent(k desktopkit.Kit) {
 		return
 	}
 	if p.id == builtinpreview.ID {
-		d.smartPreviewSettings(k, cfg, instance)
+		d.smartPreviewSettings(k, cfg)
 		return
 	}
 	if p.id == builtinsecurity.ID {
@@ -556,13 +542,7 @@ func (d *viewState) syncPluginPolicy(k desktopkit.Kit, id string, cfg config.Con
 	l := d.live
 	p := &d.pluginSettings
 	instance := cfg.Plugins.Instances[id]
-	update := func(change func(*config.Instance)) {
-		current := l.config.Current().Config.Plugins.Instances[id]
-		change(&current)
-		d.editSettings(settings.PluginSync(id, current.Sync))
-		d.publishView()
-	}
-	toggle := func(key, label, desc string, current *bool, change func(*config.Instance, *bool)) {
+	toggle := func(key, label, desc string, current *bool, edit func(string, bool) settings.Edit) {
 		k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr(label), Description: d.tr(desc)}, nil, func() {
 			initial := current == nil || *current
 			on := ui.NewSignal(initial)
@@ -571,21 +551,21 @@ func (d *viewState) syncPluginPolicy(k desktopkit.Kit, id string, cfg config.Con
 					on.Set(initial)
 					return
 				}
-				value := on.Peek()
-				update(func(next *config.Instance) { change(next, &value) })
+				d.editSettings(edit(id, on.Peek()))
+				d.publishView()
 			})
 		}).Key(key)
 	}
-	hasPluginThreshold := id != string(engineapi.BackendTailcat)
+	hasPluginThreshold := settings.HasPluginThreshold(id)
 	if hasPluginThreshold && (p.revision != l.config.Current().Revision || p.thresholdID != id) {
 		p.revision, p.thresholdID = l.config.Current().Revision, id
 		p.threshold = strconv.FormatFloat(float64(instance.Sync.AutoFileMaxBytes)/(1<<20), 'f', -1, 64)
 		p.thresholdError = ""
 	}
 	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("同步策略")}, func() {
-		toggle("text", "同步文本", "允许此后端发送和接收文本。", instance.Sync.Text, func(next *config.Instance, on *bool) { next.Sync.Text = on })
-		toggle("images", "同步图片", "允许此后端发送和接收图片。", instance.Sync.Images, func(next *config.Instance, on *bool) { next.Sync.Images = on })
-		toggle("files", "同步文件与文件夹", "文件夹作为完整内容传输。自动同步目录仍由全局同步设置控制。", instance.Sync.Files, func(next *config.Instance, on *bool) { next.Sync.Files = on })
+		toggle("text", "同步文本", "允许此后端发送和接收文本。", instance.Sync.Text, settings.PluginSyncText)
+		toggle("images", "同步图片", "允许此后端发送和接收图片。", instance.Sync.Images, settings.PluginSyncImages)
+		toggle("files", "同步文件与文件夹", "文件夹作为完整内容传输。自动同步目录仍由全局同步设置控制。", instance.Sync.Files, settings.PluginSyncFiles)
 		if !hasPluginThreshold {
 			return
 		}
@@ -598,15 +578,16 @@ func (d *viewState) syncPluginPolicy(k desktopkit.Kit, id string, cfg config.Con
 					if l.busy {
 						return
 					}
-					value, err := strconv.ParseInt(strings.TrimSpace(draft.Peek()), 10, 64)
-					if err != nil || value < 0 || value > 4096 {
+					edit, valid := settings.PluginThreshold(id, draft.Peek())
+					if !valid {
 						p.thresholdError = "请输入 0 到 4096 之间的整数。"
 						errText.Set(d.tr(p.thresholdError))
 						return
 					}
 					p.thresholdError = ""
 					errText.Set("")
-					update(func(next *config.Instance) { next.Sync.AutoFileMaxBytes = config.Size(value * (1 << 20)) })
+					d.editSettings(edit)
+					d.publishView()
 				}})
 				field.Input.Disabled(d.pluginBusy).Error(errText)
 			})

@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/notifications"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -105,7 +106,7 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 			complete := func(reply result) {
 				t.Helper()
 				responses <- reply
-				settle(func() bool { return d.notifications.loading })
+				settle(func() bool { return d.notifications.Loading })
 			}
 			complete(result{status: "denied"})
 
@@ -170,8 +171,8 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 
 			// 1. Passive background refresh after TTL leaves the rendered frame byte-identical.
 			initialFrame := sha256.Sum256(view.Image().Pix)
-			view.Advance(notificationPermissionRefreshInterval - time.Second)
-			if d.notifications.loading || reads.Load() != 1 {
+			view.Advance(notifications.PermissionRefreshInterval - time.Second)
+			if d.notifications.Loading || reads.Load() != 1 {
 				t.Fatal("passive permission read started before the refresh deadline")
 			}
 			view.Advance(time.Second)
@@ -242,7 +243,7 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 				t.Errorf("slow open-settings busy/bounds mismatch: disabled=%v busy=%v bounds=%v", node.Disabled, node.Busy, bounds())
 			}
 			openGate <- nil
-			settle(func() bool { return d.notifications.opening })
+			settle(func() bool { return d.notifications.Opening })
 			if node := button(open); node.Disabled || node.Busy || openCalls.Load() != 1 {
 				t.Errorf("open-settings did not settle cleanly: disabled=%v busy=%v calls=%d", node.Disabled, node.Busy, openCalls.Load())
 			}
@@ -258,7 +259,7 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 				t.Errorf("slow send-test busy/bounds mismatch: disabled=%v busy=%v bounds=%v", node.Disabled, node.Busy, bounds())
 			}
 			sendGate <- nil
-			settle(func() bool { return d.notifications.testing })
+			settle(func() bool { return d.notifications.Testing })
 			// Sending a test notification schedules an immediate passive re-read.
 			wait(func() bool { return reads.Load() == 5 })
 			complete(result{status: "unsupported"})

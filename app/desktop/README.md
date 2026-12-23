@@ -36,6 +36,11 @@ unic-desktop --quick-panel / --role quick-panel --+
 | `internal/desktopapp/settings` | Revision checks, pending edits and saved configuration |
 | `internal/desktopapp/delivery` | History sends, retries, operation progress, receipts and Quick Panel queue confirmation |
 | `internal/desktopapp/devices` | Peer snapshots, invitations, approval and channel changes |
+| `internal/desktopapp/marketplace` | Catalog visits, release compatibility display, update eligibility, install tasks and installed plugin inventory |
+| `internal/desktopapp/plugins` | Instance forms, management sessions, enablement and pairing decisions |
+| `internal/desktopapp/audit` | Visible trace queries, details, performance samples, retention, clear and export |
+| `internal/desktopapp/{cloud,about}` | Accounts, relay usage, announcements and sponsor data |
+| `internal/desktopapp/{commands,storage}` | CLI actions and storage operations. The host supplies installation and file dialogs |
 | `internal/desktopapp/refresh` | Service event routing and scoped reads of configuration, tags, devices and plugins |
 | `internal/desktopmodel` | Accepted search criteria and read-only page values |
 | `internal/i18n` | Embedded translation catalogue and lookup |

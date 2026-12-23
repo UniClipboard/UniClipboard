@@ -10,6 +10,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/plugins"
 	desktopsettings "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
@@ -398,13 +400,13 @@ func TestUnicSecuritySchemaFormAndStagedOrderUI(t *testing.T) {
 		RunningVersion:   "1.0.0",
 	}
 
-	desk.d.live.externalPlugins = []api.PluginInfo{thirdPartySync, thirdPartyAnnotator, secPlugin}
+	desk.d.live.market.Installed = []api.PluginInfo{thirdPartySync, thirdPartyAnnotator, secPlugin}
 	// Simulate user installing third-party sync & annotator first, then unic.security last.
 	desk.d.live.config.Current().Config.Plugins.Order = []string{"thirdparty.sync", "thirdparty.tagger", "unic.security"}
 	desk.d.live.config.Current().Config.Desktop.Language = "zh-CN"
 
-	form := &pluginSettingsForm{}
-	if err := form.load(api.PluginSettings{
+	form := plugins.NewForm("unic.security")
+	if err := form.Load(api.PluginSettings{
 		Revision: "rev-sec-1",
 		Schema:   json.RawMessage(unicSecuritySchemaJSON),
 		Values:   json.RawMessage(unicSecurityDefaultValuesJSON),
@@ -457,12 +459,12 @@ func TestUnicSecuritySchemaFormAndStagedOrderUI(t *testing.T) {
 	if !tt.HasText("请输入 10 到 86400 之间的数值。") || !tt.HasText("请修正无效配置项后再保存。") {
 		t.Fatalf("expected live range error for expire_seconds=5; texts=%v", tt.Texts())
 	}
-	if got := form.values["expire_seconds"]; got != json.Number("5") {
+	if got, _ := form.Root().Property("expire_seconds").Value(); got != json.Number("5") {
 		t.Fatalf("numeric editor wrote %v, want 5", got)
 	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("300")
-	if tt.HasText("请输入 10 到 86400 之间的数值。") || !form.lastValid {
+	if tt.HasText("请输入 10 到 86400 之间的数值。") || !form.Valid() {
 		t.Fatalf("corrected value did not clear the error; texts=%v", tt.Texts())
 	}
 
@@ -501,7 +503,7 @@ func TestReorderPluginStagePreservesSyncBackendsAndOtherStages(t *testing.T) {
 		}
 	}
 	// Within annotateStage, thirdparty.tagger moved ahead of example.texttools.
-	eff := stageEffectiveOrder(next, annotateStage)
+	eff := marketplace.StageEffectiveOrder(next, annotateStage)
 	want := []string{"builtin.classify", "thirdparty.tagger", "example.texttools"}
 	if !slices.Equal(eff, want) {
 		t.Fatalf("effective annotate order = %v, want %v", eff, want)

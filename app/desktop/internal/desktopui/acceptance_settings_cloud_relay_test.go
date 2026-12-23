@@ -474,8 +474,8 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	newBoundDesktop := func(cli *api.Client, loginCalls *atomic.Int32) (*Desktop, *ui.Tester, func(string, func() bool), func(string), func(string), func(string) string) {
 		desktop := NewDesktop(ctx, cli)
 		d := desktop.d
-		d.cloud.httpClient = cloudSrv.Client()
-		d.cloud.loginFn = func(_ context.Context, _ cloudauth.LoginOptions) (cloudauth.Session, error) {
+		d.live.cloud.HTTPClient = cloudSrv.Client()
+		d.live.cloud.LoginFn = func(_ context.Context, _ cloudauth.LoginOptions) (cloudauth.Session, error) {
 			if loginCalls != nil {
 				loginCalls.Add(1)
 			}
@@ -699,13 +699,13 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	defer customDesktop.Close()
 	requestsBeforeCustom := quotaRequests.Load()
 	assertAbsentTexts(t, captureCustom("00-env-custom-sync"), "本月用量", "正在读取官方中转额度")
-	if !customDesktop.d.cloud.signedIn {
+	if !customDesktop.d.live.cloud.SignedIn() {
 		t.Fatal("custom relay quota suppression must be exercised while signed in")
 	}
 	customDesktop.d.settings.Value = "cloud"
 	assertAbsentTexts(t, captureCustom("00-env-custom-cloud"), "刷新用量", "额度已用完")
-	customDesktop.d.cloud.usageLoaded = true
-	customDesktop.d.cloud.usage = cloudauth.RelayUsage{QuotaBytes: 1 << 30, UsedBytes: 1 << 30}
+	customDesktop.d.live.cloud.UsageFetchedAt = time.Now()
+	customDesktop.d.live.cloud.Usage = cloudauth.RelayUsage{QuotaBytes: 1 << 30, UsedBytes: 1 << 30}
 	sections, _ := customDesktop.d.settingsSidebarSections()
 	for _, section := range sections {
 		for _, item := range section.Items {
@@ -715,7 +715,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		}
 	}
 	customTester.Frame()
-	if customDesktop.d.cloud.usageLoading || quotaRequests.Load() != requestsBeforeCustom {
+	if customDesktop.d.live.cloud.UsageLoading || quotaRequests.Load() != requestsBeforeCustom {
 		t.Fatal("host-only custom relay triggered a Cloud usage request")
 	}
 	checks = append(checks, "host-only custom relay projects official_mode=false on GET and PUT, rejects a TOML override, and suppresses quota fetches and indicators")
@@ -746,27 +746,25 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	waitErr := time.Now().Add(20 * time.Second)
 	for time.Now().Before(waitErr) {
 		d.live.poll(d)
-		if !d.cloud.busy && d.cloud.err != "" {
+		if !d.live.cloud.Busy() && d.live.cloud.Err != nil {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if d.cloud.busy || d.cloud.err == "" {
+	if d.live.cloud.Busy() || d.live.cloud.Err == nil {
 		t.Fatalf("plain-HTTP relay_url not rejected in time: busy=%v err=%q signedIn=%v cred=%+v seq=%d loginCalls=%d relay=%+v dir=%q",
-			d.cloud.busy, d.cloud.err, d.cloud.signedIn, d.cloud.session.DeviceCredential, credSeq.Load(), loginCalls.Load(), d.live.config.Current().Config.Sync.Relay, d.cloudProfileDir())
+			d.live.cloud.Busy(), d.live.cloud.Err, d.live.cloud.SignedIn(), d.live.cloud.HasCredential(), credSeq.Load(), loginCalls.Load(), d.live.config.Current().Config.Sync.Relay, home)
 	}
-	if untrustedHTTPReqs.Load() != 0 || d.cloud.session.DeviceCredential != nil {
-		t.Fatalf("expected untrusted HTTP relay_url rejected with 0 requests, hits=%d cred=%+v", untrustedHTTPReqs.Load(), d.cloud.session.DeviceCredential)
+	if untrustedHTTPReqs.Load() != 0 || d.live.cloud.HasCredential() {
+		t.Fatalf("expected untrusted HTTP relay_url rejected with 0 requests, hits=%d cred=%+v", untrustedHTTPReqs.Load(), d.live.cloud.HasCredential())
 	}
 	cloudNextURL.Store(officialRelayA.URL)
 	cloudNextCred.Store(managedCred)
 	if delErr := cloudauth.DeleteSession(home); delErr != nil {
 		t.Fatal(delErr)
 	}
-	d.cloud.lastStatAt = time.Time{}
-	d.cloud.signedIn = false
-	d.cloud.session = cloudauth.Session{}
-	d.cloud.err = ""
+	d.live.cloud.Cancel()
+	d.live.cloud.Reload(d.live.config.Current())
 	d.publishView()
 	tt.Frame()
 	loginCalls.Store(0)
@@ -784,26 +782,26 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	defer releaseGate()
 	setProvisionGate(gate)
 	clickSwitch("启用混合中转")
-	if !d.cloud.busy || d.cloud.busySince.IsZero() {
-		t.Fatalf("expected d.cloud.busy=true with non-zero busySince immediately on click, got busy=%v since=%v", d.cloud.busy, d.cloud.busySince)
+	if !d.live.cloud.Busy() || d.live.cloud.BusySince.IsZero() {
+		t.Fatalf("expected d.live.cloud.Busy()=true with non-zero busySince immediately on click, got busy=%v since=%v", d.live.cloud.Busy(), d.live.cloud.BusySince)
 	}
 	// Publish each synthetic timestamp to the retained view before sampling it.
-	d.cloud.busySince = time.Now().Add(5 * time.Second)
+	d.live.cloud.BusySince = time.Now().Add(5 * time.Second)
 	d.publishView()
 	tt.Frame()
-	if d.cloud.showBusy() {
-		t.Fatal("expected d.cloud.showBusy()=false inside <120ms window")
+	if d.showCloudBusy() {
+		t.Fatal("expected d.showCloudBusy()=false inside <120ms window")
 	}
 	swFast, ok := tt.AccessByRole(ui.RoleSwitch, "启用混合中转")
 	if !ok || swFast.Disabled {
 		t.Fatalf("expected relay switch visually enabled inside <120ms Cloud busy window, ok=%v disabled=%v", ok, swFast.Disabled)
 	}
 	clickSwitch("启用混合中转")
-	d.cloud.busySince = time.Now().Add(-foregroundLoadingIndicatorDelay - 20*time.Millisecond)
+	d.live.cloud.BusySince = time.Now().Add(-foregroundLoadingIndicatorDelay - 20*time.Millisecond)
 	d.publishView()
 	tt.Frame()
-	if !d.cloud.showBusy() {
-		t.Fatal("expected d.cloud.showBusy()=true after >=120ms")
+	if !d.showCloudBusy() {
+		t.Fatal("expected d.showCloudBusy()=true after >=120ms")
 	}
 	swSlow, ok := tt.AccessByRole(ui.RoleSwitch, "启用混合中转")
 	if !ok || !swSlow.Disabled || swSlow.Bounds != swFast.Bounds {
@@ -812,7 +810,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	releaseGate()
 
 	pump("official sign-in + TLS officialRelayA provision", func() bool {
-		return !d.cloud.busy && d.cloud.signedIn && !d.live.busy && d.live.config.Current().Config.Sync.Relay.Enabled
+		return !d.live.cloud.Busy() && d.live.cloud.SignedIn() && !d.live.busy && d.live.config.Current().Config.Sync.Relay.Enabled
 	})
 	if loginCalls.Load() != 1 {
 		t.Fatalf("expected exactly 1 Cloud login call, got %d", loginCalls.Load())
@@ -855,7 +853,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	d.settings.Value = "cloud"
 	d.publishView()
 	tt.Frame()
-	pump("official quota loaded", func() bool { return d.cloud.usageLoaded })
+	pump("official quota loaded", func() bool { return d.live.cloud.UsageLoaded() })
 	t3 := capture("03-cloud-account-signed-in")
 	assertPresentTexts(t, t3, "alice@example.com", "退出登录", "混合中转", "已开启", "设置", "本月已用")
 	checks = append(checks, "reopened Desktop and Cloud tab keep official state with TLS advertised relay_url")
@@ -872,7 +870,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	}
 	future := time.Now().Add(2 * time.Second)
 	_ = os.Chtimes(cloudauth.SessionPath(home), future, future)
-	d.cloud.lastStatAt = time.Time{}
+	d.live.cloud.Reload(d.live.config.Current())
 	t4 := capture("04-official-reauth-required")
 	assertPresentTexts(t, t4, "需重新登录", "重新登录", "登录已失效，请重新登录。")
 	assertNoAccessKeyRow(t, tt.Texts())
@@ -894,8 +892,8 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	}
 	pump("reauth login starts", func() bool { return loginCalls.Load() == loginCallsBeforeReauth+1 })
 	pump("reauth completes with a new relay credential", func() bool {
-		return !d.cloud.busy && d.cloud.signedIn && !d.live.busy &&
-			credSeq.Load() > credentialsBeforeReauth && d.cloud.session.HasActiveCredential(time.Now())
+		return !d.live.cloud.Busy() && d.live.cloud.SignedIn() && !d.live.busy &&
+			credSeq.Load() > credentialsBeforeReauth && d.live.cloud.ActiveCredential()
 	})
 	tt.Frame()
 	logoutButton, ok := tt.AccessByRole(ui.RoleButton, "退出登录")
@@ -907,7 +905,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	pump("logout disables official relay", func() bool {
-		return !d.cloud.busy && !d.cloud.signedIn && !d.live.busy && !d.live.config.Current().Config.Sync.Relay.Enabled
+		return !d.live.cloud.Busy() && !d.live.cloud.SignedIn() && !d.live.busy && !d.live.config.Current().Config.Sync.Relay.Enabled
 	})
 	if revokeCalls.Load() == 0 {
 		t.Fatal("expected logout to attempt remote credential revocation")
@@ -979,7 +977,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	assertNoAccessKeyRow(t, tt.Texts())
 	clickSwitch("启用混合中转")
 	pump("enable official relay with manual fallback", func() bool {
-		return !d.live.busy && d.live.config.Current().Config.Sync.Relay.Enabled && d.live.config.Current().Config.Sync.Relay.AccessKeySet && !d.cloud.busy
+		return !d.live.busy && d.live.config.Current().Config.Sync.Relay.Enabled && d.live.config.Current().Config.Sync.Relay.AccessKeySet && !d.live.cloud.Busy()
 	})
 	desktop.Close()
 	desktop = nil
@@ -1015,7 +1013,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	assertNoAccessKeyRow(t, ttHost.Texts())
 	clickHostSwitch("启用混合中转")
 	pumpHost("enable relay via host-only env fallback", func() bool {
-		return !desktopHost.d.live.busy && desktopHost.d.live.config.Current().Config.Sync.Relay.Enabled && !desktopHost.d.cloud.busy
+		return !desktopHost.d.live.busy && desktopHost.d.live.config.Current().Config.Sync.Relay.Enabled && !desktopHost.d.live.cloud.Busy()
 	})
 	if hostLoginCalls.Load() != 0 {
 		t.Fatalf("expected zero login attempts when host env fallback is present, got %d", hostLoginCalls.Load())
@@ -1033,12 +1031,12 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	desktopHost.d.cloud.lastStatAt = time.Time{}
+	desktopHost.d.live.cloud.Reload(desktopHost.d.live.config.Current())
 	desktopHost.d.publishView()
 	ttHost.Frame()
 	clickHostBtn("退出登录")
 	pumpHost("logout preserves enabled relay with host env fallback", func() bool {
-		return !desktopHost.d.cloud.busy && !desktopHost.d.cloud.signedIn && !desktopHost.d.live.busy
+		return !desktopHost.d.live.cloud.Busy() && !desktopHost.d.live.cloud.SignedIn() && !desktopHost.d.live.busy
 	})
 	if !desktopHost.d.live.config.Current().Config.Sync.Relay.Enabled || !desktopHost.d.live.config.Current().Config.Sync.Relay.EnvAccessKeySet {
 		t.Fatalf("expected relay to stay enabled via host env fallback after logout, got %+v", desktopHost.d.live.config.Current().Config.Sync.Relay)

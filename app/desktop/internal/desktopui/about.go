@@ -1,76 +1,39 @@
 package desktopui
 
 import (
-	"context"
 	"fmt"
 	"runtime"
 	"strings"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/about"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/update"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/internal/releaseinfo"
 )
 
-// UpdateStatus describes the updater capability and preferences owned by the tray process.
-type UpdateStatus struct {
-	Supported          bool
-	Owner              string
-	AutoCheckUpdate    bool
-	AutoDownloadUpdate bool
-	AvailableVersion   string
-}
-
 type aboutState struct {
-	version              string
-	buildNumber          string
-	updateRead           func() UpdateStatus
-	updateCheck          func()
-	updateSetPrefs       func(autoCheck, autoDownload *bool)
+	version, buildNumber string
 	copyText             func(string) error
-	fetchSponsors        func(context.Context) ([]Sponsor, error)
-	fetchAvatar          func(context.Context, string) ([]byte, error)
-	alphaWarningOpen     bool
-	pendingChannel       string
 	manualUpdateOpen     bool
-	updateNotice         string
-	updateChecking       bool
 	copiedCommand        bool
-	sponsorsStarted      bool
-	sponsorsLoaded       bool
-	sponsors             []Sponsor
 	sponsorAvatars       map[string]ui.ImageSource
-	sponsorAvatarStarted map[string]bool
 }
 
-// SetUpdater connects the tray-owned native updater status and actions to the About view.
-// All callbacks are invoked on the view thread.
-func (s *Desktop) SetUpdater(read func() UpdateStatus, check func(), setPrefs func(autoCheck, autoDownload *bool)) {
-	s.d.about.updateRead = read
-	s.d.about.updateCheck = check
-	s.d.about.updateSetPrefs = setPrefs
-}
-
-// CompleteUpdateCheck settles the About action on the view thread.
-func (s *Desktop) CompleteUpdateCheck(owner string, supported bool, err error) {
-	d := s.d
-	if !d.about.updateChecking {
-		return
-	}
-	d.about.updateChecking = false
-	if err != nil || owner == "" {
-		d.about.updateNotice = "无法完成更新。请重试。"
-		d.toastInfo(d.tr(d.about.updateNotice), desktopkit.ToastOptions{ID: "about-update"})
-	} else if !appupdates.SelfManaged(owner) {
+func (d *viewState) showUpdateResult(result update.CheckResult) {
+	switch result {
+	case update.Failed:
+		d.toastInfo(d.tr("无法完成更新。请重试。"), desktopkit.ToastOptions{ID: "about-update"})
+	case update.Manual:
 		d.about.copiedCommand = false
 		d.about.manualUpdateOpen = true
-	} else if !supported {
-		d.about.updateNotice = "当前开发构建未启用应用内更新。"
-		d.toastInfo(d.tr(d.about.updateNotice), desktopkit.ToastOptions{ID: "about-update"})
+	case update.Unsupported:
+		d.toastInfo(d.tr("当前开发构建未启用应用内更新。"), desktopkit.ToastOptions{ID: "about-update"})
 	}
 }
 
@@ -85,9 +48,7 @@ func (d *viewState) copyAboutText(text string) {
 	}
 	if d.about.copyText != nil {
 		_ = d.about.copyText(text)
-		return
 	}
-	mygo.Clipboard.WriteText(text)
 }
 
 func (d *viewState) aboutVersionParts() (version, build string) {
@@ -136,27 +97,6 @@ func aboutChannelTone(channel string) desktopkit.StatusTone {
 	}
 }
 
-func parseAboutChannel(version, configured string) string {
-	lower := strings.ToLower(version)
-	switch {
-	case strings.Contains(lower, "-alpha"):
-		return "alpha"
-	case strings.Contains(lower, "-beta"):
-		return "beta"
-	case strings.Contains(lower, "-rc"):
-		return "rc"
-	case lower == "dev":
-		if configured == "alpha" {
-			return "alpha"
-		}
-		return "dev"
-	case configured == "alpha":
-		return "alpha"
-	default:
-		return "stable"
-	}
-}
-
 func aboutChannelLabel(channel string) string {
 	switch channel {
 	case "alpha":
@@ -172,18 +112,8 @@ func aboutChannelLabel(channel string) string {
 	}
 }
 
-func (d *viewState) currentUpdateStatus() UpdateStatus {
-	if d.about.updateRead != nil {
-		return d.about.updateRead()
-	}
-	return UpdateStatus{Owner: "direct"}
-}
-
 func (d *viewState) currentUpdateChannel() string {
-	if ch := d.live.config.Current().Config.Desktop.UpdateChannel; ch == "alpha" || ch == "stable" {
-		return ch
-	}
-	return "stable"
+	return update.ConfiguredChannel(d.live.config.Current().Config.Desktop.UpdateChannel)
 }
 
 func (d *viewState) ownerDisplayName(owner string) string {
@@ -238,30 +168,18 @@ func (d *viewState) manualUpdateDetails(owner string) (title, hint, command stri
 	}
 }
 
-func (d *viewState) commitUpdateChannel(channel string, checkAfter bool) {
-	if channel != "stable" && channel != "alpha" {
-		return
-	}
-
-	var after func()
-	if checkAfter {
-		st := d.currentUpdateStatus()
-		if (st.Supported || st.Owner == "") && d.about.updateCheck != nil {
-			after = d.about.updateCheck
-		}
-	}
+func (d *viewState) saveUpdateChannel(channel string, after func()) {
 	d.editSettingsThen(settings.UpdateChannel(channel), after)
 }
 
 func (d *viewState) aboutContent(k desktopkit.Kit) {
-	d.ensureSponsorsLoaded()
 
-	status := d.currentUpdateStatus()
+	status := d.live.updates.Status
 	channel := d.currentUpdateChannel()
 	ver, _ := d.aboutVersionParts()
-	badgeChannel := parseAboutChannel(ver, channel)
+	badgeChannel := update.ReleaseChannel(ver, channel)
 	busy := d.live.showBusy()
-	isExternalOwner := status.Owner != "" && !appupdates.SelfManaged(status.Owner)
+	isExternalOwner := d.live.updates.External()
 
 	// 1. Top Bento Row: Hero identity card (2/3) + Update Radar card (1/3).
 	ui.Row().Key("about-bento-top").Style(style.Wrap(true), style.Gap(12), style.Align(style.Stretch), style.MinWidth(0)).Children(func() {
@@ -315,7 +233,7 @@ func (d *viewState) aboutHeroCard(k desktopkit.Kit, badgeChannel string) {
 	})
 }
 
-func (d *viewState) aboutUpdateRadarCard(k desktopkit.Kit, status UpdateStatus, isExternalOwner, busy bool) {
+func (d *viewState) aboutUpdateRadarCard(k desktopkit.Kit, status desktopmodel.UpdateStatus, isExternalOwner, busy bool) {
 	availableVersion := strings.TrimSpace(status.AvailableVersion)
 	hasUpdate := availableVersion != ""
 
@@ -364,41 +282,25 @@ func (d *viewState) aboutUpdateRadarCard(k desktopkit.Kit, status UpdateStatus, 
 			Variant:  checkVariant,
 			Size:     desktopkit.SizeSmall,
 			Icon:     desktopkit.IconUpdate,
-			Disabled: busy || d.about.updateChecking,
-			Busy:     d.about.updateChecking,
+			Disabled: busy || d.live.updates.Checking,
+			Busy:     d.live.updates.Checking,
 		}).Key("check-update").Style(style.Width(style.Fill)).OnClick(func() {
-			if !d.live.busy && !d.about.updateChecking {
-				d.triggerAboutUpdateCheck(status, isExternalOwner)
+			if !d.live.busy && !d.live.updates.Checking {
+				d.showUpdateResult(d.live.updates.Trigger())
 				d.publishView()
 			}
 		})
 	})
 }
 
-func (d *viewState) triggerAboutUpdateCheck(status UpdateStatus, isExternalOwner bool) {
-	if isExternalOwner {
-		d.about.copiedCommand = false
-		d.about.manualUpdateOpen = true
-		return
-	}
-	if (!status.Supported && status.Owner != "") || d.about.updateCheck == nil {
-		d.about.updateNotice = "当前开发构建未启用应用内更新。"
-		d.toastInfo(d.tr(d.about.updateNotice), desktopkit.ToastOptions{ID: "about-update"})
-		return
-	}
-	d.about.updateNotice = ""
-	d.about.updateChecking = status.Owner == ""
-	d.about.updateCheck()
-}
-
-func (d *viewState) aboutUpdatePrefsCard(k desktopkit.Kit, status UpdateStatus, channel string, isExternalOwner, busy bool) {
+func (d *viewState) aboutUpdatePrefsCard(k desktopkit.Kit, status desktopmodel.UpdateStatus, channel string, isExternalOwner, busy bool) {
 
 	ui.Column().Role(ui.RoleGroup).Label(d.tr("更新")).Style(style.Grow(7), style.Basis(360), style.MinWidth(260), style.Radius(14), style.Background(k.CardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("separator-border")), style.Overflow(style.Clip)).Dividers(style.Rule{Width: 1, Color: k.Color("separator-border")}).Children(func() {
 		if isExternalOwner {
 
 			settingsNoteRow(k, fmt.Sprintf(d.tr("此安装由 %s 管理更新，应用内自动更新已关闭。"), d.ownerDisplayName(status.Owner)))
 		}
-		prefsDisabled := busy || !status.Supported || d.about.updateSetPrefs == nil
+		prefsDisabled := busy || !d.live.updates.CanEdit()
 		autoCheck := status.AutoCheckUpdate
 
 		k.SettingsRow(desktopkit.SettingsRowProps{
@@ -408,7 +310,7 @@ func (d *viewState) aboutUpdatePrefsCard(k desktopkit.Kit, status UpdateStatus, 
 			value := ui.NewSignal(autoCheck)
 			k.Switch(value, desktopkit.SwitchProps{Label: d.tr("自动检查更新"), Disabled: prefsDisabled}).OnChange(func() {
 				if !d.live.busy {
-					d.applyAutoCheckUpdate(value.Peek())
+					d.live.updates.AutoCheck(value.Peek())
 					d.publishView()
 				} else {
 					value.Set(autoCheck)
@@ -429,7 +331,7 @@ func (d *viewState) aboutUpdatePrefsCard(k desktopkit.Kit, status UpdateStatus, 
 			value := ui.NewSignal(autoDownload)
 			k.Switch(value, desktopkit.SwitchProps{Label: d.tr("后台下载更新"), Disabled: prefsDisabled || !autoCheck}).OnChange(func() {
 				if !d.live.busy {
-					d.applyAutoDownloadUpdate(value.Peek())
+					d.live.updates.AutoDownload(value.Peek())
 					d.publishView()
 				} else {
 					value.Set(autoDownload)
@@ -456,31 +358,14 @@ func (d *viewState) aboutUpdatePrefsCard(k desktopkit.Kit, status UpdateStatus, 
 					selectedChannel.Set(channel)
 					return
 				}
-				if next == "alpha" {
+				d.live.updates.SelectChannel(next, d.saveUpdateChannel)
+				if d.live.updates.ConfirmingAlpha {
 					selectedChannel.Set(channel)
-					d.about.pendingChannel = "alpha"
-					d.about.alphaWarningOpen = true
-				} else {
-					d.commitUpdateChannel(next, false)
 				}
 				d.publishView()
 			})
 		}).Key("update-channel")
 	})
-}
-
-func (d *viewState) applyAutoCheckUpdate(next bool) {
-	if d.about.updateSetPrefs != nil {
-		v := next
-		d.about.updateSetPrefs(&v, nil)
-	}
-}
-
-func (d *viewState) applyAutoDownloadUpdate(next bool) {
-	if d.about.updateSetPrefs != nil {
-		v := next
-		d.about.updateSetPrefs(nil, &v)
-	}
 }
 
 func (d *viewState) aboutResourceTilesCard(k desktopkit.Kit) {
@@ -545,7 +430,7 @@ func (d *viewState) aboutResourceTile(k desktopkit.Kit, icon desktopkit.IconName
 	})
 }
 
-func allGoldSponsors(list []Sponsor) bool {
+func allGoldSponsors(list []about.Sponsor) bool {
 	if len(list) == 0 {
 		return false
 	}
@@ -559,28 +444,28 @@ func allGoldSponsors(list []Sponsor) bool {
 
 func (d *viewState) aboutSponsorsSection(k desktopkit.Kit) {
 	// Loaded and empty (or fetch failed) → hide the entire section, matching v1.
-	if d.about.sponsorsLoaded && len(d.about.sponsors) == 0 {
+	if d.live.sponsors.Loaded && len(d.live.sponsors.Items) == 0 {
 		return
 	}
-	allGold := d.about.sponsorsLoaded && allGoldSponsors(d.about.sponsors)
+	allGold := d.live.sponsors.Loaded && allGoldSponsors(d.live.sponsors.Items)
 
 	ui.Column().Role(ui.RoleRegion).Label(d.tr("赞助者")).Style(style.Padding(16), style.Radius(14), style.Background(k.CardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("separator-border")), style.Gap(12), style.MinWidth(0)).Children(func() {
 		ui.Row().Key("head").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
 			if allGold {
 
-				settingsPill(k, fmt.Sprintf(d.tr("金牌赞助者 · %d"), len(d.about.sponsors)), desktopkit.StatusWarning, false, false)
+				settingsPill(k, fmt.Sprintf(d.tr("金牌赞助者 · %d"), len(d.live.sponsors.Items)), desktopkit.StatusWarning, false, false)
 			} else {
 
 				k.Text(d.tr("赞助者"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true}).Key("title").Level(3)
-				if d.about.sponsorsLoaded && len(d.about.sponsors) > 0 {
+				if d.live.sponsors.Loaded && len(d.live.sponsors.Items) > 0 {
 
-					settingsPill(k, fmt.Sprintf(d.tr("%d 位支持者"), len(d.about.sponsors)), desktopkit.StatusNeutral, false, false)
+					settingsPill(k, fmt.Sprintf(d.tr("%d 位支持者"), len(d.live.sponsors.Items)), desktopkit.StatusNeutral, false, false)
 				}
 			}
 			k.Text(d.tr("感谢以下朋友的赞助支持，让 Unic 持续向前。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("thanks")
 		})
 
-		if !d.about.sponsorsLoaded {
+		if !d.live.sponsors.Loaded {
 			ui.Row().Key("skeletons").Style(style.Wrap(true), style.Gap(8), style.MinWidth(0)).Children(func() {
 				for i := range 4 {
 
@@ -596,7 +481,7 @@ func (d *viewState) aboutSponsorsSection(k desktopkit.Kit) {
 		}
 
 		ui.Row().Key("grid").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
-			for _, sp := range d.about.sponsors {
+			for _, sp := range d.live.sponsors.Items {
 
 				d.aboutSponsorChip(k, sp, allGold)
 			}
@@ -611,9 +496,9 @@ func (d *viewState) aboutSponsorsSection(k desktopkit.Kit) {
 	})
 }
 
-func (d *viewState) aboutSponsorChip(k desktopkit.Kit, sp Sponsor, allGold bool) {
+func (d *viewState) aboutSponsorChip(k desktopkit.Kit, sp about.Sponsor, allGold bool) {
 	isGold := sp.Tier == "gold"
-	clickable := allowedExternalURL(sp.URL)
+	clickable := about.AllowedExternalURL(sp.URL)
 
 	var chip ui.Element
 
@@ -669,7 +554,7 @@ func (d *viewState) aboutSponsorChip(k desktopkit.Kit, sp Sponsor, allGold bool)
 	}
 }
 
-func (d *viewState) aboutSponsorChipAvatar(k desktopkit.Kit, sp Sponsor, isGold bool) {
+func (d *viewState) aboutSponsorChipAvatar(k desktopkit.Kit, sp about.Sponsor, isGold bool) {
 	avatarBorder := k.Color("border-button-default")
 	if isGold {
 		avatarBorder = k.Color("status-yellow-text").Alpha(0.55)
@@ -712,19 +597,18 @@ func (d *viewState) aboutFooter(k desktopkit.Kit) {
 func (d *viewState) aboutDialogs(k desktopkit.Kit) {
 	ui.DynamicOn(func() bool {
 		d.viewRevision().Get()
-		return d.about.alphaWarningOpen
+		return d.live.updates.ConfirmingAlpha
 	}, func(open bool) {
 		if !open {
 			return
 		}
 		visible := ui.NewSignal(true)
 		dismiss := func() {
-			d.about.alphaWarningOpen = false
-			d.about.pendingChannel = ""
+			d.live.updates.ResolveAlpha(false, d.saveUpdateChannel)
 			d.publishView()
 		}
 		ui.Watch(visible.Get, func(open, wasOpen bool) {
-			if !open && wasOpen && d.about.alphaWarningOpen {
+			if !open && wasOpen && d.live.updates.ConfirmingAlpha {
 				dismiss()
 			}
 		})
@@ -735,11 +619,8 @@ func (d *viewState) aboutDialogs(k desktopkit.Kit) {
 			ConfirmLabel: d.tr("继续切换"),
 			CancelLabel:  d.tr("取消"),
 			OnConfirm: func() {
-				pending := d.about.pendingChannel
-				dismiss()
-				if pending == "alpha" {
-					d.commitUpdateChannel("alpha", true)
-				}
+				d.live.updates.ResolveAlpha(true, d.saveUpdateChannel)
+				d.publishView()
 			},
 			OnCancel: dismiss,
 		}, nil)
@@ -755,7 +636,7 @@ func (d *viewState) aboutDialogs(k desktopkit.Kit) {
 }
 
 func (d *viewState) manualUpdateDialog(k desktopkit.Kit) {
-	status := d.currentUpdateStatus()
+	status := d.live.updates.Status
 	title, hint, command := d.manualUpdateDetails(status.Owner)
 	visible := ui.NewSignal(true)
 	copied := ui.NewSignal(d.about.copiedCommand)

@@ -148,8 +148,8 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState
 			d.pluginSettings.id = builtinpreview.ID
 		case sceneID == "plugins:market":
 			d.pluginSettings.view = "marketplace"
-			d.live.marketplaceLoaded = true
-			d.live.marketplace.Plugins = []api.MarketplaceEntry{{ID: "fixture.share", Name: "Share", Category: "share", Official: true, Version: "1.0", Summary: "Share a link"}}
+			d.live.market.Loaded = true
+			d.live.market.Catalog.Plugins = []api.MarketplaceEntry{{ID: "fixture.share", Name: "Share", Category: "share", Official: true, Version: "1.0", Summary: "Share a link"}}
 		case page == "settings":
 			d.settings.Value = subTab
 			if subTab == "shortcuts" {
@@ -179,10 +179,10 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState
 			d.audit.nav.Value = "perf"
 			d.audit.perf.window = "24h"
 			d.live.cancel()
-			d.audit.perf.loaded = true
-			d.audit.perf.data = perf
-			d.audit.perf.backgroundLoaded = true
-			d.audit.perf.background = bg
+			d.audit.Performance.Loaded = true
+			d.audit.Performance.Data = perf
+			d.audit.Performance.BackgroundLoaded = true
+			d.audit.Performance.Background = bg
 			d.audit.perf.backgroundSelection = "summary"
 		}
 	}
@@ -308,8 +308,8 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 		// The hover and geometry baselines include the selected trace's details.
 		waitFixtureView(t, tt, func() bool {
 			a := d.audit
-			return a.loaded && !a.loading && !a.detailLoading && a.selectedID != "" &&
-				a.detail != nil && a.detailLoadedID == a.selectedID
+			return a.Loaded && !a.Loading && !a.DetailLoading && a.SelectedID != "" &&
+				a.Detail != nil && a.Detail.Trace.TraceID == a.SelectedID
 		})
 		// The toolbar progress line can still be fading out after the requests finish.
 		tt.Advance(200 * time.Millisecond)
@@ -814,23 +814,22 @@ func seedFixtureDiagnostics(d *viewState) {
 		d.live.config.Current().Config.Logging.Level = "info"
 		d.live.config.Current().Config.Telemetry.Logs.Level = "warn"
 	}
-	d.diagnostics.loaded = true
-	d.diagnostics.nextRead = time.Now().Add(time.Hour)
-	d.diagnostics.err = ""
-	d.diagnostics.notice = ""
-	d.diagnostics.levels = observability.LogLevelState{
+	d.diagnostics.Loaded = true
+	d.diagnostics.NextRead = time.Now().Add(time.Hour)
+	d.diagnostics.Failed = false
+	d.diagnostics.Levels = observability.LogLevelState{
 		Local:  observability.LevelState{Effective: "info"},
 		Remote: observability.LevelState{Effective: "warn"},
 	}
-	d.diagnostics.telemetry = observability.TelemetryState{
+	d.diagnostics.Telemetry = observability.TelemetryState{
 		Effective: true,
 		Logs:      observability.SignalState{State: "degraded", Dropped: 0},
 		Metrics:   observability.SignalState{State: "degraded", Dropped: 0},
 		Traces:    observability.SignalState{State: "degraded", Dropped: 0},
 		Analytics: observability.AnalyticsState{SignalState: observability.SignalState{State: "degraded", Dropped: 0}},
 	}
-	d.diagnostics.export = func(context.Context) (string, error) { return "/tmp/unic-diag.zip", nil }
-	d.diagnostics.openLogs = func(context.Context) error { return nil }
+	d.diagnostics.Export = func(context.Context) (string, error) { return "/tmp/unic-diag.zip", nil }
+	d.diagnostics.OpenLogs = func(context.Context) error { return nil }
 }
 
 func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.InteractionSpec) {

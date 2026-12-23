@@ -13,6 +13,8 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/notifications"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -154,6 +156,7 @@ type deviceCandidate struct {
 }
 
 type viewState struct {
+	settingsBinding    uint64
 	workspaceLayout    *ui.Signal[workspaceLayout]
 	revision           *ui.Signal[uint64]
 	jsonDetail         jsonDetailState
@@ -169,12 +172,11 @@ type viewState struct {
 	pluginImages       map[string]ui.ImageSource
 	about              aboutState
 	storage            storageSettingsState
-	diagnostics        diagnosticsState
+	diagnostics        settings.DiagnosticSession
 	backup             backupSettingsState
 	shortcuts          shortcutSettingsState
-	notifications      notificationSettingsState
+	notifications      notifications.PermissionSession
 	cli                cliInstallState
-	cloud              cloudAccountState
 	relay              relaySettingsState
 	audit              *auditWorkspaceState
 
@@ -253,7 +255,22 @@ type workspaceLayout struct {
 	ultraNarrow bool
 }
 
+// Keep visit ownership at the mounted window. Prewarm and the standalone
+// panel can publish data without opening an online workspace.
+func (d *viewState) syncWorkspace() {
+	if d.isQuickPanel || d.live == nil {
+		return
+	}
+	d.bindAuditVisit()
+	d.syncMarketplace()
+	d.syncPluginDetail()
+	d.reconcileOnline()
+}
+
 func (d *viewState) publishViewState() {
+	if d.workspaceLayout != nil {
+		d.syncWorkspace()
+	}
 	if d.page != "devices" && d.deviceTask == "nearby" {
 		d.live.devices.Discovery.Stop()
 		d.deviceTask = ""
@@ -288,9 +305,12 @@ func (d *viewState) view() ui.Element {
 	revision := d.viewRevision()
 	workspace := ui.NewSignal(workspaceLayout{d.page, d.compact, d.ultraNarrow})
 	d.workspaceLayout = workspace
+	d.syncWorkspace()
+	d.bindSettingsPages()
 	ui.OnCleanup(func() {
 		if d.workspaceLayout == workspace {
 			d.workspaceLayout = nil
+			d.syncWorkspace()
 		}
 	})
 
@@ -362,7 +382,7 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 	ui.DynamicOn(func() shortcuts {
 		d.viewRevision().Get()
 		if d.quickLook || d.tagsOpen || d.tagEditor.open || d.actionResult.open || d.announcement.detailOpen || d.deviceTask != "" || d.confirm != "" ||
-			d.about.alphaWarningOpen || d.about.manualUpdateOpen || d.backup.confirmOpen || (d.audit != nil && d.audit.management.dialogOpen()) || d.lightweightClose.open {
+			d.live.updates.ConfirmingAlpha || d.about.manualUpdateOpen || d.backup.confirmOpen || (d.audit != nil && d.audit.management.dialogOpen()) || d.lightweightClose.open {
 			return shortcuts{}
 		}
 		editing := d.page == "settings" && d.shortcutEditor.id != ""
@@ -432,9 +452,6 @@ type workspaceView struct {
 }
 
 func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
-	if d.page != "plugins" {
-		d.leaveMarketplace()
-	}
 	leading := d.leadingToolbar()
 	trailing := d.trailingToolbar()
 	var ws workspaceView

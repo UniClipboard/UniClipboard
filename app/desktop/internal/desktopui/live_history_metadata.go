@@ -42,7 +42,10 @@ func (d *viewState) receiveChanges(fields refresh.Set) {
 		l.history.Recover()
 		l.metadata.Recover()
 		l.config.Recover()
+		d.recoverSettingsPage()
 		l.devices.Recover()
+		l.market.Recover()
+		d.retirePluginDetail()
 		d.clearPairingQR()
 		if d.deviceTask == "nearby" {
 			d.startNearby()
@@ -55,8 +58,8 @@ func (d *viewState) receiveChanges(fields refresh.Set) {
 	if fields&refresh.Operations != 0 {
 		l.delivery.Request()
 	}
-	if fields&refresh.Audit != 0 && d.audit != nil {
-		d.audit.dirty = true
+	if fields&refresh.Audit != 0 && l.audit != nil {
+		l.audit.Changed(fields&refresh.Recovery != 0)
 	}
 	l.metadata.Request(fields)
 }
@@ -69,7 +72,7 @@ func (d *viewState) applyMetadata(m refresh.Metadata) {
 		d.projectSavedSettings()
 	}
 	if m.Fields&refresh.Plugins != 0 {
-		l.actions, l.externalPlugins, l.syncBackends = m.Actions, m.Plugins, m.Backends
+		l.actions, l.market.Installed, l.syncBackends = m.Actions, m.Plugins, m.Backends
 	}
 	if m.Fields&(refresh.Config|refresh.Plugins) != 0 {
 		d.projectLiveSyncChannels()

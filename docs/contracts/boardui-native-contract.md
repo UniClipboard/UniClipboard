@@ -6,6 +6,8 @@ Status: native controls and production presentation integration. Executed accept
 
 The reusable public Go package is `github.com/uniclipboard/unic/app/desktop/boardui`. It depends on mygo and Go standard-library resources. It owns public control paint, source-bound resources and native primitive composition. `app/desktop/internal/desktopkit` owns application-only compositions and adapters. `desktopmodel` defines accepted history criteria and read-only page values. `desktopapp/history` owns per-window search, filter edits, counts, cursor traversal, active IDs, recovery, detail reads and history edits. The view owns rich text, bitmaps and paint-dependent release. The preview host supplies platform decoding and mapped storage. `desktopapp/refresh` routes service events and reads the requested metadata. `desktopapp/settings` owns revision-checked writes. `desktopapp/devices` owns device facts, discovery and reviewed approvals. `desktopapp/delivery` selects the paired targets, submits the original history ID and tracks retry receipts. The main window presents operation progress. Quick Panel hands a confirmed queued operation to Cue. Application packages and the model exclude mygo and BoardUI. `desktopui` owns the editor, view state and remaining service bindings. The production command connects the native host.
 
+Workspace bindings report navigation and control actions. Application sessions own catalog requests, installation, plugin forms, management operations, audit queries and settings tasks. Rebuilding a row or changing the theme must not repeat a request. Leaving a page retires its observers. A confirmed installation can continue after leaving Plugins. Native hosts provide platform capabilities. The view owns control focus, draft editors, translated messages and decoded images.
+
 Main GUI, setup, Quick Panel, the full Desktop demo and the isolated component demo share one BoardUI content presentation on macOS, Windows and Linux. The former `internal/uikit` package, platform token snapshots and three-skin selector are removed. There is no legacy-skin fallback. System/light/dark are color-scheme choices rather than platform design systems.
 
 Core Engine and UI-free CLI/service programs must not acquire either UI dependency. The public control package does not own windows, the clipboard, OS input delivery, networking or persisted application settings. The internal application composition must not become an additional public UI library or an independent theme source.
@@ -83,18 +85,13 @@ paired with primary ink and an accent leading icon, keeping tag swatches
 legible and remaining distinct from the neutral hover wash. A symmetric 12-DIP
 leading margin and 12-DIP trailing scrollbar lane keep the 4-DIP translucent
 overlay indicator clear of row content and align the 28-DIP quiet chrome toggle
-with the navigation grid. The main Desktop shell uses a unified 250-DIP
-single-column `SidebarNav` with a fixed bottom workspace footer (Devices with
-pending-approval badge, Plugins with update badge, and Settings with shortcut
-hint and warning dot) separated from the scroll viewport by a hairline divider.
-Devices, Plugins, and Settings pages place a leading Back to History row above
-their contextual sections while preserving the same fixed workspace footer.
-An optional announcement slot sits above the fixed footer on
-the same horizontal grid
-and collapses to zero height when unmounted; it displays active FlareRelease
-`/announcements` notices (opening `actionUrl` directly when present or a compact
-detail Sheet otherwise, with per-profile dismissed IDs persisted in
-`desktop-setup.json`).
+with the navigation grid. The main Desktop shell uses a 48-DIP activity
+rail and a 196-DIP contextual sidebar. The rail contains History, Devices,
+Plugins and the optional Audit Log. Settings stays at the bottom. Devices
+shows pending approvals. Plugins shows updates. Settings can show a warning.
+Active FlareRelease `/announcements` notices appear in the window's floating
+notification area. A notice opens its `actionUrl` or a compact detail Sheet.
+Desktop persists dismissed IDs for each profile in `desktop-setup.json`.
 Application rows are 30 DIP with 13-DIP `body-2` typography, 16-DIP icons (8-DIP
 circular swatches for tags), 8-DIP icon/label gaps, 2-DIP intra-section gaps and
 14-DIP section separation. Text, Images and Files appear in the sidebar by default.

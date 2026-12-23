@@ -7,10 +7,14 @@ import (
 	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image/png"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -172,12 +176,12 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 				},
 			}
 			d.live.cancel()
-			d.audit.loaded = true
-			d.audit.traces = []engineapi.AuditTraceSummary{trace}
-			d.audit.selectedID = trace.TraceID
-			d.audit.detailLoadedID = trace.TraceID
+			d.audit.Loaded = true
+			d.audit.Traces = []engineapi.AuditTraceSummary{trace}
+			d.audit.SelectedID = trace.TraceID
+
 			d.audit.detailOpen = true
-			d.audit.detail = &engineapi.AuditTraceDetail{Trace: trace, Steps: []engineapi.AuditStep{{
+			d.audit.Detail = &engineapi.AuditTraceDetail{Trace: trace, Steps: []engineapi.AuditStep{{
 				Seq: 1, Stage: "capture", Type: "receive.admitted", Status: "ok", DurationMs: 7310,
 				Meta: &engineapi.AuditStepMeta{ReceiveTransfer: tc.transfer},
 			}}}
@@ -235,12 +239,12 @@ func TestAuditSyncTargetTransportPathPills(t *testing.T) {
 				},
 			}
 			d.live.cancel()
-			d.audit.loaded = true
-			d.audit.traces = []engineapi.AuditTraceSummary{trace}
-			d.audit.selectedID = trace.TraceID
-			d.audit.detailLoadedID = trace.TraceID
+			d.audit.Loaded = true
+			d.audit.Traces = []engineapi.AuditTraceSummary{trace}
+			d.audit.SelectedID = trace.TraceID
+
 			d.audit.detailOpen = true
-			d.audit.detail = &engineapi.AuditTraceDetail{
+			d.audit.Detail = &engineapi.AuditTraceDetail{
 				Trace: trace,
 				Steps: []engineapi.AuditStep{
 					{
@@ -273,16 +277,16 @@ func TestAuditSyncTargetTransportPathPills(t *testing.T) {
 				}},
 			}
 			if tc.transportPath == "" {
-				d.audit.detail.Steps[0].Meta.TransportPath = ""
+				d.audit.Detail.Steps[0].Meta.TransportPath = ""
 			}
 			if tc.lanFailed {
-				for i := range d.audit.detail.Steps {
-					d.audit.detail.Steps[i].Meta.Route = string(engineapi.RouteLANDirect)
+				for i := range d.audit.Detail.Steps {
+					d.audit.Detail.Steps[i].Meta.Route = string(engineapi.RouteLANDirect)
 				}
-				result := &d.audit.detail.Steps[1]
+				result := &d.audit.Detail.Steps[1]
 				result.Status = "failed"
 				result.ReasonCode = "transport_error"
-				target := &d.audit.detail.Attempts[0].Targets[0]
+				target := &d.audit.Detail.Attempts[0].Targets[0]
 				target.Status = "failed"
 				target.ReceiptStage = ""
 				target.P2POutcome = ""
@@ -323,14 +327,14 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", theme)
 			d.live.cancel()
-			d.audit.loaded = true
-			d.audit.availability = engineapi.AuditAvailability{
+			d.audit.Loaded = true
+			d.audit.Availability = engineapi.AuditAvailability{
 				Status:        "degraded",
 				Degraded:      true,
 				DroppedCount:  3,
 				RetentionDays: 30,
 			}
-			d.audit.traces = []engineapi.AuditTraceSummary{
+			d.audit.Traces = []engineapi.AuditTraceSummary{
 				{
 					TraceID:       "trc_blocked_1",
 					Kind:          "copy",
@@ -374,12 +378,12 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 					},
 				},
 			}
-			d.audit.selectedID = "trc_restart_2"
-			d.audit.detailLoadedID = "trc_restart_2"
-			d.audit.detailHistoryAvailable = false
+			d.audit.SelectedID = "trc_restart_2"
+
+			d.audit.DetailHistoryAvailable = false
 			d.auditModeValue().Set("json")
-			d.audit.detail = &engineapi.AuditTraceDetail{
-				Trace: d.audit.traces[1],
+			d.audit.Detail = &engineapi.AuditTraceDetail{
+				Trace: d.audit.Traces[1],
 				Steps: []engineapi.AuditStep{
 					{Seq: 1, Stage: "capture", Type: "capture.admitted", Status: "ok", AtMs: nowMs - 1000, DurationMs: 1},
 					{Seq: 2, Stage: "commit", Type: "commit.stored", Status: "ok", AtMs: nowMs - 995, DurationMs: 2},
@@ -445,16 +449,41 @@ func TestAuditWorkspaceRefreshesOnServiceEvent(t *testing.T) {
 	desktop := &Desktop{d: d}
 	view := ui.NewTester(desktop.View, 1280, 820)
 	t.Cleanup(view.Close)
-	waitFixtureView(t, view, func() bool { return d.audit.loaded && !d.audit.listFailed })
+	waitFixtureView(t, view, func() bool { return d.audit.Loaded && !d.audit.ListFailed })
 	days := 7
-	if d.audit.availability.RetentionDays == days {
+	if d.audit.Availability.RetentionDays == days {
 		days = 90
 	}
 	if err := d.live.client.SetAuditRetention(t.Context(), days); err != nil {
 		t.Fatal(err)
 	}
 	waitFixtureView(t, view, func() bool {
-		return d.audit.availability.RetentionDays == days && view.HasText(fmt.Sprintf("保留 %d 天", days))
+		return d.audit.Availability.RetentionDays == days && view.HasText(fmt.Sprintf("保留 %d 天", days))
+	})
+}
+
+// Hold the first real list response at the client boundary. Leaving the
+// workspace must cancel its request before the service read timeout.
+type auditVisitProbe struct {
+	reads           atomic.Int32
+	held, cancelled atomic.Bool
+}
+
+func (p *auditVisitProbe) wrap(next http.RoundTripper) http.RoundTripper {
+	return browsingTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/audit/traces" || p.reads.Add(1) != 1 {
+			return next.RoundTrip(r)
+		}
+		res, err := next.RoundTrip(r)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = res.Body.Close() }()
+		p.held.Store(true)
+		<-r.Context().Done()
+		err = r.Context().Err()
+		p.cancelled.Store(errors.Is(err, context.Canceled))
+		return nil, err
 	})
 }
 
@@ -509,7 +538,14 @@ func scenarioAuditManagement(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	desktop := NewDesktopWithAudit(ctx, client, true)
+	var visit auditVisitProbe
+	desktopClient := api.NewClient(client.Path)
+	desktopClient.WrapTransport(visit.wrap)
+	defer func() {
+		receipt["desktop_audit_list_reads"] = visit.reads.Load()
+		receipt["first_audit_read_cancelled"] = visit.cancelled.Load()
+	}()
+	desktop := NewDesktopWithAudit(ctx, desktopClient, true)
 	defer desktop.Close()
 	spin := func(label string, ready func() bool) {
 		t.Helper()
@@ -521,8 +557,10 @@ func scenarioAuditManagement(t *testing.T) {
 	spin("Audit Log Desktop settings", func() bool {
 		return desktop.d.live.loaded && desktop.d.currentLanguage() == "zh-CN"
 	})
-	auditClearID, auditCSV := checkAuditManagement(t, ctx, desktop, client, spin)
-	checks = append(checks, "Diagnostics and privacy toggles audit and performance in the running daemon, preserving the original trace")
+	auditClearID, auditCSV := checkAuditManagement(ctx, t, desktop, client, &visit, spin)
+	checks = append(checks,
+		"Leaving Audit Log cancels its first list request and reopening reads the trace from the service",
+		"Diagnostics and privacy toggles audit and performance in the running daemon, preserving the original trace")
 	exportHash := sha256.Sum256(auditCSV)
 	receipt["audit_export_sha256"] = hex.EncodeToString(exportHash[:])
 	receipt["audit_clear_trace_id"] = auditClearID
@@ -539,7 +577,7 @@ func scenarioAuditManagement(t *testing.T) {
 	checks = append(checks, "audit retention and clear receipt survive service restart")
 }
 
-func checkAuditManagement(t *testing.T, ctx context.Context, desktop *Desktop, client *api.Client, spin func(string, func() bool)) (string, []byte) {
+func checkAuditManagement(ctx context.Context, t *testing.T, desktop *Desktop, client *api.Client, visit *auditVisitProbe, spin func(string, func() bool)) (string, []byte) {
 	t.Helper()
 	d := desktop.d
 	type exportResult struct {
@@ -547,9 +585,9 @@ func checkAuditManagement(t *testing.T, ctx context.Context, desktop *Desktop, c
 		err  error
 	}
 	exports := make(chan exportResult, 1)
-	desktop.SetAuditExporter(func(ctx context.Context, format string, q engineapi.AuditListQuery) (string, error) {
+	desktop.SetAuditExporter(func(_ context.Context, _ string, write func(io.Writer) error) (string, error) {
 		var output bytes.Buffer
-		err := client.ExportAudit(ctx, format, q, &output)
+		err := write(&output)
 		exports <- exportResult{output.Bytes(), err}
 		return "audit.csv", err
 	})
@@ -590,19 +628,38 @@ func checkAuditManagement(t *testing.T, ctx context.Context, desktop *Desktop, c
 			t.Fatalf("unexpected performance or config state after toggle to %t: %v", enabled, err)
 		}
 	}
+	if visit.reads.Load() != 0 {
+		t.Fatal("the hidden Audit Log workspace read traces")
+	}
+	click("审计日志")
+	spin("hold first Audit Log response", func() bool {
+		tt.Frame()
+		return visit.held.Load() && d.audit.Loading
+	})
+	click("历史")
+	spin("cancel Audit Log read on leaving", func() bool {
+		tt.Frame()
+		return visit.cancelled.Load()
+	})
+	if d.page != "history" || d.audit.Loading || d.audit.Loaded || d.audit.ListFailed || visit.reads.Load() != 1 {
+		t.Fatal("the cancelled Audit Log visit accepted a result or started another read")
+	}
 	click("审计日志")
 	spin("audit workspace loaded", func() bool {
 		tt.Frame()
-		return d.audit.detail != nil && !d.audit.loading
+		return d.audit.Detail != nil && !d.audit.Loading
 	})
-	selected := d.audit.selectedID
+	if visit.reads.Load() < 2 || d.audit.ListFailed || d.audit.Detail.Trace.TraceID != d.audit.SelectedID {
+		t.Fatal("reopening Audit Log did not fetch the selected trace")
+	}
+	selected := d.audit.SelectedID
 	choose(ui.RoleMenuButton, "管理审计日志", "导出审计日志…")
 	choose(ui.RolePopUpButton, "导出范围", "当前追踪")
 	choose(ui.RolePopUpButton, "文件格式", "CSV")
 	click("选择保存位置…")
 	spin("audit export completed", func() bool {
 		tt.Frame()
-		return len(exports) == 1 && d.audit.management.exportSince.IsZero()
+		return len(exports) == 1 && d.audit.ExportSince.IsZero()
 	})
 	exported := <-exports
 	if exported.err != nil {
@@ -622,7 +679,7 @@ func checkAuditManagement(t *testing.T, ctx context.Context, desktop *Desktop, c
 	click("保存")
 	spin("retention visible", func() bool {
 		tt.Frame()
-		return !d.audit.management.retentionOpen.Peek() && d.audit.availability.RetentionDays == 7 && !d.audit.loading
+		return !d.audit.management.retentionOpen.Peek() && d.audit.Availability.RetentionDays == 7 && !d.audit.Loading
 	})
 	choose(ui.RoleMenuButton, "管理审计日志", "清空审计日志…")
 	click("取消")
@@ -633,12 +690,12 @@ func checkAuditManagement(t *testing.T, ctx context.Context, desktop *Desktop, c
 	click("清空")
 	spin("clear receipt visible", func() bool {
 		tt.Frame()
-		return !d.audit.management.clearOpen.Peek() && !d.audit.loading && d.audit.detail != nil && d.audit.detail.Trace.EntryType == "audit.cleared"
+		return !d.audit.management.clearOpen.Peek() && !d.audit.Loading && d.audit.Detail != nil && d.audit.Detail.Trace.EntryType == "audit.cleared"
 	})
-	if len(d.audit.traces) != 1 || d.audit.selectedID == selected {
+	if len(d.audit.Traces) != 1 || d.audit.SelectedID == selected {
 		t.Fatal("cleared audit records are still visible")
 	}
-	receiptID := d.audit.selectedID
+	receiptID := d.audit.SelectedID
 	click("历史")
 	return receiptID, exported.data
 }
@@ -655,8 +712,8 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "audit", theme)
 			d.live.cancel()
-			d.audit.loaded = true
-			d.audit.availability = engineapi.AuditAvailability{
+			d.audit.Loaded = true
+			d.audit.Availability = engineapi.AuditAvailability{
 				Status:        "ok",
 				RetentionDays: 30,
 			}
@@ -667,7 +724,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 			d.channels = []externalChannel{
 				{id: "external:wetype", name: "微信输入法"},
 			}
-			d.audit.traces = []engineapi.AuditTraceSummary{
+			d.audit.Traces = []engineapi.AuditTraceSummary{
 				{
 					TraceID:           "trc_89214_abcdef01",
 					Kind:              "copy",
@@ -762,11 +819,11 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 					},
 				},
 			}
-			d.audit.selectedID = d.audit.traces[0].TraceID
-			d.audit.detailLoadedID = d.audit.traces[0].TraceID
-			d.audit.detailHistoryAvailable = true
-			d.audit.detail = &engineapi.AuditTraceDetail{
-				Trace: d.audit.traces[0],
+			d.audit.SelectedID = d.audit.Traces[0].TraceID
+
+			d.audit.DetailHistoryAvailable = true
+			d.audit.Detail = &engineapi.AuditTraceDetail{
+				Trace: d.audit.Traces[0],
 				Steps: []engineapi.AuditStep{
 					{Seq: 1, Stage: "capture", Type: "capture.admitted", Status: "ok", AtMs: nowMs - 120000, DurationMs: 2},
 					{Seq: 2, Stage: "processing", Type: "processor.guard", Status: "ok", AtMs: nowMs - 119998, DurationMs: 1, ActorID: "builtin.security", Meta: &engineapi.AuditStepMeta{Persist: &boolTrue, Sync: &boolTrue}},
@@ -793,6 +850,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 				ChildTraceIDs: []string{"trc_89215_child"},
 			}
 			_ = boolFalse
+			d.live.audit.Page = d.audit.AuditPage
 
 			var copied string
 			d.copyText = func(s string) error { copied = s; return nil }
@@ -836,8 +894,8 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 			if err := tt.Click("复制 Trace ID"); err != nil {
 				t.Fatalf("click copy trace ID: %v", err)
 			}
-			if copied != d.audit.traces[0].TraceID {
-				t.Fatalf("copied=%q, want %q", copied, d.audit.traces[0].TraceID)
+			if copied != d.audit.Traces[0].TraceID {
+				t.Fatalf("copied=%q, want %q", copied, d.audit.Traces[0].TraceID)
 			}
 
 			// Test switching to Allowlisted JSON view
@@ -944,13 +1002,14 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 	t.Run("cached-switch-animates-without-loading-flash", func(t *testing.T) {
 		d := newFixtureDesktop(t, "audit", "dark")
 		d.live.cancel()
-		d.audit.loaded = true
-		d.audit.traces = []engineapi.AuditTraceSummary{traceA, traceB}
-		d.audit.selectedID = traceA.TraceID
-		d.audit.detail = &detailA
-		d.audit.detailLoadedID = traceA.TraceID
-		d.audit.cacheDetail(traceA.TraceID, detailA, true)
-		d.audit.cacheDetail(traceB.TraceID, detailB, false)
+		d.audit.Loaded = true
+		d.audit.Traces = []engineapi.AuditTraceSummary{traceA, traceB}
+		d.audit.SelectedID = traceA.TraceID
+		d.audit.Detail = &detailA
+
+		d.live.audit.Page = d.audit.AuditPage
+		d.live.audit.CacheDetail(detailA, true)
+		d.live.audit.CacheDetail(detailB, false)
 
 		tt := ui.NewTesterWith(func() { d.view() }, 1280, 800, ui.TesterOptions{Dark: true})
 		t.Cleanup(tt.Close)
@@ -970,8 +1029,8 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 		if tt.HasText("正在加载追踪详情…") {
 			t.Fatal("unexpected loading flash when switching to cached audit trace")
 		}
-		if d.audit.detail == nil || d.audit.detail.Trace.TraceID != traceB.TraceID {
-			t.Fatalf("expected detail B immediately, got %+v", d.audit.detail)
+		if d.audit.Detail == nil || d.audit.Detail.Trace.TraceID != traceB.TraceID {
+			t.Fatalf("expected detail B immediately, got %+v", d.audit.Detail)
 		}
 		regMid, ok := tt.AccessByRole(ui.RoleRegion, "追踪详情")
 		if !ok {
@@ -997,25 +1056,26 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 		if tt.HasText("正在加载追踪详情…") {
 			t.Fatal("unexpected loading flash when switching back to trace A")
 		}
-		if d.audit.detail == nil || d.audit.detail.Trace.TraceID != traceA.TraceID {
-			t.Fatalf("expected detail A immediately, got %+v", d.audit.detail)
+		if d.audit.Detail == nil || d.audit.Detail.Trace.TraceID != traceA.TraceID {
+			t.Fatalf("expected detail A immediately, got %+v", d.audit.Detail)
 		}
 	})
 
 	t.Run("uncached-live-switch-keeps-previous-detail-until-loaded", func(t *testing.T) {
 		d := newFixtureDesktop(t, "audit", "dark")
 		d.live.cancel()
-		d.audit.loaded = true
-		d.audit.traces = []engineapi.AuditTraceSummary{traceA, traceB}
-		d.audit.selectedID = traceA.TraceID
-		d.audit.detail = &detailA
-		d.audit.detailLoadedID = traceA.TraceID
-		d.audit.cacheDetail(traceA.TraceID, detailA, true)
+		d.audit.Loaded = true
+		d.audit.Traces = []engineapi.AuditTraceSummary{traceA, traceB}
+		d.audit.SelectedID = traceA.TraceID
+		d.audit.Detail = &detailA
+
+		d.live.audit.Page = d.audit.AuditPage
+		d.live.audit.CacheDetail(detailA, true)
 
 		// Select uncached traceB in live mode: previous detail stays visible (no blank flash).
-		d.selectAuditTrace(traceB.TraceID)
-		if d.audit.detail == nil || d.audit.detail.Trace.TraceID != traceA.TraceID {
-			t.Fatalf("expected previous detail A to stay visible while B loads, got %+v", d.audit.detail)
+		d.audit.actions.Select(traceB.TraceID, false)
+		if d.audit.Detail == nil || d.audit.Detail.Trace.TraceID != traceA.TraceID {
+			t.Fatalf("expected previous detail A to stay visible while B loads, got %+v", d.audit.Detail)
 		}
 		d.live.cancel()
 
@@ -1034,13 +1094,14 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 	t.Run("reduce-motion-disables-slide", func(t *testing.T) {
 		d := newFixtureDesktop(t, "audit", "dark")
 		d.live.cancel()
-		d.audit.loaded = true
-		d.audit.traces = []engineapi.AuditTraceSummary{traceA, traceB}
-		d.audit.selectedID = traceA.TraceID
-		d.audit.detail = &detailA
-		d.audit.detailLoadedID = traceA.TraceID
-		d.audit.cacheDetail(traceA.TraceID, detailA, true)
-		d.audit.cacheDetail(traceB.TraceID, detailB, false)
+		d.audit.Loaded = true
+		d.audit.Traces = []engineapi.AuditTraceSummary{traceA, traceB}
+		d.audit.SelectedID = traceA.TraceID
+		d.audit.Detail = &detailA
+
+		d.live.audit.Page = d.audit.AuditPage
+		d.live.audit.CacheDetail(detailA, true)
+		d.live.audit.CacheDetail(detailB, false)
 
 		tt := ui.NewTesterWith(func() { d.view() }, 1280, 800, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
 		t.Cleanup(tt.Close)
@@ -1072,14 +1133,15 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 
 		d := newFixtureDesktop(t, "audit", "dark")
 		d.live.cancel()
-		d.audit.loaded = true
-		d.audit.traces = []engineapi.AuditTraceSummary{shortTrace, longTrace}
-		d.audit.selectedID = shortTrace.TraceID
-		d.audit.detail = &shortDet
-		d.audit.detailLoadedID = shortTrace.TraceID
-		d.audit.detailHistoryAvailable = true
-		d.audit.cacheDetail(shortTrace.TraceID, shortDet, true)
-		d.audit.cacheDetail(longTrace.TraceID, longDet, true)
+		d.audit.Loaded = true
+		d.audit.Traces = []engineapi.AuditTraceSummary{shortTrace, longTrace}
+		d.audit.SelectedID = shortTrace.TraceID
+		d.audit.Detail = &shortDet
+
+		d.audit.DetailHistoryAvailable = true
+		d.live.audit.Page = d.audit.AuditPage
+		d.live.audit.CacheDetail(shortDet, true)
+		d.live.audit.CacheDetail(longDet, true)
 
 		tt := ui.NewTesterWith(func() { d.view() }, 1080, 760, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
 		t.Cleanup(tt.Close)

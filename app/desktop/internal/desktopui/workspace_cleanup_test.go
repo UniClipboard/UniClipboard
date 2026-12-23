@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/plugins"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -68,7 +69,7 @@ func TestSwitchWorkspaceReleasesTransientState(t *testing.T) {
 	}
 
 	// Leaving Plugins clears transient plugin settings form and pairing state.
-	d.pluginSettings.form = &pluginSettingsForm{}
+	d.pluginSettings.form = &plugins.Form{}
 	d.pluginSettings.channelPair = weTypePairing{code: "1234"}
 	d.switchWorkspace("settings")
 	if d.pluginSettings.form != nil || d.pluginSettings.channelPair.code != "" {

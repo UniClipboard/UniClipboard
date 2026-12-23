@@ -2,11 +2,11 @@ package desktopui
 
 import (
 	"context"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/plugins"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -128,8 +128,11 @@ func (d *viewState) pairWeType(id string, resume bool) {
 	if l.busy || p.busy {
 		return
 	}
-	write := l.devices.PairChannel(l.client, id, p.code, resume)
-	run := l.devices.Begin(write)
+	item, ok := d.installedExternalPlugin(id)
+	if !ok || d.pluginSettings.id != id {
+		return
+	}
+	run := plugins.PairChannel(&l.devices, l.client, item, l.syncBackends, p.code, resume)
 	if run == nil {
 		return
 	}
@@ -145,8 +148,8 @@ func (d *viewState) pairWeType(id string, resume bool) {
 	if !l.enqueueWithin(func(ctx context.Context) func() {
 		finish := run(ctx)
 		return func() {
-			err := finish()
-			if err == nil {
+			result := finish()
+			if result == plugins.Paired {
 				d.projectChannels()
 			}
 			l.stopBusy()
@@ -155,23 +158,21 @@ func (d *viewState) pairWeType(id string, resume bool) {
 				return
 			}
 			p.busy, p.attempt = false, nil
-			switch api.ReasonOf(err) {
-			case "invalid_argument":
+			switch result {
+			case plugins.InvalidCode:
 				p.message = "配对码无效或已过期。"
-			case "conflict":
+			case plugins.AlreadyPaired:
 				p.message = "此插件已有配对。请在连接选项中恢复已有连接。"
-			case "invalid_state":
+			case plugins.CannotResume:
 				p.message = "没有可恢复的连接。请使用新的配对码。"
-			default:
-				if err != nil {
-					p.message = "未能加入共享空间。请检查微信输入法并重试。"
-				}
+			case plugins.PairFailed:
+				p.message = "未能加入共享空间。请检查微信输入法并重试。"
 			}
 			if p.message != "" {
 				d.toastError(d.tr(p.message), desktopkit.ToastOptions{ID: toastIDWeTypePair})
 			}
 		}
-	}, 95*time.Second) {
+	}, plugins.PairTimeout) {
 		p.busy, p.attempt = false, nil
 		l.stopBusy()
 	}

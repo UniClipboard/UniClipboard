@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/announcements"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/about"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/internal/cloudauth"
@@ -49,8 +51,8 @@ func (d *demoHost) desktop(page string) *desktopui.Desktop {
 	screen.SetAnnouncementFetcher(func(context.Context, string, string, string) ([]announcements.Announcement, error) {
 		return nil, nil
 	})
-	screen.SetSponsorFetcher(func(context.Context) ([]desktopui.Sponsor, error) {
-		return []desktopui.Sponsor{{ID: "demo-sponsor", Name: "Preview Sponsor", Tier: "Pro"}}, nil
+	screen.SetSponsorFetcher(func(context.Context) ([]about.Sponsor, error) {
+		return []about.Sponsor{{ID: "demo-sponsor", Name: "Preview Sponsor", Tier: "Pro"}}, nil
 	})
 	screen.SetCloudAccount(cloudSession(), &http.Client{Transport: offlineTransport{}}, demoLogin, demoUsage)
 	d.bindUpdater(screen)
@@ -58,9 +60,9 @@ func (d *demoHost) desktop(page string) *desktopui.Desktop {
 }
 
 func (d *demoHost) bindUpdater(screen *desktopui.Desktop) {
-	read := func() desktopui.UpdateStatus {
+	read := func() desktopmodel.UpdateStatus {
 		status, _ := d.client.DesktopUpdateStatus(d.ctx)
-		return desktopui.UpdateStatus{
+		return desktopmodel.UpdateStatus{
 			Supported: true, Owner: "direct",
 			AutoCheckUpdate: status.AutoCheckUpdate, AutoDownloadUpdate: status.AutoDownloadUpdate,
 			AvailableVersion: status.AvailableVersion,

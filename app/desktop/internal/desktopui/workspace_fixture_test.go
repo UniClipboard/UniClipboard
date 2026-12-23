@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/announcements"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/about"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
@@ -36,7 +37,7 @@ func openFixtureDesktop(t *testing.T, page string, data fixtures.Data) *Desktop 
 	desktop.SetAnnouncementFetcher(func(context.Context, string, string, string) ([]announcements.Announcement, error) {
 		return nil, nil
 	})
-	desktop.SetSponsorFetcher(func(context.Context) ([]Sponsor, error) {
+	desktop.SetSponsorFetcher(func(context.Context) ([]about.Sponsor, error) {
 		return demoSponsors(), nil
 	})
 	desktop.SetTextClipboard(func(text string) error {
@@ -44,9 +45,6 @@ func openFixtureDesktop(t *testing.T, page string, data fixtures.Data) *Desktop 
 	})
 	desktop.d.about.version, desktop.d.about.buildNumber = "2.0.0", "1"
 	desktop.SetRemoteAnnouncements(nil)
-	desktop.d.announcement.fetchLocale = data.Config.Desktop.Language
-	desktop.d.announcement.fetchChannel = "stable"
-	desktop.d.announcement.lastFetch = time.Now()
 
 	for deadline := time.Now().Add(4 * time.Second); time.Now().Before(deadline); {
 		desktop.Prewarm()
@@ -173,8 +171,8 @@ func setFixtureLanguage(d *viewState, locale string) {
 	d.language = locale
 	d.live.config.Current().Config.Desktop.Language = locale
 }
-func demoSponsors() []Sponsor {
-	return []Sponsor{
+func demoSponsors() []about.Sponsor {
+	return []about.Sponsor{
 		{ID: "demo-gold", Name: "Ada Lovelace", Tier: "gold", URL: sponsorChannelURL},
 		{ID: "demo-2", Name: "Linus Torvalds", Note: "Keep shipping!", Tier: "regular", URL: githubRepositoryURL},
 		{ID: "demo-3", Name: "云端用户", Note: "跨设备同步很好用", Tier: "regular"},

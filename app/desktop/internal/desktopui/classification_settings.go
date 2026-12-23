@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/plugins"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -16,11 +16,10 @@ import (
 )
 
 type classificationSettings struct {
-	saved   []builtinclassify.Rule
-	draft   builtinclassify.Rule
-	open    bool
-	index   int // len(saved) when adding a rule
-	invalid bool
+	saved []builtinclassify.Rule
+	draft builtinclassify.Rule
+	open  bool
+	index int // len(saved) when adding a rule
 }
 
 func (d *viewState) classificationRules(k desktopkit.Kit, instance config.Instance) {
@@ -47,7 +46,7 @@ func (d *viewState) classificationRules(k desktopkit.Kit, instance config.Instan
 		}
 		if !form.open {
 			k.SettingsRow(desktopkit.SettingsRowProps{}, nil, func() {
-				k.Button(d.tr("添加规则"), desktopkit.ButtonProps{Icon: desktopkit.IconAdd, Variant: desktopkit.Subtle, Disabled: busy || len(instance.Rules) >= builtinclassify.MaxRules}).Key("add").OnClick(func() {
+				k.Button(d.tr("添加规则"), desktopkit.ButtonProps{Icon: desktopkit.IconAdd, Variant: desktopkit.Subtle, Disabled: busy || !plugins.CanAddRule(&instance)}).Key("add").OnClick(func() {
 					if d.live.busy {
 						return
 					}
@@ -69,11 +68,7 @@ func (d *viewState) optionalClassificationRules(k desktopkit.Kit, instance *conf
 	}, func() {
 		for _, rule := range builtinclassify.SelectableRules() {
 			label := d.tagLabel(rule.Tag)
-			overrides := &instance.EnabledOptionalTags
-			if rule.DefaultEnabled {
-				overrides = &instance.DisabledDefaultTags
-			}
-			enabled := slices.Contains(*overrides, rule.Tag) != rule.DefaultEnabled
+			enabled := plugins.TagEnabled(instance, rule.Tag, rule.DefaultEnabled)
 			row := rule.Tag
 			description := fmt.Sprintf(d.tr("示例：%s"), rule.Example)
 			k.SettingsRow(desktopkit.SettingsRowProps{Label: label, Description: description}, nil, func() {
@@ -96,7 +91,7 @@ func (d *viewState) defaultClassificationRules(k desktopkit.Kit, instance *confi
 	}, func() {
 		for _, tag := range builtinclassify.DefaultTags() {
 			label := d.tagLabel(tag)
-			enabled := !slices.Contains(instance.DisabledDefaultTags, tag)
+			enabled := plugins.TagEnabled(instance, tag, true)
 			row := tag
 			k.SettingsRow(desktopkit.SettingsRowProps{Label: label}, nil, func() {
 				on := ui.NewSignal(enabled)
@@ -129,7 +124,9 @@ func (d *viewState) classificationRuleRow(k desktopkit.Kit, form *classification
 				if d.live.busy {
 					return
 				}
-				save(slices.Delete(slices.Clone(instance.Rules), i, i+1))
+				if rules, ok := plugins.EditRule(instance, i, nil); ok {
+					save(rules)
+				}
 			})
 		})
 	}).Key(row)
@@ -151,17 +148,8 @@ func (d *viewState) classificationRuleEditor(k desktopkit.Kit, form *classificat
 				if d.live.busy {
 					return
 				}
-				rule := form.draft
-				rule.Tag = strings.TrimSpace(rule.Tag)
-				rules := slices.Clone(instance.Rules)
-				if form.index == len(rules) {
-					rules = append(rules, rule)
-				} else {
-					rules[form.index] = rule
-				}
-				err := builtinclassify.Validate(rules, instance.DisabledDefaultTags, instance.EnabledOptionalTags...)
-				form.invalid = err != nil
-				if form.invalid {
+				rules, valid := plugins.EditRule(instance, form.index, &form.draft)
+				if !valid {
 					d.toastError(d.tr("请输入有效的 Go 正则表达式和标签。表达式最多 1024 字节，标签最多 64 字节。"), desktopkit.ToastOptions{ID: "classify-invalid"})
 				} else {
 					d.toastDismiss("classify-invalid")

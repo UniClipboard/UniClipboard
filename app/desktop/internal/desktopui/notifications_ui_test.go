@@ -161,7 +161,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 		t.Fatal("timed out waiting for passive notification status read")
 	}
 	deadline := time.Now().Add(2 * time.Second)
-	for !d.notifications.loaded && time.Now().Before(deadline) {
+	for !d.notifications.Loaded && time.Now().Before(deadline) {
 		tt.Frame()
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -281,7 +281,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 			nt.SetScale(2)
 			nt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			waitUntil := time.Now().Add(2 * time.Second)
-			for !nd.notifications.loaded && time.Now().Before(waitUntil) {
+			for !nd.notifications.Loaded && time.Now().Before(waitUntil) {
 				nt.Frame()
 				time.Sleep(10 * time.Millisecond)
 			}

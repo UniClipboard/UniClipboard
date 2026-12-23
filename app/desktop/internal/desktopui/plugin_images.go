@@ -3,6 +3,7 @@ package desktopui
 import (
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -28,10 +29,7 @@ func (d *viewState) decodePluginImage(data []byte) ui.ImageSource {
 }
 
 func pluginImplementationID(item api.PluginInfo) string {
-	if item.ImplementationID != "" {
-		return item.ImplementationID
-	}
-	return item.ID
+	return marketplace.Implementation(item)
 }
 
 func (d *viewState) installedPluginCatalog(item api.PluginInfo) (api.MarketplaceEntry, bool) {

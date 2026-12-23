@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
@@ -123,8 +124,8 @@ func TestDevicesCompatUpdateLocalOpensAbout(t *testing.T) {
 	d.live.cancel()
 
 	checked := false
-	d.about.updateRead = func() UpdateStatus { return UpdateStatus{Supported: true, Owner: "direct"} }
-	d.about.updateCheck = func() { checked = true }
+	d.live.updates.Read = func() desktopmodel.UpdateStatus { return desktopmodel.UpdateStatus{Supported: true, Owner: "direct"} }
+	d.live.updates.Check = func() { checked = true }
 
 	peerIdx := -1
 	for i := range d.devices {

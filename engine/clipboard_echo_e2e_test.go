@@ -456,6 +456,12 @@ func TestClipboardEchoE2E(t *testing.T) {
 		initial := list()
 		first := copyToMac(t, text(message), message)
 		item := list().Items[0]
+		// The terminal sync summary can advance the revision after the
+		// operation completes. Edit the version that includes that summary.
+		eventually(t, "persist the first send result", func() bool {
+			item = syncOf(t, phone.e, item.ID)
+			return item.SyncState == api.HistorySyncSent
+		})
 		tags := []string{"favorite", "personal"}
 		expires := time.Now().Add(time.Hour).UnixMilli()
 		item, err := phone.e.UpdateItem(ctx, api.UpdateItemRequest{ID: item.ID, ExpectedRevision: item.Revision, Tags: &tags, ExpiresAtMs: &expires})

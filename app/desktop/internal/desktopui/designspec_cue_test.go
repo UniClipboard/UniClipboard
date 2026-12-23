@@ -11,11 +11,11 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cue"
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
-	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackui"
-	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 func shouldSaveDesignSpecShot(shotDir string, hasViolations bool) bool {
@@ -198,9 +198,9 @@ func renderCueGateScene(t *testing.T, spec *designspec.CompiledSpec, sceneID, th
 		if variant == "completed" {
 			catFrame.Mood = stackui.CatHappy
 		}
-		w, h := stackui.WindowSize(stackui.DisplayControlBar, snap)
+		w, h := stackui.WindowSize(stack.DisplayControlBar, snap)
 		rawTT := ui.NewTesterWith(func() {
-			stackui.Render(stackui.DisplayControlBar, snap, catFrame, locale, stackui.Callbacks{})
+			stackui.Render(stack.DisplayControlBar, snap, catFrame, locale, stackui.Callbacks{})
 		}, float32(w), float32(h), opts)
 		t.Cleanup(rawTT.Close)
 		if scale != 1 {
@@ -211,7 +211,7 @@ func renderCueGateScene(t *testing.T, spec *designspec.CompiledSpec, sceneID, th
 		compTT := ui.NewTesterWith(func() {
 
 			ui.Box().Key("cue-gate-backdrop").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(backdrop)).Children(func() {
-				stackui.Render(stackui.DisplayControlBar, snap, catFrame, locale, stackui.Callbacks{})
+				stackui.Render(stack.DisplayControlBar, snap, catFrame, locale, stackui.Callbacks{})
 			})
 		}, float32(w), float32(h), opts)
 		defer compTT.Close()
@@ -226,58 +226,55 @@ func renderCueGateScene(t *testing.T, spec *designspec.CompiledSpec, sceneID, th
 	return nil, nil, designspec.Viewport{}, nil
 }
 
-func actionCueDesignSpecState(variant, locale string) cue.PillState {
+func actionCueDesignSpecState(variant, locale string) cuemodel.PillState {
 	tr := func(s string) string { return i18n.Translate(locale, s) }
 	switch variant {
 	case "single":
-		return cue.PillState{
+		return cuemodel.PillState{
 			Language: locale,
 			Shortcut: "Space",
 			Progress: 0.72,
-			Slot: &api.CueSlot{
-				CueID:     "cue-single",
-				HistoryID: "h1",
-				Actions: []api.CueActionItem{
-					{Key: "host.open/url", Kind: api.CueActionKindHostOpen, Title: tr("打开链接"), Icon: "globe"},
+			Slot: &cuemodel.Slot{
+				CueID: "cue-single",
+				Actions: []cuemodel.Action{
+					{Key: "host.open/url", Title: tr("打开链接"), Icon: "globe"},
 				},
 			},
 		}
 	case "dual":
-		return cue.PillState{
+		return cuemodel.PillState{
 			Language: locale,
 			Shortcut: "Space",
 			Progress: 0.65,
-			Slot: &api.CueSlot{
-				CueID:     "cue-dual",
-				HistoryID: "h2",
-				Actions: []api.CueActionItem{
-					{Key: "host.open/url", Kind: api.CueActionKindHostOpen, Title: tr("打开链接"), Icon: "globe"},
-					{Key: "wenshushu/share", PluginID: "wenshushu", Title: "文叔叔分享", Icon: "share"},
+			Slot: &cuemodel.Slot{
+				CueID: "cue-dual",
+				Actions: []cuemodel.Action{
+					{Key: "host.open/url", Title: tr("打开链接"), Icon: "globe"},
+					{Key: "wenshushu/share", Title: "文叔叔分享", Icon: "share"},
 				},
 			},
 		}
 	case "triple":
-		return cue.PillState{
+		return cuemodel.PillState{
 			Language: locale,
 			Shortcut: "Space",
 			Progress: 0.45,
-			Slot: &api.CueSlot{
-				CueID:     "cue-triple",
-				HistoryID: "h3",
-				Actions: []api.CueActionItem{
-					{Key: "host.open/url", Kind: api.CueActionKindHostOpen, Title: tr("打开链接"), Icon: "globe"},
-					{Key: "qr/show", PluginID: "qr", Title: "生成二维码", Icon: "qr"},
-					{Key: "text/plain", PluginID: "text", Title: "转纯文本", Icon: "text"},
+			Slot: &cuemodel.Slot{
+				CueID: "cue-triple",
+				Actions: []cuemodel.Action{
+					{Key: "host.open/url", Title: tr("打开链接"), Icon: "globe"},
+					{Key: "qr/show", Title: "生成二维码", Icon: "qr"},
+					{Key: "text/plain", Title: "转纯文本", Icon: "text"},
 				},
 			},
 		}
 	case "receive-determinate":
-		return cue.PillState{
+		return cuemodel.PillState{
 			Language: locale,
 			AnimTime: 0.4,
-			Receive: &cue.ReceiveSnapshot{
+			Receive: &cuemodel.ReceiveSnapshot{
 				OperationID:   "op-det",
-				Phase:         cue.ReceivePhaseReceiving,
+				Phase:         cuemodel.ReceivePhaseReceiving,
 				PeerName:      "MacBook Pro",
 				ContentKind:   "file",
 				FileCount:     1,
@@ -287,12 +284,12 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 			},
 		}
 	case "receive-indeterminate":
-		return cue.PillState{
+		return cuemodel.PillState{
 			Language: locale,
 			AnimTime: 0.65,
-			Receive: &cue.ReceiveSnapshot{
+			Receive: &cuemodel.ReceiveSnapshot{
 				OperationID:   "op-indet",
-				Phase:         cue.ReceivePhaseReceiving,
+				Phase:         cuemodel.ReceivePhaseReceiving,
 				PeerName:      "iPad",
 				ContentKind:   "file",
 				FileCount:     3,
@@ -302,11 +299,11 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 			},
 		}
 	case "receive-completed":
-		return cue.PillState{
+		return cuemodel.PillState{
 			Language: locale,
-			Receive: &cue.ReceiveSnapshot{
+			Receive: &cuemodel.ReceiveSnapshot{
 				OperationID:   "op-done",
-				Phase:         cue.ReceivePhaseCompleted,
+				Phase:         cuemodel.ReceivePhaseCompleted,
 				PeerName:      "MacBook Pro",
 				ContentKind:   "file",
 				FileCount:     1,
@@ -316,11 +313,11 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 			},
 		}
 	case "receive-failed":
-		return cue.PillState{
+		return cuemodel.PillState{
 			Language: locale,
-			Receive: &cue.ReceiveSnapshot{
+			Receive: &cuemodel.ReceiveSnapshot{
 				OperationID:   "op-fail",
-				Phase:         cue.ReceivePhaseFailed,
+				Phase:         cuemodel.ReceivePhaseFailed,
 				PeerName:      "MacBook Pro",
 				ContentKind:   "directory",
 				BytesReceived: 55 << 20,
@@ -329,13 +326,13 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 			},
 		}
 	case "send-determinate":
-		return cue.PillState{
+		return cuemodel.PillState{
 			Language: locale,
 			AnimTime: 0.4,
-			Send: &cue.SendSnapshot{
+			Send: &cuemodel.SendSnapshot{
 				OperationID: "op-send-det",
 				RequestID:   "req-send-det",
-				Phase:       cue.SendPhaseSending,
+				Phase:       cuemodel.SendPhaseSending,
 				TargetName:  "MacBook Pro",
 				TargetCount: 1,
 				BytesSent:   30 << 20,
@@ -344,13 +341,13 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 			},
 		}
 	case "send-indeterminate":
-		return cue.PillState{
+		return cuemodel.PillState{
 			Language: locale,
 			AnimTime: 0.65,
-			Send: &cue.SendSnapshot{
+			Send: &cuemodel.SendSnapshot{
 				OperationID:   "op-send-indet",
 				RequestID:     "req-send-indet",
-				Phase:         cue.SendPhaseSending,
+				Phase:         cuemodel.SendPhaseSending,
 				TargetCount:   3,
 				BytesSent:     2400 * 1024,
 				TotalBytes:    0,
@@ -358,12 +355,12 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 			},
 		}
 	case "send-completed":
-		return cue.PillState{
+		return cuemodel.PillState{
 			Language: locale,
-			Send: &cue.SendSnapshot{
+			Send: &cuemodel.SendSnapshot{
 				OperationID: "op-send-done",
 				RequestID:   "req-send-done",
-				Phase:       cue.SendPhaseCompleted,
+				Phase:       cuemodel.SendPhaseCompleted,
 				TargetName:  "MacBook Pro",
 				TargetCount: 1,
 				SentCount:   1,
@@ -371,12 +368,12 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 			},
 		}
 	case "send-failed":
-		return cue.PillState{
+		return cuemodel.PillState{
 			Language: locale,
-			Send: &cue.SendSnapshot{
+			Send: &cuemodel.SendSnapshot{
 				OperationID: "op-send-fail",
 				RequestID:   "req-send-fail",
-				Phase:       cue.SendPhaseFailed,
+				Phase:       cuemodel.SendPhaseFailed,
 				TargetName:  "MacBook Pro",
 				TargetCount: 1,
 				FailedCount: 1,
@@ -388,20 +385,20 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 	case "morph-mid":
 		return actionCueMorphState(locale, 0.52)
 	default:
-		return cue.PillState{}
+		return cuemodel.PillState{}
 	}
 }
 
-func actionCueMorphState(locale string, morphT float32) cue.PillState {
+func actionCueMorphState(locale string, morphT float32) cuemodel.PillState {
 	tr := func(s string) string { return i18n.Translate(locale, s) }
-	return cue.PillState{
+	return cuemodel.PillState{
 		Language: locale,
 		Shortcut: "Space",
 		Progress: 0.96,
 		MorphT:   morphT,
-		PrevRecv: &cue.ReceiveSnapshot{
+		PrevRecv: &cuemodel.ReceiveSnapshot{
 			OperationID:   "op-morph",
-			Phase:         cue.ReceivePhaseCompleted,
+			Phase:         cuemodel.ReceivePhaseCompleted,
 			PeerName:      "MacBook Pro",
 			ContentKind:   "file",
 			FileCount:     1,
@@ -409,12 +406,11 @@ func actionCueMorphState(locale string, morphT float32) cue.PillState {
 			TotalBytes:    48 << 20,
 			Fraction:      1,
 		},
-		Slot: &api.CueSlot{
-			CueID:     "cue-morph",
-			HistoryID: "hm",
-			Actions: []api.CueActionItem{
-				{Key: "host.open/url", Kind: api.CueActionKindHostOpen, Title: tr("打开链接"), Icon: "globe"},
-				{Key: "wenshushu/share", PluginID: "wenshushu", Title: "文叔叔分享", Icon: "share"},
+		Slot: &cuemodel.Slot{
+			CueID: "cue-morph",
+			Actions: []cuemodel.Action{
+				{Key: "host.open/url", Title: tr("打开链接"), Icon: "globe"},
+				{Key: "wenshushu/share", Title: "文叔叔分享", Icon: "share"},
 			},
 		},
 	}
@@ -596,8 +592,8 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 	case "stack_index_next":
 		snap := stackCueDesignSpecSnapshot("active")
 		catFrame := stackui.CatFrame{Mood: stackui.CatIdle, TailUp: true}
-		w, h := stackui.WindowSize(stackui.DisplayControlBar, snap)
-		mode, snapshot, cat := ui.NewSignal(stackui.DisplayControlBar), ui.NewSignalFunc(snap, nil), ui.NewSignal(catFrame)
+		w, h := stackui.WindowSize(stack.DisplayControlBar, snap)
+		mode, snapshot, cat := ui.NewSignal(stack.DisplayControlBar), ui.NewSignalFunc(snap, nil), ui.NewSignal(catFrame)
 		tt := ui.NewTesterWith(func() {
 			stackui.RenderLive(mode, snapshot, cat, "zh", stackui.Callbacks{})
 		}, float32(w), float32(h), opts)
@@ -629,8 +625,8 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 	case "stack_cat_mood":
 		snap := stackCueDesignSpecSnapshot("active")
 		catFrame := stackui.CatFrame{Mood: stackui.CatIdle, TailUp: true}
-		w, h := stackui.WindowSize(stackui.DisplayControlBar, snap)
-		mode, snapshot, cat := ui.NewSignal(stackui.DisplayControlBar), ui.NewSignalFunc(snap, nil), ui.NewSignal(catFrame)
+		w, h := stackui.WindowSize(stack.DisplayControlBar, snap)
+		mode, snapshot, cat := ui.NewSignal(stack.DisplayControlBar), ui.NewSignalFunc(snap, nil), ui.NewSignal(catFrame)
 		tt := ui.NewTesterWith(func() {
 			stackui.RenderLive(mode, snapshot, cat, "zh", stackui.Callbacks{})
 		}, float32(w), float32(h), opts)
@@ -663,9 +659,9 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 	case "stack_hover_paste":
 		snap := stackCueDesignSpecSnapshot("active")
 		catFrame := stackui.CatFrame{Mood: stackui.CatIdle, TailUp: true}
-		w, h := stackui.WindowSize(stackui.DisplayControlBar, snap)
+		w, h := stackui.WindowSize(stack.DisplayControlBar, snap)
 		tt := ui.NewTesterWith(func() {
-			stackui.Render(stackui.DisplayControlBar, snap, catFrame, "zh", stackui.Callbacks{})
+			stackui.Render(stack.DisplayControlBar, snap, catFrame, "zh", stackui.Callbacks{})
 		}, float32(w), float32(h), opts)
 		defer tt.Close()
 		tt.Frame()
@@ -705,29 +701,29 @@ func expandRect(r ui.Rect, pad float32) ui.Rect {
 	}
 }
 
-func stackCueDesignSpecSnapshot(variant string) stackhelper.Snapshot {
+func stackCueDesignSpecSnapshot(variant string) stack.Snapshot {
 	switch variant {
 	case "empty":
-		return stackhelper.Snapshot{
+		return stack.Snapshot{
 			Active:               true,
-			Mode:                 stackhelper.ModeEmptyCollect,
+			Mode:                 stack.ModeEmptyCollect,
 			Capacity:             50,
 			PasteInterceptActive: true,
 		}
 	case "single":
-		return stackhelper.Snapshot{
+		return stack.Snapshot{
 			Active:               true,
-			Mode:                 stackhelper.ModeMultiSelect,
-			Items:                []stackhelper.Entry{{HistoryID: "h1", Kind: "text", Title: "alice@example.com"}},
+			Mode:                 stack.ModeMultiSelect,
+			Items:                []stack.Entry{{HistoryID: "h1", Kind: "text", Title: "alice@example.com"}},
 			Index:                0,
 			Capacity:             50,
 			PasteInterceptActive: true,
 		}
 	case "full":
-		return stackhelper.Snapshot{
+		return stack.Snapshot{
 			Active: true,
-			Mode:   stackhelper.ModeMultiSelect,
-			Items: []stackhelper.Entry{
+			Mode:   stack.ModeMultiSelect,
+			Items: []stack.Entry{
 				{HistoryID: "h1", Kind: "text", Title: "alice@example.com"},
 				{HistoryID: "h2", Kind: "link", Title: "https://unic.app"},
 			},
@@ -737,26 +733,26 @@ func stackCueDesignSpecSnapshot(variant string) stackhelper.Snapshot {
 			PasteInterceptActive: true,
 		}
 	case "error":
-		return stackhelper.Snapshot{
+		return stack.Snapshot{
 			Active:               true,
-			Mode:                 stackhelper.ModeMultiSelect,
-			Items:                []stackhelper.Entry{{HistoryID: "h1", Kind: "text", Title: "alice@example.com"}},
+			Mode:                 stack.ModeMultiSelect,
+			Items:                []stack.Entry{{HistoryID: "h1", Kind: "text", Title: "alice@example.com"}},
 			Index:                0,
 			Capacity:             50,
 			Error:                "Paste failed",
 			PasteInterceptActive: true,
 		}
 	case "completed":
-		return stackhelper.Snapshot{
+		return stack.Snapshot{
 			Active:    false,
-			LastEvent: stackhelper.EventCompleted,
+			LastEvent: stack.EventCompleted,
 			Capacity:  50,
 		}
 	default: // "active"
-		return stackhelper.Snapshot{
+		return stack.Snapshot{
 			Active: true,
-			Mode:   stackhelper.ModeMultiSelect,
-			Items: []stackhelper.Entry{
+			Mode:   stack.ModeMultiSelect,
+			Items: []stack.Entry{
 				{HistoryID: "h1", Kind: "text", Title: "alice@example.com"},
 				{HistoryID: "h2", Kind: "link", Title: "https://unic.app"},
 				{HistoryID: "h3", Kind: "text", Title: "third item"},

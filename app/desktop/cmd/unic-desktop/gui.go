@@ -19,11 +19,11 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/notifications"
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
-	"github.com/uniclipboard/unic/app/desktop/internal/notifications"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -231,9 +231,8 @@ func runGUI(settings *config.Manager) error {
 			g.win.Focus()
 		}
 	})
-	guiNotifier := notifications.New(notifications.Options{})
 	mygo.App.OnNotificationClick(func(id string) {
-		route := guiNotifier.ResolveRoute(id)
+		route := notifications.FallbackRoute(id)
 		if route != "" {
 			session.navigate(route)
 		}

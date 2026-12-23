@@ -11,13 +11,13 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanelreport"
-	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
@@ -235,26 +235,26 @@ func runPanel(settings *config.Manager) error {
 			go func(selected []string) {
 				callCtx, callCancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer callCancel()
-				mode := stackhelper.ModeMultiSelect
+				mode := stack.ModeMultiSelect
 				if len(selected) == 0 {
-					mode = stackhelper.ModeEmptyCollect
+					mode = stack.ModeEmptyCollect
 				}
-				_ = desktopprocess.Call(callCtx, dir, desktopprocess.Helper, "stack-start", stackhelper.StartRequest{
+				_ = desktopprocess.Call(callCtx, dir, desktopprocess.Helper, "stack-start", stack.StartRequest{
 					Mode:       mode,
 					HistoryIDs: selected,
 				}, nil)
 			}(slices.Clone(ids))
 		})
-		p.panel.SetSendQueuedCallback(func(notice cuehelper.SendNotice) {
-			go func(n cuehelper.SendNotice) {
+		p.panel.SetSendQueuedCallback(func(notice cuemodel.SendNotice) {
+			go func(n cuemodel.SendNotice) {
 				callCtx, callCancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer callCancel()
 				err := desktopprocess.Call(callCtx, dir, desktopprocess.Helper, "send-cue", n, nil)
 				if !errors.Is(err, desktopprocess.ErrUnavailable) || !settings.Current().Desktop.Cue.EnabledOrDefault() {
 					return
 				}
-				var visible cuehelper.Visibility
-				cueErr := desktopprocess.Call(callCtx, dir, desktopprocess.Cue, "refresh", cuehelper.Visibility{Send: &n}, &visible)
+				var visible cuemodel.Visibility
+				cueErr := desktopprocess.Call(callCtx, dir, desktopprocess.Cue, "refresh", cuemodel.Visibility{Send: &n}, &visible)
 				if errors.Is(cueErr, desktopprocess.ErrUnavailable) {
 					_, _ = desktopprocess.LaunchEnv(callCtx, dir, socket, desktopprocess.Cue, []string{
 						"UNIC_CUE_SEND_OP=" + n.OperationID,

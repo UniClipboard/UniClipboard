@@ -15,8 +15,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
-	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackui"
 )
 
@@ -163,14 +163,14 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 func checkFloatingHints(t *testing.T, dir string) {
 	p := newFixtureQuick(t, "dark", "history")
 	target := p.live.system
-	snap := stackhelper.Snapshot{Active: true, Mode: stackhelper.ModeEmptyCollect, Capacity: 50, ShortcutsActive: true}
-	w, h := stackui.WindowSize(stackui.DisplayCursorStack, snap)
+	snap := stack.Snapshot{Active: true, Mode: stack.ModeEmptyCollect, Capacity: 50, ShortcutsActive: true}
+	w, h := stackui.WindowSize(stack.DisplayCursorStack, snap)
 	for _, lang := range []string{"en", "zh-CN", "de", "ru", "pt-BR", "ja"} {
 		p.live.d.live.config.Current().Config.Desktop.Language = lang
 		options := ui.TesterOptions{Dark: true}
 		panel := ui.NewTesterWith(p.panel, 380, 366, options)
 		stack := ui.NewTesterWith(func() {
-			stackui.Render(stackui.DisplayCursorStack, snap, stackui.CatFrame{Mood: stackui.CatIdle, TailUp: true}, lang, stackui.Callbacks{})
+			stackui.Render(stack.DisplayCursorStack, snap, stackui.CatFrame{Mood: stackui.CatIdle, TailUp: true}, lang, stackui.Callbacks{})
 		}, float32(w), float32(h), options)
 		for name, tt := range map[string]*ui.Tester{"panel": panel, "stack": stack} {
 			tt.SetScale(2)

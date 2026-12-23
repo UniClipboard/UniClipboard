@@ -18,9 +18,9 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -152,8 +152,8 @@ func TestQuickPanelSendToTargetsLiveUpdatesAndLocales(t *testing.T) {
 	for _, choice := range []string{"所有设备", "工作电脑", "Linux 工作站", "我的手机", "updated"} {
 		t.Run(choice, func(t *testing.T) {
 			p := newFixtureQuick(t, "dark", "history")
-			var notices []cuehelper.SendNotice
-			p.onSendQueued = func(n cuehelper.SendNotice) { notices = append(notices, n) }
+			var notices []cuemodel.SendNotice
+			p.onSendQueued = func(n cuemodel.SendNotice) { notices = append(notices, n) }
 			tt := ui.NewTesterWith(p.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: true})
 			t.Cleanup(tt.Close)
 			tt.Frame()

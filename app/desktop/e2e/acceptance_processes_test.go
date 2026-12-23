@@ -15,9 +15,12 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/update"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
@@ -353,6 +356,13 @@ func scenarioDesktopProcesses(t *testing.T) {
 	if service(home).ID != external.ID {
 		t.Fatal("normal background tray replaced independently running unicd")
 	}
+	for _, action := range []desktopmodel.UpdateAction{desktopmodel.UpdateLater, desktopmodel.UpdateRestart} {
+		verifyUpdateConfirmation(t, cFor(home), action)
+	}
+	if service(home).ID != external.ID || waitRole(home, "helper").PID != tray.PID {
+		t.Fatal("the simulated update retired a live role")
+	}
+	checks = append(checks, "update preferences persisted through unicd, deferral cancelled the simulated installer and repeated confirmation allowed one relaunch")
 	var status map[string]any
 	must(t, command(home, "helper", "status", &status))
 	for round := 0; round < 3; round++ {
@@ -712,6 +722,84 @@ func scenarioDesktopProcesses(t *testing.T) {
 	receipt["setup_migration"] = "NOT_RUN in this process scenario; separate canonical first-install-setup and native setup cases"
 	receipt["shortcut_permission_failure"] = "NOT_RUN in this process scenario; requires explicit fixture/native failure injection"
 	receipt["service_restart"] = "PASS: real owned unicd crash and replacement"
+}
+
+// Drive a real update session and daemon on the owner thread. The archive
+// and relaunch callbacks stop at the native boundary. No update is fetched.
+func verifyUpdateConfirmation(t *testing.T, client *api.Client, action desktopmodel.UpdateAction) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	before, err := client.DesktopUpdateStatus(ctx)
+	must(t, err)
+	events := make(chan func())
+	var state desktopmodel.UpdateState
+	var installed atomic.Int32
+	var quit, relaunched int
+	session := update.New(ctx, client, update.Host{
+		Dispatch: func(apply func()) {
+			done := make(chan struct{})
+			select {
+			case events <- func() { defer close(done); apply() }:
+				<-done
+			case <-ctx.Done():
+			}
+		},
+		Check: func(_ context.Context, _ bool, confirm func(context.Context) error) (*update.Candidate, error) {
+			return &update.Candidate{Version: "2.0.0", Install: func(ctx context.Context) error {
+				if err := confirm(ctx); err != nil {
+					return err
+				}
+				installed.Add(1)
+				return nil
+			}}, nil
+		},
+		Show:       func(desktopmodel.UpdateState, bool) {},
+		Publish:    func(next desktopmodel.UpdateState) { state = next },
+		Quit:       func() { quit++ },
+		Relaunch:   func() { relaunched++ },
+		LogFailure: func() { t.Error("update preference write failed") },
+	})
+	defer func() { cancel(); session.Close() }()
+	step := func(want desktopmodel.UpdateStage) {
+		t.Helper()
+		select {
+		case apply := <-events:
+			apply()
+		case <-ctx.Done():
+			t.Fatalf("timeout waiting for update stage %d", want)
+		}
+		if state.Stage != want {
+			t.Fatalf("update stage %d, want %d", state.Stage, want)
+		}
+	}
+	session.Check(true)
+	step(desktopmodel.UpdateAvailable)
+	session.Handle(desktopmodel.UpdateToggleAutomaticDownloads)
+	step(desktopmodel.UpdateAvailable)
+	saved, err := client.DesktopUpdateStatus(ctx)
+	must(t, err)
+	if saved.AutoDownloadUpdate == before.AutoDownloadUpdate || state.AutomaticDownloads != saved.AutoDownloadUpdate {
+		t.Fatal("download preference did not reach the service and the displayed offer")
+	}
+	session.Handle(desktopmodel.UpdateDownload)
+	step(desktopmodel.UpdateReady)
+	if installed.Load() != 0 || relaunched != 0 || quit != 0 {
+		t.Fatal("update advanced before confirmation")
+	}
+	session.Handle(action)
+	if action == desktopmodel.UpdateLater {
+		step(desktopmodel.UpdateReady)
+		if installed.Load() != 0 || relaunched != 0 || quit != 1 {
+			t.Fatal("deferral did not release the worker without installation")
+		}
+		return
+	}
+	session.Handle(desktopmodel.UpdateRestart)
+	step(desktopmodel.UpdateInstalling)
+	if installed.Load() != 1 || relaunched != 1 || quit != 0 {
+		t.Fatal("repeated confirmation did not yield exactly one simulated install and relaunch")
+	}
 }
 
 type startupEvent struct {

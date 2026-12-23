@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	shortcutpolicy "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/shortcuts"
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
@@ -33,10 +34,11 @@ func (r *trayRuntime) bindShortcuts(nativePlatform quickpanel.Platform, portalAv
 		r.cue.SetGlobalShortcutsDisabled(true)
 		r.stack.SetRegistrar(disabledShortcutRegistrar{})
 	}
-	shortcuts := globalShortcuts{
-		ctx:                ctx,
-		portal:             portal,
-		preferredLanguages: mygo.App.PreferredLanguages,
+	shortcuts := globalShortcuts{ctx: ctx}
+	shortcuts.policy = shortcutpolicy.Session{
+		Portal:             portal,
+		PreferredLanguages: mygo.App.PreferredLanguages,
+		Register:           shortcuts.register,
 	}
 	shortcutHandlers := map[string]func(){
 		desktopkeys.TogglePanel: func() { host.NativeAsync(r.togglePanel) },
@@ -74,7 +76,7 @@ func (r *trayRuntime) bindShortcuts(nativePlatform quickpanel.Platform, portalAv
 		if shortcuts.stopOpening != nil {
 			shortcuts.stopOpening()
 		}
-		_ = shortcuts.apply(config.Desktop{}, true, nil)
+		_ = shortcuts.policy.Apply(config.Desktop{}, true, nil)
 	}
 }
 
@@ -100,29 +102,29 @@ func (r *trayRuntime) refreshShortcuts(shortcuts *globalShortcuts, nativePlatfor
 	}) {
 		message = "无法启用双击修饰键。请检查系统权限或会话类型后重试。"
 	}
-	shortcuts.onBound = nil
+	shortcuts.policy.OnBound = nil
 	if retry {
-		shortcuts.retryUnbound()
+		shortcuts.policy.RetryUnbound()
 	}
-	hadWinV := shortcuts.keys["super+v"] != nil
-	res := shortcuts.apply(desktop, paused, handlers)
+	hadWinV := shortcuts.policy.Registered("super+v")
+	res := shortcuts.policy.Apply(desktop, paused, handlers)
 	if err := shortcuts.watchOpening(&r.openingKeys, retry); err != nil {
 		message = "无法启用快捷面板按键保护。"
 	}
 	if !paused {
 		if err := shortcuts.refreshWinV(hadWinV, retry, runtimeReady); err != nil {
 			message = "无法重新注册 Win+V。请重试。"
-			res.Conflicts = appendWinVConflict(res.Conflicts, desktop)
+			res.Conflicts = shortcuts.policy.WinVConflicts(res.Conflicts)
 		}
 		shortcuts.winVRuntimeReady = shortcuts.winVRuntimeReady || runtimeReady
 		if waylandbinds.IsWaylandSession(runtime.GOOS, wayland, os.Getenv) {
 			syncWaylandBindings(desktop)
 		}
 	}
-	publish := func(result globalShortcutsResult) host.ShortcutStatus {
+	publish := func(result shortcutpolicy.Result) host.ShortcutStatus {
 		state := host.ShortcutStatus{Requested: requested, Effective: result.EffectiveQuickPanel, Error: message, Conflicts: result.Conflicts}
 		if state.Error == "" && len(state.Conflicts) > 0 {
-			if shortcuts.portal {
+			if shortcuts.policy.Portal {
 				state.Error = "部分全局快捷键未获桌面系统绑定。请检查系统快捷键设置。"
 			} else {
 				state.Error = "部分全局快捷键注册冲突。请在快捷键设置中查看并调整。"
@@ -133,18 +135,16 @@ func (r *trayRuntime) refreshShortcuts(shortcuts *globalShortcuts, nativePlatfor
 		r.mu.Unlock()
 		return state
 	}
-	if shortcuts.portal {
-		shortcuts.onBound = func(result globalShortcutsResult) { publish(result) }
+	if shortcuts.policy.Portal {
+		shortcuts.policy.OnBound = func(result shortcutpolicy.Result) { publish(result) }
 	}
 	return publish(res)
 }
 
 func (g *globalShortcuts) watchOpening(keys *quickpanel.OpeningKeys, retry bool) error {
 	var routes []quickpanel.OpeningShortcut
-	for _, b := range g.plan {
-		if b.actionID == desktopkeys.TogglePanelKeepFocus && b.parseErr == nil && !g.failed[b.first] && !g.failed[b.second] {
-			routes = append(routes, quickpanel.OpeningShortcut{First: shortcutkey.Parse(b.first), Second: shortcutkey.Parse(b.second)})
-		}
+	for first, second := range g.policy.OpeningKeys {
+		routes = append(routes, quickpanel.OpeningShortcut{First: shortcutkey.Parse(first), Second: shortcutkey.Parse(second)})
 	}
 	if !retry && slices.Equal(routes, g.openingRoutes) {
 		return nil
@@ -186,7 +186,7 @@ func (g *globalShortcuts) listenForModifier(platform quickpanel.Platform, modifi
 }
 
 func (g *globalShortcuts) refreshWinV(hadWinV, retry, runtimeReady bool) error {
-	if runtime.GOOS != "windows" || !hadWinV || g.keys["super+v"] == nil || (!retry && (!runtimeReady || g.winVRuntimeReady)) {
+	if runtime.GOOS != "windows" || !hadWinV || !g.policy.Registered("super+v") || (!retry && (!runtimeReady || g.winVRuntimeReady)) {
 		return nil
 	}
 	phase := "win_v_refresh_startup"

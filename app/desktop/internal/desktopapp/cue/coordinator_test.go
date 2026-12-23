@@ -1,12 +1,14 @@
-package cuehelper
+package cue
 
 import (
 	"testing"
 	"time"
+
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
 )
 
 func TestCoordinatorSuppressionMultiReason(t *testing.T) {
-	c := New("", "", nil, nil)
+	c := New(Options{RunOnMain: func(func()) {}})
 	c.mu.Lock()
 	c.desired = binding{
 		cueID:   "cue-1",
@@ -48,7 +50,7 @@ func TestCoordinatorSuppressionMultiReason(t *testing.T) {
 }
 
 func TestCoordinatorGlobalShortcutsDisabled(t *testing.T) {
-	c := New("", "", nil, nil)
+	c := New(Options{RunOnMain: func(func()) {}})
 	c.mu.Lock()
 	c.desired = binding{
 		cueID:   "cue-1",
@@ -69,7 +71,7 @@ func TestCoordinatorGlobalShortcutsDisabled(t *testing.T) {
 }
 
 func TestCoordinatorPendingSendPreservedAcrossQuickPanelSuppression(t *testing.T) {
-	c := New("", "", nil, nil)
+	c := New(Options{RunOnMain: func(func()) {}})
 	c.SetSuppressed("quick_panel", true)
 
 	// Drain wake from SetSuppressed.
@@ -78,7 +80,7 @@ func TestCoordinatorPendingSendPreservedAcrossQuickPanelSuppression(t *testing.T
 	default:
 	}
 
-	c.NotifySend(SendNotice{
+	c.NotifySend(model.SendNotice{
 		OperationID: "op-qp-1",
 		RequestID:   "req-qp-1",
 		TargetName:  "工作电脑",

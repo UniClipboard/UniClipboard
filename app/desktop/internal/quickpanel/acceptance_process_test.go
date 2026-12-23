@@ -286,6 +286,26 @@ func scenarioQuickPanelProcess(t *testing.T) {
 		if e != nil || got.Hash() != snapshot.Hash() || !controller.Sent {
 			t.Fatalf("%s restore mismatch: %s", key, controller.Message)
 		}
+		if key == "file" {
+			before := native.pastes
+			replaced := false
+			native.onActivate = func() {
+				if err := fileBoard.Write(rich); err != nil {
+					t.Fatal(err)
+				}
+				replaced = true
+			}
+			open()
+			if err := controller.Start(item, false, true, false); err != nil {
+				t.Fatal(err)
+			}
+			wait("replacement after file restore", func() bool { return !controller.Busy })
+			native.onActivate = nil
+			if !replaced || controller.Sent || native.pastes != before || controller.Message == "" {
+				t.Fatal("a file replacement during activation must fail without paste")
+			}
+			checks = append(checks, "replacing a restored file during activation blocks paste")
+		}
 	}
 	checks = append(checks, "image and file history restore through the same real IPC adapter before paste")
 
@@ -791,6 +811,17 @@ func (b *fixtureBoard) Read() (clip.Snapshot, error) {
 	b.baseline.Do(func() { time.Sleep(200 * time.Millisecond) })
 	return b.base.Read()
 }
+
+// The directory board assigns a copy ID when it writes the file list.
+// Expose that generation to TrackedBoard just as the native adapter does.
+func (b *fixtureBoard) ClipboardGeneration() string {
+	s, err := b.base.Read()
+	if err != nil {
+		return ""
+	}
+	return s.CopyID
+}
+
 func (b *fixtureBoard) Write(s clip.Snapshot) error {
 	b.mu.Lock()
 	block := b.next

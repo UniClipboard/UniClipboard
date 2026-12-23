@@ -1,93 +1,23 @@
-// Package stackhelper coordinates the Floating Stack collection and sequential
+// Package stack coordinates the Floating Stack collection and sequential
 // paste session inside the resident Desktop Helper process.
-package stackhelper
+package stack
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/egoist/mygo"
-
-	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
-// DefaultCapacity is the maximum number of queued history references held in a
-// Floating Stack session before auto-enqueue pauses.
-const DefaultCapacity = 50
-
-// Mode identifies how a Floating Stack session was entered and what happens
-// after pasting the final card.
-type Mode string
-
-const (
-	// ModeEmptyCollect enters with 0 items (or empty multi-select) and returns
-	// to empty listening after pasting the final card until explicitly exited.
-	ModeEmptyCollect Mode = "empty_collect"
-	// ModeMultiSelect enters with pre-selected items from Quick Panel and
-	// exits automatically after pasting the final card.
-	ModeMultiSelect Mode = "multi_select"
-)
-
-// EventKind describes the most recent state transition for UI micro-interactions.
-type EventKind string
-
-const (
-	EventNone             EventKind = ""
-	EventStarted          EventKind = "started"
-	EventEnqueued         EventKind = "enqueued"
-	EventDuplicateIgnored EventKind = "duplicate_ignored"
-	EventFull             EventKind = "full"
-	EventNavigated        EventKind = "navigated"
-	EventPasted           EventKind = "pasted"
-	EventSkipped          EventKind = "skipped"
-	EventCompleted        EventKind = "completed"
-	EventExited           EventKind = "exited"
-	EventPasteFailed      EventKind = "paste_failed"
-)
-
-// Entry is a lightweight history reference in the Floating Stack queue.
-type Entry struct {
-	HistoryID   string `json:"history_id"`
-	Kind        string `json:"kind"`
-	Title       string `json:"title"`
-	TotalBytes  int64  `json:"total_bytes,omitempty"`
-	Fingerprint string `json:"-"`
-}
-
-// StartRequest starts a Floating Stack session via Helper IPC or local call.
-type StartRequest struct {
-	Mode       Mode     `json:"mode,omitempty"`
-	HistoryIDs []string `json:"history_ids,omitempty"`
-}
-
-// Snapshot is the immutable projection of the current Floating Stack session.
-type Snapshot struct {
-	Active               bool      `json:"active"`
-	Mode                 Mode      `json:"mode,omitempty"`
-	DisplayModePref      string    `json:"display_mode_pref,omitempty"`
-	Items                []Entry   `json:"items,omitempty"`
-	Index                int       `json:"index"`
-	Capacity             int       `json:"capacity"`
-	Full                 bool      `json:"full"`
-	ShortcutsActive      bool      `json:"shortcuts_active"`
-	ShortcutsPending     bool      `json:"-"`
-	PasteInterceptActive bool      `json:"paste_intercept_active"`
-	LastEvent            EventKind `json:"last_event,omitempty"`
-	Error                string    `json:"error,omitempty"`
-}
-
-// SessionShortcuts holds the normalized accelerator strings for an active session.
 // SessionShortcuts defines the temporary global shortcuts registered only while
 // a Floating Stack session is active. Each action may bind multiple chords.
 type SessionShortcuts struct {
@@ -97,17 +27,10 @@ type SessionShortcuts struct {
 	Exit  []string
 }
 
-// DefaultSessionShortcuts returns the platform default session shortcuts.
-// Wayland returns empty bindings so the first version uses the clickable bottom
-// control bar fallback without repeated portal prompts.
-func DefaultSessionShortcuts() SessionShortcuts {
-	return defaultSessionShortcutsFor(runtime.GOOS, isWaylandSession())
-}
-
 // SessionShortcutsFromOverrides resolves the user's configured Floating Stack
 // shortcuts from Desktop.Shortcuts into platform accelerators.
-func SessionShortcutsFromOverrides(overrides map[string][]string) SessionShortcuts {
-	if runtime.GOOS == "linux" && isWaylandSession() {
+func SessionShortcutsFromOverrides(overrides map[string][]string, wayland bool) SessionShortcuts {
+	if wayland {
 		return SessionShortcuts{}
 	}
 	resolve := func(actionID string) []string {
@@ -139,40 +62,10 @@ func SessionShortcutsFromOverrides(overrides map[string][]string) SessionShortcu
 	}
 }
 
-func defaultSessionShortcutsFor(goos string, wayland bool) SessionShortcuts {
-	if goos == "linux" && wayland {
-		return SessionShortcuts{}
-	}
-	paste := desktopkeys.Accelerator("ctrl+alt+shift+v")
-	if goos == "darwin" {
-		paste = desktopkeys.Accelerator("super+ctrl+shift+v")
-	}
-	return SessionShortcuts{
-		Prev:  []string{desktopkeys.Accelerator("shift+arrowleft"), desktopkeys.Accelerator("shift+arrowup")},
-		Next:  []string{desktopkeys.Accelerator("shift+arrowright"), desktopkeys.Accelerator("shift+arrowdown")},
-		Paste: []string{paste},
-		Exit:  []string{desktopkeys.Accelerator("escape")},
-	}
-}
-
-func isWaylandSession() bool {
-	if runtime.GOOS != "linux" {
-		return false
-	}
-	return strings.EqualFold(os.Getenv("XDG_SESSION_TYPE"), "wayland") || os.Getenv("WAYLAND_DISPLAY") != ""
-}
-
 // HistoryReader fetches persisted history metadata and previews from unicd.
 type HistoryReader interface {
 	GetHistory(ctx context.Context, id string) (api.HistoryItem, error)
 	HistoryPreview(ctx context.Context, item api.HistoryItem) (string, error)
-}
-
-// ClipboardApplier writes one history entry to the local system clipboard
-// without triggering cross-device sync.
-type ClipboardApplier interface {
-	Apply(ctx context.Context, client *api.Client, historyID string, plain bool) (string, error)
-	Matches(marker string) bool
 }
 
 // ShortcutRegistrar manages OS global shortcut registration on the UI main thread.
@@ -181,41 +74,26 @@ type ShortcutRegistrar interface {
 	Unregister(accelerator string)
 }
 
-type mygoShortcutRegistrar struct{}
-
-func (mygoShortcutRegistrar) Register(accelerator string, fn func()) error {
-	return mygo.GlobalShortcut.Register(accelerator, fn)
-}
-
-func (mygoShortcutRegistrar) Unregister(accelerator string) {
-	mygo.GlobalShortcut.Unregister(accelerator)
-}
-
-// Options configures a Floating Stack Coordinator.
+// Options configures a Floating Stack Coordinator. The host supplies its
+// main-thread dispatcher, shortcut registrar and platform bindings.
 type Options struct {
-	Client           *api.Client
 	History          HistoryReader
-	Clipboard        ClipboardApplier
-	Platform         quickpanel.Platform
 	Registrar        ShortcutRegistrar
 	PasteInterceptor func(onPaste func()) (func(), error)
 	Config           func() config.DesktopStack
 	ShortcutsFn      func() SessionShortcuts
 	RunOnMain        func(func())
-	Shortcuts        *SessionShortcuts
 	Capacity         int
 	SelfWriteTTL     time.Duration
 	PasteThrottle    time.Duration
-	OnStateChange    func(Snapshot)
+	OnStateChange    func(model.Snapshot)
 }
 
 // Coordinator owns the Floating Stack session state, FIFO event ingestion,
 // local sequential paste dispatch, and dynamic session shortcut lifecycle.
 type Coordinator struct {
-	client           *api.Client
 	history          HistoryReader
-	clipboard        ClipboardApplier
-	platform         quickpanel.Platform
+	paste            func(ctx context.Context, historyID string, direct bool) error
 	registrar        ShortcutRegistrar
 	pasteInterceptor func(onPaste func()) (func(), error)
 	configFn         func() config.DesktopStack
@@ -224,16 +102,16 @@ type Coordinator struct {
 	capacity         int
 	selfWriteTTL     time.Duration
 	pasteThrottle    time.Duration
-	onStateChange    func(Snapshot)
+	onStateChange    func(model.Snapshot)
 
 	enqueueCh chan string
 
 	mu                      sync.Mutex
 	active                  bool
-	mode                    Mode
-	items                   []Entry
+	mode                    model.Mode
+	items                   []model.Entry
 	index                   int
-	lastEvent               EventKind
+	lastEvent               model.EventKind
 	lastError               string
 	pasting                 bool
 	lastPasteAt             time.Time
@@ -253,37 +131,13 @@ type Coordinator struct {
 
 // New constructs a Floating Stack Coordinator.
 func New(opts Options) *Coordinator {
-	history := opts.History
-	if history == nil && opts.Client != nil {
-		history = opts.Client
-	}
-	registrar := opts.Registrar
-	if registrar == nil {
-		registrar = mygoShortcutRegistrar{}
-	}
-	pasteInterceptor := opts.PasteInterceptor
-	if pasteInterceptor == nil {
-		pasteInterceptor = quickpanel.RegisterPasteIntercept
-	}
 	configFn := opts.Config
 	if configFn == nil {
 		configFn = func() config.DesktopStack { return config.DesktopStack{} }
 	}
-	runOnMain := opts.RunOnMain
-	if runOnMain == nil {
-		runOnMain = func(fn func()) { go mygo.RunOnMain(fn) }
-	}
-	shortcutsFn := opts.ShortcutsFn
-	if shortcutsFn == nil {
-		shortcuts := DefaultSessionShortcuts()
-		if opts.Shortcuts != nil {
-			shortcuts = *opts.Shortcuts
-		}
-		shortcutsFn = func() SessionShortcuts { return shortcuts }
-	}
 	capacity := opts.Capacity
 	if capacity <= 0 {
-		capacity = DefaultCapacity
+		capacity = model.DefaultCapacity
 	}
 	ttl := opts.SelfWriteTTL
 	if ttl <= 0 {
@@ -294,15 +148,12 @@ func New(opts Options) *Coordinator {
 		throttle = 150 * time.Millisecond
 	}
 	return &Coordinator{
-		client:                  opts.Client,
-		history:                 history,
-		clipboard:               opts.Clipboard,
-		platform:                opts.Platform,
-		registrar:               registrar,
-		pasteInterceptor:        pasteInterceptor,
+		history:                 opts.History,
+		registrar:               opts.Registrar,
+		pasteInterceptor:        opts.PasteInterceptor,
 		configFn:                configFn,
-		shortcutsFn:             shortcutsFn,
-		runOnMain:               runOnMain,
+		shortcutsFn:             opts.ShortcutsFn,
+		runOnMain:               opts.RunOnMain,
 		capacity:                capacity,
 		selfWriteTTL:            ttl,
 		pasteThrottle:           throttle,
@@ -317,9 +168,6 @@ func New(opts Options) *Coordinator {
 // bindings (for example to disable portal shortcut churn on Wayland so
 // Floating Stack falls back to its clickable control bar).
 func (c *Coordinator) SetRegistrar(registrar ShortcutRegistrar) {
-	if registrar == nil {
-		registrar = mygoShortcutRegistrar{}
-	}
 	c.mu.Lock()
 	c.registrar = registrar
 	c.mu.Unlock()
@@ -331,12 +179,10 @@ func (c *Coordinator) currentRegistrar() ShortcutRegistrar {
 	return c.registrar
 }
 
-// SetRuntime attaches the native platform and clipboard applier once the
-// Helper UI runtime is ready.
-func (c *Coordinator) SetRuntime(platform quickpanel.Platform, clipboard ClipboardApplier) {
+// SetPaste attaches the local-only host action once the native session is ready.
+func (c *Coordinator) SetPaste(paste func(context.Context, string, bool) error) {
 	c.mu.Lock()
-	c.platform = platform
-	c.clipboard = clipboard
+	c.paste = paste
 	c.mu.Unlock()
 }
 
@@ -370,7 +216,7 @@ func (c *Coordinator) Observe(ev api.Event) {
 }
 
 // Status returns a snapshot of the current Floating Stack session.
-func (c *Coordinator) Status() Snapshot {
+func (c *Coordinator) Status() model.Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.snapshotLocked()
@@ -385,23 +231,23 @@ func (c *Coordinator) Active() bool {
 
 // ToggleEmpty starts an empty-stack collection session if inactive, or exits
 // the current Floating Stack session if already active.
-func (c *Coordinator) ToggleEmpty(ctx context.Context) Snapshot {
+func (c *Coordinator) ToggleEmpty(ctx context.Context) model.Snapshot {
 	if c.Active() {
 		return c.Exit()
 	}
-	return c.Start(ctx, StartRequest{Mode: ModeEmptyCollect})
+	return c.Start(ctx, model.StartRequest{Mode: model.ModeEmptyCollect})
 }
 
 // Start activates a Floating Stack session in empty-collect or multi-select mode.
-func (c *Coordinator) Start(ctx context.Context, req StartRequest) Snapshot {
+func (c *Coordinator) Start(ctx context.Context, req model.StartRequest) model.Snapshot {
 	mode := req.Mode
 	if len(req.HistoryIDs) == 0 {
-		mode = ModeEmptyCollect
+		mode = model.ModeEmptyCollect
 	} else if mode == "" {
-		mode = ModeMultiSelect
+		mode = model.ModeMultiSelect
 	}
 
-	entries := make([]Entry, 0, min(len(req.HistoryIDs), c.capacity))
+	entries := make([]model.Entry, 0, min(len(req.HistoryIDs), c.capacity))
 	for _, id := range req.HistoryIDs {
 		if len(entries) >= c.capacity {
 			break
@@ -431,7 +277,7 @@ func (c *Coordinator) Start(ctx context.Context, req StartRequest) Snapshot {
 	}
 	c.index = 0
 	c.lastError = ""
-	c.lastEvent = EventStarted
+	c.lastEvent = model.EventStarted
 	c.mu.Unlock()
 
 	c.queueShortcuts()
@@ -441,7 +287,7 @@ func (c *Coordinator) Start(ctx context.Context, req StartRequest) Snapshot {
 }
 
 // Exit terminates the active Floating Stack session and releases temporary shortcuts.
-func (c *Coordinator) Exit() Snapshot {
+func (c *Coordinator) Exit() model.Snapshot {
 	c.mu.Lock()
 	wasActive := c.active
 	c.active = false
@@ -451,7 +297,7 @@ func (c *Coordinator) Exit() Snapshot {
 	c.index = 0
 	c.lastError = ""
 	if wasActive {
-		c.lastEvent = EventExited
+		c.lastEvent = model.EventExited
 	}
 	snap := c.snapshotLocked()
 	c.mu.Unlock()
@@ -465,17 +311,17 @@ func (c *Coordinator) Exit() Snapshot {
 
 // Prev cycles the top card pointer to the previous item without changing focus
 // or modifying the system clipboard.
-func (c *Coordinator) Prev() Snapshot {
+func (c *Coordinator) Prev() model.Snapshot {
 	return c.step(-1)
 }
 
 // Next cycles the top card pointer to the next item without changing focus or
 // modifying the system clipboard.
-func (c *Coordinator) Next() Snapshot {
+func (c *Coordinator) Next() model.Snapshot {
 	return c.step(1)
 }
 
-func (c *Coordinator) step(delta int) Snapshot {
+func (c *Coordinator) step(delta int) model.Snapshot {
 	c.mu.Lock()
 	if !c.active || len(c.items) == 0 {
 		snap := c.snapshotLocked()
@@ -485,7 +331,7 @@ func (c *Coordinator) step(delta int) Snapshot {
 	n := len(c.items)
 	c.index = (c.index + delta%n + n) % n
 	c.lastError = ""
-	c.lastEvent = EventNavigated
+	c.lastEvent = model.EventNavigated
 	snap := c.snapshotLocked()
 	c.mu.Unlock()
 
@@ -494,14 +340,14 @@ func (c *Coordinator) step(delta int) Snapshot {
 }
 
 // Skip removes the current top card without writing to the clipboard or pasting.
-func (c *Coordinator) Skip() Snapshot {
+func (c *Coordinator) Skip() model.Snapshot {
 	c.mu.Lock()
 	if !c.active || len(c.items) == 0 {
 		snap := c.snapshotLocked()
 		c.mu.Unlock()
 		return snap
 	}
-	exited := c.removeIndexLocked(c.index, EventSkipped)
+	exited := c.removeIndexLocked(c.index, model.EventSkipped)
 	remaining := len(c.items)
 	snap := c.snapshotLocked()
 	c.mu.Unlock()
@@ -539,9 +385,15 @@ func (c *Coordinator) pasteCurrent(ctx context.Context, direct bool) error {
 	c.pasting = true
 	c.lastError = ""
 	c.markSelfAppliedLocked(entry)
+	paste := c.paste
 	c.mu.Unlock()
 
-	err := c.dispatchPaste(ctx, entry, direct)
+	var err error
+	if paste == nil {
+		err = errors.New("floating stack: clipboard unavailable")
+	} else {
+		err = paste(ctx, entry.HistoryID, direct)
+	}
 
 	c.mu.Lock()
 	c.pasting = false
@@ -549,15 +401,15 @@ func (c *Coordinator) pasteCurrent(ctx context.Context, direct bool) error {
 	var remaining int
 	if err != nil {
 		c.lastError = err.Error()
-		c.lastEvent = EventPasteFailed
+		c.lastEvent = model.EventPasteFailed
 	} else if c.active {
 		c.lastPasteAt = time.Now()
 		idx := c.index
 		if idx < 0 || idx >= len(c.items) || c.items[idx].HistoryID != entry.HistoryID {
-			idx = slices.IndexFunc(c.items, func(e Entry) bool { return e.HistoryID == entry.HistoryID })
+			idx = slices.IndexFunc(c.items, func(e model.Entry) bool { return e.HistoryID == entry.HistoryID })
 		}
 		if idx >= 0 {
-			exited = c.removeIndexLocked(idx, EventPasted)
+			exited = c.removeIndexLocked(idx, model.EventPasted)
 		}
 		remaining = len(c.items)
 	}
@@ -590,122 +442,6 @@ func (c *Coordinator) Stop() {
 	c.index = 0
 	c.mu.Unlock()
 	c.applyShortcuts()
-}
-
-func (c *Coordinator) dispatchPaste(ctx context.Context, entry Entry, direct bool) error {
-	c.mu.Lock()
-	clipboard := c.clipboard
-	platform := c.platform
-	c.mu.Unlock()
-	if clipboard == nil {
-		return errors.New("floating stack: clipboard unavailable")
-	}
-	if platform == nil {
-		return errors.New("floating stack: platform unavailable")
-	}
-
-	target, err := c.captureTarget(ctx, platform)
-	if err != nil {
-		return err
-	}
-	if err := platform.Check(target); err != nil {
-		return err
-	}
-	if preparer, ok := platform.(quickpanel.PastePreparer); ok {
-		if err := preparer.PreparePaste(ctx); err != nil {
-			return err
-		}
-	}
-
-	applyCtx, cancelApply := context.WithTimeout(ctx, 5*time.Second)
-	marker, err := clipboard.Apply(applyCtx, c.client, entry.HistoryID, false)
-	cancelApply()
-	if err != nil {
-		return err
-	}
-
-	if direct {
-		if dp, ok := platform.(quickpanel.DirectPaster); ok {
-			if !clipboard.Matches(marker) {
-				return quickpanel.ErrClipboard
-			}
-			return c.pasteDirectToTarget(ctx, dp, target)
-		}
-	}
-	if err := c.waitReady(ctx, platform, target); err != nil {
-		return err
-	}
-	if !clipboard.Matches(marker) {
-		return quickpanel.ErrClipboard
-	}
-	return c.pasteToTarget(ctx, platform, target)
-}
-
-func (c *Coordinator) pasteDirectToTarget(ctx context.Context, dp quickpanel.DirectPaster, target quickpanel.Target) error {
-	ch := make(chan error, 1)
-	c.runOnMain(func() {
-		ch <- dp.PasteDirect(target)
-	})
-	select {
-	case err := <-ch:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-func (c *Coordinator) captureTarget(ctx context.Context, platform quickpanel.Platform) (quickpanel.Target, error) {
-	type res struct {
-		target quickpanel.Target
-		err    error
-	}
-	ch := make(chan res, 1)
-	c.runOnMain(func() {
-		t, err := platform.Capture()
-		ch <- res{target: t, err: err}
-	})
-	select {
-	case r := <-ch:
-		return r.target, r.err
-	case <-ctx.Done():
-		return quickpanel.Target{}, ctx.Err()
-	}
-}
-
-func (c *Coordinator) pasteToTarget(ctx context.Context, platform quickpanel.Platform, target quickpanel.Target) error {
-	ch := make(chan error, 1)
-	c.runOnMain(func() {
-		ch <- platform.Paste(target)
-	})
-	select {
-	case err := <-ch:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-func (c *Coordinator) waitReady(ctx context.Context, platform quickpanel.Platform, target quickpanel.Target) error {
-	deadline := time.NewTimer(time.Second)
-	defer deadline.Stop()
-	ticker := time.NewTicker(15 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		ready, err := platform.Ready(target)
-		if err != nil {
-			return err
-		}
-		if ready {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-deadline.C:
-			return quickpanel.ErrFocus
-		case <-ticker.C:
-		}
-	}
 }
 
 func (c *Coordinator) handleHistoryEvent(ctx context.Context, historyID string) {
@@ -755,7 +491,7 @@ func (c *Coordinator) handleHistoryEvent(ctx context.Context, historyID string) 
 	if len(c.items) > 0 {
 		tail := c.items[len(c.items)-1]
 		if tail.HistoryID == entry.HistoryID || (entry.Fingerprint != "" && tail.Fingerprint == entry.Fingerprint) {
-			c.lastEvent = EventDuplicateIgnored
+			c.lastEvent = model.EventDuplicateIgnored
 			snap := c.snapshotLocked()
 			c.mu.Unlock()
 			c.notify(snap)
@@ -763,7 +499,7 @@ func (c *Coordinator) handleHistoryEvent(ctx context.Context, historyID string) 
 		}
 	}
 	if len(c.items) >= c.capacity {
-		c.lastEvent = EventFull
+		c.lastEvent = model.EventFull
 		snap := c.snapshotLocked()
 		c.mu.Unlock()
 		c.notify(snap)
@@ -777,7 +513,7 @@ func (c *Coordinator) handleHistoryEvent(ctx context.Context, historyID string) 
 		c.index = 0
 	}
 	itemCount := len(c.items)
-	c.lastEvent = EventEnqueued
+	c.lastEvent = model.EventEnqueued
 	snap := c.snapshotLocked()
 	c.mu.Unlock()
 
@@ -787,22 +523,22 @@ func (c *Coordinator) handleHistoryEvent(ctx context.Context, historyID string) 
 	c.notify(snap)
 }
 
-func (c *Coordinator) loadEntry(ctx context.Context, historyID string) (Entry, bool) {
+func (c *Coordinator) loadEntry(ctx context.Context, historyID string) (model.Entry, bool) {
 	if c.history == nil {
-		return Entry{HistoryID: historyID, Title: historyID, Fingerprint: "id:" + historyID}, true
+		return model.Entry{HistoryID: historyID, Title: historyID, Fingerprint: "id:" + historyID}, true
 	}
 	readCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	item, err := c.history.GetHistory(readCtx, historyID)
 	if err != nil {
-		return Entry{}, false
+		return model.Entry{}, false
 	}
 	preview, _ := c.history.HistoryPreview(readCtx, item)
 	title := strings.TrimSpace(preview)
 	if title == "" {
 		title = item.Kind
 	}
-	return Entry{
+	return model.Entry{
 		HistoryID:   item.ID,
 		Kind:        item.Kind,
 		Title:       title,
@@ -818,7 +554,7 @@ func entryFingerprint(item api.HistoryItem, preview string) string {
 	return "id:" + item.ID
 }
 
-func (c *Coordinator) markSelfAppliedLocked(entry Entry) {
+func (c *Coordinator) markSelfAppliedLocked(entry model.Entry) {
 	exp := time.Now().Add(c.selfWriteTTL)
 	c.selfAppliedIDs[entry.HistoryID] = exp
 	if entry.Fingerprint != "" {
@@ -839,14 +575,14 @@ func (c *Coordinator) pruneSelfAppliedLocked(now time.Time) {
 	}
 }
 
-func (c *Coordinator) removeIndexLocked(idx int, normalEvent EventKind) (exited bool) {
+func (c *Coordinator) removeIndexLocked(idx int, normalEvent model.EventKind) (exited bool) {
 	c.items = slices.Delete(c.items, idx, idx+1)
 	if len(c.items) == 0 {
 		c.index = 0
-		if c.mode == ModeMultiSelect {
+		if c.mode == model.ModeMultiSelect {
 			c.active = false
 			c.mode = ""
-			c.lastEvent = EventCompleted
+			c.lastEvent = model.EventCompleted
 			return true
 		}
 		// Empty-collect mode returns to empty listening stack after final paste.
@@ -860,8 +596,8 @@ func (c *Coordinator) removeIndexLocked(idx int, normalEvent EventKind) (exited 
 	return false
 }
 
-func (c *Coordinator) snapshotLocked() Snapshot {
-	return Snapshot{
+func (c *Coordinator) snapshotLocked() model.Snapshot {
+	return model.Snapshot{
 		Active:               c.active,
 		Mode:                 c.mode,
 		DisplayModePref:      c.configFn().DisplayModeOrDefault(),
@@ -877,7 +613,7 @@ func (c *Coordinator) snapshotLocked() Snapshot {
 	}
 }
 
-func (c *Coordinator) notify(snap Snapshot) {
+func (c *Coordinator) notify(snap model.Snapshot) {
 	if c.onStateChange != nil {
 		c.onStateChange(snap)
 	}
@@ -1005,7 +741,7 @@ func (c *Coordinator) setPasteInterceptActive(active bool) {
 	c.mu.Lock()
 	changed := c.pasteInterceptActive != active
 	c.pasteInterceptActive = active
-	var snap Snapshot
+	var snap model.Snapshot
 	if changed {
 		snap = c.snapshotLocked()
 	}
@@ -1036,7 +772,7 @@ func (c *Coordinator) setShortcutsActive(active bool) {
 	changed := c.shortcutsPending || c.shortcutsActive != active
 	c.shortcutsPending = false
 	c.shortcutsActive = active
-	var snap Snapshot
+	var snap model.Snapshot
 	if changed {
 		snap = c.snapshotLocked()
 	}

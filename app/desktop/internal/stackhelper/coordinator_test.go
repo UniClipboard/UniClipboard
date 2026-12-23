@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/stack"
+	stackmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -152,25 +154,24 @@ func TestEmptyCollectFIFOAutoEnqueueDedupCapacityAndLoopBack(t *testing.T) {
 	clip := &fakeClipboard{}
 	plat := &fakePlatform{}
 	reg := newFakeRegistrar()
-	shortcuts := SessionShortcuts{Prev: []string{"p"}, Next: []string{"n"}, Paste: []string{"v"}, Exit: []string{"e"}}
+	shortcuts := stack.SessionShortcuts{Prev: []string{"p"}, Next: []string{"n"}, Paste: []string{"v"}, Exit: []string{"e"}}
 
 	ctx := t.Context()
 
-	coord := New(Options{
+	coord := stack.New(stack.Options{
 		History:          hist,
-		Clipboard:        clip,
-		Platform:         plat,
 		Registrar:        reg,
 		PasteInterceptor: func(func()) (func(), error) { return nil, quickpanel.ErrUnsupported },
 		RunOnMain:        func(fn func()) { fn() },
-		Shortcuts:        &shortcuts,
+		ShortcutsFn:      func() stack.SessionShortcuts { return shortcuts },
 		Capacity:         3,
 	})
+	coord.SetPaste(Paster{Clipboard: clip, Platform: plat, RunOnMain: func(fn func()) { fn() }}.Paste)
 	go coord.Run(ctx)
 
 	// Toggle on empty stack.
 	snap := coord.ToggleEmpty(ctx)
-	if !snap.Active || snap.Mode != ModeEmptyCollect || len(snap.Items) != 0 {
+	if !snap.Active || snap.Mode != stackmodel.ModeEmptyCollect || len(snap.Items) != 0 {
 		t.Fatalf("unexpected empty start snapshot: %+v", snap)
 	}
 	if !snap.ShortcutsActive || reg.count() != 2 {
@@ -186,7 +187,7 @@ func TestEmptyCollectFIFOAutoEnqueueDedupCapacityAndLoopBack(t *testing.T) {
 
 	waitForCondition(t, func() bool {
 		s := coord.Status()
-		return len(s.Items) == 3 && s.LastEvent == EventFull
+		return len(s.Items) == 3 && s.LastEvent == stackmodel.EventFull
 	})
 
 	snap = coord.Status()
@@ -212,7 +213,7 @@ func TestEmptyCollectFIFOAutoEnqueueDedupCapacityAndLoopBack(t *testing.T) {
 
 	// Empty-collect mode returns to active empty listening after pasting final card.
 	snap = coord.Status()
-	if !snap.Active || len(snap.Items) != 0 || snap.Mode != ModeEmptyCollect {
+	if !snap.Active || len(snap.Items) != 0 || snap.Mode != stackmodel.ModeEmptyCollect {
 		t.Fatalf("expected empty-collect to remain active with 0 items, got %+v", snap)
 	}
 	if !slices.Equal(clip.applied, []string{"h1", "h2", "h3"}) {
@@ -238,20 +239,19 @@ func TestMultiSelectNavigatePasteAutoExitAndFailurePreservesCard(t *testing.T) {
 	clip := &fakeClipboard{}
 	plat := &fakePlatform{}
 	reg := newFakeRegistrar()
-	shortcuts := SessionShortcuts{Prev: []string{"p"}, Next: []string{"n"}, Paste: []string{"v"}, Exit: []string{"e"}}
+	shortcuts := stack.SessionShortcuts{Prev: []string{"p"}, Next: []string{"n"}, Paste: []string{"v"}, Exit: []string{"e"}}
 
-	coord := New(Options{
+	coord := stack.New(stack.Options{
 		History:          hist,
-		Clipboard:        clip,
-		Platform:         plat,
 		Registrar:        reg,
 		PasteInterceptor: func(func()) (func(), error) { return nil, quickpanel.ErrUnsupported },
 		RunOnMain:        func(fn func()) { fn() },
-		Shortcuts:        &shortcuts,
+		ShortcutsFn:      func() stack.SessionShortcuts { return shortcuts },
 	})
+	coord.SetPaste(Paster{Clipboard: clip, Platform: plat, RunOnMain: func(fn func()) { fn() }}.Paste)
 
 	ctx := context.Background()
-	snap := coord.Start(ctx, StartRequest{Mode: ModeMultiSelect, HistoryIDs: []string{"a", "b", "c"}})
+	snap := coord.Start(ctx, stackmodel.StartRequest{Mode: stackmodel.ModeMultiSelect, HistoryIDs: []string{"a", "b", "c"}})
 	if !snap.Active || len(snap.Items) != 3 {
 		t.Fatalf("unexpected multi-select start: %+v", snap)
 	}
@@ -268,7 +268,7 @@ func TestMultiSelectNavigatePasteAutoExitAndFailurePreservesCard(t *testing.T) {
 		t.Fatal("expected paste error")
 	}
 	snap = coord.Status()
-	if len(snap.Items) != 3 || snap.LastEvent != EventPasteFailed || snap.Error == "" {
+	if len(snap.Items) != 3 || snap.LastEvent != stackmodel.EventPasteFailed || snap.Error == "" {
 		t.Fatalf("expected card preserved on paste failure, got %+v", snap)
 	}
 
@@ -280,7 +280,7 @@ func TestMultiSelectNavigatePasteAutoExitAndFailurePreservesCard(t *testing.T) {
 		}
 	}
 	snap = coord.Status()
-	if snap.Active || snap.LastEvent != EventCompleted || reg.count() != 0 {
+	if snap.Active || snap.LastEvent != stackmodel.EventCompleted || reg.count() != 0 {
 		t.Fatalf("expected completed auto-exit with 0 shortcuts, snap=%+v reg=%d", snap, reg.count())
 	}
 	if !slices.Equal(clip.applied, []string{"b", "b", "c", "a"}) {
@@ -291,22 +291,22 @@ func TestMultiSelectNavigatePasteAutoExitAndFailurePreservesCard(t *testing.T) {
 func TestShortcutRegistrationRollbackAndWaylandFallback(t *testing.T) {
 	reg := newFakeRegistrar()
 	reg.failKey = "v"
-	shortcuts := SessionShortcuts{Prev: []string{"p"}, Next: []string{"n"}, Paste: []string{"v"}, Exit: []string{"e"}}
+	shortcuts := stack.SessionShortcuts{Prev: []string{"p"}, Next: []string{"n"}, Paste: []string{"v"}, Exit: []string{"e"}}
 
-	coord := New(Options{
+	coord := stack.New(stack.Options{
 		Registrar:        reg,
 		PasteInterceptor: func(func()) (func(), error) { return nil, quickpanel.ErrUnsupported },
 		RunOnMain:        func(fn func()) { fn() },
-		Shortcuts:        &shortcuts,
+		ShortcutsFn:      func() stack.SessionShortcuts { return shortcuts },
 	})
-	snap := coord.Start(context.Background(), StartRequest{Mode: ModeEmptyCollect})
+	snap := coord.Start(context.Background(), stackmodel.StartRequest{Mode: stackmodel.ModeEmptyCollect})
 	if !snap.Active || snap.ShortcutsActive || reg.count() != 0 {
 		t.Fatalf("expected partial registration rolled back, active=%v shortcuts=%v count=%d", snap.Active, snap.ShortcutsActive, reg.count())
 	}
 	coord.Stop()
 
 	// Wayland default shortcuts are empty so first version falls back to control bar.
-	wl := defaultSessionShortcutsFor("linux", true)
+	wl := stack.SessionShortcutsFromOverrides(nil, true)
 	if len(wl.Prev) != 0 || len(wl.Next) != 0 || len(wl.Paste) != 0 || len(wl.Exit) != 0 {
 		t.Fatalf("expected empty session shortcuts on Wayland, got %+v", wl)
 	}
@@ -323,7 +323,7 @@ func TestPasteInterceptLifecycleThrottleAndDirectPaste(t *testing.T) {
 	clip := &fakeClipboard{}
 	plat := &fakePlatform{}
 	reg := newFakeRegistrar()
-	shortcuts := SessionShortcuts{Prev: []string{"p"}, Next: []string{"n"}, Paste: []string{"v"}, Exit: []string{"e"}}
+	shortcuts := stack.SessionShortcuts{Prev: []string{"p"}, Next: []string{"n"}, Paste: []string{"v"}, Exit: []string{"e"}}
 
 	var mu sync.Mutex
 	var triggerFn func()
@@ -344,20 +344,19 @@ func TestPasteInterceptLifecycleThrottleAndDirectPaste(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	coord := New(Options{
+	coord := stack.New(stack.Options{
 		History:          hist,
-		Clipboard:        clip,
-		Platform:         plat,
 		Registrar:        reg,
 		PasteInterceptor: interceptor,
 		RunOnMain:        func(fn func()) { fn() },
-		Shortcuts:        &shortcuts,
+		ShortcutsFn:      func() stack.SessionShortcuts { return shortcuts },
 		PasteThrottle:    50 * time.Millisecond,
 	})
+	coord.SetPaste(Paster{Clipboard: clip, Platform: plat, RunOnMain: func(fn func()) { fn() }}.Paste)
 	go coord.Run(ctx)
 
 	// Empty-collect start (0 items): paste interceptor must NOT be armed.
-	snap := coord.Start(ctx, StartRequest{Mode: ModeEmptyCollect})
+	snap := coord.Start(ctx, stackmodel.StartRequest{Mode: stackmodel.ModeEmptyCollect})
 	if snap.PasteInterceptActive || interceptActive {
 		t.Fatal("paste interceptor must remain inactive while stack is empty")
 	}
@@ -414,17 +413,15 @@ func TestRefreshConfigUpdatesDisplayModeAndInterceptToggle(t *testing.T) {
 		previews: map[string]string{"h1": "one"},
 	}
 	reg := newFakeRegistrar()
-	shortcuts := SessionShortcuts{Prev: []string{"p"}, Next: []string{"n"}, Paste: []string{"v"}, Exit: []string{"e"}}
+	shortcuts := stack.SessionShortcuts{Prev: []string{"p"}, Next: []string{"n"}, Paste: []string{"v"}, Exit: []string{"e"}}
 
 	var mu sync.Mutex
 	interceptEnabled := true
 	displayMode := "cursor"
 	var interceptActive bool
 
-	coord := New(Options{
+	coord := stack.New(stack.Options{
 		History:   hist,
-		Clipboard: &fakeClipboard{},
-		Platform:  &fakePlatform{},
 		Registrar: reg,
 		PasteInterceptor: func(func()) (func(), error) {
 			mu.Lock()
@@ -445,12 +442,13 @@ func TestRefreshConfigUpdatesDisplayModeAndInterceptToggle(t *testing.T) {
 				InterceptPaste: &v,
 			}
 		},
-		RunOnMain: func(fn func()) { fn() },
-		Shortcuts: &shortcuts,
+		RunOnMain:   func(fn func()) { fn() },
+		ShortcutsFn: func() stack.SessionShortcuts { return shortcuts },
 	})
+	coord.SetPaste(Paster{Clipboard: &fakeClipboard{}, Platform: &fakePlatform{}, RunOnMain: func(fn func()) { fn() }}.Paste)
 
 	ctx := t.Context()
-	snap := coord.Start(ctx, StartRequest{Mode: ModeMultiSelect, HistoryIDs: []string{"h1"}})
+	snap := coord.Start(ctx, stackmodel.StartRequest{Mode: stackmodel.ModeMultiSelect, HistoryIDs: []string{"h1"}})
 	if snap.DisplayModePref != "cursor" || !snap.PasteInterceptActive {
 		t.Fatalf("initial snap = %+v, want cursor + intercept active", snap)
 	}
@@ -493,7 +491,7 @@ func TestNavShortcutsOnlyRegisteredWithAtLeastTwoItemsAndMultiBindings(t *testin
 		previews: map[string]string{"h1": "one", "h2": "two"},
 	}
 	reg := newFakeRegistrar()
-	shortcuts := SessionShortcuts{
+	shortcuts := stack.SessionShortcuts{
 		Prev:  []string{"shift+left", "shift+up"},
 		Next:  []string{"shift+right", "shift+down"},
 		Paste: []string{"v"},
@@ -501,19 +499,18 @@ func TestNavShortcutsOnlyRegisteredWithAtLeastTwoItemsAndMultiBindings(t *testin
 	}
 
 	ctx := t.Context()
-	coord := New(Options{
+	coord := stack.New(stack.Options{
 		History:          hist,
-		Clipboard:        &fakeClipboard{},
-		Platform:         &fakePlatform{},
 		Registrar:        reg,
 		PasteInterceptor: func(func()) (func(), error) { return nil, quickpanel.ErrUnsupported },
 		RunOnMain:        func(fn func()) { fn() },
-		Shortcuts:        &shortcuts,
+		ShortcutsFn:      func() stack.SessionShortcuts { return shortcuts },
 	})
+	coord.SetPaste(Paster{Clipboard: &fakeClipboard{}, Platform: &fakePlatform{}, RunOnMain: func(fn func()) { fn() }}.Paste)
 	go coord.Run(ctx)
 
 	// Start with 1 item: only paste + exit registered (2 keys); nav keys NOT registered.
-	coord.Start(ctx, StartRequest{Mode: ModeEmptyCollect})
+	coord.Start(ctx, stackmodel.StartRequest{Mode: stackmodel.ModeEmptyCollect})
 	coord.Observe(api.Event{Kind: "history", Info: "h1"})
 	waitForCondition(t, func() bool { return len(coord.Status().Items) == 1 })
 	if reg.count() != 2 {
@@ -548,10 +545,12 @@ func TestDelayedStackShortcutRegistration(t *testing.T) {
 			}
 			var apply func()
 			var states []bool
-			c := New(Options{
-				Registrar: reg, Shortcuts: &SessionShortcuts{Paste: []string{"v"}, Exit: []string{"e"}},
+			c := stack.New(stack.Options{
+				Registrar: reg, ShortcutsFn: func() stack.SessionShortcuts {
+					return stack.SessionShortcuts{Paste: []string{"v"}, Exit: []string{"e"}}
+				},
 				RunOnMain: func(fn func()) { apply = fn },
-				OnStateChange: func(s Snapshot) {
+				OnStateChange: func(s stackmodel.Snapshot) {
 					if s.Active && !s.ShortcutsPending {
 						states = append(states, s.ShortcutsActive)
 					}
@@ -581,9 +580,11 @@ func TestSetRegistrarSwapsShortcutBackendForPortalFallback(t *testing.T) {
 	failing := newFakeRegistrar()
 	failing.failKey = "v"
 
-	c := New(Options{
+	c := stack.New(stack.Options{
 		Registrar: initial,
-		Shortcuts: &SessionShortcuts{Paste: []string{"v"}, Exit: []string{"e"}},
+		ShortcutsFn: func() stack.SessionShortcuts {
+			return stack.SessionShortcuts{Paste: []string{"v"}, Exit: []string{"e"}}
+		},
 		RunOnMain: func(fn func()) { fn() },
 	})
 	c.SetRegistrar(failing)

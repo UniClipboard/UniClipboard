@@ -1,18 +1,7 @@
-package stackui
+package window
 
 import (
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
-	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
-	config "github.com/uniclipboard/unic/internal/localconfig"
-)
-
-// DisplayMode chooses between the primary click-through cursor-following
-// stacked cards and the clickable bottom control bar fallback.
-type DisplayMode uint8
-
-const (
-	DisplayCursorStack DisplayMode = iota
-	DisplayControlBar
 )
 
 const (
@@ -21,20 +10,6 @@ const (
 	edgeMarginDIP      = 10
 	controlBarBottomY  = 44
 )
-
-// SelectDisplayMode returns DisplayControlBar when the user explicitly selects
-// the fixed bottom Cue mode ("cue"), or when session shortcuts are unavailable
-// (including Wayland first version), cursor coordinates cannot be read, or the
-// platform cannot position floating windows explicitly.
-func SelectDisplayMode(snap stackhelper.Snapshot, hasCursor, canPosition bool) DisplayMode {
-	if snap.DisplayModePref == config.StackDisplayCue {
-		return DisplayControlBar
-	}
-	if !snap.ShortcutsActive || !hasCursor || !canPosition {
-		return DisplayControlBar
-	}
-	return DisplayCursorStack
-}
 
 // ResolveCursorStackPosition places the cursor-following card near the pointer
 // while staying inside the current display's work area.

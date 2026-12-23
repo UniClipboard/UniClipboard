@@ -1,4 +1,4 @@
-package helper
+package lifecycle
 
 import (
 	"context"
@@ -6,8 +6,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 )
 
 func TestTraySuperviseBacksOffAfterFailedStarts(t *testing.T) {
@@ -15,16 +13,15 @@ func TestTraySuperviseBacksOffAfterFailedStarts(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	r := &trayRuntime{
-		ctx:    ctx,
-		wanted: true,
+	r := Supervisor{
+		Current: func() (*Process, bool, bool) { return nil, false, true },
 	}
 
 	var mu sync.Mutex
 	var attempts []time.Time
 	done := make(chan struct{})
 	failCount := 3
-	startFn := func(context.Context, host.StartMode) error {
+	r.Start = func(context.Context) error {
 		mu.Lock()
 		n := len(attempts)
 		attempts = append(attempts, time.Now())
@@ -40,7 +37,7 @@ func TestTraySuperviseBacksOffAfterFailedStarts(t *testing.T) {
 
 	go func() {
 		defer close(done)
-		r.superviseWith(20*time.Millisecond, 100*time.Millisecond, startFn)
+		r.superviseWith(ctx, 20*time.Millisecond, 100*time.Millisecond)
 	}()
 
 	select {

@@ -10,8 +10,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cue"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
-	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
 )
 
 const (
@@ -34,7 +34,7 @@ type Callbacks struct {
 	OnPaste  func()
 	OnSkip   func()
 	OnExit   func()
-	onLayout func(ui.Rect)
+	OnLayout func(ui.Rect)
 }
 
 type stackPalette struct {
@@ -75,8 +75,8 @@ func paletteFor(dark bool) stackPalette {
 }
 
 // WindowSize computes the transparent stage dimensions for the current mode.
-func WindowSize(mode DisplayMode, snap stackhelper.Snapshot) (int, int) {
-	if mode == DisplayControlBar {
+func WindowSize(mode stack.DisplayMode, snap stack.Snapshot) (int, int) {
+	if mode == stack.DisplayControlBar {
 		return controlBarWidth + 2*cue.ShadowPadX, cue.ShadowPadTop + catPerchHeight - catOverlapDIP + cue.PillHeight + cue.ShadowPadBottom
 	}
 	cardH := 92
@@ -86,39 +86,42 @@ func WindowSize(mode DisplayMode, snap stackhelper.Snapshot) (int, int) {
 	return cursorCardWidth + stackDeckOffsetX + 2*stackShadowPadX, stackShadowPadTop + catPerchHeight - catOverlapDIP + cardH + stackShadowPadBot
 }
 
-type stackViewState struct {
-	mode     *ui.Signal[DisplayMode]
-	snapshot *ui.Signal[stackhelper.Snapshot]
-	cat      *ui.Signal[CatFrame]
+// ViewState binds retained overlay controls to the active frame.
+type ViewState struct {
+	Mode     *ui.Signal[stack.DisplayMode]
+	Snapshot *ui.Signal[stack.Snapshot]
+	Cat      *ui.Signal[CatFrame]
 }
 
-func newStackViewState(mode DisplayMode, snap stackhelper.Snapshot, cat CatFrame) stackViewState {
-	return stackViewState{
-		mode:     ui.NewSignal(mode),
-		snapshot: ui.NewSignalFunc(snap, nil),
-		cat:      ui.NewSignal(cat),
+// NewViewState initializes the overlay on the UI thread.
+func NewViewState(mode stack.DisplayMode, snap stack.Snapshot, cat CatFrame) ViewState {
+	return ViewState{
+		Mode:     ui.NewSignal(mode),
+		Snapshot: ui.NewSignalFunc(snap, nil),
+		Cat:      ui.NewSignal(cat),
 	}
 }
 
 // Render builds a fixed snapshot of the cursor deck or the clickable control bar.
-func Render(mode DisplayMode, snap stackhelper.Snapshot, catFrame CatFrame, lang string, cb Callbacks) {
-	renderStack(newStackViewState(mode, snap, catFrame), lang, cb)
+func Render(mode stack.DisplayMode, snap stack.Snapshot, catFrame CatFrame, lang string, cb Callbacks) {
+	NewViewState(mode, snap, catFrame).Render(lang, cb)
 }
 
 // RenderLive binds the cursor deck and control bar to the active overlay state.
-func RenderLive(mode *ui.Signal[DisplayMode], snap *ui.Signal[stackhelper.Snapshot], cat *ui.Signal[CatFrame], lang string, cb Callbacks) {
-	renderStack(stackViewState{mode: mode, snapshot: snap, cat: cat}, lang, cb)
+func RenderLive(mode *ui.Signal[stack.DisplayMode], snap *ui.Signal[stack.Snapshot], cat *ui.Signal[CatFrame], lang string, cb Callbacks) {
+	ViewState{Mode: mode, Snapshot: snap, Cat: cat}.Render(lang, cb)
 }
 
-func renderStack(state stackViewState, lang string, cb Callbacks) {
+// Render draws the current cursor deck or control bar.
+func (state ViewState) Render(lang string, cb Callbacks) {
 	c := ui.Current()
 	th := *c.Theme()
 	th.Background = style.Transparent
 	c.SetTheme(&th)
 	p := paletteFor(th.Dark)
 	tr := func(s string) string { return i18n.Translate(lang, s) }
-	ui.DynamicOn(state.mode.Get, func(mode DisplayMode) {
-		if mode == DisplayControlBar {
+	ui.DynamicOn(state.Mode.Get, func(mode stack.DisplayMode) {
+		if mode == stack.DisplayControlBar {
 			renderControlBar(p, state, tr, cb)
 		} else {
 			renderCursorStack(p, state, tr)
@@ -126,23 +129,19 @@ func renderStack(state stackViewState, lang string, cb Callbacks) {
 	})
 }
 
-func stackCompleted(snap stackhelper.Snapshot) bool {
-	return snap.LastEvent == stackhelper.EventCompleted && !snap.Active
-}
-
-func renderCursorStack(p stackPalette, state stackViewState, tr func(string) string) {
+func renderCursorStack(p stackPalette, state ViewState, tr func(string) string) {
 	dark := ui.Current().Theme().Dark
 	ui.Column().Key("stack-cursor-root").
 		Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(stackShadowPadTop, stackShadowPadX, stackShadowPadBot, stackShadowPadX), style.Align(style.Center)).
 		Children(func() {
-			renderPerchedCat(state.cat, dark)
-			ui.Dynamic(func() { renderCursorCards(p, state.snapshot.Get(), tr) })
+			renderPerchedCat(state.Cat, dark)
+			ui.Dynamic(func() { renderCursorCards(p, state.Snapshot.Get(), tr) })
 		})
 }
 
-func renderCursorCards(p stackPalette, snap stackhelper.Snapshot, tr func(string) string) {
+func renderCursorCards(p stackPalette, snap stack.Snapshot, tr func(string) string) {
 	cp := p.cue
-	if stackCompleted(snap) {
+	if snap.Completed() {
 		card := ui.Column().Key("stack-done-card").Style(style.Width(cursorCardWidth), style.Padding(12, 14), style.Radius(12), style.Background(p.cardBg), style.BorderWidth(1), style.BorderColor(cp.Accent500), style.Gap(4), style.Align(style.Center))
 		card.Children(func() {
 			ui.Text(tr("顺序粘贴已完成")).Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(cp.TextPrimary))
@@ -201,14 +200,14 @@ func renderCursorCards(p stackPalette, snap stackhelper.Snapshot, tr func(string
 	})
 }
 
-func renderControlBar(p stackPalette, state stackViewState, tr func(string) string, cb Callbacks) {
+func renderControlBar(p stackPalette, state ViewState, tr func(string) string, cb Callbacks) {
 	cp := p.cue
 	c := ui.Current()
-	completed := ui.NewMemo(func() bool { return stackCompleted(state.snapshot.Get()) })
+	completed := ui.NewMemo(func() bool { return state.Snapshot.Get().Completed() })
 	root := ui.Column().Key("stack-bar-root").
 		Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(cue.ShadowPadTop, cue.ShadowPadX, cue.ShadowPadBottom, cue.ShadowPadX), style.Align(style.Center))
 	root.Children(func() {
-		renderPerchedCat(state.cat, c.Theme().Dark)
+		renderPerchedCat(state.Cat, c.Theme().Dark)
 
 		bar := ui.Row().Key("stack-bar-pill").
 			Role(ui.RoleToolbar).
@@ -224,7 +223,7 @@ func renderControlBar(p stackPalette, state stackViewState, tr func(string) stri
 			if completed.Get() {
 				return cp.OkWash
 			}
-			if state.snapshot.Get().Error != "" {
+			if state.Snapshot.Get().Error != "" {
 				return cp.ErrBg
 			}
 			return style.Transparent
@@ -240,29 +239,29 @@ func renderControlBar(p stackPalette, state stackViewState, tr func(string) stri
 		bar.Children(func() {
 			ui.Show(completed, func() { renderCueCompletedLayer(p, tr) }, func() {
 				ui.Dynamic(func() {
-					snap := state.snapshot.Get()
+					snap := state.Snapshot.Get()
 					renderCueIndexBadge(p, snap)
 					renderCueInfoStack(p, snap, tr)
 				})
 
 				renderBarDivider("bar-sep-1", cp.BorderStrong)
-				ui.Show(func() bool { return len(state.snapshot.Get().Items) >= 2 }, func() {
+				ui.Show(func() bool { return len(state.Snapshot.Get().Items) >= 2 }, func() {
 					renderCueIconButton(p, "bar-prev", tr("上一张"), chevronLeftIconSVG(), 14, cb.OnPrev)
 					renderCueIconButton(p, "bar-next", tr("下一张"), chevronRightIconSVG(), 14, cb.OnNext)
 				})
 
-				hasItems := ui.NewMemo(func() bool { return len(state.snapshot.Get().Items) > 0 })
-				renderCuePasteButton(p, hasItems, state.snapshot, tr, cb.OnPaste)
+				hasItems := ui.NewMemo(func() bool { return len(state.Snapshot.Get().Items) > 0 })
+				renderCuePasteButton(p, hasItems, state.Snapshot, tr, cb.OnPaste)
 				renderCueGhostButton(p, "bar-skip", tr("跳过"), func() bool { return !hasItems.Get() }, cb.OnSkip)
 				renderBarDivider("bar-sep-2", cp.BorderStrong)
 			})
 			renderCueIconButton(p, "bar-exit", tr("退出"), closeIconSVG(), 12, cb.OnExit)
 		})
 
-		if cb.onLayout != nil {
+		if cb.OnLayout != nil {
 			ui.Watch(bar.Size().Get, func(size, _ ui.Size) {
 				if size.Width > 0 && size.Height > 0 {
-					cb.onLayout(bar.LayoutBounds())
+					cb.OnLayout(bar.LayoutBounds())
 				}
 			})
 		}
@@ -287,7 +286,7 @@ func renderCueCompletedLayer(p stackPalette, tr func(string) string) {
 		Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(cp.TextPrimary), style.Grow(1), style.SingleLine(true))
 }
 
-func renderCueIndexBadge(p stackPalette, snap stackhelper.Snapshot) {
+func renderCueIndexBadge(p stackPalette, snap stack.Snapshot) {
 	cp := p.cue
 	badgeBg := cp.AccentSoft
 	badgeFg := cp.Accent500
@@ -312,7 +311,7 @@ func renderCueIndexBadge(p stackPalette, snap stackhelper.Snapshot) {
 		})
 }
 
-func renderCueInfoStack(p stackPalette, snap stackhelper.Snapshot, tr func(string) string) {
+func renderCueInfoStack(p stackPalette, snap stack.Snapshot, tr func(string) string) {
 	cp := p.cue
 	ui.Column().Key("bar-info").
 		Style(style.Grow(1), style.MinWidth(0), style.Height(cue.PrimaryButtonHeight), style.Gap(1), style.Justify(style.Center)).
@@ -344,7 +343,7 @@ func renderCueInfoStack(p stackPalette, snap stackhelper.Snapshot, tr func(strin
 		})
 }
 
-func renderCuePasteButton(p stackPalette, hasItems *ui.Memo[bool], snap *ui.Signal[stackhelper.Snapshot], tr func(string) string, onPaste func()) {
+func renderCuePasteButton(p stackPalette, hasItems *ui.Memo[bool], snap *ui.Signal[stack.Snapshot], tr func(string) string, onPaste func()) {
 	cp := p.cue
 	ui.ButtonBase().Key("bar-paste").
 		Label(tr("粘贴")).

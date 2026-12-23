@@ -1,28 +1,19 @@
-// Package cuehelper coordinates the ephemeral Cue window and its native shortcut.
-package cuehelper
+// Package cue coordinates Action Cue visibility, shortcut admission and transfer feedback.
+package cue
 
 import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/egoist/mygo"
-
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
-
-// Visibility identifies a Cue across private Desktop role calls.
-type Visibility struct {
-	CueID string      `json:"cue_id,omitempty"`
-	Send  *SendNotice `json:"send,omitempty"`
-}
 
 const pendingSendTTL = 15 * time.Second
 
@@ -32,13 +23,34 @@ type binding struct {
 	expires time.Time
 }
 
+// Overlay is the on-demand Cue role observed by the resident coordinator.
+type Overlay interface {
+	Show(ctx context.Context, in model.Visibility, visible *model.Visibility) error
+	Status(ctx context.Context, visible *model.Visibility) error
+	Clear(ctx context.Context, cueID string)
+}
+
+// Shortcuts binds one confirmed visible slot on the host's main thread.
+type Shortcuts interface {
+	Register(key string, trigger func()) error
+	Unregister(key string)
+}
+
+// Options supplies the resident coordinator with service access and host effects.
+type Options struct {
+	Client    *api.Client
+	Config    func() config.DesktopCue
+	Overlay   Overlay
+	Shortcuts Shortcuts
+	RunOnMain func(func())
+	Execute   func(*api.ActionOutput) error
+}
+
 // Coordinator uses the Helper's existing event stream. The service owns the
 // active slot and the Cue process confirms window visibility.
 type Coordinator struct {
-	dir, socket string
-	client      *api.Client
-	config      func() config.DesktopCue
-	wake        chan struct{}
+	host Options
+	wake chan struct{}
 
 	mu                sync.Mutex
 	candidate         string
@@ -47,15 +59,15 @@ type Coordinator struct {
 	stopped           bool
 	shortcutsDisabled bool
 	suppressed        map[string]bool
-	pendingSend       *SendNotice
+	pendingSend       *model.SendNotice
 	pendingSendAt     time.Time
 
 	queued     atomic.Bool
-	registered binding // mygo main thread only
+	registered binding // host main thread only
 }
 
-func New(dir, socket string, client *api.Client, cueConfig func() config.DesktopCue) *Coordinator {
-	return &Coordinator{dir: dir, socket: socket, client: client, config: cueConfig, wake: make(chan struct{}, 1)}
+func New(options Options) *Coordinator {
+	return &Coordinator{host: options, wake: make(chan struct{}, 1)}
 }
 
 // Wake coalesces events. The worker reconciles against the service instead of
@@ -119,7 +131,7 @@ func (c *Coordinator) IsSuppressed() bool {
 // NotifySend records a Quick Panel initiated send so the Cue window displays
 // live progress (for large/slow transfers) or a brief completion capsule once
 // Quick Panel suppression clears.
-func (c *Coordinator) NotifySend(notice SendNotice) {
+func (c *Coordinator) NotifySend(notice model.SendNotice) {
 	if notice.OperationID == "" && notice.RequestID == "" {
 		return
 	}
@@ -132,7 +144,7 @@ func (c *Coordinator) NotifySend(notice SendNotice) {
 }
 
 // PendingSend returns a fresh Quick Panel send notice awaiting Cue presentation.
-func (c *Coordinator) PendingSend() *SendNotice {
+func (c *Coordinator) PendingSend() *model.SendNotice {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.pendingSend == nil {
@@ -202,7 +214,7 @@ func (c *Coordinator) Run(ctx context.Context) {
 // reconcile runs on one worker so stale event delivery cannot spawn another
 // window or clear a replacement. Each native binding is tied to the matching ID.
 func (c *Coordinator) reconcile(ctx context.Context, shown *string) time.Time {
-	cfg := c.config()
+	cfg := c.host.Config()
 	if !cfg.EnabledOrDefault() {
 		c.clearPendingSend("")
 		c.clearWindow(ctx, shown)
@@ -217,7 +229,7 @@ func (c *Coordinator) reconcile(ctx context.Context, shown *string) time.Time {
 		return time.Now().Add(2 * time.Second)
 	}
 	read, cancelRead := context.WithTimeout(ctx, time.Second)
-	state, err := c.client.Cue(read)
+	state, err := c.host.Client.Cue(read)
 	cancelRead()
 	hasSlot := err == nil && state.Slot != nil && time.Now().Before(time.UnixMilli(state.Slot.ExpiresAtMs))
 	if !hasSlot {
@@ -239,13 +251,13 @@ func (c *Coordinator) reconcile(ctx context.Context, shown *string) time.Time {
 
 	windowCtx, cancelWindow := context.WithDeadline(ctx, expires)
 	defer cancelWindow()
-	var visible Visibility
+	var visible model.Visibility
 	if *shown == id {
 		probe, cancel := context.WithTimeout(windowCtx, time.Second)
-		_ = desktopprocess.Call(probe, c.dir, desktopprocess.Cue, "status", nil, &visible)
+		_ = c.host.Overlay.Status(probe, &visible)
 		cancel()
 	} else {
-		err := c.show(windowCtx, id, &visible)
+		err := c.host.Overlay.Show(windowCtx, model.Visibility{CueID: id}, &visible)
 		if err == nil && visible.CueID == id {
 			*shown = id
 		}
@@ -264,7 +276,7 @@ func (c *Coordinator) reconcile(ctx context.Context, shown *string) time.Time {
 
 func (c *Coordinator) reconcileReceive(ctx context.Context, shown *string) bool {
 	readOps, cancelOps := context.WithTimeout(ctx, time.Second)
-	ops, err := c.client.Operations(readOps, api.OperationsFilter{Active: true})
+	ops, err := c.host.Client.Operations(readOps, api.OperationsFilter{Active: true})
 	cancelOps()
 	if err != nil {
 		return false
@@ -288,12 +300,12 @@ func (c *Coordinator) reconcileReceive(ctx context.Context, shown *string) bool 
 
 	showCtx, cancelShow := context.WithTimeout(ctx, 2*time.Second)
 	defer cancelShow()
-	var visible Visibility
-	_ = c.show(showCtx, "", &visible)
+	var visible model.Visibility
+	_ = c.host.Overlay.Show(showCtx, model.Visibility{}, &visible)
 	return true
 }
 
-func (c *Coordinator) reconcileSend(ctx context.Context, shown *string, notice SendNotice) {
+func (c *Coordinator) reconcileSend(ctx context.Context, shown *string, notice model.SendNotice) {
 	c.mu.Lock()
 	c.candidate, c.hidden, c.desired = "", false, binding{}
 	c.mu.Unlock()
@@ -302,32 +314,10 @@ func (c *Coordinator) reconcileSend(ctx context.Context, shown *string, notice S
 
 	showCtx, cancelShow := context.WithTimeout(ctx, 2*time.Second)
 	defer cancelShow()
-	var visible Visibility
-	if err := c.showVisibility(showCtx, Visibility{Send: &notice}, &visible); err == nil {
+	var visible model.Visibility
+	if err := c.host.Overlay.Show(showCtx, model.Visibility{Send: &notice}, &visible); err == nil {
 		c.clearPendingSend(notice.OperationID)
 	}
-}
-
-func (c *Coordinator) show(ctx context.Context, cueID string, visible *Visibility) error {
-	return c.showVisibility(ctx, Visibility{CueID: cueID}, visible)
-}
-
-func (c *Coordinator) showVisibility(ctx context.Context, in Visibility, visible *Visibility) error {
-	err := desktopprocess.Call(ctx, c.dir, desktopprocess.Cue, "refresh", in, visible)
-	if errors.Is(err, desktopprocess.ErrStaleBuild) {
-		if retired, retireErr := desktopprocess.RetireStale(ctx, c.dir, desktopprocess.Cue); retireErr != nil {
-			return retireErr
-		} else if retired {
-			err = desktopprocess.ErrUnavailable
-		}
-	}
-	if !errors.Is(err, desktopprocess.ErrUnavailable) {
-		return err
-	}
-	if _, err := desktopprocess.Launch(ctx, c.dir, c.socket, desktopprocess.Cue); err != nil {
-		return err
-	}
-	return desktopprocess.Call(ctx, c.dir, desktopprocess.Cue, "refresh", in, visible)
 }
 
 func (c *Coordinator) clearWindow(ctx context.Context, shown *string) {
@@ -340,7 +330,7 @@ func (c *Coordinator) clearWindow(ctx context.Context, shown *string) {
 	}
 	clear, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	_ = desktopprocess.Call(clear, c.dir, desktopprocess.Cue, "clear", Visibility{CueID: *shown}, nil)
+	c.host.Overlay.Clear(clear, *shown)
 	*shown = ""
 }
 
@@ -371,7 +361,7 @@ func (c *Coordinator) queueShortcut() {
 	if !c.queued.CompareAndSwap(false, true) {
 		return
 	}
-	go mygo.RunOnMain(func() {
+	c.host.RunOnMain(func() {
 		c.queued.Store(false)
 		c.applyShortcut()
 	})
@@ -383,24 +373,24 @@ func (c *Coordinator) applyShortcut() {
 		return
 	}
 	if c.registered.key != "" {
-		mygo.GlobalShortcut.Unregister(c.registered.key)
+		c.host.Shortcuts.Unregister(c.registered.key)
 		c.registered = binding{}
 	}
 	if next.key == "" {
 		return
 	}
-	if err := mygo.GlobalShortcut.Register(next.key, func() { c.trigger(next.cueID) }); err != nil {
+	if err := c.host.Shortcuts.Register(next.key, func() { c.trigger(next.cueID) }); err != nil {
 		return // Pointer and command activation remain available.
 	}
 	current := c.currentBinding()
 	if current.cueID != next.cueID || current.key != next.key {
-		mygo.GlobalShortcut.Unregister(next.key)
+		c.host.Shortcuts.Unregister(next.key)
 		return
 	}
 	c.registered = next
 }
 
-// Stop runs on the mygo main thread during Helper shutdown.
+// Stop runs on the host main thread during Helper shutdown.
 func (c *Coordinator) Stop() {
 	c.mu.Lock()
 	c.stopped, c.desired = true, binding{}
@@ -414,15 +404,22 @@ func (c *Coordinator) trigger(cueID string) {
 	}
 	c.Hidden(cueID)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		var nonce [12]byte
-		_, _ = rand.Read(nonce[:])
-		resp, err := c.client.TriggerCue(ctx, api.CueTriggerRequest{
-			CueID: cueID, RequestID: "helper-cue-" + hex.EncodeToString(nonce[:]),
-		})
-		if err == nil && resp.Triggered && resp.Result != nil {
-			_ = ExecuteActionOutput(resp.Result)
-		}
+		_ = Trigger(context.Background(), c.host.Client, cueID, "", "helper-cue-", c.host.Execute)
 	}()
+}
+
+// Trigger consumes the service slot once before asking the host to execute the
+// result. Pointer, shortcut and command activations retain their request prefixes.
+func Trigger(ctx context.Context, client *api.Client, cueID, actionKey, prefix string, execute func(*api.ActionOutput) error) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	var nonce [12]byte
+	_, _ = rand.Read(nonce[:])
+	resp, err := client.TriggerCue(ctx, api.CueTriggerRequest{
+		CueID: cueID, ActionKey: actionKey, RequestID: prefix + hex.EncodeToString(nonce[:]),
+	})
+	if err != nil || !resp.Triggered || resp.Result == nil {
+		return err
+	}
+	return execute(resp.Result)
 }

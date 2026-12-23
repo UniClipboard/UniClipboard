@@ -1,6 +1,6 @@
 //go:build darwin
 
-package setupui
+package setuphost
 
 import (
 	"context"
@@ -20,6 +20,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/setupui"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 )
 
@@ -93,8 +94,8 @@ type AccessibilityGuide struct {
 
 	mu       sync.Mutex
 	win      *mygo.Window
-	model    *ui.Signal[GuideModel]
-	dockSide GuideDockSide
+	model    *ui.Signal[setupui.GuideModel]
+	dockSide setupui.GuideDockSide
 	granted  bool
 	dragging atomic.Bool
 	visible  bool
@@ -112,7 +113,7 @@ func OpenAccessibilityGuide(cfg AccessibilityGuideConfig) (*AccessibilityGuide, 
 		appPath:  resolveMacAppPath(),
 		ctx:      ctx,
 		cancel:   cancel,
-		dockSide: GuideDockRight,
+		dockSide: setupui.GuideDockRight,
 	}
 
 	mygo.RunOnMain(func() {
@@ -149,8 +150,8 @@ func (g *AccessibilityGuide) createWindow() {
 	g.model = ui.NewSignal(g.guideModel())
 	win := windowchrome.NewFramelessWindow(mygo.WindowOptions{
 		Title:         "Unic",
-		Width:         guidePanelWidth,
-		Height:        guidePanelHeight,
+		Width:         setupui.GuidePanelWidth,
+		Height:        setupui.GuidePanelHeight,
 		Panel:         true,
 		Frameless:     true,
 		Transparent:   true,
@@ -158,7 +159,7 @@ func (g *AccessibilityGuide) createWindow() {
 		DisableResize: true,
 		Hidden:        true,
 		Content: ui.View(func() {
-			renderAccessibilityGuide(g.model.Get, GuideActions{
+			setupui.RenderAccessibilityGuide(g.model.Get, setupui.GuideActions{
 				Close:  g.Close,
 				Skip:   g.Close,
 				Return: g.Close,
@@ -181,10 +182,10 @@ func (g *AccessibilityGuide) createWindow() {
 	g.mu.Unlock()
 }
 
-func (g *AccessibilityGuide) guideModel() GuideModel {
+func (g *AccessibilityGuide) guideModel() setupui.GuideModel {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return GuideModel{
+	return setupui.GuideModel{
 		Colors:   g.cfg.Colors,
 		Language: g.cfg.Language,
 		DockSide: g.dockSide,
@@ -205,18 +206,18 @@ type guideTrackState struct {
 	seen         bool
 	seenWindow   bool
 	misses       int
-	lastSettings GuideRect
+	lastSettings setupui.GuideRect
 	lastShow     bool
 }
 
 type guideTrackAction struct {
 	sync  bool
-	frame GuideRect
+	frame setupui.GuideRect
 	show  bool
 	stop  bool
 }
 
-func (s *guideTrackState) step(now time.Time, pid int32, frontmost, dragging bool, frame GuideRect, hasWindow bool) guideTrackAction {
+func (s *guideTrackState) step(now time.Time, pid int32, frontmost, dragging bool, frame setupui.GuideRect, hasWindow bool) guideTrackAction {
 	if pid == 0 {
 		if s.seen {
 			s.misses++
@@ -276,7 +277,7 @@ func (g *AccessibilityGuide) trackLoop() {
 		ticks++
 
 		pid, frontmost := macSettingsProcess()
-		var frame GuideRect
+		var frame setupui.GuideRect
 		var hasWindow bool
 		if pid != 0 {
 			frame, hasWindow = macSettingsWindowBounds(pid)
@@ -323,7 +324,7 @@ func (g *AccessibilityGuide) handleGranted() {
 	}
 }
 
-func (g *AccessibilityGuide) syncPlacement(settings GuideRect, show bool) {
+func (g *AccessibilityGuide) syncPlacement(settings setupui.GuideRect, show bool) {
 	if g.closed.Load() {
 		return
 	}
@@ -348,7 +349,7 @@ func (g *AccessibilityGuide) syncPlacement(settings GuideRect, show bool) {
 			return
 		}
 		workArea := displayWorkAreaFor(settings)
-		placement := computeGuidePlacement(settings, workArea, guidePanelWidth, guidePanelHeight)
+		placement := setupui.ComputeGuidePlacement(settings, workArea, setupui.GuidePanelWidth, setupui.GuidePanelHeight)
 
 		g.mu.Lock()
 		sideChanged := g.dockSide != placement.DockSide
@@ -368,7 +369,7 @@ func (g *AccessibilityGuide) syncPlacement(settings GuideRect, show bool) {
 	})
 }
 
-func displayWorkAreaFor(r GuideRect) GuideRect {
+func displayWorkAreaFor(r setupui.GuideRect) setupui.GuideRect {
 	displays := mygo.Screen.Displays()
 	cx := r.X + r.W/2
 	cy := r.Y + r.H/2
@@ -376,14 +377,14 @@ func displayWorkAreaFor(r GuideRect) GuideRect {
 		b := d.Bounds
 		if cx >= b.X && cx < b.X+b.Width && cy >= b.Y && cy < b.Y+b.Height {
 			wa := d.WorkArea
-			return GuideRect{X: wa.X, Y: wa.Y, W: wa.Width, H: wa.Height}
+			return setupui.GuideRect{X: wa.X, Y: wa.Y, W: wa.Width, H: wa.Height}
 		}
 	}
 	if len(displays) > 0 {
 		wa := displays[0].WorkArea
-		return GuideRect{X: wa.X, Y: wa.Y, W: wa.Width, H: wa.Height}
+		return setupui.GuideRect{X: wa.X, Y: wa.Y, W: wa.Width, H: wa.Height}
 	}
-	return GuideRect{X: 0, Y: 28, W: 1440, H: 872}
+	return setupui.GuideRect{X: 0, Y: 28, W: 1440, H: 872}
 }
 
 // CheckAccessibilityGranted reports whether macOS Accessibility permission is
@@ -442,7 +443,7 @@ type cgWindowKeys struct {
 	pid, layer, alpha, bounds, x, y, w, h objc.ID
 }
 
-func macSettingsWindowBounds(pid int32) (best GuideRect, ok bool) {
+func macSettingsWindowBounds(pid int32) (best setupui.GuideRect, ok bool) {
 	withAutoreleasePool(func() {
 		list := macGuide.cgWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly|kCGWindowListExcludeDesktopElements, 0)
 		if list == 0 {
@@ -478,31 +479,31 @@ func macSettingsWindowBounds(pid int32) (best GuideRect, ok bool) {
 	return best, ok
 }
 
-func parseSettingsWindowEntry(w objc.ID, pid int32, keys cgWindowKeys) (GuideRect, bool) {
+func parseSettingsWindowEntry(w objc.ID, pid int32, keys cgWindowKeys) (setupui.GuideRect, bool) {
 	vPID := w.Send(objc.RegisterName("objectForKey:"), keys.pid)
 	if vPID == 0 || objc.Send[int64](vPID, objc.RegisterName("integerValue")) != int64(pid) {
-		return GuideRect{}, false
+		return setupui.GuideRect{}, false
 	}
 	if vLayer := w.Send(objc.RegisterName("objectForKey:"), keys.layer); vLayer != 0 &&
 		objc.Send[int64](vLayer, objc.RegisterName("integerValue")) != 0 {
-		return GuideRect{}, false
+		return setupui.GuideRect{}, false
 	}
 	if vAlpha := w.Send(objc.RegisterName("objectForKey:"), keys.alpha); vAlpha != 0 &&
 		objc.Send[float64](vAlpha, objc.RegisterName("doubleValue")) <= 0.01 {
-		return GuideRect{}, false
+		return setupui.GuideRect{}, false
 	}
 	b := w.Send(objc.RegisterName("objectForKey:"), keys.bounds)
 	if b == 0 {
-		return GuideRect{}, false
+		return setupui.GuideRect{}, false
 	}
-	rc := GuideRect{
+	rc := setupui.GuideRect{
 		X: dictInt(b, keys.x),
 		Y: dictInt(b, keys.y),
 		W: dictInt(b, keys.w),
 		H: dictInt(b, keys.h),
 	}
 	if rc.W < 300 || rc.H < 240 {
-		return GuideRect{}, false
+		return setupui.GuideRect{}, false
 	}
 	return rc, true
 }

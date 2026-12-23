@@ -10,6 +10,7 @@ paths:
   - app/desktop/internal/desktopprocess
   - app/desktop/internal/setupflow
   - app/desktop/internal/setupui
+  - app/desktop/internal/setuphost
   - app/desktop/internal/windowchrome
   - app/desktop/internal/display
   - app/desktop/e2e
@@ -173,7 +174,7 @@ follow-up Action Cue slot arrives, the same pill briefly shows completion and
 morphs in place (width + cross-fade) into the Action Cue; otherwise it holds the
 completed status briefly and dismisses. When the Quick Panel queues an explicit
 outbound **Send to** request (`quickPanel.send`, `POST /v1/submissions` with
-`async=true`), it hands off a `cuehelper.SendNotice` to Helper (`send-cue`, with
+`async=true`), it hands off a `desktopmodel/cue.SendNotice` to Helper (`send-cue`, with
 standalone fallback launching `--role cue` directly) and hides the panel. Cue
 reconciles the send operation over `/v1/events` + `/v1/operations`: fast/short
 sends display a brief green completion pill ("已发送到 …" / "Sent to …") for
@@ -225,13 +226,23 @@ lifetime. The packaged launcher delegates the resident role to its verified
 companion. An unpaired Helper command cannot start a session.
 
 The shortcut host and window decoration share display detection in
-`internal/display`. Cue admission and host actions live in `internal/cuehelper`.
+`internal/display`. Cue admission lives in `internal/desktopapp/cue`.
+The host applies open effects and sends private IPC in `internal/cuehelper`.
 Only the window process imports the Cue renderer. The resident image excludes
 BoardUI, window composition, search, SQL driver registration, plugin execution
 and telemetry exporters. It retains the full translation catalogue, native
 tray, notifications, shortcut handling, service supervision and local logs.
 It honors explicit runtime settings. The default Helper uses one Go execution
 slot and a smaller heap growth target. Only macOS applies allocator hints.
+
+The launcher composes the independent role sessions. Each session owns one
+operation or window lifetime. Host callbacks deliver worker results on that
+role's owner thread. The renderers take values and return actions.
+
+- [Setup](../../app/desktop/internal/setupflow/session.go) drives source detection, migration, access and dismissal. `setuphost` owns source access, credentials and the native guide. `setupui` renders the current step and retains local input and animation state.
+- [Cue](../../app/desktop/internal/desktopapp/cue/session.go) reconciles the current action and transfer slots. [Stack](../../app/desktop/internal/desktopapp/stack/coordinator.go) owns queue order and shortcut outcomes. Their private messages and display values live in `desktopmodel/cue` and `desktopmodel/stack`. The `cue` and `stackui` renderers do not open windows. Their `window` subpackages own native placement and window lifetime. `stackhelper` owns paste delivery.
+- [Global shortcuts](../../app/desktop/internal/desktopapp/shortcuts/session.go) plan and match bindings. [Notifications](../../app/desktop/internal/desktopapp/notifications/notifications.go) apply preferences, suppress duplicates and route clicks. Helper supplies registration, delivery and tray adapters. The [service supervisor](../../app/desktop/internal/lifecycle/supervise.go) distinguishes borrowed and owned services.
+- The [update session](../../app/desktop/internal/desktopapp/update/session.go) binds each selection to the checked archive and releases workers on close. `desktopui/updatewindow` renders status and emits user decisions. The launcher handles the installer and process handoff.
 
 The launcher remains the login target. On Linux and Windows the native API
 registers the calling executable, so the Helper asks the verified launcher to
@@ -249,7 +260,10 @@ fields on macOS and Windows. A missing, replaced or inconsistent member fails
 verification. The live IPC checks still use the complete file digest, OS peer
 PID, expected executable path, role and canonical profile. Only the installed
 Helper owns the Helper lock. The launcher image owns GUI, Quick Panel, Cue,
-Stack and Update. A matching installation suffices for standalone Quick Panel
+Stack and Update. During shutdown, a GUI or Quick Panel process can exit
+between the PID and executable lookups. The read-only probe then tries one
+new connection with full peer verification. It never repeats a quit command.
+A matching installation suffices for standalone Quick Panel
 with an existing service, without a running Helper. See the
 [macOS sampling procedure](../../app/desktop/prototype/helper/README.md)
 and [Helper memory check](desktop-benchmark.md#macos-helper-memory-gate).
@@ -277,12 +291,12 @@ only removes the owned socket while the original lock still matches.
 See [Unix listener](../../app/desktop/internal/desktopprocess/listener_unix.go)
 and [endpoint selection](../../app/desktop/internal/desktopprocess/platform_unix.go).
 
-Helper also coordinates Floating Stack sessions (`app/desktop/internal/stackhelper`)
+Helper also coordinates Floating Stack sessions (`app/desktop/internal/desktopapp/stack`)
 and launches an ephemeral `--role stack` overlay (`desktopprocess.Stack`, rendered by
 `app/desktop/internal/stackui`) when a session is active. Settings changes to
 `desktop.stack` (`display_mode` and `intercept_paste`, edited in Settings > Quick Panel
 or via Quick Panel multi-select's `⌘K` action menu) hot-reload into the active
-`stackhelper` coordinator without restarting Desktop. See
+`desktopapp/stack` coordinator without restarting Desktop. See
 [Floating Stack contract](../contracts/desktop-quick-panel-contract.md#floating-stack-desktopstack).
 
 ## Built-in plugin management
@@ -1099,7 +1113,7 @@ preview and tags within its height cap.
 
 Quick Panel ordered multi-select and built-in text merge live in `app/desktop/internal/desktopui/quick_panel_multi.go` and `live_quick.go`. Selection state survives search/filter edits (`Escape` clears suggestions and filters before selection), `Space` adapts between list-browsing toggle and search-input space outside IME/text selection (`Shift+Space` toggles outside menus/suggestions/IME; `Cmd/Ctrl+1–9` toggles visible items in multi-select), and the top-aligned satellite window auto-expands up to the height cap with a pinned merge footer and drag-to-reorder queue. The merge footer reserves four lines at the current text zoom. Switching separators updates the preview and selected button without resizing the satellite or shifting the queue and controls. The satellite size cache excludes the merged text. Single-entry preview text that exceeds the measurement line or rune limit uses the satellite height cap, avoiding a partial text measurement. Live merge resolves `text/plain` parts (fetching metadata via `/v1/history/{id}` for filtered-out entries), enforces the 16 MiB total cap including separators, commits one local-only item via `POST /v1/submissions` with `local_only=true` and `suppress_cue=true` (reusing `request_id` on retry), and applies that `HistoryID` with `plain=false` and `local_only=true` so no second history, restore-sync, or Cue is triggered; selection is cleared only after confirmed copy/paste and stale completions are cancelled across blur or edits.
 
-Floating Stack session coordination (`app/desktop/internal/stackhelper`) runs inside the resident Desktop Helper alongside `cuehelper.Coordinator` on the shared `/v1/events` stream. It handles global empty-stack Toggle (`desktopkeys.ToggleStack`), Quick Panel multi-select handoff (`stack-start` IPC), FIFO persisted-history auto-enqueue with self-write suppression, tail deduplication and 50-item cap, local-only sequential paste dispatch, dynamic session shortcut registration/release, and mutual exclusion with Action Cue (suppressing Cue during both Quick Panel visibility and active Floating Stack sessions via `cuehelper.Coordinator.SetSuppressed`). The global Floating Stack toggle defaults to `⌘⌃C` (`super+ctrl+c`) on macOS and `Ctrl+Alt+C` on Windows and Linux; saved shortcut overrides remain in effect. When active, the Helper launches and syncs the ephemeral `desktopprocess.Stack` (`unic-desktop --stack` / `--role stack`) non-activating transparent overlay (`app/desktop/internal/stackui`), rendering either click-through cursor-following stacked cards with a perched `20×14` direct-painted pixel cat micro-interaction (respecting reduced motion) or the clickable 3-tier bottom control bar fallback when shortcuts, cursor position, or explicit placement are unavailable, exiting on session end to release GPU memory.
+Floating Stack session coordination (`app/desktop/internal/desktopapp/stack`) runs inside the resident Desktop Helper alongside `desktopapp/cue.Coordinator` on the shared `/v1/events` stream. It handles global empty-stack Toggle (`desktopkeys.ToggleStack`), Quick Panel multi-select handoff (`stack-start` IPC), FIFO persisted-history auto-enqueue with self-write suppression, tail deduplication and 50-item cap, local-only sequential paste dispatch, dynamic session shortcut registration/release, and mutual exclusion with Action Cue (suppressing Cue during both Quick Panel visibility and active Floating Stack sessions via `cuehelper.Coordinator.SetSuppressed`). The global Floating Stack toggle defaults to `⌘⌃C` (`super+ctrl+c`) on macOS and `Ctrl+Alt+C` on Windows and Linux; saved shortcut overrides remain in effect. When active, the Helper launches and syncs the ephemeral `desktopprocess.Stack` (`unic-desktop --stack` / `--role stack`) non-activating transparent overlay (`app/desktop/internal/stackui`), rendering either click-through cursor-following stacked cards with a perched `20×14` direct-painted pixel cat micro-interaction (respecting reduced motion) or the clickable 3-tier bottom control bar fallback when shortcuts, cursor position, or explicit placement are unavailable, exiting on session end to release GPU memory.
 
 The Helper suppresses Action Cue immediately on Stack activation. For cursor mode it waits for the initial shortcut registration result before launching or syncing the overlay. A failed registration selects the control bar. An explicit control bar preference does not wait for registration.
 

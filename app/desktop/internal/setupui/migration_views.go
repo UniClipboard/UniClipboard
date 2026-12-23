@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/internal/v1migration"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 )
 
 type journeyStepState int
@@ -82,7 +82,7 @@ func renderMigration(k desktopkit.Kit, read func() Model, fields *Fields, a Acti
 		type presentation struct {
 			stage, source, message string
 			detecting, entering    bool
-			report                 v1migration.Report
+			report                 desktopmodel.MigrationReport
 			stopStage              string
 		}
 		ui.DynamicOn(func() presentation {
@@ -95,7 +95,7 @@ func renderMigration(k desktopkit.Kit, read func() Model, fields *Fields, a Acti
 		}, func(v presentation) {
 			m := Model{
 				Stage: v.stage, Source: v.source, Error: v.message, Detecting: v.detecting, Entering: v.entering,
-				Report: v.report, Progress: v1migration.Progress{Stage: v.stopStage},
+				Report: v.report, Progress: desktopmodel.MigrationProgress{Stage: v.stopStage},
 			}
 			steps := journeyStepsFor(m, tr)
 			if compact {
@@ -282,7 +282,7 @@ func renderMigStatusPane(k desktopkit.Kit, p setupColors, pal welcomePixelPalett
 			case "password":
 				renderMigPasswordBody(k, p, pal, m, fields, a, tr)
 			case "credentials", "import", "verify", "stopping":
-				renderMigProgressBody(k, p, pal, m, tr, func() v1migration.Progress { return read().Progress })
+				renderMigProgressBody(k, p, pal, m, tr, func() desktopmodel.MigrationProgress { return read().Progress })
 			default:
 				renderMigReportBody(k, p, pal, m, tr, compact)
 			}
@@ -596,7 +596,7 @@ func renderMigPasswordBody(k desktopkit.Kit, p setupColors, pal welcomePixelPale
 	})
 }
 
-func renderMigProgressBody(k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, tr func(string) string, progress func() v1migration.Progress) {
+func renderMigProgressBody(k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, tr func(string) string, progress func() desktopmodel.MigrationProgress) {
 	accent := migrationAccent(m, pal)
 
 	ui.Column().Key("mig-prog-center").Style(style.Width(style.Fill), style.Align(style.Start), style.Gap(16)).Children(func() {
@@ -641,7 +641,7 @@ func renderMigProgressBody(k desktopkit.Kit, p setupColors, pal welcomePixelPale
 			}
 		})
 
-		ui.Watch(progress, func(_, _ v1migration.Progress) { bar.Repaint() })
+		ui.Watch(progress, func(_, _ desktopmodel.MigrationProgress) { bar.Repaint() })
 
 		k.Text(tr("迁移期间不会捕获剪贴板，也不会同步"), desktopkit.TextProps{Role: desktopkit.RoleCaption}).Key("offline").
 			Style(style.FontSize(12.5)).Style(style.TextColor(p.textSub))

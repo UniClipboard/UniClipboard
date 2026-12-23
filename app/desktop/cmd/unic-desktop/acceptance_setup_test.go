@@ -6,9 +6,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupui"
-	"github.com/uniclipboard/unic/internal/v1migration"
 )
 
 // Failure inventory: see docs/exec/0026-first-install-setup.md. This exercises
@@ -20,7 +20,7 @@ func scenarioSetupPages(t *testing.T) {
 				fields := setupui.Fields{}
 				count := 0
 				action := func() { count++ }
-				model := setupui.Model{Stage: stage, Source: "/synthetic/v1", Found: true, Progress: v1migration.Progress{Stage: stage, Processed: 3, Total: 5}, Report: v1migration.Report{Status: stage, Total: 5, Imported: 2, Skipped: 1, Failed: 1, MissingParts: 2, Verified: 3, VerificationFailed: 1}}
+				model := setupui.Model{Stage: stage, Source: "/synthetic/v1", Found: true, Progress: desktopmodel.MigrationProgress{Stage: stage, Processed: 3, Total: 5}, Report: desktopmodel.MigrationReport{Imported: 2, Skipped: 1, Failed: 1, MissingParts: 2, Verified: 3, VerificationFailed: 1}}
 				if strings.HasPrefix(stage, "welcome-") {
 					model.Stage = "welcome"
 				}

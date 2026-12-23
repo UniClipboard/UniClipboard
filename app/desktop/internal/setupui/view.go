@@ -11,8 +11,8 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
-	"github.com/uniclipboard/unic/internal/v1migration"
 )
 
 type Model struct {
@@ -22,11 +22,11 @@ type Model struct {
 	LeadingWindowControls                                              func()
 	DecorateRoot                                                       func(ui.Element)
 	Stage, Source, Error, Language                                     string
-	Detecting, Found, PendingStart, Entering, MigrationOnly            bool
+	Detecting, Found, PendingStart, Entering                           bool
 	MigrationPromptOpen                                                bool
 	AccessibilityGranted, AccessibilityGuiding, AccessibilityDismissed bool
-	Progress                                                           v1migration.Progress
-	Report                                                             v1migration.Report
+	Progress                                                           desktopmodel.MigrationProgress
+	Report                                                             desktopmodel.MigrationReport
 }
 
 type Fields struct {

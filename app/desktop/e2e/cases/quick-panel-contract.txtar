@@ -3,6 +3,7 @@
 # Purpose: Target session, clipboard application, cancellation and paste-request ordering with OS fixtures.
 # Steps:
 #   Delay the initial clipboard baseline and verify adapter command readiness.
+#   Restore an unchanged file list, then replace it during activation and verify that the second paste is blocked.
 #   Verify cancellation during a blocked write, then confirm the adapter accepts commands before testing delayed focus.
 #   Execute the remaining production-process assertions and validate the receipt.
 # Expected:

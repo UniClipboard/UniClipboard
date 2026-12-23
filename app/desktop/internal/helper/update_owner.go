@@ -4,22 +4,8 @@ import (
 	"context"
 
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
-	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 )
-
-func desktopUpdateStatus(ctx context.Context, socket string, status host.UpdateStatus) host.UpdateStatus {
-	if current, err := api.NewClient(socket).DesktopUpdateStatus(ctx); err == nil {
-		return withDesktopUpdateStatus(status, current)
-	}
-	return status
-}
-
-func withDesktopUpdateStatus(status host.UpdateStatus, current api.DesktopUpdateStatus) host.UpdateStatus {
-	status.AutoCheckUpdate = current.AutoCheckUpdate
-	status.AutoDownloadUpdate = current.AutoDownloadUpdate
-	status.AvailableVersion = current.AvailableVersion
-	return status
-}
 
 type desktopUpdateProbe struct {
 	done       chan struct{}
@@ -27,7 +13,7 @@ type desktopUpdateProbe struct {
 	retry      *desktopUpdateProbe // guarded by trayRuntime.mu
 }
 
-func (r *trayRuntime) currentUpdater() host.UpdateStatus {
+func (r *trayRuntime) currentUpdater() desktopmodel.UpdateStatus {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.state.Updates
@@ -87,7 +73,7 @@ func (r *trayRuntime) registerRuntimeUpdates(ctx context.Context) {
 	}
 }
 
-func (r *trayRuntime) resolveUpdateOwner(ctx context.Context) (host.UpdateStatus, error) {
+func (r *trayRuntime) resolveUpdateOwner(ctx context.Context) (desktopmodel.UpdateStatus, error) {
 	probe := r.probeUpdateOwner(false, nil)
 	if err := waitForUpdateProbe(ctx, probe); err != nil {
 		return r.currentUpdater(), err
@@ -104,7 +90,7 @@ func (r *trayRuntime) resolveUpdateOwner(ctx context.Context) (host.UpdateStatus
 	return status, nil
 }
 
-func (r *trayRuntime) checkForUpdates(ctx context.Context) (host.UpdateStatus, error) {
+func (r *trayRuntime) checkForUpdates(ctx context.Context) (desktopmodel.UpdateStatus, error) {
 	status, err := r.resolveUpdateOwner(ctx)
 	if err == nil && status.Supported {
 		err = host.OpenUpdate(ctx, r.dir, r.socket)

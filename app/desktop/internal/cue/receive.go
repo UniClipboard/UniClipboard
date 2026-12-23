@@ -3,89 +3,17 @@ package cue
 import (
 	"fmt"
 	"math"
-	"strings"
 
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
-	"github.com/uniclipboard/unic/engine"
-	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
-// ReceivePhase describes the lifecycle phase of a receive-progress Cue.
-type ReceivePhase uint8
-
-const (
-	ReceivePhaseNone ReceivePhase = iota
-	ReceivePhaseReceiving
-	ReceivePhaseCompleted
-	ReceivePhaseFailed
-)
-
-// ReceiveSnapshot is the immutable, privacy-safe view model of an inbound
-// transfer shown in the Floating Pill. It never contains filenames, paths,
-// clipboard text, or device addresses.
-type ReceiveSnapshot struct {
-	OperationID     string
-	Phase           ReceivePhase
-	CancelledByPeer bool
-	PeerName        string
-	ContentKind     string
-	FileCount       int
-	BytesReceived   int64
-	TotalBytes      int64
-	Indeterminate   bool
-	Fraction        float32
-}
-
-// ReceiveSnapshotFromOperation converts an engine receive operation and a
-// resolved peer display name into a privacy-safe ReceiveSnapshot.
-func ReceiveSnapshotFromOperation(op engine.Operation, peerName string) (ReceiveSnapshot, bool) {
-	if op.Kind != engineapi.OperationReceive || op.Receive == nil {
-		return ReceiveSnapshot{}, false
-	}
-	r := op.Receive
-	var phase ReceivePhase
-	switch r.State {
-	case engineapi.ReceiveReceiving:
-		phase = ReceivePhaseReceiving
-	case engineapi.ReceiveCommitted:
-		phase = ReceivePhaseCompleted
-	case engineapi.ReceiveFailed:
-		phase = ReceivePhaseFailed
-	default:
-		return ReceiveSnapshot{}, false
-	}
-	name := strings.TrimSpace(peerName)
-	if name == "" {
-		name = string(r.PeerID)
-	}
-	indet := r.Progress.TotalBytes <= 0
-	var frac float32
-	if phase == ReceivePhaseCompleted {
-		frac = 1
-	} else if !indet {
-		v := float64(r.Progress.BytesReceived) / float64(r.Progress.TotalBytes)
-		frac = float32(math.Max(0, math.Min(1, v)))
-	}
-	return ReceiveSnapshot{
-		OperationID:     string(op.ID),
-		Phase:           phase,
-		CancelledByPeer: phase == ReceivePhaseFailed && op.Error != nil && op.Error.Code == engineapi.CodeCancelled,
-		PeerName:        name,
-		ContentKind:     r.ContentKind,
-		FileCount:       r.FileCount,
-		BytesReceived:   r.Progress.BytesReceived,
-		TotalBytes:      r.Progress.TotalBytes,
-		Indeterminate:   indet,
-		Fraction:        frac,
-	}, true
-}
-
-func formatReceiveTitle(lang string, r *ReceiveSnapshot) string {
+func formatReceiveTitle(lang string, r *cuemodel.ReceiveSnapshot) string {
 	if r == nil {
 		return ""
 	}
 	tr := func(s string) string { return i18n.Translate(lang, s) }
-	if r.Phase == ReceivePhaseFailed {
+	if r.Phase == cuemodel.ReceivePhaseFailed {
 		if r.CancelledByPeer {
 			return tr("对端已取消发送")
 		}
@@ -95,7 +23,7 @@ func formatReceiveTitle(lang string, r *ReceiveSnapshot) string {
 	if peer == "" {
 		peer = "…"
 	}
-	if r.Phase == ReceivePhaseCompleted {
+	if r.Phase == cuemodel.ReceivePhaseCompleted {
 		switch {
 		case r.ContentKind == "directory":
 			return fmt.Sprintf(tr("已接收来自 %s 的文件夹"), peer)
@@ -123,15 +51,15 @@ func formatReceiveTitle(lang string, r *ReceiveSnapshot) string {
 	}
 }
 
-func formatReceiveBadgeText(lang string, r *ReceiveSnapshot) string {
+func formatReceiveBadgeText(lang string, r *cuemodel.ReceiveSnapshot) string {
 	if r == nil {
 		return ""
 	}
 	tr := func(s string) string { return i18n.Translate(lang, s) }
 	switch r.Phase {
-	case ReceivePhaseCompleted:
+	case cuemodel.ReceivePhaseCompleted:
 		return tr("已接收")
-	case ReceivePhaseFailed:
+	case cuemodel.ReceivePhaseFailed:
 		return tr("失败")
 	default:
 		if r.Indeterminate {
@@ -141,13 +69,13 @@ func formatReceiveBadgeText(lang string, r *ReceiveSnapshot) string {
 	}
 }
 
-func formatReceiveBytesText(lang string, r *ReceiveSnapshot) string {
+func formatReceiveBytesText(lang string, r *cuemodel.ReceiveSnapshot) string {
 	if r == nil {
 		return ""
 	}
 	tr := func(s string) string { return i18n.Translate(lang, s) }
 	switch r.Phase {
-	case ReceivePhaseCompleted:
+	case cuemodel.ReceivePhaseCompleted:
 		if r.TotalBytes > 0 {
 			return fmt.Sprintf(tr("%s · 已写入剪贴板"), humanBytes(r.TotalBytes))
 		}
@@ -155,7 +83,7 @@ func formatReceiveBytesText(lang string, r *ReceiveSnapshot) string {
 			return fmt.Sprintf(tr("%s · 已写入剪贴板"), humanBytes(r.BytesReceived))
 		}
 		return tr("已写入剪贴板")
-	case ReceivePhaseFailed:
+	case cuemodel.ReceivePhaseFailed:
 		if r.TotalBytes > 0 {
 			return fmt.Sprintf("%s / %s", humanBytes(r.BytesReceived), humanBytes(r.TotalBytes))
 		}

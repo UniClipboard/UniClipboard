@@ -1,4 +1,5 @@
-package stackui
+// Package window hosts the ephemeral native Floating Stack overlay.
+package window
 
 import (
 	"context"
@@ -9,42 +10,34 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	stackapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/stack"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
-	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/stackui"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
-	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 // Signal delivers state updates or close requests from Helper IPC into the
 // ephemeral Floating Stack window process.
 type Signal struct {
-	Snapshot stackhelper.Snapshot
+	Snapshot stack.Snapshot
 	Close    bool
 }
 
-// Actions connects clickable bottom control bar buttons back to Helper IPC.
-type Actions struct {
-	Prev  func()
-	Next  func()
-	Paste func()
-	Skip  func()
-	Exit  func()
-}
-
 type stackWindow struct {
-	ctx     context.Context
-	cancel  context.CancelFunc
-	cfg     config.Desktop
-	signals <-chan Signal
-	actions Actions
-	native  quickpanel.Platform
+	ctx      context.Context
+	cancel   context.CancelFunc
+	language string
+	signals  <-chan Signal
+	actions  stackui.Callbacks
+	native   quickpanel.Platform
 
 	// The active projection, animator, and native geometry belong to the UI thread.
-	snap         stackhelper.Snapshot
-	mode         DisplayMode
-	cat          CatAnimator
-	view         stackViewState
+	snap         stack.Snapshot
+	mode         stack.DisplayMode
+	cat          stackui.CatAnimator
+	view         stackui.ViewState
 	reduceMotion bool
 	lang         string
 	win          *mygo.Window
@@ -59,24 +52,24 @@ type stackWindow struct {
 // RunWindow displays the ephemeral Floating Stack overlay (cursor-following
 // click-through cards or clickable bottom control bar) without taking focus,
 // and exits cleanly when the session ends.
-func RunWindow(ctx context.Context, cfg config.Desktop, initial stackhelper.Snapshot, signals <-chan Signal, actions Actions) error {
+func RunWindow(ctx context.Context, language, colorMode string, initial stack.Snapshot, signals <-chan Signal, actions stackui.Callbacks) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	w := &stackWindow{
-		ctx:     runCtx,
-		cancel:  cancel,
-		cfg:     cfg,
-		signals: signals,
-		actions: actions,
-		native:  quickpanel.NewNative(),
-		snap:    initial,
+		ctx:      runCtx,
+		cancel:   cancel,
+		language: language,
+		signals:  signals,
+		actions:  actions,
+		native:   quickpanel.NewNative(),
+		snap:     initial,
 	}
 	defer w.cancel()
 
 	if runtime.GOOS == "darwin" {
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 	}
-	if cfg.ColorMode != "" && cfg.ColorMode != "system" {
-		mygo.Theme.SetSource(mygo.ThemeSource(cfg.ColorMode))
+	if colorMode != "" && colorMode != "system" {
+		mygo.Theme.SetSource(mygo.ThemeSource(colorMode))
 	}
 
 	mygo.App.OnWindowAllClosed(func() {
@@ -88,16 +81,17 @@ func RunWindow(ctx context.Context, cfg config.Desktop, initial stackhelper.Snap
 }
 
 func (w *stackWindow) onAppReady() {
-	w.lang = i18n.ResolveLanguage(w.cfg.Language, mygo.App.PreferredLanguages())
+	w.lang = i18n.ResolveLanguage(w.language, mygo.App.PreferredLanguages())
 	w.cat.Trigger(w.snap.LastEvent, time.Now())
+	w.actions.OnLayout = w.onBarLayout
 
 	displays := currentDisplays()
 	cursor, hasCursor, targetRect := w.samplePointerAndTarget(displays)
 	canPos := len(displays) > 0
-	w.mode = SelectDisplayMode(w.snap, hasCursor, canPos)
-	w.view = newStackViewState(w.mode, w.snap, w.cat.Frame(time.Now(), false))
+	w.mode = stackapp.SelectDisplayMode(w.snap, hasCursor, canPos)
+	w.view = stackui.NewViewState(w.mode, w.snap, w.cat.Frame(time.Now(), false))
 
-	width, height := WindowSize(w.mode, w.snap)
+	width, height := stackui.WindowSize(w.mode, w.snap)
 	x, y, _ := w.resolvePosition(w.mode, width, height, cursor, targetRect, displays)
 	w.lastW, w.lastH, w.lastX, w.lastY = width, height, x, y
 
@@ -123,19 +117,12 @@ func (w *stackWindow) onAppReady() {
 			c := ui.Current()
 			ui.Watch(func() bool { return c.Preferences().ReduceMotion }, func(reduced, _ bool) {
 				w.reduceMotion = reduced
-				w.view.cat.Set(w.cat.Frame(c.Now(), reduced))
+				w.view.Cat.Set(w.cat.Frame(c.Now(), reduced))
 			})
-			renderStack(w.view, w.lang, Callbacks{
-				OnPrev:   w.actions.Prev,
-				OnNext:   w.actions.Next,
-				OnPaste:  w.actions.Paste,
-				OnSkip:   w.actions.Skip,
-				OnExit:   w.actions.Exit,
-				onLayout: w.onBarLayout,
-			})
+			w.view.Render(w.lang, w.actions)
 		}),
 	})
-	if w.mode == DisplayCursorStack {
+	if w.mode == stack.DisplayCursorStack {
 		w.win.SetInputRegion([]mygo.Rectangle{})
 	}
 	w.win.ShowInactive()
@@ -143,7 +130,7 @@ func (w *stackWindow) onAppReady() {
 }
 
 func (w *stackWindow) onBarLayout(bounds ui.Rect) {
-	if w.win == nil || w.mode != DisplayControlBar || bounds == w.lastBounds || bounds.W <= 0 || bounds.H <= 0 {
+	if w.win == nil || w.mode != stack.DisplayControlBar || bounds == w.lastBounds || bounds.W <= 0 || bounds.H <= 0 {
 		return
 	}
 	w.lastBounds = bounds
@@ -183,10 +170,10 @@ func (w *stackWindow) applySignal(sig Signal) {
 		return
 	}
 	if sig.Close || !sig.Snapshot.Active {
-		if sig.Snapshot.LastEvent == stackhelper.EventCompleted {
+		if sig.Snapshot.LastEvent == stack.EventCompleted {
 			w.snap = sig.Snapshot
 			w.closing = true
-			w.view.snapshot.Set(sig.Snapshot)
+			w.view.Snapshot.Set(sig.Snapshot)
 			time.AfterFunc(550*time.Millisecond, func() { mygo.RunOnMain(w.quit) })
 			return
 		}
@@ -197,21 +184,21 @@ func (w *stackWindow) applySignal(sig Signal) {
 	now := time.Now()
 	displays := currentDisplays()
 	cursor, hasCursor, targetRect := w.samplePointerAndTarget(displays)
-	nextMode := SelectDisplayMode(sig.Snapshot, hasCursor, len(displays) > 0)
+	nextMode := stackapp.SelectDisplayMode(sig.Snapshot, hasCursor, len(displays) > 0)
 
 	w.snap = sig.Snapshot
 	w.mode = nextMode
 	w.cat.Trigger(sig.Snapshot.LastEvent, now)
 
 	if w.win != nil {
-		if nextMode == DisplayCursorStack {
+		if nextMode == stack.DisplayCursorStack {
 			w.lastBounds = ui.Rect{}
 			w.win.SetInputRegion([]mygo.Rectangle{})
 		}
 		w.syncBounds(nextMode, sig.Snapshot, cursor, targetRect, displays)
-		w.view.snapshot.Set(w.snap)
-		w.view.mode.Set(w.mode)
-		w.view.cat.Set(w.cat.Frame(now, w.reduceMotion))
+		w.view.Snapshot.Set(w.snap)
+		w.view.Mode.Set(w.mode)
+		w.view.Cat.Set(w.cat.Frame(now, w.reduceMotion))
 	}
 }
 
@@ -220,19 +207,19 @@ func (w *stackWindow) onTick(tickCount uint64) {
 		return
 	}
 	now := time.Now()
-	if w.mode == DisplayCursorStack {
+	if w.mode == stack.DisplayCursorStack {
 		displays := currentDisplays()
 		if cursor, hasCursor, _ := w.samplePointerAndTarget(displays); hasCursor {
 			w.syncBounds(w.mode, w.snap, cursor, nil, displays)
 		}
 	}
 	if w.cat.NeedsFastTick(now, w.reduceMotion) || tickCount%18 == 0 {
-		w.view.cat.Set(w.cat.Frame(now, w.reduceMotion))
+		w.view.Cat.Set(w.cat.Frame(now, w.reduceMotion))
 	}
 }
 
-func (w *stackWindow) syncBounds(mode DisplayMode, snap stackhelper.Snapshot, cursor quickpanel.Point, targetRect *quickpanel.Rect, displays []quickpanel.Display) {
-	width, height := WindowSize(mode, snap)
+func (w *stackWindow) syncBounds(mode stack.DisplayMode, snap stack.Snapshot, cursor quickpanel.Point, targetRect *quickpanel.Rect, displays []quickpanel.Display) {
+	width, height := stackui.WindowSize(mode, snap)
 	x, y, ok := w.resolvePosition(mode, width, height, cursor, targetRect, displays)
 	if !ok {
 		x, y = w.lastX, w.lastY
@@ -244,8 +231,8 @@ func (w *stackWindow) syncBounds(mode DisplayMode, snap stackhelper.Snapshot, cu
 	w.win.SetBounds(mygo.Rectangle{X: x, Y: y, Width: width, Height: height})
 }
 
-func (w *stackWindow) resolvePosition(mode DisplayMode, width, height int, cursor quickpanel.Point, targetRect *quickpanel.Rect, displays []quickpanel.Display) (int, int, bool) {
-	if mode == DisplayCursorStack {
+func (w *stackWindow) resolvePosition(mode stack.DisplayMode, width, height int, cursor quickpanel.Point, targetRect *quickpanel.Rect, displays []quickpanel.Display) (int, int, bool) {
+	if mode == stack.DisplayCursorStack {
 		return ResolveCursorStackPosition(cursor, width, height, displays)
 	}
 	return ResolveControlBarPosition(width, height, targetRect, 0, displays)

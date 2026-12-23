@@ -1,6 +1,6 @@
 //go:build desktop_e2e
 
-package setupui
+package setuphost
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 
 // The native acceptance build must never discover personal profiles or touch
 // the system credential store. Only the canonical runner creates this marker.
-func defaultSourceDirectory() (string, error) {
+func DefaultSourceDirectory() (string, error) {
 	profile := os.Getenv("UNIC_DESKTOP_E2E_PROFILE")
 	canonical, err := filepath.EvalSymlinks(profile)
 	if err != nil || !filepath.IsAbs(profile) || profile != canonical || os.Getenv("UNIC_HOME") != profile {
@@ -24,6 +24,6 @@ func defaultSourceDirectory() (string, error) {
 	}
 	return filepath.Join(filepath.Dir(profile), "v1-source"), nil
 }
-func readSourceSecret(context.Context, string, string) ([]byte, error) {
+func ReadSourceSecret(context.Context, string, string) ([]byte, error) {
 	return nil, v1migration.ErrUnlock
 }

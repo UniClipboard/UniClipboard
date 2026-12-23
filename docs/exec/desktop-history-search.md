@@ -243,3 +243,46 @@ changing the original deadlines. It verified that stale generation,
 revision and fingerprint values cannot authorize the pending peer.
 A fresh run passed both cases again, including the inline approval and
 reconnect scenarios. The initial timeouts remain unexplained.
+
+## Stage 8 — independent roles
+
+A startup change can open a second process, close a borrowed service, or leave a
+registration active. A late reply can replace a newer setup choice or unblock an
+unconfirmed install. A role can accidentally pull the window toolkit into a
+decision package or the service client into the renderer. Cue can hide a newer
+slot. Stack can paste twice or lose the active target.
+
+Use the installed launcher and Helper build tags in `production-boundary`.
+Check the transitive graph in both directions. Keep existing process, native
+setup, software view, shortcut, update, notification and coordinator checks.
+Run the native cases with private profiles and the isolated clipboard. Record
+real target paste separately. A simulated target cannot prove focus delivery.
+
+### Stage 8 verification
+
+The macOS run covered first launch, partial migration, later migration,
+independent windows, lightweight shutdown and standalone Quick Panel.
+The first run exposed two errors in the test environment.
+
+- The directory clipboard assigned a new file list generation at write time.
+  The adapter fixture hid it. The fixture now exposes that generation.
+  The replay restored the original file and blocked a replacement during
+  target activation.
+- The short Cue ended 124 ms before the service started the background
+  interval. The scenario now waits for the first active resident sample
+  before launching Cue. The replay recorded Cue and Stack separately.
+
+Both fixture failures also occurred on the stage 2 revision. A later
+process run completed update deferral and duplicate confirmation with a
+simulated installer. A subsequent GUI restart failed to resolve the peer
+executable. Normal shutdown passed 150 cycles. Forcing the owner to exit
+between the operating system's PID and path lookups reproduced the failure
+in all eight cycles. Reconnecting once for the read-only probe detected
+the closed owner in all eight cycles. Each cycle sent one close command.
+
+The installed dependency checks passed on macOS. The launcher and Helper
+also built for Windows and Linux. Windows ran the headless role checks.
+The notification fixture uses the operating system's temporary directory
+so its socket also works on Windows. Native Windows and Linux windows,
+real cross-application insertion and real software installation remain
+outside this run.

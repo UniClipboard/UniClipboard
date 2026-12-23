@@ -10,6 +10,8 @@ Main GUI, setup, Quick Panel, the full Desktop demo and the isolated component d
 
 Core Engine and UI-free CLI/service programs must not acquire either UI dependency. The public control package does not own windows, the clipboard, OS input delivery, networking or persisted application settings. The internal application composition must not become an additional public UI library or an independent theme source.
 
+The Setup, Cue, Stack and Update renderers receive values and emit user actions. They have no service client or application session dependency. Native role hosts own window creation, focus, system access, shortcut registration and paste delivery. Setup, notification, shortcut, update, Cue, Stack and supervision decisions compile without mygo. The resident Helper must exclude the renderers and window hosts.
+
 ## Source and license identity
 
 The sole BoardUI source reference is official MIT export `ec5c5eb3e29c2441be63b9422cd54f411ef23466`. Actual source takes precedence over stale comments or newer skill recipes. Source-derived code/resources retain the BoardUI MIT notice. Embedded Inter 4.1 retains OFL 1.1. Functional Remix assets retain their independent license.

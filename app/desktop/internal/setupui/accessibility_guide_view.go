@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	guidePanelWidth  = 274
-	guidePanelHeight = 316
+	GuidePanelWidth  = 274
+	GuidePanelHeight = 316
 	guidePanelGap    = 14
 )
 
@@ -43,11 +43,11 @@ type GuidePlacement struct {
 	DockSide GuideDockSide
 }
 
-// computeGuidePlacement docks the floating guide beside the System Settings
+// ComputeGuidePlacement docks the floating guide beside the System Settings
 // window (14px to the right by default, automatically flipping to the left
 // when right-side screen space is insufficient), vertically centered and
 // clamped within workArea.
-func computeGuidePlacement(settings, workArea GuideRect, hudW, hudH int) GuidePlacement {
+func ComputeGuidePlacement(settings, workArea GuideRect, hudW, hudH int) GuidePlacement {
 	const edgeMargin = 10
 	spaceRight := (workArea.X + workArea.W) - (settings.X + settings.W + guidePanelGap)
 	spaceLeft := (settings.X - guidePanelGap) - workArea.X
@@ -118,11 +118,7 @@ func scaleRGBA(src image.Image, w, h int) *image.RGBA {
 }
 
 // RenderAccessibilityGuide renders the BoardUI floating companion HUD.
-func RenderAccessibilityGuide(model GuideModel, actions GuideActions) {
-	renderAccessibilityGuide(func() GuideModel { return model }, actions)
-}
-
-func renderAccessibilityGuide(read func() GuideModel, actions GuideActions) {
+func RenderAccessibilityGuide(read func() GuideModel, actions GuideActions) {
 	c := ui.Current()
 	model := ui.Untrack(read)
 	granted := ui.NewMemo(func() bool { return read().Granted })

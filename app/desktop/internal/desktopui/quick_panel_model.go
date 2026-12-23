@@ -11,8 +11,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
-	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -118,7 +118,7 @@ type quickPanelState struct {
 	pointerKnown                              bool
 	onUpdate                                  func()
 	onStartStack                              func([]string)
-	onSendQueued                              func(cuehelper.SendNotice)
+	onSendQueued                              func(cuemodel.SendNotice)
 	measureText                               func(float32, ui.Span) (float32, float32)
 	stableSatellite                           bool
 	satelliteWidth, satelliteHeight           int

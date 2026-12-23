@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -65,9 +66,9 @@ func TestControllerReceiveToActionMorph(t *testing.T) {
 	ctrl := NewController(5*time.Second, "Space", nil)
 	t0 := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 
-	ctrl.UpdateReceive(ReceiveSnapshot{
+	ctrl.UpdateReceive(model.ReceiveSnapshot{
 		OperationID:   "op-1",
-		Phase:         ReceivePhaseReceiving,
+		Phase:         model.ReceivePhaseReceiving,
 		PeerName:      "MacBook Pro",
 		ContentKind:   "file",
 		FileCount:     1,
@@ -85,9 +86,9 @@ func TestControllerReceiveToActionMorph(t *testing.T) {
 
 	// Receive finishes and a follow-up Action Cue arrives immediately.
 	tDone := t0.Add(2 * time.Second)
-	ctrl.UpdateReceive(ReceiveSnapshot{
+	ctrl.UpdateReceive(model.ReceiveSnapshot{
 		OperationID:   "op-1",
-		Phase:         ReceivePhaseCompleted,
+		Phase:         model.ReceivePhaseCompleted,
 		PeerName:      "MacBook Pro",
 		ContentKind:   "file",
 		FileCount:     1,
@@ -107,7 +108,7 @@ func TestControllerReceiveToActionMorph(t *testing.T) {
 		t.Fatal("should not expire during completion beat")
 	}
 	snap := ctrl.Snapshot()
-	if !snap.IsReceiveMode() || snap.Receive.Phase != ReceivePhaseCompleted {
+	if !snap.IsReceiveMode() || snap.Receive.Phase != model.ReceivePhaseCompleted {
 		t.Fatalf("expected completed receive during 300ms beat, got %+v", snap)
 	}
 
@@ -145,9 +146,9 @@ func TestControllerReceiveOnlyAndFailedExpiry(t *testing.T) {
 	t0 := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 
 	ctrl := NewController(5*time.Second, "Space", nil)
-	ctrl.UpdateReceive(ReceiveSnapshot{
+	ctrl.UpdateReceive(model.ReceiveSnapshot{
 		OperationID: "op-only",
-		Phase:       ReceivePhaseCompleted,
+		Phase:       model.ReceivePhaseCompleted,
 		PeerName:    "iPhone",
 		ContentKind: "image",
 		TotalBytes:  12 << 20,
@@ -161,9 +162,9 @@ func TestControllerReceiveOnlyAndFailedExpiry(t *testing.T) {
 	}
 
 	ctrlFail := NewController(5*time.Second, "Space", nil)
-	ctrlFail.UpdateReceive(ReceiveSnapshot{
+	ctrlFail.UpdateReceive(model.ReceiveSnapshot{
 		OperationID: "op-fail",
-		Phase:       ReceivePhaseFailed,
+		Phase:       model.ReceivePhaseFailed,
 		PeerName:    "MacBook Pro",
 		ContentKind: "directory",
 		TotalBytes:  100 << 20,

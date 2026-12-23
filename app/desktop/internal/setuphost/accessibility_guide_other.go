@@ -1,6 +1,6 @@
 //go:build !darwin
 
-package setupui
+package setuphost
 
 import (
 	"errors"

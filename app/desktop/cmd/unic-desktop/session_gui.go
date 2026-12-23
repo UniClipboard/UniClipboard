@@ -11,14 +11,15 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
+	"github.com/uniclipboard/unic/app/desktop/internal/setuphost"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupui"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
@@ -51,6 +52,7 @@ type desktopSession struct {
 	dir                    string
 	startup                *desktopStartupClient
 	setup                  *setupui.Screen
+	onboarding             *setupflow.Session
 	setupMigrationOnly     bool
 	skipPreparingHold      bool
 	runtime                *desktopRuntime
@@ -103,52 +105,66 @@ func (s *desktopSession) windowCornerRadius() float32 {
 
 // setupAccessibilityCheck can be overridden by the desktop_e2e fixture build
 // so automated E2E runs stay independent of host OS TCC state.
-var setupAccessibilityCheck = setupui.CheckAccessibilityGranted
+var setupAccessibilityCheck = setuphost.CheckAccessibilityGranted
 
 func (s *desktopSession) showSetup(migrationOnly bool) {
 	s.setupMigrationOnly = migrationOnly
-	s.setup = setupui.New(s.flow, s.currentLanguage(), migrationOnly, func(discardPending bool) {
-		mode := host.FinishSetup
-		if discardPending {
-			mode = host.SkipMigration
-		}
-		s.startRuntime(mode)
-	})
-	if runtime.GOOS == "darwin" && !migrationOnly {
-		s.setup.SetAccessibilityHooks(setupui.AccessibilityHooks{
-			Check: setupAccessibilityCheck,
-			OpenGuide: func(language string, colors *boardui.ColorTheme, onGranted, onClosed func()) (func(), error) {
-				invalidate := func() {
-					if s.g != nil && s.g.win != nil {
-						s.invalidate()
-					}
-				}
-				guide, err := setupui.OpenAccessibilityGuide(setupui.AccessibilityGuideConfig{
-					Language: language,
-					Colors:   colors,
-					OnGranted: func() {
-						onGranted()
-						invalidate()
-					},
-					OnClosed: func() {
-						onClosed()
-						invalidate()
-					},
-				})
-				if err != nil {
-					return nil, err
-				}
-				return guide.Close, nil
-			},
-			FocusHost: func() {
-				if s.g != nil && s.g.win != nil {
-					s.g.win.Show()
-					s.g.win.Focus()
-					s.invalidate()
-				}
-			},
-		})
+	if s.onboarding != nil {
+		s.onboarding.RequestClose(nil)
 	}
+	screen := setupui.New(s.currentLanguage())
+	hooks := setupflow.Host{
+		Post:          s.g.win.Update,
+		Publish:       screen.Present,
+		DefaultSource: setuphost.DefaultSourceDirectory,
+		ReadSecret:    setuphost.ReadSourceSecret,
+		PickSource: func(source string) (string, error) {
+			language, _ := screen.Appearance()
+			selected, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: i18n.Translate(language, "选择 v1 数据目录"), Directory: true, DefaultPath: source})
+			if err != nil || len(selected) == 0 {
+				return "", err
+			}
+			return selected[0], nil
+		},
+		Enter: func(discardPending bool) {
+			mode := host.FinishSetup
+			if discardPending {
+				mode = host.SkipMigration
+			}
+			s.startRuntime(mode)
+		},
+	}
+	if runtime.GOOS == "darwin" && !migrationOnly {
+		hooks.CheckAccess = setupAccessibilityCheck
+		hooks.OpenGuide = func(onGranted, onClosed func()) (func(), error) {
+			language, colors := screen.Appearance()
+			guide, err := setuphost.OpenAccessibilityGuide(setuphost.AccessibilityGuideConfig{
+				Language: language, Colors: colors,
+				OnGranted: func() { s.g.win.Update(onGranted) },
+				OnClosed:  func() { s.g.win.Update(onClosed) },
+			})
+			if err != nil {
+				return nil, err
+			}
+			return guide.Close, nil
+		}
+		hooks.FocusHost = func() {
+			if s.g != nil && s.g.win != nil {
+				s.g.win.Show()
+				s.g.win.Focus()
+				s.invalidate()
+			}
+		}
+	}
+	flow := setupflow.NewSession(s.flow, migrationOnly, hooks)
+	screen.Bind(setupui.Actions{
+		Begin: flow.Begin, Redetect: flow.Redetect, Pick: flow.Pick, Stop: flow.Stop,
+		ConfirmMigration: flow.ConfirmMigration, SkipMigration: flow.SkipMigration,
+		DismissMigrationPrompt: flow.DismissMigrationPrompt, Enter: flow.Enter,
+		StartAccessibilityGuide: flow.StartAccessibilityGuide, SkipAccessibility: flow.Enter,
+	}, flow.Start)
+	s.setup, s.onboarding = screen, flow
+	flow.DetectSource()
 	s.setup.SetWindowChrome(s.leadingWindowControls, func(root ui.Element) {
 		c := ui.Current()
 		s.decorateRoot(root, 1, c.Theme().Dark)
@@ -339,7 +355,10 @@ func (s *desktopSession) openHistory(flow *setupflow.Flow) {
 	s.skipPreparingHold = wasSetup && !s.setupMigrationOnly
 	s.setupMigrationOnly = false
 	s.flow = flow
-	s.setup = nil
+	if s.onboarding != nil {
+		s.onboarding.RequestClose(nil)
+	}
+	s.setup, s.onboarding = nil, nil
 	s.startupPhase = "history"
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.startup.send("history", "")
@@ -446,7 +465,7 @@ func (s *desktopSession) openHistory(flow *setupflow.Flow) {
 func (s *desktopSession) checkUpdateOwner(ctx context.Context, screen *desktopui.Desktop) error {
 	checkCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	var status host.UpdateStatus
+	var status desktopmodel.UpdateStatus
 	err := desktopprocess.Call(checkCtx, s.dir, desktopprocess.Helper, "resolve-update-owner", nil, &status)
 	if err == nil && status.Supported {
 		socket, pathErr := paths.Socket()
@@ -484,9 +503,9 @@ func (s *desktopSession) saveUpdatePreferences(autoCheck, autoDownload *bool) {
 		s.g.updates.AutoDownloadUpdate = *autoDownload
 	}
 	s.g.mu.Unlock()
-	req := host.UpdatePrefsRequest{AutoCheckUpdate: autoCheck, AutoDownloadUpdate: autoDownload}
+	req := desktopmodel.UpdatePrefsRequest{AutoCheckUpdate: autoCheck, AutoDownloadUpdate: autoDownload}
 	host.NativeAsync(func(ctx context.Context) error {
-		var st host.UpdateStatus
+		var st desktopmodel.UpdateStatus
 		err := desktopprocess.Call(ctx, s.dir, desktopprocess.Helper, "set-update-prefs", req, &st)
 		if err == nil {
 			s.g.mu.Lock()
@@ -587,7 +606,7 @@ func (s *desktopSession) followHost(ctx context.Context) {
 func (s *desktopSession) startFailed() {
 	s.message = "无法启动应用。请检查数据目录和后台服务，然后重试。"
 	if s.setup != nil {
-		s.setup.EnterFailed(s.message)
+		s.onboarding.EnterFailed()
 	}
 	s.invalidate()
 }
@@ -705,12 +724,15 @@ func (s *desktopSession) requestQuit(e *mygo.QuitEvent) {
 		s.closing = true
 		return
 	}
-	if s.setup != nil && !s.setup.RequestClose(func() { s.closing = false; mygo.App.Quit() }) {
+	if s.setup != nil {
+		s.setup.ClearPassphrase()
+	}
+	if s.onboarding != nil && !s.onboarding.RequestClose(func() { s.closing = false; mygo.App.Quit() }) {
 		e.PreventDefault()
 		s.closing = true
 	}
-
 }
+
 func (s *desktopSession) close() {
 	s.workers.Wait()
 	if r := s.runtime; r != nil {

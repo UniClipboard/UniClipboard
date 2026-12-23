@@ -3,6 +3,8 @@
 # Purpose: Build independent launcher, resident Helper and demo commands and verify their dependency and embedded catalogue boundaries.
 # Steps: Inspect production, shared renderer and translation dependencies, and native window creation call sites; check the entry package and build tags of each installed program; run demo help without opening a GUI.
 #   Inspect the history session, preview host, history edits, settings, devices, event routing, the standalone history driver and the shared value model with installed launcher tags.
+#   Check setup, Cue, Stack, lifecycle, notifications, global shortcuts and updates. Inspect the standalone renderers in the opposite direction.
+#   Repeat the decision and model checks with the installed Helper tags for packages linked into the resident process.
 # Expected: The installed launcher and Helper have distinct entry packages. The launcher imports desktopui and i18n without the resident runtime. The Helper excludes window packages. Production excludes desktopdemo and embeds locales from i18n; application windows and flyouts use windowchrome; the demo command builds and prints help.
 # Forbidden: UI dependencies in history, event routing or the driver, service clients in the shared model, window packages in Helper, resident runtime in the installed launcher, demo dependencies in production, translations in desktopui, window creation outside windowchrome, skipped checks, or native window launch.
 

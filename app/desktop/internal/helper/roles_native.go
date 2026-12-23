@@ -6,15 +6,22 @@ import (
 	"errors"
 	"os"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	cueapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/cue"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/notifications"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/stack"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/update"
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+	stackmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
-	"github.com/uniclipboard/unic/app/desktop/internal/lifecycle"
-	"github.com/uniclipboard/unic/app/desktop/internal/notifications"
+	nativenotifications "github.com/uniclipboard/unic/app/desktop/internal/notifications"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/app/desktop/internal/resourcereport"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
@@ -96,33 +103,48 @@ func runTray(settings *config.Manager, background bool) (resultErr error) {
 	return mygo.App.Run()
 }
 
+// Dispatch asynchronously even when a coordinator is called from a shortcut callback.
+func dispatchOverlay(fn func()) { go mygo.RunOnMain(fn) }
+
 // initOverlays installs the coordinators before the first IPC request can arrive.
 func (r *trayRuntime) initOverlays() {
 	ctx, settings := r.ctx, r.settings
-	r.cue = cuehelper.New(r.dir, r.socket, r.client(), func() config.DesktopCue {
-		value := settings.Current().Desktop.Cue
-		r.mu.Lock()
-		blocked := r.paused || r.retiring
-		r.mu.Unlock()
-		if blocked {
-			disabled := false
-			value.Enabled = &disabled
-		}
-		return value
+	r.cue = cueapp.New(cueapp.Options{
+		Client:    r.client(),
+		Overlay:   cuehelper.Overlay{Dir: r.dir, Socket: r.socket},
+		Shortcuts: mygo.GlobalShortcut,
+		RunOnMain: dispatchOverlay,
+		Execute:   cuehelper.ExecuteActionOutput,
+		Config: func() config.DesktopCue {
+			value := settings.Current().Desktop.Cue
+			r.mu.Lock()
+			blocked := r.paused || r.retiring
+			r.mu.Unlock()
+			if blocked {
+				disabled := false
+				value.Enabled = &disabled
+			}
+			return value
+		},
 	})
-	stackSyncCh := make(chan stackhelper.Snapshot, 8)
-	r.stack = stackhelper.New(stackhelper.Options{
-		Client: r.client(),
+	stackSyncCh := make(chan stackmodel.Snapshot, 8)
+	r.stack = stack.New(stack.Options{
+		History:          r.client(),
+		Registrar:        mygo.GlobalShortcut,
+		RunOnMain:        dispatchOverlay,
+		PasteInterceptor: quickpanel.RegisterPasteIntercept,
 		Config: func() config.DesktopStack {
 			return settings.Current().Desktop.Stack
 		},
-		ShortcutsFn: func() stackhelper.SessionShortcuts {
-			return stackhelper.SessionShortcutsFromOverrides(settings.Current().Desktop.Shortcuts)
+		ShortcutsFn: func() stack.SessionShortcuts {
+			wayland := runtime.GOOS == "linux" &&
+				(strings.EqualFold(os.Getenv("XDG_SESSION_TYPE"), "wayland") || os.Getenv("WAYLAND_DISPLAY") != "")
+			return stack.SessionShortcutsFromOverrides(settings.Current().Desktop.Shortcuts, wayland)
 		},
-		OnStateChange: func(snap stackhelper.Snapshot) {
+		OnStateChange: func(snap stackmodel.Snapshot) {
 			r.cue.SetSuppressed("floating_stack", snap.Active)
 			// Keep Cue suppressed while the main thread determines the first window size.
-			if snap.ShortcutsPending && snap.DisplayModePref != config.StackDisplayCue {
+			if stack.WaitForShortcuts(snap) {
 				return
 			}
 			select {
@@ -154,7 +176,7 @@ func (r *trayRuntime) initOverlays() {
 func (r *trayRuntime) nativeCommand(call context.Context, command string, raw json.RawMessage) (any, error) {
 	switch command {
 	case "cue-visible", "cue-hidden":
-		var in cuehelper.Visibility
+		var in cuemodel.Visibility
 		if err := json.Unmarshal(raw, &in); err != nil || in.CueID == "" {
 			return nil, errors.New("missing cue_id")
 		}
@@ -180,7 +202,7 @@ func (r *trayRuntime) nativeCommand(call context.Context, command string, raw js
 		r.cue.SetSuppressed("quick_panel", in.Visible)
 		return nil, nil
 	case "send-cue":
-		var notice cuehelper.SendNotice
+		var notice cuemodel.SendNotice
 		if err := json.Unmarshal(raw, &notice); err != nil || (notice.OperationID == "" && notice.RequestID == "") {
 			return nil, errors.New("missing send operation id")
 		}
@@ -189,7 +211,7 @@ func (r *trayRuntime) nativeCommand(call context.Context, command string, raw js
 	case "cue-send-status":
 		return r.cue.PendingSend(), nil
 	case "stack-start":
-		var req stackhelper.StartRequest
+		var req stackmodel.StartRequest
 		if len(raw) > 0 {
 			if err := json.Unmarshal(raw, &req); err != nil {
 				return nil, err
@@ -225,20 +247,8 @@ func (r *trayRuntime) bindApplication(owner *desktopprocess.Owner, launcherStart
 			return err
 		})
 	}
-	r.updatePrefs = func(req host.UpdatePrefsRequest) host.UpdateStatus {
-		base := r.currentUpdater()
-		if !base.Supported {
-			return base
-		}
-		ctx, cancel := context.WithTimeout(r.ctx, time.Second)
-		defer cancel()
-		prefs, err := r.client().SetDesktopUpdatePreferences(ctx, api.DesktopUpdatePreferences{
-			AutoCheckUpdate: req.AutoCheckUpdate, AutoDownloadUpdate: req.AutoDownloadUpdate,
-		})
-		if err != nil {
-			return desktopUpdateStatus(ctx, r.socket, base)
-		}
-		return withDesktopUpdateStatus(base, prefs)
+	r.updatePrefs = func(req desktopmodel.UpdatePrefsRequest) desktopmodel.UpdateStatus {
+		return update.SavePreferences(r.ctx, r.client(), r.currentUpdater(), req)
 	}
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
@@ -257,6 +267,7 @@ func (r *trayRuntime) bindApplication(owner *desktopprocess.Owner, launcherStart
 	}
 	showQuickPanel = func() { host.NativeAsync(r.openPanel) }
 	notifier := notifications.New(notifications.Options{
+		Deliverer:  nativenotifications.MyGoDeliverer{},
 		Config:     func() config.Desktop { return settings.Current().Desktop },
 		OnNavigate: openDesktopRoute,
 		OnError:    func(error) { host.LogFailure() },
@@ -265,7 +276,7 @@ func (r *trayRuntime) bindApplication(owner *desktopprocess.Owner, launcherStart
 			r.stack.Observe(ev)
 			r.observePanelCopy(ev)
 		},
-		PlayReceiveSound: notifications.PlayReceiveChime,
+		PlayReceiveSound: nativenotifications.PlayReceiveChime,
 	})
 	r.testNotification = notifier.SendTest
 	mygo.App.OnNotificationClick(notifier.HandleClick)
@@ -296,7 +307,9 @@ func (r *trayRuntime) startNative(portalAvailable bool, reporter *resourcereport
 	} else {
 		stackClipboard = clipboardintegration.NewPanelClipboard(r.dir, host.NewBoard())
 	}
-	r.stack.SetRuntime(nativePlatform, stackClipboard)
+	r.stack.SetPaste(stackhelper.Paster{
+		Client: r.client(), Platform: nativePlatform, Clipboard: stackClipboard, RunOnMain: dispatchOverlay,
+	}.Paste)
 	stopShortcuts := r.bindShortcuts(nativePlatform, portalAvailable)
 	r.bindTargetCapture(nativePlatform)
 	r.bindLogin()
@@ -331,7 +344,7 @@ func (r *trayRuntime) startNative(portalAvailable bool, reporter *resourcereport
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		r.stack.Stop()
 		closeStackCtx, closeStackCancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-		syncStackOverlay(closeStackCtx, r.dir, r.socket, stackhelper.Snapshot{Active: false})
+		syncStackOverlay(closeStackCtx, r.dir, r.socket, stackmodel.Snapshot{Active: false})
 		closeStackCancel()
 		r.cue.Stop()
 		if stopWake != nil {
@@ -437,82 +450,7 @@ func (r *trayRuntime) watchSettings(trayCtrl *trayController, reporter *resource
 	go func() { _ = settings.Watch(ctx) }()
 }
 
-const (
-	supervisePollInterval = 2 * time.Second
-	superviseRetryMax     = 30 * time.Second
-)
-
-func (r *trayRuntime) supervise() {
-	r.superviseWith(supervisePollInterval, superviseRetryMax, r.start)
-}
-
-func (r *trayRuntime) superviseWith(poll, maxBackoff time.Duration, startFn func(context.Context, host.StartMode) error) {
-	if poll <= 0 {
-		poll = supervisePollInterval
-	}
-	if maxBackoff < poll {
-		maxBackoff = poll
-	}
-	retryDelay := poll
-	timer := time.NewTimer(poll)
-	defer timer.Stop()
-	for {
-		select {
-		case <-r.ctx.Done():
-			return
-		case <-timer.C:
-			if r.superviseStep(startFn) {
-				timer.Reset(retryDelay)
-				retryDelay = min(retryDelay*2, maxBackoff)
-			} else {
-				retryDelay = poll
-				timer.Reset(poll)
-			}
-		}
-	}
-}
-
-func (r *trayRuntime) superviseStep(startFn func(context.Context, host.StartMode) error) (startFailed bool) {
-	r.runtimeMu.Lock()
-	service := r.service
-	active := r.adapterCancel != nil
-	wanted := r.wanted
-	r.runtimeMu.Unlock()
-	if !wanted {
-		return false
-	}
-	if !active {
-		ctx, cancel := context.WithTimeout(r.ctx, 35*time.Second)
-		err := startFn(ctx, host.StartNormally)
-		cancel()
-		return err != nil
-	}
-	if !r.serviceFailed(service) {
-		return false
-	}
-	_ = r.pause(false)
-	ctx, cancel := context.WithTimeout(r.ctx, 35*time.Second)
-	err := startFn(ctx, host.StartNormally)
-	cancel()
-	return err != nil
-}
-
-func (r *trayRuntime) serviceFailed(service *lifecycle.Process) bool {
-	if service != nil {
-		select {
-		case <-service.Done():
-			return true
-		default:
-			return false
-		}
-	}
-	ctx, cancel := context.WithTimeout(r.ctx, time.Second)
-	_, err := r.client().Service(ctx)
-	cancel()
-	return err != nil
-}
-
-func syncStackOverlay(ctx context.Context, dir, socket string, snap stackhelper.Snapshot) {
+func syncStackOverlay(ctx context.Context, dir, socket string, snap stackmodel.Snapshot) {
 	callCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	if !snap.Active {

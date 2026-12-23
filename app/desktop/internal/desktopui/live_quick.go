@@ -15,9 +15,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -298,7 +298,7 @@ func submitQuickSend(ctx context.Context, client *api.Client, reqID, entryID str
 	return out, ok
 }
 
-func (p *quickPanelState) finishQuickSend(sendCtx context.Context, gen uint64, cancel context.CancelFunc, notice cuehelper.SendNotice, succeeded bool) {
+func (p *quickPanelState) finishQuickSend(sendCtx context.Context, gen uint64, cancel context.CancelFunc, notice cuemodel.SendNotice, succeeded bool) {
 	defer cancel()
 	if p.sendGen != gen || !p.visible || sendCtx.Err() != nil {
 		return
@@ -355,7 +355,7 @@ func (p *quickPanelState) liveSendTo(target string) {
 			cancel()
 			return
 		}
-		notice := cuehelper.SendNotice{
+		notice := cuemodel.SendNotice{
 			OperationID: string(out.OperationID),
 			RequestID:   cmp.Or(string(out.RequestID), reqID),
 			TargetName:  targetName,

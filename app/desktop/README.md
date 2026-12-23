@@ -19,7 +19,11 @@ unic-desktop --quick-panel / --role quick-panel --+
 | `build` | Build the launcher, private Helper and pairing receipt together |
 | `cmd/unic-desktop` | Public launcher, GUI, Quick Panel, Cue, Stack and Update roles |
 | `cmd/unic-helper` | Private entry point for the installed resident process |
-| `internal/helper` | Tray, global shortcuts, notifications, service supervision and session lifecycle |
+| `internal/helper` | Resident tray and native registration, delivery and role adapters |
+| `internal/lifecycle` | Service ownership and supervision |
+| `internal/setupflow`, `internal/setuphost`, `internal/setupui` | Setup decisions, platform operations and rendering respectively |
+| `internal/desktopapp/{cue,stack,notifications,shortcuts,update}` | Role decisions and service operations without window dependencies |
+| `internal/cue`, `internal/stackui`, `internal/desktopui/updatewindow` | Role renderers. Cue and Stack use separate native window subpackages |
 | `internal/desktophost` | Shared role startup, activation payloads, clipboard adapters and resource reporting |
 | `internal/display` | Live display backend detection for the shortcut host and window decoration |
 | `internal/desktopprocess` | Profile role locks, private activation IPC and OS peer executable verification |

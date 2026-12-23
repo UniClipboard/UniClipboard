@@ -8,7 +8,7 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/notifications"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/notifications"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 

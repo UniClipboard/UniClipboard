@@ -9,8 +9,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
-	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 func TestRenderPillAllScenariosAndIcons(t *testing.T) {
@@ -23,7 +23,7 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 	if closeIconSVG() == nil {
 		t.Fatal("nil close icon svg")
 	}
-	for _, phase := range []ReceivePhase{ReceivePhaseReceiving, ReceivePhaseCompleted, ReceivePhaseFailed} {
+	for _, phase := range []cuemodel.ReceivePhase{cuemodel.ReceivePhaseReceiving, cuemodel.ReceivePhaseCompleted, cuemodel.ReceivePhaseFailed} {
 		if receiveStatusIconSVG(phase) == nil {
 			t.Fatalf("nil receive status svg for phase %v", phase)
 		}
@@ -31,60 +31,57 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 
 	scenarios := []struct {
 		name  string
-		state PillState
+		state cuemodel.PillState
 	}{
 		{
 			name: "single",
-			state: PillState{
+			state: cuemodel.PillState{
 				Shortcut: "Space",
 				Progress: 0.72,
-				Slot: &api.CueSlot{
-					CueID:     "cue-single",
-					HistoryID: "h1",
-					Actions: []api.CueActionItem{
-						{Key: "host.open/url", Kind: api.CueActionKindHostOpen, Title: "打开网页", Icon: "globe"},
+				Slot: &cuemodel.Slot{
+					CueID: "cue-single",
+					Actions: []cuemodel.Action{
+						{Key: "host.open/url", Title: "打开网页", Icon: "globe"},
 					},
 				},
 			},
 		},
 		{
 			name: "dual",
-			state: PillState{
+			state: cuemodel.PillState{
 				Shortcut: "Space",
 				Progress: 0.65,
-				Slot: &api.CueSlot{
-					CueID:     "cue-dual",
-					HistoryID: "h2",
-					Actions: []api.CueActionItem{
-						{Key: "host.open/url", Kind: api.CueActionKindHostOpen, Title: "打开链接", Icon: "globe"},
-						{Key: "wenshushu/share", PluginID: "wenshushu", Title: "文叔叔分享", Icon: "share"},
+				Slot: &cuemodel.Slot{
+					CueID: "cue-dual",
+					Actions: []cuemodel.Action{
+						{Key: "host.open/url", Title: "打开链接", Icon: "globe"},
+						{Key: "wenshushu/share", Title: "文叔叔分享", Icon: "share"},
 					},
 				},
 			},
 		},
 		{
 			name: "triple",
-			state: PillState{
+			state: cuemodel.PillState{
 				Shortcut: "Space",
 				Progress: 0.45,
-				Slot: &api.CueSlot{
-					CueID:     "cue-triple",
-					HistoryID: "h3",
-					Actions: []api.CueActionItem{
-						{Key: "host.open/url", Kind: api.CueActionKindHostOpen, Title: "打开链接", Icon: "globe"},
-						{Key: "qr/show", PluginID: "qr", Title: "生成二维码", Icon: "qr"},
-						{Key: "text/plain", PluginID: "text", Title: "转纯文本", Icon: "text"},
+				Slot: &cuemodel.Slot{
+					CueID: "cue-triple",
+					Actions: []cuemodel.Action{
+						{Key: "host.open/url", Title: "打开链接", Icon: "globe"},
+						{Key: "qr/show", Title: "生成二维码", Icon: "qr"},
+						{Key: "text/plain", Title: "转纯文本", Icon: "text"},
 					},
 				},
 			},
 		},
 		{
 			name: "receive_determinate",
-			state: PillState{
+			state: cuemodel.PillState{
 				AnimTime: 0.4,
-				Receive: &ReceiveSnapshot{
+				Receive: &cuemodel.ReceiveSnapshot{
 					OperationID:   "op-det",
-					Phase:         ReceivePhaseReceiving,
+					Phase:         cuemodel.ReceivePhaseReceiving,
 					PeerName:      "MacBook Pro",
 					ContentKind:   "file",
 					FileCount:     1,
@@ -96,11 +93,11 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 		},
 		{
 			name: "receive_indeterminate",
-			state: PillState{
+			state: cuemodel.PillState{
 				AnimTime: 0.65,
-				Receive: &ReceiveSnapshot{
+				Receive: &cuemodel.ReceiveSnapshot{
 					OperationID:   "op-indet",
-					Phase:         ReceivePhaseReceiving,
+					Phase:         cuemodel.ReceivePhaseReceiving,
 					PeerName:      "iPad",
 					ContentKind:   "file",
 					FileCount:     3,
@@ -112,10 +109,10 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 		},
 		{
 			name: "receive_completed",
-			state: PillState{
-				Receive: &ReceiveSnapshot{
+			state: cuemodel.PillState{
+				Receive: &cuemodel.ReceiveSnapshot{
 					OperationID:   "op-done",
-					Phase:         ReceivePhaseCompleted,
+					Phase:         cuemodel.ReceivePhaseCompleted,
 					PeerName:      "MacBook Pro",
 					ContentKind:   "file",
 					FileCount:     1,
@@ -127,10 +124,10 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 		},
 		{
 			name: "receive_failed",
-			state: PillState{
-				Receive: &ReceiveSnapshot{
+			state: cuemodel.PillState{
+				Receive: &cuemodel.ReceiveSnapshot{
 					OperationID:   "op-fail",
-					Phase:         ReceivePhaseFailed,
+					Phase:         cuemodel.ReceivePhaseFailed,
 					PeerName:      "MacBook Pro",
 					ContentKind:   "directory",
 					BytesReceived: 55 << 20,
@@ -141,13 +138,13 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 		},
 		{
 			name: "morph_mid",
-			state: PillState{
+			state: cuemodel.PillState{
 				Shortcut: "Space",
 				Progress: 0.96,
 				MorphT:   0.52,
-				PrevRecv: &ReceiveSnapshot{
+				PrevRecv: &cuemodel.ReceiveSnapshot{
 					OperationID:   "op-morph",
-					Phase:         ReceivePhaseCompleted,
+					Phase:         cuemodel.ReceivePhaseCompleted,
 					PeerName:      "MacBook Pro",
 					ContentKind:   "file",
 					FileCount:     1,
@@ -155,12 +152,11 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 					TotalBytes:    48 << 20,
 					Fraction:      1,
 				},
-				Slot: &api.CueSlot{
-					CueID:     "cue-morph",
-					HistoryID: "hm",
-					Actions: []api.CueActionItem{
-						{Key: "host.open/file", Kind: api.CueActionKindHostOpen, Title: "打开文件", Icon: "file"},
-						{Key: "host.open/reveal", Kind: api.CueActionKindHostOpen, Title: "访达中显示", Icon: "folder"},
+				Slot: &cuemodel.Slot{
+					CueID: "cue-morph",
+					Actions: []cuemodel.Action{
+						{Key: "host.open/file", Title: "打开文件", Icon: "file"},
+						{Key: "host.open/reveal", Title: "访达中显示", Icon: "folder"},
 					},
 				},
 			},
@@ -225,8 +221,8 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 
 func TestRetainedPillProgressMorphAndActions(t *testing.T) {
 	const lang = "en"
-	recv := ReceiveSnapshot{OperationID: "inbound", Phase: ReceivePhaseReceiving, TotalBytes: 100, BytesReceived: 25, Fraction: .25}
-	start := PillState{Receive: &recv, Language: lang}
+	recv := cuemodel.ReceiveSnapshot{OperationID: "inbound", Phase: cuemodel.ReceivePhaseReceiving, TotalBytes: 100, BytesReceived: 25, Fraction: .25}
+	start := cuemodel.PillState{Receive: &recv, Language: lang}
 	state := ui.NewSignal(start)
 	var layoutID, cancelled, triggered, dismissed string
 	var bounds ui.Rect
@@ -239,7 +235,7 @@ func TestRetainedPillProgressMorphAndActions(t *testing.T) {
 			OnDismiss:       func(id string) { dismissed = id },
 			OnCancelReceive: func(id string) { cancelled = id },
 			OnHover:         func(in bool) { hovered = in },
-			onLayout:        func(id string, r ui.Rect) { layoutID, bounds = id, r },
+			OnLayout:        func(id string, r ui.Rect) { layoutID, bounds = id, r },
 		})
 	}, 500, 100)
 	t.Cleanup(tt.Close)
@@ -265,13 +261,13 @@ func TestRetainedPillProgressMorphAndActions(t *testing.T) {
 	}
 
 	finished := progressed
-	finished.Phase = ReceivePhaseCompleted
-	morph := PillState{
+	finished.Phase = cuemodel.ReceivePhaseCompleted
+	morph := cuemodel.PillState{
 		Language: lang,
 		PrevRecv: &finished,
 		MorphT:   .5,
 		Progress: .9,
-		Slot: &api.CueSlot{CueID: "first", Actions: []api.CueActionItem{
+		Slot: &cuemodel.Slot{CueID: "first", Actions: []cuemodel.Action{
 			{Key: "open", Title: "Open first"},
 		}},
 	}
@@ -287,7 +283,7 @@ func TestRetainedPillProgressMorphAndActions(t *testing.T) {
 
 	morph.PrevRecv = nil
 	morph.MorphT = 1
-	morph.Slot = &api.CueSlot{CueID: "second", Actions: []api.CueActionItem{
+	morph.Slot = &cuemodel.Slot{CueID: "second", Actions: []cuemodel.Action{
 		{Key: "open", Title: "Open next"},
 	}}
 	state.Set(morph)

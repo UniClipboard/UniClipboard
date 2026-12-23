@@ -4,6 +4,7 @@ import (
 	"sync"
 	"time"
 
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -26,9 +27,9 @@ type Controller struct {
 	mu            sync.Mutex
 	slot          *api.CueSlot
 	pendingSlot   *api.CueSlot
-	receive       *ReceiveSnapshot
-	prevRecv      *ReceiveSnapshot
-	send          *SendSnapshot
+	receive       *model.ReceiveSnapshot
+	prevRecv      *model.ReceiveSnapshot
+	send          *model.SendSnapshot
 	phaseEntered  time.Time
 	morphStart    time.Time
 	morphT        float32
@@ -46,40 +47,6 @@ type Controller struct {
 	shortcut      string
 	closed        bool
 	onKeepAlive   func(cueID string)
-}
-
-// PillState is a thread-safe render snapshot for the Floating Pill UI.
-type PillState struct {
-	Slot     *api.CueSlot
-	Receive  *ReceiveSnapshot
-	PrevRecv *ReceiveSnapshot // non-nil while morphing from receive -> action
-	Send     *SendSnapshot
-	MorphT   float32 // 0..1 morph progress (1 when settled in action mode)
-	AnimTime float64 // monotonic seconds for subtle motion cues
-	Language string
-	Shortcut string
-	Progress float32 // 1.0 = full time remaining, 0.0 = expired
-	Hovered  bool
-	PulseSeq int
-	Closed   bool
-}
-
-// IsMorphing reports whether the pill is actively transitioning from a
-// completed receive into a follow-up Action Cue.
-func (s PillState) IsMorphing() bool {
-	return s.Slot != nil && s.PrevRecv != nil && s.MorphT < 1
-}
-
-// IsReceiveMode reports whether the pill is currently displaying receive state
-// (receiving, completed, or failed) rather than an Action Cue.
-func (s PillState) IsReceiveMode() bool {
-	return s.Slot == nil && s.Receive != nil
-}
-
-// IsSendMode reports whether the pill is currently displaying outbound send
-// progress or completion state.
-func (s PillState) IsSendMode() bool {
-	return s.Slot == nil && s.Receive == nil && s.Send != nil
 }
 
 // NewController creates a Cue controller with the configured display duration
@@ -122,10 +89,10 @@ func (c *Controller) Update(slot api.CueSlot, now time.Time) {
 	// instead of abruptly replacing the capsule mid-transfer.
 	if c.slot == nil && c.receive != nil {
 		switch c.receive.Phase {
-		case ReceivePhaseReceiving:
+		case model.ReceivePhaseReceiving:
 			c.pendingSlot = &cp
 			return
-		case ReceivePhaseCompleted:
+		case model.ReceivePhaseCompleted:
 			if !c.phaseEntered.IsZero() && now.Sub(c.phaseEntered) < completedMorphDelay {
 				c.pendingSlot = &cp
 				return
@@ -136,7 +103,7 @@ func (c *Controller) Update(slot api.CueSlot, now time.Time) {
 	}
 
 	// Defer replacing an active outbound transfer until it finishes.
-	if c.slot == nil && c.receive == nil && c.send != nil && c.send.Phase == SendPhaseSending {
+	if c.slot == nil && c.receive == nil && c.send != nil && c.send.Phase == model.SendPhaseSending {
 		c.pendingSlot = &cp
 		return
 	}
@@ -151,7 +118,7 @@ func (c *Controller) Update(slot api.CueSlot, now time.Time) {
 }
 
 // UpdateReceive updates the active receive-progress state in place.
-func (c *Controller) UpdateReceive(snap ReceiveSnapshot, now time.Time) {
+func (c *Controller) UpdateReceive(snap model.ReceiveSnapshot, now time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
@@ -162,7 +129,7 @@ func (c *Controller) UpdateReceive(snap ReceiveSnapshot, now time.Time) {
 	}
 	c.ensureAnimOriginLocked(now)
 
-	prevPhase := ReceivePhaseNone
+	prevPhase := model.ReceivePhaseNone
 	prevOpID := ""
 	if c.receive != nil {
 		prevPhase = c.receive.Phase
@@ -170,17 +137,17 @@ func (c *Controller) UpdateReceive(snap ReceiveSnapshot, now time.Time) {
 	}
 
 	// Do not regress a completed/failed state back to receiving for the same op.
-	if prevOpID == snap.OperationID && (prevPhase == ReceivePhaseCompleted || prevPhase == ReceivePhaseFailed) && snap.Phase == ReceivePhaseReceiving {
+	if prevOpID == snap.OperationID && (prevPhase == model.ReceivePhaseCompleted || prevPhase == model.ReceivePhaseFailed) && snap.Phase == model.ReceivePhaseReceiving {
 		return
 	}
 
 	cp := snap
-	if cp.Phase == ReceivePhaseCompleted {
+	if cp.Phase == model.ReceivePhaseCompleted {
 		cp.Fraction = 1
 	}
 
 	// Switching from an Action Cue or Send Cue to a new inbound receive clears them.
-	if snap.Phase == ReceivePhaseReceiving && (c.slot != nil || c.send != nil) {
+	if snap.Phase == model.ReceivePhaseReceiving && (c.slot != nil || c.send != nil) {
 		c.slot = nil
 		c.send = nil
 		c.prevRecv = nil
@@ -196,7 +163,7 @@ func (c *Controller) UpdateReceive(snap ReceiveSnapshot, now time.Time) {
 		c.pulseSeq++
 	}
 	c.lastTick = now
-	if cp.Phase == ReceivePhaseReceiving {
+	if cp.Phase == model.ReceivePhaseReceiving {
 		// Active transfers are bounded by the transfer itself, not the 30s Cue cap.
 		c.deadline = time.Time{}
 	}
@@ -213,7 +180,7 @@ func (c *Controller) ClearReceive(opID string) {
 }
 
 // UpdateSend updates the active outbound send-progress or completion state in place.
-func (c *Controller) UpdateSend(snap SendSnapshot, now time.Time) {
+func (c *Controller) UpdateSend(snap model.SendSnapshot, now time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
@@ -224,7 +191,7 @@ func (c *Controller) UpdateSend(snap SendSnapshot, now time.Time) {
 	}
 	c.ensureAnimOriginLocked(now)
 
-	prevPhase := SendPhaseNone
+	prevPhase := model.SendPhaseNone
 	prevOpID := ""
 	if c.send != nil {
 		prevPhase = c.send.Phase
@@ -232,12 +199,12 @@ func (c *Controller) UpdateSend(snap SendSnapshot, now time.Time) {
 	}
 
 	// Do not regress a terminal send state back to sending for the same op.
-	if prevOpID != "" && prevOpID == snap.OperationID && prevPhase != SendPhaseNone && prevPhase != SendPhaseSending && snap.Phase == SendPhaseSending {
+	if prevOpID != "" && prevOpID == snap.OperationID && prevPhase != model.SendPhaseNone && prevPhase != model.SendPhaseSending && snap.Phase == model.SendPhaseSending {
 		return
 	}
 
 	cp := snap
-	if cp.Phase == SendPhaseCompleted {
+	if cp.Phase == model.SendPhaseCompleted {
 		cp.Fraction = 1
 		cp.Indeterminate = false
 	}
@@ -251,7 +218,7 @@ func (c *Controller) UpdateSend(snap SendSnapshot, now time.Time) {
 		c.morphT = 1
 		c.hovered = false
 	}
-	if c.receive != nil && c.receive.Phase != ReceivePhaseReceiving {
+	if c.receive != nil && c.receive.Phase != model.ReceivePhaseReceiving {
 		c.receive = nil
 	}
 
@@ -261,7 +228,7 @@ func (c *Controller) UpdateSend(snap SendSnapshot, now time.Time) {
 		c.pulseSeq++
 	}
 	c.lastTick = now
-	if cp.Phase == SendPhaseSending {
+	if cp.Phase == model.SendPhaseSending {
 		c.deadline = time.Time{}
 	}
 }
@@ -313,7 +280,7 @@ func (c *Controller) SetHovered(hovered bool, now time.Time) {
 // Tick advances the state machine and reports whether the Cue has expired or
 // been closed.
 func (c *Controller) Tick(now time.Time) bool {
-	expired, _ := c.advance(now)
+	expired, _ := c.Advance(now)
 	return expired
 }
 
@@ -328,13 +295,14 @@ func (c *Controller) NeedsFastTick() bool {
 	if c.slot != nil && c.prevRecv != nil && c.morphT < 1 {
 		return true
 	}
-	if c.slot == nil && c.receive != nil && c.receive.Phase == ReceivePhaseReceiving {
+	if c.slot == nil && c.receive != nil && c.receive.Phase == model.ReceivePhaseReceiving {
 		return true
 	}
-	return c.slot == nil && c.receive == nil && c.send != nil && c.send.Phase == SendPhaseSending
+	return c.slot == nil && c.receive == nil && c.send != nil && c.send.Phase == model.SendPhaseSending
 }
 
-func (c *Controller) advance(now time.Time) (expired, changed bool) {
+// Advance updates the timer and reports whether a new frame is needed.
+func (c *Controller) Advance(now time.Time) (expired, changed bool) {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -373,10 +341,7 @@ func (c *Controller) advance(now time.Time) (expired, changed bool) {
 	var fn func(string)
 	if c.hovered {
 		if c.onKeepAlive != nil && !now.IsZero() {
-			interval := c.total / 2
-			if interval < 500*time.Millisecond {
-				interval = 500 * time.Millisecond
-			}
+			interval := max(c.total/2, 500*time.Millisecond)
 			if c.lastKeepAlive.IsZero() || now.Sub(c.lastKeepAlive) >= interval {
 				c.keepAliveFor = c.slot.CueID
 				c.lastKeepAlive = now
@@ -417,25 +382,30 @@ func (c *Controller) Close() {
 }
 
 // Snapshot returns a copy of the current render state.
-func (c *Controller) Snapshot() PillState {
+func (c *Controller) Snapshot() model.PillState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	var slotCopy *api.CueSlot
+	var slotCopy *model.Slot
 	if c.slot != nil {
-		cp := cloneSlot(*c.slot)
-		slotCopy = &cp
+		slotCopy = &model.Slot{CueID: c.slot.CueID}
+		if len(c.slot.Actions) > 0 {
+			slotCopy.Actions = make([]model.Action, len(c.slot.Actions))
+		}
+		for i, a := range c.slot.Actions {
+			slotCopy.Actions[i] = model.Action{Key: a.Key, Title: a.Title, Icon: a.Icon}
+		}
 	}
-	var recvCopy *ReceiveSnapshot
+	var recvCopy *model.ReceiveSnapshot
 	if c.receive != nil {
 		cp := *c.receive
 		recvCopy = &cp
 	}
-	var prevCopy *ReceiveSnapshot
+	var prevCopy *model.ReceiveSnapshot
 	if c.prevRecv != nil {
 		cp := *c.prevRecv
 		prevCopy = &cp
 	}
-	var sendCopy *SendSnapshot
+	var sendCopy *model.SendSnapshot
 	if c.send != nil {
 		cp := *c.send
 		sendCopy = &cp
@@ -447,7 +417,7 @@ func (c *Controller) Snapshot() PillState {
 			progress = 1
 		}
 	}
-	return PillState{
+	return model.PillState{
 		Slot:     slotCopy,
 		Receive:  recvCopy,
 		PrevRecv: prevCopy,
@@ -485,10 +455,10 @@ func (c *Controller) advanceReceiveLocked(now time.Time) (expired, changed bool)
 		return true, false
 	}
 	switch c.receive.Phase {
-	case ReceivePhaseReceiving:
+	case model.ReceivePhaseReceiving:
 		c.lastTick = now
 		return false, true
-	case ReceivePhaseCompleted:
+	case model.ReceivePhaseCompleted:
 		elapsed := now.Sub(c.phaseEntered)
 		if c.pendingSlot != nil && elapsed >= completedMorphDelay {
 			slot := *c.pendingSlot
@@ -504,7 +474,7 @@ func (c *Controller) advanceReceiveLocked(now time.Time) (expired, changed bool)
 		}
 		c.lastTick = now
 		return false, false
-	case ReceivePhaseFailed:
+	case model.ReceivePhaseFailed:
 		if now.Sub(c.phaseEntered) >= failedHoldDuration {
 			c.receive = nil
 			return true, true
@@ -521,10 +491,10 @@ func (c *Controller) advanceSendLocked(now time.Time) (expired, changed bool) {
 		return true, false
 	}
 	switch c.send.Phase {
-	case SendPhaseSending:
+	case model.SendPhaseSending:
 		c.lastTick = now
 		return false, true
-	case SendPhaseCompleted:
+	case model.SendPhaseCompleted:
 		elapsed := now.Sub(c.phaseEntered)
 		if c.pendingSlot != nil && elapsed >= completedMorphDelay {
 			slot := *c.pendingSlot
@@ -541,7 +511,7 @@ func (c *Controller) advanceSendLocked(now time.Time) (expired, changed bool) {
 		}
 		c.lastTick = now
 		return false, false
-	case SendPhasePartial, SendPhaseFailed:
+	case model.SendPhasePartial, model.SendPhaseFailed:
 		if now.Sub(c.phaseEntered) >= failedHoldDuration {
 			c.send = nil
 			return true, true

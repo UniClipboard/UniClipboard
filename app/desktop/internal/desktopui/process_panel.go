@@ -9,9 +9,9 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -37,7 +37,7 @@ type ProcessPanel struct {
 	onVisibility       func(bool)
 	onViewReleased     func()
 	onStartStack       func([]string)
-	onSendQueued       func(cuehelper.SendNotice)
+	onSendQueued       func(cuemodel.SendNotice)
 	telemetry          func(observability.QuickPanelSample)
 	state              *quickPanelState
 	window             *mygo.Window
@@ -131,7 +131,7 @@ func (p *ProcessPanel) SetStackCallback(fn func([]string)) {
 	p.onStartStack = fn
 }
 
-func (p *ProcessPanel) SetSendQueuedCallback(fn func(cuehelper.SendNotice)) {
+func (p *ProcessPanel) SetSendQueuedCallback(fn func(cuemodel.SendNotice)) {
 	p.onSendQueued = fn
 }
 func (p *ProcessPanel) SetTelemetryCallback(fn func(observability.QuickPanelSample)) {

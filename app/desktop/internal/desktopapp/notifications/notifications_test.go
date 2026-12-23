@@ -113,7 +113,7 @@ func TestServicePolicyCooldownAndRouting(t *testing.T) {
 }
 
 func TestServiceWatchPendingAndClear(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "unic-notif-")
+	dir, err := os.MkdirTemp("", "unic-notif-")
 	if err != nil {
 		t.Fatal(err)
 	}

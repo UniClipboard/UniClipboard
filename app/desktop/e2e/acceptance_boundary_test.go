@@ -66,11 +66,12 @@ func scenarioProductionBoundary(t *testing.T) {
 	if strings.Contains(deps, prefix+"internal/helper\n") {
 		t.Fatal("installed launcher imports the resident runtime")
 	}
-	resident := run("list", "-deps", "-tags", tags("unic-helper"), prefix+"cmd/unic-helper")
+	helperTags := tags("unic-helper")
+	resident := run("list", "-deps", "-tags", helperTags, prefix+"cmd/unic-helper")
 	if !strings.Contains(resident, prefix+"internal/helper\n") {
 		t.Fatal("missing resident runtime")
 	}
-	for _, forbidden := range []string{"boardui", "internal/desktopui", "internal/desktopkit", "internal/windowchrome", "internal/cue", "internal/stackui", "internal/desktopdemo"} {
+	for _, forbidden := range []string{"boardui", "internal/desktopui", "internal/desktopkit", "internal/windowchrome", "internal/cue", "internal/stackui", "internal/cue/window", "internal/stackui/window", "internal/setupui", "internal/setuphost", "internal/desktopui/updatewindow", "internal/desktopdemo"} {
 		if strings.Contains(resident, prefix+forbidden+"\n") {
 			t.Fatalf("resident Helper imports %s", forbidden)
 		}
@@ -78,9 +79,9 @@ func scenarioProductionBoundary(t *testing.T) {
 	checks = append(checks, "separate installed commands keep the resident runtime and window packages apart")
 	// Compile the same source set as the installed role. Allow only the
 	// specific model and feature dependencies used by each owner.
-	noUI := func(pkg string, allow ...string) {
+	checkDependencies := func(pkg, buildTags string, allow []string) {
 		t.Helper()
-		graph := run("list", "-deps", "-tags", launcherTags, prefix+pkg)
+		graph := run("list", "-deps", "-tags", buildTags, prefix+pkg)
 		for dep := range strings.FieldsSeq(graph) {
 			if strings.HasPrefix(dep, "github.com/egoist/mygo") {
 				t.Fatalf("%s links %s", pkg, dep)
@@ -91,6 +92,14 @@ func scenarioProductionBoundary(t *testing.T) {
 			if strings.HasPrefix(pkg, "internal/desktopmodel") && (strings.HasSuffix(dep, "/internal/localapi") || strings.HasSuffix(dep, "/internal/localconfig")) {
 				t.Fatalf("%s imports %s", pkg, dep)
 			}
+		}
+	}
+	noUI := func(pkg string, allow ...string) {
+		t.Helper()
+		checkDependencies(pkg, launcherTags, allow)
+		// A client-only file can introduce a dependency absent from the launcher.
+		if helperTags != launcherTags && strings.Contains(resident, prefix+pkg+"\n") {
+			checkDependencies(pkg, helperTags, allow)
 		}
 	}
 	const model = "internal/desktopmodel"
@@ -104,6 +113,26 @@ func scenarioProductionBoundary(t *testing.T) {
 	noUI("internal/previewhost", model, history)
 	noUI("e2e/historydriver", model, history)
 	checks = append(checks, "history, previews, settings, devices and event routing exclude UI dependencies and the shared model excludes service clients")
+	noUI(model + "/cue")
+	noUI(model + "/stack")
+	noUI("internal/desktopapp/cue", model+"/cue")
+	noUI("internal/desktopapp/stack", model+"/stack")
+	noUI("internal/desktopapp/notifications")
+	noUI("internal/desktopapp/update", model)
+	noUI("internal/desktopapp/shortcuts", model, "internal/i18n")
+	noUI("internal/setupflow", model)
+	noUI("internal/lifecycle")
+	// Check the opposite direction as well. Borrowed Engine API values can
+	// reach the renderer. The Engine runtime and the client cannot.
+	for _, pkg := range []string{"internal/cue", "internal/stackui", "internal/setupui", "internal/desktopui/updatewindow"} {
+		graph := run("list", "-deps", "-tags", launcherTags, prefix+pkg)
+		for dep := range strings.FieldsSeq(graph) {
+			if strings.HasPrefix(dep, prefix+"internal/desktopapp/") || dep == prefix+"internal/setupflow" || dep == prefix+"internal/setuphost" || dep == prefix+"internal/lifecycle" || dep == "github.com/uniclipboard/unic/engine" || strings.HasSuffix(dep, "/internal/localapi") || strings.HasSuffix(dep, "/internal/localconfig") {
+				t.Fatalf("renderer %s imports %s", pkg, dep)
+			}
+		}
+	}
+	checks = append(checks, "role decisions exclude UI libraries and standalone renderers exclude workflows, service clients and runtime configuration")
 	for _, required := range []string{"internal/desktopui", "internal/i18n"} {
 		if !strings.Contains(deps, prefix+required+"\n") {
 			t.Fatalf("missing production dependency: %s", required)

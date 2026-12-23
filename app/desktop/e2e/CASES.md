@@ -68,6 +68,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [settings-diagnostics](cases/settings-diagnostics.txtar) | process | isolated | Verify persistent logging, bounded overrides, telemetry controls and safe diagnostic export through production processes. |
 | [settings-external-api](cases/settings-external-api.txtar) | view | isolated | Verify the independent settings page, opt-in listener and read and write permission controls. |
 | [settings-notification-refresh](cases/settings-notification-refresh.txtar) | view | isolated | Verify the production notification settings layout while permission reads and host actions are pending and after they complete. |
+| [settings-shortcut-editor](cases/settings-shortcut-editor.txtar) | view | isolated | Add, change and remove a single-key hold alongside a regular shortcut using the Desktop editor. |
 | [settings-shortcuts](cases/settings-shortcuts.txtar) | process | isolated | Exercise regular shortcuts, global key holds and permission guidance against a private service. |
 | [settings-storage](cases/settings-storage.txtar) | process | isolated | Change the receive folder, read the real service cache ledger, and clear all history pages through the production service. |
 | [settings-visual-evidence](cases/settings-visual-evidence.txtar) | native | isolated | Capture the actual settings composition for diagnostics, storage, appearance, Quick Panel double-click actions, permission guidance and portable backup. |

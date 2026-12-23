@@ -242,7 +242,9 @@ The process case uses a private service. The two native cases use an isolated cl
 
 The production host registers Command+Ctrl+V on macOS and Ctrl+Alt+V on Windows/Linux by default. Change or disable it in Settings > Quick Panel. Settings > Shortcuts reports conflicts and offers retry. The tray also opens the panel. The tray owns this shortcut. In normal mode the GUI need not be open. Lightweight GUI close also stops the tray and shortcut. Open the application icon to return.
 
-To toggle Quick Panel by holding Alt (Option on macOS) for two seconds, add this binding to `config.toml`.
+In Settings > Shortcuts, choose **+** next to a global action to keep its existing shortcuts. Choose **Hold** and select a single key. Enter the duration in seconds, for example `0.75`. The suggested two-second holds use Ctrl and Cmd on macOS or Ctrl and Alt on Windows and X11. A suggestion fills the fields. Choose **Confirm** to save. Click a saved shortcut to edit or remove it.
+
+To toggle Quick Panel by holding Alt (Option on macOS) for two seconds, you can also add this binding to `config.toml`.
 
 ```toml
 [desktop.shortcuts]

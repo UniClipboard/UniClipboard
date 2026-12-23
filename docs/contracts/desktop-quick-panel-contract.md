@@ -65,7 +65,7 @@ reports the result of the last registration attempt.
 Other platforms use their default shortcut when the stored preset is Win+V.
 The stored value remains available when the profile returns to Windows.
 
-Settings stores recorded alternatives in `desktop.shortcuts`. Each recorded binding
+Settings stores shortcut alternatives in `desktop.shortcuts`. A recorded sequence
 contains one or two space-separated key combinations. A two-step sequence
 expires one second after its first combination. An empty array disables an
 action. An absent entry uses the action default. For panel activation only, the
@@ -75,8 +75,8 @@ within system-wide bindings. A step claimed by a system-wide binding cannot
 also belong to a window binding. History and main window scopes overlap.
 The two independent windows may share bindings.
 
-The configuration file also accepts `hold:<key>:<duration>` for system-wide
-actions. For example, `"global.toggleQuickPanel" = ["hold:alt:2s"]` toggles
+Settings and the configuration file also accept `hold:<key>:<duration>` for
+system-wide actions. For example, `"global.toggleQuickPanel" = ["hold:alt:2s"]` toggles
 the panel after two seconds. The array replaces the preset. A hold uses one
 shortcut key or modifier and a positive Go duration such as `750ms` or `2s`.
 Left and right modifiers count as one key. Aliases such as Option and Alt
@@ -95,10 +95,18 @@ input. Windows and native X11 also support holds. On Wayland, or when a key
 cannot be observed at registration, Helper reports that binding as a conflict
 and keeps unrelated shortcuts active.
 
-The shortcut editor opens beside the selected binding. Unmodified Enter
-confirms the recorded sequence and Escape dismisses the editor. Pressing Enter
-without a recorded combination leaves the binding unchanged. The row menu
-provides clear and reset actions.
+The shortcut editor opens beside the selected binding. The plus button adds
+an alternative and preserves the current bindings, including a fallback
+preset. Only system-wide actions offer the Hold tab. Selecting a suggestion
+fills the key and duration fields. The duration field accepts positive seconds
+with a decimal point or comma. The user confirms the draft before Settings
+writes it. On Wayland the editor explains the limitation and disables saving
+a hold. Existing holds can still be removed or replaced by a sequence.
+
+Unmodified Enter confirms a recorded sequence or submits the duration field.
+Pressing Enter without a recorded combination leaves the binding unchanged.
+Escape dismisses the editor without saving. The row menu provides clear and
+reset actions.
 
 The tray retains unchanged registrations, releases superseded registrations
 and reports failures for individual bindings. A saved preference can differ

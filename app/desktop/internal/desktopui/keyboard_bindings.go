@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
@@ -284,9 +285,10 @@ func (d *viewState) openHistoryLibrary(id string) {
 }
 
 type shortcutEditor struct {
-	id, value, error string
-	index            int // >=0 edits existing binding at index; -1 appends a new binding
-	confirm          bool
+	id, value, error       string
+	mode, holdKey, seconds string
+	index                  int // >=0 edits existing binding at index; -1 appends a new binding
+	confirm                bool
 }
 
 func (d *viewState) currentGlobalShortcutConflicts() []GlobalShortcutConflict {
@@ -343,6 +345,9 @@ func (d *viewState) editShortcuts(k desktopkit.Kit, cfg *localconfig.Config, com
 		{desktopkeys.Panel, "快捷面板"},
 	} {
 		groupProps := desktopkit.SettingsGroupProps{Title: d.tr(scope.title)}
+		if scope.id == desktopkeys.Global && !d.showWaylandShortcutExport() {
+			groupProps.Footer = d.tr("点击快捷键或「+」，即可设置组合键或长按单个按键。")
+		}
 		if scope.id == desktopkeys.Global && len(conflictByAction) > 0 {
 			conflictCount := len(conflictByAction)
 			groupProps.Trailing = func() {
@@ -390,7 +395,7 @@ func (d *viewState) shortcutSettingsRow(k desktopkit.Kit, cfg *localconfig.Confi
 		rowProps.Description = d.shortcutConflictDescription(keys, actionConflicts, conflictKeys)
 	}
 	k.SettingsRow(rowProps, labelExtra, func() {
-		d.renderShortcutChips(k, cfg, action.ID, keys, actionConflictKeys, commit)
+		d.renderShortcutChips(k, cfg, action, keys, actionConflictKeys, commit)
 		k.ToolbarIconMenu(desktopkit.ToolbarIconMenuProps{
 			Label: d.tr("更多操作"), Icon: desktopkit.IconMore, Disabled: d.live.showBusy(),
 			Items: []desktopkit.MenuEntry{
@@ -421,12 +426,15 @@ func (d *viewState) shortcutConflictDescription(keys, actionConflicts []string, 
 	var okKeys []string
 	for _, binding := range keys {
 		if !conflictKeys[shortcutBindingKey(binding)] {
-			okKeys = append(okKeys, binding)
+			okKeys = append(okKeys, d.shortcutLabel(binding))
 		}
+	}
+	if slices.ContainsFunc(actionConflicts, isShortcutHold) {
+		return d.tr("无法监听长按。请检查系统权限和桌面会话。")
 	}
 	badText := formatShortcutBindings(actionConflicts)
 	if len(okKeys) > 0 {
-		return fmt.Sprintf(d.tr("%s 已被其他应用占用，当前未生效（%s 正常生效）。"), badText, formatShortcutBindings(okKeys))
+		return fmt.Sprintf(d.tr("%s 已被其他应用占用，当前未生效（%s 正常生效）。"), badText, strings.Join(okKeys, " / "))
 	}
 	return fmt.Sprintf(d.tr("%s 已被其他应用占用，当前未生效。"), badText)
 }
@@ -467,7 +475,9 @@ func mergeShortcutBinding(existing []string, index int, value string) []string {
 		if err == nil {
 			key = desktopkeys.Physical(norm)
 		}
-		if seen[key] {
+		// Let the shared validator report duplicate holds, even when both
+		// durations match. Deleting one here could silently drop a binding.
+		if seen[key] && err == nil {
 			continue
 		}
 		seen[key] = true
@@ -476,7 +486,7 @@ func mergeShortcutBinding(existing []string, index int, value string) []string {
 	return deduped
 }
 
-func (d *viewState) renderShortcutChipButton(k desktopkit.Kit, cfg *localconfig.Config, actionID, label string, keys []string, index int, conflict bool, commit func()) {
+func (d *viewState) renderShortcutChipButton(k desktopkit.Kit, cfg *localconfig.Config, action desktopkeys.Action, label string, keys []string, index int, conflict bool, commit func()) {
 	editor := &d.shortcutEditor
 	props := desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Label: d.tr("录制快捷键") + " " + label, Disabled: d.live.showBusy()}
 	if conflict {
@@ -488,37 +498,34 @@ func (d *viewState) renderShortcutChipButton(k desktopkit.Kit, cfg *localconfig.
 			return
 		}
 		defer d.publishView()
-		*editor = shortcutEditor{id: actionID, index: index}
+		*editor = newShortcutEditor(action, keys, index)
 	})
-	if editor.id == actionID && editor.index == index {
+	if editor.id == action.ID && editor.index == index {
 		d.recordShortcut(k, cfg, keys, btn, commit)
 	}
 }
 
-func (d *viewState) renderShortcutChips(k desktopkit.Kit, cfg *localconfig.Config, actionID string, keys []string, conflictKeys map[string]bool, commit func()) {
+func (d *viewState) renderShortcutChips(k desktopkit.Kit, cfg *localconfig.Config, action desktopkeys.Action, keys []string, conflictKeys map[string]bool, commit func()) {
 	row := ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Justify(style.End))
-	if len(keys) > 2 {
-		// Only allow wrapping for multi-binding clusters (3+ shortcuts); 1-2
-		// bindings plus "+" always fit on one line and avoiding Wrap() here
-		// prevents mygo flex float32 rounding from stranding "+" on line 2.
-
+	// Hold labels can be longer than two ordinary chords combined.
+	if len(keys) > 2 || (action.Scope == desktopkeys.Global && slices.ContainsFunc(keys, isShortcutHold)) {
 		row.Style(style.Wrap(true)).Style(style.MinWidth(0))
 	} else {
 		row.Style(style.Shrink(0))
 	}
 	row.Children(func() {
 		if len(keys) == 0 {
-			d.renderShortcutChipButton(k, cfg, actionID, d.tr("关闭"), keys, -1, false, commit)
+			d.renderShortcutChipButton(k, cfg, action, d.tr("关闭"), keys, -1, false, commit)
 			return
 		}
 		for i, binding := range keys {
-			label := formatShortcutBindings([]string{binding})
+			label := d.shortcutLabel(binding)
 			isConflict := conflictKeys[shortcutBindingKey(binding)]
 
-			d.renderShortcutChipButton(k, cfg, actionID, label, keys, i, isConflict, commit)
+			d.renderShortcutChipButton(k, cfg, action, label, keys, i, isConflict, commit)
 		}
 		if len(keys) < 8 {
-			d.renderShortcutChipButton(k, cfg, actionID, "+", keys, -1, false, commit)
+			d.renderShortcutChipButton(k, cfg, action, "+", keys, -1, false, commit)
 		}
 	})
 }
@@ -555,12 +562,16 @@ func (d *viewState) recordShortcut(k desktopkit.Kit, cfg *localconfig.Config, cu
 	editor := &d.shortcutEditor
 	open := ui.NewSignal(true)
 	draft := ui.NewSignal(*editor)
+	wayland := editor.mode != "" && d.showWaylandShortcutExport()
+	canSave := func(e shortcutEditor) bool {
+		return e.id != "" && (!wayland || e.mode != "hold") && e.binding() != ""
+	}
 	save := func() {
 		editor.confirm = false
-		if d.live.busy || editor.value == "" {
+		if d.live.busy || !canSave(*editor) {
 			return
 		}
-		if d.applyShortcut(cfg, editor.id, mergeShortcutBinding(currentKeys, editor.index, editor.value)) {
+		if d.applyShortcut(cfg, editor.id, mergeShortcutBinding(currentKeys, editor.index, editor.binding())) {
 			open.Set(false)
 			commit()
 		} else {
@@ -570,34 +581,21 @@ func (d *viewState) recordShortcut(k desktopkit.Kit, cfg *localconfig.Config, cu
 	ui.Watch(open.Get, func(shown, previously bool) {
 		if !shown && previously {
 			*editor = shortcutEditor{}
+			d.publishView()
 		}
 	})
 	ui.PopoverBase(trigger, open, func(panel ui.Element) {
 		panel.Style(style.Width(284), style.MaxWidth(func() float32 { return c.Size().Get().Width * .92 }),
 			style.Radius(10), style.Padding(10, 12), style.Gap(8), style.Background(k.Color("background-primary-default")),
 			style.BorderWidth(1), style.BorderColor(k.Color("border-button-default"))).Label(d.tr("录制快捷键"))
-		target := ui.Row().Key("keys").Style(style.Wrap(true), style.Gap(6), style.Align(style.Center), style.MinHeight(30)).
-			Focusable().AutoFocus().Role(ui.RoleGroup).Label(d.tr("按下一组或两组组合键"))
-		target.OnClick(func() { target.Focus() })
-		target.OnKey(func(key ui.KeyEvent) bool {
-			taken := handleShortcutRecordInput(editor, ui.InputEvent{
-				Kind: ui.InputKeyDown, Key: key.Key, Mods: key.Mods, Code: key.Code, Physical: key.Physical, Repeat: key.Repeat,
-			})
-			switch {
-			case editor.id == "":
-				open.Set(false)
-			case editor.confirm:
-				save()
-			default:
-				draft.Set(*editor)
-			}
-			return taken
-		})
-		target.Children(func() { d.recordedShortcutPreview(k, draft) })
-		ui.Show(func() bool { return draft.Get().error != "" }, func() {
-			ui.Text(func() string { return draft.Get().error }).Key("error").Role(ui.RoleAlert).
-				Style(style.FontSize(12), style.TextColor(k.Color("text-error-primary")))
-		})
+		strokes := func() { d.recordShortcutStrokes(k, draft, open, save) }
+		if editor.mode == "" {
+			strokes()
+		} else {
+			panel.Style(style.Width(348))
+			d.globalShortcutEditor(k, draft, strokes, save)
+		}
+		d.shortcutEditorMessage(k, draft)
 		ui.Row().Key("actions").Style(style.Gap(8), style.Justify(style.End)).Children(func() {
 			if editor.index >= 0 && editor.index < len(currentKeys) {
 				k.Button(d.tr("移除"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Disabled: d.live.showBusy()}).
@@ -612,10 +610,38 @@ func (d *viewState) recordShortcut(k desktopkit.Kit, cfg *localconfig.Config, cu
 					}
 				})
 			}
-			k.Button(d.tr("确认"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall}).
-				Key("save").Disabled(func() bool { return d.live.showBusy() || draft.Get().value == "" }).OnClick(save)
+			if editor.mode != "" {
+				k.Button(d.tr("取消"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall}).
+					Key("cancel").OnClick(func() { open.Set(false) })
+			}
+			native := boardui.Kit{Dark: k.Dark, Colors: k.Colors}
+			native.DressButtonLive(ui.ButtonBase().Key("save"), func() string { return d.tr("确认") }, func() boardui.ButtonProps {
+				return boardui.ButtonProps{Variant: "primary", Size: "small", Disabled: d.live.showBusy() || !canSave(draft.Get())}
+			}).OnClick(save)
 		})
 	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 6})
+}
+
+func (d *viewState) recordShortcutStrokes(k desktopkit.Kit, draft *ui.Signal[shortcutEditor], open *ui.Signal[bool], save func()) {
+	editor := &d.shortcutEditor
+	target := ui.Row().Key("keys").Style(style.Wrap(true), style.Gap(6), style.Align(style.Center), style.MinHeight(30)).
+		Focusable().AutoFocus().Role(ui.RoleGroup).Label(d.tr("按下一组或两组组合键"))
+	target.OnClick(func() { target.Focus() })
+	target.OnKey(func(key ui.KeyEvent) bool {
+		taken := handleShortcutRecordInput(editor, ui.InputEvent{
+			Kind: ui.InputKeyDown, Key: key.Key, Mods: key.Mods, Code: key.Code, Physical: key.Physical, Repeat: key.Repeat,
+		})
+		switch {
+		case editor.id == "":
+			open.Set(false)
+		case editor.confirm:
+			save()
+		default:
+			draft.Set(*editor)
+		}
+		return taken
+	})
+	target.Children(func() { d.recordedShortcutPreview(k, draft) })
 }
 
 func (d *viewState) recordedShortcutPreview(k desktopkit.Kit, draft *ui.Signal[shortcutEditor]) {

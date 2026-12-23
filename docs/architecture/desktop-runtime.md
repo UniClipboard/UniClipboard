@@ -1039,8 +1039,11 @@ In normal Desktop mode, a new local clipboard copy triggers asynchronous prewarm
 The panel submits bounded interaction measurements to the current profile's
 `unicd`. See [Quick Panel interaction telemetry](observability.md#quick-panel-interaction-telemetry).
 
-Settings > Shortcuts records one or two key combinations and groups actions by
-where they run. Window navigation, history actions and quick-panel actions read
+Settings > Shortcuts groups actions by where they run. All actions accept
+one or two recorded key combinations. For global actions, the editor also
+offers a single-key hold with a duration in seconds. Suggested holds only
+update the draft. Both modes share validation and the normal settings save
+path. Window navigation, history actions and quick-panel actions read
 the current profile preferences. The tray registers each system-wide key
 independently so a conflict on one global shortcut does not block unrelated
 global bindings; any failed global bindings are surfaced per action and per key

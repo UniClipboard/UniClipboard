@@ -135,7 +135,7 @@ func (l *liveState) scheduleWake(d *viewState) {
 	if d.page == "settings" && d.settings.Value == "quickPanel" && !d.shortcuts.loading && !d.shortcuts.nextRead.IsZero() && (due.IsZero() || d.shortcuts.nextRead.Before(due)) {
 		due = d.shortcuts.nextRead
 	}
-	if at := l.operations.Deadline(); !at.IsZero() && (due.IsZero() || at.Before(due)) {
+	if at := l.delivery.Deadline(); !at.IsZero() && (due.IsZero() || at.Before(due)) {
 		due = at
 	}
 	l.wakeMu.Lock()

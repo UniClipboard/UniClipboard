@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/delivery"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -47,8 +48,9 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 		channels: []externalChannel{{id: "channel", name: "WeType"}},
 		live:     &liveState{ctx: ctx, client: client, results: make(chan func(), 1)},
 	}
-	d.live.operations.Request()
-	d.live.operations.Update(ctx, client, d.live.post, d.live.applyOperations)
+	d.live.devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: "phone", Name: "Phone"}}}, false)
+	d.live.delivery = delivery.New(ctx, client, d.live.post)
+	d.live.delivery.Update()
 	select {
 	case apply := <-d.live.results:
 		apply()
@@ -67,10 +69,10 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 	if err := tt.Click("已发送 1/2"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "重试 Phone"); !ok || !tt.HasText("离线") || tt.HasText("发送失败") || !tt.HasText("WeType") {
+	if retry, ok := tt.AccessByRole(ui.RoleButton, "重试 Phone"); !ok || retry.Disabled || !tt.HasText("离线") || tt.HasText("发送失败") || !tt.HasText("WeType") {
 		t.Fatalf("offline device should be retryable next to the sent channel, texts=%v", tt.Texts())
 	}
-	target, ok := d.live.operationForHistory("history")
+	target, ok := d.live.delivery.Operation("history")
 	if !ok {
 		t.Fatal("missing operation from the local API")
 	}
@@ -84,17 +86,18 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 	if !tt.HasText("未送达") || tt.HasText("离线") || !tt.HasText("收起") {
 		t.Fatalf("reconnection should update the label and respect the open disclosure, texts=%v", tt.Texts())
 	}
-	original := target.Targets[0]
-	target.Targets[0].Error = &engine.Error{Code: engineapi.CodeSyncDisabled}
+	op.Targets[0].Error = &engine.Error{Code: engineapi.CodeSyncDisabled}
+	d.live.delivery.Observe([]engine.Operation{op})
 	d.publishView()
 	tt.Frame()
 	if !tt.HasText("本机暂停同步，未发送") || tt.HasText("未送达") || tt.HasText("发送失败") {
 		t.Fatalf("local sync pause should explain why the item was not sent, texts=%v", tt.Texts())
 	}
-	if item := d.deliveryTargetItem("send", target.Targets[0]); item.Tone != desktopkit.StatusNeutral {
+	if item := d.deliveryTargetItem("send", op.Targets[0]); item.Tone != desktopkit.StatusNeutral {
 		t.Fatalf("local sync pause should use neutral styling, item=%+v", item)
 	}
-	target.Targets[0] = original
+	op.Targets[0] = phone
+	d.live.delivery.Observe([]engine.Operation{op})
 	phone.Error = &engine.Error{Code: engineapi.CodeSyncDisabled}
 	phone.ReceiptStage = engineapi.ReceiptStageLocalWritten
 	if item := d.deliveryTargetItem("send", phone); item.Status != "未收到对端确认" || item.Reason == "" {
@@ -110,6 +113,13 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 	if item := d.deliveryTargetItem("send", phone); item.Tone != desktopkit.StatusCritical || item.Reason != "无法通过局域网连接对端" {
 		t.Fatalf("LAN Direct failure must retain its reason, item=%+v", item)
 	}
+	// Removing pairing disables a stale action without hiding its receipt.
+	d.live.devices.Accept(api.Status{}, false)
+	d.publishView()
+	tt.Frame()
+	if retry, ok := tt.AccessByRole(ui.RoleButton, "重试 Phone"); !ok || !retry.Disabled || !tt.HasText("收起") {
+		t.Fatal("a forgotten device still exposes a live retry or lost its receipt")
+	}
 	if err := tt.Click("已发送 1/2"); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +129,7 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	receipt := `{"offline_device":"neutral","reconnected_device":"not_delivered","channel":"sent","receipt_uncertainty":true,"explicit_failure":true,"lan_failure":true,"local_sync_pause":"not_sent","retry_button":true,"initial_and_manual_collapse":true,"native_ui":false}`
+	receipt := `{"offline_device":"neutral","reconnected_device":"not_delivered","channel":"sent","receipt_uncertainty":true,"explicit_failure":true,"lan_failure":true,"local_sync_pause":"not_sent","retry_button":true,"unpaired_retry_disabled":true,"initial_and_manual_collapse":true,"native_ui":false}`
 	if path := os.Getenv("UNIC_DESKTOP_E2E_CASE_RECEIPT"); path != "" {
 		if err := os.WriteFile(path, []byte(receipt+"\n"), 0600); err != nil {
 			t.Fatal(err)

@@ -16,6 +16,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/delivery"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
@@ -57,7 +58,7 @@ func newLiveState(parent context.Context, client *api.Client, panel bool) *liveS
 		pluginInstalls: map[string]*pluginInstallTask{},
 	}
 	l.history = history.New(ctx, client, panel, l.post)
-	l.operations.Request()
+	l.delivery = delivery.New(ctx, client, l.post)
 	context.AfterFunc(ctx, l.stopWake)
 	go l.work()
 	go l.changes.Follow(ctx, client, l.wake)
@@ -225,10 +226,6 @@ type liveState struct {
 	restarting                   bool
 	stopServiceAndQuit           func(done func(error))
 	stoppingService              bool
-	sendCancel                   context.CancelFunc
-	sendRequest                  engineapi.RequestID
-	sendStage, sendRetryItem     string
-	sendCancelling               bool
 	appliedSerial, contentSerial uint64
 	resultEpoch                  uint64
 
@@ -239,7 +236,7 @@ type liveState struct {
 	changes          refresh.Inbox
 	metadata         refresh.Reader
 	tagIDs           []string
-	operations       refresh.OperationReader
+	delivery         delivery.Session
 
 	catalogue map[string][]engineapi.HistorySearchCandidate
 
@@ -251,9 +248,6 @@ type liveState struct {
 	results chan func()
 
 	auditExporter func(context.Context, string, engineapi.AuditListQuery) (string, error)
-	activeOps     []engine.Operation
-	opsByHistory  map[string]engine.Operation
-	retryTargets  map[engineapi.RequestID]historyRetry
 
 	connected, loaded, loading, busy, detailBusy bool
 	// The binding tracks visible progress. The session owns read admission.

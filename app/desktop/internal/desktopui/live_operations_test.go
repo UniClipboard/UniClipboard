@@ -18,9 +18,9 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 	d := &viewState{
 		language: "zh-CN",
 		devices:  []device{{id: "dev-mac", deviceID: "dev-mac", name: "MacBook Pro"}},
-		live:     &liveState{opsByHistory: map[string]engine.Operation{}},
+		live:     &liveState{},
 	}
-	d.live.applyOperations([]engine.Operation{{
+	d.live.delivery.Observe([]engine.Operation{{
 		ID:          "op-file-1",
 		Kind:        engineapi.OperationSend,
 		HistoryID:   "hist-file-1",
@@ -34,8 +34,8 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 		}},
 	}})
 
-	if len(d.live.activeOps) != 1 {
-		t.Fatalf("activeOps = %d, want 1", len(d.live.activeOps))
+	if d.live.delivery.ActiveCount() != 1 {
+		t.Fatalf("activeOps = %d, want 1", d.live.delivery.ActiveCount())
 	}
 
 	k := desktopkit.Kit{}
@@ -59,7 +59,7 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 	}
 
 	// Transition to remote_received and verify UI updates to "对端已接收" without collapsing.
-	d.live.applyOperations([]engine.Operation{{
+	d.live.delivery.Observe([]engine.Operation{{
 		ID:          "op-file-1",
 		Kind:        engineapi.OperationSend,
 		HistoryID:   "hist-file-1",
@@ -86,11 +86,13 @@ func TestHistoryDeliveryDisclosureSurvivesDetailRefresh(t *testing.T) {
 		t.Run(layout, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "light")
 			d.entries = []entry{{id: "first", text: "First"}, {id: "second", text: "Second"}}
+			var ops []engine.Operation
 			for _, item := range d.entries {
-				d.live.opsByHistory[item.id] = engine.Operation{Targets: []engine.TargetStatus{{
+				ops = append(ops, engine.Operation{Kind: engineapi.OperationSend, HistoryID: engineapi.HistoryID(item.id), Targets: []engine.TargetStatus{{
 					TargetKind: engineapi.TargetDevice, TargetID: "windows", State: engineapi.TargetFailed,
-				}}}
+				}}})
 			}
+			d.live.delivery.Observe(ops)
 			d.selectEntry("first")
 			k := desktopkit.Kit{}
 			tt := ui.NewTesterWith(func() {
@@ -136,7 +138,7 @@ func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
 		channels: []externalChannel{
 			{id: "ch-wetype", name: "WeType"},
 		},
-		live: &liveState{opsByHistory: map[string]engine.Operation{}},
+		live: &liveState{},
 	}
 
 	iphone := d.deliveryTargetItem("op1", engine.TargetStatus{
@@ -196,9 +198,7 @@ func TestPersistedSyncTargetsRenderAfterRestartWithoutLiveOperation(t *testing.T
 			{id: "dev-mac", deviceID: "dev-mac", name: "Mac-mini.local", icon: desktopkit.IconDesktop, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}},
 			{id: "dev-phone", deviceID: "dev-phone", name: "M02 Physical", icon: desktopkit.IconPhone, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSAndroid}},
 		},
-		live: &liveState{
-			opsByHistory: map[string]engine.Operation{}, // empty after restart
-		},
+		live: &liveState{},
 	}
 	v := &entry{
 		id:        "hist-persisted-1",

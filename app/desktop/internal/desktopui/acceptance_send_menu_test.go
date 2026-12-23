@@ -76,13 +76,13 @@ func scenarioSendDeviceMenu(t *testing.T) {
 				if len(boarduiMenuItems(tt)) == 0 {
 					t.Fatal("in-window popup has no accessible menu/listbox items")
 				}
-				if d.live.sendCancel != nil {
+				if d.live.delivery.Sending() {
 					t.Fatal("opening menu performed send")
 				}
 				var targets []string
 				if choice == "cancel" {
 					tt.Key(0, ui.KeyEscape)
-					if d.live.sendCancel != nil {
+					if d.live.delivery.Sending() {
 						t.Fatal("cancelling performed send")
 					}
 				} else {
@@ -96,7 +96,7 @@ func scenarioSendDeviceMenu(t *testing.T) {
 					if err := boarduiChooseMenu(tt, target); err != nil {
 						t.Fatal(err)
 					}
-					waitFixtureView(t, tt, func() bool { return d.live.sendCancel == nil })
+					waitFixtureView(t, tt, func() bool { return !d.live.delivery.Sending() })
 					ops, err := d.live.client.Operations(t.Context(), api.OperationsFilter{HistoryID: d.selected})
 					if err != nil || len(ops) != 1 {
 						t.Fatalf("expected one send operation: %v, %v", ops, err)

@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
@@ -357,7 +356,7 @@ func (d *viewState) renderAuditHeaderActions(k desktopkit.Kit, tr engineapi.Audi
 			if d.audit.detailHistoryAvailable {
 				k.Button(d.tr("重新发送"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconSend}).
 					Key("resend").Style(style.Height(28), style.Radius(7)).OnClick(func() {
-					d.startHistorySend(tr.HistoryID, "all", "", engine.Operation{})
+					d.startHistorySend(tr.HistoryID, "all")
 					d.publishView()
 				})
 			} else {

@@ -240,6 +240,8 @@ operation or window lifetime. Host callbacks deliver worker results on that
 role's owner thread. The renderers take values and return actions.
 
 - [Setup](../../app/desktop/internal/setupflow/session.go) drives source detection, migration, access and dismissal. `setuphost` owns source access, credentials and the native guide. `setupui` renders the current step and retains local input and animation state.
+- Each history window and Quick Panel opening owns a [delivery session](../../app/desktop/internal/desktopapp/delivery/send.go). It snapshots explicit paired device IDs, including offline peers, and submits the existing history ID. An empty selection sends nothing. A lost response triggers one admission lookup by the original request ID. Processing submissions use normal result polling. The client never resubmits that request.
+- The main window follows the operation. An early cancel waits for service admission. A retry addresses one paired device. Matching backend and target pairs update in place. Other receipts remain visible. Unpairing disables retry. Quick Panel stays open on rejection or paused sync. It hands the operation to Cue once after `SyncQueued`. Changing the selection or closing the panel detaches its callback.
 - [Cue](../../app/desktop/internal/desktopapp/cue/session.go) reconciles the current action and transfer slots. [Stack](../../app/desktop/internal/desktopapp/stack/coordinator.go) owns queue order and shortcut outcomes. Their private messages and display values live in `desktopmodel/cue` and `desktopmodel/stack`. The `cue` and `stackui` renderers do not open windows. Their `window` subpackages own native placement and window lifetime. `stackhelper` owns paste delivery.
 - [Global shortcuts](../../app/desktop/internal/desktopapp/shortcuts/session.go) plan and match bindings. [Notifications](../../app/desktop/internal/desktopapp/notifications/notifications.go) apply preferences, suppress duplicates and route clicks. Helper supplies registration, delivery and tray adapters. The [service supervisor](../../app/desktop/internal/lifecycle/supervise.go) distinguishes borrowed and owned services.
 - The [update session](../../app/desktop/internal/desktopapp/update/session.go) binds each selection to the checked archive and releases workers on close. `desktopui/updatewindow` renders status and emits user decisions. The launcher handles the installer and process handoff.
@@ -907,7 +909,7 @@ When the service reports the retry operation, the existing delivery card shows p
 The history detail action dock stays in place during Retry and after completion.
 Send To can open the device picker during Retry. The picker disables device selections until the retry completes.
 History delivery details show LAN Direct when Engine uses that route, and Audit records the selected route for each target.
-Desktop does not render a sidebar transfer activity center or popup; per-item delivery status and Retry live in History detail and Audit Log.
+History detail shows per-item delivery status and offers Retry. Audit Log records retries. Desktop has no sidebar transfer center or popup.
 Desktop waits for service admission before requesting cancellation.
 
 ## File ownership
@@ -986,7 +988,7 @@ Cleanup does not enumerate unknown default-cache directories merely because thei
 
 - [History session](../../app/desktop/internal/desktopapp/history/session.go) owns per-window admission, paging, selection and recovery.
 - [History reads](../../app/desktop/internal/desktopapp/history/browse.go) probe the service revision and traverse the bounded window.
-- [Service events](../../app/desktop/internal/desktopapp/refresh/events.go) select the affected readers. [Metadata reads](../../app/desktop/internal/desktopapp/refresh/metadata.go) fetch only the requested fields after startup. The [operation reader](../../app/desktop/internal/desktopapp/refresh/operations.go) tracks transfers and retries independently of history.
+- [Service events](../../app/desktop/internal/desktopapp/refresh/events.go) select the affected readers. [Metadata reads](../../app/desktop/internal/desktopapp/refresh/metadata.go) fetch only the requested fields after startup. The [operation reader](../../app/desktop/internal/desktopapp/delivery/operations.go) tracks transfers and retries independently of history.
 - [Search values](../../app/desktop/internal/desktopmodel/history.go) carry criteria, preview facts and selected IDs without a renderer or service client.
 - [History binding](../../app/desktop/internal/desktopui/live_history.go) projects each session into its list and binds the corresponding render resources.
 

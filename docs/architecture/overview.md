@@ -230,9 +230,9 @@ See the [setup execution receipt](../exec/0026-first-install-setup.md) for accep
 Quit uses a window-scoped platform command-Q shortcut, including when no view control has focus.
 The main window uses Command+1/2/3/4 on macOS and Ctrl+1/2/3/4 on Windows and Linux to open History, Devices, Plugins, and Audit Logs in that order. Command/Ctrl+Shift+F opens Favorites in History. The shortcut settings allow users to override these defaults.
 `desktopui.NewDesktop` initializes empty service-backed state, without fixture data.
-`live.go` serializes local socket work and applies completions on the view thread.
+`live.go` serializes queued mutations and applies completions on the view thread. Each feature session schedules its own service reads.
 `live_wake.go` binds weak, thread-safe mygo window services to each production view. Every successful bounded result publication and relevant service event invalidates its owning window. The main history and quick panel no longer request a frame every 200 ms. Their models still apply queued completions only on the view thread. Independent deadlines wake the window for the 30-second recovery check, failed-page retry and visible invitation expiry. Search debounce, blur and preview timers retain their existing view deadlines. Closing a binding cancels its background work and stops its wake timer.
-It owns query pagination, reconciliation, bounded content previews and revision-checked history mutations.
+`desktopapp/history` owns pagination, reconciliation, bounded previews and history changes. `desktopapp/delivery` tracks submissions, retries and operation receipts.
 The event stream requests fresh snapshots; an independent 30-second revision check also covers lost events without a frame heartbeat.
 Initial reads and changed queries show loading. Timer/event reconciliation and pagination keep existing history visible without adding a loading row. The quick panel uses the same foreground-loading state. Cancellation and completion clear only the matching read generation.
 The history list has no manual refresh button; event updates and periodic reconciliation refresh it automatically.

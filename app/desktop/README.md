@@ -34,6 +34,7 @@ unic-desktop --quick-panel / --role quick-panel --+
 | `internal/desktopapp/history` | Per-window search, filters, counts, paging, active row, preview scheduling, history edits and event recovery |
 | `internal/previewhost` | Optional native image decoding and private mapped files |
 | `internal/desktopapp/settings` | Revision checks, pending edits and saved configuration |
+| `internal/desktopapp/delivery` | History sends, retries, operation progress, receipts and Quick Panel queue confirmation |
 | `internal/desktopapp/devices` | Peer snapshots, invitations, approval and channel changes |
 | `internal/desktopapp/refresh` | Service event routing and scoped reads of configuration, tags, devices and plugins |
 | `internal/desktopmodel` | Accepted search criteria and read-only page values |

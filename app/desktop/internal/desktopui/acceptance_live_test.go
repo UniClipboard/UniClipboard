@@ -116,13 +116,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 				return res, err
 			}
 			if r.Method == http.MethodPost && r.URL.Path == "/v1/submissions" {
-				body, err := r.GetBody()
-				if err != nil {
-					return nil, err
-				}
-				var input api.SubmitInput
-				err = json.NewDecoder(body).Decode(&input)
-				_ = body.Close()
+				input, err := historySendInput(r)
 				if err != nil {
 					return nil, err
 				}
@@ -671,6 +665,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	checks = append(checks, "Retry preserves the history action dock and other delivery rows, spins in place, advances the existing delivery progress, and cancels only the admitted request")
 	checkHistoryResend(ctx, t, desktop, client, remote, sendID, d.devices[1].id, sendInputs, spin)
 	checks = append(checks, "Send to all devices and Retry leave the original sender history IDs intact; a successful Retry shows remote receipt and preserves the history action dock")
+	checks = append(checks, "Quick Panel keeps the original history row and sends once per action. Rejected and disabled sends leave it open. A queued reply or a lookup after a lost response hands the same operation to Cue once.")
 	// The snapshot revision remains authoritative for settings too.
 	staleConfig := d.live.config.Current().Config
 	active, e := client.Config(ctx)
@@ -871,6 +866,17 @@ func (f historySendTransport) RoundTrip(r *http.Request) (*http.Response, error)
 	return f(r)
 }
 
+func historySendInput(r *http.Request) (api.SubmitInput, error) {
+	var input api.SubmitInput
+	body, err := r.GetBody()
+	if err != nil {
+		return input, err
+	}
+	err = json.NewDecoder(body).Decode(&input)
+	_ = body.Close()
+	return input, err
+}
+
 // Failure inventory: Retry shifts the action dock or prevents opening Send To;
 // Send To admits another submission during Retry; a send toast appears;
 // retry progress changes the transfer card or freezes another device row;
@@ -894,13 +900,7 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body)), Header: make(http.Header)}, nil
 			}
 			if r.Method == http.MethodPost && r.URL.Path == "/v1/submissions" {
-				body, err := r.GetBody()
-				if err != nil {
-					return nil, err
-				}
-				var in api.SubmitInput
-				err = json.NewDecoder(body).Decode(&in)
-				_ = body.Close()
+				in, err := historySendInput(r)
 				if err != nil {
 					return nil, err
 				}
@@ -943,10 +943,10 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 		// Let the live reader apply the fixture. A pending read can otherwise
 		// replace a manually injected projection on the next input frame.
 		operations.Store(&ops)
-		d.live.markOperationsDirty()
+		d.live.delivery.Request()
 		waitLiveService(ctx, t, "send cancellation: operation projected", func() bool {
 			tt.Frame()
-			op, ok := d.live.operationForHistory(historyID)
+			op, ok := d.live.delivery.Operation(historyID)
 			return ok && op.ID == ops[0].ID
 		})
 	}
@@ -1045,11 +1045,10 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	if _, ok := tt.AccessByRole(ui.RoleButton, "传输任务"); ok {
 		t.Fatal("removed sidebar transfer center trigger should not render")
 	}
-	if d.live.sendCancel == nil {
+	if !d.live.delivery.Sending() {
 		t.Fatal("retry submission unexpectedly cleared before cancellation")
 	}
-	d.live.sendCancelling = true
-	d.live.sendCancel()
+	d.live.delivery.Cancel()
 	close(release)
 	released = true
 	if err := <-admissionError; err != nil {
@@ -1065,7 +1064,7 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	}
 	waitLiveService(ctx, t, "send cancellation: UI no longer busy", func() bool {
 		d.live.poll(d)
-		return d.live.sendCancel == nil
+		return !d.live.delivery.Sending()
 	})
 }
 
@@ -1096,7 +1095,7 @@ func checkHistoryResend(ctx context.Context, t *testing.T, desktop *Desktop, cli
 		case <-time.After(5 * time.Second):
 			t.Fatalf("%s sent no history submission to the service", label)
 		}
-		spin(label, func() bool { return d.live.sendCancel == nil })
+		spin(label, func() bool { return !d.live.delivery.Sending() })
 		if after := historyIDs(); !slices.Equal(before, after) || d.selected != historyID {
 			t.Fatalf("%s changed history IDs or selection: count before=%d after=%d selected=%t", label, len(before), len(after), d.selected == historyID)
 		}
@@ -1112,6 +1111,15 @@ func checkHistoryResend(ctx context.Context, t *testing.T, desktop *Desktop, cli
 
 	d.sendTo("all")
 	checkSend("Send to all devices", engineapi.SyncDisabled)
+	checkPanelSend := func(want engineapi.SyncDisposition, mode panelReply) {
+		t.Helper()
+		checkQuickPanelHistorySend(ctx, t, client, historyID, peerID, want, mode)
+		if !slices.Equal(before, historyIDs()) {
+			t.Fatal("Quick Panel changed the sender history IDs or order")
+		}
+	}
+	checkPanelSend(panelRejected, normalReply)
+	checkPanelSend(engineapi.SyncDisabled, normalReply)
 	for _, node := range []*api.Client{remote, client} {
 		state, err := node.Config(ctx)
 		if err != nil {
@@ -1128,11 +1136,11 @@ func checkHistoryResend(ctx context.Context, t *testing.T, desktop *Desktop, cli
 			t.Fatal(err)
 		}
 	}
-	spin("delivery projection settles", func() bool { return !d.live.operations.Busy() })
+	spin("delivery projection settles", func() bool { return !d.live.delivery.Busy() })
 
 	// Project the retained failed delivery that exposes Retry. The send after
 	// the click goes to the same real service as the Send to action.
-	d.live.opsByHistory[historyID] = engine.Operation{
+	d.live.delivery.Observe([]engine.Operation{{
 		ID: "retry-fixture", Kind: engineapi.OperationSend, HistoryID: engineapi.HistoryID(historyID),
 		Phase: engineapi.PhaseCompleted, Outcome: engineapi.OutcomeFailed,
 		UpdatedAtMs: time.Now().UnixMilli(),
@@ -1141,7 +1149,7 @@ func checkHistoryResend(ctx context.Context, t *testing.T, desktop *Desktop, cli
 			TargetID: peerID, PeerID: engineapi.DeviceID(peerID), State: engineapi.TargetFailed,
 			Error: &engine.Error{Code: engineapi.CodeTimeout},
 		}},
-	}
+	}})
 	tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
 	tt.Frame()
 	if err := tt.Click("已送达 0/1 台设备"); err != nil {
@@ -1174,6 +1182,9 @@ func checkHistoryResend(ctx context.Context, t *testing.T, desktop *Desktop, cli
 	if option, ok := tt.AccessByRole(ui.RoleListItem, "所有设备"); !ok || option.Disabled {
 		t.Fatal("Send To did not offer enabled targets after successful Retry")
 	}
+	checkPanelSend(engineapi.SyncQueued, normalReply)
+	checkPanelSend(engineapi.SyncQueued, changeFilter)
+	checkPanelSend(engineapi.SyncQueued, lostReply)
 }
 
 func captureLiveFrame(t *testing.T, tt *ui.Tester, name string) {

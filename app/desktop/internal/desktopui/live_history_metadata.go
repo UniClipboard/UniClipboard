@@ -20,7 +20,7 @@ func (d *viewState) receiveUpdates() {
 			f()
 		default:
 			d.receiveChanges(l.changes.Take())
-			l.operations.Update(l.ctx, l.client, l.post, l.applyOperations)
+			l.delivery.Update()
 			if l.loaded {
 				if !l.busy && !l.history.Busy() {
 					l.metadata.Update(l.ctx, l.client, l.post, d.applyMetadata)
@@ -38,7 +38,7 @@ func (d *viewState) receiveChanges(fields refresh.Set) {
 	}
 	l := d.live
 	if fields&refresh.Recovery != 0 {
-		l.operations.Recover()
+		l.delivery.Recover()
 		l.history.Recover()
 		l.metadata.Recover()
 		l.config.Recover()
@@ -53,7 +53,7 @@ func (d *viewState) receiveChanges(fields refresh.Set) {
 		l.history.Changed()
 	}
 	if fields&refresh.Operations != 0 {
-		l.operations.Request()
+		l.delivery.Request()
 	}
 	if fields&refresh.Audit != 0 && d.audit != nil {
 		d.audit.dirty = true

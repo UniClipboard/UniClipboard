@@ -160,6 +160,11 @@ drained:
 				p.revealSelection = true
 			}
 		}
+		if p.sending() {
+			if row := p.active(); row == nil || !l.delivery.OwnsSend(row.id) {
+				p.invalidateSend()
+			}
+		}
 		if resultsChanged {
 			p.telemetry.onHistoryReady(false)
 			p.telemetry.onSearchEnd("succeeded")
@@ -261,50 +266,10 @@ func (p *quickPanelState) liveAction(id string) {
 	p.update()
 }
 
-func (p *quickPanelState) resolveSendTargets(target string) (devices []string, targetName string) {
-	peers := p.remoteDevices()
-	if target == "all" {
-		devices = make([]string, 0, len(peers))
-		for _, peer := range peers {
-			devices = append(devices, peer.id)
-		}
-		if len(peers) == 1 {
-			targetName = peers[0].name
-		}
-		return devices, targetName
-	}
-	for _, peer := range peers {
-		if peer.id == target {
-			return []string{peer.id}, peer.name
-		}
-	}
-	return nil, ""
-}
-
-func submitQuickSend(ctx context.Context, client *api.Client, reqID, entryID string, devices []string) (engine.SubmissionResult, bool) {
-	callCtx, timeoutCancel := context.WithTimeout(ctx, 15*time.Second)
-	defer timeoutCancel()
-
-	out, err := client.Submit(callCtx, api.SubmitInput{
-		RequestID: reqID,
-		HistoryID: entryID,
-		DeviceIDs: devices,
-		Async:     true,
-	})
-	if err == nil && out.Phase == engineapi.SubmissionProcessing {
-		out, err = client.WaitSubmission(callCtx, reqID, nil)
-	}
-	ok := err == nil && out.Error == nil && out.Phase != engineapi.SubmissionFailed && out.SyncDisposition == engineapi.SyncQueued
-	return out, ok
-}
-
-func (p *quickPanelState) finishQuickSend(sendCtx context.Context, gen uint64, cancel context.CancelFunc, notice cuemodel.SendNotice, succeeded bool) {
-	defer cancel()
-	if p.sendGen != gen || !p.visible || sendCtx.Err() != nil {
+func (p *quickPanelState) finishQuickSend(notice cuemodel.SendNotice, succeeded bool) {
+	if !p.visible {
 		return
 	}
-	p.sendCancel = nil
-	p.sendBusy = false
 	p.sendSince = time.Time{}
 	if !succeeded {
 		p.update()
@@ -321,54 +286,27 @@ func (p *quickPanelState) finishQuickSend(sendCtx context.Context, gen uint64, c
 	p.update()
 }
 
+func (q *quickLive) postSend(ctx context.Context, fn func()) {
+	select {
+	case q.sendDone <- fn:
+		q.d.live.wake()
+	case <-ctx.Done():
+	}
+}
+
 func (p *quickPanelState) liveSendTo(target string) {
 	q := p.live
-	if q == nil || p.sendBusy || q.d.live.busy || (q.system != nil && q.system.Busy) || !p.queryDue.IsZero() {
-		return
-	}
-	e := p.active()
-	if e == nil || e.lost {
-		return
-	}
-	devices, targetName := p.resolveSendTargets(target)
-	if len(devices) == 0 {
+	if q == nil || !p.visible || !p.canSendActive() {
 		return
 	}
 	if q.sendDone == nil {
 		q.sendDone = make(chan func(), 4)
 	}
-
-	reqID := newRequestID()
-	entryID := e.id
-	targetCount := len(devices)
-	client := q.d.live.client
-	sendCtx, cancel := context.WithCancel(q.d.live.ctx)
-	gen := p.sendGen
-	p.sendCancel = cancel
-	p.sendBusy = true
-	p.sendSince = p.panelNow()
-	p.update()
-
-	go func() {
-		out, succeeded := submitQuickSend(sendCtx, client, reqID, entryID, devices)
-		if sendCtx.Err() != nil {
-			cancel()
-			return
-		}
-		notice := cuemodel.SendNotice{
-			OperationID: string(out.OperationID),
-			RequestID:   cmp.Or(string(out.RequestID), reqID),
-			TargetName:  targetName,
-			TargetCount: targetCount,
-		}
-		fn := func() { p.finishQuickSend(sendCtx, gen, cancel, notice, succeeded) }
-		select {
-		case q.sendDone <- fn:
-			q.d.live.wake()
-		case <-sendCtx.Done():
-			cancel()
-		}
-	}()
+	l := q.d.live
+	if l.delivery.SendFromPanel(l.devices.Peers(), p.active().id, target, q.postSend, p.finishQuickSend) {
+		p.sendSince = p.panelNow()
+		p.update()
+	}
 }
 
 // OpenQuickPanel uses the same target capture path for tray and global activation.

@@ -420,7 +420,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				}
 
 				waitUI("initial device and operation reads", func() bool {
-					return d.live.loaded && !d.live.loading && !d.live.operations.Busy() &&
+					return d.live.loaded && !d.live.loading && !d.live.delivery.Busy() &&
 						len(d.devices) == 6 && len(d.pending) == len(coats) && len(d.channels) == 1
 				})
 

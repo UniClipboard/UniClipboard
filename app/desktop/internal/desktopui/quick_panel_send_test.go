@@ -197,7 +197,7 @@ func TestQuickPanelSendToTargetsLiveUpdatesAndLocales(t *testing.T) {
 			if err := sat.Click(targetLabel); err != nil {
 				t.Fatalf("click %q: %v", targetLabel, err)
 			}
-			waitFixtureView(t, tt, func() bool { return !p.visible && !p.sendBusy })
+			waitFixtureView(t, tt, func() bool { return !p.visible && !p.sending() })
 
 			ops, err := p.live.d.live.client.Operations(t.Context(), api.OperationsFilter{HistoryID: entryID})
 			if err != nil || len(ops) != 1 {
@@ -336,7 +336,7 @@ func TestQuickPanelSendToFailureReentrancyAndStaleGeneration(t *testing.T) {
 		tt.Frame()
 		tt.Key(command|ui.Shift, ui.KeyD)
 		tt.Key(0, ui.KeyEnter)
-		waitFixtureView(t, tt, func() bool { return !p.sendBusy })
+		waitFixtureView(t, tt, func() bool { return !p.sending() })
 		if !p.visible {
 			t.Fatal("failed/disabled send must keep Quick Panel open")
 		}
@@ -373,8 +373,8 @@ func TestQuickPanelSendToFailureReentrancyAndStaleGeneration(t *testing.T) {
 		<-started
 
 		// Within 120ms threshold: sendBusy blocks duplicates, but visual controls stay enabled (no 1-frame flash).
-		if !p.sendBusy || p.showSendBusy() {
-			t.Fatalf("expected sendBusy=true showSendBusy=false immediately, got busy=%v show=%v", p.sendBusy, p.showSendBusy())
+		if !p.sending() || p.showSendBusy() {
+			t.Fatalf("expected sendBusy=true showSendBusy=false immediately, got busy=%v show=%v", p.sending(), p.showSendBusy())
 		}
 		tt.Key(0, ui.KeyEnter)
 		if got := submits.Load(); got != 1 {

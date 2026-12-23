@@ -48,7 +48,7 @@ func scenarioSharedPluginIcons(t *testing.T) {
 	}
 	source := api.HistoryItem{ID: recordID, Kind: "text", Origin: "external", PluginID: instanceID, CreatedAt: 1796025600000}
 	liveResult := func(d *viewState, target engine.TargetStatus) {
-		d.live.opsByHistory = map[string]engine.Operation{recordID: {ID: "fixture-send", Targets: []engine.TargetStatus{target}}}
+		d.live.delivery.Observe([]engine.Operation{{ID: "fixture-send", Kind: engineapi.OperationSend, HistoryID: recordID, Targets: []engine.TargetStatus{target}}})
 	}
 
 	for _, sample := range []struct {

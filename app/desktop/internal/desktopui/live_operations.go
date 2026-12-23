@@ -3,125 +3,15 @@ package desktopui
 import (
 	"fmt"
 	"math"
-	"slices"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/delivery"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
-
-const historyDeliveryRecentWindow = 8 * time.Second
-
-type historyRetry struct {
-	targets   []engine.TargetStatus
-	sources   []engineapi.OperationID
-	seen      bool
-	expiresAt time.Time
-}
-
-func (l *liveState) markOperationsDirty() {
-	if l.changes.Notify(refresh.Operations) {
-		l.wake()
-	}
-}
-
-func (l *liveState) operationForHistory(id string) (engine.Operation, bool) {
-	if l == nil || id == "" || l.opsByHistory == nil {
-		return engine.Operation{}, false
-	}
-	op, ok := l.opsByHistory[id]
-	return op, ok
-}
-
-func (l *liveState) applyOperations(ops []engine.Operation) {
-	now := time.Now()
-	byHistory := make(map[string]engine.Operation, len(ops))
-	active := make([]engine.Operation, 0, len(ops))
-	seenRetries := make(map[engineapi.RequestID]struct{}, len(l.retryTargets))
-	operationsByID := indexRetryOperations(ops, l.retryTargets)
-	hasInFlight := false
-	var nextExpiry time.Time
-
-	for _, op := range ops {
-		switch op.Kind {
-		case engineapi.OperationSend:
-			projected := op
-			if retry, retried := l.retryTargets[op.RequestID]; retried {
-				seenRetries[op.RequestID] = struct{}{}
-				retry.seen = true
-				for _, previousID := range retry.sources {
-					if previous, ok := operationsByID[previousID]; ok {
-						retry.targets = mergeRetryTargets(retry.targets, previous.Targets)
-					}
-				}
-				l.retryTargets[op.RequestID] = retry
-				projected.Targets = mergeRetryTargets(retry.targets, op.Targets)
-			}
-			if op.HistoryID != "" {
-				if _, exists := byHistory[string(op.HistoryID)]; !exists {
-					byHistory[string(op.HistoryID)] = projected
-				}
-			}
-			if !op.Done() {
-				hasInFlight = true
-				active = append(active, op)
-			} else {
-				age := now.Sub(time.UnixMilli(op.UpdatedAtMs))
-				if age >= 0 && age <= historyDeliveryRecentWindow {
-					active = append(active, op)
-					exp := time.UnixMilli(op.UpdatedAtMs).Add(historyDeliveryRecentWindow)
-					if nextExpiry.IsZero() || exp.Before(nextExpiry) {
-						nextExpiry = exp
-					}
-				}
-			}
-		case engineapi.OperationReceive:
-			if !op.Done() {
-				hasInFlight = true
-			}
-		}
-	}
-
-	for req, retry := range l.retryTargets {
-		if _, ok := seenRetries[req]; !ok && (retry.seen || (!retry.expiresAt.IsZero() && now.After(retry.expiresAt))) {
-			delete(l.retryTargets, req)
-		}
-	}
-	l.opsByHistory = byHistory
-	l.activeOps = active
-	l.operations.Schedule(now, hasInFlight, nextExpiry)
-}
-
-func indexRetryOperations(ops []engine.Operation, retries map[engineapi.RequestID]historyRetry) map[engineapi.OperationID]engine.Operation {
-	if len(retries) == 0 {
-		return nil
-	}
-	index := make(map[engineapi.OperationID]engine.Operation, len(ops))
-	for _, op := range ops {
-		index[op.ID] = op
-	}
-	return index
-}
-
-func mergeRetryTargets(previous, current []engine.TargetStatus) []engine.TargetStatus {
-	targets := slices.Clone(previous)
-	for _, target := range current {
-		index := slices.IndexFunc(targets, func(prior engine.TargetStatus) bool {
-			return prior.BackendID == target.BackendID && prior.TargetID == target.TargetID
-		})
-		if index < 0 {
-			targets = append(targets, target)
-		} else {
-			targets[index] = target
-		}
-	}
-	return targets
-}
 
 func targetErrorText(d *viewState, err *engine.Error) string {
 	if err == nil {
@@ -152,31 +42,19 @@ func targetErrorText(d *viewState, err *engine.Error) string {
 	}
 }
 
-func deviceSendBlockedBySyncPolicy(t engine.TargetStatus) bool {
-	return t.TargetKind == engineapi.TargetDevice && t.Error != nil && t.Error.Code == engineapi.CodeSyncDisabled &&
-		t.ReceiptStage == "" && (t.Progress == nil || t.Progress.BytesSent == 0)
-}
-
-func (d *viewState) failedTargetPresentation(t engine.TargetStatus, external bool) (desktopkit.StatusTone, string, string) {
-	if t.ReceiptStage == engineapi.ReceiptStageLocalWritten {
+func (d *viewState) failedTargetPresentation(t engine.TargetStatus, external, offline bool) (desktopkit.StatusTone, string, string) {
+	switch delivery.FailureFor(t, external, offline) {
+	case delivery.Unconfirmed:
 		return desktopkit.StatusCritical, d.tr("未收到对端确认"), d.tr("本地已写出，但未收到对端确认")
-	}
-	if deviceSendBlockedBySyncPolicy(t) {
+	case delivery.SyncPaused:
 		return desktopkit.StatusNeutral, d.tr("本机暂停同步，未发送"), ""
-	}
-	if !external && t.TargetKind == engineapi.TargetDevice && t.Error != nil && t.Error.Code == engineapi.CodeUnavailable {
-		id := t.TargetID
-		if id == "" {
-			id = string(t.PeerID)
-		}
-		for _, dev := range d.devices {
-			if id != "" && (dev.id == id || dev.deviceID == id) && !dev.online {
-				return desktopkit.StatusNeutral, d.tr("离线"), ""
-			}
-		}
+	case delivery.Offline:
+		return desktopkit.StatusNeutral, d.tr("离线"), ""
+	case delivery.Undelivered:
 		return desktopkit.StatusNeutral, d.tr("未送达"), ""
+	default:
+		return desktopkit.StatusCritical, d.tr("发送失败"), targetErrorText(d, t.Error)
 	}
-	return desktopkit.StatusCritical, d.tr("发送失败"), targetErrorText(d, t.Error)
 }
 
 func historySendStageLabel(stage string) string {
@@ -201,7 +79,7 @@ func (d *viewState) deliverySummary(sent, total int, hasExternal bool) string {
 	return fmt.Sprintf(d.tr("已送达 %d/%d 台设备"), sent, total)
 }
 
-func (d *viewState) deliveryTargetMeta(t engine.TargetStatus) (name string, icon desktopkit.IconName, external bool, retryTarget string) {
+func (d *viewState) deliveryTargetMeta(t engine.TargetStatus) (name string, icon desktopkit.IconName, external, offline bool) {
 	id := t.TargetID
 	if id == "" {
 		id = string(t.PeerID)
@@ -216,9 +94,7 @@ func (d *viewState) deliveryTargetMeta(t engine.TargetStatus) (name string, icon
 			}
 			icon = dev.icon
 			devInfo = dev.deviceInfo
-			if dev.id != "" && dev.id != "local" {
-				retryTarget = dev.id
-			}
+			offline = id != "" && !dev.online
 			break
 		}
 	}
@@ -240,39 +116,30 @@ func (d *viewState) deliveryTargetMeta(t engine.TargetStatus) (name string, icon
 		}
 	}
 	if external {
-		return name, desktopkit.IconLink, true, ""
-	}
-	if retryTarget == "" {
-		if t.PeerID != "" {
-			retryTarget = string(t.PeerID)
-		} else if t.TargetKind == engineapi.TargetDevice && t.TargetID != "" {
-			retryTarget = t.TargetID
-		}
+		return name, desktopkit.IconLink, true, false
 	}
 	if devInfo != nil {
 		icon = deviceKindIcon(devInfo)
 	} else if icon == "" {
 		icon = desktopkit.IconDesktop
 	}
-	return name, icon, false, retryTarget
-}
-
-func deliveryTargetItemID(idPrefix string, t engine.TargetStatus) string {
-	return idPrefix + ":" + string(t.BackendID) + ":" + t.TargetID
+	return name, icon, false, offline
 }
 
 func (d *viewState) deliveryTargetItem(idPrefix string, t engine.TargetStatus) desktopkit.DeliveryTargetItem {
-	name, icon, external, retryTarget := d.deliveryTargetMeta(t)
+	name, icon, external, offline := d.deliveryTargetMeta(t)
+	retryTarget := delivery.RetryTarget(t, external)
 	if t.TransportRoute == engineapi.RouteLANDirect {
 		name += " · " + d.tr("局域网直传")
 	}
 	item := desktopkit.DeliveryTargetItem{
-		ID:           deliveryTargetItemID(idPrefix, t),
+		ID:           delivery.ItemID(idPrefix, t),
 		Label:        name,
 		Icon:         icon,
 		External:     external,
 		ChannelLabel: d.tr("渠道"),
 		RetryLabel:   d.tr("重试"),
+		Retryable:    retryTarget != "", RetryTarget: retryTarget,
 	}
 	if external {
 		item.Image = d.syncPluginImage(string(t.BackendID))
@@ -315,26 +182,14 @@ func (d *viewState) deliveryTargetItem(idPrefix string, t engine.TargetStatus) d
 	case engineapi.TargetDiscarded:
 		item.Tone = desktopkit.StatusWarning
 		item.Status = d.tr("对端未接纳")
-		if retryTarget != "" {
-			item.Retryable = true
-			item.RetryTarget = retryTarget
-		}
 	case engineapi.TargetSuperseded:
 		item.Tone = desktopkit.StatusNeutral
 		item.Status = d.tr("已被新内容替代")
 	case engineapi.TargetInterrupted:
 		item.Tone = desktopkit.StatusWarning
 		item.Status = d.tr("已中断")
-		if retryTarget != "" {
-			item.Retryable = true
-			item.RetryTarget = retryTarget
-		}
 	case engineapi.TargetFailed:
-		item.Tone, item.Status, item.Reason = d.failedTargetPresentation(t, external)
-		if retryTarget != "" {
-			item.Retryable = true
-			item.RetryTarget = retryTarget
-		}
+		item.Tone, item.Status, item.Reason = d.failedTargetPresentation(t, external, offline)
 	default:
 		item.Tone = desktopkit.StatusNeutral
 		item.Status = string(t.State)
@@ -389,39 +244,6 @@ func (d *viewState) historyBackendItems(v *entry) []desktopkit.DeliveryTargetIte
 	return items
 }
 
-func persistedOperationForEntry(v *entry) (engine.Operation, bool) {
-	if v == nil || len(v.syncTargets) == 0 {
-		return engine.Operation{}, false
-	}
-	targets := make([]engine.TargetStatus, 0, len(v.syncTargets))
-	for _, t := range v.syncTargets {
-		if t.BackendID == "" || t.TargetID == "" {
-			continue
-		}
-		st := engine.TargetStatus{
-			BackendID:      engineapi.PluginID(t.BackendID),
-			TargetKind:     engineapi.SyncTargetKind(t.TargetKind),
-			TargetID:       t.TargetID,
-			PeerID:         engineapi.DeviceID(t.PeerID),
-			State:          engineapi.TargetState(t.State),
-			ReceiptStage:   engineapi.ReceiptStage(t.ReceiptStage),
-			TransportRoute: engineapi.TransportRoute(t.TransportRoute),
-		}
-		if t.ErrorCode != "" {
-			st.Error = &engine.Error{Code: engineapi.Code(t.ErrorCode)}
-		}
-		targets = append(targets, st)
-	}
-	if len(targets) == 0 {
-		return engine.Operation{}, false
-	}
-	return engine.Operation{
-		Kind:      engineapi.OperationSend,
-		HistoryID: engineapi.HistoryID(v.id),
-		Targets:   targets,
-	}, true
-}
-
 func (d *viewState) renderDeliverySection(k desktopkit.Kit, v *entry, inDrawer bool, open *ui.Signal[bool]) {
 	revision := d.viewRevision()
 	props := ui.NewMemoFunc(func() desktopkit.DeliveryCardProps {
@@ -437,18 +259,18 @@ func (d *viewState) renderDeliverySection(k desktopkit.Kit, v *entry, inDrawer b
 }
 
 func (d *viewState) deliveryCardProps(v *entry) desktopkit.DeliveryCardProps {
-	op, ok := d.live.operationForHistory(v.id)
-	if !ok || len(op.Targets) == 0 {
-		op, ok = persistedOperationForEntry(v)
-	}
-	if ok && len(op.Targets) > 0 {
+	if op, ok := d.live.delivery.Record(v.id, v.syncTargets); ok {
 		items := make([]desktopkit.DeliveryTargetItem, 0, len(op.Targets))
 		received, active, failed, discarded := 0, 0, 0, 0
 		hasExternal := false
 		hasCriticalFailure := false
 		for _, t := range op.Targets {
 			item := d.deliveryTargetItem(v.id, t)
-			item.RetryBusy = item.ID == d.live.sendRetryItem && (op.RequestID == "" || op.RequestID != d.live.sendRequest)
+			if item.Retryable {
+				_, paired := d.live.devices.Peer(item.RetryTarget)
+				item.RetryBusy = d.live.delivery.Retrying(item.ID, op.RequestID)
+				item.RetryDisabled = !paired || d.live.delivery.Sending() && !item.RetryBusy
+			}
 			hasExternal = hasExternal || item.External
 			items = append(items, item)
 			switch t.State {
@@ -489,7 +311,7 @@ func (d *viewState) deliveryCardProps(v *entry) desktopkit.DeliveryCardProps {
 			Items:     items,
 			OnRetry: func(target, itemID string) {
 				if target != "" && v.id == d.selected {
-					d.startHistorySend(v.id, target, itemID, op)
+					d.live.delivery.Retry(d.live.devices.Peers(), v.id, target, itemID, v.syncTargets, d.historySendFinished)
 					d.publishView()
 				}
 			},

@@ -93,10 +93,7 @@ type quickPanelState struct {
 	mergeCancel                               context.CancelFunc
 	mergeReqKey, mergeReqID, mergeCommittedID string
 	mergeReqUnconfirmed                       bool
-	sendBusy                                  bool
 	sendSince                                 time.Time
-	sendGen                                   uint64
-	sendCancel                                context.CancelFunc
 	entries, rows                             []qpEntry
 	selected, hovered, gridTop                int
 	visible, keyboard, suggestFocused         bool
@@ -161,34 +158,21 @@ func (p *quickPanelState) closeMenu() {
 	p.menuReturn = ""
 }
 
-func (p *quickPanelState) remoteDevices() []device {
-	if p.live == nil || p.live.d == nil {
-		return nil
-	}
-	var out []device
-	for _, peer := range p.live.d.devices {
-		if peer.id == "" || peer.id == "local" {
-			continue
-		}
-		out = append(out, peer)
-	}
-	return out
+func (p *quickPanelState) sending() bool {
+	return p.live != nil && p.live.d != nil && p.live.d.live != nil && p.live.d.live.delivery.Sending()
 }
 
 func (p *quickPanelState) showSendBusy() bool {
-	if p.sendBusy && !p.sendSince.IsZero() && !p.panelNow().Before(p.sendSince.Add(foregroundLoadingIndicatorDelay)) {
+	if p.sending() && !p.sendSince.IsZero() && !p.panelNow().Before(p.sendSince.Add(foregroundLoadingIndicatorDelay)) {
 		return true
 	}
 	return p.live.d.live.showBusy()
 }
 
 func (p *quickPanelState) invalidateSend() {
-	p.sendGen++
-	if p.sendCancel != nil {
-		p.sendCancel()
-		p.sendCancel = nil
+	if p.sending() {
+		p.live.d.live.delivery.DetachPanel()
 	}
-	p.sendBusy = false
 	p.sendSince = time.Time{}
 }
 
@@ -203,7 +187,7 @@ func (p *quickPanelState) canSendActive() bool {
 	if p.live.d.live.busy || (p.live.system != nil && p.live.system.Busy) || p.showSendBusy() {
 		return false
 	}
-	return len(p.remoteDevices()) > 0
+	return len(p.live.d.live.devices.Peers()) > 0
 }
 
 func (p *quickPanelState) menuTitle() string {
@@ -371,7 +355,7 @@ func (p *quickPanelState) refreshPanelDeadline() {
 	if showAt := p.mergeSince.Add(foregroundLoadingIndicatorDelay); p.mergeBusy && !p.mergeSince.IsZero() && now.Before(showAt) && (due.IsZero() || showAt.Before(due)) {
 		due = showAt
 	}
-	if showAt := p.sendSince.Add(foregroundLoadingIndicatorDelay); p.sendBusy && !p.sendSince.IsZero() && now.Before(showAt) && (due.IsZero() || showAt.Before(due)) {
+	if showAt := p.sendSince.Add(foregroundLoadingIndicatorDelay); p.sending() && !p.sendSince.IsZero() && now.Before(showAt) && (due.IsZero() || showAt.Before(due)) {
 		due = showAt
 	}
 	if due.Equal(m.deadline) {
@@ -501,6 +485,7 @@ func (p *quickPanelState) removeFilter(f searchCandidate) {
 }
 
 func (p *quickPanelState) applySearch() {
+	p.invalidateSend()
 	p.rows = nil
 	p.entries = nil
 	// Reopening the same query can reuse an unchanged service revision.
@@ -667,7 +652,7 @@ func (p *quickPanelState) restore(paste, plain, keep bool) {
 }
 func (p *quickPanelState) actions() []qpAction {
 	if p.menu == "send" {
-		peers := p.remoteDevices()
+		peers := p.live.d.live.devices.Peers()
 		canSend := p.canSendActive()
 		rows := make([]qpAction, 0, len(peers)+1)
 		rows = append(rows, qpAction{
@@ -678,14 +663,14 @@ func (p *quickPanelState) actions() []qpAction {
 		})
 		for i, peer := range peers {
 			rows = append(rows, qpAction{
-				id:              "send:" + peer.id,
-				label:           peer.name,
+				id:              "send:" + peer.ID,
+				label:           peer.Name,
 				enabled:         canSend,
-				icon:            peer.icon,
+				icon:            deviceKindIcon(peer.DeviceInfo),
 				verbatim:        true,
 				separatorBefore: i == 0,
 				hasOnline:       true,
-				online:          peer.online,
+				online:          peer.Connected,
 			})
 		}
 		return rows
@@ -712,7 +697,7 @@ func (p *quickPanelState) actions() []qpAction {
 
 	available := e != nil && !p.live.d.live.busy && (p.live.system == nil || !p.live.system.Busy)
 	canPaste := available && p.live.system != nil && p.live.system.CanPaste
-	canSend := available && !e.lost && !p.showSendBusy() && len(p.remoteDevices()) > 0
+	canSend := available && !e.lost && !p.showSendBusy() && len(p.live.d.live.devices.Peers()) > 0
 	favorite := "收藏"
 	if e != nil && e.favorite {
 		favorite = "取消收藏"

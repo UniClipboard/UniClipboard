@@ -15,11 +15,10 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/delivery"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
-	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -1229,7 +1228,7 @@ func (d *viewState) detailDock(k desktopkit.Kit, allowMulti bool) {
 		}
 		state := dockState{
 			mode: "single", id: v.id, lang: d.currentLanguage(),
-			pinned: v.pinned, busy: d.live.showBusy(), sending: d.live.sendCancel != nil,
+			pinned: v.pinned, busy: d.live.showBusy(), sending: d.live.delivery.Sending(),
 			lastTarget: d.lastSendTarget, devices: len(d.devices),
 		}
 		if len(d.devices) != 0 {
@@ -1631,26 +1630,24 @@ func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry) {
 	if v == nil {
 		return
 	}
-	sendBusy := d.live.sendCancel != nil
-	targets := make([]desktopkit.ActionDockTarget, 0, len(d.devices))
-	for _, peer := range d.devices {
-		if peer.id == "local" {
-			continue
-		}
+	sendBusy := d.live.delivery.Sending()
+	peers := d.live.devices.Peers()
+	targets := make([]desktopkit.ActionDockTarget, 0, len(peers))
+	for _, peer := range peers {
 		linkTag := d.tr("中转待取")
-		if peer.online {
+		if peer.Connected {
 			linkTag = d.tr("在线")
-			for _, b := range peer.bindings {
-				if b.connectionPath == "direct" {
+			for _, b := range peer.Bindings {
+				if b.ConnectionPath == "direct" {
 					linkTag = "P2P"
 					break
 				}
 			}
 		}
 		targets = append(targets, desktopkit.ActionDockTarget{
-			ID:       peer.id,
-			Name:     peer.name,
-			Online:   peer.online,
+			ID:       peer.ID,
+			Name:     peer.Name,
+			Online:   peer.Connected,
 			LinkTag:  linkTag,
 			Disabled: sendBusy,
 		})
@@ -1748,9 +1745,8 @@ func (d *viewState) handleHistoryDockAction(id string, res desktopkit.ActionDock
 	if res.PinToggled {
 		d.togglePin()
 	}
-	if res.Canceled && d.live.sendCancel != nil && !d.live.sendCancelling {
-		d.live.sendCancelling = true
-		d.live.sendCancel()
+	if res.Canceled {
+		d.live.delivery.Cancel()
 	}
 	switch {
 	case strings.HasPrefix(res.MoreCommand, "action:"):
@@ -1765,59 +1761,37 @@ func (d *viewState) handleHistoryDockAction(id string, res desktopkit.ActionDock
 }
 
 func (d *viewState) actionDockTransfer(entryID string) desktopkit.ActionDockTransfer {
-	var transfer desktopkit.ActionDockTransfer
-	if d.live.sendCancel == nil || d.live.sendRetryItem != "" {
-		return transfer
+	progress := d.live.delivery.Transfer(entryID)
+	if !progress.Active {
+		return desktopkit.ActionDockTransfer{}
 	}
-	transfer.Active = true
-	transfer.CanCancel = !d.live.sendCancelling
-	transfer.CancelLabel = d.tr("取消")
-	if d.live.sendCancelling {
-		transfer.Label = d.tr("正在取消…")
-	} else {
-		transfer.Label = d.tr(historySendStageLabel(d.live.sendStage))
-		if transfer.Label == "" {
-			transfer.Label = d.tr("正在发送…")
-		}
+	label := d.tr(historySendStageLabel(progress.Stage))
+	if progress.Cancelling {
+		label = d.tr("正在取消…")
 	}
-	var totalBytes, sentBytes int64
-	for _, op := range d.live.activeOps {
-		if string(op.HistoryID) != entryID && op.RequestID != d.live.sendRequest {
-			continue
-		}
-		for _, t := range op.Targets {
-			if (t.State == engineapi.TargetQueued || t.State == engineapi.TargetSending) && t.Progress != nil && t.Progress.TotalBytes > 0 {
-				totalBytes += t.Progress.TotalBytes
-				sentBytes += t.Progress.BytesSent
-			}
-		}
+	return desktopkit.ActionDockTransfer{
+		Active: true, Label: label, Percent: progress.Percent,
+		CanCancel: !progress.Cancelling, CancelLabel: d.tr("取消"),
 	}
-	if totalBytes > 0 {
-		pct := float64(sentBytes) * 100 / float64(totalBytes)
-		transfer.Percent = &pct
-	}
-	return transfer
 }
 
 // Send menus share the current remote-device registry, including offline peers.
 func (d *viewState) sendMenuItems() []desktopkit.MenuEntry {
-	items := []desktopkit.MenuEntry{{ID: "all", Label: d.tr("所有设备"), Icon: desktopkit.IconDevices, Disabled: d.live.sendCancel != nil}}
-	for _, peer := range d.devices {
-		if peer.id == "local" {
-			continue
-		}
-		if len(items) == 1 {
+	peers := d.live.devices.Peers()
+	busy := d.live.delivery.Sending()
+	items := []desktopkit.MenuEntry{{ID: "all", Label: d.tr("所有设备"), Icon: desktopkit.IconDevices, Disabled: len(peers) == 0 || busy}}
+	for i, peer := range peers {
+		if i == 0 {
 			items = append(items, desktopkit.MenuSeparator("devices"))
 		}
-		items = append(items, desktopkit.MenuEntry{ID: peer.id, Label: peer.name, Disabled: d.live.sendCancel != nil})
+		items = append(items, desktopkit.MenuEntry{ID: peer.ID, Label: peer.Name, Disabled: busy})
 	}
-	items[0].Disabled = len(items) == 1 || (d.live.sendCancel != nil)
 	return items
 }
 
 func (d *viewState) sendTo(target string) {
 	if v := d.current(); v != nil {
-		d.startHistorySend(v.id, target, "", engine.Operation{})
+		d.startHistorySend(v.id, target)
 	}
 }
 
@@ -1891,127 +1865,19 @@ func (d *viewState) historyHighlightTerms(v entry) []string {
 	return out
 }
 
-func (d *viewState) startHistorySend(id, target, retryItem string, previous engine.Operation) {
-	l := d.live
-	if l.sendCancel != nil {
-		return
+func (d *viewState) startHistorySend(id, target string) {
+	d.live.delivery.Send(d.live.devices.Peers(), id, target, d.historySendFinished)
+}
+
+func (d *viewState) historySendFinished(outcome delivery.Result) {
+	d.live.history.Changed()
+	opts := desktopkit.ToastOptions{ID: toastIDLiveMessage}
+	switch outcome {
+	case delivery.Failed:
+		d.toastError(d.tr("发送失败"), opts)
+	case delivery.Paused:
+		d.toastWarning(d.tr("同步已暂停"), opts)
+	case delivery.Unqueued:
+		d.toastWarning(d.tr("发送失败"), opts)
 	}
-	var devices []string
-	if target == "all" {
-		for _, peer := range d.devices {
-			if peer.id != "local" {
-				devices = append(devices, peer.id)
-			}
-		}
-		if len(devices) == 0 {
-			return
-		}
-	} else {
-		devices = []string{target}
-	}
-	request := newRequestID()
-	ctx, cancel := context.WithCancel(l.ctx)
-	l.sendCancel = cancel
-	l.sendRequest = engineapi.RequestID(request)
-	l.sendRetryItem = retryItem
-	if retryItem != "" {
-		if l.retryTargets == nil {
-			l.retryTargets = make(map[engineapi.RequestID]historyRetry)
-		}
-		var sources []engineapi.OperationID
-		if previous.RequestID != "" {
-			sources = slices.Clone(l.retryTargets[previous.RequestID].sources)
-		}
-		if previous.ID != "" {
-			sources = append(sources, previous.ID)
-		}
-		l.retryTargets[l.sendRequest] = historyRetry{
-			targets: slices.Clone(previous.Targets),
-			sources: sources,
-		}
-	}
-	go func() {
-		defer cancel()
-		progress := func(stage string) {
-			select {
-			case l.results <- func() {
-				if !l.sendCancelling {
-					l.sendStage = stage
-				}
-			}:
-				l.wake()
-			case <-l.ctx.Done():
-			}
-		}
-		// Await admission independently of user cancellation, so cancellation
-		// cannot reach the service before it has registered this request.
-		// Cancellation does not guarantee that blocking work has stopped.
-		out, err := l.client.Submit(l.ctx, api.SubmitInput{RequestID: request, HistoryID: id, DeviceIDs: devices, Async: true})
-		if err == nil && out.Phase == engineapi.SubmissionProcessing {
-			out, err = l.client.WaitSubmission(ctx, request, progress)
-		}
-		if err == nil && out.OperationID != "" {
-			progress("sending")
-			l.markOperationsDirty()
-			for {
-				op, e := l.client.Operation(ctx, string(out.OperationID))
-				if e != nil {
-					err = e
-					break
-				}
-				if op.Done() {
-					break
-				}
-				select {
-				case <-ctx.Done():
-					err = ctx.Err()
-				case <-time.After(150 * time.Millisecond):
-				}
-				if err != nil {
-					break
-				}
-			}
-		}
-		cancelled := ctx.Err() != nil
-		if cancelled {
-			stop, end := context.WithTimeout(context.Background(), 3*time.Second)
-			_ = l.client.CancelSubmission(stop, request)
-			end()
-		}
-		select {
-		case l.results <- func() {
-			l.sendCancel = nil
-			l.sendRequest = ""
-			l.sendRetryItem, l.sendStage = "", ""
-			l.sendCancelling = false
-			l.history.Changed()
-			l.markOperationsDirty()
-			if retry, ok := l.retryTargets[engineapi.RequestID(request)]; ok {
-				// The operation feed can report the retry before the result is
-				// available, including when cancellation interrupts the wait.
-				if !retry.seen && out.OperationID == "" &&
-					(out.Phase == engineapi.SubmissionFailed || out.Phase == engineapi.SubmissionCommitted) {
-					delete(l.retryTargets, engineapi.RequestID(request))
-				} else {
-					retry.expiresAt = time.Now().Add(historyDeliveryRecentWindow)
-					l.retryTargets[engineapi.RequestID(request)] = retry
-				}
-			}
-			if cancelled {
-				return
-			}
-			opts := desktopkit.ToastOptions{ID: toastIDLiveMessage}
-			switch {
-			case err != nil || out.SyncDisposition == engineapi.SyncFailed:
-				d.toastError(d.tr("发送失败"), opts)
-			case out.SyncDisposition == engineapi.SyncDisabled:
-				d.toastWarning(d.tr("同步已暂停"), opts)
-			case out.SyncDisposition != engineapi.SyncQueued:
-				d.toastWarning(d.tr("发送失败"), opts)
-			}
-		}:
-			l.wake()
-		case <-l.ctx.Done():
-		}
-	}()
 }

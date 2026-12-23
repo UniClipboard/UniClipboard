@@ -1,8 +1,8 @@
 # Case: History delivery status
 # Mode: process
 # Purpose: Exercise Desktop delivery disclosure and LAN Direct failure presentation with deterministic local API data.
-# Steps: Load a mixed operation, expand delivery details, reconnect a device, check a local sync pause, verify receipt uncertainty, explicit failures, and LAN Direct failure reasons, and collapse the details.
-# Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Local sync pause explains that the content was not sent. Receipt uncertainty, explicit failures, and LAN Direct failure retain their own messages.
+# Steps: Load a mixed operation, expand delivery details, reconnect a device, check a local sync pause, verify receipt uncertainty, explicit failures, and LAN Direct failure reasons, remove the phone from the paired device list and collapse the details.
+# Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Local sync pause explains that the content was not sent. Receipt uncertainty, explicit failures, and LAN Direct failure retain their own messages. Retry remains available offline and becomes disabled after unpairing. The receipt stays expanded.
 # Forbidden: An open initial card, a raw unavailable code, a red segment for an offline device, a false offline label after reconnect, or native acceptance claims.
 
 acceptance desktopui history-delivery-status

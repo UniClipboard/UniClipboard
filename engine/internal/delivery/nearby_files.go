@@ -123,8 +123,6 @@ func (d *peerTarget) transferFiles(ctx context.Context) *fault.Error {
 		}
 	}
 	id := d.view.ID
-	var beforeData func(context.Context) bool
-	var saveErr error
 	if pending.Transfer != "" {
 		if pending.Authority != d.nearby.Scope() {
 			return lan.Reason(lan.Rejected)
@@ -133,7 +131,10 @@ func (d *peerTarget) transferFiles(ctx context.Context) *fault.Error {
 			return lan.Reason(lan.InvalidManifest)
 		}
 		id = pending.Transfer
-	} else if row != "" {
+	}
+	var beforeData func(context.Context) bool
+	var saveErr error
+	if row != "" && pending.Transfer == "" {
 		manifest, err := d.files.ManifestKey()
 		if err != nil {
 			return lan.Reason(lan.InvalidManifest)
@@ -143,10 +144,10 @@ func (d *peerTarget) transferFiles(ctx context.Context) *fault.Error {
 		if err != nil {
 			return history.StoreError(err)
 		}
+		if !reserved && d.fileRetry {
+			return lan.Reason(lan.Busy)
+		}
 		if !reserved {
-			if d.fileRetry {
-				return lan.Reason(lan.Busy)
-			}
 			beforeData = func(ctx context.Context) bool {
 				saveErr = st.ReplaceLANFile(ctx, row, peer, record)
 				return saveErr == nil

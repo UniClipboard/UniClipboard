@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"sync"
@@ -11,6 +12,57 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/transport/lan"
 	"github.com/uniclipboard/unic/internal/wire"
 )
+
+// Losing a receipt must not convert a new file submission into a lookup
+// of the earlier transfer, even when both share the same history item.
+func TestNearbyRepeatedFileEndToEnd(t *testing.T) {
+	fixture, ok := any(new(lan.Transport)).(interface {
+		ControlFaultForTest(func(string, *wire.LANControl) bool)
+	})
+	if !ok || os.Getenv("UNIC_LAN_E2E") != "1" || os.Getenv("UNIC_NEARBY_ROLE") != "" {
+		t.Skip("requires nearby-control.py and two isolated local Engines")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	m := &nearbyMultiRun{t: t, ctx: ctx}
+	t.Cleanup(m.save)
+	from, to := m.start("sender"), m.start("receiver")
+	m.pair(from, to)
+	var mu sync.Mutex
+	var offers []string
+	var queries int
+	fixture.ControlFaultForTest(func(stage string, f *wire.LANControl) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		switch stage {
+		case wire.LANOffer:
+			offers = append(offers, f.TransferID)
+		case wire.LANResultQuery:
+			queries++
+		case wire.LANComplete:
+			return len(offers) == 1 && queries <= 1
+		}
+		return false
+	})
+	defer fixture.ControlFaultForTest(nil)
+	send := func(name string) nearbyMultiSend {
+		data := bytes.Repeat([]byte("payload"), 1024)
+		return m.send(from, name, api.ContentInput{Files: []api.FileInput{
+			{Name: "repeat.bin", Size: int64(len(data)), Reader: bytes.NewReader(data)},
+		}}, "", to)
+	}
+	first := send("missing-receipt")
+	m.finish(first, to, api.CodeTimeout)
+	second := send("fresh-submission")
+	m.finish(second, nil, "")
+	mu.Lock()
+	defer mu.Unlock()
+	m.record("offers=%d queries=%d adoptions=%d", len(offers), queries, to.adopted.Load())
+	if first.history != second.history || first.op == second.op || len(offers) != 2 ||
+		offers[0] == offers[1] || queries != 1 || to.adopted.Load() != 2 {
+		t.Fatal("the fresh submission did not deliver a separate transfer under the same history item")
+	}
+}
 
 // Query the same retained receipt on three authenticated streams. Only the
 // original approved sender may see it. Keep transfer IDs in process.

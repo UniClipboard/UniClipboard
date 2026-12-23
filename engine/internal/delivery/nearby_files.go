@@ -73,6 +73,7 @@ func (s *Service) dispatchLAN(ctx context.Context, d *Dispatch) PreparedDispatch
 		target := &peerTarget{
 			b: b.PeerBackend, nearby: grant, key: Target{Backend: api.LANInstance, Kind: api.TargetDevice, ID: peer},
 			view: view, files: catalog, fileHistory: &d.req.HistoryID,
+			fileRetry: d.req.HistoryID != "" && !d.req.Restored,
 		}
 		target.view.ID = wire.NewID()
 		targets = append(targets, target)
@@ -139,13 +140,16 @@ func (d *peerTarget) transferFiles(ctx context.Context) *fault.Error {
 
 func (d *peerTarget) prepareFileSend(ctx context.Context, row string) (string, bool, *fault.Error) {
 	st, peer := d.b.s.st, d.key.ID
-	pending, err := st.PendingLANFile(ctx, row, peer)
-	if err != nil {
-		return "", false, history.StoreError(err)
-	}
 	manifest, err := d.files.ManifestKey()
 	if err != nil {
 		return "", false, lan.Reason(lan.InvalidManifest)
+	}
+	var pending store.LANFileSend
+	if d.fileRetry {
+		pending, err = st.PendingLANFile(ctx, row, peer)
+		if err != nil {
+			return "", false, history.StoreError(err)
+		}
 	}
 	if pending.Transfer != "" {
 		if pending.Authority != d.nearby.Scope() {
@@ -157,7 +161,7 @@ func (d *peerTarget) prepareFileSend(ctx context.Context, row string) (string, b
 		return pending.Transfer, true, nil
 	}
 	record := store.LANFileSend{Transfer: d.view.ID, Authority: d.nearby.Scope(), Manifest: manifest}
-	if err := st.RememberLANFile(ctx, row, peer, record); err != nil {
+	if err := st.RememberLANFile(ctx, row, peer, record, !d.fileRetry); err != nil {
 		return "", false, history.StoreError(err)
 	}
 	return record.Transfer, false, nil

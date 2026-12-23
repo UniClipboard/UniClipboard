@@ -44,6 +44,20 @@ def main():
         good = run("report", root, output)
         assert good["counts"]["missing"] == 0
         assert "0 missing" in (output / "summary.md").read_text()
+        # A complete shard cannot compensate for another required job.
+        data["jobs"]["repository_docs"]["scope"] = "run"
+        plan.write_text(json.dumps(data))
+        needs = {key: {"result": "skipped" if job["scope"] == "off" else "success"}
+                 for key, job in data["jobs"].items() if key != "report"}
+        for job, outcome in (("repository_docs", "failure"), ("bench_memory", "abandoned")):
+            assert needs[job]["result"] == "success"
+            env["NEEDS_JSON"] = json.dumps({**needs, job: {"result": outcome}})
+            failed = run("report", root, output, accept=False)
+            assert failed["errors"] == [f"{job} expected success, observed {outcome}"]
+            assert failed["counts"] == good["counts"] and failed["missing_packages"] == 0
+        env["NEEDS_JSON"] = json.dumps(needs)
+        assert not run("report", root, output)["errors"]
+        del env["NEEDS_JSON"]
         # A partial rerun can only carry a receipt from the most recent completed dependency.
         jobs = root / "job-attempts.raw"
         env.update(JOBS_JSON=str(jobs), GITHUB_RUN_ATTEMPT="2")
@@ -53,6 +67,16 @@ def main():
                 dict(info, name="Lint", run_attempt=2)]
         jobs.write_text(json.dumps(rows))
         assert run("report", root, output)["timing"] == {"elapsed": 14, "runner": 10, "queue": 4}
+        # GitHub lists reused jobs again with a fresh creation time but their original execution window.
+        reused = [dict(row, run_attempt=2, created_at="2026-12-20T02:00:00Z") for row in rows[:2]]
+        jobs.write_text(json.dumps(reused + rows))
+        carried = run("report", root, output)
+        assert carried["timing"] == {"elapsed": 14, "runner": 10, "queue": 4}
+        assert carried["results"]["core"]["attempt"] == "1"
+        for change in ({"started_at": "2026-12-20T01:00:06Z"}, {"conclusion": "cancelled"}):
+            jobs.write_text(json.dumps(rows + [dict(reused[1], **change)]))
+            assert run("report", root, output, accept=False)["errors"] == [
+                "core: receipt does not match last successful job attempt"]
         rows.append(dict(info, name="Go race tests", run_attempt=2))
         jobs.write_text(json.dumps(rows))
         assert "last successful job attempt" in str(run("report", root, output, accept=False)["errors"])
@@ -98,7 +122,9 @@ def main():
         del data["comparison"], data["expected"]["compare"]
         plan.write_text(json.dumps(data))
         original = json.loads(target.read_text())
-        checks = ["corrupt-selection", "undeclared-process", "paired-outcome", "rerun-no-receipt", "rerun-cancelled"]
+        checks = ["docs-failure", "memory-abandoned", "mismatched-window", "cancelled-copy",
+                  "corrupt-selection", "undeclared-process",
+                  "paired-outcome", "rerun-no-receipt", "rerun-cancelled"]
         for name in ("missing-package", "missing-test", "wrong-revision", "wrong-attempt",
                      "cancelled", "duplicate", "missing-shard"):
             receipt = json.loads(json.dumps(original))
@@ -127,7 +153,8 @@ def main():
             checks.append(name)
         evidence = ROOT / ".artifacts/0074" / data["candidate"]
         evidence.mkdir(exist_ok=True, parents=True)
-        (evidence / "evidence-e2e.json").write_text(json.dumps({"control": good, "rejected": checks}, indent=2))
+        (evidence / "evidence-e2e.json").write_text(json.dumps(
+            {"control": good, "carried_timing": carried["timing"], "rejected": checks}, indent=2))
         print(f"Verified two real packages and rejected {len(checks)} incomplete executions in {evidence}")
 
 

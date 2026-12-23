@@ -25,12 +25,20 @@ def attempts(report):
     current = int(report["attempt"])
     completed = {}
     elapsed, runner, queued = [], 0, 0
-    for row in rows:
+    for row in sorted(rows, key=lambda r: r["run_attempt"]):
         attempt = row["run_attempt"]
         if attempt > current:
             continue
         name = row["name"]
-        if name not in completed or completed[name]["run_attempt"] < attempt:
+        previous = completed.get(name)
+        # GitHub copies successful dependencies into partial reruns with a new
+        # creation time. Only the original execution owns the receipt and time.
+        if (previous and previous["run_attempt"] < attempt
+                and row["conclusion"] == previous["conclusion"] == "success"
+                and row["started_at"] and row["started_at"] == previous["started_at"]
+                and row["completed_at"] and row["completed_at"] == previous["completed_at"] < row["created_at"]):
+            continue
+        if not previous or previous["run_attempt"] < attempt:
             completed[name] = row
         if attempt != current or row["conclusion"] in (None, "skipped") or not row["started_at"]:
             continue

@@ -96,7 +96,8 @@ final class ShareDraft {
       let dir = directory.appendingPathComponent(UUID().uuidString.lowercased(), isDirectory: true)
       let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
       let file = types.first { $0.conforms(to: .data) && !$0.conforms(to: .text) && !$0.conforms(to: .url) }
-      if let type = file ?? (types.contains(.fileURL) ? .fileURL : nil) {
+      let fileURL = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+      if let type = file ?? (fileURL ? .fileURL : nil) {
         items.append(try await copy(provider, type: type, to: dir))
       } else {
         let isURL = provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)

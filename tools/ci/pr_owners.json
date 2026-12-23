@@ -34,7 +34,8 @@
   },
   "engine": {
     "inputs": [
-      "engine/testdata/original-image-v2/", "plugins/examples/linkpreview/settings.schema.json",
+      "engine/testdata/nearby-control.py", "engine/testdata/original-image-v2/",
+      "plugins/examples/linkpreview/settings.schema.json",
       "plugins/examples/lua/"
     ],
     "builds": ["plugins/examples/linkpreview"],

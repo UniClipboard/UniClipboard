@@ -29,18 +29,21 @@ func TestNearbyRepeatedFileEndToEnd(t *testing.T) {
 	from, to := m.start("sender"), m.start("receiver")
 	m.pair(from, to)
 	var mu sync.Mutex
-	var offers []string
-	var queries int
+	var offers, queries []string
+	var attempts int
 	fixture.ControlFaultForTest(func(stage string, f *wire.LANControl) bool {
 		mu.Lock()
 		defer mu.Unlock()
 		switch stage {
+		case "upload-busy":
+			attempts++
+			return attempts == 4
 		case wire.LANOffer:
 			offers = append(offers, f.TransferID)
 		case wire.LANResultQuery:
-			queries++
+			queries = append(queries, f.TransferID)
 		case wire.LANComplete:
-			return len(offers) == 1 && queries <= 1
+			return len(offers) == 1 && len(queries) <= 1 || len(offers) == 3 && len(queries) <= 2
 		}
 		return false
 	})
@@ -55,12 +58,24 @@ func TestNearbyRepeatedFileEndToEnd(t *testing.T) {
 	m.finish(first, to, api.CodeTimeout)
 	second := send("fresh-submission")
 	m.finish(second, nil, "")
+	third := send("unconfirmed-again")
+	m.finish(third, to, api.CodeTimeout)
+	busy := send("busy-before-offer")
+	m.finish(busy, to, api.CodeResourceExhausted)
+	retry := m.send(from, "recover-previous-receipt", api.ContentInput{}, third.history, to)
+	m.finish(retry, nil, "")
 	mu.Lock()
 	defer mu.Unlock()
-	m.record("offers=%d queries=%d adoptions=%d", len(offers), queries, to.adopted.Load())
-	if first.history != second.history || first.op == second.op || len(offers) != 2 ||
-		offers[0] == offers[1] || queries != 1 || to.adopted.Load() != 2 {
-		t.Fatal("the fresh submission did not deliver a separate transfer under the same history item")
+	m.record("offers=%d queries=%d adoptions=%d", len(offers), len(queries), to.adopted.Load())
+	if first.history != second.history || first.op == second.op || third.history != first.history ||
+		busy.history != first.history || retry.history != first.history {
+		t.Fatal("expected separate sends under the same history item")
+	}
+	if len(offers) != 3 || offers[0] == offers[1] || offers[1] == offers[2] || offers[0] == offers[2] || to.adopted.Load() != 3 {
+		t.Fatal("each admitted submission must deliver a distinct transfer exactly once")
+	}
+	if len(queries) != 3 || queries[0] != offers[0] || queries[1] != offers[2] || queries[2] != offers[2] {
+		t.Fatal("an admission failure erased the previous recovery record")
 	}
 }
 

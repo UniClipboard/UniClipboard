@@ -14,17 +14,18 @@ import (
 
 type upload struct {
 	transfer
-	frames   chan wire.LANControl
-	report   func(int64)
-	grant    Binding
-	offered  bool
-	accepted bool
-	answered bool
+	frames      chan wire.LANControl
+	report      func(int64)
+	beforeOffer func(context.Context) bool
+	grant       Binding
+	offered     bool
+	accepted    bool
+	answered    bool
 }
 
 // SendFiles runs synchronously in the device queue. Keep the slot through
 // control teardown so a later job cannot race the previous transfer.
-func (t *Transport) SendFiles(lifetime context.Context, peer string, grant Binding, id string, catalog *Catalog, lookup bool, report func(int64)) Failure {
+func (t *Transport) SendFiles(lifetime context.Context, peer string, grant Binding, id string, catalog *Catalog, pendingManifest string, beforeOffer func(context.Context) bool, report func(int64)) Failure {
 	if reason := t.FilePolicy(peer, false); reason != "" {
 		return reason
 	}
@@ -38,7 +39,7 @@ func (t *Transport) SendFiles(lifetime context.Context, peer string, grant Bindi
 		t.mu.Unlock()
 		return Busy
 	}
-	u := &upload{transfer: task, report: report, grant: grant}
+	u := &upload{transfer: task, report: report, grant: grant, beforeOffer: beforeOffer}
 	t.files.outgoing[id] = u
 	t.mu.Unlock()
 	defer func() {
@@ -49,14 +50,26 @@ func (t *Transport) SendFiles(lifetime context.Context, peer string, grant Bindi
 	if ctx.Err() != nil {
 		return Interrupted
 	}
-	return u.transferFile(ctx, catalog, lookup)
+	return u.transferFile(ctx, catalog, pendingManifest)
 }
 
 // A failed stream before transmission cannot have published anything.
 // Once a write was attempted, only the receiver can resolve its outcome.
-func (u *upload) transferFile(ctx context.Context, catalog *Catalog, lookup bool) Failure {
-	if lookup {
-		return u.lookup(ctx, catalog, true)
+func (u *upload) transferFile(ctx context.Context, catalog *Catalog, pendingManifest string) Failure {
+	if pendingManifest != "" {
+		manifest, err := catalog.ManifestKey()
+		if err != nil {
+			return InvalidManifest
+		}
+		// History may hold a copy with a different modification time.
+		// The original receipt still proves delivery. Only an identical
+		// manifest can authorize sending another body.
+		match := manifest == pendingManifest
+		reason := u.lookup(ctx, catalog, match)
+		if !match && reason != "" {
+			return SourceChanged
+		}
+		return reason
 	}
 	for attempt := range 2 {
 		if ctx.Err() != nil {
@@ -210,6 +223,14 @@ func (u *upload) offer(ctx context.Context, c *Catalog) Failure {
 		SenderCertFP: u.transport.pin.fingerprint(ep), SessionToken: token, ExpiresAtMS: time.Now().Add(offerTimeout).UnixMilli()}
 	if ctx.Err() != nil || !u.local.Authorized() {
 		return Unreachable
+	}
+	// Replace the previous recovery record only when the first offer is
+	// ready to write. A resumed body already owns its transfer ID.
+	if u.beforeOffer != nil {
+		if !u.beforeOffer(ctx) {
+			return Interrupted
+		}
+		u.beforeOffer = nil
 	}
 	u.offered = true
 	if u.send(ctx, frame) != nil {

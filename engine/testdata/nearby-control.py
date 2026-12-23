@@ -76,6 +76,8 @@ instrument("file_control.go", [
         return false'''),
 ])
 instrument("upload.go", [
+    ("if t.files.outgoing[id] != nil || len(t.files.outgoing) >= maxOutgoing {",
+     'if interruptControl("upload-busy", nil) || t.files.outgoing[id] != nil || len(t.files.outgoing) >= maxOutgoing {'),
     ("\n\t\t\trelease()\n","\n release()\n interruptControl(\"released\",nil)\n"),
     ('"net/http"', '"net/http"\n "strings"'),
     ('server := dataServer{endpoint: ep, handler: handler,', """original:=handler

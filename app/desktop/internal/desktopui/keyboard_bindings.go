@@ -334,7 +334,6 @@ func globalShortcutConflictIndex(conflicts []GlobalShortcutConflict) (map[string
 
 func (d *viewState) editShortcuts(k desktopkit.Kit, cfg *localconfig.Config, commit func()) {
 	editor := &d.shortcutEditor
-	panelPreset := cfg.Desktop.QuickPanelShortcutForPlatform()
 	conflicts := d.currentGlobalShortcutConflicts()
 	conflictByAction, conflictKeySet := globalShortcutConflictIndex(conflicts)
 	for _, scope := range []struct{ id, title string }{
@@ -360,7 +359,7 @@ func (d *viewState) editShortcuts(k desktopkit.Kit, cfg *localconfig.Config, com
 				if action.Scope != scope.id {
 					continue
 				}
-				d.shortcutSettingsRow(k, cfg, action, panelPreset, conflictByAction[action.ID], conflictKeySet[action.ID], commit)
+				d.shortcutSettingsRow(k, cfg, action, conflictByAction[action.ID], conflictKeySet[action.ID], commit)
 			}
 			if scope.id == desktopkeys.Global {
 				d.waylandShortcutExportRow(k, cfg)
@@ -379,10 +378,20 @@ func (d *viewState) editShortcuts(k desktopkit.Kit, cfg *localconfig.Config, com
 	})
 }
 
-func (d *viewState) shortcutSettingsRow(k desktopkit.Kit, cfg *localconfig.Config, action desktopkeys.Action, panelPreset string, actionConflicts []string, conflictKeys map[string]bool, commit func()) {
+func panelToggleBindings(desktop *localconfig.Desktop) []string {
+	if keys, ok := desktop.Shortcuts[desktopkeys.TogglePanel]; ok {
+		return keys
+	}
+	if preset := desktop.QuickPanelShortcutForPlatform(); preset != "" {
+		return []string{preset}
+	}
+	return nil
+}
+
+func (d *viewState) shortcutSettingsRow(k desktopkit.Kit, cfg *localconfig.Config, action desktopkeys.Action, actionConflicts []string, conflictKeys map[string]bool, commit func()) {
 	keys := desktopkeys.Bindings(cfg.Desktop.Shortcuts, action)
-	if _, ok := cfg.Desktop.Shortcuts[action.ID]; !ok && action.ID == desktopkeys.TogglePanel && panelPreset != "" {
-		keys = []string{panelPreset}
+	if action.ID == desktopkeys.TogglePanel {
+		keys = panelToggleBindings(&cfg.Desktop)
 	}
 	rowProps := desktopkit.SettingsRowProps{Label: d.tr(action.Label)}
 	var labelExtra func()

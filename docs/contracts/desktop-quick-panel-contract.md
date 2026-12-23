@@ -102,6 +102,8 @@ fills the key and duration fields. The duration field accepts positive seconds
 with a decimal point or comma. The user confirms the draft before Settings
 writes it. On Wayland the editor explains the limitation and disables saving
 a hold. Existing holds can still be removed or replaced by a sequence.
+The empty panel shows the same configured opening shortcuts and localized
+hold labels as Settings. Clearing the bindings hides this hint.
 
 Unmodified Enter confirms a recorded sequence or submits the duration field.
 Pressing Enter without a recorded combination leaves the binding unchanged.

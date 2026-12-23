@@ -1723,7 +1723,19 @@ func (p *quickPanelState) emptyView(a qpPalette) {
 			})
 			ui.Button(p.tr("清空筛选")).KeepFocus().OnClick(func() { p.clear(); p.input.Focus() })
 		}, func() {
-			ui.Text(p.tr("随时唤起  ")+p.commandLabel()+"Ctrl+V").Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
+			ui.Text(func() string {
+				p.observePanel()
+				d := p.live.d
+				bindings := panelToggleBindings(&d.live.config.Config.Desktop)
+				if len(bindings) == 0 {
+					return ""
+				}
+				labels := make([]string, len(bindings))
+				for i, binding := range bindings {
+					labels[i] = d.shortcutLabel(binding)
+				}
+				return p.tr("随时唤起  ") + strings.Join(labels, " / ")
+			}).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.Width(s.Fill), s.TextAlign(s.Center), s.SingleLine(true), s.Ellipsis("…"))
 		})
 	})
 }

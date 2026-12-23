@@ -9,6 +9,7 @@
 #   A missing file is struck through and cannot be pasted. Text exceeding the preview limit remains usable.
 #   Pasted filters commit once. Caret completion, IME, literal prefixes, Space and single-filter removal preserve the query.
 #   Four filters leave the editor, favorite, type and clear actions reachable at the native panel width in Chinese and Russian.
+#   The empty panel shows the configured shortcut and localized hold labels. Clearing the bindings removes the hint.
 # Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
 acceptance desktopui quick-panel

@@ -228,14 +228,6 @@ func (u *upload) offer(ctx context.Context, c *Catalog) Failure {
 	if err != nil {
 		return Unreachable
 	}
-	// A new offer cannot publish anything until this endpoint serves its
-	// manifest. Keep the previous receipt reachable until the write succeeds.
-	if u.beforeData != nil {
-		if !u.beforeData(ctx) {
-			return Interrupted
-		}
-		u.beforeData = nil
-	}
 	server := dataServer{endpoint: ep, handler: handler, transferID: u.id, token: token}
 	defer server.close()
 	return u.await(ctx, &server, activity)
@@ -261,6 +253,14 @@ func (u *upload) await(ctx context.Context, server *dataServer, activity <-chan 
 			}
 			switch {
 			case frame.T == wire.LANAccept && !server.answer.Accept:
+				// A rejected offer cannot publish anything. Only replace the
+				// previous receipt after acceptance and before serving data.
+				if u.beforeData != nil {
+					if !u.beforeData(ctx) {
+						return Interrupted
+					}
+					u.beforeData = nil
+				}
 				u.accepted = true
 				timer.Reset(idleTimeout)
 				server.start(ctx, frame, false)

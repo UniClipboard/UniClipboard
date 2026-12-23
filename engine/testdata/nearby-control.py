@@ -79,6 +79,10 @@ instrument("file_control.go", [
     if c.writeFrame(ctx, msg) != nil {
         return false'''),
 ])
+instrument("files.go", [
+    ("if out := t.files.outgoing[task.id]; out != nil && out.link == p || t.files.incoming != nil {",
+     'if out := t.files.outgoing[task.id]; out != nil && out.link == p || t.files.incoming != nil || interruptControl("receiver-busy", nil) {'),
+])
 instrument("upload.go", [
     ("if t.files.outgoing[id] != nil || len(t.files.outgoing) >= maxOutgoing {",
      'if interruptControl("upload-busy", nil) || t.files.outgoing[id] != nil || len(t.files.outgoing) >= maxOutgoing {'),

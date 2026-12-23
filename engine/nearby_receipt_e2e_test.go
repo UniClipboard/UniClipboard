@@ -38,6 +38,8 @@ func TestNearbyRepeatedFileEndToEnd(t *testing.T) {
 		case "upload-busy":
 			attempts++
 			return attempts == 4
+		case "receiver-busy":
+			return attempts == 6
 		case "pre-write":
 			if attempts == 5 {
 				closed++
@@ -69,19 +71,23 @@ func TestNearbyRepeatedFileEndToEnd(t *testing.T) {
 	m.finish(busy, to, api.CodeResourceExhausted)
 	unwritten := send("closed-before-write")
 	m.finish(unwritten, to, api.CodeLANUnreachable)
+	rejected := send("rejected-before-data")
+	m.finish(rejected, to, api.CodeResourceExhausted)
 	retry := m.send(from, "recover-previous-receipt", api.ContentInput{}, third.history, to)
 	m.finish(retry, nil, "")
 	mu.Lock()
 	defer mu.Unlock()
 	m.record("closed=%d offers=%d queries=%d adoptions=%d", closed, len(offers), len(queries), to.adopted.Load())
 	if first.history != second.history || first.op == second.op || third.history != first.history ||
-		busy.history != first.history || unwritten.history != first.history || retry.history != first.history {
+		busy.history != first.history || unwritten.history != first.history ||
+		rejected.history != first.history || retry.history != first.history {
 		t.Fatal("expected separate sends under the same history item")
 	}
 	if closed != 2 {
 		t.Fatal("expected one replacement for an unavailable stream before writing")
 	}
-	if len(offers) != 3 || offers[0] == offers[1] || offers[1] == offers[2] || offers[0] == offers[2] || to.adopted.Load() != 3 {
+	if len(offers) != 4 || offers[0] == offers[1] || offers[1] == offers[2] || offers[0] == offers[2] ||
+		offers[2] == offers[3] || to.adopted.Load() != 3 {
 		t.Fatal("each admitted submission must deliver a distinct transfer exactly once")
 	}
 	if len(queries) != 3 || queries[0] != offers[0] || queries[1] != offers[2] || queries[2] != offers[2] {

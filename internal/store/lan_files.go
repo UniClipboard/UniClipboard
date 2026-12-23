@@ -54,7 +54,7 @@ func (s *Store) ReserveLANFile(ctx context.Context, history, peer string, r LANF
 	return n == 1, err
 }
 
-// Only a fresh offer that reached the stream may replace a recovery entry.
+// Only a fresh offer accepted by the receiver may replace a recovery entry.
 // A late completion can only clear the transfer it belongs to.
 func (s *Store) ReplaceLANFile(ctx context.Context, history, peer string, r LANFileSend) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO lan_file_sends(history_id,peer,transfer,authority,manifest)

@@ -104,15 +104,13 @@ func (m *Engine) keyboardCandidates(ctx context.Context, tags []string, limit in
 					continue
 				}
 				delete(images, item.ID)
-				if !item.Parts[0].Available {
-					continue
+				if len(item.Parts) == 1 && item.Parts[0].Available {
+					result.Items = append(result.Items, item)
 				}
 			} else if limit > 0 {
 				limit--
-			} else {
-				continue
+				result.Items = append(result.Items, item)
 			}
-			result.Items = append(result.Items, item)
 			if limit == 0 && len(images) == 0 {
 				return result, true
 			}

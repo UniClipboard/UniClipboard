@@ -55,7 +55,7 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 | `quick_panel_position` | `"center"` | `center`、`cursor`、`caret`：在屏幕中央、鼠标位置或输入光标处打开（macOS / Windows） |
 | `quick_panel_flip_above` | `true` | 当 `cursor` / `caret` 贴近屏幕底部而在上方展开时，是否反转为自下而上布局（macOS / Windows） |
 | `history_sort` | `"recent_use"` | 主窗口和快捷面板共用的排序方式。选 `recent_use`（最近使用）或 `created_at`（最近记录）。修改后立即生效 |
-| `[desktop.shortcuts]` | 内置快捷键 | 动作名到按键列表的映射，如 `"clipboard.search" = ["mod+f"]`；写 `[]` 禁用 |
+| `[desktop.shortcuts]` | 内置快捷键 | 在 **设置 → 快捷键** 中[自定义快捷面板快捷键](../core-features/quick-panel#自定义快捷键)。每个操作对应一个按键列表，如 `"quickPanel.preview" = ["ctrl+shift+j"]`。用 `[]` 禁用该操作的快捷键 |
 | `stack.display_mode` | `"cursor"` | [悬浮模式](../core-features/quick-panel)形态：`cursor`（跟随光标堆叠）或 `cue`（底部胶囊）；立即生效 |
 | `stack.intercept_paste` | `true` | 悬浮队列非空时临时接管 `⌘V` / `Ctrl+V` 顺序粘贴（macOS / Windows）；立即生效 |
 | `cue.enabled` | `true` | 是否启用桌面端[动作轻提示](../core-features/action-cue)悬浮胶囊 |

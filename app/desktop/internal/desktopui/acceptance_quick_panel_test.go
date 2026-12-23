@@ -3,6 +3,7 @@ package desktopui
 import (
 	"encoding/json"
 	"image/color"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -27,6 +28,7 @@ import (
 // - selection wraps, pointer hover changes keyboard selection, or preview races selection;
 // - the satellite root paints an opaque rectangle behind the rounded preview;
 // - menu replaces history, loses input focus, includes disabled rows or sends Escape to the history;
+// - settings accept a collision, stale hints remain or disabled, replaced or partial chords still apply history;
 // - paste modifiers, numbered rows and copy-with-selected-text run the wrong action;
 // - double-click ignores the current preference, pastes twice or bypasses target checks;
 // - selecting, Shift-clicking or toggling a multi-selection runs a double-click action;
@@ -65,6 +67,115 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	t.Run("custom-shortcuts", func(t *testing.T) {
+		d := newFixtureDesktop(t, "settings", "light")
+		d.settings.Value = "shortcuts"
+		tt := ui.NewTester(func() { d.view() }, 900, 650)
+		label := d.tr("录制快捷键") + " " + formatShortcutBindings([]string{"mod+c"})
+		for range 24 {
+			if b, ok := tt.AccessByRole(ui.RoleButton, label); ok && b.Bounds.Y > 80 && b.Bounds.Y < 430 {
+				break
+			}
+			tt.Scroll(ui.Point{X: 650, Y: 370}, 0, 200)
+		}
+		captureLiveFrame(t, tt, "view-shortcut-settings")
+		click(tt, label)
+		tt.Key(ui.Cmd, ui.KeyK)
+		tt.Key(0, ui.KeyEnter)
+		if d.shortcutEditor.error == "" {
+			t.Fatal("recorder accepted the actions menu shortcut")
+		}
+		captureLiveFrame(t, tt, "view-shortcut-conflict")
+		tt.Key(0, ui.KeyEscape)
+		click(tt, label)
+		tt.Key(ui.Cmd, ui.KeyJ)
+		tt.Key(ui.Cmd, ui.KeyC)
+		tt.Key(0, ui.KeyEnter)
+		keys := maps.Clone(d.live.config.Config.Desktop.Shortcuts)
+		if len(keys["quickPanel.copy"]) != 1 {
+			t.Fatal("copy recording missing")
+		}
+		captureLiveFrame(t, tt, "view-shortcut-saved")
+		keys["quickPanel.preview"] = []string{}
+		keys["quickPanel.next"] = []string{"f6"}
+		keys["quickPanel.select"] = []string{"alt+m"}
+		keys["quickPanel.result1"] = []string{"mod+g"}
+		p, clipboard := newFixtureQuickWithClipboard(t, "dark", "history")
+		p.live.d.live.config.Config.Desktop.Shortcuts = keys
+		panel := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: true})
+		panel.Key(ui.Ctrl, ui.KeySpace)
+		panel.Key(0, ui.KeyDown)
+		panel.Key(ui.Cmd, ui.KeyC)
+		panel.Key(ui.Cmd, ui.Key1)
+		if p.selected != 0 || p.expanded || !p.visible || p.live.system.Busy {
+			t.Fatal("a disabled or replaced shortcut still ran")
+		}
+		panel.Key(0, ui.KeyF6)
+		if p.selected != 1 {
+			t.Fatal("custom navigation did not move selection")
+		}
+		panel.Key(ui.Alt, ui.KeyM)
+		if !p.inMultiSelect() {
+			t.Fatal("alternate multi-select shortcut was ignored")
+		}
+		panel.Key(0, ui.KeyEscape)
+		panel.Key(0, ui.KeyEscape)
+		if p.inMultiSelect() || !p.visible {
+			t.Fatal("multi-select dismissal changed")
+		}
+		captureLiveFrame(t, panel, "view-shortcut-panel")
+		panel.Key(ui.Cmd, ui.KeyK)
+		width, height := p.satelliteSize()
+		menu := ui.NewTesterWith(p.satellite, float32(width), float32(height), ui.TesterOptions{Dark: true})
+		captureLiveFrame(t, menu, "view-shortcut-menu")
+		if !slices.Contains(menu.Texts(), formatShortcutBindings(keys["quickPanel.copy"])) {
+			t.Fatal("copy hint does not show recorded sequence")
+		}
+		panel.Key(0, ui.KeyEscape)
+		want := p.active().id
+		panel.Key(ui.Cmd, ui.KeyJ)
+		if p.live.system.Busy || !p.visible {
+			t.Fatal("sequence prefix applied history")
+		}
+		panel.Key(ui.Cmd, ui.KeyC)
+		waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
+		if applied, _ := fixtureClipboardResult(clipboard); applied != want || p.visible || p.live.system.Sent {
+			t.Fatal("custom copy did not apply exactly the selected item without paste")
+		}
+		// A saved panel binding can already occupy a newly exposed default.
+		legacy, _ := newFixtureQuickWithClipboard(t, "light", "history")
+		legacy.live.d.live.config.Config.Desktop.Shortcuts = map[string][]string{"quickPanel.actions": {"ctrl+space"}}
+		view := ui.NewTester(legacy.panel, 380, 366)
+		view.Key(ui.Ctrl, ui.KeySpace)
+		wantPreview := "Alt+Space"
+		if runtime.GOOS == "darwin" {
+			wantPreview = "Option+Space"
+		}
+		if got := legacy.hint("quickPanel.preview"); legacy.menu != "main" || got != wantPreview {
+			t.Fatalf("existing binding opened menu %q with preview hint %q, want main and %q", legacy.menu, got, wantPreview)
+		}
+		record("custom-shortcuts")
+	})
+	t.Run("shortcut-narrow-window", func(t *testing.T) {
+		d := newFixtureDesktop(t, "settings", "dark")
+		d.settings.Value = "shortcuts"
+		d.language = "ru"
+		d.live.config.Config.Desktop.Language = "ru"
+		tt := ui.NewTesterWith(func() { d.view() }, 640, 520, ui.TesterOptions{Dark: true})
+		label := d.tr("录制快捷键") + " " + formatShortcutBindings([]string{"mod+c"})
+		for range 32 {
+			if b, ok := tt.AccessByRole(ui.RoleButton, label); ok && b.Bounds.Y > 70 && b.Bounds.Y < 380 {
+				captureLiveFrame(t, tt, "view-shortcut-narrow")
+				click(tt, label)
+				if d.shortcutEditor.id != "quickPanel.copy" {
+					t.Fatal("copy recorder is unreachable in a narrow window")
+				}
+				return
+			}
+			tt.Scroll(ui.Point{X: 435, Y: 300}, 0, 195)
+		}
+		t.Fatal("copy shortcut missing in narrow settings")
+	})
 	t.Run("geometry-and-preview", func(t *testing.T) {
 		p, tt, _ := create(t)
 		receipt["initial_accessibility"] = tt.AccessAll()

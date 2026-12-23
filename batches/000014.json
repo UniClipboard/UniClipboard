@@ -1,0 +1,134 @@
+{
+  "id": "854d3e48996b1e57",
+  "source": "automatic",
+  "reviewed_at": "2026-12-23T03:23:55+00:00",
+  "prs": [
+    {
+      "pr": 3447,
+      "head": "d3df622c7e6cb5aeb8601022fcb566ba4d0f1fdb",
+      "merged": "2026-12-22T16:38:38Z",
+      "runs": [
+        {
+          "id": 51109040174,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3446,
+      "head": "069e32f2733235b04ddf9f2460517eb1865fc7a6",
+      "merged": "2026-12-22T16:38:46Z",
+      "runs": [
+        {
+          "id": 51105890734,
+          "attempt": 1,
+          "result": "failure"
+        }
+      ]
+    },
+    {
+      "pr": 3448,
+      "head": "b649ff5c14bad675218db5475e77a18a49a9ec85",
+      "merged": "2026-12-22T17:27:13Z",
+      "runs": [
+        {
+          "id": 51118753716,
+          "attempt": 1,
+          "result": "failure"
+        }
+      ]
+    },
+    {
+      "pr": 3449,
+      "head": "d64b5b4f79e9c18f99b5a67cb0b37c7534c49f18",
+      "merged": "2026-12-22T18:02:18Z",
+      "runs": [
+        {
+          "id": 51124598185,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3450,
+      "head": "47e6fa4d865dcef1e10ca73dfac4467944aed197",
+      "merged": "2026-12-22T20:47:16Z",
+      "runs": [
+        {
+          "id": 51125289999,
+          "attempt": 1,
+          "result": "failure"
+        },
+        {
+          "id": 51125141236,
+          "attempt": 1,
+          "result": "cancelled"
+        }
+      ]
+    },
+    {
+      "pr": 3451,
+      "head": "ae2a62c47e41999e81d00af3b9d3ca9a00461e71",
+      "merged": "2026-12-22T22:05:05Z",
+      "runs": [
+        {
+          "id": 51179301633,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3452,
+      "head": "a28fc0863f06142b2fa1d2e3db9a1ceab79479d6",
+      "merged": "2026-12-22T22:05:51Z",
+      "runs": [
+        {
+          "id": 51179304460,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3453,
+      "head": "498f92ae7311e48e207a7cb1eb3aa71c76db4616",
+      "merged": "2026-12-22T22:06:39Z",
+      "runs": [
+        {
+          "id": 51179311378,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3454,
+      "head": "c116fbc6e108daf8076315462778df2f49b7002a",
+      "merged": "2026-12-23T01:45:57Z",
+      "runs": [
+        {
+          "id": 51217941335,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3455,
+      "head": "e1394ac68fff3f74643ff2bdf8a55032d511653e",
+      "merged": "2026-12-23T02:12:33Z",
+      "runs": [
+        {
+          "id": 51223469491,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    }
+  ],
+  "findings": [],
+  "issue": null
+}

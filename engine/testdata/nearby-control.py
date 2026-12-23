@@ -42,6 +42,10 @@ instrument("control.go", [
     }
 
     type Conn struct {"""),
+    ("if c.ctx.Err() != nil {", """if msg, ok := frame.(wire.LANControl); ok && msg.T == wire.LANOffer && interruptControl("pre-write", nil) {
+        c.close()
+    }
+    if c.ctx.Err() != nil {"""),
     ("if err := c.stream.Wire.WriteJSON(frame); err != nil {", """
     if reply,ok:=frame.(resumeReply);ok && interruptControl("resume", nil) {
         reply.ID=wire.NewID()
@@ -50,7 +54,7 @@ instrument("control.go", [
     if msg, ok := frame.(wire.LANControl); ok {
         if interruptControl(msg.T, &msg) {
             c.close()
-            return landirect.ErrUnreachable
+            return true, landirect.ErrUnreachable
         }
         frame = msg
         // Pad only the offer. Keep the four-byte length prefix and reader real.
@@ -58,7 +62,7 @@ instrument("control.go", [
             limit:=wire.MaxLANControl
             if interruptControl("frame-over",nil){limit++}
             raw, err:=json.Marshal(msg)
-            if err!=nil {return err}
+            if err!=nil {return false, err}
             raw=append(raw[:len(raw)-1], []byte(`,"pad":"`)...)
             for len(raw)<limit-2 {raw=append(raw,'a')}
             raw=append(raw,'"','}')
@@ -75,7 +79,13 @@ instrument("file_control.go", [
     if c.writeFrame(ctx, msg) != nil {
         return false'''),
 ])
+instrument("files.go", [
+    ("if out := t.files.outgoing[task.id]; out != nil && out.link == p || t.files.incoming != nil {",
+     'if out := t.files.outgoing[task.id]; out != nil && out.link == p || t.files.incoming != nil || interruptControl("receiver-busy", nil) {'),
+])
 instrument("upload.go", [
+    ("if t.files.outgoing[id] != nil || len(t.files.outgoing) >= maxOutgoing {",
+     'if interruptControl("upload-busy", nil) || t.files.outgoing[id] != nil || len(t.files.outgoing) >= maxOutgoing {'),
     ("\n\t\t\trelease()\n","\n release()\n interruptControl(\"released\",nil)\n"),
     ('"net/http"', '"net/http"\n "strings"'),
     ('server := dataServer{endpoint: ep, handler: handler,', """original:=handler

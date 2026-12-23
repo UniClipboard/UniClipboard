@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -40,6 +41,8 @@ func TestClipboardEchoE2E(t *testing.T) {
 		t.Helper()
 		return newContentNode(t, func(o *Options) {
 			o.LocalDeviceInfo = info
+			// Keep all receipts across scenarios so each new transfer adds one.
+			o.Resources.MaxReceived = 64
 			o.Audit = &api.AuditOptions{Enabled: true}
 			o.HostCapabilities = api.HostCapabilities{
 				ReadFormats: []string{MimeText, MimeHTML, MimePNG}, WriteFormats: []string{MimeText, MimeHTML, MimePNG},
@@ -365,6 +368,10 @@ func TestClipboardEchoE2E(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = phone.e.ReleaseContent(ctx, ticket.LeaseID) }()
+		active := state(t, phone.e).ActiveApply
+		if active == nil || active.Kind != api.ApplyKindReceived || active.ReceiptID != rc.ReceiptID || active.HistoryID != "" {
+			t.Fatal("the active clipboard write must keep the received intent and its receipt")
+		}
 		if ticket.ContentID != rc.Content.ID || len(rc.Content.Parts) != 1 || readAll(t, phone.e, ticket.LeaseID, rc.Content.Parts[0].ID) != body {
 			t.Fatal("apply ticket lost the matching content")
 		}
@@ -424,13 +431,140 @@ func TestClipboardEchoE2E(t *testing.T) {
 		copyToMac(t, text(message), message)
 	})
 	run("repeated-local-copies", func(t *testing.T) {
+		var first api.ReceivedContent
 		for _, message := range []string{"repeat-A", "repeat-A", "repeat-B", "repeat-A"} {
-			copyToMac(t, text(message), message)
+			next := copyToMac(t, text(message), message)
+			if first.ReceiptID == "" {
+				first = next
+				continue
+			}
+			if next.ReceiptID == first.ReceiptID || first.HistoryID == "" || (next.HistoryID == first.HistoryID) != (message == "repeat-A") {
+				t.Fatal("independent deliveries must reuse only the matching history record")
+			}
+		}
+	})
+	run("history-local-remote-local", func(t *testing.T) {
+		const message = "history-return"
+		list := func() api.HistoryPage {
+			t.Helper()
+			page, err := phone.e.ListHistory(ctx, api.ListHistoryRequest{Limit: 100})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return page
+		}
+		initial := list()
+		first := copyToMac(t, text(message), message)
+		item := list().Items[0]
+		// The terminal sync summary can advance the revision after the
+		// operation completes. Edit the version that includes that summary.
+		eventually(t, "persist the first send result", func() bool {
+			item = syncOf(t, phone.e, item.ID)
+			return item.SyncState == api.HistorySyncSent
+		})
+		tags := []string{"favorite", "personal"}
+		expires := time.Now().Add(time.Hour).UnixMilli()
+		item, err := phone.e.UpdateItem(ctx, api.UpdateItemRequest{ID: item.ID, ExpectedRevision: item.Revision, Tags: &tags, ExpiresAtMs: &expires})
+		if err != nil {
+			t.Fatal(err)
+		}
+		copyToMac(t, text("history-intervening"), "history-intervening")
+		before := sendCount(t, phone)
+		back := send(t, mac, phone, stage(t, mac, text(message)), phoneID)
+		if back.HistoryID != item.ID || back.AutoApplySuperseded || back.PeerID != macID || back.ApplyState != api.ApplyAvailable {
+			t.Fatal("the return must reference the original row and remain eligible for received application")
+		}
+		assertTop := func(origin api.HistoryOrigin) api.HistoryItem {
+			t.Helper()
+			page := list()
+			if len(page.Items) != len(initial.Items)+2 || page.NextCursor != "" {
+				t.Fatal("a repeat changed history cardinality")
+			}
+			top := page.Items[0]
+			if top.ID != item.ID || top.Origin != origin || top.CreatedAtMs != item.CreatedAtMs || top.Revision <= item.Revision ||
+				top.LastSeenAtMs <= item.LastSeenAtMs || top.UpdatedAtMs < top.LastSeenAtMs ||
+				!slices.Equal(top.Tags, tags) || top.ExpiresAtMs != expires || top.LastUsedAtMs != 0 {
+				t.Fatal("repeat lost metadata, source, creation time or list position")
+			}
+			if ids := searchHitIDs(t, phone.e, api.HistorySearchQuery{TextTerms: []string{message}}); !slices.Equal(ids, []api.HistoryID{item.ID}) {
+				t.Fatal("search must return exactly the original row")
+			}
+			return top
+		}
+		remote := assertTop(api.HistoryOrigin{Kind: api.OriginKindRemoteDevice, DeviceID: macID})
+		applySingle(t, back, message, text(message), true)
+		observeSameCopy(t, text(message))
+		if sendCount(t, phone) != before || list().Items[0].LastUsedAtMs != 0 {
+			t.Fatal("received application triggered a restore or a send")
+		}
+		repeated := copyToMac(t, text(message), message)
+		if repeated.HistoryID != first.HistoryID || repeated.ReceiptID == first.ReceiptID {
+			t.Fatal("the peer must retain one row and separate receipts")
+		}
+		local := assertTop(api.HistoryOrigin{Kind: api.OriginKindLocalSystem})
+		if local.Revision <= remote.Revision || local.LastSeenAtMs < remote.LastSeenAtMs {
+			t.Fatal("the renewed local capture did not advance the item revision")
+		}
+	})
+	run("history-representations", func(t *testing.T) {
+		rich := func(html string, reverse bool) api.ContentInput {
+			in := text("history-markup")
+			in.Representations = append(in.Representations, rep(MimeHTML, html))
+			if reverse {
+				slices.Reverse(in.Representations)
+			}
+			return in
+		}
+		deliver := func(in api.ContentInput) api.HistoryID {
+			return send(t, mac, phone, stage(t, mac, in), phoneID).HistoryID
+		}
+		plain := deliver(text("history-markup"))
+		bold := deliver(rich("<b>history-markup</b>", false))
+		italic := deliver(rich("<i>history-markup</i>", false))
+		if plain == "" || bold == "" || italic == "" || plain == bold || italic == bold ||
+			deliver(rich("<b>history-markup</b>", true)) != bold {
+			t.Fatal("history must compare all representations independently of MIME order")
+		}
+		pic := deliver(picture(t, 88, png.NoCompression))
+		if pic == "" || deliver(picture(t, 88, png.NoCompression)) != pic || deliver(picture(t, 89, png.NoCompression)) == pic {
+			t.Fatal("image history must compare encoded bytes")
 		}
 	})
 	run("same-name-and-size-local-files", func(t *testing.T) {
+		var previous api.HistoryID
 		for _, body := range []string{"local-A", "local-B"} {
-			copyToMac(t, file(body), body)
+			rc := copyToMac(t, file(body), body)
+			if rc.HistoryID == "" || rc.HistoryID == previous {
+				t.Fatal("files with different bytes must have distinct history IDs")
+			}
+			previous = rc.HistoryID
+		}
+		if rc := copyToMac(t, file("local-B"), "local-B"); rc.HistoryID != previous {
+			t.Fatal("identical file snapshots should reuse the verified file")
+		}
+		handle, err := mac.e.RetainHistoryContent(ctx, previous)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = mac.e.ReleaseContent(bg, handle.LeaseID) }()
+		again, err := mac.e.CommitContent(ctx, api.CommitRequest{RequestID: "cached-file-repeat", LeaseID: handle.LeaseID, LocalOnly: true})
+		if err != nil || again.HistoryID != previous {
+			t.Fatal("resubmitting a retained cached file changed its history identity")
+		}
+		path, err := mac.e.LocalFilePath(ctx, handle.LeaseID, handle.Content.Parts[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Simulate an editor overwriting the exposed cache file in place.
+		if err := os.WriteFile(path, []byte("changed"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		next := copyToMac(t, file("local-B"), "local-B")
+		if next.HistoryID == "" || next.HistoryID == previous {
+			t.Fatal("a same-length cache edit matched the original file")
+		}
+		if rc := copyToMac(t, file("local-B"), "local-B"); rc.HistoryID != next.HistoryID {
+			t.Fatal("the replacement history record was not reused")
 		}
 	})
 	run("file-fingerprint", func(t *testing.T) {
@@ -518,5 +652,76 @@ func TestClipboardEchoE2E(t *testing.T) {
 			})
 			check(t, receiver, got, err, api.DispLocalOnly, before)
 		})
+	}
+}
+
+// A fresh profile per run exercises the public submission, search and reopen paths.
+func TestHistoryRepeatE2E(t *testing.T) {
+	ctx := t.Context()
+	n := newContentNode(t, func(o *Options) {
+		o.Settings = DefaultSettings()
+		o.Settings.History.AutoCleanup = true
+		o.Settings.History.MaxItems = 2
+	})
+	start(t, n)
+	large := string(bytes.Repeat([]byte{'X'}, 300<<10))
+	a := commitText(t, n.e, "first", large)
+	b := commitText(t, n.e, "second", "different")
+	p, err := n.e.ListHistory(ctx, api.ListHistoryRequest{Limit: 1})
+	if err != nil || len(p.Items) != 1 || p.NextCursor == "" || p.Items[0].ID != b.HistoryID {
+		t.Fatal("missing first page before repeat")
+	}
+	if err := n.e.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	opts, f := newOpts(t, n.dir)
+	opts.Settings = DefaultSettings()
+	opts.Settings.History.MaxItems = 2
+	e, err := New(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e.Close(bg) })
+	start(t, node{e, f, n.dir})
+	again := commitText(t, e, "repeat", large)
+	if again.HistoryID != a.HistoryID || historyText(t, e, a.HistoryID) != large {
+		t.Fatal("restart lost the identity or durable blob")
+	}
+	for _, sort := range []api.HistorySearchSort{api.HistorySearchSortCreatedAt, api.HistorySearchSortRecentUse} {
+		if ids := searchHitIDs(t, e, api.HistorySearchQuery{Sort: sort}); !slices.Equal(ids, []api.HistoryID{a.HistoryID, b.HistoryID}) {
+			t.Fatal("repeat evicted another item or failed to reorder the search result")
+		}
+	}
+	lease := importText(t, e, "new concurrent content")
+	defer func() { _ = e.ReleaseContent(bg, lease.LeaseID) }()
+	const writers = 6
+	results := make(chan api.HistoryID, writers)
+	for i := range writers {
+		go func() {
+			res, err := e.CommitContent(ctx, api.CommitRequest{RequestID: api.RequestID(fmt.Sprintf("parallel-%d", i)), LeaseID: lease.LeaseID})
+			if err != nil {
+				t.Errorf("concurrent submission failed: %v", err)
+			}
+			results <- res.HistoryID
+		}()
+	}
+	first := <-results
+	for range writers - 1 {
+		if id := <-results; id == "" || id != first {
+			t.Error("concurrent submissions produced more than one history ID")
+		}
+	}
+	if ids := searchHitIDs(t, e, api.HistorySearchQuery{}); !slices.Equal(ids, []api.HistoryID{first, a.HistoryID}) {
+		t.Fatal("count cleanup removed the wrong record after a repeat")
+	}
+	item, err := e.GetItem(ctx, first)
+	if err != nil || item.Revision < writers {
+		t.Fatal("lost a committed occurrence")
+	}
+	if err := e.DeleteItem(ctx, api.DeleteItemRequest{ID: first, ExpectedRevision: item.Revision}); err != nil {
+		t.Fatal(err)
+	}
+	if next := commitText(t, e, "after-delete", "new concurrent content"); next.HistoryID == first {
+		t.Fatal("deleted history was resurrected")
 	}
 }

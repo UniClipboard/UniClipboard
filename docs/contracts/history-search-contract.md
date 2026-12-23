@@ -13,7 +13,14 @@ Ordinary history listing, events, logs, errors and telemetry remain content-free
 TextTerms are literal Unicode-lowercase substrings. All terms must match within the same item; each individual term stays within one document. Terms can match different file basenames of that item. A phrase is one term, including spaces. Percent, underscore, quotes, punctuation and FTS operators are literal.
 Types include `text`, `richtext`, `image`, `files`, `directory` and `directory_reference`. Match any selected type. Richtext is text history with HTML. Dimensions combine with AND. Tags use all (default) or any. Sources use OR over local, device (with DeviceID), external and migration. Local means local_system/explicit/action. Match any selected lowercase extension without its dot. PNG representations expose `png`. Plain clipboard text has no synthetic txt filename.
 Time is an absolute [from,before) millisecond range. The desktop resolves presets in local calendar time and freezes them for one query generation. Monday starts a week.
-Normalize and deduplicate query sets before signing cursors. `Sort` accepts `created_at` (default, ordering by `(order_ms, seq)` descending) or `recent_use` (ordering by `(CASE WHEN last_used_ms > 0 THEN MAX(last_used_ms, order_ms) ELSE order_ms END, seq)` descending); invalid sort values return `invalid_argument`. Successfully applying a history record (`BeginApplyHistory` → `ReportApplyResult` with `ApplyOutcomeApplied`) persists `last_used_at_ms` locally and bumps the collection revision so `recent_use` places the item at the top across restarts, while unused items fall back to `created_at`. Cursors fix a first-page sequence upper bound and bind the Engine instance and complete normalized query (including `Sort`). They contain no raw query. Wrong query returns conflict; tampering returns invalid_argument; another instance returns resource_expired.
+Normalize and deduplicate query sets before signing cursors.
+The default sort name `created_at` retains its wire spelling and uses descending `(order_ms, seq)`.
+A repeated occurrence moves its existing record to the top. Creation filters still compare `created_at_ms`.
+The `recent_use` sort uses descending `(MAX(last_used_ms, order_ms), seq)` for used items and falls back to occurrence order.
+Only a successful history application updates `last_used_at_ms` and advances the collection revision for that use.
+Other sort values return `invalid_argument`. A cursor binds the Engine instance, normalized query including sort and first-page sequence bound.
+It contains no raw query. Query changes return `conflict`, tampering returns `invalid_argument` and a different instance returns `resource_expired`.
+A repeat can move an unseen result above a live cursor. Refresh from page one to see it.
 Results remain bounded live traversal. Counts belong to their own evaluation time and read transaction; they are not a frozen total for multi-page results.
 
 ## Material

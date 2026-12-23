@@ -35,7 +35,7 @@ type entry struct {
 	contentError, previewError          string
 	contentLost, contentBusy            bool
 	syncState                           string
-	createdAt                           int64
+	lastSeenAt                          int64
 	lastUsedAt                          int64
 	id, title, text, source, date, size string
 	kind                                desktopkit.ContentKind

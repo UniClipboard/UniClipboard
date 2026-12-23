@@ -231,23 +231,36 @@ func TestBuiltinSecurityExpireModeAndAllowlist(t *testing.T) {
 		t.Fatalf("expected tag secret-local and expiry, got tags=%v expires=%d", item.Tags, item.ExpiresAtMs)
 	}
 
-	// Allowed app bypasses detection.
-	bypassLease, err := e.ImportContent(ctx, engineapi.ContentInput{
-		SourceApplication: &sourceapp.Application{Platform: "darwin", Identifier: "com.example.trusted", Name: "Trusted", Attribution: "foreground"},
-		Representations:   []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body)}},
-	})
-	if err != nil {
-		t.Fatal(err)
+	// The allowlist affects the occurrence. Reuse preserves the row's safeguards.
+	allowed := func(id engineapi.RequestID, value string) engineapi.HistoryItem {
+		t.Helper()
+		h, err := e.ImportContent(ctx, engineapi.ContentInput{
+			SourceApplication: &sourceapp.Application{Platform: "darwin", Identifier: "com.example.trusted", Name: "Trusted", Attribution: "foreground"},
+			Representations:   []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(value)), Reader: strings.NewReader(value)}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = e.ReleaseContent(ctx, h.LeaseID) }()
+		r, err := e.CommitContent(ctx, engineapi.CommitRequest{RequestID: id, LeaseID: h.LeaseID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := e.GetItem(ctx, r.HistoryID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
 	}
-	bypassRes, err := e.CommitContent(ctx, engineapi.CommitRequest{RequestID: "req-allow", LeaseID: bypassLease.LeaseID})
-	if err != nil {
-		t.Fatal(err)
+	repeated := allowed("req-repeat", body)
+	if repeated.ID != item.ID || repeated.ExpiresAtMs != item.ExpiresAtMs || !slices.Equal(repeated.Tags, item.Tags) {
+		t.Fatal("an allowlisted repeat lost the protected history item or its restrictions")
 	}
-	bypassItem, err := e.GetItem(ctx, bypassRes.HistoryID)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := e.RetainHistoryForSend(ctx, item.ID); err == nil {
+		t.Fatal("an allowlisted repeat lifted the stored sync restriction")
 	}
-	if slices.Contains(bypassItem.Tags, "secret-local") {
-		t.Fatalf("allowed app should bypass security guard, got tags=%v", bypassItem.Tags)
+	fresh := allowed("req-allow", body+" revision")
+	if fresh.ID == item.ID || slices.Contains(fresh.Tags, "secret-local") || fresh.ExpiresAtMs != 0 {
+		t.Fatal("the allowlisted app did not bypass detection for new content")
 	}
 }

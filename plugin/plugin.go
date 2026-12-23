@@ -85,7 +85,7 @@ const (
 // content, and are hints: losing one loses nothing a query would not show.
 const (
 	EventCommitted   = "clipboard.committed" // an item entered the history
-	EventUpdated     = "clipboard.updated"   // its tags or expiry changed
+	EventUpdated     = "clipboard.updated"   // its occurrence, tags or expiry changed
 	EventDeleted     = "clipboard.deleted"   // the user deleted it, or it was evicted
 	EventExpired     = "clipboard.expired"   // it reached its expiry
 	EventPasted      = "clipboard.pasted"    // the user applied it through the host's UI; direct system pastes are not observable

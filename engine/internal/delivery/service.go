@@ -104,10 +104,11 @@ type Service struct {
 	*PeerSet
 	introduce           func(*PeerBackend, rpc.Introduce) error
 	pairUsedBy          func(api.PluginID, [32]byte, []byte) bool
-	peerStateDirty      bool        // guarded by rt.Lock
-	peerStateRefreshing bool        // guarded by rt.Lock
-	onlineRelaySends    int         // guarded by rt.Lock
-	lanSweepTimer       *time.Timer // guarded by rt.Lock
+	peerStateDirty      bool                           // guarded by rt.Lock
+	peerStateRefreshing bool                           // guarded by rt.Lock
+	onlineRelaySends    int                            // guarded by rt.Lock
+	lanSweepTimer       *time.Timer                    // guarded by rt.Lock
+	syncOwners          map[historyTarget]summaryOwner // guarded by rt.Lock
 }
 
 // ServiceConfig supplies the dependencies for delivery.Service.
@@ -353,7 +354,8 @@ func (s *Service) FinishSend(o *SendOp, done *Task) {
 		defer done.Cancel()
 	}
 	if op.HistoryID != "" && done.Results != nil {
-		s.RecordSync(op.HistoryID, "", done.Results, op.Targets)
+		s.RecordSync(op.HistoryID, op.ID, done.Results, op.Targets)
+		s.releaseSummary(op.HistoryID, summaryOwner{operation: op.ID}, done, done.Results)
 	}
 	s.obs.RecordOpFinished(done.TraceID, done.AttemptID, *op)
 	if done.ManualKind != "" {
@@ -434,6 +436,9 @@ func (d *Dispatch) registerLocked(keys []Target) ([]Target, *fault.Error) {
 	for _, k := range keys {
 		if d.op.Send.Register(k) {
 			added = append(added, k)
+			if !d.op.Unpublished {
+				d.claimTargetLocked(k.identity())
+			}
 		}
 	}
 	if len(added) == 0 {
@@ -530,10 +535,15 @@ func (d *Dispatch) PublishLocked(historyID api.HistoryID) {
 	if d == nil || d.op == nil {
 		return
 	}
+	d.req.HistoryID = historyID
 	d.op.Op.HistoryID = historyID
 	d.publishedTargets = d.pendingAudit
 	d.pendingAudit = nil
 	d.op.Unpublished = false
+	d.claimBackendsLocked()
+	for k := range d.op.Send.index {
+		d.claimTargetLocked(k)
+	}
 	d.svc.SendChangedLocked(d.op)
 }
 
@@ -962,6 +972,9 @@ func (s *Service) aggregate(d *Dispatch, results []operations.BackendSubmissionR
 		s.rt.Lock()
 		if d.op.Send != nil && !d.req.ReconnectCatchup {
 			d.op.Send.Results = results
+			if !d.op.Unpublished {
+				d.claimBackendsLocked()
+			}
 		}
 		s.rt.Unlock()
 		return PreparedDispatch{OperationID: d.op.Op.ID, Disposition: api.SyncQueued, Results: results}

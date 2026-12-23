@@ -533,6 +533,10 @@ Each profile has at most one Update role and one native update window. The windo
 
 ## Incremental history browsing
 
+Last Recorded orders the main window and Quick Panel by recording order. Each row shows the last occurrence time.
+Recently Used also considers the last successful restore and displays its time when it is later than the last occurrence.
+Creation filters still use the first creation time.
+
 Desktop loads history in 50-entry cursor pages as the list or grid approaches its loaded end. It retains a 500-entry sliding window, bounded cursor checkpoints and one selected detail outside that window. Scrolling toward an evicted newer page reloads it automatically. Stable item keys retain surviving scroll anchors.
 
 When a replacement query publishes results, the main history list or grid scrolls to the first group header. If the results contain an item that Desktop has requested to reveal, Desktop scrolls that item into view instead.

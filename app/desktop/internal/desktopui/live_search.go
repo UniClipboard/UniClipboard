@@ -42,7 +42,7 @@ func (d *viewState) setHistorySortMode(mode engineapi.HistorySearchSort) {
 
 func (d *viewState) entryDisplayDate(v entry) string {
 	if d.historySortMode() == engineapi.HistorySearchSortRecentUse && v.lastUsedAt > 0 {
-		return formatDate(max(v.lastUsedAt, v.createdAt))
+		return formatDate(max(v.lastUsedAt, v.lastSeenAt))
 	}
 	return v.date
 }

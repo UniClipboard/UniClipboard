@@ -450,10 +450,14 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	mac := startRelayTestEngine(t, "MacInline", ts.URL, true, 10<<20, macTr)
 	phoneID, macID := pairAndConnect(t, phone, mac)
 
-	waitUntil(t, 5*time.Second, "relay route, live SSE and startup mailbox scans", func() bool {
-		ds, _ := phone.ListDevices(ctx)
-		return len(ds) == 1 && len(ds[0].Bindings) > 0 &&
-			ds[0].Bindings[0].RelayRouteReady && proxy.sseOpened.Load() >= 2 && proxy.mailboxLists.Load() >= 4
+	// Both peers register a sender. A pending reverse registration would
+	// otherwise be counted as a Relay request during the P2P measurement.
+	routeReady := func(e *engine.Engine) bool {
+		ds, err := e.ListDevices(ctx)
+		return err == nil && len(ds) == 1 && len(ds[0].Bindings) > 0 && ds[0].Bindings[0].RelayRouteReady
+	}
+	waitUntil(t, 5*time.Second, "both relay routes, live SSE and startup mailbox scans", func() bool {
+		return routeReady(phone) && routeReady(mac) && proxy.sseOpened.Load() >= 2 && proxy.mailboxLists.Load() >= 4
 	})
 
 	// 1. P2P online: zero relay requests.

@@ -374,7 +374,8 @@ final class KeyboardBridge {
       }
 
       let revision = String(describing: raw["revision"] ?? "1")
-      let createdAtMs = (raw["created_at_ms"] as? NSNumber)?.int64Value ?? nowMs
+      let lastSeenAtMs = (raw["last_seen_at_ms"] as? NSNumber)?.int64Value
+        ?? (raw["created_at_ms"] as? NSNumber)?.int64Value ?? nowMs
       let tags = (raw["tags"] as? [String]) ?? []
       let pinned = tags.contains("pinned")
       let deviceName = resolveDeviceName(raw: raw, deviceNames: deviceNames, selfDeviceName: selfDeviceName)
@@ -438,7 +439,7 @@ final class KeyboardBridge {
           thumbnailFile: thumbName,
           imageFile: copiedImageName,
           deviceName: deviceName,
-          createdAtMs: createdAtMs,
+          createdAtMs: lastSeenAtMs,
           pinned: pinned
         ))
         imageCount += 1
@@ -472,7 +473,7 @@ final class KeyboardBridge {
         thumbnailFile: nil,
         imageFile: nil,
         deviceName: deviceName,
-        createdAtMs: createdAtMs,
+        createdAtMs: lastSeenAtMs,
         pinned: pinned
       ))
     }

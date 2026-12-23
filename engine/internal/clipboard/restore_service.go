@@ -21,7 +21,7 @@ func (s *Service) SyncRestoredHistory(ctx context.Context, token api.ApplyToken,
 	s.rt.Commits.RLock()
 	defer s.rt.Commits.RUnlock()
 	s.rt.Lock()
-	historyID, conflict := s.state.TakeRestore(token)
+	historyID, origin, conflict := s.state.TakeRestore(token)
 	if conflict != nil {
 		s.rt.Unlock()
 		return out, conflict
@@ -44,13 +44,11 @@ func (s *Service) SyncRestoredHistory(ctx context.Context, token api.ApplyToken,
 	}
 	defer s.cs.Drop(c)
 	req := submission.SubmitRequest{
-		RequestID: api.RequestID("restore-" + string(token)),
-		Origin:    api.OriginExplicit,
-		Restored:  true,
-		History:   api.HistoryID(historyID),
-	}
-	if it.OriginKind == string(api.OriginKindRemoteDevice) {
-		req.ExcludeOriginDevice = api.DeviceID(it.DeviceID)
+		RequestID:           api.RequestID("restore-" + string(token)),
+		Origin:              api.OriginExplicit,
+		Restored:            true,
+		History:             api.HistoryID(historyID),
+		ExcludeOriginDevice: origin,
 	}
 	id, disposition, syncErr := s.sub.DispatchRestored(ctx, auditGen, req, c, !it.SyncBlocked)
 	out.OperationID, out.SyncDisposition, out.SyncError = id, disposition, syncError(syncErr)

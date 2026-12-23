@@ -319,7 +319,7 @@ func (d *viewState) renderHistoryLayoutControls(k desktopkit.Kit, layout *ui.Sig
 		ui.DynamicOn(func() engineapi.HistorySearchSort { revision.Get(); return d.historySortMode() }, func(sortMode engineapi.HistorySearchSort) {
 			sortLabel := d.tr("最近使用")
 			if sortMode == engineapi.HistorySearchSortCreatedAt {
-				sortLabel = d.tr("入库时间")
+				sortLabel = d.tr("最近记录")
 			}
 			k.ToolbarIconMenu(desktopkit.ToolbarIconMenuProps{
 				Icon: desktopkit.IconSort, Label: d.tr("排序方式"),
@@ -327,7 +327,7 @@ func (d *viewState) renderHistoryLayoutControls(k desktopkit.Kit, layout *ui.Sig
 				Active: sortMode == engineapi.HistorySearchSortCreatedAt, ActiveColor: k.Color("accent-500"),
 				Items: []desktopkit.MenuEntry{
 					{ID: string(engineapi.HistorySearchSortRecentUse), Label: d.tr("最近使用"), Subtitle: d.tr("复制或粘贴后移到最前"), Checked: sortMode == engineapi.HistorySearchSortRecentUse},
-					{ID: string(engineapi.HistorySearchSortCreatedAt), Label: d.tr("入库时间"), Subtitle: d.tr("按首次记录时间倒序"), Checked: sortMode == engineapi.HistorySearchSortCreatedAt},
+					{ID: string(engineapi.HistorySearchSortCreatedAt), Label: d.tr("最近记录"), Subtitle: d.tr("按最近记录时间倒序"), Checked: sortMode == engineapi.HistorySearchSortCreatedAt},
 				},
 				OnChoose: func(id string) { d.setHistorySortMode(engineapi.HistorySearchSort(id)); d.publishView() },
 			}).Key("history-sort").Style(style.Margin(0, 6, 0, 0))

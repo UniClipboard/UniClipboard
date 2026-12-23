@@ -7,12 +7,24 @@ Unic saves eligible copies, received items, and Action results in **local histor
 
 History lives only on the current device. Tags, favorites, and expiration times are never synced to other devices.
 
+## Copying or receiving the same content again
+
+When you copy the same content again or receive it from another device, Unic moves the existing item to the top. It shows the latest recording time and source device. The item keeps its original creation time, favorite status, tags, and notes.
+
+Unic compares all saved formats and their contents. Two items can look the same in the preview and still differ.
+
+- **Text** must match exactly, including formatting. If you copy rich text on your computer and your phone keeps only plain text, copying it back from the phone leaves both versions in your computer’s history.
+- **Images** must contain identical data. Re-encoding an image can create a separate item.
+- **Files** must match in name, type, size, content, and selection order. If Unic cannot verify the contents, it saves a separate item.
+
+Upgrading keeps any duplicates already in your history. The next copy or receipt updates the most recently recorded match that is still available. Action results and items imported from an older version keep their own entries.
+
 ## Browse & Restore
 
-The desktop main window lets you browse and restore history the way you prefer:
+Click **Sort Order** to the left of the list/grid toggle in the main window. The [Quick Panel](./quick-panel) shares this preference on your device. Date groups and timestamps follow the selected order.
 
-- **Sorted by Recently Used by default**: Copying or pasting an item from history moves it to the top. Unused items sort by Date Added, and date groups and displayed timestamps follow the active sort mode.
-- **Switch sort order**: Click the **Sort Order** button to the left of the list/grid toggle in the top toolbar to switch back to **Date Added**. This preference is saved locally and shared with the [Quick Panel](./quick-panel) (`desktop.history_sort`).
+- **Recently Used** is the default. Copying or receiving the same content again moves the item to the top. Successfully copying or pasting it from history also moves it to the top.
+- **Last Recorded** sorts items by when Unic last recorded them on this device. Restoring an item from history leaves this order unchanged.
 - **Browse and restore**: Switch between list and grid views, with automatic loading as you scroll to the bottom. Select any item to preview text, images, files, and folders, and restore it to the system clipboard.
 
 <Callout type="info">
@@ -102,7 +114,7 @@ You can also configure the same options in `config.toml` or from the CLI:
 | Config Key | Default | Description |
 |---|---|---|
 | `history.auto_cleanup` | `true` | Master switch for automatic cleanup |
-| `history.retention_days` | `180` | Days to keep; `0` disables age-based cleanup |
+| `history.retention_days` | `180` | Days since Unic last recorded the item. Set to `0` to turn off age-based cleanup. |
 | `history.max_items` | `0` | Maximum items to keep; `0` means unlimited |
 | `history.excluded_tags` | `[]` | Items with any of these tags are never auto-cleaned |
 | `storage.max_bytes` | `4GiB` | App-managed history and cache budget (1–8 GiB). Applies on save. |
@@ -113,10 +125,10 @@ unic config set history.excluded_tags '["favorite", "work"]'
 ```
 
 - Cleanup starts from the oldest items and runs at startup, after settings changes, after every commit, and every 30 seconds while running.
-- Policy changes apply immediately to existing history; reading or restoring an item does not reset its age.
+- Policy changes take effect immediately. Copying or receiving the same content again restarts the retention period. Viewing or restoring the item leaves that period unchanged.
 - Excluded items do not count toward `max_items`.
 - Deleting history frees app-managed copies. Original source files and files saved by Desktop or CLI in the receive directory remain on disk. The default receive directory is the system Downloads directory; use `storage.inbox` to set another location.
-- Manually set expiration times work independently of auto-cleanup:
+- A manually set expiration time applies independently of auto-cleanup. Copying or receiving the same content again cannot extend it.
 
 ```bash
 unic history expire @1 24h

@@ -718,7 +718,7 @@ func (p *quickPanelState) actions() []qpAction {
 		favorite = "取消收藏"
 	}
 	overrides := p.live.d.live.config.Config.Desktop.Shortcuts
-	sortActionLabel := "排序：切换到入库时间"
+	sortActionLabel := "排序：切换到最近记录"
 	if p.sortByCreatedAt() {
 		sortActionLabel = "排序：切换到最近使用"
 	}

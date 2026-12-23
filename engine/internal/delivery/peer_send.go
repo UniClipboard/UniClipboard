@@ -79,7 +79,8 @@ type directCheck struct {
 // route attempts, and final target settlement.
 type peerTarget struct {
 	files           *lan.Catalog
-	fileHistory     api.HistoryID
+	fileHistory     *api.HistoryID // resolved before Register releases the queued transfer
+	fileRetry       bool           // only an explicit send from retained history can recover a previous offer
 	nearby          lan.Binding
 	alternatives    []peerChoice
 	expiredDirect   *PeerBackend

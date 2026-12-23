@@ -37,7 +37,8 @@ const receiveProgressEventMinInterval = 200 * time.Millisecond
 
 // Receipt is an entry of the received inbox; it holds a reference on its content.
 type Receipt struct {
-	quality syncdiag.RelaySpan
+	quality  syncdiag.RelaySpan
+	returnOf *clipboard.Capture
 	api.ReceivedContent
 	ContentObj          *content.Object
 	Backend             api.PluginID
@@ -359,6 +360,9 @@ func (s *Service) expireReceived() {
 }
 
 func (s *Service) autoApplySupersededLocked(r *Receipt, now time.Time) bool {
+	if r.returnOf.Current() {
+		return true
+	}
 	if r.PeerID == "" || r.SendSeq == 0 {
 		return false
 	}
@@ -437,7 +441,7 @@ func (s *Service) ReceiptForApplyLocked(req api.ApplyRequest) (*clipboard.Applie
 			return nil, fault.New(api.CodeConflict, "reconnect catch-up cannot replace the current clipboard")
 		}
 		if req.Automatic && s.autoApplySupersededLocked(rc, time.Now()) {
-			return nil, fault.New(api.CodeConflict, "a newer send from this device takes precedence")
+			return nil, fault.New(api.CodeConflict, "the clipboard already has this copy or a newer send")
 		}
 		rec := rc
 		receipt := &clipboard.AppliedReceipt{

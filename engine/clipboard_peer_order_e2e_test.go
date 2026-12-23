@@ -137,7 +137,8 @@ func TestAutomaticClipboardIgnoresStaleReceiptFromAnotherPeerE2E(t *testing.T) {
 	}
 
 	boardDir := t.TempDir()
-	adapter := clipboardintegration.New(clipboardintegration.Local{Engine: receiver}, testboard.Dir(boardDir), 25*time.Millisecond, nil)
+	// Exercise receipt notification and resume reconciliation without a polling fallback.
+	adapter := clipboardintegration.New(clipboardintegration.Local{Engine: receiver}, testboard.Dir(boardDir), time.Hour, nil)
 	adapter.Initialize(ctx)
 	startAdapter := func() func() {
 		runCtx, cancel := context.WithCancel(ctx)

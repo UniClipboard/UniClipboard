@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strconv"
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -14,7 +15,9 @@ import (
 
 // HashParts computes the same SHA-256 digest as clip.Snapshot.Hash
 // without loading disk-backed representation blobs into memory.
-func HashParts(parts []*Part) string {
+func HashParts(parts []*Part) string { return hashParts(parts, false) }
+
+func hashParts(parts []*Part, observation bool) string {
 	if len(parts) == 0 {
 		return ""
 	}
@@ -32,6 +35,9 @@ func HashParts(parts []*Part) string {
 	h := sha256.New()
 	for _, p := range reps {
 		switch {
+		case observation && IsImageRepresentation(p.Desc.MIME):
+			_, _ = fmt.Fprintf(h, "I%d:%s:%d:%d:%d:", len(p.Desc.MIME), p.Desc.MIME, p.Desc.Size, p.PNGWidth, p.PNGHeight)
+			_, _ = fmt.Fprint(h, p.PNGChunkCRCs)
 		case clip.IsOriginalImage(p.Desc.MIME):
 			_, _ = fmt.Fprintf(h, "P%d:%s:%d:", len(p.Desc.MIME), p.Desc.MIME, p.Desc.Size)
 			digest := clip.ImageDigest(p.Data, p.SHA256)
@@ -53,6 +59,21 @@ func HashParts(parts []*Part) string {
 		_, _ = fmt.Fprintf(h, "F%d:%s:%d:", len(f.Desc.Name), f.Desc.Name, f.Desc.Size)
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// ObservationKey is local. Keep the transport and storage hashes unchanged.
+func ObservationKey(c *Object) string {
+	if c == nil {
+		return ""
+	}
+	h := hashParts(c.Parts, true)
+	if DirectoryReference(c) {
+		return h + "/copy/" + c.CopyID
+	}
+	if len(c.FileImagePNG) > 0 {
+		return h + "/image/" + strconv.Itoa(len(c.FileImagePNG))
+	}
+	return h
 }
 
 // Key identifies content for de-duplication: equal content gives an

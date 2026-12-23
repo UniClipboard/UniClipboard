@@ -14,26 +14,28 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
-type captureBlock func(context.Context, engineapi.CaptureBlockReport) (string, error)
-
-type Remote struct {
-	recordBlock captureBlock
-	Client      *api.Client
-	Session     string
-	importLocal localImport
-	readResult  localReadResult
+// AdapterHost exposes in-process operations of the built-in adapter.
+// Notifications wake the observer only after the host snapshots the receipt.
+type AdapterHost interface {
+	ImportAdapterContent(context.Context, string, engineapi.ContentInput) (engineapi.ContentHandle, error)
+	CompleteAdapterRead(context.Context, string, api.DesktopResult) error
+	RecordCaptureBlock(context.Context, engineapi.CaptureBlockReport) (string, error)
+	Subscribe() (<-chan api.Event, func())
 }
 
-type localImport func(context.Context, string, engineapi.ContentInput) (engineapi.ContentHandle, error)
-type localReadResult func(context.Context, string, api.DesktopResult) error
+type Remote struct {
+	host    AdapterHost
+	Client  *api.Client
+	Session string
+}
 
 func (r *Remote) RecordCaptureBlock(ctx context.Context, rep engineapi.CaptureBlockReport) (string, error) {
-	if r.recordBlock == nil {
-		return "", nil
-	}
 	request, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	return r.recordBlock(request, rep)
+	if r.host != nil {
+		return r.host.RecordCaptureBlock(request, rep)
+	}
+	return r.Client.RecordCaptureBlock(request, rep)
 }
 
 func (r *Remote) call(ctx context.Context, m string, in, out any) error {
@@ -42,8 +44,8 @@ func (r *Remote) call(ctx context.Context, m string, in, out any) error {
 	return r.Client.AdapterCall(request, r.Session, m, in, out)
 }
 func (r *Remote) ImportContent(ctx context.Context, in engineapi.ContentInput) (out engineapi.ContentHandle, err error) {
-	if r.importLocal != nil && len(in.Files) == 0 {
-		return r.importLocal(ctx, r.Session, in)
+	if r.host != nil && len(in.Files) == 0 {
+		return r.host.ImportAdapterContent(ctx, r.Session, in)
 	}
 	s := clip.Snapshot{CopyID: in.ObservationKey, SourceApplication: in.SourceApplication.Clone()}
 	for _, p := range in.Representations {
@@ -93,13 +95,12 @@ var (
 
 // RunRemote reconnects with a fresh baseline. Commands with uncertain results are never replayed.
 func RunRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)) error {
-	return runRemote(ctx, c, b, emit, nil, nil, nil, c.RecordCaptureBlock, nil)
+	return runRemote(ctx, c, b, emit, nil, nil, nil)
 }
 
 // RunRemoteReady closes ready when the initial baseline and session are ready.
-// The built-in adapter imports data-only snapshots through importLocal.
-func RunRemoteReady(ctx context.Context, c *api.Client, b Board, ready chan<- struct{}, importLocal localImport, readResult localReadResult, recordBlock captureBlock, logger *slog.Logger) error {
-	return runRemote(ctx, c, b, nil, ready, importLocal, readResult, recordBlock, logger)
+func RunRemoteReady(ctx context.Context, c *api.Client, b Board, ready chan<- struct{}, host AdapterHost, logger *slog.Logger) error {
+	return runRemote(ctx, c, b, nil, ready, host, logger)
 }
 
 func waitRetry(ctx context.Context, delay time.Duration) bool {
@@ -155,7 +156,7 @@ func waitForBaseline(ctx context.Context, cb *Clipboard) bool {
 	return true
 }
 
-func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event), ready chan<- struct{}, importLocal localImport, readResult localReadResult, recordBlock captureBlock, logger *slog.Logger) error {
+func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event), ready chan<- struct{}, host AdapterHost, logger *slog.Logger) error {
 	diag, stopDiagnostics := startCaptureLog(logger)
 	defer stopDiagnostics()
 	registration := api.AdapterRegistration{LaunchID: randID()}
@@ -181,7 +182,7 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 			}
 			continue
 		}
-		healthy := runRemoteSession(ctx, c, b, session, &registration, emit, markReady, importLocal, readResult, recordBlock, diag)
+		healthy := runRemoteSession(ctx, c, b, session, &registration, emit, markReady, host, diag)
 		if ctx.Err() == nil {
 			diag.result("session", "reconnecting", nil)
 		}
@@ -196,11 +197,11 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 	return nil
 }
 
-func runRemoteSession(ctx context.Context, c *api.Client, b Board, session string, registration *api.AdapterRegistration, emit func(api.Event), markReady func(), importLocal localImport, readResult localReadResult, recordBlock captureBlock, diag *captureLog) bool {
+func runRemoteSession(ctx context.Context, c *api.Client, b Board, session string, registration *api.AdapterRegistration, emit func(api.Event), markReady func(), host AdapterHost, diag *captureLog) bool {
 	diag.start("session")
 	run, stop := context.WithCancel(ctx)
-	r := &Remote{Client: c, Session: session, importLocal: importLocal, readResult: readResult, recordBlock: recordBlock}
-	caps := remoteHostCapabilities(b, importLocal != nil)
+	r := &Remote{Client: c, Session: session, host: host}
+	caps := remoteHostCapabilities(b, host != nil)
 	if err := r.call(run, "capabilities", caps, nil); err != nil {
 		diag.result("session", "failed", err)
 		stop()
@@ -216,6 +217,11 @@ func runRemoteSession(ctx context.Context, c *api.Client, b Board, session strin
 	}
 	cb := New(r, b, remotePoll, activity)
 	cb.diag = diag
+	if host != nil {
+		events, unsubscribe := host.Subscribe()
+		defer unsubscribe()
+		cb.events = events
+	}
 	if diag != nil {
 		cb.logger = diag.logger
 	}
@@ -347,8 +353,8 @@ func (r *Remote) runCommands(ctx context.Context, cb *Clipboard) {
 				result.Error = &engine.Error{Code: engineapi.CodeUnavailable, Message: "clipboard operation failed"}
 			}
 		}
-		if cmd.Kind == "read" && r.readResult != nil {
-			err = r.readResult(ctx, r.Session, result)
+		if cmd.Kind == "read" && r.host != nil {
+			err = r.host.CompleteAdapterRead(ctx, r.Session, result)
 		} else {
 			err = r.call(ctx, "result", result, nil)
 		}

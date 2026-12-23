@@ -417,7 +417,8 @@ func runImageMatrix(t *testing.T, name string) {
 		send(pic(raw), marker)
 	case "19-bytes":
 		block(pic(padded(8 << 20)))
-		send(pic(padded((8<<20)+1)), marker)
+		// Extra ancillary metadata does not alter the image chunks.
+		block(pic(padded((8 << 20) + 1)))
 	case "19-file-limit":
 		block(files())
 	case "19-file-over":
@@ -467,7 +468,8 @@ func runImageMatrix(t *testing.T, name string) {
 		if compressed == raw {
 			t.Fatal("encoding did not change")
 		}
-		block(pic(compressed))
+		// Changed PNG metadata cannot distinguish a re-encode from an edit.
+		send(pic(compressed), marker)
 	case "07-100", "07-2900", "07-3100", "07-12000":
 		d, err := time.ParseDuration(name[3:] + "ms")
 		must(err)

@@ -1,109 +1,115 @@
 package clipboard
 
 import (
-	"context"
 	"slices"
 	"time"
 )
 
 const (
-	echoHold     = 500 * time.Millisecond
 	echoWindow   = 3 * time.Second
-	receiptLimit = 32
+	receiptLimit = 128
 )
 
-// PeerHistory exposes snapshots, never a lock across trust checks, payload
-// reads or the wait for an overlapping receipt.
-type PeerHistory interface {
-	RecentReceipts() []Receipt
-	TrustedRevision(peer string) (int64, bool)
-	HasTrustedPeer() bool
-}
-
-// Receipt holds no content, file names, or open readers.
+// Receipt stores fingerprints, never clipboard bytes, names or readers.
+// A returned copy shares only the outcome of its local submission.
 type Receipt struct {
 	committedAt time.Time
 	peer        string
 	revision    int64
-	kind        string
-	files       digest
-	keys        []fingerprint
+	valid       bool
+	key         fingerprint
+	returnOf    *Capture
+	seen        [2]*Capture
+}
+
+// Capture is shared by a pending observation and any crossed receipt.
+// Read and publish the outcome under the runtime lock.
+type Capture struct {
+	failed, crossed bool
+}
+
+// Current includes admitted work. A failed capture releases any matching
+// receipt and allows the host to reconsider it immediately.
+func (c *Capture) Current() bool { return c != nil && !c.failed }
+
+func (r Receipt) matches(other Receipt) bool {
+	return r.valid && other.valid && r.key.matches(other.key)
 }
 
 func (r Receipt) expired(at time.Time) bool {
 	return at.Sub(r.committedAt) > echoWindow
 }
 
-// FromPeer prepares a receipt. Only a successful commit may publish it.
-func FromPeer(ctx context.Context, peers PeerHistory, peer string, ephemeral bool, source Source) Receipt {
-	if ephemeral || peer == "" {
-		return Receipt{}
-	}
-	revision, ok := peers.TrustedRevision(peer)
-	if !ok {
-		return Receipt{}
-	}
-	c := describe(source)
-	return Receipt{peer: peer, revision: revision, kind: c.kind, files: c.files, keys: c.fingerprints(ctx)}
+type echoes struct {
+	recent         []Receipt
+	writtenThrough time.Time
 }
 
-// Only committed receipts enter the comparison window. Take a snapshot
-// under the same lock, then release it before reading any local payload.
-type echoes struct{ recent []Receipt }
+func (e *echoes) ResetEchoes() { *e = echoes{} }
 
-func (e *echoes) ResetEchoes()              { e.recent = nil }
-func (e *echoes) RecentReceipts() []Receipt { return slices.Clone(e.recent) }
-
-func (e *echoes) Remember(receipt Receipt, now time.Time) {
-	if len(receipt.keys) == 0 {
-		return
+// Only the current local observation may veto a returning write. An older
+// local A cannot prevent delivery of a new A after the board changed to B.
+func (s *State) remember(r Receipt, now time.Time) *Capture {
+	if !r.valid {
+		return nil
 	}
-	e.recent = slices.DeleteFunc(e.recent, func(previous Receipt) bool {
-		return previous.expired(now)
-	})
-	if len(e.recent) == receiptLimit {
-		e.recent = slices.Delete(e.recent, 0, 1)
+	r.committedAt = now
+	if current := s.latest; current != nil && current.capture.Current() && !current.local.expired(now) &&
+		r.key.exact == current.local.key.exact {
+		current.capture.crossed = true
+		r.returnOf = current.capture
 	}
-	receipt.committedAt = now
-	e.recent = append(e.recent, receipt)
+	s.recent = slices.DeleteFunc(s.recent, func(previous Receipt) bool { return previous.expired(now) })
+	if len(s.recent) == receiptLimit {
+		s.recent = slices.Delete(s.recent, 0, 1)
+	}
+	s.recent = append(s.recent, r)
+	return r.returnOf
 }
 
-// Suppress compares a capture against the same admission window on both
-// passes. The local payload is read at most once, only for a plausible match.
-func Suppress(ctx context.Context, peers PeerHistory, source Source, observedAt time.Time) bool {
-	if ctx.Err() != nil {
-		return false
-	}
-	c := describe(source)
-	if c.kind == "" {
-		return false
-	}
-	deadline := observedAt.Add(echoHold)
-	if c.matchesRecent(ctx, peers, observedAt) {
-		return true
-	}
-	if !time.Now().Before(deadline) || !peers.HasTrustedPeer() {
-		return false
-	}
-	timer := time.NewTimer(time.Until(deadline))
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return c.matchesRecent(ctx, peers, observedAt)
-	}
-}
-
-func (c *comparison) matchesRecent(ctx context.Context, peers PeerHistory, observedAt time.Time) bool {
-	for _, r := range peers.RecentReceipts() {
-		if r.expired(observedAt) || r.committedAt.After(observedAt.Add(echoHold)) ||
-			!c.matches(ctx, r) {
+// A stable new native generation can be an intentional repeat. Consume
+// each incoming representation once. A rich copy and its plain projection
+// can arrive independently. Hosts without generations retain the time limit.
+func (s *PeerState) matchesPeerLocked(local Receipt, stable bool) bool {
+	for i := len(s.state.recent) - 1; i >= 0; i-- {
+		r := &s.state.recent[i]
+		if r.expired(local.committedAt) || !r.matches(local) {
 			continue
 		}
-		if revision, ok := peers.TrustedRevision(r.peer); ok && revision == r.revision {
-			return ctx.Err() == nil
+		if stable && (!r.committedAt.After(s.state.writtenThrough) || r.returnOf.Current() || r.seen[local.representation()].Current()) {
+			continue
+		}
+		if revision, trusted := s.TrustedRevision(r.peer); trusted && revision == r.revision {
+			return true
 		}
 	}
 	return false
+}
+
+func (r Receipt) representation() int {
+	if r.key.plainOnly {
+		return 1
+	}
+	return 0
+}
+
+// Claim at admission, before the processing worker can complete. Other
+// native generations remain independent even while this one is pending.
+func (s *State) claimReceipts(record *Record) {
+	if record.capture == nil || record.pending.copyID == "" {
+		return
+	}
+	for i := range s.recent {
+		r := &s.recent[i]
+		if r.matches(record.local) {
+			slot := &r.seen[record.local.representation()]
+			if !(*slot).Current() {
+				*slot = record.capture
+			}
+		} else {
+			// An intervening copy distinguishes A-B-A from a second
+			// representation of the same rich-text clipboard item.
+			r.seen = [2]*Capture{record.capture, record.capture}
+		}
+	}
 }

@@ -61,7 +61,7 @@ type ApplyDetails struct {
 }
 
 // PeerState owns the clipboard checkpoint, echo history and application slot.
-// Receive and Submission can use it before the host-facing service exists.
+// Receive uses it before the host-facing service exists.
 type PeerState struct {
 	rt    *lifecycle.Lifetime
 	pol   *policy.Store
@@ -129,8 +129,8 @@ func (s *Service) SuspendLocked() {
 	s.state.ResetObservations()
 }
 
-func (s *PeerState) RememberEchoLocked(r Receipt, now time.Time) {
-	s.state.Remember(r, now)
+func (s *PeerState) RememberEchoLocked(r Receipt, now time.Time) *Capture {
+	return s.state.remember(r, now)
 }
 func (s *PeerState) AppliedAfterLocked(peer string, seq uint64) bool {
 	return s.state.AppliedAfter(peer, seq)
@@ -204,8 +204,6 @@ func (s *Service) admitObservationLocked(ctx context.Context, o api.Observation)
 	if c != nil {
 		defer s.cs.Drop(c)
 	}
-	// Serial pins the apply/observation order. Never hold the runtime lock
-	// across a file read or pixel decode. Suspension can revoke the binding.
 	var echo, explicitImage bool
 	if c != nil && o.UserInitiated {
 		for _, p := range c.Parts {
@@ -216,15 +214,20 @@ func (s *Service) admitObservationLocked(ctx context.Context, o api.Observation)
 		}
 	}
 	if w := s.state.imageWrite; w != nil && c != nil && w.marker == imageWriteMarker(o.CopyID) && !o.UserInitiated && !o.LocalOnly && o.AppliedToken == "" && o.Mode == api.ObserveChange {
-		s.rt.Unlock()
-		echo = w.matches(ctx, echoSource{c})
-		s.rt.Lock()
-		if _, err := s.state.Check(o, s.rt.Phase() == api.LifecycleRunning, s.rt.Mode() == api.RuntimeSuspended); err != nil {
-			return Admission{}, err
-		}
-		echo = echo && s.state.imageWrite == w
+		echo = w.matches(c)
 	}
-	a, err := s.state.Admit(o, content.Key(c), echo, explicitImage, func(record *Record) *fault.Error {
+	key := content.ObservationKey(c)
+	a, err := s.state.Admit(o, key, echo, explicitImage, func(record *Record) *fault.Error {
+		if !o.LocalOnly && s.pol.Settings.Sync.Enabled && s.pol.Settings.Sync.Automatic {
+			local := textFingerprint(c)
+			if local.valid {
+				local.committedAt = time.Now()
+				record.local, record.capture = local, &Capture{}
+				if !o.UserInitiated && s.matchesPeerLocked(local, o.CopyID != "") {
+					o.LocalOnly = true
+				}
+			}
+		}
 		return s.startObservationLocked(ctx, o, c, record)
 	})
 	if a.Diagnostic == "loop_prevented" {
@@ -260,6 +263,9 @@ func (s *Service) startObservationLocked(ctx context.Context, o api.Observation,
 		<-entry.Done
 		s.rt.Lock()
 		s.state.Complete(record, s.rt.Active(), entry)
+		if c := record.capture; c != nil && c.crossed && c.failed && s.rt.Active() {
+			s.ev.Publish(nil, api.EventReceived)
+		}
 		s.rt.Unlock()
 	})
 	return nil

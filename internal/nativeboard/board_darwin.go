@@ -2,6 +2,7 @@ package nativeboard
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -13,7 +14,9 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
@@ -23,6 +26,7 @@ import (
 )
 
 const (
+	changeInterval    = 25 * time.Millisecond
 	writeMarkerType   = "app.uniclipboard.image-write"
 	maxRepresentation = 64 << 20
 	// NSDataReadingMappedAlways, from Foundation's NSData.h.
@@ -32,7 +36,10 @@ const (
 )
 
 // Board accesses the system pasteboard without starting a graphical application.
-type Board struct{ name string }
+type Board struct {
+	name           string
+	confirmedEmpty atomic.Pointer[string]
+}
 
 // ActiveConsoleUser reports whether the process owns the active macOS console.
 func ActiveConsoleUser() bool {
@@ -69,6 +76,34 @@ func (b *Board) ClipboardGeneration() (generation string) {
 		return nil
 	})
 	return generation
+}
+
+// ClipboardChanges checks only changeCount. AppKit has no general pasteboard
+// change notification. The first check covers changes since the baseline.
+func (b *Board) ClipboardChanges(ctx context.Context) <-chan struct{} {
+	changes := make(chan struct{}, 1)
+	go func() {
+		defer close(changes)
+		ticker := time.NewTicker(changeInterval)
+		defer ticker.Stop()
+		var last string
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				generation := b.ClipboardGeneration()
+				if generation != "" && generation != last {
+					last = generation
+					select {
+					case changes <- struct{}{}:
+					default:
+					}
+				}
+			}
+		}
+	}()
+	return changes
 }
 
 func (b *Board) use(work func(objc.ID) error) error {
@@ -402,10 +437,22 @@ func (b *Board) Read() (clip.Snapshot, error) {
 // ReadForCapture respects the source application's request to keep content out of history.
 func (b *Board) ReadForCapture() (clip.Snapshot, string, error) {
 	snapshot, marker, err := b.read(true)
-	if err != nil {
-		return clip.Snapshot{}, "", err
+	if err != nil || marker != "" || !snapshot.Empty() {
+		return snapshot, marker, err
 	}
-	return snapshot, marker, nil
+	// prepareForNewContents can advance changeCount before writeObjects
+	// publishes the payload. Confirm an empty generation once. A prewrite
+	// check still reads the live contents and privacy markers above.
+	if prior := b.confirmedEmpty.Load(); prior != nil && *prior == snapshot.CopyID {
+		return snapshot, marker, nil
+	}
+	time.Sleep(changeInterval)
+	next, nextMarker, nextErr := b.read(true)
+	if nextErr == nil && nextMarker == "" && next.Empty() && next.CopyID == snapshot.CopyID {
+		id := next.CopyID
+		b.confirmedEmpty.Store(&id)
+	}
+	return next, nextMarker, nextErr
 }
 
 func (b *Board) read(filterConcealed bool) (snapshot clip.Snapshot, marker string, err error) {

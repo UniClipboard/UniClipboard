@@ -115,7 +115,7 @@ func (s *Service) deliverReceive(t *receiveTicket, snap clip.Snapshot, dir strin
 	}
 
 	dir = "" // content references now own the staging directory
-	echo := s.clip.EchoFromPeer(t.workCtx, c, t.peer(), t.ephemeral)
+	echo := s.clip.EchoFromPeer(c, t.peer(), t.ephemeral)
 	processed, err := s.pipeline.ProcessContent(t.workCtx, plugins.PipelineReceived, c, t.origin())
 	if err != nil {
 		outcome, code = observability.DiagnosticOutcome(err)
@@ -258,7 +258,7 @@ func (s *Service) installReceive(t *receiveTicket, pc *plugins.ProcessedContent,
 		after.staging, rc.ContentObj.Dir = rc.ContentObj.Dir, ""
 		s.maint.PublishLocked(rc.HistoryID, after.evictions)
 	}
-	s.clip.RememberEchoLocked(echo, time.Now())
+	rc.returnOf = s.clip.RememberEchoLocked(echo, time.Now())
 	t.route.Seal()
 	s.ev.Publish(refs, api.EventReceived)
 	return after, Confirmed(rc.HistoryID != ""), nil

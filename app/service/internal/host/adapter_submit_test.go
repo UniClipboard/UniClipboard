@@ -1,10 +1,12 @@
 package host
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/uniclipboard/unic/app/service/internal/server"
 	"github.com/uniclipboard/unic/engine"
@@ -120,4 +122,44 @@ func TestAdapterSubmitSocket(t *testing.T) {
 		t.Fatalf("queued copy: sent=%d err=%v", sent, err)
 	}
 	eventually(t, "clipboard copy received", func() bool { return got(peer) == "remote copy" })
+
+	// Reconnect through the built-in adapter and exercise its actual event
+	// stream, session checks and socket. Start the clock before RunRemoteReady
+	// so the first reconciliation tick cannot make this assertion pass.
+	if err := client.AdapterCall(ctx, session, "close", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	run, cancel := context.WithCancel(ctx)
+	ready, done := make(chan struct{}), make(chan struct{})
+	receiver := &fakeBoard{}
+	tracked := clipboardintegration.NewTrackedBoard(receiver)
+	started := time.Now()
+	go func() {
+		defer close(done)
+		_ = clipboardintegration.RunRemoteReady(run, client, tracked, ready, n, nil)
+	}()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("adapter did not reconnect")
+	}
+	incoming := text("reverse delivery")
+	if _, err := peer.n.Submit(ctx, api.SubmitInput{RequestID: "adapter-reverse", Snapshot: incoming}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "new receipt applied", func() bool { return receiver.writes() > 0 })
+	if latency := time.Since(started); latency >= 400*time.Millisecond {
+		t.Fatalf("adapter missed receipt notification, first write after %s", latency)
+	} else {
+		t.Logf("adapter startup through first write: %s", latency)
+	}
+	time.Sleep(450 * time.Millisecond)
+	back, err := receiver.Read()
+	if err != nil || back.Hash() != incoming.Hash() || receiver.writes() != 1 {
+		t.Fatal("unexpected clipboard content or duplicate write")
+	}
+	if receipts, err := n.e.ListReceived(ctx); err != nil || len(receipts) != 0 {
+		t.Fatal("applied receipt was not dismissed")
+	}
 }

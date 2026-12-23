@@ -54,6 +54,8 @@ type Record struct {
 	result Result
 	err    *fault.Error
 
+	local           Receipt
+	capture         *Capture
 	pending         snapshot
 	localOnly       bool
 	userInitiated   bool
@@ -191,8 +193,12 @@ func (s *State) Admit(o api.Observation, key string, imageEcho, explicitImage bo
 		if err := start(r); err != nil {
 			return Admission{}, err
 		}
+		s.claimReceipts(r)
 		a.Diagnostic, a.Preparing = "accepted", r.result.Disposition == api.DispPreparing
 	} else {
+		if disposition == api.DispUnchanged && s.latest != nil {
+			r.local, r.capture = s.latest.local, s.latest.capture
+		}
 		s.baseline, r.result.Disposition = next, disposition
 		close(r.done)
 	}
@@ -234,6 +240,9 @@ func (s *observations) Complete(r *Record, active bool, sub *operations.Submissi
 		r.result.Disposition, r.result.OperationID = api.DispSubmitted, string(sub.OperationID)
 	default:
 		r.result.Disposition = api.DispDisabled
+	}
+	if r.capture != nil {
+		r.capture.failed = !active || failure != nil
 	}
 	if s.latest == r && active && r.err == nil {
 		s.baseline = r.pending

@@ -52,59 +52,56 @@ type SubmitRequest struct {
 type Service struct {
 	directoryProbe directoryProbe
 
-	instance     ids.Instance
-	rt           *lifecycle.Lifetime
-	ev           *events.Stream
-	ops          *operations.Index
-	pol          *policy.Store
-	cs           *content.Store
-	hist         *history.Records
-	dev          *devices.Service
-	deliv        *delivery.Service
-	plugins      *plugins.Registry[delivery.Backend]
-	obs          *observability.Service
-	log          *slog.Logger
-	pipeline     *plugins.Pipeline
-	suppressEcho func(context.Context, *content.Object, time.Time) bool
-	maint        *history.Maintainer
+	instance ids.Instance
+	rt       *lifecycle.Lifetime
+	ev       *events.Stream
+	ops      *operations.Index
+	pol      *policy.Store
+	cs       *content.Store
+	hist     *history.Records
+	dev      *devices.Service
+	deliv    *delivery.Service
+	plugins  *plugins.Registry[delivery.Backend]
+	obs      *observability.Service
+	log      *slog.Logger
+	pipeline *plugins.Pipeline
+	maint    *history.Maintainer
 }
 
 // ServiceConfig wires dependencies for submission.Service.
 type ServiceConfig struct {
-	SuppressEcho func(context.Context, *content.Object, time.Time) bool
-	Instance     ids.Instance
-	Runtime      *lifecycle.Lifetime
-	Events       *events.Stream
-	Ops          *operations.Index
-	Policy       *policy.Store
-	Content      *content.Store
-	History      *history.Records
-	Devices      *devices.Service
-	Delivery     *delivery.Service
-	Plugins      *plugins.Registry[delivery.Backend]
-	Obs          *observability.Service
-	Logger       *slog.Logger
-	Pipeline     *plugins.Pipeline
-	Maintainer   *history.Maintainer
+	Instance   ids.Instance
+	Runtime    *lifecycle.Lifetime
+	Events     *events.Stream
+	Ops        *operations.Index
+	Policy     *policy.Store
+	Content    *content.Store
+	History    *history.Records
+	Devices    *devices.Service
+	Delivery   *delivery.Service
+	Plugins    *plugins.Registry[delivery.Backend]
+	Obs        *observability.Service
+	Logger     *slog.Logger
+	Pipeline   *plugins.Pipeline
+	Maintainer *history.Maintainer
 }
 
 func NewService(cfg ServiceConfig) *Service {
 	return &Service{
-		suppressEcho: cfg.SuppressEcho,
-		instance:     cfg.Instance,
-		rt:           cfg.Runtime,
-		ev:           cfg.Events,
-		ops:          cfg.Ops,
-		pol:          cfg.Policy,
-		cs:           cfg.Content,
-		hist:         cfg.History,
-		dev:          cfg.Devices,
-		deliv:        cfg.Delivery,
-		plugins:      cfg.Plugins,
-		obs:          cfg.Obs,
-		log:          cfg.Logger,
-		pipeline:     cfg.Pipeline,
-		maint:        cfg.Maintainer,
+		instance: cfg.Instance,
+		rt:       cfg.Runtime,
+		ev:       cfg.Events,
+		ops:      cfg.Ops,
+		pol:      cfg.Policy,
+		cs:       cfg.Content,
+		hist:     cfg.History,
+		dev:      cfg.Devices,
+		deliv:    cfg.Delivery,
+		plugins:  cfg.Plugins,
+		obs:      cfg.Obs,
+		log:      cfg.Logger,
+		pipeline: cfg.Pipeline,
+		maint:    cfg.Maintainer,
 	}
 }
 
@@ -303,9 +300,6 @@ func (s *Service) prepareSubmission(ctx context.Context, req *SubmitRequest, ent
 	}
 	if req.History != "" || req.action != nil {
 		trace.kind = observability.DiagnosticKind(input)
-	}
-	if req.Origin == api.OriginClipboard && !req.LocalOnly && !req.UserInitiated && s.suppressEcho != nil {
-		req.LocalOnly = s.suppressEcho(ctx, input, trace.action.started)
 	}
 	if trace.action.generation != 0 {
 		origin, entryType := auditOriginEntry(*req)

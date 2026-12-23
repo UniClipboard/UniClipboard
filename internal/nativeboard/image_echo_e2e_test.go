@@ -133,7 +133,7 @@ func runNativeImageEcho(t *testing.T, board, writer *Board) {
 	publish("04-image", marked(plain), true)
 	publish("04-file", marked(file), true)
 	publish("04-mixed", marked(clip.Snapshot{Parts: []clip.Part{part, {Format: clip.Text, Data: []byte(path)}}}), true)
-	publish("06-reencoded", marked(clip.Snapshot{Parts: []clip.Part{{Format: clip.PNG, Data: compressed}}}), true)
+	publish("06-reencoded", marked(clip.Snapshot{Parts: []clip.Part{{Format: clip.PNG, Data: compressed}}}), false)
 	publish("11-caption", marked(clip.Snapshot{Parts: []clip.Part{part, {Format: clip.Text, Data: []byte("caption")}}}), false)
 	publish("08-file-1", file, false)
 	publish("08-file-2", file, false)

@@ -80,6 +80,41 @@ type Engine interface {
 }
 type Local struct{ *engine.Engine }
 
+// Embedded observers have no service event hub. Coalesce receipt changes
+// and reconcile once after each subscription, including on resume.
+func (l Local) receiptEvents(ctx context.Context) <-chan api.Event {
+	changes := make(chan api.Event, 1)
+	notify := func() {
+		select {
+		case changes <- api.Event{Kind: "received"}:
+		default:
+		}
+	}
+	go func() {
+		defer close(changes)
+		for ctx.Err() == nil {
+			sub, err := l.SubscribeEvents(ctx)
+			if err == nil {
+				notify()
+				for {
+					ev, err := sub.Next(ctx)
+					if err != nil {
+						break
+					}
+					if ev.Kind == engineapi.EventReceived {
+						notify()
+					}
+				}
+				_ = sub.Close()
+			}
+			if !waitRetry(ctx, defaultRemoteRetryBase) {
+				return
+			}
+		}
+	}()
+	return changes
+}
+
 func (l Local) ReadContent(ctx context.Context, a engineapi.LeaseID, b engineapi.PartID) (io.ReadCloser, error) {
 	return l.Engine.ReadContent(ctx, a, b)
 }
@@ -116,7 +151,7 @@ func clipboardOperation(result engine.SubmissionResult, err error) (engineapi.Op
 
 func New(e Engine, b Board, poll time.Duration, emit func(api.Event)) *Clipboard {
 	if poll == 0 {
-		poll = 400 * time.Millisecond
+		poll = defaultRemotePoll
 	}
 	if emit == nil {
 		emit = func(api.Event) {}

@@ -344,8 +344,7 @@ func assembleEngine(
 		Transport: e.deliv, PluginChangeLock: &reg.Changes,
 	})
 	e.sub = submission.NewService(submission.ServiceConfig{
-		SuppressEcho: peerState.SuppressEcho,
-		Instance:     instance, Runtime: rt, Events: ev, Ops: ops, Policy: pol, Content: cs, History: hist,
+		Instance: instance, Runtime: rt, Events: ev, Ops: ops, Policy: pol, Content: cs, History: hist,
 		Devices: e.dev, Delivery: e.deliv, Plugins: reg, Obs: obs, Logger: opts.Logger,
 
 		Maintainer: e.maint, Pipeline: pipeline,

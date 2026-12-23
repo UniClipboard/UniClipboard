@@ -91,7 +91,7 @@ func TestClipboardEchoE2E(t *testing.T) {
 		t.Helper()
 		before := received(to.e)
 		result, err := from.e.CommitContent(ctx, api.CommitRequest{
-			RequestID: api.RequestID(t.Name()), LeaseID: lease, DeviceIDs: []api.DeviceID{target},
+			RequestID: api.RequestID(fmt.Sprintf("%s-%d", t.Name(), len(before))), LeaseID: lease, DeviceIDs: []api.DeviceID{target},
 		})
 		if err != nil || result.OperationID == "" {
 			t.Fatalf("manual send did not queue: %+v (%v)", result, err)
@@ -202,33 +202,6 @@ func TestClipboardEchoE2E(t *testing.T) {
 		capture(t, richText("plain-proj", "<p>plain-proj</p>"), api.DispLocalOnly)
 		capture(t, richText("plain-other", "<p>plain-other</p>"), api.DispSubmitted)
 	})
-	run("clipboard-first", func(t *testing.T) {
-		const message = "clipboard-first"
-		remoteLease := stage(t, mac, text(message))
-		observation := nextObservation(stage(t, phone, text(message)))
-		before := sendCount(t, phone)
-		type outcome struct {
-			result api.ObservationResult
-			err    error
-		}
-		done := make(chan outcome, 1)
-		started := time.Now()
-		go func() {
-			result, err := phone.e.ObserveClipboard(ctx, observation)
-			done <- outcome{result: result, err: err}
-		}()
-		eventually(t, "clipboard observation is admitted", func() bool {
-			phone.e.rt.Lock()
-			defer phone.e.rt.Unlock()
-			_, sequence := phone.e.clip.CheckpointLocked()
-			return sequence == observation.Sequence
-		})
-		admitted := time.Since(started)
-		rc := send(t, mac, phone, remoteLease, phoneID)
-		t.Logf("observation start to checkpoint=%v, receipt creation=%dms, send completion=%v", admitted, rc.ReceivedAtMs-started.UnixMilli(), time.Since(started))
-		got := <-done
-		check(t, phone, got.result, got.err, api.DispLocalOnly, before)
-	})
 	run("image-fingerprint", func(t *testing.T) {
 		send(t, mac, phone, stage(t, mac, picture(t, 24, png.NoCompression)), phoneID)
 		capture(t, picture(t, 24, png.NoCompression), api.DispSubmitted)
@@ -266,7 +239,7 @@ func TestClipboardEchoE2E(t *testing.T) {
 			t.Fatal(err)
 		}
 		asFile := api.ContentInput{Files: []api.FileInput{fileIn("fixture.png", string(raw))}}
-		for i, in := range []api.ContentInput{pic(), picture(t, 39, png.BestCompression), asFile, mixed(filepath.Join(t.TempDir(), "fixture.png"))} {
+		for i, in := range []api.ContentInput{pic(), pic(), asFile, mixed(filepath.Join(t.TempDir(), "fixture.png"))} {
 			if i == 3 {
 				time.Sleep(3100 * time.Millisecond)
 			}
@@ -336,19 +309,129 @@ func TestClipboardEchoE2E(t *testing.T) {
 			check(t, phone, got, err, api.DispSubmitted, before)
 		}
 	})
+	// Each capture uses a fresh native CopyID. Wait for the actual receiver
+	// before making the next copy so a queued send cannot be superseded.
+	copyToMac := func(t *testing.T, in api.ContentInput, want ...string) api.ReceivedContent {
+		t.Helper()
+		before := len(received(mac.e))
+		capture(t, in, api.DispSubmitted)
+		rows := received(mac.e)
+		if len(rows) != before+1 || rows[0].PeerID != phoneID || rows[0].AutoApplySuperseded ||
+			len(rows[0].Content.Parts) != len(want) {
+			t.Fatal("independent copy did not reach the peer as an eligible receipt")
+		}
+		for i, body := range want {
+			if len(in.Files) > 0 && rows[0].Content.Parts[i].Name != in.Files[i].Name {
+				t.Fatal("file name changed in transit")
+			}
+			if readReceiptPart(t, mac.e, rows[0], i) != body {
+				t.Fatalf("receiver bytes differ for part %d", i)
+			}
+		}
+		return rows[0]
+	}
+	applySingle := func(t *testing.T, rc api.ReceivedContent, body string, baseline api.ContentInput, automatic bool) {
+		t.Helper()
+		ticket, err := phone.e.BeginApply(ctx, api.ApplyRequest{
+			ReceiptID: rc.ReceiptID, ExpectedEpoch: epoch, ExpectedSequence: sequence, Automatic: automatic,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = phone.e.ReleaseContent(ctx, ticket.LeaseID) }()
+		if ticket.ContentID != rc.Content.ID || len(rc.Content.Parts) != 1 || readAll(t, phone.e, ticket.LeaseID, rc.Content.Parts[0].ID) != body {
+			t.Fatal("apply ticket lost the matching content")
+		}
+		sequence++
+		if err := phone.e.ReportApplyResult(ctx, api.ApplyResult{
+			Token: ticket.Token, Outcome: api.ApplyOutcomeApplied, BaselineLeaseID: stage(t, phone, baseline),
+			Epoch: epoch, Sequence: sequence, CopyID: fmt.Sprint(sequence),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	observeSameCopy := func(t *testing.T, in api.ContentInput) {
+		t.Helper()
+		sameID := fmt.Sprint(sequence)
+		again := nextObservation(stage(t, phone, in))
+		again.CopyID = sameID
+		if got, err := phone.e.ObserveClipboard(ctx, again); err != nil || got.Disposition != api.DispUnchanged || got.OperationID != "" {
+			t.Fatalf("unchanged copy observed again: %s (%v)", got.Disposition, err)
+		}
+	}
+	run("clipboard-first", func(t *testing.T) {
+		const message = "clipboard-first"
+		phoneSends, macSends := sendCount(t, phone), sendCount(t, mac)
+		first := copyToMac(t, text(message), message)
+		observeSameCopy(t, text(message))
+		back := send(t, mac, phone, stage(t, mac, text(message)), phoneID)
+		if back.PeerID != macID || !back.AutoApplySuperseded || back.ApplyState != api.ApplyAvailable ||
+			len(back.Content.Parts) != 1 || readReceiptPart(t, phone.e, back, 0) != message {
+			t.Fatal("matching return must stay available for manual use only")
+		}
+		req := api.ApplyRequest{ReceiptID: back.ReceiptID, ExpectedEpoch: epoch, ExpectedSequence: sequence, Automatic: true}
+		if _, err := phone.e.BeginApply(ctx, req); code(err) != api.CodeConflict {
+			t.Fatalf("automatic application of the matching return: want conflict, got %v", err)
+		}
+		applySingle(t, back, message, text(message), false)
+		time.Sleep(650 * time.Millisecond)
+		onMac, onPhone := received(mac.e), received(phone.e)
+		if len(onMac) == 0 || onMac[0].ReceiptID != first.ReceiptID || len(onPhone) == 0 || onPhone[0].ReceiptID != back.ReceiptID ||
+			sendCount(t, phone) != phoneSends+1 || sendCount(t, mac) != macSends+1 {
+			t.Fatal("expected both receipts to remain without further sends")
+		}
+	})
+	run("new-copy-after-identical-receipts", func(t *testing.T) {
+		const message = "identical-receipts"
+		before := sendCount(t, phone)
+		first := send(t, mac, phone, stage(t, mac, text(message)), phoneID)
+		latest := send(t, mac, phone, stage(t, mac, text(message)), phoneID)
+		rows := received(phone.e)
+		if len(rows) < 2 || rows[0].ReceiptID != latest.ReceiptID || rows[1].ReceiptID != first.ReceiptID ||
+			first.ReceiptID == latest.ReceiptID || rows[0].AutoApplySuperseded || !rows[1].AutoApplySuperseded {
+			t.Fatal("expected two independent receipts with only the latest eligible")
+		}
+		applySingle(t, latest, message, text(message), true)
+		if sendCount(t, phone) != before {
+			t.Fatal("applying the latest receipt dispatched a copy")
+		}
+		copyToMac(t, text(message), message)
+	})
+	run("repeated-local-copies", func(t *testing.T) {
+		for _, message := range []string{"repeat-A", "repeat-A", "repeat-B", "repeat-A"} {
+			copyToMac(t, text(message), message)
+		}
+	})
+	run("same-name-and-size-local-files", func(t *testing.T) {
+		for _, body := range []string{"local-A", "local-B"} {
+			copyToMac(t, file(body), body)
+		}
+	})
 	run("file-fingerprint", func(t *testing.T) {
 		send(t, mac, phone, stage(t, mac, file("file-A")), phoneID)
-		capture(t, file("file-A"), api.DispLocalOnly)
-		capture(t, file("file-B"), api.DispSubmitted)
+		// Receipt metadata alone cannot identify who copied this file.
+		copyToMac(t, file("file-A"), "file-A")
+		copyToMac(t, file("file-B"), "file-B")
+	})
+	run("verified-file-write", func(t *testing.T) {
+		const body = "verified-file"
+		rc := send(t, mac, phone, stage(t, mac, file(body)), phoneID)
+		before := sendCount(t, phone)
+		applySingle(t, rc, body, file(body), true)
+		observeSameCopy(t, file(body))
+		if sendCount(t, phone) != before {
+			t.Fatal("observing the verified file write dispatched a copy")
+		}
+		copyToMac(t, file(body), body)
 	})
 	run("unordered-file-batch", func(t *testing.T) {
 		a := func() api.FileInput { return fileIn("clipboard-A.txt", "batch-A") }
 		b := func() api.FileInput { return fileIn("clipboard-B.txt", "batch-B") }
 		send(t, mac, phone, stage(t, mac, api.ContentInput{Files: []api.FileInput{a(), b()}}), phoneID)
-		capture(t, api.ContentInput{Files: []api.FileInput{b(), a()}}, api.DispLocalOnly)
-		capture(t, api.ContentInput{Files: []api.FileInput{
+		copyToMac(t, api.ContentInput{Files: []api.FileInput{b(), a()}}, "batch-B", "batch-A")
+		copyToMac(t, api.ContentInput{Files: []api.FileInput{
 			fileIn("clipboard-A.txt", "batch-B"), fileIn("clipboard-B.txt", "batch-A"),
-		}}, api.DispSubmitted)
+		}}, "batch-B", "batch-A")
 	})
 	run("manual-send", func(t *testing.T) {
 		const message = "user-sent"

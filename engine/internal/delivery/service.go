@@ -355,14 +355,7 @@ func (s *Service) FinishSend(o *SendOp, done *Task) {
 	}
 	if op.HistoryID != "" && done.Results != nil {
 		s.RecordSync(op.HistoryID, op.ID, done.Results, op.Targets)
-		s.rt.Lock()
-		for k := range done.index {
-			target := historyTarget{op.HistoryID, k}
-			if s.syncOwners[target] == op.ID {
-				delete(s.syncOwners, target)
-			}
-		}
-		s.rt.Unlock()
+		s.releaseSummary(op, done)
 	}
 	s.obs.RecordOpFinished(done.TraceID, done.AttemptID, *op)
 	if done.ManualKind != "" {
@@ -547,6 +540,7 @@ func (d *Dispatch) PublishLocked(historyID api.HistoryID) {
 	d.publishedTargets = d.pendingAudit
 	d.pendingAudit = nil
 	d.op.Unpublished = false
+	d.claimBackendsLocked()
 	for k := range d.op.Send.index {
 		d.claimTargetLocked(k)
 	}
@@ -978,6 +972,9 @@ func (s *Service) aggregate(d *Dispatch, results []operations.BackendSubmissionR
 		s.rt.Lock()
 		if d.op.Send != nil && !d.req.ReconnectCatchup {
 			d.op.Send.Results = results
+			if !d.op.Unpublished {
+				d.claimBackendsLocked()
+			}
 		}
 		s.rt.Unlock()
 		return PreparedDispatch{OperationID: d.op.Op.ID, Disposition: api.SyncQueued, Results: results}

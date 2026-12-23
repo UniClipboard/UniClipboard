@@ -92,7 +92,8 @@ func (s *SendOp) Snapshot() operations.Operation {
 	return out
 }
 
-// The last published send owns each target until its summary is written.
+// The last published send owns each target and backend disposition until
+// its summary is written. A backend-only key identifies the disposition.
 // Releasing the owner never restores an older send's right to update it.
 type historyTarget struct {
 	history api.HistoryID
@@ -107,6 +108,49 @@ func (d *Dispatch) claimTargetLocked(k key) {
 		d.svc.syncOwners = make(map[historyTarget]api.OperationID)
 	}
 	d.svc.syncOwners[historyTarget{d.req.HistoryID, k}] = d.op.Op.ID
+}
+
+func (d *Dispatch) claimBackendsLocked() {
+	for _, r := range d.op.Send.Results {
+		d.claimTargetLocked(key{Backend: r.BackendID})
+	}
+}
+
+func (s *Service) releaseSummary(op *operations.Operation, task *Task) {
+	s.rt.Lock()
+	defer s.rt.Unlock()
+	release := func(k key) {
+		target := historyTarget{op.HistoryID, k}
+		if s.syncOwners[target] == op.ID {
+			delete(s.syncOwners, target)
+		}
+	}
+	for k := range task.index {
+		release(k)
+	}
+	for _, r := range task.Results {
+		release(key{Backend: r.BackendID})
+	}
+}
+
+// A backend can fail before it registers any target. Its disposition has
+// its own lifetime, independent of successful targets on other backends.
+func (s *Service) currentBackendsLocked(id api.HistoryID, operation api.OperationID, results []operations.BackendSubmissionResult) []operations.BackendSubmissionResult {
+	if operation == "" {
+		// A failure without an operation replaces the previous disposition.
+		for _, r := range results {
+			delete(s.syncOwners, historyTarget{id, key{Backend: r.BackendID}})
+		}
+		return results
+	}
+	stale := func(r operations.BackendSubmissionResult) bool {
+		return s.syncOwners[historyTarget{id, key{Backend: r.BackendID}}] != operation
+	}
+	if slices.ContainsFunc(results, stale) {
+		// Keep the submission and the operation's own results immutable.
+		return slices.DeleteFunc(slices.Clone(results), stale)
+	}
+	return results
 }
 
 // RecordSync projects either an active operation or its frozen terminal targets.
@@ -131,8 +175,9 @@ func (s *Service) RecordSync(id api.HistoryID, operation api.OperationID, result
 			k := key{api.PluginID(t.BackendID), api.SyncTargetKind(t.TargetKind), t.TargetID}
 			return s.syncOwners[historyTarget{id, k}] != operation
 		})
+		results = s.currentBackendsLocked(id, operation, results)
 		s.rt.Unlock()
-		if len(targets) != 0 && len(updates) == 0 {
+		if len(results) == 0 && len(updates) == 0 {
 			return "", nil, nil
 		}
 		state, backends := SummaryForHistory(item, results, updates)

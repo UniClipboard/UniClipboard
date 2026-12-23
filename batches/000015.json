@@ -1,0 +1,185 @@
+{
+  "id": "da3e8bd21fc6fe7a",
+  "source": "automatic",
+  "reviewed_at": "2026-12-23T15:04:18+00:00",
+  "prs": [
+    {
+      "pr": 3456,
+      "head": "fc2630e6fdf76d0a5c828268a63945bc070e0bd5",
+      "merged": "2026-12-23T02:17:57Z",
+      "runs": [
+        {
+          "id": 51224236875,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3457,
+      "head": "1ceec02a47586bf4edc98b9a4df481e2ced1820d",
+      "merged": "2026-12-23T02:37:50Z",
+      "runs": [
+        {
+          "id": 51229333615,
+          "attempt": 1,
+          "result": "failure"
+        }
+      ]
+    },
+    {
+      "pr": 3458,
+      "head": "c27b7b22d0bbbb495cc7e82996366143b727f86d",
+      "merged": "2026-12-23T03:23:00Z",
+      "runs": [
+        {
+          "id": 51231493656,
+          "attempt": 1,
+          "result": "success"
+        },
+        {
+          "id": 51229638408,
+          "attempt": 1,
+          "result": "failure"
+        }
+      ]
+    },
+    {
+      "pr": 3459,
+      "head": "b2edfc5a24267fc5fec2aa900d6378feb426e80a",
+      "merged": "2026-12-23T04:36:39Z",
+      "runs": [
+        {
+          "id": 51244354530,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3463,
+      "head": "60e8e11c0da8b0625d84d43b5e2d0f06930daf7f",
+      "merged": "2026-12-23T08:09:19Z",
+      "runs": [
+        {
+          "id": 51278932413,
+          "attempt": 1,
+          "result": "failure"
+        }
+      ]
+    },
+    {
+      "pr": 3467,
+      "head": "1a5e48074e65071f80321a08c7d5296aa679abb0",
+      "merged": "2026-12-23T08:27:59Z",
+      "runs": [
+        {
+          "id": 51282836551,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3464,
+      "head": "35a0ff16ab7f8a3266162475ce0e45c98264a3ff",
+      "merged": "2026-12-23T12:00:34Z",
+      "runs": [
+        {
+          "id": 51315543789,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3300,
+      "head": "81d60db3446b96843e5b9fb55ab69acc87f1e6b7",
+      "merged": "2026-12-23T12:03:00Z",
+      "runs": [
+        {
+          "id": 49830170717,
+          "attempt": 1,
+          "result": "failure"
+        }
+      ]
+    },
+    {
+      "pr": 3470,
+      "head": "3b265a4acf44f377922b96b37152437fbc211fff",
+      "merged": "2026-12-23T13:34:46Z",
+      "runs": [
+        {
+          "id": 51336877991,
+          "attempt": 1,
+          "result": "failure"
+        }
+      ]
+    },
+    {
+      "pr": 3471,
+      "head": "b355a47c4b09518b2d1590fe0ecb34c61e311d9f",
+      "merged": "2026-12-23T14:00:59Z",
+      "runs": [
+        {
+          "id": 51346321438,
+          "attempt": 1,
+          "result": "failure"
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "attempt": 1,
+      "change": "Investigate the docscheck failure and fix the documentation lifecycle check or its invocation; keep the check required for documentation changes.",
+      "evidence": "The release-preparation changes in tools/release/prepare_release.py and its prompt/docs updates were checked in run 51229333615, where repository_docs / Repository docs lifecycle check failed at Run docscheck. The failure is actionable, but its cause is not shown.",
+      "job": "repository_docs / Repository docs lifecycle check",
+      "kind": "repair",
+      "pr": 3457,
+      "run": 51229333615,
+      "verify": "Rerun docscheck on the PR head and confirm the repository docs lifecycle job passes."
+    },
+    {
+      "attempt": 1,
+      "change": "Determine why the job-outcome and test-evidence validator rejected the run; correct the failed expectation or restore missing evidence without weakening required coverage.",
+      "evidence": "The release tooling and tests changed in this PR; run 51229333615 shows Verify PR test evidence failed at Check job outcomes, shards and tests after the docscheck failure. The excerpt does not identify the validator's cause.",
+      "job": "Verify PR test evidence",
+      "kind": "repair",
+      "pr": 3457,
+      "run": 51229333615,
+      "verify": "Rerun the workflow and confirm Verify PR test evidence passes with all required jobs and receipts accounted for."
+    },
+    {
+      "attempt": 1,
+      "change": "Investigate the validator's failed outcome check and fix the underlying check or evidence expectation; preserve the changed-path test coverage.",
+      "evidence": "The iOS swipe implementation and design-spec tests changed; run 51229638408 shows Verify PR test evidence failed at Check job outcomes, shards and tests. The excerpt gives no specific cause, so the validator failure needs diagnosis rather than a guessed code fix.",
+      "job": "Verify PR test evidence",
+      "kind": "repair",
+      "pr": 3458,
+      "run": 51229638408,
+      "verify": "Rerun the PR workflow and confirm the evidence validator passes with the required swipe checks represented."
+    },
+    {
+      "attempt": 1,
+      "change": "Inspect and repair the production headless E2E path-selection check or its evidence accounting; do not treat the cancelled benchmark as the cause or remove coverage.",
+      "evidence": "The PR changes Go delivery-path probing and routing; in run 51278932413 the affected Production headless E2E job succeeded, while Verify PR test evidence failed at Check job outcomes, shards and tests. The failure's specific cause is not included.",
+      "job": "Verify PR test evidence",
+      "kind": "repair",
+      "pr": 3463,
+      "run": 51278932413,
+      "verify": "Rerun the workflow and confirm the verifier succeeds with the production headless E2E receipt and expected jobs recorded."
+    },
+    {
+      "attempt": 1,
+      "change": "Diagnose the evidence validator's failed outcome check and correct the underlying result or evidence mapping, retaining the shortcut-setting regression checks.",
+      "evidence": "The PR changes macOS shortcut display formatting and adds platform-specific acceptance expectations; run 51346321438 shows Verify PR test evidence failed at Check job outcomes, shards and tests. No failed test or missing receipt is identified in the supplied job data.",
+      "job": "Verify PR test evidence",
+      "kind": "repair",
+      "pr": 3471,
+      "run": 51346321438,
+      "verify": "Rerun the PR workflow and confirm the evidence validator passes with the shortcut-related checks and expected receipts recorded."
+    }
+  ],
+  "issue": "https://github.com/UniClipboard/UniClipboard/issues/3473"
+}

@@ -62,7 +62,6 @@ struct ShareSheet: View {
         header.padding(.top, short ? 12 : 16).padding(.bottom, height == .expanded ? 12 : 6)
         ScrollView {
           VStack(spacing: height.spacing) {
-            preview(short: short)
             if model.phase == .publishFailed {
               Text(label("Couldn’t save these items. Try again."))
               ForEach(model.pending) { Text(verbatim: $0.title).lineLimit(2) }
@@ -147,37 +146,6 @@ struct ShareSheet: View {
         .accessibilityIdentifier("send-close")
       }.buttonStyle(.plain)
     }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-  }
-
-  private func preview(short: Bool) -> some View {
-    let icon: CGFloat = short ? 32 : 44
-    return HStack(spacing: 12) {
-      if let item = model.items.first {
-        if let image = item.thumbnail {
-          Image(uiImage: image).resizable().scaledToFill().frame(width: icon, height: icon)
-            .clipShape(RoundedRectangle(cornerRadius: 10)).accessibilityHidden(true)
-        } else {
-          Image(systemName: item.symbol).font(.system(size: short ? 17 : 23)).foregroundStyle(.orange)
-            .frame(width: icon, height: icon).background(.orange.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
-        }
-        VStack(alignment: .leading, spacing: 2) {
-          Text(verbatim: item.title).font(.subheadline.weight(.semibold)).lineLimit(short ? 1 : 2).truncationMode(.middle)
-          let bytes = model.items.reduce(0) { $0 + $1.bytes }
-          let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
-          Text(model.items.count > 1 ? label("%d items · %@", model.items.count, size) : size)
-            .font(.footnote).foregroundStyle(.secondary)
-        }
-      } else if model.problem == .limit || model.problem == .unreadable {
-        Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
-        Text(label("Share unavailable"))
-      } else {
-        Image(systemName: "doc").font(.system(size: short ? 17 : 23)).foregroundStyle(.secondary)
-          .frame(width: icon, height: icon).background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
-          .accessibilityHidden(true)
-        Text(label("Preparing…"))
-      }
-      Spacer(minLength: 0)
-    }.padding(.horizontal, 10).padding(.vertical, short ? 4 : 10).background(card, in: RoundedRectangle(cornerRadius: 18))
   }
 
   private func devices(height: Height, columns: Int) -> some View {

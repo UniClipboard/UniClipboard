@@ -61,7 +61,6 @@ export default async function run(ctx) {
     await id("diagnostics-export").tap();
     await chooseUnic(ctx);
     await expect(id("send-close")).toBeVisible({ timeout: 20000 });
-    await expect(text(/^unic-diagnostics-.*\.zip$/)).toBeVisible();
     await app.screenshot("live-diagnostics-send-to");
     await id("send-close").tap();
     await expect(id("send-close")).toBeHidden();

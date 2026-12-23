@@ -6,7 +6,10 @@ without Relay. The source is a separate UIKit app. It opens the system
 activity controller. Both receivers are real isolated services. Each one
 requires approval after a full fingerprint comparison.
 
-## Simulator observations
+## Simulator observations before the content preview was removed
+
+These results describe the earlier build. The current device picker omits the
+content preview. No simulator run was requested for that change.
 
 On 2026-12-23 the Release simulator build ran on an iPhone 17 Pro with
 iOS 26.5. Before initial setup, the extension displayed a preview and kept

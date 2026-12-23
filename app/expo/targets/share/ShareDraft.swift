@@ -1,14 +1,10 @@
-import ImageIO
-import UIKit
+import Foundation
 import UniformTypeIdentifiers
 
 struct ShareItem: Identifiable {
   let directory: URL
   var id: String { directory.lastPathComponent }
   let title: String
-  let symbol: String
-  let bytes: Int
-  let thumbnail: UIImage?
 }
 
 // Only the confirmed handoff moves UUIDs to the top level, where IncomingShare
@@ -114,8 +110,7 @@ final class ShareDraft {
         guard bytes <= Self.maxTextBytes else { throw CocoaError(.fileWriteOutOfSpace) }
         try reserve(bytes, at: dir)
         try write(["kind": "text", "text": text], to: dir)
-        items.append(ShareItem(directory: dir, title: String(text.prefix(200)),
-                               symbol: isURL ? "link" : "text.alignleft", bytes: bytes, thumbnail: nil))
+        items.append(ShareItem(directory: dir, title: String(text.prefix(200))))
       }
     }
   }
@@ -163,16 +158,11 @@ final class ShareDraft {
             name += "." + ext
           }
           // A file URL can point to different bytes than a parallel typed offer.
-          // Its extension helps the preview but cannot establish the MIME type.
           let offeredMIME = type == .fileURL ? nil : type.preferredMIMEType
           let mime = offeredMIME ?? "application/octet-stream"
           let representation = IOSClipboardFormats.read.contains(mime)
           try write(["kind": representation ? "representation" : "file", "name": name, "mime": mime], to: dir)
-          let image = content?.conforms(to: .image) == true
-          let video = content?.conforms(to: .movie) == true
-          let preview = items.isEmpty && image ? Self.thumbnail(payload) : nil
-          continuation.resume(returning: ShareItem(directory: dir, title: name,
-            symbol: image ? "photo" : video ? "film" : "doc.richtext.fill", bytes: size, thumbnail: preview))
+          continuation.resume(returning: ShareItem(directory: dir, title: name))
         } catch {
           continuation.resume(throwing: error)
         }
@@ -184,15 +174,6 @@ final class ShareDraft {
         provider.loadFileRepresentation(forTypeIdentifier: type.identifier, completionHandler: copyFile)
       }
     }
-  }
-
-  private static func thumbnail(_ url: URL) -> UIImage? {
-    let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                                    kCGImageSourceCreateThumbnailWithTransform: true,
-                                    kCGImageSourceThumbnailMaxPixelSize: 132]
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-          let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-    return UIImage(cgImage: image)
   }
 
   // Return the unpublished tail on failure. Never recreate a moved item even

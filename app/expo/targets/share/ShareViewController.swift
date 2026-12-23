@@ -41,35 +41,16 @@ final class ShareViewController: UIViewController {
   }
 }
 
-// The extension sits in an opaque system container. Reuse the staged thumbnail
-// behind the picker without requesting another representation from the source.
 private struct SharePresentation: View {
-  @ObservedObject var model: ShareModel
+  let model: ShareModel
   @State private var presented = true
 
   var body: some View {
-    GeometryReader { bounds in
-      if let first = model.items.first {
-        Group {
-          if let thumbnail = first.thumbnail {
-            Image(uiImage: thumbnail).resizable().scaledToFit()
-              .clipShape(RoundedRectangle(cornerRadius: 16))
-              .frame(maxWidth: 160, maxHeight: 160)
-          } else {
-            Image(systemName: first.symbol).font(.system(size: 52, weight: .medium))
-              .foregroundStyle(.orange).frame(width: 108, height: 108)
-              .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24))
-          }
-        }
-        .shadow(color: .black.opacity(0.08), radius: 12, y: 5)
-        .frame(width: bounds.size.width, height: bounds.size.height * 0.44)
-        .accessibilityHidden(true)
+    Color.clear
+      .sheet(isPresented: $presented, onDismiss: model.close) {
+        ShareSheet(model: model)
+          .presentationDetents([.medium, .large])
+          .presentationDragIndicator(.visible)
       }
-    }
-    .sheet(isPresented: $presented, onDismiss: model.close) {
-      ShareSheet(model: model)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-    }
   }
 }

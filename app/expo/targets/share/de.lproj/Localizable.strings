@@ -1,4 +1,3 @@
-"%d items · %@" = "%d Objekte · %@";
 "%d of %d deliveries confirmed" = "%d von %d Zustellungen bestätigt";
 "%d of %d devices received the item" = "Auf %d von %d Geräten empfangen";
 "%d selected" = "%d ausgewählt";
@@ -43,7 +42,6 @@
 "Send" = "Senden";
 "Sending %d%%" = "Senden %d%%";
 "Sending…" = "Senden…";
-"Share unavailable" = "Teilen nicht möglich";
 "Size limit exceeded" = "Größenlimit überschritten";
 "Stay here" = "Hier bleiben";
 "Stop sending" = "Senden stoppen";

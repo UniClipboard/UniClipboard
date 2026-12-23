@@ -6,10 +6,9 @@ export const title = "Keep the system share open through Relay delivery or expli
 export const fixture = process.env.SHARE_FIXTURE === "1";
 
 async function verifySheet(ctx, screenshot) {
-  const { app, expect, id, text, literal } = ctx;
+  const { app, expect, id, text } = ctx;
   await expect(id("send-close")).toBeVisible({ timeout: 30000 });
-  const preview = process.env.SHARE_FILES === "1" ? /preview\.png/i : new RegExp(literal("SHARED_TEXT"));
-  await expect(text(preview)).toBeVisible();
+  if (!fixture) await expect(text(new RegExp(ctx.literal("SHARED_TEXT")))).toBeVisible();
   await expect(text(/Allow Paste|允许粘贴/)).toBeHidden();
   await app.screenshot(screenshot);
 }

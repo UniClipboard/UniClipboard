@@ -274,7 +274,7 @@ def mixed_share(mobile, signals, row, cli, control_cli, inputs):
     fixtures = EXPO_E2E / "fixtures"
     originals = ROOT / "engine/testdata/original-image-v2"
     sources = {
-        "preview.png": ("image/png", fixtures / "history-delete.png"),
+        "sample.png": ("image/png", fixtures / "history-delete.png"),
         "sample.jpg": ("image/jpeg", fixtures / "android-clipboard/images/source.jpg"),
         "sample.tiff": ("image/tiff", fixtures / "android-clipboard/images/source.tiff"),
         "sample.webp": ("image/webp", originals / "animation.webp"),
@@ -530,10 +530,9 @@ def run(options, receipt):
         mobile.install(cleanup, derp, relay_port)
         if with_control:
             print("Checking the extension before first launch", flush=True)
-            sample = "Unic share preview"
-            mobile.open(share=sample)
+            mobile.open(share="Unic share")
             mobile.flow("conflict-sheet", "uninitialized", SHARE_FIXTURE="1",
-                        CONFLICT_CASE="uninitialized", SHARED_TEXT=sample)
+                        CONFLICT_CASE="uninitialized")
         if mobile.ios:
             # A preceding run can leave its synthetic marker in the simulator.
             # Keep paste prompts out of onboarding, as in the iOS live suite.

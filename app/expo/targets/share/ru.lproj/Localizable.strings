@@ -1,4 +1,3 @@
-"%d items · %@" = "Объектов: %d · %@";
 "%d of %d deliveries confirmed" = "Подтверждено доставок: %d из %d";
 "%d of %d devices received the item" = "Получено на %d из %d устройств";
 "%d selected" = "Выбрано: %d";
@@ -43,7 +42,6 @@
 "Send" = "Отправить";
 "Sending %d%%" = "Отправка %d%%";
 "Sending…" = "Отправка…";
-"Share unavailable" = "Не удалось поделиться";
 "Size limit exceeded" = "Превышен размер";
 "Stay here" = "Остаться";
 "Stop sending" = "Остановить";

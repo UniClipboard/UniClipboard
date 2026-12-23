@@ -1,4 +1,3 @@
-"%d items · %@" = "%d items · %@";
 "%d of %d deliveries confirmed" = "%d of %d deliveries confirmed";
 "%d of %d devices received the item" = "%d of %d devices received the item";
 "%d selected" = "%d selected";
@@ -43,7 +42,6 @@
 "Send" = "Send";
 "Sending %d%%" = "Sending %d%%";
 "Sending…" = "Sending…";
-"Share unavailable" = "Share unavailable";
 "Size limit exceeded" = "Size limit exceeded";
 "Stay here" = "Stay here";
 "Stop sending" = "Stop sending";

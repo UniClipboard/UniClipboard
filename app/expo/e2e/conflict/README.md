@@ -63,7 +63,7 @@ The Android clipboard fixture runs separately before and after the main test.
   dismissing it. On iOS, check that the source app returns before explicitly
   opening Unic. Verify the received item, the absence of the discarded draft
   and the unchanged clipboard.
-- E2E-02 on iOS checks a preview with Send disabled before the first Unic
+- E2E-02 on iOS checks that Send is disabled before the first Unic
   launch. It then pairs two isolated desktops with full fingerprint checks.
   The controller stops Unic before it opens the source fixture. Choose Unic
   in the system share sheet, select, deselect and reselect the first desktop,

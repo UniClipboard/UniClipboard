@@ -104,11 +104,11 @@ type Service struct {
 	*PeerSet
 	introduce           func(*PeerBackend, rpc.Introduce) error
 	pairUsedBy          func(api.PluginID, [32]byte, []byte) bool
-	peerStateDirty      bool                              // guarded by rt.Lock
-	peerStateRefreshing bool                              // guarded by rt.Lock
-	onlineRelaySends    int                               // guarded by rt.Lock
-	lanSweepTimer       *time.Timer                       // guarded by rt.Lock
-	syncOwners          map[historyTarget]api.OperationID // guarded by rt.Lock
+	peerStateDirty      bool                           // guarded by rt.Lock
+	peerStateRefreshing bool                           // guarded by rt.Lock
+	onlineRelaySends    int                            // guarded by rt.Lock
+	lanSweepTimer       *time.Timer                    // guarded by rt.Lock
+	syncOwners          map[historyTarget]summaryOwner // guarded by rt.Lock
 }
 
 // ServiceConfig supplies the dependencies for delivery.Service.
@@ -355,7 +355,7 @@ func (s *Service) FinishSend(o *SendOp, done *Task) {
 	}
 	if op.HistoryID != "" && done.Results != nil {
 		s.RecordSync(op.HistoryID, op.ID, done.Results, op.Targets)
-		s.releaseSummary(op, done)
+		s.releaseSummary(op.HistoryID, summaryOwner{operation: op.ID}, done, done.Results)
 	}
 	s.obs.RecordOpFinished(done.TraceID, done.AttemptID, *op)
 	if done.ManualKind != "" {

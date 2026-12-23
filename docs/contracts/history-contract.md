@@ -108,7 +108,7 @@ A new record with no send starts at `not_requested`. A repeat without a new summ
 A scheduled send starts at `pending`. Aggregate its final state by target. If all targets are superseded, report `failed`.
 Restart converts pending sends and unfinished `queued` or `sending` targets to `interrupted`. It does not replay them.
 `SendHistory` updates only selected targets by `(BackendID, TargetKind, TargetID)`. Aggregate `SyncState` and `BackendSyncStates` over the merged set.
-When sends overlap on one item, keep the latest published send for each target and the latest submission disposition for each backend. A late completion can still update other targets of the older send. Each operation keeps its own results.
+When sends overlap on one item, keep the latest published send for each target and the latest submission disposition for each backend. A submission that fails before a send starts takes its place in that order at publication. This includes a policy change during preparation. A late completion can still update other targets of the older send. Each operation keeps its own results.
 History retains the summaries after restart. An operation ID expires under the instance's `OperationTTL`.
 
 ## 3. 基础查询与分页

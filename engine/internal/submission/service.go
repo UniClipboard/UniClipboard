@@ -419,6 +419,9 @@ func (s *Service) publishSubmission(ctx context.Context, req SubmitRequest, entr
 			dispatchErr = recheckDispatch(&p.result, p.dispatch.Settings, s.pol.Settings)
 		}
 		entry.SubmissionResult, entry.Effect = p.result, p.effect
+		if entry.OperationID == "" {
+			s.deliv.ClaimFailureLocked(entry.HistoryID, entry.BackendResults)
+		}
 	}
 	s.ops.CompleteResult(req.RequestID, entry.OperationID, time.Now())
 	if p.history != nil && failure == nil {
@@ -560,6 +563,9 @@ func (s *Service) DispatchRestored(ctx context.Context, auditGen int64, req Subm
 		return prepared.OperationID, api.SyncFailed, fail
 	}
 	if prepared.OperationID == "" {
+		s.rt.Lock()
+		s.deliv.ClaimFailureLocked(req.History, prepared.Results)
+		s.rt.Unlock()
 		s.obs.RecordSyncSkipped(traceID, attemptID, auditTriggerForRequest(req), prepared.Disposition, prepared.SyncError, "")
 	}
 	s.deliv.RecordSync(req.History, prepared.OperationID, prepared.Results, nil)

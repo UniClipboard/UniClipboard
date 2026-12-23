@@ -54,6 +54,7 @@ env:
   VERSION_CHECKPOINT: ${{ inputs.daily_alpha && format('prepare-release-version-{0}', inputs.platform) || 'prepare-release-version' }}
   FINALIZED_CHECKPOINT: ${{ inputs.daily_alpha && format('prepare-release-finalized-{0}', inputs.platform) || 'prepare-release-finalized' }}
   RELEASE_CHANGELOG_MODEL: ${{ vars.CODEX_MODEL || 'gpt-6-luna' }}
+  RELEASE_CHANGELOG_EFFORT: ${{ vars.CODEX_REASONING_EFFORT || '' }}
   RELEASE_CHANGELOG_SCHEMA: >-
     {"type":"object","properties":{"en-US":{"type":"string"},"zh-Hans":{"type":"string"}},
     "required":["en-US","zh-Hans"],"additionalProperties":false}
@@ -316,6 +317,7 @@ jobs:
           sandbox: read-only
           working-directory: source
           model: ${{ env.RELEASE_CHANGELOG_MODEL }}
+          effort: ${{ env.RELEASE_CHANGELOG_EFFORT }}
           responses-api-endpoint: ${{ secrets.CODEX_API_ENDPOINT || 'https://api.openai.com/v1/responses' }}
           openai-api-key: ${{ env.CODEX_API_KEY }}
           prompt: ${{ steps.render-prompt.outputs.prompt }}
@@ -465,6 +467,7 @@ jobs:
           sandbox: read-only
           working-directory: source
           model: ${{ env.RELEASE_CHANGELOG_MODEL }}
+          effort: ${{ env.RELEASE_CHANGELOG_EFFORT }}
           responses-api-endpoint: ${{ secrets.CODEX_API_ENDPOINT || 'https://api.openai.com/v1/responses' }}
           openai-api-key: ${{ env.CODEX_API_KEY }}
           prompt: ${{ steps.render-ios-prompt.outputs.prompt }}

@@ -119,3 +119,18 @@ max_post_stall_jump_px = 60
 # 4. Stationary indented separator + clean gesture lifecycle:
 require_stationary_separator = true
 max_separator_left_drift_px = 2
+
+[refresh_feedback]
+enabled = true
+# Manual refresh actions must hold visible loading feedback for a calm minimum
+# duration (ms) even when the underlying probe or network check fails or settles
+# immediately, preventing single-frame / sub-100ms spinner flicker.
+min_feedback_duration_ms = 400
+max_feedback_duration_ms = 1000
+# In a fixed square around the refresh glyph, each tap must produce a
+# sustained turn. Ignore the independently animated scan indicator and label.
+min_video_episode_ms = 400
+min_rotated_poses = 3
+target_files = [
+  "src/screens/pairing/useNearby.ts"
+]

@@ -43,14 +43,24 @@ func (s *Store) PendingLANFile(ctx context.Context, history, peer string) (LANFi
 	return r, err
 }
 
-// A fresh send supersedes the prior recovery entry for this row and peer.
-// ForgetLANFile matches the transfer too, so a late completion cannot clear it.
-func (s *Store) RememberLANFile(ctx context.Context, history, peer string, r LANFileSend, fresh bool) error {
-	query := `INSERT INTO lan_file_sends(history_id,peer,transfer,authority,manifest) VALUES(?,?,?,?,?)`
-	if fresh {
-		query += ` ON CONFLICT(history_id,peer) DO UPDATE SET transfer=excluded.transfer,authority=excluded.authority,manifest=excluded.manifest`
+// ReserveLANFile leaves any outstanding transfer available for an explicit retry.
+func (s *Store) ReserveLANFile(ctx context.Context, history, peer string, r LANFileSend) (bool, error) {
+	result, err := s.db.ExecContext(ctx, `INSERT INTO lan_file_sends(history_id,peer,transfer,authority,manifest)
+		VALUES(?,?,?,?,?) ON CONFLICT(history_id,peer) DO NOTHING`, history, peer, r.Transfer, r.Authority, r.Manifest)
+	if err != nil {
+		return false, err
 	}
-	_, err := s.db.ExecContext(ctx, query, history, peer, r.Transfer, r.Authority, r.Manifest)
+	n, err := result.RowsAffected()
+	return n == 1, err
+}
+
+// Only a fresh offer that reached the stream may replace a recovery entry.
+// A late completion can only clear the transfer it belongs to.
+func (s *Store) ReplaceLANFile(ctx context.Context, history, peer string, r LANFileSend) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO lan_file_sends(history_id,peer,transfer,authority,manifest)
+		VALUES(?,?,?,?,?) ON CONFLICT(history_id,peer) DO UPDATE SET
+		transfer=excluded.transfer,authority=excluded.authority,manifest=excluded.manifest`,
+		history, peer, r.Transfer, r.Authority, r.Manifest)
 	return err
 }
 

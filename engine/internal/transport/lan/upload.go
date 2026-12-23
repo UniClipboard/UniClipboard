@@ -14,18 +14,18 @@ import (
 
 type upload struct {
 	transfer
-	frames      chan wire.LANControl
-	report      func(int64)
-	beforeOffer func(context.Context) bool
-	grant       Binding
-	offered     bool
-	accepted    bool
-	answered    bool
+	frames     chan wire.LANControl
+	report     func(int64)
+	beforeData func(context.Context) bool
+	grant      Binding
+	offered    bool
+	accepted   bool
+	answered   bool
 }
 
 // SendFiles runs synchronously in the device queue. Keep the slot through
 // control teardown so a later job cannot race the previous transfer.
-func (t *Transport) SendFiles(lifetime context.Context, peer string, grant Binding, id string, catalog *Catalog, pendingManifest string, beforeOffer func(context.Context) bool, report func(int64)) Failure {
+func (t *Transport) SendFiles(lifetime context.Context, peer string, grant Binding, id string, catalog *Catalog, pendingManifest string, beforeData func(context.Context) bool, report func(int64)) Failure {
 	if reason := t.FilePolicy(peer, false); reason != "" {
 		return reason
 	}
@@ -39,7 +39,7 @@ func (t *Transport) SendFiles(lifetime context.Context, peer string, grant Bindi
 		t.mu.Unlock()
 		return Busy
 	}
-	u := &upload{transfer: task, report: report, grant: grant, beforeOffer: beforeOffer}
+	u := &upload{transfer: task, report: report, grant: grant, beforeData: beforeData}
 	t.files.outgoing[id] = u
 	t.mu.Unlock()
 	defer func() {
@@ -224,17 +224,17 @@ func (u *upload) offer(ctx context.Context, c *Catalog) Failure {
 	if ctx.Err() != nil || !u.local.Authorized() {
 		return Unreachable
 	}
-	// Replace the previous recovery record only when the first offer is
-	// ready to write. A resumed body already owns its transfer ID.
-	if u.beforeOffer != nil {
-		if !u.beforeOffer(ctx) {
+	u.offered, err = u.transport.send(ctx, u.link, u.id, frame)
+	if err != nil {
+		return Unreachable
+	}
+	// A new offer cannot publish anything until this endpoint serves its
+	// manifest. Keep the previous receipt reachable until the write succeeds.
+	if u.beforeData != nil {
+		if !u.beforeData(ctx) {
 			return Interrupted
 		}
-		u.beforeOffer = nil
-	}
-	u.offered = true
-	if u.send(ctx, frame) != nil {
-		return Unreachable
+		u.beforeData = nil
 	}
 	server := dataServer{endpoint: ep, handler: handler, transferID: u.id, token: token}
 	defer server.close()

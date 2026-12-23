@@ -30,7 +30,7 @@ func TestNearbyRepeatedFileEndToEnd(t *testing.T) {
 	m.pair(from, to)
 	var mu sync.Mutex
 	var offers, queries []string
-	var attempts int
+	var attempts, closed int
 	fixture.ControlFaultForTest(func(stage string, f *wire.LANControl) bool {
 		mu.Lock()
 		defer mu.Unlock()
@@ -38,6 +38,11 @@ func TestNearbyRepeatedFileEndToEnd(t *testing.T) {
 		case "upload-busy":
 			attempts++
 			return attempts == 4
+		case "pre-write":
+			if attempts == 5 {
+				closed++
+				return true
+			}
 		case wire.LANOffer:
 			offers = append(offers, f.TransferID)
 		case wire.LANResultQuery:
@@ -62,14 +67,19 @@ func TestNearbyRepeatedFileEndToEnd(t *testing.T) {
 	m.finish(third, to, api.CodeTimeout)
 	busy := send("busy-before-offer")
 	m.finish(busy, to, api.CodeResourceExhausted)
+	unwritten := send("closed-before-write")
+	m.finish(unwritten, to, api.CodeLANUnreachable)
 	retry := m.send(from, "recover-previous-receipt", api.ContentInput{}, third.history, to)
 	m.finish(retry, nil, "")
 	mu.Lock()
 	defer mu.Unlock()
-	m.record("offers=%d queries=%d adoptions=%d", len(offers), len(queries), to.adopted.Load())
+	m.record("closed=%d offers=%d queries=%d adoptions=%d", closed, len(offers), len(queries), to.adopted.Load())
 	if first.history != second.history || first.op == second.op || third.history != first.history ||
-		busy.history != first.history || retry.history != first.history {
+		busy.history != first.history || unwritten.history != first.history || retry.history != first.history {
 		t.Fatal("expected separate sends under the same history item")
+	}
+	if closed != 2 {
+		t.Fatal("expected one replacement for an unavailable stream before writing")
 	}
 	if len(offers) != 3 || offers[0] == offers[1] || offers[1] == offers[2] || offers[0] == offers[2] || to.adopted.Load() != 3 {
 		t.Fatal("each admitted submission must deliver a distinct transfer exactly once")

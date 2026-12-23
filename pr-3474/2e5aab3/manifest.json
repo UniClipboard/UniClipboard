@@ -1,0 +1,194 @@
+{
+  "generatedAt": "2026-12-23T15:31:36Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "快捷键设置新增单键按住绑定的编辑与管理，并调整快捷面板相关快捷键处理及下拉选择弹窗行为。",
+  "changedFiles": [
+    "app/desktop/README.md",
+    "app/desktop/boardui/select.go",
+    "app/desktop/designspec/interactions.toml",
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/acceptance_processes_test.go",
+    "app/desktop/e2e/cases/desktop-processes.txtar",
+    "app/desktop/e2e/cases/quick-panel.txtar",
+    "app/desktop/e2e/cases/settings-shortcut-editor.txtar",
+    "app/desktop/e2e/cases/settings-shortcuts.txtar",
+    "app/desktop/internal/desktopui/acceptance_quick_panel_test.go",
+    "app/desktop/internal/desktopui/acceptance_settings_shortcuts_process_test.go",
+    "app/desktop/internal/desktopui/acceptance_shortcut_editor_test.go",
+    "app/desktop/internal/desktopui/acceptance_test.go",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/popup_stability.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/keyboard_bindings.go",
+    "app/desktop/internal/desktopui/keyboard_holds.go",
+    "app/desktop/internal/desktopui/quick_panel_shortcuts.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go",
+    "app/desktop/internal/helper/global_shortcuts.go",
+    "app/desktop/internal/helper/holds.go",
+    "app/desktop/internal/helper/roles_fixture_e2e.go",
+    "app/desktop/internal/helper/shortcuts_native.go",
+    "app/desktop/internal/i18n/locales.json",
+    "app/desktop/internal/quickpanel/native_darwin.go",
+    "app/desktop/internal/quickpanel/native_linux.go",
+    "app/desktop/internal/quickpanel/native_windows.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "settings（快捷键）",
+      "reason": "新增按住快捷键的添加、编辑和移除交互；快捷键相关选择控件的重复点击关闭行为也有调整。"
+    },
+    {
+      "surface": "quick-panel",
+      "reason": "快捷面板快捷键处理及视图提示有所变更，可用宿主检查面板呈现与导航提示。"
+    },
+    {
+      "surface": "settings（通用选择控件）",
+      "reason": "Select 的焦点离开关闭逻辑变更，影响使用该控件的设置视图。"
+    }
+  ],
+  "reviewHints": [
+    "重点检查快捷键页中 Hold 编辑流程的字段、建议项、确认与已保存条目操作是否清晰；同时验证下拉选择重复点击可关闭且焦点切换时行为稳定。",
+    "检查快捷面板紧凑布局中的快捷键提示和键盘导航反馈；宿主使用离线合成数据，不验证真实全局按键监听或平台权限行为。"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-shortcuts",
+      "title": "快捷键设置与按住绑定编辑",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.572961392,
+      "mp4": "settings-shortcuts.mp4",
+      "gif": "settings-shortcuts.gif",
+      "screenshots": [
+        {
+          "file": "settings-shortcuts-01-step-3.png",
+          "name": "step-3",
+          "caption": "查看快捷键设置页面的绑定列表与编辑入口布局。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先确认当前位于设置页面，准备进入快捷键配置。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开设置侧栏中的快捷键页面。",
+          "target": "快捷键",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看快捷键设置页面的绑定列表与编辑入口布局。",
+          "target": "settings-shortcuts-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查当前可见的快捷键配置内容；后续操作以刷新后的真实节点为准。",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-shortcuts",
+      "title": "快捷面板快捷键与导航提示",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 900,
+      "height": 560,
+      "pixelScale": 2,
+      "durationSec": 4.25529212,
+      "mp4": "quick-panel-shortcuts.mp4",
+      "gif": "quick-panel-shortcuts.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-shortcuts-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前面板布局及 Ctrl+C 提示的可读性。",
+          "width": 1640,
+          "height": 822
+        },
+        {
+          "file": "quick-panel-shortcuts-02-step-7.png",
+          "name": "step-7",
+          "caption": "检查搜索结果、键盘切换反馈与快捷键提示在面板中的可读性。",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-shortcuts-03-step-9.png",
+          "name": "step-9",
+          "caption": "截图记录搜索结果及“Ctrl+C”提示在面板中的布局与可读性。",
+          "width": 760,
+          "height": 732
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察快捷面板紧凑搜索框、列表和底部快捷键提示的布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前面板布局及 Ctrl+C 提示的可读性。",
+          "target": "quick-panel-shortcuts-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "聚焦紧凑搜索框。",
+          "target": "搜索快捷面板",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "输入关键词，检查紧凑搜索下的结果呈现。",
+          "target": "搜索快捷面板=\"Q4\"",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "按向下键切换到下一条结果。",
+          "status": "warn"
+        },
+        {
+          "action": "key",
+          "caption": "按向上键切回上一条结果，检查键盘导航状态。",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查搜索结果、键盘切换反馈与快捷键提示在面板中的可读性。",
+          "target": "quick-panel-shortcuts-02-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察当前快捷面板布局，确认紧凑搜索结果与底部快捷键提示的可见状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录搜索结果及“Ctrl+C”提示在面板中的布局与可读性。",
+          "target": "quick-panel-shortcuts-03-step-9.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\"",
+        "key \"ArrowUp\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowUp\" in \"ArrowUp\""
+      ]
+    }
+  ]
+}

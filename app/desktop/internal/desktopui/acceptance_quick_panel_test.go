@@ -714,13 +714,17 @@ func scenarioQuickPanel(t *testing.T) {
 		record("themes-and-platform-modifiers")
 	})
 	t.Run("empty-opening-shortcuts", func(t *testing.T) {
+		wantChord := "Ctrl+Alt+V"
+		if runtime.GOOS == "darwin" {
+			wantChord = "Ctrl+Option+V"
+		}
 		for _, tc := range []struct {
 			keys []string
 			want string
 		}{
-			{nil, "Ctrl+Alt+V"},
+			{nil, wantChord},
 			{[]string{"hold:ctrl:2s"}, "长按 Ctrl 2 秒"},
-			{[]string{"ctrl+alt+v", "hold:shift:750ms"}, "Ctrl+Alt+V / 长按 Shift 0.75 秒"},
+			{[]string{"ctrl+alt+v", "hold:shift:750ms"}, wantChord + " / 长按 Shift 0.75 秒"},
 			{[]string{}, ""},
 		} {
 			data := fixtures.Desktop("light")

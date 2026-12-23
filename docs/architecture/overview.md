@@ -659,6 +659,9 @@ profile lock can remove an invalid record or correct `has_access_key`.
 Before writing a repair, the binding checks that the settings and credential
 still match its startup reads. A competing app or extension leaves both
 files untouched and can retry after the owner releases the profile.
+An extension defers startup cleanup and validates its snapshot under
+the lock before starting. This prevents a stale retention policy from
+evicting history during an ownership change.
 The binding also manages Unic Cloud PKCE session exchange,
 `cloud-session.json` persistence, scoped relay device credential rotation,
 HTTPS-only advertised `relay_url` binding, non-blocking admission via

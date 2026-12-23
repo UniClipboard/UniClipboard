@@ -526,8 +526,11 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 	diagnostics := newMobileDiagnostics(dataDir)
 	peer.Observe(diagnostics.controller)
 	opts := engine.Options{
-		DataDir:          dataDir,
-		CacheDir:         cacheDir,
+		DataDir:  dataDir,
+		CacheDir: cacheDir,
+		// An extension can race the previous owner's settings update.
+		// Defer reclamation until its snapshot has passed the ownership check.
+		DeferFileCleanup: cfg.ExtensionMode,
 		Settings:         guardedSettings,
 		LocalDeviceInfo:  resolveMobileDeviceInfo(cfg.DeviceInfo),
 		HostCapabilities: caps,
@@ -550,7 +553,7 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 	m.diagnostics = diagnostics
 	// Only the profile owner may repair a mismatched pair. The previous owner
 	// can finish replacing both files between our first read and engine.New.
-	if needStartupSave || (secretFilePresent && !proven) {
+	if cfg.ExtensionMode || needStartupSave || (secretFilePresent && !proven) {
 		current, readErr := loadSettingsOrDefault(settingsPath, cfg)
 		key, valid, present := loadRelaySecretForTarget(relaySecretPath, current.Sync.Relay.URL)
 		if readErr != nil || !reflect.DeepEqual(current, loadedSettings) ||

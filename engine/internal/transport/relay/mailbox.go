@@ -85,6 +85,8 @@ func (f *Fleet) Wake(authChanged bool) {
 	signal(f.wake)
 }
 
+const stableSubscription = 10 * time.Second
+
 func (mb *Mailbox) subscribe() {
 	mb.restoreSenders()
 	ctx, f := mb.Context, mb.fleet
@@ -96,18 +98,21 @@ func (mb *Mailbox) subscribe() {
 	backoff := RetryBackoff
 	failures := 0
 	for ctx.Err() == nil {
-		start := time.Now()
+		var connected time.Time
+		var recovery *time.Timer
 		// A listing bridges the subscription gap. Replaying frames as live
 		// messages would bypass catch-up selection.
 		span := mb.Client.Quality().Start()
-		var connected bool
 		err := mb.Client.SubscribeEventsWithReady(ctx, f.cfg.Owner, mb.ID, "", func() {
-			connected = true
+			connected = time.Now()
 			span.End("connect", "succeeded", 0)
 			span = mb.Client.Quality().Start()
-			f.reconnect()
+			recovery = mb.subscriptionReady(connected)
 		}, mb.event)
-		if !connected {
+		if recovery != nil {
+			recovery.Stop()
+		}
+		if connected.IsZero() {
 			span.End("connect", relayclient.Result(err), 0)
 		} else if ctx.Err() == nil {
 			span.End("disconnect", relayclient.Result(err), 0)
@@ -116,7 +121,7 @@ func (mb *Mailbox) subscribe() {
 			return
 		}
 		failures++
-		if time.Since(start) > 10*time.Second {
+		if !connected.IsZero() && time.Since(connected) >= stableSubscription {
 			failures, backoff = 0, RetryBackoff
 		}
 		backoff = mb.retry(failures, backoff)
@@ -125,6 +130,27 @@ func (mb *Mailbox) subscribe() {
 			f.reconnect()
 		}
 	}
+}
+
+// Only a stable subscription can end the cooldown early. A timer already
+// running when the stream closes must not clear a newer failure window.
+func (mb *Mailbox) subscriptionReady(connected time.Time) *time.Timer {
+	f := mb.fleet
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.scans.request(reconnect)
+	deadline := mb.unhealthyUntil
+	if !connected.Before(deadline) {
+		return nil
+	}
+	return time.AfterFunc(stableSubscription, func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if mb.Context.Err() == nil && mb.unhealthyUntil.Equal(deadline) {
+			mb.unhealthyUntil = time.Time{}
+			signal(f.wake)
+		}
+	})
 }
 
 const maxBackoff = 30 * time.Second

@@ -10,7 +10,7 @@
 
 Follow Apple's [Share Extension guide](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/Share.html) and [sheet guidance](https://developer.apple.com/design/human-interface-guidelines/sheets). The system provides the app chooser and the presentation context. Unic controls the extension content only.
 
-1. In Photos, Files, Safari or another source app, choose Share and then Unic. iOS owns the system picker. Unic presents one native extension view over the source app. Show the device picker at half height on portrait iPhones. Omit the content preview.
+1. In Photos, Files, Safari or another source app, choose Share and then Unic. iOS owns the system picker. Unic presents one native extension view over the source app. Fill the system extension container with the picker. A nested sheet cannot make the system container transparent. Omit the content preview.
 2. Tap one or more trusted devices. Tapping again deselects a device. Start with no selection. Show a checkmark, a clear border and the device name or count in the primary action. Do not send on selection, refresh, reconnect or presentation.
 3. Tap Send once. Freeze the selection. Keep progress on each selected avatar. Show a spinner without a percentage until the Engine supplies byte counts. At the end of the write, keep the panel open for the receiver result.
 4. Show the result on the same cards. Done closes the extension and returns to the source app. Keep the result visible until the user dismisses it. A failed target offers a targeted retry.

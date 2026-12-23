@@ -806,19 +806,19 @@ items for import in the main application. Both platforms cap pending share
 payloads at 4 GiB and keep separate item-count limits.
 
 The iOS 17+ Share Extension presents its SwiftUI device picker in the source
-app. On a portrait iPhone the picker starts at the medium sheet height and
-can expand to the large height. Device discovery and input staging run in
-parallel. While discovery runs, noninteractive placeholders reserve the
+app. The picker fills the system extension container. It does not present
+a second sheet. Device discovery and input staging run in parallel. While discovery runs, noninteractive placeholders reserve the
 first row of device cards. Reduce Motion disables their pulse and fade.
 The picker shows devices without displaying the shared content or decoding
-image thumbnails. Short sheets use smaller avatars. The send button stays below the scrolling
+image thumbnails. Compact layouts use smaller avatars. The send button stays below the scrolling
 content and requires an explicit selection and a ready draft.
 
 The app, keyboard and share targets link one app-embedded dynamic
 `UnicCore.framework`. Only one process can own the initialized App Group
 profile at a time. The extension uses the same bounded lock acquisition as
 the keyboard. Clipboard observation and application are unavailable. The
-extension does not open the containing app or read clipboard contents.
+extension only requests app activation when the user taps **Unic ↗**. It
+never reads clipboard contents.
 
 The app, Shortcuts, keyboard and Share Extension use the same
 [iOS format list](../../app/expo/modules/unic-engine/ios/IOSClipboardFormats.swift)

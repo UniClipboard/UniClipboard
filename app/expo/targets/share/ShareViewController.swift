@@ -7,7 +7,7 @@ final class ShareViewController: UIViewController {
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = .systemGroupedBackground
-    let host = UIHostingController(rootView: SharePresentation(model: model))
+    let host = UIHostingController(rootView: ShareSheet(model: model))
     addChild(host)
     host.view.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(host.view)
@@ -45,19 +45,5 @@ final class ShareViewController: UIViewController {
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
     if isBeingDismissed || presentedViewController == nil { model.close() }
-  }
-}
-
-private struct SharePresentation: View {
-  let model: ShareModel
-  @State private var presented = true
-
-  var body: some View {
-    Color.clear
-      .sheet(isPresented: $presented, onDismiss: model.close) {
-        ShareSheet(model: model)
-          .presentationDetents([.medium, .large])
-          .presentationDragIndicator(.visible)
-      }
   }
 }

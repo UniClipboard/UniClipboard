@@ -25,7 +25,7 @@ private extension ShareDelivery {
 }
 
 struct ShareSheet: View {
-  // A medium detent on a short phone must still expose the recipient names.
+  // Keep recipient names visible in landscape and compact extension containers.
   private enum Height {
     case short, regular, expanded
 
@@ -54,7 +54,7 @@ struct ShareSheet: View {
       let height = Height(bounds.size.height)
       let short = height == .short
       VStack(spacing: 0) {
-        header.padding(.top, short ? 12 : 16).padding(.bottom, height == .expanded ? 12 : 6)
+        header.padding(.top, short ? 12 : 16).padding(.bottom, short ? 12 : 20)
         ScrollView {
           VStack(spacing: height.spacing) {
             if model.openFailed {
@@ -132,7 +132,7 @@ struct ShareSheet: View {
   private func devices(height: Height, columns: Int) -> some View {
     let count = model.selection.count
     let hint = count == 0 ? label("Select one or more") : label("%d selected", count)
-    return VStack(spacing: height.spacing) {
+    return VStack(spacing: height == .short ? 8 : 14) {
       HStack {
         Text(picking ? label("Choose devices") : label("Recipients")).fontWeight(.semibold)
         Spacer()

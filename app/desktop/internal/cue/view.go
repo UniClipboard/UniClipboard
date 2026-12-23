@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
+	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -956,7 +957,7 @@ func formatShortcutBadge(raw string) string {
 	if strings.EqualFold(s, "space") {
 		return "Space"
 	}
-	return s
+	return shortcutkey.DisplayLabel(s)
 }
 
 func estimateTextWidth(s string, cjkPx, asciiPx int) int {

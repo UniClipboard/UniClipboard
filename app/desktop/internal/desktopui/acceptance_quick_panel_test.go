@@ -147,8 +147,12 @@ func scenarioQuickPanel(t *testing.T) {
 		legacy.live.d.live.config.Config.Desktop.Shortcuts = map[string][]string{"quickPanel.actions": {"ctrl+space"}}
 		view := ui.NewTester(legacy.panel, 380, 366)
 		view.Key(ui.Ctrl, ui.KeySpace)
-		if legacy.menu != "main" || legacy.hint("quickPanel.preview") != "Alt+Space" {
-			t.Fatal("existing panel binding lost priority over the preview default")
+		wantPreview := "Alt+Space"
+		if runtime.GOOS == "darwin" {
+			wantPreview = "Option+Space"
+		}
+		if got := legacy.hint("quickPanel.preview"); legacy.menu != "main" || got != wantPreview {
+			t.Fatalf("existing binding opened menu %q with preview hint %q, want main and %q", legacy.menu, got, wantPreview)
 		}
 		record("custom-shortcuts")
 	})

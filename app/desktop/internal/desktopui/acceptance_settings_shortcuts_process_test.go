@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -172,6 +173,14 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		return reopened.d.live.loaded && !reopened.d.live.loading
 	})
 	saved := reopened.d.live.config.Config.Desktop.Shortcuts
+	wantHint := "Ctrl+Alt+J Ctrl+Alt+H"
+	if runtime.GOOS == "darwin" {
+		wantHint = "Ctrl+Option+J Ctrl+Option+H"
+	}
+	if got := shortcutHint(saved, desktopkeys.ShowMain); got != wantHint {
+		t.Fatalf("reopened shortcut hint = %q, want %q", got, wantHint)
+	}
+	checks = append(checks, "reopened shortcut hint uses "+wantHint)
 	if bindings, ok := saved[desktopkeys.Tags]; !ok || len(bindings) != 0 {
 		t.Fatal("disabled shortcut did not survive reopening the binding")
 	}

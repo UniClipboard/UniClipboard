@@ -11,20 +11,15 @@
     <key>NSExtensionAttributes</key>
     <dict>
       <key>NSExtensionActivationRule</key>
-      <dict>
-        <key>NSExtensionActivationSupportsAttachmentsWithMaxCount</key>
-        <integer>20</integer>
-        <key>NSExtensionActivationSupportsText</key>
-        <true/>
-        <key>NSExtensionActivationSupportsWebURLWithMaxCount</key>
-        <integer>1</integer>
-        <key>NSExtensionActivationSupportsFileWithMaxCount</key>
-        <integer>20</integer>
-        <key>NSExtensionActivationSupportsImageWithMaxCount</key>
-        <integer>20</integer>
-        <key>NSExtensionActivationSupportsMovieWithMaxCount</key>
-        <integer>20</integer>
-      </dict>
+      <!-- The predefined text rule can omit HTML-only providers in mixed shares. -->
+      <string>SUBQUERY(
+        extensionItems, $item,
+        $item.attachments.@count &gt; 0 AND $item.attachments.@count &lt;= 20 AND
+        SUBQUERY(
+          $item.attachments, $attachment,
+          ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.data"
+        ).@count == $item.attachments.@count
+      ).@count == extensionItems.@count</string>
     </dict>
   </dict>
 </dict>

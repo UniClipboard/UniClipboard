@@ -814,7 +814,10 @@ The app, Shortcuts, keyboard and Share Extension use the same
 for plain text, HTML, PNG, JPEG, TIFF, WebP, GIF, HEIC and HEIF. The
 clipboard and Shortcuts image selectors use the image subset. Native image
 write-back remains PNG-only. The Share Extension advertises no write
-formats. Its input comes from the source app's item providers.
+formats. Its input comes from the source app's item providers. The system
+matches a data representation on every attachment so an HTML-only provider
+can appear alongside links and files. The extension checks the combined
+item count and selects the representation before loading it.
 
 Each presentation privately stages up to 20 text, URL, image, movie or file
 providers. It reserves space across active drafts and published items under

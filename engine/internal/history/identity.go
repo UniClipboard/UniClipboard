@@ -66,16 +66,26 @@ func (h *Records) indexOlder(ctx context.Context, incoming *store.HistoryItem) e
 		if err != nil || old.Seq == 0 {
 			return err
 		}
-		if err := h.db.IndexHistoryContent(ctx, old.Seq, h.storedKey(ctx, &old)); err != nil {
+		before = old.Seq
+		key := h.storedKey(ctx, &old)
+		if key == nil {
+			// A missing or unreadable payload may become available later.
+			continue
+		}
+		if err := h.db.IndexHistoryContent(ctx, old.Seq, key); err != nil {
 			return err
 		}
-		before = old.Seq
 	}
 }
 
 func (h *Records) storedKey(ctx context.Context, it *store.HistoryItem) []byte {
 	digests := make([]string, len(it.Parts))
 	for i, part := range it.Parts {
+		if part.Ref != "" && !strings.HasPrefix(part.Ref, "cache:") {
+			// Deferred references can never prove snapshot identity. The
+			// empty key keeps them out of subsequent upgrade scans.
+			return []byte{}
+		}
 		digests[i] = h.storedDigest(ctx, part)
 	}
 	return snapshotKey(it, digests)

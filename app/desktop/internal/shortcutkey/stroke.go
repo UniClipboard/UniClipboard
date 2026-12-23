@@ -2,10 +2,25 @@
 package shortcutkey
 
 import (
+	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 )
+
+// DisplayLabel uses the macOS name for Alt without changing the stored stroke.
+func DisplayLabel(stroke string) string {
+	if runtime.GOOS == "darwin" {
+		offset := 0
+		for part := range strings.SplitSeq(stroke, "+") {
+			if strings.EqualFold(part, "alt") {
+				return stroke[:offset] + "Option" + stroke[offset+len(part):]
+			}
+			offset += len(part) + 1
+		}
+	}
+	return stroke
+}
 
 var shortcutKeys = map[string]ui.Key{
 	"enter": ui.KeyEnter, "escape": ui.KeyEscape, "backspace": ui.KeyBackspace, "tab": ui.KeyTab,

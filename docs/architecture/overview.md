@@ -809,8 +809,9 @@ app. On a portrait iPhone the picker starts at the medium sheet height and
 can expand to the large height. Device discovery and input staging run in
 parallel. While discovery runs, noninteractive placeholders reserve the
 first row of device cards. Reduce Motion disables their pulse and fade.
-The send button stays below the scrolling content and requires an explicit
-selection and a ready draft.
+On short sheets, a single-line file name and smaller avatars keep the
+first recipient names visible. The send button stays below the scrolling
+content and requires an explicit selection and a ready draft.
 
 The app, keyboard and share targets link one app-embedded dynamic
 `UnicCore.framework`. Only one process can own the initialized App Group

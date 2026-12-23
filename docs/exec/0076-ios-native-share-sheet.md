@@ -56,9 +56,11 @@ desktop system clipboard untouched.
   one column and the primary action remained at the bottom.
 
 A separate layout check rendered the production SwiftUI view with synthetic
-German and Russian states at 320 × 450, 375 × 510 and 540 × 610 points.
-The primary action stayed 52 points high and retained the same vertical
-position at each width across selection, waiting, retry, unconfirmed
+German and Russian states at 320 × 302, 375 × 354, 402 × 403 and 540 × 610
+points. At the shortest height a long file name originally pushed both
+device names out of view. The compact layout kept both names visible. The
+primary action stayed 52 points high and retained the same vertical
+position at each width across loading, selection, waiting, retry, unconfirmed
 receipt and completion. These renders check layout only.
 
 The full run failed the E2E-03 history order assertion. A new clipboard

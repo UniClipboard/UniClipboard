@@ -92,25 +92,49 @@ func (s *SendOp) Snapshot() operations.Operation {
 	return out
 }
 
+// The last published send owns each target until its summary is written.
+// Releasing the owner never restores an older send's right to update it.
+type historyTarget struct {
+	history api.HistoryID
+	target  key
+}
+
+func (d *Dispatch) claimTargetLocked(k key) {
+	if d.req.HistoryID == "" || d.req.ReconnectCatchup {
+		return
+	}
+	if d.svc.syncOwners == nil {
+		d.svc.syncOwners = make(map[historyTarget]api.OperationID)
+	}
+	d.svc.syncOwners[historyTarget{d.req.HistoryID, k}] = d.op.Op.ID
+}
+
 // RecordSync projects either an active operation or its frozen terminal targets.
 // Take the live snapshot inside History's writer. A terminal projection that
 // wins the writer first must never be overwritten by a pending snapshot.
-func (s *Service) RecordSync(id api.HistoryID, active api.OperationID, results []operations.BackendSubmissionResult, targets []operations.TargetStatus) {
-	if active == "" && targets == nil && !slices.ContainsFunc(results, func(r operations.BackendSubmissionResult) bool { return r.Disposition == api.BackendFailed }) {
+func (s *Service) RecordSync(id api.HistoryID, operation api.OperationID, results []operations.BackendSubmissionResult, targets []operations.TargetStatus) {
+	if operation == "" && targets == nil && !slices.ContainsFunc(results, func(r operations.BackendSubmissionResult) bool { return r.Disposition == api.BackendFailed }) {
 		return
 	}
 	updated := s.hist.WriteSyncSummary(string(id), func(item store.HistoryItem, nowMs int64) (string, map[string]store.BackendSync, []store.TargetSync) {
-		if active != "" {
-			s.rt.Lock()
-			o := s.LookupSendLocked(active)
+		s.rt.Lock()
+		if operation != "" && targets == nil {
+			o := s.LookupSendLocked(operation)
 			if o == nil || o.Send == nil {
 				s.rt.Unlock()
 				return "", nil, nil
 			}
-			targets = o.Send.Targets()
-			s.rt.Unlock()
+			targets = o.Send.targets
 		}
 		updates := SyncTargetUpdates(targets, nowMs)
+		updates = slices.DeleteFunc(updates, func(t store.TargetSync) bool {
+			k := key{api.PluginID(t.BackendID), api.SyncTargetKind(t.TargetKind), t.TargetID}
+			return s.syncOwners[historyTarget{id, k}] != operation
+		})
+		s.rt.Unlock()
+		if len(targets) != 0 && len(updates) == 0 {
+			return "", nil, nil
+		}
 		state, backends := SummaryForHistory(item, results, updates)
 		return string(state), backends, updates
 	})

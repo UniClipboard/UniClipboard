@@ -509,10 +509,31 @@ func TestSyncTargetsPersistAcrossRestart(t *testing.T) {
 	b.mu.Lock()
 	host, keys := b.host, append([]delivery.Target(nil), b.keys...)
 	b.mu.Unlock()
-	host.Report(keys[0], delivery.Update{Route: api.RouteP2P})
-	host.Report(keys[0], delivery.Update{State: api.TargetSent, Receipt: api.ReceiptStageRemoteReceived})
+	// One device failed, but the original send is still waiting for dev-b.
+	host.Report(keys[0], delivery.Update{State: api.TargetFailed, Cause: fault.New(api.CodeUnavailable, "offline")})
+	b.targets = []string{"dev-a"}
+	copyHandle := importText(t, e, "persist targets")
+	second, err := e.CommitContent(bg, api.CommitRequest{RequestID: "persist-2", LeaseID: copyHandle.LeaseID})
+	if err != nil || second.HistoryID != r.HistoryID || second.OperationID == r.OperationID {
+		t.Fatalf("expected another operation for the same item, err=%v", err)
+	}
+	b.mu.Lock()
+	later := b.host
+	b.mu.Unlock()
+	later.Report(keys[0], delivery.Update{Route: api.RouteP2P})
+	later.Report(keys[0], delivery.Update{State: api.TargetSent, Receipt: api.ReceiptStageRemoteReceived})
+	if it := syncOf(t, e, r.HistoryID); it.SyncState != api.HistorySyncPending || len(it.SyncTargets) != 2 ||
+		it.SyncTargets[0].State != api.TargetSent || it.SyncTargets[1].State != api.TargetQueued {
+		t.Fatal("expected the newer receipt alongside the original pending device")
+	}
 	host.Report(keys[1], delivery.Update{State: api.TargetFailed, Cause: fault.New(api.CodeUnavailable, "offline")})
-	eventually(t, "partial persisted", func() bool { return syncOf(t, e, r.HistoryID).SyncState == api.HistorySyncPartial })
+	if it := syncOf(t, e, r.HistoryID); it.SyncState != api.HistorySyncPartial {
+		t.Fatalf("late completion overwrote the newer receipt, state=%s", it.SyncState)
+	}
+	original, err := e.GetOperation(bg, r.OperationID)
+	if err != nil || original.Outcome != api.OutcomeFailed {
+		t.Fatalf("unexpected original operation outcome=%s err=%v", original.Outcome, err)
+	}
 	_ = e.Close(bg)
 
 	// Reopen on the same data directory: in-memory operations are gone, but SyncTargets remain.

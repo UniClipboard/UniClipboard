@@ -18,11 +18,18 @@ import {
   evaluateSwipeSequencePixels,
   evaluateSwipeVideoPixels,
 } from "./swipe_motion.mjs";
+import {
+  evaluateRefreshFeedbackCodeLaws,
+  evaluateRefreshRecordings,
+  evaluateRefreshSequencePixels,
+  evaluateRefreshVideoPixels,
+} from "./refresh_feedback.mjs";
 import { evaluateIosTypographyLaws } from "./typography.mjs";
 
 const expoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 function parseArgs(argv) {
+  const refreshOptions = new Set();
   const args = {
     screenshotsDir: null,
     stabilityDir: null,
@@ -30,6 +37,8 @@ function parseArgs(argv) {
     stripsDir: null,
     swipeFramesDir: null,
     swipeVideoPath: null,
+    refreshFramesDir: null,
+    refreshVideoPath: null,
     platform: null,
     groups: [],
     scanSheets: false,
@@ -54,6 +63,19 @@ function parseArgs(argv) {
     } else if (argv[i] === "--swipe-video" && argv[i + 1]) {
       args.swipeVideoPath = resolve(argv[i + 1]);
       i += 1;
+    } else if (argv[i].startsWith("--refresh-")) {
+      const key = argv[i];
+      if (refreshOptions.has(key)) throw new Error(`Repeated refresh option: ${key}`);
+      refreshOptions.add(key);
+      const value = argv[++i];
+      if (!value || value.startsWith("--")) throw new Error(`Missing value for ${key}`);
+      if (key === "--refresh-frames") args.refreshFramesDir = resolve(value);
+      else if (key === "--refresh-video") args.refreshVideoPath = resolve(value);
+      else if (key === "--refresh-roi" && /^\d+(,\d+){3}$/.test(value)) args.roi = value.split(",").map(Number);
+      else if (key === "--refresh-taps" && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value))) {
+        args.expectedTaps = Number(value);
+      }
+      else throw new Error(`Invalid refresh option: ${key}`);
     } else if (argv[i] === "--platform" && argv[i + 1]) {
       args.platform = argv[i + 1];
       i += 1;
@@ -65,6 +87,10 @@ function parseArgs(argv) {
     } else if (argv[i] === "--json") {
       args.json = true;
     }
+  }
+  const inputs = [args.refreshFramesDir, args.refreshVideoPath].filter(Boolean).length;
+  if (inputs > 1 || (!inputs && (args.roi || args.expectedTaps)) || (inputs && args.scanSheets)) {
+    throw new Error("Use exactly one of --refresh-video or --refresh-frames for a capture");
   }
   return args;
 }
@@ -114,6 +140,7 @@ function main() {
     ...evaluateSettingsInteractions(expoRoot, laws.settings_interaction),
     ...evaluateStateStabilityCodeLaws(expoRoot, laws.state_stability),
     ...evaluateIosSwipeMotionCodeLaws(expoRoot, laws.ios_swipe_motion),
+    ...evaluateRefreshFeedbackCodeLaws(expoRoot, laws.refresh_feedback),
   ];
 
   // 3. Evaluate single-frame pixel laws on rendered simulator screenshots if provided.
@@ -189,6 +216,27 @@ function main() {
     violations.push(...swipeReport.violations);
   }
 
+  // 6. Replay the six recording controls by default, or inspect one supplied capture.
+  const { roi, expectedTaps } = args;
+  let refreshReport;
+  if (args.refreshFramesDir) {
+    const frames = readdirSync(args.refreshFramesDir)
+      .filter((f) => f.endsWith(".png"))
+      .sort(new Intl.Collator("en", { numeric: true }).compare)
+      .map((f) => join(args.refreshFramesDir, f));
+    refreshReport = evaluateRefreshSequencePixels(frames, laws.refresh_feedback, {
+      sourceLabel: args.refreshFramesDir,
+      roi, expectedTaps,
+    });
+  } else if (args.refreshVideoPath) {
+    refreshReport = evaluateRefreshVideoPixels(args.refreshVideoPath, laws.refresh_feedback, {
+      roi, expectedTaps,
+    });
+  } else {
+    refreshReport = evaluateRefreshRecordings(expoRoot, laws.refresh_feedback);
+  }
+  violations.push(...refreshReport.violations);
+
   if (args.json) {
     console.log(
       JSON.stringify(
@@ -200,6 +248,7 @@ function main() {
           stabilityGroupsChecked,
           stabilityReports,
           swipeReport,
+          refreshReport,
           violations,
         },
         null,
@@ -219,7 +268,7 @@ function main() {
   }
 
   console.log(
-    `Mobile DesignSpec PASSED (anti-tamper=ok, scoped_files=${laws.ios_typography.scoped_files.length}, scenes=${scenes.length}, screenshots=${screenshotsChecked}, stability_groups=${stabilityGroupsChecked})`,
+    `Mobile DesignSpec PASSED (anti-tamper=ok, scoped_files=${laws.ios_typography.scoped_files.length}, scenes=${scenes.length}, screenshots=${screenshotsChecked}, stability_groups=${stabilityGroupsChecked}, refresh_recordings=${refreshReport.cases?.length ?? 1})`,
   );
 }
 

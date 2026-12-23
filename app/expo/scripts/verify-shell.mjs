@@ -135,11 +135,12 @@ try {
   if (Object.keys(pkg.dependencies).some((name) => forbidden.test(name)))
     throw new Error("Integration package in dependencies");
   run("types", ["node_modules/typescript/bin/tsc", "--noEmit"]);
-  run("designspec", ["scripts/designspec/run.mjs"]);
+  run("designspec", ["scripts/designspec/run.mjs", "--json"]);
   run("designspec-tests", [
     "--test",
     "scripts/designspec/stability.test.mjs",
     "scripts/designspec/swipe_motion.test.mjs",
+    "scripts/designspec/refresh_feedback.test.mjs",
   ]);
   run("search-tab-patch", [
     "scripts/patch-react-native-screens-search-tab.cjs",

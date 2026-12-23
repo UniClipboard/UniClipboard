@@ -1,0 +1,56 @@
+{
+  "ios-unavailable": {
+    "left": 96,
+    "middle": 256,
+    "x": 932,
+    "y": 1394,
+    "before": {
+      "sha256": "ada8b50f979993a3a2cca959bc2bfa41c4e5759f354cb91be20d64523d3f9865",
+      "frames": 228,
+      "bytes": 370755,
+      "rgbaSha256": "7741e365b9267d3f131ea4d9b1fe1cf68e0fc7f78f3c71f32b49f5a7fca83779"
+    },
+    "after": {
+      "sha256": "22e8a1de95f43d8f9a1e51c5133ffbd5adeae2b334edf2fc0697be7167815be9",
+      "frames": 230,
+      "bytes": 396237,
+      "rgbaSha256": "e25847d0cb26fd1890a93a22d13bd672923a430786cef3890a3105ef37b5d190"
+    }
+  },
+  "ios-ready": {
+    "left": 464,
+    "middle": 968,
+    "x": 1038,
+    "y": 1216,
+    "before": {
+      "sha256": "d0ebc87e278ec944b74d5983540229bcde7f28594f0dad81ffaf2237daa9a2fb",
+      "frames": 268,
+      "bytes": 1089729,
+      "rgbaSha256": "7ae60662558bc052aff5104510e91b16090e97565df57dc1e8e3d127ed2e4eb1"
+    },
+    "after": {
+      "sha256": "3ee6a608d5ee21399955e85b68398ab17108a99cf23dd7dd867e8e7e4eda468c",
+      "frames": 283,
+      "bytes": 1220433,
+      "rgbaSha256": "d98efffdf4dd99e209ef3c627b34672669e55151d2597df720f8249361ee52cf"
+    }
+  },
+  "android-ready": {
+    "left": 416,
+    "middle": 878,
+    "x": 956,
+    "y": 1438,
+    "before": {
+      "sha256": "fc2952ca7d5417785b589aed14e527a58eeee5f150f839ba6e05e8d02c53385d",
+      "frames": 253,
+      "bytes": 1131137,
+      "rgbaSha256": "7b1b70149a30d780247a2cacd10ac51154d2cf4f529c4866e3d4adf549cbcc1e"
+    },
+    "after": {
+      "sha256": "0ae5f621d92b4027bde1a55d2f5101099f5c2991b5ff19761b5895b75475c9bf",
+      "frames": 249,
+      "bytes": 1086676,
+      "rgbaSha256": "7c72f701226216df019930661a3a8fe66554fa89ff2fd504fa8057929e536142"
+    }
+  }
+}

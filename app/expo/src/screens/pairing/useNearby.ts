@@ -6,6 +6,10 @@ import { allowNearby, requestNearbyPermission } from './nearbyPermission';
 import { approvalDefaultScope, deviceDisplayName, hasDuplicateNearbyLabels } from './pairingUtils';
 import type { PairingFlowStage } from './usePairingFlow';
 
+// Minimum visible duration for user-triggered refresh feedback so instant
+// failures (e.g. cellular / unavailable LAN) or fast probes never flicker.
+const NEARBY_MIN_REFRESH_FEEDBACK_MS = 600;
+
 type View = {
   stage: PairingFlowStage;
   state?: NearbyState;
@@ -45,10 +49,21 @@ export function useNearby(active: boolean) {
     let disposed = false;
     let window = '';
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    let pendingRefreshView: View | undefined;
+    const refreshStartedAt = isRefresh ? Date.now() : 0;
     let current: View = { stage: 'idle' };
     let holdingRefresh = isRefresh;
     let voted = '';
     let pending = false;
+
+    function clearRefreshHold() {
+      if (refreshTimer !== undefined) {
+        clearTimeout(refreshTimer);
+        refreshTimer = undefined;
+      }
+      pendingRefreshView = undefined;
+    }
 
     function show(next: View) {
       if (disposed) return;
@@ -60,6 +75,25 @@ export function useNearby(active: boolean) {
         next.state?.status === 'scanning' &&
         !next.state.label;
       if (waitForLabel) return;
+      if (holdingRefresh && next.stage === 'idle') {
+        const remaining = NEARBY_MIN_REFRESH_FEEDBACK_MS - (Date.now() - refreshStartedAt);
+        if (remaining > 0) {
+          pendingRefreshView = next;
+          if (refreshTimer === undefined) {
+            refreshTimer = setTimeout(() => {
+              refreshTimer = undefined;
+              if (disposed) return;
+              holdingRefresh = false;
+              const committed = pendingRefreshView ?? current;
+              pendingRefreshView = undefined;
+              setRefreshing(false);
+              setView(committed);
+            }, remaining);
+          }
+          return;
+        }
+      }
+      clearRefreshHold();
       holdingRefresh = false;
       setRefreshing(false);
       setView(next);
@@ -203,6 +237,7 @@ export function useNearby(active: boolean) {
       disposed = true;
       actions.current = null;
       clearTimeout(timer);
+      clearRefreshHold();
       queue.current = queue.current.then(close);
     };
   }, [active, generation]);

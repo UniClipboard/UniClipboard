@@ -938,6 +938,8 @@ A partial custom destination from failed finalization remains for the user to in
 - Never unlink a custom received file on history deletion, history expiry, lease release, restart, or shutdown.
 - Never enroll an earlier custom received file in cleanup after changing the active location.
 - Keep payloads held by reads, sends, applies, or the clipboard.
+- When a host defers startup cleanup, keep all cache payloads held. Admit new
+  file reservations against available capacity without reclaiming held bytes.
 - Service restart invalidates prior clipboard leases; persisted history and current content holders retain their own managed files.
 - Admit headless file receives without waiting for a desktop baseline.
 - Run bounded age/count cleanup after startup, policy changes, commits, and every 30 seconds while running. Each pass deletes at most 256 eligible records.

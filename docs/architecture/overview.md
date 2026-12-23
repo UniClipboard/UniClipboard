@@ -667,7 +667,9 @@ still match its startup reads. A competing app or extension leaves both
 files untouched and can retry after the owner releases the profile.
 An extension defers startup cleanup and validates its snapshot under
 the lock before starting. This prevents a stale retention policy from
-evicting history during an ownership change.
+evicting history during an ownership change. While cleanup is deferred,
+the extension can still receive files within the available storage budget.
+Existing cache files remain held and provide no credit for new reservations.
 The binding also manages Unic Cloud PKCE session exchange,
 `cloud-session.json` persistence, scoped relay device credential rotation,
 HTTPS-only advertised `relay_url` binding, non-blocking admission via

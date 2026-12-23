@@ -161,7 +161,8 @@ class Mobile:
             path.write_bytes(data)
 
 
-def run_case(mobile, signals, case, row, acknowledgements, check_delivery, *, reconnect=None, **inputs):
+def run_case(mobile, signals, case, row, acknowledgements, check_delivery, *,
+             reconnect=None, on_receipt=None, **inputs):
     """Keep one CLI alive from the native launch through the last UI assertion."""
     mixed = inputs.get("SHARE_FILES") == "1"
     step = case + ("-mixed" if mixed else "-retry" if reconnect else "")
@@ -244,6 +245,8 @@ def run_case(mobile, signals, case, row, acknowledgements, check_delivery, *, re
                         check_delivery(1)
                         mobile.screenshot(step + "-receipt")
                         row["remote_received"] = "PASS"
+                        if on_receipt:
+                            on_receipt()
             if case in ("E2E-01", "E2E-03"):
                 with checkpoint("relay"):
                     row["relay_acknowledgements"] = until("mobile Relay acknowledgement", new_acknowledgements)
@@ -337,10 +340,25 @@ def mixed_share(mobile, signals, row, cli, control_cli, inputs):
         if any(exported.get(name) != digest for name, digest in named.items()):
             raise RuntimeError("A file name did not match its original bytes")
 
+    def send_reply():
+        # The only peer paired with this desktop is the isolated mobile device.
+        (peer,) = json.loads(cli("status", "--json"))["peers"]
+        reply = signals.parent / "reply.zip"
+        with ZipFile(reply, "w") as archive:
+            archive.writestr("reply.txt", "reply-" + inputs["SHARED_TEXT"])
+        row["inbound_file"] = "FAIL"
+        report = json.loads(cli("send", "--to", peer["id"], "--file", "--json", reply))["send"]
+        (target,) = report["operation"]["targets"]
+        if (report["outcome"] != "success" or target["peer_id"] != peer["id"]
+                or target["state"] != "sent" or target.get("receipt_stage") != "remote_received"):
+            raise RuntimeError("The visible extension did not acknowledge the file")
+        mobile.assert_no_shell(row, "inbound_file")
+        row["inbound_file"] = target["receipt_stage"]
+
     row["movie"] = "NOT_RUN"
     if mobile.running(mobile.app_id):
         mobile.stop()
-    run_case(mobile, signals, "E2E-02", row, None, verify,
+    run_case(mobile, signals, "E2E-02", row, None, verify, on_receipt=send_reply,
              **(inputs | {"SHARE_FILES": "1", "SHARED_TEXT": link, "ITEM_COUNT": str(len(expected))}))
     row.update(verified_sha256=expected, verified_formats=sorted(typed.values()), control_deliveries=0, file_names="PASS")
     if (samples / "sample.mp4").exists():

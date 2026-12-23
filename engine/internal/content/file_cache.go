@@ -149,7 +149,7 @@ func (c *Cache) Available(id string) bool {
 func (c *Cache) reserve(n int64) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.root.Valid() || c.deferStartup {
+	if !c.root.Valid() {
 		return false
 	}
 	c.reapLocked()
@@ -169,7 +169,9 @@ func (c *Cache) Reap() {
 // A release also retries failed removals. Retire checks persistent references
 // in the same statement that marks the payload unavailable.
 func (c *Cache) reapLocked() {
-	if !c.root.Valid() {
+	// Startup holds protect existing files while the host establishes pins.
+	// Receives can still reserve new bytes against the full storage budget.
+	if c.deferStartup || !c.root.Valid() {
 		return
 	}
 	count := 0

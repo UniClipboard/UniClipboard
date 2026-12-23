@@ -32,7 +32,9 @@ desktop system clipboard untouched.
   HEIF and HTML kept their original MIME types. The HTTPS link arrived
   as plain text. The ZIP and MP4 remained files with their original names.
   The control's history did not change. The simulator clipboard kept the
-  original sample.
+  original sample. While the receipt was still visible, the selected
+  desktop sent a fresh ZIP back. The extension acknowledged the file
+  without launching the containing app.
 - For a fresh text item the operator selected both desktops with the second
   offline. The first desktop received it. The other card offered a retry.
   Reconnecting the second desktop did not send the item. After the operator

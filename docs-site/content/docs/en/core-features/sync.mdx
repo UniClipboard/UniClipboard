@@ -9,19 +9,19 @@ Everything you copy is **saved to local history first**, then sent according to 
 
 ## What happens on a copy
 
-By default, Unic picks the fastest available path across three routes: **LAN Direct** on the same network, **Direct P2P** across networks, and **Hybrid Relay** if a peer is offline or P2P stalls.
+Unic prefers a direct connection by default. An online device may still be using a DERP relay for P2P traffic.
 
 ```mermaid
 flowchart LR
   A["Copy / Explicit Send"] --> B["Classify & Filter"]
   B --> C["Save to Local History"]
-  C --> D{"Authorized on same LAN?"}
-  D -->|"Yes"| H["LAN Direct"]
-  D -->|"No"| E["Direct P2P"]
-  E -->|"Peer offline or P2P stalls"| F["Hybrid Relay (if enabled)"]
+  C --> D{"Direct path confirmed?"}
+  D -->|"Yes"| H["LAN Direct or direct P2P"]
+  D -->|"Unconfirmed, relay available"| F["Hybrid Relay"]
+  D -->|"Relay unavailable, P2P available"| E["P2P (may use DERP)"]
   H --> G["Peer saves & confirms"]
   E --> G
-  F --> G
+  F -->|"After pickup"| G
 ```
 
 The sync pipeline runs in four steps:
@@ -29,8 +29,9 @@ The sync pipeline runs in four steps:
 - **Classify & filter**: Built-in classifiers and plugins can automatically [add tags](./tags-and-actions) (such as `#code`, `#color`, `#file`), set expiration, or block sensitive items from syncing—they **never modify the content**.
 - **Save locally first**: Items commit to your local database first. Even if sync is off, no devices are paired, or you are offline, local history stays intact.
 - **Send & receipt**:
-  - When both devices support and authorize LAN Direct on the same network, Unic tries **LAN Direct** first; otherwise it uses **Direct P2P**.
-  - With [Hybrid Relay](./hybrid-relay) enabled, eligible sends automatically start or continue over Relay if the peer is offline or P2P fails, stalls, or stays slow.
+  - If the item qualifies for [Hybrid Relay](./hybrid-relay), Unic checks **LAN Direct** (if both devices approved it) and **direct P2P** in parallel. Both checks share a **100 ms** limit. Unic uses the first confirmed direct path immediately and prefers LAN Direct in a tie.
+  - If the last P2P path check has expired, Unic rechecks the existing connection once within that same time limit. If neither direct path is confirmed, Unic prefers Hybrid Relay. When Hybrid Relay is unavailable, Unic can still use an allowed P2P connection.
+  - Eligible transfers can also continue over Hybrid Relay if P2P disconnects, stalls, or stays slow.
   - Once the peer saves the item, it returns a receipt and the detail pane shows `Delivered to X/Y devices`. Failed sends stay visible in the sync status; after a service restart, unfinished sends show as interrupted.
 - **Receive & apply**: The peer checks size limits, type settings, and free space before accepting. If the format is supported and allowed by settings, it is written to the system clipboard.
 

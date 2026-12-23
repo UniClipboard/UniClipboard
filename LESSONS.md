@@ -138,12 +138,6 @@ Rules:
 - **Evidence**: `0813a7c2c` (2026-12-12, `Review-Source: ci`) — the main window appearance key ignored the resolved language; `2d7ef22bd` (2026-12-12, PR #3154 CodeRabbit review) — the Quick Panel position view key still omits the current language.
 - **Seen**: 1× (2026-12-12)
 
-### L-027: Ground generated release notes in the selected product's changes
-- **Rule**: Before writing generated release notes, classify the comparison for the selected product and reject feature claims or PR citations that cannot be traced to its source commits.
-- **Why**: A shared comparison can include changes for other products, and generated text can attribute those changes to the wrong release.
-- **Evidence**: `37a950361` (2026-12-13, `Review-Source: verifier`) — an iOS maintenance artifact claimed features from other products; `d463f905c` (2026-12-13) — a Desktop Alpha note cited a PR unrelated to the feature commit; `a5ed80bc6` (2026-12-15) — the iOS build 248 changelog still contained an unsupported feature template and placeholder commit IDs until the release PR replaced them with source commits.
-- **Seen**: 2× (2026-12-13, 2026-12-15)
-
 ### L-028: Scope readiness deduplication to the view lifecycle
 - **Rule**: When a benchmark or UI probe suppresses repeated readiness events, include the view identity in its deduplication key so a newly opened view can report the same selected item.
 - **Why**: A process-wide item key can suppress the first readiness event of a new view and make warm lifecycle acceptance time out.
@@ -167,3 +161,9 @@ Rules:
 - **Why**: A parser can pass direct command tests while launchers hide an alias, completion callbacks reject valid short flags, or validation reports the wrong first error.
 - **Evidence**: `ac17b6230c` (2026-12-20, `Review-Source: verifier`) — forwarding launchers lost the `uniclip` completion name; `894778314a` and `f00098c48d` (2026-12-20, `Review-Source: coderabbit`) — short flags failed completion parsing and stray plugin arguments lost error precedence.
 - **Seen**: 1× (2026-12-20)
+
+### L-032: Bind overlapping send results to the published submission and target
+- **Rule**: When multiple submissions reuse one history item, give each published submission an order and apply asynchronous results only to the targets or backends that it still owns.
+- **Why**: A late completion or failure from an earlier submission can replace a newer receipt or backend result on the same history item.
+- **Evidence**: `7f1af9502` (2026-12-23, `Review-Source: coderabbit`) — a late multi-device completion replaced a newer target receipt; `cd8bb786c` (2026-12-23, `Review-Source: coderabbit`) — an older send reapplied a backend failure after a newer success; `35a0ff16a` (2026-12-23, `Review-Source: coderabbit`) — a delayed failure without an operation ID discarded a newer backend result.
+- **Seen**: 1× (2026-12-23)

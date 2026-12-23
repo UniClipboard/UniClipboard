@@ -53,9 +53,9 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [plugin-management](cases/plugin-management.txtar) | native | isolated | Check instance availability, stale clicks and saved state across restart in native plugin settings. |
 | [plugin-workspace](cases/plugin-workspace.txtar) | view | isolated | Show skipped platform releases at minimum window size and refresh an instance's settings after replacing its implementation. |
 | [production-boundary](cases/production-boundary.txtar) | process | isolated | Build independent launcher, resident Helper and demo commands and verify their dependency and embedded catalogue boundaries. |
-| [quick-panel-contract](cases/quick-panel-contract.txtar) | process | isolated | Target session, clipboard application, cancellation and paste-request ordering with OS fixtures. |
+| [quick-panel-contract](cases/quick-panel-contract.txtar) | process | isolated | Double-click preferences, target sessions, clipboard application, cancellation and paste-request ordering with OS fixtures. |
 | [quick-panel-screenshots](cases/quick-panel-screenshots.txtar) | view | isolated | Quick-panel history, action menu and image-grid compositions in both themes. |
-| [quick-panel](cases/quick-panel.txtar) | view | isolated | Quick-panel keyboard, search, actions, previews, scrolling and simulated effects. |
+| [quick-panel](cases/quick-panel.txtar) | view | isolated | Quick-panel keyboard, double-click actions, search, previews, scrolling and simulated effects. |
 | [resource-telemetry](cases/resource-telemetry.txtar) | process | isolated | Verify unicd and Desktop tray, gui and quick_panel processes emit bounded resource metrics to the single unicd OTLP exporter and stop IPC when disabled. |
 | [search-badge-delete](cases/search-badge-delete.txtar) | view | isolated | Whole-condition deletion and usable query width with multiple search badges. |
 | [search-contract](cases/search-contract.txtar) | process | isolated | Main and Quick Panel editor queries, literal matching, paging, counts, candidates, repair, cancellation, viewport detail prefetch and persistent favorites. |
@@ -70,7 +70,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [settings-notification-refresh](cases/settings-notification-refresh.txtar) | view | isolated | Verify the production notification settings layout while permission reads and host actions are pending and after they complete. |
 | [settings-shortcuts](cases/settings-shortcuts.txtar) | process | isolated | Exercise the production Desktop binding against a private service with controlled permission-host callbacks. |
 | [settings-storage](cases/settings-storage.txtar) | process | isolated | Change the receive folder, read the real service cache ledger, and clear all history pages through the production service. |
-| [settings-visual-evidence](cases/settings-visual-evidence.txtar) | native | isolated | Capture the actual settings composition for diagnostics, storage, appearance, permission guidance and portable backup. |
+| [settings-visual-evidence](cases/settings-visual-evidence.txtar) | native | isolated | Capture the actual settings composition for diagnostics, storage, appearance, Quick Panel double-click actions, permission guidance and portable backup. |
 | [setup-later-migration](cases/setup-later-migration.txtar) | native | isolated | Resume a later migration after cancelling and reopening the real Desktop. |
 | [setup-onboarding](cases/setup-onboarding.txtar) | native | isolated | Record the real welcome, migration confirmation, passphrase fallback, import, verification and history entry. |
 | [setup-pages](cases/setup-pages.txtar) | view | isolated | Exercise the production BoardUI setup renderer in light and dark. |

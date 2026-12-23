@@ -93,6 +93,21 @@ samples only the selected modifier and the presence of other keys while this
 feature is active. macOS requires Accessibility permission. Windows and native
 X11 support the feature. Wayland cannot observe the global modifier gesture.
 
+In single-select mode, a primary click selects a result. A primary double-click
+on a history row or image tile applies the selected result once according to
+[`desktop.quick_panel_double_click`](local-service-config-contract.md#desktop-shortcut-preferences).
+
+| Value | Action |
+| --- | --- |
+| `copy` (default) | Copy without sending input. Close on success and stay open on failure. |
+| `paste` | Use the same full-format paste as Enter and close the panel. |
+| `paste_reopen` | Use the same paste and conditional reopen as Command/Ctrl+Enter. |
+
+Both paste actions use the original captured target and the keyboard path's
+permission, focus and clipboard checks. A double-click never captures a new
+target. Shift-click still requests plain text. Multi-select and Command/Ctrl+click
+take priority over the double-click preference.
+
 `desktop.quick_panel_cache` selects the hidden Quick Panel process policy and
 defaults to `"low"`. `"low"` keeps the current behavior: a hidden panel exits
 after the 60-second idle window once its view and clipboard obligations are

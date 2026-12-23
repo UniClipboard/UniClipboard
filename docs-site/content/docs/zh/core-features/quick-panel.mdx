@@ -47,7 +47,17 @@ description: 在任意应用中用全局快捷键呼出历史，选中后回车�
 
 ## 面板内操作
 
-在单选模式下，单击条目或图片即可选中，双击则只复制不粘贴。复制成功后自动关闭面板；复制失败时保持打开。按住 `Shift` 单击文本或富文本条目，可粘贴为纯文本。
+要用鼠标直接粘贴，请在 **设置 → 快捷面板 → 面板行为 → 双击行为** 中选择 **粘贴并关闭**。将光标放在要插入内容的位置，用快捷键打开面板，然后双击历史条目或图片。
+
+| 双击行为 | 单选模式下的结果 |
+|---|---|
+| **复制并关闭**（默认） | 只复制到剪贴板。复制成功后关闭面板，失败时保持打开。 |
+| **粘贴并关闭** | 与选中条目后按 `Enter` 一样，关闭面板，回到原应用并粘贴一次。 |
+| **粘贴后重新打开面板** | 与按 `Cmd+Enter` 或 `Ctrl+Enter` 一样，粘贴后重新打开面板，方便选择下一条。 |
+
+两种粘贴选项都使用与键盘粘贴相同的安全检查。如果粘贴后切换到其他应用，面板会取消自动重开。
+
+此设置不影响多选操作。单击仍可选中条目。按住 `Shift` 单击文本或富文本条目，可粘贴为纯文本。
 
 | 按键 | 作用 |
 |---|---|
@@ -151,6 +161,7 @@ description: 在任意应用中用全局快捷键呼出历史，选中后回车�
 [desktop]
 quick_panel_shortcut = "Ctrl+Alt+V"   # macOS 默认 "Cmd+Ctrl+V"
 quick_panel_double_tap = ""           # off、alt、control 或 meta
+quick_panel_double_click = "copy"     # copy、paste 或 paste_reopen
 quick_panel_cache = "low"             # "low" 低占用；"hot" 热缓存
 
 [desktop.stack]
@@ -164,11 +175,11 @@ intercept_paste = true                # 队列非空时临时接管 ⌘V / Ctrl+
 
 `quick_panel_double_tap` 可开启「连按两次修饰键」打开面板，默认关闭；macOS 需要辅助功能权限，Wayland 不支持。完整配置说明见[配置文件](../reference/configuration#desktop)。
 
-![快捷面板设置中的全局快捷键、后台缓存和预览选项](/images/docs/core-features/quick-panel-settings.png)
+![快捷面板设置中“面板行为”下的“双击行为”选项](/images/docs/core-features/quick-panel-settings.png)
 
 ## 弹出位置
 
-在 macOS 和 Windows 上，打开 **设置 → 快捷面板 → 显示位置 → 弹出位置**，可选择 **屏幕中央**（默认）、**跟随鼠标** 或 **跟随输入框**。
+在 macOS 和 Windows 上，打开 **设置 → 快捷面板 → 面板行为 → 弹出位置**，可选择 **屏幕中央**（默认）、**跟随鼠标** 或 **跟随输入框**。
 
 选择 **跟随输入框** 后，面板会在插入光标下方打开；下方空间不足时会在上方打开。无法定位插入光标时，面板会依次尝试紧凑输入框与鼠标位置。在 macOS 上，定位插入光标或输入框需要辅助功能权限。
 

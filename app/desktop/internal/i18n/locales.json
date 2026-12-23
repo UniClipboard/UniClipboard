@@ -20396,5 +20396,278 @@
     "pt-BR": "Cancelar envio",
     "ru": "Отменить отправку",
     "de": "Senden abbrechen"
+  },
+  "粘贴或确认": {
+    "en": "Paste or confirm",
+    "ja": "ペーストまたは確定",
+    "pt-BR": "Colar ou confirmar",
+    "ru": "Вставить или подтвердить",
+    "de": "Einfügen oder bestätigen"
+  },
+  "纯文本粘贴（多选时启动悬浮）": {
+    "en": "Paste plain text or start a stack with multiple items",
+    "ja": "テキストのみペースト（複数選択時はスタックを開始）",
+    "pt-BR": "Colar texto simples ou iniciar pilha na seleção múltipla",
+    "ru": "Вставить текст без форматирования или начать стопку при множественном выборе",
+    "de": "Als Text einfügen oder bei Mehrfachauswahl Stapel starten"
+  },
+  "搜索为空时粘贴": {
+    "en": "Paste when search is empty",
+    "ja": "検索欄が空のときにペースト",
+    "pt-BR": "Colar com a busca vazia",
+    "ru": "Вставить при пустой строке поиска",
+    "de": "Bei leerem Suchfeld einfügen"
+  },
+  "搜索为空时纯文本粘贴": {
+    "en": "Paste plain text when search is empty",
+    "ja": "検索欄が空のときにテキストのみペースト",
+    "pt-BR": "Colar texto simples com a busca vazia",
+    "ru": "Вставить простой текст при пустой строке поиска",
+    "de": "Bei leerem Suchfeld als Text einfügen"
+  },
+  "打开链接或文件": {
+    "en": "Open link or file",
+    "ja": "リンクまたはファイルを開く",
+    "pt-BR": "Abrir link ou arquivo",
+    "ru": "Открыть ссылку или файл",
+    "de": "Link oder Datei öffnen"
+  },
+  "关闭快捷面板": {
+    "en": "Close Quick Panel",
+    "ja": "クイックパネルを閉じる",
+    "pt-BR": "Fechar painel rápido",
+    "ru": "Закрыть быструю панель",
+    "de": "Schnellzugriff schließen"
+  },
+  "返回或关闭快捷面板": {
+    "en": "Go back or close Quick Panel",
+    "ja": "戻るかクイックパネルを閉じる",
+    "pt-BR": "Voltar ou fechar o painel rápido",
+    "ru": "Назад или закрыть быструю панель",
+    "de": "Zurück oder Schnellzugriff schließen"
+  },
+  "接受建议或切换类型": {
+    "en": "Accept suggestion or cycle types",
+    "ja": "候補を確定または種類を切り替える",
+    "pt-BR": "Aceitar sugestão ou alternar tipos",
+    "ru": "Принять подсказку или сменить тип",
+    "de": "Vorschlag übernehmen oder Typ wechseln"
+  },
+  "上一条建议或上一类型": {
+    "en": "Previous suggestion or type",
+    "ja": "前の候補または種類",
+    "pt-BR": "Sugestão ou tipo anterior",
+    "ru": "Предыдущая подсказка или тип",
+    "de": "Vorheriger Vorschlag oder Typ"
+  },
+  "移除最后一个筛选条件": {
+    "en": "Remove last filter",
+    "ja": "最後のフィルタを削除",
+    "pt-BR": "Remover último filtro",
+    "ru": "Убрать последний фильтр",
+    "de": "Letzten Filter entfernen"
+  },
+  "上一项": {
+    "en": "Previous item",
+    "ja": "前の項目",
+    "pt-BR": "Item anterior",
+    "ru": "Предыдущий элемент",
+    "de": "Vorheriger Eintrag"
+  },
+  "下一项": {
+    "en": "Next item",
+    "ja": "次の項目",
+    "pt-BR": "Próximo item",
+    "ru": "Следующий элемент",
+    "de": "Nächster Eintrag"
+  },
+  "向上翻页": {
+    "en": "Page up",
+    "ja": "前のページ",
+    "pt-BR": "Página anterior",
+    "ru": "На страницу вверх",
+    "de": "Seite nach oben"
+  },
+  "向下翻页": {
+    "en": "Page down",
+    "ja": "次のページ",
+    "pt-BR": "Próxima página",
+    "ru": "На страницу вниз",
+    "de": "Seite nach unten"
+  },
+  "第一项": {
+    "en": "First item",
+    "ja": "最初の項目",
+    "pt-BR": "Primeiro item",
+    "ru": "Первый элемент",
+    "de": "Erster Eintrag"
+  },
+  "最后一项": {
+    "en": "Last item",
+    "ja": "最後の項目",
+    "pt-BR": "Último item",
+    "ru": "Последний элемент",
+    "de": "Letzter Eintrag"
+  },
+  "向左移动或返回上级菜单": {
+    "en": "Move left or return to parent menu",
+    "ja": "左に移動または親メニューに戻る",
+    "pt-BR": "Mover à esquerda ou voltar ao menu anterior",
+    "ru": "Влево или в предыдущее меню",
+    "de": "Nach links oder zum übergeordneten Menü"
+  },
+  "向右移动或打开子菜单": {
+    "en": "Move right or open submenu",
+    "ja": "右に移動またはサブメニューを開く",
+    "pt-BR": "Mover à direita ou abrir submenu",
+    "ru": "Вправо или открыть подменю",
+    "de": "Nach rechts oder Untermenü öffnen"
+  },
+  "显示或隐藏预览": {
+    "en": "Show or hide preview",
+    "ja": "プレビューを表示または非表示",
+    "pt-BR": "Mostrar ou ocultar prévia",
+    "ru": "Показать или скрыть предпросмотр",
+    "de": "Vorschau ein- oder ausblenden"
+  },
+  "切换图片原始大小": {
+    "en": "Toggle actual image size",
+    "ja": "画像の実寸表示を切り替える",
+    "pt-BR": "Alternar tamanho real da imagem",
+    "ru": "Переключить исходный размер изображения",
+    "de": "Originalgröße des Bildes umschalten"
+  },
+  "向上滚动预览": {
+    "en": "Scroll preview up",
+    "ja": "プレビューを上にスクロール",
+    "pt-BR": "Rolar prévia para cima",
+    "ru": "Прокрутить предпросмотр вверх",
+    "de": "Vorschau nach oben scrollen"
+  },
+  "向下滚动预览": {
+    "en": "Scroll preview down",
+    "ja": "プレビューを下にスクロール",
+    "pt-BR": "Rolar prévia para baixo",
+    "ru": "Прокрутить предпросмотр вниз",
+    "de": "Vorschau nach unten scrollen"
+  },
+  "预览向上翻页": {
+    "en": "Page up in preview",
+    "ja": "プレビューの前のページ",
+    "pt-BR": "Página anterior na prévia",
+    "ru": "Предыдущая страница предпросмотра",
+    "de": "Vorherige Vorschauseite"
+  },
+  "预览向下翻页": {
+    "en": "Page down in preview",
+    "ja": "プレビューの次のページ",
+    "pt-BR": "Próxima página na prévia",
+    "ru": "Следующая страница предпросмотра",
+    "de": "Nächste Vorschauseite"
+  },
+  "选中或取消选中当前项": {
+    "en": "Select or deselect current item",
+    "ja": "現在の項目の選択を切り替える",
+    "pt-BR": "Selecionar ou desmarcar o item atual",
+    "ru": "Выбрать текущий элемент или снять выделение",
+    "de": "Aktuellen Eintrag aus- oder abwählen"
+  },
+  "向上扩展选择": {
+    "en": "Extend selection up",
+    "ja": "選択範囲を上に拡張",
+    "pt-BR": "Estender seleção para cima",
+    "ru": "Расширить выделение вверх",
+    "de": "Auswahl nach oben erweitern"
+  },
+  "向下扩展选择": {
+    "en": "Extend selection down",
+    "ja": "選択範囲を下に拡張",
+    "pt-BR": "Estender seleção para baixo",
+    "ru": "Расширить выделение вниз",
+    "de": "Auswahl nach unten erweitern"
+  },
+  "切换合并分隔符": {
+    "en": "Cycle merge separators",
+    "ja": "結合時の区切り文字を切り替える",
+    "pt-BR": "Alternar separador de mesclagem",
+    "ru": "Сменить разделитель при объединении",
+    "de": "Trennzeichen beim Zusammenführen wechseln"
+  },
+  "粘贴或选择第 %d 项": {
+    "en": "Paste or select item %d",
+    "ja": "%d 番目の項目をペーストまたは選択",
+    "pt-BR": "Colar ou selecionar o item %d",
+    "ru": "Вставить или выбрать элемент %d",
+    "de": "Eintrag %d einfügen oder auswählen"
+  },
+  "纯文本粘贴第 %d 项": {
+    "en": "Paste item %d as plain text",
+    "ja": "%d 番目の項目をテキストのみでペースト",
+    "pt-BR": "Colar o item %d como texto simples",
+    "ru": "Вставить элемент %d без форматирования",
+    "de": "Eintrag %d als Text einfügen"
+  },
+  "快捷面板 · 操作": {
+    "en": "Quick Panel · Actions",
+    "ja": "クイックパネル · 操作",
+    "pt-BR": "Painel rápido · Ações",
+    "ru": "Быстрая панель · Действия",
+    "de": "Schnellzugriff · Aktionen"
+  },
+  "快捷面板 · 导航": {
+    "en": "Quick Panel · Navigation",
+    "ja": "クイックパネル · ナビゲーション",
+    "pt-BR": "Painel rápido · Navegação",
+    "ru": "Быстрая панель · Навигация",
+    "de": "Schnellzugriff · Navigation"
+  },
+  "快捷面板 · 预览": {
+    "en": "Quick Panel · Preview",
+    "ja": "クイックパネル · プレビュー",
+    "pt-BR": "Painel rápido · Prévia",
+    "ru": "Быстрая панель · Предпросмотр",
+    "de": "Schnellzugriff · Vorschau"
+  },
+  "快捷面板 · 多选": {
+    "en": "Quick Panel · Multiple selection",
+    "ja": "クイックパネル · 複数選択",
+    "pt-BR": "Painel rápido · Seleção múltipla",
+    "ru": "Быстрая панель · Множественный выбор",
+    "de": "Schnellzugriff · Mehrfachauswahl"
+  },
+  "快捷面板 · 按位置粘贴": {
+    "en": "Quick Panel · Paste by position",
+    "ja": "クイックパネル · 位置でペースト",
+    "pt-BR": "Painel rápido · Colar por posição",
+    "ru": "Быстрая панель · Вставка по номеру",
+    "de": "Schnellzugriff · Nach Position einfügen"
+  },
+  "快捷面板 · 按位置纯文本粘贴": {
+    "en": "Quick Panel · Paste plain text by position",
+    "ja": "クイックパネル · 位置でテキストのみペースト",
+    "pt-BR": "Painel rápido · Colar texto simples por posição",
+    "ru": "Быстрая панель · Вставка текста по номеру",
+    "de": "Schnellzugriff · Nach Position als Text einfügen"
+  },
+  "选择": {
+    "en": "Select",
+    "ja": "選択",
+    "pt-BR": "Selecionar",
+    "ru": "Выбрать",
+    "de": "Auswählen"
+  },
+  "执行": {
+    "en": "Run",
+    "ja": "実行",
+    "pt-BR": "Executar",
+    "ru": "Выполнить",
+    "de": "Ausführen"
+  },
+  "点击行或按住修饰键点击（%s）": {
+    "en": "Click a row or use %sClick",
+    "ja": "行をクリックまたは %sクリック",
+    "pt-BR": "Clique na linha ou use %sClique",
+    "ru": "Щёлкните строку или используйте %sщелчок",
+    "de": "Zeile anklicken oder %sKlick verwenden"
   }
 }

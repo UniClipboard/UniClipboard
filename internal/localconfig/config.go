@@ -808,7 +808,7 @@ func (c Config) Validate() error {
 	default:
 		return errors.New(`desktop.quick_panel_double_click: must be "copy", "paste" or "paste_reopen"`)
 	}
-	if err := desktopkeys.Validate(c.Desktop.Shortcuts, c.Desktop.QuickPanelShortcutForPlatform()); err != nil {
+	if err := desktopkeys.Validate(desktopkeys.ResolvePanelDefaults(c.Desktop.Shortcuts), c.Desktop.QuickPanelShortcutForPlatform()); err != nil {
 		return fmt.Errorf("desktop.shortcuts: %w", err)
 	}
 	switch c.Desktop.QuickPanelShortcut {

@@ -1041,7 +1041,19 @@ The panel submits bounded interaction measurements to the current profile's
 
 Settings > Shortcuts records one or two key combinations and groups actions by
 where they run. Window navigation, history actions and quick-panel actions read
-the current profile preferences. The tray registers each system-wide key
+the current profile preferences.
+
+Quick Panel resolves its shortcuts from `internal/desktopkeys` at each opening.
+Settings groups actions, navigation, preview, multi-select and numbered results
+under Shortcuts. The list, grid, menus and footers show the first active binding.
+An empty binding list hides the hint and disables that keyboard action.
+Saved global or panel shortcuts take precedence over newly exposed defaults.
+The editor checks new assignments against the effective bindings.
+Search editing keeps priority for selected text and ordinary typing.
+Menu navigation uses the same bindings as the list. Windows keep-focus mode
+only handles keys delivered by the existing listener.
+
+The tray registers each system-wide key
 independently so a conflict on one global shortcut does not block unrelated
 global bindings; any failed global bindings are surfaced per action and per key
 chip in Settings > Shortcuts (with a retry footer bar and a red-dot indicator on

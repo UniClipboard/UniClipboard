@@ -230,13 +230,14 @@ func TestCredentialWakePreservesCatchUp(t *testing.T) {
 		fleet := retryFleet(t, transport, nil)
 		fleet.Start(nil)
 		synctest.Wait()
-		for range 2 {
+		for wake := range 2 {
 			time.Sleep(4 * time.Minute)
+			before := transport.lists.Load()
 			fleet.Wake(true)
 			synctest.Wait()
-		}
-		if lists := transport.lists.Load(); lists < 2 || lists > 3 {
-			t.Fatalf("expected catch-up during interrupted subscription backoff, got %d listings", lists)
+			if added := transport.lists.Load() - before; added != 1 {
+				t.Fatalf("credential wake %d added %d listings, want one", wake+1, added)
+			}
 		}
 	})
 }

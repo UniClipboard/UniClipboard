@@ -3,8 +3,10 @@
 # Purpose: Verify independent GUI, quick-panel, tray and service processes through native windows with an isolated directory clipboard.
 # Steps:
 #   Verify Quick Panel is absent at startup; request it through tray IPC; copy real service history through the native panel; close the GUI process; reopen it through tray IPC and inspect the new process and window.
+#   Request Settings through tray IPC with the GUI running and again after closing it.
 # Expected:
 #   The first explicit opening starts Quick Panel; every role has a distinct PID; panel Copy writes exact directory-board bytes; standby has no windows while the PID survives; reopening renders fresh history and satellite; GUI close terminates its process; tray and service remain; tray IPC creates a new native GUI process with retained history.
+#   Both Settings requests show General and preserve the helper and service.
 # Forbidden:
 #   System clipboard access, physical input, native tray-click claims, global shortcut claims, hidden resident GUI, shared role PIDs, missing screenshots or missing continuous sampled-window recording.
 
@@ -37,3 +39,12 @@ role-close-gui
 role-reopen-gui
 ui-wait listItem 'Desktop independent native process copy'
 screenshot recreated-gui
+role-open-settings
+ui-wait switch '登录时启动'
+ui-absent listItem 'Desktop independent native process copy'
+screenshot settings-running
+role-close-gui
+role-open-settings
+ui-wait switch '登录时启动'
+ui-absent listItem 'Desktop independent native process copy'
+screenshot settings-reopened

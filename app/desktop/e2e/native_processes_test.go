@@ -272,6 +272,18 @@ func nativeProcessCommands() map[string]func(*desktopScenario, []string) error {
 			}
 			return s.selectNativeRole("gui")
 		},
+		"role-open-settings": func(s *desktopScenario, args []string) error {
+			if len(args) != 0 {
+				return errors.New("role-open-settings takes no arguments")
+			}
+			if _, err := s.roleCommandWithPayload("helper", "open-gui", `"settings:workspace"`); err != nil {
+				return err
+			}
+			if err := s.selectNativeRole("gui"); err != nil {
+				return err
+			}
+			return s.checkNativeBackground()
+		},
 		"role-close-gui": func(s *desktopScenario, args []string) error {
 			if len(args) > 1 || (len(args) == 1 && args[0] != "caption") {
 				return errors.New("role-close-gui [caption]")

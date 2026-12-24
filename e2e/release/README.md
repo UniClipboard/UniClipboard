@@ -30,8 +30,8 @@ No unit tests are added. GUI, production npm/OIDC, signing and Store operations 
 
 ## Android APK delivery
 
-Use Python 3.13 with `tools/release/requirements.txt`, Bash, Git, jq and
-either PyYAML or Ruby. Run from the repository root.
+Use Python 3.13 with `tools/release/requirements.txt`, Bash, Git, GitHub CLI
+(`gh`), jq and Ruby with OpenSSL. Run from the repository root.
 
 ```sh
 python3 -B -m unittest e2e/release/prepare_release_test.py e2e/release/stable_promotion_changelog_test.py

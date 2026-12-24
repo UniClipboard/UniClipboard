@@ -1,0 +1,41 @@
+name: Isolated macOS build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unic-macbook
+  cancel-in-progress: false
+
+jobs:
+  macbook:
+    if: github.repository == 'UniClipboard/UniClipboard' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: unic-mac-${{ github.run_id }}-${{ github.run_attempt }}
+    timeout-minutes: 20
+    env:
+      GOPROXY: https://goproxy.cn|https://proxy.golang.org
+    steps:
+      - name: Verify the isolated macOS environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -ms)" = "Darwin arm64"
+          test "$(id -un)" = unijob
+          test -z "${SSH_AUTH_SOCK:-}"
+          routes=$(netstat -rn -f inet | awk '$1=="default"{print $1}')
+          if sudo -n true 2>/dev/null || [[ -n "$routes" ]]; then
+            exit 1
+          fi
+          sw_vers
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build the CLI
+        run: go build -trimpath -o "$RUNNER_TEMP/unic" ./app/service/cmd/unic

@@ -26,6 +26,8 @@ paths:
 ---
 # Win/Mac 桌面资源 Benchmark
 
+Scheduled and manual `darwin-arm64` benchmarks on protected upstream `main` use a disposable macOS VM. Intel and other platforms retain their hosted runners. Compare results from the same runner environment. Establish a new baseline when switching between hosted hardware and the VM. The separate GitHub-hosted job publishes reports.
+
 The `service-lifecycle-bench` Make target requires a successful Go exit,
 a successful log write and the `TestServiceLifecycleResources` pass line.
 See the [runner controls](../exec/e2e-consolidation.md#make-pipelines).

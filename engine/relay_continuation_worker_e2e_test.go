@@ -196,9 +196,7 @@ func runPhase2WorkerCase(t *testing.T, control *http.Client, readyPath string, d
 	a.ask(t, labCommand{Action: "join", Peer: ticket})
 	labUntil(t, 15*time.Second, "authenticated Worker profiles and completed startup scans", func() bool {
 		ready := func(reply labReply) bool {
-			w := reply.Worker
-			return reply.Ready && reply.RelayReady && w.RegisterStatus == http.StatusNoContent &&
-				w.EventStatus == http.StatusSwitchingProtocols && w.MailboxScans >= 2
+			return reply.Ready && reply.RelayReady && reply.Worker.registeredAndSubscribed() && reply.Worker.MailboxScans >= 2
 		}
 		fromA := a.ask(t, labCommand{Action: "ready", Peer: b.ID})
 		fromB := b.ask(t, labCommand{Action: "ready", Peer: a.ID})

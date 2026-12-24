@@ -26,6 +26,7 @@ type Config struct {
 	Owner          *identity.Identity
 	Routes         *Routes
 	Receiver       Receiver
+	PushProfiles   func()
 	Log            *slog.Logger
 }
 
@@ -98,9 +99,11 @@ type Fleet struct {
 	wake     chan struct{}
 	wg       sync.WaitGroup
 
-	mu      sync.Mutex
-	origins map[string]*Mailbox
-	scans   scans
+	mu             sync.Mutex
+	origins        map[string]*Mailbox
+	scans          scans
+	profileTimer   *time.Timer
+	profileRetryAt time.Time
 }
 
 // Connect returns the current fleet when only the advertised limit changes.
@@ -151,6 +154,11 @@ func (f *Fleet) updateLimit(limit int64) bool {
 	}
 	f.cfg.Limit = limit
 	for _, mb := range f.origins {
+		for _, attempt := range mb.registrations {
+			if attempt.cancel != nil {
+				attempt.cancel()
+			}
+		}
 		clear(mb.registrations)
 	}
 	return true

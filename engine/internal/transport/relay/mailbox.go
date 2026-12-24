@@ -81,7 +81,7 @@ func (mb *Mailbox) authChangedLocked() {
 			delete(mb.registrations, hash)
 		}
 	}
-	if mb.listFailed {
+	if mb.listFailed || mb.reconnectWake != nil {
 		mb.listFailed = false
 		mb.fleet.scans.request(reconnect)
 	}
@@ -123,6 +123,7 @@ func (mb *Mailbox) subscribe() {
 	}
 	var backoff retrySchedule
 	failures := 0
+	afterScan := false
 	for ctx.Err() == nil {
 		// A listing bridges the subscription gap. Replaying frames as live
 		// messages would bypass catch-up selection.
@@ -152,16 +153,14 @@ func (mb *Mailbox) subscribe() {
 		if !connectedAt.IsZero() && time.Since(connectedAt) > 10*time.Second {
 			failures, backoff = 0, retrySchedule{}
 		}
-		if mb.retry(failures, &backoff, err, connectedAt.IsZero()) {
-			failures, backoff = 0, retrySchedule{}
-		}
+		afterScan = mb.retry(failures, &backoff, err, connectedAt.IsZero() && !afterScan)
 		if ctx.Err() == nil {
 			mb.Client.Quality().Start().End("reconnect", "succeeded", 0)
 		}
 	}
 }
 
-func (mb *Mailbox) retry(failures int, backoff *retrySchedule, err error, failedDial bool) bool {
+func (mb *Mailbox) retry(failures int, backoff *retrySchedule, err error, needsScan bool) bool {
 	f := mb.fleet
 	wake := make(chan struct{}, 1)
 	f.mu.Lock()
@@ -169,7 +168,7 @@ func (mb *Mailbox) retry(failures int, backoff *retrySchedule, err error, failed
 	ceiling := maxMailboxBackoff
 	if mb.listFailed {
 		ceiling = 30 * time.Minute
-	} else if failedDial && failures > 1 {
+	} else if needsScan && failures > 1 {
 		f.scans.request(reconnect)
 	}
 	delay := backoff.next(retryFloor(err), ceiling)
@@ -180,19 +179,19 @@ func (mb *Mailbox) retry(failures int, backoff *retrySchedule, err error, failed
 		mb.unhealthyUntil = time.Now().Add(max(time.Minute, delay))
 	}
 	f.mu.Unlock()
-	var interrupted bool
+	var afterScan bool
 	select {
 	case <-mb.Context.Done():
 	case <-mb.authWake:
-		interrupted = true
+		afterScan = true
 	case <-wake:
-		interrupted = true
+		afterScan = true
 	case <-time.After(delay):
 	}
 	f.mu.Lock()
 	mb.reconnectWake = nil
 	f.mu.Unlock()
-	return interrupted
+	return afterScan
 }
 
 func (mb *Mailbox) event(ev relayclient.SSEEvent) error {

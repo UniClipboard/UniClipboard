@@ -148,6 +148,18 @@ screenshots and SHA256SUMS. Baseline delivery and third-party paste have separat
 Use the [Expo guide](../app/expo/e2e/README.md) and [mobile runner](mobile/README.md).
 Use the controller for multi-step suites. Individual modules include setup and fixture steps.
 
+### Mobile device status
+
+Run the [devices scene](../app/expo/src/engine/demoScenes.json) with the
+[demo capture tool](../app/expo/README.md#demo-scenes-and-pr-screenshot-capture).
+From `app/expo`, run `npm run scenes:capture -- --platform both --scene devices,devices-empty,devices-pending --language zh-CN,de --theme light`
+on disposable simulators with the development builds installed. Inspect the
+first settled screenshot for each scene. MacBook Pro and ThinkPad Linux must
+both appear connected before the other devices despite opposite path orders.
+Require two online, one connecting, one paused and one offline. Reject a grey
+dot on either computer or an inflated offline count. Check that the empty
+scene offers pairing and that pending approval takes priority over counts.
+
 ### Live history, device settings and paste access
 
 [devices-settings](../app/expo/e2e/flows/live-devices-settings.mjs),

@@ -45,6 +45,10 @@ paths:
   - app/desktop/internal/desktopui/devices.go
   - app/desktop/internal/desktopui/fingerprint_cat.go
   - app/desktop/internal/desktopui/pairing_qr.go
+  - app/expo/src/screens/pairing/pairingUtils.ts
+  - app/expo/src/screens/ios/devices/DevicesRootPage.tsx
+  - app/expo/src/screens/ios/devices/deviceRows.tsx
+  - app/expo/src/screens/DevicesScreen.android.tsx
   - app/expo/src/screens/pairing/fingerprintCat.ts
   - app/expo/src/screens/pairing/FingerprintCatSvg.tsx
   - app/expo/src/screens/pairing/FingerprintVerifyPanel.tsx
@@ -170,6 +174,14 @@ A handshake that revives a revoked device records it as pending and queues a coa
 ## Device connection refresh
 
 A device binding reports its current connection state. When the peer-session backend has the data, it also reports a finite transport category, the last measured round-trip time and the last check time. Route and timing fields contain no endpoints or credentials.
+
+On mobile, the Devices screen considers all authorized paths for each trusted
+device. A connected path with sync enabled takes priority over a connecting
+path, then a connected path with sync paused, then an offline path. A device
+without an authorized path has a separate status. The list, detail view and
+sort order use this same rule regardless of path order. The overview counts
+each device once and shows pending approvals first. These display rules do
+not change delivery eligibility.
 
 `Engine.RefreshConnections` checks one device or all devices. A capable backend probes existing sessions, closes half-open connections and resets reconnect backoff. Backends without a probe fall back to the existing network-change signal. Connection checks do not grant trust or change binding authorization. See the [service routes](../contracts/local-service-plugins-contract.md#device-connection-refresh).
 

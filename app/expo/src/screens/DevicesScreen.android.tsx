@@ -60,12 +60,13 @@ import { usePairingUIStore } from '@/screens/pairing/pairingStore';
 import {
   deviceCategory,
   deviceDisplayName,
-  deviceStatusKind,
+  deviceOverview,
+  type DeviceStatusKind,
   formatDeviceInfoLabel,
   formatFingerprintShort,
   formatPairingCodeDisplay,
   needsDeviceApproval,
-  sortTrustedDevices,
+  trustedDeviceRows,
   syncCompatibilityLabel,
 } from '@/screens/pairing/pairingUtils';
 import { usePairingFlow } from '@/screens/pairing/usePairingFlow';
@@ -145,12 +146,14 @@ function LocalDeviceRow({
 
 function TrustedDeviceRow({
   device,
+  kind,
   statusText,
   infoLabel,
   compatibilityLabel,
   onSelect,
 }: {
   device: EngineDevice;
+  kind: DeviceStatusKind;
   statusText: string;
   infoLabel: string;
   compatibilityLabel: string;
@@ -159,7 +162,6 @@ function TrustedDeviceRow({
   const colors = useMaterialColors();
   const rowColors = useSettingsSectionRowColors();
   const { theme } = useTheme();
-  const kind = deviceStatusKind(device);
   const connected = kind === 'connected';
   const statusColor = connected
     ? (theme.colors.success as string)
@@ -211,8 +213,7 @@ function TrustedDeviceRow({
 
 function DevicesOverviewHero({
   pendingCount,
-  onlineCount,
-  offlineCount,
+  overview,
   pairingCode,
   pairingCodeCountdown,
   onReviewPending,
@@ -221,8 +222,7 @@ function DevicesOverviewHero({
   onOpenCodeSheet,
 }: {
   pendingCount: number;
-  onlineCount: number;
-  offlineCount: number;
+  overview: ReturnType<typeof deviceOverview>;
   pairingCode: string | null;
   pairingCodeCountdown: string;
   onReviewPending: () => void;
@@ -235,8 +235,7 @@ function DevicesOverviewHero({
     t(`settingsSync:pairing.${key}`, values);
   const colors = useMaterialColors();
   const hasPending = pendingCount > 0;
-  const totalTrusted = onlineCount + offlineCount;
-  const healthy = !hasPending && onlineCount > 0;
+  const { title, body, healthy } = overview;
 
   const heroContainer = hasPending
     ? colors.errorContainer
@@ -258,27 +257,6 @@ function DevicesOverviewHero({
     : healthy
       ? colors.primaryContainer
       : colors.onSecondaryContainer;
-
-  const overviewTitle = hasPending
-    ? pair('overviewPendingTitle')
-    : healthy
-      ? pair('overviewReadyTitle')
-      : totalTrusted > 0
-        ? pair('overviewOfflineTitle')
-        : pair('overviewEmptyTitle');
-
-  const overviewBody = hasPending
-    ? pair('overviewPendingBody', { count: pendingCount })
-    : onlineCount > 0
-      ? offlineCount > 0
-        ? t('settingsSync:space.overview.deviceSummary', {
-            online: onlineCount,
-            offline: offlineCount,
-          })
-        : pair('overviewOnlineOnly', { count: onlineCount })
-      : totalTrusted > 0
-        ? pair('overviewAllOffline', { count: totalTrusted })
-        : pair('overviewEmptyBody');
 
   return (
     <Surface
@@ -305,10 +283,10 @@ function DevicesOverviewHero({
           <Spacer modifiers={[widthModifier(14)]} />
           <Column modifiers={[weight(1)]}>
             <ComposeText color={heroContent} style={HERO_TITLE_STYLE}>
-              {overviewTitle}
+              {title}
             </ComposeText>
             <Spacer modifiers={[heightModifier(2)]} />
-            <ComposeText color={heroContent}>{overviewBody}</ComposeText>
+            <ComposeText color={heroContent} minLines={2}>{body}</ComposeText>
           </Column>
         </Row>
 
@@ -488,10 +466,9 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
 
   const store = useEngineStore.getState();
   const pendingDevices = devices.filter(needsDeviceApproval);
-  const trustedDevices = sortTrustedDevices(devices.filter((d) => d.trust === 'trusted'));
-  const onlineCount = trustedDevices.filter((d) => deviceStatusKind(d) === 'connected').length;
-  const offlineCount = trustedDevices.length - onlineCount;
-  const trusted = trustedDevices.find((d) => d.id === selectedDeviceID);
+  const trustedDevices = trustedDeviceRows(devices);
+  const selectedRow = trustedDevices.find(({ device }) => device.id === selectedDeviceID);
+  const trusted = selectedRow?.device;
   const trustedInfoLabel = formatDeviceInfoLabel(trusted, pair);
   const trustedCompatibilityLabel = syncCompatibilityLabel(trusted, pair, true);
 
@@ -512,8 +489,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
         >
           <DevicesOverviewHero
             pendingCount={pendingDevices.length}
-            onlineCount={onlineCount}
-            offlineCount={offlineCount}
+            overview={deviceOverview(trustedDevices, pendingDevices.length, pair)}
             pairingCode={flow.pairingCode?.code ?? null}
             pairingCodeCountdown={flow.countdown}
             onReviewPending={() => {
@@ -550,11 +526,12 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
 
           {trustedDevices.length > 0 ? (
             <SettingsSectionItem variant="grouped" title={`${pair('trusted')} · ${trustedDevices.length}`}>
-              {trustedDevices.map((device) => (
+              {trustedDevices.map(({ device, kind }) => (
                 <TrustedDeviceRow
                   key={device.id}
                   device={device}
-                  statusText={pair(deviceStatusKind(device))}
+                  kind={kind}
+                  statusText={pair(kind)}
                   infoLabel={formatDeviceInfoLabel(device, pair)}
                   compatibilityLabel={syncCompatibilityLabel(device, pair)}
                   onSelect={() => {
@@ -728,7 +705,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                   {trustedInfoLabel}
                 </Text>
                 <Text style={[styles.detailSub, { color: c.textSecondary }]}>
-                  {pair(deviceStatusKind(trusted))}
+                  {selectedRow && pair(selectedRow.kind)}
                 </Text>
                 {trustedCompatibilityLabel ? (
                   <Text style={[styles.detailSub, { color: c.textSecondary }]}>

@@ -108,7 +108,7 @@
 
 - **Desktop**: Download the installer for Windows (`.exe`/`.zip`), macOS (`.dmg`), or Linux (`.deb`/`.rpm`/`.AppImage`) from [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases).
 - **iOS**: Join the public beta via [TestFlight](https://testflight.apple.com/join/nyNQ8dQe).
-- **Android**: Download the APK for your Android system from [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases). Use `arm64-v8a` for 64-bit ARM or `armeabi-v7a` for 32-bit ARM. Requires Android 11 (API 30) or newer.
+- **Android**: Download the APK for your Android system from [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases). Use `arm64-v8a` for 64-bit ARM, `armeabi-v7a` for 32-bit ARM, or `x86_64` for 64-bit x86. Requires Android 11 (API 30) or newer.
 - **CLI only**: Run `npm install -g @uniclipboard/cli`, `brew install uniclipboard/tap/uniclipboard`, or `nix profile install github:UniClipboard/UniClipboard#unic`.
 
 | Platform | Package manager | Install |

@@ -75,12 +75,14 @@ The desktop package bundles private copies of `unic` and `unicd` and does not ov
   <Tab value="Android">
     Requires Android 11 (API 30) or newer.
 
-    Download the APK from the [download page](https://uniclipboard.app/download) or [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases):
+    The stable release currently offers two ARM APKs on the [download page](https://uniclipboard.app/download) and [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases).
 
-    - **Most modern Android phones** use `arm64-v8a` (64-bit).
-    - Only very old 32-bit devices need `armeabi-v7a`.
+    - **Most Android phones** use 64-bit ARM. Choose `arm64-v8a`.
+    - For 32-bit ARM devices, choose `armeabi-v7a`.
 
-    Check for updates under **Settings → About**. See the [Mobile Guide](../core-features/mobile#android-highlights) to configure background sync and clipboard access methods.
+    If Android on your Chromebook or other device supports **64-bit x86**, use the `alpha` channel. On [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases), find an Android pre-release that lists `x86_64` and download the file ending in `-x86_64.apk`.
+
+    After installation, see the Mobile Guide to [choose an update channel](../core-features/mobile#in-app-updates--f-droid) and [set up background sync and clipboard access](../core-features/mobile#android-highlights).
   </Tab>
 </Tabs>
 
@@ -108,7 +110,7 @@ See [CLI Installation](../cli/installation) and [Headless Deployment](../cli/hea
 
 ## Release Channels: stable and alpha
 
-In-app update channels apply to direct desktop installations, self-extracted Windows portable ZIPs, and ARM Android APKs:
+You can choose an update channel in the app for direct desktop installations, self-extracted Windows portable ZIPs, and Android APKs downloaded from Unic or GitHub.
 
 - **stable (recommended)**: Receives only fully promoted releases—the best choice for everyday use. Uses the `latest` tag on npm.
 - **alpha (early access)**: Lets you try upcoming features early and also picks up newer stable builds. Installing a stable build keeps your in-app channel set to `alpha`. Identified by the `alpha` tag on npm and the prerelease badge on GitHub Releases.

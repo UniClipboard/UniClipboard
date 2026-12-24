@@ -28,6 +28,11 @@ REPO = gh_desktop.REPO
 WEB = gh_desktop.WEB
 API = gh_desktop.API
 TEMPLATE = ROOT / ".github/release-notes/android.md.tmpl"
+EXTRA_APKS = {"armv7": "armeabi-v7a", "x86_64": "x86_64"}
+CANDIDATE_DIGESTS = {
+    "candidate.json": "candidate_sha256",
+    **{f"{name}-candidate.json": f"{name}_candidate_sha256" for name in EXTRA_APKS},
+}
 
 
 def write_text(path, text):
@@ -111,21 +116,28 @@ def load_installers(args, production):
     candidate_path, c, apk_path = load_candidate(args.candidate, production=production)
     installers = [(c, apk_path)]
     receipts = {"candidate.json": candidate_path}
-    armv7 = None
-    if args.armv7_candidate:
-        armv7_path, armv7, armv7_apk = load_candidate(
-            args.armv7_candidate, production=production, architectures=("armeabi-v7a",)
-        )
-        identity = ("application_id", "version", "build_number", "source_sha", "source_clean", "sync_compat_version")
-        if any(armv7.get(key) != c.get(key) for key in identity) or armv7_apk.name == apk_path.name:
-            raise ValueError("ARMv7 candidate identity differs from primary candidate")
-        installers.append((armv7, armv7_apk))
-        receipts["armv7-candidate.json"] = armv7_path
+    identity = ("application_id", "version", "build_number", "source_sha", "source_clean", "sync_compat_version")
+    for name, abi in EXTRA_APKS.items():
+        path = getattr(args, f"{name}_candidate")
+        if not path:
+            continue
+        receipt, candidate, apk = load_candidate(path, production=production, architectures=(abi,))
+        if any(candidate.get(key) != c.get(key) for key in identity):
+            label = "ARMv7" if name == "armv7" else name
+            raise ValueError(f"{label} candidate identity differs from primary candidate")
+        if any(other["architecture"] == abi or other_apk.name == apk.name for other, other_apk in installers):
+            raise ValueError("duplicate Android APK architecture or filename")
+        installers.append((candidate, apk))
+        receipts[f"{name}-candidate.json"] = receipt
     return installers, receipts
 
 
-def armv7_digest(args):
-    return sha256_file(Path(args.armv7_candidate)) if args.armv7_candidate else None
+def candidate_digests(hashes):
+    return {field: hashes[name] for name, field in CANDIDATE_DIGESTS.items() if name in hashes}
+
+
+def candidates_match(receipt, digests):
+    return all(receipt.get(field) == digests.get(field) for field in CANDIDATE_DIGESTS.values())
 
 
 def apk_artifacts(installers, public):
@@ -180,7 +192,8 @@ def publish_r2(args):
     files = [(prefix + apk.name, apk) for _, apk in installers]
     files.extend((prefix + name, path) for name, path in receipts.items())
     expected = {item["r2Key"]: item["sha256"] for item in body["artifacts"]}
-    expected.update({prefix + name: sha256_file(path) for name, path in receipts.items()})
+    receipt_hashes = {name: sha256_file(path) for name, path in receipts.items()}
+    expected.update({prefix + name: digest for name, digest in receipt_hashes.items()})
     from botocore.exceptions import ClientError
 
     def verify_stored(entry):
@@ -244,8 +257,7 @@ def publish_r2(args):
             "product": "android",
             "version": c["version"],
             "build_number": c["build_number"],
-            "candidate_sha256": expected[prefix + "candidate.json"],
-            **({"armv7_candidate_sha256": expected[prefix + "armv7-candidate.json"]} if args.armv7_candidate else {}),
+            **candidate_digests(receipt_hashes),
             "artifact_sha256": c["artifact"]["sha256"],
             "r2_prefix": prefix,
             "release": {"id": result["id"]},
@@ -309,13 +321,13 @@ def verify_android_channel_feed(feed, candidate, artifacts, expected_changelog=N
 
 def promote(args):
     installers, receipts = load_installers(args, production=not args.fixture)
-    candidate_path, c = receipts["candidate.json"], installers[0][0]
+    c = installers[0][0]
+    digests = candidate_digests({name: sha256_file(path) for name, path in receipts.items()})
     receipt = cli_release.read_json(args.publication)
     if (
         receipt.get("status") != "available"
         or receipt.get("product") != "android"
-        or receipt.get("candidate_sha256") != sha256_file(candidate_path)
-        or receipt.get("armv7_candidate_sha256") != armv7_digest(args)
+        or not candidates_match(receipt, digests)
         or bool(receipt.get("fixture")) != args.fixture
     ):
         raise ValueError("matching Android publication read-back receipt is required")
@@ -367,26 +379,28 @@ def promote(args):
         {
             "status": "promoted",
             "channel": channel_id,
-            "candidate_sha256": sha256_file(candidate_path),
-            **({"armv7_candidate_sha256": armv7_digest(args)} if args.armv7_candidate else {}),
+            **digests,
             "result": result,
             "fixture": args.fixture,
         },
     )
 
 
-def render_page(c, notes, channel, previous, generated, template, version_notes=None, armv7=None):
+def render_page(installers, notes, channel, previous, generated, template, version_notes=None):
+    c = installers[0][0]
     tag = f"android/v{c['version']}-build.{c['build_number']}"
     download = WEB + "/releases/download/" + quote(tag, safe="") + "/"
     rows = [
         "| Platform | Architecture | Format | Download |",
         "| --- | --- | --- | --- |",
     ]
-    for candidate in (c, armv7) if armv7 else (c,):
+    for candidate, _ in installers:
         apk = candidate["artifact"]["name"]
         rows.append(f"| Android | {candidate['architecture']} | APK | [{apk}]({download + quote(apk)}) |")
-    if armv7:
+    if [candidate["architecture"] for candidate, _ in installers] == ["arm64-v8a", "armeabi-v7a"]:
         rows.extend(["", "Check for updates on either ARM architecture under **Settings → About**."])
+    elif len(installers) > 1:
+        rows.extend(["", "Check for updates under **Settings → About**."])
     displayed = version_notes if channel == "stable" and version_notes else notes
     heading = "" if displayed is version_notes else f"## {c['version']} — Android build {c['build_number']}\n\n"
     changelog = (
@@ -446,7 +460,6 @@ def bundle_github(args):
     production = not (args.fixture or args.development)
     installers, receipts = load_installers(args, production)
     c = installers[0][0]
-    armv7 = installers[1][0] if len(installers) > 1 else None
     notes = resolve_changelog(c, args.source_root)
     output = Path(args.output).resolve()
     if output in {path.parent for path in receipts.values()}:
@@ -477,12 +490,12 @@ def bundle_github(args):
         if args.channel == "stable" else None
     )
     bodies = {
-        ch: render_page(c, notes, ch, args.previous_tag, generated, template, version_notes, armv7)
+        ch: render_page(installers, notes, ch, args.previous_tag, generated, template, version_notes)
         for ch in ("alpha", "stable")
     }
     if version_notes:
         bodies["legacy_stable"] = render_page(
-            c, notes, "stable", args.previous_tag, generated, template, armv7=armv7
+            installers, notes, "stable", args.previous_tag, generated, template
         )
     write_text(output / "release-notes.md", bodies[args.channel])
     context = {
@@ -502,14 +515,13 @@ def bundle_github(args):
     return c, files, bodies
 
 
-def matching_receipt(path, c, args, status, candidate_sha):
+def matching_receipt(path, c, args, status, digests):
     if not path:
         raise ValueError("required Android availability or promotion receipt is missing")
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if (
         data.get("status") != status
-        or data.get("candidate_sha256") != candidate_sha
-        or data.get("armv7_candidate_sha256") != armv7_digest(args)
+        or not candidates_match(data, digests)
         or bool(data.get("fixture")) != args.fixture
     ):
         raise ValueError("Android Release availability/promotion receipt mismatch")
@@ -555,9 +567,10 @@ def github_run(args):
     if args.operation == "preview":
         return receipt
     if args.operation == "publish":
-        matching_receipt(args.publication, c, args, "available", receipt["candidate_sha256"])
+        digests = candidate_digests(receipt["assets"])
+        matching_receipt(args.publication, c, args, "available", digests)
         if args.channel == "stable" or args.promotion:
-            matching_receipt(args.promotion, c, args, "promoted", receipt["candidate_sha256"])
+            matching_receipt(args.promotion, c, args, "promoted", digests)
     gh = gh_desktop.GitHub(args.api_base)
     prefix = "/repos/" + REPO
     ref = gh.api("GET", prefix + "/git/ref/tags/" + quote(tag, safe=""), missing=True)
@@ -681,8 +694,6 @@ def main():
     sub = p.add_subparsers(dest="command", required=True)
 
     pub = sub.add_parser("publish-r2")
-    pub.add_argument("--candidate", required=True)
-    pub.add_argument("--armv7-candidate")
     pub.add_argument("--source-root", type=Path, default=ROOT, help="Git checkout containing the candidate source commit")
     pub.add_argument("--endpoint", required=True)
     pub.add_argument("--bucket", default="uniclipboard-releases")
@@ -694,8 +705,6 @@ def main():
     pub.add_argument("--fixture", action="store_true")
 
     pro = sub.add_parser("promote")
-    pro.add_argument("--candidate", required=True)
-    pro.add_argument("--armv7-candidate")
     pro.add_argument("--publication", required=True)
     pro.add_argument("--admin", required=True)
     pro.add_argument("--public", default="https://release.uniclipboard.app")
@@ -708,8 +717,6 @@ def main():
 
     gh_cmd = sub.add_parser("github")
     gh_cmd.add_argument("operation", choices=["preview", "draft", "publish"])
-    gh_cmd.add_argument("--candidate", required=True)
-    gh_cmd.add_argument("--armv7-candidate", help="Additional armeabi-v7a APK candidate for GitHub Releases")
     gh_cmd.add_argument("--source-root", type=Path, default=ROOT, help="Git checkout containing the candidate source commit")
     gh_cmd.add_argument("--output", required=True)
     gh_cmd.add_argument("--template", type=Path, default=TEMPLATE)
@@ -721,6 +728,11 @@ def main():
     gh_cmd.add_argument("--api-base", default=API)
     gh_cmd.add_argument("--fixture", action="store_true")
     gh_cmd.add_argument("--development", action="store_true")
+
+    for command in (pub, pro, gh_cmd):
+        command.add_argument("--candidate", required=True)
+        for name, abi in EXTRA_APKS.items():
+            command.add_argument(f"--{name}-candidate", help=f"Additional {abi} APK candidate")
 
     args = p.parse_args()
     if args.command == "promote":

@@ -23,11 +23,14 @@ import ios_profiles  # noqa: E402
 import mobile  # noqa: E402
 
 
-def make_fake_apk(path: Path, abis=("arm64-v8a",)):
+def make_fake_apk(path: Path, abis=("arm64-v8a",), omit=None):
     with zipfile.ZipFile(path, "w") as zf:
         zf.writestr(zipfile.ZipInfo("AndroidManifest.xml"), b"binary-manifest-placeholder")
         for abi in abis:
-            zf.writestr(zipfile.ZipInfo(f"lib/{abi}/libgojni.so"), b"\x7fELF-placeholder-UNICSCV1\0\0\0\2" + abi.encode())
+            if omit != "libgojni.so":
+                zf.writestr(zipfile.ZipInfo(f"lib/{abi}/libgojni.so"), b"\x7fELF-placeholder-UNICSCV1\0\0\0\2" + abi.encode())
+            if omit != "libreactnative.so":
+                zf.writestr(zipfile.ZipInfo(f"lib/{abi}/libreactnative.so"), b"\x7fELF-placeholder-" + abi.encode())
 
 
 def write_executable(path: Path, body: str):
@@ -42,7 +45,7 @@ def test_mobile_candidate_apk(temp: Path, source_sha: str):
         '[products.android]\n'
         'version = "3.0.0"\n'
         'build_number = 205\n'
-        'targets = ["android-apk-arm64", "android-aab"]\n'
+        'targets = ["android-apk-arm64", "android-apk-armv7", "android-apk-x86_64", "android-aab"]\n'
         'application_id = "app.uniclipboard.android"\n'
         'legacy_build_floor = 204\n'
         '[products.ios]\n'
@@ -75,37 +78,39 @@ def test_mobile_candidate_apk(temp: Path, source_sha: str):
     )
     cand_dir = temp / "android-cand"
     cand_dir.mkdir()
-    apk = cand_dir / "unic-android-3.0.0-205-arm64-v8a.apk"
-    make_fake_apk(apk, abis=("arm64-v8a",))
-
-    cand_json = cand_dir / "candidate.json"
-    mobile.candidate(
-        "android",
-        apk,
-        cand_json,
-        aapt2=str(aapt2),
-        apksigner=str(apksigner),
-        architecture="arm64-v8a",
-        require_v3_rotation_from=legacy_sha,
-        metadata_path=meta,
-        published_at="2026-11-26T08:00:00Z",
-        source_sha=source_sha,
-        fixture=True,
-    )
-    data = json.loads(cand_json.read_text(encoding="utf-8"))
-    assert data["product"] == "android"
-    assert data["format"] == "apk"
-    assert data["architecture"] == "arm64-v8a"
-    assert data["version"] == "3.0.0"
-    assert data["build_number"] == 205
-    assert data["sync_compat_version"] == 2
-    assert data["artifact"]["name"] == apk.name
+    for abi, receipt in (
+        ("arm64-v8a", "candidate.json"),
+        ("armeabi-v7a", "armv7-candidate.json"),
+        ("x86_64", "x86_64-candidate.json"),
+    ):
+        apk = cand_dir / f"unic-android-3.0.0-205-{abi}.apk"
+        make_fake_apk(apk, abis=(abi,))
+        cand_json = cand_dir / receipt
+        mobile.candidate(
+            "android", apk, cand_json,
+            aapt2=str(aapt2),
+            apksigner=str(apksigner),
+            architecture=abi,
+            require_v3_rotation_from=legacy_sha,
+            metadata_path=meta,
+            published_at="2026-11-26T08:00:00Z",
+            source_sha=source_sha,
+            fixture=True,
+        )
+        data = json.loads(cand_json.read_text(encoding="utf-8"))
+        assert data["product"] == "android"
+        assert data["format"] == "apk"
+        assert data["architecture"] == abi
+        assert data["version"] == "3.0.0"
+        assert data["build_number"] == 205
+        assert data["sync_compat_version"] == 2
+        assert data["artifact"]["name"] == apk.name
 
     # Reject mismatched legacy rotation lineage root.
     try:
         mobile.candidate(
             "android",
-            apk,
+            cand_dir / "unic-android-3.0.0-205-arm64-v8a.apk",
             temp / "bad-lineage.json",
             aapt2=str(aapt2),
             apksigner=str(apksigner),
@@ -140,7 +145,19 @@ def test_mobile_candidate_apk(temp: Path, source_sha: str):
     else:
         raise AssertionError("expected ABI mismatch failure")
 
-    return cand_json, apk
+    for missing in ("libgojni.so", "libreactnative.so"):
+        make_fake_apk(bad_apk, abis=("x86_64",), omit=missing)
+        try:
+            mobile.candidate(
+                "android", bad_apk, temp / "bad.json", aapt2=str(aapt2),
+                architecture="x86_64", metadata_path=meta, source_sha=source_sha, fixture=True,
+            )
+        except ValueError as err:
+            assert missing in str(err)
+        else:
+            raise AssertionError(f"accepted x86_64 APK without {missing}")
+
+    return cand_dir
 
 
 def commit_fixture_source(root: Path, message: str) -> str:
@@ -333,8 +350,9 @@ def test_ios_github_delivery(temp, base, env, git_refs, releases, assets, regist
 
 
 def test_mobile_delivery_end_to_end(
-    temp: Path, cand_json: Path, apk: Path, source_root: Path, rejected_sha: str, expected_notes: dict,
+    temp: Path, cand_dir: Path, source_root: Path, rejected_sha: str, expected_notes: dict,
 ):
+    cand_json = cand_dir / "candidate.json"
     candidate = json.loads(cand_json.read_text(encoding="utf-8"))
     source_sha = candidate["source_sha"]
 
@@ -575,19 +593,14 @@ def test_mobile_delivery_end_to_end(
         pro_receipt = temp / "promotion.json"
         rejected_candidate = cand_json.with_name("missing-translation.json")
         rejected_candidate.write_text(json.dumps({**candidate, "source_sha": rejected_sha}), encoding="utf-8")
-        armv7_apk = apk.with_name("unic-android-3.0.0-205-armeabi-v7a.apk")
-        make_fake_apk(armv7_apk, abis=("armeabi-v7a",))
-        armv7_candidate = cand_json.with_name("armv7-candidate.json")
-        armv7 = {
-            **candidate,
-            "architecture": "armeabi-v7a",
-            "artifact": {
-                "name": armv7_apk.name,
-                "sha256": hashlib.sha256(armv7_apk.read_bytes()).hexdigest(),
-                "bytes": armv7_apk.stat().st_size,
-            },
-        }
-        armv7_args = ["--armv7-candidate", str(armv7_candidate)]
+        armv7_candidate = cand_dir / "armv7-candidate.json"
+        x86_64_candidate = cand_dir / "x86_64-candidate.json"
+        armv7 = json.loads(armv7_candidate.read_bytes())
+        x86_64 = json.loads(x86_64_candidate.read_bytes())
+        candidates = [candidate, armv7, x86_64]
+        apk_names = [item["artifact"]["name"] for item in candidates]
+        arm_args = ["--candidate", str(cand_json), "--armv7-candidate", str(armv7_candidate)]
+        candidate_args = [*arm_args, "--x86_64-candidate", str(x86_64_candidate)]
         draft_command = [
             sys.executable, str(ROOT / "tools/release/android_release.py"),
             "github", "draft",
@@ -606,25 +619,33 @@ def test_mobile_delivery_end_to_end(
         assert rejected.returncode != 0 and "missing Android changelog" in rejected.stderr, rejected.stderr
         assert not git_refs and not releases and not assets
 
-        armv7_candidate.write_text(json.dumps({**armv7, "source_sha": rejected_sha}), encoding="utf-8")
-        draft_command += armv7_args
-        rejected = subprocess.run(
-            draft_command + ["--candidate", str(cand_json)], capture_output=True, text=True, env=env,
-        )
-        assert rejected.returncode != 0 and "ARMv7 candidate identity" in rejected.stderr, rejected.stderr
-        assert not git_refs and not releases and not assets
-        armv7_candidate.write_text(json.dumps(armv7), encoding="utf-8")
+        preview = draft_command.copy()
+        preview[preview.index("draft")] = "preview"
+        subprocess.run(preview + arm_args, check=True, env=env)
+        assert "either ARM architecture" in (gh_out / "release-notes.md").read_text(encoding="utf-8")
+        for path, invalid, reason in (
+            (armv7_candidate, {**armv7, "source_sha": rejected_sha}, "ARMv7 candidate identity"),
+            (x86_64_candidate, {**x86_64, "source_sha": rejected_sha}, "x86_64 candidate identity"),
+            (x86_64_candidate, {**x86_64, "sync_compat_version": 3}, "x86_64 candidate identity"),
+            (x86_64_candidate, {**x86_64, "architecture": "arm64-v8a"}, "unsupported Android APK architecture"),
+            (x86_64_candidate, {**x86_64, "artifact": armv7["artifact"]}, "duplicate Android APK"),
+            (cand_json, {**candidate, "architecture": "x86_64"}, "duplicate Android APK"),
+        ):
+            original = path.read_bytes()
+            path.write_text(json.dumps(invalid), encoding="utf-8")
+            invalid_draft = subprocess.run(draft_command + candidate_args, capture_output=True, text=True, env=env)
+            assert invalid_draft.returncode != 0 and reason in invalid_draft.stderr, invalid_draft.stderr
+            assert not git_refs and not releases and not assets
+            path.write_bytes(original)
 
         # 1. Stage GitHub draft
-        subprocess.run(
-            draft_command + ["--candidate", str(cand_json)],
-            check=True,
-            env=env,
-        )
+        subprocess.run(draft_command + candidate_args, check=True, env=env)
         assert releases[0]["draft"] is True
         assert releases[0]["prerelease"] is True
         assert releases[0]["name"] == "Unic Android 3.0.0 (build 205)"
-        assert f"| armeabi-v7a | APK | [{armv7_apk.name}]" in releases[0]["body"]
+        for item in candidates:
+            assert f"| {item['architecture']} | APK | [{item['artifact']['name']}]" in releases[0]["body"]
+        assert "either ARM architecture" not in releases[0]["body"]
         expected_paths = "release/changelogs/android/v3.0.0-build.205"
         for suffix in (".md", ".zh.md"):
             assert f"/blob/{source_sha}/{expected_paths}{suffix}" in releases[0]["body"]
@@ -642,7 +663,7 @@ def test_mobile_delivery_end_to_end(
         # A retry accepts a draft created by the previous release script.
         draft_assets = {a["name"]: (a["id"], a["digest"]) for a in assets.values()}
         releases[0]["name"] = "UniClipboard Android 3.0.0 (build 205)"
-        subprocess.run(draft_command + ["--candidate", str(cand_json)], check=True, env=env)
+        subprocess.run(draft_command + candidate_args, check=True, env=env)
         assert len(releases) == 1
         assert releases[0]["name"] == "UniClipboard Android 3.0.0 (build 205)"
         assert {a["name"]: (a["id"], a["digest"]) for a in assets.values()} == draft_assets
@@ -653,8 +674,7 @@ def test_mobile_delivery_end_to_end(
             [
                 sys.executable, str(ROOT / "tools/release/android_release.py"),
                 "publish-r2",
-                *armv7_args,
-                "--candidate", str(cand_json),
+                *candidate_args,
                 "--source-root", str(source_root),
                 "--endpoint", base,
                 "--admin", base,
@@ -668,24 +688,24 @@ def test_mobile_delivery_end_to_end(
         )
         pub = json.loads(pub_receipt.read_text())
         assert pub["status"] == "available"
-        assert "artifacts/android/3.0.0/build.205/" + apk.name in objects
+        x86_64_digest = hashlib.sha256(x86_64_candidate.read_bytes()).hexdigest()
+        assert pub["x86_64_candidate_sha256"] == x86_64_digest
+        assert objects["artifacts/android/3.0.0/build.205/x86_64-candidate.json"] == x86_64_candidate.read_bytes()
         assert "artifacts/android/3.0.0/build.205/publication.json" in objects
         assert len(registrations) == 1
         assert registrations[0]["notes"] == expected_updater_notes
         assert registrations[0]["source"] == source_sha
-        assert [entry["filename"] for entry in registrations[0]["artifacts"]] == [apk.name, armv7_apk.name]
-        for entry, expected in zip(registrations[0]["artifacts"], [candidate, armv7], strict=True):
+        assert [entry["filename"] for entry in registrations[0]["artifacts"]] == apk_names
+        for entry, expected in zip(registrations[0]["artifacts"], candidates, strict=True):
             assert entry["architecture"] == expected["architecture"]
             assert entry["downloadUrl"] == base + "/" + entry["r2Key"]
             assert hashlib.sha256(objects[entry["r2Key"]]).hexdigest() == expected["artifact"]["sha256"] == entry["sha256"]
-        assert pub["objects"] == 4
+        assert pub["objects"] == 6
 
         # 3. Promote android/alpha and verify public feed read-back
         promote_alpha = [
             sys.executable, str(ROOT / "tools/release/android_release.py"),
             "promote",
-            "--candidate", str(cand_json),
-            *armv7_args,
             "--publication", str(pub_receipt),
             "--admin", base,
             "--public", base,
@@ -695,66 +715,74 @@ def test_mobile_delivery_end_to_end(
             "--receipt", str(pro_receipt),
             "--fixture",
         ]
+        omitted = subprocess.run(promote_alpha + arm_args, capture_output=True, text=True, env=env)
+        assert omitted.returncode != 0 and "publication read-back receipt" in omitted.stderr, omitted.stderr
+        assert channels["android/alpha"]["release"] is None
+        promote_alpha += candidate_args
         subprocess.run(promote_alpha, check=True, env=env)
-        assert json.loads(pro_receipt.read_text())["status"] == "promoted"
+        promoted = json.loads(pro_receipt.read_text())
+        assert promoted["status"] == "promoted"
+        assert promoted["x86_64_candidate_sha256"] == x86_64_digest
 
         # A retry must reject a partial or altered public feed even after selection.
         failed_receipt = temp / "rejected-promotion.json"
         promote_alpha[promote_alpha.index("--receipt") + 1] = str(failed_receipt)
         alpha = channels["android/alpha"]["release"]
-        primary, secondary = alpha["artifacts"]
-        for artifacts in (
-            [primary],
-            [primary, {**secondary, "architecture": "arm64-v8a"}],
-            [primary, {**secondary, "downloadUrl": primary["downloadUrl"]}],
-            [primary, {**secondary, "sha256": primary["sha256"]}],
-        ):
-            alpha["artifacts"] = artifacts
-            invalid = subprocess.run(promote_alpha, capture_output=True, text=True, env=env)
-            assert invalid.returncode != 0 and "does not match accepted APKs" in invalid.stderr, invalid.stderr
-            assert json.loads(failed_receipt.read_text())["status"] == "failed"
-        alpha["artifacts"] = [primary, secondary]
+        artifacts = alpha["artifacts"]
+        primary, armv7_item, x86_64_item = artifacts
+        for extra, other in ((armv7_item, x86_64_item), (x86_64_item, armv7_item)):
+            for altered in (
+                [primary, other],
+                [primary, other, {**extra, "architecture": primary["architecture"]}],
+                [primary, other, {**extra, "downloadUrl": primary["downloadUrl"]}],
+                [primary, other, {**extra, "sha256": primary["sha256"]}],
+            ):
+                alpha["artifacts"] = altered
+                invalid = subprocess.run(promote_alpha, capture_output=True, text=True, env=env)
+                assert invalid.returncode != 0 and "does not match accepted APKs" in invalid.stderr, invalid.stderr
+                assert json.loads(failed_receipt.read_text())["status"] == "failed"
+        alpha["artifacts"] = artifacts
 
         # 4. Publish GitHub prerelease
-        subprocess.run(
-            [
-                sys.executable, str(ROOT / "tools/release/android_release.py"),
-                "github", "publish",
-                "--candidate", str(cand_json),
-                "--source-root", str(source_root),
-                "--output", str(gh_out),
-                *armv7_args,
-                "--channel", "alpha",
-                "--publication", str(pub_receipt),
-                "--promotion", str(pro_receipt),
-                "--api-base", base,
-                "--fixture",
-            ],
-            check=True,
-            env=env,
-        )
+        publish = [
+            sys.executable, str(ROOT / "tools/release/android_release.py"),
+            "github", "publish", *candidate_args,
+            "--source-root", str(source_root), "--output", str(gh_out),
+            "--channel", "alpha", "--publication", str(pub_receipt),
+            "--promotion", str(pro_receipt), "--api-base", base, "--fixture",
+        ]
+        for path, receipt in ((pub_receipt, pub), (pro_receipt, promoted)):
+            original = path.read_bytes()
+            path.write_text(json.dumps({**receipt, "x86_64_candidate_sha256": "0" * 64}), encoding="utf-8")
+            invalid = subprocess.run(publish, capture_output=True, text=True, env=env)
+            assert invalid.returncode != 0 and "receipt mismatch" in invalid.stderr, invalid.stderr
+            assert releases[0]["draft"] is True
+            path.write_bytes(original)
+        subprocess.run(publish, check=True, env=env)
         assert releases[0]["draft"] is False
         assert releases[0]["prerelease"] is True
         alpha_body = releases[0]["body"]
         assert releases[0]["name"] == "Unic Android 3.0.0 (build 205)"
-        assert {a["name"] for a in assets.values()} == {
-            apk.name,
-            armv7_apk.name,
+        expected_assets = {
+            *apk_names,
             armv7_candidate.name,
+            x86_64_candidate.name,
             "candidate.json",
             "android-notes.json",
             "release-page.json",
             "SHA256SUMS.txt",
         }
+        assert {a["name"] for a in assets.values()} == expected_assets
         checksums = next(a["bytes"].decode() for a in assets.values() if a["name"] == "SHA256SUMS.txt")
         assert f"{release_context['notes_sha256']}  android-notes.json" in checksums.splitlines()
-        assert f"{armv7['artifact']['sha256']}  {armv7_apk.name}" in checksums.splitlines()
+        for item in candidates:
+            assert f"{item['artifact']['sha256']}  {item['artifact']['name']}" in checksums.splitlines()
+        assert f"{x86_64_digest}  {x86_64_candidate.name}" in checksums.splitlines()
         stable_promotion = temp / "stable-promotion.json"
         subprocess.run(
             [
                 sys.executable, str(ROOT / "tools/release/android_release.py"),
-                "promote", "--candidate", str(cand_json),
-                *armv7_args,
+                "promote", *candidate_args,
                 "--publication", str(pub_receipt),
                 "--admin", base, "--public", base,
                 "--channel", "stable", "--expected-revision", "auto",
@@ -766,8 +794,7 @@ def test_mobile_delivery_end_to_end(
         subprocess.run(
             [
                 sys.executable, str(ROOT / "tools/release/android_release.py"),
-                "promote", "--candidate", str(cand_json),
-                *armv7_args,
+                "promote", *candidate_args,
                 "--publication", str(pub_receipt),
                 "--admin", base, "--public", base,
                 "--channel", "stable", "--expected-revision", "auto",
@@ -782,9 +809,8 @@ def test_mobile_delivery_end_to_end(
         subprocess.run(
             [
                 sys.executable, str(ROOT / "tools/release/android_release.py"),
-                "github", "publish", "--candidate", str(cand_json),
+                "github", "publish", *candidate_args,
                 "--source-root", str(source_root), "--output", str(gh_out),
-                *armv7_args,
                 "--channel", "stable", "--publication", str(pub_receipt),
                 "--promotion", str(stable_promotion), "--api-base", base, "--fixture",
             ],
@@ -796,10 +822,7 @@ def test_mobile_delivery_end_to_end(
         assert "Earlier Android feature. (#1204, v3.0.0 build 204)" in stable_body
         assert "Alpha Android notes. (v3.0.0 build 205)" in stable_body
         assert "## v3.0.0-build.204" not in stable_body
-        assert {a["name"] for a in assets.values()} == {
-            apk.name, armv7_apk.name, armv7_candidate.name, "candidate.json", "android-notes.json",
-            "release-page.json", "SHA256SUMS.txt",
-        }
+        assert {a["name"] for a in assets.values()} == expected_assets
         legacy_stable_body = alpha_body.replace(
             "## Prerelease Warning\n\nThis is an alpha release for testing.\n\n", ""
         )
@@ -807,9 +830,8 @@ def test_mobile_delivery_end_to_end(
         subprocess.run(
             [
                 sys.executable, str(ROOT / "tools/release/android_release.py"),
-                "github", "publish", "--candidate", str(cand_json),
+                "github", "publish", *candidate_args,
                 "--source-root", str(source_root), "--output", str(gh_out),
-                *armv7_args,
                 "--channel", "stable", "--publication", str(pub_receipt),
                 "--promotion", str(stable_promotion), "--api-base", base, "--fixture",
             ],
@@ -823,9 +845,10 @@ def test_mobile_delivery_end_to_end(
             "fixture_head_sha": rejected_sha,
             "checks": [
                 "missing committed translation rejected before GitHub writes",
-                "ARMv7 candidate source mismatch rejected before GitHub writes",
-                "Both APKs verified on GitHub, R2 and FlareRelease in one build",
-                "Promotion rejects missing ARMv7, incorrect ABI, URL or digest",
+                "Inconsistent ARMv7 and x86_64 candidates rejected before GitHub writes",
+                "ARM64, ARMv7 and x86_64 APKs verified on GitHub, R2 and FlareRelease in one build",
+                "Promotion rejects missing APKs, incorrect ABI, URL or digest",
+                "GitHub publication rejects modified x86_64 receipt digests",
                 "GitHub page and links use the candidate commit",
                 "New GitHub drafts and published prereleases use the Unic title",
                 "GitHub retry accepts the legacy title and reuses exact draft attachments",
@@ -1030,9 +1053,9 @@ def main():
         zh_path.unlink()
         rejected_sha = commit_fixture_source(source_root, "Remove Android translation from later revision")
         zh_path.write_text("## v3.0.0-build.205 (android) - 2026-11-26\n\n- Decoy working-tree translation.\n", encoding="utf-8")
-        cand_json, apk = test_mobile_candidate_apk(temp, source_sha)
+        cand_dir = test_mobile_candidate_apk(temp, source_sha)
         android_receipt, ios_receipt = test_mobile_delivery_end_to_end(
-            temp, cand_json, apk, source_root, rejected_sha, notes,
+            temp, cand_dir, source_root, rejected_sha, notes,
         )
         test_ios_asc_profiles(temp)
     if args.output:

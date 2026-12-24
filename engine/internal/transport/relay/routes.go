@@ -180,6 +180,10 @@ func (f *Fleet) promote(trusted []string) []string {
 func (r *Routes) Withdraw(peerID string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.withdrawLocked(peerID)
+}
+
+func (r *Routes) withdrawLocked(peerID string) bool {
 	delete(r.pending, peerID)
 	deleted, err := r.Store.DeleteRelayRoute(peerID)
 	return err == nil && deleted
@@ -281,11 +285,31 @@ func (mb *Mailbox) startRegistration(hash string, limit int64, forProfile bool) 
 	return attempt
 }
 
-func (mb *Mailbox) register(ctx context.Context, hash string, limit int64) error {
-	if err := ctx.Err(); err != nil {
-		return err
+func (mb *Mailbox) admitSender(peerID string, limit int64, saved *store.RelayToken) (store.RelayToken, *senderRegistration) {
+	routes := mb.fleet.cfg.Routes
+	routes.mu.Lock()
+	defer routes.mu.Unlock()
+	if _, ok := routes.trusted(peerID); !ok {
+		return store.RelayToken{}, nil
 	}
-	attempt := mb.startRegistration(hash, limit, true)
+	origin := mb.Client.Origin()
+	var token store.RelayToken
+	var err error
+	if saved == nil {
+		token, err = routes.token(peerID, origin)
+	} else {
+		token, err = routes.Store.RelayToken(peerID, origin)
+		if token.TokenHash != saved.TokenHash {
+			return store.RelayToken{}, nil
+		}
+	}
+	if err != nil || token.DeliveryToken == "" {
+		return store.RelayToken{}, nil
+	}
+	return token, mb.startRegistration(token.TokenHash, limit, saved == nil)
+}
+
+func (mb *Mailbox) waitRegistration(ctx context.Context, attempt *senderRegistration) error {
 	if attempt == nil {
 		return context.Canceled
 	}
@@ -350,12 +374,9 @@ func (mb *Mailbox) restoreSenders() {
 		if tok.RelayOrigin != mb.Client.Origin() {
 			continue
 		}
-		if _, ok := r.trusted(tok.DeviceID); !ok {
-			continue
-		}
-		attempt := mb.startRegistration(tok.TokenHash, limit, false)
+		_, attempt := mb.admitSender(tok.DeviceID, limit, &tok)
 		if attempt == nil {
-			return
+			continue
 		}
 		select {
 		case <-mb.Context.Done():
@@ -387,17 +408,21 @@ func (f *Fleet) Profile(peerID string, multi bool) (plugin.RelayProfile, bool, e
 			return plugin.RelayProfile{}, false, nil
 		}
 	}
-	if _, ok := f.cfg.Routes.trusted(peerID); !ok {
+	limit, _ := f.LimitFor(mb.Client)
+	if err := ctx.Err(); err != nil {
+		return plugin.RelayProfile{}, false, err
+	}
+	tok, attempt := mb.admitSender(peerID, limit, nil)
+	if tok.DeliveryToken == "" {
 		return plugin.RelayProfile{}, false, nil
+	}
+	if err := mb.waitRegistration(ctx, attempt); err != nil {
+		return plugin.RelayProfile{}, false, err
 	}
 	origin := mb.Client.Origin()
-	tok, err := f.cfg.Routes.token(peerID, origin)
-	if err != nil || tok.DeliveryToken == "" {
+	current, err := f.cfg.Routes.Store.RelayToken(peerID, origin)
+	if err != nil || current.TokenHash != tok.TokenHash {
 		return plugin.RelayProfile{}, false, nil
-	}
-	limit, _ := f.LimitFor(mb.Client)
-	if err := mb.register(ctx, tok.TokenHash, limit); err != nil {
-		return plugin.RelayProfile{}, false, err
 	}
 	if official && f.cfg.Routes.Store.RememberOfficialRelayMailbox(origin) != nil {
 		return plugin.RelayProfile{}, false, nil
@@ -425,8 +450,10 @@ func (mb *Mailbox) cancelRegistration(hash string) *senderRegistration {
 }
 
 func (r *Routes) Revoke(f *Fleet, peerID string) {
-	r.Withdraw(peerID)
+	r.mu.Lock()
+	r.withdrawLocked(peerID)
 	tokens, err := r.Store.DeleteRelayTokens(peerID)
+	r.mu.Unlock()
 	if err != nil || len(tokens) == 0 {
 		return
 	}

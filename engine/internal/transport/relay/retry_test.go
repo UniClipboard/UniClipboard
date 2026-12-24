@@ -85,6 +85,13 @@ type idleReceiver struct{ Receiver }
 
 func (idleReceiver) RelayPending(context.Context, []Message, time.Time) error { return nil }
 
+func (mb *Mailbox) register(ctx context.Context, hash string, limit int64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return mb.waitRegistration(ctx, mb.startRegistration(hash, limit, true))
+}
+
 func retryFleet(t *testing.T, transport *retryTransport, auth api.OfficialRelayAuthProvider) *Fleet {
 	t.Helper()
 	owner, err := identity.FromSeed(make([]byte, 32))
@@ -334,8 +341,13 @@ func TestSenderRegistrationCooldown(t *testing.T) {
 
 func trustedRetryPeer(t *testing.T, fleet *Fleet) string {
 	t.Helper()
+	return trustedRetryPeerWithSeed(t, fleet, 1)
+}
+
+func trustedRetryPeerWithSeed(t *testing.T, fleet *Fleet, first byte) string {
+	t.Helper()
 	seed := make([]byte, 32)
-	seed[0] = 1
+	seed[0] = first
 	peer, err := identity.FromSeed(seed)
 	if err != nil {
 		t.Fatal(err)
@@ -778,6 +790,91 @@ func TestSenderRegistrationRevocationBudget(t *testing.T) {
 		}
 		if transport.registrations.Load() != 1 || transport.revocations.Load() != 1 {
 			t.Fatalf("got %d registrations and %d deletions", transport.registrations.Load(), transport.revocations.Load())
+		}
+	})
+}
+
+func TestSenderRegistrationRevocationOverlap(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{replyAfterCancel: time.Second, revokeDelay: 1500 * time.Millisecond}
+		transport.registerStatus.Store(http.StatusNoContent)
+		fleet := retryFleet(t, transport, nil)
+		peerID := trustedRetryPeer(t, fleet)
+		fleet.Primary.restoreSenders()
+		start := time.Now()
+		done := make(chan time.Duration, 1)
+		go func() {
+			fleet.cfg.Routes.Revoke(fleet, peerID)
+			done <- time.Since(start)
+		}()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if transport.revocations.Load() != 2 {
+			t.Fatal("the second deletion did not overlap the first")
+		}
+		if elapsed := <-done; elapsed > CleanupTimeout {
+			t.Fatalf("overlapping deletions took %v", elapsed)
+		}
+	})
+}
+
+func TestSenderRegistrationRevocationStartupSnapshot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{registerGate: make(chan struct{})}
+		transport.registerStatus.Store(http.StatusNoContent)
+		fleet := retryFleet(t, transport, nil)
+		trustedRetryPeer(t, fleet)
+		trustedRetryPeerWithSeed(t, fleet, 2)
+		routes := fleet.cfg.Routes
+		tokens, err := routes.Store.RelayTokens()
+		if err != nil || len(tokens) != 2 {
+			t.Fatal("expected two saved senders")
+		}
+		go fleet.Primary.restoreSenders()
+		synctest.Wait()
+		if transport.registrations.Load() != 1 {
+			t.Fatal("startup did not stop at the first sender")
+		}
+		pending := tokens[0]
+		if fleet.Primary.registrations[pending.TokenHash] != nil {
+			pending = tokens[1]
+		}
+		routes.Revoke(fleet, pending.DeviceID)
+		close(transport.registerGate)
+		synctest.Wait()
+		if transport.registrations.Load() != 1 || transport.revocations.Load() != 1 {
+			t.Fatal("startup restored a sender from a stale token snapshot")
+		}
+		if _, err := routes.Store.RelayToken(pending.DeviceID, pending.RelayOrigin); !errors.Is(err, store.ErrRelayTokenNotFound) {
+			t.Fatal("startup recreated a revoked token")
+		}
+	})
+}
+
+func TestSenderRegistrationRevocationProfile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{registerGate: make(chan struct{})}
+		transport.registerStatus.Store(http.StatusNoContent)
+		fleet := retryFleet(t, transport, nil)
+		peerID := trustedRetryPeer(t, fleet)
+		published := make(chan bool, 1)
+		go func() {
+			_, ok, _ := fleet.Profile(peerID, false)
+			published <- ok
+		}()
+		synctest.Wait()
+		if transport.registrations.Load() != 1 {
+			t.Fatal("profile registration did not start")
+		}
+		if _, err := fleet.cfg.Routes.Store.DeleteRelayTokens(peerID); err != nil {
+			t.Fatal(err)
+		}
+		close(transport.registerGate)
+		if <-published {
+			t.Fatal("profile advertised a token removed before registration completed")
+		}
+		if _, err := fleet.cfg.Routes.Store.RelayToken(peerID, fleet.Primary.Client.Origin()); !errors.Is(err, store.ErrRelayTokenNotFound) {
+			t.Fatal("profile validation recreated a revoked token")
 		}
 	})
 }

@@ -8,13 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/skip2/go-qrcode"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 )
 
@@ -92,26 +91,26 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 				Date:   "今天 15:34",
 			},
 		})
-		desk.d.live.read.Rows[0].VerificationCode = "004217"
-		desk.d.live.read.Rows[1].VerificationCode = "004318"
-		desk.d.live.read.Rows[2].ColorPreview = &blue
-		desk.d.live.read.Rows[3].ColorPreview = &pale
-		desk.d.live.read.Rows[4].JSONPreview = &jsonSummary
-		desk.d.live.read.Rows[5].Image = qrImg
-		desk.d.live.read.Rows[5].QRPreview = "https://example.invalid/share"
-		desk.d.live.read.Rows[6].Image = qrImg
-		desk.d.live.read.Rows[6].QRPreview = "WIFI:T:WPA;S:Studio;P:secret;;"
+		desk.d.live.Browse.Rows[0].VerificationCode = "004217"
+		desk.d.live.Browse.Rows[1].VerificationCode = "004318"
+		desk.d.live.Browse.Rows[2].ColorPreview = &blue
+		desk.d.live.Browse.Rows[3].ColorPreview = &pale
+		desk.d.live.Browse.Rows[4].JSONPreview = &jsonSummary
+		desk.d.live.Browse.Rows[5].Image = qrImg
+		desk.d.live.Browse.Rows[5].QRPreview = "https://example.invalid/share"
+		desk.d.live.Browse.Rows[6].Image = qrImg
+		desk.d.live.Browse.Rows[6].QRPreview = "WIFI:T:WPA;S:Studio;P:secret;;"
 
 		return desk
 	}
 	desk := build()
 	var copied []string
 	var opened string
-	desk.d.live.read.CopyText = func(text string) error {
+	desk.d.live.Browse.CopyText = func(text string) error {
 		copied = append(copied, text)
 		return nil
 	}
-	desk.d.live.read.OpenURL = func(u string) error {
+	desk.d.live.Browse.OpenURL = func(u string) error {
 		opened = u
 		return nil
 	}
@@ -268,7 +267,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 			{"qr-url", "04-qr-light"},
 		} {
 			desk.d.theme = "light"
-			desk.d.live.read.Layout = "list"
+			desk.d.live.Browse.Layout = "list"
 			desk.d.inspector = false
 			desk.d.selectEntry(tc.id)
 			tt := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{Dark: false})
@@ -293,7 +292,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 			{"qr-url", "grid", "08-qr-drawer-dark"},
 		} {
 			desk.d.theme = "dark"
-			desk.d.live.read.Layout = tc.layout
+			desk.d.live.Browse.Layout = tc.layout
 			desk.d.inspector = tc.layout == "grid"
 			desk.d.selectEntry(tc.id)
 			tt := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{Dark: true})
@@ -309,7 +308,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 
 	for _, theme := range []string{"light", "dark"} {
 		desk.d.theme = theme
-		desk.d.live.read.Layout = "grid"
+		desk.d.live.Browse.Layout = "grid"
 		desk.d.inspector = true
 		for _, id := range []string{"otp-msg", "color-rgb", "json-obj", "qr-url"} {
 			desk.d.selectEntry(id)
@@ -381,13 +380,13 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 		{ID: "vid-muted", Title: "bug-repro.webm", Text: "bug-repro.webm", Kind: "file", Source: "local", Size: "4.8 MB", Date: "今天 09:42"},
 		{ID: "vid-multi", Title: "teaser-zh.mp4", Text: "teaser-zh.mp4\nsubtitles.srt", Kind: "file", Source: "local", Size: "78.4 MB", Date: "昨天 19:15"},
 	})
-	desk.d.live.read.Rows[0].VideoPreview = &vp4K
-	desk.d.live.read.Rows[1].VideoPreview = &vpPortrait
-	desk.d.live.read.Rows[2].VideoPreview = &vpMuted
-	desk.d.live.read.Rows[3].VideoPreview = &vpMulti
+	desk.d.live.Browse.Rows[0].VideoPreview = &vp4K
+	desk.d.live.Browse.Rows[1].VideoPreview = &vpPortrait
+	desk.d.live.Browse.Rows[2].VideoPreview = &vpMuted
+	desk.d.live.Browse.Rows[3].VideoPreview = &vpMulti
 
 	var copied []string
-	desk.d.live.read.CopyText = func(text string) error {
+	desk.d.live.Browse.CopyText = func(text string) error {
 		copied = append(copied, text)
 		return nil
 	}
@@ -435,7 +434,7 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 	// Verify Grid view + D1-b floating drawer in both light and dark themes.
 	for _, theme := range []string{"light", "dark"} {
 		desk.d.theme = theme
-		desk.d.live.read.Layout = "grid"
+		desk.d.live.Browse.Layout = "grid"
 		desk.d.inspector = true
 		for _, id := range []string{"vid-4k", "vid-portrait", "vid-muted", "vid-multi"} {
 			desk.d.selectEntry(id)
@@ -461,7 +460,7 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 			}
 			_ = f.Close()
 		}
-		desk.d.live.toasts = desktopkit.ToastStore{}
+		desk.d.live.Toasts = desktopkit.ToastStore{}
 		for _, tc := range []struct {
 			id     string
 			layout string
@@ -475,7 +474,7 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 			{"vid-multi", "grid", "dark", "video-05-multi-grid-drawer-dark"},
 		} {
 			desk.d.theme = tc.theme
-			desk.d.live.read.Layout = tc.layout
+			desk.d.live.Browse.Layout = tc.layout
 			desk.d.inspector = tc.layout == "grid"
 			desk.d.selectEntry(tc.id)
 			snapTT := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{Dark: tc.theme == "dark"})
@@ -526,20 +525,20 @@ func TestGridLinkAndSparseVideoCardDisplay(t *testing.T) {
 			Tags:   []string{"builtin:link"},
 		},
 	})
-	desk.d.live.read.Rows[0].LinkPreview = &browse.Link{
+	desk.d.live.Browse.Rows[0].LinkPreview = &browse.Link{
 		SiteName:    "preview.docs.uniclipboard.app",
 		Title:       "本地审计日志 - Unic",
 		Description: "在桌面端查看剪贴板追踪，解读传输回执与设备同步状态。",
 		Canonical:   "https://preview.docs.uniclipboard.app/guide/audit",
 	}
-	desk.d.live.read.Rows[1].VideoPreview = &builtinpreview.VideoPreview{
+	desk.d.live.Browse.Rows[1].VideoPreview = &builtinpreview.VideoPreview{
 		Filename:   "ScreenRecording_12-02-2026 10.32.45.mp4",
 		Container:  "MP4",
 		FileCount:  1,
 		VideoCount: 1,
 	}
 	hasAudio := true
-	desk.d.live.read.Rows[2].VideoPreview = &builtinpreview.VideoPreview{
+	desk.d.live.Browse.Rows[2].VideoPreview = &builtinpreview.VideoPreview{
 		Filename:   "unic-demo-4k.mp4",
 		Container:  "MP4",
 		DurationMS: 102000,
@@ -552,7 +551,7 @@ func TestGridLinkAndSparseVideoCardDisplay(t *testing.T) {
 		FileCount:  1,
 		VideoCount: 1,
 	}
-	desk.d.live.read.Rows[3].LinkPreview = &browse.Link{
+	desk.d.live.Browse.Rows[3].LinkPreview = &browse.Link{
 		SiteName:    "docs.uniclipboard.app",
 		Title:       "系统架构总览",
 		Description: "了解 Unic 跨设备同步引擎、插件宿主边界与安全模型。",
@@ -602,7 +601,7 @@ func TestArchiveAndTablePreviewsRender(t *testing.T) {
 		{ID: "tbl", Title: "sync-latency-benchmark.csv", Text: "sync-latency-benchmark.csv", Source: "MacBook Pro", Date: "今天 09:50", Size: "12.8 KB", Kind: "file"},
 		{ID: "xlsx", Title: "Q4-release-metrics.xlsx", Text: "Q4-release-metrics.xlsx", Source: "Mac Studio", Date: "今天 09:42", Size: "84.2 KB", Kind: "file"},
 	})
-	desk.d.live.read.Rows[0].ArchivePreview = &builtinpreview.ArchivePreview{
+	desk.d.live.Browse.Rows[0].ArchivePreview = &builtinpreview.ArchivePreview{
 		Filename:          "unic-diagnostics-20261208T015328Z.zip",
 		Format:            "ZIP",
 		TotalFiles:        14,
@@ -616,7 +615,7 @@ func TestArchiveAndTablePreviewsRender(t *testing.T) {
 			{Name: "manifest.json", IsDir: false, Size: 2100},
 		},
 	}
-	desk.d.live.read.Rows[1].TablePreview = &builtinpreview.TablePreview{
+	desk.d.live.Browse.Rows[1].TablePreview = &builtinpreview.TablePreview{
 		Filename:  "sync-latency-benchmark.csv",
 		Format:    "CSV",
 		Delimiter: ",",
@@ -630,7 +629,7 @@ func TestArchiveAndTablePreviewsRender(t *testing.T) {
 		TotalCols: 4,
 		Truncated: true,
 	}
-	desk.d.live.read.Rows[2].TablePreview = &builtinpreview.TablePreview{
+	desk.d.live.Browse.Rows[2].TablePreview = &builtinpreview.TablePreview{
 		Filename:    "Q4-release-metrics.xlsx",
 		Format:      "XLSX",
 		Sheets:      []string{"Summary", "Latency", "Errors"},

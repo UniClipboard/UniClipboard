@@ -44,7 +44,7 @@ func TestLanApprovalPrimaryHierarchyAndScopeSelection(t *testing.T) {
 	})
 
 	d := newFixtureDesktop(t, "devices", "light")
-	d.live.read.Language = "zh-CN"
+	d.live.Browse.Language = "zh-CN"
 	d.attachFixture(fixtureBinding(&fixtureOptions{
 		ctx: ctx,
 
@@ -79,7 +79,7 @@ func TestLanApprovalPrimaryHierarchyAndScopeSelection(t *testing.T) {
 				fn()
 			default:
 			}
-			if !d.live.busy {
+			if !d.live.Busy {
 				return
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -153,7 +153,7 @@ func TestLanApprovalTrustedInlineAndWaitingCancel(t *testing.T) {
 	})
 
 	d := newFixtureDesktop(t, "devices", "light")
-	d.live.read.Language = "zh-CN"
+	d.live.Browse.Language = "zh-CN"
 	d.attachFixture(fixtureBinding(&fixtureOptions{
 		ctx: ctx,
 
@@ -210,7 +210,7 @@ func TestLanApprovalTrustedInlineAndWaitingCancel(t *testing.T) {
 			fn()
 		default:
 		}
-		if !d.live.busy {
+		if !d.live.Busy {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)

@@ -16,13 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -48,14 +46,14 @@ func TestHistoryHighlightTermsCoverage(t *testing.T) {
 		Preview:    longPreview,
 		Highlights: []engineapi.HistorySearchRange{{Start: 100, End: 113}},
 	}
-	terms := d.live.read.RowTerms(v)
+	terms := d.live.Browse.RowTerms(v)
 	if len(terms) != 1 || terms[0] != "TargetKeyword" {
 		t.Fatalf("expected TargetKeyword from preview span, got %v", terms)
 	}
 
 	// Fallback to free-text query words while skipping filter tokens.
-	d.live.read.Search.Query = "#work @mac /code Release alpha"
-	fallback := d.live.read.RowTerms(browse.Entry{Title: "Release notes"})
+	d.live.Browse.Search.Query = "#work @mac /code Release alpha"
+	fallback := d.live.Browse.RowTerms(browse.Entry{Title: "Release notes"})
 	if len(fallback) != 2 || fallback[0] != "Release" || fallback[1] != "alpha" {
 		t.Fatalf("expected free-text fallback [Release alpha], got %v", fallback)
 	}
@@ -81,11 +79,11 @@ func TestSmoothSearchSubtitleAndColdStartSkeleton(t *testing.T) {
 	t.Run("stale-subtitle-preserved-during-pending-query", func(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "light")
 		l := newStaticLiveState()
-		l.read.Loaded = true
-		l.read.ForegroundLoading = true
-		l.read.LoadingSince = time.Now()
-		l.read.RequestedKey = d.live.read.QueryKey()
-		l.read.DisplayedKey = "old-key"
+		l.Browse.Loaded = true
+		l.Browse.ForegroundLoading = true
+		l.Browse.LoadingSince = time.Now()
+		l.Browse.RequestedKey = d.live.Browse.QueryKey()
+		l.Browse.DisplayedKey = "old-key"
 		d.attachFixture(l)
 		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{})
 		wantCount := d.historyCountLabel()
@@ -102,10 +100,10 @@ func TestSmoothSearchSubtitleAndColdStartSkeleton(t *testing.T) {
 		}
 
 		// Slow (>120ms) query still keeps previous results & subtitle while showing loading cues.
-		d.live.read.LoadingSince = time.Now().Add(-300 * time.Millisecond)
+		d.live.Browse.LoadingSince = time.Now().Add(-300 * time.Millisecond)
 		tt.Frame()
 		_ = tt.Image()
-		if !d.live.read.ShowForegroundLoading() {
+		if !d.live.Browse.ShowForegroundLoading() {
 			t.Fatal("expected showForegroundLoading after 120ms threshold")
 		}
 	})
@@ -113,14 +111,14 @@ func TestSmoothSearchSubtitleAndColdStartSkeleton(t *testing.T) {
 	t.Run("cold-start-skeleton-keeps-split-geometry", func(t *testing.T) {
 		for _, layout := range []string{"list", "grid"} {
 			d := newFixtureDesktop(t, "history", "light")
-			d.live.read.Layout = layout
-			d.live.read.Rows = nil
-			d.live.read.Selected = ""
+			d.live.Browse.Layout = layout
+			d.live.Browse.Rows = nil
+			d.live.Browse.Selected = ""
 			l := newStaticLiveState()
-			l.read.Loaded = false
-			l.read.ForegroundLoading = true
-			l.read.LoadingSince = time.Now().Add(-250 * time.Millisecond)
-			l.read.RequestedKey = d.live.read.QueryKey()
+			l.Browse.Loaded = false
+			l.Browse.ForegroundLoading = true
+			l.Browse.LoadingSince = time.Now().Add(-250 * time.Millisecond)
+			l.Browse.RequestedKey = d.live.Browse.QueryKey()
 			d.attachFixture(l)
 			tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{})
 			_ = tt.Image()
@@ -134,18 +132,18 @@ func TestSmoothSearchSubtitleAndColdStartSkeleton(t *testing.T) {
 func TestProgressiveDetailAndHighlightViews(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		d := newFixtureDesktop(t, "history", theme)
-		d.live.read.Search.Query = "release"
+		d.live.Browse.Search.Query = "release"
 		l := newStaticLiveState()
-		l.read.Loaded = true
-		l.read.DetailBusy = true
-		l.read.DetailLoadingSince = time.Now().Add(-250 * time.Millisecond)
-		l.read.RequestedKey = d.live.read.QueryKey()
-		l.read.DisplayedKey = l.read.RequestedKey
+		l.Browse.Loaded = true
+		l.Browse.DetailBusy = true
+		l.Browse.DetailLoadingSince = time.Now().Add(-250 * time.Millisecond)
+		l.Browse.RequestedKey = d.live.Browse.QueryKey()
+		l.Browse.DisplayedKey = l.Browse.RequestedKey
 		d.attachFixture(l)
 
 		// 1. Long text detail loading shows preview with highlights + streaming tail shimmer.
 		longText := "Desktop Alpha release checklist: " + strings.Repeat("verify smooth search transition ", 4)
-		d.live.read.Rows = []browse.Entry{
+		d.live.Browse.Rows = []browse.Entry{
 			{
 				ID: "txt-long", Kind: desktopkit.KindText, Title: "Desktop Alpha release checklist",
 				Preview: longText, Date: "今天 18:20", Source: "local",
@@ -174,7 +172,7 @@ func TestProgressiveDetailAndHighlightViews(t *testing.T) {
 		_ = tt.Image()
 
 		// 2. Image upgrading from cached thumbnail (edge > 0 -> 0) shows blur-up + HD badge after 120ms.
-		d.live.read.DetailBusy = false
+		d.live.Browse.DetailBusy = false
 		d.selectEntry("img-up")
 		d.publishView()
 		tt.Frame()
@@ -184,7 +182,7 @@ func TestProgressiveDetailAndHighlightViews(t *testing.T) {
 		_ = tt.Image()
 
 		// 3. Uncached image (img == nil) renders shimmer placeholder without panic.
-		d.live.read.DetailBusy = true
+		d.live.Browse.DetailBusy = true
 		d.selectEntry("img-nil")
 		d.publishView()
 		tt.Frame()
@@ -200,64 +198,12 @@ func TestProgressiveDetailAndHighlightViews(t *testing.T) {
 		_ = tt.Image()
 
 		// 5. Grid view + Grid Detail Drawer with search highlights & shimmer image card.
-		d.live.read.Layout = "grid"
+		d.live.Browse.Layout = "grid"
 		d.inspector = true
 		d.selectEntry("txt-long")
 		d.publishView()
 		tt.Frame()
 		_ = tt.Image()
-	}
-}
-
-func TestQuickPanelDebouncePreservesRows(t *testing.T) {
-	d := newFixtureDesktop(t, "history", "light")
-	d.attachFixture(newStaticLiveState())
-	d.live.read.Loaded = true
-	p := &quickPanelState{queue: fixtureQueue(),
-		theme: "light",
-
-		visible:  true,
-		hovered:  -1,
-		keyboard: true,
-		live:     &quickLive{binding: d.live},
-		rows: []qpEntry{
-			{id: "q1", title: "docker compose up --build", kind: panelmodel.Code, source: "本机", age: "18:20"},
-			{id: "q2", title: "Desktop Alpha release notes", kind: panelmodel.Text, source: "本机", age: "18:10"},
-		},
-	}
-	p.now = time.Now()
-	editFixtureSearch(d.live, "docker")
-	p.queryDue = p.now.Add(300 * time.Millisecond)
-
-	if len(p.rows) == 0 {
-		t.Fatal("fixture quick panel rows unexpectedly empty")
-	}
-	firstTitle := p.rows[0].title
-
-	tt := ui.NewTesterWith(p.panel, 600, 440, ui.TesterOptions{Now: p.now})
-	if tt.HasText("正在搜索…") {
-		t.Fatalf("quick panel must not wipe existing rows with 正在搜索… during 300ms debounce: %v", tt.Texts())
-	}
-	if !tt.HasText(firstTitle) {
-		t.Fatalf("expected existing quick panel row %q preserved during debounce, got %v", firstTitle, tt.Texts())
-	}
-
-	// Only when rows are empty during pending debounce/load should 正在搜索… appear.
-	p.rows = nil
-	p.update()
-	tt.Frame()
-	if !tt.HasText("正在搜索…") {
-		t.Fatalf("expected 正在搜索… when quick panel has zero rows during pending search, got %v", tt.Texts())
-	}
-
-	// Verify qpMarkedSpans uses live query while staleQuery is true.
-	entryWithOldSpans := qpEntry{
-		title:      "docker compose up",
-		highlights: []engineapi.HistorySearchRange{{Start: 7, End: 14}}, // old span for "compose"
-	}
-	spans := qpMarkedSpans(entryWithOldSpans, "docker", false, true, s.RGB(20, 20, 20), s.RGB(100, 100, 100))
-	if len(spans) != 2 || spans[0].Text != "docker" || s.Resolve(spans[0].Style).Background() == (s.Color{}) || spans[1].Text != " compose up" || s.Resolve(spans[1].Style).Background() != (s.Color{}) {
-		t.Fatalf("expected coalesced live query 'docker' highlight instead of stale 'compose' span, got %+v", spans)
 	}
 }
 
@@ -360,39 +306,39 @@ func TestSelectionContinuityVsScopeSwitch(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 		t.Fatalf("timeout: %s (loaded=%v loading=%v selected=%q kind=%q entries=%d)",
-			label, d.live.read.Loaded, d.live.read.Loading, d.live.read.Selected, d.live.read.LastResultKind, len(d.live.read.Rows))
+			label, d.live.Browse.Loaded, d.live.Browse.Loading, d.live.Browse.Selected, d.live.Browse.LastResultKind, len(d.live.Browse.Rows))
 	}
 
 	// 1. Cold start loads initial items and selects h1.
-	spin("cold load", func() bool { return d.live.read.Loaded && !d.live.read.Loading && len(d.live.read.Rows) == 3 })
-	if d.live.read.Selected != "h1" || d.live.read.LastResultKind != "cold" {
-		t.Fatalf("cold load: selected=%q kind=%q, want h1/cold", d.live.read.Selected, d.live.read.LastResultKind)
+	spin("cold load", func() bool { return d.live.Browse.Loaded && !d.live.Browse.Loading && len(d.live.Browse.Rows) == 3 })
+	if d.live.Browse.Selected != "h1" || d.live.Browse.LastResultKind != "cold" {
+		t.Fatalf("cold load: selected=%q kind=%q, want h1/cold", d.live.Browse.Selected, d.live.Browse.LastResultKind)
 	}
 
 	// 2. User selects h2 and refines query in same scope; h2 remains in results -> stays selected!
 	d.selectEntry("h2")
-	d.live.read.Search.Query = "release"
-	spin("refine keep selection", func() bool { return !d.live.read.Loading && d.live.read.DisplayedKey == d.live.read.QueryKey() })
-	if d.live.read.Selected != "h2" {
-		t.Fatalf("expected selection continuity to keep h2, got %q", d.live.read.Selected)
+	d.live.Browse.Search.Query = "release"
+	spin("refine keep selection", func() bool { return !d.live.Browse.Loading && d.live.Browse.DisplayedKey == d.live.Browse.QueryKey() })
+	if d.live.Browse.Selected != "h2" {
+		t.Fatalf("expected selection continuity to keep h2, got %q", d.live.Browse.Selected)
 	}
-	if d.live.read.LastResultKind != "refine" {
-		t.Fatalf("expected lastResultKind=refine, got %q", d.live.read.LastResultKind)
+	if d.live.Browse.LastResultKind != "refine" {
+		t.Fatalf("expected lastResultKind=refine, got %q", d.live.Browse.LastResultKind)
 	}
 
 	// 3. Refine query so h2 is filtered out -> falls back to first result h1.
-	d.live.read.Search.Query = "only-h1"
-	spin("refine fallback", func() bool { return !d.live.read.Loading && d.live.read.DisplayedKey == d.live.read.QueryKey() })
-	if d.live.read.Selected != "h1" || d.live.read.LastResultKind != "refine" {
-		t.Fatalf("expected fallback to h1/refine, got %q/%q", d.live.read.Selected, d.live.read.LastResultKind)
+	d.live.Browse.Search.Query = "only-h1"
+	spin("refine fallback", func() bool { return !d.live.Browse.Loading && d.live.Browse.DisplayedKey == d.live.Browse.QueryKey() })
+	if d.live.Browse.Selected != "h1" || d.live.Browse.LastResultKind != "refine" {
+		t.Fatalf("expected fallback to h1/refine, got %q/%q", d.live.Browse.Selected, d.live.Browse.LastResultKind)
 	}
 
 	// 4. Switch sidebar scope (all -> pinned): even though h1 is still in hits, scope switch selects first item h3.
-	d.live.read.Search.Query = ""
-	d.live.read.Scope.Value = "pinned"
-	spin("scope switch", func() bool { return !d.live.read.Loading && d.live.read.DisplayedKey == d.live.read.QueryKey() })
-	if d.live.read.Selected != "h3" || d.live.read.LastResultKind != "scope" {
-		t.Fatalf("expected scope switch to select h3/scope, got %q/%q", d.live.read.Selected, d.live.read.LastResultKind)
+	d.live.Browse.Search.Query = ""
+	d.live.Browse.Scope.Value = "pinned"
+	spin("scope switch", func() bool { return !d.live.Browse.Loading && d.live.Browse.DisplayedKey == d.live.Browse.QueryKey() })
+	if d.live.Browse.Selected != "h3" || d.live.Browse.LastResultKind != "scope" {
+		t.Fatalf("expected scope switch to select h3/scope, got %q/%q", d.live.Browse.Selected, d.live.Browse.LastResultKind)
 	}
 }
 
@@ -442,24 +388,6 @@ func makeShowcaseBitmap(w, h int, accent color.RGBA) *ui.Bitmap {
 		return bm
 	}
 	return ui.NewBitmap(img)
-}
-
-func savePNGFile(t *testing.T, path string, img image.Image) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := png.Encode(f, img); err != nil {
-		_ = f.Close()
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func makeEvidenceEntries(fullImg, thumbImg *ui.Bitmap) []browse.Entry {
@@ -522,52 +450,52 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 	{
 		d := newFixtureDesktop(t, "history", "light")
 		l := newStaticLiveState()
-		l.read.Loaded = true
-		d.live.read.Search.Query = "release"
-		l.read.RequestedKey = d.live.read.QueryKey()
-		l.read.DisplayedKey = l.read.RequestedKey
+		l.Browse.Loaded = true
+		d.live.Browse.Search.Query = "release"
+		l.Browse.RequestedKey = d.live.Browse.QueryKey()
+		l.Browse.DisplayedKey = l.Browse.RequestedKey
 		d.attachFixture(l)
-		d.live.read.Rows = makeEvidenceEntries(fullImg, thumbImg)
+		d.live.Browse.Rows = makeEvidenceEntries(fullImg, thumbImg)
 		d.selectEntry("e1")
 		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 		tt.Advance(240 * time.Millisecond)
-		savePNGFile(t, filepath.Join(dir, "01-search-highlights-list-light.png"), tt.Image())
+		proof.SavePNG(t, filepath.Join(dir, "01-search-highlights-list-light.png"), tt.Image())
 	}
 
 	// Shot 02: Grid + 436px Floating Detail Drawer + Shimmer uncached image card + Highlights (Dark)
 	{
 		d := newFixtureDesktop(t, "history", "dark")
-		d.live.read.Layout = "grid"
+		d.live.Browse.Layout = "grid"
 		d.inspector = true
-		d.live.read.Search.Query = "release"
+		d.live.Browse.Search.Query = "release"
 		l := newStaticLiveState()
-		l.read.Loaded = true
-		l.read.RequestedKey = d.live.read.QueryKey()
-		l.read.DisplayedKey = l.read.RequestedKey
+		l.Browse.Loaded = true
+		l.Browse.RequestedKey = d.live.Browse.QueryKey()
+		l.Browse.DisplayedKey = l.Browse.RequestedKey
 		d.attachFixture(l)
-		d.live.read.Rows = makeEvidenceEntries(fullImg, thumbImg)
+		d.live.Browse.Rows = makeEvidenceEntries(fullImg, thumbImg)
 		d.selectEntry("e2")
 		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: true})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 		tt.Advance(320 * time.Millisecond)
-		savePNGFile(t, filepath.Join(dir, "02-search-highlights-grid-drawer-dark.png"), tt.Image())
+		proof.SavePNG(t, filepath.Join(dir, "02-search-highlights-grid-drawer-dark.png"), tt.Image())
 	}
 
 	// Shot 03: Slow Query (>120ms) — 2px Top Hairline Progress + Inline Spinner + Muted Subtitle + Coordinated Dual-Pane Dim
 	{
 		d := newFixtureDesktop(t, "history", "light")
-		d.live.read.Search.Query = "release"
+		d.live.Browse.Search.Query = "release"
 		l := newStaticLiveState()
-		l.read.Loaded = true
-		l.read.ForegroundLoading = true
-		l.read.LoadingSince = time.Now().Add(-360 * time.Millisecond)
-		l.read.RequestedKey = d.live.read.QueryKey()
-		l.read.DisplayedKey = "prev-query"
+		l.Browse.Loaded = true
+		l.Browse.ForegroundLoading = true
+		l.Browse.LoadingSince = time.Now().Add(-360 * time.Millisecond)
+		l.Browse.RequestedKey = d.live.Browse.QueryKey()
+		l.Browse.DisplayedKey = "prev-query"
 		d.attachFixture(l)
-		d.live.read.Rows = makeEvidenceEntries(fullImg, thumbImg)
+		d.live.Browse.Rows = makeEvidenceEntries(fullImg, thumbImg)
 		d.selectEntry("e1")
 		var now func() time.Time
 		tt := ui.NewTesterWith(func() {
@@ -584,80 +512,46 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 				break
 			}
 		}
-		savePNGFile(t, filepath.Join(dir, "03-slow-query-hairline-dual-dim.png"), tt.Image())
+		proof.SavePNG(t, filepath.Join(dir, "03-slow-query-hairline-dual-dim.png"), tt.Image())
 	}
 
 	// Shot 04: Progressive Detail Image Blur-up (Cached Thumbnail -> Full-Res + "正在加载原图…" badge)
 	{
 		d := newFixtureDesktop(t, "history", "light")
 		l := newStaticLiveState()
-		l.read.Loaded = true
-		l.read.DetailLoadingSince = time.Now().Add(-300 * time.Millisecond)
-		l.read.RequestedKey = d.live.read.QueryKey()
-		l.read.DisplayedKey = l.read.RequestedKey
+		l.Browse.Loaded = true
+		l.Browse.DetailLoadingSince = time.Now().Add(-300 * time.Millisecond)
+		l.Browse.RequestedKey = d.live.Browse.QueryKey()
+		l.Browse.DisplayedKey = l.Browse.RequestedKey
 		d.attachFixture(l)
 		entries := makeEvidenceEntries(fullImg, thumbImg)
 		entries[2].Image = thumbImg
 		entries[2].Picture = &browse.Image{Bitmap: thumbImg, Edge: 256, Width: 1600, Height: 1000, Released: true}
-		d.live.read.Rows = entries
+		d.live.Browse.Rows = entries
 		d.selectEntry("e3")
 		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 		tt.Advance(200 * time.Millisecond)
-		savePNGFile(t, filepath.Join(dir, "04-detail-blurup-hd-badge.png"), tt.Image())
+		proof.SavePNG(t, filepath.Join(dir, "04-detail-blurup-hd-badge.png"), tt.Image())
 	}
 
 	// Shot 05: Cold-Start Structural Skeleton (>120ms, Split List + Detail preserved)
 	{
 		d := newFixtureDesktop(t, "history", "light")
-		d.live.read.Rows = nil
-		d.live.read.Selected = ""
+		d.live.Browse.Rows = nil
+		d.live.Browse.Selected = ""
 		l := newStaticLiveState()
-		l.read.Loaded = false
-		l.read.ForegroundLoading = true
-		l.read.LoadingSince = time.Now().Add(-350 * time.Millisecond)
-		l.read.RequestedKey = d.live.read.QueryKey()
+		l.Browse.Loaded = false
+		l.Browse.ForegroundLoading = true
+		l.Browse.LoadingSince = time.Now().Add(-350 * time.Millisecond)
+		l.Browse.RequestedKey = d.live.Browse.QueryKey()
 		d.attachFixture(l)
 		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 		tt.Advance(200 * time.Millisecond)
-		savePNGFile(t, filepath.Join(dir, "05-cold-start-structural-skeleton.png"), tt.Image())
-	}
-
-	// Shot 06: Quick Panel 300ms Debounce Stale-While-Revalidate (Rows preserved + Live Highlight + 2px Hairline)
-	{
-		d := newFixtureDesktop(t, "history", "light")
-		l := newStaticLiveState()
-		l.read.Loaded = true
-		d.attachFixture(l)
-		p := &quickPanelState{queue: fixtureQueue(),
-			theme: "light", visible: true, hovered: -1, keyboard: true,
-			live: &quickLive{binding: d.live},
-			rows: []qpEntry{
-				{id: "q1", title: "docker compose up -d --build && go test -race ./app/desktop/...", kind: panelmodel.Code, source: "MacBook Pro", age: "18:24", favorite: true},
-				{id: "q2", title: "Desktop Alpha build 4 release checklist & docker verification", kind: panelmodel.Text, source: "MacBook Pro", age: "18:10"},
-				{id: "q3", title: "BoardUI_Release_Spec.png", kind: panelmodel.Image, source: "MacBook Pro", age: "17:52"},
-				{id: "q4", title: "https://github.com/UniClipboard/uniclipboard/blob/main/docs/contracts/history-search-contract.md", kind: panelmodel.Link, source: "iPhone", age: "17:15"},
-				{id: "q5", title: "release-alpha-4-artifacts.pdf", kind: panelmodel.File, source: "Linux", age: "昨天"},
-			},
-		}
-		editFixtureSearch(d.live, "docker")
-		p.now = time.Now()
-		p.queryDue = p.now.Add(2 * time.Second)
-		tt := ui.NewTesterWith(p.panel, 600, 420, ui.TesterOptions{Now: p.now})
-		tt.SetScale(2)
-		for {
-			tt.Advance(40 * time.Millisecond)
-			p.queryDue = p.panelNow().Add(300 * time.Millisecond)
-			p.update()
-			phase := float32(p.panelNow().UnixNano()%(1050*time.Millisecond).Nanoseconds()) / float32((1050 * time.Millisecond).Nanoseconds())
-			if phase >= 0.42 && phase <= 0.58 {
-				break
-			}
-		}
-		savePNGFile(t, filepath.Join(dir, "06-quick-panel-debounce-stale-keep.png"), tt.Image())
+		proof.SavePNG(t, filepath.Join(dir, "05-cold-start-structural-skeleton.png"), tt.Image())
 	}
 
 	// ---------------- 2. Main Desktop Animation Frames (24 fps) ----------------
@@ -667,13 +561,13 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		const dt = 42 * time.Millisecond
 
 		d := newFixtureDesktop(t, "history", "light")
-		d.live.read.Rows = nil
-		d.live.read.Selected = ""
+		d.live.Browse.Rows = nil
+		d.live.Browse.Selected = ""
 		l := newStaticLiveState()
-		l.read.Loaded = false
-		l.read.ForegroundLoading = true
-		l.read.LoadingSince = time.Now().Add(-300 * time.Millisecond)
-		l.read.RequestedKey = d.live.read.QueryKey()
+		l.Browse.Loaded = false
+		l.Browse.ForegroundLoading = true
+		l.Browse.LoadingSince = time.Now().Add(-300 * time.Millisecond)
+		l.Browse.RequestedKey = d.live.Browse.QueryKey()
 		d.attachFixture(l)
 
 		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{})
@@ -682,7 +576,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		record := func(n int) {
 			for i := 0; i < n; i++ {
 				tt.Advance(dt)
-				savePNGFile(t, filepath.Join(framesDir, fmt.Sprintf("f%04d.png", frameIdx)), tt.Image())
+				proof.SavePNG(t, filepath.Join(framesDir, fmt.Sprintf("f%04d.png", frameIdx)), tt.Image())
 				frameIdx++
 			}
 		}
@@ -692,60 +586,60 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 
 		// Phase B (1.4s): Cold load settles into List + Detail ("cold" transition).
 		allEntries := makeEvidenceEntries(fullImg, thumbImg)
-		l.read.Loaded = true
-		l.read.ForegroundLoading = false
-		l.read.LoadingSince = time.Time{}
-		l.read.LastResultKind = "cold"
-		l.read.DisplayedKey = d.live.read.QueryKey()
-		l.read.ResultEpoch++
-		d.live.read.Rows = allEntries
+		l.Browse.Loaded = true
+		l.Browse.ForegroundLoading = false
+		l.Browse.LoadingSince = time.Time{}
+		l.Browse.LastResultKind = "cold"
+		l.Browse.DisplayedKey = d.live.Browse.QueryKey()
+		l.Browse.ResultEpoch++
+		d.live.Browse.Rows = allEntries
 		d.selectEntry("e2") // User reading item #2 (code)
 		record(32)
 
 		// Phase C (1.8s): Slow search typing "release" (>120ms) — hairline glides, subtitle dims,
 		// List+Detail dim in sync, NO blank wipe!
-		d.live.read.Search.Query = "rel"
-		l.read.ForegroundLoading = true
-		l.read.LoadingSince = time.Now().Add(-200 * time.Millisecond)
-		l.read.RequestedKey = d.live.read.QueryKey()
+		d.live.Browse.Search.Query = "rel"
+		l.Browse.ForegroundLoading = true
+		l.Browse.LoadingSince = time.Now().Add(-200 * time.Millisecond)
+		l.Browse.RequestedKey = d.live.Browse.QueryKey()
 		record(14)
-		d.live.read.Search.Query = "release"
-		l.read.RequestedKey = d.live.read.QueryKey()
+		d.live.Browse.Search.Query = "release"
+		l.Browse.RequestedKey = d.live.Browse.QueryKey()
 		record(30)
 
 		// Phase D (1.6s): Refined results arrive — selection continuity keeps e2 selected!
 		// Highlights update cleanly with ZERO vertical bounce.
-		l.read.ForegroundLoading = false
-		l.read.LoadingSince = time.Time{}
-		l.read.LastResultKind = "refine"
-		l.read.DisplayedKey = d.live.read.QueryKey()
-		l.read.ResultEpoch++
-		d.live.read.Rows = []browse.Entry{allEntries[0], allEntries[1], allEntries[2], allEntries[3]}
+		l.Browse.ForegroundLoading = false
+		l.Browse.LoadingSince = time.Time{}
+		l.Browse.LastResultKind = "refine"
+		l.Browse.DisplayedKey = d.live.Browse.QueryKey()
+		l.Browse.ResultEpoch++
+		d.live.Browse.Rows = []browse.Entry{allEntries[0], allEntries[1], allEntries[2], allEntries[3]}
 		// Keep e2 selected (same-scope continuity!)
 		record(38)
 
 		// Phase E (2.2s): Click image e3 -> Blur-up thumbnail + "正在加载原图…" badge -> sharpens!
-		entriesBlur := make([]browse.Entry, len(d.live.read.Rows))
-		copy(entriesBlur, d.live.read.Rows)
+		entriesBlur := make([]browse.Entry, len(d.live.Browse.Rows))
+		copy(entriesBlur, d.live.Browse.Rows)
 		entriesBlur[2].Image = thumbImg
 		entriesBlur[2].Picture = &browse.Image{Bitmap: thumbImg, Edge: 256, Width: 1600, Height: 1000, Released: true}
-		d.live.read.Rows = entriesBlur
-		l.read.DetailLoadingSince = time.Now().Add(-250 * time.Millisecond)
+		d.live.Browse.Rows = entriesBlur
+		l.Browse.DetailLoadingSince = time.Now().Add(-250 * time.Millisecond)
 		d.selectEntry("e3")
 		record(28)
 
 		// Full-res arrives -> smooth blur(6) -> blur(0) sharpening!
-		entriesSharp := make([]browse.Entry, len(d.live.read.Rows))
-		copy(entriesSharp, d.live.read.Rows)
+		entriesSharp := make([]browse.Entry, len(d.live.Browse.Rows))
+		copy(entriesSharp, d.live.Browse.Rows)
 		entriesSharp[2].Image = fullImg
 		entriesSharp[2].Picture = &browse.Image{Bitmap: fullImg, Edge: 0, Width: 1600, Height: 1000, Released: true}
-		d.live.read.Rows = entriesSharp
-		l.read.DetailLoadingSince = time.Time{}
+		d.live.Browse.Rows = entriesSharp
+		l.Browse.DetailLoadingSince = time.Time{}
 		record(26)
 
 		// Phase F (2.2s): Switch to Grid View with highlights & shimmer card, then open 436px drawer!
-		d.live.read.Rows = makeEvidenceEntries(fullImg, thumbImg)
-		d.live.read.Layout = "grid"
+		d.live.Browse.Rows = makeEvidenceEntries(fullImg, thumbImg)
+		d.live.Browse.Layout = "grid"
 		d.inspector = false
 		record(26)
 		d.selectEntry("e1")
@@ -753,59 +647,6 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		record(28)
 	}
 
-	// ---------------- 3. Quick Panel Debounce Animation Frames (24 fps) ----------------
-	{
-		framesDir := filepath.Join(dir, "frames_qp")
-		frameIdx := 0
-		const dt = 42 * time.Millisecond
-
-		d := newFixtureDesktop(t, "history", "light")
-		l := newStaticLiveState()
-		l.read.Loaded = true
-		d.attachFixture(l)
-
-		allRows := []qpEntry{
-			{id: "q1", title: "Desktop Alpha build 4 release checklist", kind: panelmodel.Text, source: "MacBook Pro", age: "18:24", favorite: true},
-			{id: "q2", title: "docker compose up -d --build && go test -race ./app/desktop/...", kind: panelmodel.Code, source: "Linux", age: "18:10"},
-			{id: "q3", title: "BoardUI_Release_Spec.png", kind: panelmodel.Image, source: "MacBook Pro", age: "17:52"},
-			{id: "q4", title: "https://github.com/UniClipboard/uniclipboard/blob/main/docs/contracts/history-search-contract.md", kind: panelmodel.Link, source: "iPhone", age: "17:15"},
-			{id: "q5", title: "docker-release-checksums.txt", kind: panelmodel.File, source: "Linux", age: "昨天"},
-		}
-		p := &quickPanelState{queue: fixtureQueue(),
-			theme: "light", visible: true, hovered: -1, keyboard: true,
-			live: &quickLive{binding: d.live},
-			rows: allRows,
-		}
-		tt := ui.NewTesterWith(p.panel, 600, 420, ui.TesterOptions{})
-
-		record := func(n int) {
-			for i := 0; i < n; i++ {
-				tt.Advance(dt)
-				savePNGFile(t, filepath.Join(framesDir, fmt.Sprintf("f%04d.png", frameIdx)), tt.Image())
-				frameIdx++
-			}
-		}
-
-		// Initial open
-		record(16)
-		// Typing "d" -> "do" -> "doc" -> "dock" -> "docker" across 300ms debounce (rows STAY visible!)
-		for _, q := range []string{"d", "do", "doc", "dock", "docker"} {
-			editFixtureSearch(d.live, q)
-			p.queryChanged()
-			record(10)
-		}
-		// Slow query completes after hairline sweep
-		l.read.ForegroundLoading = true
-		l.read.LoadingSince = time.Now().Add(-200 * time.Millisecond)
-		p.queryDue = time.Time{}
-		p.update()
-		record(18)
-		l.read.ForegroundLoading = false
-		l.read.LoadingSince = time.Time{}
-		p.rows = []qpEntry{allRows[1], allRows[4]}
-		p.update()
-		record(28)
-	}
 }
 
 func TestSearchScrollsToTop(t *testing.T) {
@@ -912,7 +753,7 @@ func TestSearchScrollsToTop(t *testing.T) {
 			desktop := fixtureDesktop(ctx, api.NewClient(sock))
 			defer desktop.Close()
 			d := desktop.d
-			d.live.read.Layout = layout
+			d.live.Browse.Layout = layout
 
 			tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{})
 			spin := func(label string, cond func() bool) {
@@ -926,30 +767,30 @@ func TestSearchScrollsToTop(t *testing.T) {
 					time.Sleep(10 * time.Millisecond)
 				}
 				t.Fatalf("timeout: %s (loaded=%v loading=%v selected=%q entries=%d)",
-					label, d.live.read.Loaded, d.live.read.Loading, d.live.read.Selected, len(d.live.read.Rows))
+					label, d.live.Browse.Loaded, d.live.Browse.Loading, d.live.Browse.Selected, len(d.live.Browse.Rows))
 			}
 
 			// 1. Cold load populates all 41 items; top item is recent-00.
 			spin("cold load", func() bool {
-				return d.live.read.Loaded && !d.live.read.Loading && len(d.live.read.Rows) == len(allHits)
+				return d.live.Browse.Loaded && !d.live.Browse.Loading && len(d.live.Browse.Rows) == len(allHits)
 			})
 			tt.Frame()
 
 			// 2. Search "run": first hit run-d2-00 was at index 15 in the previous list.
 			// Results must be scrolled to the top so run-d2-00 is immediately visible.
 			setQuery := func(q string) {
-				d.live.read.Search.Query = q
-				d.live.read.Search.Buffer = q
-				d.live.read.Search.Start = len([]rune(q))
-				d.live.read.Search.End = d.live.read.Search.Start
+				d.live.Browse.Search.Query = q
+				d.live.Browse.Search.Buffer = q
+				d.live.Browse.Search.Start = len([]rune(q))
+				d.live.Browse.Search.End = d.live.Browse.Search.Start
 				d.applyLive()
 			}
 			setQuery("run")
 			spin("search run", func() bool {
-				return !d.live.read.Loading && d.live.read.DisplayedKey == d.live.read.QueryKey() && tt.HasText("local-runs top 00")
+				return !d.live.Browse.Loading && d.live.Browse.DisplayedKey == d.live.Browse.QueryKey() && tt.HasText("local-runs top 00")
 			})
-			if d.live.read.Selected != "run-d2-00" {
-				t.Fatalf("selected = %q, want run-d2-00", d.live.read.Selected)
+			if d.live.Browse.Selected != "run-d2-00" {
+				t.Fatalf("selected = %q, want run-d2-00", d.live.Browse.Selected)
 			}
 			if first, _ := d.list.VisibleRange(); first != 0 {
 				t.Fatalf("after search run: VisibleRange first = %d, want 0", first)
@@ -971,10 +812,10 @@ func TestSearchScrollsToTop(t *testing.T) {
 			}
 			setQuery("runs")
 			spin("refine runs", func() bool {
-				return !d.live.read.Loading && d.live.read.DisplayedKey == d.live.read.QueryKey() && tt.HasText("local-runs top 00")
+				return !d.live.Browse.Loading && d.live.Browse.DisplayedKey == d.live.Browse.QueryKey() && tt.HasText("local-runs top 00")
 			})
-			if d.live.read.Selected != "run-d4-20" {
-				t.Fatalf("refine selection continuity: selected = %q, want run-d4-20", d.live.read.Selected)
+			if d.live.Browse.Selected != "run-d4-20" {
+				t.Fatalf("refine selection continuity: selected = %q, want run-d4-20", d.live.Browse.Selected)
 			}
 			if first, _ := d.list.VisibleRange(); first != 0 {
 				t.Fatalf("after refine runs: VisibleRange first = %d, want 0", first)

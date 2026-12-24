@@ -31,6 +31,8 @@ unic-desktop --quick-panel / --role quick-panel --+
 | `boardui` | Public native BoardUI controls and source-bound resources |
 | `internal/desktopkit` | Application-only compositions using the shared BoardUI presentation |
 | `internal/desktopui` | Main window composition, route changes, shared confirmations, host bindings and retained views |
+| `internal/desktopui/panel` | Independent Quick Panel entry, keyboard handling, selection, merge controls and satellites |
+| `internal/desktopui/internal/opening` | Per-opening command admission, feedback, write handling and deadlines |
 | `internal/desktopui/internal/browse` | Search editing, result projections, tags, source labels and preview resources for one opening |
 | `internal/desktopui/internal/wake` | Coalesced posts and one wake timer for one opening |
 | `internal/desktopui/internal/frame` | Split-view layout and scoped view revisions |

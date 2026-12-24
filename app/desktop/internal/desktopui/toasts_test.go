@@ -107,8 +107,8 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 		t.Fatal("success toast missing")
 	}
 	tt.Advance(1300 * time.Millisecond)
-	if d.live.toasts.Len() != 1 || tt.HasText("配置备份已导出") {
-		t.Fatalf("timed toast did not auto-dismiss (toasts=%d)", d.live.toasts.Len())
+	if d.live.Toasts.Len() != 1 || tt.HasText("配置备份已导出") {
+		t.Fatalf("timed toast did not auto-dismiss (toasts=%d)", d.live.Toasts.Len())
 	}
 
 	if snapDir := os.Getenv("UNIC_TOAST_SNAP_DIR"); snapDir != "" {
@@ -225,8 +225,8 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 	// 3. Open the failure policy Select while the restart toast is visible AND a
 	// background history refresh (l.loading) starts mid-interaction; the menu
 	// options must remain clear of the toast and choosing "继续处理" must save.
-	d.live.read.Loading = false
-	d.live.busy = false
+	d.live.Browse.Loading = false
+	d.live.Busy = false
 	snapshot := *fixtureSession(d.live).Settings.Current()
 	snapshot.Config.Plugins.Instances = map[string]config.Instance{
 		"builtin.classify": {OnError: "block_sync"},
@@ -252,17 +252,17 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 	}
 	// Simulate a background SSE refresh (e.g. config watcher reload) starting
 	// right before the user clicks an option in the already-open Select menu.
-	d.live.read.Loading = true
+	d.live.Browse.Loading = true
 	if err := boarduiChooseMenu(tt, "继续处理"); err != nil {
 		t.Fatalf("boarduiChooseMenu: %v", err)
 	}
-	if !d.live.busy {
+	if !d.live.Busy {
 		t.Fatalf("clicking 继续处理 during background loading did not submit the settings change (toast=%+v trigger=%+v)", toastRegion.Bounds, trigger.Bounds)
 	}
 
 	// 4. History page: bottom-center toast must stay clear of top toolbar / search box.
 	d.page = "history"
-	d.live.busy = false
+	d.live.Busy = false
 	tt = ui.NewTesterWith(screen.View, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
 	tt.Frame()
 	toastRegion, ok = tt.AccessByRole(ui.RoleRegion, "通知")

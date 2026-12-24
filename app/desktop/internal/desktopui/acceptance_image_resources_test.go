@@ -16,10 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -212,14 +211,14 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 			}
 			t.Fatal("timeout: " + label)
 		}
-		wait("metadata", func() bool { return !desktop.d.live.read.Loading && len(desktop.d.live.read.Rows) >= 8 })
+		wait("metadata", func() bool { return !desktop.d.live.Browse.Loading && len(desktop.d.live.Browse.Rows) >= 8 })
 		d, l := desktop.d, desktop.d.live
-		l.read.Prefetch(d.live.read.Rows, 0, len(d.live.read.Rows)-1)
-		wait("cached image neighbors", func() bool { return l.read.Details.Pending() == 0 && l.read.Details.CacheSize() >= 8 })
+		l.Browse.Prefetch(d.live.Browse.Rows, 0, len(d.live.Browse.Rows)-1)
+		wait("cached image neighbors", func() bool { return l.Browse.Details.Pending() == 0 && l.Browse.Details.CacheSize() >= 8 })
 		target := ""
-		for _, v := range l.read.Rows {
+		for _, v := range l.Browse.Rows {
 			id := v.ID
-			if id != d.live.read.Selected && l.read.Items[id].Kind == "image" && v.Picture != nil && v.Picture.Edge > 0 {
+			if id != d.live.Browse.Selected && l.Browse.Items[id].Kind == "image" && v.Picture != nil && v.Picture.Edge > 0 {
 				target = id
 				break
 			}
@@ -236,10 +235,10 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 			t.Fatal(ctx.Err())
 		}
 		count := 0
-		for _, v := range l.read.Rows {
+		for _, v := range l.Browse.Rows {
 			id := v.ID
-			if id != target && id != d.live.read.Selected && v.Picture != nil {
-				l.read.DropDetail(id)
+			if id != target && id != d.live.Browse.Selected && v.Picture != nil {
+				l.Browse.DropDetail(id)
 				count++
 				if count == 4 {
 					break
@@ -249,8 +248,8 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 		if count != 4 {
 			t.Fatal("need four pending neighbors")
 		}
-		l.read.LoadDetail()
-		wait("four occupied view jobs", func() bool { return l.read.Details.Pending() == 4 })
+		l.Browse.LoadDetail()
+		wait("four occupied view jobs", func() bool { return l.Browse.Details.Pending() == 4 })
 		d.selectEntry(target)
 		view.Frame()
 		until := time.Now().Add(150 * time.Millisecond)
@@ -265,8 +264,8 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 			t.Fatal(ctx.Err())
 		}
 		wait("cached selection upgraded", func() bool {
-			v := d.live.read.Current()
-			return v != nil && v.Picture != nil && v.Picture.Edge == 0 && l.read.Details.Pending() == 0
+			v := d.live.Browse.Current()
+			return v != nil && v.Picture != nil && v.Picture.Edge == 0 && l.Browse.Details.Pending() == 0
 		})
 		mu.Lock()
 		defer mu.Unlock()

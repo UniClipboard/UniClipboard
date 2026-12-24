@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 )
 
 func TestHistoryListLeadingBlankLineTitle(t *testing.T) {
@@ -19,11 +19,11 @@ func TestHistoryListLeadingBlankLineTitle(t *testing.T) {
 
 	d := newFixtureDesktop(t, "history", "light")
 	l := newStaticLiveState()
-	l.read.Loaded = true
-	l.read.RequestedKey = d.live.read.QueryKey()
-	l.read.DisplayedKey = l.read.RequestedKey
+	l.Browse.Loaded = true
+	l.Browse.RequestedKey = d.live.Browse.QueryKey()
+	l.Browse.DisplayedKey = l.Browse.RequestedKey
 	d.attachFixture(l)
-	d.live.read.Rows = []browse.Entry{
+	d.live.Browse.Rows = []browse.Entry{
 		{
 			ID:            "normal",
 			Kind:          desktopkit.KindText,
@@ -79,6 +79,6 @@ func TestHistoryListLeadingBlankLineTitle(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		savePNGFile(t, out, tt.Image())
+		proof.SavePNG(t, out, tt.Image())
 	}
 }

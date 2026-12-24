@@ -319,7 +319,8 @@ Closing either session leaves the other session and a borrowed service running.
 
 ```text
 cmd/unic-desktop and desktopdemo
-    ├── desktopui → desktopmodel/window ← desktopapp/window → localapi → unicd
+    ├── desktopui (main) ───────┐
+    ├── desktopui/panel ────────┴→ desktopmodel/window ← desktopapp/window → localapi → unicd
     └── desktophost, panelhost and previewhost → native APIs
 ```
 
@@ -331,6 +332,14 @@ It publishes the saved revision, editable fields and status flags.
 The service validates and persists changes. Shared history and plugin records
 live in `internal/localdata`. Display settings and diagnostics use
 `internal/preferences` and `internal/diagnostics`.
+
+The launcher and demo open the [main window](../../app/desktop/internal/desktopui/live.go)
+and [Quick Panel](../../app/desktop/internal/desktopui/panel/process.go) independently.
+Each entry creates an [opening.Binding](../../app/desktop/internal/desktopui/internal/opening/binding.go)
+for command admission, write feedback and wake scheduling. Only the main
+entry adds workspace deadlines. A [panel view](../../app/desktop/internal/desktopui/panel/live.go)
+can render supplied history before a live observer starts. Its keyboard
+cursor, merge selection and satellite belong to that opening.
 
 Each opening has its own [browse.View](../../app/desktop/internal/desktopui/internal/browse/view.go).
 The view owns search editing, labels, projected rows and bitmap lifetime.
@@ -1132,7 +1141,7 @@ The startup acceptance manifest binds the current source and executable hashes.
 
 The main window and Quick Panel search persisted history through the service. Each opening owns a [browse.Editor](../../app/desktop/internal/desktopui/internal/browse/editor.go). It tracks the editable text, rune selection, active filter word, ranked suggestions and accepted filter IDs. The windows share the editor implementation and keep independent input and request state. While matching suggestions are open, the active word stays out of the text terms. An unquoted `#favorite` activates the Favorites filter immediately.
 
-The editor projects accepted filters, free text, sidebar scope and sort order into `desktopmodel.HistoryCriteria`. Both windows use the tokenizer and query builder in `desktopapp/history/query.go` for results, pagination and empty-result suggestions. Main-window filter previews use the same builder. The sidebar constructs separate scope queries. The filter menu and empty-result actions use the same edits for previews and accepted changes. Complete candidate pages survive search edits. History and device changes invalidate them.
+The editor projects accepted filters, free text, sidebar scope and sort order into `desktopmodel.HistoryCriteria`. Both windows use the tokenizer and query builder in `desktopmodel/history/query.go` for results, pagination and empty-result suggestions. Main-window filter previews use the same builder. The sidebar constructs separate scope queries. The filter menu and empty-result actions use the same edits for previews and accepted changes. Complete candidate pages survive search edits. History and device changes invalidate them.
 
 Each window constructs its own `history.Session`. The session accepts one active traversal. A new query cancels that traversal and keeps the latest edit until the old worker releases its slot. Returning a result checks the generation, window lifetime and requested query. The owner processes each completion on its serial queue. The view supplies stable visible IDs and the current selection. The session resolves activation, selection after removal and whether to follow a new head row. Explicit activation takes priority. A main-window refinement retains an existing match in the same scope. Quick Panel resets its active row for a new query. A delayed hover preview does not change that row.
 
@@ -1196,7 +1205,7 @@ Image previews show available QR details below the image. A wrapping tag bar
 shows the selected entry's tags, and the satellite sizes itself to fit the
 preview and tags within its height cap.
 
-Each Quick Panel opening creates a history view and its own history session. It never constructs the main window or its workspaces. A keyboard selection and a delayed hover preview may identify different records. The [ordered selection](../../app/desktop/internal/desktopapp/panel/queue.go) uses content types, availability and MIME facts. The [merge reader](../../app/desktop/internal/desktopapp/panel/merge.go) resolves missing parts and reconciles an uncertain commit by request ID. The native controller owns target capture, focus, clipboard validation and paste. After a hidden paste fails, [the host](../../app/desktop/internal/desktopui/process_panel.go) retains only ordered IDs, content facts, input byte counts, the separator and request and commit identities for a deliberate retry. It discards the old target and all preview data. The new opening reads the committed text once to reconstruct selected rows outside the active filter. Byte counts preserve empty separators and separators that also occur in an input.
+Each Quick Panel opening creates a history view and its own history session. It never constructs the main window or its workspaces. A keyboard selection and a delayed hover preview may identify different records. The [ordered selection](../../app/desktop/internal/desktopapp/panel/queue.go) uses content types, availability and MIME facts. The [merge reader](../../app/desktop/internal/desktopapp/panel/merge.go) resolves missing parts and reconciles an uncertain commit by request ID. The native controller owns target capture, focus, clipboard validation and paste. After a hidden paste fails, [the host](../../app/desktop/internal/desktopui/panel/process.go) retains only ordered IDs, content facts, input byte counts, the separator and request and commit identities for a deliberate retry. It discards the old target and all preview data. The new opening reads the committed text once to reconstruct selected rows outside the active filter. Byte counts preserve empty separators and separators that also occur in an input.
 
 Selection state survives search/filter edits (`Escape` clears suggestions and filters before selection), `Space` adapts between list-browsing toggle and search-input space outside IME/text selection (`Shift+Space` toggles outside menus/suggestions/IME; `Cmd/Ctrl+1–9` toggles visible items in multi-select), and the top-aligned satellite window auto-expands up to the height cap with a pinned merge footer and drag-to-reorder queue. The merge footer reserves four lines at the current text zoom. Switching separators updates the preview and selected button without resizing the satellite or shifting the queue and controls. The satellite size cache excludes the merged text. Single-entry preview text that exceeds the measurement line or rune limit uses the satellite height cap, avoiding a partial text measurement. Live merge resolves `text/plain` parts (fetching metadata via `/v1/history/{id}` for filtered-out entries), enforces the 16 MiB total cap including separators, commits one local-only item via `POST /v1/submissions` with `local_only=true` and `suppress_cue=true` (reusing `request_id` on retry), and applies that `HistoryID` with `plain=false` and `local_only=true` so no second history, restore-sync, or Cue is triggered; selection is cleared only after confirmed copy/paste and stale completions are cancelled across blur or edits.
 

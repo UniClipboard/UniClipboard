@@ -19,6 +19,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -119,7 +120,7 @@ func TestTrustedDevicePendingPathRejectUsesRemoveBinding(t *testing.T) {
 				f()
 			default:
 			}
-			if !d.live.busy {
+			if !d.live.Busy {
 				return
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -201,7 +202,7 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 			if err := tt.Click("开启同步"); err != nil {
 				t.Fatal(err)
 			}
-			waitFixtureView(t, tt, func() bool { return fixtureSession(d.live).Settings.Current().Config.Sync.Enabled && !d.live.busy })
+			proof.WaitView(t, tt, func() bool { return fixtureSession(d.live).Settings.Current().Config.Sync.Enabled && !d.live.Busy })
 			if !fixtureSession(d.live).Settings.Current().Config.Sync.Enabled {
 				t.Fatal("one-click 开启同步 did not re-enable global sync")
 			}
@@ -440,7 +441,7 @@ func TestDevicesPendingQueueApprovalAndEmptyState(t *testing.T) {
 	if err := tt.Click("确认并连接"); err != nil {
 		t.Fatal(err)
 	}
-	waitFixtureView(t, tt, func() bool { return len(d.live.Devices.Reviews()) == 0 && !d.live.busy })
+	proof.WaitView(t, tt, func() bool { return len(d.live.Devices.Reviews()) == 0 && !d.live.Busy })
 	if len(d.live.Devices.Reviews()) != 0 || !selectedDeviceRow(tt, request.Name) || d.live.deviceByID(request.ID) == nil {
 		t.Fatalf("approval did not select the newly trusted device: pending=%d", len(d.live.Devices.Reviews()))
 	}
@@ -692,7 +693,7 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 				f()
 			default:
 			}
-			if !d.live.busy {
+			if !d.live.Busy {
 				break
 			}
 			time.Sleep(10 * time.Millisecond)

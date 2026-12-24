@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
 	"github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -110,7 +111,7 @@ func scenarioSettingsExternalAPI(t *testing.T) {
 	d.page = "settings"
 	d.settings.Select("general")
 	view := ui.NewTesterWith(func() { d.view() }, 1100, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	wait("settings loaded", func() bool { view.Frame(); return d.live.read.Loaded })
+	wait("settings loaded", func() bool { view.Frame(); return d.live.Browse.Loaded })
 	if err := view.Click("外部接口"); err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +139,7 @@ func scenarioSettingsExternalAPI(t *testing.T) {
 	clickSwitch(enableLabel)
 	wait("listener starts from UI", func() bool {
 		view.Frame()
-		return !d.live.busy && switchNode(enableLabel).Checked && portOpen()
+		return !d.live.Busy && switchNode(enableLabel).Checked && portOpen()
 	})
 	if !view.HasText("http://"+addr) || !switchNode(readLabel).Checked || !switchNode(writeLabel).Checked {
 		t.Fatal("enabled page is missing its address or expected permissions")
@@ -154,7 +155,7 @@ func scenarioSettingsExternalAPI(t *testing.T) {
 			}
 		}
 		defer release()
-		if !d.live.enqueueWithin(func(ctx context.Context) func() {
+		if !d.live.EnqueueWithin(func(ctx context.Context) func() {
 			select {
 			case <-ctx.Done():
 			case <-gate:
@@ -165,12 +166,12 @@ func scenarioSettingsExternalAPI(t *testing.T) {
 		}
 		view.Frame()
 		before := switchNode(writeLabel)
-		pixels := cloneRGBA(view.Image())
+		pixels := designspec.CloneRGBA(view.Image())
 		clickSwitch(readLabel)
-		d.live.busySince = time.Now().Add(time.Second)
+		d.live.BusySince = time.Now().Add(time.Second)
 		view.Frame()
 		after := switchNode(writeLabel)
-		if !d.live.busy || switchNode(readLabel).Checked || after.Disabled || after.Bounds != before.Bounds || !regionPixelsEqual(pixels, view.Image(), before.Bounds) {
+		if !d.live.Busy || switchNode(readLabel).Checked || after.Disabled || after.Bounds != before.Bounds || !regionPixelsEqual(pixels, view.Image(), before.Bounds) {
 			t.Fatal("read change failed to update immediately or disturbed the write switch")
 		}
 		clickSwitch(writeLabel)
@@ -183,12 +184,12 @@ func scenarioSettingsExternalAPI(t *testing.T) {
 			if switchNode(readLabel).Checked {
 				t.Fatal("old read switch value flashed after clicking")
 			}
-			return !d.live.busy
+			return !d.live.Busy
 		})
 	})
 	reopened := fixtureDesktop(ctx, client)
 	defer reopened.Close()
-	wait("reopened settings loaded", func() bool { reopened.d.live.advance(reopened.d); return reopened.d.live.read.Loaded })
+	wait("reopened settings loaded", func() bool { reopened.d.live.advance(reopened.d); return reopened.d.live.Browse.Loaded })
 	saved := fixtureSession(reopened.d.live).Settings.Current().Config.ExternalAPI
 	if !saved.Enabled || saved.AllowRead || !saved.AllowWrite {
 		t.Fatalf("unexpected saved permissions: %+v", saved)
@@ -196,6 +197,6 @@ func scenarioSettingsExternalAPI(t *testing.T) {
 	clickSwitch(enableLabel)
 	wait("listener closes from UI", func() bool {
 		view.Frame()
-		return !d.live.busy && !switchNode(enableLabel).Checked && !portOpen()
+		return !d.live.Busy && !switchNode(enableLabel).Checked && !portOpen()
 	})
 }

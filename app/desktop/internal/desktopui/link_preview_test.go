@@ -1,46 +1,22 @@
 package desktopui
 
 import (
-	"bytes"
-	"image"
 	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 )
 
-func syntheticBitmap(t *testing.T, w, h int, c color.RGBA) *ui.Bitmap {
-	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			// Give a subtle gradient so the rendered OG cover is visually crisp.
-			r := uint8(min(255, int(c.R)+x*40/max(1, w)))
-			g := uint8(min(255, int(c.G)+y*30/max(1, h)))
-			img.SetRGBA(x, y, color.RGBA{R: r, G: g, B: c.B, A: 255})
-		}
-	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		t.Fatal(err)
-	}
-	bmp, err := ui.DecodeBitmap(buf.Bytes())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return bmp
-}
-
 func TestLinkPreviewDetailAndGridCardsRender(t *testing.T) {
-	fav := syntheticBitmap(t, 32, 32, color.RGBA{R: 37, G: 99, B: 235, A: 255})
-	og := syntheticBitmap(t, 640, 360, color.RGBA{R: 16, G: 135, B: 129, A: 255})
+	fav := designspec.SyntheticBitmap(t, 32, 32, color.RGBA{R: 37, G: 99, B: 235, A: 255})
+	og := designspec.SyntheticBitmap(t, 640, 360, color.RGBA{R: 16, G: 135, B: 129, A: 255})
 
 	desk := newFixtureHistory(t, "list", "l-og", []fixtures.EntrySeed{
 		{
@@ -71,7 +47,7 @@ func TestLinkPreviewDetailAndGridCardsRender(t *testing.T) {
 			Tags:   []string{"builtin:link"},
 		},
 	})
-	desk.d.live.read.Rows[0].LinkPreview = &browse.Link{
+	desk.d.live.Browse.Rows[0].LinkPreview = &browse.Link{
 		SiteName:    "Unic Docs",
 		Title:       "异步历史富化能力（Enricher）指南",
 		Description: "了解如何基于 OG 封面图构建语义链接卡片与派生搜索索引。",
@@ -79,7 +55,7 @@ func TestLinkPreviewDetailAndGridCardsRender(t *testing.T) {
 		Favicon:     fav,
 		Thumbnail:   &browse.Image{Bitmap: og, Width: 640, Height: 360},
 	}
-	desk.d.live.read.Rows[1].LinkPreview = &browse.Link{
+	desk.d.live.Browse.Rows[1].LinkPreview = &browse.Link{
 		SiteName:    "Unic Blog",
 		Title:       "无封面图链接预览卡片",
 		Description: "仅展示站点图标、标题、简介与集成 URL 尾栏。",
@@ -89,7 +65,7 @@ func TestLinkPreviewDetailAndGridCardsRender(t *testing.T) {
 	snapDir := os.Getenv("UNIC_LINK_PREVIEW_SNAP_DIR")
 	for _, layout := range []string{"list", "grid"} {
 		for _, theme := range []string{"light", "dark"} {
-			desk.d.live.read.Layout = layout
+			desk.d.live.Browse.Layout = layout
 			desk.d.theme = theme
 			desk.d.detailOpen = true
 			desk.d.inspector = true
@@ -101,7 +77,7 @@ func TestLinkPreviewDetailAndGridCardsRender(t *testing.T) {
 				{id: "l-text-only", wantText: "无封面图链接预览卡片"},
 				{id: "l-fallback", wantText: "https://plain.unic.example/raw"},
 			} {
-				desk.d.live.read.Selected = tc.id
+				desk.d.live.Browse.Selected = tc.id
 				desk.d.list.Select(tc.id)
 				tt := ui.NewTesterWith(desk.View, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				if !tt.HasText(tc.wantText) {

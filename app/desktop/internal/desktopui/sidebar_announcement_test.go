@@ -103,7 +103,7 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 					tt.SetScale(1)
 					tt.Frame()
 				}
-				d.live.toasts.DismissAll()
+				d.live.Toasts.DismissAll()
 				tt.Frame()
 
 				if err := tt.Click("查看详情"); err != nil {
@@ -154,8 +154,8 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 			t.Fatalf("click english CTA: %v", err)
 		}
 		tt.Frame()
-		if !opened || len(dismissedIDs) != 0 || d.live.notice != "Could not open the link." {
-			t.Fatalf("open error state mismatch: opened=%v dismissed=%v notice=%q", opened, dismissedIDs, d.live.notice)
+		if !opened || len(dismissedIDs) != 0 || d.live.Notice != "Could not open the link." {
+			t.Fatalf("open error state mismatch: opened=%v dismissed=%v notice=%q", opened, dismissedIDs, d.live.Notice)
 		}
 		if _, ok := tt.AccessByRole(ui.RoleRegion, "What's new in 2.0"); !ok {
 			t.Fatal("card should remain visible after URL open failure")

@@ -150,11 +150,11 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				time.Sleep(20 * time.Millisecond)
 			}
 			t.Fatalf("timed out waiting for %s (submitted=%d HTTP=%d busy=%t service reviews=%d sheet=%t)",
-				label, submitted.Load(), status.Load(), d.live.busy, len(d.live.Devices.Reviews()), d.peers.SheetOpen())
+				label, submitted.Load(), status.Load(), d.live.Busy, len(d.live.Devices.Reviews()), d.peers.SheetOpen())
 		}
 
 		spin("initial status", func() bool {
-			return d.live.read.Loaded && len(d.live.read.Sources) == 1 && d.live.read.Sources[0].DeviceID != ""
+			return d.live.Browse.Loaded && len(d.live.Browse.Sources) == 1 && d.live.Browse.Sources[0].DeviceID != ""
 		})
 
 		if err := tt.Click("local-host"); err != nil {
@@ -167,10 +167,10 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 		if tt.HasText("配对小猫") {
 			t.Fatalf("local device detail must not label local avatar as 配对小猫")
 		}
-		f1, ok1 := identity.LocalAvatarCatFeatures(d.live.read.Sources[0].DeviceID)
-		f1Again, ok1Again := identity.LocalAvatarCatFeatures(d.live.read.Sources[0].DeviceID)
+		f1, ok1 := identity.LocalAvatarCatFeatures(d.live.Browse.Sources[0].DeviceID)
+		f1Again, ok1Again := identity.LocalAvatarCatFeatures(d.live.Browse.Sources[0].DeviceID)
 		if !ok1 || !ok1Again || f1 != f1Again {
-			t.Fatalf("localAvatarCatFeatures not deterministic for DeviceID %q", d.live.read.Sources[0].DeviceID)
+			t.Fatalf("localAvatarCatFeatures not deterministic for DeviceID %q", d.live.Browse.Sources[0].DeviceID)
 		}
 		wantOS := desktopkit.DeviceOSLabel(d.tr, devmodel.LocalInfo().OS)
 		if !tt.HasText("电脑") || !tt.HasText(wantOS) {
@@ -193,14 +193,14 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 		}
 		backendSelected := d.live.Devices.Pairing.Backend != ""
 		d.peers.Connect(ticket, "")
-		if !d.live.busy {
+		if !d.live.Busy {
 			t.Fatal("Desktop refused the pairing request before admission")
 		}
 		spin("pending request", func() bool {
-			if !d.live.busy && d.live.message != "" {
+			if !d.live.Busy && d.live.Message != "" {
 				t.Fatalf("pairing failed before approval (submitted=%d HTTP=%d backend selected=%t)", submitted.Load(), status.Load(), backendSelected)
 			}
-			return !d.live.busy && len(d.live.Devices.Reviews()) == 1
+			return !d.live.Busy && len(d.live.Devices.Reviews()) == 1
 		})
 		if submitted.Load() != 1 || status.Load() < 200 || status.Load() >= 300 {
 			t.Fatalf("expected one successful pairing request (submitted=%d HTTP=%d)", submitted.Load(), status.Load())
@@ -234,7 +234,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 		if err := tt.Click("确认并连接"); err != nil {
 			t.Fatal(err)
 		}
-		spin("local approval", func() bool { return !d.live.busy })
+		spin("local approval", func() bool { return !d.live.Busy })
 		if len(d.live.Devices.Reviews()) != 0 || d.live.deviceByID(pend.ID) == nil || d.peers.SheetOpen() || !tt.HasText("安全核对（设备指纹）") {
 			t.Fatal("local approval did not replace the pending request with trusted device detail")
 		}
@@ -460,8 +460,8 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				}
 
 				waitUI("initial device and operation reads", func() bool {
-					return d.live.read.Loaded && !d.live.read.Loading && !fixtureDelivery(d.live).Busy() &&
-						len(d.live.read.Sources) == 6 && len(d.live.Devices.Reviews()) == len(coats) && len(d.live.Devices.Channels()) == 1
+					return d.live.Browse.Loaded && !d.live.Browse.Loading && !fixtureDelivery(d.live).Busy() &&
+						len(d.live.Browse.Sources) == 6 && len(d.live.Devices.Reviews()) == len(coats) && len(d.live.Devices.Channels()) == 1
 				})
 
 				// 1. Check all paired devices and local device cards + hero specs.

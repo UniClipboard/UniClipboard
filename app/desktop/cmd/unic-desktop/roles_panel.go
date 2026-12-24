@@ -15,7 +15,7 @@ import (
 	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
+	panelui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/panelhost"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanelreport"
@@ -31,7 +31,7 @@ type panelCommands struct {
 	dir    string
 	ctx    context.Context
 	ready  chan struct{}
-	panel  *desktopui.ProcessPanel
+	panel  *panelui.ProcessPanel
 	native *panelhost.Host
 	idle   panelIdleLifetime
 }
@@ -107,7 +107,7 @@ func (p *panelCommands) activate(requestCtx context.Context, activation host.Pan
 	if keepFocus {
 		activation.Action = host.PanelToggle // Both shortcuts count as toggles in telemetry.
 	}
-	p.panel.Present(func() { p.native.Prepare(activation.Target, activation.Error) }, activation.Favorites, desktopui.OpenTelemetryMeta{
+	p.panel.Present(func() { p.native.Prepare(activation.Target, activation.Error) }, activation.Favorites, panelui.OpenTelemetryMeta{
 		Trigger:         activation.Trigger,
 		Warmth:          activation.Warmth,
 		Action:          string(activation.Action),
@@ -212,7 +212,7 @@ func runPanel(settings *config.Manager) error {
 			clipboard = localClipboard
 		}
 		p.native = panelhost.New(ctx, c, clipboard, settings.Current, quickpanel.NewNative())
-		p.panel = desktopui.NewProcessPanel(p.native, func(action string) {
+		p.panel = panelui.NewProcessPanel(p.native, func(action string) {
 			host.NativeAsync(func(ctx context.Context) error {
 				return openMainFromPanel(ctx, dir, socket, action)
 			})

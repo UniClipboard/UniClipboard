@@ -42,7 +42,7 @@ func scenarioToolbarAlignment(t *testing.T) {
 	// and caption buttons all share the toolbar. Typing must leave space to edit.
 	t.Run("inline-search-with-caption-controls", func(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "light")
-		d.live.read.Layout = "grid"
+		d.live.Browse.Layout = "grid"
 		attachWindowsControls(d)
 		tt := ui.NewTesterWith(func() { d.view() }, 1080, 600, ui.TesterOptions{})
 		modifier := ui.Ctrl
@@ -56,8 +56,8 @@ func scenarioToolbarAlignment(t *testing.T) {
 		proof.Capture(t, tt)
 		input, ok := tt.AccessByRole(ui.RoleComboBox, "搜索历史")
 		results["inline-search-with-caption-controls"] = map[string]ui.Rect{"input": input.Bounds}
-		if !ok || input.Bounds.W < 120 || d.live.read.Search.Query != query {
-			t.Errorf("inline search after typing: input=%+v query=%q", input.Bounds, d.live.read.Search.Query)
+		if !ok || input.Bounds.W < 120 || d.live.Browse.Search.Query != query {
+			t.Errorf("inline search after typing: input=%+v query=%q", input.Bounds, d.live.Browse.Search.Query)
 		}
 		assertToolbarNoOverlap(t, tt, "工具栏", 1080)
 	})
@@ -77,7 +77,7 @@ func scenarioToolbarAlignment(t *testing.T) {
 					name := fmt.Sprintf("%s/%dx%d/scale%.0f/%s/search%t", theme, width, height, scale, layout, expanded)
 					t.Run(name, func(t *testing.T) {
 						d := newFixtureDesktop(t, "history", theme)
-						d.live.read.Layout = layout
+						d.live.Browse.Layout = layout
 						tt := ui.NewTesterWith(func() { d.view() }, float32(width), float32(height), ui.TesterOptions{Dark: theme == "dark"})
 						tt.SetScale(scale)
 						if expanded {

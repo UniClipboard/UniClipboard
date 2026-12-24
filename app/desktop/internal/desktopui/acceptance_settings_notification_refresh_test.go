@@ -8,12 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/notifications"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -35,7 +34,7 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 			cfg := config.Default()
 			cfg.Desktop.Language = tc.language
 			d.attachFixture(fixtureBinding(&fixtureOptions{
-				ctx: ctx, loaded: true, loading: true, key: d.live.read.QueryKey(),
+				ctx: ctx, loaded: true, loading: true, key: d.live.Browse.QueryKey(),
 				config: settings.New(config.State{Config: cfg}), results: make(chan func(), 8),
 			}))
 			d.bindSettingsSessions()

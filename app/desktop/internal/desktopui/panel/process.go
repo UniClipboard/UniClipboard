@@ -1,0 +1,325 @@
+package panel
+
+import (
+	"context"
+	"time"
+
+	"github.com/egoist/mygo"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/window"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/opening"
+	"github.com/uniclipboard/unic/internal/diagnostics"
+)
+
+// PanelHost provides the native operations for one opening. The renderer
+// sees only routed input, display geometry and presentation-safe results.
+type PanelHost interface {
+	BindFocus(func() bool)
+	KeepFocus() bool
+	NewSession() window.Panel
+	Controller(context.Context, func(bool), func(), func(diagnostics.QuickPanelSample)) panelmodel.System
+	Listen(func(panelmodel.PanelKey)) (func(), error)
+	Position(string, int, int) (*mygo.Point, bool)
+	Release()
+	Close()
+}
+
+// ProcessPanel belongs exclusively to the quick-panel process. Its persistent
+// native platform never registers shortcuts and never acquires an adapter.
+type ProcessPanel struct {
+	host               PanelHost
+	root               func(string)
+	copyText           func(string) error
+	openURL            func(string) error
+	onVisibility       func(bool)
+	onViewReleased     func()
+	onStartStack       func([]string)
+	onSendQueued       func(cuemodel.SendNotice)
+	telemetry          func(diagnostics.QuickPanelSample)
+	state              *View
+	window             *mygo.Window
+	resume             panelResume
+	preferredLanguages []string
+}
+
+func (p *ProcessPanel) SetTextClipboard(copyText func(string) error) { p.copyText = copyText }
+
+// SetOpenExternal supplies the native link handler to every new panel opening.
+func (p *ProcessPanel) SetOpenExternal(open func(string) error) { p.openURL = open }
+
+// SetPreferredLanguages sets the OS preferred languages used when desktop.language is unset.
+func (p *ProcessPanel) SetPreferredLanguages(langs []string) {
+	p.preferredLanguages = append([]string(nil), langs...)
+}
+
+type panelResume struct {
+	browse.Conditions
+	buffer               string
+	windowZoom, textZoom int
+	merge                *panelmodel.Resume
+}
+
+func NewProcessPanel(host PanelHost, root func(string)) *ProcessPanel {
+	p := &ProcessPanel{host: host, root: root}
+	host.BindFocus(func() bool { return p.window != nil && p.window.IsVisible() && p.window.IsFocused() })
+	return p
+}
+func (p *ProcessPanel) SetVisibilityCallback(fn func(bool)) {
+	p.onVisibility = fn
+}
+
+// SetViewReleasedCallback observes completed window and operation teardown.
+func (p *ProcessPanel) SetViewReleasedCallback(fn func()) {
+	p.onViewReleased = fn
+}
+
+func (p *ProcessPanel) HasView() bool { return p.state != nil }
+
+func (p *ProcessPanel) SetStackCallback(fn func([]string)) {
+	p.onStartStack = fn
+}
+
+func (p *ProcessPanel) SetSendQueuedCallback(fn func(cuemodel.SendNotice)) {
+	p.onSendQueued = fn
+}
+func (p *ProcessPanel) SetTelemetryCallback(fn func(diagnostics.QuickPanelSample)) {
+	p.telemetry = fn
+}
+func (p *ProcessPanel) Visible() bool {
+	return p.state != nil && p.state.Visible() && p.window != nil && p.window.IsVisible()
+}
+func (p *ProcessPanel) Focused() bool {
+	return p.Visible() && p.window.IsFocused()
+}
+func (p *ProcessPanel) Focus() {
+	if p.Visible() && p.window != nil {
+		p.showWindow()
+		p.window.Invalidate()
+	}
+}
+func (p *ProcessPanel) newOpenState(favorites bool) *View {
+	session := p.host.NewSession()
+	q := NewView(opening.New(session.Browser), session.Queue, "system", p.root)
+	q.Start()
+	q.live.binding.Browse.OpenURL = p.openURL
+	q.live.binding.Browse.CopyText = p.copyText
+
+	q.live.binding.Browse.PreferredLanguages = append([]string(nil), p.preferredLanguages...)
+
+	q.live.binding.Browse.Language = q.live.binding.Settings.View().Config.Desktop.Language
+	q.live.binding.Browse.Sources = []browse.Source{{ID: "local"}}
+	q.keepFocus = p.host.KeepFocus()
+	// Routed typing appends to the buffer. Keep filters and failed merge recovery.
+	if q.keepFocus && p.resume.merge == nil {
+		p.resume.buffer = ""
+	}
+	s := q.search()
+	s.Conditions = p.resume.Conditions
+	s.Buffer, s.Last = p.resume.buffer, p.resume.buffer
+	s.Query = s.Buffer
+	s.Start = len([]rune(s.Buffer))
+	s.End = s.Start
+	q.windowZoom, q.textZoom = p.resume.windowZoom, p.resume.textZoom
+	q.onStartStack = p.onStartStack
+	q.OnSendQueued = p.onSendQueued
+	if p.resume.merge != nil {
+		q.restoreMerge(*p.resume.merge)
+	}
+	p.resume = panelResume{}
+	if favorites {
+		q.setFavoriteFilter(true)
+	}
+	q.live.resetSelection = true
+	return q
+}
+
+// BeginView opens panel content without a native window. The host supplies
+// the target and controller. Closing the view preserves only permitted resume data.
+func (p *ProcessPanel) BeginView(favorites bool) (*View, func()) {
+	if p.state != nil {
+		p.release(p.state, true)
+	}
+	q := p.newOpenState(favorites)
+	p.state = q
+	p.attachController(q, q.update)
+	return q, func() { p.release(q, false) }
+}
+
+// Present releases the previous view before binding a new native target.
+func (p *ProcessPanel) Present(prepare func(), favorites bool, meta OpenTelemetryMeta) {
+	if p.Visible() {
+		if favorites {
+			p.FilterFavorites()
+		}
+		p.Focus()
+		if p.telemetry != nil && meta.Trigger != "" {
+			action := meta.Action
+			if action == "" {
+				action = "open"
+			}
+			p.telemetry(diagnostics.QuickPanelSample{
+				Event:   "open_attempt",
+				Trigger: meta.Trigger,
+				Warmth:  "already_visible",
+				Action:  action,
+				Result:  "succeeded",
+				Code:    "none",
+			})
+		}
+		return
+	}
+	if p.state != nil {
+		p.state.telemetry.setOutcome("superseded")
+		p.release(p.state, true)
+	}
+	if prepare != nil {
+		prepare()
+	}
+	q := p.newOpenState(favorites)
+	q.telemetry = newQPTelemetry(p.telemetry, meta)
+	p.state = q
+	var releaseQueued bool
+	changed := func() {
+		if p.state != q {
+			return
+		}
+		q.update()
+		if q.visible || q.live.system.IsBusy() || releaseQueued {
+			return
+		}
+		// Dismissal can run inside a frame. Destroy the windows after this
+		// UI callback and after any synchronous keep-open decision.
+		releaseQueued = true
+		go mygo.RunOnMain(func() {
+			releaseQueued = false
+			if p.state == q && !q.visible && !q.live.system.IsBusy() {
+				p.release(q, true)
+			}
+		})
+	}
+	p.attachController(q, changed)
+	placeStart := time.Now()
+	pos := p.resolvePanelPosition(q)
+	q.telemetry.recordPlacement(time.Since(placeStart), q.live.binding.Settings.View().Config.Desktop.QuickPanelPositionOrDefault())
+	// The first-page read runs while the native window is being created.
+	q.telemetry.markHistoryLoadStart()
+	q.live.binding.Browse.Browse(history.Reconcile)
+	winStart := time.Now()
+	p.window = openQuickWindow(q, pos, func() { p.release(q, false) })
+	p.showWindow()
+	p.window.Invalidate()
+	q.telemetry.recordWindowCreate(time.Since(winStart))
+}
+
+func (p *ProcessPanel) attachController(q *View, changed func()) {
+	show := func(visible bool) {
+		if p.state != q {
+			return
+		}
+		q.visible = visible
+		if !visible {
+			q.stopRoutedKeys()
+		}
+		if p.onVisibility != nil {
+			p.onVisibility(visible)
+		}
+		q.blurDue = time.Time{}
+		q.blurObservedDuringConsent = false
+		if visible && p.window != nil {
+			p.showWindow()
+		}
+		q.update()
+	}
+	q.live.system = p.host.Controller(q.live.binding.Context, show, changed, func(s diagnostics.QuickPanelSample) { p.actionTelemetry(q, s) })
+	q.live.system.Open()
+}
+
+func (p *ProcessPanel) resolvePanelPosition(q *View) *mygo.Point {
+	cfg := q.live.binding.Settings.View().Config.Desktop
+	scale := desktopkit.ZoomScale(q.windowZoom)
+	pos, above := p.host.Position(cfg.QuickPanelPositionOrDefault(), int(qpPanelWidth*scale), int(qpPanelHeight*scale))
+	q.bottomUp = above && cfg.QuickPanelFlipAboveOrDefault()
+	return pos
+}
+func (p *ProcessPanel) FilterFavorites() {
+	if p.Visible() {
+		p.state.setFavoriteFilter(true)
+		p.state.ApplySearch()
+		p.state.update()
+	}
+}
+func (p *ProcessPanel) Hide() {
+	p.HideWithOutcome("dismissed_toggle")
+}
+func (p *ProcessPanel) HideWithOutcome(outcome string) {
+	if p.state != nil {
+		p.state.telemetry.setOutcome(outcome)
+		p.state.live.system.Dismiss(true)
+	}
+}
+func (p *ProcessPanel) Close() {
+	if p.state != nil {
+		p.release(p.state, true)
+	}
+	p.host.Close()
+}
+
+func (p *ProcessPanel) release(q *View, destroy bool) {
+	if p.state != q {
+		return
+	}
+	if q.telemetry != nil {
+		q.telemetry.closeSession("dismissed_escape")
+	}
+	if p.onVisibility != nil {
+		p.onVisibility(false)
+	}
+	p.resume = panelResume{Conditions: q.search().Conditions, buffer: q.search().Buffer, windowZoom: q.windowZoom, textZoom: q.textZoom}
+	if !q.visible && q.live != nil && q.live.system != nil {
+		p.resume.merge = q.queue.FailedPaste(q.live.system.HiddenFailureMessage() != "")
+	}
+	q.queue.Clear()
+	q.multiEntries = nil
+	q.stopRoutedKeys()
+	w := p.window
+	p.state, p.window = nil, nil
+	if q.live != nil {
+		if q.live.system != nil {
+			q.live.system.Dismiss(false)
+		}
+		q.live.binding.Events.Close()
+	}
+	p.host.Release()
+	if destroy && w != nil {
+		w.Destroy()
+	}
+	// Closed window callbacks can outlive the native window. Drop the
+	// cancelled binding and projected rows once the view is gone.
+	q.live, q.entries, q.rows = nil, nil, nil
+	if p.onViewReleased != nil {
+		p.onViewReleased()
+	}
+}
+
+func (p *ProcessPanel) actionTelemetry(q *View, s diagnostics.QuickPanelSample) {
+	if s.Event == "action_result" {
+		switch {
+		case s.Result == "dispatched":
+			q.telemetry.setOutcome("pasted")
+		case s.Result == "succeeded" && s.Kind == "copy":
+			q.telemetry.setOutcome("copied")
+		case s.Result == "succeeded" && s.Kind == "plugin_action":
+			q.telemetry.setOutcome("plugin_action")
+		case s.Result == "failed":
+			q.telemetry.setOutcome("failed")
+		}
+	}
+	if p.telemetry != nil {
+		p.telemetry(s)
+	}
+}

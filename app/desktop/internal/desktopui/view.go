@@ -4,8 +4,6 @@ package desktopui
 import (
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -13,10 +11,12 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	auditui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/audit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	deviceui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/devices"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
 	pluginui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/plugins"
 	settingsui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/settings"
+	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 )
 
 type viewState struct {
@@ -61,7 +61,7 @@ type viewState struct {
 	narrowSearchOpen, wasNarrow                                              bool
 	zoomStep                                                                 int
 	shortcutReturnPage                                                       string
-	keyboardSequence                                                         shortcutSequence
+	keyboardSequence                                                         shortcutkey.Sequence
 	historySendMenu, historyActionsMenu                                      bool
 	dockPickerOpen                                                           bool
 	lastSendTarget, dockCopiedID                                             string
@@ -90,7 +90,7 @@ func (d *viewState) syncWorkspace() {
 		return
 	}
 	d.bindAuditVisit()
-	d.plugins.Sync(d.workspaceLayout != nil && d.page == "plugins", d.live.read.History.ServiceID())
+	d.plugins.Sync(d.workspaceLayout != nil && d.page == "plugins", d.live.Browse.History.ServiceID())
 	d.reconcileOnline()
 }
 
@@ -110,7 +110,7 @@ func (d *viewState) activateWorkspace(page string) {
 		return
 	}
 	d.confirm = nil
-	d.live.notice = ""
+	d.live.Notice = ""
 	switch d.page {
 	case "history":
 		d.leaveHistory()
@@ -132,8 +132,8 @@ func (d *viewState) setWorkspace(page string) {
 func (d *viewState) resizeWorkspace(width, scale float32) {
 	compact := width/scale < desktopkit.SidebarOverlayWidth
 	ultraNarrow := width/scale < desktopkit.UltraNarrowWidth
-	if d.page == "history" && (compact != d.compact || ultraNarrow != d.ultraNarrow) && d.live.read.Search.WasFocused {
-		d.live.read.Search.Restore = true
+	if d.page == "history" && (compact != d.compact || ultraNarrow != d.ultraNarrow) && d.live.Browse.Search.WasFocused {
+		d.live.Browse.Search.Restore = true
 	}
 	d.ultraNarrow = ultraNarrow
 	if compact != d.compact {
@@ -144,7 +144,7 @@ func (d *viewState) resizeWorkspace(width, scale float32) {
 
 func (d *viewState) view() ui.Element {
 	c := ui.Current()
-	d.live.owner.Bind(d.applyLive)
+	d.live.Owner.Bind(d.applyLive)
 	d.applyLive()
 	appearanceChanged := ui.NewSignal(d.appearance())
 	d.updates.appearance = appearanceChanged
@@ -265,7 +265,7 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 }
 
 func (d *viewState) pageLayout(leading, trailing func()) frame.Layout {
-	return frame.Layout{Scale: zoomScale(d.zoomStep), LeadingWidth: d.hostLeadingW, TrailingWidth: d.hostTrailingW,
+	return frame.Layout{Scale: desktopkit.ZoomScale(d.zoomStep), LeadingWidth: d.hostLeadingW, TrailingWidth: d.hostTrailingW,
 		Leading: leading != nil, Trailing: trailing != nil, Compact: d.compact, UltraNarrow: d.ultraNarrow,
 		SidebarHidden: func() bool { return d.sidebarHidden }}
 }
@@ -289,7 +289,7 @@ func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
 		d.page = "history"
 		ws = d.historyWorkspace(k, leading, trailing)
 	}
-	scale := zoomScale(d.zoomStep)
+	scale := desktopkit.ZoomScale(d.zoomStep)
 	ws.Props.ContentScale = scale
 	if d.windowCornerRadius != nil {
 		if r := d.windowCornerRadius(); r > 0 {
@@ -336,21 +336,21 @@ func kindName(kind desktopkit.ContentKind) string {
 }
 
 func (d *viewState) filtered() []browse.Entry {
-	if d.live.read.UnsupportedSearch() {
+	if d.live.Browse.UnsupportedSearch() {
 		return nil
 	}
-	return d.live.read.Rows
+	return d.live.Browse.Rows
 }
 
 func (d *viewState) setActiveEntry(id string) {
-	d.live.read.Selected = id
+	d.live.Browse.Selected = id
 	if d.live != nil {
-		d.live.read.History.Select(id)
+		d.live.Browse.History.Select(id)
 	}
 }
 
 func (d *viewState) selectEntry(id string) {
-	changed := d.live.read.Selected != id
+	changed := d.live.Browse.Selected != id
 	if changed {
 		d.tagEditor = tagEditorState{}
 	}
@@ -360,9 +360,9 @@ func (d *viewState) selectEntry(id string) {
 	} else {
 		d.list.Select(id)
 	}
-	d.live.notice = ""
+	d.live.Notice = ""
 	if changed && d.live != nil {
-		d.live.owner.Post()
+		d.live.Owner.Post()
 	}
 }
 

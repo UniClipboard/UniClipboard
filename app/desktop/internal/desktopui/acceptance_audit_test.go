@@ -19,12 +19,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/delivery"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -460,7 +460,7 @@ func TestAuditWorkspaceRefreshesOnServiceEvent(t *testing.T) {
 	desktop := &Desktop{d: d}
 	view := ui.NewTester(desktop.View, 1280, 820)
 	t.Cleanup(view.Close)
-	waitFixtureView(t, view, func() bool { return fixtureAudit(d.live).Page.Loaded && !fixtureAudit(d.live).Page.ListFailed })
+	proof.WaitView(t, view, func() bool { return fixtureAudit(d.live).Page.Loaded && !fixtureAudit(d.live).Page.ListFailed })
 	days := 7
 	if fixtureAudit(d.live).Page.Availability.RetentionDays == days {
 		days = 90
@@ -468,7 +468,7 @@ func TestAuditWorkspaceRefreshesOnServiceEvent(t *testing.T) {
 	if err := fixtureSession(d.live).Client.SetAuditRetention(t.Context(), days); err != nil {
 		t.Fatal(err)
 	}
-	waitFixtureView(t, view, func() bool {
+	proof.WaitView(t, view, func() bool {
 		return fixtureAudit(d.live).Page.Availability.RetentionDays == days && view.HasText(fmt.Sprintf("保留 %d 天", days))
 	})
 }
@@ -567,7 +567,7 @@ func scenarioAuditManagement(t *testing.T) {
 		})
 	}
 	spin("Audit Log Desktop settings", func() bool {
-		return desktop.d.live.read.Loaded && desktop.d.live.read.CurrentLanguage() == "zh-CN"
+		return desktop.d.live.Browse.Loaded && desktop.d.live.Browse.CurrentLanguage() == "zh-CN"
 	})
 	auditClearID, auditCSV := checkAuditManagement(ctx, t, desktop, client, &visit, spin)
 	checks = append(checks,
@@ -633,7 +633,7 @@ func checkAuditManagement(ctx context.Context, t *testing.T, desktop *Desktop, c
 		tt.ClickAt(sw.Bounds.Center())
 		spin("apply audit switch", func() bool {
 			tt.Frame()
-			return !d.live.busy && (d.audit != nil) == enabled && fixtureSession(d.live).Settings.Current().Config.Audit.Enabled == enabled
+			return !d.live.Busy && (d.audit != nil) == enabled && fixtureSession(d.live).Settings.Current().Config.Audit.Enabled == enabled
 		})
 		_, err := client.GetAuditPluginPerf(ctx, engineapi.AuditPluginPerfQuery{Window: "1h"})
 		if (err == nil) != enabled || fixtureSession(d.live).Settings.Current().Config.Telemetry.Enabled || len(fixtureSession(d.live).Settings.Current().RestartRequired) > 0 {
@@ -729,7 +729,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 				Status:        "ok",
 				RetentionDays: 30,
 			}
-			d.live.read.Sources = []browse.Source{
+			d.live.Browse.Sources = []browse.Source{
 				{ID: "dev-iphone", Name: "iPhone 16 Pro"},
 				{ID: "dev-win", Name: "Windows 台式机"},
 			}
@@ -863,7 +863,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 			d.audit.Observe(fixtureAudit(d.live).Page)
 
 			var copied string
-			d.live.read.CopyText = func(s string) error { copied = s; return nil }
+			d.live.Browse.CopyText = func(s string) error { copied = s; return nil }
 
 			tt := ui.NewTesterWith(func() { d.view() }, 1320, 820, ui.TesterOptions{Dark: theme == "dark"})
 			t.Cleanup(tt.Close)
@@ -1299,10 +1299,10 @@ func checkAuditHistoryActions(t *testing.T) {
 		d.live.Events.Close()
 		probe := &auditDeliveryProbe{Session: d.live.Delivery}
 		d.live.Delivery = probe
-		if len(d.live.read.Rows) < 2 {
+		if len(d.live.Browse.Rows) < 2 {
 			t.Fatal("fixture needs two history records")
 		}
-		id := d.live.read.Rows[1].ID
+		id := d.live.Browse.Rows[1].ID
 		trace := engineapi.AuditTraceSummary{
 			TraceID: "trc_audit_action", HistoryID: id, Kind: "copy", ContentType: "text",
 			Stages: engineapi.AuditStageSummary{Capture: "ok", Processing: "ok", Commit: "ok", Sync: "skipped", Use: "unavailable", End: "active"},
@@ -1345,7 +1345,7 @@ func checkAuditHistoryActions(t *testing.T) {
 			t.Fatal(err)
 		}
 		view.Frame()
-		if d.page != "history" || d.live.read.Selected != id || !d.inspector || probe.calls != 1 {
+		if d.page != "history" || d.live.Browse.Selected != id || !d.inspector || probe.calls != 1 {
 			t.Fatal("history jump did not reveal the original record exactly once")
 		}
 	}

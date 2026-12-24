@@ -5,13 +5,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -42,10 +41,10 @@ func (d *viewState) buildMultiSelectionSummary(ids []string) multiSelectionSumma
 	for _, id := range ids {
 		selectedSet[id] = true
 	}
-	entryByID := make(map[string]*browse.Entry, min(len(ids), len(d.live.read.Rows)))
-	for i := range d.live.read.Rows {
-		if selectedSet[d.live.read.Rows[i].ID] {
-			entryByID[d.live.read.Rows[i].ID] = &d.live.read.Rows[i]
+	entryByID := make(map[string]*browse.Entry, min(len(ids), len(d.live.Browse.Rows)))
+	for i := range d.live.Browse.Rows {
+		if selectedSet[d.live.Browse.Rows[i].ID] {
+			entryByID[d.live.Browse.Rows[i].ID] = &d.live.Browse.Rows[i]
 		}
 	}
 
@@ -61,7 +60,7 @@ func (d *viewState) buildMultiSelectionSummary(ids []string) multiSelectionSumma
 
 	for _, id := range ids {
 		v := entryByID[id]
-		liveItem, hasLive := d.live.read.Items[id]
+		liveItem, hasLive := d.live.Browse.Items[id]
 
 		pinned := false
 		if hasLive {
@@ -97,7 +96,7 @@ func (d *viewState) buildMultiSelectionSummary(ids []string) multiSelectionSumma
 		if v != nil {
 			kind = v.Kind
 			isLink = v.LinkPreview != nil || slices.Contains(v.Tags, plugin.TagLink)
-			title = desktopkit.SingleLineText(d.live.read.EntryTitle(*v))
+			title = desktopkit.SingleLineText(d.live.Browse.EntryTitle(*v))
 			size = v.Size
 			img = v.Image
 		} else {
@@ -190,15 +189,15 @@ func (d *viewState) formatMultiKindSummary(counts map[desktopkit.ContentKind]int
 func (d *viewState) multiSelectionFavCount(ids []string) int {
 	n := 0
 	for _, id := range ids {
-		if liveItem, ok := d.live.read.Items[id]; ok {
+		if liveItem, ok := d.live.Browse.Items[id]; ok {
 			if history.IsFavorite(liveItem.Tags) {
 				n++
 			}
 			continue
 		}
-		for i := range d.live.read.Rows {
-			if d.live.read.Rows[i].ID == id {
-				if d.live.read.Rows[i].Pinned {
+		for i := range d.live.Browse.Rows {
+			if d.live.Browse.Rows[i].ID == id {
+				if d.live.Browse.Rows[i].Pinned {
 					n++
 				}
 				break
@@ -230,11 +229,11 @@ func (d *viewState) deselectHistoryEntry(id string) {
 	case 1:
 		d.selectEntry(remaining[0])
 		d.detailOpen, d.inspector = true, true
-		d.live.read.LoadDetail()
+		d.live.Browse.LoadDetail()
 	default:
 		d.list.Select(remaining...)
 		d.setActiveEntry(remaining[0])
-		d.live.notice = ""
+		d.live.Notice = ""
 	}
 	d.publishView()
 }
@@ -245,7 +244,7 @@ func (d *viewState) renderMultiSelectionDetail(k desktopkit.Kit, ids []string) {
 	border := k.Color("separator-border")
 
 	stage := ui.Column().Key("detail-multi-stage").Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip))
-	desktopkit.ApplyStaleDimming(stage, func() bool { d.updates.history.Signal().Get(); return d.live.read.ShowForegroundLoading() })
+	desktopkit.ApplyStaleDimming(stage, func() bool { d.updates.history.Signal().Get(); return d.live.Browse.ShowForegroundLoading() })
 	stage.Children(func() {
 		scroll := k.Scroll().Key("multi-selection-scroll").Style(style.Grow(1), style.MinHeight(0))
 		scroll.Children(func() {
@@ -518,10 +517,10 @@ func (d *viewState) renderMultiSelectActionDock(k desktopkit.Kit, allPinned, bus
 				)
 			})
 			pinBtn.OnClick(func() {
-				if d.live.busy {
+				if d.live.Busy {
 					return
 				}
-				d.live.toggleFavorites(d.list.Selection())
+				d.live.ToggleFavorites(d.list.Selection())
 			})
 
 			k.ActionDockSeparator()
@@ -544,7 +543,7 @@ func (d *viewState) renderMultiSelectActionDock(k desktopkit.Kit, allPinned, bus
 				)
 			})
 			delBtn.OnClick(func() {
-				if d.live.busy {
+				if d.live.Busy {
 					return
 				}
 				d.requestDelete(d.list.Selection())

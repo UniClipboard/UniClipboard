@@ -241,7 +241,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	}
 
 	wait("initial live & marketplace load", func() bool {
-		return d.live.read.Loaded && d.live.Market.Loaded && tt.HasText("插件市场") && tt.HasText("文叔叔临时分享")
+		return d.live.Browse.Loaded && d.live.Market.Loaded && tt.HasText("插件市场") && tt.HasText("文叔叔临时分享")
 	})
 
 	// Marketplace is now the first sidebar item and default view on entering Plugins.
@@ -323,7 +323,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	}
 	// Manual dialog closes immediately so the page is not blocked; progress appears in the toast.
 	wait("manual install dialog closed and toast visible", func() bool {
-		return !tt.HasText("仓库链接") && !d.live.busy && tt.HasText("正在安装「unic-plugin-wxime」…") && tt.HasText("取消安装")
+		return !tt.HasText("仓库链接") && !d.live.Busy && tt.HasText("正在安装「unic-plugin-wxime」…") && tt.HasText("取消安装")
 	})
 	tt.Advance(350 * time.Millisecond)
 	// Reopening manual install dialog while the same repo is installing shows busy state without allowing duplicate submit.
@@ -377,7 +377,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	}
 	close(finishManual)
 	wait("manual install failure restores submit", func() bool {
-		return tt.HasText("仓库链接") && !d.live.busy && d.live.Market.Task(manualRepo) == nil && tt.HasText("安装失败：unic-plugin-wxime") && !tt.HasText("正在安装…")
+		return tt.HasText("仓库链接") && !d.live.Busy && d.live.Market.Task(manualRepo) == nil && tt.HasText("安装失败：unic-plugin-wxime") && !tt.HasText("正在安装…")
 	})
 	if err := tt.Click("取消"); err != nil {
 		t.Fatal(err)
@@ -393,7 +393,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 		t.Fatalf("click 安装: %v", err)
 	}
 	wait("install completed", func() bool {
-		return !d.live.busy && len(d.live.Market.Installed) == 1 && tt.HasText("启用")
+		return !d.live.Busy && len(d.live.Market.Installed) == 1 && tt.HasText("启用")
 	})
 	mu.Lock()
 	gotReq := installReq
@@ -432,7 +432,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	tt.Advance(350 * time.Millisecond)
 	clickPluginDialogButton(t, tt, "卸载「文叔叔临时分享」？", "卸载")
 	wait("uninstall completed", func() bool {
-		return !d.live.busy && len(d.live.Market.Installed) == 0
+		return !d.live.Busy && len(d.live.Market.Installed) == 0
 	})
 	mu.Lock()
 	gotUninstalled := uninstalledID
@@ -526,12 +526,12 @@ func TestPluginMirrorSettingsUI(t *testing.T) {
 	for time.Now().Before(deadline) {
 
 		tt.Advance(20 * time.Millisecond)
-		if d.live.read.Loaded && tt.HasText("插件市场") {
+		if d.live.Browse.Loaded && tt.HasText("插件市场") {
 			break
 		}
 		time.Sleep(15 * time.Millisecond)
 	}
-	if !d.live.read.Loaded {
+	if !d.live.Browse.Loaded {
 		t.Fatal("timeout loading plugins view")
 	}
 
@@ -586,7 +586,7 @@ func TestPluginMirrorSettingsUI(t *testing.T) {
 		mu.Lock()
 		saved := cfgState.Config.Plugins.MirrorURL
 		mu.Unlock()
-		if saved == "" && !d.live.busy {
+		if saved == "" && !d.live.Busy {
 			break
 		}
 		time.Sleep(15 * time.Millisecond)
@@ -755,7 +755,7 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 			for time.Now().Before(deadline) {
 
 				tt.Advance(20 * time.Millisecond)
-				if d.live.read.Loaded && d.live.Market.Loaded && tt.HasText("微信输入法剪贴板") {
+				if d.live.Browse.Loaded && d.live.Market.Loaded && tt.HasText("微信输入法剪贴板") {
 					break
 				}
 				time.Sleep(15 * time.Millisecond)
@@ -1086,7 +1086,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 	}
 
 	wait("marketplace loaded", func() bool {
-		return d.live.read.Loaded && d.live.Market.Loaded && tt.HasText("SyncClipboard 同步") && tt.HasText("安装")
+		return d.live.Browse.Loaded && d.live.Market.Loaded && tt.HasText("SyncClipboard 同步") && tt.HasText("安装")
 	})
 
 	if err := tt.Click("SyncClipboard 同步"); err != nil {
@@ -1106,7 +1106,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 		t.Fatal("install did not start")
 	}
 	wait("installing state and progress toast", func() bool {
-		return !d.live.busy && tt.HasText("正在安装…") && tt.HasText("正在安装「SyncClipboard 同步」…") && tt.HasText("取消安装")
+		return !d.live.Busy && tt.HasText("正在安装…") && tt.HasText("正在安装「SyncClipboard 同步」…") && tt.HasText("取消安装")
 	})
 
 	if err := tt.Click("返回列表"); err != nil {
@@ -1441,7 +1441,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 		t.Fatalf("timeout waiting for %s", label)
 	}
 	wait("initial load", func() bool {
-		return d.live.read.Loaded && d.live.Market.Loaded && tt.HasText("SyncClipboard 同步") && tt.HasText("安装")
+		return d.live.Browse.Loaded && d.live.Market.Loaded && tt.HasText("SyncClipboard 同步") && tt.HasText("安装")
 	})
 	tt.Advance(300 * time.Millisecond)
 

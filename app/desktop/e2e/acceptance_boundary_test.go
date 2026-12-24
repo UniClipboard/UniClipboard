@@ -166,7 +166,7 @@ func checkDesktopLayers(t *testing.T, run func(...string) string, launcher, help
 	const ui = "internal/desktopui"
 	const part = ui + "/internal/"
 	allowed := map[string][]string{
-		ui:                   {part + "audit", part + "devices", part + "history", part + "plugins", part + "settings", part + "frame", part + "browse", part + "wake"},
+		ui:                   {part + "audit", part + "devices", part + "history", part + "plugins", part + "settings", part + "frame", part + "browse", part + "wake", part + "opening"},
 		part + "devices":     {part + "frame"},
 		part + "audit":       {part + "frame"},
 		part + "plugins":     {part + "frame"},
@@ -175,9 +175,11 @@ func checkDesktopLayers(t *testing.T, run func(...string) string, launcher, help
 		part + "frame":       nil,
 		part + "browse":      nil,
 		part + "wake":        nil,
-		ui + "/panel":        {part + "browse", part + "wake"},
+		part + "opening":     {part + "browse", part + "wake"},
+		ui + "/panel":        {part + "browse", part + "wake", part + "opening"},
 		ui + "/updatewindow": nil,
 	}
+	checkWorkspaceImports(t)
 	// A feature may call only its own collaborators. The window owner and
 	// the driver compose these features without native or rendering packages.
 	collaborators := map[string][]string{
@@ -230,7 +232,7 @@ func checkDesktopLayers(t *testing.T, run func(...string) string, launcher, help
 					}
 				}
 				other, local := strings.CutPrefix(dep, prefix)
-				if classified && pkg != ui && other == model+"/window" {
+				if classified && pkg != ui && pkg != ui+"/panel" && pkg != part+"opening" && other == model+"/window" {
 					t.Fatalf("%s (%s) links the full window contract", pkg, tags)
 				}
 				if !local || isModel(other) || slices.Contains(links, other) {
@@ -289,4 +291,46 @@ func checkWindowCreationBoundary(t *testing.T, desktop string) {
 		}
 		return nil
 	}))
+}
+
+// Only the main entry may use a workspace or construct a desktop.
+// Panel and opening use window.Panel and window.Browser, respectively.
+func checkWorkspaceImports(t *testing.T) {
+	t.Helper()
+	for _, dir := range []string{"panel", "internal/opening"} {
+		base := filepath.Join("..", "internal", "desktopui", dir)
+		files, err := filepath.Glob(filepath.Join(base, "*.go"))
+		must(t, err)
+		if len(files) == 0 {
+			t.Fatalf("empty renderer %s", dir)
+		}
+		for _, file := range files {
+			if strings.HasSuffix(file, "_test.go") {
+				continue
+			}
+			parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
+			must(t, err)
+			for _, imp := range parsed.Imports {
+				if imp.Path.Value != `"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/window"` {
+					continue
+				}
+				local := "window"
+				if imp.Name != nil {
+					local = imp.Name.Name
+				}
+				if local == "." {
+					t.Fatalf("dot import of window in %s", file)
+				}
+				ast.Inspect(parsed, func(node ast.Node) bool {
+					if sel, ok := node.(*ast.SelectorExpr); ok {
+						id, ok := sel.X.(*ast.Ident)
+						if ok && id.Name == local && (sel.Sel.Name == "Desktop" || sel.Sel.Name == "Workspace") {
+							t.Fatalf("main workspace dependency in %s", file)
+						}
+					}
+					return true
+				})
+			}
+		}
+	}
 }

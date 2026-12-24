@@ -9,28 +9,27 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/opening"
 )
-
-const actionApplyFailed = "动作结果已保存到历史记录。未能复制到剪贴板。"
 
 func (d *viewState) runHistoryAction(id, key string) {
 	l := d.live
-	if l == nil || l.busy {
+	if l == nil || l.Busy {
 		return
 	}
-	action := l.read.History.PrepareAction(l.actions, id, key)
+	action := l.Browse.History.PrepareAction(l.actions, id, key)
 	title, pluginLabel := d.tr(action.Title), d.actionPluginLabel(action.PluginID)
-	selected, save := d.live.read.Selected, d.saveExportFile
-	l.read.Invalidate()
-	l.startBusy("正在处理…")
-	l.message = ""
-	d.live.toasts.Info(fmt.Sprintf(d.tr("正在执行「%s」…"), title), desktopkit.ToastOptions{
+	selected, save := d.live.Browse.Selected, d.saveExportFile
+	l.Browse.Invalidate()
+	l.StartBusy("正在处理…")
+	l.Message = ""
+	d.live.Toasts.Info(fmt.Sprintf(d.tr("正在执行「%s」…"), title), desktopkit.ToastOptions{
 		ID: toastIDActionRun, Loading: true, Duration: desktopkit.ToastPersistent, NonDismissible: true,
 		Actions: []desktopkit.ToastAction{{
 			Label: d.tr("取消"), Variant: "secondary", KeepOpen: true, OnClick: action.Cancel,
 		}},
 	})
-	if !l.enqueueWithin(func(ctx context.Context) func() {
+	if !l.EnqueueWithin(func(ctx context.Context) func() {
 		out := action.Execute(ctx, title, save)
 		qr := encodeActionQRImage(out.URL)
 		return func() {
@@ -38,14 +37,14 @@ func (d *viewState) runHistoryAction(id, key string) {
 				action.Cancel()
 				return
 			}
-			action.Finish(&out, d.live.read.OpenExternalURL, d.openFile)
-			l.stopBusy()
-			l.read.History.Changed()
+			action.Finish(&out, d.live.Browse.OpenExternalURL, d.openFile)
+			l.StopBusy()
+			l.Browse.History.Changed()
 			d.showHistoryAction(title, pluginLabel, selected, out, qr)
 		}
 	}, history.ActionTimeout) {
 		action.Cancel()
-		l.stopBusy()
+		l.StopBusy()
 		d.toastDismiss(toastIDActionRun)
 	}
 }
@@ -54,15 +53,15 @@ func (d *viewState) showHistoryAction(title, pluginLabel, selected string, out h
 	l := d.live
 	switch out.Kind {
 	case history.Failed:
-		l.message = l.errorMessage(out.Err)
-		d.live.notice = "操作失败"
-		d.live.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("「%s」执行失败"), title), desktopkit.ToastOptions{
-			Description: d.tr(l.message), Status: desktopkit.ToastError, Duration: 4 * time.Second,
+		l.Message = l.ErrorMessage(out.Err)
+		d.live.Notice = "操作失败"
+		d.live.Toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("「%s」执行失败"), title), desktopkit.ToastOptions{
+			Description: d.tr(l.Message), Status: desktopkit.ToastError, Duration: 4 * time.Second,
 		})
 	case history.Cancelled:
-		l.message, d.live.notice = "", ""
+		l.Message, d.live.Notice = "", ""
 		if out.Notify {
-			d.live.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("已取消「%s」"), title), desktopkit.ToastOptions{
+			d.live.Toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("已取消「%s」"), title), desktopkit.ToastOptions{
 				Status: desktopkit.ToastWarning, Duration: 3 * time.Second,
 			})
 		} else {
@@ -70,27 +69,27 @@ func (d *viewState) showHistoryAction(title, pluginLabel, selected string, out h
 		}
 	case history.Opened:
 		if out.Notify {
-			d.live.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("已执行「%s」"), title), desktopkit.ToastOptions{
+			d.live.Toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("已执行「%s」"), title), desktopkit.ToastOptions{
 				Status: desktopkit.ToastSuccess, Duration: 3 * time.Second,
 			})
 		} else {
 			d.toastDismiss(toastIDActionRun)
 		}
 	case history.Notice:
-		d.live.toasts.Update(toastIDActionRun, out.Text, desktopkit.ToastOptions{
+		d.live.Toasts.Update(toastIDActionRun, out.Text, desktopkit.ToastOptions{
 			Status: desktopkit.ToastSuccess, Duration: 3 * time.Second,
 		})
 	case history.ExportCancelled:
-		l.message, d.live.notice = "", ""
+		l.Message, d.live.Notice = "", ""
 		d.toastDismiss(toastIDActionRun)
 	case history.Exported:
-		l.message, d.live.notice = "", ""
+		l.Message, d.live.Notice = "", ""
 		successTitle := d.tr("已导出文件")
 		if out.ExportImage {
 			successTitle = d.tr("已导出图片")
 		}
 		savedPath := out.ExportPath
-		d.live.toasts.Update(toastIDActionRun, successTitle, desktopkit.ToastOptions{
+		d.live.Toasts.Update(toastIDActionRun, successTitle, desktopkit.ToastOptions{
 			Description: filepath.Base(savedPath), Status: desktopkit.ToastSuccess, Duration: 5 * time.Second,
 			Actions: []desktopkit.ToastAction{{
 				Label: d.revealInFolderLabel(), Variant: "secondary",
@@ -106,24 +105,24 @@ func (d *viewState) showCommittedAction(title, pluginLabel, selected string, out
 	if out.Select && out.HistoryID != "" {
 		d.focusHistoryItem(out.HistoryID)
 	}
-	d.live.message, d.live.notice = "", ""
-	if out.Copied && (d.live.read.Selected == selected || out.Select) {
-		d.live.notice = "已复制"
+	d.live.Message, d.live.Notice = "", ""
+	if out.Copied && (d.live.Browse.Selected == selected || out.Select) {
+		d.live.Notice = "已复制"
 	}
 	if out.ApplyFailed {
-		d.live.toasts.Update(toastIDActionRun, d.tr("已保存到历史，但未能写入剪贴板。"), desktopkit.ToastOptions{
+		d.live.Toasts.Update(toastIDActionRun, d.tr("已保存到历史，但未能写入剪贴板。"), desktopkit.ToastOptions{
 			Status: desktopkit.ToastWarning, Duration: 4 * time.Second,
 		})
 		if !out.Present {
-			d.live.message = actionApplyFailed
-			d.live.notice = "操作失败"
+			d.live.Message = opening.ActionApplyFailed
+			d.live.Notice = "操作失败"
 		}
 	} else if !out.Present && out.Notify {
 		msg := fmt.Sprintf(d.tr("已完成「%s」"), title)
 		if out.Copied {
 			msg = fmt.Sprintf(d.tr("已完成「%s」· 已复制"), title)
 		}
-		d.live.toasts.Update(toastIDActionRun, msg, desktopkit.ToastOptions{Status: desktopkit.ToastSuccess, Duration: 4 * time.Second})
+		d.live.Toasts.Update(toastIDActionRun, msg, desktopkit.ToastOptions{Status: desktopkit.ToastSuccess, Duration: 4 * time.Second})
 	} else {
 		d.toastDismiss(toastIDActionRun)
 	}

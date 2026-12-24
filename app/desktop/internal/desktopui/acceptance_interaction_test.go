@@ -47,7 +47,7 @@ func scenarioInteractionMotion(t *testing.T) {
 			return ui.Rect{}
 		}
 		r := read()
-		initialPinned := d.live.read.Current().Pinned
+		initialPinned := d.live.Browse.Current().Pinned
 		center := r.Center()
 		tt.Press(center, 0)
 		tt.Advance(220 * time.Millisecond)
@@ -55,11 +55,11 @@ func scenarioInteractionMotion(t *testing.T) {
 		tt.Release(center)
 		// Apply the real reply before advancing the animation clock. Replacing
 		// the dock on acknowledgement would discard the release transition.
-		for deadline := time.Now().Add(4 * time.Second); d.live.busy && time.Now().Before(deadline); {
+		for deadline := time.Now().Add(4 * time.Second); d.live.Busy && time.Now().Before(deadline); {
 			time.Sleep(time.Millisecond)
 			d.applyLive()
 		}
-		if d.live.busy || d.live.read.Current().Pinned == initialPinned {
+		if d.live.Busy || d.live.Browse.Current().Pinned == initialPinned {
 			t.Fatal("favorite write did not settle")
 		}
 		tt.Advance(40 * time.Millisecond)
@@ -80,7 +80,7 @@ func scenarioInteractionMotion(t *testing.T) {
 		tt.MoveTo(ui.Point{})
 		tt.Release(ui.Point{})
 		tt.Advance(500 * time.Millisecond)
-		if d.live.busy || d.live.read.Current().Pinned == initialPinned {
+		if d.live.Busy || d.live.Browse.Current().Pinned == initialPinned {
 			t.Error("cancelled press activated the button")
 		}
 		released := read()
@@ -115,7 +115,7 @@ func scenarioInteractionMotion(t *testing.T) {
 		tt.Advance(350 * time.Millisecond)
 		last := pixel()
 		results["selection"] = []any{before, first, last}
-		if d.live.read.Layout != "grid" {
+		if d.live.Browse.Layout != "grid" {
 			t.Error("selection click did not change the layout")
 		}
 		if before == last {
@@ -130,7 +130,7 @@ func scenarioInteractionMotion(t *testing.T) {
 		tt.Advance(40 * time.Millisecond)
 		tt.ClickAt(r.Bounds.Center())
 		tt.Advance(500 * time.Millisecond)
-		if d.live.read.Layout != "grid" || pixel() != last {
+		if d.live.Browse.Layout != "grid" || pixel() != last {
 			t.Error("selection did not settle after rapid reversal")
 		}
 	})

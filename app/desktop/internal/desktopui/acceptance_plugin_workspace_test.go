@@ -166,7 +166,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 		t.Cleanup(desktop.Close)
 		desktop.SetRemoteAnnouncements(nil)
 		desktop.d.zoomStep = zoom
-		desktop.d.live.read.Language = "zh-CN"
+		desktop.d.live.Browse.Language = "zh-CN"
 		view := ui.NewTesterWith(desktop.View, width, height, ui.TesterOptions{
 			Dark: dark, Preferences: ui.Preferences{ReduceMotion: true},
 		})

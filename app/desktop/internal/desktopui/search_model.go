@@ -6,13 +6,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	"github.com/uniclipboard/unic/plugin"
@@ -24,11 +24,11 @@ type historySearchPresentation struct {
 }
 
 func (d *viewState) historySearchPresentation() historySearchPresentation {
-	s := &d.live.read.Search
+	s := &d.live.Browse.Search
 	var suggestions []desktopkit.SearchSuggestion
 	var prospective []engineapi.HistorySearchQuery
 	previous := ""
-	base := d.live.read.Filters()
+	base := d.live.Browse.Filters()
 	// Accepting a suggestion also removes its input word. This includes a
 	// pending #favorite, which already filters the live results.
 	active, completing := s.Active()
@@ -41,29 +41,29 @@ func (d *viewState) historySearchPresentation() historySearchPresentation {
 			group = d.tr(browse.Labels[candidate.Dimension])
 			previous = candidate.Dimension
 		}
-		selected := d.live.read.Filters().Selected(candidate.Dimension, candidate.Value) || (candidate.Dimension == "favorite" && d.live.read.Scope.Value == "pinned")
+		selected := d.live.Browse.Filters().Selected(candidate.Dimension, candidate.Value) || (candidate.Dimension == "favorite" && d.live.Browse.Scope.Value == "pinned")
 		var detail string
 		muted := false
 		if len(prospective) < history.MaxCounts {
 			q := base.Edit(candidate.Dimension, candidate.Value).Query()
 			prospective = append(prospective, q)
-			if count, known := d.live.read.History.Count(q); known {
+			if count, known := d.live.Browse.History.Count(q); known {
 				detail = fmt.Sprintf(d.tr("%d 项"), count)
 				muted = count == 0
 			}
 		}
 
-		suggestions = append(suggestions, desktopkit.SearchSuggestion{ID: candidate.Dimension + ":" + candidate.Value, Label: d.live.read.CandidateLabel(candidate), Kind: candidate.Kind, Group: group, Detail: detail, Selected: selected, Muted: muted})
+		suggestions = append(suggestions, desktopkit.SearchSuggestion{ID: candidate.Dimension + ":" + candidate.Value, Label: d.live.Browse.CandidateLabel(candidate), Kind: candidate.Kind, Group: group, Detail: detail, Selected: selected, Muted: muted})
 	}
 
 	if d.filterOpen && len(prospective) == 0 {
 		prospective = d.filterPopoverProspectiveQueries()
 	}
-	if len(d.live.read.Rows) == 0 && !d.live.read.ForegroundLoading && d.live.read.Filters().HasActiveSearchOrFilter() && !d.live.read.UnsupportedSearch() && d.live.read.Problem == "" {
+	if len(d.live.Browse.Rows) == 0 && !d.live.Browse.ForegroundLoading && d.live.Browse.Filters().HasActiveSearchOrFilter() && !d.live.Browse.UnsupportedSearch() && d.live.Browse.Problem == "" {
 		prospective = append(prospective, d.searchRelaxationQueries()...)
 	}
 	if len(prospective) > 0 && d.live.Context != nil {
-		d.live.read.History.RequestCounts(prospective)
+		d.live.Browse.History.RequestCounts(prospective)
 	}
 
 	feedback := ""
@@ -79,8 +79,8 @@ func (d *viewState) historySearchPresentation() historySearchPresentation {
 
 func (d *viewState) historySearch(k desktopkit.Kit, tm desktopkit.ToolbarMetrics) {
 	ctx := ui.Current()
-	model := &d.live.read.Search
-	model.Refresh(d.live.read)
+	model := &d.live.Browse.Search
+	model.Refresh(d.live.Browse)
 	revision := d.updates.history.Signal()
 	value := ui.NewSignal(model.Buffer)
 	open := ui.NewSignal(model.Open)
@@ -99,7 +99,7 @@ func (d *viewState) historySearch(k desktopkit.Kit, tm desktopkit.ToolbarMetrics
 		mounted.Input.Focus()
 	}
 	refresh := func() {
-		model.Refresh(d.live.read)
+		model.Refresh(d.live.Browse)
 		value.Set(model.Buffer)
 		open.Set(model.Open)
 		highlight.Set(model.Highlight)
@@ -108,9 +108,9 @@ func (d *viewState) historySearch(k desktopkit.Kit, tm desktopkit.ToolbarMetrics
 		restore()
 	}
 	publish := func() {
-		d.live.read.Scope.SetValue(d.live.read.Scope.Value)
+		d.live.Browse.Scope.SetValue(d.live.Browse.Scope.Value)
 		d.publishView()
-		d.live.owner.Post()
+		d.live.Owner.Post()
 	}
 	ui.Watch(revision.Get, func(_, _ uint64) { refresh() })
 	ui.Watch(highlight.Get, func(index, _ int) { model.Highlight = index })
@@ -162,11 +162,11 @@ func (d *viewState) historySearch(k desktopkit.Kit, tm desktopkit.ToolbarMetrics
 				publish()
 			},
 			Label: d.tr("搜索历史"), Value: value, Placeholder: d.tr("搜索或筛选…"),
-			ShortcutHint: shortcutHint(d.live.Settings.View().Config.Desktop.Shortcuts, desktopkeys.Search),
+			ShortcutHint: shortcutkey.Hint(d.live.Settings.View().Config.Desktop.Shortcuts, desktopkeys.Search),
 			Open:         open, Highlighted: highlight, FilterOpen: filterOpen,
 			ReadTokens: func() []desktopkit.SearchFieldToken {
 				revision.Get()
-				return model.Tokens(d.live.read)
+				return model.Tokens(d.live.Browse)
 			},
 			ReadSuggestions:   func() []desktopkit.SearchSuggestion { return presentation.Get().suggestions },
 			ReadFeedback:      func() string { return presentation.Get().feedback },
@@ -174,7 +174,7 @@ func (d *viewState) historySearch(k desktopkit.Kit, tm desktopkit.ToolbarMetrics
 			SuggestionsFooter: d.tr("↑↓ 选择 · Enter 或 Tab 转为筛选条件 · 输入框为空时退格删除最后一个条件"),
 			ReadFilterCount: func() int {
 				revision.Get()
-				return d.live.read.ActiveFilterCount()
+				return d.live.Browse.ActiveFilterCount()
 			},
 			FilterLabel: d.tr("筛选条件"),
 			FilterPanel: func(hidden []desktopkit.SearchFieldToken) {
@@ -183,17 +183,17 @@ func (d *viewState) historySearch(k desktopkit.Kit, tm desktopkit.ToolbarMetrics
 			},
 			ReadLoading: func() bool {
 				revision.Get()
-				return d.live.read.ShowForegroundLoading()
+				return d.live.Browse.ShowForegroundLoading()
 			},
 			OnKey: func(key desktopkit.SearchFieldKey) bool {
-				handled := model.Key(d.live.read, key)
+				handled := model.Key(d.live.Browse, key)
 				if handled {
 					publish()
 				}
 				return handled
 			},
 			OnChange: func() {
-				d.live.read.UpdateHistorySearchInput(value, mounted.Editor, publish)
+				d.live.Browse.UpdateHistorySearchInput(value, mounted.Editor, publish)
 			},
 			OnFocus: func(focused bool) {
 				model.WasFocused = focused
@@ -205,12 +205,12 @@ func (d *viewState) historySearch(k desktopkit.Kit, tm desktopkit.ToolbarMetrics
 				}
 			},
 			OnSelectionChange: func(start, end int) {
-				d.live.read.UpdateHistorySearchSelection(start, end, publish)
+				d.live.Browse.UpdateHistorySearchSelection(start, end, publish)
 			},
-			OnSelect:      func(index int) { model.Apply(d.live.read, index); publish() },
-			OnRemoveToken: func(id string) { model.RemoveBadge(d.live.read, id); publish() },
+			OnSelect:      func(index int) { model.Apply(d.live.Browse, index); publish() },
+			OnRemoveToken: func(id string) { model.RemoveBadge(d.live.Browse, id); publish() },
 			OnClear: func() {
-				model.Clear(d.live.read)
+				model.Clear(d.live.Browse)
 				d.filterOpen = false
 				publish()
 			},
@@ -221,7 +221,7 @@ func (d *viewState) historySearch(k desktopkit.Kit, tm desktopkit.ToolbarMetrics
 }
 
 func (d *viewState) scheduleHistorySearchCollapse(ctx *ui.Context, takeover bool, mounted *desktopkit.TokenSearchResult, publish func()) func() {
-	model := &d.live.read.Search
+	model := &d.live.Browse.Search
 	var cancelLeave func()
 	checkLeave := func() {
 		if !takeover || cancelLeave != nil || !model.HadActivity {
@@ -245,10 +245,10 @@ func (d *viewState) scheduleHistorySearchCollapse(ctx *ui.Context, takeover bool
 
 func (d *viewState) historySearchTooltip() string {
 	var parts []string
-	if query := strings.TrimSpace(d.live.read.Search.Buffer); query != "" {
+	if query := strings.TrimSpace(d.live.Browse.Search.Buffer); query != "" {
 		parts = append(parts, query)
 	}
-	if count := d.live.read.ActiveFilterCount(); count > 0 {
+	if count := d.live.Browse.ActiveFilterCount(); count > 0 {
 		parts = append(parts, fmt.Sprintf("%s (%d)", d.tr("筛选条件"), count))
 	}
 	if len(parts) == 0 {
@@ -258,20 +258,20 @@ func (d *viewState) historySearchTooltip() string {
 }
 
 func (d *viewState) filterPopoverSources() [][2]string {
-	out := make([][2]string, 0, len(d.live.read.Sources))
-	seen := make(map[string]bool, len(d.live.read.Sources))
-	for _, dev := range d.live.read.Sources {
-		out = append(out, [2]string{dev.ID, d.live.read.SourceName(dev.ID)})
+	out := make([][2]string, 0, len(d.live.Browse.Sources))
+	seen := make(map[string]bool, len(d.live.Browse.Sources))
+	for _, dev := range d.live.Browse.Sources {
+		out = append(out, [2]string{dev.ID, d.live.Browse.SourceName(dev.ID)})
 		seen[dev.ID] = true
 	}
 
-	for _, cand := range d.live.read.Catalogue["source"] {
+	for _, cand := range d.live.Browse.Catalogue["source"] {
 		if cand.Value == "" || seen[cand.Value] {
 			continue
 		}
-		label := d.live.read.OriginLabel(cand.Value, cand.Label)
+		label := d.live.Browse.OriginLabel(cand.Value, cand.Label)
 		if label == "" {
-			label = d.live.read.SourceName(cand.Value)
+			label = d.live.Browse.SourceName(cand.Value)
 		}
 		out = append(out, [2]string{cand.Value, label})
 		seen[cand.Value] = true
@@ -282,7 +282,7 @@ func (d *viewState) filterPopoverSources() [][2]string {
 
 func (d *viewState) filterPopoverTags() []browse.Tag {
 	var custom []browse.Tag
-	for _, tag := range d.live.read.Tags {
+	for _, tag := range d.live.Browse.Tags {
 		if !tag.Builtin {
 			custom = append(custom, tag)
 		}
@@ -296,7 +296,7 @@ func filterPopoverTimes() [][2]string {
 
 func (d *viewState) filterPopoverProspectiveQueries() []engineapi.HistorySearchQuery {
 	var queries []engineapi.HistorySearchQuery
-	base := d.live.read.Filters()
+	base := d.live.Browse.Filters()
 	add := func(dim, value string) {
 		if len(queries) < history.MaxCounts {
 			queries = append(queries, base.Toggle(dim, value).Query())
@@ -321,9 +321,9 @@ func (d *viewState) filterPopoverProspectiveQueries() []engineapi.HistorySearchQ
 // filterPopover renders the U1 integrated chip-based filter popover anchored to the
 // unified omnibar's trailing filter button.
 func (d *viewState) renderFilterChip(k desktopkit.Kit, dim, value, label string, swatch *desktopkit.TagColor) {
-	base := d.live.read.Filters()
+	base := d.live.Browse.Filters()
 	active := base.Selected(dim, value) || (dim == "favorite" && base.Scope == "pinned")
-	badgeCount, hasCount := d.live.read.History.Count(base.Toggle(dim, value).Query())
+	badgeCount, hasCount := d.live.Browse.History.Count(base.Toggle(dim, value).Query())
 	key := value
 	if dim == "favorite" {
 		key = dim
@@ -360,8 +360,8 @@ func (d *viewState) renderFilterChip(k desktopkit.Kit, dim, value, label string,
 		}
 	})
 	btn.OnClick(func() {
-		d.live.read.ApplyFilters(d.live.read.Filters().Toggle(dim, value))
-		d.live.read.Search.Refresh(d.live.read)
+		d.live.Browse.ApplyFilters(d.live.Browse.Filters().Toggle(dim, value))
+		d.live.Browse.Search.Refresh(d.live.Browse)
 		d.publishView()
 	})
 }
@@ -394,7 +394,7 @@ func (d *viewState) filterPopover(k desktopkit.Kit, hidden []desktopkit.SearchFi
 		if tags := d.filterPopoverTags(); len(tags) > 0 {
 			section("tag", d.tr("标签"), func() {
 				for _, tag := range tags {
-					d.renderFilterChip(k, "tag", tag.ID, d.live.read.TagLabel(tag.ID), &tag.Color)
+					d.renderFilterChip(k, "tag", tag.ID, d.live.Browse.TagLabel(tag.ID), &tag.Color)
 				}
 			})
 		}
@@ -411,7 +411,7 @@ func (d *viewState) renderHistoryTimeFilters(k desktopkit.Kit) {
 func (d *viewState) renderFilterPopoverHeader(k desktopkit.Kit, hidden []desktopkit.SearchFieldToken) {
 	ui.Row().Key("head").Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 		ui.Text(d.tr("筛选条件")).Key("t").Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.Grow(1))
-		if d.live.read.ActiveFilterCount() > 0 {
+		if d.live.Browse.ActiveFilterCount() > 0 {
 			clr := ui.ButtonBase().Key("clear-all").Style(style.Height(22), style.Padding(0, 7, 0, 7), style.Radius(5), style.Align(style.Center), style.Justify(style.Center)).
 				Label(d.tr("清除全部")).KeepFocus()
 			clr.Style(style.Hover(style.Background(k.Color("background-secondary-hover"))))
@@ -419,7 +419,7 @@ func (d *viewState) renderFilterPopoverHeader(k desktopkit.Kit, hidden []desktop
 				ui.Text(d.tr("清除全部")).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(k.Color("accent-500")), style.SingleLine(true))
 			})
 			clr.OnClick(func() {
-				d.live.read.Search.Clear(d.live.read)
+				d.live.Browse.Search.Clear(d.live.Browse)
 				d.filterOpen = false
 				d.publishView()
 			})
@@ -432,8 +432,8 @@ func (d *viewState) renderFilterPopoverHeader(k desktopkit.Kit, hidden []desktop
 				k.SearchToken(desktopkit.SearchTokenProps{
 					Field: token.Field, Value: token.Value, Kind: token.Kind, RemoveLabel: token.RemoveLabel,
 					OnRemove: func() {
-						d.live.read.Search.RemoveBadge(d.live.read, token.ID)
-						d.live.read.Search.Restore = false
+						d.live.Browse.Search.RemoveBadge(d.live.Browse, token.ID)
+						d.live.Browse.Search.Restore = false
 						d.publishView()
 					},
 				}).Key("active:" + token.ID).Style(style.MaxWidth(300))

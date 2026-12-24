@@ -149,7 +149,7 @@ func scenarioSettingsBackup(t *testing.T) {
 	wait("service", func() bool { _, err := client.Status(ctx); return err == nil })
 	screen = fixtureDesktop(ctx, client)
 	defer screen.Close()
-	wait("loaded", func() bool { return screen.d.live.read.Loaded })
+	wait("loaded", func() bool { return screen.d.live.Browse.Loaded })
 
 	cfg := fixtureSession(screen.d.live).Settings.Current().Config
 	cfg.Logging.Level = "warn"
@@ -193,14 +193,14 @@ func scenarioSettingsBackup(t *testing.T) {
 	}
 	screen.d.settings.CancelBackupImport()
 	screen.d.settings.ConfirmBackupImport()
-	if screen.d.live.busy {
+	if screen.d.live.Busy {
 		t.Fatal("cancel retained import")
 	}
 	checks = append(checks, "preview and cancellation never mutate configuration")
 	invalid := [][]byte{[]byte("{"), append(append([]byte{}, encoded...), []byte("{}")...), bytes.Replace(encoded, []byte(`"version": 2`), []byte(`"version": 3`), 1), bytes.Replace(encoded, []byte(`"logging.level": "warn"`), []byte(`"logging.level": "invalid"`), 1), []byte(strings.Repeat(" ", form.MaxSettingsBackupBytes+1)), bytes.Replace(encoded, []byte(`"logging.level": "warn"`), []byte(`"plugin.secret": "sensitive"`), 1)}
 	for i, data := range invalid {
-		screen.d.live.toasts.Dismiss("backup-feedback")
-		if preview := review(data); preview != nil || !screen.d.live.toasts.Has("backup-feedback") {
+		screen.d.live.Toasts.Dismiss("backup-feedback")
+		if preview := review(data); preview != nil || !screen.d.live.Toasts.Has("backup-feedback") {
 			t.Fatalf("invalid input %d accepted", i)
 		}
 		actual, e := os.ReadFile(filepath.Join(home, "config.toml"))
@@ -214,7 +214,7 @@ func scenarioSettingsBackup(t *testing.T) {
 	}
 	screen.d.settings.ConfirmBackupImport()
 	wait("import saved", func() bool {
-		return !screen.d.live.busy && fixtureSession(screen.d.live).Settings.Current().Config.Logging.Level == "warn"
+		return !screen.d.live.Busy && fixtureSession(screen.d.live).Settings.Current().Config.Logging.Level == "warn"
 	})
 	if fixtureSession(screen.d.live).Settings.Current().Config.Desktop.Language != "en" || fixtureSession(screen.d.live).Settings.Current().Config.History.RetentionDays != 90 {
 		t.Fatal("portable values not applied")
@@ -262,7 +262,7 @@ func scenarioSettingsBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	screen.d.live.toasts.Dismiss("backup-feedback")
+	screen.d.live.Toasts.Dismiss("backup-feedback")
 	if review(updated) == nil {
 		t.Fatal("missing review before concurrent change")
 	}
@@ -272,7 +272,7 @@ func scenarioSettingsBackup(t *testing.T) {
 		t.Fatalf("external edit: %v %s", err, b)
 	}
 	screen.d.settings.ConfirmBackupImport()
-	wait("conflict refused", func() bool { return !screen.d.live.busy })
+	wait("conflict refused", func() bool { return !screen.d.live.Busy })
 	current, err := client.Config(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -280,7 +280,7 @@ func scenarioSettingsBackup(t *testing.T) {
 	if current.Config.DeviceName != "external backup edit" || current.Config.Logging.Level != "warn" {
 		t.Fatal("stale import overwrote external changes")
 	}
-	if !screen.d.live.toasts.Has("backup-feedback") && screen.d.live.message == "" {
+	if !screen.d.live.Toasts.Has("backup-feedback") && screen.d.live.Message == "" {
 		t.Fatal("conflict not visible")
 	}
 	checks = append(checks, "confirmation is bound to preview revision and cannot overwrite external changes")

@@ -23,6 +23,9 @@
     "inputs": ["app/desktop/internal/i18n/locales.json", "app/desktop/designspec/", "app/desktop/internal/desktopui/", "app/desktop/internal/stackui/view.go", "app/desktop/internal/quickpanel/native_windows.go"],
     "builds": ["app/service/cmd/unicd", "app/service/cmd/unic", "tools/i18ncheck", "app/desktop/e2e/historydriver"]
   },
+  "app/desktop/internal/desktopui/panel": {
+    "inputs": ["app/desktop/designspec/", "app/desktop/internal/desktopui/", "app/desktop/internal/stackui/view.go", "app/desktop/internal/quickpanel/native_windows.go", "go.mod", "go.sum"]
+  },
   "app/desktop/cmd/unic-desktop": {
     "builds": ["app/service/cmd/unic", "app/service/cmd/unicd"]
   },

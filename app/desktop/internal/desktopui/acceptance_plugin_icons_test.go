@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -19,6 +17,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	catalog "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/marketplace"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -94,11 +93,11 @@ func scenarioSharedPluginIcons(t *testing.T) {
 			d.peers.Workspace(k, d.pageLayout(nil, nil)).Body()
 		}},
 		{"history-list-source", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.live.read.Layout = "list"
+			d.live.Browse.Layout = "list"
 			d.historyList(k, []browse.Entry{browse.ProjectHistory(source)})
 		}},
 		{"history-grid-source", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.live.read.Layout = "grid"
+			d.live.Browse.Layout = "grid"
 			d.historyList(k, []browse.Entry{browse.ProjectHistory(source)})
 		}},
 		{"external-sync-result", channelName, false, true, "正在传输…", func(d *viewState, k desktopkit.Kit) {
@@ -119,8 +118,8 @@ func scenarioSharedPluginIcons(t *testing.T) {
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "light")
-			d.live.read.Language = "zh-CN"
-			d.live.read.Sources = []browse.Source{{ID: deviceID, DeviceID: deviceID, Name: deviceName}}
+			d.live.Browse.Language = "zh-CN"
+			d.live.Browse.Sources = []browse.Source{{ID: deviceID, DeviceID: deviceID, Name: deviceName}}
 
 			d.attachFixture(fixtureBinding(&fixtureOptions{
 				ctx: context.Background(), loaded: true, config: settings.New(config.State{Config: cfg}), market: marketplace.Session{SessionState: catalog.SessionState{Loaded: true}},

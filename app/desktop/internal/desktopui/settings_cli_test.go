@@ -25,7 +25,7 @@ func newCLIInstallTestDesktop(t *testing.T, lang string) (*Desktop, *viewState, 
 		ctx:     ctx,
 		loaded:  true,
 		loading: true,
-		key:     d.live.read.QueryKey(),
+		key:     d.live.Browse.QueryKey(),
 		config:  settings.New(config.State{Config: cfg}),
 		results: make(chan func(), 16),
 	}))
@@ -56,7 +56,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			removeGate := make(chan reply, 1)
 			var readCalls, installCalls, removeCalls atomic.Int32
 			var copied string
-			d.live.read.CopyText = func(text string) error {
+			d.live.Browse.CopyText = func(text string) error {
 				copied = text
 				return nil
 			}
@@ -161,12 +161,12 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			refreshPixels := regionHash(refreshBounds)
 
 			// 1. Entry guard blocks activation while l.busy is true.
-			d.live.busy = true
+			d.live.Busy = true
 			clickButton(installName)
 			if installCalls.Load() != 0 {
 				t.Fatalf("install bypassed l.busy entry guard: %d", installCalls.Load())
 			}
-			d.live.busy = false
+			d.live.Busy = false
 
 			// 2. Slow install obeys 120ms busy threshold, absorbs repeat clicks, and does not flicker refresh button.
 			clickButton(installName)

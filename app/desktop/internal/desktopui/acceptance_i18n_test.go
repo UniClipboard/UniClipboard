@@ -10,12 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
@@ -32,7 +31,7 @@ func TestHistoryToolbarFollowsLiveLanguage(t *testing.T) {
 	}
 
 	d.editSettings(settings.Editor{}.Language("zh-CN"))
-	waitFixtureView(t, view, func() bool { return !d.live.busy && d.live.read.CurrentLanguage() == "zh-CN" })
+	proof.WaitView(t, view, func() bool { return !d.live.Busy && d.live.Browse.CurrentLanguage() == "zh-CN" })
 	if _, ok := view.AccessByRole(ui.RoleComboBox, "搜索历史"); !ok {
 		t.Fatal("mounted history search did not switch to the configured language")
 	}
@@ -88,13 +87,13 @@ func scenarioI18n(t *testing.T) {
 						t.Fatalf("language option %q missing after view update", language.native)
 					}
 					tt.ClickAt(choice.Bounds.Center())
-					waitFixtureView(t, tt, func() bool { return !d.live.busy && d.live.read.CurrentLanguage() == language.code })
+					proof.WaitView(t, tt, func() bool { return !d.live.Busy && d.live.Browse.CurrentLanguage() == language.code })
 					for id, source := range map[string]string{
 						"builtin:text": "文本", "builtin:image": "图片", "builtin:files": "文件", "builtin:folder": "文件夹",
 						"builtin:link": "链接", "builtin:email": "邮箱地址", "builtin:color": "颜色", "builtin:version": "版本号",
 						"builtin:uuid": "UUID", "builtin:ipv4": "IPv4 地址",
 					} {
-						if tag := d.live.read.TagByID(id); tag == nil || !tag.Builtin || d.live.read.TagLabel(id) != d.tr(source) {
+						if tag := d.live.Browse.TagByID(id); tag == nil || !tag.Builtin || d.live.Browse.TagLabel(id) != d.tr(source) {
 							t.Fatalf("builtin label/identity mismatch: %s", id)
 						}
 					}
@@ -160,10 +159,10 @@ func scenarioI18n(t *testing.T) {
 					if !tt.HasText(language.history) {
 						t.Fatalf("missing library: %s", language.history)
 					}
-					if !slices.ContainsFunc(d.live.read.Rows, func(e browse.Entry) bool { return e.ID == "note" && e.Title == "周一产品讨论" }) {
+					if !slices.ContainsFunc(d.live.Browse.Rows, func(e browse.Entry) bool { return e.ID == "note" && e.Title == "周一产品讨论" }) {
 						t.Fatal("history title changed")
 					}
-					if dev, tag := d.live.deviceByID("windows"), d.live.read.TagByID("工作"); dev == nil || dev.Name != "工作电脑" || tag == nil || tag.Name != "工作" {
+					if dev, tag := d.live.deviceByID("windows"), d.live.Browse.TagByID("工作"); dev == nil || dev.Name != "工作电脑" || tag == nil || tag.Name != "工作" {
 						t.Fatal("device or tag name changed")
 					}
 					if err := tt.Click(d.tr("搜索历史")); err != nil {
@@ -174,7 +173,7 @@ func scenarioI18n(t *testing.T) {
 						t.Fatal(err)
 					}
 					settleFixtureHistory(t, tt, d)
-					if d.live.read.Search.KindLabel() != "文件" || len(d.filtered()) != 1 || d.filtered()[0].ID != "files" {
+					if d.live.Browse.Search.KindLabel() != "文件" || len(d.filtered()) != 1 || d.filtered()[0].ID != "files" {
 						t.Fatal("localized filter changed internal identity")
 					}
 					if strings.Contains(fmt.Sprintf(d.tr("已选择 %d 项"), 2), "%!") {
@@ -184,11 +183,11 @@ func scenarioI18n(t *testing.T) {
 						if err := tt.Click(d.tr("审计日志")); err != nil {
 							t.Fatal(err)
 						}
-						waitFixtureView(t, tt, func() bool { return tt.HasText(d.audit.TraceTitle(trace)) })
+						proof.WaitView(t, tt, func() bool { return tt.HasText(d.audit.TraceTitle(trace)) })
 						if err := tt.Click(d.audit.TraceTitle(trace)); err != nil {
 							t.Fatal(err)
 						}
-						waitFixtureView(t, tt, func() bool { return tt.HasText(d.tr("① Capture · 本机捕获")) })
+						proof.WaitView(t, tt, func() bool { return tt.HasText(d.tr("① Capture · 本机捕获")) })
 						for _, label := range []string{language.auditTitle, d.tr("阶段证据时间线"), d.tr("① Capture · 本机捕获")} {
 							if !tt.HasText(label) {
 								t.Fatalf("missing audit label: %s", label)
@@ -199,17 +198,18 @@ func scenarioI18n(t *testing.T) {
 						}
 						proof.Capture(t, tt)
 					})
-					p := newFixtureQuick(t, theme, "history")
-					setFixtureLanguage(p.live.binding, language.code)
-					qt := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: theme == "dark"})
+					p := newFixtureQuick(t, theme)
+					p.binding.Browse.Language = language.code
+					p.binding.Settings.View().Config.Desktop.Language = language.code
+					qt := ui.NewTesterWith(p.Draw, 380, 366, ui.TesterOptions{Dark: theme == "dark"})
 					proof.Capture(t, qt)
-					if !qt.HasText(p.tr("操作")) {
+					if !qt.HasText(p.binding.Browse.Tr("操作")) {
 						t.Fatal("quick panel language missing")
 					}
-					p.menu = "main"
-					st := ui.NewTesterWith(p.satellite, 380, 360, ui.TesterOptions{Dark: theme == "dark"})
+					qt.Key(panelCommandKey(), ui.KeyK)
+					st := ui.NewTesterWith(p.DrawSatellite, 380, 360, ui.TesterOptions{Dark: theme == "dark"})
 					proof.Capture(t, st)
-					if !st.HasText(p.tr("复制到剪贴板")) && !st.HasText(p.tr("只复制")) {
+					if !st.HasText(p.binding.Browse.Tr("复制到剪贴板")) && !st.HasText(p.binding.Browse.Tr("只复制")) {
 						t.Fatal("quick actions language missing")
 					}
 				})

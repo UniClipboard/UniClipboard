@@ -22,11 +22,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -162,13 +161,13 @@ enabled=false
 	proof.Capture(t, view)
 	advance := func() *browse.Entry {
 		view.Advance(20 * time.Millisecond)
-		return d.live.read.Current()
+		return d.live.Browse.Current()
 	}
 	wait("load selected URL", func() bool {
 		v := advance()
-		return v != nil && v.ID == id && v.Text == rawURL && !d.live.read.DetailBusy
+		return v != nil && v.ID == id && v.Text == rawURL && !d.live.Browse.DetailBusy
 	})
-	fallback := d.live.read.Current().Kind == desktopkit.KindText && d.live.read.Current().LinkPreview == nil && view.HasText(rawURL)
+	fallback := d.live.Browse.Current().Kind == desktopkit.KindText && d.live.Browse.Current().LinkPreview == nil && view.HasText(rawURL)
 	before := contentReads.Load()
 	close(release)
 
@@ -188,7 +187,7 @@ enabled=false
 	}
 	checks = append(checks, "selected text item gained a link card without rereading original content")
 	t.Run("list-with-preview", func(t *testing.T) { proof.Capture(t, view) })
-	d.live.read.Layout, d.detailOpen, d.inspector = "grid", false, false
+	d.live.Browse.Layout, d.detailOpen, d.inspector = "grid", false, false
 	wait("grid link card", func() bool {
 		v := advance()
 		return v != nil && v.ID == id && view.HasText(title) && view.HasText(summary)
@@ -201,10 +200,10 @@ enabled=false
 	})
 	checks = append(checks, "grid card and detail drawer show the enriched link")
 
-	d.live.read.Layout = "list"
+	d.live.Browse.Layout = "list"
 	mixed := "Read the guide at " + rawURL
 	mixedID := submit("link-preview-mixed", mixed)
-	wait("mixed entry reaches the history", func() bool { advance(); return d.live.read.Items[mixedID].ID == mixedID })
+	wait("mixed entry reaches the history", func() bool { advance(); return d.live.Browse.Items[mixedID].ID == mixedID })
 	d.selectEntry(mixedID)
 	wait("mixed entry retains text preview", func() bool {
 		v := advance()

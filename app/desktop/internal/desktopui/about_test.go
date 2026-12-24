@@ -78,7 +78,7 @@ func newTestAboutLive(t *testing.T) (*Desktop, *viewState) {
 
 		loaded:    true,
 		connected: true,
-		key:       d.live.read.QueryKey(),
+		key:       d.live.Browse.QueryKey(),
 
 		config: settings.New(config.State{Config: cfg}),
 	}))
@@ -97,7 +97,7 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 		opened = append(opened, u)
 		return nil
 	})
-	d.live.read.CopyText = func(s string) error {
+	d.live.Browse.CopyText = func(s string) error {
 		copied = s
 		return nil
 	}
@@ -356,7 +356,7 @@ func TestAboutExternalOwnerAndDevBuild(t *testing.T) {
 
 	d.live.Sponsors.Loaded = true
 	var copied, opened string
-	d.live.read.CopyText = func(s string) error { copied = s; return nil }
+	d.live.Browse.CopyText = func(s string) error { copied = s; return nil }
 	desktop.SetOpenExternal(func(u string) error { opened = u; return nil })
 	fixtureUpdates(desktop.d.live).Configure(
 		func() desktopmodel.UpdateStatus {

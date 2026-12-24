@@ -84,7 +84,7 @@ func scenarioSheetMotion(t *testing.T) {
 							if !ok {
 								t.Fatal("missing inline tag editor")
 							}
-							originalTags := slices.Clone(d.live.read.Current().Tags)
+							originalTags := slices.Clone(d.live.Browse.Current().Tags)
 							const name = "motion-inline-tag"
 							tt.Type(name)
 							switch closeBy {
@@ -104,15 +104,15 @@ func scenarioSheetMotion(t *testing.T) {
 							}
 							confirmed := closeBy == "done"
 							if confirmed {
-								waitFixtureView(t, tt, func() bool {
-									current := d.live.read.Current()
-									return d.live.read.TagByID(name) != nil && current != nil && slices.Contains(current.Tags, name)
+								proof.WaitView(t, tt, func() bool {
+									current := d.live.Browse.Current()
+									return d.live.Browse.TagByID(name) != nil && current != nil && slices.Contains(current.Tags, name)
 								})
 							}
-							if (d.live.read.TagByID(name) != nil) != confirmed || slices.Contains(d.live.read.Current().Tags, name) != confirmed {
+							if (d.live.Browse.TagByID(name) != nil) != confirmed || slices.Contains(d.live.Browse.Current().Tags, name) != confirmed {
 								t.Fatal("inline tag confirmation/cancellation changed the wrong state")
 							}
-							if !confirmed && !slices.Equal(originalTags, d.live.read.Current().Tags) {
+							if !confirmed && !slices.Equal(originalTags, d.live.Browse.Current().Tags) {
 								t.Fatal("inline tag cancellation changed existing assignments")
 							}
 							results = append(results, receipt{Theme: theme, Sheet: sheet, Close: closeBy, Presentation: "inline", ReducedMotion: reduced, EnterY: editor.Bounds.Y})

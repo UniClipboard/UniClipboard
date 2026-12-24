@@ -6,4 +6,4 @@
 # Check localized paste and empty floating stack exit hints in all six languages.
 # Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
-acceptance desktopui quick-panel-screenshots
+acceptance panelui quick-panel-screenshots

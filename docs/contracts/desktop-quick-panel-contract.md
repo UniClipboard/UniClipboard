@@ -4,6 +4,9 @@ Status: independent process integration implemented; native acceptance is a sepa
 
 ## Session ownership
 
+The [panel entry](../../app/desktop/internal/desktopui/panel/process.go)
+owns the compact window and its satellites. The launcher and demo use this
+entry directly. It has no dependency on the main window or its workspaces.
 Each opening has a new browser session and merge queue. It shares no
 selection, metadata reads or work queue with the main window.
 `panelhost` retains the captured target and binds the platform controller,

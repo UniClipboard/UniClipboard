@@ -6,12 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 )
 
@@ -34,8 +33,8 @@ func scenarioHistoryDeleteSelection(t *testing.T) {
 			assertSelection := func(id string) {
 				t.Helper()
 				tt.Frame()
-				if current := d.live.read.Current(); current == nil || current.ID != id || !slices.Equal(d.list.Selection(), []string{id}) {
-					t.Fatalf("history selection is %q, detail ID is %q, want %s", d.list.Selection(), d.live.read.Selected, id)
+				if current := d.live.Browse.Current(); current == nil || current.ID != id || !slices.Equal(d.list.Selection(), []string{id}) {
+					t.Fatalf("history selection is %q, detail ID is %q, want %s", d.list.Selection(), d.live.Browse.Selected, id)
 				}
 				if layout == "list" {
 					if row, ok := tt.AccessByRole(ui.RoleListItem, id); !ok || !row.Selected {
@@ -45,13 +44,13 @@ func scenarioHistoryDeleteSelection(t *testing.T) {
 			}
 			deleteSelected := func(id string) {
 				t.Helper()
-				count := len(d.live.read.Rows)
+				count := len(d.live.Browse.Rows)
 				tt.Key(0, ui.KeyDelete)
 				if err := tt.Click("移除"); err != nil {
 					t.Fatalf("confirm deletion of %s: %v", id, err)
 				}
-				waitFixtureView(t, tt, func() bool { return !d.live.busy && len(d.live.read.Rows) == count-1 })
-				if slices.ContainsFunc(d.live.read.Rows, func(row browse.Entry) bool { return row.ID == id }) {
+				proof.WaitView(t, tt, func() bool { return !d.live.Busy && len(d.live.Browse.Rows) == count-1 })
+				if slices.ContainsFunc(d.live.Browse.Rows, func(row browse.Entry) bool { return row.ID == id }) {
 					t.Fatalf("deleted history %s remains", id)
 				}
 			}
@@ -76,7 +75,7 @@ func scenarioHistoryDeleteSelection(t *testing.T) {
 			deleteSelected("third")
 			assertSelection("first")
 			deleteSelected("first")
-			if d.live.read.Current() != nil || d.live.read.Selected != "" || len(d.list.Selection()) != 0 {
+			if d.live.Browse.Current() != nil || d.live.Browse.Selected != "" || len(d.list.Selection()) != 0 {
 				t.Fatal("empty history still has a selection")
 			}
 		})
@@ -108,9 +107,9 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 	}
 	desktop := openFixtureDesktop(t, "history", data)
 	d := desktop.d
-	browser := d.live.read.History
+	browser := d.live.Browse.History
 	probe := &deletionProbe{Browser: browser, Edits: browser, Completions: browser}
-	d.live.read.History = probe
+	d.live.Browse.History = probe
 	tt := ui.NewTesterWith(desktop.View, 1200, 800, ui.TesterOptions{})
 	tt.Advance(250 * time.Millisecond)
 	point := func(id string) ui.Point {
@@ -145,7 +144,7 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 		tt.HoldModifiers(0)
 	}
 	tt.ClickAt(point("second"))
-	d.live.read.ContentRevision++
+	d.live.Browse.ContentRevision++
 	d.publishView()
 	tt.Frame()
 	extend("fifth")
@@ -170,7 +169,7 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 		}
 		tt.Advance(250 * time.Millisecond)
 		probe.targets = nil
-		if len(d.live.read.Rows) != 5 || !slices.Equal(d.list.Selection(), want) {
+		if len(d.live.Browse.Rows) != 5 || !slices.Equal(d.list.Selection(), want) {
 			t.Fatal("cancel changed history or selection")
 		}
 	}
@@ -197,8 +196,8 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 	if err := tt.Click("移除"); err != nil {
 		t.Fatal(err)
 	}
-	waitFixtureView(t, tt, func() bool { return !d.live.busy && len(d.live.read.Rows) == 2 })
-	if d.live.read.Rows[0].ID != "first" || d.live.read.Rows[1].ID != "fifth" {
+	proof.WaitView(t, tt, func() bool { return !d.live.Busy && len(d.live.Browse.Rows) == 2 })
+	if d.live.Browse.Rows[0].ID != "first" || d.live.Browse.Rows[1].ID != "fifth" {
 		t.Fatal("unselected rows changed")
 	}
 	proof.Capture(t, tt)

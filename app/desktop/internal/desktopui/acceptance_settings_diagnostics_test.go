@@ -143,7 +143,7 @@ func scenarioSettingsDiagnostics(t *testing.T) {
 	wait("service", func() bool { _, err := client.Status(ctx); return err == nil })
 	screen = fixtureDesktop(ctx, client)
 	defer screen.Close()
-	wait("loaded", func() bool { return screen.d.live.read.Loaded })
+	wait("loaded", func() bool { return screen.d.live.Browse.Loaded })
 	screen.d.settings.RefreshDiagnosticsAt(time.Now())
 	wait("diagnostic status", func() bool { return screen.d.live.Diagnostics.Loaded && screen.d.live.Diagnostics.BusyKind == "" })
 	if screen.d.live.Diagnostics.Failed {
@@ -161,7 +161,7 @@ func scenarioSettingsDiagnostics(t *testing.T) {
 	cfg.Telemetry.Analytics.Enabled = false
 	screen.d.editSettings(settings.Editor{}.Diagnostics(cfg.Audit.Enabled, cfg.Logging, cfg.Telemetry))
 	wait("saved logging", func() bool {
-		return !screen.d.live.busy && fixtureSession(screen.d.live).Settings.Current().Config.Logging.Level == "warn"
+		return !screen.d.live.Busy && fixtureSession(screen.d.live).Settings.Current().Config.Logging.Level == "warn"
 	})
 	screen.d.settings.RefreshDiagnosticsAt(time.Now())
 	wait("effective logging", func() bool {
@@ -196,8 +196,8 @@ func scenarioSettingsDiagnostics(t *testing.T) {
 	cfg = before.Config
 	cfg.Logging.Level = "debug"
 	screen.d.editSettings(settings.Editor{}.Diagnostics(cfg.Audit.Enabled, cfg.Logging, cfg.Telemetry))
-	wait("revision refusal", func() bool { return !screen.d.live.busy })
-	if screen.d.live.message == "" {
+	wait("revision refusal", func() bool { return !screen.d.live.Busy })
+	if screen.d.live.Message == "" {
 		t.Fatal("conflict was silent")
 	}
 	current, err := client.Config(ctx)

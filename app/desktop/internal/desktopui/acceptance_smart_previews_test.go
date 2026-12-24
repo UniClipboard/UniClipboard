@@ -152,19 +152,19 @@ link_preview=false
 			view.Frame()
 			wait(t, "load submitted item", func() bool {
 				view.Advance(20 * time.Millisecond)
-				return d.live.read.Items[id].ID == id
+				return d.live.Browse.Items[id].ID == id
 			})
-			d.live.read.Layout = "list"
+			d.live.Browse.Layout = "list"
 			d.selectEntry(id)
 			wait(t, "show original and verification code in list and detail", func() bool {
 				view.Advance(20 * time.Millisecond)
-				v := d.live.read.Current()
+				v := d.live.Browse.Current()
 				_, hasCode := view.Find(code)
 				return v != nil && v.ID == id && v.Text == body && hasCode == enabled && view.HasText(body)
 			})
 			if enabled {
 				label := d.tr("验证码")
-				d.live.read.Layout, d.detailOpen, d.inspector = "grid", false, false
+				d.live.Browse.Layout, d.detailOpen, d.inspector = "grid", false, false
 				view.Frame()
 				if _, ok := view.Find(code); !ok || !view.HasText(label) {
 					t.Fatal("grid card must display the verification code and its label")
@@ -235,31 +235,31 @@ link_preview=false
 
 			selectDetail := func(id, label string) {
 				t.Helper()
-				d.live.read.Layout = "list"
+				d.live.Browse.Layout = "list"
 				wait(t, "load history row", func() bool {
 					view.Advance(20 * time.Millisecond)
-					return d.live.read.Items[id].ID == id
+					return d.live.Browse.Items[id].ID == id
 				})
 				d.selectEntry(id)
 				wait(t, "open "+label, func() bool {
 					view.Advance(20 * time.Millisecond)
-					v := d.live.read.Current()
-					return v != nil && v.ID == id && d.detailCached(id) && !d.live.read.DetailBusy && (label == "" || view.HasText(label))
+					v := d.live.Browse.Current()
+					return v != nil && v.ID == id && d.detailCached(id) && !d.live.Browse.DetailBusy && (label == "" || view.HasText(label))
 				})
 			}
 			if !enabled {
 				selectDetail(jsonID, "")
-				if view.HasText(d.tr("JSON 原文")) || d.live.read.Current().Text != document {
+				if view.HasText(d.tr("JSON 原文")) || d.live.Browse.Current().Text != document {
 					t.Fatal("disabled Smart Preview does not show JSON controls")
 				}
 				return
 			}
 			selectDetail(hexID, "HSL")
-			if !view.HasText("#3B82F6") || d.live.read.Current().Text != hex {
+			if !view.HasText("#3B82F6") || d.live.Browse.Current().Text != hex {
 				t.Fatal("color detail must include the normalized color and retain the original")
 			}
 			selectDetail(jsonID, d.tr("JSON 原文"))
-			if !view.HasText("items") || d.live.read.Current().Text != document {
+			if !view.HasText("items") || d.live.Browse.Current().Text != document {
 				t.Fatal("JSON detail must show the field tree and retain the original")
 			}
 			for _, label := range []string{`"items": […]`, `"0": {…}`} {
@@ -277,7 +277,7 @@ link_preview=false
 				t.Fatal("JSON original control must reveal the unmodified text")
 			}
 			var opened string
-			d.live.read.OpenURL = func(url string) error { opened = url; return nil }
+			d.live.Browse.OpenURL = func(url string) error { opened = url; return nil }
 			selectDetail(qrID, qrURL)
 			if opened != "" {
 				t.Fatal("QR code preview opened a URL without an explicit request")

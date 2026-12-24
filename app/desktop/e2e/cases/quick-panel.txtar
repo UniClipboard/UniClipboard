@@ -10,4 +10,4 @@
 #   Four filters leave the editor, favorite, type and clear actions reachable at the native panel width in Chinese and Russian.
 # Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
-acceptance desktopui quick-panel
+acceptance panelui quick-panel

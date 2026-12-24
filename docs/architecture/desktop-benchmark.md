@@ -25,6 +25,8 @@ paths:
   - app/desktop/cmd/unic-helper/main.go
   - app/desktop/internal/desktopui/bench_probe.go
   - app/desktop/internal/desktopui/internal/wake
+  - app/desktop/internal/desktopui/internal/opening
+  - app/desktop/internal/desktopui/panel
   - .github/workflows/desktop-benchmark.yml
   - .github/workflows/pr-checks.yml
   - .github/workflows/unicd-memory-report.yml

@@ -4,14 +4,13 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 )
 
 type tagEditorState struct {
@@ -25,11 +24,11 @@ type tagEditorState struct {
 var tagPalette = []desktopkit.TagColor{"orange", "blue", "green", "purple", "gray"}
 
 func (d *viewState) openTagEditor() {
-	if d.live.read.Current() == nil || d.live.busy {
+	if d.live.Browse.Current() == nil || d.live.Busy {
 		return
 	}
 	d.tagEditor = tagEditorState{
-		open: true, owner: d.live.read.Selected, query: ui.NewSignal(""),
+		open: true, owner: d.live.Browse.Selected, query: ui.NewSignal(""),
 		highlight: ui.NewSignal(0), color: ui.NewSignal(desktopkit.TagColor("orange")),
 	}
 	d.publishView()
@@ -37,8 +36,8 @@ func (d *viewState) openTagEditor() {
 
 // The shared registry owns names, counts and colors. The editor owns only one intent.
 func (d *viewState) tagSuggestions(v *browse.Entry, query string) []desktopkit.SearchSuggestion {
-	choices := make([]history.TagChoice, 0, len(d.live.read.Tags))
-	for _, tag := range d.live.read.Tags {
+	choices := make([]history.TagChoice, 0, len(d.live.Browse.Tags))
+	for _, tag := range d.live.Browse.Tags {
 		choice := history.TagChoice{ID: tag.ID, Label: tag.Name, Builtin: tag.Builtin}
 		if tag.Builtin {
 			choice.Label = d.tr(tag.Name)
@@ -53,7 +52,7 @@ func (d *viewState) tagSuggestions(v *browse.Entry, query string) []desktopkit.S
 		out = append(out, desktopkit.SearchSuggestion{ID: name, Label: fmt.Sprintf(d.tr("新建 #%s"), name), Create: true})
 	}
 	for _, tag := range candidates {
-		out = append(out, desktopkit.SearchSuggestion{ID: tag.ID, Label: "#" + tag.Label, Swatch: d.live.read.TagColor(tag.ID), Detail: fmt.Sprintf(d.tr("%d 项"), tag.Count)})
+		out = append(out, desktopkit.SearchSuggestion{ID: tag.ID, Label: "#" + tag.Label, Swatch: d.live.Browse.TagColor(tag.ID), Detail: fmt.Sprintf(d.tr("%d 项"), tag.Count)})
 	}
 	return out
 }
@@ -61,8 +60,8 @@ func (d *viewState) tagSuggestions(v *browse.Entry, query string) []desktopkit.S
 func (d *viewState) detailTags(k desktopkit.Kit, v *browse.Entry) {
 	revision := d.updates.dialogs.Signal()
 	current := func() *browse.Entry {
-		if d.live.read.Selected == v.ID {
-			return d.live.read.Current()
+		if d.live.Browse.Selected == v.ID {
+			return d.live.Browse.Current()
 		}
 		return nil
 	}
@@ -79,9 +78,9 @@ func (d *viewState) detailTags(k desktopkit.Kit, v *browse.Entry) {
 			}
 			chips := make([]chip, 0, len(item.Tags))
 			for _, id := range item.Tags {
-				label := d.live.read.TagLabel(id)
-				chip := chip{id: id, label: "#" + label, color: d.live.read.TagColor(id)}
-				if tag := d.live.read.TagByID(id); tag != nil && !tag.Builtin {
+				label := d.live.Browse.TagLabel(id)
+				chip := chip{id: id, label: "#" + label, color: d.live.Browse.TagColor(id)}
+				if tag := d.live.Browse.TagByID(id); tag != nil && !tag.Builtin {
 					chip.removeLabel = fmt.Sprintf(d.tr("移除 #%s"), label)
 				}
 				chips = append(chips, chip)
@@ -91,10 +90,10 @@ func (d *viewState) detailTags(k desktopkit.Kit, v *browse.Entry) {
 			k.Tag(tag.label, desktopkit.TagProps{
 				Color: tag.color, RemoveLabel: tag.removeLabel,
 				OnRemove: func() {
-					if item := current(); item != nil && !d.live.busy {
+					if item := current(); item != nil && !d.live.Busy {
 						tags := history.RemoveTag(item.Tags, tag.id)
 						d.setEntryTags(item.ID, tags)
-						d.live.owner.Post()
+						d.live.Owner.Post()
 						d.publishView()
 					}
 				},
@@ -110,7 +109,7 @@ func (d *viewState) detailTags(k desktopkit.Kit, v *browse.Entry) {
 				Variant: desktopkit.Subtle, Icon: desktopkit.IconAdd, Size: desktopkit.SizeSmall,
 			}).Key("add").Disabled(func() bool {
 				revision.Get()
-				return d.live.showBusy()
+				return d.live.ShowBusy()
 			}).OnClick(d.openTagEditor)
 		})
 	})
@@ -136,9 +135,9 @@ func (d *viewState) mountTagEditor(k desktopkit.Kit, current func() *browse.Entr
 	}
 	pick := func(index int) {
 		items := suggestions.Peek()
-		if item := current(); item != nil && d.tagEditor.query == editor.query && !d.live.busy && index >= 0 && index < len(items) {
+		if item := current(); item != nil && d.tagEditor.query == editor.query && !d.live.Busy && index >= 0 && index < len(items) {
 			d.pickTag(item, items[index], editor.color.Peek())
-			d.live.owner.Post()
+			d.live.Owner.Post()
 			d.publishView()
 		}
 	}
@@ -186,7 +185,7 @@ func (d *viewState) mountTagEditor(k desktopkit.Kit, current func() *browse.Entr
 }
 
 func (d *viewState) pickTag(v *browse.Entry, s desktopkit.SearchSuggestion, color desktopkit.TagColor) {
-	if d.live.read.Selected != v.ID || d.live.busy {
+	if d.live.Browse.Selected != v.ID || d.live.Busy {
 		return
 	}
 	tags, ok := history.AddTag(v.Tags, s.ID)
@@ -200,12 +199,12 @@ func (d *viewState) pickTag(v *browse.Entry, s desktopkit.SearchSuggestion, colo
 	}
 	// A single user intent uses the existing config CAS and revision-checked history APIs.
 	// A failed config save must never publish a color that was not persisted.
-	saveTags := d.live.read.History.PrepareTags(v.ID, tags, d.live.read.ApplyTags)
+	saveTags := d.live.Browse.History.PrepareTags(v.ID, tags, d.live.Browse.ApplyTags)
 	if saveTags == nil {
 		return
 	}
 	d.editSettingsThen(d.live.Settings.TagColor(s.ID, string(color)), func() {
-		d.live.mutate(refresh.History, saveTags, "标签已保存")
+		d.live.Mutate(refresh.History, saveTags, "标签已保存")
 	})
 	d.tagEditor.open = false
 }

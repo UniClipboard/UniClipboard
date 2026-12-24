@@ -35,7 +35,7 @@ paths:
   - app/service/internal/server/diagnostics.go
   - app/desktop/internal/resourcereport
   - app/desktop/internal/quickpanelreport
-  - app/desktop/internal/desktopui/quick_panel_telemetry.go
+  - app/desktop/internal/desktopui/panel/telemetry.go
   - app/desktop/internal/desktophost/roles.go
   - app/desktop/internal/helper/roles.go
   - app/desktop/internal/helper/roles_native.go

@@ -41,6 +41,12 @@ must never issue a second write.
 Repaint, resize and localization must never repeat a query or write.
 A changed viewport can request an additional page or preview.
 
+The main window and `desktopui/panel` each bind a browser, command guard
+and wake owner. They share implementation code in `internal/opening`,
+`internal/browse` and `internal/wake`. Only the main window binds workspaces.
+Run both window packages for DesignSpec. They apply the same rules and
+tolerances to disjoint scene lists.
+
  `desktopapp/history` owns per-window search, filter edits, counts, cursor traversal, active IDs, recovery, detail reads and history edits. The view owns rich text, bitmaps and paint-dependent release. The preview host supplies platform decoding and mapped storage. `desktopapp/refresh` routes service events and reads the requested metadata. `desktopapp/settings` owns revision-checked writes. `desktopapp/devices` owns device facts, discovery and reviewed approvals. `desktopapp/delivery` selects the paired targets, submits the original history ID and tracks retry receipts. The main window presents operation progress. Quick Panel hands a confirmed queued operation to Cue. Application packages and the model exclude mygo and BoardUI. `desktopui` owns the editor, interactions and render state. The production command connects the native host. Production and instrumented renderers must exclude application implementations, service clients, stored configuration and the Engine runtime. The demo uses the same bindings with isolated fixture data.
 
 Workspace bindings report navigation and control actions. Application sessions own catalog requests, installation, plugin forms, management operations, audit queries and settings tasks. Rebuilding a row or changing the theme must not repeat a request. Leaving a page retires its observers. A confirmed installation can continue after leaving Plugins. Native hosts provide platform capabilities. The view owns control focus, draft editors, translated messages and decoded images.

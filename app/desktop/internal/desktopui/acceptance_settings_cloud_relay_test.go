@@ -25,11 +25,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	account "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cloud"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/internal/cloudauth"
@@ -500,7 +499,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 			})
 		}
 		pump("desktop initial load", func() bool {
-			return d.live.read.Loaded && !d.live.read.Loading && !d.live.busy
+			return d.live.Browse.Loaded && !d.live.Browse.Loading && !d.live.Busy
 		})
 		d.page = "settings"
 		d.settings.Select("sync")
@@ -803,7 +802,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	releaseGate()
 
 	pump("official sign-in + TLS officialRelayA provision", func() bool {
-		return !d.live.Cloud.Busy() && d.live.Cloud.SignedIn() && !d.live.busy && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.Enabled
+		return !d.live.Cloud.Busy() && d.live.Cloud.SignedIn() && !d.live.Busy && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.Enabled
 	})
 	if loginCalls.Load() != 1 {
 		t.Fatalf("expected exactly 1 Cloud login call, got %d", loginCalls.Load())
@@ -885,7 +884,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	}
 	pump("reauth login starts", func() bool { return loginCalls.Load() == loginCallsBeforeReauth+1 })
 	pump("reauth completes with a new relay credential", func() bool {
-		return !d.live.Cloud.Busy() && d.live.Cloud.SignedIn() && !d.live.busy &&
+		return !d.live.Cloud.Busy() && d.live.Cloud.SignedIn() && !d.live.Busy &&
 			credSeq.Load() > credentialsBeforeReauth && d.live.Cloud.ActiveCredential()
 	})
 	tt.Frame()
@@ -898,7 +897,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	pump("logout disables official relay", func() bool {
-		return !d.live.Cloud.Busy() && !d.live.Cloud.SignedIn() && !d.live.busy && !fixtureSession(d.live).Settings.Current().Config.Sync.Relay.Enabled
+		return !d.live.Cloud.Busy() && !d.live.Cloud.SignedIn() && !d.live.Busy && !fixtureSession(d.live).Settings.Current().Config.Sync.Relay.Enabled
 	})
 	if revokeCalls.Load() == 0 {
 		t.Fatal("expected logout to attempt remote credential revocation")
@@ -921,7 +920,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	tt.Frame()
 	clickEnabledButton("保存")
 	pump("save selfhost URL", func() bool {
-		return !d.live.busy && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.URL == selfhostRelaySrv.URL
+		return !d.live.Busy && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.URL == selfhostRelaySrv.URL
 	})
 	t5 := capture("05-selfhost-no-key")
 	proof.AssertPresentTexts(t, t5, "服务地址", "恢复默认", "接入密钥", "未配置", "填写密钥", "用于自建中转服务鉴权（仅写入不回显）。")
@@ -933,13 +932,13 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	tt.Frame()
 	clickEnabledButton("保存")
 	pump("save selfhost access key", func() bool {
-		return !d.live.busy && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.AccessKeySet
+		return !d.live.Busy && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.AccessKeySet
 	})
 	t6 := capture("06-selfhost-configured")
 	proof.AssertPresentTexts(t, t6, "已配置", "更换", "清除", "恢复默认")
 	clickSwitch("启用混合中转")
 	pump("enable selfhost relay", func() bool {
-		return !d.live.busy && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.Enabled
+		return !d.live.Busy && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.Enabled
 	})
 	wait("selfhost relay authenticated with user key and zero managed leaks", func() bool {
 		return selfhostKeyHits.Load() > 0
@@ -959,7 +958,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		t.Fatal("reset click did not clear the retained relay URL")
 	}
 	pump("reset back to official", func() bool {
-		return !d.live.busy && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.URL == "" && !fixtureSession(d.live).Settings.Current().Config.Sync.Relay.Enabled && !fixtureSession(d.live).Settings.Current().Config.Sync.Relay.AccessKeySet
+		return !d.live.Busy && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.URL == "" && !fixtureSession(d.live).Settings.Current().Config.Sync.Relay.Enabled && !fixtureSession(d.live).Settings.Current().Config.Sync.Relay.AccessKeySet
 	})
 	capture("07-reset-to-official")
 
@@ -979,7 +978,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	proof.AssertNoAccessKeyRow(t, tt.Texts())
 	clickSwitch("启用混合中转")
 	pump("enable official relay with manual fallback", func() bool {
-		return !d.live.busy && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.Enabled && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.AccessKeySet && !d.live.Cloud.Busy()
+		return !d.live.Busy && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.Enabled && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.AccessKeySet && !d.live.Cloud.Busy()
 	})
 	desktop.Close()
 	desktop = nil
@@ -1015,7 +1014,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	proof.AssertNoAccessKeyRow(t, ttHost.Texts())
 	clickHostSwitch("启用混合中转")
 	pumpHost("enable relay via host-only env fallback", func() bool {
-		return !desktopHost.d.live.busy && fixtureSession(desktopHost.d.live).Settings.Current().Config.Sync.Relay.Enabled && !desktopHost.d.live.Cloud.Busy()
+		return !desktopHost.d.live.Busy && fixtureSession(desktopHost.d.live).Settings.Current().Config.Sync.Relay.Enabled && !desktopHost.d.live.Cloud.Busy()
 	})
 	if hostLoginCalls.Load() != 0 {
 		t.Fatalf("expected zero login attempts when host env fallback is present, got %d", hostLoginCalls.Load())
@@ -1038,7 +1037,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	ttHost.Frame()
 	clickHostBtn("退出登录")
 	pumpHost("logout preserves enabled relay with host env fallback", func() bool {
-		return !desktopHost.d.live.Cloud.Busy() && !desktopHost.d.live.Cloud.SignedIn() && !desktopHost.d.live.busy
+		return !desktopHost.d.live.Cloud.Busy() && !desktopHost.d.live.Cloud.SignedIn() && !desktopHost.d.live.Busy
 	})
 	if !fixtureSession(desktopHost.d.live).Settings.Current().Config.Sync.Relay.Enabled || !fixtureSession(desktopHost.d.live).Settings.Current().Config.Sync.Relay.EnvAccessKeySet {
 		t.Fatalf("expected relay to stay enabled via host env fallback after logout, got %+v", fixtureSession(desktopHost.d.live).Settings.Current().Config.Sync.Relay)

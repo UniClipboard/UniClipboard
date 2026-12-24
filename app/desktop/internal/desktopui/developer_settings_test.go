@@ -132,7 +132,7 @@ func TestDeveloperTransportPolicySettings(t *testing.T) {
 		t.Fatalf("timed out waiting for %s", desc)
 	}
 	waitFor("initial developer settings loaded", func() bool {
-		return live.read.Loaded && !live.read.Loading
+		return live.Browse.Loaded && !live.Browse.Loading
 	})
 	tt.Frame()
 
@@ -153,7 +153,7 @@ func TestDeveloperTransportPolicySettings(t *testing.T) {
 	// Enable custom transport policy; row bounds must remain stable (zero height shift).
 	clickRole(ui.RoleSwitch, d.tr("自定义传输策略"))
 	waitFor("enable transport policy saved", func() bool {
-		return !live.busy && saveCalls.Load() == 1
+		return !live.Busy && saveCalls.Load() == 1
 	})
 	tt.Frame()
 
@@ -165,13 +165,13 @@ func TestDeveloperTransportPolicySettings(t *testing.T) {
 	// Disable P2P and LAN Direct to leave Cloud only.
 	clickRole(ui.RoleSwitch, d.tr("跨网络同步"))
 	waitFor("disable P2P saved", func() bool {
-		return !live.busy && saveCalls.Load() == 2
+		return !live.Busy && saveCalls.Load() == 2
 	})
 	tt.Frame()
 
 	clickRole(ui.RoleSwitch, d.tr("局域网直连"))
 	waitFor("disable LAN Direct saved", func() bool {
-		return !live.busy && saveCalls.Load() == 3
+		return !live.Busy && saveCalls.Load() == 3
 	})
 	tt.Frame()
 
@@ -194,7 +194,7 @@ func TestDeveloperTransportPolicySettings(t *testing.T) {
 	// Reset restores default routing.
 	clickRole(ui.RoleButton, d.tr("恢复默认"))
 	waitFor("reset transport policy saved", func() bool {
-		return !live.busy && saveCalls.Load() == 4
+		return !live.Busy && saveCalls.Load() == 4
 	})
 	got = fixtureSession(live).Settings.Current().Config.Sync.TransportPolicy
 	if got.Enabled || !got.P2P || !got.Cloud || !got.LanDirect {

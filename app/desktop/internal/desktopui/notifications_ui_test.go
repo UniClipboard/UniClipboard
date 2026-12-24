@@ -96,7 +96,7 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 		fixtureSession(d.live).Devices.Accept(api.Status{}, false)
 		d.peers.Observe("")
 	}
-	d.live.owner.Post()
+	d.live.Owner.Post()
 	tt.Frame()
 	if badgeCounts[len(badgeCounts)-1] != 0 {
 		t.Fatalf("badgeCounts after clear = %v, want last=0", badgeCounts)

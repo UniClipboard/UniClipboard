@@ -2,7 +2,6 @@ package desktopui
 
 import (
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -10,81 +9,6 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
-
-type shortcutStroke struct {
-	mods ui.Modifiers
-	key  ui.Key
-}
-
-func parseStroke(value string) shortcutStroke {
-	event := shortcutkey.Parse(value)
-	return shortcutStroke{key: event.Key, mods: event.Mods}
-}
-
-type shortcutSequence struct {
-	first shortcutStroke
-	until time.Time
-}
-
-type shortcutCommand struct {
-	first, second shortcutStroke
-	run           func()
-}
-
-func shortcutCommands(overrides map[string][]string, commands map[string]func()) []shortcutCommand {
-	var result []shortcutCommand
-	for _, action := range desktopkeys.ActionsForPlatform() {
-		run := commands[action.ID]
-		if run == nil {
-			continue
-		}
-		for _, value := range desktopkeys.Bindings(overrides, action) {
-			normalized, err := desktopkeys.Normalize(value)
-			if err != nil {
-				continue
-			}
-			first, second, _ := strings.Cut(normalized, " ")
-			result = append(result, shortcutCommand{parseStroke(first), parseStroke(second), run})
-		}
-	}
-	return result
-}
-
-func (s *shortcutSequence) take(stroke shortcutStroke, commands []shortcutCommand) bool {
-	now := time.Now()
-	first := s.first
-	active := now.Before(s.until)
-	*s = shortcutSequence{}
-	for _, command := range commands {
-		if active && first == command.first && stroke == command.second {
-			command.run()
-			return true
-		}
-	}
-	for _, command := range commands {
-		if command.first != stroke {
-			continue
-		}
-		if command.second.key == ui.KeyUnknown {
-			command.run()
-		} else {
-			s.first, s.until = stroke, now.Add(time.Second)
-		}
-		return true
-	}
-	return false
-}
-
-func shortcutHint(overrides map[string][]string, id string) string {
-	for _, action := range desktopkeys.ActionsForPlatform() {
-		if action.ID == id {
-			return shortcutkey.FormatBindings(desktopkeys.Bindings(overrides, action))
-		}
-	}
-	return ""
-}
-
-func zoomScale(step int) float32 { return 1 + float32(step)/10 }
 
 func (d *viewState) hasKeyboardAction(actionID string) bool {
 	switch actionID {
@@ -135,24 +59,24 @@ func (d *viewState) runKeyboardAction(actionID string) {
 		d.sidebarHidden = !d.sidebarHidden
 	case desktopkeys.Search:
 		d.narrowSearchOpen = true
-		d.live.read.Search.Restore = true
-		d.live.read.Search.HadActivity = false
+		d.live.Browse.Search.Restore = true
+		d.live.Browse.Search.HadActivity = false
 		d.filterOpen = false
 	case desktopkeys.Favorite:
-		if item := d.live.read.Current(); item != nil {
-			d.live.toggleFavorites([]string{item.ID})
+		if item := d.live.Browse.Current(); item != nil {
+			d.live.ToggleFavorites([]string{item.ID})
 		}
 	case desktopkeys.Tags:
 		d.openTagEditor()
 	case desktopkeys.Layout:
-		if d.live.read.Layout == "grid" {
-			d.live.read.Layout = "list"
+		if d.live.Browse.Layout == "grid" {
+			d.live.Browse.Layout = "list"
 		} else {
-			d.live.read.Layout = "grid"
+			d.live.Browse.Layout = "grid"
 		}
 		d.inspector, d.detailOpen = false, false
 	case desktopkeys.Send:
-		if d.live.read.Current() != nil {
+		if d.live.Browse.Current() != nil {
 			d.dockPickerOpen = !d.dockPickerOpen
 		}
 		d.historySendMenu, d.historyActionsMenu = false, false
@@ -161,20 +85,20 @@ func (d *viewState) runKeyboardAction(actionID string) {
 	case "history:pin":
 		d.togglePin()
 	case "history:copy-hover":
-		if id := d.list.Hovered(d.live.read.Layout == "grid"); id != "" {
+		if id := d.list.Hovered(d.live.Browse.Layout == "grid"); id != "" {
 			d.selectEntry(id)
 			d.useEntry()
 		}
 	case "history:delete-hover":
-		if id := d.list.Hovered(d.live.read.Layout == "grid"); id != "" {
+		if id := d.list.Hovered(d.live.Browse.Layout == "grid"); id != "" {
 			d.requestEntryDelete(id)
 		}
 	case "history:quicklook":
-		if item := d.live.read.Current(); item != nil && (item.Kind == desktopkit.KindImage || item.Image != nil) {
+		if item := d.live.Browse.Current(); item != nil && (item.Kind == desktopkit.KindImage || item.Image != nil) {
 			d.quickLook = true
 		}
 	case "history:inspector":
-		if d.live.read.Layout == "grid" && d.live.read.Current() != nil {
+		if d.live.Browse.Layout == "grid" && d.live.Browse.Current() != nil {
 			d.inspector = !d.inspector
 		}
 	}
@@ -185,7 +109,7 @@ func (d *viewState) bindKeyboardCommands() {
 	overrides := d.live.Settings.View().Config.Desktop.Shortcuts
 
 	actions := desktopkeys.ActionsForPlatform()
-	bindings := make([]shortcutCommand, 0, len(actions)+6)
+	bindings := make([]shortcutkey.Command, 0, len(actions)+6)
 	for _, action := range actions {
 		if !d.hasKeyboardAction(action.ID) {
 			continue
@@ -197,41 +121,41 @@ func (d *viewState) bindKeyboardCommands() {
 				continue
 			}
 			first, second, _ := strings.Cut(normalized, " ")
-			bindings = append(bindings, shortcutCommand{
-				first:  parseStroke(first),
-				second: parseStroke(second),
-				run:    func() { d.runKeyboardAction(actionID) },
+			bindings = append(bindings, shortcutkey.Command{
+				First:  shortcutkey.ParseStroke(first),
+				Second: shortcutkey.ParseStroke(second),
+				Run:    func() { d.runKeyboardAction(actionID) },
 			})
 		}
 	}
 	if d.page == "history" {
 		bindings = append(bindings,
-			shortcutCommand{first: shortcutStroke{ui.Cmd, ui.KeyP}, run: d.togglePin},
-			shortcutCommand{first: shortcutStroke{key: ui.KeyC}, run: func() { d.runKeyboardAction("history:copy-hover") }},
-			shortcutCommand{first: shortcutStroke{key: ui.KeyD}, run: func() { d.runKeyboardAction("history:delete-hover") }},
-			shortcutCommand{first: shortcutStroke{key: ui.KeySpace}, run: func() { d.runKeyboardAction("history:quicklook") }},
-			shortcutCommand{first: shortcutStroke{ui.Cmd | ui.Alt, ui.KeyI}, run: func() { d.runKeyboardAction("history:inspector") }},
+			shortcutkey.Command{First: shortcutkey.Stroke{Mods: ui.Cmd, Key: ui.KeyP}, Run: d.togglePin},
+			shortcutkey.Command{First: shortcutkey.Stroke{Key: ui.KeyC}, Run: func() { d.runKeyboardAction("history:copy-hover") }},
+			shortcutkey.Command{First: shortcutkey.Stroke{Key: ui.KeyD}, Run: func() { d.runKeyboardAction("history:delete-hover") }},
+			shortcutkey.Command{First: shortcutkey.Stroke{Key: ui.KeySpace}, Run: func() { d.runKeyboardAction("history:quicklook") }},
+			shortcutkey.Command{First: shortcutkey.Stroke{Mods: ui.Cmd | ui.Alt, Key: ui.KeyI}, Run: func() { d.runKeyboardAction("history:inspector") }},
 		)
 	}
-	seen := make(map[shortcutStroke]bool, len(bindings))
+	seen := make(map[shortcutkey.Stroke]bool, len(bindings))
 	for _, command := range bindings {
-		for _, stroke := range [2]shortcutStroke{command.first, command.second} {
-			if stroke.key == ui.KeyUnknown || seen[stroke] {
+		for _, stroke := range [2]shortcutkey.Stroke{command.First, command.Second} {
+			if stroke.Key == ui.KeyUnknown || seen[stroke] {
 				continue
 			}
 			seen[stroke] = true
 
-			ui.Shortcut(stroke.mods, stroke.key, func() {
+			ui.Shortcut(stroke.Mods, stroke.Key, func() {
 				if c.ShortcutRepeated() || d.settings.Recording() {
 					return
 				}
-				if stroke.mods&(ui.Ctrl|ui.Alt|ui.Super) == 0 && c.FocusTakesText() {
-					d.keyboardSequence = shortcutSequence{}
+				if stroke.Mods&(ui.Ctrl|ui.Alt|ui.Super) == 0 && c.FocusTakesText() {
+					d.keyboardSequence = shortcutkey.Sequence{}
 					return
 				}
-				d.keyboardSequence.take(stroke, bindings)
+				d.keyboardSequence.Take(stroke, bindings)
 				d.publishView()
-				d.live.owner.Post()
+				d.live.Owner.Post()
 			})
 		}
 	}
@@ -239,9 +163,9 @@ func (d *viewState) bindKeyboardCommands() {
 
 func (d *viewState) openHistoryLibrary(id string) {
 	d.activateWorkspace("history")
-	d.live.read.Scope.Value = id
-	d.live.read.Search.Tags, d.live.read.Search.Sources, d.live.notice = nil, nil, ""
-	d.live.read.Search.Favorite = false
+	d.live.Browse.Scope.Value = id
+	d.live.Browse.Search.Tags, d.live.Browse.Search.Sources, d.live.Notice = nil, nil, ""
+	d.live.Browse.Search.Favorite = false
 	if d.compact {
 		d.sidebarHidden = true
 	}

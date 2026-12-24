@@ -53,7 +53,7 @@ func scenarioSearchBadgeDelete(t *testing.T) {
 					tt.Type(word)
 					tt.Key(0, ui.KeyEnter)
 				}
-				if len(d.live.read.Search.Tags) != 2 || d.live.read.Search.KindLabel() != "文件" {
+				if len(d.live.Browse.Search.Tags) != 2 || d.live.Browse.Search.KindLabel() != "文件" {
 					t.Fatal("badge setup failed")
 				}
 				if action == "backspace" {
@@ -68,15 +68,15 @@ func scenarioSearchBadgeDelete(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if len(d.live.read.Search.Tags) != 0 || d.live.read.Search.KindLabel() != "文件" || d.live.read.Search.Buffer != "" || d.live.read.Search.Query != "" {
-					t.Fatalf("badge was not deleted whole: tags=%q type=%q buffer=%q query=%q", strings.Join(d.live.read.Search.Tags, ","), d.live.read.Search.KindLabel(), d.live.read.Search.Buffer, d.live.read.Search.Query)
+				if len(d.live.Browse.Search.Tags) != 0 || d.live.Browse.Search.KindLabel() != "文件" || d.live.Browse.Search.Buffer != "" || d.live.Browse.Search.Query != "" {
+					t.Fatalf("badge was not deleted whole: tags=%q type=%q buffer=%q query=%q", strings.Join(d.live.Browse.Search.Tags, ","), d.live.Browse.Search.KindLabel(), d.live.Browse.Search.Buffer, d.live.Browse.Search.Query)
 				}
 				tt.Type("界面规范")
 				settleFixtureHistory(t, tt, d)
-				if d.live.read.Search.Buffer != "界面规范" || len(d.filtered()) != 1 {
+				if d.live.Browse.Search.Buffer != "界面规范" || len(d.filtered()) != 1 {
 					t.Fatal("badge deletion lost input focus or the remaining condition")
 				}
-				results = append(results, result{skin, action, d.live.read.Search.Query, strings.Join(d.live.read.Search.Tags, ","), d.live.read.Search.SourceID(), d.live.read.Search.KindLabel()})
+				results = append(results, result{skin, action, d.live.Browse.Search.Query, strings.Join(d.live.Browse.Search.Tags, ","), d.live.Browse.Search.SourceID(), d.live.Browse.Search.KindLabel()})
 			})
 		}
 	}
@@ -91,8 +91,8 @@ func scenarioSearchBadgeDelete(t *testing.T) {
 			tt.Type(word)
 			tt.Key(0, ui.KeyTab)
 		}
-		if len(d.live.read.Search.Tags) == 0 || d.live.read.Search.SourceID() == "" {
-			t.Fatalf("badge setup failed: tag=%q source=%q", strings.Join(d.live.read.Search.Tags, ","), d.live.read.Search.SourceID())
+		if len(d.live.Browse.Search.Tags) == 0 || d.live.Browse.Search.SourceID() == "" {
+			t.Fatalf("badge setup failed: tag=%q source=%q", strings.Join(d.live.Browse.Search.Tags, ","), d.live.Browse.Search.SourceID())
 		}
 		tt.Type("界面规范")
 		for _, width := range []int{1420, 1080, 620, 1080} {
@@ -100,8 +100,8 @@ func scenarioSearchBadgeDelete(t *testing.T) {
 			tt.Advance(350 * time.Millisecond)
 			proof.Capture(t, tt)
 			field, ok := tt.AccessByRole(ui.RoleComboBox, "搜索历史")
-			if !ok || field.Bounds.W < 120 || d.live.read.Search.Query != "界面规范" {
-				t.Fatalf("at window width %d: editor=%+v query=%q", width, field.Bounds, d.live.read.Search.Query)
+			if !ok || field.Bounds.W < 120 || d.live.Browse.Search.Query != "界面规范" {
+				t.Fatalf("at window width %d: editor=%+v query=%q", width, field.Bounds, d.live.Browse.Search.Query)
 			}
 			if active, _ := tt.TextInputActive(); !active {
 				t.Fatalf("editor lost focus at window width %d", width)

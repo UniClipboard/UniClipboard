@@ -14,10 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/sourceapp"
@@ -85,7 +84,7 @@ func scenarioSourceApplication(t *testing.T) {
 					}
 					t.Run(fmt.Sprintf("%s-%s-%s-%d", skin, theme, sample.name, width), func(t *testing.T) {
 						d := newFixtureDesktop(t, "history", theme)
-						d.live.read.Language = "zh-CN"
+						d.live.Browse.Language = "zh-CN"
 						item := api.HistoryItem{ID: "source-record", Kind: "text", Origin: "remote_device", DeviceID: "remote-workstation", CreatedAt: time.Now().UnixMilli(), SourceApplication: sample.app}
 						v := browse.ProjectHistory(item)
 						v.Title = "Source metadata fixture"
@@ -93,8 +92,8 @@ func scenarioSourceApplication(t *testing.T) {
 						legacy := browse.ProjectHistory(api.HistoryItem{ID: "legacy-record", Kind: "text", Origin: "explicit", CreatedAt: item.CreatedAt})
 						legacy.Title = "No application metadata"
 						legacy.Text = "Legacy content"
-						d.live.read.Rows = []browse.Entry{v, legacy}
-						d.live.read.Sources = append(d.live.read.Sources, browse.Source{ID: item.DeviceID, Name: "Workstation", Online: true})
+						d.live.Browse.Rows = []browse.Entry{v, legacy}
+						d.live.Browse.Sources = append(d.live.Browse.Sources, browse.Source{ID: item.DeviceID, Name: "Workstation", Online: true})
 						d.selectEntry(v.ID)
 						d.detailOpen = true
 						tt := ui.NewTesterWith(func() { d.view() }, float32(width), 720, ui.TesterOptions{Dark: theme == "dark"})
@@ -106,12 +105,12 @@ func scenarioSourceApplication(t *testing.T) {
 							short := browse.ProjectHistory(brief)
 							short.Title = v.Title
 							short.Text = v.Text
-							d.live.read.Rows[0] = short
+							d.live.Browse.Rows[0] = short
 							tt.Frame()
-							timeText := d.live.read.SourceName(v.Source) + " · " + d.live.read.DisplayDate(v.Date)
+							timeText := d.live.Browse.SourceName(v.Source) + " · " + d.live.Browse.DisplayDate(v.Date)
 							normal, _ := tt.AccessByRole(ui.RoleText, timeText)
 							normalTimeWidth = normal.Bounds.W
-							d.live.read.Rows[0] = v
+							d.live.Browse.Rows[0] = v
 							tt.Frame()
 						}
 						group, exists := tt.AccessByRole(ui.RoleGroup, "来源应用")
@@ -132,7 +131,7 @@ func scenarioSourceApplication(t *testing.T) {
 						if !ok {
 							t.Fatal("source icon or generic fallback is missing")
 						}
-						stamp, ok := tt.AccessByRole(ui.RoleText, d.live.read.SourceName(v.Source)+" · "+d.live.read.DisplayDate(v.Date))
+						stamp, ok := tt.AccessByRole(ui.RoleText, d.live.Browse.SourceName(v.Source)+" · "+d.live.Browse.DisplayDate(v.Date))
 						if !ok {
 							t.Fatal("device/time missing")
 						}
@@ -169,14 +168,14 @@ func scenarioSourceApplication(t *testing.T) {
 			}
 			t.Run(skin+"-"+theme+"-selection", func(t *testing.T) {
 				d := newFixtureDesktop(t, "history", theme)
-				d.live.read.Language = "zh-CN"
+				d.live.Browse.Language = "zh-CN"
 				a := browse.ProjectHistory(api.HistoryItem{ID: "first", Kind: "text", SourceApplication: application("Example Editor", encoded.Bytes()), CreatedAt: time.Now().UnixMilli()})
 				a.Title = "With application"
 				a.Text = "First fixture"
 				b := browse.ProjectHistory(api.HistoryItem{ID: "second", Kind: "text", CreatedAt: time.Now().UnixMilli()})
 				b.Title = "Without application"
 				b.Text = "Second fixture"
-				d.live.read.Rows = []browse.Entry{a, b}
+				d.live.Browse.Rows = []browse.Entry{a, b}
 				d.selectEntry(a.ID)
 				tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
@@ -187,7 +186,7 @@ func scenarioSourceApplication(t *testing.T) {
 					t.Fatal(err)
 				}
 				tt.Advance(200 * time.Millisecond)
-				if d.live.read.Selected != b.ID {
+				if d.live.Browse.Selected != b.ID {
 					t.Fatal("record selection did not change")
 				}
 				if _, ok := tt.AccessByRole(ui.RoleGroup, "来源应用"); ok {

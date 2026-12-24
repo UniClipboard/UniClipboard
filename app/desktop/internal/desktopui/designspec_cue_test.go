@@ -18,16 +18,6 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/stackui"
 )
 
-func shouldSaveDesignSpecShot(shotDir string, hasViolations bool) bool {
-	if shotDir == "" {
-		return false
-	}
-	if os.Getenv("UNIC_DESIGNSPEC_SHOT_ON_FAIL") == "1" {
-		return hasViolations
-	}
-	return true
-}
-
 func TestDesignSpecCueAlignment(t *testing.T) {
 	spec := loadDesktopDesignSpec(t)
 	shotDir := os.Getenv("UNIC_DESIGNSPEC_SHOT_DIR")
@@ -60,13 +50,13 @@ func TestDesignSpecCueAlignment(t *testing.T) {
 							Nodes:     rawTT.AccessAll(),
 							Translate: translate,
 						})
-						if shouldSaveDesignSpecShot(shotDir, len(vs) > 0) {
+						if designspec.ShouldSaveShot(shotDir, len(vs) > 0) {
 							safeID := strings.ReplaceAll(sc.ID, ":", "_")
 							outImg := compImg
 							if len(vs) > 0 {
 								outImg = designspec.AnnotateImage(compImg, vs, scale)
 							}
-							saveDesignSpecShot(t, shotDir, safeID+"-"+theme+"-"+locale+"-"+scaleTag+".png", outImg)
+							designspec.SaveShot(t, shotDir, safeID+"-"+theme+"-"+locale+"-"+scaleTag+".png", outImg)
 						}
 						if len(vs) > 0 {
 							t.Fatalf("cue pixel alignment violations:\n%s", designspec.FormatViolations(vs))
@@ -86,10 +76,10 @@ func TestDesignSpecCueTransitions(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {
 			t.Run(tr.ID+"/"+theme, func(t *testing.T) {
 				vs, afterImg, vp := runCueTransitionSpec(t, tr, theme)
-				if shouldSaveDesignSpecShot(shotDir, len(vs) > 0) && afterImg != nil {
+				if designspec.ShouldSaveShot(shotDir, len(vs) > 0) && afterImg != nil {
 					safeID := strings.ReplaceAll(tr.ID, ":", "_")
 					outImg := designspec.AnnotateImage(afterImg, vs, 1)
-					saveDesignSpecShot(t, shotDir, safeID+"-"+theme+"-diff.png", outImg)
+					designspec.SaveShot(t, shotDir, safeID+"-"+theme+"-diff.png", outImg)
 				}
 				if len(vs) > 0 {
 					_ = vp
@@ -126,7 +116,7 @@ func TestDesignSpecCueMorphContinuity(t *testing.T) {
 						tt.Frame()
 						frames = append(frames, designspec.CueMorphFrame{
 							T:        kf,
-							RawImg:   cloneRGBA(tt.Image()),
+							RawImg:   designspec.CloneRGBA(tt.Image()),
 							Nodes:    tt.AccessAll(),
 							Viewport: designspec.Viewport{Name: "cue", Width: w, Height: h},
 						})
@@ -141,11 +131,11 @@ func TestDesignSpecCueMorphContinuity(t *testing.T) {
 					}
 					tr := func(s string) string { return i18n.Translate(locale, s) }
 					vs := designspec.EvaluateCueMorphContinuity(spec, morph, ctx, frames, tr)
-					if shouldSaveDesignSpecShot(shotDir, len(vs) > 0) && len(frames) > 0 {
+					if designspec.ShouldSaveShot(shotDir, len(vs) > 0) && len(frames) > 0 {
 						safeID := strings.ReplaceAll(morph.ID, ":", "_")
 						mid := frames[len(frames)/2]
 						outImg := designspec.AnnotateImage(mid.RawImg, vs, 1)
-						saveDesignSpecShot(t, shotDir, safeID+"-"+theme+"-"+locale+"-morph.png", outImg)
+						designspec.SaveShot(t, shotDir, safeID+"-"+theme+"-"+locale+"-morph.png", outImg)
 					}
 					if len(vs) > 0 {
 						t.Fatalf("cue morph continuity violations:\n%s", designspec.FormatViolations(vs))
@@ -189,7 +179,7 @@ func renderCueGateScene(t *testing.T, spec *designspec.CompiledSpec, sceneID, th
 			compTT.SetScale(scale)
 		}
 		compTT.Frame()
-		return rawTT, cloneRGBA(compTT.Image()), designspec.Viewport{Name: "cue", Width: w, Height: h}, tr
+		return rawTT, designspec.CloneRGBA(compTT.Image()), designspec.Viewport{Name: "cue", Width: w, Height: h}, tr
 	}
 
 	if variant, ok := strings.CutPrefix(sceneID, "stack-cue:"); ok {
@@ -219,7 +209,7 @@ func renderCueGateScene(t *testing.T, spec *designspec.CompiledSpec, sceneID, th
 			compTT.SetScale(scale)
 		}
 		compTT.Frame()
-		return rawTT, cloneRGBA(compTT.Image()), designspec.Viewport{Name: "cue", Width: w, Height: h}, tr
+		return rawTT, designspec.CloneRGBA(compTT.Image()), designspec.Viewport{Name: "cue", Width: w, Height: h}, tr
 	}
 
 	t.Fatalf("unknown cue scene id %q", sceneID)
@@ -433,7 +423,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		}, float32(w), float32(h), opts)
 		defer tt.Close()
 		tt.Frame()
-		beforeImg := cloneRGBA(tt.Image())
+		beforeImg := designspec.CloneRGBA(tt.Image())
 		beforeNodes := tt.AccessAll()
 		dismiss, ok := tt.AccessByRole(ui.RoleButton, "关闭")
 		if !ok {
@@ -442,7 +432,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		st.Progress = 0.35
 		state.Set(st)
 		tt.Frame()
-		afterImg := cloneRGBA(tt.Image())
+		afterImg := designspec.CloneRGBA(tt.Image())
 		vp := designspec.Viewport{Name: "cue", Width: w, Height: h}
 		vs := designspec.EvaluateCueTransition(designspec.CueTransitionInput{
 			Contract:     tr,
@@ -463,7 +453,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		}, float32(w), float32(h), opts)
 		defer tt.Close()
 		tt.Frame()
-		beforeImg := cloneRGBA(tt.Image())
+		beforeImg := designspec.CloneRGBA(tt.Image())
 		beforeNodes := tt.AccessAll()
 		primary, ok := tt.AccessByRole(ui.RoleButton, "打开链接")
 		if !ok {
@@ -471,7 +461,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		}
 		tt.MoveTo(ui.Point{X: primary.Bounds.X + primary.Bounds.W/2, Y: primary.Bounds.Y + primary.Bounds.H/2})
 		tt.Frame()
-		afterImg := cloneRGBA(tt.Image())
+		afterImg := designspec.CloneRGBA(tt.Image())
 		vp := designspec.Viewport{Name: "cue", Width: w, Height: h}
 		vs := designspec.EvaluateCueTransition(designspec.CueTransitionInput{
 			Contract:     tr,
@@ -492,7 +482,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		}, float32(w), float32(h), opts)
 		defer tt.Close()
 		tt.Frame()
-		beforeImg := cloneRGBA(tt.Image())
+		beforeImg := designspec.CloneRGBA(tt.Image())
 		beforeNodes := tt.AccessAll()
 		dismiss, ok := tt.AccessByRole(ui.RoleButton, "关闭")
 		if !ok {
@@ -500,7 +490,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		}
 		tt.MoveTo(ui.Point{X: dismiss.Bounds.X + dismiss.Bounds.W/2, Y: dismiss.Bounds.Y + dismiss.Bounds.H/2})
 		tt.Frame()
-		afterImg := cloneRGBA(tt.Image())
+		afterImg := designspec.CloneRGBA(tt.Image())
 		vp := designspec.Viewport{Name: "cue", Width: w, Height: h}
 		vs := designspec.EvaluateCueTransition(designspec.CueTransitionInput{
 			Contract:     tr,
@@ -524,7 +514,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		}, float32(w), float32(h), opts)
 		defer tt.Close()
 		tt.Frame()
-		beforeImg := cloneRGBA(tt.Image())
+		beforeImg := designspec.CloneRGBA(tt.Image())
 		beforeNodes := tt.AccessAll()
 		dismiss, ok := tt.AccessByRole(ui.RoleButton, "放弃接收")
 		if !ok {
@@ -537,7 +527,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		st.AnimTime = 0.7
 		state.Set(st)
 		tt.Frame()
-		afterImg := cloneRGBA(tt.Image())
+		afterImg := designspec.CloneRGBA(tt.Image())
 		vp := designspec.Viewport{Name: "cue", Width: w, Height: h}
 		allowed := ui.Rect{X: 0, Y: 0, W: dismiss.Bounds.X - 1, H: float32(h)}
 		vs := designspec.EvaluateCueTransition(designspec.CueTransitionInput{
@@ -562,7 +552,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		}, float32(w), float32(h), opts)
 		defer tt.Close()
 		tt.Frame()
-		beforeImg := cloneRGBA(tt.Image())
+		beforeImg := designspec.CloneRGBA(tt.Image())
 		beforeNodes := tt.AccessAll()
 		dismiss, ok := tt.AccessByRole(ui.RoleButton, "取消发送")
 		if !ok {
@@ -575,7 +565,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		st.AnimTime = 0.7
 		state.Set(st)
 		tt.Frame()
-		afterImg := cloneRGBA(tt.Image())
+		afterImg := designspec.CloneRGBA(tt.Image())
 		vp := designspec.Viewport{Name: "cue", Width: w, Height: h}
 		allowed := ui.Rect{X: 0, Y: 0, W: dismiss.Bounds.X - 1, H: float32(h)}
 		vs := designspec.EvaluateCueTransition(designspec.CueTransitionInput{
@@ -599,7 +589,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		}, float32(w), float32(h), opts)
 		defer tt.Close()
 		tt.Frame()
-		beforeImg := cloneRGBA(tt.Image())
+		beforeImg := designspec.CloneRGBA(tt.Image())
 		beforeNodes := tt.AccessAll()
 		prevBtn, ok := tt.AccessByRole(ui.RoleButton, "上一张")
 		if !ok {
@@ -608,7 +598,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		snap.Index = 1
 		snapshot.Set(snap)
 		tt.Frame()
-		afterImg := cloneRGBA(tt.Image())
+		afterImg := designspec.CloneRGBA(tt.Image())
 		vp := designspec.Viewport{Name: "cue", Width: w, Height: h}
 		allowed := ui.Rect{X: 0, Y: 0, W: prevBtn.Bounds.X - 2, H: float32(h)}
 		vs := designspec.EvaluateCueTransition(designspec.CueTransitionInput{
@@ -632,7 +622,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		}, float32(w), float32(h), opts)
 		defer tt.Close()
 		tt.Frame()
-		beforeImg := cloneRGBA(tt.Image())
+		beforeImg := designspec.CloneRGBA(tt.Image())
 		beforeNodes := tt.AccessAll()
 		pill, ok := tt.AccessByRole(ui.RoleToolbar, "悬浮模式")
 		if !ok {
@@ -641,7 +631,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		catFrame = stackui.CatFrame{Mood: stackui.CatHappy, TailUp: false}
 		cat.Set(catFrame)
 		tt.Frame()
-		afterImg := cloneRGBA(tt.Image())
+		afterImg := designspec.CloneRGBA(tt.Image())
 		vp := designspec.Viewport{Name: "cue", Width: w, Height: h}
 		// Allow only the perched cat region above pill.Y + 5 DIP (4 DIP paw overlap + 1 DIP AA).
 		allowed := ui.Rect{X: 0, Y: 0, W: float32(w), H: pill.Bounds.Y + 5}
@@ -665,7 +655,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		}, float32(w), float32(h), opts)
 		defer tt.Close()
 		tt.Frame()
-		beforeImg := cloneRGBA(tt.Image())
+		beforeImg := designspec.CloneRGBA(tt.Image())
 		beforeNodes := tt.AccessAll()
 		pasteBtn, ok := tt.AccessByRole(ui.RoleButton, "粘贴")
 		if !ok {
@@ -673,7 +663,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		}
 		tt.MoveTo(ui.Point{X: pasteBtn.Bounds.X + pasteBtn.Bounds.W/2, Y: pasteBtn.Bounds.Y + pasteBtn.Bounds.H/2})
 		tt.Frame()
-		afterImg := cloneRGBA(tt.Image())
+		afterImg := designspec.CloneRGBA(tt.Image())
 		vp := designspec.Viewport{Name: "cue", Width: w, Height: h}
 		vs := designspec.EvaluateCueTransition(designspec.CueTransitionInput{
 			Contract:     tr,

@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
 )
 
@@ -22,7 +23,7 @@ type appearance struct {
 }
 
 func (d *viewState) appearance() appearance {
-	return appearance{d.theme == "system", d.theme == "dark", d.live.read.CurrentLanguage(), d.colors, zoomScale(d.zoomStep)}
+	return appearance{d.theme == "system", d.theme == "dark", d.live.Browse.CurrentLanguage(), d.colors, desktopkit.ZoomScale(d.zoomStep)}
 }
 
 func (d *viewState) publishView() {

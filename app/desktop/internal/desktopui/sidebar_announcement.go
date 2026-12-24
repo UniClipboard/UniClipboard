@@ -85,10 +85,10 @@ func (d *viewState) floatingAnnouncement(k desktopkit.Kit) {
 			Dismissible: true, CloseLabel: d.tr("关闭"), IntroDelay: 300 * time.Millisecond, Floating: true,
 			OnAction: func() {
 				if item.ActionURL != "" {
-					if err := d.live.read.OpenExternalURL(item.ActionURL); err != nil {
+					if err := d.live.Browse.OpenExternalURL(item.ActionURL); err != nil {
 						msg := d.tr("无法打开链接。")
-						d.live.notice = msg
-						d.live.toastError(msg)
+						d.live.Notice = msg
+						d.live.ToastError(msg)
 						d.publishView()
 						return
 					}

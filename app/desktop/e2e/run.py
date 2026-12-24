@@ -75,7 +75,7 @@ def cases(base=HERE):
         raise ValueError('no Desktop cases registered')
     # A registry entry without a declarative case (or vice versa) must fail preflight.
     registered = set()
-    packages = {'desktopui': 'internal/desktopui', 'auditui': 'internal/desktopui/internal/audit',
+    packages = {'desktopui': 'internal/desktopui', 'panelui': 'internal/desktopui/panel', 'auditui': 'internal/desktopui/internal/audit',
                 'quickpanel': 'internal/quickpanel',
                 'gui': 'cmd/unic-desktop', 'startup': 'e2e', 'boardui': 'boardui/e2e', 'desktopkit': 'internal/desktopkit'}
     for group, directory in packages.items():

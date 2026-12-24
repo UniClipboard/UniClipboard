@@ -2,25 +2,18 @@ package desktopui
 
 import (
 	"context"
-	"errors"
 	"runtime"
 	"slices"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/delivery"
-	devmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
-	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/wake"
-
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/audit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/window"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/opening"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/localdata"
 )
@@ -34,16 +27,16 @@ type Desktop struct {
 
 // NewDesktop attaches an already composed, independent workspace.
 func NewDesktop(session window.Desktop, enabled bool) *Desktop {
-	d := &viewState{page: "history", theme: "system", gridSize: .4, live: bindBrowser(session.Browser)}
-	d.live.read.Layout = "list"
-	d.live.Workspace = &session.Workspace
+	d := &viewState{page: "history", theme: "system", gridSize: .4, live: &viewBinding{Binding: opening.New(session.Browser), Workspace: &session.Workspace}}
+	d.live.Browse.Layout = "list"
+
 	d.bindSettingsSessions()
 	d.bindPlugins()
 	d.bindDevices()
 	d.bindHistory()
-	d.live.workspaceDeadline = d.workspaceDeadline
+	d.live.WorkspaceDeadline = d.workspaceDeadline
 	d.live.Events.Start(window.Observer{
-		Wake: d.live.owner.Post, Update: d.applyWindowMetadata, Recover: d.recoverWorkspace,
+		Wake: d.live.Owner.Post, Update: d.applyWindowMetadata, Recover: d.recoverWorkspace,
 		AddingPath: d.peers.AddingPath, AuditChanged: func(lost bool) {
 			if a := d.live.audit; a != nil {
 				a.Changed(lost)
@@ -51,18 +44,8 @@ func NewDesktop(session window.Desktop, enabled bool) *Desktop {
 		},
 	})
 	d.setAuditEnabled(enabled)
-	browse.RegisterProbe(d.live.read)
+	browse.RegisterProbe(d.live.Browse)
 	return &Desktop{d: d}
-}
-
-func bindBrowser(browser window.Browser) *viewBinding {
-	l := &viewBinding{Context: browser.Context, Events: browser.Events, Delivery: browser.Delivery,
-		Devices: browser.Devices, Settings: browser.Settings, Reason: browser.Reason,
-		owner: wake.New(browser.Context)}
-	l.read = &browse.View{Context: browser.Context, History: browser.History, Details: browser.Details, Settings: browser.Settings,
-		Post: browser.Events.Post, Toasts: &l.toasts, Busy: func() bool { return l.busy },
-		Items: map[string]localdata.HistoryItem{}, Scope: desktopkit.NavState{Value: "all"}}
-	return l
 }
 
 // SetInitialWorkspace configures the host's opening workspace and history view.
@@ -75,28 +58,28 @@ func (s *Desktop) SetInitialWorkspace(page, layout, selected string) {
 		s.d.setWorkspace(page)
 	}
 	if layout == "grid" || layout == "list" {
-		s.d.live.read.Layout = layout
+		s.d.live.Browse.Layout = layout
 	}
-	s.d.live.read.History.RevealOnLoad(selected)
+	s.d.live.Browse.History.RevealOnLoad(selected)
 }
 
 // SetTextClipboard delegates copying standalone text to the host.
 func (s *Desktop) SetTextClipboard(copyText func(string) error) {
-	s.d.live.read.CopyText = copyText
+	s.d.live.Browse.CopyText = copyText
 }
 
 func (s *Desktop) View() {
 	c := ui.Current()
 	d := s.d
-	d.live.read.TrackPreviewHeap = runtime.GOOS == "darwin"
+	d.live.Browse.TrackPreviewHeap = runtime.GOOS == "darwin"
 	d.view().DrawOver(func(_ *ui.Painter, _ ui.Rect) {
-		if d.page == "history" && d.live.read.Loaded {
-			if d.live.read.NotePaint(time.Now()) {
-				d.live.scheduleWake()
+		if d.page == "history" && d.live.Browse.Loaded {
+			if d.live.Browse.NotePaint(time.Now()) {
+				d.live.Schedule()
 			}
 		}
-		if s.firstHistoryFrame != nil && d.page == "history" && d.live.read.Connected && s.HistoryReady() &&
-			d.live.read.DisplayedKey == d.live.read.QueryKey() && !c.WindowHidden().Peek() {
+		if s.firstHistoryFrame != nil && d.page == "history" && d.live.Browse.Connected && s.HistoryReady() &&
+			d.live.Browse.DisplayedKey == d.live.Browse.QueryKey() && !c.WindowHidden().Peek() {
 			ready := s.firstHistoryFrame
 			s.firstHistoryFrame = nil
 			ready()
@@ -110,12 +93,12 @@ func (d *viewState) applyLive() {
 		d.lastPendingCount = len(d.live.Devices.Reviews())
 		d.pendingCountChanged(d.lastPendingCount)
 	}
-	browse.NotifyProbe(d.live.read)
+	browse.NotifyProbe(d.live.Browse)
 	d.publishView()
 }
 
 // HistoryReady reports whether the view has applied an authoritative history page.
-func (s *Desktop) HistoryReady() bool { return s.d.live.read.Loaded }
+func (s *Desktop) HistoryReady() bool { return s.d.live.Browse.Loaded }
 
 // Prewarm advances background data loading (history, sidebar counts, catalogue,
 // operations, and initial detail) without rendering the workspace yet.
@@ -128,7 +111,7 @@ func (s *Desktop) OnFirstHistoryFrame(ready func()) { s.firstHistoryFrame = read
 
 // SetPreferredLanguages sets the OS preferred languages used when desktop.language is unset.
 func (s *Desktop) SetPreferredLanguages(langs []string) {
-	s.d.live.read.PreferredLanguages = slices.Clone(langs)
+	s.d.live.Browse.PreferredLanguages = slices.Clone(langs)
 }
 
 // SetWindowToolbar binds host controls and the frame value used by this GUI.
@@ -213,106 +196,38 @@ func (s *Desktop) SetServiceStopper(stop func(done func(error))) {
 }
 
 type viewBinding struct {
+	*opening.Binding
 	clipboardUnavailable   func() bool
 	copyFallback           func(context.Context, string) error
 	closeClipboardFallback func()
-
-	owner             *wake.Owner
-	workspaceDeadline func(time.Time) time.Time
 
 	restartApp         func(restartService bool, done func(error))
 	restarting         bool
 	stopServiceAndQuit func(done func(error))
 	stoppingService    bool
-	read               *browse.View
-	toasts             desktopkit.ToastStore
-	notice             string
-	Context            context.Context
-	Events             window.Events
-	Delivery           delivery.Session
-	Devices            devmodel.Session
-	Settings           form.Session
-	Reason             func(error) string
 	*window.Workspace
 
 	audit         audit.Session
 	auditExporter audit.Destination
 
-	busy       bool
-	busySince  time.Time
-	busyNotice string
-	message    string
-
 	actions      []localdata.Action
 	syncBackends []localdata.SyncBackendInfo
 }
 
-func (l *viewBinding) enqueue(job func(context.Context) func()) bool {
-	return l.enqueueWithin(job, 15*time.Second)
-}
-
-func (l *viewBinding) enqueueWithin(job func(context.Context) func(), budget time.Duration) bool {
-	if l.Events.Enqueue(job, budget) {
-		return true
-	}
-	if l.Context.Err() == nil {
-		l.message = "操作正在处理中，请稍后重试。"
-	}
-	return false
-}
-
 func (l *viewBinding) advance(d *viewState) {
-	d.live.receiveUpdates()
+	d.live.Drain()
 	if l.audit != nil {
 		l.audit.Update()
 	}
-	d.live.read.Browse(history.Reconcile)
-	l.read.LoadSidebarCounts()
-	l.read.LoadDetail()
-	l.read.ReleasePreviewHeap()
+	d.live.Browse.Browse(history.Reconcile)
+	l.Browse.LoadSidebarCounts()
+	l.Browse.LoadDetail()
+	l.Browse.ReleasePreviewHeap()
 	d.peers.UpdateInvitation()
-	if d.workspaceLayout != nil && d.page == "settings" && l.read.Loaded {
+	if d.workspaceLayout != nil && d.page == "settings" && l.Browse.Loaded {
 		d.settings.Advance()
 	}
-	l.scheduleWake()
-}
-
-func (l *viewBinding) errorMessage(err error) string {
-	if errors.Is(err, history.ErrCopyUnsupported) {
-		return "此设备不支持复制该内容。"
-	}
-	if errors.Is(err, history.ErrCopy) {
-		return "复制失败，请重试。"
-	}
-	return reasonMessage(l.Reason(err))
-}
-
-func reasonMessage(reason string) string {
-	switch reason {
-	case "config_apply_failed":
-		return "设置已保存，但未能生效。请检查设置后重试。"
-	case "action_apply_failed":
-		return actionApplyFailed
-	case "conflict":
-		return "数据已变化。请刷新后重试。"
-	case "invalid":
-		return "配对码或票据格式无效，请检查后重试。"
-	case "incomplete":
-		return "请输入完整的 6 位配对码或完整票据。"
-	case "expired":
-		return "配对码或票据已过期，请让对方刷新后重试。"
-	case "rate-limited":
-		return "尝试次数过多，请稍后再试。"
-	case "unsupported":
-		return "当前选择的本地同步渠道与该票据不兼容，请切换为对应的同步渠道。"
-	case "unavailable":
-		return "对应同步渠道或网络当前不可用，请检查网络连接与插件状态。"
-	case "identity_mismatch":
-		return "设备身份校验不匹配，请核对指纹或重新配对。"
-	case "timeout":
-		return "连接超时，请确认双方网络可达后重试。"
-	}
-	return "操作未能确认完成。请刷新数据后检查结果。"
+	l.Schedule()
 }
 
 func (d *viewState) projectLiveSyncChannels() {
@@ -324,97 +239,21 @@ func (d *viewState) projectLiveSyncChannels() {
 	}
 }
 
-func (l *viewBinding) startBusy(notice string) {
-	l.busy = true
-	l.busySince = time.Now()
-	l.busyNotice = notice
-}
-
-func (l *viewBinding) stopBusy() {
-	l.busy = false
-	l.busySince = time.Time{}
-	l.busyNotice = ""
-}
-
-func (l *viewBinding) showBusy() bool {
-	if !l.busy {
-		return false
-	}
-	if l.busySince.IsZero() {
-		return true
-	}
-	return time.Since(l.busySince) >= desktopkit.LazyLoadDelay
-}
-
-// mutate queues one user intent. Writes are never automatically replayed.
-func (l *viewBinding) mutate(fields refresh.Set, work func(context.Context) error, success string) {
-	l.mutateOnSuccess(fields, work, success, nil)
-}
-
-func (l *viewBinding) mutateOnSuccess(fields refresh.Set, work func(context.Context) error, success string, onSuccess func()) {
-	l.mutateWithResult(fields, func(ctx context.Context) func() error {
-		err := work(ctx)
-		return func() error { return err }
-	}, success, onSuccess)
-}
-
-// Reconcile worker results on the serial owner before releasing the shared
-// admission guard. A full queue never leaves an optimistic edit behind.
-func (l *viewBinding) mutateWithResult(fields refresh.Set, work func(context.Context) func() error, success string, onSuccess func()) bool {
-	if l.busy {
-		return false
-	}
-	selected := l.read.Selected
-	l.Events.Invalidate(fields)
-	if fields&refresh.History != 0 || l.read.History.Busy() && !l.read.Loaded {
-		l.read.Invalidate()
-	}
-	l.startBusy("正在处理…")
-	l.message = ""
-	if !l.enqueue(func(ctx context.Context) func() {
-		finish := work(ctx)
-		return func() {
-			err := finish()
-			l.stopBusy()
-			l.Events.Changed(fields)
-			if err != nil {
-				l.message = l.errorMessage(err)
-				l.notice = "操作失败"
-				l.toastError(l.read.Tr(l.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
-			} else {
-				l.message = ""
-				l.notice = success
-				if onSuccess != nil {
-					onSuccess()
-				}
-			}
-			if l.read.Selected != selected {
-				l.notice = ""
-			}
-		}
-	}) {
-		l.stopBusy()
-		return false
-	}
-	l.scheduleWake()
-	return true
-}
-
 func (d *viewState) markDockCopied(id string) {
 	d.dockCopiedID = id
-	now := d.live.owner.Now()
+	now := d.live.Owner.Now()
 	d.dockCopiedUntil = now.Add(1500 * time.Millisecond)
 }
 
 func (d *viewState) useEntry() {
-	if d.live.busy || d.live.read.Current() == nil {
+	if d.live.Busy || d.live.Browse.Current() == nil {
 		return
 	}
 
-	id := d.live.read.Selected
+	id := d.live.Browse.Selected
 	l := d.live
-	restore := l.read.History.PrepareRestore(id, l.clipboardUnavailable, l.copyFallback)
-	d.live.mutateOnSuccess(refresh.History, restore, "已复制", func() {
+	restore := l.Browse.History.PrepareRestore(id, l.clipboardUnavailable, l.copyFallback)
+	d.live.MutateOnSuccess(refresh.History, restore, "已复制", func() {
 		d.markDockCopied(id)
 	})
 }
@@ -447,9 +286,9 @@ func (d *viewState) applyWindowMetadata(m window.Metadata) {
 		d.projectLiveSyncChannels()
 	}
 
-	d.live.read.ObserveMetadata(m.Fields, m.Tags, m.PreviousLanguage)
+	d.live.Browse.ObserveMetadata(m.Fields, m.Tags, m.PreviousLanguage)
 	if m.Fields&refresh.Devices != 0 {
-		l.read.Connected = true
+		l.Browse.Connected = true
 		d.applyWorkspaceDevices(m.Joined)
 	}
 	if m.Fields&refresh.Candidates != 0 {
@@ -465,15 +304,4 @@ func (d *viewState) channelDisplayName(id string) string {
 		return d.tr("跨网络同步")
 	}
 	return id
-}
-
-func (l *viewBinding) receiveUpdates() {
-	l.Events.Drain()
-	if !l.read.Loaded {
-		return
-	}
-	if !l.busy && !l.read.History.Busy() {
-		l.Events.Refresh()
-	}
-	l.read.LoadCatalogue()
 }

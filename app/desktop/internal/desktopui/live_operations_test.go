@@ -5,12 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/delivery"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -19,8 +18,8 @@ import (
 func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 	nowMs := time.Now().UnixMilli()
 	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{})})
-	d.live.read.Language = "zh-CN"
-	d.live.read.Sources = []browse.Source{{ID: "dev-mac", DeviceID: "dev-mac", Name: "MacBook Pro"}}
+	d.live.Browse.Language = "zh-CN"
+	d.live.Browse.Sources = []browse.Source{{ID: "dev-mac", DeviceID: "dev-mac", Name: "MacBook Pro"}}
 	fixtureDelivery(d.live).Observe([]engine.Operation{{
 		ID:          "op-file-1",
 		Kind:        engineapi.OperationSend,
@@ -86,9 +85,9 @@ func TestHistoryDeliveryDisclosureSurvivesDetailRefresh(t *testing.T) {
 	for _, layout := range []string{"list", "grid"} {
 		t.Run(layout, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "light")
-			d.live.read.Rows = []browse.Entry{{ID: "first", Text: "First"}, {ID: "second", Text: "Second"}}
+			d.live.Browse.Rows = []browse.Entry{{ID: "first", Text: "First"}, {ID: "second", Text: "Second"}}
 			var ops []engine.Operation
-			for _, item := range d.live.read.Rows {
+			for _, item := range d.live.Browse.Rows {
 				ops = append(ops, engine.Operation{Kind: engineapi.OperationSend, HistoryID: engineapi.HistoryID(item.ID), Targets: []engine.TargetStatus{{
 					TargetKind: engineapi.TargetDevice, TargetID: "windows", State: engineapi.TargetFailed,
 				}}})
@@ -99,7 +98,7 @@ func TestHistoryDeliveryDisclosureSurvivesDetailRefresh(t *testing.T) {
 			tt := ui.NewTesterWith(func() {
 				k.Apply()
 				if layout == "grid" {
-					d.gridDetailDrawer(k, d.live.read.Rows)
+					d.gridDetailDrawer(k, d.live.Browse.Rows)
 				} else {
 					d.detail(k)
 				}
@@ -110,7 +109,7 @@ func TestHistoryDeliveryDisclosureSurvivesDetailRefresh(t *testing.T) {
 				t.Fatal(err)
 			}
 			// History reconciliation can replace the entry while the selection stays.
-			d.live.read.Rows = slices.Clone(d.live.read.Rows)
+			d.live.Browse.Rows = slices.Clone(d.live.Browse.Rows)
 			d.publishView()
 			tt.Frame()
 			if header, ok := tt.AccessByRole(ui.RoleButton, summary); !ok || !header.Expanded {
@@ -131,8 +130,8 @@ func TestHistoryDeliveryDisclosureSurvivesDetailRefresh(t *testing.T) {
 
 func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
 	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{})})
-	d.live.read.Language = "zh-CN"
-	d.live.read.Sources = []browse.Source{
+	d.live.Browse.Language = "zh-CN"
+	d.live.Browse.Sources = []browse.Source{
 		{ID: "dev-iphone", DeviceID: "dev-iphone", Name: "iPhone", Icon: desktopkit.IconDesktop, DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSiOS}},
 		{ID: "dev-mac", DeviceID: "dev-mac", Name: "Mac-mini.local", Icon: desktopkit.IconDesktop, DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}},
 	}
@@ -189,8 +188,8 @@ func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
 
 func TestPersistedSyncTargetsRenderAfterRestartWithoutLiveOperation(t *testing.T) {
 	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{})})
-	d.live.read.Language = "zh-CN"
-	d.live.read.Sources = []browse.Source{
+	d.live.Browse.Language = "zh-CN"
+	d.live.Browse.Sources = []browse.Source{
 		{ID: "dev-mac", DeviceID: "dev-mac", Name: "Mac-mini.local", Icon: desktopkit.IconDesktop, DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}},
 		{ID: "dev-phone", DeviceID: "dev-phone", Name: "M02 Physical", Icon: desktopkit.IconPhone, DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSAndroid}},
 	}

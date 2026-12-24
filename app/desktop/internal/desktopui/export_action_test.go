@@ -139,7 +139,7 @@ func TestWriteExportedHistoryPartAndRevealToast(t *testing.T) {
 		t.Fatalf("revealInFolderLabel() = %q, want %q", gotLabel, wantLabel)
 	}
 
-	d.live.toasts.Update(toastIDActionRun, d.tr("已导出图片"), desktopkit.ToastOptions{
+	d.live.Toasts.Update(toastIDActionRun, d.tr("已导出图片"), desktopkit.ToastOptions{
 		Description: filepath.Base(dest),
 		Status:      desktopkit.ToastSuccess,
 		Duration:    5 * time.Second,

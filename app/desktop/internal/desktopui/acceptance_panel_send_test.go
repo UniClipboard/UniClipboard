@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -84,25 +84,29 @@ func checkQuickPanelHistorySend(ctx context.Context, t *testing.T, client *api.C
 		})
 	})
 
-	p := fixtureLiveQuick(ctx, panelClient, "light", nil)
-	defer p.live.binding.Events.Close()
+	p := fixtureLiveQuick(ctx, panelClient, "light")
+	defer p.binding.Events.Close()
 	var notices []cuemodel.SendNotice
-	p.onSendQueued = func(n cuemodel.SendNotice) { notices = append(notices, n) }
-	view := ui.NewTesterWith(p.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
+	p.OnSendQueued = func(n cuemodel.SendNotice) { notices = append(notices, n) }
+	view := ui.NewTesterWith(p.Draw, 380, 366, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
 	defer view.Close()
 	var row int
 	waitLiveService(ctx, t, "panel send row and peer", func() bool {
 		view.Frame()
-		row = slices.IndexFunc(p.rows, func(entry qpEntry) bool { return entry.id == historyID })
-		return row >= 0 && len(p.live.binding.Devices.Peers()) == 1
+		row = slices.IndexFunc(p.binding.Browse.Rows, func(entry browse.Entry) bool { return entry.ID == historyID })
+		return row >= 0 && len(p.binding.Devices.Peers()) == 1
 	})
-	p.selectRow(row)
-	peer := p.live.binding.Devices.Peers()[0]
-	if !p.canSendActive() || peer.ID != peerID {
+	p.SelectRow(row)
+	peer := p.binding.Devices.Peers()[0]
+	if !p.CanSendActive() || peer.ID != peerID {
 		t.Fatal("panel did not load the paired device")
 	}
-	view.Key(qpCommandMod()|ui.Shift, ui.KeyD)
-	if p.menu != "send" || p.cursor != 0 {
+	view.Key(panelCommandKey()|ui.Shift, ui.KeyD)
+	width, height := p.SatelliteSize()
+	menu := ui.NewTester(p.DrawSatellite, float32(width), float32(height))
+	all, found := menu.AccessByRole(ui.RoleButton, p.binding.Browse.Tr("所有设备"))
+	menu.Close()
+	if !found || all.Disabled {
 		t.Fatal("panel Send To did not open at All devices")
 	}
 	view.Key(0, ui.KeyEnter)
@@ -128,7 +132,7 @@ func checkQuickPanelHistorySend(ctx context.Context, t *testing.T, client *api.C
 		t.Fatalf("panel submission did not commit the original row with disposition %s", want)
 	}
 	view.Advance(desktopkit.LazyLoadDelay + 10*time.Millisecond)
-	if !p.showSendBusy() || !p.visible || len(notices) != 0 || posts.Load() != 1 {
+	if !p.ShowSendBusy() || !p.Visible() || len(notices) != 0 || posts.Load() != 1 {
 		t.Fatal("pending panel send lost its busy state, closed, handed off to Cue, or submitted twice")
 	}
 	if want == engineapi.SyncQueued && mode == normalReply {
@@ -141,7 +145,7 @@ func checkQuickPanelHistorySend(ctx context.Context, t *testing.T, client *api.C
 			t.Fatal(err)
 		}
 		view.Frame()
-		if !p.search().Favorite {
+		if !p.binding.Browse.Search.Favorite {
 			t.Fatal("panel did not apply Favorites")
 		}
 		select {
@@ -151,7 +155,7 @@ func checkQuickPanelHistorySend(ctx context.Context, t *testing.T, client *api.C
 			t.Fatal("the new filter did not detach the previous send")
 		}
 		view.Frame()
-		if !p.visible || len(notices) != 0 || posts.Load() != 1 || p.sending() {
+		if !p.Visible() || len(notices) != 0 || posts.Load() != 1 || p.binding.Delivery.Sending() {
 			t.Fatal("a previous send affected the new query")
 		}
 		return
@@ -159,7 +163,7 @@ func checkQuickPanelHistorySend(ctx context.Context, t *testing.T, client *api.C
 	close(release)
 	waitLiveService(ctx, t, "panel send reply", func() bool {
 		view.Frame()
-		return !p.showSendBusy()
+		return !p.ShowSendBusy()
 	})
 	view.Frame()
 	if posts.Load() != 1 {
@@ -169,7 +173,7 @@ func checkQuickPanelHistorySend(ctx context.Context, t *testing.T, client *api.C
 		t.Fatal("a lost committed reply must trigger one lookup by the same request ID")
 	}
 	if want != engineapi.SyncQueued {
-		if _, alert := view.AccessByRole(ui.RoleAlert, ""); alert || !p.visible || len(notices) != 0 || !p.canSendActive() {
+		if _, alert := view.AccessByRole(ui.RoleAlert, ""); alert || !p.Visible() || len(notices) != 0 || !p.CanSendActive() {
 			t.Fatal("an unqueued send must leave the panel ready without an alert or Cue handoff")
 		}
 		if want == engineapi.SyncDisabled {
@@ -178,7 +182,7 @@ func checkQuickPanelHistorySend(ctx context.Context, t *testing.T, client *api.C
 		return
 	}
 	expected := cuemodel.SendNotice{OperationID: string(result.OperationID), RequestID: in.RequestID, TargetName: peer.Name, TargetCount: 1}
-	if p.visible || expected.OperationID == "" || len(notices) != 1 || notices[0] != expected {
-		t.Fatalf("queued panel send must hide and hand off the matching operation once (visible=%t, notices=%d)", p.visible, len(notices))
+	if p.Visible() || expected.OperationID == "" || len(notices) != 1 || notices[0] != expected {
+		t.Fatalf("queued panel send must hide and hand off the matching operation once (visible=%t, notices=%d)", p.Visible(), len(notices))
 	}
 }

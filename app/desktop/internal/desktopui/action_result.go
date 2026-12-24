@@ -6,8 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/skip2/go-qrcode"
@@ -15,6 +13,8 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/opening"
 )
 
 const (
@@ -61,50 +61,50 @@ func (d *viewState) copyHistoryID(id string, onApplied func()) {
 		return
 	}
 	l := d.live
-	if l.busy {
+	if l.Busy {
 		return
 	}
-	restore := l.read.History.PrepareRestore(id, l.clipboardUnavailable, l.copyFallback)
-	l.startBusy("")
-	l.message = ""
-	if !l.enqueue(func(ctx context.Context) func() {
+	restore := l.Browse.History.PrepareRestore(id, l.clipboardUnavailable, l.copyFallback)
+	l.StartBusy("")
+	l.Message = ""
+	if !l.Enqueue(func(ctx context.Context) func() {
 		err := restore(ctx)
 		return func() {
-			l.stopBusy()
-			l.read.History.Changed()
+			l.StopBusy()
+			l.Browse.History.Changed()
 			if err != nil {
-				l.message = l.errorMessage(err)
-				d.live.notice = "操作失败"
-				d.live.toastError(d.tr(l.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
+				l.Message = l.ErrorMessage(err)
+				d.live.Notice = "操作失败"
+				d.live.ToastError(d.tr(l.Message), desktopkit.ToastOptions{ID: opening.LiveMessage})
 				return
 			}
-			l.message = ""
-			d.live.notice = "已复制"
+			l.Message = ""
+			d.live.Notice = "已复制"
 			if onApplied != nil {
 				onApplied()
 			}
 		}
 	}) {
-		l.stopBusy()
+		l.StopBusy()
 	}
-	l.owner.Post()
+	l.Owner.Post()
 }
 
 func (d *viewState) focusHistoryItem(id string) {
 	if id == "" {
 		return
 	}
-	if slices.ContainsFunc(d.live.read.Rows, func(e browse.Entry) bool { return e.ID == id }) {
+	if slices.ContainsFunc(d.live.Browse.Rows, func(e browse.Entry) bool { return e.ID == id }) {
 		d.selectEntry(id)
 		d.detailOpen, d.inspector = true, true
 		d.list.ScrollTo(id)
-		d.live.owner.Post()
+		d.live.Owner.Post()
 		return
 	}
 
-	d.live.read.History.RevealOnLoad(id)
-	d.live.read.History.Changed()
-	d.live.owner.Post()
+	d.live.Browse.History.RevealOnLoad(id)
+	d.live.Browse.History.Changed()
+	d.live.Owner.Post()
 }
 
 func (d *viewState) actionResultDialog(k desktopkit.Kit) {
@@ -232,7 +232,7 @@ func (d *viewState) renderActionResultCopy(k desktopkit.Kit, native boardui.Kit,
 				variant = "secondary"
 			}
 			return boardui.ButtonProps{
-				Variant: variant, Disabled: d.live.showBusy(),
+				Variant: variant, Disabled: d.live.ShowBusy(),
 				Leading: func(size float32) { k.Icon(desktopkit.IconCopy, size).AccessHidden(true) },
 			}
 		}).OnClick(func() {
@@ -261,8 +261,8 @@ func (d *viewState) renderActionResultLink(k desktopkit.Kit, native boardui.Kit,
 				Leading: func(size float32) { k.Icon(desktopkit.IconLink, size).AccessHidden(true) },
 			}
 		}).OnClick(func() {
-			if err := d.live.read.OpenExternalURL(link); err != nil {
-				d.live.toastError(d.tr("无法打开链接。"))
+			if err := d.live.Browse.OpenExternalURL(link); err != nil {
+				d.live.ToastError(d.tr("无法打开链接。"))
 			}
 		})
 	}

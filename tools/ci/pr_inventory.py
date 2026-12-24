@@ -209,22 +209,27 @@ def inventory(plan, args, diff, token):
     if jobs["compare"]["scope"] == "run":
         selected = comparison(plan, entries, core, ui, inputs)
         expected["compare"] = {p: names[p] for p in selected}
-    design = [t for t in names[ui] if t.startswith("TestDesignSpec")]
+    # Both window entries own scenes. Keep the nested package in ordinary
+    # Go discovery and run its scenes in each dedicated design shard too.
+    design = {p: [t for t in names[p] if t.startswith("TestDesignSpec")]
+              for p in (ui, ui + "/panel")}
     if jobs["desktop_ui_race"]["scope"] == "run":
-        ordinary = set(names[ui]) - set(design)
+        ordinary = set(names[ui]) - set(design[ui])
         first = {t for t in ordinary if re.match(r"Test[A-H]", t)}
         expected["ui-A-H"] = {ui: sorted(first)}
         expected["ui-remaining"] = {ui: sorted(ordinary - first)}
     matrix = jobs["desktop_designspec"]["scope"]
-    if matrix == "full":
+    if matrix in ("full", "smoke"):
         law = "TestDesignSpecLaws"
-        if law not in design:
-            raise ValueError("no design law test")
-        for theme in ("light", "dark"):
-            expected[f"design-laws-{theme}"] = {ui: [law]}
-        expected["design-other"] = {ui: [t for t in design if t != law]}
-    elif matrix == "smoke":
-        expected["design-smoke"] = {ui: design}
+        for package, tests in design.items():
+            if law not in tests or len(tests) < 2:
+                raise ValueError(f"incomplete design inventory for {package}")
+        if matrix == "full":
+            for theme in ("light", "dark"):
+                expected[f"design-laws-{theme}"] = {p: [law] for p in design}
+            expected["design-other"] = {p: [t for t in tests if t != law] for p, tests in design.items()}
+        else:
+            expected["design-smoke"] = design
 
     sys.path.insert(0, str(ROOT))
     from app.desktop.e2e import run as desktop

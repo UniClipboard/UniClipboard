@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
+	panelui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 )
@@ -85,7 +86,7 @@ func Run(args []string) error {
 				mygo.App.Quit()
 			}
 		})
-		mygo.App.WhenReady(func() { panel.Present(nil, false, desktopui.OpenTelemetryMeta{}) })
+		mygo.App.WhenReady(func() { panel.Present(nil, false, panelui.OpenTelemetryMeta{}) })
 		mygo.App.OnWindowAllClosed(func() {})
 		return mygo.App.Run()
 	}
@@ -104,7 +105,7 @@ func Run(args []string) error {
 	return mygo.App.Run()
 }
 
-func openDemoWindow(screen *desktopui.Desktop, panel *desktopui.ProcessPanel, opt demoOptions) *mygo.Window {
+func openDemoWindow(screen *desktopui.Desktop, panel *panelui.ProcessPanel, opt demoOptions) *mygo.Window {
 	opts := mygo.WindowOptions{Title: "unic · " + i18n.Translate("zh-CN", "界面演示"), Width: opt.width, Height: opt.height, UseContentSize: true, MinWidth: 600, MinHeight: 480, Content: ui.View(screen.View)}
 	var win *mygo.Window
 	if runtime.GOOS == "linux" {
@@ -157,7 +158,7 @@ func openDemoWindow(screen *desktopui.Desktop, panel *desktopui.ProcessPanel, op
 		return windowchrome.WindowCornerRadius(win, systemFrame)
 	})
 	screen.SetQuickPanelOpener(func(string) {
-		panel.Present(nil, false, desktopui.OpenTelemetryMeta{})
+		panel.Present(nil, false, panelui.OpenTelemetryMeta{})
 	})
 	return win
 }

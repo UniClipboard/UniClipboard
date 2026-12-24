@@ -23,12 +23,12 @@ func (d *viewState) setAuditEnabled(enabled bool) {
 	l := d.live
 	if enabled {
 		page := auditui.New(auditui.Host{
-			CanWrite:  func() bool { return !l.busy },
-			Translate: d.tr, SourceName: d.live.read.SourceName, ChannelName: d.channelDisplayName,
-			Copy: d.live.read.CopyPreviewText, Success: d.live.toastSuccess, Error: d.live.toastError,
+			CanWrite:  func() bool { return !l.Busy },
+			Translate: d.tr, SourceName: d.live.Browse.SourceName, ChannelName: d.channelDisplayName,
+			Copy: d.live.Browse.CopyPreviewText, Success: d.live.ToastSuccess, Error: d.live.ToastError,
 			BuiltinName: pluginui.BuiltinName,
 			Targets: func(yield func(id, name string, channel bool)) {
-				for _, p := range d.live.read.Sources {
+				for _, p := range d.live.Browse.Sources {
 					yield(p.ID, p.Name, false)
 				}
 				for _, p := range d.live.Devices.Channels() {
@@ -45,7 +45,7 @@ func (d *viewState) setAuditEnabled(enabled bool) {
 		}, func(observe func(desktopmodel.AuditPage)) audit.Session {
 			l.audit = l.OpenAudit(func(value desktopmodel.AuditPage) {
 				observe(value)
-				l.scheduleWake()
+				l.Schedule()
 			})
 			return l.audit
 		})
@@ -64,7 +64,7 @@ func (d *viewState) setAuditEnabled(enabled bool) {
 	}
 	d.audit.SetVisible(false)
 	d.audit, l.audit = nil, nil
-	l.scheduleWake()
+	l.Schedule()
 }
 
 // Prewarm can select the opening workspace without mounting a view. Attach

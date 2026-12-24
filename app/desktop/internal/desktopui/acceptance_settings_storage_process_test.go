@@ -214,23 +214,23 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 	desktop.SetStorageDirectoryOpener(func() error { opened++; return nil })
 	d.settings.OpenStorageDirectory()
 	drain(func() bool { return !d.live.Storage.Opening })
-	if opened != 1 || d.live.toasts.Has("storage-open") {
+	if opened != 1 || d.live.Toasts.Has("storage-open") {
 		t.Fatal("directory action did not invoke the host callback")
 	}
 	failure := &privateHostError{}
 	desktop.SetStorageDirectoryOpener(func() error { return failure })
 	d.settings.OpenStorageDirectory()
 	drain(func() bool { return !d.live.Storage.Opening })
-	if !d.live.toasts.Has("storage-open") || failure.formatted.Load() {
+	if !d.live.Toasts.Has("storage-open") || failure.formatted.Load() {
 		t.Fatal("directory failure missing or leaked private error")
 	}
 	checks = append(checks, "directory host callback and sanitized failure without file-manager launch")
 	fixtureSession(d.live).Settings.Observe(state)
-	d.live.read.Loaded = true
+	d.live.Browse.Loaded = true
 	for _, pickErr := range []error{nil, errors.New("private picker error")} {
 		desktop.SetReceiveDirectoryPicker(func(string, string) (string, error) { return "", pickErr })
 		d.settings.ChooseReceiveDirectory()
-		drain(func() bool { return !d.live.Storage.Picking && !d.live.busy })
+		drain(func() bool { return !d.live.Storage.Picking && !d.live.Busy })
 		current, e := client.Config(ctx)
 		if e != nil || current.Revision != state.Revision {
 			t.Fatalf("canceled or failed selection changed configuration: %v", e)
@@ -242,7 +242,7 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 		return custom, nil
 	})
 	d.settings.ChooseReceiveDirectory()
-	drain(func() bool { return !d.live.Storage.Picking && !d.live.busy })
+	drain(func() bool { return !d.live.Storage.Picking && !d.live.Busy })
 	if pickerStart != state.ResolvedInbox {
 		t.Fatal("picker did not use the active destination")
 	}
@@ -266,7 +266,7 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 	checks = append(checks, "directory selection saves the custom destination for the next service generation; cancellation and picker failure do not write")
 	fixtureSession(d.live).Settings.Observe(state)
 	d.settings.SetReceiveDirectory("")
-	drain(func() bool { return !d.live.busy })
+	drain(func() bool { return !d.live.Busy })
 	if saved := fixtureSession(d.live).Settings.Current(); saved.Config.Storage.Inbox != "" || saved.ResolvedInbox != custom || !slices.Contains(saved.RestartRequired, "storage.inbox") {
 		t.Fatal("desktop did not save the default destination with restart pending")
 	}

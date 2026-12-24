@@ -32,6 +32,7 @@ import (
 	"golang.org/x/image/tiff"
 
 	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/opening"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -169,22 +170,22 @@ func scenarioImagePreviews(t *testing.T) {
 	view := ui.NewTester(desktop.View, 1100, 720)
 	wait("image metadata", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return !desktop.d.live.read.Loading && len(desktop.d.live.read.Rows) == 8
+		return !desktop.d.live.Browse.Loading && len(desktop.d.live.Browse.Rows) == 8
 	})
 	d := desktop.d
 	l := d.live
-	l.read.Prefetch(d.live.read.Rows, 0, 7)
+	l.Browse.Prefetch(d.live.Browse.Rows, 0, 7)
 	wait("image prefetch", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return l.read.Details.CacheSize() == 8 && l.read.Details.Pending() == 0
+		return l.Browse.Details.CacheSize() == 8 && l.Browse.Details.Pending() == 0
 	})
 	var pixels int64
-	for _, v := range d.live.read.Rows {
+	for _, v := range d.live.Browse.Rows {
 		w, h := ui.ImageSize(v.Image)
-		if v.ID != d.live.read.Selected && (w > 256 || h > 256) {
+		if v.ID != d.live.Browse.Selected && (w > 256 || h > 256) {
 			t.Fatalf("neighbor retains full raster %.0fx%.0f", w, h)
 		}
-		if v.ID != d.live.read.Selected {
+		if v.ID != d.live.Browse.Selected {
 			pixels += int64(w * h * 4)
 		}
 	}
@@ -193,20 +194,20 @@ func scenarioImagePreviews(t *testing.T) {
 		t.Fatal("thumbnail budget exceeded")
 	}
 	checks = append(checks, "eight real PNG entries prefetch bounded thumbnails")
-	old := d.live.read.Selected
-	selected := d.live.read.Rows[7].ID
+	old := d.live.Browse.Selected
+	selected := d.live.Browse.Rows[7].ID
 	d.selectEntry(selected)
-	l.read.LoadDetail()
+	l.Browse.LoadDetail()
 	d.publishView()
 	view.Frame()
 	wait("original selection", func() bool {
 		view.Advance(20 * time.Millisecond)
-		v := d.live.read.Current()
+		v := d.live.Browse.Current()
 		if v == nil {
 			return false
 		}
 		w, h := ui.ImageSize(v.Image)
-		return w == 1024 && h == 1024 && l.read.Details.Pending() == 0
+		return w == 1024 && h == 1024 && l.Browse.Details.Pending() == 0
 	})
 	wait("former original downgraded", func() bool {
 		view.Advance(20 * time.Millisecond)
@@ -215,7 +216,7 @@ func scenarioImagePreviews(t *testing.T) {
 			return false
 		}
 		w, h := ui.ImageSize(pic.Bitmap)
-		return w > 0 && w <= 256 && h <= 256 && l.read.Details.Pending() == 0
+		return w > 0 && w <= 256 && h <= 256 && l.Browse.Details.Pending() == 0
 	})
 	stream, err := client.HistoryContent(ctx, selected, 0)
 	if err != nil {
@@ -227,27 +228,23 @@ func scenarioImagePreviews(t *testing.T) {
 		t.Fatal("stored original changed", err)
 	}
 	checks = append(checks, "selection upgrades to original dimensions; previous selection returns to thumbnail; original bytes unchanged")
-	quick := fixtureLiveQuick(ctx, client, "system", nil)
-	defer quick.live.binding.Events.Close()
-	panel := ui.NewTester(quick.panel, 380, 366)
+	quick := fixtureLiveQuick(ctx, client, "system")
+	defer quick.binding.Events.Close()
+	panel := ui.NewTester(quick.Draw, 380, 366)
 	wait("quick panel images", func() bool {
 		panel.Advance(20 * time.Millisecond)
-		return !quick.live.binding.read.Loading && len(quick.rows) == 8
+		return !quick.binding.Browse.Loading && len(quick.binding.Browse.Rows) == 8
 	})
-	for i, row := range quick.rows {
-		if row.id == selected {
-			quick.selected = i
+	for i, row := range quick.binding.Browse.Rows {
+		if row.ID == selected {
+			quick.openPreview(i)
+			break
 		}
 	}
-	quick.hovered = -1
-	quick.keyboard = true
-	quick.previewID = selected
-	quick.pendingPreview = selected
-	quick.previewDue = time.Time{}
 	panel.Frame()
 	wait("quick original", func() bool {
 		panel.Advance(20 * time.Millisecond)
-		v := quick.live.binding.read.Current()
+		v := quick.binding.Browse.Current()
 		if v == nil {
 			return false
 		}
@@ -277,54 +274,54 @@ func scenarioImagePreviews(t *testing.T) {
 	id := string(out.HistoryID)
 	wait("EXIF file metadata", func() bool {
 		view.Advance(20 * time.Millisecond)
-		_, ok := l.read.Items[id]
-		return ok && !l.read.Loading
+		_, ok := l.Browse.Items[id]
+		return ok && !l.Browse.Loading
 	})
-	l.read.Prefetch(d.live.read.Rows, 0, 8)
+	l.Browse.Prefetch(d.live.Browse.Rows, 0, 8)
 	wait("EXIF thumbnail", func() bool {
 		view.Advance(20 * time.Millisecond)
-		_, ok := l.read.Details.Cached(id)
-		return ok && fixturePicture(l, id) != nil && fixturePicture(l, id).Bitmap != nil && l.read.Details.Pending() == 0
+		_, ok := l.Browse.Details.Cached(id)
+		return ok && fixturePicture(l, id) != nil && fixturePicture(l, id).Bitmap != nil && l.Browse.Details.Pending() == 0
 	})
 	w, h := ui.ImageSize(fixturePicture(l, id).Bitmap)
 	if w >= h || h > 256 {
 		t.Fatalf("thumbnail lost EXIF orientation: %.0fx%.0f", w, h)
 	}
 	d.selectEntry(id)
-	l.read.LoadDetail()
+	l.Browse.LoadDetail()
 	d.publishView()
 	view.Frame()
 	wait("EXIF original", func() bool {
 		view.Advance(20 * time.Millisecond)
-		v := d.live.read.Current()
+		v := d.live.Browse.Current()
 		if v == nil {
 			return false
 		}
 		w, h := ui.ImageSize(v.Image)
-		return w == 300 && h == 600 && l.read.Details.Pending() == 0
+		return w == 300 && h == 600 && l.Browse.Details.Pending() == 0
 	})
 	checks = append(checks, "JPEG EXIF orientation and original dimensions preserved")
-	preview := d.live.read.Current().Picture
+	preview := d.live.Browse.Current().Picture
 	if preview == nil {
 		t.Fatal("selected image has no decoded preview")
 	}
 	view.Advance(20 * time.Millisecond)
 	view.Frame()
-	if d.live.read.Current().Picture != preview || preview.Released {
+	if d.live.Browse.Current().Picture != preview || preview.Released {
 		t.Fatal("software repaint did not preserve the selected preview and its CPU pixels")
 	}
 	checks = append(checks, "software repaint preserves the selected preview and its CPU pixels")
-	receipt["cached_details"] = l.read.Details.CacheSize()
+	receipt["cached_details"] = l.Browse.Details.CacheSize()
 	receipt["peak_image_body_readers"] = peak.Load()
 	if peak.Load() != 1 {
 		t.Fatalf("image reads overlap: peak=%d", peak.Load())
 	}
 	checks = append(checks, "image bodies consumed serially across both live windows")
-	quick.live.binding.Events.Close()
+	quick.binding.Events.Close()
 	desktop.Close()
 	wait("original preview readers closed", func() bool { return active.Load() == 0 })
 	items := make([]api.HistoryItem, 0, 8)
-	for _, it := range l.read.Items {
+	for _, it := range l.Browse.Items {
 		if it.Kind == "image" {
 			items = append(items, it)
 		}
@@ -423,9 +420,9 @@ func imageFormatPreviewAcceptance(ctx context.Context, t *testing.T, client *api
 	desktop := fixtureDesktop(ctx, client)
 	defer desktop.Close()
 	view := ui.NewTester(desktop.View, 1100, 720)
-	quick := fixtureLiveQuick(ctx, client, "system", nil)
-	defer quick.live.binding.Events.Close()
-	panel := ui.NewTester(quick.panel, 380, 366)
+	quick := fixtureLiveQuick(ctx, client, "system")
+	defer quick.binding.Events.Close()
+	panel := ui.NewTester(quick.Draw, 380, 366)
 
 	for _, fixture := range imageFormatPreviewFixtures(t, root) {
 		path := filepath.Join(output, fixture.name)
@@ -516,7 +513,7 @@ func imageFormatPreviewFixtures(t *testing.T, root string) []imageFormatFixture 
 	)
 }
 
-func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Client, desktop *Desktop, quick *quickPanelState, view, panel *ui.Tester, wait func(string, func() bool), path string, fixture imageFormatFixture, snap clip.Snapshot) {
+func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Client, desktop *Desktop, quick panelFixture, view, panel *ui.Tester, wait func(string, func() bool), path string, fixture imageFormatFixture, snap clip.Snapshot) {
 	t.Helper()
 	kind := "image"
 	if len(snap.Files) != 0 {
@@ -534,19 +531,19 @@ func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Clie
 	id := string(out.HistoryID)
 	wait(name+" GUI metadata", func() bool {
 		view.Advance(20 * time.Millisecond)
-		item, ok := desktop.d.live.read.Items[id]
+		item, ok := desktop.d.live.Browse.Items[id]
 		return ok && item.Kind == kind
 	})
 	desktop.d.selectEntry(id)
-	desktop.d.live.read.LoadDetail()
+	desktop.d.live.Browse.LoadDetail()
 	desktop.d.publishView()
 	// Use the same selection and wake as keyboard navigation. Assigning
 	// previewID directly leaves a quiescent panel on its previous row.
 	wait(name+" Quick Panel metadata", func() bool {
 		panel.Advance(20 * time.Millisecond)
-		for i, row := range quick.rows {
-			if row.id == id {
-				quick.selectRow(i)
+		for i, row := range quick.binding.Browse.Rows {
+			if row.ID == id {
+				quick.SelectRow(i)
 				return true
 			}
 		}
@@ -554,19 +551,19 @@ func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Clie
 	})
 	for _, surface := range []struct {
 		name   string
-		state  *viewBinding
+		state  *opening.Binding
 		tester *ui.Tester
 	}{
-		{"GUI", desktop.d.live, view},
-		{"Quick Panel", quick.live.binding, panel},
+		{"GUI", desktop.d.live.Binding, view},
+		{"Quick Panel", quick.binding, panel},
 	} {
 		wait(name+" "+surface.name+" preview", func() bool {
 			surface.tester.Advance(20 * time.Millisecond)
-			v := surface.state.read.Current()
-			_, loaded := surface.state.read.Details.Cached(id)
-			return v != nil && v.ID == id && loaded && surface.state.read.Details.(*historyapp.Details).Reads[id] == nil && (v.Picture == nil || v.Picture.Edge == 0)
+			v := surface.state.Browse.Current()
+			_, loaded := surface.state.Browse.Details.Cached(id)
+			return v != nil && v.ID == id && loaded && surface.state.Browse.Details.(*historyapp.Details).Reads[id] == nil && (v.Picture == nil || v.Picture.Edge == 0)
 		})
-		v := surface.state.read.Current()
+		v := surface.state.Browse.Current()
 		if v.Picture == nil {
 			t.Errorf("%s %s has no bitmap: %s%s", name, surface.name, v.ContentError, v.PreviewError)
 			continue

@@ -8,9 +8,33 @@ A case marked NOT_RUN still needs evidence for that endpoint.
 
 ## Next stage
 
-17. Move the independent Quick Panel entry and its controls.
+18. Move main History controls and dialogs to their own package.
 
 ## History
+
+- Stage 17. The launcher and demo now open `desktopui/panel` directly.
+  Each opening binds its own browser, write admission and wake owner.
+  The panel needs neither a main workspace nor a tray. The full 11-case
+  subset passed in `20261224T215446Z-bc8dd2cb`. The wider macOS arm64
+  run `20261224T224510Z-ae9c817b` passed 32 of 33 cases, including five
+  native cases with directory clipboards. The new merge assertion expected
+  one search hit after the merged row had already been committed. Both
+  the previous and the new screenshots show two. A full-title comparison
+  in `20261224T230223Z-81d35217` also failed because the search excerpt
+  starts 24 characters before the match. The final check compares the
+  measured viewport IDs before and after reopening, the complete satellite
+  text, the ordered queue and the two target handoffs. That case passed
+  in `20261224T231305Z-943ddc6e`. Only the assertion file changed.
+  Race checks, strict lint, the reopen probe, all 53 ownership previews
+  and the original test inventory passed. The launcher and probe lists
+  now contain 244 and 245 tests. Both packages together retained all
+  1,337 DesignSpec subtests and 1,320 frames. The media fixture now sets
+  the locale on the bound session and supplies already loaded rows.
+  After aligning the old fixture's locale, demo times and detail readiness,
+  all 264 affected frames matched. The ordinary matrix ran independently.
+  The stage 16 desktop interaction comparison detected no regression.
+  Interactive operation, original-ready and visible latencies were
+  unassessed. Native Windows, Linux and system clipboard checks are NOT_RUN.
 
 - Stage 16. Each opening now owns one browsing view and one wake owner.
   Search editing, row projection, preview lifetime and source labels use

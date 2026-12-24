@@ -4,13 +4,12 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/delivery"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
@@ -88,7 +87,7 @@ func (d *viewState) deliveryTargetMeta(t delivery.Target) (name string, icon des
 	external = t.TargetKind == engineapi.TargetGroup || t.TargetKind == engineapi.TargetRepository
 
 	var devInfo *engineapi.DeviceInfo
-	for _, dev := range d.live.read.Sources {
+	for _, dev := range d.live.Browse.Sources {
 		if dev.ID != id && dev.DeviceID != id {
 			continue
 		}
@@ -310,7 +309,7 @@ func (d *viewState) deliveryCardProps(v *browse.Entry) desktopkit.DeliveryCardPr
 			Tone:      headTone,
 			Items:     items,
 			OnRetry: func(target, itemID string) {
-				if target != "" && v.ID == d.live.read.Selected {
+				if target != "" && v.ID == d.live.Browse.Selected {
 					d.live.Delivery.Retry(d.live.Devices.Peers(), v.ID, target, itemID, v.SyncTargets, d.historySendFinished)
 					d.publishView()
 				}

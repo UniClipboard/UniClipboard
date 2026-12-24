@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
+	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -57,9 +58,9 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 			if err := tt.Click("复制示例试试"); err != nil {
 				t.Fatalf("%s: click sample copy: %v", theme, err)
 			}
-			waitFixtureView(t, tt, func() bool { return len(d.live.read.Rows) == 1 })
-			if len(d.live.read.Rows) != 1 {
-				t.Fatalf("%s: expected 1 sample entry, got %d", theme, len(d.live.read.Rows))
+			proof.WaitView(t, tt, func() bool { return len(d.live.Browse.Rows) == 1 })
+			if len(d.live.Browse.Rows) != 1 {
+				t.Fatalf("%s: expected 1 sample entry, got %d", theme, len(d.live.Browse.Rows))
 			}
 			if tt.HasText("还没有剪贴板历史") {
 				t.Fatalf("%s: empty state did not clear after sample copy", theme)
@@ -93,7 +94,7 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 		data.Tags = append(data.Tags, "归档")
 		data.Status.Peers = append(data.Status.Peers, api.PeerStatus{ID: "mba-empty", Name: "MacBook Air"})
 		d := openFixtureDesktop(t, "history", data).d
-		d.live.read.Scope.Value = "pinned"
+		d.live.Browse.Scope.Value = "pinned"
 		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: false})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -120,13 +121,13 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 		if err := tt.Click(backLabel); err != nil {
 			t.Fatal(err)
 		}
-		if d.live.read.Scope.Value != "all" {
-			t.Fatalf("expected nav=all, got %q", d.live.read.Scope.Value)
+		if d.live.Browse.Scope.Value != "all" {
+			t.Fatalf("expected nav=all, got %q", d.live.Browse.Scope.Value)
 		}
 
 		// Tag empty
-		d.live.read.Scope.SetValue("tag:归档")
-		d.live.read.Search.Tags = []string{"归档"}
+		d.live.Browse.Scope.SetValue("tag:归档")
+		d.live.Browse.Search.Tags = []string{"归档"}
 		d.applyLive()
 		tt.SetDark(false)
 		settleFixtureHistory(t, tt, d)
@@ -136,9 +137,9 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 		saveEmptyShot(t, tt, "04-empty-tag-light")
 
 		// Device empty (offline)
-		d.live.read.Scope.SetValue("device:mba-empty")
-		d.live.read.Search.Sources = []string{"mba-empty"}
-		d.live.read.Search.Tags = nil
+		d.live.Browse.Scope.SetValue("device:mba-empty")
+		d.live.Browse.Search.Sources = []string{"mba-empty"}
+		d.live.Browse.Search.Tags = nil
 		d.applyLive()
 		tt.SetDark(false)
 		settleFixtureHistory(t, tt, d)
@@ -151,19 +152,19 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 	t.Run("search-composite-relaxation", func(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {
 			d := newFixtureDesktop(t, "history", theme)
-			d.live.read.Search.Query = "周一"
-			d.live.read.Search.Types = []string{"image"}
-			d.live.read.Search.TimeRange = "today"
-			d.live.read.Search.Buffer = d.live.read.Search.Query
-			d.live.read.Search.Last = d.live.read.Search.Query
-			d.live.read.Search.Initialized = true
+			d.live.Browse.Search.Query = "周一"
+			d.live.Browse.Search.Types = []string{"image"}
+			d.live.Browse.Search.TimeRange = "today"
+			d.live.Browse.Search.Buffer = d.live.Browse.Search.Query
+			d.live.Browse.Search.Last = d.live.Browse.Search.Query
+			d.live.Browse.Search.Initialized = true
 
 			tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: theme == "dark"})
 			tt.SetScale(2)
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
 			settleFixtureHistory(t, tt, d)
-			waitFixtureView(t, tt, func() bool { return tt.HasText("试试放宽条件") })
+			proof.WaitView(t, tt, func() bool { return tt.HasText("试试放宽条件") })
 			if !tt.HasText("试试放宽条件") {
 				t.Fatalf("%s: relaxation card missing: %v", theme, tt.Texts())
 			}
@@ -173,7 +174,7 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 			saveEmptyShot(t, tt, "06-search-composite-"+theme)
 
 			// Click first relaxation row to recover results.
-			relax := d.live.read.ActiveRelaxations()
+			relax := d.live.Browse.ActiveRelaxations()
 			if len(relax) == 0 {
 				t.Fatalf("%s: expected non-empty relaxations", theme)
 			}
@@ -189,10 +190,10 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 
 	t.Run("search-keyword-only-and-escape", func(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "dark")
-		d.live.read.Search.Query = "webpack.config.mjs"
-		d.live.read.Search.Buffer = d.live.read.Search.Query
-		d.live.read.Search.Last = d.live.read.Search.Query
-		d.live.read.Search.Initialized = true
+		d.live.Browse.Search.Query = "webpack.config.mjs"
+		d.live.Browse.Search.Buffer = d.live.Browse.Search.Query
+		d.live.Browse.Search.Last = d.live.Browse.Search.Query
+		d.live.Browse.Search.Initialized = true
 
 		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: true})
 		tt.SetScale(2)
@@ -210,8 +211,8 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 		}
 		tt.Key(0, ui.KeyEscape)
 		settleFixtureHistory(t, tt, d)
-		if d.live.read.Search.Query != "" || len(d.filtered()) == 0 {
-			t.Fatalf("Escape did not clear empty search: query=%q items=%d", d.live.read.Search.Query, len(d.filtered()))
+		if d.live.Browse.Search.Query != "" || len(d.filtered()) == 0 {
+			t.Fatalf("Escape did not clear empty search: query=%q items=%d", d.live.Browse.Search.Query, len(d.filtered()))
 		}
 	})
 
@@ -229,18 +230,18 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 func TestHistoryPaneOmitsWarningBanner(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "light")
 	l := newStaticLiveState()
-	l.read.Loaded = true
-	l.read.RequestedKey = d.live.read.QueryKey()
-	l.read.DisplayedKey = l.read.RequestedKey
-	l.message = "操作未能确认完成。请刷新数据后检查结果。"
-	l.read.Problem = "无法完成搜索。请稍后重试。"
+	l.Browse.Loaded = true
+	l.Browse.RequestedKey = d.live.Browse.QueryKey()
+	l.Browse.DisplayedKey = l.Browse.RequestedKey
+	l.Message = "操作未能确认完成。请刷新数据后检查结果。"
+	l.Browse.Problem = "无法完成搜索。请稍后重试。"
 	d.attachFixture(l)
 
 	tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: false})
-	if tt.HasText(l.message) {
+	if tt.HasText(l.Message) {
 		t.Fatalf("unexpected warning banner for live.message in history pane: %v", tt.Texts())
 	}
-	if tt.HasText(l.read.Problem) {
+	if tt.HasText(l.Browse.Problem) {
 		t.Fatalf("unexpected warning banner for live.readError in history pane: %v", tt.Texts())
 	}
 }

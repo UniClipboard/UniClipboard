@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
@@ -144,7 +145,7 @@ func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []deskto
 		ID:           "settings",
 		Label:        d.tr("设置"),
 		Icon:         desktopkit.IconGear,
-		ShortcutHint: shortcutHint(overrides, desktopkeys.Settings),
+		ShortcutHint: shortcutkey.Hint(overrides, desktopkeys.Settings),
 		Active:       d.page == "settings",
 	}
 	if tone := d.settings.Indicator(); tone != nil {

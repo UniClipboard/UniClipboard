@@ -53,7 +53,7 @@ jobs:
             smoke) ;;
             *) exit 1 ;;
           esac
-          args=(-skip "$skip_regex" -run "$test_regex" ./app/desktop/internal/desktopui)
+          args=(-skip "$skip_regex" -run "$test_regex" ./app/desktop/internal/desktopui ./app/desktop/internal/desktopui/panel)
           if [[ "$RECEIPTS" == true ]]; then
             python3 -B tools/ci/pr_evidence.py go "design-$SHARD" "$RUNNER_TEMP/receipt.json" "${args[@]}"
           else

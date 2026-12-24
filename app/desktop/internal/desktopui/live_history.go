@@ -10,7 +10,7 @@ import (
 
 func (d *viewState) applyListSelection(page desktopmodel.HistoryPage) {
 	l := d.live
-	if page.Selected != d.live.read.Selected || page.Kind != "" || page.OpenedPending {
+	if page.Selected != d.live.Browse.Selected || page.Kind != "" || page.OpenedPending {
 		d.quickLook = false
 		d.selectEntry(page.Selected)
 	}
@@ -21,8 +21,8 @@ func (d *viewState) applyListSelection(page desktopmodel.HistoryPage) {
 		d.list.ScrollToTop()
 	}
 	if page.Selected == "" {
-		l.read.DetailKey = ""
-		l.read.DetailLoadingSince = time.Time{}
+		l.Browse.DetailKey = ""
+		l.Browse.DetailLoadingSince = time.Time{}
 		d.quickLook, d.detailOpen, d.inspector = false, false, false
 	}
 }
@@ -30,7 +30,7 @@ func (d *viewState) applyListSelection(page desktopmodel.HistoryPage) {
 // The main list preserves the old visible anchor across a replacement.
 // A panel has its own cursor and does not participate in list placement.
 func (d *viewState) bindHistory() {
-	v := d.live.read
+	v := d.live.Browse
 	v.Original = func() bool { return d.page == "" || d.page == "history" }
 	v.Viewport = func() history.Viewport {
 		first, _ := d.list.VisibleRange()

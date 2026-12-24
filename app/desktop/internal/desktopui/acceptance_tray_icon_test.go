@@ -178,7 +178,7 @@ func scenarioTrayIconSettings(t *testing.T) {
 	d := desktop.d
 	d.page = "settings"
 	d.settings.Select("appearance")
-	wait("settings", func() bool { d.live.advance(d); return d.live.read.Loaded })
+	wait("settings", func() bool { d.live.advance(d); return d.live.Browse.Loaded })
 	checks := []string{"omitted desktop.tray_icon defaults to the classic cat"}
 	// Establish that the real directory watcher is ready before mutating preferences.
 	deadline := time.Now().Add(10 * time.Second)
@@ -210,7 +210,7 @@ func scenarioTrayIconSettings(t *testing.T) {
 	checks = append(checks, "settings initially selects the classic cat")
 	choose := func(value, label string) {
 		t.Helper()
-		wait("selector idle", func() bool { d.live.advance(d); view.Advance(20 * time.Millisecond); return !d.live.busy })
+		wait("selector idle", func() bool { d.live.advance(d); view.Advance(20 * time.Millisecond); return !d.live.Busy })
 		view.Advance(500 * time.Millisecond) // Keep consecutive choices distinct from a double click.
 		target, ok := view.AccessByRole(ui.RoleToggleButton, label)
 		if !ok {
@@ -224,7 +224,7 @@ func scenarioTrayIconSettings(t *testing.T) {
 			view.Advance(20 * time.Millisecond)
 			drain()
 			// Current can change before OnChange enqueues the image delivery.
-			return !d.live.busy && fixtureSession(d.live).Settings.Current().Config.Desktop.TrayIcon == value && manager.Current().Desktop.TrayIcon == value && deliveredStyle == value
+			return !d.live.Busy && fixtureSession(d.live).Settings.Current().Config.Desktop.TrayIcon == value && manager.Current().Desktop.TrayIcon == value && deliveredStyle == value
 		})
 		state, err := client.Config(ctx)
 		if err != nil || state.Config.Desktop.TrayIcon != value {
@@ -277,7 +277,7 @@ func scenarioTrayIconSettings(t *testing.T) {
 	checks = append(checks, "both switch directions, unchanged-style suppression and repaint preserve the selected image")
 	reopened := fixtureDesktop(ctx, client)
 	defer reopened.Close()
-	wait("reopened style", func() bool { reopened.d.live.advance(reopened.d); return reopened.d.live.read.Loaded })
+	wait("reopened style", func() bool { reopened.d.live.advance(reopened.d); return reopened.d.live.Browse.Loaded })
 	if fixtureSession(reopened.d.live).Settings.Current().Config.Desktop.TrayIcon != "golden-shaded" {
 		t.Fatal("style lost on reopen")
 	}

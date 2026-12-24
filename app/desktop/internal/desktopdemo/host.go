@@ -12,6 +12,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	feed "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/about"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
+	panelui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/panelhost"
 	"github.com/uniclipboard/unic/app/desktop/internal/previewhost"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
@@ -84,7 +85,7 @@ func (d *demoHost) bindUpdater(screen *desktopui.Desktop, application *win.Deskt
 	})
 }
 
-func (d *demoHost) panel(root func(string)) *desktopui.ProcessPanel {
+func (d *demoHost) panel(root func(string)) *panelui.ProcessPanel {
 	native := panelhost.New(d.ctx, d.client, panelClipboard{}, func() config.Config {
 		state, err := d.client.Config(d.ctx)
 		if err == nil {
@@ -92,7 +93,7 @@ func (d *demoHost) panel(root func(string)) *desktopui.ProcessPanel {
 		}
 		return config.Default()
 	}, panelPlatform{})
-	return desktopui.NewProcessPanel(native, root)
+	return panelui.NewProcessPanel(native, root)
 }
 
 var errOffline = errors.New("external actions are unavailable in the offline demo")

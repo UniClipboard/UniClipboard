@@ -139,7 +139,7 @@ func TestShellChromeDesignSpecAndGeometry(t *testing.T) {
 								Scale:    scale,
 							}
 							nodes := tt.AccessAll()
-							geometryNodes := designSpecLayoutBounds(t, tt, nodes)
+							geometryNodes := designspec.LayoutBounds(t, tt, nodes)
 							img := tt.Image()
 
 							vs := designspec.EvaluateGeometry(spec, ctx, geometryNodes, tr)
@@ -152,7 +152,7 @@ func TestShellChromeDesignSpecAndGeometry(t *testing.T) {
 								Translate:   tr,
 								Texts:       tt.Texts(),
 								FindText:    tt.Find,
-								MeasureText: measureSingleLineTextWidth,
+								MeasureText: designspec.MeasureSingleLineTextWidth,
 							})...)
 							vs = append(vs, designspec.EvaluateContrast(spec, ctx, img, nodes)...)
 							vs = append(vs, designspec.EvaluateIconSize(spec, ctx, img, nodes)...)

@@ -666,10 +666,21 @@ function inspectAppBottomSheetAttrs(openTag, sourceFile) {
   return { hasFullScreen, fixedHeightRatio };
 }
 
+function containsTestID(node, target) {
+  if (ts.isJsxAttribute(node) && node.name.getText() === "testID" && node.initializer) {
+    return ts.isStringLiteral(node.initializer) && node.initializer.text === target;
+  }
+  return ts.forEachChild(node, (child) => containsTestID(child, target));
+}
+
 function evaluateFixedHeightDynamicSheets(expoRoot, law) {
   if (!law.require_fixed_height_for_dynamic_sheets) return [];
   const violations = [];
-  for (const relPath of law.fixed_height_sheet_files ?? []) {
+  const targets = [
+    ...(law.fixed_height_sheet_files ?? []).map((file) => [file]),
+    ...(law.fixed_height_sheet_anchors ?? []),
+  ];
+  for (const [relPath, anchor] of targets) {
     const absPath = resolve(expoRoot, relPath);
     if (!existsSync(absPath)) {
       violations.push({
@@ -686,7 +697,7 @@ function evaluateFixedHeightDynamicSheets(expoRoot, law) {
     const visit = (node) => {
       if (ts.isJsxElement(node)) {
         const openTag = node.openingElement;
-        if (getJsxTagName(openTag.tagName) === "AppBottomSheet") {
+        if (getJsxTagName(openTag.tagName) === "AppBottomSheet" && (!anchor || containsTestID(node, anchor))) {
           foundSheet = true;
           const { hasFullScreen, fixedHeightRatio } = inspectAppBottomSheetAttrs(openTag, sourceFile);
           const validRatio = fixedHeightRatio !== null && fixedHeightRatio >= 0.4 && fixedHeightRatio <= 0.9;
@@ -708,7 +719,7 @@ function evaluateFixedHeightDynamicSheets(expoRoot, law) {
       violations.push({
         ruleId: "SPEC-MOB-STAB-SHEET-FIXED-HEIGHT",
         location: relPath,
-        message: `Expected <AppBottomSheet> with pinned height in ${relPath}`,
+        message: `Expected <AppBottomSheet> with pinned height${anchor ? ` containing ${anchor}` : ""} in ${relPath}`,
       });
     }
   }

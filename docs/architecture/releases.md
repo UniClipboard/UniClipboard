@@ -114,7 +114,11 @@ New GitHub Release drafts use `Unic Desktop <version> (build <number>)`, `Unic A
 **Mobile build and acceptance** runs the mobile binding and Engine boundary
 checks and Expo bundle verification on matching pull requests. Pull requests
 that change Expo, the shared mobile runner or the workflow also run the Android
-demo `shell` suite. Matching pushes to `main`, scheduled runs, and manual
+demo `shell` suite. The Android job enables transition animations for the
+demo suite and checks five paired-device sheet openings in the `shell`
+recording with [DesignSpec](../../app/expo/e2e/README.md#android-device-sheet).
+The native artifacts include the video and `device-sheet.json`.
+Matching pushes to `main`, scheduled runs, and manual
 dispatches run the demo suite and build both Engine-enabled apps for `live`,
 `v1` and `migration` acceptance. CI uploads native receipts and Expo bundle
 verification artifacts separately.

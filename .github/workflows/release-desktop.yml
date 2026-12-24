@@ -368,6 +368,14 @@ jobs:
         run: |
           tag=$(python3 -c 'import json; print(json.load(open("dist/github-page/github-receipt.json"))["tag"])')
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Dispatch release issue notices
+        if: steps.published_tag.outputs.tag != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jq -ec '{event_type:"release-issue-notices", client_payload:{tag:.tag}}' dist/github-page/github-receipt.json |
+            gh api "repos/$GITHUB_REPOSITORY/dispatches" --method POST --input -
       - name: Record the verified Alpha selection
         if: inputs.joint && inputs.operation == 'promote' && inputs.channel == 'alpha'
         env:

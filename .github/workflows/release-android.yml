@@ -446,6 +446,13 @@ jobs:
         run: |
           tag=$(python3 -c 'import json; print(json.load(open("dist/github-page/github-receipt.json"))["tag"])')
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Dispatch release issue notices
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jq -ec '{event_type:"release-issue-notices", client_payload:{tag:.tag}}' dist/github-page/github-receipt.json |
+            gh api "repos/$GITHUB_REPOSITORY/dispatches" --method POST --input -
       - uses: actions/upload-artifact@v4
         if: always()
         with:

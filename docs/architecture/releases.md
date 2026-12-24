@@ -78,6 +78,7 @@ paths:
   - .github/workflows/release-on-merge.yml
   - .github/workflows/release-checks.yml
   - .github/workflows/release-issue-notices.yml
+  - .github/prompts/release-issue-guidance.md
   - .github/workflows/repo-docs-check.yml
   - .github/workflows/check-nix.yml
   - .github/workflows/check-nix-vendor.yml
@@ -725,6 +726,18 @@ repositories. It reads both languages and deduplicates by issue, release ID and
 preview or stable stage. A preview invites the reporter to test. Stable comments
 use the issue's bug or enhancement label when available. These comments never
 close issues or supply DevLoop publication receipts.
+
+When `CODEX_API_KEY` is configured, the job checks out only the documentation
+from the release tag in a separate directory. The script and
+[selection prompt](../../.github/prompts/release-issue-guidance.md) come from
+the default branch. [The selector](../../tools/release/issue_guidance.py)
+ranks passages in the issue title's language using the title and the first
+2,000 characters of the report. It sends the public title, tag and up to 16
+passages to the configured Responses API (`CODEX_API_ENDPOINT` and `CODEX_MODEL`).
+The issue body stays on the runner. Only a valid passage number can append the
+original text and a preview or stable documentation link. Missing documentation,
+no match, invalid output and API errors leave the base notice intact. Allow
+up to 20 seconds per request and 90 seconds total for optional guidance.
 
 Preview recipients with authenticated read access using
 `python3 -B tools/release/issue_notices.py --tag desktop/v2.6.0-build.7`.

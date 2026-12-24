@@ -68,3 +68,10 @@ citations, pagination and retries must preserve one comment per issue and
 release stage. A failed write must remain visible and recover on replay.
 Promotion of the same release must send a distinct stable notice. The receipt
 does not prove hosted event delivery or grant publication permission.
+
+The same replay supplies a disposable release documentation tree and a local
+Responses API command fixture. A missing key, unavailable endpoint, unknown
+passage or empty answer must preserve the original comment. A successful
+selection must append only the documented steps and the correct localized
+link. The model must never supply arbitrary text, links or mentions. Replays
+must not call a real model or post to GitHub.

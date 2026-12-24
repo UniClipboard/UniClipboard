@@ -8,10 +8,12 @@ import subprocess
 import time
 from urllib.parse import quote
 
+from issue_guidance import guidance
+
 REPO = "UniClipboard/UniClipboard"
 QUERY = """
 fragment SourceIssue on Issue {
-  number repository { nameWithOwner } title author { login }
+  number repository { nameWithOwner } title body author { login }
   labels(first: 100) { nodes { name } }
 }
 query($number: Int!, $endCursor: String) {
@@ -150,6 +152,7 @@ def notify(tag, post):
     issues = source_issues(release["body"] or "")
     print(f"{stage}: {len(issues)} source issues")
     failures = []
+    model_budget = 90.0
     for number, issue in sorted(issues.items()):
         endpoint = f"repos/{REPO}/issues/{number}/comments"
         try:
@@ -164,7 +167,14 @@ def notify(tag, post):
             if not post:
                 print(f"Would notify #{number}")
                 continue
-            body = f"{message(release, issue)}\n\n{marker}"
+            tip = ""
+            started = time.monotonic()
+            try:
+                tip = guidance(release, issue, min(20, int(model_budget)))
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
+                print(f"Optional documentation lookup unavailable for #{number}")
+            model_budget -= time.monotonic() - started
+            body = f"{message(release, issue)}{tip}\n\n{marker}"
             subprocess.run(
                 ["gh", "api", endpoint, "--method", "POST", "-f", f"body={body}"],
                 stdout=subprocess.DEVNULL,

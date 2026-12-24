@@ -20,7 +20,9 @@ A published GitHub Release can notify issues in the same repository. The publish
 changelog selects the issues and merged PRs. Preview and Stable may share one
 release ID. Each issue receives at most one bot comment per release ID and stage
 while the comment marker remains present. The release page links to the exact
-build. Notifications leave issue state and release gates unchanged.
+build. Optional usage instructions come verbatim from the release tag's
+documentation. A model failure must leave the original notice available.
+Notifications leave issue state and release gates unchanged.
 
 ## Joint release plan
 

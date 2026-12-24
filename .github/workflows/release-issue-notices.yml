@@ -21,14 +21,32 @@ jobs:
     if: github.repository == 'UniClipboard/UniClipboard'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      HAS_MODEL: ${{ secrets.CODEX_API_KEY != '' }}
+      TAG: ${{ github.event.release.tag_name || github.event.client_payload.tag }}
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.repository.default_branch }}
-          sparse-checkout: tools/release
+          sparse-checkout: |
+            tools/release
+            .github/prompts
+          persist-credentials: false
+      - name: Read documentation at the published tag
+        id: docs
+        if: env.HAS_MODEL == 'true'
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          path: release-docs
+          sparse-checkout: docs-site/content/docs
           persist-credentials: false
       - name: Notify source issues
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name || github.event.client_payload.tag }}
+          CODEX_API_KEY: ${{ steps.docs.outcome == 'success' && secrets.CODEX_API_KEY || '' }}
+          CODEX_API_ENDPOINT: ${{ secrets.CODEX_API_ENDPOINT }}
+          CODEX_MODEL: ${{ vars.CODEX_MODEL }}
         run: python3 -B tools/release/issue_notices.py --tag="$TAG" --post

@@ -475,7 +475,7 @@
     {
       "id": "devices",
       "category": "devices",
-      "description": "设备列表页（在线/离线/暂停/推荐设备，无弹窗遮挡）",
+      "description": "设备列表（两种路径顺序、连接中、已暂停和离线）",
       "seed": {
         "stage": "main",
         "ui": {
@@ -495,6 +495,14 @@
               "os": "macos"
             },
             "bindings": [
+              {
+                "id": "bind-mac-lan",
+                "instance_id": "engine:lan",
+                "state": "authorized",
+                "sync_enabled": true,
+                "revision": 1,
+                "connection": "disconnected"
+              },
               {
                 "id": "bind-mac-tailcat",
                 "instance_id": "builtin.tailcat",
@@ -529,6 +537,14 @@
                 "last_active_offset_ms": -300000,
                 "connection": "connected",
                 "relay_route_ready": false
+              },
+              {
+                "id": "bind-linux-lan",
+                "instance_id": "engine:lan",
+                "state": "authorized",
+                "sync_enabled": true,
+                "revision": 1,
+                "connection": "disconnected"
               }
             ]
           },
@@ -554,6 +570,44 @@
                 "last_active_offset_ms": -14400000,
                 "connection": "disconnected",
                 "relay_route_ready": true
+              }
+            ]
+          },
+          {
+            "id": "demo-device-win",
+            "name": "Windows",
+            "reported_name": "Windows",
+            "fingerprint": "1234 5678 90AB CDEF FEDC BA09 8765 4321",
+            "trust": "trusted",
+            "revision": 1,
+            "updated_offset_ms": -120000,
+            "bindings": [
+              {
+                "id": "bind-win-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": true,
+                "revision": 1,
+                "connection": "connecting"
+              }
+            ]
+          },
+          {
+            "id": "demo-device-phone",
+            "name": "Android",
+            "reported_name": "Android",
+            "fingerprint": "CDAB 4321 8790 FECD 1234 5678 90AB CDEF",
+            "trust": "trusted",
+            "revision": 1,
+            "updated_offset_ms": -120000,
+            "bindings": [
+              {
+                "id": "bind-phone-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": false,
+                "revision": 1,
+                "connection": "connected"
               }
             ]
           }

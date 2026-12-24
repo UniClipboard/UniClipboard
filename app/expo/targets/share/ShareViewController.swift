@@ -2,10 +2,24 @@ import SwiftUI
 import UIKit
 
 final class ShareViewController: UIViewController {
-  private let model = ShareModel()
+  private var model: ShareModel?
+  private var started = false
 
-  override func viewDidLoad() {
-    super.viewDidLoad()
+  override func viewIsAppearing(_ animated: Bool) {
+    super.viewIsAppearing(animated)
+    guard !started, let context = extensionContext else { return }
+    started = true
+    let inputs = context.inputItems as? [NSExtensionItem] ?? []
+    let providers = inputs.flatMap { $0.attachments ?? [] }
+    if let id = Bundle.main.bundleIdentifier,
+       providers.contains(where: { $0.registeredTypeIdentifiers.contains(ShareDraft.hostMarker(for: id)) }) {
+      // The presenting app owns the Engine and the original items.
+      context.completeRequest(returningItems: nil)
+      return
+    }
+
+    let model = ShareModel()
+    self.model = model
     view.backgroundColor = .systemGroupedBackground
     let host = UIHostingController(rootView: ShareSheet(model: model))
     addChild(host)
@@ -26,11 +40,6 @@ final class ShareViewController: UIViewController {
       return await scene.open(url, options: nil)
     }
     model.setLocked = { [weak self] locked in self?.isModalInPresentation = locked }
-  }
-
-  override func viewIsAppearing(_ animated: Bool) {
-    super.viewIsAppearing(animated)
-    guard let context = extensionContext, model.finish == nil, model.phase != .closing else { return }
     model.finish = { completed in
       // This metadata access neither requests paste permission nor reads
       // content. Preserve the host's manual-only rule across process launch.
@@ -38,12 +47,11 @@ final class ShareViewController: UIViewController {
       if completed { context.completeRequest(returningItems: nil) }
       else { context.cancelRequest(withError: CocoaError(.userCancelled)) }
     }
-    let inputs = context.inputItems as? [NSExtensionItem] ?? []
-    model.prepare(inputs.flatMap { $0.attachments ?? [] })
+    model.prepare(providers)
   }
 
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
-    if isBeingDismissed || presentedViewController == nil { model.close() }
+    if isBeingDismissed || presentedViewController == nil { model?.close() }
   }
 }

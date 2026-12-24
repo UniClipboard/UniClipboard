@@ -12,6 +12,7 @@ The Unic mobile app (iOS and Android) embeds the full sync engine with a local d
 - In **Devices → Add Device**, tap the [nearby device](./devices) that matches the other device’s 4-digit label. Verify the full fingerprint and tap **Confirm & Connect** on both devices. You can cancel anytime while waiting.
   - If the other device is missing, look under **Can’t find a nearby device? Try another way to connect**. Tap **Scan pairing QR code** or **Enter 6-digit code**. To enter the code on the other device instead, tap **Show This Device’s Code**.
   - New pairings default to **Automatic sync**; choose **LAN Direct only** under **Advanced** to restrict a pairing to your local network.
+  - After switching networks, open **Devices** to check the [connection status](./devices#manage-devices--pause-sync). A device shows **Connected** if any approved path is connected with automatic sync on.
   - On Android, nearby discovery requires Android 14 or later—allow local network access when prompted (or tap the button on the Nearby Devices card to request permission again, or use a 6-digit code).
 - **Export & Share**: For a single image or video file (including PNG or MP4 received from another device), long-press its card or open **More** in details and choose **Save to gallery**. Use **Save file** for other files. Details also open web links and the system share sheet.
 - **Storage & Diagnostics**: Manage storage limits, clear preview caches, or [import v1 history](../migration/v1-to-v2) under **Settings → Storage**; export redacted [diagnostic logs](../help/export-diagnostic-logs) under **Settings → Diagnostic logs**. Builds with telemetry also show a telemetry switch in Settings.
@@ -93,6 +94,13 @@ Choose a paired device even if it is offline. Unic uses an available LAN Direct 
 Tap **Unic ↗** to open the app. This does not save or send your draft. If iOS keeps the share sheet open, you can still send from there or open Unic manually.
 
 To add Unic to Favorites in the share sheet, follow the steps in **Settings → Share** in Unic.
+
+**Sharing from Unic itself**
+
+When you share a history item, selected text or a [diagnostic bundle](../help/export-diagnostic-logs) from Unic, choose **Unic** in the share sheet. If you have two versions installed, choose the one you started from. Unic saves the item in local history and opens **Send to**. Closing the panel before sending keeps the local copy.
+
+- To send to one device, tap its card. This starts the transfer immediately.
+- To send to several devices, tap **Select** first. Choose the devices, check the count and tap the send button.
 
 ### 4. Sync the Clipboard with Shortcuts
 

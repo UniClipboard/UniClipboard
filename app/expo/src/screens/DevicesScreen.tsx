@@ -16,12 +16,11 @@ import { usePairingUIStore } from '@/screens/pairing/pairingStore';
 import {
   deviceCategory,
   deviceDisplayName,
-  deviceStatusKind,
   formatDeviceInfoLabel,
   formatFingerprintLines,
   formatFingerprintShort,
   needsDeviceApproval,
-  sortTrustedDevices,
+  trustedDeviceRows,
   syncCompatibilityLabel,
 } from '@/screens/pairing/pairingUtils';
 import { usePairingFlow } from '@/screens/pairing/usePairingFlow';
@@ -87,8 +86,8 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
 
   const store = useEngineStore.getState();
   const pendingDevices = devices.filter(needsDeviceApproval);
-  const trustedDevices = sortTrustedDevices(devices.filter((d) => d.trust === 'trusted'));
-  const trusted = trustedDevices.find((d) => d.id === selectedDeviceID);
+  const trustedDevices = trustedDeviceRows(devices);
+  const trusted = trustedDevices.find(({ device }) => device.id === selectedDeviceID)?.device;
 
   const titleStyle = { color: theme.colors.textPrimary, fontSize: 18, fontWeight: '700' as const };
   const inputStyle = {
@@ -139,7 +138,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
             ? [
                 {
                   title: `${pair('trusted')} · ${trustedDevices.length}`,
-                  rows: trustedDevices.map((device) => ({
+                  rows: trustedDevices.map(({ device, kind }) => ({
                     id: `device-${device.id}`,
                     leading: (
                       <DeviceAvatar
@@ -152,7 +151,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                     description: [syncCompatibilityLabel(device, pair), formatDeviceInfoLabel(device, pair)]
                       .filter(Boolean)
                       .join(' · '),
-                    value: pair(deviceStatusKind(device)),
+                    value: pair(kind),
                     onPress: () => {
                       setName(device.name || device.reported_name || '');
                       setSelectedDeviceID(device.id);

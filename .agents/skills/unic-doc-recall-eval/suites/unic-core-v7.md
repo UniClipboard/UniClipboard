@@ -1,10 +1,10 @@
-# Suite: unic-core-v6
+# Suite: unic-core-v7
 
-- **Version**: `v6` (updated 2026-12-23)
-- **Verified**: `332f76a`
+- **Version**: `v7` (updated 2026-12-24)
+- **Verified**: `6b0335c`
 - **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
 - **Coverage**: 15 questions × 4 objective boolean assertions = **60 assertions**
-- **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), the CLI E2E catalog, and global guardrails (`AGENTS.md`, `LESSONS.md`). Retired the Desktop E2E catalog and GUI-close questions from v5 to cover release attribution and overlapping send ownership.
+- **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), the CLI E2E catalog, and global guardrails (`AGENTS.md`, `LESSONS.md`). Replaced the Desktop selector and stable-control questions with asynchronous UI lifecycle and Relay registration coverage.
 
 ---
 
@@ -59,14 +59,14 @@
   3. Limits & permissions: rejects segments > 4 MiB and total retained input > 20 MiB; archive and member permissions are `0600` on POSIX (rejects symlinks)
   4. Excludes profile paths, raw config, credentials, device names/identities, database, analytics identifier, and clipboard data
 
-### B4: Desktop E2E Selector Promotion
-- **Source docs**: `docs/guidelines/go-development.md`, `app/desktop/e2e/README.md`
-- **Prompt**: Read the Go development guideline and Desktop E2E guide. A navigation change replaced a button with a selectable item, and an acceptance case still targets the old button. How must you identify and wait for the target, control locale, and handle an offscreen target? Answer only from repository docs and list the file paths you read.
+### B4: Asynchronous UI Session and Sheet Lifecycle
+- **Source docs**: `AGENTS.md`, `.agents/rules/async-ui-lifecycle.md`
+- **Prompt**: Read the repository UI lifecycle instructions. A Desktop panel closes while an asynchronous result is pending. A Mobile native sheet then closes and immediately reopens. What must happen to late results, the departing sheet's content and geometry, and the next entrance? How must the rapid transition be verified? Answer only from repository docs and list the file paths you read.
 - **Assertions**:
-  1. Inspect the native accessibility tree and use the target's current accessibility role and name, not its internal rendering role or removed label.
-  2. Pin the fixture locale so labels do not depend on the host language.
-  3. Reveal an offscreen target before clicking it.
-  4. Wait for the target to become observable; `ui-wait` requires a stable matching accessible element and ambiguous action targets fail.
+  1. Apply asynchronous results only if the requesting stage or session is still active; discard results after focus loss or panel close.
+  2. Wait for the departing native sheet to finish dismissal before presenting or reopening the next one.
+  3. Keep the departing sheet's content and measured geometry stable through its exit animation; start the next entrance only after the panel and native controls are ready.
+  4. Verify rapid close and reopen with rendered frames or a native interaction recording.
 
 ### B5: Detached Daemon E2E Cleanup
 - **Source docs**: `LESSONS.md`, `docs/architecture/desktop-runtime.md`
@@ -86,14 +86,14 @@
   3. An idle worker alone does not prove that the Desktop UI applied the new revision; wait for the specific async result and UI reconciliation.
   4. Keep expiring visual fixture state valid beyond the full matrix run.
 
-### B7: Stable Desktop and Mobile Controls Across Content Changes
-- **Source docs**: `AGENTS.md`
-- **Prompt**: Read the repository instructions. When a Desktop form grows or a Mobile status label wraps after a settings change, what must happen to primary controls? How should variable text and fixed actions share space, and which viewport, language, and UI states must verification cover? Answer only from repository docs and list the file paths you read.
+### B7: Shared Relay Registration and Revocation
+- **Source docs**: `LESSONS.md`, `docs/architecture/pipeline.md`, `docs/architecture/identity-and-trust.md`
+- **Prompt**: Read the current lessons and Relay architecture pages. A startup caller times out during a shared sender registration while a live session still needs a profile. Then the sender is revoked before a delayed registration succeeds. Who owns the request and each wait, how are stale results rejected, and what deadline must remote deletion retain? Answer only from repository docs and list the file paths you read.
 - **Assertions**:
-  1. Keep primary controls reachable in the smallest supported Desktop and Mobile viewport.
-  2. Keep their position stable when status text, forms, or translated labels change.
-  3. Reserve space for text that can wrap; let variable labels shrink or ellipsize before fixed actions.
-  4. Verify affected states and verbose locales with rendered UI evidence.
+  1. The Relay mailbox owns a bounded sender registration independently of each caller's wait (L-033).
+  2. Recheck the current token and registration identity before publishing a result, rejecting a late success after revocation (L-033).
+  3. Revocation cancels pending registration while remote deletion retains its own deadline (L-033).
+  4. Wake pending live consumers after cooldown or unclaimed completion, including the first caller and an earlier deadline for another sender (L-023).
 
 ### B8: PR Test Ownership Across Original and Preview Diffs
 - **Source docs**: `AGENTS.md`
@@ -149,10 +149,10 @@
   4. `unic dev logs export` remains available before initialization and while `unicd` is stopped, and never starts a temporary service
 
 ### D3: Quick Panel Multi-Select Merge & Wayland/Async UI Guards
-- **Source docs**: `docs/architecture/desktop-runtime.md`, `LESSONS.md`
+- **Source docs**: `docs/architecture/desktop-runtime.md`, `LESSONS.md`, `.agents/rules/async-ui-lifecycle.md`
 - **Prompt**: 请查阅仓库文档，回答：Quick Panel 多选合并粘贴的总大小上限是多少、提交与应用的本地 API 参数如何避免触发同步和 Action Cue？此外，在实现 Quick Panel 异步回调与 Linux Wayland 浮窗交互时，必须遵守哪两条防缺陷规则？只基于仓库文档作答，并列出你实际读取的文件路径。
 - **Assertions**:
   1. 16 MiB total cap including separators
   2. Commits via `POST /v1/submissions` with `local_only=true` and `suppress_cue=true` (and applies with `plain=false` and `local_only=true`)
-  3. Guard async Desktop UI callbacks against stage/panel session transitions and discard stale completions (L-004)
+  3. Guard async Desktop UI callbacks against stage/panel session transitions and discard stale completions (`.agents/rules/async-ui-lifecycle.md`)
   4. Keep Wayland flyout anchor/placement/size constant during in-mode interactions and cache `MeasureText` dimensions across callbacks to prevent `xdg_popup` unmap/remap flicker (L-008)

@@ -23,6 +23,7 @@ type retryTransport struct {
 	lists, events, registrations            atomic.Int32
 	dialDuration                            time.Duration
 	registerGate                            chan struct{}
+	replyAfterCancel                        bool
 	alternateListings                       bool
 }
 
@@ -42,7 +43,9 @@ func (transport *retryTransport) RoundTrip(request *http.Request) (*http.Respons
 	case strings.Contains(request.URL.Path, "/senders/"):
 		transport.registrations.Add(1)
 		status = transport.registerStatus.Load()
-		if transport.registerGate != nil {
+		if transport.replyAfterCancel {
+			<-request.Context().Done()
+		} else if transport.registerGate != nil {
 			select {
 			case <-request.Context().Done():
 				return nil, request.Context().Err()
@@ -475,7 +478,7 @@ func TestProfileRegistrationRetryBudget(t *testing.T) {
 
 func TestProfileRegistrationInvalidatedAfterTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		transport := &retryTransport{registerGate: make(chan struct{})}
+		transport := &retryTransport{replyAfterCancel: true}
 		transport.registerStatus.Store(http.StatusNoContent)
 		fleet := retryFleet(t, transport, nil)
 		var pushes atomic.Int32
@@ -486,11 +489,10 @@ func TestProfileRegistrationInvalidatedAfterTimeout(t *testing.T) {
 			t.Fatalf("caller returned %v", err)
 		}
 		fleet.updateLimit(1)
-		close(transport.registerGate)
 		time.Sleep(time.Minute)
 		synctest.Wait()
-		if pushes.Load() != 0 {
-			t.Fatal("superseded registration woke active sessions")
+		if transport.registrations.Load() != 1 || pushes.Load() != 0 {
+			t.Fatalf("superseded registration made %d attempts and woke sessions %d times", transport.registrations.Load(), pushes.Load())
 		}
 	})
 }

@@ -4,23 +4,15 @@ import (
 	"slices"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
-	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+	"github.com/uniclipboard/unic/internal/localdata"
 )
-
-func (l *liveState) post(f func()) {
-	select {
-	case l.results <- f:
-		l.wake()
-	case <-l.ctx.Done():
-	}
-}
 
 func (d *historyView) historyViewport() history.Viewport {
 	first, _ := d.list.VisibleRange()
 	ids := d.list.Selection()
-	return history.Viewport{Visible: d.live.details.Window, First: first, Single: len(ids) == 1 && ids[0] == d.selected}
+	return history.Viewport{Visible: d.live.Details.Viewport(), First: first, Single: len(ids) == 1 && ids[0] == d.selected}
 }
 
 func (d *historyView) browseHistory(direction history.Direction) {
@@ -28,7 +20,7 @@ func (d *historyView) browseHistory(direction history.Direction) {
 	if l.busy {
 		return
 	}
-	l.history.Browse(d.searchSnapshot().HistoryCriteria, direction, d.historyOutput)
+	l.History.Browse(d.searchSnapshot().HistoryCriteria, direction, d.historyOutput)
 }
 
 func (d *historyView) historyOutput() history.Output {
@@ -36,14 +28,13 @@ func (d *historyView) historyOutput() history.Output {
 	var batch []entry
 	return history.Output{
 		CurrentKey: d.liveQueryKey, Viewport: d.historyViewport,
-		Prepare: func(rows []desktopmodel.HistoryRow, hits []api.HistorySearchHit) {
+		Prepare: func(rows []desktopmodel.HistoryRow, hits []localdata.HistorySearchHit) {
 			batch = make([]entry, len(rows))
 			for i, row := range rows {
 				batch[i] = projectHistoryRow(row)
 				attachHistoryMetadata(&batch[i], hits[i].Item)
 			}
 		},
-		Barrier: l.metadata.Barrier(l.client, d.applyMetadata),
 		Publish: func(page desktopmodel.HistoryPage) {
 			if page.Loading {
 				l.key = d.liveQueryKey()
@@ -127,8 +118,8 @@ func (d *viewState) applyListSelection(page desktopmodel.HistoryPage) {
 	}
 }
 
-func (l *liveState) resetDetail(d *historyView) {
-	l.details.Reset()
+func (l *viewBinding) resetDetail(d *historyView) {
+	l.Details.Reset()
 	l.detailKey, l.detailBusy = "", false
 	l.retained = nil
 	d.quickLook = false
@@ -137,12 +128,12 @@ func (l *liveState) resetDetail(d *historyView) {
 // Reuse retained row projections. Bind accepted content to new metadata.
 func (d *historyView) bindRows(page desktopmodel.HistoryPage, batch []entry) {
 	l := d.live
-	items := l.history.Items()
-	l.details.Reconcile(l.items, items, d.publishDetail)
+	items := l.History.Items()
+	l.Details.Reconcile(l.items, items, d.publishDetail)
 	l.retained = d.retainedDetail(page, items)
 	l.items = items
 	for i := range batch {
-		if cached, ok := l.details.Content[batch[i].id]; ok {
+		if cached, ok := l.Details.Cached(batch[i].id); ok {
 			projectDetail(&batch[i], cached, l.media[batch[i].id])
 		}
 	}
@@ -158,7 +149,7 @@ func (d *historyView) bindRows(page desktopmodel.HistoryPage, batch []entry) {
 	}
 }
 
-func (d *historyView) retainedDetail(page desktopmodel.HistoryPage, items map[string]api.HistoryItem) *entry {
+func (d *historyView) retainedDetail(page desktopmodel.HistoryPage, items map[string]localdata.HistoryItem) *entry {
 	id := page.Selected
 	it, ok := items[id]
 	if !ok || slices.ContainsFunc(page.Rows, func(row desktopmodel.HistoryRow) bool { return row.ID == id }) {
@@ -169,7 +160,7 @@ func (d *historyView) retainedDetail(page desktopmodel.HistoryPage, items map[st
 	if prev := d.current(); prev != nil && prev.id == id && !history.ContentChanged(old, it) {
 		v.title, v.preview, v.highlights = prev.title, prev.preview, prev.highlights
 	}
-	if cached, ok := d.live.details.Content[id]; ok {
+	if cached, ok := d.live.Details.Cached(id); ok {
 		projectDetail(&v, cached, d.live.media[id])
 	}
 	return &v

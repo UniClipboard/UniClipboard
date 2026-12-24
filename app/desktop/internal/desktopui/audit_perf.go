@@ -114,7 +114,7 @@ func (d *viewState) renderAuditPerfToolbar(k desktopkit.Kit, controlH, controlR 
 			d.renderAuditPerfWindowSelect(k).Key("perf-window").Style(style.Height(controlH), style.Radius(controlR))
 		})
 		ui.DynamicOn(func() bool {
-			d.viewRevision().Get()
+			d.updates.audit.signal().Get()
 			return d.auditPerfShowBusy()
 		}, func(busy bool) {
 			k.ToolbarIconButton(desktopkit.ToolbarIconButtonProps{
@@ -242,7 +242,7 @@ func (d *viewState) perfMetaFor(k desktopkit.Kit, p engineapi.AuditPluginPerfSer
 }
 
 func (d *viewState) renderAuditPerfViewResponsive(k desktopkit.Kit, pal auditPalette, width func() float32) {
-	revision := d.viewRevision()
+	revision := d.updates.audit.signal()
 	bodyWidth := func() int {
 		switch w := width(); {
 		case w > 0 && w < 760:
@@ -307,7 +307,7 @@ func (d *viewState) renderAuditPerfViewResponsive(k desktopkit.Kit, pal auditPal
 
 func (d *viewState) renderAuditPerfRangeControls(k desktopkit.Kit, pal auditPalette, narrow func() bool) {
 	custom := func() bool {
-		d.viewRevision().Get()
+		d.updates.audit.signal().Get()
 		return d.auditPerfWindow() == "custom"
 	}
 	ui.Show(func() bool { return custom() || narrow() }, func() {
@@ -330,7 +330,7 @@ func (d *viewState) renderAuditPerfRangeControls(k desktopkit.Kit, pal auditPale
 						ui.Column().Key(f.key).Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
 							ui.Text(f.label).Style(style.FontSize(11), style.TextColor(k.Color("text-secondary")))
 							ui.DynamicOn(func() bool {
-								d.viewRevision().Get()
+								d.updates.audit.signal().Get()
 								return perf.rangeError
 							}, func(invalid bool) {
 								var errorText string
@@ -362,7 +362,7 @@ func (d *viewState) renderAuditPerfRangeControls(k desktopkit.Kit, pal auditPale
 }
 
 func (d *viewState) renderAuditPerfEmpty(k desktopkit.Kit, pal auditPalette) {
-	loading := func() bool { d.viewRevision().Get(); return d.audit.Performance.Loading }
+	loading := func() bool { d.updates.audit.signal().Get(); return d.audit.Performance.Loading }
 	msg := func() string {
 		if loading() {
 			return d.tr("正在采样插件性能数据…")
@@ -740,7 +740,7 @@ func (d *viewState) renderPerfLegendRow(k desktopkit.Kit, pal auditPalette, seri
 }
 
 func (d *viewState) renderPerfLegendChip(k desktopkit.Kit, pal auditPalette, series perfChartSeries) {
-	focused := func() bool { d.viewRevision().Get(); return d.audit.perf.focusedSeries == series.id }
+	focused := func() bool { d.updates.audit.signal().Get(); return d.audit.perf.focusedSeries == series.id }
 	chip := ui.ButtonBase().Key(series.id).Label(fmt.Sprintf(d.tr("聚焦 %s"), series.name)).
 		Style(style.Padding(3, 8), style.Gap(5), style.Radius(999), style.Align(style.Center),
 			style.BorderWidth(1), style.Dynamic(func() style.Attr {
@@ -879,7 +879,7 @@ func (d *viewState) renderAuditPerfMultiChart(
 	crossCol := k.Color("accent-500")
 	maxVal := perfChartMaxVal(series)
 	focused := ui.NewMemo(func() string {
-		d.viewRevision().Get()
+		d.updates.audit.signal().Get()
 		return d.audit.perf.focusedSeries
 	})
 	c := ui.Current()
@@ -1221,7 +1221,7 @@ func (d *viewState) renderAuditPerfTable(k desktopkit.Kit, pal auditPalette, dat
 				ascending bool
 			}
 			ui.DynamicOn(func() sortOrder {
-				d.viewRevision().Get()
+				d.updates.audit.signal().Get()
 				return sortOrder{d.auditPerfSortCol(), d.audit.perf.sortAsc}
 			}, func(order sortOrder) {
 				sorted := sortPerfPlugins(data.Plugins, order.column, order.ascending)
@@ -1243,7 +1243,7 @@ func (d *viewState) renderAuditPerfTableHeader(k desktopkit.Kit, pal auditPalett
 }
 
 func (d *viewState) renderPerfSortHeader(k desktopkit.Kit, col, accessLabel, displayLabel string, w float32) {
-	active := func() bool { d.viewRevision().Get(); return d.auditPerfSortCol() == col }
+	active := func() bool { d.updates.audit.signal().Get(); return d.auditPerfSortCol() == col }
 	accent := k.Color("accent-600")
 	if k.Dark {
 		accent = k.Color("accent-400")
@@ -1289,7 +1289,7 @@ func (d *viewState) renderAuditPerfTableRow(
 ) {
 	row := ui.ButtonBase().Key(p.ID).Label(m.name).Style(style.Padding(10, 14), style.Gap(12), style.Align(style.Center), style.Justify(style.Start),
 		style.Dynamic(func() style.Attr {
-			d.viewRevision().Get()
+			d.updates.audit.signal().Get()
 			if d.audit.perf.focusedSeries == p.ID {
 				return style.Background(pal.rowSelected)
 			}

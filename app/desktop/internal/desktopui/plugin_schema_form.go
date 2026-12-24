@@ -13,19 +13,18 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/plugins"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
-	desktopsettings "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	api "github.com/uniclipboard/unic/internal/localapi"
-	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/marketplace"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/plugins"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
+	"github.com/uniclipboard/unic/internal/localdata"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/settings"
 )
 
-func (d *viewState) externalPluginStatus(item api.PluginInfo) (string, desktopkit.StatusTone) {
-	var backends []api.SyncBackendInfo
+func (d *viewState) externalPluginStatus(item localdata.PluginInfo) (string, desktopkit.StatusTone) {
+	var backends []localdata.SyncBackendInfo
 	if d.live != nil {
 		backends = d.live.syncBackends
 	}
@@ -51,7 +50,7 @@ func (d *viewState) externalPluginStatus(item api.PluginInfo) (string, desktopki
 // pluginDisplay resolves the name and summary shown for an installed external
 // plugin: the manifest text for the current language, then the marketplace
 // entry, then the bare plugin ID. The summary may be empty.
-func (d *viewState) pluginDisplay(item api.PluginInfo) (name, summary string) {
+func (d *viewState) pluginDisplay(item localdata.PluginInfo) (name, summary string) {
 	name, summary = item.Name, item.Summary
 	if text, ok := settings.Pick(item.I18N, d.currentLanguage()); ok {
 		if text.Name != "" {
@@ -77,7 +76,7 @@ func (d *viewState) pluginDisplay(item api.PluginInfo) (name, summary string) {
 
 // pluginSubtitle is the line under a plugin name. It never repeats the plugin
 // ID when the ID is already the title.
-func pluginSubtitle(item api.PluginInfo, summary string) string {
+func pluginSubtitle(item localdata.PluginInfo, summary string) string {
 	if summary != "" {
 		return summary
 	}
@@ -87,7 +86,7 @@ func pluginSubtitle(item api.PluginInfo, summary string) string {
 	return "v" + item.Version
 }
 
-func (d *viewState) externalPluginCapsLabel(item api.PluginInfo) string {
+func (d *viewState) externalPluginCapsLabel(item localdata.PluginInfo) string {
 	var parts []string
 	for _, capName := range item.Capabilities {
 		switch capName {
@@ -113,7 +112,7 @@ func (d *viewState) externalPluginCapsLabel(item api.PluginInfo) string {
 	return strings.Join(parts, " · ")
 }
 
-func (d *viewState) externalPluginUpdateButton(k desktopkit.Kit, cat api.MarketplaceEntry, title string, updateTask *marketplace.Task) {
+func (d *viewState) externalPluginUpdateButton(k desktopkit.Kit, cat localdata.MarketplaceEntry, title string, updateTask *marketplace.Task) {
 	if updateTask != nil {
 		cancelLabel := d.tr("取消更新")
 		if updateTask.Cancelling {
@@ -141,7 +140,7 @@ func (d *viewState) externalPluginUpdateButton(k desktopkit.Kit, cat api.Marketp
 	})
 }
 
-func (d *viewState) externalPluginProcessorPolicy(k desktopkit.Kit, item api.PluginInfo, cfg config.Config, isGuard bool) {
+func (d *viewState) externalPluginProcessorPolicy(k desktopkit.Kit, item localdata.PluginInfo, cfg form.Fields, isGuard bool) {
 	controlFooter := ""
 	if isGuard {
 		controlFooter = d.tr("此插件运行在前置拦截阶段，始终先于常规处理器与所有同步后端执行。")
@@ -169,14 +168,14 @@ func (d *viewState) externalPluginProcessorPolicy(k desktopkit.Kit, item api.Plu
 			}
 			ui.Box().Key("on-error-box").Style(s.Width(220)).Children(func() {
 				d.pluginSelect(policy, d.tr("处理失败时"), items, func(policy string) {
-					d.editSettings(desktopsettings.PluginErrorPolicy(item.ID, policy))
+					d.editSettings(d.live.Settings.PluginErrorPolicy(item.ID, policy))
 				}, k)
 			})
 		}).Key("external-plugin-on-error")
 	}).Key("external-plugin-control")
 }
 
-func (d *viewState) externalPluginDetail(k desktopkit.Kit, item api.PluginInfo, cfg config.Config) {
+func (d *viewState) externalPluginDetail(k desktopkit.Kit, item localdata.PluginInfo, cfg form.Fields) {
 	cat, hasCat := d.installedPluginCatalog(item)
 	title, summary := d.pluginDisplay(item)
 	isProcessor := slices.Contains(item.Capabilities, plugin.CapProcessor)
@@ -204,7 +203,7 @@ func (d *viewState) externalPluginDetail(k desktopkit.Kit, item api.PluginInfo, 
 	d.externalPluginManagement(k, item, title, updating)
 }
 
-func (d *viewState) externalPluginHeader(k desktopkit.Kit, item api.PluginInfo, cat api.MarketplaceEntry, hasCat bool, title, summary string, isGuard bool, updateTask *marketplace.Task) {
+func (d *viewState) externalPluginHeader(k desktopkit.Kit, item localdata.PluginInfo, cat localdata.MarketplaceEntry, hasCat bool, title, summary string, isGuard bool, updateTask *marketplace.Task) {
 	l := d.live
 	p := &d.pluginSettings
 	desc := pluginSubtitle(item, summary)
@@ -248,7 +247,7 @@ func (d *viewState) externalPluginHeader(k desktopkit.Kit, item api.PluginInfo, 
 		func() {
 			if canUpdate || updating {
 				ui.DynamicOn(func() bool {
-					d.viewRevision().Get()
+					d.updates.plugins.signal().Get()
 					return p.form != nil && p.form.Dirty()
 				}, func(_ bool) { d.externalPluginUpdateButton(k, cat, title, updateTask) })
 			}
@@ -266,7 +265,7 @@ func (d *viewState) externalPluginHeader(k desktopkit.Kit, item api.PluginInfo, 
 	)
 }
 
-func (d *viewState) externalPluginFactStrip(k desktopkit.Kit, item api.PluginInfo, cat api.MarketplaceEntry, hasCat bool) {
+func (d *viewState) externalPluginFactStrip(k desktopkit.Kit, item localdata.PluginInfo, cat localdata.MarketplaceEntry, hasCat bool) {
 	canUpdate := d.marketplaceUpdateAvailable(item, cat)
 	verVal := "v" + item.Version
 	if item.Version == "" {
@@ -289,7 +288,7 @@ func (d *viewState) externalPluginFactStrip(k desktopkit.Kit, item api.PluginInf
 	})
 }
 
-func (d *viewState) externalPluginActions(k desktopkit.Kit, item api.PluginInfo) {
+func (d *viewState) externalPluginActions(k desktopkit.Kit, item localdata.PluginInfo) {
 	if len(item.Actions) > 0 {
 		k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("动作")}, func() {
 			for _, a := range item.Actions {
@@ -315,7 +314,7 @@ func (d *viewState) externalPluginActions(k desktopkit.Kit, item api.PluginInfo)
 	}
 }
 
-func (d *viewState) externalPluginIntro(k desktopkit.Kit, cat api.MarketplaceEntry) {
+func (d *viewState) externalPluginIntro(k desktopkit.Kit, cat localdata.MarketplaceEntry) {
 	if len(cat.HowTo) > 0 {
 		ui.Column().Key("external-howto").Style(s.Gap(6)).Children(func() {
 			k.Text(d.tr("如何使用"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true}).Key("h")
@@ -329,7 +328,7 @@ func (d *viewState) externalPluginIntro(k desktopkit.Kit, cat api.MarketplaceEnt
 	}
 }
 
-func (d *viewState) externalPluginSettingsSections(k desktopkit.Kit, item api.PluginInfo, cfg config.Config, isSyncBackend, updating bool) {
+func (d *viewState) externalPluginSettingsSections(k desktopkit.Kit, item localdata.PluginInfo, cfg form.Fields, isSyncBackend, updating bool) {
 	stateText, _ := d.externalPluginStatus(item)
 	if plugins.CanManage(item) {
 
@@ -367,10 +366,10 @@ func (d *viewState) externalPluginSettingsSections(k desktopkit.Kit, item api.Pl
 	}
 }
 
-func (d *viewState) externalPluginSourceSection(k desktopkit.Kit, item api.PluginInfo, isProcessor, isGuard bool) {
+func (d *viewState) externalPluginSourceSection(k desktopkit.Kit, item localdata.PluginInfo, isProcessor, isGuard bool) {
 	p := &d.pluginSettings
 	ui.DynamicOn(func() bool {
-		d.viewRevision().Get()
+		d.updates.plugins.signal().Get()
 		return p.detailTechOpen
 	}, func(open bool) {
 		techIcon := desktopkit.IconChevronRight
@@ -389,7 +388,7 @@ func (d *viewState) externalPluginSourceSection(k desktopkit.Kit, item api.Plugi
 	})
 }
 
-func (d *viewState) externalPluginSourceFacts(k desktopkit.Kit, item api.PluginInfo, isProcessor, isGuard bool) {
+func (d *viewState) externalPluginSourceFacts(k desktopkit.Kit, item localdata.PluginInfo, isProcessor, isGuard bool) {
 	runningVer := d.tr("未运行")
 	if item.RunningVersion != "" {
 		runningVer = "v" + item.RunningVersion
@@ -415,7 +414,7 @@ func (d *viewState) externalPluginSourceFacts(k desktopkit.Kit, item api.PluginI
 	k.FactList(desktopkit.FactListProps{Label: d.tr("来源信息"), Facts: facts}).Key("external-plugin-facts")
 }
 
-func (d *viewState) externalPluginManagement(k desktopkit.Kit, item api.PluginInfo, title string, updating bool) {
+func (d *viewState) externalPluginManagement(k desktopkit.Kit, item localdata.PluginInfo, title string, updating bool) {
 	l := d.live
 	p := &d.pluginSettings
 	if item.HasPrevious || item.Source != "local" {
@@ -457,14 +456,14 @@ func (d *viewState) externalPluginManagement(k desktopkit.Kit, item api.PluginIn
 	}
 }
 
-func (d *viewState) externalPluginSettings(k desktopkit.Kit, item api.PluginInfo, updating bool) {
+func (d *viewState) externalPluginSettings(k desktopkit.Kit, item localdata.PluginInfo, updating bool) {
 	p := &d.pluginSettings
 	type mount struct {
 		form       *plugins.Form
 		generation uint64
 	}
 	ui.DynamicOn(func() mount {
-		d.viewRevision().Get()
+		d.updates.plugins.signal().Get()
 		if p.form == nil {
 			return mount{}
 		}
@@ -486,11 +485,11 @@ func (d *viewState) pluginFormBusy() bool {
 	if d.pluginBusy() {
 		return true
 	}
-	started := d.live.pluginSession.FormReadSince
+	started := d.live.Plugins.FormReadSince
 	return !started.IsZero() && time.Since(started) >= foregroundLoadingIndicatorDelay
 }
 
-func (d *viewState) pluginSettingsRetry(k desktopkit.Kit, item api.PluginInfo, disabled func() bool, updating bool) {
+func (d *viewState) pluginSettingsRetry(k desktopkit.Kit, item localdata.PluginInfo, disabled func() bool, updating bool) {
 	p := &d.pluginSettings
 	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("插件设置")}, func() {
 		d.managementButtons(k, item)
@@ -519,7 +518,7 @@ func (d *viewState) pluginFormActions(k desktopkit.Kit, id string, f *plugins.Fo
 				}
 			})
 			k.Button(d.tr("保存"), desktopkit.ButtonProps{Variant: desktopkit.Primary}).Key("save-plugin-settings").
-				Disabled(func() bool { d.viewRevision().Get(); return !f.Valid() || disabled() }).OnClick(func() {
+				Disabled(func() bool { d.updates.plugins.signal().Get(); return !f.Valid() || disabled() }).OnClick(func() {
 				if !updating {
 					d.requestPluginForm(id, f, true)
 				}
@@ -530,7 +529,7 @@ func (d *viewState) pluginFormActions(k desktopkit.Kit, id string, f *plugins.Fo
 
 func (d *viewState) pluginFormStatus(k desktopkit.Kit, f *plugins.Form) {
 	ui.DynamicOn(func() string {
-		d.viewRevision().Get()
+		d.updates.plugins.signal().Get()
 		dirty := f.Dirty()
 		switch {
 		case f.ShowInvalid():
@@ -606,11 +605,11 @@ func (d *viewState) syncPluginUnsavedToast() {
 	})
 }
 
-func (d *viewState) createPluginInstance(k desktopkit.Kit, item api.PluginInfo) {
+func (d *viewState) createPluginInstance(k desktopkit.Kit, item localdata.PluginInfo) {
 	l := d.live
 	p := &d.pluginSettings
 	ui.DynamicOn(func() bool {
-		d.viewRevision().Get()
+		d.updates.plugins.signal().Get()
 		return p.createInstanceOpen
 	}, func(open bool) {
 		toggleIcon := desktopkit.IconChevronRight
@@ -621,7 +620,7 @@ func (d *viewState) createPluginInstance(k desktopkit.Kit, item api.PluginInfo) 
 			k.Button(d.tr("新增同步实例"), desktopkit.ButtonProps{Variant: desktopkit.Link, Icon: toggleIcon}).Key("create-instance-toggle").OnClick(func() {
 				p.createInstanceOpen = !open
 				if p.createInstanceOpen && strings.TrimSpace(p.instanceName) == "" {
-					p.instanceName = plugins.InstanceID(item.ImplementationID, "", l.market.Installed)
+					p.instanceName = plugins.InstanceID(item.ImplementationID, "", l.Market.Installed)
 				}
 				d.publishView()
 			})
@@ -629,7 +628,7 @@ func (d *viewState) createPluginInstance(k desktopkit.Kit, item api.PluginInfo) 
 		if !open {
 			return
 		}
-		suggested := plugins.InstanceID(item.ImplementationID, "", l.market.Installed)
+		suggested := plugins.InstanceID(item.ImplementationID, "", l.Market.Installed)
 		draft := ui.NewSignal(p.instanceName)
 		k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("新增同步实例")}, func() {
 			k.SettingsRow(desktopkit.SettingsRowProps{
@@ -647,8 +646,8 @@ func (d *viewState) createPluginInstance(k desktopkit.Kit, item api.PluginInfo) 
 						if l.busy {
 							return
 						}
-						targetID := plugins.InstanceID(item.ImplementationID, draft.Peek(), l.market.Installed)
-						edit := desktopsettings.CreateInstance(item.ImplementationID, targetID)
+						targetID := plugins.InstanceID(item.ImplementationID, draft.Peek(), l.Market.Installed)
+						edit := d.live.Settings.CreateInstance(item.ImplementationID, targetID)
 						original := draft.Peek()
 						d.saveSettings(edit, refresh.Config|refresh.Plugins|refresh.Devices, "实例已创建。请配置并启用。", func() {
 							if p.instanceName == original {
@@ -712,7 +711,7 @@ func isBlockSchemaField(field *settings.Schema) bool {
 }
 
 // pluginFormTopLevel renders each x-unic-ui.group as its own settings card.
-func (d *viewState) pluginFormTopLevel(k desktopkit.Kit, item api.PluginInfo, f *plugins.Form, disabled func() bool) {
+func (d *viewState) pluginFormTopLevel(k desktopkit.Kit, item localdata.PluginInfo, f *plugins.Form, disabled func() bool) {
 	root := f.Root()
 	names, groups, texts := orderedSchemaGroups(root.Schema, d.currentLanguage())
 	settingsTitle := d.tr("插件设置")
@@ -939,7 +938,7 @@ func (d *viewState) pluginArrayItems(k desktopkit.Kit, property plugins.Property
 		})
 	})
 	d.pluginSchemaError(k, func() string {
-		d.viewRevision().Get()
+		d.updates.plugins.signal().Get()
 		return d.pluginFieldError(field, property.Items())
 	})
 }

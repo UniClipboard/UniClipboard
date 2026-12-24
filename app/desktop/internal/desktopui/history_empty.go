@@ -1,12 +1,10 @@
 package desktopui
 
 import (
-	"context"
 	"fmt"
 	"runtime"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -14,8 +12,6 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	engineapi "github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/internal/clip"
-	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 var emptyBrandLogoSVG = sync.OnceValue(func() *ui.SVG {
@@ -136,7 +132,7 @@ func (d *viewState) isSearchUnavailableState() bool {
 }
 
 func (d *viewState) totalHistoryCount() (int, bool) {
-	if count, ok := d.live.history.ScopeCount("all"); ok {
+	if count, ok := d.live.History.ScopeCount("all"); ok {
 		return int(count), true
 	}
 	if d.nav.Value == "all" && !d.searchSnapshot().HasActiveSearchOrFilter() && d.live.loaded {
@@ -180,11 +176,11 @@ func (d *historyView) activeRelaxations() []historyRelaxation {
 	limit := 4
 	if d.isQuickPanel {
 		limit = 3
-		d.live.history.RequestCounts(queries)
+		d.live.History.RequestCounts(queries)
 	}
 	var out []historyRelaxation
 	for i, query := range queries {
-		count, _ := d.live.history.Count(query)
+		count, _ := d.live.History.Count(query)
 		if count > 0 {
 			dim := dims[i]
 			out = append(out, historyRelaxation{id: dim, label: d.relaxationLabel(dim), count: int(count)})
@@ -264,31 +260,16 @@ func (d *viewState) trySampleCopy() {
 		return
 	}
 	l.startBusy("")
-	request := newRequestID()
-	snap := clip.Snapshot{Parts: []clip.Part{{Format: clip.Text, Data: []byte(sampleText)}}}
-	go func() {
-		ctx, cancel := context.WithTimeout(l.ctx, 5*time.Second)
-		defer cancel()
-		out, err := l.client.Submit(ctx, api.SubmitInput{RequestID: request, Snapshot: snap})
-		select {
-		case l.results <- func() {
-			l.stopBusy()
-			if err != nil {
-				l.message = "无法创建示例内容，请稍后重试。"
-				d.toastError(d.tr(l.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
-				return
-			}
-			d.clearAllHistoryFilters()
-			if out.HistoryID != "" {
-				l.history.PendingID = string(out.HistoryID)
-			}
-			l.history.Reload()
-			d.notice = "已捕获新剪贴板内容"
-		}:
-			l.wake()
-		case <-l.ctx.Done():
+	l.History.CopySample(sampleText, func(err error) {
+		l.stopBusy()
+		if err != nil {
+			l.message = "无法创建示例内容，请稍后重试。"
+			d.toastError(d.tr(l.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
+			return
 		}
-	}()
+		d.clearAllHistoryFilters()
+		d.notice = "已捕获新剪贴板内容"
+	})
 }
 
 // historyEmptyState renders the unified full-canvas empty state for both Empty
@@ -302,7 +283,7 @@ func (d *viewState) historyEmptyState(k desktopkit.Kit) {
 			shell := ui.Column().Key("empty-shell").Style(style.Width(style.Fill), style.MaxWidth(448), style.Align(style.Center), style.Margin(0, 0, 12, 0))
 			shell.Children(func() {
 				ui.Dynamic(func() {
-					d.viewRevision().Get()
+					d.updates.history.signal().Get()
 					switch {
 					case d.isSearchUnavailableState():
 						d.renderEmptySearchUnavailable(k, p)
@@ -344,7 +325,7 @@ func (d *viewState) renderEmptySearchUnavailable(k desktopkit.Kit, p emptyPalett
 			emptyActionButton(k, p, d.tr("重试搜索"), "", "", false, false).OnClick(func() {
 				defer d.publishView()
 				d.live.readError = ""
-				d.live.history.Reload()
+				d.live.History.Reload()
 			})
 		}
 	})

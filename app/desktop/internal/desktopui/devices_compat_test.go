@@ -13,7 +13,7 @@ import (
 
 func TestDevicesActivityRailUpdateIndicator(t *testing.T) {
 	d := newFixtureDesktop(t, "devices", "light")
-	d.live.cancel()
+	d.live.Events.Close()
 	d.pending = nil
 
 	peerIdx := -1
@@ -60,7 +60,7 @@ func TestDevicesActivityRailUpdateIndicator(t *testing.T) {
 func TestDevicesCompatPillPopoverZeroShift(t *testing.T) {
 	d := newFixtureDesktop(t, "devices", "light")
 	setFixtureLanguage(&d.historyView, "zh-CN")
-	d.live.cancel()
+	d.live.Events.Close()
 
 	peerIdx := -1
 	for i := range d.devices {
@@ -121,11 +121,11 @@ func TestDevicesCompatPillPopoverZeroShift(t *testing.T) {
 func TestDevicesCompatUpdateLocalOpensAbout(t *testing.T) {
 	d := newFixtureDesktop(t, "devices", "light")
 	setFixtureLanguage(&d.historyView, "zh-CN")
-	d.live.cancel()
+	d.live.Events.Close()
 
 	checked := false
-	d.live.updates.Read = func() desktopmodel.UpdateStatus { return desktopmodel.UpdateStatus{Supported: true, Owner: "direct"} }
-	d.live.updates.Check = func() { checked = true }
+	fixtureUpdates(d.live).Read = func() desktopmodel.UpdateStatus { return desktopmodel.UpdateStatus{Supported: true, Owner: "direct"} }
+	fixtureUpdates(d.live).Check = func() { checked = true }
 
 	peerIdx := -1
 	for i := range d.devices {

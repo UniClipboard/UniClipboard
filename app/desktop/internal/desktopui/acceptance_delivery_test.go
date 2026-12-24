@@ -42,16 +42,16 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body))}, err
 		})
 	})
-	d := &viewState{language: "zh-CN",
+	d := fixtureView(&viewState{language: "zh-CN",
 		devices: []device{{id: "phone", name: "Phone"}},
 
-		live: &liveState{ctx: ctx, client: client, results: make(chan func(), 1)}, channels: []externalChannel{{id: "channel", name: "WeType"}},
-	}
-	d.live.devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: "phone", Name: "Phone"}}}, false)
-	d.live.delivery = delivery.New(ctx, client, d.live.post)
-	d.live.delivery.Update()
+		live: fixtureBinding(&fixtureOptions{ctx: ctx, client: client, results: make(chan func(), 1)}), channels: []externalChannel{{id: "channel", name: "WeType"}},
+	})
+	fixtureSession(d.live).Devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: "phone", Name: "Phone"}}}, false)
+	d.live.Delivery = delivery.New(ctx, client, d.live.Events.Post)
+	d.live.Delivery.Update()
 	select {
-	case apply := <-d.live.results:
+	case apply := <-fixtureSession(d.live).Results:
 		apply()
 	case <-time.After(5 * time.Second):
 		t.Fatal("operation refresh timed out")
@@ -71,12 +71,12 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 	if retry, ok := tt.AccessByRole(ui.RoleButton, "重试 Phone"); !ok || retry.Disabled || !tt.HasText("离线") || tt.HasText("发送失败") || !tt.HasText("WeType") {
 		t.Fatalf("offline device should be retryable next to the sent channel, texts=%v", tt.Texts())
 	}
-	target, ok := d.live.delivery.Operation("history")
+	target, ok := fixtureDelivery(d.live).Operation("history")
 	if !ok {
 		t.Fatal("missing operation from the local API")
 	}
 	phone := target.Targets[0]
-	if item := d.deliveryTargetItem("send", phone); item.Tone != desktopkit.StatusNeutral || item.Reason != "" {
+	if item := d.deliveryTargetItem("send", delivery.Target(phone)); item.Tone != desktopkit.StatusNeutral || item.Reason != "" {
 		t.Fatalf("offline device should use neutral presentation without a raw error tooltip, item=%+v", item)
 	}
 	d.devices[0].online = true
@@ -86,34 +86,34 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 		t.Fatalf("reconnection should update the label and respect the open disclosure, texts=%v", tt.Texts())
 	}
 	op.Targets[0].Error = &engine.Error{Code: engineapi.CodeSyncDisabled}
-	d.live.delivery.Observe([]engine.Operation{op})
+	fixtureDelivery(d.live).Observe([]engine.Operation{op})
 	d.publishView()
 	tt.Frame()
 	if !tt.HasText("本机暂停同步，未发送") || tt.HasText("未送达") || tt.HasText("发送失败") {
 		t.Fatalf("local sync pause should explain why the item was not sent, texts=%v", tt.Texts())
 	}
-	if item := d.deliveryTargetItem("send", op.Targets[0]); item.Tone != desktopkit.StatusNeutral {
+	if item := d.deliveryTargetItem("send", delivery.Target(op.Targets[0])); item.Tone != desktopkit.StatusNeutral {
 		t.Fatalf("local sync pause should use neutral styling, item=%+v", item)
 	}
 	op.Targets[0] = phone
-	d.live.delivery.Observe([]engine.Operation{op})
+	fixtureDelivery(d.live).Observe([]engine.Operation{op})
 	phone.Error = &engine.Error{Code: engineapi.CodeSyncDisabled}
 	phone.ReceiptStage = engineapi.ReceiptStageLocalWritten
-	if item := d.deliveryTargetItem("send", phone); item.Status != "未收到对端确认" || item.Reason == "" {
+	if item := d.deliveryTargetItem("send", delivery.Target(phone)); item.Status != "未收到对端确认" || item.Reason == "" {
 		t.Fatalf("local write must retain receipt uncertainty, item=%+v", item)
 	}
 	phone.ReceiptStage = ""
 	phone.Error = &engine.Error{Code: engineapi.CodeSourceChanged}
-	if item := d.deliveryTargetItem("send", phone); item.Tone != desktopkit.StatusCritical || item.Reason != "源文件已变更或不存在" {
+	if item := d.deliveryTargetItem("send", delivery.Target(phone)); item.Tone != desktopkit.StatusCritical || item.Reason != "源文件已变更或不存在" {
 		t.Fatalf("explicit failure must retain its reason, item=%+v", item)
 	}
 	phone.Error = &engine.Error{Code: engineapi.CodeLANUnreachable}
 	phone.TransportRoute = engineapi.RouteLANDirect
-	if item := d.deliveryTargetItem("send", phone); item.Tone != desktopkit.StatusCritical || item.Reason != "无法通过局域网连接对端" {
+	if item := d.deliveryTargetItem("send", delivery.Target(phone)); item.Tone != desktopkit.StatusCritical || item.Reason != "无法通过局域网连接对端" {
 		t.Fatalf("LAN Direct failure must retain its reason, item=%+v", item)
 	}
 	// Removing pairing disables a stale action without hiding its receipt.
-	d.live.devices.Accept(api.Status{}, false)
+	fixtureSession(d.live).Devices.Accept(api.Status{}, false)
 	d.publishView()
 	tt.Frame()
 	if retry, ok := tt.AccessByRole(ui.RoleButton, "重试 Phone"); !ok || !retry.Disabled || !tt.HasText("收起") {

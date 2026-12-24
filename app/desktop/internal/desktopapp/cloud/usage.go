@@ -5,6 +5,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cloud"
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	"github.com/uniclipboard/unic/internal/cloudauth"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -23,7 +26,7 @@ func (s *Session) StopUsage() {
 
 func (s *Session) clearUsage() {
 	s.StopUsage()
-	s.Usage = cloudauth.RelayUsage{}
+	s.Usage = port.Usage{}
 	s.UsageFailed = false
 	s.UsageFetchedAt = time.Time{}
 	s.usageLastTryAt = time.Time{}
@@ -31,11 +34,11 @@ func (s *Session) clearUsage() {
 
 // Observe runs on an owner event while Cloud or Sync is visible. There is no
 // recurring quota poll. Only an explicit refresh bypasses the cache limits.
-func (s *Session) Observe(parent context.Context, host Host, refresh bool) {
-	saved := host.Current()
+func (s *Session) Observe(parent context.Context, host port.Host, refresh bool) {
+	saved := s.Current()
 	dir := profileDir(saved)
 	s.load(dir)
-	if !ShowsQuota(saved.Config.Sync.Relay) {
+	if !port.ShowsQuota(settings.RelayView(saved.Config.Sync.Relay)) {
 		s.clearUsage()
 		return
 	}
@@ -65,7 +68,7 @@ func (s *Session) Observe(parent context.Context, host Host, refresh bool) {
 		}
 		host.Post(func() {
 			if parent.Err() == nil && s.usageLastTryAt.Equal(now) {
-				s.acceptUsage(host.Current(), dir, sess, updated, usage, err)
+				s.acceptUsage(s.Current(), dir, sess, updated, usage, err)
 			}
 		})
 	}()
@@ -73,7 +76,7 @@ func (s *Session) Observe(parent context.Context, host Host, refresh bool) {
 
 func (s *Session) acceptUsage(current *config.State, dir string, sess, updated cloudauth.Session, usage cloudauth.RelayUsage, err error) {
 	s.usageCancel, s.UsageLoading = nil, false
-	if profileDir(current) != dir || !ShowsQuota(current.Config.Sync.Relay) || !s.account.SameSignIn(sess) {
+	if profileDir(current) != dir || !port.ShowsQuota(settings.RelayView(current.Config.Sync.Relay)) || !s.account.SameSignIn(sess) {
 		s.clearUsage()
 		return
 	}
@@ -98,7 +101,7 @@ func (s *Session) acceptUsage(current *config.State, dir string, sess, updated c
 	}
 	s.UsageFailed = err != nil
 	if err == nil {
-		s.Usage, s.UsageFetchedAt = usage, time.Now()
+		s.Usage, s.UsageFetchedAt = port.Usage{Tier: usage.Tier, PeriodEnd: usage.PeriodEnd, QuotaBytes: usage.QuotaBytes, UsedBytes: usage.UsedBytes, RemainingBytes: usage.RemainingBytes, MaxTransferBytes: usage.MaxTransferBytes}, time.Now()
 	}
 }
 
@@ -110,23 +113,9 @@ func (s *Session) UsageURL() string {
 	return strings.TrimRight(base, "/") + "/account/usage"
 }
 
-type Level uint8
-
-const (
-	Normal Level = iota
-	Warning
-	Exhausted
-)
-
-type Quota struct {
-	Percent             float64
-	Remaining, MaxBytes int64
-	Level               Level
-}
-
-func (s *Session) Quota() Quota {
+func (s *Session) Quota() port.Quota {
 	u := s.Usage
-	q := Quota{Remaining: u.RemainingBytes, MaxBytes: u.MaxTransferBytes}
+	q := port.Quota{Remaining: u.RemainingBytes, MaxBytes: u.MaxTransferBytes}
 	if q.MaxBytes <= 0 && s.account.DeviceCredential != nil {
 		q.MaxBytes = s.account.DeviceCredential.MaxTransferBytes
 	}
@@ -140,26 +129,26 @@ func (s *Session) Quota() Quota {
 	if u.QuotaBytes > 0 {
 		q.Percent = min(100, float64(u.UsedBytes)*100/float64(u.QuotaBytes))
 		if q.Percent >= 100 || q.Remaining == 0 {
-			q.Level = Exhausted
+			q.Level = port.Exhausted
 		} else if q.Percent >= 80 {
-			q.Level = Warning
+			q.Level = port.Warning
 		}
 	}
 	return q
 }
 
-func (s *Session) Indicator(relay config.RelaySync) Level {
+func (s *Session) Indicator(relay model.Relay) port.Level {
 	if s.ReauthRequired() {
-		return Warning
+		return port.Warning
 	}
-	if ShowsQuota(relay) && s.SignedIn() && s.UsageLoaded() {
+	if port.ShowsQuota(relay) && s.SignedIn() && s.UsageLoaded() {
 		q := s.Quota()
-		if q.Level == Exhausted {
-			return Exhausted
+		if q.Level == port.Exhausted {
+			return port.Exhausted
 		}
 		if q.Percent >= 90 {
-			return Warning
+			return port.Warning
 		}
 	}
-	return Normal
+	return port.Normal
 }

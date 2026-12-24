@@ -14,7 +14,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -180,7 +181,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	live := &liveState{
+	live := fixtureBinding(&fixtureOptions{
 		ctx:     ctx,
 		client:  api.NewClient(socket),
 		jobs:    make(chan func(context.Context) func(), 4),
@@ -231,16 +232,17 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 				PostActions: []string{plugin.ActionPostNone},
 			},
 		},
-	}
-	live.history = history.New(ctx, live.client, false, live.post)
-	go live.work()
+	})
+	session := historyapp.New(ctx, fixtureSession(live).Client, false, live.Events.Post)
+	live.History = &session
+	go fixtureSession(live).Work()
 
 	drain := func(t *testing.T, d *viewState) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for d.live.busy && time.Now().Before(deadline) {
 			select {
-			case apply := <-d.live.results:
+			case apply := <-fixtureSession(d.live).Results:
 				apply()
 			case <-time.After(10 * time.Millisecond):
 			}
@@ -254,7 +256,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "dark")
 	d.layout = "grid"
 	live.key = d.liveQueryKey()
-	live.history.Schedule(time.Now().Add(time.Hour))
+	live.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
 
 	d.live = live
 	var openedURL string
@@ -269,7 +271,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	if !d.actionResult.open || !d.actionResult.copied || d.actionResult.url != "https://wss.ink/f/demo2026share" || d.actionResult.qr == nil {
 		t.Fatalf("unexpected share actionResult: %+v", d.actionResult)
 	}
-	live.history.Schedule(time.Now().Add(time.Hour))
+	live.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
 	live.message = ""
 	live.readError = ""
 
@@ -331,7 +333,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	if !d.actionResult.open || d.actionResult.url != "https://wormhole.app/demo123#secretKeyFragment" || d.actionResult.qr == nil {
 		t.Fatalf("unexpected wormhole actionResult: %+v", d.actionResult)
 	}
-	live.history.Schedule(time.Now().Add(time.Hour))
+	live.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
 	live.message = ""
 	live.readError = ""
 	d.theme = "light"
@@ -365,7 +367,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	if !d.actionResult.open || d.actionResult.url != "http://127.0.0.1:8080/preview" || d.actionResult.qr != nil {
 		t.Fatalf("unexpected loopback actionResult: %+v", d.actionResult)
 	}
-	live.history.Schedule(time.Now().Add(time.Hour))
+	live.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
 	live.message = ""
 	live.readError = ""
 	ttLocal := ui.NewTesterWith((&Desktop{d: d}).View, 1180, 760, ui.TesterOptions{Dark: true})

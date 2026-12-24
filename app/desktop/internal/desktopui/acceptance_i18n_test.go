@@ -27,7 +27,7 @@ func TestHistoryToolbarFollowsLiveLanguage(t *testing.T) {
 		t.Fatal("history search did not use the English fallback")
 	}
 
-	d.editSettings(settings.Language("zh-CN"))
+	d.editSettings(settings.Editor{}.Language("zh-CN"))
 	waitFixtureView(t, view, func() bool { return !d.live.busy && d.currentLanguage() == "zh-CN" })
 	if _, ok := view.AccessByRole(ui.RoleComboBox, "搜索历史"); !ok {
 		t.Fatal("mounted history search did not switch to the configured language")
@@ -106,8 +106,8 @@ func scenarioI18n(t *testing.T) {
 							label string
 							value func() bool
 						}{
-							{"登录时启动", func() bool { return d.live.config.Current().Config.Desktop.LaunchAtLogin }},
-							{"后台启动", func() bool { return d.live.config.Current().Config.Desktop.StartInBackground }},
+							{"登录时启动", func() bool { return fixtureSession(d.live).Settings.Current().Config.Desktop.LaunchAtLogin }},
+							{"后台启动", func() bool { return fixtureSession(d.live).Settings.Current().Config.Desktop.StartInBackground }},
 						} {
 							label := d.tr(item.label)
 							count := 0

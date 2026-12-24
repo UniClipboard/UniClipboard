@@ -204,7 +204,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	desktop := NewDesktop(ctx, api.NewClient(sock))
+	desktop := fixtureDesktop(ctx, api.NewClient(sock))
 	defer desktop.Close()
 	d := desktop.d
 	d.page = "plugins"
@@ -225,7 +225,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	}
 
 	wait("initial live & marketplace load", func() bool {
-		return d.live.loaded && d.live.market.Loaded && tt.HasText("插件市场") && tt.HasText("文叔叔临时分享")
+		return d.live.loaded && d.live.Market.Loaded && tt.HasText("插件市场") && tt.HasText("文叔叔临时分享")
 	})
 
 	// Marketplace is now the first sidebar item and default view on entering Plugins.
@@ -268,7 +268,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 		mu.Unlock()
 		d.refreshMarketplace()
 		wait("refreshed marketplace icon", func() bool {
-			return !d.live.market.Loading() && d.live.market.Catalog.Plugins[0].Icon == next
+			return !d.live.Market.Loading() && d.live.Market.Catalog.Plugins[0].Icon == next
 		})
 	}
 	declared := captureIcons("declared")
@@ -375,7 +375,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 		t.Fatalf("click 安装: %v", err)
 	}
 	wait("install completed", func() bool {
-		return !d.live.busy && len(d.live.market.Installed) == 1 && tt.HasText("启用")
+		return !d.live.busy && len(d.live.Market.Installed) == 1 && tt.HasText("启用")
 	})
 	mu.Lock()
 	gotReq := installReq
@@ -415,7 +415,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	tt.Advance(350 * time.Millisecond)
 	clickPluginDialogButton(t, tt, "卸载「文叔叔临时分享」？", "卸载")
 	wait("uninstall completed", func() bool {
-		return !d.live.busy && len(d.live.market.Installed) == 0
+		return !d.live.busy && len(d.live.Market.Installed) == 0
 	})
 	mu.Lock()
 	gotUninstalled := uninstalledID
@@ -497,7 +497,7 @@ func TestPluginMirrorSettingsUI(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	desktop := NewDesktop(ctx, api.NewClient(sock))
+	desktop := fixtureDesktop(ctx, api.NewClient(sock))
 	defer desktop.Close()
 	d := desktop.d
 	d.theme = "light"
@@ -726,7 +726,7 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 		t.Run(theme, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			desktop := NewDesktop(ctx, api.NewClient(sock))
+			desktop := fixtureDesktop(ctx, api.NewClient(sock))
 			defer desktop.Close()
 			d := desktop.d
 			d.theme = theme
@@ -740,12 +740,12 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 			for time.Now().Before(deadline) {
 
 				tt.Advance(20 * time.Millisecond)
-				if d.live.loaded && d.live.market.Loaded && tt.HasText("微信输入法剪贴板") {
+				if d.live.loaded && d.live.Market.Loaded && tt.HasText("微信输入法剪贴板") {
 					break
 				}
 				time.Sleep(15 * time.Millisecond)
 			}
-			if !d.live.market.Loaded {
+			if !d.live.Market.Loaded {
 				t.Fatal("timeout loading marketplace")
 			}
 
@@ -813,7 +813,7 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 					mu.Lock()
 					n := refreshCount
 					mu.Unlock()
-					if n > 0 && !d.live.market.Loading() {
+					if n > 0 && !d.live.Market.Loading() {
 						break
 					}
 					time.Sleep(15 * time.Millisecond)
@@ -1050,7 +1050,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	desktop := NewDesktop(ctx, api.NewClient(sock))
+	desktop := fixtureDesktop(ctx, api.NewClient(sock))
 	defer desktop.Close()
 	d := desktop.d
 	d.page = "plugins"
@@ -1073,7 +1073,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 	}
 
 	wait("marketplace loaded", func() bool {
-		return d.live.loaded && d.live.market.Loaded && tt.HasText("SyncClipboard 同步") && tt.HasText("安装")
+		return d.live.loaded && d.live.Market.Loaded && tt.HasText("SyncClipboard 同步") && tt.HasText("安装")
 	})
 
 	if err := tt.Click("SyncClipboard 同步"); err != nil {
@@ -1412,7 +1412,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	desktop := NewDesktop(ctx, api.NewClient(sock))
+	desktop := fixtureDesktop(ctx, api.NewClient(sock))
 	defer desktop.Close()
 	d := desktop.d
 	d.page = "plugins"
@@ -1436,7 +1436,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 		t.Fatalf("timeout waiting for %s", label)
 	}
 	wait("initial load", func() bool {
-		return d.live.loaded && d.live.market.Loaded && tt.HasText("SyncClipboard 同步") && tt.HasText("安装")
+		return d.live.loaded && d.live.Market.Loaded && tt.HasText("SyncClipboard 同步") && tt.HasText("安装")
 	})
 	tt.Advance(300 * time.Millisecond)
 
@@ -1823,7 +1823,7 @@ func TestPluginMarketplacePersistentCacheSWRAndLazyLoading(t *testing.T) {
 	// Phase 1: Cold start with NO disk cache -> reusable lazy-loading skeleton animation -> remote loads & persists cache.
 	ctx1, cancel1 := context.WithCancel(context.Background())
 	defer cancel1()
-	desktop1 := NewDesktop(ctx1, api.NewClient(sock))
+	desktop1 := fixtureDesktop(ctx1, api.NewClient(sock))
 	defer desktop1.Close()
 	d1 := desktop1.d
 	d1.theme = "light"
@@ -1881,7 +1881,7 @@ func TestPluginMarketplacePersistentCacheSWRAndLazyLoading(t *testing.T) {
 	// Release cold remote fetch -> skeleton disappears, real cards appear, disk cache persisted.
 	close(remoteGate)
 	waitCond(tt1, "cold remote loaded", func() bool {
-		return d1.live.market.Loaded && !d1.live.market.Loading() && tt1.HasText("文叔叔临时分享") && tt1.HasText("Unic 官方 · v0.1.0")
+		return d1.live.Market.Loaded && !d1.live.Market.Loading() && tt1.HasText("文叔叔临时分享") && tt1.HasText("Unic 官方 · v0.1.0")
 	})
 	if _, ok := tt1.AccessByRole(ui.RoleStatus, "正在加载插件市场…"); ok {
 		t.Fatal("skeleton status must disappear once loaded")
@@ -1899,7 +1899,7 @@ func TestPluginMarketplacePersistentCacheSWRAndLazyLoading(t *testing.T) {
 
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	defer cancel2()
-	desktop2 := NewDesktop(ctx2, api.NewClient(sock))
+	desktop2 := fixtureDesktop(ctx2, api.NewClient(sock))
 	defer desktop2.Close()
 	d2 := desktop2.d
 	d2.theme = "light"
@@ -1910,7 +1910,7 @@ func TestPluginMarketplacePersistentCacheSWRAndLazyLoading(t *testing.T) {
 
 	// Cached v0.1.0 must render immediately even while silent remote fetch is still blocked!
 	waitCond(tt2, "immediate persisted cache display", func() bool {
-		return d2.live.market.Loaded && !d2.live.market.Loading() && tt2.HasText("Unic 官方 · v0.1.0")
+		return d2.live.Market.Loaded && !d2.live.Market.Loading() && tt2.HasText("Unic 官方 · v0.1.0")
 	})
 	if _, ok := tt2.AccessByRole(ui.RoleStatus, "正在加载插件市场…"); ok {
 		t.Fatal("persisted cache hit must not show loading skeleton")
@@ -1930,7 +1930,7 @@ func TestPluginMarketplacePersistentCacheSWRAndLazyLoading(t *testing.T) {
 	mu.Unlock()
 	close(gate2)
 	waitCond(tt2, "silent refresh replaced cache and UI", func() bool {
-		return !d2.live.market.Refreshing && tt2.HasText("Unic 官方 · v0.2.0") && tt2.HasText("SyncClipboard 同步")
+		return !d2.live.Market.Refreshing && tt2.HasText("Unic 官方 · v0.2.0") && tt2.HasText("SyncClipboard 同步")
 	})
 	saveShot(tt2, "04-silent-refreshed-v020.png")
 
@@ -1998,7 +1998,7 @@ func TestPluginMarketplacePersistentCacheSWRAndLazyLoading(t *testing.T) {
 	mu.Unlock()
 	close(gate3)
 	waitCond(tt2, "revisit silent refresh updated UI to v0.3.0", func() bool {
-		return !d2.live.market.Refreshing && tt2.HasText("Unic 官方 · v0.3.0")
+		return !d2.live.Market.Refreshing && tt2.HasText("Unic 官方 · v0.3.0")
 	})
 
 	// Phase 5: Revisit from another workspace page (History -> Plugins) when remote fails silently:
@@ -2012,7 +2012,7 @@ func TestPluginMarketplacePersistentCacheSWRAndLazyLoading(t *testing.T) {
 	tt2.Advance(60 * time.Millisecond)
 	d2.switchWorkspace("plugins")
 	waitCond(tt2, "silent failure revisit settles cleanly", func() bool {
-		return d2.page == "plugins" && !d2.live.market.Refreshing && tt2.HasText("Unic 官方 · v0.3.0")
+		return d2.page == "plugins" && !d2.live.Market.Refreshing && tt2.HasText("Unic 官方 · v0.3.0")
 	})
 	if tt2.HasText("未能连接在线插件市场") || tt2.HasText("未能加载插件市场目录") {
 		t.Fatalf("silent background refresh failure must not show warning toast while cache is displayed: %v", tt2.Texts())
@@ -2023,7 +2023,7 @@ func TestPluginMarketplacePersistentCacheSWRAndLazyLoading(t *testing.T) {
 		t.Fatalf("click 检查更新: %v", err)
 	}
 	waitCond(tt2, "explicit refresh shows offline fallback warning", func() bool {
-		return !d2.live.market.Loading() && tt2.HasText("未能连接在线插件市场，当前展示上次缓存目录。")
+		return !d2.live.Market.Loading() && tt2.HasText("未能连接在线插件市场，当前展示上次缓存目录。")
 	})
 
 	mu.Lock()
@@ -2034,7 +2034,7 @@ func TestPluginMarketplacePersistentCacheSWRAndLazyLoading(t *testing.T) {
 		t.Fatalf("click 检查更新 online: %v", err)
 	}
 	waitCond(tt2, "explicit refresh updates to v0.4.0", func() bool {
-		return !d2.live.market.Loading() && tt2.HasText("Unic 官方 · v0.4.0")
+		return !d2.live.Market.Loading() && tt2.HasText("Unic 官方 · v0.4.0")
 	})
 
 	mu.Lock()

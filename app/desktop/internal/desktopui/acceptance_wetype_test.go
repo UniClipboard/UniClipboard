@@ -12,7 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -92,7 +92,7 @@ func scenarioWeTypePairing(t *testing.T) {
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
 
-	desktop := NewDesktop(context.Background(), api.NewClient(sock))
+	desktop := fixtureDesktop(context.Background(), api.NewClient(sock))
 	t.Cleanup(desktop.Close)
 	d := desktop.d
 	d.openPluginSettings("")
@@ -101,7 +101,7 @@ func scenarioWeTypePairing(t *testing.T) {
 	wait := func(label string, condition func() bool) {
 		t.Helper()
 		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-			d.live.poll(d)
+			d.live.advance(d)
 			view.Advance(20 * time.Millisecond)
 			if condition() {
 				return
@@ -141,7 +141,7 @@ func scenarioWeTypePairing(t *testing.T) {
 		t.Fatal("pairing accepts a code before restart")
 	}
 	running.Store(true)
-	d.live.changes.Notify(refresh.Plugins)
+	fixtureSession(d.live).Changes.Notify(refresh.Plugins)
 	wait("pairing code field", inputVisible)
 	if _, found := view.AccessByRole(ui.RoleTextField, "实例 ID"); found {
 		t.Fatal("default pairing shows an instance ID field")

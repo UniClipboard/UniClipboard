@@ -4,9 +4,9 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/plugins"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/plugins"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 )
 
 type previewSettingsState struct {
@@ -15,12 +15,12 @@ type previewSettingsState struct {
 	excludedError string
 }
 
-func (d *viewState) smartPreviewSettings(k desktopkit.Kit, cfg config.Config) {
+func (d *viewState) smartPreviewSettings(k desktopkit.Kit, cfg form.Fields) {
 	l := d.live
 	ps := &d.pluginSettings.preview
-	preview := plugins.PreviewSettings(cfg)
-	if ps.revision != l.config.Current().Revision {
-		ps.revision = l.config.Current().Revision
+	preview := plugins.PreviewSettings(cfg, d.live.Settings)
+	if ps.revision != l.Settings.View().Revision {
+		ps.revision = l.Settings.View().Revision
 		ps.excludedDraft = preview.Domains
 		ps.excludedError = ""
 	}

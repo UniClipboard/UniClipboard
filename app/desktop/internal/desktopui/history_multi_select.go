@@ -8,8 +8,8 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -243,7 +243,7 @@ func (d *viewState) renderMultiSelectionDetail(k desktopkit.Kit, ids []string) {
 	border := k.Color("separator-border")
 
 	stage := ui.Column().Key("detail-multi-stage").Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip))
-	desktopkit.ApplyStaleDimming(stage, func() bool { d.viewRevision().Get(); return d.live.showForegroundLoading() })
+	desktopkit.ApplyStaleDimming(stage, func() bool { d.updates.history.signal().Get(); return d.live.showForegroundLoading() })
 	stage.Children(func() {
 		scroll := k.Scroll().Key("multi-selection-scroll").Style(style.Grow(1), style.MinHeight(0))
 		scroll.Children(func() {

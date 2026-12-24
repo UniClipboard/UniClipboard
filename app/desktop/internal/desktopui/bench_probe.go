@@ -3,12 +3,7 @@
 package desktopui
 
 import (
-	"encoding/json"
-	"fmt"
-	"os"
-	"path/filepath"
 	"sync"
-	"time"
 	"weak"
 )
 
@@ -30,19 +25,17 @@ var (
 	benchMu                sync.Mutex
 	benchActiveView        weak.Pointer[historyView]
 	benchLastSelectionView weak.Pointer[historyView]
-	benchRoleName          = "desktop"
+	benchOriginal          func(uint64, uint64, int, int)
 	benchLastSelectedID    string
 	benchLastSelectedReady bool
 	benchEventSeq          uint64
 	benchSelectionSeq      uint64
 )
 
-// SetBenchRole sets the role label used in bench_probe event filenames.
-func SetBenchRole(role string) {
+// ObserveBenchOriginal records the first full-resolution bitmap per selection.
+func ObserveBenchOriginal(notify func(uint64, uint64, int, int)) {
 	benchMu.Lock()
-	if role != "" {
-		benchRoleName = role
-	}
+	benchOriginal = notify
 	benchMu.Unlock()
 }
 
@@ -62,7 +55,7 @@ func benchNotifyView(d *historyView) {
 	benchMu.Lock()
 	view := weak.Make(d)
 	benchActiveView = view
-	role := benchRoleName
+	notify := benchOriginal
 	selected := d.selected
 	if selected == "" {
 		benchLastSelectedID = ""
@@ -92,32 +85,9 @@ func benchNotifyView(d *historyView) {
 	if !shouldEmit {
 		return
 	}
-	dir := os.Getenv("UNIC_BENCH_METRICS_DIR")
-	if dir == "" {
-		return
+	if notify != nil {
+		notify(seq, selSeq, w, h)
 	}
-	_ = os.MkdirAll(dir, 0o700)
-	ev := map[string]any{
-		"event":         "selected-original-ready",
-		"role":          role,
-		"pid":           os.Getpid(),
-		"seq":           seq,
-		"selection_seq": selSeq,
-		"unix_millis":   time.Now().UTC().UnixMilli(),
-		"width":         w,
-		"height":        h,
-	}
-	raw, err := json.Marshal(ev)
-	if err != nil {
-		return
-	}
-	path := filepath.Join(dir, fmt.Sprintf("%s-%d.events.jsonl", role, os.Getpid()))
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return
-	}
-	_, _ = f.Write(append(raw, '\n'))
-	_ = f.Close()
 }
 
 // ReadBenchCacheSnapshot reads aggregated cache object counts via a weak pointer
@@ -166,9 +136,9 @@ func ReadBenchCacheSnapshot() (BenchCacheSnapshot, bool) {
 	return BenchCacheSnapshot{
 		Entries:           len(d.entries),
 		MetadataItems:     len(l.items),
-		Details:           len(l.details.Content),
-		DetailWindow:      len(l.details.Window),
-		DetailReads:       len(l.details.Reads),
+		Details:           l.Details.CacheSize(),
+		DetailWindow:      len(l.Details.Viewport()),
+		DetailReads:       l.Details.Pending(),
 		ImageOwners:       len(seen),
 		SelectedOriginals: originals,
 		ReleasedImages:    released,

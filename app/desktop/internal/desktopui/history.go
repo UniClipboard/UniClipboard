@@ -15,9 +15,9 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/delivery"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/delivery"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -38,7 +38,7 @@ func (d *viewState) sidebar(k desktopkit.Kit) {
 }
 
 func (d *viewState) historySidebarSections() []desktopkit.SidebarNavSection {
-	d.viewRevision().Get()
+	d.updates.history.signal().Get()
 	tags := []desktopkit.SidebarNavItem{}
 	for _, tag := range d.tags {
 		if !tag.sidebar {
@@ -63,11 +63,11 @@ func (d *viewState) historySidebarSections() []desktopkit.SidebarNavSection {
 // Counts arrive after the history page. Bind them independently so a count
 // update cannot replace a pressed scope button before pointer release.
 func (d *viewState) historySidebarCount(id string) string {
-	d.viewRevision().Get()
+	d.updates.history.signal().Get()
 	if id == "all" {
 		return d.historyCountLabel()
 	}
-	count, ok := d.live.history.ScopeCount(id)
+	count, ok := d.live.History.ScopeCount(id)
 	if !ok {
 		return ""
 	}
@@ -130,7 +130,7 @@ func (d *viewState) sidebarDeviceItem(v device) desktopkit.SidebarNavItem {
 
 func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func()) workspaceView {
 	c := ui.Current()
-	revision := d.viewRevision()
+	revision := d.updates.history.signal()
 	layout := ui.NewSignal(d.layout)
 	cardSize := ui.NewSignal(d.gridSize)
 	sortOpen := ui.NewSignal(false)
@@ -261,7 +261,7 @@ func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func())
 }
 
 func (d *viewState) renderHistoryQuickLook(k desktopkit.Kit) {
-	revision := d.viewRevision()
+	revision := d.updates.history.signal()
 	ui.Show(func() bool { revision.Get(); return d.quickLook && d.current() != nil }, func() {
 		v := d.current()
 		image := d.entryImage(*v)
@@ -285,7 +285,7 @@ func (d *viewState) renderHistoryQuickLook(k desktopkit.Kit) {
 }
 
 func (d *viewState) renderHistoryLayoutControls(k desktopkit.Kit, layout *ui.Signal[string], cardSize *ui.Signal[float64], sortOpen *ui.Signal[bool], closeDetail func()) {
-	revision := d.viewRevision()
+	revision := d.updates.history.signal()
 	ui.Row().Key("layout-controls").Style(style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		ui.Show(func() bool {
 			revision.Get()
@@ -342,7 +342,7 @@ type historyContentState struct {
 }
 
 func (d *viewState) historyBody(k desktopkit.Kit, mode string, scale float32, detailOpen func() bool) {
-	revision := d.viewRevision()
+	revision := d.updates.history.signal()
 	state := func() historyContentState {
 		revision.Get()
 		empty := len(d.filtered()) == 0
@@ -382,7 +382,7 @@ func (d *viewState) historyBody(k desktopkit.Kit, mode string, scale float32, de
 }
 
 func (d *viewState) renderHistoryResults(k desktopkit.Kit, mode string, state historyContentState) {
-	revision := d.viewRevision()
+	revision := d.updates.history.signal()
 	results := ui.Column().Key("results-stage").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch))
 	desktopkit.ApplyStaleDimming(results, func() bool { revision.Get(); return !state.empty && d.live.showForegroundLoading() })
 	results.Children(func() {
@@ -440,7 +440,7 @@ func isImageFilename(name string) bool {
 }
 
 func (d *viewState) detailCached(id string) bool {
-	_, ok := d.live.details.Content[id]
+	_, ok := d.live.Details.Cached(id)
 	return ok
 }
 
@@ -1055,7 +1055,7 @@ func (d *viewState) historyActionsFor(id, idPrefix string, placements ...string)
 
 func (d *viewState) historyItemMenu(ids []string) []desktopkit.MenuEntry {
 	pinLabel := d.tr("收藏")
-	if d.live.history.AllFavorited(ids) {
+	if d.live.History.AllFavorited(ids) {
 		pinLabel = d.tr("取消收藏")
 	}
 	rawSend := d.sendMenuItems()
@@ -1098,7 +1098,7 @@ func (d *viewState) historyItemMenu(ids []string) []desktopkit.MenuEntry {
 
 func (d *viewState) canRevealHistoryItem(id string) bool {
 	l := d.live
-	return history.CanReveal(l.items[id], l.config.Current().Config.Desktop.QuickOpen.RevealOrDefault())
+	return history.CanReveal(l.items[id], l.Settings.View().Config.Desktop.QuickOpen.RevealOrDefault())
 }
 
 func (d *viewState) revealHistoryItem(id string) {
@@ -1107,9 +1107,9 @@ func (d *viewState) revealHistoryItem(id string) {
 	}
 	l := d.live
 	l.enqueue(func(ctx context.Context) func() {
-		path, unavailable := l.history.ResolveReveal(ctx, id)
+		path, unavailable := l.History.ResolveReveal(ctx, id)
 		return func() {
-			if l.ctx.Err() != nil {
+			if l.Context.Err() != nil {
 				return
 			}
 			if path != "" && d.revealHistoryPath(path) == nil {
@@ -1173,7 +1173,7 @@ type historyDetailVersion struct {
 }
 
 func (d *viewState) historyDetailVersion() historyDetailVersion {
-	d.viewRevision().Get()
+	d.updates.history.signal().Get()
 	ids := d.list.Selection()
 	v := historyDetailVersion{
 		entry: d.current(), selectedCount: len(ids),
@@ -1189,9 +1189,9 @@ func (d *viewState) historyDetailVersion() historyDetailVersion {
 }
 
 func (d *viewState) detail(k desktopkit.Kit) {
-	progress := desktopkit.DetailSwitchProgress(func() string { d.viewRevision().Get(); return d.selected })
+	progress := desktopkit.DetailSwitchProgress(func() string { d.updates.history.signal().Get(); return d.selected })
 	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip)).Children(func() {
-		ui.DynamicOn(func() string { d.viewRevision().Get(); return d.selected }, func(_ string) {
+		ui.DynamicOn(func() string { d.updates.history.signal().Get(); return d.selected }, func(_ string) {
 			deliveryOpen := ui.NewSignal(false)
 			ui.DynamicOn(d.historyDetailVersion, func(_ historyDetailVersion) { d.renderDetail(k, progress, deliveryOpen) })
 		})
@@ -1201,15 +1201,15 @@ func (d *viewState) detail(k desktopkit.Kit) {
 
 func (d *viewState) detailDock(k desktopkit.Kit, allowMulti bool) {
 	type dockState struct {
-		mode                  string
-		id, lastTarget, lang  string
-		allPinned             bool
-		pinned, busy, sending bool
-		firstDevice           *device
-		devices               int
+		mode                 string
+		id, lastTarget, lang string
+		allPinned            bool
+		busy, sending        bool
+		firstDevice          *device
+		devices              int
 	}
 	ui.DynamicOn(func() dockState {
-		d.viewRevision().Get()
+		d.updates.history.signal().Get()
 		ids := d.list.Selection()
 		if len(ids) > 1 {
 			if !allowMulti {
@@ -1218,7 +1218,7 @@ func (d *viewState) detailDock(k desktopkit.Kit, allowMulti bool) {
 			return dockState{
 				mode:      "multi",
 				lang:      d.currentLanguage(),
-				allPinned: d.live.history.AllFavorited(ids),
+				allPinned: d.live.History.AllFavorited(ids),
 				busy:      d.live.showBusy(),
 			}
 		}
@@ -1228,7 +1228,7 @@ func (d *viewState) detailDock(k desktopkit.Kit, allowMulti bool) {
 		}
 		state := dockState{
 			mode: "single", id: v.id, lang: d.currentLanguage(),
-			pinned: v.pinned, busy: d.live.showBusy(), sending: d.live.delivery.Sending(),
+			busy: d.live.showBusy(), sending: d.live.Delivery.Sending(),
 			lastTarget: d.lastSendTarget, devices: len(d.devices),
 		}
 		if len(d.devices) != 0 {
@@ -1257,7 +1257,7 @@ func (d *viewState) renderDetail(k desktopkit.Kit, progress *ui.Animated, delive
 	}
 	border := k.Color("separator-border")
 	detailStage := ui.Column().Key("detail-s1-stage").Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip))
-	desktopkit.ApplyStaleDimming(detailStage, func() bool { d.viewRevision().Get(); return d.live.showForegroundLoading() })
+	desktopkit.ApplyStaleDimming(detailStage, func() bool { d.updates.history.signal().Get(); return d.live.showForegroundLoading() })
 	highlightTerms := d.historyHighlightTerms(*v)
 	sourceName := d.historySourceName(*v)
 	detailStage.Children(func() {
@@ -1454,7 +1454,7 @@ func (d *viewState) renderHistoryDetailFacts(k desktopkit.Kit, v *entry, sourceN
 }
 
 func (d *viewState) gridDetailDrawer(k desktopkit.Kit, _ []entry) {
-	revision := d.viewRevision()
+	revision := d.updates.history.signal()
 	ui.DynamicOn(func() string { revision.Get(); return d.selected }, func(id string) {
 		if id == "" {
 			return
@@ -1540,7 +1540,7 @@ func (d *viewState) renderHistoryDrawerTitle(k desktopkit.Kit, key string, item 
 func (d *viewState) renderHistoryDrawerBody(k desktopkit.Kit, item *entry, idx, itemCount int, border style.Color, deliveryOpen *ui.Signal[bool]) {
 	layer := k.Scroll().Key("drawer-scroll-" + item.id).Style(style.Grow(1)).Style(style.MinHeight(0))
 	desktopkit.ApplyStaleDimming(layer, func() bool {
-		d.viewRevision().Get()
+		d.updates.history.signal().Get()
 		return d.live.showForegroundLoading()
 	})
 	drawerHighlights := d.historyHighlightTerms(*item)
@@ -1630,8 +1630,9 @@ func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry) {
 	if v == nil {
 		return
 	}
-	sendBusy := d.live.delivery.Sending()
-	peers := d.live.devices.Peers()
+	entryID := v.id
+	sendBusy := d.live.Delivery.Sending()
+	peers := d.live.Devices.Peers()
 	targets := make([]desktopkit.ActionDockTarget, 0, len(peers))
 	for _, peer := range peers {
 		linkTag := d.tr("中转待取")
@@ -1655,7 +1656,7 @@ func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry) {
 
 	moreItems := make([]desktopkit.MenuEntry, 0, 6)
 
-	if acts := d.historyActionsFor(v.id, "action:", plugin.ActionPlacementHistoryActionBarMore, plugin.ActionPlacementHistoryToolbar); len(acts) > 0 {
+	if acts := d.historyActionsFor(entryID, "action:", plugin.ActionPlacementHistoryActionBarMore, plugin.ActionPlacementHistoryToolbar); len(acts) > 0 {
 		moreItems = append(moreItems, acts...)
 		moreItems = append(moreItems, desktopkit.MenuSeparator("dock-act-sep"))
 	}
@@ -1665,12 +1666,12 @@ func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry) {
 		desktopkit.MenuEntry{ID: "delete", Label: d.tr("删除"), Icon: desktopkit.IconDelete, Destructive: true},
 	)
 
-	revision := d.viewRevision()
+	revision := d.updates.history.signal()
 	copied := ui.NewSignal(false)
 	var cancelCopyExpiry func()
 	ui.Watch(func() time.Time {
 		revision.Get()
-		if d.dockCopiedID != v.id {
+		if d.dockCopiedID != entryID {
 			return time.Time{}
 		}
 		return d.dockCopiedUntil
@@ -1692,10 +1693,6 @@ func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry) {
 	})
 	picker := ui.NewSignal(d.dockPickerOpen)
 	ui.Watch(picker.Get, func(open, _ bool) { d.dockPickerOpen = open })
-	pinLabel := d.tr("收藏")
-	if v.pinned {
-		pinLabel = d.tr("取消收藏")
-	}
 	k.ActionDock(desktopkit.ActionDockProps{
 		Floating:      true,
 		CopyLabel:     d.tr("复制"),
@@ -1714,19 +1711,26 @@ func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry) {
 		SendDisabled:  sendBusy,
 		PickerOpen:    picker,
 		ShowPin:       true,
-		Pinned:        v.pinned,
-		PinLabel:      pinLabel,
-		PinDisabled:   d.live.showBusy(),
-		MoreLabel:     d.tr("更多动作"),
-		MoreIcon:      desktopkit.IconMore,
-		MoreItems:     moreItems,
-		MoreDisabled:  d.live.showBusy(),
+		// A favorite reply may arrive during release. Update the mounted
+		// button even if a refresh replaced the row with the same ID.
+		ReadPinned: func() bool {
+			revision.Get()
+			current := d.current()
+			return current != nil && current.id == entryID && current.pinned
+		},
+		PinLabel:     d.tr("收藏"),
+		UnpinLabel:   d.tr("取消收藏"),
+		PinDisabled:  d.live.showBusy(),
+		MoreLabel:    d.tr("更多动作"),
+		MoreIcon:     desktopkit.IconMore,
+		MoreItems:    moreItems,
+		MoreDisabled: d.live.showBusy(),
 		ReadTransfer: func() desktopkit.ActionDockTransfer {
 			revision.Get()
-			return d.actionDockTransfer(v.id)
+			return d.actionDockTransfer(entryID)
 		},
 		OnAction: func(res desktopkit.ActionDockResult) {
-			d.handleHistoryDockAction(v.id, res)
+			d.handleHistoryDockAction(entryID, res)
 		},
 	})
 }
@@ -1746,7 +1750,7 @@ func (d *viewState) handleHistoryDockAction(id string, res desktopkit.ActionDock
 		d.togglePin()
 	}
 	if res.Canceled {
-		d.live.delivery.Cancel()
+		d.live.Delivery.Cancel()
 	}
 	switch {
 	case strings.HasPrefix(res.MoreCommand, "action:"):
@@ -1761,7 +1765,7 @@ func (d *viewState) handleHistoryDockAction(id string, res desktopkit.ActionDock
 }
 
 func (d *viewState) actionDockTransfer(entryID string) desktopkit.ActionDockTransfer {
-	progress := d.live.delivery.Transfer(entryID)
+	progress := d.live.Delivery.Transfer(entryID)
 	if !progress.Active {
 		return desktopkit.ActionDockTransfer{}
 	}
@@ -1777,8 +1781,8 @@ func (d *viewState) actionDockTransfer(entryID string) desktopkit.ActionDockTran
 
 // Send menus share the current remote-device registry, including offline peers.
 func (d *viewState) sendMenuItems() []desktopkit.MenuEntry {
-	peers := d.live.devices.Peers()
-	busy := d.live.delivery.Sending()
+	peers := d.live.Devices.Peers()
+	busy := d.live.Delivery.Sending()
 	items := []desktopkit.MenuEntry{{ID: "all", Label: d.tr("所有设备"), Icon: desktopkit.IconDevices, Disabled: len(peers) == 0 || busy}}
 	for i, peer := range peers {
 		if i == 0 {
@@ -1816,10 +1820,10 @@ func syncStateLabel(s string) string {
 }
 
 func (d *viewState) historyCountLabel() string {
-	if count, ok := d.live.history.ScopeCount("all"); ok {
+	if count, ok := d.live.History.ScopeCount("all"); ok {
 		return strconv.FormatUint(count, 10)
 	}
-	if d.live.history.HasMore() {
+	if d.live.History.HasMore() {
 		return fmt.Sprintf("%d+", len(d.entries))
 	}
 	if !d.live.loaded {
@@ -1866,11 +1870,11 @@ func (d *historyView) historyHighlightTerms(v entry) []string {
 }
 
 func (d *viewState) startHistorySend(id, target string) {
-	d.live.delivery.Send(d.live.devices.Peers(), id, target, d.historySendFinished)
+	d.live.Delivery.Send(d.live.Devices.Peers(), id, target, d.historySendFinished)
 }
 
 func (d *viewState) historySendFinished(outcome delivery.Result) {
-	d.live.history.Changed()
+	d.live.History.Changed()
 	opts := desktopkit.ToastOptions{ID: toastIDLiveMessage}
 	switch outcome {
 	case delivery.Failed:

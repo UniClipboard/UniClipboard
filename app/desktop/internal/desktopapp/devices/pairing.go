@@ -2,68 +2,26 @@ package devices
 
 import (
 	"context"
-	"regexp"
 	"slices"
-	"strings"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
-type InputKind uint8
-
-const (
-	Invalid InputKind = iota
-	TemporaryLabel
-	Code
-	Ticket
-)
-
-var (
-	temporaryLabel = regexp.MustCompile(`^\d{4}$`)
-	pairCode       = regexp.MustCompile(`^\d{3}-?\d{3}$`)
-	pairTicket     = regexp.MustCompile(`^unic-pair:\S+$`)
-)
-
-func Classify(text string) InputKind {
-	text = strings.TrimSpace(text)
-	switch {
-	case pairCode.MatchString(text):
-		return Code
-	case pairTicket.MatchString(text):
-		return Ticket
-	case temporaryLabel.MatchString(text):
-		return TemporaryLabel
-	}
-	return Invalid
-}
-
-type Join struct{ ID, Fingerprint string }
-
 // Pairing keeps short-lived secrets out of the device catalogue. Closing
 // the sheet also invalidates pending results for the previous backend.
 type Pairing struct {
-	Backend                        string
-	Join                           *Join
-	known                          map[string]int64
-	generation                     uint64
-	Code                           string
-	Expires                        time.Time
-	Ticket                         string
-	CodeAttempted, TicketAttempted bool
-}
-
-// Sheet identifies one opening, including its selected backend and nearby
-// window. A callback from a closed or replaced sheet cannot cast a vote.
-type Sheet struct {
+	port.PairingState
+	client     *api.Client
+	known      map[string]int64
 	generation uint64
-	nearby     *nearbySession
 }
 
-func (s *Session) Sheet() Sheet {
-	return Sheet{generation: s.Pairing.generation, nearby: s.Discovery.active}
+// Sheet identifies a pairing visit and its active discovery stream.
+func (s *Session) Sheet() port.Sheet {
+	return port.Sheet{Invitation: s.Pairing.generation, Discovery: s.Discovery.generation}
 }
 
 func (s *Session) OpenPairing(preferred string, available []string) {
@@ -130,39 +88,40 @@ func (p *Pairing) Deadline(visible, ticket bool) time.Time {
 	return p.Expires
 }
 
-func (p *Pairing) Due(visible, ticket bool, now time.Time) InputKind {
+func (p *Pairing) Due(visible, ticket bool, now time.Time) port.InputKind {
 	if !visible || p.Backend == "" {
-		return Invalid
+		return port.Invalid
 	}
 	if ticket {
 		if p.Ticket == "" && !p.TicketAttempted {
-			return Ticket
+			return port.Ticket
 		}
 	} else if p.Code == "" && !p.CodeAttempted || p.Code != "" && !now.Before(p.Expires) {
-		return Code
+		return port.Code
 	}
-	return Invalid
+	return port.Invalid
 }
 
-func (s *Session) Invite(client *api.Client, kind InputKind) Write {
+func (s *Session) Invite(kind port.InputKind) port.Write {
+	client := s.client
 	p := &s.Pairing
 	if s.recovering || p.Backend == "" {
-		return Write{}
+		return nil
 	}
 	backend, generation := p.Backend, p.generation
 	var code api.Code
 	var ticket string
 	switch kind {
-	case Code:
+	case port.Code:
 		p.CodeAttempted = true
-	case Ticket:
+	case port.Ticket:
 		p.TicketAttempted = true
 	default:
-		return Write{}
+		return nil
 	}
-	return Write{work: func(ctx context.Context) error {
+	return write{work: func(ctx context.Context) error {
 		var err error
-		if kind == Code {
+		if kind == port.Code {
 			code, err = client.NewCodeVia(ctx, backend)
 		} else {
 			ticket, err = client.ExportTicketVia(ctx, backend)
@@ -173,12 +132,12 @@ func (s *Session) Invite(client *api.Client, kind InputKind) Write {
 			return
 		}
 		if err != nil {
-			if kind == Code && !time.Now().Before(p.Expires) {
+			if kind == port.Code && !time.Now().Before(p.Expires) {
 				p.Code, p.Expires = "", time.Time{}
 			}
 			return
 		}
-		if kind == Code {
+		if kind == port.Code {
 			p.Code, p.Expires = code.Code, code.Expires()
 			p.Ticket, p.TicketAttempted = "", false
 		} else {
@@ -189,16 +148,17 @@ func (s *Session) Invite(client *api.Client, kind InputKind) Write {
 
 // ChangeBackend invalidates the previous channel's invitation and any
 // response still in flight. Only a visible invitation owns a service code.
-func (p *Pairing) ChangeBackend(client *api.Client, id string, inviting bool) func(context.Context) func() {
+func (p *Pairing) ChangeBackend(id string, inviting bool) func(context.Context) func() {
 	p.Backend = id
 	if inviting {
-		return p.Cancel(client)
+		return p.Cancel()
 	}
 	p.ResetInvitation()
 	return nil
 }
 
-func (p *Pairing) Cancel(client *api.Client) func(context.Context) func() {
+func (p *Pairing) Cancel() func(context.Context) func() {
+	client := p.client
 	p.ResetInvitation()
 	return func(ctx context.Context) func() {
 		_ = client.CancelCode(ctx)
@@ -206,19 +166,20 @@ func (p *Pairing) Cancel(client *api.Client) func(context.Context) func() {
 	}
 }
 
-func (p *Pairing) Connect(client *api.Client, input, candidateBackend string) Write {
+func (p *Pairing) Connect(input, candidateBackend string) port.Write {
+	client := p.client
 	backend, generation := p.Backend, p.generation
-	kind := Classify(input)
-	if candidateBackend == "" && kind != Code && kind != Ticket {
-		return Write{}
+	kind := port.Classify(input)
+	if candidateBackend == "" && kind != port.Code && kind != port.Ticket {
+		return nil
 	}
 	var result api.PairResult
-	return Write{work: func(ctx context.Context) error {
+	return write{work: func(ctx context.Context) error {
 		var err error
 		switch {
 		case candidateBackend != "":
 			result, err = client.PairCandidate(ctx, input, candidateBackend)
-		case kind == Code:
+		case kind == port.Code:
 			result, err = client.JoinVia(ctx, input, backend)
 		default:
 			result, err = client.PairVia(ctx, input, backend)
@@ -226,14 +187,11 @@ func (p *Pairing) Connect(client *api.Client, input, candidateBackend string) Wr
 		return err
 	}, resolve: func(err error) {
 		if err == nil && generation == p.generation {
-			p.Join = &Join{ID: result.ID, Fingerprint: result.Fingerprint}
+			p.Join = &port.Join{ID: result.ID, Fingerprint: result.Fingerprint}
 		}
 	}}
 }
 
-func Scope(cross bool) desktopmodel.PairingChoice {
-	if cross {
-		return desktopmodel.AllowBoth
-	}
-	return desktopmodel.AllowLAN
+func (p *Pairing) Bind() port.Pairing {
+	return port.Pairing{PairingState: &p.PairingState, PairingActions: p}
 }

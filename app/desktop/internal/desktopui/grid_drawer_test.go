@@ -16,7 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -318,14 +318,14 @@ func TestLiveProductionParityHelpers(t *testing.T) {
 	// 3. Live filter popover exposes only Engine-supported types, includes catalogue sources,
 	//    and generates prospective count queries.
 	d := newFixtureDesktop(t, "history", "light")
-	d.live = &liveState{
+	d.live = fixtureBinding(&fixtureOptions{
 		catalogue: map[string][]engineapi.HistorySearchCandidate{
 			"source": {
 				{Value: "local", Label: "本机"},
 				{Value: "external", Label: "外部来源"},
 			},
 		},
-	}
+	})
 	kinds := searchTypes
 	for _, k := range kinds {
 		if k[1] == "代码" || k[1] == "链接" {
@@ -503,7 +503,7 @@ func TestHistoryItemContextMenuRevealsReceivedFile(t *testing.T) {
 				}
 				_ = json.NewEncoder(w).Encode(api.ActionOutput{HostOpen: &api.HostOpenEffect{Target: "reveal", Value: path}})
 			}))
-			desktop := NewDesktop(t.Context(), client)
+			desktop := fixtureDesktop(t.Context(), client)
 			t.Cleanup(desktop.Close)
 			desktop.SetHistoryFiles(nil, cuehelper.ExecuteOpenEffect)
 			desktop.SetInitialWorkspace("history", tc.layout, "")
@@ -675,7 +675,7 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	live := &liveState{
+	live := fixtureBinding(&fixtureOptions{
 		ctx:     ctx,
 		client:  api.NewClient(socket),
 		jobs:    make(chan func(context.Context) func(), 4),
@@ -693,9 +693,10 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 			{Key: "example.qp/only", PluginID: "example.qp", Title: "仅快捷面板", Accepts: []string{"text"}, Placements: []string{plugin.ActionPlacementQuickPanel}, PostActions: []string{plugin.ActionPostCopy}},
 			{Key: "unic.wenshushu/share", PluginID: "unic.wenshushu", Title: "临时分享", Accepts: []string{"text", "image", "files"}, Placements: []string{plugin.ActionPlacementHistoryItemMenu}, PostActions: []string{plugin.ActionPostCopy, plugin.ActionPostPresent}},
 		},
-	}
-	live.history = history.New(ctx, live.client, false, live.post)
-	go live.work()
+	})
+	session := historyapp.New(ctx, fixtureSession(live).Client, false, live.Events.Post)
+	live.History = &session
+	go fixtureSession(live).Work()
 
 	d := newFixtureDesktop(t, "history", "light")
 	d.live = live
@@ -761,7 +762,7 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "dark")
 			d.layout = layout
 			live.key = d.liveQueryKey()
-			live.history.Schedule(time.Now().Add(time.Hour))
+			live.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
 
 			live.message = ""
 			live.readError = ""
@@ -808,7 +809,7 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 			deadline := time.Now().Add(5 * time.Second)
 			for live.busy && time.Now().Before(deadline) {
 				select {
-				case apply := <-live.results:
+				case apply := <-fixtureSession(live).Results:
 					apply()
 				case <-time.After(10 * time.Millisecond):
 				}

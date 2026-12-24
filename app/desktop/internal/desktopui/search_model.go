@@ -9,9 +9,9 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	"github.com/uniclipboard/unic/plugin"
@@ -393,7 +393,7 @@ func (d *viewState) historySearchPresentation() historySearchPresentation {
 		if len(prospective) < history.MaxCounts {
 			q := base.Edit(candidate.dimension, candidate.value).Query()
 			prospective = append(prospective, q)
-			if count, known := d.live.history.Count(q); known {
+			if count, known := d.live.History.Count(q); known {
 				detail = fmt.Sprintf(d.tr("%d 项"), count)
 				muted = count == 0
 			}
@@ -408,8 +408,8 @@ func (d *viewState) historySearchPresentation() historySearchPresentation {
 	if len(d.entries) == 0 && !d.live.foregroundLoading && d.searchSnapshot().HasActiveSearchOrFilter() && !d.unsupportedSearch() && d.live.readError == "" {
 		prospective = append(prospective, d.searchRelaxationQueries()...)
 	}
-	if len(prospective) > 0 && d.live.ctx != nil {
-		d.live.history.RequestCounts(prospective)
+	if len(prospective) > 0 && d.live.Context != nil {
+		d.live.History.RequestCounts(prospective)
 	}
 
 	feedback := ""
@@ -427,7 +427,7 @@ func (d *viewState) historySearch(k desktopkit.Kit, tm desktopkit.ToolbarMetrics
 	ctx := ui.Current()
 	model := &d.search
 	model.refresh(&d.historyView)
-	revision := d.viewRevision()
+	revision := d.updates.history.signal()
 	value := ui.NewSignal(model.buffer)
 	open := ui.NewSignal(model.open)
 	highlight := ui.NewSignal(model.highlight)
@@ -508,7 +508,7 @@ func (d *viewState) historySearch(k desktopkit.Kit, tm desktopkit.ToolbarMetrics
 				publish()
 			},
 			Label: d.tr("搜索历史"), Value: value, Placeholder: d.tr("搜索或筛选…"),
-			ShortcutHint: shortcutHint(d.live.config.Current().Config.Desktop.Shortcuts, desktopkeys.Search),
+			ShortcutHint: shortcutHint(d.live.Settings.View().Config.Desktop.Shortcuts, desktopkeys.Search),
 			Open:         open, Highlighted: highlight, FilterOpen: filterOpen,
 			ReadTokens: func() []desktopkit.SearchFieldToken {
 				revision.Get()
@@ -720,7 +720,7 @@ func (d *viewState) filterPopoverProspectiveQueries() []engineapi.HistorySearchQ
 func (d *viewState) renderFilterChip(k desktopkit.Kit, dim, value, label string, swatch *desktopkit.TagColor) {
 	base := d.searchSnapshot()
 	active := base.Selected(dim, value) || (dim == "favorite" && base.Scope == "pinned")
-	badgeCount, hasCount := d.live.history.Count(base.Toggle(dim, value).Query())
+	badgeCount, hasCount := d.live.History.Count(base.Toggle(dim, value).Query())
 	key := value
 	if dim == "favorite" {
 		key = dim

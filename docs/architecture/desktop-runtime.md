@@ -18,6 +18,11 @@ paths:
   - app/desktop/internal/desktopapp
   - app/desktop/internal/desktopmodel
   - app/desktop/internal/previewhost
+  - app/desktop/internal/panelhost
+  - app/desktop/internal/waylandbinds
+  - internal/localdata
+  - internal/preferences
+  - internal/diagnostics
   - app/desktop/internal/desktopdemo
   - app/desktop/cmd/unic-desktop-demo
   - internal/localapi
@@ -107,6 +112,9 @@ Startup, recovery, and delayed loading indicators use deadlines.
 The workspace border draws the two straight edges as rectangles and rasterizes
 only the rounded corner. An unchanged device snapshot preserves the device
 identities used by the History action dock, including on scheduled recovery.
+For a single selection, a favorite reply updates the mounted button's color
+and accessible label. The same button finishes its release animation even if
+the service confirms the write before the next frame.
 Desktop reads sync compatibility from the local service. The Devices
 navigation indicator gives pending approvals priority over update reminders.
 Affected device rows show an update badge beside the connection indicator.
@@ -300,6 +308,38 @@ and launches an ephemeral `--role stack` overlay (`desktopprocess.Stack`, render
 or via Quick Panel multi-select's `⌘K` action menu) hot-reload into the active
 `desktopapp/stack` coordinator without restarting Desktop. See
 [Floating Stack contract](../contracts/desktop-quick-panel-contract.md#floating-stack-desktopstack).
+
+## Window ownership
+
+The launcher creates one [application session](../../app/desktop/internal/desktopapp/window/session.go)
+for the main window and one for each Quick Panel opening. The session owns
+the client, cancellation, bounded work queue, event subscription and pending
+results. Only the main window allocates the [workspace features](../../app/desktop/internal/desktopapp/window/desktop.go).
+Closing either session leaves the other session and a borrowed service running.
+
+```text
+cmd/unic-desktop and desktopdemo
+    ├── desktopui → desktopmodel/window ← desktopapp/window → localapi → unicd
+    └── desktophost, panelhost and previewhost → native APIs
+```
+
+The [window bindings](../../app/desktop/internal/desktopmodel/window/ports.go)
+expose per-feature actions and display values. The renderer borrows these
+values on the owner thread. It sends edits through named operations.
+The application retains the complete configuration and credentials.
+It publishes the saved revision, editable fields and status flags.
+The service validates and persists changes. Shared history and plugin records
+live in `internal/localdata`. Display settings and diagnostics use
+`internal/preferences` and `internal/diagnostics`.
+
+Workers queue results and wake the owner. The owner retires disconnected
+reads before it applies queued replies. It refreshes the affected metadata
+and publishes the new view state. The [retained view](../../app/desktop/internal/desktopui/retained.go)
+tracks appearance, shell, dialogs and each visible page separately.
+The Quick Panel has its own render signal. A frame can report paint timing
+and visibility. Repainting an unchanged surface must never resubmit an action.
+The host owns clipboard writes, Wayland shortcut files and benchmark output.
+The view owns text layout, focus, selection display and bitmap release.
 
 ## Workspace lifetimes
 
@@ -996,6 +1036,14 @@ This startup scan does not follow symbolic links, inspect the custom receive des
 Cleanup does not enumerate unknown default-cache directories merely because their names resemble generated IDs.
 
 ## Code map and validation
+
+Use `make desktop-e2e CASE=production-boundary` to check the installed tags,
+the instrumented launcher and the dependencies of the Helper and demo.
+The `search-contract` case uses a [window-free driver](../../app/desktop/e2e/historydriver/windows.go)
+to page through real history and reconcile a rejected configuration write.
+It replays the rows with a disconnected software list. The `data-binding`
+case also drives the owner against two isolated services. It checks that one
+paused submission retains the original history ID and the approved peer.
 
 - [History session](../../app/desktop/internal/desktopapp/history/session.go) owns per-window admission, paging, selection and recovery.
 - [History reads](../../app/desktop/internal/desktopapp/history/browse.go) probe the service revision and traverse the bounded window.

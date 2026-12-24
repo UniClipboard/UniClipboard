@@ -3,51 +3,54 @@ package desktopui
 import (
 	"context"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 )
 
-func (d *historyView) editSettings(edit settings.Edit) {
+func (d *historyView) editSettings(edit form.Edit) {
 	d.editSettingsThen(edit, nil)
 }
 
-func (d *historyView) editSettingsThen(edit settings.Edit, after func()) {
+func (d *historyView) editSettingsThen(edit form.Edit, after func()) {
 	d.saveSettings(edit, refresh.Config, "设置已保存", after)
 }
 
-func (d *historyView) saveSettings(edit settings.Edit, fields refresh.Set, success string, after func()) {
+func (d *historyView) saveSettings(edit form.Edit, fields refresh.Set, success string, after func()) {
 	l := d.live
 	if l.busy {
 		return
 	}
-	request, err := l.config.Begin(edit)
+	request, err := l.Settings.Prepare(edit)
 	if err != nil {
-		l.message = liveErrorMessage(err)
+		l.message = l.errorMessage(err)
 		d.toastWarning(d.tr(l.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
-		l.metadata.Request(refresh.Config)
+		l.Events.Request(refresh.Config)
 		l.wake()
 		return
 	}
-	client := l.client
+
 	if d.mutateWithResult(fields, func(ctx context.Context) func() error {
-		result := request.Save(ctx, client)
+		finish := request.Save(ctx)
 		return func() error {
-			err := l.config.Finish(result)
+			err := finish()
 			d.projectSavedSettings()
+			if d.workspace != nil {
+				d.workspace.updateWaylandExport()
+			}
 			return err
 		}
 	}, success, after) {
 		d.projectLiveConfig()
 	} else {
-		l.config.Cancel(request)
+		request.Cancel()
 	}
 }
 
 func (d *historyView) projectSavedSettings() {
-	saved := d.live.config.Current()
-	if d.workspace != nil && (saved.ApplyError == "" || !saved.Config.Audit.Enabled) {
-		d.workspace.setAuditEnabled(saved.Config.Audit.Enabled)
+	saved := d.live.Settings.View()
+	if d.workspace != nil && (saved.ApplyError == "" || !saved.Config.AuditEnabled) {
+		d.workspace.setAuditEnabled(saved.Config.AuditEnabled)
 	}
 	d.projectLiveConfig()
 }

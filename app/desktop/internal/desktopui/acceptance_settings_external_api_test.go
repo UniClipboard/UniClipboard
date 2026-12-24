@@ -104,7 +104,7 @@ func scenarioSettingsExternalAPI(t *testing.T) {
 	if portOpen() {
 		t.Fatal("default configuration opened the port")
 	}
-	desktop := NewDesktop(ctx, client)
+	desktop := fixtureDesktop(ctx, client)
 	defer desktop.Close()
 	d := desktop.d
 	d.page, d.settings.Value = "settings", "general"
@@ -173,7 +173,7 @@ func scenarioSettingsExternalAPI(t *testing.T) {
 			t.Fatal("read change failed to update immediately or disturbed the write switch")
 		}
 		clickSwitch(writeLabel)
-		if !d.live.config.Current().Config.ExternalAPI.AllowWrite {
+		if !fixtureSession(d.live).Settings.Current().Config.ExternalAPI.AllowWrite {
 			t.Fatal("concurrent write switch input escaped the busy guard")
 		}
 		release()
@@ -185,10 +185,10 @@ func scenarioSettingsExternalAPI(t *testing.T) {
 			return !d.live.busy
 		})
 	})
-	reopened := NewDesktop(ctx, client)
+	reopened := fixtureDesktop(ctx, client)
 	defer reopened.Close()
-	wait("reopened settings loaded", func() bool { reopened.d.live.poll(reopened.d); return reopened.d.live.loaded })
-	saved := reopened.d.live.config.Current().Config.ExternalAPI
+	wait("reopened settings loaded", func() bool { reopened.d.live.advance(reopened.d); return reopened.d.live.loaded })
+	saved := fixtureSession(reopened.d.live).Settings.Current().Config.ExternalAPI
 	if !saved.Enabled || saved.AllowRead || !saved.AllowWrite {
 		t.Fatalf("unexpected saved permissions: %+v", saved)
 	}

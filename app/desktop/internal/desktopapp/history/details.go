@@ -5,37 +5,19 @@ import (
 	"slices"
 	"time"
 
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
-
-const DetailReadLimit = 4
 
 // Details has a single serial owner. Bindings can inspect Content, Window
 // and Reads on that owner. Only workers read streams and prepare media.
 type Details struct {
-	Content  map[string]Detail
-	Window   []string
-	Reads    map[string]*DetailRead
-	selected string
-}
-
-// DetailFocus describes the latest demand, independent of a particular view.
-type DetailFocus struct {
-	Items               map[string]api.HistoryItem
-	Selected, Key       string
-	Original, Suspended bool
-}
-
-// Prepare supplies a fresh worker decoder and an owner-side commit for its
-// resources. An obsolete job never calls commit. Publish reports a changed
-// record or removal and whether its visible content changed.
-type DetailOutput struct {
-	Current   func() DetailFocus
-	Post      func(func())
-	Prepare   func(id string, annotationsOnly bool) (Decoder, func(Detail))
-	Publish   func(id string, changed bool)
-	Progress  func(id string, missing, reading bool)
-	ImageDone func()
+	Originals model.Originals
+	Client    *api.Client
+	Content   map[string]Detail
+	Window    []string
+	Reads     map[string]*DetailRead
+	selected  string
 }
 
 type DetailRead struct {
@@ -101,28 +83,24 @@ func (s *Details) ReleaseOriginals(publish func(string, bool)) {
 	}
 }
 
-func ContentChanged(old, next api.HistoryItem) bool {
-	return old.Kind != next.Kind || old.TotalBytes != next.TotalBytes || !slices.Equal(old.Parts, next.Parts)
-}
-
 // Reconcile invalidates only missing or changed content. A newer revision
 // can retry an error even when an edit already updated the metadata map.
 func (s *Details) Reconcile(old, next map[string]api.HistoryItem, publish func(string, bool)) {
 	for id, previous := range old {
 		current, present := next[id]
 		v := s.Content[id]
-		if !present || ContentChanged(previous, current) || v.Problem != ContentOK && current.Revision != v.Revision {
+		if !present || model.ContentChanged(previous, current) || v.Problem != model.ContentOK && current.Revision != v.Revision {
 			s.Drop(id, publish)
 		}
 	}
 }
 
-func (s *Details) wanted(f DetailFocus, id string) bool {
+func (s *Details) wanted(f model.DetailFocus, id string) bool {
 	_, ok := f.Items[id]
 	return ok && (id == f.Selected || slices.Contains(s.Window, id))
 }
 
-func (s *Details) edge(f DetailFocus, id string) int {
+func (s *Details) edge(f model.DetailFocus, id string) int {
 	if f.Original && id == f.Selected {
 		return 0
 	}
@@ -133,7 +111,7 @@ func (v Detail) needsPreviews(it api.HistoryItem) bool {
 	return v.PreviewRevision != it.Revision && (v.Link != nil || v.canLoadPreviews(it))
 }
 
-func (s *Details) prune(f DetailFocus, out DetailOutput) bool {
+func (s *Details) prune(f model.DetailFocus, out model.DetailOutput) bool {
 	for id, read := range s.Reads {
 		it := f.Items[id]
 		edge := s.edge(f, id)
@@ -151,14 +129,14 @@ func (s *Details) prune(f DetailFocus, out DetailOutput) bool {
 		}
 		paused = paused || v.Busy
 		target := s.edge(f, id)
-		if v.Picture == nil || v.Picture.matches(target) {
+		if v.Picture == nil || matches(v.Picture, target) {
 			continue
 		}
 		if !f.Original && v.Picture.Edge == 0 {
 			s.Drop(id, out.Publish)
 			continue
 		}
-		if thumb := v.Picture.Thumbnail; target > 0 && v.Picture.Edge == 0 && thumb != nil && thumb.matches(target) {
+		if thumb := v.Picture.Thumbnail; target > 0 && v.Picture.Edge == 0 && thumb != nil && matches(thumb, target) {
 			v.Picture = thumb
 			s.Content[id] = v
 			out.Publish(id, true)
@@ -170,7 +148,7 @@ func (s *Details) prune(f DetailFocus, out DetailOutput) bool {
 // Reserve the next slot for the selection. Cancelled reads continue to
 // count against the four-read bound until their completion is dispatched.
 func (s *Details) prioritize(id string) {
-	if s.Reads[id] != nil || len(s.Reads) < DetailReadLimit {
+	if s.Reads[id] != nil || len(s.Reads) < model.DetailReadLimit {
 		return
 	}
 	for _, r := range s.Reads {
@@ -186,7 +164,8 @@ func (s *Details) prioritize(id string) {
 	}
 }
 
-func (s *Details) Update(ctx context.Context, client *api.Client, out DetailOutput) {
+func (s *Details) Update(ctx context.Context, out model.DetailOutput) {
+	client := s.Client
 	if client == nil || ctx.Err() != nil {
 		return
 	}
@@ -198,7 +177,7 @@ func (s *Details) Update(ctx context.Context, client *api.Client, out DetailOutp
 	s.selected = f.Selected
 	selected, cached := s.Content[f.Selected]
 	it, exists := f.Items[f.Selected]
-	reading := exists && (!cached || (selected.Picture != nil && !selected.Picture.matches(s.edge(f, f.Selected))) || selected.needsPreviews(it))
+	reading := exists && (!cached || (selected.Picture != nil && !matches(selected.Picture, s.edge(f, f.Selected))) || selected.needsPreviews(it))
 	if out.Progress != nil {
 		out.Progress(f.Selected, exists && !cached, reading)
 	}
@@ -211,7 +190,7 @@ func (s *Details) Update(ctx context.Context, client *api.Client, out DetailOutp
 	if s.Content == nil {
 		s.Content = make(map[string]Detail)
 	}
-	for index := -1; index < len(s.Window) && len(s.Reads) < DetailReadLimit; index++ {
+	for index := -1; index < len(s.Window) && len(s.Reads) < model.DetailReadLimit; index++ {
 		id := f.Selected
 		if index >= 0 {
 			if paused {
@@ -225,7 +204,7 @@ func (s *Details) Update(ctx context.Context, client *api.Client, out DetailOutp
 		}
 		v, ok := s.Content[id]
 		edge := s.edge(f, id)
-		refresh := ok && (v.Picture == nil || v.Picture.matches(edge))
+		refresh := ok && (v.Picture == nil || matches(v.Picture, edge))
 		if refresh && !v.needsPreviews(it) {
 			continue
 		}
@@ -233,15 +212,16 @@ func (s *Details) Update(ctx context.Context, client *api.Client, out DetailOutp
 	}
 }
 
-func (s *Details) start(ctx context.Context, client *api.Client, out DetailOutput, it api.HistoryItem, key string, edge int, v Detail, refresh bool) {
+func (s *Details) start(ctx context.Context, client *api.Client, out model.DetailOutput, it api.HistoryItem, key string, edge int, v Detail, refresh bool) {
 	id := it.ID
 	job, cancel := context.WithTimeout(ctx, 8*time.Second)
 	read := &DetailRead{Cancel: cancel, Edge: edge}
 	s.Reads[id] = read
-	var decoder Decoder
-	var commit func(Detail)
+	var decoder model.Decoder
+	var commit func(model.Detail)
 	if out.Prepare != nil {
 		decoder, commit = out.Prepare(id, refresh)
+		decoder.Originals = s.Originals
 	}
 	go func() {
 		defer cancel()
@@ -259,16 +239,16 @@ func (s *Details) start(ctx context.Context, client *api.Client, out DetailOutpu
 				out.ImageDone()
 			}
 			f := out.Current()
-			if !read.obsolete && !f.Suspended && f.Key == key && s.wanted(f, id) && f.Items[id].Revision == it.Revision && (v.Picture == nil || v.Picture.matches(s.edge(f, id))) {
+			if !read.obsolete && !f.Suspended && f.Key == key && s.wanted(f, id) && f.Items[id].Revision == it.Revision && (v.Picture == nil || matches(v.Picture, s.edge(f, id))) {
 				prev, hadPrev := s.Content[id]
 				v.retainThumbnail(prev)
 				s.Content[id] = v
 				if commit != nil {
-					commit(v)
+					commit(v.Detail)
 				}
 				out.Publish(id, !refresh || !hadPrev || !samePreviews(prev, v))
 			}
-			s.Update(ctx, client, out)
+			s.Update(ctx, out)
 		})
 	}()
 }
@@ -283,3 +263,12 @@ func (v *Detail) retainThumbnail(prev Detail) {
 		v.Picture.Thumbnail = prev.Picture.Thumbnail
 	}
 }
+
+func (s *Details) Cached(id string) (model.Detail, bool) {
+	v, ok := s.Content[id]
+	return v.Detail, ok
+}
+
+func (s *Details) Viewport() []string { return s.Window }
+func (s *Details) CacheSize() int     { return len(s.Content) }
+func (s *Details) Pending() int       { return len(s.Reads) }

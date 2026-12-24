@@ -9,7 +9,7 @@ import (
 )
 
 func TestDeviceAggregateStatusDetailedStates(t *testing.T) {
-	d := &viewState{language: "zh-CN", live: &liveState{}}
+	d := fixtureView(&viewState{language: "zh-CN", live: fixtureBinding(&fixtureOptions{})})
 
 	cases := []struct {
 		name       string

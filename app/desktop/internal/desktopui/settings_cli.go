@@ -8,8 +8,8 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/commands"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/commands"
 )
 
 const npmCLICommand = "npm install -g @uniclipboard/cli"
@@ -22,7 +22,7 @@ type cliInstallState struct {
 // SetCLIInstallActions binds host-owned user-bin CLI inspection, installation,
 // and removal. Call on the view thread. Callbacks run on independent workers.
 func (s *Desktop) SetCLIInstallActions(read, install, remove commands.Action) {
-	s.d.cli.Bind(read, install, remove)
+	s.d.cli.Configure(read, install, remove)
 	s.d.cli.copiedFallback = false
 	s.d.rebindSettingsPage("general")
 }
@@ -39,7 +39,7 @@ func (d *viewState) refreshCLIInstall(now time.Time, manual bool) {
 	if manual && l.busy {
 		return
 	}
-	s.Refresh(l.ctx, l.post, now, manual, func(failed bool) {
+	s.Refresh(l.Context, l.Events.Post, now, manual, func(failed bool) {
 		s.copiedFallback = false
 		if failed {
 			d.toastWarning(d.tr("命令行状态读取失败，请重试。"), desktopkit.ToastOptions{ID: "cli-install"})
@@ -55,7 +55,7 @@ func (d *viewState) mutateCLIInstall(now time.Time, remove bool) {
 	if l.busy {
 		return
 	}
-	s.Change(l.ctx, l.post, now, remove, func(success bool) {
+	s.Change(l.Context, l.Events.Post, now, remove, func(success bool) {
 		s.copiedFallback = false
 		opts := desktopkit.ToastOptions{ID: "cli-install"}
 		switch {
@@ -87,7 +87,7 @@ func (d *viewState) cliInstallSettings(k desktopkit.Kit) {
 	}
 	c := ui.Current()
 	ui.DynamicOn(func() display {
-		d.viewRevision().Get()
+		d.updates.settings.signal().Get()
 		s := &d.cli
 		v := display{State: s.State, language: d.currentLanguage(), copied: s.copiedFallback,
 			read: s.Read != nil, install: s.Install != nil, remove: s.Remove != nil, hostBusy: d.live.showBusy()}

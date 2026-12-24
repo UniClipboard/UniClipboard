@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,44 +26,13 @@ import (
 	"github.com/uniclipboard/unic/internal/plugins/builtinexport"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
+	"github.com/uniclipboard/unic/internal/preferences"
 	"github.com/uniclipboard/unic/internal/tcnet/derpurl"
 )
 
-// Size is a byte count written as an integer or as a string like "512MB".
-type Size int64
+type Size = preferences.Size
 
-func (s *Size) UnmarshalTOML(v any) error {
-	switch v := v.(type) {
-	case int64:
-		*s = Size(v)
-		return nil
-	case string:
-		n, err := ParseSize(v)
-		*s = Size(n)
-		return err
-	}
-	return errors.New(`must be a number of bytes or a string like "512MB"`)
-}
-
-// ParseSize parses "123", "64KB", "512MB", "2GiB" (units are powers of 1024).
-func ParseSize(str string) (int64, error) {
-	t := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(str), " ", ""))
-	mult := int64(1)
-	for _, u := range []struct {
-		suf string
-		m   int64
-	}{{"KIB", 1 << 10}, {"MIB", 1 << 20}, {"GIB", 1 << 30}, {"KB", 1 << 10}, {"MB", 1 << 20}, {"GB", 1 << 30}, {"B", 1}} {
-		if strings.HasSuffix(t, u.suf) {
-			mult, t = u.m, strings.TrimSuffix(t, u.suf)
-			break
-		}
-	}
-	n, err := strconv.ParseInt(t, 10, 64)
-	if err != nil || n < 0 || n > (1<<62)/mult {
-		return 0, fmt.Errorf("invalid size %q", str)
-	}
-	return n * mult, nil
-}
+func ParseSize(str string) (int64, error) { return preferences.ParseSize(str) }
 
 // Config is the effective configuration.
 type Config struct {
@@ -83,17 +51,7 @@ type Config struct {
 	ExternalAPI   ExternalAPI             `toml:"external_api" json:"external_api"`
 }
 
-// ExternalAPI configures the optional HTTP clipboard listener.
-// Listening and ListenError are runtime-only status fields populated by the
-// service on ConfigState and never written to config.toml.
-type ExternalAPI struct {
-	Enabled     bool   `toml:"enabled" json:"enabled"`
-	Listen      string `toml:"listen" json:"listen"`
-	AllowRead   bool   `toml:"allow_read" json:"allow_read"`
-	AllowWrite  bool   `toml:"allow_write" json:"allow_write"`
-	Listening   bool   `toml:"-" json:"listening,omitempty"`
-	ListenError string `toml:"-" json:"listen_error,omitempty"`
-}
+type ExternalAPI preferences.ExternalAPI
 
 func (a ExternalAPI) validate() error {
 	host, port, err := net.SplitHostPort(a.Listen)
@@ -107,198 +65,25 @@ func (a ExternalAPI) validate() error {
 	return nil
 }
 
-// Desktop configures the graphical launcher. The service only stores these values.
-type Desktop struct {
-	ColorMode     string `toml:"color_mode" json:"color_mode"`
-	TrayIcon      string `toml:"tray_icon" json:"tray_icon"`
-	UpdateChannel string `toml:"update_channel" json:"update_channel"`
-	// TagColors maps SHA-256 tag identifiers to local presentation colors. It stores no tag names.
-	TagColors map[string]string `toml:"tag_colors,omitempty" json:"tag_colors,omitempty"`
-	// TagSidebar uses the same hashed identifiers as TagColors.
-	TagSidebar          map[string]bool      `toml:"tag_sidebar,omitempty" json:"tag_sidebar,omitempty"`
-	Language            string               `toml:"language" json:"language"`
-	Shortcuts           map[string][]string  `toml:"shortcuts,omitempty" json:"shortcuts,omitempty"`
-	QuickPanelDoubleTap string               `toml:"quick_panel_double_tap,omitempty" json:"quick_panel_double_tap,omitempty"`
-	QuickPanelShortcut  string               `toml:"quick_panel_shortcut" json:"quick_panel_shortcut"`
-	QuickPanelCache     string               `toml:"quick_panel_cache,omitempty" json:"quick_panel_cache,omitempty"`
-	QuickPanelPosition  string               `toml:"quick_panel_position,omitempty" json:"quick_panel_position,omitempty"`
-	QuickPanelFlipAbove *bool                `toml:"quick_panel_flip_above,omitempty" json:"quick_panel_flip_above,omitempty"`
-	HistorySort         string               `toml:"history_sort,omitempty" json:"history_sort,omitempty"`
-	Mode                string               `toml:"mode" json:"mode"`
-	LaunchAtLogin       bool                 `toml:"launch_at_login" json:"launch_at_login"`
-	StartInBackground   bool                 `toml:"start_in_background" json:"start_in_background"`
-	SystemWindowFrame   bool                 `toml:"system_window_frame" json:"system_window_frame"`
-	Notifications       DesktopNotifications `toml:"notifications" json:"notifications"`
-	Cue                 DesktopCue           `toml:"cue" json:"cue"`
-	Stack               DesktopStack         `toml:"stack" json:"stack"`
-	QuickOpen           DesktopQuickOpen     `toml:"quick_open" json:"quick_open"`
-}
+// The configuration manager persists the same Desktop preferences edited by the launcher.
+type Desktop = preferences.Desktop
+type DesktopNotifications = preferences.DesktopNotifications
+type DesktopCue = preferences.DesktopCue
+type DesktopStack = preferences.DesktopStack
+type DesktopQuickOpen = preferences.DesktopQuickOpen
 
 const (
-	// HistorySortRecentUse orders history by last local apply time (falling back to creation time).
-	HistorySortRecentUse = "recent_use"
-	// HistorySortCreatedAt orders history by creation time descending.
-	HistorySortCreatedAt = "created_at"
-	// QuickPanelCacheLow retires the hidden Quick Panel after its idle timeout.
-	QuickPanelCacheLow = "low"
-	// QuickPanelCacheHot keeps the Quick Panel process resident while releasing hidden view resources.
-	QuickPanelCacheHot = "hot"
+	HistorySortRecentUse = preferences.HistorySortRecentUse
+	HistorySortCreatedAt = preferences.HistorySortCreatedAt
+	QuickPanelCacheLow   = preferences.QuickPanelCacheLow
+	QuickPanelCacheHot   = preferences.QuickPanelCacheHot
+	DefaultCueDurationMS = preferences.DefaultCueDurationMS
+	MinCueDurationMS     = preferences.MinCueDurationMS
+	MaxCueDurationMS     = preferences.MaxCueDurationMS
+	DefaultCueShortcut   = preferences.DefaultCueShortcut
+	StackDisplayCursor   = preferences.StackDisplayCursor
+	StackDisplayCue      = preferences.StackDisplayCue
 )
-
-// HistorySortOrDefault returns the configured desktop history sort mode,
-// defaulting to HistorySortRecentUse ("recent_use") when unset.
-func (d Desktop) HistorySortOrDefault() string {
-	if d.HistorySort == "" {
-		return HistorySortRecentUse
-	}
-	return d.HistorySort
-}
-
-// QuickPanelShortcutForPlatform resolves the stored preset for the current OS.
-// A profile copied from Windows retains its Win+V preset in storage.
-func (d Desktop) QuickPanelShortcutForPlatform() string {
-	if d.QuickPanelShortcut == "Win+V" && runtime.GOOS != "windows" {
-		return defaultQuickPanelShortcut()
-	}
-	return d.QuickPanelShortcut
-}
-
-func defaultQuickPanelShortcut() string {
-	if runtime.GOOS == "darwin" {
-		return "Cmd+Ctrl+V"
-	}
-	return "Ctrl+Alt+V"
-}
-
-// QuickPanelPositionOrDefault returns the configured Quick Panel placement mode,
-// defaulting to "center" when unset.
-func (d Desktop) QuickPanelPositionOrDefault() string {
-	if d.QuickPanelPosition == "" {
-		return "center"
-	}
-	return d.QuickPanelPosition
-}
-
-// QuickPanelFlipAboveOrDefault reports whether the Quick Panel reverses its
-// vertical layout (bottom-up) when cursor/caret placement opens it above the anchor.
-// Defaults to true when unset.
-func (d Desktop) QuickPanelFlipAboveOrDefault() bool {
-	return d.QuickPanelFlipAbove == nil || *d.QuickPanelFlipAbove
-}
-
-// QuickPanelCacheOrDefault returns the hidden Quick Panel process policy,
-// defaulting to low occupancy.
-func (d Desktop) QuickPanelCacheOrDefault() string {
-	if d.QuickPanelCache == "" {
-		return QuickPanelCacheLow
-	}
-	return d.QuickPanelCache
-}
-
-// DesktopNotifications configures desktop system and in-app notifications.
-// Omitted booleans default to true (enabled).
-type DesktopNotifications struct {
-	Enabled       *bool `toml:"enabled,omitempty" json:"enabled,omitempty"`
-	DevicePairing *bool `toml:"device_pairing,omitempty" json:"device_pairing,omitempty"`
-}
-
-// EnabledOrDefault reports whether desktop notifications are globally enabled.
-func (n DesktopNotifications) EnabledOrDefault() bool {
-	return n.Enabled == nil || *n.Enabled
-}
-
-// DevicePairingEnabled reports whether pairing/approval notifications are enabled.
-func (n DesktopNotifications) DevicePairingEnabled() bool {
-	return n.EnabledOrDefault() && (n.DevicePairing == nil || *n.DevicePairing)
-}
-
-const (
-	// DefaultCueDurationMS is the default display TTL for the Action Cue pill.
-	DefaultCueDurationMS = 5000
-	// MinCueDurationMS is the minimum allowed Action Cue TTL in milliseconds.
-	MinCueDurationMS = 2000
-	// MaxCueDurationMS is the maximum allowed Action Cue TTL in milliseconds.
-	MaxCueDurationMS = 15000
-	// DefaultCueShortcut is the default ephemeral Cue trigger shortcut.
-	DefaultCueShortcut = "Space"
-)
-
-// DesktopCue configures the ephemeral Action Cue floating pill.
-// Enabled defaults to true; DurationMS defaults to 5000 (2000..15000);
-// Shortcut defaults to "Space" ("" disables keyboard triggering);
-// AllowLocalCopy defaults to false to prevent local-copy Cue spam.
-type DesktopCue struct {
-	Enabled        *bool  `toml:"enabled,omitempty" json:"enabled,omitempty"`
-	DurationMS     int    `toml:"duration_ms" json:"duration_ms"`
-	Shortcut       string `toml:"shortcut" json:"shortcut"`
-	AllowLocalCopy *bool  `toml:"allow_local_copy,omitempty" json:"allow_local_copy,omitempty"`
-}
-
-// EnabledOrDefault reports whether Action Cue is enabled.
-func (c DesktopCue) EnabledOrDefault() bool {
-	return c.Enabled == nil || *c.Enabled
-}
-
-// AllowLocalCopyOrDefault reports whether plugins may trigger Cue on local_system copies.
-func (c DesktopCue) AllowLocalCopyOrDefault() bool {
-	return c.AllowLocalCopy != nil && *c.AllowLocalCopy
-}
-
-const (
-	// StackDisplayCursor follows the mouse pointer with click-through stacked cards.
-	StackDisplayCursor = "cursor"
-	// StackDisplayCue pins a bottom-center Cue capsule for keyboard-only workflows.
-	StackDisplayCue = "cue"
-)
-
-// DesktopStack configures the Floating Stack collection and sequential paste overlay.
-// DisplayMode defaults to "cursor"; InterceptPaste defaults to true on macOS/Windows.
-type DesktopStack struct {
-	DisplayMode    string `toml:"display_mode,omitempty" json:"display_mode,omitempty"`
-	InterceptPaste *bool  `toml:"intercept_paste,omitempty" json:"intercept_paste,omitempty"`
-}
-
-// DisplayModeOrDefault returns the configured Floating Stack display mode,
-// defaulting to StackDisplayCursor ("cursor") when unset.
-func (s DesktopStack) DisplayModeOrDefault() string {
-	if s.DisplayMode == "" {
-		return StackDisplayCursor
-	}
-	return s.DisplayMode
-}
-
-// InterceptPasteOrDefault reports whether Floating Stack should temporarily
-// intercept Cmd+V / Ctrl+V while queued items are present.
-func (s DesktopStack) InterceptPasteOrDefault() bool {
-	return s.InterceptPaste == nil || *s.InterceptPaste
-}
-
-// DesktopQuickOpen configures host-owned Quick Open actions surfaced in Cue
-// (remote_device by default) and History menus.
-// URL, Reveal, and File default to true; App, RevealPath, and Email default to false.
-type DesktopQuickOpen struct {
-	URL        *bool `toml:"url,omitempty" json:"url,omitempty"`
-	Reveal     *bool `toml:"reveal,omitempty" json:"reveal,omitempty"`
-	File       *bool `toml:"file,omitempty" json:"file,omitempty"`
-	App        *bool `toml:"app,omitempty" json:"app,omitempty"`
-	RevealPath *bool `toml:"reveal_path,omitempty" json:"reveal_path,omitempty"`
-	Email      *bool `toml:"email,omitempty" json:"email,omitempty"`
-}
-
-func (q DesktopQuickOpen) URLOrDefault() bool        { return q.URL == nil || *q.URL }
-func (q DesktopQuickOpen) RevealOrDefault() bool     { return q.Reveal == nil || *q.Reveal }
-func (q DesktopQuickOpen) FileOrDefault() bool       { return q.File == nil || *q.File }
-func (q DesktopQuickOpen) AppOrDefault() bool        { return q.App != nil && *q.App }
-func (q DesktopQuickOpen) RevealPathOrDefault() bool { return q.RevealPath != nil && *q.RevealPath }
-func (q DesktopQuickOpen) EmailOrDefault() bool      { return q.Email != nil && *q.Email }
-
-// DurationOrDefault returns DurationMS if within bounds, otherwise DefaultCueDurationMS.
-func (c DesktopCue) DurationOrDefault() int {
-	if c.DurationMS < MinCueDurationMS || c.DurationMS > MaxCueDurationMS {
-		return DefaultCueDurationMS
-	}
-	return c.DurationMS
-}
 
 func validCueShortcut(shortcut string) bool {
 	if shortcut == "" {
@@ -359,36 +144,11 @@ func validCueShortcut(shortcut string) bool {
 	return slices.Contains(desktopkeys.NamedKeys, lowerKey)
 }
 
-// History configures live cleanup.
-type History struct {
-	AutoCleanup   bool     `toml:"auto_cleanup" json:"auto_cleanup"`
-	RetentionDays int      `toml:"retention_days" json:"retention_days"`
-	MaxItems      int      `toml:"max_items" json:"max_items"`
-	ExcludedTags  []string `toml:"excluded_tags" json:"excluded_tags"`
-}
-
-// Storage sets the application storage budget and user-managed receive directory.
-type Storage struct {
-	MaxBytes Size   `toml:"max_bytes" json:"max_bytes"`
-	Inbox    string `toml:"inbox" json:"inbox"`
-}
-
-type DirectorySync struct {
-	Automatic bool `toml:"automatic" json:"automatic"`
-}
-
-type LanDirect struct {
-	Enabled bool `toml:"enabled" json:"enabled"`
-}
-
-// TransportPolicy restricts outbound data-plane transport routes when Enabled is true.
-// P2P, Cloud, and LanDirect may be combined freely; at least one must be true when Enabled is true.
-type TransportPolicy struct {
-	Enabled   bool `toml:"enabled" json:"enabled"`
-	P2P       bool `toml:"p2p" json:"p2p"`
-	Cloud     bool `toml:"cloud" json:"cloud"`
-	LanDirect bool `toml:"lan_direct" json:"lan_direct"`
-}
+type History = preferences.History
+type Storage = preferences.Storage
+type DirectorySync = preferences.DirectorySync
+type LanDirect = preferences.LanDirect
+type TransportPolicy = preferences.TransportPolicy
 
 // RelaySync configures the optional zero-knowledge E2EE HTTP relay fallback
 // (separate from Tailcat P2P DERP relays). AccessKey is secret and omitted
@@ -423,8 +183,7 @@ type Sync struct {
 	DERPMapURL string `toml:"derp_map_url,omitempty" json:"derp_map_url,omitempty"`
 }
 
-// OfficialPluginMirrorURL is the default plugin download source.
-const OfficialPluginMirrorURL = "https://plugins.uniclipboard.app"
+const OfficialPluginMirrorURL = preferences.OfficialPluginMirrorURL
 
 // Plugins holds per-plugin-instance settings for the plugins this build
 // ships: builtin.tailcat sync policy and built-in processor switches.
@@ -568,42 +327,18 @@ func (c Config) PluginEnabled(id string) bool {
 	return !ok || in.Enabled == nil || *in.Enabled
 }
 
-// BackendSync is one backend's standard sync policy. Omitted booleans mean
-// true; AutoFileMaxBytes 0 means no extra threshold for automatic sends.
-type BackendSync struct {
-	Text             *bool `toml:"text" json:"text,omitempty"`
-	Images           *bool `toml:"images" json:"images,omitempty"`
-	Files            *bool `toml:"files" json:"files,omitempty"`
-	AutoFileMaxBytes Size  `toml:"auto_file_max_bytes,omitzero" json:"auto_file_max_bytes,omitempty"`
-}
+type BackendSync preferences.BackendSync
 
 func (b BackendSync) policy() engineapi.BackendSyncPolicy {
 	on := func(p *bool) bool { return p == nil || *p }
 	return engineapi.BackendSyncPolicy{Text: on(b.Text), Images: on(b.Images), Files: on(b.Files), AutoFileMaxBytes: int64(b.AutoFileMaxBytes)}
 }
 
-// DefaultTrayIcon is the tray style used when no preference is saved.
-const DefaultTrayIcon = "cat"
+const DefaultTrayIcon = preferences.DefaultTrayIcon
 
-// ValidTrayIcons lists every supported desktop.tray_icon value in display order.
-var ValidTrayIcons = []string{
-	"cat",
-	"amber-tabby",
-	"tuxedo-one-bit",
-	"pastel-calico",
-	"voxel-siamese",
-	"mint-lcd",
-	"violet-arcade",
-	"moon-dither",
-	"tin-robot",
-	"golden-shaded",
-	"glyph",
-}
+var ValidTrayIcons = preferences.ValidTrayIcons
 
-// IsValidTrayIcon reports whether style is a supported desktop.tray_icon value.
-func IsValidTrayIcon(style string) bool {
-	return slices.Contains(ValidTrayIcons, style)
-}
+func IsValidTrayIcon(style string) bool { return preferences.IsValidTrayIcon(style) }
 
 // Default returns the configuration used for keys the file leaves out.
 func Default() Config {
@@ -616,7 +351,7 @@ func Default() Config {
 			UpdateChannel:      "stable",
 			Language:           "",
 			Mode:               "normal",
-			QuickPanelShortcut: defaultQuickPanelShortcut(),
+			QuickPanelShortcut: preferences.DefaultQuickPanelShortcut(),
 			QuickPanelCache:    QuickPanelCacheLow,
 			Cue: DesktopCue{
 				DurationMS: DefaultCueDurationMS,

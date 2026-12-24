@@ -16,6 +16,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
+	"github.com/uniclipboard/unic/app/desktop/internal/panelhost"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanelreport"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
@@ -27,11 +28,12 @@ import (
 // The owner starts accepting requests before AppKit can create the panel.
 // Wait for ready before reading panel, then serialize commands with retirement.
 type panelCommands struct {
-	dir   string
-	ctx   context.Context
-	ready chan struct{}
-	panel *desktopui.ProcessPanel
-	idle  panelIdleLifetime
+	dir    string
+	ctx    context.Context
+	ready  chan struct{}
+	panel  *desktopui.ProcessPanel
+	native *panelhost.Host
+	idle   panelIdleLifetime
 }
 
 func (p *panelCommands) handle(requestCtx context.Context, command string, raw json.RawMessage) (any, error) {
@@ -101,11 +103,11 @@ func (p *panelCommands) activate(requestCtx context.Context, activation host.Pan
 		return nil
 	}
 	keepFocus := activation.Action == host.PanelKeepFocus
-	p.panel.SetKeepFocus(keepFocus)
+	p.native.SetKeepFocus(keepFocus)
 	if keepFocus {
 		activation.Action = host.PanelToggle // Both shortcuts count as toggles in telemetry.
 	}
-	p.panel.OpenWithTelemetry(activation.Target, activation.Error, activation.Favorites, desktopui.OpenTelemetryMeta{
+	p.panel.Present(func() { p.native.Prepare(activation.Target, activation.Error) }, activation.Favorites, desktopui.OpenTelemetryMeta{
 		Trigger:         activation.Trigger,
 		Warmth:          activation.Warmth,
 		Action:          string(activation.Action),
@@ -197,7 +199,7 @@ func runPanel(settings *config.Manager) error {
 		}
 	})
 	mygo.App.WhenReady(func() {
-		var clipboard desktopui.PanelClipboard
+		var clipboard panelhost.PanelClipboard
 		if host.UseDaemonClipboard {
 			adapter := host.DaemonClipboard{Daemon: c}
 			if runtime.GOOS == "linux" {
@@ -209,14 +211,16 @@ func runPanel(settings *config.Manager) error {
 			localClipboard = clipboardintegration.NewPanelClipboard(dir, host.NewBoard())
 			clipboard = localClipboard
 		}
-		p.panel = desktopui.NewProcessPanel(ctx, c, clipboard, settings.Current, func(action string) {
+		p.native = panelhost.New(ctx, c, clipboard, settings.Current, quickpanel.NewNative())
+		p.panel = desktopui.NewProcessPanel(p.native, func(action string) {
 			host.NativeAsync(func(ctx context.Context) error {
 				return openMainFromPanel(ctx, dir, socket, action)
 			})
 		})
+		p.panel.SetTextClipboard(func(text string) error { mygo.Clipboard.WriteText(text); return nil })
 		p.panel.SetPreferredLanguages(mygo.App.PreferredLanguages())
 		p.panel.SetOpenExternal(host.OpenHTTPURL)
-		p.panel.SetProfileDir(dir)
+		p.native.SetProfileDir(dir)
 		p.panel.SetVisibilityCallback(func(visible bool) {
 			if visible {
 				reporter.SetAppState("foreground")

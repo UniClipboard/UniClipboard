@@ -8,11 +8,10 @@ import (
 	"testing"
 	"time"
 
-	engineapi "github.com/uniclipboard/unic/engine/api"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -22,9 +21,9 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 	defer cancel()
 
 	d := newFixtureDesktop(t, "history", "light")
-	d.live = &liveState{
-		ctx:     ctx,
-		cancel:  cancel,
+	d.live = fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
 		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
 		loaded:  true,
 		loading: true,
@@ -34,8 +33,8 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 		items:   map[string]api.HistoryItem{},
 
 		config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
-	}
-	d.live.devices.Accept(api.Status{Pending: []api.PendingPeer{
+	})
+	fixtureSession(d.live).Devices.Accept(api.Status{Pending: []api.PendingPeer{
 		{ID: "dev-m02", Name: "M02 Physical", ByCode: true, Fingerprint: "8F18 D856 C0E4 D7DF", Revision: 1, Paths: []engineapi.DeviceBinding{{ID: "bp-1", InstanceID: "builtin.tailcat", State: "pending", Revision: 1}}},
 	}}, false)
 	d.projectPending()
@@ -91,9 +90,9 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 	}
 
 	// Clearing pending items updates badge count to 0.
-	d.live.results <- func() {
+	fixtureSession(d.live).Results <- func() {
 		d.pending = nil
-		d.live.devices.Accept(api.Status{}, false)
+		fixtureSession(d.live).Devices.Accept(api.Status{}, false)
 	}
 	d.live.wake()
 	tt.Frame()
@@ -108,9 +107,9 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 
 	d := newFixtureDesktop(t, "history", "light")
 	d.pending = nil
-	d.live = &liveState{
-		ctx:     ctx,
-		cancel:  cancel,
+	d.live = fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
 		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
 		loaded:  true,
 		loading: true,
@@ -120,7 +119,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 		items:   map[string]api.HistoryItem{},
 
 		config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
-	}
+	})
 	screen := &Desktop{d: d}
 
 	readCalled := make(chan struct{}, 4)
@@ -204,9 +203,9 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 
 		// 1. History page (dark) with red badge on 管理设备… and pending guidance toast.
 		sd := newFixtureDesktop(t, "history", "dark")
-		sd.live = &liveState{
-			ctx:     ctx,
-			cancel:  cancel,
+		sd.live = fixtureBinding(&fixtureOptions{
+			ctx: ctx,
+
 			client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
 			loaded:  true,
 			loading: true,
@@ -216,8 +215,8 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 			items:   map[string]api.HistoryItem{},
 
 			config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
-		}
-		sd.live.devices.Accept(api.Status{Pending: []api.PendingPeer{
+		})
+		fixtureSession(sd.live).Devices.Accept(api.Status{Pending: []api.PendingPeer{
 			{ID: "dev-m02", Name: "M02 Physical", ByCode: true, Fingerprint: "8F18 D856 C0E4 D7DF D6BD C71F 5D28 B72C", Revision: 1, Paths: []engineapi.DeviceBinding{{ID: "bp-1", InstanceID: "builtin.tailcat", State: "pending", Revision: 1}}},
 		}}, false)
 		sd.projectPending()
@@ -258,9 +257,9 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 			nd := newFixtureDesktop(t, "settings", tc.theme)
 			nd.pending = nil
 			nd.settings.Value = "notifications"
-			nd.live = &liveState{
-				ctx:     ctx,
-				cancel:  cancel,
+			nd.live = fixtureBinding(&fixtureOptions{
+				ctx: ctx,
+
 				client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
 				loaded:  true,
 				loading: true,
@@ -270,7 +269,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 				items:   map[string]api.HistoryItem{},
 
 				config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
-			}
+			})
 			nsc := &Desktop{d: nd}
 			nsc.SetNotificationActions(
 				func(context.Context) (string, error) { return tc.status, nil },

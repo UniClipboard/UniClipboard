@@ -5,7 +5,7 @@ import (
 	"time"
 
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
-	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/internal/diagnostics"
 )
 
 // OpenTelemetryMeta carries cross-process monotonic timing and trigger context
@@ -22,7 +22,7 @@ type OpenTelemetryMeta struct {
 
 type qpTelemetry struct {
 	mu   sync.Mutex
-	emit func(observability.QuickPanelSample)
+	emit func(diagnostics.QuickPanelSample)
 
 	trigger string
 	warmth  string
@@ -57,7 +57,7 @@ type qpTelemetry struct {
 	previewStartAt time.Time
 }
 
-func newQPTelemetry(emit func(observability.QuickPanelSample), meta OpenTelemetryMeta) *qpTelemetry {
+func newQPTelemetry(emit func(diagnostics.QuickPanelSample), meta OpenTelemetryMeta) *qpTelemetry {
 	if emit == nil {
 		return nil
 	}
@@ -91,7 +91,7 @@ func newQPTelemetry(emit func(observability.QuickPanelSample), meta OpenTelemetr
 	}
 	if meta.TargetCaptureNs > 0 {
 		sec := time.Duration(meta.TargetCaptureNs).Seconds()
-		emit(observability.QuickPanelSample{
+		emit(diagnostics.QuickPanelSample{
 			Event:           "open_stage",
 			Stage:           "target_capture",
 			Warmth:          warmth,
@@ -100,7 +100,7 @@ func newQPTelemetry(emit func(observability.QuickPanelSample), meta OpenTelemetr
 	}
 	if warmth == "cold" && meta.ProcessLaunchNs > 0 {
 		sec := time.Duration(meta.ProcessLaunchNs).Seconds()
-		emit(observability.QuickPanelSample{
+		emit(diagnostics.QuickPanelSample{
 			Event:           "open_stage",
 			Stage:           "process_launch",
 			Warmth:          warmth,
@@ -112,7 +112,7 @@ func newQPTelemetry(emit func(observability.QuickPanelSample), meta OpenTelemetr
 		if sec < 0 {
 			sec = 0
 		}
-		emit(observability.QuickPanelSample{
+		emit(diagnostics.QuickPanelSample{
 			Event:           "open_stage",
 			Stage:           "main_dispatch",
 			Warmth:          warmth,
@@ -140,7 +140,7 @@ func (t *qpTelemetry) onSlowTimeout() {
 	if stage == "" {
 		stage = "first_frame"
 	}
-	emit(observability.QuickPanelSample{
+	emit(diagnostics.QuickPanelSample{
 		Event:  "open_slow",
 		Stage:  stage,
 		Warmth: warmth,
@@ -165,7 +165,7 @@ func (t *qpTelemetry) recordPlacement(dur time.Duration, mode string) {
 	emit := t.emit
 	t.mu.Unlock()
 	sec := max(0.0, dur.Seconds())
-	emit(observability.QuickPanelSample{
+	emit(diagnostics.QuickPanelSample{
 		Event:           "open_stage",
 		Stage:           "placement",
 		Warmth:          warmth,
@@ -195,7 +195,7 @@ func (t *qpTelemetry) recordWindowCreate(dur time.Duration) {
 	emit := t.emit
 	t.mu.Unlock()
 	sec := max(0.0, dur.Seconds())
-	emit(observability.QuickPanelSample{
+	emit(diagnostics.QuickPanelSample{
 		Event:           "open_stage",
 		Stage:           "window_create",
 		Warmth:          warmth,
@@ -208,7 +208,7 @@ func (t *qpTelemetry) onFrame(focused, hasSearch, hasFilter bool) {
 		return
 	}
 	now := time.Now()
-	var samples []observability.QuickPanelSample
+	var samples []diagnostics.QuickPanelSample
 	t.mu.Lock()
 	if hasSearch {
 		t.usedSearch = true
@@ -221,7 +221,7 @@ func (t *qpTelemetry) onFrame(focused, hasSearch, hasFilter bool) {
 		t.firstFrameAt = now
 		if !t.windowShownAt.IsZero() {
 			ffSec := max(0.0, now.Sub(t.windowShownAt).Seconds())
-			samples = append(samples, observability.QuickPanelSample{
+			samples = append(samples, diagnostics.QuickPanelSample{
 				Event:           "open_stage",
 				Stage:           "first_frame",
 				Warmth:          t.warmth,
@@ -229,7 +229,7 @@ func (t *qpTelemetry) onFrame(focused, hasSearch, hasFilter bool) {
 			})
 		}
 		totalSec := t.stitchedSeconds(now)
-		samples = append(samples, observability.QuickPanelSample{
+		samples = append(samples, diagnostics.QuickPanelSample{
 			Event:           "open_duration",
 			Milestone:       "first_frame",
 			Trigger:         t.trigger,
@@ -243,14 +243,14 @@ func (t *qpTelemetry) onFrame(focused, hasSearch, hasFilter bool) {
 	if t.firstFrameDone && !t.inputReadyDone && focused {
 		t.inputReadyDone = true
 		fwSec := max(0.0, now.Sub(t.firstFrameAt).Seconds())
-		samples = append(samples, observability.QuickPanelSample{
+		samples = append(samples, diagnostics.QuickPanelSample{
 			Event:           "open_stage",
 			Stage:           "focus_wait",
 			Warmth:          t.warmth,
 			DurationSeconds: &fwSec,
 		})
 		totalSec := t.stitchedSeconds(now)
-		samples = append(samples, observability.QuickPanelSample{
+		samples = append(samples, diagnostics.QuickPanelSample{
 			Event:           "open_duration",
 			Milestone:       "input_ready",
 			Trigger:         t.trigger,
@@ -275,7 +275,7 @@ func (t *qpTelemetry) onHistoryReady(failed bool) {
 		return
 	}
 	now := time.Now()
-	var samples []observability.QuickPanelSample
+	var samples []diagnostics.QuickPanelSample
 	t.mu.Lock()
 	if t.historyReadyDone {
 		t.mu.Unlock()
@@ -284,7 +284,7 @@ func (t *qpTelemetry) onHistoryReady(failed bool) {
 	t.historyReadyDone = true
 	if !t.historyStartAt.IsZero() {
 		hSec := max(0.0, now.Sub(t.historyStartAt).Seconds())
-		samples = append(samples, observability.QuickPanelSample{
+		samples = append(samples, diagnostics.QuickPanelSample{
 			Event:           "open_stage",
 			Stage:           "history_load",
 			Warmth:          t.warmth,
@@ -293,7 +293,7 @@ func (t *qpTelemetry) onHistoryReady(failed bool) {
 	}
 	if !failed {
 		totalSec := t.stitchedSeconds(now)
-		samples = append(samples, observability.QuickPanelSample{
+		samples = append(samples, diagnostics.QuickPanelSample{
 			Event:           "open_duration",
 			Milestone:       "history_ready",
 			Trigger:         t.trigger,
@@ -313,7 +313,7 @@ func (t *qpTelemetry) onHistoryReady(failed bool) {
 	}
 }
 
-func (t *qpTelemetry) finishOpenLocked(samples []observability.QuickPanelSample, result, code string) []observability.QuickPanelSample {
+func (t *qpTelemetry) finishOpenLocked(samples []diagnostics.QuickPanelSample, result, code string) []diagnostics.QuickPanelSample {
 	if t.openFinished {
 		return samples
 	}
@@ -322,7 +322,7 @@ func (t *qpTelemetry) finishOpenLocked(samples []observability.QuickPanelSample,
 		t.slowTimer.Stop()
 		t.slowTimer = nil
 	}
-	return append(samples, observability.QuickPanelSample{
+	return append(samples, diagnostics.QuickPanelSample{
 		Event:   "open_attempt",
 		Trigger: t.trigger,
 		Warmth:  t.warmth,
@@ -337,11 +337,11 @@ func (t *qpTelemetry) onSearchStart(mode string) {
 		return
 	}
 	now := time.Now()
-	var cancelled *observability.QuickPanelSample
+	var cancelled *diagnostics.QuickPanelSample
 	t.mu.Lock()
 	if t.searchActive {
 		sec := max(0.0, now.Sub(t.searchStartAt).Seconds())
-		cancelled = &observability.QuickPanelSample{
+		cancelled = &diagnostics.QuickPanelSample{
 			Event:           "search",
 			Mode:            t.searchMode,
 			Result:          "cancelled",
@@ -373,7 +373,7 @@ func (t *qpTelemetry) onSearchEnd(result string) {
 	sec := max(0.0, now.Sub(t.searchStartAt).Seconds())
 	emit := t.emit
 	t.mu.Unlock()
-	emit(observability.QuickPanelSample{
+	emit(diagnostics.QuickPanelSample{
 		Event:           "search",
 		Mode:            mode,
 		Result:          result,
@@ -409,7 +409,7 @@ func (t *qpTelemetry) onPreviewReady(id string) {
 	t.previewStartAt = time.Time{}
 	emit := t.emit
 	t.mu.Unlock()
-	emit(observability.QuickPanelSample{
+	emit(diagnostics.QuickPanelSample{
 		Event:           "preview",
 		ContentKind:     kind,
 		Result:          "succeeded",
@@ -433,7 +433,7 @@ func (t *qpTelemetry) closeSession(defaultOutcome string) {
 		return
 	}
 	now := time.Now()
-	var samples []observability.QuickPanelSample
+	var samples []diagnostics.QuickPanelSample
 	t.mu.Lock()
 	if t.sessionClosed {
 		t.mu.Unlock()
@@ -444,7 +444,7 @@ func (t *qpTelemetry) closeSession(defaultOutcome string) {
 	if t.searchActive {
 		t.searchActive = false
 		sec := max(0.0, now.Sub(t.searchStartAt).Seconds())
-		samples = append(samples, observability.QuickPanelSample{
+		samples = append(samples, diagnostics.QuickPanelSample{
 			Event:           "search",
 			Mode:            t.searchMode,
 			Result:          "cancelled",
@@ -461,7 +461,7 @@ func (t *qpTelemetry) closeSession(defaultOutcome string) {
 	usedSearch := t.usedSearch
 	usedFilter := t.usedFilter
 	durSec := max(0.0, now.Sub(t.sessionStartAt).Seconds())
-	samples = append(samples, observability.QuickPanelSample{
+	samples = append(samples, diagnostics.QuickPanelSample{
 		Event:           "session",
 		Outcome:         outcome,
 		UsedSearch:      &usedSearch,

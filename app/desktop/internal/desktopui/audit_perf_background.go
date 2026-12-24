@@ -20,7 +20,7 @@ type perfBgRange struct {
 }
 
 func (d *viewState) renderAuditBackgroundView(k desktopkit.Kit, pal auditPalette, fallback *engineapi.AuditBackgroundPerfWindow, totalMemBytes uint64, bodyW float32) {
-	rev := d.viewRevision()
+	rev := d.updates.audit.signal()
 	type backgroundResult struct {
 		data   engineapi.AuditBackgroundPerfResult
 		loaded bool
@@ -287,7 +287,7 @@ func (d *viewState) renderAuditBackgroundSessionBlock(k desktopkit.Kit, pal audi
 		return min(float32(leftFrac)*w, max(0, w-width()))
 	}
 	selected := func() bool {
-		d.viewRevision().Get()
+		d.updates.audit.signal().Get()
 		return d.audit.perf.backgroundSelection == key
 	}
 	blockColor, textColor := perfHexColor(0x2B7FFF), style.RGB(255, 255, 255)

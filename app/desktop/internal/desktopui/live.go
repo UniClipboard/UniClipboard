@@ -2,8 +2,6 @@ package desktopui
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"runtime"
@@ -16,22 +14,14 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/about"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/audit"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/cloud"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/delivery"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/plugins"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/update"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
-	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/audit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/window"
 	engineapi "github.com/uniclipboard/unic/engine/api"
-	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/localdata"
 	"github.com/uniclipboard/unic/sourceapp"
 )
 
@@ -42,39 +32,40 @@ type Desktop struct {
 	firstHistoryFrame func()
 }
 
-func NewDesktop(ctx context.Context, client *api.Client) *Desktop {
-	return NewDesktopWithAudit(ctx, client, false)
-}
-
-// NewDesktopWithAudit applies the initial audit setting before starting event delivery.
-func NewDesktopWithAudit(ctx context.Context, client *api.Client, enabled bool) *Desktop {
+// NewDesktop attaches an already composed, independent workspace.
+func NewDesktop(session window.Desktop, enabled bool) *Desktop {
 	d := &viewState{page: "history", theme: "system", layout: "list", nav: desktopkit.NavState{Value: "all"}, settings: desktopkit.NavState{Value: "general"}, deviceList: desktopkit.SourceState{Value: "local"}, gridSize: .4}
-	d.live = newLiveState(ctx, client, false)
+	d.live = bindBrowser(session.Browser)
+	d.live.Workspace = &session.Workspace
+	d.bindSettingsSessions()
 	d.workspace = d
-	d.live.market = marketplace.New(d.live.ctx, client, d.live.post, &d.live.config)
-	d.live.announcements = about.NewAnnouncements()
+	d.startBrowser(func() bool { return d.deviceTaskForID != "" })
 	d.setAuditEnabled(enabled)
 	benchRegisterView(&d.historyView)
 	return &Desktop{d: d}
 }
 
-func newLiveState(parent context.Context, client *api.Client, panel bool) *liveState {
-	ctx, cancel := context.WithCancel(parent)
-	l := &liveState{
-		ctx: ctx, cancel: cancel, client: client,
-		jobs: make(chan func(context.Context) func(), 16), results: make(chan func(), 32),
-		items: map[string]api.HistoryItem{},
-	}
-	if panel {
-		l.metadata = refresh.PanelReader()
-	}
-	l.history = history.New(ctx, client, panel, l.post)
-	l.delivery = delivery.New(ctx, client, l.post)
-
-	context.AfterFunc(ctx, l.stopWake)
-	go l.work()
-	go l.changes.Follow(ctx, client, l.wake)
+func bindBrowser(browser window.Browser) *viewBinding {
+	l := &viewBinding{Browser: browser, items: map[string]localdata.HistoryItem{}}
+	context.AfterFunc(browser.Context, l.stopWake)
 	return l
+}
+
+func (d *historyView) startBrowser(adding func() bool) {
+	l := d.live
+	l.Events.Start(window.Observer{Wake: l.wake, Update: d.applyMetadata, AddingPath: adding,
+		Recover: func() {
+			if d.workspace != nil {
+				d.workspace.recoverWorkspace()
+			}
+			d.projectLiveConfig()
+		},
+		AuditChanged: func(lost bool) {
+			if l.audit != nil {
+				l.audit.Changed(lost)
+			}
+		},
+	})
 }
 
 // SetInitialWorkspace configures the host's opening workspace and history view.
@@ -89,7 +80,7 @@ func (s *Desktop) SetInitialWorkspace(page, layout, selected string) {
 	if layout == "grid" || layout == "list" {
 		s.d.layout = layout
 	}
-	s.d.live.history.PendingID = selected
+	s.d.live.History.RevealOnLoad(selected)
 }
 
 // SetTextClipboard delegates copying standalone text to the host.
@@ -116,7 +107,7 @@ func (s *Desktop) View() {
 }
 
 func (d *viewState) applyLive() {
-	d.live.poll(d)
+	d.live.advance(d)
 	if d.pendingCountChanged != nil && len(d.pending) != d.lastPendingCount {
 		d.lastPendingCount = len(d.pending)
 		d.pendingCountChanged(d.lastPendingCount)
@@ -131,7 +122,7 @@ func (s *Desktop) HistoryReady() bool { return s.d.live.loaded }
 // Prewarm advances background data loading (history, sidebar counts, catalogue,
 // operations, and initial detail) without rendering the workspace yet.
 // Call on the view thread while the preparing screen is still displayed.
-func (s *Desktop) Prewarm() { s.d.live.poll(s.d) }
+func (s *Desktop) Prewarm() { s.d.live.advance(s.d) }
 
 // OnFirstHistoryFrame observes the first composed frame with current history.
 // Register it on the view thread before display.
@@ -179,11 +170,11 @@ func (d *viewState) trailingToolbar() func() {
 }
 
 func (s *Desktop) Close() {
-	s.d.live.cancel()
+	s.d.live.Events.Close()
 	s.d.extAPI.hide()
 	s.d.notifications.Hide()
-	s.d.live.devices.Discovery.Close()
-	s.d.live.devices.Pairing.Close()
+	s.d.live.Devices.Discovery.Close()
+	s.d.live.Devices.Pairing.Close()
 	s.d.clearPairingQR()
 	if closeClipboard := s.d.live.closeClipboardFallback; closeClipboard != nil {
 		closeClipboard()
@@ -223,7 +214,7 @@ func (s *Desktop) SetServiceStopper(stop func(done func(error))) {
 	s.d.live.stopServiceAndQuit = stop
 }
 
-type liveState struct {
+type viewBinding struct {
 	clipboardUnavailable   func() bool
 	copyFallback           func(context.Context, string) error
 	closeClipboardFallback func()
@@ -246,22 +237,13 @@ type liveState struct {
 	trackPreviewHeap bool
 	previewHeapDue   time.Time
 	lastHistoryPaint time.Time
-	history          history.Session
-	changes          refresh.Inbox
-	metadata         refresh.Reader
-	tagIDs           []string
-	delivery         delivery.Session
+	window.Browser
+	*window.Workspace
+	tagIDs []string
 
 	catalogue map[string][]engineapi.HistorySearchCandidate
 
-	ctx    context.Context
-	cancel context.CancelFunc
-
-	client  *api.Client
-	jobs    chan func(context.Context) func()
-	results chan func()
-
-	audit         *audit.Session
+	audit         audit.Session
 	auditExporter audit.Destination
 
 	connected, loaded, loading, busy, detailBusy bool
@@ -271,61 +253,30 @@ type liveState struct {
 	busyNotice                                                       string
 	message, readError, key, displayedKey, lastResultKind, detailKey string
 
-	retained      *entry
-	items         map[string]api.HistoryItem
-	details       history.Details
-	media         map[string]detailMedia
-	config        settings.Session
-	cloud         cloud.Session
-	announcements about.Announcements
-	sponsors      about.Sponsors
-	updates       update.Workspace
-	actions       []api.Action
-	syncBackends  []api.SyncBackendInfo
-	market        marketplace.Session
-	pluginSession plugins.Session
-	devices       devices.Session
-	loginStatus   func() (bool, string)
-	retryLogin    func()
+	retained     *entry
+	items        map[string]localdata.HistoryItem
+	media        map[string]detailMedia
+	actions      []localdata.Action
+	syncBackends []localdata.SyncBackendInfo
+	loginStatus  func() (bool, string)
+	retryLogin   func()
 }
 
-func (l *liveState) work() {
-	for {
-		select {
-		case <-l.ctx.Done():
-			return
-		case job := <-l.jobs:
-			apply := job(l.ctx)
-			select {
-			case <-l.ctx.Done():
-				return
-			case l.results <- apply:
-				l.wake()
-			}
-		}
-	}
-}
-func (l *liveState) enqueue(job func(context.Context) func()) bool {
+func (l *viewBinding) enqueue(job func(context.Context) func()) bool {
 	return l.enqueueWithin(job, 15*time.Second)
 }
-func (l *liveState) enqueueWithin(job func(context.Context) func(), budget time.Duration) bool {
-	wrapped := func(parent context.Context) func() {
-		ctx, cancel := context.WithTimeout(parent, budget)
-		defer cancel()
-		return job(ctx)
-	}
-	if l.ctx.Err() != nil {
-		return false
-	}
-	select {
-	case l.jobs <- wrapped:
+
+func (l *viewBinding) enqueueWithin(job func(context.Context) func(), budget time.Duration) bool {
+	if l.Events.Enqueue(job, budget) {
 		return true
-	default:
-		l.message = "操作正在处理中，请稍后重试。"
-		return false
 	}
+	if l.Context.Err() == nil {
+		l.message = "操作正在处理中，请稍后重试。"
+	}
+	return false
 }
-func (l *liveState) poll(d *viewState) {
+
+func (l *viewBinding) advance(d *viewState) {
 	d.receiveUpdates()
 	if l.audit != nil {
 		l.audit.Update()
@@ -340,11 +291,13 @@ func (l *liveState) poll(d *viewState) {
 	}
 	l.scheduleWake(&d.historyView)
 }
+
 func (d *historyView) liveQueryKey() string { return searchQueryKey(d.historySearchQuery()) }
 
 func (d *historyView) unsupportedSearch() bool {
 	return slices.Contains(d.search.types, "code") || slices.Contains(d.search.types, "link")
 }
+
 func (d *historyView) projectLivePeer(p desktopmodel.Peer) device {
 	bindings := make([]deviceBinding, 0, len(p.Bindings))
 	for _, b := range p.Bindings {
@@ -403,7 +356,7 @@ func deviceKindIcon(info *engineapi.DeviceInfo) desktopkit.IconName {
 	if info == nil {
 		return desktopkit.IconDesktop
 	}
-	switch engine.NormalizeDeviceInfo(*info).Kind {
+	switch info.Kind {
 	case engineapi.DeviceKindComputer:
 		return desktopkit.IconDesktop
 	case engineapi.DeviceKindPhone:
@@ -415,7 +368,7 @@ func deviceKindIcon(info *engineapi.DeviceInfo) desktopkit.IconName {
 	}
 }
 
-func projectHistory(it api.HistoryItem) entry {
+func projectHistory(it localdata.HistoryItem) entry {
 	v := projectHistoryRow(history.Row(it, engineapi.HistorySearchPreview{}))
 	attachHistoryMetadata(&v, it)
 	return v
@@ -445,7 +398,7 @@ func projectHistoryRow(it desktopmodel.HistoryRow) entry {
 	return v
 }
 
-func attachHistoryMetadata(v *entry, it api.HistoryItem) {
+func attachHistoryMetadata(v *entry, it localdata.HistoryItem) {
 	v.syncState = it.SyncState
 	v.syncBackends = it.Backends
 	v.syncTargets = it.SyncTargets
@@ -459,6 +412,7 @@ func attachHistoryMetadata(v *entry, it api.HistoryItem) {
 		}
 	}
 }
+
 func formatDate(ms int64) string {
 	t := time.UnixMilli(ms)
 	now := time.Now()
@@ -471,6 +425,7 @@ func formatDate(ms int64) string {
 	}
 	return t.Format("2006-01-02 15:04")
 }
+
 func formatSeen(sec int64) string {
 	if sec <= 0 {
 		return ""
@@ -504,14 +459,18 @@ func formatRelativeAt(t, now time.Time) string {
 	return t.Format("2006-01-02 15:04")
 }
 
-func liveErrorMessage(err error) string {
+func (l *viewBinding) errorMessage(err error) string {
 	if errors.Is(err, history.ErrCopyUnsupported) {
 		return "此设备不支持复制该内容。"
 	}
 	if errors.Is(err, history.ErrCopy) {
 		return "复制失败，请重试。"
 	}
-	switch api.ReasonOf(err) {
+	return reasonMessage(l.Reason(err))
+}
+
+func reasonMessage(reason string) string {
+	switch reason {
 	case "config_apply_failed":
 		return "设置已保存，但未能生效。请检查设置后重试。"
 	case "action_apply_failed":
@@ -540,9 +499,9 @@ func liveErrorMessage(err error) string {
 
 func (d *viewState) projectLiveSyncChannels() {
 	l := d.live
-	previous := l.devices.Pairing.Backend
-	d.syncChannels, d.restartPending = l.devices.Pairing.SyncChannels(l.config.Current(), l.syncBackends, l.market.Installed)
-	if previous != l.devices.Pairing.Backend {
+	previous := l.Devices.Pairing.Backend
+	d.syncChannels, d.restartPending = l.Devices.Pairing.SyncChannels(l.Settings.View(), l.syncBackends, l.Market.Installed)
+	if previous != l.Devices.Pairing.Backend {
 		d.clearPairingQR()
 	}
 }
@@ -554,19 +513,19 @@ func shortText(s string, n int) string {
 	return s
 }
 
-func (l *liveState) startBusy(notice string) {
+func (l *viewBinding) startBusy(notice string) {
 	l.busy = true
 	l.busySince = time.Now()
 	l.busyNotice = notice
 }
 
-func (l *liveState) stopBusy() {
+func (l *viewBinding) stopBusy() {
 	l.busy = false
 	l.busySince = time.Time{}
 	l.busyNotice = ""
 }
 
-func (l *liveState) showBusy() bool {
+func (l *viewBinding) showBusy() bool {
 	if !l.busy {
 		return false
 	}
@@ -596,8 +555,8 @@ func (d *historyView) mutateWithResult(fields refresh.Set, work func(context.Con
 		return false
 	}
 	selected := d.selected
-	l.metadata.Invalidate(fields)
-	if fields&refresh.History != 0 || l.history.Busy() && !l.loaded {
+	l.Events.Invalidate(fields)
+	if fields&refresh.History != 0 || l.History.Busy() && !l.loaded {
 		l.invalidateSearch()
 	}
 	l.startBusy("正在处理…")
@@ -607,9 +566,9 @@ func (d *historyView) mutateWithResult(fields refresh.Set, work func(context.Con
 		return func() {
 			err := finish()
 			l.stopBusy()
-			d.receiveChanges(fields)
+			l.Events.Changed(fields)
 			if err != nil {
-				l.message = liveErrorMessage(err)
+				l.message = l.errorMessage(err)
 				d.notice = "操作失败"
 				d.toastError(d.tr(l.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
 			} else {
@@ -642,6 +601,7 @@ func (d *viewState) markDockCopied(id string) {
 	}
 	d.dockCopiedUntil = now.Add(1500 * time.Millisecond)
 }
+
 func (d *viewState) useEntry() {
 	if d.live.busy || d.current() == nil {
 		return
@@ -649,30 +609,33 @@ func (d *viewState) useEntry() {
 
 	id := d.selected
 	l := d.live
-	restore := l.history.PrepareRestore(id, l.clipboardUnavailable, l.copyFallback)
+	restore := l.History.PrepareRestore(id, l.clipboardUnavailable, l.copyFallback)
 	d.mutateOnSuccess(refresh.History, restore, "已复制", func() {
 		d.markDockCopied(id)
 	})
 }
+
 func (d *historyView) projectLiveConfig() {
-	d.theme = d.live.config.Current().Config.Desktop.ColorMode
+	d.theme = d.live.Settings.View().Config.Desktop.ColorMode
 	if d.workspace != nil {
 		d.workspace.syncRelayDraft()
 	}
 }
 
 func (d *viewState) syncRelayDraft() {
-	c := d.live.config.Current().Config
+	c := d.live.Settings.View().Config
 	if c.Sync.Relay.URL != d.relay.urlSynced && d.relay.urlDraft == d.relay.urlSynced {
 		d.relay.urlDraft = c.Sync.Relay.URL
 		d.relay.urlSynced = c.Sync.Relay.URL
 		d.relay.urlErr = ""
 	}
 }
-func newRequestID() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		panic(err)
-	}
-	return hex.EncodeToString(b[:])
+
+func (d *viewState) bindSettingsSessions() {
+	w := d.live.Workspace
+	d.storage.Session = w.Storage
+	d.cli.Session = w.CLI
+	d.extAPI.ExternalSession = w.External
+	d.diagnostics = w.Diagnostics
+	d.notifications = w.Notifications
 }

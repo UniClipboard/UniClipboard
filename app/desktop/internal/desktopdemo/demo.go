@@ -14,7 +14,6 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
-	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 )
 
@@ -86,7 +85,7 @@ func Run(args []string) error {
 				mygo.App.Quit()
 			}
 		})
-		mygo.App.WhenReady(func() { panel.Open(quickpanel.Target{}, "", false) })
+		mygo.App.WhenReady(func() { panel.Present(nil, false, desktopui.OpenTelemetryMeta{}) })
 		mygo.App.OnWindowAllClosed(func() {})
 		return mygo.App.Run()
 	}
@@ -158,7 +157,7 @@ func openDemoWindow(screen *desktopui.Desktop, panel *desktopui.ProcessPanel, op
 		return windowchrome.WindowCornerRadius(win, systemFrame)
 	})
 	screen.SetQuickPanelOpener(func(string) {
-		panel.Open(quickpanel.Target{}, "", false)
+		panel.Present(nil, false, desktopui.OpenTelemetryMeta{})
 	})
 	return win
 }

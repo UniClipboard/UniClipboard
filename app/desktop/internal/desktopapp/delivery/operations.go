@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/delivery"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -29,8 +30,8 @@ type Session struct {
 	retries   map[engineapi.RequestID]retry
 }
 
-func New(ctx context.Context, client *api.Client, post func(func())) Session {
-	return Session{ctx: ctx, client: client, post: post, pending: true}
+func New(ctx context.Context, client *api.Client, post func(func())) *Session {
+	return &Session{ctx: ctx, client: client, post: post, pending: true}
 }
 
 func (s *Session) Request()            { s.pending = true }
@@ -185,8 +186,8 @@ func mergeRetryTargets(previous, current []engine.TargetStatus) []engine.TargetS
 	return targets
 }
 
-// Record falls back to the persisted delivery when the live operation has expired.
-func (s *Session) Record(id string, stored []api.HistoryTargetSync) (engine.Operation, bool) {
+// record falls back to the persisted delivery when the live operation has expired.
+func (s *Session) record(id string, stored []api.HistoryTargetSync) (engine.Operation, bool) {
 	if op, ok := s.Operation(id); ok && len(op.Targets) > 0 {
 		return op, true
 	}
@@ -220,4 +221,31 @@ func (s *Session) Record(id string, stored []api.HistoryTargetSync) (engine.Oper
 		HistoryID: engineapi.HistoryID(id),
 		Targets:   targets,
 	}, true
+}
+
+// Record exposes the selected operation without copying its target list or
+// passing an Engine error, message or receive payload to the renderer.
+func (s *Session) Record(id string, stored []api.HistoryTargetSync) (port.Record, bool) {
+	op, ok := s.record(id, stored)
+	if !ok {
+		return port.Record{}, false
+	}
+	targets := op.Targets
+	return port.Record{RequestID: op.RequestID, Count: len(targets), Targets: func(yield func(port.Target) bool) {
+		for _, t := range targets {
+			if !yield(Target(t)) {
+				return
+			}
+		}
+	}}, true
+}
+
+func Target(t engine.TargetStatus) port.Target {
+	out := port.Target{BackendID: t.BackendID, TargetKind: t.TargetKind, TargetID: t.TargetID, PeerID: t.PeerID, State: t.State,
+		TransportRoute: t.TransportRoute, ReceiptStage: t.ReceiptStage, Progress: t.Progress}
+	if t.Error != nil {
+		out.Code = t.Error.Code
+		out.NeedsUpgrade = t.Error.Message == engine.OriginalImageUpgradeMessage
+	}
+	return out
 }

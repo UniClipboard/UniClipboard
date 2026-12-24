@@ -10,9 +10,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/plugins"
 	desktopsettings "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/marketplace"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/plugins"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -400,10 +400,12 @@ func TestUnicSecuritySchemaFormAndStagedOrderUI(t *testing.T) {
 		RunningVersion:   "1.0.0",
 	}
 
-	desk.d.live.market.Installed = []api.PluginInfo{thirdPartySync, thirdPartyAnnotator, secPlugin}
+	desk.d.live.Market.Installed = []api.PluginInfo{thirdPartySync, thirdPartyAnnotator, secPlugin}
 	// Simulate user installing third-party sync & annotator first, then unic.security last.
-	desk.d.live.config.Current().Config.Plugins.Order = []string{"thirdparty.sync", "thirdparty.tagger", "unic.security"}
-	desk.d.live.config.Current().Config.Desktop.Language = "zh-CN"
+	snapshot := *fixtureSession(desk.d.live).Settings.Current()
+	snapshot.Config.Plugins.Order = []string{"thirdparty.sync", "thirdparty.tagger", "unic.security"}
+	snapshot.Config.Desktop.Language = "zh-CN"
+	fixtureSession(desk.d.live).Settings.Observe(snapshot)
 
 	form := plugins.NewForm("unic.security")
 	if err := form.Load(api.PluginSettings{

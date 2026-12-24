@@ -132,7 +132,7 @@ func TestQPFileExtensionBadge(t *testing.T) {
 }
 
 func TestQuickPanelResultRowFileBadges(t *testing.T) {
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme: "light",
 
 		visible:  true,
@@ -172,7 +172,7 @@ func TestQuickPanelImageFilePreview(t *testing.T) {
 	sentinel := color.RGBA{R: 22, G: 198, B: 88, A: 255}
 	img := testSolidPNG(t, 48, 32, sentinel)
 
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme: "light",
 
 		visible:  true,

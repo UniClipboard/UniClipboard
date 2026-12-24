@@ -10,11 +10,10 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/plugins"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	api "github.com/uniclipboard/unic/internal/localapi"
-	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/plugins"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
+	"github.com/uniclipboard/unic/internal/localdata"
 	"github.com/uniclipboard/unic/internal/plugins/builtinexport"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
@@ -90,7 +89,7 @@ func (d *viewState) pluginsToolbarActions(k desktopkit.Kit) {
 	l := d.live
 	p := &d.pluginSettings
 	ui.DynamicOn(func() bool {
-		d.viewRevision().Get()
+		d.updates.plugins.signal().Get()
 		return l.showMarketplaceRefreshBusy()
 	}, func(loading bool) {
 		k.ToolbarQuietButton(d.tr("检查更新"), desktopkit.ToolbarQuietButtonProps{
@@ -315,7 +314,7 @@ func isPluginGlyph(name string) bool {
 }
 
 func (d *viewState) pluginBusy() bool {
-	d.viewRevision().Get()
+	d.updates.plugins.signal().Get()
 	return d.live.showBusy()
 }
 
@@ -324,7 +323,7 @@ func (d *viewState) builtinPluginsContent(k desktopkit.Kit) {
 	d.pluginConfirmDialogs(k)
 	p := &d.pluginSettings
 	ui.DynamicOn(func() [2]string {
-		d.viewRevision().Get()
+		d.updates.plugins.signal().Get()
 		return [2]string{p.id, p.view}
 	}, func(route [2]string) {
 		if p.showingMarketplace() {
@@ -340,23 +339,23 @@ func (d *viewState) pluginSettingsContent(k desktopkit.Kit, id, view string) {
 	// Service snapshots can arrive for unrelated workspaces. Compare the settings
 	// and plugin data used here before rebuilding the current details.
 	type snapshot struct {
-		config           config.Plugins
+		config           form.Plugins
 		restart          bool
-		item             api.PluginInfo
-		catalog          api.MarketplaceEntry
+		item             localdata.PluginInfo
+		catalog          localdata.MarketplaceEntry
 		task, cancelling bool
-		plugins          []api.PluginInfo
-		marketplace      []api.MarketplaceEntry
+		plugins          []localdata.PluginInfo
+		marketplace      []localdata.MarketplaceEntry
 	}
 	state := ui.NewMemoFunc(func() snapshot {
-		d.viewRevision().Get()
-		cfg := l.config.Current().Config
+		d.updates.plugins.signal().Get()
+		cfg := l.Settings.View().Config
 		var next snapshot
 		next.config = cfg.Plugins
-		next.restart = settings.PluginsNeedRestart(l.config.Current().RestartRequired)
+		next.restart = form.PluginsNeedRestart(l.Settings.View().RestartRequired)
 		if view == "order" {
-			next.plugins = l.market.Installed
-			next.marketplace = l.market.Catalog.Plugins
+			next.plugins = l.Market.Installed
+			next.marketplace = l.Market.Catalog.Plugins
 		}
 		if item, ok := d.installedExternalPlugin(id); ok {
 			next.item = item
@@ -375,8 +374,8 @@ func (d *viewState) pluginSettingsContent(k desktopkit.Kit, id, view string) {
 
 func (d *viewState) renderPluginSettingsContent(k desktopkit.Kit) {
 	l := d.live
-	cfg := l.config.Current().Config
-	pending := settings.PluginsNeedRestart(l.config.Current().RestartRequired)
+	cfg := l.Settings.View().Config
+	pending := form.PluginsNeedRestart(l.Settings.View().RestartRequired)
 	p := &d.pluginSettings
 	external, externalSelected := d.installedExternalPlugin(p.id)
 
@@ -458,7 +457,7 @@ func (d *viewState) renderPluginSettingsContent(k desktopkit.Kit) {
 				{Value: "block_sync", Label: d.tr("禁止同步此条目")},
 			}
 			d.pluginSelect(policy, d.tr("处理失败时"), items, func(next string) {
-				d.editSettings(settings.PluginErrorPolicy(entry.id, next))
+				d.editSettings(d.live.Settings.PluginErrorPolicy(entry.id, next))
 			}, k)
 
 		}).Key("failure")
@@ -493,10 +492,10 @@ func (d *viewState) builtinPluginHeader(k desktopkit.Kit, entry builtinPluginEnt
 			k.Switch(on, desktopkit.SwitchProps{Label: d.tr("启用") + name}).Key("header-enable").
 				Disabled(d.pluginBusy).OnChange(func() {
 				if l.busy {
-					on.Set(d.live.config.Current().Config.PluginEnabled(entry.id))
+					on.Set(d.live.Settings.View().Config.PluginEnabled(entry.id))
 					return
 				}
-				d.editSettings(settings.PluginEnabled(entry.id, on.Peek()))
+				d.editSettings(d.live.Settings.PluginEnabled(entry.id, on.Peek()))
 				d.publishView()
 			})
 		}
@@ -538,11 +537,11 @@ func (d *viewState) pluginSelect(initial, label string, items []desktopkit.Selec
 		})
 }
 
-func (d *viewState) syncPluginPolicy(k desktopkit.Kit, id string, cfg config.Config) {
+func (d *viewState) syncPluginPolicy(k desktopkit.Kit, id string, cfg form.Fields) {
 	l := d.live
 	p := &d.pluginSettings
 	instance := cfg.Plugins.Instances[id]
-	toggle := func(key, label, desc string, current *bool, edit func(string, bool) settings.Edit) {
+	toggle := func(key, label, desc string, current *bool, edit func(string, bool) form.Edit) {
 		k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr(label), Description: d.tr(desc)}, nil, func() {
 			initial := current == nil || *current
 			on := ui.NewSignal(initial)
@@ -556,16 +555,16 @@ func (d *viewState) syncPluginPolicy(k desktopkit.Kit, id string, cfg config.Con
 			})
 		}).Key(key)
 	}
-	hasPluginThreshold := settings.HasPluginThreshold(id)
-	if hasPluginThreshold && (p.revision != l.config.Current().Revision || p.thresholdID != id) {
-		p.revision, p.thresholdID = l.config.Current().Revision, id
+	hasPluginThreshold := d.live.Settings.HasPluginThreshold(id)
+	if hasPluginThreshold && (p.revision != l.Settings.View().Revision || p.thresholdID != id) {
+		p.revision, p.thresholdID = l.Settings.View().Revision, id
 		p.threshold = strconv.FormatFloat(float64(instance.Sync.AutoFileMaxBytes)/(1<<20), 'f', -1, 64)
 		p.thresholdError = ""
 	}
 	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("同步策略")}, func() {
-		toggle("text", "同步文本", "允许此后端发送和接收文本。", instance.Sync.Text, settings.PluginSyncText)
-		toggle("images", "同步图片", "允许此后端发送和接收图片。", instance.Sync.Images, settings.PluginSyncImages)
-		toggle("files", "同步文件与文件夹", "文件夹作为完整内容传输。自动同步目录仍由全局同步设置控制。", instance.Sync.Files, settings.PluginSyncFiles)
+		toggle("text", "同步文本", "允许此后端发送和接收文本。", instance.Sync.Text, d.live.Settings.PluginSyncText)
+		toggle("images", "同步图片", "允许此后端发送和接收图片。", instance.Sync.Images, d.live.Settings.PluginSyncImages)
+		toggle("files", "同步文件与文件夹", "文件夹作为完整内容传输。自动同步目录仍由全局同步设置控制。", instance.Sync.Files, d.live.Settings.PluginSyncFiles)
 		if !hasPluginThreshold {
 			return
 		}
@@ -578,7 +577,7 @@ func (d *viewState) syncPluginPolicy(k desktopkit.Kit, id string, cfg config.Con
 					if l.busy {
 						return
 					}
-					edit, valid := settings.PluginThreshold(id, draft.Peek())
+					edit, valid := d.live.Settings.PluginThreshold(id, draft.Peek())
 					if !valid {
 						p.thresholdError = "请输入 0 到 4096 之间的整数。"
 						errText.Set(d.tr(p.thresholdError))

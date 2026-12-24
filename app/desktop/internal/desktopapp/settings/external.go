@@ -2,58 +2,29 @@ package settings
 
 import (
 	"context"
-	"net"
-	"strconv"
-	"strings"
 
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
-
-const ExternalAPIDefaultPort = "17420"
-
-func SplitExternalListen(listen string) (host, port string) {
-	h, p, err := net.SplitHostPort(strings.TrimSpace(listen))
-	if err != nil {
-		return "127.0.0.1", ExternalAPIDefaultPort
-	}
-	if h == "" {
-		h = "127.0.0.1"
-	}
-	if p == "" {
-		p = ExternalAPIDefaultPort
-	}
-	return h, p
-}
-
-// ExternalPort returns zero for invalid input and flags privileged ports.
-func ExternalPort(raw string) (port uint16, privileged bool) {
-	trimmed := strings.TrimSpace(raw)
-	n, err := strconv.ParseUint(trimmed, 10, 16)
-	if err != nil || n == 0 || strconv.FormatUint(n, 10) != trimmed {
-		return 0, false
-	}
-	return uint16(n), n < 1024
-}
 
 // ExternalSession owns a secret only while the enabled page is visible.
 // Queued work and late replies are bound to that visit.
 type ExternalSession struct {
-	Token        string
-	Loaded, Busy bool
-	loading      bool
-	LANAddress   string
-	ctx          context.Context
-	cancel       context.CancelFunc
-	client       *api.Client
-	enqueue      func(func(context.Context) func()) bool
+	port.ExternalSessionState
+	loading bool
+	ctx     context.Context
+	cancel  context.CancelFunc
+	Client  *api.Client
+	enqueue func(func(context.Context) func()) bool
 }
 
-func (s *ExternalSession) Show(parent context.Context, client *api.Client, enqueue func(func(context.Context) func()) bool) {
+func (s *ExternalSession) Show(parent context.Context, enqueue func(func(context.Context) func()) bool) {
+	client := s.Client
 	if s.ctx != nil || parent.Err() != nil || client == nil {
 		return
 	}
 	s.ctx, s.cancel = context.WithCancel(parent)
-	s.client, s.enqueue = client, enqueue
+	s.enqueue = enqueue
 	s.request(client.ExternalAPIToken, nil)
 }
 
@@ -61,7 +32,7 @@ func (s *ExternalSession) Hide() {
 	if s.cancel != nil {
 		s.cancel()
 	}
-	*s = ExternalSession{}
+	*s = ExternalSession{Client: s.Client}
 }
 
 // ResolveLAN runs only on an explicit LAN binding. Network enumeration can
@@ -88,9 +59,9 @@ func (s *ExternalSession) ChangeToken(rotate bool, done func(bool)) {
 		return
 	}
 	if rotate {
-		s.request(s.client.RotateExternalAPIToken, done)
+		s.request(s.Client.RotateExternalAPIToken, done)
 	} else {
-		s.request(s.client.EnsureExternalAPIToken, done)
+		s.request(s.Client.EnsureExternalAPIToken, done)
 	}
 }
 
@@ -120,4 +91,8 @@ func (s *ExternalSession) request(action func(context.Context) (api.ExternalAPIT
 			done(false)
 		}
 	}
+}
+
+func (s *ExternalSession) Bind() port.ExternalSession {
+	return port.ExternalSession{ExternalSessionState: &s.ExternalSessionState, ExternalSessionActions: s}
 }

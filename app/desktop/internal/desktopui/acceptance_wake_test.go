@@ -18,6 +18,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -105,14 +106,14 @@ func scenarioEventWakeup(t *testing.T) {
 		}
 	}
 	submit("wake initial text")
-	desktop := NewDesktop(ctx, client)
+	desktop := fixtureDesktop(ctx, client)
 	defer desktop.Close()
 	frames := 0
 	view := ui.NewTester(func() { frames++; desktop.View() }, 1100, 720)
 	defer view.Close()
 	wait("initial async completion", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return desktop.d.live.loaded && !desktop.d.live.loading && len(desktop.d.live.details.Reads) == 0 && desktop.d.current() != nil && desktop.d.current().text == "wake initial text"
+		return desktop.d.live.loaded && !desktop.d.live.loading && desktop.d.live.Details.Pending() == 0 && desktop.d.current() != nil && desktop.d.current().text == "wake initial text"
 	})
 	// Let all initial query/count/catalogue completions and component motion end.
 	for n := 0; n < 30; n++ {
@@ -149,14 +150,14 @@ func scenarioEventWakeup(t *testing.T) {
 	checkFirstPageBarrier(ctx, t, home, "panel", wait, receipt)
 	checks = append(checks, "a failed device lookup blocks the main first page and preserves the already visible panel page")
 
-	quick := newLiveQuick(ctx, client, "system", nil)
-	defer quick.live.history.live.cancel()
+	quick := fixtureLiveQuick(ctx, client, "system", nil)
+	defer quick.live.history.live.Events.Close()
 	quickFrames := 0
 	panel := ui.NewTester(func() { quickFrames++; quick.panel() }, 380, 366)
 	defer panel.Close()
 	wait("quick-panel initial results", func() bool {
 		panel.Advance(20 * time.Millisecond)
-		return quick.live.history.live.loaded && !quick.live.history.live.loading && len(quick.live.history.live.details.Reads) == 0
+		return quick.live.history.live.loaded && !quick.live.history.live.loading && quick.live.history.live.Details.Pending() == 0
 	})
 	for n := 0; n < 30; n++ {
 		time.Sleep(10 * time.Millisecond)
@@ -184,11 +185,11 @@ func scenarioEventWakeup(t *testing.T) {
 	// Deadline-based recovery must wake a stopped renderer without After.
 	live := desktop.d.live
 	serial := live.appliedSerial
-	live.history.Schedule(time.Now().Add(50 * time.Millisecond))
+	live.History.(*historyapp.Session).Schedule(time.Now().Add(50 * time.Millisecond))
 	live.scheduleWake(&desktop.d.historyView)
 	wait("recovery deadline", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return !live.loading && live.history.Deadline().After(time.Now().Add(time.Second))
+		return !live.loading && live.History.Deadline().After(time.Now().Add(time.Second))
 	})
 	checks = append(checks, "independent recovery deadline runs while no heartbeat frames are scheduled")
 	checkEventRouting(ctx, t, home, client, wait, receipt)
@@ -237,12 +238,12 @@ func checkFirstPageBarrier(ctx context.Context, t *testing.T, home, role string,
 	var d *historyView
 	var draw func()
 	if role == "main" {
-		desktop := NewDesktop(ctx, client)
+		desktop := fixtureDesktop(ctx, client)
 		defer desktop.Close()
 		d, draw = &desktop.d.historyView, desktop.View
 	} else {
-		panel := newLiveQuick(ctx, client, "system", nil)
-		defer panel.live.history.live.cancel()
+		panel := fixtureLiveQuick(ctx, client, "system", nil)
+		defer panel.live.history.live.Events.Close()
 		d, draw = panel.live.history, func() { panel.panel() }
 	}
 	view := ui.NewTester(draw, 1100, 720)
@@ -255,7 +256,7 @@ func checkFirstPageBarrier(ctx context.Context, t *testing.T, home, role string,
 	close(release)
 	wait(role+" metadata failure delivery", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return !d.live.history.Busy() && !d.live.loading
+		return !d.live.History.Busy() && !d.live.loading
 	})
 	receipt[role+"_metadata_failure"] = map[string]any{"rows_before": before, "rows_after": len(d.entries), "read_error": d.live.readError != "", "searches": searches.Load(), "failed_read": finalRead, "metadata_reads": lookups.Load(), "unused_reads": unused.Load()}
 	if unused.Load() != 0 || lookups.Load() != 1 || searches.Load() != 1 || before != len(d.entries) ||
@@ -314,7 +315,7 @@ func checkSearchReplacement(ctx context.Context, t *testing.T, home, want string
 		})
 	})
 	started := time.Now()
-	desktop := NewDesktop(ctx, client)
+	desktop := fixtureDesktop(ctx, client)
 	defer desktop.Close()
 	view := ui.NewTester(desktop.View, 1100, 720)
 	defer view.Close()
@@ -395,7 +396,7 @@ func checkEventRouting(ctx context.Context, t *testing.T, home string, writer *a
 			return next.RoundTrip(r)
 		})
 	})
-	desktop := NewDesktop(ctx, client)
+	desktop := fixtureDesktop(ctx, client)
 	defer desktop.Close()
 	d := desktop.d
 	view := ui.NewTester(desktop.View, 1100, 720)
@@ -418,13 +419,13 @@ func checkEventRouting(ctx context.Context, t *testing.T, home string, writer *a
 		t.Fatalf("history event made %d unrelated reads and %d result reads", metadata.Load()-start, searches.Load()-rows)
 	}
 	active, before, rows, labels := d.selected, probes.Load(), searches.Load(), tags.Load()
-	state, err := writer.SaveConfig(ctx, d.live.config.Current().Revision, []byte("[telemetry]\nenabled=false\n[sync]\nenabled=false\n[desktop]\ncolor_mode=\"dark\"\n"))
+	state, err := writer.SaveConfig(ctx, fixtureSession(d.live).Settings.Current().Revision, []byte("[telemetry]\nenabled=false\n[sync]\nenabled=false\n[desktop]\ncolor_mode=\"dark\"\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	wait("color event applied", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return d.live.config.Current().Revision == state.Revision && d.theme == "dark"
+		return fixtureSession(d.live).Settings.Current().Revision == state.Revision && d.theme == "dark"
 	})
 	view.Resize(930, 646)
 	view.Advance(2 * time.Second)

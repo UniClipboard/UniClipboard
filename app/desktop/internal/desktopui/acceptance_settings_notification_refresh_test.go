@@ -33,10 +33,10 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 			d.pending = nil
 			cfg := config.Default()
 			cfg.Desktop.Language = tc.language
-			d.live = &liveState{
+			d.live = fixtureBinding(&fixtureOptions{
 				ctx: ctx, loaded: true, loading: true, key: d.liveQueryKey(),
 				config: settings.New(config.State{Config: cfg}), results: make(chan func(), 8),
-			}
+			})
 			screen := &Desktop{d: d}
 			type result struct {
 				status string

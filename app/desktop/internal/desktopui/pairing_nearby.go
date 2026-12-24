@@ -8,9 +8,9 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/identity"
 )
@@ -25,7 +25,7 @@ func isTempLabelInput(raw string) bool {
 }
 
 func (d *viewState) pairingModalIsCompactOutcome() bool {
-	switch d.live.devices.Discovery.State.Outcome {
+	switch d.live.Devices.Discovery.State.Outcome {
 	case "connecting", "ok", "deny", "expired":
 		return true
 	}
@@ -59,7 +59,7 @@ func (d *viewState) pairingSheetTitle() string {
 }
 
 func (d *viewState) deviceTaskSheetHeader(k desktopkit.Kit, open *ui.Signal[bool]) {
-	ui.DynamicOn(d.viewRevision().Get, func(_ uint64) {
+	ui.DynamicOn(d.updates.peers.signal().Get, func(_ uint64) {
 		isSub := !d.pairingModalIsCompactOutcome() && d.matchingInlinePending() == nil &&
 			(d.deviceTask == "invite" || d.deviceTask == "connect")
 		title := d.pairingSheetTitle()
@@ -90,9 +90,9 @@ func (d *viewState) deviceTaskSheetHeader(k desktopkit.Kit, open *ui.Signal[bool
 }
 
 func (d *viewState) pairingNearbyView(k desktopkit.Kit) {
-	denied := d.live.devices.Discovery.State.Status == "denied" || d.live.devices.Discovery.State.Status == "failed"
-	dup := d.live.devices.Discovery.Duplicates()
-	hasPeers := !denied && len(d.live.devices.Discovery.State.Peers) > 0
+	denied := d.live.Devices.Discovery.State.Status == "denied" || d.live.Devices.Discovery.State.Status == "failed"
+	dup := d.live.Devices.Discovery.Duplicates()
+	hasPeers := !denied && len(d.live.Devices.Discovery.State.Peers) > 0
 
 	ui.Column().Key("nearby-root").Style(style.Gap(16)).Children(func() {
 		ui.Column().Key("nearby-top").Style(style.Gap(8)).Children(func() {
@@ -147,7 +147,7 @@ func (d *viewState) pairingNearbyListCard(k desktopkit.Kit, denied, dup, hasPeer
 			})
 			return
 		}
-		for idx, peer := range d.live.devices.Discovery.State.Peers {
+		for idx, peer := range d.live.Devices.Discovery.State.Peers {
 			if idx > 0 {
 				ui.Box().Key(fmt.Sprintf("sep-%d", idx)).Style(style.Height(1), style.Background(k.Color("separator-border")))
 			}
@@ -235,22 +235,22 @@ func (d *viewState) pairingLocalLabelCard(k desktopkit.Kit, denied bool) {
 			return
 		}
 
-		if d.live.devices.Discovery.State.Label == "" {
+		if d.live.Devices.Discovery.State.Label == "" {
 			k.Text(d.tr("正在生成…"), footnote)
 			return
 		}
 		ui.Column().Key("digits-wrap").Style(style.Gap(6)).Children(func() {
-			spaced := strings.Join(strings.Split(d.live.devices.Discovery.State.Label, ""), " ")
+			spaced := strings.Join(strings.Split(d.live.Devices.Discovery.State.Label, ""), " ")
 			ui.Text(spaced).Key("digits").Style(
 				style.Font("monospace"), style.FontSize(26), style.FontWeight(700),
 				style.FontFeatures("tnum"), style.TextColor(k.Color("text-primary")), style.SingleLine(true),
 			)
-			k.Text(fmt.Sprintf(d.tr("在另一台设备上点选 %s 也可连接到本机"), d.live.devices.Discovery.State.Label), footnote).Key("self-hint")
+			k.Text(fmt.Sprintf(d.tr("在另一台设备上点选 %s 也可连接到本机"), d.live.Devices.Discovery.State.Label), footnote).Key("self-hint")
 		})
 
 		ui.Column().Key("ttl-wrap").Style(style.Gap(6)).Children(func() {
 			ui.Box().Key("sep").Style(style.Height(1), style.Background(k.Color("separator-border")))
-			remaining := deviceCountdown(d.live.devices.Discovery.State.Expires)
+			remaining := deviceCountdown(d.live.Devices.Discovery.State.Expires)
 			ui.Row().Key("ttl-row").Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				k.Text(d.tr("退出窗口失效"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary})
 				ui.Text(func() string {
@@ -318,12 +318,12 @@ func (d *viewState) pairingAltMethodCard(k desktopkit.Kit, key string, icon desk
 
 func (d *viewState) selectNearbyPeer(peer engineapi.NearbyPeer) {
 	if !d.live.busy {
-		d.live.devices.Discovery.Select(peer)
+		d.live.Devices.Discovery.Select(peer)
 	}
 }
 
 func (d *viewState) nearbyName() string {
-	peer := d.live.devices.Discovery.State
+	peer := d.live.Devices.Discovery.State
 	if peer.PeerName != "" {
 		return peer.PeerName
 	}
@@ -334,7 +334,7 @@ func (d *viewState) nearbyName() string {
 }
 
 func (d *viewState) pairingOutcomeView(k desktopkit.Kit) {
-	outcome := d.live.devices.Discovery.State.Outcome
+	outcome := d.live.Devices.Discovery.State.Outcome
 	peerName := d.nearbyName()
 	var emblemBg, emblemFg style.Color
 	var icon desktopkit.IconName

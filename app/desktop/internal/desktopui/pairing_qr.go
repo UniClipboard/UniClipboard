@@ -4,10 +4,10 @@ import (
 	"image"
 	"strings"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/skip2/go-qrcode"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
 )
 
 const (

@@ -7,17 +7,16 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/delivery"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/delivery"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
-func targetErrorText(d *viewState, err *engine.Error) string {
-	if err == nil {
+func targetErrorText(d *viewState, code engineapi.Code, needsUpgrade bool) string {
+	if code == "" {
 		return ""
 	}
-	switch err.Code {
+	switch code {
 	case engineapi.CodeUnavailable:
 		return d.tr("暂不可用")
 	case engineapi.CodeTimeout:
@@ -33,16 +32,16 @@ func targetErrorText(d *viewState, err *engine.Error) string {
 	case engineapi.CodeLimitExceeded:
 		return d.tr("超出大小限制")
 	case engineapi.CodeUnsupported:
-		if err.Message == engine.OriginalImageUpgradeMessage {
+		if needsUpgrade {
 			return d.tr("请更新接收设备上的 Unic，以接收原格式图片")
 		}
-		return string(err.Code)
+		return string(code)
 	default:
-		return string(err.Code)
+		return string(code)
 	}
 }
 
-func (d *viewState) failedTargetPresentation(t engine.TargetStatus, external, offline bool) (desktopkit.StatusTone, string, string) {
+func (d *viewState) failedTargetPresentation(t delivery.Target, external, offline bool) (desktopkit.StatusTone, string, string) {
 	switch delivery.FailureFor(t, external, offline) {
 	case delivery.Unconfirmed:
 		return desktopkit.StatusCritical, d.tr("未收到对端确认"), d.tr("本地已写出，但未收到对端确认")
@@ -53,7 +52,7 @@ func (d *viewState) failedTargetPresentation(t engine.TargetStatus, external, of
 	case delivery.Undelivered:
 		return desktopkit.StatusNeutral, d.tr("未送达"), ""
 	default:
-		return desktopkit.StatusCritical, d.tr("发送失败"), targetErrorText(d, t.Error)
+		return desktopkit.StatusCritical, d.tr("发送失败"), targetErrorText(d, t.Code, t.NeedsUpgrade)
 	}
 }
 
@@ -79,7 +78,7 @@ func (d *viewState) deliverySummary(sent, total int, hasExternal bool) string {
 	return fmt.Sprintf(d.tr("已送达 %d/%d 台设备"), sent, total)
 }
 
-func (d *viewState) deliveryTargetMeta(t engine.TargetStatus) (name string, icon desktopkit.IconName, external, offline bool) {
+func (d *viewState) deliveryTargetMeta(t delivery.Target) (name string, icon desktopkit.IconName, external, offline bool) {
 	id := t.TargetID
 	if id == "" {
 		id = string(t.PeerID)
@@ -126,7 +125,7 @@ func (d *viewState) deliveryTargetMeta(t engine.TargetStatus) (name string, icon
 	return name, icon, false, offline
 }
 
-func (d *viewState) deliveryTargetItem(idPrefix string, t engine.TargetStatus) desktopkit.DeliveryTargetItem {
+func (d *viewState) deliveryTargetItem(idPrefix string, t delivery.Target) desktopkit.DeliveryTargetItem {
 	name, icon, external, offline := d.deliveryTargetMeta(t)
 	retryTarget := delivery.RetryTarget(t, external)
 	if t.TransportRoute == engineapi.RouteLANDirect {
@@ -231,7 +230,7 @@ func (d *viewState) historyBackendItems(v *entry) []desktopkit.DeliveryTargetIte
 			Tone:   syncStateTone(backend.State),
 		}
 		if backend.ErrorCode != "" {
-			item.Reason = targetErrorText(d, &engine.Error{Code: engineapi.Code(backend.ErrorCode)})
+			item.Reason = targetErrorText(d, engineapi.Code(backend.ErrorCode), false)
 		}
 		switch engineapi.BackendDisposition(backend.Disposition) {
 		case engineapi.BackendDisabled:
@@ -245,7 +244,7 @@ func (d *viewState) historyBackendItems(v *entry) []desktopkit.DeliveryTargetIte
 }
 
 func (d *viewState) renderDeliverySection(k desktopkit.Kit, v *entry, inDrawer bool, open *ui.Signal[bool]) {
-	revision := d.viewRevision()
+	revision := d.updates.history.signal()
 	props := ui.NewMemoFunc(func() desktopkit.DeliveryCardProps {
 		revision.Get()
 		return d.deliveryCardProps(v)
@@ -259,17 +258,17 @@ func (d *viewState) renderDeliverySection(k desktopkit.Kit, v *entry, inDrawer b
 }
 
 func (d *viewState) deliveryCardProps(v *entry) desktopkit.DeliveryCardProps {
-	if op, ok := d.live.delivery.Record(v.id, v.syncTargets); ok {
-		items := make([]desktopkit.DeliveryTargetItem, 0, len(op.Targets))
+	if op, ok := d.live.Delivery.Record(v.id, v.syncTargets); ok {
+		items := make([]desktopkit.DeliveryTargetItem, 0, op.Count)
 		received, active, failed, discarded := 0, 0, 0, 0
 		hasExternal := false
 		hasCriticalFailure := false
-		for _, t := range op.Targets {
+		for t := range op.Targets {
 			item := d.deliveryTargetItem(v.id, t)
 			if item.Retryable {
-				_, paired := d.live.devices.Peer(item.RetryTarget)
-				item.RetryBusy = d.live.delivery.Retrying(item.ID, op.RequestID)
-				item.RetryDisabled = !paired || d.live.delivery.Sending() && !item.RetryBusy
+				_, paired := d.live.Devices.Peer(item.RetryTarget)
+				item.RetryBusy = d.live.Delivery.Retrying(item.ID, op.RequestID)
+				item.RetryDisabled = !paired || d.live.Delivery.Sending() && !item.RetryBusy
 			}
 			hasExternal = hasExternal || item.External
 			items = append(items, item)
@@ -285,7 +284,7 @@ func (d *viewState) deliveryCardProps(v *entry) desktopkit.DeliveryCardProps {
 				discarded++
 			}
 		}
-		summary := d.deliverySummary(received, len(op.Targets), hasExternal)
+		summary := d.deliverySummary(received, op.Count, hasExternal)
 		if active > 0 {
 			summary = fmt.Sprintf(d.tr("正在传输到 %d 台设备"), active)
 			if hasExternal {
@@ -311,7 +310,7 @@ func (d *viewState) deliveryCardProps(v *entry) desktopkit.DeliveryCardProps {
 			Items:     items,
 			OnRetry: func(target, itemID string) {
 				if target != "" && v.id == d.selected {
-					d.live.delivery.Retry(d.live.devices.Peers(), v.id, target, itemID, v.syncTargets, d.historySendFinished)
+					d.live.Delivery.Retry(d.live.Devices.Peers(), v.id, target, itemID, v.syncTargets, d.historySendFinished)
 					d.publishView()
 				}
 			},

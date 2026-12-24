@@ -10,11 +10,10 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
-	localconfig "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 type shortcutStroke struct {
@@ -219,7 +218,7 @@ func (d *viewState) runKeyboardAction(actionID string) {
 
 func (d *viewState) bindKeyboardCommands() {
 	c := ui.Current()
-	overrides := d.live.config.Current().Config.Desktop.Shortcuts
+	overrides := d.live.Settings.View().Config.Desktop.Shortcuts
 
 	actions := desktopkeys.ActionsForPlatform()
 	bindings := make([]shortcutCommand, 0, len(actions)+6)
@@ -330,7 +329,7 @@ func globalShortcutConflictIndex(conflicts []GlobalShortcutConflict) (map[string
 	return byAction, keySet
 }
 
-func (d *viewState) editShortcuts(k desktopkit.Kit, cfg *localconfig.Config, commit func()) {
+func (d *viewState) editShortcuts(k desktopkit.Kit, cfg *form.Fields, commit func()) {
 	editor := &d.shortcutEditor
 	panelPreset := cfg.Desktop.QuickPanelShortcutForPlatform()
 	conflicts := d.currentGlobalShortcutConflicts()
@@ -374,7 +373,7 @@ func (d *viewState) editShortcuts(k desktopkit.Kit, cfg *localconfig.Config, com
 	})
 }
 
-func (d *viewState) shortcutSettingsRow(k desktopkit.Kit, cfg *localconfig.Config, action desktopkeys.Action, panelPreset string, actionConflicts []string, conflictKeys map[string]bool, commit func()) {
+func (d *viewState) shortcutSettingsRow(k desktopkit.Kit, cfg *form.Fields, action desktopkeys.Action, panelPreset string, actionConflicts []string, conflictKeys map[string]bool, commit func()) {
 	keys := desktopkeys.Bindings(cfg.Desktop.Shortcuts, action)
 	if _, ok := cfg.Desktop.Shortcuts[action.ID]; !ok && action.ID == desktopkeys.TogglePanel && panelPreset != "" {
 		keys = []string{panelPreset}
@@ -476,7 +475,7 @@ func mergeShortcutBinding(existing []string, index int, value string) []string {
 	return deduped
 }
 
-func (d *viewState) renderShortcutChipButton(k desktopkit.Kit, cfg *localconfig.Config, actionID, label string, keys []string, index int, conflict bool, commit func()) {
+func (d *viewState) renderShortcutChipButton(k desktopkit.Kit, cfg *form.Fields, actionID, label string, keys []string, index int, conflict bool, commit func()) {
 	editor := &d.shortcutEditor
 	props := desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Label: d.tr("录制快捷键") + " " + label, Disabled: d.live.showBusy()}
 	if conflict {
@@ -495,7 +494,7 @@ func (d *viewState) renderShortcutChipButton(k desktopkit.Kit, cfg *localconfig.
 	}
 }
 
-func (d *viewState) renderShortcutChips(k desktopkit.Kit, cfg *localconfig.Config, actionID string, keys []string, conflictKeys map[string]bool, commit func()) {
+func (d *viewState) renderShortcutChips(k desktopkit.Kit, cfg *form.Fields, actionID string, keys []string, conflictKeys map[string]bool, commit func()) {
 	row := ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Justify(style.End))
 	if len(keys) > 2 {
 		// Only allow wrapping for multi-binding clusters (3+ shortcuts); 1-2
@@ -550,7 +549,7 @@ func handleShortcutRecordInput(editor *shortcutEditor, key ui.InputEvent) bool {
 	return true
 }
 
-func (d *viewState) recordShortcut(k desktopkit.Kit, cfg *localconfig.Config, currentKeys []string, trigger ui.Element, commit func()) {
+func (d *viewState) recordShortcut(k desktopkit.Kit, cfg *form.Fields, currentKeys []string, trigger ui.Element, commit func()) {
 	c := ui.Current()
 	editor := &d.shortcutEditor
 	open := ui.NewSignal(true)
@@ -634,8 +633,8 @@ func (d *viewState) recordedShortcutPreview(k desktopkit.Kit, draft *ui.Signal[s
 
 }
 
-func (d *viewState) applyShortcut(cfg *localconfig.Config, id string, keys []string) bool {
-	next, err := settings.WithShortcut(cfg.Desktop, id, keys)
+func (d *viewState) applyShortcut(cfg *form.Fields, id string, keys []string) bool {
+	next, err := form.WithShortcut(cfg.Desktop, id, keys)
 	if err != nil {
 		message := d.tr("此快捷键与现有绑定冲突。")
 		if d.shortcutEditor.id == id {

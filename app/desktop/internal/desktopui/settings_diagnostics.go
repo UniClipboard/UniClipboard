@@ -8,10 +8,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	config "github.com/uniclipboard/unic/internal/localconfig"
-	"github.com/uniclipboard/unic/internal/observability"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
+	"github.com/uniclipboard/unic/internal/diagnostics"
 )
 
 // SetDiagnosticsActions binds Desktop-owned native dialogs and file actions.
@@ -28,13 +27,13 @@ func (d *viewState) refreshDiagnostics() {
 
 func (d *viewState) refreshDiagnosticsAt(at time.Time) {
 	if l := d.live; l != nil {
-		d.diagnostics.Request(l.client, l.enqueue, at, "", false, d.diagnosticsReadFailed)
+		d.diagnostics.Request(l.enqueue, at, "", false, d.diagnosticsReadFailed)
 	}
 }
 
 func (d *viewState) diagnosticsReadFailed(err error) {
-	message := liveErrorMessage(err)
-	if errors.Is(err, settings.ErrDiagnosticQueue) {
+	message := d.live.errorMessage(err)
+	if errors.Is(err, form.ErrDiagnosticQueue) {
 		message = "诊断请求未启动，请重试。"
 	}
 	d.toastWarning(d.tr(message), desktopkit.ToastOptions{ID: "diagnostics-feedback"})
@@ -49,12 +48,12 @@ func (d *viewState) setDiagnosticsOverrideAt(at time.Time, target string, reset 
 	if l == nil || l.busy {
 		return
 	}
-	d.diagnostics.Request(l.client, l.enqueue, at, target, reset, func(err error) {
-		if errors.Is(err, settings.ErrDiagnosticQueue) {
+	d.diagnostics.Request(l.enqueue, at, target, reset, func(err error) {
+		if errors.Is(err, form.ErrDiagnosticQueue) {
 			d.diagnosticsReadFailed(err)
 			return
 		}
-		d.toastError(d.tr(liveErrorMessage(err)), desktopkit.ToastOptions{ID: "diagnostics-feedback"})
+		d.toastError(d.tr(d.live.errorMessage(err)), desktopkit.ToastOptions{ID: "diagnostics-feedback"})
 	})
 }
 
@@ -63,7 +62,7 @@ func (d *viewState) runDiagnosticsActionAt(at time.Time, export bool) {
 	if l == nil || l.busy {
 		return
 	}
-	d.diagnostics.RunFileAction(l.ctx, l.post, at, export, func(path string, err error) {
+	d.diagnostics.RunFileAction(l.Context, l.Events.Post, at, export, func(path string, err error) {
 		opts := desktopkit.ToastOptions{ID: "diagnostics-feedback"}
 		switch {
 		case errors.Is(err, errors.ErrUnsupported):
@@ -90,7 +89,7 @@ func formatOverrideRemaining(expiresMs int64) string {
 	return fmt.Sprintf("%02d:%02d", secs/60, secs%60)
 }
 
-func (d *viewState) diagnosticsSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+func (d *viewState) diagnosticsSettings(k desktopkit.Kit, cfg *form.Fields, save func()) {
 	c := ui.Current()
 	s := &d.diagnostics
 	l := d.live
@@ -105,11 +104,11 @@ func (d *viewState) diagnosticsSettings(k desktopkit.Kit, cfg *config.Config, sa
 		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label: label, Description: d.tr("仅在本机记录活动和性能数据。关闭后立即停止采集，保留已有记录。"),
 		}, nil, func() {
-			k.Switch(settingsValue(cfg.Audit.Enabled, func(next bool) {
+			k.Switch(settingsValue(cfg.AuditEnabled, func(next bool) {
 				if l.busy {
 					return
 				}
-				cfg.Audit.Enabled = next
+				cfg.AuditEnabled = next
 				save()
 			}), desktopkit.SwitchProps{Label: label, Disabled: hostBusy})
 		}).Key("audit-enabled")
@@ -119,7 +118,7 @@ func (d *viewState) diagnosticsSettings(k desktopkit.Kit, cfg *config.Config, sa
 	d.diagnosticsFilesGroup(k, c, hostBusy, exportBusy, openLogsBusy)
 }
 
-func (d *viewState) diagnosticsPrivacyGroup(k desktopkit.Kit, cfg *config.Config, c *ui.Context, hostBusy, refreshBusy bool, save func()) {
+func (d *viewState) diagnosticsPrivacyGroup(k desktopkit.Kit, cfg *form.Fields, c *ui.Context, hostBusy, refreshBusy bool, save func()) {
 	s := &d.diagnostics
 	l := d.live
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
@@ -169,7 +168,7 @@ func (d *viewState) diagnosticsPrivacyGroup(k desktopkit.Kit, cfg *config.Config
 		signals := []struct {
 			id, label, desc string
 			value           *bool
-			state           observability.SignalState
+			state           diagnostics.SignalState
 		}{
 			{"upload-logs", "诊断日志", "上传达到设定等级的脱敏运行日志", &cfg.Telemetry.Logs.Enabled, s.Telemetry.Logs},
 			{"upload-metrics", "性能指标", "同步耗时、传输成功率与连接恢复指标", &cfg.Telemetry.Metrics.Enabled, s.Telemetry.Metrics},
@@ -211,7 +210,7 @@ func (d *viewState) diagnosticsPrivacyGroup(k desktopkit.Kit, cfg *config.Config
 
 }
 
-func (d *viewState) diagnosticsLogLevelsGroup(k desktopkit.Kit, cfg *config.Config, c *ui.Context, now time.Time, hostBusy bool, save func()) {
+func (d *viewState) diagnosticsLogLevelsGroup(k desktopkit.Kit, cfg *form.Fields, c *ui.Context, now time.Time, hostBusy bool, save func()) {
 	s := &d.diagnostics
 	l := d.live
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
@@ -224,7 +223,7 @@ func (d *viewState) diagnosticsLogLevelsGroup(k desktopkit.Kit, cfg *config.Conf
 		levelRows := []struct {
 			target, id, label, desc string
 			value                   *string
-			state                   observability.LevelState
+			state                   diagnostics.LevelState
 		}{
 			{"local", "local-log-level", "本机日志等级", "写入本机日志目录的持久化日志级别，独立于上传日志等级。", &cfg.Logging.Level, s.Levels.Local},
 			{"remote", "remote-log-level", "上传日志等级", "随遥测上传的日志级别，受上方遥测总开关与日志开关控制。", &cfg.Telemetry.Logs.Level, s.Levels.Remote},

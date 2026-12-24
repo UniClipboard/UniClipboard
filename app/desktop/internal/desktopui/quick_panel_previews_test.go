@@ -16,7 +16,7 @@ import (
 
 func newSmartPreviewQuickPanel(t *testing.T, seed entry, qp qpEntry, imagePNG ...[]byte) (*quickPanelState, *string, *string) {
 	t.Helper()
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme:    "light",
 		visible:  true,
 		keyboard: true,
@@ -404,7 +404,7 @@ func TestQuickPanelSatelliteDisplaysTags(t *testing.T) {
 }
 
 func TestQuickPanelPreviewPaletteHasContrastInBothThemes(t *testing.T) {
-	p := &quickPanelState{}
+	p := &quickPanelState{queue: fixtureQueue()}
 	for _, dark := range []bool{false, true} {
 		k := desktopkit.Kit{Dark: dark}
 		canvas := k.Color("background-primary-default")

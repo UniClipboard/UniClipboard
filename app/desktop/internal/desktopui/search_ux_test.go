@@ -253,7 +253,7 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		}
 		// Enter accepts the highlighted suggestion (#文件) instead of pasting history.
 		tt.Key(0, ui.KeyEnter)
-		if p.live.system.Busy || len(p.filterChips()) != 1 || p.filterChips()[0].value != "builtin:files" || p.search().buffer != "" {
+		if p.live.system.IsBusy() || len(p.filterChips()) != 1 || p.filterChips()[0].value != "builtin:files" || p.search().buffer != "" {
 			t.Fatalf("Enter did not accept suggestion cleanly: chips=%+v query=%q", p.filterChips(), p.search().buffer)
 		}
 

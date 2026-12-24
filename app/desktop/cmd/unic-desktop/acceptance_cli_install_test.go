@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cliinstall"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/commands"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/commands"
 )
 
 // Exercise the installed commands in a temporary home through the same

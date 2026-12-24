@@ -5,10 +5,11 @@ import (
 	"image"
 	"testing"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/plugins"
-
 	"github.com/egoist/mygo/ui"
+
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/plugins"
 )
 
 func TestSwitchWorkspaceReleasesTransientState(t *testing.T) {
@@ -30,17 +31,17 @@ func TestSwitchWorkspaceReleasesTransientState(t *testing.T) {
 		{id: "orig-1", picture: origPic, image: origPic.bitmap},
 		{id: "thumb-1", picture: thumbPic, image: thumbPic.bitmap},
 	}
-	d.live = &liveState{
+	d.live = fixtureBinding(&fixtureOptions{
 		ctx:   ctx,
 		media: map[string]detailMedia{"orig-1": {picture: origPic}, "thumb-1": {picture: thumbPic}},
-		details: history.Details{Content: map[string]history.Detail{
+		details: &historyapp.Details{Content: map[string]historyapp.Detail{
 			"orig-1":  {ID: "orig-1", Picture: &history.Picture{}},
 			"thumb-1": {ID: "thumb-1", Picture: &history.Picture{Edge: 256}},
-		}, Reads: map[string]*history.DetailRead{
+		}, Reads: map[string]*historyapp.DetailRead{
 			"orig-1":  {Edge: 0, Cancel: func() { canceledOrig = true }},
 			"thumb-1": {Edge: 256, Cancel: func() { canceledThumb = true }},
 		}},
-	}
+	})
 
 	// Leaving History clears dock/menu/quickLook state and releases full-res original only.
 	d.switchWorkspace("devices")
@@ -48,10 +49,10 @@ func TestSwitchWorkspaceReleasesTransientState(t *testing.T) {
 		t.Fatalf("expected history transient overlays cleared: picker=%v send=%v actions=%v ql=%v",
 			d.dockPickerOpen, d.historySendMenu, d.historyActionsMenu, d.quickLook)
 	}
-	if _, ok := d.live.details.Content["orig-1"]; ok {
+	if _, ok := d.live.Details.Cached("orig-1"); ok {
 		t.Fatal("expected full-resolution original preview to be dropped when leaving history")
 	}
-	if _, ok := d.live.details.Content["thumb-1"]; !ok {
+	if _, ok := d.live.Details.Cached("thumb-1"); !ok {
 		t.Fatal("expected thumbnail preview to remain cached when leaving history")
 	}
 	if !canceledOrig || canceledThumb {

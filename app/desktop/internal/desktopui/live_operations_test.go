@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/delivery"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -15,11 +16,11 @@ import (
 
 func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 	nowMs := time.Now().UnixMilli()
-	d := &viewState{language: "zh-CN",
+	d := fixtureView(&viewState{language: "zh-CN",
 		devices: []device{{id: "dev-mac", deviceID: "dev-mac", name: "MacBook Pro"}},
-		live:    &liveState{},
-	}
-	d.live.delivery.Observe([]engine.Operation{{
+		live:    fixtureBinding(&fixtureOptions{}),
+	})
+	fixtureDelivery(d.live).Observe([]engine.Operation{{
 		ID:          "op-file-1",
 		Kind:        engineapi.OperationSend,
 		HistoryID:   "hist-file-1",
@@ -33,8 +34,8 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 		}},
 	}})
 
-	if d.live.delivery.ActiveCount() != 1 {
-		t.Fatalf("activeOps = %d, want 1", d.live.delivery.ActiveCount())
+	if fixtureDelivery(d.live).ActiveCount() != 1 {
+		t.Fatalf("activeOps = %d, want 1", fixtureDelivery(d.live).ActiveCount())
 	}
 
 	k := desktopkit.Kit{}
@@ -58,7 +59,7 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 	}
 
 	// Transition to remote_received and verify UI updates to "对端已接收" without collapsing.
-	d.live.delivery.Observe([]engine.Operation{{
+	fixtureDelivery(d.live).Observe([]engine.Operation{{
 		ID:          "op-file-1",
 		Kind:        engineapi.OperationSend,
 		HistoryID:   "hist-file-1",
@@ -91,7 +92,7 @@ func TestHistoryDeliveryDisclosureSurvivesDetailRefresh(t *testing.T) {
 					TargetKind: engineapi.TargetDevice, TargetID: "windows", State: engineapi.TargetFailed,
 				}}})
 			}
-			d.live.delivery.Observe(ops)
+			fixtureDelivery(d.live).Observe(ops)
 			d.selectEntry("first")
 			k := desktopkit.Kit{}
 			tt := ui.NewTesterWith(func() {
@@ -128,18 +129,18 @@ func TestHistoryDeliveryDisclosureSurvivesDetailRefresh(t *testing.T) {
 }
 
 func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
-	d := &viewState{language: "zh-CN",
+	d := fixtureView(&viewState{language: "zh-CN",
 		devices: []device{
 			{id: "dev-iphone", deviceID: "dev-iphone", name: "iPhone", icon: desktopkit.IconDesktop, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSiOS}},
 			{id: "dev-mac", deviceID: "dev-mac", name: "Mac-mini.local", icon: desktopkit.IconDesktop, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}},
 		},
 
-		live: &liveState{}, channels: []externalChannel{
+		live: fixtureBinding(&fixtureOptions{}), channels: []externalChannel{
 			{id: "ch-wetype", name: "WeType"},
 		},
-	}
+	})
 
-	iphone := d.deliveryTargetItem("op1", engine.TargetStatus{
+	iphone := d.deliveryTargetItem("op1", delivery.Target(engine.TargetStatus{
 		BackendID:    engineapi.BackendTailcat,
 		TargetKind:   engineapi.TargetDevice,
 		TargetID:     "dev-iphone",
@@ -147,24 +148,24 @@ func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
 		State:        engineapi.TargetFailed,
 		ReceiptStage: engineapi.ReceiptStageLocalWritten,
 		Error:        &engine.Error{Code: engineapi.CodeTimeout},
-	})
+	}))
 	if iphone.Icon != desktopkit.IconPhone || iphone.External || !iphone.Retryable || iphone.RetryTarget != "dev-iphone" || iphone.Reason == "" {
 		t.Fatalf("iphone delivery item = %+v", iphone)
 	}
 
-	mac := d.deliveryTargetItem("op1", engine.TargetStatus{
+	mac := d.deliveryTargetItem("op1", delivery.Target(engine.TargetStatus{
 		BackendID:    engineapi.BackendTailcat,
 		TargetKind:   engineapi.TargetDevice,
 		TargetID:     "dev-mac",
 		PeerID:       "dev-mac",
 		State:        engineapi.TargetSent,
 		ReceiptStage: engineapi.ReceiptStageRemoteReceived,
-	})
+	}))
 	if mac.Icon != desktopkit.IconDesktop || !mac.Confirmed || mac.Retryable {
 		t.Fatalf("mac delivery item = %+v", mac)
 	}
 
-	relay := d.deliveryTargetItem("op1", engine.TargetStatus{
+	relay := d.deliveryTargetItem("op1", delivery.Target(engine.TargetStatus{
 		BackendID:      engineapi.BackendTailcat,
 		TargetKind:     engineapi.TargetDevice,
 		TargetID:       "dev-mac",
@@ -172,31 +173,31 @@ func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
 		State:          engineapi.TargetSent,
 		ReceiptStage:   engineapi.ReceiptStageRelayStored,
 		TransportRoute: engineapi.RouteRelay,
-	})
+	}))
 	if relay.Tone != desktopkit.StatusPositive || relay.Confirmed || relay.Status != "已暂存中转" {
 		t.Fatalf("relay delivery item = %+v", relay)
 	}
 
-	wetype := d.deliveryTargetItem("op1", engine.TargetStatus{
+	wetype := d.deliveryTargetItem("op1", delivery.Target(engine.TargetStatus{
 		BackendID:  "unic.wxime",
 		TargetKind: engineapi.TargetGroup,
 		TargetID:   "ch-wetype",
 		State:      engineapi.TargetFailed,
 		Error:      &engine.Error{Code: engineapi.CodeTimeout},
-	})
+	}))
 	if wetype.Icon != desktopkit.IconLink || !wetype.External || wetype.Retryable || wetype.Label != "WeType" {
 		t.Fatalf("wetype delivery item = %+v", wetype)
 	}
 }
 
 func TestPersistedSyncTargetsRenderAfterRestartWithoutLiveOperation(t *testing.T) {
-	d := &viewState{language: "zh-CN",
+	d := fixtureView(&viewState{language: "zh-CN",
 		devices: []device{
 			{id: "dev-mac", deviceID: "dev-mac", name: "Mac-mini.local", icon: desktopkit.IconDesktop, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}},
 			{id: "dev-phone", deviceID: "dev-phone", name: "M02 Physical", icon: desktopkit.IconPhone, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSAndroid}},
 		},
-		live: &liveState{},
-	}
+		live: fixtureBinding(&fixtureOptions{}),
+	})
 	v := &entry{
 		id:        "hist-persisted-1",
 		syncState: "sent",

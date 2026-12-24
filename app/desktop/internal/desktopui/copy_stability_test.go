@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
-
 	"github.com/egoist/mygo/ui"
 
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -45,15 +45,15 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	live := &liveState{
-		client:  api.NewClient("/nonexistent-test-sock"),
-		ctx:     ctx,
-		cancel:  cancel,
+	live := fixtureBinding(&fixtureOptions{
+		client: api.NewClient("/nonexistent-test-sock"),
+		ctx:    ctx,
+
 		jobs:    make(chan func(context.Context) func(), 4),
 		results: make(chan func(), 4),
 
 		items:   map[string]api.HistoryItem{selected.id: {ID: selected.id, Kind: "text"}},
-		details: history.Details{Content: map[string]history.Detail{selected.id: {ID: selected.id, Text: d.current().text}}},
+		details: &historyapp.Details{Content: map[string]historyapp.Detail{selected.id: {ID: selected.id, Text: d.current().text}}},
 
 		loaded: true,
 		key:    d.liveQueryKey(),
@@ -66,7 +66,7 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 			Placements:  []string{plugin.ActionPlacementHistoryToolbar},
 			PostActions: []string{plugin.ActionPostCopy},
 		}},
-	}
+	})
 	d.live = live
 	defer live.stopWake()
 
@@ -142,14 +142,14 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 	}
 
 	// 2. Functional guard still blocks concurrent mutations while live.busy is true.
-	if len(live.jobs) != 1 {
-		t.Fatalf("expected 1 queued job, got %d", len(live.jobs))
+	if len(fixtureSession(live).Jobs) != 1 {
+		t.Fatalf("expected 1 queued job, got %d", len(fixtureSession(live).Jobs))
 	}
 	d.useEntry()
 	d.togglePin()
 	d.openTagEditor()
-	if len(live.jobs) != 1 || d.tagEditor.open {
-		t.Fatalf("busy guard failed: jobs=%d tagEditorOpen=%v", len(live.jobs), d.tagEditor.open)
+	if len(fixtureSession(live).Jobs) != 1 || d.tagEditor.open {
+		t.Fatalf("busy guard failed: jobs=%d tagEditorOpen=%v", len(fixtureSession(live).Jobs), d.tagEditor.open)
 	}
 
 	// 3. Once busy exceeds the delay threshold (> 120ms), busy cues appear WITHOUT shifting layout.
@@ -347,7 +347,7 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	desktop := NewDesktop(ctx, api.NewClient(sock))
+	desktop := fixtureDesktop(ctx, api.NewClient(sock))
 	defer desktop.Close()
 	d := desktop.d
 	live := d.live
@@ -372,7 +372,7 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 		return live.loaded && !live.loading && !live.detailBusy &&
 			d.current() != nil && d.current().id == "text-1" &&
 			d.current().text == "https://github.com/UniClipboard/UniClipboard/releases" &&
-			len(live.actions) == 1 && len(live.details.Reads) == 0 && live.media["img-1"].picture != nil
+			len(live.actions) == 1 && live.Details.Pending() == 0 && live.media["img-1"].picture != nil
 	})
 
 	moreBefore, ok := tt.AccessByRole(ui.RoleMenuButton, "更多动作")
@@ -445,7 +445,7 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 	d.selectEntry("img-1")
 	waitFor("img-1 original preview loaded", func() bool {
 		current := d.current()
-		return !live.detailBusy && len(live.details.Reads) == 0 && current != nil &&
+		return !live.detailBusy && live.Details.Pending() == 0 && current != nil &&
 			current.id == "img-1" && current.picture != nil && current.picture.edge == 0
 	})
 	imageBefore := d.current().picture

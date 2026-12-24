@@ -9,9 +9,9 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	config "github.com/uniclipboard/unic/internal/localconfig"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
+	config "github.com/uniclipboard/unic/internal/preferences"
 )
 
 const (
@@ -22,7 +22,7 @@ const (
 type externalAPISettingsState struct {
 	portDraft    string
 	syncedListen string
-	settings.ExternalSession
+	form.ExternalSession
 	lookupLAN        func() string
 	tokenVisible     bool
 	tokenJustUpdated bool
@@ -40,7 +40,7 @@ func (state *externalAPISettingsState) hide() {
 }
 
 func validateExternalPort(raw string) (portNum uint16, errMsg, warnMsg string) {
-	n, privileged := settings.ExternalPort(raw)
+	n, privileged := form.ExternalPort(raw)
 	if n == 0 {
 		return 0, "请输入 1 至 65535 之间的整数端口号。", ""
 	}
@@ -96,9 +96,9 @@ func (d *viewState) changeExternalAPIToken(rotate bool) {
 	})
 }
 
-func (d *viewState) liveExternalAPISettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+func (d *viewState) liveExternalAPISettings(k desktopkit.Kit, cfg *form.Fields, save func()) {
 	apiCfg := &cfg.ExternalAPI
-	host, port := settings.SplitExternalListen(apiCfg.Listen)
+	host, port := form.SplitExternalListen(apiCfg.Listen)
 	if d.extAPI.syncedListen != apiCfg.Listen {
 		d.extAPI.syncedListen = apiCfg.Listen
 		d.extAPI.portDraft = port
@@ -292,15 +292,15 @@ func (d *viewState) externalAPIPortControls(k desktopkit.Kit, apiCfg *config.Ext
 		k.Button(d.tr("应用"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall}).
 			Key("port-apply").Disabled(func() bool { err, _ := issue(); return l.showBusy() || err != "" }).OnClick(applyPort)
 	})
-	ui.Show(func() bool { return port != settings.ExternalAPIDefaultPort || dirty() }, func() {
+	ui.Show(func() bool { return port != form.ExternalAPIDefaultPort || dirty() }, func() {
 		k.Button(d.tr("恢复默认"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: l.showBusy()}).
 			Key("port-reset").OnClick(func() {
 			if l.busy {
 				return
 			}
-			apiCfg.Listen = net.JoinHostPort(host, settings.ExternalAPIDefaultPort)
+			apiCfg.Listen = net.JoinHostPort(host, form.ExternalAPIDefaultPort)
 			d.extAPI.syncedListen = apiCfg.Listen
-			d.extAPI.portDraft = settings.ExternalAPIDefaultPort
+			d.extAPI.portDraft = form.ExternalAPIDefaultPort
 			save()
 		})
 	})

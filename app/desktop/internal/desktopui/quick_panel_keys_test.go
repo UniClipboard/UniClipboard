@@ -4,17 +4,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/panelhost"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 )
 
 func TestKeepFocusPanelSearchesAndPastes(t *testing.T) {
 	board := &stubQuickPanelClipboard{}
 	dispatch := make(chan func(), 1)
-	p := &quickPanelState{visible: true, keepFocus: true, hovered: -1, live: &quickLive{history: &historyView{live: newStaticLiveState()}}}
+	p := &quickPanelState{queue: fixtureQueue(), visible: true, keepFocus: true, hovered: -1, live: &quickLive{history: &historyView{live: newStaticLiveState()}}}
+	native := &panelhost.Host{Platform: &stubQuickPanelPlatform{}}
+	native.SetKeepFocus(true)
+	native.Prepare(quickpanel.Target{ID: 1}, "")
 	p.live.system = quickpanel.New(quickpanel.Options{
 		Context: t.Context(), Clipboard: board,
 		// The stub never owns the foreground, as when the target keeps focus.
-		Platform: &capturedPlatform{Platform: &stubQuickPanelPlatform{}, target: quickpanel.Target{ID: 1}, keepFocus: true},
+		Platform: native,
 		Visible:  func(v bool) { p.visible = v },
 		Dispatch: func(fn func()) { dispatch <- fn },
 	})
@@ -41,7 +45,7 @@ func TestKeepFocusPanelSearchesAndPastes(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("Enter did not apply the clipboard")
 	}
-	if id, _ := fixtureClipboardResult(board); id != "two" || p.visible || !p.live.system.Sent {
-		t.Fatalf("pasted %q, visible = %v, sent = %v", id, p.visible, p.live.system.Sent)
+	if id, _ := fixtureClipboardResult(board); id != "two" || p.visible || !p.live.system.(*quickpanel.Controller).Sent {
+		t.Fatalf("pasted %q, visible = %v, sent = %v", id, p.visible, p.live.system.(*quickpanel.Controller).Sent)
 	}
 }

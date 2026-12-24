@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
-
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/observability"
 )
@@ -653,3 +652,7 @@ func message(err error) string {
 		return "操作未能确认完成。请检查剪贴板后重试。"
 	}
 }
+
+func (c *Controller) IsBusy() bool         { return c.Busy }
+func (c *Controller) PasteAvailable() bool { return c.CanPaste }
+func (c *Controller) TargetLabel() string  { return c.TargetName }

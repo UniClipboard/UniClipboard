@@ -3,7 +3,6 @@ package desktopui
 import (
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
@@ -39,7 +38,7 @@ func (d *viewState) lightweightCloseDialog(k desktopkit.Kit) {
 	open := ui.NewSignal(state.open)
 	suppressed := ui.NewSignal(false)
 	ui.Watch(func() bool {
-		d.viewRevision().Get()
+		d.updates.dialogs.signal().Get()
 		return state.open
 	}, func(requested, _ bool) {
 		open.Set(requested)
@@ -75,7 +74,7 @@ func (d *viewState) lightweightCloseDialog(k desktopkit.Kit) {
 		},
 		OnCancel: func() {
 			state.open = false
-			d.editSettings(settings.Mode("normal"))
+			d.editSettings(d.live.Settings.Mode("normal"))
 			d.live.wake()
 			d.publishView()
 		},

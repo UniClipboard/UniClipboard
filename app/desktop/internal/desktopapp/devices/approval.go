@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -66,19 +67,20 @@ func (s *Session) forget(id string) {
 
 // Decide admits only a deliberate action on the exact version shown. Build
 // the wire payload from the private snapshot, never from view-supplied paths.
-func (s *Session) Decide(client *api.Client, shown desktopmodel.DeviceReview, choice desktopmodel.PairingChoice, nearby bool) Write {
+func (s *Session) Decide(shown desktopmodel.DeviceReview, choice desktopmodel.PairingChoice, nearby bool) port.Write {
+	client := s.client
 	r, ok := s.requests[shown.ID]
 	if !ok || r.version != shown.Version || r.source.Revision != shown.Revision || r.source.Fingerprint != shown.Fingerprint {
-		return Write{}
+		return nil
 	}
 	p := r.source
 	review := s.Review(p.ID)
 	if nearby && !s.Discovery.Reviewing(p.ID) {
-		return Write{}
+		return nil
 	}
 	if review.LAN {
 		if p.LANRequestExpiresMS > 0 && time.Now().UnixMilli() >= p.LANRequestExpiresMS {
-			return Write{}
+			return nil
 		}
 		return s.lanDecision(client, r, review, choice, nearby)
 	}
@@ -89,7 +91,7 @@ func (s *Session) Decide(client *api.Client, shown desktopmodel.DeviceReview, ch
 	switch choice {
 	case desktopmodel.AllowLAN, desktopmodel.AllowBoth:
 		if !review.Scoped {
-			return Write{}
+			return nil
 		}
 		a.PairingScope = "lan"
 		if choice == desktopmodel.AllowBoth {
@@ -98,13 +100,13 @@ func (s *Session) Decide(client *api.Client, shown desktopmodel.DeviceReview, ch
 	case desktopmodel.AcceptPairing:
 		// Unscoped approval retains exactly the reviewed binding set.
 	default:
-		return Write{}
+		return nil
 	}
 	if !a.Valid() {
-		return Write{}
+		return nil
 	}
 	var peer api.PeerStatus
-	return Write{work: func(ctx context.Context) error {
+	return write{work: func(ctx context.Context) error {
 		var err error
 		peer, err = client.Approve(ctx, p.ID, a)
 		return err
@@ -121,26 +123,26 @@ func (s *Session) Decide(client *api.Client, shown desktopmodel.DeviceReview, ch
 	}}
 }
 
-func (s *Session) lanDecision(client *api.Client, r request, review desktopmodel.DeviceReview, choice desktopmodel.PairingChoice, nearby bool) Write {
+func (s *Session) lanDecision(client *api.Client, r request, review desktopmodel.DeviceReview, choice desktopmodel.PairingChoice, nearby bool) port.Write {
 	p := r.source
 	var a api.Approval
 	switch {
 	case review.Waiting && choice == desktopmodel.CancelLAN:
 		a = p.LANDecision("cancel", false, false)
 	case review.Waiting:
-		return Write{}
+		return nil
 	case choice == desktopmodel.RejectPairing:
 		a = p.LANDecision("reject", false, false)
 	case choice == desktopmodel.AllowLAN || choice == desktopmodel.AllowBoth && review.CrossNetwork:
 		a = p.LANDecision("allow", true, choice == desktopmodel.AllowBoth)
 	default:
-		return Write{}
+		return nil
 	}
 	if !a.Valid() {
-		return Write{}
+		return nil
 	}
 	discovery := s.Discovery.active
-	return Write{work: func(ctx context.Context) error {
+	return write{work: func(ctx context.Context) error {
 		_, err := client.Approve(ctx, p.ID, a)
 		return err
 	}, resolve: func(err error) {
@@ -184,7 +186,7 @@ func pendingPaths(p api.PendingPeer, peer *desktopmodel.Peer) []api.BindingAppro
 	return paths
 }
 
-func (s *Session) reject(client *api.Client, r request) Write {
+func (s *Session) reject(client *api.Client, r request) port.Write {
 	p := r.source
 	var paths []api.BindingApproval
 	peer := s.peer(p.ID)
@@ -192,10 +194,10 @@ func (s *Session) reject(client *api.Client, r request) Write {
 	if trusted {
 		paths = pendingPaths(p, peer)
 		if len(paths) == 0 {
-			return Write{}
+			return nil
 		}
 	}
-	return Write{work: func(ctx context.Context) error {
+	return write{work: func(ctx context.Context) error {
 		if !trusted {
 			return client.Reject(ctx, p.ID)
 		}

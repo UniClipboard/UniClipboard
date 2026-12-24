@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -43,17 +43,18 @@ func TestActionWorkerBudgetE2E(t *testing.T) {
 	go func() { _ = server.Serve(listener) }()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	live := &liveState{ctx: ctx, client: api.NewClient(socket), jobs: make(chan func(context.Context) func(), 2), results: make(chan func(), 2)}
+	live := fixtureBinding(&fixtureOptions{ctx: ctx, client: api.NewClient(socket), jobs: make(chan func(context.Context) func(), 2), results: make(chan func(), 2)})
 	budgets := make(chan time.Duration, 1)
-	live.client.WrapTransport(func(base http.RoundTripper) http.RoundTripper {
+	fixtureSession(live).Client.WrapTransport(func(base http.RoundTripper) http.RoundTripper {
 		return actionBudgetTransport{base: base, budgets: budgets}
 	})
-	d := &viewState{live: live}
-	live.history = history.New(ctx, live.client, false, live.post)
-	go live.work()
+	d := fixtureView(&viewState{live: live})
+	session := historyapp.New(ctx, fixtureSession(live).Client, false, live.Events.Post)
+	live.History = &session
+	go fixtureSession(live).Work()
 	d.runHistoryAction("synthetic-history", "example.content/share")
 	select {
-	case apply := <-live.results:
+	case apply := <-fixtureSession(live).Results:
 		apply()
 	case <-time.After(25 * time.Second):
 		t.Fatal("worker did not complete")
@@ -74,7 +75,7 @@ func TestActionWorkerBudgetE2E(t *testing.T) {
 		return nil
 	}, "done")
 	select {
-	case apply := <-live.results:
+	case apply := <-fixtureSession(live).Results:
 		apply()
 	case <-time.After(25 * time.Second):
 		t.Fatal("worker did not complete")

@@ -1,9 +1,9 @@
 package desktopui
 
 import (
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
 )
 
 func (d *viewState) togglePin() {
@@ -14,7 +14,7 @@ func (d *historyView) toggleFavorites(ids []string) {
 	if len(ids) == 0 || d.live.busy {
 		return
 	}
-	work, on := d.live.history.PrepareFavorites(ids, d.applyHistoryTags)
+	work, on := d.live.History.PrepareFavorites(ids, d.applyHistoryTags)
 	if work == nil {
 		d.historySelectionChanged()
 		return
@@ -49,7 +49,7 @@ func (d *historyView) applyHistoryTags(changed map[string][]string) {
 }
 
 func (d *viewState) setEntryTags(id string, tags []string) {
-	if work := d.live.history.PrepareTags(id, tags, d.applyHistoryTags); work != nil {
+	if work := d.live.History.PrepareTags(id, tags, d.applyHistoryTags); work != nil {
 		d.mutate(refresh.History, work, "标签已保存")
 	}
 }
@@ -58,7 +58,7 @@ func (d *historyView) deleteLiveEntries(ids []string, onSuccess func()) {
 	if len(ids) == 0 || d.live.busy {
 		return
 	}
-	work := d.live.history.PrepareDelete(ids)
+	work := d.live.History.PrepareDelete(ids)
 	if work == nil {
 		d.historySelectionChanged()
 		return

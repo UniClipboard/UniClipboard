@@ -83,7 +83,7 @@ func (d *viewState) refreshAudit() {
 
 func (d *viewState) auditWorkspace(k desktopkit.Kit) workspaceView {
 	c := ui.Current()
-	revision := d.viewRevision()
+	revision := d.updates.audit.signal()
 	d.auditNavValue()
 	pal := newAuditPalette(k)
 	tab := func() string {
@@ -208,7 +208,7 @@ func (d *viewState) renderAuditWorkspaceBody(k desktopkit.Kit, pal auditPalette,
 }
 
 func (d *viewState) renderAuditSearch(k desktopkit.Kit, pal auditPalette, narrow, takeover func() bool, winWidth func() float32) {
-	revision := d.viewRevision()
+	revision := d.updates.audit.signal()
 	ui.Show(func() bool { return narrow() && !takeover() }, func() {
 		ui.DynamicOn(func() bool {
 			revision.Get()
@@ -289,7 +289,7 @@ func (d *viewState) auditTargetFilterItems() []desktopkit.SelectItem {
 }
 
 func (d *viewState) renderAuditToolbarFilters(k desktopkit.Kit, controlH, controlR float32) {
-	revision := d.viewRevision()
+	revision := d.updates.audit.signal()
 	device := ui.NewSignal(d.audit.targetFilter)
 	timeRange := ui.NewSignal(d.auditTimeRange())
 	ui.Watch(device.Get, func(next, _ string) {
@@ -378,7 +378,7 @@ func (d *viewState) renderAuditSidebar(k desktopkit.Kit, pal auditPalette) {
 				diskBytes, diskLimitBytes    int64
 			}
 			ui.DynamicOn(func() storage {
-				d.viewRevision().Get()
+				d.updates.audit.signal().Get()
 				av := d.audit.Availability
 				unavailable, writing, _ := d.auditManagementStatus()
 				return storage{d.audit.Loaded, unavailable, writing, av.RetentionDays, av.DiskBytes, av.DiskLimitBytes}
@@ -452,7 +452,7 @@ func (d *viewState) renderAuditAvailabilityBanner(k desktopkit.Kit) {
 		text string
 	}
 	ui.DynamicOn(func() banner {
-		d.viewRevision().Get()
+		d.updates.audit.signal().Get()
 		tone, text := d.auditAvailabilityBanner()
 		return banner{tone, text}
 	}, func(b banner) {
@@ -503,7 +503,7 @@ func (d *viewState) renderAuditSplit(k desktopkit.Kit, pal auditPalette, width f
 	ui.Show(func() bool { return width() > 0 && width() < 700 }, func() {
 		ui.Column().Key("single").Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() {
 			ui.Show(func() bool {
-				d.viewRevision().Get()
+				d.updates.audit.signal().Get()
 				return d.audit.detailOpen
 			}, func() {
 				d.renderAuditInspectorPane(k, pal, true, width)
@@ -539,7 +539,7 @@ func (d *viewState) renderAuditMasterEmpty(k desktopkit.Kit, pal auditPalette) {
 }
 
 func (d *viewState) renderAuditMasterList(k desktopkit.Kit, pal auditPalette) {
-	revision := d.viewRevision()
+	revision := d.updates.audit.signal()
 	k.Scroll().Key("scroll").Style(s.Grow(1), s.MinHeight(0)).Role(ui.RoleList).Label(d.tr("审计追踪列表")).Children(func() {
 		ui.Column().Key("col").Children(func() {
 			traces := ui.NewMemoFunc(func() []engineapi.AuditTraceSummary {
@@ -581,7 +581,7 @@ func (d *viewState) renderAuditMasterList(k desktopkit.Kit, pal auditPalette) {
 }
 
 func (d *viewState) renderAuditInspectorPane(k desktopkit.Kit, pal auditPalette, singlePane bool, width func() float32) {
-	revision := d.viewRevision()
+	revision := d.updates.audit.signal()
 	stage := ui.Column().Key("detail-stage").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Background(pal.workspaceBg), s.Overflow(s.Clip))
 	active := func() string {
 		revision.Get()

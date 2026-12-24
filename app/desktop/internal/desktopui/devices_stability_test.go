@@ -172,7 +172,7 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	desktop := NewDesktop(ctx, api.NewClient(sock))
+	desktop := fixtureDesktop(ctx, api.NewClient(sock))
 	defer desktop.Close()
 	d := desktop.d
 	live := d.live

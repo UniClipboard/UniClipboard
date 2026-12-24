@@ -140,7 +140,7 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 	ws := cat.Plugins[0]
 
 	// 2. Render fresh Desktop Plugins + live Marketplace views.
-	desktop := NewDesktop(ctx, client)
+	desktop := fixtureDesktop(ctx, client)
 	d := desktop.d
 	d.page = "plugins"
 	tt := ui.NewTesterWith(desktop.View, 1120, 820, ui.TesterOptions{})
@@ -160,7 +160,7 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 	}
 
 	wait("fresh plugins page", func() bool {
-		return d.live.loaded && d.live.market.Loaded && tt.HasText("插件市场") && tt.HasText("文叔叔临时分享")
+		return d.live.loaded && d.live.Market.Loaded && tt.HasText("插件市场") && tt.HasText("文叔叔临时分享")
 	})
 	saveShot(tt, "01-plugins-main-fresh.png")
 
@@ -214,7 +214,7 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 	}
 
 	// 5. Reconnect Desktop and capture installed main page + running Wenshushu detail.
-	desktop2 := NewDesktop(ctx, client)
+	desktop2 := fixtureDesktop(ctx, client)
 	defer desktop2.Close()
 	d2 := desktop2.d
 	d2.page = "plugins"
@@ -235,7 +235,7 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 	}
 
 	wait2("installed plugins list", func() bool {
-		return d2.live.loaded && d2.live.market.Loaded && len(d2.live.market.Installed) == 1 && tt2.HasText("文叔叔临时分享")
+		return d2.live.loaded && d2.live.Market.Loaded && len(d2.live.Market.Installed) == 1 && tt2.HasText("文叔叔临时分享")
 	})
 	saveShot(tt2, "03-plugins-main-installed.png")
 

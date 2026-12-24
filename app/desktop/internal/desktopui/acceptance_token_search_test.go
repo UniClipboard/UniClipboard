@@ -79,7 +79,7 @@ func scenarioTokenSearch(t *testing.T) {
 						var scope ui.AccessInfo
 						waitFixtureView(t, tt, func() bool {
 							var ok bool
-							count, ok = d.live.history.ScopeCount("pinned")
+							count, ok = d.live.History.ScopeCount("pinned")
 							if !ok {
 								return false
 							}

@@ -4,13 +4,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
-	config "github.com/uniclipboard/unic/internal/localconfig"
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 )
 
-func TagEnabled(instance *config.Instance, tag string, byDefault bool) bool {
+func TagEnabled(instance *model.Instance, tag string, byDefault bool) bool {
 	overrides := instance.EnabledOptionalTags
 	if byDefault {
 		overrides = instance.DisabledDefaultTags
@@ -18,13 +17,13 @@ func TagEnabled(instance *config.Instance, tag string, byDefault bool) bool {
 	return slices.Contains(overrides, tag) != byDefault
 }
 
-func CanAddRule(instance *config.Instance) bool {
+func CanAddRule(instance *model.Instance) bool {
 	return len(instance.Rules) < builtinclassify.MaxRules
 }
 
 // A nil draft removes a saved rule. Validate new and edited expressions
 // against the same tag selection that the service will compile.
-func EditRule(instance *config.Instance, index int, draft *builtinclassify.Rule) ([]builtinclassify.Rule, bool) {
+func EditRule(instance *model.Instance, index int, draft *builtinclassify.Rule) ([]builtinclassify.Rule, bool) {
 	if index < 0 || index > len(instance.Rules) {
 		return nil, false
 	}
@@ -47,7 +46,7 @@ func EditRule(instance *config.Instance, index int, draft *builtinclassify.Rule)
 
 type PreviewOption struct {
 	On, Available bool
-	Edit          func(bool) settings.Edit
+	Edit          func(bool) model.Edit
 }
 
 type Preview struct {
@@ -56,12 +55,13 @@ type Preview struct {
 	Video, Archive, CSV, Spreadsheet PreviewOption
 	Domains                          string
 	options                          builtinpreview.Settings
-	reviewed                         config.Plugins
+	reviewed                         model.Plugins
+	editor                           model.Editor
 }
 
 // The view borrows effective values. Each edit starts from the reviewed
 // snapshot and leaves all other optional fields, including nil, unchanged.
-func PreviewSettings(cfg config.Config) Preview {
+func PreviewSettings(cfg model.Fields, editor model.Editor) Preview {
 	var s builtinpreview.Settings
 	if current := cfg.Plugins.Instances[builtinpreview.ID].Preview; current != nil {
 		s = *current
@@ -70,14 +70,14 @@ func PreviewSettings(cfg config.Config) Preview {
 	reviewed := cfg.Plugins
 	link := s.LinkPreviewEnabled()
 	option := func(on, available bool, set func(*builtinpreview.Settings, bool)) PreviewOption {
-		return PreviewOption{On: on, Available: enabled && available, Edit: func(value bool) settings.Edit {
+		return PreviewOption{On: on, Available: enabled && available, Edit: func(value bool) model.Edit {
 			next := s
 			set(&next, value)
-			return settings.Preview(enabled, next).ForPlugins(reviewed)
+			return editor.Preview(enabled, next).ForPlugins(reviewed)
 		}}
 	}
 	return Preview{
-		reviewed: reviewed, options: s, Domains: strings.Join(s.ExcludedDomains, ", "),
+		reviewed: reviewed, editor: editor, options: s, Domains: strings.Join(s.ExcludedDomains, ", "),
 		Links:       option(link, true, func(s *builtinpreview.Settings, v bool) { s.LinkPreview = &v }),
 		Favicons:    option(s.FetchFaviconEnabled(), link, func(s *builtinpreview.Settings, v bool) { s.FetchFavicon = &v }),
 		Thumbnails:  option(s.FetchThumbnailEnabled(), link, func(s *builtinpreview.Settings, v bool) { s.FetchThumbnail = &v }),
@@ -92,13 +92,13 @@ func PreviewSettings(cfg config.Config) Preview {
 	}
 }
 
-func (p Preview) EditDomains(draft string) (settings.Edit, bool) {
+func (p Preview) EditDomains(draft string) (model.Edit, bool) {
 	next := p.options
 	next.ExcludedDomains = ExcludedDomains(draft)
 	if !p.Links.Available || !p.Links.On || next.Validate() != nil {
-		return settings.Edit{}, false
+		return nil, false
 	}
-	return settings.Preview(true, next).ForPlugins(p.reviewed), true
+	return p.editor.Preview(true, next).ForPlugins(p.reviewed), true
 }
 
 func ExcludedDomains(raw string) []string {

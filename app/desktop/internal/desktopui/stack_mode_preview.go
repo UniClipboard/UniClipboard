@@ -13,7 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	config "github.com/uniclipboard/unic/internal/localconfig"
+	config "github.com/uniclipboard/unic/internal/preferences"
 )
 
 //go:embed assets/stack-mode-cursor.gif
@@ -233,7 +233,7 @@ func (d *viewState) renderStackModeSelector(k desktopkit.Kit, current func() str
 func (d *viewState) renderStackModeCard(k desktopkit.Kit, opt stackModeOption, selected func() bool, selectMode func()) {
 	c := ui.Current()
 	busy := func() bool {
-		d.viewRevision().Get()
+		d.updates.settings.signal().Get()
 		return d.live.showBusy()
 	}
 	hover := ui.NewSignal(false)

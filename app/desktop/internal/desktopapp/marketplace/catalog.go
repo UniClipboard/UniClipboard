@@ -4,27 +4,24 @@ package marketplace
 import (
 	"context"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/marketplace"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 // The owner serializes navigation, installation and service replies. Only
 // catalogue reads belong to a visit. Explicit installs can outlive the page.
 type Session struct {
+	port.SessionState
 	ctx    context.Context
 	client *api.Client
 	post   func(func())
 	config *settings.Session
 
-	Installed            []api.PluginInfo
-	Tasks                []*Task
-	Catalog              api.PluginMarketplace
-	Loaded               bool
-	LoadingSince         time.Time
-	Explicit, Refreshing bool
-
+	installs          map[string]context.CancelFunc
 	visible, browsing bool
 	cancel            context.CancelFunc
 }
@@ -150,4 +147,24 @@ func (s *Session) remote(ctx context.Context, publish func(string, error)) {
 			publish(cat.Warning, nil)
 		}
 	})
+}
+
+func (s *Session) Bind() port.Session {
+	return port.Session{SessionState: &s.SessionState, SessionActions: s}
+}
+
+// Preserve the immutable list observed by the workspace until a fresh read.
+func (s *Session) ApplyEnabled(id string, on bool, live *api.PluginInfo) {
+	items := s.Installed
+	i := slices.IndexFunc(items, func(p api.PluginInfo) bool { return p.ID == id })
+	if i < 0 {
+		return
+	}
+	next := slices.Clone(items)
+	if live != nil {
+		next[i] = *live
+	} else {
+		next[i].Configured = on
+	}
+	s.Installed = next
 }

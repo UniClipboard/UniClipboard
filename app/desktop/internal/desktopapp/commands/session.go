@@ -6,49 +6,18 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/commands"
 )
-
-var (
-	ErrConflict       = errors.New("existing CLI command")
-	ErrMissingBundle  = errors.New("bundled CLI pair unavailable")
-	ErrManagedPackage = errors.New("package cannot expose its private CLI")
-)
-
-type Problem struct {
-	Kind   error
-	Detail string
-}
-
-func (p *Problem) Error() string { return p.Kind.Error() }
-func (p *Problem) Unwrap() error { return p.Kind }
-
-type Status struct {
-	Bin string
-	// Installed includes an incomplete installation that can be removed.
-	Installed bool
-	Complete  bool
-}
-
-type Action func(context.Context) (Status, error)
 
 type Session struct {
-	State
-	Read, Install, Remove Action
-	generation            uint64
+	port.SessionState
+	generation uint64
 }
 
-// State is the comparable command status presented by a settings page.
-type State struct {
-	Status                                Status
-	Managed, Missing, Conflict            bool
-	Detail                                string
-	WriteFailed                           bool
-	Loaded, Loading, Mutating, Removing   bool
-	FirstReadAt, ManualReadAt, MutatingAt time.Time
-}
-
-func (s *Session) Bind(read, install, remove Action) {
-	*s = Session{Read: read, Install: install, Remove: remove, generation: s.generation + 1}
+func (s *Session) Configure(read, install, remove port.Action) {
+	*s = Session{generation: s.generation + 1}
+	s.Read, s.Install, s.Remove = read, install, remove
 }
 
 // A successful inspection stays valid across visits. Discard a pending
@@ -74,7 +43,7 @@ func (s *Session) Refresh(parent context.Context, post func(func()), now time.Ti
 	if !s.Loaded {
 		s.FirstReadAt = now
 	}
-	s.run(parent, post, s.Read, 5*time.Second, func(status Status, err error) {
+	s.run(parent, post, s.Read, 5*time.Second, func(status port.Status, err error) {
 		s.Loading, s.ManualReadAt = false, time.Time{}
 		s.Loaded = true
 		if err != nil && !knownProblem(err) {
@@ -99,7 +68,7 @@ func (s *Session) Change(parent context.Context, post func(func()), now time.Tim
 		return
 	}
 	s.Mutating, s.Removing, s.MutatingAt = true, remove, now
-	s.run(parent, post, action, 10*time.Second, func(status Status, err error) {
+	s.run(parent, post, action, 10*time.Second, func(status port.Status, err error) {
 		s.Mutating, s.Removing, s.MutatingAt = false, false, time.Time{}
 		s.accept(status, err)
 		done(err == nil)
@@ -107,24 +76,24 @@ func (s *Session) Change(parent context.Context, post func(func()), now time.Tim
 }
 
 func knownProblem(err error) bool {
-	return errors.Is(err, ErrManagedPackage) || errors.Is(err, ErrMissingBundle) || errors.Is(err, ErrConflict)
+	return errors.Is(err, port.ErrManagedPackage) || errors.Is(err, port.ErrMissingBundle) || errors.Is(err, port.ErrConflict)
 }
 
-func (s *Session) accept(status Status, err error) {
+func (s *Session) accept(status port.Status, err error) {
 	if status.Bin != "" || err == nil {
 		s.Status = status
 	}
-	s.Managed = errors.Is(err, ErrManagedPackage)
-	s.Missing = errors.Is(err, ErrMissingBundle)
-	s.Conflict = errors.Is(err, ErrConflict)
+	s.Managed = errors.Is(err, port.ErrManagedPackage)
+	s.Missing = errors.Is(err, port.ErrMissingBundle)
+	s.Conflict = errors.Is(err, port.ErrConflict)
 	s.WriteFailed = err != nil && !knownProblem(err)
 	s.Detail = ""
-	if problem, ok := errors.AsType[*Problem](err); ok {
+	if problem, ok := errors.AsType[*port.Problem](err); ok {
 		s.Detail = problem.Detail
 	}
 }
 
-func (s *Session) run(parent context.Context, post func(func()), action Action, timeout time.Duration, done func(Status, error)) {
+func (s *Session) run(parent context.Context, post func(func()), action port.Action, timeout time.Duration, done func(port.Status, error)) {
 	generation := s.generation
 	go func() {
 		ctx, cancel := context.WithTimeout(parent, timeout)
@@ -139,4 +108,8 @@ func (s *Session) run(parent context.Context, post func(func()), action Action, 
 			}
 		})
 	}()
+}
+
+func (s *Session) Bind() port.Session {
+	return port.Session{SessionState: &s.SessionState, SessionActions: s}
 }

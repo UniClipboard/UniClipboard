@@ -77,75 +77,11 @@ func scenarioProductionBoundary(t *testing.T) {
 		}
 	}
 	checks = append(checks, "separate installed commands keep the resident runtime and window packages apart")
-	// Compile the same source set as the installed role. Allow only the
-	// specific model and feature dependencies used by each owner.
-	checkDependencies := func(pkg, buildTags string, allow []string) {
-		t.Helper()
-		graph := run("list", "-deps", "-tags", buildTags, prefix+pkg)
-		for dep := range strings.FieldsSeq(graph) {
-			if strings.HasPrefix(dep, "github.com/egoist/mygo") {
-				t.Fatalf("%s links %s", pkg, dep)
-			}
-			if strings.HasPrefix(dep, prefix) && dep != prefix+pkg && !slices.Contains(allow, strings.TrimPrefix(dep, prefix)) {
-				t.Fatalf("unexpected desktop dependency from %s to %s", pkg, dep)
-			}
-			if strings.HasPrefix(pkg, "internal/desktopmodel") && (strings.HasSuffix(dep, "/internal/localapi") || strings.HasSuffix(dep, "/internal/localconfig")) {
-				t.Fatalf("%s imports %s", pkg, dep)
-			}
-		}
-	}
-	noUI := func(pkg string, allow ...string) {
-		t.Helper()
-		checkDependencies(pkg, launcherTags, allow)
-		// A client-only file can introduce a dependency absent from the launcher.
-		if helperTags != launcherTags && strings.Contains(resident, prefix+pkg+"\n") {
-			checkDependencies(pkg, helperTags, allow)
-		}
-	}
-	const model = "internal/desktopmodel"
-	const history = "internal/desktopapp/history"
-	const devices = "internal/desktopapp/devices"
-	noUI(model)
-	noUI(history, model)
-	noUI(devices, model)
-	const settings = "internal/desktopapp/settings"
-	noUI(settings)
-	noUI("internal/desktopapp/marketplace", settings)
-	noUI("internal/desktopapp/plugins", settings, devices, model)
-	noUI("internal/desktopapp/audit", model)
-	noUI("internal/desktopapp/cloud", settings, model)
-	noUI("internal/desktopapp/about", "internal/announcements")
-	noUI("internal/desktopapp/commands")
-	noUI("internal/desktopapp/storage", settings, history, model)
-	checks = append(checks, "plugin, audit, account, storage and settings page work excludes UI dependencies")
-	noUI("internal/desktopapp/refresh", model, devices)
-	noUI("internal/desktopapp/delivery", model, model+"/cue")
-	noUI(model + "/panel")
-	noUI("internal/desktopapp/panel", model+"/panel")
-	checks = append(checks, "panel selection, eligibility, merge submission and recovery exclude the native controller and UI")
-	noUI("internal/previewhost", model, history)
-	noUI("e2e/historydriver", model, history)
-	checks = append(checks, "history, previews, settings, devices, delivery and event routing exclude UI dependencies and the shared model excludes service clients")
-	noUI(model + "/cue")
-	noUI(model + "/stack")
-	noUI("internal/desktopapp/cue", model+"/cue")
-	noUI("internal/desktopapp/stack", model+"/stack")
-	noUI("internal/desktopapp/notifications")
-	noUI("internal/desktopapp/update", model, "internal/appupdates")
-	noUI("internal/desktopapp/shortcuts", model, "internal/i18n")
-	noUI("internal/setupflow", model)
-	noUI("internal/lifecycle")
-	// Check the opposite direction as well. Borrowed Engine API values can
-	// reach the renderer. The Engine runtime and the client cannot.
-	for _, pkg := range []string{"internal/cue", "internal/stackui", "internal/setupui", "internal/desktopui/updatewindow"} {
-		graph := run("list", "-deps", "-tags", launcherTags, prefix+pkg)
-		for dep := range strings.FieldsSeq(graph) {
-			if strings.HasPrefix(dep, prefix+"internal/desktopapp/") || dep == prefix+"internal/setupflow" || dep == prefix+"internal/setuphost" || dep == prefix+"internal/lifecycle" || dep == "github.com/uniclipboard/unic/engine" || strings.HasSuffix(dep, "/internal/localapi") || strings.HasSuffix(dep, "/internal/localconfig") {
-				t.Fatalf("renderer %s imports %s", pkg, dep)
-			}
-		}
-	}
-	checks = append(checks, "role decisions exclude UI libraries and standalone renderers exclude workflows, service clients and runtime configuration")
+	checkDesktopLayers(t, run, launcherTags, helperTags, resident)
+	checks = append(checks,
+		"all application features, shared models, role decisions and the standalone driver exclude UI dependencies",
+		"shared models and renderers exclude workflows, service and relay clients, runtime configuration and native adapters",
+		"installed and instrumented launchers use the same boundaries and resident dependencies respect Helper tags")
 	for _, required := range []string{"internal/desktopui", "internal/i18n"} {
 		if !strings.Contains(deps, prefix+required+"\n") {
 			t.Fatalf("missing production dependency: %s", required)
@@ -207,6 +143,72 @@ func scenarioProductionBoundary(t *testing.T) {
 	raw, err := json.MarshalIndent(manifest, "", "  ")
 	must(t, err)
 	must(t, os.WriteFile(filepath.Join(private, "manifest.json"), raw, 0600))
+}
+
+// Inspect whole dependency closures. A new model or application package must
+// satisfy the boundary even before it is reachable from an installed command.
+func checkDesktopLayers(t *testing.T, run func(...string) string, launcher, helper, resident string) {
+	t.Helper()
+	const module = "github.com/uniclipboard/unic/"
+	const prefix = module + "app/desktop/"
+	const model = "internal/desktopmodel"
+	const app = "internal/desktopapp/"
+	renderers := []string{"internal/desktopui", "internal/cue", "internal/stackui", "internal/setupui", "internal/desktopui/updatewindow"}
+	// A feature may call only its own collaborators. The window owner and
+	// the driver compose these features without native or rendering packages.
+	collaborators := map[string][]string{
+		app + "about":       {"internal/announcements"},
+		app + "cloud":       {app + "settings"},
+		app + "marketplace": {app + "settings"},
+		app + "plugins":     {app + "devices", app + "settings"},
+		app + "refresh":     {app + "devices"},
+		app + "shortcuts":   {"internal/i18n"},
+		app + "storage":     {app + "settings", app + "history"},
+		app + "update":      {"internal/appupdates"},
+	}
+	visual := []string{"boardui", "internal/appicons", "internal/desktopkit", "internal/display", "internal/i18n", "internal/shortcutkey", "internal/windowchrome", "internal/cue"}
+	isModel := func(pkg string) bool { return pkg == model || strings.HasPrefix(pkg, model+"/") }
+	packages := []string{app + "...", model + "/...", "internal/setupflow", "internal/lifecycle", "internal/previewhost", "e2e/historydriver"}
+	packages = append(packages, renderers...)
+	for _, tags := range []string{launcher, launcher + ",bench_probe", helper} {
+		args := []string{"list", "-tags", tags, "-f", "{{.ImportPath}} {{join .Deps \" \"}}"}
+		for _, pkg := range packages {
+			args = append(args, prefix+pkg)
+		}
+		for line := range strings.SplitSeq(strings.TrimSpace(run(args...)), "\n") {
+			path, deps, ok := strings.Cut(line, " ")
+			if !ok || !strings.HasPrefix(path, prefix) {
+				t.Fatalf("missing package dependency list for %q", path)
+			}
+			if tags == helper && helper != launcher && !strings.Contains(resident, path+"\n") {
+				continue
+			}
+			pkg := strings.TrimPrefix(path, prefix)
+			renderer := slices.Contains(renderers, pkg)
+			for dep := range strings.FieldsSeq(deps) {
+				if !renderer && strings.HasPrefix(dep, "github.com/egoist/mygo") {
+					t.Fatalf("%s (%s) links %s", pkg, tags, dep)
+				}
+				if renderer || isModel(pkg) {
+					switch strings.TrimPrefix(dep, module) {
+					case "engine", "internal/localapi", "internal/localconfig", "internal/relayclient", "internal/observability":
+						t.Fatalf("%s (%s) links %s", pkg, tags, dep)
+					}
+				}
+				other, local := strings.CutPrefix(dep, prefix)
+				if !local || isModel(other) {
+					continue
+				}
+				if renderer && slices.Contains(visual, other) || slices.Contains(collaborators[pkg], other) {
+					continue
+				}
+				if (pkg == app+"window" || pkg == "e2e/historydriver") && (strings.HasPrefix(other, app) || other == "internal/announcements" || other == "internal/appupdates") {
+					continue
+				}
+				t.Fatalf("unexpected desktop dependency from %s (%s) to %s", pkg, tags, dep)
+			}
+		}
+	}
 }
 
 func checkWindowCreationBoundary(t *testing.T, desktop string) {

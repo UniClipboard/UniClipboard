@@ -4,30 +4,25 @@ package storage
 
 import (
 	"context"
-	"errors"
-	"slices"
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/storage"
 	api "github.com/uniclipboard/unic/internal/localapi"
-	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 // Session keeps aggregate ledger values only. The service owns the file list.
 type Session struct {
-	Requested, Loaded, Loading, Failed bool
-	StoredBytes, ReservedBytes         int64
-	FileCount, HeldCount               int
-	Opening, Picking, Clearing         bool
-	OpenDirectory                      func() error
-	PickDirectory                      func(title, start string) (string, error)
-	picker, inventory                  uint64
+	port.SessionState
+	Client            *api.Client
+	Preferences       *settings.Session
+	picker, inventory uint64
 }
 
-type Queue func(func(context.Context) func(), time.Duration) bool
-
-func (s *Session) Refresh(client *api.Client, enqueue Queue, failed func()) {
+func (s *Session) Refresh(enqueue port.Queue, failed func()) {
+	client := s.Client
 	if s.Loading || client == nil {
 		return
 	}
@@ -70,7 +65,8 @@ func (s *Session) Recover() {
 
 // Clear runs only after confirmation. Refresh both views after partial
 // deletion, including when the user has since left the storage page.
-func (s *Session) Clear(client *api.Client, enqueue Queue, entries *history.Session, inventoryFailed func(), done func(deleted, total int, failed bool)) bool {
+func (s *Session) Clear(enqueue port.Queue, entries interface{ Reload() }, inventoryFailed func(), done func(deleted, total int, failed bool)) bool {
+	client := s.Client
 	if s.Clearing || client == nil {
 		return false
 	}
@@ -81,7 +77,7 @@ func (s *Session) Clear(client *api.Client, enqueue Queue, entries *history.Sess
 			s.Clearing = false
 			entries.Reload()
 			if deleted > 0 {
-				s.Refresh(client, enqueue, inventoryFailed)
+				s.Refresh(enqueue, inventoryFailed)
 			}
 			done(deleted, total, err != nil)
 		}
@@ -114,38 +110,23 @@ func (s *Session) Open(enqueue func(func(context.Context) func()) bool, failed f
 	}
 }
 
-// ReceiveDirectory resolves the saved destination for display and the picker.
+// port.ReceiveDirectory resolves the saved destination for display and the picker.
 // When a reset awaits restart the old active folder must stay out of the draft.
-func ReceiveDirectory(state *config.State) (path string, pending bool) {
-	path = state.Config.Storage.Inbox
-	pending = slices.Contains(state.RestartRequired, "storage.inbox")
-	if path == "" && !pending {
-		path = state.ResolvedInbox
-	}
-	return path, pending
-}
-
-var (
-	ErrPick    = errors.New("receive folder unavailable")
-	ErrChanged = errors.New("receive folder changed")
-)
-
-// Leave discards an unconfirmed dialog result. It cannot cancel a history
-// deletion that the user already confirmed.
 func (s *Session) Leave() {
 	s.picker++
 	s.Picking = false
 }
 
-func (s *Session) Choose(parent context.Context, post func(func()), title string, prefs *settings.Session, done func(settings.Edit, error)) {
+func (s *Session) Choose(parent context.Context, post func(func()), title string, done func(model.Edit, error)) {
 	pick := s.PickDirectory
 	if pick == nil || s.Picking || parent.Err() != nil {
 		return
 	}
 	s.Picking = true
 	generation := s.picker
+	prefs := s.Preferences
 	current := prefs.Current().Config.Storage.Inbox
-	start, _ := ReceiveDirectory(prefs.Current())
+	start, _ := port.ReceiveDirectory(prefs.View())
 	go func() {
 		selected, err := pick(title, start)
 		post(func() {
@@ -155,13 +136,17 @@ func (s *Session) Choose(parent context.Context, post func(func()), title string
 			s.Picking = false
 			switch {
 			case err != nil:
-				done(settings.Edit{}, ErrPick)
+				done(nil, port.ErrPick)
 			case selected == "":
 			case prefs.Current().Config.Storage.Inbox != current:
-				done(settings.Edit{}, ErrChanged)
+				done(nil, port.ErrChanged)
 			case selected != current:
-				done(settings.Inbox(selected), nil)
+				done(settings.Editor{}.Inbox(selected), nil)
 			}
 		})
 	}()
+}
+
+func (s *Session) Bind() port.Session {
+	return port.Session{SessionState: &s.SessionState, SessionActions: s}
 }

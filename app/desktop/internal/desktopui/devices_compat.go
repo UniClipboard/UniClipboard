@@ -224,6 +224,6 @@ func (d *viewState) openLocalUpdateCheck() {
 	d.settings.Value = "about"
 	d.switchWorkspace("settings")
 	if !d.live.busy {
-		d.showUpdateResult(d.live.updates.Trigger())
+		d.showUpdateResult(d.live.Updates.Trigger())
 	}
 }

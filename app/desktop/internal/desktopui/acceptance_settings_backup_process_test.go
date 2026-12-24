@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -135,7 +136,7 @@ func scenarioSettingsBackup(t *testing.T) {
 		deadline := time.Now().Add(20 * time.Second)
 		for time.Now().Before(deadline) {
 			if screen != nil {
-				screen.d.live.poll(screen.d)
+				screen.d.live.advance(screen.d)
 			}
 			if f() {
 				return
@@ -146,11 +147,11 @@ func scenarioSettingsBackup(t *testing.T) {
 	}
 	start()
 	wait("service", func() bool { _, err := client.Status(ctx); return err == nil })
-	screen = NewDesktop(ctx, client)
+	screen = fixtureDesktop(ctx, client)
 	defer screen.Close()
 	wait("loaded", func() bool { return screen.d.live.loaded })
 
-	cfg := screen.d.live.config.Current().Config
+	cfg := fixtureSession(screen.d.live).Settings.Current().Config
 	cfg.Logging.Level = "warn"
 	cfg.History.RetentionDays = 90
 	cfg.Storage.MaxBytes = 2 << 30
@@ -174,7 +175,7 @@ func scenarioSettingsBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	screen.d.prepareBackupImport(encoded, *screen.d.live.config.Current())
+	screen.d.prepareBackupImport(encoded, screen.d.live.Settings.Backup())
 	if screen.d.backup.preview == nil || len(screen.d.backup.preview.Changes) < 3 {
 		t.Fatal("missing readable preview")
 	}
@@ -192,7 +193,7 @@ func scenarioSettingsBackup(t *testing.T) {
 	checks = append(checks, "preview and cancellation never mutate configuration")
 	invalid := [][]byte{[]byte("{"), append(append([]byte{}, encoded...), []byte("{}")...), bytes.Replace(encoded, []byte(`"version": 2`), []byte(`"version": 3`), 1), bytes.Replace(encoded, []byte(`"logging.level": "warn"`), []byte(`"logging.level": "invalid"`), 1), []byte(strings.Repeat(" ", MaxSettingsBackupBytes+1)), bytes.Replace(encoded, []byte(`"logging.level": "warn"`), []byte(`"plugin.secret": "sensitive"`), 1)}
 	for i, data := range invalid {
-		screen.d.prepareBackupImport(data, *screen.d.live.config.Current())
+		screen.d.prepareBackupImport(data, screen.d.live.Settings.Backup())
 		if screen.d.backup.preview != nil || screen.d.backup.err == "" {
 			t.Fatalf("invalid input %d accepted", i)
 		}
@@ -202,21 +203,21 @@ func scenarioSettingsBackup(t *testing.T) {
 		}
 	}
 	checks = append(checks, "malformed oversize unknown version invalid value unknown key and trailing JSON rejected")
-	screen.d.prepareBackupImport(encoded, *screen.d.live.config.Current())
+	screen.d.prepareBackupImport(encoded, screen.d.live.Settings.Backup())
 	if screen.d.backup.preview == nil {
 		t.Fatal("valid import not prepared")
 	}
 	screen.d.confirmBackupImport()
 	wait("import saved", func() bool {
-		return !screen.d.live.busy && screen.d.live.config.Current().Config.Logging.Level == "warn"
+		return !screen.d.live.busy && fixtureSession(screen.d.live).Settings.Current().Config.Logging.Level == "warn"
 	})
-	if screen.d.live.config.Current().Config.Desktop.Language != "en" || screen.d.live.config.Current().Config.History.RetentionDays != 90 {
+	if fixtureSession(screen.d.live).Settings.Current().Config.Desktop.Language != "en" || fixtureSession(screen.d.live).Settings.Current().Config.History.RetentionDays != 90 {
 		t.Fatal("portable values not applied")
 	}
-	if screen.d.live.config.Current().Config.DeviceName != cfg.DeviceName || screen.d.live.config.Current().Config.Storage.Inbox != cfg.Storage.Inbox || screen.d.live.config.Current().Config.RendezvousURL != cfg.RendezvousURL {
+	if fixtureSession(screen.d.live).Settings.Current().Config.DeviceName != cfg.DeviceName || fixtureSession(screen.d.live).Settings.Current().Config.Storage.Inbox != cfg.Storage.Inbox || fixtureSession(screen.d.live).Settings.Current().Config.RendezvousURL != cfg.RendezvousURL {
 		t.Fatal("excluded local state changed")
 	}
-	if applied := screen.d.live.config.Current().Config; applied.Storage.MaxBytes != 2<<30 || applied.Sync.CrossNetworkFileMaxBytes != 0 || applied.Sync.LanDirect.Enabled {
+	if applied := fixtureSession(screen.d.live).Settings.Current().Config; applied.Storage.MaxBytes != 2<<30 || applied.Sync.CrossNetworkFileMaxBytes != 0 || applied.Sync.LanDirect.Enabled {
 		t.Fatal("new storage and sync preferences were not applied")
 	}
 	checks = append(checks, "confirmed import applies through revision-checked production config and preserves excluded state")
@@ -244,20 +245,20 @@ func scenarioSettingsBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	screen.d.prepareBackupImport(oldBackup, *screen.d.live.config.Current())
-	if preview := screen.d.backup.preview; preview == nil || preview.Preferences().StorageMaxBytes != 4<<30 || preview.Preferences().CrossNetworkFileMaxBytes != 25<<20 || preview.Preferences().LanDirectEnabled {
+	screen.d.prepareBackupImport(oldBackup, screen.d.live.Settings.Backup())
+	if preview := screen.d.backup.preview; preview == nil || !hasBackupChange(preview.Changes, "storage.max_bytes", "4294967296") || !hasBackupChange(preview.Changes, "sync.cross_network_file_max_bytes", "26214400") || hasBackupChange(preview.Changes, "sync.lan_direct.enabled", "true") {
 		t.Fatal("legacy backup did not map portable limits and preserve current LAN Direct preference")
 	}
 	screen.d.cancelBackupImport()
 	checks = append(checks, "version 1 backup maps old limits and keeps the current LAN Direct preference")
-	saved := *screen.d.live.config.Current()
+	saved := *fixtureSession(screen.d.live).Settings.Current()
 	changed := saved.Config
 	changed.Logging.Level = "error"
 	updated, err := settings.EncodeBackup(changed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	screen.d.prepareBackupImport(updated, saved)
+	screen.d.prepareBackupImport(updated, screen.d.live.Settings.Backup())
 	external := exec.CommandContext(ctx, cli, "config", "set", "device_name", "\"external backup edit\"")
 	external.Env = env
 	if b, err := external.CombinedOutput(); err != nil {
@@ -290,4 +291,13 @@ func scenarioSettingsBackup(t *testing.T) {
 	}
 	checks = append(checks, "portable import and excluded local changes survive restart")
 	receipt["export_sha256"] = hash(encoded)
+}
+
+func hasBackupChange(changes []form.BackupChange, key, after string) bool {
+	for _, c := range changes {
+		if c.Key == key && c.After == after {
+			return true
+		}
+	}
+	return false
 }

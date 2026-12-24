@@ -8,8 +8,8 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -46,14 +46,14 @@ func builtinTags() []historyTag {
 }
 func (d *historyView) projectTags(ids []string) {
 	sidebar := func(id string, fallback bool) bool {
-		if saved, ok := d.live.config.Current().Config.Desktop.TagSidebar[settings.TagKey(id)]; ok {
+		if saved, ok := d.live.Settings.View().Config.Desktop.TagSidebar[form.TagKey(id)]; ok {
 			return saved
 		}
 		return fallback
 	}
 	builtins := builtinTags()
 	for i := range builtins {
-		if saved := d.live.config.Current().Config.Desktop.TagColors[settings.TagKey(builtins[i].id)]; saved != "" {
+		if saved := d.live.Settings.View().Config.Desktop.TagColors[form.TagKey(builtins[i].id)]; saved != "" {
 			builtins[i].color = desktopkit.TagColor(saved)
 		}
 
@@ -64,7 +64,7 @@ func (d *historyView) projectTags(ids []string) {
 		if d.tagByID(id) == nil {
 			color := desktopkit.TagColor("gray")
 
-			if saved := d.live.config.Current().Config.Desktop.TagColors[settings.TagKey(id)]; saved != "" {
+			if saved := d.live.Settings.View().Config.Desktop.TagColors[form.TagKey(id)]; saved != "" {
 				color = desktopkit.TagColor(saved)
 			}
 
@@ -99,7 +99,7 @@ func (d *viewState) entryHasTag(e entry, id string) bool {
 	return slices.Contains(e.tags, id)
 }
 func (d *viewState) tagCount(id string) int {
-	if n, ok := d.live.history.ScopeCount("tag:" + id); ok {
+	if n, ok := d.live.History.ScopeCount("tag:" + id); ok {
 		return int(n)
 	}
 
@@ -153,7 +153,7 @@ func (d *viewState) tagSheet(k desktopkit.Kit) {
 		m.filter = ui.NewSignal("")
 		m.sort = ui.NewSignal("")
 	}
-	revision := d.viewRevision()
+	revision := d.updates.dialogs.signal()
 	open := ui.NewSignal(d.tagsOpen)
 	ui.Watch(func() bool {
 		revision.Get()
@@ -223,7 +223,7 @@ func (d *viewState) tagSheet(k desktopkit.Kit) {
 }
 
 func (d *viewState) tagSheetIDs(builtin bool) []string {
-	d.viewRevision().Get()
+	d.updates.dialogs.signal().Get()
 	m := &d.tagManager
 	filter := strings.ToLower(strings.TrimSpace(m.filter.Get()))
 	sort := m.sort.Get()
@@ -284,7 +284,7 @@ func (d *viewState) tagSheetGroup(k desktopkit.Kit, key, title, hint string, ids
 func (d *viewState) tagSheetRow(k desktopkit.Kit, id string) {
 	c := ui.Current()
 	m := &d.tagManager
-	revision := d.viewRevision()
+	revision := d.updates.dialogs.signal()
 	tag := d.tagByID(id)
 	if tag == nil {
 		return
@@ -382,10 +382,10 @@ func (d *viewState) tagSheetRow(k desktopkit.Kit, id string) {
 }
 
 func (d *viewState) tagSheetSidebarSwitch(k desktopkit.Kit, id string, showBusy func() bool) {
-	revision := d.viewRevision()
-	visibilityKey := settings.TagKey(id)
+	revision := d.updates.dialogs.signal()
+	visibilityKey := form.TagKey(id)
 	inSidebar := func() bool {
-		if saved, ok := d.live.config.Current().Config.Desktop.TagSidebar[visibilityKey]; ok {
+		if saved, ok := d.live.Settings.View().Config.Desktop.TagSidebar[visibilityKey]; ok {
 			return saved
 		}
 		if tag := d.tagByID(id); tag != nil {
@@ -432,7 +432,7 @@ func (d *viewState) tagSheetShowAction(k desktopkit.Kit, id string, visible func
 }
 
 func (d *viewState) tagSheetName(k desktopkit.Kit, id, label string, builtin bool) *ui.Memo[int] {
-	revision := d.viewRevision()
+	revision := d.updates.dialogs.signal()
 	count := ui.NewMemo(func() int {
 		revision.Get()
 		return d.tagCount(id)
@@ -480,7 +480,7 @@ func (d *viewState) tagSheetPalette(k desktopkit.Kit, id string, color func() de
 }
 
 func (d *viewState) setTagSidebar(id string, visible bool) {
-	d.editSettingsThen(settings.TagSidebar(id, visible), func() {
+	d.editSettingsThen(d.live.Settings.TagSidebar(id, visible), func() {
 		if tag := d.tagByID(id); tag != nil {
 			tag.sidebar = visible
 		}
@@ -493,9 +493,9 @@ func (d *viewState) setTagColor(id string, color desktopkit.TagColor) {
 		return
 	}
 
-	d.editSettingsThen(settings.TagColor(id, string(color)), func() {
+	d.editSettingsThen(d.live.Settings.TagColor(id, string(color)), func() {
 		if tag := d.tagByID(id); tag != nil {
-			tag.color = desktopkit.TagColor(d.live.config.Current().Config.Desktop.TagColors[settings.TagKey(id)])
+			tag.color = desktopkit.TagColor(d.live.Settings.View().Config.Desktop.TagColors[form.TagKey(id)])
 		}
 	})
 }

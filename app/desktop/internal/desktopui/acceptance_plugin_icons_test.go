@@ -15,6 +15,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	catalog "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/marketplace"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -49,7 +50,7 @@ func scenarioSharedPluginIcons(t *testing.T) {
 	}
 	source := api.HistoryItem{ID: recordID, Kind: "text", Origin: "external", PluginID: instanceID, CreatedAt: 1796025600000}
 	liveResult := func(d *viewState, target engine.TargetStatus) {
-		d.live.delivery.Observe([]engine.Operation{{ID: "fixture-send", Kind: engineapi.OperationSend, HistoryID: recordID, Targets: []engine.TargetStatus{target}}})
+		fixtureDelivery(d.live).Observe([]engine.Operation{{ID: "fixture-send", Kind: engineapi.OperationSend, HistoryID: recordID, Targets: []engine.TargetStatus{target}}})
 	}
 
 	for _, sample := range []struct {
@@ -61,13 +62,13 @@ func scenarioSharedPluginIcons(t *testing.T) {
 		draw          func(*viewState, desktopkit.Kit)
 	}{
 		{"market-card", pluginName, true, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.marketplaceCard(k, d.live.market.Catalog.Plugins[0], false)
+			d.marketplaceCard(k, d.live.Market.Catalog.Plugins[0], false)
 		}},
 		{"market-detail", pluginName, true, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.marketplaceDetailInspector(k, d.live.market.Catalog.Plugins[0])
+			d.marketplaceDetailInspector(k, d.live.Market.Catalog.Plugins[0])
 		}},
 		{"sidebar-external-plugin-enabled", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.live.market.Installed[0].Configured = true
+			d.live.Market.Installed[0].Configured = true
 			ws := d.pluginsWorkspace(k)
 			ws.props.Sidebar()
 		}},
@@ -76,14 +77,14 @@ func scenarioSharedPluginIcons(t *testing.T) {
 			ws.props.Sidebar()
 		}},
 		{"order-stage-row", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.live.market.Installed[0].Configured = true
-			d.pluginsOrderView(k, cfg)
+			d.live.Market.Installed[0].Configured = true
+			d.pluginsOrderView(k, settings.Fields(cfg))
 		}},
 		{"installed-detail", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.externalPluginDetail(k, d.live.market.Installed[0], cfg)
+			d.externalPluginDetail(k, d.live.Market.Installed[0], settings.Fields(cfg))
 		}},
 		{"missing-image-fallback", pluginName, false, false, "", func(d *viewState, k desktopkit.Kit) {
-			d.externalPluginDetail(k, d.live.market.Installed[0], cfg)
+			d.externalPluginDetail(k, d.live.Market.Installed[0], settings.Fields(cfg))
 		}},
 		{"channel-detail", channelName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.externalChannelDetail(k, channelID)
@@ -117,10 +118,10 @@ func scenarioSharedPluginIcons(t *testing.T) {
 			d.language = "zh-CN"
 			d.devices = []device{{id: deviceID, deviceID: deviceID, name: deviceName}}
 			d.channels = []externalChannel{{id: channelID, name: channelName, backendID: instanceID, enabled: true}}
-			d.live = &liveState{
-				ctx: context.Background(), loaded: true, config: settings.New(config.State{Config: cfg}), market: marketplace.Session{Loaded: true},
+			d.live = fixtureBinding(&fixtureOptions{
+				ctx: context.Background(), loaded: true, config: settings.New(config.State{Config: cfg}), market: marketplace.Session{SessionState: catalog.SessionState{Loaded: true}},
 				syncBackends: []api.SyncBackendInfo{{ID: instanceID, ImplementationID: pluginID, State: "running", ExternalChannels: true}},
-			}
+			})
 			marketEntry, item := market, installed
 			if sample.inMarket {
 				marketEntry.IconPNG = fixtureIcon
@@ -128,9 +129,9 @@ func scenarioSharedPluginIcons(t *testing.T) {
 				if sample.name != "missing-image-fallback" {
 					item.IconPNG = fixtureIcon
 				}
-				d.live.market.Installed = []api.PluginInfo{item}
+				d.live.Market.Installed = []api.PluginInfo{item}
 			}
-			d.live.market.Catalog = api.PluginMarketplace{Version: 1, Plugins: []api.MarketplaceEntry{marketEntry}}
+			d.live.Market.Catalog = api.PluginMarketplace{Version: 1, Plugins: []api.MarketplaceEntry{marketEntry}}
 			d.projectLiveSyncChannels()
 			k := desktopkit.Kit{}
 			view := ui.NewTester(func() {

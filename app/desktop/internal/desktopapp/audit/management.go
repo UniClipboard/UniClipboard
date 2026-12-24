@@ -9,10 +9,6 @@ import (
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
-// Destination owns the native dialog and atomic publication. An empty path
-// with no error means the user cancelled. Only the application sees the query.
-type Destination func(context.Context, string, func(io.Writer) error) (string, error)
-
 func (s *Session) canManage() bool {
 	return s.Visible() && s.Page.Loaded && s.Page.Availability.Status != "unavailable"
 }

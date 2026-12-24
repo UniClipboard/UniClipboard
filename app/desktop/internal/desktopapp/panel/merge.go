@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"strings"
 
 	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
@@ -22,26 +21,6 @@ var (
 	errMergeNoPlainText = errors.New("history item has no plain-text representation")
 	errMergeUnavailable = errors.New("history item content unavailable")
 )
-
-func isPlainTextMIME(raw string) bool {
-	if raw == "" {
-		return false
-	}
-	media, _, err := mime.ParseMediaType(raw)
-	if err != nil {
-		return strings.EqualFold(strings.TrimSpace(raw), engine.MimeText)
-	}
-	return strings.EqualFold(media, engine.MimeText)
-}
-
-func findPlainTextPart(it api.HistoryItem) (int, bool) {
-	for i, part := range it.Parts {
-		if isPlainTextMIME(part.MIME) {
-			return i, true
-		}
-	}
-	return -1, false
-}
 
 func mergeRequestID() string {
 	var raw [8]byte
@@ -61,7 +40,7 @@ func resolvePlainTextPart(ctx context.Context, client *api.Client, id string, ca
 		}
 		it = fetched
 	}
-	idx, ok := findPlainTextPart(it)
+	idx, ok := model.FindPlainTextPart(it)
 	if !ok {
 		return -1, errMergeNoPlainText
 	}
@@ -135,7 +114,7 @@ func (in mergeInput) read(ctx context.Context, client *api.Client) (string, erro
 			}
 			return "", fmt.Errorf("%w: %w", errMergeUnavailable, err)
 		}
-		if rc.MIME != "" && !isPlainTextMIME(rc.MIME) {
+		if rc.MIME != "" && !model.IsPlainTextMIME(rc.MIME) {
 			_ = rc.Close()
 			return "", errMergeNoPlainText
 		}
@@ -206,7 +185,8 @@ func (in mergeInput) submit(ctx context.Context, client *api.Client, reqID strin
 
 // ReadResume reads the single committed plain-text record once, in the new
 // opening. A separator can be empty or occur inside any input. Never split on it.
-func ReadResume(ctx context.Context, client *api.Client, r model.Resume) []string {
+func (q *Queue) ReadResume(ctx context.Context, r model.Resume) []string {
+	client := q.client
 	if len(r.Sizes) == 0 || len(r.Sizes) != len(r.IDs) {
 		return nil
 	}
@@ -226,7 +206,7 @@ func ReadResume(ctx context.Context, client *api.Client, r model.Resume) []strin
 		return nil
 	}
 	defer func() { _ = rc.Close() }()
-	if rc.MIME != "" && !isPlainTextMIME(rc.MIME) {
+	if rc.MIME != "" && !model.IsPlainTextMIME(rc.MIME) {
 		return nil
 	}
 	data, err := io.ReadAll(io.LimitReader(rc, int64(size)+1))

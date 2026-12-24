@@ -8,6 +8,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -16,6 +17,11 @@ import (
 // worker. Service revisions are opaque hashes, so compare request identities
 // when a refresh or reconnect can supersede an outstanding operation.
 type Session struct {
+	Editor
+	Client    *api.Client
+	display   model.Snapshot
+	projected bool
+	review    uint64
 	saved     config.State
 	pending   *Write
 	version   uint64
@@ -23,7 +29,7 @@ type Session struct {
 	stackMode string
 }
 
-func New(saved config.State) Session { return Session{saved: saved} }
+func New(saved config.State) *Session { return &Session{saved: saved} }
 
 // Current is borrowed read-only. Pending intent can change the displayed
 // controls, but only a service result can advance the revision.
@@ -36,7 +42,8 @@ func (s *Session) Current() *config.State {
 
 // Observe accepts a fresh service snapshot from the session's metadata reader.
 func (s *Session) Observe(saved config.State) {
-	s.saved = saved
+	s.replaceSaved(saved)
+	s.projected = false
 	s.pending = nil
 	s.stackMode = ""
 	s.needsRead = false
@@ -46,6 +53,7 @@ func (s *Session) Observe(saved config.State) {
 // Recover fences replies from the previous service until its replacement
 // publishes authoritative metadata.
 func (s *Session) Recover() {
+	s.projected = false
 	s.pending = nil
 	s.stackMode = ""
 	s.needsRead = true
@@ -87,8 +95,27 @@ func conflict() error {
 	return &api.Error{Status: http.StatusConflict, Reason: "conflict", Message: "configuration changed"}
 }
 
-func (s *Session) Begin(edit Edit) (*Write, error) {
-	if s.pending != nil || s.needsRead || edit.matches != nil && !edit.matches(&s.saved) {
+// Editor creates named edits only. It has no client or mutable state.
+type Editor struct{}
+
+func (s *Session) Prepare(intent model.Edit) (model.Write, error) {
+	w, err := s.Begin(intent)
+	if err != nil {
+		return model.Write{}, err
+	}
+	client := s.Client
+	return model.Write{Cancel: func() { s.Cancel(w) }, Save: func(ctx context.Context) func() error {
+		result := w.Save(ctx, client)
+		return func() error { return s.Finish(result) }
+	}}, nil
+}
+
+func (s *Session) Begin(intent model.Edit) (*Write, error) {
+	edit, ok := intent.(edit)
+	if !ok {
+		return nil, errors.New("missing configuration edit")
+	}
+	if s.pending != nil || s.needsRead || edit.matches != nil && !edit.matches(s) {
 		return nil, conflict()
 	}
 	if edit.apply == nil && edit.relayKey == nil && edit.instance == nil {
@@ -98,6 +125,7 @@ func (s *Session) Begin(edit Edit) (*Write, error) {
 	if edit.apply != nil {
 		edit.apply(&w.display.Config)
 	}
+	s.projected = false
 	s.pending = w
 	s.version++
 	return w, nil
@@ -106,6 +134,7 @@ func (s *Session) Begin(edit Edit) (*Write, error) {
 // Cancel releases an intent that the bounded job queue could not admit.
 func (s *Session) Cancel(w *Write) {
 	if s.pending == w {
+		s.projected = false
 		s.pending = nil
 		s.stackMode = ""
 	}
@@ -193,6 +222,7 @@ func (s *Session) Finish(result Result) error {
 	if s.pending == nil || s.pending != result.request {
 		return conflict()
 	}
+	s.projected = false
 	s.pending = nil
 	s.version++
 	s.needsRead = result.needsRead
@@ -200,7 +230,7 @@ func (s *Session) Finish(result Result) error {
 		s.stackMode = ""
 	}
 	if result.saved.Revision != "" {
-		s.saved = result.saved
+		s.replaceSaved(result.saved)
 	}
 	return result.err
 }

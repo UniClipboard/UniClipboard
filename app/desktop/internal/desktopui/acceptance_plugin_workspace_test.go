@@ -162,7 +162,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 
 	newView := func(t *testing.T, width, height float32, zoom int, dark bool) (*ui.Tester, *Desktop) {
 		t.Helper()
-		desktop := NewDesktop(t.Context(), api.NewClient(sock))
+		desktop := fixtureDesktop(t.Context(), api.NewClient(sock))
 		t.Cleanup(desktop.Close)
 		desktop.SetRemoteAnnouncements(nil)
 		desktop.d.zoomStep = zoom

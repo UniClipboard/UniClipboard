@@ -8,13 +8,8 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/announcements"
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/about"
 )
-
-type AnnouncementSource func(ctx context.Context, version, channel, locale string) ([]announcements.Announcement, error)
-
-type Audience struct {
-	Version, Channel, Locale string
-}
 
 // Announcements belongs to one window. Dismissal persistence stays with
 // the host that also owns the setup state.
@@ -22,8 +17,8 @@ type Announcements struct {
 	items     []announcements.Announcement
 	dismissed map[string]bool
 	persist   func(string)
-	fetch     AnnouncementSource
-	target    Audience
+	fetch     port.AnnouncementSource
+	target    port.Audience
 	next      time.Time
 	cancel    context.CancelFunc
 }
@@ -66,7 +61,7 @@ func (a *Announcements) Supply(items []announcements.Announcement) {
 	a.items = slices.Clone(items)
 }
 
-func (a *Announcements) SetSource(fetch AnnouncementSource) {
+func (a *Announcements) SetSource(fetch port.AnnouncementSource) {
 	a.Hide()
 	a.fetch = fetch
 }
@@ -116,7 +111,7 @@ func (a *Announcements) Deadline() time.Time {
 	return a.next
 }
 
-func (a *Announcements) Observe(parent context.Context, audience Audience, post func(func())) {
+func (a *Announcements) Observe(parent context.Context, audience port.Audience, post func(func())) {
 	if a.fetch == nil || parent.Err() != nil {
 		return
 	}

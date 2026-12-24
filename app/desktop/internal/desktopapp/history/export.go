@@ -9,23 +9,24 @@ import (
 	"runtime"
 	"strings"
 
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
-func (a *Action) export(ctx context.Context, part *engineapi.ActionExportFile, title string, pick func(title, name, mime string) (string, error)) ActionOutcome {
+func (a *Action) export(ctx context.Context, part *engineapi.ActionExportFile, title string, pick func(title, name, mime string) (string, error)) model.ActionOutcome {
 	if part == nil || pick == nil {
-		return ActionOutcome{Kind: Exported, Err: errors.New("export unavailable")}
+		return model.ActionOutcome{Kind: model.Exported, Err: errors.New("export unavailable")}
 	}
 	path, err := pick(title, part.SuggestedName, part.MIME)
 	if err != nil {
-		return ActionOutcome{Kind: Exported, Err: err}
+		return model.ActionOutcome{Kind: model.Exported, Err: err}
 	}
 	if path == "" {
-		return ActionOutcome{Kind: ExportCancelled}
+		return model.ActionOutcome{Kind: model.ExportCancelled}
 	}
 	err = WriteExportedHistoryPart(ctx, a.client, string(part.HistoryID), part.PartIndex, path)
-	return ActionOutcome{Kind: Exported, Err: err, ExportPath: path, ExportImage: strings.HasPrefix(strings.ToLower(part.MIME), "image/")}
+	return model.ActionOutcome{Kind: model.Exported, Err: err, ExportPath: path, ExportImage: strings.HasPrefix(strings.ToLower(part.MIME), "image/")}
 }
 
 type historyContentReader interface {

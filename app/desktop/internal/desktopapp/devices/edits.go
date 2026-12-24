@@ -5,21 +5,23 @@ import (
 	"slices"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 // Write separates service I/O from publication on the serial owner. A queue
 // refusal also settles any optimistic edit before the next admission.
-type Write struct {
+type write struct {
 	work    func(context.Context) error
 	resolve func(error)
 }
 
 // Begin binds the worker to the current service. The worker may return after
 // a reconnect, when only the new authoritative read can settle the controls.
-func (s *Session) Begin(w Write) func(context.Context) func() error {
-	if w.work == nil {
+func (s *Session) Begin(request port.Write) func(context.Context) func() error {
+	w, ok := request.(write)
+	if !ok || w.work == nil {
 		return nil
 	}
 	if s.recovering {
@@ -39,11 +41,12 @@ func (s *Session) Begin(w Write) func(context.Context) func() error {
 	}
 }
 
-func (w Write) Cancel() { w.resolve(context.Canceled) }
+func (w write) Cancel() { w.resolve(context.Canceled) }
 
-func (s *Session) Rename(client *api.Client, id string, revision int64, name string) Write {
+func (s *Session) Rename(id string, revision int64, name string) port.Write {
+	client := s.client
 	var updated api.PeerStatus
-	return Write{work: func(ctx context.Context) error {
+	return write{work: func(ctx context.Context) error {
 		var err error
 		updated, err = client.RenamePeer(ctx, id, api.PeerRename{Revision: revision, Name: name})
 		return err
@@ -76,28 +79,8 @@ type bindingEdit struct {
 	result   engineapi.DeviceBinding
 }
 
-// WithDirection changes one content kind. A preset changes every kind and
-// resumes a paused path only when the preset allows traffic.
-func WithDirection(enabled bool, policy engineapi.BindingSyncPolicy, kind string, dir engineapi.SyncDirection) (*bool, engineapi.BindingSyncPolicy) {
-	policy = policy.Normalized()
-	switch kind {
-	case "text":
-		policy.Text = dir
-	case "images":
-		policy.Images = dir
-	case "files":
-		policy.Files = dir
-	case "":
-		policy = engineapi.BindingSyncPolicy{Text: dir, Images: dir, Files: dir}
-		if !enabled && dir != engineapi.SyncDirectionDisabled {
-			enabled = true
-			return &enabled, policy
-		}
-	}
-	return nil, policy
-}
-
-func (s *Session) EditBinding(client *api.Client, id string, revision int64, enabled *bool, policy *engineapi.BindingSyncPolicy) Write {
+func (s *Session) EditBinding(id string, revision int64, enabled *bool, policy *engineapi.BindingSyncPolicy) port.Write {
+	client := s.client
 	if policy != nil {
 		normalized := policy.Normalized()
 		policy = &normalized
@@ -105,10 +88,11 @@ func (s *Session) EditBinding(client *api.Client, id string, revision int64, ena
 	return s.editBindings(client, []bindingEdit{{id: id, edit: api.BindingEdit{Revision: revision, Enabled: enabled, Policy: policy}}})
 }
 
-func (s *Session) SetAll(client *api.Client, id string, enabled bool) Write {
+func (s *Session) SetAll(id string, enabled bool) port.Write {
+	client := s.client
 	peer := s.peer(id)
 	if peer == nil {
-		return Write{}
+		return nil
 	}
 	var edits []bindingEdit
 	for _, b := range peer.Bindings {
@@ -119,9 +103,9 @@ func (s *Session) SetAll(client *api.Client, id string, enabled bool) Write {
 	return s.editBindings(client, edits)
 }
 
-func (s *Session) editBindings(client *api.Client, edits []bindingEdit) Write {
+func (s *Session) editBindings(client *api.Client, edits []bindingEdit) port.Write {
 	if len(edits) == 0 {
-		return Write{}
+		return nil
 	}
 	for i := range edits {
 		e := &edits[i]
@@ -135,7 +119,7 @@ func (s *Session) editBindings(client *api.Client, edits []bindingEdit) Write {
 			}
 		}
 	}
-	return Write{work: func(ctx context.Context) error {
+	return write{work: func(ctx context.Context) error {
 		for i := range edits {
 			e := &edits[i]
 			result, err := client.SetBindingSync(ctx, e.id, e.edit)
@@ -189,19 +173,22 @@ func mergeBinding(b *engineapi.DeviceBinding, updated engineapi.DeviceBinding) {
 	b.LastError = updated.LastError
 }
 
-func (s *Session) RenameChannel(client *api.Client, id string, revision int64, name string) Write {
+func (s *Session) RenameChannel(id string, revision int64, name string) port.Write {
+	client := s.client
 	return s.editChannel(client, id, api.ChannelUpdate{Revision: revision, Name: &name})
 }
 
-func (s *Session) EnableChannel(client *api.Client, id string, revision int64, enabled bool) Write {
+func (s *Session) EnableChannel(id string, revision int64, enabled bool) port.Write {
+	client := s.client
 	return s.editChannel(client, id, api.ChannelUpdate{Revision: revision, Enabled: &enabled})
 }
 
-func (s *Session) AutoApply(client *api.Client, id string, revision int64, enabled bool) Write {
+func (s *Session) AutoApply(id string, revision int64, enabled bool) port.Write {
+	client := s.client
 	return s.editChannel(client, id, api.ChannelUpdate{Revision: revision, AutoApply: &enabled})
 }
 
-func (s *Session) editChannel(client *api.Client, id string, u api.ChannelUpdate) Write {
+func (s *Session) editChannel(client *api.Client, id string, u api.ChannelUpdate) port.Write {
 	var previous desktopmodel.ExternalChannel
 	if ch := s.channel(id); ch != nil && ch.Revision == u.Revision {
 		previous = *ch
@@ -216,7 +203,7 @@ func (s *Session) editChannel(client *api.Client, id string, u api.ChannelUpdate
 		}
 	}
 	var updated api.PeerStatus
-	return Write{work: func(ctx context.Context) error {
+	return write{work: func(ctx context.Context) error {
 		var err error
 		updated, err = client.UpdateChannel(ctx, id, u)
 		return err
@@ -246,13 +233,14 @@ func (s *Session) editChannel(client *api.Client, id string, u api.ChannelUpdate
 	}}
 }
 
-func (s *Session) Unpair(client *api.Client, id string) Write {
+func (s *Session) Unpair(id string) port.Write {
+	client := s.client
 	p := s.peer(id)
 	if p == nil {
-		return Write{}
+		return nil
 	}
 	rev := p.Revision
-	return Write{work: func(ctx context.Context) error {
+	return write{work: func(ctx context.Context) error {
 		if rev > 0 {
 			return client.UnpairAt(ctx, id, rev)
 		}
@@ -264,36 +252,39 @@ func (s *Session) Unpair(client *api.Client, id string) Write {
 	}}
 }
 
-func (s *Session) RemoveBinding(client *api.Client, deviceID, id string) Write {
+func (s *Session) RemoveBinding(deviceID, id string) port.Write {
+	client := s.client
 	p := s.peer(deviceID)
 	if p == nil {
-		return Write{}
+		return nil
 	}
 	i := slices.IndexFunc(p.Bindings, func(b engineapi.DeviceBinding) bool { return b.ID == id })
 	if i < 0 {
-		return Write{}
+		return nil
 	}
 	revision := p.Bindings[i].Revision
-	return Write{work: func(ctx context.Context) error { return client.RemoveBinding(ctx, id, revision) }, resolve: func(err error) {
+	return write{work: func(ctx context.Context) error { return client.RemoveBinding(ctx, id, revision) }, resolve: func(err error) {
 		if p := s.peer(deviceID); err == nil && p != nil {
 			p.Bindings = slices.DeleteFunc(p.Bindings, func(b engineapi.DeviceBinding) bool { return b.ID == id && b.Revision == revision })
 		}
 	}}
 }
 
-func (s *Session) RemoveChannel(client *api.Client, id string) Write {
+func (s *Session) RemoveChannel(id string) port.Write {
+	client := s.client
 	ch := s.channel(id)
 	if ch == nil {
-		return Write{}
+		return nil
 	}
 	revision := ch.Revision
-	return Write{work: func(ctx context.Context) error { return client.RemoveChannel(ctx, id, revision) }, resolve: func(err error) {
+	return write{work: func(ctx context.Context) error { return client.RemoveChannel(ctx, id, revision) }, resolve: func(err error) {
 		if err == nil {
 			s.channels = slices.DeleteFunc(s.channels, func(ch desktopmodel.ExternalChannel) bool { return ch.ID == id && ch.Revision == revision })
 		}
 	}}
 }
 
-func IgnoreCandidate(client *api.Client, id string) func(context.Context) error {
+func (s *Session) IgnoreCandidate(id string) func(context.Context) error {
+	client := s.client
 	return func(ctx context.Context) error { return client.IgnoreCandidate(ctx, id, true) }
 }

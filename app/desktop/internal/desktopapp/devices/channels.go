@@ -6,13 +6,14 @@ import (
 	"strings"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	api "github.com/uniclipboard/unic/internal/localapi"
-	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 // SyncChannels combines running capabilities with inactive configured
 // instances. A running backend always takes precedence over its manifest.
-func (p *Pairing) SyncChannels(saved *config.State, backends []api.SyncBackendInfo, plugins []api.PluginInfo) ([]desktopmodel.SyncChannel, bool) {
+func (p *Pairing) SyncChannels(saved *form.Snapshot, backends []api.SyncBackendInfo, plugins []api.PluginInfo) ([]desktopmodel.SyncChannel, bool) {
 	const builtin = "builtin.tailcat"
 	cfg := &saved.Config
 	byID := make(map[string]api.PluginInfo, len(plugins))
@@ -61,13 +62,14 @@ func (p *Pairing) SyncChannels(saved *config.State, backends []api.SyncBackendIn
 	return channels, restart
 }
 
-func (s *Session) PairChannel(client *api.Client, id, code string, resume bool) Write {
+func (s *Session) PairChannel(id, code string, resume bool) port.Write {
+	client := s.client
 	req := api.ChannelPairRequest{BackendID: id, Resume: resume}
 	if !resume {
 		req.Code = code
 	}
 	var reply api.PeerStatus
-	return Write{work: func(ctx context.Context) error {
+	return write{work: func(ctx context.Context) error {
 		var err error
 		reply, err = client.PairChannel(ctx, req)
 		return err
@@ -84,25 +86,4 @@ func (s *Session) PairChannel(client *api.Client, id, code string, resume bool) 
 			s.channels = append(s.channels, value)
 		}
 	}}
-}
-
-type Restriction uint8
-
-const (
-	Unrestricted Restriction = iota
-	SyncDisabled
-	FilesDisabled
-	ChannelDisabled
-)
-
-func BindingRestriction(global, files bool, ch *desktopmodel.SyncChannel, kind string) Restriction {
-	switch {
-	case !global:
-		return SyncDisabled
-	case kind == "files" && !files:
-		return FilesDisabled
-	case ch != nil && (kind == "text" && ch.NoText || kind == "images" && ch.NoImages || kind == "files" && ch.NoFiles):
-		return ChannelDisabled
-	}
-	return Unrestricted
 }

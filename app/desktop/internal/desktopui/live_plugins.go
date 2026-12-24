@@ -3,15 +3,15 @@ package desktopui
 import (
 	"context"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/plugins"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/plugins"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
+	"github.com/uniclipboard/unic/internal/localdata"
 )
 
 func (d *viewState) retirePluginDetail() {
 	l, p := d.live, &d.pluginSettings
-	l.pluginSession.Recover(p.form)
+	l.Plugins.Recover(p.form)
 	if p.form != nil && !p.form.Ready() {
 		p.form = nil
 	}
@@ -26,21 +26,21 @@ func (d *viewState) retirePluginDetail() {
 // form or management row does not create work when its controls remount.
 func (d *viewState) syncPluginDetail() {
 	l, p := d.live, &d.pluginSettings
-	if d.page != "plugins" && p.form == nil && !l.pluginSession.Active() {
+	if d.page != "plugins" && p.form == nil && !l.Plugins.Active() {
 		return
 	}
-	var item api.PluginInfo
+	var item localdata.PluginInfo
 	if d.workspaceLayout != nil && d.page == "plugins" && p.id != "" {
 		item, _ = d.installedExternalPlugin(p.id)
 	}
-	invalidated := l.pluginSession.Select(l.ctx, l.client, l.post, l.history.ServiceID(), item)
+	invalidated := l.Plugins.Select(l.Context, l.Events.Post, l.History.ServiceID(), item)
 	if invalidated || !item.HasSettings {
 		p.form = nil
 	}
 	if invalidated {
 		p.channelPair = weTypePairing{}
 	}
-	if p.management != nil && !l.pluginSession.Managing() {
+	if p.management != nil && !l.Plugins.Managing() {
 		p.management.clear()
 		p.management = nil
 	}
@@ -66,14 +66,14 @@ func (d *viewState) requestPluginForm(id string, f *plugins.Form, save bool) {
 		}
 	}
 	if !save {
-		l.pluginSession.ReadForm(l.ctx, l.client, l.post, f, report)
+		l.Plugins.ReadForm(l.Context, l.Events.Post, f, report)
 		l.scheduleWake(&d.historyView)
 		return
 	}
-	if l.busy || !l.pluginSession.FormReadSince.IsZero() {
+	if l.busy || !l.Plugins.FormReadSince.IsZero() {
 		return
 	}
-	run, status := f.BeginSave(l.client)
+	run, status := l.Plugins.BeginSave(f)
 	if run == nil {
 		report(status)
 		return
@@ -103,10 +103,10 @@ func (d *viewState) setExternalPluginEnabled(id string, on bool) {
 	if !ok {
 		item.ID = id
 	}
-	edit, run := plugins.Enabled(l.client, item, on)
+	edit, run := l.Plugins.Enabled(item, on)
 	if edit != nil {
-		d.editSettingsThen(*edit, func() {
-			l.market.Installed = plugins.ApplyEnabled(l.market.Installed, id, on, nil)
+		d.editSettingsThen(edit, func() {
+			l.Market.ApplyEnabled(id, on, nil)
 		})
 		d.publishView()
 		return
@@ -115,7 +115,7 @@ func (d *viewState) setExternalPluginEnabled(id string, on bool) {
 		return
 	}
 	p.installError, p.installNotice = "", ""
-	generation := l.pluginSession.Generation()
+	generation := l.Plugins.Generation()
 	page, view, instance, selection := d.page, p.view, p.id, p.marketSelected
 	l.startBusy("")
 	defer l.scheduleWake(&d.historyView)
@@ -123,8 +123,8 @@ func (d *viewState) setExternalPluginEnabled(id string, on bool) {
 		info, err := run(ctx)
 		return func() {
 			l.stopBusy()
-			l.metadata.Request(refresh.Plugins | refresh.Devices | refresh.Config)
-			if generation != l.pluginSession.Generation() {
+			l.Events.Request(refresh.Plugins | refresh.Devices | refresh.Config)
+			if generation != l.Plugins.Generation() {
 				return
 			}
 			if err != nil {
@@ -132,11 +132,11 @@ func (d *viewState) setExternalPluginEnabled(id string, on bool) {
 				if on {
 					message = "启动失败"
 				}
-				p.installError = d.tr(message) + " · " + liveErrorMessage(err)
+				p.installError = d.tr(message) + " · " + l.errorMessage(err)
 				d.toastError(p.installError, desktopkit.ToastOptions{ID: toastIDPluginFeedback})
 				return
 			}
-			l.market.Installed = plugins.ApplyEnabled(l.market.Installed, id, on, &info)
+			l.Market.ApplyEnabled(id, on, &info)
 			if on && info.NeedsSettings && d.page == page && p.view == view && p.id == instance && p.marketSelected == selection {
 				p.id, p.view, p.form = id, "", nil
 			}

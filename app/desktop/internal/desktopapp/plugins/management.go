@@ -7,6 +7,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/plugins"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
@@ -15,40 +17,33 @@ import (
 // Session belongs to a serial owner. Describe calls follow detail selection,
 // independently of presentation remounts. Only mutating operations serialize.
 type Session struct {
+	port.SessionState
+	Client                     *api.Client
+	Devices                    *devices.Session
 	instance, version, service string
 	generation                 uint64
 	definitions                []plugin.ManagementOperation
 	read                       context.CancelFunc
 	formRead                   context.CancelFunc
-	readingForm                *Form
-	FormReadSince              time.Time
-	available                  *Availability
+	readingForm                *port.Form
+	available                  *port.Availability
 	active                     *managementRun
 	previous                   <-chan struct{}
 }
 
-type Availability struct {
-	Operations []plugin.ManagementOperation
-	Failed     bool
-}
-
-func CanManage(item api.PluginInfo) bool {
-	return len(item.Management) > 0 && item.Configured && item.RunningVersion != "" && !item.Restart
-}
-
-func (s *Session) Availability() *Availability { return s.available }
-func (s *Session) Managing() bool              { return s.active != nil }
+func (s *Session) Availability() *port.Availability { return s.available }
+func (s *Session) Managing() bool                   { return s.active != nil }
 
 func (s *Session) Active() bool       { return s.instance != "" }
 func (s *Session) Generation() uint64 { return s.generation }
 
 // An event stream can reconnect to the same service. Fence old workers
 // immediately, while retaining an already loaded draft for that instance.
-func (s *Session) Recover(f *Form) {
+func (s *Session) Recover(f *port.Form) {
 	s.generation++
 	s.stopFormRead()
 	if f != nil {
-		f.version++
+		f.Invalidate()
 	}
 	s.resetManagement()
 }
@@ -64,14 +59,15 @@ func (s *Session) resetManagement() {
 
 // Select invalidates a draft on service or instance replacement. Passing
 // an empty item retires a detail without reading any other plugin.
-func (s *Session) Select(ctx context.Context, client *api.Client, post func(func()), service string, item api.PluginInfo) bool {
+func (s *Session) Select(ctx context.Context, post func(func()), service string, item api.PluginInfo) bool {
+	client := s.Client
 	changed := s.instance != item.ID || s.service != service || s.version != item.Version
 	retire := changed && s.instance != ""
 	if changed || !item.HasSettings {
 		s.stopFormRead()
 	}
 	var definitions []plugin.ManagementOperation
-	if CanManage(item) {
+	if port.CanManage(item) {
 		definitions = item.Management
 	}
 	if changed || !slices.Equal(definitions, s.definitions) {
@@ -98,7 +94,7 @@ func (s *Session) Select(ctx context.Context, client *api.Client, post func(func
 		cmd.Method, cmd.Request = "describe", rand.Text()
 		desc, err := client.ManagePlugin(work, cmd)
 		cancel()
-		result := &Availability{Failed: err != nil}
+		result := &port.Availability{Failed: err != nil}
 		for _, op := range definitions {
 			if slices.Contains(desc.Available, op.ID) {
 				result.Operations = append(result.Operations, op)
@@ -144,7 +140,8 @@ func (s *Session) Submit() {
 
 // Start binds a declared operation to the selected instance. A refresh
 // waits for the prior run to finish its bounded cancellation before starting.
-func (s *Session) Start(ctx context.Context, client *api.Client, post func(func()), id string, op plugin.ManagementOperation, show func(plugin.ManagementResult), finish func(Outcome)) bool {
+func (s *Session) Start(ctx context.Context, post func(func()), id string, op plugin.ManagementOperation, show func(plugin.ManagementResult), finish func(port.Outcome)) bool {
+	client := s.Client
 	if id != s.instance || ctx.Err() != nil {
 		return false
 	}
@@ -198,15 +195,7 @@ func managementCommand(id string) engineapi.ManagementCommand {
 	return engineapi.ManagementCommand{Instance: engineapi.PluginID(id), Authorization: rand.Text() + rand.Text(), Profile: "instance-display-wait-v1"}
 }
 
-type Outcome int
-
-const (
-	Failed Outcome = iota
-	Unavailable
-	Succeeded
-)
-
-func (m *managementRun) run(ctx context.Context, client *api.Client, show func(engineapi.ManagementSnapshot)) Outcome {
+func (m *managementRun) run(ctx context.Context, client *api.Client, show func(engineapi.ManagementSnapshot)) port.Outcome {
 	cmd := managementCommand(m.id)
 	call := func(method string) (engineapi.ManagementSnapshot, error) {
 		cmd.Method = method
@@ -217,10 +206,10 @@ func (m *managementRun) run(ctx context.Context, client *api.Client, show func(e
 	}
 	desc, err := call("describe")
 	if err != nil || ctx.Err() != nil {
-		return Failed
+		return port.Failed
 	}
 	if !slices.Contains(desc.Available, m.operation) {
-		return Unavailable
+		return port.Unavailable
 	}
 	cmd.Subject = desc.Subject
 	cmd.Operation = m.operation
@@ -231,7 +220,7 @@ func (m *managementRun) run(ctx context.Context, client *api.Client, show func(e
 		out, err = client.ManagePlugin(bounded, cmd)
 		cancel()
 		if err != nil {
-			return Failed
+			return port.Failed
 		}
 	}
 	cmd.Run = out.Run
@@ -247,15 +236,15 @@ func (m *managementRun) run(ctx context.Context, client *api.Client, show func(e
 		if out.Kind == "display" {
 			revealed, revealErr := call("reveal")
 			if revealErr != nil {
-				return Failed
+				return port.Failed
 			}
 			show(revealed)
 			select {
 			case <-ctx.Done():
-				return Failed
+				return port.Failed
 			case <-time.After(time.Until(time.UnixMilli(out.Expires))):
 				show(engineapi.ManagementSnapshot{})
-				return Failed
+				return port.Failed
 			case <-m.submit:
 				cmd.Acknowledge = true
 			}
@@ -263,7 +252,7 @@ func (m *managementRun) run(ctx context.Context, client *api.Client, show func(e
 			show(out)
 			select {
 			case <-ctx.Done():
-				return Failed
+				return port.Failed
 			case <-time.After(350 * time.Millisecond):
 			}
 		}
@@ -273,12 +262,16 @@ func (m *managementRun) run(ctx context.Context, client *api.Client, show func(e
 		}
 		next, callErr := call(method)
 		if callErr != nil {
-			return Failed
+			return port.Failed
 		}
 		out = next
 	}
 	if out.Status == "succeeded" {
-		return Succeeded
+		return port.Succeeded
 	}
-	return Failed
+	return port.Failed
+}
+
+func (s *Session) Bind() port.Session {
+	return port.Session{SessionState: &s.SessionState, SessionActions: s}
 }

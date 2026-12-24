@@ -15,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -121,7 +122,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	desktop := NewDesktop(ctx, api.NewClient(sock))
+	desktop := fixtureDesktop(ctx, api.NewClient(sock))
 	defer desktop.Close()
 	d := desktop.d
 	live := d.live
@@ -208,10 +209,10 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	// Concurrent toggle of sibling while busy must be ignored.
 	clickSwitch("同步文件")
 	clickSwitch("局域网直传")
-	if !live.config.Current().Config.Sync.Files {
+	if !fixtureSession(live).Settings.Current().Config.Sync.Files {
 		t.Fatal("concurrent sibling switch click bypassed busy guard")
 	}
-	if !live.config.Current().Config.Sync.LanDirect.Enabled {
+	if !fixtureSession(live).Settings.Current().Config.Sync.LanDirect.Enabled {
 		t.Fatal("concurrent LAN Direct switch click bypassed busy guard")
 	}
 
@@ -238,8 +239,10 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	tt.Press(ui.Point{X: limit.Bounds.X + limit.Bounds.W/2, Y: limit.Bounds.Y + limit.Bounds.H/2}, 0)
 	tt.Release(ui.Point{X: limit.Bounds.X + limit.Bounds.W/2, Y: limit.Bounds.Y + limit.Bounds.H/2})
 	// A refresh can dismiss the list, reset keyboard focus, or leave a stale save callback.
-	refreshedRestore := !live.config.Current().Config.Sync.OnRestore
-	live.config.Current().Config.Sync.OnRestore = refreshedRestore
+	snapshot := *fixtureSession(live).Settings.Current()
+	refreshedRestore := !snapshot.Config.Sync.OnRestore
+	snapshot.Config.Sync.OnRestore = refreshedRestore
+	fixtureSession(live).Settings.Observe(snapshot)
 	d.applyLive()
 	tt.Frame()
 	for range 6 {
@@ -255,7 +258,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	live.busySince = time.Now().Add(5 * time.Second)
 	tt.Frame()
 	limit, ok = tt.AccessByRole(ui.RolePopUpButton, "跨网文件同步上限")
-	if !ok || limit.Value != "禁用（0）" || limit.Disabled || live.config.Current().Config.Sync.CrossNetworkFileMaxBytes != 0 {
+	if !ok || limit.Value != "禁用（0）" || limit.Disabled || fixtureSession(live).Settings.Current().Config.Sync.CrossNetworkFileMaxBytes != 0 {
 		t.Fatalf("disabled cross-network files did not update in place: %+v", limit)
 	}
 	// The exiting listbox overlaps this switch in the retained renderer.
@@ -283,7 +286,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	d.page = "plugins"
 	d.pluginSettings.id = "builtin.classify"
 	d.pluginSettings.view = ""
-	d.live.market.Loaded = true
+	d.live.Market.Loaded = true
 	d.publishView()
 	tt.Frame()
 
@@ -360,7 +363,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	defer func() { showQuickPanelPositionSetting = prevShowPos }()
 
 	// Defer periodic background refreshes while interacting with the transient Select popup.
-	live.history.Schedule(time.Now().Add(time.Minute))
+	live.History.(*historyapp.Session).Schedule(time.Now().Add(time.Minute))
 	d.page = "settings"
 	d.settings.Value = "quickPanel"
 	d.publishView()
@@ -384,7 +387,9 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	tt.Press(ui.Point{X: posSel.Bounds.X + posSel.Bounds.W/2, Y: posSel.Bounds.Y + posSel.Bounds.H/2}, 0)
 	tt.Release(ui.Point{X: posSel.Bounds.X + posSel.Bounds.W/2, Y: posSel.Bounds.Y + posSel.Bounds.H/2})
 	// Publish an unrelated config change while the position menu is open.
-	live.config.Current().Config.Sync.Automatic = true
+	snapshot = *fixtureSession(live).Settings.Current()
+	snapshot.Config.Sync.Automatic = true
+	fixtureSession(live).Settings.Observe(snapshot)
 	d.applyLive()
 	tt.Frame()
 	if err := tt.Click("跟随输入框"); err != nil {
@@ -394,8 +399,8 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	qpInflight := cloneRGBA(tt.Image())
 
-	if live.config.Current().Config.Desktop.QuickPanelPosition != "caret" {
-		t.Fatalf("quick_panel_position not written back in-place: got %q", live.config.Current().Config.Desktop.QuickPanelPosition)
+	if fixtureSession(live).Settings.Current().Config.Desktop.QuickPanelPosition != "caret" {
+		t.Fatalf("quick_panel_position not written back in-place: got %q", fixtureSession(live).Settings.Current().Config.Desktop.QuickPanelPosition)
 	}
 	dtInflight, ok := tt.AccessByRole(ui.RolePopUpButton, "双击修饰键打开快捷面板")
 	if !ok || dtInflight.Disabled || dtInflight.Bounds != doubleTapBefore.Bounds {
@@ -416,7 +421,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}
 
 	// 4. Settings > Quick Panel: toggling "向上弹出时反转布局" writes back in-place.
-	live.history.Schedule(time.Now().Add(time.Minute))
+	live.History.(*historyapp.Session).Schedule(time.Now().Add(time.Minute))
 	tt.Frame()
 	flipSw, ok := tt.AccessByRole(ui.RoleSwitch, "向上弹出时反转布局")
 	if !ok {
@@ -427,8 +432,8 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}
 	tt.Press(ui.Point{X: flipSw.Bounds.X + flipSw.Bounds.W/2, Y: flipSw.Bounds.Y + flipSw.Bounds.H/2}, 0)
 	tt.Release(ui.Point{X: flipSw.Bounds.X + flipSw.Bounds.W/2, Y: flipSw.Bounds.Y + flipSw.Bounds.H/2})
-	if live.config.Current().Config.Desktop.QuickPanelFlipAbove == nil || live.config.Current().Config.Desktop.QuickPanelFlipAboveOrDefault() {
-		t.Fatalf("quick_panel_flip_above not written back in-place (flipSw=%+v): got %v", flipSw.Bounds, live.config.Current().Config.Desktop.QuickPanelFlipAboveOrDefault())
+	if fixtureSession(live).Settings.Current().Config.Desktop.QuickPanelFlipAbove == nil || fixtureSession(live).Settings.Current().Config.Desktop.QuickPanelFlipAboveOrDefault() {
+		t.Fatalf("quick_panel_flip_above not written back in-place (flipSw=%+v): got %v", flipSw.Bounds, fixtureSession(live).Settings.Current().Config.Desktop.QuickPanelFlipAboveOrDefault())
 	}
 	waitFor("quick_panel_flip_above config save completed", func() bool { return !live.busy && !live.loading })
 }

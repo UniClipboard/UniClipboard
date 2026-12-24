@@ -11,13 +11,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	colorful "github.com/lucasb-eyer/go-colorful"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 )
 
@@ -101,13 +100,9 @@ func (d *historyView) copyPreviewText(text, successMsg string) {
 	if text == "" {
 		return
 	}
-	if d.copyText != nil {
-		if err := d.copyText(text); err != nil {
-			d.toastError(d.tr("复制失败"))
-			return
-		}
-	} else {
-		mygo.Clipboard.WriteText(text)
+	if d.copyText == nil || d.copyText(text) != nil {
+		d.toastError(d.tr("复制失败"))
+		return
 	}
 	if successMsg != "" {
 		d.toastSuccess(successMsg)

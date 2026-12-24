@@ -13,10 +13,12 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
+	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 )
 
 // Failure inventory (written before implementation):
@@ -205,7 +207,7 @@ func scenarioQuickPanel(t *testing.T) {
 	t.Run("search-controls-at-panel-width", func(t *testing.T) {
 		for _, locale := range []string{"zh-CN", "ru"} {
 			// Seed the service so its refresh cannot replace a view-only locale.
-			p := &quickPanelState{theme: "dark", visible: true, hovered: -1, keyboard: true}
+			p := &quickPanelState{queue: fixtureQueue(), theme: "dark", visible: true, hovered: -1, keyboard: true}
 			data := fixtures.Desktop(p.theme)
 			data.Config.Desktop.Language = locale
 			openFixtureQuick(t, p, "history", data)
@@ -360,7 +362,7 @@ func scenarioQuickPanel(t *testing.T) {
 				tt.Advance(time.Second)
 			}
 			tt.ClickCount(point, 1)
-			if p.selected != 1 || !p.visible || p.live.system.Busy || p.live.system.Sent {
+			if p.selected != 1 || !p.visible || p.live.system.IsBusy() || p.live.system.(*quickpanel.Controller).Sent {
 				t.Fatalf("%s single click should only select", label)
 			}
 			tt.PressButton(point, 0, 2)
@@ -377,9 +379,9 @@ func scenarioQuickPanel(t *testing.T) {
 				t.Fatal("source app refresh did not reach the pressed result")
 			}
 			tt.ReleaseButton(point, 0)
-			waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
-			if id, plain := fixtureClipboardResult(clipboard); id != entry.id || plain || len(clipboard.applied) != 1 || p.visible || p.live.system.Sent {
-				t.Fatalf("%s double click should copy once and dismiss without pasting (same=%t plain=%t writes=%d visible=%t sent=%t selected=%d)", label, id == entry.id, plain, len(clipboard.applied), p.visible, p.live.system.Sent, p.selected)
+			waitFixtureQuick(t, p, func() bool { return !p.live.system.IsBusy() })
+			if id, plain := fixtureClipboardResult(clipboard); id != entry.id || plain || len(clipboard.applied) != 1 || p.visible || p.live.system.(*quickpanel.Controller).Sent {
+				t.Fatalf("%s double click should copy once and dismiss without pasting (same=%t plain=%t writes=%d visible=%t sent=%t selected=%d)", label, id == entry.id, plain, len(clipboard.applied), p.visible, p.live.system.(*quickpanel.Controller).Sent, p.selected)
 			}
 		}
 		record("double-click-copy")
@@ -391,7 +393,7 @@ func scenarioQuickPanel(t *testing.T) {
 		}{{0, false, false}, {ui.Shift, true, false}, {ui.Cmd, false, true}} {
 			p, tt, clipboard := create(t)
 			tt.Key(item.mods, ui.KeyEnter)
-			waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
+			waitFixtureQuick(t, p, func() bool { return !p.live.system.IsBusy() })
 			if id, plain := fixtureClipboardResult(clipboard); id == "" || plain != item.plain || p.visible != item.keep {
 				t.Fatalf("restore mismatch: id=%q plain=%v visible=%v", id, plain, p.visible)
 			}
@@ -399,7 +401,7 @@ func scenarioQuickPanel(t *testing.T) {
 		p, tt, clipboard := create(t)
 		id := p.rows[8].id
 		tt.Key(ui.Cmd, ui.Key9)
-		waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
+		waitFixtureQuick(t, p, func() bool { return !p.live.system.IsBusy() })
 		if applied, _ := fixtureClipboardResult(clipboard); applied != id {
 			t.Fatal("numbered restore mismatch")
 		}
@@ -407,18 +409,18 @@ func scenarioQuickPanel(t *testing.T) {
 		record("restore-modifiers-and-numbering")
 	})
 	t.Run("text-over-preview-limit", func(t *testing.T) {
-		p := &quickPanelState{theme: "dark", visible: true, hovered: -1, keyboard: true}
+		p := &quickPanelState{queue: fixtureQueue(), theme: "dark", visible: true, hovered: -1, keyboard: true}
 		p.entries = []qpEntry{{id: "large", title: "large.mp4", text: strings.Repeat("x", 1<<20+1), kind: panelmodel.Text}}
 		clipboard := bindFixtureQuick(t, p)
 		tt := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: true})
 		waitFixtureView(t, tt, func() bool {
-			return len(p.rows) == 1 && p.live.history.live.details.Content["large"].Problem != history.ContentOK
+			return len(p.rows) == 1 && p.live.history.live.Details.(*historyapp.Details).Content["large"].Problem != history.ContentOK
 		})
 		if p.rows[0].lost {
 			t.Fatal("preview limit marked readable text lost")
 		}
 		tt.Key(0, ui.KeyEnter)
-		waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
+		waitFixtureQuick(t, p, func() bool { return !p.live.system.IsBusy() })
 		if id, _ := fixtureClipboardResult(clipboard); id != "large" || p.visible || len(clipboard.applied) != 1 {
 			t.Fatal("text over the preview limit must paste once and dismiss the panel")
 		}
@@ -430,7 +432,7 @@ func scenarioQuickPanel(t *testing.T) {
 		tt.Advance(310 * time.Millisecond)
 		waitFixtureView(t, tt, func() bool { return len(p.rows) == 1 && p.rows[0].id == "lost" && p.rows[0].lost })
 		tt.Key(0, ui.KeyEnter)
-		waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
+		waitFixtureQuick(t, p, func() bool { return !p.live.system.IsBusy() })
 		if applied, _ := fixtureClipboardResult(clipboard); applied != "" || !p.visible {
 			t.Fatal("lost payload restored")
 		}
@@ -460,7 +462,7 @@ func scenarioQuickPanel(t *testing.T) {
 		record("lost-delete-and-hover")
 	})
 	t.Run("delete-selection", func(t *testing.T) {
-		p := &quickPanelState{theme: "dark", visible: true, hovered: -1, keyboard: true}
+		p := &quickPanelState{queue: fixtureQueue(), theme: "dark", visible: true, hovered: -1, keyboard: true}
 		for _, id := range []string{"first", "second", "third", "fourth", "fifth"} {
 			p.entries = append(p.entries, qpEntry{id: id, title: id, text: id, kind: panelmodel.Text})
 		}
@@ -550,7 +552,7 @@ func scenarioQuickPanel(t *testing.T) {
 			tt.Advance(310 * time.Millisecond)
 			tt.Key(0, ui.KeyEscape)
 			tt.Advance(600 * time.Millisecond)
-			if id, _ := fixtureClipboardResult(clipboard); id != "" || p.visible || p.live.system.Busy {
+			if id, _ := fixtureClipboardResult(clipboard); id != "" || p.visible || p.live.system.IsBusy() {
 				t.Fatalf("browse cycle %d applied a row or did not close", cycle+1)
 			}
 		}
@@ -570,7 +572,7 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Fatalf("grid wheel page: %d", p.gridTop)
 		}
 		tt.Key(ui.Cmd, ui.Key1)
-		waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
+		waitFixtureQuick(t, p, func() bool { return !p.live.system.IsBusy() })
 		if applied, _ := fixtureClipboardResult(clipboard); applied != p.rows[3].id {
 			t.Fatal("grid number ignored visible page")
 		}
@@ -653,7 +655,7 @@ func scenarioQuickPanel(t *testing.T) {
 				}
 				tt.Key(0, ui.KeyEscape)
 				tt.Key(command, ui.KeyEnter)
-				waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
+				waitFixtureQuick(t, p, func() bool { return !p.live.system.IsBusy() })
 				if applied, _ := fixtureClipboardResult(clipboard); applied == "" || !p.visible {
 					t.Fatalf("platform shortcut mismatch: %s/%s", skin, theme)
 				}

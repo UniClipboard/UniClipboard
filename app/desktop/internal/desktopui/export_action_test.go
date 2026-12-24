@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/plugins/builtinexport"
@@ -19,8 +19,8 @@ import (
 )
 
 func TestActionPlacementsInMenusAndActionDock(t *testing.T) {
-	d := &viewState{live: &liveState{}}
-	d.live = &liveState{
+	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{})})
+	d.live = fixtureBinding(&fixtureOptions{
 		items: map[string]api.HistoryItem{
 			"img-1": {ID: "img-1", Kind: "image"},
 			"txt-1": {ID: "txt-1", Kind: "text"},
@@ -43,7 +43,7 @@ func TestActionPlacementsInMenusAndActionDock(t *testing.T) {
 				Placements: []string{plugin.ActionPlacementHistoryItemMenu, plugin.ActionPlacementHistoryToolbar, plugin.ActionPlacementHistoryActionBarMore},
 			},
 		},
-	}
+	})
 
 	// Image context menu: export appears directly at top level, no empty "动作" submenu.
 	imgMenu := d.historyItemMenu([]string{"img-1"})
@@ -114,7 +114,7 @@ func TestWriteExportedHistoryPartAndRevealToast(t *testing.T) {
 	dest := filepath.Join(dir, "clip.png")
 	wantBytes := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1, 2, 3, 4}
 
-	if err := history.WriteExportedHistoryPart(context.Background(), fakeExportClient{content: wantBytes}, "img-1", 0, dest); err != nil {
+	if err := historyapp.WriteExportedHistoryPart(context.Background(), fakeExportClient{content: wantBytes}, "img-1", 0, dest); err != nil {
 		t.Fatalf("writeExportedHistoryPart: %v", err)
 	}
 	got, err := os.ReadFile(dest)
@@ -125,7 +125,7 @@ func TestWriteExportedHistoryPartAndRevealToast(t *testing.T) {
 		t.Fatalf("exported bytes = %x, want %x", got, wantBytes)
 	}
 
-	d := &viewState{live: &liveState{}}
+	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{})})
 	var revealed string
 	d.openFile = func(_ string, p string) error {
 		revealed = p

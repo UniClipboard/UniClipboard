@@ -7,9 +7,9 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/skip2/go-qrcode"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/plugins"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/plugins"
+	"github.com/uniclipboard/unic/internal/localdata"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -21,21 +21,21 @@ type managementDialog struct {
 	display bool
 }
 
-func (d *viewState) managementGroup(k desktopkit.Kit, item api.PluginInfo) {
+func (d *viewState) managementGroup(k desktopkit.Kit, item localdata.PluginInfo) {
 	d.managementRows(k, item, true)
 }
 
-func (d *viewState) managementButtons(k desktopkit.Kit, item api.PluginInfo) {
+func (d *viewState) managementButtons(k desktopkit.Kit, item localdata.PluginInfo) {
 	d.managementRows(k, item, false)
 }
 
-func (d *viewState) managementRows(k desktopkit.Kit, item api.PluginInfo, standalone bool) {
+func (d *viewState) managementRows(k desktopkit.Kit, item localdata.PluginInfo, standalone bool) {
 	if !plugins.CanManage(item) {
 		return
 	}
-	session := &d.live.pluginSession
+	session := &d.live.Plugins
 	ui.DynamicOn(func() *plugins.Availability {
-		d.viewRevision().Get()
+		d.updates.plugins.signal().Get()
 		return session.Availability()
 	}, func(result *plugins.Availability) {
 		if result == nil || !result.Failed && len(result.Operations) == 0 {
@@ -65,7 +65,7 @@ func (d *viewState) managementRows(k desktopkit.Kit, item api.PluginInfo, standa
 func (d *viewState) openManagement(id string, op plugin.ManagementOperation) {
 	l, p := d.live, &d.pluginSettings
 	dialog := &managementDialog{id: id, op: op}
-	if !l.pluginSession.Start(l.ctx, l.client, l.post, id, op, dialog.show, func(result plugins.Outcome) {
+	if !l.Plugins.Start(l.Context, l.Events.Post, id, op, dialog.show, func(result plugins.Outcome) {
 		dialog.clear()
 		p.management = nil
 		switch result {
@@ -108,14 +108,14 @@ func (m *managementDialog) show(out plugin.ManagementResult) {
 func (d *viewState) closeManagement(m *managementDialog) {
 	m.clear()
 	if d.pluginSettings.management == m {
-		d.live.pluginSession.Cancel()
+		d.live.Plugins.Cancel()
 		d.pluginSettings.management = nil
 		d.publishView()
 	}
 }
 
 func (d *viewState) managementModal(k desktopkit.Kit) {
-	ui.DynamicOn(func() *managementDialog { d.viewRevision().Get(); return d.pluginSettings.management }, func(m *managementDialog) {
+	ui.DynamicOn(func() *managementDialog { d.updates.plugins.signal().Get(); return d.pluginSettings.management }, func(m *managementDialog) {
 		if m == nil {
 			return
 		}
@@ -127,20 +127,20 @@ func (d *viewState) managementModal(k desktopkit.Kit) {
 		})
 		k.Dialog(desktopkit.DialogProps{Open: open, Title: m.op.Label, Description: m.id, Width: 420}, func() {
 			ui.Column().Key("management-content").Style(s.Height(244), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
-				ui.DynamicOn(func() *ui.Bitmap { d.viewRevision().Get(); return m.image }, func(b *ui.Bitmap) {
+				ui.DynamicOn(func() *ui.Bitmap { d.updates.plugins.signal().Get(); return m.image }, func(b *ui.Bitmap) {
 					if b != nil {
 						ui.Image(b).Fit(ui.Contain).Key("management-image").Style(s.Width(184), s.Height(184)).Role(ui.RoleImage).Label(m.op.Label)
 					}
 				})
-				ui.DynamicOn(func() string { d.viewRevision().Get(); return m.text }, func(text string) { k.Text(text, desktopkit.TextProps{}).Key("management-message") })
+				ui.DynamicOn(func() string { d.updates.plugins.signal().Get(); return m.text }, func(text string) { k.Text(text, desktopkit.TextProps{}).Key("management-message") })
 			})
 			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 				k.Button(d.tr("关闭"), desktopkit.ButtonProps{}).Key("management-close").OnClick(func() { d.closeManagement(m) })
 				k.Button(d.tr("刷新"), desktopkit.ButtonProps{}).Key("management-refresh").OnClick(func() { d.openManagement(m.id, m.op) })
-				k.Button(d.tr("继续"), desktopkit.ButtonProps{Variant: desktopkit.Primary}).Key("management-submit").Disabled(func() bool { d.viewRevision().Get(); return !m.display }).OnClick(func() {
+				k.Button(d.tr("继续"), desktopkit.ButtonProps{Variant: desktopkit.Primary}).Key("management-submit").Disabled(func() bool { d.updates.plugins.signal().Get(); return !m.display }).OnClick(func() {
 					if m.display && d.pluginSettings.management == m {
 						m.clear()
-						d.live.pluginSession.Submit()
+						d.live.Plugins.Submit()
 						d.publishView()
 					}
 				})

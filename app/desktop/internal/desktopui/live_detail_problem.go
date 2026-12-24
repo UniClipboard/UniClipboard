@@ -1,6 +1,6 @@
 package desktopui
 
-import "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+import "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 
 func detailMessage(problem history.Problem) string {
 	switch problem {

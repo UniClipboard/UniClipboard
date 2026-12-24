@@ -5,7 +5,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/plugin"
@@ -14,7 +13,7 @@ import (
 func (d *historyView) currentLanguage() string {
 	language := d.language
 	if d.live.loaded {
-		language = d.live.config.Current().Config.Desktop.Language
+		language = d.live.Settings.View().Config.Desktop.Language
 	}
 	return i18n.ResolveLanguage(language, d.preferredLanguages)
 }
@@ -39,7 +38,7 @@ func (d *viewState) languageRow(k desktopkit.Kit) {
 				selected.Set(value)
 				return
 			}
-			d.editSettings(settings.Language(selected.Peek()))
+			d.editSettings(d.live.Settings.Language(selected.Peek()))
 		})
 	}).Key("language-choice")
 }

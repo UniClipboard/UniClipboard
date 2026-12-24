@@ -161,7 +161,7 @@ func scenarioSettingsAppearance(t *testing.T) {
 	}
 	project := func(state config.State, expected string) {
 		t.Helper()
-		d := &viewState{live: &liveState{config: settings.New(state)}}
+		d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{config: settings.New(state)})})
 		d.projectLiveConfig()
 		if d.theme != expected {
 			t.Fatalf("production config projection: got %q, want %q", d.theme, expected)

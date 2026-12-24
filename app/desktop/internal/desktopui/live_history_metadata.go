@@ -5,67 +5,32 @@ import (
 	"strings"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/window"
+	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 )
 
-// Drain on the owner. Retire a disconnected generation before delivering
-// queued completions, including a read that already returned successfully.
 func (d *historyView) receiveUpdates() {
 	l := d.live
-	d.receiveChanges(l.changes.Take())
-	for {
-		select {
-		case f := <-l.results:
-			f()
-		default:
-			d.receiveChanges(l.changes.Take())
-			l.delivery.Update()
-			if l.loaded {
-				if !l.busy && !l.history.Busy() {
-					l.metadata.Update(l.ctx, l.client, l.post, d.applyMetadata)
-				}
-				l.loadCatalogue(d)
-			}
-			return
-		}
-	}
-}
-
-func (d *historyView) receiveChanges(fields refresh.Set) {
-	if fields == 0 {
+	l.Events.Drain()
+	if !l.loaded {
 		return
 	}
-	l := d.live
-	if fields&refresh.Recovery != 0 {
-		l.delivery.Recover()
-		l.history.Recover()
-		l.metadata.Recover()
-		l.config.Recover()
-		l.devices.Recover()
-		if d.workspace != nil {
-			d.workspace.recoverWorkspace()
-		}
-		d.projectLiveConfig()
-		fields |= refresh.Audit
-	} else if fields&refresh.History != 0 {
-		l.history.Changed()
+	if !l.busy && !l.History.Busy() {
+		l.Events.Refresh()
 	}
-	if fields&refresh.Operations != 0 {
-		l.delivery.Request()
-	}
-	if fields&refresh.Audit != 0 && l.audit != nil {
-		l.audit.Changed(fields&refresh.Recovery != 0)
-	}
-	l.metadata.Request(fields)
+	l.loadCatalogue(d)
 }
 
-func (d *historyView) applyMetadata(m refresh.Metadata) {
+func (d *historyView) applyMetadata(m window.Metadata) {
 	l := d.live
 	previousLanguage := d.currentLanguage()
 	if m.Fields&refresh.Config != 0 {
-		l.config.Observe(m.Saved)
+		if l.loaded {
+			previousLanguage = i18n.ResolveLanguage(m.PreviousLanguage, d.preferredLanguages)
+		}
 		d.projectSavedSettings()
 	}
 	if d.workspace != nil {
@@ -83,7 +48,7 @@ func (d *historyView) applyMetadata(m refresh.Metadata) {
 		if d.workspace != nil {
 			devicesChanged = d.workspace.applyWorkspaceDevices(m)
 		} else {
-			l.devices.Accept(m.Status, false)
+
 			devicesChanged = d.projectDevices()
 		}
 	}
@@ -101,7 +66,7 @@ func (d *historyView) applyMetadata(m refresh.Metadata) {
 
 func (d *historyView) projectDevices() bool {
 	l := d.live
-	facts := &l.devices
+	facts := &l.Devices
 	local := localDeviceInfo()
 	rows := make([]device, 1, 1+len(facts.Peers()))
 	rows[0] = device{id: "local", name: facts.LocalName, deviceID: facts.LocalID, icon: deviceKindIcon(&local), deviceInfo: &local, online: true}
@@ -113,13 +78,13 @@ func (d *historyView) projectDevices() bool {
 		return false
 	}
 	d.devices = rows
-	l.history.InvalidateCatalogue()
+	l.History.InvalidateCatalogue()
 	return true
 }
 
 func (d *viewState) projectChannels() {
 	d.channels = d.channels[:0]
-	for _, ch := range d.live.devices.Channels() {
+	for _, ch := range d.live.Devices.Channels() {
 		d.channels = append(d.channels, externalChannel{
 			id: ch.ID, name: ch.Name, backendID: ch.BackendID, enabled: ch.Enabled,
 			autoApply: ch.AutoApply, remoteRevocation: ch.RemoteRevocation,
@@ -134,7 +99,7 @@ func (d *viewState) projectPending() {
 		previous[p.snapshot.Version] = p.review
 	}
 	d.pending = nil
-	for _, v := range d.live.devices.Reviews() {
+	for _, v := range d.live.Devices.Reviews() {
 		review := previous[v.Version]
 		if review == nil {
 			review = newFingerprintPanelState()
@@ -161,27 +126,30 @@ func (d *viewState) applyCandidates(candidates []desktopmodel.DeviceCandidate) {
 type historyWorkspace interface {
 	applyListSelection(desktopmodel.HistoryPage)
 	recoverWorkspace()
-	applyWorkspaceMetadata(refresh.Metadata)
-	applyWorkspaceDevices(refresh.Metadata) bool
+	applyWorkspaceMetadata(window.Metadata)
+	applyWorkspaceDevices(window.Metadata) bool
+	updateWaylandExport()
 	syncRelayDraft()
 	setAuditEnabled(bool)
 	workspaceDeadline(time.Time) time.Time
 }
 
 func (d *viewState) recoverWorkspace() {
-	l := d.live
 	d.recoverSettingsPage()
-	l.market.Recover()
+
 	d.retirePluginDetail()
 	d.clearPairingQR()
 	if d.deviceTask == "nearby" {
 		d.startNearby()
 	}
 }
-func (d *viewState) applyWorkspaceMetadata(m refresh.Metadata) {
+func (d *viewState) applyWorkspaceMetadata(m window.Metadata) {
 	l := d.live
 	if m.Fields&refresh.Plugins != 0 {
-		l.actions, l.market.Installed, l.syncBackends = m.Actions, m.Plugins, m.Backends
+		l.actions, l.syncBackends = m.Actions, m.Backends
+	}
+	if m.Fields&refresh.Config != 0 {
+		d.updateWaylandExport()
 	}
 	if m.Fields&(refresh.Config|refresh.Plugins) != 0 {
 		d.projectLiveSyncChannels()
@@ -191,10 +159,10 @@ func (d *viewState) applyWorkspaceMetadata(m refresh.Metadata) {
 		d.applyCandidates(m.Candidates)
 	}
 }
-func (d *viewState) applyWorkspaceDevices(m refresh.Metadata) bool {
+func (d *viewState) applyWorkspaceDevices(m window.Metadata) bool {
 	l := d.live
-	facts := &l.devices
-	joined := l.devices.Accept(m.Status, d.deviceTaskForID != "")
+	facts := &l.Devices
+	joined := m.Joined
 	if d.deviceName == "" || len(d.devices) > 0 && d.deviceName == d.devices[0].name {
 		d.deviceName = facts.LocalName
 	}

@@ -2,15 +2,9 @@
 package previewhost
 
 import (
-	"context"
-	"image"
-	"io"
-	"os"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 )
 
 // Unsupported platforms leave these hooks nil. The application uses its
 // bounded Go decoder and retains the original in memory in that case.
-var (
-	MapOriginal    func(io.Reader) ([]byte, func(), error)
-	RenderOriginal func(context.Context, *os.File, int64, string, int) ([]byte, image.Point, error)
-)
+var Originals history.Originals

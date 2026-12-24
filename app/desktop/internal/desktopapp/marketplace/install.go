@@ -8,16 +8,11 @@ import (
 
 	"golang.org/x/mod/semver"
 
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/marketplace"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
-type Task struct {
-	TrackID, Label      string
-	Replace, Cancelling bool
-	cancel              context.CancelFunc
-}
-
-func (s *Session) Task(id string) *Task {
+func (s *Session) Task(id string) *port.Task {
 	for _, t := range s.Tasks {
 		if t.TrackID == id {
 			return t
@@ -32,15 +27,8 @@ func (s *Session) Cancel(id string) bool {
 		return false
 	}
 	t.Cancelling = true
-	t.cancel()
+	s.installs[id]()
 	return true
-}
-
-func Implementation(item api.PluginInfo) string {
-	if item.ImplementationID != "" {
-		return item.ImplementationID
-	}
-	return item.ID
 }
 
 func (s *Session) Find(id string) (api.PluginInfo, bool) {
@@ -79,55 +67,32 @@ func (s *Session) Updates(visit func(api.MarketplaceEntry, api.PluginInfo)) int 
 	return count
 }
 
-func FromCatalog(entry api.MarketplaceEntry, replace bool) api.PluginInstallRequest {
-	return api.PluginInstallRequest{
-		Selection:  &api.MarketplaceSelection{ID: entry.ID, Version: entry.Version, HostRequirements: entry.HostRequirements},
-		Repository: entry.Repository, Ref: entry.Ref, Path: entry.Path, Replace: replace,
-	}
-}
-
-func CanInstallRepository(repo string) bool {
-	return strings.HasPrefix(strings.TrimSpace(repo), "https://github.com/")
-}
-
-func Manual(repo, ref, path string, build, enable bool) api.PluginInstallRequest {
-	return api.PluginInstallRequest{Repository: strings.TrimSpace(repo), Ref: strings.TrimSpace(ref), Path: strings.TrimSpace(path), Build: build, Enable: enable}
-}
-
-func Configurable(info api.PluginInfo) bool {
-	return info.HasSettings || info.NeedsSettings || slices.Contains(info.Capabilities, "sync_backend")
-}
-
-type Outcome struct {
-	Task          *Task
-	Info          api.PluginInfo
-	SettingsID    string
-	ConfigChanged bool
-	Err           error
-}
-
-func (s *Session) Install(req api.PluginInstallRequest, label, instance string, done func(Outcome)) bool {
+func (s *Session) Install(choice port.Install, label, instance string, done func(port.Outcome)) bool {
 	if s.client == nil || s.ctx.Err() != nil {
 		return false
+	}
+	req := api.PluginInstallRequest{Repository: choice.Repository, Ref: choice.Ref, Path: choice.Path, Build: choice.Build, Enable: choice.Enable, Replace: choice.Replace}
+	if entry := choice.Selection; entry != nil {
+		req.Selection = &api.MarketplaceSelection{ID: entry.ID, Version: entry.Version, HostRequirements: entry.HostRequirements}
 	}
 	id := req.Repository
 	if req.Selection != nil {
 		id = req.Selection.ID
-	} else if !CanInstallRepository(req.Repository) {
+	} else if !port.CanInstallRepository(req.Repository) {
 		return false
 	}
 	if id == "" || s.Task(id) != nil {
 		return false
 	}
 	if label == "" {
-		path := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(req.Repository), "/"), ".git")
-		label = path[strings.LastIndexByte(path, '/')+1:]
-		if label == "" {
-			label = id
-		}
+		label = repositoryLabel(req.Repository, id)
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, 3*time.Minute)
-	task := &Task{TrackID: id, Label: label, Replace: req.Replace, cancel: cancel}
+	task := &port.Task{TrackID: id, Label: label, Replace: req.Replace}
+	if s.installs == nil {
+		s.installs = make(map[string]context.CancelFunc)
+	}
+	s.installs[id] = cancel
 	s.Tasks = append(s.Tasks, task)
 	saved := s.config.Read()
 	go func() {
@@ -143,20 +108,21 @@ func (s *Session) Install(req api.PluginInstallRequest, label, instance string, 
 			stop()
 		}
 		s.post(func() {
-			s.Tasks = slices.DeleteFunc(s.Tasks, func(t *Task) bool { return task == t })
+			delete(s.installs, id)
+			s.Tasks = slices.DeleteFunc(s.Tasks, func(t *port.Task) bool { return task == t })
 			if s.ctx.Err() != nil {
 				return
 			}
-			result := Outcome{Task: task, Info: info, Err: err}
+			result := port.Outcome{Task: task, Info: info, Err: err}
 			if err != nil {
 				done(result)
 				return
 			}
 			s.applyInstall(info, list)
 			result.ConfigChanged = s.config.Accept(saved)
-			if info.ID != "" && Configurable(info) {
+			if info.ID != "" && port.Configurable(info) {
 				result.SettingsID = info.ID
-				if selected, ok := s.Find(instance); ok && Implementation(selected) == Implementation(info) {
+				if selected, ok := s.Find(instance); ok && port.Implementation(selected) == port.Implementation(info) {
 					result.SettingsID = selected.ID
 				}
 			}
@@ -180,10 +146,10 @@ func (s *Session) applyInstall(info api.PluginInfo, list []api.PluginInfo) {
 			rows = append(rows, info)
 		}
 	} else {
-		id := Implementation(info)
-		rows = slices.DeleteFunc(rows, func(item api.PluginInfo) bool { return Implementation(item) == id })
+		id := port.Implementation(info)
+		rows = slices.DeleteFunc(rows, func(item api.PluginInfo) bool { return port.Implementation(item) == id })
 		for _, item := range list {
-			if Implementation(item) == id {
+			if port.Implementation(item) == id {
 				rows = append(rows, item)
 			}
 		}
@@ -231,4 +197,12 @@ func (s *Session) Rollback(id string, done func(error)) func(context.Context) fu
 			done(err)
 		}
 	}
+}
+
+func repositoryLabel(repository, id string) string {
+	path := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(repository), "/"), ".git")
+	if name := path[strings.LastIndexByte(path, '/')+1:]; name != "" {
+		return name
+	}
+	return id
 }

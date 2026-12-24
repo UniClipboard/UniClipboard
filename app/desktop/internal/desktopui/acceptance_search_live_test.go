@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
-
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -340,32 +340,32 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	}
 	checks = append(checks, "signed cursors reject changed queries and tampering; cancellation is visible")
 	// Search projection changes must reach both existing desktop editor models without rendering.
-	desktop := NewDesktop(ctx, client)
+	desktop := fixtureDesktop(ctx, client)
 	defer desktop.Close()
 	d := desktop.d
 	// Exercise production content reads through the real service without a renderer.
-	wait("prefetch metadata", func() bool { d.live.poll(d); return d.live.loaded && !d.live.loading && len(d.entries) == 50 })
+	wait("prefetch metadata", func() bool { d.live.advance(d); return d.live.loaded && !d.live.loading && len(d.entries) == 50 })
 	l := d.live
 	window := func(first, last int) {
 		t.Helper()
 		d.selectEntry(d.entries[first].id)
 		l.prefetchDetails(&d.historyView, d.entries, first, last)
 		wait("prefetch window", func() bool {
-			l.poll(d)
-			if len(l.details.Reads) > history.DetailReadLimit {
+			l.advance(d)
+			if l.Details.Pending() > history.DetailReadLimit {
 				t.Fatal("content read concurrency exceeds bound")
 			}
 			for i := max(0, first-10); i <= min(len(d.entries)-1, last+10); i++ {
-				if _, ok := l.details.Content[d.entries[i].id]; !ok {
+				if _, ok := l.Details.Cached(d.entries[i].id); !ok {
 					return false
 				}
 			}
-			return len(l.details.Reads) == 0
+			return l.Details.Pending() == 0
 		})
 	}
 	window(20, 39)
-	if len(l.details.Content) != 40 {
-		t.Fatalf("20 visible plus ten each side: got %d", len(l.details.Content))
+	if l.Details.CacheSize() != 40 {
+		t.Fatalf("20 visible plus ten each side: got %d", l.Details.CacheSize())
 	}
 	serialBefore := l.contentSerial
 	for i := 20; i <= 39; i++ {
@@ -375,12 +375,12 @@ func scenarioHistorySearchProcess(t *testing.T) {
 			t.Fatal("prefetched selection is not immediately ready")
 		}
 	}
-	if l.contentSerial != serialBefore || len(l.details.Reads) != 0 {
+	if l.contentSerial != serialBefore || l.Details.Pending() != 0 {
 		t.Fatal("cached selection reread content")
 	}
 	window(40, 49)
-	if len(l.details.Content) != 20 {
-		t.Fatalf("bottom window retained %d details", len(l.details.Content))
+	if l.Details.CacheSize() != 20 {
+		t.Fatalf("bottom window retained %d details", l.Details.CacheSize())
 	}
 	for i := 0; i < 30; i++ {
 		v := d.entries[i]
@@ -389,22 +389,22 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		}
 	}
 	window(0, 19)
-	if len(l.details.Content) != 30 {
+	if l.Details.CacheSize() != 30 {
 		t.Fatal("reverse scroll did not refill top window")
 	}
 	// Keep the active detail while its list row leaves the prefetch window.
 	d.selectEntry(d.entries[0].id)
 	l.prefetchDetails(&d.historyView, d.entries, 40, 49)
-	wait("active detail retained", func() bool { l.poll(d); return len(l.details.Reads) == 0 && len(l.details.Content) == 21 })
+	wait("active detail retained", func() bool { l.advance(d); return l.Details.Pending() == 0 && l.Details.CacheSize() == 21 })
 	if d.current().text == "" {
 		t.Fatal("scrolling removed the active detail")
 	}
 	// Reconciliation must preserve ready content and must not refetch it.
 	serialBefore = l.contentSerial
 	appliedBefore := l.appliedSerial
-	l.history.Schedule(time.Time{})
-	wait("prefetch reconciliation", func() bool { l.poll(d); return !l.history.Deadline().IsZero() && !l.loading })
-	if l.appliedSerial != appliedBefore || l.contentSerial != serialBefore || len(l.details.Reads) != 0 {
+	l.History.(*historyapp.Session).Schedule(time.Time{})
+	wait("prefetch reconciliation", func() bool { l.advance(d); return !l.History.Deadline().IsZero() && !l.loading })
+	if l.appliedSerial != appliedBefore || l.contentSerial != serialBefore || l.Details.Pending() != 0 {
 		t.Fatal("unchanged reconciliation reread details")
 	}
 	// Leave active reads outstanding before replacing the search generation.
@@ -413,16 +413,16 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	wait("desktop query", func() bool {
 		d.search.query = "产品"
 		d.search.buffer = "产品"
-		d.live.poll(d)
+		d.live.advance(d)
 		return !d.live.loading && len(d.entries) == 1 && d.entries[0].id == longID
 	})
-	for id := range l.details.Content {
+	for id := range l.Details.(*historyapp.Details).Content {
 		if id != longID {
 			t.Fatal("obsolete query payload survived")
 		}
 	}
 	l.prefetchDetails(&d.historyView, d.entries, 0, 0)
-	wait("search detail prefetch", func() bool { l.poll(d); _, ok := l.details.Content[longID]; return ok && len(l.details.Reads) == 0 })
+	wait("search detail prefetch", func() bool { l.advance(d); _, ok := l.Details.Cached(longID); return ok && l.Details.Pending() == 0 })
 	serialBefore = l.contentSerial
 	l.loadDetail(&d.historyView)
 	if l.detailBusy || l.contentSerial != serialBefore {
@@ -430,14 +430,14 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	}
 	checks = append(checks, "search results reuse viewport prefetch and reject prior-query completions")
 	checks = append(checks, "main desktop uses global content search rather than page filtering")
-	quick := newLiveQuick(ctx, searchClient(true), "system", nil)
-	defer quick.live.history.live.cancel()
+	quick := fixtureLiveQuick(ctx, searchClient(true), "system", nil)
+	defer quick.live.history.live.Events.Close()
 	wait("quick prefetch metadata", func() bool { quick.live.poll(quick); return len(quick.rows) == 50 && !quick.live.history.live.loading })
 	ql := quick.live.history.live
 	ql.prefetchDetails(quick.live.history, quick.live.history.entries, 20, 39)
 	wait("quick prefetch", func() bool {
 		quick.live.poll(quick)
-		return len(ql.details.Content) >= 40 && len(ql.details.Reads) == 0
+		return ql.Details.CacheSize() >= 40 && ql.Details.Pending() == 0
 	})
 	quick.hovered = 22
 	quick.previewID = quick.rows[22].id
@@ -459,9 +459,9 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	var replay []historyObservation
 	var unsolicitedCounts int64
 	wait("both base catalogues", func() bool {
-		l.poll(d)
+		l.advance(d)
 		quick.live.poll(quick)
-		return l.history.CatalogueComplete("tag") && ql.history.CatalogueComplete("tag")
+		return l.History.(*historyapp.Session).CatalogueComplete("tag") && ql.History.(*historyapp.Session).CatalogueComplete("tag")
 	})
 	warmed := catalogueReads.Load()
 	d.search.refresh(&d.historyView)
@@ -491,7 +491,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		started := time.Now()
 		editFixtureSearch(&d.historyView, tc.input)
 		wait("main "+tc.name, func() bool {
-			l.poll(d)
+			l.advance(d)
 			return !l.loading && l.displayedKey == d.liveQueryKey()
 		})
 		obs.MainReadyMS = time.Since(started).Milliseconds()
@@ -535,9 +535,9 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		}
 		matches := func(r historyRelaxation) bool { return r.id == dim && r.count == len(allTerms) }
 		wait("same "+dim+" relaxation count", func() bool {
-			l.poll(d)
+			l.advance(d)
 			quick.live.poll(quick)
-			l.history.RequestCounts(d.searchRelaxationQueries())
+			l.History.RequestCounts(d.searchRelaxationQueries())
 			mainOptions, panelOptions := d.activeRelaxations(), quick.relaxations()
 			return slices.ContainsFunc(mainOptions, matches) && slices.ContainsFunc(panelOptions, matches)
 		})
@@ -546,7 +546,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		quick.queryDue = time.Time{}
 		quick.applySearch()
 		wait(dim+" relaxation applied", func() bool {
-			l.poll(d)
+			l.advance(d)
 			quick.live.poll(quick)
 			return !l.loading && !ql.loading && l.displayedKey == d.liveQueryKey() && ql.displayedKey == quick.live.history.liveQueryKey()
 		})
@@ -603,14 +603,14 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	checks = append(checks, "quick-panel phrase/intersection queries use real global search and discard obsolete generations")
 	serial := quick.live.history.live.appliedSerial
 	readsBeforeProbe := resultReads.Load()
-	quick.live.history.live.history.Schedule(time.Time{})
+	quick.live.history.live.History.(*historyapp.Session).Schedule(time.Time{})
 	quick.live.poll(quick)
 	if quick.live.history.live.foregroundLoading || len(quick.rows) != 1 || quick.rows[0].id != phrase {
 		t.Fatal("quick-panel background reconciliation replaced existing search results")
 	}
 	wait("quick silent reconciliation", func() bool {
 		quick.live.poll(quick)
-		return !quick.live.history.live.history.Deadline().IsZero() && !quick.live.history.live.loading
+		return !quick.live.history.live.History.Deadline().IsZero() && !quick.live.history.live.loading
 	})
 	receipt["panel_probe_result_reads"] = resultReads.Load() - readsBeforeProbe
 	if quick.live.history.live.appliedSerial != serial || resultReads.Load() != readsBeforeProbe {
@@ -744,12 +744,12 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	checks = append(checks, "deletion removes search hits; missing projection repairs on reopen; old-instance cursors expire")
 	favoriteID := submit("favorite-record", "favorite acceptance marker", "text/plain")
 	unmarkedID := submit("unmarked-record", "favorite acceptance unmarked", "text/plain")
-	favoriteDesktop := NewDesktop(ctx, client)
+	favoriteDesktop := fixtureDesktop(ctx, client)
 	defer favoriteDesktop.Close()
 	favoriteView := favoriteDesktop.d
 	spin := func(label string, ready func() bool) {
 		t.Helper()
-		wait(label, func() bool { favoriteView.live.poll(favoriteView); return ready() })
+		wait(label, func() bool { favoriteView.live.advance(favoriteView); return ready() })
 	}
 	spin("production history", func() bool { return favoriteView.live.loaded && !favoriteView.live.loading })
 	favoriteView.selectEntry(favoriteID)
@@ -810,7 +810,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	stop()
 	start()
 	wait("favorite service restart", func() bool { _, e := client.Status(ctx); return e == nil })
-	reopened := NewDesktop(ctx, client)
+	reopened := fixtureDesktop(ctx, client)
 	defer reopened.Close()
 	favoriteView = reopened.d
 	favoriteView.nav.Value = "pinned"
@@ -829,8 +829,8 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		t.Fatal("removing a favorite changed ordinary tag membership", err)
 	}
 	requireIDs(engineapi.HistorySearchQuery{Tags: []string{"favorite"}})
-	favoriteQuick := newLiveQuick(ctx, client, "light", nil)
-	defer favoriteQuick.live.history.live.cancel()
+	favoriteQuick := fixtureLiveQuick(ctx, client, "light", nil)
+	defer favoriteQuick.live.history.live.Events.Close()
 	editFixtureSearch(favoriteQuick.live.history, "favorite acceptance marker")
 	wait("quick panel record", func() bool {
 		favoriteQuick.live.poll(favoriteQuick)

@@ -8,10 +8,9 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/plugins"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/plugins"
+	settingsmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 )
 
@@ -22,7 +21,7 @@ type classificationSettings struct {
 	index int // len(saved) when adding a rule
 }
 
-func (d *viewState) classificationRules(k desktopkit.Kit, instance config.Instance) {
+func (d *viewState) classificationRules(k desktopkit.Kit, instance settingsmodel.Instance) {
 	form := &d.pluginSettings.classification
 	if !slices.Equal(form.saved, instance.Rules) {
 		*form = classificationSettings{saved: instance.Rules}
@@ -31,9 +30,9 @@ func (d *viewState) classificationRules(k desktopkit.Kit, instance config.Instan
 
 	d.optionalClassificationRules(k, &instance, busy)
 	d.defaultClassificationRules(k, &instance, busy)
-	reviewed := d.live.config.Current().Config.Plugins
+	reviewed := d.live.Settings.View().Config.Plugins
 	save := func(rules []builtinclassify.Rule) {
-		d.editSettingsThen(settings.ClassificationRules(rules).ForPlugins(reviewed), func() {
+		d.editSettingsThen(d.live.Settings.ClassificationRules(rules).ForPlugins(reviewed), func() {
 			*form = classificationSettings{saved: rules}
 		})
 	}
@@ -61,7 +60,7 @@ func (d *viewState) classificationRules(k desktopkit.Kit, instance config.Instan
 	k.Text(d.tr("Lua 规则使用本地插件。脚本通过 ctx:add_tag 添加标签。"), footnote)
 }
 
-func (d *viewState) optionalClassificationRules(k desktopkit.Kit, instance *config.Instance, busy bool) {
+func (d *viewState) optionalClassificationRules(k desktopkit.Kit, instance *settingsmodel.Instance, busy bool) {
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title:  d.tr("自动标签"),
 		Footer: d.tr("重启服务后为匹配的新记录添加标签。"),
@@ -77,14 +76,14 @@ func (d *viewState) optionalClassificationRules(k desktopkit.Kit, instance *conf
 					if d.live.busy {
 						return
 					}
-					d.editSettings(settings.ClassificationTag(rule.Tag, on.Peek(), rule.DefaultEnabled))
+					d.editSettings(d.live.Settings.ClassificationTag(rule.Tag, on.Peek(), rule.DefaultEnabled))
 				})
 			}).Key(row)
 		}
 	}).Key("optional-classification-rules")
 }
 
-func (d *viewState) defaultClassificationRules(k desktopkit.Kit, instance *config.Instance, busy bool) {
+func (d *viewState) defaultClassificationRules(k desktopkit.Kit, instance *settingsmodel.Instance, busy bool) {
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title:  d.tr("默认正则规则"),
 		Footer: d.tr("匹配整段文本。重启服务后生效。"),
@@ -99,14 +98,14 @@ func (d *viewState) defaultClassificationRules(k desktopkit.Kit, instance *confi
 					if d.live.busy {
 						return
 					}
-					d.editSettings(settings.ClassificationTag(tag, on.Peek(), true))
+					d.editSettings(d.live.Settings.ClassificationTag(tag, on.Peek(), true))
 				})
 			}).Key(row)
 		}
 	}).Key("default-classification-rules")
 }
 
-func (d *viewState) classificationRuleRow(k desktopkit.Kit, form *classificationSettings, instance *config.Instance, i int, rule builtinclassify.Rule, busy bool, save func([]builtinclassify.Rule)) {
+func (d *viewState) classificationRuleRow(k desktopkit.Kit, form *classificationSettings, instance *settingsmodel.Instance, i int, rule builtinclassify.Rule, busy bool, save func([]builtinclassify.Rule)) {
 	row := strconv.Itoa(i)
 	label := d.tagLabel(rule.Tag)
 	k.SettingsRow(desktopkit.SettingsRowProps{Label: label, Description: rule.Pattern}, nil, func() {
@@ -132,7 +131,7 @@ func (d *viewState) classificationRuleRow(k desktopkit.Kit, form *classification
 	}).Key(row)
 }
 
-func (d *viewState) classificationRuleEditor(k desktopkit.Kit, form *classificationSettings, instance *config.Instance, busy bool, save func([]builtinclassify.Rule)) {
+func (d *viewState) classificationRuleEditor(k desktopkit.Kit, form *classificationSettings, instance *settingsmodel.Instance, busy bool, save func([]builtinclassify.Rule)) {
 	ui.Column().Key("editor").Style(s.Padding(12, 16), s.Gap(10)).Children(func() {
 		k.TextField(desktopkit.TextFieldProps{Label: d.tr("正则表达式"), Value: ui.NewSignal(form.draft.Pattern), OnEdit: func(value string) { form.draft.Pattern = value }, Placeholder: `\bUNI-[0-9]+\b`, Disabled: busy}).Element.Key("pattern")
 		k.TextField(desktopkit.TextFieldProps{Label: d.tr("目标标签"), Value: ui.NewSignal(form.draft.Tag), OnEdit: func(value string) { form.draft.Tag = value }, Disabled: busy}).Element.Key("tag")

@@ -195,7 +195,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 				return response, err
 			})
 		})
-		desktop := NewDesktop(ctx, client)
+		desktop := fixtureDesktop(ctx, client)
 		defer desktop.Close()
 		view := ui.NewTester(desktop.View, 1100, 720)
 		wait := func(label string, ready func() bool) {
@@ -213,7 +213,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 		wait("metadata", func() bool { return !desktop.d.live.loading && len(desktop.d.entries) >= 8 })
 		d, l := desktop.d, desktop.d.live
 		l.prefetchDetails(&d.historyView, d.entries, 0, len(d.entries)-1)
-		wait("cached image neighbors", func() bool { return len(l.details.Reads) == 0 && len(l.details.Content) >= 8 })
+		wait("cached image neighbors", func() bool { return l.Details.Pending() == 0 && l.Details.CacheSize() >= 8 })
 		target := ""
 		for id, v := range l.media {
 			if id != d.selected && l.items[id].Kind == "image" && v.picture != nil && v.picture.edge > 0 {
@@ -246,7 +246,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 			t.Fatal("need four pending neighbors")
 		}
 		l.loadDetail(&d.historyView)
-		wait("four occupied view jobs", func() bool { return len(l.details.Reads) == 4 })
+		wait("four occupied view jobs", func() bool { return l.Details.Pending() == 4 })
 		d.selectEntry(target)
 		view.Frame()
 		until := time.Now().Add(150 * time.Millisecond)
@@ -262,7 +262,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 		}
 		wait("cached selection upgraded", func() bool {
 			v := d.current()
-			return v != nil && v.picture != nil && v.picture.edge == 0 && len(l.details.Reads) == 0
+			return v != nil && v.picture != nil && v.picture.edge == 0 && l.Details.Pending() == 0
 		})
 		mu.Lock()
 		defer mu.Unlock()

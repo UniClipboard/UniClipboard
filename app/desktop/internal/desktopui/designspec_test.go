@@ -149,15 +149,15 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState
 			d.pluginSettings.id = builtinpreview.ID
 		case sceneID == "plugins:market":
 			d.pluginSettings.view = "marketplace"
-			d.live.market.Loaded = true
-			d.live.market.Catalog.Plugins = []api.MarketplaceEntry{{ID: "fixture.share", Name: "Share", Category: "share", Official: true, Version: "1.0", Summary: "Share a link"}}
+			d.live.Market.Loaded = true
+			d.live.Market.Catalog.Plugins = []api.MarketplaceEntry{{ID: "fixture.share", Name: "Share", Category: "share", Official: true, Version: "1.0", Summary: "Share a link"}}
 		case page == "settings":
 			d.settings.Value = subTab
 			if subTab == "shortcuts" {
-				if d.live.config.Current().Config.Desktop.Shortcuts == nil {
-					d.live.config.Current().Config.Desktop.Shortcuts = map[string][]string{}
+				if fixtureSession(d.live).Settings.Current().Config.Desktop.Shortcuts == nil {
+					d.live.Settings.View().Config.Desktop.Shortcuts = map[string][]string{}
 				}
-				d.live.config.Current().Config.Desktop.Shortcuts[desktopkeys.ShowFavorites] = []string{"ctrl+backquote"}
+				d.live.Settings.View().Config.Desktop.Shortcuts[desktopkeys.ShowFavorites] = []string{"ctrl+backquote"}
 			}
 			if subTab == "diagnostics" {
 				seedFixtureDiagnostics(d)
@@ -179,7 +179,7 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState
 			perf, bg := sampleAuditPerfSeededData(base)
 			d.audit.nav.Value = "perf"
 			d.audit.perf.window = "24h"
-			d.live.cancel()
+			d.live.Events.Close()
 			d.audit.Performance.Loaded = true
 			d.audit.Performance.Data = perf
 			d.audit.Performance.BackgroundLoaded = true
@@ -204,7 +204,7 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 	if sceneID == "quick-panel" {
 		p := newFixtureQuick(t, theme, "history")
 		setFixtureLanguage(p.live.history, locale)
-		p.live.history.live.cancel()
+		p.live.history.live.Events.Close()
 		tt := ui.NewTesterWith(p.panel, float32(vp.Width), float32(vp.Height), opts)
 		t.Cleanup(tt.Close)
 		if scale != 1 {
@@ -382,13 +382,13 @@ func TestDesignSpecInteractions(t *testing.T) {
 			case "history_copy":
 				runHistoryCopyInteractionSpec(t, contract)
 			case "devices_sync_toggle":
-				runFastMutationSpec(t, contract, "devices", func(d *viewState, live *liveState) {
+				runFastMutationSpec(t, contract, "devices", func(d *viewState, live *viewBinding) {
 					live.busy = true
 					live.busySince = time.Now().Add(30 * time.Second)
 					_ = d
 				})
 			case "settings_sound_toggle":
-				runFastMutationSpec(t, contract, "settings", func(d *viewState, live *liveState) {
+				runFastMutationSpec(t, contract, "settings", func(d *viewState, live *viewBinding) {
 					live.busy = true
 					live.busySince = time.Now().Add(30 * time.Second)
 					_ = d
@@ -660,29 +660,29 @@ func settleIdleFrame(tt *ui.Tester) *image.RGBA {
 	return prev
 }
 
-func newMockLiveState(ctx context.Context, cancel context.CancelFunc, d *viewState) *liveState {
-	return &liveState{
-		client:  api.NewClient("/nonexistent-test-sock"),
-		ctx:     ctx,
-		cancel:  cancel,
+func designFixtureBinding(ctx context.Context, d *viewState, client *api.Client, results chan func()) *viewBinding {
+	return fixtureBinding(&fixtureOptions{
+		client: client,
+		ctx:    ctx,
+
 		jobs:    make(chan func(context.Context) func(), 4),
-		results: nil,
+		results: results,
 
 		items: map[string]api.HistoryItem{},
 
 		loaded: true,
 		key:    d.liveQueryKey(),
-	}
+	})
 }
 
-func runFastMutationSpec(t *testing.T, contract designspec.InteractionSpec, page string, trigger func(*viewState, *liveState)) {
+func runFastMutationSpec(t *testing.T, contract designspec.InteractionSpec, page string, trigger func(*viewState, *viewBinding)) {
 	t.Helper()
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, page, theme)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			live := newMockLiveState(ctx, cancel, d)
+			live := designFixtureBinding(ctx, d, api.NewClient("/nonexistent-test-sock"), nil)
 			d.live = live
 			defer live.stopWake()
 
@@ -744,7 +744,7 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			live := newMockLiveState(ctx, cancel, d)
+			live := designFixtureBinding(ctx, d, api.NewClient("/nonexistent-test-sock"), nil)
 			live.items[selected.id] = api.HistoryItem{ID: selected.id, Kind: "text"}
 			seedFixtureDetail(live, *selected)
 			live.actions = []api.Action{{
@@ -807,13 +807,13 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 
 func seedFixtureDiagnostics(d *viewState) {
 	if d.live != nil {
-		d.live.config.Current().Config.Telemetry.Enabled = true
-		d.live.config.Current().Config.Telemetry.Logs.Enabled = true
-		d.live.config.Current().Config.Telemetry.Metrics.Enabled = true
-		d.live.config.Current().Config.Telemetry.Traces.Enabled = true
-		d.live.config.Current().Config.Telemetry.Analytics.Enabled = true
-		d.live.config.Current().Config.Logging.Level = "info"
-		d.live.config.Current().Config.Telemetry.Logs.Level = "warn"
+		d.live.Settings.View().Config.Telemetry.Enabled = true
+		d.live.Settings.View().Config.Telemetry.Logs.Enabled = true
+		d.live.Settings.View().Config.Telemetry.Metrics.Enabled = true
+		d.live.Settings.View().Config.Telemetry.Traces.Enabled = true
+		d.live.Settings.View().Config.Telemetry.Analytics.Enabled = true
+		d.live.Settings.View().Config.Logging.Level = "info"
+		d.live.Settings.View().Config.Telemetry.Logs.Level = "warn"
 	}
 	d.diagnostics.Loaded = true
 	d.diagnostics.NextRead = time.Now().Add(time.Hour)
@@ -884,11 +884,10 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 				d.settings.Value = "diagnostics"
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
-				live := newMockLiveState(ctx, cancel, d)
-				live.client = api.NewClient(sock)
-				live.results = make(chan func(), 1)
-				live.config.Observe(*d.live.config.Current())
+				live := designFixtureBinding(ctx, d, api.NewClient(sock), make(chan func(), 1))
+				fixtureSession(live).Settings.Observe(*fixtureSession(d.live).Settings.Current())
 				d.live = live
+				d.bindSettingsSessions()
 				defer live.stopWake()
 				seedFixtureDiagnostics(d)
 
@@ -1002,9 +1001,9 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 				// 3. Resolved frame: execute the real queued worker job + apply callback,
 				// then render two frames to also catch any cascading refreshDiagnostics().
 				select {
-				case job := <-live.jobs:
+				case job := <-fixtureSession(live).Jobs:
 					if apply := job(ctx); apply != nil {
-						live.results <- apply
+						fixtureSession(live).Results <- apply
 						live.wake()
 					}
 				default:
@@ -1085,7 +1084,7 @@ func measureDesignSpecSatellite(p *quickPanelState, opts ui.TesterOptions, scale
 func runMergeSeparatorStability(t *testing.T, spec *designspec.CompiledSpec, contract designspec.StateInteractionSpec, ctx designspec.EvalContext, shotDir string) {
 	p := newFixtureQuick(t, ctx.Theme, "history")
 	setFixtureLanguage(p.live.history, ctx.Locale)
-	p.live.history.live.cancel()
+	p.live.history.live.Events.Close()
 	// Exercise both a growing satellite and a capped, scrolling queue.
 	count := 3
 	if ctx.Viewport.Name == "narrow" {
@@ -1142,7 +1141,7 @@ func runDevicesPeerUpdateStateStability(
 	t.Helper()
 	d := newFixtureDesktop(t, "devices", theme)
 	setFixtureLanguage(&d.historyView, locale)
-	d.live.cancel()
+	d.live.Events.Close()
 
 	// Select the first remote peer device (non-local).
 	peerIdx := -1
@@ -1250,7 +1249,7 @@ func runHistoryContextMenuScrollStability(
 	newScrollableHistory := func() *viewState {
 		d := newFixtureDesktop(t, "history", theme)
 		setFixtureLanguage(&d.historyView, locale)
-		d.live.cancel()
+		d.live.Events.Close()
 		d.layout = layout
 		// Populate enough entries across two groups so the list/grid is genuinely scrollable.
 		base := d.entries[0]

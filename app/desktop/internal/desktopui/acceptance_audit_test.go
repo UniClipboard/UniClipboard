@@ -175,7 +175,7 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 					Capture: "ok", Processing: "ok", Commit: "ok", Sync: "skipped", Use: "unavailable", End: "active",
 				},
 			}
-			d.live.cancel()
+			d.live.Events.Close()
 			d.audit.Loaded = true
 			d.audit.Traces = []engineapi.AuditTraceSummary{trace}
 			d.audit.SelectedID = trace.TraceID
@@ -238,7 +238,7 @@ func TestAuditSyncTargetTransportPathPills(t *testing.T) {
 					Capture: "ok", Processing: "ok", Commit: "ok", Sync: "ok", Use: "unavailable", End: "active",
 				},
 			}
-			d.live.cancel()
+			d.live.Events.Close()
 			d.audit.Loaded = true
 			d.audit.Traces = []engineapi.AuditTraceSummary{trace}
 			d.audit.SelectedID = trace.TraceID
@@ -326,7 +326,7 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", theme)
-			d.live.cancel()
+			d.live.Events.Close()
 			d.audit.Loaded = true
 			d.audit.Availability = engineapi.AuditAvailability{
 				Status:        "degraded",
@@ -454,7 +454,7 @@ func TestAuditWorkspaceRefreshesOnServiceEvent(t *testing.T) {
 	if d.audit.Availability.RetentionDays == days {
 		days = 90
 	}
-	if err := d.live.client.SetAuditRetention(t.Context(), days); err != nil {
+	if err := fixtureSession(d.live).Client.SetAuditRetention(t.Context(), days); err != nil {
 		t.Fatal(err)
 	}
 	waitFixtureView(t, view, func() bool {
@@ -545,12 +545,12 @@ func scenarioAuditManagement(t *testing.T) {
 		receipt["desktop_audit_list_reads"] = visit.reads.Load()
 		receipt["first_audit_read_cancelled"] = visit.cancelled.Load()
 	}()
-	desktop := NewDesktopWithAudit(ctx, desktopClient, true)
+	desktop := fixtureDesktopWithAudit(ctx, desktopClient, true)
 	defer desktop.Close()
 	spin := func(label string, ready func() bool) {
 		t.Helper()
 		waitLiveService(ctx, t, label, func() bool {
-			desktop.d.live.poll(desktop.d)
+			desktop.d.live.advance(desktop.d)
 			return ready()
 		})
 	}
@@ -621,10 +621,10 @@ func checkAuditManagement(ctx context.Context, t *testing.T, desktop *Desktop, c
 		tt.ClickAt(sw.Bounds.Center())
 		spin("apply audit switch", func() bool {
 			tt.Frame()
-			return !d.live.busy && (d.audit != nil) == enabled && d.live.config.Current().Config.Audit.Enabled == enabled
+			return !d.live.busy && (d.audit != nil) == enabled && fixtureSession(d.live).Settings.Current().Config.Audit.Enabled == enabled
 		})
 		_, err := client.GetAuditPluginPerf(ctx, engineapi.AuditPluginPerfQuery{Window: "1h"})
-		if (err == nil) != enabled || d.live.config.Current().Config.Telemetry.Enabled || len(d.live.config.Current().RestartRequired) > 0 {
+		if (err == nil) != enabled || fixtureSession(d.live).Settings.Current().Config.Telemetry.Enabled || len(fixtureSession(d.live).Settings.Current().RestartRequired) > 0 {
 			t.Fatalf("unexpected performance or config state after toggle to %t: %v", enabled, err)
 		}
 	}
@@ -711,7 +711,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "audit", theme)
-			d.live.cancel()
+			d.live.Events.Close()
 			d.audit.Loaded = true
 			d.audit.Availability = engineapi.AuditAvailability{
 				Status:        "ok",
@@ -850,7 +850,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 				ChildTraceIDs: []string{"trc_89215_child"},
 			}
 			_ = boolFalse
-			d.live.audit.Page = d.audit.AuditPage
+			fixtureAudit(d.live).Page = d.audit.AuditPage
 
 			var copied string
 			d.copyText = func(s string) error { copied = s; return nil }
@@ -1001,15 +1001,15 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 
 	t.Run("cached-switch-animates-without-loading-flash", func(t *testing.T) {
 		d := newFixtureDesktop(t, "audit", "dark")
-		d.live.cancel()
+		d.live.Events.Close()
 		d.audit.Loaded = true
 		d.audit.Traces = []engineapi.AuditTraceSummary{traceA, traceB}
 		d.audit.SelectedID = traceA.TraceID
 		d.audit.Detail = &detailA
 
-		d.live.audit.Page = d.audit.AuditPage
-		d.live.audit.CacheDetail(detailA, true)
-		d.live.audit.CacheDetail(detailB, false)
+		fixtureAudit(d.live).Page = d.audit.AuditPage
+		fixtureAudit(d.live).CacheDetail(detailA, true)
+		fixtureAudit(d.live).CacheDetail(detailB, false)
 
 		tt := ui.NewTesterWith(func() { d.view() }, 1280, 800, ui.TesterOptions{Dark: true})
 		t.Cleanup(tt.Close)
@@ -1063,21 +1063,21 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 
 	t.Run("uncached-live-switch-keeps-previous-detail-until-loaded", func(t *testing.T) {
 		d := newFixtureDesktop(t, "audit", "dark")
-		d.live.cancel()
+		d.live.Events.Close()
 		d.audit.Loaded = true
 		d.audit.Traces = []engineapi.AuditTraceSummary{traceA, traceB}
 		d.audit.SelectedID = traceA.TraceID
 		d.audit.Detail = &detailA
 
-		d.live.audit.Page = d.audit.AuditPage
-		d.live.audit.CacheDetail(detailA, true)
+		fixtureAudit(d.live).Page = d.audit.AuditPage
+		fixtureAudit(d.live).CacheDetail(detailA, true)
 
 		// Select uncached traceB in live mode: previous detail stays visible (no blank flash).
 		d.audit.actions.Select(traceB.TraceID, false)
 		if d.audit.Detail == nil || d.audit.Detail.Trace.TraceID != traceA.TraceID {
 			t.Fatalf("expected previous detail A to stay visible while B loads, got %+v", d.audit.Detail)
 		}
-		d.live.cancel()
+		d.live.Events.Close()
 
 		tt := ui.NewTesterWith(func() { d.view() }, 1280, 800, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
 		t.Cleanup(tt.Close)
@@ -1093,15 +1093,15 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 
 	t.Run("reduce-motion-disables-slide", func(t *testing.T) {
 		d := newFixtureDesktop(t, "audit", "dark")
-		d.live.cancel()
+		d.live.Events.Close()
 		d.audit.Loaded = true
 		d.audit.Traces = []engineapi.AuditTraceSummary{traceA, traceB}
 		d.audit.SelectedID = traceA.TraceID
 		d.audit.Detail = &detailA
 
-		d.live.audit.Page = d.audit.AuditPage
-		d.live.audit.CacheDetail(detailA, true)
-		d.live.audit.CacheDetail(detailB, false)
+		fixtureAudit(d.live).Page = d.audit.AuditPage
+		fixtureAudit(d.live).CacheDetail(detailA, true)
+		fixtureAudit(d.live).CacheDetail(detailB, false)
 
 		tt := ui.NewTesterWith(func() { d.view() }, 1280, 800, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
 		t.Cleanup(tt.Close)
@@ -1132,16 +1132,16 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 		longDet := engineapi.AuditTraceDetail{Trace: longTrace, Steps: detailB.Steps}
 
 		d := newFixtureDesktop(t, "audit", "dark")
-		d.live.cancel()
+		d.live.Events.Close()
 		d.audit.Loaded = true
 		d.audit.Traces = []engineapi.AuditTraceSummary{shortTrace, longTrace}
 		d.audit.SelectedID = shortTrace.TraceID
 		d.audit.Detail = &shortDet
 
 		d.audit.DetailHistoryAvailable = true
-		d.live.audit.Page = d.audit.AuditPage
-		d.live.audit.CacheDetail(shortDet, true)
-		d.live.audit.CacheDetail(longDet, true)
+		fixtureAudit(d.live).Page = d.audit.AuditPage
+		fixtureAudit(d.live).CacheDetail(shortDet, true)
+		fixtureAudit(d.live).CacheDetail(longDet, true)
 
 		tt := ui.NewTesterWith(func() { d.view() }, 1080, 760, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
 		t.Cleanup(tt.Close)

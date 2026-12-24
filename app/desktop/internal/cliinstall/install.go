@@ -13,7 +13,7 @@ import (
 
 	"github.com/rogpeppe/go-internal/lockedfile"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/commands"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/commands"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
 

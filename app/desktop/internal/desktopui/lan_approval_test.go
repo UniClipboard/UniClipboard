@@ -44,13 +44,13 @@ func TestLanApprovalPrimaryHierarchyAndScopeSelection(t *testing.T) {
 
 	d := newFixtureDesktop(t, "devices", "light")
 	d.language = "zh-CN"
-	d.live = &liveState{
-		ctx:     ctx,
-		cancel:  cancel,
+	d.live = fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
 		client:  client,
 		jobs:    make(chan func(context.Context) func(), 4),
 		results: make(chan func(), 8),
-	}
+	})
 	status := api.Status{Pending: []api.PendingPeer{
 		{
 			ID:           "iphone-new",
@@ -63,9 +63,9 @@ func TestLanApprovalPrimaryHierarchyAndScopeSelection(t *testing.T) {
 				{ID: "b-tc", InstanceID: string(engineapi.BackendTailcat), State: engineapi.BindingPending, Revision: 2},
 			},
 		}}}
-	d.live.devices.Accept(status, false)
+	fixtureSession(d.live).Devices.Accept(status, false)
 	d.projectPending()
-	go d.live.work()
+	go fixtureSession(d.live).Work()
 	d.deviceList.Value = "pending:iphone-new"
 
 	drain := func() {
@@ -73,7 +73,7 @@ func TestLanApprovalPrimaryHierarchyAndScopeSelection(t *testing.T) {
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			select {
-			case fn := <-d.live.results:
+			case fn := <-fixtureSession(d.live).Results:
 				fn()
 			default:
 			}
@@ -152,13 +152,13 @@ func TestLanApprovalTrustedInlineAndWaitingCancel(t *testing.T) {
 
 	d := newFixtureDesktop(t, "devices", "light")
 	d.language = "zh-CN"
-	d.live = &liveState{
-		ctx:     ctx,
-		cancel:  cancel,
+	d.live = fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
 		client:  client,
 		jobs:    make(chan func(context.Context) func(), 4),
 		results: make(chan func(), 8),
-	}
+	})
 	status := api.Status{Pending: []api.PendingPeer{
 		{
 			ID:           "linux",
@@ -171,9 +171,9 @@ func TestLanApprovalTrustedInlineAndWaitingCancel(t *testing.T) {
 				{ID: "b-tc", InstanceID: string(engineapi.BackendTailcat), State: engineapi.BindingAuthorized, Revision: 2},
 			},
 		}}}
-	d.live.devices.Accept(status, false)
+	fixtureSession(d.live).Devices.Accept(status, false)
 	d.projectPending()
-	go d.live.work()
+	go fixtureSession(d.live).Work()
 	d.deviceList.Value = "linux"
 
 	tt := ui.NewTester(func() { d.view() }, 1120, 760)
@@ -189,7 +189,7 @@ func TestLanApprovalTrustedInlineAndWaitingCancel(t *testing.T) {
 
 	// Waiting state shows cancel without destructive device removal.
 	status.Pending[0].LANRequestSent = true
-	d.live.devices.Accept(status, false)
+	fixtureSession(d.live).Devices.Accept(status, false)
 	d.projectPending()
 	d.publishView()
 	tt.Frame()
@@ -203,7 +203,7 @@ func TestLanApprovalTrustedInlineAndWaitingCancel(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		select {
-		case fn := <-d.live.results:
+		case fn := <-fixtureSession(d.live).Results:
 			fn()
 		default:
 		}

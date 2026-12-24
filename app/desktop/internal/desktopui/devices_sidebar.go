@@ -39,7 +39,7 @@ func (d *viewState) devicesSidebar(k desktopkit.Kit, inSidebar bool) {
 
 	root.Children(func() {
 		k.Scroll().Key("roster").Style(s.Grow(1), s.MinHeight(0), s.Gap(14), s.Padding(0, 12, 0, 0)).Children(func() {
-			ui.DynamicOn(d.viewRevision().Get, func(_ uint64) {
+			ui.DynamicOn(d.updates.peers.signal().Get, func(_ uint64) {
 				d.renderPendingNavRow(k)
 				d.renderMyDevicesSection(k, sidebarBg)
 				d.renderExternalChannelsSection(k)
@@ -51,7 +51,7 @@ func (d *viewState) devicesSidebar(k desktopkit.Kit, inSidebar bool) {
 
 		ui.Box().Key("footer-sep").Style(s.Height(1), s.NoShrink(true), s.Background(k.Color("separator-border")), s.Margin(6, 12, 6, 0))
 		ui.Column().Key("footer-wrap").Style(s.NoShrink(true), s.Padding(0, 12, 4, 0)).Children(func() {
-			ui.DynamicOn(d.viewRevision().Get, func(_ uint64) { d.renderChannelsFooter(k) })
+			ui.DynamicOn(d.updates.peers.signal().Get, func(_ uint64) { d.renderChannelsFooter(k) })
 		})
 	})
 }

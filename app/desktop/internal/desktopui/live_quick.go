@@ -8,17 +8,15 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
-	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
-	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/window"
 )
 
 type quickLive struct {
-	system            *quickpanel.Controller
+	system            panelmodel.System
 	history           *historyView
 	seen, contentSeen uint64
 	resetSelection    bool
@@ -27,9 +25,10 @@ type quickLive struct {
 	sendDone          chan func()
 }
 
-func newLiveQuick(ctx context.Context, client *api.Client, theme string, root func(string)) *quickPanelState {
-	p := &quickPanelState{theme: theme, visible: true, hovered: -1, keyboard: true}
-	d := &historyView{isQuickPanel: true, theme: "system", nav: desktopkit.NavState{Value: "all"}, live: newLiveState(ctx, client, true)}
+func bindQuick(session window.Panel, theme string, root func(string)) *quickPanelState {
+	p := &quickPanelState{queue: session.Queue, theme: theme, visible: true, hovered: -1, keyboard: true}
+	d := &historyView{isQuickPanel: true, theme: "system", nav: desktopkit.NavState{Value: "all"}, live: bindBrowser(session.Browser)}
+	d.startBrowser(nil)
 	d.search.initialized = true
 	benchRegisterView(d)
 	p.live = &quickLive{history: d, root: root, mergeDone: make(chan func(), 4), sendDone: make(chan func(), 4)}
@@ -41,7 +40,7 @@ func (q *quickLive) advance(p *quickPanelState) {
 	d := q.history
 	l := d.live
 	if p.selected >= 0 && p.selected < len(p.rows) && q.seen == l.appliedSerial {
-		l.history.Select(p.rows[p.selected].id)
+		l.History.Select(p.rows[p.selected].id)
 	}
 	if p.previewID != "" {
 		d.selected = p.previewID
@@ -100,7 +99,7 @@ drained:
 		}
 		p.entries = nil
 		for _, v := range d.entries {
-			kind := panel.Content(l.items[v.id])
+			kind := panelmodel.Content(l.items[v.id])
 			text := v.text
 			if text == "" {
 				text = v.preview
@@ -138,8 +137,8 @@ drained:
 			p.keyboard = true
 			p.anchor = ui.Rect{}
 		} else {
-			p.selected = max(0, slices.IndexFunc(p.rows, func(row qpEntry) bool { return row.id == l.history.ActiveID() }))
-			if p.selected != previousIndex || previousID != l.history.ActiveID() {
+			p.selected = max(0, slices.IndexFunc(p.rows, func(row qpEntry) bool { return row.id == l.History.ActiveID() }))
+			if p.selected != previousIndex || previousID != l.History.ActiveID() {
 				p.revealSelection = true
 				p.clampGridTopForSelection()
 			}
@@ -148,7 +147,7 @@ drained:
 			}
 		}
 		if p.sending() {
-			if row := p.active(); row == nil || !l.delivery.OwnsSend(row.id) {
+			if row := p.active(); row == nil || !l.Delivery.OwnsSend(row.id) {
 				p.invalidateSend()
 			}
 		}
@@ -204,7 +203,7 @@ func (p *quickPanelState) quickImageLoading(e qpEntry) bool {
 		return false
 	}
 	l := p.live.history.live
-	if _, cached := l.details.Content[e.id]; cached {
+	if _, cached := l.Details.Cached(e.id); cached {
 		return false
 	}
 	for _, v := range p.live.history.entries {
@@ -227,7 +226,7 @@ func (p *quickPanelState) liveAction(id string) {
 		return
 	}
 	d := p.live.history
-	if p.live.system != nil && p.live.system.Busy {
+	if p.live.system != nil && p.live.system.IsBusy() {
 		return
 	}
 	switch id {
@@ -290,7 +289,7 @@ func (p *quickPanelState) liveSendTo(target string) {
 		q.sendDone = make(chan func(), 4)
 	}
 	l := q.history.live
-	if l.delivery.SendFromPanel(l.devices.Peers(), p.active().id, target, q.postSend, p.finishQuickSend) {
+	if l.Delivery.SendFromPanel(l.Devices.Peers(), p.active().id, target, q.postSend, p.finishQuickSend) {
 		p.sendSince = p.panelNow()
 		p.update()
 	}
@@ -324,15 +323,15 @@ func (p *quickPanelState) startMergedApply(historyID string, paste, keep bool, g
 
 func (p *quickPanelState) liveMergeAndApply(paste, keep bool) {
 	q := p.live
-	if q == nil || p.queue.Busy() || q.history.live.busy || q.system == nil || q.system.Busy {
+	if q == nil || p.queue.Busy() || q.history.live.busy || q.system == nil || q.system.IsBusy() {
 		return
 	}
-	if paste && !q.system.CanPaste {
+	if paste && !q.system.PasteAvailable() {
 		return
 	}
 
 	l := q.history.live
-	p.queue.Merge(l.ctx, l.client, l.items, p.panelNow(), q.postMerge, func(id string, gen uint64) {
+	p.queue.Merge(l.Context, l.items, p.panelNow(), q.postMerge, func(id string, gen uint64) {
 		if id != "" {
 			p.startMergedApply(id, paste, keep, gen)
 		} else {
@@ -360,8 +359,9 @@ func (p *quickPanelState) restoreMerge(r panelmodel.Resume) {
 	}
 	l := p.live.history.live
 	ids := slices.Clone(r.IDs)
+	queue := p.queue
 	l.enqueue(func(ctx context.Context) func() {
-		texts := panel.ReadResume(ctx, l.client, r)
+		texts := queue.ReadResume(ctx, r)
 		return func() {
 			for i, text := range texts {
 				id := ids[i]

@@ -29,7 +29,7 @@ func TestStackModeGIFPreviewPlayer(t *testing.T) {
 	// and verify clicking the second card switches display mode to "cue".
 	mode := ui.NewSignal(config.StackDisplayCursor)
 	changed := false
-	d := &viewState{live: &liveState{}}
+	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{})})
 	tt := ui.NewTester(func() {
 		k := desktopkit.Kit{Dark: false}
 		k.UiRoot(func() {

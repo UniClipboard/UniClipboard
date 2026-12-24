@@ -17,6 +17,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	historymodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -45,6 +46,9 @@ func main() {
 func run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
+	if len(os.Args) == 3 && os.Args[2] == "delivery" {
+		return replaySend(ctx, api.NewClient(os.Args[1]))
+	}
 	var edits []desktopmodel.HistoryCriteria
 	if len(os.Args) != 2 || json.NewDecoder(os.Stdin).Decode(&edits) != nil || len(edits) == 0 {
 		return errors.New("missing private search fixture")
@@ -62,8 +66,8 @@ func run() error {
 	for i, criteria := range edits {
 		before := calls.reads.Load()
 		var states []desktopmodel.HistoryPage
-		session.Browse(criteria, history.Reconcile, func() history.Output {
-			return history.Output{Publish: func(page desktopmodel.HistoryPage) {
+		session.Browse(criteria, historymodel.Reconcile, func() historymodel.Output {
+			return historymodel.Output{Publish: func(page desktopmodel.HistoryPage) {
 				states = append(states, page)
 			}}
 		})
@@ -98,10 +102,15 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	ownerStart := calls.reads.Load()
+	if err := replayWindows(ctx, client, &calls); err != nil {
+		return err
+	}
 	return json.NewEncoder(os.Stdout).Encode(struct {
+		OwnerPages                                              int64
 		Pages                                                   []desktopmodel.HistoryPage
 		Reads, ReplacementReads, IndependentReads, ContentReads int64
-	}{pages, settled, replacementReads, independentReads, contentReads})
+	}{calls.reads.Load() - ownerStart, pages, settled, replacementReads, independentReads, contentReads})
 }
 
 // Hold the owner after a real response. A cancelled read still owns the slot.
@@ -114,7 +123,7 @@ func replaceEdits(ctx context.Context, client *api.Client, pages []desktopmodel.
 	owner := make(chan func(), 1)
 	session := history.New(ctx, client, false, func(f func()) { owner <- f })
 	submit := func(page desktopmodel.HistoryPage) {
-		session.Browse(page.Criteria, history.Reconcile, collectPages(&published))
+		session.Browse(page.Criteria, historymodel.Reconcile, collectPages(&published))
 	}
 	dispatch := func(before func()) error {
 		select {
@@ -154,9 +163,9 @@ func replaceEdits(ctx context.Context, client *api.Client, pages []desktopmodel.
 	return replaced, nil
 }
 
-func collectPages(pages *[]desktopmodel.HistoryPage) func() history.Output {
-	return func() history.Output {
-		return history.Output{Publish: func(p desktopmodel.HistoryPage) {
+func collectPages(pages *[]desktopmodel.HistoryPage) func() historymodel.Output {
+	return func() historymodel.Output {
+		return historymodel.Output{Publish: func(p desktopmodel.HistoryPage) {
 			if !p.Loading {
 				*pages = append(*pages, p)
 			}
@@ -186,7 +195,7 @@ func independentWindows(ctx context.Context, client *api.Client, pages []desktop
 		}
 		return nil
 	}
-	main.Browse(pages[0].Criteria, history.Reconcile, out)
+	main.Browse(pages[0].Criteria, historymodel.Reconcile, out)
 	if err := deliver(&main); err != nil {
 		return 0, err
 	}
@@ -194,7 +203,7 @@ func independentWindows(ctx context.Context, client *api.Client, pages []desktop
 	panelCtx, closePanel := context.WithCancel(ctx)
 	defer closePanel()
 	panel := history.New(panelCtx, client, true, post)
-	panel.Browse(pages[1].Criteria, history.Reconcile, out)
+	panel.Browse(pages[1].Criteria, historymodel.Reconcile, out)
 	var late func()
 	select {
 	case late = <-owner:
@@ -202,7 +211,7 @@ func independentWindows(ctx context.Context, client *api.Client, pages []desktop
 		return 0, errors.New("missing queued panel page")
 	}
 	closePanel()
-	reopened.Browse(pages[0].Criteria, history.Reconcile, out)
+	reopened.Browse(pages[0].Criteria, historymodel.Reconcile, out)
 	if err := deliver(&reopened); err != nil {
 		return 0, err
 	}
@@ -214,7 +223,7 @@ func independentWindows(ctx context.Context, client *api.Client, pages []desktop
 		return 0, errors.New("closing a panel published its held page or changed another active row")
 	}
 	main.Recover()
-	main.Browse(pages[0].Criteria, history.Reconcile, out)
+	main.Browse(pages[0].Criteria, historymodel.Reconcile, out)
 	if err := deliver(&main); err != nil {
 		return 0, err
 	}
@@ -240,19 +249,19 @@ func replayDetail(ctx context.Context, client *api.Client, items map[string]api.
 	slices.Sort(ids)
 	before := calls.content.Load()
 	owner := make(chan func(), 2)
-	focus := history.DetailFocus{Items: items, Selected: ids[0], Original: true}
-	var details history.Details
+	focus := historymodel.DetailFocus{Items: items, Selected: ids[0], Original: true}
+	details := history.Details{Client: client}
 	var accepted []string
-	output := history.DetailOutput{
-		Current: func() history.DetailFocus { return focus },
+	output := historymodel.DetailOutput{
+		Current: func() historymodel.DetailFocus { return focus },
 		Post:    func(done func()) { owner <- done },
 		Publish: func(id string, _ bool) { accepted = append(accepted, id) },
 	}
-	details.Update(ctx, client, output)
+	details.Update(ctx, output)
 	select {
 	case stale := <-owner:
 		focus.Selected = ids[1]
-		details.Update(ctx, client, output)
+		details.Update(ctx, output)
 		stale()
 		if len(accepted) != 0 {
 			return 0, errors.New("obsolete detail reached the binding")
@@ -267,7 +276,7 @@ func replayDetail(ctx context.Context, client *api.Client, items map[string]api.
 		return 0, errors.New("replacement detail deadline exceeded")
 	}
 	v := details.Content[focus.Selected]
-	if len(accepted) != 1 || accepted[0] != ids[1] || v.Text == "" || v.Problem != history.ContentOK || len(details.Reads) != 0 {
+	if len(accepted) != 1 || accepted[0] != ids[1] || v.Text == "" || v.Problem != historymodel.ContentOK || len(details.Reads) != 0 {
 		return 0, errors.New("replacement detail was not delivered exactly once")
 	}
 	// Change a metadata revision in an isolated snapshot. A fresh annotation
@@ -278,7 +287,7 @@ func replayDetail(ctx context.Context, client *api.Client, items map[string]api.
 	updated[current.ID] = current
 	details.Reconcile(items, updated, output.Publish)
 	focus.Items = updated
-	details.Update(ctx, client, output)
+	details.Update(ctx, output)
 	for len(details.Reads) > 0 {
 		select {
 		case done := <-owner:

@@ -4,12 +4,10 @@ import (
 	"context"
 
 	engapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/internal/localdata"
 )
 
-type HistorySearchHit struct {
-	Item    HistoryItem                 `json:"item"`
-	Preview engapi.HistorySearchPreview `json:"preview"`
-}
+type HistorySearchHit = localdata.HistorySearchHit
 type HistorySearchPage struct {
 	Hits            []HistorySearchHit `json:"hits"`
 	NextCursor      string             `json:"next_cursor,omitempty"`

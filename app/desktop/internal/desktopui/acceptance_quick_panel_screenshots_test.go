@@ -18,6 +18,8 @@ import (
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
+	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
+	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackui"
 )
 
@@ -163,11 +165,14 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 // switching, a translated application name and a paste hint without a target.
 func checkFloatingHints(t *testing.T, dir string) {
 	p := newFixtureQuick(t, "dark", "history")
-	target := p.live.system
+	target := p.live.system.(*quickpanel.Controller)
 	snap := stack.Snapshot{Active: true, Mode: stack.ModeEmptyCollect, Capacity: 50, ShortcutsActive: true}
 	w, h := stackui.WindowSize(stack.DisplayCursorStack, snap)
+	settings := fixtureSession(p.live.history.live).Settings
 	for _, lang := range []string{"en", "zh-CN", "de", "ru", "pt-BR", "ja"} {
-		p.live.history.live.config.Current().Config.Desktop.Language = lang
+		snapshot := *settings.Current()
+		snapshot.Config.Desktop.Language = lang
+		settings.Observe(snapshot)
 		options := ui.TesterOptions{Dark: true}
 		panel := ui.NewTesterWith(p.panel, 380, 366, options)
 		stack := ui.NewTesterWith(func() {
@@ -178,10 +183,10 @@ func checkFloatingHints(t *testing.T, dir string) {
 			tt.Frame()
 			savePNGFile(t, filepath.Join(dir, name+"-"+lang+".png"), tt.Image())
 		}
-		if !panel.HasText(p.tr("粘贴到原应用")) {
+		if !panel.HasText(i18n.Translate(lang, "粘贴到原应用")) {
 			t.Errorf("%s: wrong fallback label %q", lang, p.pasteTargetLabel())
 		}
-		if !stack.HasText("Esc " + p.tr("退出")) {
+		if !stack.HasText("Esc " + i18n.Translate(lang, "退出")) {
 			t.Errorf("%s: missing localized exit hint", lang)
 		}
 	}

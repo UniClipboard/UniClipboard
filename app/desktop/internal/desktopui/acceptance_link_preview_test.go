@@ -153,7 +153,7 @@ enabled=false
 			return next.RoundTrip(r)
 		})
 	})
-	desktop := NewDesktop(ctx, client)
+	desktop := fixtureDesktop(ctx, client)
 	defer desktop.Close()
 	d := desktop.d
 	view := ui.NewTester(desktop.View, 1100, 720)

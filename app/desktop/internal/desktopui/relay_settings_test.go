@@ -17,6 +17,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/cloud"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	account "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cloud"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/cloudauth"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -52,23 +53,24 @@ func assertPresentTexts(t *testing.T, texts string, wants ...string) {
 }
 
 func TestRelaySettingsGroupRenderAndInteractions(t *testing.T) {
-	cfg := config.Default()
-	cfg.Sync.Relay.Enabled = true
-	cfg.Sync.Relay.URL = "https://relay.example.com"
-	cfg.Sync.Relay.MaxBytes = 50 << 20
-	cfg.Sync.Relay.AccessKeySet = true
+	source := config.Default()
+	source.Sync.Relay.Enabled = true
+	source.Sync.Relay.URL = "https://relay.example.com"
+	source.Sync.Relay.MaxBytes = 50 << 20
+	source.Sync.Relay.AccessKeySet = true
+	cfg := settings.Fields(source)
 
-	d := &viewState{language: "zh-CN",
+	d := fixtureView(&viewState{page: "settings", language: "zh-CN",
 
-		live: &liveState{
+		live: fixtureBinding(&fixtureOptions{
 			ctx:     context.Background(),
 			loaded:  true,
 			results: make(chan func(), 8),
-			config:  settings.New(config.State{Config: cfg}),
-		},
-	}
+			config:  settings.New(config.State{Config: source}),
+		}),
+	})
 
-	d.live.devices.Accept(api.Status{Peers: []api.PeerStatus{
+	fixtureSession(d.live).Devices.Accept(api.Status{Peers: []api.PeerStatus{
 		{
 			ID: "dev-1", Name: "iPhone",
 			Bindings: []engineapi.DeviceBinding{{InstanceID: string(engineapi.BackendTailcat), State: "authorized", RelayRouteReady: true}},
@@ -87,7 +89,7 @@ func TestRelaySettingsGroupRenderAndInteractions(t *testing.T) {
 	tester := ui.NewTester(func() {
 		k.Apply()
 		ui.Column().Children(func() {
-			ui.DynamicOn(d.viewRevision().Get, func(_ uint64) {
+			ui.DynamicOn(d.updates.settings.signal().Get, func(_ uint64) {
 				d.relaySettingsGroup(k, &cfg, saved)
 			})
 		})
@@ -144,10 +146,11 @@ func TestRelaySettingsGroupRenderAndInteractions(t *testing.T) {
 
 func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	dir := t.TempDir()
-	cfg := config.Default()
-	cfg.DeviceName = "Desk Mac"
-	cfg.Sync.Relay.URL = ""
-	cfg.Sync.Relay.Enabled = false
+	source := config.Default()
+	source.DeviceName = "Desk Mac"
+	source.Sync.Relay.URL = ""
+	source.Sync.Relay.Enabled = false
+	cfg := settings.Fields(source)
 
 	provCalls := 0
 	cloudSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -183,13 +186,13 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	}
 
 	loginCalls := 0
-	d := &viewState{language: "zh-CN",
+	d := fixtureView(&viewState{page: "settings", language: "zh-CN",
 
-		live: &liveState{
+		live: fixtureBinding(&fixtureOptions{
 			ctx:     context.Background(),
 			loaded:  true,
 			results: make(chan func(), 8),
-			config:  settings.New(config.State{Revision: "rev-1", Path: filepath.Join(dir, "config.toml"), Config: cfg}),
+			config:  settings.New(config.State{Revision: "rev-1", Path: filepath.Join(dir, "config.toml"), Config: source}),
 			cloud: cloud.Session{
 				HTTPClient: cloudSrv.Client(),
 				LoginFn: func(_ context.Context, _ cloudauth.LoginOptions) (cloudauth.Session, error) {
@@ -197,9 +200,9 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 					return activeSess, nil
 				},
 			},
-		},
-	}
-	d.live.cloud.Reload(d.live.config.Current())
+		}),
+	})
+	fixtureCloud(d.live).Reload(fixtureSession(d.live).Settings.Current())
 
 	k := desktopkit.Kit{}
 	changed := false
@@ -210,7 +213,7 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	tester := ui.NewTester(func() {
 		k.Apply()
 		ui.Column().Children(func() {
-			ui.DynamicOn(d.viewRevision().Get, func(_ uint64) {
+			ui.DynamicOn(d.updates.settings.signal().Get, func(_ uint64) {
 				d.relaySettingsGroup(k, &cfg, saved)
 				d.cloudAccountGroup(k)
 			})
@@ -235,12 +238,12 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	// Toggling ON while signed in without active credential triggers provisioning.
 	clickSwitch("启用混合中转")
 	tester.Frame()
-	if !d.live.cloud.Busy() || loginCalls != 0 {
-		t.Fatalf("expected direct provisioning without login dialog, busy=%v loginCalls=%d", d.live.cloud.Busy(), loginCalls)
+	if !d.live.Cloud.Busy() || loginCalls != 0 {
+		t.Fatalf("expected direct provisioning without login dialog, busy=%v loginCalls=%d", d.live.Cloud.Busy(), loginCalls)
 	}
 	var fn func()
 	select {
-	case fn = <-d.live.results:
+	case fn = <-fixtureSession(d.live).Results:
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for relay provisioning")
 	}
@@ -258,7 +261,9 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	}
 
 	cfg.Sync.Relay.Enabled = true
-	d.live.config.Current().Config.Sync.Relay.Enabled = true
+	snapshot := *fixtureSession(d.live).Settings.Current()
+	snapshot.Config.Sync.Relay.Enabled = true
+	fixtureSession(d.live).Settings.Observe(snapshot)
 	d.publishView()
 	tester.Frame()
 	assertAbsentTexts(t, strings.Join(tester.Texts(), " | "), "uc_dc_", "secretvalue")
@@ -289,7 +294,7 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	// Ensure mtime differs even on coarse filesystem timestamps.
 	future := time.Now().Add(2 * time.Second)
 	_ = os.Chtimes(cloudauth.SessionPath(dir), future, future)
-	d.live.cloud.Reload(d.live.config.Current())
+	fixtureCloud(d.live).Reload(fixtureSession(d.live).Settings.Current())
 	d.publishView()
 	tester.Frame()
 	reauthTexts := strings.Join(tester.Texts(), " | ")
@@ -302,19 +307,19 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	tester.Frame()
 	clickSwitch("启用混合中转")
 	tester.Frame()
-	if !d.live.cloud.Busy() {
+	if !d.live.Cloud.Busy() {
 		t.Fatal("expected startCloudLogin when enabling official relay in reauth_required state")
 	}
 	select {
-	case fn = <-d.live.results:
+	case fn = <-fixtureSession(d.live).Results:
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for reauth login result")
 	}
 	d.live.busy = true
 	fn()
 	d.live.busy = false
-	if loginCalls != 1 || !d.live.cloud.SignedIn() || d.live.cloud.ReauthRequired() {
-		t.Fatalf("expected reauth recovery, loginCalls=%d signedIn=%v", loginCalls, d.live.cloud.SignedIn())
+	if loginCalls != 1 || !d.live.Cloud.SignedIn() || d.live.Cloud.ReauthRequired() {
+		t.Fatalf("expected reauth recovery, loginCalls=%d signedIn=%v", loginCalls, d.live.Cloud.SignedIn())
 	}
 
 	// Signed-out with host-reported env fallback in official mode hides access key row,
@@ -323,9 +328,9 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	if err := os.Remove(cloudauth.SessionPath(dir)); err != nil {
 		t.Fatalf("remove cloud-session.json: %v", err)
 	}
-	d.live.cloud.Reload(d.live.config.Current())
+	fixtureCloud(d.live).Reload(fixtureSession(d.live).Settings.Current())
 	t.Setenv("UNIC_RELAY_ACCESS_KEY", "desktop-only-must-be-ignored")
-	cfg = d.live.config.Current().Config
+	cfg = d.live.Settings.View().Config
 	cfg.Sync.Relay.Enabled = false
 	cfg.Sync.Relay.AccessKeySet = false
 	cfg.Sync.Relay.EnvAccessKeySet = false
@@ -344,13 +349,13 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	assertAbsentTexts(t, fallbackTexts, "desktop-only-must-be-ignored")
 	clickSwitch("启用混合中转")
 	tester.Frame()
-	if !changed || !cfg.Sync.Relay.Enabled || d.live.cloud.Busy() {
-		t.Fatalf("expected direct toggle with host env fallback, changed=%v enabled=%v busy=%v", changed, cfg.Sync.Relay.Enabled, d.live.cloud.Busy())
+	if !changed || !cfg.Sync.Relay.Enabled || d.live.Cloud.Busy() {
+		t.Fatalf("expected direct toggle with host env fallback, changed=%v enabled=%v busy=%v", changed, cfg.Sync.Relay.Enabled, d.live.Cloud.Busy())
 	}
 
 	// Cloud busy <120ms keeps controls visually enabled; >=120ms disables them.
-	d.live.cloud.Operation = cloud.Login
-	d.live.cloud.BusySince = time.Now()
+	d.live.Cloud.Operation = account.Login
+	d.live.Cloud.BusySince = time.Now()
 
 	d.publishView()
 	tester.Frame()
@@ -361,21 +366,21 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	if !ok || swFast.Disabled {
 		t.Fatalf("expected relay switch visually enabled under <120ms cloud busy, ok=%v disabled=%v", ok, swFast.Disabled)
 	}
-	d.live.cloud.BusySince = time.Now().Add(-200 * time.Millisecond)
+	d.live.Cloud.BusySince = time.Now().Add(-200 * time.Millisecond)
 	d.publishView()
 	tester.Frame()
 	swSlow, ok := tester.AccessByRole(ui.RoleSwitch, "启用混合中转")
 	if !ok || !swSlow.Disabled {
 		t.Fatalf("expected relay switch visually disabled after >=120ms cloud busy, ok=%v disabled=%v", ok, swSlow.Disabled)
 	}
-	d.live.cloud.Operation = cloud.Idle
-	d.live.cloud.BusySince = time.Time{}
+	d.live.Cloud.Operation = account.Idle
+	d.live.Cloud.BusySince = time.Time{}
 }
 
 func TestCloudAccountLoginPersistsSessionAndProvisionsRelay(t *testing.T) {
 	dir := t.TempDir()
-	cfg := config.Default()
-	cfg.DeviceName = "Work Mac"
+	source := config.Default()
+	source.DeviceName = "Work Mac"
 
 	cloudSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/device-credentials/relay" && r.Method == http.MethodPost {
@@ -396,13 +401,13 @@ func TestCloudAccountLoginPersistsSessionAndProvisionsRelay(t *testing.T) {
 	}))
 	defer cloudSrv.Close()
 
-	d := &viewState{language: "zh-CN",
+	d := fixtureView(&viewState{page: "settings", language: "zh-CN",
 
-		live: &liveState{
+		live: fixtureBinding(&fixtureOptions{
 			ctx:     context.Background(),
 			loaded:  true,
 			results: make(chan func(), 8),
-			config:  settings.New(config.State{Revision: "rev-1", Path: filepath.Join(dir, "config.toml"), Config: cfg}),
+			config:  settings.New(config.State{Revision: "rev-1", Path: filepath.Join(dir, "config.toml"), Config: source}),
 			cloud: cloud.Session{
 				HTTPClient: cloudSrv.Client(),
 				LoginFn: func(_ context.Context, opts cloudauth.LoginOptions) (cloudauth.Session, error) {
@@ -419,9 +424,9 @@ func TestCloudAccountLoginPersistsSessionAndProvisionsRelay(t *testing.T) {
 					}, nil
 				},
 			},
-		},
-	}
-	d.live.cloud.Reload(d.live.config.Current())
+		}),
+	})
+	fixtureCloud(d.live).Reload(fixtureSession(d.live).Settings.Current())
 
 	k := desktopkit.Kit{}
 	tester := ui.NewTester(func() {
@@ -436,20 +441,20 @@ func TestCloudAccountLoginPersistsSessionAndProvisionsRelay(t *testing.T) {
 		t.Fatalf("click cloud login: %v", err)
 	}
 	tester.Frame()
-	if !d.live.cloud.Busy() {
+	if !d.live.Cloud.Busy() {
 		t.Fatal("expected d.live.cloud.Busy()=true while waiting for browser sign-in")
 	}
 
 	var fn func()
 	select {
-	case fn = <-d.live.results:
+	case fn = <-fixtureSession(d.live).Results:
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for cloud login result")
 	}
 	d.live.busy = true // prevent mutate from calling nil client
 	fn()
-	if d.live.cloud.Busy() || d.live.cloud.Err != nil || !d.live.cloud.SignedIn() || d.live.cloud.Label() != "alice@example.com" {
-		t.Fatalf("unexpected cloud state after login: signed in=%v", d.live.cloud.SignedIn())
+	if d.live.Cloud.Busy() || d.live.Cloud.Err != nil || !d.live.Cloud.SignedIn() || d.live.Cloud.Label() != "alice@example.com" {
+		t.Fatalf("unexpected cloud state after login: signed in=%v", d.live.Cloud.SignedIn())
 	}
 	loaded, ok, err := cloudauth.LoadSession(dir)
 	if err != nil || !ok || loaded.User.Email != "alice@example.com" || loaded.DeviceCredential == nil || loaded.DeviceCredential.ID != "dc-1" {
@@ -459,10 +464,11 @@ func TestCloudAccountLoginPersistsSessionAndProvisionsRelay(t *testing.T) {
 
 func TestCloudRelayUsageQuotaDisplay(t *testing.T) {
 	dir := t.TempDir()
-	cfg := config.Default()
-	cfg.Sync.Enabled = true
-	cfg.Sync.Relay.Enabled = true
-	cfg.Sync.Relay.MaxBytes = 50 << 20
+	source := config.Default()
+	source.Sync.Enabled = true
+	source.Sync.Relay.Enabled = true
+	source.Sync.Relay.MaxBytes = 50 << 20
+	cfg := settings.Fields(source)
 
 	sess := cloudauth.Session{
 		State:             cloudauth.SessionStateActive,
@@ -485,11 +491,11 @@ func TestCloudRelayUsageQuotaDisplay(t *testing.T) {
 		t.Fatalf("SaveSession: %v", err)
 	}
 
-	d := &viewState{language: "zh-CN",
-		live: &liveState{
+	d := fixtureView(&viewState{page: "settings", language: "zh-CN",
+		live: fixtureBinding(&fixtureOptions{
 			ctx:     context.Background(),
 			results: make(chan func(), 4),
-			config:  settings.New(config.State{Config: cfg, Path: filepath.Join(dir, "config.toml")}),
+			config:  settings.New(config.State{Config: source, Path: filepath.Join(dir, "config.toml")}),
 			cloud: cloud.Session{
 
 				FetchUsage: func(_ context.Context, s cloudauth.Session) (cloudauth.RelayUsage, cloudauth.Session, error) {
@@ -504,21 +510,21 @@ func TestCloudRelayUsageQuotaDisplay(t *testing.T) {
 					}, s, nil
 				},
 			},
-		},
-	}
-	d.live.cloud.Observe(d.live.ctx, d.cloudHost(), false)
+		}),
+	})
+	d.live.Cloud.Observe(d.live.Context, d.cloudHost(), false)
 
 	k := desktopkit.Kit{}
 	tester := ui.NewTester(func() {
 		k.Apply()
 		ui.Column().Children(func() {
-			ui.DynamicOn(d.viewRevision().Get, func(_ uint64) { d.cloudSettingsContent(k, &cfg) })
+			ui.DynamicOn(d.updates.settings.signal().Get, func(_ uint64) { d.cloudSettingsContent(k, &cfg) })
 		})
 	}, 960, 800)
 	tester.Frame()
 
 	select {
-	case fn := <-d.live.results:
+	case fn := <-fixtureSession(d.live).Results:
 		fn()
 		d.publishView()
 	case <-time.After(2 * time.Second):
@@ -534,8 +540,8 @@ func TestCloudRelayUsageQuotaDisplay(t *testing.T) {
 	}
 
 	// Switch to exhausted (100%) and verify sidebar indicator + sync summary row.
-	d.live.cloud.Usage.UsedBytes = 5 << 30
-	d.live.cloud.Usage.RemainingBytes = 0
+	d.live.Cloud.Usage.UsedBytes = 5 << 30
+	d.live.Cloud.Usage.RemainingBytes = 0
 	sections, _ := d.settingsSidebarSections()
 	foundCrit := false
 	for _, sec := range sections {

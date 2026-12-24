@@ -9,6 +9,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/delivery"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -75,31 +76,21 @@ func submit(admission, wait context.Context, client *api.Client, in api.SubmitIn
 	return out, true, err
 }
 
-type Result uint8
-
-const (
-	Failed Result = iota
-	Paused
-	Unqueued
-	Queued
-	Cancelled
-)
-
-func result(out engine.SubmissionResult, err error) Result {
+func result(out engine.SubmissionResult, err error) port.Result {
 	switch {
 	case err != nil || out.Error != nil || out.Phase == engineapi.SubmissionFailed || out.SyncDisposition == engineapi.SyncFailed:
-		return Failed
+		return port.Failed
 	case out.SyncDisposition == engineapi.SyncDisabled:
-		return Paused
+		return port.Paused
 	case out.SyncDisposition == engineapi.SyncQueued:
-		return Queued
+		return port.Queued
 	default:
-		return Unqueued
+		return port.Unqueued
 	}
 }
 
 // Send follows a main window request through the end of its operation.
-func (s *Session) Send(peers []desktopmodel.Peer, id, target string, done func(Result)) {
+func (s *Session) Send(peers []desktopmodel.Peer, id, target string, done func(port.Result)) {
 	in, _, ctx := s.begin(peers, id, target)
 	if ctx != nil {
 		s.follow(ctx, in, done)
@@ -108,10 +99,10 @@ func (s *Session) Send(peers []desktopmodel.Peer, id, target string, done func(R
 
 // Retry the selected device. Preserve receipts for unmatched targets
 // and keep following older operations that can still update those receipts.
-func (s *Session) Retry(peers []desktopmodel.Peer, id, target, item string, stored []api.HistoryTargetSync, done func(Result)) {
-	previous, ok := s.Record(id, stored)
+func (s *Session) Retry(peers []desktopmodel.Peer, id, target, item string, stored []api.HistoryTargetSync, done func(port.Result)) {
+	previous, ok := s.record(id, stored)
 	if !ok || target == "" || target == "all" || !slices.ContainsFunc(previous.Targets, func(t engine.TargetStatus) bool {
-		return ItemID(id, t) == item && RetryTarget(t, false) == target
+		return port.ItemID(id, Target(t)) == item && port.RetryTarget(Target(t), false) == target
 	}) {
 		return
 	}
@@ -138,7 +129,7 @@ func (s *Session) Cancel() {
 	}
 }
 
-func (s *Session) follow(ctx context.Context, in api.SubmitInput, done func(Result)) {
+func (s *Session) follow(ctx context.Context, in api.SubmitInput, done func(port.Result)) {
 	a, client, owner, post := s.send, s.client, s.ctx, s.post
 	progress := func(stage string) {
 		post(func() {
@@ -164,7 +155,7 @@ func (s *Session) follow(ctx context.Context, in api.SubmitInput, done func(Resu
 				_ = client.CancelSubmission(stop, in.RequestID)
 				end()
 			}
-			outcome = Cancelled
+			outcome = port.Cancelled
 		}
 		post(func() {
 			if s.send != a || owner.Err() != nil {
@@ -225,7 +216,7 @@ func (s *Session) SendFromPanel(peers []desktopmodel.Peer, id, target string, po
 			}
 			s.send = nil
 			a.cancel()
-			done(notice, result(out, err) == Queued)
+			done(notice, result(out, err) == port.Queued)
 		})
 	}()
 	return true

@@ -14,7 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/commands"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/commands"
 )
 
 const (

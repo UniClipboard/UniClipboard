@@ -4,63 +4,29 @@ import (
 	"strings"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
-	engineapi "github.com/uniclipboard/unic/engine/api"
-	config "github.com/uniclipboard/unic/internal/localconfig"
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cloud"
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 )
 
-func ReadyCounts(peers []desktopmodel.Peer) (ready, total int) {
-	for _, dev := range peers {
-		authorized := false
-		for _, b := range dev.Bindings {
-			if b.InstanceID == string(engineapi.BackendTailcat) && b.State == "authorized" {
-				authorized = true
-				if b.RelayRouteReady {
-					ready++
-					break
-				}
-			}
-		}
-		if authorized {
-			total++
-		}
-	}
-	return ready, total
-}
-
-// The saved URL controls access-key editing. Only the service can tell us
-// whether an environment override also suppresses official quota requests.
-func UsesOfficialRelay(relay config.RelaySync) bool {
-	return strings.TrimSpace(relay.URL) == ""
-}
-
-func ShowsQuota(relay config.RelaySync) bool {
-	return UsesOfficialRelay(relay) && (relay.OfficialMode == nil || *relay.OfficialMode)
-}
-
-func HasFallback(relay config.RelaySync) bool {
-	return relay.AccessKeySet || relay.EnvAccessKeySet || strings.TrimSpace(relay.AccessKey) != ""
-}
-
-func (s *Session) OfficialReady(relay config.RelaySync) bool {
-	return ShowsQuota(relay) && relay.Enabled && (HasFallback(relay) || s.ActiveCredential())
+func (s *Session) OfficialReady(relay model.Relay) bool {
+	return port.ShowsQuota(relay) && relay.Enabled && (port.HasFallback(relay) || s.ActiveCredential())
 }
 
 // Toggle decides whether a direct settings write is sufficient or an
 // account operation must succeed first.
-func (s *Session) Toggle(relay *config.RelaySync, enabled bool) Operation {
-	if enabled && !relay.Enabled && UsesOfficialRelay(*relay) && !s.ActiveCredential() && !HasFallback(*relay) {
+func (s *Session) Toggle(relay *model.Relay, enabled bool) port.Operation {
+	if enabled && !relay.Enabled && port.UsesOfficialRelay(*relay) && !s.ActiveCredential() && !port.HasFallback(*relay) {
 		if s.SignedIn() {
-			return Provision
+			return port.Provision
 		}
-		return Login
+		return port.Login
 	}
 	relay.Enabled = enabled
-	return Idle
+	return port.Idle
 }
 
-func (s *Session) ChangeOrigin(relay *config.RelaySync, draft string) error {
+func (s *Session) ChangeOrigin(relay *model.Relay, draft string) error {
 	origin := strings.TrimSpace(draft)
 	if origin != "" {
 		normalized, err := relaycrypto.NormalizeRelayOrigin(origin)
@@ -72,7 +38,7 @@ func (s *Session) ChangeOrigin(relay *config.RelaySync, draft string) error {
 	if relay.URL == origin {
 		return nil
 	}
-	s.Failed, s.Err = Idle, nil
+	s.Failed, s.Err = port.Idle, nil
 	s.clearUsage()
 	relay.URL = origin
 	relay.AccessKeySet = false
@@ -82,21 +48,13 @@ func (s *Session) ChangeOrigin(relay *config.RelaySync, draft string) error {
 	return nil
 }
 
-type KeyIssue uint8
-
-const (
-	ValidKey KeyIssue = iota
-	MissingKey
-	InvalidKey
-)
-
-func AccessKey(raw string) (settings.Edit, KeyIssue) {
+func (s *Session) AccessKey(raw string) (model.Edit, port.KeyIssue) {
 	key := strings.TrimSpace(raw)
 	if key == "" {
-		return settings.Edit{}, MissingKey
+		return nil, port.MissingKey
 	}
 	if len(key) > 512 || strings.ContainsAny(key, "\r\n\x00") {
-		return settings.Edit{}, InvalidKey
+		return nil, port.InvalidKey
 	}
-	return settings.RelayKey(key), ValidKey
+	return settings.Editor{}.RelayKey(key), port.ValidKey
 }

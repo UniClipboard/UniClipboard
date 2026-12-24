@@ -145,7 +145,7 @@ link_preview=false
 				checks = append(checks, "recognizes Chinese, English and standalone codes; skips ordinary, ambiguous and malformed candidates")
 			}
 
-			desktop := NewDesktop(ctx, client)
+			desktop := fixtureDesktop(ctx, client)
 			defer desktop.Close()
 			d := desktop.d
 			view := ui.NewTester(desktop.View, 1100, 720)

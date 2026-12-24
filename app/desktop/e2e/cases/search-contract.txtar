@@ -2,12 +2,14 @@
 # Mode: process
 # Purpose: Main and Quick Panel editor queries, literal matching, paging, counts, candidates, repair, cancellation, viewport detail prefetch and persistent favorites.
 # Steps:
+#   Page beyond 50 rows using the production owner. Reject a panel write with a stale revision. Queue a result, close the panel and deliver its last wake. Continue paging in the main session. Remount the disconnected list in two languages and click a different row.
 #   Execute the registered production-process suite and validate its receipt.
 #   Replay accepted criteria including every filter removal in a separate UI-free process against the private service. Render its pages in the production software list with no client.
 #   Hold a completed detail, select another real item and change its metadata revision. Check that two content reads produce one accepted payload.
 #   Hold a completed read on the serial owner, replace it twice, then request a specific row before applying the last completion.
 #   Keep a main selection while closing a panel with a queued result. Reopen the panel and recover the main session alone.
 # Expected:
+#   The closed panel ignores its queued callback. The stale write returns HTTP 409 and restores the current revision. Two reads preserve the first 50 rows and selection. A click emits one selection. Repainting and remounting emit no query or selection.
 #   Both editors return the expected ordered IDs for mixed-script searches, quoted and escaped spaces, literal operators and misses.
 #   The standalone application returns the same IDs and selection. Each edit produces one result read. The disconnected list preserves order and selection across resize.
 #   Three rapid edits issue two result reads. Only the last page is published. A late activation selects its requested row. Invalidating a completed read prevents publication.

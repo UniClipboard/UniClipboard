@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -26,8 +27,8 @@ func TestTrayIconPickerAllOptionsAndStability(t *testing.T) {
 		}
 	}
 
-	d := &viewState{live: &liveState{}}
-	cfg := config.Default()
+	d := fixtureView(&viewState{page: "settings", live: fixtureBinding(&fixtureOptions{})})
+	cfg := settings.Fields(config.Default())
 	dark := false
 
 	render := func() {
@@ -36,7 +37,7 @@ func TestTrayIconPickerAllOptionsAndStability(t *testing.T) {
 
 			k.SettingsContent(desktopkit.SettingsContentProps{Label: d.tr("外观")}, func() {
 
-				ui.DynamicOn(d.viewRevision().Get, func(_ uint64) {
+				ui.DynamicOn(d.updates.settings.signal().Get, func(_ uint64) {
 					d.liveAppearanceContent(k, &cfg, d.publishView)
 				})
 			})

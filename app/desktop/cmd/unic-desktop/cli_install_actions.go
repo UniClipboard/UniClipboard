@@ -7,7 +7,7 @@ import (
 	"os"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cliinstall"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/commands"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/commands"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
 )
 

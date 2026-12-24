@@ -1,4 +1,4 @@
-// Package history implements Desktop history reads independently of the renderer.
+// Package history defines shared search values and presentation facts.
 package history
 
 import (

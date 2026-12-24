@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
+	"github.com/uniclipboard/unic/app/desktop/internal/panelhost"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -30,7 +31,7 @@ func TestQuickPanelMultiSelectOrderSearchReorderAndMerge(t *testing.T) {
 		{id: "b", title: "Beta full", text: "Beta full", kind: panelmodel.Link, source: "本机", age: "1m"},
 		{id: "c", title: "Gamma", text: "Gamma full", kind: panelmodel.Code, source: "本机", age: "2m"},
 	}
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme: "light",
 
 		visible: true,
@@ -93,11 +94,11 @@ func TestQuickPanelMultiSelectOrderSearchReorderAndMerge(t *testing.T) {
 	p.mergeAndApply(true, false)
 	waitFixtureQuick(t, p, func() bool { return !p.queue.Busy() && !p.visible })
 	id, _ := fixtureClipboardResult(clipboard)
-	item, err := p.live.history.live.client.GetHistory(t.Context(), id)
+	item, err := fixtureSession(p.live.history.live).Client.GetHistory(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	merged, err := p.live.history.live.client.HistoryPreview(t.Context(), item)
+	merged, err := fixtureSession(p.live.history.live).Client.HistoryPreview(t.Context(), item)
 	if err != nil || merged != wantMerged {
 		t.Fatalf("applied merged text = %q, %v, want %q", merged, err, wantMerged)
 	}
@@ -111,7 +112,7 @@ func TestQuickPanelMultiSelectNonTextDisablesMerge(t *testing.T) {
 		{id: "t1", title: "Hello", text: "Hello", kind: panelmodel.Text, source: "本机", age: "刚刚"},
 		{id: "img1", title: "shot.png", text: "shot.png", kind: panelmodel.Image, source: "本机", age: "1m"},
 	}
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme: "light",
 
 		visible: true,
@@ -156,7 +157,7 @@ func TestQuickPanelMultiSelectStartFloatingStack(t *testing.T) {
 		{id: "img1", title: "shot.png", text: "shot.png", kind: panelmodel.Image, source: "本机", age: "1m"},
 	}
 	var startedIDs []string
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme: "light",
 
 		visible: true,
@@ -201,7 +202,7 @@ func TestQuickPanelMultiSelectRenderUI(t *testing.T) {
 		{id: "e2", title: "https://unic.app/docs", text: "https://unic.app/docs", kind: panelmodel.Link, source: "本机", age: "1m"},
 		{id: "e3", title: "cover.png", text: "cover.png", kind: panelmodel.Image, source: "iPhone", age: "2m"},
 	}
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme: "light",
 
 		visible: true,
@@ -253,7 +254,7 @@ func TestQuickPanelMultiSelectSatelliteCapScrollAndDragReorder(t *testing.T) {
 			age:    "刚刚",
 		})
 	}
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme: "light",
 
 		visible: true,
@@ -327,7 +328,7 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 		{id: "e2", title: "nginx reload", text: "nginx reload", kind: panelmodel.Text, source: "本机", age: "1m"},
 		{id: "e3", title: "redis cli", text: "redis cli", kind: panelmodel.Text, source: "本机", age: "2m"},
 	}
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme: "light",
 
 		visible: true,
@@ -402,7 +403,7 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 		cmd = ui.Ctrl
 	}
 	tt.Key(cmd, ui.Key2)
-	if !p.visible || p.live.system.Busy {
+	if !p.visible || p.live.system.IsBusy() {
 		t.Fatal("Cmd+2 in multi-select should not paste or close the panel")
 	}
 	if !slices.Equal(p.queue.IDs(), []string{"e1", "e2"}) {
@@ -538,7 +539,7 @@ func TestQuickPanelLiveMergeFullTextAndSuppressCue(t *testing.T) {
 	t.Cleanup(cancel)
 
 	client := api.NewClient(sock)
-	p := newLiveQuick(ctx, client, "light", nil)
+	p := fixtureLiveQuick(ctx, client, "light", nil)
 	clipStub := &stubQuickPanelClipboard{}
 	platStub := &stubQuickPanelPlatform{target: quickpanel.Target{ID: 1, PID: 100, Name: "Notes"}, ownsForeground: true}
 	ctrl := quickpanel.New(quickpanel.Options{
@@ -654,7 +655,7 @@ func TestQuickPanelLiveMergeFailurePreservesSelectionAndCancelDropsStale(t *test
 	t.Cleanup(cancel)
 
 	client := api.NewClient(sock)
-	p := newLiveQuick(ctx, client, "light", nil)
+	p := fixtureLiveQuick(ctx, client, "light", nil)
 	clipStub := &stubQuickPanelClipboard{}
 	platStub := &stubQuickPanelPlatform{
 		target:         quickpanel.Target{ID: 1, PID: 100, Name: "Notes"},
@@ -745,7 +746,7 @@ func TestQuickPanelLiveMergeFailurePreservesSelectionAndCancelDropsStale(t *test
 func TestQuickPanelMultiSelectHTMLOnlyRejected(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	p := newLiveQuick(ctx, api.NewClient("/nonexistent.sock"), "light", nil)
+	p := fixtureLiveQuick(ctx, api.NewClient("/nonexistent.sock"), "light", nil)
 	p.live.history.live.items = map[string]api.HistoryItem{
 		"t1":    {ID: "t1", Kind: "text", Parts: []api.HistoryPart{{MIME: engine.MimeText}}},
 		"html1": {ID: "html1", Kind: "text", Parts: []api.HistoryPart{{MIME: "text/html"}}},
@@ -824,12 +825,8 @@ func TestQuickPanelPostHidePasteFailurePreservesMergeQueueOnReopen(t *testing.T)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 
-	pp := &ProcessPanel{
-		ctx:      ctx,
-		client:   api.NewClient("/nonexistent.sock"),
-		native:   &capturedPlatform{},
-		settings: config.Default,
-	}
+	client := api.NewClient("/nonexistent.sock")
+	pp := NewProcessPanel(panelhost.New(ctx, client, nil, config.Default, &stubQuickPanelPlatform{}), nil)
 	q := pp.newOpenState(false)
 	pp.state = q
 
@@ -837,7 +834,7 @@ func TestQuickPanelPostHidePasteFailurePreservesMergeQueueOnReopen(t *testing.T)
 	platStub := &stubQuickPanelPlatform{target: quickpanel.Target{ID: 1, Name: "Notes"}, ownsForeground: true, pasteErr: quickpanel.ErrInput}
 	ctrl := quickpanel.New(quickpanel.Options{
 		Context:   ctx,
-		Client:    pp.client,
+		Client:    client,
 		Clipboard: clipStub,
 		Platform:  platStub,
 		Dispatch:  func(fn func()) { q.live.mergeDone <- fn },
@@ -956,7 +953,7 @@ func TestQuickPanelTerminalSubmitFailureRotatesRequestIDOnRetry(t *testing.T) {
 	t.Cleanup(func() { _ = srv.Close(); _ = ln.Close() })
 
 	client := api.NewClient(sock)
-	p := newLiveQuick(ctx, client, "light", nil)
+	p := fixtureLiveQuick(ctx, client, "light", nil)
 	clipStub := &stubQuickPanelClipboard{}
 	platStub := &stubQuickPanelPlatform{target: quickpanel.Target{ID: 1, Name: "Notes"}, ownsForeground: true}
 	ctrl := quickpanel.New(quickpanel.Options{
@@ -1020,7 +1017,7 @@ func TestQuickPanelMultiSelectIMECompositionProtectsSpace(t *testing.T) {
 		{id: "e1", title: "你好世界", text: "你好世界", kind: panelmodel.Text, source: "本机", age: "刚刚"},
 		{id: "e2", title: "其他条目", text: "其他条目", kind: panelmodel.Text, source: "本机", age: "1m"},
 	}
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme: "light",
 
 		visible: true,
@@ -1068,7 +1065,7 @@ func TestQuickPanelMultiSelectImageGridScrollsTwoRows(t *testing.T) {
 	for i := range rows {
 		rows[i] = qpEntry{id: "img-" + string(rune('a'+i)), title: "img", kind: panelmodel.Image, source: "本机"}
 	}
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme: "light",
 
 		visible: true,
@@ -1103,7 +1100,7 @@ func TestQuickPanelMultiSelectToggleStackDisplayMode(t *testing.T) {
 	entries := []qpEntry{
 		{id: "a", title: "Alpha", text: "Alpha", kind: panelmodel.Text, source: "本机", age: "刚刚"},
 	}
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme: "light",
 
 		visible: true,
@@ -1164,7 +1161,7 @@ func TestMergeShortcutBindingMulti(t *testing.T) {
 func TestQuickPanelNeverRendersInlineErrorAlert(t *testing.T) {
 	ctx := t.Context()
 
-	pp := NewProcessPanelWithPlatform(ctx, api.NewClient("/nonexistent.sock"), &stubQuickPanelClipboard{}, config.Default, nil, &stubQuickPanelPlatform{})
+	pp := NewProcessPanel(panelhost.New(ctx, api.NewClient("/nonexistent.sock"), &stubQuickPanelClipboard{}, config.Default, &stubQuickPanelPlatform{}), nil)
 
 	// 1. Missing paste target open -> dismiss -> reopen renders no alert.
 	q := pp.newOpenState(false)

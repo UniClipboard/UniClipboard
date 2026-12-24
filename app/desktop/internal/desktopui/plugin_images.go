@@ -3,8 +3,8 @@ package desktopui
 import (
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
-	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/marketplace"
+	"github.com/uniclipboard/unic/internal/localdata"
 )
 
 func (d *viewState) decodePluginImage(data []byte) ui.ImageSource {
@@ -28,15 +28,15 @@ func (d *viewState) decodePluginImage(data []byte) ui.ImageSource {
 	return bitmap
 }
 
-func pluginImplementationID(item api.PluginInfo) string {
+func pluginImplementationID(item localdata.PluginInfo) string {
 	return marketplace.Implementation(item)
 }
 
-func (d *viewState) installedPluginCatalog(item api.PluginInfo) (api.MarketplaceEntry, bool) {
+func (d *viewState) installedPluginCatalog(item localdata.PluginInfo) (localdata.MarketplaceEntry, bool) {
 	return d.marketplaceEntry(pluginImplementationID(item))
 }
 
-func (d *viewState) installedPluginImage(item api.PluginInfo, catalog api.MarketplaceEntry) ui.ImageSource {
+func (d *viewState) installedPluginImage(item localdata.PluginInfo, catalog localdata.MarketplaceEntry) ui.ImageSource {
 	if image := d.decodePluginImage(item.IconPNG); image != nil {
 		return image
 	}
@@ -49,16 +49,16 @@ func (d *viewState) installedPluginImage(item api.PluginInfo, catalog api.Market
 	return d.decodePluginImage(catalog.IconPNG)
 }
 
-func (d *viewState) marketplacePluginImage(entry api.MarketplaceEntry) ui.ImageSource {
+func (d *viewState) marketplacePluginImage(entry localdata.MarketplaceEntry) ui.ImageSource {
 	if item, ok := d.installedExternalPlugin(entry.ID); ok {
 		return d.installedPluginImage(item, entry)
 	}
 	return d.decodePluginImage(entry.IconPNG)
 }
 
-func (d *viewState) pluginForSyncInstance(id string) (api.PluginInfo, api.MarketplaceEntry, bool) {
+func (d *viewState) pluginForSyncInstance(id string) (localdata.PluginInfo, localdata.MarketplaceEntry, bool) {
 	if id == "" {
-		return api.PluginInfo{}, api.MarketplaceEntry{}, false
+		return localdata.PluginInfo{}, localdata.MarketplaceEntry{}, false
 	}
 	if item, ok := d.installedExternalPlugin(id); ok {
 		entry, _ := d.installedPluginCatalog(item)
@@ -72,7 +72,7 @@ func (d *viewState) pluginForSyncInstance(id string) (api.PluginInfo, api.Market
 		}
 	}
 	entry, _ := d.marketplaceEntry(id)
-	return api.PluginInfo{}, entry, false
+	return localdata.PluginInfo{}, entry, false
 }
 
 func (d *viewState) syncPluginImage(instanceID string) ui.ImageSource {

@@ -17,7 +17,7 @@ type Filters struct {
 
 func (c Filters) Query() engineapi.HistorySearchQuery { return Query(c.HistoryCriteria) }
 
-func singleSearchValue(value string) []string {
+func SingleSearchValue(value string) []string {
 	if value == "" {
 		return nil
 	}
@@ -53,7 +53,7 @@ func (c Filters) Selected(dim, value string) bool {
 // dismissed panel. A blank value removes the entire dimension.
 func editSearchValues(values []string, value string, multiple bool) []string {
 	if value == "" || !multiple {
-		return singleSearchValue(value)
+		return SingleSearchValue(value)
 	}
 	if i := slices.Index(values, value); i >= 0 {
 		if len(values) == 1 {
@@ -114,7 +114,7 @@ func (c Filters) Without(dim string) Filters {
 	case "tag":
 		c.Tags = nil
 		if id, ok := strings.CutPrefix(c.Scope, "tag:"); ok {
-			c.Tags = singleSearchValue(id)
+			c.Tags = SingleSearchValue(id)
 		}
 	default:
 		return c.Edit(dim, "")

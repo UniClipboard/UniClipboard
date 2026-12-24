@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"runtime"
 	"slices"
 	"sync"
@@ -12,15 +13,19 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	win "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/window"
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
+	"github.com/uniclipboard/unic/app/desktop/internal/display"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
+	"github.com/uniclipboard/unic/app/desktop/internal/previewhost"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
 	"github.com/uniclipboard/unic/app/desktop/internal/setuphost"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupui"
+	"github.com/uniclipboard/unic/app/desktop/internal/waylandbinds"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -363,13 +368,18 @@ func (s *desktopSession) openHistory(flow *setupflow.Flow) {
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.startup.send("history", "")
 	auditEnabled := s.settings.Current().Audit.Enabled
-	screen := desktopui.NewDesktopWithAudit(ctx, s.g.c, auditEnabled)
+	application := win.NewDesktop(ctx, s.g.c)
+	application.Details.Originals = previewhost.Originals
+	screen := desktopui.NewDesktop(application.Bind(), auditEnabled)
 	if s.startup != nil {
 		screen.OnFirstHistoryFrame(func() { s.startup.send("", "ready") })
 	}
 	screen.SetPreferredLanguages(mygo.App.PreferredLanguages())
 	screen.SetOpenExternal(host.OpenHTTPURL)
 	screen.SetTextClipboard(func(text string) error { mygo.Clipboard.WriteText(text); return nil })
+	if runtime.GOOS == "linux" && waylandbinds.IsWaylandSession(runtime.GOOS, display.Detect(runtime.GOOS) == display.Wayland, os.Getenv) {
+		screen.SetWaylandExport(waylandbinds.Exporter(waylandbinds.DetectCompositor(os.Getenv), waylandbinds.DefaultCommandSpec(), waylandbinds.DefaultConfigDir()))
+	}
 	screen.SetLANAddressLookup(host.LANIPv4)
 	screen.SetHistoryFiles(host.PickHistoryExport, cuehelper.ExecuteOpenEffect)
 	bindStorageActions(screen, s.g.win, s.dir)
@@ -418,7 +428,7 @@ func (s *desktopSession) openHistory(flow *setupflow.Flow) {
 			return err
 		}, fallback.Close)
 	}
-	screen.SetUpdater(
+	application.Updates.Configure(
 		func() desktopmodel.UpdateStatus {
 			s.g.mu.Lock()
 			defer s.g.mu.Unlock()

@@ -30,8 +30,10 @@ unic-desktop --quick-panel / --role quick-panel --+
 | `internal/board` | Native clipboard access |
 | `boardui` | Public native BoardUI controls and source-bound resources |
 | `internal/desktopkit` | Application-only compositions using the shared BoardUI presentation |
-| `internal/desktopui` | Shared renderer, editor and remaining service bindings |
+| `internal/desktopui` | Retained views, editor state, semantic actions and drawing resources |
+| `internal/desktopapp/window` | Per-opening service connection, event inbox, cancellation, results and workspace assembly |
 | `internal/desktopapp/history` | Per-window search, filters, counts, paging, active row, preview scheduling, history edits and event recovery |
+| `internal/panelhost` | Native target ownership, controller, keyboard routing and placement |
 | `internal/previewhost` | Optional native image decoding and private mapped files |
 | `internal/desktopapp/settings` | Revision checks, pending edits and saved configuration |
 | `internal/desktopapp/delivery` | History sends, retries, operation progress, receipts and Quick Panel queue confirmation |
@@ -42,7 +44,7 @@ unic-desktop --quick-panel / --role quick-panel --+
 | `internal/desktopapp/{cloud,about}` | Accounts, relay usage, announcements and sponsor data |
 | `internal/desktopapp/{commands,storage}` | CLI actions and storage operations. The host supplies installation and file dialogs |
 | `internal/desktopapp/refresh` | Service event routing and scoped reads of configuration, tags, devices and plugins |
-| `internal/desktopmodel` | Accepted search criteria and read-only page values |
+| `internal/desktopmodel` | Per-feature display values and action contracts shared by views and application sessions |
 | `internal/i18n` | Embedded translation catalogue and lookup |
 | `internal/desktopdemo` | Independent preview launcher and synthetic fixtures |
 

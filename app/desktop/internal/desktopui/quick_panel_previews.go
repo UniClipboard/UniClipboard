@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -220,8 +219,6 @@ func (p *quickPanelState) copySmartPreviewText(text string) {
 	}
 	if p.live != nil && p.live.history != nil && p.live.history.copyText != nil {
 		_ = p.live.history.copyText(text)
-	} else {
-		mygo.Clipboard.WriteText(text)
 	}
 	p.input.Focus()
 }
@@ -411,7 +408,7 @@ func (p *quickPanelState) quickSmartPreviewActions(e *qpEntry) []qpAction {
 	if !ok {
 		return nil
 	}
-	available := !p.live.history.live.busy && (p.live.system == nil || !p.live.system.Busy)
+	available := !p.live.history.live.busy && (p.live.system == nil || !p.live.system.IsBusy())
 	var out []qpAction
 	switch {
 	case v.verificationCode != "":

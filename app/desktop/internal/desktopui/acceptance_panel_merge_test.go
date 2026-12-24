@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/panelhost"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -94,14 +95,15 @@ func checkPanelMergeRecovery(ctx context.Context, t *testing.T, client *api.Clie
 	platform.ownsForeground = true
 	platform.pasteErr = quickpanel.ErrInput
 	board := &stubQuickPanelClipboard{}
-	host := &ProcessPanel{ctx: ctx, client: panelClient, native: &capturedPlatform{Platform: platform}, clipboard: board, settings: config.Default}
+	native := panelhost.New(ctx, panelClient, board, config.Default, platform)
+	host := NewProcessPanel(native, nil)
 	open := func(target uintptr) (*quickPanelState, *ui.Tester) {
-		host.native.target = quickpanel.Target{ID: target, Name: "Editor"}
+		native.Prepare(quickpanel.Target{ID: target, Name: "Editor"}, "")
 		q := host.newOpenState(false)
 		host.state = q
 		pending := q.live.mergeDone
 		q.live.system = quickpanel.New(quickpanel.Options{
-			Context: ctx, Client: panelClient, Platform: host.native, Clipboard: board, Dispatch: func(fn func()) { pending <- fn },
+			Context: ctx, Client: panelClient, Platform: native, Clipboard: board, Dispatch: func(fn func()) { pending <- fn },
 			Visible: func(v bool) { q.visible = v }, Changed: func() {},
 		})
 		q.live.system.Open()
@@ -130,7 +132,7 @@ func checkPanelMergeRecovery(ctx context.Context, t *testing.T, client *api.Clie
 		q.mergeAndApply(true, false)
 		waitLiveService(ctx, t, "local-only merge and target handoff", func() bool {
 			q.live.poll(q)
-			return !q.visible && !q.live.system.Busy
+			return !q.visible && !q.live.system.IsBusy()
 		})
 	}
 	q, view := open(1)
@@ -153,7 +155,7 @@ func checkPanelMergeRecovery(ctx context.Context, t *testing.T, client *api.Clie
 		q.live.poll(q)
 		return !q.queue.Busy()
 	})
-	if posts.Load() != 1 || !q.visible || q.live.system.Busy || len(platform.pasted) > 0 || len(rows()) != len(before)+1 {
+	if posts.Load() != 1 || !q.visible || q.live.system.IsBusy() || len(platform.pasted) > 0 || len(rows()) != len(before)+1 {
 		t.Fatal("unconfirmed merge was not left open for deliberate reconciliation")
 	}
 	apply(q)
@@ -162,7 +164,7 @@ func checkPanelMergeRecovery(ctx context.Context, t *testing.T, client *api.Clie
 	}
 	view.Close()
 	host.release(q, false)
-	if host.native.target.ID != 0 {
+	if target, _ := native.Capture(); target.ID != 0 {
 		t.Fatal("standby retained the previous target")
 	}
 	platform.pasteErr = nil
@@ -182,7 +184,7 @@ func checkPanelMergeRecovery(ctx context.Context, t *testing.T, client *api.Clie
 	}
 	captureLiveFrame(t, satellite, "panel-merge-queue")
 	captureLiveFrame(t, secondView, "panel-merge-retry")
-	if !again.visible || again.live.system.Busy || !slices.Equal(platform.pasted, []uintptr{1}) || !slices.Equal(again.queue.IDs(), ids) || again.mergeSeparator().id != "comma" {
+	if !again.visible || again.live.system.IsBusy() || !slices.Equal(platform.pasted, []uintptr{1}) || !slices.Equal(again.queue.IDs(), ids) || again.mergeSeparator().id != "comma" {
 		t.Fatal("opening retried automatically or lost the ordered selection")
 	}
 	apply(again)

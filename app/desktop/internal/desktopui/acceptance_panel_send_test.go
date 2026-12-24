@@ -82,8 +82,8 @@ func checkQuickPanelHistorySend(ctx context.Context, t *testing.T, client *api.C
 		})
 	})
 
-	p := newLiveQuick(ctx, panelClient, "light", nil)
-	defer p.live.history.live.cancel()
+	p := fixtureLiveQuick(ctx, panelClient, "light", nil)
+	defer p.live.history.live.Events.Close()
 	var notices []cuemodel.SendNotice
 	p.onSendQueued = func(n cuemodel.SendNotice) { notices = append(notices, n) }
 	view := ui.NewTesterWith(p.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
@@ -92,10 +92,10 @@ func checkQuickPanelHistorySend(ctx context.Context, t *testing.T, client *api.C
 	waitLiveService(ctx, t, "panel send row and peer", func() bool {
 		view.Frame()
 		row = slices.IndexFunc(p.rows, func(entry qpEntry) bool { return entry.id == historyID })
-		return row >= 0 && len(p.live.history.live.devices.Peers()) == 1
+		return row >= 0 && len(p.live.history.live.Devices.Peers()) == 1
 	})
 	p.selectRow(row)
-	peer := p.live.history.live.devices.Peers()[0]
+	peer := p.live.history.live.Devices.Peers()[0]
 	if !p.canSendActive() || peer.ID != peerID {
 		t.Fatal("panel did not load the paired device")
 	}

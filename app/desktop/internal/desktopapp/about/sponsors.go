@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/about"
 	"github.com/uniclipboard/unic/internal/releaseinfo"
 )
 
@@ -23,20 +24,9 @@ const (
 	maxSponsorsCount      = 64
 )
 
-// Sponsor matches the public website feed returned by GET /api/v1/sponsors.
-type Sponsor struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	URL    string `json:"url,omitempty"`
-	Since  string `json:"since,omitempty"`
-	Note   string `json:"note,omitempty"`
-	Avatar string `json:"avatar,omitempty"`
-	Tier   string `json:"tier,omitempty"`
-}
-
 type sponsorsResponse struct {
-	Items []Sponsor `json:"items"`
-	Count int       `json:"count"`
+	Items []port.Sponsor `json:"items"`
+	Count int            `json:"count"`
 }
 
 func allowedSponsorURL(raw string) bool {
@@ -54,14 +44,6 @@ func allowedSponsorURL(raw string) bool {
 	return false
 }
 
-func AllowedExternalURL(raw string) bool {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.User != nil || u.Host == "" {
-		return false
-	}
-	return u.Scheme == "https" || u.Scheme == "http"
-}
-
 func sponsorHTTPClient() *http.Client {
 	return &http.Client{
 		Timeout: sponsorsFetchTimeout,
@@ -74,7 +56,7 @@ func sponsorHTTPClient() *http.Client {
 	}
 }
 
-func fetchSponsorsHTTP(ctx context.Context) ([]Sponsor, error) {
+func fetchSponsorsHTTP(ctx context.Context) ([]port.Sponsor, error) {
 	endpoint := strings.TrimSpace(os.Getenv("UNIC_SPONSORS_API_URL"))
 	if endpoint == "" {
 		endpoint = defaultSponsorsAPIURL
@@ -108,12 +90,12 @@ func fetchSponsorsHTTP(ctx context.Context) ([]Sponsor, error) {
 	return ParseSponsorsJSON(data)
 }
 
-func ParseSponsorsJSON(data []byte) ([]Sponsor, error) {
+func ParseSponsorsJSON(data []byte) ([]port.Sponsor, error) {
 	var payload sponsorsResponse
 	if err := json.Unmarshal(data, &payload); err != nil {
 		return nil, err
 	}
-	out := make([]Sponsor, 0, min(len(payload.Items), maxSponsorsCount))
+	out := make([]port.Sponsor, 0, min(len(payload.Items), maxSponsorsCount))
 	for i, item := range payload.Items {
 		if len(out) >= maxSponsorsCount {
 			break
@@ -162,10 +144,9 @@ func fetchSponsorAvatarHTTP(ctx context.Context, rawURL string) ([]byte, error) 
 // Sponsors loads only while About is visible. Leaving the page cancels
 // pending requests. Completed list and avatar receipts remain per window.
 type Sponsors struct {
-	Fetch       func(context.Context) ([]Sponsor, error)
+	port.SponsorsState
+	Fetch       func(context.Context) ([]port.Sponsor, error)
 	FetchAvatar func(context.Context, string) ([]byte, error)
-	Loaded      bool
-	Items       []Sponsor
 	done        map[string]bool
 	cancel      context.CancelFunc
 }
@@ -248,4 +229,8 @@ func (s *Sponsors) avatars(ctx context.Context, post func(func()), decode func(s
 			})
 		}()
 	}
+}
+
+func (s *Sponsors) Bind() port.Sponsors {
+	return port.Sponsors{SponsorsState: &s.SponsorsState, SponsorsActions: s}
 }

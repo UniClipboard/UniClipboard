@@ -146,7 +146,7 @@ func TestQuickPanelBottomUpFallbackAnchorAndStableSatellite(t *testing.T) {
 func TestQuickPanelBottomUpOverflowInitialScrollShowsNewestItems(t *testing.T) {
 	p, _ := newFixtureQuickWithClipboard(t, "dark", "history")
 	// Stop background fixture sync so synthetic overflow rows are never overwritten by async refreshes.
-	p.live.history.live.cancel()
+	p.live.history.live.Events.Close()
 	p.bottomUp = true
 	// Simulate opening empty while async loadHistory is in-flight.
 	p.live.history.entries = nil

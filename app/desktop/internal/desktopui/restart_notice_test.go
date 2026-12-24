@@ -6,13 +6,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
-
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	catalog "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/marketplace"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -20,14 +20,14 @@ import (
 func newRestartNoticeTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	d := &viewState{page: "settings",
+	d := fixtureView(&viewState{page: "settings",
 		theme:  "light",
 		layout: "list", settings: desktopkit.NavState{Value: "plugins"},
 		deviceList: desktopkit.SourceState{Value: "local"},
-	}
-	d.live = &liveState{
-		ctx:     ctx,
-		cancel:  cancel,
+	})
+	d.live = fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
 		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
 		loaded:  true,
 		loading: true, // suppress background refresh in unit test
@@ -37,8 +37,8 @@ func newRestartNoticeTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 		items:   map[string]api.HistoryItem{},
 
 		config: settings.New(config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}}),
-		market: marketplace.Session{Loaded: true},
-	}
+		market: marketplace.Session{SessionState: catalog.SessionState{Loaded: true}},
+	})
 	return &Desktop{d: d}, cancel
 }
 
@@ -133,8 +133,10 @@ func TestRestartWarningButtonInGeneralSettingsAndDevices(t *testing.T) {
 	// 1. Settings -> Appearance with windowFrame mismatch (host-only restart).
 	frame := false
 	screen.d.windowFrame = &frame
-	screen.d.live.config.Current().RestartRequired = nil
-	screen.d.live.config.Current().Config.Desktop.SystemWindowFrame = true
+	snapshot := *fixtureSession(screen.d.live).Settings.Current()
+	snapshot.RestartRequired = nil
+	snapshot.Config.Desktop.SystemWindowFrame = true
+	fixtureSession(screen.d.live).Settings.Observe(snapshot)
 	screen.d.settings.Value = "appearance"
 
 	tt := ui.NewTester(screen.View, 1100, 720)

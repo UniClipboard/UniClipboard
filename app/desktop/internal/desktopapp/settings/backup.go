@@ -7,11 +7,12 @@ import (
 	"io"
 	"sort"
 
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 // MaxSettingsBackupBytes bounds native backup reads and parser input.
-const MaxSettingsBackupBytes = 256 << 10
+const MaxSettingsBackupBytes = model.MaxSettingsBackupBytes
 const settingsBackupFormat = "unic-portable-preferences"
 const settingsBackupVersion = 2
 
@@ -63,7 +64,7 @@ type BackupDocument struct {
 	Preferences json.RawMessage `json:"preferences"`
 }
 
-type BackupChange struct{ Key, Before, After string }
+type BackupChange = model.BackupChange
 type BackupPreview struct {
 	prefs    portableSettings
 	revision string
@@ -240,15 +241,31 @@ func PreviewBackup(data []byte, current config.State) (*BackupPreview, error) {
 
 // ConfirmBackup binds the user's review to the original revision. Only the
 // allowlisted values are retained in the preview and reapplied on acceptance.
-func (s *Session) ConfirmBackup(preview *BackupPreview) (Edit, error) {
+func (s *Session) ConfirmBackup(preview *BackupPreview) (model.Edit, error) {
 	if s.saved.Revision != preview.revision || s.needsRead || s.pending != nil {
-		return Edit{}, conflict()
+		return nil, conflict()
 	}
 	if err := preview.prefs.apply(s.saved.Config).Validate(); err != nil {
-		return Edit{}, errors.New("settings backup values are invalid")
+		return nil, errors.New("settings backup values are invalid")
 	}
 	prefs := preview.prefs
-	return Edit{apply: func(c *config.Config) { *c = prefs.apply(*c) }}.At(preview.revision), nil
+	return edit{apply: func(c *config.Config) { *c = prefs.apply(*c) }}.At(preview.revision), nil
 }
 
 func (p *BackupPreview) Preferences() portableSettings { return p.prefs }
+
+// Backup binds the picker and review to the same service revision.
+func (s *Session) Backup() model.Backup {
+	current := *s.Current()
+	return model.Backup{
+		Export: func() ([]byte, error) { return EncodeBackup(current.Config) },
+		Preview: func(data []byte) (*model.BackupPreview, error) {
+			p, err := PreviewBackup(data, current)
+			if err != nil {
+				return nil, err
+			}
+			return &model.BackupPreview{Changes: p.Changes,
+				Confirm: func() (model.Edit, error) { return s.ConfirmBackup(p) }}, nil
+		},
+	}
+}

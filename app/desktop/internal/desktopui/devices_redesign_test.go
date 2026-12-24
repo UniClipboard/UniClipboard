@@ -16,13 +16,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	devmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -68,7 +67,7 @@ func TestFormatSeenSecondsVsLastActiveMs(t *testing.T) {
 }
 
 func TestDeviceAggregateStatus(t *testing.T) {
-	d := &viewState{language: "zh-CN", live: &liveState{}}
+	d := fixtureView(&viewState{language: "zh-CN", live: fixtureBinding(&fixtureOptions{})})
 	cases := []struct {
 		name   string
 		dev    device
@@ -197,13 +196,13 @@ func TestBatchPauseButtonVisibility(t *testing.T) {
 }
 
 func TestPreciseInlineApprovalFiltering(t *testing.T) {
-	d := &viewState{live: &liveState{}, deviceTask: "invite"}
+	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{}), deviceTask: "invite"})
 	status := api.Status{Pending: []api.PendingPeer{
 		{ID: "old-peer", Name: "Old", Revision: 3, ByCode: true, Paths: []engineapi.DeviceBinding{{ID: "b0", InstanceID: "e2e.work", State: "pending"}}},
 	}}
-	d.live.devices.Accept(status, false)
+	fixtureSession(d.live).Devices.Accept(status, false)
 	d.projectPending()
-	d.live.devices.OpenPairing("e2e.work", []string{"e2e.work"})
+	d.live.Devices.OpenPairing("e2e.work", []string{"e2e.work"})
 	// Pre-existing pending request must NOT hijack the pairing sheet.
 	if got := d.matchingInlinePending(); got != nil {
 		t.Fatalf("pre-existing pending hijacked inline approval: %+v", got)
@@ -214,7 +213,7 @@ func TestPreciseInlineApprovalFiltering(t *testing.T) {
 		ID: "other-be", Name: "Other", Revision: 1, ByCode: false,
 		Paths: []engineapi.DeviceBinding{{ID: "b1", InstanceID: "builtin.tailcat", State: "pending"}},
 	})
-	d.live.devices.Accept(status, false)
+	fixtureSession(d.live).Devices.Accept(status, false)
 	d.projectPending()
 	if got := d.matchingInlinePending(); got != nil {
 		t.Fatalf("different-backend pending hijacked inline approval: %+v", got)
@@ -225,7 +224,7 @@ func TestPreciseInlineApprovalFiltering(t *testing.T) {
 		ID: "new-peer", Name: "New", Revision: 1, ByCode: false,
 		Paths: []engineapi.DeviceBinding{{ID: "b2", InstanceID: "e2e.work", State: "pending"}},
 	})
-	d.live.devices.Accept(status, false)
+	fixtureSession(d.live).Devices.Accept(status, false)
 	d.projectPending()
 	got := d.matchingInlinePending()
 	if got == nil || got.id != "new-peer" {
@@ -234,7 +233,7 @@ func TestPreciseInlineApprovalFiltering(t *testing.T) {
 
 	// When waiting on join.ID, ONLY join.ID matches.
 	d.deviceTask = "wait"
-	d.live.devices.Pairing.Join = &devices.Join{ID: "other-be"}
+	d.live.Devices.Pairing.Join = &devmodel.Join{ID: "other-be"}
 	got = d.matchingInlinePending()
 	if got == nil || got.id != "other-be" {
 		t.Fatalf("wait mode expected join.ID match (other-be), got %+v", got)
@@ -260,21 +259,21 @@ func TestTrustedDevicePendingPathRejectUsesRemoveBinding(t *testing.T) {
 			}, nil
 		})
 	})
-	d := &viewState{devices: []device{
+	d := fixtureView(&viewState{devices: []device{
 		{id: "local", name: "Local"},
 		{id: "trusted-1", name: "Work PC", revision: 5, bindings: []deviceBinding{
 			{id: "b-auth", instanceID: "builtin.tailcat", state: "authorized", syncEnabled: true, revision: 2},
 			{id: "b-pend", instanceID: "e2e.work", state: "pending", syncEnabled: true, revision: 7},
 		}},
 	},
-		live: &liveState{
-			ctx:     ctx,
-			cancel:  cancel,
+		live: fixtureBinding(&fixtureOptions{
+			ctx: ctx,
+
 			client:  client,
 			jobs:    make(chan func(context.Context) func(), 4),
 			results: make(chan func(), 8),
-		}}
-	d.live.devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: "trusted-1", Name: "Work PC", Revision: 5}}, Pending: []api.PendingPeer{
+		})})
+	fixtureSession(d.live).Devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: "trusted-1", Name: "Work PC", Revision: 5}}, Pending: []api.PendingPeer{
 		{
 			ID: "trusted-1", Name: "Work PC", Revision: 5,
 			Paths: []engineapi.DeviceBinding{
@@ -289,14 +288,14 @@ func TestTrustedDevicePendingPathRejectUsesRemoveBinding(t *testing.T) {
 			},
 		}}}, false)
 	d.projectPending()
-	go d.live.work()
+	go fixtureSession(d.live).Work()
 
 	drain := func(label string) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			select {
-			case f := <-d.live.results:
+			case f := <-fixtureSession(d.live).Results:
 				f()
 			default:
 			}
@@ -309,7 +308,7 @@ func TestTrustedDevicePendingPathRejectUsesRemoveBinding(t *testing.T) {
 	}
 
 	// 1. Rejecting pending path on trusted device MUST call DELETE /v1/bindings/b-pend?revision=7, NEVER Reject or Unpair.
-	d.decidePairing(d.live.devices.Review("trusted-1"), desktopmodel.RejectPairing, false, "")
+	d.decidePairing(d.live.Devices.Review("trusted-1"), desktopmodel.RejectPairing, false, "")
 	drain("reject pending path")
 
 	mu.Lock()
@@ -321,7 +320,7 @@ func TestTrustedDevicePendingPathRejectUsesRemoveBinding(t *testing.T) {
 	}
 
 	// 2. Rejecting brand-new pending device MUST call POST /v1/pending/brand-new/reject.
-	d.decidePairing(d.live.devices.Review("brand-new"), desktopmodel.RejectPairing, false, "")
+	d.decidePairing(d.live.Devices.Review("brand-new"), desktopmodel.RejectPairing, false, "")
 	drain("reject brand new")
 
 	mu.Lock()
@@ -373,7 +372,7 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 
 			// Return to devices and check global sync disabled warning + one-click re-enable.
 			d.page = "devices"
-			d.live.config.Current().Config.Sync.Enabled = false
+			d.live.Settings.View().Config.Sync.Enabled = false
 			d.publishView()
 			tt.Frame()
 			if !tt.HasText("全局同步已关闭") || !tt.HasText("开启同步") {
@@ -382,8 +381,8 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 			if err := tt.Click("开启同步"); err != nil {
 				t.Fatal(err)
 			}
-			waitFixtureView(t, tt, func() bool { return d.live.config.Current().Config.Sync.Enabled && !d.live.busy })
-			if !d.live.config.Current().Config.Sync.Enabled {
+			waitFixtureView(t, tt, func() bool { return fixtureSession(d.live).Settings.Current().Config.Sync.Enabled && !d.live.busy })
+			if !fixtureSession(d.live).Settings.Current().Config.Sync.Enabled {
 				t.Fatal("one-click 开启同步 did not re-enable global sync")
 			}
 
@@ -396,7 +395,7 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 			}
 
 			// Freeze service refreshes while simulating zero running pairing channels.
-			d.live.cancel()
+			d.live.Events.Close()
 			for i := range d.syncChannels {
 				d.syncChannels[i].State = "disabled"
 			}
@@ -439,7 +438,7 @@ func TestLiveErrorMessageMappingAndI18n(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, reason := range reasons {
-		msg := liveErrorMessage(&api.Error{Reason: reason, Message: "raw"})
+		msg := fixtureErrorMessage(&api.Error{Reason: reason, Message: "raw"})
 		if strings.TrimSpace(msg) == "" {
 			t.Fatalf("empty message for reason %q", reason)
 		}
@@ -849,15 +848,15 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 				}, nil
 			})
 		})
-		d := &viewState{live: &liveState{
-			ctx:     ctx,
-			cancel:  cancel,
+		d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{
+			ctx: ctx,
+
 			client:  client,
 			jobs:    make(chan func(context.Context) func(), 4),
 			results: make(chan func(), 8),
-		},
-		}
-		go d.live.work()
+		}),
+		})
+		go fixtureSession(d.live).Work()
 
 		pol := engineapi.BindingSyncPolicy{
 			Text:   engineapi.SyncDirectionBidirectional,
@@ -869,7 +868,7 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			select {
-			case f := <-d.live.results:
+			case f := <-fixtureSession(d.live).Results:
 				f()
 			default:
 			}
@@ -1010,7 +1009,7 @@ func TestPairingUnavailableErrorVisual(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	errMsg := liveErrorMessage(&api.Error{Reason: "unavailable", Message: "raw"})
+	errMsg := fixtureErrorMessage(&api.Error{Reason: "unavailable", Message: "raw"})
 	cases := []struct {
 		name  string
 		lang  string
@@ -1029,7 +1028,7 @@ func TestPairingUnavailableErrorVisual(t *testing.T) {
 			d.deviceTask = tc.task
 			d.connectInput = "123-456"
 			d.fieldError = errMsg
-			d.live.devices.Pairing.Backend = "builtin.tailcat"
+			d.live.Devices.Pairing.Backend = "builtin.tailcat"
 			tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{Dark: tc.theme == "dark"})
 			tt.SetScale(2)
 			tt.Frame()

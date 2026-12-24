@@ -8,8 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
-	"github.com/uniclipboard/unic/app/desktop/internal/previewhost"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 )
 
 // The application owns the content cache. Only render resources live here.
@@ -23,8 +22,6 @@ type detailMedia struct {
 
 func (m *detailMedia) decoder() history.Decoder {
 	return history.Decoder{
-		MapOriginal:    previewhost.MapOriginal,
-		RenderOriginal: previewhost.RenderOriginal,
 		HTML: func(s string) string {
 			parsed := richtext.ParseHTML(s)
 			m.rich = richtext.NewDocument(parsed)
@@ -80,7 +77,7 @@ func (m *detailMedia) bind(v history.Detail, previous detailMedia, refresh bool)
 	}
 }
 
-func (l *liveState) prepareDetail(id string, refresh bool) (history.Decoder, func(history.Detail)) {
+func (l *viewBinding) prepareDetail(id string, refresh bool) (history.Decoder, func(history.Detail)) {
 	var media detailMedia
 	return media.decoder(), func(v history.Detail) {
 		media.bind(v, l.media[id], refresh)
@@ -120,7 +117,7 @@ func projectDetail(dst *entry, v history.Detail, media detailMedia) {
 
 func (d *historyView) publishDetail(id string, changed bool) {
 	l := d.live
-	v, ok := l.details.Content[id]
+	v, ok := l.Details.Cached(id)
 	if !ok {
 		delete(l.media, id)
 	}
@@ -142,18 +139,18 @@ func (d *historyView) publishDetail(id string, changed bool) {
 	}
 }
 
-func (l *liveState) dropDetail(d *historyView, id string) { l.details.Drop(id, d.publishDetail) }
-func (l *liveState) releaseSelectedOriginal(d *historyView) {
-	l.details.ReleaseOriginals(d.publishDetail)
+func (l *viewBinding) dropDetail(d *historyView, id string) { l.Details.Drop(id, d.publishDetail) }
+func (l *viewBinding) releaseSelectedOriginal(d *historyView) {
+	l.Details.ReleaseOriginals(d.publishDetail)
 }
 
-func (l *liveState) prefetchDetails(d *historyView, items []entry, first, last int) {
-	l.details.Visible(first, last, len(items), func(i int) string { return items[i].id })
+func (l *viewBinding) prefetchDetails(d *historyView, items []entry, first, last int) {
+	l.Details.Visible(first, last, len(items), func(i int) string { return items[i].id })
 	l.loadDetail(d)
 }
 
-func (l *liveState) loadDetail(d *historyView) {
-	l.details.Update(l.ctx, l.client, history.DetailOutput{
+func (l *viewBinding) loadDetail(d *historyView) {
+	l.Details.Update(l.Context, history.DetailOutput{
 		Current: func() history.DetailFocus {
 			return history.DetailFocus{
 				Items: l.items, Selected: d.selected, Key: l.key,
@@ -161,7 +158,7 @@ func (l *liveState) loadDetail(d *historyView) {
 				Suspended: l.key != d.liveQueryKey() || (l.foregroundLoading && l.key != l.displayedKey),
 			}
 		},
-		Post: l.post, Prepare: l.prepareDetail, Publish: d.publishDetail,
+		Post: l.Events.Post, Prepare: l.prepareDetail, Publish: d.publishDetail,
 		Progress: func(id string, missing, reading bool) {
 			if !reading {
 				l.detailLoadingSince = time.Time{}

@@ -10,29 +10,14 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cloud"
 	"github.com/uniclipboard/unic/internal/cloudauth"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
-// Host delivers completions to the serial owner. Only OpenBrowser runs on
-// a worker. Current and Edit share the window's revision-checked writer.
-type Host struct {
-	Current     func() *config.State
-	Edit        func(settings.Edit)
-	Post        func(func())
-	OpenBrowser func(string) error
-}
-
-type Operation uint8
-
-const (
-	Idle Operation = iota
-	Login
-	Provision
-	Logout
-)
-
 type Session struct {
+	port.SessionState
+	Current func() *config.State
 	// The signed-in session includes credentials. Keep it private even when
 	// the display needs a user label or the current transfer limit.
 	account    cloudauth.Session
@@ -42,17 +27,9 @@ type Session struct {
 	hasFile    bool
 	lastStatAt time.Time
 
-	Operation  Operation
-	BusySince  time.Time
-	Failed     Operation
-	Err        error
 	cancel     context.CancelFunc
 	generation uint64
 
-	Usage          cloudauth.RelayUsage
-	UsageLoading   bool
-	UsageFailed    bool
-	UsageFetchedAt time.Time
 	usageLastTryAt time.Time
 	usageCancel    context.CancelFunc
 
@@ -61,11 +38,12 @@ type Session struct {
 	HTTPClient *http.Client
 }
 
-func (s *Session) Busy() bool     { return s.Operation != Idle }
+func (s *Session) Busy() bool     { return s.Operation != port.Idle }
 func (s *Session) SignedIn() bool { return s.account.EffectiveState() == cloudauth.SessionStateActive }
 func (s *Session) ReauthRequired() bool {
 	return s.account.EffectiveState() == cloudauth.SessionStateReauthRequired
 }
+
 func (s *Session) Label() string          { return s.account.User.DisplayLabel() }
 func (s *Session) HasCredential() bool    { return s.account.DeviceCredential != nil }
 func (s *Session) ActiveCredential() bool { return s.account.HasActiveCredential(time.Now()) }
@@ -139,14 +117,14 @@ func (s *Session) Cancel() {
 	if s.cancel != nil {
 		s.cancel()
 	}
-	s.cancel, s.Operation, s.BusySince = nil, Idle, time.Time{}
-	s.Failed, s.Err = Idle, nil
+	s.cancel, s.Operation, s.BusySince = nil, port.Idle, time.Time{}
+	s.Failed, s.Err = port.Idle, nil
 }
 
 // A worker captures the credential and device identity once. Only the
 // owner may resolve a result against the active profile and current relay.
 type accountRequest struct {
-	op       Operation
+	op       port.Operation
 	dir      string
 	official bool
 	manager  *cloudauth.Manager
@@ -157,26 +135,26 @@ type accountRequest struct {
 
 // Start runs an explicit user action. Provisioning and logout share the
 // profile lock with the service through the existing Cloud manager.
-func (s *Session) Start(parent context.Context, host Host, op Operation) {
-	if s.Busy() || parent.Err() != nil || (op != Login && !s.SignedIn()) {
+func (s *Session) Start(parent context.Context, host port.Host, op port.Operation) {
+	if s.Busy() || parent.Err() != nil || (op != port.Login && !s.SignedIn()) {
 		return
 	}
 	var timeout time.Duration
 	switch op {
-	case Login:
+	case port.Login:
 		timeout = 5 * time.Minute
-	case Provision:
+	case port.Provision:
 		timeout = 30 * time.Second
-	case Logout:
+	case port.Logout:
 		timeout = 15 * time.Second
 	default:
 		return
 	}
-	saved := host.Current()
+	saved := s.Current()
 	dir := profileDir(saved)
 	deviceName := strings.TrimSpace(saved.Config.DeviceName)
 	request := accountRequest{
-		op: op, dir: dir, official: UsesOfficialRelay(saved.Config.Sync.Relay),
+		op: op, dir: dir, official: port.UsesOfficialRelay(settings.RelayView(saved.Config.Sync.Relay)),
 		manager: s.manager(dir, deviceName), account: s.account, login: s.LoginFn,
 		options: cloudauth.LoginOptions{DeviceName: deviceName, HTTPClient: s.HTTPClient, OpenBrowser: host.OpenBrowser},
 	}
@@ -185,7 +163,7 @@ func (s *Session) Start(parent context.Context, host Host, op Operation) {
 	s.generation++
 	generation := s.generation
 	s.cancel, s.Operation, s.BusySince = cancel, op, time.Now()
-	s.Failed, s.Err = Idle, nil
+	s.Failed, s.Err = port.Idle, nil
 	go func() {
 		defer cancel()
 		sess, err := request.run(ctx)
@@ -199,7 +177,7 @@ func (s *Session) Start(parent context.Context, host Host, op Operation) {
 
 func (r *accountRequest) run(ctx context.Context) (cloudauth.Session, error) {
 	sess := r.account
-	if r.op == Login {
+	if r.op == port.Login {
 		login := r.login
 		if login == nil {
 			login = cloudauth.Login
@@ -213,12 +191,12 @@ func (r *accountRequest) run(ctx context.Context) (cloudauth.Session, error) {
 	if ctx.Err() != nil {
 		return cloudauth.Session{}, ctx.Err()
 	}
-	if r.op == Login || r.dir == "" {
+	if r.op == port.Login || r.dir == "" {
 		if _, err := r.manager.SetSession(sess); err != nil {
 			return cloudauth.Session{}, err
 		}
 	}
-	if r.op == Logout {
+	if r.op == port.Logout {
 		if err := r.manager.Logout(ctx); err != nil {
 			return sess, err
 		}
@@ -231,18 +209,18 @@ func (r *accountRequest) run(ctx context.Context) (cloudauth.Session, error) {
 	return updated, err
 }
 
-func (s *Session) acceptAccount(host Host, request accountRequest, sess cloudauth.Session, err error) {
+func (s *Session) acceptAccount(host port.Host, request accountRequest, sess cloudauth.Session, err error) {
 	s.Cancel()
-	current := host.Current()
+	current := s.Current()
 	if profileDir(current) != request.dir {
 		return
 	}
-	if request.op == Login && err == nil || request.op == Logout {
+	if request.op == port.Login && err == nil || request.op == port.Logout {
 		s.clearUsage()
 	}
 	if request.dir != "" {
 		s.Reload(current)
-	} else if sess.EffectiveState() != "" || request.op == Logout {
+	} else if sess.EffectiveState() != "" || request.op == port.Logout {
 		s.account = sess
 	}
 	if err != nil {
@@ -250,13 +228,13 @@ func (s *Session) acceptAccount(host Host, request accountRequest, sess cloudaut
 		return
 	}
 	relay := current.Config.Sync.Relay
-	if !request.official || !UsesOfficialRelay(relay) {
+	if !request.official || !port.UsesOfficialRelay(settings.RelayView(relay)) {
 		return
 	}
-	if request.op == Logout {
-		if !s.SignedIn() && relay.Enabled && !HasFallback(relay) {
+	if request.op == port.Logout {
+		if !s.SignedIn() && relay.Enabled && !port.HasFallback(settings.RelayView(relay)) {
 			relay.Enabled = false
-			host.Edit(settings.Relay(relay))
+			host.Edit(settings.Editor{}.Relay(settings.RelayView(relay)))
 		}
 		return
 	}
@@ -266,5 +244,9 @@ func (s *Session) acceptAccount(host Host, request accountRequest, sess cloudaut
 	// The managed origin stays in cloud-session.json. It must never
 	// become a custom relay or a manual access key.
 	relay.URL, relay.Enabled = "", true
-	host.Edit(settings.Relay(relay))
+	host.Edit(settings.Editor{}.Relay(settings.RelayView(relay)))
+}
+
+func (s *Session) Bind() port.Session {
+	return port.Session{SessionState: &s.SessionState, SessionActions: s}
 }

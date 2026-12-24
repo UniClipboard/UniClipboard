@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/benchstartup"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -18,7 +19,7 @@ type browseRequest struct {
 	criteria                                     desktopmodel.HistoryCriteria
 	query                                        engineapi.HistorySearchQuery
 	key, kind                                    string
-	direction                                    Direction
+	direction                                    model.Direction
 	traversal                                    traversal
 	window                                       window
 	serviceID                                    string
@@ -26,7 +27,7 @@ type browseRequest struct {
 	follow, early, expired, invalid, maintenance bool
 }
 
-func (q *browseRequest) capture(s *Session, v Viewport) {
+func (q *browseRequest) capture(s *Session, v model.Viewport) {
 	now := time.Now()
 	q.early = s.panel && q.kind == "cold"
 	q.serviceID, q.invalid = s.serviceID, s.invalid
@@ -34,7 +35,7 @@ func (q *browseRequest) capture(s *Session, v Viewport) {
 	if q.maintenance {
 		s.nextRefresh = now.Add(recoveryInterval)
 	}
-	if q.direction == Reconcile {
+	if q.direction == model.Reconcile {
 		s.dirty = false
 	}
 	for _, it := range s.items {
@@ -50,11 +51,11 @@ func (q *browseRequest) capture(s *Session, v Viewport) {
 	q.selected = s.items[s.selected]
 	q.window = s.window
 	q.traversal = traversal{
-		More: q.direction == Older, Previous: q.direction == Newer,
+		More: q.direction == model.Older, Previous: q.direction == model.Newer,
 		Offset: s.offset, Target: min(windowLimit, max(PageSize, len(s.rows))),
 		Count: len(s.rows), Revision: s.revision,
 	}
-	if q.direction != Reconcile {
+	if q.direction != model.Reconcile {
 		return
 	}
 	q.follow = s.followsHead(v)
@@ -69,7 +70,7 @@ func (q *browseRequest) capture(s *Session, v Viewport) {
 	}
 }
 
-func (s *Session) followsHead(v Viewport) bool {
+func (s *Session) followsHead(v model.Viewport) bool {
 	return !s.panel && s.offset == 0 && v.First == 0 && v.Single && len(s.rows) > 0 && s.rows[0].ID == s.selected
 }
 
@@ -84,7 +85,7 @@ type result struct {
 	timing   startup
 }
 
-func (q *browseRequest) fetch(ctx context.Context, client *api.Client, out Output) (result, error) {
+func (q *browseRequest) fetch(ctx context.Context, client *api.Client, out output) (result, error) {
 	var b result
 	if q.kind == "cold" && !q.early {
 		b.timing.started = benchstartup.Now()
@@ -96,8 +97,8 @@ func (q *browseRequest) fetch(ctx context.Context, client *api.Client, out Outpu
 			return b, err
 		}
 	}
-	b.changed = q.kind != "" || q.direction != Reconcile || q.invalid || q.expired || b.status.ID != q.serviceID
-	if !q.early && q.direction == Reconcile {
+	b.changed = q.kind != "" || q.direction != model.Reconcile || q.invalid || q.expired || b.status.ID != q.serviceID
+	if !q.early && q.direction == model.Reconcile {
 		probe, e := client.QueryHistory(ctx, api.HistoryQuery{Limit: 1})
 		if e != nil {
 			return b, e
@@ -123,7 +124,7 @@ func (q *browseRequest) fetch(ctx context.Context, client *api.Client, out Outpu
 	}
 	b.rows = make([]desktopmodel.HistoryRow, len(b.raw.Hits))
 	for i, hit := range b.raw.Hits {
-		b.rows[i] = Row(hit.Item, hit.Preview)
+		b.rows[i] = model.Row(hit.Item, hit.Preview)
 	}
 	if out.Prepare != nil {
 		out.Prepare(b.rows, b.raw.Hits)
@@ -132,7 +133,7 @@ func (q *browseRequest) fetch(ctx context.Context, client *api.Client, out Outpu
 }
 
 func (q *browseRequest) retain(ctx context.Context, client *api.Client) (api.HistoryItem, error) {
-	if q.selected.ID == "" || q.direction == Older {
+	if q.selected.ID == "" || q.direction == model.Older {
 		return q.selected, nil
 	}
 	current, err := client.GetHistory(ctx, q.selected.ID)
@@ -150,7 +151,7 @@ func (q *browseRequest) retain(ctx context.Context, client *api.Client) (api.His
 
 // The panel can act on its first page while the ancillary reads run. The
 // main window preserves its existing first-page barrier and error semantics.
-func (q *browseRequest) run(s *Session, r *Read, out Output) {
+func (q *browseRequest) run(s *Session, r *Read, out output) {
 	b, err := q.fetch(r.Context, s.client, out)
 	publishedEarly := q.early && err == nil
 	if publishedEarly {
@@ -182,17 +183,17 @@ func (q *browseRequest) run(s *Session, r *Read, out Output) {
 	})
 }
 
-func (s *Session) current(r *Read, q *browseRequest, out Output) bool {
+func (s *Session) current(r *Read, q *browseRequest, out output) bool {
 	return r.Current() && s.ctx.Err() == nil && (out.CurrentKey == nil || out.CurrentKey() == q.key)
 }
 
-func (s *Session) publish(r *Read, q *browseRequest, b result, err error, out Output) bool {
+func (s *Session) publish(r *Read, q *browseRequest, b result, err error, out output) bool {
 	if !s.current(r, q, out) {
 		return false
 	}
 	page := desktopmodel.HistoryPage{Criteria: q.criteria, Kind: q.kind, Connected: b.status.ID != "", Problem: problem(err)}
 	if err != nil {
-		if q.direction != Reconcile {
+		if q.direction != model.Reconcile {
 			s.invalid = true
 		}
 		s.retry = time.Now().Add(2 * time.Second)

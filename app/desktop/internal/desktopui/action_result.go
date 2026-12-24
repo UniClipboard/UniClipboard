@@ -12,8 +12,8 @@ import (
 	"github.com/skip2/go-qrcode"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 )
 
 const (
@@ -74,16 +74,16 @@ func (d *viewState) copyHistoryID(id string, onApplied func()) {
 	if l.busy {
 		return
 	}
-	restore := l.history.PrepareRestore(id, l.clipboardUnavailable, l.copyFallback)
+	restore := l.History.PrepareRestore(id, l.clipboardUnavailable, l.copyFallback)
 	l.startBusy("")
 	l.message = ""
 	if !l.enqueue(func(ctx context.Context) func() {
 		err := restore(ctx)
 		return func() {
 			l.stopBusy()
-			l.history.Changed()
+			l.History.Changed()
 			if err != nil {
-				l.message = liveErrorMessage(err)
+				l.message = l.errorMessage(err)
 				d.notice = "操作失败"
 				d.toastError(d.tr(l.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
 				return
@@ -112,14 +112,14 @@ func (d *viewState) focusHistoryItem(id string) {
 		return
 	}
 
-	d.live.history.PendingID = id
-	d.live.history.Changed()
+	d.live.History.RevealOnLoad(id)
+	d.live.History.Changed()
 	d.live.wake()
 }
 
 func (d *viewState) actionResultDialog(k desktopkit.Kit) {
 	c := ui.Current()
-	revision := d.viewRevision()
+	revision := d.updates.dialogs.signal()
 	open := ui.NewSignal(false)
 	presented := ui.NewSignal(actionResultState{})
 	copied := ui.NewSignal(false)
@@ -236,7 +236,7 @@ func (d *viewState) renderActionResultCopy(k desktopkit.Kit, native boardui.Kit,
 			}
 			return d.tr("复制")
 		}, func() boardui.ButtonProps {
-			d.viewRevision().Get()
+			d.updates.dialogs.signal().Get()
 			variant := "primary"
 			if copied() {
 				variant = "secondary"

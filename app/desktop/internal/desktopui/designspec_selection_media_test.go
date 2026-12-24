@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
-
 	"github.com/egoist/mygo/ui"
 
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -97,7 +97,7 @@ func runQuickPanelSelectionMediaCell(
 	}
 
 	// Switch selection from img-1 -> img-2 and trigger previewID update so
-	// liveState.loadDetail runs tier upgrade (img-2: 256 -> 0) and downgrade
+	// viewBinding.loadDetail runs tier upgrade (img-2: 256 -> 0) and downgrade
 	// (img-1: 0 -> 256) while HTTP content fetches remain in flight.
 	p.selectRow(1)
 	tt.Advance(200 * time.Millisecond)
@@ -110,7 +110,7 @@ func runQuickPanelSelectionMediaCell(
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(10 * time.Millisecond)
-		if len(p.live.history.live.details.Reads) == 0 && p.live.history.selected == "img-2" {
+		if p.live.history.live.Details.Pending() == 0 && p.live.history.selected == "img-2" {
 			break
 		}
 		time.Sleep(time.Millisecond)
@@ -245,9 +245,7 @@ func newQuickPanelMediaFixture(t *testing.T, theme, locale string, imageGrid boo
 	d := newFixtureDesktop(t, "history", theme)
 	d.page = ""
 	setFixtureLanguage(&d.historyView, locale)
-	live := newMockLiveState(ctx, cancel, d)
-	live.client = client
-	live.results = make(chan func(), 16)
+	live := designFixtureBinding(ctx, d, client, make(chan func(), 16))
 	d.live = live
 	t.Cleanup(live.stopWake)
 
@@ -264,7 +262,7 @@ func newQuickPanelMediaFixture(t *testing.T, theme, locale string, imageGrid boo
 	d.selected = "img-1"
 	for _, s := range specs {
 		var media detailMedia
-		picture, problem := history.ReadPreviewImage(ctx, bytes.NewReader(rawByID[s.id]), s.edge, media.decoder())
+		picture, problem := historyapp.ReadPreviewImage(ctx, bytes.NewReader(rawByID[s.id]), s.edge, fixtureDecoder(&media))
 		media.bind(history.Detail{Picture: picture}, detailMedia{}, false)
 		pic, errMsg := media.picture, detailMessage(problem)
 		if errMsg != "" || pic == nil {
@@ -289,7 +287,7 @@ func newQuickPanelMediaFixture(t *testing.T, theme, locale string, imageGrid boo
 		d.entries = append(d.entries, e)
 	}
 
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme:    theme,
 		visible:  true,
 		hovered:  -1,
@@ -303,7 +301,7 @@ func newQuickPanelMediaFixture(t *testing.T, theme, locale string, imageGrid boo
 	d.isQuickPanel = true
 	live.key = d.liveQueryKey()
 	live.displayedKey = live.key
-	live.details.Window = []string{"img-1", "img-2", "img-3"}
+	live.Details.(*historyapp.Details).Window = []string{"img-1", "img-2", "img-3"}
 	live.appliedSerial = 1
 	live.contentSerial = 1
 	p.live.poll(p)

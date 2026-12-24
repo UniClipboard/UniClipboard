@@ -4,8 +4,8 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/cloud"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cloud"
 )
 
 type settingsSectionSpec struct {
@@ -51,7 +51,7 @@ func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, s
 	storageWarn := d.storage.Failed
 	diagActive := d.diagnostics.OverrideActive()
 	var cloudIndicator *desktopkit.StatusTone
-	switch d.live.cloud.Indicator(d.live.config.Current().Config.Sync.Relay) {
+	switch d.live.Cloud.Indicator(d.live.Settings.View().Config.Sync.Relay) {
 	case cloud.Warning:
 		cloudIndicator = &warnTone
 	case cloud.Exhausted:
@@ -90,7 +90,7 @@ func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, s
 					it.Indicator = &warnTone
 				}
 			case "developer":
-				if d.live.config.Current().Config.Sync.TransportPolicy.Enabled {
+				if d.live.Settings.View().Config.Sync.TransportPolicy.Enabled {
 					it.Indicator = &warnTone
 				}
 			}
@@ -121,7 +121,7 @@ func (d *viewState) openPluginSettings(instanceID string) {
 	d.renaming = false
 	d.deviceDetailOpen = false
 	if old := d.pluginSettings.management; old != nil {
-		d.live.pluginSession.Cancel()
+		d.live.Plugins.Cancel()
 		old.clear()
 	}
 	if instanceID == "" {
@@ -137,12 +137,12 @@ func (d *viewState) settingsWorkspace(k desktopkit.Kit) workspaceView {
 		d.settings.Value = "general"
 	}
 	readSections := func() []desktopkit.SidebarNavSection {
-		d.viewRevision().Get()
+		d.updates.settings.signal().Get()
 		sections, _ := d.settingsSidebarSections()
 		return sections
 	}
 	readTitle := func() string {
-		d.viewRevision().Get()
+		d.updates.settings.signal().Get()
 		_, title := d.settingsSidebarSections()
 		return title
 	}
@@ -170,7 +170,7 @@ func (d *viewState) settingsWorkspace(k desktopkit.Kit) workspaceView {
 		body: func() {
 			k.Pane(desktopkit.PaneProps{Kind: desktopkit.PaneMain, Label: title}, func() {
 				ui.DynamicOn(func() string {
-					d.viewRevision().Get()
+					d.updates.settings.signal().Get()
 					return d.settings.Value
 				}, func(page string) {
 					k.SettingsContent(desktopkit.SettingsContentProps{Label: ui.Untrack(readTitle)}, func() {

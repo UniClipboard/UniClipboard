@@ -1,14 +1,11 @@
 package desktopui
 
 import (
-	"context"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
-
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/about"
 )
 
 const (
@@ -49,11 +46,6 @@ func sponsorInitials(name string) string {
 		return "?"
 	}
 	return string(unicode.ToUpper(r))
-}
-
-// SetSponsorFetcher supplies the sponsor list for the About view.
-func (s *Desktop) SetSponsorFetcher(fetch func(context.Context) ([]about.Sponsor, error)) {
-	s.d.live.sponsors.Fetch = fetch
 }
 
 // Decode off the owner thread. Only the accepted result can install an

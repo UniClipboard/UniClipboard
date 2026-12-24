@@ -13,6 +13,7 @@ import (
 
 // Queue runs on the opening's owner. Only an immutable work snapshot leaves it.
 type Queue struct {
+	client                 *api.Client
 	ids                    []string
 	sizes                  []int
 	items                  map[string]model.Item
@@ -100,6 +101,7 @@ func (q *Queue) Move(idx, delta int) bool {
 	q.ids[idx], q.ids[to] = q.ids[to], q.ids[idx]
 	return true
 }
+
 func (q *Queue) Reorder(id string, to int) bool {
 	from := slices.Index(q.ids, id)
 	if from < 0 || to < 0 || to >= len(q.ids) || from == to {
@@ -110,6 +112,7 @@ func (q *Queue) Reorder(id string, to int) bool {
 	q.ids = slices.Insert(q.ids, to, id)
 	return true
 }
+
 func (q *Queue) Reverse() bool {
 	if len(q.ids) < 2 {
 		return false
@@ -168,14 +171,10 @@ func (q *Queue) Restore(r model.Resume) {
 	q.requestID, q.committedID = r.RequestID, r.CommittedID
 }
 
-func Item(kind model.Kind, lost bool, it api.HistoryItem) model.Item {
-	_, plain := findPlainTextPart(it)
-	return model.Item{Kind: kind, Lost: lost, NoPlainText: len(it.Parts) > 0 && !plain}
-}
-
 // Merge posts completion through the host's blur-aware dispatcher. A canceled
 // edit cannot hand its result to the next selection or opening.
-func (q *Queue) Merge(ctx context.Context, client *api.Client, items map[string]api.HistoryItem, now time.Time, post func(context.Context, func()), done func(string, uint64)) {
+func (q *Queue) Merge(ctx context.Context, items map[string]api.HistoryItem, now time.Time, post func(context.Context, func()), done func(string, uint64)) {
+	client := q.client
 	if q.Busy() || q.Blocker() != model.Allowed || ctx.Err() != nil {
 		return
 	}
@@ -221,21 +220,4 @@ func (q *Queue) Merge(ctx context.Context, client *api.Client, items map[string]
 	}()
 }
 
-func Content(it api.HistoryItem) model.Kind {
-	switch it.Kind {
-	case "text":
-		for _, part := range it.Parts {
-			if part.MIME == "text/html" {
-				return model.RichText
-			}
-		}
-		return model.Text
-	case "image":
-		return model.Image
-	case "directory", "directory_reference":
-		return model.Folder
-	case "files":
-		return model.File
-	}
-	return model.Kind(it.Kind)
-}
+func New(client *api.Client) *Queue { return &Queue{client: client} }

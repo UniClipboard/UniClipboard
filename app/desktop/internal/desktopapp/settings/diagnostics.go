@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/observability"
 )
@@ -12,20 +13,11 @@ import (
 // DiagnosticSession keeps temporary changes separate from saved preferences.
 // Workers deliver results through the serial owner.
 type DiagnosticSession struct {
-	Levels    observability.LogLevelState
-	Telemetry observability.TelemetryState
-	Loaded    bool
-	Failed    bool
-	BusyKind  string
-	BusyAt    time.Time
-	NextRead  time.Time
-	Export    func(context.Context) (string, error)
-	OpenLogs  func(context.Context) error
+	port.DiagnosticSessionState
+	Client *api.Client
 
 	generation uint64
 }
-
-var ErrDiagnosticQueue = errors.New("diagnostic operation not queued")
 
 func (s *DiagnosticSession) OverrideActive() bool {
 	return s.Loaded && (s.Levels.Local.Expires != nil || s.Levels.Remote.Expires != nil)
@@ -67,7 +59,8 @@ func (s *DiagnosticSession) Recover() {
 
 // Request reads both effective signals, or changes just the requested target.
 // A zero start time denotes a passive refresh without a foreground indicator.
-func (s *DiagnosticSession) Request(client *api.Client, enqueue func(func(context.Context) func()) bool, at time.Time, target string, reset bool, failed func(error)) {
+func (s *DiagnosticSession) Request(enqueue func(func(context.Context) func()) bool, at time.Time, target string, reset bool, failed func(error)) {
+	client := s.Client
 	if s.BusyKind != "" || client == nil {
 		return
 	}
@@ -111,7 +104,7 @@ func (s *DiagnosticSession) Request(client *api.Client, enqueue func(func(contex
 		s.BusyKind, s.BusyAt = "", time.Time{}
 		s.NextRead = time.Now().Add(5 * time.Second)
 		s.Failed = true
-		failed(ErrDiagnosticQueue)
+		failed(port.ErrDiagnosticQueue)
 	}
 }
 
@@ -150,4 +143,8 @@ func (s *DiagnosticSession) RunFileAction(parent context.Context, post func(func
 			}
 		})
 	}()
+}
+
+func (s *DiagnosticSession) Bind() port.DiagnosticSession {
+	return port.DiagnosticSession{DiagnosticSessionState: &s.DiagnosticSessionState, DiagnosticSessionActions: s}
 }

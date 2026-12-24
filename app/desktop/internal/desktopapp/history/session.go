@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -14,21 +15,14 @@ const (
 	recoveryInterval = 30 * time.Second
 )
 
-type Direction uint8
-
-const (
-	Reconcile Direction = iota
-	Older
-	Newer
-)
-
 // Session belongs to one serial owner for the lifetime of a window opening.
 // The zero value represents a disconnected view with no background work.
 type Session struct {
-	ctx    context.Context
-	client *api.Client
-	panel  bool
-	post   func(func())
+	ctx        context.Context
+	client     *api.Client
+	panel      bool
+	post       func(func())
+	BeforePage func() Barrier
 
 	// These requests can arrive while the owner is waiting for a page.
 	PendingID, DeletedID        string
@@ -132,65 +126,55 @@ func (r *Read) Finish() {
 	}
 }
 
-// Viewport contains stable IDs and selection facts from the last layout.
-// The owner rechecks them before following the head of a changing list.
-type Viewport struct {
-	Visible []string
-	First   int
-	Single  bool
+// Barrier ties a metadata read to the same admitted page as the history request.
+type Barrier = func(context.Context, api.Status, bool) (func(), error)
+type output struct {
+	model.Output
+	Barrier Barrier
 }
 
-// Prepare converts the newly fetched batch for the existing preview binding.
-// The optional barrier runs on the same worker. Its returned function and
-// every other callback run on the owner. A headless owner needs only Publish.
-type Output struct {
-	Publish    func(desktopmodel.HistoryPage)
-	CurrentKey func() string
-	Viewport   func() Viewport
-	Prepare    func([]desktopmodel.HistoryRow, []api.HistorySearchHit)
-	Barrier    func(context.Context, api.Status, bool) (func(), error)
-}
-
-func (o Output) viewport() Viewport {
+func (o output) viewport() model.Viewport {
 	if o.Viewport != nil {
 		return o.Viewport()
 	}
-	return Viewport{First: -1}
+	return model.Viewport{First: -1}
 }
 
+func (s *Session) RevealOnLoad(id string) { s.PendingID = id }
+
 // Range translates a layout observation to at most one page request.
-func (s *Session) Range(first, last, total int) Direction {
+func (s *Session) Range(first, last, total int) model.Direction {
 	switch {
 	case !s.panel && first >= 0 && first < 10 && s.offset > 0:
-		return Newer
+		return model.Newer
 	case s.panel && last >= total-8 && s.HasMore():
-		return Older
+		return model.Older
 	case !s.panel && last >= 0 && last+10 >= total && s.HasMore():
-		return Older
+		return model.Older
 	default:
-		return Reconcile
+		return model.Reconcile
 	}
 }
 
-func (s *Session) admit(key string, direction Direction, now time.Time) bool {
-	if direction == Reconcile {
+func (s *Session) admit(key string, direction model.Direction, now time.Time) bool {
+	if direction == model.Reconcile {
 		return key != s.requested || !s.Busy() && !now.Before(s.Deadline())
 	}
 	if s.Busy() || now.Before(s.retry) || s.invalid || key != s.requested || key != s.displayed {
 		return false
 	}
-	return direction == Newer && s.offset > 0 || direction == Older && s.HasMore()
+	return direction == model.Newer && s.offset > 0 || direction == model.Older && s.HasMore()
 }
 
 // Browse coalesces repeated observations and keeps the newest edit while
 // a cancelled worker releases its slot. Only an admitted read allocates a
 // batch and binds callbacks. Repainting does neither.
-func (s *Session) Browse(c desktopmodel.HistoryCriteria, direction Direction, bind func() Output) {
+func (s *Session) Browse(c desktopmodel.HistoryCriteria, direction model.Direction, bind func() model.Output) {
 	if s.client == nil || s.ctx.Err() != nil {
 		return
 	}
-	query := Query(c)
-	key := Key(query)
+	query := model.Query(c)
+	key := model.Key(query)
 	now := time.Now()
 	if !s.admit(key, direction, now) {
 		return
@@ -203,7 +187,10 @@ func (s *Session) Browse(c desktopmodel.HistoryCriteria, direction Direction, bi
 	c.Sources = slices.Clone(c.Sources)
 	s.requested = key
 	q := browseRequest{criteria: c, query: query, key: key, direction: direction, kind: s.kind(key, c.Scope)}
-	out := bind()
+	out := output{Output: bind()}
+	if s.BeforePage != nil {
+		out.Barrier = s.BeforePage()
+	}
 	out.Publish(desktopmodel.HistoryPage{Criteria: c, Loading: true, Kind: q.kind})
 	start := func() {
 		r := s.BeginBrowse(s.ctx)

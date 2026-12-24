@@ -14,7 +14,6 @@ import (
 	"github.com/skip2/go-qrcode"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/identity"
 )
@@ -723,7 +722,7 @@ func deviceCatAvatar(k desktopkit.Kit, f identity.CatFeatures, accessLabel strin
 		if showBadge {
 			kind := engineapi.DeviceKindUnknown
 			if info != nil {
-				kind = engine.NormalizeDeviceInfo(*info).Kind
+				kind = info.Kind
 			}
 			badgeIcon, badgeBg, badgeFg, badgeBorder, dashed := deviceCategoryBadgeStyle(k, kind)
 			const ringPad = float32(2)

@@ -159,13 +159,13 @@ func TestQuickPanelSendToTargetsLiveUpdatesAndLocales(t *testing.T) {
 			tt.Frame()
 
 			if choice == "updated" {
-				if _, err := p.live.history.live.client.RenamePeer(t.Context(), "windows", api.PeerRename{
+				if _, err := fixtureSession(p.live.history.live).Client.RenamePeer(t.Context(), "windows", api.PeerRename{
 					Revision: p.live.history.deviceByID("windows").revision,
 					Name:     "办公室电脑",
 				}); err != nil {
 					t.Fatal(err)
 				}
-				if err := p.live.history.live.client.UnpairAt(t.Context(), "phone", p.live.history.deviceByID("phone").revision); err != nil {
+				if err := fixtureSession(p.live.history.live).Client.UnpairAt(t.Context(), "phone", p.live.history.deviceByID("phone").revision); err != nil {
 					t.Fatal(err)
 				}
 				waitFixtureView(t, tt, func() bool {
@@ -199,7 +199,7 @@ func TestQuickPanelSendToTargetsLiveUpdatesAndLocales(t *testing.T) {
 			}
 			waitFixtureView(t, tt, func() bool { return !p.visible && !p.sending() })
 
-			ops, err := p.live.history.live.client.Operations(t.Context(), api.OperationsFilter{HistoryID: entryID})
+			ops, err := fixtureSession(p.live.history.live).Client.Operations(t.Context(), api.OperationsFilter{HistoryID: entryID})
 			if err != nil || len(ops) != 1 {
 				t.Fatalf("expected one send operation for %s: ops=%+v err=%v", choice, ops, err)
 			}
@@ -251,7 +251,7 @@ func TestQuickPanelSendToDisabledWhenNoPeersOrLost(t *testing.T) {
 	t.Run("no-remote-peers", func(t *testing.T) {
 		data := fixtures.Desktop("light")
 		data.Status.Peers = nil
-		p := &quickPanelState{theme: "light", visible: true, hovered: -1, keyboard: true}
+		p := &quickPanelState{queue: fixtureQueue(), theme: "light", visible: true, hovered: -1, keyboard: true}
 		openFixtureQuick(t, p, "history", data)
 		tt := ui.NewTesterWith(p.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: false})
 		t.Cleanup(tt.Close)
@@ -303,11 +303,11 @@ func TestQuickPanelSendToFailureReentrancyAndStaleGeneration(t *testing.T) {
 			base.ServeHTTP(w, r)
 		})
 		client := api.NewClientWithHandler(handler)
-		p := newLiveQuick(t.Context(), client, "light", nil)
-		t.Cleanup(p.live.history.live.cancel)
+		p := fixtureLiveQuick(t.Context(), client, "light", nil)
+		t.Cleanup(p.live.history.live.Events.Close)
 		clipboard := &stubQuickPanelClipboard{restore: client.UseHistory}
 		p.live.system = quickpanel.New(quickpanel.Options{
-			Context: p.live.history.live.ctx, Client: client, Clipboard: clipboard,
+			Context: p.live.history.live.Context, Client: client, Clipboard: clipboard,
 			Platform: &stubQuickPanelPlatform{target: quickpanel.Target{ID: 123, PID: 123, Born: 1}, ownsForeground: true},
 			Dispatch: func(apply func()) {
 				select {

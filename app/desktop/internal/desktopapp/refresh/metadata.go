@@ -6,6 +6,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	change "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -13,7 +14,7 @@ import (
 // Only fields named by Fields are authoritative. An empty list in a partial
 // response must not clear a different reader's projection.
 type Metadata struct {
-	Fields     Set
+	Fields     change.Set
 	Saved      config.State
 	Actions    []api.Action
 	Plugins    []api.PluginInfo
@@ -23,10 +24,10 @@ type Metadata struct {
 	Candidates []desktopmodel.DeviceCandidate
 }
 
-func read(ctx context.Context, client *api.Client, fields Set, status *api.Status) (Metadata, error) {
+func read(ctx context.Context, client *api.Client, fields change.Set, status *api.Status) (Metadata, error) {
 	m := Metadata{Fields: fields}
 	var err error
-	if fields&Devices != 0 {
+	if fields&change.Devices != 0 {
 		if status != nil {
 			m.Status = *status
 		} else {
@@ -36,18 +37,18 @@ func read(ctx context.Context, client *api.Client, fields Set, status *api.Statu
 			return m, err
 		}
 	}
-	if fields&Config != 0 {
+	if fields&change.Config != 0 {
 		m.Saved, err = client.Config(ctx)
 	}
-	if fields&Plugins != 0 {
+	if fields&change.Plugins != 0 {
 		m.Actions, _ = client.Actions(ctx)
 		m.Plugins, _ = client.Plugins(ctx)
 		m.Backends, _ = client.SyncBackends(ctx)
 	}
-	if err == nil && fields&Tags != 0 {
+	if err == nil && fields&change.Tags != 0 {
 		m.Tags, err = client.HistoryTags(ctx)
 	}
-	if err == nil && fields&Candidates != 0 {
+	if err == nil && fields&change.Candidates != 0 {
 		m.Candidates, err = devices.ReadCandidates(ctx, client)
 	}
 	return m, err
@@ -57,7 +58,7 @@ func read(ctx context.Context, client *api.Client, fields Set, status *api.Statu
 // Only the serial owner changes the sets of fields each may still publish.
 type Reader struct {
 	panel                    bool
-	pending, active, barrier Set
+	pending, active, barrier change.Set
 	cancel                   context.CancelFunc
 	retry                    time.Time
 }
@@ -66,9 +67,9 @@ type Reader struct {
 // Their failures cannot stall panel settings or paired delivery targets.
 func PanelReader() Reader { return Reader{panel: true} }
 
-func (r *Reader) fields() Set {
+func (r *Reader) fields() change.Set {
 	if r.panel {
-		return Config | Devices | Tags
+		return change.Config | change.Devices | change.Tags
 	}
 	return metadata
 }
@@ -80,7 +81,7 @@ func (r *Reader) Barrier(client *api.Client, apply func(Metadata)) func(context.
 	scope := r.fields()
 	r.barrier = scope
 	return func(ctx context.Context, status api.Status, full bool) (func(), error) {
-		fields := Tags
+		fields := change.Tags
 		if full {
 			fields = scope
 		}
@@ -95,15 +96,15 @@ func (r *Reader) Barrier(client *api.Client, apply func(Metadata)) func(context.
 	}
 }
 
-func (r *Reader) Request(fields Set)  { r.pending |= fields & r.fields() }
-func (r *Reader) Deadline() time.Time { return r.retry }
+func (r *Reader) Request(fields change.Set) { r.pending |= fields & r.fields() }
+func (r *Reader) Deadline() time.Time       { return r.retry }
 
-func (r *Reader) Invalidate(fields Set) {
+func (r *Reader) Invalidate(fields change.Set) {
 	r.barrier &^= fields
 	r.retire(fields)
 }
 
-func (r *Reader) retire(fields Set) {
+func (r *Reader) retire(fields change.Set) {
 	r.active &^= fields
 	if r.active == 0 && r.cancel != nil {
 		r.cancel()

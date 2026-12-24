@@ -17,7 +17,7 @@ func qpBindStaticEntries(t *testing.T, p *quickPanelState, entries []qpEntry) {
 	t.Helper()
 	p.entries = entries
 	bindFixtureQuick(t, p)
-	p.live.history.live.cancel()
+	p.live.history.live.Events.Close()
 	byID := make(map[string]qpEntry, len(entries))
 	for _, e := range entries {
 		byID[e.id] = e
@@ -69,7 +69,7 @@ func qpHasNearColor(img *image.RGBA, rect ui.Rect, want color.RGBA, tol int) boo
 
 func TestQuickPanelProjectsSourceApplicationFromLiveEntries(t *testing.T) {
 	_, iconPNG := qpTestSolidIconSource(t, color.RGBA{R: 220, G: 50, B: 47, A: 255})
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme:   "light",
 		visible: true,
 		hovered: -1,
@@ -150,7 +150,7 @@ func TestQuickPanelPlanBSourceAppIconAndFallbackRendering(t *testing.T) {
 				{id: "a3", title: "Name only fallback", text: "trace_id=1", kind: panelmodel.Text, source: "Linux", age: "5m", sourceAppName: "InternalTool"},
 				{id: "a4", title: "No app fallback", text: "from phone", kind: panelmodel.Link, source: "iPhone", age: "10m"},
 			}
-			p := &quickPanelState{
+			p := &quickPanelState{queue: fixtureQueue(),
 				theme:    theme,
 				visible:  true,
 				hovered:  -1,
@@ -193,7 +193,7 @@ func TestQuickPanelSatelliteHeaderShowsSourceAppAndUpdatesSizeKey(t *testing.T) 
 		{id: "s1", title: "Code item", text: "fmt.Println(\"hello\")", kind: panelmodel.Code, source: "本机", age: "刚刚", sourceAppName: "VS Code", sourceAppIcon: blueIcon},
 		{id: "s2", title: "Fallback item", text: "plain text", kind: panelmodel.Text, source: "iPhone", age: "5m"},
 	}
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme:     "light",
 		visible:   true,
 		hovered:   -1,
@@ -236,7 +236,7 @@ func TestQuickPanelImageGridAndMultiSelectWithSourceApp(t *testing.T) {
 		{id: "i1", title: "Figma mockup.png", text: "Figma mockup.png", kind: panelmodel.Image, source: "本机", age: "1m", sourceAppName: "Figma", sourceAppIcon: purpleIcon},
 		{id: "i2", title: "Phone photo.jpg", text: "Phone photo.jpg", kind: panelmodel.Image, source: "iPhone", age: "3m"},
 	}
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme:    "dark",
 		visible:  true,
 		hovered:  -1,

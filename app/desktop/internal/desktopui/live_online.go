@@ -1,32 +1,17 @@
 package desktopui
 
 import (
-	"context"
-	"net/http"
-
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/about"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/cloud"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/update"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
-	"github.com/uniclipboard/unic/internal/cloudauth"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/about"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cloud"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/update"
 )
 
-// SetCloudAccount binds a host-managed account and its cloud I/O.
-func (s *Desktop) SetCloudAccount(session cloudauth.Session, client *http.Client,
-	login func(context.Context, cloudauth.LoginOptions) (cloudauth.Session, error),
-	usage func(context.Context, cloudauth.Session) (cloudauth.RelayUsage, cloudauth.Session, error),
-) {
-	account := &s.d.live.cloud
-	account.SetAccount(session)
-	account.HTTPClient, account.LoginFn, account.FetchUsage = client, login, usage
-}
-
 func (d *viewState) cloudHost() cloud.Host {
-	return cloud.Host{Current: d.live.config.Current, Post: d.live.post, OpenBrowser: d.openExternalURL, Edit: d.editSettings}
+	return cloud.Host{Post: d.live.Events.Post, OpenBrowser: d.openExternalURL, Edit: d.editSettings}
 }
 
 func (d *viewState) startCloud(op cloud.Operation) {
-	d.live.cloud.Start(d.live.ctx, d.cloudHost(), op)
+	d.live.Cloud.Start(d.live.Context, d.cloudHost(), op)
 	d.live.scheduleWake(&d.historyView)
 }
 
@@ -34,35 +19,29 @@ func (d *viewState) startCloud(op cloud.Operation) {
 // the resulting projection without scheduling I/O.
 func (d *viewState) reconcileOnline() {
 	l := d.live
-	if d.workspaceLayout == nil || l.ctx == nil || l.ctx.Err() != nil {
-		l.announcements.Hide()
-		l.sponsors.Hide()
-		l.cloud.StopUsage()
+	if d.workspaceLayout == nil || l.Context == nil || l.Context.Err() != nil {
+		l.Announcements.Hide()
+		l.Sponsors.Hide()
+		l.Cloud.StopUsage()
 		return
 	}
 	if l.loaded {
 		ver, _ := d.aboutVersionParts()
-		l.announcements.Observe(l.ctx, about.Audience{Version: ver, Channel: update.ReleaseChannel(ver, d.currentUpdateChannel()), Locale: d.currentLanguage()}, l.post)
+		l.Announcements.Observe(l.Context, about.Audience{Version: ver, Channel: update.ReleaseChannel(ver, d.currentUpdateChannel()), Locale: d.currentLanguage()}, l.Events.Post)
 	}
 	if l.loaded && d.page == "settings" && d.settings.Value == "about" {
-		l.updates.Observe()
-		l.sponsors.Show(l.ctx, l.post, d.decodeAvatar)
+		l.Updates.Observe()
+		l.Sponsors.Show(l.Context, l.Events.Post, d.decodeAvatar)
 	} else {
-		l.sponsors.Hide()
+		l.Sponsors.Hide()
 	}
 	if l.loaded && d.page == "settings" && (d.settings.Value == "sync" || d.settings.Value == "cloud") {
-		l.cloud.Observe(l.ctx, d.cloudHost(), false)
-	} else if l.cloud.UsageLoading {
-		l.cloud.StopUsage()
+		l.Cloud.Observe(l.Context, d.cloudHost(), false)
+	} else if l.Cloud.UsageLoading {
+		l.Cloud.StopUsage()
 	}
-}
-
-// SetUpdater connects the resident helper to the workspace on the owner thread.
-func (s *Desktop) SetUpdater(read func() desktopmodel.UpdateStatus, check func(), setPrefs func(autoCheck, autoDownload *bool)) {
-	u := &s.d.live.updates
-	u.Read, u.Check, u.SetPreferences = read, check, setPrefs
 }
 
 func (s *Desktop) CompleteUpdateCheck(owner string, supported bool, err error) {
-	s.d.showUpdateResult(s.d.live.updates.Complete(owner, supported, err))
+	s.d.showUpdateResult(s.d.live.Updates.Complete(owner, supported, err))
 }

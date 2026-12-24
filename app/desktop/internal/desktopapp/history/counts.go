@@ -6,11 +6,10 @@ import (
 	"strings"
 	"time"
 
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 )
-
-const MaxCounts = 32
 
 // Sidebar and visible trial counts have independent lifetimes. A prefix
 // edit cannot cancel the sidebar's count for the current collection.
@@ -36,7 +35,7 @@ func (c *countRequest) reset() {
 }
 
 func (s *Session) Count(q engineapi.HistorySearchQuery) (uint64, bool) {
-	n, ok := s.counts.values[Key(q)]
+	n, ok := s.counts.values[model.Key(q)]
 	return n, ok
 }
 
@@ -44,7 +43,7 @@ func collectionQuery(tag string) engineapi.HistorySearchQuery {
 	if tag == plugin.TagFavorite {
 		return engineapi.HistorySearchQuery{Tags: []string{tag}}
 	}
-	return engineapi.HistorySearchQuery{TagMatch: "all", Tags: singleSearchValue(tag)}
+	return engineapi.HistorySearchQuery{TagMatch: "all", Tags: model.SingleSearchValue(tag)}
 }
 
 func (s *Session) ScopeCount(scope string) (uint64, bool) {
@@ -60,7 +59,7 @@ func (s *Session) ScopeCount(scope string) (uint64, bool) {
 			return 0, false
 		}
 	}
-	key := Key(collectionQuery(tag))
+	key := model.Key(collectionQuery(tag))
 	if n, ok := s.sidebar.values[key]; ok {
 		return n, true
 	}
@@ -72,9 +71,9 @@ func (s *Session) SidebarCounts(tags []string) {
 	if s.panel || s.serviceID == "" || s.invalid {
 		return
 	}
-	queries := make([]engineapi.HistorySearchQuery, 0, min(MaxCounts, 2+len(tags)))
+	queries := make([]engineapi.HistorySearchQuery, 0, min(model.MaxCounts, 2+len(tags)))
 	queries = append(queries, collectionQuery(""), collectionQuery(plugin.TagFavorite))
-	for _, id := range tags[:min(len(tags), MaxCounts-2)] {
+	for _, id := range tags[:min(len(tags), model.MaxCounts-2)] {
 		queries = append(queries, collectionQuery(id))
 	}
 	s.requestCounts(&s.sidebar, queries)
@@ -84,7 +83,7 @@ func (s *Session) RequestCounts(queries []engineapi.HistorySearchQuery) {
 	if len(queries) == 0 || s.client == nil || s.invalid || s.ctx.Err() != nil {
 		return
 	}
-	s.requestCounts(&s.counts, queries[:min(len(queries), MaxCounts)])
+	s.requestCounts(&s.counts, queries[:min(len(queries), model.MaxCounts)])
 }
 
 func (s *Session) requestCounts(c *countRequest, queries []engineapi.HistorySearchQuery) {
@@ -105,7 +104,7 @@ func (s *Session) requestCounts(c *countRequest, queries []engineapi.HistorySear
 		}
 		values := make(map[string]uint64, len(queries))
 		for i, n := range out.Counts {
-			values[Key(queries[i])] = n
+			values[model.Key(queries[i])] = n
 		}
 		s.post(func() {
 			if s.ctx.Err() == nil && generation == c.generation {

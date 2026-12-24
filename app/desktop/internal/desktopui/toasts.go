@@ -8,8 +8,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 )
 
 const (
@@ -90,9 +90,9 @@ func (d *viewState) syncStateToasts() {
 	}
 
 	// 1. Config apply error (saved but failed to apply).
-	if l.config.Current().ApplyError != "" {
-		if d.dismissedApply != l.config.Current().ApplyError {
-			key := l.config.Current().ApplyError
+	if l.Settings.View().ApplyError != "" {
+		if d.dismissedApply != l.Settings.View().ApplyError {
+			key := l.Settings.View().ApplyError
 			opts := desktopkit.ToastOptions{
 				Status: desktopkit.ToastError,
 				OnDismiss: func() {
@@ -117,9 +117,9 @@ func (d *viewState) syncStateToasts() {
 	}
 
 	// 2. Invalid config file warning.
-	if l.config.Current().Error != "" {
-		if d.dismissedCfgErr != l.config.Current().Error {
-			key := l.config.Current().Error
+	if l.Settings.View().Error != "" {
+		if d.dismissedCfgErr != l.Settings.View().Error {
+			key := l.Settings.View().Error
 			d.toasts.SyncPersistent(toastIDConfigInvalid, d.tr("配置文件无效。当前保留上一份有效设置。"), desktopkit.ToastOptions{
 				Status: desktopkit.ToastWarning,
 				OnDismiss: func() {
@@ -133,13 +133,13 @@ func (d *viewState) syncStateToasts() {
 	}
 
 	// 3. Restart required warning (devices sync channels, plugins, or general settings).
-	pluginsPending := settings.PluginsNeedRestart(l.config.Current().RestartRequired)
+	pluginsPending := form.PluginsNeedRestart(l.Settings.View().RestartRequired)
 	p := &d.pluginSettings
 	if external, ok := d.installedExternalPlugin(p.id); ok && (external.Restart || (p.form != nil && p.form.RestartRequired())) {
 		pluginsPending = true
 	}
-	restartService := len(l.config.Current().RestartRequired) > 0 || pluginsPending
-	windowFrameMismatch := d.windowFrame != nil && *d.windowFrame != l.config.Current().Config.Desktop.SystemWindowFrame
+	restartService := len(l.Settings.View().RestartRequired) > 0 || pluginsPending
+	windowFrameMismatch := d.windowFrame != nil && *d.windowFrame != l.Settings.View().Config.Desktop.SystemWindowFrame
 
 	switch {
 	case d.page == "devices" && d.restartPending:
@@ -172,7 +172,7 @@ func (d *viewState) syncStateToasts() {
 
 func (d *viewState) syncPendingDeviceToast() {
 	l := d.live
-	if l == nil || len(l.devices.Reviews()) == 0 || len(d.pending) == 0 {
+	if l == nil || len(l.Devices.Reviews()) == 0 || len(d.pending) == 0 {
 		d.dismissedPending = ""
 		d.toasts.Dismiss(toastIDPendingDevices)
 		return
@@ -249,7 +249,7 @@ func (d *viewState) syncRestartToast(active, restartService bool, key, title str
 
 func (d *viewState) toasterOverlay(k desktopkit.Kit) {
 	ctx := ui.Current()
-	ui.Watch(d.viewRevision().Get, func(_, _ uint64) { d.syncStateToasts() })
+	ui.Watch(d.updates.shell.signal().Get, func(_, _ uint64) { d.syncStateToasts() })
 	k.Toaster(&d.toasts, desktopkit.ToasterProps{
 		Position: desktopkit.ToastBottomCenter, Limit: desktopkit.DefaultToastLimit,
 		Duration: desktopkit.DefaultToastDuration, Label: d.tr("通知"), CloseLabel: d.tr("关闭提示"),

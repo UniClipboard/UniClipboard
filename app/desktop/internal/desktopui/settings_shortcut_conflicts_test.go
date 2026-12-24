@@ -28,7 +28,9 @@ func TestGlobalShortcutConflictShownInShortcutsNotQuickPanel(t *testing.T) {
 	retried := 0
 
 	d := newFixtureDesktop(t, "settings", "light")
-	d.live.config.Current().Config = cfg
+	snapshot := *fixtureSession(d.live).Settings.Current()
+	snapshot.Config = cfg
+	fixtureSession(d.live).Settings.Observe(snapshot)
 	d.shortcuts.status = "granted"
 	d.shortcuts.loaded = true
 	d.globalShortcutConflicts = func() []GlobalShortcutConflict { return conflicts }
@@ -69,7 +71,7 @@ func TestGlobalShortcutConflictShownInShortcutsNotQuickPanel(t *testing.T) {
 
 			k.SettingsContent(desktopkit.SettingsContentProps{Label: d.tr("设置")}, func() {
 				ui.DynamicOn(func() string {
-					d.viewRevision().Get()
+					d.updates.settings.signal().Get()
 					return d.settings.Value
 				}, func(page string) { d.liveSettingsContent(k, page) })
 			})

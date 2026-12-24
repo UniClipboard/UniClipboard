@@ -10,11 +10,11 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
-	config "github.com/uniclipboard/unic/internal/localconfig"
+	config "github.com/uniclipboard/unic/internal/preferences"
 )
 
 // showQuickPanelPositionSetting gates the Quick Panel placement selector to
@@ -26,7 +26,7 @@ func (d *viewState) liveSettingsContent(k desktopkit.Kit, page string) {
 		d.groupedSettings(k, page)
 		return
 	}
-	ui.DynamicOn(d.viewRevision().Get, func(_ uint64) { d.renderLiveSettingsContent(k, page) })
+	ui.DynamicOn(d.updates.settings.signal().Get, func(_ uint64) { d.renderLiveSettingsContent(k, page) })
 }
 
 func (d *viewState) renderLiveSettingsContent(k desktopkit.Kit, page string) {
@@ -35,26 +35,26 @@ func (d *viewState) renderLiveSettingsContent(k desktopkit.Kit, page string) {
 		k.Text(d.tr("正在读取设置…"), secondary)
 		return
 	}
-	snapshot := l.config.Current()
+	snapshot := l.Settings.View()
 	cfg, revision := snapshot.Config, snapshot.Revision
-	save := func(edit settings.Edit) {
+	save := func(edit form.Edit) {
 		d.editSettings(edit.At(revision))
 		d.publishView()
 	}
 	switch page {
 	case "appearance":
 		d.liveAppearanceContent(k, &cfg, func() {
-			save(settings.Appearance(cfg.Desktop.ColorMode, cfg.Desktop.TrayIcon, cfg.Desktop.SystemWindowFrame))
+			save(d.live.Settings.Appearance(cfg.Desktop.ColorMode, cfg.Desktop.TrayIcon, cfg.Desktop.SystemWindowFrame))
 		})
 
 	case "external-api":
-		d.liveExternalAPISettings(k, &cfg, func() { save(settings.ExternalAPI(cfg.ExternalAPI)) })
+		d.liveExternalAPISettings(k, &cfg, func() { save(d.live.Settings.ExternalAPI(cfg.ExternalAPI)) })
 
 	case "diagnostics":
-		d.diagnosticsSettings(k, &cfg, func() { save(settings.Diagnostics(cfg.Audit.Enabled, cfg.Logging, cfg.Telemetry)) })
+		d.diagnosticsSettings(k, &cfg, func() { save(d.live.Settings.Diagnostics(cfg.AuditEnabled, cfg.Logging, cfg.Telemetry)) })
 
 	case "developer":
-		d.developerSettings(k, &cfg, func() { save(settings.TransportPolicy(cfg.Sync.TransportPolicy)) })
+		d.developerSettings(k, &cfg, func() { save(d.live.Settings.TransportPolicy(cfg.Sync.TransportPolicy)) })
 
 	case "plugins":
 		d.builtinPluginsContent(k)
@@ -64,13 +64,13 @@ func (d *viewState) renderLiveSettingsContent(k desktopkit.Kit, page string) {
 
 	case "storage":
 		cfg.History.ExcludedTags = slices.Clone(cfg.History.ExcludedTags)
-		d.storageSettings(k, &cfg, func() { save(settings.Storage(cfg.History, cfg.Storage.MaxBytes)) })
+		d.storageSettings(k, &cfg, func() { save(d.live.Settings.Storage(cfg.History, cfg.Storage.MaxBytes)) })
 
 	case "shortcuts":
-		d.editShortcuts(k, &cfg, func() { save(settings.Shortcuts(cfg.Desktop.Shortcuts)) })
+		d.editShortcuts(k, &cfg, func() { save(d.live.Settings.Shortcuts(cfg.Desktop.Shortcuts)) })
 
 	case "notifications":
-		d.notificationSettingsContent(k, &cfg, func() { save(settings.Notifications(cfg.Desktop.Notifications)) })
+		d.notificationSettingsContent(k, &cfg, func() { save(d.live.Settings.Notifications(cfg.Desktop.Notifications)) })
 
 	case "about":
 		d.aboutContent(k)
@@ -124,7 +124,7 @@ func (d *viewState) liveSettingsNumber(k desktopkit.Kit, save func(), id, label,
 }
 
 func (d *viewState) generalSettings(k desktopkit.Kit) {
-	revision := d.viewRevision()
+	revision := d.updates.settings.signal()
 	ui.DynamicOn(func() bool {
 		revision.Get()
 		return d.live.loaded
@@ -160,7 +160,7 @@ func (d *viewState) languageAndDeviceSettings(k desktopkit.Kit) {
 			ui.Box().Key("device-name-box").Style(s.Width(220)).Children(func() {
 				k.TextField(settingsDraft(&d.deviceName, desktopkit.TextFieldProps{Label: d.tr("设备名称"), OnSubmit: func() {
 					if !l.busy && strings.TrimSpace(d.deviceName) != "" {
-						d.editSettings(settings.DeviceName(strings.TrimSpace(d.deviceName)))
+						d.editSettings(d.live.Settings.DeviceName(strings.TrimSpace(d.deviceName)))
 						d.publishView()
 					}
 				}}))
@@ -181,8 +181,8 @@ func (d *viewState) startupSettings(k desktopkit.Kit) {
 	// Retain the controls through unrelated view publications so a press
 	// and its release reach the same switch.
 	ui.DynamicOn(func() startupSettingsView {
-		d.viewRevision().Get()
-		cfg := l.config.Current().Config.Desktop
+		d.updates.settings.signal().Get()
+		cfg := l.Settings.View().Config.Desktop
 		state := startupSettingsView{
 			mode: cfg.Mode, language: d.currentLanguage(),
 			launchAtLogin: cfg.LaunchAtLogin, startInBackground: cfg.StartInBackground,
@@ -200,7 +200,7 @@ func (d *viewState) startupSettings(k desktopkit.Kit) {
 
 func (d *viewState) renderStartupSettings(k desktopkit.Kit, state startupSettingsView) {
 	l := d.live
-	save := func(edit settings.Edit) {
+	save := func(edit form.Edit) {
 		d.editSettings(edit)
 		d.publishView()
 	}
@@ -228,7 +228,7 @@ func (d *viewState) renderStartupSettings(k desktopkit.Kit, state startupSetting
 					if l.busy {
 						return
 					}
-					save(settings.Mode(next))
+					save(d.live.Settings.Mode(next))
 				}),
 				Disabled: state.busy,
 				Items: []desktopkit.SelectItem{
@@ -237,9 +237,9 @@ func (d *viewState) renderStartupSettings(k desktopkit.Kit, state startupSetting
 				},
 			})
 		}).Key("mode")
-		d.liveSettingsToggle(k, func() { save(settings.LaunchAtLogin(state.launchAtLogin)) }, "startup", d.tr("登录时启动"), d.tr("登录操作系统后自动启动 Unic。"), &state.launchAtLogin, false, false)
+		d.liveSettingsToggle(k, func() { save(d.live.Settings.LaunchAtLogin(state.launchAtLogin)) }, "startup", d.tr("登录时启动"), d.tr("登录操作系统后自动启动 Unic。"), &state.launchAtLogin, false, false)
 		lightweight := state.mode == "lightweight"
-		d.liveSettingsToggle(k, func() { save(settings.StartInBackground(state.startInBackground)) }, "background", d.tr("后台启动"), d.tr("仅控制常规模式的登录启动；手动点击应用图标始终打开主窗口。"), &state.startInBackground, lightweight, lightweight)
+		d.liveSettingsToggle(k, func() { save(d.live.Settings.StartInBackground(state.startInBackground)) }, "background", d.tr("后台启动"), d.tr("仅控制常规模式的登录启动；手动点击应用图标始终打开主窗口。"), &state.startInBackground, lightweight, lightweight)
 		d.loginStatusSettingsNotice(k, state.hasLoginStatus, state.loginEnabled, state.launchAtLogin, state.loginMessage)
 		d.stopServiceSettingsRow(k)
 	}).Key("startup")
@@ -292,7 +292,7 @@ func (d *viewState) stopServiceSettingsRow(k desktopkit.Kit) {
 	}
 }
 
-func (d *viewState) syncSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+func (d *viewState) syncSettings(k desktopkit.Kit, cfg *form.Fields, save func()) {
 	l := d.live
 	liveSettingsGroup(k, "sync", d.tr("同步行为"), func() {
 		if l.clipboardUnavailable != nil && l.clipboardUnavailable() {
@@ -311,7 +311,7 @@ func (d *viewState) syncSettings(k desktopkit.Kit, cfg *config.Config, save func
 	})
 }
 
-func (d *viewState) developerTransportSummary(cfg *config.Config) (string, desktopkit.StatusTone) {
+func (d *viewState) developerTransportSummary(cfg *form.Fields) (string, desktopkit.StatusTone) {
 	tp := cfg.Sync.TransportPolicy
 	if !tp.Enabled {
 		return d.tr("默认路由"), desktopkit.StatusNeutral
@@ -336,7 +336,7 @@ func (d *viewState) developerTransportSummary(cfg *config.Config) (string, deskt
 	return strings.Join(parts, " + "), tone
 }
 
-func (d *viewState) developerSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+func (d *viewState) developerSettings(k desktopkit.Kit, cfg *form.Fields, save func()) {
 	l := d.live
 	tp := &cfg.Sync.TransportPolicy
 	selectedCount := 0
@@ -405,8 +405,8 @@ func (d *viewState) syncFileLimitSettings(k desktopkit.Kit) {
 	}
 	// Keep the open list and its keyboard focus across unrelated refreshes.
 	ui.DynamicOn(func() limitView {
-		d.viewRevision().Get()
-		return limitView{limit: l.config.Current().Config.Sync.CrossNetworkFileMaxBytes, language: d.currentLanguage(), writePending: l.busy, disabled: l.showBusy()}
+		d.updates.settings.signal().Get()
+		return limitView{limit: l.Settings.View().Config.Sync.CrossNetworkFileMaxBytes, language: d.currentLanguage(), writePending: l.busy, disabled: l.showBusy()}
 	}, func(state limitView) {
 		liveSettingsGroup(k, "limits", d.tr("文件传输"), func() {
 			label := d.tr("跨网文件同步上限")
@@ -433,7 +433,7 @@ func (d *viewState) syncFileLimitSettings(k desktopkit.Kit) {
 						return
 					}
 					if size, err := strconv.ParseInt(next, 10, 64); err == nil {
-						d.editSettings(settings.CrossNetworkFileLimit(config.Size(size)))
+						d.editSettings(d.live.Settings.CrossNetworkFileLimit(config.Size(size)))
 						d.publishView()
 					}
 				}), Items: items, Disabled: state.disabled})
@@ -442,7 +442,7 @@ func (d *viewState) syncFileLimitSettings(k desktopkit.Kit) {
 	})
 }
 
-func (d *viewState) storageSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+func (d *viewState) storageSettings(k desktopkit.Kit, cfg *form.Fields, save func()) {
 	d.storageBudgetGroup(k, cfg, save)
 
 	liveSettingsGroup(k, "history", d.tr("历史保留"), func() {
@@ -459,7 +459,7 @@ func (d *viewState) storageSettings(k desktopkit.Kit, cfg *config.Config, save f
 	d.storageCacheGroup(k)
 }
 
-func (d *viewState) historyExcludedTagsSettingsRow(k desktopkit.Kit, cfg *config.Config, dim bool, save func()) {
+func (d *viewState) historyExcludedTagsSettingsRow(k desktopkit.Kit, cfg *form.Fields, dim bool, save func()) {
 	k.SettingsRow(desktopkit.SettingsRowProps{
 		Label:       d.tr("清理时保留标签"),
 		Description: d.tr("命中以下任一标签的历史将不会被自动清理。"),
@@ -473,7 +473,7 @@ func (d *viewState) historyExcludedTagsSettingsRow(k desktopkit.Kit, cfg *config
 	}).Key("excluded-tags")
 }
 
-func (d *viewState) historyExcludedTagPill(k desktopkit.Kit, cfg *config.Config, tag historyTag, dim bool, save func()) {
+func (d *viewState) historyExcludedTagPill(k desktopkit.Kit, cfg *form.Fields, tag historyTag, dim bool, save func()) {
 	l := d.live
 	selected := slices.Contains(cfg.History.ExcludedTags, tag.id)
 	label := "#" + d.tagLabel(tag.id)
@@ -544,7 +544,7 @@ func (d *viewState) clearHistorySettingsRow(k desktopkit.Kit) {
 }
 
 func (d *viewState) groupedSettings(k desktopkit.Kit, page string) {
-	revision := d.viewRevision()
+	revision := d.updates.settings.signal()
 	ui.DynamicOn(func() bool {
 		revision.Get()
 		return d.live.loaded
@@ -553,34 +553,36 @@ func (d *viewState) groupedSettings(k desktopkit.Kit, page string) {
 			k.Text(d.tr("正在读取设置…"), secondary)
 			return
 		}
-		render := func(body func(*config.Config, func(settings.Edit))) {
+		render := func(body func(*form.Fields, func(form.Edit))) {
 			ui.DynamicOn(revision.Get, func(_ uint64) {
-				snapshot := d.live.config.Current()
+				snapshot := d.live.Settings.View()
 				cfg, rev := snapshot.Config, snapshot.Revision
-				body(&cfg, func(edit settings.Edit) {
+				body(&cfg, func(edit form.Edit) {
 					d.editSettings(edit.At(rev))
 					d.publishView()
 				})
 			})
 		}
 		if page == "sync" {
-			render(func(cfg *config.Config, save func(settings.Edit)) {
-				d.syncSettings(k, cfg, func() { save(settings.SyncPreferences(cfg.Sync)) })
+			render(func(cfg *form.Fields, save func(form.Edit)) {
+				d.syncSettings(k, cfg, func() { save(d.live.Settings.SyncPreferences(cfg.Sync)) })
 			})
 			d.syncFileLimitSettings(k)
-			render(func(cfg *config.Config, save func(settings.Edit)) {
-				d.relaySettingsGroup(k, cfg, func() { save(settings.Relay(cfg.Sync.Relay)) })
+			render(func(cfg *form.Fields, save func(form.Edit)) {
+				d.relaySettingsGroup(k, cfg, func() { save(d.live.Settings.Relay(cfg.Sync.Relay)) })
 			})
 			return
 		}
-		render(func(cfg *config.Config, save func(settings.Edit)) {
+		render(func(cfg *form.Fields, save func(form.Edit)) {
 			d.quickPanelShortcutSettings(k, cfg, func() {
-				save(settings.PanelActivation(cfg.Desktop.QuickPanelShortcut, cfg.Desktop.QuickPanelDoubleTap, cfg.Desktop.QuickPanelCache))
+				save(d.live.Settings.PanelActivation(cfg.Desktop.QuickPanelShortcut, cfg.Desktop.QuickPanelDoubleTap, cfg.Desktop.QuickPanelCache))
 			})
 		})
 		d.quickPanelPositionSettings(k)
-		render(func(cfg *config.Config, submit func(settings.Edit)) {
-			save := func() { submit(settings.PanelActions(cfg.Desktop.Stack, cfg.Desktop.Cue, cfg.Desktop.QuickOpen)) }
+		render(func(cfg *form.Fields, submit func(form.Edit)) {
+			save := func() {
+				submit(d.live.Settings.PanelActions(cfg.Desktop.Stack, cfg.Desktop.Cue, cfg.Desktop.QuickOpen))
+			}
 			d.floatingStackSettings(k, cfg, save)
 			d.actionCueSettings(k, cfg, save)
 			d.quickOpenSettings(k, cfg, save)
@@ -589,7 +591,7 @@ func (d *viewState) groupedSettings(k desktopkit.Kit, page string) {
 	})
 }
 
-func (d *viewState) quickPanelShortcutSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+func (d *viewState) quickPanelShortcutSettings(k desktopkit.Kit, cfg *form.Fields, save func()) {
 	l := d.live
 	liveSettingsGroup(k, "shortcut", d.tr("全局快捷键"), func() {
 		d.quickPanelShortcutPresetRow(k, cfg, save)
@@ -659,8 +661,8 @@ func (d *viewState) quickPanelPositionSettings(k desktopkit.Kit) {
 	}
 	// Keep the menu mounted when background updates do not change these controls.
 	ui.DynamicOn(func() positionView {
-		d.viewRevision().Get()
-		desktop := l.config.Current().Config.Desktop
+		d.updates.settings.signal().Get()
+		desktop := l.Settings.View().Config.Desktop
 		return positionView{
 			position:     desktop.QuickPanelPositionOrDefault(),
 			flipAbove:    desktop.QuickPanelFlipAboveOrDefault(),
@@ -679,14 +681,14 @@ func (d *viewState) quickPanelPositionSettings(k desktopkit.Kit) {
 						if l.busy {
 							return
 						}
-						d.editSettings(settings.PanelPosition(next))
+						d.editSettings(d.live.Settings.PanelPosition(next))
 						d.publishView()
 					}),
 					Disabled: state.disabled,
 					Items: []desktopkit.SelectItem{
-						{Value: quickpanel.PositionCenter, Label: d.tr("屏幕中央")},
-						{Value: quickpanel.PositionCursor, Label: d.tr("跟随鼠标")},
-						{Value: quickpanel.PositionCaret, Label: d.tr("跟随输入框")},
+						{Value: panelmodel.PositionCenter, Label: d.tr("屏幕中央")},
+						{Value: panelmodel.PositionCursor, Label: d.tr("跟随鼠标")},
+						{Value: panelmodel.PositionCaret, Label: d.tr("跟随输入框")},
 					},
 				})
 			}).Key("quick-panel-position")
@@ -698,7 +700,7 @@ func (d *viewState) quickPanelPositionSettings(k desktopkit.Kit) {
 					if l.busy {
 						return
 					}
-					d.editSettings(settings.PanelFlipAbove(next))
+					d.editSettings(d.live.Settings.PanelFlipAbove(next))
 					d.publishView()
 				}), desktopkit.SwitchProps{Label: d.tr("向上弹出时反转布局"), Disabled: state.disabled}).Key("quick-panel-flip-above-switch")
 			}).Key("quick-panel-flip-above")
@@ -706,7 +708,7 @@ func (d *viewState) quickPanelPositionSettings(k desktopkit.Kit) {
 	})
 }
 
-func (d *viewState) floatingStackSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+func (d *viewState) floatingStackSettings(k desktopkit.Kit, cfg *form.Fields, save func()) {
 	l := d.live
 	liveSettingsGroup(k, "floating-stack", d.tr("悬浮模式"), func() {
 		stackMode := cfg.Desktop.Stack.DisplayModeOrDefault()
@@ -738,7 +740,7 @@ func (d *viewState) floatingStackSettings(k desktopkit.Kit, cfg *config.Config, 
 	})
 }
 
-func (d *viewState) actionCueSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+func (d *viewState) actionCueSettings(k desktopkit.Kit, cfg *form.Fields, save func()) {
 	l := d.live
 	liveSettingsGroup(k, "action-cue", d.tr("动作轻提示"), func() {
 		cueOn := cfg.Desktop.Cue.EnabledOrDefault()
@@ -799,7 +801,7 @@ func (d *viewState) actionCueSettings(k desktopkit.Kit, cfg *config.Config, save
 	})
 }
 
-func (d *viewState) quickOpenSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+func (d *viewState) quickOpenSettings(k desktopkit.Kit, cfg *form.Fields, save func()) {
 	l := d.live
 	liveSettingsGroup(k, "quick-open", d.tr("快捷打开"), func() {
 		qo := &cfg.Desktop.QuickOpen
@@ -828,7 +830,7 @@ func (d *viewState) quickOpenSettings(k desktopkit.Kit, cfg *config.Config, save
 	})
 }
 
-func (d *viewState) quickPanelShortcutPresetRow(k desktopkit.Kit, cfg *config.Config, save func()) {
+func (d *viewState) quickPanelShortcutPresetRow(k desktopkit.Kit, cfg *form.Fields, save func()) {
 	l := d.live
 
 	k.SettingsRow(desktopkit.SettingsRowProps{
@@ -869,7 +871,7 @@ func (d *viewState) quickPanelShortcutPresetRow(k desktopkit.Kit, cfg *config.Co
 	}).Key("shortcut-select")
 }
 
-func (d *viewState) actionCueDurationRow(k desktopkit.Kit, cfg *config.Config, cueOn bool, save func()) {
+func (d *viewState) actionCueDurationRow(k desktopkit.Kit, cfg *form.Fields, cueOn bool, save func()) {
 	l := d.live
 
 	durVal := strconv.Itoa(cfg.Desktop.Cue.DurationOrDefault())
@@ -912,17 +914,13 @@ func (d *viewState) requestRestart(restartService bool) {
 	l.message = ""
 	d.toastDismiss(toastIDRestartError)
 	l.restartApp(restartService, func(err error) {
-		select {
-		case <-l.ctx.Done():
-		case l.results <- func() {
+		l.Events.Post(func() {
 			l.restarting = false
 			if err != nil {
 				l.message = "无法重启应用。请手动退出并重新启动桌面端。"
 				d.toastError(d.tr(l.message), desktopkit.ToastOptions{ID: toastIDRestartError})
 			}
-		}:
-			l.wake()
-		}
+		})
 	})
 }
 
@@ -933,15 +931,11 @@ func (d *viewState) requestStopServiceAndQuit() {
 	l := d.live
 	l.stoppingService = true
 	l.stopServiceAndQuit(func(err error) {
-		select {
-		case <-l.ctx.Done():
-		case l.results <- func() {
+		l.Events.Post(func() {
 			l.stoppingService = false
 			if err != nil {
 				d.toastError(d.tr("无法停止后台服务，请重试或运行 unic daemon stop。"))
 			}
-		}:
-			l.wake()
-		}
+		})
 	})
 }

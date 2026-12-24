@@ -1,22 +1,18 @@
 package update
 
 import (
-	"strings"
-
 	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/update"
 )
 
 // Workspace owns the About and device compatibility actions. The resident
 // helper retains ownership of update preferences and install eligibility.
 type Workspace struct {
+	port.WorkspaceState
 	Read           func() desktopmodel.UpdateStatus
 	Check          func()
 	SetPreferences func(autoCheck, autoDownload *bool)
-
-	Status          desktopmodel.UpdateStatus
-	Checking        bool
-	ConfirmingAlpha bool
 }
 
 func (w *Workspace) Observe() {
@@ -47,53 +43,37 @@ func (w *Workspace) AutoDownload(enabled bool) {
 	}
 }
 
-type CheckResult uint8
-
-const (
-	NoNotice CheckResult = iota
-	Manual
-	Unsupported
-	Failed
-)
-
-func (w *Workspace) Trigger() CheckResult {
+func (w *Workspace) Trigger() port.CheckResult {
 	if w.Checking {
-		return NoNotice
+		return port.NoNotice
 	}
 	w.Observe()
 	if w.External() {
-		return Manual
+		return port.Manual
 	}
 	if (!w.Status.Supported && w.Status.Owner != "") || w.Check == nil {
-		return Unsupported
+		return port.Unsupported
 	}
 	w.Checking = w.Status.Owner == ""
 	w.Check()
-	return NoNotice
+	return port.NoNotice
 }
 
-func (w *Workspace) Complete(owner string, supported bool, err error) CheckResult {
+func (w *Workspace) Complete(owner string, supported bool, err error) port.CheckResult {
 	if !w.Checking {
-		return NoNotice
+		return port.NoNotice
 	}
 	w.Checking = false
 	if err != nil || owner == "" {
-		return Failed
+		return port.Failed
 	}
 	if !appupdates.SelfManaged(owner) {
-		return Manual
+		return port.Manual
 	}
 	if !supported {
-		return Unsupported
+		return port.Unsupported
 	}
-	return NoNotice
-}
-
-func ConfiguredChannel(channel string) string {
-	if channel == "alpha" {
-		return channel
-	}
-	return "stable"
+	return port.NoNotice
 }
 
 // SelectChannel keeps the current setting until the user confirms Alpha.
@@ -119,23 +99,10 @@ func (w *Workspace) ResolveAlpha(confirmed bool, save func(string, func())) {
 	save("alpha", after)
 }
 
-func ReleaseChannel(version, configured string) string {
-	lower := strings.ToLower(version)
-	switch {
-	case strings.Contains(lower, "-alpha"):
-		return "alpha"
-	case strings.Contains(lower, "-beta"):
-		return "beta"
-	case strings.Contains(lower, "-rc"):
-		return "rc"
-	case lower == "dev":
-		if configured == "alpha" {
-			return "alpha"
-		}
-		return "dev"
-	case configured == "alpha":
-		return "alpha"
-	default:
-		return "stable"
-	}
+func (w *Workspace) Bind() port.Workspace {
+	return port.Workspace{WorkspaceState: &w.WorkspaceState, WorkspaceActions: w}
+}
+
+func (w *Workspace) Configure(read func() desktopmodel.UpdateStatus, check func(), setPrefs func(autoCheck, autoDownload *bool)) {
+	w.Read, w.Check, w.SetPreferences = read, check, setPrefs
 }

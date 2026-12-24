@@ -10,13 +10,12 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
-	config "github.com/uniclipboard/unic/internal/localconfig"
+	config "github.com/uniclipboard/unic/internal/preferences"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -85,7 +84,7 @@ type quickPanelState struct {
 	suppressSpaceText                        bool
 	suppressSpaceQuery                       string
 	commandLabelOverride                     string
-	queue                                    panel.Queue
+	queue                                    panelmodel.Queue
 	multiEntries                             map[string]qpEntry
 	sendSince                                time.Time
 	entries, rows                            []qpEntry
@@ -102,7 +101,7 @@ type quickPanelState struct {
 	now                                      time.Time
 	input                                    ui.Element
 	panelMount                               *qpPanelMount
-	viewRevision                             *ui.Signal[uint64]
+	panelSignal                              *ui.Signal[uint64]
 	queryText                                *ui.Signal[string]
 	anchor, listViewport, searchInputBounds  ui.Rect
 	pointerX, pointerY                       float32
@@ -123,7 +122,7 @@ type quickPanelState struct {
 func (p *quickPanelState) update() {
 	if p.panelMount != nil {
 		p.postPanelUpdate()
-	} else if p.viewRevision != nil {
+	} else if p.panelSignal != nil {
 		p.advanceRevision()
 	}
 	if p.onUpdate != nil {
@@ -132,7 +131,7 @@ func (p *quickPanelState) update() {
 }
 
 func (p *quickPanelState) advanceRevision() {
-	p.viewRevision.Update(func(revision uint64) uint64 { return revision + 1 })
+	p.panelSignal.Update(func(revision uint64) uint64 { return revision + 1 })
 }
 
 func (p *quickPanelState) search() *historySearchState { return &p.live.history.search }
@@ -153,7 +152,7 @@ func (p *quickPanelState) closeMenu() {
 }
 
 func (p *quickPanelState) sending() bool {
-	return p.live != nil && p.live.history != nil && p.live.history.live != nil && p.live.history.live.delivery.Sending()
+	return p.live != nil && p.live.history != nil && p.live.history.live != nil && p.live.history.live.Delivery.Sending()
 }
 
 func (p *quickPanelState) showSendBusy() bool {
@@ -165,7 +164,7 @@ func (p *quickPanelState) showSendBusy() bool {
 
 func (p *quickPanelState) invalidateSend() {
 	if p.sending() {
-		p.live.history.live.delivery.DetachPanel()
+		p.live.history.live.Delivery.DetachPanel()
 	}
 	p.sendSince = time.Time{}
 }
@@ -178,10 +177,10 @@ func (p *quickPanelState) canSendActive() bool {
 	if e == nil || e.lost {
 		return false
 	}
-	if p.live.history.live.busy || (p.live.system != nil && p.live.system.Busy) || p.showSendBusy() {
+	if p.live.history.live.busy || (p.live.system != nil && p.live.system.IsBusy()) || p.showSendBusy() {
 		return false
 	}
-	return len(p.live.history.live.devices.Peers()) > 0
+	return len(p.live.history.live.Devices.Peers()) > 0
 }
 
 func (p *quickPanelState) menuTitle() string {
@@ -235,7 +234,7 @@ func (p *quickPanelState) reconcilePostConsentBlur() {
 	if !p.blurObservedDuringConsent || p.isPortalConsentPending() || !p.visible {
 		return
 	}
-	if p.live != nil && p.live.system != nil && p.live.system.Busy {
+	if p.live != nil && p.live.system != nil && p.live.system.IsBusy() {
 		return
 	}
 	p.blurObservedDuringConsent = false
@@ -281,10 +280,10 @@ func (p *quickPanelState) panelNow() time.Time {
 }
 
 func (p *quickPanelState) panelRevision() *ui.Signal[uint64] {
-	if p.viewRevision == nil {
-		p.viewRevision = ui.NewSignal(uint64(0))
+	if p.panelSignal == nil {
+		p.panelSignal = ui.NewSignal(uint64(0))
 	}
-	return p.viewRevision
+	return p.panelSignal
 }
 
 func (p *quickPanelState) bindPanel(win *mygo.Window) {
@@ -498,7 +497,7 @@ func (p *quickPanelState) applySearch() {
 	p.update()
 	l := p.live.history.live
 	l.invalidateSearch()
-	l.history.Select("")
+	l.History.Select("")
 	p.telemetry.onSearchStart("remote_query")
 	// A completion posted during debounce could not release its read slot
 	// while polling was paused. Drain it after invalidating the old edit.
@@ -646,7 +645,7 @@ func (p *quickPanelState) restore(paste, plain, keep bool) {
 }
 func (p *quickPanelState) actions() []qpAction {
 	if p.menu == "send" {
-		peers := p.live.history.live.devices.Peers()
+		peers := p.live.history.live.Devices.Peers()
 		canSend := p.canSendActive()
 		rows := make([]qpAction, 0, len(peers)+1)
 		rows = append(rows, qpAction{
@@ -672,7 +671,7 @@ func (p *quickPanelState) actions() []qpAction {
 	if p.inMultiSelect() {
 		canMerge, _ := p.mergeEligibility()
 		visualBusy := p.showMergeBusy()
-		canPaste := canMerge && !visualBusy && (p.live.system != nil && p.live.system.CanPaste)
+		canPaste := canMerge && !visualBusy && (p.live.system != nil && p.live.system.PasteAvailable())
 		stackModeLabel := "悬浮形态：切换到底部固定胶囊"
 		if p.currentStackDisplayMode() == config.StackDisplayCue {
 			stackModeLabel = "悬浮形态：切换到跟随光标"
@@ -689,14 +688,14 @@ func (p *quickPanelState) actions() []qpAction {
 	}
 	e := p.active()
 
-	available := e != nil && !p.live.history.live.busy && (p.live.system == nil || !p.live.system.Busy)
-	canPaste := available && p.live.system != nil && p.live.system.CanPaste
-	canSend := available && !e.lost && !p.showSendBusy() && len(p.live.history.live.devices.Peers()) > 0
+	available := e != nil && !p.live.history.live.busy && (p.live.system == nil || !p.live.system.IsBusy())
+	canPaste := available && p.live.system != nil && p.live.system.PasteAvailable()
+	canSend := available && !e.lost && !p.showSendBusy() && len(p.live.history.live.Devices.Peers()) > 0
 	favorite := "收藏"
 	if e != nil && e.favorite {
 		favorite = "取消收藏"
 	}
-	overrides := p.live.history.live.config.Current().Config.Desktop.Shortcuts
+	overrides := p.live.history.live.Settings.View().Config.Desktop.Shortcuts
 	sortActionLabel := "排序：切换到入库时间"
 	if p.sortByCreatedAt() {
 		sortActionLabel = "排序：切换到最近使用"

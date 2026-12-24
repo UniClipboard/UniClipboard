@@ -11,18 +11,25 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 )
 
 func TestBenchOriginalReadyOnSameSelectionInNewView(t *testing.T) {
 	dir := t.TempDir()
+	const benchRoleName = "desktop"
+	ObserveBenchOriginal(func(seq, selection uint64, w, h int) {
+		desktophost.WriteOriginalReady(benchRoleName, seq, selection, w, h)
+	})
+	t.Cleanup(func() { ObserveBenchOriginal(nil) })
 	t.Setenv("UNIC_BENCH_METRICS_DIR", dir)
 	for range 2 {
-		d := &viewState{selected: "first-image",
+		d := fixtureView(&viewState{selected: "first-image",
 			entries: []entry{{
 				id:      "first-image",
 				picture: &historyImage{bitmap: &ui.Bitmap{}, width: 2048, height: 1536},
 			}},
-		}
+		})
 		benchRegisterView(&d.historyView)
 		benchNotifyView(&d.historyView)
 		benchNotifyView(&d.historyView)

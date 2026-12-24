@@ -9,9 +9,8 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	config "github.com/uniclipboard/unic/internal/localconfig"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
 )
 
@@ -47,24 +46,24 @@ func (st *securitySettingsState) syncFrom(rev string, s builtinsecurity.Settings
 	st.rulesError = ""
 }
 
-func (d *viewState) securityGuardSettings(k desktopkit.Kit, cfg config.Config, instance config.Instance) {
+func (d *viewState) securityGuardSettings(k desktopkit.Kit, cfg form.Fields, instance form.Instance) {
 	l := d.live
 	ss := &d.pluginSettings.security
 	var s builtinsecurity.Settings
 	if instance.Security != nil {
 		s = *instance.Security
 	}
-	if ss.revision != l.config.Current().Revision {
-		ss.syncFrom(l.config.Current().Revision, s)
+	if ss.revision != l.Settings.View().Revision {
+		ss.syncFrom(l.Settings.View().Revision, s)
 	}
 
 	busy := l.showBusy()
 	logicBusy := l.busy
 	enabled := cfg.PluginEnabled(builtinsecurity.ID)
 
-	reviewed := l.config.Current().Config.Plugins
+	reviewed := l.Settings.View().Config.Plugins
 	save := func(nextEnabled bool, nextOnError string, next builtinsecurity.Settings) {
-		d.editSettings(settings.Security(nextEnabled, nextOnError, next).ForPlugins(reviewed))
+		d.editSettings(d.live.Settings.Security(nextEnabled, nextOnError, next).ForPlugins(reviewed))
 	}
 
 	saveSettings := func(next builtinsecurity.Settings) { save(enabled, instance.OnError, next) }
@@ -219,7 +218,7 @@ func (d *viewState) securityExpireRow(k desktopkit.Kit, s *builtinsecurity.Setti
 						return
 					}
 					defer d.publishView()
-					val, ok := settings.SecurityExpiry(ss.expireDraft)
+					val, ok := form.SecurityExpiry(ss.expireDraft)
 					if !ok {
 						ss.expireError = "请输入 10 到 86400 之间的整数。"
 					} else {
@@ -250,7 +249,7 @@ func (d *viewState) securityTagRow(k desktopkit.Kit, s *builtinsecurity.Settings
 						return
 					}
 					defer d.publishView()
-					tag, ok := settings.SecurityTag(*s, ss.tagDraft)
+					tag, ok := form.SecurityTag(*s, ss.tagDraft)
 					if !ok {
 						ss.tagError = "请输入 1 到 64 字节的有效标签名。"
 					} else {
@@ -350,7 +349,7 @@ func (d *viewState) securityScanLimitRow(k desktopkit.Kit, s *builtinsecurity.Se
 						return
 					}
 					defer d.publishView()
-					val, ok := settings.SecurityScanLimit(ss.scanDraft)
+					val, ok := form.SecurityScanLimit(ss.scanDraft)
 					if !ok {
 						ss.scanError = "请输入 1024 到 1048576 之间的整数。"
 					} else {
@@ -490,7 +489,7 @@ func (d *viewState) securityRulesFooter(k desktopkit.Kit, s *builtinsecurity.Set
 			ui.Row().Key("btns").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 				k.Button(d.tr("重置"), desktopkit.ButtonProps{Disabled: busy}).Key("reset-rules").OnClick(func() {
 					defer d.publishView()
-					ss.syncFrom(d.live.config.Current().Revision, *s)
+					ss.syncFrom(d.live.Settings.View().Revision, *s)
 				})
 				k.Button(d.tr("保存规则"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Disabled: busy || !enabled}).Key("save-rules").OnClick(func() {
 					if logicBusy {
@@ -508,7 +507,7 @@ func (d *viewState) saveSecurityRules(s builtinsecurity.Settings, save func(buil
 	ss := &d.pluginSettings.security
 	s.BlockedApps, s.AllowedApps = ss.blockedApps, ss.allowedApps
 	s.CustomPatterns, s.CustomKeywords = ss.customPatterns, ss.customKeywords
-	candidate, err := settings.SecurityRules(s)
+	candidate, err := form.SecurityRules(s)
 	if err != nil {
 		ss.rulesError = "规则格式无效，请检查正则表达式语法或条目长度。"
 	} else {

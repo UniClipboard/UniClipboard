@@ -58,6 +58,10 @@ func recommend(path string) string {
 		return "desktop.quick-panel"
 	case strings.HasPrefix(path, "app/desktop/"):
 		return "desktop,desktop.startup,desktop.idle-memory,desktop.helper-memory"
+	case strings.HasPrefix(path, "internal/preferences/"), strings.HasPrefix(path, "internal/diagnostics/"):
+		return "desktop.settings,desktop.helper-memory,service.memory-gate"
+	case strings.HasPrefix(path, "internal/localdata/"):
+		return "desktop.interaction,desktop.quick-panel,service,sync.local,service.memory-gate,service.clipboard-latency"
 	case strings.HasPrefix(path, "internal/localconfig/"), strings.HasPrefix(path, "internal/observability/"), strings.HasPrefix(path, "internal/pairnotice/"), strings.HasPrefix(path, "internal/plugins/builtin"):
 		return "desktop.helper-memory,service.memory-gate"
 	case path == ".github/workflows/pr-checks.yml", path == ".github/workflows/unicd-memory-report.yml", path == "tools/ci/unicd_memory_report.py", path == "tools/ci/pr_changes.py":

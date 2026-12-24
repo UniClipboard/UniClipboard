@@ -4,13 +4,13 @@ import (
 	"io"
 	"os"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
-
 	"golang.org/x/sys/unix"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 )
 
 func init() {
-	MapOriginal = mapOriginalPNG
+	Originals.MapOriginal = mapOriginalPNG
 }
 
 // The unlinked file keeps the reconstruction bytes available as clean,

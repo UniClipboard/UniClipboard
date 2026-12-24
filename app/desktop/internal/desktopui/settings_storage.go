@@ -9,10 +9,10 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/storage"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	config "github.com/uniclipboard/unic/internal/localconfig"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/storage"
+	config "github.com/uniclipboard/unic/internal/preferences"
 )
 
 type storageSettingsState struct {
@@ -25,7 +25,7 @@ func (d *viewState) clearAllHistory() {
 	if l == nil || l.busy {
 		return
 	}
-	if d.storage.Clear(l.client, l.enqueueWithin, &l.history, d.storageReadFailed, func(deleted, total int, failed bool) {
+	if d.storage.Clear(l.enqueueWithin, l.History, d.storageReadFailed, func(deleted, total int, failed bool) {
 		l.stopBusy()
 		switch {
 		case failed && total > 0:
@@ -59,7 +59,7 @@ func (d *viewState) chooseReceiveDirectory() {
 	if l == nil || !l.loaded || l.busy {
 		return
 	}
-	d.storage.Choose(l.ctx, l.post, d.tr("接收文件保存目录"), &l.config, func(edit settings.Edit, err error) {
+	d.storage.Choose(l.Context, l.Events.Post, d.tr("接收文件保存目录"), func(edit form.Edit, err error) {
 		switch {
 		case errors.Is(err, storage.ErrPick):
 			d.toastError(d.tr("无法选择接收目录。请选择应用数据目录之外的可用文件夹。"))
@@ -73,15 +73,15 @@ func (d *viewState) chooseReceiveDirectory() {
 
 func (d *viewState) setReceiveDirectory(directory string) {
 	l := d.live
-	if l == nil || !l.loaded || l.busy || d.storage.Picking || l.config.Current().Config.Storage.Inbox == directory {
+	if l == nil || !l.loaded || l.busy || d.storage.Picking || l.Settings.View().Config.Storage.Inbox == directory {
 		return
 	}
-	d.editSettings(settings.Inbox(directory))
+	d.editSettings(d.live.Settings.Inbox(directory))
 }
 
 func (d *viewState) refreshStorageUsage() {
 	if l := d.live; l != nil {
-		d.storage.Refresh(l.client, l.enqueueWithin, d.storageReadFailed)
+		d.storage.Refresh(l.enqueueWithin, d.storageReadFailed)
 	}
 }
 
@@ -104,7 +104,29 @@ func (d *viewState) openStorageDirectory() {
 	})
 }
 
-func (d *viewState) storageBudgetGroup(k desktopkit.Kit, cfg *config.Config, save func()) {
+func (d *viewState) budgetPresets(current int64) (string, []desktopkit.SelectItem) {
+	presets := []int64{1 << 30, 2 << 30, 4 << 30, 8 << 30}
+	items := make([]desktopkit.SelectItem, 0, len(presets)+1)
+	for _, size := range presets {
+		text := fmt.Sprintf("%d GiB", size>>30)
+		if size == 4<<30 {
+			text = d.tr("4 GiB（默认）")
+		}
+		items = append(items, desktopkit.SelectItem{Value: strconv.FormatInt(size, 10), Label: text})
+	}
+
+	if current == 0 {
+		current = 4 << 30
+	}
+	value := strconv.FormatInt(current, 10)
+	if !slices.Contains(presets, current) {
+		items = append(items, desktopkit.SelectItem{Value: value, Label: value + " B"})
+	}
+
+	return value, items
+}
+
+func (d *viewState) storageBudgetGroup(k desktopkit.Kit, cfg *form.Fields, save func()) {
 	l := d.live
 
 	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("应用存储")}, func() {
@@ -113,23 +135,7 @@ func (d *viewState) storageBudgetGroup(k desktopkit.Kit, cfg *config.Config, sav
 			Label:       label,
 			Description: d.tr("限制历史记录、图片和应用管理的缓存总量。"),
 		}, nil, func() {
-			presets := []int64{1 << 30, 2 << 30, 4 << 30, 8 << 30}
-			items := make([]desktopkit.SelectItem, 0, len(presets)+1)
-			for _, size := range presets {
-				text := fmt.Sprintf("%d GiB", size>>30)
-				if size == 4<<30 {
-					text = d.tr("4 GiB（默认）")
-				}
-				items = append(items, desktopkit.SelectItem{Value: strconv.FormatInt(size, 10), Label: text})
-			}
-			current := int64(cfg.Storage.MaxBytes)
-			if current == 0 {
-				current = 4 << 30
-			}
-			value := strconv.FormatInt(current, 10)
-			if !slices.Contains(presets, current) {
-				items = append(items, desktopkit.SelectItem{Value: value, Label: value + " B"})
-			}
+			value, items := d.budgetPresets(int64(cfg.Storage.MaxBytes))
 			k.Select(desktopkit.SelectProps{Label: label, Value: settingsValue(value, func(next string) {
 				if l.busy {
 					return
@@ -142,7 +148,7 @@ func (d *viewState) storageBudgetGroup(k desktopkit.Kit, cfg *config.Config, sav
 			}), Items: items, Disabled: l.showBusy()})
 		}).Key("quota")
 
-		inbox, pending := storage.ReceiveDirectory(l.config.Current())
+		inbox, pending := storage.ReceiveDirectory(l.Settings.View())
 		if inbox == "" {
 			inbox = d.tr("系统默认目录")
 		}

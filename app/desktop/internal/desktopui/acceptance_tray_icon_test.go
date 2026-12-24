@@ -173,11 +173,11 @@ func scenarioTrayIconSettings(t *testing.T) {
 	}
 	deliveredStyle := manager.Current().Desktop.TrayIcon
 	catHash := images[0]
-	desktop := NewDesktop(ctx, client)
+	desktop := fixtureDesktop(ctx, client)
 	defer desktop.Close()
 	d := desktop.d
 	d.page, d.settings.Value = "settings", "appearance"
-	wait("settings", func() bool { d.live.poll(d); return d.live.loaded })
+	wait("settings", func() bool { d.live.advance(d); return d.live.loaded })
 	checks := []string{"omitted desktop.tray_icon defaults to the classic cat"}
 	// Establish that the real directory watcher is ready before mutating preferences.
 	deadline := time.Now().Add(10 * time.Second)
@@ -209,7 +209,7 @@ func scenarioTrayIconSettings(t *testing.T) {
 	checks = append(checks, "settings initially selects the classic cat")
 	choose := func(value, label string) {
 		t.Helper()
-		wait("selector idle", func() bool { d.live.poll(d); view.Advance(20 * time.Millisecond); return !d.live.busy })
+		wait("selector idle", func() bool { d.live.advance(d); view.Advance(20 * time.Millisecond); return !d.live.busy })
 		view.Advance(500 * time.Millisecond) // Keep consecutive choices distinct from a double click.
 		target, ok := view.AccessByRole(ui.RoleToggleButton, label)
 		if !ok {
@@ -219,11 +219,11 @@ func scenarioTrayIconSettings(t *testing.T) {
 		view.Press(ui.Point{X: x, Y: y}, 0)
 		view.Release(ui.Point{X: x, Y: y})
 		wait("saved and applied "+value, func() bool {
-			d.live.poll(d)
+			d.live.advance(d)
 			view.Advance(20 * time.Millisecond)
 			drain()
 			// Current can change before OnChange enqueues the image delivery.
-			return !d.live.busy && d.live.config.Current().Config.Desktop.TrayIcon == value && manager.Current().Desktop.TrayIcon == value && deliveredStyle == value
+			return !d.live.busy && fixtureSession(d.live).Settings.Current().Config.Desktop.TrayIcon == value && manager.Current().Desktop.TrayIcon == value && deliveredStyle == value
 		})
 		state, err := client.Config(ctx)
 		if err != nil || state.Config.Desktop.TrayIcon != value {
@@ -274,10 +274,10 @@ func scenarioTrayIconSettings(t *testing.T) {
 		t.Fatal("theme repaint reset style")
 	}
 	checks = append(checks, "both switch directions, unchanged-style suppression and repaint preserve the selected image")
-	reopened := NewDesktop(ctx, client)
+	reopened := fixtureDesktop(ctx, client)
 	defer reopened.Close()
-	wait("reopened style", func() bool { reopened.d.live.poll(reopened.d); return reopened.d.live.loaded })
-	if reopened.d.live.config.Current().Config.Desktop.TrayIcon != "golden-shaded" {
+	wait("reopened style", func() bool { reopened.d.live.advance(reopened.d); return reopened.d.live.loaded })
+	if fixtureSession(reopened.d.live).Settings.Current().Config.Desktop.TrayIcon != "golden-shaded" {
 		t.Fatal("style lost on reopen")
 	}
 	reopenedManager, err := config.Open(path, nil)

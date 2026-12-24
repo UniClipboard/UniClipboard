@@ -38,7 +38,7 @@ func testBitmap(w, h int) *ui.Bitmap {
 
 func TestHistoryHighlightTermsCoverage(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "light")
-	d.live = &liveState{}
+	d.live = fixtureBinding(&fixtureOptions{})
 	// Span beyond the 90-rune title truncation must still be extracted from preview.
 	longPreview := strings.Repeat("a", 100) + "TargetKeyword tail"
 	v := entry{
@@ -59,20 +59,20 @@ func TestHistoryHighlightTermsCoverage(t *testing.T) {
 	}
 }
 
-func newStaticLiveState() *liveState {
+func newStaticLiveState() *viewBinding {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	return &liveState{
-		client:  api.NewClient("/nonexistent-test-sock"),
-		ctx:     ctx,
-		cancel:  cancel,
+	return fixtureBinding(&fixtureOptions{
+		client: api.NewClient("/nonexistent-test-sock"),
+		ctx:    ctx,
+
 		results: make(chan func(), 4),
 
 		items: map[string]api.HistoryItem{},
 
 		loading: true, // keep poll() from launching a nil-client loadHistory
 
-	}
+	})
 }
 
 func TestSmoothSearchSubtitleAndColdStartSkeleton(t *testing.T) {
@@ -211,7 +211,7 @@ func TestQuickPanelDebouncePreservesRows(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "light")
 	d.live = newStaticLiveState()
 	d.live.loaded = true
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme: "light",
 
 		visible:  true,
@@ -343,7 +343,7 @@ func TestSelectionContinuityVsScopeSwitch(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	desktop := NewDesktop(ctx, api.NewClient(sock))
+	desktop := fixtureDesktop(ctx, api.NewClient(sock))
 	defer desktop.Close()
 	d := desktop.d
 
@@ -351,7 +351,7 @@ func TestSelectionContinuityVsScopeSwitch(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
-			d.live.poll(d)
+			d.live.advance(d)
 			if cond() {
 				return
 			}
@@ -630,7 +630,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		l := newStaticLiveState()
 		l.loaded = true
 		d.live = l
-		p := &quickPanelState{
+		p := &quickPanelState{queue: fixtureQueue(),
 			theme: "light", visible: true, hovered: -1, keyboard: true,
 			live: &quickLive{history: &d.historyView},
 			rows: []qpEntry{
@@ -769,7 +769,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 			{id: "q4", title: "https://github.com/UniClipboard/uniclipboard/blob/main/docs/contracts/history-search-contract.md", kind: panelmodel.Link, source: "iPhone", age: "17:15"},
 			{id: "q5", title: "docker-release-checksums.txt", kind: panelmodel.File, source: "Linux", age: "昨天"},
 		}
-		p := &quickPanelState{
+		p := &quickPanelState{queue: fixtureQueue(),
 			theme: "light", visible: true, hovered: -1, keyboard: true,
 			live: &quickLive{history: &d.historyView},
 			rows: allRows,
@@ -907,7 +907,7 @@ func TestSearchScrollsToTop(t *testing.T) {
 
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			desktop := NewDesktop(ctx, api.NewClient(sock))
+			desktop := fixtureDesktop(ctx, api.NewClient(sock))
 			defer desktop.Close()
 			d := desktop.d
 			d.layout = layout

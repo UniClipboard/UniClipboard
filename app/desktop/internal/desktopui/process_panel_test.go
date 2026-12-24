@@ -8,6 +8,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/panelhost"
+	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -33,7 +35,7 @@ func TestProcessPanelReopenResetsSelectionToFirstRow(t *testing.T) {
 	defer cancel()
 
 	client := api.NewClient(filepath.Join(t.TempDir(), "unused.sock"))
-	panel := NewProcessPanel(ctx, client, nil, func() config.Config { return config.Config{} }, nil)
+	panel := NewProcessPanel(panelhost.New(ctx, client, nil, func() config.Config { return config.Config{} }, quickpanel.NewNative()), nil)
 	defer panel.Close()
 
 	// First opening: populate 20 entries and select an entry outside the initial viewport.
@@ -43,7 +45,7 @@ func TestProcessPanelReopenResetsSelectionToFirstRow(t *testing.T) {
 	q1.live.history.entries = entries
 	q1.live.history.live.loaded = true
 	q1.live.history.live.appliedSerial = 1
-	q1.live.poll(q1)
+	q1.live.advance(q1)
 	if q1.selected != 0 || q1.active() == nil || q1.active().id != "hist-00" {
 		t.Fatalf("initial selection = (%d, %v), want (0, hist-00)", q1.selected, q1.active())
 	}
@@ -76,7 +78,7 @@ func TestProcessPanelReopenResetsSelectionToFirstRow(t *testing.T) {
 	q2.live.history.entries = entries
 	q2.live.history.live.loaded = true
 	q2.live.history.live.appliedSerial = 1
-	q2.live.poll(q2)
+	q2.live.advance(q2)
 
 	if q2.selected != 0 || q2.active() == nil || q2.active().id != "hist-00" {
 		t.Fatalf("reopen selection = (%d, %v), want (0, hist-00)", q2.selected, q2.active())
@@ -100,8 +102,8 @@ func TestQuickPanelLiveApplySearchScrollsBackToFirstRow(t *testing.T) {
 	defer cancel()
 
 	client := api.NewClient(filepath.Join(t.TempDir(), "unused.sock"))
-	q := newLiveQuick(ctx, client, "light", nil)
-	defer q.live.history.live.cancel()
+	q := fixtureLiveQuick(ctx, client, "light", nil)
+	defer q.live.history.live.Events.Close()
 
 	entries := testQuickEntries(25, "row")
 	q.live.history.entries = entries

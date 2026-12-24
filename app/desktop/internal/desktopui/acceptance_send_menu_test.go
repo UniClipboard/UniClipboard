@@ -45,10 +45,10 @@ func scenarioSendDeviceMenu(t *testing.T) {
 				tt := ui.NewTesterWith((&Desktop{d: d}).View, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				if choice == "updated" {
-					if _, err := d.live.client.RenamePeer(t.Context(), "windows", api.PeerRename{Revision: d.deviceByID("windows").revision, Name: "办公室电脑"}); err != nil {
+					if _, err := fixtureSession(d.live).Client.RenamePeer(t.Context(), "windows", api.PeerRename{Revision: d.deviceByID("windows").revision, Name: "办公室电脑"}); err != nil {
 						t.Fatal(err)
 					}
-					if err := d.live.client.UnpairAt(t.Context(), "phone", d.deviceByID("phone").revision); err != nil {
+					if err := fixtureSession(d.live).Client.UnpairAt(t.Context(), "phone", d.deviceByID("phone").revision); err != nil {
 						t.Fatal(err)
 					}
 					waitFixtureView(t, tt, func() bool {
@@ -76,13 +76,13 @@ func scenarioSendDeviceMenu(t *testing.T) {
 				if len(boarduiMenuItems(tt)) == 0 {
 					t.Fatal("in-window popup has no accessible menu/listbox items")
 				}
-				if d.live.delivery.Sending() {
+				if d.live.Delivery.Sending() {
 					t.Fatal("opening menu performed send")
 				}
 				var targets []string
 				if choice == "cancel" {
 					tt.Key(0, ui.KeyEscape)
-					if d.live.delivery.Sending() {
+					if d.live.Delivery.Sending() {
 						t.Fatal("cancelling performed send")
 					}
 				} else {
@@ -96,8 +96,8 @@ func scenarioSendDeviceMenu(t *testing.T) {
 					if err := boarduiChooseMenu(tt, target); err != nil {
 						t.Fatal(err)
 					}
-					waitFixtureView(t, tt, func() bool { return !d.live.delivery.Sending() })
-					ops, err := d.live.client.Operations(t.Context(), api.OperationsFilter{HistoryID: d.selected})
+					waitFixtureView(t, tt, func() bool { return !d.live.Delivery.Sending() })
+					ops, err := fixtureSession(d.live).Client.Operations(t.Context(), api.OperationsFilter{HistoryID: d.selected})
 					if err != nil || len(ops) != 1 {
 						t.Fatalf("expected one send operation: %v, %v", ops, err)
 					}

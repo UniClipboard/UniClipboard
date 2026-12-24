@@ -9,6 +9,8 @@ import (
 	"image/png"
 	"io"
 
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+
 	"github.com/disintegration/imaging"
 	_ "golang.org/x/image/bmp" // Register BMP for image.DecodeConfig and bitmap reconstruction.
 	"golang.org/x/image/webp"
@@ -20,10 +22,7 @@ import (
 
 const (
 	thumbnailMemoryBudget = 32 << 20
-	StreamPreviewBytes    = 32 << 20
 )
-
-var ErrPreviewInputTooLarge = errors.New("encoded preview exceeds size limit")
 
 func thumbnailEdge(count int) int {
 	edge := 256
@@ -35,15 +34,15 @@ func thumbnailEdge(count int) int {
 	return edge
 }
 
-func (p *Picture) matches(edge int) bool {
+func matches(p *model.Picture, edge int) bool {
 	return (p.Edge == 0 && edge == 0) || (p.Edge > 0 && edge > 0 && p.Edge <= edge)
 }
 
 // Preserve oriented dimensions. Encode thumbnails and composed GIF frames
 // as PNG. Other selected streaming previews keep their original encoding.
-func ReadPreviewImage(ctx context.Context, r io.Reader, edge int, decoder Decoder) (*Picture, Problem) {
+func ReadPreviewImage(ctx context.Context, r io.Reader, edge int, decoder model.Decoder) (*model.Picture, model.Problem) {
 	if ctx.Err() != nil {
-		return nil, ReadFailed
+		return nil, model.ReadFailed
 	}
 	var sizeHint int64
 	var mapOriginal bool
@@ -61,11 +60,11 @@ func ReadPreviewImage(ctx context.Context, r io.Reader, edge int, decoder Decode
 	r = previewContextReader{ctx: ctx, reader: r}
 	var raw []byte
 	var raster image.Image
-	var problem Problem
+	var problem model.Problem
 	var releaseInput func()
-	p := &Picture{Edge: edge}
+	p := &model.Picture{Edge: edge}
 	if edge > 0 {
-		raster, problem = p.thumbnail(ctx, r, decodeConfig)
+		raster, problem = thumbnail(ctx, p, r, decodeConfig)
 	} else {
 		var err error
 		raw, releaseInput, err = readOriginalPreviewInput(r, sizeHint, mapOriginal, decoder)
@@ -74,15 +73,15 @@ func ReadPreviewImage(ctx context.Context, r io.Reader, edge int, decoder Decode
 				releaseInput()
 			}
 		}()
-		if errors.Is(err, ErrPreviewInputTooLarge) {
-			return nil, TooLarge
+		if errors.Is(err, model.ErrPreviewInputTooLarge) {
+			return nil, model.TooLarge
 		}
 		if err != nil {
-			return nil, ReadFailed
+			return nil, model.ReadFailed
 		}
 		raster, problem = originalRaster(raw, decodeConfig)
 	}
-	if problem != ContentOK {
+	if problem != model.ContentOK {
 		return nil, problem
 	}
 	if raster != nil {
@@ -95,90 +94,90 @@ func ReadPreviewImage(ctx context.Context, r io.Reader, edge int, decoder Decode
 		var encoded bytes.Buffer
 		encoder := png.Encoder{CompressionLevel: png.BestSpeed}
 		if err := encoder.Encode(&encoded, raster); err != nil {
-			return nil, InvalidImage
+			return nil, model.InvalidImage
 		}
-		if encoded.Len() > StreamPreviewBytes {
-			return nil, TooLarge
+		if encoded.Len() > model.StreamPreviewBytes {
+			return nil, model.TooLarge
 		}
 		raw = encoded.Bytes()
 	}
-	size, err := decoder.decode(raw, releaseInput)
+	size, err := decoder.Decode(raw, releaseInput)
 	if err != nil {
-		return nil, InvalidImage
+		return nil, model.InvalidImage
 	}
 	releaseInput = nil // The renderer now owns the backing store.
 	if edge == 0 {
 		p.Width, p.Height = size.X, size.Y
 	}
 	if ctx.Err() != nil {
-		return nil, ReadFailed
+		return nil, model.ReadFailed
 	}
-	return p, ContentOK
+	return p, model.ContentOK
 }
 
 // GIF may need the first frame composed onto its logical canvas.
 // A nil raster lets the renderer keep the original encoding.
-func originalRaster(raw []byte, decodeConfig func(io.Reader) (image.Config, string, error)) (image.Image, Problem) {
+func originalRaster(raw []byte, decodeConfig func(io.Reader) (image.Config, string, error)) (image.Image, model.Problem) {
 	cfg, format, err := decodeConfig(bytes.NewReader(raw))
 	if err != nil || format == "heic" || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width) > 16_000_000/int64(cfg.Height) {
-		return nil, InvalidImage
+		return nil, model.InvalidImage
 	}
 	switch format {
 	case "gif":
 		raster, composed, err := imagecodec.FirstGIFFrame(bytes.NewReader(raw), cfg)
 		if err != nil {
-			return nil, InvalidImage
+			return nil, model.InvalidImage
 		}
 		if composed {
-			return raster, ContentOK
+			return raster, model.ContentOK
 		}
 	case "webp":
 		if !stillWebPFrameMatches(bytes.NewReader(raw), cfg) {
-			return nil, InvalidImage
+			return nil, model.InvalidImage
 		}
 	}
-	return nil, ContentOK
+	return nil, model.ContentOK
 }
 
-func (p *Picture) thumbnail(ctx context.Context, r io.Reader, decodeConfig func(io.Reader) (image.Config, string, error)) (image.Image, Problem) {
+func thumbnail(ctx context.Context, p *model.Picture, r io.Reader, decodeConfig func(io.Reader) (image.Config, string, error)) (image.Image, model.Problem) {
 	// Do not let a hostile dimension header grow its replay buffer past
 	// the existing encoded-input budget. The extra overflow byte is only
 	// enabled after DecodeConfig has finished retaining the header.
-	limited := &io.LimitedReader{R: r, N: StreamPreviewBytes}
+	limited := &io.LimitedReader{R: r, N: model.StreamPreviewBytes}
 	// Keep codec-sized reads from becoming separate local-socket reads.
 	// The shared limit stays beneath this buffer, including replay/drain.
 	buffered := bufio.NewReaderSize(limited, 64<<10)
 	var header bytes.Buffer
 	cfg, format, err := decodeConfig(io.TeeReader(buffered, &header))
 	if err != nil || format == "heic" || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width) > 16_000_000/int64(cfg.Height) {
-		return nil, InvalidImage
+		return nil, model.InvalidImage
 	}
 	limited.N++
 	decoded, err := decodeStreamingRaster(io.MultiReader(bytes.NewReader(header.Bytes()), buffered), cfg, format)
 	if err != nil {
-		return nil, InvalidImage
+		return nil, model.InvalidImage
 	}
 	if _, err := io.Copy(io.Discard, buffered); err != nil {
-		return nil, ReadFailed
+		return nil, model.ReadFailed
 	}
 	if limited.N <= 0 {
-		return nil, TooLarge
+		return nil, model.TooLarge
 	}
 	header = bytes.Buffer{}
 	if ctx.Err() != nil {
-		return nil, ReadFailed
+		return nil, model.ReadFailed
 	}
 	p.Width, p.Height = decoded.Bounds().Dx(), decoded.Bounds().Dy()
 	raster := imaging.Fit(decoded, p.Edge, p.Edge, imaging.Lanczos)
 	if ctx.Err() != nil {
-		return nil, ReadFailed
+		return nil, model.ReadFailed
 	}
-	return raster, ContentOK
+	return raster, model.ContentOK
 }
 
-func readOriginalPreviewInput(r io.Reader, sizeHint int64, mapOriginal bool, decoder Decoder) ([]byte, func(), error) {
-	limited := io.LimitReader(r, StreamPreviewBytes+1)
-	if mapOriginal && decoder.MapOriginal != nil && sizeHint >= 2<<20 && sizeHint <= StreamPreviewBytes {
+func readOriginalPreviewInput(r io.Reader, sizeHint int64, mapOriginal bool, decoder model.Decoder) ([]byte, func(), error) {
+	limited := io.LimitReader(r, model.StreamPreviewBytes+1)
+	if mapOriginal && decoder.MapOriginal != nil && sizeHint >= 2<<20 && sizeHint <= model.StreamPreviewBytes {
 		data, release, err := decoder.MapOriginal(limited)
 		if data != nil || err != nil {
 			return data, release, err
@@ -186,7 +185,7 @@ func readOriginalPreviewInput(r io.Reader, sizeHint int64, mapOriginal bool, dec
 	}
 	var raw []byte
 	var err error
-	if sizeHint > 0 && sizeHint <= StreamPreviewBytes {
+	if sizeHint > 0 && sizeHint <= model.StreamPreviewBytes {
 		// Reserve once. Expose only Write so CopyBuffer uses its fixed-size
 		// socket reads instead of delegating to Buffer.ReadFrom.
 		var encoded bytes.Buffer
@@ -196,8 +195,8 @@ func readOriginalPreviewInput(r io.Reader, sizeHint int64, mapOriginal bool, dec
 	} else {
 		raw, err = io.ReadAll(limited)
 	}
-	if err == nil && len(raw) > StreamPreviewBytes {
-		err = ErrPreviewInputTooLarge
+	if err == nil && len(raw) > model.StreamPreviewBytes {
+		err = model.ErrPreviewInputTooLarge
 	}
 	return raw, nil, err
 }

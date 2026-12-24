@@ -3,13 +3,8 @@ package desktopui
 import (
 	"unicode/utf8"
 
-	"github.com/egoist/mygo"
-
-	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 )
-
-// SetKeepFocus selects whether the next opened panel leaves keyboard focus with the target.
-func (p *ProcessPanel) SetKeepFocus(on bool) { p.native.keepFocus = on }
 
 // showWindow focuses the regular panel. A panel that keeps the target's focus
 // receives keys from the platform while it is visible.
@@ -21,16 +16,12 @@ func (p *ProcessPanel) showWindow() {
 		return
 	}
 	if q.stopKeys == nil {
-		err := quickpanel.ErrUnsupported
-		if keys, ok := p.native.Platform.(quickpanel.KeyListener); ok {
-			q.stopKeys, err = keys.ListenKeys(p.native.target, func(key quickpanel.PanelKey) {
-				mygo.RunOnMain(func() {
-					if p.state == q && q.stopKeys != nil {
-						q.routedKey(key)
-					}
-				})
-			})
-		}
+		var err error
+		q.stopKeys, err = p.host.Listen(func(key panelmodel.PanelKey) {
+			if p.state == q && q.stopKeys != nil {
+				q.routedKey(key)
+			}
+		})
 		if err != nil {
 			q.dismissBlur()
 			return
@@ -46,7 +37,7 @@ func (p *quickPanelState) stopRoutedKeys() {
 	}
 }
 
-func (p *quickPanelState) routedKey(key quickpanel.PanelKey) {
+func (p *quickPanelState) routedKey(key panelmodel.PanelKey) {
 	switch key.Name {
 	case "dismiss":
 		p.dismissBlur()
@@ -73,7 +64,7 @@ func (p *quickPanelState) routedKey(key quickpanel.PanelKey) {
 }
 
 // ReplayOpening runs before the main loop dispatches live key callbacks.
-func (p *ProcessPanel) ReplayOpening(keys []quickpanel.PanelKey) {
+func (p *ProcessPanel) ReplayOpening(keys []panelmodel.PanelKey) {
 	q := p.state
 	for _, k := range keys {
 		if q == nil || q != p.state || q.stopKeys == nil {

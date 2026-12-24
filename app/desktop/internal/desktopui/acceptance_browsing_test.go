@@ -22,8 +22,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -220,7 +221,7 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 		})
 	})
 	defer func() { mu.Lock(); receipt["request_timeline"] = slices.Clone(timeline); mu.Unlock() }()
-	desktop := NewDesktop(ctx, client)
+	desktop := fixtureDesktop(ctx, client)
 	defer desktop.Close()
 	d := desktop.d
 	spin := func(label string, ready func() bool) {
@@ -371,7 +372,7 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	if d.live.appliedSerial != serial {
 		t.Fatal("missed-event test refreshed before recovery")
 	}
-	d.live.history.Schedule(time.Time{})
+	d.live.History.(*historyapp.Session).Schedule(time.Time{})
 	spin("missed-event revision recovery", func() bool {
 		_, ok := d.live.items[lost]
 		return !ok && !d.live.loading && d.live.appliedSerial > serial
@@ -415,13 +416,13 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	})
 	// Force a post-disconnect recovery, including cursor instance renewal.
 	serial = d.live.appliedSerial
-	d.live.changes.Notify(refresh.Recovery)
+	fixtureSession(d.live).Changes.Notify(refresh.Recovery)
 	spin("reconnect reconciliation", func() bool { return !d.live.loading && d.live.appliedSerial > serial })
 	if d.search.query != "row 001" || len(d.entries) != 1 || d.selected != selected {
 		t.Fatal("restart lost query or selection")
 	}
 	checks = append(checks, "real service restart and reconnect retain the query and selected result")
-	d.live.cancel()
+	d.live.Events.Close()
 	if !t.Run("quick-panel-busy-content", func(t *testing.T) {
 		checkQuickPanelBusyContent(ctx, t, client, private, selected, receipt)
 	}) {
@@ -490,20 +491,20 @@ func checkPanelPreviewRecovery(ctx context.Context, t *testing.T, client *api.Cl
 			return resp, err
 		})
 	})
-	p := newLiveQuick(ctx, panelClient, "dark", nil)
+	p := fixtureLiveQuick(ctx, panelClient, "dark", nil)
 	query := `"row 001"`
 	if sustained {
 		query = `"row 00"`
 	}
 	editFixtureSearch(p.live.history, query)
 	l := p.live.history.live
-	defer l.cancel()
+	defer l.Events.Close()
 	view := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: true})
 	proof.Capture(t, view)
 	if sustained {
 		waitLiveService(ctx, t, "neighbor reads paused", func() bool {
 			view.Advance(20 * time.Millisecond)
-			return len(p.rows) == 10 && rejected.Load() > 0 && len(l.details.Reads) == 0
+			return len(p.rows) == 10 && rejected.Load() > 0 && l.Details.Pending() == 0
 		})
 		// At most four jobs with one initial attempt and three retries each.
 		receipt["quick_panel_busy_rejections"] = rejected.Load()
@@ -515,7 +516,7 @@ func checkPanelPreviewRecovery(ctx context.Context, t *testing.T, client *api.Cl
 		waitLiveService(ctx, t, "selection resumes paused previews", func() bool {
 			view.Advance(20 * time.Millisecond)
 			return p.selected == 1 && len(p.rows) == 10 && !slices.ContainsFunc(p.rows, func(row qpEntry) bool {
-				return row.lost || l.details.Content[row.id].Text == ""
+				return row.lost || l.Details.(*historyapp.Details).Content[row.id].Text == ""
 			})
 		})
 		return
@@ -528,7 +529,7 @@ func checkPanelPreviewRecovery(ctx context.Context, t *testing.T, client *api.Cl
 		if p.rows[0].lost {
 			t.Fatalf("temporary contention marked a readable row lost (429=%d, 200=%d)", rejected.Load(), opened.Load())
 		}
-		return l.details.Content[selected].Text == "browsing row 001" && len(l.details.Reads) == 0
+		return l.Details.(*historyapp.Details).Content[selected].Text == "browsing row 001" && l.Details.Pending() == 0
 	})
 	receipt["quick_panel_preview"] = map[string]int32{"rejected": rejected.Load(), "opened": opened.Load()}
 	if rejected.Load() == 0 || rejected.Load() > 3 || opened.Load() != 1 {

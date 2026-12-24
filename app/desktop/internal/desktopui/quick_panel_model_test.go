@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 )
 
 func TestQuickPanelSearchRetriesAfterSupersededRequestReleasesSlot(t *testing.T) {
@@ -12,15 +14,15 @@ func TestQuickPanelSearchRetriesAfterSupersededRequestReleasesSlot(t *testing.T)
 	live := panel.live.history.live
 	view := ui.NewTester(panel.panel, qpPanelWidth, qpPanelHeight)
 	t.Cleanup(view.Close)
-	waitFixtureView(t, view, func() bool { return !live.history.Busy() })
+	waitFixtureView(t, view, func() bool { return !live.History.Busy() })
 
 	// Model the unsatisfied first query, with its canceled worker still
 	// holding the only search slot when the equivalent edit settles.
 	editFixtureSearch(panel.live.history, "github.com")
 	live.key = panel.live.history.liveQueryKey()
 	live.loading = true
-	held := live.history.BeginBrowse(t.Context())
-	live.history.Schedule(time.Now().Add(30 * time.Second))
+	held := live.History.(*historyapp.Session).BeginBrowse(t.Context())
+	live.History.(*historyapp.Session).Schedule(time.Now().Add(30 * time.Second))
 
 	editFixtureSearch(panel.live.history, panel.search().buffer+" ")
 	panel.queryChanged()
@@ -39,10 +41,10 @@ func TestQuickPanelSearchRetriesAfterSupersededRequestReleasesSlot(t *testing.T)
 func TestQuickPanelDeadlineReplacedAfterIdle(t *testing.T) {
 	live := newStaticLiveState()
 	live.loaded = true
-	held := live.history.BeginBrowse(t.Context())
+	held := live.History.(*historyapp.Session).BeginBrowse(t.Context())
 	defer held.Finish()
 	d := &historyView{live: live}
-	panel := &quickPanelState{
+	panel := &quickPanelState{queue: fixtureQueue(),
 		live:    &quickLive{history: d},
 		visible: true,
 		hovered: -1,
@@ -89,10 +91,10 @@ func TestQuickPanelDeadlineReplacedAfterIdle(t *testing.T) {
 	if panel.search().buffer != "do" || len(panel.rows) != 1 {
 		t.Fatalf("superseded deadline changed the pending query or rows: query %q, rows %d", panel.search().buffer, len(panel.rows))
 	}
-	generation := live.history.Generation()
+	generation := live.History.(*historyapp.Session).Generation()
 	tt.Advance(180 * time.Millisecond)
-	if !panel.queryDue.IsZero() || len(panel.rows) != 0 || live.history.Generation() != generation+1 {
-		t.Fatalf("latest debounce did not apply once: due %v, rows %d, search generation %d", panel.queryDue, len(panel.rows), live.history.Generation())
+	if !panel.queryDue.IsZero() || len(panel.rows) != 0 || live.History.(*historyapp.Session).Generation() != generation+1 {
+		t.Fatalf("latest debounce did not apply once: due %v, rows %d, search generation %d", panel.queryDue, len(panel.rows), live.History.(*historyapp.Session).Generation())
 	}
 
 	tt.Type("g")

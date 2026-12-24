@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 )
 
 const actionApplyFailed = "动作结果已保存到历史记录。未能复制到剪贴板。"
@@ -18,7 +18,7 @@ func (d *viewState) runHistoryAction(id, key string) {
 	if l == nil || l.busy {
 		return
 	}
-	action := l.history.PrepareAction(l.actions, id, key)
+	action := l.History.PrepareAction(l.actions, id, key)
 	title, pluginLabel := d.tr(action.Title), d.actionPluginLabel(action.PluginID)
 	selected, save := d.selected, d.saveExportFile
 	l.invalidateSearch()
@@ -34,13 +34,13 @@ func (d *viewState) runHistoryAction(id, key string) {
 		out := action.Execute(ctx, title, save)
 		qr := encodeActionQRImage(out.URL)
 		return func() {
-			if l.ctx.Err() != nil {
+			if l.Context.Err() != nil {
 				action.Cancel()
 				return
 			}
 			action.Finish(&out, d.openExternalURL, d.openFile)
 			l.stopBusy()
-			l.history.Changed()
+			l.History.Changed()
 			d.showHistoryAction(title, pluginLabel, selected, out, qr)
 		}
 	}, history.ActionTimeout) {
@@ -54,7 +54,7 @@ func (d *viewState) showHistoryAction(title, pluginLabel, selected string, out h
 	l := d.live
 	switch out.Kind {
 	case history.Failed:
-		l.message = liveErrorMessage(out.Err)
+		l.message = l.errorMessage(out.Err)
 		d.notice = "操作失败"
 		d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("「%s」执行失败"), title), desktopkit.ToastOptions{
 			Description: d.tr(l.message), Status: desktopkit.ToastError, Duration: 4 * time.Second,

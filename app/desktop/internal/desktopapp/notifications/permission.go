@@ -3,23 +3,16 @@ package notifications
 import (
 	"context"
 	"time"
+
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/notifications"
 )
 
 const PermissionRefreshInterval = 5 * time.Second
 
-type PermissionActions struct {
-	Read     func(context.Context) (string, error)
-	Open     func(context.Context) error
-	SendTest func(context.Context) error
-}
-
 // PermissionSession runs on the serial owner. The timer starts after a result
 // is applied, so a slow host cannot accumulate passive permission reads.
 type PermissionSession struct {
-	PermissionActions
-	Status                                          string
-	Loaded, Loading, Opening, Testing               bool
-	FirstReadAt, ManualReadAt, OpeningAt, TestingAt time.Time
+	port.PermissionSessionState
 
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -48,7 +41,8 @@ func (s *PermissionSession) Hide() {
 	if s.stopTimer != nil {
 		s.stopTimer()
 	}
-	*s = PermissionSession{PermissionActions: s.PermissionActions, Status: s.Status, Loaded: s.Loaded}
+	last := port.PermissionSessionState{PermissionActions: s.PermissionActions, Status: s.Status, Loaded: s.Loaded}
+	*s = PermissionSession{PermissionSessionState: last}
 }
 
 func (s *PermissionSession) Refresh(manualAt time.Time) {
@@ -141,4 +135,14 @@ func (s *PermissionSession) run(action func(context.Context) error, timeout time
 			}
 		})
 	}()
+}
+
+func (s *PermissionSession) Configure(actions port.PermissionActions) {
+	s.Hide()
+	s.PermissionActions = actions
+	s.Status, s.Loaded = "unknown", false
+}
+
+func (s *PermissionSession) Bind() port.PermissionSession {
+	return port.PermissionSession{PermissionSessionState: &s.PermissionSessionState, PermissionSessionActions: s}
 }

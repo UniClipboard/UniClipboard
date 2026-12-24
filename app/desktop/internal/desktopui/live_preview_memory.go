@@ -9,7 +9,7 @@ import (
 // Let preview uploads and the renderer's idle trim settle before returning pages.
 const previewHeapQuietPeriod = 10 * time.Second
 
-func (l *liveState) noteHistoryPaint(d *historyView, frameTime time.Time) {
+func (l *viewBinding) noteHistoryPaint(d *historyView, frameTime time.Time) {
 	l.lastHistoryPaint = frameTime
 	if !l.trackPreviewHeap {
 		return
@@ -25,8 +25,8 @@ func (l *liveState) noteHistoryPaint(d *historyView, frameTime time.Time) {
 
 // releasePreviewHeap returns unused pages after preview work and painting settle.
 // The view thread owns the deadline. Collection itself runs in the background.
-func (l *liveState) releasePreviewHeap() {
-	if l.previewHeapDue.IsZero() || len(l.details.Reads) != 0 || time.Now().Before(l.previewHeapDue) {
+func (l *viewBinding) releasePreviewHeap() {
+	if l.previewHeapDue.IsZero() || l.Details.Pending() != 0 || time.Now().Before(l.previewHeapDue) {
 		return
 	}
 	l.previewHeapDue = time.Time{}
@@ -38,7 +38,7 @@ func (l *liveState) releasePreviewHeap() {
 		}
 		metrics.Read(samples[:])
 		backed := samples[0].Value.Uint64() + samples[1].Value.Uint64() + samples[2].Value.Uint64()
-		if backed >= 32<<20 && l.ctx.Err() == nil {
+		if backed >= 32<<20 && l.Context.Err() == nil {
 			debug.FreeOSMemory()
 		}
 	}()

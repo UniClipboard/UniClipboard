@@ -31,7 +31,7 @@ import (
 	"golang.org/x/image/bmp"
 	"golang.org/x/image/tiff"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -164,7 +164,7 @@ func scenarioImagePreviews(t *testing.T) {
 			return response, err
 		})
 	})
-	desktop := NewDesktop(ctx, client)
+	desktop := fixtureDesktop(ctx, client)
 	defer desktop.Close()
 	view := ui.NewTester(desktop.View, 1100, 720)
 	wait("image metadata", func() bool {
@@ -176,7 +176,7 @@ func scenarioImagePreviews(t *testing.T) {
 	l.prefetchDetails(&d.historyView, d.entries, 0, 7)
 	wait("image prefetch", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return len(l.details.Content) == 8 && len(l.details.Reads) == 0
+		return l.Details.CacheSize() == 8 && l.Details.Pending() == 0
 	})
 	var pixels int64
 	for _, v := range d.entries {
@@ -206,7 +206,7 @@ func scenarioImagePreviews(t *testing.T) {
 			return false
 		}
 		w, h := ui.ImageSize(v.image)
-		return w == 1024 && h == 1024 && len(l.details.Reads) == 0
+		return w == 1024 && h == 1024 && l.Details.Pending() == 0
 	})
 	wait("former original downgraded", func() bool {
 		view.Advance(20 * time.Millisecond)
@@ -215,7 +215,7 @@ func scenarioImagePreviews(t *testing.T) {
 			return false
 		}
 		w, h := ui.ImageSize(pic.bitmap)
-		return w > 0 && w <= 256 && h <= 256 && len(l.details.Reads) == 0
+		return w > 0 && w <= 256 && h <= 256 && l.Details.Pending() == 0
 	})
 	stream, err := client.HistoryContent(ctx, selected, 0)
 	if err != nil {
@@ -227,8 +227,8 @@ func scenarioImagePreviews(t *testing.T) {
 		t.Fatal("stored original changed", err)
 	}
 	checks = append(checks, "selection upgrades to original dimensions; previous selection returns to thumbnail; original bytes unchanged")
-	quick := newLiveQuick(ctx, client, "system", nil)
-	defer quick.live.history.live.cancel()
+	quick := fixtureLiveQuick(ctx, client, "system", nil)
+	defer quick.live.history.live.Events.Close()
 	panel := ui.NewTester(quick.panel, 380, 366)
 	wait("quick panel images", func() bool {
 		panel.Advance(20 * time.Millisecond)
@@ -279,8 +279,8 @@ func scenarioImagePreviews(t *testing.T) {
 	l.prefetchDetails(&d.historyView, d.entries, 0, 8)
 	wait("EXIF thumbnail", func() bool {
 		view.Advance(20 * time.Millisecond)
-		_, ok := l.details.Content[id]
-		return ok && l.media[id].picture != nil && l.media[id].picture.bitmap != nil && len(l.details.Reads) == 0
+		_, ok := l.Details.Cached(id)
+		return ok && l.media[id].picture != nil && l.media[id].picture.bitmap != nil && l.Details.Pending() == 0
 	})
 	w, h := ui.ImageSize(l.media[id].picture.bitmap)
 	if w >= h || h > 256 {
@@ -297,7 +297,7 @@ func scenarioImagePreviews(t *testing.T) {
 			return false
 		}
 		w, h := ui.ImageSize(v.image)
-		return w == 300 && h == 600 && len(l.details.Reads) == 0
+		return w == 300 && h == 600 && l.Details.Pending() == 0
 	})
 	checks = append(checks, "JPEG EXIF orientation and original dimensions preserved")
 	preview := d.current().picture
@@ -310,13 +310,13 @@ func scenarioImagePreviews(t *testing.T) {
 		t.Fatal("software repaint did not preserve the selected preview and its CPU pixels")
 	}
 	checks = append(checks, "software repaint preserves the selected preview and its CPU pixels")
-	receipt["cached_details"] = len(l.details.Content)
+	receipt["cached_details"] = l.Details.CacheSize()
 	receipt["peak_image_body_readers"] = peak.Load()
 	if peak.Load() != 1 {
 		t.Fatalf("image reads overlap: peak=%d", peak.Load())
 	}
 	checks = append(checks, "image bodies consumed serially across both live windows")
-	quick.live.history.live.cancel()
+	quick.live.history.live.Events.Close()
 	desktop.Close()
 	wait("original preview readers closed", func() bool { return active.Load() == 0 })
 	items := make([]api.HistoryItem, 0, 8)
@@ -416,11 +416,11 @@ func scenarioImagePreviews(t *testing.T) {
 
 func imageFormatPreviewAcceptance(ctx context.Context, t *testing.T, client *api.Client, root, output string, wait func(string, func() bool)) {
 	t.Helper()
-	desktop := NewDesktop(ctx, client)
+	desktop := fixtureDesktop(ctx, client)
 	defer desktop.Close()
 	view := ui.NewTester(desktop.View, 1100, 720)
-	quick := newLiveQuick(ctx, client, "system", nil)
-	defer quick.live.history.live.cancel()
+	quick := fixtureLiveQuick(ctx, client, "system", nil)
+	defer quick.live.history.live.Events.Close()
 	panel := ui.NewTester(quick.panel, 380, 366)
 
 	for _, fixture := range imageFormatPreviewFixtures(t, root) {
@@ -559,8 +559,8 @@ func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Clie
 		wait(name+" "+surface.name+" preview", func() bool {
 			surface.tester.Advance(20 * time.Millisecond)
 			v := surface.state.current()
-			_, loaded := surface.state.live.details.Content[id]
-			return v != nil && v.id == id && loaded && surface.state.live.details.Reads[id] == nil && (v.picture == nil || v.picture.edge == 0)
+			_, loaded := surface.state.live.Details.Cached(id)
+			return v != nil && v.id == id && loaded && surface.state.live.Details.(*historyapp.Details).Reads[id] == nil && (v.picture == nil || v.picture.edge == 0)
 		})
 		v := surface.state.current()
 		if v.picture == nil {
@@ -583,7 +583,7 @@ func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Clie
 		}
 	}
 	exportPath := filepath.Join(filepath.Dir(path), "export-"+name)
-	if err := history.WriteExportedHistoryPart(ctx, client, id, 0, exportPath); err != nil {
+	if err := historyapp.WriteExportedHistoryPart(ctx, client, id, 0, exportPath); err != nil {
 		t.Fatal(err)
 	}
 	exported, err := os.ReadFile(exportPath)

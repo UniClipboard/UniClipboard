@@ -2,6 +2,7 @@
 # Mode: process
 # Purpose: History, tags, tag color persistence, restore, pairing, resend and reconnect through real services.
 # Steps:
+#   Use the standalone owner with the approved peer. Invoke Send twice before processing any completion while sync is paused.
 #   Execute the registered production-process suite and validate its receipt.
 #   Reject stale approval generations, revisions and fingerprints before approving the reviewed identity.
 #   Open Send To in the software Quick Panel and press Enter twice while the submission reply is held.
@@ -10,6 +11,7 @@
 #   Select Favorites while another committed send awaits its reply.
 #   Select two text records in custom order. Filter out the first and merge. Drop the reply after commit. Retry and fail the OS fixture after hiding. Reopen with a different target and retry explicitly.
 # Expected:
+#   One paused submission uses the selected ID and peer. No extra history entry appears.
 #   The suite runs, passes its assertions and emits a successful receipt.
 #   Built-in and custom tag colors persist through a refresh and Desktop reopen.
 #   Copy updates recent use for PNG and JPEG file records. The next unchanged revision probe keeps the preview and does not reload history.

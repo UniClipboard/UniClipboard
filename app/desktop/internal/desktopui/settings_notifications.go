@@ -7,9 +7,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/notifications"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/notifications"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 )
 
 // SetNotificationActions binds host-owned passive notification status reading,
@@ -20,11 +20,7 @@ func (s *Desktop) SetNotificationActions(
 	open func(context.Context) error,
 	sendTest func(context.Context) error,
 ) {
-	s.d.notifications.Hide()
-	s.d.notifications = notifications.PermissionSession{
-		Read: read, Open: open, SendTest: sendTest,
-		Status: "unknown",
-	}
+	s.d.notifications.Configure(notifications.PermissionActions{Read: read, Open: open, SendTest: sendTest})
 	s.d.rebindSettingsPage("notifications")
 }
 
@@ -67,7 +63,7 @@ func (d *viewState) delayedActionBusy(now, startedAt time.Time, active bool) boo
 	return false
 }
 
-func (d *viewState) notificationSettingsContent(k desktopkit.Kit, cfg *config.Config, save func()) {
+func (d *viewState) notificationSettingsContent(k desktopkit.Kit, cfg *form.Fields, save func()) {
 	c := ui.Current()
 	l := d.live
 	s := &d.notifications

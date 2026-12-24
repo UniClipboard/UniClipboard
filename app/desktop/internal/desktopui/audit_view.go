@@ -115,7 +115,7 @@ func (d *viewState) groupAuditTracesByDay(traces []engineapi.AuditTraceSummary) 
 }
 
 func (d *viewState) renderAuditTraceRow(k desktopkit.Kit, pal auditPalette, tr engineapi.AuditTraceSummary) {
-	selected := func() bool { d.viewRevision().Get(); return d.audit.SelectedID == tr.TraceID }
+	selected := func() bool { d.updates.audit.signal().Get(); return d.audit.SelectedID == tr.TraceID }
 	row := ui.ButtonBase().Key(tr.TraceID).
 		Role(ui.RoleOption).
 		Label(d.auditTraceTitle(tr)).
@@ -362,7 +362,7 @@ func (d *viewState) renderAuditHeaderActions(k desktopkit.Kit, tr engineapi.Audi
 		k.Button(d.tr("导出"), desktopkit.ButtonProps{
 			Size: desktopkit.SizeSmall, Icon: desktopkit.IconDownload, Label: d.tr("导出此追踪"), Tooltip: d.tr("导出此追踪"),
 		}).Key("export-one").Style(style.Height(28), style.Radius(7)).Disabled(func() bool {
-			d.viewRevision().Get()
+			d.updates.audit.signal().Get()
 			unavailable, _, exporting := d.auditManagementStatus()
 			return unavailable || exporting || !d.audit.canExport
 		}).OnClick(func() { d.openAuditExport("selected") })
@@ -619,7 +619,7 @@ func (d *viewState) renderAuditTimelineStage(k desktopkit.Kit, pal auditPalette,
 	cKey := det.Trace.TraceID + ":" + stageKey
 	isSkip := isAuditStageSkipped(state)
 	collapsed := func() bool {
-		d.viewRevision().Get()
+		d.updates.audit.signal().Get()
 		if v, ok := d.audit.collapsedStages[cKey]; ok {
 			return v
 		}
@@ -640,7 +640,7 @@ func (d *viewState) renderAuditTimelineStage(k desktopkit.Kit, pal auditPalette,
 			cardBg = pal.cardSubtleBg
 		}
 		border := func() style.Color {
-			d.viewRevision().Get()
+			d.updates.audit.signal().Get()
 			if d.audit.highlightStage == stageKey && time.Now().Before(d.audit.highlightUntil) {
 				return k.Color("accent-500")
 			}

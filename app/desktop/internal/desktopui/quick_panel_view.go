@@ -326,7 +326,7 @@ func (p *quickPanelState) panelFooter(k desktopkit.Kit, a qpPalette) {
 		}).Style(s.FontSize(p.scaledPanelText(12)), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 		ui.DynamicOn(func() bool {
 			p.observePanel()
-			return p.live.system != nil && p.live.system.CanPaste
+			return p.live.system != nil && p.live.system.PasteAvailable()
 		}, func(canPaste bool) {
 			shortcut := "⏎"
 			if !canPaste {
@@ -374,7 +374,7 @@ func (p *quickPanelState) panelFooter(k desktopkit.Kit, a qpPalette) {
 		b := ui.ButtonBase().Key("actions").Label(p.tr("操作")).KeepFocus().Style(s.Direction(s.Horizontal), s.Gap(6), s.Align(s.Center))
 		b.Children(func() {
 			ui.Text(p.tr("操作")).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
-			hint := shortcutHint(p.live.history.live.config.Current().Config.Desktop.Shortcuts, desktopkeys.PanelActions)
+			hint := shortcutHint(p.live.history.live.Settings.View().Config.Desktop.Shortcuts, desktopkeys.PanelActions)
 			if hint != "" {
 				qpKeycap(hint, a)
 			}
@@ -405,7 +405,7 @@ func (p *quickPanelState) panelToggleInk(a qpPalette, on func() bool) func() s.C
 
 func (p *quickPanelState) searchRow(k desktopkit.Kit, a qpPalette) {
 	c := ui.Current()
-	overrides := p.live.history.live.config.Current().Config.Desktop.Shortcuts
+	overrides := p.live.history.live.Settings.View().Config.Desktop.Shortcuts
 	searchBorder := s.BorderWidth(0, 0, 1, 0)
 	if p.bottomUp {
 		searchBorder = s.BorderWidth(1, 0, 0, 0)
@@ -616,7 +616,7 @@ func (p *quickPanelState) renderPanelFavoriteFilter(k desktopkit.Kit, a qpPalett
 
 func (p *quickPanelState) bindKeys(in *ui.TextInputElement) {
 	handlers := make(map[shortcutStroke]func())
-	overrides := p.live.history.live.config.Current().Config.Desktop.Shortcuts
+	overrides := p.live.history.live.Settings.View().Config.Desktop.Shortcuts
 
 	commands := shortcutCommands(overrides, map[string]func(){
 		desktopkeys.PanelActions:         p.openActions,
@@ -1975,11 +1975,11 @@ func (p *quickPanelState) renderPanelPreview(k desktopkit.Kit, a qpPalette) {
 }
 
 func (p *quickPanelState) pasteTargetLabel() string {
-	if p.live.system != nil && p.live.system.CanPaste {
-		if p.live.system.TargetName == "" {
+	if p.live.system != nil && p.live.system.PasteAvailable() {
+		if p.live.system.TargetLabel() == "" {
 			return p.tr("粘贴到原应用")
 		}
-		return p.tr("粘贴到 ") + p.live.system.TargetName
+		return p.tr("粘贴到 ") + p.live.system.TargetLabel()
 	}
 	return p.tr("复制到剪贴板")
 }

@@ -5,15 +5,15 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 )
 
 // Bind page lifetimes once at the window root. Rebuilding a settings row or
 // changing the theme must not renew a subscription or repeat a host action.
 func (d *viewState) bindSettingsPages() {
 	c, l := ui.Current(), d.live
-	revision, workspace := d.viewRevision(), d.workspaceLayout
+	revision, workspace := d.updates.settings.signal(), d.workspaceLayout
 	type binding struct {
 		page       string
 		generation uint64
@@ -43,8 +43,10 @@ func (d *viewState) bindSettingsPages() {
 			ui.OnCleanup(d.storage.Leave)
 		case "external-api":
 			d.watchExternalAPI()
+		case "shortcuts":
+			d.updateWaylandExport()
 		case "notifications":
-			d.notifications.Show(l.ctx, l.post, c.Now(), c.After, func() {
+			d.notifications.Show(l.Context, l.Events.Post, c.Now(), c.After, func() {
 				d.toastWarning(d.tr("通知权限状态读取失败，请重试。"), desktopkit.ToastOptions{ID: "notif-perm"})
 			})
 			ui.OnCleanup(d.notifications.Hide)
@@ -82,23 +84,23 @@ func (d *viewState) checkDiagnostics() {
 
 func (d *viewState) watchExternalAPI() {
 	l, s := d.live, &d.extAPI
-	revision := d.viewRevision()
+	revision := d.updates.settings.signal()
 	ui.Watch(func() bool {
 		revision.Get()
-		return l.config.Current().Config.ExternalAPI.Enabled
+		return l.Settings.View().Config.ExternalAPI.Enabled
 	}, func(enabled, _ bool) {
 		if !enabled {
 			return
 		}
-		s.Show(l.ctx, l.client, l.enqueue)
+		s.Show(l.Context, l.enqueue)
 		ui.OnCleanup(s.hide)
 		ui.Watch(func() bool {
 			revision.Get()
-			host, _ := settings.SplitExternalListen(l.config.Current().Config.ExternalAPI.Listen)
+			host, _ := form.SplitExternalListen(l.Settings.View().Config.ExternalAPI.Listen)
 			return host == "0.0.0.0"
 		}, func(lan, _ bool) {
 			if lan {
-				s.ResolveLAN(s.lookupLAN, l.post)
+				s.ResolveLAN(s.lookupLAN, l.Events.Post)
 			}
 		})
 	})

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
@@ -31,7 +32,7 @@ func (v *Detail) canLoadPreviews(it api.HistoryItem) bool {
 		(len(raw) >= 4 && strings.EqualFold(raw[:4], "rgb(")))
 }
 
-func (v *Detail) refreshPreviews(ctx context.Context, client *api.Client, it api.HistoryItem, edge int, decoder Decoder) {
+func (v *Detail) refreshPreviews(ctx context.Context, client *api.Client, it api.HistoryItem, edge int, decoder model.Decoder) {
 	v.PreviewRevision = it.Revision
 	v.Link, v.VerificationCode = nil, ""
 	v.ColorPreview, v.JSONPreview, v.QRPreview = nil, nil, ""
@@ -132,7 +133,7 @@ func canLoadLinkPreview(it api.HistoryItem) bool {
 	return it.Kind == "text" && slices.Contains(it.Tags, plugin.TagLink)
 }
 
-func loadLinkPreview(ctx context.Context, client *api.Client, id string, edge int, anns []engineapi.HistoryAnnotation, decoder Decoder) *Link {
+func loadLinkPreview(ctx context.Context, client *api.Client, id string, edge int, anns []engineapi.HistoryAnnotation, decoder model.Decoder) *model.Link {
 	for _, ann := range anns {
 		if ann.Type != plugin.AnnotationLinkPreviewV1 {
 			continue
@@ -144,7 +145,7 @@ func loadLinkPreview(ctx context.Context, client *api.Client, id string, edge in
 		if strings.TrimSpace(lp.Title) == "" && strings.TrimSpace(lp.Description) == "" {
 			continue
 		}
-		info := &Link{
+		info := &model.Link{
 			SiteName:    lp.SiteName,
 			Title:       lp.Title,
 			Description: lp.Description,
@@ -169,7 +170,7 @@ func loadLinkPreview(ctx context.Context, client *api.Client, id string, edge in
 	return nil
 }
 
-func readLinkFavicon(r io.ReadCloser, decoder Decoder) bool {
+func readLinkFavicon(r io.ReadCloser, decoder model.Decoder) bool {
 	defer func() { _ = r.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(r, (64<<10)+1))
 	return err == nil && len(raw) > 0 && len(raw) <= 64<<10 && decoder.Favicon != nil && decoder.Favicon(raw)

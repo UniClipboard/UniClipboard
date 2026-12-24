@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -176,7 +176,7 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 		t.Fatal("owned service did not become ready")
 	}
 	start()
-	desktop := NewDesktop(ctx, client)
+	desktop := fixtureDesktop(ctx, client)
 	defer desktop.Close()
 	d := desktop.d
 	drain := func(ready func() bool) {
@@ -185,7 +185,7 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 		defer deadline.Stop()
 		for !ready() {
 			select {
-			case apply := <-d.live.results:
+			case apply := <-fixtureSession(d.live).Results:
 				apply()
 			case <-deadline.C:
 				t.Fatal("storage completion timed out")
@@ -224,7 +224,7 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 		t.Fatal("directory failure missing or leaked private error")
 	}
 	checks = append(checks, "directory host callback and sanitized failure without file-manager launch")
-	d.live.config.Observe(state)
+	fixtureSession(d.live).Settings.Observe(state)
 	d.live.loaded = true
 	for _, pickErr := range []error{nil, errors.New("private picker error")} {
 		desktop.SetReceiveDirectoryPicker(func(string, string) (string, error) { return "", pickErr })
@@ -245,7 +245,7 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 	if pickerStart != state.ResolvedInbox {
 		t.Fatal("picker did not use the active destination")
 	}
-	if saved := d.live.config.Current(); saved.Config.Storage.Inbox != custom || saved.ResolvedInbox != state.ResolvedInbox || !slices.Contains(saved.RestartRequired, "storage.inbox") {
+	if saved := fixtureSession(d.live).Settings.Current(); saved.Config.Storage.Inbox != custom || saved.ResolvedInbox != state.ResolvedInbox || !slices.Contains(saved.RestartRequired, "storage.inbox") {
 		t.Fatal("desktop did not publish the saved destination with restart pending")
 	}
 	stop()
@@ -263,10 +263,10 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 		t.Fatal("custom user file changed")
 	}
 	checks = append(checks, "directory selection saves the custom destination for the next service generation; cancellation and picker failure do not write")
-	d.live.config.Observe(state)
+	fixtureSession(d.live).Settings.Observe(state)
 	d.setReceiveDirectory("")
 	drain(func() bool { return !d.live.busy })
-	if saved := d.live.config.Current(); saved.Config.Storage.Inbox != "" || saved.ResolvedInbox != custom || !slices.Contains(saved.RestartRequired, "storage.inbox") {
+	if saved := fixtureSession(d.live).Settings.Current(); saved.Config.Storage.Inbox != "" || saved.ResolvedInbox != custom || !slices.Contains(saved.RestartRequired, "storage.inbox") {
 		t.Fatal("desktop did not save the default destination with restart pending")
 	}
 	stop()
@@ -318,7 +318,7 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 	if err != nil || len(blobsBefore) == 0 {
 		t.Fatalf("expected app-owned history blob before clear: %v", err)
 	}
-	deleted, total, err := history.ClearSnapshot(ctx, client)
+	deleted, total, err := historyapp.ClearSnapshot(ctx, client)
 	if err != nil || deleted != 203 || total != 203 {
 		t.Fatalf("clear result deleted=%d total=%d err=%v", deleted, total, err)
 	}

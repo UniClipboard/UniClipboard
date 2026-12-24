@@ -11,9 +11,10 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/plugins"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	catalog "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/marketplace"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/plugins"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
@@ -22,14 +23,14 @@ import (
 func newSmartPreviewTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	d := &viewState{page: "plugins",
+	d := fixtureView(&viewState{page: "plugins",
 		theme:  "light",
 		layout: "list", settings: desktopkit.NavState{Value: "general"},
 		deviceList: desktopkit.SourceState{Value: "local"},
-	}
-	d.live = &liveState{
-		ctx:     ctx,
-		cancel:  cancel,
+	})
+	d.live = fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
 		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
 		loaded:  true,
 		loading: true, // suppress background refresh in unit test
@@ -39,8 +40,8 @@ func newSmartPreviewTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 		items:   map[string]api.HistoryItem{},
 
 		config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
-		market: marketplace.Session{Loaded: true},
-	}
+		market: marketplace.Session{SessionState: catalog.SessionState{Loaded: true}},
+	})
 	return &Desktop{d: d}, cancel
 }
 
@@ -76,14 +77,14 @@ func TestSmartPreviewSettingsListAndDetailRender(t *testing.T) {
 	}
 	saveSnap("smart-preview-list-light.png", tt)
 
-	desk.d.live.config.Current().Config.Desktop.Language = "en"
+	desk.d.live.Settings.View().Config.Desktop.Language = "en"
 	ttEn := ui.NewTesterWith(desk.View, 1100, 820, ui.TesterOptions{})
 	if !ttEn.HasText("Smart Preview") {
 		t.Fatalf("expected Smart Preview entry in en built-in plugin list; texts=%v", ttEn.Texts())
 	}
 
 	// Open Smart Preview detail page in zh-CN (light & dark) and en (light) and verify dedicated controls.
-	desk.d.live.config.Current().Config.Desktop.Language = "zh-CN"
+	desk.d.live.Settings.View().Config.Desktop.Language = "zh-CN"
 	desk.d.pluginSettings.id = builtinpreview.ID
 	ttDetail := ui.NewTesterWith(desk.View, 1100, 820, ui.TesterOptions{})
 	for _, want := range []string{
@@ -113,7 +114,7 @@ func TestSmartPreviewSettingsListAndDetailRender(t *testing.T) {
 	saveSnap("smart-preview-detail-dark.png", ttDetailDark)
 
 	desk.d.theme = "light"
-	desk.d.live.config.Current().Config.Desktop.Language = "en"
+	desk.d.live.Settings.View().Config.Desktop.Language = "en"
 	ttDetailEn := ui.NewTesterWith(desk.View, 1100, 820, ui.TesterOptions{})
 	for _, want := range []string{
 		"Smart Preview", "Enable Smart Preview",

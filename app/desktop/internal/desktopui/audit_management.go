@@ -71,7 +71,7 @@ func (d *viewState) renderAuditManagementMenu(k desktopkit.Kit) {
 		Label: d.tr("管理审计日志"), Icon: desktopkit.IconMore, IconOnly: true,
 		Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall,
 		ReadItems: func() []desktopkit.MenuEntry {
-			d.viewRevision().Get()
+			d.updates.audit.signal().Get()
 			unavailable, writing, exporting := d.auditManagementStatus()
 			return []desktopkit.MenuEntry{
 				{ID: "export", Label: d.tr("导出审计日志…"), Icon: desktopkit.IconDownload, Disabled: unavailable || exporting || !d.audit.canExport},
@@ -98,7 +98,7 @@ func (d *viewState) renderAuditManagementMenu(k desktopkit.Kit) {
 func (d *viewState) renderAuditManagementDialogs(k desktopkit.Kit) {
 	m := &d.audit.management
 	m.initDialogs()
-	rev := d.viewRevision()
+	rev := d.updates.audit.signal()
 	cancel := d.tr("取消")
 	k.AlertDialog(desktopkit.AlertDialogProps{
 		Open: m.exportOpen, Title: d.tr("导出审计日志"),

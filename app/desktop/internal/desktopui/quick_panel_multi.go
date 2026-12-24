@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
@@ -93,10 +92,10 @@ func (p *quickPanelState) refreshMultiEntriesCache() {
 }
 
 func (p *quickPanelState) queueItem(e qpEntry) panelmodel.Item {
-	return panel.Item(e.kind, e.lost, p.live.history.live.items[e.id])
+	return panelmodel.QueueItem(e.kind, e.lost, p.live.history.live.items[e.id])
 }
 func (p *quickPanelState) cancelHandoff() {
-	if p.live.system != nil && p.live.system.Busy {
+	if p.live.system != nil && p.live.system.IsBusy() {
 		p.live.system.Cancel()
 	}
 }
@@ -272,7 +271,7 @@ func (p *quickPanelState) mergeEligibility() (bool, string) {
 }
 
 func (p *quickPanelState) entryPreviewText(e qpEntry) string {
-	if detail, ok := p.live.history.live.details.Content[e.id]; ok && detail.Text != "" {
+	if detail, ok := p.live.history.live.Details.Cached(e.id); ok && detail.Text != "" {
 		return detail.Text
 	}
 
@@ -309,17 +308,17 @@ func (p *quickPanelState) mergeAndApply(paste, keep bool) {
 }
 
 func (p *quickPanelState) currentStackDisplayMode() string {
-	return p.live.history.live.config.StackDisplayMode()
+	return p.live.history.live.Settings.StackDisplayMode()
 }
 
 func (p *quickPanelState) toggleStackDisplayMode() {
-	p.live.history.live.config.ToggleStackMode()
+	p.live.history.live.Settings.ToggleStackMode()
 	p.saveStackMode()
 	p.update()
 }
 
 func (p *quickPanelState) saveStackMode() {
-	if edit, ready := p.live.history.live.config.TakeStackEdit(); ready {
+	if edit, ready := p.live.history.live.Settings.TakeStackEdit(); ready {
 		p.live.history.editSettingsThen(edit, p.saveStackMode)
 	}
 }
@@ -350,7 +349,7 @@ func (p *quickPanelState) renderMultiFooter(a qpPalette, count func() int) {
 		ui.DynamicOn(func() actionState {
 			p.observePanel()
 			canMerge, reason := p.mergeEligibility()
-			canPaste := p.live.system != nil && p.live.system.CanPaste
+			canPaste := p.live.system != nil && p.live.system.PasteAvailable()
 			return actionState{count(), p.textZoom, p.windowZoom, canMerge, canPaste, p.showMergeBusy(), reason}
 		}, func(state actionState) {
 			p.withPanelTextMeasure(c, func() {
@@ -388,7 +387,7 @@ func (p *quickPanelState) renderMultiFooterTop(a qpPalette, count func() int) {
 		actBtn.Style(p.panelToggleStyle(a, func() bool { return p.menu != "" }))
 		actBtn.Children(func() {
 			ui.Text(p.tr("操作")).Style(style.FontSize(p.scaledPanelText(11.5)), style.TextColor(a.quiet))
-			hint := shortcutHint(p.live.history.live.config.Current().Config.Desktop.Shortcuts, desktopkeys.PanelActions)
+			hint := shortcutHint(p.live.history.live.Settings.View().Config.Desktop.Shortcuts, desktopkeys.PanelActions)
 
 			if hint != "" {
 				qpKeycap(hint, a)
@@ -434,7 +433,7 @@ func (p *quickPanelState) multiFooterActionRows(rowWidth float32, count int, tex
 
 func (p *quickPanelState) renderMultiFooterActions(a qpPalette, count int, scale float32) {
 	canMerge, reason := p.mergeEligibility()
-	canPaste := canMerge && (p.live.system != nil && p.live.system.CanPaste)
+	canPaste := canMerge && (p.live.system != nil && p.live.system.PasteAvailable())
 	pasteLabel := p.tr("合并粘贴")
 	if count > 0 {
 		pasteLabel = fmt.Sprintf(p.tr("合并粘贴 (%d)"), count)

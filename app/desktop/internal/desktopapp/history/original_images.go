@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/imagecapture"
 	"github.com/uniclipboard/unic/internal/imagepreview"
@@ -27,19 +28,19 @@ func imagePreviewPart(parts []api.HistoryPart) int {
 	})
 }
 
-func readHistoryImagePreview(ctx context.Context, content api.HistoryContent, edge int, file bool, decoder Decoder) (picture *Picture, contentError, previewError Problem) {
+func readHistoryImagePreview(ctx context.Context, content api.HistoryContent, edge int, file bool, decoder model.Decoder) (picture *model.Picture, contentError, previewError model.Problem) {
 	maxBytes := int64(imagepreview.MaxSourceBytes)
 	var prefix []byte
 	if file {
-		maxBytes = StreamPreviewBytes
+		maxBytes = model.StreamPreviewBytes
 		if content.Size > maxBytes {
-			return nil, ContentOK, TooLarge
+			return nil, model.ContentOK, model.TooLarge
 		}
 		buffer := bufio.NewReaderSize(previewContextReader{ctx: ctx, reader: content}, imagecapture.HeaderBytes)
 		var err error
 		prefix, err = buffer.Peek(imagecapture.HeaderBytes)
 		if err != nil && !errors.Is(err, io.EOF) {
-			return nil, ReadFailed, ContentOK
+			return nil, model.ReadFailed, model.ContentOK
 		}
 		content.ReadCloser = struct {
 			io.Reader
@@ -56,25 +57,25 @@ func readHistoryImagePreview(ctx context.Context, content api.HistoryContent, ed
 		if picture != nil {
 			picture.MediaType = content.MIME
 		}
-		return picture, message, ContentOK
+		return picture, message, model.ContentOK
 	case previewStage:
 		picture, message := readStagedImagePreview(ctx, content, edge, maxBytes, decoder)
-		return picture, ContentOK, message
+		return picture, model.ContentOK, message
 	default:
-		return nil, NoPreview, ContentOK
+		return nil, model.NoPreview, model.ContentOK
 	}
 }
 
-func readStagedImagePreview(ctx context.Context, content api.HistoryContent, edge int, maxBytes int64, decoder Decoder) (*Picture, Problem) {
+func readStagedImagePreview(ctx context.Context, content api.HistoryContent, edge int, maxBytes int64, decoder model.Decoder) (*model.Picture, model.Problem) {
 	if content.Size > maxBytes {
-		return nil, TooLarge
+		return nil, model.TooLarge
 	}
 	if ctx.Err() != nil {
-		return nil, ReadFailed
+		return nil, model.ReadFailed
 	}
 	source, err := os.CreateTemp("", "unic-image-preview-*")
 	if err != nil {
-		return nil, InvalidImage
+		return nil, model.InvalidImage
 	}
 	defer func() {
 		_ = source.Close()
@@ -83,13 +84,13 @@ func readStagedImagePreview(ctx context.Context, content api.HistoryContent, edg
 	r := previewContextReader{ctx: ctx, reader: content}
 	size, err := io.Copy(source, io.LimitReader(r, maxBytes+1))
 	if size > maxBytes {
-		return nil, TooLarge
+		return nil, model.TooLarge
 	}
 	if err != nil || size == 0 || (content.Size > 0 && size != content.Size) {
-		return nil, ReadFailed
+		return nil, model.ReadFailed
 	}
 	if ctx.Err() != nil {
-		return nil, ReadFailed
+		return nil, model.ReadFailed
 	}
 	maxEdge := edge
 	if maxEdge == 0 {
@@ -103,13 +104,13 @@ func readStagedImagePreview(ctx context.Context, content api.HistoryContent, edg
 		raw, original, err = renderGoImagePreview(ctx, source, content.MIME, maxEdge)
 	}
 	if err != nil || ctx.Err() != nil {
-		return nil, InvalidImage
+		return nil, model.InvalidImage
 	}
-	dim, err := decoder.decode(raw, nil)
+	dim, err := decoder.Decode(raw, nil)
 	if err != nil {
-		return nil, InvalidImage
+		return nil, model.InvalidImage
 	}
-	return &Picture{Width: original.X, Height: original.Y, Edge: edge, MediaType: content.MIME, Reduced: dim != original}, ContentOK
+	return &model.Picture{Width: original.X, Height: original.Y, Edge: edge, MediaType: content.MIME, Reduced: dim != original}, model.ContentOK
 }
 
 func renderGoImagePreview(ctx context.Context, source *os.File, mediaType string, maxEdge int) ([]byte, image.Point, error) {

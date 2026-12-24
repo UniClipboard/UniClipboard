@@ -7,14 +7,17 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 type Discovery struct {
-	State    desktopmodel.Nearby
-	active   *nearbySession
-	previous <-chan struct{}
+	port.DiscoveryState
+	client     *api.Client
+	active     *nearbySession
+	generation uint64
+	previous   <-chan struct{}
 }
 
 func (d *Discovery) Stop() {
@@ -23,6 +26,7 @@ func (d *Discovery) Stop() {
 		d.previous = s.done
 	}
 	d.active = nil
+	d.generation++
 	d.State = desktopmodel.Nearby{}
 }
 
@@ -36,7 +40,8 @@ func (d *Discovery) Close() {
 	}
 }
 
-func (d *Discovery) Start(parent context.Context, client *api.Client, post func(func()), refresh func()) {
+func (d *Discovery) Start(parent context.Context, post func(func()), refresh func()) {
+	client := d.client
 	if parent.Err() != nil {
 		return
 	}
@@ -45,6 +50,7 @@ func (d *Discovery) Start(parent context.Context, client *api.Client, post func(
 	ctx, cancel := context.WithCancel(parent)
 	s := &nearbySession{cancel: cancel, done: make(chan struct{}), selectPeer: make(chan string, 1)}
 	d.active = s
+	d.generation++
 	d.State = desktopmodel.Nearby{Status: "scanning"}
 	go func() {
 		defer close(s.done)
@@ -169,4 +175,8 @@ func (s *nearbySession) run(ctx context.Context, c *api.Client, publish func(eng
 		}
 		state, err = nearbyCall(ctx, c, req)
 	}
+}
+
+func (d *Discovery) Bind() port.Discovery {
+	return port.Discovery{DiscoveryState: &d.DiscoveryState, DiscoveryActions: d}
 }

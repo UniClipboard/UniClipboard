@@ -13,6 +13,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	catalog "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/marketplace"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -22,9 +23,9 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 	defer cancel()
 
 	d := newFixtureDesktop(t, "history", "light")
-	d.live = &liveState{
-		ctx:     ctx,
-		cancel:  cancel,
+	d.live = fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
 		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
 		loaded:  true,
 		loading: true,
@@ -34,7 +35,7 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 		items:   map[string]api.HistoryItem{},
 
 		config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
-	}
+	})
 	screen := &Desktop{d: d}
 
 	tt := ui.NewTesterWith(screen.View, 1100, 720, ui.TesterOptions{})
@@ -71,7 +72,7 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 	}
 
 	// Persistent restart warning respects manual dismissal until condition changes.
-	d.live.config.Current().RestartRequired = []string{"plugins"}
+	d.live.Settings.View().RestartRequired = []string{"plugins"}
 	d.publishView()
 	tt.Frame()
 	if !tt.HasText("插件设置已保存。请退出并重新启动桌面端以生效。") {
@@ -86,10 +87,10 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 	}
 
 	// Clearing and re-triggering shows the toast again.
-	d.live.config.Current().RestartRequired = nil
+	d.live.Settings.View().RestartRequired = nil
 	d.publishView()
 	tt.Frame()
-	d.live.config.Current().RestartRequired = []string{"plugins"}
+	d.live.Settings.View().RestartRequired = []string{"plugins"}
 	d.publishView()
 	tt.Frame()
 	if !tt.HasText("插件设置已保存。请退出并重新启动桌面端以生效。") {
@@ -113,9 +114,9 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 		_ = os.MkdirAll(snapDir, 0755)
 		for _, theme := range []string{"light", "dark"} {
 			sd := newFixtureDesktop(t, "history", theme)
-			sd.live = &liveState{
-				ctx:     ctx,
-				cancel:  cancel,
+			sd.live = fixtureBinding(&fixtureOptions{
+				ctx: ctx,
+
 				client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
 				loaded:  true,
 				loading: true,
@@ -126,7 +127,7 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 
 				config:     settings.New(config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}}),
 				restartApp: func(bool, func(error)) {},
-			}
+			})
 			sc := &Desktop{d: sd}
 			sc.ShowToast(desktopkit.ToastSuccess, "配置已导出", desktopkit.ToastOptions{
 				Description: "偏好设置已保存至本地备份文件。",
@@ -151,9 +152,9 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 
 	d := newFixtureDesktop(t, "settings", "light")
 	d.page = "plugins"
-	d.live = &liveState{
-		ctx:     ctx,
-		cancel:  cancel,
+	d.live = fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
 		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
 		loaded:  true,
 		loading: true,
@@ -164,8 +165,8 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 
 		config:     settings.New(config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}}),
 		restartApp: func(bool, func(error)) {},
-		market:     marketplace.Session{Loaded: true},
-	}
+		market:     marketplace.Session{SessionState: catalog.SessionState{Loaded: true}},
+	})
 	screen := &Desktop{d: d}
 
 	rectsOverlap := func(a, b ui.Rect) bool {
@@ -224,9 +225,11 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 	// options must remain clear of the toast and choosing "继续处理" must save.
 	d.live.loading = false
 	d.live.busy = false
-	d.live.config.Current().Config.Plugins.Instances = map[string]config.Instance{
+	snapshot := *fixtureSession(d.live).Settings.Current()
+	snapshot.Config.Plugins.Instances = map[string]config.Instance{
 		"builtin.classify": {OnError: "block_sync"},
 	}
+	fixtureSession(d.live).Settings.Observe(snapshot)
 	tt = ui.NewTesterWith(screen.View, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
 	tt.Frame()
 	trigger, ok := tt.AccessByRole(ui.RolePopUpButton, "处理失败时")

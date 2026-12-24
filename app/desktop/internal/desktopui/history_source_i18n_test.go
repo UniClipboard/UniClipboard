@@ -7,7 +7,7 @@ import (
 )
 
 func TestHistorySourceLabelsUseCurrentLanguage(t *testing.T) {
-	d := &viewState{live: &liveState{
+	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{
 		catalogue: map[string][]engineapi.HistorySearchCandidate{
 			"source": {
 				{Value: "local", Label: "本机"},
@@ -15,8 +15,8 @@ func TestHistorySourceLabelsUseCurrentLanguage(t *testing.T) {
 				{Value: "device-test", Label: "本机"},
 			},
 		},
-	}}
-	p := &quickPanelState{live: &quickLive{history: &d.historyView}}
+	})})
+	p := &quickPanelState{queue: fixtureQueue(), live: &quickLive{history: &d.historyView}}
 	var oldFilter searchCandidate
 	for _, locale := range []struct {
 		id, local, migration string

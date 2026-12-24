@@ -7,10 +7,9 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
 )
 
 type tagEditorState struct {
@@ -58,7 +57,7 @@ func (d *viewState) tagSuggestions(v *entry, query string) []desktopkit.SearchSu
 }
 
 func (d *viewState) detailTags(k desktopkit.Kit, v *entry) {
-	revision := d.viewRevision()
+	revision := d.updates.dialogs.signal()
 	current := func() *entry {
 		if d.selected == v.id {
 			return d.current()
@@ -118,7 +117,7 @@ func (d *viewState) detailTags(k desktopkit.Kit, v *entry) {
 func (d *viewState) mountTagEditor(k desktopkit.Kit, current func() *entry) {
 	editor := d.tagEditor
 	suggestions := ui.NewMemoFunc(func() []desktopkit.SearchSuggestion {
-		d.viewRevision().Get()
+		d.updates.dialogs.signal().Get()
 		if item := current(); item != nil {
 			return d.tagSuggestions(item, editor.query.Get())
 		}
@@ -199,11 +198,11 @@ func (d *viewState) pickTag(v *entry, s desktopkit.SearchSuggestion, color deskt
 	}
 	// A single user intent uses the existing config CAS and revision-checked history APIs.
 	// A failed config save must never publish a color that was not persisted.
-	saveTags := d.live.history.PrepareTags(v.id, tags, d.applyHistoryTags)
+	saveTags := d.live.History.PrepareTags(v.id, tags, d.applyHistoryTags)
 	if saveTags == nil {
 		return
 	}
-	d.editSettingsThen(settings.TagColor(s.ID, string(color)), func() {
+	d.editSettingsThen(d.live.Settings.TagColor(s.ID, string(color)), func() {
 		d.mutate(refresh.History, saveTags, "标签已保存")
 	})
 	d.tagEditor.open = false

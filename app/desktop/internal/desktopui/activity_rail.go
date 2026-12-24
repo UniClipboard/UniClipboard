@@ -14,7 +14,7 @@ import (
 )
 
 func (d *viewState) pluginUpdateCount() int {
-	return d.live.market.Updates(nil)
+	return d.live.Market.Updates(nil)
 }
 
 func (d *viewState) settingsHasWarning() bool {
@@ -166,7 +166,7 @@ func (d *viewState) workspaceSidebarBadge() *desktopkit.StatusTone {
 }
 
 func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []desktopkit.ActivityRailItem) {
-	overrides := d.live.config.Current().Config.Desktop.Shortcuts
+	overrides := d.live.Settings.View().Config.Desktop.Shortcuts
 
 	historyItem := desktopkit.ActivityRailItem{
 		ID:     "history",
@@ -232,7 +232,7 @@ func (d *viewState) renderActivityRail(k desktopkit.Kit, compactStrip bool) {
 	k.ActivityRail(desktopkit.ActivityRailProps{
 		Label: d.tr("工作区"),
 		ReadItems: func() ([]desktopkit.ActivityRailItem, []desktopkit.ActivityRailItem) {
-			d.viewRevision().Get()
+			d.updates.shell.signal().Get()
 			return d.activityRailItems()
 		},
 		CompactStrip: compactStrip,
@@ -278,10 +278,10 @@ func (d *viewState) pluginsWorkspace(k desktopkit.Kit) workspaceView {
 	var detailOpen func() bool
 
 	if p.showingMarketplace() {
-		detailOpen = func() bool { d.viewRevision().Get(); return p.marketDetailOpen }
+		detailOpen = func() bool { d.updates.shell.signal().Get(); return p.marketDetailOpen }
 	}
 	readTitle := func() string {
-		d.viewRevision().Get()
+		d.updates.shell.signal().Get()
 		switch {
 		case p.id != "":
 			if entry, ok := builtinPluginByID(p.id); ok {
@@ -321,7 +321,7 @@ func (d *viewState) pluginsWorkspace(k desktopkit.Kit) workspaceView {
 			Toolbar:   toolbar,
 			ReadTitle: readTitle,
 			ReadToolbarLoading: func() bool {
-				d.viewRevision().Get()
+				d.updates.shell.signal().Get()
 				return d.live.showMarketplaceToolbarLoading()
 			},
 			DetailOpen: detailOpen,
@@ -388,11 +388,11 @@ func (d *viewState) pluginsWorkspace(k desktopkit.Kit) workspaceView {
 }
 
 func (d *viewState) pluginSidebarCount(id string) string {
-	d.viewRevision().Get()
-	if id != "marketplace" || d.pluginUpdateCount() > 0 || len(d.live.market.Catalog.Plugins) == 0 {
+	d.updates.shell.signal().Get()
+	if id != "marketplace" || d.pluginUpdateCount() > 0 || len(d.live.Market.Catalog.Plugins) == 0 {
 		return ""
 	}
-	return strconv.Itoa(len(d.live.market.Catalog.Plugins))
+	return strconv.Itoa(len(d.live.Market.Catalog.Plugins))
 }
 
 func (d *viewState) renderPluginSidebarLeading(k desktopkit.Kit, item desktopkit.SidebarNavItem) bool {
@@ -409,7 +409,7 @@ func (d *viewState) renderPluginSidebarLeading(k desktopkit.Kit, item desktopkit
 }
 
 func (d *viewState) pluginSidebarSections() []desktopkit.SidebarNavSection {
-	d.viewRevision().Get()
+	d.updates.shell.signal().Get()
 
 	marketItem := desktopkit.SidebarNavItem{
 		ID:     "marketplace",
@@ -430,7 +430,7 @@ func (d *viewState) pluginSidebarSections() []desktopkit.SidebarNavSection {
 		},
 	}
 
-	cfg := d.live.config.Current().Config
+	cfg := d.live.Settings.View().Config
 	builtinItems := make([]desktopkit.SidebarNavItem, 0, len(builtinPluginEntries))
 	for _, entry := range builtinPluginEntries {
 		e := entry
@@ -456,8 +456,8 @@ func (d *viewState) pluginSidebarSections() []desktopkit.SidebarNavSection {
 		Items: builtinItems,
 	}
 
-	extItems := make([]desktopkit.SidebarNavItem, 0, len(d.live.market.Installed))
-	for _, ext := range d.live.market.Installed {
+	extItems := make([]desktopkit.SidebarNavItem, 0, len(d.live.Market.Installed))
+	for _, ext := range d.live.Market.Installed {
 		item := ext
 		cat, _ := d.installedPluginCatalog(item)
 		displayName, _ := d.pluginDisplay(item)

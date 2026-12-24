@@ -122,7 +122,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		until := time.Now().Add(15 * time.Second)
 		for time.Now().Before(until) {
 			if screen != nil {
-				screen.d.live.poll(screen.d)
+				screen.d.live.advance(screen.d)
 			}
 			if check() {
 				return
@@ -132,7 +132,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		t.Fatalf("timeout: %s", label)
 	}
 	wait("service", func() bool { _, err := client.Status(ctx); return err == nil })
-	screen = NewDesktopWithAudit(ctx, client, true)
+	screen = fixtureDesktopWithAudit(ctx, client, true)
 	defer screen.Close()
 	wait("production binding", func() bool { return screen.d.live.loaded && !screen.d.live.loading })
 	d := screen.d
@@ -159,24 +159,24 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		}
 	}
 	checks = append(checks, "default Command/Ctrl+1/2/3/4 navigates History, Devices, Plugins, and Audit; Command/Ctrl+Shift+F opens Favorites")
-	cfg := d.live.config.Current().Config
+	cfg := fixtureSession(d.live).Settings.Current().Config
 	cfg.Desktop.Shortcuts = map[string][]string{
 		desktopkeys.Search:       {"mod+shift+j mod+s"},
 		desktopkeys.Tags:         {},
 		desktopkeys.PanelActions: {"mod+k"},
 		desktopkeys.ShowMain:     {"ctrl+alt+j ctrl+alt+h"},
 	}
-	d.editSettings(settings.Shortcuts(cfg.Desktop.Shortcuts))
+	d.editSettings(settings.Editor{}.Shortcuts(cfg.Desktop.Shortcuts))
 	wait("saved shortcut configuration", func() bool {
-		return !d.live.busy && len(d.live.config.Current().Config.Desktop.Shortcuts) == 4
+		return !d.live.busy && len(fixtureSession(d.live).Settings.Current().Config.Desktop.Shortcuts) == 4
 	})
-	reopened := NewDesktopWithAudit(ctx, client, true)
+	reopened := fixtureDesktopWithAudit(ctx, client, true)
 	defer reopened.Close()
 	wait("reopened shortcut configuration", func() bool {
-		reopened.d.live.poll(reopened.d)
+		reopened.d.live.advance(reopened.d)
 		return reopened.d.live.loaded && !reopened.d.live.loading
 	})
-	saved := reopened.d.live.config.Current().Config.Desktop.Shortcuts
+	saved := fixtureSession(reopened.d.live).Settings.Current().Config.Desktop.Shortcuts
 	if bindings, ok := saved[desktopkeys.Tags]; !ok || len(bindings) != 0 {
 		t.Fatal("disabled shortcut did not survive reopening the binding")
 	}
@@ -187,7 +187,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		!sequence.take(parseStroke("mod+s"), bindings) || ran != 1 {
 		t.Fatal("persisted two-step shortcut did not dispatch exactly once")
 	}
-	conflict := *reopened.d.live.config.Current()
+	conflict := *fixtureSession(reopened.d.live).Settings.Current()
 	conflict.Config.Desktop.Shortcuts = maps.Clone(conflict.Config.Desktop.Shortcuts)
 	conflict.Config.Desktop.Shortcuts[desktopkeys.Tags] = []string{"mod+shift+j"}
 	raw, err := toml.Marshal(conflict.Config)
@@ -216,11 +216,11 @@ func scenarioSettingsShortcuts(t *testing.T) {
 			return next.RoundTrip(r)
 		})
 	})
-	panel := newLiveQuick(ctx, panelClient, "light", nil)
-	defer panel.live.history.live.cancel()
+	panel := fixtureLiveQuick(ctx, panelClient, "light", nil)
+	defer panel.live.history.live.Events.Close()
 	wait("panel configuration", func() bool {
 		panel.live.poll(panel)
-		return panel.live.history.live.config.Current().Revision != ""
+		return fixtureSession(panel.live.history.live).Settings.Current().Revision != ""
 	})
 	panel.runAction("toggle_stack_mode")
 	if panel.currentStackDisplayMode() != config.StackDisplayCue {
@@ -236,7 +236,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	})
 	persisted, err := client.Config(ctx)
 	if err != nil || panelWrites.Load() != 2 || panel.live.history.live.message != "" ||
-		panel.live.history.live.config.Current().Revision != persisted.Revision ||
+		fixtureSession(panel.live.history.live).Settings.Current().Revision != persisted.Revision ||
 		persisted.Config.Desktop.Stack.DisplayModeOrDefault() != config.StackDisplayCursor {
 		t.Fatal("stack toggles did not persist in order with the returned revision")
 	}
@@ -295,7 +295,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	// work while waiting for the production queue to settle, then inspect state.
 	until := time.Now().Add(100 * time.Millisecond)
 	for time.Now().Before(until) {
-		d.live.poll(d)
+		d.live.advance(d)
 		time.Sleep(5 * time.Millisecond)
 	}
 	if d.shortcuts.status != "granted" {
@@ -315,7 +315,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	<-lateDone
 	until = time.Now().Add(100 * time.Millisecond)
 	for time.Now().Before(until) {
-		d.live.poll(d)
+		d.live.advance(d)
 		time.Sleep(5 * time.Millisecond)
 	}
 	if d.shortcuts.notice != "" {
@@ -369,18 +369,18 @@ func verifyRevisionWrites(ctx context.Context, t *testing.T, socket string, init
 	}
 	old := a.Read()
 	old.Load(ctx, client)
-	first := begin(&a, "dark")
+	first := begin(a, "dark")
 	if _, err := a.Begin(settings.ColorMode("light")); err == nil || a.Current().Config.Desktop.ColorMode != "dark" {
 		t.Fatal("duplicate intent replaced the pending controls")
 	}
 	held := first.Save(ctx, client)
-	conflict := begin(&b, "light").Save(ctx, client)
+	conflict := begin(b, "light").Save(ctx, client)
 	err := b.Finish(conflict)
 	failure, ok := errors.AsType[*api.Error](err)
 	if !ok || failure.Status != http.StatusConflict || puts != 2 || b.Current().Revision == initial.Revision || b.Current().Config.Desktop.ColorMode != "dark" {
 		t.Fatal("a conflict must reconcile without a second PUT")
 	}
-	if err := b.Finish(begin(&b, "light").Save(ctx, client)); err != nil {
+	if err := b.Finish(begin(b, "light").Save(ctx, client)); err != nil {
 		t.Fatal("reconciled writer did not use latest revision")
 	}
 	current := *b.Current()
@@ -389,12 +389,12 @@ func verifyRevisionWrites(ctx context.Context, t *testing.T, socket string, init
 		t.Fatal("held completion or stale refresh replaced newer configuration")
 	}
 	inject = true
-	err = a.Finish(begin(&a, "dark").Save(ctx, client))
+	err = a.Finish(begin(a, "dark").Save(ctx, client))
 	persisted, readErr := client.Config(ctx)
 	if readErr != nil || api.ReasonOf(err) != "config_apply_failed" || a.Current().Revision == current.Revision || a.Current().Revision != persisted.Revision || a.Current().ApplyError == "" || !slices.Contains(a.Current().RestartRequired, "plugins.settings") {
 		t.Fatal("saved but unapplied response lost revision or restart notice")
 	}
-	if err := a.Finish(begin(&a, "system").Save(ctx, client)); err != nil || puts != 5 {
+	if err := a.Finish(begin(a, "system").Save(ctx, client)); err != nil || puts != 5 {
 		t.Fatal("next intent failed to use the stored revision exactly once")
 	}
 }

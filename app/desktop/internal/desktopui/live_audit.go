@@ -1,8 +1,8 @@
 package desktopui
 
 import (
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/audit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/audit"
 )
 
 // SetAuditExporter binds the host's save dialog and destination writer.
@@ -10,7 +10,7 @@ func (s *Desktop) SetAuditExporter(save audit.Destination) {
 	l := s.d.live
 	l.auditExporter = save
 	if l.audit != nil {
-		l.audit.Save = save
+		l.audit.SetDestination(save)
 		s.d.audit.canExport = save != nil
 	}
 }
@@ -25,11 +25,11 @@ func (d *viewState) setAuditEnabled(enabled bool) {
 			canWrite:  func() bool { return !l.busy },
 			canExport: l.auditExporter != nil,
 		}
-		l.audit = audit.New(l.ctx, l.client, l.enqueue, l.post, func(page desktopmodel.AuditPage) {
+		l.audit = l.OpenAudit(func(page desktopmodel.AuditPage) {
 			workspace.AuditPage = page
 			l.scheduleWake(&d.historyView)
 		})
-		l.audit.Save = l.auditExporter
+		l.audit.SetDestination(l.auditExporter)
 		workspace.actions = l.audit
 		d.audit = workspace
 		return

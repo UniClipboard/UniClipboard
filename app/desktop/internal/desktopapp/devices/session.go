@@ -8,25 +8,25 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 type Session struct {
-	LocalID, LocalName string
-	peers              []desktopmodel.Peer
-	channels           []desktopmodel.ExternalChannel
-	requests           map[string]request
-	reviews            []desktopmodel.DeviceReview
-	version            uint64
-	generation         uint64
-	recovering         bool
+	port.SessionState
+	client     *api.Client
+	peers      []desktopmodel.Peer
+	channels   []desktopmodel.ExternalChannel
+	requests   map[string]request
+	reviews    []desktopmodel.DeviceReview
+	version    uint64
+	generation uint64
+	recovering bool
 
-	Pairing      Pairing
-	Discovery    Discovery
-	Refreshing   bool
-	RefreshingID string
+	Pairing   Pairing
+	Discovery Discovery
 }
 
 // These read-only slices belong to the serial owner. A worker must capture
@@ -160,7 +160,8 @@ func ReadCandidates(ctx context.Context, client *api.Client) ([]desktopmodel.Dev
 	return visible, nil
 }
 
-func (s *Session) Refresh(ctx context.Context, client *api.Client, id string, post func(func()), done func(error)) {
+func (s *Session) Refresh(ctx context.Context, id string, post func(func()), done func(error)) {
+	client := s.client
 	if s.Refreshing || ctx.Err() != nil {
 		return
 	}
@@ -176,4 +177,11 @@ func (s *Session) Refresh(ctx context.Context, client *api.Client, id string, po
 			}
 		})
 	}()
+}
+
+// Bind installs the service for the three lifetimes on the serial owner.
+// Pairing visits and discovery streams can close independently.
+func (s *Session) Bind(client *api.Client) port.Session {
+	s.client, s.Pairing.client, s.Discovery.client = client, client, client
+	return port.Session{SessionState: &s.SessionState, SessionActions: s, Pairing: s.Pairing.Bind(), Discovery: s.Discovery.Bind()}
 }

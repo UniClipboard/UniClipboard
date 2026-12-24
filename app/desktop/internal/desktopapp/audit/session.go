@@ -6,13 +6,14 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/audit"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 // Session is driven on the owner thread. Workers capture a request and a
 // lifetime. Only their posted completions can change the current page.
 type Session struct {
-	Save    Destination
+	Save    port.Destination
 	owner   context.Context
 	client  *api.Client
 	enqueue func(func(context.Context) func()) bool
@@ -159,3 +160,5 @@ func (s *Session) retryRead() {
 	s.stopReads()
 	s.deadline = time.Now().Add(250 * time.Millisecond)
 }
+
+func (s *Session) SetDestination(save port.Destination) { s.Save = save }

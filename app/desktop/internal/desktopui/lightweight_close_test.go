@@ -9,7 +9,9 @@ import (
 func TestLightweightCloseDialogAndServiceStopper(t *testing.T) {
 	t.Run("confirm without suppression keeps prompt enabled", func(t *testing.T) {
 		desktop, d := newTestAboutLive(t)
-		d.live.config.Current().Config.Desktop.Mode = "lightweight"
+		snapshot := *fixtureSession(d.live).Settings.Current()
+		snapshot.Config.Desktop.Mode = "lightweight"
+		fixtureSession(d.live).Settings.Observe(snapshot)
 		var calls []bool
 		desktop.SetLightweightCloseHandler(false, func(dontAskAgain bool) {
 			calls = append(calls, dontAskAgain)
@@ -39,7 +41,9 @@ func TestLightweightCloseDialogAndServiceStopper(t *testing.T) {
 
 	t.Run("confirm with suppression disables future prompts", func(t *testing.T) {
 		desktop, d := newTestAboutLive(t)
-		d.live.config.Current().Config.Desktop.Mode = "lightweight"
+		snapshot := *fixtureSession(d.live).Settings.Current()
+		snapshot.Config.Desktop.Mode = "lightweight"
+		fixtureSession(d.live).Settings.Observe(snapshot)
 		var calls []bool
 		desktop.SetLightweightCloseHandler(false, func(dontAskAgain bool) {
 			calls = append(calls, dontAskAgain)
@@ -65,7 +69,9 @@ func TestLightweightCloseDialogAndServiceStopper(t *testing.T) {
 
 	t.Run("switch back to normal mode updates config and keeps window open", func(t *testing.T) {
 		desktop, d := newTestAboutLive(t)
-		d.live.config.Current().Config.Desktop.Mode = "lightweight"
+		snapshot := *fixtureSession(d.live).Settings.Current()
+		snapshot.Config.Desktop.Mode = "lightweight"
+		fixtureSession(d.live).Settings.Observe(snapshot)
 		confirmCalls := 0
 		desktop.SetLightweightCloseHandler(false, func(bool) {
 			confirmCalls++
@@ -84,8 +90,8 @@ func TestLightweightCloseDialogAndServiceStopper(t *testing.T) {
 		if confirmCalls != 0 {
 			t.Fatalf("confirmCalls = %d, want 0", confirmCalls)
 		}
-		if d.live.config.Current().Config.Desktop.Mode != "normal" {
-			t.Fatalf("mode = %q, want normal", d.live.config.Current().Config.Desktop.Mode)
+		if fixtureSession(d.live).Settings.Current().Config.Desktop.Mode != "normal" {
+			t.Fatalf("mode = %q, want normal", fixtureSession(d.live).Settings.Current().Config.Desktop.Mode)
 		}
 		if _, ok := tt.AccessByRole(ui.RoleDialog, "轻量模式已开启"); ok {
 			t.Fatal("expected dialog to close after switching back to normal mode")

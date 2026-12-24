@@ -10,11 +10,28 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/announcements"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/about"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/audit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/cloud"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/delivery"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
+	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
+	panelapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/panel"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/update"
+	win "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/window"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
+	feed "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/about"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/window"
+	"github.com/uniclipboard/unic/app/desktop/internal/previewhost"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/internal/localdata"
 )
 
 const quickPanelReference = fixtures.QuickReference
@@ -30,16 +47,16 @@ func newFixtureDesktop(t *testing.T, page, theme string) *viewState {
 func openFixtureDesktop(t *testing.T, page string, data fixtures.Data) *Desktop {
 	t.Helper()
 	client := api.NewClientWithHandler(demoapi.New(data, ""))
-	desktop := NewDesktopWithAudit(t.Context(), client, true)
-	t.Cleanup(desktop.d.live.cancel)
+	desktop := fixtureDesktopWithAudit(t.Context(), client, true)
+	t.Cleanup(desktop.d.live.Events.Close)
 	desktop.SetInitialWorkspace(page, data.Layout, data.Selected)
 	desktop.SetPreferredLanguages([]string{"zh-CN"})
 	desktop.SetAnnouncementFetcher(func(context.Context, string, string, string) ([]announcements.Announcement, error) {
 		return nil, nil
 	})
-	desktop.SetSponsorFetcher(func(context.Context) ([]about.Sponsor, error) {
+	fixtureSponsors(desktop.d.live).Fetch = func(context.Context) ([]feed.Sponsor, error) {
 		return demoSponsors(), nil
-	})
+	}
 	desktop.SetTextClipboard(func(text string) error {
 		return client.SetClipboard(t.Context(), api.SetClipboard{Text: &text})
 	})
@@ -68,12 +85,12 @@ func newFixtureHistory(t *testing.T, layout, selected string, entries []fixtures
 	desktop := openFixtureDesktop(t, "history", data)
 	for i := range desktop.d.entries {
 		row := &desktop.d.entries[i]
-		loadFixtureDetail(t.Context(), desktop.d.live.client, desktop.d.live.items[row.id], 0, row)
+		loadFixtureDetail(t.Context(), fixtureSession(desktop.d.live).Client, desktop.d.live.items[row.id], 0, row)
 	}
 	// These cases inspect preloaded content presentation. Individual tests
 	// supply the enrichment or bitmap they want to measure.
-	desktop.d.live.cancel()
-	desktop.d.live.details.Reset()
+	desktop.d.live.Events.Close()
+	desktop.d.live.Details.Reset()
 	return desktop
 }
 
@@ -85,7 +102,7 @@ func newFixtureQuick(t *testing.T, theme, mode string) *quickPanelState {
 
 func newFixtureQuickWithClipboard(t *testing.T, theme, mode string) (*quickPanelState, *stubQuickPanelClipboard) {
 	t.Helper()
-	panel := &quickPanelState{theme: theme, visible: true, hovered: -1, keyboard: true}
+	panel := &quickPanelState{queue: fixtureQueue(), theme: theme, visible: true, hovered: -1, keyboard: true}
 	return panel, openFixtureQuick(t, panel, mode, fixtures.Desktop(theme))
 }
 
@@ -119,13 +136,13 @@ func openFixtureQuick(t *testing.T, p *quickPanelState, mode string, data fixtur
 		}
 	}
 	client := api.NewClientWithHandler(demoapi.New(data, mode))
-	quick := newLiveQuick(t.Context(), client, p.theme, nil)
-	p.live = quick.live
+	quick := fixtureLiveQuick(t.Context(), client, p.theme, nil)
+	p.live, p.queue = quick.live, quick.queue
 	p.live.history.isQuickPanel = true
-	t.Cleanup(p.live.history.live.cancel)
+	t.Cleanup(p.live.history.live.Events.Close)
 	clipboard := &stubQuickPanelClipboard{restore: client.UseHistory}
 	p.live.system = quickpanel.New(quickpanel.Options{
-		Context: p.live.history.live.ctx, Client: client, Clipboard: clipboard,
+		Context: p.live.history.live.Context, Client: client, Clipboard: clipboard,
 		Platform: &stubQuickPanelPlatform{target: quickpanel.Target{ID: 123, PID: 123, Born: 1}, ownsForeground: true},
 		Dispatch: func(apply func()) {
 			select {
@@ -169,10 +186,10 @@ func waitFixtureQuick(t *testing.T, p *quickPanelState, ready func() bool) {
 
 func setFixtureLanguage(d *historyView, locale string) {
 	d.language = locale
-	d.live.config.Current().Config.Desktop.Language = locale
+	d.live.Settings.View().Config.Desktop.Language = locale
 }
-func demoSponsors() []about.Sponsor {
-	return []about.Sponsor{
+func demoSponsors() []feed.Sponsor {
+	return []feed.Sponsor{
 		{ID: "demo-gold", Name: "Ada Lovelace", Tier: "gold", URL: sponsorChannelURL},
 		{ID: "demo-2", Name: "Linus Torvalds", Note: "Keep shipping!", Tier: "regular", URL: githubRepositoryURL},
 		{ID: "demo-3", Name: "云端用户", Note: "跨设备同步很好用", Tier: "regular"},
@@ -196,10 +213,10 @@ func waitFixtureHistoryPreviews(t *testing.T, view *ui.Tester, d *viewState) {
 	t.Helper()
 	waitFixtureView(t, view, func() bool {
 		live := d.live
-		if len(live.details.Window) == 0 || len(live.details.Reads) != 0 {
+		if len(live.Details.Viewport()) == 0 || live.Details.Pending() != 0 {
 			return false
 		}
-		for _, id := range live.details.Window {
+		for _, id := range live.Details.Viewport() {
 			if !d.detailCached(id) {
 				return false
 			}
@@ -219,9 +236,9 @@ func settleFixtureHistory(t *testing.T, view *ui.Tester, d *viewState) {
 
 func loadFixtureDetail(ctx context.Context, client *api.Client, it api.HistoryItem, edge int, row *entry) {
 	var media detailMedia
-	v := history.LoadDetail(ctx, client, it, edge, media.decoder())
-	media.bind(v, detailMedia{}, false)
-	projectDetail(row, v, media)
+	v := historyapp.LoadDetail(ctx, client, it, edge, fixtureDecoder(&media))
+	media.bind(v.Detail, detailMedia{}, false)
+	projectDetail(row, v.Detail, media)
 }
 
 func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem, edge int) entry {
@@ -230,17 +247,114 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 	return row
 }
 
-func seedFixtureDetail(l *liveState, e entry) {
-	if l.details.Content == nil {
-		l.details.Content = map[string]history.Detail{}
+func seedFixtureDetail(l *viewBinding, e entry) {
+	if l.Details.(*historyapp.Details).Content == nil {
+		l.Details.(*historyapp.Details).Content = map[string]historyapp.Detail{}
 	}
 	if l.media == nil {
 		l.media = map[string]detailMedia{}
 	}
-	v := history.Detail{ID: e.id, Text: e.text, Folder: e.folder, PreviewRevision: e.previewRevision}
+	v := historyapp.Detail{ID: e.id, Text: e.text, Folder: e.folder, PreviewRevision: e.previewRevision}
 	if e.picture != nil {
 		v.Picture = &history.Picture{Edge: e.picture.edge, Width: e.picture.width, Height: e.picture.height}
 	}
-	l.details.Content[e.id] = v
+	l.Details.(*historyapp.Details).Content[e.id] = v
 	l.media[e.id] = detailMedia{picture: e.picture, rich: e.rich}
+}
+
+// Fixture views supply an explicit offline reader unless the scenario binds
+// a real service. They start no event stream or work queue of their own.
+
+func fixtureDesktop(ctx context.Context, client *api.Client) *Desktop {
+	return fixtureDesktopWithAudit(ctx, client, false)
+}
+func fixtureDesktopWithAudit(ctx context.Context, client *api.Client, enable bool) *Desktop {
+	application := win.NewDesktop(ctx, client)
+	application.Details.Originals = previewhost.Originals
+	return NewDesktop(application.Bind(), enable)
+}
+func fixtureLiveQuick(ctx context.Context, client *api.Client, theme string, root func(string)) *quickPanelState {
+	return bindQuick(win.NewPanel(ctx, client, config.State{}, previewhost.Originals), theme, root)
+}
+func fixtureSession(l *viewBinding) *win.Session { return l.Events.(*win.Session) }
+func fixtureCloud(l *viewBinding) *cloud.Session { return l.Cloud.SessionActions.(*cloud.Session) }
+func fixtureSponsors(l *viewBinding) *about.Sponsors {
+	return l.Sponsors.SponsorsActions.(*about.Sponsors)
+}
+func fixtureUpdates(l *viewBinding) *update.Workspace {
+	return l.Updates.WorkspaceActions.(*update.Workspace)
+}
+func fixtureErrorMessage(err error) string {
+	var l viewBinding
+	l.Reason = api.ReasonOf
+	return l.errorMessage(err)
+}
+
+type fixtureOptions struct {
+	ctx context.Context
+
+	client                     *api.Client
+	jobs                       chan func(context.Context) func()
+	results                    chan func()
+	config                     *settings.Session
+	market                     marketplace.Session
+	devices                    devices.Session
+	cloud                      cloud.Session
+	details                    *historyapp.Details
+	loaded, loading, connected bool
+	items                      map[string]localdata.HistoryItem
+	key                        string
+	catalogue                  map[string][]engineapi.HistorySearchCandidate
+	actions                    []localdata.Action
+	syncBackends               []localdata.SyncBackendInfo
+	restartApp                 func(bool, func(error))
+	media                      map[string]detailMedia
+}
+
+// Offline fixtures supply their own results. They never follow service events.
+func fixtureBinding(o *fixtureOptions) *viewBinding {
+	ctx := o.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	app := win.NewDesktop(ctx, o.client)
+	if o.config != nil {
+		app.Settings = o.config
+		app.Settings.Client = o.client
+	}
+	app.Devices, app.Market, app.Cloud = o.devices, o.market, o.cloud
+	app.Announcements = about.Announcements{}
+	app.History = historyapp.Session{}
+	app.Delivery = &delivery.Session{}
+	app.Jobs, app.Results = o.jobs, o.results
+	session := app.Bind()
+	l := &viewBinding{Browser: session.Browser, Workspace: &session.Workspace,
+		loaded: o.loaded, loading: o.loading, connected: o.connected, key: o.key, items: o.items,
+		catalogue: o.catalogue, actions: o.actions, syncBackends: o.syncBackends,
+		restartApp: o.restartApp, media: o.media,
+	}
+	app.Observer = window.Observer{Wake: l.wake}
+	if o.details != nil {
+		l.Details = o.details
+	}
+	return l
+}
+
+func fixtureQueue() panelmodel.Queue { return panelapp.New(nil) }
+
+func fixtureView(d *viewState) *viewState {
+	if d.live == nil {
+		d.live = fixtureBinding(&fixtureOptions{})
+	}
+	d.bindSettingsSessions()
+	return d
+}
+
+func fixtureAudit(l *viewBinding) *audit.Session       { return l.audit.(*audit.Session) }
+func fixtureDelivery(l *viewBinding) *delivery.Session { return l.Delivery.(*delivery.Session) }
+
+func fixtureDecoder(media *detailMedia) history.Decoder {
+	decoder := media.decoder()
+	decoder.Originals = previewhost.Originals
+	return decoder
 }

@@ -109,7 +109,7 @@ import (
 	"github.com/uniclipboard/unic/internal/imagepreview"
 )
 
-func init() { RenderOriginal = renderOriginalImagePreview }
+func init() { Originals.RenderOriginal = renderOriginalImagePreview }
 
 func renderOriginalImagePreview(ctx context.Context, source *os.File, size int64, mediaType string, maxEdge int) ([]byte, image.Point, error) {
 	// The native provider only needs the open descriptor. Drop the name before

@@ -14,16 +14,16 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 func TestExternalAPIHelpers(t *testing.T) {
-	if h, p := settings.SplitExternalListen("0.0.0.0:18080"); h != "0.0.0.0" || p != "18080" {
+	if h, p := form.SplitExternalListen("0.0.0.0:18080"); h != "0.0.0.0" || p != "18080" {
 		t.Fatalf("splitExternalListen = (%q, %q), want (0.0.0.0, 18080)", h, p)
 	}
-	if h, p := settings.SplitExternalListen("invalid"); h != "127.0.0.1" || p != settings.ExternalAPIDefaultPort {
+	if h, p := form.SplitExternalListen("invalid"); h != "127.0.0.1" || p != form.ExternalAPIDefaultPort {
 		t.Fatalf("splitExternalListen(invalid) = (%q, %q)", h, p)
 	}
 
@@ -85,7 +85,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 	defer cancel()
 
 	client := api.NewClient(sock)
-	desk := NewDesktop(ctx, client)
+	desk := fixtureDesktop(ctx, client)
 	defer desk.Close()
 	d := desk.d
 
@@ -94,7 +94,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 	cfg.ExternalAPI.Listen = "127.0.0.1:17420"
 	cfg.ExternalAPI.Listening = true
 	d.live.loaded = true
-	d.live.config.Observe(config.State{Config: cfg, Revision: "rev-1"})
+	fixtureSession(d.live).Settings.Observe(config.State{Config: cfg, Revision: "rev-1"})
 	d.page = "settings"
 	d.settings.Value = "external-api"
 
@@ -178,7 +178,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 	}
 
 	// Bind 0.0.0.0 shows security warning and LAN pill.
-	d.live.config.Current().Config.ExternalAPI.Listen = "0.0.0.0:18080"
+	d.live.Settings.View().Config.ExternalAPI.Listen = "0.0.0.0:18080"
 	d.publishView()
 	view.Frame()
 	if !view.HasText("局域网可访问") || !view.HasText("http://0.0.0.0:18080") {
@@ -186,7 +186,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 	}
 
 	// Port conflict state shows 监听失败 pill.
-	d.live.config.Current().Config.ExternalAPI.ListenError = "cannot bind external API listener"
+	d.live.Settings.View().Config.ExternalAPI.ListenError = "cannot bind external API listener"
 	d.publishView()
 	view.Frame()
 	if !view.HasText("监听失败") {

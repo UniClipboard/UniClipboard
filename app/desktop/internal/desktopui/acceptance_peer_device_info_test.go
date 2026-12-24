@@ -23,6 +23,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/delivery"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -110,7 +111,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 		_, client, _ := startDaemon("local-host")
 		_, remote, _ := startDaemon("peer-host")
 
-		desktop := NewDesktop(ctx, client)
+		desktop := fixtureDesktop(ctx, client)
 		defer desktop.Close()
 		d := desktop.d
 		d.page = "devices"
@@ -122,7 +123,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 			t.Helper()
 			deadline := time.Now().Add(20 * time.Second)
 			for time.Now().Before(deadline) {
-				d.live.poll(d)
+				d.live.advance(d)
 				tt.Advance(20 * time.Millisecond)
 				if cond() {
 					return
@@ -396,7 +397,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 
 				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 				defer cancel()
-				desktop := NewDesktop(ctx, api.NewClient(sock))
+				desktop := fixtureDesktop(ctx, api.NewClient(sock))
 				defer desktop.Close()
 				d := desktop.d
 				d.page = "devices"
@@ -409,7 +410,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 					t.Helper()
 					deadline := time.Now().Add(8 * time.Second)
 					for time.Now().Before(deadline) {
-						d.live.poll(d)
+						d.live.advance(d)
 						tt.Advance(20 * time.Millisecond)
 						if cond() {
 							return
@@ -420,7 +421,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				}
 
 				waitUI("initial device and operation reads", func() bool {
-					return d.live.loaded && !d.live.loading && !d.live.delivery.Busy() &&
+					return d.live.loaded && !d.live.loading && !fixtureDelivery(d.live).Busy() &&
 						len(d.devices) == 6 && len(d.pending) == len(coats) && len(d.channels) == 1
 				})
 
@@ -439,13 +440,13 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 					t.Fatalf("unexpected 手机 category text in peer-win view; texts=%v", tt.Texts())
 				}
 				// Verify deliveryTargetMeta uses DeviceInfo (not name) for "My Phone" (computer -> IconDesktop), "Workstation" (phone -> IconPhone), and "Studio Pad" (tablet -> IconTablet).
-				if _, ic, _, _ := d.deliveryTargetMeta(engine.TargetStatus{TargetKind: engineapi.TargetDevice, TargetID: "peer-win", PeerID: "peer-win"}); ic != desktopkit.IconDesktop {
+				if _, ic, _, _ := d.deliveryTargetMeta(delivery.Target{TargetKind: engineapi.TargetDevice, TargetID: "peer-win", PeerID: "peer-win"}); ic != desktopkit.IconDesktop {
 					t.Fatalf("peer-win delivery icon = %q, want desktop (must not guess from 'My Phone')", ic)
 				}
-				if _, ic, _, _ := d.deliveryTargetMeta(engine.TargetStatus{TargetKind: engineapi.TargetDevice, TargetID: "peer-phone", PeerID: "peer-phone"}); ic != desktopkit.IconPhone {
+				if _, ic, _, _ := d.deliveryTargetMeta(delivery.Target{TargetKind: engineapi.TargetDevice, TargetID: "peer-phone", PeerID: "peer-phone"}); ic != desktopkit.IconPhone {
 					t.Fatalf("peer-phone delivery icon = %q, want phone (must not guess from 'Workstation')", ic)
 				}
-				if _, ic, _, _ := d.deliveryTargetMeta(engine.TargetStatus{TargetKind: engineapi.TargetDevice, TargetID: "peer-tablet", PeerID: "peer-tablet"}); ic != desktopkit.IconTablet {
+				if _, ic, _, _ := d.deliveryTargetMeta(delivery.Target{TargetKind: engineapi.TargetDevice, TargetID: "peer-tablet", PeerID: "peer-tablet"}); ic != desktopkit.IconTablet {
 					t.Fatalf("peer-tablet delivery icon = %q, want tablet", ic)
 				}
 

@@ -6,45 +6,32 @@ import (
 	"sync/atomic"
 	"time"
 
+	change "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
-type Set uint32
-
-const (
-	History Set = 1 << iota
-	Config
-	Plugins
-	Devices
-	Candidates
-	Tags
-	Operations
-	Audit
-	Recovery
-
-	metadata = Config | Plugins | Devices | Candidates | Tags
-)
+const metadata = change.Config | change.Plugins | change.Devices | change.Candidates | change.Tags
 
 // A service config event also covers plugin start, stop and backend settings.
 // A local color edit needs only the saved config. Neither implies a new page.
-func event(kind string) Set {
+func event(kind string) change.Set {
 	switch kind {
 	case "history", "sent":
-		return History | Operations
+		return change.History | change.Operations
 	case "received":
-		return History
+		return change.History
 	case "operations":
-		return Operations
+		return change.Operations
 	case "audit":
-		return Audit
+		return change.Audit
 	case "config":
-		return Config | Plugins | Devices
+		return change.Config | change.Plugins | change.Devices
 	case "peer-up", "peer-down", "pending", "code", "channel":
-		return Devices
+		return change.Devices
 	case "peers":
-		return Devices | Candidates
+		return change.Devices | change.Candidates
 	case "candidates":
-		return Candidates
+		return change.Candidates
 	default:
 		return 0
 	}
@@ -54,11 +41,11 @@ func event(kind string) Set {
 // losing a second owner's change while the first wake is outstanding.
 type Inbox struct{ pending atomic.Uint32 }
 
-func (i *Inbox) Notify(fields Set) bool {
+func (i *Inbox) Notify(fields change.Set) bool {
 	return fields != 0 && i.pending.Or(uint32(fields)) == 0
 }
 
-func (i *Inbox) Take() Set { return Set(i.pending.Swap(0)) }
+func (i *Inbox) Take() change.Set { return change.Set(i.pending.Swap(0)) }
 
 func (i *Inbox) Follow(ctx context.Context, client *api.Client, wake func()) {
 	for ctx.Err() == nil {
@@ -67,7 +54,7 @@ func (i *Inbox) Follow(ctx context.Context, client *api.Client, wake func()) {
 				wake()
 			}
 		})
-		if i.Notify(Recovery) {
+		if i.Notify(change.Recovery) {
 			wake()
 		}
 		select {

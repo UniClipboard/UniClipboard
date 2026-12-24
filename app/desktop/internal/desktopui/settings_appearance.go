@@ -11,7 +11,8 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	config "github.com/uniclipboard/unic/internal/localconfig"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
+	config "github.com/uniclipboard/unic/internal/preferences"
 )
 
 type trayIconOption struct {
@@ -90,7 +91,7 @@ func trayIconOptionLabel(id string) string {
 // liveAppearanceContent edits only the caller's configuration snapshot. The
 // existing revision-checked save path owns persistence; the Desktop host owns
 // application to every native window through mygo's shared theme source.
-func (d *viewState) liveAppearanceContent(k desktopkit.Kit, cfg *config.Config, save func()) {
+func (d *viewState) liveAppearanceContent(k desktopkit.Kit, cfg *form.Fields, save func()) {
 	busy := d.live.showBusy()
 	logicBusy := d.live.busy
 
@@ -170,7 +171,7 @@ func (d *viewState) liveAppearanceContent(k desktopkit.Kit, cfg *config.Config, 
 	d.windowFrameSettings(k, cfg, busy, logicBusy, save)
 }
 
-func (d *viewState) windowFrameSettings(k desktopkit.Kit, cfg *config.Config, busy, logicBusy bool, save func()) {
+func (d *viewState) windowFrameSettings(k desktopkit.Kit, cfg *form.Fields, busy, logicBusy bool, save func()) {
 	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("窗口")}, func() {
 		framePending := d.windowFrame != nil && *d.windowFrame != cfg.Desktop.SystemWindowFrame
 		var extra func()

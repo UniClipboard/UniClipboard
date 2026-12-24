@@ -2,15 +2,10 @@ package history
 
 import (
 	"context"
-	"errors"
 
+	model "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/wire"
-)
-
-var (
-	ErrCopy            = errors.New("history copy failed")
-	ErrCopyUnsupported = errors.New("history copy unsupported")
 )
 
 // PrepareRestore samples adapter availability on the owner. The worker uses
@@ -27,9 +22,9 @@ func (s *Session) PrepareRestore(id string, unavailable func() bool, fallback fu
 		}
 		switch api.ReasonOf(err) {
 		case "unsupported":
-			return ErrCopyUnsupported
+			return model.ErrCopyUnsupported
 		case "unavailable":
-			return ErrCopy
+			return model.ErrCopy
 		}
 		return err
 	}

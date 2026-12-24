@@ -130,7 +130,7 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			p := &quickPanelState{
+			p := &quickPanelState{queue: fixtureQueue(),
 				theme: "light",
 
 				visible:    true,
@@ -240,7 +240,7 @@ func TestQuickPanelSatelliteSizeClampsHugeTextAndFollowsPreviewID(t *testing.T) 
 	huge := qpEntry{id: "huge", title: "huge", text: strings.Repeat("这是一段非常长的剪贴板文本内容用于验证高度上限。", 4000), kind: panelmodel.Text, source: "本机", age: "刚刚"}
 	multi := qpEntry{id: "multi", title: "multi", text: strings.Repeat("第 1 行内容\n", 10), kind: panelmodel.Text, source: "本机", age: "刚刚"}
 
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme: "light",
 
 		visible:  true,
@@ -312,8 +312,8 @@ func TestQuickPanelExitFavoritesResetsSelectionAndAnchor(t *testing.T) {
 	defer cancel()
 
 	client := api.NewClient(filepath.Join(t.TempDir(), "unused.sock"))
-	q := newLiveQuick(ctx, client, "light", nil)
-	defer q.live.history.live.cancel()
+	q := fixtureLiveQuick(ctx, client, "light", nil)
+	defer q.live.history.live.Events.Close()
 	// Keep poll() from spawning background RPCs against the unused socket.
 	q.live.history.live.loading = true
 
@@ -413,7 +413,7 @@ func TestQuickPanelSatelliteAnchorClampsOffscreenSelectedRow(t *testing.T) {
 			age:    "刚刚",
 		}
 	}
-	p := &quickPanelState{
+	p := &quickPanelState{queue: fixtureQueue(),
 		theme: "light",
 
 		visible:  true,

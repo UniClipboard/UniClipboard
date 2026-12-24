@@ -10,18 +10,17 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	api "github.com/uniclipboard/unic/internal/localapi"
-	config "github.com/uniclipboard/unic/internal/localconfig"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
+	config "github.com/uniclipboard/unic/internal/preferences"
 )
 
 // MaxSettingsBackupBytes bounds reads made by native file pickers.
-const MaxSettingsBackupBytes = settings.MaxSettingsBackupBytes
+const MaxSettingsBackupBytes = form.MaxSettingsBackupBytes
 
 type backupSettingsState struct {
 	busy, confirmOpen, scopeOpen bool
-	preview                      *settings.BackupPreview
+	preview                      *form.BackupPreview
 	err, notice                  string
 	export                       func(context.Context, []byte) (string, error)
 	read                         func(context.Context) ([]byte, error)
@@ -34,13 +33,13 @@ func (s *Desktop) SetBackupActions(export func(context.Context, []byte) (string,
 	s.d.backup.read = read
 }
 
-func (d *viewState) prepareBackupImport(data []byte, current config.State) {
+func (d *viewState) prepareBackupImport(data []byte, current form.Backup) {
 	s := &d.backup
 	s.preview = nil
 	s.confirmOpen = false
 	s.err = ""
 	s.notice = ""
-	preview, err := settings.PreviewBackup(data, current)
+	preview, err := current.Preview(data)
 	if err != nil {
 		s.err = d.tr("无法导入此配置备份。请检查格式、版本和设置值。")
 		d.toastError(s.err, desktopkit.ToastOptions{ID: "backup-feedback"})
@@ -62,8 +61,8 @@ func (d *viewState) confirmBackupImport() {
 		return
 	}
 	preview := s.preview
-	edit, err := l.config.ConfirmBackup(preview)
-	if api.ReasonOf(err) == "conflict" {
+	edit, err := preview.Confirm()
+	if l.Reason(err) == "conflict" {
 		s.err = d.tr("设置已更改。请重新选择备份并检查预览。")
 		d.toastWarning(s.err, desktopkit.ToastOptions{ID: "backup-feedback"})
 		s.confirmOpen = false
@@ -94,13 +93,17 @@ func (d *viewState) runBackupAction(export bool) {
 	if l == nil || !l.loaded || l.busy || s.busy || (export && s.export == nil) || (!export && s.read == nil) {
 		return
 	}
-	current := *l.config.Current()
-	if current.Error != "" {
+	current := l.Settings.Backup()
+	if l.Settings.View().Error != "" {
 		s.err = d.tr("当前配置无效。请先修复配置。")
 		d.toastWarning(s.err, desktopkit.ToastOptions{ID: "backup-feedback"})
 		return
 	}
-	data, err := settings.EncodeBackup(current.Config)
+	var data []byte
+	var err error
+	if export {
+		data, err = current.Export()
+	}
 	if err != nil {
 		s.err = d.tr("无法导出当前设置。")
 		d.toastError(s.err, desktopkit.ToastOptions{ID: "backup-feedback"})
@@ -113,7 +116,7 @@ func (d *viewState) runBackupAction(export bool) {
 	s.confirmOpen = false
 	exportAction, readAction := s.export, s.read
 	go func() {
-		ctx, cancel := context.WithTimeout(l.ctx, 5*time.Minute)
+		ctx, cancel := context.WithTimeout(l.Context, 5*time.Minute)
 		defer cancel()
 		var output string
 		var loaded []byte
@@ -148,11 +151,7 @@ func (d *viewState) runBackupAction(export bool) {
 				d.prepareBackupImport(loaded, current)
 			}
 		}
-		select {
-		case l.results <- apply:
-			l.wake()
-		case <-l.ctx.Done():
-		}
+		l.Events.Post(apply)
 	}()
 }
 
@@ -226,7 +225,7 @@ func (d *viewState) backupDisplayValue(key, value string) string {
 func (d *viewState) backupSettingsContent(k desktopkit.Kit) {
 	s := &d.backup
 	l := d.live
-	disabled := s.busy || l.showBusy() || !l.loaded || l.config.Current().Error != ""
+	disabled := s.busy || l.showBusy() || !l.loaded || l.Settings.View().Error != ""
 
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title: d.tr("配置备份"),
@@ -361,7 +360,7 @@ func (d *viewState) backupSettingsContent(k desktopkit.Kit) {
 func (d *viewState) backupImportDialog(k desktopkit.Kit) {
 	s := &d.backup
 	wantOpen := func() bool {
-		d.viewRevision().Get()
+		d.updates.dialogs.signal().Get()
 		return d.page == "settings" && d.settings.Value == "storage" && s.confirmOpen
 	}
 	open := ui.NewSignal(ui.Untrack(wantOpen))
@@ -377,9 +376,9 @@ func (d *viewState) backupImportDialog(k desktopkit.Kit) {
 		Description:  d.tr("导入将替换预览中的设置。部分设置需要重启。"),
 		ConfirmLabel: d.tr("确认导入"), CancelLabel: d.tr("取消"), Destructive: true,
 		ReadConfirmDisabled: func() bool {
-			d.viewRevision().Get()
+			d.updates.dialogs.signal().Get()
 			l := d.live
-			return s.busy || l == nil || l.showBusy() || !l.loaded || l.config.Current().Error != ""
+			return s.busy || l == nil || l.showBusy() || !l.loaded || l.Settings.View().Error != ""
 		},
 		OnConfirm: func() {
 			d.confirmBackupImport()

@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
-	engineapi "github.com/uniclipboard/unic/engine/api"
-
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/devices"
+	devmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/rendezvous"
 )
@@ -130,7 +130,7 @@ func TestPairingSheetQRCodeAndTicketModes(t *testing.T) {
 			if qrNode.Bounds.W < pairingCodeQRSize-1 || qrNode.Bounds.H < pairingCodeQRSize-1 {
 				t.Fatalf("code mode QR bounds = %+v, want >= %d", qrNode.Bounds, pairingCodeQRSize)
 			}
-			firstCode := d.live.devices.Pairing.Code
+			firstCode := d.live.Devices.Pairing.Code
 			if d.pairingQR.payload != firstCode || d.pairingQR.bitmap == nil {
 				t.Fatalf("code mode QR cache = %+v, want payload %q", d.pairingQR, firstCode)
 			}
@@ -148,8 +148,8 @@ func TestPairingSheetQRCodeAndTicketModes(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if d.pairingQR.payload != d.live.devices.Pairing.Code || d.pairingQR.bitmap == nil {
-				t.Fatalf("after refresh QR cache = %+v, want payload %q", d.pairingQR, d.live.devices.Pairing.Code)
+			if d.pairingQR.payload != d.live.Devices.Pairing.Code || d.pairingQR.bitmap == nil {
+				t.Fatalf("after refresh QR cache = %+v, want payload %q", d.pairingQR, d.live.Devices.Pairing.Code)
 			}
 
 			// 3. Switching to full ticket mode displays a larger QR code for the ticket payload.
@@ -184,10 +184,10 @@ func TestPairingSheetQRCodeAndTicketModes(t *testing.T) {
 			}
 			tt.Advance(350 * time.Millisecond)
 			waitFixtureView(t, tt, func() bool {
-				return d.live.devices.Pairing.Code != "" && d.pairingQR.payload == d.live.devices.Pairing.Code
+				return d.live.Devices.Pairing.Code != "" && d.pairingQR.payload == d.live.Devices.Pairing.Code
 			})
-			if d.pairingQR.payload != d.live.devices.Pairing.Code {
-				t.Fatalf("returning to code mode retained stale payload %q, want %q", d.pairingQR.payload, d.live.devices.Pairing.Code)
+			if d.pairingQR.payload != d.live.Devices.Pairing.Code {
+				t.Fatalf("returning to code mode retained stale payload %q, want %q", d.pairingQR.payload, d.live.Devices.Pairing.Code)
 			}
 
 			// 5. Returning to nearby and opening Connect clears the cached QR bitmap and payload.
@@ -286,19 +286,19 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 	d := newFixtureDesktop(t, "devices", "light")
 
 	d.pending = nil
-	d.live = &liveState{
-		ctx:     ctx,
-		cancel:  cancel,
+	d.live = fixtureBinding(&fixtureOptions{
+		ctx: ctx,
+
 		client:  client,
 		jobs:    make(chan func(context.Context) func(), 8),
 		results: make(chan func(), 16),
 
-		devices: devices.Session{Pairing: devices.Pairing{Backend: "builtin.tailcat", CodeAttempted: true, TicketAttempted: true}},
+		devices: devices.Session{Pairing: devices.Pairing{PairingState: devmodel.PairingState{Backend: "builtin.tailcat", CodeAttempted: true, TicketAttempted: true}}},
 		// Prevent unrelated background history/catalogue fetches in this focused unit test.
 
 		key: d.liveQueryKey(),
-	}
-	go d.live.work()
+	})
+	go fixtureSession(d.live).Work()
 
 	drain := func(label string) {
 		t.Helper()
@@ -306,7 +306,7 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 		for time.Now().Before(deadline) {
 			for {
 				select {
-				case f := <-d.live.results:
+				case f := <-fixtureSession(d.live).Results:
 					f()
 				default:
 					goto checked
@@ -337,11 +337,11 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 	dlgPlaceholder, _ := tt.AccessByRole(ui.RoleDialog, "")
 
 	// 2. Request a live pairing code; QR appears without changing the dialog height.
-	d.generateInvitation(devices.Code)
+	d.generateInvitation(devmodel.Code)
 	drain("newLiveCode 1")
 	tt.Frame()
-	if d.live.devices.Pairing.Code != "601-301" {
-		t.Fatalf("inviteCode = %q, want 601-301", d.live.devices.Pairing.Code)
+	if d.live.Devices.Pairing.Code != "601-301" {
+		t.Fatalf("inviteCode = %q, want 601-301", d.live.Devices.Pairing.Code)
 	}
 	if _, ok := tt.AccessByRole(ui.RoleImage, "配对二维码"); !ok {
 		t.Fatal("live code did not render QR image")
@@ -356,12 +356,12 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 
 	// 3. Switch to ticket mode and fetch the live ticket; QR switches to realTicket1.
 	d.inviteMode = "ticket"
-	d.live.devices.Pairing.TicketAttempted = false
-	d.generateInvitation(devices.Ticket)
+	d.live.Devices.Pairing.TicketAttempted = false
+	d.generateInvitation(devmodel.Ticket)
 	drain("newLiveTicket 1")
 	tt.Advance(350 * time.Millisecond)
-	if d.live.devices.Pairing.Ticket != realTicket1 {
-		t.Fatalf("live ticket = %q, want realTicket1", d.live.devices.Pairing.Ticket)
+	if d.live.Devices.Pairing.Ticket != realTicket1 {
+		t.Fatalf("live ticket = %q, want realTicket1", d.live.Devices.Pairing.Ticket)
 	}
 	if d.pairingQR.payload != realTicket1 {
 		t.Fatalf("ticket QR payload = %q, want realTicket1", d.pairingQR.payload)
@@ -369,21 +369,21 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 
 	// 4. Refreshing code invalidates cached live.ticket so a later ticket switch fetches a fresh ticket.
 	d.inviteMode = "code"
-	d.generateInvitation(devices.Code)
+	d.generateInvitation(devmodel.Code)
 	drain("newLiveCode 2")
 	tt.Frame()
-	if d.live.devices.Pairing.Code != "602-302" {
-		t.Fatalf("refreshed inviteCode = %q, want 602-302", d.live.devices.Pairing.Code)
+	if d.live.Devices.Pairing.Code != "602-302" {
+		t.Fatalf("refreshed inviteCode = %q, want 602-302", d.live.Devices.Pairing.Code)
 	}
-	if d.live.devices.Pairing.Ticket != "" || d.live.devices.Pairing.TicketAttempted {
-		t.Fatalf("newLiveCode did not clear stale ticket state: ticket=%q attempted=%v", d.live.devices.Pairing.Ticket, d.live.devices.Pairing.TicketAttempted)
+	if d.live.Devices.Pairing.Ticket != "" || d.live.Devices.Pairing.TicketAttempted {
+		t.Fatalf("newLiveCode did not clear stale ticket state: ticket=%q attempted=%v", d.live.Devices.Pairing.Ticket, d.live.Devices.Pairing.TicketAttempted)
 	}
 	if d.pairingQR.payload != "602-302" {
 		t.Fatalf("refreshed QR payload = %q, want 602-302", d.pairingQR.payload)
 	}
 
 	// 5. Entering inline pending approval immediately clears the QR bitmap and secret payload.
-	d.live.devices.Accept(api.Status{Pending: []api.PendingPeer{{
+	fixtureSession(d.live).Devices.Accept(api.Status{Pending: []api.PendingPeer{{
 		ID: "peer-new", Name: "iPhone", Revision: 1, ByCode: true,
 		Fingerprint: "4A8C 2E91 7B30 D6F5 08B1 E49A 53C2 7F6D",
 		Paths:       []engineapi.DeviceBinding{{ID: "bp1", InstanceID: "builtin.tailcat", State: "pending", Revision: 1}},

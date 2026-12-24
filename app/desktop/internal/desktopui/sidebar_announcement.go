@@ -8,43 +8,42 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/announcements"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/about"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/about"
 )
 
 const announcementSummaryMaxRune = 84
 
 type announcementState struct {
 	detailOpen bool
-	detailItem announcements.Announcement
+	detailItem about.Announcement
 }
 
 // SetDismissedAnnouncements restores the host's persisted dismissal list.
 func (s *Desktop) SetDismissedAnnouncements(ids []string, onDismiss func(id string)) {
-	s.d.live.announcements.Restore(ids, onDismiss)
+	s.d.live.Announcements.Restore(ids, onDismiss)
 	s.d.publishView()
 }
 
-func (s *Desktop) SetRemoteAnnouncements(items []announcements.Announcement) {
-	s.d.live.announcements.Supply(items)
+func (s *Desktop) SetRemoteAnnouncements(items []about.Announcement) {
+	s.d.live.Announcements.Supply(items)
 	s.d.publishView()
 }
 
 func (s *Desktop) SetAnnouncementFetcher(fetch about.AnnouncementSource) {
-	s.d.live.announcements.SetSource(fetch)
+	s.d.live.Announcements.SetSource(fetch)
 	s.d.publishView()
 }
 
 func (d *viewState) floatingAnnouncement(k desktopkit.Kit) {
-	revision := d.viewRevision()
+	revision := d.updates.shell.signal()
 	a := &d.announcement
 
 	// Hold this card through its exit before choosing another announcement.
-	displayed := ui.NewSignal(announcements.Announcement{})
+	displayed := ui.NewSignal(about.Announcement{})
 	open := ui.NewSignal(false)
 	pickNext := func() {
-		if item, ok := d.live.announcements.Next(); ok {
+		if item, ok := d.live.Announcements.Next(); ok {
 			displayed.Set(item)
 			open.Set(true)
 		}
@@ -58,7 +57,7 @@ func (d *viewState) floatingAnnouncement(k desktopkit.Kit) {
 		if !open.Peek() {
 			return
 		}
-		item, ok := d.live.announcements.Find(current.ID)
+		item, ok := d.live.Announcements.Find(current.ID)
 		if !ok {
 			open.Set(false)
 			return
@@ -69,7 +68,7 @@ func (d *viewState) floatingAnnouncement(k desktopkit.Kit) {
 			displayed.Set(item)
 		}
 	})
-	ui.DynamicOn(displayed.Get, func(item announcements.Announcement) {
+	ui.DynamicOn(displayed.Get, func(item about.Announcement) {
 		if item.ID == "" {
 			return
 		}
@@ -94,18 +93,18 @@ func (d *viewState) floatingAnnouncement(k desktopkit.Kit) {
 						return
 					}
 					open.Set(false)
-					d.live.announcements.Dismiss(item.ID)
+					d.live.Announcements.Dismiss(item.ID)
 				} else {
 					a.detailItem, a.detailOpen = item, true
 				}
 				d.publishView()
 			},
 			OnDismiss: func() {
-				d.live.announcements.Dismiss(item.ID)
+				d.live.Announcements.Dismiss(item.ID)
 				d.publishView()
 			},
 			OnClosed: func() {
-				displayed.Set(announcements.Announcement{})
+				displayed.Set(about.Announcement{})
 				pickNext()
 			},
 		})
@@ -114,11 +113,11 @@ func (d *viewState) floatingAnnouncement(k desktopkit.Kit) {
 
 func (d *viewState) announcementDetailSheet(k desktopkit.Kit) {
 	a := &d.announcement
-	revision := d.viewRevision()
-	ui.DynamicOn(func() announcements.Announcement {
+	revision := d.updates.shell.signal()
+	ui.DynamicOn(func() about.Announcement {
 		revision.Get()
 		return a.detailItem
-	}, func(item announcements.Announcement) {
+	}, func(item about.Announcement) {
 		if item.ID == "" {
 			return
 		}
@@ -134,7 +133,7 @@ func (d *viewState) announcementDetailSheet(k desktopkit.Kit) {
 			Done:    d.tr("完成"),
 			Footer: func() {
 				k.Button(d.tr("不再显示"), desktopkit.ButtonProps{Variant: desktopkit.Subtle}).Key("dismiss").OnClick(func() {
-					d.live.announcements.Dismiss(item.ID)
+					d.live.Announcements.Dismiss(item.ID)
 					open.Set(false)
 					d.publishView()
 				})
@@ -144,7 +143,7 @@ func (d *viewState) announcementDetailSheet(k desktopkit.Kit) {
 				d.publishView()
 			},
 			OnClosed: func() {
-				a.detailItem = announcements.Announcement{}
+				a.detailItem = about.Announcement{}
 				d.publishView()
 			},
 		}, func() {

@@ -13,12 +13,12 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/notifications"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/notifications"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	engineapi "github.com/uniclipboard/unic/engine/api"
-	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/localdata"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 )
 
@@ -32,8 +32,8 @@ type entry struct {
 	sourceAppName, sourceAppID          string
 	sourceAppIcon                       ui.ImageSource
 	sourceBackendID                     string
-	syncBackends                        []api.HistoryBackendSync
-	syncTargets                         []api.HistoryTargetSync
+	syncBackends                        []localdata.HistoryBackendSync
+	syncTargets                         []localdata.HistoryTargetSync
 	contentError, previewError          string
 	contentLost                         bool
 	syncState                           string
@@ -161,7 +161,7 @@ type historyView struct {
 	jsonDetail          jsonDetailState
 	language            string
 	preferredLanguages  []string
-	live                *liveState
+	live                *viewBinding
 	toasts              desktopkit.ToastStore
 	openURL             func(string) error
 	copyText            func(string) error
@@ -184,7 +184,7 @@ type viewState struct {
 	historyView
 	settingsBinding    uint64
 	workspaceLayout    *ui.Signal[workspaceLayout]
-	revision           *ui.Signal[uint64]
+	updates            viewSignals
 	colors             *boardui.ColorTheme
 	toolbarLeading     func()
 	toolbarTrailing    func()
@@ -197,7 +197,7 @@ type viewState struct {
 	pluginImages       map[string]ui.ImageSource
 	about              aboutState
 	storage            storageSettingsState
-	diagnostics        settings.DiagnosticSession
+	diagnostics        form.DiagnosticSession
 	backup             backupSettingsState
 	shortcuts          shortcutSettingsState
 	notifications      notifications.PermissionSession
@@ -283,7 +283,7 @@ func (d *viewState) publishViewState() {
 		d.syncWorkspace()
 	}
 	if d.page != "devices" && d.deviceTask == "nearby" {
-		d.live.devices.Discovery.Stop()
+		d.live.Devices.Discovery.Stop()
 		d.deviceTask = ""
 	}
 	if d.workspaceLayout != nil {
@@ -313,7 +313,9 @@ func (d *viewState) view() ui.Element {
 	c := ui.Current()
 	d.live.bindWake(d.applyLive)
 	d.applyLive()
-	revision := d.viewRevision()
+	appearanceChanged := ui.NewSignal(d.appearance())
+	d.updates.appearance = appearanceChanged
+	dialogs := d.updates.dialogs.signal()
 	workspace := ui.NewSignal(workspaceLayout{d.page, d.compact, d.ultraNarrow})
 	d.workspaceLayout = workspace
 	d.syncWorkspace()
@@ -321,27 +323,19 @@ func (d *viewState) view() ui.Element {
 	ui.OnCleanup(func() {
 		if d.workspaceLayout == workspace {
 			d.workspaceLayout = nil
+			d.updates.appearance = nil
 			d.syncWorkspace()
 		}
 	})
 
-	type appearance struct {
-		system   bool
-		dark     bool
-		language string
-		colors   *boardui.ColorTheme
-		scale    float32
-	}
 	ui.Shortcut(ui.Cmd, ui.KeyQ, mygo.App.Quit)
 	return ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.DynamicOn(func() appearance {
-			revision.Get()
-			dark := c.Theme().Dark
-			system := d.theme == "system"
-			if !system {
-				dark = d.theme == "dark"
+			a := appearanceChanged.Get()
+			if a.system {
+				a.dark = c.Theme().Dark
 			}
-			return appearance{system, dark, d.currentLanguage(), d.colors, zoomScale(d.zoomStep)}
+			return a
 		}, func(theme appearance) {
 			k := desktopkit.Kit{Dark: theme.dark, Colors: theme.colors}
 			ui.Watch(func() float32 { return c.Size().Get().Width }, func(width, _ float32) {
@@ -356,7 +350,7 @@ func (d *viewState) view() ui.Element {
 				d.backupImportDialog(k)
 				type confirmation struct{ title, description, label, id string }
 				ui.DynamicOn(func() confirmation {
-					revision.Get()
+					dialogs.Get()
 					return confirmation{d.confirm, d.confirmDesc, d.confirmLabel, d.confirmID}
 				}, func(_ confirmation) { d.confirmDialog(k) })
 			})
@@ -391,9 +385,9 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 		commands, settingsEscape, pluginsEscape, devicesEscape bool
 	}
 	ui.DynamicOn(func() shortcuts {
-		d.viewRevision().Get()
+		d.updates.shell.signal().Get()
 		if d.quickLook || d.tagsOpen || d.tagEditor.open || d.actionResult.open || d.announcement.detailOpen || d.deviceTask != "" || d.confirm != "" ||
-			d.live.updates.ConfirmingAlpha || d.about.manualUpdateOpen || d.backup.confirmOpen || (d.audit != nil && d.audit.management.dialogOpen()) || d.lightweightClose.open {
+			d.live.Updates.ConfirmingAlpha || d.about.manualUpdateOpen || d.backup.confirmOpen || (d.audit != nil && d.audit.management.dialogOpen()) || d.lightweightClose.open {
 			return shortcuts{}
 		}
 		editing := d.page == "settings" && d.shortcutEditor.id != ""
@@ -405,7 +399,7 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 			devicesEscape:  d.page == "devices",
 		}
 		if keys.commands {
-			keys.configRevision = d.live.config.Current().Revision
+			keys.configRevision = d.live.Settings.View().Revision
 		}
 		return keys
 	}, func(keys shortcuts) {
@@ -497,7 +491,7 @@ func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
 	}
 	ws.props.ActivityRailHidden = d.ultraNarrow
 	ws.props.SidebarHidden = func() bool {
-		d.viewRevision().Get()
+		d.updates.shell.signal().Get()
 		return d.sidebarHidden
 	}
 	ws.props.OnSidebarHidden = func(hidden bool) {
@@ -571,7 +565,7 @@ func (d *historyView) current() *entry {
 func (d *viewState) setActiveEntry(id string) {
 	d.selected = id
 	if d.live != nil && !d.isQuickPanel {
-		d.live.history.Select(id)
+		d.live.History.Select(id)
 	}
 }
 
@@ -645,14 +639,14 @@ func (d *viewState) applyConfirmation() {
 	case d.confirmID == "history:clear-all":
 		d.clearAllHistory()
 	case strings.HasPrefix(d.confirmID, "device:"):
-		d.finishDeviceEdit(d.live.devices.Unpair(d.live.client, strings.TrimPrefix(d.confirmID, "device:")), "设备已移除")
+		d.finishDeviceEdit(d.live.Devices.Unpair(strings.TrimPrefix(d.confirmID, "device:")), "设备已移除")
 	case strings.HasPrefix(d.confirmID, "binding:"):
 		deviceID, bindingID, _ := strings.Cut(strings.TrimPrefix(d.confirmID, "binding:"), ":")
-		d.finishDeviceEdit(d.live.devices.RemoveBinding(d.live.client, deviceID, bindingID), "同步路径已移除")
+		d.finishDeviceEdit(d.live.Devices.RemoveBinding(deviceID, bindingID), "同步路径已移除")
 	case strings.HasPrefix(d.confirmID, "channel:"):
-		d.finishDeviceEdit(d.live.devices.RemoveChannel(d.live.client, strings.TrimPrefix(d.confirmID, "channel:")), "外部渠道已移除")
+		d.finishDeviceEdit(d.live.Devices.RemoveChannel(strings.TrimPrefix(d.confirmID, "channel:")), "外部渠道已移除")
 	default:
 		ids := d.confirmEntries
-		d.deleteLiveEntries(ids, func() { d.live.history.ConfirmDeleted(ids) })
+		d.deleteLiveEntries(ids, func() { d.live.History.ConfirmDeleted(ids) })
 	}
 }

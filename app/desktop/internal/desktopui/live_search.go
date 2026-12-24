@@ -3,10 +3,9 @@ package desktopui
 import (
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	engineapi "github.com/uniclipboard/unic/engine/api"
-	config "github.com/uniclipboard/unic/internal/localconfig"
+	config "github.com/uniclipboard/unic/internal/preferences"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -14,7 +13,7 @@ func (d *historyView) historySortMode() engineapi.HistorySearchSort {
 	if d == nil || d.live == nil {
 		return engineapi.HistorySearchSortRecentUse
 	}
-	if d.live.config.Current().Config.Desktop.HistorySortOrDefault() == config.HistorySortCreatedAt {
+	if d.live.Settings.View().Config.Desktop.HistorySortOrDefault() == config.HistorySortCreatedAt {
 		return engineapi.HistorySearchSortCreatedAt
 	}
 	return engineapi.HistorySearchSortRecentUse
@@ -28,10 +27,10 @@ func (d *historyView) setHistorySortMode(mode engineapi.HistorySearchSort) {
 	if mode == engineapi.HistorySearchSortCreatedAt {
 		next = config.HistorySortCreatedAt
 	}
-	if d.live.config.Current().Config.Desktop.HistorySortOrDefault() == next {
+	if d.live.Settings.View().Config.Desktop.HistorySortOrDefault() == next {
 		return
 	}
-	d.editSettings(settings.HistorySort(next))
+	d.editSettings(d.live.Settings.HistorySort(next))
 }
 
 func (d *historyView) entryDisplayDate(v entry) string {
@@ -46,7 +45,7 @@ func (d *historyView) historySearchQuery() engineapi.HistorySearchQuery {
 	return d.searchSnapshot().Query()
 }
 
-func (l *liveState) loadCatalogue(d *historyView) {
+func (l *viewBinding) loadCatalogue(d *historyView) {
 	prefix := ""
 	field := ""
 	w, active := d.search.active()
@@ -64,7 +63,7 @@ func (l *liveState) loadCatalogue(d *historyView) {
 			prefix = w.Partial
 		}
 	}
-	l.history.LoadCatalogue(field, prefix, func(values map[string][]engineapi.HistorySearchCandidate) {
+	l.History.LoadCatalogue(field, prefix, func(values map[string][]engineapi.HistorySearchCandidate) {
 		l.catalogue = values
 		d.refreshHistoryCompletions()
 	})
@@ -120,38 +119,38 @@ func (d *historyView) liveSearchValues(dim string) []searchCandidate {
 
 const foregroundLoadingIndicatorDelay = 120 * time.Millisecond
 
-func (l *liveState) startForegroundLoading() {
+func (l *viewBinding) startForegroundLoading() {
 	if !l.foregroundLoading {
 		l.loadingSince = time.Now()
 	}
 	l.foregroundLoading = true
 }
 
-func (l *liveState) stopForegroundLoading() {
+func (l *viewBinding) stopForegroundLoading() {
 	l.foregroundLoading = false
 	l.loadingSince = time.Time{}
 }
 
-func (l *liveState) showForegroundLoading() bool {
+func (l *viewBinding) showForegroundLoading() bool {
 	return l.foregroundLoading && !l.loadingSince.IsZero() && time.Since(l.loadingSince) >= foregroundLoadingIndicatorDelay
 }
 
-func (l *liveState) showDetailLoading() bool {
+func (l *viewBinding) showDetailLoading() bool {
 	return !l.detailLoadingSince.IsZero() && time.Since(l.detailLoadingSince) >= foregroundLoadingIndicatorDelay
 }
 
-func (l *liveState) loadSidebarCounts(d *historyView) {
+func (l *viewBinding) loadSidebarCounts(d *historyView) {
 	var ids []string
 	for _, tag := range d.tags {
 		if tag.sidebar {
 			ids = append(ids, tag.id)
 		}
 	}
-	l.history.SidebarCounts(ids)
+	l.History.SidebarCounts(ids)
 }
 
-func (l *liveState) invalidateSearch() {
-	l.history.Invalidate()
+func (l *viewBinding) invalidateSearch() {
+	l.History.Invalidate()
 	l.loading = false
 	l.stopForegroundLoading()
 }

@@ -94,7 +94,7 @@ func TestAuditPerfSchemeAView(t *testing.T) {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "audit", theme)
 			d.audit.nav.Value = "perf"
-			d.live.cancel()
+			d.live.Events.Close()
 			d.audit.Performance.Loaded = true
 			d.audit.Performance.Data = sampleAuditPerfData()
 
@@ -300,7 +300,7 @@ func TestAuditPerfSeededEvidence(t *testing.T) {
 	d := newFixtureDesktop(t, "audit", "light")
 	d.audit.nav.Value = "perf"
 	d.audit.perf.window = "24h"
-	d.live.cancel()
+	d.live.Events.Close()
 	d.audit.Performance.Loaded = true
 	d.audit.Performance.Data = perf
 	d.audit.Performance.BackgroundLoaded = true

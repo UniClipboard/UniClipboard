@@ -2,6 +2,17 @@
 
 Status: independent process integration implemented; native acceptance is a separate gate. Scope: Desktop host; Engine and headless services keep no OS target identity.
 
+## Session ownership
+
+Each opening has a new browser session and merge queue. It shares no
+selection, metadata reads or work queue with the main window.
+`panelhost` retains the captured target and binds the platform controller,
+keyboard routing, placement and clipboard operations. The renderer receives
+actions, display labels and availability. It cannot retain the native target.
+Dismissal releases the target. A later opening must capture a new target
+before a user can explicitly retry a paste. The application owns merge
+eligibility and confirmation. Only the native host can perform a paste.
+
 ## Public entry, admission, and activation
 
 `unic-desktop --quick-panel` (and `--quick-panel-favorites`) is a public Desktop entry that opens or focuses the profile's single Quick Panel process using the same executable and profile-scoped role lock (`quick-panel.lock`) as internal activation.

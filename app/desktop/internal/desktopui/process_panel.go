@@ -7,42 +7,45 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
-	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
-	api "github.com/uniclipboard/unic/internal/localapi"
-	config "github.com/uniclipboard/unic/internal/localconfig"
-	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/window"
+	"github.com/uniclipboard/unic/internal/diagnostics"
 )
 
-// PanelClipboard delegates application to the single adapter owner.
-type PanelClipboard interface {
-	Apply(context.Context, *api.Client, string, bool) (string, error)
-	Matches(string) bool
+// PanelHost provides the native operations for one opening. The renderer
+// sees only routed input, display geometry and presentation-safe results.
+type PanelHost interface {
+	BindFocus(func() bool)
+	KeepFocus() bool
+	NewSession() window.Panel
+	Controller(context.Context, func(bool), func(), func(diagnostics.QuickPanelSample)) panelmodel.System
+	Listen(func(panelmodel.PanelKey)) (func(), error)
+	Position(string, int, int) (*mygo.Point, bool)
+	Release()
+	Close()
 }
 
 // ProcessPanel belongs exclusively to the quick-panel process. Its persistent
 // native platform never registers shortcuts and never acquires an adapter.
 type ProcessPanel struct {
-	ctx                context.Context
-	client             *api.Client
-	clipboard          PanelClipboard
-	native             *capturedPlatform
-	settings           func() config.Config
+	host               PanelHost
 	root               func(string)
+	copyText           func(string) error
 	openURL            func(string) error
 	onVisibility       func(bool)
 	onViewReleased     func()
 	onStartStack       func([]string)
 	onSendQueued       func(cuemodel.SendNotice)
-	telemetry          func(observability.QuickPanelSample)
+	telemetry          func(diagnostics.QuickPanelSample)
 	state              *quickPanelState
 	window             *mygo.Window
 	resume             panelResume
 	preferredLanguages []string
 }
+
+func (p *ProcessPanel) SetTextClipboard(copyText func(string) error) { p.copyText = copyText }
 
 // SetOpenExternal supplies the native link handler to every new panel opening.
 func (p *ProcessPanel) SetOpenExternal(open func(string) error) { p.openURL = open }
@@ -58,53 +61,11 @@ type panelResume struct {
 	windowZoom, textZoom int
 	merge                *panelmodel.Resume
 }
-type capturedPlatform struct {
-	quickpanel.Platform
-	target       quickpanel.Target
-	captureError error
-	keepFocus    bool
-}
 
-func (p *capturedPlatform) Capture() (quickpanel.Target, error) { return p.target, p.captureError }
-
-// OwnsForeground lets a panel that kept the target's focus hand off to it.
-// Activate then only confirms that the target is still in front.
-func (p *capturedPlatform) OwnsForeground() bool {
-	return p.keepFocus || p.Platform.OwnsForeground()
-}
-func (p *capturedPlatform) ActivateBeforeHide() bool {
-	handoff, ok := p.Platform.(quickpanel.ForegroundHandoff)
-	return ok && handoff.ActivateBeforeHide()
-}
-func (p *capturedPlatform) MayPromptPortalConsent() bool {
-	prep, ok := p.Platform.(quickpanel.PortalConsentPreparer)
-	return ok && prep.MayPromptPortalConsent()
-}
-
-func (p *capturedPlatform) PreparePaste(ctx context.Context) error {
-	if prep, ok := p.Platform.(quickpanel.PastePreparer); ok {
-		return prep.PreparePaste(ctx)
-	}
-	return nil
-}
-func NewProcessPanel(ctx context.Context, client *api.Client, clipboard PanelClipboard, settings func() config.Config, root func(string)) *ProcessPanel {
-	return NewProcessPanelWithPlatform(ctx, client, clipboard, settings, root, quickpanel.NewNative())
-}
-
-// NewProcessPanelWithPlatform binds host-supplied target and input handling.
-func NewProcessPanelWithPlatform(ctx context.Context, client *api.Client, clipboard PanelClipboard, settings func() config.Config, root func(string), platform quickpanel.Platform) *ProcessPanel {
-	p := &ProcessPanel{ctx: ctx, client: client, clipboard: clipboard, native: &capturedPlatform{Platform: platform}, settings: settings, root: root}
-	if fc, ok := p.native.Platform.(interface{ SetFocusChecker(func() bool) }); ok {
-		fc.SetFocusChecker(func() bool {
-			return p.window != nil && p.window.IsVisible() && p.window.IsFocused()
-		})
-	}
+func NewProcessPanel(host PanelHost, root func(string)) *ProcessPanel {
+	p := &ProcessPanel{host: host, root: root}
+	host.BindFocus(func() bool { return p.window != nil && p.window.IsVisible() && p.window.IsFocused() })
 	return p
-}
-func (p *ProcessPanel) SetProfileDir(dir string) {
-	if cfg, ok := p.native.Platform.(interface{ SetProfileDir(string) }); ok {
-		cfg.SetProfileDir(dir)
-	}
 }
 func (p *ProcessPanel) SetVisibilityCallback(fn func(bool)) {
 	p.onVisibility = fn
@@ -124,7 +85,7 @@ func (p *ProcessPanel) SetStackCallback(fn func([]string)) {
 func (p *ProcessPanel) SetSendQueuedCallback(fn func(cuemodel.SendNotice)) {
 	p.onSendQueued = fn
 }
-func (p *ProcessPanel) SetTelemetryCallback(fn func(observability.QuickPanelSample)) {
+func (p *ProcessPanel) SetTelemetryCallback(fn func(diagnostics.QuickPanelSample)) {
 	p.telemetry = fn
 }
 func (p *ProcessPanel) Visible() bool {
@@ -140,13 +101,15 @@ func (p *ProcessPanel) Focus() {
 	}
 }
 func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
-	q := newLiveQuick(p.ctx, p.client, "system", p.root)
+	q := bindQuick(p.host.NewSession(), "system", p.root)
 	q.live.history.openURL = p.openURL
-	q.live.history.live.config = settings.New(config.State{Config: p.settings()})
+	q.live.history.copyText = p.copyText
+
 	q.live.history.preferredLanguages = append([]string(nil), p.preferredLanguages...)
-	q.live.history.language = q.live.history.live.config.Current().Config.Desktop.Language
+
+	q.live.history.language = q.live.history.live.Settings.View().Config.Desktop.Language
 	q.live.history.devices = []device{{id: "local"}}
-	q.keepFocus = p.native.keepFocus
+	q.keepFocus = p.host.KeepFocus()
 	// Routed typing appends to the buffer. Keep filters and failed merge recovery.
 	if q.keepFocus && p.resume.merge == nil {
 		p.resume.buffer = ""
@@ -174,13 +137,11 @@ func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 // BeginView opens the production panel content without a native window.
 func (p *ProcessPanel) BeginView(favorites bool) (func(), func()) {
 	q := p.newOpenState(favorites)
-	return q.panel, q.live.history.live.cancel
+	return q.panel, q.live.history.live.Events.Close
 }
 
-func (p *ProcessPanel) Open(target quickpanel.Target, captureError string, favorites bool) {
-	p.OpenWithTelemetry(target, captureError, favorites, OpenTelemetryMeta{})
-}
-func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError string, favorites bool, meta OpenTelemetryMeta) {
+// Present releases the previous view before binding a new native target.
+func (p *ProcessPanel) Present(prepare func(), favorites bool, meta OpenTelemetryMeta) {
 	if p.Visible() {
 		if favorites {
 			p.FilterFavorites()
@@ -191,7 +152,7 @@ func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError 
 			if action == "" {
 				action = "open"
 			}
-			p.telemetry(observability.QuickPanelSample{
+			p.telemetry(diagnostics.QuickPanelSample{
 				Event:   "open_attempt",
 				Trigger: meta.Trigger,
 				Warmth:  "already_visible",
@@ -206,10 +167,8 @@ func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError 
 		p.state.telemetry.setOutcome("superseded")
 		p.release(p.state, true)
 	}
-	p.native.target = target
-	p.native.captureError = nil
-	if captureError != "" {
-		p.native.captureError = quickpanel.FailureFromCode(captureError)
+	if prepare != nil {
+		prepare()
 	}
 	q := p.newOpenState(favorites)
 	q.telemetry = newQPTelemetry(p.telemetry, meta)
@@ -238,7 +197,7 @@ func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError 
 			return
 		}
 		q.update()
-		if q.visible || q.live.system.Busy || releaseQueued {
+		if q.visible || q.live.system.IsBusy() || releaseQueued {
 			return
 		}
 		// Dismissal can run inside a frame. Destroy the windows after this
@@ -246,42 +205,16 @@ func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError 
 		releaseQueued = true
 		go mygo.RunOnMain(func() {
 			releaseQueued = false
-			if p.state == q && !q.visible && !q.live.system.Busy {
+			if p.state == q && !q.visible && !q.live.system.IsBusy() {
 				p.release(q, true)
 			}
 		})
 	}
-	actionTelemetryFn := func(s observability.QuickPanelSample) {
-		if s.Event == "action_result" {
-			switch {
-			case s.Result == "dispatched":
-				q.telemetry.setOutcome("pasted")
-			case s.Result == "succeeded" && s.Kind == "copy":
-				q.telemetry.setOutcome("copied")
-			case s.Result == "succeeded" && s.Kind == "plugin_action":
-				q.telemetry.setOutcome("plugin_action")
-			case s.Result == "failed":
-				q.telemetry.setOutcome("failed")
-			}
-		}
-		if p.telemetry != nil {
-			p.telemetry(s)
-		}
-	}
-	q.live.system = quickpanel.New(quickpanel.Options{
-		Context:   q.live.history.live.ctx,
-		Client:    p.client,
-		Clipboard: p.clipboard,
-		Platform:  p.native,
-		Dispatch:  mygo.RunOnMain,
-		Visible:   show,
-		Changed:   changed,
-		Telemetry: actionTelemetryFn,
-	})
+	q.live.system = p.host.Controller(q.live.history.live.Context, show, changed, func(s diagnostics.QuickPanelSample) { p.actionTelemetry(q, s) })
 	q.live.system.Open()
 	placeStart := time.Now()
-	pos := p.resolvePanelPosition(q, target)
-	q.telemetry.recordPlacement(time.Since(placeStart), q.live.history.live.config.Current().Config.Desktop.QuickPanelPositionOrDefault())
+	pos := p.resolvePanelPosition(q)
+	q.telemetry.recordPlacement(time.Since(placeStart), q.live.history.live.Settings.View().Config.Desktop.QuickPanelPositionOrDefault())
 	// The first-page read runs while the native window is being created.
 	q.telemetry.markHistoryLoadStart()
 	q.live.history.browseHistory(history.Reconcile)
@@ -292,42 +225,12 @@ func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError 
 	q.telemetry.recordWindowCreate(time.Since(winStart))
 }
 
-func (p *ProcessPanel) resolvePanelPosition(q *quickPanelState, target quickpanel.Target) *mygo.Point {
-	q.bottomUp = false
-	resolver, ok := p.native.Platform.(quickpanel.PositionResolver)
-	if !ok {
-		return nil
-	}
-	cfg := q.live.history.live.config.Current().Config.Desktop
-	mode := cfg.QuickPanelPositionOrDefault()
-	anchor, captured := resolver.CapturePlacement(mode, target)
-	if !captured {
-		return nil
-	}
-	rawDisplays := mygo.Screen.Displays()
-	displays := make([]quickpanel.Display, len(rawDisplays))
-	for i, d := range rawDisplays {
-		displays[i] = quickpanel.Display{
-			ID: d.ID,
-			Bounds: quickpanel.Rect{
-				X: d.Bounds.X, Y: d.Bounds.Y, Width: d.Bounds.Width, Height: d.Bounds.Height,
-			},
-			WorkArea: quickpanel.Rect{
-				X: d.WorkArea.X, Y: d.WorkArea.Y, Width: d.WorkArea.Width, Height: d.WorkArea.Height,
-			},
-			ScaleFactor: d.ScaleFactor,
-			Primary:     d.Primary,
-		}
-	}
+func (p *ProcessPanel) resolvePanelPosition(q *quickPanelState) *mygo.Point {
+	cfg := q.live.history.live.Settings.View().Config.Desktop
 	scale := zoomScale(q.windowZoom)
-	panelW, panelH := int(qpPanelWidth*scale), int(qpPanelHeight*scale)
-	res, resolved := quickpanel.ResolvePlacementResult(mode, panelW, panelH, anchor, displays)
-	if !resolved {
-		return nil
-	}
-	q.bottomUp = res.AboveAnchor && cfg.QuickPanelFlipAboveOrDefault()
-	pt := mygo.Point{X: res.X, Y: res.Y}
-	return &pt
+	pos, above := p.host.Position(cfg.QuickPanelPositionOrDefault(), int(qpPanelWidth*scale), int(qpPanelHeight*scale))
+	q.bottomUp = above && cfg.QuickPanelFlipAboveOrDefault()
+	return pos
 }
 func (p *ProcessPanel) FilterFavorites() {
 	if p.Visible() {
@@ -349,12 +252,7 @@ func (p *ProcessPanel) Close() {
 	if p.state != nil {
 		p.release(p.state, true)
 	}
-	if closer, ok := p.clipboard.(interface{ Close() }); ok {
-		closer.Close()
-	}
-	if closer, ok := p.native.Platform.(interface{ Close() }); ok {
-		closer.Close()
-	}
+	p.host.Close()
 }
 
 func (p *ProcessPanel) release(q *quickPanelState, destroy bool) {
@@ -380,10 +278,9 @@ func (p *ProcessPanel) release(q *quickPanelState, destroy bool) {
 		if q.live.system != nil {
 			q.live.system.Dismiss(false)
 		}
-		q.live.history.live.cancel()
+		q.live.history.live.Events.Close()
 	}
-	p.native.target = quickpanel.Target{}
-	p.native.captureError = nil
+	p.host.Release()
 	if destroy && w != nil {
 		w.Destroy()
 	}
@@ -431,4 +328,22 @@ func (s *Desktop) OpenFromPanel(action string) {
 // SetQuickPanelOpener delegates opening the independent panel window to the host.
 func (s *Desktop) SetQuickPanelOpener(open func(theme string)) {
 	s.d.openQuickPanel = func() { open(s.d.theme) }
+}
+
+func (p *ProcessPanel) actionTelemetry(q *quickPanelState, s diagnostics.QuickPanelSample) {
+	if s.Event == "action_result" {
+		switch {
+		case s.Result == "dispatched":
+			q.telemetry.setOutcome("pasted")
+		case s.Result == "succeeded" && s.Kind == "copy":
+			q.telemetry.setOutcome("copied")
+		case s.Result == "succeeded" && s.Kind == "plugin_action":
+			q.telemetry.setOutcome("plugin_action")
+		case s.Result == "failed":
+			q.telemetry.setOutcome("failed")
+		}
+	}
+	if p.telemetry != nil {
+		p.telemetry(s)
+	}
 }

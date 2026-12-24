@@ -7,9 +7,14 @@ struct ShareItem: Identifiable {
   let title: String
 }
 
-// Drafts stay outside the host inbox scan, even when the user opens Unic.
+// Only a completed share back to the originating app publishes a draft to the inbox.
 // Keep the lock until the last provider callback exits.
 final class ShareDraft {
+  // Routing hint only. The host checks the completed activity and uses its own originals.
+  static func hostMarker(for extensionID: String) -> String {
+    extensionID.lowercased() + ".in-app"
+  }
+
   private static let maxTextBytes = 256 * 1024
   private let root: URL
   private let directory: URL
@@ -82,6 +87,21 @@ final class ShareDraft {
       guard bytes >= 0 && bytes <= remaining else { throw CocoaError(.fileWriteOutOfSpace) }
       try fs.createDirectory(at: item, withIntermediateDirectories: false)
       try Data(String(bytes).utf8).write(to: item.appendingPathComponent("size"))
+    }
+  }
+
+  func publishToHost() throws {
+    try Self.withInboxLock(root) {
+      var published = [ShareItem]()
+      do {
+        for item in items {
+          try fs.moveItem(at: item.directory, to: root.appendingPathComponent(item.id))
+          published.append(item)
+        }
+      } catch {
+        for item in published { try? fs.removeItem(at: root.appendingPathComponent(item.id)) }
+        throw error
+      }
     }
   }
 

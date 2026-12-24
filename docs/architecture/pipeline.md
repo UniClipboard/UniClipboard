@@ -219,8 +219,11 @@ defines the size and format bounds.
   such as archives and movies keep their file names and use the file path.
   A file URL uses `application/octet-stream` because another type offered
   by the same provider may represent different bytes.
-  The Share Extension observes only
-  the operations returned by its own history sends. It uses per-device
+  When the app shares back to its own extension, the host stages the
+  originals after the activity completes. The inbox import creates a local
+  history entry. Sending requires a separate user action in **Send To**.
+  For shares from other apps, the Share Extension observes only the
+  operations returned by its own history sends. It uses per-device
   receipts and never writes to the clipboard. See the
   [mobile host lifecycle](overview.md#expo-mobile-client-and-in-process-engine).
 - **Action Cue**: When `desktop.cue.enabled` is off, the service skips automatic Cue matching. When it is on, Engine takes a snapshot of the registered actions and releases its state lock before matching. It checks the persisted item's origin, type, tags, payload byte bounds, MIME formats, and precompiled RE2 expressions against up to 64 KiB of text. It does this in memory without waking plugins. Local submissions publish content-free matches after writing history. Receives publish them after final admission and receipt commit. The service checks the Cue switch again before merging plugin matches with enabled host Quick Open actions (`desktop.quick_open.*`, remote devices only). The Cue lists at most three actions. Local clipboard matches still require `desktop.cue.allow_local_copy` or a per-plugin `cue_allow_local_copy`. See the [Action contract](../contracts/clipboard-action-contract.md).

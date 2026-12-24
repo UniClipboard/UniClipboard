@@ -224,7 +224,9 @@ stable preview and cancellation on Simulator, [replay](../app/expo/e2e/README.md
 [tx06-auto-send-off](../app/expo/e2e/flows/ios-transfer-tx06-auto-send-off.mjs),
 [tx07-concurrent-cancel](../app/expo/e2e/flows/ios-transfer-tx07-concurrent-cancel.mjs),
 [tx08-failed-retry](../app/expo/e2e/flows/ios-transfer-tx08-failed-retry.mjs),
-[tx09-list-layout](../app/expo/e2e/flows/ios-transfer-tx09-list-layout.mjs).
+[tx09-list-layout](../app/expo/e2e/flows/ios-transfer-tx09-list-layout.mjs),
+[tx10-background-send](../app/expo/e2e/flows/ios-transfer-tx10-background-send.mjs)
+(`--case TX-10` with `--bin-dir` for P2P delivery or `--relay-lab` for offline Relay storage).
 
 ### [Image intake](../app/expo/e2e/README.md#original-image-clipboard-intake)
 

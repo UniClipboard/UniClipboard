@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -28,10 +28,8 @@ import { useTranslation } from 'react-i18next';
 
 import { DETAIL_TOOLBAR_HEIGHT } from '@/components/ios/ClipboardDetailPage';
 import { GlassContainer, IosBottomSheet } from '@/components/ui';
-import { parseEngineError, unicEngineNative } from '@/engine/nativeModule';
+import { parseEngineError } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
-import { aggregateSendRoute } from '@/stores/engineOperationsStore';
-import { useTransferProgressStore } from '@/stores/transferProgressStore';
 import type { EngineDevice } from '@/engine/types';
 import { useHistoryImagePreview } from '@/hooks/useHistoryImagePreview';
 import { useTheme } from '@/hooks/useTheme';
@@ -105,7 +103,6 @@ export function SendSheet({
     fallbackTitle: t('share:compose.sendFile'),
   });
   const imagePreview = useHistoryImagePreview(targetItem ?? null, visible);
-  const lastLiveActivitySig = useRef<string | null>(null);
 
   // Native PlatformColor surfaces so iOS elevated Dark Mode (#1C1C1E sheet + #2C2C2E cards)
   // and Light Mode (#F2F2F7 sheet + #FFFFFF cards) match system chrome with zero bottom seam.
@@ -139,94 +136,9 @@ export function SendSheet({
   const trackColor = isDark ? 'rgba(235, 235, 245, 0.14)' : 'rgba(120, 120, 128, 0.14)';
 
   useEffect(() => {
-    if (visible) {
-      setDraftText(initialDraftText ?? '');
-      setComposeSubmitting(false);
-      lastLiveActivitySig.current = null;
-    } else {
-      setComposeSubmitting(false);
-      lastLiveActivitySig.current = null;
-    }
+    if (visible) setDraftText(initialDraftText ?? '');
+    setComposeSubmitting(false);
   }, [visible, initialDraftText, targetItem?.profileHash]);
-
-  const buildContentSummary = useCallback(() => {
-    const contentKind = targetItem ? targetItem.type.toLowerCase() : 'text';
-    const contentTitle =
-      targetItem?.dataName ||
-      targetItem?.text?.trim().slice(0, 48) ||
-      draftText.trim().slice(0, 48) ||
-      t('share:send.title');
-    return { contentKind, contentTitle };
-  }, [targetItem, draftText, t]);
-
-  useEffect(() => {
-    if (!visible || sendSession?.closed || mode !== 'live') return;
-    const tracked = trustedDevices
-      .map((device) => ({
-        device,
-        phase: historySend.phaseFor(device.id),
-        progress: historySend.progressFor(device.id),
-        route: historySend.routeFor(device.id),
-      }))
-      .filter((entry) => entry.phase !== 'idle');
-
-    if (tracked.length === 0) return;
-
-    const active = tracked.filter(
-      (e) =>
-        e.phase === 'preparing' ||
-        e.phase === 'queued' ||
-        e.phase === 'sending' ||
-        e.phase === 'confirming',
-    );
-    const succeeded = tracked.filter((e) => e.phase === 'success' || e.phase === 'relay_stored');
-    const failed = tracked.filter((e) => e.phase === 'failed' || e.phase === 'unconfirmed');
-
-    let overallPhase: string;
-    if (active.length > 0) {
-      overallPhase = active.every((e) => e.phase === 'confirming') ? 'confirming' : 'sending';
-    } else if (failed.length > 0) {
-      overallPhase = 'failed';
-    } else if (succeeded.every((e) => e.phase === 'relay_stored')) {
-      overallPhase = 'relay_stored';
-    } else {
-      overallPhase = 'success';
-    }
-
-    const avgProgress =
-      active.length > 0
-        ? tracked.reduce((sum, e) => sum + e.progress, 0) / tracked.length
-        : 1;
-    const roundedPercent = Math.round(avgProgress * 100);
-
-    const firstDevice = tracked[0].device;
-    const firstName = firstDevice.name || firstDevice.reported_name || firstDevice.id.slice(0, 8);
-    const targetSummary =
-      tracked.length === 1
-        ? `${t('home:detail.sendTo')} ${firstName}`
-        : t('share:send.sendToCount', { count: tracked.length });
-
-    const route = aggregateSendRoute(
-      tracked.map((e) => e.route ?? estimatedSendRoute(e.device, allowCloud)),
-    );
-
-    const { contentKind, contentTitle } = buildContentSummary();
-    const sig = `${overallPhase}|${roundedPercent}|${targetSummary}|${succeeded.length}|${failed.length}|${route}`;
-    if (lastLiveActivitySig.current === sig) return;
-    lastLiveActivitySig.current = sig;
-
-    void unicEngineNative.updateSendLiveActivity({
-      contentTitle,
-      contentKind,
-      phase: overallPhase,
-      progress: avgProgress,
-      targetSummary,
-      targetCount: tracked.length,
-      succeededCount: succeeded.length,
-      failedCount: failed.length,
-      route,
-    });
-  }, [visible, mode, sendSession, trustedDevices, allowCloud, historySend, buildContentSummary, t]);
 
   const errorMessage = (error: unknown) =>
     t(`errors:engine.${parseEngineError(error).code}`, {
@@ -253,50 +165,6 @@ export function SendSheet({
 
   const isSending = historySend.busy || composeSubmitting;
 
-  const stopLiveActivity = () => {
-    if (useTransferProgressStore.getState().hasActiveForSession(sendSession)) return;
-    const phase = lastLiveActivitySig.current?.split('|', 1)[0];
-    if (phase === 'sending' || phase === 'confirming') {
-      lastLiveActivitySig.current = null;
-      void unicEngineNative.endSendLiveActivity();
-    }
-  };
-
-  const dismiss = () => {
-    stopLiveActivity();
-    onClose();
-  };
-
-  const startLiveActivityImmediately = (deviceIds: string[]) => {
-    const targets = deviceIds
-      .map((id) => trustedDevices.find((d) => d.id === id))
-      .filter((d): d is EngineDevice => Boolean(d));
-    if (targets.length === 0) return;
-
-    const first = targets[0];
-    const firstName = first.name || first.reported_name || first.id.slice(0, 8);
-    const targetSummary =
-      targets.length === 1
-        ? `${t('home:detail.sendTo')} ${firstName}`
-        : t('share:send.sendToCount', { count: targets.length });
-
-    const route = aggregateSendRoute(targets.map((d) => estimatedSendRoute(d, allowCloud)));
-    const { contentKind, contentTitle } = buildContentSummary();
-
-    lastLiveActivitySig.current = `sending|0|${targetSummary}|0|0|${route}`;
-    void unicEngineNative.updateSendLiveActivity({
-      contentTitle,
-      contentKind,
-      phase: 'sending',
-      progress: 0,
-      targetSummary,
-      targetCount: targets.length,
-      succeededCount: 0,
-      failedCount: 0,
-      route,
-    });
-  };
-
   const commitTextToDevices = async (targetIds: string[]) => {
     const trimmed = draftText.trim();
     if (!trimmed) {
@@ -305,10 +173,6 @@ export function SendSheet({
     }
     if (!sendSession || sendSession.closed || composeSubmitting) return;
     setComposeSubmitting(true);
-    const effectiveIds = targetIds.length > 0 ? targetIds : availableIds;
-    if (effectiveIds.length > 0) {
-      startLiveActivityImmediately(effectiveIds);
-    }
     try {
       const res = await sendSession.run((id) =>
         useEngineStore.getState().commitText(trimmed, targetIds.length > 0 ? targetIds : undefined, id),
@@ -320,7 +184,7 @@ export function SendSheet({
         const trackIds = targetIds.length > 0 ? targetIds : operationDeviceIds(trustedDevices);
         historySend.trackOperation(res.operation_id, trackIds);
       } else {
-        dismiss();
+        onClose();
       }
     } catch (err) {
       if (!sendSession.closed) Alert.alert(t('home:detail.sendTo'), errorMessage(err));
@@ -332,7 +196,6 @@ export function SendSheet({
   const handleDirectSend = (deviceIds: string[]) => {
     if (!sendSession || sendSession.closed || deviceIds.length === 0) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    startLiveActivityImmediately(deviceIds);
     if (targetItem) {
       void historySend.send(deviceIds);
     } else {
@@ -395,10 +258,9 @@ export function SendSheet({
       } else if (res.operation_id) {
         const tracked = operationDeviceIds(trustedDevices);
         const ids = tracked.length > 0 ? tracked : trustedDevices.map((d) => d.id);
-        startLiveActivityImmediately(ids);
         historySend.trackOperation(res.operation_id, ids);
       } else {
-        dismiss();
+        onClose();
       }
     } catch (err) {
       if (!sendSession.closed) Alert.alert(t('share:compose.readClipboard'), errorMessage(err));
@@ -418,11 +280,10 @@ export function SendSheet({
         if (res.submission?.operation_id) {
           if (targetIds) recordSendDeviceUsage(targetIds);
           const trackIds = targetIds ?? operationDeviceIds(trustedDevices);
-          startLiveActivityImmediately(trackIds);
           historySend.trackOperation(res.submission.operation_id, trackIds, 'File');
         } else {
           if (res.selectDeviceFor) useSendSheetStore.getState().open({ item: res.selectDeviceFor });
-          dismiss();
+          onClose();
         }
       }
     } catch (err) {
@@ -453,11 +314,8 @@ export function SendSheet({
     <IosBottomSheet
       standalone
       visible={visible}
-      onDismiss={dismiss}
-      onDidDismiss={() => {
-        stopLiveActivity();
-        onDidDismiss();
-      }}
+      onDismiss={onClose}
+      onDidDismiss={onDidDismiss}
       detents={['large']}
       backgroundColor={SHEET_BACKGROUND}
     >
@@ -520,7 +378,7 @@ export function SendSheet({
                 testID="send-close"
                 accessibilityRole="button"
                 accessibilityLabel={t('common:action.close')}
-                onPress={dismiss}
+                onPress={onClose}
               >
                 <GlassContainer shape="circle" interactive style={styles.circleButton}>
                   <X size={20} color={primaryIconHex} strokeWidth={2.2} />
@@ -827,7 +685,7 @@ export function SendSheet({
                     testID={targetItem ? 'send-resend-item' : 'send-commit-text'}
                     disabled={(!footerDone && !canSubmitMulti) || isSending}
                     onPress={() => {
-                      if (footerDone) dismiss();
+                      if (footerDone) onClose();
                       else handleDirectSend(selectedDeviceIds);
                     }}
                     style={({ pressed }) => [

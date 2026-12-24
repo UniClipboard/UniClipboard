@@ -442,6 +442,16 @@ public final class UnicEngineModule: Module {
   private var legacyDataMigrated: Bool = false
   private var backgroundTask: UnicBackgroundTask?
   private var bgDrainWorkItem: DispatchWorkItem?
+  private struct SendSubmission: Decodable {
+    let operationId: String?
+  }
+  private let sendDecoder: JSONDecoder = {
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    return decoder
+  }()
+  private var trackedSends: [(id: String, result: String?)] = []
+  private static let retainedSendLimit = 64
   private static let bgDrainMaxSeconds: TimeInterval = 25
   private static let bgDrainPollSeconds: TimeInterval = 0.35
   private static let bgCloseReserveSeconds: TimeInterval = 5
@@ -519,11 +529,46 @@ public final class UnicEngineModule: Module {
     self.backgroundTask = nil
   }
 
+  private func trackSendSubmission(_ result: String) -> String {
+    if let id = try? sendDecoder.decode(SendSubmission.self, from: Data(result.utf8)).operationId,
+       !id.isEmpty, !trackedSends.contains(where: { $0.id == id }) {
+      if trackedSends.count == Self.retainedSendLimit {
+        trackedSends.remove(at: trackedSends.firstIndex { $0.result != nil } ?? 0)
+      }
+      trackedSends.append((id, nil))
+    }
+    return result
+  }
+
+  private func refreshBackgroundSendsLocked(_ eng: MobileEngine) {
+    var active: [BackgroundSend] = []
+    for index in trackedSends.indices where trackedSends[index].result == nil {
+      let id = trackedSends[index].id
+      guard let json = try? callGoString({ eng.getOperation(id, error: $0) }),
+            let send = try? sendDecoder.decode(BackgroundSend.self, from: Data(json.utf8)),
+            send.id == id, send.kind == "send" else { continue }
+      if send.finished {
+        trackedSends[index].result = json
+      } else {
+        active.append(send)
+      }
+    }
+    SendLiveActivityBridge.updateBackground(active)
+  }
+
   private func finishBackgroundReleaseLocked() {
     self.stopPasteboardObserver()
     self.stopNetworkMonitor()
+    if let eng = engine { refreshBackgroundSendsLocked(eng) }
+    trackedSends.removeAll { $0.result == nil }
+    let task = backgroundTask
+    backgroundTask = nil
+    bgDrainWorkItem?.cancel()
+    bgDrainWorkItem = nil
+    SendLiveActivityBridge.end { [engineQueue] in
+      engineQueue.async { task?.end() }
+    }
     self.shutdownEngineInternal(keepResumeIntent: true)
-    self.endBackgroundTaskLocked()
   }
 
   private func scheduleBackgroundDrainPollLocked(eng: MobileEngine, deadline: DispatchTime) {
@@ -538,6 +583,7 @@ public final class UnicEngineModule: Module {
         self.finishBackgroundReleaseLocked()
         return
       }
+      self.refreshBackgroundSendsLocked(eng)
       self.scheduleBackgroundDrainPollLocked(eng: eng, deadline: deadline)
     }
     self.bgDrainWorkItem = item
@@ -706,7 +752,7 @@ public final class UnicEngineModule: Module {
     self.lastObservedPasteboardVersion = version
     self.localClipboardChanged = true
     self.keyboardBridge.recordPasteboardState(version, handling: .captured)
-    return result
+    return trackSendSubmission(result)
   }
 
   private func retainUnconfirmedClipboardWrite(_ eng: MobileEngine, readback: IOSClipboard.Snapshot?) {
@@ -1425,6 +1471,8 @@ public final class UnicEngineModule: Module {
 
   private func shutdownEngineInternal(keepResumeIntent: Bool = false) {
     if !keepResumeIntent {
+      trackedSends.removeAll()
+      SendLiveActivityBridge.end()
       engineShouldResumeOnForeground = false
       initialClipboardProbeReady = false
       self.settlePendingCloudLogin(.failure(
@@ -1722,7 +1770,7 @@ public final class UnicEngineModule: Module {
     }
     let requestJSON = String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)
     let submission = try callGoString { eng.commitContent(sendToken, reqJSON: requestJSON, error: $0) }
-    return "{\"cancelled\":false,\"submission\":\(submission)}"
+    return "{\"cancelled\":false,\"submission\":\(trackSendSubmission(submission))}"
   }
 
   private func commitPickedFile(
@@ -1934,6 +1982,7 @@ public final class UnicEngineModule: Module {
       }
       if let eng = self.engine, task.isAvailable, .now() < deadline, eng.hasActiveSends() {
         self.updateHostCapabilities(eng, foreground: false)
+        self.refreshBackgroundSendsLocked(eng)
         self.scheduleBackgroundDrainPollLocked(eng: eng, deadline: deadline)
         return
       }
@@ -2759,7 +2808,7 @@ public final class UnicEngineModule: Module {
       }
       let reqData = try JSONSerialization.data(withJSONObject: commitReq)
       let reqJSON = String(data: reqData, encoding: .utf8) ?? "{}"
-      return try callGoString { eng.commitContent(token, reqJSON: reqJSON, error: $0) }
+      return self.trackSendSubmission(try callGoString { eng.commitContent(token, reqJSON: reqJSON, error: $0) })
     }.runOnQueue(engineQueue)
 
     AsyncFunction("pickAndCommitFile") { (deviceIdsJson: String?, sessionID: String?, promise: Promise) in
@@ -2777,14 +2826,15 @@ public final class UnicEngineModule: Module {
       let token = try self.sendSessionToken(sessionID)
       let eng = try self.requireEngine()
       guard let token else {
-        return try callGoString { eng.resendHistoryItem(nil, reqJSON: reqJSON, error: $0) }
+        return self.trackSendSubmission(try callGoString { eng.resendHistoryItem(nil, reqJSON: reqJSON, error: $0) })
       }
       guard var request = try? JSONSerialization.jsonObject(with: Data(reqJSON.utf8)) as? [String: Any] else {
         throw UnicModuleException(#"[unic:invalid_argument] {"code":"invalid_argument","message":"invalid resend history request"}"#)
       }
       request["cancel_on_context"] = true
       let data = try JSONSerialization.data(withJSONObject: request)
-      return try callGoString { eng.resendHistoryItem(token, reqJSON: String(decoding: data, as: UTF8.self), error: $0) }
+      let result = try callGoString { eng.resendHistoryItem(token, reqJSON: String(decoding: data, as: UTF8.self), error: $0) }
+      return self.trackSendSubmission(result)
     }.runOnQueue(engineQueue)
 
     AsyncFunction("listReceived") { () -> String in
@@ -2881,8 +2931,17 @@ public final class UnicEngineModule: Module {
     }.runOnQueue(engineQueue)
 
     AsyncFunction("getOperation") { (opID: String) -> String in
+      let index = self.trackedSends.firstIndex { $0.id == opID }
+      if self.isForeground, let index, let result = self.trackedSends[index].result {
+        return result
+      }
       let eng = try self.requireEngine()
-      return try callGoString { eng.getOperation(opID, error: $0) }
+      let json = try callGoString { eng.getOperation(opID, error: $0) }
+      if let index, let send = try? self.sendDecoder.decode(BackgroundSend.self, from: Data(json.utf8)),
+         send.finished {
+        self.trackedSends.remove(at: index)
+      }
+      return json
     }.runOnQueue(engineQueue)
 
     AsyncFunction("listOperations") { () -> String in
@@ -2901,12 +2960,14 @@ public final class UnicEngineModule: Module {
     }.runOnQueue(engineQueue)
 
     AsyncFunction("updateSendLiveActivity") { (payloadJSON: String) -> Bool in
+      guard self.isForeground, self.engine != nil else { return false }
       return SendLiveActivityBridge.update(payloadJSON: payloadJSON)
-    }
+    }.runOnQueue(engineQueue)
 
     AsyncFunction("endSendLiveActivity") { () -> Bool in
+      guard self.isForeground else { return false }
       return SendLiveActivityBridge.end()
-    }
+    }.runOnQueue(engineQueue)
 
     AsyncFunction("listDevices") { () -> String in
       let eng = try self.requireEngine()

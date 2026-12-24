@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { unicEngineNative } from "@/engine/nativeModule";
 import type { EngineOperation } from "@/engine/types";
 import { formatFileSize } from "@/utils";
+import { transferEngineSuspended, transferPollingPaused, watchTransfers } from "./transferWatcher";
 
 export type TransferDirection = "send" | "receive";
 export type TransferItemPhase = "active" | "done" | "relay_stored" | "failed" | "discarded";
@@ -39,7 +40,6 @@ export interface EngineTransferItem {
   errorMessage?: string;
 }
 
-const ACTIVE_SEND_STATES = new Set(["queued", "sending"]);
 const TERMINAL_OP_PHASES = new Set(["completed", "succeeded", "failed"]);
 const ANTI_FLICKER_BYTES = 1024 * 1024; // 1 MiB
 const ANTI_FLICKER_MS = 300;
@@ -113,9 +113,7 @@ function deriveSendItem(op: EngineOperation, nowMs: number): EngineTransferItem 
       };
     });
 
-  const hasActiveTarget = targets.some((t) => ACTIVE_SEND_STATES.has(t.state));
-  const isOpTerminal = TERMINAL_OP_PHASES.has(op.phase);
-  const isActive = !isOpTerminal || hasActiveTarget;
+  const isActive = !TERMINAL_OP_PHASES.has(op.phase);
 
   let phase: TransferItemPhase = "active";
   if (!isActive) {
@@ -295,7 +293,7 @@ interface EngineOperationsState {
 }
 
 let pollTimer: ReturnType<typeof setTimeout> | undefined;
-let eventSub: { remove: () => void } | null = null;
+let unsubscribe: (() => void) | undefined;
 let watchRefCount = 0;
 let inFlight = false;
 let pendingRefresh = false;
@@ -305,7 +303,7 @@ function schedulePoll(hasActive: boolean) {
     clearTimeout(pollTimer);
     pollTimer = undefined;
   }
-  if (watchRefCount > 0 && hasActive) {
+  if (watchRefCount > 0 && hasActive && !transferPollingPaused()) {
     pollTimer = setTimeout(() => {
       void useEngineOperationsStore.getState().refresh();
     }, 220);
@@ -315,16 +313,7 @@ function schedulePoll(hasActive: boolean) {
 export function acquireOperationsWatcher(): () => void {
   watchRefCount += 1;
   if (watchRefCount === 1) {
-    eventSub = unicEngineNative.addEventListener((eventJSON) => {
-      try {
-        const ev = JSON.parse(eventJSON) as { kind?: string };
-        if (ev.kind === "operations" || ev.kind === "received") {
-          void useEngineOperationsStore.getState().refresh();
-        }
-      } catch {
-        // Ignore malformed event payloads.
-      }
-    });
+    unsubscribe = watchTransfers(() => void useEngineOperationsStore.getState().refresh(), true);
     void useEngineOperationsStore.getState().refresh();
   }
   return () => {
@@ -334,10 +323,8 @@ export function acquireOperationsWatcher(): () => void {
         clearTimeout(pollTimer);
         pollTimer = undefined;
       }
-      if (eventSub) {
-        eventSub.remove();
-        eventSub = null;
-      }
+      unsubscribe?.();
+      unsubscribe = undefined;
       speedSamples.clear();
     }
   };
@@ -348,6 +335,7 @@ export const useEngineOperationsStore = create<EngineOperationsState>((set, get)
   dismissedIds: {},
 
   refresh: async () => {
+    if (transferPollingPaused()) return;
     if (inFlight) {
       pendingRefresh = true;
       return;
@@ -383,8 +371,8 @@ export const useEngineOperationsStore = create<EngineOperationsState>((set, get)
       set({ transfers: items });
       const hasActive = items.some((i) => i.phase === "active");
       schedulePoll(hasActive);
-    } catch {
-      // Native module unavailable in JS-only preview mode.
+    } catch (error) {
+      if (transferEngineSuspended(error)) schedulePoll(true);
     } finally {
       inFlight = false;
       if (pendingRefresh) {

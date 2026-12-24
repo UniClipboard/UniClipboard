@@ -48,7 +48,7 @@ struct SendLiveActivityWidget: Widget {
           .lineLimit(1)
           .minimumScaleFactor(0.8)
           .foregroundStyle(tint)
-          .contentTransition(.numericText())
+          .contentTransition(.identity)
       } minimal: {
         CompactLeadingBadge(state: context.state)
       }
@@ -172,7 +172,7 @@ private struct ExpandedTrailingMetric: View {
           .font(.system(size: 22, weight: .bold, design: .rounded))
           .monospacedDigit()
           .foregroundStyle(tint)
-          .contentTransition(.numericText())
+          .contentTransition(.identity)
           .lineLimit(1)
       } else {
         Text(trailingBadgeText(for: state))
@@ -330,7 +330,7 @@ private struct LockScreenTransferView: View {
         Text(trailingBadgeText(for: state))
           .font(.system(size: 13.5, weight: .bold, design: .monospaced))
           .foregroundStyle(tint)
-          .contentTransition(.numericText())
+          .contentTransition(.identity)
       }
 
       ProgressView(value: clampedProgress(state.progress))

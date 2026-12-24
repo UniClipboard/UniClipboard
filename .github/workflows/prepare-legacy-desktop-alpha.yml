@@ -122,7 +122,13 @@ jobs:
             target: darwin-aarch64
             source_version: '1.6.2-alpha.2'
             second_source_version: '1.6.2'
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ matrix.target == 'darwin-aarch64' && github.repository == 'UniClipboard/UniClipboard'
+          && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch'
+          && vars.UNIC_MACBOOK != 'off' && vars.UNIC_MACBOOK_LEGACY == 'on'
+          && (github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/release-cli.yml@refs/heads/main'
+              || github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/prepare-legacy-desktop-alpha.yml@refs/heads/main')
+          && format('unic-mac-{0}-{1}-legacy', github.run_id, github.run_attempt) || matrix.runner }}
     steps:
       - uses: actions/checkout@v6
         with:

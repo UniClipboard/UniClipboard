@@ -418,15 +418,30 @@ func (r *Routes) Revoke(f *Fleet, peerID string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), CleanupTimeout)
 	defer cancel()
+	drain, stopDrain := context.WithTimeout(ctx, CleanupTimeout/2)
+	defer stopDrain()
+	var cleanup sync.WaitGroup
 	for _, tok := range tokens {
-		if mb := f.Mailbox(tok.RelayOrigin); mb != nil {
-			f.mu.Lock()
-			if attempt := mb.registrations[tok.TokenHash]; attempt != nil && attempt.cancel != nil {
-				attempt.cancel()
-			}
-			delete(mb.registrations, tok.TokenHash)
-			f.mu.Unlock()
-			_ = mb.Client.RevokeSender(ctx, f.cfg.Owner, mb.ID, tok.TokenHash)
+		mb := f.Mailbox(tok.RelayOrigin)
+		if mb == nil {
+			continue
 		}
+		f.mu.Lock()
+		attempt := mb.registrations[tok.TokenHash]
+		delete(mb.registrations, tok.TokenHash)
+		if attempt != nil && attempt.cancel != nil {
+			attempt.cancel()
+		}
+		f.mu.Unlock()
+		cleanup.Go(func() {
+			if attempt != nil {
+				select {
+				case <-attempt.done:
+				case <-drain.Done():
+				}
+			}
+			_ = mb.Client.RevokeSender(ctx, f.cfg.Owner, mb.ID, tok.TokenHash)
+		})
 	}
+	cleanup.Wait()
 }

@@ -4,7 +4,7 @@ on:
     inputs:
       product:
         type: choice
-        options: [cli]
+        options: [cli, desktop]
         required: true
       version:
         type: string
@@ -19,7 +19,48 @@ concurrency:
   group: release-${{ inputs.product }}
   cancel-in-progress: false
 jobs:
+  restore:
+    if: >-
+      github.repository == 'UniClipboard/UniClipboard' && github.ref == 'refs/heads/promote-stable' &&
+      inputs.product == 'desktop' && inputs.version == '2.7.0' && inputs.build_number == '9'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '51597335753'
+          name: joint-release-plan
+          path: plan
+      - working-directory: plan
+        run: |
+          sha256sum --check --strict <<'HASHES'
+          80c20b6ebdd454e02b200a2b84801e7f130cb67a7e5a7c59bd791000b36c2b61  plan.json
+          2b952bc51aaa89d118b4a890017eeb4da4cc73dafb2e9527943989b24d3bb87d  cli-manifest.json
+          77ac57532fa0ac74cc4b7253389c84f018b7262b19243a1efbca6f47c6399330  stable-acceptance.json
+          HASHES
+      - uses: actions/upload-artifact@v4
+        with:
+          name: joint-release-plan
+          path: plan/*.json
+          if-no-files-found: error
+  desktop_promote:
+    needs: restore
+    permissions:
+      contents: write
+      actions: write
+    uses: ./.github/workflows/release-desktop.yml
+    with:
+      operation: promote
+      channel: stable
+      candidate_run_id: '51597335753'
+      expected_revision: auto
+      joint: true
+      source_sha: 6a7e15c558544ec453fd549b253eabc4e7010260
+    secrets: inherit
   promote:
+    if: inputs.product == 'cli'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

@@ -23,6 +23,7 @@ type retryTransport struct {
 	lists, events, registrations            atomic.Int32
 	dialDuration                            time.Duration
 	registerGate                            chan struct{}
+	alternateListings                       bool
 }
 
 func (transport *retryTransport) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -33,8 +34,11 @@ func (transport *retryTransport) RoundTrip(request *http.Request) (*http.Respons
 		time.Sleep(transport.dialDuration)
 		status = transport.eventStatus.Load()
 	case strings.HasSuffix(request.URL.Path, "/transfers"):
-		transport.lists.Add(1)
+		attempt := transport.lists.Add(1)
 		status = transport.listStatus.Load()
+		if transport.alternateListings && attempt%2 == 0 {
+			status = http.StatusServiceUnavailable
+		}
 	case strings.Contains(request.URL.Path, "/senders/"):
 		transport.registrations.Add(1)
 		status = transport.registerStatus.Load()
@@ -192,6 +196,44 @@ func TestMailboxManualRecovery(t *testing.T) {
 		synctest.Wait()
 		if transport.lists.Load() != 2 || transport.events.Load() != 2 {
 			t.Fatal("manual refresh did not wake both requests exactly once")
+		}
+	})
+}
+
+func TestIntermittentListingRecovery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{alternateListings: true}
+		transport.listStatus.Store(http.StatusOK)
+		transport.eventStatus.Store(http.StatusServiceUnavailable)
+		fleet := retryFleet(t, transport, nil)
+		fleet.Start(nil)
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		fleet.mu.Lock()
+		unhealthy := time.Now().Before(fleet.Primary.unhealthyUntil)
+		fleet.mu.Unlock()
+		lists, dials := transport.lists.Load(), transport.events.Load()
+		if !unhealthy || lists > 32 || dials > 32 || lists < 3 || dials < 3 {
+			t.Fatalf("intermittent listings=%d dials=%d unhealthy=%t", lists, dials, unhealthy)
+		}
+	})
+}
+
+func TestCredentialWakePreservesCatchUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{}
+		transport.listStatus.Store(http.StatusOK)
+		transport.eventStatus.Store(http.StatusUpgradeRequired)
+		fleet := retryFleet(t, transport, nil)
+		fleet.Start(nil)
+		synctest.Wait()
+		for range 2 {
+			time.Sleep(4 * time.Minute)
+			fleet.Wake(true)
+			synctest.Wait()
+		}
+		if lists := transport.lists.Load(); lists < 2 || lists > 3 {
+			t.Fatalf("expected catch-up during interrupted subscription backoff, got %d listings", lists)
 		}
 	})
 }

@@ -415,3 +415,64 @@ func TestSenderRegistrationInFlight(t *testing.T) {
 		}
 	})
 }
+
+func TestSenderRegistrationCallerDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{registerGate: make(chan struct{})}
+		transport.registerStatus.Store(http.StatusNoContent)
+		fleet := retryFleet(t, transport, nil)
+		startupCtx, cancelStartup := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancelStartup()
+		profileCtx, cancelProfile := context.WithTimeout(t.Context(), 8*time.Second)
+		defer cancelProfile()
+		startupResult := make(chan error, 1)
+		profileResult := make(chan error, 1)
+		go func() { startupResult <- fleet.Primary.register(startupCtx, "sender", 0) }()
+		synctest.Wait()
+		go func() { profileResult <- fleet.Primary.register(profileCtx, "sender", 0) }()
+		time.Sleep(6 * time.Second)
+		synctest.Wait()
+		if err := <-startupResult; !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("startup wait returned %v", err)
+		}
+		close(transport.registerGate)
+		if err := <-profileResult; err != nil {
+			t.Fatalf("profile inherited the startup deadline: %v", err)
+		}
+		if err := fleet.Primary.register(t.Context(), "sender", 0); err != nil || transport.registrations.Load() != 1 {
+			t.Fatal("successful shared registration was not reused")
+		}
+	})
+}
+
+func TestSenderRegistrationLifetime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{registerGate: make(chan struct{})}
+		transport.registerStatus.Store(http.StatusNoContent)
+		fleet := retryFleet(t, transport, nil)
+		result := make(chan error, 1)
+		go func() { result <- fleet.Primary.register(t.Context(), "sender", 0) }()
+		synctest.Wait()
+		fleet.updateLimit(1)
+		if err := <-result; !errors.Is(err, context.Canceled) {
+			t.Fatalf("old limit returned %v", err)
+		}
+		go func() { result <- fleet.Primary.register(t.Context(), "sender", 1) }()
+		time.Sleep(9 * time.Second)
+		synctest.Wait()
+		select {
+		case err := <-result:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("mailbox timeout returned %v", err)
+			}
+		default:
+			t.Fatal("unbounded registration")
+		}
+		go func() { result <- fleet.Primary.register(t.Context(), "other", 1) }()
+		synctest.Wait()
+		fleet.Close()
+		if err := <-result; !errors.Is(err, context.Canceled) || transport.registrations.Load() != 3 {
+			t.Fatalf("shutdown returned %v after %d registrations", err, transport.registrations.Load())
+		}
+	})
+}

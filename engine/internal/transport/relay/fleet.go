@@ -153,6 +153,11 @@ func (f *Fleet) updateLimit(limit int64) bool {
 	}
 	f.cfg.Limit = limit
 	for _, mb := range f.origins {
+		for _, attempt := range mb.registrations {
+			if attempt.cancel != nil {
+				attempt.cancel()
+			}
+		}
 		clear(mb.registrations)
 	}
 	return true

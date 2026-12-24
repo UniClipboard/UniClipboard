@@ -207,6 +207,7 @@ func (r *Routes) token(peer, origin string) (store.RelayToken, error) {
 
 type senderRegistration struct {
 	done    chan struct{}
+	cancel  context.CancelFunc
 	err     error
 	retryAt time.Time
 	backoff retrySchedule
@@ -238,36 +239,49 @@ func (f *Fleet) deferProfiles(until time.Time) {
 // Startup recovery and live profile exchange use the same registration cache.
 // A late response cannot populate a replacement mailbox or a different limit.
 func (mb *Mailbox) register(ctx context.Context, hash string, limit int64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	f := mb.fleet
 	f.mu.Lock()
 	if f.cfg.Limit != limit || mb.Context.Err() != nil {
 		f.mu.Unlock()
 		return context.Canceled
 	}
-	previous := mb.registrations[hash]
-	if previous != nil && (previous.retryAt.IsZero() || time.Now().Before(previous.retryAt)) {
-		f.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-previous.done:
-			if !previous.retryAt.IsZero() {
-				f.deferProfiles(previous.retryAt)
-			}
-			return previous.err
+	attempt := mb.registrations[hash]
+	joined := attempt != nil && (attempt.retryAt.IsZero() || time.Now().Before(attempt.retryAt))
+	if !joined {
+		request, cancel := context.WithTimeout(mb.Context, 8*time.Second)
+		previous := attempt
+		attempt = &senderRegistration{done: make(chan struct{}), cancel: cancel}
+		if previous != nil {
+			attempt.backoff = previous.backoff
 		}
+		version := mb.authVersion
+		mb.registrations[hash] = attempt
+		f.wg.Go(func() {
+			defer cancel()
+			err := mb.Client.RegisterSender(request, f.cfg.Owner, mb.ID, hash, limit)
+			mb.finishRegistration(hash, version, attempt, err)
+		})
 	}
-	attempt := &senderRegistration{done: make(chan struct{})}
-	if previous != nil {
-		attempt.backoff = previous.backoff
-	}
-	version := mb.authVersion
-	mb.registrations[hash] = attempt
 	f.mu.Unlock()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-attempt.done:
+		if joined && !attempt.retryAt.IsZero() {
+			f.deferProfiles(attempt.retryAt)
+		}
+		return attempt.err
+	}
+}
 
-	err := mb.Client.RegisterSender(ctx, f.cfg.Owner, mb.ID, hash, limit)
+func (mb *Mailbox) finishRegistration(hash string, version uint64, attempt *senderRegistration, err error) {
+	f := mb.fleet
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	attempt.cancel = nil
 	switch {
 	case mb.registrations[hash] != attempt || mb.Context.Err() != nil:
 		err = context.Canceled
@@ -278,7 +292,6 @@ func (mb *Mailbox) register(ctx context.Context, hash string, limit int64) error
 	}
 	attempt.err = err
 	close(attempt.done)
-	return err
 }
 
 func (mb *Mailbox) restoreSenders() {
@@ -361,6 +374,9 @@ func (r *Routes) Revoke(f *Fleet, peerID string) {
 	for _, tok := range tokens {
 		if mb := f.Mailbox(tok.RelayOrigin); mb != nil {
 			f.mu.Lock()
+			if attempt := mb.registrations[tok.TokenHash]; attempt != nil && attempt.cancel != nil {
+				attempt.cancel()
+			}
 			delete(mb.registrations, tok.TokenHash)
 			f.mu.Unlock()
 			_ = mb.Client.RevokeSender(ctx, f.cfg.Owner, mb.ID, tok.TokenHash)

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
@@ -275,14 +277,14 @@ func TestMainWindowImageFilePreviews(t *testing.T) {
 					Kind:   "file",
 				},
 			})
-			file := &app.d.entries[0]
+			file := &app.d.live.read.Rows[0]
 			src, err := ui.DecodeBitmap(img)
 			if err != nil {
 				t.Fatal(err)
 			}
-			file.image = src
-			file.picture = &historyImage{bitmap: src, width: 64, height: 48}
-			file.text = "PixPin_2026-11-24_10-31-22.png"
+			file.Image = src
+			file.Picture = &browse.Image{Bitmap: src, Width: 64, Height: 48}
+			file.Text = "PixPin_2026-11-24_10-31-22.png"
 			seedFixtureDetail(app.d.live, *file)
 			tt := ui.NewTesterWith(func() { app.d.view() }, 960, 640, ui.TesterOptions{})
 			if !hasPixelColor(tt.Image(), sentinel, 8) {

@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 
 	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
@@ -110,7 +112,7 @@ func runQuickPanelSelectionMediaCell(
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(10 * time.Millisecond)
-		if p.live.history.live.Details.Pending() == 0 && p.live.history.selected == "img-2" {
+		if p.live.binding.read.Details.Pending() == 0 && p.live.binding.read.Selected == "img-2" {
 			break
 		}
 		time.Sleep(time.Millisecond)
@@ -119,10 +121,10 @@ func runQuickPanelSelectionMediaCell(
 	settledImg := cloneRGBA(tt.Image())
 
 	// Verify tier upgrade/downgrade completed and retained thumbnail for instant demotion.
-	if got := p.live.history.live.media["img-2"].picture; got == nil || got.edge != 0 || got.thumbnail == nil || got.thumbnail.edge <= 0 {
+	if got := fixturePicture(p.live.binding, "img-2"); got == nil || got.Edge != 0 || got.Thumbnail == nil || got.Thumbnail.Edge <= 0 {
 		t.Fatalf("expected img-2 upgraded to edge=0 with retained thumbnail, got %+v", got)
 	}
-	if got := p.live.history.live.media["img-1"].picture; got == nil || got.edge <= 0 {
+	if got := fixturePicture(p.live.binding, "img-1"); got == nil || got.Edge <= 0 {
 		t.Fatalf("expected img-1 downgraded to thumbnail tier (edge>0), got %+v", got)
 	}
 
@@ -131,7 +133,7 @@ func runQuickPanelSelectionMediaCell(
 	p.selectRow(0)
 	tt.Advance(200 * time.Millisecond)
 	backImg := cloneRGBA(tt.Image())
-	if got := p.live.history.live.media["img-2"].picture; got == nil || got.edge <= 0 {
+	if got := fixturePicture(p.live.binding, "img-2"); got == nil || got.Edge <= 0 {
 		t.Fatalf("expected img-2 to demote instantly to thumbnail tier on switch back, got %+v", got)
 	}
 
@@ -244,10 +246,10 @@ func newQuickPanelMediaFixture(t *testing.T, theme, locale string, imageGrid boo
 
 	d := newFixtureDesktop(t, "history", theme)
 	d.page = ""
-	setFixtureLanguage(&d.historyView, locale)
+	setFixtureLanguage(d.live, locale)
 	live := designFixtureBinding(ctx, d, client, make(chan func(), 16))
-	d.live = live
-	t.Cleanup(live.stopWake)
+	d.attachFixture(live)
+	t.Cleanup(live.owner.Close)
 
 	specs := []struct {
 		id    string
@@ -258,33 +260,33 @@ func newQuickPanelMediaFixture(t *testing.T, theme, locale string, imageGrid boo
 		{id: "img-2", title: "Blue.png", edge: 256},
 		{id: "img-3", title: "Green.png", edge: 256},
 	}
-	d.entries = nil
-	d.selected = "img-1"
+	d.live.read.Rows = nil
+	d.live.read.Selected = "img-1"
 	for _, s := range specs {
-		var media detailMedia
+		var media browse.Media
 		picture, problem := historyapp.ReadPreviewImage(ctx, bytes.NewReader(rawByID[s.id]), s.edge, fixtureDecoder(&media))
-		media.bind(history.Detail{Picture: picture}, detailMedia{}, false)
-		pic, errMsg := media.picture, detailMessage(problem)
+		media.Bind(history.Detail{Picture: picture}, browse.Media{}, false)
+		pic, errMsg := media.Picture, browse.DetailMessage(problem)
 		if errMsg != "" || pic == nil {
 			t.Fatalf("readPreviewImage(%s, edge=%d) failed: %s", s.id, s.edge, errMsg)
 		}
-		live.items[s.id] = api.HistoryItem{
+		live.read.Items[s.id] = api.HistoryItem{
 			ID:       s.id,
 			Kind:     "image",
 			Revision: 1,
 			Parts:    []api.HistoryPart{{Available: true, Kind: "representation", MIME: "image/png", Size: int64(len(rawByID[s.id]))}},
 		}
-		e := entry{
-			id:      s.id,
-			kind:    desktopkit.KindImage,
-			title:   s.title,
-			preview: s.title,
-			source:  "本机",
-			date:    "今天 10:46",
-			picture: pic,
+		e := browse.Entry{
+			ID:      s.id,
+			Kind:    desktopkit.KindImage,
+			Title:   s.title,
+			Preview: s.title,
+			Source:  "本机",
+			Date:    "今天 10:46",
+			Picture: pic,
 		}
 		seedFixtureDetail(live, e)
-		d.entries = append(d.entries, e)
+		d.live.read.Rows = append(d.live.read.Rows, e)
 	}
 
 	p := &quickPanelState{queue: fixtureQueue(),
@@ -293,24 +295,24 @@ func newQuickPanelMediaFixture(t *testing.T, theme, locale string, imageGrid boo
 		hovered:  -1,
 		keyboard: true,
 		expanded: true,
-		live:     &quickLive{history: &d.historyView, mergeDone: make(chan func(), 4)},
+		live:     &quickLive{binding: d.live, mergeDone: make(chan func(), 4)},
 	}
 	if imageGrid {
-		p.search().types = []string{"image"}
+		p.search().Types = []string{"image"}
 	}
-	d.isQuickPanel = true
-	live.key = d.liveQueryKey()
-	live.displayedKey = live.key
-	live.Details.(*historyapp.Details).Window = []string{"img-1", "img-2", "img-3"}
-	live.appliedSerial = 1
-	live.contentSerial = 1
+	d.live.read.Multiple = true
+	live.read.RequestedKey = d.live.read.QueryKey()
+	live.read.DisplayedKey = live.read.RequestedKey
+	live.read.Details.(*historyapp.Details).Window = []string{"img-1", "img-2", "img-3"}
+	live.read.Revision = 1
+	live.read.ContentRevision = 1
 	p.live.poll(p)
 	p.selected = 0
 	p.previewID = "img-1"
 	p.previewDue = time.Time{}
-	for i := range d.entries {
-		if d.entries[i].picture == nil {
-			t.Fatalf("fixture entry %q lost picture during setup", d.entries[i].id)
+	for i := range d.live.read.Rows {
+		if d.live.read.Rows[i].Picture == nil {
+			t.Fatalf("fixture entry %q lost picture during setup", d.live.read.Rows[i].ID)
 		}
 	}
 	return p, releaseOnce

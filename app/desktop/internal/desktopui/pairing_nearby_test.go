@@ -26,7 +26,7 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "devices", theme)
-			d.language = "zh-CN"
+			d.live.read.Language = "zh-CN"
 			// Freeze service refreshes while stepping through the rendered snapshots.
 			d.live.Events.Close()
 			d.live.Devices.Discovery.State = desktopmodel.Nearby{

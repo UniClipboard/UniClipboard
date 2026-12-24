@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
@@ -32,8 +34,8 @@ func scenarioHistoryDeleteSelection(t *testing.T) {
 			assertSelection := func(id string) {
 				t.Helper()
 				tt.Frame()
-				if current := d.current(); current == nil || current.id != id || !slices.Equal(d.list.Selection(), []string{id}) {
-					t.Fatalf("history selection is %q, detail ID is %q, want %s", d.list.Selection(), d.selected, id)
+				if current := d.live.read.Current(); current == nil || current.ID != id || !slices.Equal(d.list.Selection(), []string{id}) {
+					t.Fatalf("history selection is %q, detail ID is %q, want %s", d.list.Selection(), d.live.read.Selected, id)
 				}
 				if layout == "list" {
 					if row, ok := tt.AccessByRole(ui.RoleListItem, id); !ok || !row.Selected {
@@ -43,13 +45,13 @@ func scenarioHistoryDeleteSelection(t *testing.T) {
 			}
 			deleteSelected := func(id string) {
 				t.Helper()
-				count := len(d.entries)
+				count := len(d.live.read.Rows)
 				tt.Key(0, ui.KeyDelete)
 				if err := tt.Click("移除"); err != nil {
 					t.Fatalf("confirm deletion of %s: %v", id, err)
 				}
-				waitFixtureView(t, tt, func() bool { return !d.live.busy && len(d.entries) == count-1 })
-				if slices.ContainsFunc(d.entries, func(row entry) bool { return row.id == id }) {
+				waitFixtureView(t, tt, func() bool { return !d.live.busy && len(d.live.read.Rows) == count-1 })
+				if slices.ContainsFunc(d.live.read.Rows, func(row browse.Entry) bool { return row.ID == id }) {
 					t.Fatalf("deleted history %s remains", id)
 				}
 			}
@@ -74,7 +76,7 @@ func scenarioHistoryDeleteSelection(t *testing.T) {
 			deleteSelected("third")
 			assertSelection("first")
 			deleteSelected("first")
-			if d.current() != nil || d.selected != "" || len(d.list.Selection()) != 0 {
+			if d.live.read.Current() != nil || d.live.read.Selected != "" || len(d.list.Selection()) != 0 {
 				t.Fatal("empty history still has a selection")
 			}
 		})
@@ -106,9 +108,9 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 	}
 	desktop := openFixtureDesktop(t, "history", data)
 	d := desktop.d
-	browser := d.live.History
+	browser := d.live.read.History
 	probe := &deletionProbe{Browser: browser, Edits: browser, Completions: browser}
-	d.live.History = probe
+	d.live.read.History = probe
 	tt := ui.NewTesterWith(desktop.View, 1200, 800, ui.TesterOptions{})
 	tt.Advance(250 * time.Millisecond)
 	point := func(id string) ui.Point {
@@ -143,7 +145,7 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 		tt.HoldModifiers(0)
 	}
 	tt.ClickAt(point("second"))
-	d.live.contentSerial++
+	d.live.read.ContentRevision++
 	d.publishView()
 	tt.Frame()
 	extend("fifth")
@@ -168,7 +170,7 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 		}
 		tt.Advance(250 * time.Millisecond)
 		probe.targets = nil
-		if len(d.entries) != 5 || !slices.Equal(d.list.Selection(), want) {
+		if len(d.live.read.Rows) != 5 || !slices.Equal(d.list.Selection(), want) {
 			t.Fatal("cancel changed history or selection")
 		}
 	}
@@ -195,8 +197,8 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 	if err := tt.Click("移除"); err != nil {
 		t.Fatal(err)
 	}
-	waitFixtureView(t, tt, func() bool { return !d.live.busy && len(d.entries) == 2 })
-	if d.entries[0].id != "first" || d.entries[1].id != "fifth" {
+	waitFixtureView(t, tt, func() bool { return !d.live.busy && len(d.live.read.Rows) == 2 })
+	if d.live.read.Rows[0].ID != "first" || d.live.read.Rows[1].ID != "fifth" {
 		t.Fatal("unselected rows changed")
 	}
 	proof.Capture(t, tt)

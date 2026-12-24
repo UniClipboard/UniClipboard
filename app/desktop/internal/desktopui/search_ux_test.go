@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
@@ -16,40 +18,40 @@ import (
 func TestSearchMatcherMultilingualAndPinyin(t *testing.T) {
 	t.Run("builtin-prefix-does-not-pollute", func(t *testing.T) {
 		// Typing "#b" must NOT match builtin:files just because its internal ID starts with "builtin:".
-		if _, ok := matchSearchCandidate("tag", plugin.TagFiles, "文件", "文件", "b"); ok {
+		if _, ok := browse.MatchSearchCandidate("tag", plugin.TagFiles, "文件", "文件", "b"); ok {
 			t.Fatal("builtin: internal prefix leaked into #b match for builtin:files")
 		}
-		if _, ok := matchSearchCandidate("tag", plugin.TagFiles, "Files", "文件", "u"); ok {
+		if _, ok := browse.MatchSearchCandidate("tag", plugin.TagFiles, "Files", "文件", "u"); ok {
 			t.Fatal("builtin: internal prefix leaked into #u match for builtin:files")
 		}
 		// Typing "#f" still matches builtin:files via canonical key/alias "files"/"file".
-		if _, ok := matchSearchCandidate("tag", plugin.TagFiles, "文件", "文件", "f"); !ok {
+		if _, ok := browse.MatchSearchCandidate("tag", plugin.TagFiles, "文件", "文件", "f"); !ok {
 			t.Fatal("#f should match builtin:files")
 		}
 	})
 
 	t.Run("chinese-label-and-pinyin-initials", func(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "dark")
-		d.tags = append(builtinTags(),
-			historyTag{id: "项目文档", name: "项目文档", color: "blue"},
-			historyTag{id: "银行账单", name: "银行账单", color: "green"},
+		d.live.read.Tags = append(browse.BuiltinTags(),
+			browse.Tag{ID: "项目文档", Name: "项目文档", Color: "blue"},
+			browse.Tag{ID: "银行账单", Name: "银行账单", Color: "green"},
 		)
 
 		// #文 -> matches #文件 / #文件夹 / #文本
-		cands := d.searchCandidates("tag", "文")
+		cands := fixtureCandidates(d.live.read, "#文")
 		ids := make([]string, len(cands))
 		for i, c := range cands {
-			ids[i] = c.value
+			ids[i] = c.Value
 		}
 		if !slices.Contains(ids, plugin.TagFiles) || !slices.Contains(ids, plugin.TagFolder) || !slices.Contains(ids, plugin.TagText) {
 			t.Fatalf("#文 missing expected builtin tags: %v", ids)
 		}
 
 		// #wj -> matches #文件 ranked ahead of #文件夹
-		cands = d.searchCandidates("tag", "wj")
+		cands = fixtureCandidates(d.live.read, "#wj")
 		ids = make([]string, len(cands))
 		for i, c := range cands {
-			ids[i] = c.value
+			ids[i] = c.Value
 		}
 		fileIdx := slices.Index(ids, plugin.TagFiles)
 		folderIdx := slices.Index(ids, plugin.TagFolder)
@@ -58,28 +60,28 @@ func TestSearchMatcherMultilingualAndPinyin(t *testing.T) {
 		}
 
 		// #wjj -> matches #文件夹
-		cands = d.searchCandidates("tag", "wjj")
-		if len(cands) == 0 || cands[0].value != plugin.TagFolder {
+		cands = fixtureCandidates(d.live.read, "#wjj")
+		if len(cands) == 0 || cands[0].Value != plugin.TagFolder {
 			t.Fatalf("#wjj expected builtin:folder first, got %+v", cands)
 		}
 
 		// Custom Chinese tags via pinyin initials, full pinyin, and later segment:
 		for _, q := range []string{"xm", "xmwd", "xiangmu", "xiangm", "wd"} {
-			cands = d.searchCandidates("tag", q)
-			if !slices.ContainsFunc(cands, func(c searchCandidate) bool { return c.value == "项目文档" }) {
+			cands = fixtureCandidates(d.live.read, "#"+q)
+			if !slices.ContainsFunc(cands, func(c browse.Candidate) bool { return c.Value == "项目文档" }) {
 				t.Fatalf("#%s did not match custom Chinese tag 项目文档: %+v", q, cands)
 			}
 		}
 
 		// Heteronym support: 银行 (hang/xing) -> yh
-		cands = d.searchCandidates("tag", "yh")
-		if !slices.ContainsFunc(cands, func(c searchCandidate) bool { return c.value == "银行账单" }) {
+		cands = fixtureCandidates(d.live.read, "#yh")
+		if !slices.ContainsFunc(cands, func(c browse.Candidate) bool { return c.Value == "银行账单" }) {
 			t.Fatalf("#yh did not match heteronym custom tag 银行账单: %+v", cands)
 		}
 
 		// Custom Chinese device name via pinyin initials:
-		cands = d.searchCandidates("source", "gzz")
-		if !slices.ContainsFunc(cands, func(c searchCandidate) bool { return c.value == "linux" }) {
+		cands = fixtureCandidates(d.live.read, "@gzz")
+		if !slices.ContainsFunc(cands, func(c browse.Candidate) bool { return c.Value == "linux" }) {
 			t.Fatalf("@gzz did not match Linux 工作站: %+v", cands)
 		}
 	})
@@ -87,28 +89,28 @@ func TestSearchMatcherMultilingualAndPinyin(t *testing.T) {
 	t.Run("multilingual-localized-and-diacritic-folding", func(t *testing.T) {
 		// Japanese: /画像 matches type:image, /fairu matches type:file
 		d := newFixtureDesktop(t, "history", "dark")
-		setFixtureLanguage(&d.historyView, "ja")
-		cands := d.searchCandidates("type", "画像")
-		if len(cands) == 0 || cands[0].value != "image" {
+		setFixtureLanguage(d.live, "ja")
+		cands := fixtureCandidates(d.live.read, "/画像")
+		if len(cands) == 0 || cands[0].Value != "image" {
 			t.Fatalf("ja /画像 expected image first, got %+v", cands)
 		}
-		cands = d.searchCandidates("type", "fairu")
-		if len(cands) == 0 || cands[0].value != "file" {
+		cands = fixtureCandidates(d.live.read, "/fairu")
+		if len(cands) == 0 || cands[0].Value != "file" {
 			t.Fatalf("ja /fairu expected file first, got %+v", cands)
 		}
 
 		// Portuguese: diacritic folding (#codigo matches builtin:code)
-		setFixtureLanguage(&d.historyView, "pt-BR")
-		d.tags = builtinTags()
-		cands = d.searchCandidates("tag", "codigo")
-		if len(cands) == 0 || cands[0].value != plugin.TagCode {
+		setFixtureLanguage(d.live, "pt-BR")
+		d.live.read.Tags = browse.BuiltinTags()
+		cands = fixtureCandidates(d.live.read, "#codigo")
+		if len(cands) == 0 || cands[0].Value != plugin.TagCode {
 			t.Fatalf("pt-BR #codigo expected builtin:code first, got %+v", cands)
 		}
 
 		// Russian: /файл matches type:file
-		setFixtureLanguage(&d.historyView, "ru")
-		cands = d.searchCandidates("type", "файл")
-		if len(cands) == 0 || cands[0].value != "file" {
+		setFixtureLanguage(d.live, "ru")
+		cands = fixtureCandidates(d.live.read, "/файл")
+		if len(cands) == 0 || cands[0].Value != "file" {
 			t.Fatalf("ru /файл expected file first, got %+v", cands)
 		}
 	})
@@ -119,8 +121,8 @@ func TestGUISearchFavoritesQuickSwitch(t *testing.T) {
 	tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Dark: true})
 	total := len(d.filtered())
 	favCount := 0
-	for _, e := range d.entries {
-		if e.pinned {
+	for _, e := range d.live.read.Rows {
+		if e.Pinned {
 			favCount++
 		}
 	}
@@ -137,10 +139,10 @@ func TestGUISearchFavoritesQuickSwitch(t *testing.T) {
 		t.Fatal("#sc did not suggest ★ 已收藏")
 	}
 	tt.Key(0, ui.KeyEnter)
-	if !d.search.favorite {
+	if !d.live.read.Search.Favorite {
 		t.Fatal("Enter did not enable favorite search filter")
 	}
-	if slices.Contains(d.search.tags, plugin.TagFavorite) {
+	if slices.Contains(d.live.read.Search.Tags, plugin.TagFavorite) {
 		t.Fatal("reserved favorite tag leaked into ordinary tags")
 	}
 	settleFixtureHistory(t, tt, d)
@@ -150,8 +152,8 @@ func TestGUISearchFavoritesQuickSwitch(t *testing.T) {
 	// Backspace removes the favorite chip cleanly.
 	tt.Key(0, ui.KeyBackspace)
 	settleFixtureHistory(t, tt, d)
-	if d.search.favorite || len(d.filtered()) != total {
-		t.Fatalf("Backspace did not clear favorite filter: fav=%v count=%d", d.search.favorite, len(d.filtered()))
+	if d.live.read.Search.Favorite || len(d.filtered()) != total {
+		t.Fatalf("Backspace did not clear favorite filter: fav=%v count=%d", d.live.read.Search.Favorite, len(d.filtered()))
 	}
 
 	// 2. Switch to Favorites via FilterPopover chip.
@@ -162,8 +164,8 @@ func TestGUISearchFavoritesQuickSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	settleFixtureHistory(t, tt, d)
-	if !d.search.favorite || len(d.filtered()) != favCount {
-		t.Fatalf("filter popover favorite toggle failed: fav=%v count=%d", d.search.favorite, len(d.filtered()))
+	if !d.live.read.Search.Favorite || len(d.filtered()) != favCount {
+		t.Fatalf("filter popover favorite toggle failed: fav=%v count=%d", d.live.read.Search.Favorite, len(d.filtered()))
 	}
 }
 
@@ -182,7 +184,7 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		p, tt := create()
 		total := len(p.rows)
 		tt.Key(command, ui.KeyF)
-		if !p.search().favorite {
+		if !p.search().Favorite {
 			t.Fatal("Cmd/Ctrl+F did not toggle favoriteOnly")
 		}
 		waitFixtureQuick(t, p, func() bool { return len(p.rows) > 0 })
@@ -205,17 +207,17 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 			}
 		}
 		// Verify Engine query also uses TagMatch=all and includes favorite.
-		q := p.live.history.historySearchQuery()
+		q := p.live.binding.read.Query()
 		if q.TagMatch != "all" || !slices.Contains(q.Tags, plugin.TagFavorite) || !slices.Contains(q.Tags, "工作") {
 			t.Fatalf("unexpected live searchQuery: %+v", q)
 		}
 
 		// Pressing Cmd/Ctrl+F again turns favorites filter off while preserving #工作 chip.
 		tt.Key(command, ui.KeyF)
-		if p.search().favorite {
+		if p.search().Favorite {
 			t.Fatal("second Cmd/Ctrl+F did not disable favoriteOnly")
 		}
-		if len(p.filterChips()) != 1 || p.filterChips()[0].value != "工作" {
+		if len(p.filterChips()) != 1 || p.filterChips()[0].Value != "工作" {
 			t.Fatalf("toggling favorites lost existing chips: %+v", p.filterChips())
 		}
 	})
@@ -232,36 +234,36 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		// Explicit #wj triggers suggestions with #文件 highlighted by default.
 		tt.Type("#wj")
 		opts := p.suggestions()
-		if len(opts) < 2 || opts[0].value != "builtin:files" || !p.suggestFocused || p.search().highlight != 0 {
-			t.Fatalf("#wj expected default-highlighted 文件 first, got focused=%v cursor=%d opts=%+v", p.suggestFocused, p.search().highlight, opts)
+		if len(opts) < 2 || opts[0].Value != "builtin:files" || !p.suggestFocused || p.search().Highlight != 0 {
+			t.Fatalf("#wj expected default-highlighted 文件 first, got focused=%v cursor=%d opts=%+v", p.suggestFocused, p.search().Highlight, opts)
 		}
 		// Up arrow moves visually upward inside the bottom-up suggestion flyout (not history list!) to #文件夹.
 		tt.Key(0, ui.KeyUp)
-		if p.search().highlight != 1 || p.selected != 0 {
-			t.Fatalf("Up did not move within suggestions: suggestCursor=%d selected=%d", p.search().highlight, p.selected)
+		if p.search().Highlight != 1 || p.selected != 0 {
+			t.Fatalf("Up did not move within suggestions: suggestCursor=%d selected=%d", p.search().Highlight, p.selected)
 		}
 		// Down arrow moves back toward index 0 (closest to input).
 		tt.Key(0, ui.KeyDown)
-		if p.search().highlight != 0 || p.selected != 0 {
-			t.Fatalf("Down did not move back toward index 0: suggestCursor=%d selected=%d", p.search().highlight, p.selected)
+		if p.search().Highlight != 0 || p.selected != 0 {
+			t.Fatalf("Down did not move back toward index 0: suggestCursor=%d selected=%d", p.search().Highlight, p.selected)
 		}
 		// Move up again and verify Shift+Tab moves back to previous suggestion without switching content type.
 		tt.Key(0, ui.KeyUp)
 		tt.Key(ui.Shift, ui.KeyTab)
-		if p.search().highlight != 0 || p.search().kindLabel() != "" {
-			t.Fatalf("Shift+Tab did not move back in suggestions: suggestCursor=%d kind=%q", p.search().highlight, p.search().kindLabel())
+		if p.search().Highlight != 0 || p.search().KindLabel() != "" {
+			t.Fatalf("Shift+Tab did not move back in suggestions: suggestCursor=%d kind=%q", p.search().Highlight, p.search().KindLabel())
 		}
 		// Enter accepts the highlighted suggestion (#文件) instead of pasting history.
 		tt.Key(0, ui.KeyEnter)
-		if p.live.system.IsBusy() || len(p.filterChips()) != 1 || p.filterChips()[0].value != "builtin:files" || p.search().buffer != "" {
-			t.Fatalf("Enter did not accept suggestion cleanly: chips=%+v query=%q", p.filterChips(), p.search().buffer)
+		if p.live.system.IsBusy() || len(p.filterChips()) != 1 || p.filterChips()[0].Value != "builtin:files" || p.search().Buffer != "" {
+			t.Fatalf("Enter did not accept suggestion cleanly: chips=%+v query=%q", p.filterChips(), p.search().Buffer)
 		}
 
 		// #sc accepts Favorites filter.
 		tt.Type("#sc")
 		tt.Key(0, ui.KeyEnter)
-		if !p.search().favorite || p.search().buffer != "" {
-			t.Fatalf("#sc + Enter did not enable favoriteOnly: fav=%v query=%q", p.search().favorite, p.search().buffer)
+		if !p.search().Favorite || p.search().Buffer != "" {
+			t.Fatalf("#sc + Enter did not enable favoriteOnly: fav=%v query=%q", p.search().Favorite, p.search().Buffer)
 		}
 	})
 
@@ -273,8 +275,8 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		}
 		// Typing stray letters must NOT mutate query or close menu.
 		tt.Type("xyz")
-		if p.menu != "main" || p.search().buffer != "" {
-			t.Fatalf("typing leaked through open action menu: menu=%q query=%q", p.menu, p.search().buffer)
+		if p.menu != "main" || p.search().Buffer != "" {
+			t.Fatalf("typing leaked through open action menu: menu=%q query=%q", p.menu, p.search().Buffer)
 		}
 		// Navigation stays inside the production action list.
 		before := p.cursor
@@ -341,7 +343,7 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		tt.Type("界面方案")
 		tt.Advance(310 * time.Millisecond)
 		waitFixtureView(t, tt, func() bool {
-			return p.search().kindLabel() == "图片" && len(p.rows) > 1 && strings.HasPrefix(p.rows[0].id, "image-")
+			return p.search().KindLabel() == "图片" && len(p.rows) > 1 && strings.HasPrefix(p.rows[0].id, "image-")
 		})
 		tt.Key(ui.Alt, ui.KeyRight)
 		if p.selected != 1 {

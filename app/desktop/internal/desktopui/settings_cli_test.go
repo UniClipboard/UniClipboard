@@ -21,14 +21,14 @@ func newCLIInstallTestDesktop(t *testing.T, lang string) (*Desktop, *viewState, 
 	d := newFixtureDesktop(t, "settings", "light")
 	cfg := config.Default()
 	cfg.Desktop.Language = lang
-	d.live = fixtureBinding(&fixtureOptions{
+	d.attachFixture(fixtureBinding(&fixtureOptions{
 		ctx:     ctx,
 		loaded:  true,
 		loading: true,
-		key:     d.liveQueryKey(),
+		key:     d.live.read.QueryKey(),
 		config:  settings.New(config.State{Config: cfg}),
 		results: make(chan func(), 16),
-	})
+	}))
 	d.bindSettingsSessions()
 	screen := &Desktop{d: d}
 	screen.OpenFromPanel("settings:general")
@@ -56,7 +56,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			removeGate := make(chan reply, 1)
 			var readCalls, installCalls, removeCalls atomic.Int32
 			var copied string
-			d.copyText = func(text string) error {
+			d.live.read.CopyText = func(text string) error {
 				copied = text
 				return nil
 			}

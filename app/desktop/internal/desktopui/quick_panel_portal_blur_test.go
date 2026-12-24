@@ -89,7 +89,7 @@ func openPortalBlurQuickPanel(t *testing.T, plat quickpanel.Platform, telemetry 
 	t.Helper()
 	client := api.NewClientWithHandler(demoapi.New(fixtures.Desktop("light"), "history"))
 	p := fixtureLiveQuick(t.Context(), client, "light", nil)
-	t.Cleanup(p.live.history.live.Events.Close)
+	t.Cleanup(p.live.binding.Events.Close)
 
 	clip := &stubQuickPanelClipboard{restore: client.UseHistory}
 	p.nativeFocused = plat.OwnsForeground
@@ -97,7 +97,7 @@ func openPortalBlurQuickPanel(t *testing.T, plat quickpanel.Platform, telemetry 
 	// A consent dialog can finish while no search or preview is pending.
 	var owner *ui.Context
 	p.live.system = quickpanel.New(quickpanel.Options{
-		Context:   p.live.history.live.Context,
+		Context:   p.live.binding.Context,
 		Client:    client,
 		Clipboard: clip,
 		Platform:  plat,
@@ -415,7 +415,7 @@ func TestQuickPanelFilteredEscapeDuringPortalPaste(t *testing.T) {
 			if phase == "warm-write" {
 				clip.restore = func(ctx context.Context, _ string) error { return wait(ctx) }
 			}
-			p.search().favorite = true
+			p.search().Favorite = true
 			p.restore(true, false, false)
 			var ctx context.Context
 			select {

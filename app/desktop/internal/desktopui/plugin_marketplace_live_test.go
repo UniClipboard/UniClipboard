@@ -160,7 +160,7 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 	}
 
 	wait("fresh plugins page", func() bool {
-		return d.live.loaded && d.live.Market.Loaded && tt.HasText("插件市场") && tt.HasText("文叔叔临时分享")
+		return d.live.read.Loaded && d.live.Market.Loaded && tt.HasText("插件市场") && tt.HasText("文叔叔临时分享")
 	})
 	saveShot(tt, "01-plugins-main-fresh.png")
 
@@ -235,7 +235,7 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 	}
 
 	wait2("installed plugins list", func() bool {
-		return d2.live.loaded && d2.live.Market.Loaded && len(d2.live.Market.Installed) == 1 && tt2.HasText("文叔叔临时分享")
+		return d2.live.read.Loaded && d2.live.Market.Loaded && len(d2.live.Market.Installed) == 1 && tt2.HasText("文叔叔临时分享")
 	})
 	saveShot(tt2, "03-plugins-main-installed.png")
 

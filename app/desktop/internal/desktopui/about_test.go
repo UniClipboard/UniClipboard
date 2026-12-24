@@ -19,7 +19,6 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/about"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	feed "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/about"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/update"
@@ -63,15 +62,14 @@ func newTestAboutLive(t *testing.T) (*Desktop, *viewState) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	d := fixtureView(&viewState{page: "settings",
-		theme:    "light",
-		layout:   "list",
-		nav:      desktopkit.NavState{Value: "all"},
+		theme: "light",
+
 		gridSize: .4,
 
 		version: "2.0.0", buildNumber: "1",
 	})
 	cfg := config.Default()
-	d.live = fixtureBinding(&fixtureOptions{
+	d.attachFixture(fixtureBinding(&fixtureOptions{
 		ctx: ctx,
 
 		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
@@ -80,10 +78,10 @@ func newTestAboutLive(t *testing.T) (*Desktop, *viewState) {
 
 		loaded:    true,
 		connected: true,
-		key:       d.liveQueryKey(),
+		key:       d.live.read.QueryKey(),
 
 		config: settings.New(config.State{Config: cfg}),
-	})
+	}))
 	d.bindSettingsSessions()
 	d.settings.Select("about")
 	return &Desktop{d: d}, d
@@ -99,7 +97,7 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 		opened = append(opened, u)
 		return nil
 	})
-	d.copyText = func(s string) error {
+	d.live.read.CopyText = func(s string) error {
 		copied = s
 		return nil
 	}
@@ -358,7 +356,7 @@ func TestAboutExternalOwnerAndDevBuild(t *testing.T) {
 
 	d.live.Sponsors.Loaded = true
 	var copied, opened string
-	d.copyText = func(s string) error { copied = s; return nil }
+	d.live.read.CopyText = func(s string) error { copied = s; return nil }
 	desktop.SetOpenExternal(func(u string) error { opened = u; return nil })
 	fixtureUpdates(desktop.d.live).Configure(
 		func() desktopmodel.UpdateStatus {

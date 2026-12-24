@@ -5,23 +5,24 @@ import (
 	"errors"
 	"runtime"
 	"slices"
-	"strings"
-	"sync"
 	"time"
-	"unicode/utf8"
-	"weak"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/delivery"
+	devmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/wake"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/audit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/window"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/localdata"
-	"github.com/uniclipboard/unic/sourceapp"
 )
 
 // Desktop uses the approved composition with service-owned data. Run View on
@@ -33,16 +34,16 @@ type Desktop struct {
 
 // NewDesktop attaches an already composed, independent workspace.
 func NewDesktop(session window.Desktop, enabled bool) *Desktop {
-	d := &viewState{page: "history", theme: "system", layout: "list", nav: desktopkit.NavState{Value: "all"}, gridSize: .4}
-	d.live = bindBrowser(session.Browser)
+	d := &viewState{page: "history", theme: "system", gridSize: .4, live: bindBrowser(session.Browser)}
+	d.live.read.Layout = "list"
 	d.live.Workspace = &session.Workspace
 	d.bindSettingsSessions()
 	d.bindPlugins()
 	d.bindDevices()
-	d.applySelection = d.applyListSelection
+	d.bindHistory()
 	d.live.workspaceDeadline = d.workspaceDeadline
 	d.live.Events.Start(window.Observer{
-		Wake: d.live.wake, Update: d.applyWindowMetadata, Recover: d.recoverWorkspace,
+		Wake: d.live.owner.Post, Update: d.applyWindowMetadata, Recover: d.recoverWorkspace,
 		AddingPath: d.peers.AddingPath, AuditChanged: func(lost bool) {
 			if a := d.live.audit; a != nil {
 				a.Changed(lost)
@@ -50,13 +51,17 @@ func NewDesktop(session window.Desktop, enabled bool) *Desktop {
 		},
 	})
 	d.setAuditEnabled(enabled)
-	benchRegisterView(&d.historyView)
+	browse.RegisterProbe(d.live.read)
 	return &Desktop{d: d}
 }
 
 func bindBrowser(browser window.Browser) *viewBinding {
-	l := &viewBinding{Browser: browser, items: map[string]localdata.HistoryItem{}}
-	context.AfterFunc(browser.Context, l.stopWake)
+	l := &viewBinding{Context: browser.Context, Events: browser.Events, Delivery: browser.Delivery,
+		Devices: browser.Devices, Settings: browser.Settings, Reason: browser.Reason,
+		owner: wake.New(browser.Context)}
+	l.read = &browse.View{Context: browser.Context, History: browser.History, Details: browser.Details, Settings: browser.Settings,
+		Post: browser.Events.Post, Toasts: &l.toasts, Busy: func() bool { return l.busy },
+		Items: map[string]localdata.HistoryItem{}, Scope: desktopkit.NavState{Value: "all"}}
 	return l
 }
 
@@ -70,26 +75,28 @@ func (s *Desktop) SetInitialWorkspace(page, layout, selected string) {
 		s.d.setWorkspace(page)
 	}
 	if layout == "grid" || layout == "list" {
-		s.d.layout = layout
+		s.d.live.read.Layout = layout
 	}
-	s.d.live.History.RevealOnLoad(selected)
+	s.d.live.read.History.RevealOnLoad(selected)
 }
 
 // SetTextClipboard delegates copying standalone text to the host.
 func (s *Desktop) SetTextClipboard(copyText func(string) error) {
-	s.d.copyText = copyText
+	s.d.live.read.CopyText = copyText
 }
 
 func (s *Desktop) View() {
 	c := ui.Current()
 	d := s.d
-	d.live.trackPreviewHeap = runtime.GOOS == "darwin"
+	d.live.read.TrackPreviewHeap = runtime.GOOS == "darwin"
 	d.view().DrawOver(func(_ *ui.Painter, _ ui.Rect) {
-		if d.page == "history" && d.live.loaded {
-			d.live.noteHistoryPaint(time.Now())
+		if d.page == "history" && d.live.read.Loaded {
+			if d.live.read.NotePaint(time.Now()) {
+				d.live.scheduleWake()
+			}
 		}
-		if s.firstHistoryFrame != nil && d.page == "history" && d.live.connected && s.HistoryReady() &&
-			d.live.displayedKey == d.liveQueryKey() && !c.WindowHidden().Peek() {
+		if s.firstHistoryFrame != nil && d.page == "history" && d.live.read.Connected && s.HistoryReady() &&
+			d.live.read.DisplayedKey == d.live.read.QueryKey() && !c.WindowHidden().Peek() {
 			ready := s.firstHistoryFrame
 			s.firstHistoryFrame = nil
 			ready()
@@ -103,12 +110,12 @@ func (d *viewState) applyLive() {
 		d.lastPendingCount = len(d.live.Devices.Reviews())
 		d.pendingCountChanged(d.lastPendingCount)
 	}
-	benchNotifyView(&d.historyView)
+	browse.NotifyProbe(d.live.read)
 	d.publishView()
 }
 
 // HistoryReady reports whether the view has applied an authoritative history page.
-func (s *Desktop) HistoryReady() bool { return s.d.live.loaded }
+func (s *Desktop) HistoryReady() bool { return s.d.live.read.Loaded }
 
 // Prewarm advances background data loading (history, sidebar counts, catalogue,
 // operations, and initial detail) without rendering the workspace yet.
@@ -121,7 +128,7 @@ func (s *Desktop) OnFirstHistoryFrame(ready func()) { s.firstHistoryFrame = read
 
 // SetPreferredLanguages sets the OS preferred languages used when desktop.language is unset.
 func (s *Desktop) SetPreferredLanguages(langs []string) {
-	s.d.preferredLanguages = slices.Clone(langs)
+	s.d.live.read.PreferredLanguages = slices.Clone(langs)
 }
 
 // SetWindowToolbar binds host controls and the frame value used by this GUI.
@@ -210,43 +217,32 @@ type viewBinding struct {
 	copyFallback           func(context.Context, string) error
 	closeClipboardFallback func()
 
-	wakeMu            sync.Mutex
-	wakeContext       weak.Pointer[ui.Context]
-	wakeApply         func()
-	wakePosted        bool
-	wakeTimer         *time.Timer
-	wakeDue           time.Time
+	owner             *wake.Owner
 	workspaceDeadline func(time.Time) time.Time
 
-	restartApp                   func(restartService bool, done func(error))
-	restarting                   bool
-	stopServiceAndQuit           func(done func(error))
-	stoppingService              bool
-	appliedSerial, contentSerial uint64
-	resultEpoch                  uint64
-
-	trackPreviewHeap bool
-	previewHeapDue   time.Time
-	lastHistoryPaint time.Time
-	window.Browser
+	restartApp         func(restartService bool, done func(error))
+	restarting         bool
+	stopServiceAndQuit func(done func(error))
+	stoppingService    bool
+	read               *browse.View
+	toasts             desktopkit.ToastStore
+	notice             string
+	Context            context.Context
+	Events             window.Events
+	Delivery           delivery.Session
+	Devices            devmodel.Session
+	Settings           form.Session
+	Reason             func(error) string
 	*window.Workspace
-	tagIDs []string
-
-	catalogue map[string][]engineapi.HistorySearchCandidate
 
 	audit         audit.Session
 	auditExporter audit.Destination
 
-	connected, loaded, loading, busy, detailBusy bool
-	// The binding tracks visible progress. The session owns read admission.
-	foregroundLoading                                                bool
-	loadingSince, detailLoadingSince, busySince                      time.Time
-	busyNotice                                                       string
-	message, readError, key, displayedKey, lastResultKind, detailKey string
+	busy       bool
+	busySince  time.Time
+	busyNotice string
+	message    string
 
-	retained     *entry
-	items        map[string]localdata.HistoryItem
-	media        map[string]detailMedia
 	actions      []localdata.Action
 	syncBackends []localdata.SyncBackendInfo
 }
@@ -266,99 +262,19 @@ func (l *viewBinding) enqueueWithin(job func(context.Context) func(), budget tim
 }
 
 func (l *viewBinding) advance(d *viewState) {
-	d.receiveUpdates()
+	d.live.receiveUpdates()
 	if l.audit != nil {
 		l.audit.Update()
 	}
-	d.browseHistory(history.Reconcile)
-	l.loadSidebarCounts(&d.historyView)
-	l.loadDetail(&d.historyView)
-	l.releasePreviewHeap()
+	d.live.read.Browse(history.Reconcile)
+	l.read.LoadSidebarCounts()
+	l.read.LoadDetail()
+	l.read.ReleasePreviewHeap()
 	d.peers.UpdateInvitation()
-	if d.workspaceLayout != nil && d.page == "settings" && l.loaded {
+	if d.workspaceLayout != nil && d.page == "settings" && l.read.Loaded {
 		d.settings.Advance()
 	}
 	l.scheduleWake()
-}
-
-func (d *historyView) liveQueryKey() string { return searchQueryKey(d.historySearchQuery()) }
-
-func (d *historyView) unsupportedSearch() bool {
-	return slices.Contains(d.search.types, "code") || slices.Contains(d.search.types, "link")
-}
-
-func deviceKindIcon(info *engineapi.DeviceInfo) desktopkit.IconName {
-	if info == nil {
-		return desktopkit.IconDesktop
-	}
-	switch info.Kind {
-	case engineapi.DeviceKindComputer:
-		return desktopkit.IconDesktop
-	case engineapi.DeviceKindPhone:
-		return desktopkit.IconPhone
-	case engineapi.DeviceKindTablet:
-		return desktopkit.IconTablet
-	default:
-		return desktopkit.IconDevices
-	}
-}
-
-func projectHistory(it localdata.HistoryItem) entry {
-	v := projectHistoryRow(history.Row(it, engineapi.HistorySearchPreview{}))
-	attachHistoryMetadata(&v, it)
-	return v
-}
-
-func projectHistoryRow(it desktopmodel.HistoryRow) entry {
-	kind := desktopkit.KindText
-	title := "文本"
-	switch it.Kind {
-	case "image":
-		kind = desktopkit.KindImage
-		title = "图片"
-	case "directory", "directory_reference":
-		kind = desktopkit.KindFolder
-		title = "目录快照"
-		if it.Kind == "directory_reference" {
-			title = "源目录引用"
-		}
-	case "files":
-		kind = desktopkit.KindFile
-		title = "文件"
-	}
-	v := entry{generatedTitle: true, id: it.ID, title: title, source: it.Source, date: formatDate(it.CreatedAt), size: desktopkit.FormatBytes(it.TotalBytes), kind: kind, tags: history.VisibleTags(it.Tags), pinned: history.IsFavorite(it.Tags), createdAt: it.CreatedAt, lastUsedAt: it.LastUsedAt, sourceBackendID: it.SourceBackendID, preview: it.Preview.Text, highlights: it.Preview.Highlights}
-	if v.preview != "" {
-		v.title = shortText(v.preview, 90)
-	}
-	return v
-}
-
-func attachHistoryMetadata(v *entry, it localdata.HistoryItem) {
-	v.syncState = it.SyncState
-	v.syncBackends = it.Backends
-	v.syncTargets = it.SyncTargets
-	if app := it.SourceApplication; app != nil {
-		v.sourceAppName, v.sourceAppID = strings.TrimSpace(app.Name), app.Identifier
-		if v.sourceAppName == "" {
-			v.sourceAppName = app.Identifier
-		}
-		if len(app.IconPNG) > 0 && sourceapp.ValidIcon(app.IconPNG) {
-			v.sourceAppIcon, _ = ui.DecodeImage(app.IconPNG)
-		}
-	}
-}
-
-func formatDate(ms int64) string {
-	t := time.UnixMilli(ms)
-	now := time.Now()
-	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	if !t.Before(day) {
-		return "今天 " + t.Format("15:04")
-	}
-	if !t.Before(day.AddDate(0, 0, -1)) {
-		return "昨天 " + t.Format("15:04")
-	}
-	return t.Format("2006-01-02 15:04")
 }
 
 func (l *viewBinding) errorMessage(err error) string {
@@ -408,13 +324,6 @@ func (d *viewState) projectLiveSyncChannels() {
 	}
 }
 
-func shortText(s string, n int) string {
-	if utf8.RuneCountInString(s) > n {
-		return string([]rune(s)[:n]) + "…"
-	}
-	return s
-}
-
 func (l *viewBinding) startBusy(notice string) {
 	l.busy = true
 	l.busySince = time.Now()
@@ -434,16 +343,16 @@ func (l *viewBinding) showBusy() bool {
 	if l.busySince.IsZero() {
 		return true
 	}
-	return time.Since(l.busySince) >= foregroundLoadingIndicatorDelay
+	return time.Since(l.busySince) >= desktopkit.LazyLoadDelay
 }
 
 // mutate queues one user intent. Writes are never automatically replayed.
-func (d *historyView) mutate(fields refresh.Set, work func(context.Context) error, success string) {
-	d.mutateOnSuccess(fields, work, success, nil)
+func (l *viewBinding) mutate(fields refresh.Set, work func(context.Context) error, success string) {
+	l.mutateOnSuccess(fields, work, success, nil)
 }
 
-func (d *historyView) mutateOnSuccess(fields refresh.Set, work func(context.Context) error, success string, onSuccess func()) {
-	d.mutateWithResult(fields, func(ctx context.Context) func() error {
+func (l *viewBinding) mutateOnSuccess(fields refresh.Set, work func(context.Context) error, success string, onSuccess func()) {
+	l.mutateWithResult(fields, func(ctx context.Context) func() error {
 		err := work(ctx)
 		return func() error { return err }
 	}, success, onSuccess)
@@ -451,15 +360,14 @@ func (d *historyView) mutateOnSuccess(fields refresh.Set, work func(context.Cont
 
 // Reconcile worker results on the serial owner before releasing the shared
 // admission guard. A full queue never leaves an optimistic edit behind.
-func (d *historyView) mutateWithResult(fields refresh.Set, work func(context.Context) func() error, success string, onSuccess func()) bool {
-	l := d.live
+func (l *viewBinding) mutateWithResult(fields refresh.Set, work func(context.Context) func() error, success string, onSuccess func()) bool {
 	if l.busy {
 		return false
 	}
-	selected := d.selected
+	selected := l.read.Selected
 	l.Events.Invalidate(fields)
-	if fields&refresh.History != 0 || l.History.Busy() && !l.loaded {
-		l.invalidateSearch()
+	if fields&refresh.History != 0 || l.read.History.Busy() && !l.read.Loaded {
+		l.read.Invalidate()
 	}
 	l.startBusy("正在处理…")
 	l.message = ""
@@ -471,17 +379,17 @@ func (d *historyView) mutateWithResult(fields refresh.Set, work func(context.Con
 			l.Events.Changed(fields)
 			if err != nil {
 				l.message = l.errorMessage(err)
-				d.notice = "操作失败"
-				d.toastError(d.tr(l.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
+				l.notice = "操作失败"
+				l.toastError(l.read.Tr(l.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
 			} else {
 				l.message = ""
-				d.notice = success
+				l.notice = success
 				if onSuccess != nil {
 					onSuccess()
 				}
 			}
-			if d.selected != selected {
-				d.notice = ""
+			if l.read.Selected != selected {
+				l.notice = ""
 			}
 		}
 	}) {
@@ -494,25 +402,19 @@ func (d *historyView) mutateWithResult(fields refresh.Set, work func(context.Con
 
 func (d *viewState) markDockCopied(id string) {
 	d.dockCopiedID = id
-	now := time.Now()
-	d.live.wakeMu.Lock()
-	window := d.live.wakeContext.Value()
-	d.live.wakeMu.Unlock()
-	if window != nil {
-		now = window.Now()
-	}
+	now := d.live.owner.Now()
 	d.dockCopiedUntil = now.Add(1500 * time.Millisecond)
 }
 
 func (d *viewState) useEntry() {
-	if d.live.busy || d.current() == nil {
+	if d.live.busy || d.live.read.Current() == nil {
 		return
 	}
 
-	id := d.selected
+	id := d.live.read.Selected
 	l := d.live
-	restore := l.History.PrepareRestore(id, l.clipboardUnavailable, l.copyFallback)
-	d.mutateOnSuccess(refresh.History, restore, "已复制", func() {
+	restore := l.read.History.PrepareRestore(id, l.clipboardUnavailable, l.copyFallback)
+	d.live.mutateOnSuccess(refresh.History, restore, "已复制", func() {
 		d.markDockCopied(id)
 	})
 }
@@ -522,9 +424,7 @@ func (d *viewState) projectLiveConfig() {
 	d.settings.SyncRelay()
 }
 
-func (d *historyView) projectTheme() {
-	d.theme = d.live.Settings.View().Config.Desktop.ColorMode
-}
+func (d *viewState) projectTheme() { d.theme = d.live.Settings.View().Config.Desktop.ColorMode }
 
 func (d *viewState) recoverWorkspace() {
 	d.confirm = nil
@@ -547,9 +447,9 @@ func (d *viewState) applyWindowMetadata(m window.Metadata) {
 		d.projectLiveSyncChannels()
 	}
 
-	d.applyHistoryMetadata(m)
+	d.live.read.ObserveMetadata(m.Fields, m.Tags, m.PreviousLanguage)
 	if m.Fields&refresh.Devices != 0 {
-		l.connected = true
+		l.read.Connected = true
 		d.applyWorkspaceDevices(m.Joined)
 	}
 	if m.Fields&refresh.Candidates != 0 {
@@ -565,4 +465,15 @@ func (d *viewState) channelDisplayName(id string) string {
 		return d.tr("跨网络同步")
 	}
 	return id
+}
+
+func (l *viewBinding) receiveUpdates() {
+	l.Events.Drain()
+	if !l.read.Loaded {
+		return
+	}
+	if !l.busy && !l.read.History.Busy() {
+		l.Events.Refresh()
+	}
+	l.read.LoadCatalogue()
 }

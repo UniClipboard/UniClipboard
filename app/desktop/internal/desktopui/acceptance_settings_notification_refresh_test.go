@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/notifications"
@@ -18,7 +20,7 @@ import (
 
 func scenarioSettingsNotificationRefresh(t *testing.T) {
 	// ClickAt and Advance each add a 16 ms frame to the test clock.
-	const justBeforeBusy = foregroundLoadingIndicatorDelay - 2*16*time.Millisecond - time.Millisecond
+	const justBeforeBusy = desktopkit.LazyLoadDelay - 2*16*time.Millisecond - time.Millisecond
 	for _, tc := range []struct {
 		language string
 		width    int
@@ -32,10 +34,10 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 			d := newFixtureDesktop(t, "settings", "light")
 			cfg := config.Default()
 			cfg.Desktop.Language = tc.language
-			d.live = fixtureBinding(&fixtureOptions{
-				ctx: ctx, loaded: true, loading: true, key: d.liveQueryKey(),
+			d.attachFixture(fixtureBinding(&fixtureOptions{
+				ctx: ctx, loaded: true, loading: true, key: d.live.read.QueryKey(),
 				config: settings.New(config.State{Config: cfg}), results: make(chan func(), 8),
-			})
+			}))
 			d.bindSettingsSessions()
 			screen := &Desktop{d: d}
 			type result struct {
@@ -284,7 +286,7 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 			if tc.language == "en" {
 				language = "zh-CN"
 			}
-			setFixtureLanguage(&d.historyView, language)
+			setFixtureLanguage(d.live, language)
 			d.publishView()
 			view.Frame()
 			button(d.tr("刷新权限状态"))

@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 
 	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
@@ -29,16 +31,16 @@ import (
 
 func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "light")
-	d.notice = "已复制"
-	selected := d.current()
+	d.live.notice = "已复制"
+	selected := d.live.read.Current()
 	if selected == nil {
 		t.Fatal("expected selected demo entry")
 	}
 	// Ensure the selected entry has a removable custom tag so tag-row stability is covered too.
-	d.tags = append(d.tags, historyTag{id: "custom-tag", name: "custom-tag", color: "blue"})
-	for i := range d.entries {
-		if d.entries[i].id == selected.id {
-			d.entries[i].tags = append(d.entries[i].tags, "custom-tag")
+	d.live.read.Tags = append(d.live.read.Tags, browse.Tag{ID: "custom-tag", Name: "custom-tag", Color: "blue"})
+	for i := range d.live.read.Rows {
+		if d.live.read.Rows[i].ID == selected.ID {
+			d.live.read.Rows[i].Tags = append(d.live.read.Rows[i].Tags, "custom-tag")
 			break
 		}
 	}
@@ -52,11 +54,11 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 		jobs:    make(chan func(context.Context) func(), 4),
 		results: make(chan func(), 4),
 
-		items:   map[string]api.HistoryItem{selected.id: {ID: selected.id, Kind: "text"}},
-		details: &historyapp.Details{Content: map[string]historyapp.Detail{selected.id: {ID: selected.id, Text: d.current().text}}},
+		items:   map[string]api.HistoryItem{selected.ID: {ID: selected.ID, Kind: "text"}},
+		details: &historyapp.Details{Content: map[string]historyapp.Detail{selected.ID: {ID: selected.ID, Text: d.live.read.Current().Text}}},
 
 		loaded: true,
-		key:    d.liveQueryKey(),
+		key:    d.live.read.QueryKey(),
 
 		actions: []api.Action{{
 			Key:         "example.texttools/upper",
@@ -67,8 +69,8 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 			PostActions: []string{plugin.ActionPostCopy},
 		}},
 	})
-	d.live = live
-	defer live.stopWake()
+	d.attachFixture(live)
+	defer live.owner.Close()
 
 	tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.Advance(600 * time.Millisecond)
@@ -184,7 +186,7 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 
 	// 4. Completing the mutation restores idle state cleanly.
 	live.stopBusy()
-	d.notice = "已复制"
+	d.live.notice = "已复制"
 	d.publishView()
 	tt.Frame()
 	if tt.HasText("正在处理…") {
@@ -364,15 +366,15 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 		t.Fatalf("timed out waiting for %s (page=%q loaded=%v loading=%v detailBusy=%v readErr=%q msg=%q selected=%q entries=%d actions=%d cur=%+v)",
-			desc, d.page, live.loaded, live.loading, live.detailBusy, live.readError, live.message, d.selected, len(d.entries), len(live.actions), d.current())
+			desc, d.page, live.read.Loaded, live.read.Loading, live.read.DetailBusy, live.read.Problem, live.message, d.live.read.Selected, len(d.live.read.Rows), len(live.actions), d.live.read.Current())
 	}
 
 	// Wait for initial load and detail hydration of text-1.
 	waitFor("initial text-1 detail", func() bool {
-		return live.loaded && !live.loading && !live.detailBusy &&
-			d.current() != nil && d.current().id == "text-1" &&
-			d.current().text == "https://github.com/UniClipboard/UniClipboard/releases" &&
-			len(live.actions) == 1 && live.Details.Pending() == 0 && live.media["img-1"].picture != nil
+		return live.read.Loaded && !live.read.Loading && !live.read.DetailBusy &&
+			d.live.read.Current() != nil && d.live.read.Current().ID == "text-1" &&
+			d.live.read.Current().Text == "https://github.com/UniClipboard/UniClipboard/releases" &&
+			len(live.actions) == 1 && live.read.Details.Pending() == 0 && fixturePicture(live, "img-1") != nil
 	})
 
 	moreBefore, ok := tt.AccessByRole(ui.RoleMenuButton, "更多动作")
@@ -392,17 +394,17 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 		t.Fatal("expected custom tag remove button before favorite")
 	}
 	initialTextFetches := textContentFetches.Load()
-	initialSerial := live.contentSerial
+	initialSerial := live.read.ContentRevision
 
 	// Toggle favorite ON and observe every frame until reconciliation completes.
 	d.togglePin()
 	assertStable := func(stage string) {
 		t.Helper()
-		if live.detailBusy {
+		if live.read.DetailBusy {
 			t.Fatalf("%s: detailBusy flashed true during metadata-only revision bump", stage)
 		}
-		if d.current() == nil || d.current().text != "https://github.com/UniClipboard/UniClipboard/releases" {
-			t.Fatalf("%s: text detail was wiped during favorite: %+v", stage, d.current())
+		if d.live.read.Current() == nil || d.live.read.Current().Text != "https://github.com/UniClipboard/UniClipboard/releases" {
+			t.Fatalf("%s: text detail was wiped during favorite: %+v", stage, d.live.read.Current())
 		}
 		if a, ok := tt.AccessByRole(ui.RoleMenuButton, "更多动作"); !ok || a.Bounds != moreBefore.Bounds {
 			t.Fatalf("%s: 更多动作 button shifted or unmounted: ok=%v before=%+v got=%+v", stage, ok, moreBefore.Bounds, a.Bounds)
@@ -420,22 +422,22 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 
 	waitFor("favorite applied and reconciled", func() bool {
 		assertStable("favorite-on")
-		return !live.busy && !live.loading && d.current() != nil && d.current().pinned && live.items["text-1"].Revision == 2
+		return !live.busy && !live.read.Loading && d.live.read.Current() != nil && d.live.read.Current().Pinned && live.read.Items["text-1"].Revision == 2
 	})
 	if textContentFetches.Load() != initialTextFetches {
 		t.Fatalf("favorite triggered redundant content reload: before=%d after=%d", initialTextFetches, textContentFetches.Load())
 	}
-	if live.contentSerial != initialSerial {
-		t.Fatalf("favorite dropped detail cache (contentSerial %d -> %d)", initialSerial, live.contentSerial)
+	if live.read.ContentRevision != initialSerial {
+		t.Fatalf("favorite dropped detail cache (contentSerial %d -> %d)", initialSerial, live.read.ContentRevision)
 	}
 
 	// Add another custom tag — must also preserve detail cache without dropping preview.
 	d.setEntryTags("text-1", []string{"custom-tag", "extra-tag"})
 	waitFor("tag edit reconciled", func() bool {
-		if live.detailBusy {
+		if live.read.DetailBusy {
 			t.Fatal("tag edit flashed detailBusy")
 		}
-		return !live.busy && !live.loading && live.items["text-1"].Revision == 3
+		return !live.busy && !live.read.Loading && live.read.Items["text-1"].Revision == 3
 	})
 	if textContentFetches.Load() != initialTextFetches {
 		t.Fatalf("tag edit triggered redundant content reload: before=%d after=%d", initialTextFetches, textContentFetches.Load())
@@ -444,32 +446,32 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 	// Now select the image entry and favorite it: image preview and quick-look button must stay intact with 0 re-fetches!
 	d.selectEntry("img-1")
 	waitFor("img-1 original preview loaded", func() bool {
-		current := d.current()
-		return !live.detailBusy && live.Details.Pending() == 0 && current != nil &&
-			current.id == "img-1" && current.picture != nil && current.picture.edge == 0
+		current := d.live.read.Current()
+		return !live.read.DetailBusy && live.read.Details.Pending() == 0 && current != nil &&
+			current.ID == "img-1" && current.Picture != nil && current.Picture.Edge == 0
 	})
-	imageBefore := d.current().picture
+	imageBefore := d.live.read.Current().Picture
 	imgFetchesBefore := imgContentFetches.Load()
-	imgSerialBefore := live.contentSerial
+	imgSerialBefore := live.read.ContentRevision
 
 	d.togglePin()
 	waitFor("img-1 favorite reconciled", func() bool {
-		if live.detailBusy {
+		if live.read.DetailBusy {
 			t.Fatal("favoriting image flashed detailBusy")
 		}
-		if current := d.current(); current == nil || current.picture != imageBefore {
+		if current := d.live.read.Current(); current == nil || current.Picture != imageBefore {
 			t.Fatal("favoriting image replaced its cached original preview")
 		}
 		if _, ok := tt.AccessByRole(ui.RoleButton, "快速查看"); !ok {
 			t.Fatal("favoriting image hid 快速查看 button")
 		}
-		return !live.busy && !live.loading && d.current().pinned && live.items["img-1"].Revision == 2
+		return !live.busy && !live.read.Loading && d.live.read.Current().Pinned && live.read.Items["img-1"].Revision == 2
 	})
 	if imgContentFetches.Load() != imgFetchesBefore {
 		t.Fatalf("favoriting image re-fetched PNG: before=%d after=%d", imgFetchesBefore, imgContentFetches.Load())
 	}
-	if live.contentSerial != imgSerialBefore {
-		t.Fatalf("favoriting image dropped cached image (contentSerial %d -> %d)", imgSerialBefore, live.contentSerial)
+	if live.read.ContentRevision != imgSerialBefore {
+		t.Fatalf("favoriting image dropped cached image (contentSerial %d -> %d)", imgSerialBefore, live.read.ContentRevision)
 	}
 
 	t.Run("unsupported image copy", func(t *testing.T) {
@@ -506,8 +508,8 @@ func TestEnterCopyTriggersDockButtonFeedback(t *testing.T) {
 	})
 
 	settleFixtureHistory(t, tt, d)
-	first := d.entries[0]
-	row, ok := tt.AccessByRole(ui.RoleListItem, first.title)
+	first := d.live.read.Rows[0]
+	row, ok := tt.AccessByRole(ui.RoleListItem, first.Title)
 	if !ok {
 		// Fall back to clicking the first history entry via list focus + Enter.
 		for _, n := range tt.AccessAll() {
@@ -527,7 +529,7 @@ func TestEnterCopyTriggersDockButtonFeedback(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnter)
 	waitFixtureView(t, tt, func() bool {
-		return d.dockCopiedID == first.id && tt.HasText("已复制")
+		return d.dockCopiedID == first.ID && tt.HasText("已复制")
 	})
 	// Advance past the scheduled redraw without waiting on the wall clock.
 	tt.Advance(1516 * time.Millisecond)

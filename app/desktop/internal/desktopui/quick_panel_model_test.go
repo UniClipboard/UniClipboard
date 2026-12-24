@@ -11,20 +11,20 @@ import (
 
 func TestQuickPanelSearchRetriesAfterSupersededRequestReleasesSlot(t *testing.T) {
 	panel := newFixtureQuick(t, "light", "history")
-	live := panel.live.history.live
+	live := panel.live.binding
 	view := ui.NewTester(panel.panel, qpPanelWidth, qpPanelHeight)
 	t.Cleanup(view.Close)
-	waitFixtureView(t, view, func() bool { return !live.History.Busy() })
+	waitFixtureView(t, view, func() bool { return !live.read.History.Busy() })
 
 	// Model the unsatisfied first query, with its canceled worker still
 	// holding the only search slot when the equivalent edit settles.
-	editFixtureSearch(panel.live.history, "github.com")
-	live.key = panel.live.history.liveQueryKey()
-	live.loading = true
-	held := live.History.(*historyapp.Session).BeginBrowse(t.Context())
-	live.History.(*historyapp.Session).Schedule(time.Now().Add(30 * time.Second))
+	editFixtureSearch(panel.live.binding, "github.com")
+	live.read.RequestedKey = panel.live.binding.read.QueryKey()
+	live.read.Loading = true
+	held := live.read.History.(*historyapp.Session).BeginBrowse(t.Context())
+	live.read.History.(*historyapp.Session).Schedule(time.Now().Add(30 * time.Second))
 
-	editFixtureSearch(panel.live.history, panel.search().buffer+" ")
+	editFixtureSearch(panel.live.binding, panel.search().Buffer+" ")
 	panel.queryChanged()
 	view.Advance(350 * time.Millisecond)
 	if !panel.queryDue.IsZero() || len(panel.rows) != 0 {
@@ -32,7 +32,7 @@ func TestQuickPanelSearchRetriesAfterSupersededRequestReleasesSlot(t *testing.T)
 	}
 
 	held.Finish()
-	live.wake()
+	live.owner.Post()
 	waitFixtureView(t, view, func() bool {
 		return len(panel.rows) == 1 && panel.rows[0].id == "link"
 	})
@@ -40,17 +40,17 @@ func TestQuickPanelSearchRetriesAfterSupersededRequestReleasesSlot(t *testing.T)
 
 func TestQuickPanelDeadlineReplacedAfterIdle(t *testing.T) {
 	live := newStaticLiveState()
-	live.loaded = true
-	held := live.History.(*historyapp.Session).BeginBrowse(t.Context())
+	live.read.Loaded = true
+	held := live.read.History.(*historyapp.Session).BeginBrowse(t.Context())
 	defer held.Finish()
-	d := &historyView{live: live}
+	d := live
 	panel := &quickPanelState{queue: fixtureQueue(),
-		live:    &quickLive{history: d},
+		live:    &quickLive{binding: d},
 		visible: true,
 		hovered: -1,
 		rows:    []qpEntry{{id: "first", title: "Existing row"}},
 	}
-	d.isQuickPanel = true
+	d.read.Multiple = true
 	var mounts int
 	tt := ui.NewTester(func() {
 		mounts++
@@ -88,18 +88,18 @@ func TestQuickPanelDeadlineReplacedAfterIdle(t *testing.T) {
 	if panel.panelNow().Before(firstDeadline) || !panel.panelNow().Before(secondDeadline) {
 		t.Fatalf("expected to cross only the first deadline, got %v", panel.panelNow())
 	}
-	if panel.search().buffer != "do" || len(panel.rows) != 1 {
-		t.Fatalf("superseded deadline changed the pending query or rows: query %q, rows %d", panel.search().buffer, len(panel.rows))
+	if panel.search().Buffer != "do" || len(panel.rows) != 1 {
+		t.Fatalf("superseded deadline changed the pending query or rows: query %q, rows %d", panel.search().Buffer, len(panel.rows))
 	}
-	generation := live.History.(*historyapp.Session).Generation()
+	generation := live.read.History.(*historyapp.Session).Generation()
 	tt.Advance(180 * time.Millisecond)
-	if !panel.queryDue.IsZero() || len(panel.rows) != 0 || live.History.(*historyapp.Session).Generation() != generation+1 {
-		t.Fatalf("latest debounce did not apply once: due %v, rows %d, search generation %d", panel.queryDue, len(panel.rows), live.History.(*historyapp.Session).Generation())
+	if !panel.queryDue.IsZero() || len(panel.rows) != 0 || live.read.History.(*historyapp.Session).Generation() != generation+1 {
+		t.Fatalf("latest debounce did not apply once: due %v, rows %d, search generation %d", panel.queryDue, len(panel.rows), live.read.History.(*historyapp.Session).Generation())
 	}
 
 	tt.Type("g")
-	if panel.search().buffer != "dog" || mounts != 1 || panel.panelMount.cancelTimer == nil {
-		t.Fatalf("retained input lost editing state: query %q, mounts %d", panel.search().buffer, mounts)
+	if panel.search().Buffer != "dog" || mounts != 1 || panel.panelMount.cancelTimer == nil {
+		t.Fatalf("retained input lost editing state: query %q, mounts %d", panel.search().Buffer, mounts)
 	}
 	m := panel.panelMount
 	tt.Close()

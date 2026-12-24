@@ -202,7 +202,7 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 	}
 
 	waitFor("initial devices loaded", func() bool {
-		return live.loaded && !live.loading && d.deviceByID("peer-1") != nil
+		return live.read.Loaded && !live.read.Loading && d.live.deviceByID("peer-1") != nil
 	})
 	tt.Frame()
 
@@ -306,7 +306,7 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 
 	// 4. Release Status refresh: settled frame matches post-PATCH frame pixel-for-pixel (no second-wave flicker).
 	close(statusGate)
-	waitFor("Status refresh settled", func() bool { return !live.loading })
+	waitFor("Status refresh settled", func() bool { return !live.read.Loading })
 	tt.Frame()
 	settledImg := cloneRGBA(tt.Image())
 	if !imagesEqual(postPatchImg, settledImg) {
@@ -336,7 +336,7 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 		t.Fatalf("Switch post-PATCH frame bounced: checked=%v disabled=%v rev=%d", swPostPatch.Checked, swPostPatch.Disabled, peerBinding().Revision)
 	}
 	close(statusGate)
-	waitFor("Switch Status settled", func() bool { return !live.loading })
+	waitFor("Switch Status settled", func() bool { return !live.read.Loading })
 	tt.Frame()
 	swSettled, _ := tt.AccessByRole(ui.RoleSwitch, "同步 跨网络同步")
 	if swSettled.Checked {
@@ -361,7 +361,7 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor("failed PATCH rolled back", func() bool {
-		return !live.busy && !live.loading && peerBinding().Policy.Normalized() == wantSendOnly
+		return !live.busy && !live.read.Loading && peerBinding().Policy.Normalized() == wantSendOnly
 	})
 	if got := peerBinding().Policy.Normalized(); got != wantSendOnly {
 		t.Fatalf("failed PATCH did not roll back policy: got %+v, want %+v", got, wantSendOnly)

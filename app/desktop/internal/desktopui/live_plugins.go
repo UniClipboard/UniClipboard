@@ -22,7 +22,7 @@ func (d *viewState) bindPlugins() {
 				d.sidebarHidden = true
 			}
 		},
-		Translate: d.tr, TagLabel: d.tagLabel, Language: d.currentLanguage, Scale: func() float32 { return zoomScale(d.zoomStep) }, Toasts: &d.toasts,
+		Translate: d.tr, TagLabel: d.live.read.TagLabel, Language: d.live.read.CurrentLanguage, Scale: func() float32 { return zoomScale(d.zoomStep) }, Toasts: &d.live.toasts,
 	})
 }
 

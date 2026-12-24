@@ -84,7 +84,7 @@ func (p *quickPanelState) satelliteSizeKey() qpSatelliteSizeKey {
 	key := qpSatelliteSizeKey{
 		windowZoom:      p.windowZoom,
 		textZoom:        p.textZoom,
-		language:        p.live.history.currentLanguage(),
+		language:        p.live.binding.read.CurrentLanguage(),
 		stableSatellite: p.stableSatellite,
 		menu:            p.menu,
 	}
@@ -120,10 +120,10 @@ func (p *quickPanelState) satelliteSizeKey() qpSatelliteSizeKey {
 		key.entryTags = p.quickEntryTagsKey(*e)
 		key.hasImage = p.quickHasImagePreview(*e)
 		if v, ok := p.quickEntry(e.id); ok {
-			key.smartKind = v.smartPreviewKind()
-			key.smartRev = v.previewRevision
-			key.smartHasQR = v.qrPreview != ""
-			key.smartHasOG = v.linkPreview != nil && v.linkPreview.thumbnail != nil && v.linkPreview.thumbnail.bitmap != nil
+			key.smartKind = v.SmartPreviewKind()
+			key.smartRev = v.PreviewRevision
+			key.smartHasQR = v.QRPreview != ""
+			key.smartHasOG = v.LinkPreview != nil && v.LinkPreview.Thumbnail != nil && v.LinkPreview.Thumbnail.Bitmap != nil
 		}
 	}
 	return key
@@ -193,7 +193,7 @@ func (p *quickPanelState) computeSatelliteSize(scale float32, minHeight, maxHeig
 	}
 	if p.quickHasImagePreview(*e) {
 		targetH := float64(qpSatelliteImageHeight * scale)
-		if v, ok := p.quickEntry(e.id); ok && v.qrPreview != "" {
+		if v, ok := p.quickEntry(e.id); ok && v.QRPreview != "" {
 			targetH = float64(qpSatelliteMaxHeight * scale)
 		} else {
 			tagW := max(float32(1), float32(width)-2*qpSatelliteBorder-2*qpSatelliteBodyPadSide)
@@ -217,7 +217,7 @@ func (p *quickPanelState) computeSatelliteSize(scale float32, minHeight, maxHeig
 	bodyW := max(float32(1), float32(width)-2*qpSatelliteBorder-2*qpSatelliteBodyPadSide)
 	bodyPad := float32(qpSatelliteBodyPadTop + qpSatelliteBodyPadBot)
 	var bodyH float32
-	if v, ok := p.quickEntry(e.id); ok && v.smartPreviewKind() != "" {
+	if v, ok := p.quickEntry(e.id); ok && v.SmartPreviewKind() != "" {
 		bodyH = p.smartPreviewBodyHeight(v, bodyW, float32(maxHeight))
 	} else {
 		switch e.kind {
@@ -471,8 +471,8 @@ func (p *quickPanelState) suggestionAnchorBounds(panelWidth, flyoutWidth int) my
 		baseX = p.searchInputBounds.X
 	}
 	var prefixOffset float32
-	if w, ok := p.search().active(); ok && w.Start > 0 {
-		runes := []rune(p.search().buffer)
+	if w, ok := p.search().Active(); ok && w.Start > 0 {
+		runes := []rune(p.search().Buffer)
 		if w.Start <= len(runes) {
 			prefixOffset = p.measureSingleLineWidth(string(runes[:w.Start]), 15*zoomScale(p.textZoom))
 		}
@@ -673,7 +673,7 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 			windowZoom = p.windowZoom
 			history.SetContentSize(panelWidth, panelHeight)
 		}
-		if !p.search().open || p.menu != "" {
+		if !p.search().Open || p.menu != "" {
 			hideSuggestFlyout()
 		}
 		if p.menu == "" && !p.inMultiSelect() && p.previewEntry() == nil {

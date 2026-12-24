@@ -57,8 +57,8 @@ func scenarioTagManager(t *testing.T) {
 						{"builtin:image", "图片", "green"},
 						{"builtin:files", "文件", "orange"},
 					} {
-						tag := d.tagByID(want.id)
-						if tag == nil || string(tag.color) != want.color || !tag.sidebar {
+						tag := d.live.read.TagByID(want.id)
+						if tag == nil || string(tag.Color) != want.color || !tag.Sidebar {
 							t.Fatalf("default content tag %s: %+v", want.id, tag)
 						}
 						label := fmt.Sprintf("%s, %d", want.name, d.tagCount(want.id))
@@ -104,7 +104,7 @@ func scenarioTagManager(t *testing.T) {
 					}
 					choose("紫色")
 					waitFixtureView(t, tt, func() bool { return !d.live.busy })
-					if d.tagColor("builtin:link") != "purple" {
+					if d.live.read.TagColor("builtin:link") != "purple" {
 						t.Fatal("builtin context menu did not update the color")
 					}
 					if err := tt.Click("修改颜色 #链接"); err != nil {
@@ -113,7 +113,7 @@ func scenarioTagManager(t *testing.T) {
 					if err := tt.Click("绿色"); err != nil {
 						t.Fatal(err)
 					}
-					waitFixtureView(t, tt, func() bool { return !d.live.busy && d.tagColor("builtin:link") == "green" })
+					waitFixtureView(t, tt, func() bool { return !d.live.busy && d.live.read.TagColor("builtin:link") == "green" })
 				case "create", "cancel", "duplicate":
 					if err := tt.Click("完成"); err != nil {
 						t.Fatal(err)
@@ -132,14 +132,14 @@ func scenarioTagManager(t *testing.T) {
 					tt.Type("旅行")
 					if scenario == "cancel" {
 						tt.Key(0, ui.KeyEscape)
-						if d.tagEditor.open || slices.Contains(d.current().tags, "旅行") {
+						if d.tagEditor.open || slices.Contains(d.live.read.Current().Tags, "旅行") {
 							t.Fatal("Escape did not cancel tag creation")
 						}
 					} else {
 						tt.Key(0, ui.KeyEnter)
 						waitFixtureView(t, tt, func() bool {
-							entry := d.current()
-							return entry != nil && slices.Contains(entry.tags, "旅行")
+							entry := d.live.read.Current()
+							return entry != nil && slices.Contains(entry.Tags, "旅行")
 						})
 					}
 				case "rename", "delete", "merge", "bulk":
@@ -153,20 +153,20 @@ func scenarioTagManager(t *testing.T) {
 					items = menu("#工作")
 					choose("紫色")
 					waitFixtureView(t, tt, func() bool { return !d.live.busy })
-					if d.tagColor("工作") != "purple" {
+					if d.live.read.TagColor("工作") != "purple" {
 						t.Fatal("color action did not update the tag")
 					}
 					menu("#工作")
 					choose("显示条目")
 					settleFixtureHistory(t, tt, d)
-					if strings.Join(d.search.tags, ",") != "工作" || len(d.filtered()) != 3 {
+					if strings.Join(d.live.read.Search.Tags, ",") != "工作" || len(d.filtered()) != 3 {
 						t.Fatal("recolored tag lost its associations")
 					}
 				case "sidebar":
 					if err := tt.Click("在侧边栏显示 #工作"); err != nil {
 						t.Fatal(err)
 					}
-					waitFixtureView(t, tt, func() bool { return !d.tagByID("工作").sidebar })
+					waitFixtureView(t, tt, func() bool { return !d.live.read.TagByID("工作").Sidebar })
 					if err := tt.Click("完成"); err != nil {
 						t.Fatal(err)
 					}
@@ -178,7 +178,7 @@ func scenarioTagManager(t *testing.T) {
 					items = menu("#链接")
 					choose("显示条目")
 					settleFixtureHistory(t, tt, d)
-					if d.tagsOpen || len(d.filtered()) != 1 || d.filtered()[0].id != "link" {
+					if d.tagsOpen || len(d.filtered()) != 1 || d.filtered()[0].ID != "link" {
 						t.Fatal("builtin show-items filter failed")
 					}
 				case "filter":
@@ -252,13 +252,13 @@ func scenarioTagManager(t *testing.T) {
 						}
 						y, first = item.Bounds.Y, item.Name
 					}
-					want := "#" + d.tags[len(d.tags)-1].name
+					want := "#" + d.live.read.Tags[len(d.live.read.Tags)-1].Name
 					if first != want {
 						t.Fatalf("last registry tag should be the first logical row after sorting: got %q, want %q", first, want)
 					}
 
 				}
-				results = append(results, receipt{theme, scenario, items, len(d.entries), heights})
+				results = append(results, receipt{theme, scenario, items, len(d.live.read.Rows), heights})
 			})
 		}
 	}

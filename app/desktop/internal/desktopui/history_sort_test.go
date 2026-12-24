@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -11,10 +13,10 @@ import (
 
 func TestHistorySortMainWindowToggleAndDateGrouping(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "light")
-	if got := d.historySortMode(); got != engineapi.HistorySearchSortRecentUse {
+	if got := d.live.read.SortMode(); got != engineapi.HistorySearchSortRecentUse {
 		t.Fatalf("default historySortMode = %q, want %q", got, engineapi.HistorySearchSortRecentUse)
 	}
-	if got := d.historySearchQuery().Sort; got != engineapi.HistorySearchSortRecentUse {
+	if got := d.live.read.Query().Sort; got != engineapi.HistorySearchSortRecentUse {
 		t.Fatalf("default search query Sort = %q, want %q", got, engineapi.HistorySearchSortRecentUse)
 	}
 
@@ -22,14 +24,14 @@ func TestHistorySortMainWindowToggleAndDateGrouping(t *testing.T) {
 	// and back under yesterday in created_at mode.
 	now := time.Now()
 	yesterday := now.AddDate(0, 0, -1)
-	e := entry{
-		id:         "hist-1",
-		createdAt:  yesterday.UnixMilli(),
-		lastUsedAt: now.UnixMilli(),
-		date:       formatDate(yesterday.UnixMilli()),
+	e := browse.Entry{
+		ID:         "hist-1",
+		CreatedAt:  yesterday.UnixMilli(),
+		LastUsedAt: now.UnixMilli(),
+		Date:       browse.FormatDate(yesterday.UnixMilli()),
 	}
-	if got := d.entryDisplayDate(e); got != formatDate(now.UnixMilli()) {
-		t.Fatalf("recent_use entryDisplayDate = %q, want today's date %q", got, formatDate(now.UnixMilli()))
+	if got := d.live.read.EntryDisplayDate(e); got != browse.FormatDate(now.UnixMilli()) {
+		t.Fatalf("recent_use entryDisplayDate = %q, want today's date %q", got, browse.FormatDate(now.UnixMilli()))
 	}
 
 	tt := ui.NewTester(func() { d.view() }, 1024, 700)
@@ -48,14 +50,14 @@ func TestHistorySortMainWindowToggleAndDateGrouping(t *testing.T) {
 	}
 	tt.Frame()
 
-	if got := d.historySortMode(); got != engineapi.HistorySearchSortCreatedAt {
+	if got := d.live.read.SortMode(); got != engineapi.HistorySearchSortCreatedAt {
 		t.Fatalf("after selecting created_at, historySortMode = %q, want %q", got, engineapi.HistorySearchSortCreatedAt)
 	}
-	if got := d.historySearchQuery().Sort; got != engineapi.HistorySearchSortCreatedAt {
+	if got := d.live.read.Query().Sort; got != engineapi.HistorySearchSortCreatedAt {
 		t.Fatalf("after selecting created_at, search query Sort = %q, want %q", got, engineapi.HistorySearchSortCreatedAt)
 	}
-	if got := d.entryDisplayDate(e); got != formatDate(yesterday.UnixMilli()) {
-		t.Fatalf("created_at entryDisplayDate = %q, want yesterday's date %q", got, formatDate(yesterday.UnixMilli()))
+	if got := d.live.read.EntryDisplayDate(e); got != browse.FormatDate(yesterday.UnixMilli()) {
+		t.Fatalf("created_at entryDisplayDate = %q, want yesterday's date %q", got, browse.FormatDate(yesterday.UnixMilli()))
 	}
 }
 
@@ -64,7 +66,7 @@ func TestHistorySortQuickPanelFooterToggleAndActionMenu(t *testing.T) {
 	if got := p.currentHistorySort(); got != engineapi.HistorySearchSortRecentUse {
 		t.Fatalf("default quick panel sort = %q, want %q", got, engineapi.HistorySearchSortRecentUse)
 	}
-	if got := p.live.history.historySearchQuery().Sort; got != engineapi.HistorySearchSortRecentUse {
+	if got := p.live.binding.read.Query().Sort; got != engineapi.HistorySearchSortRecentUse {
 		t.Fatalf("default quick panel searchQuery().Sort = %q, want %q", got, engineapi.HistorySearchSortRecentUse)
 	}
 
@@ -94,7 +96,7 @@ func TestHistorySortQuickPanelFooterToggleAndActionMenu(t *testing.T) {
 	if got := p.currentHistorySort(); got != engineapi.HistorySearchSortCreatedAt {
 		t.Fatalf("after footer click, quick panel sort = %q, want %q", got, engineapi.HistorySearchSortCreatedAt)
 	}
-	if got := p.live.history.historySearchQuery().Sort; got != engineapi.HistorySearchSortCreatedAt {
+	if got := p.live.binding.read.Query().Sort; got != engineapi.HistorySearchSortCreatedAt {
 		t.Fatalf("after footer click, quick panel searchQuery().Sort = %q, want %q", got, engineapi.HistorySearchSortCreatedAt)
 	}
 	if !hasAction("排序：切换到最近使用") {

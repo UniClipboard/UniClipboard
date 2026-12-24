@@ -40,7 +40,7 @@ paths:
   - app/desktop/internal/desktopui/internal/plugins
   - app/desktop/cmd/unic-desktop/gui.go
   - app/desktop/internal/desktopui/live.go
-  - app/desktop/internal/desktopui/live_history_metadata.go
+  - app/desktop/internal/desktopui/internal/browse/history_metadata.go
   - app/desktop/internal/desktopapp/refresh
   - app/desktop/internal/desktopapp/devices
   - app/desktop/internal/desktopapp/plugins

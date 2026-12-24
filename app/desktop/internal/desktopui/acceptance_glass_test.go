@@ -132,7 +132,7 @@ func scenarioBoardUISurfaces(t *testing.T) {
 						t.Fatal("in-window popup has no accessible items")
 					}
 					tt.Key(0, ui.KeyEscape)
-					if d.notice != "" {
+					if d.live.notice != "" {
 						t.Fatal("canceling send popup performed the action")
 					}
 				}

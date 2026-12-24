@@ -169,22 +169,22 @@ func scenarioImagePreviews(t *testing.T) {
 	view := ui.NewTester(desktop.View, 1100, 720)
 	wait("image metadata", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return !desktop.d.live.loading && len(desktop.d.entries) == 8
+		return !desktop.d.live.read.Loading && len(desktop.d.live.read.Rows) == 8
 	})
 	d := desktop.d
 	l := d.live
-	l.prefetchDetails(&d.historyView, d.entries, 0, 7)
+	l.read.Prefetch(d.live.read.Rows, 0, 7)
 	wait("image prefetch", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return l.Details.CacheSize() == 8 && l.Details.Pending() == 0
+		return l.read.Details.CacheSize() == 8 && l.read.Details.Pending() == 0
 	})
 	var pixels int64
-	for _, v := range d.entries {
-		w, h := ui.ImageSize(v.image)
-		if v.id != d.selected && (w > 256 || h > 256) {
+	for _, v := range d.live.read.Rows {
+		w, h := ui.ImageSize(v.Image)
+		if v.ID != d.live.read.Selected && (w > 256 || h > 256) {
 			t.Fatalf("neighbor retains full raster %.0fx%.0f", w, h)
 		}
-		if v.id != d.selected {
+		if v.ID != d.live.read.Selected {
 			pixels += int64(w * h * 4)
 		}
 	}
@@ -193,29 +193,29 @@ func scenarioImagePreviews(t *testing.T) {
 		t.Fatal("thumbnail budget exceeded")
 	}
 	checks = append(checks, "eight real PNG entries prefetch bounded thumbnails")
-	old := d.selected
-	selected := d.entries[7].id
+	old := d.live.read.Selected
+	selected := d.live.read.Rows[7].ID
 	d.selectEntry(selected)
-	l.loadDetail(&d.historyView)
+	l.read.LoadDetail()
 	d.publishView()
 	view.Frame()
 	wait("original selection", func() bool {
 		view.Advance(20 * time.Millisecond)
-		v := d.current()
+		v := d.live.read.Current()
 		if v == nil {
 			return false
 		}
-		w, h := ui.ImageSize(v.image)
-		return w == 1024 && h == 1024 && l.Details.Pending() == 0
+		w, h := ui.ImageSize(v.Image)
+		return w == 1024 && h == 1024 && l.read.Details.Pending() == 0
 	})
 	wait("former original downgraded", func() bool {
 		view.Advance(20 * time.Millisecond)
-		pic := l.media[old].picture
+		pic := fixturePicture(l, old)
 		if pic == nil {
 			return false
 		}
-		w, h := ui.ImageSize(pic.bitmap)
-		return w > 0 && w <= 256 && h <= 256 && l.Details.Pending() == 0
+		w, h := ui.ImageSize(pic.Bitmap)
+		return w > 0 && w <= 256 && h <= 256 && l.read.Details.Pending() == 0
 	})
 	stream, err := client.HistoryContent(ctx, selected, 0)
 	if err != nil {
@@ -228,11 +228,11 @@ func scenarioImagePreviews(t *testing.T) {
 	}
 	checks = append(checks, "selection upgrades to original dimensions; previous selection returns to thumbnail; original bytes unchanged")
 	quick := fixtureLiveQuick(ctx, client, "system", nil)
-	defer quick.live.history.live.Events.Close()
+	defer quick.live.binding.Events.Close()
 	panel := ui.NewTester(quick.panel, 380, 366)
 	wait("quick panel images", func() bool {
 		panel.Advance(20 * time.Millisecond)
-		return !quick.live.history.live.loading && len(quick.rows) == 8
+		return !quick.live.binding.read.Loading && len(quick.rows) == 8
 	})
 	for i, row := range quick.rows {
 		if row.id == selected {
@@ -247,12 +247,12 @@ func scenarioImagePreviews(t *testing.T) {
 	panel.Frame()
 	wait("quick original", func() bool {
 		panel.Advance(20 * time.Millisecond)
-		v := quick.live.history.current()
+		v := quick.live.binding.read.Current()
 		if v == nil {
 			return false
 		}
-		w, h := ui.ImageSize(v.image)
-		return v.id == selected && w == 1024 && h == 1024
+		w, h := ui.ImageSize(v.Image)
+		return v.ID == selected && w == 1024 && h == 1024
 	})
 	checks = append(checks, "quick-panel selected image retains original resolution")
 	// A portrait EXIF JPEG file must keep its orientation through thumbnail and full reads.
@@ -275,52 +275,56 @@ func scenarioImagePreviews(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := string(out.HistoryID)
-	wait("EXIF file metadata", func() bool { view.Advance(20 * time.Millisecond); _, ok := l.items[id]; return ok && !l.loading })
-	l.prefetchDetails(&d.historyView, d.entries, 0, 8)
+	wait("EXIF file metadata", func() bool {
+		view.Advance(20 * time.Millisecond)
+		_, ok := l.read.Items[id]
+		return ok && !l.read.Loading
+	})
+	l.read.Prefetch(d.live.read.Rows, 0, 8)
 	wait("EXIF thumbnail", func() bool {
 		view.Advance(20 * time.Millisecond)
-		_, ok := l.Details.Cached(id)
-		return ok && l.media[id].picture != nil && l.media[id].picture.bitmap != nil && l.Details.Pending() == 0
+		_, ok := l.read.Details.Cached(id)
+		return ok && fixturePicture(l, id) != nil && fixturePicture(l, id).Bitmap != nil && l.read.Details.Pending() == 0
 	})
-	w, h := ui.ImageSize(l.media[id].picture.bitmap)
+	w, h := ui.ImageSize(fixturePicture(l, id).Bitmap)
 	if w >= h || h > 256 {
 		t.Fatalf("thumbnail lost EXIF orientation: %.0fx%.0f", w, h)
 	}
 	d.selectEntry(id)
-	l.loadDetail(&d.historyView)
+	l.read.LoadDetail()
 	d.publishView()
 	view.Frame()
 	wait("EXIF original", func() bool {
 		view.Advance(20 * time.Millisecond)
-		v := d.current()
+		v := d.live.read.Current()
 		if v == nil {
 			return false
 		}
-		w, h := ui.ImageSize(v.image)
-		return w == 300 && h == 600 && l.Details.Pending() == 0
+		w, h := ui.ImageSize(v.Image)
+		return w == 300 && h == 600 && l.read.Details.Pending() == 0
 	})
 	checks = append(checks, "JPEG EXIF orientation and original dimensions preserved")
-	preview := d.current().picture
+	preview := d.live.read.Current().Picture
 	if preview == nil {
 		t.Fatal("selected image has no decoded preview")
 	}
 	view.Advance(20 * time.Millisecond)
 	view.Frame()
-	if d.current().picture != preview || preview.released {
+	if d.live.read.Current().Picture != preview || preview.Released {
 		t.Fatal("software repaint did not preserve the selected preview and its CPU pixels")
 	}
 	checks = append(checks, "software repaint preserves the selected preview and its CPU pixels")
-	receipt["cached_details"] = l.Details.CacheSize()
+	receipt["cached_details"] = l.read.Details.CacheSize()
 	receipt["peak_image_body_readers"] = peak.Load()
 	if peak.Load() != 1 {
 		t.Fatalf("image reads overlap: peak=%d", peak.Load())
 	}
 	checks = append(checks, "image bodies consumed serially across both live windows")
-	quick.live.history.live.Events.Close()
+	quick.live.binding.Events.Close()
 	desktop.Close()
 	wait("original preview readers closed", func() bool { return active.Load() == 0 })
 	items := make([]api.HistoryItem, 0, 8)
-	for _, it := range l.items {
+	for _, it := range l.read.Items {
 		if it.Kind == "image" {
 			items = append(items, it)
 		}
@@ -365,7 +369,7 @@ func scenarioImagePreviews(t *testing.T) {
 	allocated := after.TotalAlloc - before.TotalAlloc
 	budget := uint64(2*len(entropy.Pix) + 2*encoded.Len() + (1 << 20))
 	receipt["original_input_allocation"] = map[string]any{"encoded_bytes": encoded.Len(), "raster_bytes": len(entropy.Pix), "allocated_bytes": allocated, "budget_bytes": budget, "forced_gc": false, "largest_read_bytes": originalReadSize.Load(), "read_calls": originalReadCalls.Load()}
-	if original.picture == nil || original.picture.width != 1024 || original.picture.height != 1024 {
+	if original.Picture == nil || original.Picture.Width != 1024 || original.Picture.Height != 1024 {
 		t.Fatal("selected high-entropy original failed")
 	}
 	if allocated > budget {
@@ -387,7 +391,7 @@ func scenarioImagePreviews(t *testing.T) {
 			})
 		})
 		v := loadSearchEntry(ctx, altered, item, 0)
-		if v.picture == nil || v.picture.width != 1024 || v.picture.height != 1024 {
+		if v.Picture == nil || v.Picture.Width != 1024 || v.Picture.Height != 1024 {
 			t.Fatalf("inaccurate original length hint %d changed preview", hint)
 		}
 	}
@@ -420,7 +424,7 @@ func imageFormatPreviewAcceptance(ctx context.Context, t *testing.T, client *api
 	defer desktop.Close()
 	view := ui.NewTester(desktop.View, 1100, 720)
 	quick := fixtureLiveQuick(ctx, client, "system", nil)
-	defer quick.live.history.live.Events.Close()
+	defer quick.live.binding.Events.Close()
 	panel := ui.NewTester(quick.panel, 380, 366)
 
 	for _, fixture := range imageFormatPreviewFixtures(t, root) {
@@ -530,11 +534,11 @@ func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Clie
 	id := string(out.HistoryID)
 	wait(name+" GUI metadata", func() bool {
 		view.Advance(20 * time.Millisecond)
-		item, ok := desktop.d.live.items[id]
+		item, ok := desktop.d.live.read.Items[id]
 		return ok && item.Kind == kind
 	})
 	desktop.d.selectEntry(id)
-	desktop.d.live.loadDetail(&desktop.d.historyView)
+	desktop.d.live.read.LoadDetail()
 	desktop.d.publishView()
 	// Use the same selection and wake as keyboard navigation. Assigning
 	// previewID directly leaves a quiescent panel on its previous row.
@@ -550,32 +554,32 @@ func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Clie
 	})
 	for _, surface := range []struct {
 		name   string
-		state  *historyView
+		state  *viewBinding
 		tester *ui.Tester
 	}{
-		{"GUI", &desktop.d.historyView, view},
-		{"Quick Panel", quick.live.history, panel},
+		{"GUI", desktop.d.live, view},
+		{"Quick Panel", quick.live.binding, panel},
 	} {
 		wait(name+" "+surface.name+" preview", func() bool {
 			surface.tester.Advance(20 * time.Millisecond)
-			v := surface.state.current()
-			_, loaded := surface.state.live.Details.Cached(id)
-			return v != nil && v.id == id && loaded && surface.state.live.Details.(*historyapp.Details).Reads[id] == nil && (v.picture == nil || v.picture.edge == 0)
+			v := surface.state.read.Current()
+			_, loaded := surface.state.read.Details.Cached(id)
+			return v != nil && v.ID == id && loaded && surface.state.read.Details.(*historyapp.Details).Reads[id] == nil && (v.Picture == nil || v.Picture.Edge == 0)
 		})
-		v := surface.state.current()
-		if v.picture == nil {
-			t.Errorf("%s %s has no bitmap: %s%s", name, surface.name, v.contentError, v.previewError)
+		v := surface.state.read.Current()
+		if v.Picture == nil {
+			t.Errorf("%s %s has no bitmap: %s%s", name, surface.name, v.ContentError, v.PreviewError)
 			continue
 		}
 		size := fixture.size
 		if size == (image.Point{}) {
 			size = image.Pt(64, 64)
 		}
-		if w, h := ui.ImageSize(v.image); w != float32(size.X) || h != float32(size.Y) || v.picture.reduced {
-			t.Errorf("%s %s returned %gx%g (reduced=%t), want %v", name, surface.name, w, h, v.picture.reduced, size)
+		if w, h := ui.ImageSize(v.Image); w != float32(size.X) || h != float32(size.Y) || v.Picture.Reduced {
+			t.Errorf("%s %s returned %gx%g (reduced=%t), want %v", name, surface.name, w, h, v.Picture.Reduced, size)
 		}
 		if fixture.firstRed {
-			bitmap := ui.NewTester(func() { ui.Image(func() ui.ImageSource { return v.image }).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 64, 64)
+			bitmap := ui.NewTester(func() { ui.Image(func() ui.ImageSource { return v.Image }).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 64, 64)
 			pixel := bitmap.Image().RGBAAt(32, 32)
 			if pixel.R < 240 || pixel.B > 15 {
 				t.Errorf("%s %s did not display the red first frame: %v", name, surface.name, pixel)

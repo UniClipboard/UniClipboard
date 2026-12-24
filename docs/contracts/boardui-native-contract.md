@@ -33,6 +33,11 @@ the confirmation text and the action for the original target. The shell
 accepts only the active request. Escape closes the top dialog before the
 narrow sidebar. Replacing a request, leaving its route, reconnecting or
 closing the window invalidates the previous confirmation.
+The main list and Quick Panel each use a separate `browse.View` and wake
+owner. Only an accepted page can move the visible selection. The list
+preserves its scroll anchor. A panel cursor may differ from its preview.
+Reconnecting in either opening must preserve a valid cached preview and
+must never issue a second write.
 Repaint, resize and localization must never repeat a query or write.
 A changed viewport can request an additional page or preview.
 

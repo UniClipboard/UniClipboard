@@ -1,4 +1,4 @@
-package desktopui
+package browse
 
 import (
 	"net/url"
@@ -10,8 +10,8 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
-func bitmapDrawOver(p *historyImage) func(*ui.Painter, ui.Rect) {
-	if p != nil && !p.released {
+func BitmapDrawOver(p *Image) func(*ui.Painter, ui.Rect) {
+	if p != nil && !p.Released {
 		return p.afterAcceleratedPaint
 	}
 	return nil
@@ -23,23 +23,23 @@ func bitmapDrawOver(p *historyImage) func(*ui.Painter, ui.Rect) {
 // immersive full-bleed background with an atmospheric scrim, floating
 // publisher pill, high-contrast editorial typography, and a translucent
 // bottom URL footer strip.
-func (d *historyView) renderLinkPreviewCard(k desktopkit.Kit, v entry, highlights []string, cardBg, footerBg, border s.Color) {
-	lp := v.linkPreview
+func (d *View) RenderLinkPreviewCard(k desktopkit.Kit, v Entry, highlights []string, cardBg, footerBg, border s.Color) {
+	lp := v.LinkPreview
 	if lp == nil {
 		return
 	}
-	displayURL := strings.TrimSpace(v.text)
+	displayURL := strings.TrimSpace(v.Text)
 	if displayURL == "" {
-		displayURL = lp.canonical
+		displayURL = lp.Canonical
 	}
-	siteLabel := lp.siteName
+	siteLabel := lp.SiteName
 	if siteLabel == "" {
 		if u, err := url.Parse(displayURL); err == nil {
 			siteLabel = strings.TrimPrefix(u.Host, "www.")
 		}
 	}
-	desc := shortText(lp.description, 180)
-	hasOG := lp.thumbnail != nil && lp.thumbnail.bitmap != nil
+	desc := ShortText(lp.Description, 180)
+	hasOG := lp.Thumbnail != nil && lp.Thumbnail.Bitmap != nil
 
 	if hasOG {
 		renderLinkPreviewCover(k, lp, displayURL, siteLabel, desc, highlights, cardBg)
@@ -49,9 +49,9 @@ func (d *historyView) renderLinkPreviewCard(k desktopkit.Kit, v entry, highlight
 	ui.Column().Key("link-preview").Style(s.Radius(12), s.Overflow(s.Clip), s.Background(cardBg), s.BorderWidth(1), s.BorderColor(border), s.NoShrink(true)).Children(func() {
 		// Editorial content section (no OG cover image).
 		ui.Column().Key("lp-body").Style(s.Padding(12, 14), s.Gap(6)).Children(func() {
-			renderLinkPreviewHost(k, lp.favicon, siteLabel, highlights)
-			if lp.title != "" {
-				k.HighlightedText(lp.title, highlights, desktopkit.HighlightTextProps{
+			renderLinkPreviewHost(k, lp.Favicon, siteLabel, highlights)
+			if lp.Title != "" {
+				k.HighlightedText(lp.Title, highlights, desktopkit.HighlightTextProps{
 					FontSize:   14.5,
 					FontWeight: 600,
 					TextColor:  k.Color("text-primary"),
@@ -79,7 +79,7 @@ func (d *historyView) renderLinkPreviewCard(k desktopkit.Kit, v entry, highlight
 	})
 }
 
-func renderLinkPreviewCover(k desktopkit.Kit, lp *linkPreviewInfo, displayURL, siteLabel, desc string, highlights []string, cardBg s.Color) {
+func renderLinkPreviewCover(k desktopkit.Kit, lp *Link, displayURL, siteLabel, desc string, highlights []string, cardBg s.Color) {
 	cardBorder := s.RGBA(0, 0, 0, .12)
 	if k.Dark {
 		cardBorder = s.RGBA(255, 255, 255, .14)
@@ -87,8 +87,8 @@ func renderLinkPreviewCover(k desktopkit.Kit, lp *linkPreviewInfo, displayURL, s
 	ui.Column().Key("link-preview").Style(s.Radius(12), s.Overflow(s.Clip), s.MinHeight(240), s.Background(cardBg), s.BorderWidth(1), s.BorderColor(cardBorder), s.NoShrink(true)).Children(func() {
 		// Full-bleed OG background spanning the entire detail card.
 		ui.Box().Key("og-hero").Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill)).PassThrough(true).AccessHidden(true).Children(func() {
-			imgEl := ui.Image(lp.thumbnail.bitmap).Fit(ui.Cover).Key("og-img").Style(s.Width(s.Fill), s.Height(s.Fill)).Label(lp.title)
-			if drawOver := bitmapDrawOver(lp.thumbnail); drawOver != nil {
+			imgEl := ui.Image(lp.Thumbnail.Bitmap).Fit(ui.Cover).Key("og-img").Style(s.Width(s.Fill), s.Height(s.Fill)).Label(lp.Title)
+			if drawOver := BitmapDrawOver(lp.Thumbnail); drawOver != nil {
 				imgEl.DrawOver(drawOver)
 			}
 		})
@@ -107,12 +107,12 @@ func renderLinkPreviewCover(k desktopkit.Kit, lp *linkPreviewInfo, displayURL, s
 
 		// Foreground editorial stack anchored over the background artwork.
 		ui.Column().Key("og-fg").Style(s.Grow(1), s.ZIndex(1)).Children(func() {
-			renderLinkPreviewPublisher(k, lp.favicon, siteLabel, highlights)
+			renderLinkPreviewPublisher(k, lp.Favicon, siteLabel, highlights)
 			ui.Box().Key("og-gap").Style(s.Grow(1), s.MinHeight(72))
 
 			ui.Column().Key("lp-body").Style(s.Padding(10, 14, 12, 14), s.Gap(5), s.NoShrink(true)).Children(func() {
-				if lp.title != "" {
-					k.HighlightedText(lp.title, highlights, desktopkit.HighlightTextProps{
+				if lp.Title != "" {
+					k.HighlightedText(lp.Title, highlights, desktopkit.HighlightTextProps{
 						FontSize:   15,
 						FontWeight: 600,
 						TextColor:  s.RGB(255, 255, 255),

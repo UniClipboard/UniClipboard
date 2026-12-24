@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -31,7 +33,7 @@ func (p *quickPanelState) quickEntryTags(e qpEntry) []qpSatelliteTag {
 	raw := e.tags
 	if len(raw) == 0 {
 		if v, ok := p.quickEntry(e.id); ok {
-			raw = v.tags
+			raw = v.Tags
 		}
 	}
 	if len(raw) == 0 {
@@ -44,9 +46,9 @@ func (p *quickPanelState) quickEntryTags(e qpEntry) []qpSatelliteTag {
 		}
 		label := id
 		color := desktopkit.TagColor("gray")
-		if p.live != nil && p.live.history != nil {
-			label = p.live.history.tagLabel(id)
-			color = p.live.history.tagColor(id)
+		if p.live != nil && p.live.binding != nil {
+			label = p.live.binding.read.TagLabel(id)
+			color = p.live.binding.read.TagColor(id)
 		}
 		out = append(out, qpSatelliteTag{id: id, label: "#" + label, color: color})
 	}
@@ -143,72 +145,72 @@ type qpPreviewBodyKey struct {
 	hasOG     bool
 }
 
-func (d *historyView) projectQuickSmartRow(v entry) (title, badge string, swatch *s.Color, favicon ui.ImageSource, mono bool) {
-	title = d.entryTitle(v)
-	if lp := v.linkPreview; lp != nil {
-		if lp.title != "" {
-			title = lp.title
+func (d *viewBinding) projectQuickSmartRow(v browse.Entry) (title, badge string, swatch *s.Color, favicon ui.ImageSource, mono bool) {
+	title = d.read.EntryTitle(v)
+	if lp := v.LinkPreview; lp != nil {
+		if lp.Title != "" {
+			title = lp.Title
 		}
-		favicon = lp.favicon
+		favicon = lp.Favicon
 	}
-	if v.verificationCode != "" {
-		title = v.verificationCode
-		badge = d.tr("验证码")
+	if v.VerificationCode != "" {
+		title = v.VerificationCode
+		badge = d.read.Tr("验证码")
 		mono = true
 	}
-	if v.colorPreview != nil {
-		title = v.colorPreview.Hex()
-		c := displayColor(*v.colorPreview)
+	if v.ColorPreview != nil {
+		title = v.ColorPreview.Hex()
+		c := browse.DisplayColor(*v.ColorPreview)
 		swatch = &c
 		mono = true
 	}
-	if v.jsonPreview != nil {
-		title = d.jsonPreviewTitle(*v.jsonPreview)
+	if v.JSONPreview != nil {
+		title = d.read.JSONPreviewTitle(*v.JSONPreview)
 		badge = "JSON"
 	}
-	if v.qrPreview != "" {
-		title = d.qrPreviewTitle(v.qrPreview)
+	if v.QRPreview != "" {
+		title = d.read.QRPreviewTitle(v.QRPreview)
 		badge = "QR"
 	}
-	if v.videoPreview != nil {
-		badge = v.videoPreview.Container
+	if v.VideoPreview != nil {
+		badge = v.VideoPreview.Container
 		if badge == "" {
-			badge = d.tr("视频")
+			badge = d.read.Tr("视频")
 		}
 	}
-	if v.archivePreview != nil {
-		badge = v.archivePreview.Format
+	if v.ArchivePreview != nil {
+		badge = v.ArchivePreview.Format
 		if badge == "" {
-			badge = d.tr("压缩包")
+			badge = d.read.Tr("压缩包")
 		}
 	}
-	if v.tablePreview != nil {
-		badge = v.tablePreview.Format
+	if v.TablePreview != nil {
+		badge = v.TablePreview.Format
 		if badge == "" {
-			badge = d.tr("表格")
+			badge = d.read.Tr("表格")
 		}
 	}
 	return title, badge, swatch, favicon, mono
 }
 
-func (p *quickPanelState) quickEntry(id string) (entry, bool) {
-	if id == "" || p.live == nil || p.live.history == nil {
-		return entry{}, false
+func (p *quickPanelState) quickEntry(id string) (browse.Entry, bool) {
+	if id == "" || p.live == nil || p.live.binding == nil {
+		return browse.Entry{}, false
 	}
-	for _, v := range p.live.history.entries {
-		if v.id == id {
+	for _, v := range p.live.binding.read.Rows {
+		if v.ID == id {
 			return v, true
 		}
 	}
-	return entry{}, false
+	return browse.Entry{}, false
 }
 
 func (p *quickPanelState) quickPreviewBodyKey(e qpEntry) qpPreviewBodyKey {
 	key := qpPreviewBodyKey{id: e.id, kind: e.kind}
 	if v, ok := p.quickEntry(e.id); ok {
-		key.smartKind = v.smartPreviewKind()
-		key.rev = v.previewRevision
-		key.hasOG = v.linkPreview != nil && v.linkPreview.thumbnail != nil && v.linkPreview.thumbnail.bitmap != nil
+		key.smartKind = v.SmartPreviewKind()
+		key.rev = v.PreviewRevision
+		key.hasOG = v.LinkPreview != nil && v.LinkPreview.Thumbnail != nil && v.LinkPreview.Thumbnail.Bitmap != nil
 	}
 	return key
 }
@@ -217,17 +219,17 @@ func (p *quickPanelState) copySmartPreviewText(text string) {
 	if text == "" {
 		return
 	}
-	if p.live != nil && p.live.history != nil && p.live.history.copyText != nil {
-		_ = p.live.history.copyText(text)
+	if p.live != nil && p.live.binding != nil && p.live.binding.read.CopyText != nil {
+		_ = p.live.binding.read.CopyText(text)
 	}
 	p.input.Focus()
 }
 
 func (p *quickPanelState) openSmartPreviewURL(raw string) error {
-	if p.live == nil || p.live.history == nil {
+	if p.live == nil || p.live.binding == nil {
 		return nil
 	}
-	err := p.live.history.openExternalURL(raw)
+	err := p.live.binding.read.OpenExternalURL(raw)
 	if err == nil {
 		if p.live.system != nil {
 			p.live.system.Dismiss(false)
@@ -238,55 +240,55 @@ func (p *quickPanelState) openSmartPreviewURL(raw string) error {
 	return err
 }
 
-func (p *quickPanelState) quickPreviewPalette(k desktopkit.Kit) previewCardPalette {
-	pal := detailPreviewPalette(k, false, true)
+func (p *quickPanelState) quickPreviewPalette(k desktopkit.Kit) browse.Palette {
+	pal := browse.DetailPalette(k, false, true)
 	if k.Dark {
 		// Quick Panel satellite canvas uses background-primary-default (#262626),
 		// which equals dark separator-border (#262626). Step the card fill above
 		// the satellite canvas, keep inset/footer recessed on WorkspaceSurface,
 		// and use border-button-default (#404040) so card outlines and dividers
 		// match the GUI detail pane's visual separation.
-		pal.cardBg = k.Color("background-primary-default").MixOklab(k.Color("border-button-default"), .28)
-		pal.footerBg = k.WorkspaceSurface()
-		pal.insetBg = k.WorkspaceSurface()
-		pal.border = k.Color("border-button-default")
+		pal.CardBg = k.Color("background-primary-default").MixOklab(k.Color("border-button-default"), .28)
+		pal.FooterBg = k.WorkspaceSurface()
+		pal.InsetBg = k.WorkspaceSurface()
+		pal.Border = k.Color("border-button-default")
 	}
-	pal.keepFocus = true
-	pal.onCopyText = func(text, _ string) {
+	pal.KeepFocus = true
+	pal.OnCopyText = func(text, _ string) {
 		p.copySmartPreviewText(text)
 	}
-	pal.onOpenURL = p.openSmartPreviewURL
+	pal.OnOpenURL = p.openSmartPreviewURL
 	return pal
 }
 
-func (p *quickPanelState) renderQuickSmartPreview(k desktopkit.Kit, v entry) bool {
-	if p.live == nil || p.live.history == nil {
+func (p *quickPanelState) renderQuickSmartPreview(k desktopkit.Kit, v browse.Entry) bool {
+	if p.live == nil || p.live.binding == nil {
 		return false
 	}
-	d := p.live.history
+	d := p.live.binding
 	pal := p.quickPreviewPalette(k)
-	highlights := d.historyHighlightTerms(v)
-	switch v.smartPreviewKind() {
+	highlights := d.read.RowTerms(v)
+	switch v.SmartPreviewKind() {
 	case "otp":
-		d.renderVerificationCode(k, v, highlights, pal)
+		d.read.RenderVerificationCode(k, v, highlights, pal)
 		return true
 	case "color":
-		d.renderColorPreview(k, v, *v.colorPreview, pal)
+		d.read.RenderColorPreview(k, v, *v.ColorPreview, pal)
 		return true
 	case "json":
-		d.renderJSONPreview(k, v, pal)
+		d.read.RenderJSONPreview(k, v, pal)
 		return true
 	case "link":
-		d.renderLinkPreviewCard(k, v, highlights, pal.cardBg, pal.footerBg, pal.border)
+		d.read.RenderLinkPreviewCard(k, v, highlights, pal.CardBg, pal.FooterBg, pal.Border)
 		return true
 	case "video":
-		d.renderVideoPreview(k, v, *v.videoPreview, pal, true)
+		d.read.RenderVideoPreview(k, v, *v.VideoPreview, pal, true)
 		return true
 	case "archive":
-		d.renderArchivePreview(k, v, *v.archivePreview, pal)
+		d.read.RenderArchivePreview(k, v, *v.ArchivePreview, pal)
 		return true
 	case "table":
-		d.renderTablePreview(k, v, *v.tablePreview, pal)
+		d.read.RenderTablePreview(k, v, *v.TablePreview, pal)
 		return true
 	default:
 		return false
@@ -297,33 +299,33 @@ func (p *quickPanelState) renderQuickImageQR(k desktopkit.Kit, e qpEntry) {
 	ui.DynamicOn(func() string {
 		p.observePanel()
 		if v, ok := p.quickEntry(e.id); ok {
-			return v.qrPreview
+			return v.QRPreview
 		}
 		return ""
 	}, func(qr string) {
-		if qr == "" || p.live == nil || p.live.history == nil {
+		if qr == "" || p.live == nil || p.live.binding == nil {
 			return
 		}
 		pal := p.quickPreviewPalette(k)
 		ui.Box().Key("qp-qr-wrap").Style(s.Width(s.Fill), s.Padding(8, 10, 10, 10), s.NoShrink(true)).Children(func() {
-			p.live.history.renderQRPreview(k, qr, pal)
+			p.live.binding.read.RenderQRPreview(k, qr, pal)
 		})
 	})
 }
 
 // Match renderLinkPreviewCover's intrinsic height before the window height cap.
 // The publisher, editorial stack and URL strip cannot shrink into the artwork gap.
-func (p *quickPanelState) linkCoverHeight(lp *linkPreviewInfo, displayURL string, bodyW, maxHeight float32) float32 {
+func (p *quickPanelState) linkCoverHeight(lp *browse.Link, displayURL string, bodyW, maxHeight float32) float32 {
 	innerW := max(1, bodyW-2-2*14)
 	h := float32(2 + 72 + 10 + 12) // card borders, artwork gap and editorial padding
-	if lp.siteName != "" || lp.favicon != nil || displayURL != "" {
+	if lp.SiteName != "" || lp.Favicon != nil || displayURL != "" {
 		h += 12 + 2*(4+1) + max(14, p.measureTextHeight(innerW, "Ag", "", 11.5, 600, maxHeight))
 	}
-	if lp.title != "" {
-		h += p.measureTextHeight(innerW, lp.title, "", 15, 600, maxHeight)
+	if lp.Title != "" {
+		h += p.measureTextHeight(innerW, lp.Title, "", 15, 600, maxHeight)
 	}
-	if desc := shortText(lp.description, 180); desc != "" {
-		if lp.title != "" {
+	if desc := browse.ShortText(lp.Description, 180); desc != "" {
+		if lp.Title != "" {
 			h += 5
 		}
 		h += p.measureTextHeight(innerW, desc, "", 12, 0, maxHeight)
@@ -334,39 +336,39 @@ func (p *quickPanelState) linkCoverHeight(lp *linkPreviewInfo, displayURL string
 	return max(276, h)
 }
 
-func (p *quickPanelState) smartPreviewBodyHeight(v entry, bodyW, maxHeight float32) float32 {
-	switch v.smartPreviewKind() {
+func (p *quickPanelState) smartPreviewBodyHeight(v browse.Entry, bodyW, maxHeight float32) float32 {
+	switch v.SmartPreviewKind() {
 	case "color":
 		// 124px hero swatch + 3 format rows (HEX/RGB/HSL) + borders.
 		return 252
 	case "otp":
 		h := float32(118)
-		if trimmed := strings.TrimSpace(v.text); trimmed != "" && trimmed != v.verificationCode {
-			textH := p.measureTextHeight(max(1, bodyW-28), v.text, "", 12.5, 0, maxHeight)
+		if trimmed := strings.TrimSpace(v.Text); trimmed != "" && trimmed != v.VerificationCode {
+			textH := p.measureTextHeight(max(1, bodyW-28), v.Text, "", 12.5, 0, maxHeight)
 			h += 42 + textH
 		}
 		return h
 	case "json":
 		budget := 32
-		nodes := jsonDetailNodes(v.text, 0, &budget)
+		nodes := browse.JSONDetailNodes(v.Text, 0, &budget)
 		treeH := min(float32(340), float32(20+max(1, len(nodes))*26))
 		return 44 + treeH + 42
 	case "link":
-		lp := v.linkPreview
-		displayURL := strings.TrimSpace(v.text)
+		lp := v.LinkPreview
+		displayURL := strings.TrimSpace(v.Text)
 		if displayURL == "" {
-			displayURL = lp.canonical
+			displayURL = lp.Canonical
 		}
-		if lp.thumbnail != nil && lp.thumbnail.bitmap != nil {
+		if lp.Thumbnail != nil && lp.Thumbnail.Bitmap != nil {
 			return p.linkCoverHeight(lp, displayURL, bodyW, maxHeight)
 		}
 		innerW := max(1, bodyW-28)
 		h := float32(46) // padding + host row
-		if lp.title != "" {
-			h += p.measureTextHeight(innerW, lp.title, "", 14.5, 600, maxHeight) + 6
+		if lp.Title != "" {
+			h += p.measureTextHeight(innerW, lp.Title, "", 14.5, 600, maxHeight) + 6
 		}
-		if lp.description != "" {
-			h += p.measureTextHeight(innerW, shortText(lp.description, 180), "", 12, 0, maxHeight) + 6
+		if lp.Description != "" {
+			h += p.measureTextHeight(innerW, browse.ShortText(lp.Description, 180), "", 12, 0, maxHeight) + 6
 		}
 		if displayURL != "" {
 			h += 22 + p.measureTextHeight(max(1, innerW-18), displayURL, "monospace", 11, 0, maxHeight)
@@ -374,12 +376,12 @@ func (p *quickPanelState) smartPreviewBodyHeight(v entry, bodyW, maxHeight float
 		return h
 	case "video":
 		h := float32(78 + 102 + 42) // hero + 2x2 specs + footer
-		if lines := nonEmptyTrimmedLines(v.text); len(lines) > 1 {
+		if lines := browse.NonEmptyTrimmedLines(v.Text); len(lines) > 1 {
 			h += float32(min(len(lines), 6)) * 31
 		}
 		return h
 	case "archive":
-		ap := v.archivePreview
+		ap := v.ArchivePreview
 		rows := min(len(ap.Entries), 12)
 		h := float32(72 + 34)
 		if rows > 0 {
@@ -387,7 +389,7 @@ func (p *quickPanelState) smartPreviewBodyHeight(v entry, bodyW, maxHeight float
 		}
 		return h
 	case "table":
-		tp := v.tablePreview
+		tp := v.TablePreview
 		h := float32(72 + 34)
 		if len(tp.Headers) > 0 {
 			h += 30 + float32(min(len(tp.Rows), 5))*28
@@ -408,23 +410,23 @@ func (p *quickPanelState) quickSmartPreviewActions(e *qpEntry) []qpAction {
 	if !ok {
 		return nil
 	}
-	available := !p.live.history.live.busy && (p.live.system == nil || !p.live.system.IsBusy())
+	available := !p.live.binding.busy && (p.live.system == nil || !p.live.system.IsBusy())
 	var out []qpAction
 	switch {
-	case v.verificationCode != "":
+	case v.VerificationCode != "":
 		out = append(out, qpAction{id: "smart_copy_otp", label: "复制验证码", enabled: available})
-	case v.colorPreview != nil:
+	case v.ColorPreview != nil:
 		out = append(out,
 			qpAction{id: "smart_copy_hex", label: fmt.Sprintf(p.tr("复制 %s"), "HEX"), enabled: available},
 			qpAction{id: "smart_copy_rgb", label: fmt.Sprintf(p.tr("复制 %s"), "RGB"), enabled: available},
 		)
-	case v.jsonPreview != nil:
+	case v.JSONPreview != nil:
 		out = append(out, qpAction{id: "smart_copy_json", label: "格式化复制", enabled: available})
-	case v.videoPreview != nil:
+	case v.VideoPreview != nil:
 		out = append(out, qpAction{id: "smart_copy_video", label: "复制视频信息", enabled: available})
 	}
-	if v.qrPreview != "" {
-		if qrLink(v.qrPreview) != nil {
+	if v.QRPreview != "" {
+		if browse.QRLink(v.QRPreview) != nil {
 			out = append(out, qpAction{id: "smart_open_qr", label: "打开链接", enabled: available})
 		}
 		out = append(out, qpAction{id: "smart_copy_qr", label: "复制内容", enabled: available})
@@ -443,32 +445,32 @@ func (p *quickPanelState) runSmartPreviewAction(id string) bool {
 	}
 	switch id {
 	case "smart_copy_otp":
-		if v.verificationCode != "" {
-			p.copySmartPreviewText(v.verificationCode)
+		if v.VerificationCode != "" {
+			p.copySmartPreviewText(v.VerificationCode)
 		}
 	case "smart_copy_hex":
-		if v.colorPreview != nil {
-			p.copySmartPreviewText(v.colorPreview.Hex())
+		if v.ColorPreview != nil {
+			p.copySmartPreviewText(v.ColorPreview.Hex())
 		}
 	case "smart_copy_rgb":
-		if v.colorPreview != nil {
-			c := *v.colorPreview
+		if v.ColorPreview != nil {
+			c := *v.ColorPreview
 			p.copySmartPreviewText(fmt.Sprintf("rgb(%d, %d, %d)", c[0], c[1], c[2]))
 		}
 	case "smart_copy_json":
-		if v.jsonPreview != nil {
-			p.copySmartPreviewText(prettyJSONText(v.text))
+		if v.JSONPreview != nil {
+			p.copySmartPreviewText(browse.PrettyJSONText(v.Text))
 		}
 	case "smart_copy_video":
-		if v.videoPreview != nil {
-			p.copySmartPreviewText(p.live.history.videoPreviewCopySummary(v, *v.videoPreview))
+		if v.VideoPreview != nil {
+			p.copySmartPreviewText(p.live.binding.read.VideoPreviewCopySummary(v, *v.VideoPreview))
 		}
 	case "smart_copy_qr":
-		if v.qrPreview != "" {
-			p.copySmartPreviewText(v.qrPreview)
+		if v.QRPreview != "" {
+			p.copySmartPreviewText(v.QRPreview)
 		}
 	case "smart_open_qr":
-		if link := qrLink(v.qrPreview); link != nil {
+		if link := browse.QRLink(v.QRPreview); link != nil {
 			_ = p.openSmartPreviewURL(link.String())
 		}
 	default:

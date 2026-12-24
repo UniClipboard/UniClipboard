@@ -15,11 +15,11 @@ func (d *viewState) reconcileOnline() {
 	active := d.workspaceLayout != nil && l.Context != nil && l.Context.Err() == nil
 	if !active {
 		l.Announcements.Hide()
-	} else if l.loaded {
+	} else if l.read.Loaded {
 		ver, _ := d.versionParts()
-		l.Announcements.Observe(l.Context, about.Audience{Version: ver, Channel: update.ReleaseChannel(ver, d.currentUpdateChannel()), Locale: d.currentLanguage()}, l.Events.Post)
+		l.Announcements.Observe(l.Context, about.Audience{Version: ver, Channel: update.ReleaseChannel(ver, d.currentUpdateChannel()), Locale: d.live.read.CurrentLanguage()}, l.Events.Post)
 	}
-	d.settings.ObserveOnline(active && l.loaded && d.page == "settings")
+	d.settings.ObserveOnline(active && l.read.Loaded && d.page == "settings")
 }
 
 func (s *Desktop) CompleteUpdateCheck(owner string, supported bool, err error) {

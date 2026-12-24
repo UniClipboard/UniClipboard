@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
@@ -565,7 +567,7 @@ func scenarioAuditManagement(t *testing.T) {
 		})
 	}
 	spin("Audit Log Desktop settings", func() bool {
-		return desktop.d.live.loaded && desktop.d.currentLanguage() == "zh-CN"
+		return desktop.d.live.read.Loaded && desktop.d.live.read.CurrentLanguage() == "zh-CN"
 	})
 	auditClearID, auditCSV := checkAuditManagement(ctx, t, desktop, client, &visit, spin)
 	checks = append(checks,
@@ -727,9 +729,9 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 				Status:        "ok",
 				RetentionDays: 30,
 			}
-			d.devices = []device{
-				{id: "dev-iphone", name: "iPhone 16 Pro"},
-				{id: "dev-win", name: "Windows 台式机"},
+			d.live.read.Sources = []browse.Source{
+				{ID: "dev-iphone", Name: "iPhone 16 Pro"},
+				{ID: "dev-win", Name: "Windows 台式机"},
 			}
 			fixtureSession(d.live).Devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: "external:wetype", Name: "微信输入法", Kind: "external"}}}, false)
 			fixtureAudit(d.live).Page.Traces = []engineapi.AuditTraceSummary{
@@ -861,7 +863,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 			d.audit.Observe(fixtureAudit(d.live).Page)
 
 			var copied string
-			d.copyText = func(s string) error { copied = s; return nil }
+			d.live.read.CopyText = func(s string) error { copied = s; return nil }
 
 			tt := ui.NewTesterWith(func() { d.view() }, 1320, 820, ui.TesterOptions{Dark: theme == "dark"})
 			t.Cleanup(tt.Close)
@@ -1297,10 +1299,10 @@ func checkAuditHistoryActions(t *testing.T) {
 		d.live.Events.Close()
 		probe := &auditDeliveryProbe{Session: d.live.Delivery}
 		d.live.Delivery = probe
-		if len(d.entries) < 2 {
+		if len(d.live.read.Rows) < 2 {
 			t.Fatal("fixture needs two history records")
 		}
-		id := d.entries[1].id
+		id := d.live.read.Rows[1].ID
 		trace := engineapi.AuditTraceSummary{
 			TraceID: "trc_audit_action", HistoryID: id, Kind: "copy", ContentType: "text",
 			Stages: engineapi.AuditStageSummary{Capture: "ok", Processing: "ok", Commit: "ok", Sync: "skipped", Use: "unavailable", End: "active"},
@@ -1343,7 +1345,7 @@ func checkAuditHistoryActions(t *testing.T) {
 			t.Fatal(err)
 		}
 		view.Frame()
-		if d.page != "history" || d.selected != id || !d.inspector || probe.calls != 1 {
+		if d.page != "history" || d.live.read.Selected != id || !d.inspector || probe.calls != 1 {
 			t.Fatal("history jump did not reveal the original record exactly once")
 		}
 	}

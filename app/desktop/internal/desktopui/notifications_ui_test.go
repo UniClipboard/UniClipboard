@@ -21,7 +21,7 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 	defer cancel()
 
 	d := newFixtureDesktop(t, "history", "light")
-	d.live = fixtureBinding(&fixtureOptions{
+	d.attachFixture(fixtureBinding(&fixtureOptions{
 		ctx: ctx,
 
 		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
@@ -33,7 +33,7 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 		items:   map[string]api.HistoryItem{},
 
 		config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
-	})
+	}))
 	fixtureSession(d.live).Devices.Accept(api.Status{Pending: []api.PendingPeer{
 		{ID: "dev-m02", Name: "M02 Physical", ByCode: true, Fingerprint: "8F18 D856 C0E4 D7DF", Revision: 1, Paths: []engineapi.DeviceBinding{{ID: "bp-1", InstanceID: "builtin.tailcat", State: "pending", Revision: 1}}},
 	}}, false)
@@ -96,7 +96,7 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 		fixtureSession(d.live).Devices.Accept(api.Status{}, false)
 		d.peers.Observe("")
 	}
-	d.live.wake()
+	d.live.owner.Post()
 	tt.Frame()
 	if badgeCounts[len(badgeCounts)-1] != 0 {
 		t.Fatalf("badgeCounts after clear = %v, want last=0", badgeCounts)
@@ -108,7 +108,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 	defer cancel()
 
 	d := newFixtureDesktop(t, "history", "light")
-	d.live = fixtureBinding(&fixtureOptions{
+	d.attachFixture(fixtureBinding(&fixtureOptions{
 		ctx: ctx,
 
 		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
@@ -120,7 +120,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 		items:   map[string]api.HistoryItem{},
 
 		config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
-	})
+	}))
 	d.bindSettingsSessions()
 	screen := &Desktop{d: d}
 
@@ -205,7 +205,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 
 		// 1. History page (dark) with red badge on 管理设备… and pending guidance toast.
 		sd := newFixtureDesktop(t, "history", "dark")
-		sd.live = fixtureBinding(&fixtureOptions{
+		sd.attachFixture(fixtureBinding(&fixtureOptions{
 			ctx: ctx,
 
 			client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
@@ -217,7 +217,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 			items:   map[string]api.HistoryItem{},
 
 			config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
-		})
+		}))
 		fixtureSession(sd.live).Devices.Accept(api.Status{Pending: []api.PendingPeer{
 			{ID: "dev-m02", Name: "M02 Physical", ByCode: true, Fingerprint: "8F18 D856 C0E4 D7DF D6BD C71F 5D28 B72C", Revision: 1, Paths: []engineapi.DeviceBinding{{ID: "bp-1", InstanceID: "builtin.tailcat", State: "pending", Revision: 1}}},
 		}}, false)
@@ -258,7 +258,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 			{"05-settings-notifications-light-denied.png", "light", false, "denied"},
 		} {
 			nd := newFixtureDesktop(t, "settings", tc.theme)
-			nd.live = fixtureBinding(&fixtureOptions{
+			nd.attachFixture(fixtureBinding(&fixtureOptions{
 				ctx: ctx,
 
 				client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
@@ -270,7 +270,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 				items:   map[string]api.HistoryItem{},
 
 				config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
-			})
+			}))
 			nd.bindSettingsSessions()
 			nd.settings.Select("notifications")
 			nsc := &Desktop{d: nd}

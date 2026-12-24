@@ -1,99 +1,16 @@
 package desktopui
 
 import (
-	"slices"
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
-	"github.com/uniclipboard/unic/internal/localdata"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 )
-
-func (d *historyView) historyViewport() history.Viewport {
-	first, _ := d.list.VisibleRange()
-	ids := d.list.Selection()
-	return history.Viewport{Visible: d.live.Details.Viewport(), First: first, Single: len(ids) == 1 && ids[0] == d.selected}
-}
-
-func (d *historyView) browseHistory(direction history.Direction) {
-	l := d.live
-	if l.busy {
-		return
-	}
-	l.History.Browse(d.searchSnapshot().HistoryCriteria, direction, d.historyOutput)
-}
-
-func (d *historyView) historyOutput() history.Output {
-	l := d.live
-	var batch []entry
-	return history.Output{
-		CurrentKey: d.liveQueryKey, Viewport: d.historyViewport,
-		Prepare: func(rows []desktopmodel.HistoryRow, hits []localdata.HistorySearchHit) {
-			batch = make([]entry, len(rows))
-			for i, row := range rows {
-				batch[i] = projectHistoryRow(row)
-				attachHistoryMetadata(&batch[i], hits[i].Item)
-			}
-		},
-		Publish: func(page desktopmodel.HistoryPage) {
-			if page.Loading {
-				l.key = d.liveQueryKey()
-				l.loading = true
-				if page.Kind != "" {
-					l.startForegroundLoading()
-				} else {
-					l.stopForegroundLoading()
-				}
-				return
-			}
-			d.applyHistoryPage(page, batch)
-		},
-	}
-}
-
-func (d *historyView) applyHistoryPage(page desktopmodel.HistoryPage, batch []entry) {
-	l := d.live
-	l.loading = false
-	l.stopForegroundLoading()
-	l.connected = page.Connected
-	l.readError = ""
-	if page.Problem != "" {
-		l.readError = "无法完成搜索。请稍后重试。"
-		if page.Problem == desktopmodel.SearchInvalid {
-			l.readError = "搜索条件无效或超过限制。"
-		}
-		return
-	}
-	if page.Unchanged {
-		return
-	}
-	if page.IndexIncomplete {
-		l.readError = "部分内容的搜索索引不可用。元数据仍可浏览。"
-	}
-	l.appliedSerial++
-	l.loaded = true
-	first, _ := d.list.VisibleRange()
-	var anchor string
-	if page.Kind != "" {
-		l.resetDetail(d)
-		l.lastResultKind = page.Kind
-		l.displayedKey = l.key
-		l.resultEpoch++
-	} else if !page.FollowedHead && first >= 0 && first < len(d.entries) {
-		anchor = d.entries[first].id
-	}
-	d.bindRows(page, batch)
-	if anchor != "" && (first >= len(d.entries) || d.entries[first].id != anchor) {
-		d.list.AnchorNextLayout(anchor)
-	}
-	if d.applySelection != nil {
-		d.applySelection(page)
-	}
-}
 
 func (d *viewState) applyListSelection(page desktopmodel.HistoryPage) {
 	l := d.live
-	if page.Selected != d.selected || page.Kind != "" || page.OpenedPending {
+	if page.Selected != d.live.read.Selected || page.Kind != "" || page.OpenedPending {
 		d.quickLook = false
 		d.selectEntry(page.Selected)
 	}
@@ -104,56 +21,31 @@ func (d *viewState) applyListSelection(page desktopmodel.HistoryPage) {
 		d.list.ScrollToTop()
 	}
 	if page.Selected == "" {
-		l.detailKey = ""
-		l.detailLoadingSince = time.Time{}
+		l.read.DetailKey = ""
+		l.read.DetailLoadingSince = time.Time{}
 		d.quickLook, d.detailOpen, d.inspector = false, false, false
 	}
 }
 
-func (l *viewBinding) resetDetail(d *historyView) {
-	l.Details.Reset()
-	l.detailKey, l.detailBusy = "", false
-	l.retained = nil
-	d.quickLook = false
-}
-
-// Reuse retained row projections. Bind accepted content to new metadata.
-func (d *historyView) bindRows(page desktopmodel.HistoryPage, batch []entry) {
-	l := d.live
-	items := l.History.Items()
-	l.Details.Reconcile(l.items, items, d.publishDetail)
-	l.retained = d.retainedDetail(page, items)
-	l.items = items
-	for i := range batch {
-		if cached, ok := l.Details.Cached(batch[i].id); ok {
-			projectDetail(&batch[i], cached, l.media[batch[i].id])
+// The main list preserves the old visible anchor across a replacement.
+// A panel has its own cursor and does not participate in list placement.
+func (d *viewState) bindHistory() {
+	v := d.live.read
+	v.Original = func() bool { return d.page == "" || d.page == "history" }
+	v.Viewport = func() history.Viewport {
+		first, _ := d.list.VisibleRange()
+		ids := d.list.Selection()
+		return history.Viewport{Visible: v.Details.Viewport(), First: first, Single: len(ids) == 1 && ids[0] == v.Selected}
+	}
+	v.OnPage = func(page desktopmodel.HistoryPage, previous []browse.Entry) {
+		first, _ := d.list.VisibleRange()
+		var anchor string
+		if page.Kind == "" && !page.FollowedHead && first >= 0 && first < len(previous) {
+			anchor = previous[first].ID
 		}
-	}
-	reused := len(page.Rows) - len(batch)
-	if reused == 0 {
-		d.entries = batch
-	} else {
-		if reused < len(d.entries) {
-			d.entries = slices.Concat(d.entries[len(d.entries)-reused:], batch)
-			return
+		if anchor != "" && (first >= len(v.Rows) || v.Rows[first].ID != anchor) {
+			d.list.AnchorNextLayout(anchor)
 		}
-		d.entries = append(d.entries, batch...)
+		d.applyListSelection(page)
 	}
-}
-
-func (d *historyView) retainedDetail(page desktopmodel.HistoryPage, items map[string]localdata.HistoryItem) *entry {
-	id := page.Selected
-	it, ok := items[id]
-	if !ok || slices.ContainsFunc(page.Rows, func(row desktopmodel.HistoryRow) bool { return row.ID == id }) {
-		return nil
-	}
-	old := d.live.items[id]
-	v := projectHistory(it)
-	if prev := d.current(); prev != nil && prev.id == id && !history.ContentChanged(old, it) {
-		v.title, v.preview, v.highlights = prev.title, prev.preview, prev.highlights
-	}
-	if cached, ok := d.live.Details.Cached(id); ok {
-		projectDetail(&v, cached, d.live.media[id])
-	}
-	return &v
 }

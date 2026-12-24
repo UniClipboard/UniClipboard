@@ -84,7 +84,7 @@ func scenarioSheetMotion(t *testing.T) {
 							if !ok {
 								t.Fatal("missing inline tag editor")
 							}
-							originalTags := slices.Clone(d.current().tags)
+							originalTags := slices.Clone(d.live.read.Current().Tags)
 							const name = "motion-inline-tag"
 							tt.Type(name)
 							switch closeBy {
@@ -105,14 +105,14 @@ func scenarioSheetMotion(t *testing.T) {
 							confirmed := closeBy == "done"
 							if confirmed {
 								waitFixtureView(t, tt, func() bool {
-									current := d.current()
-									return d.tagByID(name) != nil && current != nil && slices.Contains(current.tags, name)
+									current := d.live.read.Current()
+									return d.live.read.TagByID(name) != nil && current != nil && slices.Contains(current.Tags, name)
 								})
 							}
-							if (d.tagByID(name) != nil) != confirmed || slices.Contains(d.current().tags, name) != confirmed {
+							if (d.live.read.TagByID(name) != nil) != confirmed || slices.Contains(d.live.read.Current().Tags, name) != confirmed {
 								t.Fatal("inline tag confirmation/cancellation changed the wrong state")
 							}
-							if !confirmed && !slices.Equal(originalTags, d.current().tags) {
+							if !confirmed && !slices.Equal(originalTags, d.live.read.Current().Tags) {
 								t.Fatal("inline tag cancellation changed existing assignments")
 							}
 							results = append(results, receipt{Theme: theme, Sheet: sheet, Close: closeBy, Presentation: "inline", ReducedMotion: reduced, EnterY: editor.Bounds.Y})

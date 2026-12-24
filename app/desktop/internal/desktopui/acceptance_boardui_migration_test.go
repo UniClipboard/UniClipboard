@@ -140,10 +140,10 @@ func scenarioBoardUIProductionMigration(t *testing.T) {
 				// longer choose a skin on any host. They are not native OS acceptance.
 				t.Setenv("UNIC_UI_SKIN", override)
 				d := newFixtureDesktop(t, "history", theme)
-				selected := d.selected
-				titles := make([]string, len(d.entries))
-				for i := range d.entries {
-					titles[i] = d.entries[i].title
+				selected := d.live.read.Selected
+				titles := make([]string, len(d.live.read.Rows))
+				for i := range d.live.read.Rows {
+					titles[i] = d.live.read.Rows[i].Title
 				}
 				var observed ui.Theme
 				view := func() { c := ui.Current(); d.view(); observed = *c.Theme() }
@@ -183,11 +183,11 @@ func scenarioBoardUIProductionMigration(t *testing.T) {
 				if d.page != "history" || !tt.HasText(d.tr("资料库")) {
 					t.Fatal("return to history failed")
 				}
-				if d.selected != selected {
+				if d.live.read.Selected != selected {
 					t.Fatal("settings navigation lost history selection")
 				}
-				for i := range d.entries {
-					if d.entries[i].title != titles[i] {
+				for i := range d.live.read.Rows {
+					if d.live.read.Rows[i].Title != titles[i] {
 						t.Fatal("settings changed history data")
 					}
 				}

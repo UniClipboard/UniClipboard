@@ -4,12 +4,14 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"mime"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
+	devmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
 
 	pluginui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/plugins"
 
@@ -20,7 +22,6 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/delivery"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
-	deviceui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/devices"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
@@ -32,7 +33,7 @@ var (
 )
 
 func (d *viewState) sidebar(k desktopkit.Kit) {
-	k.SidebarNav(&d.nav, desktopkit.SidebarNavProps{
+	k.SidebarNav(&d.live.read.Scope, desktopkit.SidebarNavProps{
 		Label: d.tr("资料库"), ReadSections: d.historySidebarSections, ReadCount: d.historySidebarCount,
 		OnEvent: func() {
 			d.handleHistorySidebar()
@@ -44,22 +45,22 @@ func (d *viewState) sidebar(k desktopkit.Kit) {
 func (d *viewState) historySidebarSections() []desktopkit.SidebarNavSection {
 	d.updates.history.Signal().Get()
 	tags := []desktopkit.SidebarNavItem{}
-	for _, tag := range d.tags {
-		if !tag.sidebar {
+	for _, tag := range d.live.read.Tags {
+		if !tag.Sidebar {
 			continue
 		}
-		tags = append(tags, desktopkit.SidebarNavItem{ID: "tag:" + tag.id, Label: d.tagLabel(tag.id), Swatch: tag.color})
+		tags = append(tags, desktopkit.SidebarNavItem{ID: "tag:" + tag.ID, Label: d.live.read.TagLabel(tag.ID), Swatch: tag.Color})
 	}
 	devices := []desktopkit.SidebarNavItem{}
-	for _, v := range d.devices {
-		if v.id == "local" {
+	for _, v := range d.live.read.Sources {
+		if v.ID == "local" {
 			continue
 		}
-		devices = append(devices, deviceui.SourceItem(d.tr, v.id, v.name, v.deviceInfo, v.online, v.connecting))
+		devices = append(devices, sourceItem(d.tr, v.ID, v.Name, v.DeviceInfo, v.Online, v.Connecting))
 	}
 	return []desktopkit.SidebarNavSection{
 		{ID: "library", Items: []desktopkit.SidebarNavItem{{ID: "all", Label: d.tr("全部项目"), Icon: desktopkit.IconHistory}, {ID: "pinned", Label: d.tr("已收藏"), Icon: desktopkit.IconPin}}},
-		{ID: "tags", Title: d.tr("标签"), Items: tags, Action: &desktopkit.NavAction{Label: d.tr("管理标签"), Icon: desktopkit.IconAdd}, More: &desktopkit.NavAction{Label: fmt.Sprintf(d.tr("全部标签 · %d"), len(d.tags))}},
+		{ID: "tags", Title: d.tr("标签"), Items: tags, Action: &desktopkit.NavAction{Label: d.tr("管理标签"), Icon: desktopkit.IconAdd}, More: &desktopkit.NavAction{Label: fmt.Sprintf(d.tr("全部标签 · %d"), len(d.live.read.Tags))}},
 		{ID: "devices", Title: d.tr("设备"), Items: devices, Action: &desktopkit.NavAction{Label: d.tr("设备管理"), Icon: desktopkit.IconChevronRight}},
 	}
 }
@@ -71,7 +72,7 @@ func (d *viewState) historySidebarCount(id string) string {
 	if id == "all" {
 		return d.historyCountLabel()
 	}
-	count, ok := d.live.History.ScopeCount(id)
+	count, ok := d.live.read.History.ScopeCount(id)
 	if !ok {
 		return ""
 	}
@@ -79,30 +80,30 @@ func (d *viewState) historySidebarCount(id string) string {
 }
 
 func (d *viewState) handleHistorySidebar() {
-	cmd, section := d.nav.Command()
+	cmd, section := d.live.read.Scope.Command()
 	if section == "tags" && (cmd == desktopkit.NavSectionAction || cmd == desktopkit.NavMore) {
 		d.tagsOpen = true
 	}
 	manageDevices := section == "devices" && cmd == desktopkit.NavSectionAction
-	if d.nav.Changed() || manageDevices {
-		defer d.live.wake()
-		d.notice = ""
+	if d.live.read.Scope.Changed() || manageDevices {
+		defer d.live.owner.Post()
+		d.live.notice = ""
 		switch {
 		case manageDevices:
 			if len(d.live.Devices.Reviews()) > 0 {
 				d.openPendingDevice("")
 			} else {
 				d.setWorkspace("devices")
-				d.nav.SetValue("all")
+				d.live.read.Scope.SetValue("all")
 			}
-		case strings.HasPrefix(d.nav.Value, "tag:"):
-			d.search.tags, d.search.sources = []string{strings.TrimPrefix(d.nav.Value, "tag:")}, nil
-		case strings.HasPrefix(d.nav.Value, "device:"):
-			d.search.sources, d.search.tags = []string{strings.TrimPrefix(d.nav.Value, "device:")}, nil
+		case strings.HasPrefix(d.live.read.Scope.Value, "tag:"):
+			d.live.read.Search.Tags, d.live.read.Search.Sources = []string{strings.TrimPrefix(d.live.read.Scope.Value, "tag:")}, nil
+		case strings.HasPrefix(d.live.read.Scope.Value, "device:"):
+			d.live.read.Search.Sources, d.live.read.Search.Tags = []string{strings.TrimPrefix(d.live.read.Scope.Value, "device:")}, nil
 		default:
-			d.search.tags, d.search.sources = nil, nil
-			if d.nav.Value == "pinned" {
-				d.search.favorite = false
+			d.live.read.Search.Tags, d.live.read.Search.Sources = nil, nil
+			if d.live.read.Scope.Value == "pinned" {
+				d.live.read.Search.Favorite = false
 			}
 		}
 		if d.compact {
@@ -114,12 +115,12 @@ func (d *viewState) handleHistorySidebar() {
 func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func()) frame.Workspace {
 	c := ui.Current()
 	revision := d.updates.history.Signal()
-	layout := ui.NewSignal(d.layout)
+	layout := ui.NewSignal(d.live.read.Layout)
 	cardSize := ui.NewSignal(d.gridSize)
 	sortOpen := ui.NewSignal(false)
 	ui.Watch(sortOpen.Get, func(open, _ bool) { d.sortMenuOpen = open })
 	ui.Watch(revision.Get, func(_, _ uint64) {
-		layout.Set(d.layout)
+		layout.Set(d.live.read.Layout)
 		cardSize.Set(d.gridSize)
 		sortOpen.Set(d.sortMenuOpen)
 	})
@@ -137,9 +138,9 @@ func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func())
 	}
 	ui.Watch(func() bool { return metrics().Narrow }, func(narrow, _ bool) {
 		if narrow && !d.wasNarrow {
-			d.narrowSearchOpen = d.search.wasFocused || d.search.restore || d.filterOpen
-			d.search.restore = d.search.restore || d.search.wasFocused
-			d.search.hadActivity = d.search.hadActivity || d.narrowSearchOpen
+			d.narrowSearchOpen = d.live.read.Search.WasFocused || d.live.read.Search.Restore || d.filterOpen
+			d.live.read.Search.Restore = d.live.read.Search.Restore || d.live.read.Search.WasFocused
+			d.live.read.Search.HadActivity = d.live.read.Search.HadActivity || d.narrowSearchOpen
 		} else if !narrow && d.wasNarrow {
 			d.narrowSearchOpen = false
 		}
@@ -148,11 +149,11 @@ func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func())
 	})
 	detailOpen := func() bool {
 		revision.Get()
-		return d.layout != "grid" && d.detailOpen
+		return d.live.read.Layout != "grid" && d.detailOpen
 	}
 	drawerOpen := func() bool {
 		revision.Get()
-		return d.layout == "grid" && d.inspector && d.current() != nil
+		return d.live.read.Layout == "grid" && d.inspector && d.live.read.Current() != nil
 	}
 	closeDetail := func() {
 		d.inspector, d.detailOpen = false, false
@@ -162,7 +163,7 @@ func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func())
 		switch {
 		case drawerOpen():
 			closeDetail()
-		case len(d.filtered()) == 0 && (d.searchSnapshot().HasActiveSearchOrFilter() || d.isSearchUnavailableState()) &&
+		case len(d.filtered()) == 0 && (d.live.read.Filters().HasActiveSearchOrFilter() || d.isSearchUnavailableState()) &&
 			!d.tagsOpen && !d.tagEditor.open && !d.actionResult.open && !d.peers.SheetOpen() &&
 			d.confirm == nil && !d.filterOpen && !d.sortMenuOpen && !d.narrowSearchOpen:
 			d.clearAllHistoryFilters()
@@ -180,7 +181,7 @@ func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func())
 				switch {
 				case d.isSearchUnavailableState():
 					return "—"
-				case len(items) == 0 && d.live.foregroundLoading && !d.live.loaded:
+				case len(items) == 0 && d.live.read.ForegroundLoading && !d.live.read.Loaded:
 					return ""
 				default:
 					return strconv.Itoa(len(items))
@@ -188,9 +189,9 @@ func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func())
 			},
 			ReadSubtitleMuted: func() bool {
 				revision.Get()
-				return d.live.loaded && d.live.showForegroundLoading() && d.live.displayedKey != d.liveQueryKey()
+				return d.live.read.Loaded && d.live.read.ShowForegroundLoading() && d.live.read.DisplayedKey != d.live.read.QueryKey()
 			},
-			ReadToolbarLoading: func() bool { revision.Get(); return d.live.showForegroundLoading() },
+			ReadToolbarLoading: func() bool { revision.Get(); return d.live.read.ShowForegroundLoading() },
 			Sidebar:            func() { d.sidebar(k) },
 			DetailOpen:         detailOpen,
 			BackLabel:          d.tr("返回历史"),
@@ -204,8 +205,8 @@ func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func())
 			ReadSearchTakeover: func() bool { revision.Get(); return metrics().Narrow && d.narrowSearchOpen },
 			SearchCloseLabel:   d.tr("收起搜索"),
 			OnSearchClose: func() {
-				d.narrowSearchOpen, d.filterOpen, d.search.open = false, false, false
-				d.search.returnFocus = true
+				d.narrowSearchOpen, d.filterOpen, d.live.read.Search.Open = false, false, false
+				d.live.read.Search.ReturnFocus = true
 				d.publishView()
 			},
 			Drawer: func() {
@@ -225,9 +226,9 @@ func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func())
 		Body: func() {
 			stage := ui.Row().Key("v3-layout-stage").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch),
 				style.Overflow(style.Clip)).Role(ui.RoleRegion).Label(d.historyHeadingTitle()).TabStop(false)
-			ui.Watch(func() bool { revision.Get(); return d.search.focusHistory }, func(focus, _ bool) {
+			ui.Watch(func() bool { revision.Get(); return d.live.read.Search.FocusHistory }, func(focus, _ bool) {
 				if focus {
-					d.search.focusHistory = false
+					d.live.read.Search.FocusHistory = false
 					stage.Focus(ui.FocusOptions{PreventScroll: true})
 				}
 			})
@@ -245,11 +246,11 @@ func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func())
 
 func (d *viewState) renderHistoryQuickLook(k desktopkit.Kit) {
 	revision := d.updates.history.Signal()
-	ui.Show(func() bool { revision.Get(); return d.quickLook && d.current() != nil }, func() {
-		v := d.current()
+	ui.Show(func() bool { revision.Get(); return d.quickLook && d.live.read.Current() != nil }, func() {
+		v := d.live.read.Current()
 		image := d.entryImage(*v)
 		copyLabel := "复制图片"
-		if v.kind == desktopkit.KindFile {
+		if v.Kind == desktopkit.KindFile {
 			copyLabel = "复制文件"
 		}
 		open := ui.NewSignal(true)
@@ -260,8 +261,8 @@ func (d *viewState) renderHistoryQuickLook(k desktopkit.Kit) {
 			}
 		})
 		k.QuickLook(desktopkit.QuickLookProps{
-			Open: open, Title: desktopkit.SingleLineText(d.entryTitle(*v)), CloseLabel: d.tr("关闭预览"),
-			Src: image.source, Alt: v.title, ImageDrawOver: image.drawOver(), PrimaryLabel: d.tr(copyLabel),
+			Open: open, Title: desktopkit.SingleLineText(d.live.read.EntryTitle(*v)), CloseLabel: d.tr("关闭预览"),
+			Src: image.Source, Alt: v.Title, ImageDrawOver: image.DrawOver(), PrimaryLabel: d.tr(copyLabel),
 			OnPrimary: func() { d.useEntry(); open.Set(false) },
 		}, nil)
 	})
@@ -291,7 +292,7 @@ func (d *viewState) renderHistoryLayoutControls(k desktopkit.Kit, layout *ui.Sig
 						style.BorderColor(k.Color("text-tertiary")), style.NoShrink(true)).AccessHidden(true)
 				})
 		})
-		ui.DynamicOn(func() engineapi.HistorySearchSort { revision.Get(); return d.historySortMode() }, func(sortMode engineapi.HistorySearchSort) {
+		ui.DynamicOn(func() engineapi.HistorySearchSort { revision.Get(); return d.live.read.SortMode() }, func(sortMode engineapi.HistorySearchSort) {
 			sortLabel := d.tr("最近使用")
 			if sortMode == engineapi.HistorySearchSortCreatedAt {
 				sortLabel = d.tr("入库时间")
@@ -305,7 +306,7 @@ func (d *viewState) renderHistoryLayoutControls(k desktopkit.Kit, layout *ui.Sig
 					{ID: string(engineapi.HistorySearchSortCreatedAt), Label: d.tr("入库时间"), Subtitle: d.tr("按首次记录时间倒序"), Checked: sortMode == engineapi.HistorySearchSortCreatedAt},
 				},
 				OnChoose: func(id string) {
-					d.setHistorySortMode(engineapi.HistorySearchSort(id), d.editSettingsThen)
+					d.live.read.SetSortMode(engineapi.HistorySearchSort(id), d.editSettingsThen)
 					d.publishView()
 				},
 			}).Key("history-sort").Style(style.Margin(0, 6, 0, 0))
@@ -317,7 +318,7 @@ func (d *viewState) renderHistoryLayoutControls(k desktopkit.Kit, layout *ui.Sig
 				{Value: "grid", Label: d.tr("网格"), Icon: desktopkit.IconGrid, IconOnly: true},
 			},
 		}).Key("layout").OnChange(func() {
-			d.layout = layout.Peek()
+			d.live.read.Layout = layout.Peek()
 			closeDetail()
 		})
 	})
@@ -332,8 +333,8 @@ func (d *viewState) historyBody(k desktopkit.Kit, mode string, scale float32, de
 	state := func() historyContentState {
 		revision.Get()
 		empty := len(d.filtered()) == 0
-		return historyContentState{empty: empty, cold: empty && d.live.foregroundLoading && !d.live.loaded,
-			waiting: empty && d.live.foregroundLoading, showLoading: empty && d.live.showForegroundLoading()}
+		return historyContentState{empty: empty, cold: empty && d.live.read.ForegroundLoading && !d.live.read.Loaded,
+			waiting: empty && d.live.read.ForegroundLoading, showLoading: empty && d.live.read.ShowForegroundLoading()}
 	}
 	dir := float32(-1)
 	if mode == "grid" {
@@ -370,7 +371,7 @@ func (d *viewState) historyBody(k desktopkit.Kit, mode string, scale float32, de
 func (d *viewState) renderHistoryResults(k desktopkit.Kit, mode string, state historyContentState) {
 	revision := d.updates.history.Signal()
 	results := ui.Column().Key("results-stage").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch))
-	desktopkit.ApplyStaleDimming(results, func() bool { revision.Get(); return !state.empty && d.live.showForegroundLoading() })
+	desktopkit.ApplyStaleDimming(results, func() bool { revision.Get(); return !state.empty && d.live.read.ShowForegroundLoading() })
 	results.Children(func() {
 		switch {
 		case state.cold && state.showLoading:
@@ -401,7 +402,7 @@ func (d *viewState) renderHistoryResults(k desktopkit.Kit, mode string, state hi
 				if d.list.MenuOpen() && hasRows {
 					return lastRows
 				}
-				lastRows = rowsVersion{d.live.appliedSerial, d.live.contentSerial, d.gridSize, d.live.displayedKey}
+				lastRows = rowsVersion{d.live.read.Revision, d.live.read.ContentRevision, d.gridSize, d.live.read.DisplayedKey}
 				hasRows = true
 				return lastRows
 			}, func(_ rowsVersion) { d.historyList(k, d.filtered()) })
@@ -409,86 +410,38 @@ func (d *viewState) renderHistoryResults(k desktopkit.Kit, mode string, state hi
 	})
 }
 
-func isImageFilename(name string) bool {
-	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(name)))
-	if ext == "" {
-		return false
-	}
-	if strings.HasPrefix(mime.TypeByExtension(ext), "image/") {
-		return true
-	}
-	switch ext {
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif":
-		return true
-	default:
-		return false
-	}
-}
-
 func (d *viewState) detailCached(id string) bool {
-	_, ok := d.live.Details.Cached(id)
+	_, ok := d.live.read.Details.Cached(id)
 	return ok
 }
 
-func (d *historyView) expectImagePreview(v entry) bool {
-	if v.kind == desktopkit.KindImage || v.image != nil {
-		return true
-	}
-	if v.kind != desktopkit.KindFile {
-		return false
-	}
-
-	if it, ok := d.live.items[v.id]; ok {
-		fileCount := 0
-		var size int64
-		for _, p := range it.Parts {
-			if p.Kind == "file" {
-				fileCount++
-				size = p.Size
-			}
-		}
-		if fileCount != 1 || size > history.StreamPreviewBytes {
-			return false
-		}
-	}
-
-	name := strings.TrimSpace(entryBodyText(v))
-	if name == "" {
-		name = strings.TrimSpace(v.title)
-	}
-	if name == "" || strings.Contains(name, "\n") {
-		return false
-	}
-	return isImageFilename(name)
-}
-
-func (d *viewState) previewTextWhileLoading(v entry) (string, bool) {
-	if !d.live.detailBusy || v.contentError != "" || v.preview == "" {
+func (d *viewState) previewTextWhileLoading(v browse.Entry) (string, bool) {
+	if !d.live.read.DetailBusy || v.ContentError != "" || v.Preview == "" {
 		return "", false
 	}
-	if v.kind != desktopkit.KindText && v.kind != desktopkit.KindCode {
+	if v.Kind != desktopkit.KindText && v.Kind != desktopkit.KindCode {
 		return "", false
 	}
-	if it, ok := d.live.items[v.id]; ok {
+	if it, ok := d.live.read.Items[v.ID]; ok {
 		for _, p := range it.Parts {
 			if p.MIME == "text/html" {
 				return "", false
 			}
 		}
 	}
-	return v.preview, true
+	return v.Preview, true
 }
 
-func (d *viewState) renderDetailImagePreview(k desktopkit.Kit, v entry, height float32) {
+func (d *viewState) renderDetailImagePreview(k desktopkit.Kit, v browse.Entry, height float32) {
 	img := d.entryImage(v)
-	upgrading := v.picture != nil && v.picture.edge > 0
+	upgrading := v.Picture != nil && v.Picture.Edge > 0
 	stage := ui.Box().Key("img-stage").Style(style.Width(style.Fill), style.Height(height), style.Overflow(style.Clip), style.Align(style.Center), style.Justify(style.Center))
 	stage.Children(func() {
-		if img.source == nil {
+		if img.Source == nil {
 			k.ShimmerBox(8).Key("img-skel").Style(style.Width(style.Fill), style.Height(style.Fill))
 			return
 		}
-		im := img.element().Fit(ui.Contain).Style(style.Width(style.Fill), style.Height(height),
+		im := img.Element().Fit(ui.Contain).Style(style.Width(style.Fill), style.Height(height),
 			style.Enter(style.Opacity(0)), ui.Animate(&ui.Transition{
 				Opacity: true, Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true},
 			}))
@@ -498,7 +451,7 @@ func (d *viewState) renderDetailImagePreview(k desktopkit.Kit, v entry, height f
 				im.Style(style.Scale(1.03))
 			}
 		}
-		if upgrading && d.live.showDetailLoading() {
+		if upgrading && d.live.read.ShowDetailLoading() {
 			ui.Row().Key("hd-badge").Style(style.Position(style.Absolute), style.Right(10), style.Bottom(10), style.Padding(4, 9), style.Radius(999), style.Gap(5), style.Align(style.Center), style.Background(style.RGBA(17, 17, 20, .64)), style.ZIndex(2)).Children(func() {
 				ui.Spinner().Key("spin").Style(style.Width(11), style.Height(11), style.TextColor(style.RGB(255, 255, 255)), style.NoShrink(true)).AccessHidden(true)
 				ui.Text(d.tr("正在加载原图…")).Key("lbl").Style(style.FontSize(11), style.TextColor(style.RGB(255, 255, 255)), style.SingleLine(true))
@@ -518,8 +471,8 @@ func (d *viewState) renderStreamingTailSkeleton(k desktopkit.Kit, padX float32, 
 	})
 }
 
-func (d *viewState) renderDetailLoadingSkeleton(k desktopkit.Kit, v entry, padY, padX float32) {
-	if v.kind == desktopkit.KindFolder {
+func (d *viewState) renderDetailLoadingSkeleton(k desktopkit.Kit, v browse.Entry, padY, padX float32) {
+	if v.Kind == desktopkit.KindFolder {
 		ui.Column().Key("folder-skel").Style(style.Padding(padY, padX), style.Gap(10), style.Width(style.Fill)).Children(func() {
 			widths := []float32{78, 64, 86, 52}
 			for i, w := range widths {
@@ -609,16 +562,9 @@ func (d *viewState) coldStartGridSkeleton(k desktopkit.Kit) {
 	})
 }
 
-func entryBodyText(v entry) string {
-	if v.text != "" {
-		return v.text
-	}
-	return v.preview
-}
-
-func listRowExcerpt(v entry, title string) string {
-	body := entryBodyText(v)
-	switch v.kind {
+func listRowExcerpt(v browse.Entry, title string) string {
+	body := browse.BodyText(v)
+	switch v.Kind {
 	case desktopkit.KindImage:
 		return ""
 	case desktopkit.KindFile, desktopkit.KindFolder:
@@ -663,10 +609,10 @@ func listRowExcerpt(v entry, title string) string {
 	}
 }
 
-func (d *viewState) historyList(k desktopkit.Kit, items []entry) {
+func (d *viewState) historyList(k desktopkit.Kit, items []browse.Entry) {
 	groups := []desktopkit.ListGroup{}
 	for _, v := range items {
-		day := strings.Fields(d.entryDisplayDate(v))[0]
+		day := strings.Fields(d.live.read.EntryDisplayDate(v))[0]
 		if len(groups) == 0 || groups[len(groups)-1].Title != day {
 			groups = append(groups, desktopkit.ListGroup{ID: day, Title: day})
 		}
@@ -680,7 +626,7 @@ func (d *viewState) historyList(k desktopkit.Kit, items []entry) {
 		groups[i].Title = d.tr(groups[i].Title)
 	}
 	onEvent := func() { d.handleHistoryListEvent(d.filtered()) }
-	if d.layout == "grid" {
+	if d.live.read.Layout == "grid" {
 		cards := make([]desktopkit.GridItem, 0, len(items))
 		for _, v := range items {
 			cards = append(cards, d.historyGridCard(v))
@@ -696,30 +642,30 @@ func (d *viewState) historyList(k desktopkit.Kit, items []entry) {
 
 }
 
-func (d *viewState) historyGridCard(v entry) desktopkit.GridItem {
-	id := v.id
-	displayDate := d.entryDisplayDate(v)
+func (d *viewState) historyGridCard(v browse.Entry) desktopkit.GridItem {
+	id := v.ID
+	displayDate := d.live.read.EntryDisplayDate(v)
 	shortTime := strings.TrimPrefix(strings.TrimPrefix(displayDate, "今天 "), "昨天 ")
 	sourceName := d.historySourceName(v)
 	meta := sourceName
-	if v.size != "" && v.kind != desktopkit.KindImage {
-		meta += " · " + v.size
+	if v.Size != "" && v.Kind != desktopkit.KindImage {
+		meta += " · " + v.Size
 	}
 	card := desktopkit.GridItem{
-		ID:            v.id,
-		Title:         d.entryTitle(v),
-		Subtitle:      sourceName + " · " + d.displayDate(displayDate),
-		Kind:          v.kind,
-		KindLabel:     d.tr(kindName(v.kind)),
-		Text:          entryBodyText(v),
+		ID:            v.ID,
+		Title:         d.live.read.EntryTitle(v),
+		Subtitle:      sourceName + " · " + d.live.read.DisplayDate(displayDate),
+		Kind:          v.Kind,
+		KindLabel:     d.tr(kindName(v.Kind)),
+		Text:          browse.BodyText(v),
 		Time:          shortTime,
 		Meta:          meta,
-		SourceIcon:    d.plugins.SyncImage(v.sourceBackendID),
-		SourceAppName: v.sourceAppName,
-		SourceAppIcon: v.sourceAppIcon,
-		Pinned:        v.pinned,
+		SourceIcon:    d.plugins.SyncImage(v.SourceBackendID),
+		SourceAppName: v.SourceAppName,
+		SourceAppIcon: v.SourceAppIcon,
+		Pinned:        v.Pinned,
 		Tags:          d.historyUserTags(v),
-		Highlight:     d.historyHighlightTerms(v),
+		Highlight:     d.live.read.RowTerms(v),
 		CopyLabel:     d.tr("复制"),
 		PinLabel:      d.tr("切换收藏"),
 		OnCopy: func() {
@@ -728,47 +674,47 @@ func (d *viewState) historyGridCard(v entry) desktopkit.GridItem {
 			d.useEntry()
 		},
 		OnPin: func() {
-			d.toggleFavorites([]string{id})
+			d.live.toggleFavorites([]string{id})
 		},
 	}
-	if v.kind == desktopkit.KindImage || (v.kind == desktopkit.KindFile && d.expectImagePreview(v)) {
-		if img := d.entryImage(v); img.source != nil {
-			card.Media = func() { img.element().Fit(ui.Cover).Style(style.Width(style.Fill), style.Grow(1)) }
-		} else if v.kind == desktopkit.KindImage || !d.detailCached(id) {
+	if v.Kind == desktopkit.KindImage || (v.Kind == desktopkit.KindFile && d.live.read.ExpectImagePreview(v)) {
+		if img := d.entryImage(v); img.Source != nil {
+			card.Media = func() { img.Element().Fit(ui.Cover).Style(style.Width(style.Fill), style.Grow(1)) }
+		} else if v.Kind == desktopkit.KindImage || !d.detailCached(id) {
 			card.ImageLoading = true
 		}
 	}
-	if v.linkPreview != nil {
+	if v.LinkPreview != nil {
 		card.KindLabel = d.tr("链接")
-		card.LinkSite = v.linkPreview.siteName
-		card.LinkTitle = v.linkPreview.title
-		card.LinkDescription = v.linkPreview.description
-		card.LinkFavicon = v.linkPreview.favicon
-		if v.linkPreview.thumbnail != nil && v.linkPreview.thumbnail.bitmap != nil {
-			card.LinkImage = v.linkPreview.thumbnail.bitmap
-			card.LinkImageDrawOver = bitmapDrawOver(v.linkPreview.thumbnail)
+		card.LinkSite = v.LinkPreview.SiteName
+		card.LinkTitle = v.LinkPreview.Title
+		card.LinkDescription = v.LinkPreview.Description
+		card.LinkFavicon = v.LinkPreview.Favicon
+		if v.LinkPreview.Thumbnail != nil && v.LinkPreview.Thumbnail.Bitmap != nil {
+			card.LinkImage = v.LinkPreview.Thumbnail.Bitmap
+			card.LinkImageDrawOver = browse.BitmapDrawOver(v.LinkPreview.Thumbnail)
 		}
 	}
-	if v.verificationCode != "" {
+	if v.VerificationCode != "" {
 		card.KindLabel = d.tr("验证码")
-		card.VerificationCode = v.verificationCode
+		card.VerificationCode = v.VerificationCode
 	}
-	if v.colorPreview != nil {
-		swatch := displayColor(*v.colorPreview)
+	if v.ColorPreview != nil {
+		swatch := browse.DisplayColor(*v.ColorPreview)
 		card.ColorSwatch = &swatch
-		card.Title, card.Text = v.colorPreview.Hex(), v.colorPreview.Hex()
+		card.Title, card.Text = v.ColorPreview.Hex(), v.ColorPreview.Hex()
 		card.KindLabel = d.tr("颜色")
 	}
-	if v.jsonPreview != nil {
-		card.Title, card.Text = d.jsonPreviewTitle(*v.jsonPreview), ""
+	if v.JSONPreview != nil {
+		card.Title, card.Text = d.live.read.JSONPreviewTitle(*v.JSONPreview), ""
 		card.KindLabel = "JSON"
 	}
-	if v.qrPreview != "" {
-		card.Title = d.qrPreviewTitle(v.qrPreview)
+	if v.QRPreview != "" {
+		card.Title = d.live.read.QRPreviewTitle(v.QRPreview)
 		card.Meta = card.Title + " · " + meta
 	}
-	if v.videoPreview != nil {
-		vp := *v.videoPreview
+	if v.VideoPreview != nil {
+		vp := *v.VideoPreview
 		card.KindLabel = d.tr("视频")
 		card.VideoPreview = &desktopkit.GridVideoPreview{
 			Container:  vp.Container,
@@ -783,30 +729,30 @@ func (d *viewState) historyGridCard(v entry) desktopkit.GridItem {
 	return card
 }
 
-func (d *viewState) historyListRow(v entry) desktopkit.ItemListItem {
-	id := v.id
+func (d *viewState) historyListRow(v browse.Entry) desktopkit.ItemListItem {
+	id := v.ID
 	title, excerpt := d.historyRowText(v)
-	shortTime := strings.TrimPrefix(strings.TrimPrefix(d.entryDisplayDate(v), "今天 "), "昨天 ")
+	shortTime := strings.TrimPrefix(strings.TrimPrefix(d.live.read.EntryDisplayDate(v), "今天 "), "昨天 ")
 	sourceName := d.historySourceName(v)
-	sourceIcon := d.plugins.SyncImage(v.sourceBackendID)
+	sourceIcon := d.plugins.SyncImage(v.SourceBackendID)
 	meta := d.historyRowMetadata(v, sourceName, sourceIcon)
 	row := desktopkit.ItemListItem{
-		ID:            v.id,
+		ID:            v.ID,
 		Title:         title,
 		Subtitle:      sourceName + " · " + shortTime,
-		Highlight:     d.historyHighlightTerms(v),
+		Highlight:     d.live.read.RowTerms(v),
 		CardRow:       true,
-		Monospace:     v.verificationCode != "" || v.colorPreview != nil,
+		Monospace:     v.VerificationCode != "" || v.ColorPreview != nil,
 		Excerpt:       excerpt,
-		ExcerptKind:   v.kind,
+		ExcerptKind:   v.Kind,
 		Time:          shortTime,
 		Meta:          meta,
 		SourceIcon:    sourceIcon,
-		SourceAppName: v.sourceAppName,
-		SourceAppIcon: v.sourceAppIcon,
-		Kind:          v.kind,
-		KindLabel:     d.tr(kindName(v.kind)),
-		Pinned:        v.pinned,
+		SourceAppName: v.SourceAppName,
+		SourceAppIcon: v.SourceAppIcon,
+		Kind:          v.Kind,
+		KindLabel:     d.tr(kindName(v.Kind)),
+		Pinned:        v.Pinned,
 		Tags:          d.historyUserTags(v),
 		CopyLabel:     d.tr("复制"),
 		OnCopy: func() {
@@ -815,106 +761,106 @@ func (d *viewState) historyListRow(v entry) desktopkit.ItemListItem {
 			d.useEntry()
 		},
 	}
-	if v.linkPreview != nil {
+	if v.LinkPreview != nil {
 		row.KindLabel = d.tr("链接")
 	}
-	if v.colorPreview != nil {
-		swatch := displayColor(*v.colorPreview)
+	if v.ColorPreview != nil {
+		swatch := browse.DisplayColor(*v.ColorPreview)
 		row.ColorSwatch = &swatch
 	}
-	if v.videoPreview != nil {
-		row.VideoBadge = v.videoPreview.Container
+	if v.VideoPreview != nil {
+		row.VideoBadge = v.VideoPreview.Container
 		row.KindLabel = d.tr("视频")
 	}
-	if v.kind == desktopkit.KindImage || (v.kind == desktopkit.KindFile && d.expectImagePreview(v)) {
+	if v.Kind == desktopkit.KindImage || (v.Kind == desktopkit.KindFile && d.live.read.ExpectImagePreview(v)) {
 		img := d.entryImage(v)
-		row.Image, row.ImageDrawOver = img.source, img.drawOver()
-		row.ImageLoading = row.Image == nil && (v.kind == desktopkit.KindImage || !d.detailCached(id))
+		row.Image, row.ImageDrawOver = img.Source, img.DrawOver()
+		row.ImageLoading = row.Image == nil && (v.Kind == desktopkit.KindImage || !d.detailCached(id))
 	}
 	return row
 }
 
-func (d *viewState) historyRowText(v entry) (string, string) {
-	title := d.entryTitle(v)
+func (d *viewState) historyRowText(v browse.Entry) (string, string) {
+	title := d.live.read.EntryTitle(v)
 	excerpt := listRowExcerpt(v, title)
-	if lp := v.linkPreview; lp != nil {
-		if lp.title != "" {
-			title = lp.title
+	if lp := v.LinkPreview; lp != nil {
+		if lp.Title != "" {
+			title = lp.Title
 		}
-		if lp.description != "" {
-			excerpt = lp.description
-		} else if rawURL := strings.TrimSpace(v.text); rawURL != "" && rawURL != title {
+		if lp.Description != "" {
+			excerpt = lp.Description
+		} else if rawURL := strings.TrimSpace(v.Text); rawURL != "" && rawURL != title {
 			excerpt = rawURL
 		}
 	}
-	if v.verificationCode != "" {
-		title = v.verificationCode
+	if v.VerificationCode != "" {
+		title = v.VerificationCode
 		excerpt = listRowExcerpt(v, title)
 	}
-	if v.colorPreview != nil {
-		title, excerpt = v.colorPreview.Hex(), ""
+	if v.ColorPreview != nil {
+		title, excerpt = v.ColorPreview.Hex(), ""
 	}
-	if v.jsonPreview != nil {
-		title, excerpt = d.jsonPreviewTitle(*v.jsonPreview), ""
+	if v.JSONPreview != nil {
+		title, excerpt = d.live.read.JSONPreviewTitle(*v.JSONPreview), ""
 	}
-	if v.qrPreview != "" {
-		title, excerpt = d.qrPreviewTitle(v.qrPreview), ""
+	if v.QRPreview != "" {
+		title, excerpt = d.live.read.QRPreviewTitle(v.QRPreview), ""
 	}
-	if v.videoPreview != nil {
-		excerpt = d.videoPreviewExcerpt(*v.videoPreview)
+	if v.VideoPreview != nil {
+		excerpt = d.videoPreviewExcerpt(*v.VideoPreview)
 	}
-	if v.archivePreview != nil {
-		excerpt = d.archivePreviewExcerpt(*v.archivePreview)
+	if v.ArchivePreview != nil {
+		excerpt = d.archivePreviewExcerpt(*v.ArchivePreview)
 	}
-	if v.tablePreview != nil {
-		excerpt = d.tablePreviewExcerpt(*v.tablePreview)
+	if v.TablePreview != nil {
+		excerpt = d.tablePreviewExcerpt(*v.TablePreview)
 	}
 	return title, excerpt
 }
 
-func (d *viewState) historyRowMetadata(v entry, sourceName string, sourceIcon ui.ImageSource) string {
+func (d *viewState) historyRowMetadata(v browse.Entry, sourceName string, sourceIcon ui.ImageSource) string {
 	meta := sourceName
-	if v.sourceAppName != "" && sourceIcon != nil {
-		meta += " · " + v.sourceAppName
-	} else if v.sourceAppName != "" {
-		meta = v.sourceAppName + " · " + meta
-	} else if v.size != "" {
-		meta += " · " + v.size
+	if v.SourceAppName != "" && sourceIcon != nil {
+		meta += " · " + v.SourceAppName
+	} else if v.SourceAppName != "" {
+		meta = v.SourceAppName + " · " + meta
+	} else if v.Size != "" {
+		meta += " · " + v.Size
 	}
-	if v.verificationCode != "" {
+	if v.VerificationCode != "" {
 		meta = d.tr("验证码") + " · " + meta
 	}
-	if v.colorPreview != nil {
+	if v.ColorPreview != nil {
 		meta = d.tr("颜色") + " · " + meta
 	}
-	if v.videoPreview != nil {
+	if v.VideoPreview != nil {
 		meta = d.tr("视频") + " · " + meta
 	}
-	if v.archivePreview != nil {
+	if v.ArchivePreview != nil {
 		meta = d.tr("压缩包") + " · " + meta
 	}
-	if v.tablePreview != nil {
+	if v.TablePreview != nil {
 		meta = d.tr("表格") + " · " + meta
 	}
 	return meta
 }
 
-func (d *viewState) historyUserTags(v entry) []desktopkit.GridTag {
+func (d *viewState) historyUserTags(v browse.Entry) []desktopkit.GridTag {
 	var tags []desktopkit.GridTag
-	for _, name := range v.tags {
-		if tag := d.tagByID(name); tag != nil && tag.builtin {
+	for _, name := range v.Tags {
+		if tag := d.live.read.TagByID(name); tag != nil && tag.Builtin {
 			continue
 		}
-		tags = append(tags, desktopkit.GridTag{Label: d.tagLabel(name), Color: d.tagColor(name)})
+		tags = append(tags, desktopkit.GridTag{Label: d.live.read.TagLabel(name), Color: d.live.read.TagColor(name)})
 	}
 	return tags
 }
 
-func (d *viewState) handleHistoryListEvent(items []entry) {
+func (d *viewState) handleHistoryListEvent(items []browse.Entry) {
 	first, last := d.list.VisibleRange()
 	if first >= 0 && last >= first {
-		d.live.prefetchDetails(&d.historyView, items, first, last)
-		d.live.browseRange(&d.historyView, first, last, len(items))
+		d.live.read.Prefetch(items, first, last)
+		d.live.read.BrowseRange(first, last, len(items))
 	}
 	changed := false
 
@@ -922,13 +868,13 @@ func (d *viewState) handleHistoryListEvent(items []entry) {
 		if ids := d.list.Selection(); len(ids) > 0 {
 			changed = true
 			d.setActiveEntry(ids[0])
-			d.notice, d.detailOpen, d.inspector = "", true, true
+			d.live.notice, d.detailOpen, d.inspector = "", true, true
 		}
-	} else if id, ok := d.list.Clicked(); ok && d.layout == "grid" {
+	} else if id, ok := d.list.Clicked(); ok && d.live.read.Layout == "grid" {
 		if ids := d.list.Selection(); len(ids) == 1 {
 			changed = true
 			d.setActiveEntry(id)
-			d.notice, d.detailOpen, d.inspector = "", true, true
+			d.live.notice, d.detailOpen, d.inspector = "", true, true
 		}
 	}
 	if id, ok := d.list.Activated(); ok {
@@ -944,7 +890,7 @@ func (d *viewState) handleHistoryListEvent(items []entry) {
 		case cmd == "copy":
 			d.useEntry()
 		case cmd == "pin":
-			d.toggleFavorites(ids)
+			d.live.toggleFavorites(ids)
 		case cmd == "reveal" && len(ids) == 1:
 			d.revealHistoryItem(ids[0])
 		case strings.HasPrefix(cmd, "send:"):
@@ -958,7 +904,7 @@ func (d *viewState) handleHistoryListEvent(items []entry) {
 		}
 	}
 
-	d.live.loadDetail(&d.historyView)
+	d.live.read.LoadDetail()
 
 	if ids, ok := d.list.DeleteRequested(); ok && len(ids) > 0 {
 		d.requestDelete(ids)
@@ -1020,7 +966,7 @@ func (d *viewState) historyActionsFor(id, idPrefix string, placements ...string)
 	if len(placements) == 0 {
 		return nil
 	}
-	item, ok := d.live.items[id]
+	item, ok := d.live.read.Items[id]
 	if !ok {
 		return nil
 	}
@@ -1039,7 +985,7 @@ func (d *viewState) historyActionsFor(id, idPrefix string, placements ...string)
 
 func (d *viewState) historyItemMenu(ids []string) []desktopkit.MenuEntry {
 	pinLabel := d.tr("收藏")
-	if d.live.History.AllFavorited(ids) {
+	if d.live.read.History.AllFavorited(ids) {
 		pinLabel = d.tr("取消收藏")
 	}
 	rawSend := d.sendMenuItems()
@@ -1082,7 +1028,7 @@ func (d *viewState) historyItemMenu(ids []string) []desktopkit.MenuEntry {
 
 func (d *viewState) canRevealHistoryItem(id string) bool {
 	l := d.live
-	return history.CanReveal(l.items[id], l.Settings.View().Config.Desktop.QuickOpen.RevealOrDefault())
+	return history.CanReveal(l.read.Items[id], l.Settings.View().Config.Desktop.QuickOpen.RevealOrDefault())
 }
 
 func (d *viewState) revealHistoryItem(id string) {
@@ -1091,7 +1037,7 @@ func (d *viewState) revealHistoryItem(id string) {
 	}
 	l := d.live
 	l.enqueue(func(ctx context.Context) func() {
-		path, unavailable := l.History.ResolveReveal(ctx, id)
+		path, unavailable := l.read.History.ResolveReveal(ctx, id)
 		return func() {
 			if l.Context.Err() != nil {
 				return
@@ -1103,22 +1049,22 @@ func (d *viewState) revealHistoryItem(id string) {
 			if unavailable {
 				opts.Description = d.tr("文件内容不可用。")
 			}
-			d.toastError(fmt.Sprintf(d.tr("「%s」执行失败"), d.revealInFolderLabel()), opts)
+			d.live.toastError(fmt.Sprintf(d.tr("「%s」执行失败"), d.revealInFolderLabel()), opts)
 		}
 	})
 }
 
-func (d *viewState) historySourceName(v entry) string {
-	if v.sourceBackendID != "" {
-		if name := d.plugins.SyncName(v.sourceBackendID); name != "" {
+func (d *viewState) historySourceName(v browse.Entry) string {
+	if v.SourceBackendID != "" {
+		if name := d.plugins.SyncName(v.SourceBackendID); name != "" {
 			return name
 		}
 	}
-	return d.sourceName(v.source)
+	return d.live.read.SourceName(v.Source)
 }
 
-func (d *viewState) historySourceLabel(v entry) string {
-	if v.source == string(engineapi.OriginKindExternal) {
+func (d *viewState) historySourceLabel(v browse.Entry) string {
+	if v.Source == string(engineapi.OriginKindExternal) {
 		return d.tr("同步渠道")
 	}
 	return d.tr("来源设备")
@@ -1126,28 +1072,28 @@ func (d *viewState) historySourceLabel(v entry) string {
 
 // sourceApplication shows the stored origin application's identity, independent
 // of the source device and the clipboard content preview.
-func (d *viewState) sourceApplication(k desktopkit.Kit, v entry) {
-	if v.sourceAppName == "" {
+func (d *viewState) sourceApplication(k desktopkit.Kit, v browse.Entry) {
+	if v.SourceAppName == "" {
 		return
 	}
-	tooltip := v.sourceAppName
-	if v.sourceAppID != "" && v.sourceAppID != v.sourceAppName {
-		tooltip += "\n" + v.sourceAppID
+	tooltip := v.SourceAppName
+	if v.SourceAppID != "" && v.SourceAppID != v.SourceAppName {
+		tooltip += "\n" + v.SourceAppID
 	}
 	ui.Row().Style(style.Gap(5), style.Align(style.Center), style.MinWidth(0), style.MaxWidth(180), style.Shrink(1)).
 		Role(ui.RoleGroup).Label(d.tr("来源应用")).Tooltip(tooltip).Children(func() {
-		if v.sourceAppIcon != nil {
-			ui.Image(func() ui.ImageSource { return v.sourceAppIcon }).Fit(ui.Contain).Key("icon").Style(style.Width(16), style.Height(16), style.NoShrink(true)).Role(ui.RoleImage).Label(v.sourceAppName)
+		if v.SourceAppIcon != nil {
+			ui.Image(func() ui.ImageSource { return v.SourceAppIcon }).Fit(ui.Contain).Key("icon").Style(style.Width(16), style.Height(16), style.NoShrink(true)).Role(ui.RoleImage).Label(v.SourceAppName)
 		} else {
-			ui.Box().Key("icon").Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(k.Color("text-secondary"))).Role(ui.RoleImage).Label(v.sourceAppName).
+			ui.Box().Key("icon").Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(k.Color("text-secondary"))).Role(ui.RoleImage).Label(v.SourceAppName).
 				Children(func() { k.Icon(desktopkit.IconPackage, 16) })
 		}
-		k.Text(v.sourceAppName, desktopkit.TextProps{Role: desktopkit.RoleCallout, Tone: desktopkit.ToneSecondary, Truncate: true}).Key("name").Style(style.MinWidth(0)).Style(style.Shrink(1))
+		k.Text(v.SourceAppName, desktopkit.TextProps{Role: desktopkit.RoleCallout, Tone: desktopkit.ToneSecondary, Truncate: true}).Key("name").Style(style.MinWidth(0)).Style(style.Shrink(1))
 	})
 }
 
 type historyDetailVersion struct {
-	entry                         *entry
+	entry                         *browse.Entry
 	selectedCount                 int
 	multiKey                      string
 	multiFavs                     int
@@ -1160,10 +1106,10 @@ func (d *viewState) historyDetailVersion() historyDetailVersion {
 	d.updates.history.Signal().Get()
 	ids := d.list.Selection()
 	v := historyDetailVersion{
-		entry: d.current(), selectedCount: len(ids),
-		lang:    d.currentLanguage(),
-		content: d.live.contentSerial, detailBusy: d.live.detailBusy,
-		showDetailLoading: d.live.showDetailLoading(),
+		entry: d.live.read.Current(), selectedCount: len(ids),
+		lang:    d.live.read.CurrentLanguage(),
+		content: d.live.read.ContentRevision, detailBusy: d.live.read.DetailBusy,
+		showDetailLoading: d.live.read.ShowDetailLoading(),
 	}
 	if len(ids) > 1 {
 		v.multiKey = strings.Join(ids, "\x00")
@@ -1173,9 +1119,9 @@ func (d *viewState) historyDetailVersion() historyDetailVersion {
 }
 
 func (d *viewState) detail(k desktopkit.Kit) {
-	progress := desktopkit.DetailSwitchProgress(func() string { d.updates.history.Signal().Get(); return d.selected })
+	progress := desktopkit.DetailSwitchProgress(func() string { d.updates.history.Signal().Get(); return d.live.read.Selected })
 	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip)).Children(func() {
-		ui.DynamicOn(func() string { d.updates.history.Signal().Get(); return d.selected }, func(_ string) {
+		ui.DynamicOn(func() string { d.updates.history.Signal().Get(); return d.live.read.Selected }, func(_ string) {
 			deliveryOpen := ui.NewSignal(false)
 			ui.DynamicOn(d.historyDetailVersion, func(_ historyDetailVersion) { d.renderDetail(k, progress, deliveryOpen) })
 		})
@@ -1189,7 +1135,7 @@ func (d *viewState) detailDock(k desktopkit.Kit, allowMulti bool) {
 		id, lastTarget, lang string
 		allPinned            bool
 		busy, sending        bool
-		firstDevice          *device
+		firstDevice          *browse.Source
 		devices              int
 	}
 	ui.DynamicOn(func() dockState {
@@ -1201,22 +1147,22 @@ func (d *viewState) detailDock(k desktopkit.Kit, allowMulti bool) {
 			}
 			return dockState{
 				mode:      "multi",
-				lang:      d.currentLanguage(),
-				allPinned: d.live.History.AllFavorited(ids),
+				lang:      d.live.read.CurrentLanguage(),
+				allPinned: d.live.read.History.AllFavorited(ids),
 				busy:      d.live.showBusy(),
 			}
 		}
-		v := d.current()
+		v := d.live.read.Current()
 		if v == nil {
 			return dockState{}
 		}
 		state := dockState{
-			mode: "single", id: v.id, lang: d.currentLanguage(),
+			mode: "single", id: v.ID, lang: d.live.read.CurrentLanguage(),
 			busy: d.live.showBusy(), sending: d.live.Delivery.Sending(),
-			lastTarget: d.lastSendTarget, devices: len(d.devices),
+			lastTarget: d.lastSendTarget, devices: len(d.live.read.Sources),
 		}
-		if len(d.devices) != 0 {
-			state.firstDevice = &d.devices[0]
+		if len(d.live.read.Sources) != 0 {
+			state.firstDevice = &d.live.read.Sources[0]
 		}
 		return state
 	}, func(state dockState) {
@@ -1224,7 +1170,7 @@ func (d *viewState) detailDock(k desktopkit.Kit, allowMulti bool) {
 		case "multi":
 			d.renderMultiSelectActionDock(k, state.allPinned, state.busy)
 		case "single":
-			d.renderDetailActionDock(k, d.current())
+			d.renderDetailActionDock(k, d.live.read.Current())
 		}
 	})
 }
@@ -1234,18 +1180,18 @@ func (d *viewState) renderDetail(k desktopkit.Kit, progress *ui.Animated, delive
 		d.renderMultiSelectionDetail(k, ids)
 		return
 	}
-	v := d.current()
+	v := d.live.read.Current()
 	if v == nil {
 		k.ContentUnavailable(desktopkit.ContentUnavailableProps{Title: d.tr("未选择历史"), Description: d.tr("选择一条历史以查看内容。")}, nil)
 		return
 	}
 	border := k.Color("separator-border")
 	detailStage := ui.Column().Key("detail-s1-stage").Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip))
-	desktopkit.ApplyStaleDimming(detailStage, func() bool { d.updates.history.Signal().Get(); return d.live.showForegroundLoading() })
-	highlightTerms := d.historyHighlightTerms(*v)
+	desktopkit.ApplyStaleDimming(detailStage, func() bool { d.updates.history.Signal().Get(); return d.live.read.ShowForegroundLoading() })
+	highlightTerms := d.live.read.RowTerms(*v)
 	sourceName := d.historySourceName(*v)
 	detailStage.Children(func() {
-		detailScroll := k.Scroll().Key(v.id).Style(style.Grow(1)).Style(style.MinHeight(0))
+		detailScroll := k.Scroll().Key(v.ID).Style(style.Grow(1)).Style(style.MinHeight(0))
 		desktopkit.ApplyDetailSwitchMotion(detailScroll, progress)
 		detailScroll.Children(func() {
 			ui.Column().Style(style.Padding(4, 24, 88)).Style(style.Gap(16)).Children(func() {
@@ -1263,16 +1209,16 @@ func (d *viewState) renderDetail(k desktopkit.Kit, progress *ui.Animated, delive
 	})
 }
 
-func (d *viewState) renderHistoryDetailHeader(k desktopkit.Kit, v *entry, sourceName string) {
+func (d *viewState) renderHistoryDetailHeader(k desktopkit.Kit, v *browse.Entry, sourceName string) {
 	// Main-toolbar actions own pin/delete on every platform.
 	k.DetailHeader(desktopkit.DetailHeaderProps{}, func() {
-		k.KindBadge(desktopkit.KindBadgeProps{Kind: v.kind, Label: d.tr(kindName(v.kind)), Variant: desktopkit.KindPill})
+		k.KindBadge(desktopkit.KindBadgeProps{Kind: v.Kind, Label: d.tr(kindName(v.Kind)), Variant: desktopkit.KindPill})
 		ui.Row().Key("provenance").Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
-			if icon := d.plugins.SyncImage(v.sourceBackendID); icon != nil {
+			if icon := d.plugins.SyncImage(v.SourceBackendID); icon != nil {
 				ui.Image(func() ui.ImageSource { return icon }).Fit(ui.Contain).Key("source-icon").Style(style.Width(16), style.Height(16), style.NoShrink(true)).AccessHidden(true)
 			}
-			stamp := k.Text(sourceName+" · "+d.displayDate(v.date), desktopkit.TextProps{Role: desktopkit.RoleCallout, Tone: desktopkit.ToneSecondary, Truncate: true}).Key("device-time").Style(style.MinWidth(0))
-			if v.sourceAppName == "" {
+			stamp := k.Text(sourceName+" · "+d.live.read.DisplayDate(v.Date), desktopkit.TextProps{Role: desktopkit.RoleCallout, Tone: desktopkit.ToneSecondary, Truncate: true}).Key("device-time").Style(style.MinWidth(0))
+			if v.SourceAppName == "" {
 				stamp.Style(style.Grow(1))
 			} else {
 				stamp.Style(style.Shrink(0)).Style(style.MaxWidth(style.Percent(65)))
@@ -1282,13 +1228,13 @@ func (d *viewState) renderHistoryDetailHeader(k desktopkit.Kit, v *entry, source
 	})
 }
 
-func (d *viewState) renderHistoryImageFacts(k desktopkit.Kit, v *entry) {
+func (d *viewState) renderHistoryImageFacts(k desktopkit.Kit, v *browse.Entry) {
 	var facts []desktopkit.Fact
-	if v.image != nil {
-		w, h := imageDimensions(*v)
-		facts = []desktopkit.Fact{{ID: "size", Label: d.tr("尺寸"), Value: fmt.Sprintf("%.0f × %.0f", w, h)}, {ID: "bytes", Label: d.tr("大小"), Value: v.size}}
-	} else if d.live.detailBusy {
-		facts = []desktopkit.Fact{{ID: "size", Label: d.tr("尺寸"), Value: "—"}, {ID: "bytes", Label: d.tr("大小"), Value: v.size}}
+	if v.Image != nil {
+		w, h := browse.ImageDimensions(*v)
+		facts = []desktopkit.Fact{{ID: "size", Label: d.tr("尺寸"), Value: fmt.Sprintf("%.0f × %.0f", w, h)}, {ID: "bytes", Label: d.tr("大小"), Value: v.Size}}
+	} else if d.live.read.DetailBusy {
+		facts = []desktopkit.Fact{{ID: "size", Label: d.tr("尺寸"), Value: "—"}, {ID: "bytes", Label: d.tr("大小"), Value: v.Size}}
 	}
 
 	if len(facts) > 0 {
@@ -1296,58 +1242,58 @@ func (d *viewState) renderHistoryImageFacts(k desktopkit.Kit, v *entry) {
 	}
 }
 
-func (d *viewState) historyPreviewKind(v entry) desktopkit.PreviewKind {
+func (d *viewState) historyPreviewKind(v browse.Entry) desktopkit.PreviewKind {
 	switch {
-	case d.expectImagePreview(v) && (v.image != nil || d.live.detailBusy):
+	case d.live.read.ExpectImagePreview(v) && (v.Image != nil || d.live.read.DetailBusy):
 		return desktopkit.PreviewImage
-	case v.kind == desktopkit.KindCode:
+	case v.Kind == desktopkit.KindCode:
 		return desktopkit.PreviewCode
-	case v.kind == desktopkit.KindFile || v.kind == desktopkit.KindFolder:
+	case v.Kind == desktopkit.KindFile || v.Kind == desktopkit.KindFolder:
 		return desktopkit.PreviewFile
 	default:
 		return desktopkit.PreviewPlain
 	}
 }
 
-func (d *viewState) renderHistoryEntryPreview(k desktopkit.Kit, v *entry, highlights []string, border style.Color, kind desktopkit.PreviewKind, drawer bool) {
-	palette := detailPreviewPalette(k, drawer, true)
+func (d *viewState) renderHistoryEntryPreview(k desktopkit.Kit, v *browse.Entry, highlights []string, border style.Color, kind desktopkit.PreviewKind, drawer bool) {
+	palette := browse.DetailPalette(k, drawer, true)
 	switch {
-	case v.verificationCode != "":
-		d.renderVerificationCode(k, *v, highlights, palette)
-	case v.colorPreview != nil:
-		d.renderColorPreview(k, *v, *v.colorPreview, palette)
-	case v.jsonPreview != nil:
-		d.renderJSONPreview(k, *v, palette)
-	case v.linkPreview != nil:
+	case v.VerificationCode != "":
+		d.live.read.RenderVerificationCode(k, *v, highlights, palette)
+	case v.ColorPreview != nil:
+		d.live.read.RenderColorPreview(k, *v, *v.ColorPreview, palette)
+	case v.JSONPreview != nil:
+		d.live.read.RenderJSONPreview(k, *v, palette)
+	case v.LinkPreview != nil:
 		card, footer := k.SubtleCardSurface(), k.DrawerInnerSurface()
 		if drawer {
 			card, footer = footer, k.Color("background-primary-default")
 		}
-		d.renderLinkPreviewCard(k, *v, highlights, card, footer, border)
-	case v.videoPreview != nil:
-		d.renderVideoPreview(k, *v, *v.videoPreview, palette, drawer)
-	case v.archivePreview != nil:
-		d.renderArchivePreview(k, *v, *v.archivePreview, palette)
-	case v.tablePreview != nil:
-		d.renderTablePreview(k, *v, *v.tablePreview, palette)
+		d.live.read.RenderLinkPreviewCard(k, *v, highlights, card, footer, border)
+	case v.VideoPreview != nil:
+		d.live.read.RenderVideoPreview(k, *v, *v.VideoPreview, palette, drawer)
+	case v.ArchivePreview != nil:
+		d.live.read.RenderArchivePreview(k, *v, *v.ArchivePreview, palette)
+	case v.TablePreview != nil:
+		d.live.read.RenderTablePreview(k, *v, *v.TablePreview, palette)
 	default:
 		d.renderHistoryPreviewFrame(k, v, highlights, kind, drawer)
 	}
-	if v.qrPreview != "" {
-		d.renderQRPreview(k, v.qrPreview, palette)
+	if v.QRPreview != "" {
+		d.live.read.RenderQRPreview(k, v.QRPreview, palette)
 	}
 }
 
-func (d *viewState) renderHistoryPreviewFrame(k desktopkit.Kit, v *entry, highlights []string, kind desktopkit.PreviewKind, drawer bool) {
+func (d *viewState) renderHistoryPreviewFrame(k desktopkit.Kit, v *browse.Entry, highlights []string, kind desktopkit.PreviewKind, drawer bool) {
 	props := desktopkit.PreviewFrameProps{Kind: kind}
 	if kind == desktopkit.PreviewImage {
-		if v.kind == desktopkit.KindFile {
-			props.Caption = v.text
+		if v.Kind == desktopkit.KindFile {
+			props.Caption = v.Text
 			if props.Caption == "" {
-				props.Caption = strings.TrimSpace(v.preview)
+				props.Caption = strings.TrimSpace(v.Preview)
 			}
 		}
-		if v.image != nil {
+		if v.Image != nil {
 			props.BottomStart = func() {
 				k.Button(d.tr("快速查看"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall}).OnClick(func() {
 					d.quickLook = true
@@ -1359,43 +1305,43 @@ func (d *viewState) renderHistoryPreviewFrame(k desktopkit.Kit, v *entry, highli
 	k.PreviewFrame(props, func() { d.renderHistoryFrameContent(k, v, highlights, kind, drawer) })
 }
 
-func (d *viewState) renderHistoryFrameContent(k desktopkit.Kit, v *entry, highlights []string, kind desktopkit.PreviewKind, drawer bool) {
+func (d *viewState) renderHistoryFrameContent(k desktopkit.Kit, v *browse.Entry, highlights []string, kind desktopkit.PreviewKind, drawer bool) {
 	padY, padX, textPad := float32(20), float32(24), float32(24)
 	imageHeight, richHeight := float32(220), float32(240)
 	if drawer {
 		padY, padX, textPad = 18, 20, 18
 		imageHeight, richHeight = 210, 220
 	}
-	message := cmp.Or(v.contentError, v.previewError)
+	message := cmp.Or(v.ContentError, v.PreviewError)
 	switch {
-	case message != "" && !d.live.detailBusy:
+	case message != "" && !d.live.read.DetailBusy:
 		k.Text(d.tr(message), secondary).Style(style.Padding(padY, padX))
 	case kind == desktopkit.PreviewImage:
 		d.renderDetailImagePreview(k, *v, imageHeight)
-	case d.live.detailBusy:
+	case d.live.read.DetailBusy:
 		d.renderHistoryLoadingPreview(k, *v, highlights, padY, padX, textPad)
-	case v.rich != nil:
-		richtext.EditorBase(v.rich, richtext.EditorOptions{Label: d.tr("富文本预览"), ReadOnly: true}).Style(style.Width(style.Fill)).Style(style.Height(richHeight))
-	case v.kind == desktopkit.KindFolder:
+	case v.Rich != nil:
+		richtext.EditorBase(v.Rich, richtext.EditorOptions{Label: d.tr("富文本预览"), ReadOnly: true}).Style(style.Width(style.Fill)).Style(style.Height(richHeight))
+	case v.Kind == desktopkit.KindFolder:
 		d.folderPreview(k, v, secondary)
-	case v.kind == desktopkit.KindFile:
-		d.renderHistoryPreviewFiles(k, v.text)
+	case v.Kind == desktopkit.KindFile:
+		d.renderHistoryPreviewFiles(k, v.Text)
 	default:
-		historyPreviewText(k, *v, v.text, highlights, textPad)
+		historyPreviewText(k, *v, v.Text, highlights, textPad)
 	}
 }
 
-func (d *viewState) renderHistoryLoadingPreview(k desktopkit.Kit, v entry, highlights []string, padY, padX, textPad float32) {
+func (d *viewState) renderHistoryLoadingPreview(k desktopkit.Kit, v browse.Entry, highlights []string, padY, padX, textPad float32) {
 	if text, ok := d.previewTextWhileLoading(v); ok {
 		ui.Column().Key("loading-preview").Style(style.Width(style.Fill)).Children(func() {
 			historyPreviewText(k, v, text, highlights, textPad).Key("txt")
-			if d.live.showDetailLoading() && len([]rune(text)) >= 80 {
-				d.renderStreamingTailSkeleton(k, textPad, v.kind == desktopkit.KindCode)
+			if d.live.read.ShowDetailLoading() && len([]rune(text)) >= 80 {
+				d.renderStreamingTailSkeleton(k, textPad, v.Kind == desktopkit.KindCode)
 			}
 		})
 		return
 	}
-	if files := strings.TrimSpace(v.preview); v.kind == desktopkit.KindFile && files != "" {
+	if files := strings.TrimSpace(v.Preview); v.Kind == desktopkit.KindFile && files != "" {
 		d.renderHistoryPreviewFiles(k, files)
 		return
 	}
@@ -1408,8 +1354,8 @@ func (d *viewState) renderHistoryPreviewFiles(k desktopkit.Kit, files string) {
 	}
 }
 
-func historyPreviewText(k desktopkit.Kit, v entry, text string, highlights []string, padding float32) ui.Element {
-	isCode := v.kind == desktopkit.KindCode
+func historyPreviewText(k desktopkit.Kit, v browse.Entry, text string, highlights []string, padding float32) ui.Element {
+	isCode := v.Kind == desktopkit.KindCode
 	textColor := k.Color("text-primary")
 	if isCode {
 		textColor = style.RGBA(235, 235, 240, 1)
@@ -1419,10 +1365,10 @@ func historyPreviewText(k desktopkit.Kit, v entry, text string, highlights []str
 	}).Style(style.Padding(padding)).Style(style.Width(style.Fill))
 }
 
-func (d *viewState) renderHistoryDetailFacts(k desktopkit.Kit, v *entry, sourceName string, bg, border style.Color) {
-	sizeVal := v.size
+func (d *viewState) renderHistoryDetailFacts(k desktopkit.Kit, v *browse.Entry, sourceName string, bg, border style.Color) {
+	sizeVal := v.Size
 	if sizeVal == "" {
-		sizeVal = strconv.Itoa(len([]rune(v.text)))
+		sizeVal = strconv.Itoa(len([]rune(v.Text)))
 	}
 	ui.Row().Key("facts").Style(style.Gap(8), style.Align(style.Stretch)).Children(func() {
 		factCard := func(key, label, value string) {
@@ -1431,15 +1377,15 @@ func (d *viewState) renderHistoryDetailFacts(k desktopkit.Kit, v *entry, sourceN
 				ui.Text(value).Key("v").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
 			})
 		}
-		factCard("kind", d.tr("内容类型"), d.tr(kindName(v.kind)))
+		factCard("kind", d.tr("内容类型"), d.tr(kindName(v.Kind)))
 		factCard("spec", d.tr("规格"), sizeVal)
 		factCard("dev", d.historySourceLabel(*v), sourceName)
 	})
 }
 
-func (d *viewState) gridDetailDrawer(k desktopkit.Kit, _ []entry) {
+func (d *viewState) gridDetailDrawer(k desktopkit.Kit, _ []browse.Entry) {
 	revision := d.updates.history.Signal()
-	ui.DynamicOn(func() string { revision.Get(); return d.selected }, func(id string) {
+	ui.DynamicOn(func() string { revision.Get(); return d.live.read.Selected }, func(id string) {
 		if id == "" {
 			return
 		}
@@ -1460,12 +1406,12 @@ func (d *viewState) gridDetailDrawer(k desktopkit.Kit, _ []entry) {
 	})
 }
 
-func (d *viewState) gridDetailDrawerContent(k desktopkit.Kit, items []entry, deliveryOpen *ui.Signal[bool]) {
-	v := d.current()
+func (d *viewState) gridDetailDrawerContent(k desktopkit.Kit, items []browse.Entry, deliveryOpen *ui.Signal[bool]) {
+	v := d.live.read.Current()
 	if v == nil {
 		return
 	}
-	curIdx := slices.IndexFunc(items, func(e entry) bool { return e.id == v.id })
+	curIdx := slices.IndexFunc(items, func(e browse.Entry) bool { return e.ID == v.ID })
 	step := func(delta int) {
 		if len(items) == 0 || curIdx < 0 {
 			return
@@ -1476,10 +1422,10 @@ func (d *viewState) gridDetailDrawerContent(k desktopkit.Kit, items []entry, del
 			d.drawerSwitchDir = -1
 		}
 		next := (curIdx + delta + len(items)) % len(items)
-		d.selectEntry(items[next].id)
-		d.notice = ""
-		d.list.ScrollTo(items[next].id)
-		d.live.loadDetail(&d.historyView)
+		d.selectEntry(items[next].ID)
+		d.live.notice = ""
+		d.list.ScrollTo(items[next].ID)
+		d.live.read.LoadDetail()
 		d.publishView()
 	}
 
@@ -1491,7 +1437,7 @@ func (d *viewState) gridDetailDrawerContent(k desktopkit.Kit, items []entry, del
 		// 48-DIP integrated D1-b top bar: [App icon + Name + KindPill] ... [‹ ›] [Pin] [Del] [×].
 		ui.Row().Key("drawer-bar").Style(style.Height(headerH), style.Padding(0, 12, 0, 16), style.Gap(8), style.Align(style.Center), style.NoShrink(true), style.Background(k.Color("background-primary-default")), style.Shadow(style.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: border, Inset: true})).Children(func() {
 			ui.Box().Key("drawer-title-stage").Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.Overflow(style.Clip)).DragWindow().Children(func() {
-				d.renderHistoryDrawerTitle(k, "title-"+v.id, v, border)
+				d.renderHistoryDrawerTitle(k, "title-"+v.ID, v, border)
 			})
 
 			d.renderHistoryDrawerActions(k, v, len(items), step)
@@ -1502,41 +1448,41 @@ func (d *viewState) gridDetailDrawerContent(k desktopkit.Kit, items []entry, del
 	})
 }
 
-func (d *viewState) renderHistoryDrawerTitle(k desktopkit.Kit, key string, item *entry, border style.Color) {
+func (d *viewState) renderHistoryDrawerTitle(k desktopkit.Kit, key string, item *browse.Entry, border style.Color) {
 	row := ui.Row().Key(key).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Gap(8), style.Align(style.Center))
 	row.Children(func() {
-		if item.sourceAppName != "" {
-			if item.sourceAppIcon != nil {
-				ui.Image(func() ui.ImageSource { return item.sourceAppIcon }).Fit(ui.Contain).Key("app-icon").Style(style.Width(22), style.Height(22), style.Radius(5.5), style.NoShrink(true)).Role(ui.RoleImage).Label(item.sourceAppName)
+		if item.SourceAppName != "" {
+			if item.SourceAppIcon != nil {
+				ui.Image(func() ui.ImageSource { return item.SourceAppIcon }).Fit(ui.Contain).Key("app-icon").Style(style.Width(22), style.Height(22), style.Radius(5.5), style.NoShrink(true)).Role(ui.RoleImage).Label(item.SourceAppName)
 			} else {
 				ui.Box().Key("app-fallback").Style(style.Width(22), style.Height(22), style.Radius(5.5), style.Background(k.Color("background-secondary-default")), style.BorderWidth(1), style.BorderColor(border), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
 					k.Icon(desktopkit.IconPackage, 13).Style(style.TextColor(k.Color("text-secondary")))
 				})
 			}
-			ui.Text(item.sourceAppName).Key("app-name").Style(style.FontSize(13.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+			ui.Text(item.SourceAppName).Key("app-name").Style(style.FontSize(13.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 		} else {
-			ui.Text(desktopkit.SingleLineText(d.entryTitle(*item))).Key("entry-title").Style(style.FontSize(13.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+			ui.Text(desktopkit.SingleLineText(d.live.read.EntryTitle(*item))).Key("entry-title").Style(style.FontSize(13.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 		}
-		k.KindBadge(desktopkit.KindBadgeProps{Kind: item.kind, Label: d.tr(kindName(item.kind)), Variant: desktopkit.KindPill}).Key("kind").Style(style.Shrink(0))
+		k.KindBadge(desktopkit.KindBadgeProps{Kind: item.Kind, Label: d.tr(kindName(item.Kind)), Variant: desktopkit.KindPill}).Key("kind").Style(style.Shrink(0))
 	})
 }
 
-func (d *viewState) renderHistoryDrawerBody(k desktopkit.Kit, item *entry, idx, itemCount int, border style.Color, deliveryOpen *ui.Signal[bool]) {
-	layer := k.Scroll().Key("drawer-scroll-" + item.id).Style(style.Grow(1)).Style(style.MinHeight(0))
+func (d *viewState) renderHistoryDrawerBody(k desktopkit.Kit, item *browse.Entry, idx, itemCount int, border style.Color, deliveryOpen *ui.Signal[bool]) {
+	layer := k.Scroll().Key("drawer-scroll-" + item.ID).Style(style.Grow(1)).Style(style.MinHeight(0))
 	desktopkit.ApplyStaleDimming(layer, func() bool {
 		d.updates.history.Signal().Get()
-		return d.live.showForegroundLoading()
+		return d.live.read.ShowForegroundLoading()
 	})
-	drawerHighlights := d.historyHighlightTerms(*item)
+	drawerHighlights := d.live.read.RowTerms(*item)
 	sourceName := d.historySourceName(*item)
 	layer.Children(func() {
 		ui.Column().Style(style.Padding(14, 18, 88)).Style(style.Gap(14)).Children(func() {
 			// Source and timestamp on the left, index counter on the right.
 			ui.Row().Key("sub-meta").Style(style.Align(style.Center), style.Gap(8), style.NoShrink(true)).Children(func() {
-				if icon := d.plugins.SyncImage(item.sourceBackendID); icon != nil {
+				if icon := d.plugins.SyncImage(item.SourceBackendID); icon != nil {
 					ui.Image(func() ui.ImageSource { return icon }).Fit(ui.Contain).Key("source-icon").Style(style.Width(16), style.Height(16), style.NoShrink(true)).AccessHidden(true)
 				}
-				ui.Text(sourceName+" · "+d.displayDate(item.date)).Key("sub").
+				ui.Text(sourceName+" · "+d.live.read.DisplayDate(item.Date)).Key("sub").
 					Style(style.FontSize(12), style.TextColor(k.Color("text-tertiary")), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 				if idx >= 0 && itemCount > 0 {
 					ui.Textf("%d / %d", idx+1, itemCount).Key("counter").
@@ -1552,7 +1498,7 @@ func (d *viewState) renderHistoryDrawerBody(k desktopkit.Kit, item *entry, idx, 
 	})
 }
 
-func (d *viewState) renderHistoryDrawerActions(k desktopkit.Kit, v *entry, itemCount int, step func(int)) {
+func (d *viewState) renderHistoryDrawerActions(k desktopkit.Kit, v *browse.Entry, itemCount int, step func(int)) {
 	// Trailing controls: compact ‹ › pager pill + Pin + Delete + Close.
 	ui.Row().Key("drawer-actions").Style(style.Gap(3), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		ui.Row().Key("pager").Style(style.Padding(2), style.Gap(1), style.Radius(7), style.Margin(0, 3, 0, 0), style.Background(k.Color("background-tertiary-default")), style.Align(style.Center), style.NoShrink(true)).Children(func() {
@@ -1579,13 +1525,13 @@ func (d *viewState) renderHistoryDrawerActions(k desktopkit.Kit, v *entry, itemC
 		pinBtn := ui.ButtonBase().Key("drawer-pin").Style(style.Width(28), style.Height(28), style.Radius(7), style.Align(style.Center), style.Justify(style.Center)).
 			Label(d.tr("切换收藏")).Tooltip(d.tr("切换收藏")).Disabled(busy)
 		pinCol := k.Color("text-secondary")
-		if v.pinned {
+		if v.Pinned {
 			pinCol = k.Color("status-orange-text")
 		}
 		pinBtn.Style(style.Hover(style.Background(k.Color("background-secondary-hover"))))
 		pinBtn.Children(func() { k.Icon(desktopkit.IconPin, 13).Style(style.TextColor(pinCol)) })
 		pinBtn.OnClick(func() {
-			d.toggleFavorites([]string{v.id})
+			d.live.toggleFavorites([]string{v.ID})
 		})
 
 		delBtn := ui.ButtonBase().Key("drawer-del").Style(style.Width(28), style.Height(28), style.Radius(7), style.Align(style.Center), style.Justify(style.Center)).
@@ -1594,7 +1540,7 @@ func (d *viewState) renderHistoryDrawerActions(k desktopkit.Kit, v *entry, itemC
 		delBtn.Style(style.Hover(style.Background(k.Color("text-error-primary").Alpha(.1))))
 		delBtn.Children(func() { k.Icon(desktopkit.IconDelete, 13).Style(style.TextColor(delCol)) })
 		delBtn.OnClick(func() {
-			d.requestEntryDelete(v.id)
+			d.requestEntryDelete(v.ID)
 		})
 
 		closeBtn := ui.ButtonBase().Key("drawer-close").Style(style.Width(28), style.Height(28), style.Radius(7), style.Align(style.Center), style.Justify(style.Center)).
@@ -1609,12 +1555,12 @@ func (d *viewState) renderHistoryDrawerActions(k desktopkit.Kit, v *entry, itemC
 	})
 }
 
-func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry) {
+func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *browse.Entry) {
 	c := ui.Current()
 	if v == nil {
 		return
 	}
-	entryID := v.id
+	entryID := v.ID
 	sendBusy := d.live.Delivery.Sending()
 	peers := d.live.Devices.Peers()
 	targets := make([]desktopkit.ActionDockTarget, 0, len(peers))
@@ -1699,8 +1645,8 @@ func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry) {
 		// button even if a refresh replaced the row with the same ID.
 		ReadPinned: func() bool {
 			revision.Get()
-			current := d.current()
-			return current != nil && current.id == entryID && current.pinned
+			current := d.live.read.Current()
+			return current != nil && current.ID == entryID && current.Pinned
 		},
 		PinLabel:     d.tr("收藏"),
 		UnpinLabel:   d.tr("取消收藏"),
@@ -1778,13 +1724,13 @@ func (d *viewState) sendMenuItems() []desktopkit.MenuEntry {
 }
 
 func (d *viewState) sendTo(target string) {
-	if v := d.current(); v != nil {
-		d.startHistorySend(v.id, target)
+	if v := d.live.read.Current(); v != nil {
+		d.startHistorySend(v.ID, target)
 	}
 }
 
-func (d *viewState) entryImage(v entry) bitmapPreview {
-	return v.bitmapPreview()
+func (d *viewState) entryImage(v browse.Entry) browse.Preview {
+	return v.PreviewImage()
 }
 func syncStateLabel(s string) string {
 	switch s {
@@ -1804,53 +1750,17 @@ func syncStateLabel(s string) string {
 }
 
 func (d *viewState) historyCountLabel() string {
-	if count, ok := d.live.History.ScopeCount("all"); ok {
+	if count, ok := d.live.read.History.ScopeCount("all"); ok {
 		return strconv.FormatUint(count, 10)
 	}
-	if d.live.History.HasMore() {
-		return fmt.Sprintf("%d+", len(d.entries))
+	if d.live.read.History.HasMore() {
+		return fmt.Sprintf("%d+", len(d.live.read.Rows))
 	}
-	if !d.live.loaded {
+	if !d.live.read.Loaded {
 		return ""
 	}
 
-	return fmt.Sprint(len(d.entries))
-}
-
-func (d *historyView) historyHighlightTerms(v entry) []string {
-	out := []string{}
-	seen := map[string]bool{}
-	add := func(term string) {
-		t := strings.TrimSpace(term)
-		if t == "" {
-			return
-		}
-		low := strings.ToLower(t)
-		if seen[low] {
-			return
-		}
-		seen[low] = true
-		out = append(out, t)
-	}
-	if len(v.highlights) > 0 {
-		src := v.preview
-		if src == "" {
-			src = v.title
-		}
-		r := []rune(src)
-		for _, span := range v.highlights {
-			start, end := max(0, span.Start), min(len(r), span.End)
-			if start < end {
-				add(string(r[start:end]))
-			}
-		}
-	}
-	if len(out) == 0 && d.search.query != "" {
-		for _, term := range searchHighlightTerms(d.search.query) {
-			add(term)
-		}
-	}
-	return out
+	return strconv.Itoa(len(d.live.read.Rows))
 }
 
 func (d *viewState) startHistorySend(id, target string) {
@@ -1858,15 +1768,15 @@ func (d *viewState) startHistorySend(id, target string) {
 }
 
 func (d *viewState) historySendFinished(outcome delivery.Result) {
-	d.live.History.Changed()
+	d.live.read.History.Changed()
 	opts := desktopkit.ToastOptions{ID: toastIDLiveMessage}
 	switch outcome {
 	case delivery.Failed:
-		d.toastError(d.tr("发送失败"), opts)
+		d.live.toastError(d.tr("发送失败"), opts)
 	case delivery.Paused:
-		d.toastWarning(d.tr("同步已暂停"), opts)
+		d.live.toastWarning(d.tr("同步已暂停"), opts)
 	case delivery.Unqueued:
-		d.toastWarning(d.tr("发送失败"), opts)
+		d.live.toastWarning(d.tr("发送失败"), opts)
 	}
 }
 
@@ -1875,9 +1785,34 @@ func (d *viewState) leaveHistory() {
 	d.historySendMenu = false
 	d.historyActionsMenu = false
 	d.quickLook = false
-	d.live.releaseSelectedOriginal(&d.historyView)
+	d.live.read.ReleaseOriginals()
 }
 
 func (d *viewState) historyOwnsKeys() bool {
 	return d.quickLook || d.tagsOpen || d.tagEditor.open || d.actionResult.open
+}
+
+func sourceItem(tr func(string) string, id, name string, info *engineapi.DeviceInfo, online, connecting bool) desktopkit.SidebarNavItem {
+	kind, osKind := engineapi.DeviceKindUnknown, engineapi.DeviceOSUnknown
+	if info != nil {
+		kind, osKind = info.Kind, info.OS
+	} else if id == "local" {
+		local := devmodel.LocalInfo()
+		kind, osKind = local.Kind, local.OS
+	}
+	icon, label := desktopkit.DeviceCategoryIcon(kind), desktopkit.DeviceCategoryLabel(tr, kind)
+	switch {
+	case osKind != engineapi.DeviceOSUnknown && kind != engineapi.DeviceKindPhone && kind != engineapi.DeviceKindTablet:
+		icon, label = desktopkit.DeviceOSIcon(osKind), desktopkit.DeviceOSLabel(tr, osKind)
+	case kind == engineapi.DeviceKindUnknown:
+		icon = desktopkit.IconDevices
+	}
+
+	status := desktopkit.NavStatusIcon{Label: tr("离线"), Icon: desktopkit.IconRemove, Tone: desktopkit.StatusNeutral}
+	if online {
+		status = desktopkit.NavStatusIcon{Label: tr("已连接"), Icon: desktopkit.IconCheck, Tone: desktopkit.StatusPositive}
+	} else if connecting {
+		status = desktopkit.NavStatusIcon{Label: tr("连接中"), Icon: desktopkit.IconMore, Tone: desktopkit.StatusWarning}
+	}
+	return desktopkit.SidebarNavItem{ID: "device:" + id, Label: name, Icon: icon, IconLabel: label, StatusIcon: &status}
 }

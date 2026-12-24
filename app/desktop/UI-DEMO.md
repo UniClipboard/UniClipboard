@@ -20,7 +20,7 @@ The standalone demo uses fabricated history and devices. The GUI and Quick Panel
 | `internal/desktopui/internal/plugins` | Marketplace, installation and plugin editors |
 | `internal/desktopui/internal/settings` | Settings navigation, product settings, Stack previews and About |
 | `internal/desktopui/tag_manager.go`, `tag_editor.go` | Shared tag registry, assignment, colors, table and application actions |
-| `internal/desktopui/search_model.go` | Token/filter semantics, candidate matching, counts and caret-preserving edits |
+| `internal/desktopui/internal/browse` | Token/filter semantics, candidate matching, counts and caret-preserving edits |
 | `internal/windowchrome` | Native frame policy, reserved caption area and OS window actions |
 | `internal/desktopui/quick_panel_*.go` | Quick Panel model, content, image previews and native parent/satellite host |
 

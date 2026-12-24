@@ -113,7 +113,7 @@ func scenarioEventWakeup(t *testing.T) {
 	defer view.Close()
 	wait("initial async completion", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return desktop.d.live.loaded && !desktop.d.live.loading && desktop.d.live.Details.Pending() == 0 && desktop.d.current() != nil && desktop.d.current().text == "wake initial text"
+		return desktop.d.live.read.Loaded && !desktop.d.live.read.Loading && desktop.d.live.read.Details.Pending() == 0 && desktop.d.live.read.Current() != nil && desktop.d.live.read.Current().Text == "wake initial text"
 	})
 	// Let all initial query/count/catalogue completions and component motion end.
 	for n := 0; n < 30; n++ {
@@ -140,8 +140,8 @@ func scenarioEventWakeup(t *testing.T) {
 	view.ClickAt(row.Bounds.Center())
 	wait("selected history detail completion wakes the renderer", func() bool {
 		view.Advance(20 * time.Millisecond)
-		current := desktop.d.current()
-		return current != nil && current.text == eventText
+		current := desktop.d.live.read.Current()
+		return current != nil && current.Text == eventText
 	})
 	checks = append(checks, "the new row's full content appears after selection without manual polling")
 	checkSearchReplacement(ctx, t, home, eventText, wait, receipt)
@@ -151,13 +151,13 @@ func scenarioEventWakeup(t *testing.T) {
 	checks = append(checks, "a failed device lookup blocks the main first page and preserves the already visible panel page")
 
 	quick := fixtureLiveQuick(ctx, client, "system", nil)
-	defer quick.live.history.live.Events.Close()
+	defer quick.live.binding.Events.Close()
 	quickFrames := 0
 	panel := ui.NewTester(func() { quickFrames++; quick.panel() }, 380, 366)
 	defer panel.Close()
 	wait("quick-panel initial results", func() bool {
 		panel.Advance(20 * time.Millisecond)
-		return quick.live.history.live.loaded && !quick.live.history.live.loading && quick.live.history.live.Details.Pending() == 0
+		return quick.live.binding.read.Loaded && !quick.live.binding.read.Loading && quick.live.binding.read.Details.Pending() == 0
 	})
 	for n := 0; n < 30; n++ {
 		time.Sleep(10 * time.Millisecond)
@@ -184,12 +184,12 @@ func scenarioEventWakeup(t *testing.T) {
 
 	// Deadline-based recovery must wake a stopped renderer without After.
 	live := desktop.d.live
-	serial := live.appliedSerial
-	live.History.(*historyapp.Session).Schedule(time.Now().Add(50 * time.Millisecond))
+	serial := live.read.Revision
+	live.read.History.(*historyapp.Session).Schedule(time.Now().Add(50 * time.Millisecond))
 	live.scheduleWake()
 	wait("recovery deadline", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return !live.loading && live.History.Deadline().After(time.Now().Add(time.Second))
+		return !live.read.Loading && live.read.History.Deadline().After(time.Now().Add(time.Second))
 	})
 	checks = append(checks, "independent recovery deadline runs while no heartbeat frames are scheduled")
 	checkEventRouting(ctx, t, home, client, wait, receipt)
@@ -197,7 +197,7 @@ func scenarioEventWakeup(t *testing.T) {
 	receipt["frames"] = frames
 	receipt["quick_panel_frames"] = quickFrames
 	receipt["recovery_serial_before"] = serial
-	receipt["recovery_serial_after"] = live.appliedSerial
+	receipt["recovery_serial_after"] = live.read.Revision
 	checks = append(checks, fmt.Sprintf("real service and both production bindings completed; frames=%d quick_frames=%d", frames, quickFrames))
 }
 
@@ -235,33 +235,33 @@ func checkFirstPageBarrier(ctx context.Context, t *testing.T, home, role string,
 			return next.RoundTrip(r)
 		})
 	})
-	var d *historyView
+	var d *viewBinding
 	var draw func()
 	if role == "main" {
 		desktop := fixtureDesktop(ctx, client)
 		defer desktop.Close()
-		d, draw = &desktop.d.historyView, desktop.View
+		d, draw = desktop.d.live, desktop.View
 	} else {
 		panel := fixtureLiveQuick(ctx, client, "system", nil)
-		defer panel.live.history.live.Events.Close()
-		d, draw = panel.live.history, func() { panel.panel() }
+		defer panel.live.binding.Events.Close()
+		d, draw = panel.live.binding, func() { panel.panel() }
 	}
 	view := ui.NewTester(draw, 1100, 720)
 	defer view.Close()
 	wait(role+" held metadata lookup", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return lookups.Load() != 0 && (role == "main" || len(d.entries) == 2)
+		return lookups.Load() != 0 && (role == "main" || len(d.read.Rows) == 2)
 	})
-	before := len(d.entries)
+	before := len(d.read.Rows)
 	close(release)
 	wait(role+" metadata failure delivery", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return !d.live.History.Busy() && !d.live.loading
+		return !d.read.History.Busy() && !d.read.Loading
 	})
-	receipt[role+"_metadata_failure"] = map[string]any{"rows_before": before, "rows_after": len(d.entries), "read_error": d.live.readError != "", "searches": searches.Load(), "failed_read": finalRead, "metadata_reads": lookups.Load(), "unused_reads": unused.Load()}
-	if unused.Load() != 0 || lookups.Load() != 1 || searches.Load() != 1 || before != len(d.entries) ||
-		(role == "main" && (before != 0 || d.live.readError == "")) ||
-		(role == "panel" && (before != 2 || d.live.readError != "")) {
+	receipt[role+"_metadata_failure"] = map[string]any{"rows_before": before, "rows_after": len(d.read.Rows), "read_error": d.read.Problem != "", "searches": searches.Load(), "failed_read": finalRead, "metadata_reads": lookups.Load(), "unused_reads": unused.Load()}
+	if unused.Load() != 0 || lookups.Load() != 1 || searches.Load() != 1 || before != len(d.read.Rows) ||
+		(role == "main" && (before != 0 || d.read.Problem == "")) ||
+		(role == "panel" && (before != 2 || d.read.Problem != "")) {
 		t.Fatalf("%s changed first-page delivery around the metadata lookup failure", role)
 	}
 }
@@ -330,13 +330,13 @@ func checkSearchReplacement(ctx context.Context, t *testing.T, home, want string
 	d := desktop.d
 	wait("cold history rows", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return len(d.entries) == 2 && !d.live.loading
+		return len(d.live.read.Rows) == 2 && !d.live.read.Loading
 	})
 	receipt["cold_open_observed_ms"] = time.Since(started).Milliseconds()
-	if reads.Load() != 1 || d.selected != d.entries[0].id {
+	if reads.Load() != 1 || d.live.read.Selected != d.live.read.Rows[0].ID {
 		t.Fatalf("expected one search and the first row selected on open, got %d searches", reads.Load())
 	}
-	serial := d.live.appliedSerial
+	serial := d.live.read.Revision
 	if err := view.Click("搜索历史"); err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +356,7 @@ func checkSearchReplacement(ctx context.Context, t *testing.T, home, want string
 	view.Key(ui.Cmd, ui.KeyA)
 	view.Type("asynchronous")
 	await("superseded history search", cancelled)
-	if reads.Load() != 2 || d.live.appliedSerial != serial {
+	if reads.Load() != 2 || d.live.read.Revision != serial {
 		t.Fatal("replacement overlapped the held request or accepted obsolete history")
 	}
 	released := time.Now()
@@ -364,14 +364,14 @@ func checkSearchReplacement(ctx context.Context, t *testing.T, home, want string
 	wait("replacement displayed without further input", func() bool {
 		view.Advance(20 * time.Millisecond)
 		_, visible := view.AccessByRole(ui.RoleListItem, want)
-		return visible && !d.live.loading && len(d.entries) == 1 && d.selected == d.entries[0].id
+		return visible && !d.live.read.Loading && len(d.live.read.Rows) == 1 && d.live.read.Selected == d.live.read.Rows[0].ID
 	})
 	receipt["replacement_after_release_ms"] = time.Since(released).Milliseconds()
 	view.Resize(900, 600)
 	view.Resize(1100, 720)
 	view.Advance(2 * time.Second)
-	if d.live.appliedSerial != serial+1 || reads.Load() != 3 || d.live.loading {
-		t.Fatalf("expected one accepted replacement, got %d pages and %d total reads", d.live.appliedSerial-serial, reads.Load())
+	if d.live.read.Revision != serial+1 || reads.Load() != 3 || d.live.read.Loading {
+		t.Fatalf("expected one accepted replacement, got %d pages and %d total reads", d.live.read.Revision-serial, reads.Load())
 	}
 }
 
@@ -403,7 +403,7 @@ func checkEventRouting(ctx context.Context, t *testing.T, home string, writer *a
 	defer view.Close()
 	wait("routing fixture ready", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return d.live.loaded && !d.live.loading && len(d.entries) == 3
+		return d.live.read.Loaded && !d.live.read.Loading && len(d.live.read.Rows) == 3
 	})
 	start, rows, labels := metadata.Load(), searches.Load(), tags.Load()
 	result, err := writer.Submit(ctx, api.SubmitInput{RequestID: "event-scope", Snapshot: clip.Snapshot{Parts: []clip.Part{{Format: "text/plain", Data: []byte("event scope")}}}})
@@ -412,13 +412,13 @@ func checkEventRouting(ctx context.Context, t *testing.T, home string, writer *a
 	}
 	wait("history event applied", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return !d.live.loading && len(d.entries) == 4 && d.entries[0].id == string(result.HistoryID) && tags.Load() > labels
+		return !d.live.read.Loading && len(d.live.read.Rows) == 4 && d.live.read.Rows[0].ID == string(result.HistoryID) && tags.Load() > labels
 	})
 	receipt["history_event_unrelated_reads"] = metadata.Load() - start
 	if metadata.Load() != start || searches.Load() != rows+1 {
 		t.Fatalf("history event made %d unrelated reads and %d result reads", metadata.Load()-start, searches.Load()-rows)
 	}
-	active, before, rows, labels := d.selected, probes.Load(), searches.Load(), tags.Load()
+	active, before, rows, labels := d.live.read.Selected, probes.Load(), searches.Load(), tags.Load()
 	state, err := writer.SaveConfig(ctx, fixtureSession(d.live).Settings.Current().Revision, []byte("[telemetry]\nenabled=false\n[sync]\nenabled=false\n[desktop]\ncolor_mode=\"dark\"\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -430,7 +430,7 @@ func checkEventRouting(ctx context.Context, t *testing.T, home string, writer *a
 	view.Resize(930, 646)
 	view.Advance(2 * time.Second)
 	receipt["color_event_history_reads"] = probes.Load() - before + searches.Load() - rows + tags.Load() - labels
-	if d.selected != active || probes.Load() != before || searches.Load() != rows || tags.Load() != labels {
+	if d.live.read.Selected != active || probes.Load() != before || searches.Load() != rows || tags.Load() != labels {
 		t.Fatal("a color change triggered history work or replaced the active row")
 	}
 }

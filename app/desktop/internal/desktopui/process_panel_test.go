@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/panelhost"
@@ -14,17 +16,17 @@ import (
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
-func testQuickEntries(n int, prefix string) []entry {
-	out := make([]entry, n)
+func testQuickEntries(n int, prefix string) []browse.Entry {
+	out := make([]browse.Entry, n)
 	for i := range n {
 		id := fmt.Sprintf("%s-%02d", prefix, i)
 		title := fmt.Sprintf("%s item %02d", prefix, i)
-		out[i] = entry{
-			id:     id,
-			title:  title,
-			text:   title,
-			source: "local",
-			date:   "刚刚",
+		out[i] = browse.Entry{
+			ID:     id,
+			Title:  title,
+			Text:   title,
+			Source: "local",
+			Date:   "刚刚",
 		}
 	}
 	return out
@@ -42,17 +44,17 @@ func TestProcessPanelReopenResetsSelectionToFirstRow(t *testing.T) {
 	q1 := panel.newOpenState(false)
 	panel.state = q1
 	entries := testQuickEntries(20, "hist")
-	q1.live.history.entries = entries
-	q1.live.history.live.loaded = true
-	q1.live.history.live.appliedSerial = 1
+	q1.live.binding.read.Rows = entries
+	q1.live.binding.read.Loaded = true
+	q1.live.binding.read.Revision = 1
 	q1.live.poll(q1)
 	if q1.selected != 0 || q1.active() == nil || q1.active().id != "hist-00" {
 		t.Fatalf("initial selection = (%d, %v), want (0, hist-00)", q1.selected, q1.active())
 	}
 
-	q1.search().buffer = "keep-query"
-	q1.search().types = []string{"text"}
-	q1.search().tags = []string{"work"}
+	q1.search().Buffer = "keep-query"
+	q1.search().Types = []string{"text"}
+	q1.search().Tags = []string{"work"}
 	q1.windowZoom = 1
 	q1.textZoom = 2
 	q1.selectRow(15)
@@ -68,16 +70,16 @@ func TestProcessPanelReopenResetsSelectionToFirstRow(t *testing.T) {
 	panel.state = q2
 	defer panel.release(q2, false)
 
-	if q2.search().buffer != "keep-query" || q2.search().kindLabel() != "文本" || len(q2.filterChips()) != 1 || q2.filterChips()[0].value != "work" {
-		t.Fatalf("reopen did not preserve filters: query=%q kind=%q chips=%+v", q2.search().buffer, q2.search().kindLabel(), q2.filterChips())
+	if q2.search().Buffer != "keep-query" || q2.search().KindLabel() != "文本" || len(q2.filterChips()) != 1 || q2.filterChips()[0].Value != "work" {
+		t.Fatalf("reopen did not preserve filters: query=%q kind=%q chips=%+v", q2.search().Buffer, q2.search().KindLabel(), q2.filterChips())
 	}
 	if q2.windowZoom != 1 || q2.textZoom != 2 {
 		t.Fatalf("reopen did not preserve zoom: window=%d text=%d", q2.windowZoom, q2.textZoom)
 	}
 
-	q2.live.history.entries = entries
-	q2.live.history.live.loaded = true
-	q2.live.history.live.appliedSerial = 1
+	q2.live.binding.read.Rows = entries
+	q2.live.binding.read.Loaded = true
+	q2.live.binding.read.Revision = 1
 	q2.live.poll(q2)
 
 	if q2.selected != 0 || q2.active() == nil || q2.active().id != "hist-00" {
@@ -103,12 +105,12 @@ func TestQuickPanelLiveApplySearchScrollsBackToFirstRow(t *testing.T) {
 
 	client := api.NewClient(filepath.Join(t.TempDir(), "unused.sock"))
 	q := fixtureLiveQuick(ctx, client, "light", nil)
-	defer q.live.history.live.Events.Close()
+	defer q.live.binding.Events.Close()
 
 	entries := testQuickEntries(25, "row")
-	q.live.history.entries = entries
-	q.live.history.live.loaded = true
-	q.live.history.live.appliedSerial = 1
+	q.live.binding.read.Rows = entries
+	q.live.binding.read.Loaded = true
+	q.live.binding.read.Revision = 1
 	q.live.poll(q)
 
 	tt := ui.NewTesterWith(q.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: false})
@@ -126,8 +128,8 @@ func TestQuickPanelLiveApplySearchScrollsBackToFirstRow(t *testing.T) {
 	}
 
 	// Simulate fresh search results arriving on the next poll.
-	q.live.history.entries = entries
-	q.live.history.live.appliedSerial = 2
+	q.live.binding.read.Rows = entries
+	q.live.binding.read.Revision = 2
 	q.live.poll(q)
 	tt.Frame()
 	tt.Frame()

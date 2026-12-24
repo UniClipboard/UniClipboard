@@ -5,106 +5,31 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
-	"github.com/uniclipboard/unic/plugin"
 )
 
-type historyTag struct {
-	id, name         string
-	color            desktopkit.TagColor
-	builtin, sidebar bool
-}
 type tagManagerState struct {
 	filter, sort *ui.Signal[string]
 	colorPop     string
 	selected     []string
 }
 
-func builtinTags() []historyTag {
-	return []historyTag{
-		{id: plugin.TagText, name: "文本", color: "blue", builtin: true, sidebar: true},
-		{id: plugin.TagImage, name: "图片", color: "green", builtin: true, sidebar: true},
-		{id: plugin.TagFiles, name: "文件", color: "orange", builtin: true, sidebar: true},
-		{id: plugin.TagFolder, name: "文件夹", color: "gray", builtin: true, sidebar: false},
-		{id: plugin.TagCode, name: "代码", color: "purple", builtin: true, sidebar: false},
-		{id: plugin.TagLink, name: "链接", color: "blue", builtin: true, sidebar: false},
-		{id: plugin.TagEmail, name: "邮箱地址", color: "gray", builtin: true, sidebar: false},
-		{id: plugin.TagJSON, name: "JSON", color: "gray", builtin: true, sidebar: false},
-		{id: plugin.TagTableText, name: "表格文本", color: "gray", builtin: true, sidebar: false},
-		{id: plugin.TagIPv6, name: "IPv6 地址", color: "gray", builtin: true, sidebar: false},
-		{id: plugin.TagDate, name: "日期", color: "gray", builtin: true, sidebar: false},
-		{id: plugin.TagColor, name: "颜色", color: "gray", builtin: true},
-		{id: plugin.TagVersion, name: "版本号", color: "gray", builtin: true},
-		{id: plugin.TagUUID, name: "UUID", color: "gray", builtin: true},
-		{id: plugin.TagIPv4, name: "IPv4 地址", color: "gray", builtin: true},
-		{id: plugin.TagPath, name: "文件路径", color: "gray", builtin: true},
-	}
-}
-func (d *historyView) projectTags(ids []string) {
-	sidebar := func(id string, fallback bool) bool {
-		if saved, ok := d.live.Settings.View().Config.Desktop.TagSidebar[form.TagKey(id)]; ok {
-			return saved
-		}
-		return fallback
-	}
-	builtins := builtinTags()
-	for i := range builtins {
-		if saved := d.live.Settings.View().Config.Desktop.TagColors[form.TagKey(builtins[i].id)]; saved != "" {
-			builtins[i].color = desktopkit.TagColor(saved)
-		}
-
-		builtins[i].sidebar = sidebar(builtins[i].id, builtins[i].sidebar)
-	}
-	d.tags = builtins
-	for _, id := range ids {
-		if d.tagByID(id) == nil {
-			color := desktopkit.TagColor("gray")
-
-			if saved := d.live.Settings.View().Config.Desktop.TagColors[form.TagKey(id)]; saved != "" {
-				color = desktopkit.TagColor(saved)
-			}
-
-			d.tags = append(d.tags, historyTag{id: id, name: id, color: color, sidebar: sidebar(id, true)})
-		}
-	}
-}
-func (d *historyView) tagByID(id string) *historyTag {
-	for i := range d.tags {
-		if d.tags[i].id == id {
-			return &d.tags[i]
-		}
-	}
-	return nil
-}
-func (d *historyView) tagLabel(id string) string {
-	if t := d.tagByID(id); t != nil {
-		if t.builtin {
-			return d.tr(t.name)
-		}
-		return t.name
-	}
-	return id
-}
-func (d *historyView) tagColor(id string) desktopkit.TagColor {
-	if t := d.tagByID(id); t != nil {
-		return t.color
-	}
-	return "gray"
-}
-func (d *viewState) entryHasTag(e entry, id string) bool {
-	return slices.Contains(e.tags, id)
+func (d *viewState) entryHasTag(e browse.Entry, id string) bool {
+	return slices.Contains(e.Tags, id)
 }
 func (d *viewState) tagCount(id string) int {
-	if n, ok := d.live.History.ScopeCount("tag:" + id); ok {
+	if n, ok := d.live.read.History.ScopeCount("tag:" + id); ok {
 		return int(n)
 	}
 
 	n := 0
-	for _, e := range d.entries {
+	for _, e := range d.live.read.Rows {
 		if d.entryHasTag(e, id) {
 			n++
 		}
@@ -113,15 +38,15 @@ func (d *viewState) tagCount(id string) int {
 }
 func (d *viewState) tagMenu(ids []string) []desktopkit.MenuEntry {
 	var out []desktopkit.MenuEntry
-	var single *historyTag
+	var single *browse.Tag
 	if len(ids) == 1 {
-		single = d.tagByID(ids[0])
+		single = d.live.read.TagByID(ids[0])
 	}
 
 	if single != nil {
 		out = append(out, desktopkit.MenuEntry{ID: "show", Label: d.tr("显示条目"), Icon: desktopkit.IconSearch}, desktopkit.MenuSeparator("colors"))
 		for _, v := range [][2]string{{"orange", "橙色"}, {"blue", "蓝色"}, {"green", "绿色"}, {"purple", "紫色"}, {"gray", "灰色"}} {
-			out = append(out, desktopkit.MenuEntry{ID: "color:" + v[0], Label: d.tr(v[1]), Swatch: desktopkit.TagColor(v[0]), Checked: single.color == desktopkit.TagColor(v[0]), Disabled: d.live.showBusy()})
+			out = append(out, desktopkit.MenuEntry{ID: "color:" + v[0], Label: d.tr(v[1]), Swatch: desktopkit.TagColor(v[0]), Checked: single.Color == desktopkit.TagColor(v[0]), Disabled: d.live.showBusy()})
 		}
 	}
 
@@ -134,13 +59,13 @@ func (d *viewState) tagAction(action string, ids []string) {
 	}
 	switch {
 	case action == "show":
-		d.search.tags = []string{ids[0]}
-		d.nav.Value = "all"
+		d.live.read.Search.Tags = []string{ids[0]}
+		d.live.read.Scope.Value = "all"
 		d.tagsOpen = false
-		d.live.wake()
+		d.live.owner.Post()
 	case strings.HasPrefix(action, "color:"):
 		d.setTagColor(ids[0], desktopkit.TagColor(strings.TrimPrefix(action, "color:")))
-		d.live.wake()
+		d.live.owner.Post()
 	}
 	d.publishView()
 }
@@ -167,12 +92,12 @@ func (d *viewState) tagSheet(k desktopkit.Kit) {
 		Footer: func() {
 			ui.DynamicOn(func() [3]int {
 				revision.Get()
-				total, sidebar, unused := len(d.tags), 0, 0
-				for _, tag := range d.tags {
-					if tag.sidebar {
+				total, sidebar, unused := len(d.live.read.Tags), 0, 0
+				for _, tag := range d.live.read.Tags {
+					if tag.Sidebar {
 						sidebar++
 					}
-					if !tag.builtin && d.tagCount(tag.id) == 0 {
+					if !tag.Builtin && d.tagCount(tag.ID) == 0 {
 						unused++
 					}
 				}
@@ -195,7 +120,7 @@ func (d *viewState) tagSheet(k desktopkit.Kit) {
 			ui.Row().Key("controls").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 				k.SearchField(desktopkit.SearchFieldProps{
 					Label: d.tr("筛选标签"), Value: m.filter,
-					Placeholder: fmt.Sprintf(d.tr("在 %d 个标签中筛选"), len(d.tags)),
+					Placeholder: fmt.Sprintf(d.tr("在 %d 个标签中筛选"), len(d.live.read.Tags)),
 				}).Element.Key("filter").Style(style.Grow(1), style.MinWidth(120))
 				k.Select(desktopkit.SelectProps{
 					Label: d.tr("标签排序"), Value: m.sort,
@@ -232,14 +157,14 @@ func (d *viewState) tagSheetIDs(builtin bool) []string {
 		index, count int
 	}
 	var matches []match
-	for index, tag := range d.tags {
-		label := strings.ToLower(d.tagLabel(tag.id))
-		if tag.builtin != builtin || !strings.Contains(label, filter) {
+	for index, tag := range d.live.read.Tags {
+		label := strings.ToLower(d.live.read.TagLabel(tag.ID))
+		if tag.Builtin != builtin || !strings.Contains(label, filter) {
 			continue
 		}
-		record := match{id: tag.id, name: label, index: index}
+		record := match{id: tag.ID, name: label, index: index}
 		if !builtin && sort == "mostUsed" {
-			record.count = d.tagCount(tag.id)
+			record.count = d.tagCount(tag.ID)
 		}
 		matches = append(matches, record)
 	}
@@ -285,12 +210,12 @@ func (d *viewState) tagSheetRow(k desktopkit.Kit, id string) {
 	c := ui.Current()
 	m := &d.tagManager
 	revision := d.updates.dialogs.Signal()
-	tag := d.tagByID(id)
+	tag := d.live.read.TagByID(id)
 	if tag == nil {
 		return
 	}
-	label := "#" + d.tagLabel(id)
-	builtin := tag.builtin
+	label := "#" + d.live.read.TagLabel(id)
+	builtin := tag.Builtin
 	hovered := ui.NewSignal(false)
 	selected := func() bool {
 		revision.Get()
@@ -306,7 +231,7 @@ func (d *viewState) tagSheetRow(k desktopkit.Kit, id string) {
 	}
 	color := func() desktopkit.TagColor {
 		revision.Get()
-		return d.tagColor(id)
+		return d.live.read.TagColor(id)
 	}
 	menuIDs := func() []string {
 		if slices.Contains(m.selected, id) && len(m.selected) > 1 {
@@ -388,8 +313,8 @@ func (d *viewState) tagSheetSidebarSwitch(k desktopkit.Kit, id string, showBusy 
 		if saved, ok := d.live.Settings.View().Config.Desktop.TagSidebar[visibilityKey]; ok {
 			return saved
 		}
-		if tag := d.tagByID(id); tag != nil {
-			return tag.sidebar
+		if tag := d.live.read.TagByID(id); tag != nil {
+			return tag.Sidebar
 		}
 		return false
 	}
@@ -398,11 +323,11 @@ func (d *viewState) tagSheetSidebarSwitch(k desktopkit.Kit, id string, showBusy 
 		revision.Get()
 		return inSidebar()
 	}, func(on, _ bool) { visible.Set(on) })
-	k.Switch(visible, desktopkit.SwitchProps{Label: d.tr("在侧边栏显示 #") + d.tagLabel(id)}).Key("sb").Disabled(showBusy).
+	k.Switch(visible, desktopkit.SwitchProps{Label: d.tr("在侧边栏显示 #") + d.live.read.TagLabel(id)}).Key("sb").Disabled(showBusy).
 		Style(style.Disabled(style.Opacity(.5))).OnChange(func() {
 		if d.live.busy {
-			if tag := d.tagByID(id); tag != nil {
-				visible.Set(tag.sidebar)
+			if tag := d.live.read.TagByID(id); tag != nil {
+				visible.Set(tag.Sidebar)
 			}
 			return
 		}
@@ -481,21 +406,17 @@ func (d *viewState) tagSheetPalette(k desktopkit.Kit, id string, color func() de
 
 func (d *viewState) setTagSidebar(id string, visible bool) {
 	d.editSettingsThen(d.live.Settings.TagSidebar(id, visible), func() {
-		if tag := d.tagByID(id); tag != nil {
-			tag.sidebar = visible
-		}
+		d.live.read.SetTagSidebar(id, visible)
 	})
 }
 
 func (d *viewState) setTagColor(id string, color desktopkit.TagColor) {
-	tag := d.tagByID(id)
+	tag := d.live.read.TagByID(id)
 	if tag == nil || d.live.busy {
 		return
 	}
 
 	d.editSettingsThen(d.live.Settings.TagColor(id, string(color)), func() {
-		if tag := d.tagByID(id); tag != nil {
-			tag.color = desktopkit.TagColor(d.live.Settings.View().Config.Desktop.TagColors[form.TagKey(id)])
-		}
+		d.live.read.RefreshTagColor(id)
 	})
 }

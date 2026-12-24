@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/delivery"
@@ -42,11 +44,9 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body))}, err
 		})
 	})
-	d := fixtureView(&viewState{language: "zh-CN",
-		devices: []device{{id: "phone", name: "Phone"}},
-
-		live: fixtureBinding(&fixtureOptions{ctx: ctx, client: client, results: make(chan func(), 1)}),
-	})
+	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{ctx: ctx, client: client, results: make(chan func(), 1)})})
+	d.live.read.Language = "zh-CN"
+	d.live.read.Sources = []browse.Source{{ID: "phone", Name: "Phone"}}
 	fixtureSession(d.live).Devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: "phone", Name: "Phone"}, {ID: "channel", Kind: "external", Name: "WeType"}}}, false)
 	d.live.Delivery = delivery.New(ctx, client, d.live.Events.Post)
 	d.live.Delivery.Update()
@@ -59,7 +59,7 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 	k := desktopkit.Kit{}
 	tt := ui.NewTester(func() {
 		k.Apply()
-		d.renderDeliverySection(k, &entry{id: "history"}, false, nil)
+		d.renderDeliverySection(k, &browse.Entry{ID: "history"}, false, nil)
 	}, 600, 400)
 	tt.Frame()
 	if !tt.HasText("明细") || tt.HasText("收起") || tt.HasText("重试") {
@@ -79,7 +79,7 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 	if item := d.deliveryTargetItem("send", delivery.Target(phone)); item.Tone != desktopkit.StatusNeutral || item.Reason != "" {
 		t.Fatalf("offline device should use neutral presentation without a raw error tooltip, item=%+v", item)
 	}
-	d.devices[0].online = true
+	d.live.read.Sources[0].Online = true
 	d.publishView()
 	tt.Frame()
 	if !tt.HasText("未送达") || tt.HasText("离线") || !tt.HasText("收起") {

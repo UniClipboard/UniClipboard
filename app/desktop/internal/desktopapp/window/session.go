@@ -157,7 +157,9 @@ func (s *Session) Changed(fields change.Set) {
 		if s.market != nil {
 			s.market.Recover()
 		}
-		s.Observer.Recover()
+		if s.Observer.Recover != nil {
+			s.Observer.Recover()
+		}
 		fields |= change.Audit
 	} else if fields&change.History != 0 {
 		s.History.Changed()

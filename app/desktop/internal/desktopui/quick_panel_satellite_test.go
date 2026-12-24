@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
@@ -313,22 +315,22 @@ func TestQuickPanelExitFavoritesResetsSelectionAndAnchor(t *testing.T) {
 
 	client := api.NewClient(filepath.Join(t.TempDir(), "unused.sock"))
 	q := fixtureLiveQuick(ctx, client, "light", nil)
-	defer q.live.history.live.Events.Close()
+	defer q.live.binding.Events.Close()
 	// Keep poll() from spawning background RPCs against the unused socket.
-	q.live.history.live.loading = true
+	q.live.binding.read.Loading = true
 
 	allEntries := testQuickEntries(30, "hist")
-	allEntries[25].pinned = true
-	allEntries[25].title = "NixOS/nixpkgs"
-	allEntries[25].text = "NixOS/nixpkgs"
+	allEntries[25].Pinned = true
+	allEntries[25].Title = "NixOS/nixpkgs"
+	allEntries[25].Text = "NixOS/nixpkgs"
 
 	// Step 1-2: enter Favorites with the old record selected at row 0.
-	q.search().favorite = true
-	favKey := q.live.history.liveQueryKey()
-	q.live.history.entries = []entry{allEntries[25]}
-	q.live.history.live.loaded = true
-	q.live.history.live.displayedKey = favKey
-	q.live.history.live.appliedSerial = 1
+	q.search().Favorite = true
+	favKey := q.live.binding.read.QueryKey()
+	q.live.binding.read.Rows = []browse.Entry{allEntries[25]}
+	q.live.binding.read.Loaded = true
+	q.live.binding.read.DisplayedKey = favKey
+	q.live.binding.read.Revision = 1
 
 	var syncedBounds []mygo.Rectangle
 	q.onUpdate = func() {
@@ -357,8 +359,8 @@ func TestQuickPanelExitFavoritesResetsSelectionAndAnchor(t *testing.T) {
 	q.toggleFavoriteFilter()
 	// Cancel the synthetic RPC against unused.sock and keep loading=true so
 	// the test controls exact delivery timing deterministically.
-	q.live.history.live.invalidateSearch()
-	q.live.history.live.loading = true
+	q.live.binding.read.Invalidate()
+	q.live.binding.read.Loading = true
 	tt.Frame()
 	if len(q.rows) != 0 {
 		t.Fatalf("stale favorites rows leaked while exiting favorites: len=%d first=%+v", len(q.rows), q.rows[0])
@@ -368,11 +370,11 @@ func TestQuickPanelExitFavoritesResetsSelectionAndAnchor(t *testing.T) {
 	}
 
 	// Now deliver the "All" results where hist-25 sits far below the viewport.
-	q.live.history.entries = allEntries
-	q.live.history.live.displayedKey = q.live.history.liveQueryKey()
-	q.live.history.live.appliedSerial = 2
+	q.live.binding.read.Rows = allEntries
+	q.live.binding.read.DisplayedKey = q.live.binding.read.QueryKey()
+	q.live.binding.read.Revision = 2
 	syncedBounds = nil
-	q.live.history.live.wake()
+	q.live.binding.owner.Post()
 
 	tt.Frame()
 	tt.Advance(510 * time.Millisecond)
@@ -532,23 +534,23 @@ func TestQuickPanelSuggestionFlyoutCompactCaretAnchorAndNoSqueeze(t *testing.T) 
 	p.textZoom = 0
 
 	// Caret-following anchor moves right as text precedes the prefix, and clamps within the panel.
-	p.search().buffer = "API 调试 #"
-	p.search().start = len([]rune(p.search().buffer))
-	p.search().end = p.search().start
-	p.search().open = true
+	p.search().Buffer = "API 调试 #"
+	p.search().Start = len([]rune(p.search().Buffer))
+	p.search().End = p.search().Start
+	p.search().Open = true
 	p.update()
 	tt.Frame()
 	midAnchor := p.suggestionAnchorBounds(qpPanelWidth, sw)
 	if midAnchor.X <= startAnchor.X {
-		t.Fatalf("expected caret anchor to shift right for %q: start.X=%d mid.X=%d", p.search().buffer, startAnchor.X, midAnchor.X)
+		t.Fatalf("expected caret anchor to shift right for %q: start.X=%d mid.X=%d", p.search().Buffer, startAnchor.X, midAnchor.X)
 	}
 	if midAnchor.X+midAnchor.Width > qpPanelWidth {
 		t.Fatalf("mid caret anchor overflowed panel width: %+v", midAnchor)
 	}
 
-	p.search().buffer = strings.Repeat("长前缀文本", 10) + " #"
-	p.search().start = len([]rune(p.search().buffer))
-	p.search().end = p.search().start
+	p.search().Buffer = strings.Repeat("长前缀文本", 10) + " #"
+	p.search().Start = len([]rune(p.search().Buffer))
+	p.search().End = p.search().Start
 	p.update()
 	tt.Frame()
 	clampedAnchor := p.suggestionAnchorBounds(qpPanelWidth, sw)
@@ -614,16 +616,16 @@ func TestQuickPanelSuggestionFlyoutDownwardFallbackDirection(t *testing.T) {
 	}
 
 	// Keyboard navigation follows visual top-to-bottom order when placed below.
-	if p.search().highlight != 0 {
-		t.Fatalf("initial suggestCursor = %d, want 0", p.search().highlight)
+	if p.search().Highlight != 0 {
+		t.Fatalf("initial suggestCursor = %d, want 0", p.search().Highlight)
 	}
 	tt.Key(0, ui.KeyDown)
-	if p.search().highlight != 1 {
-		t.Fatalf("Down in downward flyout: suggestCursor = %d, want 1", p.search().highlight)
+	if p.search().Highlight != 1 {
+		t.Fatalf("Down in downward flyout: suggestCursor = %d, want 1", p.search().Highlight)
 	}
 	tt.Key(0, ui.KeyUp)
-	if p.search().highlight != 0 {
-		t.Fatalf("Up in downward flyout: suggestCursor = %d, want 0", p.search().highlight)
+	if p.search().Highlight != 0 {
+		t.Fatalf("Up in downward flyout: suggestCursor = %d, want 0", p.search().Highlight)
 	}
 }
 

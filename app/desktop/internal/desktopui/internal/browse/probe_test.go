@@ -1,6 +1,6 @@
 //go:build bench_probe
 
-package desktopui
+package browse
 
 import (
 	"encoding/json"
@@ -24,15 +24,10 @@ func TestBenchOriginalReadyOnSameSelectionInNewView(t *testing.T) {
 	t.Cleanup(func() { ObserveBenchOriginal(nil) })
 	t.Setenv("UNIC_BENCH_METRICS_DIR", dir)
 	for range 2 {
-		d := fixtureView(&viewState{selected: "first-image",
-			entries: []entry{{
-				id:      "first-image",
-				picture: &historyImage{bitmap: &ui.Bitmap{}, width: 2048, height: 1536},
-			}},
-		})
-		benchRegisterView(&d.historyView)
-		benchNotifyView(&d.historyView)
-		benchNotifyView(&d.historyView)
+		d := &View{Selected: "first-image", Rows: []Entry{{ID: "first-image", Picture: &Image{Bitmap: &ui.Bitmap{}, Width: 2048, Height: 1536}}}}
+		RegisterProbe(d)
+		NotifyProbe(d)
+		NotifyProbe(d)
 	}
 
 	f, err := os.Open(filepath.Join(dir, fmt.Sprintf("%s-%d.events.jsonl", benchRoleName, os.Getpid())))

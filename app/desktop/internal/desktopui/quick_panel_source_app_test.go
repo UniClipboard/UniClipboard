@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
@@ -17,21 +19,21 @@ func qpBindStaticEntries(t *testing.T, p *quickPanelState, entries []qpEntry) {
 	t.Helper()
 	p.entries = entries
 	bindFixtureQuick(t, p)
-	p.live.history.live.Events.Close()
+	p.live.binding.Events.Close()
 	byID := make(map[string]qpEntry, len(entries))
 	for _, e := range entries {
 		byID[e.id] = e
 	}
-	for i := range p.live.history.entries {
-		if src, ok := byID[p.live.history.entries[i].id]; ok {
-			p.live.history.entries[i].sourceAppName = src.sourceAppName
-			p.live.history.entries[i].sourceAppIcon = src.sourceAppIcon
+	for i := range p.live.binding.read.Rows {
+		if src, ok := byID[p.live.binding.read.Rows[i].ID]; ok {
+			p.live.binding.read.Rows[i].SourceAppName = src.sourceAppName
+			p.live.binding.read.Rows[i].SourceAppIcon = src.sourceAppIcon
 		}
 	}
 	p.entries = entries
 	p.rows = entries
-	p.live.seen = p.live.history.live.appliedSerial
-	p.live.contentSeen = p.live.history.live.contentSerial
+	p.live.seen = p.live.binding.read.Revision
+	p.live.contentSeen = p.live.binding.read.ContentRevision
 }
 
 func qpTestSolidIconSource(t *testing.T, fill color.RGBA) (ui.ImageSource, []byte) {
@@ -75,9 +77,9 @@ func TestQuickPanelProjectsSourceApplicationFromLiveEntries(t *testing.T) {
 		hovered: -1,
 	}
 	bindFixtureQuick(t, p)
-	l := p.live.history.live
+	l := p.live.binding
 	now := time.Now().UnixMilli()
-	l.items = map[string]api.HistoryItem{
+	l.read.Items = map[string]api.HistoryItem{
 		"with-icon": {
 			ID:        "with-icon",
 			Kind:      "text",
@@ -107,14 +109,14 @@ func TestQuickPanelProjectsSourceApplicationFromLiveEntries(t *testing.T) {
 			CreatedAt: now - 2000,
 		},
 	}
-	p.live.history.entries = []entry{
-		projectHistory(l.items["with-icon"]),
-		projectHistory(l.items["name-only"]),
-		projectHistory(l.items["no-app"]),
+	p.live.binding.read.Rows = []browse.Entry{
+		browse.ProjectHistory(l.read.Items["with-icon"]),
+		browse.ProjectHistory(l.read.Items["name-only"]),
+		browse.ProjectHistory(l.read.Items["no-app"]),
 	}
-	l.loaded = true
-	l.displayedKey = p.live.history.liveQueryKey()
-	l.appliedSerial++
+	l.read.Loaded = true
+	l.read.DisplayedKey = p.live.binding.read.QueryKey()
+	l.read.Revision++
 
 	p.live.poll(p)
 
@@ -243,7 +245,7 @@ func TestQuickPanelImageGridAndMultiSelectWithSourceApp(t *testing.T) {
 		keyboard: true,
 	}
 	qpBindStaticEntries(t, p, entries)
-	p.search().types = []string{"image"}
+	p.search().Types = []string{"image"}
 
 	tt := ui.NewTesterWith(p.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: true})
 	cell, ok := tt.AccessByRole(ui.RoleButton, "图片：Figma mockup.png")
@@ -257,7 +259,7 @@ func TestQuickPanelImageGridAndMultiSelectWithSourceApp(t *testing.T) {
 	}
 
 	// Multi-select satellite renders selected entries with source app icons cleanly.
-	p.search().types = nil
+	p.search().Types = nil
 	p.multiMode = true
 	for _, id := range []string{"i1", "i2"} {
 		row, _ := p.entryByID(id)

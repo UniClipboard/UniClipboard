@@ -53,7 +53,7 @@ func TestQuickPanelMultiSelectOrderSearchReorderAndMerge(t *testing.T) {
 	}
 
 	// Filter rows so only "b" remains visible; selection must be preserved.
-	editFixtureSearch(p.live.history, "Beta")
+	editFixtureSearch(p.live.binding, "Beta")
 	p.applySearch()
 	waitFixtureQuick(t, p, func() bool { return len(p.rows) == 1 })
 	if len(p.rows) != 1 || p.rows[0].id != "b" {
@@ -82,8 +82,8 @@ func TestQuickPanelMultiSelectOrderSearchReorderAndMerge(t *testing.T) {
 
 	// Esc grading: first clears search filter while keeping selection.
 	p.escape()
-	if p.search().buffer != "" {
-		t.Fatalf("expected Esc to clear query first, got %q", p.search().buffer)
+	if p.search().Buffer != "" {
+		t.Fatalf("expected Esc to clear query first, got %q", p.search().Buffer)
 	}
 	if len(p.queue.IDs()) != 3 {
 		t.Fatalf("expected Esc clearing filter to preserve selection, got %v", p.queue.IDs())
@@ -94,11 +94,11 @@ func TestQuickPanelMultiSelectOrderSearchReorderAndMerge(t *testing.T) {
 	p.mergeAndApply(true, false)
 	waitFixtureQuick(t, p, func() bool { return !p.queue.Busy() && !p.visible })
 	id, _ := fixtureClipboardResult(clipboard)
-	item, err := fixtureSession(p.live.history.live).Client.GetHistory(t.Context(), id)
+	item, err := fixtureSession(p.live.binding).Client.GetHistory(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	merged, err := fixtureSession(p.live.history.live).Client.HistoryPreview(t.Context(), item)
+	merged, err := fixtureSession(p.live.binding).Client.HistoryPreview(t.Context(), item)
 	if err != nil || merged != wantMerged {
 		t.Fatalf("applied merged text = %q, %v, want %q", merged, err, wantMerged)
 	}
@@ -347,8 +347,8 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 	if !slices.Equal(p.queue.IDs(), []string{"e1"}) {
 		t.Fatalf("after empty-query Space: multiIDs = %v, want [e1]", p.queue.IDs())
 	}
-	if p.search().buffer != "" {
-		t.Fatalf("after empty-query Space: query = %q, want empty", p.search().buffer)
+	if p.search().Buffer != "" {
+		t.Fatalf("after empty-query Space: query = %q, want empty", p.search().Buffer)
 	}
 
 	// 2. Typing a search query switches back to typing mode so bare Space inserts a space.
@@ -360,8 +360,8 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 	tt.KeyPress(0, ui.KeySpace)
 	tt.Type(" ")
 	tt.KeyRelease(0, ui.KeySpace)
-	if p.search().buffer != "nginx " {
-		t.Fatalf("bare Space while typing: query = %q, want %q", p.search().buffer, "nginx ")
+	if p.search().Buffer != "nginx " {
+		t.Fatalf("bare Space while typing: query = %q, want %q", p.search().Buffer, "nginx ")
 	}
 	if !slices.Equal(p.queue.IDs(), []string{"e1"}) {
 		t.Fatalf("bare Space while typing should not toggle selection: multiIDs = %v", p.queue.IDs())
@@ -380,8 +380,8 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 	if !slices.Equal(p.queue.IDs(), []string{"e1", "e2"}) {
 		t.Fatalf("after KeyDown + Space: multiIDs = %v, want [e1 e2]", p.queue.IDs())
 	}
-	if p.search().buffer != "nginx " {
-		t.Fatalf("after KeyDown + Space: query = %q, want %q", p.search().buffer, "nginx ")
+	if p.search().Buffer != "nginx " {
+		t.Fatalf("after KeyDown + Space: query = %q, want %q", p.search().Buffer, "nginx ")
 	}
 
 	// 4. Moving text caret with Left exits listBrowsing; Shift+Space still toggles unconditionally,
@@ -390,12 +390,12 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 	if p.listBrowsing {
 		t.Fatal("expected KeyLeft to exit listBrowsing")
 	}
-	p.search().start, p.search().end = 0, len([]rune(p.search().buffer))
+	p.search().Start, p.search().End = 0, len([]rune(p.search().Buffer))
 	tt.Key(ui.Shift, ui.KeySpace)
 	if !slices.Equal(p.queue.IDs(), []string{"e1"}) {
 		t.Fatalf("after Shift+Space with text selection: multiIDs = %v, want [e1] (e2 toggled off)", p.queue.IDs())
 	}
-	p.search().start, p.search().end = len([]rune(p.search().buffer)), len([]rune(p.search().buffer))
+	p.search().Start, p.search().End = len([]rune(p.search().Buffer)), len([]rune(p.search().Buffer))
 
 	// 5. In multi-select mode, Cmd+1 / Ctrl+1 toggles row 0 instead of pasting and closing.
 	cmd := ui.Cmd
@@ -556,7 +556,7 @@ func TestQuickPanelLiveMergeFullTextAndSuppressCue(t *testing.T) {
 	ctrl.Open()
 	p.live.system = ctrl
 	// Only h1 is in l.items; h2 must be resolved via GET /v1/history/h2.
-	p.live.history.live.items = map[string]api.HistoryItem{
+	p.live.binding.read.Items = map[string]api.HistoryItem{
 		"h1": {ID: "h1", Kind: "text", Parts: []api.HistoryPart{{MIME: engine.MimeText}}},
 	}
 
@@ -675,7 +675,7 @@ func TestQuickPanelLiveMergeFailurePreservesSelectionAndCancelDropsStale(t *test
 	})
 	ctrl.Open()
 	p.live.system = ctrl
-	p.live.history.live.items = map[string]api.HistoryItem{
+	p.live.binding.read.Items = map[string]api.HistoryItem{
 		"h1": {ID: "h1", Kind: "text", Parts: []api.HistoryPart{{MIME: engine.MimeText}}},
 		"h2": {ID: "h2", Kind: "text", Parts: []api.HistoryPart{{MIME: engine.MimeText}}},
 	}
@@ -747,7 +747,7 @@ func TestQuickPanelMultiSelectHTMLOnlyRejected(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	p := fixtureLiveQuick(ctx, api.NewClient("/nonexistent.sock"), "light", nil)
-	p.live.history.live.items = map[string]api.HistoryItem{
+	p.live.binding.read.Items = map[string]api.HistoryItem{
 		"t1":    {ID: "t1", Kind: "text", Parts: []api.HistoryPart{{MIME: engine.MimeText}}},
 		"html1": {ID: "html1", Kind: "text", Parts: []api.HistoryPart{{MIME: "text/html"}}},
 	}
@@ -967,7 +967,7 @@ func TestQuickPanelTerminalSubmitFailureRotatesRequestIDOnRetry(t *testing.T) {
 	})
 	ctrl.Open()
 	p.live.system = ctrl
-	p.live.history.live.items = map[string]api.HistoryItem{
+	p.live.binding.read.Items = map[string]api.HistoryItem{
 		"h1": {ID: "h1", Kind: "text", Parts: []api.HistoryPart{{MIME: engine.MimeText}}},
 		"h2": {ID: "h2", Kind: "text", Parts: []api.HistoryPart{{MIME: engine.MimeText}}},
 	}
@@ -1074,7 +1074,7 @@ func TestQuickPanelMultiSelectImageGridScrollsTwoRows(t *testing.T) {
 		hovered: -1,
 	}
 	bindFixtureQuick(t, p)
-	p.search().types = []string{"image"}
+	p.search().Types = []string{"image"}
 	// Starting in 3-row single-select at index 6 (row 2, gridTop=0), entering multi-select
 	// must clamp gridTop to 1 so the active item stays inside the 2-row viewport.
 	p.selectRow(6)

@@ -332,6 +332,14 @@ The service validates and persists changes. Shared history and plugin records
 live in `internal/localdata`. Display settings and diagnostics use
 `internal/preferences` and `internal/diagnostics`.
 
+Each opening has its own [browse.View](../../app/desktop/internal/desktopui/internal/browse/view.go).
+The view owns search editing, labels, projected rows and bitmap lifetime.
+The application still admits queries, selects records and schedules content reads.
+The [wake owner](../../app/desktop/internal/desktopui/internal/wake/owner.go)
+coalesces posts to a weakly held UI context. Closing the opening stops its
+timer. A recovery event retires reads in either opening. Only the main
+window has workspace visits to retire.
+
 Each opening starts one event observer. The main window distributes changes to
 the affected pages. Quick Panel receives history, peer labels and appearance
 without mounting a workspace. Each opening uses one wake timer. The main
@@ -1065,7 +1073,7 @@ paused submission retains the original history ID and the approved peer.
 - [History reads](../../app/desktop/internal/desktopapp/history/browse.go) probe the service revision and traverse the bounded window.
 - [Service events](../../app/desktop/internal/desktopapp/refresh/events.go) select the affected readers. [Metadata reads](../../app/desktop/internal/desktopapp/refresh/metadata.go) fetch only the requested fields after startup. The [operation reader](../../app/desktop/internal/desktopapp/delivery/operations.go) tracks transfers and retries independently of history.
 - [Search values](../../app/desktop/internal/desktopmodel/history.go) carry criteria, preview facts and selected IDs without a renderer or service client.
-- [History binding](../../app/desktop/internal/desktopui/live_history.go) projects each session into its list and binds the corresponding render resources.
+- [Browsing](../../app/desktop/internal/desktopui/internal/browse/results.go) projects accepted pages for one opening. The [main list](../../app/desktop/internal/desktopui/live_history.go) restores its scroll anchor. Quick Panel keeps the keyboard cursor independent of the delayed preview.
 
 - `internal/localconfig/manager.go`: serialized saves, raw-file revision, watcher, and restart status.
 - `app/service/cmd/unic/cli.go`: configuration commands and cache inventory.
@@ -1122,7 +1130,7 @@ The startup acceptance manifest binds the current source and executable hashes.
 
 ## Search reads
 
-The main window and Quick Panel search persisted history through the service. Each window owns a `historySearchState` in `desktopui/search_model.go`. It tracks the editable text, rune selection, active filter word, ranked suggestions and accepted filter IDs. The windows share the editor implementation and keep independent input and request state. While matching suggestions are open, the active word stays out of the text terms. An unquoted `#favorite` activates the Favorites filter immediately.
+The main window and Quick Panel search persisted history through the service. Each opening owns a [browse.Editor](../../app/desktop/internal/desktopui/internal/browse/editor.go). It tracks the editable text, rune selection, active filter word, ranked suggestions and accepted filter IDs. The windows share the editor implementation and keep independent input and request state. While matching suggestions are open, the active word stays out of the text terms. An unquoted `#favorite` activates the Favorites filter immediately.
 
 The editor projects accepted filters, free text, sidebar scope and sort order into `desktopmodel.HistoryCriteria`. Both windows use the tokenizer and query builder in `desktopapp/history/query.go` for results, pagination and empty-result suggestions. Main-window filter previews use the same builder. The sidebar constructs separate scope queries. The filter menu and empty-result actions use the same edits for previews and accepted changes. Complete candidate pages survive search edits. History and device changes invalidate them.
 

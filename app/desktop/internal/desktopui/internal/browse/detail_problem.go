@@ -1,8 +1,10 @@
-package desktopui
+package browse
 
-import "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+import (
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+)
 
-func detailMessage(problem history.Problem) string {
+func DetailMessage(problem history.Problem) string {
 	switch problem {
 	case history.ReadFailed:
 		return "读取内容失败。"

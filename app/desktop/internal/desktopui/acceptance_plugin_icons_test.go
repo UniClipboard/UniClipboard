@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -92,38 +94,38 @@ func scenarioSharedPluginIcons(t *testing.T) {
 			d.peers.Workspace(k, d.pageLayout(nil, nil)).Body()
 		}},
 		{"history-list-source", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.layout = "list"
-			d.historyList(k, []entry{projectHistory(source)})
+			d.live.read.Layout = "list"
+			d.historyList(k, []browse.Entry{browse.ProjectHistory(source)})
 		}},
 		{"history-grid-source", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.layout = "grid"
-			d.historyList(k, []entry{projectHistory(source)})
+			d.live.read.Layout = "grid"
+			d.historyList(k, []browse.Entry{browse.ProjectHistory(source)})
 		}},
 		{"external-sync-result", channelName, false, true, "正在传输…", func(d *viewState, k desktopkit.Kit) {
 			liveResult(d, engine.TargetStatus{BackendID: instanceID, TargetID: channelID, TargetKind: engineapi.TargetGroup, State: engineapi.TargetSending})
-			d.renderDeliverySection(k, &entry{id: recordID}, false, nil)
+			d.renderDeliverySection(k, &browse.Entry{ID: recordID}, false, nil)
 		}},
 		{"native-device-result", deviceName, false, false, "正在传输到 1 台设备", func(d *viewState, k desktopkit.Kit) {
 			liveResult(d, engine.TargetStatus{BackendID: instanceID, TargetID: deviceID, TargetKind: engineapi.TargetDevice, State: engineapi.TargetSending})
-			d.renderDeliverySection(k, &entry{id: recordID}, false, nil)
+			d.renderDeliverySection(k, &browse.Entry{ID: recordID}, false, nil)
 		}},
 		{"stored-sync-result", "已发送", false, true, "同步状态：已发送", func(d *viewState, k desktopkit.Kit) {
 			stored := source
 			stored.SyncState = string(engineapi.HistorySyncSent)
 			stored.Backends = []api.HistoryBackendSync{{BackendID: instanceID, State: stored.SyncState, Disposition: string(engineapi.BackendQueued)}}
-			v := projectHistory(stored)
+			v := browse.ProjectHistory(stored)
 			d.renderDeliverySection(k, &v, true, nil)
 		}},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "light")
-			d.language = "zh-CN"
-			d.devices = []device{{id: deviceID, deviceID: deviceID, name: deviceName}}
+			d.live.read.Language = "zh-CN"
+			d.live.read.Sources = []browse.Source{{ID: deviceID, DeviceID: deviceID, Name: deviceName}}
 
-			d.live = fixtureBinding(&fixtureOptions{
+			d.attachFixture(fixtureBinding(&fixtureOptions{
 				ctx: context.Background(), loaded: true, config: settings.New(config.State{Config: cfg}), market: marketplace.Session{SessionState: catalog.SessionState{Loaded: true}},
 				syncBackends: []api.SyncBackendInfo{{ID: instanceID, ImplementationID: pluginID, State: "running", ExternalChannels: true}},
-			})
+			}))
 			fixtureSession(d.live).Devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: channelID, Kind: "external", Name: channelName, BackendID: instanceID, Enabled: true}}}, false)
 			d.bindPlugins()
 			d.bindDevices()

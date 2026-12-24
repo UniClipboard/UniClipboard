@@ -241,7 +241,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	}
 
 	wait("initial live & marketplace load", func() bool {
-		return d.live.loaded && d.live.Market.Loaded && tt.HasText("插件市场") && tt.HasText("文叔叔临时分享")
+		return d.live.read.Loaded && d.live.Market.Loaded && tt.HasText("插件市场") && tt.HasText("文叔叔临时分享")
 	})
 
 	// Marketplace is now the first sidebar item and default view on entering Plugins.
@@ -526,12 +526,12 @@ func TestPluginMirrorSettingsUI(t *testing.T) {
 	for time.Now().Before(deadline) {
 
 		tt.Advance(20 * time.Millisecond)
-		if d.live.loaded && tt.HasText("插件市场") {
+		if d.live.read.Loaded && tt.HasText("插件市场") {
 			break
 		}
 		time.Sleep(15 * time.Millisecond)
 	}
-	if !d.live.loaded {
+	if !d.live.read.Loaded {
 		t.Fatal("timeout loading plugins view")
 	}
 
@@ -755,7 +755,7 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 			for time.Now().Before(deadline) {
 
 				tt.Advance(20 * time.Millisecond)
-				if d.live.loaded && d.live.Market.Loaded && tt.HasText("微信输入法剪贴板") {
+				if d.live.read.Loaded && d.live.Market.Loaded && tt.HasText("微信输入法剪贴板") {
 					break
 				}
 				time.Sleep(15 * time.Millisecond)
@@ -1086,7 +1086,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 	}
 
 	wait("marketplace loaded", func() bool {
-		return d.live.loaded && d.live.Market.Loaded && tt.HasText("SyncClipboard 同步") && tt.HasText("安装")
+		return d.live.read.Loaded && d.live.Market.Loaded && tt.HasText("SyncClipboard 同步") && tt.HasText("安装")
 	})
 
 	if err := tt.Click("SyncClipboard 同步"); err != nil {
@@ -1441,7 +1441,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 		t.Fatalf("timeout waiting for %s", label)
 	}
 	wait("initial load", func() bool {
-		return d.live.loaded && d.live.Market.Loaded && tt.HasText("SyncClipboard 同步") && tt.HasText("安装")
+		return d.live.read.Loaded && d.live.Market.Loaded && tt.HasText("SyncClipboard 同步") && tt.HasText("安装")
 	})
 	tt.Advance(300 * time.Millisecond)
 

@@ -57,9 +57,9 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 			if err := tt.Click("复制示例试试"); err != nil {
 				t.Fatalf("%s: click sample copy: %v", theme, err)
 			}
-			waitFixtureView(t, tt, func() bool { return len(d.entries) == 1 })
-			if len(d.entries) != 1 {
-				t.Fatalf("%s: expected 1 sample entry, got %d", theme, len(d.entries))
+			waitFixtureView(t, tt, func() bool { return len(d.live.read.Rows) == 1 })
+			if len(d.live.read.Rows) != 1 {
+				t.Fatalf("%s: expected 1 sample entry, got %d", theme, len(d.live.read.Rows))
 			}
 			if tt.HasText("还没有剪贴板历史") {
 				t.Fatalf("%s: empty state did not clear after sample copy", theme)
@@ -93,7 +93,7 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 		data.Tags = append(data.Tags, "归档")
 		data.Status.Peers = append(data.Status.Peers, api.PeerStatus{ID: "mba-empty", Name: "MacBook Air"})
 		d := openFixtureDesktop(t, "history", data).d
-		d.nav.Value = "pinned"
+		d.live.read.Scope.Value = "pinned"
 		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: false})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -120,13 +120,13 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 		if err := tt.Click(backLabel); err != nil {
 			t.Fatal(err)
 		}
-		if d.nav.Value != "all" {
-			t.Fatalf("expected nav=all, got %q", d.nav.Value)
+		if d.live.read.Scope.Value != "all" {
+			t.Fatalf("expected nav=all, got %q", d.live.read.Scope.Value)
 		}
 
 		// Tag empty
-		d.nav.SetValue("tag:归档")
-		d.search.tags = []string{"归档"}
+		d.live.read.Scope.SetValue("tag:归档")
+		d.live.read.Search.Tags = []string{"归档"}
 		d.applyLive()
 		tt.SetDark(false)
 		settleFixtureHistory(t, tt, d)
@@ -136,9 +136,9 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 		saveEmptyShot(t, tt, "04-empty-tag-light")
 
 		// Device empty (offline)
-		d.nav.SetValue("device:mba-empty")
-		d.search.sources = []string{"mba-empty"}
-		d.search.tags = nil
+		d.live.read.Scope.SetValue("device:mba-empty")
+		d.live.read.Search.Sources = []string{"mba-empty"}
+		d.live.read.Search.Tags = nil
 		d.applyLive()
 		tt.SetDark(false)
 		settleFixtureHistory(t, tt, d)
@@ -151,12 +151,12 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 	t.Run("search-composite-relaxation", func(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {
 			d := newFixtureDesktop(t, "history", theme)
-			d.search.query = "周一"
-			d.search.types = []string{"image"}
-			d.search.timeRange = "today"
-			d.search.buffer = d.search.query
-			d.search.last = d.search.query
-			d.search.initialized = true
+			d.live.read.Search.Query = "周一"
+			d.live.read.Search.Types = []string{"image"}
+			d.live.read.Search.TimeRange = "today"
+			d.live.read.Search.Buffer = d.live.read.Search.Query
+			d.live.read.Search.Last = d.live.read.Search.Query
+			d.live.read.Search.Initialized = true
 
 			tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: theme == "dark"})
 			tt.SetScale(2)
@@ -173,12 +173,12 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 			saveEmptyShot(t, tt, "06-search-composite-"+theme)
 
 			// Click first relaxation row to recover results.
-			relax := d.activeRelaxations()
+			relax := d.live.read.ActiveRelaxations()
 			if len(relax) == 0 {
 				t.Fatalf("%s: expected non-empty relaxations", theme)
 			}
-			if err := tt.Click(relax[0].label); err != nil {
-				t.Fatalf("%s: click relaxation %q: %v", theme, relax[0].label, err)
+			if err := tt.Click(relax[0].Label); err != nil {
+				t.Fatalf("%s: click relaxation %q: %v", theme, relax[0].Label, err)
 			}
 			settleFixtureHistory(t, tt, d)
 			if len(d.filtered()) == 0 {
@@ -189,10 +189,10 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 
 	t.Run("search-keyword-only-and-escape", func(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "dark")
-		d.search.query = "webpack.config.mjs"
-		d.search.buffer = d.search.query
-		d.search.last = d.search.query
-		d.search.initialized = true
+		d.live.read.Search.Query = "webpack.config.mjs"
+		d.live.read.Search.Buffer = d.live.read.Search.Query
+		d.live.read.Search.Last = d.live.read.Search.Query
+		d.live.read.Search.Initialized = true
 
 		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: true})
 		tt.SetScale(2)
@@ -210,8 +210,8 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 		}
 		tt.Key(0, ui.KeyEscape)
 		settleFixtureHistory(t, tt, d)
-		if d.search.query != "" || len(d.filtered()) == 0 {
-			t.Fatalf("Escape did not clear empty search: query=%q items=%d", d.search.query, len(d.filtered()))
+		if d.live.read.Search.Query != "" || len(d.filtered()) == 0 {
+			t.Fatalf("Escape did not clear empty search: query=%q items=%d", d.live.read.Search.Query, len(d.filtered()))
 		}
 	})
 
@@ -229,18 +229,18 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 func TestHistoryPaneOmitsWarningBanner(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "light")
 	l := newStaticLiveState()
-	l.loaded = true
-	l.key = d.liveQueryKey()
-	l.displayedKey = l.key
+	l.read.Loaded = true
+	l.read.RequestedKey = d.live.read.QueryKey()
+	l.read.DisplayedKey = l.read.RequestedKey
 	l.message = "操作未能确认完成。请刷新数据后检查结果。"
-	l.readError = "无法完成搜索。请稍后重试。"
-	d.live = l
+	l.read.Problem = "无法完成搜索。请稍后重试。"
+	d.attachFixture(l)
 
 	tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: false})
 	if tt.HasText(l.message) {
 		t.Fatalf("unexpected warning banner for live.message in history pane: %v", tt.Texts())
 	}
-	if tt.HasText(l.readError) {
+	if tt.HasText(l.read.Problem) {
 		t.Fatalf("unexpected warning banner for live.readError in history pane: %v", tt.Texts())
 	}
 }

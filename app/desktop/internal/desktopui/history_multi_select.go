@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -40,10 +42,10 @@ func (d *viewState) buildMultiSelectionSummary(ids []string) multiSelectionSumma
 	for _, id := range ids {
 		selectedSet[id] = true
 	}
-	entryByID := make(map[string]*entry, min(len(ids), len(d.entries)))
-	for i := range d.entries {
-		if selectedSet[d.entries[i].id] {
-			entryByID[d.entries[i].id] = &d.entries[i]
+	entryByID := make(map[string]*browse.Entry, min(len(ids), len(d.live.read.Rows)))
+	for i := range d.live.read.Rows {
+		if selectedSet[d.live.read.Rows[i].ID] {
+			entryByID[d.live.read.Rows[i].ID] = &d.live.read.Rows[i]
 		}
 	}
 
@@ -59,13 +61,13 @@ func (d *viewState) buildMultiSelectionSummary(ids []string) multiSelectionSumma
 
 	for _, id := range ids {
 		v := entryByID[id]
-		liveItem, hasLive := d.live.items[id]
+		liveItem, hasLive := d.live.read.Items[id]
 
 		pinned := false
 		if hasLive {
 			pinned = history.IsFavorite(liveItem.Tags)
 		} else if v != nil {
-			pinned = v.pinned
+			pinned = v.Pinned
 		}
 		if pinned {
 			summary.favCount++
@@ -75,8 +77,8 @@ func (d *viewState) buildMultiSelectionSummary(ids []string) multiSelectionSumma
 		case hasLive && liveItem.TotalBytes > 0:
 			totalBytes += liveItem.TotalBytes
 			hasBytes = true
-		case v != nil && v.text != "":
-			totalBytes += int64(len(v.text))
+		case v != nil && v.Text != "":
+			totalBytes += int64(len(v.Text))
 			hasBytes = true
 		default:
 			partialBytes = true
@@ -93,11 +95,11 @@ func (d *viewState) buildMultiSelectionSummary(ids []string) multiSelectionSumma
 		var img ui.ImageSource
 
 		if v != nil {
-			kind = v.kind
-			isLink = v.linkPreview != nil || slices.Contains(v.tags, plugin.TagLink)
-			title = desktopkit.SingleLineText(d.entryTitle(*v))
-			size = v.size
-			img = v.image
+			kind = v.Kind
+			isLink = v.LinkPreview != nil || slices.Contains(v.Tags, plugin.TagLink)
+			title = desktopkit.SingleLineText(d.live.read.EntryTitle(*v))
+			size = v.Size
+			img = v.Image
 		} else {
 			kind = kindFromAPI(liveItem.Kind)
 			isLink = slices.Contains(liveItem.Tags, plugin.TagLink)
@@ -188,15 +190,15 @@ func (d *viewState) formatMultiKindSummary(counts map[desktopkit.ContentKind]int
 func (d *viewState) multiSelectionFavCount(ids []string) int {
 	n := 0
 	for _, id := range ids {
-		if liveItem, ok := d.live.items[id]; ok {
+		if liveItem, ok := d.live.read.Items[id]; ok {
 			if history.IsFavorite(liveItem.Tags) {
 				n++
 			}
 			continue
 		}
-		for i := range d.entries {
-			if d.entries[i].id == id {
-				if d.entries[i].pinned {
+		for i := range d.live.read.Rows {
+			if d.live.read.Rows[i].ID == id {
+				if d.live.read.Rows[i].Pinned {
 					n++
 				}
 				break
@@ -228,11 +230,11 @@ func (d *viewState) deselectHistoryEntry(id string) {
 	case 1:
 		d.selectEntry(remaining[0])
 		d.detailOpen, d.inspector = true, true
-		d.live.loadDetail(&d.historyView)
+		d.live.read.LoadDetail()
 	default:
 		d.list.Select(remaining...)
 		d.setActiveEntry(remaining[0])
-		d.notice = ""
+		d.live.notice = ""
 	}
 	d.publishView()
 }
@@ -243,7 +245,7 @@ func (d *viewState) renderMultiSelectionDetail(k desktopkit.Kit, ids []string) {
 	border := k.Color("separator-border")
 
 	stage := ui.Column().Key("detail-multi-stage").Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip))
-	desktopkit.ApplyStaleDimming(stage, func() bool { d.updates.history.Signal().Get(); return d.live.showForegroundLoading() })
+	desktopkit.ApplyStaleDimming(stage, func() bool { d.updates.history.Signal().Get(); return d.live.read.ShowForegroundLoading() })
 	stage.Children(func() {
 		scroll := k.Scroll().Key("multi-selection-scroll").Style(style.Grow(1), style.MinHeight(0))
 		scroll.Children(func() {
@@ -519,7 +521,7 @@ func (d *viewState) renderMultiSelectActionDock(k desktopkit.Kit, allPinned, bus
 				if d.live.busy {
 					return
 				}
-				d.toggleFavorites(d.list.Selection())
+				d.live.toggleFavorites(d.list.Selection())
 			})
 
 			k.ActionDockSeparator()

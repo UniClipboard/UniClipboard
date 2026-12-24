@@ -144,7 +144,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}
 
 	waitFor("initial settings loaded", func() bool {
-		return live.loaded && !live.loading
+		return live.read.Loaded && !live.read.Loading
 	})
 	tt.Frame()
 
@@ -217,7 +217,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}
 
 	close(saveGate)
-	waitFor("sync config save completed", func() bool { return !live.busy && !live.loading })
+	waitFor("sync config save completed", func() bool { return !live.busy && !live.read.Loading })
 	if saveCalls.Load() != 1 {
 		t.Fatalf("expected 1 PUT /v1/config call, got %d", saveCalls.Load())
 	}
@@ -353,13 +353,13 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 		t.Fatal("检查更新 button pixels flickered during <120ms plugin toggle")
 	}
 	close(saveGate)
-	waitFor("plugin config save completed", func() bool { return !live.busy && !live.loading })
+	waitFor("plugin config save completed", func() bool { return !live.busy && !live.read.Loading })
 
 	// 3. Settings > Quick Panel: changing "弹出位置" writes back in-place without flickering sibling controls.
 	d.nativeSettings.CaretPosition = true
 
 	// Defer periodic background refreshes while interacting with the transient Select popup.
-	live.History.(*historyapp.Session).Schedule(time.Now().Add(time.Minute))
+	live.read.History.(*historyapp.Session).Schedule(time.Now().Add(time.Minute))
 	d.page = "settings"
 	d.settings.Select("quickPanel")
 	d.publishView()
@@ -408,7 +408,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 
 	clickSwitch("向上弹出时反转布局")
 	close(saveGate)
-	waitFor("quick_panel_position config save completed", func() bool { return !live.busy && !live.loading })
+	waitFor("quick_panel_position config save completed", func() bool { return !live.busy && !live.read.Loading })
 	mu.Lock()
 	savedAutomaticSync := curCfg.Sync.Automatic
 	mu.Unlock()
@@ -417,7 +417,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}
 
 	// 4. Settings > Quick Panel: toggling "向上弹出时反转布局" writes back in-place.
-	live.History.(*historyapp.Session).Schedule(time.Now().Add(time.Minute))
+	live.read.History.(*historyapp.Session).Schedule(time.Now().Add(time.Minute))
 	tt.Frame()
 	flipSw, ok := tt.AccessByRole(ui.RoleSwitch, "向上弹出时反转布局")
 	if !ok {
@@ -431,5 +431,5 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	if fixtureSession(live).Settings.Current().Config.Desktop.QuickPanelFlipAbove == nil || fixtureSession(live).Settings.Current().Config.Desktop.QuickPanelFlipAboveOrDefault() {
 		t.Fatalf("quick_panel_flip_above not written back in-place (flipSw=%+v): got %v", flipSw.Bounds, fixtureSession(live).Settings.Current().Config.Desktop.QuickPanelFlipAboveOrDefault())
 	}
-	waitFor("quick_panel_flip_above config save completed", func() bool { return !live.busy && !live.loading })
+	waitFor("quick_panel_flip_above config save completed", func() bool { return !live.busy && !live.read.Loading })
 }

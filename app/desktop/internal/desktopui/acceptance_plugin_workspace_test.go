@@ -166,7 +166,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 		t.Cleanup(desktop.Close)
 		desktop.SetRemoteAnnouncements(nil)
 		desktop.d.zoomStep = zoom
-		desktop.d.language = "zh-CN"
+		desktop.d.live.read.Language = "zh-CN"
 		view := ui.NewTesterWith(desktop.View, width, height, ui.TesterOptions{
 			Dark: dark, Preferences: ui.Preferences{ReduceMotion: true},
 		})
@@ -266,7 +266,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 			t.Run("blocked", func(t *testing.T) { proof.Capture(t, view) })
 			t.Run("blocked-de", func(t *testing.T) {
 				changeLanguage := func(locale string) {
-					setFixtureLanguage(&desktop.d.historyView, locale)
+					setFixtureLanguage(desktop.d.live, locale)
 					desktop.PublishHostState()
 					view.Frame()
 				}

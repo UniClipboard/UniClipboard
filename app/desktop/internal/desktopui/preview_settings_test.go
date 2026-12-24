@@ -23,10 +23,9 @@ func newSmartPreviewTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	d := &viewState{page: "plugins",
-		theme:  "light",
-		layout: "list",
+		theme: "light",
 	}
-	d.live = fixtureBinding(&fixtureOptions{
+	d.attachFixture(fixtureBinding(&fixtureOptions{
 		ctx: ctx,
 
 		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
@@ -39,7 +38,7 @@ func newSmartPreviewTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 
 		config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
 		market: marketplace.Session{SessionState: catalog.SessionState{Loaded: true}},
-	})
+	}))
 	return &Desktop{d: fixtureView(d)}, cancel
 }
 

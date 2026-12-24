@@ -24,12 +24,12 @@ func (d *viewState) setAuditEnabled(enabled bool) {
 	if enabled {
 		page := auditui.New(auditui.Host{
 			CanWrite:  func() bool { return !l.busy },
-			Translate: d.tr, SourceName: d.sourceName, ChannelName: d.channelDisplayName,
-			Copy: d.copyPreviewText, Success: d.toastSuccess, Error: d.toastError,
+			Translate: d.tr, SourceName: d.live.read.SourceName, ChannelName: d.channelDisplayName,
+			Copy: d.live.read.CopyPreviewText, Success: d.live.toastSuccess, Error: d.live.toastError,
 			BuiltinName: pluginui.BuiltinName,
 			Targets: func(yield func(id, name string, channel bool)) {
-				for _, p := range d.devices {
-					yield(p.id, p.name, false)
+				for _, p := range d.live.read.Sources {
+					yield(p.ID, p.Name, false)
 				}
 				for _, p := range d.live.Devices.Channels() {
 					yield(p.ID, p.Name, true)

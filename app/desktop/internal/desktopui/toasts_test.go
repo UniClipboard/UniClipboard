@@ -23,7 +23,7 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 	defer cancel()
 
 	d := newFixtureDesktop(t, "history", "light")
-	d.live = fixtureBinding(&fixtureOptions{
+	d.attachFixture(fixtureBinding(&fixtureOptions{
 		ctx: ctx,
 
 		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
@@ -35,7 +35,7 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 		items:   map[string]api.HistoryItem{},
 
 		config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
-	})
+	}))
 	d.bindPlugins()
 	screen := &Desktop{d: d}
 
@@ -107,15 +107,15 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 		t.Fatal("success toast missing")
 	}
 	tt.Advance(1300 * time.Millisecond)
-	if d.toasts.Len() != 1 || tt.HasText("配置备份已导出") {
-		t.Fatalf("timed toast did not auto-dismiss (toasts=%d)", d.toasts.Len())
+	if d.live.toasts.Len() != 1 || tt.HasText("配置备份已导出") {
+		t.Fatalf("timed toast did not auto-dismiss (toasts=%d)", d.live.toasts.Len())
 	}
 
 	if snapDir := os.Getenv("UNIC_TOAST_SNAP_DIR"); snapDir != "" {
 		_ = os.MkdirAll(snapDir, 0755)
 		for _, theme := range []string{"light", "dark"} {
 			sd := newFixtureDesktop(t, "history", theme)
-			sd.live = fixtureBinding(&fixtureOptions{
+			sd.attachFixture(fixtureBinding(&fixtureOptions{
 				ctx: ctx,
 
 				client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
@@ -128,7 +128,7 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 
 				config:     settings.New(config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}}),
 				restartApp: func(bool, func(error)) {},
-			})
+			}))
 			sc := &Desktop{d: sd}
 			sc.ShowToast(desktopkit.ToastSuccess, "配置已导出", desktopkit.ToastOptions{
 				Description: "偏好设置已保存至本地备份文件。",
@@ -153,7 +153,7 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 
 	d := newFixtureDesktop(t, "settings", "light")
 	d.page = "plugins"
-	d.live = fixtureBinding(&fixtureOptions{
+	d.attachFixture(fixtureBinding(&fixtureOptions{
 		ctx: ctx,
 
 		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
@@ -167,7 +167,7 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 		config:     settings.New(config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}}),
 		restartApp: func(bool, func(error)) {},
 		market:     marketplace.Session{SessionState: catalog.SessionState{Loaded: true}},
-	})
+	}))
 	d.bindPlugins()
 	screen := &Desktop{d: d}
 
@@ -225,7 +225,7 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 	// 3. Open the failure policy Select while the restart toast is visible AND a
 	// background history refresh (l.loading) starts mid-interaction; the menu
 	// options must remain clear of the toast and choosing "继续处理" must save.
-	d.live.loading = false
+	d.live.read.Loading = false
 	d.live.busy = false
 	snapshot := *fixtureSession(d.live).Settings.Current()
 	snapshot.Config.Plugins.Instances = map[string]config.Instance{
@@ -252,7 +252,7 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 	}
 	// Simulate a background SSE refresh (e.g. config watcher reload) starting
 	// right before the user clicks an option in the already-open Select menu.
-	d.live.loading = true
+	d.live.read.Loading = true
 	if err := boarduiChooseMenu(tt, "继续处理"); err != nil {
 		t.Fatalf("boarduiChooseMenu: %v", err)
 	}

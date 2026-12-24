@@ -110,7 +110,7 @@ func scenarioSettingsExternalAPI(t *testing.T) {
 	d.page = "settings"
 	d.settings.Select("general")
 	view := ui.NewTesterWith(func() { d.view() }, 1100, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	wait("settings loaded", func() bool { view.Frame(); return d.live.loaded })
+	wait("settings loaded", func() bool { view.Frame(); return d.live.read.Loaded })
 	if err := view.Click("外部接口"); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func scenarioSettingsExternalAPI(t *testing.T) {
 	})
 	reopened := fixtureDesktop(ctx, client)
 	defer reopened.Close()
-	wait("reopened settings loaded", func() bool { reopened.d.live.advance(reopened.d); return reopened.d.live.loaded })
+	wait("reopened settings loaded", func() bool { reopened.d.live.advance(reopened.d); return reopened.d.live.read.Loaded })
 	saved := fixtureSession(reopened.d.live).Settings.Current().Config.ExternalAPI
 	if !saved.Enabled || saved.AllowRead || !saved.AllowWrite {
 		t.Fatalf("unexpected saved permissions: %+v", saved)

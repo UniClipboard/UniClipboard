@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -14,7 +16,7 @@ import (
 	"github.com/uniclipboard/unic/plugin"
 )
 
-func newSmartPreviewQuickPanel(t *testing.T, seed entry, qp qpEntry, imagePNG ...[]byte) (*quickPanelState, *string, *string) {
+func newSmartPreviewQuickPanel(t *testing.T, seed browse.Entry, qp qpEntry, imagePNG ...[]byte) (*quickPanelState, *string, *string) {
 	t.Helper()
 	p := &quickPanelState{queue: fixtureQueue(),
 		theme:    "light",
@@ -26,17 +28,17 @@ func newSmartPreviewQuickPanel(t *testing.T, seed entry, qp qpEntry, imagePNG ..
 	}
 	bindFixtureQuick(t, p, imagePNG...)
 	// Replace the projected live entry directly so tests are deterministic and do not race background detail reads.
-	p.live.history.entries = []entry{seed}
+	p.live.binding.read.Rows = []browse.Entry{seed}
 	var copied, opened string
-	p.live.history.copyText = func(text string) error {
+	p.live.binding.read.CopyText = func(text string) error {
 		copied = text
 		return nil
 	}
-	p.live.history.openURL = func(raw string) error {
+	p.live.binding.read.OpenURL = func(raw string) error {
 		opened = raw
 		return nil
 	}
-	title, badge, swatch, favicon, mono := p.live.history.projectQuickSmartRow(seed)
+	title, badge, swatch, favicon, mono := p.live.binding.projectQuickSmartRow(seed)
 	qp.title = title
 	qp.smartBadge = badge
 	qp.colorSwatch = swatch
@@ -62,7 +64,7 @@ func TestQuickPanelSmartPreviewCardsRenderAndActions(t *testing.T) {
 
 	cases := []struct {
 		name         string
-		seed         entry
+		seed         browse.Entry
 		qp           qpEntry
 		imagePNG     []byte
 		wantTexts    []string
@@ -73,12 +75,12 @@ func TestQuickPanelSmartPreviewCardsRenderAndActions(t *testing.T) {
 	}{
 		{
 			name: "otp",
-			seed: entry{
-				id:               "otp-1",
-				kind:             desktopkit.KindText,
-				text:             "【示例】验证码为 004217，10 分钟内有效。",
-				verificationCode: "004217",
-				previewRevision:  1,
+			seed: browse.Entry{
+				ID:               "otp-1",
+				Kind:             desktopkit.KindText,
+				Text:             "【示例】验证码为 004217，10 分钟内有效。",
+				VerificationCode: "004217",
+				PreviewRevision:  1,
 			},
 			qp:         qpEntry{id: "otp-1", text: "【示例】验证码为 004217，10 分钟内有效。", kind: panelmodel.Text, source: "本机", age: "刚刚"},
 			wantTexts:  []string{"验证码", "004217", "复制验证码"},
@@ -87,12 +89,12 @@ func TestQuickPanelSmartPreviewCardsRenderAndActions(t *testing.T) {
 		},
 		{
 			name: "color",
-			seed: entry{
-				id:              "col-1",
-				kind:            desktopkit.KindText,
-				text:            "#3b82f6",
-				colorPreview:    &col,
-				previewRevision: 1,
+			seed: browse.Entry{
+				ID:              "col-1",
+				Kind:            desktopkit.KindText,
+				Text:            "#3b82f6",
+				ColorPreview:    &col,
+				PreviewRevision: 1,
 			},
 			qp:         qpEntry{id: "col-1", text: "#3b82f6", kind: panelmodel.Text, source: "本机", age: "刚刚"},
 			wantTexts:  []string{"#3B82F6", "rgb(59, 130, 246)", "HEX", "RGB", "HSL"},
@@ -101,42 +103,42 @@ func TestQuickPanelSmartPreviewCardsRenderAndActions(t *testing.T) {
 		},
 		{
 			name: "json",
-			seed: entry{
-				id:              "json-1",
-				kind:            desktopkit.KindText,
-				text:            rawJSON,
-				jsonPreview:     &builtinpreview.JSONSummary{Kind: "object", Count: 2},
-				previewRevision: 1,
+			seed: browse.Entry{
+				ID:              "json-1",
+				Kind:            desktopkit.KindText,
+				Text:            rawJSON,
+				JSONPreview:     &builtinpreview.JSONSummary{Kind: "object", Count: 2},
+				PreviewRevision: 1,
 			},
 			qp:         qpEntry{id: "json-1", text: rawJSON, kind: panelmodel.Text, source: "本机", age: "刚刚"},
 			wantTexts:  []string{"JSON 对象 · 2 个字段", "格式化复制", "JSON 原文"},
 			actionID:   "smart_copy_json",
-			wantCopied: prettyJSONText(rawJSON),
+			wantCopied: browse.PrettyJSONText(rawJSON),
 		},
 		{
 			name: "link",
-			seed: entry{
-				id:   "link-1",
-				kind: desktopkit.KindText,
-				text: "https://example.com/docs/quick-panel",
-				linkPreview: &linkPreviewInfo{
-					siteName:    "Example Docs",
-					title:       "Quick Panel Guide",
-					description: "Share smart previews in Quick Panel.",
-					canonical:   "https://example.com/docs/quick-panel",
+			seed: browse.Entry{
+				ID:   "link-1",
+				Kind: desktopkit.KindText,
+				Text: "https://example.com/docs/quick-panel",
+				LinkPreview: &browse.Link{
+					SiteName:    "Example Docs",
+					Title:       "Quick Panel Guide",
+					Description: "Share smart previews in Quick Panel.",
+					Canonical:   "https://example.com/docs/quick-panel",
 				},
-				previewRevision: 1,
+				PreviewRevision: 1,
 			},
 			qp:        qpEntry{id: "link-1", text: "https://example.com/docs/quick-panel", kind: panelmodel.Link, source: "本机", age: "刚刚"},
 			wantTexts: []string{"Example Docs", "Quick Panel Guide", "Share smart previews in Quick Panel."},
 		},
 		{
 			name: "video",
-			seed: entry{
-				id:   "vid-1",
-				kind: desktopkit.KindFile,
-				text: "demo-clip.mp4",
-				videoPreview: &builtinpreview.VideoPreview{
+			seed: browse.Entry{
+				ID:   "vid-1",
+				Kind: desktopkit.KindFile,
+				Text: "demo-clip.mp4",
+				VideoPreview: &builtinpreview.VideoPreview{
 					Filename:   "demo-clip.mp4",
 					Container:  "MP4",
 					DurationMS: 83000,
@@ -146,7 +148,7 @@ func TestQuickPanelSmartPreviewCardsRenderAndActions(t *testing.T) {
 					VideoCodec: "H.264",
 					HasAudio:   &hasAudio,
 				},
-				previewRevision: 1,
+				PreviewRevision: 1,
 			},
 			qp:         qpEntry{id: "vid-1", text: "demo-clip.mp4", kind: panelmodel.File, source: "本机", age: "刚刚"},
 			wantTexts:  []string{"demo-clip.mp4", "MP4", "H.264", "无音轨", "复制视频信息"},
@@ -155,11 +157,11 @@ func TestQuickPanelSmartPreviewCardsRenderAndActions(t *testing.T) {
 		},
 		{
 			name: "archive",
-			seed: entry{
-				id:   "arch-1",
-				kind: desktopkit.KindFile,
-				text: "release.zip",
-				archivePreview: &builtinpreview.ArchivePreview{
+			seed: browse.Entry{
+				ID:   "arch-1",
+				Kind: desktopkit.KindFile,
+				Text: "release.zip",
+				ArchivePreview: &builtinpreview.ArchivePreview{
 					Filename:   "release.zip",
 					Format:     "ZIP",
 					TotalFiles: 2,
@@ -169,18 +171,18 @@ func TestQuickPanelSmartPreviewCardsRenderAndActions(t *testing.T) {
 						{Name: "README.md", Size: 1024},
 					},
 				},
-				previewRevision: 1,
+				PreviewRevision: 1,
 			},
 			qp:        qpEntry{id: "arch-1", text: "release.zip", kind: panelmodel.File, source: "本机", age: "刚刚"},
 			wantTexts: []string{"release.zip", "ZIP", "docs/", "README.md"},
 		},
 		{
 			name: "table",
-			seed: entry{
-				id:   "tbl-1",
-				kind: desktopkit.KindFile,
-				text: "metrics.csv",
-				tablePreview: &builtinpreview.TablePreview{
+			seed: browse.Entry{
+				ID:   "tbl-1",
+				Kind: desktopkit.KindFile,
+				Text: "metrics.csv",
+				TablePreview: &builtinpreview.TablePreview{
 					Filename:  "metrics.csv",
 					Format:    "CSV",
 					Delimiter: ",",
@@ -189,19 +191,19 @@ func TestQuickPanelSmartPreviewCardsRenderAndActions(t *testing.T) {
 					TotalRows: 1,
 					TotalCols: 2,
 				},
-				previewRevision: 1,
+				PreviewRevision: 1,
 			},
 			qp:        qpEntry{id: "tbl-1", text: "metrics.csv", kind: panelmodel.File, source: "本机", age: "刚刚"},
 			wantTexts: []string{"metrics.csv", "CSV", "name", "score", "alpha", "98"},
 		},
 		{
 			name: "qr-on-image",
-			seed: entry{
-				id:              "qr-1",
-				kind:            desktopkit.KindImage,
-				image:           imgSrc,
-				qrPreview:       "https://example.com/invite",
-				previewRevision: 1,
+			seed: browse.Entry{
+				ID:              "qr-1",
+				Kind:            desktopkit.KindImage,
+				Image:           imgSrc,
+				QRPreview:       "https://example.com/invite",
+				PreviewRevision: 1,
 			},
 			qp:           qpEntry{id: "qr-1", kind: panelmodel.Image, source: "本机", age: "刚刚"},
 			imagePNG:     pngBytes,
@@ -268,12 +270,12 @@ func TestQuickPanelSmartPreviewCardsRenderAndActions(t *testing.T) {
 }
 
 func TestQuickPanelSmartPreviewRowProjectionAndAsyncUpgrade(t *testing.T) {
-	seed := entry{
-		id:   "async-otp",
-		kind: desktopkit.KindText,
-		text: "Your login code is 849201",
+	seed := browse.Entry{
+		ID:   "async-otp",
+		Kind: desktopkit.KindText,
+		Text: "Your login code is 849201",
 	}
-	qp := qpEntry{id: "async-otp", text: seed.text, kind: panelmodel.Text, source: "本机", age: "刚刚"}
+	qp := qpEntry{id: "async-otp", text: seed.Text, kind: panelmodel.Text, source: "本机", age: "刚刚"}
 	p, copied, _ := newSmartPreviewQuickPanel(t, seed, qp)
 
 	w0, h0 := p.satelliteSize()
@@ -284,8 +286,8 @@ func TestQuickPanelSmartPreviewRowProjectionAndAsyncUpgrade(t *testing.T) {
 	}
 
 	// Simulate async smart preview annotation arriving from unicd.
-	p.live.history.entries[0].verificationCode = "849201"
-	p.live.history.entries[0].previewRevision = 2
+	p.live.binding.read.Rows[0].VerificationCode = "849201"
+	p.live.binding.read.Rows[0].PreviewRevision = 2
 	p.update()
 
 	w1, h1 := p.satelliteSize()
@@ -313,26 +315,26 @@ func TestQuickPanelSmartPreviewRowProjectionAndAsyncUpgrade(t *testing.T) {
 	}
 
 	// Verify list row projection includes smart title & badge.
-	title, badge, _, _, mono := p.live.history.projectQuickSmartRow(p.live.history.entries[0])
+	title, badge, _, _, mono := p.live.binding.projectQuickSmartRow(p.live.binding.read.Rows[0])
 	if title != "849201" || badge != "验证码" || !mono {
 		t.Fatalf("unexpected OTP row projection: title=%q badge=%q mono=%v", title, badge, mono)
 	}
-	if !strings.Contains(p.live.history.tr("验证码"), "验证码") {
+	if !strings.Contains(p.live.binding.read.Tr("验证码"), "验证码") {
 		t.Fatal("unexpected zh translation")
 	}
 }
 
 func TestQuickPanelSatelliteDisplaysTags(t *testing.T) {
 	t.Run("text-entry-tags-and-dynamic-update", func(t *testing.T) {
-		seed := entry{
-			id:   "tagged-text",
-			kind: desktopkit.KindText,
-			text: "Release checklist for v2.5",
-			tags: []string{"work", plugin.TagVersion, plugin.TagFavorite},
+		seed := browse.Entry{
+			ID:   "tagged-text",
+			Kind: desktopkit.KindText,
+			Text: "Release checklist for v2.5",
+			Tags: []string{"work", plugin.TagVersion, plugin.TagFavorite},
 		}
 		qp := qpEntry{
 			id:     "tagged-text",
-			text:   seed.text,
+			text:   seed.Text,
 			kind:   panelmodel.Text,
 			source: "本机",
 			age:    "刚刚",
@@ -355,7 +357,7 @@ func TestQuickPanelSatelliteDisplaysTags(t *testing.T) {
 		// Removing tags updates size key and hides the tag strip.
 		p.entries[0].tags = nil
 		p.rows[0].tags = nil
-		p.live.history.entries[0].tags = nil
+		p.live.binding.read.Rows[0].Tags = nil
 		p.update()
 		w2, h2 := p.satelliteSize()
 		if h2 >= h {
@@ -374,11 +376,11 @@ func TestQuickPanelSatelliteDisplaysTags(t *testing.T) {
 		if err != nil {
 			t.Fatalf("decode test png: %v", err)
 		}
-		seed := entry{
-			id:    "tagged-img",
-			kind:  desktopkit.KindImage,
-			image: imgSrc,
-			tags:  []string{"design", plugin.TagImage},
+		seed := browse.Entry{
+			ID:    "tagged-img",
+			Kind:  desktopkit.KindImage,
+			Image: imgSrc,
+			Tags:  []string{"design", plugin.TagImage},
 		}
 		qp := qpEntry{
 			id:     "tagged-img",
@@ -409,16 +411,16 @@ func TestQuickPanelPreviewPaletteHasContrastInBothThemes(t *testing.T) {
 		k := desktopkit.Kit{Dark: dark}
 		canvas := k.Color("background-primary-default")
 		pal := p.quickPreviewPalette(k)
-		if pal.cardBg == canvas {
+		if pal.CardBg == canvas {
 			t.Fatalf("dark=%v: cardBg equals satellite canvas %+v", dark, canvas)
 		}
-		if pal.border == canvas {
+		if pal.Border == canvas {
 			t.Fatalf("dark=%v: border equals satellite canvas %+v", dark, canvas)
 		}
-		if pal.cardBg == pal.insetBg || pal.cardBg == pal.footerBg {
-			t.Fatalf("dark=%v: cardBg (%+v) lacks separation from inset (%+v) / footer (%+v)", dark, pal.cardBg, pal.insetBg, pal.footerBg)
+		if pal.CardBg == pal.InsetBg || pal.CardBg == pal.FooterBg {
+			t.Fatalf("dark=%v: cardBg (%+v) lacks separation from inset (%+v) / footer (%+v)", dark, pal.CardBg, pal.InsetBg, pal.FooterBg)
 		}
-		if dark && (pal.insetBg == canvas || pal.footerBg == canvas) {
+		if dark && (pal.InsetBg == canvas || pal.FooterBg == canvas) {
 			t.Fatalf("dark=true: inset/footer must not blend into satellite canvas %+v", canvas)
 		}
 	}

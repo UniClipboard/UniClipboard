@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
@@ -37,7 +39,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/scale%.0f", theme, scale), func(t *testing.T) {
 				d := openFixtureDesktop(t, "history", fixtures.Desktop(theme)).d
 				for i := 0; i < 24; i++ {
-					d.devices = append(d.devices, device{id: fmt.Sprintf("overflow-%d", i), name: fmt.Sprintf("Sidebar overflow device %d", i)})
+					d.live.read.Sources = append(d.live.read.Sources, browse.Source{ID: fmt.Sprintf("overflow-%d", i), Name: fmt.Sprintf("Sidebar overflow device %d", i)})
 				}
 				tt := ui.NewTesterWith(func() { d.view() }, 1100, 900, ui.TesterOptions{Dark: theme == "dark"})
 				tt.SetScale(scale)
@@ -102,7 +104,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 						tagLabel = a.Bounds
 					}
 				}
-				more, ok := tt.AccessByRole(ui.RoleButton, fmt.Sprintf("全部标签 · %d", len(d.tags)))
+				more, ok := tt.AccessByRole(ui.RoleButton, fmt.Sprintf("全部标签 · %d", len(d.live.read.Tags)))
 				if !ok || more.Bounds.Y+more.Bounds.H > 900 {
 					t.Fatal("More must be visible for text alignment capture")
 				}
@@ -197,7 +199,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 				tt.Resize(1100, 480)
 				tt.MoveTo(ui.Point{X: work.X + work.W/2, Y: work.Y + work.H/2})
 				tt.Frame()
-				if d.nav.Value != "all" || len(d.search.tags) != 0 {
+				if d.live.read.Scope.Value != "all" || len(d.live.read.Search.Tags) != 0 {
 					t.Fatal("hover changed history filter")
 				}
 				image := tt.Image()
@@ -241,8 +243,8 @@ func scenarioSidebarNavigation(t *testing.T) {
 				}
 				tt.ClickAt(ui.Point{X: work.X + work.W/2, Y: work.Y + work.H/2})
 				settleFixtureHistory(t, tt, d)
-				if d.nav.Value != "tag:工作" || strings.Join(d.search.tags, ",") != "工作" || len(d.filtered()) != 3 {
-					t.Fatalf("tag selection failed: nav=%s tag=%s results=%d", d.nav.Value, strings.Join(d.search.tags, ","), len(d.filtered()))
+				if d.live.read.Scope.Value != "tag:工作" || strings.Join(d.live.read.Search.Tags, ",") != "工作" || len(d.filtered()) != 3 {
+					t.Fatalf("tag selection failed: nav=%s tag=%s results=%d", d.live.read.Scope.Value, strings.Join(d.live.read.Search.Tags, ","), len(d.filtered()))
 				}
 				a, _ := tt.AccessByRole(ui.RoleListItem, "全部项目, 22")
 				b, _ := tt.AccessByRole(ui.RoleListItem, "工作, 3")
@@ -252,7 +254,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 				all = row("全部项目, 22")
 				tt.ClickAt(ui.Point{X: all.X + all.W/2, Y: all.Y + all.H/2})
 				settleFixtureHistory(t, tt, d)
-				if d.nav.Value != "all" || len(d.search.tags) != 0 || len(d.filtered()) != 22 {
+				if d.live.read.Scope.Value != "all" || len(d.live.read.Search.Tags) != 0 || len(d.filtered()) != 22 {
 					t.Fatal("all-items navigation did not clear the tag filter")
 				}
 				tt.Scroll(ui.Point{X: scroll.X + scroll.W - 18, Y: scroll.Y + scroll.H/2}, 0, 120)
@@ -317,13 +319,13 @@ func scenarioSidebarNavigation(t *testing.T) {
 func checkSidebarDevices(t *testing.T, theme string) {
 	d := newFixtureDesktop(t, "history", theme)
 	connecting := engineapi.DeviceBinding{State: engineapi.BindingAuthorized, SyncEnabled: true, Connection: engineapi.Connecting}
-	d.devices = []device{
-		{id: "local", name: "This computer"},
-		{id: "win", name: "Workstation", deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSWindows}, online: true, connecting: sourceConnecting([]engineapi.DeviceBinding{connecting})},
-		{id: "mac", name: "Laptop", deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}, connecting: sourceConnecting([]engineapi.DeviceBinding{connecting})},
-		{id: "linux", name: "Server", deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSLinux}},
-		{id: "phone", name: "Mobile", deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSAndroid}},
-		{id: "legacy", name: "Older peer", connecting: sourceConnecting([]engineapi.DeviceBinding{
+	d.live.read.Sources = []browse.Source{
+		{ID: "local", Name: "This computer"},
+		{ID: "win", Name: "Workstation", DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSWindows}, Online: true, Connecting: browse.SourceConnecting([]engineapi.DeviceBinding{connecting})},
+		{ID: "mac", Name: "Laptop", DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}, Connecting: browse.SourceConnecting([]engineapi.DeviceBinding{connecting})},
+		{ID: "linux", Name: "Server", DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSLinux}},
+		{ID: "phone", Name: "Mobile", DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSAndroid}},
+		{ID: "legacy", Name: "Older peer", Connecting: browse.SourceConnecting([]engineapi.DeviceBinding{
 			{State: engineapi.BindingAuthorized, Connection: engineapi.Connecting},
 			{State: engineapi.BindingPending, SyncEnabled: true, Connection: engineapi.Connecting},
 		})},
@@ -375,18 +377,18 @@ func checkSidebarDevices(t *testing.T, theme string) {
 		t.Error("connection icon did not show its tooltip on hover")
 	}
 	tt.MoveTo(ui.Point{X: 500, Y: 400})
-	d.devices[2].connecting = false
+	d.live.read.Sources[2].Connecting = false
 	// Publish the fixture change through the retained sidebar's view revision.
 	d.publishView()
 	tt.Frame()
 	if updated := deviceRow("Laptop", "macOS", "离线"); updated != laptop {
 		t.Errorf("status change moved the device row: before=%+v after=%+v", laptop, updated)
 	}
-	d.devices[2].connecting = sourceConnecting([]engineapi.DeviceBinding{connecting})
+	d.live.read.Sources[2].Connecting = browse.SourceConnecting([]engineapi.DeviceBinding{connecting})
 	d.publishView()
 	tt.Frame()
-	if err := tt.Click("Laptop"); err != nil || d.search.sourceID() != "mac" {
-		t.Fatalf("device row did not select its history filter: %v, source=%q", err, d.search.sourceID())
+	if err := tt.Click("Laptop"); err != nil || d.live.read.Search.SourceID() != "mac" {
+		t.Fatalf("device row did not select its history filter: %v, source=%q", err, d.live.read.Search.SourceID())
 	}
 	manage, ok := tt.AccessByRole(ui.RoleButton, "设备管理")
 	if !ok || manage.Bounds.W != 24 || manage.Bounds.H != 24 || manage.Bounds.X+manage.Bounds.W != first.X+first.W-4 || manage.Bounds.Y+manage.Bounds.H > first.Y {
@@ -410,10 +412,10 @@ func checkNavigationConfirmation(t *testing.T) {
 	tt := ui.NewTester(desktop.View, 820, 720)
 	t.Cleanup(tt.Close)
 	tt.Advance(300 * time.Millisecond)
-	if !d.compact || !d.sidebarHidden || d.current() == nil {
+	if !d.compact || !d.sidebarHidden || d.live.read.Current() == nil {
 		t.Fatal("expected a narrow history view with a current entry")
 	}
-	id, count := d.selected, len(d.entries)
+	id, count := d.live.read.Selected, len(d.live.read.Rows)
 	if err := tt.Click("切换侧栏"); err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +435,7 @@ func checkNavigationConfirmation(t *testing.T) {
 	proof.Capture(t, tt)
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(350 * time.Millisecond)
-	if tt.HasText("删除 1 条历史？") || d.sidebarHidden || d.page != "history" || d.selected != id || d.live.busy || len(d.entries) != count {
+	if tt.HasText("删除 1 条历史？") || d.sidebarHidden || d.page != "history" || d.live.read.Selected != id || d.live.busy || len(d.live.read.Rows) != count {
 		t.Fatal("one Escape must dismiss only the confirmation")
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -452,7 +454,7 @@ func checkNavigationConfirmation(t *testing.T) {
 	desktop.OpenFromPanel("main")
 	desktop.PublishHostState()
 	tt.Advance(350 * time.Millisecond)
-	if d.live.busy || d.page != "history" || d.selected != id || len(d.entries) != count || tt.HasText("删除 1 条历史？") {
+	if d.live.busy || d.page != "history" || d.live.read.Selected != id || len(d.live.read.Rows) != count || tt.HasText("删除 1 条历史？") {
 		t.Fatal("returning to history revived the old action or changed the original entry")
 	}
 	proof.Capture(t, tt)

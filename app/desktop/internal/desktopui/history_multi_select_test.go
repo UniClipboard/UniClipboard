@@ -24,7 +24,7 @@ func TestHistoryMultiSelectInspectorAndDock(t *testing.T) {
 	desktop := openFixtureDesktop(t, "history", data)
 	d := desktop.d
 	d.list.Select("e1", "e2", "e3")
-	d.selected = "e1"
+	d.live.read.Selected = "e1"
 	d.detailOpen, d.inspector = true, true
 	d.publishView()
 
@@ -49,7 +49,7 @@ func TestHistoryMultiSelectInspectorAndDock(t *testing.T) {
 	if err := tt.Click("收藏"); err != nil {
 		t.Fatalf("click favorite: %v", err)
 	}
-	waitFixtureView(t, tt, func() bool { return !d.live.busy && d.live.History.AllFavorited([]string{"e1", "e2", "e3"}) })
+	waitFixtureView(t, tt, func() bool { return !d.live.busy && d.live.read.History.AllFavorited([]string{"e1", "e2", "e3"}) })
 	if !tt.HasText("3 / 3") {
 		t.Fatal("favorite fact did not update to 3 / 3")
 	}
@@ -86,7 +86,7 @@ func TestHistoryMultiSelectInspectorAndDock(t *testing.T) {
 
 	// Re-select 3 items and click 取消选择 to clear selection cleanly.
 	d.list.Select("e1", "e2", "e3")
-	d.selected = "e1"
+	d.live.read.Selected = "e1"
 	d.publishView()
 	tt.Frame()
 	if err := tt.Click("取消选择"); err != nil {
@@ -115,7 +115,7 @@ func TestHistoryMultiSelectOverflowFooter(t *testing.T) {
 	desktop := openFixtureDesktop(t, "history", data)
 	d := desktop.d
 	d.list.Select(ids...)
-	d.selected = ids[0]
+	d.live.read.Selected = ids[0]
 	d.detailOpen, d.inspector = true, true
 	d.publishView()
 

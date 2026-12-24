@@ -147,7 +147,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	wait("service", func() bool { _, err := client.Status(ctx); return err == nil })
 	screen = fixtureDesktopWithAudit(ctx, client, true)
 	defer screen.Close()
-	wait("production binding", func() bool { return screen.d.live.loaded && !screen.d.live.loading })
+	wait("production binding", func() bool { return screen.d.live.read.Loaded && !screen.d.live.read.Loading })
 	d := screen.d
 	navigation := map[string]func(){}
 	for _, id := range []string{desktopkeys.All, desktopkeys.Devices, desktopkeys.Plugins, desktopkeys.Audit, desktopkeys.Favorites} {
@@ -167,8 +167,8 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	} {
 		var sequence shortcutSequence
 		if !sequence.take(parseStroke(step.key), defaults) || d.page != step.page ||
-			(step.library != "" && d.nav.Value != step.library) {
-			t.Fatalf("default shortcut %s opened page %q and library %q, expected %q and %q", step.key, d.page, d.nav.Value, step.page, step.library)
+			(step.library != "" && d.live.read.Scope.Value != step.library) {
+			t.Fatalf("default shortcut %s opened page %q and library %q, expected %q and %q", step.key, d.page, d.live.read.Scope.Value, step.page, step.library)
 		}
 	}
 	checks = append(checks, "default Command/Ctrl+1/2/3/4 navigates History, Devices, Plugins, and Audit; Command/Ctrl+Shift+F opens Favorites")
@@ -208,7 +208,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	defer reopened.Close()
 	wait("reopened shortcut configuration", func() bool {
 		reopened.d.live.advance(reopened.d)
-		return reopened.d.live.loaded && !reopened.d.live.loading
+		return reopened.d.live.read.Loaded && !reopened.d.live.read.Loading
 	})
 	saved := fixtureSession(reopened.d.live).Settings.Current().Config.Desktop.Shortcuts
 	if bindings, ok := saved[desktopkeys.Tags]; !ok || len(bindings) != 0 {
@@ -251,10 +251,10 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		})
 	})
 	panel := fixtureLiveQuick(ctx, panelClient, "light", nil)
-	defer panel.live.history.live.Events.Close()
+	defer panel.live.binding.Events.Close()
 	wait("panel configuration", func() bool {
 		panel.live.poll(panel)
-		return fixtureSession(panel.live.history.live).Settings.Current().Revision != ""
+		return fixtureSession(panel.live.binding).Settings.Current().Revision != ""
 	})
 	panel.runAction("toggle_stack_mode")
 	if panel.currentStackDisplayMode() != config.StackDisplayCue {
@@ -266,11 +266,11 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	}
 	wait("serial stack writes", func() bool {
 		panel.live.poll(panel)
-		return !panel.live.history.live.busy
+		return !panel.live.binding.busy
 	})
 	persisted, err := client.Config(ctx)
-	if err != nil || panelWrites.Load() != 2 || panel.live.history.live.message != "" ||
-		fixtureSession(panel.live.history.live).Settings.Current().Revision != persisted.Revision ||
+	if err != nil || panelWrites.Load() != 2 || panel.live.binding.message != "" ||
+		fixtureSession(panel.live.binding).Settings.Current().Revision != persisted.Revision ||
 		persisted.Config.Desktop.Stack.DisplayModeOrDefault() != config.StackDisplayCursor {
 		t.Fatal("stack toggles did not persist in order with the returned revision")
 	}
@@ -281,7 +281,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		screen.SetShortcutPermissionActions(func(context.Context) (string, error) { return status, nil }, open)
 		d.settings.RefreshPermission()
 		wait("permission read "+status, func() bool { return !d.live.ShortcutPermission.Loading })
-		if d.live.ShortcutPermission.Status != status || d.toasts.Has("shortcut-perm") || opens.Load() != 0 {
+		if d.live.ShortcutPermission.Status != status || d.live.toasts.Has("shortcut-perm") || opens.Load() != 0 {
 			t.Fatalf("passive status %s incorrectly opened settings or changed state", status)
 		}
 	}
@@ -291,7 +291,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	wait("denied before guidance", func() bool { return !d.live.ShortcutPermission.Loading })
 	d.settings.OpenPermissionSettings()
 	wait("explicit guidance", func() bool { return !d.live.ShortcutPermission.Opening })
-	if opens.Load() != 1 || d.live.ShortcutPermission.Status != "denied" || !d.toasts.Has("shortcut-perm-open") {
+	if opens.Load() != 1 || d.live.ShortcutPermission.Status != "denied" || !d.live.toasts.Has("shortcut-perm-open") {
 		t.Fatal("settings guidance was counted as permission grant")
 	}
 	checks = append(checks, "only explicit guidance opens settings and it never grants permission")
@@ -299,7 +299,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	screen.SetShortcutPermissionActions(func(context.Context) (string, error) { return "granted", failure }, open)
 	d.settings.RefreshPermission()
 	wait("read failure", func() bool { return !d.live.ShortcutPermission.Loading })
-	if d.live.ShortcutPermission.Status != "unknown" || !d.toasts.Has("shortcut-perm") || failure.formatted.Load() {
+	if d.live.ShortcutPermission.Status != "unknown" || !d.live.toasts.Has("shortcut-perm") || failure.formatted.Load() {
 		t.Fatal("failed read became granted or leaked a raw native error")
 	}
 	checks = append(checks, "failed native reads become sanitized unknown state")
@@ -339,7 +339,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		t.Fatal("a replaced callback overwrote the newer permission state")
 	}
 	checks = append(checks, "settings guidance does not block on reads and replaced callbacks cannot overwrite newer state")
-	d.toasts.Dismiss("shortcut-perm-open")
+	d.live.toasts.Dismiss("shortcut-perm-open")
 	late := make(chan struct{})
 	lateDone := make(chan struct{})
 	screen.SetShortcutPermissionActions(func(context.Context) (string, error) { return "denied", nil }, func(context.Context) error {
@@ -356,7 +356,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		d.live.advance(d)
 		time.Sleep(5 * time.Millisecond)
 	}
-	if d.toasts.Has("shortcut-perm-open") {
+	if d.live.toasts.Has("shortcut-perm-open") {
 		t.Fatal("cancelled settings action published a late success")
 	}
 	checks = append(checks, "cancelled Desktop actions cannot publish late settings-open success")

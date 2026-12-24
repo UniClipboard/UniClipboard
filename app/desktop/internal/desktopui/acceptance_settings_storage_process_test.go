@@ -214,19 +214,19 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 	desktop.SetStorageDirectoryOpener(func() error { opened++; return nil })
 	d.settings.OpenStorageDirectory()
 	drain(func() bool { return !d.live.Storage.Opening })
-	if opened != 1 || d.toasts.Has("storage-open") {
+	if opened != 1 || d.live.toasts.Has("storage-open") {
 		t.Fatal("directory action did not invoke the host callback")
 	}
 	failure := &privateHostError{}
 	desktop.SetStorageDirectoryOpener(func() error { return failure })
 	d.settings.OpenStorageDirectory()
 	drain(func() bool { return !d.live.Storage.Opening })
-	if !d.toasts.Has("storage-open") || failure.formatted.Load() {
+	if !d.live.toasts.Has("storage-open") || failure.formatted.Load() {
 		t.Fatal("directory failure missing or leaked private error")
 	}
 	checks = append(checks, "directory host callback and sanitized failure without file-manager launch")
 	fixtureSession(d.live).Settings.Observe(state)
-	d.live.loaded = true
+	d.live.read.Loaded = true
 	for _, pickErr := range []error{nil, errors.New("private picker error")} {
 		desktop.SetReceiveDirectoryPicker(func(string, string) (string, error) { return "", pickErr })
 		d.settings.ChooseReceiveDirectory()

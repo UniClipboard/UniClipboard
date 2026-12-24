@@ -25,7 +25,7 @@ func (d *viewState) bindSettingsSessions() {
 		Native: &d.nativeSettings, Context: l.Context, Post: l.Events.Post, Enqueue: l.enqueue, EnqueueWithin: l.enqueueWithin,
 		Active:  func() bool { return d.page == "settings" },
 		Mounted: func() bool { return d.workspaceLayout != nil && d.page == "settings" },
-		Loaded:  func() bool { return l.loaded }, Busy: func() bool { return l.busy }, ShowBusy: l.showBusy,
+		Loaded:  func() bool { return l.read.Loaded }, Busy: func() bool { return l.busy }, ShowBusy: l.showBusy,
 		ScheduleWake: l.scheduleWake, Publish: d.publishView,
 		CollapseSidebar: func() {
 			if d.compact {
@@ -35,10 +35,10 @@ func (d *viewState) bindSettingsSessions() {
 		ReadDialogs: func() uint64 { return d.updates.dialogs.Signal().Get() },
 		Edit:        d.editSettingsThen, Confirm: d.ask, DismissConfirmation: func() { d.confirm = nil }, ClearHistory: d.clearAllHistory,
 		ErrorMessage: l.errorMessage, Reason: l.Reason, ReportConflict: func(text string) { l.message = text },
-		Peers: l.Devices.Peers, Tags: d.settingsTags, TagLabel: d.tagLabel, Translate: d.tr,
-		Language: d.currentLanguage, UpdateChannel: d.currentUpdateChannel, Version: d.versionParts, Toasts: &d.toasts,
-		OpenExternal: d.openExternalURL, Copy: func(text string) bool { return d.copyText != nil && d.copyText(text) == nil },
-		CopyPreview:  d.copyPreviewText,
+		Peers: l.Devices.Peers, Tags: d.settingsTags, TagLabel: d.live.read.TagLabel, Translate: d.tr,
+		Language: d.live.read.CurrentLanguage, UpdateChannel: d.currentUpdateChannel, Version: d.versionParts, Toasts: &d.live.toasts,
+		OpenExternal: d.live.read.OpenExternalURL, Copy: func(text string) bool { return d.live.read.CopyText != nil && d.live.read.CopyText(text) == nil },
+		CopyPreview:  d.live.read.CopyPreviewText,
 		FramePending: func(system bool) bool { return d.windowFrame != nil && *d.windowFrame != system },
 		CanStop:      func() bool { return l.stopServiceAndQuit != nil }, Stopping: func() bool { return l.stoppingService }, Stop: d.requestStopServiceAndQuit,
 		ClipboardUnavailable: func() bool { return l.clipboardUnavailable != nil && l.clipboardUnavailable() },
@@ -47,8 +47,8 @@ func (d *viewState) bindSettingsSessions() {
 
 func (d *viewState) settingsTags() iter.Seq2[string, desktopkit.TagColor] {
 	return func(yield func(string, desktopkit.TagColor) bool) {
-		for _, tag := range d.tags {
-			if !yield(tag.id, tag.color) {
+		for _, tag := range d.live.read.Tags {
+			if !yield(tag.ID, tag.Color) {
 				return
 			}
 		}
@@ -92,7 +92,7 @@ func (s *Desktop) RefreshShortcutPermission() {
 
 // SetOpenExternal overrides how external links are opened.
 func (s *Desktop) SetOpenExternal(open func(string) error) {
-	s.d.openURL = open
+	s.d.live.read.OpenURL = open
 }
 
 // SetStorageDirectoryOpener binds the host-owned profile directory action.
@@ -159,7 +159,7 @@ func (d *viewState) requestRestart(restartService bool) {
 			l.restarting = false
 			if err != nil {
 				l.message = "无法重启应用。请手动退出并重新启动桌面端。"
-				d.toastError(d.tr(l.message), desktopkit.ToastOptions{ID: toastIDRestartError})
+				d.live.toastError(d.tr(l.message), desktopkit.ToastOptions{ID: toastIDRestartError})
 			}
 		})
 	})
@@ -175,7 +175,7 @@ func (d *viewState) requestStopServiceAndQuit() {
 		l.Events.Post(func() {
 			l.stoppingService = false
 			if err != nil {
-				d.toastError(d.tr("无法停止后台服务，请重试或运行 unic daemon stop。"))
+				d.live.toastError(d.tr("无法停止后台服务，请重试或运行 unic daemon stop。"))
 			}
 		})
 	})
@@ -186,17 +186,17 @@ func (d *viewState) clearAllHistory(failedRead func()) {
 	if l == nil || l.busy {
 		return
 	}
-	if l.Storage.Clear(l.enqueueWithin, l.History, failedRead, func(deleted, total int, failed bool) {
+	if l.Storage.Clear(l.enqueueWithin, l.read.History, failedRead, func(deleted, total int, failed bool) {
 		l.stopBusy()
 		switch {
 		case failed && total > 0:
-			d.toastError(fmt.Sprintf(d.tr("清空历史失败。已处理 %d/%d 条，请重试。"), deleted, total), desktopkit.ToastOptions{ID: "history-clear"})
+			d.live.toastError(fmt.Sprintf(d.tr("清空历史失败。已处理 %d/%d 条，请重试。"), deleted, total), desktopkit.ToastOptions{ID: "history-clear"})
 		case failed:
-			d.toastError(d.tr("无法清空历史。请重试。"), desktopkit.ToastOptions{ID: "history-clear"})
+			d.live.toastError(d.tr("无法清空历史。请重试。"), desktopkit.ToastOptions{ID: "history-clear"})
 		case total == 0:
 			d.toastInfo(d.tr("没有可清空的历史记录。"), desktopkit.ToastOptions{ID: "history-clear"})
 		default:
-			d.toastSuccess(fmt.Sprintf(d.tr("已删除 %d 条历史记录。"), deleted), desktopkit.ToastOptions{ID: "history-clear"})
+			d.live.toastSuccess(fmt.Sprintf(d.tr("已删除 %d 条历史记录。"), deleted), desktopkit.ToastOptions{ID: "history-clear"})
 		}
 	}) {
 		l.startBusy("正在处理…")

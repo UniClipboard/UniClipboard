@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -134,16 +136,16 @@ func (p *quickPanelState) advanceRevision() {
 	p.panelSignal.Update(func(revision uint64) uint64 { return revision + 1 })
 }
 
-func (p *quickPanelState) search() *historySearchState { return &p.live.history.search }
+func (p *quickPanelState) search() *browse.Editor { return &p.live.binding.read.Search }
 
 func (p *quickPanelState) showsImageGrid() bool {
-	types := p.search().types
+	types := p.search().Types
 	return len(types) == 1 && types[0] == "image"
 }
 
 func (p *quickPanelState) hasActiveFilter() bool {
 	s := p.search()
-	return s.buffer != "" || p.live.history.activeFilterCount() != 0
+	return s.Buffer != "" || p.live.binding.read.ActiveFilterCount() != 0
 }
 
 func (p *quickPanelState) closeMenu() {
@@ -152,19 +154,19 @@ func (p *quickPanelState) closeMenu() {
 }
 
 func (p *quickPanelState) sending() bool {
-	return p.live != nil && p.live.history != nil && p.live.history.live != nil && p.live.history.live.Delivery.Sending()
+	return p.live != nil && p.live.binding != nil && p.live.binding.Delivery.Sending()
 }
 
 func (p *quickPanelState) showSendBusy() bool {
-	if p.sending() && !p.sendSince.IsZero() && !p.panelNow().Before(p.sendSince.Add(foregroundLoadingIndicatorDelay)) {
+	if p.sending() && !p.sendSince.IsZero() && !p.panelNow().Before(p.sendSince.Add(desktopkit.LazyLoadDelay)) {
 		return true
 	}
-	return p.live.history.live.showBusy()
+	return p.live.binding.showBusy()
 }
 
 func (p *quickPanelState) invalidateSend() {
 	if p.sending() {
-		p.live.history.live.Delivery.DetachPanel()
+		p.live.binding.Delivery.DetachPanel()
 	}
 	p.sendSince = time.Time{}
 }
@@ -177,10 +179,10 @@ func (p *quickPanelState) canSendActive() bool {
 	if e == nil || e.lost {
 		return false
 	}
-	if p.live.history.live.busy || (p.live.system != nil && p.live.system.IsBusy()) || p.showSendBusy() {
+	if p.live.binding.busy || (p.live.system != nil && p.live.system.IsBusy()) || p.showSendBusy() {
 		return false
 	}
-	return len(p.live.history.live.Devices.Peers()) > 0
+	return len(p.live.binding.Devices.Peers()) > 0
 }
 
 func (p *quickPanelState) menuTitle() string {
@@ -192,7 +194,7 @@ func (p *quickPanelState) menuTitle() string {
 
 func (p *quickPanelState) queryChanged() {
 	p.listBrowsing = false
-	p.suggestFocused = p.search().open
+	p.suggestFocused = p.search().Open
 	p.hovered = -1
 	p.keyboard = true
 	p.closeMenu()
@@ -291,7 +293,7 @@ func (p *quickPanelState) bindPanel(win *mygo.Window) {
 	p.panelMount = m
 	p.panelRevision()
 	if p.queryText == nil {
-		p.queryText = ui.NewSignal(p.search().buffer)
+		p.queryText = ui.NewSignal(p.search().Buffer)
 	}
 	if p.now.IsZero() {
 		p.now = p.panelNow()
@@ -300,7 +302,7 @@ func (p *quickPanelState) bindPanel(win *mygo.Window) {
 		p.schedulePreview()
 	}
 
-	p.live.history.live.bindWake(func() { p.tickPanel(m) })
+	p.live.binding.owner.Bind(func() { p.tickPanel(m) })
 	if win != nil {
 		ui.OnCleanup(win.OnFocus(p.handleNativeFocus))
 	}
@@ -345,10 +347,10 @@ func (p *quickPanelState) refreshPanelDeadline() {
 			due = deadline
 		}
 	}
-	if showAt := p.queue.Started().Add(foregroundLoadingIndicatorDelay); p.queue.Busy() && !p.queue.Started().IsZero() && now.Before(showAt) && (due.IsZero() || showAt.Before(due)) {
+	if showAt := p.queue.Started().Add(desktopkit.LazyLoadDelay); p.queue.Busy() && !p.queue.Started().IsZero() && now.Before(showAt) && (due.IsZero() || showAt.Before(due)) {
 		due = showAt
 	}
-	if showAt := p.sendSince.Add(foregroundLoadingIndicatorDelay); p.sending() && !p.sendSince.IsZero() && now.Before(showAt) && (due.IsZero() || showAt.Before(due)) {
+	if showAt := p.sendSince.Add(desktopkit.LazyLoadDelay); p.sending() && !p.sendSince.IsZero() && now.Before(showAt) && (due.IsZero() || showAt.Before(due)) {
 		due = showAt
 	}
 	if due.Equal(m.deadline) {
@@ -403,7 +405,7 @@ func (p *quickPanelState) tickPanel(m *qpPanelMount) {
 	if !p.queryDue.IsZero() && !p.now.Before(p.queryDue) {
 		p.queryDue = time.Time{}
 		p.applySearch()
-		p.live.history.live.scheduleWake()
+		p.live.binding.scheduleWake()
 	}
 	if !p.previewDue.IsZero() && !p.now.Before(p.previewDue) {
 		prevPreview := p.previewID
@@ -423,7 +425,7 @@ func (p *quickPanelState) tickPanel(m *qpPanelMount) {
 	}
 	p.refreshPanelDeadline()
 	s := p.search()
-	p.queryText.Set(s.buffer)
+	p.queryText.Set(s.Buffer)
 	p.advanceRevision()
 	p.recordPanelFrame(m.window)
 }
@@ -438,42 +440,42 @@ func (p *quickPanelState) recordPanelFrame(win *mygo.Window) {
 	} else if p.nativeFocused != nil {
 		focused = p.nativeFocused()
 	}
-	p.telemetry.onFrame(focused, strings.TrimSpace(p.search().buffer) != "", p.live.history.activeFilterCount() > 0)
+	p.telemetry.onFrame(focused, strings.TrimSpace(p.search().Buffer) != "", p.live.binding.read.ActiveFilterCount() > 0)
 }
 
 // A single type has its own compact control. Multiple types are displayed
 // as individually removable chips, ahead of tags and sources.
-func (p *quickPanelState) filterChips() []searchCandidate {
+func (p *quickPanelState) filterChips() []browse.Candidate {
 	s := p.search()
-	var chips []searchCandidate
+	var chips []browse.Candidate
 	add := func(dim, value string) {
 		if value != "" {
-			chips = append(chips, searchCandidate{dimension: dim, value: value})
+			chips = append(chips, browse.Candidate{Dimension: dim, Value: value})
 		}
 	}
-	if len(s.types) > 1 {
-		for _, value := range s.types {
+	if len(s.Types) > 1 {
+		for _, value := range s.Types {
 			add("type", value)
 		}
 	}
-	for _, value := range s.tags {
+	for _, value := range s.Tags {
 		add("tag", value)
 	}
-	for _, value := range s.sources {
+	for _, value := range s.Sources {
 		add("source", value)
 	}
-	add("time", s.timeRange)
-	add("extension", s.extension)
+	add("time", s.TimeRange)
+	add("extension", s.Extension)
 	return chips
 }
 
-func (p *quickPanelState) removeFilter(f searchCandidate) {
-	value := f.value
-	if f.dimension == "time" || f.dimension == "extension" {
+func (p *quickPanelState) removeFilter(f browse.Candidate) {
+	value := f.Value
+	if f.Dimension == "time" || f.Dimension == "extension" {
 		value = ""
 	}
-	p.live.history.setSearchCondition(f.dimension, value)
-	p.search().open = false
+	p.live.binding.read.EditFilter(f.Dimension, value)
+	p.search().Open = false
 	p.queryChanged()
 }
 
@@ -495,9 +497,9 @@ func (p *quickPanelState) applySearch() {
 	p.keyboard = true
 	p.anchor = ui.Rect{}
 	p.update()
-	l := p.live.history.live
-	l.invalidateSearch()
-	l.History.Select("")
+	l := p.live.binding
+	l.read.Invalidate()
+	l.read.History.Select("")
 	p.telemetry.onSearchStart("remote_query")
 	// A completion posted during debounce could not release its read slot
 	// while polling was paused. Drain it after invalidating the old edit.
@@ -569,24 +571,24 @@ func (p *quickPanelState) selectRow(at int) {
 	p.schedulePreview()
 	p.update()
 }
-func (p *quickPanelState) suggestions() []searchCandidate {
+func (p *quickPanelState) suggestions() []browse.Candidate {
 	s := p.search()
-	if !s.open {
+	if !s.Open {
 		return nil
 	}
-	return s.options
+	return s.Options
 }
 
-func (p *quickPanelState) accept(f searchCandidate) {
+func (p *quickPanelState) accept(f browse.Candidate) {
 	s := p.search()
-	if at := slices.Index(s.options, f); at >= 0 {
-		s.apply(p.live.history, at)
+	if at := slices.Index(s.Options, f); at >= 0 {
+		s.Apply(p.live.binding.read, at)
 		p.queryChanged()
 	}
 }
 
 func (p *quickPanelState) clear() {
-	p.search().clear(p.live.history)
+	p.search().Clear(p.live.binding.read)
 	p.closeMenu()
 	p.queryChanged()
 }
@@ -596,37 +598,37 @@ func (p *quickPanelState) tab(reverse bool) {
 	if len(options) > 0 {
 		if reverse {
 			p.suggestFocused = true
-			p.search().highlight = (p.search().highlight - 1 + len(options)) % len(options)
+			p.search().Highlight = (p.search().Highlight - 1 + len(options)) % len(options)
 			p.update()
 			return
 		}
 		at := 0
 		if p.suggestFocused {
-			at = min(p.search().highlight, len(options)-1)
+			at = min(p.search().Highlight, len(options)-1)
 		}
 		p.accept(options[at])
 		return
 	}
 	s := p.search()
 	next := 0
-	if len(s.types) == 1 {
-		next = 1 + slices.IndexFunc(searchTypes, func(kind [2]string) bool { return kind[0] == s.types[0] })
+	if len(s.Types) == 1 {
+		next = 1 + slices.IndexFunc(browse.Types, func(kind [2]string) bool { return kind[0] == s.Types[0] })
 	}
 	step := 1
 	if reverse {
 		step = -1
 	}
-	next = (next + step + len(searchTypes) + 1) % (len(searchTypes) + 1)
-	s.types = nil
+	next = (next + step + len(browse.Types) + 1) % (len(browse.Types) + 1)
+	s.Types = nil
 	if next != 0 {
-		s.types = []string{searchTypes[next-1][0]}
+		s.Types = []string{browse.Types[next-1][0]}
 	}
-	s.open = false
+	s.Open = false
 	p.queryChanged()
 }
 
 func (p *quickPanelState) restore(paste, plain, keep bool) {
-	if p.live.history.live.busy {
+	if p.live.binding.busy {
 		return
 	}
 	e := p.active()
@@ -645,7 +647,7 @@ func (p *quickPanelState) restore(paste, plain, keep bool) {
 }
 func (p *quickPanelState) actions() []qpAction {
 	if p.menu == "send" {
-		peers := p.live.history.live.Devices.Peers()
+		peers := p.live.binding.Devices.Peers()
 		canSend := p.canSendActive()
 		rows := make([]qpAction, 0, len(peers)+1)
 		rows = append(rows, qpAction{
@@ -659,7 +661,7 @@ func (p *quickPanelState) actions() []qpAction {
 				id:              "send:" + peer.ID,
 				label:           peer.Name,
 				enabled:         canSend,
-				icon:            deviceKindIcon(peer.DeviceInfo),
+				icon:            browse.DeviceKindIcon(peer.DeviceInfo),
 				verbatim:        true,
 				separatorBefore: i == 0,
 				hasOnline:       true,
@@ -688,14 +690,14 @@ func (p *quickPanelState) actions() []qpAction {
 	}
 	e := p.active()
 
-	available := e != nil && !p.live.history.live.busy && (p.live.system == nil || !p.live.system.IsBusy())
+	available := e != nil && !p.live.binding.busy && (p.live.system == nil || !p.live.system.IsBusy())
 	canPaste := available && p.live.system != nil && p.live.system.PasteAvailable()
-	canSend := available && !e.lost && !p.showSendBusy() && len(p.live.history.live.Devices.Peers()) > 0
+	canSend := available && !e.lost && !p.showSendBusy() && len(p.live.binding.Devices.Peers()) > 0
 	favorite := "收藏"
 	if e != nil && e.favorite {
 		favorite = "取消收藏"
 	}
-	overrides := p.live.history.live.Settings.View().Config.Desktop.Shortcuts
+	overrides := p.live.binding.Settings.View().Config.Desktop.Shortcuts
 	sortActionLabel := "排序：切换到入库时间"
 	if p.sortByCreatedAt() {
 		sortActionLabel = "排序：切换到最近使用"
@@ -709,7 +711,7 @@ func (p *quickPanelState) actions() []qpAction {
 	}
 	rows = append(rows, p.quickSmartPreviewActions(e)...)
 	return append(rows,
-		qpAction{id: "enter_multi", label: "进入多选模式", shortcut: "Space", enabled: !p.live.history.live.busy},
+		qpAction{id: "enter_multi", label: "进入多选模式", shortcut: "Space", enabled: !p.live.binding.busy},
 		qpAction{id: "favorite", label: favorite, shortcut: shortcutHint(overrides, desktopkeys.PanelFavorite), enabled: available},
 		qpAction{id: "toggle_sort", label: sortActionLabel, enabled: true},
 		qpAction{id: "delete", label: "删除", shortcut: p.commandLabel() + "⇧⌫", enabled: available},
@@ -890,7 +892,7 @@ func (p *quickPanelState) navigate(down bool) {
 		if p.suggestBelow != down {
 			step = -1
 		}
-		p.search().highlight = (p.search().highlight + step + len(options)) % len(options)
+		p.search().Highlight = (p.search().Highlight + step + len(options)) % len(options)
 		p.update()
 		return
 	}
@@ -979,7 +981,7 @@ func (p *quickPanelState) toggleImageActualSize() bool {
 	if p.menu != "" || e == nil || !p.quickHasImagePreview(*e) {
 		return false
 	}
-	if !p.quickImage(*e).showsOriginalSize() || e.previewError != "" {
+	if !p.quickImage(*e).ShowsOriginalSize() || e.previewError != "" {
 		return true
 	}
 	p.actualSize = !p.actualSize
@@ -1003,9 +1005,9 @@ func (p *quickPanelState) escape() {
 		p.closeMenu()
 		p.schedulePreview()
 	case len(p.suggestions()) > 0:
-		p.search().dismissed = true
-		p.search().open = false
-		p.search().refresh(p.live.history)
+		p.search().Dismissed = true
+		p.search().Open = false
+		p.search().Refresh(p.live.binding.read)
 		p.suggestFocused = false
 	case p.hasActiveFilter():
 		p.clear()
@@ -1026,15 +1028,15 @@ func (p *quickPanelState) escape() {
 	p.update()
 }
 
-func (p *quickPanelState) relaxations() []historyRelaxation {
+func (p *quickPanelState) relaxations() []browse.Relaxation {
 	if !p.queryDue.IsZero() || len(p.rows) > 0 {
 		return nil
 	}
-	return p.live.history.activeRelaxations()
+	return p.live.binding.read.ActiveRelaxations()
 }
 
 func (p *quickPanelState) relax(dim string) {
-	p.live.history.relaxSearch(dim)
+	p.live.binding.read.RelaxSearch(dim)
 	p.queryChanged()
 }
 
@@ -1050,9 +1052,9 @@ func (p *quickPanelState) host(action string) {
 }
 
 func (p *quickPanelState) toggleFavoriteFilter() {
-	p.live.history.setSearchCondition("favorite", plugin.TagFavorite)
+	p.live.binding.read.EditFilter("favorite", plugin.TagFavorite)
 	p.closeMenu()
-	p.search().open, p.suggestFocused = false, false
+	p.search().Open, p.suggestFocused = false, false
 	p.queryDue = time.Time{}
 	p.applySearch()
 	p.update()
@@ -1060,19 +1062,19 @@ func (p *quickPanelState) toggleFavoriteFilter() {
 
 func (p *quickPanelState) setFavoriteFilter(enabled bool) {
 	if enabled {
-		p.search().clear(p.live.history)
+		p.search().Clear(p.live.binding.read)
 		p.closeMenu()
 		p.queryDue = time.Time{}
 		p.suggestFocused = false
 	}
-	p.search().favorite = enabled
+	p.search().Favorite = enabled
 }
 
 func (p *quickPanelState) currentHistorySort() engineapi.HistorySearchSort {
-	if p.live == nil || p.live.history == nil {
+	if p.live == nil || p.live.binding == nil {
 		return engineapi.HistorySearchSortRecentUse
 	}
-	return p.live.history.historySortMode()
+	return p.live.binding.read.SortMode()
 }
 
 func (p *quickPanelState) sortByCreatedAt() bool {
@@ -1080,14 +1082,14 @@ func (p *quickPanelState) sortByCreatedAt() bool {
 }
 
 func (p *quickPanelState) toggleHistorySort() {
-	if p.live == nil || p.live.history == nil {
+	if p.live == nil || p.live.binding == nil {
 		return
 	}
 	next := engineapi.HistorySearchSortCreatedAt
 	if p.sortByCreatedAt() {
 		next = engineapi.HistorySearchSortRecentUse
 	}
-	p.live.history.setHistorySortMode(next, p.live.editSettings)
+	p.live.binding.read.SetSortMode(next, p.live.editSettings)
 	p.queryDue = time.Time{}
 	p.applySearch()
 	p.update()

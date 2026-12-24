@@ -26,13 +26,9 @@ import (
 )
 
 type Browser struct {
-	Context context.Context
-	Events  Events
-	History interface {
-		history.Browser
-		history.Completions
-		history.Edits
-	}
+	Context  context.Context
+	Events   Events
+	History  history.Session
 	Details  history.Previews
 	Delivery delivery.Session
 	Devices  devices.Session
@@ -70,7 +66,8 @@ type Desktop struct {
 // Observer publishes on the serial owner. Wake may run on a worker and
 // must schedule, rather than perform, owner work.
 type Observer struct {
-	Wake         func()
+	Wake func()
+	// Recover retires workspace visits. A panel has no workspace.
 	Recover      func()
 	AuditChanged func(bool)
 	Update       func(Metadata)

@@ -11,7 +11,13 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
+	win "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/window"
+	config "github.com/uniclipboard/unic/internal/localconfig"
 
 	"github.com/egoist/mygo/ui"
 
@@ -30,11 +36,11 @@ type historyObservation struct {
 }
 
 func observeHistory(d *viewState) historyObservation {
-	c := d.searchSnapshot().HistoryCriteria
+	c := d.live.read.Filters().HistoryCriteria
 	c.Types, c.Tags, c.Sources = slices.Clone(c.Types), slices.Clone(c.Tags), slices.Clone(c.Sources)
-	obs := historyObservation{criteria: c, selected: d.selected}
-	for _, row := range d.entries {
-		obs.ids = append(obs.ids, row.id)
+	obs := historyObservation{criteria: c, selected: d.live.read.Selected}
+	for _, row := range d.live.read.Rows {
+		obs.ids = append(obs.ids, row.ID)
 	}
 	return obs
 }
@@ -115,7 +121,8 @@ func replayHistorySearch(ctx context.Context, t *testing.T, root, private, home 
 	if err := json.Unmarshal(out, &result); err != nil || result.OwnerPages != 2 || len(result.Pages) != len(observations) || result.Reads != int64(len(observations)) || result.ReplacementReads != 2 || result.IndependentReads != 4 || result.ContentReads != 2 {
 		t.Fatalf("incomplete standalone history replay: %v", err)
 	}
-	clicks := 0
+	clicks, panelClicks := 0, 0
+	var mainRedraws, panelRedraws []redrawCounts
 	for i, page := range result.Pages {
 		want := observations[i]
 		var ids []string
@@ -125,16 +132,25 @@ func replayHistorySearch(ctx context.Context, t *testing.T, root, private, home 
 		if !reflect.DeepEqual(page.Criteria, want.criteria) || !slices.Equal(ids, want.ids) || page.Selected != want.selected || page.HasMore || !page.Connected || (len(ids) > 0 && page.Selected == "") {
 			t.Fatalf("application and main window diverged at edit %d (main %d, standalone %d)", i, len(want.ids), len(ids))
 		}
-		clicks += replayHistoryList(t, page)
+		n, mainCounts := replayHistoryList(t, page)
+		clicks += n
+		mainRedraws = append(mainRedraws, mainCounts...)
+		clicked, counts := replayPanelList(t, page)
+		panelClicks += clicked
+		panelRedraws = append(panelRedraws, counts...)
 	}
 	receipt["history_driver_content_reads"] = result.ContentReads
 	receipt["independent_window_reads"] = result.IndependentReads
 	receipt["history_driver_result_reads"] = result.Reads
 	receipt["history_driver_replacement_reads"] = result.ReplacementReads
-	if clicks == 0 {
+	if clicks == 0 || panelClicks == 0 {
 		t.Fatal("no offline list with a second selectable row")
 	}
 	receipt["offline_selections"] = clicks
+	receipt["offline_main_redraws"] = mainRedraws
+	receipt["offline_panel_selections"] = panelClicks
+	receipt["offline_panel_pages"] = len(result.Pages)
+	receipt["offline_panel_redraws"] = panelRedraws
 	receipt["owner_pages"] = result.OwnerPages
 	receipt["owner_conflict_reconciled"] = true
 	receipt["offline_list_pages"] = len(result.Pages)
@@ -151,40 +167,46 @@ type replayActions struct {
 	queries  int
 }
 
-func (a *replayActions) Select(id string) { a.selected = append(a.selected, id) }
+func (a *replayActions) Select(id string) {
+	a.Browser.Select(id)
+	a.selected = append(a.selected, id)
+}
 func (a *replayActions) Browse(desktopmodel.HistoryCriteria, history.Direction, func() history.Output) {
 	a.queries++
 }
 
-func replayHistoryList(t *testing.T, page desktopmodel.HistoryPage) int {
+func replayHistoryList(t *testing.T, page desktopmodel.HistoryPage) (int, []redrawCounts) {
 	t.Helper()
-	d := fixtureView(&viewState{layout: "list", language: "zh-CN", live: fixtureBinding(&fixtureOptions{})})
+	d := fixtureView(&viewState{})
+	d.live.read.Language, d.live.read.Layout = "zh-CN", "list"
 	defer d.live.Events.Close()
 	for _, row := range page.Rows {
-		d.entries = append(d.entries, projectHistoryRow(row))
+		d.live.read.Rows = append(d.live.read.Rows, browse.ProjectRow(row))
 	}
 	d.selectEntry(page.Selected)
-	h := d.live.History
+	h := d.live.read.History
 	actions := &replayActions{Browser: h, Completions: h, Edits: h}
-	d.live.History = actions
+	d.live.read.History = actions
 	k := desktopkit.Kit{}
+	var counts []redrawCounts
 	var want []string
 	selected := page.Selected
 	render := func(lang string) {
-		d.language = lang
+		d.live.read.Language = lang
 		view := ui.NewTester(func() {
 			k.Apply()
-			d.historyList(k, d.entries)
+			d.historyList(k, d.live.read.Rows)
 		}, 960, 640)
 		defer view.Close()
+		before := redrawCounts{QueriesBefore: actions.queries, SelectionsBefore: len(actions.selected)}
 		for _, width := range []float32{960, 720} {
 			view.Resize(width, 640)
 			view.Frame()
 			view.Frame()
-			if fixtureSession(d.live).Client != nil || d.selected != selected || (selected != "" && !d.list.Has(selected)) {
+			if fixtureSession(d.live).Client != nil || d.live.read.Selected != selected || (selected != "" && !d.list.Has(selected)) {
 				t.Fatal("disconnected list lost the supplied selection")
 			}
-			for _, row := range d.entries {
+			for _, row := range d.live.read.Rows {
 				title, _ := d.historyRowText(row)
 				if _, ok := view.AccessByRole(ui.RoleListItem, title); !ok {
 					t.Fatal("software list omitted a supplied search row")
@@ -194,9 +216,11 @@ func replayHistoryList(t *testing.T, page desktopmodel.HistoryPage) int {
 				t.Fatal("mount, language change or layout emitted a history action")
 			}
 		}
-		if lang == "zh-CN" && len(d.entries) > 1 {
-			for _, row := range d.entries {
-				if row.id == selected {
+		before.QueriesAfter, before.SelectionsAfter = actions.queries, len(actions.selected)
+		counts = append(counts, before)
+		if lang == "zh-CN" && len(d.live.read.Rows) > 1 {
+			for _, row := range d.live.read.Rows {
+				if row.ID == selected {
 					continue
 				}
 				title, _ := d.historyRowText(row)
@@ -206,9 +230,9 @@ func replayHistoryList(t *testing.T, page desktopmodel.HistoryPage) int {
 				}
 				view.ClickAt(item.Bounds.Center())
 				view.Frame()
-				selected = row.id
+				selected = row.ID
 				want = append(want, selected)
-				if !slices.Equal(actions.selected, want) || actions.queries != 0 || d.selected != selected {
+				if !slices.Equal(actions.selected, want) || actions.queries != 0 || d.live.read.Selected != selected {
 					t.Fatal("one list click must emit one selection and no result query")
 				}
 				break
@@ -217,5 +241,99 @@ func replayHistoryList(t *testing.T, page desktopmodel.HistoryPage) int {
 	}
 	render("zh-CN")
 	render("en")
-	return len(want)
+	return len(want), counts
+}
+
+// Count calls at the model boundary. A panel tick can reconcile a selection.
+// A plain frame or a resize must not produce another reconciliation.
+type redrawCounts struct {
+	QueriesBefore, QueriesAfter, SelectionsBefore, SelectionsAfter int
+}
+
+func replayPanelList(t *testing.T, page desktopmodel.HistoryPage) (int, []redrawCounts) {
+	t.Helper()
+	session := win.NewPanel(t.Context(), nil, config.State{}, history.Originals{})
+	defer session.Events.Close()
+	h := session.History
+	h.Select(page.Selected)
+	actions := &replayActions{Browser: h, Completions: h, Edits: h}
+	session.History = actions
+	// No observer or service is started for disconnected replay.
+	d := bindBrowser(session.Browser)
+	d.read.Multiple = true
+	d.read.Search.Initialized = true
+	d.read.OnPage = d.applyPanelSelection
+	batch := make([]browse.Entry, len(page.Rows))
+	for i, row := range page.Rows {
+		batch[i] = browse.ProjectRow(row)
+	}
+	d.read.ApplyPage(page, batch)
+	p := &quickPanelState{theme: "light", visible: true, hovered: -1, keyboard: true, queue: session.Queue, live: &quickLive{binding: d}}
+	selected := page.Selected
+	clicked := 0
+	var counts []redrawCounts
+	for _, lang := range []string{"zh-CN", "en"} {
+		state := config.State{Revision: lang}
+		state.Config.Desktop.Language = lang
+		fixtureSession(d).Settings.Observe(state)
+		view := ui.NewTester(p.panel, 380, 366)
+		view.Frame()
+		view.Frame()
+		if len(p.rows) != len(page.Rows) || h.ActiveID() != selected || (len(p.rows) > 0 && (p.selected >= len(p.rows) || p.rows[p.selected].id != selected)) {
+			t.Fatal("disconnected panel lost its rows or cursor")
+		}
+		for i, row := range p.rows {
+			if row.id != page.Rows[i].ID {
+				t.Fatal("panel changed the supplied history order")
+			}
+
+		}
+		before := redrawCounts{QueriesBefore: actions.queries, SelectionsBefore: len(actions.selected)}
+		view.Frame()
+		view.Resize(410, 390)
+		view.Frame()
+		view.Frame()
+		before.QueriesAfter, before.SelectionsAfter = actions.queries, len(actions.selected)
+		if before.QueriesBefore != before.QueriesAfter || before.SelectionsBefore != before.SelectionsAfter || d.read.Details.Pending() != 0 {
+			t.Fatalf("panel redraw repeated work: %+v", before)
+		}
+		counts = append(counts, before)
+		// Match by position as well as label. Two rows can have the same title.
+		var bounds []ui.Rect
+		prefix := p.tr("历史：")
+		for _, item := range view.AccessAll() {
+			if item.Role != ui.RoleButton || !strings.HasPrefix(item.Name, prefix) {
+				continue
+			}
+			i := len(bounds)
+			if i >= len(p.rows) || item.Name != prefix+p.rows[i].title {
+				t.Fatal("disconnected panel changed a row label or order")
+			}
+			bounds = append(bounds, item.Bounds)
+		}
+		if len(bounds) != len(p.rows) {
+			t.Fatalf("panel painted %d of %d rows", len(bounds), len(p.rows))
+		}
+		if lang == "zh-CN" && len(p.rows) > 1 {
+			for i, row := range p.rows {
+				if i == p.selected {
+					continue
+				}
+				if bounds[i].W <= 0 || bounds[i].H < 16 {
+					continue
+				}
+				selected = row.id
+				view.ClickAt(bounds[i].Center())
+				view.Frame()
+				view.Frame()
+				if h.ActiveID() != row.id || p.selected != i || p.previewID != "" || p.pendingPreview != selected || p.previewDue.IsZero() {
+					t.Fatal("panel click lost the cursor or skipped the preview delay")
+				}
+				clicked++
+				break
+			}
+		}
+		view.Close()
+	}
+	return clicked, counts
 }

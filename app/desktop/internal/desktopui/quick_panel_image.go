@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -19,7 +21,7 @@ func (p *quickPanelState) imagePreview(k desktopkit.Kit, a qpPalette, e qpEntry)
 		p.imagePan = ui.Point{}
 		p.imageDragging = false
 	}
-	img := ui.NewMemo(func() bitmapPreview {
+	img := ui.NewMemo(func() browse.Preview {
 		p.observePanel()
 		return p.quickImage(e)
 	})
@@ -28,7 +30,7 @@ func (p *quickPanelState) imagePreview(k desktopkit.Kit, a qpPalette, e qpEntry)
 	stage.OnHover(hovered.Set)
 	actualSize := func() bool {
 		p.observePanel()
-		return p.actualSize && img.Get().showsOriginalSize()
+		return p.actualSize && img.Get().ShowsOriginalSize()
 	}
 	toggle := func() {
 		p.actualSize = !p.actualSize
@@ -46,7 +48,7 @@ func (p *quickPanelState) imagePreview(k desktopkit.Kit, a qpPalette, e qpEntry)
 			}
 			return 0
 		}, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true})
-		ui.DynamicOn(img.Get, func(current bitmapPreview) {
+		ui.DynamicOn(img.Get, func(current browse.Preview) {
 			p.renderImagePreviewStage(k, a, e, current, actualSize, toggle, opacity.Get)
 		})
 	})
@@ -62,13 +64,13 @@ func (p *quickPanelState) imagePreview(k desktopkit.Kit, a qpPalette, e qpEntry)
 	p.renderSatelliteTags(k, a, e)
 }
 
-func (p *quickPanelState) handleImagePreviewPointer(ev ui.PointerEvent, current bitmapPreview, stage ui.Element, e qpEntry, toggle func()) {
-	if current.source == nil || ev.Button != 0 {
+func (p *quickPanelState) handleImagePreviewPointer(ev ui.PointerEvent, current browse.Preview, stage ui.Element, e qpEntry, toggle func()) {
+	if current.Source == nil || ev.Button != 0 {
 		return
 	}
 	switch ev.Kind {
 	case ui.PointerPress:
-		if ev.Clicks == 2 && current.showsOriginalSize() {
+		if ev.Clicks == 2 && current.ShowsOriginalSize() {
 			toggle()
 			return
 		}
@@ -93,14 +95,14 @@ func (p *quickPanelState) handleImagePreviewPointer(ev ui.PointerEvent, current 
 	}
 }
 
-func (p *quickPanelState) renderImagePreviewMetadata(k desktopkit.Kit, a qpPalette, e qpEntry, current bitmapPreview, width, height float32, opacity func() float32) {
+func (p *quickPanelState) renderImagePreviewMetadata(k desktopkit.Kit, a qpPalette, e qpEntry, current browse.Preview, width, height float32, opacity func() float32) {
 	format := "PNG"
 	if e.kind == panelmodel.File {
 		if ext := qpFileExtensionBadge(e); ext != "" {
 			format = ext
 		}
-	} else if current.history != nil && current.history.mediaType != "" {
-		format = strings.ToUpper(strings.TrimPrefix(current.history.mediaType, "image/"))
+	} else if current.MediaType() != "" {
+		format = strings.ToUpper(strings.TrimPrefix(current.MediaType(), "image/"))
 	}
 	meta := fmt.Sprintf(p.tr("%.0f × %.0f · PNG · 来自 %s"), width, height, e.source)
 	if format != "PNG" {
@@ -119,8 +121,8 @@ func (p *quickPanelState) renderImagePreviewMetadata(k desktopkit.Kit, a qpPalet
 	})
 }
 
-func (p *quickPanelState) renderImagePreviewStage(k desktopkit.Kit, a qpPalette, e qpEntry, current bitmapPreview, actualSize func() bool, toggle func(), opacity func() float32) {
-	if current.source == nil {
+func (p *quickPanelState) renderImagePreviewStage(k desktopkit.Kit, a qpPalette, e qpEntry, current browse.Preview, actualSize func() bool, toggle func(), opacity func() float32) {
+	if current.Source == nil {
 		if e.previewError != "" {
 			p.telemetry.onPreviewReady(e.id)
 			ui.Text(p.tr(e.previewError)).Style(s.FontSize(12), s.TextColor(a.quiet), s.Padding(14))
@@ -132,16 +134,16 @@ func (p *quickPanelState) renderImagePreviewStage(k desktopkit.Kit, a qpPalette,
 	p.telemetry.onPreviewReady(e.id)
 	width, height := p.quickImageSize(e)
 	ui.Show(actualSize, func() {
-		current.element().Style(s.Width(width), s.Height(height), s.Position(s.Absolute), s.Left(s.Percent(50)), s.Top(s.Percent(50)), s.Margin(func() s.Edges {
+		current.Element().Style(s.Width(width), s.Height(height), s.Position(s.Absolute), s.Left(s.Percent(50)), s.Top(s.Percent(50)), s.Margin(func() s.Edges {
 			p.observePanel()
 			return s.Edges{Top: -height/2 + p.imagePan.Y, Left: -width/2 + p.imagePan.X}
 		}))
 	}, func() {
-		current.element().Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill)).Label(e.title)
+		current.Element().Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill)).Label(e.title)
 	})
 
 	p.renderImagePreviewMetadata(k, a, e, current, width, height, opacity)
-	if current.showsOriginalSize() {
+	if current.ShowsOriginalSize() {
 		label := func() string {
 			if actualSize() {
 				return p.tr("完整显示")

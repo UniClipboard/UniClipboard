@@ -65,14 +65,14 @@ func TestExternalAPISettingsUI(t *testing.T) {
 	cfg.ExternalAPI.Enabled = true
 	cfg.ExternalAPI.Listen = "127.0.0.1:17420"
 	cfg.ExternalAPI.Listening = true
-	d.live.loaded = true
+	d.live.read.Loaded = true
 	fixtureSession(d.live).Settings.Observe(config.State{Config: cfg, Revision: "rev-1"})
 	d.page = "settings"
 	d.settings.Select("external-api")
 
 	var openedURL, copiedText string
-	d.openURL = func(u string) error { openedURL = u; return nil }
-	d.copyText = func(s string) error { copiedText = s; return nil }
+	d.live.read.OpenURL = func(u string) error { openedURL = u; return nil }
+	d.live.read.CopyText = func(s string) error { copiedText = s; return nil }
 
 	view := ui.NewTesterWith(func() { d.view() }, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	wait := func(desc string, cond func() bool) {

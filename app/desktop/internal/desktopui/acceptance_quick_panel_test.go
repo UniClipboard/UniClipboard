@@ -120,11 +120,11 @@ func scenarioQuickPanel(t *testing.T) {
 	t.Run("search-suggestions-and-escape", func(t *testing.T) {
 		p, tt, _ := create(t)
 		tt.Type("/图片")
-		if p.search().kindLabel() != "" {
+		if p.search().KindLabel() != "" {
 			t.Fatal("typing accepted suggestion")
 		}
 		tt.Key(0, ui.KeyTab)
-		if p.search().kindLabel() != "图片" || p.search().buffer != "" {
+		if p.search().KindLabel() != "图片" || p.search().Buffer != "" {
 			t.Fatal("Tab did not accept image suggestion")
 		}
 		tt.Advance(310 * time.Millisecond)
@@ -135,7 +135,7 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Fatalf("grid selected %d", p.selected)
 		}
 		tt.Key(0, ui.KeyEscape)
-		if p.search().kindLabel() != "" || !p.visible {
+		if p.search().KindLabel() != "" || !p.visible {
 			t.Fatal("Escape did not clear filters first")
 		}
 		tt.Key(0, ui.KeyEscape)
@@ -152,7 +152,7 @@ func scenarioQuickPanel(t *testing.T) {
 				tt := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: dark})
 				tt.Type("#")
 				options := p.suggestions()
-				if len(options) < 2 || options[1].dimension != "tag" {
+				if len(options) < 2 || options[1].Dimension != "tag" {
 					t.Fatal("expected a favorite suggestion followed by a tag suggestion")
 				}
 				// Suggestions live in their own upward flyout and must not squeeze the history list.
@@ -197,7 +197,7 @@ func scenarioQuickPanel(t *testing.T) {
 				tt.Key(0, ui.KeyUp)
 				t.Run("after-up", func(t *testing.T) { assertHighlight(t, 1) })
 				tt.Key(0, ui.KeyEnter)
-				if len(p.filterChips()) != 1 || p.filterChips()[0].value != options[1].value {
+				if len(p.filterChips()) != 1 || p.filterChips()[0].Value != options[1].Value {
 					t.Fatal("Enter did not accept the highlighted tag")
 				}
 			})
@@ -215,8 +215,8 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Cleanup(tt.Close)
 			tt.Type("/image /text #工作 on:last_30d Hi 你好")
 			tt.Advance(310 * time.Millisecond)
-			waitFixtureView(t, tt, func() bool { return !p.live.history.live.loading && p.queryDue.IsZero() })
-			if p.live.history.currentLanguage() != locale || len(p.filterChips()) != 4 {
+			waitFixtureView(t, tt, func() bool { return !p.live.binding.read.Loading && p.queryDue.IsZero() })
+			if p.live.binding.read.CurrentLanguage() != locale || len(p.filterChips()) != 4 {
 				t.Fatalf("%s: expected four filters in the selected language", locale)
 			}
 			if dir := os.Getenv("UNIC_DESKTOP_E2E_CASE_ARTIFACTS"); dir != "" {
@@ -239,19 +239,19 @@ func scenarioQuickPanel(t *testing.T) {
 		p, tt, _ := create(t)
 		tt.Type("/image /text /image #工作 #工作 ")
 		tt.Advance(310 * time.Millisecond)
-		q := p.live.history.historySearchQuery()
+		q := p.live.binding.read.Query()
 		if len(q.Types) != 2 || q.Types[0] != "image" || q.Types[1] != "text" || !slices.Equal(q.Tags, []string{"工作"}) || len(q.TextTerms) != 0 {
 			t.Fatal("pasted filters were not committed once each in input order")
 		}
 		tt.Key(0, ui.KeyBackspace)
 		tt.Advance(310 * time.Millisecond)
-		q = p.live.history.historySearchQuery()
+		q = p.live.binding.read.Query()
 		if len(q.Types) != 2 || len(q.Tags) != 0 {
 			t.Fatal("Backspace must remove just the last panel filter")
 		}
 		tt.Key(0, ui.KeyBackspace)
 		tt.Advance(310 * time.Millisecond)
-		q = p.live.history.historySearchQuery()
+		q = p.live.binding.read.Query()
 		if len(q.Types) != 1 || q.Types[0] != "image" {
 			t.Fatal("removing one type must keep the other")
 		}
@@ -262,7 +262,7 @@ func scenarioQuickPanel(t *testing.T) {
 		tt.Key(0, ui.KeyTab)
 		tt.Type("X")
 		tt.Advance(310 * time.Millisecond)
-		q = p.live.history.historySearchQuery()
+		q = p.live.binding.read.Query()
 		if len(q.Types) != 1 || q.Types[0] != "image" || !slices.Equal(q.TextTerms, []string{"好🙂", "X", "后"}) {
 			t.Fatal("completion in the middle must preserve surrounding runes and restore the caret")
 		}
@@ -276,7 +276,7 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Fatal("IME or typing Space intercepted a query or skipped debounce")
 		}
 		tt.Advance(310 * time.Millisecond)
-		q = p.live.history.historySearchQuery()
+		q = p.live.binding.read.Query()
 		if !slices.Equal(q.TextTerms, []string{"你好", "Hi", "/image", "@missing", "/tmp/file"}) || len(q.Types)+len(q.Sources) != 0 {
 			t.Fatal("quoted and unknown prefixes must remain searchable text")
 		}
@@ -303,7 +303,7 @@ func scenarioQuickPanel(t *testing.T) {
 		})
 		tt.Key(0, ui.KeyEscape)
 		tt.Advance(310 * time.Millisecond)
-		waitFixtureView(t, tt, func() bool { return p.search().buffer == "" && len(p.rows) > 0 && p.visible })
+		waitFixtureView(t, tt, func() bool { return p.search().Buffer == "" && len(p.rows) > 0 && p.visible })
 		record("literal-search-and-backspace")
 	})
 	t.Run("action-menu", func(t *testing.T) {
@@ -344,7 +344,7 @@ func scenarioQuickPanel(t *testing.T) {
 				tt.Type("/图片")
 				tt.Key(0, ui.KeyTab)
 				tt.Advance(310 * time.Millisecond)
-				waitFixtureView(t, tt, func() bool { return p.search().kindLabel() == "图片" && len(p.rows) >= 2 })
+				waitFixtureView(t, tt, func() bool { return p.search().KindLabel() == "图片" && len(p.rows) >= 2 })
 			}
 			entry := p.rows[1]
 			row, ok := tt.AccessByRole(ui.RoleButton, label+entry.title)
@@ -367,12 +367,12 @@ func scenarioQuickPanel(t *testing.T) {
 			}
 			tt.PressButton(point, 0, 2)
 			// A source app update can arrive while the second press is held.
-			for i := range p.live.history.entries {
-				if p.live.history.entries[i].id == entry.id {
-					p.live.history.entries[i].sourceAppName = "Fixture Editor"
+			for i := range p.live.binding.read.Rows {
+				if p.live.binding.read.Rows[i].ID == entry.id {
+					p.live.binding.read.Rows[i].SourceAppName = "Fixture Editor"
 				}
 			}
-			p.live.history.live.contentSerial++
+			p.live.binding.read.ContentRevision++
 			p.update()
 			tt.Frame()
 			if p.rows[1].sourceAppName != "Fixture Editor" {
@@ -414,7 +414,7 @@ func scenarioQuickPanel(t *testing.T) {
 		clipboard := bindFixtureQuick(t, p)
 		tt := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: true})
 		waitFixtureView(t, tt, func() bool {
-			return len(p.rows) == 1 && p.live.history.live.Details.(*historyapp.Details).Content["large"].Problem != history.ContentOK
+			return len(p.rows) == 1 && p.live.binding.read.Details.(*historyapp.Details).Content["large"].Problem != history.ContentOK
 		})
 		if p.rows[0].lost {
 			t.Fatal("preview limit marked readable text lost")
@@ -446,7 +446,7 @@ func scenarioQuickPanel(t *testing.T) {
 		tt.Key(ui.Cmd, ui.KeyK)
 		satellite := ui.NewTesterWith(p.satellite, float32(380), float32(400), ui.TesterOptions{Dark: true})
 		click(satellite, "删除")
-		waitFixtureView(t, tt, func() bool { return !p.live.history.live.busy && len(p.rows) == 0 })
+		waitFixtureView(t, tt, func() bool { return !p.live.binding.busy && len(p.rows) == 0 })
 		p, tt, _ = create(t)
 		row, _ := tt.AccessByRole(ui.RoleButton, "历史：HTTP 服务示例")
 		tt.MoveTo(ui.Point{X: row.Bounds.X + 20, Y: row.Bounds.Y + 15})
@@ -491,7 +491,7 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Helper()
 			count := len(p.rows)
 			tt.Key(command|ui.Shift, ui.KeyBackspace)
-			waitFixtureView(t, tt, func() bool { return !p.live.history.live.busy && len(p.rows) == count-1 })
+			waitFixtureView(t, tt, func() bool { return !p.live.binding.busy && len(p.rows) == count-1 })
 			if slices.ContainsFunc(p.rows, func(row qpEntry) bool { return row.id == id }) {
 				t.Fatalf("deleted row %s still exists", id)
 			}
@@ -540,7 +540,7 @@ func scenarioQuickPanel(t *testing.T) {
 			tt.Type("/图片")
 			tt.Key(0, ui.KeyTab)
 			tt.Advance(310 * time.Millisecond)
-			waitFixtureView(t, tt, func() bool { return p.search().kindLabel() == "图片" && len(p.rows) >= 10 })
+			waitFixtureView(t, tt, func() bool { return p.search().KindLabel() == "图片" && len(p.rows) >= 10 })
 			top := p.gridTop
 			tt.Scroll(ui.Point{X: 180, Y: 150}, 0, 30)
 			tt.Advance(550 * time.Millisecond)
@@ -566,7 +566,7 @@ func scenarioQuickPanel(t *testing.T) {
 		tt.Advance(310 * time.Millisecond)
 		tt.Key(0, ui.KeyTab)
 		tt.Advance(310 * time.Millisecond)
-		waitFixtureView(t, tt, func() bool { return p.search().kindLabel() == "图片" && len(p.rows) >= 10 })
+		waitFixtureView(t, tt, func() bool { return p.search().KindLabel() == "图片" && len(p.rows) >= 10 })
 		tt.Scroll(ui.Point{X: 180, Y: 150}, 0, 30)
 		if p.gridTop != 1 {
 			t.Fatalf("grid wheel page: %d", p.gridTop)
@@ -672,7 +672,7 @@ func scenarioQuickPanel(t *testing.T) {
 			if p.menu != "" {
 				t.Fatal("unavailable menu opened")
 			}
-			if mode == "disconnected" && p.live.history.live.readError == "" {
+			if mode == "disconnected" && p.live.binding.read.Problem == "" {
 				t.Fatal("disconnected service did not reach the view")
 			}
 			host := newFixtureQuick(t, "light", mode)

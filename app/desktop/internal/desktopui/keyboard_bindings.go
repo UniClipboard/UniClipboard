@@ -135,24 +135,24 @@ func (d *viewState) runKeyboardAction(actionID string) {
 		d.sidebarHidden = !d.sidebarHidden
 	case desktopkeys.Search:
 		d.narrowSearchOpen = true
-		d.search.restore = true
-		d.search.hadActivity = false
+		d.live.read.Search.Restore = true
+		d.live.read.Search.HadActivity = false
 		d.filterOpen = false
 	case desktopkeys.Favorite:
-		if item := d.current(); item != nil {
-			d.toggleFavorites([]string{item.id})
+		if item := d.live.read.Current(); item != nil {
+			d.live.toggleFavorites([]string{item.ID})
 		}
 	case desktopkeys.Tags:
 		d.openTagEditor()
 	case desktopkeys.Layout:
-		if d.layout == "grid" {
-			d.layout = "list"
+		if d.live.read.Layout == "grid" {
+			d.live.read.Layout = "list"
 		} else {
-			d.layout = "grid"
+			d.live.read.Layout = "grid"
 		}
 		d.inspector, d.detailOpen = false, false
 	case desktopkeys.Send:
-		if d.current() != nil {
+		if d.live.read.Current() != nil {
 			d.dockPickerOpen = !d.dockPickerOpen
 		}
 		d.historySendMenu, d.historyActionsMenu = false, false
@@ -161,20 +161,20 @@ func (d *viewState) runKeyboardAction(actionID string) {
 	case "history:pin":
 		d.togglePin()
 	case "history:copy-hover":
-		if id := d.list.Hovered(d.layout == "grid"); id != "" {
+		if id := d.list.Hovered(d.live.read.Layout == "grid"); id != "" {
 			d.selectEntry(id)
 			d.useEntry()
 		}
 	case "history:delete-hover":
-		if id := d.list.Hovered(d.layout == "grid"); id != "" {
+		if id := d.list.Hovered(d.live.read.Layout == "grid"); id != "" {
 			d.requestEntryDelete(id)
 		}
 	case "history:quicklook":
-		if item := d.current(); item != nil && (item.kind == desktopkit.KindImage || item.image != nil) {
+		if item := d.live.read.Current(); item != nil && (item.Kind == desktopkit.KindImage || item.Image != nil) {
 			d.quickLook = true
 		}
 	case "history:inspector":
-		if d.layout == "grid" && d.current() != nil {
+		if d.live.read.Layout == "grid" && d.live.read.Current() != nil {
 			d.inspector = !d.inspector
 		}
 	}
@@ -231,7 +231,7 @@ func (d *viewState) bindKeyboardCommands() {
 				}
 				d.keyboardSequence.take(stroke, bindings)
 				d.publishView()
-				d.live.wake()
+				d.live.owner.Post()
 			})
 		}
 	}
@@ -239,9 +239,9 @@ func (d *viewState) bindKeyboardCommands() {
 
 func (d *viewState) openHistoryLibrary(id string) {
 	d.activateWorkspace("history")
-	d.nav.Value = id
-	d.search.tags, d.search.sources, d.notice = nil, nil, ""
-	d.search.favorite = false
+	d.live.read.Scope.Value = id
+	d.live.read.Search.Tags, d.live.read.Search.Sources, d.live.notice = nil, nil, ""
+	d.live.read.Search.Favorite = false
 	if d.compact {
 		d.sidebarHidden = true
 	}

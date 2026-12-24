@@ -33,7 +33,7 @@ func (s *Desktop) ShowToast(status desktopkit.ToastStatus, title string, opts ..
 		o = opts[0]
 	}
 	o.Status = status
-	s.d.toasts.Show(title, o)
+	s.d.live.toasts.Show(title, o)
 }
 
 // ShowErrorToast pushes an error toast into the shared BoardUI Toaster on the view thread.
@@ -45,32 +45,11 @@ func (d *viewState) toastInfo(title string, opts ...desktopkit.ToastOptions) str
 	if title == "" {
 		return ""
 	}
-	return d.toasts.Info(title, opts...)
-}
-
-func (d *historyView) toastSuccess(title string, opts ...desktopkit.ToastOptions) {
-	if title == "" {
-		return
-	}
-	d.toasts.Success(title, opts...)
-}
-
-func (d *historyView) toastWarning(title string, opts ...desktopkit.ToastOptions) {
-	if title == "" {
-		return
-	}
-	d.toasts.Warning(title, opts...)
-}
-
-func (d *historyView) toastError(title string, opts ...desktopkit.ToastOptions) {
-	if title == "" {
-		return
-	}
-	d.toasts.Error(title, opts...)
+	return d.live.toasts.Info(title, opts...)
 }
 
 func (d *viewState) toastDismiss(id string) {
-	d.toasts.Dismiss(id)
+	d.live.toasts.Dismiss(id)
 }
 
 // syncStateToasts reconciles persistent service/configuration states (config
@@ -78,14 +57,6 @@ func (d *viewState) toastDismiss(id string) {
 // Manual dismissal is respected until the underlying condition changes.
 func (d *viewState) syncStateToasts() {
 	l := d.live
-	if l == nil {
-		d.toasts.Dismiss(toastIDApplyError)
-		d.toasts.Dismiss(toastIDConfigInvalid)
-		d.toasts.Dismiss(toastIDPendingDevices)
-		d.syncRestartToast(false, false, "", "")
-		return
-	}
-
 	// 1. Config apply error (saved but failed to apply).
 	if l.Settings.View().ApplyError != "" {
 		if d.dismissedApply != l.Settings.View().ApplyError {
@@ -106,18 +77,18 @@ func (d *viewState) syncStateToasts() {
 					OnClick:  func() { d.requestRestart(true) },
 				}}
 			}
-			d.toasts.SyncPersistent(toastIDApplyError, d.tr("设置已保存，但未能生效。请重试或重新启动桌面端。"), opts)
+			d.live.toasts.SyncPersistent(toastIDApplyError, d.tr("设置已保存，但未能生效。请重试或重新启动桌面端。"), opts)
 		}
 	} else {
 		d.dismissedApply = ""
-		d.toasts.Dismiss(toastIDApplyError)
+		d.live.toasts.Dismiss(toastIDApplyError)
 	}
 
 	// 2. Invalid config file warning.
 	if l.Settings.View().Error != "" {
 		if d.dismissedCfgErr != l.Settings.View().Error {
 			key := l.Settings.View().Error
-			d.toasts.SyncPersistent(toastIDConfigInvalid, d.tr("配置文件无效。当前保留上一份有效设置。"), desktopkit.ToastOptions{
+			d.live.toasts.SyncPersistent(toastIDConfigInvalid, d.tr("配置文件无效。当前保留上一份有效设置。"), desktopkit.ToastOptions{
 				Status: desktopkit.ToastWarning,
 				OnDismiss: func() {
 					d.dismissedCfgErr = key
@@ -126,7 +97,7 @@ func (d *viewState) syncStateToasts() {
 		}
 	} else {
 		d.dismissedCfgErr = ""
-		d.toasts.Dismiss(toastIDConfigInvalid)
+		d.live.toasts.Dismiss(toastIDConfigInvalid)
 	}
 
 	// 3. Restart required warning (devices sync channels, plugins, or general settings).
@@ -162,13 +133,13 @@ func (d *viewState) syncStateToasts() {
 
 func (d *viewState) syncPendingDeviceToast() {
 	l := d.live
-	if l == nil || len(l.Devices.Reviews()) == 0 {
+	if len(l.Devices.Reviews()) == 0 {
 		d.dismissedPending = ""
-		d.toasts.Dismiss(toastIDPendingDevices)
+		d.live.toasts.Dismiss(toastIDPendingDevices)
 		return
 	}
 	if d.page == "devices" {
-		d.toasts.Dismiss(toastIDPendingDevices)
+		d.live.toasts.Dismiss(toastIDPendingDevices)
 		return
 	}
 	reviews := l.Devices.Reviews()
@@ -193,7 +164,7 @@ func (d *viewState) syncPendingDeviceToast() {
 		title = fmt.Sprintf(d.tr("%d 台设备正在等待批准"), len(reviews))
 	}
 	targetID := first.ID
-	d.toasts.SyncPersistent(toastIDPendingDevices, title, desktopkit.ToastOptions{
+	d.live.toasts.SyncPersistent(toastIDPendingDevices, title, desktopkit.ToastOptions{
 		Status:      desktopkit.ToastInformation,
 		Description: d.tr("请前往设备管理核对双端指纹后批准。"),
 		OnDismiss: func() {
@@ -212,7 +183,7 @@ func (d *viewState) syncPendingDeviceToast() {
 func (d *viewState) syncRestartToast(active, restartService bool, key, title string) {
 	if !active {
 		d.dismissedRestart = ""
-		d.toasts.Dismiss(toastIDRestart)
+		d.live.toasts.Dismiss(toastIDRestart)
 		return
 	}
 	if d.dismissedRestart == key {
@@ -235,13 +206,13 @@ func (d *viewState) syncRestartToast(active, restartService bool, key, title str
 			OnClick:  func() { d.requestRestart(restartService) },
 		}}
 	}
-	d.toasts.SyncPersistent(toastIDRestart, title, opts)
+	d.live.toasts.SyncPersistent(toastIDRestart, title, opts)
 }
 
 func (d *viewState) toasterOverlay(k desktopkit.Kit) {
 	ctx := ui.Current()
 	ui.Watch(d.updates.shell.Signal().Get, func(_, _ uint64) { d.syncStateToasts() })
-	k.Toaster(&d.toasts, desktopkit.ToasterProps{
+	k.Toaster(&d.live.toasts, desktopkit.ToasterProps{
 		Position: desktopkit.ToastBottomCenter, Limit: desktopkit.DefaultToastLimit,
 		Duration: desktopkit.DefaultToastDuration, Label: d.tr("通知"), CloseLabel: d.tr("关闭提示"),
 		Accessory: func() {
@@ -260,11 +231,32 @@ func (d *viewState) toasterOverlay(k desktopkit.Kit) {
 			slot := ui.Column().Key("floating-announcement").PassThrough(true).Style(s.Width(width))
 			size := slot.Size()
 			slot.Style(s.MarginBottom(func() float32 {
-				if size.Get().Height > 0 && d.toasts.Len() > 0 {
+				if size.Get().Height > 0 && d.live.toasts.Len() > 0 {
 					return 8
 				}
 				return 0
 			})).Children(func() { d.floatingAnnouncement(k) })
 		},
 	})
+}
+
+func (d *viewBinding) toastSuccess(title string, opts ...desktopkit.ToastOptions) {
+	if title == "" {
+		return
+	}
+	d.toasts.Success(title, opts...)
+}
+
+func (d *viewBinding) toastWarning(title string, opts ...desktopkit.ToastOptions) {
+	if title == "" {
+		return
+	}
+	d.toasts.Warning(title, opts...)
+}
+
+func (d *viewBinding) toastError(title string, opts ...desktopkit.ToastOptions) {
+	if title == "" {
+		return
+	}
+	d.toasts.Error(title, opts...)
 }

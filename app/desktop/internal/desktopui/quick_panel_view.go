@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -85,7 +87,7 @@ func (p *quickPanelState) renderPanel(win *mygo.Window) {
 				ui.Text(p.tr("面板已关闭")).Style(s.FontSize(p.scaledPanelText(15)))
 				ui.Button(p.tr("重新唤起")).OnClick(func() {
 					p.visible = true
-					p.search().clear(p.live.history)
+					p.search().Clear(p.live.binding.read)
 					p.applySearch()
 				})
 			})
@@ -105,12 +107,12 @@ func (p *quickPanelState) scaledPanelText(size float32) func() float32 {
 
 func (p *quickPanelState) panelLoading() bool {
 	p.observePanel()
-	return p.live.history.live.showForegroundLoading()
+	return p.live.binding.read.ShowForegroundLoading()
 }
 
 func (p *quickPanelState) panelSearchPending() bool {
 	p.observePanel()
-	return !p.queryDue.IsZero() || p.live.history.live.foregroundLoading
+	return !p.queryDue.IsZero() || p.live.binding.read.ForegroundLoading
 }
 
 type qpIndexedEntry struct {
@@ -297,7 +299,7 @@ func (p *quickPanelState) syncPanelRows(elements map[string]ui.Element, offset *
 		first, last = p.gridTop*3, min(len(p.rows)-1, p.gridTop*3+p.imageGridVisibleRows()*3-1)
 	}
 	if p.queryDue.IsZero() && (p.showsImageGrid() || len(p.rows) == 0 || p.listViewport.H > 0) {
-		p.live.history.live.prefetchDetails(p.live.history, p.live.history.entries, first, last)
+		p.live.binding.read.Prefetch(p.live.binding.read.Rows, first, last)
 	}
 }
 
@@ -374,7 +376,7 @@ func (p *quickPanelState) panelFooter(k desktopkit.Kit, a qpPalette) {
 		b := ui.ButtonBase().Key("actions").Label(p.tr("操作")).KeepFocus().Style(s.Direction(s.Horizontal), s.Gap(6), s.Align(s.Center))
 		b.Children(func() {
 			ui.Text(p.tr("操作")).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
-			hint := shortcutHint(p.live.history.live.Settings.View().Config.Desktop.Shortcuts, desktopkeys.PanelActions)
+			hint := shortcutHint(p.live.binding.Settings.View().Config.Desktop.Shortcuts, desktopkeys.PanelActions)
 			if hint != "" {
 				qpKeycap(hint, a)
 			}
@@ -405,7 +407,7 @@ func (p *quickPanelState) panelToggleInk(a qpPalette, on func() bool) func() s.C
 
 func (p *quickPanelState) searchRow(k desktopkit.Kit, a qpPalette) {
 	c := ui.Current()
-	overrides := p.live.history.live.Settings.View().Config.Desktop.Shortcuts
+	overrides := p.live.binding.Settings.View().Config.Desktop.Shortcuts
 	searchBorder := s.BorderWidth(0, 0, 1, 0)
 	if p.bottomUp {
 		searchBorder = s.BorderWidth(1, 0, 0, 0)
@@ -418,14 +420,14 @@ func (p *quickPanelState) searchRow(k desktopkit.Kit, a qpPalette) {
 		})
 		// Keep the editor and actions reachable even for long translated
 		// labels. Only the accepted filters scroll horizontally.
-		chips := ui.NewMemoFunc(func() []searchCandidate {
+		chips := ui.NewMemoFunc(func() []browse.Candidate {
 			p.observePanel()
 			return p.filterChips()
-		}, slices.Equal[[]searchCandidate])
+		}, slices.Equal[[]browse.Candidate])
 		ui.Show(func() bool { return len(chips.Get()) > 0 }, func() {
 			ui.Row().Key("filters").Style(s.Height(30), s.Align(s.Center), s.Gap(4), s.MaxWidth(88), s.MinWidth(28), s.Shrink(1), s.Overflow(s.ScrollX)).Children(func() {
-				ui.For(chips.Get, func(f searchCandidate) string { return f.dimension + ":" + f.value }, func(f searchCandidate) {
-					b := ui.ButtonBase().Key(f.dimension+":"+f.value).Label(p.tr("移除 ")+p.filterLabel(f)).Tooltip(p.filterLabel(f)).KeepFocus().
+				ui.For(chips.Get, func(f browse.Candidate) string { return f.Dimension + ":" + f.Value }, func(f browse.Candidate) {
+					b := ui.ButtonBase().Key(f.Dimension+":"+f.Value).Label(p.tr("移除 ")+p.filterLabel(f)).Tooltip(p.filterLabel(f)).KeepFocus().
 						Style(s.Height(24), s.Padding(0, 5), s.Radius(6), s.Background(a.muted), s.NoShrink(true))
 					b.Children(func() {
 						ui.Text(p.filterLabel(f)).Style(s.FontSize(p.scaledPanelText(12.5)), s.TextColor(a.primary), s.SingleLine(true), s.MaxWidth(78), s.Ellipsis("…"))
@@ -464,10 +466,10 @@ func (p *quickPanelState) searchRow(k desktopkit.Kit, a qpPalette) {
 		b.Children(func() {
 			ui.Text(func() string {
 				p.observePanel()
-				if p.search().kindLabel() == "" {
+				if p.search().KindLabel() == "" {
 					return p.tr("全部")
 				}
-				return p.tr(p.search().kindLabel())
+				return p.tr(p.search().KindLabel())
 			}).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.SingleLine(true), s.MaxWidth(66), s.Ellipsis("…"))
 			qpKeycap("⇥", a)
 		})
@@ -489,9 +491,9 @@ func (p *quickPanelState) panelSearchInput(c *ui.Context, a qpPalette) *ui.TextI
 	in.Key("search").Label(p.tr("搜索快捷面板")).Style(s.PlaceholderColor(a.quiet), s.FontSize(p.scaledPanelText(15)), s.Height(32), s.Grow(1), s.MinWidth(66)).Ref(&p.input).AutoFocus()
 	ui.Watch(p.panelRevision().Get, func(_, _ uint64) {
 		model := p.search()
-		if model.restore && in.Valid() {
-			in.SetTextSelection(model.start, model.end)
-			model.restore = false
+		if model.Restore && in.Valid() {
+			in.SetTextSelection(model.Start, model.End)
+			model.Restore = false
 		}
 	})
 	in.OnChange(func() {
@@ -506,8 +508,8 @@ func (p *quickPanelState) panelSearchInput(c *ui.Context, a qpPalette) *ui.TextI
 				return
 			}
 		}
-		p.live.history.updateHistorySearchInput(p.queryText, in, p.queryChanged)
-		p.search().restore = false
+		p.live.binding.read.UpdateHistorySearchInput(p.queryText, in, p.queryChanged)
+		p.search().Restore = false
 	})
 	in.ObserveInput(func(ev ui.InputEvent) {
 		if !p.visible {
@@ -530,8 +532,8 @@ func (p *quickPanelState) panelSearchInput(c *ui.Context, a qpPalette) *ui.TextI
 				return
 			}
 			start, end := in.TextSelection()
-			p.live.history.updateHistorySearchSelection(start, end, func() {
-				p.suggestFocused = p.search().open
+			p.live.binding.read.UpdateHistorySearchSelection(start, end, func() {
+				p.suggestFocused = p.search().Open
 				p.update()
 			})
 		})
@@ -564,22 +566,22 @@ func (p *quickPanelState) handlePanelSearchKey(in *ui.TextInputElement, ev ui.Ke
 	if p.menu != "" || p.composing || ev.Repeat {
 		return false
 	}
-	p.search().start, p.search().end = in.TextSelection()
+	p.search().Start, p.search().End = in.TextSelection()
 	if ev.Mods == ui.Alt && ev.Key == ui.KeyS && p.inMultiSelect() && len(p.suggestions()) == 0 {
 		p.cycleMergeSeparator()
 		return true
 	}
 	if ev.Key == ui.KeySpace && len(p.suggestions()) == 0 {
-		if ev.Mods == ui.Shift || (ev.Mods == 0 && p.search().start == p.search().end && p.canSpaceToggleMulti()) {
+		if ev.Mods == ui.Shift || (ev.Mods == 0 && p.search().Start == p.search().End && p.canSpaceToggleMulti()) {
 			if e := p.active(); e != nil {
 				p.suppressSpaceText = true
-				p.suppressSpaceQuery = p.search().buffer
+				p.suppressSpaceQuery = p.search().Buffer
 				p.toggleMultiSelect(*e)
 				return true
 			}
 			if ev.Mods == ui.Shift {
 				p.suppressSpaceText = true
-				p.suppressSpaceQuery = p.search().buffer
+				p.suppressSpaceQuery = p.search().Buffer
 				return true
 			}
 		}
@@ -593,7 +595,7 @@ func (p *quickPanelState) renderPanelFavoriteFilter(k desktopkit.Kit, a qpPalett
 	if favHint != "" {
 		favTip += " (" + favHint + ")"
 	}
-	favoriteOnly := func() bool { p.observePanel(); return p.search().favorite }
+	favoriteOnly := func() bool { p.observePanel(); return p.search().Favorite }
 	favBtn := ui.ButtonBase().Key("favorites-toggle").Label(p.tr("仅看已收藏")).Tooltip(favTip).KeepFocus().Style(s.Height(24), s.Radius(6), s.Padding(0, 6), s.Direction(s.Horizontal), s.Gap(4), s.Align(s.Center), s.NoShrink(true), s.Hover(s.Background(a.muted)), s.Dynamic(func() s.Attr {
 		if favoriteOnly() {
 			return s.Background(a.muted)
@@ -616,7 +618,7 @@ func (p *quickPanelState) renderPanelFavoriteFilter(k desktopkit.Kit, a qpPalett
 
 func (p *quickPanelState) bindKeys(in *ui.TextInputElement) {
 	handlers := make(map[shortcutStroke]func())
-	overrides := p.live.history.live.Settings.View().Config.Desktop.Shortcuts
+	overrides := p.live.binding.Settings.View().Config.Desktop.Shortcuts
 
 	commands := shortcutCommands(overrides, map[string]func(){
 		desktopkeys.PanelActions:         p.openActions,
@@ -669,8 +671,8 @@ func (p *quickPanelState) activatePanelSelection(plain, keep bool) {
 	}
 	if options := p.suggestions(); len(options) > 0 && !plain && !keep {
 		at := 0
-		if p.suggestFocused && p.search().highlight >= 0 && p.search().highlight < len(options) {
-			at = p.search().highlight
+		if p.suggestFocused && p.search().Highlight >= 0 && p.search().Highlight < len(options) {
+			at = p.search().Highlight
 		}
 		p.accept(options[at])
 		return
@@ -678,7 +680,7 @@ func (p *quickPanelState) activatePanelSelection(plain, keep bool) {
 	if len(p.rows) == 0 && !plain && !keep && !p.inMultiSelect() {
 		options := p.relaxations()
 		if len(options) > 0 {
-			p.relax(options[min(p.relaxCursor, len(options)-1)].id)
+			p.relax(options[min(p.relaxCursor, len(options)-1)].ID)
 		}
 		return
 	}
@@ -789,12 +791,12 @@ func (p *quickPanelState) removePanelFilterWithBackspace() bool {
 		p.removeFilter(chips[len(chips)-1])
 		return true
 	}
-	if len(p.search().types) != 0 {
+	if len(p.search().Types) != 0 {
 		p.relax("type")
 		return true
 	}
-	if p.search().favorite {
-		p.search().favorite = false
+	if p.search().Favorite {
+		p.search().Favorite = false
 		p.queryDue = time.Time{}
 		p.applySearch()
 		p.update()
@@ -838,10 +840,10 @@ func (p *quickPanelState) handlePanelTextKey(in *ui.TextInputElement, key ui.Tex
 	if !p.visible {
 		return false
 	}
-	p.search().buffer = key.Text()
+	p.search().Buffer = key.Text()
 	selStart, selEnd := in.TextSelection()
-	p.search().start, p.search().end = selStart, selEnd
-	before := p.search().buffer
+	p.search().Start, p.search().End = selStart, selEnd
+	before := p.search().Buffer
 
 	// When the action menu is open, handle menu navigation and lock the
 	// search box so stray character keys never wipe out the menu.
@@ -869,10 +871,10 @@ func (p *quickPanelState) handlePanelTextKey(in *ui.TextInputElement, key ui.Tex
 		}
 		fn()
 	}
-	if before != p.search().buffer {
-		key.SetText(p.search().buffer)
-		in.SetTextSelection(p.search().start, p.search().end)
-		p.search().restore = false
+	if before != p.search().Buffer {
+		key.SetText(p.search().Buffer)
+		in.SetTextSelection(p.search().Start, p.search().End)
+		p.search().Restore = false
 	}
 	p.update()
 	return true
@@ -968,7 +970,7 @@ func (p *quickPanelState) bindPanelActions(command ui.Modifiers, bind func(ui.Mo
 				if !isPlain && len(p.rows) == 0 && len(p.suggestions()) == 0 {
 					opts := p.relaxations()
 					if idx < len(opts) {
-						p.relax(opts[idx].id)
+						p.relax(opts[idx].ID)
 						return
 					}
 				}
@@ -1047,7 +1049,7 @@ func (p *quickPanelState) renderSuggestions(win *mygo.Window) {
 	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(a.background), s.TextColor(a.foreground))
 	windowchrome.DecorateFloatingRoot(win, root, a.border, k.Dark, true)
 	root.Children(func() {
-		options := func() []searchCandidate {
+		options := func() []browse.Candidate {
 			p.observePanel()
 			if p.menu != "" {
 				return nil
@@ -1056,8 +1058,8 @@ func (p *quickPanelState) renderSuggestions(win *mygo.Window) {
 		}
 		cursor := ui.NewMemo(func() int {
 			n := len(options())
-			if p.suggestFocused && p.search().highlight >= 0 && p.search().highlight < n {
-				return p.search().highlight
+			if p.suggestFocused && p.search().Highlight >= 0 && p.search().Highlight < n {
+				return p.search().Highlight
 			}
 			return 0
 		})
@@ -1077,7 +1079,7 @@ func (p *quickPanelState) renderSuggestions(win *mygo.Window) {
 					if item.hidden > 0 {
 						return "suggest-more"
 					}
-					return item.filter.dimension + "/" + item.filter.value
+					return item.filter.Dimension + "/" + item.filter.Value
 				}, func(item panelSuggestionItem) {
 					if item.hidden > 0 {
 						p.renderSuggestionMore(a, item.hidden)
@@ -1091,12 +1093,12 @@ func (p *quickPanelState) renderSuggestions(win *mygo.Window) {
 }
 
 type panelSuggestionItem struct {
-	filter searchCandidate
+	filter browse.Candidate
 	index  int
 	hidden int
 }
 
-func (p *quickPanelState) visibleSuggestionItems(filters []searchCandidate, cursor int) []panelSuggestionItem {
+func (p *quickPanelState) visibleSuggestionItems(filters []browse.Candidate, cursor int) []panelSuggestionItem {
 	start := max(0, min(cursor-qpSuggestMaxVisible+1, len(filters)-qpSuggestMaxVisible))
 	end := min(len(filters), start+qpSuggestMaxVisible)
 	items := make([]panelSuggestionItem, 0, end-start+1)
@@ -1121,8 +1123,8 @@ func (p *quickPanelState) renderSuggestionMore(a qpPalette, hidden int) {
 	})
 }
 
-func (p *quickPanelState) renderSuggestionRow(a qpPalette, f searchCandidate, idx int, highlighted func() bool) {
-	b := ui.ButtonBase().Key("suggest-"+f.dimension+f.value).Label(p.tr("建议：")+p.filterLabel(f)).KeepFocus().
+func (p *quickPanelState) renderSuggestionRow(a qpPalette, f browse.Candidate, idx int, highlighted func() bool) {
+	b := ui.ButtonBase().Key("suggest-"+f.Dimension+f.Value).Label(p.tr("建议：")+p.filterLabel(f)).KeepFocus().
 		Style(s.Height(func() float32 {
 			p.observePanel()
 			return qpSuggestRowHeight * max(1, zoomScale(p.textZoom))
@@ -1134,8 +1136,8 @@ func (p *quickPanelState) renderSuggestionRow(a qpPalette, f searchCandidate, id
 				return s.Hover(s.Background(a.muted))
 			}))
 	b.OnHover(func(in bool) {
-		if in && (p.search().highlight != idx || !p.suggestFocused) {
-			p.suggestFocused, p.search().highlight = true, idx
+		if in && (p.search().Highlight != idx || !p.suggestFocused) {
+			p.suggestFocused, p.search().Highlight = true, idx
 			p.update()
 		}
 	})
@@ -1154,7 +1156,7 @@ func (p *quickPanelState) renderSuggestionRow(a qpPalette, f searchCandidate, id
 			}
 			return a.muted
 		}), s.MaxLines(1))
-		ui.Text(p.tr(qpSuggestDimensionLabels[f.dimension])).Style(s.FontSize(p.scaledPanelText(11.5)), s.TextColor(color(a.quiet)), s.Grow(1), s.MinWidth(0), s.MaxLines(1))
+		ui.Text(p.tr(qpSuggestDimensionLabels[f.Dimension])).Style(s.FontSize(p.scaledPanelText(11.5)), s.TextColor(color(a.quiet)), s.Grow(1), s.MinWidth(0), s.MaxLines(1))
 		ui.DynamicOn(highlighted, func(active bool) {
 			colors := a
 			if active {
@@ -1175,7 +1177,7 @@ func qpMarkedSpans(e qpEntry, query string, selected, staleQuery bool, ink, quie
 	var terms [][]rune
 	if (staleQuery || len(e.highlights) == 0) && query != "" {
 		lower = []rune(strings.ToLower(text))
-		for _, term := range searchHighlightTerms(query) {
+		for _, term := range browse.HighlightTerms(query) {
 			terms = append(terms, []rune(strings.ToLower(term)))
 		}
 	}
@@ -1304,8 +1306,8 @@ func qpKindIcon(kind panelmodel.Kind) desktopkit.IconName {
 }
 
 func (p *quickPanelState) renderImageLeadIcon(k desktopkit.Kit, e qpEntry, hasSourceApp bool, rowBg, quiet s.Color) {
-	if img := p.quickImage(e); img.source != nil {
-		img.element().Fit(ui.Cover).Style(s.Width(24), s.Height(16), s.Radius(3))
+	if img := p.quickImage(e); img.Source != nil {
+		img.Element().Fit(ui.Cover).Style(s.Width(24), s.Height(16), s.Radius(3))
 	} else if e.previewError != "" {
 		k.Icon(desktopkit.IconImage, 14).Style(s.TextColor(quiet))
 	} else {
@@ -1490,7 +1492,7 @@ func (p *quickPanelState) renderResultOrder(a qpPalette, selected func() bool, o
 func (p *quickPanelState) renderResultLead(k desktopkit.Kit, a qpPalette, e qpEntry, selected, hovered func() bool, order func() int) {
 	type leadState struct {
 		selected, hovered, hasPreview bool
-		image                         bitmapPreview
+		image                         browse.Preview
 	}
 	ui.DynamicOn(func() leadState {
 		lead := leadState{selected: selected(), hovered: hovered()}
@@ -1624,13 +1626,13 @@ func (p *quickPanelState) imageTile(k desktopkit.Kit, a qpPalette, item *ui.Stor
 	b.Children(func() {
 		ui.Dynamic(func() {
 			e := item.Get().entry
-			ui.DynamicOn(func() bitmapPreview {
+			ui.DynamicOn(func() browse.Preview {
 				p.observePanel()
 				return p.quickImage(e)
-			}, func(img bitmapPreview) {
+			}, func(img browse.Preview) {
 				switch {
-				case img.source != nil:
-					img.element().Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(5))
+				case img.Source != nil:
+					img.Element().Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(5))
 				case e.previewError != "":
 					ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 						k.Icon(desktopkit.IconImage, 24).Style(s.TextColor(a.quiet))
@@ -1664,10 +1666,10 @@ func (p *quickPanelState) emptyView(a qpPalette) {
 	title := func() string {
 		p.observePanel()
 		switch {
-		case p.live.history.live.readError != "":
-			return p.tr(p.live.history.live.readError)
-		case p.search().buffer != "":
-			return p.tr("没有匹配“") + p.search().buffer + p.tr("”的内容")
+		case p.live.binding.read.Problem != "":
+			return p.tr(p.live.binding.read.Problem)
+		case p.search().Buffer != "":
+			return p.tr("没有匹配“") + p.search().Buffer + p.tr("”的内容")
 		case p.hasActiveFilter():
 			return p.tr("没有符合条件的内容")
 		default:
@@ -1676,7 +1678,7 @@ func (p *quickPanelState) emptyView(a qpPalette) {
 	}
 	hint := func() string {
 		p.observePanel()
-		if p.live.history.live.readError != "" || !p.hasActiveFilter() {
+		if p.live.binding.read.Problem != "" || !p.hasActiveFilter() {
 			return p.tr("在任意设备上复制内容，都会出现在这里。")
 		}
 		if len(p.queue.IDs()) > 0 {
@@ -1688,12 +1690,12 @@ func (p *quickPanelState) emptyView(a qpPalette) {
 		ui.Text(title).Role(ui.RoleHeading).Style(s.FontSize(p.scaledPanelText(15)), s.FontWeight(s.Bold))
 		ui.Text(hint).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
 		ui.Show(func() bool { p.observePanel(); return p.hasActiveFilter() }, func() {
-			options := func() []historyRelaxation { p.observePanel(); return p.relaxations() }
+			options := func() []browse.Relaxation { p.observePanel(); return p.relaxations() }
 			ui.Show(func() bool { return len(options()) > 0 }, func() {
 				ui.Text(p.tr("试试放宽：")).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
 			})
 			type relaxItem struct {
-				historyRelaxation
+				browse.Relaxation
 				index int
 			}
 			ui.For(func() []relaxItem {
@@ -1703,8 +1705,8 @@ func (p *quickPanelState) emptyView(a qpPalette) {
 					rows[i] = relaxItem{r, i}
 				}
 				return rows
-			}, func(item relaxItem) string { return item.id }, func(item relaxItem) {
-				b := ui.ButtonBase().Key(item.id).Label(item.label).KeepFocus().
+			}, func(item relaxItem) string { return item.ID }, func(item relaxItem) {
+				b := ui.ButtonBase().Key(item.ID).Label(item.Label).KeepFocus().
 					Style(s.Width(s.Fill), s.Height(30), s.Radius(7), s.Padding(0, 10), s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.Background(func() s.Color {
 						p.observePanel()
 						if item.index == p.relaxCursor {
@@ -1714,10 +1716,10 @@ func (p *quickPanelState) emptyView(a qpPalette) {
 					}))
 				b.Children(func() {
 					qpKeycap(p.commandLabel()+strconv.Itoa(item.index+1), a)
-					ui.Text(item.label).Style(s.FontSize(p.scaledPanelText(13)), s.Grow(1))
-					ui.Textf(p.tr("%d 条"), item.count).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
+					ui.Text(item.Label).Style(s.FontSize(p.scaledPanelText(13)), s.Grow(1))
+					ui.Textf(p.tr("%d 条"), item.Count).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
 				})
-				b.OnClick(func() { p.relax(item.id); p.input.Focus() })
+				b.OnClick(func() { p.relax(item.ID); p.input.Focus() })
 			})
 			ui.Button(p.tr("清空筛选")).KeepFocus().OnClick(func() { p.clear(); p.input.Focus() })
 		}, func() {
@@ -1778,7 +1780,7 @@ func (p *quickPanelState) renderSatellite(win *mygo.Window) {
 func (p *quickPanelState) renderPanelMenu(k desktopkit.Kit, a qpPalette) {
 	ui.DynamicOn(func() string {
 		p.observePanel()
-		return p.menu + "\x00" + p.menuReturn + "\x00" + p.live.history.currentLanguage()
+		return p.menu + "\x00" + p.menuReturn + "\x00" + p.live.binding.read.CurrentLanguage()
 	}, func(_ string) {
 		if p.menu == "send" && p.menuReturn == "main" {
 			ui.Row().Key("menu-hdr-back").Style(s.Width(s.Fill), s.Padding(qpSatelliteMenuPad), s.Align(s.Center), s.NoShrink(true)).Children(func() {

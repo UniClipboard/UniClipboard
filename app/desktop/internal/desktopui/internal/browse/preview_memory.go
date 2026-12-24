@@ -1,4 +1,4 @@
-package desktopui
+package browse
 
 import (
 	"runtime/debug"
@@ -9,27 +9,25 @@ import (
 // Let preview uploads and the renderer's idle trim settle before returning pages.
 const previewHeapQuietPeriod = 10 * time.Second
 
-func (l *viewBinding) noteHistoryPaint(frameTime time.Time) {
+func (l *View) NotePaint(frameTime time.Time) bool {
 	l.lastHistoryPaint = frameTime
-	if !l.trackPreviewHeap {
-		return
+	if !l.TrackPreviewHeap {
+		return false
 	}
 	// A new frame can restore textures even when no history item has changed.
 	// Extend the existing deadline without updating its timer on every frame.
-	armed := !l.previewHeapDue.IsZero()
-	l.previewHeapDue = frameTime.Add(previewHeapQuietPeriod)
-	if !armed {
-		l.scheduleWake()
-	}
+	armed := !l.PreviewHeapDue.IsZero()
+	l.PreviewHeapDue = frameTime.Add(previewHeapQuietPeriod)
+	return !armed
 }
 
 // releasePreviewHeap returns unused pages after preview work and painting settle.
 // The view thread owns the deadline. Collection itself runs in the background.
-func (l *viewBinding) releasePreviewHeap() {
-	if l.previewHeapDue.IsZero() || l.Details.Pending() != 0 || time.Now().Before(l.previewHeapDue) {
+func (l *View) ReleasePreviewHeap() {
+	if l.PreviewHeapDue.IsZero() || l.Details.Pending() != 0 || time.Now().Before(l.PreviewHeapDue) {
 		return
 	}
-	l.previewHeapDue = time.Time{}
+	l.PreviewHeapDue = time.Time{}
 	go func() {
 		samples := [...]metrics.Sample{
 			{Name: "/memory/classes/heap/free:bytes"},

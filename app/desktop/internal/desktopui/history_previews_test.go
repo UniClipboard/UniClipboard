@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/skip2/go-qrcode"
 
@@ -33,79 +35,83 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 		t.Fatal("invalid test json")
 	}
 
-	desk := newFixtureHistory(t, "list", "otp-msg", []fixtures.EntrySeed{
-		{
-			ID:     "otp-msg",
-			Title:  "【示例】验证码为 004217，10 分钟内有效。",
-			Text:   "【示例】验证码为 004217，10 分钟内有效。",
-			Kind:   "text",
-			Source: "local",
-			Date:   "今天 15:40",
-		},
-		{
-			ID:     "otp-bare",
-			Title:  "004318",
-			Text:   " 004318 ",
-			Kind:   "text",
-			Source: "local",
-			Date:   "今天 15:39",
-		},
-		{
-			ID:     "color-rgb",
-			Title:  "rgb(59, 130, 246)",
-			Text:   "rgb(59, 130, 246)",
-			Kind:   "text",
-			Source: "local",
-			Date:   "今天 15:38",
-		},
-		{
-			ID:     "color-light",
-			Title:  "#f5f5f4",
-			Text:   "#f5f5f4",
-			Kind:   "text",
-			Source: "local",
-			Date:   "今天 15:37",
-		},
-		{
-			ID:     "json-obj",
-			Title:  jsonDoc,
-			Text:   jsonDoc,
-			Kind:   "text",
-			Source: "local",
-			Date:   "今天 15:36",
-		},
-		{
-			ID:     "qr-url",
-			Title:  "qr-url.png",
-			Kind:   "image",
-			Source: "local",
-			Date:   "今天 15:35",
-		},
-		{
-			ID:     "qr-text",
-			Title:  "qr-text.png",
-			Kind:   "image",
-			Source: "local",
-			Date:   "今天 15:34",
-		},
-	})
-	desk.d.entries[0].verificationCode = "004217"
-	desk.d.entries[1].verificationCode = "004318"
-	desk.d.entries[2].colorPreview = &blue
-	desk.d.entries[3].colorPreview = &pale
-	desk.d.entries[4].jsonPreview = &jsonSummary
-	desk.d.entries[5].image = qrImg
-	desk.d.entries[5].qrPreview = "https://example.invalid/share"
-	desk.d.entries[6].image = qrImg
-	desk.d.entries[6].qrPreview = "WIFI:T:WPA;S:Studio;P:secret;;"
+	build := func() *Desktop {
+		desk := newFixtureHistory(t, "list", "otp-msg", []fixtures.EntrySeed{
+			{
+				ID:     "otp-msg",
+				Title:  "【示例】验证码为 004217，10 分钟内有效。",
+				Text:   "【示例】验证码为 004217，10 分钟内有效。",
+				Kind:   "text",
+				Source: "local",
+				Date:   "今天 15:40",
+			},
+			{
+				ID:     "otp-bare",
+				Title:  "004318",
+				Text:   " 004318 ",
+				Kind:   "text",
+				Source: "local",
+				Date:   "今天 15:39",
+			},
+			{
+				ID:     "color-rgb",
+				Title:  "rgb(59, 130, 246)",
+				Text:   "rgb(59, 130, 246)",
+				Kind:   "text",
+				Source: "local",
+				Date:   "今天 15:38",
+			},
+			{
+				ID:     "color-light",
+				Title:  "#f5f5f4",
+				Text:   "#f5f5f4",
+				Kind:   "text",
+				Source: "local",
+				Date:   "今天 15:37",
+			},
+			{
+				ID:     "json-obj",
+				Title:  jsonDoc,
+				Text:   jsonDoc,
+				Kind:   "text",
+				Source: "local",
+				Date:   "今天 15:36",
+			},
+			{
+				ID:     "qr-url",
+				Title:  "qr-url.png",
+				Kind:   "image",
+				Source: "local",
+				Date:   "今天 15:35",
+			},
+			{
+				ID:     "qr-text",
+				Title:  "qr-text.png",
+				Kind:   "image",
+				Source: "local",
+				Date:   "今天 15:34",
+			},
+		})
+		desk.d.live.read.Rows[0].VerificationCode = "004217"
+		desk.d.live.read.Rows[1].VerificationCode = "004318"
+		desk.d.live.read.Rows[2].ColorPreview = &blue
+		desk.d.live.read.Rows[3].ColorPreview = &pale
+		desk.d.live.read.Rows[4].JSONPreview = &jsonSummary
+		desk.d.live.read.Rows[5].Image = qrImg
+		desk.d.live.read.Rows[5].QRPreview = "https://example.invalid/share"
+		desk.d.live.read.Rows[6].Image = qrImg
+		desk.d.live.read.Rows[6].QRPreview = "WIFI:T:WPA;S:Studio;P:secret;;"
 
+		return desk
+	}
+	desk := build()
 	var copied []string
 	var opened string
-	desk.d.copyText = func(text string) error {
+	desk.d.live.read.CopyText = func(text string) error {
 		copied = append(copied, text)
 		return nil
 	}
-	desk.d.openURL = func(u string) error {
+	desk.d.live.read.OpenURL = func(u string) error {
 		opened = u
 		return nil
 	}
@@ -250,8 +256,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 	}
 
 	if snapDir != "" {
-		desk.d.toasts = desktopkit.ToastStore{}
-		desk.d.jsonDetail = jsonDetailState{}
+		desk := build()
 		// Capture light split-detail views for all 4 enrichment types (with JSON expanded).
 		for _, tc := range []struct {
 			id   string
@@ -263,19 +268,20 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 			{"qr-url", "04-qr-light"},
 		} {
 			desk.d.theme = "light"
-			desk.d.layout = "list"
+			desk.d.live.read.Layout = "list"
 			desk.d.inspector = false
 			desk.d.selectEntry(tc.id)
 			tt := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{Dark: false})
 			if tc.id == "json-obj" {
-				desk.d.jsonDetail = jsonDetailState{}
 				tt.Frame()
 				_ = tt.Click(`"items": […]`)
 				_ = tt.Click(`"0": {…}`)
 			}
 			saveSnap(tc.name, tt)
+			tt.Close()
 		}
-		// Capture dark mode (split detail + grid drawer) for visual check.
+		// Capture dark mode with a fresh JSON inspector.
+		desk = build()
 		for _, tc := range []struct {
 			id     string
 			layout string
@@ -287,23 +293,23 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 			{"qr-url", "grid", "08-qr-drawer-dark"},
 		} {
 			desk.d.theme = "dark"
-			desk.d.layout = tc.layout
+			desk.d.live.read.Layout = tc.layout
 			desk.d.inspector = tc.layout == "grid"
 			desk.d.selectEntry(tc.id)
 			tt := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{Dark: true})
 			if tc.id == "json-obj" {
-				desk.d.jsonDetail = jsonDetailState{}
 				tt.Frame()
 				_ = tt.Click(`"items": […]`)
 				_ = tt.Click(`"0": {…}`)
 			}
 			saveSnap(tc.name, tt)
+			tt.Close()
 		}
 	}
 
 	for _, theme := range []string{"light", "dark"} {
 		desk.d.theme = theme
-		desk.d.layout = "grid"
+		desk.d.live.read.Layout = "grid"
 		desk.d.inspector = true
 		for _, id := range []string{"otp-msg", "color-rgb", "json-obj", "qr-url"} {
 			desk.d.selectEntry(id)
@@ -375,13 +381,13 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 		{ID: "vid-muted", Title: "bug-repro.webm", Text: "bug-repro.webm", Kind: "file", Source: "local", Size: "4.8 MB", Date: "今天 09:42"},
 		{ID: "vid-multi", Title: "teaser-zh.mp4", Text: "teaser-zh.mp4\nsubtitles.srt", Kind: "file", Source: "local", Size: "78.4 MB", Date: "昨天 19:15"},
 	})
-	desk.d.entries[0].videoPreview = &vp4K
-	desk.d.entries[1].videoPreview = &vpPortrait
-	desk.d.entries[2].videoPreview = &vpMuted
-	desk.d.entries[3].videoPreview = &vpMulti
+	desk.d.live.read.Rows[0].VideoPreview = &vp4K
+	desk.d.live.read.Rows[1].VideoPreview = &vpPortrait
+	desk.d.live.read.Rows[2].VideoPreview = &vpMuted
+	desk.d.live.read.Rows[3].VideoPreview = &vpMulti
 
 	var copied []string
-	desk.d.copyText = func(text string) error {
+	desk.d.live.read.CopyText = func(text string) error {
 		copied = append(copied, text)
 		return nil
 	}
@@ -429,7 +435,7 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 	// Verify Grid view + D1-b floating drawer in both light and dark themes.
 	for _, theme := range []string{"light", "dark"} {
 		desk.d.theme = theme
-		desk.d.layout = "grid"
+		desk.d.live.read.Layout = "grid"
 		desk.d.inspector = true
 		for _, id := range []string{"vid-4k", "vid-portrait", "vid-muted", "vid-multi"} {
 			desk.d.selectEntry(id)
@@ -455,7 +461,7 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 			}
 			_ = f.Close()
 		}
-		desk.d.toasts = desktopkit.ToastStore{}
+		desk.d.live.toasts = desktopkit.ToastStore{}
 		for _, tc := range []struct {
 			id     string
 			layout string
@@ -469,7 +475,7 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 			{"vid-multi", "grid", "dark", "video-05-multi-grid-drawer-dark"},
 		} {
 			desk.d.theme = tc.theme
-			desk.d.layout = tc.layout
+			desk.d.live.read.Layout = tc.layout
 			desk.d.inspector = tc.layout == "grid"
 			desk.d.selectEntry(tc.id)
 			snapTT := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{Dark: tc.theme == "dark"})
@@ -520,20 +526,20 @@ func TestGridLinkAndSparseVideoCardDisplay(t *testing.T) {
 			Tags:   []string{"builtin:link"},
 		},
 	})
-	desk.d.entries[0].linkPreview = &linkPreviewInfo{
-		siteName:    "preview.docs.uniclipboard.app",
-		title:       "本地审计日志 - Unic",
-		description: "在桌面端查看剪贴板追踪，解读传输回执与设备同步状态。",
-		canonical:   "https://preview.docs.uniclipboard.app/guide/audit",
+	desk.d.live.read.Rows[0].LinkPreview = &browse.Link{
+		SiteName:    "preview.docs.uniclipboard.app",
+		Title:       "本地审计日志 - Unic",
+		Description: "在桌面端查看剪贴板追踪，解读传输回执与设备同步状态。",
+		Canonical:   "https://preview.docs.uniclipboard.app/guide/audit",
 	}
-	desk.d.entries[1].videoPreview = &builtinpreview.VideoPreview{
+	desk.d.live.read.Rows[1].VideoPreview = &builtinpreview.VideoPreview{
 		Filename:   "ScreenRecording_12-02-2026 10.32.45.mp4",
 		Container:  "MP4",
 		FileCount:  1,
 		VideoCount: 1,
 	}
 	hasAudio := true
-	desk.d.entries[2].videoPreview = &builtinpreview.VideoPreview{
+	desk.d.live.read.Rows[2].VideoPreview = &builtinpreview.VideoPreview{
 		Filename:   "unic-demo-4k.mp4",
 		Container:  "MP4",
 		DurationMS: 102000,
@@ -546,11 +552,11 @@ func TestGridLinkAndSparseVideoCardDisplay(t *testing.T) {
 		FileCount:  1,
 		VideoCount: 1,
 	}
-	desk.d.entries[3].linkPreview = &linkPreviewInfo{
-		siteName:    "docs.uniclipboard.app",
-		title:       "系统架构总览",
-		description: "了解 Unic 跨设备同步引擎、插件宿主边界与安全模型。",
-		canonical:   "https://docs.uniclipboard.app/architecture",
+	desk.d.live.read.Rows[3].LinkPreview = &browse.Link{
+		SiteName:    "docs.uniclipboard.app",
+		Title:       "系统架构总览",
+		Description: "了解 Unic 跨设备同步引擎、插件宿主边界与安全模型。",
+		Canonical:   "https://docs.uniclipboard.app/architecture",
 	}
 	desk.d.inspector = false
 
@@ -596,7 +602,7 @@ func TestArchiveAndTablePreviewsRender(t *testing.T) {
 		{ID: "tbl", Title: "sync-latency-benchmark.csv", Text: "sync-latency-benchmark.csv", Source: "MacBook Pro", Date: "今天 09:50", Size: "12.8 KB", Kind: "file"},
 		{ID: "xlsx", Title: "Q4-release-metrics.xlsx", Text: "Q4-release-metrics.xlsx", Source: "Mac Studio", Date: "今天 09:42", Size: "84.2 KB", Kind: "file"},
 	})
-	desk.d.entries[0].archivePreview = &builtinpreview.ArchivePreview{
+	desk.d.live.read.Rows[0].ArchivePreview = &builtinpreview.ArchivePreview{
 		Filename:          "unic-diagnostics-20261208T015328Z.zip",
 		Format:            "ZIP",
 		TotalFiles:        14,
@@ -610,7 +616,7 @@ func TestArchiveAndTablePreviewsRender(t *testing.T) {
 			{Name: "manifest.json", IsDir: false, Size: 2100},
 		},
 	}
-	desk.d.entries[1].tablePreview = &builtinpreview.TablePreview{
+	desk.d.live.read.Rows[1].TablePreview = &builtinpreview.TablePreview{
 		Filename:  "sync-latency-benchmark.csv",
 		Format:    "CSV",
 		Delimiter: ",",
@@ -624,7 +630,7 @@ func TestArchiveAndTablePreviewsRender(t *testing.T) {
 		TotalCols: 4,
 		Truncated: true,
 	}
-	desk.d.entries[2].tablePreview = &builtinpreview.TablePreview{
+	desk.d.live.read.Rows[2].TablePreview = &builtinpreview.TablePreview{
 		Filename:    "Q4-release-metrics.xlsx",
 		Format:      "XLSX",
 		Sheets:      []string{"Summary", "Latency", "Errors"},

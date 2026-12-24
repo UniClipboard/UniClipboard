@@ -132,7 +132,7 @@ func TestDeveloperTransportPolicySettings(t *testing.T) {
 		t.Fatalf("timed out waiting for %s", desc)
 	}
 	waitFor("initial developer settings loaded", func() bool {
-		return live.loaded && !live.loading
+		return live.read.Loaded && !live.read.Loading
 	})
 	tt.Frame()
 

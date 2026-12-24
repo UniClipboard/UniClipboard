@@ -441,7 +441,7 @@ func TestDevicesPendingQueueApprovalAndEmptyState(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFixtureView(t, tt, func() bool { return len(d.live.Devices.Reviews()) == 0 && !d.live.busy })
-	if len(d.live.Devices.Reviews()) != 0 || !selectedDeviceRow(tt, request.Name) || d.deviceByID(request.ID) == nil {
+	if len(d.live.Devices.Reviews()) != 0 || !selectedDeviceRow(tt, request.Name) || d.live.deviceByID(request.ID) == nil {
 		t.Fatalf("approval did not select the newly trusted device: pending=%d", len(d.live.Devices.Reviews()))
 	}
 	if !tt.HasText("安全核对（设备指纹）") {

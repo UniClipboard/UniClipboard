@@ -143,7 +143,7 @@ func checkPanelMergeRecovery(ctx context.Context, t *testing.T, client *api.Clie
 		}
 		q.toggleMultiSelect(row)
 	}
-	editFixtureSearch(q.live.history, "second")
+	editFixtureSearch(q.live.binding, "second")
 	q.applySearch()
 	waitLiveService(ctx, t, "first selection is outside the active filter", func() bool {
 		view.Frame()

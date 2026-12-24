@@ -13,7 +13,7 @@ paths:
   - app/desktop/internal/desktopui/live.go
   - app/desktop/internal/desktopapp/history/session.go
   - app/desktop/internal/desktopapp/history/details.go
-  - app/desktop/internal/desktopui/live_details.go
+  - app/desktop/internal/desktopui/internal/browse
   - app/desktop/internal/desktopapp/history/browse.go
   - app/desktop/internal/desktopapp/history/projection.go
   - app/desktop/internal/desktopui/live_history.go
@@ -24,7 +24,7 @@ paths:
   - app/desktop/cmd/unic-helper/bench_probe.go
   - app/desktop/cmd/unic-helper/main.go
   - app/desktop/internal/desktopui/bench_probe.go
-  - app/desktop/internal/desktopui/bench_probe_noop.go
+  - app/desktop/internal/desktopui/internal/wake
   - .github/workflows/desktop-benchmark.yml
   - .github/workflows/pr-checks.yml
   - .github/workflows/unicd-memory-report.yml
@@ -390,7 +390,7 @@ on failure as well as success.
 | `tools/bench/vm/run_parallels.py`、`test_run_parallels.py` | 宿主机交叉编译（`windows/arm64` 或 `amd64`）、Parallels VM 生命周期管理、Guest 隔离执行、产物回收（含 `report.html`）与单测 |
 | `tools/bench/ci/publish_pages.py`、`test_publish_pages.py` | GitHub Pages `/bench/` 目录纯标准库发布工具（`index.html`、`history.html`、`manifest.json`、30 轮归档裁剪与严格路径/XSS/CSP/git 隔离单测） |
 | `app/service/cmd/unicd/bench_probe.go` | `//go:build bench_probe` 纯标准库 `runtime/metrics` JSONL 探针（零 UI 依赖） |
-| `app/desktop/internal/desktophost/bench_probe.go`, `app/desktop/cmd/unic-helper/bench_probe.go`, `app/desktop/cmd/unic-desktop/bench_probe_views.go`, `app/desktop/internal/desktopui/bench_probe*.go` | Shared runtime counters under `bench_probe` and launcher-only window cache sampling |
+| `app/desktop/internal/desktophost/bench_probe.go`, `app/desktop/cmd/unic-helper/bench_probe.go`, `app/desktop/cmd/unic-desktop/bench_probe_views.go`, `app/desktop/internal/desktopui/bench_probe.go`, `app/desktop/internal/desktopui/internal/browse/bench_probe*.go` | Shared runtime counters under `bench_probe` and launcher-only window cache sampling |
 | `Makefile`, `.github/workflows/desktop-benchmark.yml` | Local CLI shortcut, CI memory checks, Parallels, lifecycle comparison and scheduled or manual cross-platform runs |
 
 ## 规格与背景

@@ -605,36 +605,6 @@ func deviceCategoryAndOS(v device) (engineapi.DeviceKind, engineapi.DeviceOS) {
 	return engineapi.DeviceKindUnknown, engineapi.DeviceOSUnknown
 }
 
-func deviceCategoryIcon(kind engineapi.DeviceKind) desktopkit.IconName {
-	switch kind {
-	case engineapi.DeviceKindComputer:
-		return desktopkit.IconDesktop
-	case engineapi.DeviceKindPhone:
-		return desktopkit.IconPhone
-	case engineapi.DeviceKindTablet:
-		return desktopkit.IconTablet
-	default:
-		return desktopkit.IconUnknown
-	}
-}
-
-func deviceOSIcon(osKind engineapi.DeviceOS) desktopkit.IconName {
-	switch osKind {
-	case engineapi.DeviceOSWindows:
-		return desktopkit.IconOSWindows
-	case engineapi.DeviceOSMacOS:
-		return desktopkit.IconOSMacOS
-	case engineapi.DeviceOSLinux:
-		return desktopkit.IconOSLinux
-	case engineapi.DeviceOSiOS:
-		return desktopkit.IconOSiOS
-	case engineapi.DeviceOSAndroid:
-		return desktopkit.IconOSAndroid
-	default:
-		return desktopkit.IconUnknown
-	}
-}
-
 func (d *Page) renderDeviceAvatar(k desktopkit.Kit, v device, size float32, ringColor func() style.Color) {
 	if v.id == "local" {
 		f, ok := localAvatarCatFeatures(v.deviceID, v.fingerprint)
@@ -654,7 +624,7 @@ func (d *Page) renderDeviceAvatar(k desktopkit.Kit, v device, size float32, ring
 		return
 	}
 	kind, _ := deviceCategoryAndOS(v)
-	icon := deviceCategoryIcon(kind)
+	icon := desktopkit.DeviceCategoryIcon(kind)
 	if icon == desktopkit.IconUnknown {
 		icon = desktopkit.IconDevices
 		if v.deviceInfo == nil {
@@ -675,9 +645,9 @@ func (d *Page) renderPendingAvatar(k desktopkit.Kit, p pendingDevice, size float
 func (d *Page) heroDeviceSpecs(k desktopkit.Kit, v device, extras ...func()) {
 	kind, osKind := deviceCategoryAndOS(v)
 	ui.Row().Style(style.Wrap(true), style.Gap(7), style.Align(style.Center)).Children(func() {
-		deviceSpecChip(k, deviceCategoryIcon(kind), d.tr("类别"), categoryLabel(d.tr, kind), kind == "" || kind == engineapi.DeviceKindUnknown)
+		deviceSpecChip(k, desktopkit.DeviceCategoryIcon(kind), d.tr("类别"), desktopkit.DeviceCategoryLabel(d.tr, kind), kind == "" || kind == engineapi.DeviceKindUnknown)
 
-		deviceSpecChip(k, deviceOSIcon(osKind), d.tr("系统"), OSLabel(d.tr, osKind), osKind == "" || osKind == engineapi.DeviceOSUnknown)
+		deviceSpecChip(k, desktopkit.DeviceOSIcon(osKind), d.tr("系统"), desktopkit.DeviceOSLabel(d.tr, osKind), osKind == "" || osKind == engineapi.DeviceOSUnknown)
 		for _, fn := range extras {
 			if fn != nil {
 				fn()
@@ -2461,56 +2431,6 @@ func (d *Page) Leave() {
 		d.setDeviceTask("")
 	} else {
 		d.clearPairingQR()
-	}
-}
-
-// SourceItem describes a history source without mounting device management.
-func SourceItem(tr func(string) string, id, name string, info *engineapi.DeviceInfo, online, connecting bool) desktopkit.SidebarNavItem {
-	kind, osKind := deviceCategoryAndOS(device{id: id, deviceInfo: info})
-	icon, label := deviceCategoryIcon(kind), categoryLabel(tr, kind)
-	switch {
-	case osKind != engineapi.DeviceOSUnknown && kind != engineapi.DeviceKindPhone && kind != engineapi.DeviceKindTablet:
-		icon, label = deviceOSIcon(osKind), OSLabel(tr, osKind)
-	case kind == engineapi.DeviceKindUnknown:
-		icon = desktopkit.IconDevices
-	}
-
-	status := desktopkit.NavStatusIcon{Label: tr("离线"), Icon: desktopkit.IconRemove, Tone: desktopkit.StatusNeutral}
-	if online {
-		status = desktopkit.NavStatusIcon{Label: tr("已连接"), Icon: desktopkit.IconCheck, Tone: desktopkit.StatusPositive}
-	} else if connecting {
-		status = desktopkit.NavStatusIcon{Label: tr("连接中"), Icon: desktopkit.IconMore, Tone: desktopkit.StatusWarning}
-	}
-	return desktopkit.SidebarNavItem{ID: "device:" + id, Label: name, Icon: icon, IconLabel: label, StatusIcon: &status}
-}
-
-func categoryLabel(tr func(string) string, kind engineapi.DeviceKind) string {
-	switch kind {
-	case engineapi.DeviceKindComputer:
-		return tr("电脑")
-	case engineapi.DeviceKindPhone:
-		return tr("手机")
-	case engineapi.DeviceKindTablet:
-		return tr("平板")
-	default:
-		return tr("未知设备")
-	}
-}
-
-func OSLabel(tr func(string) string, osKind engineapi.DeviceOS) string {
-	switch osKind {
-	case engineapi.DeviceOSWindows:
-		return "Windows"
-	case engineapi.DeviceOSMacOS:
-		return "macOS"
-	case engineapi.DeviceOSLinux:
-		return "Linux"
-	case engineapi.DeviceOSiOS:
-		return "iOS"
-	case engineapi.DeviceOSAndroid:
-		return "Android"
-	default:
-		return tr("未知系统")
 	}
 }
 

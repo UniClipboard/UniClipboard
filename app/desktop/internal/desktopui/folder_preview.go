@@ -3,6 +3,8 @@ package desktopui
 import (
 	"fmt"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -12,8 +14,8 @@ import (
 
 // folderPreview shows a folder entry as a header (icon, name, nature) and,
 // for snapshots, a summary line and an indented tree.
-func (d *viewState) folderPreview(k desktopkit.Kit, v *entry, secondary desktopkit.TextProps) {
-	info := v.folder
+func (d *viewState) folderPreview(k desktopkit.Kit, v *browse.Entry, secondary desktopkit.TextProps) {
+	info := v.Folder
 	if info == nil {
 		info = &desktopmodel.Folder{}
 	}

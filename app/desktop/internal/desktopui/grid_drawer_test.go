@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
@@ -49,7 +51,7 @@ func TestGridA1AndGlobalDrawerD1a(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", theme)
-			d.layout = "grid"
+			d.live.read.Layout = "grid"
 			d.inspector = false
 			tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: theme == "dark"})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -104,8 +106,8 @@ func TestGridA1AndGlobalDrawerD1a(t *testing.T) {
 			if drawer.Bounds.H < 743 || drawer.Bounds.H > 745 {
 				t.Errorf("drawer height=%v, want 744 (window height - 16 inset)", drawer.Bounds.H)
 			}
-			if d.selected != "link" {
-				t.Errorf("selected=%q, want link", d.selected)
+			if d.live.read.Selected != "link" {
+				t.Errorf("selected=%q, want link", d.live.read.Selected)
 			}
 			saveSnap(tt, "grid-a1-d1b-drawer-"+theme)
 
@@ -115,15 +117,15 @@ func TestGridA1AndGlobalDrawerD1a(t *testing.T) {
 			}
 			tt.Advance(60 * time.Millisecond)
 			tt.Advance(220 * time.Millisecond)
-			if d.selected == "link" {
+			if d.live.read.Selected == "link" {
 				t.Error("clicking next did not advance selection")
 			}
 			if err := tt.Click("上一条"); err != nil {
 				t.Fatalf("click prev in drawer: %v", err)
 			}
 			tt.Advance(260 * time.Millisecond)
-			if d.selected != "link" {
-				t.Errorf("clicking prev did not return to link, got %q", d.selected)
+			if d.live.read.Selected != "link" {
+				t.Errorf("clicking prev did not return to link, got %q", d.live.read.Selected)
 			}
 
 			// 4. Closing the drawer via Close button hides it immediately from assistive tree while playing M5 exit,
@@ -178,7 +180,7 @@ func TestListL1UnifiedSearchU1AndMotionV3(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", theme)
-			d.layout = "list"
+			d.live.read.Layout = "list"
 			tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: theme == "dark"})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			if snapDir != "" {
@@ -213,15 +215,15 @@ func TestListL1UnifiedSearchU1AndMotionV3(t *testing.T) {
 				t.Fatal("text chip is missing")
 			}
 			tt.ClickAt(ui.Point{X: chip.Bounds.X + chip.Bounds.W/2, Y: chip.Bounds.Y + chip.Bounds.H/2})
-			if d.search.kindLabel() != "文本" {
-				t.Fatalf("kind=%q, want 文本", d.search.kindLabel())
+			if d.live.read.Search.KindLabel() != "文本" {
+				t.Fatalf("kind=%q, want 文本", d.live.read.Search.KindLabel())
 			}
 			// Clear all filters from inside the popover.
 			if err := tt.Click("清除全部"); err != nil {
 				t.Fatalf("click clear all: %v", err)
 			}
-			if d.search.kindLabel() != "" || d.filterOpen {
-				t.Fatalf("clear all did not reset state: kind=%q filterOpen=%v", d.search.kindLabel(), d.filterOpen)
+			if d.live.read.Search.KindLabel() != "" || d.filterOpen {
+				t.Fatalf("clear all did not reset state: kind=%q filterOpen=%v", d.live.read.Search.KindLabel(), d.filterOpen)
 			}
 
 			// 3. Switch List -> Grid (V3 directional slide + smooth card-size slider reveal).
@@ -230,8 +232,8 @@ func TestListL1UnifiedSearchU1AndMotionV3(t *testing.T) {
 			}
 			tt.Advance(60 * time.Millisecond)
 			tt.Advance(240 * time.Millisecond)
-			if d.layout != "grid" {
-				t.Fatalf("layout=%q, want grid", d.layout)
+			if d.live.read.Layout != "grid" {
+				t.Fatalf("layout=%q, want grid", d.live.read.Layout)
 			}
 			if _, ok := tt.AccessByRole(ui.RoleSlider, "卡片大小"); !ok {
 				t.Fatal("card size slider did not reveal in grid mode")
@@ -243,8 +245,8 @@ func TestListL1UnifiedSearchU1AndMotionV3(t *testing.T) {
 				t.Fatalf("switch back to list: %v", err)
 			}
 			tt.Advance(260 * time.Millisecond)
-			if d.layout != "list" {
-				t.Fatalf("layout=%q, want list", d.layout)
+			if d.live.read.Layout != "list" {
+				t.Fatalf("layout=%q, want list", d.live.read.Layout)
 			}
 			if _, ok := tt.AccessByRole(ui.RoleSlider, "卡片大小"); ok {
 				t.Fatal("card size slider remained visible in list mode")
@@ -297,36 +299,36 @@ func TestOtherPagesDarkAudit(t *testing.T) {
 
 func TestLiveProductionParityHelpers(t *testing.T) {
 	// 1. projectHistory formats TotalBytes with desktopkit.FormatBytes for readable cards and facts.
-	small := projectHistory(api.HistoryItem{ID: "a", Kind: "text", TotalBytes: 42})
-	if small.size != "42 B" {
-		t.Fatalf("small size=%q, want 42 B", small.size)
+	small := browse.ProjectHistory(api.HistoryItem{ID: "a", Kind: "text", TotalBytes: 42})
+	if small.Size != "42 B" {
+		t.Fatalf("small size=%q, want 42 B", small.Size)
 	}
-	large := projectHistory(api.HistoryItem{ID: "b", Kind: "image", TotalBytes: 286 * 1024})
-	if large.size != "286.0 KB" {
-		t.Fatalf("large size=%q, want 286.0 KB", large.size)
+	large := browse.ProjectHistory(api.HistoryItem{ID: "b", Kind: "image", TotalBytes: 286 * 1024})
+	if large.Size != "286.0 KB" {
+		t.Fatalf("large size=%q, want 286.0 KB", large.Size)
 	}
 
 	// 2. entryBodyText falls back to search preview before detail text is prefetched.
-	e := entry{title: "Title", preview: "Title\nSecond line preview"}
-	if got := entryBodyText(e); got != e.preview {
+	e := browse.Entry{Title: "Title", Preview: "Title\nSecond line preview"}
+	if got := browse.BodyText(e); got != e.Preview {
 		t.Fatalf("entryBodyText=%q, want preview fallback", got)
 	}
-	if got := listRowExcerpt(e, e.title); got != "Second line preview" {
+	if got := listRowExcerpt(e, e.Title); got != "Second line preview" {
 		t.Fatalf("listRowExcerpt=%q, want Second line preview", got)
 	}
 
 	// 3. Live filter popover exposes only Engine-supported types, includes catalogue sources,
 	//    and generates prospective count queries.
 	d := newFixtureDesktop(t, "history", "light")
-	d.live = fixtureBinding(&fixtureOptions{
+	d.attachFixture(fixtureBinding(&fixtureOptions{
 		catalogue: map[string][]engineapi.HistorySearchCandidate{
 			"source": {
 				{Value: "local", Label: "本机"},
 				{Value: "external", Label: "外部来源"},
 			},
 		},
-	})
-	kinds := searchTypes
+	}))
+	kinds := browse.Types
 	for _, k := range kinds {
 		if k[1] == "代码" || k[1] == "链接" {
 			t.Fatalf("live filter popover must not expose unsupported kind %q", k)
@@ -357,7 +359,7 @@ func TestLiveProductionParityHelpers(t *testing.T) {
 
 func TestListL1HoverHasZeroLayoutJitter(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "dark")
-	d.layout = "list"
+	d.live.read.Layout = "list"
 	tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: true})
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	waitFixtureHistoryPreviews(t, tt, d)
@@ -412,7 +414,7 @@ func TestHistoryItemContextMenu(t *testing.T) {
 	for _, layout := range []string{"list", "grid"} {
 		t.Run(layout, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "dark")
-			d.layout = layout
+			d.live.read.Layout = layout
 			tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: true})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			if snapDir != "" {
@@ -452,13 +454,13 @@ func TestHistoryItemContextMenu(t *testing.T) {
 			}
 			clickMenu("收藏")
 			settleFixtureHistory(t, tt, d)
-			if !d.entries[1].pinned {
+			if !d.live.read.Rows[1].Pinned {
 				t.Fatal("context menu pin did not pin HTTP 服务示例")
 			}
 			openMenu()
 			clickMenu("复制")
 			settleFixtureHistory(t, tt, d)
-			if d.notice == "" {
+			if d.live.notice == "" {
 				t.Fatal("context menu copy did not trigger copy notice")
 			}
 			openMenu()
@@ -555,7 +557,7 @@ func TestHistoryItemContextMenuSuppressesHoverQuickCopy(t *testing.T) {
 	for _, layout := range []string{"list", "grid"} {
 		t.Run(layout, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "dark")
-			d.layout = layout
+			d.live.read.Layout = layout
 			tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: true})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
@@ -695,11 +697,11 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 		},
 	})
 	session := historyapp.New(ctx, fixtureSession(live).Client, false, live.Events.Post)
-	live.History = &session
+	live.read.History = &session
 	go fixtureSession(live).Work()
 
 	d := newFixtureDesktop(t, "history", "light")
-	d.live = live
+	d.attachFixture(live)
 
 	// 1. Single text item: only text + history.item_menu actions appear inside the "动作" submenu.
 	textMenu := d.historyItemMenu([]string{"note"})
@@ -760,13 +762,13 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 	for _, layout := range []string{"list", "grid"} {
 		t.Run(layout, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "dark")
-			d.layout = layout
-			live.key = d.liveQueryKey()
-			live.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
+			d.live.read.Layout = layout
+			live.read.RequestedKey = d.live.read.QueryKey()
+			live.read.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
 
 			live.message = ""
-			live.readError = ""
-			d.live = live
+			live.read.Problem = ""
+			d.attachFixture(live)
 			tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: true})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			if snapDir != "" {
@@ -814,8 +816,8 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 				case <-time.After(10 * time.Millisecond):
 				}
 			}
-			if live.busy || d.notice != "已复制" {
-				t.Fatalf("action did not complete cleanly: busy=%v notice=%q msg=%q", live.busy, d.notice, live.message)
+			if live.busy || d.live.notice != "已复制" {
+				t.Fatalf("action did not complete cleanly: busy=%v notice=%q msg=%q", live.busy, d.live.notice, live.message)
 			}
 		})
 	}

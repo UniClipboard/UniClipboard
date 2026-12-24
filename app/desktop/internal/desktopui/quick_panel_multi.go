@@ -42,7 +42,7 @@ func (p *quickPanelState) canSpaceToggleMulti() bool {
 	if p.menu != "" || len(p.suggestions()) > 0 {
 		return false
 	}
-	return p.search().buffer == "" || p.listBrowsing
+	return p.search().Buffer == "" || p.listBrowsing
 }
 
 func (p *quickPanelState) multiOrder(id string) int { return p.queue.Order(id) }
@@ -92,7 +92,7 @@ func (p *quickPanelState) refreshMultiEntriesCache() {
 }
 
 func (p *quickPanelState) queueItem(e qpEntry) panelmodel.Item {
-	return panelmodel.QueueItem(e.kind, e.lost, p.live.history.live.items[e.id])
+	return panelmodel.QueueItem(e.kind, e.lost, p.live.binding.read.Items[e.id])
 }
 func (p *quickPanelState) cancelHandoff() {
 	if p.live.system != nil && p.live.system.IsBusy() {
@@ -106,10 +106,10 @@ func (p *quickPanelState) invalidateMerge() {
 }
 
 func (p *quickPanelState) showMergeBusy() bool {
-	if p.queue.Busy() && !p.queue.Started().IsZero() && !p.panelNow().Before(p.queue.Started().Add(foregroundLoadingIndicatorDelay)) {
+	if p.queue.Busy() && !p.queue.Started().IsZero() && !p.panelNow().Before(p.queue.Started().Add(desktopkit.LazyLoadDelay)) {
 		return true
 	}
-	return p.live.history.live.showBusy()
+	return p.live.binding.showBusy()
 }
 
 func (p *quickPanelState) clampGridTopForSelection() {
@@ -271,7 +271,7 @@ func (p *quickPanelState) mergeEligibility() (bool, string) {
 }
 
 func (p *quickPanelState) entryPreviewText(e qpEntry) string {
-	if detail, ok := p.live.history.live.Details.Cached(e.id); ok && detail.Text != "" {
+	if detail, ok := p.live.binding.read.Details.Cached(e.id); ok && detail.Text != "" {
 		return detail.Text
 	}
 
@@ -308,17 +308,17 @@ func (p *quickPanelState) mergeAndApply(paste, keep bool) {
 }
 
 func (p *quickPanelState) currentStackDisplayMode() string {
-	return p.live.history.live.Settings.StackDisplayMode()
+	return p.live.binding.Settings.StackDisplayMode()
 }
 
 func (p *quickPanelState) toggleStackDisplayMode() {
-	p.live.history.live.Settings.ToggleStackMode()
+	p.live.binding.Settings.ToggleStackMode()
 	p.saveStackMode()
 	p.update()
 }
 
 func (p *quickPanelState) saveStackMode() {
-	if edit, ready := p.live.history.live.Settings.TakeStackEdit(); ready {
+	if edit, ready := p.live.binding.Settings.TakeStackEdit(); ready {
 		p.live.editSettings(edit, p.saveStackMode)
 	}
 }
@@ -387,7 +387,7 @@ func (p *quickPanelState) renderMultiFooterTop(a qpPalette, count func() int) {
 		actBtn.Style(p.panelToggleStyle(a, func() bool { return p.menu != "" }))
 		actBtn.Children(func() {
 			ui.Text(p.tr("操作")).Style(style.FontSize(p.scaledPanelText(11.5)), style.TextColor(a.quiet))
-			hint := shortcutHint(p.live.history.live.Settings.View().Config.Desktop.Shortcuts, desktopkeys.PanelActions)
+			hint := shortcutHint(p.live.binding.Settings.View().Config.Desktop.Shortcuts, desktopkeys.PanelActions)
 
 			if hint != "" {
 				qpKeycap(hint, a)

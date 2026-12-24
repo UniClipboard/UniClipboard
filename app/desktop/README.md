@@ -31,6 +31,8 @@ unic-desktop --quick-panel / --role quick-panel --+
 | `boardui` | Public native BoardUI controls and source-bound resources |
 | `internal/desktopkit` | Application-only compositions using the shared BoardUI presentation |
 | `internal/desktopui` | Main window composition, route changes, shared confirmations, host bindings and retained views |
+| `internal/desktopui/internal/browse` | Search editing, result projections, tags, source labels and preview resources for one opening |
+| `internal/desktopui/internal/wake` | Coalesced posts and one wake timer for one opening |
 | `internal/desktopui/internal/frame` | Split-view layout and scoped view revisions |
 | `internal/desktopui/internal/audit` | Audit presentation, local filters, timeline, performance charts and dialogs |
 | `internal/desktopui/internal/devices` | Device roster and detail, pending reviews, sync channels, nearby discovery controls, invitation codes and fingerprints |
@@ -254,7 +256,7 @@ See the [test guide](e2e/README.md) for requirements, evidence boundaries and ad
 
 The main window and Quick Panel search all persisted history through the service.
 Text, HTML fallback, file basenames, extensions, tags, source and calendar filters use the [Engine search contract](../../docs/contracts/history-search-contract.md).
-Both windows use the history editor in `internal/desktopui/search_model.go`. Each window keeps its own input, filters, selection and read generation. `Hi 你好` finds both terms in one item in either order. `"Hi 你好"` requires a contiguous phrase. `Hi and 你好` also requires the literal substring `and`. Both windows require every selected tag.
+Both windows use the history editor in `internal/desktopui/internal/browse/editor.go`. Each window keeps its own input, filters, selection and read generation. `Hi 你好` finds both terms in one item in either order. `"Hi 你好"` requires a contiguous phrase. `Hi and 你好` also requires the literal substring `and`. Both windows require every selected tag.
 Each main window and Quick Panel opening owns an independent `internal/desktopapp/history` session. Quick Panel can display its first page before settings and devices arrive. The main window waits for those reads. The `search-contract` case also runs both roles without a window and replays the accepted pages through a software list without a service client.
 Open Quick Panel from Settings or the history menu. Its Copy/Delete actions use the service. OS paste and global activation preferences remain separate.
 

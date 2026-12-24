@@ -22,7 +22,7 @@ type appearance struct {
 }
 
 func (d *viewState) appearance() appearance {
-	return appearance{d.theme == "system", d.theme == "dark", d.currentLanguage(), d.colors, zoomScale(d.zoomStep)}
+	return appearance{d.theme == "system", d.theme == "dark", d.live.read.CurrentLanguage(), d.colors, zoomScale(d.zoomStep)}
 }
 
 func (d *viewState) publishView() {

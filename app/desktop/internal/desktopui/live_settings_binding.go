@@ -17,7 +17,7 @@ func (d *viewState) editSettingsThen(edit form.Edit, after func()) {
 }
 
 func (d *viewState) saveSettings(edit form.Edit, fields refresh.Set, success string, after func()) {
-	d.live.submitSettings(edit, fields, success, after, d)
+	d.live.submitSettings(edit, fields, success, after, d.projectSettingsEdit)
 }
 
 func (d *viewState) projectSettingsEdit(saved bool) {
@@ -29,12 +29,6 @@ func (d *viewState) projectSettingsEdit(saved bool) {
 	}
 }
 
-func (d *historyView) projectSettingsEdit(bool) { d.projectTheme() }
-
-func (d *historyView) showSettingsConflict(message string) {
-	d.toastWarning(d.tr(message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
-}
-
 func (d *viewState) projectSavedSettings() {
 	saved := d.live.Settings.View()
 	if saved.ApplyError == "" || !saved.Config.AuditEnabled {
@@ -43,37 +37,33 @@ func (d *viewState) projectSavedSettings() {
 	d.projectLiveConfig()
 }
 
-// Each opening supplies feedback for its own writer. Only the main
-// window reconciles Audit and the host shortcut export.
-type settingsOwner interface {
-	mutateWithResult(refresh.Set, func(context.Context) func() error, string, func()) bool
-	projectSettingsEdit(bool)
-	showSettingsConflict(string)
-}
-
 // Prepare only once per admission. The opening projects its own fields on
 // optimistic acceptance and again after the service reports its revision.
-func (l *viewBinding) submitSettings(edit form.Edit, fields refresh.Set, success string, after func(), owner settingsOwner) {
+func (l *viewBinding) submitSettings(edit form.Edit, fields refresh.Set, success string, after func(), project func(bool)) {
 	if l.busy {
 		return
 	}
 	request, err := l.Settings.Prepare(edit)
 	if err != nil {
 		l.message = l.errorMessage(err)
-		owner.showSettingsConflict(l.message)
+		l.toastWarning(l.read.Tr(l.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
 		l.Events.Request(refresh.Config)
-		l.wake()
+		l.owner.Post()
 		return
 	}
-	if owner.mutateWithResult(fields, func(ctx context.Context) func() error {
+	if l.mutateWithResult(fields, func(ctx context.Context) func() error {
 		finish := request.Save(ctx)
 		return func() error {
 			err := finish()
-			owner.projectSettingsEdit(true)
+			if project != nil {
+				project(true)
+			}
 			return err
 		}
 	}, success, after) {
-		owner.projectSettingsEdit(false)
+		if project != nil {
+			project(false)
+		}
 	} else {
 		request.Cancel()
 	}

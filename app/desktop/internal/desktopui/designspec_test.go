@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -170,11 +172,11 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState
 		case page == "history" && subTab == "send-picker":
 			d.dockPickerOpen = true
 		case page == "history" && subTab == "multi-select":
-			d.layout = "list"
-			if len(d.entries) >= 3 {
-				ids := []string{d.entries[0].id, d.entries[1].id, d.entries[2].id}
+			d.live.read.Layout = "list"
+			if len(d.live.read.Rows) >= 3 {
+				ids := []string{d.live.read.Rows[0].ID, d.live.read.Rows[1].ID, d.live.read.Rows[2].ID}
 				d.list.Select(ids...)
-				d.selected = ids[0]
+				d.live.read.Selected = ids[0]
 				d.detailOpen, d.inspector = true, true
 			}
 		case page == "audit" && subTab == "perf":
@@ -204,8 +206,8 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 	}
 	if sceneID == "quick-panel" {
 		p := newFixtureQuick(t, theme, "history")
-		setFixtureLanguage(p.live.history, locale)
-		p.live.history.live.Events.Close()
+		setFixtureLanguage(p.live.binding, locale)
+		p.live.binding.Events.Close()
 		tt := ui.NewTesterWith(p.panel, float32(vp.Width), float32(vp.Height), opts)
 		t.Cleanup(tt.Close)
 		if scale != 1 {
@@ -217,14 +219,14 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 	if sceneID == "quick-panel:link-satellite" {
 		const url = satelliteLinkURL
 		cover := syntheticBitmap(t, 640, 360, color.RGBA{R: 70, G: 90, B: 125, A: 255})
-		v := entry{id: "link", kind: desktopkit.KindText, text: url, tags: []string{plugin.TagLink, plugin.TagText}, linkPreview: &linkPreviewInfo{
-			siteName: "Example", title: "Verify independent desktop package delivery across supported Linux distributions and release channels",
-			description: "The original build stopped before preparing the desktop package. Verify the selected release and submit the package for each supported platform after the checks complete.",
-			thumbnail:   &historyImage{bitmap: cover, width: 640, height: 360},
+		v := browse.Entry{ID: "link", Kind: desktopkit.KindText, Text: url, Tags: []string{plugin.TagLink, plugin.TagText}, LinkPreview: &browse.Link{
+			SiteName: "Example", Title: "Verify independent desktop package delivery across supported Linux distributions and release channels",
+			Description: "The original build stopped before preparing the desktop package. Verify the selected release and submit the package for each supported platform after the checks complete.",
+			Thumbnail:   &browse.Image{Bitmap: cover, Width: 640, Height: 360},
 		}}
-		p, _, _ := newSmartPreviewQuickPanel(t, v, qpEntry{id: v.id, kind: panelmodel.Text, text: url, sourceAppName: "Google Chrome", age: "19:34", source: "本机", tags: v.tags})
+		p, _, _ := newSmartPreviewQuickPanel(t, v, qpEntry{id: v.ID, kind: panelmodel.Text, text: url, sourceAppName: "Google Chrome", age: "19:34", source: "本机", tags: v.Tags})
 		p.theme = theme
-		setFixtureLanguage(p.live.history, locale)
+		setFixtureLanguage(p.live.binding, locale)
 		width, height := measureDesignSpecSatellite(p, opts, scale)
 		if width != vp.Width || height > vp.Height {
 			t.Fatalf("satellite size %dx%d outside viewport %+v", width, height, vp)
@@ -238,7 +240,7 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 	}
 	if sceneID == "quick-panel:multi-satellite" {
 		p := newFixtureQuick(t, theme, "history")
-		setFixtureLanguage(p.live.history, locale)
+		setFixtureLanguage(p.live.binding, locale)
 		p.commandLabelOverride = "Ctrl+"
 		if len(p.entries) >= 2 {
 			p.toggleMultiSelect(p.entries[0])
@@ -264,7 +266,7 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 	}
 	d.compact = false
 	d.sidebarHidden = false
-	setFixtureLanguage(&d.historyView, locale)
+	setFixtureLanguage(d.live, locale)
 	if sceneID == "audit:timeline" {
 		k := desktopkit.Kit{Dark: opts.Dark}
 		pal := auditui.NewPalette(k)
@@ -672,7 +674,7 @@ func designFixtureBinding(ctx context.Context, d *viewState, client *api.Client,
 		items: map[string]api.HistoryItem{},
 
 		loaded: true,
-		key:    d.liveQueryKey(),
+		key:    d.live.read.QueryKey(),
 	})
 }
 
@@ -685,10 +687,10 @@ func runFastMutationSpec(t *testing.T, contract designspec.InteractionSpec, page
 			defer cancel()
 			live := designFixtureBinding(ctx, d, api.NewClient("/nonexistent-test-sock"), nil)
 			section := d.settings.Section()
-			d.live = live
+			d.attachFixture(live)
 			d.bindSettingsSessions()
 			d.settings.Select(section)
-			defer live.stopWake()
+			defer live.owner.Close()
 
 			vp := designspec.Viewport{Name: "default", Width: 1120, Height: 688}
 			tt := ui.NewTesterWith(func() { d.view() }, float32(vp.Width), float32(vp.Height), ui.TesterOptions{
@@ -706,7 +708,7 @@ func runFastMutationSpec(t *testing.T, contract designspec.InteractionSpec, page
 			evalCtx := designspec.EvalContext{
 				Scene:    page,
 				Theme:    theme,
-				Locale:   d.currentLanguage(),
+				Locale:   d.live.read.CurrentLanguage(),
 				Viewport: vp,
 				Scale:    1,
 			}
@@ -740,8 +742,8 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", theme)
-			d.notice = "已复制"
-			selected := d.current()
+			d.live.notice = "已复制"
+			selected := d.live.read.Current()
 			if selected == nil {
 				t.Fatal("expected selected demo entry")
 			}
@@ -749,7 +751,7 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			live := designFixtureBinding(ctx, d, api.NewClient("/nonexistent-test-sock"), nil)
-			live.items[selected.id] = api.HistoryItem{ID: selected.id, Kind: "text"}
+			live.read.Items[selected.ID] = api.HistoryItem{ID: selected.ID, Kind: "text"}
 			seedFixtureDetail(live, *selected)
 			live.actions = []api.Action{{
 				Key:         "example.texttools/upper",
@@ -760,10 +762,10 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 				PostActions: []string{plugin.ActionPostCopy},
 			}}
 			section := d.settings.Section()
-			d.live = live
+			d.attachFixture(live)
 			d.bindSettingsSessions()
 			d.settings.Select(section)
-			defer live.stopWake()
+			defer live.owner.Close()
 
 			vp := designspec.Viewport{Name: "default", Width: 1120, Height: 688}
 			tt := ui.NewTesterWith(func() { d.view() }, float32(vp.Width), float32(vp.Height), ui.TesterOptions{
@@ -783,7 +785,7 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 			evalCtx := designspec.EvalContext{
 				Scene:    "history",
 				Theme:    theme,
-				Locale:   d.currentLanguage(),
+				Locale:   d.live.read.CurrentLanguage(),
 				Viewport: vp,
 				Scale:    1,
 			}
@@ -892,10 +894,10 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 				defer cancel()
 				live := designFixtureBinding(ctx, d, api.NewClient(sock), make(chan func(), 1))
 				fixtureSession(live).Settings.Observe(*fixtureSession(d.live).Settings.Current())
-				d.live = live
+				d.attachFixture(live)
 				d.bindSettingsSessions()
 				d.settings.Select("diagnostics")
-				defer live.stopWake()
+				defer live.owner.Close()
 				seedFixtureDiagnostics(d)
 
 				vp := designspec.Viewport{Name: "default", Width: 1120, Height: 688}
@@ -950,7 +952,7 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 				evalCtx := designspec.EvalContext{
 					Scene:    contract.Scene,
 					Theme:    theme,
-					Locale:   d.currentLanguage(),
+					Locale:   d.live.read.CurrentLanguage(),
 					Viewport: vp,
 					Scale:    scale,
 				}
@@ -1011,7 +1013,7 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 				case job := <-fixtureSession(live).Jobs:
 					if apply := job(ctx); apply != nil {
 						fixtureSession(live).Results <- apply
-						live.wake()
+						live.owner.Post()
 					}
 				default:
 					t.Fatal("expected setDiagnosticsOverride to enqueue a worker job")
@@ -1090,8 +1092,8 @@ func measureDesignSpecSatellite(p *quickPanelState, opts ui.TesterOptions, scale
 
 func runMergeSeparatorStability(t *testing.T, spec *designspec.CompiledSpec, contract designspec.StateInteractionSpec, ctx designspec.EvalContext, shotDir string) {
 	p := newFixtureQuick(t, ctx.Theme, "history")
-	setFixtureLanguage(p.live.history, ctx.Locale)
-	p.live.history.live.Events.Close()
+	setFixtureLanguage(p.live.binding, ctx.Locale)
+	p.live.binding.Events.Close()
 	// Exercise both a growing satellite and a capped, scrolling queue.
 	count := 3
 	if ctx.Viewport.Name == "narrow" {
@@ -1147,7 +1149,7 @@ func runDevicesPeerUpdateStateStability(
 ) {
 	t.Helper()
 	d := newFixtureDesktop(t, "devices", theme)
-	setFixtureLanguage(&d.historyView, locale)
+	setFixtureLanguage(d.live, locale)
 	d.live.Events.Close()
 
 	// Select the first remote peer device (non-local).
@@ -1245,31 +1247,31 @@ func runHistoryContextMenuScrollStability(
 	t.Helper()
 	newScrollableHistory := func() *viewState {
 		d := newFixtureDesktop(t, "history", theme)
-		setFixtureLanguage(&d.historyView, locale)
+		setFixtureLanguage(d.live, locale)
 		d.live.Events.Close()
-		d.layout = layout
+		d.live.read.Layout = layout
 		// Populate enough entries across two groups so the list/grid is genuinely scrollable.
-		base := d.entries[0]
+		base := d.live.read.Rows[0]
 		now := time.Now()
-		entries := make([]entry, 0, 24)
+		entries := make([]browse.Entry, 0, 24)
 		for i := range 24 {
 			e := base
-			e.id = fmt.Sprintf("scroll-item-%02d", i+1)
-			e.title = fmt.Sprintf("Clipboard item %02d for scroll context menu gate", i+1)
-			e.preview = fmt.Sprintf("Preview excerpt %02d — deterministic scroll test row", i+1)
+			e.ID = fmt.Sprintf("scroll-item-%02d", i+1)
+			e.Title = fmt.Sprintf("Clipboard item %02d for scroll context menu gate", i+1)
+			e.Preview = fmt.Sprintf("Preview excerpt %02d — deterministic scroll test row", i+1)
 			if i < 4 {
-				e.createdAt = now.Add(-time.Duration(i*5) * time.Minute).UnixMilli()
-				e.date = "今天 09:00"
+				e.CreatedAt = now.Add(-time.Duration(i*5) * time.Minute).UnixMilli()
+				e.Date = "今天 09:00"
 			} else {
-				e.createdAt = now.Add(-24*time.Hour - time.Duration(i*5)*time.Minute).UnixMilli()
-				e.date = "昨天 18:00"
+				e.CreatedAt = now.Add(-24*time.Hour - time.Duration(i*5)*time.Minute).UnixMilli()
+				e.Date = "昨天 18:00"
 			}
-			e.pinned = i == 0
+			e.Pinned = i == 0
 			entries = append(entries, e)
 		}
-		d.entries = entries
-		d.selected = entries[0].id
-		d.list.Select(entries[0].id)
+		d.live.read.Rows = entries
+		d.live.read.Selected = entries[0].ID
+		d.list.Select(entries[0].ID)
 		return d
 	}
 
@@ -1302,7 +1304,7 @@ func runHistoryContextMenuScrollStability(
 	scrollPt := ui.Point{X: listRect.X + 24, Y: listRect.Y + listRect.H - 40}
 	tt.Scroll(scrollPt, 0, 180)
 	tt.Frame()
-	d.live.contentSerial++
+	d.live.read.ContentRevision++
 	d.publishView()
 	tt.Frame()
 	afterScrollImg := cloneRGBA(tt.Image())
@@ -1323,7 +1325,7 @@ func runHistoryContextMenuScrollStability(
 	tt2.RightClickAt(anchor)
 	tt2.Advance(200 * time.Millisecond)
 	tt2.Frame()
-	d2.live.contentSerial++
+	d2.live.read.ContentRevision++
 	d2.publishView()
 	tt2.Frame()
 	afterRebuildImg := cloneRGBA(tt2.Image())

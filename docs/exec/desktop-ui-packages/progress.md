@@ -8,9 +8,31 @@ A case marked NOT_RUN still needs evidence for that endpoint.
 
 ## Next stage
 
-16. Share history presentation and the owner wake mechanism.
+17. Move the independent Quick Panel entry and its controls.
 
 ## History
+
+- Stage 16. Each opening now owns one browsing view and one wake owner.
+  Search editing, row projection, preview lifetime and source labels use
+  the same implementation. The main list preserves its scroll anchor.
+  The panel keeps its cursor separate from the delayed preview.
+  The original 15 cases passed in `20261224T201235Z-e187f730`.
+  Both offline lists now replay the same accepted pages. The extended
+  panel recovery case passed on the previous stage in
+  `20261224T203643Z-9e47df76`. The first candidate used stale test field
+  names in `20261224T203813Z-a88c78f1`. Once corrected, the recovery
+  event called an absent workspace callback in `20261224T204031Z-5f78bce6`.
+  The session now retires workspace visits only when registered. The
+  panel retains its query, selection and one successful content read.
+  The test framework stops the active service even on a subtest panic.
+  Runs `20261224T204200Z-e6751ed2` and `20261224T210717Z-41460b91`
+  passed. All 20 cases passed on macOS arm64 in
+  `20261224T205458Z-03ccb79b`, with 277 verified files. The independent
+  native panel used the directory clipboard. Race checks, 237 launcher
+  and 238 probe tests, the reopen probe and 1,320 DesignSpec frames passed.
+  Of these, 73 frames differed before synchronizing sample timestamps and
+  preview readiness. All 216 Audit and panel frames matched with those
+  inputs aligned. Native Windows and Linux remain NOT_RUN.
 
 - Stage 15. Settings owns the section selection, drafts, About, shortcut
   recording, permission views, backup review, diagnostics and embedded Stack

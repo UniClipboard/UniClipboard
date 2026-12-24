@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -86,16 +88,15 @@ func (d *viewState) deliveryTargetMeta(t delivery.Target) (name string, icon des
 	external = t.TargetKind == engineapi.TargetGroup || t.TargetKind == engineapi.TargetRepository
 
 	var devInfo *engineapi.DeviceInfo
-	for _, dev := range d.devices {
-		if dev.id == id || dev.deviceID == id {
-			if dev.name != "" {
-				name = dev.name
-			}
-			icon = dev.icon
-			devInfo = dev.deviceInfo
-			offline = id != "" && !dev.online
-			break
+	for _, dev := range d.live.read.Sources {
+		if dev.ID != id && dev.DeviceID != id {
+			continue
 		}
+		name = dev.Name
+		icon = dev.Icon
+		devInfo = dev.DeviceInfo
+		offline = id != "" && !dev.Online
+		break
 	}
 	for _, ch := range d.live.Devices.Channels() {
 		if ch.ID == id {
@@ -118,7 +119,7 @@ func (d *viewState) deliveryTargetMeta(t delivery.Target) (name string, icon des
 		return name, desktopkit.IconLink, true, false
 	}
 	if devInfo != nil {
-		icon = deviceKindIcon(devInfo)
+		icon = browse.DeviceKindIcon(devInfo)
 	} else if icon == "" {
 		icon = desktopkit.IconDesktop
 	}
@@ -211,9 +212,9 @@ func syncStateTone(s string) desktopkit.StatusTone {
 	}
 }
 
-func (d *viewState) historyBackendItems(v *entry) []desktopkit.DeliveryTargetItem {
-	items := make([]desktopkit.DeliveryTargetItem, 0, len(v.syncBackends))
-	for _, backend := range v.syncBackends {
+func (d *viewState) historyBackendItems(v *browse.Entry) []desktopkit.DeliveryTargetItem {
+	items := make([]desktopkit.DeliveryTargetItem, 0, len(v.SyncBackends))
+	for _, backend := range v.SyncBackends {
 		if backend.BackendID == "" {
 			continue
 		}
@@ -243,7 +244,7 @@ func (d *viewState) historyBackendItems(v *entry) []desktopkit.DeliveryTargetIte
 	return items
 }
 
-func (d *viewState) renderDeliverySection(k desktopkit.Kit, v *entry, inDrawer bool, open *ui.Signal[bool]) {
+func (d *viewState) renderDeliverySection(k desktopkit.Kit, v *browse.Entry, inDrawer bool, open *ui.Signal[bool]) {
 	revision := d.updates.history.Signal()
 	props := ui.NewMemoFunc(func() desktopkit.DeliveryCardProps {
 		revision.Get()
@@ -257,14 +258,14 @@ func (d *viewState) renderDeliverySection(k desktopkit.Kit, v *entry, inDrawer b
 	})
 }
 
-func (d *viewState) deliveryCardProps(v *entry) desktopkit.DeliveryCardProps {
-	if op, ok := d.live.Delivery.Record(v.id, v.syncTargets); ok {
+func (d *viewState) deliveryCardProps(v *browse.Entry) desktopkit.DeliveryCardProps {
+	if op, ok := d.live.Delivery.Record(v.ID, v.SyncTargets); ok {
 		items := make([]desktopkit.DeliveryTargetItem, 0, op.Count)
 		received, active, failed, discarded := 0, 0, 0, 0
 		hasExternal := false
 		hasCriticalFailure := false
 		for t := range op.Targets {
-			item := d.deliveryTargetItem(v.id, t)
+			item := d.deliveryTargetItem(v.ID, t)
 			if item.Retryable {
 				_, paired := d.live.Devices.Peer(item.RetryTarget)
 				item.RetryBusy = d.live.Delivery.Retrying(item.ID, op.RequestID)
@@ -303,14 +304,14 @@ func (d *viewState) deliveryCardProps(v *entry) desktopkit.DeliveryCardProps {
 			headTone = desktopkit.StatusNeutral
 		}
 		return desktopkit.DeliveryCardProps{
-			EntryID:   v.id,
+			EntryID:   v.ID,
 			ListLabel: d.tr("送达情况"),
 			Summary:   summary,
 			Tone:      headTone,
 			Items:     items,
 			OnRetry: func(target, itemID string) {
-				if target != "" && v.id == d.selected {
-					d.live.Delivery.Retry(d.live.Devices.Peers(), v.id, target, itemID, v.syncTargets, d.historySendFinished)
+				if target != "" && v.ID == d.live.read.Selected {
+					d.live.Delivery.Retry(d.live.Devices.Peers(), v.ID, target, itemID, v.SyncTargets, d.historySendFinished)
 					d.publishView()
 				}
 			},
@@ -318,17 +319,17 @@ func (d *viewState) deliveryCardProps(v *entry) desktopkit.DeliveryCardProps {
 	}
 	if items := d.historyBackendItems(v); len(items) > 0 {
 		return desktopkit.DeliveryCardProps{
-			EntryID:   v.id,
+			EntryID:   v.ID,
 			ListLabel: d.tr("同步渠道"),
-			Summary:   d.tr("同步状态：") + d.tr(syncStateLabel(v.syncState)),
-			Tone:      syncStateTone(v.syncState),
+			Summary:   d.tr("同步状态：") + d.tr(syncStateLabel(v.SyncState)),
+			Tone:      syncStateTone(v.SyncState),
 			Items:     items,
 		}
 	}
 	return desktopkit.DeliveryCardProps{
-		EntryID:        v.id,
+		EntryID:        v.ID,
 		FallbackPrefix: d.tr("同步状态："),
-		FallbackValue:  d.tr(syncStateLabel(v.syncState)),
-		FallbackTone:   syncStateTone(v.syncState),
+		FallbackValue:  d.tr(syncStateLabel(v.SyncState)),
+		FallbackTone:   syncStateTone(v.SyncState),
 	}
 }

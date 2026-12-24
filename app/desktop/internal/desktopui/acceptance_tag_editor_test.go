@@ -25,8 +25,8 @@ func scenarioTagEditor(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				original := d.selected
-				originalCount := len(d.entries)
+				original := d.live.read.Selected
+				originalCount := len(d.live.read.Rows)
 				mustClick("添加标签")
 				tt.Advance(100 * time.Millisecond)
 				if _, ok := tt.AccessByRole(ui.RoleComboBox, "标签名"); !ok {
@@ -48,32 +48,34 @@ func scenarioTagEditor(t *testing.T) {
 				if _, ok := tt.AccessByRole(ui.RoleComboBox, "标签名"); !ok {
 					t.Fatal("swatch stole editor")
 				}
-				if d.tagByID("旅行") != nil {
+				if d.live.read.TagByID("旅行") != nil {
 					t.Fatal("color choice created a tag")
 				}
 				tt.Key(0, ui.KeyEnter)
 				waitFixtureView(t, tt, func() bool {
-					return slices.Contains(d.current().tags, "旅行") && d.tagColor("旅行") == "purple"
+					return slices.Contains(d.live.read.Current().Tags, "旅行") && d.live.read.TagColor("旅行") == "purple"
 				})
-				if d.selected != original || len(d.entries) != originalCount {
+				if d.live.read.Selected != original || len(d.live.read.Rows) != originalCount {
 					t.Fatal("tag action changed history or selection")
 				}
 				mustClick("移除 #旅行")
-				waitFixtureView(t, tt, func() bool { return !slices.Contains(d.current().tags, "旅行") })
+				waitFixtureView(t, tt, func() bool { return !slices.Contains(d.live.read.Current().Tags, "旅行") })
 				mustClick("添加标签")
 				tt.Type("设计")
 				if _, ok := tt.AccessByRole(ui.RoleRadioGroup, "颜色"); ok {
 					t.Fatal("existing tag offered duplicate creation")
 				}
 				tt.Key(0, ui.KeyEnter)
-				waitFixtureView(t, tt, func() bool { return slices.Contains(d.current().tags, "设计") })
+				waitFixtureView(t, tt, func() bool { return slices.Contains(d.live.read.Current().Tags, "设计") })
 				mustClick("移除 #设计")
-				waitFixtureView(t, tt, func() bool { return !slices.Contains(d.current().tags, "设计") && d.tagByID("设计") != nil })
+				waitFixtureView(t, tt, func() bool {
+					return !slices.Contains(d.live.read.Current().Tags, "设计") && d.live.read.TagByID("设计") != nil
+				})
 				mustClick("添加标签")
 				tt.Type("键盘")
 				tt.Key(0, ui.KeyTab)
 				tt.Key(0, ui.KeyEnter)
-				waitFixtureView(t, tt, func() bool { return d.tagColor("键盘") == "blue" })
+				waitFixtureView(t, tt, func() bool { return d.live.read.TagColor("键盘") == "blue" })
 				mustClick("添加标签")
 				tt.Type("取消")
 				tt.Key(ui.Shift, ui.KeyTab)
@@ -81,20 +83,20 @@ func scenarioTagEditor(t *testing.T) {
 					t.Fatal("Shift-Tab did not wrap colors")
 				}
 				tt.Key(0, ui.KeyEscape)
-				if d.tagByID("取消") != nil {
+				if d.live.read.TagByID("取消") != nil {
 					t.Fatal("Escape created tag")
 				}
 				mustClick("添加标签")
 				tt.Type("不应创建")
 				tt.ClickAt(ui.Point{X: 1090, Y: 710})
 				tt.Advance(100 * time.Millisecond)
-				if d.tagEditor.open || d.tagByID("不应创建") != nil {
+				if d.tagEditor.open || d.live.read.TagByID("不应创建") != nil {
 					t.Fatal("click-away did not cancel the editor")
 				}
 				mustClick("添加标签")
 				tt.Type("另一条目")
 				mustClick("HTTP 服务示例")
-				if d.tagEditor.open || d.tagByID("另一条目") != nil {
+				if d.tagEditor.open || d.live.read.TagByID("另一条目") != nil {
 					t.Fatal("selection change retained tag intent")
 				}
 				mustClick("管理标签")
@@ -105,7 +107,7 @@ func scenarioTagEditor(t *testing.T) {
 				if err := boarduiChooseMenu(tt, "绿色"); err != nil {
 					t.Fatal(err)
 				}
-				waitFixtureView(t, tt, func() bool { return d.tagColor("设计") == "green" })
+				waitFixtureView(t, tt, func() bool { return d.live.read.TagColor("设计") == "green" })
 				mustClick("完成")
 				// Wait through the fixed source 300ms modal exit.
 				tt.Advance(350 * time.Millisecond)

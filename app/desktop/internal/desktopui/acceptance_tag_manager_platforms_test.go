@@ -50,7 +50,7 @@ func scenarioTagManagerPlatforms(t *testing.T) {
 				tt.Type("自定义标签")
 				tt.Key(0, ui.KeyEnter)
 				waitFixtureView(t, tt, func() bool {
-					return d.tagCount("自定义标签") == 1 && len(d.entries) == 22
+					return d.tagCount("自定义标签") == 1 && len(d.live.read.Rows) == 22
 				})
 			})
 		}

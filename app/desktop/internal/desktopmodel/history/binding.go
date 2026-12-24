@@ -18,6 +18,12 @@ type Output struct {
 	Prepare    func([]desktopmodel.HistoryRow, []localdata.HistorySearchHit)
 }
 
+type Session interface {
+	Browser
+	Completions
+	Edits
+}
+
 type Browser interface {
 	Browse(desktopmodel.HistoryCriteria, Direction, func() Output)
 	Range(first, last, total int) Direction

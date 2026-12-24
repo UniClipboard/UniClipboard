@@ -20,10 +20,9 @@ func newRestartNoticeTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	d := fixtureView(&viewState{page: "settings",
-		theme:  "light",
-		layout: "list",
+		theme: "light",
 	})
-	d.live = fixtureBinding(&fixtureOptions{
+	d.attachFixture(fixtureBinding(&fixtureOptions{
 		ctx: ctx,
 
 		client:  api.NewClient(filepath.Join(t.TempDir(), "unused.sock")),
@@ -36,7 +35,7 @@ func newRestartNoticeTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 
 		config: settings.New(config.State{Revision: "rev-1", Config: config.Default(), RestartRequired: []string{"plugins"}}),
 		market: marketplace.Session{SessionState: catalog.SessionState{Loaded: true}},
-	})
+	}))
 	return &Desktop{d: d}, cancel
 }
 

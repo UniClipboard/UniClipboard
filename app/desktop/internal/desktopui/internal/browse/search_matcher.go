@@ -1,4 +1,4 @@
-package desktopui
+package browse
 
 import (
 	"slices"
@@ -243,40 +243,31 @@ var candidateAliases = map[string][]string{
 // Localized displayLabel is the translated display label in the active UI language;
 // rawLabel is the canonical/source label (e.g. Chinese source key).
 // Returns (rank, matched) where lower rank is a stronger match.
-func matchSearchCandidate(dim, value, displayLabel, rawLabel, partial string) (int, bool) {
+func MatchSearchCandidate(dim, value, displayLabel, rawLabel, partial string) (int, bool) {
 	needle := foldSearchText(partial)
 	if needle == "" {
 		return 10, true
 	}
 
-	best := 999
-	consider := func(rank int) {
-		if rank < best {
-			best = rank
-		}
-	}
-
-	canon := canonicalCandidateValue(dim, value)
 	displayFold := foldSearchText(displayLabel)
 	rawFold := foldSearchText(rawLabel)
-	canonFold := foldSearchText(canon)
+	canonFold := foldSearchText(canonicalCandidateValue(dim, value))
 
-	// 1. Exact match on display label or canonical value.
-	if displayFold == needle || canonFold == needle || (rawFold != "" && rawFold == needle) {
-		consider(0)
+	// The needle is nonempty. A direct match outranks every alias.
+	if displayFold == needle || canonFold == needle || rawFold == needle {
+		return 0, true
 	}
-	// 2. Prefix match on localized display label.
-	if displayFold != "" && strings.HasPrefix(displayFold, needle) {
-		consider(1)
+	best := 999
+	switch {
+	case strings.HasPrefix(displayFold, needle):
+		best = 1
+	case strings.HasPrefix(canonFold, needle) || strings.HasPrefix(rawFold, needle):
+		best = 2
+	case strings.Contains(displayFold, needle) || strings.Contains(canonFold, needle) || strings.Contains(rawFold, needle):
+		best = 5
 	}
-	// 3. Prefix match on canonical value or raw label.
-	if canonFold != "" && strings.HasPrefix(canonFold, needle) {
-		consider(2)
-	}
-	if rawFold != "" && strings.HasPrefix(rawFold, needle) {
-		consider(2)
-	}
-	// 4. Built-in multilingual aliases.
+
+	// Built-in multilingual aliases.
 	for _, alias := range candidateAliases[dim+":"+value] {
 		af := foldSearchText(alias)
 		if af == "" {
@@ -284,36 +275,25 @@ func matchSearchCandidate(dim, value, displayLabel, rawLabel, partial string) (i
 		}
 		switch {
 		case af == needle:
-			consider(2)
+			best = min(best, 2)
 		case strings.HasPrefix(af, needle):
-			consider(3)
+			best = min(best, 3)
 		case len(needle) >= 2 && strings.Contains(af, needle):
-			consider(6)
+			best = min(best, 6)
 		}
 	}
-	// 5. Dynamic Chinese pinyin matching on localized display label and raw label
+	// Dynamic Chinese pinyin matching on localized display label and raw label
 	// (covers both built-in Chinese labels and user-created Chinese tags / device names).
 	if isASCIIAlnum(needle) {
 		if r, ok := matchPinyinSegments(pinyinSegments(displayLabel), needle); ok {
-			consider(r)
+			best = min(best, r)
 		}
 		if rawLabel != "" && rawLabel != displayLabel {
 			if r, ok := matchPinyinSegments(pinyinSegments(rawLabel), needle); ok {
-				consider(r)
+				best = min(best, r)
 			}
 		}
 	}
-	// 6. Substring match on display label, canonical value, or raw label.
-	if displayFold != "" && strings.Contains(displayFold, needle) {
-		consider(5)
-	}
-	if canonFold != "" && strings.Contains(canonFold, needle) {
-		consider(5)
-	}
-	if rawFold != "" && strings.Contains(rawFold, needle) {
-		consider(5)
-	}
-
 	if best == 999 {
 		return 0, false
 	}

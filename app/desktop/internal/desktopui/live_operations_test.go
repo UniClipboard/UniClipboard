@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/delivery"
@@ -16,10 +18,9 @@ import (
 
 func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 	nowMs := time.Now().UnixMilli()
-	d := fixtureView(&viewState{language: "zh-CN",
-		devices: []device{{id: "dev-mac", deviceID: "dev-mac", name: "MacBook Pro"}},
-		live:    fixtureBinding(&fixtureOptions{}),
-	})
+	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{})})
+	d.live.read.Language = "zh-CN"
+	d.live.read.Sources = []browse.Source{{ID: "dev-mac", DeviceID: "dev-mac", Name: "MacBook Pro"}}
 	fixtureDelivery(d.live).Observe([]engine.Operation{{
 		ID:          "op-file-1",
 		Kind:        engineapi.OperationSend,
@@ -39,9 +40,9 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 	}
 
 	k := desktopkit.Kit{}
-	detailEntry := &entry{
-		id:        "hist-file-1",
-		syncState: "pending",
+	detailEntry := &browse.Entry{
+		ID:        "hist-file-1",
+		SyncState: "pending",
 	}
 	tester := ui.NewTester(func() {
 		k.Apply()
@@ -85,10 +86,10 @@ func TestHistoryDeliveryDisclosureSurvivesDetailRefresh(t *testing.T) {
 	for _, layout := range []string{"list", "grid"} {
 		t.Run(layout, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "light")
-			d.entries = []entry{{id: "first", text: "First"}, {id: "second", text: "Second"}}
+			d.live.read.Rows = []browse.Entry{{ID: "first", Text: "First"}, {ID: "second", Text: "Second"}}
 			var ops []engine.Operation
-			for _, item := range d.entries {
-				ops = append(ops, engine.Operation{Kind: engineapi.OperationSend, HistoryID: engineapi.HistoryID(item.id), Targets: []engine.TargetStatus{{
+			for _, item := range d.live.read.Rows {
+				ops = append(ops, engine.Operation{Kind: engineapi.OperationSend, HistoryID: engineapi.HistoryID(item.ID), Targets: []engine.TargetStatus{{
 					TargetKind: engineapi.TargetDevice, TargetID: "windows", State: engineapi.TargetFailed,
 				}}})
 			}
@@ -98,7 +99,7 @@ func TestHistoryDeliveryDisclosureSurvivesDetailRefresh(t *testing.T) {
 			tt := ui.NewTesterWith(func() {
 				k.Apply()
 				if layout == "grid" {
-					d.gridDetailDrawer(k, d.entries)
+					d.gridDetailDrawer(k, d.live.read.Rows)
 				} else {
 					d.detail(k)
 				}
@@ -109,13 +110,13 @@ func TestHistoryDeliveryDisclosureSurvivesDetailRefresh(t *testing.T) {
 				t.Fatal(err)
 			}
 			// History reconciliation can replace the entry while the selection stays.
-			d.entries = slices.Clone(d.entries)
+			d.live.read.Rows = slices.Clone(d.live.read.Rows)
 			d.publishView()
 			tt.Frame()
 			if header, ok := tt.AccessByRole(ui.RoleButton, summary); !ok || !header.Expanded {
 				t.Fatal("history refresh collapsed the selected entry's delivery details")
 			}
-			if _, ok := tt.AccessByRole(ui.RoleButton, "重试 "+d.deviceByID("windows").name); !ok {
+			if _, ok := tt.AccessByRole(ui.RoleButton, "重试 "+d.live.deviceByID("windows").Name); !ok {
 				t.Fatal("history refresh removed the revealed Retry button")
 			}
 			d.selectEntry("second")
@@ -129,13 +130,12 @@ func TestHistoryDeliveryDisclosureSurvivesDetailRefresh(t *testing.T) {
 }
 
 func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
-	d := fixtureView(&viewState{language: "zh-CN",
-		devices: []device{
-			{id: "dev-iphone", deviceID: "dev-iphone", name: "iPhone", icon: desktopkit.IconDesktop, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSiOS}},
-			{id: "dev-mac", deviceID: "dev-mac", name: "Mac-mini.local", icon: desktopkit.IconDesktop, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}},
-		},
-
-		live: fixtureBinding(&fixtureOptions{})})
+	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{})})
+	d.live.read.Language = "zh-CN"
+	d.live.read.Sources = []browse.Source{
+		{ID: "dev-iphone", DeviceID: "dev-iphone", Name: "iPhone", Icon: desktopkit.IconDesktop, DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSiOS}},
+		{ID: "dev-mac", DeviceID: "dev-mac", Name: "Mac-mini.local", Icon: desktopkit.IconDesktop, DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}},
+	}
 	fixtureSession(d.live).Devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: "ch-wetype", Name: "WeType", Kind: "external"}}}, false)
 	iphone := d.deliveryTargetItem("op1", delivery.Target(engine.TargetStatus{
 		BackendID:    engineapi.BackendTailcat,
@@ -188,20 +188,19 @@ func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
 }
 
 func TestPersistedSyncTargetsRenderAfterRestartWithoutLiveOperation(t *testing.T) {
-	d := fixtureView(&viewState{language: "zh-CN",
-		devices: []device{
-			{id: "dev-mac", deviceID: "dev-mac", name: "Mac-mini.local", icon: desktopkit.IconDesktop, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}},
-			{id: "dev-phone", deviceID: "dev-phone", name: "M02 Physical", icon: desktopkit.IconPhone, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSAndroid}},
-		},
-		live: fixtureBinding(&fixtureOptions{}),
-	})
-	v := &entry{
-		id:        "hist-persisted-1",
-		syncState: "sent",
-		syncBackends: []api.HistoryBackendSync{
+	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{})})
+	d.live.read.Language = "zh-CN"
+	d.live.read.Sources = []browse.Source{
+		{ID: "dev-mac", DeviceID: "dev-mac", Name: "Mac-mini.local", Icon: desktopkit.IconDesktop, DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}},
+		{ID: "dev-phone", DeviceID: "dev-phone", Name: "M02 Physical", Icon: desktopkit.IconPhone, DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSAndroid}},
+	}
+	v := &browse.Entry{
+		ID:        "hist-persisted-1",
+		SyncState: "sent",
+		SyncBackends: []api.HistoryBackendSync{
 			{BackendID: string(engineapi.BackendTailcat), State: "sent", Disposition: string(engineapi.BackendQueued)},
 		},
-		syncTargets: []api.HistoryTargetSync{
+		SyncTargets: []api.HistoryTargetSync{
 			{BackendID: string(engineapi.BackendTailcat), TargetKind: string(engineapi.TargetDevice), TargetID: "dev-mac", PeerID: "dev-mac", State: string(engineapi.TargetSent), ReceiptStage: string(engineapi.ReceiptStageRemoteReceived)},
 			{BackendID: string(engineapi.BackendTailcat), TargetKind: string(engineapi.TargetDevice), TargetID: "dev-phone", PeerID: "dev-phone", State: string(engineapi.TargetSent), ReceiptStage: string(engineapi.ReceiptStageRemoteReceived)},
 		},

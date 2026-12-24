@@ -74,7 +74,7 @@ func TestDevicesActivityRailUpdateIndicator(t *testing.T) {
 
 func TestDevicesCompatPillPopoverZeroShift(t *testing.T) {
 	d := newFixtureDesktop(t, "devices", "light")
-	setFixtureLanguage(&d.historyView, "zh-CN")
+	setFixtureLanguage(d.live, "zh-CN")
 	d.live.Events.Close()
 
 	d.peers.Select(setPeerCompatibility(t, d, &engineapi.SyncCompatibility{
@@ -124,7 +124,7 @@ func TestDevicesCompatPillPopoverZeroShift(t *testing.T) {
 
 func TestDevicesCompatUpdateLocalOpensAbout(t *testing.T) {
 	d := newFixtureDesktop(t, "devices", "light")
-	setFixtureLanguage(&d.historyView, "zh-CN")
+	setFixtureLanguage(d.live, "zh-CN")
 	d.live.Events.Close()
 
 	checked := false

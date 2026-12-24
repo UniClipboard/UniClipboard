@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/announcements"
@@ -65,7 +67,7 @@ func openFixtureDesktop(t *testing.T, page string, data fixtures.Data) *Desktop 
 
 	for deadline := time.Now().Add(4 * time.Second); time.Now().Before(deadline); {
 		desktop.Prewarm()
-		if desktop.d.live.loaded && !desktop.d.live.detailBusy {
+		if desktop.d.live.read.Loaded && !desktop.d.live.read.DetailBusy {
 			if page == "devices" && len(data.Status.Peers) > 0 {
 				desktop.d.peers.Select(data.Status.Peers[0].ID)
 				desktop.d.peers.ResetNavigation()
@@ -84,14 +86,14 @@ func newFixtureHistory(t *testing.T, layout, selected string, entries []fixtures
 	data := fixtures.Desktop("light")
 	data.Layout, data.Selected, data.Entries = layout, selected, entries
 	desktop := openFixtureDesktop(t, "history", data)
-	for i := range desktop.d.entries {
-		row := &desktop.d.entries[i]
-		loadFixtureDetail(t.Context(), fixtureSession(desktop.d.live).Client, desktop.d.live.items[row.id], 0, row)
+	for i := range desktop.d.live.read.Rows {
+		row := &desktop.d.live.read.Rows[i]
+		loadFixtureDetail(t.Context(), fixtureSession(desktop.d.live).Client, desktop.d.live.read.Items[row.ID], 0, row)
 	}
 	// These cases inspect preloaded content presentation. Individual tests
 	// supply the enrichment or bitmap they want to measure.
 	desktop.d.live.Events.Close()
-	desktop.d.live.Details.Reset()
+	desktop.d.live.read.Details.Reset()
 	return desktop
 }
 
@@ -139,11 +141,11 @@ func openFixtureQuick(t *testing.T, p *quickPanelState, mode string, data fixtur
 	client := api.NewClientWithHandler(demoapi.New(data, mode))
 	quick := fixtureLiveQuick(t.Context(), client, p.theme, nil)
 	p.live, p.queue = quick.live, quick.queue
-	p.live.history.isQuickPanel = true
-	t.Cleanup(p.live.history.live.Events.Close)
+	p.live.binding.read.Multiple = true
+	t.Cleanup(p.live.binding.Events.Close)
 	clipboard := &stubQuickPanelClipboard{restore: client.UseHistory}
 	p.live.system = quickpanel.New(quickpanel.Options{
-		Context: p.live.history.live.Context, Client: client, Clipboard: clipboard,
+		Context: p.live.binding.Context, Client: client, Clipboard: clipboard,
 		Platform: &stubQuickPanelPlatform{target: quickpanel.Target{ID: 123, PID: 123, Born: 1}, ownsForeground: true},
 		Dispatch: func(apply func()) {
 			select {
@@ -155,22 +157,22 @@ func openFixtureQuick(t *testing.T, p *quickPanelState, mode string, data fixtur
 	})
 	p.live.system.Open()
 	waitFixtureQuick(t, p, func() bool {
-		return fixtureQuickReady(p) || mode == "disconnected" && p.live.history.live.readError != ""
+		return fixtureQuickReady(p) || mode == "disconnected" && p.live.binding.read.Problem != ""
 	})
 	return clipboard
 }
 
 // Quick Panel publishes rows first. The device catalogue arrives separately.
 func fixtureQuickReady(p *quickPanelState) bool {
-	d := p.live.history
-	return d.live.loaded && len(d.devices) > 0
+	d := p.live.binding
+	return d.read.Loaded && len(d.read.Sources) > 0
 }
 
 // Drive the same edit transition as a paste at the end of the search box.
-func editFixtureSearch(d *historyView, text string) {
-	d.search.buffer = text
+func editFixtureSearch(d *viewBinding, text string) {
+	d.read.Search.Buffer = text
 	end := len([]rune(text))
-	d.search.change(d, end, end)
+	d.read.Search.Change(d.read, end, end)
 }
 
 func waitFixtureQuick(t *testing.T, p *quickPanelState, ready func() bool) {
@@ -185,9 +187,9 @@ func waitFixtureQuick(t *testing.T, p *quickPanelState, ready func() bool) {
 	t.Fatalf("fixture Quick Panel did not settle: rows=%d visible=%t busy=%t", len(p.rows), p.visible, p.queue.Busy())
 }
 
-func setFixtureLanguage(d *historyView, locale string) {
-	d.language = locale
-	d.live.Settings.View().Config.Desktop.Language = locale
+func setFixtureLanguage(d *viewBinding, locale string) {
+	d.read.Language = locale
+	d.Settings.View().Config.Desktop.Language = locale
 }
 func demoSponsors() []feed.Sponsor {
 	return []feed.Sponsor{
@@ -214,10 +216,10 @@ func waitFixtureHistoryPreviews(t *testing.T, view *ui.Tester, d *viewState) {
 	t.Helper()
 	waitFixtureView(t, view, func() bool {
 		live := d.live
-		if len(live.Details.Viewport()) == 0 || live.Details.Pending() != 0 {
+		if len(live.read.Details.Viewport()) == 0 || live.read.Details.Pending() != 0 {
 			return false
 		}
-		for _, id := range live.Details.Viewport() {
+		for _, id := range live.read.Details.Viewport() {
 			if !d.detailCached(id) {
 				return false
 			}
@@ -231,36 +233,33 @@ func settleFixtureHistory(t *testing.T, view *ui.Tester, d *viewState) {
 	t.Helper()
 	waitFixtureView(t, view, func() bool {
 		l := d.live
-		return l.loaded && !l.busy && !l.loading && l.displayedKey == d.liveQueryKey()
+		return l.read.Loaded && !l.busy && !l.read.Loading && l.read.DisplayedKey == d.live.read.QueryKey()
 	})
 }
 
-func loadFixtureDetail(ctx context.Context, client *api.Client, it api.HistoryItem, edge int, row *entry) {
-	var media detailMedia
+func loadFixtureDetail(ctx context.Context, client *api.Client, it api.HistoryItem, edge int, row *browse.Entry) {
+	var media browse.Media
 	v := historyapp.LoadDetail(ctx, client, it, edge, fixtureDecoder(&media))
-	media.bind(v.Detail, detailMedia{}, false)
-	projectDetail(row, v.Detail, media)
+	media.Bind(v.Detail, browse.Media{}, false)
+	browse.ProjectDetail(row, v.Detail, media)
 }
 
-func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem, edge int) entry {
-	row := projectHistory(it)
+func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem, edge int) browse.Entry {
+	row := browse.ProjectHistory(it)
 	loadFixtureDetail(ctx, client, it, edge, &row)
 	return row
 }
 
-func seedFixtureDetail(l *viewBinding, e entry) {
-	if l.Details.(*historyapp.Details).Content == nil {
-		l.Details.(*historyapp.Details).Content = map[string]historyapp.Detail{}
+func seedFixtureDetail(l *viewBinding, e browse.Entry) {
+	if l.read.Details.(*historyapp.Details).Content == nil {
+		l.read.Details.(*historyapp.Details).Content = map[string]historyapp.Detail{}
 	}
-	if l.media == nil {
-		l.media = map[string]detailMedia{}
+	v := historyapp.Detail{ID: e.ID, Text: e.Text, Folder: e.Folder, PreviewRevision: e.PreviewRevision}
+	if e.Picture != nil {
+		v.Picture = &history.Picture{Edge: e.Picture.Edge, Width: e.Picture.Width, Height: e.Picture.Height}
 	}
-	v := historyapp.Detail{ID: e.id, Text: e.text, Folder: e.folder, PreviewRevision: e.previewRevision}
-	if e.picture != nil {
-		v.Picture = &history.Picture{Edge: e.picture.edge, Width: e.picture.width, Height: e.picture.height}
-	}
-	l.Details.(*historyapp.Details).Content[e.id] = v
-	l.media[e.id] = detailMedia{picture: e.picture, rich: e.rich}
+	l.read.Details.(*historyapp.Details).Content[e.ID] = v
+	l.read.InstallMedia(e.ID, browse.Media{Picture: e.Picture, Rich: e.Rich})
 }
 
 // Fixture views supply an explicit offline reader unless the scenario binds
@@ -309,7 +308,6 @@ type fixtureOptions struct {
 	actions                    []localdata.Action
 	syncBackends               []localdata.SyncBackendInfo
 	restartApp                 func(bool, func(error))
-	media                      map[string]detailMedia
 }
 
 // Offline fixtures supply their own results. They never follow service events.
@@ -329,14 +327,15 @@ func fixtureBinding(o *fixtureOptions) *viewBinding {
 	app.Delivery = &delivery.Session{}
 	app.Jobs, app.Results = o.jobs, o.results
 	session := app.Bind()
-	l := &viewBinding{Browser: session.Browser, Workspace: &session.Workspace,
-		loaded: o.loaded, loading: o.loading, connected: o.connected, key: o.key, items: o.items,
-		catalogue: o.catalogue, actions: o.actions, syncBackends: o.syncBackends,
-		restartApp: o.restartApp, media: o.media,
-	}
-	app.Observer = window.Observer{Wake: l.wake}
+	l := bindBrowser(session.Browser)
+	l.Workspace = &session.Workspace
+	l.actions, l.syncBackends, l.restartApp = o.actions, o.syncBackends, o.restartApp
+	v := l.read
+	v.Layout = "list"
+	v.Loaded, v.Loading, v.Connected, v.RequestedKey, v.Items, v.Catalogue = o.loaded, o.loading, o.connected, o.key, o.items, o.catalogue
+	app.Observer = window.Observer{Wake: l.owner.Post}
 	if o.details != nil {
-		l.Details = o.details
+		l.read.Details = o.details
 	}
 	return l
 }
@@ -347,6 +346,7 @@ func fixtureView(d *viewState) *viewState {
 	if d.live == nil {
 		d.live = fixtureBinding(&fixtureOptions{})
 	}
+	d.bindHistory()
 	d.bindSettingsSessions()
 	d.bindPlugins()
 	d.bindDevices()
@@ -356,17 +356,48 @@ func fixtureView(d *viewState) *viewState {
 func fixtureAudit(l *viewBinding) *audit.Session       { return l.audit.(*audit.Session) }
 func fixtureDelivery(l *viewBinding) *delivery.Session { return l.Delivery.(*delivery.Session) }
 
-func fixtureDecoder(media *detailMedia) history.Decoder {
-	decoder := media.decoder()
+func fixtureDecoder(media *browse.Media) history.Decoder {
+	decoder := media.Decoder()
 	decoder.Originals = previewhost.Originals
 	return decoder
 }
 
-func (d *historyView) deviceByID(id string) *device {
-	for i := range d.devices {
-		if d.devices[i].id == id {
-			return &d.devices[i]
+func (d *viewBinding) deviceByID(id string) *browse.Source {
+	for i := range d.read.Sources {
+		if d.read.Sources[i].ID == id {
+			return &d.read.Sources[i]
 		}
 	}
 	return nil
+}
+
+func fixturePicture(l *viewBinding, id string) *browse.Image {
+	for _, row := range l.read.Rows {
+		if row.ID == id {
+			return row.Picture
+		}
+	}
+	return nil
+}
+
+// Existing tests replace the application reader under an already configured
+// surface. Move only its displayed values. Keep the replacement's requests,
+// deadlines, events and media bound to the new application session.
+func (d *viewState) attachFixture(l *viewBinding) {
+	if d.live != nil && d.live != l {
+		prev, next := d.live.read, l.read
+		next.Language, next.PreferredLanguages = prev.Language, prev.PreferredLanguages
+		next.Layout, next.Scope, next.Search = prev.Layout, prev.Scope, prev.Search
+		next.CopyText, next.OpenURL = prev.CopyText, prev.OpenURL
+		next.Rows, next.Selected = prev.Rows, prev.Selected
+		next.Tags, next.Sources = prev.Tags, prev.Sources
+	}
+	d.live = l
+	d.bindHistory()
+}
+
+func fixtureCandidates(view *browse.View, text string) []browse.Candidate {
+	editor := browse.Editor{Buffer: text, Initialized: true, Start: len([]rune(text)), End: len([]rune(text))}
+	editor.Refresh(view)
+	return editor.Options
 }

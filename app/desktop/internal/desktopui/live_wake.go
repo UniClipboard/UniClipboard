@@ -2,68 +2,9 @@ package desktopui
 
 import (
 	"time"
-	"weak"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
-
-// Bind moves background completions onto the window's retained UI thread.
-// Keep the context weak, and coalesce completions that arrive before the post.
-func (l *viewBinding) bindWake(apply func()) {
-	c := weak.Make(ui.Current())
-	l.wakeMu.Lock()
-	if l.Context.Err() == nil {
-		l.wakeContext = c
-		l.wakeApply = apply
-		l.wakePosted = false
-	}
-	l.wakeMu.Unlock()
-	ui.OnCleanup(func() {
-		l.wakeMu.Lock()
-		defer l.wakeMu.Unlock()
-		if l.wakeContext == c {
-			l.wakeContext = weak.Pointer[ui.Context]{}
-			l.wakeApply = nil
-			l.wakePosted = false
-		}
-	})
-}
-
-func (l *viewBinding) wake() {
-	l.wakeMu.Lock()
-	owner := l.wakeContext
-	c := owner.Value()
-	if c == nil || l.wakePosted || l.Context.Err() != nil {
-		l.wakeMu.Unlock()
-		return
-	}
-	l.wakePosted = true
-	l.wakeMu.Unlock()
-	c.Post(func() {
-		l.wakeMu.Lock()
-		if l.wakeContext != owner {
-			l.wakeMu.Unlock()
-			return
-		}
-		l.wakePosted = false
-		apply := l.wakeApply
-		l.wakeMu.Unlock()
-		if apply != nil && l.Context.Err() == nil {
-			apply()
-		}
-	})
-}
-
-func (l *viewBinding) stopWake() {
-	l.wakeMu.Lock()
-	defer l.wakeMu.Unlock()
-	if l.wakeTimer != nil {
-		l.wakeTimer.Stop()
-	}
-	l.wakeContext = weak.Pointer[ui.Context]{}
-	l.wakeApply = nil
-	l.wakePosted = false
-}
 
 // Recovery, failed-page retry and invitation expiry are model deadlines, not
 // frame heartbeats. Completions and events wake the window independently.
@@ -76,7 +17,7 @@ func earlier(due, at time.Time) time.Time {
 }
 
 func indicatorDeadline(due, started time.Time) time.Time {
-	if at := started.Add(foregroundLoadingIndicatorDelay); !started.IsZero() && time.Now().Before(at) {
+	if at := started.Add(desktopkit.LazyLoadDelay); !started.IsZero() && time.Now().Before(at) {
 		return earlier(due, at)
 	}
 	return due
@@ -84,33 +25,22 @@ func indicatorDeadline(due, started time.Time) time.Time {
 
 func (l *viewBinding) scheduleWake() {
 	var due time.Time
-	if !l.History.Busy() && !l.busy {
-		due = earlier(l.History.Deadline(), l.Events.Deadline())
+	if !l.read.History.Busy() && !l.busy {
+		due = earlier(l.read.History.Deadline(), l.Events.Deadline())
 	}
-	if l.Details.Pending() == 0 {
-		due = earlier(due, l.previewHeapDue)
+	if l.read.Details.Pending() == 0 {
+		due = earlier(due, l.read.PreviewHeapDue)
 	}
-	if l.foregroundLoading {
-		due = indicatorDeadline(due, l.loadingSince)
+	if l.read.ForegroundLoading {
+		due = indicatorDeadline(due, l.read.LoadingSince)
 	}
-	due = indicatorDeadline(due, l.detailLoadingSince)
+	due = indicatorDeadline(due, l.read.DetailLoadingSince)
 	due = indicatorDeadline(due, l.busySince)
 	if l.workspaceDeadline != nil {
 		due = l.workspaceDeadline(due)
 	}
 	due = earlier(due, l.Delivery.Deadline())
-	l.wakeMu.Lock()
-	defer l.wakeMu.Unlock()
-	if l.Context.Err() != nil || due.Equal(l.wakeDue) {
-		return
-	}
-	if l.wakeTimer != nil {
-		l.wakeTimer.Stop()
-	}
-	l.wakeDue = due
-	if !due.IsZero() {
-		l.wakeTimer = time.AfterFunc(max(time.Millisecond, time.Until(due)), l.wake)
-	}
+	l.owner.Schedule(due)
 }
 
 func (d *viewState) workspaceDeadline(due time.Time) time.Time {

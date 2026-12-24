@@ -178,7 +178,7 @@ func scenarioTrayIconSettings(t *testing.T) {
 	d := desktop.d
 	d.page = "settings"
 	d.settings.Select("appearance")
-	wait("settings", func() bool { d.live.advance(d); return d.live.loaded })
+	wait("settings", func() bool { d.live.advance(d); return d.live.read.Loaded })
 	checks := []string{"omitted desktop.tray_icon defaults to the classic cat"}
 	// Establish that the real directory watcher is ready before mutating preferences.
 	deadline := time.Now().Add(10 * time.Second)
@@ -277,7 +277,7 @@ func scenarioTrayIconSettings(t *testing.T) {
 	checks = append(checks, "both switch directions, unchanged-style suppression and repaint preserve the selected image")
 	reopened := fixtureDesktop(ctx, client)
 	defer reopened.Close()
-	wait("reopened style", func() bool { reopened.d.live.advance(reopened.d); return reopened.d.live.loaded })
+	wait("reopened style", func() bool { reopened.d.live.advance(reopened.d); return reopened.d.live.read.Loaded })
 	if fixtureSession(reopened.d.live).Settings.Current().Config.Desktop.TrayIcon != "golden-shaded" {
 		t.Fatal("style lost on reopen")
 	}

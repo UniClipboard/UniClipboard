@@ -25,7 +25,7 @@ func attachWindowsControls(d *viewState) {
 		IsMaximized:    func() bool { return false },
 	}
 	d.toolbarTrailing = func() {
-		windowchrome.Controls(actions, d.currentLanguage())
+		windowchrome.Controls(actions, d.live.read.CurrentLanguage())
 	}
 }
 
@@ -135,16 +135,16 @@ func TestNarrowTitlebarWindowsAllActionsAndDetail(t *testing.T) {
 				// Populate live actions so the 4th toolbar command ("动作" pencil icon) renders,
 				// matching the exact crowded production Windows titlebar.
 				l := newStaticLiveState()
-				l.loaded = true
-				l.key = d.liveQueryKey()
-				l.displayedKey = l.key
+				l.read.Loaded = true
+				l.read.RequestedKey = d.live.read.QueryKey()
+				l.read.DisplayedKey = l.read.RequestedKey
 				l.actions = []api.Action{
 					{PluginID: "example.texttools", Key: "upper", Title: "转大写", Accepts: []string{"text"}, Placements: []string{plugin.ActionPlacementHistoryToolbar}},
 				}
-				l.items = map[string]api.HistoryItem{
-					d.entries[0].id: {ID: d.entries[0].id, Kind: "text"},
+				l.read.Items = map[string]api.HistoryItem{
+					d.live.read.Rows[0].ID: {ID: d.live.read.Rows[0].ID, Kind: "text"},
 				}
-				d.live = l
+				d.attachFixture(l)
 
 				tt := ui.NewTesterWith(func() { d.view() }, float32(width), 480, ui.TesterOptions{Dark: theme == "dark"})
 				tt.SetScale(2)
@@ -218,8 +218,8 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	// 3. Type query, then open Filter popover inside takeover: takeover must stay open.
 	tt.Type("HTTP 服务示例")
 	settleFixtureHistory(t, tt, d)
-	if d.search.query != "HTTP 服务示例" || len(d.filtered()) != 1 {
-		t.Fatalf("expected query HTTP 服务示例 -> 1 match, got query=%q len=%d", d.search.query, len(d.filtered()))
+	if d.live.read.Search.Query != "HTTP 服务示例" || len(d.filtered()) != 1 {
+		t.Fatalf("expected query HTTP 服务示例 -> 1 match, got query=%q len=%d", d.live.read.Search.Query, len(d.filtered()))
 	}
 	if err := tt.Click("筛选条件"); err != nil {
 		t.Fatal(err)
@@ -233,8 +233,8 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 		t.Fatal("filter chip 文本 missing")
 	}
 	tt.ClickAt(ui.Point{X: chip.Bounds.X + chip.Bounds.W/2, Y: chip.Bounds.Y + chip.Bounds.H/2})
-	if d.search.kindLabel() != "文本" || !d.narrowSearchOpen {
-		t.Fatalf("filter chip did not keep takeover open: kind=%q narrowSearchOpen=%v", d.search.kindLabel(), d.narrowSearchOpen)
+	if d.live.read.Search.KindLabel() != "文本" || !d.narrowSearchOpen {
+		t.Fatalf("filter chip did not keep takeover open: kind=%q narrowSearchOpen=%v", d.live.read.Search.KindLabel(), d.narrowSearchOpen)
 	}
 
 	// 4. Clicking collapse button exits takeover while preserving query & filter, showing active indicator.
@@ -245,8 +245,8 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	if d.narrowSearchOpen || d.filterOpen {
 		t.Fatalf("collapse button did not close takeover/filter: narrowSearchOpen=%v filterOpen=%v", d.narrowSearchOpen, d.filterOpen)
 	}
-	if d.search.query != "HTTP 服务示例" || d.search.kindLabel() != "文本" {
-		t.Fatalf("collapsing narrow takeover lost active search/filter: query=%q kind=%q", d.search.query, d.search.kindLabel())
+	if d.live.read.Search.Query != "HTTP 服务示例" || d.live.read.Search.KindLabel() != "文本" {
+		t.Fatalf("collapsing narrow takeover lost active search/filter: query=%q kind=%q", d.live.read.Search.Query, d.live.read.Search.KindLabel())
 	}
 	assertToolbarNoOverlap(t, tt, "工具栏", 600)
 	saveOptionalCapture(t, tt, "win-600-dark-active-pill")
@@ -267,8 +267,8 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 
 	// 6. Escape chain: first Escape clears query & filters (stays in takeover), second Escape collapses takeover.
 	tt.Key(0, ui.KeyEscape)
-	if d.search.query != "" || d.search.kindLabel() != "" {
-		t.Fatalf("first Escape should clear active query/filter: query=%q kind=%q", d.search.query, d.search.kindLabel())
+	if d.live.read.Search.Query != "" || d.live.read.Search.KindLabel() != "" {
+		t.Fatalf("first Escape should clear active query/filter: query=%q kind=%q", d.live.read.Search.Query, d.live.read.Search.KindLabel())
 	}
 	if !d.narrowSearchOpen {
 		t.Fatal("first Escape clearing query should keep search takeover open")
@@ -293,8 +293,8 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	if d.narrowSearchOpen {
 		t.Fatal("clicking list item outside search should collapse narrow takeover")
 	}
-	if d.search.query != "HTTP" {
-		t.Fatalf("blur collapse should preserve query, got %q", d.search.query)
+	if d.live.read.Search.Query != "HTTP" {
+		t.Fatalf("blur collapse should preserve query, got %q", d.live.read.Search.Query)
 	}
 
 	// 8. Resize continuity: Wide (focused) -> Narrow preserves Search Takeover; Narrow -> Wide keeps query.
@@ -316,8 +316,8 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	if d.narrowSearchOpen {
 		t.Fatal("widening back to 1100 should leave takeover mode")
 	}
-	if d.search.query != "HTTP" {
-		t.Fatalf("widening lost query: %q", d.search.query)
+	if d.live.read.Search.Query != "HTTP" {
+		t.Fatalf("widening lost query: %q", d.live.read.Search.Query)
 	}
 }
 
@@ -658,7 +658,7 @@ func TestNarrowGridUsesFloatingDrawer(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "light")
-			d.layout = "grid"
+			d.live.read.Layout = "grid"
 			attachWindowsControls(d)
 			tt := ui.NewTesterWith(func() { d.view() }, float32(tc.width), 640, ui.TesterOptions{Dark: false})
 			tt.Advance(300 * time.Millisecond)
@@ -729,7 +729,7 @@ func TestNarrowGridUsesFloatingDrawer(t *testing.T) {
 	// Regression check: list layout at narrow width still uses single-pane detail + back button.
 	t.Run("list-layout-unchanged", func(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "light")
-		d.layout = "list"
+		d.live.read.Layout = "list"
 		attachWindowsControls(d)
 		tt := ui.NewTesterWith(func() { d.view() }, 600, 640, ui.TesterOptions{Dark: false})
 		d.detailOpen = true

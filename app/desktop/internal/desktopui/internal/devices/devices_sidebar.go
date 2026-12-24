@@ -60,7 +60,7 @@ func (d *Page) renderMyDevicesSection(k desktopkit.Kit, sidebarBg s.Color) {
 		for _, v := range d.devices {
 			status, tone, _ := d.deviceAggregateStatus(v)
 			_, osKind := deviceCategoryAndOS(v)
-			sub := OSLabel(d.tr, osKind)
+			sub := desktopkit.DeviceOSLabel(d.tr, osKind)
 			if v.id == "local" {
 				sub += " · " + d.tr("本机")
 			} else {

@@ -50,7 +50,7 @@ func TestActionWorkerBudgetE2E(t *testing.T) {
 	})
 	d := fixtureView(&viewState{live: live})
 	session := historyapp.New(ctx, fixtureSession(live).Client, false, live.Events.Post)
-	live.History = &session
+	live.read.History = &session
 	go fixtureSession(live).Work()
 	d.runHistoryAction("synthetic-history", "example.content/share")
 	select {
@@ -62,11 +62,11 @@ func TestActionWorkerBudgetE2E(t *testing.T) {
 	if budget := <-budgets; budget < 5*time.Minute+5*time.Second || budget > 5*time.Minute+30*time.Second {
 		t.Fatalf("Action budget is insufficient or unbounded: %v", budget)
 	}
-	if live.message != "" || d.notice != "已复制" {
+	if live.message != "" || d.live.notice != "已复制" {
 		t.Fatalf("long Action did not complete: %s", live.message)
 	}
 	observed := make(chan time.Duration, 1)
-	d.mutate(refresh.History, func(ctx context.Context) error {
+	d.live.mutate(refresh.History, func(ctx context.Context) error {
 		deadline, ok := ctx.Deadline()
 		if !ok {
 			t.Error("mutation has no deadline")

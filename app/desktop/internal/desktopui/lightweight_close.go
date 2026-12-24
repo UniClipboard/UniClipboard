@@ -28,7 +28,7 @@ func (s *Desktop) RequestLightweightClose() bool {
 	}
 	s.d.lightweightClose.open = true
 
-	s.d.live.wake()
+	s.d.live.owner.Post()
 
 	return false
 }
@@ -75,7 +75,7 @@ func (d *viewState) lightweightCloseDialog(k desktopkit.Kit) {
 		OnCancel: func() {
 			state.open = false
 			d.editSettings(d.live.Settings.Mode("normal"))
-			d.live.wake()
+			d.live.owner.Post()
 			d.publishView()
 		},
 	}, nil)

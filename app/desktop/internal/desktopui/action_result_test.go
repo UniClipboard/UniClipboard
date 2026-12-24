@@ -234,7 +234,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 		},
 	})
 	session := historyapp.New(ctx, fixtureSession(live).Client, false, live.Events.Post)
-	live.History = &session
+	live.read.History = &session
 	go fixtureSession(live).Work()
 
 	drain := func(t *testing.T, d *viewState) {
@@ -254,13 +254,13 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 
 	// 1. copy + present: passes Apply=true, opens modal with URL + copied badge + Open Link + Re-copy.
 	d := newFixtureDesktop(t, "history", "dark")
-	d.layout = "grid"
-	live.key = d.liveQueryKey()
-	live.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
+	d.live.read.Layout = "grid"
+	live.read.RequestedKey = d.live.read.QueryKey()
+	live.read.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
 
-	d.live = live
+	d.attachFixture(live)
 	var openedURL string
-	d.openURL = func(u string) error { openedURL = u; return nil }
+	d.live.read.OpenURL = func(u string) error { openedURL = u; return nil }
 
 	d.runHistoryAction("code", "unic.wenshushu/share")
 	req := <-reqs
@@ -271,9 +271,9 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	if !d.actionResult.open || !d.actionResult.copied || d.actionResult.url != "https://wss.ink/f/demo2026share" || d.actionResult.qr == nil {
 		t.Fatalf("unexpected share actionResult: %+v", d.actionResult)
 	}
-	live.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
+	live.read.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
 	live.message = ""
-	live.readError = ""
+	live.read.Problem = ""
 
 	tt := ui.NewTesterWith((&Desktop{d: d}).View, 1180, 760, ui.TesterOptions{Dark: true})
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -333,9 +333,9 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	if !d.actionResult.open || d.actionResult.url != "https://wormhole.app/demo123#secretKeyFragment" || d.actionResult.qr == nil {
 		t.Fatalf("unexpected wormhole actionResult: %+v", d.actionResult)
 	}
-	live.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
+	live.read.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
 	live.message = ""
-	live.readError = ""
+	live.read.Problem = ""
 	d.theme = "light"
 	ttLight := ui.NewTesterWith((&Desktop{d: d}).View, 1180, 760, ui.TesterOptions{Dark: false})
 	ttLight.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -367,9 +367,9 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	if !d.actionResult.open || d.actionResult.url != "http://127.0.0.1:8080/preview" || d.actionResult.qr != nil {
 		t.Fatalf("unexpected loopback actionResult: %+v", d.actionResult)
 	}
-	live.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
+	live.read.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
 	live.message = ""
-	live.readError = ""
+	live.read.Problem = ""
 	ttLocal := ui.NewTesterWith((&Desktop{d: d}).View, 1180, 760, ui.TesterOptions{Dark: true})
 	ttLocal.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	ttLocal.Advance(300 * time.Millisecond)
@@ -405,7 +405,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 		t.Fatalf("none post_action unexpectedly set Apply=true")
 	}
 	drain(t, d)
-	if d.actionResult.open || d.toasts.Len() > 0 || d.notice != "" {
-		t.Fatalf("none post_action left UI side effects: result=%+v toasts=%d notice=%q", d.actionResult, d.toasts.Len(), d.notice)
+	if d.actionResult.open || d.live.toasts.Len() > 0 || d.live.notice != "" {
+		t.Fatalf("none post_action left UI side effects: result=%+v toasts=%d notice=%q", d.actionResult, d.live.toasts.Len(), d.live.notice)
 	}
 }

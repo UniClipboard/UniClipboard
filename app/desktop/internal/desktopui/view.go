@@ -4,103 +4,26 @@ package desktopui
 import (
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/richtext"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	auditui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/audit"
 	deviceui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/devices"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
 	pluginui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/plugins"
 	settingsui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/settings"
-	engineapi "github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/internal/localdata"
-	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 )
 
-type entry struct {
-	generatedTitle                      bool
-	rich                                *richtext.Document
-	preview                             string
-	highlights                          []engineapi.HistorySearchRange
-	picture                             *historyImage
-	image                               ui.ImageSource
-	sourceAppName, sourceAppID          string
-	sourceAppIcon                       ui.ImageSource
-	sourceBackendID                     string
-	syncBackends                        []localdata.HistoryBackendSync
-	syncTargets                         []localdata.HistoryTargetSync
-	contentError, previewError          string
-	contentLost                         bool
-	syncState                           string
-	createdAt                           int64
-	lastUsedAt                          int64
-	id, title, text, source, date, size string
-	kind                                desktopkit.ContentKind
-	tags                                []string
-	pinned                              bool
-	folder                              *desktopmodel.Folder
-	linkPreview                         *linkPreviewInfo
-	verificationCode                    string
-	colorPreview                        *builtinpreview.RGBColor
-	jsonPreview                         *builtinpreview.JSONSummary
-	qrPreview                           string
-	videoPreview                        *builtinpreview.VideoPreview
-	archivePreview                      *builtinpreview.ArchivePreview
-	tablePreview                        *builtinpreview.TablePreview
-	previewRevision                     uint64
-}
-
-// linkPreviewInfo holds the resolved link_preview.v1 annotation and decoded assets.
-type linkPreviewInfo struct {
-	siteName    string
-	title       string
-	description string
-	canonical   string
-	favicon     ui.ImageSource
-	thumbnail   *historyImage
-}
-
-// A source label is sufficient for history and the panel. Pairing and
-// binding presentation live only in the Devices page.
-type device struct {
-	id, name, deviceID string
-	icon               desktopkit.IconName
-	deviceInfo         *engineapi.DeviceInfo
-	online, connecting bool
-	revision           int64
-}
-
-// Each opening binds its own history projections. Main-window controls
-// attach workspace effects only when they exist.
-type historyView struct {
-	jsonDetail          jsonDetailState
-	language            string
-	preferredLanguages  []string
-	live                *viewBinding
-	toasts              desktopkit.ToastStore
-	openURL             func(string) error
-	copyText            func(string) error
-	tags                []historyTag
-	search              historySearchState
-	page, theme, layout string
-	nav                 desktopkit.NavState
-	list                desktopkit.ListState
-	isQuickPanel        bool
-	entries             []entry
-	devices             []device
-	selected            string
-	quickLook           bool
-	notice              string
-	applySelection      func(desktopmodel.HistoryPage)
-}
-
 type viewState struct {
-	historyView
+	live               *viewBinding
+	page, theme        string
+	list               desktopkit.ListState
+	quickLook          bool
 	workspaceLayout    *ui.Signal[workspaceLayout]
 	updates            viewSignals
 	colors             *boardui.ColorTheme
@@ -163,11 +86,11 @@ type workspaceLayout struct {
 // Keep visit ownership at the mounted window. Prewarm and the standalone
 // panel can publish data without opening an online workspace.
 func (d *viewState) syncWorkspace() {
-	if d.isQuickPanel || d.live == nil {
+	if d.live == nil {
 		return
 	}
 	d.bindAuditVisit()
-	d.plugins.Sync(d.workspaceLayout != nil && d.page == "plugins", d.live.History.ServiceID())
+	d.plugins.Sync(d.workspaceLayout != nil && d.page == "plugins", d.live.read.History.ServiceID())
 	d.reconcileOnline()
 }
 
@@ -187,7 +110,7 @@ func (d *viewState) activateWorkspace(page string) {
 		return
 	}
 	d.confirm = nil
-	d.notice = ""
+	d.live.notice = ""
 	switch d.page {
 	case "history":
 		d.leaveHistory()
@@ -209,8 +132,8 @@ func (d *viewState) setWorkspace(page string) {
 func (d *viewState) resizeWorkspace(width, scale float32) {
 	compact := width/scale < desktopkit.SidebarOverlayWidth
 	ultraNarrow := width/scale < desktopkit.UltraNarrowWidth
-	if d.page == "history" && (compact != d.compact || ultraNarrow != d.ultraNarrow) && d.search.wasFocused {
-		d.search.restore = true
+	if d.page == "history" && (compact != d.compact || ultraNarrow != d.ultraNarrow) && d.live.read.Search.WasFocused {
+		d.live.read.Search.Restore = true
 	}
 	d.ultraNarrow = ultraNarrow
 	if compact != d.compact {
@@ -221,7 +144,7 @@ func (d *viewState) resizeWorkspace(width, scale float32) {
 
 func (d *viewState) view() ui.Element {
 	c := ui.Current()
-	d.live.bindWake(d.applyLive)
+	d.live.owner.Bind(d.applyLive)
 	d.applyLive()
 	appearanceChanged := ui.NewSignal(d.appearance())
 	d.updates.appearance = appearanceChanged
@@ -402,28 +325,6 @@ func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
 	}
 }
 
-func (d *historyView) sourceName(id string) string {
-	if label := d.historyOriginLabel(id, ""); label != "" {
-		return label
-	}
-
-	for _, v := range d.live.catalogue["source"] {
-		if v.Value == id {
-			return v.Label
-		}
-	}
-
-	if id == "external" {
-		return d.tr("外部来源")
-	}
-	for _, v := range d.devices {
-		if v.id == id {
-			return v.name
-		}
-	}
-	return d.tr("已移除设备")
-}
-
 func kindName(kind desktopkit.ContentKind) string {
 	return [...]string{
 		desktopkit.KindText:   "文本",
@@ -434,34 +335,22 @@ func kindName(kind desktopkit.ContentKind) string {
 	}[kind]
 }
 
-func (d *viewState) filtered() []entry {
-	if d.unsupportedSearch() {
+func (d *viewState) filtered() []browse.Entry {
+	if d.live.read.UnsupportedSearch() {
 		return nil
 	}
-	return d.entries
-}
-
-func (d *historyView) current() *entry {
-	for i := range d.entries {
-		if d.entries[i].id == d.selected {
-			return &d.entries[i]
-		}
-	}
-	if d.live.retained != nil && d.live.retained.id == d.selected {
-		return d.live.retained
-	}
-	return nil
+	return d.live.read.Rows
 }
 
 func (d *viewState) setActiveEntry(id string) {
-	d.selected = id
-	if d.live != nil && !d.isQuickPanel {
-		d.live.History.Select(id)
+	d.live.read.Selected = id
+	if d.live != nil {
+		d.live.read.History.Select(id)
 	}
 }
 
 func (d *viewState) selectEntry(id string) {
-	changed := d.selected != id
+	changed := d.live.read.Selected != id
 	if changed {
 		d.tagEditor = tagEditorState{}
 	}
@@ -471,9 +360,9 @@ func (d *viewState) selectEntry(id string) {
 	} else {
 		d.list.Select(id)
 	}
-	d.notice = ""
+	d.live.notice = ""
 	if changed && d.live != nil {
-		d.live.wake()
+		d.live.owner.Post()
 	}
 }
 

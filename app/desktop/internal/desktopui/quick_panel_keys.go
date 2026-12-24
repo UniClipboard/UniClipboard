@@ -52,13 +52,13 @@ func (p *quickPanelState) routedKey(key panelmodel.PanelKey) {
 	default:
 		s := p.search()
 		if key.Name == "backspace" {
-			_, size := utf8.DecodeLastRuneInString(s.buffer)
-			s.buffer = s.buffer[:len(s.buffer)-size]
+			_, size := utf8.DecodeLastRuneInString(s.Buffer)
+			s.Buffer = s.Buffer[:len(s.Buffer)-size]
 		}
-		s.buffer += key.Text
-		end := utf8.RuneCountInString(s.buffer)
-		s.change(p.live.history, end, end)
-		s.restore = true
+		s.Buffer += key.Text
+		end := utf8.RuneCountInString(s.Buffer)
+		s.Change(p.live.binding.read, end, end)
+		s.Restore = true
 		p.queryChanged()
 	}
 }

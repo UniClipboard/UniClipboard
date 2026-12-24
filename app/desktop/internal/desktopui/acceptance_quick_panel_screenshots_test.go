@@ -101,7 +101,7 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 					// The filtered result starts the preview timer.
 					waitFixtureView(t, history, func() bool {
 						row := p.active()
-						return p.search().kindLabel() == "图片" && row != nil && row.kind == panelmodel.Image && p.quickImageAvailable(*row)
+						return p.search().KindLabel() == "图片" && row != nil && row.kind == panelmodel.Image && p.quickImageAvailable(*row)
 					})
 					selectedID := p.active().id
 					history.Advance(510 * time.Millisecond)
@@ -177,7 +177,7 @@ func checkFloatingHints(t *testing.T, dir string) {
 	target := p.live.system.(*quickpanel.Controller)
 	snap := stack.Snapshot{Active: true, Mode: stack.ModeEmptyCollect, Capacity: 50, ShortcutsActive: true}
 	w, h := stackui.WindowSize(stack.DisplayCursorStack, snap)
-	settings := fixtureSession(p.live.history.live).Settings
+	settings := fixtureSession(p.live.binding).Settings
 	for _, lang := range []string{"en", "zh-CN", "de", "ru", "pt-BR", "ja"} {
 		snapshot := *settings.Current()
 		snapshot.Config.Desktop.Language = lang

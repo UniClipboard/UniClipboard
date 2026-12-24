@@ -143,7 +143,7 @@ func scenarioSettingsDiagnostics(t *testing.T) {
 	wait("service", func() bool { _, err := client.Status(ctx); return err == nil })
 	screen = fixtureDesktop(ctx, client)
 	defer screen.Close()
-	wait("loaded", func() bool { return screen.d.live.loaded })
+	wait("loaded", func() bool { return screen.d.live.read.Loaded })
 	screen.d.settings.RefreshDiagnosticsAt(time.Now())
 	wait("diagnostic status", func() bool { return screen.d.live.Diagnostics.Loaded && screen.d.live.Diagnostics.BusyKind == "" })
 	if screen.d.live.Diagnostics.Failed {

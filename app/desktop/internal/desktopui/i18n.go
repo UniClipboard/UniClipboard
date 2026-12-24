@@ -3,73 +3,35 @@ package desktopui
 import (
 	"strings"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/uniclipboard/unic/plugin"
 )
 
-func (d *historyView) currentLanguage() string {
-	language := d.language
-	if d.live.loaded {
-		language = d.live.Settings.View().Config.Desktop.Language
-	}
-	return i18n.ResolveLanguage(language, d.preferredLanguages)
-}
-func (d *historyView) tr(source string) string { return i18n.Translate(d.currentLanguage(), source) }
 func (p *quickPanelState) tr(source string) string {
-	return p.live.history.tr(source)
+	return p.live.binding.read.Tr(source)
 }
 
-// historyOriginLabel localizes built-in source IDs, not catalogue text.
-// Device names and all other catalogue labels pass through verbatim.
-func (d *historyView) historyOriginLabel(id, fallback string) string {
-	switch id {
-	case "local":
-		return d.tr("本机")
-	case "migration":
-		return d.tr("从旧版导入")
-	default:
-		return fallback
-	}
-}
-
-func (d *historyView) searchCandidateLabel(c searchCandidate) string {
-	if c.dimension == "favorite" {
-		return "★ " + d.tr("已收藏")
-	}
-	if c.dimension == "tag" {
-		return d.tagLabel(c.value)
-	}
-	if c.dimension == "source" {
-		if c.label == "" {
-			return d.sourceName(c.value)
-		}
-		return d.historyOriginLabel(c.value, c.label)
-	}
-	if c.dimension == "type" || c.dimension == "time" {
-		return d.tr(c.label)
-	}
-	return c.label
-}
-func (p *quickPanelState) filterLabel(f searchCandidate) string {
-	if f.dimension == "favorite" || (f.dimension == "tag" && f.value == plugin.TagFavorite) {
+func (p *quickPanelState) filterLabel(f browse.Candidate) string {
+	if f.Dimension == "favorite" || (f.Dimension == "tag" && f.Value == plugin.TagFavorite) {
 		return "★ " + p.tr("已收藏")
 	}
-	if f.dimension == "tag" {
-		return "#" + p.live.history.tagLabel(f.value)
+	if f.Dimension == "tag" {
+		return "#" + p.live.binding.read.TagLabel(f.Value)
 	}
-	if f.dimension == "source" {
-		return "@" + p.live.history.sourceName(f.value)
+	if f.Dimension == "source" {
+		return "@" + p.live.binding.read.SourceName(f.Value)
 	}
-	if f.dimension == "type" {
-		return "/" + p.tr(searchChoiceLabel(searchTypes, f.value))
+	if f.Dimension == "type" {
+		return "/" + p.tr(browse.SearchChoiceLabel(browse.Types, f.Value))
 	}
-	if f.dimension == "time" {
-		return p.tr(searchChoiceLabel(searchTimes, f.value))
+	if f.Dimension == "time" {
+		return p.tr(browse.SearchChoiceLabel(browse.Times, f.Value))
 	}
-	if f.dimension == "extension" {
-		return "." + strings.TrimPrefix(f.value, ".")
+	if f.Dimension == "extension" {
+		return "." + strings.TrimPrefix(f.Value, ".")
 	}
-	return f.label
+	return f.Label
 }
 func (p *quickPanelState) actionLabel(a qpAction) string {
 	if a.verbatim {
@@ -78,18 +40,4 @@ func (p *quickPanelState) actionLabel(a qpAction) string {
 	return p.tr(a.label)
 }
 
-func (d *historyView) displayDate(value string) string {
-	for _, prefix := range []string{"今天", "昨天"} {
-		if strings.HasPrefix(value, prefix) {
-			return d.tr(prefix) + strings.TrimPrefix(value, prefix)
-		}
-	}
-	return value
-}
-
-func (d *historyView) entryTitle(v entry) string {
-	if v.generatedTitle {
-		return d.tr(v.title)
-	}
-	return v.title
-}
+func (d *viewState) tr(text string) string { return d.live.read.Tr(text) }

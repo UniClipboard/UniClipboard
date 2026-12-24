@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 
 	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
@@ -12,23 +14,24 @@ import (
 )
 
 func TestSwitchWorkspaceReleasesTransientState(t *testing.T) {
-	origPic := &historyImage{bitmap: ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 8, 8))), edge: 0}
-	thumbPic := &historyImage{bitmap: ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 4, 4))), edge: 256}
+	origPic := &browse.Image{Bitmap: ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 8, 8))), Edge: 0}
+	thumbPic := &browse.Image{Bitmap: ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 4, 4))), Edge: 256}
 	canceledOrig := false
 	canceledThumb := false
 
 	d := newFixtureDesktop(t, "history", "light")
-	d.selected = "orig-1"
+	d.live.read.Selected = "orig-1"
 	d.dockPickerOpen = true
 	d.historySendMenu = true
 	d.historyActionsMenu = true
 	d.quickLook = true
-	d.entries = []entry{
-		{id: "orig-1", picture: origPic, image: origPic.bitmap},
-		{id: "thumb-1", picture: thumbPic, image: thumbPic.bitmap},
+	d.live.read.Rows = []browse.Entry{
+		{ID: "orig-1", Picture: origPic, Image: origPic.Bitmap},
+		{ID: "thumb-1", Picture: thumbPic, Image: thumbPic.Bitmap},
 	}
-	d.live.media = map[string]detailMedia{"orig-1": {picture: origPic}, "thumb-1": {picture: thumbPic}}
-	d.live.Details = &historyapp.Details{Content: map[string]historyapp.Detail{
+	d.live.read.InstallMedia("orig-1", browse.Media{Picture: origPic})
+	d.live.read.InstallMedia("thumb-1", browse.Media{Picture: thumbPic})
+	d.live.read.Details = &historyapp.Details{Content: map[string]historyapp.Detail{
 		"orig-1":  {ID: "orig-1", Picture: &history.Picture{}},
 		"thumb-1": {ID: "thumb-1", Picture: &history.Picture{Edge: 256}},
 	}, Reads: map[string]*historyapp.DetailRead{
@@ -41,10 +44,10 @@ func TestSwitchWorkspaceReleasesTransientState(t *testing.T) {
 		t.Fatalf("expected history transient overlays cleared: picker=%v send=%v actions=%v ql=%v",
 			d.dockPickerOpen, d.historySendMenu, d.historyActionsMenu, d.quickLook)
 	}
-	if _, ok := d.live.Details.Cached("orig-1"); ok {
+	if _, ok := d.live.read.Details.Cached("orig-1"); ok {
 		t.Fatal("expected full-resolution original preview to be dropped when leaving history")
 	}
-	if _, ok := d.live.Details.Cached("thumb-1"); !ok {
+	if _, ok := d.live.read.Details.Cached("thumb-1"); !ok {
 		t.Fatal("expected thumbnail preview to remain cached when leaving history")
 	}
 	if !canceledOrig || canceledThumb {

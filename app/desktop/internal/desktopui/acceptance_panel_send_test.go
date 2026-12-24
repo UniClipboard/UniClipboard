@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+
 	"github.com/egoist/mygo/ui"
 
 	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
@@ -83,7 +85,7 @@ func checkQuickPanelHistorySend(ctx context.Context, t *testing.T, client *api.C
 	})
 
 	p := fixtureLiveQuick(ctx, panelClient, "light", nil)
-	defer p.live.history.live.Events.Close()
+	defer p.live.binding.Events.Close()
 	var notices []cuemodel.SendNotice
 	p.onSendQueued = func(n cuemodel.SendNotice) { notices = append(notices, n) }
 	view := ui.NewTesterWith(p.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
@@ -92,10 +94,10 @@ func checkQuickPanelHistorySend(ctx context.Context, t *testing.T, client *api.C
 	waitLiveService(ctx, t, "panel send row and peer", func() bool {
 		view.Frame()
 		row = slices.IndexFunc(p.rows, func(entry qpEntry) bool { return entry.id == historyID })
-		return row >= 0 && len(p.live.history.live.Devices.Peers()) == 1
+		return row >= 0 && len(p.live.binding.Devices.Peers()) == 1
 	})
 	p.selectRow(row)
-	peer := p.live.history.live.Devices.Peers()[0]
+	peer := p.live.binding.Devices.Peers()[0]
 	if !p.canSendActive() || peer.ID != peerID {
 		t.Fatal("panel did not load the paired device")
 	}
@@ -125,7 +127,7 @@ func checkQuickPanelHistorySend(ctx context.Context, t *testing.T, client *api.C
 		string(result.RequestID) != in.RequestID || string(result.HistoryID) != historyID {
 		t.Fatalf("panel submission did not commit the original row with disposition %s", want)
 	}
-	view.Advance(foregroundLoadingIndicatorDelay + 10*time.Millisecond)
+	view.Advance(desktopkit.LazyLoadDelay + 10*time.Millisecond)
 	if !p.showSendBusy() || !p.visible || len(notices) != 0 || posts.Load() != 1 {
 		t.Fatal("pending panel send lost its busy state, closed, handed off to Cue, or submitted twice")
 	}
@@ -139,7 +141,7 @@ func checkQuickPanelHistorySend(ctx context.Context, t *testing.T, client *api.C
 			t.Fatal(err)
 		}
 		view.Frame()
-		if !p.search().favorite {
+		if !p.search().Favorite {
 			t.Fatal("panel did not apply Favorites")
 		}
 		select {

@@ -44,14 +44,14 @@ func TestLanApprovalPrimaryHierarchyAndScopeSelection(t *testing.T) {
 	})
 
 	d := newFixtureDesktop(t, "devices", "light")
-	d.language = "zh-CN"
-	d.live = fixtureBinding(&fixtureOptions{
+	d.live.read.Language = "zh-CN"
+	d.attachFixture(fixtureBinding(&fixtureOptions{
 		ctx: ctx,
 
 		client:  client,
 		jobs:    make(chan func(context.Context) func(), 4),
 		results: make(chan func(), 8),
-	})
+	}))
 	d.bindDevices()
 	status := api.Status{Pending: []api.PendingPeer{
 		{
@@ -153,14 +153,14 @@ func TestLanApprovalTrustedInlineAndWaitingCancel(t *testing.T) {
 	})
 
 	d := newFixtureDesktop(t, "devices", "light")
-	d.language = "zh-CN"
-	d.live = fixtureBinding(&fixtureOptions{
+	d.live.read.Language = "zh-CN"
+	d.attachFixture(fixtureBinding(&fixtureOptions{
 		ctx: ctx,
 
 		client:  client,
 		jobs:    make(chan func(context.Context) func(), 4),
 		results: make(chan func(), 8),
-	})
+	}))
 	d.bindDevices()
 	status := api.Status{Peers: fixtures.Desktop("light").Status.Peers, Pending: []api.PendingPeer{
 		{

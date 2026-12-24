@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -17,43 +19,43 @@ func TestHistoryListLeadingBlankLineTitle(t *testing.T) {
 
 	d := newFixtureDesktop(t, "history", "light")
 	l := newStaticLiveState()
-	l.loaded = true
-	l.key = d.liveQueryKey()
-	l.displayedKey = l.key
-	d.live = l
-	d.entries = []entry{
+	l.read.Loaded = true
+	l.read.RequestedKey = d.live.read.QueryKey()
+	l.read.DisplayedKey = l.read.RequestedKey
+	d.attachFixture(l)
+	d.live.read.Rows = []browse.Entry{
 		{
-			id:            "normal",
-			kind:          desktopkit.KindText,
-			title:         "19 项检查完成，本地测试已全部通过",
-			preview:       "19 项检查完成，本地测试已全部通过",
-			text:          "19 项检查完成，本地测试已全部通过",
-			date:          "今天 10:40",
-			source:        "local",
-			sourceAppName: "Obsidian.exe",
-			size:          "48 B",
+			ID:            "normal",
+			Kind:          desktopkit.KindText,
+			Title:         "19 项检查完成，本地测试已全部通过",
+			Preview:       "19 项检查完成，本地测试已全部通过",
+			Text:          "19 项检查完成，本地测试已全部通过",
+			Date:          "今天 10:40",
+			Source:        "local",
+			SourceAppName: "Obsidian.exe",
+			Size:          "48 B",
 		},
 		{
-			id:            "blank-first-line",
-			kind:          desktopkit.KindText,
-			title:         shortText(leadingSpacesBody, 90),
-			preview:       leadingSpacesBody,
-			text:          leadingSpacesBody,
-			date:          "今天 10:39",
-			source:        "local",
-			sourceAppName: "Obsidian.exe",
-			size:          "45 B",
+			ID:            "blank-first-line",
+			Kind:          desktopkit.KindText,
+			Title:         browse.ShortText(leadingSpacesBody, 90),
+			Preview:       leadingSpacesBody,
+			Text:          leadingSpacesBody,
+			Date:          "今天 10:39",
+			Source:        "local",
+			SourceAppName: "Obsidian.exe",
+			Size:          "45 B",
 		},
 		{
-			id:            "crlf-blank-first-line",
-			kind:          desktopkit.KindText,
-			title:         shortText(crlfBlankBody, 90),
-			preview:       crlfBlankBody,
-			text:          crlfBlankBody,
-			date:          "今天 10:35",
-			source:        "local",
-			sourceAppName: "Obsidian.exe",
-			size:          "58 B",
+			ID:            "crlf-blank-first-line",
+			Kind:          desktopkit.KindText,
+			Title:         browse.ShortText(crlfBlankBody, 90),
+			Preview:       crlfBlankBody,
+			Text:          crlfBlankBody,
+			Date:          "今天 10:35",
+			Source:        "local",
+			SourceAppName: "Obsidian.exe",
+			Size:          "58 B",
 		},
 	}
 	d.selectEntry("blank-first-line")

@@ -25,6 +25,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
@@ -498,7 +500,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 			})
 		}
 		pump("desktop initial load", func() bool {
-			return d.live.loaded && !d.live.loading && !d.live.busy
+			return d.live.read.Loaded && !d.live.read.Loading && !d.live.busy
 		})
 		d.page = "settings"
 		d.settings.Select("sync")
@@ -791,7 +793,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		t.Fatalf("expected relay switch visually enabled inside <120ms Cloud busy window, ok=%v disabled=%v", ok, swFast.Disabled)
 	}
 	clickSwitch("启用混合中转")
-	d.live.Cloud.BusySince = time.Now().Add(-foregroundLoadingIndicatorDelay - 20*time.Millisecond)
+	d.live.Cloud.BusySince = time.Now().Add(-desktopkit.LazyLoadDelay - 20*time.Millisecond)
 	d.publishView()
 	tt.Frame()
 	swSlow, ok := tt.AccessByRole(ui.RoleSwitch, "启用混合中转")

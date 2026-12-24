@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
@@ -75,13 +77,13 @@ func TestQuickPanelSendToFromActionMenuAndShortcut(t *testing.T) {
 			if _, ok := sat.AccessByRole(ui.RoleButton, "所有设备"); !ok {
 				t.Fatal("send submenu missing 所有设备")
 			}
-			for _, dev := range p.live.history.devices {
-				_, found := sat.AccessByRole(ui.RoleButton, dev.name)
-				if dev.id == "local" && found {
-					t.Fatalf("local device %q must not appear in send submenu", dev.name)
+			for _, dev := range p.live.binding.read.Sources {
+				_, found := sat.AccessByRole(ui.RoleButton, dev.Name)
+				if dev.ID == "local" && found {
+					t.Fatalf("local device %q must not appear in send submenu", dev.Name)
 				}
-				if dev.id != "local" && !found {
-					t.Fatalf("remote device %q missing from send submenu", dev.name)
+				if dev.ID != "local" && !found {
+					t.Fatalf("remote device %q missing from send submenu", dev.Name)
 				}
 			}
 
@@ -159,17 +161,17 @@ func TestQuickPanelSendToTargetsLiveUpdatesAndLocales(t *testing.T) {
 			tt.Frame()
 
 			if choice == "updated" {
-				if _, err := fixtureSession(p.live.history.live).Client.RenamePeer(t.Context(), "windows", api.PeerRename{
-					Revision: p.live.history.deviceByID("windows").revision,
+				if _, err := fixtureSession(p.live.binding).Client.RenamePeer(t.Context(), "windows", api.PeerRename{
+					Revision: p.live.binding.deviceByID("windows").Revision,
 					Name:     "办公室电脑",
 				}); err != nil {
 					t.Fatal(err)
 				}
-				if err := fixtureSession(p.live.history.live).Client.UnpairAt(t.Context(), "phone", p.live.history.deviceByID("phone").revision); err != nil {
+				if err := fixtureSession(p.live.binding).Client.UnpairAt(t.Context(), "phone", p.live.binding.deviceByID("phone").Revision); err != nil {
 					t.Fatal(err)
 				}
 				waitFixtureView(t, tt, func() bool {
-					return p.live.history.deviceByID("windows").name == "办公室电脑" && p.live.history.deviceByID("phone") == nil
+					return p.live.binding.deviceByID("windows").Name == "办公室电脑" && p.live.binding.deviceByID("phone") == nil
 				})
 			}
 
@@ -199,7 +201,7 @@ func TestQuickPanelSendToTargetsLiveUpdatesAndLocales(t *testing.T) {
 			}
 			waitFixtureView(t, tt, func() bool { return !p.visible && !p.sending() })
 
-			ops, err := fixtureSession(p.live.history.live).Client.Operations(t.Context(), api.OperationsFilter{HistoryID: entryID})
+			ops, err := fixtureSession(p.live.binding).Client.Operations(t.Context(), api.OperationsFilter{HistoryID: entryID})
 			if err != nil || len(ops) != 1 {
 				t.Fatalf("expected one send operation for %s: ops=%+v err=%v", choice, ops, err)
 			}
@@ -208,9 +210,9 @@ func TestQuickPanelSendToTargetsLiveUpdatesAndLocales(t *testing.T) {
 				gotTargets = append(gotTargets, st.TargetID)
 			}
 			var wantTargets []string
-			for _, dev := range p.live.history.devices {
-				if dev.id != "local" && (targetLabel == "所有设备" || dev.name == targetLabel) {
-					wantTargets = append(wantTargets, dev.id)
+			for _, dev := range p.live.binding.read.Sources {
+				if dev.ID != "local" && (targetLabel == "所有设备" || dev.Name == targetLabel) {
+					wantTargets = append(wantTargets, dev.ID)
 				}
 			}
 			if !slices.Equal(gotTargets, wantTargets) {
@@ -227,7 +229,7 @@ func TestQuickPanelSendToTargetsLiveUpdatesAndLocales(t *testing.T) {
 
 	// Verify locales translate "所有设备" while preserving user device names verbatim.
 	p := newFixtureQuick(t, "light", "history")
-	setFixtureLanguage(p.live.history, "en")
+	setFixtureLanguage(p.live.binding, "en")
 	tt := ui.NewTesterWith(p.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: false})
 	t.Cleanup(tt.Close)
 	tt.Frame()
@@ -304,10 +306,10 @@ func TestQuickPanelSendToFailureReentrancyAndStaleGeneration(t *testing.T) {
 		})
 		client := api.NewClientWithHandler(handler)
 		p := fixtureLiveQuick(t.Context(), client, "light", nil)
-		t.Cleanup(p.live.history.live.Events.Close)
+		t.Cleanup(p.live.binding.Events.Close)
 		clipboard := &stubQuickPanelClipboard{restore: client.UseHistory}
 		p.live.system = quickpanel.New(quickpanel.Options{
-			Context: p.live.history.live.Context, Client: client, Clipboard: clipboard,
+			Context: p.live.binding.Context, Client: client, Clipboard: clipboard,
 			Platform: &stubQuickPanelPlatform{target: quickpanel.Target{ID: 123, PID: 123, Born: 1}, ownsForeground: true},
 			Dispatch: func(apply func()) {
 				select {
@@ -382,7 +384,7 @@ func TestQuickPanelSendToFailureReentrancyAndStaleGeneration(t *testing.T) {
 		}
 
 		// Crossing 120ms threshold enables visual busy state via scheduled deadline.
-		tt.Advance(foregroundLoadingIndicatorDelay + 10*time.Millisecond)
+		tt.Advance(desktopkit.LazyLoadDelay + 10*time.Millisecond)
 		if !p.showSendBusy() {
 			t.Fatal("expected showSendBusy=true after foregroundLoadingIndicatorDelay")
 		}

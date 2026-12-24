@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo"
 
 	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
@@ -56,7 +58,7 @@ func (p *ProcessPanel) SetPreferredLanguages(langs []string) {
 }
 
 type panelResume struct {
-	searchConditions
+	browse.Conditions
 	buffer               string
 	windowZoom, textZoom int
 	merge                *panelmodel.Resume
@@ -102,24 +104,24 @@ func (p *ProcessPanel) Focus() {
 }
 func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 	q := bindQuick(p.host.NewSession(), "system", p.root)
-	q.live.history.openURL = p.openURL
-	q.live.history.copyText = p.copyText
+	q.live.binding.read.OpenURL = p.openURL
+	q.live.binding.read.CopyText = p.copyText
 
-	q.live.history.preferredLanguages = append([]string(nil), p.preferredLanguages...)
+	q.live.binding.read.PreferredLanguages = append([]string(nil), p.preferredLanguages...)
 
-	q.live.history.language = q.live.history.live.Settings.View().Config.Desktop.Language
-	q.live.history.devices = []device{{id: "local"}}
+	q.live.binding.read.Language = q.live.binding.Settings.View().Config.Desktop.Language
+	q.live.binding.read.Sources = []browse.Source{{ID: "local"}}
 	q.keepFocus = p.host.KeepFocus()
 	// Routed typing appends to the buffer. Keep filters and failed merge recovery.
 	if q.keepFocus && p.resume.merge == nil {
 		p.resume.buffer = ""
 	}
 	s := q.search()
-	s.searchConditions = p.resume.searchConditions
-	s.buffer, s.last = p.resume.buffer, p.resume.buffer
-	s.query = s.buffer
-	s.start = len([]rune(s.buffer))
-	s.end = s.start
+	s.Conditions = p.resume.Conditions
+	s.Buffer, s.Last = p.resume.buffer, p.resume.buffer
+	s.Query = s.Buffer
+	s.Start = len([]rune(s.Buffer))
+	s.End = s.Start
 	q.windowZoom, q.textZoom = p.resume.windowZoom, p.resume.textZoom
 	q.onStartStack = p.onStartStack
 	q.onSendQueued = p.onSendQueued
@@ -137,7 +139,7 @@ func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 // BeginView opens the production panel content without a native window.
 func (p *ProcessPanel) BeginView(favorites bool) (func(), func()) {
 	q := p.newOpenState(favorites)
-	return q.panel, q.live.history.live.Events.Close
+	return q.panel, q.live.binding.Events.Close
 }
 
 // Present releases the previous view before binding a new native target.
@@ -210,14 +212,14 @@ func (p *ProcessPanel) Present(prepare func(), favorites bool, meta OpenTelemetr
 			}
 		})
 	}
-	q.live.system = p.host.Controller(q.live.history.live.Context, show, changed, func(s diagnostics.QuickPanelSample) { p.actionTelemetry(q, s) })
+	q.live.system = p.host.Controller(q.live.binding.Context, show, changed, func(s diagnostics.QuickPanelSample) { p.actionTelemetry(q, s) })
 	q.live.system.Open()
 	placeStart := time.Now()
 	pos := p.resolvePanelPosition(q)
-	q.telemetry.recordPlacement(time.Since(placeStart), q.live.history.live.Settings.View().Config.Desktop.QuickPanelPositionOrDefault())
+	q.telemetry.recordPlacement(time.Since(placeStart), q.live.binding.Settings.View().Config.Desktop.QuickPanelPositionOrDefault())
 	// The first-page read runs while the native window is being created.
 	q.telemetry.markHistoryLoadStart()
-	q.live.history.browseHistory(history.Reconcile)
+	q.live.binding.read.Browse(history.Reconcile)
 	winStart := time.Now()
 	p.window = openQuickWindow(q, pos, func() { p.release(q, false) })
 	p.showWindow()
@@ -226,7 +228,7 @@ func (p *ProcessPanel) Present(prepare func(), favorites bool, meta OpenTelemetr
 }
 
 func (p *ProcessPanel) resolvePanelPosition(q *quickPanelState) *mygo.Point {
-	cfg := q.live.history.live.Settings.View().Config.Desktop
+	cfg := q.live.binding.Settings.View().Config.Desktop
 	scale := zoomScale(q.windowZoom)
 	pos, above := p.host.Position(cfg.QuickPanelPositionOrDefault(), int(qpPanelWidth*scale), int(qpPanelHeight*scale))
 	q.bottomUp = above && cfg.QuickPanelFlipAboveOrDefault()
@@ -265,7 +267,7 @@ func (p *ProcessPanel) release(q *quickPanelState, destroy bool) {
 	if p.onVisibility != nil {
 		p.onVisibility(false)
 	}
-	p.resume = panelResume{searchConditions: q.search().searchConditions, buffer: q.search().buffer, windowZoom: q.windowZoom, textZoom: q.textZoom}
+	p.resume = panelResume{Conditions: q.search().Conditions, buffer: q.search().Buffer, windowZoom: q.windowZoom, textZoom: q.textZoom}
 	if !q.visible && q.live != nil && q.live.system != nil {
 		p.resume.merge = q.queue.FailedPaste(q.live.system.HiddenFailureMessage() != "")
 	}
@@ -278,7 +280,7 @@ func (p *ProcessPanel) release(q *quickPanelState, destroy bool) {
 		if q.live.system != nil {
 			q.live.system.Dismiss(false)
 		}
-		q.live.history.live.Events.Close()
+		q.live.binding.Events.Close()
 	}
 	p.host.Release()
 	if destroy && w != nil {

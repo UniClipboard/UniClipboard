@@ -11,7 +11,7 @@ import (
 func TestKeepFocusPanelSearchesAndPastes(t *testing.T) {
 	board := &stubQuickPanelClipboard{}
 	dispatch := make(chan func(), 1)
-	p := &quickPanelState{queue: fixtureQueue(), visible: true, keepFocus: true, hovered: -1, live: &quickLive{history: &historyView{live: newStaticLiveState()}}}
+	p := &quickPanelState{queue: fixtureQueue(), visible: true, keepFocus: true, hovered: -1, live: &quickLive{binding: newStaticLiveState()}}
 	native := &panelhost.Host{Platform: &stubQuickPanelPlatform{}}
 	native.SetKeepFocus(true)
 	native.Prepare(quickpanel.Target{ID: 1}, "")
@@ -27,11 +27,11 @@ func TestKeepFocusPanelSearchesAndPastes(t *testing.T) {
 	p.routedKey(quickpanel.PanelKey{Text: "é"})
 	p.routedKey(quickpanel.PanelKey{Text: "x"})
 	p.routedKey(quickpanel.PanelKey{Name: "backspace"})
-	if p.search().buffer != "é" || p.search().end != 1 || p.queryDue.IsZero() {
-		t.Fatalf("query = %q, end = %d", p.search().buffer, p.search().end)
+	if p.search().Buffer != "é" || p.search().End != 1 || p.queryDue.IsZero() {
+		t.Fatalf("query = %q, end = %d", p.search().Buffer, p.search().End)
 	}
 	p.routedKey(quickpanel.PanelKey{Name: "escape"})
-	if p.search().buffer != "" || !p.visible {
+	if p.search().Buffer != "" || !p.visible {
 		t.Fatal("first Escape must only clear the search")
 	}
 

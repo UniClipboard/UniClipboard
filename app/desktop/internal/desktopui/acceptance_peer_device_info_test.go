@@ -26,7 +26,6 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/delivery"
 	devmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
-	deviceui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/devices"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -155,7 +154,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 		}
 
 		spin("initial status", func() bool {
-			return d.live.loaded && len(d.devices) == 1 && d.devices[0].deviceID != ""
+			return d.live.read.Loaded && len(d.live.read.Sources) == 1 && d.live.read.Sources[0].DeviceID != ""
 		})
 
 		if err := tt.Click("local-host"); err != nil {
@@ -168,12 +167,12 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 		if tt.HasText("配对小猫") {
 			t.Fatalf("local device detail must not label local avatar as 配对小猫")
 		}
-		f1, ok1 := identity.LocalAvatarCatFeatures(d.devices[0].deviceID)
-		f1Again, ok1Again := identity.LocalAvatarCatFeatures(d.devices[0].deviceID)
+		f1, ok1 := identity.LocalAvatarCatFeatures(d.live.read.Sources[0].DeviceID)
+		f1Again, ok1Again := identity.LocalAvatarCatFeatures(d.live.read.Sources[0].DeviceID)
 		if !ok1 || !ok1Again || f1 != f1Again {
-			t.Fatalf("localAvatarCatFeatures not deterministic for DeviceID %q", d.devices[0].deviceID)
+			t.Fatalf("localAvatarCatFeatures not deterministic for DeviceID %q", d.live.read.Sources[0].DeviceID)
 		}
-		wantOS := deviceui.OSLabel(d.tr, devmodel.LocalInfo().OS)
+		wantOS := desktopkit.DeviceOSLabel(d.tr, devmodel.LocalInfo().OS)
 		if !tt.HasText("电脑") || !tt.HasText(wantOS) {
 			t.Fatalf("local device missing computer/%s labels (goos=%s); texts=%v", wantOS, runtime.GOOS, tt.Texts())
 		}
@@ -228,7 +227,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				t.Fatalf("pending approval dialog must omit %q", forbidden)
 			}
 		}
-		if d.deviceByID(pend.ID) != nil {
+		if d.live.deviceByID(pend.ID) != nil {
 			t.Fatal("peer was trusted before explicit approval")
 		}
 
@@ -236,7 +235,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 			t.Fatal(err)
 		}
 		spin("local approval", func() bool { return !d.live.busy })
-		if len(d.live.Devices.Reviews()) != 0 || d.deviceByID(pend.ID) == nil || d.peers.SheetOpen() || !tt.HasText("安全核对（设备指纹）") {
+		if len(d.live.Devices.Reviews()) != 0 || d.live.deviceByID(pend.ID) == nil || d.peers.SheetOpen() || !tt.HasText("安全核对（设备指纹）") {
 			t.Fatal("local approval did not replace the pending request with trusted device detail")
 		}
 		// The closing sheet still owns accessibility during its exit. Advance
@@ -265,8 +264,8 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 		}
 
 		spin("real peer device_info received", func() bool {
-			dev := d.deviceByID(pend.ID)
-			return dev != nil && dev.deviceInfo != nil && dev.deviceInfo.Kind == engineapi.DeviceKindComputer && dev.deviceInfo.OS == devmodel.LocalInfo().OS
+			dev := d.live.deviceByID(pend.ID)
+			return dev != nil && dev.DeviceInfo != nil && dev.DeviceInfo.Kind == engineapi.DeviceKindComputer && dev.DeviceInfo.OS == devmodel.LocalInfo().OS
 		})
 		tt.Frame()
 		if !tt.HasExactText("peer-host") || !tt.HasExactText("电脑") || !tt.HasExactText(wantOS) {
@@ -461,8 +460,8 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				}
 
 				waitUI("initial device and operation reads", func() bool {
-					return d.live.loaded && !d.live.loading && !fixtureDelivery(d.live).Busy() &&
-						len(d.devices) == 6 && len(d.live.Devices.Reviews()) == len(coats) && len(d.live.Devices.Channels()) == 1
+					return d.live.read.Loaded && !d.live.read.Loading && !fixtureDelivery(d.live).Busy() &&
+						len(d.live.read.Sources) == 6 && len(d.live.Devices.Reviews()) == len(coats) && len(d.live.Devices.Channels()) == 1
 				})
 
 				// 1. Check all paired devices and local device cards + hero specs.
@@ -583,8 +582,8 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				mu.Unlock()
 				eventNotify <- api.Event{Kind: "peers", Peer: "peer-legacy", Time: time.Now().UnixMilli()}
 				waitUI("live peer device_info update", func() bool {
-					dev := d.deviceByID("peer-legacy")
-					return dev != nil && dev.deviceInfo != nil && dev.deviceInfo.Kind == engineapi.DeviceKindTablet && dev.deviceInfo.OS == engineapi.DeviceOSiOS
+					dev := d.live.deviceByID("peer-legacy")
+					return dev != nil && dev.DeviceInfo != nil && dev.DeviceInfo.Kind == engineapi.DeviceKindTablet && dev.DeviceInfo.OS == engineapi.DeviceOSiOS
 				})
 				tt.Frame()
 				if !tt.HasText("平板") || !tt.HasText("iOS") {

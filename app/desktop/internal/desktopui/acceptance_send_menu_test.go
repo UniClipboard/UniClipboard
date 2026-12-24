@@ -45,14 +45,14 @@ func scenarioSendDeviceMenu(t *testing.T) {
 				tt := ui.NewTesterWith((&Desktop{d: d}).View, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				if choice == "updated" {
-					if _, err := fixtureSession(d.live).Client.RenamePeer(t.Context(), "windows", api.PeerRename{Revision: d.deviceByID("windows").revision, Name: "办公室电脑"}); err != nil {
+					if _, err := fixtureSession(d.live).Client.RenamePeer(t.Context(), "windows", api.PeerRename{Revision: d.live.deviceByID("windows").Revision, Name: "办公室电脑"}); err != nil {
 						t.Fatal(err)
 					}
-					if err := fixtureSession(d.live).Client.UnpairAt(t.Context(), "phone", d.deviceByID("phone").revision); err != nil {
+					if err := fixtureSession(d.live).Client.UnpairAt(t.Context(), "phone", d.live.deviceByID("phone").Revision); err != nil {
 						t.Fatal(err)
 					}
 					waitFixtureView(t, tt, func() bool {
-						return d.deviceByID("windows").name == "办公室电脑" && d.deviceByID("phone") == nil
+						return d.live.deviceByID("windows").Name == "办公室电脑" && d.live.deviceByID("phone") == nil
 					})
 				}
 				trigger, ok := tt.AccessByRole(ui.RoleMenuButton, "发送到…")
@@ -65,11 +65,11 @@ func scenarioSendDeviceMenu(t *testing.T) {
 				if !slices.Contains(items, "所有设备") {
 					t.Fatalf("BoardUI menu missing all devices: %v", items)
 				}
-				for _, v := range d.devices {
-					if v.id != "local" && !slices.Contains(items, v.name) {
-						t.Fatalf("missing target %s: %v", v.name, items)
+				for _, v := range d.live.read.Sources {
+					if v.ID != "local" && !slices.Contains(items, v.Name) {
+						t.Fatalf("missing target %s: %v", v.Name, items)
 					}
-					if v.id == "local" && slices.Contains(items, v.name) {
+					if v.ID == "local" && slices.Contains(items, v.Name) {
 						t.Fatal("local device offered")
 					}
 				}
@@ -97,7 +97,7 @@ func scenarioSendDeviceMenu(t *testing.T) {
 						t.Fatal(err)
 					}
 					waitFixtureView(t, tt, func() bool { return !d.live.Delivery.Sending() })
-					ops, err := fixtureSession(d.live).Client.Operations(t.Context(), api.OperationsFilter{HistoryID: d.selected})
+					ops, err := fixtureSession(d.live).Client.Operations(t.Context(), api.OperationsFilter{HistoryID: d.live.read.Selected})
 					if err != nil || len(ops) != 1 {
 						t.Fatalf("expected one send operation: %v, %v", ops, err)
 					}
@@ -105,9 +105,9 @@ func scenarioSendDeviceMenu(t *testing.T) {
 						targets = append(targets, status.TargetID)
 					}
 					var want []string
-					for _, device := range d.devices {
-						if device.id != "local" && (target == "所有设备" || device.name == target) {
-							want = append(want, device.id)
+					for _, device := range d.live.read.Sources {
+						if device.ID != "local" && (target == "所有设备" || device.Name == target) {
+							want = append(want, device.ID)
 						}
 					}
 					if !slices.Equal(targets, want) {

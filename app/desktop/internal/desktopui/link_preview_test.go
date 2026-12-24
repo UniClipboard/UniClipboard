@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
@@ -69,25 +71,25 @@ func TestLinkPreviewDetailAndGridCardsRender(t *testing.T) {
 			Tags:   []string{"builtin:link"},
 		},
 	})
-	desk.d.entries[0].linkPreview = &linkPreviewInfo{
-		siteName:    "Unic Docs",
-		title:       "异步历史富化能力（Enricher）指南",
-		description: "了解如何基于 OG 封面图构建语义链接卡片与派生搜索索引。",
-		canonical:   "https://docs.unic.example/guide/enricher",
-		favicon:     fav,
-		thumbnail:   &historyImage{bitmap: og, width: 640, height: 360},
+	desk.d.live.read.Rows[0].LinkPreview = &browse.Link{
+		SiteName:    "Unic Docs",
+		Title:       "异步历史富化能力（Enricher）指南",
+		Description: "了解如何基于 OG 封面图构建语义链接卡片与派生搜索索引。",
+		Canonical:   "https://docs.unic.example/guide/enricher",
+		Favicon:     fav,
+		Thumbnail:   &browse.Image{Bitmap: og, Width: 640, Height: 360},
 	}
-	desk.d.entries[1].linkPreview = &linkPreviewInfo{
-		siteName:    "Unic Blog",
-		title:       "无封面图链接预览卡片",
-		description: "仅展示站点图标、标题、简介与集成 URL 尾栏。",
-		favicon:     fav,
+	desk.d.live.read.Rows[1].LinkPreview = &browse.Link{
+		SiteName:    "Unic Blog",
+		Title:       "无封面图链接预览卡片",
+		Description: "仅展示站点图标、标题、简介与集成 URL 尾栏。",
+		Favicon:     fav,
 	}
 
 	snapDir := os.Getenv("UNIC_LINK_PREVIEW_SNAP_DIR")
 	for _, layout := range []string{"list", "grid"} {
 		for _, theme := range []string{"light", "dark"} {
-			desk.d.layout = layout
+			desk.d.live.read.Layout = layout
 			desk.d.theme = theme
 			desk.d.detailOpen = true
 			desk.d.inspector = true
@@ -99,7 +101,7 @@ func TestLinkPreviewDetailAndGridCardsRender(t *testing.T) {
 				{id: "l-text-only", wantText: "无封面图链接预览卡片"},
 				{id: "l-fallback", wantText: "https://plain.unic.example/raw"},
 			} {
-				desk.d.selected = tc.id
+				desk.d.live.read.Selected = tc.id
 				desk.d.list.Select(tc.id)
 				tt := ui.NewTesterWith(desk.View, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				if !tt.HasText(tc.wantText) {

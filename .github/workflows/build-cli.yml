@@ -132,7 +132,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ matrix.target == 'darwin-arm64' && github.repository == 'UniClipboard/UniClipboard'
+          && github.ref == 'refs/heads/main' && github.ref_protected && vars.UNIC_MACBOOK != 'off'
+          && !inputs.distribution && needs.prepare.outputs.source_sha == github.sha
+          && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+          && github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/build-cli.yml@refs/heads/main'
+          && format('unic-mac-{0}-{1}-cli', github.run_id, github.run_attempt) || matrix.runner }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -146,7 +152,9 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          cache: ${{ runner.environment == 'github-hosted' }}
       - uses: actions/setup-python@v6
+        if: runner.environment == 'github-hosted'
         with:
           python-version: '3.13'
       - name: Import Apple distribution identity

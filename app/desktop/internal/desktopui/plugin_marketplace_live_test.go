@@ -168,7 +168,7 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("live marketplace view", func() bool {
-		return d.pluginSettings.view == "marketplace" && tt.HasText("如何使用") && tt.HasText("隐私与安全")
+		return tt.HasText("返回列表") && tt.HasText("如何使用") && tt.HasText("隐私与安全")
 	})
 	saveShot(tt, "02-marketplace-live.png")
 
@@ -243,7 +243,7 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 		t.Fatalf("click unic.wenshushu detail button: %v", err)
 	}
 	wait2("running Wenshushu detail", func() bool {
-		return d2.pluginSettings.id == "unic.wenshushu" && tt2.HasText("运行中") && tt2.HasText("通过文叔叔临时分享")
+		return pluginRowSelected(tt2, "unic.wenshushu") && tt2.HasText("运行中") && tt2.HasText("通过文叔叔临时分享")
 	})
 	if tt2.HasText("插件设置") {
 		t.Fatalf("zero-config plugin must not show 插件设置: %v", tt2.Texts())

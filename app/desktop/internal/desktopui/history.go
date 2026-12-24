@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	pluginui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/plugins"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
@@ -712,7 +714,7 @@ func (d *viewState) historyGridCard(v entry) desktopkit.GridItem {
 		Text:          entryBodyText(v),
 		Time:          shortTime,
 		Meta:          meta,
-		SourceIcon:    d.syncPluginImage(v.sourceBackendID),
+		SourceIcon:    d.plugins.SyncImage(v.sourceBackendID),
 		SourceAppName: v.sourceAppName,
 		SourceAppIcon: v.sourceAppIcon,
 		Pinned:        v.pinned,
@@ -786,7 +788,7 @@ func (d *viewState) historyListRow(v entry) desktopkit.ItemListItem {
 	title, excerpt := d.historyRowText(v)
 	shortTime := strings.TrimPrefix(strings.TrimPrefix(d.entryDisplayDate(v), "今天 "), "昨天 ")
 	sourceName := d.historySourceName(v)
-	sourceIcon := d.syncPluginImage(v.sourceBackendID)
+	sourceIcon := d.plugins.SyncImage(v.sourceBackendID)
 	meta := d.historyRowMetadata(v, sourceName, sourceIcon)
 	row := desktopkit.ItemListItem{
 		ID:            v.id,
@@ -967,10 +969,8 @@ func (d *viewState) handleHistoryListEvent(items []entry) {
 }
 
 func (d *viewState) actionPluginLabel(pluginID string) string {
-	for _, entry := range builtinPluginEntries {
-		if entry.id == pluginID {
-			return d.tr(entry.name)
-		}
+	if name := pluginui.BuiltinName(pluginID); name != "" {
+		return d.tr(name)
 	}
 	return pluginID
 }
@@ -1110,7 +1110,7 @@ func (d *viewState) revealHistoryItem(id string) {
 
 func (d *viewState) historySourceName(v entry) string {
 	if v.sourceBackendID != "" {
-		if name := d.syncPluginName(v.sourceBackendID); name != "" {
+		if name := d.plugins.SyncName(v.sourceBackendID); name != "" {
 			return name
 		}
 	}
@@ -1268,7 +1268,7 @@ func (d *viewState) renderHistoryDetailHeader(k desktopkit.Kit, v *entry, source
 	k.DetailHeader(desktopkit.DetailHeaderProps{}, func() {
 		k.KindBadge(desktopkit.KindBadgeProps{Kind: v.kind, Label: d.tr(kindName(v.kind)), Variant: desktopkit.KindPill})
 		ui.Row().Key("provenance").Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
-			if icon := d.syncPluginImage(v.sourceBackendID); icon != nil {
+			if icon := d.plugins.SyncImage(v.sourceBackendID); icon != nil {
 				ui.Image(func() ui.ImageSource { return icon }).Fit(ui.Contain).Key("source-icon").Style(style.Width(16), style.Height(16), style.NoShrink(true)).AccessHidden(true)
 			}
 			stamp := k.Text(sourceName+" · "+d.displayDate(v.date), desktopkit.TextProps{Role: desktopkit.RoleCallout, Tone: desktopkit.ToneSecondary, Truncate: true}).Key("device-time").Style(style.MinWidth(0))
@@ -1533,7 +1533,7 @@ func (d *viewState) renderHistoryDrawerBody(k desktopkit.Kit, item *entry, idx, 
 		ui.Column().Style(style.Padding(14, 18, 88)).Style(style.Gap(14)).Children(func() {
 			// Source and timestamp on the left, index counter on the right.
 			ui.Row().Key("sub-meta").Style(style.Align(style.Center), style.Gap(8), style.NoShrink(true)).Children(func() {
-				if icon := d.syncPluginImage(item.sourceBackendID); icon != nil {
+				if icon := d.plugins.SyncImage(item.sourceBackendID); icon != nil {
 					ui.Image(func() ui.ImageSource { return icon }).Fit(ui.Contain).Key("source-icon").Style(style.Width(16), style.Height(16), style.NoShrink(true)).AccessHidden(true)
 				}
 				ui.Text(sourceName+" · "+d.displayDate(item.date)).Key("sub").

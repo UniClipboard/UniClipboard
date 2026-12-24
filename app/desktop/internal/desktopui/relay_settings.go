@@ -98,7 +98,7 @@ func (d *viewState) relayEnabledRow(k desktopkit.Kit, cfg *form.Fields, save fun
 		Dim:         syncPaused,
 	}, nil, func() {
 		relaySwitch := cfg.Sync.Relay.Enabled
-		k.Switch(settingsValue(relaySwitch, func(next bool) {
+		k.Switch(desktopkit.SettingValue(relaySwitch, func(next bool) {
 			if l.busy || syncPaused || d.live.Cloud.Busy() {
 				d.publishView()
 				return
@@ -132,7 +132,7 @@ func (d *viewState) relayURLRow(k desktopkit.Kit, cfg *form.Fields, save func(),
 				defer d.publishView()
 				d.applyRelayURL(cfg, save, d.relay.urlDraft)
 			}
-			props := settingsDraft(&d.relay.urlDraft, desktopkit.TextFieldProps{
+			props := desktopkit.SettingDraft(&d.relay.urlDraft, desktopkit.TextFieldProps{
 				Label: d.tr("服务地址"), Placeholder: cfg.Sync.Relay.DefaultURL, Disabled: l.showBusy() || syncPaused,
 				Error: d.relay.urlErr, OnSubmit: submit,
 			})
@@ -191,7 +191,7 @@ func (d *viewState) relayMaxBytesRow(k desktopkit.Kit, cfg *form.Fields, save fu
 	}, nil, func() {
 		k.Select(desktopkit.SelectProps{
 			Label: d.tr("单次大小上限"),
-			Value: settingsValue(selectedBytes, func(next string) {
+			Value: desktopkit.SettingValue(selectedBytes, func(next string) {
 				if l.busy || relayDim {
 					return
 				}
@@ -306,7 +306,7 @@ func (d *viewState) relayAccessKeyRow(k desktopkit.Kit, cfg *form.Fields, syncPa
 func (d *viewState) relayAccessKeyEditor(k desktopkit.Kit, syncPaused bool) {
 	l := d.live
 	ui.Row().Key("relay-key-edit").Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-		props := settingsDraft(&d.relay.accessKeyDraft, desktopkit.TextFieldProps{
+		props := desktopkit.SettingDraft(&d.relay.accessKeyDraft, desktopkit.TextFieldProps{
 			Label: d.tr("接入密钥"), Placeholder: d.tr("输入接入密钥"), Password: true,
 			Disabled: l.showBusy() || syncPaused, Error: d.relay.accessKeyErr,
 			OnSubmit: func() {

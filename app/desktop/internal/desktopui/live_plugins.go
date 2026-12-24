@@ -2,146 +2,63 @@ package desktopui
 
 import (
 	"context"
+	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/plugins"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
+	pluginui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/plugins"
 	"github.com/uniclipboard/unic/internal/localdata"
 )
 
-func (d *viewState) retirePluginDetail() {
-	l, p := d.live, &d.pluginSettings
-	l.Plugins.Recover(p.form)
-	if p.form != nil && !p.form.Ready() {
-		p.form = nil
-	}
-	if p.management != nil {
-		p.management.clear()
-		p.management = nil
-	}
-	p.channelPair = weTypePairing{}
-}
-
-// Reconcile detail ownership on navigation and service changes. A rendered
-// form or management row does not create work when its controls remount.
-func (d *viewState) syncPluginDetail() {
-	l, p := d.live, &d.pluginSettings
-	if d.page != "plugins" && p.form == nil && !l.Plugins.Active() {
-		return
-	}
-	var item localdata.PluginInfo
-	if d.workspaceLayout != nil && d.page == "plugins" && p.id != "" {
-		item, _ = d.installedExternalPlugin(p.id)
-	}
-	invalidated := l.Plugins.Select(l.Context, l.Events.Post, l.History.ServiceID(), item)
-	if invalidated || !item.HasSettings {
-		p.form = nil
-	}
-	if invalidated {
-		p.channelPair = weTypePairing{}
-	}
-	if p.management != nil && !l.Plugins.Managing() {
-		p.management.clear()
-		p.management = nil
-	}
-	if item.HasSettings && p.form == nil && d.pluginInstallTask(pluginImplementationID(item)) == nil {
-		p.form = plugins.NewForm(item.ID)
-		d.requestPluginForm(item.ID, p.form, false)
-	}
-}
-
-func (d *viewState) requestPluginForm(id string, f *plugins.Form, save bool) {
-	l, p := d.live, &d.pluginSettings
-	if p.id != id || p.form != f {
-		return
-	}
-	report := func(status plugins.FormResult) {
-		switch status {
-		case plugins.FormTooLarge:
-			d.toastError(d.tr("插件设置超过大小限制。"), desktopkit.ToastOptions{ID: toastIDPluginFeedback})
-		case plugins.FormConflict:
-			d.toastError(d.tr("数据已变化。请刷新后重试。"), desktopkit.ToastOptions{ID: toastIDPluginFeedback})
-		case plugins.FormFailed:
-			d.toastError(d.tr("无法应用插件设置。请检查字段后重试。"), desktopkit.ToastOptions{ID: toastIDPluginFeedback})
-		}
-	}
-	if !save {
-		l.Plugins.ReadForm(l.Context, l.Events.Post, f, report)
-		l.scheduleWake()
-		return
-	}
-	if l.busy || !l.Plugins.FormReadSince.IsZero() {
-		return
-	}
-	run, status := l.Plugins.BeginSave(f)
-	if run == nil {
-		report(status)
-		return
-	}
-	l.startBusy("")
-	defer l.scheduleWake()
-	if !l.enqueue(func(ctx context.Context) func() {
-		apply := run(ctx)
-		return func() {
-			l.stopBusy()
-			if p.form != f || p.id != id {
-				return
+func (d *viewState) bindPlugins() {
+	l := d.live
+	d.plugins = pluginui.New(&l.Plugins, &l.Market, l.Settings, pluginui.Host{
+		Context: l.Context, Post: l.Events.Post, Request: l.Events.Request, Invalidate: l.Events.Invalidate,
+		ScheduleWake: l.scheduleWake, Backends: func() []localdata.SyncBackendInfo { return l.syncBackends },
+		Channel: l.Devices.Pairing.Channel, Channels: l.Devices.Channels,
+		Busy: func() bool { return l.busy }, ShowBusy: l.showBusy, Submit: l.submitPlugin,
+		SaveSettings: d.saveSettings, SettingsChanged: d.projectSavedSettings, ErrorMessage: l.errorMessage,
+		Publish: d.publishView, Back: d.returnToHistory, OpenPlugin: d.openPluginSettings,
+		CollapseSidebar: func() {
+			if d.compact {
+				d.sidebarHidden = true
 			}
-			report(apply())
-		}
-	}) {
-		l.stopBusy()
-	}
+		},
+		Translate: d.tr, TagLabel: d.tagLabel, Language: d.currentLanguage, Scale: func() float32 { return zoomScale(d.zoomStep) }, Toasts: &d.toasts,
+	})
 }
 
-func (d *viewState) setExternalPluginEnabled(id string, on bool) {
-	l, p := d.live, &d.pluginSettings
+// Plugin saves, activation and channel pairing use the same exclusion as
+// other Desktop writes. Marketplace installs retain their independent jobs.
+func (l *viewBinding) submitPlugin(job func(context.Context) func(), budget time.Duration) bool {
 	if l.busy {
-		return
+		return false
 	}
-	item, ok := d.installedExternalPlugin(id)
-	if !ok {
-		item.ID = id
-	}
-	edit, run := l.Plugins.Enabled(item, on)
-	if edit != nil {
-		d.editSettingsThen(edit, func() {
-			l.Market.ApplyEnabled(id, on, nil)
-		})
-		d.publishView()
-		return
-	}
-	if run == nil {
-		return
-	}
-	p.installError, p.installNotice = "", ""
-	generation := l.Plugins.Generation()
-	page, view, instance, selection := d.page, p.view, p.id, p.marketSelected
 	l.startBusy("")
 	defer l.scheduleWake()
-	if !l.enqueue(func(ctx context.Context) func() {
-		info, err := run(ctx)
+	run := func(ctx context.Context) func() {
+		apply := job(ctx)
 		return func() {
-			l.stopBusy()
-			l.Events.Request(refresh.Plugins | refresh.Devices | refresh.Config)
-			if generation != l.Plugins.Generation() {
-				return
-			}
-			if err != nil {
-				message := "停用失败"
-				if on {
-					message = "启动失败"
-				}
-				p.installError = d.tr(message) + " · " + l.errorMessage(err)
-				d.toastError(p.installError, desktopkit.ToastOptions{ID: toastIDPluginFeedback})
-				return
-			}
-			l.Market.ApplyEnabled(id, on, &info)
-			if on && info.NeedsSettings && d.page == page && p.view == view && p.id == instance && p.marketSelected == selection {
-				p.id, p.view, p.form = id, "", nil
-			}
+			defer l.stopBusy()
+			apply()
 		}
-	}) {
-		l.stopBusy()
 	}
+	if budget == 0 {
+		if l.enqueue(run) {
+			return true
+		}
+	} else if l.enqueueWithin(run, budget) {
+		return true
+	}
+	l.stopBusy()
+	return false
+}
+
+func (d *viewState) openPluginSettings(instanceID string) {
+	d.quickLook = false
+	d.tagsOpen = false
+	d.tagEditor = tagEditorState{}
+	d.actionResult = actionResultState{}
+	d.confirm = nil
+	d.activateWorkspace("plugins")
+	d.plugins.Open(instanceID)
+	d.publishView()
 }

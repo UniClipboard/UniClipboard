@@ -141,7 +141,7 @@ func (d *viewState) deliveryTargetItem(idPrefix string, t delivery.Target) deskt
 		Retryable:    retryTarget != "", RetryTarget: retryTarget,
 	}
 	if external {
-		item.Image = d.syncPluginImage(string(t.BackendID))
+		item.Image = d.plugins.SyncImage(string(t.BackendID))
 	}
 	formatBytes := func(p *engineapi.TransferProgress) string {
 		if p == nil || p.TotalBytes <= 0 {
@@ -218,14 +218,14 @@ func (d *viewState) historyBackendItems(v *entry) []desktopkit.DeliveryTargetIte
 			continue
 		}
 		name := d.channelDisplayName(backend.BackendID)
-		if pluginName := d.syncPluginName(backend.BackendID); pluginName != "" && pluginName != name {
+		if pluginName := d.plugins.SyncName(backend.BackendID); pluginName != "" && pluginName != name {
 			name = pluginName + " · " + name
 		}
 		item := desktopkit.DeliveryTargetItem{
 			ID:     backend.BackendID,
 			Label:  name,
 			Icon:   desktopkit.IconLink,
-			Image:  d.syncPluginImage(backend.BackendID),
+			Image:  d.plugins.SyncImage(backend.BackendID),
 			Status: d.tr(syncStateLabel(backend.State)),
 			Tone:   syncStateTone(backend.State),
 		}

@@ -283,9 +283,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}
 
 	// 2. Plugins: toggling a built-in plugin switch in the header must not flash unrelated "检查更新" toolbar button.
-	d.page = "plugins"
-	d.pluginSettings.id = "builtin.classify"
-	d.pluginSettings.view = ""
+	d.openPluginSettings("builtin.classify")
 	d.live.Market.Loaded = true
 	d.publishView()
 	tt.Frame()

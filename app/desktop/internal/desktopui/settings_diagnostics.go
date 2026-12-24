@@ -104,7 +104,7 @@ func (d *viewState) diagnosticsSettings(k desktopkit.Kit, cfg *form.Fields, save
 		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label: label, Description: d.tr("仅在本机记录活动和性能数据。关闭后立即停止采集，保留已有记录。"),
 		}, nil, func() {
-			k.Switch(settingsValue(cfg.AuditEnabled, func(next bool) {
+			k.Switch(desktopkit.SettingValue(cfg.AuditEnabled, func(next bool) {
 				if l.busy {
 					return
 				}
@@ -151,7 +151,7 @@ func (d *viewState) diagnosticsPrivacyGroup(k desktopkit.Kit, cfg *form.Fields, 
 			Label:       d.tr("发送使用数据与诊断"),
 			Description: d.tr("总开关关闭后立即停止遥测上传，并保留下方各信号的选择。"),
 		}, nil, func() {
-			k.Switch(settingsValue(cfg.Telemetry.Enabled, func(next bool) {
+			k.Switch(desktopkit.SettingValue(cfg.Telemetry.Enabled, func(next bool) {
 				if l.busy {
 					return
 				}
@@ -194,7 +194,7 @@ func (d *viewState) diagnosticsPrivacyGroup(k desktopkit.Kit, cfg *form.Fields, 
 
 				settingsPill(k, label, tone, false, true)
 			}, func() {
-				k.Switch(settingsValue(*sig.value, func(next bool) {
+				k.Switch(desktopkit.SettingValue(*sig.value, func(next bool) {
 					if l.busy {
 						return
 					}
@@ -255,7 +255,7 @@ func (d *viewState) diagnosticsLogLevelsGroup(k desktopkit.Kit, cfg *form.Fields
 			}, func() {
 				k.Select(desktopkit.SelectProps{
 					Label: d.tr(row.label),
-					Value: settingsValue(*row.value, func(next string) {
+					Value: desktopkit.SettingValue(*row.value, func(next string) {
 						if l.busy {
 							return
 						}

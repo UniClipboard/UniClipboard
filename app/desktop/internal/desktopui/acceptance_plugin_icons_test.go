@@ -8,6 +8,7 @@ import (
 	"image/draw"
 	"image/png"
 	"testing"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -62,29 +63,29 @@ func scenarioSharedPluginIcons(t *testing.T) {
 		draw          func(*viewState, desktopkit.Kit)
 	}{
 		{"market-card", pluginName, true, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.marketplaceCard(k, d.live.Market.Catalog.Plugins[0], false)
+			d.plugins.Workspace(k).Body()
 		}},
 		{"market-detail", pluginName, true, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.marketplaceDetailInspector(k, d.live.Market.Catalog.Plugins[0])
+			d.plugins.Workspace(k).Body()
 		}},
 		{"sidebar-external-plugin-enabled", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.live.Market.Installed[0].Configured = true
-			ws := d.pluginsWorkspace(k)
+			ws := d.plugins.Workspace(k)
 			ws.Props.Sidebar()
 		}},
 		{"sidebar-external-plugin-disabled", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			ws := d.pluginsWorkspace(k)
+			ws := d.plugins.Workspace(k)
 			ws.Props.Sidebar()
 		}},
 		{"order-stage-row", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.live.Market.Installed[0].Configured = true
-			d.pluginsOrderView(k, settings.Fields(cfg))
+			d.plugins.Workspace(k).Body()
 		}},
 		{"installed-detail", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.externalPluginDetail(k, d.live.Market.Installed[0], settings.Fields(cfg))
+			d.plugins.Workspace(k).Body()
 		}},
 		{"missing-image-fallback", pluginName, false, false, "", func(d *viewState, k desktopkit.Kit) {
-			d.externalPluginDetail(k, d.live.Market.Installed[0], settings.Fields(cfg))
+			d.plugins.Workspace(k).Body()
 		}},
 		{"channel-detail", channelName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.peers.Select("channel:" + channelID)
@@ -124,6 +125,7 @@ func scenarioSharedPluginIcons(t *testing.T) {
 				syncBackends: []api.SyncBackendInfo{{ID: instanceID, ImplementationID: pluginID, State: "running", ExternalChannels: true}},
 			})
 			fixtureSession(d.live).Devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: channelID, Kind: "external", Name: channelName, BackendID: instanceID, Enabled: true}}}, false)
+			d.bindPlugins()
 			d.bindDevices()
 			marketEntry, item := market, installed
 			if sample.inMarket {
@@ -137,11 +139,43 @@ func scenarioSharedPluginIcons(t *testing.T) {
 			d.live.Market.Catalog = api.PluginMarketplace{Version: 1, Plugins: []api.MarketplaceEntry{marketEntry}}
 			d.projectLiveSyncChannels()
 			k := desktopkit.Kit{}
+			switch sample.name {
+			case "market-card", "market-detail":
+				d.page = "plugins"
+			case "order-stage-row":
+				d.page = "plugins"
+				sidebar := ui.NewTester(func() { k.Apply(); d.plugins.Workspace(k).Props.Sidebar() }, 320, 800)
+				if err := sidebar.Click("执行顺序"); err != nil {
+					t.Fatal(err)
+				}
+				sidebar.Frame()
+				if !pluginRowSelected(sidebar, "执行顺序") {
+					t.Fatal("expected the order view")
+				}
+				sidebar.Close()
+			case "installed-detail", "missing-image-fallback":
+				d.page = "plugins"
+				d.plugins.Open(pluginID)
+			}
 			view := ui.NewTester(func() {
 				k.Apply()
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12), s.Background(s.RGB(255, 255, 255))).
 					Children(func() { sample.draw(d, k) })
 			}, 800, 640)
+			if sample.name == "market-detail" {
+				if err := view.Click(pluginName); err != nil {
+					t.Fatal(err)
+				}
+				view.Frame()
+				if _, ok := view.AccessByRole(ui.RoleRegion, pluginName); !ok {
+					t.Fatal("plugin detail is not visible")
+				}
+			}
+			if sample.name == "order-stage-row" {
+				// SettingsContent scrolls the sync stage below the overview and processors.
+				view.Scroll(ui.Point{X: 400, Y: 320}, 0, 640)
+				view.Advance(350 * time.Millisecond)
+			}
 			proof.Capture(t, view)
 			view.Frame()
 			if sample.expandSummary != "" {

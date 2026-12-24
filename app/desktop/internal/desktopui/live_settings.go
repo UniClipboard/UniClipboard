@@ -56,9 +56,6 @@ func (d *viewState) renderLiveSettingsContent(k desktopkit.Kit, page string) {
 	case "developer":
 		d.developerSettings(k, &cfg, func() { save(d.live.Settings.TransportPolicy(cfg.Sync.TransportPolicy)) })
 
-	case "plugins":
-		d.builtinPluginsContent(k)
-
 	case "cloud":
 		d.cloudSettingsContent(k, &cfg)
 
@@ -87,7 +84,7 @@ func liveSettingsGroup(k desktopkit.Kit, id, title string, body func()) {
 func (d *viewState) liveSettingsToggle(k desktopkit.Kit, save func(), id, label, desc string, value *bool, dim, disabled bool) {
 	l := d.live
 	k.SettingsRow(desktopkit.SettingsRowProps{Label: label, Description: desc, Dim: dim}, nil, func() {
-		k.Switch(settingsValue(*value, func(next bool) {
+		k.Switch(desktopkit.SettingValue(*value, func(next bool) {
 			if l.busy {
 				return
 			}
@@ -112,7 +109,7 @@ func (d *viewState) liveSettingsNumber(k desktopkit.Kit, save func(), id, label,
 			opts = append(opts, desktopkit.SelectItem{Value: strconv.Itoa(n), Label: text})
 		}
 		v := strconv.Itoa(*value)
-		k.Select(desktopkit.SelectProps{Label: label, Value: settingsValue(v, func(next string) {
+		k.Select(desktopkit.SelectProps{Label: label, Value: desktopkit.SettingValue(v, func(next string) {
 			if l.busy {
 				return
 			}
@@ -158,7 +155,7 @@ func (d *viewState) languageAndDeviceSettings(k desktopkit.Kit) {
 			Description: d.tr("其他已配对设备将看到此名称，按回车保存。"),
 		}, nil, func() {
 			ui.Box().Key("device-name-box").Style(s.Width(220)).Children(func() {
-				k.TextField(settingsDraft(&d.deviceName, desktopkit.TextFieldProps{Label: d.tr("设备名称"), OnSubmit: func() {
+				k.TextField(desktopkit.SettingDraft(&d.deviceName, desktopkit.TextFieldProps{Label: d.tr("设备名称"), OnSubmit: func() {
 					if !l.busy && strings.TrimSpace(d.deviceName) != "" {
 						d.editSettings(d.live.Settings.DeviceName(strings.TrimSpace(d.deviceName)))
 						d.publishView()
@@ -224,7 +221,7 @@ func (d *viewState) renderStartupSettings(k desktopkit.Kit, state startupSetting
 		}, nil, func() {
 			k.Select(desktopkit.SelectProps{
 				Label: d.tr("运行模式"),
-				Value: settingsValue(state.mode, func(next string) {
+				Value: desktopkit.SettingValue(state.mode, func(next string) {
 					if l.busy {
 						return
 					}
@@ -375,7 +372,7 @@ func (d *viewState) developerSettings(k desktopkit.Kit, cfg *form.Fields, save f
 			Label:       d.tr("自定义传输策略"),
 			Description: d.tr("开启后，本机出站发送仅使用下方勾选的传输通道，可自由组合，重启后保持生效。"),
 		}, nil, func() {
-			k.Switch(settingsValue(tp.Enabled, func(next bool) {
+			k.Switch(desktopkit.SettingValue(tp.Enabled, func(next bool) {
 				if l.busy {
 					return
 				}
@@ -428,7 +425,7 @@ func (d *viewState) syncFileLimitSettings(k desktopkit.Kit) {
 				if !slices.Contains(presets, current) {
 					items = append(items, desktopkit.SelectItem{Value: value, Label: value + " B"})
 				}
-				k.Select(desktopkit.SelectProps{Label: label, Value: settingsValue(value, func(next string) {
+				k.Select(desktopkit.SelectProps{Label: label, Value: desktopkit.SettingValue(value, func(next string) {
 					if l.busy {
 						return
 					}
@@ -594,7 +591,7 @@ func (d *viewState) quickPanelShortcutSettings(k desktopkit.Kit, cfg *form.Field
 			Label: d.tr("双击修饰键打开快捷面板"),
 		}, nil, func() {
 			k.Select(desktopkit.SelectProps{
-				Label: d.tr("双击修饰键打开快捷面板"), Value: settingsValue(cfg.Desktop.QuickPanelDoubleTap, func(next string) {
+				Label: d.tr("双击修饰键打开快捷面板"), Value: desktopkit.SettingValue(cfg.Desktop.QuickPanelDoubleTap, func(next string) {
 					if l.busy {
 						return
 					}
@@ -613,7 +610,7 @@ func (d *viewState) quickPanelShortcutSettings(k desktopkit.Kit, cfg *form.Field
 		}, nil, func() {
 			k.Select(desktopkit.SelectProps{
 				Label: d.tr("后台缓存"),
-				Value: settingsValue(cfg.Desktop.QuickPanelCacheOrDefault(), func(next string) {
+				Value: desktopkit.SettingValue(cfg.Desktop.QuickPanelCacheOrDefault(), func(next string) {
 					if l.busy {
 						return
 					}
@@ -672,7 +669,7 @@ func (d *viewState) quickPanelPositionSettings(k desktopkit.Kit) {
 			}, nil, func() {
 				k.Select(desktopkit.SelectProps{
 					Label: d.tr("弹出位置"),
-					Value: settingsValue(state.position, func(next string) {
+					Value: desktopkit.SettingValue(state.position, func(next string) {
 						if l.busy {
 							return
 						}
@@ -691,7 +688,7 @@ func (d *viewState) quickPanelPositionSettings(k desktopkit.Kit) {
 				Label:       d.tr("向上弹出时反转布局"),
 				Description: d.tr("跟随鼠标或输入框在屏幕下方向上弹出时，将搜索框与最新条目贴近光标，列表由下往上排列。"),
 			}, nil, func() {
-				k.Switch(settingsValue(state.flipAbove, func(next bool) {
+				k.Switch(desktopkit.SettingValue(state.flipAbove, func(next bool) {
 					if l.busy {
 						return
 					}
@@ -721,7 +718,7 @@ func (d *viewState) floatingStackSettings(k desktopkit.Kit, cfg *form.Fields, sa
 				Label:       d.tr("临时接管系统粘贴键"),
 				Description: d.tr("悬浮队列非空时按 ⌘V / Ctrl+V 直接顺序粘贴，空栈或退出自动恢复；关闭后仅使用专用粘贴键。"),
 			}, nil, func() {
-				k.Switch(settingsValue(interceptOn, func(next bool) {
+				k.Switch(desktopkit.SettingValue(interceptOn, func(next bool) {
 					if l.busy {
 						return
 					}
@@ -743,7 +740,7 @@ func (d *viewState) actionCueSettings(k desktopkit.Kit, cfg *form.Fields, save f
 			Label:       d.tr("启用动作轻提示"),
 			Description: d.tr("匹配已启用的轻提示插件动作时，在屏幕下方弹出不抢占焦点的胶囊提示。"),
 		}, nil, func() {
-			k.Switch(settingsValue(cueOn, func(next bool) {
+			k.Switch(desktopkit.SettingValue(cueOn, func(next bool) {
 				if l.busy {
 					return
 				}
@@ -761,7 +758,7 @@ func (d *viewState) actionCueSettings(k desktopkit.Kit, cfg *form.Fields, save f
 		}, nil, func() {
 			k.Select(desktopkit.SelectProps{
 				Label: d.tr("临时触发快捷键"),
-				Value: settingsValue(cueKey, func(next string) {
+				Value: desktopkit.SettingValue(cueKey, func(next string) {
 					if l.busy {
 						return
 					}
@@ -783,7 +780,7 @@ func (d *viewState) actionCueSettings(k desktopkit.Kit, cfg *form.Fields, save f
 			Description: d.tr("默认仅对其他设备同步的内容弹出轻提示；开启后，声明支持本机复制的插件也会在复制时提示。"),
 			Dim:         !cueOn,
 		}, nil, func() {
-			k.Switch(settingsValue(allowLocal, func(next bool) {
+			k.Switch(desktopkit.SettingValue(allowLocal, func(next bool) {
 				if l.busy {
 					return
 				}
@@ -806,7 +803,7 @@ func (d *viewState) quickOpenSettings(k desktopkit.Kit, cfg *form.Fields, save f
 				Label:       d.tr(label),
 				Description: d.tr(desc),
 			}, nil, func() {
-				k.Switch(settingsValue(v, func(next bool) {
+				k.Switch(desktopkit.SettingValue(v, func(next bool) {
 					if l.busy {
 						return
 					}
@@ -852,7 +849,7 @@ func (d *viewState) quickPanelShortcutPresetRow(k desktopkit.Kit, cfg *form.Fiel
 		preset := cfg.Desktop.QuickPanelShortcutForPlatform()
 		k.Select(desktopkit.SelectProps{
 			Label: d.tr("全局快捷键"),
-			Value: settingsValue(preset, func(next string) {
+			Value: desktopkit.SettingValue(preset, func(next string) {
 				if l.busy {
 					return
 				}
@@ -876,7 +873,7 @@ func (d *viewState) actionCueDurationRow(k desktopkit.Kit, cfg *form.Fields, cue
 	}, nil, func() {
 		k.Select(desktopkit.SelectProps{
 			Label: d.tr("显示时长"),
-			Value: settingsValue(durVal, func(next string) {
+			Value: desktopkit.SettingValue(durVal, func(next string) {
 				if l.busy {
 					return
 				}

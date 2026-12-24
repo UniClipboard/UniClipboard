@@ -77,7 +77,7 @@ func (d *viewState) notificationSettingsContent(k desktopkit.Kit, cfg *form.Fiel
 			Description: d.tr("接收来自 Unic 的系统级桌面通知。关闭后仍会在应用内保留红点提醒。"),
 		}, nil, func() {
 			val := masterOn
-			k.Switch(settingsValue(val, func(next bool) {
+			k.Switch(desktopkit.SettingValue(val, func(next bool) {
 				if l.busy {
 					return
 				}
@@ -93,7 +93,7 @@ func (d *viewState) notificationSettingsContent(k desktopkit.Kit, cfg *form.Fiel
 			Dim:         !masterOn,
 		}, nil, func() {
 			val := pairingOn
-			k.Switch(settingsValue(val, func(next bool) {
+			k.Switch(desktopkit.SettingValue(val, func(next bool) {
 				if l.busy {
 					return
 				}

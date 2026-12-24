@@ -1,4 +1,4 @@
-package desktopui
+package plugins
 
 import (
 	"context"
@@ -25,8 +25,8 @@ func isWeType(item localdata.PluginInfo) bool {
 	return item.ExternalChannels && item.ImplementationID == "unic.wxime"
 }
 
-func (d *viewState) channelForPlugin(id string) *desktopmodel.ExternalChannel {
-	channels := d.live.Devices.Channels()
+func (d *Page) channelForPlugin(id string) *desktopmodel.ExternalChannel {
+	channels := d.host.Channels()
 	for i := range channels {
 		if channels[i].BackendID == id {
 			return &channels[i]
@@ -35,16 +35,15 @@ func (d *viewState) channelForPlugin(id string) *desktopmodel.ExternalChannel {
 	return nil
 }
 
-func (d *viewState) weTypePairingContent(k desktopkit.Kit, item localdata.PluginInfo, status string, canPair bool) {
-	l := d.live
-	p := &d.pluginSettings.channelPair
+func (d *Page) weTypePairingContent(k desktopkit.Kit, item localdata.PluginInfo, status string, canPair bool) {
+	p := &d.state.channelPair
 	type connection struct {
 		present, enabled bool
 		name             string
 	}
 	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("微信输入法共享空间")}, func() {
 		ui.DynamicOn(func() connection {
-			d.updates.plugins.Signal().Get()
+			d.revision.Signal().Get()
 			if ch := d.channelForPlugin(item.ID); ch != nil {
 				return connection{true, ch.Enabled, ch.Name}
 			}
@@ -70,10 +69,10 @@ func (d *viewState) weTypePairingContent(k desktopkit.Kit, item localdata.Plugin
 				return
 			}
 			code := ui.NewSignal(p.code)
-			pairing := func() bool { d.updates.plugins.Signal().Get(); return p.busy }
+			pairing := func() bool { d.revision.Signal().Get(); return p.busy }
 			busy := func() bool { return pairing() || d.pluginBusy() }
 			submit := func() {
-				if p.busy || l.busy || len(code.Peek()) != 6 {
+				if p.busy || d.host.Busy() || len(code.Peek()) != 6 {
 					return
 				}
 				p.code = code.Peek()
@@ -101,20 +100,19 @@ func (d *viewState) weTypePairingContent(k desktopkit.Kit, item localdata.Plugin
 	})
 }
 
-func (d *viewState) weTypeConnectionOptions(k desktopkit.Kit, item localdata.PluginInfo, canPair bool) {
-	l := d.live
-	p := &d.pluginSettings.channelPair
+func (d *Page) weTypeConnectionOptions(k desktopkit.Kit, item localdata.PluginInfo, canPair bool) {
+	p := &d.state.channelPair
 	open := ui.NewSignal(p.optionsOpen)
 	ui.Watch(open.Get, func(next, _ bool) { p.optionsOpen = next })
 	k.Disclosure(d.tr("连接选项"), open, func() {
 		if canPair {
 			ui.Show(func() bool {
-				d.updates.plugins.Signal().Get()
+				d.revision.Signal().Get()
 				return d.channelForPlugin(item.ID) == nil
 			}, func() {
 				k.Button(d.tr("恢复已有连接"), desktopkit.ButtonProps{}).Key("resume").
 					Disabled(func() bool { return d.pluginBusy() || p.busy }).OnClick(func() {
-					if !l.busy && !p.busy {
+					if !d.host.Busy() && !p.busy {
 						d.pairWeType(item.ID, true)
 					}
 				})
@@ -124,36 +122,32 @@ func (d *viewState) weTypeConnectionOptions(k desktopkit.Kit, item localdata.Plu
 	})
 }
 
-func (d *viewState) pairWeType(id string, resume bool) {
-	l := d.live
-	p := &d.pluginSettings.channelPair
-	if l.busy || p.busy {
+func (d *Page) pairWeType(id string, resume bool) {
+	p := &d.state.channelPair
+	if d.host.Busy() || p.busy {
 		return
 	}
-	item, ok := d.installedExternalPlugin(id)
-	if !ok || d.pluginSettings.id != id {
+	item, ok := d.market.Find(id)
+	if !ok || d.state.id != id {
 		return
 	}
-	run := l.Plugins.PairChannel(item, l.syncBackends, p.code, resume)
+	run := d.instances.PairChannel(item, d.host.Backends(), p.code, resume)
 	if run == nil {
 		return
 	}
-	l.Events.Invalidate(refresh.Devices)
+	d.host.Invalidate(refresh.Devices)
 	p.code, p.message = "", ""
-	d.toastDismiss(toastIDWeTypePair)
+	d.host.Toasts.Dismiss(toastIDWeTypePair)
 	p.busy = true
 	attempt := new(bool)
 	p.attempt = attempt
-	l.startBusy("")
-	defer d.publishView()
-	defer l.scheduleWake()
-	if !l.enqueueWithin(func(ctx context.Context) func() {
+	defer d.host.Publish()
+	if !d.host.Submit(func(ctx context.Context) func() {
 		finish := run(ctx)
 		return func() {
 			result := finish()
-			l.stopBusy()
-			l.Events.Request(refresh.Devices | refresh.Plugins)
-			if d.pluginSettings.id != id || p.attempt != attempt {
+			d.host.Request(refresh.Devices | refresh.Plugins)
+			if d.state.id != id || p.attempt != attempt {
 				return
 			}
 			p.busy, p.attempt = false, nil
@@ -168,11 +162,10 @@ func (d *viewState) pairWeType(id string, resume bool) {
 				p.message = "未能加入共享空间。请检查微信输入法并重试。"
 			}
 			if p.message != "" {
-				d.toastError(d.tr(p.message), desktopkit.ToastOptions{ID: toastIDWeTypePair})
+				d.host.Toasts.Error(d.tr(p.message), desktopkit.ToastOptions{ID: toastIDWeTypePair})
 			}
 		}
 	}, plugins.PairTimeout) {
 		p.busy, p.attempt = false, nil
-		l.stopBusy()
 	}
 }

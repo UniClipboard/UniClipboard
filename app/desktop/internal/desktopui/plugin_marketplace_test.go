@@ -25,6 +25,22 @@ import (
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
+func pluginRowSelected(tt *ui.Tester, label string) bool {
+	row, ok := tt.AccessByRole(ui.RoleListItem, label)
+	return ok && row.Selected
+}
+
+func selectMarketCard(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	if err := tt.Click(label); err != nil {
+		t.Fatalf("open %q: %v", label, err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	if !tt.HasText("返回列表") || !tt.HasText(label) {
+		t.Fatalf("expected market detail for %q", label)
+	}
+}
+
 func focusPluginTextField(t *testing.T, tt *ui.Tester, label string) {
 	t.Helper()
 	field, ok := tt.AccessByRole(ui.RoleTextField, label)
@@ -266,7 +282,9 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 		mu.Lock()
 		marketIcon = next
 		mu.Unlock()
-		d.refreshMarketplace()
+		if err := tt.Click("检查更新"); err != nil {
+			t.Fatal(err)
+		}
 		wait("refreshed marketplace icon", func() bool {
 			return !d.live.Market.Loading() && d.live.Market.Catalog.Plugins[0].Icon == next
 		})
@@ -294,7 +312,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	tt.Advance(350 * time.Millisecond)
 	focusPluginTextField(t, tt, "仓库链接")
 	tt.Type(manualRepo)
-	if d.pluginSettings.manualRepo != manualRepo {
+	if field, ok := tt.AccessByRole(ui.RoleTextField, "仓库链接"); !ok || field.Value != manualRepo {
 		t.Fatalf("manual install URL editor did not publish its input; texts=%v", tt.Texts())
 	}
 	clickPluginDialogButton(t, tt, "从链接手动安装", "安装")
@@ -305,7 +323,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	}
 	// Manual dialog closes immediately so the page is not blocked; progress appears in the toast.
 	wait("manual install dialog closed and toast visible", func() bool {
-		return !d.pluginSettings.manualOpen && !tt.HasText("仓库链接") && !d.live.busy && tt.HasText("正在安装「unic-plugin-wxime」…") && tt.HasText("取消安装")
+		return !tt.HasText("仓库链接") && !d.live.busy && tt.HasText("正在安装「unic-plugin-wxime」…") && tt.HasText("取消安装")
 	})
 	tt.Advance(350 * time.Millisecond)
 	// Reopening manual install dialog while the same repo is installing shows busy state without allowing duplicate submit.
@@ -317,7 +335,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("manual install dialog reopened in loading state", func() bool {
-		return d.pluginSettings.manualOpen && tt.HasText("正在安装…")
+		return tt.HasText("仓库链接") && tt.HasText("正在安装…")
 	})
 	tt.Advance(350 * time.Millisecond)
 	bounds, ok := tt.Find("正在安装…")
@@ -359,7 +377,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	}
 	close(finishManual)
 	wait("manual install failure restores submit", func() bool {
-		return d.pluginSettings.manualOpen && !d.live.busy && d.pluginInstallTask(manualRepo) == nil && tt.HasText("安装失败：unic-plugin-wxime") && !tt.HasText("正在安装…")
+		return tt.HasText("仓库链接") && !d.live.busy && d.live.Market.Task(manualRepo) == nil && tt.HasText("安装失败：unic-plugin-wxime") && !tt.HasText("正在安装…")
 	})
 	if err := tt.Click("取消"); err != nil {
 		t.Fatal(err)
@@ -391,9 +409,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	}
 
 	// Inspect installed external plugin detail: verify running status is fixed (运行中, not 未运行) and action is visible.
-	d.pluginSettings.view = ""
-	d.pluginSettings.id = "unic.wenshushu"
-	d.live.wake()
+	d.openPluginSettings("unic.wenshushu")
 	tt.Advance(20 * time.Millisecond)
 	if !tt.HasText("运行中") {
 		t.Fatalf("expected non-sync running external plugin to show 运行中, texts=%v", tt.Texts())
@@ -410,7 +426,8 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 		t.Fatalf("click 卸载: %v", err)
 	}
 	wait("uninstall confirmation dialog", func() bool {
-		return d.pluginSettings.uninstallOpen && tt.HasText("卸载「文叔叔临时分享」？")
+		_, open := tt.AccessByRole(ui.RoleDialog, "卸载「文叔叔临时分享」？")
+		return open && tt.HasText("卸载「文叔叔临时分享」？")
 	})
 	tt.Advance(350 * time.Millisecond)
 	clickPluginDialogButton(t, tt, "卸载「文叔叔临时分享」？", "卸载")
@@ -730,9 +747,7 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 			defer desktop.Close()
 			d := desktop.d
 			d.theme = theme
-			d.page = "plugins"
-			d.pluginSettings.view = "marketplace"
-			d.pluginSettings.marketSelected = "unic.syncclipboard"
+			d.openPluginSettings("")
 
 			tt := ui.NewTesterWith(desktop.View, 1120, 860, ui.TesterOptions{Dark: dark})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 78})
@@ -866,8 +881,8 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 			}
 			tt.Advance(20 * time.Millisecond)
 			saveShot(tt, "tailcat-"+theme+".png")
-			if d.pluginSettings.id != "builtin.tailcat" || !tt.HasText("同步策略") || !tt.HasText("流水线阶段") {
-				t.Fatalf("expected Tailcat detail after sidebar click; id=%q texts=%v", d.pluginSettings.id, tt.Texts())
+			if !pluginRowSelected(tt, "跨网络同步") || !tt.HasText("同步策略") || !tt.HasText("流水线阶段") {
+				t.Fatalf("expected Tailcat detail after sidebar click; texts=%v", tt.Texts())
 			}
 			if _, ok := tt.AccessByRole(ui.RoleToolbar, "跨网络同步"); !ok {
 				t.Fatal("toolbar title did not follow the selected plugin")
@@ -879,8 +894,8 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 			}
 			tt.Advance(20 * time.Millisecond)
 			saveShot(tt, "order-"+theme+".png")
-			if d.pluginSettings.view != "order" || !tt.HasText("前置拦截 (Guard)") {
-				t.Fatalf("expected order view after sidebar click; view=%q", d.pluginSettings.view)
+			if !pluginRowSelected(tt, "执行顺序") || !tt.HasText("前置拦截 (Guard)") {
+				t.Fatalf("expected order view after sidebar click; texts=%v", tt.Texts())
 			}
 
 			// Clicking 高级设置 opens the split advanced settings view.
@@ -889,8 +904,8 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 			}
 			tt.Advance(20 * time.Millisecond)
 			saveShot(tt, "advanced-"+theme+".png")
-			if d.pluginSettings.view != "advanced" || !tt.HasText("插件市场镜像") || !tt.HasText("手动安装与开发调试") {
-				t.Fatalf("expected advanced view after sidebar click; view=%q", d.pluginSettings.view)
+			if !pluginRowSelected(tt, "高级设置") || !tt.HasText("插件市场镜像") || !tt.HasText("手动安装与开发调试") {
+				t.Fatalf("expected advanced view after sidebar click; texts=%v", tt.Texts())
 			}
 			// All three fixture summaries contain this punctuation. Search puts
 			// the featured entry back into the same grid as the other two.
@@ -1053,9 +1068,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 	desktop := fixtureDesktop(ctx, api.NewClient(sock))
 	defer desktop.Close()
 	d := desktop.d
-	d.page = "plugins"
-	d.pluginSettings.view = "marketplace"
-	d.pluginSettings.marketSelected = "unic.syncclipboard"
+	d.openPluginSettings("")
 
 	tt := ui.NewTesterWith(desktop.View, 1120, 860, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	wait := func(label string, cond func() bool) {
@@ -1105,7 +1118,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 		t.Fatalf("switch card during install: %v", err)
 	}
 	wait("switched to Wenshushu while SyncClipboard installs", func() bool {
-		return d.pluginSettings.marketSelected == "unic.wenshushu" && tt.HasText("无需配置，开箱即用。")
+		return tt.HasText("返回列表") && tt.HasText("文叔叔临时分享") && tt.HasText("无需配置，开箱即用。")
 	})
 	// Switch back to SyncClipboard and cancel from the in-page cancel button.
 	if err := tt.Click("返回列表"); err != nil {
@@ -1116,7 +1129,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 		t.Fatalf("switch back to SyncClipboard: %v", err)
 	}
 	wait("SyncClipboard detail visible with cancel button", func() bool {
-		return d.pluginSettings.marketSelected == "unic.syncclipboard" && tt.HasText("正在安装…")
+		return tt.HasText("返回列表") && tt.HasText("SyncClipboard 同步") && tt.HasText("正在安装…")
 	})
 	if err := tt.Click("取消安装"); err != nil {
 		t.Fatalf("click in-page 取消安装: %v", err)
@@ -1130,7 +1143,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 		t.Fatal("server request context was not canceled")
 	}
 	wait("canceled toast shown and install button restored", func() bool {
-		return d.pluginInstallTask("unic.syncclipboard") == nil && tt.HasText("已取消安装「SyncClipboard 同步」") && tt.HasText("安装")
+		return d.live.Market.Task("unic.syncclipboard") == nil && tt.HasText("已取消安装「SyncClipboard 同步」") && tt.HasText("安装")
 	})
 
 	// 2. Start installing again, navigate away to History, and cancel via the persistent progress toast.
@@ -1160,16 +1173,13 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 		t.Fatal("toast cancel did not cancel server request")
 	}
 	wait("toast cancel completed", func() bool {
-		return d.pluginInstallTask("unic.syncclipboard") == nil && tt.HasText("已取消安装「SyncClipboard 同步」")
+		return d.live.Market.Task("unic.syncclipboard") == nil && tt.HasText("已取消安装「SyncClipboard 同步」")
 	})
 
 	// 3. Start installing configurable plugin, stay on History, let install finish, and click 前往配置 in the completion toast.
-	d.page = "plugins"
-	d.pluginSettings.view = "marketplace"
-	d.pluginSettings.marketSelected = "unic.syncclipboard"
-	d.pluginSettings.marketDetailOpen = true
-	d.live.wake()
-	tt.Frame()
+	d.openPluginSettings("")
+	tt.Advance(250 * time.Millisecond)
+	selectMarketCard(t, tt, "SyncClipboard 同步")
 	if err := tt.Click("安装"); err != nil {
 		t.Fatalf("click 安装 third time: %v", err)
 	}
@@ -1184,7 +1194,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 	wait("on history while installing", func() bool { return d.page == "history" })
 	allowFinish <- struct{}{}
 	wait("completion toast with configure entry on history page", func() bool {
-		return d.pluginInstallTask("unic.syncclipboard") == nil &&
+		return d.live.Market.Task("unic.syncclipboard") == nil &&
 			tt.HasText("已安装「SyncClipboard 同步」。") &&
 			tt.HasText("前往配置")
 	})
@@ -1193,16 +1203,13 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 	}
 	wait("navigated to plugin configuration page", func() bool {
 		return d.page == "plugins" &&
-			d.pluginSettings.id == "unic.syncclipboard" && tt.HasText("插件设置") && tt.HasText("服务器地址")
+			pluginRowSelected(tt, "SyncClipboard 同步") && tt.HasText("插件设置") && tt.HasText("服务器地址")
 	})
 
 	// 4. Verify zero-config plugin completion toast omits 前往配置.
-	d.pluginSettings.id = ""
-	d.pluginSettings.view = "marketplace"
-	d.pluginSettings.marketSelected = "unic.wenshushu"
-	d.pluginSettings.marketDetailOpen = true
-	d.live.wake()
-	tt.Frame()
+	d.openPluginSettings("")
+	tt.Advance(250 * time.Millisecond)
+	selectMarketCard(t, tt, "文叔叔临时分享")
 	if err := tt.Click("安装"); err != nil {
 		t.Fatalf("click 安装 for wenshushu: %v", err)
 	}
@@ -1213,7 +1220,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 	}
 	allowFinish <- struct{}{}
 	wait("wenshushu completion toast without configure action", func() bool {
-		return d.pluginInstallTask("unic.wenshushu") == nil && tt.HasText("已安装「文叔叔临时分享」。")
+		return d.live.Market.Task("unic.wenshushu") == nil && tt.HasText("已安装「文叔叔临时分享」。")
 	})
 	if tt.HasText("前往配置") {
 		t.Fatal("zero-config plugin toast unexpectedly showed 前往配置")
@@ -1415,9 +1422,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 	desktop := fixtureDesktop(ctx, api.NewClient(sock))
 	defer desktop.Close()
 	d := desktop.d
-	d.page = "plugins"
-	d.pluginSettings.view = "marketplace"
-	d.pluginSettings.marketSelected = "unic.syncclipboard"
+	d.openPluginSettings("")
 
 	tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{})
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 78})
@@ -1567,7 +1572,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 	moveAndClick("取消安装")
 	<-installCanceled
 	wait("canceled toast", func() bool {
-		return d.pluginInstallTask("unic.syncclipboard") == nil && tt.HasText("已取消安装「SyncClipboard 同步」")
+		return d.live.Market.Task("unic.syncclipboard") == nil && tt.HasText("已取消安装「SyncClipboard 同步」")
 	})
 	hold(26)
 
@@ -1578,10 +1583,12 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 	hold(6)
 	moveAndClick("插件市场")
 	wait("marketplace reopened", func() bool {
-		return d.page == "plugins" && d.pluginSettings.view == "marketplace" && tt.HasText("SyncClipboard 同步")
+		return d.page == "plugins" && tt.HasText("插件市场") && tt.HasText("搜索插件市场") && tt.HasText("SyncClipboard 同步")
 	})
 	moveAndClick("SyncClipboard 同步")
-	wait("syncclipboard selected", func() bool { return d.pluginSettings.marketSelected == "unic.syncclipboard" && tt.HasText("安装") })
+	wait("syncclipboard selected", func() bool {
+		return tt.HasText("返回列表") && tt.HasText("SyncClipboard 同步") && tt.HasText("安装")
+	})
 	hold(8)
 
 	moveAndClick("安装")
@@ -1594,22 +1601,26 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 	// Complete SyncClipboard installation while user is browsing History
 	allowFinish <- struct{}{}
 	wait("syncclipboard completion toast", func() bool {
-		return d.pluginInstallTask("unic.syncclipboard") == nil && tt.HasText("前往配置")
+		return d.live.Market.Task("unic.syncclipboard") == nil && tt.HasText("前往配置")
 	})
 	hold(24)
 
 	// Click "前往配置" in the toast -> jumps directly to SyncClipboard settings page
 	moveAndClick("前往配置")
 	wait("syncclipboard settings loaded", func() bool {
-		return d.page == "plugins" && d.pluginSettings.id == "unic.syncclipboard" && tt.HasText("服务器地址")
+		return d.page == "plugins" && pluginRowSelected(tt, "SyncClipboard 同步") && tt.HasText("服务器地址")
 	})
 	hold(28)
 
 	// Scene 5: Contrast with zero-config plugin (Wenshushu) -> completion toast has no "前往配置"
 	moveAndClick("插件市场")
-	wait("marketplace for wenshushu", func() bool { return d.pluginSettings.view == "marketplace" && tt.HasText("文叔叔临时分享") })
+	wait("marketplace for wenshushu", func() bool {
+		return tt.HasText("插件市场") && tt.HasText("搜索插件市场") && tt.HasText("文叔叔临时分享")
+	})
 	moveAndClick("文叔叔临时分享")
-	wait("wenshushu detail selected", func() bool { return d.pluginSettings.marketSelected == "unic.wenshushu" && tt.HasText("安装") })
+	wait("wenshushu detail selected", func() bool {
+		return tt.HasText("返回列表") && tt.HasText("文叔叔临时分享") && tt.HasText("安装")
+	})
 	hold(8)
 
 	moveAndClick("安装")
@@ -1618,7 +1629,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 
 	allowFinish <- struct{}{}
 	wait("wenshushu completion toast", func() bool {
-		return d.pluginInstallTask("unic.wenshushu") == nil && tt.HasText("已安装「文叔叔临时分享」。")
+		return d.live.Market.Task("unic.wenshushu") == nil && tt.HasText("已安装「文叔叔临时分享」。")
 	})
 	hold(30)
 

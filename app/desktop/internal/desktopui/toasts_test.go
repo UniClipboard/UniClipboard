@@ -36,6 +36,7 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 
 		config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
 	})
+	d.bindPlugins()
 	screen := &Desktop{d: d}
 
 	tt := ui.NewTesterWith(screen.View, 1100, 720, ui.TesterOptions{})
@@ -167,6 +168,7 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 		restartApp: func(bool, func(error)) {},
 		market:     marketplace.Session{SessionState: catalog.SessionState{Loaded: true}},
 	})
+	d.bindPlugins()
 	screen := &Desktop{d: d}
 
 	rectsOverlap := func(a, b ui.Rect) bool {
@@ -198,7 +200,7 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 	}
 
 	// 2. Plugin detail view: enable switch and failure policy select trigger must be clear.
-	d.pluginSettings.id = "builtin.classify"
+	d.plugins.Open("builtin.classify")
 	tt := ui.NewTesterWith(screen.View, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	toastRegion, ok := tt.AccessByRole(ui.RoleRegion, "通知")
 	if !ok {

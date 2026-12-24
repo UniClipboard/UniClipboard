@@ -14,17 +14,13 @@ import (
 )
 
 const (
-	toastIDActionRun           = "action-run"
-	toastIDRestart             = "restart-required"
-	toastIDRestartError        = "restart-error"
-	toastIDConfigInvalid       = "config-invalid"
-	toastIDApplyError          = "config-apply-error"
-	toastIDLiveMessage         = "live-message"
-	toastIDPluginFeedback      = "plugin-feedback"
-	toastIDPluginUnsaved       = "plugin-unsaved"
-	toastIDPluginInstallPrefix = "plugin-install:"
-	toastIDWeTypePair          = "wetype-pair"
-	toastIDPendingDevices      = "pending-devices"
+	toastIDActionRun      = "action-run"
+	toastIDRestart        = "restart-required"
+	toastIDRestartError   = "restart-error"
+	toastIDConfigInvalid  = "config-invalid"
+	toastIDApplyError     = "config-apply-error"
+	toastIDLiveMessage    = "live-message"
+	toastIDPendingDevices = "pending-devices"
 )
 
 // ShowToast pushes a notification into the shared BoardUI Toaster on the view thread.
@@ -135,10 +131,7 @@ func (d *viewState) syncStateToasts() {
 
 	// 3. Restart required warning (devices sync channels, plugins, or general settings).
 	pluginsPending := form.PluginsNeedRestart(l.Settings.View().RestartRequired)
-	p := &d.pluginSettings
-	if external, ok := d.installedExternalPlugin(p.id); ok && (external.Restart || (p.form != nil && p.form.RestartRequired())) {
-		pluginsPending = true
-	}
+	pluginsPending = pluginsPending || d.plugins.RestartPending()
 	restartService := len(l.Settings.View().RestartRequired) > 0 || pluginsPending
 	windowFrameMismatch := d.windowFrame != nil && *d.windowFrame != l.Settings.View().Config.Desktop.SystemWindowFrame
 
@@ -149,7 +142,7 @@ func (d *viewState) syncStateToasts() {
 		} else {
 			d.syncRestartToast(true, true, "devices-running", d.tr("同步渠道设置已保存，请退出并重新启动桌面端以生效。"))
 		}
-	case pluginsPending && (d.page == "plugins" || (d.page == "settings" && d.settings.Value == "plugins") || !windowFrameMismatch):
+	case pluginsPending && (d.page == "plugins" || !windowFrameMismatch):
 		d.syncRestartToast(true, true, "plugins", d.tr("插件设置已保存。请退出并重新启动桌面端以生效。"))
 	case restartService || windowFrameMismatch:
 		scope := "window"
@@ -164,11 +157,7 @@ func (d *viewState) syncStateToasts() {
 	// 4. Pending device approval guidance when viewing other pages.
 	d.syncPendingDeviceToast()
 
-	// 5. Active asynchronous plugin installation/update progress toasts.
-	d.syncPluginInstallToasts()
-
-	// 6. Unsaved plugin settings reminder (scoped strictly to the plugin settings page).
-	d.syncPluginUnsavedToast()
+	d.plugins.SyncToasts()
 }
 
 func (d *viewState) syncPendingDeviceToast() {

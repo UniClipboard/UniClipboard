@@ -1,4 +1,4 @@
-package desktopui
+package plugins
 
 import (
 	"fmt"
@@ -46,24 +46,23 @@ func (st *securitySettingsState) syncFrom(rev string, s builtinsecurity.Settings
 	st.rulesError = ""
 }
 
-func (d *viewState) securityGuardSettings(k desktopkit.Kit, cfg form.Fields, instance form.Instance) {
-	l := d.live
-	ss := &d.pluginSettings.security
+func (d *Page) securityGuardSettings(k desktopkit.Kit, cfg form.Fields, instance form.Instance) {
+	ss := &d.state.security
 	var s builtinsecurity.Settings
 	if instance.Security != nil {
 		s = *instance.Security
 	}
-	if ss.revision != l.Settings.View().Revision {
-		ss.syncFrom(l.Settings.View().Revision, s)
+	if ss.revision != d.policy.View().Revision {
+		ss.syncFrom(d.policy.View().Revision, s)
 	}
 
-	busy := l.showBusy()
-	logicBusy := l.busy
+	busy := d.host.ShowBusy()
+	logicBusy := d.host.Busy()
 	enabled := cfg.PluginEnabled(builtinsecurity.ID)
 
-	reviewed := l.Settings.View().Config.Plugins
+	reviewed := d.policy.View().Config.Plugins
 	save := func(nextEnabled bool, nextOnError string, next builtinsecurity.Settings) {
-		d.editSettings(d.live.Settings.Security(nextEnabled, nextOnError, next).ForPlugins(reviewed))
+		d.editSettings(d.policy.Security(nextEnabled, nextOnError, next).ForPlugins(reviewed))
 	}
 
 	saveSettings := func(next builtinsecurity.Settings) { save(enabled, instance.OnError, next) }
@@ -75,7 +74,7 @@ func (d *viewState) securityGuardSettings(k desktopkit.Kit, cfg form.Fields, ins
 	d.securityCustomRules(k, &s, enabled, busy, logicBusy, saveSettings)
 }
 
-func (d *viewState) securityErrorPolicyGroup(k desktopkit.Kit, globalPolicy, policy string, busy, logicBusy bool, save func(string)) {
+func (d *Page) securityErrorPolicyGroup(k desktopkit.Kit, globalPolicy, policy string, busy, logicBusy bool, save func(string)) {
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title:  d.tr("策略设置"),
 		Footer: d.tr("此插件运行在前置拦截阶段，始终先于常规处理器与所有同步后端执行。"),
@@ -99,7 +98,7 @@ func (d *viewState) securityErrorPolicyGroup(k desktopkit.Kit, globalPolicy, pol
 			ui.Box().Key("on-error-box").Style(style.Width(220)).Children(func() {
 				k.Select(desktopkit.SelectProps{
 					Label: d.tr("处理失败时"),
-					Value: settingsValue(policy, func(next string) {
+					Value: desktopkit.SettingValue(policy, func(next string) {
 						if logicBusy {
 							return
 						}
@@ -118,7 +117,7 @@ func (d *viewState) securityErrorPolicyGroup(k desktopkit.Kit, globalPolicy, pol
 	}).Key("plugin-detail-builtin.security")
 }
 
-func (d *viewState) securityInterceptionGroup(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy, logicBusy bool, save func(builtinsecurity.Settings)) {
+func (d *Page) securityInterceptionGroup(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy, logicBusy bool, save func(builtinsecurity.Settings)) {
 	mode := s.EffectiveMode()
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title:  d.tr("拦截策略"),
@@ -138,7 +137,7 @@ func (d *viewState) securityInterceptionGroup(k desktopkit.Kit, s *builtinsecuri
 			ui.Box().Key("mode-box").Style(style.Width(260)).Children(func() {
 				k.Select(desktopkit.SelectProps{
 					Label: d.tr("拦截模式"),
-					Value: settingsValue(selected, func(next string) {
+					Value: desktopkit.SettingValue(selected, func(next string) {
 						if logicBusy {
 							return
 						}
@@ -165,7 +164,7 @@ func (d *viewState) securityInterceptionGroup(k desktopkit.Kit, s *builtinsecuri
 			Description: d.tr("对从其他设备或外部渠道同步接收的敏感内容同样执行拦截。"),
 			Dim:         !enabled,
 		}, nil, func() {
-			k.Switch(settingsValue(interceptRecv, func(next bool) {
+			k.Switch(desktopkit.SettingValue(interceptRecv, func(next bool) {
 				if logicBusy {
 					return
 				}
@@ -185,7 +184,7 @@ func (d *viewState) securityInterceptionGroup(k desktopkit.Kit, s *builtinsecuri
 			Description: d.tr("拦截时展示仅包含规则类别的简短提示，绝不包含剪贴板原文。"),
 			Dim:         !enabled,
 		}, nil, func() {
-			k.Switch(settingsValue(notify, func(next bool) {
+			k.Switch(desktopkit.SettingValue(notify, func(next bool) {
 				if logicBusy {
 					return
 				}
@@ -201,23 +200,23 @@ func (d *viewState) securityInterceptionGroup(k desktopkit.Kit, s *builtinsecuri
 	}).Key("security-interception")
 }
 
-func (d *viewState) securityExpireRow(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy bool, save func(builtinsecurity.Settings)) {
-	ss := &d.pluginSettings.security
+func (d *Page) securityExpireRow(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy bool, save func(builtinsecurity.Settings)) {
+	ss := &d.state.security
 	k.SettingsRow(desktopkit.SettingsRowProps{
 		Label:       d.tr("自动过期时长（秒）"),
 		Description: d.tr("敏感条目在本地历史中保留的秒数（10–86400），回车保存。"),
 		Dim:         !enabled,
 	}, nil, func() {
 		ui.Box().Key("exp-box").Style(style.Width(180)).Children(func() {
-			k.TextField(settingsDraft(&ss.expireDraft, desktopkit.TextFieldProps{
+			k.TextField(desktopkit.SettingDraft(&ss.expireDraft, desktopkit.TextFieldProps{
 				Label:    d.tr("自动过期时长（秒）"),
 				Disabled: busy || !enabled,
 				Error:    d.tr(ss.expireError),
 				OnSubmit: func() {
-					if d.live.busy {
+					if d.host.Busy() {
 						return
 					}
-					defer d.publishView()
+					defer d.host.Publish()
 					val, ok := form.SecurityExpiry(ss.expireDraft)
 					if !ok {
 						ss.expireError = "请输入 10 到 86400 之间的整数。"
@@ -232,23 +231,23 @@ func (d *viewState) securityExpireRow(k desktopkit.Kit, s *builtinsecurity.Setti
 	}).Key("expire-seconds")
 }
 
-func (d *viewState) securityTagRow(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy bool, save func(builtinsecurity.Settings)) {
-	ss := &d.pluginSettings.security
+func (d *Page) securityTagRow(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy bool, save func(builtinsecurity.Settings)) {
+	ss := &d.state.security
 	k.SettingsRow(desktopkit.SettingsRowProps{
 		Label:       d.tr("敏感标签"),
 		Description: d.tr("在本地保留模式下为敏感条目添加的标签，回车保存。"),
 		Dim:         !enabled,
 	}, nil, func() {
 		ui.Box().Key("tag-box").Style(style.Width(200)).Children(func() {
-			k.TextField(settingsDraft(&ss.tagDraft, desktopkit.TextFieldProps{
+			k.TextField(desktopkit.SettingDraft(&ss.tagDraft, desktopkit.TextFieldProps{
 				Label:    d.tr("敏感标签"),
 				Disabled: busy || !enabled,
 				Error:    d.tr(ss.tagError),
 				OnSubmit: func() {
-					if d.live.busy {
+					if d.host.Busy() {
 						return
 					}
-					defer d.publishView()
+					defer d.host.Publish()
 					tag, ok := form.SecurityTag(*s, ss.tagDraft)
 					if !ok {
 						ss.tagError = "请输入 1 到 64 字节的有效标签名。"
@@ -263,7 +262,7 @@ func (d *viewState) securityTagRow(k desktopkit.Kit, s *builtinsecurity.Settings
 	}).Key("tag")
 }
 
-func (d *viewState) securityDetectionGroup(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy, logicBusy bool, save func(builtinsecurity.Settings)) {
+func (d *Page) securityDetectionGroup(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy, logicBusy bool, save func(builtinsecurity.Settings)) {
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title: d.tr("内置检测规则"),
 	}, func() {
@@ -310,7 +309,7 @@ func (d *viewState) securityDetectionGroup(k desktopkit.Kit, s *builtinsecurity.
 	}).Key("security-builtin-rules")
 }
 
-func (d *viewState) securityDetectionToggle(k desktopkit.Kit, key, label, desc string, examples []string, enabled, busy, logicBusy, current bool, save func(bool)) {
+func (d *Page) securityDetectionToggle(k desktopkit.Kit, key, label, desc string, examples []string, enabled, busy, logicBusy, current bool, save func(bool)) {
 	on := current
 	k.SettingsRow(desktopkit.SettingsRowProps{
 		Label:       d.tr(label),
@@ -319,7 +318,7 @@ func (d *viewState) securityDetectionToggle(k desktopkit.Kit, key, label, desc s
 	}, func() {
 		d.securityRuleExampleHint(k, label, examples)
 	}, func() {
-		k.Switch(settingsValue(on, func(next bool) {
+		k.Switch(desktopkit.SettingValue(on, func(next bool) {
 			if logicBusy {
 				return
 			}
@@ -332,23 +331,23 @@ func (d *viewState) securityDetectionToggle(k desktopkit.Kit, key, label, desc s
 	}).Key(key)
 }
 
-func (d *viewState) securityScanLimitRow(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy bool, save func(builtinsecurity.Settings)) {
-	ss := &d.pluginSettings.security
+func (d *Page) securityScanLimitRow(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy bool, save func(builtinsecurity.Settings)) {
+	ss := &d.state.security
 	k.SettingsRow(desktopkit.SettingsRowProps{
 		Label:       d.tr("最大扫描文本字节数"),
 		Description: d.tr("单条文本内容参与敏感检测的最大前缀字节数（1024–1048576），回车保存。"),
 		Dim:         !enabled,
 	}, nil, func() {
 		ui.Box().Key("scan-box").Style(style.Width(180)).Children(func() {
-			k.TextField(settingsDraft(&ss.scanDraft, desktopkit.TextFieldProps{
+			k.TextField(desktopkit.SettingDraft(&ss.scanDraft, desktopkit.TextFieldProps{
 				Label:    d.tr("最大扫描文本字节数"),
 				Disabled: busy || !enabled,
 				Error:    d.tr(ss.scanError),
 				OnSubmit: func() {
-					if d.live.busy {
+					if d.host.Busy() {
 						return
 					}
-					defer d.publishView()
+					defer d.host.Publish()
 					val, ok := form.SecurityScanLimit(ss.scanDraft)
 					if !ok {
 						ss.scanError = "请输入 1024 到 1048576 之间的整数。"
@@ -363,8 +362,8 @@ func (d *viewState) securityScanLimitRow(k desktopkit.Kit, s *builtinsecurity.Se
 	}).Key("max-scan-bytes")
 }
 
-func (d *viewState) securityCustomRules(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy, logicBusy bool, save func(builtinsecurity.Settings)) {
-	ss := &d.pluginSettings.security
+func (d *Page) securityCustomRules(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy, logicBusy bool, save func(builtinsecurity.Settings)) {
+	ss := &d.state.security
 	rulesFooter := ui.NewSignal(uint64(0))
 
 	// 4. Apps & custom rules card.
@@ -399,8 +398,8 @@ func (d *viewState) securityCustomRules(k desktopkit.Kit, s *builtinsecurity.Set
 	d.securityRulesFooter(k, s, enabled, busy, logicBusy, save, rulesFooter)
 }
 
-func (d *viewState) securityRulesList(k desktopkit.Kit, key, label, desc, placeholder string, examples []string, maxItems int, list *[]string, enabled, busy bool, rulesFooter *ui.Signal[uint64]) {
-	ss := &d.pluginSettings.security
+func (d *Page) securityRulesList(k desktopkit.Kit, key, label, desc, placeholder string, examples []string, maxItems int, list *[]string, enabled, busy bool, rulesFooter *ui.Signal[uint64]) {
+	ss := &d.state.security
 	ui.Column().Key(key).Style(style.Padding(12, 16), style.Gap(8), style.MinWidth(0)).Children(func() {
 		ui.Row().Key("head").Style(style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12), style.MinWidth(0)).Children(func() {
 			ui.Column().Key("text").Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
@@ -419,7 +418,7 @@ func (d *viewState) securityRulesList(k desktopkit.Kit, key, label, desc, placeh
 				Size:     desktopkit.SizeSmall,
 				Disabled: busy || !enabled || len(*list) >= maxItems,
 			}).Key("add").OnClick(func() {
-				defer d.publishView()
+				defer d.host.Publish()
 				*list = append(*list, "")
 				ss.rulesDirty = true
 				ss.rulesError = ""
@@ -438,8 +437,8 @@ func (d *viewState) securityRulesList(k desktopkit.Kit, key, label, desc, placeh
 	})
 }
 
-func (d *viewState) securityRulesListItem(k desktopkit.Kit, label, placeholder string, list *[]string, idx int, enabled, busy bool, rulesFooter *ui.Signal[uint64]) {
-	ss := &d.pluginSettings.security
+func (d *Page) securityRulesListItem(k desktopkit.Kit, label, placeholder string, list *[]string, idx int, enabled, busy bool, rulesFooter *ui.Signal[uint64]) {
+	ss := &d.state.security
 	ui.Row().Key(strconv.Itoa(idx)).Style(style.Gap(8), style.Align(style.Center), style.Width(style.Fill), style.MinWidth(0)).Children(func() {
 		ui.Box().Key("ctrl").Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 			k.TextField(desktopkit.TextFieldProps{
@@ -462,18 +461,18 @@ func (d *viewState) securityRulesListItem(k desktopkit.Kit, label, placeholder s
 			Tooltip:  d.tr("删除"),
 			Disabled: busy || !enabled,
 		}).Key("rm").OnClick(func() {
-			if d.live.busy {
+			if d.host.Busy() {
 				return
 			}
 			*list = slices.Delete(*list, idx, idx+1)
 			ss.rulesDirty, ss.rulesError = true, ""
-			d.publishView()
+			d.host.Publish()
 		})
 	})
 }
 
-func (d *viewState) securityRulesFooter(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy, logicBusy bool, save func(builtinsecurity.Settings), rulesFooter *ui.Signal[uint64]) {
-	ss := &d.pluginSettings.security
+func (d *Page) securityRulesFooter(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy, logicBusy bool, save func(builtinsecurity.Settings), rulesFooter *ui.Signal[uint64]) {
+	ss := &d.state.security
 	ui.DynamicOn(rulesFooter.Get, func(_ uint64) {
 		if !ss.rulesDirty && ss.rulesError == "" {
 			return
@@ -488,14 +487,14 @@ func (d *viewState) securityRulesFooter(k desktopkit.Kit, s *builtinsecurity.Set
 			})
 			ui.Row().Key("btns").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 				k.Button(d.tr("重置"), desktopkit.ButtonProps{Disabled: busy}).Key("reset-rules").OnClick(func() {
-					defer d.publishView()
-					ss.syncFrom(d.live.Settings.View().Revision, *s)
+					defer d.host.Publish()
+					ss.syncFrom(d.policy.View().Revision, *s)
 				})
 				k.Button(d.tr("保存规则"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Disabled: busy || !enabled}).Key("save-rules").OnClick(func() {
 					if logicBusy {
 						return
 					}
-					defer d.publishView()
+					defer d.host.Publish()
 					d.saveSecurityRules(*s, save)
 				})
 			})
@@ -503,8 +502,8 @@ func (d *viewState) securityRulesFooter(k desktopkit.Kit, s *builtinsecurity.Set
 	})
 }
 
-func (d *viewState) saveSecurityRules(s builtinsecurity.Settings, save func(builtinsecurity.Settings)) {
-	ss := &d.pluginSettings.security
+func (d *Page) saveSecurityRules(s builtinsecurity.Settings, save func(builtinsecurity.Settings)) {
+	ss := &d.state.security
 	s.BlockedApps, s.AllowedApps = ss.blockedApps, ss.allowedApps
 	s.CustomPatterns, s.CustomKeywords = ss.customPatterns, ss.customKeywords
 	candidate, err := form.SecurityRules(s)
@@ -519,7 +518,7 @@ func (d *viewState) saveSecurityRules(s builtinsecurity.Settings, save func(buil
 
 // securityRuleExampleHint renders a subtle circled '!' badge next to a rule
 // title that reveals concrete matching examples on pointer hover.
-func (d *viewState) securityRuleExampleHint(k desktopkit.Kit, ruleLabel string, examples []string) {
+func (d *Page) securityRuleExampleHint(k desktopkit.Kit, ruleLabel string, examples []string) {
 	if len(examples) == 0 {
 		return
 	}

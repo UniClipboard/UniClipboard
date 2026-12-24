@@ -9,7 +9,6 @@ import (
 
 	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/plugins"
 )
 
 func TestSwitchWorkspaceReleasesTransientState(t *testing.T) {
@@ -77,12 +76,9 @@ func TestSwitchWorkspaceReleasesTransientState(t *testing.T) {
 		t.Fatal("invitation remained after leaving Devices")
 	}
 
-	// Leaving Plugins clears transient plugin settings form and pairing state.
-	d.pluginSettings.form = &plugins.Form{}
-	d.pluginSettings.channelPair = weTypePairing{code: "1234"}
 	d.switchWorkspace("settings")
-	if d.pluginSettings.form != nil || d.pluginSettings.channelPair.code != "" {
-		t.Fatalf("expected plugin transient state cleared when leaving plugins, got form=%v pair=%+v",
-			d.pluginSettings.form, d.pluginSettings.channelPair)
+	tt.Advance(350 * time.Millisecond)
+	if d.page != "settings" || d.live.Plugins.Active() || d.live.Plugins.Managing() {
+		t.Fatal("leaving Plugins retained a visit")
 	}
 }

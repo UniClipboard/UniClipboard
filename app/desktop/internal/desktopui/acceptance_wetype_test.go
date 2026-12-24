@@ -132,7 +132,7 @@ func scenarioWeTypePairing(t *testing.T) {
 		}
 	}
 	wait("installed plugin metadata", func() bool {
-		_, installed := d.installedExternalPlugin(pluginID)
+		_, installed := d.live.Market.Find(pluginID)
 		return installed
 	})
 	d.openPluginSettings(pluginID)

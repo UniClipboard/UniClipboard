@@ -19,6 +19,10 @@ Devices owns the roster, inspector and pairing sheet. It submits the
 review version, fingerprint and revision that the user saw. The application
 checks all three before admitting a decision. An invitation placeholder
 reserves the image, padding and border so the dialog keeps its height.
+Plugins owns its workspace, form controls and icon cache. A sidebar click,
+toolbar action and external request must keep the same item selected in
+the sidebar and detail pane. A changed instance retires the old form and
+pairing input. Shared name and icon lookups never start a plugin request.
 The shell retires the current page on a route change. A feature supplies
 the confirmation text and the action for the original target. The shell
 accepts only the active request. Escape closes the top dialog before the

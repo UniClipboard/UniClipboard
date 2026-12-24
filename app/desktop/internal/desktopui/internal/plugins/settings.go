@@ -1,4 +1,4 @@
-package desktopui
+package plugins
 
 import (
 	"fmt"
@@ -21,7 +21,7 @@ import (
 
 // Built-in settings are host policy, not plugin-specific Schema fields.
 // Keep draft text separate from the authoritative service snapshot.
-type builtinPluginSettings struct {
+type workspace struct {
 	management                              *managementDialog
 	id, revision, threshold, thresholdError string
 	instanceName, thresholdID               string
@@ -51,7 +51,7 @@ type builtinPluginSettings struct {
 	security                                securitySettingsState
 }
 
-func (p *builtinPluginSettings) showingMarketplace() bool {
+func (p *workspace) showingMarketplace() bool {
 	return p.id == "" && (p.view == "" || p.view == "marketplace")
 }
 
@@ -85,12 +85,11 @@ func builtinPluginByID(id string) (builtinPluginEntry, bool) {
 	return builtinPluginEntry{}, false
 }
 
-func (d *viewState) pluginsToolbarActions(k desktopkit.Kit) {
-	l := d.live
-	p := &d.pluginSettings
+func (d *Page) pluginsToolbarActions(k desktopkit.Kit) {
+	p := &d.state
 	ui.DynamicOn(func() bool {
-		d.updates.plugins.Signal().Get()
-		return l.showMarketplaceRefreshBusy()
+		d.revision.Signal().Get()
+		return d.showMarketplaceRefreshBusy()
 	}, func(loading bool) {
 		k.ToolbarQuietButton(d.tr("检查更新"), desktopkit.ToolbarQuietButtonProps{
 			Icon: desktopkit.IconRetry, Busy: loading, Disabled: loading,
@@ -109,17 +108,12 @@ func (d *viewState) pluginsToolbarActions(k desktopkit.Kit) {
 		OnChoose: func(cmd string) {
 			switch cmd {
 			case "order", "advanced":
-				p.id = ""
-				p.view = cmd
-				p.form = nil
-				p.channelPair = weTypePairing{}
-				p.detailTechOpen, p.createInstanceOpen, p.marketDetailOpen = false, false, false
-				p.instanceName = ""
+				d.selectView("", cmd)
 			case "manual":
 				p.manualOpen = true
 				p.installError = ""
 			}
-			d.publishView()
+			d.host.Publish()
 		},
 	}).Key("tb-plugin-more")
 }
@@ -313,17 +307,17 @@ func isPluginGlyph(name string) bool {
 	return false
 }
 
-func (d *viewState) pluginBusy() bool {
-	d.updates.plugins.Signal().Get()
-	return d.live.showBusy()
+func (d *Page) pluginBusy() bool {
+	d.revision.Signal().Get()
+	return d.host.ShowBusy()
 }
 
-func (d *viewState) builtinPluginsContent(k desktopkit.Kit) {
+func (d *Page) builtinPluginsContent(k desktopkit.Kit) {
 	d.pluginManualInstallDialog(k)
 	d.pluginConfirmDialogs(k)
-	p := &d.pluginSettings
+	p := &d.state
 	ui.DynamicOn(func() [2]string {
-		d.updates.plugins.Signal().Get()
+		d.revision.Signal().Get()
 		return [2]string{p.id, p.view}
 	}, func(route [2]string) {
 		if p.showingMarketplace() {
@@ -334,8 +328,7 @@ func (d *viewState) builtinPluginsContent(k desktopkit.Kit) {
 	})
 }
 
-func (d *viewState) pluginSettingsContent(k desktopkit.Kit, id, view string) {
-	l := d.live
+func (d *Page) pluginSettingsContent(k desktopkit.Kit, id, view string) {
 	// Service snapshots can arrive for unrelated workspaces. Compare the settings
 	// and plugin data used here before rebuilding the current details.
 	type snapshot struct {
@@ -348,19 +341,19 @@ func (d *viewState) pluginSettingsContent(k desktopkit.Kit, id, view string) {
 		marketplace      []localdata.MarketplaceEntry
 	}
 	state := ui.NewMemoFunc(func() snapshot {
-		d.updates.plugins.Signal().Get()
-		cfg := l.Settings.View().Config
+		d.revision.Signal().Get()
+		cfg := d.policy.View().Config
 		var next snapshot
 		next.config = cfg.Plugins
-		next.restart = form.PluginsNeedRestart(l.Settings.View().RestartRequired)
+		next.restart = form.PluginsNeedRestart(d.policy.View().RestartRequired)
 		if view == "order" {
-			next.plugins = l.Market.Installed
-			next.marketplace = l.Market.Catalog.Plugins
+			next.plugins = d.market.Installed
+			next.marketplace = d.market.Catalog.Plugins
 		}
-		if item, ok := d.installedExternalPlugin(id); ok {
+		if item, ok := d.market.Find(id); ok {
 			next.item = item
 			next.catalog, _ = d.installedPluginCatalog(item)
-			if task := d.pluginInstallTask(pluginImplementationID(item)); task != nil {
+			if task := d.market.Task(pluginImplementationID(item)); task != nil {
 				next.task, next.cancelling = true, task.Cancelling
 			}
 		}
@@ -372,12 +365,11 @@ func (d *viewState) pluginSettingsContent(k desktopkit.Kit, id, view string) {
 	})
 }
 
-func (d *viewState) renderPluginSettingsContent(k desktopkit.Kit) {
-	l := d.live
-	cfg := l.Settings.View().Config
-	pending := form.PluginsNeedRestart(l.Settings.View().RestartRequired)
-	p := &d.pluginSettings
-	external, externalSelected := d.installedExternalPlugin(p.id)
+func (d *Page) renderPluginSettingsContent(k desktopkit.Kit) {
+	cfg := d.policy.View().Config
+	pending := form.PluginsNeedRestart(d.policy.View().RestartRequired)
+	p := &d.state
+	external, externalSelected := d.market.Find(p.id)
 
 	if p.id == "" {
 		switch p.view {
@@ -457,7 +449,7 @@ func (d *viewState) renderPluginSettingsContent(k desktopkit.Kit) {
 				{Value: "block_sync", Label: d.tr("禁止同步此条目")},
 			}
 			d.pluginSelect(policy, d.tr("处理失败时"), items, func(next string) {
-				d.editSettings(d.live.Settings.PluginErrorPolicy(entry.id, next))
+				d.editSettings(d.policy.PluginErrorPolicy(entry.id, next))
 			}, k)
 
 		}).Key("failure")
@@ -465,7 +457,7 @@ func (d *viewState) renderPluginSettingsContent(k desktopkit.Kit) {
 	d.classificationRules(k, instance)
 }
 
-func (d *viewState) builtinPluginStatus(pending, enabled bool) (string, desktopkit.StatusTone) {
+func (d *Page) builtinPluginStatus(pending, enabled bool) (string, desktopkit.StatusTone) {
 	switch {
 	case pending:
 		return d.tr("需要重启"), desktopkit.StatusWarning
@@ -475,8 +467,7 @@ func (d *viewState) builtinPluginStatus(pending, enabled bool) (string, desktopk
 	return d.tr("已停用"), desktopkit.StatusNeutral
 }
 
-func (d *viewState) builtinPluginHeader(k desktopkit.Kit, entry builtinPluginEntry, enabled bool, text string, tone desktopkit.StatusTone) {
-	l := d.live
+func (d *Page) builtinPluginHeader(k desktopkit.Kit, entry builtinPluginEntry, enabled bool, text string, tone desktopkit.StatusTone) {
 	name := d.tr(entry.name)
 	statusColor := desktopkit.TagColor("gray")
 	switch tone {
@@ -491,12 +482,12 @@ func (d *viewState) builtinPluginHeader(k desktopkit.Kit, entry builtinPluginEnt
 			on := ui.NewSignal(enabled)
 			k.Switch(on, desktopkit.SwitchProps{Label: d.tr("启用") + name}).Key("header-enable").
 				Disabled(d.pluginBusy).OnChange(func() {
-				if l.busy {
-					on.Set(d.live.Settings.View().Config.PluginEnabled(entry.id))
+				if d.host.Busy() {
+					on.Set(d.policy.View().Config.PluginEnabled(entry.id))
 					return
 				}
-				d.editSettings(d.live.Settings.PluginEnabled(entry.id, on.Peek()))
-				d.publishView()
+				d.editSettings(d.policy.PluginEnabled(entry.id, on.Peek()))
+				d.host.Publish()
 			})
 		}
 	}
@@ -516,7 +507,7 @@ func (d *viewState) builtinPluginHeader(k desktopkit.Kit, entry builtinPluginEnt
 	)
 }
 
-func (d *viewState) join(items []string) string {
+func (d *Page) join(items []string) string {
 	out := make([]string, len(items))
 	for i, v := range items {
 		out[i] = d.tr(v)
@@ -524,47 +515,46 @@ func (d *viewState) join(items []string) string {
 	return strings.Join(out, " · ")
 }
 
-func (d *viewState) pluginSelect(initial, label string, items []desktopkit.SelectItem, change func(string), k desktopkit.Kit) ui.Element {
+func (d *Page) pluginSelect(initial, label string, items []desktopkit.SelectItem, change func(string), k desktopkit.Kit) ui.Element {
 	value := ui.NewSignal(initial)
 	return k.Select(desktopkit.SelectProps{Label: label, Value: value, Items: items}).Disabled(d.pluginBusy).
 		OnChange(func() {
-			if d.live.busy {
+			if d.host.Busy() {
 				value.Set(initial)
 				return
 			}
 			change(value.Peek())
-			d.publishView()
+			d.host.Publish()
 		})
 }
 
-func (d *viewState) syncPluginPolicy(k desktopkit.Kit, id string, cfg form.Fields) {
-	l := d.live
-	p := &d.pluginSettings
+func (d *Page) syncPluginPolicy(k desktopkit.Kit, id string, cfg form.Fields) {
+	p := &d.state
 	instance := cfg.Plugins.Instances[id]
 	toggle := func(key, label, desc string, current *bool, edit func(string, bool) form.Edit) {
 		k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr(label), Description: d.tr(desc)}, nil, func() {
 			initial := current == nil || *current
 			on := ui.NewSignal(initial)
 			k.Switch(on, desktopkit.SwitchProps{Label: d.tr(label)}).Disabled(d.pluginBusy).Style(s.Disabled(s.Opacity(.5))).OnChange(func() {
-				if l.busy {
+				if d.host.Busy() {
 					on.Set(initial)
 					return
 				}
 				d.editSettings(edit(id, on.Peek()))
-				d.publishView()
+				d.host.Publish()
 			})
 		}).Key(key)
 	}
-	hasPluginThreshold := d.live.Settings.HasPluginThreshold(id)
-	if hasPluginThreshold && (p.revision != l.Settings.View().Revision || p.thresholdID != id) {
-		p.revision, p.thresholdID = l.Settings.View().Revision, id
+	hasPluginThreshold := d.policy.HasPluginThreshold(id)
+	if hasPluginThreshold && (p.revision != d.policy.View().Revision || p.thresholdID != id) {
+		p.revision, p.thresholdID = d.policy.View().Revision, id
 		p.threshold = strconv.FormatFloat(float64(instance.Sync.AutoFileMaxBytes)/(1<<20), 'f', -1, 64)
 		p.thresholdError = ""
 	}
 	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("同步策略")}, func() {
-		toggle("text", "同步文本", "允许此后端发送和接收文本。", instance.Sync.Text, d.live.Settings.PluginSyncText)
-		toggle("images", "同步图片", "允许此后端发送和接收图片。", instance.Sync.Images, d.live.Settings.PluginSyncImages)
-		toggle("files", "同步文件与文件夹", "文件夹作为完整内容传输。自动同步目录仍由全局同步设置控制。", instance.Sync.Files, d.live.Settings.PluginSyncFiles)
+		toggle("text", "同步文本", "允许此后端发送和接收文本。", instance.Sync.Text, d.policy.PluginSyncText)
+		toggle("images", "同步图片", "允许此后端发送和接收图片。", instance.Sync.Images, d.policy.PluginSyncImages)
+		toggle("files", "同步文件与文件夹", "文件夹作为完整内容传输。自动同步目录仍由全局同步设置控制。", instance.Sync.Files, d.policy.PluginSyncFiles)
 		if !hasPluginThreshold {
 			return
 		}
@@ -574,10 +564,10 @@ func (d *viewState) syncPluginPolicy(k desktopkit.Kit, id string, cfg form.Field
 			errText := ui.NewSignal(d.tr(p.thresholdError))
 			ui.Box().Key("threshold-box").Style(s.Width(180)).Children(func() {
 				field := k.TextField(desktopkit.TextFieldProps{Label: label, Value: draft, OnEdit: func(text string) { p.threshold = text }, OnSubmit: func() {
-					if l.busy {
+					if d.host.Busy() {
 						return
 					}
-					edit, valid := d.live.Settings.PluginThreshold(id, draft.Peek())
+					edit, valid := d.policy.PluginThreshold(id, draft.Peek())
 					if !valid {
 						p.thresholdError = "请输入 0 到 4096 之间的整数。"
 						errText.Set(d.tr(p.thresholdError))
@@ -586,7 +576,7 @@ func (d *viewState) syncPluginPolicy(k desktopkit.Kit, id string, cfg form.Field
 					p.thresholdError = ""
 					errText.Set("")
 					d.editSettings(edit)
-					d.publishView()
+					d.host.Publish()
 				}})
 				field.Input.Disabled(d.pluginBusy).Error(errText)
 			})
@@ -594,33 +584,27 @@ func (d *viewState) syncPluginPolicy(k desktopkit.Kit, id string, cfg form.Field
 	}).Key("plugin-detail-" + id)
 }
 
-func (d *viewState) leavePlugins() {
-	d.pluginSettings.form = nil
-	d.pluginSettings.channelPair = weTypePairing{}
-	d.toasts.Dismiss(toastIDPluginUnsaved)
+func (d *Page) Leave() {
+	d.state.form = nil
+	d.state.channelPair = weTypePairing{}
+	d.host.Toasts.Dismiss(toastIDPluginUnsaved)
 }
 
-func (d *viewState) pluginOwnsEscape() bool {
-	p := &d.pluginSettings
+func (d *Page) DialogOpen() bool {
+	p := &d.state
 	return p.manualOpen || p.uninstallOpen || p.rollbackOpen
 }
 
-func (d *viewState) escapePluginWorkspace(c *ui.Context) {
-	if c.ShortcutRepeated() || d.compact && !d.sidebarHidden {
-		return
-	}
-	defer d.publishView()
-	p := &d.pluginSettings
+func (d *Page) Escape() {
+	defer d.host.Publish()
+	p := &d.state
 	if p.id != "" {
-		p.id = ""
-		p.form = nil
-		p.channelPair = weTypePairing{}
-		p.marketDetailOpen = false
+		d.selectView("", "marketplace")
 		return
 	}
 	if p.showingMarketplace() && p.marketDetailOpen {
 		p.marketDetailOpen = false
 		return
 	}
-	d.returnToHistory()
+	d.host.Back()
 }

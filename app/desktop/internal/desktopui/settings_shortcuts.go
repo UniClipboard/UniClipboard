@@ -342,7 +342,7 @@ func (d *viewState) renderWaylandSheetBody(k desktopkit.Kit, res wayland.RenderR
 			}, nil, func() {
 				k.Select(desktopkit.SelectProps{
 					Label: d.tr("合成器格式"),
-					Value: settingsValue(selected, func(next string) {
+					Value: desktopkit.SettingValue(selected, func(next string) {
 						selected = next
 						w.result.Compositor = wayland.Compositor(selected)
 						d.updateWaylandExport()
@@ -368,7 +368,7 @@ func (d *viewState) renderWaylandSheetBody(k desktopkit.Kit, res wayland.RenderR
 				}, nil, func() {
 					k.SegmentedControl(desktopkit.SegmentedControlProps{
 						Label: d.tr("配置方式"),
-						Value: settingsValue(w.mode, func(mode string) { w.mode = mode; d.publishView() }),
+						Value: desktopkit.SettingValue(w.mode, func(mode string) { w.mode = mode; d.publishView() }),
 						Items: []desktopkit.SegmentedItem{
 							{Value: "include", Label: d.tr("引用行（推荐）")},
 							{Value: "full", Label: d.tr("完整配置")},
@@ -381,7 +381,7 @@ func (d *viewState) renderWaylandSheetBody(k desktopkit.Kit, res wayland.RenderR
 		d.renderWaylandSnippetCard(k, res)
 
 		if res.SkippedTwoStep > 0 {
-			subtleInfoCard(k, "", d.tr("已跳过两段式快捷键（合成器配置仅支持单步组合键）。"))
+			desktopkit.SubtleInfoCard(k, "", d.tr("已跳过两段式快捷键（合成器配置仅支持单步组合键）。"))
 		}
 	})
 }

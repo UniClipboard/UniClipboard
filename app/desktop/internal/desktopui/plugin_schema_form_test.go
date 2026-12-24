@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"context"
 	"encoding/json"
 	"image/png"
 	"os"
@@ -350,6 +351,27 @@ const unicSecurityDefaultValuesJSON = `{
   "custom_keywords": []
 }`
 
+type securityFormFixture struct {
+	plugins.SessionActions
+	form *plugins.Form
+	t    *testing.T
+}
+
+func (s *securityFormFixture) ReadForm(_ context.Context, _ func(func()), f *plugins.Form, done func(plugins.FormResult)) {
+	s.t.Helper()
+	if f.InstanceID() != "unic.security" || s.form != nil {
+		s.t.Fatal("unexpected security schema read")
+	}
+	if err := f.Load(api.PluginSettings{
+		Revision: "rev-sec-1", Schema: json.RawMessage(unicSecuritySchemaJSON),
+		Values: json.RawMessage(unicSecurityDefaultValuesJSON), Secrets: map[string]bool{},
+	}); err != nil {
+		s.t.Fatal(err)
+	}
+	s.form = f
+	done(plugins.FormOK)
+}
+
 func TestUnicSecuritySchemaFormAndStagedOrderUI(t *testing.T) {
 	desk, cancel := newSmartPreviewTestDesktop(t)
 	defer cancel()
@@ -407,15 +429,8 @@ func TestUnicSecuritySchemaFormAndStagedOrderUI(t *testing.T) {
 	snapshot.Config.Desktop.Language = "zh-CN"
 	fixtureSession(desk.d.live).Settings.Observe(snapshot)
 
-	form := plugins.NewForm("unic.security")
-	if err := form.Load(api.PluginSettings{
-		Revision: "rev-sec-1",
-		Schema:   json.RawMessage(unicSecuritySchemaJSON),
-		Values:   json.RawMessage(unicSecurityDefaultValuesJSON),
-		Secrets:  map[string]bool{},
-	}); err != nil {
-		t.Fatalf("load unic.security schema: %v", err)
-	}
+	source := &securityFormFixture{SessionActions: desk.d.live.Plugins.SessionActions, t: t}
+	desk.d.live.Plugins.SessionActions = source
 
 	snapDir := os.Getenv("UNIC_PLUGIN_UI_SNAP_DIR")
 	saveSnap := func(name string, tt *ui.Tester) {
@@ -438,10 +453,13 @@ func TestUnicSecuritySchemaFormAndStagedOrderUI(t *testing.T) {
 	}
 
 	// 1. Render unic.security detail form in zh-CN.
-	desk.d.pluginSettings.id = "unic.security"
-	desk.d.pluginSettings.form = form
+	desk.d.plugins.Open("unic.security")
 	tt := ui.NewTesterWith(desk.View, 1100, 1400, ui.TesterOptions{})
 	defer tt.Close()
+	form := source.form
+	if form == nil {
+		t.Fatal("missing security schema read")
+	}
 	for _, want := range []string{
 		"敏感内容拦截", "前置拦截", "处理失败时",
 		"拦截策略", "拦截模式", "自动过期时长（秒）", "敏感标签", "同时拦截远端接收内容", "拦截时显示通知",
@@ -471,9 +489,9 @@ func TestUnicSecuritySchemaFormAndStagedOrderUI(t *testing.T) {
 	}
 
 	// 3. Render staged execution order view: guard appears in its own stage ahead of annotate & sync.
-	desk.d.pluginSettings.id = ""
-	desk.d.pluginSettings.form = nil
-	desk.d.pluginSettings.view = "order"
+	if err := tt.Click("执行顺序"); err != nil {
+		t.Fatal(err)
+	}
 	ttAdv := ui.NewTesterWith(desk.View, 1100, 960, ui.TesterOptions{})
 	defer ttAdv.Close()
 	for _, want := range []string{

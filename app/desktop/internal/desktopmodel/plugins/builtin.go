@@ -56,12 +56,12 @@ type Preview struct {
 	Domains                          string
 	options                          builtinpreview.Settings
 	reviewed                         model.Plugins
-	editor                           model.Editor
+	editor                           model.PluginEditor
 }
 
 // The view borrows effective values. Each edit starts from the reviewed
 // snapshot and leaves all other optional fields, including nil, unchanged.
-func PreviewSettings(cfg model.Fields, editor model.Editor) Preview {
+func PreviewSettings(cfg model.Fields, editor model.PluginEditor) Preview {
 	var s builtinpreview.Settings
 	if current := cfg.Plugins.Instances[builtinpreview.ID].Preview; current != nil {
 		s = *current

@@ -1,4 +1,4 @@
-package desktopui
+package plugins
 
 import (
 	"fmt"
@@ -21,18 +21,18 @@ type classificationSettings struct {
 	index int // len(saved) when adding a rule
 }
 
-func (d *viewState) classificationRules(k desktopkit.Kit, instance settingsmodel.Instance) {
-	form := &d.pluginSettings.classification
+func (d *Page) classificationRules(k desktopkit.Kit, instance settingsmodel.Instance) {
+	form := &d.state.classification
 	if !slices.Equal(form.saved, instance.Rules) {
 		*form = classificationSettings{saved: instance.Rules}
 	}
-	busy := d.live.showBusy()
+	busy := d.host.ShowBusy()
 
 	d.optionalClassificationRules(k, &instance, busy)
 	d.defaultClassificationRules(k, &instance, busy)
-	reviewed := d.live.Settings.View().Config.Plugins
+	reviewed := d.policy.View().Config.Plugins
 	save := func(rules []builtinclassify.Rule) {
-		d.editSettingsThen(d.live.Settings.ClassificationRules(rules).ForPlugins(reviewed), func() {
+		d.editSettingsThen(d.policy.ClassificationRules(rules).ForPlugins(reviewed), func() {
 			*form = classificationSettings{saved: rules}
 		})
 	}
@@ -46,11 +46,11 @@ func (d *viewState) classificationRules(k desktopkit.Kit, instance settingsmodel
 		if !form.open {
 			k.SettingsRow(desktopkit.SettingsRowProps{}, nil, func() {
 				k.Button(d.tr("添加规则"), desktopkit.ButtonProps{Icon: desktopkit.IconAdd, Variant: desktopkit.Subtle, Disabled: busy || !plugins.CanAddRule(&instance)}).Key("add").OnClick(func() {
-					if d.live.busy {
+					if d.host.Busy() {
 						return
 					}
 					form.open, form.index = true, len(instance.Rules)
-					d.publishView()
+					d.host.Publish()
 				})
 			}).Key("add-row")
 			return
@@ -60,67 +60,67 @@ func (d *viewState) classificationRules(k desktopkit.Kit, instance settingsmodel
 	k.Text(d.tr("Lua 规则使用本地插件。脚本通过 ctx:add_tag 添加标签。"), footnote)
 }
 
-func (d *viewState) optionalClassificationRules(k desktopkit.Kit, instance *settingsmodel.Instance, busy bool) {
+func (d *Page) optionalClassificationRules(k desktopkit.Kit, instance *settingsmodel.Instance, busy bool) {
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title:  d.tr("自动标签"),
 		Footer: d.tr("重启服务后为匹配的新记录添加标签。"),
 	}, func() {
 		for _, rule := range builtinclassify.SelectableRules() {
-			label := d.tagLabel(rule.Tag)
+			label := d.host.TagLabel(rule.Tag)
 			enabled := plugins.TagEnabled(instance, rule.Tag, rule.DefaultEnabled)
 			row := rule.Tag
 			description := fmt.Sprintf(d.tr("示例：%s"), rule.Example)
 			k.SettingsRow(desktopkit.SettingsRowProps{Label: label, Description: description}, nil, func() {
 				on := ui.NewSignal(enabled)
 				k.Switch(on, desktopkit.SwitchProps{Label: label, Disabled: busy}).OnChange(func() {
-					if d.live.busy {
+					if d.host.Busy() {
 						return
 					}
-					d.editSettings(d.live.Settings.ClassificationTag(rule.Tag, on.Peek(), rule.DefaultEnabled))
+					d.editSettings(d.policy.ClassificationTag(rule.Tag, on.Peek(), rule.DefaultEnabled))
 				})
 			}).Key(row)
 		}
 	}).Key("optional-classification-rules")
 }
 
-func (d *viewState) defaultClassificationRules(k desktopkit.Kit, instance *settingsmodel.Instance, busy bool) {
+func (d *Page) defaultClassificationRules(k desktopkit.Kit, instance *settingsmodel.Instance, busy bool) {
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title:  d.tr("默认正则规则"),
 		Footer: d.tr("匹配整段文本。重启服务后生效。"),
 	}, func() {
 		for _, tag := range builtinclassify.DefaultTags() {
-			label := d.tagLabel(tag)
+			label := d.host.TagLabel(tag)
 			enabled := plugins.TagEnabled(instance, tag, true)
 			row := tag
 			k.SettingsRow(desktopkit.SettingsRowProps{Label: label}, nil, func() {
 				on := ui.NewSignal(enabled)
 				k.Switch(on, desktopkit.SwitchProps{Label: label, Disabled: busy}).OnChange(func() {
-					if d.live.busy {
+					if d.host.Busy() {
 						return
 					}
-					d.editSettings(d.live.Settings.ClassificationTag(tag, on.Peek(), true))
+					d.editSettings(d.policy.ClassificationTag(tag, on.Peek(), true))
 				})
 			}).Key(row)
 		}
 	}).Key("default-classification-rules")
 }
 
-func (d *viewState) classificationRuleRow(k desktopkit.Kit, form *classificationSettings, instance *settingsmodel.Instance, i int, rule builtinclassify.Rule, busy bool, save func([]builtinclassify.Rule)) {
+func (d *Page) classificationRuleRow(k desktopkit.Kit, form *classificationSettings, instance *settingsmodel.Instance, i int, rule builtinclassify.Rule, busy bool, save func([]builtinclassify.Rule)) {
 	row := strconv.Itoa(i)
-	label := d.tagLabel(rule.Tag)
+	label := d.host.TagLabel(rule.Tag)
 	k.SettingsRow(desktopkit.SettingsRowProps{Label: label, Description: rule.Pattern}, nil, func() {
 		ui.Row().Style(s.Gap(6)).Children(func() {
 			edit := fmt.Sprintf(d.tr("编辑规则 %s"), label)
 			k.Button("", desktopkit.ButtonProps{Label: edit, Icon: desktopkit.IconEdit, Variant: desktopkit.Subtle, Disabled: busy || form.open}).Key("edit").OnClick(func() {
-				if d.live.busy {
+				if d.host.Busy() {
 					return
 				}
 				form.open, form.index, form.draft = true, i, rule
-				d.publishView()
+				d.host.Publish()
 			})
 			remove := fmt.Sprintf(d.tr("删除规则 %s"), label)
 			k.Button("", desktopkit.ButtonProps{Label: remove, Icon: desktopkit.IconDelete, Variant: desktopkit.Subtle, Disabled: busy || form.open}).Key("delete").OnClick(func() {
-				if d.live.busy {
+				if d.host.Busy() {
 					return
 				}
 				if rules, ok := plugins.EditRule(instance, i, nil); ok {
@@ -131,27 +131,27 @@ func (d *viewState) classificationRuleRow(k desktopkit.Kit, form *classification
 	}).Key(row)
 }
 
-func (d *viewState) classificationRuleEditor(k desktopkit.Kit, form *classificationSettings, instance *settingsmodel.Instance, busy bool, save func([]builtinclassify.Rule)) {
+func (d *Page) classificationRuleEditor(k desktopkit.Kit, form *classificationSettings, instance *settingsmodel.Instance, busy bool, save func([]builtinclassify.Rule)) {
 	ui.Column().Key("editor").Style(s.Padding(12, 16), s.Gap(10)).Children(func() {
 		k.TextField(desktopkit.TextFieldProps{Label: d.tr("正则表达式"), Value: ui.NewSignal(form.draft.Pattern), OnEdit: func(value string) { form.draft.Pattern = value }, Placeholder: `\bUNI-[0-9]+\b`, Disabled: busy}).Element.Key("pattern")
 		k.TextField(desktopkit.TextFieldProps{Label: d.tr("目标标签"), Value: ui.NewSignal(form.draft.Tag), OnEdit: func(value string) { form.draft.Tag = value }, Disabled: busy}).Element.Key("tag")
 		ui.Row().Key("actions").Style(s.Gap(8)).Children(func() {
 			k.Button(d.tr("取消"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Disabled: busy}).Key("cancel").OnClick(func() {
-				if d.live.busy {
+				if d.host.Busy() {
 					return
 				}
 				*form = classificationSettings{saved: instance.Rules}
-				d.publishView()
+				d.host.Publish()
 			})
 			k.Button(d.tr("保存规则"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Disabled: busy}).Key("save").OnClick(func() {
-				if d.live.busy {
+				if d.host.Busy() {
 					return
 				}
 				rules, valid := plugins.EditRule(instance, form.index, &form.draft)
 				if !valid {
-					d.toastError(d.tr("请输入有效的 Go 正则表达式和标签。表达式最多 1024 字节，标签最多 64 字节。"), desktopkit.ToastOptions{ID: "classify-invalid"})
+					d.host.Toasts.Error(d.tr("请输入有效的 Go 正则表达式和标签。表达式最多 1024 字节，标签最多 64 字节。"), desktopkit.ToastOptions{ID: "classify-invalid"})
 				} else {
-					d.toastDismiss("classify-invalid")
+					d.host.Toasts.Dismiss("classify-invalid")
 					save(rules)
 				}
 			})

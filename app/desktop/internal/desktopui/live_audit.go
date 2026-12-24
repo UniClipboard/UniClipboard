@@ -4,6 +4,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/audit"
 	auditui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/audit"
+	pluginui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/plugins"
 )
 
 // SetAuditExporter binds the host's save dialog and destination writer.
@@ -25,10 +26,7 @@ func (d *viewState) setAuditEnabled(enabled bool) {
 			CanWrite:  func() bool { return !l.busy },
 			Translate: d.tr, SourceName: d.sourceName, ChannelName: d.channelDisplayName,
 			Copy: d.copyPreviewText, Success: d.toastSuccess, Error: d.toastError,
-			BuiltinName: func(id string) string {
-				entry, _ := builtinPluginByID(id)
-				return entry.name
-			},
+			BuiltinName: pluginui.BuiltinName,
 			Targets: func(yield func(id, name string, channel bool)) {
 				for _, p := range d.devices {
 					yield(p.id, p.name, false)

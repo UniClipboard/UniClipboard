@@ -186,8 +186,8 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if d.page != "plugins" || d.pluginSettings.id != "builtin.tailcat" {
-				t.Fatalf("channel card jump failed: page=%q plugin=%q", d.page, d.pluginSettings.id)
+			if d.page != "plugins" || !pluginRowSelected(tt, "跨网络同步") || !tt.HasText("同步策略") {
+				t.Fatalf("channel card jump failed: page=%q", d.page)
 			}
 
 			// Return to devices and check global sync disabled warning + one-click re-enable.

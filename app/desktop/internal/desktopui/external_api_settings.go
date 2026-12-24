@@ -134,7 +134,7 @@ func (d *viewState) externalAPIServiceGroup(k desktopkit.Kit, apiCfg *config.Ext
 			Label:       d.tr("启用外部接口"),
 			Description: enableDesc,
 		}, statusExtra, func() {
-			k.Switch(settingsValue(apiCfg.Enabled, func(next bool) {
+			k.Switch(desktopkit.SettingValue(apiCfg.Enabled, func(next bool) {
 				if l.busy {
 					return
 				}
@@ -166,7 +166,7 @@ func (d *viewState) externalAPIPermissionRows(k desktopkit.Kit, apiCfg *config.E
 		Label:       d.tr("允许读取剪贴板"),
 		Description: d.tr("读取剪贴板内容并通过 SSE 订阅变更通知。"),
 	}, nil, func() {
-		k.Switch(settingsValue(apiCfg.AllowRead, func(next bool) {
+		k.Switch(desktopkit.SettingValue(apiCfg.AllowRead, func(next bool) {
 			if l.busy {
 				return
 			}
@@ -178,7 +178,7 @@ func (d *viewState) externalAPIPermissionRows(k desktopkit.Kit, apiCfg *config.E
 		Label:       d.tr("允许写入剪贴板"),
 		Description: d.tr("写入系统剪贴板或向历史与同步流水线提交内容。"),
 	}, nil, func() {
-		k.Switch(settingsValue(apiCfg.AllowWrite, func(next bool) {
+		k.Switch(desktopkit.SettingValue(apiCfg.AllowWrite, func(next bool) {
 			if l.busy {
 				return
 			}
@@ -224,7 +224,7 @@ func (d *viewState) externalAPIBindRow(k desktopkit.Kit, apiCfg *config.External
 	}, lanExtra, func() {
 		k.SegmentedControl(desktopkit.SegmentedControlProps{
 			Label: d.tr("监听范围"),
-			Value: settingsValue(bindValue, func(value string) {
+			Value: desktopkit.SettingValue(bindValue, func(value string) {
 				if !l.busy {
 					apiCfg.Listen = net.JoinHostPort(value, port)
 					d.extAPI.syncedListen = apiCfg.Listen
@@ -264,7 +264,7 @@ func (d *viewState) externalAPIPortRow(k desktopkit.Kit, apiCfg *config.External
 
 func (d *viewState) externalAPIPortControls(k desktopkit.Kit, apiCfg *config.ExternalAPI, host, port string, applyPort, save func()) {
 	l := d.live
-	props := settingsDraft(&d.extAPI.portDraft, desktopkit.TextFieldProps{
+	props := desktopkit.SettingDraft(&d.extAPI.portDraft, desktopkit.TextFieldProps{
 		Label: d.tr("监听端口"), MaxLength: 5, Disabled: l.showBusy(),
 		OnSubmit: applyPort,
 	})

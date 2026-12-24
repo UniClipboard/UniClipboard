@@ -714,7 +714,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	// explicit "continue", the trigger shows a stale value, or another plugin
 	// instance is changed.
 
-	d.page, d.pluginSettings = "plugins", builtinPluginSettings{id: "builtin.classify"}
+	d.openPluginSettings("builtin.classify")
 	var tt *ui.Tester
 	for _, step := range []struct{ choice, want, shown string }{
 		{"禁止同步此条目", "block_sync", "禁止同步此条目"},
@@ -768,7 +768,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 			t.Fatalf("failure policy trigger shows %q, want %q", info.Value, step.shown)
 		}
 	}
-	d.page, d.pluginSettings = "history", builtinPluginSettings{}
+	d.setWorkspace("history")
 	checks = append(checks, "processor failure policy dropdown chooses inherit/continue/block through the BoardUI menu and persists each choice")
 	stop()
 	spin("disconnect", func() bool { return !d.live.connected })

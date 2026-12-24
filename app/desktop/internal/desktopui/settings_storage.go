@@ -144,7 +144,7 @@ func (d *viewState) storageBudgetGroup(k desktopkit.Kit, cfg *form.Fields, save 
 			Description: d.tr("限制历史记录、图片和应用管理的缓存总量。"),
 		}, nil, func() {
 			value, items := d.budgetPresets(int64(cfg.Storage.MaxBytes))
-			k.Select(desktopkit.SelectProps{Label: label, Value: settingsValue(value, func(next string) {
+			k.Select(desktopkit.SelectProps{Label: label, Value: desktopkit.SettingValue(value, func(next string) {
 				if l.busy {
 					return
 				}

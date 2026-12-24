@@ -348,6 +348,7 @@ func fixtureView(d *viewState) *viewState {
 		d.live = fixtureBinding(&fixtureOptions{})
 	}
 	d.bindSettingsSessions()
+	d.bindPlugins()
 	d.bindDevices()
 	return d
 }

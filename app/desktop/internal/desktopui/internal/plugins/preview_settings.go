@@ -1,4 +1,4 @@
-package desktopui
+package plugins
 
 import (
 	"github.com/egoist/mygo/style"
@@ -15,21 +15,20 @@ type previewSettingsState struct {
 	excludedError string
 }
 
-func (d *viewState) smartPreviewSettings(k desktopkit.Kit, cfg form.Fields) {
-	l := d.live
-	ps := &d.pluginSettings.preview
-	preview := plugins.PreviewSettings(cfg, d.live.Settings)
-	if ps.revision != l.Settings.View().Revision {
-		ps.revision = l.Settings.View().Revision
+func (d *Page) smartPreviewSettings(k desktopkit.Kit, cfg form.Fields) {
+	ps := &d.state.preview
+	preview := plugins.PreviewSettings(cfg, d.policy)
+	if ps.revision != d.policy.View().Revision {
+		ps.revision = d.policy.View().Revision
 		ps.excludedDraft = preview.Domains
 		ps.excludedError = ""
 	}
-	busy := l.showBusy()
+	busy := d.host.ShowBusy()
 	toggle := func(key, label, description string, option plugins.PreviewOption) {
 		on := ui.NewSignal(option.On)
 		k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr(label), Description: d.tr(description)}, nil, func() {
 			k.Switch(on, desktopkit.SwitchProps{Label: d.tr(label), Disabled: busy || !option.Available}).OnChange(func() {
-				if !l.busy {
+				if !d.host.Busy() {
 					d.editSettings(option.Edit(on.Peek()))
 				}
 			})
@@ -59,7 +58,7 @@ func (d *viewState) smartPreviewSettings(k desktopkit.Kit, cfg form.Fields) {
 					Disabled:    busy || !preview.Links.Available || !preview.Links.On,
 					Error:       d.tr(ps.excludedError),
 					OnSubmit: func() {
-						if l.busy {
+						if d.host.Busy() {
 							return
 						}
 						edit, valid := preview.EditDomains(ps.excludedDraft)
@@ -69,7 +68,7 @@ func (d *viewState) smartPreviewSettings(k desktopkit.Kit, cfg form.Fields) {
 							ps.excludedError = ""
 							d.editSettings(edit)
 						}
-						d.publishView()
+						d.host.Publish()
 					},
 				})
 			})

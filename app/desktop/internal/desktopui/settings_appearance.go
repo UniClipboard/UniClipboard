@@ -184,7 +184,7 @@ func (d *viewState) windowFrameSettings(k desktopkit.Kit, cfg *form.Fields, busy
 			Label:       d.tr("使用系统原生边框"),
 			Description: d.tr("关闭并重新打开主窗口后生效。"),
 		}, extra, func() {
-			k.Switch(settingsValue(cfg.Desktop.SystemWindowFrame, func(next bool) {
+			k.Switch(desktopkit.SettingValue(cfg.Desktop.SystemWindowFrame, func(next bool) {
 				if logicBusy {
 					return
 				}

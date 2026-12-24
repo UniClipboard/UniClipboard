@@ -19,7 +19,7 @@ type Edit interface {
 
 // Editor creates intents without starting work. Only Prepare can reserve a write.
 type Editor interface {
-	Preview(enabled bool, options builtinpreview.Settings) Edit
+	PluginEditor
 	Appearance(mode, icon string, system bool) Edit
 	Language(language string) Edit
 	DeviceName(name string) Edit
@@ -46,6 +46,11 @@ type Editor interface {
 	Shortcuts(bindings map[string][]string) Edit
 	TagColor(id, color string) Edit
 	TagSidebar(id string, visible bool) Edit
+}
+
+// PluginEditor builds edits for the installed and built-in plugin views.
+type PluginEditor interface {
+	Preview(enabled bool, options builtinpreview.Settings) Edit
 	PluginEnabled(id string, enabled bool) Edit
 	PluginErrorPolicy(id, policy string) Edit
 	PluginSyncText(id string, on bool) Edit

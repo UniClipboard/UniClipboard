@@ -37,8 +37,7 @@ paths:
   - app/service/internal/host/sync_backends.go
   - internal/localapi/sync_backends.go
   - internal/localconfig
-  - app/desktop/internal/desktopui/plugin_settings.go
-  - app/desktop/internal/desktopui/plugin_schema_form.go
+  - app/desktop/internal/desktopui/internal/plugins
   - app/desktop/cmd/unic-desktop/gui.go
   - app/desktop/internal/desktopui/live.go
   - app/desktop/internal/desktopui/live_history_metadata.go

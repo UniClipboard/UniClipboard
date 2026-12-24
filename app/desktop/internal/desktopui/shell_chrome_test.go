@@ -209,8 +209,8 @@ func TestPluginSidebarClickSurvivesMarketplaceLoadBetweenPressAndRelease(t *test
 			tt.Release(pt)
 			tt.Frame()
 
-			if d.pluginSettings.id != "e2e.tcp" {
-				t.Fatalf("plugin click lost across marketplace refresh: pluginSettings.id=%q, want %q", d.pluginSettings.id, "e2e.tcp")
+			if !pluginRowSelected(tt, "e2e.tcp") {
+				t.Fatal("e2e.tcp lost selection across marketplace refresh")
 			}
 		})
 	}

@@ -8,9 +8,27 @@ A case marked NOT_RUN still needs evidence for that endpoint.
 
 ## Next stage
 
-14. Move Plugins, marketplace, forms and built-in editors.
+15. Move Settings, About and settings host bindings.
 
 ## History
+
+- Stage 14. Plugins now owns marketplace navigation, instance forms, built-in
+  editors, pairing controls and image caches. The window keeps write
+  admission. On `846e93ec3`, opening an installed instance changed the
+  detail but left its retained sidebar row unselected. The page now uses
+  the same selection signal for all entry points. The separate 445-frame
+  comparison shows the selected-row corrections and animation timing
+  differences. All 144 plugin DesignSpec frames matched the prior stage.
+  In `20261224T182039Z-6cb75f2d`, 12 of 13 cases passed. The icon check
+  expected an optional heading absent from its fixture and inspected an
+  offscreen order row. It now locates the named detail and scrolls the
+  full page before inspecting pixels. All 13 cases passed on macOS arm64
+  in `20261224T183041Z-b8f087df`, with 171 verified checksums. Race
+  checks, 236 launcher and 237 probe tests and 1,320 frames passed.
+  The earlier startup comparison stopped at the baseline milestone
+  check. It has no candidate result. Native Windows and Linux remain
+  NOT_RUN.
+
 
 - Stage 13. Devices now owns the roster, invitations, reviews, fingerprints,
   and channel controls. The window uses the session's pending count and

@@ -4,6 +4,8 @@ package desktopui
 import (
 	"time"
 
+	pluginui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/plugins"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -112,8 +114,7 @@ type viewState struct {
 	decorateRoot       func(ui.Element, float32, bool)
 	windowCornerRadius func() float32
 	windowFrame        *bool
-	pluginSettings     builtinPluginSettings
-	pluginImages       map[string]ui.ImageSource
+	plugins            *pluginui.Page
 	about              aboutState
 	storage            storageSettingsState
 	diagnostics        form.DiagnosticSession
@@ -138,10 +139,10 @@ type viewState struct {
 	announcement                                                        announcementState
 	lightweightClose                                                    lightweightCloseState
 
-	stackPreview         *stackModePreviewPair
-	tagManager           tagManagerState
-	prevWorkspace        string
-	settings, pluginsNav desktopkit.NavState
+	stackPreview  *stackModePreviewPair
+	tagManager    tagManagerState
+	prevWorkspace string
+	settings      desktopkit.NavState
 
 	peers *deviceui.Page
 
@@ -183,8 +184,7 @@ func (d *viewState) syncWorkspace() {
 		return
 	}
 	d.bindAuditVisit()
-	d.syncMarketplace()
-	d.syncPluginDetail()
+	d.plugins.Sync(d.workspaceLayout != nil && d.page == "plugins", d.live.History.ServiceID())
 	d.reconcileOnline()
 }
 
@@ -211,7 +211,7 @@ func (d *viewState) activateWorkspace(page string) {
 	case "devices":
 		d.peers.Leave()
 	case "plugins":
-		d.leavePlugins()
+		d.plugins.Leave()
 	case "settings":
 		d.endShortcutRecording()
 	}
@@ -320,7 +320,7 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 		keys := shortcuts{
 			page: d.page, commands: d.live != nil,
 			settingsEscape: d.page == "settings",
-			pluginsEscape:  d.page == "plugins" && !d.pluginOwnsEscape(),
+			pluginsEscape:  d.page == "plugins" && !d.plugins.DialogOpen(),
 			devicesEscape:  d.page == "devices",
 		}
 		if keys.commands {
@@ -341,7 +341,11 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 			})
 		}
 		if keys.pluginsEscape {
-			ui.Shortcut(0, ui.KeyEscape, func() { d.escapePluginWorkspace(c) })
+			ui.Shortcut(0, ui.KeyEscape, func() {
+				if !c.ShortcutRepeated() && (!d.compact || d.sidebarHidden) {
+					d.plugins.Escape()
+				}
+			})
 		}
 		if keys.devicesEscape {
 			ui.Shortcut(0, ui.KeyEscape, func() {
@@ -371,7 +375,7 @@ func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
 	case "devices":
 		ws = d.peers.Workspace(k, d.pageLayout(leading, trailing))
 	case "plugins":
-		ws = d.pluginsWorkspace(k)
+		ws = d.plugins.Workspace(k)
 	case "audit":
 		ws = d.audit.Workspace(k)
 	case "settings":

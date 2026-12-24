@@ -149,9 +149,9 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState
 		case sceneID == "devices:local":
 			d.peers.Select("local")
 		case sceneID == "plugins:preview":
-			d.pluginSettings.id = builtinpreview.ID
+			d.plugins.Open(builtinpreview.ID)
 		case sceneID == "plugins:market":
-			d.pluginSettings.view = "marketplace"
+			d.plugins.Open("")
 			d.live.Market.Loaded = true
 			d.live.Market.Catalog.Plugins = []api.MarketplaceEntry{{ID: "fixture.share", Name: "Share", Category: "share", Official: true, Version: "1.0", Summary: "Share a link"}}
 		case page == "settings":

@@ -1330,6 +1330,21 @@ Action declaration's execution deadline.
 
 ## Online plugin marketplace
 
+The [Plugins page](../../app/desktop/internal/desktopui/internal/plugins/page.go)
+owns sidebar selection, the marketplace detail view, form controls, built-in
+editors and management dialogs. Toolbar actions, external navigation and an
+installation notice all update the retained sidebar selection. The page
+looks up names and images in the existing installation and channel snapshots.
+Devices and History receive those lookups through the main window. Using a
+lookup never starts a catalogue visit.
+
+The window passes the active service identity and visibility to the page.
+The application retires the previous instance read when the target changes.
+An install can continue after leaving the page. The result can offer a
+return to setup without replacing the current page. Policy controls build
+edits through `settings.PluginEditor`. The window admits the write and the
+application checks the reviewed revision.
+
 The Plugins workspace opens in the Plugin Marketplace. Its sidebar also links
 to the built-in plugins, installed third-party plugins, Execution Order and
 Advanced Settings. The service owns release selection and admission.

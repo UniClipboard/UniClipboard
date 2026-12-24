@@ -18,7 +18,7 @@ func (d *viewState) bindDevices() {
 		Translate: d.tr, ChannelName: d.channelDisplayName, Language: d.currentLanguage,
 		Active: func() bool { return d.page == "devices" }, Loaded: func() bool { return l.loaded },
 		Busy: func() bool { return l.busy }, ShowBusy: l.showBusy,
-		PluginImage: d.syncPluginImage,
+		PluginImage: d.plugins.SyncImage,
 		Publish:     d.publishView, ResetKeys: func() { d.keyboardSequence = shortcutSequence{} }, Back: d.returnToHistory,
 		CollapseSidebar: func() {
 			if d.compact {

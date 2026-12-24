@@ -23,10 +23,10 @@ import (
 func newSmartPreviewTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	d := fixtureView(&viewState{page: "plugins",
+	d := &viewState{page: "plugins",
 		theme:  "light",
 		layout: "list", settings: desktopkit.NavState{Value: "general"},
-	})
+	}
 	d.live = fixtureBinding(&fixtureOptions{
 		ctx: ctx,
 
@@ -41,7 +41,7 @@ func newSmartPreviewTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 		config: settings.New(config.State{Revision: "rev-1", Config: config.Default()}),
 		market: marketplace.Session{SessionState: catalog.SessionState{Loaded: true}},
 	})
-	return &Desktop{d: d}, cancel
+	return &Desktop{d: fixtureView(d)}, cancel
 }
 
 func TestSmartPreviewSettingsListAndDetailRender(t *testing.T) {
@@ -84,7 +84,7 @@ func TestSmartPreviewSettingsListAndDetailRender(t *testing.T) {
 
 	// Open Smart Preview detail page in zh-CN (light & dark) and en (light) and verify dedicated controls.
 	desk.d.live.Settings.View().Config.Desktop.Language = "zh-CN"
-	desk.d.pluginSettings.id = builtinpreview.ID
+	desk.d.plugins.Open(builtinpreview.ID)
 	ttDetail := ui.NewTesterWith(desk.View, 1100, 820, ui.TesterOptions{})
 	for _, want := range []string{
 		"智能预览", "启用智能预览",

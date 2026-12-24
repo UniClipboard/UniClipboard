@@ -46,7 +46,7 @@ func TestBuiltinSecuritySettingsListDetailAndGuardStage(t *testing.T) {
 	}
 
 	// 2. Detail page in default block mode hides mode-specific expire/tag rows cleanly.
-	desk.d.pluginSettings.id = builtinsecurity.ID
+	desk.d.plugins.Open(builtinsecurity.ID)
 	ttDefault := ui.NewTesterWith(desk.View, 1100, 1280, ui.TesterOptions{})
 	for _, want := range []string{
 		"敏感内容拦截", "启用敏感内容拦截", "处理失败时",
@@ -122,8 +122,9 @@ func TestBuiltinSecuritySettingsListDetailAndGuardStage(t *testing.T) {
 	}}
 	next.Config.Plugins.Order = []string{"thirdparty.sync"}
 	fixtureSession(desk.d.live).Settings.Observe(next)
-	desk.d.pluginSettings.id = ""
-	desk.d.pluginSettings.view = "order"
+	if err := ttExpire.Click("执行顺序"); err != nil {
+		t.Fatal(err)
+	}
 	ttAdv := ui.NewTesterWith(desk.View, 1100, 960, ui.TesterOptions{})
 	for _, want := range []string{"前置拦截顺序（Guard）", "敏感内容拦截", "builtin.security", "内容处理顺序（Annotate）", "同步后端（本地保存后并发派发）", "第三方同步插件"} {
 		if !ttAdv.HasText(want) {

@@ -109,25 +109,6 @@ func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, s
 	return sections, title
 }
 
-func (d *viewState) openPluginSettings(instanceID string) {
-	d.quickLook = false
-	d.tagsOpen = false
-	d.tagEditor = tagEditorState{}
-	d.actionResult = actionResultState{}
-	d.confirm = nil
-	d.activateWorkspace("plugins")
-	if old := d.pluginSettings.management; old != nil {
-		d.live.Plugins.Cancel()
-		old.clear()
-	}
-	if instanceID == "" {
-		d.pluginSettings = builtinPluginSettings{view: "marketplace"}
-	} else {
-		d.pluginSettings = builtinPluginSettings{id: instanceID}
-	}
-	d.publishView()
-}
-
 func (d *viewState) settingsWorkspace(k desktopkit.Kit) frame.Workspace {
 	if d.settings.Value == "" || d.settings.Value == "plugins" {
 		d.settings.Value = "general"

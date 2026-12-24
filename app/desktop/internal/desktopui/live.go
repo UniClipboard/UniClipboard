@@ -37,6 +37,7 @@ func NewDesktop(session window.Desktop, enabled bool) *Desktop {
 	d.live = bindBrowser(session.Browser)
 	d.live.Workspace = &session.Workspace
 	d.bindSettingsSessions()
+	d.bindPlugins()
 	d.bindDevices()
 	d.applySelection = d.applyListSelection
 	d.live.workspaceDeadline = d.workspaceDeadline
@@ -552,7 +553,7 @@ func (d *viewState) recoverWorkspace() {
 	d.confirm = nil
 	d.recoverSettingsPage()
 	d.projectLiveConfig()
-	d.retirePluginDetail()
+	d.plugins.Recover()
 	d.peers.Recover()
 }
 

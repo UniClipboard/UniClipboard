@@ -35,6 +35,7 @@ its existing suite before changing that suite.
 | Silent LAN loss with P2P and HTTP Relay | [Two approved Engines](../engine/lan_approval_e2e_test.go), [loopback peer and local Relay](../engine/lan_loss_e2e_test.go). Require one healthy LAN delivery without uploads. Drop LAN replies without closing TCP. With Relay disabled (silent) or ready (relay-direct), require direct P2P and no Relay creates. For relay-offline (P2P disconnected), relay-stalled (P2P writes held for 800 ms) and relay-only (cloud policy), require one Relay create within 350 ms including local setup, a stored receipt and one matching receiver body. Check for late duplicates after 600 ms. | `UNIC_LAN_E2E=1 UNIC_E2E_ARTIFACTS="$PWD/.build/relay-loss" go test -race -count=1 -v ./engine -run '^TestLANBilateralApprovalEndToEnd$/^(silent\|relay-.*)$'` |
 | First automatic text after restart during Relay authentication | E1, [two isolated Engines](../engine/reconnect_relay_auth_e2e_test.go) and a local TLS Relay. Reopen the paired phone profile and capture one change during the initial handshake without a network change notification. Require a remote receipt on the original send within one second of unblocking the peer, then one matching history item after 600 ms. Exercise close after receipt, a DERP path that becomes direct on the same connection, a direct connection that becomes ready after five seconds of pending credentials, delayed credential results, successful Relay storage, HTTP 403, uncertain creation, cancellation, cloud-only policy and an offline peer. Inspect each `reconnect-auth.json`. This does not measure native app launch or OS clipboard access. | `go test -race -count=1 -artifacts -v ./engine -run '^TestReconnectDuringRelayAuthE2E$'` |
 | Relay outage and recovery | [Virtual-clock HTTP tests](../engine/internal/transport/relay/retry_test.go) count 24 hours of failed queries and subscription attempts without contacting a live service. Check partial outages, credential recovery and concurrent registration. E1 [local fleet](../engine/relay_fleet_e2e_test.go) and [receive buffer](../engine/relay_receive_buffer_e2e_test.go) verify regional fallback, legacy delivery, subscription catch-up and manual refresh. | `go test -race -count=1 -v ./engine/internal/transport/relay` and `go test -race -count=1 -artifacts -v ./engine -run '^Test(OfficialRelayFleetEndToEnd\|RelayReceiveBufferE2E)$'` |
+| Relay Worker quota and shared delivery | E1, [reservation](../engine/hedge_worker_e2e_test.go) and [continuation](../engine/relay_continuation_worker_e2e_test.go) require both peers to register and upgrade to WebSocket within 15 seconds. Verify a single delivery and no duplicate charge. [Shared delivery](../engine/relay_shared_worker_e2e_test.go) compares four recipients with shared, mixed and legacy capabilities. | [Run against the local Relay Worker](#local-relay-worker) |
 | P2P stall, Relay contribution and P2P recovery | [Two Engine processes](../engine/relay_continuation_e2e_test.go), local DERP with controlled direct path evidence and a local HTTP Relay. In resume, block P2P chunk 1 until the receiver verifies Relay chunk 3. Require the original session to finish chunks 1 and 2, one matching history entry, a remote receipt and clean teardown. Pace chunk 1 identically in sustained, slow_relay and unmeasured. Require zero peer offers or chunks during the cloud-only sample upload. Require early Relay commits for chunks 2 and 3 only after a fast prior upload. Require no Relay create during the measured send with a slow or missing sample. Use a fresh results path. | `UNIC_0042_PHASE2_RESULTS="$PWD/handoff-$(date +%s).jsonl" go test -race -count=1 -v ./engine -run '^TestPhase2ProcessE2E$/^(healthy_large\|sustained\|slow_relay\|unmeasured\|stall\|resume\|disconnect\|slow\|cooldown\|reject_429)$'` |
 | Cross-network pairing without LAN approval | Two ticket-paired Engines. Both plugin file settings must deny an oversized LAN send without a receipt or receiver history | [File policy](../engine/landirect_e2e_test.go), `go test -race -count=1 ./engine -run '^TestLANDirectFilePolicyEndToEnd$'` |
 | New LAN file submission after a lost receipt | [Two approved local Engines](../engine/nearby_receipt_e2e_test.go) on an isolated LAN. Lose both replies to the first submission. Submit the file again and verify a separate delivery under the same history ID. Lose a third receipt. Force a busy sender, close both allowed streams before the next write, then have the receiver decline the fourth offer. An explicit retry must query the third transfer and leave exactly three adopted files. | `mkdir -p "$PWD/.artifacts" && out=$(mktemp -d "$PWD/.artifacts/lan-repeat.XXXXXX") && python3 engine/testdata/nearby-control.py "$out/overlay" && UNIC_LAN_E2E=1 go test -race -count=1 -timeout=4m -overlay="$out/overlay/overlay.json" -artifacts -outputdir="$out" -v ./engine -run '^TestNearbyRepeatedFileEndToEnd$'` |
@@ -57,6 +58,28 @@ its existing suite before changing that suite.
 | Passive routes, same-listener redial, listener restart and relay isolation | E1, two production services and private DERP/STUN. Use a short system temporary path for Unix sockets. Check both exporters and both active directions. Require an outgoing unknown increase after idle. In direct mode, remove the only relay and verify delivery. In forced DERP mode, keep the relay running and reject direct samples through service shutdown. | `make sync-path-e2e`, [passive and opt-in cloud](syncpath/syncpath_test.go), [reconnect](syncpath/reconnect_test.go) |
 | Content provider, audit target, failure and descriptor registration | E1, process and stream boundaries | `go test -count=1 ./e2e/actioncontent ./e2e/rpcstreams`, [actions](actioncontent/), [streams](rpcstreams/) |
 | Browser interoperability | Requires website checkout, Bun and public transfer permission. Verify saved bytes and external history in a private profile | [Browser case](webinterop/webinterop_test.go), `make web-interop-e2e` |
+
+## Local Relay Worker
+
+Start the global fixture from `deploy/cloudflare/fixture/README.md` in the
+Relay checkout. Keep its private directory and process alive for the test.
+Set `fixture_dir` to that directory. From the UniClipboard root run
+
+```sh
+mkdir -p .artifacts
+out=$(mktemp -d "$PWD/.artifacts/relay-worker.XXXXXX")
+UNIC_0042_WORKER_READY="$fixture_dir/ready.json" \
+UNIC_SHARED_RELAY_WORKER_READY="$fixture_dir/ready.json" \
+UNIC_0042_WORKER_CASES=reject_429,worker_settled,cancel_reservation,lost_create \
+UNIC_0042_WORKER_RESULTS="$out/reservations.jsonl" \
+UNIC_0042_PHASE2_WORKER_RESULTS="$out/continuation.jsonl" \
+go test -race -count=1 -v ./engine -run '^Test(Phase1WorkerE2E|Phase2WorkerE2E|RelaySharedWorkerE2E)$'
+```
+
+Require all three tests to pass. Check eight text and PNG reservation results
+and two file continuation results. A 429 must leave the balance unchanged.
+For the same three chunks, expect 3 PUTs with shared delivery, 6 with one
+legacy recipient and 12 with a legacy Relay. Stop the fixture after the run.
 
 ## Delivery route matrix
 

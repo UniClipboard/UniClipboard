@@ -1218,7 +1218,7 @@ func (s *desktopScenario) acceptance(group, id string) error {
 	if s.result.Mode == "native" || id != s.name {
 		return errors.New("invalid acceptance scenario identity")
 	}
-	packages := map[string]string{"desktopui": "./app/desktop/internal/desktopui", "quickpanel": "./app/desktop/internal/quickpanel", "gui": "./app/desktop/cmd/unic-desktop", "startup": "./app/desktop/e2e", "boardui": "./app/desktop/boardui/e2e", "desktopkit": "./app/desktop/internal/desktopkit"}
+	packages := map[string]string{"desktopui": "./app/desktop/internal/desktopui", "auditui": "./app/desktop/internal/desktopui/internal/audit", "quickpanel": "./app/desktop/internal/quickpanel", "gui": "./app/desktop/cmd/unic-desktop", "startup": "./app/desktop/e2e", "boardui": "./app/desktop/boardui/e2e", "desktopkit": "./app/desktop/internal/desktopkit"}
 	pkg, ok := packages[group]
 	if !ok {
 		return errors.New("unknown acceptance package")

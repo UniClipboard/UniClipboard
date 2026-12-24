@@ -247,7 +247,7 @@ func (d *viewState) externalPluginHeader(k desktopkit.Kit, item localdata.Plugin
 		func() {
 			if canUpdate || updating {
 				ui.DynamicOn(func() bool {
-					d.updates.plugins.signal().Get()
+					d.updates.plugins.Signal().Get()
 					return p.form != nil && p.form.Dirty()
 				}, func(_ bool) { d.externalPluginUpdateButton(k, cat, title, updateTask) })
 			}
@@ -369,7 +369,7 @@ func (d *viewState) externalPluginSettingsSections(k desktopkit.Kit, item locald
 func (d *viewState) externalPluginSourceSection(k desktopkit.Kit, item localdata.PluginInfo, isProcessor, isGuard bool) {
 	p := &d.pluginSettings
 	ui.DynamicOn(func() bool {
-		d.updates.plugins.signal().Get()
+		d.updates.plugins.Signal().Get()
 		return p.detailTechOpen
 	}, func(open bool) {
 		techIcon := desktopkit.IconChevronRight
@@ -463,7 +463,7 @@ func (d *viewState) externalPluginSettings(k desktopkit.Kit, item localdata.Plug
 		generation uint64
 	}
 	ui.DynamicOn(func() mount {
-		d.updates.plugins.signal().Get()
+		d.updates.plugins.Signal().Get()
 		if p.form == nil {
 			return mount{}
 		}
@@ -518,7 +518,7 @@ func (d *viewState) pluginFormActions(k desktopkit.Kit, id string, f *plugins.Fo
 				}
 			})
 			k.Button(d.tr("保存"), desktopkit.ButtonProps{Variant: desktopkit.Primary}).Key("save-plugin-settings").
-				Disabled(func() bool { d.updates.plugins.signal().Get(); return !f.Valid() || disabled() }).OnClick(func() {
+				Disabled(func() bool { d.updates.plugins.Signal().Get(); return !f.Valid() || disabled() }).OnClick(func() {
 				if !updating {
 					d.requestPluginForm(id, f, true)
 				}
@@ -529,7 +529,7 @@ func (d *viewState) pluginFormActions(k desktopkit.Kit, id string, f *plugins.Fo
 
 func (d *viewState) pluginFormStatus(k desktopkit.Kit, f *plugins.Form) {
 	ui.DynamicOn(func() string {
-		d.updates.plugins.signal().Get()
+		d.updates.plugins.Signal().Get()
 		dirty := f.Dirty()
 		switch {
 		case f.ShowInvalid():
@@ -609,7 +609,7 @@ func (d *viewState) createPluginInstance(k desktopkit.Kit, item localdata.Plugin
 	l := d.live
 	p := &d.pluginSettings
 	ui.DynamicOn(func() bool {
-		d.updates.plugins.signal().Get()
+		d.updates.plugins.Signal().Get()
 		return p.createInstanceOpen
 	}, func(open bool) {
 		toggleIcon := desktopkit.IconChevronRight
@@ -741,7 +741,7 @@ func (d *viewState) pluginFormTopLevel(k desktopkit.Kit, item localdata.PluginIn
 
 func (d *viewState) pluginFormNestedObject(k desktopkit.Kit, root plugins.Object, disabled func() bool) {
 	names, groups, texts := orderedSchemaGroups(root.Schema, d.currentLanguage())
-	ui.Column().Key("nested-card").Style(s.MinWidth(0), s.Radius(8), s.Background(deviceInsetBg(k, false)), s.BorderWidth(1), s.BorderColor(deviceCardBorder(k)), s.Overflow(s.Clip)).Dividers(s.Rule{Width: 1, Color: deviceCardBorder(k)}).Children(func() {
+	ui.Column().Key("nested-card").Style(s.MinWidth(0), s.Radius(8), s.Background(deviceInsetBg(k, false)), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Overflow(s.Clip)).Dividers(s.Rule{Width: 1, Color: desktopkit.CardBorder(k)}).Children(func() {
 		for _, group := range names {
 			if group != "" {
 				ui.Box().Key("ng-" + group).Style(s.Padding(8, 14)).Children(func() {
@@ -938,7 +938,7 @@ func (d *viewState) pluginArrayItems(k desktopkit.Kit, property plugins.Property
 		})
 	})
 	d.pluginSchemaError(k, func() string {
-		d.updates.plugins.signal().Get()
+		d.updates.plugins.Signal().Get()
 		return d.pluginFieldError(field, property.Items())
 	})
 }

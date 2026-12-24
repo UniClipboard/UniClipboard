@@ -37,7 +37,7 @@ func TestTrayIconPickerAllOptionsAndStability(t *testing.T) {
 
 			k.SettingsContent(desktopkit.SettingsContentProps{Label: d.tr("外观")}, func() {
 
-				ui.DynamicOn(d.updates.settings.signal().Get, func(_ uint64) {
+				ui.DynamicOn(d.updates.settings.Signal().Get, func(_ uint64) {
 					d.liveAppearanceContent(k, &cfg, d.publishView)
 				})
 			})

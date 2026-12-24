@@ -415,7 +415,16 @@ Resident roles follow profile changes. Helper notifies running Cue and Stack
 instances to reread the same setting. Disabled roles stop PID lease renewal.
 Remote resource telemetry has its own switches.
 
-When enabled, open Audit Log from the Activity Rail. The view queries the service for local
+The [Audit page](../../app/desktop/internal/desktopui/internal/audit/workspace.go)
+owns filters, selection presentation, dialogs and performance controls. The
+[window](../../app/desktop/internal/desktopui/live_audit.go) binds the export
+destination and routes history jumps and resends using the displayed record ID.
+The main window mounts one split view using the page's layout. The page observes
+the current projection and starts a visit only while mounted. The
+[application session](../../app/desktop/internal/desktopapp/audit/session.go)
+cancels reads on exit and controls the next refresh.
+
+When enabled, open Audit Log from the Activity Rail. The session queries the service for local
 trace details, related Action traces and collection availability. Workspace,
 timeline, and management labels follow the selected Desktop interface language.
 The sidebar keeps **Clipboard traces** and **System & diagnostics** visible

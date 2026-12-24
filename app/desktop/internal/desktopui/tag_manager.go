@@ -153,7 +153,7 @@ func (d *viewState) tagSheet(k desktopkit.Kit) {
 		m.filter = ui.NewSignal("")
 		m.sort = ui.NewSignal("")
 	}
-	revision := d.updates.dialogs.signal()
+	revision := d.updates.dialogs.Signal()
 	open := ui.NewSignal(d.tagsOpen)
 	ui.Watch(func() bool {
 		revision.Get()
@@ -223,7 +223,7 @@ func (d *viewState) tagSheet(k desktopkit.Kit) {
 }
 
 func (d *viewState) tagSheetIDs(builtin bool) []string {
-	d.updates.dialogs.signal().Get()
+	d.updates.dialogs.Signal().Get()
 	m := &d.tagManager
 	filter := strings.ToLower(strings.TrimSpace(m.filter.Get()))
 	sort := m.sort.Get()
@@ -284,7 +284,7 @@ func (d *viewState) tagSheetGroup(k desktopkit.Kit, key, title, hint string, ids
 func (d *viewState) tagSheetRow(k desktopkit.Kit, id string) {
 	c := ui.Current()
 	m := &d.tagManager
-	revision := d.updates.dialogs.signal()
+	revision := d.updates.dialogs.Signal()
 	tag := d.tagByID(id)
 	if tag == nil {
 		return
@@ -382,7 +382,7 @@ func (d *viewState) tagSheetRow(k desktopkit.Kit, id string) {
 }
 
 func (d *viewState) tagSheetSidebarSwitch(k desktopkit.Kit, id string, showBusy func() bool) {
-	revision := d.updates.dialogs.signal()
+	revision := d.updates.dialogs.Signal()
 	visibilityKey := form.TagKey(id)
 	inSidebar := func() bool {
 		if saved, ok := d.live.Settings.View().Config.Desktop.TagSidebar[visibilityKey]; ok {
@@ -432,7 +432,7 @@ func (d *viewState) tagSheetShowAction(k desktopkit.Kit, id string, visible func
 }
 
 func (d *viewState) tagSheetName(k desktopkit.Kit, id, label string, builtin bool) *ui.Memo[int] {
-	revision := d.updates.dialogs.signal()
+	revision := d.updates.dialogs.Signal()
 	count := ui.NewMemo(func() int {
 		revision.Get()
 		return d.tagCount(id)

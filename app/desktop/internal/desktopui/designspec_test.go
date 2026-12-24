@@ -21,9 +21,12 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
+	auditui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/audit"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -176,15 +179,13 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState
 			}
 		case page == "audit" && subTab == "perf":
 			base := time.Date(2026, 12, 8, 17, 0, 0, 0, time.Local)
-			perf, bg := sampleAuditPerfSeededData(base)
-			d.audit.nav.Value = "perf"
-			d.audit.perf.window = "24h"
+			perf, bg := fixtures.AuditPerfSeededData(base)
 			d.live.Events.Close()
-			d.audit.Performance.Loaded = true
-			d.audit.Performance.Data = perf
-			d.audit.Performance.BackgroundLoaded = true
-			d.audit.Performance.Background = bg
-			d.audit.perf.backgroundSelection = "summary"
+			d.audit.SelectPerformance("24h")
+			d.audit.Observe(desktopmodel.AuditPage{Performance: desktopmodel.AuditPerformance{
+				Loaded: true, Data: perf, BackgroundLoaded: true, Background: bg,
+			}})
+
 		}
 	}
 	return d
@@ -266,7 +267,7 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 	setFixtureLanguage(&d.historyView, locale)
 	if sceneID == "audit:timeline" {
 		k := desktopkit.Kit{Dark: opts.Dark}
-		pal := newAuditPalette(k)
+		pal := auditui.NewPalette(k)
 		label := d.tr("① Receive · 远端接收")
 		const bytesReceived = 5_452_595
 		chunks, ms := 6, int64(3990)
@@ -280,8 +281,8 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 			}},
 		}
 		tt := ui.NewTesterWith(func() {
-			ui.Column().Style(s.Padding(16), s.Background(pal.workspaceBg)).Children(func() {
-				d.renderAuditTimelineStage(k, pal, "capture", label, "ok", det, true, false)
+			ui.Column().Style(s.Padding(16), s.Background(k.WorkspaceSurface())).Children(func() {
+				d.audit.TimelineStage(k, pal, "capture", label, "ok", det, true, false)
 			})
 		}, float32(vp.Width), float32(vp.Height), opts)
 		t.Cleanup(tt.Close)
@@ -308,7 +309,7 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 	if sceneID == "audit" {
 		// The hover and geometry baselines include the selected trace's details.
 		waitFixtureView(t, tt, func() bool {
-			a := d.audit
+			a := fixtureAudit(d.live).Page
 			return a.Loaded && !a.Loading && !a.DetailLoading && a.SelectedID != "" &&
 				a.Detail != nil && a.Detail.Trace.TraceID == a.SelectedID
 		})

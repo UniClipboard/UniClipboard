@@ -97,7 +97,7 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 					})
 					rowWrap = ui.Column().Key("wayland-wrap").Style(style.Width(style.Fill))
 					rowWrap.Children(func() {
-						ui.DynamicOn(d.updates.settings.signal().Get, func(_ uint64) { d.waylandShortcutExportRow(k, &d.live.Settings.View().Config) })
+						ui.DynamicOn(d.updates.settings.Signal().Get, func(_ uint64) { d.waylandShortcutExportRow(k, &d.live.Settings.View().Config) })
 					})
 				})
 			})

@@ -35,7 +35,7 @@ func (d *viewState) managementRows(k desktopkit.Kit, item localdata.PluginInfo, 
 	}
 	session := &d.live.Plugins
 	ui.DynamicOn(func() *plugins.Availability {
-		d.updates.plugins.signal().Get()
+		d.updates.plugins.Signal().Get()
 		return session.Availability()
 	}, func(result *plugins.Availability) {
 		if result == nil || !result.Failed && len(result.Operations) == 0 {
@@ -115,7 +115,7 @@ func (d *viewState) closeManagement(m *managementDialog) {
 }
 
 func (d *viewState) managementModal(k desktopkit.Kit) {
-	ui.DynamicOn(func() *managementDialog { d.updates.plugins.signal().Get(); return d.pluginSettings.management }, func(m *managementDialog) {
+	ui.DynamicOn(func() *managementDialog { d.updates.plugins.Signal().Get(); return d.pluginSettings.management }, func(m *managementDialog) {
 		if m == nil {
 			return
 		}
@@ -127,17 +127,17 @@ func (d *viewState) managementModal(k desktopkit.Kit) {
 		})
 		k.Dialog(desktopkit.DialogProps{Open: open, Title: m.op.Label, Description: m.id, Width: 420}, func() {
 			ui.Column().Key("management-content").Style(s.Height(244), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
-				ui.DynamicOn(func() *ui.Bitmap { d.updates.plugins.signal().Get(); return m.image }, func(b *ui.Bitmap) {
+				ui.DynamicOn(func() *ui.Bitmap { d.updates.plugins.Signal().Get(); return m.image }, func(b *ui.Bitmap) {
 					if b != nil {
 						ui.Image(b).Fit(ui.Contain).Key("management-image").Style(s.Width(184), s.Height(184)).Role(ui.RoleImage).Label(m.op.Label)
 					}
 				})
-				ui.DynamicOn(func() string { d.updates.plugins.signal().Get(); return m.text }, func(text string) { k.Text(text, desktopkit.TextProps{}).Key("management-message") })
+				ui.DynamicOn(func() string { d.updates.plugins.Signal().Get(); return m.text }, func(text string) { k.Text(text, desktopkit.TextProps{}).Key("management-message") })
 			})
 			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 				k.Button(d.tr("关闭"), desktopkit.ButtonProps{}).Key("management-close").OnClick(func() { d.closeManagement(m) })
 				k.Button(d.tr("刷新"), desktopkit.ButtonProps{}).Key("management-refresh").OnClick(func() { d.openManagement(m.id, m.op) })
-				k.Button(d.tr("继续"), desktopkit.ButtonProps{Variant: desktopkit.Primary}).Key("management-submit").Disabled(func() bool { d.updates.plugins.signal().Get(); return !m.display }).OnClick(func() {
+				k.Button(d.tr("继续"), desktopkit.ButtonProps{Variant: desktopkit.Primary}).Key("management-submit").Disabled(func() bool { d.updates.plugins.Signal().Get(); return !m.display }).OnClick(func() {
 					if m.display && d.pluginSettings.management == m {
 						m.clear()
 						d.live.Plugins.Submit()

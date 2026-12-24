@@ -212,8 +212,8 @@ func (d *viewState) storageCacheGroup(k desktopkit.Kit) {
 			if s.Loaded {
 				ui.Row().Key("facts").Style(style.Wrap(true), style.Gap(8), style.MinWidth(0)).Children(func() {
 					for _, tile := range []struct{ id, label, value string }{
-						{"stored", d.tr("已存储文件"), humanBytes(s.StoredBytes)},
-						{"reserved", d.tr("传输预留空间"), humanBytes(s.ReservedBytes)},
+						{"stored", d.tr("已存储文件"), desktopkit.FormatBytes(s.StoredBytes)},
+						{"reserved", d.tr("传输预留空间"), desktopkit.FormatBytes(s.ReservedBytes)},
 						{"files", d.tr("缓存文件数"), strconv.Itoa(s.FileCount)},
 						{"held", d.tr("使用中文件数"), strconv.Itoa(s.HeldCount)},
 					} {

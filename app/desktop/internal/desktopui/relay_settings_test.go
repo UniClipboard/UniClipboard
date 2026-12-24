@@ -89,7 +89,7 @@ func TestRelaySettingsGroupRenderAndInteractions(t *testing.T) {
 	tester := ui.NewTester(func() {
 		k.Apply()
 		ui.Column().Children(func() {
-			ui.DynamicOn(d.updates.settings.signal().Get, func(_ uint64) {
+			ui.DynamicOn(d.updates.settings.Signal().Get, func(_ uint64) {
 				d.relaySettingsGroup(k, &cfg, saved)
 			})
 		})
@@ -213,7 +213,7 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	tester := ui.NewTester(func() {
 		k.Apply()
 		ui.Column().Children(func() {
-			ui.DynamicOn(d.updates.settings.signal().Get, func(_ uint64) {
+			ui.DynamicOn(d.updates.settings.Signal().Get, func(_ uint64) {
 				d.relaySettingsGroup(k, &cfg, saved)
 				d.cloudAccountGroup(k)
 			})
@@ -518,7 +518,7 @@ func TestCloudRelayUsageQuotaDisplay(t *testing.T) {
 	tester := ui.NewTester(func() {
 		k.Apply()
 		ui.Column().Children(func() {
-			ui.DynamicOn(d.updates.settings.signal().Get, func(_ uint64) { d.cloudSettingsContent(k, &cfg) })
+			ui.DynamicOn(d.updates.settings.Signal().Get, func(_ uint64) { d.cloudSettingsContent(k, &cfg) })
 		})
 	}, 960, 800)
 	tester.Frame()

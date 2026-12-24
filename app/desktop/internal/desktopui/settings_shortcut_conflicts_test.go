@@ -71,7 +71,7 @@ func TestGlobalShortcutConflictShownInShortcutsNotQuickPanel(t *testing.T) {
 
 			k.SettingsContent(desktopkit.SettingsContentProps{Label: d.tr("设置")}, func() {
 				ui.DynamicOn(func() string {
-					d.updates.settings.signal().Get()
+					d.updates.settings.Signal().Get()
 					return d.settings.Value
 				}, func(page string) { d.liveSettingsContent(k, page) })
 			})

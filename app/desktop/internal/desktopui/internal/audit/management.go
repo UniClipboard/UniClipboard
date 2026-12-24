@@ -1,4 +1,4 @@
-package desktopui
+package audit
 
 import (
 	"strconv"
@@ -27,19 +27,20 @@ func (m *auditManagementState) initDialogs() {
 }
 
 func (m *auditManagementState) dialogOpen() bool {
-	return m.exportOpen != nil && (m.exportOpen.Peek() || m.retentionOpen.Peek() || m.clearOpen.Peek())
+	m.initDialogs()
+	return m.exportOpen.Get() || m.retentionOpen.Get() || m.clearOpen.Get()
 }
 
-func (d *viewState) auditManagementStatus() (unavailable, writing, exporting bool) {
-	unavailable = !d.audit.Loaded || d.audit.Availability.Status == "unavailable"
-	writing = !d.audit.WriteSince.IsZero() && time.Since(d.audit.WriteSince) >= foregroundLoadingIndicatorDelay
-	exporting = !d.audit.ExportSince.IsZero() && time.Since(d.audit.ExportSince) >= foregroundLoadingIndicatorDelay
+func (d *Page) auditManagementStatus() (unavailable, writing, exporting bool) {
+	unavailable = !d.data.Loaded || d.data.Availability.Status == "unavailable"
+	writing = !d.data.WriteSince.IsZero() && time.Since(d.data.WriteSince) >= desktopkit.LazyLoadDelay
+	exporting = !d.data.ExportSince.IsZero() && time.Since(d.data.ExportSince) >= desktopkit.LazyLoadDelay
 	return unavailable, writing, exporting
 }
 
-func (d *viewState) openAuditExport(scope string) {
-	m := &d.audit.management
-	if d.audit.ExportSince.IsZero() && d.audit.canExport {
+func (d *Page) openAuditExport(scope string) {
+	m := &d.management
+	if d.data.ExportSince.IsZero() && d.canExport {
 		m.initDialogs()
 		m.format.Set("jsonl")
 		m.scope.Set(scope)
@@ -47,9 +48,9 @@ func (d *viewState) openAuditExport(scope string) {
 	}
 }
 
-func (d *viewState) openAuditRetention(days int) {
-	m := &d.audit.management
-	if d.audit.WriteSince.IsZero() && d.audit.canWrite() {
+func (d *Page) openAuditRetention(days int) {
+	m := &d.management
+	if d.data.WriteSince.IsZero() && d.host.CanWrite() {
 		m.initDialogs()
 		m.retention.Set(strconv.Itoa(days))
 		m.writeError = ""
@@ -57,24 +58,24 @@ func (d *viewState) openAuditRetention(days int) {
 	}
 }
 
-func (d *viewState) openAuditClear() {
-	m := &d.audit.management
-	if d.audit.WriteSince.IsZero() && d.audit.canWrite() {
+func (d *Page) openAuditClear() {
+	m := &d.management
+	if d.data.WriteSince.IsZero() && d.host.CanWrite() {
 		m.initDialogs()
 		m.writeError = ""
 		m.clearOpen.Set(true)
 	}
 }
 
-func (d *viewState) renderAuditManagementMenu(k desktopkit.Kit) {
+func (d *Page) renderAuditManagementMenu(k desktopkit.Kit) {
 	k.Menu(desktopkit.MenuProps{
 		Label: d.tr("管理审计日志"), Icon: desktopkit.IconMore, IconOnly: true,
 		Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall,
 		ReadItems: func() []desktopkit.MenuEntry {
-			d.updates.audit.signal().Get()
+			d.revision.Signal().Get()
 			unavailable, writing, exporting := d.auditManagementStatus()
 			return []desktopkit.MenuEntry{
-				{ID: "export", Label: d.tr("导出审计日志…"), Icon: desktopkit.IconDownload, Disabled: unavailable || exporting || !d.audit.canExport},
+				{ID: "export", Label: d.tr("导出审计日志…"), Icon: desktopkit.IconDownload, Disabled: unavailable || exporting || !d.canExport},
 				{ID: "retention", Label: d.tr("审计日志保留期…"), Icon: desktopkit.IconSettings, Disabled: unavailable || writing},
 				{ID: "clear", Label: d.tr("清空审计日志…"), Icon: desktopkit.IconDelete, Destructive: true, Disabled: unavailable || writing},
 			}
@@ -87,7 +88,7 @@ func (d *viewState) renderAuditManagementMenu(k desktopkit.Kit) {
 			case "export":
 				d.openAuditExport("filtered")
 			case "retention":
-				d.openAuditRetention(d.audit.Availability.RetentionDays)
+				d.openAuditRetention(d.data.Availability.RetentionDays)
 			case "clear":
 				d.openAuditClear()
 			}
@@ -95,16 +96,16 @@ func (d *viewState) renderAuditManagementMenu(k desktopkit.Kit) {
 	}).Key("audit-management")
 }
 
-func (d *viewState) renderAuditManagementDialogs(k desktopkit.Kit) {
-	m := &d.audit.management
+func (d *Page) renderAuditManagementDialogs(k desktopkit.Kit) {
+	m := &d.management
 	m.initDialogs()
-	rev := d.updates.audit.signal()
+	rev := d.revision.Signal()
 	cancel := d.tr("取消")
 	k.AlertDialog(desktopkit.AlertDialogProps{
 		Open: m.exportOpen, Title: d.tr("导出审计日志"),
 		ConfirmLabel: d.tr("选择保存位置…"), CancelLabel: cancel, OnConfirm: d.exportAudit,
 	}, func() {
-		hasSelection := func() bool { rev.Get(); return d.audit.SelectedID != "" }
+		hasSelection := func() bool { rev.Get(); return d.data.SelectedID != "" }
 		ui.Watch(hasSelection, func(selected, _ bool) {
 			if !selected {
 				m.scope.Set("filtered")
@@ -138,7 +139,7 @@ func (d *viewState) renderAuditManagementDialogs(k desktopkit.Kit) {
 		ConfirmLabel: d.tr("保存"), CancelLabel: cancel, KeepOpenOnConfirm: true,
 		ReadConfirmDisabled: func() bool {
 			rev.Get()
-			return m.retention.Get() == strconv.Itoa(d.audit.Availability.RetentionDays)
+			return m.retention.Get() == strconv.Itoa(d.data.Availability.RetentionDays)
 		},
 		ReadBusyLabel: busyLabel, ReadError: readError, OnConfirm: d.saveAuditRetention,
 	}, func() {
@@ -153,49 +154,49 @@ func (d *viewState) renderAuditManagementDialogs(k desktopkit.Kit) {
 	}, nil)
 }
 
-func (d *viewState) exportAudit() {
-	m := &d.audit.management
-	d.audit.actions.Export(m.format.Peek(), m.scope.Peek() == "selected", func(path string, failed bool) {
+func (d *Page) exportAudit() {
+	m := &d.management
+	d.actions.Export(m.format.Peek(), m.scope.Peek() == "selected", func(path string, failed bool) {
 		if failed {
-			d.toastError(d.tr("无法导出审计日志。请重试。"), desktopkit.ToastOptions{ID: "audit-export"})
+			d.host.Error(d.tr("无法导出审计日志。请重试。"), desktopkit.ToastOptions{ID: "audit-export"})
 		} else if path != "" {
-			d.toastSuccess(d.tr("已导出审计日志"), desktopkit.ToastOptions{ID: "audit-export", Description: path})
+			d.host.Success(d.tr("已导出审计日志"), desktopkit.ToastOptions{ID: "audit-export", Description: path})
 		}
 	})
-	d.publishView()
+	d.Publish()
 }
 
-func (d *viewState) saveAuditRetention() {
-	m := &d.audit.management
+func (d *Page) saveAuditRetention() {
+	m := &d.management
 	days, err := strconv.Atoi(m.retention.Peek())
-	if err != nil || !d.audit.canWrite() {
+	if err != nil || !d.host.CanWrite() {
 		return
 	}
 	m.writeError = ""
-	d.audit.actions.SaveRetention(days, func(ok bool) {
+	d.actions.SaveRetention(days, func(ok bool) {
 		if ok {
 			m.retentionOpen.Set(false)
 		} else {
 			m.writeError = "无法保存审计日志保留期。请重试。"
 		}
 	})
-	d.publishView()
+	d.Publish()
 }
 
-func (d *viewState) clearAudit() {
-	if !d.audit.canWrite() {
+func (d *Page) clearAudit() {
+	if !d.host.CanWrite() {
 		return
 	}
-	m := &d.audit.management
+	m := &d.management
 	m.writeError = ""
-	d.audit.actions.Clear(func(ok bool) {
+	d.actions.Clear(func(ok bool) {
 		if !ok {
 			m.writeError = "无法清空审计日志。请重试。"
 			return
 		}
 		m.clearOpen.Set(false)
-		d.audit.perf.backgroundSelection = ""
-		d.toastSuccess(d.tr("已清空审计日志"), desktopkit.ToastOptions{ID: "audit-clear"})
+		d.perf.backgroundSelection = ""
+		d.host.Success(d.tr("已清空审计日志"), desktopkit.ToastOptions{ID: "audit-clear"})
 	})
-	d.publishView()
+	d.Publish()
 }

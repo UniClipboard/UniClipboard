@@ -849,7 +849,7 @@ func (d *historyView) archivePreviewSummary(ap builtinpreview.ArchivePreview) st
 		summary = append(summary, fmt.Sprintf("%d %s", ap.TotalDirs, d.tr("个文件夹")))
 	}
 	if ap.UncompressedBytes > 0 {
-		summary = append(summary, fmt.Sprintf("%s %s", d.tr("解压后"), humanBytes(ap.UncompressedBytes)))
+		summary = append(summary, fmt.Sprintf("%s %s", d.tr("解压后"), desktopkit.FormatBytes(ap.UncompressedBytes)))
 	}
 	return strings.Join(summary, " · ")
 }
@@ -887,7 +887,7 @@ func (d *historyView) archiveEntryMeta(ent builtinpreview.ArchiveEntry) string {
 		return fmt.Sprintf("%d %s", ent.ChildCount, d.tr("项"))
 	}
 	if ent.Size > 0 {
-		return humanBytes(ent.Size)
+		return desktopkit.FormatBytes(ent.Size)
 	}
 	return ""
 }

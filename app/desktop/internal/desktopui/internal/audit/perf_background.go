@@ -1,4 +1,4 @@
-package desktopui
+package audit
 
 import (
 	"fmt"
@@ -19,15 +19,15 @@ type perfBgRange struct {
 	endMs   int64
 }
 
-func (d *viewState) renderAuditBackgroundView(k desktopkit.Kit, pal auditPalette, fallback *engineapi.AuditBackgroundPerfWindow, totalMemBytes uint64, bodyW float32) {
-	rev := d.updates.audit.signal()
+func (d *Page) renderAuditBackgroundView(k desktopkit.Kit, pal Palette, fallback *engineapi.AuditBackgroundPerfWindow, totalMemBytes uint64, bodyW float32) {
+	rev := d.revision.Signal()
 	type backgroundResult struct {
 		data   engineapi.AuditBackgroundPerfResult
 		loaded bool
 	}
 	history := ui.NewMemoFunc(func() backgroundResult {
 		rev.Get()
-		return backgroundResult{d.audit.Performance.Background, d.audit.Performance.BackgroundLoaded}
+		return backgroundResult{d.data.Performance.Background, d.data.Performance.BackgroundLoaded}
 	}, func(a, b backgroundResult) bool {
 		return a.loaded == b.loaded && reflect.DeepEqual(a.data, b.data)
 	})
@@ -37,7 +37,7 @@ func (d *viewState) renderAuditBackgroundView(k desktopkit.Kit, pal auditPalette
 			result := history.Get()
 			selected := func() string {
 				rev.Get()
-				return d.audit.perf.backgroundSelection
+				return d.perf.backgroundSelection
 			}
 			ui.DynamicOn(selected, func(_ string) {
 				bg := d.selectedAuditBackgroundWindow(fallback)
@@ -68,9 +68,9 @@ func (d *viewState) renderAuditBackgroundView(k desktopkit.Kit, pal auditPalette
 		})
 	})
 }
-func (d *viewState) renderAuditBackgroundHeader(
+func (d *Page) renderAuditBackgroundHeader(
 	k desktopkit.Kit,
-	pal auditPalette,
+	pal Palette,
 	bg *engineapi.AuditBackgroundPerfWindow,
 	history engineapi.AuditBackgroundPerfResult,
 ) {
@@ -98,29 +98,29 @@ func (d *viewState) renderAuditBackgroundHeader(
 				Style(style.FontSize(11), style.TextColor(k.Color("text-tertiary")))
 		})
 
-		if d.audit.Performance.BackgroundLoaded && len(history.Sessions) > 0 {
+		if d.data.Performance.BackgroundLoaded && len(history.Sessions) > 0 {
 			d.renderAuditBackgroundScopeToggle(k, pal, history.Sessions)
 		}
 	})
 }
 
-func (d *viewState) renderAuditBackgroundScopeToggle(k desktopkit.Kit, pal auditPalette, sessions []engineapi.AuditBackgroundPerfWindow) {
-	selected := d.audit.perf.backgroundSelection
+func (d *Page) renderAuditBackgroundScopeToggle(k desktopkit.Kit, pal Palette, sessions []engineapi.AuditBackgroundPerfWindow) {
+	selected := d.perf.backgroundSelection
 	isSummary := selected == "" || selected == "summary"
 	latestKey := perfBackgroundSelectionKey(sessions[len(sessions)-1])
 	ui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		renderPerfSegButton(k, pal, fmt.Sprintf(d.tr("全部汇总 (%d)"), len(sessions)), isSummary, func() {
-			d.audit.perf.backgroundSelection = "summary"
-			d.publishView()
+			d.perf.backgroundSelection = "summary"
+			d.Publish()
 		})
 		renderPerfSegButton(k, pal, d.tr("最近时段"), !isSummary, func() {
-			d.audit.perf.backgroundSelection = latestKey
-			d.publishView()
+			d.perf.backgroundSelection = latestKey
+			d.Publish()
 		})
 	})
 }
 
-func renderPerfSegButton(k desktopkit.Kit, pal auditPalette, label string, active bool, click func()) {
+func renderPerfSegButton(k desktopkit.Kit, pal Palette, label string, active bool, click func()) {
 	btn := ui.ButtonBase().Style(style.Padding(5, 10), style.Radius(7), style.Align(style.Center), style.BorderWidth(1)).
 		Label(label).Group().OnClick(click)
 	fg := k.Color("text-secondary")
@@ -139,9 +139,9 @@ func renderPerfSegButton(k desktopkit.Kit, pal auditPalette, label string, activ
 	})
 }
 
-func (d *viewState) renderAuditBackgroundEmpty(k desktopkit.Kit, pal auditPalette) {
+func (d *Page) renderAuditBackgroundEmpty(k desktopkit.Kit, pal Palette) {
 	message := d.tr("GUI 退出后，服务会采集后台进程。进入此页可查看最近一次后台时段。")
-	if d.audit.Performance.BackgroundLoaded {
+	if d.data.Performance.BackgroundLoaded {
 		message = d.tr("所选时间段暂无后台性能统计")
 	}
 	ui.Column().Style(style.Padding(22, 16), style.Gap(4), style.Radius(10), style.Background(pal.insetBg), style.BorderWidth(1), style.BorderColor(pal.sep), style.Align(style.Center)).Children(func() {
@@ -149,8 +149,8 @@ func (d *viewState) renderAuditBackgroundEmpty(k desktopkit.Kit, pal auditPalett
 	})
 }
 
-func (d *viewState) backgroundStatusDisplay(status string) (string, string) {
-	if !d.audit.Performance.BackgroundLoaded {
+func (d *Page) backgroundStatusDisplay(status string) (string, string) {
+	if !d.data.Performance.BackgroundLoaded {
 		if status == "active" {
 			return d.tr("正在采集"), "active"
 		}
@@ -168,7 +168,7 @@ func (d *viewState) backgroundStatusDisplay(status string) (string, string) {
 	}
 }
 
-func renderPerfStatusPill(k desktopkit.Kit, pal auditPalette, label, tone string) {
+func renderPerfStatusPill(k desktopkit.Kit, pal Palette, label, tone string) {
 	var bg, fg, dot style.Color
 	hasBorder := false
 	switch tone {
@@ -200,7 +200,7 @@ func renderPerfStatusPill(k desktopkit.Kit, pal auditPalette, label, tone string
 	})
 }
 
-func (d *viewState) auditPerfTimelineRange(sessions []engineapi.AuditBackgroundPerfWindow) perfBgRange {
+func (d *Page) auditPerfTimelineRange(sessions []engineapi.AuditBackgroundPerfWindow) perfBgRange {
 	var startMs, endMs int64
 	for _, s := range sessions {
 		if s.StartedAtMs > 0 && (startMs == 0 || s.StartedAtMs < startMs) {
@@ -210,11 +210,11 @@ func (d *viewState) auditPerfTimelineRange(sessions []engineapi.AuditBackgroundP
 			endMs = s.EndedAtMs
 		}
 	}
-	if d.auditPerfWindow() == "custom" && d.audit.Performance.SinceMs > 0 && d.audit.Performance.UntilMs > d.audit.Performance.SinceMs {
-		startMs = min(startMs, d.audit.Performance.SinceMs)
-		endMs = max(endMs, d.audit.Performance.UntilMs)
-	} else if len(d.audit.Performance.Data.TimestampsMs) >= 2 {
-		ts := d.audit.Performance.Data.TimestampsMs
+	if d.auditPerfWindow() == "custom" && d.data.Performance.SinceMs > 0 && d.data.Performance.UntilMs > d.data.Performance.SinceMs {
+		startMs = min(startMs, d.data.Performance.SinceMs)
+		endMs = max(endMs, d.data.Performance.UntilMs)
+	} else if len(d.data.Performance.Data.TimestampsMs) >= 2 {
+		ts := d.data.Performance.Data.TimestampsMs
 		if ts[0] > 0 && (startMs == 0 || ts[0] < startMs) {
 			startMs = ts[0]
 		}
@@ -228,9 +228,9 @@ func (d *viewState) auditPerfTimelineRange(sessions []engineapi.AuditBackgroundP
 	return perfBgRange{startMs: startMs, endMs: endMs}
 }
 
-func (d *viewState) renderAuditBackgroundTimeline(
+func (d *Page) renderAuditBackgroundTimeline(
 	k desktopkit.Kit,
-	pal auditPalette,
+	pal Palette,
 	sessions []engineapi.AuditBackgroundPerfWindow,
 	rng perfBgRange,
 ) {
@@ -256,7 +256,7 @@ func renderPerfSwatchLegend(k desktopkit.Kit, col style.Color, label string) {
 	})
 }
 
-func (d *viewState) renderAuditBackgroundTrack(k desktopkit.Kit, pal auditPalette, sessions []engineapi.AuditBackgroundPerfWindow, rng perfBgRange) {
+func (d *Page) renderAuditBackgroundTrack(k desktopkit.Kit, pal Palette, sessions []engineapi.AuditBackgroundPerfWindow, rng perfBgRange) {
 	span := float64(max(rng.endMs-rng.startMs, 1))
 	track := ui.Box().Style(style.Width(style.Fill), style.Height(28), style.Radius(7), style.BorderWidth(1), style.BorderColor(pal.sep), style.Overflow(style.Clip))
 	stripe := k.Color("text-primary").Alpha(.05)
@@ -277,7 +277,7 @@ func (d *viewState) renderAuditBackgroundTrack(k desktopkit.Kit, pal auditPalett
 	})
 }
 
-func (d *viewState) renderAuditBackgroundSessionBlock(k desktopkit.Kit, pal auditPalette, track ui.Element, session engineapi.AuditBackgroundPerfWindow, rng perfBgRange, span float64) {
+func (d *Page) renderAuditBackgroundSessionBlock(k desktopkit.Kit, pal Palette, track ui.Element, session engineapi.AuditBackgroundPerfWindow, rng perfBgRange, span float64) {
 	key := perfBackgroundSelectionKey(session)
 	leftFrac := clamp01(float64(session.StartedAtMs-rng.startMs) / span)
 	rightFrac := clamp01(float64(session.EndedAtMs-rng.startMs) / span)
@@ -287,8 +287,8 @@ func (d *viewState) renderAuditBackgroundSessionBlock(k desktopkit.Kit, pal audi
 		return min(float32(leftFrac)*w, max(0, w-width()))
 	}
 	selected := func() bool {
-		d.updates.audit.signal().Get()
-		return d.audit.perf.backgroundSelection == key
+		d.revision.Signal().Get()
+		return d.perf.backgroundSelection == key
 	}
 	blockColor, textColor := perfHexColor(0x2B7FFF), style.RGB(255, 255, 255)
 	switch session.Status {
@@ -308,7 +308,7 @@ func (d *viewState) renderAuditBackgroundSessionBlock(k desktopkit.Kit, pal audi
 				}
 				return style.Attr{}
 			}), style.Opacity(func() float32 {
-				if !selected() && d.audit.perf.backgroundSelection != "" && d.audit.perf.backgroundSelection != "summary" {
+				if !selected() && d.perf.backgroundSelection != "" && d.perf.backgroundSelection != "summary" {
 					return .32
 				}
 				return 1
@@ -322,18 +322,18 @@ func (d *viewState) renderAuditBackgroundSessionBlock(k desktopkit.Kit, pal audi
 	}
 	block.OnClick(func() {
 		if selected() {
-			d.audit.perf.backgroundSelection = "summary"
+			d.perf.backgroundSelection = "summary"
 		} else {
-			d.audit.perf.backgroundSelection = key
+			d.perf.backgroundSelection = key
 		}
-		d.publishView()
+		d.Publish()
 	})
 	ui.Show(hover, func() { d.renderAuditBackgroundHoverSummary(k, pal, block, session) })
 }
 
-func (d *viewState) renderAuditBackgroundHoverSummary(
+func (d *Page) renderAuditBackgroundHoverSummary(
 	k desktopkit.Kit,
-	pal auditPalette,
+	pal Palette,
 	anchor ui.Element,
 	s engineapi.AuditBackgroundPerfWindow,
 ) {
@@ -354,7 +354,7 @@ func (d *viewState) renderAuditBackgroundHoverSummary(
 	})
 }
 
-func (d *viewState) renderAuditBackgroundTicks(k desktopkit.Kit, rng perfBgRange) {
+func (d *Page) renderAuditBackgroundTicks(k desktopkit.Kit, rng perfBgRange) {
 	span := float64(max(rng.endMs-rng.startMs, 1))
 	ui.Row().Style(style.Width(style.Fill), style.Justify(style.SpaceBetween)).Children(func() {
 		for i := range 5 {
@@ -365,9 +365,9 @@ func (d *viewState) renderAuditBackgroundTicks(k desktopkit.Kit, rng perfBgRange
 	})
 }
 
-func (d *viewState) renderAuditBackgroundStats(
+func (d *Page) renderAuditBackgroundStats(
 	k desktopkit.Kit,
-	pal auditPalette,
+	pal Palette,
 	bg *engineapi.AuditBackgroundPerfWindow,
 	totalMemBytes uint64,
 	bodyW float32,
@@ -445,7 +445,7 @@ func (d *viewState) renderAuditBackgroundStats(
 
 func renderAuditBackgroundStatCard(
 	k desktopkit.Kit,
-	pal auditPalette,
+	pal Palette,
 	label, badge, value string,
 	barCol style.Color,
 	ratio float32,
@@ -476,9 +476,9 @@ func renderPerfGaugeTrack(trackCol, fillCol style.Color, ratio float32) {
 	})
 }
 
-func (d *viewState) renderAuditBackgroundComposition(
+func (d *Page) renderAuditBackgroundComposition(
 	k desktopkit.Kit,
-	pal auditPalette,
+	pal Palette,
 	bg *engineapi.AuditBackgroundPerfWindow,
 	bodyW float32,
 ) {
@@ -553,9 +553,9 @@ func (d *viewState) renderAuditBackgroundComposition(
 	})
 }
 
-func (d *viewState) renderAuditBackgroundProcessList(
+func (d *Page) renderAuditBackgroundProcessList(
 	k desktopkit.Kit,
-	pal auditPalette,
+	pal Palette,
 	bg *engineapi.AuditBackgroundPerfWindow,
 	bodyW float32,
 ) {
@@ -574,9 +574,9 @@ func (d *viewState) renderAuditBackgroundProcessList(
 	})
 }
 
-func (d *viewState) renderAuditBackgroundProcessRow(
+func (d *Page) renderAuditBackgroundProcessRow(
 	k desktopkit.Kit,
-	pal auditPalette,
+	pal Palette,
 	p engineapi.AuditBackgroundPerfProcess,
 	idx int,
 	maxCPU, maxMemMB float64,
@@ -642,9 +642,9 @@ func (d *viewState) renderAuditBackgroundProcessRow(
 	})
 }
 
-func (d *viewState) renderAuditBackgroundOnDemandList(
+func (d *Page) renderAuditBackgroundOnDemandList(
 	k desktopkit.Kit,
-	pal auditPalette,
+	pal Palette,
 	bg *engineapi.AuditBackgroundPerfWindow,
 	bodyW float32,
 ) {
@@ -679,9 +679,9 @@ func (d *viewState) renderAuditBackgroundOnDemandList(
 	})
 }
 
-func (d *viewState) renderAuditBackgroundOnDemandCard(
+func (d *Page) renderAuditBackgroundOnDemandCard(
 	k desktopkit.Kit,
-	pal auditPalette,
+	pal Palette,
 	p engineapi.AuditBackgroundPerfProcess,
 	idx int,
 	maxCPU, maxMemMB float64,
@@ -771,13 +771,13 @@ func renderPerfRangeBar(k desktopkit.Kit, col style.Color, avgRatio, peakRatio f
 	})
 }
 
-func renderPerfCountPill(k desktopkit.Kit, pal auditPalette, n int) {
+func renderPerfCountPill(k desktopkit.Kit, pal Palette, n int) {
 	ui.Row().Style(style.Padding(1, 6), style.Radius(999), style.Background(pal.insetBg), style.BorderWidth(1), style.BorderColor(pal.sep)).Children(func() {
 		ui.Text(strconv.Itoa(n)).Key("t").Style(style.FontSize(10.5), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(k.Color("text-secondary")), style.SingleLine(true))
 	})
 }
 
-func renderPerfRangeLegend(k desktopkit.Kit, d *viewState) {
+func renderPerfRangeLegend(k desktopkit.Kit, d *Page) {
 	accent := perfHexColor(0x2B7FFF)
 	ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 		renderPerfSwatchLegend(k, accent, d.tr("均值"))
@@ -785,7 +785,7 @@ func renderPerfRangeLegend(k desktopkit.Kit, d *viewState) {
 	})
 }
 
-func (d *viewState) perfBackgroundMeta(k desktopkit.Kit, p engineapi.AuditBackgroundPerfProcess, fallbackIdx int) perfSeriesMeta {
+func (d *Page) perfBackgroundMeta(k desktopkit.Kit, p engineapi.AuditBackgroundPerfProcess, fallbackIdx int) perfSeriesMeta {
 	idx := fallbackIdx
 	switch p.ID {
 	case "system.unicd":

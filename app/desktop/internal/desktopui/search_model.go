@@ -427,7 +427,7 @@ func (d *viewState) historySearch(k desktopkit.Kit, tm desktopkit.ToolbarMetrics
 	ctx := ui.Current()
 	model := &d.search
 	model.refresh(&d.historyView)
-	revision := d.updates.history.signal()
+	revision := d.updates.history.Signal()
 	value := ui.NewSignal(model.buffer)
 	open := ui.NewSignal(model.open)
 	highlight := ui.NewSignal(model.highlight)

@@ -38,7 +38,7 @@ func (d *viewState) lightweightCloseDialog(k desktopkit.Kit) {
 	open := ui.NewSignal(state.open)
 	suppressed := ui.NewSignal(false)
 	ui.Watch(func() bool {
-		d.updates.dialogs.signal().Get()
+		d.updates.dialogs.Signal().Get()
 		return state.open
 	}, func(requested, _ bool) {
 		open.Set(requested)

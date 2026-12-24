@@ -1,4 +1,4 @@
-package desktopui
+package audit
 
 import (
 	"fmt"
@@ -11,23 +11,28 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	port "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/audit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
-type auditActions interface {
-	Refresh(desktopmodel.AuditFilter, string, string)
-	More()
-	Select(string, bool)
-	ApplyRange(string, string) bool
-	Export(string, bool, func(string, bool))
-	SaveRetention(int, func(bool))
-	Clear(func(bool))
+// Host contains only window operations used by the audit controls.
+type Host struct {
+	Translate, SourceName, ChannelName, BuiltinName func(string) string
+	Targets                                         func(yield func(id, name string, channel bool))
+	CanWrite                                        func() bool
+	Copy                                            func(text, success string)
+	Error, Success                                  func(string, ...desktopkit.ToastOptions)
+	Resend, RevealHistory                           func(id string)
 }
 
-type auditWorkspaceState struct {
-	desktopmodel.AuditPage
-	actions          auditActions
-	canWrite         func() bool
+// Page retains presentation state for one window. It borrows the current
+// application projection until the next Observe call.
+type Page struct {
+	host             Host
+	revision         frame.Revision
+	data             desktopmodel.AuditPage
+	actions          port.Session
 	canExport        bool
 	management       auditManagementState
 	perf             auditPerfState
@@ -44,14 +49,55 @@ type auditWorkspaceState struct {
 	highlightUntil   time.Time
 }
 
-func (d *viewState) auditNavValue() string {
-	if d.audit.nav.Value == "" {
-		d.audit.nav.SetValue("all")
-	}
-	return d.audit.nav.Value
+func New(host Host, open func(func(desktopmodel.AuditPage)) port.Session) *Page {
+	d := &Page{host: host}
+	d.actions = open(d.Observe)
+	return d
 }
 
-func (d *viewState) auditTabValue() string {
+func (d *Page) Observe(value desktopmodel.AuditPage) { d.data = value }
+func (d *Page) tr(text string) string                { return d.host.Translate(text) }
+func (d *Page) Publish()                             { d.revision.Publish() }
+func (d *Page) DialogOpen() bool                     { return d.management.dialogOpen() }
+func (d *Page) Degraded() bool                       { return d.data.Availability.Degraded }
+
+func (d *Page) SetDestination(save port.Destination) {
+	d.actions.SetDestination(save)
+	d.canExport = save != nil
+}
+
+func (d *Page) SetVisible(visible bool) {
+	if !visible {
+		d.highlightStage = ""
+		d.highlightUntil = time.Time{}
+		d.actions.Hide()
+	} else if !d.actions.Visible() {
+		d.actions.Show(d.auditFilter(), d.auditPerfWindow(), d.auditPerfRuntime())
+	}
+}
+
+func (d *Page) Deadline() time.Time {
+	if !d.actions.Visible() {
+		return time.Time{}
+	}
+	due := d.actions.Deadline()
+	now := time.Now()
+	for _, t := range [...]time.Time{d.data.WriteSince, d.data.ExportSince, d.data.DetailLoadingSince, d.data.Performance.LoadingSince} {
+		if at := t.Add(desktopkit.LazyLoadDelay); at.After(now) && (due.IsZero() || at.Before(due)) {
+			due = at
+		}
+	}
+	return due
+}
+
+func (d *Page) auditNavValue() string {
+	if d.nav.Value == "" {
+		d.nav.SetValue("all")
+	}
+	return d.nav.Value
+}
+
+func (d *Page) auditTabValue() string {
 	switch d.auditNavValue() {
 	case "system":
 		return "system"
@@ -62,30 +108,30 @@ func (d *viewState) auditTabValue() string {
 	}
 }
 
-func (d *viewState) auditTimeRange() string {
-	if d.audit.timeRange == "" {
-		d.audit.timeRange = "7d"
+func (d *Page) auditTimeRange() string {
+	if d.timeRange == "" {
+		d.timeRange = "7d"
 	}
-	return d.audit.timeRange
+	return d.timeRange
 }
 
-func (d *viewState) auditFilter() desktopmodel.AuditFilter {
+func (d *Page) auditFilter() desktopmodel.AuditFilter {
 	return desktopmodel.AuditFilter{
 		Section: d.auditNavValue(), TimeRange: d.auditTimeRange(),
-		Search: d.audit.search, Target: d.audit.targetFilter,
+		Search: d.search, Target: d.targetFilter,
 	}
 }
 
-func (d *viewState) refreshAudit() {
-	d.audit.actions.Refresh(d.auditFilter(), d.auditPerfWindow(), d.auditPerfRuntime())
-	d.publishView()
+func (d *Page) Refresh() {
+	d.actions.Refresh(d.auditFilter(), d.auditPerfWindow(), d.auditPerfRuntime())
+	d.Publish()
 }
 
-func (d *viewState) auditWorkspace(k desktopkit.Kit) workspaceView {
+func (d *Page) Workspace(k desktopkit.Kit) frame.Workspace {
 	c := ui.Current()
-	revision := d.updates.audit.signal()
+	revision := d.revision.Signal()
 	d.auditNavValue()
-	pal := newAuditPalette(k)
+	pal := NewPalette(k)
 	tab := func() string {
 		revision.Get()
 		return d.auditTabValue()
@@ -94,7 +140,7 @@ func (d *viewState) auditWorkspace(k desktopkit.Kit) workspaceView {
 	narrow := func() bool { return winWidth() > 0 && winWidth() < 820 }
 	searchTakeover := func() bool {
 		revision.Get()
-		return tab() != "perf" && narrow() && d.audit.narrowSearchOpen
+		return tab() != "perf" && narrow() && d.narrowSearchOpen
 	}
 	readTitle := func() string {
 		switch tab() {
@@ -111,38 +157,38 @@ func (d *viewState) auditWorkspace(k desktopkit.Kit) workspaceView {
 			return ""
 		}
 		if tab() == "perf" {
-			data := d.audit.Performance.Data
+			data := d.data.Performance.Data
 			seconds := data.SampleIntervalMs / 1000
 			if seconds <= 0 {
 				seconds = 5
 			}
 			return fmt.Sprintf(d.tr("%d 个进程与插件 · 采样间隔 %ds"), len(data.Plugins), seconds)
 		}
-		av := d.audit.Availability
-		if av.Status == "unavailable" && d.audit.Loaded {
+		av := d.data.Availability
+		if av.Status == "unavailable" && d.data.Loaded {
 			return d.tr("采集不可用")
 		}
 		if av.Degraded || len(av.Gaps) > 0 {
 			return d.tr("采集降级")
 		}
-		return fmt.Sprintf(d.tr("共 %d 条"), len(d.audit.Traces))
+		return fmt.Sprintf(d.tr("共 %d 条"), len(d.data.Traces))
 	}
 	ui.Watch(narrow, func(on, _ bool) {
-		if !on && d.audit.narrowSearchOpen {
-			d.audit.narrowSearchOpen = false
-			d.publishView()
+		if !on && d.narrowSearchOpen {
+			d.narrowSearchOpen = false
+			d.Publish()
 		}
 	})
 
-	return workspaceView{
-		props: desktopkit.SplitViewProps{
+	return frame.Workspace{
+		Props: desktopkit.SplitViewProps{
 			ReadTitle: readTitle, ReadSubtitle: readSubtitle,
 			ToolbarLabel: d.tr("审计日志"),
 			ReadToolbarLoading: func() bool {
 				if tab() == "perf" {
 					return d.auditPerfShowBusy()
 				}
-				return d.audit.Loading
+				return d.data.Loading
 			},
 			Sidebar: func() { d.renderAuditSidebar(k, pal) },
 			Search: func() {
@@ -153,8 +199,8 @@ func (d *viewState) auditWorkspace(k desktopkit.Kit) workspaceView {
 			ReadSearchTakeover: searchTakeover,
 			SearchCloseLabel:   d.tr("收起搜索"),
 			OnSearchClose: func() {
-				d.audit.narrowSearchOpen = false
-				d.publishView()
+				d.narrowSearchOpen = false
+				d.Publish()
 			},
 			Toolbar: func() {
 				ui.Show(func() bool { return tab() == "perf" }, func() {
@@ -164,23 +210,23 @@ func (d *viewState) auditWorkspace(k desktopkit.Kit) workspaceView {
 						ui.Show(func() bool { return !narrow() }, func() { d.renderAuditToolbarFilters(k, 30, 8) })
 						ui.DynamicOn(func() bool {
 							revision.Get()
-							return d.audit.Loading
+							return d.data.Loading
 						}, func(busy bool) {
 							k.ToolbarIconButton(desktopkit.ToolbarIconButtonProps{
 								Icon: desktopkit.IconRetry, Label: d.tr("刷新"), Tooltip: d.tr("刷新审计日志"), Busy: busy, Disabled: busy,
-							}).Key("audit-refresh").OnClick(func() { d.refreshAudit() })
+							}).Key("audit-refresh").OnClick(func() { d.Refresh() })
 						})
 						d.renderAuditManagementMenu(k)
 					})
 				})
 			},
 		},
-		body:    func() { d.renderAuditWorkspaceBody(k, pal, tab, winWidth) },
-		overlay: func() { d.renderAuditManagementDialogs(k) },
+		Body:    func() { d.renderAuditWorkspaceBody(k, pal, tab, winWidth) },
+		Overlay: func() { d.renderAuditManagementDialogs(k) },
 	}
 }
 
-func (d *viewState) renderAuditWorkspaceBody(k desktopkit.Kit, pal auditPalette, tab func() string, winWidth func() float32) {
+func (d *Page) renderAuditWorkspaceBody(k desktopkit.Kit, pal Palette, tab func() string, winWidth func() float32) {
 	body := ui.Column().Key("audit-body").Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Background(pal.workspaceBg))
 	bodyWidth := func() float32 {
 		if width := body.Size().Get().Width; width > 0 {
@@ -207,18 +253,18 @@ func (d *viewState) renderAuditWorkspaceBody(k desktopkit.Kit, pal auditPalette,
 	})
 }
 
-func (d *viewState) renderAuditSearch(k desktopkit.Kit, pal auditPalette, narrow, takeover func() bool, winWidth func() float32) {
-	revision := d.updates.audit.signal()
+func (d *Page) renderAuditSearch(k desktopkit.Kit, pal Palette, narrow, takeover func() bool, winWidth func() float32) {
+	revision := d.revision.Signal()
 	ui.Show(func() bool { return narrow() && !takeover() }, func() {
 		ui.DynamicOn(func() bool {
 			revision.Get()
-			return strings.TrimSpace(d.audit.search) != ""
+			return strings.TrimSpace(d.search) != ""
 		}, func(active bool) {
 			k.ToolbarIconButton(desktopkit.ToolbarIconButtonProps{
 				Icon: desktopkit.IconSearch, Label: d.tr("搜索审计记录"), Tooltip: d.tr("搜索审计记录"), Active: active,
 			}).Key("audit-search-open").OnClick(func() {
-				d.audit.narrowSearchOpen = true
-				d.publishView()
+				d.narrowSearchOpen = true
+				d.Publish()
 			})
 		})
 	}, func() {
@@ -227,13 +273,13 @@ func (d *viewState) renderAuditSearch(k desktopkit.Kit, pal auditPalette, narrow
 			Label: d.tr("搜索审计记录"), Value: value,
 			Placeholder: d.tr("搜索 Trace ID、历史 ID、原因码…"),
 			OnChange: func() {
-				d.audit.search = value.Peek()
-				d.refreshAudit()
+				d.search = value.Peek()
+				d.Refresh()
 			},
 			OnEscape: func() {
 				if narrow() {
-					d.audit.narrowSearchOpen = false
-					d.publishView()
+					d.narrowSearchOpen = false
+					d.Publish()
 				}
 			},
 		})
@@ -248,20 +294,20 @@ func (d *viewState) renderAuditSearch(k desktopkit.Kit, pal auditPalette, narrow
 				return s.Width(240)
 			}))
 		sf.Input.Style(s.Height(28), s.FontSize(12))
-		if d.audit.narrowSearchOpen {
+		if d.narrowSearchOpen {
 			sf.Input.AutoFocus()
 		}
 	})
 }
 
-func (d *viewState) auditSearchValue() *ui.Signal[string] {
-	if d.audit.searchValue == nil {
-		d.audit.searchValue = ui.NewSignal(d.audit.search)
+func (d *Page) auditSearchValue() *ui.Signal[string] {
+	if d.searchValue == nil {
+		d.searchValue = ui.NewSignal(d.search)
 	}
-	return d.audit.searchValue
+	return d.searchValue
 }
 
-func (d *viewState) auditTargetFilterItems() []desktopkit.SelectItem {
+func (d *Page) auditTargetFilterItems() []desktopkit.SelectItem {
 	items := []desktopkit.SelectItem{
 		{Value: "", Label: d.tr("全部设备与渠道")},
 	}
@@ -276,32 +322,33 @@ func (d *viewState) auditTargetFilterItems() []desktopkit.SelectItem {
 		}
 		items = append(items, desktopkit.SelectItem{Value: id, Label: prefix + name})
 	}
-	for _, dev := range d.devices {
-		addItem(dev.id, dev.name, "")
-	}
-	for _, ch := range d.channels {
-		addItem(ch.id, ch.name, d.tr("外部渠道 · "))
-	}
-	if d.audit.targetFilter != "" && !seen[d.audit.targetFilter] {
-		items = append(items, desktopkit.SelectItem{Value: d.audit.targetFilter, Label: d.audit.targetFilter})
+	d.host.Targets(func(id, name string, channel bool) {
+		prefix := ""
+		if channel {
+			prefix = d.tr("外部渠道 · ")
+		}
+		addItem(id, name, prefix)
+	})
+	if d.targetFilter != "" && !seen[d.targetFilter] {
+		items = append(items, desktopkit.SelectItem{Value: d.targetFilter, Label: d.targetFilter})
 	}
 	return items
 }
 
-func (d *viewState) renderAuditToolbarFilters(k desktopkit.Kit, controlH, controlR float32) {
-	revision := d.updates.audit.signal()
-	device := ui.NewSignal(d.audit.targetFilter)
+func (d *Page) renderAuditToolbarFilters(k desktopkit.Kit, controlH, controlR float32) {
+	revision := d.revision.Signal()
+	device := ui.NewSignal(d.targetFilter)
 	timeRange := ui.NewSignal(d.auditTimeRange())
 	ui.Watch(device.Get, func(next, _ string) {
-		if d.audit.targetFilter != next {
-			d.audit.targetFilter = next
-			d.refreshAudit()
+		if d.targetFilter != next {
+			d.targetFilter = next
+			d.Refresh()
 		}
 	})
 	ui.Watch(timeRange.Get, func(next, _ string) {
 		if d.auditTimeRange() != next {
-			d.audit.timeRange = next
-			d.refreshAudit()
+			d.timeRange = next
+			d.Refresh()
 		}
 	})
 	items := ui.NewMemoFunc(func() []desktopkit.SelectItem {
@@ -324,23 +371,23 @@ func (d *viewState) renderAuditToolbarFilters(k desktopkit.Kit, controlH, contro
 	}).Key("time-filter").Style(s.Height(controlH), s.Radius(controlR))
 	ui.Show(func() bool {
 		revision.Get()
-		return d.audit.search != "" || d.audit.targetFilter != "" || (d.auditTabValue() == "copy" && d.auditNavValue() != "all") || d.auditTimeRange() != "7d"
+		return d.search != "" || d.targetFilter != "" || (d.auditTabValue() == "copy" && d.auditNavValue() != "all") || d.auditTimeRange() != "7d"
 	}, func() {
 		k.Button(d.tr("重置"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall}).
 			Key("reset").Style(s.Height(controlH), s.Radius(controlR)).OnClick(func() {
-			d.audit.search, d.audit.targetFilter, d.audit.timeRange = "", "", "7d"
+			d.search, d.targetFilter, d.timeRange = "", "", "7d"
 			d.auditSearchValue().Set("")
 			device.Set("")
 			timeRange.Set("7d")
 			if d.auditTabValue() == "copy" {
-				d.audit.nav.SetValue("all")
+				d.nav.SetValue("all")
 			}
-			d.refreshAudit()
+			d.Refresh()
 		})
 	})
 }
 
-func (d *viewState) renderAuditSidebar(k desktopkit.Kit, pal auditPalette) {
+func (d *Page) renderAuditSidebar(k desktopkit.Kit, pal Palette) {
 	infoTone := desktopkit.StatusInfo
 	okTone := desktopkit.StatusPositive
 	warnTone := desktopkit.StatusWarning
@@ -368,7 +415,7 @@ func (d *viewState) renderAuditSidebar(k desktopkit.Kit, pal auditPalette) {
 		},
 	}
 
-	k.SidebarNav(&d.audit.nav, desktopkit.SidebarNavProps{
+	k.SidebarNav(&d.nav, desktopkit.SidebarNavProps{
 		Label:    d.tr("审计日志"),
 		Sections: sections,
 		FooterContent: func() {
@@ -378,24 +425,24 @@ func (d *viewState) renderAuditSidebar(k desktopkit.Kit, pal auditPalette) {
 				diskBytes, diskLimitBytes    int64
 			}
 			ui.DynamicOn(func() storage {
-				d.updates.audit.signal().Get()
-				av := d.audit.Availability
+				d.revision.Signal().Get()
+				av := d.data.Availability
 				unavailable, writing, _ := d.auditManagementStatus()
-				return storage{d.audit.Loaded, unavailable, writing, av.RetentionDays, av.DiskBytes, av.DiskLimitBytes}
+				return storage{d.data.Loaded, unavailable, writing, av.RetentionDays, av.DiskBytes, av.DiskLimitBytes}
 			}, func(_ storage) { d.renderAuditSidebarFooter(k, pal) })
 		},
 		OnEvent: func() {
-			if !d.audit.nav.Changed() {
+			if !d.nav.Changed() {
 				return
 			}
-			d.audit.detailOpen = false
-			d.refreshAudit()
+			d.detailOpen = false
+			d.Refresh()
 		},
 	}).Style(s.Grow(1))
 }
 
-func (d *viewState) renderAuditSidebarFooter(k desktopkit.Kit, pal auditPalette) {
-	av := d.audit.Availability
+func (d *Page) renderAuditSidebarFooter(k desktopkit.Kit, pal Palette) {
+	av := d.data.Availability
 	retDays := av.RetentionDays
 	if retDays <= 0 {
 		retDays = 30
@@ -419,7 +466,7 @@ func (d *viewState) renderAuditSidebarFooter(k desktopkit.Kit, pal auditPalette)
 		card.Children(func() {
 			ui.Row().Key("top").Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 				ui.Text(d.tr("本机存储")).Key("k").Style(s.FontSize(11), s.FontWeight(600), s.TextColor(k.Color("text-primary")), s.Grow(1))
-				ui.Textf("%s / %s", humanBytes(usedBytes), humanBytes(limitBytes)).Key("v").
+				ui.Textf("%s / %s", desktopkit.FormatBytes(usedBytes), desktopkit.FormatBytes(limitBytes)).Key("v").
 					Style(s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true))
 			})
 			ui.Row().Key("bar").Style(s.Height(4), s.Radius(999), s.Background(pal.insetBg), s.Overflow(s.Clip)).Children(func() {
@@ -446,13 +493,13 @@ func (d *viewState) renderAuditSidebarFooter(k desktopkit.Kit, pal auditPalette)
 	})
 }
 
-func (d *viewState) renderAuditAvailabilityBanner(k desktopkit.Kit) {
+func (d *Page) renderAuditAvailabilityBanner(k desktopkit.Kit) {
 	type banner struct {
 		tone desktopkit.StatusTone
 		text string
 	}
 	ui.DynamicOn(func() banner {
-		d.updates.audit.signal().Get()
+		d.revision.Signal().Get()
 		tone, text := d.auditAvailabilityBanner()
 		return banner{tone, text}
 	}, func(b banner) {
@@ -462,12 +509,12 @@ func (d *viewState) renderAuditAvailabilityBanner(k desktopkit.Kit) {
 	})
 }
 
-func (d *viewState) auditAvailabilityBanner() (desktopkit.StatusTone, string) {
-	av := d.audit.Availability
-	if d.audit.ListFailed {
+func (d *Page) auditAvailabilityBanner() (desktopkit.StatusTone, string) {
+	av := d.data.Availability
+	if d.data.ListFailed {
 		return desktopkit.StatusCritical, d.tr("无法读取本地审计日志。请重试。")
 	}
-	if av.Status == "unavailable" && d.audit.Loaded {
+	if av.Status == "unavailable" && d.data.Loaded {
 		return desktopkit.StatusWarning, d.tr("本机审计采集当前不可用，无法确认该时段内的操作记录。")
 	}
 	if av.Degraded || len(av.Gaps) > 0 {
@@ -480,8 +527,8 @@ func (d *viewState) auditAvailabilityBanner() (desktopkit.StatusTone, string) {
 	return desktopkit.StatusNeutral, ""
 }
 
-func (d *viewState) renderAuditBannerBox(k desktopkit.Kit, tone desktopkit.StatusTone, msg string) {
-	bg, edge, fg := deviceWarnBannerSurface(k)
+func (d *Page) renderAuditBannerBox(k desktopkit.Kit, tone desktopkit.StatusTone, msg string) {
+	bg, edge, fg := desktopkit.WarningSurface(k)
 	if tone == desktopkit.StatusCritical {
 		bg = k.Color("status-rose-background")
 		edge = k.Color("status-rose-text").Alpha(0.35)
@@ -493,7 +540,7 @@ func (d *viewState) renderAuditBannerBox(k desktopkit.Kit, tone desktopkit.Statu
 	})
 }
 
-func (d *viewState) renderAuditSplit(k desktopkit.Kit, pal auditPalette, width func() float32) {
+func (d *Page) renderAuditSplit(k desktopkit.Kit, pal Palette, width func() float32) {
 	listWidth := func() float32 {
 		if w := width(); w > 0 && w < 920 {
 			return 300
@@ -503,8 +550,8 @@ func (d *viewState) renderAuditSplit(k desktopkit.Kit, pal auditPalette, width f
 	ui.Show(func() bool { return width() > 0 && width() < 700 }, func() {
 		ui.Column().Key("single").Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() {
 			ui.Show(func() bool {
-				d.updates.audit.signal().Get()
-				return d.audit.detailOpen
+				d.revision.Signal().Get()
+				return d.detailOpen
 			}, func() {
 				d.renderAuditInspectorPane(k, pal, true, width)
 			}, func() {
@@ -520,10 +567,10 @@ func (d *viewState) renderAuditSplit(k desktopkit.Kit, pal auditPalette, width f
 	})
 }
 
-func (d *viewState) renderAuditMasterEmpty(k desktopkit.Kit, pal auditPalette) {
+func (d *Page) renderAuditMasterEmpty(k desktopkit.Kit, pal Palette) {
 	msg := d.tr("暂无匹配的生命周期记录")
 	hint := d.tr("请调整筛选条件。空列表只表示没有匹配的记录。")
-	if d.audit.Loading {
+	if d.data.Loading {
 		msg = d.tr("正在加载审计记录…")
 		hint = ""
 	}
@@ -538,18 +585,18 @@ func (d *viewState) renderAuditMasterEmpty(k desktopkit.Kit, pal auditPalette) {
 	})
 }
 
-func (d *viewState) renderAuditMasterList(k desktopkit.Kit, pal auditPalette) {
-	revision := d.updates.audit.signal()
+func (d *Page) renderAuditMasterList(k desktopkit.Kit, pal Palette) {
+	revision := d.revision.Signal()
 	k.Scroll().Key("scroll").Style(s.Grow(1), s.MinHeight(0)).Role(ui.RoleList).Label(d.tr("审计追踪列表")).Children(func() {
 		ui.Column().Key("col").Children(func() {
 			traces := ui.NewMemoFunc(func() []engineapi.AuditTraceSummary {
 				revision.Get()
-				return d.audit.Traces
+				return d.data.Traces
 			}, func(a, b []engineapi.AuditTraceSummary) bool { return reflect.DeepEqual(a, b) })
 			ui.Show(func() bool { return len(traces.Get()) == 0 }, func() {
 				ui.DynamicOn(func() bool {
 					revision.Get()
-					return d.audit.Loading
+					return d.data.Loading
 				}, func(_ bool) { d.renderAuditMasterEmpty(k, pal) })
 			}, func() {
 				ui.Dynamic(func() {
@@ -565,13 +612,13 @@ func (d *viewState) renderAuditMasterList(k desktopkit.Kit, pal auditPalette) {
 				})
 				ui.Show(func() bool {
 					revision.Get()
-					return d.audit.HasMore
+					return d.data.HasMore
 				}, func() {
 					ui.Row().Key("more-wrap").Style(s.Padding(12, 16), s.Justify(s.Center)).Children(func() {
 						k.Button(d.tr("加载更多"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall}).
-							Key("more").Disabled(func() bool { revision.Get(); return d.audit.Loading }).OnClick(func() {
-							d.audit.actions.More()
-							d.publishView()
+							Key("more").Disabled(func() bool { revision.Get(); return d.data.Loading }).OnClick(func() {
+							d.actions.More()
+							d.Publish()
 						})
 					})
 				})
@@ -580,21 +627,21 @@ func (d *viewState) renderAuditMasterList(k desktopkit.Kit, pal auditPalette) {
 	})
 }
 
-func (d *viewState) renderAuditInspectorPane(k desktopkit.Kit, pal auditPalette, singlePane bool, width func() float32) {
-	revision := d.updates.audit.signal()
+func (d *Page) renderAuditInspectorPane(k desktopkit.Kit, pal Palette, singlePane bool, width func() float32) {
+	revision := d.revision.Signal()
 	stage := ui.Column().Key("detail-stage").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Background(pal.workspaceBg), s.Overflow(s.Clip))
 	active := func() string {
 		revision.Get()
-		if d.audit.SelectedID != "" && !d.audit.DetailFailed && d.audit.Detail != nil {
-			return d.audit.Detail.Trace.TraceID
+		if d.data.SelectedID != "" && !d.data.DetailFailed && d.data.Detail != nil {
+			return d.data.Detail.Trace.TraceID
 		}
 		return ""
 	}
 	switchProgress := desktopkit.DetailSwitchProgress(active)
 	desktopkit.ApplyStaleDimming(stage, func() bool {
 		revision.Get()
-		return d.audit.DetailLoading && d.audit.Detail != nil && d.audit.Detail.Trace.TraceID != d.audit.SelectedID &&
-			!d.audit.DetailLoadingSince.IsZero() && time.Since(d.audit.DetailLoadingSince) >= foregroundLoadingIndicatorDelay
+		return d.data.DetailLoading && d.data.Detail != nil && d.data.Detail.Trace.TraceID != d.data.SelectedID &&
+			!d.data.DetailLoadingSince.IsZero() && time.Since(d.data.DetailLoadingSince) >= desktopkit.LazyLoadDelay
 	})
 	stage.Children(func() {
 		ui.DynamicOn(active, func(id string) {
@@ -621,7 +668,7 @@ func (d *viewState) renderAuditInspectorPane(k desktopkit.Kit, pal auditPalette,
 					case w > 0 && w < 540:
 						tier = 460
 					}
-					return inspector{d.audit.Detail, d.audit.ReturnTraceID, d.audit.SelectedID != "", d.audit.DetailFailed, d.audit.DetailHistoryAvailable, tier}
+					return inspector{d.data.Detail, d.data.ReturnTraceID, d.data.SelectedID != "", d.data.DetailFailed, d.data.DetailHistoryAvailable, tier}
 				}, func(state inspector) {
 					d.renderAuditInspector(k, pal, singlePane, float32(state.widthTier))
 				})

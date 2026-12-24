@@ -14,12 +14,15 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/delivery"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -176,15 +179,16 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 				},
 			}
 			d.live.Events.Close()
-			d.audit.Loaded = true
-			d.audit.Traces = []engineapi.AuditTraceSummary{trace}
-			d.audit.SelectedID = trace.TraceID
+			fixtureAudit(d.live).Page.Loaded = true
+			fixtureAudit(d.live).Page.Traces = []engineapi.AuditTraceSummary{trace}
+			fixtureAudit(d.live).Page.SelectedID = trace.TraceID
 
-			d.audit.detailOpen = true
-			d.audit.Detail = &engineapi.AuditTraceDetail{Trace: trace, Steps: []engineapi.AuditStep{{
+			d.audit.ShowDetail()
+			fixtureAudit(d.live).Page.Detail = &engineapi.AuditTraceDetail{Trace: trace, Steps: []engineapi.AuditStep{{
 				Seq: 1, Stage: "capture", Type: "receive.admitted", Status: "ok", DurationMs: 7310,
 				Meta: &engineapi.AuditStepMeta{ReceiveTransfer: tc.transfer},
 			}}}
+			d.audit.Observe(fixtureAudit(d.live).Page)
 			tt := ui.NewTesterWith(func() { d.view() }, float32(tc.width), 820, ui.TesterOptions{})
 			t.Cleanup(tt.Close)
 			tt.Frame()
@@ -239,12 +243,12 @@ func TestAuditSyncTargetTransportPathPills(t *testing.T) {
 				},
 			}
 			d.live.Events.Close()
-			d.audit.Loaded = true
-			d.audit.Traces = []engineapi.AuditTraceSummary{trace}
-			d.audit.SelectedID = trace.TraceID
+			fixtureAudit(d.live).Page.Loaded = true
+			fixtureAudit(d.live).Page.Traces = []engineapi.AuditTraceSummary{trace}
+			fixtureAudit(d.live).Page.SelectedID = trace.TraceID
 
-			d.audit.detailOpen = true
-			d.audit.Detail = &engineapi.AuditTraceDetail{
+			d.audit.ShowDetail()
+			fixtureAudit(d.live).Page.Detail = &engineapi.AuditTraceDetail{
 				Trace: trace,
 				Steps: []engineapi.AuditStep{
 					{
@@ -277,21 +281,22 @@ func TestAuditSyncTargetTransportPathPills(t *testing.T) {
 				}},
 			}
 			if tc.transportPath == "" {
-				d.audit.Detail.Steps[0].Meta.TransportPath = ""
+				fixtureAudit(d.live).Page.Detail.Steps[0].Meta.TransportPath = ""
 			}
 			if tc.lanFailed {
-				for i := range d.audit.Detail.Steps {
-					d.audit.Detail.Steps[i].Meta.Route = string(engineapi.RouteLANDirect)
+				for i := range fixtureAudit(d.live).Page.Detail.Steps {
+					fixtureAudit(d.live).Page.Detail.Steps[i].Meta.Route = string(engineapi.RouteLANDirect)
 				}
-				result := &d.audit.Detail.Steps[1]
+				result := &fixtureAudit(d.live).Page.Detail.Steps[1]
 				result.Status = "failed"
 				result.ReasonCode = "transport_error"
-				target := &d.audit.Detail.Attempts[0].Targets[0]
+				target := &fixtureAudit(d.live).Page.Detail.Attempts[0].Targets[0]
 				target.Status = "failed"
 				target.ReceiptStage = ""
 				target.P2POutcome = ""
 				target.ReasonCode = result.ReasonCode
 			}
+			d.audit.Observe(fixtureAudit(d.live).Page)
 			tt := ui.NewTesterWith(func() { d.view() }, 1320, 820, ui.TesterOptions{})
 			t.Cleanup(tt.Close)
 			tt.Frame()
@@ -327,14 +332,14 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", theme)
 			d.live.Events.Close()
-			d.audit.Loaded = true
-			d.audit.Availability = engineapi.AuditAvailability{
+			fixtureAudit(d.live).Page.Loaded = true
+			fixtureAudit(d.live).Page.Availability = engineapi.AuditAvailability{
 				Status:        "degraded",
 				Degraded:      true,
 				DroppedCount:  3,
 				RetentionDays: 30,
 			}
-			d.audit.Traces = []engineapi.AuditTraceSummary{
+			fixtureAudit(d.live).Page.Traces = []engineapi.AuditTraceSummary{
 				{
 					TraceID:       "trc_blocked_1",
 					Kind:          "copy",
@@ -378,12 +383,12 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 					},
 				},
 			}
-			d.audit.SelectedID = "trc_restart_2"
+			fixtureAudit(d.live).Page.SelectedID = "trc_restart_2"
 
-			d.audit.DetailHistoryAvailable = false
-			d.auditModeValue().Set("json")
-			d.audit.Detail = &engineapi.AuditTraceDetail{
-				Trace: d.audit.Traces[1],
+			fixtureAudit(d.live).Page.DetailHistoryAvailable = false
+
+			fixtureAudit(d.live).Page.Detail = &engineapi.AuditTraceDetail{
+				Trace: fixtureAudit(d.live).Page.Traces[1],
 				Steps: []engineapi.AuditStep{
 					{Seq: 1, Stage: "capture", Type: "capture.admitted", Status: "ok", AtMs: nowMs - 1000, DurationMs: 1},
 					{Seq: 2, Stage: "commit", Type: "commit.stored", Status: "ok", AtMs: nowMs - 995, DurationMs: 2},
@@ -415,6 +420,7 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 				},
 			}
 
+			d.audit.Observe(fixtureAudit(d.live).Page)
 			tt := ui.NewTesterWith(func() { d.view() }, 1200, 820, ui.TesterOptions{Dark: theme == "dark"})
 			t.Cleanup(tt.Close)
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -432,6 +438,9 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 				t.Fatalf("expected page=audit after clicking rail item, got %q", d.page)
 			}
 
+			if err := tt.Click("白名单 JSON"); err != nil {
+				t.Fatal(err)
+			}
 			// Verify resend is disabled when original history is unavailable.
 			btn, ok := tt.AccessByRole(ui.RoleButton, "重新发送不可用")
 			if !ok {
@@ -449,16 +458,16 @@ func TestAuditWorkspaceRefreshesOnServiceEvent(t *testing.T) {
 	desktop := &Desktop{d: d}
 	view := ui.NewTester(desktop.View, 1280, 820)
 	t.Cleanup(view.Close)
-	waitFixtureView(t, view, func() bool { return d.audit.Loaded && !d.audit.ListFailed })
+	waitFixtureView(t, view, func() bool { return fixtureAudit(d.live).Page.Loaded && !fixtureAudit(d.live).Page.ListFailed })
 	days := 7
-	if d.audit.Availability.RetentionDays == days {
+	if fixtureAudit(d.live).Page.Availability.RetentionDays == days {
 		days = 90
 	}
 	if err := fixtureSession(d.live).Client.SetAuditRetention(t.Context(), days); err != nil {
 		t.Fatal(err)
 	}
 	waitFixtureView(t, view, func() bool {
-		return d.audit.Availability.RetentionDays == days && view.HasText(fmt.Sprintf("保留 %d 天", days))
+		return fixtureAudit(d.live).Page.Availability.RetentionDays == days && view.HasText(fmt.Sprintf("保留 %d 天", days))
 	})
 }
 
@@ -492,13 +501,14 @@ func (p *auditVisitProbe) wrap(next http.RoundTripper) http.RoundTripper {
 // Audit management needs one trace and a service restart. Its fixture has its
 // own deadline so earlier history, preview, and send work cannot expire it.
 func scenarioAuditManagement(t *testing.T) {
+	t.Run("history-actions", checkAuditHistoryActions)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	private, err := os.MkdirTemp("/tmp", "uaudit-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	checks := []string{}
+	checks := []string{"Software fixture checked the original history ID, single delivery action, disabled resend, inspector and return paths"}
 	receipt := map[string]any{"native_ui": false, "renderer": "software", "system_clipboard": false}
 	defer func() {
 		if err := os.RemoveAll(private); err != nil {
@@ -634,32 +644,32 @@ func checkAuditManagement(ctx context.Context, t *testing.T, desktop *Desktop, c
 	click("审计日志")
 	spin("hold first Audit Log response", func() bool {
 		tt.Frame()
-		return visit.held.Load() && d.audit.Loading
+		return visit.held.Load() && fixtureAudit(d.live).Page.Loading
 	})
 	click("历史")
 	spin("cancel Audit Log read on leaving", func() bool {
 		tt.Frame()
 		return visit.cancelled.Load()
 	})
-	if d.page != "history" || d.audit.Loading || d.audit.Loaded || d.audit.ListFailed || visit.reads.Load() != 1 {
+	if d.page != "history" || fixtureAudit(d.live).Page.Loading || fixtureAudit(d.live).Page.Loaded || fixtureAudit(d.live).Page.ListFailed || visit.reads.Load() != 1 {
 		t.Fatal("the cancelled Audit Log visit accepted a result or started another read")
 	}
 	click("审计日志")
 	spin("audit workspace loaded", func() bool {
 		tt.Frame()
-		return d.audit.Detail != nil && !d.audit.Loading
+		return fixtureAudit(d.live).Page.Detail != nil && !fixtureAudit(d.live).Page.Loading
 	})
-	if visit.reads.Load() < 2 || d.audit.ListFailed || d.audit.Detail.Trace.TraceID != d.audit.SelectedID {
+	if visit.reads.Load() < 2 || fixtureAudit(d.live).Page.ListFailed || fixtureAudit(d.live).Page.Detail.Trace.TraceID != fixtureAudit(d.live).Page.SelectedID {
 		t.Fatal("reopening Audit Log did not fetch the selected trace")
 	}
-	selected := d.audit.SelectedID
+	selected := fixtureAudit(d.live).Page.SelectedID
 	choose(ui.RoleMenuButton, "管理审计日志", "导出审计日志…")
 	choose(ui.RolePopUpButton, "导出范围", "当前追踪")
 	choose(ui.RolePopUpButton, "文件格式", "CSV")
 	click("选择保存位置…")
 	spin("audit export completed", func() bool {
 		tt.Frame()
-		return len(exports) == 1 && d.audit.ExportSince.IsZero()
+		return len(exports) == 1 && fixtureAudit(d.live).Page.ExportSince.IsZero()
 	})
 	exported := <-exports
 	if exported.err != nil {
@@ -679,7 +689,7 @@ func checkAuditManagement(ctx context.Context, t *testing.T, desktop *Desktop, c
 	click("保存")
 	spin("retention visible", func() bool {
 		tt.Frame()
-		return !d.audit.management.retentionOpen.Peek() && d.audit.Availability.RetentionDays == 7 && !d.audit.Loading
+		return !d.audit.DialogOpen() && fixtureAudit(d.live).Page.Availability.RetentionDays == 7 && !fixtureAudit(d.live).Page.Loading
 	})
 	choose(ui.RoleMenuButton, "管理审计日志", "清空审计日志…")
 	click("取消")
@@ -690,12 +700,12 @@ func checkAuditManagement(ctx context.Context, t *testing.T, desktop *Desktop, c
 	click("清空")
 	spin("clear receipt visible", func() bool {
 		tt.Frame()
-		return !d.audit.management.clearOpen.Peek() && !d.audit.Loading && d.audit.Detail != nil && d.audit.Detail.Trace.EntryType == "audit.cleared"
+		return !d.audit.DialogOpen() && !fixtureAudit(d.live).Page.Loading && fixtureAudit(d.live).Page.Detail != nil && fixtureAudit(d.live).Page.Detail.Trace.EntryType == "audit.cleared"
 	})
-	if len(d.audit.Traces) != 1 || d.audit.SelectedID == selected {
+	if len(fixtureAudit(d.live).Page.Traces) != 1 || fixtureAudit(d.live).Page.SelectedID == selected {
 		t.Fatal("cleared audit records are still visible")
 	}
-	receiptID := d.audit.SelectedID
+	receiptID := fixtureAudit(d.live).Page.SelectedID
 	click("历史")
 	return receiptID, exported.data
 }
@@ -712,8 +722,8 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "audit", theme)
 			d.live.Events.Close()
-			d.audit.Loaded = true
-			d.audit.Availability = engineapi.AuditAvailability{
+			fixtureAudit(d.live).Page.Loaded = true
+			fixtureAudit(d.live).Page.Availability = engineapi.AuditAvailability{
 				Status:        "ok",
 				RetentionDays: 30,
 			}
@@ -724,7 +734,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 			d.channels = []externalChannel{
 				{id: "external:wetype", name: "微信输入法"},
 			}
-			d.audit.Traces = []engineapi.AuditTraceSummary{
+			fixtureAudit(d.live).Page.Traces = []engineapi.AuditTraceSummary{
 				{
 					TraceID:           "trc_89214_abcdef01",
 					Kind:              "copy",
@@ -819,11 +829,11 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 					},
 				},
 			}
-			d.audit.SelectedID = d.audit.Traces[0].TraceID
+			fixtureAudit(d.live).Page.SelectedID = fixtureAudit(d.live).Page.Traces[0].TraceID
 
-			d.audit.DetailHistoryAvailable = true
-			d.audit.Detail = &engineapi.AuditTraceDetail{
-				Trace: d.audit.Traces[0],
+			fixtureAudit(d.live).Page.DetailHistoryAvailable = true
+			fixtureAudit(d.live).Page.Detail = &engineapi.AuditTraceDetail{
+				Trace: fixtureAudit(d.live).Page.Traces[0],
 				Steps: []engineapi.AuditStep{
 					{Seq: 1, Stage: "capture", Type: "capture.admitted", Status: "ok", AtMs: nowMs - 120000, DurationMs: 2},
 					{Seq: 2, Stage: "processing", Type: "processor.guard", Status: "ok", AtMs: nowMs - 119998, DurationMs: 1, ActorID: "builtin.security", Meta: &engineapi.AuditStepMeta{Persist: &boolTrue, Sync: &boolTrue}},
@@ -850,7 +860,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 				ChildTraceIDs: []string{"trc_89215_child"},
 			}
 			_ = boolFalse
-			fixtureAudit(d.live).Page = d.audit.AuditPage
+			d.audit.Observe(fixtureAudit(d.live).Page)
 
 			var copied string
 			d.copyText = func(s string) error { copied = s; return nil }
@@ -894,15 +904,15 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 			if err := tt.Click("复制 Trace ID"); err != nil {
 				t.Fatalf("click copy trace ID: %v", err)
 			}
-			if copied != d.audit.Traces[0].TraceID {
-				t.Fatalf("copied=%q, want %q", copied, d.audit.Traces[0].TraceID)
+			if copied != fixtureAudit(d.live).Page.Traces[0].TraceID {
+				t.Fatalf("copied=%q, want %q", copied, fixtureAudit(d.live).Page.Traces[0].TraceID)
 			}
 
 			// Test switching to Allowlisted JSON view
 			if err := tt.Click("白名单 JSON"); err != nil {
 				t.Fatalf("click json mode: %v", err)
 			}
-			if d.auditModeValue().Peek() != "json" {
+			if !tt.HasText("白名单结构化字段") {
 				t.Fatalf("expected JSON view after clicking 白名单 JSON")
 			}
 			if !tt.HasText("复制 JSON") {
@@ -911,8 +921,13 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 
 			// Verify medium split width (1080x760) & narrow single-pane (920x760)
 			if theme == "dark" {
-				d.auditModeValue().Set("timeline")
-				d.audit.detailOpen = false
+				if err := tt.Focus("时间线"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Key(0, ui.KeySpace)
+				if !tt.HasText("阶段证据时间线") {
+					t.Fatal("keyboard selection did not restore the timeline")
+				}
 				tt1080 := ui.NewTesterWith(func() { d.view() }, 1080, 760, ui.TesterOptions{Dark: true})
 				t.Cleanup(tt1080.Close)
 				tt1080.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -944,7 +959,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 					t.Fatalf("click trace in 920px single pane: %v", err)
 				}
 				tt920.Frame()
-				if !d.audit.detailOpen || !tt920.HasText("← 返回追踪列表") {
+				if !tt920.HasText("← 返回追踪列表") {
 					t.Fatalf("expected single-pane detail view with back button at 920px")
 				}
 				if shotDir != "" {
@@ -1002,12 +1017,12 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 	t.Run("cached-switch-animates-without-loading-flash", func(t *testing.T) {
 		d := newFixtureDesktop(t, "audit", "dark")
 		d.live.Events.Close()
-		d.audit.Loaded = true
-		d.audit.Traces = []engineapi.AuditTraceSummary{traceA, traceB}
-		d.audit.SelectedID = traceA.TraceID
-		d.audit.Detail = &detailA
+		fixtureAudit(d.live).Page.Loaded = true
+		fixtureAudit(d.live).Page.Traces = []engineapi.AuditTraceSummary{traceA, traceB}
+		fixtureAudit(d.live).Page.SelectedID = traceA.TraceID
+		fixtureAudit(d.live).Page.Detail = &detailA
 
-		fixtureAudit(d.live).Page = d.audit.AuditPage
+		d.audit.Observe(fixtureAudit(d.live).Page)
 		fixtureAudit(d.live).CacheDetail(detailA, true)
 		fixtureAudit(d.live).CacheDetail(detailB, false)
 
@@ -1023,14 +1038,14 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 
 		// Switch A -> B: cached detail appears immediately without a loading placeholder,
 		// and uses stationary fade-in without shifting horizontally away from the divider.
-		if err := tt.Click(d.auditTraceTitle(traceB)); err != nil {
+		if err := tt.Click(d.audit.TraceTitle(traceB)); err != nil {
 			t.Fatalf("click trace B: %v", err)
 		}
 		if tt.HasText("正在加载追踪详情…") {
 			t.Fatal("unexpected loading flash when switching to cached audit trace")
 		}
-		if d.audit.Detail == nil || d.audit.Detail.Trace.TraceID != traceB.TraceID {
-			t.Fatalf("expected detail B immediately, got %+v", d.audit.Detail)
+		if fixtureAudit(d.live).Page.Detail == nil || fixtureAudit(d.live).Page.Detail.Trace.TraceID != traceB.TraceID {
+			t.Fatalf("expected detail B immediately, got %+v", fixtureAudit(d.live).Page.Detail)
 		}
 		regMid, ok := tt.AccessByRole(ui.RoleRegion, "追踪详情")
 		if !ok {
@@ -1050,32 +1065,32 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 		}
 
 		// Switch B -> A back and forth: still no loading flash.
-		if err := tt.Click(d.auditTraceTitle(traceA)); err != nil {
+		if err := tt.Click(d.audit.TraceTitle(traceA)); err != nil {
 			t.Fatalf("click trace A: %v", err)
 		}
 		if tt.HasText("正在加载追踪详情…") {
 			t.Fatal("unexpected loading flash when switching back to trace A")
 		}
-		if d.audit.Detail == nil || d.audit.Detail.Trace.TraceID != traceA.TraceID {
-			t.Fatalf("expected detail A immediately, got %+v", d.audit.Detail)
+		if fixtureAudit(d.live).Page.Detail == nil || fixtureAudit(d.live).Page.Detail.Trace.TraceID != traceA.TraceID {
+			t.Fatalf("expected detail A immediately, got %+v", fixtureAudit(d.live).Page.Detail)
 		}
 	})
 
 	t.Run("uncached-live-switch-keeps-previous-detail-until-loaded", func(t *testing.T) {
 		d := newFixtureDesktop(t, "audit", "dark")
 		d.live.Events.Close()
-		d.audit.Loaded = true
-		d.audit.Traces = []engineapi.AuditTraceSummary{traceA, traceB}
-		d.audit.SelectedID = traceA.TraceID
-		d.audit.Detail = &detailA
+		fixtureAudit(d.live).Page.Loaded = true
+		fixtureAudit(d.live).Page.Traces = []engineapi.AuditTraceSummary{traceA, traceB}
+		fixtureAudit(d.live).Page.SelectedID = traceA.TraceID
+		fixtureAudit(d.live).Page.Detail = &detailA
 
-		fixtureAudit(d.live).Page = d.audit.AuditPage
+		d.audit.Observe(fixtureAudit(d.live).Page)
 		fixtureAudit(d.live).CacheDetail(detailA, true)
 
 		// Select uncached traceB in live mode: previous detail stays visible (no blank flash).
-		d.audit.actions.Select(traceB.TraceID, false)
-		if d.audit.Detail == nil || d.audit.Detail.Trace.TraceID != traceA.TraceID {
-			t.Fatalf("expected previous detail A to stay visible while B loads, got %+v", d.audit.Detail)
+		fixtureAudit(d.live).Select(traceB.TraceID, false)
+		if fixtureAudit(d.live).Page.Detail == nil || fixtureAudit(d.live).Page.Detail.Trace.TraceID != traceA.TraceID {
+			t.Fatalf("expected previous detail A to stay visible while B loads, got %+v", fixtureAudit(d.live).Page.Detail)
 		}
 		d.live.Events.Close()
 
@@ -1094,12 +1109,12 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 	t.Run("reduce-motion-disables-slide", func(t *testing.T) {
 		d := newFixtureDesktop(t, "audit", "dark")
 		d.live.Events.Close()
-		d.audit.Loaded = true
-		d.audit.Traces = []engineapi.AuditTraceSummary{traceA, traceB}
-		d.audit.SelectedID = traceA.TraceID
-		d.audit.Detail = &detailA
+		fixtureAudit(d.live).Page.Loaded = true
+		fixtureAudit(d.live).Page.Traces = []engineapi.AuditTraceSummary{traceA, traceB}
+		fixtureAudit(d.live).Page.SelectedID = traceA.TraceID
+		fixtureAudit(d.live).Page.Detail = &detailA
 
-		fixtureAudit(d.live).Page = d.audit.AuditPage
+		d.audit.Observe(fixtureAudit(d.live).Page)
 		fixtureAudit(d.live).CacheDetail(detailA, true)
 		fixtureAudit(d.live).CacheDetail(detailB, false)
 
@@ -1109,7 +1124,7 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 		tt.Frame()
 		regBefore, _ := tt.AccessByRole(ui.RoleRegion, "追踪详情")
 
-		if err := tt.Click(d.auditTraceTitle(traceB)); err != nil {
+		if err := tt.Click(d.audit.TraceTitle(traceB)); err != nil {
 			t.Fatalf("click trace B: %v", err)
 		}
 		regAfter, _ := tt.AccessByRole(ui.RoleRegion, "追踪详情")
@@ -1133,13 +1148,13 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 
 		d := newFixtureDesktop(t, "audit", "dark")
 		d.live.Events.Close()
-		d.audit.Loaded = true
-		d.audit.Traces = []engineapi.AuditTraceSummary{shortTrace, longTrace}
-		d.audit.SelectedID = shortTrace.TraceID
-		d.audit.Detail = &shortDet
+		fixtureAudit(d.live).Page.Loaded = true
+		fixtureAudit(d.live).Page.Traces = []engineapi.AuditTraceSummary{shortTrace, longTrace}
+		fixtureAudit(d.live).Page.SelectedID = shortTrace.TraceID
+		fixtureAudit(d.live).Page.Detail = &shortDet
 
-		d.audit.DetailHistoryAvailable = true
-		fixtureAudit(d.live).Page = d.audit.AuditPage
+		fixtureAudit(d.live).Page.DetailHistoryAvailable = true
+		d.audit.Observe(fixtureAudit(d.live).Page)
 		fixtureAudit(d.live).CacheDetail(shortDet, true)
 		fixtureAudit(d.live).CacheDetail(longDet, true)
 
@@ -1152,7 +1167,7 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 		if !ok {
 			t.Fatal("missing timeline toggle before switch")
 		}
-		if err := tt.Click(d.auditTraceTitle(longTrace)); err != nil {
+		if err := tt.Click(d.audit.TraceTitle(longTrace)); err != nil {
 			t.Fatalf("click long-source trace: %v", err)
 		}
 		segAfter, ok := tt.AccessByRole(ui.RoleToggleButton, "时间线")
@@ -1261,6 +1276,77 @@ func TestAuditSidebarMatchesStandardSidebarGrid(t *testing.T) {
 		}
 		if gotPerf.Bounds != baselinePerfBounds {
 			t.Fatalf("after switching to %q, 性能统计 bounds shifted: got %+v want %+v", target, gotPerf.Bounds, baselinePerfBounds)
+		}
+	}
+}
+
+// Audit must use the displayed record, deliver one all-target action, keep
+// the page on resend and never act on a removed history item. No OS send.
+type auditDeliveryProbe struct {
+	delivery.Session
+	calls          int
+	record, target string
+}
+
+func (p *auditDeliveryProbe) Send(_ []desktopmodel.Peer, id, target string, _ func(delivery.Result)) {
+	p.calls++
+	p.record, p.target = id, target
+}
+
+func checkAuditHistoryActions(t *testing.T) {
+	for _, available := range []bool{false, true} {
+		d := newFixtureDesktop(t, "audit", "light")
+		d.live.Events.Close()
+		probe := &auditDeliveryProbe{Session: d.live.Delivery}
+		d.live.Delivery = probe
+		if len(d.entries) < 2 {
+			t.Fatal("fixture needs two history records")
+		}
+		id := d.entries[1].id
+		trace := engineapi.AuditTraceSummary{
+			TraceID: "trc_audit_action", HistoryID: id, Kind: "copy", ContentType: "text",
+			Stages: engineapi.AuditStageSummary{Capture: "ok", Processing: "ok", Commit: "ok", Sync: "skipped", Use: "unavailable", End: "active"},
+		}
+		fixtureAudit(d.live).Page.Loaded = true
+		fixtureAudit(d.live).Page.Traces = []engineapi.AuditTraceSummary{trace}
+		fixtureAudit(d.live).Page.SelectedID = trace.TraceID
+		fixtureAudit(d.live).Page.Detail = &engineapi.AuditTraceDetail{Trace: trace}
+		fixtureAudit(d.live).Page.DetailHistoryAvailable = available
+		d.audit.Observe(fixtureAudit(d.live).Page)
+		view := ui.NewTester(func() { d.view() }, 1420, 1280)
+		t.Cleanup(view.Close)
+		view.Frame()
+		if !available {
+			control, ok := view.AccessByRole(ui.RoleButton, "重新发送不可用")
+			if !ok || !control.Disabled {
+				t.Fatal("missing disabled action for deleted history")
+			}
+			view.ClickAt(control.Bounds.Center())
+			if probe.calls != 0 || d.page != "audit" {
+				t.Fatal("deleted history produced a delivery action")
+			}
+			d.prevWorkspace = "audit"
+			d.shortcutReturnPage = "audit"
+			d.setAuditEnabled(false)
+			if d.audit != nil || d.page != "history" || d.prevWorkspace == "audit" || d.shortcutReturnPage == "audit" {
+				t.Fatal("disabled audit kept an active or return route")
+			}
+			continue
+		}
+		if err := view.Click("重新发送"); err != nil {
+			t.Fatal(err)
+		}
+		view.Frame()
+		if probe.calls != 1 || probe.record != id || probe.target != "all" || d.page != "audit" {
+			t.Fatal("resend did not emit a single all-target action for the original record")
+		}
+		key := strings.TrimPrefix(id, "hist_")
+		if err := view.Click("跳转到历史条目 #" + key[:min(len(key), 8)] + " →"); err != nil {
+			t.Fatal(err)
+		}
+		view.Frame()
+		if d.page != "history" || d.selected != id || !d.inspector || probe.calls != 1 {
+			t.Fatal("history jump did not reveal the original record exactly once")
 		}
 	}
 }

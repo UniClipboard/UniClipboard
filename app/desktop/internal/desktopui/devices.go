@@ -14,6 +14,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/identity"
 )
@@ -42,13 +43,6 @@ func deviceInspectorCardBg(k desktopkit.Kit) style.Color {
 	return k.SubtleCardSurface()
 }
 
-func deviceCardBorder(k desktopkit.Kit) style.Color {
-	if k.Dark {
-		return k.Color("border-button-default")
-	}
-	return k.Color("separator-border")
-}
-
 func deviceCardBorderHover(k desktopkit.Kit) style.Color {
 	return k.Color("border-button-hover")
 }
@@ -70,19 +64,9 @@ func deviceAccentSurface(k desktopkit.Kit) (bg, edge style.Color) {
 	return k.Color("accent-50"), k.Color("accent-200")
 }
 
-func deviceWarnBannerSurface(k desktopkit.Kit) (bg, edge, fg style.Color) {
-	fg = k.Color("status-yellow-text")
-	if k.Dark {
-		return fg.Alpha(0.11), fg.Alpha(0.28), fg
-	}
-	bg = k.Color("background-primary-default").MixOklab(k.Color("status-yellow-background"), 0.24)
-	edge = k.Color("background-primary-default").MixOklab(fg, 0.28)
-	return bg, edge, fg
-}
-
 func deviceSectionCard(k desktopkit.Kit) ui.Element {
 
-	card := ui.Column().Style(style.Padding(18, 20), style.Radius(14), style.Gap(14), style.Background(deviceCardBg(k)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k)))
+	card := ui.Column().Style(style.Padding(18, 20), style.Radius(14), style.Gap(14), style.Background(deviceCardBg(k)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k)))
 	if !k.Dark {
 		card.Style(style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(15, 23, 42, 0.04)}))
 	}
@@ -91,7 +75,7 @@ func deviceSectionCard(k desktopkit.Kit) ui.Element {
 
 func deviceSubCard(k desktopkit.Kit) ui.Element {
 
-	return ui.Column().Style(style.Padding(14, 16), style.Radius(12), style.Gap(12), style.Background(deviceInspectorCardBg(k)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k)))
+	return ui.Column().Style(style.Padding(14, 16), style.Radius(12), style.Gap(12), style.Background(deviceInspectorCardBg(k)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k)))
 }
 
 func deviceSectionHeader(k desktopkit.Kit, title, subtitle string, trailing func()) {
@@ -124,7 +108,7 @@ func deviceSpecChip(k desktopkit.Kit, icon desktopkit.IconName, prefix, value st
 			pt.StrokeDashed(rc, k.Color("border-button-hover"), 7, 1)
 		})
 	} else {
-		pill.Style(style.BorderWidth(1), style.BorderColor(deviceCardBorder(k)))
+		pill.Style(style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k)))
 	}
 	pill.Children(func() {
 		if icon != "" {
@@ -654,7 +638,7 @@ func (d *viewState) deviceIconTile(k desktopkit.Kit, icon desktopkit.IconName, s
 		return
 	}
 
-	tile.Style(style.Background(deviceInsetBg(k, inInspector))).Style(style.BorderWidth(1), style.BorderColor(deviceCardBorder(k)))
+	tile.Style(style.Background(deviceInsetBg(k, inInspector))).Style(style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k)))
 	tile.Children(func() { k.Icon(icon, iconSize).Style(style.TextColor(k.Color("text-primary"))) })
 }
 
@@ -665,7 +649,7 @@ func (d *viewState) externalChannelIconTile(k desktopkit.Kit, instanceID string,
 		return
 	}
 
-	ui.Row().Style(style.Width(size), style.Height(size), style.Radius(size*0.26), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Background(deviceInsetBg(k, inInspector)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k))).Children(func() {
+	ui.Row().Style(style.Width(size), style.Height(size), style.Radius(size*0.26), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Background(deviceInsetBg(k, inInspector)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k))).Children(func() {
 		iconSize := size * 0.7
 		ui.Image(func() ui.ImageSource { return image }).Fit(ui.Contain).Key("image").Style(style.Width(iconSize), style.Height(iconSize)).AccessHidden(true)
 	})
@@ -808,14 +792,14 @@ func (d *viewState) devicesBack(singlePane bool) {
 }
 
 // devicesWorkspace builds the Device Management workspace for the unified shell.
-func (d *viewState) devicesWorkspace(k desktopkit.Kit, leading, trailing func()) workspaceView {
+func (d *viewState) devicesWorkspace(k desktopkit.Kit, leading, trailing func()) frame.Workspace {
 	c := ui.Current()
 	d.ensureDeviceSelection()
 
 	scale := zoomScale(d.zoomStep)
 	logicalWidth := func() float32 { return c.Size().Get().Width / scale }
 	detailOpen := func() bool {
-		d.updates.peers.signal().Get()
+		d.updates.peers.Signal().Get()
 		return d.deviceDetailOpen
 	}
 	showRoster := func() bool { return logicalWidth() < desktopkit.SinglePaneWidth && !detailOpen() }
@@ -830,8 +814,8 @@ func (d *viewState) devicesWorkspace(k desktopkit.Kit, leading, trailing func())
 
 	summaryText := d.deviceWorkspaceSubtitle
 
-	return workspaceView{
-		props: desktopkit.SplitViewProps{
+	return frame.Workspace{
+		Props: desktopkit.SplitViewProps{
 			Title:        d.tr("设备管理"),
 			ReadSubtitle: summaryText,
 			ToolbarLabel: d.tr("设备管理"),
@@ -847,7 +831,7 @@ func (d *viewState) devicesWorkspace(k desktopkit.Kit, leading, trailing func())
 			Toolbar: func() {
 				type refreshState struct{ busy, disabled, compact bool }
 				ui.DynamicOn(func() refreshState {
-					d.updates.peers.signal().Get()
+					d.updates.peers.Signal().Get()
 					compact := desktopkit.ToolbarLayoutWithHost(c, scale, 0, hostLeadingW, hostTrailingW).Compact
 					return refreshState{d.live.Devices.Refreshing && d.live.Devices.RefreshingID == "", d.live.Devices.Refreshing || d.live.showBusy(), compact}
 				}, func(state refreshState) {
@@ -890,12 +874,12 @@ func (d *viewState) devicesWorkspace(k desktopkit.Kit, leading, trailing func())
 				})
 			},
 		},
-		body: func() {
+		Body: func() {
 			ui.Show(showRoster, func() {
 				d.devicesSidebar(k, false)
 			}, func() {
 				ui.DynamicOn(func() string {
-					d.updates.peers.signal().Get()
+					d.updates.peers.Signal().Get()
 					return d.deviceList.Value
 				}, func(id string) {
 					k.Scroll().Key("device-detail-scroll:"+id).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0),
@@ -915,7 +899,7 @@ func (d *viewState) devicesWorkspace(k desktopkit.Kit, leading, trailing func())
 								if !d.sidebarHidden && !d.compact {
 									width -= chrome.SidebarWidth
 								}
-								return sections{d.updates.peers.signal().Get(), width}
+								return sections{d.updates.peers.Signal().Get(), width}
 							}, func(s sections) {
 								d.deviceSyncWarning(k)
 								d.deviceDetail(k, s.width)
@@ -929,7 +913,7 @@ func (d *viewState) devicesWorkspace(k desktopkit.Kit, leading, trailing func())
 }
 
 func (d *viewState) deviceWorkspaceSubtitle() string {
-	d.updates.peers.signal().Get()
+	d.updates.peers.Signal().Get()
 	onlinePeers := 0
 	for _, v := range d.devices {
 		if v.id != "local" {
@@ -951,7 +935,7 @@ func (d *viewState) deviceWorkspaceSubtitle() string {
 
 func (d *viewState) deviceSyncWarning(k desktopkit.Kit) {
 	if !d.globalSyncEnabled() {
-		bg, edge, fg := deviceWarnBannerSurface(k)
+		bg, edge, fg := desktopkit.WarningSurface(k)
 
 		ui.Row().Key("global-sync-off").Style(style.Wrap(true), style.Padding(10, 12), style.Radius(11), style.Gap(10), style.Align(style.Center), style.NoShrink(true), style.Background(bg), style.BorderWidth(1), style.BorderColor(edge)).Children(func() {
 			k.Icon(desktopkit.IconInfo, 16).Key("ic").Style(style.TextColor(fg)).Style(style.Shrink(0))
@@ -1050,7 +1034,7 @@ func (d *viewState) localDeviceDetail(k desktopkit.Kit, v *device, width float32
 					})
 				})
 
-				ui.Row().Key("id-box").Style(style.Padding(10, 13), style.Radius(10), style.Gap(10), style.Align(style.Center), style.Background(deviceInspectorCardBg(k)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k))).Children(func() {
+				ui.Row().Key("id-box").Style(style.Padding(10, 13), style.Radius(10), style.Gap(10), style.Align(style.Center), style.Background(deviceInspectorCardBg(k)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k))).Children(func() {
 					k.Text(v.deviceID, desktopkit.TextProps{Role: desktopkit.RoleCallout, Monospace: true, Truncate: true}).Key("id").Style(style.Grow(1)).Style(style.MinWidth(0))
 
 					d.inlineBadge(k, "Ed25519", desktopkit.StatusNeutral)
@@ -1199,7 +1183,7 @@ func (d *viewState) trustedDeviceBinding(b deviceBinding, auth []deviceBinding, 
 	expanded := d.bindingExpanded(b, len(auth))
 	customized := !isDefaultBindingPolicy(b.policy)
 
-	ui.Column().Key("path-"+b.id).Style(style.Radius(12), style.Background(deviceInspectorCardBg(k)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k)), style.Overflow(style.Clip)).Children(func() {
+	ui.Column().Key("path-"+b.id).Style(style.Radius(12), style.Background(deviceInspectorCardBg(k)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k)), style.Overflow(style.Clip)).Children(func() {
 		ui.Row().Key("head").Style(style.Padding(12, 14), style.Gap(8), style.Align(style.Center)).Children(func() {
 			toggle := ui.ButtonBase().Key("toggle-expand").Label(d.tr("展开或收起同步策略")+" "+d.channelDisplayName(b.instanceID)).
 				Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Start)).
@@ -1527,7 +1511,7 @@ func (d *viewState) bindingPolicyPanel(k desktopkit.Kit, b deviceBinding, chInfo
 			return strings.Join(items, " · ")
 		}
 
-		ui.Column().Key("flow").Style(style.Padding(7, 9), style.Radius(8), style.Gap(3), style.Background(deviceInspectorCardBg(k)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k))).Children(func() {
+		ui.Column().Key("flow").Style(style.Padding(7, 9), style.Radius(8), style.Gap(3), style.Background(deviceInspectorCardBg(k)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k))).Children(func() {
 			ui.Row().Key("out").Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				k.Text(d.tr("本机 → 对端"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("d").Style(style.Grow(1))
 				k.Text(formatKinds(sendLabels), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: len(sendLabels) > 0, Tone: desktopkit.TonePrimary}).Key("v")
@@ -1548,13 +1532,13 @@ func (d *viewState) renderBindingPolicyRows(rows []bindingPolicyRow, chInfo *des
 		reason, restriction := d.bindingTypeLockedReason(chInfo, tr.kind)
 		ui.Row().Key("row-"+tr.kind).Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Row().Key("meta").Style(style.Gap(6), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
-				ui.Row().Key("ic").Style(style.Width(22), style.Height(22), style.Radius(6), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true), style.Background(deviceInspectorCardBg(k)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k))).Children(func() {
+				ui.Row().Key("ic").Style(style.Width(22), style.Height(22), style.Radius(6), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true), style.Background(deviceInspectorCardBg(k)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k))).Children(func() {
 					k.Icon(tr.icon, 12).Style(style.TextColor(k.Color("foreground-icon-secondary"))).AccessHidden(true)
 				})
 				k.Text(tr.label, desktopkit.TextProps{Role: desktopkit.RoleCallout, Emphasized: true, Truncate: true}).Key("lbl")
 			})
 			if restriction != devices.Unrestricted {
-				bg, edge, fg := deviceWarnBannerSurface(k)
+				bg, edge, fg := desktopkit.WarningSurface(k)
 
 				ui.Row().Key("locked").Style(style.Height(24), style.Padding(0, 7), style.Radius(7), style.Gap(5), style.Align(style.Center), style.NoShrink(true), style.Background(bg), style.BorderWidth(1), style.BorderColor(edge)).Children(func() {
 					k.Text(reason, desktopkit.TextProps{Role: desktopkit.RoleCaption}).Key("r").Style(style.TextColor(fg))
@@ -1759,7 +1743,7 @@ func (d *viewState) externalChannelDetail(k desktopkit.Kit, id string) {
 		deviceSectionCard(k).Style(style.Gap(12)).Children(func() {
 			deviceSectionHeader(k, d.tr("渠道控制"), d.tr("外部渠道无法提供 Unic 设备身份证明，因此没有设备指纹，也不共享设备级信任。"), nil)
 
-			ui.Column().Key("box").Style(style.Radius(12), style.Background(deviceInspectorCardBg(k)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k)), style.Overflow(style.Clip)).Children(func() {
+			ui.Column().Key("box").Style(style.Radius(12), style.Background(deviceInspectorCardBg(k)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k)), style.Overflow(style.Clip)).Children(func() {
 				ui.Row().Key("row-en").Style(style.Padding(12, 14), style.Gap(10), style.Align(style.Center)).Children(func() {
 					ui.Column().Key("info").Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
 						k.Text(d.tr("启用此渠道同步"), desktopkit.TextProps{Emphasized: true})
@@ -1895,7 +1879,7 @@ func (p pendingDevice) reviewState() *fingerprintPanelState {
 func (d *viewState) pendingDetail(k desktopkit.Kit, p pendingDevice) {
 	id := p.id
 	busy := d.live.showBusy()
-	_, warnEdge, _ := deviceWarnBannerSurface(k)
+	_, warnEdge, _ := desktopkit.WarningSurface(k)
 
 	card := deviceSectionCard(k).Key("pending:"+id).Style(style.BorderWidth(1), style.BorderColor(warnEdge), style.Gap(14))
 
@@ -2033,7 +2017,7 @@ func (d *viewState) pairCodeBoxes(k desktopkit.Kit, code string) {
 
 func (d *viewState) pairingQRFrame(k desktopkit.Kit, raw string, qrSize, pad float32, showLoading, busy bool) {
 	if bm := d.pairingQRBitmap(raw); bm != nil {
-		ui.Box().Key("qr-frame").Style(style.Padding(pad), style.Radius(10), style.Background(style.RGB(255, 255, 255)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k)), style.NoShrink(true)).Children(func() {
+		ui.Box().Key("qr-frame").Style(style.Padding(pad), style.Radius(10), style.Background(style.RGB(255, 255, 255)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k)), style.NoShrink(true)).Children(func() {
 			ui.Image(bm).Fit(ui.Contain).Key("qr-image").Style(style.Width(qrSize), style.Height(qrSize)).
 				Role(ui.RoleImage).Label(d.tr("配对二维码"))
 		})
@@ -2041,7 +2025,7 @@ func (d *viewState) pairingQRFrame(k desktopkit.Kit, raw string, qrSize, pad flo
 	}
 	outer := qrSize + pad*2
 
-	ui.Column().Key("qr-placeholder").Style(style.Width(outer), style.Height(outer), style.Padding(10), style.Radius(10), style.Gap(6), style.Justify(style.Center), style.Align(style.Center), style.Background(deviceCardBg(k)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k)), style.NoShrink(true)).Children(func() {
+	ui.Column().Key("qr-placeholder").Style(style.Width(outer), style.Height(outer), style.Padding(10), style.Radius(10), style.Gap(6), style.Justify(style.Center), style.Align(style.Center), style.Background(deviceCardBg(k)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k)), style.NoShrink(true)).Children(func() {
 		k.Icon(desktopkit.IconPhone, 18).Key("ic").Style(style.TextColor(k.Color("text-tertiary")))
 		if showLoading {
 			k.Text(d.tr("正在生成…"), desktopkit.TextProps{
@@ -2060,14 +2044,14 @@ func (d *viewState) pairingQRFrame(k desktopkit.Kit, raw string, qrSize, pad flo
 func (d *viewState) deviceTaskSheet(k desktopkit.Kit) {
 	open := ui.NewSignal(d.deviceTask != "")
 	ui.Watch(func() bool {
-		d.updates.dialogs.signal().Get()
+		d.updates.dialogs.Signal().Get()
 		return d.deviceTask != ""
 	}, func(show, _ bool) { open.Set(show) })
 
 	k.Sheet(desktopkit.SheetProps{
 		Variant: desktopkit.SheetCompact,
 		Width: func() float32 {
-			d.updates.dialogs.signal().Get()
+			d.updates.dialogs.Signal().Get()
 			return d.pairingModalWidth()
 		},
 		Open:   open,
@@ -2078,7 +2062,7 @@ func (d *viewState) deviceTaskSheet(k desktopkit.Kit) {
 			}
 		},
 	}, func() {
-		ui.DynamicOn(d.updates.dialogs.signal().Get, func(_ uint64) {
+		ui.DynamicOn(d.updates.dialogs.Signal().Get, func(_ uint64) {
 			if d.deviceTask != "" {
 				d.pairingSheetBody(k)
 			}
@@ -2251,7 +2235,7 @@ func (d *viewState) pairingInvitation(targetDev *device, k desktopkit.Kit, busy,
 
 	showLoading := d.live.showBusy()
 	if !ticket {
-		ui.Row().Key("code-card").Style(style.Padding(14), style.Radius(14), style.Gap(14), style.Align(style.Center), style.Background(deviceInsetBg(k, false)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k))).Children(func() {
+		ui.Row().Key("code-card").Style(style.Padding(14), style.Radius(14), style.Gap(14), style.Align(style.Center), style.Background(deviceInsetBg(k, false)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k))).Children(func() {
 			d.pairingQRFrame(k, d.live.Devices.Pairing.Code, pairingCodeQRSize, pairingCodeQRPadding, showLoading, busy)
 			ui.Column().Key("code-info").Style(style.Gap(8), style.Grow(1), style.MinWidth(0)).Children(func() {
 				k.Text(d.tr("6 位配对码"), desktopkit.TextProps{
@@ -2286,7 +2270,7 @@ func (d *viewState) pairingInvitation(targetDev *device, k desktopkit.Kit, busy,
 	} else {
 		ticketText := d.live.Devices.Pairing.Ticket
 
-		ui.Column().Key("ticket-box").Style(style.Padding(12, 14), style.Radius(14), style.Gap(10), style.Background(deviceInsetBg(k, false)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k))).Children(func() {
+		ui.Column().Key("ticket-box").Style(style.Padding(12, 14), style.Radius(14), style.Gap(10), style.Background(deviceInsetBg(k, false)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k))).Children(func() {
 			ui.Column().Key("ticket-qr-wrap").Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				d.pairingQRFrame(k, ticketText, pairingTicketQRSize, pairingTicketQRPad, showLoading, busy)
 				k.Text(d.tr("使用手机端扫码配对，或复制下方完整票据"), desktopkit.TextProps{
@@ -2295,7 +2279,7 @@ func (d *viewState) pairingInvitation(targetDev *device, k desktopkit.Kit, busy,
 				}).Key("ticket-qr-hint").Style(style.TextAlign(style.Center))
 			})
 
-			ui.Row().Key("ticket-act").Style(style.Padding(6, 8), style.Radius(10), style.Gap(8), style.Align(style.Center), style.Background(deviceCardBg(k)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k))).Children(func() {
+			ui.Row().Key("ticket-act").Style(style.Padding(6, 8), style.Radius(10), style.Gap(8), style.Align(style.Center), style.Background(deviceCardBg(k)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k))).Children(func() {
 				if ticketText != "" {
 					k.Text(ticketText, desktopkit.TextProps{Monospace: true, Truncate: true}).Style(style.Grow(1)).Style(style.MinWidth(0))
 				} else {

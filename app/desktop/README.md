@@ -30,7 +30,9 @@ unic-desktop --quick-panel / --role quick-panel --+
 | `internal/board` | Native clipboard access |
 | `boardui` | Public native BoardUI controls and source-bound resources |
 | `internal/desktopkit` | Application-only compositions using the shared BoardUI presentation |
-| `internal/desktopui` | Retained views, editor state, semantic actions and drawing resources |
+| `internal/desktopui` | Main window composition, navigation, host bindings and retained views |
+| `internal/desktopui/internal/frame` | Split-view layout and scoped view revisions |
+| `internal/desktopui/internal/audit` | Audit presentation, local filters, timeline, performance charts and dialogs |
 | `internal/desktopapp/window` | Per-opening service connection, event inbox, cancellation, results and workspace assembly |
 | `internal/desktopapp/history` | Per-window search, filters, counts, paging, active row, preview scheduling, history edits and event recovery |
 | `internal/panelhost` | Native target ownership, controller, keyboard routing and placement |

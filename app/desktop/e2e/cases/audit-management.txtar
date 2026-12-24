@@ -8,7 +8,9 @@
 #   In the Desktop view, choose Current trace and CSV in the export dialog and save the export.
 #   Set retention, cancel clear, and then confirm clear through the Desktop view.
 #   Restart the service and read the clear receipt and retention from the same profile.
+#   In a separate software fixture, resend one record and jump to it. Disable Audit while visible. Try a deleted record.
 # Expected:
+#   Resend issues one all-target action with the original ID. The history inspector reveals that ID. Disabled Audit has no return route. Deleted history cannot resend.
 #   The workspace and performance queries follow the switch. Telemetry stays off. No restart is requested.
 #   Leaving cancels the pending request. Reopening fetches the selected trace again.
 #   The CSV contains the selected trace and its step details. Cancel preserves the trace.

@@ -18,6 +18,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/delivery"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -38,7 +39,7 @@ func (d *viewState) sidebar(k desktopkit.Kit) {
 }
 
 func (d *viewState) historySidebarSections() []desktopkit.SidebarNavSection {
-	d.updates.history.signal().Get()
+	d.updates.history.Signal().Get()
 	tags := []desktopkit.SidebarNavItem{}
 	for _, tag := range d.tags {
 		if !tag.sidebar {
@@ -63,7 +64,7 @@ func (d *viewState) historySidebarSections() []desktopkit.SidebarNavSection {
 // Counts arrive after the history page. Bind them independently so a count
 // update cannot replace a pressed scope button before pointer release.
 func (d *viewState) historySidebarCount(id string) string {
-	d.updates.history.signal().Get()
+	d.updates.history.Signal().Get()
 	if id == "all" {
 		return d.historyCountLabel()
 	}
@@ -128,9 +129,9 @@ func (d *viewState) sidebarDeviceItem(v device) desktopkit.SidebarNavItem {
 	return desktopkit.SidebarNavItem{ID: "device:" + v.id, Label: v.name, Icon: icon, IconLabel: label, StatusIcon: &status}
 }
 
-func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func()) workspaceView {
+func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func()) frame.Workspace {
 	c := ui.Current()
-	revision := d.updates.history.signal()
+	revision := d.updates.history.Signal()
 	layout := ui.NewSignal(d.layout)
 	cardSize := ui.NewSignal(d.gridSize)
 	sortOpen := ui.NewSignal(false)
@@ -187,8 +188,8 @@ func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func())
 		}
 	})
 
-	return workspaceView{
-		props: desktopkit.SplitViewProps{
+	return frame.Workspace{
+		Props: desktopkit.SplitViewProps{
 			Title:        d.historyHeadingTitle(),
 			ToolbarLabel: d.tr("工具栏"),
 			ReadSubtitle: func() string {
@@ -239,7 +240,7 @@ func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func())
 				d.renderHistoryLayoutControls(k, layout, cardSize, sortOpen, closeDetail)
 			},
 		},
-		body: func() {
+		Body: func() {
 			stage := ui.Row().Key("v3-layout-stage").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch),
 				style.Overflow(style.Clip)).Role(ui.RoleRegion).Label(d.historyHeadingTitle()).TabStop(false)
 			ui.Watch(func() bool { revision.Get(); return d.search.focusHistory }, func(focus, _ bool) {
@@ -254,14 +255,14 @@ func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func())
 				})
 			})
 		},
-		overlay: func() {
+		Overlay: func() {
 			d.renderHistoryQuickLook(k)
 		},
 	}
 }
 
 func (d *viewState) renderHistoryQuickLook(k desktopkit.Kit) {
-	revision := d.updates.history.signal()
+	revision := d.updates.history.Signal()
 	ui.Show(func() bool { revision.Get(); return d.quickLook && d.current() != nil }, func() {
 		v := d.current()
 		image := d.entryImage(*v)
@@ -285,7 +286,7 @@ func (d *viewState) renderHistoryQuickLook(k desktopkit.Kit) {
 }
 
 func (d *viewState) renderHistoryLayoutControls(k desktopkit.Kit, layout *ui.Signal[string], cardSize *ui.Signal[float64], sortOpen *ui.Signal[bool], closeDetail func()) {
-	revision := d.updates.history.signal()
+	revision := d.updates.history.Signal()
 	ui.Row().Key("layout-controls").Style(style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		ui.Show(func() bool {
 			revision.Get()
@@ -342,7 +343,7 @@ type historyContentState struct {
 }
 
 func (d *viewState) historyBody(k desktopkit.Kit, mode string, scale float32, detailOpen func() bool) {
-	revision := d.updates.history.signal()
+	revision := d.updates.history.Signal()
 	state := func() historyContentState {
 		revision.Get()
 		empty := len(d.filtered()) == 0
@@ -382,7 +383,7 @@ func (d *viewState) historyBody(k desktopkit.Kit, mode string, scale float32, de
 }
 
 func (d *viewState) renderHistoryResults(k desktopkit.Kit, mode string, state historyContentState) {
-	revision := d.updates.history.signal()
+	revision := d.updates.history.Signal()
 	results := ui.Column().Key("results-stage").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch))
 	desktopkit.ApplyStaleDimming(results, func() bool { revision.Get(); return !state.empty && d.live.showForegroundLoading() })
 	results.Children(func() {
@@ -1173,7 +1174,7 @@ type historyDetailVersion struct {
 }
 
 func (d *viewState) historyDetailVersion() historyDetailVersion {
-	d.updates.history.signal().Get()
+	d.updates.history.Signal().Get()
 	ids := d.list.Selection()
 	v := historyDetailVersion{
 		entry: d.current(), selectedCount: len(ids),
@@ -1189,9 +1190,9 @@ func (d *viewState) historyDetailVersion() historyDetailVersion {
 }
 
 func (d *viewState) detail(k desktopkit.Kit) {
-	progress := desktopkit.DetailSwitchProgress(func() string { d.updates.history.signal().Get(); return d.selected })
+	progress := desktopkit.DetailSwitchProgress(func() string { d.updates.history.Signal().Get(); return d.selected })
 	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip)).Children(func() {
-		ui.DynamicOn(func() string { d.updates.history.signal().Get(); return d.selected }, func(_ string) {
+		ui.DynamicOn(func() string { d.updates.history.Signal().Get(); return d.selected }, func(_ string) {
 			deliveryOpen := ui.NewSignal(false)
 			ui.DynamicOn(d.historyDetailVersion, func(_ historyDetailVersion) { d.renderDetail(k, progress, deliveryOpen) })
 		})
@@ -1209,7 +1210,7 @@ func (d *viewState) detailDock(k desktopkit.Kit, allowMulti bool) {
 		devices              int
 	}
 	ui.DynamicOn(func() dockState {
-		d.updates.history.signal().Get()
+		d.updates.history.Signal().Get()
 		ids := d.list.Selection()
 		if len(ids) > 1 {
 			if !allowMulti {
@@ -1257,7 +1258,7 @@ func (d *viewState) renderDetail(k desktopkit.Kit, progress *ui.Animated, delive
 	}
 	border := k.Color("separator-border")
 	detailStage := ui.Column().Key("detail-s1-stage").Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip))
-	desktopkit.ApplyStaleDimming(detailStage, func() bool { d.updates.history.signal().Get(); return d.live.showForegroundLoading() })
+	desktopkit.ApplyStaleDimming(detailStage, func() bool { d.updates.history.Signal().Get(); return d.live.showForegroundLoading() })
 	highlightTerms := d.historyHighlightTerms(*v)
 	sourceName := d.historySourceName(*v)
 	detailStage.Children(func() {
@@ -1454,7 +1455,7 @@ func (d *viewState) renderHistoryDetailFacts(k desktopkit.Kit, v *entry, sourceN
 }
 
 func (d *viewState) gridDetailDrawer(k desktopkit.Kit, _ []entry) {
-	revision := d.updates.history.signal()
+	revision := d.updates.history.Signal()
 	ui.DynamicOn(func() string { revision.Get(); return d.selected }, func(id string) {
 		if id == "" {
 			return
@@ -1540,7 +1541,7 @@ func (d *viewState) renderHistoryDrawerTitle(k desktopkit.Kit, key string, item 
 func (d *viewState) renderHistoryDrawerBody(k desktopkit.Kit, item *entry, idx, itemCount int, border style.Color, deliveryOpen *ui.Signal[bool]) {
 	layer := k.Scroll().Key("drawer-scroll-" + item.id).Style(style.Grow(1)).Style(style.MinHeight(0))
 	desktopkit.ApplyStaleDimming(layer, func() bool {
-		d.updates.history.signal().Get()
+		d.updates.history.Signal().Get()
 		return d.live.showForegroundLoading()
 	})
 	drawerHighlights := d.historyHighlightTerms(*item)
@@ -1666,7 +1667,7 @@ func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry) {
 		desktopkit.MenuEntry{ID: "delete", Label: d.tr("删除"), Icon: desktopkit.IconDelete, Destructive: true},
 	)
 
-	revision := d.updates.history.signal()
+	revision := d.updates.history.Signal()
 	copied := ui.NewSignal(false)
 	var cancelCopyExpiry func()
 	ui.Watch(func() time.Time {

@@ -59,7 +59,7 @@ func (d *viewState) pairingSheetTitle() string {
 }
 
 func (d *viewState) deviceTaskSheetHeader(k desktopkit.Kit, open *ui.Signal[bool]) {
-	ui.DynamicOn(d.updates.peers.signal().Get, func(_ uint64) {
+	ui.DynamicOn(d.updates.peers.Signal().Get, func(_ uint64) {
 		isSub := !d.pairingModalIsCompactOutcome() && d.matchingInlinePending() == nil &&
 			(d.deviceTask == "invite" || d.deviceTask == "connect")
 		title := d.pairingSheetTitle()
@@ -131,7 +131,7 @@ func (d *viewState) pairingNearbyListCard(k desktopkit.Kit, denied, dup, hasPeer
 	card := ui.Column().Key("nearby-list").Style(
 		style.Grow(1), style.MinWidth(0), style.Radius(13),
 		style.Background(deviceInsetBg(k, false)),
-		style.BorderWidth(1), style.BorderColor(deviceCardBorder(k)),
+		style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k)),
 		style.Justify(style.Center),
 	)
 	card.Children(func() {
@@ -194,7 +194,7 @@ func (d *viewState) pairingNearbyPeerRow(k desktopkit.Kit, idx int, peer enginea
 
 func (d *viewState) pairingNearbyIconTile(k desktopkit.Kit, icon desktopkit.IconName, warn bool) {
 	bg := deviceCardBg(k)
-	border := deviceCardBorder(k)
+	border := desktopkit.CardBorder(k)
 	fg := k.Color("accent-500")
 	if warn {
 		bg = k.Color("status-yellow-background")
@@ -211,7 +211,7 @@ func (d *viewState) pairingLocalLabelCard(k desktopkit.Kit, denied bool) {
 	ui.Column().Key("self-label").Style(
 		style.Width(196), style.NoShrink(true), style.Radius(13), style.Padding(14, 14, 12, 14),
 		style.Background(deviceInsetBg(k, false)),
-		style.BorderWidth(1), style.BorderColor(deviceCardBorder(k)),
+		style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k)),
 		style.Gap(8), style.Justify(style.SpaceBetween),
 	).Children(func() {
 		ui.Row().Key("top").Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
@@ -299,12 +299,12 @@ func (d *viewState) pairingAltMethodsGrid(k desktopkit.Kit) {
 func (d *viewState) pairingAltMethodCard(k desktopkit.Kit, key string, icon desktopkit.IconName, title, desc string, onClick func()) {
 	btn := ui.ButtonBase().Key(key).Label(title).Description(desc).
 		Style(style.Grow(1), style.MinWidth(0), style.Padding(11, 13), style.Radius(12), style.Gap(11), style.Align(style.Center),
-			style.Background(deviceInsetBg(k, false)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k)),
+			style.Background(deviceInsetBg(k, false)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k)),
 			style.Hover(style.Background(k.Color("background-secondary-hover")), style.BorderColor(deviceCardBorderHover(k)))).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
 	btn.Children(func() {
 		ui.Row().Style(style.Width(34), style.Height(34), style.Radius(9), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true),
-			style.Background(deviceCardBg(k)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k))).Children(func() {
+			style.Background(deviceCardBg(k)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k))).Children(func() {
 			k.Icon(icon, 16).Style(style.TextColor(k.Color("foreground-icon-primary"))).AccessHidden(true)
 		})
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
@@ -383,7 +383,7 @@ func (d *viewState) pairingOutcomeView(k desktopkit.Kit) {
 
 			if outcome == "ok" {
 				ui.Row().Key("ok-meta").Style(style.Width(style.Fill), style.Margin(4, 0, 0, 0), style.Padding(10, 13), style.Radius(11), style.Align(style.Center),
-					style.Background(deviceInsetBg(k, false)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k))).Children(func() {
+					style.Background(deviceInsetBg(k, false)), style.BorderWidth(1), style.BorderColor(desktopkit.CardBorder(k))).Children(func() {
 					ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Grow(1), style.MinWidth(0)).Children(func() {
 						k.Icon(desktopkit.IconPhone, 15).Style(style.TextColor(k.Color("foreground-icon-primary")), style.Shrink(0)).AccessHidden(true)
 						ui.Text(peerName).Style(style.FontSize(13), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true))

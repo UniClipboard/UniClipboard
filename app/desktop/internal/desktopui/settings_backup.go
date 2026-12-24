@@ -183,7 +183,7 @@ func (d *viewState) backupDisplayValue(key, value string) string {
 			return d.tr("4 GiB（默认）")
 		}
 		if size, err := strconv.ParseInt(value, 10, 64); err == nil {
-			return humanBytes(size)
+			return desktopkit.FormatBytes(size)
 		}
 	case "history.retention_days":
 		if value == "0" {
@@ -360,7 +360,7 @@ func (d *viewState) backupSettingsContent(k desktopkit.Kit) {
 func (d *viewState) backupImportDialog(k desktopkit.Kit) {
 	s := &d.backup
 	wantOpen := func() bool {
-		d.updates.dialogs.signal().Get()
+		d.updates.dialogs.Signal().Get()
 		return d.page == "settings" && d.settings.Value == "storage" && s.confirmOpen
 	}
 	open := ui.NewSignal(ui.Untrack(wantOpen))
@@ -376,7 +376,7 @@ func (d *viewState) backupImportDialog(k desktopkit.Kit) {
 		Description:  d.tr("导入将替换预览中的设置。部分设置需要重启。"),
 		ConfirmLabel: d.tr("确认导入"), CancelLabel: d.tr("取消"), Destructive: true,
 		ReadConfirmDisabled: func() bool {
-			d.updates.dialogs.signal().Get()
+			d.updates.dialogs.Signal().Get()
 			l := d.live
 			return s.busy || l == nil || l.showBusy() || !l.loaded || l.Settings.View().Error != ""
 		},

@@ -1,4 +1,4 @@
-package desktopui
+package audit
 
 import (
 	"encoding/json"
@@ -13,7 +13,7 @@ import (
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
-type auditPalette struct {
+type Palette struct {
 	workspaceBg  style.Color
 	cardBg       style.Color
 	cardSubtleBg style.Color
@@ -31,8 +31,8 @@ type auditPalette struct {
 	bannerFg     style.Color
 }
 
-func newAuditPalette(k desktopkit.Kit) auditPalette {
-	pal := auditPalette{
+func NewPalette(k desktopkit.Kit) Palette {
+	pal := Palette{
 		workspaceBg:  k.WorkspaceSurface(),
 		cardBg:       k.CardSurface(),
 		cardSubtleBg: k.Color("background-secondary-default"),
@@ -41,7 +41,7 @@ func newAuditPalette(k desktopkit.Kit) auditPalette {
 		pillBg:       k.SubtleCardSurface(),
 		insetBg:      k.Color("background-secondary-default"),
 		sep:          k.Color("separator-border"),
-		cardBorder:   deviceCardBorder(k),
+		cardBorder:   desktopkit.CardBorder(k),
 		rowSelected:  k.Color("accent-50"),
 		accentBar:    k.Color("accent-500"),
 		skipDot:      k.Color("text-tertiary").Alpha(0.45),
@@ -66,8 +66,8 @@ func auditTraceTimeMs(tr engineapi.AuditTraceSummary) int64 {
 	return tr.UpdatedMs
 }
 
-func (d *viewState) auditTargetName(id string) string {
-	if name := d.sourceName(id); name != "" && name != d.tr("已移除设备") {
+func (d *Page) auditTargetName(id string) string {
+	if name := d.host.SourceName(id); name != "" && name != d.tr("已移除设备") {
 		return name
 	}
 	return id
@@ -78,7 +78,7 @@ type auditDayGroup struct {
 	items []engineapi.AuditTraceSummary
 }
 
-func (d *viewState) groupAuditTracesByDay(traces []engineapi.AuditTraceSummary) []auditDayGroup {
+func (d *Page) groupAuditTracesByDay(traces []engineapi.AuditTraceSummary) []auditDayGroup {
 	now := time.Now().Local()
 	todayY, todayM, todayD := now.Date()
 	yest := now.AddDate(0, 0, -1)
@@ -114,11 +114,11 @@ func (d *viewState) groupAuditTracesByDay(traces []engineapi.AuditTraceSummary) 
 	return groups
 }
 
-func (d *viewState) renderAuditTraceRow(k desktopkit.Kit, pal auditPalette, tr engineapi.AuditTraceSummary) {
-	selected := func() bool { d.updates.audit.signal().Get(); return d.audit.SelectedID == tr.TraceID }
+func (d *Page) renderAuditTraceRow(k desktopkit.Kit, pal Palette, tr engineapi.AuditTraceSummary) {
+	selected := func() bool { d.revision.Signal().Get(); return d.data.SelectedID == tr.TraceID }
 	row := ui.ButtonBase().Key(tr.TraceID).
 		Role(ui.RoleOption).
-		Label(d.auditTraceTitle(tr)).
+		Label(d.TraceTitle(tr)).
 		Style(style.Padding(11, 14), style.Gap(10), style.Align(style.Start), style.Justify(style.Start), style.Shadow(style.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: pal.sep, Inset: true}))
 	row.AccessSelected(selected).Style(style.Dynamic(func() style.Attr {
 		if selected() {
@@ -138,7 +138,7 @@ func (d *viewState) renderAuditTraceRow(k desktopkit.Kit, pal auditPalette, tr e
 		ui.Column().Key("main").Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
 			// Line 1: title + timestamp
 			ui.Row().Key("top").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				ui.Text(d.auditTraceTitle(tr)).Key("title").
+				ui.Text(d.TraceTitle(tr)).Key("title").
 					Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 				ui.Text(formatAuditShortTime(auditTraceTimeMs(tr))).Key("time").
 					Style(style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(k.Color("text-tertiary")), style.NoShrink(true))
@@ -160,13 +160,16 @@ func (d *viewState) renderAuditTraceRow(k desktopkit.Kit, pal auditPalette, tr e
 	})
 
 	row.OnClick(func() {
-		d.audit.actions.Select(tr.TraceID, false)
-		d.audit.detailOpen = true
-		d.publishView()
+		d.actions.Select(tr.TraceID, false)
+		d.ShowDetail()
+		d.Publish()
 	})
 }
 
-func (d *viewState) renderAuditOriginTile(k desktopkit.Kit, tr engineapi.AuditTraceSummary) {
+// ShowDetail opens the current selection on single-pane layouts.
+func (d *Page) ShowDetail() { d.detailOpen = true }
+
+func (d *Page) renderAuditOriginTile(k desktopkit.Kit, tr engineapi.AuditTraceSummary) {
 	icon, hue := auditOriginTileSpec(tr)
 	bg := k.Color("status-" + hue + "-background")
 	fg := k.Color("status-" + hue + "-text")
@@ -210,7 +213,7 @@ func auditOriginTileSpec(tr engineapi.AuditTraceSummary) (desktopkit.IconName, s
 	}
 }
 
-func (d *viewState) renderAuditMicroBar(k desktopkit.Kit, pal auditPalette, tr engineapi.AuditTraceSummary) {
+func (d *Page) renderAuditMicroBar(k desktopkit.Kit, pal Palette, tr engineapi.AuditTraceSummary) {
 	var states []string
 	if tr.Kind == "system" {
 		st := "ok"
@@ -240,7 +243,7 @@ func (d *viewState) renderAuditMicroBar(k desktopkit.Kit, pal auditPalette, tr e
 	})
 }
 
-func (d *viewState) renderAuditStatusPill(k desktopkit.Kit, label string, tone desktopkit.StatusTone) {
+func (d *Page) renderAuditStatusPill(k desktopkit.Kit, label string, tone desktopkit.StatusTone) {
 	bg, fg, dot := auditToneColors(k, tone)
 	ui.Row().Style(style.Padding(2, 7), style.Gap(4), style.Align(style.Center), style.Radius(999), style.Background(bg), style.NoShrink(true)).Children(func() {
 		ui.Box().Key("dot").Style(style.Width(5), style.Height(5), style.Radius(999), style.Background(dot), style.NoShrink(true))
@@ -248,14 +251,14 @@ func (d *viewState) renderAuditStatusPill(k desktopkit.Kit, label string, tone d
 	})
 }
 
-func (d *viewState) renderAuditNeutralChip(k desktopkit.Kit, pal auditPalette, label string) {
+func (d *Page) renderAuditNeutralChip(k desktopkit.Kit, pal Palette, label string) {
 	ui.Box().Style(style.Padding(1.5, 6), style.Radius(5), style.Background(pal.insetBg), style.BorderWidth(1), style.BorderColor(pal.sep), style.NoShrink(true)).Children(func() {
 		ui.Text(label).Key("t").Style(style.FontSize(10.5), style.FontFeatures("tnum"), style.TextColor(k.Color("text-secondary")), style.SingleLine(true))
 	})
 }
 
-func (d *viewState) renderAuditInspector(k desktopkit.Kit, pal auditPalette, singlePane bool, inspectorW float32) {
-	if d.audit.SelectedID == "" {
+func (d *Page) renderAuditInspector(k desktopkit.Kit, pal Palette, singlePane bool, inspectorW float32) {
+	if d.data.SelectedID == "" {
 		ui.Column().Key("none").Style(style.Padding(56, 24), style.Gap(10), style.Align(style.Center)).Children(func() {
 			ui.Row().Key("ic-box").Style(style.Width(46), style.Height(46), style.Radius(13), style.Align(style.Center), style.Justify(style.Center), style.Background(pal.insetBg)).Children(func() {
 				k.Icon(desktopkit.IconShield, 22).Key("ic").Style(style.TextColor(k.Color("text-tertiary")))
@@ -265,20 +268,20 @@ func (d *viewState) renderAuditInspector(k desktopkit.Kit, pal auditPalette, sin
 		})
 		return
 	}
-	if d.audit.DetailFailed {
+	if d.data.DetailFailed {
 		ui.Column().Key("loading").Style(style.Padding(48, 24), style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Text(d.tr("追踪详情不可用。")).Key("t").Style(style.TextColor(k.Color("text-secondary")), style.FontSize(13))
 		})
 		return
 	}
-	if d.audit.Detail == nil {
+	if d.data.Detail == nil {
 		ui.Column().Key("loading").Style(style.Padding(48, 24), style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Text(d.tr("正在加载追踪详情…")).Key("t").Style(style.TextColor(k.Color("text-secondary")), style.FontSize(13))
 		})
 		return
 	}
 
-	det := d.audit.Detail
+	det := d.data.Detail
 	narrowHead := inspectorW > 0 && inspectorW < 460
 	narrowGrid := inspectorW > 0 && inspectorW < 420
 	headPadH := float32(18)
@@ -290,26 +293,26 @@ func (d *viewState) renderAuditInspector(k desktopkit.Kit, pal auditPalette, sin
 	d.renderAuditInspectorBody(k, pal, det, narrowGrid, headPadH)
 }
 
-func (d *viewState) renderAuditInspectorHeader(k desktopkit.Kit, pal auditPalette, det *engineapi.AuditTraceDetail, singlePane, narrowHead bool, headPadH float32) {
+func (d *Page) renderAuditInspectorHeader(k desktopkit.Kit, pal Palette, det *engineapi.AuditTraceDetail, singlePane, narrowHead bool, headPadH float32) {
 	tr := det.Trace
 	ui.Column().Key("insp-head").Style(style.Padding(12, headPadH, 10, headPadH), style.Gap(7), style.Background(pal.workspaceBg), style.Shadow(style.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: pal.sep, Inset: true})).Children(func() {
 		if singlePane {
 			ui.Row().Key("back-row").Children(func() {
 				d.renderAuditLinkButton(k, d.tr("← 返回追踪列表"), func() {
-					d.audit.detailOpen = false
-					d.publishView()
+					d.detailOpen = false
+					d.Publish()
 				})
 			})
 		}
-		if d.audit.ReturnTraceID != "" {
+		if d.data.ReturnTraceID != "" {
 			ui.Row().Key("ret-row").Children(func() {
 				k.Button(d.tr("返回原追踪"), desktopkit.ButtonProps{
 					Variant: desktopkit.Subtle,
 					Icon:    desktopkit.IconBack,
 					Size:    desktopkit.SizeSmall,
 				}).Key("return-trace").Style(style.Height(26), style.Radius(6)).OnClick(func() {
-					d.audit.actions.Select(d.audit.ReturnTraceID, false)
-					d.publishView()
+					d.actions.Select(d.data.ReturnTraceID, false)
+					d.Publish()
 				})
 			})
 		}
@@ -337,22 +340,22 @@ func (d *viewState) renderAuditInspectorHeader(k desktopkit.Kit, pal auditPalett
 	})
 }
 
-func (d *viewState) renderAuditHeaderTitle(k desktopkit.Kit, tr engineapi.AuditTraceSummary) {
+func (d *Page) renderAuditHeaderTitle(k desktopkit.Kit, tr engineapi.AuditTraceSummary) {
 	ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
-		ui.Text(d.auditTraceTitle(tr)).Key("title").
+		ui.Text(d.TraceTitle(tr)).Key("title").
 			Style(style.FontSize(14.5), style.FontWeight(700), style.TextColor(k.Color("text-primary")), style.SingleLine(true), style.MinWidth(0))
 		d.renderImpactBadge(k, tr.Impact, tr.PrimaryReason)
 	})
 }
 
-func (d *viewState) renderAuditHeaderActions(k desktopkit.Kit, tr engineapi.AuditTraceSummary) {
+func (d *Page) renderAuditHeaderActions(k desktopkit.Kit, tr engineapi.AuditTraceSummary) {
 	ui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		if tr.HistoryID != "" {
-			if d.audit.DetailHistoryAvailable {
+			if d.data.DetailHistoryAvailable {
 				k.Button(d.tr("重新发送"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconSend}).
 					Key("resend").Style(style.Height(28), style.Radius(7)).OnClick(func() {
-					d.startHistorySend(tr.HistoryID, "all")
-					d.publishView()
+					d.host.Resend(tr.HistoryID)
+					d.Publish()
 				})
 			} else {
 				k.Button(d.tr("重新发送不可用"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: true}).
@@ -362,14 +365,14 @@ func (d *viewState) renderAuditHeaderActions(k desktopkit.Kit, tr engineapi.Audi
 		k.Button(d.tr("导出"), desktopkit.ButtonProps{
 			Size: desktopkit.SizeSmall, Icon: desktopkit.IconDownload, Label: d.tr("导出此追踪"), Tooltip: d.tr("导出此追踪"),
 		}).Key("export-one").Style(style.Height(28), style.Radius(7)).Disabled(func() bool {
-			d.updates.audit.signal().Get()
+			d.revision.Signal().Get()
 			unavailable, _, exporting := d.auditManagementStatus()
-			return unavailable || exporting || !d.audit.canExport
+			return unavailable || exporting || !d.canExport
 		}).OnClick(func() { d.openAuditExport("selected") })
 	})
 }
 
-func (d *viewState) renderAuditHeaderMeta(k desktopkit.Kit, pal auditPalette, tr engineapi.AuditTraceSummary) {
+func (d *Page) renderAuditHeaderMeta(k desktopkit.Kit, pal Palette, tr engineapi.AuditTraceSummary) {
 	metaText := fmt.Sprintf("%s · %s%s", formatAuditFullTime(auditTraceTimeMs(tr)), d.tr("来源："), d.auditSourceDisplay(tr))
 	ui.Row().Key("meta-row").Style(style.Height(22), style.Gap(6), style.Align(style.Center), style.MinWidth(0)).Children(func() {
 		ui.Text(metaText).Key("meta").
@@ -383,12 +386,12 @@ func (d *viewState) renderAuditHeaderMeta(k desktopkit.Kit, pal auditPalette, tr
 			k.Icon(desktopkit.IconCopy, 10).Key("ic").Style(style.TextColor(k.Color("text-tertiary")))
 		})
 		idBtn.OnClick(func() {
-			d.copyPreviewText(tr.TraceID, d.tr("已复制 Trace ID"))
+			d.host.Copy(tr.TraceID, d.tr("已复制 Trace ID"))
 		})
 
 		if tr.HistoryID != "" {
 			hLabel := "#" + compactAuditID(tr.HistoryID)
-			if !d.audit.DetailHistoryAvailable {
+			if !d.data.DetailHistoryAvailable {
 				hLabel += d.tr(" · 已移除")
 			}
 			d.renderAuditNeutralChip(k, pal, hLabel)
@@ -396,11 +399,11 @@ func (d *viewState) renderAuditHeaderMeta(k desktopkit.Kit, pal auditPalette, tr
 	})
 }
 
-func (d *viewState) renderAuditInspectorBody(k desktopkit.Kit, pal auditPalette, det *engineapi.AuditTraceDetail, narrowGrid bool, headPadH float32) {
+func (d *Page) renderAuditInspectorBody(k desktopkit.Kit, pal Palette, det *engineapi.AuditTraceDetail, narrowGrid bool, headPadH float32) {
 	tr := det.Trace
 	ui.Column().Key("insp-body").Style(style.Padding(12, headPadH, 24, headPadH), style.Gap(11)).Children(func() {
 		if tr.Incomplete {
-			bg, edge, fg := deviceWarnBannerSurface(k)
+			bg, edge, fg := desktopkit.WarningSurface(k)
 			ui.Row().Key("inc-callout").Style(style.Padding(9, 12), style.Gap(9), style.Align(style.Start), style.Radius(9), style.Background(bg), style.BorderWidth(1), style.BorderColor(edge)).Children(func() {
 				k.Icon(desktopkit.IconWarning, 14).Key("ic").Style(style.TextColor(fg)).Style(style.Shrink(0))
 				ui.Textf(d.tr("审计记录不完整（%s）：部分在途步骤未收到终态回执，受影响结果已标记为「未知」。"), d.auditReasonLabel(tr.IncompleteReason)).Key("txt").
@@ -438,14 +441,14 @@ func (d *viewState) renderAuditInspectorBody(k desktopkit.Kit, pal auditPalette,
 	})
 }
 
-func (d *viewState) auditModeValue() *ui.Signal[string] {
-	if d.audit.mode == nil {
-		d.audit.mode = ui.NewSignal("timeline")
+func (d *Page) auditModeValue() *ui.Signal[string] {
+	if d.mode == nil {
+		d.mode = ui.NewSignal("timeline")
 	}
-	return d.audit.mode
+	return d.mode
 }
 
-func (d *viewState) renderAuditStageRibbon(k desktopkit.Kit, pal auditPalette, det *engineapi.AuditTraceDetail) {
+func (d *Page) renderAuditStageRibbon(k desktopkit.Kit, pal Palette, det *engineapi.AuditTraceDetail) {
 	c := ui.Current()
 	tr := det.Trace
 	items := []struct {
@@ -477,19 +480,18 @@ func (d *viewState) renderAuditStageRibbon(k desktopkit.Kit, pal auditPalette, d
 			})
 			pill.OnClick(func() {
 				d.auditModeValue().Set("timeline")
-				if d.audit.collapsedStages == nil {
-					d.audit.collapsedStages = map[string]bool{}
+				if d.collapsedStages == nil {
+					d.collapsedStages = map[string]bool{}
 				}
-				d.audit.collapsedStages[tr.TraceID+":"+it.key] = false
-				d.audit.highlightStage = it.key
+				d.collapsedStages[tr.TraceID+":"+it.key] = false
+				d.highlightStage = it.key
 				until := time.Now().Add(900 * time.Millisecond)
-				d.audit.highlightUntil = until
-				d.publishView()
-				workspace := d.audit
+				d.highlightUntil = until
+				d.Publish()
 				c.After(900*time.Millisecond, func() {
-					if d.audit == workspace && workspace.highlightUntil.Equal(until) {
-						d.audit.highlightStage = ""
-						d.publishView()
+					if d.highlightUntil.Equal(until) {
+						d.highlightStage = ""
+						d.Publish()
 					}
 				})
 			})
@@ -500,7 +502,7 @@ func (d *viewState) renderAuditStageRibbon(k desktopkit.Kit, pal auditPalette, d
 	})
 }
 
-func (d *viewState) renderAuditCopyTimeline(k desktopkit.Kit, pal auditPalette, det *engineapi.AuditTraceDetail, narrow bool) {
+func (d *Page) renderAuditCopyTimeline(k desktopkit.Kit, pal Palette, det *engineapi.AuditTraceDetail, narrow bool) {
 	tr := det.Trace
 	captureLabel := d.tr("① Capture · 本机捕获")
 	switch tr.Origin {
@@ -528,14 +530,14 @@ func (d *viewState) renderAuditCopyTimeline(k desktopkit.Kit, pal auditPalette, 
 	ui.Column().Style(style.Gap(10)).Children(func() {
 		for i, st := range stages {
 			isLast := i == len(stages)-1
-			d.renderAuditTimelineStage(k, pal, st.key, st.label, st.state, det, isLast, narrow)
+			d.TimelineStage(k, pal, st.key, st.label, st.state, det, isLast, narrow)
 		}
 	})
 }
 
-func (d *viewState) renderAuditSystemTimeline(k desktopkit.Kit, pal auditPalette, det *engineapi.AuditTraceDetail, narrow bool) {
+func (d *Page) renderAuditSystemTimeline(k desktopkit.Kit, pal Palette, det *engineapi.AuditTraceDetail, narrow bool) {
 	if len(det.Steps) == 0 {
-		d.renderAuditTimelineStage(k, pal, det.Trace.EntryType, d.auditStepTypeLabel(det.Trace.EntryType), "ok", det, true, narrow)
+		d.TimelineStage(k, pal, det.Trace.EntryType, d.auditStepTypeLabel(det.Trace.EntryType), "ok", det, true, narrow)
 		return
 	}
 	ui.Column().Style(style.Gap(10)).Children(func() {
@@ -546,7 +548,7 @@ func (d *viewState) renderAuditSystemTimeline(k desktopkit.Kit, pal auditPalette
 	})
 }
 
-func (d *viewState) renderAuditSystemStepNode(k desktopkit.Kit, pal auditPalette, st engineapi.AuditStep, isLast, narrow bool) {
+func (d *Page) renderAuditSystemStepNode(k desktopkit.Kit, pal Palette, st engineapi.AuditStep, isLast, narrow bool) {
 	ui.Row().Style(style.Gap(12), style.Align(style.Stretch)).Children(func() {
 		d.renderAuditStageRail(k, pal, st.Status, isLast)
 		ui.Column().Key("card").Style(style.Grow(1), style.MinWidth(0), style.Background(pal.cardBg), style.Radius(10), style.BorderWidth(1), style.BorderColor(pal.cardBorder)).Children(func() {
@@ -569,7 +571,7 @@ func (d *viewState) renderAuditSystemStepNode(k desktopkit.Kit, pal auditPalette
 	})
 }
 
-func (d *viewState) renderAuditStageRail(k desktopkit.Kit, pal auditPalette, state string, isLast bool) {
+func (d *Page) renderAuditStageRail(k desktopkit.Kit, pal Palette, state string, isLast bool) {
 	markerBg, markerBorder, markerFg := auditMarkerColors(k, pal, state)
 	glyph := auditStageGlyph(state)
 
@@ -583,7 +585,7 @@ func (d *viewState) renderAuditStageRail(k desktopkit.Kit, pal auditPalette, sta
 	})
 }
 
-func (d *viewState) renderAuditStageHeader(k desktopkit.Kit, pal auditPalette, label, summary, dur string, collapsed func() bool, click func()) {
+func (d *Page) renderAuditStageHeader(k desktopkit.Kit, pal Palette, label, summary, dur string, collapsed func() bool, click func()) {
 	hdr := ui.ButtonBase().Key("hdr").Style(style.Padding(10, 14), style.Gap(8), style.Align(style.Center), style.Cursor(style.CursorPointer))
 	hdr.Style(style.Hover(style.Background(pal.cardHoverBg))).OnClick(click)
 	hdr.Children(func() {
@@ -608,7 +610,7 @@ func (d *viewState) renderAuditStageHeader(k desktopkit.Kit, pal auditPalette, l
 	})
 }
 
-func (d *viewState) renderAuditTimelineStage(k desktopkit.Kit, pal auditPalette, stageKey, label, state string, det *engineapi.AuditTraceDetail, isLast, narrow bool) {
+func (d *Page) TimelineStage(k desktopkit.Kit, pal Palette, stageKey, label, state string, det *engineapi.AuditTraceDetail, isLast, narrow bool) {
 	var stageSteps []engineapi.AuditStep
 	for _, s := range det.Steps {
 		if s.Stage == stageKey {
@@ -619,8 +621,8 @@ func (d *viewState) renderAuditTimelineStage(k desktopkit.Kit, pal auditPalette,
 	cKey := det.Trace.TraceID + ":" + stageKey
 	isSkip := isAuditStageSkipped(state)
 	collapsed := func() bool {
-		d.updates.audit.signal().Get()
-		if v, ok := d.audit.collapsedStages[cKey]; ok {
+		d.revision.Signal().Get()
+		if v, ok := d.collapsedStages[cKey]; ok {
 			return v
 		}
 		return isSkip
@@ -640,8 +642,8 @@ func (d *viewState) renderAuditTimelineStage(k desktopkit.Kit, pal auditPalette,
 			cardBg = pal.cardSubtleBg
 		}
 		border := func() style.Color {
-			d.updates.audit.signal().Get()
-			if d.audit.highlightStage == stageKey && time.Now().Before(d.audit.highlightUntil) {
+			d.revision.Signal().Get()
+			if d.highlightStage == stageKey && time.Now().Before(d.highlightUntil) {
 				return k.Color("accent-500")
 			}
 			return pal.cardBorder
@@ -656,11 +658,11 @@ func (d *viewState) renderAuditTimelineStage(k desktopkit.Kit, pal auditPalette,
 
 		card.Children(func() {
 			d.renderAuditStageHeader(k, pal, label, summary, dur, collapsed, func() {
-				if d.audit.collapsedStages == nil {
-					d.audit.collapsedStages = map[string]bool{}
+				if d.collapsedStages == nil {
+					d.collapsedStages = map[string]bool{}
 				}
-				d.audit.collapsedStages[cKey] = !collapsed()
-				d.publishView()
+				d.collapsedStages[cKey] = !collapsed()
+				d.Publish()
 			})
 			ui.Show(func() bool { return !collapsed() }, func() {
 				ui.Column().Key("body").Style(style.Padding(11, 14, 13, 14), style.Gap(10), style.Background(pal.cardBg),
@@ -673,7 +675,7 @@ func (d *viewState) renderAuditTimelineStage(k desktopkit.Kit, pal auditPalette,
 	})
 }
 
-func (d *viewState) auditStageEmptyMessage(state string) string {
+func (d *Page) auditStageEmptyMessage(state string) string {
 	switch state {
 	case "unavailable":
 		return d.tr("该阶段不在当前版本覆盖范围内或未捕获到早期证据（不可用）。")
@@ -686,7 +688,7 @@ func (d *viewState) auditStageEmptyMessage(state string) string {
 	}
 }
 
-func (d *viewState) renderAuditStageBody(k desktopkit.Kit, pal auditPalette, stageKey, state string, det *engineapi.AuditTraceDetail, stageSteps []engineapi.AuditStep, narrow bool) {
+func (d *Page) renderAuditStageBody(k desktopkit.Kit, pal Palette, stageKey, state string, det *engineapi.AuditTraceDetail, stageSteps []engineapi.AuditStep, narrow bool) {
 	tr := det.Trace
 
 	// Capture stage: Parent trace lineage banner at top
@@ -737,13 +739,10 @@ func (d *viewState) renderAuditStageBody(k desktopkit.Kit, pal auditPalette, sta
 	}
 
 	// 4. Commit stage: Jump to history entry link
-	if stageKey == "commit" && tr.HistoryID != "" && d.audit.DetailHistoryAvailable {
+	if stageKey == "commit" && tr.HistoryID != "" && d.data.DetailHistoryAvailable {
 		ui.Row().Key("jump-hist").Style(style.Justify(style.End), style.Padding(2, 0, 0, 0)).Children(func() {
 			d.renderAuditLinkButton(k, fmt.Sprintf(d.tr("跳转到历史条目 #%s →"), compactAuditID(tr.HistoryID)), func() {
-				d.selectEntry(tr.HistoryID)
-				d.setWorkspace("history")
-				d.inspector = true
-				d.publishView()
+				d.host.RevealHistory(tr.HistoryID)
 			})
 		})
 	}
@@ -761,7 +760,7 @@ func (d *viewState) renderAuditStageBody(k desktopkit.Kit, pal auditPalette, sta
 	}
 }
 
-func (d *viewState) renderAuditKVGrid(k desktopkit.Kit, rows [][2]string, narrow bool) {
+func (d *Page) renderAuditKVGrid(k desktopkit.Kit, rows [][2]string, narrow bool) {
 	renderCell := func(key string, kv [2]string, grow bool) {
 		col := ui.Column().Key(key).Style(style.Gap(2))
 		if grow {
@@ -791,7 +790,7 @@ func (d *viewState) renderAuditKVGrid(k desktopkit.Kit, rows [][2]string, narrow
 	})
 }
 
-func (d *viewState) renderAuditAttemptBox(k desktopkit.Kit, pal auditPalette, att engineapi.AuditAttempt, stageSteps []engineapi.AuditStep) {
+func (d *Page) renderAuditAttemptBox(k desktopkit.Kit, pal Palette, att engineapi.AuditAttempt, stageSteps []engineapi.AuditStep) {
 	triggerLabel := att.Trigger
 	switch att.Trigger {
 	case "auto", "automatic":
@@ -842,7 +841,7 @@ func (d *viewState) renderAuditAttemptBox(k desktopkit.Kit, pal auditPalette, at
 	})
 }
 
-func (d *viewState) renderAuditTargetRouteRow(k desktopkit.Kit, pal auditPalette, tg engineapi.AuditTarget, route, transportPath string, isLast bool) {
+func (d *Page) renderAuditTargetRouteRow(k desktopkit.Kit, pal Palette, tg engineapi.AuditTarget, route, transportPath string, isLast bool) {
 	targetName := d.auditTargetName(tg.TargetID)
 	lanDirect := route == string(engineapi.RouteLANDirect)
 
@@ -855,7 +854,7 @@ func (d *viewState) renderAuditTargetRouteRow(k desktopkit.Kit, pal auditPalette
 			ui.Row().Key("name-row").Style(style.Gap(6), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
 				ui.Text(targetName).Key("name").Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
 				if tg.BackendID != "" {
-					d.renderAuditNeutralChip(k, pal, d.channelDisplayName(tg.BackendID))
+					d.renderAuditNeutralChip(k, pal, d.host.ChannelName(tg.BackendID))
 				}
 			})
 			d.renderAuditStatusPill(k, d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))
@@ -890,7 +889,7 @@ func (d *viewState) renderAuditTargetRouteRow(k desktopkit.Kit, pal auditPalette
 	})
 }
 
-func (d *viewState) renderAuditRoutePill(k desktopkit.Kit, pal auditPalette, kind, text string, tone desktopkit.StatusTone) {
+func (d *Page) renderAuditRoutePill(k desktopkit.Kit, pal Palette, kind, text string, tone desktopkit.StatusTone) {
 	bg, fg, _ := auditToneColors(k, tone)
 	if tone == desktopkit.StatusNeutral {
 		bg = pal.cardBg
@@ -913,7 +912,7 @@ func routeOutcomeTone(outcome string) desktopkit.StatusTone {
 	}
 }
 
-func (d *viewState) renderAuditJSONPanel(k desktopkit.Kit, pal auditPalette, det *engineapi.AuditTraceDetail) {
+func (d *Page) renderAuditJSONPanel(k desktopkit.Kit, pal Palette, det *engineapi.AuditTraceDetail) {
 	jsonStr := auditStructuredJSON(det)
 	ui.Column().Style(style.Background(pal.cardBg), style.Radius(10), style.BorderWidth(1), style.BorderColor(pal.cardBorder), style.Overflow(style.Clip)).Children(func() {
 		ui.Row().Key("hdr").Style(style.Padding(9, 14), style.Gap(10), style.Align(style.Center), style.Shadow(style.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: pal.sep, Inset: true})).Children(func() {
@@ -922,7 +921,7 @@ func (d *viewState) renderAuditJSONPanel(k desktopkit.Kit, pal auditPalette, det
 			k.Button(d.tr("复制 JSON"), desktopkit.ButtonProps{
 				Variant: desktopkit.Subtle,
 				Size:    desktopkit.SizeSmall,
-			}).Key("copy").OnClick(func() { d.copyPreviewText(jsonStr, d.tr("已复制 Trace JSON")) })
+			}).Key("copy").OnClick(func() { d.host.Copy(jsonStr, d.tr("已复制 Trace JSON")) })
 		})
 		ui.Box().Key("box").Style(style.Padding(12, 14), style.Background(pal.insetBg)).Children(func() {
 			ui.Text(jsonStr).Key("code").Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(k.Color("text-secondary")))
@@ -930,7 +929,7 @@ func (d *viewState) renderAuditJSONPanel(k desktopkit.Kit, pal auditPalette, det
 	})
 }
 
-func (d *viewState) renderAuditLinkButton(k desktopkit.Kit, label string, click func()) {
+func (d *Page) renderAuditLinkButton(k desktopkit.Kit, label string, click func()) {
 	fg := k.Color("accent-600")
 	if k.Dark {
 		fg = k.Color("accent-400")
@@ -942,7 +941,7 @@ func (d *viewState) renderAuditLinkButton(k desktopkit.Kit, label string, click 
 	})
 }
 
-func (d *viewState) renderAuditLineageBanner(k desktopkit.Kit, pal auditPalette, text, btnLabel, targetTraceID string, available bool) {
+func (d *Page) renderAuditLineageBanner(k desktopkit.Kit, pal Palette, text, btnLabel, targetTraceID string, available bool) {
 	ui.Row().Style(style.Padding(8, 10), style.Gap(10), style.Align(style.Center), style.Background(pal.bannerBg), style.Radius(8), style.BorderWidth(1), style.BorderColor(pal.bannerBorder)).Children(func() {
 		ui.Text(text).Key("txt").Style(style.FontSize(11.5), style.TextColor(pal.bannerFg), style.Grow(1), style.MinWidth(0))
 		if !available {
@@ -950,14 +949,14 @@ func (d *viewState) renderAuditLineageBanner(k desktopkit.Kit, pal auditPalette,
 			return
 		}
 		d.renderAuditLinkButton(k, btnLabel, func() {
-			d.audit.actions.Select(targetTraceID, true)
-			d.publishView()
+			d.actions.Select(targetTraceID, true)
+			d.Publish()
 		})
 
 	})
 }
 
-func (d *viewState) renderAuditSubRow(k desktopkit.Kit, pal auditPalette, st engineapi.AuditStep) {
+func (d *Page) renderAuditSubRow(k desktopkit.Kit, pal Palette, st engineapi.AuditStep) {
 	phase, title, desc := d.auditSubRowDetails(st)
 	ui.Row().Style(style.Padding(7, 9), style.Gap(10), style.Align(style.Start), style.Background(pal.cardSubtleBg), style.Radius(8), style.BorderWidth(1), style.BorderColor(pal.sep)).Children(func() {
 		ui.Column().Key("left").Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
@@ -981,7 +980,7 @@ func (d *viewState) renderAuditSubRow(k desktopkit.Kit, pal auditPalette, st eng
 	})
 }
 
-func (d *viewState) renderAuditPhaseTag(k desktopkit.Kit, pal auditPalette, phase string) {
+func (d *Page) renderAuditPhaseTag(k desktopkit.Kit, pal Palette, phase string) {
 	bg := pal.insetBg
 	fg := k.Color("text-secondary")
 	hasBorder := true
@@ -1016,7 +1015,7 @@ func auditStructuredJSON(det *engineapi.AuditTraceDetail) string {
 	return string(b)
 }
 
-func (d *viewState) renderImpactBadge(k desktopkit.Kit, impact, reason string) {
+func (d *Page) renderImpactBadge(k desktopkit.Kit, impact, reason string) {
 	var label string
 	tone := desktopkit.StatusNeutral
 	switch impact {
@@ -1075,7 +1074,7 @@ func stageMarkerTone(state string) desktopkit.StatusTone {
 	return stageStateTone(state)
 }
 
-func auditStageDotColor(k desktopkit.Kit, pal auditPalette, state string) style.Color {
+func auditStageDotColor(k desktopkit.Kit, pal Palette, state string) style.Color {
 	tone := stageMarkerTone(state)
 	if tone == desktopkit.StatusNeutral {
 		return pal.skipDot
@@ -1084,7 +1083,7 @@ func auditStageDotColor(k desktopkit.Kit, pal auditPalette, state string) style.
 	return dot
 }
 
-func auditMarkerColors(k desktopkit.Kit, pal auditPalette, state string) (bg, border, fg style.Color) {
+func auditMarkerColors(k desktopkit.Kit, pal Palette, state string) (bg, border, fg style.Color) {
 	tone := stageMarkerTone(state)
 	if tone == desktopkit.StatusNeutral {
 		return pal.cardBg, pal.skipDot, k.Color("text-tertiary")
@@ -1148,7 +1147,7 @@ func receiptTone(stage, status string) desktopkit.StatusTone {
 	}
 }
 
-func (d *viewState) auditTargetPhaseTag(tg engineapi.AuditTarget) string {
+func (d *Page) auditTargetPhaseTag(tg engineapi.AuditTarget) string {
 	if tg.TargetKind == "channel" {
 		return "channel"
 	}
@@ -1156,12 +1155,12 @@ func (d *viewState) auditTargetPhaseTag(tg engineapi.AuditTarget) string {
 		return "relay"
 	}
 	if tg.BackendID != "" {
-		return d.channelDisplayName(tg.BackendID)
+		return d.host.ChannelName(tg.BackendID)
 	}
 	return "sync"
 }
 
-func (d *viewState) auditSourceDisplay(tr engineapi.AuditTraceSummary) string {
+func (d *Page) auditSourceDisplay(tr engineapi.AuditTraceSummary) string {
 	if tr.SourceAppName != "" {
 		return tr.SourceAppName
 	}
@@ -1171,7 +1170,7 @@ func (d *viewState) auditSourceDisplay(tr engineapi.AuditTraceSummary) string {
 	return d.auditOriginLabel(tr.Origin)
 }
 
-func (d *viewState) auditTraceSubtitle(tr engineapi.AuditTraceSummary) string {
+func (d *Page) auditTraceSubtitle(tr engineapi.AuditTraceSummary) string {
 	if tr.Kind == "system" {
 		if tr.EntryType == "audit.cleared" {
 			return d.tr("旧记录已清空并提交清空回执")
@@ -1219,7 +1218,7 @@ func (d *viewState) auditTraceSubtitle(tr engineapi.AuditTraceSummary) string {
 	return fmt.Sprintf(d.tr("来源：%s · 已写入本机历史"), d.auditOriginLabel(tr.Origin))
 }
 
-func (d *viewState) auditStageSummary(stageKey, state string, det *engineapi.AuditTraceDetail, steps []engineapi.AuditStep) string {
+func (d *Page) auditStageSummary(stageKey, state string, det *engineapi.AuditTraceDetail, steps []engineapi.AuditStep) string {
 	tr := det.Trace
 	switch stageKey {
 	case "capture":
@@ -1263,7 +1262,7 @@ func (d *viewState) auditStageSummary(stageKey, state string, det *engineapi.Aud
 	return ""
 }
 
-func (d *viewState) auditSyncSummary(state string, det *engineapi.AuditTraceDetail) string {
+func (d *Page) auditSyncSummary(state string, det *engineapi.AuditTraceDetail) string {
 	if len(det.Attempts) > 0 {
 		att := det.Attempts[len(det.Attempts)-1]
 		if len(att.Targets) > 0 {
@@ -1282,7 +1281,7 @@ func (d *viewState) auditSyncSummary(state string, det *engineapi.AuditTraceDeta
 	return d.auditStageStateLabel(state)
 }
 
-func (d *viewState) auditStageDuration(stageKey, state string, steps []engineapi.AuditStep) string {
+func (d *Page) auditStageDuration(stageKey, state string, steps []engineapi.AuditStep) string {
 	if isAuditStageSkipped(state) {
 		return "—"
 	}
@@ -1332,7 +1331,7 @@ func auditTransportPathTone(path string) desktopkit.StatusTone {
 	}
 }
 
-func (d *viewState) auditTransportPathLabel(path string) string {
+func (d *Page) auditTransportPathLabel(path string) string {
 	switch path {
 	case "direct":
 		return d.tr("UDP 直连")
@@ -1375,7 +1374,7 @@ func auditReceiveP2PTransportPath(transfer *engineapi.AuditReceiveTransfer) stri
 	return transfer.P2P.TransportPath
 }
 
-func (d *viewState) auditReceiveRouteLabel(transfer *engineapi.AuditReceiveTransfer) string {
+func (d *Page) auditReceiveRouteLabel(transfer *engineapi.AuditReceiveTransfer) string {
 	if transfer != nil {
 		tp := auditReceiveP2PTransportPath(transfer)
 		switch transfer.Route {
@@ -1444,7 +1443,7 @@ func auditReceiveByteShare(partBytes, totalBytes int64) string {
 	return fmt.Sprintf("%.1f%%", pct)
 }
 
-func (d *viewState) renderAuditReceiveRoutePill(k desktopkit.Kit, transfer *engineapi.AuditReceiveTransfer) {
+func (d *Page) renderAuditReceiveRoutePill(k desktopkit.Kit, transfer *engineapi.AuditReceiveTransfer) {
 	bg, fg, dot, hybrid := auditReceiveRouteColors(k, transfer)
 	ui.Row().Style(style.Padding(2, 8), style.Gap(5), style.Align(style.Center), style.Radius(999), style.Background(bg), style.BorderWidth(1), style.BorderColor(fg.Alpha(0.24)), style.NoShrink(true)).Children(func() {
 		if hybrid {
@@ -1495,7 +1494,7 @@ func computeAuditReceiveStats(transfer *engineapi.AuditReceiveTransfer) auditRec
 	return st
 }
 
-func (d *viewState) renderAuditReceiveTransferBox(k desktopkit.Kit, pal auditPalette, transfer *engineapi.AuditReceiveTransfer, narrow bool) {
+func (d *Page) renderAuditReceiveTransferBox(k desktopkit.Kit, pal Palette, transfer *engineapi.AuditReceiveTransfer, narrow bool) {
 	st := computeAuditReceiveStats(transfer)
 	ui.Column().Style(style.Radius(9), style.BorderWidth(1), style.BorderColor(pal.sep), style.Background(pal.cardSubtleBg), style.Overflow(style.Clip)).Children(func() {
 		d.renderAuditReceiveTransferHeader(k, pal, transfer, st)
@@ -1520,7 +1519,7 @@ func (d *viewState) renderAuditReceiveTransferBox(k desktopkit.Kit, pal auditPal
 	})
 }
 
-func (d *viewState) renderAuditReceiveTransferHeader(k desktopkit.Kit, pal auditPalette, transfer *engineapi.AuditReceiveTransfer, st auditReceiveStats) {
+func (d *Page) renderAuditReceiveTransferHeader(k desktopkit.Kit, pal Palette, transfer *engineapi.AuditReceiveTransfer, st auditReceiveStats) {
 	ui.Row().Style(style.Padding(7, 11), style.Gap(8), style.Align(style.Center), style.Wrap(true), style.Background(pal.insetBg), style.Shadow(style.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: pal.sep, Inset: true})).Children(func() {
 		ui.Row().Key("left").Style(style.Gap(6), style.Align(style.Center), style.Grow(1), style.MinWidth(0), style.Wrap(true)).Children(func() {
 			d.renderAuditReceiveRoutePill(k, transfer)
@@ -1536,7 +1535,7 @@ func (d *viewState) renderAuditReceiveTransferHeader(k desktopkit.Kit, pal audit
 		if transfer.Route == string(engineapi.RouteLANDirect) {
 			return
 		}
-		summary := humanBytes(st.totalBytes())
+		summary := desktopkit.FormatBytes(st.totalBytes())
 		if st.chunked {
 			summary = fmt.Sprintf(d.tr("共 %d 块"), st.totalChunks()) + " · " + summary
 		}
@@ -1544,7 +1543,7 @@ func (d *viewState) renderAuditReceiveTransferHeader(k desktopkit.Kit, pal audit
 	})
 }
 
-func (d *viewState) renderAuditReceiveDeliveryChip(k desktopkit.Kit, pal auditPalette, mode string) {
+func (d *Page) renderAuditReceiveDeliveryChip(k desktopkit.Kit, pal Palette, mode string) {
 	switch mode {
 	case string(engineapi.DeliveryLive):
 		d.renderAuditNeutralChip(k, pal, d.tr("实时接收"))
@@ -1556,7 +1555,7 @@ func (d *viewState) renderAuditReceiveDeliveryChip(k desktopkit.Kit, pal auditPa
 	}
 }
 
-func (d *viewState) renderAuditReceiveChunkBar(k desktopkit.Kit, pal auditPalette, transfer *engineapi.AuditReceiveTransfer, st auditReceiveStats, narrow bool) {
+func (d *Page) renderAuditReceiveChunkBar(k desktopkit.Kit, pal Palette, transfer *engineapi.AuditReceiveTransfer, st auditReceiveStats, narrow bool) {
 	_, _, p2pBar := auditToneColors(k, desktopkit.StatusPositive)
 	relayBg, relayFg, relayBar := auditToneColors(k, desktopkit.StatusInfo)
 	totalBytes := st.totalBytes()
@@ -1582,7 +1581,7 @@ func (d *viewState) renderAuditReceiveChunkBar(k desktopkit.Kit, pal auditPalett
 		}
 		ui.Row().Style(style.Height(24), style.Padding(0, 10), style.Gap(8), style.Align(style.Center), style.Radius(6), style.Background(barBg), style.BorderWidth(1), style.BorderColor(barFg.Alpha(0.24))).Children(func() {
 			ui.Text(label).Key("lbl").Style(style.FontSize(11), style.FontWeight(600), style.TextColor(barFg), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
-			ui.Text(humanBytes(totalBytes)).Key("sz").Style(style.FontSize(11), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(barFg), style.SingleLine(true), style.NoShrink(true))
+			ui.Text(desktopkit.FormatBytes(totalBytes)).Key("sz").Style(style.FontSize(11), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(barFg), style.SingleLine(true), style.NoShrink(true))
 		})
 		return
 	}
@@ -1618,7 +1617,7 @@ func (d *viewState) renderAuditReceiveChunkBar(k desktopkit.Kit, pal auditPalett
 	})
 }
 
-func (d *viewState) renderAuditReceiveChunkBlocks(k desktopkit.Kit, st auditReceiveStats, narrow bool) {
+func (d *Page) renderAuditReceiveChunkBlocks(k desktopkit.Kit, st auditReceiveStats, narrow bool) {
 	p2pBg, p2pFg, p2pBar := auditToneColors(k, desktopkit.StatusPositive)
 	relayBg, relayFg, relayBar := auditToneColors(k, desktopkit.StatusInfo)
 	maxDiscrete := 12
@@ -1659,7 +1658,7 @@ func renderGroupedChunkSegment(count, total int, label string, bg, fg, bar style
 	})
 }
 
-func (d *viewState) renderAuditReceivePathCards(k desktopkit.Kit, pal auditPalette, transfer *engineapi.AuditReceiveTransfer, st auditReceiveStats, narrow bool) {
+func (d *Page) renderAuditReceivePathCards(k desktopkit.Kit, pal Palette, transfer *engineapi.AuditReceiveTransfer, st auditReceiveStats, narrow bool) {
 	totalBytes := st.totalBytes()
 	p2pTitle := d.tr("P2P 接收")
 	p2pTone := desktopkit.StatusPositive
@@ -1684,7 +1683,7 @@ func (d *viewState) renderAuditReceivePathCards(k desktopkit.Kit, pal auditPalet
 	})
 }
 
-func (d *viewState) renderAuditReceivePathCard(k desktopkit.Kit, pal auditPalette, title string, path *engineapi.AuditReceivePath, tone desktopkit.StatusTone, chunked bool, totalBytes int64, grow bool) {
+func (d *Page) renderAuditReceivePathCard(k desktopkit.Kit, pal Palette, title string, path *engineapi.AuditReceivePath, tone desktopkit.StatusTone, chunked bool, totalBytes int64, grow bool) {
 	toneBg, toneFg, toneDot := auditToneColors(k, tone)
 	active := path != nil
 
@@ -1730,7 +1729,7 @@ func (d *viewState) renderAuditReceivePathCard(k desktopkit.Kit, pal auditPalett
 	})
 }
 
-func (d *viewState) renderAuditReceivePathMetrics(k desktopkit.Kit, path *engineapi.AuditReceivePath, chunked bool) {
+func (d *Page) renderAuditReceivePathMetrics(k desktopkit.Kit, path *engineapi.AuditReceivePath, chunked bool) {
 	if path == nil {
 		unusedText := d.tr("未使用")
 		if chunked {
@@ -1747,11 +1746,11 @@ func (d *viewState) renderAuditReceivePathMetrics(k desktopkit.Kit, path *engine
 	}
 	ui.Row().Key("primary").Style(style.Gap(6), style.Align(style.Baseline), style.Wrap(true)).Children(func() {
 		ui.Text(chunkLabel).Key("chunks").Style(style.FontSize(chunkFontSize), style.FontWeight(700), style.FontFeatures("tnum"), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
-		ui.Text(humanBytes(path.Bytes)).Key("bytes").Style(style.FontSize(11.5), style.FontWeight(500), style.FontFeatures("tnum"), style.TextColor(k.Color("text-secondary")), style.SingleLine(true))
+		ui.Text(desktopkit.FormatBytes(path.Bytes)).Key("bytes").Style(style.FontSize(11.5), style.FontWeight(500), style.FontFeatures("tnum"), style.TextColor(k.Color("text-secondary")), style.SingleLine(true))
 	})
 }
 
-func (d *viewState) auditReceivePathDuration(path *engineapi.AuditReceivePath) string {
+func (d *Page) auditReceivePathDuration(path *engineapi.AuditReceivePath) string {
 	if path == nil {
 		return "—"
 	}
@@ -1761,7 +1760,7 @@ func (d *viewState) auditReceivePathDuration(path *engineapi.AuditReceivePath) s
 	return auditDuration(*path.DurationMs)
 }
 
-func (d *viewState) auditStageKV(stageKey string, det *engineapi.AuditTraceDetail, steps []engineapi.AuditStep) [][2]string {
+func (d *Page) auditStageKV(stageKey string, det *engineapi.AuditTraceDetail, steps []engineapi.AuditStep) [][2]string {
 	tr := det.Trace
 	switch stageKey {
 	case "capture":
@@ -1776,7 +1775,7 @@ func (d *viewState) auditStageKV(stageKey string, det *engineapi.AuditTraceDetai
 		if tr.ContentType != "" {
 			ct := d.auditContentTypeLabel(tr.ContentType)
 			if tr.SizeBytes >= 0 {
-				ct += " · " + humanBytes(tr.SizeBytes)
+				ct += " · " + desktopkit.FormatBytes(tr.SizeBytes)
 			}
 			rows = append(rows, [2]string{d.tr("内容类型"), ct})
 		}
@@ -1801,7 +1800,7 @@ func (d *viewState) auditStageKV(stageKey string, det *engineapi.AuditTraceDetai
 		}
 		return rows
 	case "end":
-		retDays := d.audit.Availability.RetentionDays
+		retDays := d.data.Availability.RetentionDays
 		if retDays <= 0 {
 			retDays = 30
 		}
@@ -1813,7 +1812,7 @@ func (d *viewState) auditStageKV(stageKey string, det *engineapi.AuditTraceDetai
 	return nil
 }
 
-func (d *viewState) auditStepKV(st engineapi.AuditStep) [][2]string {
+func (d *Page) auditStepKV(st engineapi.AuditStep) [][2]string {
 	var rows [][2]string
 	if st.ActorID != "" {
 		rows = append(rows, [2]string{d.tr("执行者"), st.ActorID})
@@ -1832,7 +1831,7 @@ func (d *viewState) auditStepKV(st engineapi.AuditStep) [][2]string {
 	return rows
 }
 
-func (d *viewState) auditSubRowDetails(st engineapi.AuditStep) (phase, title, desc string) {
+func (d *Page) auditSubRowDetails(st engineapi.AuditStep) (phase, title, desc string) {
 	switch st.Type {
 	case "processor.guard":
 		phase = "guard"
@@ -1881,7 +1880,7 @@ func (d *viewState) auditSubRowDetails(st engineapi.AuditStep) (phase, title, de
 	return phase, title, desc
 }
 
-func (d *viewState) auditTraceTitle(tr engineapi.AuditTraceSummary) string {
+func (d *Page) TraceTitle(tr engineapi.AuditTraceSummary) string {
 	if tr.Kind == "system" {
 		return d.auditStepTypeLabel(tr.EntryType)
 	}
@@ -1898,7 +1897,7 @@ func (d *viewState) auditTraceTitle(tr engineapi.AuditTraceSummary) string {
 	kindLabel := d.auditContentTypeLabel(tr.ContentType)
 	sizePart := ""
 	if tr.SizeBytes >= 0 {
-		sizePart = " · " + humanBytes(tr.SizeBytes)
+		sizePart = " · " + desktopkit.FormatBytes(tr.SizeBytes)
 	}
 	if tr.Origin == "remote" || tr.Origin == "external" {
 		return fmt.Sprintf(d.tr("收到远端%s%s"), kindLabel, sizePart)
@@ -1912,7 +1911,7 @@ func (d *viewState) auditTraceTitle(tr engineapi.AuditTraceSummary) string {
 	return fmt.Sprintf(d.tr("本机%s%s"), kindLabel, sizePart)
 }
 
-func (d *viewState) auditContentTypeLabel(ct string) string {
+func (d *Page) auditContentTypeLabel(ct string) string {
 	switch ct {
 	case "text":
 		return d.tr("文本")
@@ -1929,7 +1928,7 @@ func (d *viewState) auditContentTypeLabel(ct string) string {
 	}
 }
 
-func (d *viewState) auditOriginLabel(origin string) string {
+func (d *Page) auditOriginLabel(origin string) string {
 	switch origin {
 	case "local_system":
 		return d.tr("系统剪贴板")
@@ -1952,7 +1951,7 @@ func (d *viewState) auditOriginLabel(origin string) string {
 	}
 }
 
-func (d *viewState) auditStageStateLabel(state string) string {
+func (d *Page) auditStageStateLabel(state string) string {
 	switch state {
 	case "ok":
 		return d.tr("已完成")
@@ -1985,7 +1984,7 @@ func (d *viewState) auditStageStateLabel(state string) string {
 	}
 }
 
-func (d *viewState) auditReceiptLabel(stage, status string) string {
+func (d *Page) auditReceiptLabel(stage, status string) string {
 	switch stage {
 	case "remote_received":
 		return d.tr("对端已确认接收")
@@ -2008,7 +2007,7 @@ func (d *viewState) auditReceiptLabel(stage, status string) string {
 	}
 }
 
-func (d *viewState) auditRouteOutcomeLabel(o string) string {
+func (d *Page) auditRouteOutcomeLabel(o string) string {
 	switch o {
 	case "remote_received":
 		return d.tr("对端确认接收")
@@ -2031,7 +2030,7 @@ func (d *viewState) auditRouteOutcomeLabel(o string) string {
 	}
 }
 
-func (d *viewState) auditStepTypeLabel(tp string) string {
+func (d *Page) auditStepTypeLabel(tp string) string {
 	switch tp {
 	case "capture.admitted":
 		return d.tr("本机捕获准入")
@@ -2124,7 +2123,7 @@ func (d *viewState) auditStepTypeLabel(tp string) string {
 	}
 }
 
-func (d *viewState) auditReasonLabel(rc string) string {
+func (d *Page) auditReasonLabel(rc string) string {
 	switch rc {
 	case "clipboard_echo":
 		return d.tr("剪贴板回环已拦截")

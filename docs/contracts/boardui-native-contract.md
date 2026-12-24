@@ -11,6 +11,10 @@ The reusable public Go package is `github.com/uniclipboard/unic/app/desktop/boar
 subscription for each opening. The renderer borrows display values on its
 owner thread. It must never mutate a borrowed collection.
 Separate signals update appearance, shell, dialogs and the mounted workspace.
+The shell owns the single `workspace-shell` split view. Each page supplies
+its layout, content and optional overlay. The Audit page receives traces
+and sends a history ID to the shell for reveal or resend. It owns its
+filters and dialogs. It cannot import the main window or another workspace.
 Repaint, resize and localization must never repeat a query or write.
 A changed viewport can request an additional page or preview.
 

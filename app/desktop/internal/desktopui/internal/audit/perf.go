@@ -1,4 +1,4 @@
-package desktopui
+package audit
 
 import (
 	"fmt"
@@ -31,74 +31,76 @@ type auditPerfState struct {
 	focusedSeries                     string
 }
 
-func (d *viewState) auditPerfWindow() string {
-	switch d.audit.perf.window {
+func (d *Page) auditPerfWindow() string {
+	switch d.perf.window {
 	case "15m", "1h", "24h", "7d", "30d", "90d", "custom":
-		return d.audit.perf.window
+		return d.perf.window
 	default:
 		return "1h"
 	}
 }
 
-func (d *viewState) selectAuditPerfWindow(window string) {
-	d.audit.perf.window = window
-	if window == "custom" && d.audit.Performance.SinceMs == 0 {
+// SelectPerformance opens the performance section at the given time range.
+func (d *Page) SelectPerformance(window string) {
+	d.nav.SetValue("perf")
+	d.perf.window = window
+	if window == "custom" && d.data.Performance.SinceMs == 0 {
 		until := time.Now().Truncate(time.Minute)
 		from := until.Add(-time.Hour)
-		d.audit.perf.customFrom = from.Format("2006-01-02 15:04")
-		d.audit.perf.customUntil = until.Format("2006-01-02 15:04")
-		if d.audit.perf.customFromValue != nil {
-			d.audit.perf.customFromValue.Set(d.audit.perf.customFrom)
-			d.audit.perf.customUntilValue.Set(d.audit.perf.customUntil)
+		d.perf.customFrom = from.Format("2006-01-02 15:04")
+		d.perf.customUntil = until.Format("2006-01-02 15:04")
+		if d.perf.customFromValue != nil {
+			d.perf.customFromValue.Set(d.perf.customFrom)
+			d.perf.customUntilValue.Set(d.perf.customUntil)
 		}
-		d.audit.actions.ApplyRange(d.audit.perf.customFrom, d.audit.perf.customUntil)
+		d.actions.ApplyRange(d.perf.customFrom, d.perf.customUntil)
 	}
-	d.audit.perf.backgroundSelection = ""
-	d.refreshAudit()
+	d.perf.backgroundSelection = ""
+	d.Refresh()
 }
 
-func (d *viewState) applyAuditPerfCustomRange() {
-	p := &d.audit.perf
-	p.rangeError = !d.audit.actions.ApplyRange(p.customFrom, p.customUntil)
+func (d *Page) applyAuditPerfCustomRange() {
+	p := &d.perf
+	p.rangeError = !d.actions.ApplyRange(p.customFrom, p.customUntil)
 	if !p.rangeError {
 		p.backgroundSelection = ""
 	}
-	d.publishView()
+	d.Publish()
 }
 
-func (d *viewState) auditPerfRuntime() string {
-	switch d.audit.perf.runtimeFilter {
+func (d *Page) auditPerfRuntime() string {
+	switch d.perf.runtimeFilter {
 	case "core", "proc", "lua", "builtin":
-		return d.audit.perf.runtimeFilter
+		return d.perf.runtimeFilter
 	default:
 		return "all"
 	}
 }
 
-func (d *viewState) auditPerfSortCol() string {
-	switch d.audit.perf.sortCol {
+func (d *Page) auditPerfSortCol() string {
+	switch d.perf.sortCol {
 	case "cpu", "cpuPeak", "mem", "memPeak":
-		return d.audit.perf.sortCol
+		return d.perf.sortCol
 	default:
 		return "cpu"
 	}
 }
 
-func (d *viewState) auditPerfShowBusy() bool {
-	return d.audit.Performance.Loading &&
-		!d.audit.Performance.LoadingSince.IsZero() &&
-		time.Since(d.audit.Performance.LoadingSince) >= foregroundLoadingIndicatorDelay
+func (d *Page) auditPerfShowBusy() bool {
+	return d.data.Performance.Loading &&
+		!d.data.Performance.LoadingSince.IsZero() &&
+		time.Since(d.data.Performance.LoadingSince) >= desktopkit.LazyLoadDelay
 }
 
-func (d *viewState) renderAuditPerfToolbar(k desktopkit.Kit, controlH, controlR float32, narrow func() bool) {
+func (d *Page) renderAuditPerfToolbar(k desktopkit.Kit, controlH, controlR float32, narrow func() bool) {
 	ui.Row().Key("audit-perf-tb").Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 		ui.Show(func() bool { return !narrow() }, func() {
 			runtimeFilter := ui.NewSignal(d.auditPerfRuntime())
 			ui.Watch(runtimeFilter.Get, func(value, _ string) {
 				if value != d.auditPerfRuntime() {
-					d.audit.perf.runtimeFilter = value
-					d.audit.perf.focusedSeries = ""
-					d.refreshAudit()
+					d.perf.runtimeFilter = value
+					d.perf.focusedSeries = ""
+					d.Refresh()
 				}
 			})
 			k.Select(desktopkit.SelectProps{
@@ -114,24 +116,24 @@ func (d *viewState) renderAuditPerfToolbar(k desktopkit.Kit, controlH, controlR 
 			d.renderAuditPerfWindowSelect(k).Key("perf-window").Style(style.Height(controlH), style.Radius(controlR))
 		})
 		ui.DynamicOn(func() bool {
-			d.updates.audit.signal().Get()
+			d.revision.Signal().Get()
 			return d.auditPerfShowBusy()
 		}, func(busy bool) {
 			k.ToolbarIconButton(desktopkit.ToolbarIconButtonProps{
 				Icon: desktopkit.IconRetry, Label: d.tr("刷新"), Tooltip: d.tr("刷新性能统计"), Busy: busy, Disabled: busy,
-			}).Key("perf-refresh").OnClick(d.refreshAudit)
+			}).Key("perf-refresh").OnClick(d.Refresh)
 		})
 	})
 }
 
-func (d *viewState) renderAuditPerfWindowSelect(k desktopkit.Kit) ui.Element {
-	if d.audit.perf.windowValue == nil {
-		d.audit.perf.windowValue = ui.NewSignal(d.auditPerfWindow())
+func (d *Page) renderAuditPerfWindowSelect(k desktopkit.Kit) ui.Element {
+	if d.perf.windowValue == nil {
+		d.perf.windowValue = ui.NewSignal(d.auditPerfWindow())
 	}
-	value := d.audit.perf.windowValue
+	value := d.perf.windowValue
 	ui.Watch(value.Get, func(next, _ string) {
 		if next != d.auditPerfWindow() {
-			d.selectAuditPerfWindow(next)
+			d.SelectPerformance(next)
 		}
 	})
 	return k.Select(desktopkit.SelectProps{
@@ -174,7 +176,7 @@ func perfHexColor(hex uint32) style.Color {
 	return style.RGBA(uint8(hex>>16), uint8(hex>>8), uint8(hex), 1)
 }
 
-func (d *viewState) perfPluginDisplayName(p engineapi.AuditPluginPerfSeries) string {
+func (d *Page) perfPluginDisplayName(p engineapi.AuditPluginPerfSeries) string {
 	switch p.ID {
 	case "system.unicd":
 		return d.tr("unicd 后台服务")
@@ -189,10 +191,8 @@ func (d *viewState) perfPluginDisplayName(p engineapi.AuditPluginPerfSeries) str
 	case "system.stack":
 		return d.tr("悬浮模式")
 	}
-	for _, b := range builtinPluginEntries {
-		if b.id == p.ID {
-			return d.tr(b.name)
-		}
+	if label := d.host.BuiltinName(p.ID); label != "" {
+		return d.tr(label)
 	}
 	if strings.TrimSpace(p.Name) != "" {
 		return p.Name
@@ -218,7 +218,7 @@ func perfPluginShortLabel(name string) string {
 	return string(runes[:1])
 }
 
-func (d *viewState) perfMetaFor(k desktopkit.Kit, p engineapi.AuditPluginPerfSeries, idx int) perfSeriesMeta {
+func (d *Page) perfMetaFor(k desktopkit.Kit, p engineapi.AuditPluginPerfSeries, idx int) perfSeriesMeta {
 	name := d.perfPluginDisplayName(p)
 	ci := idx % len(perfSeriesHexColors)
 	if p.ID == "system.stack" {
@@ -241,8 +241,8 @@ func (d *viewState) perfMetaFor(k desktopkit.Kit, p engineapi.AuditPluginPerfSer
 	}
 }
 
-func (d *viewState) renderAuditPerfViewResponsive(k desktopkit.Kit, pal auditPalette, width func() float32) {
-	revision := d.updates.audit.signal()
+func (d *Page) renderAuditPerfViewResponsive(k desktopkit.Kit, pal Palette, width func() float32) {
+	revision := d.revision.Signal()
 	bodyWidth := func() int {
 		switch w := width(); {
 		case w > 0 && w < 760:
@@ -255,7 +255,7 @@ func (d *viewState) renderAuditPerfViewResponsive(k desktopkit.Kit, pal auditPal
 	}
 	ui.Show(func() bool {
 		revision.Get()
-		return d.audit.Performance.Failed && !d.audit.Performance.Loaded
+		return d.data.Performance.Failed && !d.data.Performance.Loaded
 	}, func() {
 		d.renderAuditBannerBox(k, desktopkit.StatusCritical, d.tr("无法读取插件性能统计数据。请重试。"))
 	})
@@ -265,7 +265,7 @@ func (d *viewState) renderAuditPerfViewResponsive(k desktopkit.Kit, pal auditPal
 		ui.Column().Key("perf-pad").Style(style.Grow(1), style.MinWidth(0), style.Align(style.Stretch)).Children(func() {
 			ui.Show(func() bool {
 				revision.Get()
-				av := d.audit.Performance.Data.Availability
+				av := d.data.Performance.Data.Availability
 				return av != nil && (av.Degraded || len(av.Gaps) > 0)
 			}, func() {
 				d.renderAuditBannerBox(k, desktopkit.StatusWarning, d.tr("性能采集存在缺口，所选时间段的统计可能不完整。"))
@@ -273,11 +273,11 @@ func (d *viewState) renderAuditPerfViewResponsive(k desktopkit.Kit, pal auditPal
 			d.renderAuditPerfRangeControls(k, pal, func() bool { return bodyWidth() < 820 })
 			ui.Show(func() bool {
 				revision.Get()
-				return !d.audit.Performance.Loaded && len(d.audit.Performance.Data.Plugins) == 0
+				return !d.data.Performance.Loaded && len(d.data.Performance.Data.Plugins) == 0
 			}, func() { d.renderAuditPerfEmpty(k, pal) }, func() {
 				data := ui.NewMemoFunc(func() engineapi.AuditPluginPerfResult {
 					revision.Get()
-					return d.audit.Performance.Data
+					return d.data.Performance.Data
 				}, func(a, b engineapi.AuditPluginPerfResult) bool { return reflect.DeepEqual(a, b) })
 				type layout struct {
 					width  int
@@ -286,7 +286,7 @@ func (d *viewState) renderAuditPerfViewResponsive(k desktopkit.Kit, pal auditPal
 				}
 				ui.DynamicOn(func() layout {
 					revision.Get()
-					return layout{bodyWidth(), d.auditPerfWindow(), d.audit.Performance.UntilMs}
+					return layout{bodyWidth(), d.auditPerfWindow(), d.data.Performance.UntilMs}
 				}, func(l layout) {
 					ui.Dynamic(func() {
 						data := data.Get()
@@ -305,16 +305,16 @@ func (d *viewState) renderAuditPerfViewResponsive(k desktopkit.Kit, pal auditPal
 	})
 }
 
-func (d *viewState) renderAuditPerfRangeControls(k desktopkit.Kit, pal auditPalette, narrow func() bool) {
+func (d *Page) renderAuditPerfRangeControls(k desktopkit.Kit, pal Palette, narrow func() bool) {
 	custom := func() bool {
-		d.updates.audit.signal().Get()
+		d.revision.Signal().Get()
 		return d.auditPerfWindow() == "custom"
 	}
 	ui.Show(func() bool { return custom() || narrow() }, func() {
 		ui.Column().Style(style.Padding(12, 18), style.Gap(8), style.Shadow(style.BoxShadow{Y: -1, Color: pal.sep, Inset: true})).Children(func() {
 			ui.Show(narrow, func() { d.renderAuditPerfWindowSelect(k).Key("range-select") })
 			ui.Show(custom, func() {
-				perf := &d.audit.perf
+				perf := &d.perf
 				if perf.customFromValue == nil {
 					perf.customFromValue = ui.NewSignal(perf.customFrom)
 					perf.customUntilValue = ui.NewSignal(perf.customUntil)
@@ -330,7 +330,7 @@ func (d *viewState) renderAuditPerfRangeControls(k desktopkit.Kit, pal auditPale
 						ui.Column().Key(f.key).Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
 							ui.Text(f.label).Style(style.FontSize(11), style.TextColor(k.Color("text-secondary")))
 							ui.DynamicOn(func() bool {
-								d.updates.audit.signal().Get()
+								d.revision.Signal().Get()
 								return perf.rangeError
 							}, func(invalid bool) {
 								var errorText string
@@ -361,8 +361,8 @@ func (d *viewState) renderAuditPerfRangeControls(k desktopkit.Kit, pal auditPale
 	})
 }
 
-func (d *viewState) renderAuditPerfEmpty(k desktopkit.Kit, pal auditPalette) {
-	loading := func() bool { d.updates.audit.signal().Get(); return d.audit.Performance.Loading }
+func (d *Page) renderAuditPerfEmpty(k desktopkit.Kit, pal Palette) {
+	loading := func() bool { d.revision.Signal().Get(); return d.data.Performance.Loading }
 	msg := func() string {
 		if loading() {
 			return d.tr("正在采样插件性能数据…")
@@ -380,14 +380,14 @@ func (d *viewState) renderAuditPerfEmpty(k desktopkit.Kit, pal auditPalette) {
 	})
 }
 
-func (d *viewState) renderAuditPerfKPIRow(
+func (d *Page) renderAuditPerfKPIRow(
 	k desktopkit.Kit,
-	pal auditPalette,
+	pal Palette,
 	data engineapi.AuditPluginPerfResult,
 	metas map[string]perfSeriesMeta,
 	bodyW float32,
 ) {
-	historical := d.auditPerfWindow() == "custom" && d.audit.Performance.UntilMs > 0 && d.audit.Performance.UntilMs < time.Now().Add(-time.Minute).UnixMilli()
+	historical := d.auditPerfWindow() == "custom" && d.data.Performance.UntilMs > 0 && d.data.Performance.UntilMs < time.Now().Add(-time.Minute).UnixMilli()
 	var topCPU, topMem *engineapi.AuditPluginPerfSeries
 	for i := range data.Plugins {
 		p := &data.Plugins[i]
@@ -451,12 +451,12 @@ func (d *viewState) renderAuditPerfKPIRow(
 	})
 }
 
-func (d *viewState) selectedAuditBackgroundWindow(fallback *engineapi.AuditBackgroundPerfWindow) *engineapi.AuditBackgroundPerfWindow {
-	if !d.audit.Performance.BackgroundLoaded {
+func (d *Page) selectedAuditBackgroundWindow(fallback *engineapi.AuditBackgroundPerfWindow) *engineapi.AuditBackgroundPerfWindow {
+	if !d.data.Performance.BackgroundLoaded {
 		return fallback
 	}
-	history := d.audit.Performance.Background
-	selected := d.audit.perf.backgroundSelection
+	history := d.data.Performance.Background
+	selected := d.perf.backgroundSelection
 	if selected == "" || selected == "summary" {
 		return history.Summary
 	}
@@ -473,7 +473,7 @@ func perfBackgroundSelectionKey(session engineapi.AuditBackgroundPerfWindow) str
 	return fmt.Sprintf("%d:%d:%s", session.StartedAtMs, session.EndedAtMs, session.Status)
 }
 
-func (d *viewState) backgroundStatusLabel(status string) string {
+func (d *Page) backgroundStatusLabel(status string) string {
 	switch status {
 	case "active":
 		return d.tr("正在采集")
@@ -486,7 +486,7 @@ func (d *viewState) backgroundStatusLabel(status string) string {
 	}
 }
 
-func (d *viewState) renderPerfKPICPUCard(k desktopkit.Kit, pal auditPalette, data engineapi.AuditPluginPerfResult, historical bool) {
+func (d *Page) renderPerfKPICPUCard(k desktopkit.Kit, pal Palette, data engineapi.AuditPluginPerfResult, historical bool) {
 	label := d.tr("总 CPU 占用")
 	if historical {
 		label = d.tr("当前 CPU 占用")
@@ -514,7 +514,7 @@ func (d *viewState) renderPerfKPICPUCard(k desktopkit.Kit, pal auditPalette, dat
 	})
 }
 
-func (d *viewState) renderPerfKPIMemCard(k desktopkit.Kit, pal auditPalette, data engineapi.AuditPluginPerfResult, historical bool) {
+func (d *Page) renderPerfKPIMemCard(k desktopkit.Kit, pal Palette, data engineapi.AuditPluginPerfResult, historical bool) {
 	hasMemory := false
 	for _, p := range data.Plugins {
 		if !p.Running || (p.Runtime != "core" && p.Runtime != "proc") {
@@ -557,7 +557,7 @@ func (d *viewState) renderPerfKPIMemCard(k desktopkit.Kit, pal auditPalette, dat
 	})
 }
 
-func (d *viewState) renderPerfKPITopCPUCard(k desktopkit.Kit, pal auditPalette, topCPU *engineapi.AuditPluginPerfSeries, metas map[string]perfSeriesMeta, historical bool) {
+func (d *Page) renderPerfKPITopCPUCard(k desktopkit.Kit, pal Palette, topCPU *engineapi.AuditPluginPerfSeries, metas map[string]perfSeriesMeta, historical bool) {
 	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Padding(12, 14), style.Gap(6), style.Radius(10), style.Background(pal.insetBg), style.BorderWidth(1), style.BorderColor(pal.sep)).Children(func() {
 		ui.Row().Key("hdr").Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 			ui.Text(d.tr("CPU 消耗最高")).Key("lbl").Style(style.FontSize(11.5), style.TextColor(k.Color("text-secondary")), style.Grow(1), style.SingleLine(true))
@@ -592,7 +592,7 @@ func (d *viewState) renderPerfKPITopCPUCard(k desktopkit.Kit, pal auditPalette, 
 	})
 }
 
-func (d *viewState) renderPerfKPITopMemCard(k desktopkit.Kit, pal auditPalette, topMem *engineapi.AuditPluginPerfSeries, totalMemBytes uint64, metas map[string]perfSeriesMeta, historical bool) {
+func (d *Page) renderPerfKPITopMemCard(k desktopkit.Kit, pal Palette, topMem *engineapi.AuditPluginPerfSeries, totalMemBytes uint64, metas map[string]perfSeriesMeta, historical bool) {
 	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Padding(12, 14), style.Gap(6), style.Radius(10), style.Background(pal.insetBg), style.BorderWidth(1), style.BorderColor(pal.sep)).Role(ui.RoleRegion).Label(d.tr("内存占用最高")).Children(func() {
 		ui.Row().Key("hdr").Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 			ui.Text(d.tr("内存占用最高")).Key("lbl").Style(style.FontSize(11.5), style.TextColor(k.Color("text-secondary")), style.Grow(1), style.SingleLine(true))
@@ -636,9 +636,9 @@ type perfChartSeries struct {
 	values []float64
 }
 
-func (d *viewState) renderAuditPerfTrendRow(
+func (d *Page) renderAuditPerfTrendRow(
 	k desktopkit.Kit,
-	pal auditPalette,
+	pal Palette,
 	data engineapi.AuditPluginPerfResult,
 	metas map[string]perfSeriesMeta,
 	bodyW float32,
@@ -697,9 +697,9 @@ func (d *viewState) renderAuditPerfTrendRow(
 	})
 }
 
-func (d *viewState) renderAuditPerfChartCard(
+func (d *Page) renderAuditPerfChartCard(
 	k desktopkit.Kit,
-	pal auditPalette,
+	pal Palette,
 	title, meta, unit string,
 	series []perfChartSeries,
 	timestampsMs []int64,
@@ -727,7 +727,7 @@ func (d *viewState) renderAuditPerfChartCard(
 	})
 }
 
-func (d *viewState) renderPerfLegendRow(k desktopkit.Kit, pal auditPalette, series []perfChartSeries, emptyHint string) {
+func (d *Page) renderPerfLegendRow(k desktopkit.Kit, pal Palette, series []perfChartSeries, emptyHint string) {
 	ui.Row().Style(style.Padding(0, 8, 8, 8), style.Gap(6), style.Wrap(true)).Children(func() {
 		if len(series) == 0 {
 			ui.Text(emptyHint).Key("none").Style(style.FontSize(11), style.TextColor(k.Color("text-tertiary")))
@@ -739,8 +739,8 @@ func (d *viewState) renderPerfLegendRow(k desktopkit.Kit, pal auditPalette, seri
 	})
 }
 
-func (d *viewState) renderPerfLegendChip(k desktopkit.Kit, pal auditPalette, series perfChartSeries) {
-	focused := func() bool { d.updates.audit.signal().Get(); return d.audit.perf.focusedSeries == series.id }
+func (d *Page) renderPerfLegendChip(k desktopkit.Kit, pal Palette, series perfChartSeries) {
+	focused := func() bool { d.revision.Signal().Get(); return d.perf.focusedSeries == series.id }
 	chip := ui.ButtonBase().Key(series.id).Label(fmt.Sprintf(d.tr("聚焦 %s"), series.name)).
 		Style(style.Padding(3, 8), style.Gap(5), style.Radius(999), style.Align(style.Center),
 			style.BorderWidth(1), style.Dynamic(func() style.Attr {
@@ -749,7 +749,7 @@ func (d *viewState) renderPerfLegendChip(k desktopkit.Kit, pal auditPalette, ser
 				}
 				return style.Of(style.Background(pal.cardBg), style.BorderColor(pal.sep))
 			}), style.Opacity(func() float32 {
-				if !focused() && d.audit.perf.focusedSeries != "" {
+				if !focused() && d.perf.focusedSeries != "" {
 					return .42
 				}
 				return 1
@@ -765,11 +765,11 @@ func (d *viewState) renderPerfLegendChip(k desktopkit.Kit, pal auditPalette, ser
 	})
 	chip.OnClick(func() {
 		if focused() {
-			d.audit.perf.focusedSeries = ""
+			d.perf.focusedSeries = ""
 		} else {
-			d.audit.perf.focusedSeries = series.id
+			d.perf.focusedSeries = series.id
 		}
-		d.publishView()
+		d.Publish()
 	})
 }
 
@@ -847,9 +847,9 @@ func perfChartMaxVal(series []perfChartSeries) float64 {
 	return maxVal * 1.15
 }
 
-func (d *viewState) renderAuditPerfMultiChart(
+func (d *Page) renderAuditPerfMultiChart(
 	k desktopkit.Kit,
-	pal auditPalette,
+	pal Palette,
 	series []perfChartSeries,
 	timestampsMs []int64,
 	gaps []bool,
@@ -879,8 +879,8 @@ func (d *viewState) renderAuditPerfMultiChart(
 	crossCol := k.Color("accent-500")
 	maxVal := perfChartMaxVal(series)
 	focused := ui.NewMemo(func() string {
-		d.updates.audit.signal().Get()
-		return d.audit.perf.focusedSeries
+		d.revision.Signal().Get()
+		return d.perf.focusedSeries
 	})
 	c := ui.Current()
 	wrap.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -1085,10 +1085,10 @@ func paintPerfCrosshair(p *ui.Painter, r ui.Rect, cw, ch float32, series []perfC
 	}
 }
 
-func (d *viewState) renderPerfChartTooltip(
+func (d *Page) renderPerfChartTooltip(
 	wrap ui.Element,
 	k desktopkit.Kit,
-	pal auditPalette,
+	pal Palette,
 	series []perfChartSeries,
 	tsMs int64,
 	window, unit string,
@@ -1188,7 +1188,7 @@ func sortPerfPlugins(plugins []engineapi.AuditPluginPerfSeries, sortCol string, 
 	return sorted
 }
 
-func (d *viewState) renderAuditPerfTable(k desktopkit.Kit, pal auditPalette, data engineapi.AuditPluginPerfResult, metas map[string]perfSeriesMeta) {
+func (d *Page) renderAuditPerfTable(k desktopkit.Kit, pal Palette, data engineapi.AuditPluginPerfResult, metas map[string]perfSeriesMeta) {
 	maxCPU := 5.0
 	var maxMem uint64 = 40 * 1024 * 1024
 	for _, p := range data.Plugins {
@@ -1221,8 +1221,8 @@ func (d *viewState) renderAuditPerfTable(k desktopkit.Kit, pal auditPalette, dat
 				ascending bool
 			}
 			ui.DynamicOn(func() sortOrder {
-				d.updates.audit.signal().Get()
-				return sortOrder{d.auditPerfSortCol(), d.audit.perf.sortAsc}
+				d.revision.Signal().Get()
+				return sortOrder{d.auditPerfSortCol(), d.perf.sortAsc}
 			}, func(order sortOrder) {
 				sorted := sortPerfPlugins(data.Plugins, order.column, order.ascending)
 				for i, p := range sorted {
@@ -1232,7 +1232,7 @@ func (d *viewState) renderAuditPerfTable(k desktopkit.Kit, pal auditPalette, dat
 		})
 	})
 }
-func (d *viewState) renderAuditPerfTableHeader(k desktopkit.Kit, pal auditPalette) {
+func (d *Page) renderAuditPerfTableHeader(k desktopkit.Kit, pal Palette) {
 	ui.Row().Style(style.Padding(9, 14), style.Gap(12), style.Align(style.Center), style.Background(pal.insetBg), style.Shadow(style.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: pal.sep, Inset: true})).Children(func() {
 		ui.Text(d.tr("进程 / 插件")).Key("h-plug").Style(style.FontSize(11), style.FontWeight(600), style.TextColor(k.Color("text-tertiary")), style.Grow(1), style.MinWidth(140), style.SingleLine(true))
 		ui.Text(d.tr("运行类型")).Key("h-rt").Style(style.FontSize(11), style.FontWeight(600), style.TextColor(k.Color("text-tertiary")), style.Width(76), style.NoShrink(true), style.SingleLine(true))
@@ -1242,8 +1242,8 @@ func (d *viewState) renderAuditPerfTableHeader(k desktopkit.Kit, pal auditPalett
 	})
 }
 
-func (d *viewState) renderPerfSortHeader(k desktopkit.Kit, col, accessLabel, displayLabel string, w float32) {
-	active := func() bool { d.updates.audit.signal().Get(); return d.auditPerfSortCol() == col }
+func (d *Page) renderPerfSortHeader(k desktopkit.Kit, col, accessLabel, displayLabel string, w float32) {
+	active := func() bool { d.revision.Signal().Get(); return d.auditPerfSortCol() == col }
 	accent := k.Color("accent-600")
 	if k.Dark {
 		accent = k.Color("accent-400")
@@ -1255,7 +1255,7 @@ func (d *viewState) renderPerfSortHeader(k desktopkit.Kit, col, accessLabel, dis
 			if !active() {
 				return displayLabel
 			}
-			if d.audit.perf.sortAsc {
+			if d.perf.sortAsc {
 				return displayLabel + " ↑"
 			}
 			return displayLabel + " ↓"
@@ -1268,16 +1268,16 @@ func (d *viewState) renderPerfSortHeader(k desktopkit.Kit, col, accessLabel, dis
 	})
 	btn.OnClick(func() {
 		if active() {
-			d.audit.perf.sortAsc = !d.audit.perf.sortAsc
+			d.perf.sortAsc = !d.perf.sortAsc
 		} else {
-			d.audit.perf.sortCol, d.audit.perf.sortAsc = col, false
+			d.perf.sortCol, d.perf.sortAsc = col, false
 		}
-		d.publishView()
+		d.Publish()
 	})
 }
-func (d *viewState) renderAuditPerfTableRow(
+func (d *Page) renderAuditPerfTableRow(
 	k desktopkit.Kit,
-	pal auditPalette,
+	pal Palette,
 	p engineapi.AuditPluginPerfSeries,
 	m perfSeriesMeta,
 	timestampsMs []int64,
@@ -1289,8 +1289,8 @@ func (d *viewState) renderAuditPerfTableRow(
 ) {
 	row := ui.ButtonBase().Key(p.ID).Label(m.name).Style(style.Padding(10, 14), style.Gap(12), style.Align(style.Center), style.Justify(style.Start),
 		style.Dynamic(func() style.Attr {
-			d.updates.audit.signal().Get()
-			if d.audit.perf.focusedSeries == p.ID {
+			d.revision.Signal().Get()
+			if d.perf.focusedSeries == p.ID {
 				return style.Background(pal.rowSelected)
 			}
 			return style.Hover(style.Background(pal.rowHoverBg))
@@ -1351,12 +1351,12 @@ func (d *viewState) renderAuditPerfTableRow(
 		})
 	})
 	row.OnClick(func() {
-		if d.audit.perf.focusedSeries == p.ID {
-			d.audit.perf.focusedSeries = ""
+		if d.perf.focusedSeries == p.ID {
+			d.perf.focusedSeries = ""
 		} else {
-			d.audit.perf.focusedSeries = p.ID
+			d.perf.focusedSeries = p.ID
 		}
-		d.publishView()
+		d.Publish()
 	})
 }
 
@@ -1370,7 +1370,7 @@ func renderPerfPluginTile(m perfSeriesMeta, size float32) {
 	})
 }
 
-func (d *viewState) renderPerfRuntimePill(k desktopkit.Kit, pal auditPalette, runtimeKind string) {
+func (d *Page) renderPerfRuntimePill(k desktopkit.Kit, pal Palette, runtimeKind string) {
 	label := d.tr("内置")
 	bg := pal.insetBg
 	fg := k.Color("text-secondary")
@@ -1471,7 +1471,7 @@ func renderPerfSparkline(values []float64, timestampsMs []int64, gaps []bool, ag
 	})
 }
 
-func (d *viewState) perfMemoryBasisLabel() string {
+func (d *Page) perfMemoryBasisLabel() string {
 	switch runtime.GOOS {
 	case "windows":
 		return d.tr("独占工作集")

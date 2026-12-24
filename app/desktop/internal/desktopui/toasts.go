@@ -249,7 +249,7 @@ func (d *viewState) syncRestartToast(active, restartService bool, key, title str
 
 func (d *viewState) toasterOverlay(k desktopkit.Kit) {
 	ctx := ui.Current()
-	ui.Watch(d.updates.shell.signal().Get, func(_, _ uint64) { d.syncStateToasts() })
+	ui.Watch(d.updates.shell.Signal().Get, func(_, _ uint64) { d.syncStateToasts() })
 	k.Toaster(&d.toasts, desktopkit.ToasterProps{
 		Position: desktopkit.ToastBottomCenter, Limit: desktopkit.DefaultToastLimit,
 		Duration: desktopkit.DefaultToastDuration, Label: d.tr("通知"), CloseLabel: d.tr("关闭提示"),

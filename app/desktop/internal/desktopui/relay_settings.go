@@ -409,7 +409,7 @@ func (d *viewState) relayQuotaSummary(k desktopkit.Kit, cfg *form.Fields, syncPa
 	m := d.relayUsageMetrics()
 	if m.maxBytes > 0 && int64(cfg.Sync.Relay.MaxBytes) > m.maxBytes {
 		ui.Row().Key("relay-max-conflict").Style(s.Wrap(true), s.Padding(10, 16), s.GapX(12), s.GapY(8), s.Align(s.Center), s.Background(k.Color("status-yellow-background")), s.MinWidth(0)).Children(func() {
-			ui.Textf(d.tr("当前套餐服务端单次上限为 %s，高于该上限的载荷将仅通过 P2P 直连发送。"), humanBytes(m.maxBytes)).Key("msg").
+			ui.Textf(d.tr("当前套餐服务端单次上限为 %s，高于该上限的载荷将仅通过 P2P 直连发送。"), desktopkit.FormatBytes(m.maxBytes)).Key("msg").
 				Style(s.FontSize(12), s.TextColor(k.Color("status-yellow-text")), s.Basis(180), s.Grow(1), s.MinWidth(0))
 		})
 	}
@@ -450,7 +450,7 @@ func (d *viewState) relayQuotaSummary(k desktopkit.Kit, cfg *form.Fields, syncPa
 				}
 			})
 
-			ui.Text(humanBytes(u.UsedBytes)+" / "+humanBytes(u.QuotaBytes)).Key("val").Style(s.FontSize(12), s.FontWeight(600), s.TextColor(valCol), s.SingleLine(true))
+			ui.Text(desktopkit.FormatBytes(u.UsedBytes)+" / "+desktopkit.FormatBytes(u.QuotaBytes)).Key("val").Style(s.FontSize(12), s.FontWeight(600), s.TextColor(valCol), s.SingleLine(true))
 			k.Button(d.tr("查看详情"), desktopkit.ButtonProps{
 				Size: desktopkit.SizeSmall,
 			}).Key("detail").OnClick(func() {

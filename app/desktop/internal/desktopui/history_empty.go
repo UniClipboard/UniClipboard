@@ -283,7 +283,7 @@ func (d *viewState) historyEmptyState(k desktopkit.Kit) {
 			shell := ui.Column().Key("empty-shell").Style(style.Width(style.Fill), style.MaxWidth(448), style.Align(style.Center), style.Margin(0, 0, 12, 0))
 			shell.Children(func() {
 				ui.Dynamic(func() {
-					d.updates.history.signal().Get()
+					d.updates.history.Signal().Get()
 					switch {
 					case d.isSearchUnavailableState():
 						d.renderEmptySearchUnavailable(k, p)

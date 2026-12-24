@@ -42,7 +42,7 @@ func (d *viewState) weTypePairingContent(k desktopkit.Kit, item localdata.Plugin
 	}
 	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("微信输入法共享空间")}, func() {
 		ui.DynamicOn(func() connection {
-			d.updates.plugins.signal().Get()
+			d.updates.plugins.Signal().Get()
 			if ch := d.channelForPlugin(item.ID); ch != nil {
 				return connection{true, ch.enabled, ch.name}
 			}
@@ -68,7 +68,7 @@ func (d *viewState) weTypePairingContent(k desktopkit.Kit, item localdata.Plugin
 				return
 			}
 			code := ui.NewSignal(p.code)
-			pairing := func() bool { d.updates.plugins.signal().Get(); return p.busy }
+			pairing := func() bool { d.updates.plugins.Signal().Get(); return p.busy }
 			busy := func() bool { return pairing() || d.pluginBusy() }
 			submit := func() {
 				if p.busy || l.busy || len(code.Peek()) != 6 {
@@ -107,7 +107,7 @@ func (d *viewState) weTypeConnectionOptions(k desktopkit.Kit, item localdata.Plu
 	k.Disclosure(d.tr("连接选项"), open, func() {
 		if canPair {
 			ui.Show(func() bool {
-				d.updates.plugins.signal().Get()
+				d.updates.plugins.Signal().Get()
 				return d.channelForPlugin(item.ID) == nil
 			}, func() {
 				k.Button(d.tr("恢复已有连接"), desktopkit.ButtonProps{}).Key("resume").

@@ -300,7 +300,7 @@ func (d *viewState) renderWaylandStatusPill(k desktopkit.Kit) {
 func (d *viewState) waylandShortcutSheet(k desktopkit.Kit) {
 	w := &d.shortcuts.wayland
 	wantOpen := func() bool {
-		d.updates.dialogs.signal().Get()
+		d.updates.dialogs.Signal().Get()
 		return d.page == "settings" && d.settings.Value == "shortcuts" && d.showWaylandShortcutExport() && w.sheetOpen
 	}
 	open := ui.NewSignal(ui.Untrack(wantOpen))
@@ -312,7 +312,7 @@ func (d *viewState) waylandShortcutSheet(k desktopkit.Kit) {
 			d.publishView()
 		},
 	}, func() {
-		ui.DynamicOn(d.updates.dialogs.signal().Get, func(_ uint64) {
+		ui.DynamicOn(d.updates.dialogs.Signal().Get, func(_ uint64) {
 			d.renderWaylandSheetBody(k, w.result.RenderResult)
 		})
 	})

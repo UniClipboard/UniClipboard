@@ -8,9 +8,24 @@ A case marked NOT_RUN still needs evidence for that endpoint.
 
 ## Next stage
 
-11. Move Audit and its page-local checks. Keep cross-page checks in the shell.
+12. Separate navigation, confirmation ownership, metadata and deadlines.
 
 ## History
+
+- Stage 11. The Audit page owns its layout, controls, filters, charts and
+  dialogs. The main window routes the original history ID and export
+  destination. The private service, software view and native idle cases
+  passed on macOS arm64. Runs `20261224T135322Z-ee7fd5a4` and
+  `20261224T154305Z-396fdb50` covered 7 and 13 cases. All 234 launcher
+  and 235 probe tests remain. Each list gained an Audit case entry.
+  Race checks and 1,320 DesignSpec frames passed. The original run showed
+  timestamp and preview readiness differences. With identical sample
+  timestamps and the first detail ready, all 216 Audit and Quick Panel
+  frames matched. The additional comparison used local fixture overlays.
+  The first race run exposed a test that called only the browser update.
+  The same failure reproduced twice on `da5b1bc99`. Commit `1cb77da98`
+  restored both panel polls without changing production or assertions.
+  Windows and Linux native acceptance remain NOT_RUN.
 
 - Stage 10. The baseline at `0dcb828b3` and the updated tree each passed
   `production-boundary`, `i18n`, `boardui-production-migration`,

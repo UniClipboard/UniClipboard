@@ -26,7 +26,7 @@ func (d *viewState) liveSettingsContent(k desktopkit.Kit, page string) {
 		d.groupedSettings(k, page)
 		return
 	}
-	ui.DynamicOn(d.updates.settings.signal().Get, func(_ uint64) { d.renderLiveSettingsContent(k, page) })
+	ui.DynamicOn(d.updates.settings.Signal().Get, func(_ uint64) { d.renderLiveSettingsContent(k, page) })
 }
 
 func (d *viewState) renderLiveSettingsContent(k desktopkit.Kit, page string) {
@@ -124,7 +124,7 @@ func (d *viewState) liveSettingsNumber(k desktopkit.Kit, save func(), id, label,
 }
 
 func (d *viewState) generalSettings(k desktopkit.Kit) {
-	revision := d.updates.settings.signal()
+	revision := d.updates.settings.Signal()
 	ui.DynamicOn(func() bool {
 		revision.Get()
 		return d.live.loaded
@@ -181,7 +181,7 @@ func (d *viewState) startupSettings(k desktopkit.Kit) {
 	// Retain the controls through unrelated view publications so a press
 	// and its release reach the same switch.
 	ui.DynamicOn(func() startupSettingsView {
-		d.updates.settings.signal().Get()
+		d.updates.settings.Signal().Get()
 		cfg := l.Settings.View().Config.Desktop
 		state := startupSettingsView{
 			mode: cfg.Mode, language: d.currentLanguage(),
@@ -405,7 +405,7 @@ func (d *viewState) syncFileLimitSettings(k desktopkit.Kit) {
 	}
 	// Keep the open list and its keyboard focus across unrelated refreshes.
 	ui.DynamicOn(func() limitView {
-		d.updates.settings.signal().Get()
+		d.updates.settings.Signal().Get()
 		return limitView{limit: l.Settings.View().Config.Sync.CrossNetworkFileMaxBytes, language: d.currentLanguage(), writePending: l.busy, disabled: l.showBusy()}
 	}, func(state limitView) {
 		liveSettingsGroup(k, "limits", d.tr("文件传输"), func() {
@@ -544,7 +544,7 @@ func (d *viewState) clearHistorySettingsRow(k desktopkit.Kit) {
 }
 
 func (d *viewState) groupedSettings(k desktopkit.Kit, page string) {
-	revision := d.updates.settings.signal()
+	revision := d.updates.settings.Signal()
 	ui.DynamicOn(func() bool {
 		revision.Get()
 		return d.live.loaded
@@ -661,7 +661,7 @@ func (d *viewState) quickPanelPositionSettings(k desktopkit.Kit) {
 	}
 	// Keep the menu mounted when background updates do not change these controls.
 	ui.DynamicOn(func() positionView {
-		d.updates.settings.signal().Get()
+		d.updates.settings.Signal().Get()
 		desktop := l.Settings.View().Config.Desktop
 		return positionView{
 			position:     desktop.QuickPanelPositionOrDefault(),

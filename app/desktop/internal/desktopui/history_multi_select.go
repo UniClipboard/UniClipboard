@@ -103,7 +103,7 @@ func (d *viewState) buildMultiSelectionSummary(ids []string) multiSelectionSumma
 			isLink = slices.Contains(liveItem.Tags, plugin.TagLink)
 			title = d.tr(kindName(kind))
 			if liveItem.TotalBytes > 0 {
-				size = humanBytes(liveItem.TotalBytes)
+				size = desktopkit.FormatBytes(liveItem.TotalBytes)
 			}
 		}
 
@@ -126,9 +126,9 @@ func (d *viewState) buildMultiSelectionSummary(ids []string) multiSelectionSumma
 	case !hasBytes:
 		summary.sizeLabel = "—"
 	case partialBytes:
-		summary.sizeLabel = humanBytes(totalBytes) + "+"
+		summary.sizeLabel = desktopkit.FormatBytes(totalBytes) + "+"
 	default:
-		summary.sizeLabel = humanBytes(totalBytes)
+		summary.sizeLabel = desktopkit.FormatBytes(totalBytes)
 	}
 	return summary
 }
@@ -243,7 +243,7 @@ func (d *viewState) renderMultiSelectionDetail(k desktopkit.Kit, ids []string) {
 	border := k.Color("separator-border")
 
 	stage := ui.Column().Key("detail-multi-stage").Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip))
-	desktopkit.ApplyStaleDimming(stage, func() bool { d.updates.history.signal().Get(); return d.live.showForegroundLoading() })
+	desktopkit.ApplyStaleDimming(stage, func() bool { d.updates.history.Signal().Get(); return d.live.showForegroundLoading() })
 	stage.Children(func() {
 		scroll := k.Scroll().Key("multi-selection-scroll").Style(style.Grow(1), style.MinHeight(0))
 		scroll.Children(func() {

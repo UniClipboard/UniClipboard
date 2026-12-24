@@ -1,4 +1,4 @@
-package desktopui
+package audit
 
 import (
 	"encoding/json"
@@ -38,12 +38,12 @@ func scenarioAuditPerfView(t *testing.T) {
 				{"wide", 1280, 820}, {"narrow", 760, 600},
 			} {
 				t.Run(theme+"/"+language.code+"/"+size.name, func(t *testing.T) {
-					d := newFixtureDesktop(t, "audit", theme)
-					setFixtureLanguage(&d.historyView, language.code)
-					d.audit.nav.Value = "perf"
-					d.live.Events.Close()
-					d.audit.Performance.Loaded = true
-					d.audit.Performance.Data = auditPerfViewFixture()
+					d := performanceFixture(theme)
+					d.language = language.code
+					d.nav.Value = "perf"
+
+					d.data.Performance.Loaded = true
+					d.data.Performance.Data = auditPerfViewFixture()
 					view := ui.NewTesterWith(func() { d.view() }, float32(size.width), float32(size.height), ui.TesterOptions{Dark: theme == "dark"})
 					t.Cleanup(view.Close)
 					view.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -71,11 +71,11 @@ func scenarioAuditPerfView(t *testing.T) {
 	}
 
 	t.Run("empty", func(t *testing.T) {
-		d := newFixtureDesktop(t, "audit", "light")
-		d.audit.nav.Value = "perf"
-		d.live.Events.Close()
-		d.audit.Performance.Loaded = true
-		d.audit.Performance.Data = engineapi.AuditPluginPerfResult{}
+		d := performanceFixture("light")
+		d.nav.Value = "perf"
+
+		d.data.Performance.Loaded = true
+		d.data.Performance.Data = engineapi.AuditPluginPerfResult{}
 		view := ui.NewTesterWith(func() { d.view() }, 760, 600, ui.TesterOptions{})
 		t.Cleanup(view.Close)
 		proof.Capture(t, view)
@@ -96,11 +96,11 @@ func scenarioAuditPerfAlignmentGate(t *testing.T) {
 		for _, width := range []int{760, 1280} {
 			for _, scale := range []float32{1, 2} {
 				t.Run(fmt.Sprintf("%s/%d/%.0fx", theme, width, scale), func(t *testing.T) {
-					d := newFixtureDesktop(t, "audit", theme)
-					d.audit.nav.Value = "perf"
-					d.live.Events.Close()
-					d.audit.Performance.Loaded = true
-					d.audit.Performance.Data = auditPerfViewFixture()
+					d := performanceFixture(theme)
+					d.nav.Value = "perf"
+
+					d.data.Performance.Loaded = true
+					d.data.Performance.Data = auditPerfViewFixture()
 					view := ui.NewTesterWith(func() { d.view() }, float32(width), 820, ui.TesterOptions{Dark: theme == "dark"})
 					t.Cleanup(view.Close)
 					view.SetScale(scale)
@@ -206,19 +206,19 @@ func scenarioAuditPerfPersistedHistoryView(t *testing.T) {
 	data.BackgroundWindow = nil
 	period := *auditPerfViewFixture().BackgroundWindow
 	period.Status = "interrupted"
-	d := newFixtureDesktop(t, "audit", "light")
-	d.audit.nav.Value = "perf"
-	d.live.Events.Close()
-	d.audit.Performance.Loaded = true
-	d.audit.perf.window = "custom"
-	d.audit.Performance.SinceMs = period.StartedAtMs - time.Minute.Milliseconds()
-	d.audit.Performance.UntilMs = period.EndedAtMs + time.Minute.Milliseconds()
-	d.audit.perf.customFrom = time.UnixMilli(d.audit.Performance.SinceMs).Local().Format("2006-01-02 15:04")
-	d.audit.perf.customUntil = time.UnixMilli(d.audit.Performance.UntilMs).Local().Format("2006-01-02 15:04")
-	d.audit.Performance.Data = data
-	d.audit.Performance.BackgroundLoaded = true
-	d.audit.Performance.Background = engineapi.AuditBackgroundPerfResult{Summary: &period, Sessions: []engineapi.AuditBackgroundPerfWindow{period}}
-	d.audit.perf.backgroundSelection = perfBackgroundSelectionKey(period)
+	d := performanceFixture("light")
+	d.nav.Value = "perf"
+
+	d.data.Performance.Loaded = true
+	d.perf.window = "custom"
+	d.data.Performance.SinceMs = period.StartedAtMs - time.Minute.Milliseconds()
+	d.data.Performance.UntilMs = period.EndedAtMs + time.Minute.Milliseconds()
+	d.perf.customFrom = time.UnixMilli(d.data.Performance.SinceMs).Local().Format("2006-01-02 15:04")
+	d.perf.customUntil = time.UnixMilli(d.data.Performance.UntilMs).Local().Format("2006-01-02 15:04")
+	d.data.Performance.Data = data
+	d.data.Performance.BackgroundLoaded = true
+	d.data.Performance.Background = engineapi.AuditBackgroundPerfResult{Summary: &period, Sessions: []engineapi.AuditBackgroundPerfWindow{period}}
+	d.perf.backgroundSelection = perfBackgroundSelectionKey(period)
 	view := ui.NewTesterWith(func() { d.view() }, 1280, 820, ui.TesterOptions{})
 	t.Cleanup(view.Close)
 	view.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -254,11 +254,11 @@ func scenarioAuditPerfNonmonotonicTimeHover(t *testing.T) {
 	}}
 	data.TotalCPUSeries = []float64{0, 10, 0}
 	data.TotalMemorySeries = []uint64{0, 19 * 1024 * 1024, 0}
-	d := newFixtureDesktop(t, "audit", "light")
-	d.audit.nav.Value = "perf"
-	d.live.Events.Close()
-	d.audit.Performance.Loaded = true
-	d.audit.Performance.Data = data
+	d := performanceFixture("light")
+	d.nav.Value = "perf"
+
+	d.data.Performance.Loaded = true
+	d.data.Performance.Data = data
 	view := ui.NewTesterWith(func() { d.view() }, 1280, 820, ui.TesterOptions{})
 	t.Cleanup(view.Close)
 	view.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -290,12 +290,12 @@ func scenarioAuditPerfExact1024Pulses(t *testing.T) {
 				{"wide", 1280, 820}, {"narrow", 760, 600},
 			} {
 				t.Run(theme+"/"+language.code+"/"+size.name, func(t *testing.T) {
-					d := newFixtureDesktop(t, "audit", theme)
-					setFixtureLanguage(&d.historyView, language.code)
-					d.audit.nav.Value = "perf"
-					d.live.Events.Close()
-					d.audit.Performance.Loaded = true
-					d.audit.Performance.Data = data
+					d := performanceFixture(theme)
+					d.language = language.code
+					d.nav.Value = "perf"
+
+					d.data.Performance.Loaded = true
+					d.data.Performance.Data = data
 					view := ui.NewTesterWith(func() { d.view() }, float32(size.width), float32(size.height), ui.TesterOptions{Dark: theme == "dark"})
 					t.Cleanup(view.Close)
 					view.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -418,11 +418,11 @@ func scenarioAuditPerfCueTimeAxis(t *testing.T) {
 		CPUSeries:    []float64{0, 10, 10, 0},
 		MemorySeries: []uint64{0, 19 * 1024 * 1024, 19 * 1024 * 1024, 0},
 	}}
-	d := newFixtureDesktop(t, "audit", "light")
-	d.audit.nav.Value = "perf"
-	d.live.Events.Close()
-	d.audit.Performance.Loaded = true
-	d.audit.Performance.Data = data
+	d := performanceFixture("light")
+	d.nav.Value = "perf"
+
+	d.data.Performance.Loaded = true
+	d.data.Performance.Data = data
 	view := ui.NewTesterWith(func() { d.view() }, 1280, 820, ui.TesterOptions{})
 	t.Cleanup(view.Close)
 	view.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})

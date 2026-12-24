@@ -87,7 +87,7 @@ func (d *viewState) cliInstallSettings(k desktopkit.Kit) {
 	}
 	c := ui.Current()
 	ui.DynamicOn(func() display {
-		d.updates.settings.signal().Get()
+		d.updates.settings.Signal().Get()
 		s := &d.cli
 		v := display{State: s.State, language: d.currentLanguage(), copied: s.copiedFallback,
 			read: s.Read != nil, install: s.Install != nil, remove: s.Remove != nil, hostBusy: d.live.showBusy()}

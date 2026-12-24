@@ -325,7 +325,7 @@ func pluginHowToCard(k desktopkit.Kit, steps []string) {
 	if k.Dark {
 		accentFg = k.Color("accent-400")
 	}
-	ui.Column().Style(s.Padding(12, 14), s.Radius(12), s.Background(deviceInspectorCardBg(k)), s.BorderWidth(1), s.BorderColor(deviceCardBorder(k)), s.Gap(9)).Children(func() {
+	ui.Column().Style(s.Padding(12, 14), s.Radius(12), s.Background(deviceInspectorCardBg(k)), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Gap(9)).Children(func() {
 		for i, step := range steps {
 			ui.Row().Key(strconv.Itoa(i)).Style(s.Gap(9), s.Align(s.Start)).Children(func() {
 
@@ -383,7 +383,7 @@ func (d *viewState) pluginsMarketplaceWorkspace(k desktopkit.Kit) {
 	d.pluginConfirmDialogs(k)
 	p := &d.pluginSettings
 	ui.DynamicOn(func() [2]string {
-		d.updates.plugins.signal().Get()
+		d.updates.plugins.Signal().Get()
 		return [2]string{p.id, p.view}
 	}, func(route [2]string) {
 		if p.showingMarketplace() {
@@ -404,11 +404,11 @@ func (d *viewState) marketplaceWorkspace(k desktopkit.Kit) {
 	}
 	query := ui.NewSignal(p.marketQuery)
 	filtered := ui.NewMemoFunc(func() []localdata.MarketplaceEntry {
-		d.updates.plugins.signal().Get()
+		d.updates.plugins.Signal().Get()
 		return d.live.Market.Filter(query.Get(), p.marketCategory, d.currentLanguage())
 	}, func(a, b []localdata.MarketplaceEntry) bool { return reflect.DeepEqual(a, b) })
 	selected := ui.NewMemoFunc(func() localdata.MarketplaceEntry {
-		d.updates.plugins.signal().Get()
+		d.updates.plugins.Signal().Get()
 		entries := filtered.Get()
 		for _, item := range entries {
 			if item.ID == p.marketSelected {
@@ -427,7 +427,7 @@ func (d *viewState) marketplaceWorkspace(k desktopkit.Kit) {
 	narrow := func() bool { return c.Size().Get().Width/zoomScale(d.zoomStep) < desktopkit.SinglePaneWidth }
 	ui.Column().Key("marketplace-workspace").Style(s.Background(k.WorkspaceSurface()), s.Grow(1), s.MinHeight(0), s.MinWidth(0)).Children(func() {
 		ui.Show(func() bool {
-			d.updates.plugins.signal().Get()
+			d.updates.plugins.Signal().Get()
 			return p.marketDetailOpen && selected.Get().ID != ""
 		}, func() {
 			ui.Show(func() bool { return !narrow() }, func() {
@@ -442,7 +442,7 @@ func (d *viewState) marketplaceWorkspace(k desktopkit.Kit) {
 		}, func() {
 			d.marketplaceFilters(k, query)
 			recommend := ui.NewMemo(func() bool {
-				d.updates.plugins.signal().Get()
+				d.updates.plugins.Signal().Get()
 				return p.marketCategory == "all" && strings.TrimSpace(query.Get()) == ""
 			})
 			d.marketplaceList(k, filtered.Get, recommend.Get)
@@ -457,7 +457,7 @@ func (d *viewState) marketplaceInspector(k desktopkit.Kit, selected func() local
 		installing, cancelling, paired bool
 	}
 	current := ui.NewMemoFunc(func() presentation {
-		d.updates.plugins.signal().Get()
+		d.updates.plugins.Signal().Get()
 		entry := selected()
 		item, _ := d.installedExternalPlugin(entry.ID)
 		task := d.pluginInstallTask(entry.ID)
@@ -530,7 +530,7 @@ func (d *viewState) marketplaceFilters(k desktopkit.Kit, query *ui.Signal[string
 					accentFg = k.Color("accent-400")
 				}
 				for _, cat := range cats {
-					active := func() bool { d.updates.plugins.signal().Get(); return p.marketCategory == cat.id }
+					active := func() bool { d.updates.plugins.Signal().Get(); return p.marketCategory == cat.id }
 					chip := ui.ButtonBase().Key("chip-"+cat.id).Label(d.tr(cat.label)).AccessSelected(active).
 						Style(s.Height(26), s.Padding(0, 11), s.Radius(999), s.Background(func() s.Color {
 							if active() {
@@ -541,7 +541,7 @@ func (d *viewState) marketplaceFilters(k desktopkit.Kit, query *ui.Signal[string
 							if active() {
 								return accentEdge
 							}
-							return deviceCardBorder(k)
+							return desktopkit.CardBorder(k)
 						}), s.Align(s.Center), s.Justify(s.Center))
 					chip.Children(func() {
 						k.Text(d.tr(cat.label), desktopkit.TextProps{Role: desktopkit.RoleCaption}).Key("l").Style(s.TextColor(func() s.Color {
@@ -579,13 +579,13 @@ func (d *viewState) marketplaceList(k desktopkit.Kit, entries func() []localdata
 			ui.Column().Key("market-cards-pad").Style(s.Padding(16, desktopkit.WorkspaceInset, 20, desktopkit.WorkspaceInset), s.MinWidth(0)).Children(func() {
 				marketplaceColumn(func() {
 					ui.DynamicOn(func() int {
-						d.updates.plugins.signal().Get()
+						d.updates.plugins.Signal().Get()
 						return d.pluginUpdateCount()
 					}, func(count int) { d.marketplaceUpdateBanner(k, count) })
 					k.LazyLoad(desktopkit.LazyLoadProps{
 						Label: d.tr("正在加载插件市场…"),
 						ReadPhase: func() desktopkit.LazyLoadPhase {
-							d.updates.plugins.signal().Get()
+							d.updates.plugins.Signal().Get()
 							return d.live.marketplaceLazyPhase()
 						},
 					}, func() {
@@ -602,7 +602,7 @@ func (d *viewState) marketplaceList(k desktopkit.Kit, entries func() []localdata
 						})
 					}, func() {
 						ui.Show(func() bool { return len(entries()) == 0 }, func() {
-							ui.Column().Key("market-empty").Style(s.Padding(32, 20), s.Radius(13), s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(deviceCardBorder(k)), s.Align(s.Center), s.Gap(6)).Children(func() {
+							ui.Column().Key("market-empty").Style(s.Padding(32, 20), s.Radius(13), s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Align(s.Center), s.Gap(6)).Children(func() {
 								k.Text(d.tr("无匹配插件"), desktopkit.TextProps{Emphasized: true}).Key("t")
 								k.Text(d.tr("尝试更换关键词或切换分类。"), secondary).Key("d")
 							})
@@ -681,7 +681,7 @@ func (d *viewState) marketplaceCardTitle(k desktopkit.Kit, entry localdata.Marke
 
 func (d *viewState) marketplaceCard(k desktopkit.Kit, entry localdata.MarketplaceEntry, featured bool) {
 	icon, tone := pluginPresentationIcon(entry.Category, entry.Capabilities, entry.Icon)
-	tile := ui.Column().Key(entry.ID).Style(s.MinWidth(0), s.Radius(16), s.BorderWidth(1), s.BorderColor(deviceCardBorder(k)), s.Background(deviceCardBg(k)), s.Hover(s.BorderColor(deviceCardBorderHover(k))))
+	tile := ui.Column().Key(entry.ID).Style(s.MinWidth(0), s.Radius(16), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Background(deviceCardBg(k)), s.Hover(s.BorderColor(deviceCardBorderHover(k))))
 	if featured {
 		accent, edge := deviceAccentSurface(k)
 		tile.Role(ui.RoleGroup).Label(d.tr("官方推荐")).Style(s.BorderColor(edge), ui.GradientFill(ui.LinearGradient{Angle: 110, Stops: []ui.GradientStop{{Color: accent, At: 0}, {Color: edge, At: 1}}}))
@@ -690,7 +690,7 @@ func (d *viewState) marketplaceCard(k desktopkit.Kit, entry localdata.Marketplac
 	}
 	tile.Children(func() {
 		card := ui.ButtonBase().Key("open").Label(entry.Name).AccessSelected(func() bool {
-			d.updates.plugins.signal().Get()
+			d.updates.plugins.Signal().Get()
 			return d.pluginSettings.marketSelected == entry.ID
 		}).Style(s.Direction(s.Vertical), s.Grow(1), s.Align(s.Stretch), s.MinWidth(0), s.Gap(10), s.Padding(13, 15), s.Radius(15)).FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
 		card.Children(func() {
@@ -699,7 +699,7 @@ func (d *viewState) marketplaceCard(k desktopkit.Kit, entry localdata.Marketplac
 			}
 
 			ui.Row().Key("head").Style(s.Align(s.Center), s.Gap(12), s.MinWidth(0)).Children(func() {
-				ui.DynamicOn(func() ui.ImageSource { d.updates.plugins.signal().Get(); return d.marketplacePluginImage(entry) }, func(image ui.ImageSource) { pluginIconTile(k, icon, tone, 40, image) })
+				ui.DynamicOn(func() ui.ImageSource { d.updates.plugins.Signal().Get(); return d.marketplacePluginImage(entry) }, func(image ui.ImageSource) { pluginIconTile(k, icon, tone, 40, image) })
 				d.marketplaceCardTitle(k, entry, featured)
 				if entry.Official && !featured {
 					k.Tag(d.tr("官方"), desktopkit.TagProps{Color: "blue"}).Key("off")
@@ -722,7 +722,7 @@ func (d *viewState) marketplaceCard(k desktopkit.Kit, entry localdata.Marketplac
 				category.Style(s.Grow(1))
 			}
 			ui.DynamicOn(func() pluginHeaderBadge {
-				d.updates.plugins.signal().Get()
+				d.updates.plugins.Signal().Get()
 				return d.marketplaceBadge(entry)
 			}, func(status pluginHeaderBadge) {
 				if status.text != "" {
@@ -977,7 +977,7 @@ func (d *viewState) marketplaceDetailContent(k desktopkit.Kit, entry localdata.M
 func (d *viewState) marketplaceSourceSection(k desktopkit.Kit, entry localdata.MarketplaceEntry) {
 	p := &d.pluginSettings
 	ui.Box().Key("tech-div").Style(s.Height(1), s.Width(s.Fill), s.Background(k.Color("separator-border")))
-	ui.DynamicOn(func() bool { d.updates.plugins.signal().Get(); return p.marketTechOpen }, func(open bool) {
+	ui.DynamicOn(func() bool { d.updates.plugins.Signal().Get(); return p.marketTechOpen }, func(open bool) {
 		techIcon := desktopkit.IconChevronRight
 		if open {
 			techIcon = desktopkit.IconChevronDown
@@ -1054,7 +1054,7 @@ func (d *viewState) pipelineOverviewCard(k desktopkit.Kit) {
 		{"3", d.tr("本地保存"), true},
 		{"4", d.tr("同步发送 & 异步富化"), true},
 	}
-	ui.Column().Style(s.Padding(16, 18), s.Radius(13), s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(deviceCardBorder(k)), s.Gap(12)).Children(func() {
+	ui.Column().Style(s.Padding(16, 18), s.Radius(13), s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Gap(12)).Children(func() {
 		ui.Row().Key("pipeline-flow").Style(s.Wrap(true), s.Gap(6), s.Align(s.Center)).Children(func() {
 
 			for i, step := range pipeSteps {
@@ -1068,7 +1068,7 @@ func (d *viewState) pipelineOverviewCard(k desktopkit.Kit) {
 					numBg = deviceCardBg(k)
 					numFg = k.Color("text-tertiary")
 				}
-				ui.Row().Key(fmt.Sprintf("step-%d", i)).Style(s.Padding(6, 10), s.Radius(9), s.Background(deviceInsetBg(k, false)), s.BorderWidth(1), s.BorderColor(deviceCardBorder(k)), s.Gap(7), s.Align(s.Center)).Children(func() {
+				ui.Row().Key(fmt.Sprintf("step-%d", i)).Style(s.Padding(6, 10), s.Radius(9), s.Background(deviceInsetBg(k, false)), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Gap(7), s.Align(s.Center)).Children(func() {
 
 					ui.Box().Key("n").Style(s.Width(18), s.Height(18), s.Radius(9), s.Background(numBg), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
 						k.Text(step.num, desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).Key("t").Style(s.TextColor(numFg))
@@ -1209,7 +1209,7 @@ func (d *viewState) pluginMirrorSettingsGroup(k desktopkit.Kit, cfg form.Fields)
 				d.applyPluginMirrorMode(mode)
 			}, k).Key("plugin-mirror-mode")
 		}).Key("plugin-mirror-select")
-		ui.Show(func() bool { d.updates.plugins.signal().Get(); return p.mirrorCustomOpen }, func() {
+		ui.Show(func() bool { d.updates.plugins.Signal().Get(); return p.mirrorCustomOpen }, func() {
 			d.pluginMirrorCustomForm(k)
 		})
 	}).Key("plugin-mirror-group")
@@ -1317,7 +1317,7 @@ func (d *viewState) pluginsAdvancedView(k desktopkit.Kit, cfg form.Fields) {
 // the workspace's dialog state, which is also changed by asynchronous results.
 func (d *viewState) pluginDialogOpen(current *bool) *ui.Signal[bool] {
 	open := ui.NewSignal(*current)
-	ui.Watch(func() bool { d.updates.plugins.signal().Get(); return *current }, func(next, _ bool) { open.Set(next) })
+	ui.Watch(func() bool { d.updates.plugins.Signal().Get(); return *current }, func(next, _ bool) { open.Set(next) })
 	ui.Watch(open.Get, func(next, _ bool) {
 		if *current != next {
 			*current = next
@@ -1343,7 +1343,7 @@ func (d *viewState) pluginManualInstallDialog(k desktopkit.Kit) {
 		enable := ui.NewSignal(p.manualEnable)
 		type installState struct{ active, cancelling bool }
 		installing := func() installState {
-			d.updates.plugins.signal().Get()
+			d.updates.plugins.Signal().Get()
 			task := d.pluginInstallTask(strings.TrimSpace(repo.Get()))
 			return installState{task != nil, task != nil && task.Cancelling}
 		}
@@ -1395,7 +1395,7 @@ func (d *viewState) pluginConfirmDialogs(k desktopkit.Kit) {
 	d.managementModal(k)
 	p := &d.pluginSettings
 	ui.DynamicOn(func() [2]string {
-		d.updates.plugins.signal().Get()
+		d.updates.plugins.Signal().Get()
 		return [2]string{p.uninstallID, p.uninstallName}
 	}, func(target [2]string) {
 		k.AlertDialog(desktopkit.AlertDialogProps{
@@ -1408,7 +1408,7 @@ func (d *viewState) pluginConfirmDialogs(k desktopkit.Kit) {
 		}, nil)
 	})
 	ui.DynamicOn(func() [3]string {
-		d.updates.plugins.signal().Get()
+		d.updates.plugins.Signal().Get()
 		return [3]string{p.rollbackID, p.rollbackName, p.rollbackVer}
 	}, func(target [3]string) {
 		k.AlertDialog(desktopkit.AlertDialogProps{

@@ -4,6 +4,8 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
+
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cloud"
 )
@@ -132,23 +134,23 @@ func (d *viewState) openPluginSettings(instanceID string) {
 	d.publishView()
 }
 
-func (d *viewState) settingsWorkspace(k desktopkit.Kit) workspaceView {
+func (d *viewState) settingsWorkspace(k desktopkit.Kit) frame.Workspace {
 	if d.settings.Value == "" || d.settings.Value == "plugins" {
 		d.settings.Value = "general"
 	}
 	readSections := func() []desktopkit.SidebarNavSection {
-		d.updates.settings.signal().Get()
+		d.updates.settings.Signal().Get()
 		sections, _ := d.settingsSidebarSections()
 		return sections
 	}
 	readTitle := func() string {
-		d.updates.settings.signal().Get()
+		d.updates.settings.Signal().Get()
 		_, title := d.settingsSidebarSections()
 		return title
 	}
 	title := ui.Untrack(readTitle)
-	return workspaceView{
-		props: desktopkit.SplitViewProps{
+	return frame.Workspace{
+		Props: desktopkit.SplitViewProps{
 			ReadTitle: readTitle, SidebarToggleLabel: d.tr("切换设置侧栏"),
 			Sidebar: func() {
 				k.SidebarNav(&d.settings, desktopkit.SidebarNavProps{
@@ -167,10 +169,10 @@ func (d *viewState) settingsWorkspace(k desktopkit.Kit) workspaceView {
 				}).Style(style.Grow(1))
 			},
 		},
-		body: func() {
+		Body: func() {
 			k.Pane(desktopkit.PaneProps{Kind: desktopkit.PaneMain, Label: title}, func() {
 				ui.DynamicOn(func() string {
-					d.updates.settings.signal().Get()
+					d.updates.settings.Signal().Get()
 					return d.settings.Value
 				}, func(page string) {
 					k.SettingsContent(desktopkit.SettingsContentProps{Label: ui.Untrack(readTitle)}, func() {

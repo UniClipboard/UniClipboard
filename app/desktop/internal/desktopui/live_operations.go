@@ -147,7 +147,7 @@ func (d *viewState) deliveryTargetItem(idPrefix string, t delivery.Target) deskt
 		if p == nil || p.TotalBytes <= 0 {
 			return ""
 		}
-		return humanBytes(p.BytesSent) + " / " + humanBytes(p.TotalBytes)
+		return desktopkit.FormatBytes(p.BytesSent) + " / " + desktopkit.FormatBytes(p.TotalBytes)
 	}
 	switch t.State {
 	case engineapi.TargetQueued:
@@ -244,7 +244,7 @@ func (d *viewState) historyBackendItems(v *entry) []desktopkit.DeliveryTargetIte
 }
 
 func (d *viewState) renderDeliverySection(k desktopkit.Kit, v *entry, inDrawer bool, open *ui.Signal[bool]) {
-	revision := d.updates.history.signal()
+	revision := d.updates.history.Signal()
 	props := ui.NewMemoFunc(func() desktopkit.DeliveryCardProps {
 		revision.Get()
 		return d.deliveryCardProps(v)

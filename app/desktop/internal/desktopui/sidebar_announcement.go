@@ -36,7 +36,7 @@ func (s *Desktop) SetAnnouncementFetcher(fetch about.AnnouncementSource) {
 }
 
 func (d *viewState) floatingAnnouncement(k desktopkit.Kit) {
-	revision := d.updates.shell.signal()
+	revision := d.updates.shell.Signal()
 	a := &d.announcement
 
 	// Hold this card through its exit before choosing another announcement.
@@ -113,7 +113,7 @@ func (d *viewState) floatingAnnouncement(k desktopkit.Kit) {
 
 func (d *viewState) announcementDetailSheet(k desktopkit.Kit) {
 	a := &d.announcement
-	revision := d.updates.shell.signal()
+	revision := d.updates.shell.Signal()
 	ui.DynamicOn(func() about.Announcement {
 		revision.Get()
 		return a.detailItem

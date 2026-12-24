@@ -182,8 +182,8 @@ func scenarioI18n(t *testing.T) {
 						if err := tt.Click(d.tr("审计日志")); err != nil {
 							t.Fatal(err)
 						}
-						waitFixtureView(t, tt, func() bool { return tt.HasText(d.auditTraceTitle(trace)) })
-						if err := tt.Click(d.auditTraceTitle(trace)); err != nil {
+						waitFixtureView(t, tt, func() bool { return tt.HasText(d.audit.TraceTitle(trace)) })
+						if err := tt.Click(d.audit.TraceTitle(trace)); err != nil {
 							t.Fatal(err)
 						}
 						waitFixtureView(t, tt, func() bool { return tt.HasText(d.tr("① Capture · 本机捕获")) })
@@ -192,7 +192,7 @@ func scenarioI18n(t *testing.T) {
 								t.Fatalf("missing audit label: %s", label)
 							}
 						}
-						if !tt.HasText(d.auditTraceTitle(trace)) || !strings.Contains(d.auditTraceTitle(trace), trace.SourceAppName) {
+						if !tt.HasText(d.audit.TraceTitle(trace)) || !strings.Contains(d.audit.TraceTitle(trace), trace.SourceAppName) {
 							t.Fatal("audit source application name changed")
 						}
 						proof.Capture(t, tt)

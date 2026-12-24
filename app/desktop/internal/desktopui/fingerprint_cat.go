@@ -612,7 +612,7 @@ func (d *viewState) fingerprintGrid(k desktopkit.Kit, fp string, checked *ui.Sig
 					}
 					_, hoverEdge := deviceAccentSurface(k)
 					hovered := ui.NewSignal(false)
-					edge := deviceCardBorder(k)
+					edge := desktopkit.CardBorder(k)
 					border := func() s.Color {
 						if selected() {
 							return okDot

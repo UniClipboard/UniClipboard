@@ -17,6 +17,8 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/notifications"
 	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
+	auditui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/audit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/localdata"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
@@ -63,19 +65,6 @@ type linkPreviewInfo struct {
 	canonical   string
 	favicon     ui.ImageSource
 	thumbnail   *historyImage
-}
-
-func humanBytes(n int64) string {
-	const u = "KMGT"
-	if n < 1024 {
-		return fmt.Sprintf("%d B", n)
-	}
-	f, i := float64(n)/1024, 0
-	for f >= 1024 && i < len(u)-1 {
-		f /= 1024
-		i++
-	}
-	return fmt.Sprintf("%.1f %cB", f, u[i])
 }
 
 type deviceBinding struct {
@@ -203,7 +192,7 @@ type viewState struct {
 	notifications      notifications.PermissionSession
 	cli                cliInstallState
 	relay              relaySettingsState
-	audit              *auditWorkspaceState
+	audit              *auditui.Page
 
 	globalShortcutConflicts                                             func() []GlobalShortcutConflict
 	retryGlobalShortcuts                                                func()
@@ -315,7 +304,7 @@ func (d *viewState) view() ui.Element {
 	d.applyLive()
 	appearanceChanged := ui.NewSignal(d.appearance())
 	d.updates.appearance = appearanceChanged
-	dialogs := d.updates.dialogs.signal()
+	dialogs := d.updates.dialogs.Signal()
 	workspace := ui.NewSignal(workspaceLayout{d.page, d.compact, d.ultraNarrow})
 	d.workspaceLayout = workspace
 	d.syncWorkspace()
@@ -385,9 +374,9 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 		commands, settingsEscape, pluginsEscape, devicesEscape bool
 	}
 	ui.DynamicOn(func() shortcuts {
-		d.updates.shell.signal().Get()
+		d.updates.shell.Signal().Get()
 		if d.quickLook || d.tagsOpen || d.tagEditor.open || d.actionResult.open || d.announcement.detailOpen || d.deviceTask != "" || d.confirm != "" ||
-			d.live.Updates.ConfirmingAlpha || d.about.manualUpdateOpen || d.backup.confirmOpen || (d.audit != nil && d.audit.management.dialogOpen()) || d.lightweightClose.open {
+			d.live.Updates.ConfirmingAlpha || d.about.manualUpdateOpen || d.backup.confirmOpen || (d.page == "audit" && d.audit != nil && d.audit.DialogOpen()) || d.lightweightClose.open {
 			return shortcuts{}
 		}
 		editing := d.page == "settings" && d.shortcutEditor.id != ""
@@ -450,16 +439,10 @@ func (d *viewState) escapePluginWorkspace(c *ui.Context) {
 	d.returnToHistory()
 }
 
-type workspaceView struct {
-	props   desktopkit.SplitViewProps
-	body    func()
-	overlay func()
-}
-
 func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
 	leading := d.leadingToolbar()
 	trailing := d.trailingToolbar()
-	var ws workspaceView
+	var ws frame.Workspace
 	switch d.page {
 	case "history":
 		ws = d.historyWorkspace(k, leading, trailing)
@@ -468,7 +451,7 @@ func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
 	case "plugins":
 		ws = d.pluginsWorkspace(k)
 	case "audit":
-		ws = d.auditWorkspace(k)
+		ws = d.audit.Workspace(k)
 	case "settings":
 		ws = d.settingsWorkspace(k)
 	default:
@@ -476,38 +459,38 @@ func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
 		ws = d.historyWorkspace(k, leading, trailing)
 	}
 	scale := zoomScale(d.zoomStep)
-	ws.props.ContentScale = scale
+	ws.Props.ContentScale = scale
 	if d.windowCornerRadius != nil {
 		if r := d.windowCornerRadius(); r > 0 {
-			ws.props.WorkspaceCornerRadius = r / scale
+			ws.Props.WorkspaceCornerRadius = r / scale
 		}
 	}
-	ws.props.ToolbarLeadingControls = leading
-	ws.props.ToolbarTrailing = trailing
-	ws.props.HostLeadingWidth = d.hostLeadingW
-	ws.props.HostTrailingWidth = d.hostTrailingW
-	ws.props.ActivityRail = func() {
+	ws.Props.ToolbarLeadingControls = leading
+	ws.Props.ToolbarTrailing = trailing
+	ws.Props.HostLeadingWidth = d.hostLeadingW
+	ws.Props.HostTrailingWidth = d.hostTrailingW
+	ws.Props.ActivityRail = func() {
 		d.renderActivityRail(k, false)
 	}
-	ws.props.ActivityRailHidden = d.ultraNarrow
-	ws.props.SidebarHidden = func() bool {
-		d.updates.shell.signal().Get()
+	ws.Props.ActivityRailHidden = d.ultraNarrow
+	ws.Props.SidebarHidden = func() bool {
+		d.updates.shell.Signal().Get()
 		return d.sidebarHidden
 	}
-	ws.props.OnSidebarHidden = func(hidden bool) {
+	ws.Props.OnSidebarHidden = func(hidden bool) {
 		d.sidebarHidden = hidden
 		d.publishView()
 	}
-	ws.props.SidebarOverlay = d.compact
-	if ws.props.SidebarToggleLabel == "" {
-		ws.props.SidebarToggleLabel = d.tr("切换侧栏")
+	ws.Props.SidebarOverlay = d.compact
+	if ws.Props.SidebarToggleLabel == "" {
+		ws.Props.SidebarToggleLabel = d.tr("切换侧栏")
 	}
-	ws.props.SidebarBadge = d.workspaceSidebarBadge()
-	ws.props.SidebarHeader = d.ultraNarrowRailHeader(k)
+	ws.Props.SidebarBadge = d.workspaceSidebarBadge()
+	ws.Props.SidebarHeader = d.ultraNarrowRailHeader(k)
 
-	k.SplitView(ws.props, ws.body).Key("workspace-shell")
-	if ws.overlay != nil {
-		ws.overlay()
+	k.SplitView(ws.Props, ws.Body).Key("workspace-shell")
+	if ws.Overlay != nil {
+		ws.Overlay()
 	}
 }
 

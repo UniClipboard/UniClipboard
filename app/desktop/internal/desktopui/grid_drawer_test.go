@@ -296,7 +296,7 @@ func TestOtherPagesDarkAudit(t *testing.T) {
 }
 
 func TestLiveProductionParityHelpers(t *testing.T) {
-	// 1. projectHistory formats TotalBytes with humanBytes for readable cards and facts.
+	// 1. projectHistory formats TotalBytes with desktopkit.FormatBytes for readable cards and facts.
 	small := projectHistory(api.HistoryItem{ID: "a", Kind: "text", TotalBytes: 42})
 	if small.size != "42 B" {
 		t.Fatalf("small size=%q, want 42 B", small.size)

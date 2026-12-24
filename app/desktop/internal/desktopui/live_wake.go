@@ -122,11 +122,8 @@ func (d *viewState) workspaceDeadline(due time.Time) time.Time {
 	if l.Cloud.Busy() {
 		due = indicatorDeadline(due, l.Cloud.BusySince)
 	}
-	if l.audit != nil && l.audit.Visible() {
-		due = earlier(due, l.audit.Deadline())
-		for _, started := range []time.Time{d.audit.WriteSince, d.audit.ExportSince, d.audit.DetailLoadingSince, d.audit.Performance.LoadingSince} {
-			due = indicatorDeadline(due, started)
-		}
+	if d.audit != nil {
+		due = earlier(due, d.audit.Deadline())
 	}
 	due = earlier(due, l.Devices.Pairing.Deadline(d.invitationVisible(), d.inviteMode == "ticket"))
 	if d.workspaceLayout != nil && d.page == "settings" && d.settings.Value == "diagnostics" {

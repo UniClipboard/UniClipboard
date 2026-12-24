@@ -119,7 +119,7 @@ func (d *viewState) focusHistoryItem(id string) {
 
 func (d *viewState) actionResultDialog(k desktopkit.Kit) {
 	c := ui.Current()
-	revision := d.updates.dialogs.signal()
+	revision := d.updates.dialogs.Signal()
 	open := ui.NewSignal(false)
 	presented := ui.NewSignal(actionResultState{})
 	copied := ui.NewSignal(false)
@@ -236,7 +236,7 @@ func (d *viewState) renderActionResultCopy(k desktopkit.Kit, native boardui.Kit,
 			}
 			return d.tr("复制")
 		}, func() boardui.ButtonProps {
-			d.updates.dialogs.signal().Get()
+			d.updates.dialogs.Signal().Get()
 			variant := "primary"
 			if copied() {
 				variant = "secondary"

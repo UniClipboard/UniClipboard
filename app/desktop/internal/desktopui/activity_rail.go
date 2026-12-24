@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
@@ -112,7 +113,7 @@ func (d *viewState) switchWorkspace(target string) {
 		d.openPluginSettings("")
 	case "audit":
 		if d.page == "audit" {
-			d.refreshAudit()
+			d.audit.Refresh()
 		} else {
 			d.setWorkspace("audit")
 		}
@@ -207,7 +208,7 @@ func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []deskto
 			Icon:   desktopkit.IconShield,
 			Active: d.page == "audit",
 		}
-		if d.audit.Availability.Degraded {
+		if d.audit.Degraded() {
 			warn := desktopkit.StatusWarning
 			auditItem.Indicator = &warn
 		}
@@ -232,7 +233,7 @@ func (d *viewState) renderActivityRail(k desktopkit.Kit, compactStrip bool) {
 	k.ActivityRail(desktopkit.ActivityRailProps{
 		Label: d.tr("工作区"),
 		ReadItems: func() ([]desktopkit.ActivityRailItem, []desktopkit.ActivityRailItem) {
-			d.updates.shell.signal().Get()
+			d.updates.shell.Signal().Get()
 			return d.activityRailItems()
 		},
 		CompactStrip: compactStrip,
@@ -268,7 +269,7 @@ func (d *viewState) ultraNarrowRailHeader(k desktopkit.Kit) func() {
 	}
 }
 
-func (d *viewState) pluginsWorkspace(k desktopkit.Kit) workspaceView {
+func (d *viewState) pluginsWorkspace(k desktopkit.Kit) frame.Workspace {
 	p := &d.pluginSettings
 	if p.id == "" && p.view == "" {
 		p.view = "marketplace"
@@ -278,10 +279,10 @@ func (d *viewState) pluginsWorkspace(k desktopkit.Kit) workspaceView {
 	var detailOpen func() bool
 
 	if p.showingMarketplace() {
-		detailOpen = func() bool { d.updates.shell.signal().Get(); return p.marketDetailOpen }
+		detailOpen = func() bool { d.updates.shell.Signal().Get(); return p.marketDetailOpen }
 	}
 	readTitle := func() string {
-		d.updates.shell.signal().Get()
+		d.updates.shell.Signal().Get()
 		switch {
 		case p.id != "":
 			if entry, ok := builtinPluginByID(p.id); ok {
@@ -316,12 +317,12 @@ func (d *viewState) pluginsWorkspace(k desktopkit.Kit) workspaceView {
 	}
 
 	title := ui.Untrack(readTitle)
-	return workspaceView{
-		props: desktopkit.SplitViewProps{
+	return frame.Workspace{
+		Props: desktopkit.SplitViewProps{
 			Toolbar:   toolbar,
 			ReadTitle: readTitle,
 			ReadToolbarLoading: func() bool {
-				d.updates.shell.signal().Get()
+				d.updates.shell.Signal().Get()
 				return d.live.showMarketplaceToolbarLoading()
 			},
 			DetailOpen: detailOpen,
@@ -373,7 +374,7 @@ func (d *viewState) pluginsWorkspace(k desktopkit.Kit) workspaceView {
 				}).Key("plugins-nav").Style(style.Grow(1))
 			},
 		},
-		body: func() {
+		Body: func() {
 			k.Pane(desktopkit.PaneProps{Kind: desktopkit.PaneMain, Label: title}, func() {
 				if p.showingMarketplace() {
 					d.pluginsMarketplaceWorkspace(k)
@@ -388,7 +389,7 @@ func (d *viewState) pluginsWorkspace(k desktopkit.Kit) workspaceView {
 }
 
 func (d *viewState) pluginSidebarCount(id string) string {
-	d.updates.shell.signal().Get()
+	d.updates.shell.Signal().Get()
 	if id != "marketplace" || d.pluginUpdateCount() > 0 || len(d.live.Market.Catalog.Plugins) == 0 {
 		return ""
 	}
@@ -409,7 +410,7 @@ func (d *viewState) renderPluginSidebarLeading(k desktopkit.Kit, item desktopkit
 }
 
 func (d *viewState) pluginSidebarSections() []desktopkit.SidebarNavSection {
-	d.updates.shell.signal().Get()
+	d.updates.shell.Signal().Get()
 
 	marketItem := desktopkit.SidebarNavItem{
 		ID:     "marketplace",

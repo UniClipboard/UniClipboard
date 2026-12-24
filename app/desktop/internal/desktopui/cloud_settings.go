@@ -403,10 +403,10 @@ func (d *viewState) cloudQuotaMeter(k desktopkit.Kit, m relayUsageSummary) {
 	block.Children(func() {
 		ui.Row().Key("head").Style(style.Wrap(true), style.Align(style.Baseline), style.Justify(style.SpaceBetween), style.Gap(8), style.MinWidth(0)).Children(func() {
 			ui.Row().Key("left").Style(style.Wrap(true), style.Align(style.Baseline), style.Gap(7)).Children(func() {
-				ui.Text(humanBytes(u.UsedBytes)).Key("primary").Style(style.FontSize(20), style.FontWeight(700), style.TextColor(k.Color("text-primary")))
+				ui.Text(desktopkit.FormatBytes(u.UsedBytes)).Key("primary").Style(style.FontSize(20), style.FontWeight(700), style.TextColor(k.Color("text-primary")))
 				k.Text(d.tr("本月已用"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("sub")
 			})
-			capLabel := fmt.Sprintf("%s %s (%s)", d.tr("额度"), humanBytes(u.QuotaBytes), m.pctLabel)
+			capLabel := fmt.Sprintf("%s %s (%s)", d.tr("额度"), desktopkit.FormatBytes(u.QuotaBytes), m.pctLabel)
 			k.Text(capLabel, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("cap")
 		})
 
@@ -424,9 +424,9 @@ func (d *viewState) cloudQuotaMeter(k desktopkit.Kit, m relayUsageSummary) {
 				id, label, value string
 				col              style.Color
 			}{
-				{"remaining", d.tr("剩余可用"), humanBytes(m.remaining), remCol},
+				{"remaining", d.tr("剩余可用"), desktopkit.FormatBytes(m.remaining), remCol},
 				{"reset", d.tr("下次重置（本地时间）"), m.resetText, k.Color("text-primary")},
-				{"max", d.tr("服务端单次上限"), humanBytes(m.maxBytes), k.Color("text-primary")},
+				{"max", d.tr("服务端单次上限"), desktopkit.FormatBytes(m.maxBytes), k.Color("text-primary")},
 			}
 			for _, tile := range tiles {
 				ui.Column().Key(tile.id).Style(style.Basis(160), style.Grow(1), style.MinWidth(130), style.Padding(9, 11), style.Gap(2), style.Radius(9), style.Background(k.SubtleCardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("border-button-default"))).Children(func() {

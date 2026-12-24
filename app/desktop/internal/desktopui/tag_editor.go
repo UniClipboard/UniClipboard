@@ -57,7 +57,7 @@ func (d *viewState) tagSuggestions(v *entry, query string) []desktopkit.SearchSu
 }
 
 func (d *viewState) detailTags(k desktopkit.Kit, v *entry) {
-	revision := d.updates.dialogs.signal()
+	revision := d.updates.dialogs.Signal()
 	current := func() *entry {
 		if d.selected == v.id {
 			return d.current()
@@ -117,7 +117,7 @@ func (d *viewState) detailTags(k desktopkit.Kit, v *entry) {
 func (d *viewState) mountTagEditor(k desktopkit.Kit, current func() *entry) {
 	editor := d.tagEditor
 	suggestions := ui.NewMemoFunc(func() []desktopkit.SearchSuggestion {
-		d.updates.dialogs.signal().Get()
+		d.updates.dialogs.Signal().Get()
 		if item := current(); item != nil {
 			return d.tagSuggestions(item, editor.query.Get())
 		}

@@ -13,7 +13,7 @@ import (
 // changing the theme must not renew a subscription or repeat a host action.
 func (d *viewState) bindSettingsPages() {
 	c, l := ui.Current(), d.live
-	revision, workspace := d.updates.settings.signal(), d.workspaceLayout
+	revision, workspace := d.updates.settings.Signal(), d.workspaceLayout
 	type binding struct {
 		page       string
 		generation uint64
@@ -84,7 +84,7 @@ func (d *viewState) checkDiagnostics() {
 
 func (d *viewState) watchExternalAPI() {
 	l, s := d.live, &d.extAPI
-	revision := d.updates.settings.signal()
+	revision := d.updates.settings.Signal()
 	ui.Watch(func() bool {
 		revision.Get()
 		return l.Settings.View().Config.ExternalAPI.Enabled

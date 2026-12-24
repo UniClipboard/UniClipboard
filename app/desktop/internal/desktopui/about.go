@@ -594,7 +594,7 @@ func (d *viewState) aboutFooter(k desktopkit.Kit) {
 
 func (d *viewState) aboutDialogs(k desktopkit.Kit) {
 	ui.DynamicOn(func() bool {
-		d.updates.dialogs.signal().Get()
+		d.updates.dialogs.Signal().Get()
 		return d.live.Updates.ConfirmingAlpha
 	}, func(open bool) {
 		if !open {
@@ -624,7 +624,7 @@ func (d *viewState) aboutDialogs(k desktopkit.Kit) {
 		}, nil)
 	})
 	ui.DynamicOn(func() bool {
-		d.updates.dialogs.signal().Get()
+		d.updates.dialogs.Signal().Get()
 		return d.about.manualUpdateOpen
 	}, func(open bool) {
 		if open {

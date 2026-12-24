@@ -70,11 +70,11 @@ func scenarioSharedPluginIcons(t *testing.T) {
 		{"sidebar-external-plugin-enabled", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.live.Market.Installed[0].Configured = true
 			ws := d.pluginsWorkspace(k)
-			ws.props.Sidebar()
+			ws.Props.Sidebar()
 		}},
 		{"sidebar-external-plugin-disabled", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			ws := d.pluginsWorkspace(k)
-			ws.props.Sidebar()
+			ws.Props.Sidebar()
 		}},
 		{"order-stage-row", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.live.Market.Installed[0].Configured = true

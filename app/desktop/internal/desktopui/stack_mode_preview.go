@@ -233,7 +233,7 @@ func (d *viewState) renderStackModeSelector(k desktopkit.Kit, current func() str
 func (d *viewState) renderStackModeCard(k desktopkit.Kit, opt stackModeOption, selected func() bool, selectMode func()) {
 	c := ui.Current()
 	busy := func() bool {
-		d.updates.settings.signal().Get()
+		d.updates.settings.Signal().Get()
 		return d.live.showBusy()
 	}
 	hover := ui.NewSignal(false)

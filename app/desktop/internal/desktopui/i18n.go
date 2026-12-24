@@ -11,16 +11,16 @@ import (
 	"github.com/uniclipboard/unic/plugin"
 )
 
-func (d *viewState) currentLanguage() string {
+func (d *historyView) currentLanguage() string {
 	language := d.language
 	if d.live.loaded {
 		language = d.live.config.Current().Config.Desktop.Language
 	}
 	return i18n.ResolveLanguage(language, d.preferredLanguages)
 }
-func (d *viewState) tr(source string) string { return i18n.Translate(d.currentLanguage(), source) }
+func (d *historyView) tr(source string) string { return i18n.Translate(d.currentLanguage(), source) }
 func (p *quickPanelState) tr(source string) string {
-	return p.live.d.tr(source)
+	return p.live.history.tr(source)
 }
 
 func (d *viewState) languageRow(k desktopkit.Kit) {
@@ -46,7 +46,7 @@ func (d *viewState) languageRow(k desktopkit.Kit) {
 
 // historyOriginLabel localizes built-in source IDs, not catalogue text.
 // Device names and all other catalogue labels pass through verbatim.
-func (d *viewState) historyOriginLabel(id, fallback string) string {
+func (d *historyView) historyOriginLabel(id, fallback string) string {
 	switch id {
 	case "local":
 		return d.tr("本机")
@@ -57,7 +57,7 @@ func (d *viewState) historyOriginLabel(id, fallback string) string {
 	}
 }
 
-func (d *viewState) searchCandidateLabel(c searchCandidate) string {
+func (d *historyView) searchCandidateLabel(c searchCandidate) string {
 	if c.dimension == "favorite" {
 		return "★ " + d.tr("已收藏")
 	}
@@ -80,10 +80,10 @@ func (p *quickPanelState) filterLabel(f searchCandidate) string {
 		return "★ " + p.tr("已收藏")
 	}
 	if f.dimension == "tag" {
-		return "#" + p.live.d.tagLabel(f.value)
+		return "#" + p.live.history.tagLabel(f.value)
 	}
 	if f.dimension == "source" {
-		return "@" + p.live.d.sourceName(f.value)
+		return "@" + p.live.history.sourceName(f.value)
 	}
 	if f.dimension == "type" {
 		return "/" + p.tr(searchChoiceLabel(searchTypes, f.value))
@@ -103,7 +103,7 @@ func (p *quickPanelState) actionLabel(a qpAction) string {
 	return p.tr(a.label)
 }
 
-func (d *viewState) displayDate(value string) string {
+func (d *historyView) displayDate(value string) string {
 	for _, prefix := range []string{"今天", "昨天"} {
 		if strings.HasPrefix(value, prefix) {
 			return d.tr(prefix) + strings.TrimPrefix(value, prefix)
@@ -112,7 +112,7 @@ func (d *viewState) displayDate(value string) string {
 	return value
 }
 
-func (d *viewState) displayRelativeTime(value string) string {
+func (d *historyView) displayRelativeTime(value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return ""
@@ -140,7 +140,7 @@ func (d *viewState) displayRelativeTime(value string) string {
 	return value
 }
 
-func (d *viewState) entryTitle(v entry) string {
+func (d *historyView) entryTitle(v entry) string {
 	if v.generatedTitle {
 		return d.tr(v.title)
 	}

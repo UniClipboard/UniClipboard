@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -86,7 +87,7 @@ func TestSearchMatcherMultilingualAndPinyin(t *testing.T) {
 	t.Run("multilingual-localized-and-diacritic-folding", func(t *testing.T) {
 		// Japanese: /画像 matches type:image, /fairu matches type:file
 		d := newFixtureDesktop(t, "history", "dark")
-		setFixtureLanguage(d, "ja")
+		setFixtureLanguage(&d.historyView, "ja")
 		cands := d.searchCandidates("type", "画像")
 		if len(cands) == 0 || cands[0].value != "image" {
 			t.Fatalf("ja /画像 expected image first, got %+v", cands)
@@ -97,7 +98,7 @@ func TestSearchMatcherMultilingualAndPinyin(t *testing.T) {
 		}
 
 		// Portuguese: diacritic folding (#codigo matches builtin:code)
-		setFixtureLanguage(d, "pt-BR")
+		setFixtureLanguage(&d.historyView, "pt-BR")
 		d.tags = builtinTags()
 		cands = d.searchCandidates("tag", "codigo")
 		if len(cands) == 0 || cands[0].value != plugin.TagCode {
@@ -105,7 +106,7 @@ func TestSearchMatcherMultilingualAndPinyin(t *testing.T) {
 		}
 
 		// Russian: /файл matches type:file
-		setFixtureLanguage(d, "ru")
+		setFixtureLanguage(&d.historyView, "ru")
 		cands = d.searchCandidates("type", "файл")
 		if len(cands) == 0 || cands[0].value != "file" {
 			t.Fatalf("ru /файл expected file first, got %+v", cands)
@@ -204,7 +205,7 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 			}
 		}
 		// Verify Engine query also uses TagMatch=all and includes favorite.
-		q := p.live.d.historySearchQuery()
+		q := p.live.history.historySearchQuery()
 		if q.TagMatch != "all" || !slices.Contains(q.Tags, plugin.TagFavorite) || !slices.Contains(q.Tags, "工作") {
 			t.Fatalf("unexpected live searchQuery: %+v", q)
 		}
@@ -322,7 +323,7 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		tt.Advance(310 * time.Millisecond)
 		waitFixtureView(t, tt, func() bool {
 			row := p.active()
-			return row != nil && row.kind == "图片" && p.quickImageAvailable(*row)
+			return row != nil && row.kind == panelmodel.Image && p.quickImageAvailable(*row)
 		})
 		if p.previewID == "" {
 			tt.Key(ui.Ctrl, ui.KeySpace)

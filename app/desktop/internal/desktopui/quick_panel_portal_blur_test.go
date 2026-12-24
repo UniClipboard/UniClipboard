@@ -88,7 +88,7 @@ func openPortalBlurQuickPanel(t *testing.T, plat quickpanel.Platform, telemetry 
 	t.Helper()
 	client := api.NewClientWithHandler(demoapi.New(fixtures.Desktop("light"), "history"))
 	p := newLiveQuick(t.Context(), client, "light", nil)
-	t.Cleanup(p.live.d.live.cancel)
+	t.Cleanup(p.live.history.live.cancel)
 
 	clip := &stubQuickPanelClipboard{restore: client.UseHistory}
 	p.nativeFocused = plat.OwnsForeground
@@ -96,7 +96,7 @@ func openPortalBlurQuickPanel(t *testing.T, plat quickpanel.Platform, telemetry 
 	// A consent dialog can finish while no search or preview is pending.
 	var owner *ui.Context
 	p.live.system = quickpanel.New(quickpanel.Options{
-		Context:   p.live.d.live.ctx,
+		Context:   p.live.history.live.ctx,
 		Client:    client,
 		Clipboard: clip,
 		Platform:  plat,
@@ -344,20 +344,21 @@ func TestQuickPanelMultiSelectMergePortalConsent(t *testing.T) {
 			}
 			p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
 			p.multiMode = true
-			p.multiIDs = []string{p.rows[0].id, p.rows[1].id}
-			p.mergeCommittedID = p.rows[0].id
-			p.startMergedApply(p.mergeCommittedID, true, false, p.mergeGen)
+			p.addMultiEntry(p.rows[0])
+			p.addMultiEntry(p.rows[1])
+			restoreCommittedMerge(p, "portal", p.rows[0].id)
+			p.startMergedApply(p.queue.CommittedID(), true, false, p.queue.Generation())
 
 			simulatePortalBlurAfter(t, p, tt, plat, inStart, 200*time.Millisecond)
-			if len(p.multiIDs) != 2 || p.mergeCommittedID == "" {
+			if len(p.queue.IDs()) != 2 || p.queue.CommittedID() == "" {
 				t.Fatal("modal blur during StartLocalOnly wrongly cleared multi-select state")
 			}
 
 			close(release)
 			waitFixtureView(t, tt, func() bool { return !p.live.system.Busy && !p.visible })
-			if len(clip.applied) != tc.wantApplied || plat.pastes != 0 || len(p.multiIDs) != tc.wantMultiCount || (p.mergeCommittedID != "") != tc.wantCommitted {
+			if len(clip.applied) != tc.wantApplied || plat.pastes != 0 || len(p.queue.IDs()) != tc.wantMultiCount || (p.queue.CommittedID() != "") != tc.wantCommitted {
 				t.Fatalf("%s mismatch: app=%d paste=%d multi=%v committed=%q",
-					tc.name, len(clip.applied), plat.pastes, p.multiIDs, p.mergeCommittedID)
+					tc.name, len(clip.applied), plat.pastes, p.queue.IDs(), p.queue.CommittedID())
 			}
 			if tc.wantApplied == 1 && !slices.Equal(clip.appliedLocal, []bool{true}) {
 				t.Fatalf("expected local_only=true copy, got %v", clip.appliedLocal)

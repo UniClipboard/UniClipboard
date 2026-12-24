@@ -16,6 +16,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -25,9 +26,9 @@ import (
 
 func TestQuickPanelMultiSelectOrderSearchReorderAndMerge(t *testing.T) {
 	entries := []qpEntry{
-		{id: "a", title: "Alpha", text: "Alpha full", kind: "文本", source: "本机", age: "刚刚"},
-		{id: "b", title: "Beta full", text: "Beta full", kind: "链接", source: "本机", age: "1m"},
-		{id: "c", title: "Gamma", text: "Gamma full", kind: "代码", source: "本机", age: "2m"},
+		{id: "a", title: "Alpha", text: "Alpha full", kind: panelmodel.Text, source: "本机", age: "刚刚"},
+		{id: "b", title: "Beta full", text: "Beta full", kind: panelmodel.Link, source: "本机", age: "1m"},
+		{id: "c", title: "Gamma", text: "Gamma full", kind: panelmodel.Code, source: "本机", age: "2m"},
 	}
 	p := &quickPanelState{
 		theme: "light",
@@ -46,12 +47,12 @@ func TestQuickPanelMultiSelectOrderSearchReorderAndMerge(t *testing.T) {
 	if !p.inMultiSelect() {
 		t.Fatal("expected multi-select mode active")
 	}
-	if got := p.multiIDs; !slices.Equal(got, []string{"c", "a", "b"}) {
+	if got := p.queue.IDs(); !slices.Equal(got, []string{"c", "a", "b"}) {
 		t.Fatalf("multiIDs = %v, want [c a b]", got)
 	}
 
 	// Filter rows so only "b" remains visible; selection must be preserved.
-	editFixtureSearch(p.live.d, "Beta")
+	editFixtureSearch(p.live.history, "Beta")
 	p.applySearch()
 	waitFixtureQuick(t, p, func() bool { return len(p.rows) == 1 })
 	if len(p.rows) != 1 || p.rows[0].id != "b" {
@@ -63,11 +64,11 @@ func TestQuickPanelMultiSelectOrderSearchReorderAndMerge(t *testing.T) {
 
 	// Reorder: move index 2 ("b") up to index 1, then reverse -> [a, b, c].
 	p.moveMultiSelect(2, -1)
-	if got := p.multiIDs; !slices.Equal(got, []string{"c", "b", "a"}) {
+	if got := p.queue.IDs(); !slices.Equal(got, []string{"c", "b", "a"}) {
 		t.Fatalf("after move up: %v, want [c b a]", got)
 	}
 	p.reverseMultiSelect()
-	if got := p.multiIDs; !slices.Equal(got, []string{"a", "b", "c"}) {
+	if got := p.queue.IDs(); !slices.Equal(got, []string{"a", "b", "c"}) {
 		t.Fatalf("after reverse: %v, want [a b c]", got)
 	}
 
@@ -83,20 +84,20 @@ func TestQuickPanelMultiSelectOrderSearchReorderAndMerge(t *testing.T) {
 	if p.search().buffer != "" {
 		t.Fatalf("expected Esc to clear query first, got %q", p.search().buffer)
 	}
-	if len(p.multiIDs) != 3 {
-		t.Fatalf("expected Esc clearing filter to preserve selection, got %v", p.multiIDs)
+	if len(p.queue.IDs()) != 3 {
+		t.Fatalf("expected Esc clearing filter to preserve selection, got %v", p.queue.IDs())
 	}
 
 	// Merge and paste.
 	p.queryDue = time.Time{}
 	p.mergeAndApply(true, false)
-	waitFixtureQuick(t, p, func() bool { return !p.mergeBusy && !p.visible })
+	waitFixtureQuick(t, p, func() bool { return !p.queue.Busy() && !p.visible })
 	id, _ := fixtureClipboardResult(clipboard)
-	item, err := p.live.d.live.client.GetHistory(t.Context(), id)
+	item, err := p.live.history.live.client.GetHistory(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	merged, err := p.live.d.live.client.HistoryPreview(t.Context(), item)
+	merged, err := p.live.history.live.client.HistoryPreview(t.Context(), item)
 	if err != nil || merged != wantMerged {
 		t.Fatalf("applied merged text = %q, %v, want %q", merged, err, wantMerged)
 	}
@@ -107,8 +108,8 @@ func TestQuickPanelMultiSelectOrderSearchReorderAndMerge(t *testing.T) {
 
 func TestQuickPanelMultiSelectNonTextDisablesMerge(t *testing.T) {
 	entries := []qpEntry{
-		{id: "t1", title: "Hello", text: "Hello", kind: "文本", source: "本机", age: "刚刚"},
-		{id: "img1", title: "shot.png", text: "shot.png", kind: "图片", source: "本机", age: "1m"},
+		{id: "t1", title: "Hello", text: "Hello", kind: panelmodel.Text, source: "本机", age: "刚刚"},
+		{id: "img1", title: "shot.png", text: "shot.png", kind: panelmodel.Image, source: "本机", age: "1m"},
 	}
 	p := &quickPanelState{
 		theme: "light",
@@ -130,14 +131,14 @@ func TestQuickPanelMultiSelectNonTextDisablesMerge(t *testing.T) {
 		t.Fatalf("expected mixed text+image not merge-eligible, got ok=%v reason=%q", ok, reason)
 	}
 	p.mergeAndApply(true, false)
-	if p.mergeBusy {
+	if p.queue.Busy() {
 		t.Fatal("non-text selection started a merge")
 	}
 
 	// Esc clears selection, then exits multi-select, then closes panel.
 	p.escape()
-	if len(p.multiIDs) != 0 || !p.multiMode {
-		t.Fatalf("expected first Esc to clear items while staying in multiMode, got ids=%v multiMode=%v", p.multiIDs, p.multiMode)
+	if len(p.queue.IDs()) != 0 || !p.multiMode {
+		t.Fatalf("expected first Esc to clear items while staying in multiMode, got ids=%v multiMode=%v", p.queue.IDs(), p.multiMode)
 	}
 	p.escape()
 	if p.inMultiSelect() || !p.visible {
@@ -151,8 +152,8 @@ func TestQuickPanelMultiSelectNonTextDisablesMerge(t *testing.T) {
 
 func TestQuickPanelMultiSelectStartFloatingStack(t *testing.T) {
 	entries := []qpEntry{
-		{id: "t1", title: "Hello", text: "Hello", kind: "文本", source: "本机", age: "刚刚"},
-		{id: "img1", title: "shot.png", text: "shot.png", kind: "图片", source: "本机", age: "1m"},
+		{id: "t1", title: "Hello", text: "Hello", kind: panelmodel.Text, source: "本机", age: "刚刚"},
+		{id: "img1", title: "shot.png", text: "shot.png", kind: panelmodel.Image, source: "本机", age: "1m"},
 	}
 	var startedIDs []string
 	p := &quickPanelState{
@@ -196,9 +197,9 @@ func TestQuickPanelMultiSelectStartFloatingStack(t *testing.T) {
 
 func TestQuickPanelMultiSelectRenderUI(t *testing.T) {
 	entries := []qpEntry{
-		{id: "e1", title: "alice@example.com", text: "alice@example.com", kind: "文本", source: "本机", age: "刚刚"},
-		{id: "e2", title: "https://unic.app/docs", text: "https://unic.app/docs", kind: "链接", source: "本机", age: "1m"},
-		{id: "e3", title: "cover.png", text: "cover.png", kind: "图片", source: "iPhone", age: "2m"},
+		{id: "e1", title: "alice@example.com", text: "alice@example.com", kind: panelmodel.Text, source: "本机", age: "刚刚"},
+		{id: "e2", title: "https://unic.app/docs", text: "https://unic.app/docs", kind: panelmodel.Link, source: "本机", age: "1m"},
+		{id: "e3", title: "cover.png", text: "cover.png", kind: panelmodel.Image, source: "iPhone", age: "2m"},
 	}
 	p := &quickPanelState{
 		theme: "light",
@@ -247,7 +248,7 @@ func TestQuickPanelMultiSelectSatelliteCapScrollAndDragReorder(t *testing.T) {
 			id:     id,
 			title:  "Row " + id,
 			text:   "Row " + id,
-			kind:   "文本",
+			kind:   panelmodel.Text,
 			source: "本机",
 			age:    "刚刚",
 		})
@@ -286,8 +287,8 @@ func TestQuickPanelMultiSelectSatelliteCapScrollAndDragReorder(t *testing.T) {
 	sat.MoveTo(ui.Point{X: rFrom.X + rFrom.W/2, Y: rFrom.Y + rFrom.H/2 - 12})
 	sat.MoveTo(ui.Point{X: rTo.X + rTo.W/2, Y: rTo.Y + rTo.H/2})
 	sat.Release(ui.Point{X: rTo.X + rTo.W/2, Y: rTo.Y + rTo.H/2})
-	if !slices.Equal(p.multiIDs, []string{"item-c", "item-a", "item-b"}) {
-		t.Fatalf("after drag reorder: multiIDs = %v, want [item-c item-a item-b]", p.multiIDs)
+	if !slices.Equal(p.queue.IDs(), []string{"item-c", "item-a", "item-b"}) {
+		t.Fatalf("after drag reorder: multiIDs = %v, want [item-c item-a item-b]", p.queue.IDs())
 	}
 
 	// Select all 10 items: height caps at qpSatelliteMaxHeight, queue scrolls,
@@ -322,9 +323,9 @@ func TestQuickPanelMultiSelectSatelliteCapScrollAndDragReorder(t *testing.T) {
 
 func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 	entries := []qpEntry{
-		{id: "e1", title: "nginx config", text: "nginx config", kind: "文本", source: "本机", age: "刚刚"},
-		{id: "e2", title: "nginx reload", text: "nginx reload", kind: "文本", source: "本机", age: "1m"},
-		{id: "e3", title: "redis cli", text: "redis cli", kind: "文本", source: "本机", age: "2m"},
+		{id: "e1", title: "nginx config", text: "nginx config", kind: panelmodel.Text, source: "本机", age: "刚刚"},
+		{id: "e2", title: "nginx reload", text: "nginx reload", kind: panelmodel.Text, source: "本机", age: "1m"},
+		{id: "e3", title: "redis cli", text: "redis cli", kind: panelmodel.Text, source: "本机", age: "2m"},
 	}
 	p := &quickPanelState{
 		theme: "light",
@@ -342,8 +343,8 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 	tt.KeyPress(0, ui.KeySpace)
 	tt.Type(" ")
 	tt.KeyRelease(0, ui.KeySpace)
-	if !slices.Equal(p.multiIDs, []string{"e1"}) {
-		t.Fatalf("after empty-query Space: multiIDs = %v, want [e1]", p.multiIDs)
+	if !slices.Equal(p.queue.IDs(), []string{"e1"}) {
+		t.Fatalf("after empty-query Space: multiIDs = %v, want [e1]", p.queue.IDs())
 	}
 	if p.search().buffer != "" {
 		t.Fatalf("after empty-query Space: query = %q, want empty", p.search().buffer)
@@ -361,8 +362,8 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 	if p.search().buffer != "nginx " {
 		t.Fatalf("bare Space while typing: query = %q, want %q", p.search().buffer, "nginx ")
 	}
-	if !slices.Equal(p.multiIDs, []string{"e1"}) {
-		t.Fatalf("bare Space while typing should not toggle selection: multiIDs = %v", p.multiIDs)
+	if !slices.Equal(p.queue.IDs(), []string{"e1"}) {
+		t.Fatalf("bare Space while typing should not toggle selection: multiIDs = %v", p.queue.IDs())
 	}
 
 	// 3. Navigating the result list enters listBrowsing so bare Space toggles without modifying query.
@@ -375,8 +376,8 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 	tt.KeyPress(0, ui.KeySpace)
 	tt.Type(" ")
 	tt.KeyRelease(0, ui.KeySpace)
-	if !slices.Equal(p.multiIDs, []string{"e1", "e2"}) {
-		t.Fatalf("after KeyDown + Space: multiIDs = %v, want [e1 e2]", p.multiIDs)
+	if !slices.Equal(p.queue.IDs(), []string{"e1", "e2"}) {
+		t.Fatalf("after KeyDown + Space: multiIDs = %v, want [e1 e2]", p.queue.IDs())
 	}
 	if p.search().buffer != "nginx " {
 		t.Fatalf("after KeyDown + Space: query = %q, want %q", p.search().buffer, "nginx ")
@@ -390,8 +391,8 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 	}
 	p.search().start, p.search().end = 0, len([]rune(p.search().buffer))
 	tt.Key(ui.Shift, ui.KeySpace)
-	if !slices.Equal(p.multiIDs, []string{"e1"}) {
-		t.Fatalf("after Shift+Space with text selection: multiIDs = %v, want [e1] (e2 toggled off)", p.multiIDs)
+	if !slices.Equal(p.queue.IDs(), []string{"e1"}) {
+		t.Fatalf("after Shift+Space with text selection: multiIDs = %v, want [e1] (e2 toggled off)", p.queue.IDs())
 	}
 	p.search().start, p.search().end = len([]rune(p.search().buffer)), len([]rune(p.search().buffer))
 
@@ -404,8 +405,8 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 	if !p.visible || p.live.system.Busy {
 		t.Fatal("Cmd+2 in multi-select should not paste or close the panel")
 	}
-	if !slices.Equal(p.multiIDs, []string{"e1", "e2"}) {
-		t.Fatalf("after Cmd+2 in multi-select: multiIDs = %v, want [e1 e2]", p.multiIDs)
+	if !slices.Equal(p.queue.IDs(), []string{"e1", "e2"}) {
+		t.Fatalf("after Cmd+2 in multi-select: multiIDs = %v, want [e1 e2]", p.queue.IDs())
 	}
 }
 
@@ -554,13 +555,13 @@ func TestQuickPanelLiveMergeFullTextAndSuppressCue(t *testing.T) {
 	ctrl.Open()
 	p.live.system = ctrl
 	// Only h1 is in l.items; h2 must be resolved via GET /v1/history/h2.
-	p.live.d.live.items = map[string]api.HistoryItem{
+	p.live.history.live.items = map[string]api.HistoryItem{
 		"h1": {ID: "h1", Kind: "text", Parts: []api.HistoryPart{{MIME: engine.MimeText}}},
 	}
 
 	// Put truncated previews in entries to prove liveMergeAndApply reads full text.
-	e1 := qpEntry{id: "h1", title: "AAA...", text: "AAA...", kind: "文本", source: "本机"}
-	e2 := qpEntry{id: "h2", title: "BBB...", text: "BBB...", kind: "富文本", source: "本机"}
+	e1 := qpEntry{id: "h1", title: "AAA...", text: "AAA...", kind: panelmodel.Text, source: "本机"}
+	e2 := qpEntry{id: "h2", title: "BBB...", text: "BBB...", kind: panelmodel.RichText, source: "本机"}
 	p.entries = []qpEntry{e1, e2}
 	p.rows = []qpEntry{e1, e2}
 	p.toggleMultiSelect(e2)
@@ -673,13 +674,13 @@ func TestQuickPanelLiveMergeFailurePreservesSelectionAndCancelDropsStale(t *test
 	})
 	ctrl.Open()
 	p.live.system = ctrl
-	p.live.d.live.items = map[string]api.HistoryItem{
+	p.live.history.live.items = map[string]api.HistoryItem{
 		"h1": {ID: "h1", Kind: "text", Parts: []api.HistoryPart{{MIME: engine.MimeText}}},
 		"h2": {ID: "h2", Kind: "text", Parts: []api.HistoryPart{{MIME: engine.MimeText}}},
 	}
 
-	e1 := qpEntry{id: "h1", title: "One", text: "One", kind: "文本", source: "本机"}
-	e2 := qpEntry{id: "h2", title: "Two", text: "Two", kind: "文本", source: "本机"}
+	e1 := qpEntry{id: "h1", title: "One", text: "One", kind: panelmodel.Text, source: "本机"}
+	e2 := qpEntry{id: "h2", title: "Two", text: "Two", kind: panelmodel.Text, source: "本机"}
 	p.entries = []qpEntry{e1, e2}
 	p.rows = []qpEntry{e1, e2}
 	p.toggleMultiSelect(e1)
@@ -691,16 +692,16 @@ func TestQuickPanelLiveMergeFailurePreservesSelectionAndCancelDropsStale(t *test
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		p.live.poll(p)
-		if !p.mergeBusy {
+		if !p.queue.Busy() {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !slices.Equal(p.multiIDs, []string{"h1", "h2"}) {
-		t.Fatalf("permission failure cleared selection: %v", p.multiIDs)
+	if !slices.Equal(p.queue.IDs(), []string{"h1", "h2"}) {
+		t.Fatalf("permission failure cleared selection: %v", p.queue.IDs())
 	}
-	if p.mergeCommittedID != "h-merged-2" {
-		t.Fatalf("expected mergeCommittedID preserved for retry, got %q", p.mergeCommittedID)
+	if p.queue.CommittedID() != "h-merged-2" {
+		t.Fatalf("expected mergeCommittedID preserved for retry, got %q", p.queue.CommittedID())
 	}
 
 	// 2. Retry after permission granted reuses committed HistoryID without re-submitting.
@@ -721,14 +722,14 @@ func TestQuickPanelLiveMergeFailurePreservesSelectionAndCancelDropsStale(t *test
 		t.Fatalf("retry re-submitted instead of reusing committed HistoryID: submitCount=%d", gotSubmits)
 	}
 	if p.inMultiSelect() {
-		t.Fatalf("expected multi-select cleared after confirmed paste, got %v", p.multiIDs)
+		t.Fatalf("expected multi-select cleared after confirmed paste, got %v", p.queue.IDs())
 	}
 	// Stale generation cancellation: invalidateMerge before callback must not apply.
 	p.toggleMultiSelect(e1)
 	p.toggleMultiSelect(e2)
-	genBefore := p.mergeGen
+	genBefore := p.queue.Generation()
 	p.invalidateMerge()
-	if p.mergeGen == genBefore {
+	if p.queue.Generation() == genBefore {
 		t.Fatal("expected invalidateMerge to advance mergeGen")
 	}
 	p.startMergedApply("h-stale", true, false, genBefore)
@@ -745,12 +746,12 @@ func TestQuickPanelMultiSelectHTMLOnlyRejected(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	p := newLiveQuick(ctx, api.NewClient("/nonexistent.sock"), "light", nil)
-	p.live.d.live.items = map[string]api.HistoryItem{
+	p.live.history.live.items = map[string]api.HistoryItem{
 		"t1":    {ID: "t1", Kind: "text", Parts: []api.HistoryPart{{MIME: engine.MimeText}}},
 		"html1": {ID: "html1", Kind: "text", Parts: []api.HistoryPart{{MIME: "text/html"}}},
 	}
-	e1 := qpEntry{id: "t1", title: "Plain", text: "Plain", kind: "文本", source: "本机"}
-	e2 := qpEntry{id: "html1", title: "Rich", text: "<b>Rich</b>", kind: "富文本", source: "本机"}
+	e1 := qpEntry{id: "t1", title: "Plain", text: "Plain", kind: panelmodel.Text, source: "本机"}
+	e2 := qpEntry{id: "html1", title: "Rich", text: "<b>Rich</b>", kind: panelmodel.RichText, source: "本机"}
 	p.entries = []qpEntry{e1, e2}
 	p.rows = []qpEntry{e1, e2}
 	p.toggleMultiSelect(e1)
@@ -848,19 +849,17 @@ func TestQuickPanelPostHidePasteFailurePreservesMergeQueueOnReopen(t *testing.T)
 	ctrl.Open()
 	q.live.system = ctrl
 
-	e1 := qpEntry{id: "h1", title: "One", text: "One", kind: "文本", source: "本机"}
-	e2 := qpEntry{id: "h2", title: "Two", text: "Two", kind: "文本", source: "本机"}
+	e1 := qpEntry{id: "h1", title: "One", text: "One", kind: panelmodel.Text, source: "本机"}
+	e2 := qpEntry{id: "h2", title: "Two", text: "Two", kind: panelmodel.Text, source: "本机"}
 	q.entries = []qpEntry{e1, e2}
 	q.rows = []qpEntry{e1, e2}
 	q.toggleMultiSelect(e1)
 	q.toggleMultiSelect(e2)
 	q.setMergeSeparator("comma")
-	q.mergeReqKey = q.mergeSelectionKey()
-	q.mergeReqID = "req-post-hide"
-	q.mergeCommittedID = "h-merged-post-hide"
+	restoreCommittedMerge(q, "req-post-hide", "h-merged-post-hide")
 
 	// Trigger paste which hides the panel and then fails during Paste(target).
-	q.startMergedApply("h-merged-post-hide", true, false, q.mergeGen)
+	q.startMergedApply("h-merged-post-hide", true, false, q.queue.Generation())
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		q.live.poll(q)
@@ -882,14 +881,14 @@ func TestQuickPanelPostHidePasteFailurePreservesMergeQueueOnReopen(t *testing.T)
 	if !reopened.inMultiSelect() {
 		t.Fatal("expected reopened panel to restore multi-select mode after post-hide failure")
 	}
-	if !slices.Equal(reopened.multiIDs, []string{"h1", "h2"}) {
-		t.Fatalf("reopened multiIDs = %v, want [h1 h2]", reopened.multiIDs)
+	if !slices.Equal(reopened.queue.IDs(), []string{"h1", "h2"}) {
+		t.Fatalf("reopened multiIDs = %v, want [h1 h2]", reopened.queue.IDs())
 	}
-	if reopened.mergeSepID != "comma" {
-		t.Fatalf("reopened mergeSepID = %q, want comma", reopened.mergeSepID)
+	if reopened.queue.Separator() != "comma" {
+		t.Fatalf("reopened mergeSepID = %q, want comma", reopened.queue.Separator())
 	}
-	if reopened.mergeCommittedID != "h-merged-post-hide" {
-		t.Fatalf("reopened mergeCommittedID = %q, want h-merged-post-hide", reopened.mergeCommittedID)
+	if reopened.queue.CommittedID() != "h-merged-post-hide" {
+		t.Fatalf("reopened mergeCommittedID = %q, want h-merged-post-hide", reopened.queue.CommittedID())
 	}
 	reopened.entries = []qpEntry{e1, e2}
 	reopened.rows = []qpEntry{e1, e2}
@@ -904,8 +903,8 @@ func TestQuickPanelPostHidePasteFailurePreservesMergeQueueOnReopen(t *testing.T)
 	reopened.visible = true
 	pp.release(reopened, false)
 	clean := pp.newOpenState(false)
-	if clean.inMultiSelect() || len(clean.multiIDs) != 0 || clean.mergeCommittedID != "" {
-		t.Fatalf("normal dismiss should not preserve merge state: multi=%v ids=%v committed=%q", clean.inMultiSelect(), clean.multiIDs, clean.mergeCommittedID)
+	if clean.inMultiSelect() || len(clean.queue.IDs()) != 0 || clean.queue.CommittedID() != "" {
+		t.Fatalf("normal dismiss should not preserve merge state: multi=%v ids=%v committed=%q", clean.inMultiSelect(), clean.queue.IDs(), clean.queue.CommittedID())
 	}
 }
 
@@ -971,12 +970,12 @@ func TestQuickPanelTerminalSubmitFailureRotatesRequestIDOnRetry(t *testing.T) {
 	})
 	ctrl.Open()
 	p.live.system = ctrl
-	p.live.d.live.items = map[string]api.HistoryItem{
+	p.live.history.live.items = map[string]api.HistoryItem{
 		"h1": {ID: "h1", Kind: "text", Parts: []api.HistoryPart{{MIME: engine.MimeText}}},
 		"h2": {ID: "h2", Kind: "text", Parts: []api.HistoryPart{{MIME: engine.MimeText}}},
 	}
-	e1 := qpEntry{id: "h1", title: "One", text: "One", kind: "文本", source: "本机"}
-	e2 := qpEntry{id: "h2", title: "Two", text: "Two", kind: "文本", source: "本机"}
+	e1 := qpEntry{id: "h1", title: "One", text: "One", kind: panelmodel.Text, source: "本机"}
+	e2 := qpEntry{id: "h2", title: "Two", text: "Two", kind: panelmodel.Text, source: "本机"}
 	p.entries = []qpEntry{e1, e2}
 	p.rows = []qpEntry{e1, e2}
 	p.toggleMultiSelect(e1)
@@ -987,16 +986,16 @@ func TestQuickPanelTerminalSubmitFailureRotatesRequestIDOnRetry(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		p.live.poll(p)
-		if !p.mergeBusy {
+		if !p.queue.Busy() {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if p.mergeReqID != "" {
-		t.Fatalf("expected mergeReqID cleared after terminal submit failure, got %q", p.mergeReqID)
+	if p.queue.RequestID() != "" {
+		t.Fatalf("expected mergeReqID cleared after terminal submit failure, got %q", p.queue.RequestID())
 	}
-	if !slices.Equal(p.multiIDs, []string{"h1", "h2"}) {
-		t.Fatalf("selection lost after submit failure: %v", p.multiIDs)
+	if !slices.Equal(p.queue.IDs(), []string{"h1", "h2"}) {
+		t.Fatalf("selection lost after submit failure: %v", p.queue.IDs())
 	}
 
 	// Attempt 2: rotates to a new RequestID and succeeds.
@@ -1004,7 +1003,7 @@ func TestQuickPanelTerminalSubmitFailureRotatesRequestIDOnRetry(t *testing.T) {
 	deadline = time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		p.live.poll(p)
-		if !p.mergeBusy && !ctrl.Busy && !p.inMultiSelect() {
+		if !p.queue.Busy() && !ctrl.Busy && !p.inMultiSelect() {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -1018,8 +1017,8 @@ func TestQuickPanelTerminalSubmitFailureRotatesRequestIDOnRetry(t *testing.T) {
 
 func TestQuickPanelMultiSelectIMECompositionProtectsSpace(t *testing.T) {
 	entries := []qpEntry{
-		{id: "e1", title: "你好世界", text: "你好世界", kind: "文本", source: "本机", age: "刚刚"},
-		{id: "e2", title: "其他条目", text: "其他条目", kind: "文本", source: "本机", age: "1m"},
+		{id: "e1", title: "你好世界", text: "你好世界", kind: panelmodel.Text, source: "本机", age: "刚刚"},
+		{id: "e2", title: "其他条目", text: "其他条目", kind: panelmodel.Text, source: "本机", age: "1m"},
 	}
 	p := &quickPanelState{
 		theme: "light",
@@ -1039,8 +1038,8 @@ func TestQuickPanelMultiSelectIMECompositionProtectsSpace(t *testing.T) {
 		t.Fatal("expected ObserveInput to set p.composing=true during IME composition")
 	}
 	tt.Key(0, ui.KeySpace)
-	if p.inMultiSelect() || len(p.multiIDs) != 0 {
-		t.Fatalf("Space during IME composition must not toggle multi-select: multi=%v ids=%v", p.inMultiSelect(), p.multiIDs)
+	if p.inMultiSelect() || len(p.queue.IDs()) != 0 {
+		t.Fatalf("Space during IME composition must not toggle multi-select: multi=%v ids=%v", p.inMultiSelect(), p.queue.IDs())
 	}
 
 	// Cancel composition with empty Compose, then Space resumes toggling multi-select.
@@ -1049,8 +1048,8 @@ func TestQuickPanelMultiSelectIMECompositionProtectsSpace(t *testing.T) {
 		t.Fatal("expected empty Compose to clear p.composing")
 	}
 	tt.Key(0, ui.KeySpace)
-	if !slices.Equal(p.multiIDs, []string{"e1"}) {
-		t.Fatalf("Space after IME cancel should toggle e1: multiIDs=%v", p.multiIDs)
+	if !slices.Equal(p.queue.IDs(), []string{"e1"}) {
+		t.Fatalf("Space after IME cancel should toggle e1: multiIDs=%v", p.queue.IDs())
 	}
 
 	// Compose again and commit text: p.composing clears on InputText.
@@ -1067,7 +1066,7 @@ func TestQuickPanelMultiSelectIMECompositionProtectsSpace(t *testing.T) {
 func TestQuickPanelMultiSelectImageGridScrollsTwoRows(t *testing.T) {
 	rows := make([]qpEntry, 9)
 	for i := range rows {
-		rows[i] = qpEntry{id: "img-" + string(rune('a'+i)), title: "img", kind: "图片", source: "本机"}
+		rows[i] = qpEntry{id: "img-" + string(rune('a'+i)), title: "img", kind: panelmodel.Image, source: "本机"}
 	}
 	p := &quickPanelState{
 		theme: "light",
@@ -1093,17 +1092,16 @@ func TestQuickPanelMultiSelectImageGridScrollsTwoRows(t *testing.T) {
 	// Re-adding an already-selected entry must not clear mergeCommittedID or mergeReqID.
 	p.toggleMultiSelect(rows[0])
 	p.toggleMultiSelect(rows[1])
-	p.mergeReqID = "req-keep"
-	p.mergeCommittedID = "h-keep"
+	restoreCommittedMerge(p, "req-keep", "h-keep")
 	p.addMultiEntry(rows[0])
-	if p.mergeCommittedID != "h-keep" || p.mergeReqID != "req-keep" {
-		t.Fatalf("addMultiEntry on already-selected item cleared merge state: committed=%q req=%q", p.mergeCommittedID, p.mergeReqID)
+	if p.queue.CommittedID() != "h-keep" || p.queue.RequestID() != "req-keep" {
+		t.Fatalf("addMultiEntry on already-selected item cleared merge state: committed=%q req=%q", p.queue.CommittedID(), p.queue.RequestID())
 	}
 }
 
 func TestQuickPanelMultiSelectToggleStackDisplayMode(t *testing.T) {
 	entries := []qpEntry{
-		{id: "a", title: "Alpha", text: "Alpha", kind: "文本", source: "本机", age: "刚刚"},
+		{id: "a", title: "Alpha", text: "Alpha", kind: panelmodel.Text, source: "本机", age: "刚刚"},
 	}
 	p := &quickPanelState{
 		theme: "light",
@@ -1195,7 +1193,7 @@ func TestQuickPanelNeverRendersInlineErrorAlert(t *testing.T) {
 	})
 	ctrl2.Open()
 	reopened.live.system = ctrl2
-	reopened.entries = []qpEntry{{id: "h1", title: "Hello", text: "Hello", kind: "文本", source: "本机"}}
+	reopened.entries = []qpEntry{{id: "h1", title: "Hello", text: "Hello", kind: panelmodel.Text, source: "本机"}}
 	reopened.rows = slices.Clone(reopened.entries)
 
 	// 2. Even after an explicit visible paste failure (ErrPermission), no RoleAlert is rendered.
@@ -1211,4 +1209,12 @@ func TestQuickPanelNeverRendersInlineErrorAlert(t *testing.T) {
 	if alert, ok := tt.AccessByRole(ui.RoleAlert, ""); ok {
 		t.Fatalf("Quick Panel must never render an inline error alert: %+v", alert)
 	}
+}
+
+func restoreCommittedMerge(p *quickPanelState, requestID, committed string) {
+	r := panelmodel.Resume{IDs: slices.Clone(p.queue.IDs()), Separator: p.queue.Separator(), Items: make(map[string]panelmodel.Item), RequestID: requestID, CommittedID: committed}
+	for _, row := range p.multiSelectedEntries() {
+		r.Items[row.id] = p.queueItem(row)
+	}
+	p.queue.Restore(r)
 }

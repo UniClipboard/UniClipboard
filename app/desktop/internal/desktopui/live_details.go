@@ -118,7 +118,7 @@ func projectDetail(dst *entry, v history.Detail, media detailMedia) {
 	dst.videoPreview, dst.archivePreview, dst.tablePreview = v.VideoPreview, v.ArchivePreview, v.TablePreview
 }
 
-func (d *viewState) publishDetail(id string, changed bool) {
+func (d *historyView) publishDetail(id string, changed bool) {
 	l := d.live
 	v, ok := l.details.Content[id]
 	if !ok {
@@ -142,17 +142,17 @@ func (d *viewState) publishDetail(id string, changed bool) {
 	}
 }
 
-func (l *liveState) dropDetail(d *viewState, id string) { l.details.Drop(id, d.publishDetail) }
-func (l *liveState) releaseSelectedOriginal(d *viewState) {
+func (l *liveState) dropDetail(d *historyView, id string) { l.details.Drop(id, d.publishDetail) }
+func (l *liveState) releaseSelectedOriginal(d *historyView) {
 	l.details.ReleaseOriginals(d.publishDetail)
 }
 
-func (l *liveState) prefetchDetails(d *viewState, items []entry, first, last int) {
+func (l *liveState) prefetchDetails(d *historyView, items []entry, first, last int) {
 	l.details.Visible(first, last, len(items), func(i int) string { return items[i].id })
 	l.loadDetail(d)
 }
 
-func (l *liveState) loadDetail(d *viewState) {
+func (l *liveState) loadDetail(d *historyView) {
 	l.details.Update(l.ctx, l.client, history.DetailOutput{
 		Current: func() history.DetailFocus {
 			return history.DetailFocus{

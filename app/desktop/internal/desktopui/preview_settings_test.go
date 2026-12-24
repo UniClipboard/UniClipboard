@@ -22,11 +22,9 @@ import (
 func newSmartPreviewTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	d := &viewState{
-		page:       "plugins",
-		theme:      "light",
-		layout:     "list",
-		settings:   desktopkit.NavState{Value: "general"},
+	d := &viewState{page: "plugins",
+		theme:  "light",
+		layout: "list", settings: desktopkit.NavState{Value: "general"},
 		deviceList: desktopkit.SourceState{Value: "local"},
 	}
 	d.live = &liveState{

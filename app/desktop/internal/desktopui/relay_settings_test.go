@@ -58,8 +58,7 @@ func TestRelaySettingsGroupRenderAndInteractions(t *testing.T) {
 	cfg.Sync.Relay.MaxBytes = 50 << 20
 	cfg.Sync.Relay.AccessKeySet = true
 
-	d := &viewState{
-		language: "zh-CN",
+	d := &viewState{language: "zh-CN",
 
 		live: &liveState{
 			ctx:     context.Background(),
@@ -184,8 +183,7 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	}
 
 	loginCalls := 0
-	d := &viewState{
-		language: "zh-CN",
+	d := &viewState{language: "zh-CN",
 
 		live: &liveState{
 			ctx:     context.Background(),
@@ -398,8 +396,7 @@ func TestCloudAccountLoginPersistsSessionAndProvisionsRelay(t *testing.T) {
 	}))
 	defer cloudSrv.Close()
 
-	d := &viewState{
-		language: "zh-CN",
+	d := &viewState{language: "zh-CN",
 
 		live: &liveState{
 			ctx:     context.Background(),
@@ -488,8 +485,7 @@ func TestCloudRelayUsageQuotaDisplay(t *testing.T) {
 		t.Fatalf("SaveSession: %v", err)
 	}
 
-	d := &viewState{
-		language: "zh-CN",
+	d := &viewState{language: "zh-CN",
 		live: &liveState{
 			ctx:     context.Background(),
 			results: make(chan func(), 4),

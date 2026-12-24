@@ -44,7 +44,7 @@ func builtinTags() []historyTag {
 		{id: plugin.TagPath, name: "文件路径", color: "gray", builtin: true},
 	}
 }
-func (d *viewState) projectTags(ids []string) {
+func (d *historyView) projectTags(ids []string) {
 	sidebar := func(id string, fallback bool) bool {
 		if saved, ok := d.live.config.Current().Config.Desktop.TagSidebar[settings.TagKey(id)]; ok {
 			return saved
@@ -72,7 +72,7 @@ func (d *viewState) projectTags(ids []string) {
 		}
 	}
 }
-func (d *viewState) tagByID(id string) *historyTag {
+func (d *historyView) tagByID(id string) *historyTag {
 	for i := range d.tags {
 		if d.tags[i].id == id {
 			return &d.tags[i]
@@ -80,7 +80,7 @@ func (d *viewState) tagByID(id string) *historyTag {
 	}
 	return nil
 }
-func (d *viewState) tagLabel(id string) string {
+func (d *historyView) tagLabel(id string) string {
 	if t := d.tagByID(id); t != nil {
 		if t.builtin {
 			return d.tr(t.name)
@@ -89,7 +89,7 @@ func (d *viewState) tagLabel(id string) string {
 	}
 	return id
 }
-func (d *viewState) tagColor(id string) desktopkit.TagColor {
+func (d *historyView) tagColor(id string) desktopkit.TagColor {
 	if t := d.tagByID(id); t != nil {
 		return t.color
 	}

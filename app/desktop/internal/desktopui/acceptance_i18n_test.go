@@ -194,7 +194,7 @@ func scenarioI18n(t *testing.T) {
 						proof.Capture(t, tt)
 					})
 					p := newFixtureQuick(t, theme, "history")
-					setFixtureLanguage(p.live.d, language.code)
+					setFixtureLanguage(p.live.history, language.code)
 					qt := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: theme == "dark"})
 					proof.Capture(t, qt)
 					if !qt.HasText(p.tr("操作")) {

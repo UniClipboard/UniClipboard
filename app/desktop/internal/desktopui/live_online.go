@@ -27,7 +27,7 @@ func (d *viewState) cloudHost() cloud.Host {
 
 func (d *viewState) startCloud(op cloud.Operation) {
 	d.live.cloud.Start(d.live.ctx, d.cloudHost(), op)
-	d.live.scheduleWake(d)
+	d.live.scheduleWake(&d.historyView)
 }
 
 // Reconcile workspace demand on owner events. A retained render can read

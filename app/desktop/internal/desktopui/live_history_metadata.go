@@ -3,6 +3,7 @@ package desktopui
 import (
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -11,7 +12,7 @@ import (
 
 // Drain on the owner. Retire a disconnected generation before delivering
 // queued completions, including a read that already returned successfully.
-func (d *viewState) receiveUpdates() {
+func (d *historyView) receiveUpdates() {
 	l := d.live
 	d.receiveChanges(l.changes.Take())
 	for {
@@ -32,7 +33,7 @@ func (d *viewState) receiveUpdates() {
 	}
 }
 
-func (d *viewState) receiveChanges(fields refresh.Set) {
+func (d *historyView) receiveChanges(fields refresh.Set) {
 	if fields == 0 {
 		return
 	}
@@ -42,13 +43,9 @@ func (d *viewState) receiveChanges(fields refresh.Set) {
 		l.history.Recover()
 		l.metadata.Recover()
 		l.config.Recover()
-		d.recoverSettingsPage()
 		l.devices.Recover()
-		l.market.Recover()
-		d.retirePluginDetail()
-		d.clearPairingQR()
-		if d.deviceTask == "nearby" {
-			d.startNearby()
+		if d.workspace != nil {
+			d.workspace.recoverWorkspace()
 		}
 		d.projectLiveConfig()
 		fields |= refresh.Audit
@@ -64,18 +61,15 @@ func (d *viewState) receiveChanges(fields refresh.Set) {
 	l.metadata.Request(fields)
 }
 
-func (d *viewState) applyMetadata(m refresh.Metadata) {
+func (d *historyView) applyMetadata(m refresh.Metadata) {
 	l := d.live
 	previousLanguage := d.currentLanguage()
 	if m.Fields&refresh.Config != 0 {
 		l.config.Observe(m.Saved)
 		d.projectSavedSettings()
 	}
-	if m.Fields&refresh.Plugins != 0 {
-		l.actions, l.market.Installed, l.syncBackends = m.Actions, m.Plugins, m.Backends
-	}
-	if m.Fields&(refresh.Config|refresh.Plugins) != 0 {
-		d.projectLiveSyncChannels()
+	if d.workspace != nil {
+		d.workspace.applyWorkspaceMetadata(m)
 	}
 	if m.Fields&refresh.Tags != 0 {
 		l.tagIDs = m.Tags
@@ -86,21 +80,18 @@ func (d *viewState) applyMetadata(m refresh.Metadata) {
 	devicesChanged := false
 	if m.Fields&refresh.Devices != 0 {
 		l.connected = true
-		joined := l.devices.Accept(m.Status, d.deviceTaskForID != "")
-		devicesChanged = d.projectDevices()
-		d.projectPending()
-		if joined != "" {
-			d.deviceTask, d.deviceTaskForID = "", ""
-			d.deviceList.Value = joined
+		if d.workspace != nil {
+			devicesChanged = d.workspace.applyWorkspaceDevices(m)
+		} else {
+			l.devices.Accept(m.Status, false)
+			devicesChanged = d.projectDevices()
 		}
 	}
 	languageChanged := previousLanguage != d.currentLanguage()
 	if languageChanged {
 		d.refreshHistoryCompletions()
 	}
-	if m.Fields&refresh.Candidates != 0 {
-		d.applyCandidates(m.Candidates)
-	}
+
 	if d.isQuickPanel && (devicesChanged || languageChanged) {
 		// Refresh source labels without announcing another result page,
 		// moving the hovered row or restarting its preview.
@@ -108,19 +99,15 @@ func (d *viewState) applyMetadata(m refresh.Metadata) {
 	}
 }
 
-func (d *viewState) projectDevices() bool {
+func (d *historyView) projectDevices() bool {
 	l := d.live
 	facts := &l.devices
-	if d.deviceName == "" || len(d.devices) > 0 && d.deviceName == d.devices[0].name {
-		d.deviceName = facts.LocalName
-	}
 	local := localDeviceInfo()
 	rows := make([]device, 1, 1+len(facts.Peers()))
 	rows[0] = device{id: "local", name: facts.LocalName, deviceID: facts.LocalID, icon: deviceKindIcon(&local), deviceInfo: &local, online: true}
 	for _, p := range facts.Peers() {
 		rows = append(rows, d.projectLivePeer(p))
 	}
-	d.projectChannels()
 	// A stable device list keeps the action dock mounted.
 	if reflect.DeepEqual(d.devices, rows) {
 		return false
@@ -167,4 +154,56 @@ func (d *viewState) applyCandidates(candidates []desktopmodel.DeviceCandidate) {
 	for _, c := range candidates {
 		d.candidates = append(d.candidates, deviceCandidate{id: c.ID, name: c.Name, introducer: strings.Join(c.IntroducedBy, "、"), backendID: c.BackendID, icon: desktopkit.IconDesktop})
 	}
+}
+
+// Only the main window owns workspaces beyond history. The standalone
+// panel has no subscriptions or callbacks for these pages.
+type historyWorkspace interface {
+	applyListSelection(desktopmodel.HistoryPage)
+	recoverWorkspace()
+	applyWorkspaceMetadata(refresh.Metadata)
+	applyWorkspaceDevices(refresh.Metadata) bool
+	syncRelayDraft()
+	setAuditEnabled(bool)
+	workspaceDeadline(time.Time) time.Time
+}
+
+func (d *viewState) recoverWorkspace() {
+	l := d.live
+	d.recoverSettingsPage()
+	l.market.Recover()
+	d.retirePluginDetail()
+	d.clearPairingQR()
+	if d.deviceTask == "nearby" {
+		d.startNearby()
+	}
+}
+func (d *viewState) applyWorkspaceMetadata(m refresh.Metadata) {
+	l := d.live
+	if m.Fields&refresh.Plugins != 0 {
+		l.actions, l.market.Installed, l.syncBackends = m.Actions, m.Plugins, m.Backends
+	}
+	if m.Fields&(refresh.Config|refresh.Plugins) != 0 {
+		d.projectLiveSyncChannels()
+	}
+
+	if m.Fields&refresh.Candidates != 0 {
+		d.applyCandidates(m.Candidates)
+	}
+}
+func (d *viewState) applyWorkspaceDevices(m refresh.Metadata) bool {
+	l := d.live
+	facts := &l.devices
+	joined := l.devices.Accept(m.Status, d.deviceTaskForID != "")
+	if d.deviceName == "" || len(d.devices) > 0 && d.deviceName == d.devices[0].name {
+		d.deviceName = facts.LocalName
+	}
+	devicesChanged := d.projectDevices()
+	d.projectChannels()
+	d.projectPending()
+	if joined != "" {
+		d.deviceTask, d.deviceTaskForID = "", ""
+		d.deviceList.Value = joined
+	}
+	return devicesChanged
 }

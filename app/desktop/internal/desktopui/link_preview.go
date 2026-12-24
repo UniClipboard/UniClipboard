@@ -23,7 +23,7 @@ func bitmapDrawOver(p *historyImage) func(*ui.Painter, ui.Rect) {
 // immersive full-bleed background with an atmospheric scrim, floating
 // publisher pill, high-contrast editorial typography, and a translucent
 // bottom URL footer strip.
-func (d *viewState) renderLinkPreviewCard(k desktopkit.Kit, v entry, highlights []string, cardBg, footerBg, border s.Color) {
+func (d *historyView) renderLinkPreviewCard(k desktopkit.Kit, v entry, highlights []string, cardBg, footerBg, border s.Color) {
 	lp := v.linkPreview
 	if lp == nil {
 		return

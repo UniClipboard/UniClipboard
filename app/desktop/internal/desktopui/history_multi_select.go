@@ -228,7 +228,7 @@ func (d *viewState) deselectHistoryEntry(id string) {
 	case 1:
 		d.selectEntry(remaining[0])
 		d.detailOpen, d.inspector = true, true
-		d.live.loadDetail(d)
+		d.live.loadDetail(&d.historyView)
 	default:
 		d.list.Select(remaining...)
 		d.setActiveEntry(remaining[0])

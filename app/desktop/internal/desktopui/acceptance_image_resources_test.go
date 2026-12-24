@@ -212,7 +212,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 		}
 		wait("metadata", func() bool { return !desktop.d.live.loading && len(desktop.d.entries) >= 8 })
 		d, l := desktop.d, desktop.d.live
-		l.prefetchDetails(d, d.entries, 0, len(d.entries)-1)
+		l.prefetchDetails(&d.historyView, d.entries, 0, len(d.entries)-1)
 		wait("cached image neighbors", func() bool { return len(l.details.Reads) == 0 && len(l.details.Content) >= 8 })
 		target := ""
 		for id, v := range l.media {
@@ -235,7 +235,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 		count := 0
 		for id, v := range l.media {
 			if id != target && id != d.selected && v.picture != nil {
-				l.dropDetail(d, id)
+				l.dropDetail(&d.historyView, id)
 				count++
 				if count == 4 {
 					break
@@ -245,7 +245,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 		if count != 4 {
 			t.Fatal("need four pending neighbors")
 		}
-		l.loadDetail(d)
+		l.loadDetail(&d.historyView)
 		wait("four occupied view jobs", func() bool { return len(l.details.Reads) == 4 })
 		d.selectEntry(target)
 		view.Frame()

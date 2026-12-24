@@ -50,9 +50,11 @@ func NewDesktop(ctx context.Context, client *api.Client) *Desktop {
 func NewDesktopWithAudit(ctx context.Context, client *api.Client, enabled bool) *Desktop {
 	d := &viewState{page: "history", theme: "system", layout: "list", nav: desktopkit.NavState{Value: "all"}, settings: desktopkit.NavState{Value: "general"}, deviceList: desktopkit.SourceState{Value: "local"}, gridSize: .4}
 	d.live = newLiveState(ctx, client, false)
+	d.workspace = d
+	d.live.market = marketplace.New(d.live.ctx, client, d.live.post, &d.live.config)
 	d.live.announcements = about.NewAnnouncements()
 	d.setAuditEnabled(enabled)
-	benchRegisterView(d)
+	benchRegisterView(&d.historyView)
 	return &Desktop{d: d}
 }
 
@@ -63,9 +65,12 @@ func newLiveState(parent context.Context, client *api.Client, panel bool) *liveS
 		jobs: make(chan func(context.Context) func(), 16), results: make(chan func(), 32),
 		items: map[string]api.HistoryItem{},
 	}
+	if panel {
+		l.metadata = refresh.PanelReader()
+	}
 	l.history = history.New(ctx, client, panel, l.post)
 	l.delivery = delivery.New(ctx, client, l.post)
-	l.market = marketplace.New(ctx, client, l.post, &l.config)
+
 	context.AfterFunc(ctx, l.stopWake)
 	go l.work()
 	go l.changes.Follow(ctx, client, l.wake)
@@ -99,7 +104,7 @@ func (s *Desktop) View() {
 	d.live.trackPreviewHeap = runtime.GOOS == "darwin"
 	d.view().DrawOver(func(_ *ui.Painter, _ ui.Rect) {
 		if d.page == "history" && d.live.loaded {
-			d.live.noteHistoryPaint(d, time.Now())
+			d.live.noteHistoryPaint(&d.historyView, time.Now())
 		}
 		if s.firstHistoryFrame != nil && d.page == "history" && d.live.connected && s.HistoryReady() &&
 			d.live.displayedKey == d.liveQueryKey() && !c.WindowHidden().Peek() {
@@ -116,7 +121,7 @@ func (d *viewState) applyLive() {
 		d.lastPendingCount = len(d.pending)
 		d.pendingCountChanged(d.lastPendingCount)
 	}
-	benchNotifyView(d)
+	benchNotifyView(&d.historyView)
 	d.publishView()
 }
 
@@ -326,21 +331,21 @@ func (l *liveState) poll(d *viewState) {
 		l.audit.Update()
 	}
 	d.browseHistory(history.Reconcile)
-	l.loadSidebarCounts(d)
-	l.loadDetail(d)
+	l.loadSidebarCounts(&d.historyView)
+	l.loadDetail(&d.historyView)
 	l.releasePreviewHeap()
 	d.updateInvitation()
 	if d.workspaceLayout != nil && d.page == "settings" && d.settings.Value == "diagnostics" && l.loaded {
 		d.checkDiagnostics()
 	}
-	l.scheduleWake(d)
+	l.scheduleWake(&d.historyView)
 }
-func (d *viewState) liveQueryKey() string { return searchQueryKey(d.historySearchQuery()) }
+func (d *historyView) liveQueryKey() string { return searchQueryKey(d.historySearchQuery()) }
 
-func (d *viewState) unsupportedSearch() bool {
+func (d *historyView) unsupportedSearch() bool {
 	return slices.Contains(d.search.types, "code") || slices.Contains(d.search.types, "link")
 }
-func (d *viewState) projectLivePeer(p desktopmodel.Peer) device {
+func (d *historyView) projectLivePeer(p desktopmodel.Peer) device {
 	bindings := make([]deviceBinding, 0, len(p.Bindings))
 	for _, b := range p.Bindings {
 		impl := b.InstanceID
@@ -572,11 +577,11 @@ func (l *liveState) showBusy() bool {
 }
 
 // mutate queues one user intent. Writes are never automatically replayed.
-func (d *viewState) mutate(fields refresh.Set, work func(context.Context) error, success string) {
+func (d *historyView) mutate(fields refresh.Set, work func(context.Context) error, success string) {
 	d.mutateOnSuccess(fields, work, success, nil)
 }
 
-func (d *viewState) mutateOnSuccess(fields refresh.Set, work func(context.Context) error, success string, onSuccess func()) {
+func (d *historyView) mutateOnSuccess(fields refresh.Set, work func(context.Context) error, success string, onSuccess func()) {
 	d.mutateWithResult(fields, func(ctx context.Context) func() error {
 		err := work(ctx)
 		return func() error { return err }
@@ -585,7 +590,7 @@ func (d *viewState) mutateOnSuccess(fields refresh.Set, work func(context.Contex
 
 // Reconcile worker results on the serial owner before releasing the shared
 // admission guard. A full queue never leaves an optimistic edit behind.
-func (d *viewState) mutateWithResult(fields refresh.Set, work func(context.Context) func() error, success string, onSuccess func()) bool {
+func (d *historyView) mutateWithResult(fields refresh.Set, work func(context.Context) func() error, success string, onSuccess func()) bool {
 	l := d.live
 	if l.busy {
 		return false
@@ -649,9 +654,15 @@ func (d *viewState) useEntry() {
 		d.markDockCopied(id)
 	})
 }
-func (d *viewState) projectLiveConfig() {
+func (d *historyView) projectLiveConfig() {
+	d.theme = d.live.config.Current().Config.Desktop.ColorMode
+	if d.workspace != nil {
+		d.workspace.syncRelayDraft()
+	}
+}
+
+func (d *viewState) syncRelayDraft() {
 	c := d.live.config.Current().Config
-	d.theme = c.Desktop.ColorMode
 	if c.Sync.Relay.URL != d.relay.urlSynced && d.relay.urlDraft == d.relay.urlSynced {
 		d.relay.urlDraft = c.Sync.Relay.URL
 		d.relay.urlSynced = c.Sync.Relay.URL

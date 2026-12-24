@@ -15,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/stack"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackui"
@@ -89,7 +90,7 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 					// The filtered result starts the preview timer.
 					waitFixtureView(t, history, func() bool {
 						row := p.active()
-						return p.search().kindLabel() == "图片" && row != nil && row.kind == "图片" && p.quickImageAvailable(*row)
+						return p.search().kindLabel() == "图片" && row != nil && row.kind == panelmodel.Image && p.quickImageAvailable(*row)
 					})
 					selectedID := p.active().id
 					history.Advance(510 * time.Millisecond)
@@ -166,7 +167,7 @@ func checkFloatingHints(t *testing.T, dir string) {
 	snap := stack.Snapshot{Active: true, Mode: stack.ModeEmptyCollect, Capacity: 50, ShortcutsActive: true}
 	w, h := stackui.WindowSize(stack.DisplayCursorStack, snap)
 	for _, lang := range []string{"en", "zh-CN", "de", "ru", "pt-BR", "ja"} {
-		p.live.d.live.config.Current().Config.Desktop.Language = lang
+		p.live.history.live.config.Current().Config.Desktop.Language = lang
 		options := ui.TesterOptions{Dark: true}
 		panel := ui.NewTesterWith(p.panel, 380, 366, options)
 		stack := ui.NewTesterWith(func() {

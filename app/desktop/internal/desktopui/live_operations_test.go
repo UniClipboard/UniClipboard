@@ -15,10 +15,9 @@ import (
 
 func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 	nowMs := time.Now().UnixMilli()
-	d := &viewState{
-		language: "zh-CN",
-		devices:  []device{{id: "dev-mac", deviceID: "dev-mac", name: "MacBook Pro"}},
-		live:     &liveState{},
+	d := &viewState{language: "zh-CN",
+		devices: []device{{id: "dev-mac", deviceID: "dev-mac", name: "MacBook Pro"}},
+		live:    &liveState{},
 	}
 	d.live.delivery.Observe([]engine.Operation{{
 		ID:          "op-file-1",
@@ -129,16 +128,15 @@ func TestHistoryDeliveryDisclosureSurvivesDetailRefresh(t *testing.T) {
 }
 
 func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
-	d := &viewState{
-		language: "zh-CN",
+	d := &viewState{language: "zh-CN",
 		devices: []device{
 			{id: "dev-iphone", deviceID: "dev-iphone", name: "iPhone", icon: desktopkit.IconDesktop, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSiOS}},
 			{id: "dev-mac", deviceID: "dev-mac", name: "Mac-mini.local", icon: desktopkit.IconDesktop, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}},
 		},
-		channels: []externalChannel{
+
+		live: &liveState{}, channels: []externalChannel{
 			{id: "ch-wetype", name: "WeType"},
 		},
-		live: &liveState{},
 	}
 
 	iphone := d.deliveryTargetItem("op1", engine.TargetStatus{
@@ -192,8 +190,7 @@ func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
 }
 
 func TestPersistedSyncTargetsRenderAfterRestartWithoutLiveOperation(t *testing.T) {
-	d := &viewState{
-		language: "zh-CN",
+	d := &viewState{language: "zh-CN",
 		devices: []device{
 			{id: "dev-mac", deviceID: "dev-mac", name: "Mac-mini.local", icon: desktopkit.IconDesktop, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}},
 			{id: "dev-phone", deviceID: "dev-phone", name: "M02 Physical", icon: desktopkit.IconPhone, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSAndroid}},

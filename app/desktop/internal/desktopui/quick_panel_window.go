@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/display"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 )
@@ -64,7 +65,7 @@ type qpSatelliteSizeKey struct {
 	multiCanMerge   bool
 	multiReason     string
 	entryID         string
-	entryKind       string
+	entryKind       panelmodel.Kind
 	entryAge        string
 	entrySrc        string
 	entryAppName    string
@@ -83,7 +84,7 @@ func (p *quickPanelState) satelliteSizeKey() qpSatelliteSizeKey {
 	key := qpSatelliteSizeKey{
 		windowZoom:      p.windowZoom,
 		textZoom:        p.textZoom,
-		language:        p.live.d.currentLanguage(),
+		language:        p.live.history.currentLanguage(),
 		stableSatellite: p.stableSatellite,
 		menu:            p.menu,
 	}
@@ -205,11 +206,11 @@ func (p *quickPanelState) computeSatelliteSize(scale float32, minHeight, maxHeig
 	headerW := max(float32(1), float32(width)-2*qpSatelliteBorder-2*qpSatelliteHeaderPadSide)
 	var headerH float32
 	if e.sourceAppName != "" {
-		appHeaderText := e.sourceAppName + " · " + p.tr(e.kind) + " · " + e.age + " · " + e.source
+		appHeaderText := e.sourceAppName + " · " + p.tr(qpKindLabel(e.kind)) + " · " + e.age + " · " + e.source
 		textH := p.measureTextHeight(max(float32(1), headerW-22), appHeaderText, "", 11.5*textScale, 600, float32(maxHeight))
 		headerH = max(float32(16), textH) + qpSatelliteHeaderPadTop + qpSatelliteHeaderPadBot
 	} else {
-		title := p.tr(e.kind) + " · " + e.age + p.tr(" · 来自 ") + e.source
+		title := p.tr(qpKindLabel(e.kind)) + " · " + e.age + p.tr(" · 来自 ") + e.source
 		headerH = p.measureTextHeight(headerW, title, "", 11*textScale, 0, float32(maxHeight)) + qpSatelliteHeaderPadTop + qpSatelliteHeaderPadBot
 	}
 
@@ -220,15 +221,15 @@ func (p *quickPanelState) computeSatelliteSize(scale float32, minHeight, maxHeig
 		bodyH = p.smartPreviewBodyHeight(v, bodyW, float32(maxHeight))
 	} else {
 		switch e.kind {
-		case "富文本":
+		case panelmodel.RichText:
 
 			bodyH = p.measureTextHeight(bodyW, e.text, "", 14*textScale, 0, float32(maxHeight))
 
-		case "链接":
+		case panelmodel.Link:
 			titleH := p.measureTextHeight(bodyW, e.title, "", 14*textScale, 700, float32(maxHeight))
 			textH := p.measureTextHeight(bodyW, e.text, "", 12*textScale, 0, float32(maxHeight))
 			bodyH = titleH + qpSatelliteBodyGap + textH
-		case "文件":
+		case panelmodel.File:
 			files := strings.Split(e.text, "\n")
 			fileW := max(float32(1), bodyW-qpSatelliteFileIconSize-qpSatelliteFileRowGap)
 			for i, file := range files {
@@ -243,7 +244,7 @@ func (p *quickPanelState) computeSatelliteSize(scale float32, minHeight, maxHeig
 			}
 		default:
 			font, size := "", 14*textScale
-			if e.kind == "代码" {
+			if e.kind == panelmodel.Code {
 				font, size = "monospace", 12*textScale
 			}
 			bodyH = p.measureTextHeight(bodyW, e.text, font, size, 0, float32(maxHeight))

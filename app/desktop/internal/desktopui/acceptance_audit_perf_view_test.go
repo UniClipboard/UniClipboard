@@ -39,7 +39,7 @@ func scenarioAuditPerfView(t *testing.T) {
 			} {
 				t.Run(theme+"/"+language.code+"/"+size.name, func(t *testing.T) {
 					d := newFixtureDesktop(t, "audit", theme)
-					setFixtureLanguage(d, language.code)
+					setFixtureLanguage(&d.historyView, language.code)
 					d.audit.nav.Value = "perf"
 					d.live.cancel()
 					d.audit.Performance.Loaded = true
@@ -291,7 +291,7 @@ func scenarioAuditPerfExact1024Pulses(t *testing.T) {
 			} {
 				t.Run(theme+"/"+language.code+"/"+size.name, func(t *testing.T) {
 					d := newFixtureDesktop(t, "audit", theme)
-					setFixtureLanguage(d, language.code)
+					setFixtureLanguage(&d.historyView, language.code)
 					d.audit.nav.Value = "perf"
 					d.live.cancel()
 					d.audit.Performance.Loaded = true

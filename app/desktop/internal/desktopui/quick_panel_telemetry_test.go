@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/internal/observability"
 )
 
@@ -40,7 +41,7 @@ func TestQPTelemetryMilestonesSearchPreviewAndSession(t *testing.T) {
 
 	qt.onSearchStart("remote_query")
 	qt.onSearchEnd("succeeded")
-	qt.onPreviewStart("h1", "图片")
+	qt.onPreviewStart("h1", panelmodel.Image)
 	qt.onPreviewReady("h1")
 
 	qt.setOutcome("pasted")

@@ -155,11 +155,36 @@ type deviceCandidate struct {
 	icon                 desktopkit.IconName
 }
 
+// Each opening binds its own history projections. Main-window controls
+// attach workspace effects only when they exist.
+type historyView struct {
+	jsonDetail          jsonDetailState
+	language            string
+	preferredLanguages  []string
+	live                *liveState
+	toasts              desktopkit.ToastStore
+	openURL             func(string) error
+	copyText            func(string) error
+	tags                []historyTag
+	search              historySearchState
+	page, theme, layout string
+	nav                 desktopkit.NavState
+	list                desktopkit.ListState
+	isQuickPanel        bool
+	entries             []entry
+	syncChannels        []desktopmodel.SyncChannel
+	devices             []device
+	selected            string
+	quickLook           bool
+	notice              string
+	workspace           historyWorkspace
+}
+
 type viewState struct {
+	historyView
 	settingsBinding    uint64
 	workspaceLayout    *ui.Signal[workspaceLayout]
 	revision           *ui.Signal[uint64]
-	jsonDetail         jsonDetailState
 	colors             *boardui.ColorTheme
 	toolbarLeading     func()
 	toolbarTrailing    func()
@@ -180,66 +205,52 @@ type viewState struct {
 	relay              relaySettingsState
 	audit              *auditWorkspaceState
 
-	language                                                            string
-	preferredLanguages                                                  []string
 	globalShortcutConflicts                                             func() []GlobalShortcutConflict
 	retryGlobalShortcuts                                                func()
-	live                                                                *liveState
 	extAPI                                                              externalAPISettingsState
 	tagEditor                                                           tagEditorState
 	actionResult                                                        actionResultState
-	toasts                                                              desktopkit.ToastStore
 	dismissedRestart, dismissedCfgErr, dismissedApply, dismissedPending string
 	pendingCountChanged                                                 func(int)
 	lastPendingCount                                                    int
-	openURL                                                             func(string) error
-	copyText                                                            func(string) error
 	openQuickPanel                                                      func()
 	saveExportFile                                                      func(title, defaultName, mime string) (string, error)
 	openFile                                                            func(target, value string) error
 	announcement                                                        announcementState
 	lightweightClose                                                    lightweightCloseState
 
-	stackPreview                       *stackModePreviewPair
-	tags                               []historyTag
-	tagManager                         tagManagerState
-	search                             historySearchState
-	page, prevWorkspace, theme, layout string
-	nav, settings, pluginsNav          desktopkit.NavState
-	list                               desktopkit.ListState
-	isQuickPanel                       bool
-	deviceList                         desktopkit.SourceState
-	entries                            []entry
-	syncChannels                       []desktopmodel.SyncChannel
-	devices                            []device
-	expandedBindings                   map[string]bool
-	lanScopeReqID, lanScope            string
+	stackPreview            *stackModePreviewPair
+	tagManager              tagManagerState
+	prevWorkspace           string
+	settings, pluginsNav    desktopkit.NavState
+	deviceList              desktopkit.SourceState
+	expandedBindings        map[string]bool
+	lanScopeReqID, lanScope string
 
-	channels                                                                            []externalChannel
-	selected                                                                            string
-	confirmEntries                                                                      []string
-	drawerSwitchDir                                                                     int
-	sidebarHidden, detailOpen, inspector, tagsOpen, quickLook, filterOpen, sortMenuOpen bool
-	narrowSearchOpen, wasNarrow                                                         bool
-	zoomStep                                                                            int
-	shortcutReturnPage                                                                  string
-	shortcutEditor                                                                      shortcutEditor
-	keyboardSequence                                                                    shortcutSequence
-	historySendMenu, historyActionsMenu                                                 bool
-	dockPickerOpen                                                                      bool
-	lastSendTarget, dockCopiedID                                                        string
-	dockCopiedUntil                                                                     time.Time
-	compact, ultraNarrow                                                                bool
-	gridSize                                                                            float64
-	deviceTask, deviceTaskForID                                                         string
-	fieldError, notice, confirm, confirmDesc, confirmLabel, confirmID                   string
-	deviceName                                                                          string
-	pending                                                                             []pendingDevice
-	candidates                                                                          []deviceCandidate
-	inviteMode, connectInput, renameValue, deviceNote                                   string
-	compatPopoverDeviceID                                                               string
-	pairingQR                                                                           pairingQRCache
-	renaming, deviceDetailOpen, restartPending                                          bool
+	channels                                                                 []externalChannel
+	confirmEntries                                                           []string
+	drawerSwitchDir                                                          int
+	sidebarHidden, detailOpen, inspector, tagsOpen, filterOpen, sortMenuOpen bool
+	narrowSearchOpen, wasNarrow                                              bool
+	zoomStep                                                                 int
+	shortcutReturnPage                                                       string
+	shortcutEditor                                                           shortcutEditor
+	keyboardSequence                                                         shortcutSequence
+	historySendMenu, historyActionsMenu                                      bool
+	dockPickerOpen                                                           bool
+	lastSendTarget, dockCopiedID                                             string
+	dockCopiedUntil                                                          time.Time
+	compact, ultraNarrow                                                     bool
+	gridSize                                                                 float64
+	deviceTask, deviceTaskForID                                              string
+	fieldError, confirm, confirmDesc, confirmLabel, confirmID                string
+	deviceName                                                               string
+	pending                                                                  []pendingDevice
+	candidates                                                               []deviceCandidate
+	inviteMode, connectInput, renameValue, deviceNote                        string
+	compatPopoverDeviceID                                                    string
+	pairingQR                                                                pairingQRCache
+	renaming, deviceDetailOpen, restartPending                               bool
 }
 
 // SetPendingCountChanged registers a host callback notified whenever the number
@@ -506,7 +517,7 @@ func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
 	}
 }
 
-func (d *viewState) sourceName(id string) string {
+func (d *historyView) sourceName(id string) string {
 	if label := d.historyOriginLabel(id, ""); label != "" {
 		return label
 	}
@@ -545,7 +556,7 @@ func (d *viewState) filtered() []entry {
 	return d.entries
 }
 
-func (d *viewState) current() *entry {
+func (d *historyView) current() *entry {
 	for i := range d.entries {
 		if d.entries[i].id == d.selected {
 			return &d.entries[i]

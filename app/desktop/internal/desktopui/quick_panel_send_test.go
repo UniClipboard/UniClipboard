@@ -75,7 +75,7 @@ func TestQuickPanelSendToFromActionMenuAndShortcut(t *testing.T) {
 			if _, ok := sat.AccessByRole(ui.RoleButton, "所有设备"); !ok {
 				t.Fatal("send submenu missing 所有设备")
 			}
-			for _, dev := range p.live.d.devices {
+			for _, dev := range p.live.history.devices {
 				_, found := sat.AccessByRole(ui.RoleButton, dev.name)
 				if dev.id == "local" && found {
 					t.Fatalf("local device %q must not appear in send submenu", dev.name)
@@ -159,17 +159,17 @@ func TestQuickPanelSendToTargetsLiveUpdatesAndLocales(t *testing.T) {
 			tt.Frame()
 
 			if choice == "updated" {
-				if _, err := p.live.d.live.client.RenamePeer(t.Context(), "windows", api.PeerRename{
-					Revision: p.live.d.deviceByID("windows").revision,
+				if _, err := p.live.history.live.client.RenamePeer(t.Context(), "windows", api.PeerRename{
+					Revision: p.live.history.deviceByID("windows").revision,
 					Name:     "办公室电脑",
 				}); err != nil {
 					t.Fatal(err)
 				}
-				if err := p.live.d.live.client.UnpairAt(t.Context(), "phone", p.live.d.deviceByID("phone").revision); err != nil {
+				if err := p.live.history.live.client.UnpairAt(t.Context(), "phone", p.live.history.deviceByID("phone").revision); err != nil {
 					t.Fatal(err)
 				}
 				waitFixtureView(t, tt, func() bool {
-					return p.live.d.deviceByID("windows").name == "办公室电脑" && p.live.d.deviceByID("phone") == nil
+					return p.live.history.deviceByID("windows").name == "办公室电脑" && p.live.history.deviceByID("phone") == nil
 				})
 			}
 
@@ -199,7 +199,7 @@ func TestQuickPanelSendToTargetsLiveUpdatesAndLocales(t *testing.T) {
 			}
 			waitFixtureView(t, tt, func() bool { return !p.visible && !p.sending() })
 
-			ops, err := p.live.d.live.client.Operations(t.Context(), api.OperationsFilter{HistoryID: entryID})
+			ops, err := p.live.history.live.client.Operations(t.Context(), api.OperationsFilter{HistoryID: entryID})
 			if err != nil || len(ops) != 1 {
 				t.Fatalf("expected one send operation for %s: ops=%+v err=%v", choice, ops, err)
 			}
@@ -208,7 +208,7 @@ func TestQuickPanelSendToTargetsLiveUpdatesAndLocales(t *testing.T) {
 				gotTargets = append(gotTargets, st.TargetID)
 			}
 			var wantTargets []string
-			for _, dev := range p.live.d.devices {
+			for _, dev := range p.live.history.devices {
 				if dev.id != "local" && (targetLabel == "所有设备" || dev.name == targetLabel) {
 					wantTargets = append(wantTargets, dev.id)
 				}
@@ -227,7 +227,7 @@ func TestQuickPanelSendToTargetsLiveUpdatesAndLocales(t *testing.T) {
 
 	// Verify locales translate "所有设备" while preserving user device names verbatim.
 	p := newFixtureQuick(t, "light", "history")
-	setFixtureLanguage(p.live.d, "en")
+	setFixtureLanguage(p.live.history, "en")
 	tt := ui.NewTesterWith(p.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: false})
 	t.Cleanup(tt.Close)
 	tt.Frame()
@@ -304,10 +304,10 @@ func TestQuickPanelSendToFailureReentrancyAndStaleGeneration(t *testing.T) {
 		})
 		client := api.NewClientWithHandler(handler)
 		p := newLiveQuick(t.Context(), client, "light", nil)
-		t.Cleanup(p.live.d.live.cancel)
+		t.Cleanup(p.live.history.live.cancel)
 		clipboard := &stubQuickPanelClipboard{restore: client.UseHistory}
 		p.live.system = quickpanel.New(quickpanel.Options{
-			Context: p.live.d.live.ctx, Client: client, Clipboard: clipboard,
+			Context: p.live.history.live.ctx, Client: client, Clipboard: clipboard,
 			Platform: &stubQuickPanelPlatform{target: quickpanel.Target{ID: 123, PID: 123, Born: 1}, ownsForeground: true},
 			Dispatch: func(apply func()) {
 				select {

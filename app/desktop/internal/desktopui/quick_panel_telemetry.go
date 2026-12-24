@@ -4,6 +4,7 @@ import (
 	"sync"
 	"time"
 
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/internal/observability"
 )
 
@@ -380,7 +381,7 @@ func (t *qpTelemetry) onSearchEnd(result string) {
 	})
 }
 
-func (t *qpTelemetry) onPreviewStart(id, kind string) {
+func (t *qpTelemetry) onPreviewStart(id string, kind panelmodel.Kind) {
 	if t == nil || id == "" {
 		return
 	}
@@ -474,13 +475,13 @@ func (t *qpTelemetry) closeSession(defaultOutcome string) {
 	}
 }
 
-func mapQPContentKind(kind string) string {
+func mapQPContentKind(kind panelmodel.Kind) string {
 	switch kind {
-	case "文本", "富文本", "代码", "链接":
+	case panelmodel.Text, panelmodel.RichText, panelmodel.Code, panelmodel.Link:
 		return "text"
-	case "图片":
+	case panelmodel.Image:
 		return "image"
-	case "文件", "文件夹":
+	case panelmodel.File, panelmodel.Folder:
 		return "files"
 	default:
 		return "unknown"

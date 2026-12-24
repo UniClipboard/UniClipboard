@@ -51,25 +51,25 @@ func (d *viewState) toastInfo(title string, opts ...desktopkit.ToastOptions) str
 	return d.toasts.Info(title, opts...)
 }
 
-func (d *viewState) toastSuccess(title string, opts ...desktopkit.ToastOptions) string {
+func (d *historyView) toastSuccess(title string, opts ...desktopkit.ToastOptions) {
 	if title == "" {
-		return ""
+		return
 	}
-	return d.toasts.Success(title, opts...)
+	d.toasts.Success(title, opts...)
 }
 
-func (d *viewState) toastWarning(title string, opts ...desktopkit.ToastOptions) string {
+func (d *historyView) toastWarning(title string, opts ...desktopkit.ToastOptions) {
 	if title == "" {
-		return ""
+		return
 	}
-	return d.toasts.Warning(title, opts...)
+	d.toasts.Warning(title, opts...)
 }
 
-func (d *viewState) toastError(title string, opts ...desktopkit.ToastOptions) string {
+func (d *historyView) toastError(title string, opts ...desktopkit.ToastOptions) {
 	if title == "" {
-		return ""
+		return
 	}
-	return d.toasts.Error(title, opts...)
+	d.toasts.Error(title, opts...)
 }
 
 func (d *viewState) toastDismiss(id string) {

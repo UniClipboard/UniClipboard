@@ -55,7 +55,7 @@ func newActionResultQR(img *image.NRGBA) *ui.Bitmap {
 	return ui.NewBitmap(img)
 }
 
-func (d *viewState) openExternalURL(raw string) error {
+func (d *historyView) openExternalURL(raw string) error {
 	target := history.HTTPURL(raw)
 	if target == "" {
 		return errors.New("only http and https URLs are supported")

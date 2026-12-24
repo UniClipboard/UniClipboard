@@ -217,10 +217,10 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		})
 	})
 	panel := newLiveQuick(ctx, panelClient, "light", nil)
-	defer panel.live.d.live.cancel()
+	defer panel.live.history.live.cancel()
 	wait("panel configuration", func() bool {
 		panel.live.poll(panel)
-		return panel.live.d.live.config.Current().Revision != ""
+		return panel.live.history.live.config.Current().Revision != ""
 	})
 	panel.runAction("toggle_stack_mode")
 	if panel.currentStackDisplayMode() != config.StackDisplayCue {
@@ -232,11 +232,11 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	}
 	wait("serial stack writes", func() bool {
 		panel.live.poll(panel)
-		return !panel.live.d.live.busy
+		return !panel.live.history.live.busy
 	})
 	persisted, err := client.Config(ctx)
-	if err != nil || panelWrites.Load() != 2 || panel.live.d.live.message != "" ||
-		panel.live.d.live.config.Current().Revision != persisted.Revision ||
+	if err != nil || panelWrites.Load() != 2 || panel.live.history.live.message != "" ||
+		panel.live.history.live.config.Current().Revision != persisted.Revision ||
 		persisted.Config.Desktop.Stack.DisplayModeOrDefault() != config.StackDisplayCursor {
 		t.Fatal("stack toggles did not persist in order with the returned revision")
 	}

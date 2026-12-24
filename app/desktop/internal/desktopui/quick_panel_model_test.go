@@ -9,20 +9,20 @@ import (
 
 func TestQuickPanelSearchRetriesAfterSupersededRequestReleasesSlot(t *testing.T) {
 	panel := newFixtureQuick(t, "light", "history")
-	live := panel.live.d.live
+	live := panel.live.history.live
 	view := ui.NewTester(panel.panel, qpPanelWidth, qpPanelHeight)
 	t.Cleanup(view.Close)
 	waitFixtureView(t, view, func() bool { return !live.history.Busy() })
 
 	// Model the unsatisfied first query, with its canceled worker still
 	// holding the only search slot when the equivalent edit settles.
-	editFixtureSearch(panel.live.d, "github.com")
-	live.key = panel.live.d.liveQueryKey()
+	editFixtureSearch(panel.live.history, "github.com")
+	live.key = panel.live.history.liveQueryKey()
 	live.loading = true
 	held := live.history.BeginBrowse(t.Context())
 	live.history.Schedule(time.Now().Add(30 * time.Second))
 
-	editFixtureSearch(panel.live.d, panel.search().buffer+" ")
+	editFixtureSearch(panel.live.history, panel.search().buffer+" ")
 	panel.queryChanged()
 	view.Advance(350 * time.Millisecond)
 	if !panel.queryDue.IsZero() || len(panel.rows) != 0 {
@@ -41,9 +41,9 @@ func TestQuickPanelDeadlineReplacedAfterIdle(t *testing.T) {
 	live.loaded = true
 	held := live.history.BeginBrowse(t.Context())
 	defer held.Finish()
-	d := &viewState{live: live}
+	d := &historyView{live: live}
 	panel := &quickPanelState{
-		live:    &quickLive{d: d},
+		live:    &quickLive{history: d},
 		visible: true,
 		hovered: -1,
 		rows:    []qpEntry{{id: "first", title: "Existing row"}},

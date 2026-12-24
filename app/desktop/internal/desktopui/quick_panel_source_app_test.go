@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/sourceapp"
 )
@@ -16,21 +17,21 @@ func qpBindStaticEntries(t *testing.T, p *quickPanelState, entries []qpEntry) {
 	t.Helper()
 	p.entries = entries
 	bindFixtureQuick(t, p)
-	p.live.d.live.cancel()
+	p.live.history.live.cancel()
 	byID := make(map[string]qpEntry, len(entries))
 	for _, e := range entries {
 		byID[e.id] = e
 	}
-	for i := range p.live.d.entries {
-		if src, ok := byID[p.live.d.entries[i].id]; ok {
-			p.live.d.entries[i].sourceAppName = src.sourceAppName
-			p.live.d.entries[i].sourceAppIcon = src.sourceAppIcon
+	for i := range p.live.history.entries {
+		if src, ok := byID[p.live.history.entries[i].id]; ok {
+			p.live.history.entries[i].sourceAppName = src.sourceAppName
+			p.live.history.entries[i].sourceAppIcon = src.sourceAppIcon
 		}
 	}
 	p.entries = entries
 	p.rows = entries
-	p.live.seen = p.live.d.live.appliedSerial
-	p.live.contentSeen = p.live.d.live.contentSerial
+	p.live.seen = p.live.history.live.appliedSerial
+	p.live.contentSeen = p.live.history.live.contentSerial
 }
 
 func qpTestSolidIconSource(t *testing.T, fill color.RGBA) (ui.ImageSource, []byte) {
@@ -74,7 +75,7 @@ func TestQuickPanelProjectsSourceApplicationFromLiveEntries(t *testing.T) {
 		hovered: -1,
 	}
 	bindFixtureQuick(t, p)
-	l := p.live.d.live
+	l := p.live.history.live
 	now := time.Now().UnixMilli()
 	l.items = map[string]api.HistoryItem{
 		"with-icon": {
@@ -106,13 +107,13 @@ func TestQuickPanelProjectsSourceApplicationFromLiveEntries(t *testing.T) {
 			CreatedAt: now - 2000,
 		},
 	}
-	p.live.d.entries = []entry{
+	p.live.history.entries = []entry{
 		projectHistory(l.items["with-icon"]),
 		projectHistory(l.items["name-only"]),
 		projectHistory(l.items["no-app"]),
 	}
 	l.loaded = true
-	l.displayedKey = p.live.d.liveQueryKey()
+	l.displayedKey = p.live.history.liveQueryKey()
 	l.appliedSerial++
 
 	p.live.poll(p)
@@ -144,10 +145,10 @@ func TestQuickPanelPlanBSourceAppIconAndFallbackRendering(t *testing.T) {
 		}
 		t.Run(theme, func(t *testing.T) {
 			entries := []qpEntry{
-				{id: "a1", title: "VS Code snippet", text: "func main() {}", kind: "代码", source: "本机", age: "刚刚", sourceAppName: "VS Code", sourceAppIcon: redIcon},
-				{id: "a2", title: "Chrome error log", text: "502 Bad Gateway", kind: "文本", source: "本机", age: "2m", sourceAppName: "Google Chrome", sourceAppIcon: greenIcon},
-				{id: "a3", title: "Name only fallback", text: "trace_id=1", kind: "文本", source: "Linux", age: "5m", sourceAppName: "InternalTool"},
-				{id: "a4", title: "No app fallback", text: "from phone", kind: "链接", source: "iPhone", age: "10m"},
+				{id: "a1", title: "VS Code snippet", text: "func main() {}", kind: panelmodel.Code, source: "本机", age: "刚刚", sourceAppName: "VS Code", sourceAppIcon: redIcon},
+				{id: "a2", title: "Chrome error log", text: "502 Bad Gateway", kind: panelmodel.Text, source: "本机", age: "2m", sourceAppName: "Google Chrome", sourceAppIcon: greenIcon},
+				{id: "a3", title: "Name only fallback", text: "trace_id=1", kind: panelmodel.Text, source: "Linux", age: "5m", sourceAppName: "InternalTool"},
+				{id: "a4", title: "No app fallback", text: "from phone", kind: panelmodel.Link, source: "iPhone", age: "10m"},
 			}
 			p := &quickPanelState{
 				theme:    theme,
@@ -189,8 +190,8 @@ func TestQuickPanelPlanBSourceAppIconAndFallbackRendering(t *testing.T) {
 func TestQuickPanelSatelliteHeaderShowsSourceAppAndUpdatesSizeKey(t *testing.T) {
 	blueIcon, _ := qpTestSolidIconSource(t, color.RGBA{R: 37, G: 99, B: 235, A: 255})
 	entries := []qpEntry{
-		{id: "s1", title: "Code item", text: "fmt.Println(\"hello\")", kind: "代码", source: "本机", age: "刚刚", sourceAppName: "VS Code", sourceAppIcon: blueIcon},
-		{id: "s2", title: "Fallback item", text: "plain text", kind: "文本", source: "iPhone", age: "5m"},
+		{id: "s1", title: "Code item", text: "fmt.Println(\"hello\")", kind: panelmodel.Code, source: "本机", age: "刚刚", sourceAppName: "VS Code", sourceAppIcon: blueIcon},
+		{id: "s2", title: "Fallback item", text: "plain text", kind: panelmodel.Text, source: "iPhone", age: "5m"},
 	}
 	p := &quickPanelState{
 		theme:     "light",
@@ -232,8 +233,8 @@ func TestQuickPanelImageGridAndMultiSelectWithSourceApp(t *testing.T) {
 	purple := color.RGBA{R: 147, G: 51, B: 234, A: 255}
 	purpleIcon, _ := qpTestSolidIconSource(t, purple)
 	entries := []qpEntry{
-		{id: "i1", title: "Figma mockup.png", text: "Figma mockup.png", kind: "图片", source: "本机", age: "1m", sourceAppName: "Figma", sourceAppIcon: purpleIcon},
-		{id: "i2", title: "Phone photo.jpg", text: "Phone photo.jpg", kind: "图片", source: "iPhone", age: "3m"},
+		{id: "i1", title: "Figma mockup.png", text: "Figma mockup.png", kind: panelmodel.Image, source: "本机", age: "1m", sourceAppName: "Figma", sourceAppIcon: purpleIcon},
+		{id: "i2", title: "Phone photo.jpg", text: "Phone photo.jpg", kind: panelmodel.Image, source: "iPhone", age: "3m"},
 	}
 	p := &quickPanelState{
 		theme:    "dark",
@@ -258,7 +259,10 @@ func TestQuickPanelImageGridAndMultiSelectWithSourceApp(t *testing.T) {
 	// Multi-select satellite renders selected entries with source app icons cleanly.
 	p.search().types = nil
 	p.multiMode = true
-	p.multiIDs = []string{"i1", "i2"}
+	for _, id := range []string{"i1", "i2"} {
+		row, _ := p.entryByID(id)
+		p.addMultiEntry(row)
+	}
 	w, h := p.satelliteSize()
 	sat := ui.NewTesterWith(p.satellite, float32(w), float32(h), ui.TesterOptions{Dark: true})
 	if !sat.HasText("Figma mockup.png") {

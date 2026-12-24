@@ -32,7 +32,7 @@ type previewCardPalette struct {
 	onOpenURL   func(raw string) error
 }
 
-func (pal previewCardPalette) copy(d *viewState, text, successMsg string) {
+func (pal previewCardPalette) copy(d *historyView, text, successMsg string) {
 	if pal.onCopyText != nil {
 		pal.onCopyText(text, successMsg)
 		return
@@ -40,7 +40,7 @@ func (pal previewCardPalette) copy(d *viewState, text, successMsg string) {
 	d.copyPreviewText(text, successMsg)
 }
 
-func (pal previewCardPalette) openURL(d *viewState, raw string) {
+func (pal previewCardPalette) openURL(d *historyView, raw string) {
 	if pal.onOpenURL != nil {
 		_ = pal.onOpenURL(raw)
 		return
@@ -97,7 +97,7 @@ func detailPreviewPalette(k desktopkit.Kit, drawer, interactive bool) previewCar
 	}
 }
 
-func (d *viewState) copyPreviewText(text, successMsg string) {
+func (d *historyView) copyPreviewText(text, successMsg string) {
 	if text == "" {
 		return
 	}
@@ -127,7 +127,7 @@ func colorLuminance(c builtinpreview.RGBColor) float64 {
 	return 0.2126*linear(c[0]) + 0.7152*linear(c[1]) + 0.0722*linear(c[2])
 }
 
-func (d *viewState) renderColorPreview(k desktopkit.Kit, v entry, color builtinpreview.RGBColor, pal previewCardPalette) {
+func (d *historyView) renderColorPreview(k desktopkit.Kit, v entry, color builtinpreview.RGBColor, pal previewCardPalette) {
 	h, s, l := (colorful.Color{
 		R: float64(color[0]) / 255,
 		G: float64(color[1]) / 255,
@@ -296,14 +296,14 @@ func prettyJSONText(raw string) string {
 	return out.String()
 }
 
-func (d *viewState) jsonPreviewTitle(summary builtinpreview.JSONSummary) string {
+func (d *historyView) jsonPreviewTitle(summary builtinpreview.JSONSummary) string {
 	if summary.Kind == "array" {
 		return fmt.Sprintf(d.tr("JSON 数组 · %d 项"), summary.Count)
 	}
 	return fmt.Sprintf(d.tr("JSON 对象 · %d 个字段"), summary.Count)
 }
 
-func (d *viewState) renderJSONPreview(k desktopkit.Kit, v entry, pal previewCardPalette) {
+func (d *historyView) renderJSONPreview(k desktopkit.Kit, v entry, pal previewCardPalette) {
 	state := &d.jsonDetail
 	if state.id != v.id {
 		budget := 256
@@ -445,14 +445,14 @@ func qrLink(text string) *url.URL {
 	return u
 }
 
-func (d *viewState) qrPreviewTitle(text string) string {
+func (d *historyView) qrPreviewTitle(text string) string {
 	if link := qrLink(text); link != nil {
 		return d.tr("二维码链接") + " · " + link.Hostname()
 	}
 	return d.tr("二维码文本")
 }
 
-func (d *viewState) renderQRPreview(k desktopkit.Kit, text string, pal previewCardPalette) {
+func (d *historyView) renderQRPreview(k desktopkit.Kit, text string, pal previewCardPalette) {
 	link := qrLink(text)
 	iconName := desktopkit.IconText
 	badgeBg, badgeFg := k.TagTint("purple")
@@ -513,7 +513,7 @@ func (d *viewState) renderQRPreview(k desktopkit.Kit, text string, pal previewCa
 	})
 }
 
-func (d *viewState) renderVerificationCode(k desktopkit.Kit, v entry, highlights []string, pal previewCardPalette) {
+func (d *historyView) renderVerificationCode(k desktopkit.Kit, v entry, highlights []string, pal previewCardPalette) {
 	badgeBg, badgeFg := k.TagTint("blue")
 	ui.Column().Key("verification-code").Style(style.Radius(12), style.Overflow(style.Clip), style.Background(pal.cardBg), style.BorderWidth(1), style.BorderColor(pal.border), style.NoShrink(true)).Children(func() {
 		// Header row: shield icon + label + digit count.
@@ -595,7 +595,7 @@ func (d *viewState) videoPreviewExcerpt(vp builtinpreview.VideoPreview) string {
 	return strings.Join(parts, " · ")
 }
 
-func (d *viewState) videoPreviewCopySummary(v entry, vp builtinpreview.VideoPreview) string {
+func (d *historyView) videoPreviewCopySummary(v entry, vp builtinpreview.VideoPreview) string {
 	name := vp.Filename
 	if name == "" {
 		name = d.entryTitle(v)
@@ -634,7 +634,7 @@ func (d *viewState) videoPreviewCopySummary(v entry, vp builtinpreview.VideoPrev
 // split detail pane and the grid floating drawer. It intentionally displays only
 // video-specific technical attributes so it never duplicates the 3-column facts
 // strip (kind, size, source device) below.
-func (d *viewState) renderVideoPreview(k desktopkit.Kit, v entry, vp builtinpreview.VideoPreview, pal previewCardPalette, drawer bool) {
+func (d *historyView) renderVideoPreview(k desktopkit.Kit, v entry, vp builtinpreview.VideoPreview, pal previewCardPalette, drawer bool) {
 	displayName := vp.Filename
 	if displayName == "" {
 		displayName = d.entryTitle(v)
@@ -658,7 +658,7 @@ func (d *viewState) renderVideoPreview(k desktopkit.Kit, v entry, vp builtinprev
 	})
 }
 
-func (d *viewState) renderVideoPreviewHero(k desktopkit.Kit, vp builtinpreview.VideoPreview, pal previewCardPalette, displayName string) {
+func (d *historyView) renderVideoPreviewHero(k desktopkit.Kit, vp builtinpreview.VideoPreview, pal previewCardPalette, displayName string) {
 	purpleBg, purpleFg := k.TagTint("purple")
 	dur, ratioLabel := vp.FormatDuration(), vp.AspectLabel()
 	// Hero row: aspect silhouette badge + filename + semantic pills + tabular duration.
@@ -697,7 +697,7 @@ func (d *viewState) renderVideoPreviewHero(k desktopkit.Kit, vp builtinpreview.V
 	})
 }
 
-func (d *viewState) renderVideoPreviewBadges(k desktopkit.Kit, vp builtinpreview.VideoPreview, purpleBg, purpleFg style.Color) {
+func (d *historyView) renderVideoPreviewBadges(k desktopkit.Kit, vp builtinpreview.VideoPreview, purpleBg, purpleFg style.Color) {
 	blueBg, blueFg := k.TagTint("blue")
 	tier := vp.ResolutionTier()
 	ui.Row().Key("pills").Style(style.Gap(5), style.Align(style.Center)).Children(func() {
@@ -755,7 +755,7 @@ func renderVideoPreviewFiles(k desktopkit.Kit, text string, pal previewCardPalet
 	}
 }
 
-func (d *viewState) renderVideoPreviewSpecs(k desktopkit.Kit, vp builtinpreview.VideoPreview, pal previewCardPalette, drawer bool) {
+func (d *historyView) renderVideoPreviewSpecs(k desktopkit.Kit, vp builtinpreview.VideoPreview, pal previewCardPalette, drawer bool) {
 	dimVal := "—"
 	if vp.Width > 0 && vp.Height > 0 {
 		dimVal = fmt.Sprintf("%d × %d", vp.Width, vp.Height)
@@ -845,7 +845,7 @@ func (d *viewState) archivePreviewExcerpt(ap builtinpreview.ArchivePreview) stri
 	return strings.Join(parts, " · ")
 }
 
-func (d *viewState) archivePreviewSummary(ap builtinpreview.ArchivePreview) string {
+func (d *historyView) archivePreviewSummary(ap builtinpreview.ArchivePreview) string {
 	var summary []string
 	if ap.TotalFiles > 0 {
 		summary = append(summary, fmt.Sprintf("%d %s", ap.TotalFiles, d.tr("个文件")))
@@ -859,7 +859,7 @@ func (d *viewState) archivePreviewSummary(ap builtinpreview.ArchivePreview) stri
 	return strings.Join(summary, " · ")
 }
 
-func (d *viewState) renderArchiveEntries(k desktopkit.Kit, entries []builtinpreview.ArchiveEntry, pal previewCardPalette) {
+func (d *historyView) renderArchiveEntries(k desktopkit.Kit, entries []builtinpreview.ArchiveEntry, pal previewCardPalette) {
 	if len(entries) == 0 {
 		return
 	}
@@ -871,7 +871,7 @@ func (d *viewState) renderArchiveEntries(k desktopkit.Kit, entries []builtinprev
 	})
 }
 
-func (d *viewState) renderArchiveEntryRow(k desktopkit.Kit, ent builtinpreview.ArchiveEntry) {
+func (d *historyView) renderArchiveEntryRow(k desktopkit.Kit, ent builtinpreview.ArchiveEntry) {
 	ui.Row().Style(style.Padding(4, 6), style.Gap(8), style.Align(style.Center)).Children(func() {
 		icon := desktopkit.IconFile
 		label := ent.Name
@@ -887,7 +887,7 @@ func (d *viewState) renderArchiveEntryRow(k desktopkit.Kit, ent builtinpreview.A
 	})
 }
 
-func (d *viewState) archiveEntryMeta(ent builtinpreview.ArchiveEntry) string {
+func (d *historyView) archiveEntryMeta(ent builtinpreview.ArchiveEntry) string {
 	if ent.IsDir && ent.ChildCount > 0 {
 		return fmt.Sprintf("%d %s", ent.ChildCount, d.tr("项"))
 	}
@@ -897,7 +897,7 @@ func (d *viewState) archiveEntryMeta(ent builtinpreview.ArchiveEntry) string {
 	return ""
 }
 
-func (d *viewState) renderArchivePreview(k desktopkit.Kit, v entry, ap builtinpreview.ArchivePreview, pal previewCardPalette) {
+func (d *historyView) renderArchivePreview(k desktopkit.Kit, v entry, ap builtinpreview.ArchivePreview, pal previewCardPalette) {
 	orangeBg, orangeFg := k.TagTint("orange")
 	displayName := cmp.Or(ap.Filename, d.entryTitle(v))
 	summary := d.archivePreviewSummary(ap)
@@ -950,7 +950,7 @@ func (d *viewState) tablePreviewExcerpt(tp builtinpreview.TablePreview) string {
 	return strings.Join(parts, " · ")
 }
 
-func (d *viewState) tablePreviewSubtitle(tp builtinpreview.TablePreview) string {
+func (d *historyView) tablePreviewSubtitle(tp builtinpreview.TablePreview) string {
 	var sub []string
 	if tp.ActiveSheet != "" {
 		sub = append(sub, tp.ActiveSheet)
@@ -968,7 +968,7 @@ func (d *viewState) tablePreviewSubtitle(tp builtinpreview.TablePreview) string 
 	return strings.Join(sub, " · ")
 }
 
-func (d *viewState) renderTableGrid(k desktopkit.Kit, tp builtinpreview.TablePreview, cols int, pal previewCardPalette) {
+func (d *historyView) renderTableGrid(k desktopkit.Kit, tp builtinpreview.TablePreview, cols int, pal previewCardPalette) {
 	if cols <= 0 {
 		return
 	}
@@ -997,7 +997,7 @@ func renderTableDataRow(k desktopkit.Kit, row []string, cols int, border style.C
 	})
 }
 
-func (d *viewState) renderTablePreview(k desktopkit.Kit, v entry, tp builtinpreview.TablePreview, pal previewCardPalette) {
+func (d *historyView) renderTablePreview(k desktopkit.Kit, v entry, tp builtinpreview.TablePreview, pal previewCardPalette) {
 	greenBg, greenFg := k.TagTint("green")
 	displayName := cmp.Or(tp.Filename, d.entryTitle(v))
 	subtitle := d.tablePreviewSubtitle(tp)

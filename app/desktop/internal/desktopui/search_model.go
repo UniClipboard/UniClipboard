@@ -30,7 +30,7 @@ type searchConditions struct {
 	favorite                    bool
 }
 
-func (d *viewState) searchSnapshot() history.Filters {
+func (d *historyView) searchSnapshot() history.Filters {
 	s := d.search.searchConditions
 	criteria := desktopmodel.HistoryCriteria{
 		Text: s.query, TimeRange: s.timeRange, Extension: s.extension,
@@ -40,7 +40,7 @@ func (d *viewState) searchSnapshot() history.Filters {
 	return history.Filters{HistoryCriteria: criteria, Multiple: d.isQuickPanel}
 }
 
-func (d *viewState) applySearchSnapshot(next history.Filters) {
+func (d *historyView) applySearchSnapshot(next history.Filters) {
 	d.nav.Value = next.Scope
 	d.search.searchConditions = searchConditions{query: next.Text, timeRange: next.TimeRange, extension: next.Extension, types: next.Types, tags: next.Tags, sources: next.Sources, favorite: next.Favorite}
 }
@@ -98,7 +98,7 @@ func (c searchConditions) sourceID() string {
 	return ""
 }
 
-func (d *viewState) searchCandidates(dim, partial string) []searchCandidate {
+func (d *historyView) searchCandidates(dim, partial string) []searchCandidate {
 	type rankedCandidate struct {
 		c    searchCandidate
 		rank int
@@ -144,7 +144,7 @@ func (s *historySearchState) removeWord(w history.Word) {
 	s.restore = true
 	s.last = s.buffer
 }
-func (s *historySearchState) refresh(d *viewState) {
+func (s *historySearchState) refresh(d *historyView) {
 	if !s.initialized {
 		s.buffer = s.query
 		s.last = s.buffer
@@ -173,11 +173,11 @@ func (s *historySearchState) refresh(d *viewState) {
 		s.highlight = len(s.options) - 1
 	}
 }
-func (d *viewState) setSearchCondition(dim, value string) {
+func (d *historyView) setSearchCondition(dim, value string) {
 	d.applySearchSnapshot(d.searchSnapshot().Edit(dim, value))
 }
 
-func (s *historySearchState) apply(d *viewState, index int) {
+func (s *historySearchState) apply(d *historyView, index int) {
 	if index < 0 || index >= len(s.options) {
 		return
 	}
@@ -192,7 +192,7 @@ func (s *historySearchState) apply(d *viewState, index int) {
 	s.restore = true
 	s.refresh(d)
 }
-func (s *historySearchState) change(d *viewState, start, end int) {
+func (s *historySearchState) change(d *historyView, start, end int) {
 	s.initialized = true
 	s.start, s.end = start, end
 	// Completed exact words commit left-to-right, including pasted conditions.
@@ -228,7 +228,7 @@ func (s *historySearchState) change(d *viewState, start, end int) {
 
 // A late catalogue can resolve pasted filters. Keep a dismissed flyout closed
 // and preserve keyboard navigation when the current choice still exists.
-func (d *viewState) refreshHistoryCompletions() {
+func (d *historyView) refreshHistoryCompletions() {
 	s := &d.search
 	if !s.initialized || s.buffer == "" {
 		return
@@ -251,7 +251,7 @@ func (d *viewState) refreshHistoryCompletions() {
 	}
 }
 
-func (s *historySearchState) complete(d *viewState) {
+func (s *historySearchState) complete(d *historyView) {
 	s.dismissed = false
 	s.open = true
 	s.refresh(d)
@@ -262,7 +262,7 @@ func (s *historySearchState) complete(d *viewState) {
 	}
 }
 
-func (s *historySearchState) clear(d *viewState) {
+func (s *historySearchState) clear(d *historyView) {
 	for _, dim := range history.Dimensions() {
 		d.setSearchCondition(dim, "")
 	}
@@ -276,12 +276,12 @@ func (s *historySearchState) clear(d *viewState) {
 }
 
 // A badge is one filter dimension, including every tag in a multi-tag badge.
-func (s *historySearchState) removeBadge(d *viewState, dimension string) {
+func (s *historySearchState) removeBadge(d *historyView, dimension string) {
 	d.setSearchCondition(dimension, "")
 	s.restore = true
 	s.refresh(d)
 }
-func (s *historySearchState) tokens(d *viewState) []desktopkit.SearchFieldToken {
+func (s *historySearchState) tokens(d *historyView) []desktopkit.SearchFieldToken {
 	var out []desktopkit.SearchFieldToken
 	add := func(dim, value string) {
 		if value != "" && value != "all" {
@@ -311,7 +311,7 @@ func (s *historySearchState) tokens(d *viewState) []desktopkit.SearchFieldToken 
 	}
 	return out
 }
-func (s *historySearchState) key(d *viewState, key desktopkit.SearchFieldKey) bool {
+func (s *historySearchState) key(d *historyView, key desktopkit.SearchFieldKey) bool {
 	s.buffer = key.Text
 	s.start, s.end = key.Start, key.End
 	s.refresh(d)
@@ -426,7 +426,7 @@ func (d *viewState) historySearchPresentation() historySearchPresentation {
 func (d *viewState) historySearch(k desktopkit.Kit, tm desktopkit.ToolbarMetrics) {
 	ctx := ui.Current()
 	model := &d.search
-	model.refresh(d)
+	model.refresh(&d.historyView)
 	revision := d.viewRevision()
 	value := ui.NewSignal(model.buffer)
 	open := ui.NewSignal(model.open)
@@ -445,7 +445,7 @@ func (d *viewState) historySearch(k desktopkit.Kit, tm desktopkit.ToolbarMetrics
 		mounted.Input.Focus()
 	}
 	refresh := func() {
-		model.refresh(d)
+		model.refresh(&d.historyView)
 		value.Set(model.buffer)
 		open.Set(model.open)
 		highlight.Set(model.highlight)
@@ -512,7 +512,7 @@ func (d *viewState) historySearch(k desktopkit.Kit, tm desktopkit.ToolbarMetrics
 			Open:         open, Highlighted: highlight, FilterOpen: filterOpen,
 			ReadTokens: func() []desktopkit.SearchFieldToken {
 				revision.Get()
-				return model.tokens(d)
+				return model.tokens(&d.historyView)
 			},
 			ReadSuggestions:   func() []desktopkit.SearchSuggestion { return presentation.Get().suggestions },
 			ReadFeedback:      func() string { return presentation.Get().feedback },
@@ -532,7 +532,7 @@ func (d *viewState) historySearch(k desktopkit.Kit, tm desktopkit.ToolbarMetrics
 				return d.live.showForegroundLoading()
 			},
 			OnKey: func(key desktopkit.SearchFieldKey) bool {
-				handled := model.key(d, key)
+				handled := model.key(&d.historyView, key)
 				if handled {
 					publish()
 				}
@@ -553,10 +553,10 @@ func (d *viewState) historySearch(k desktopkit.Kit, tm desktopkit.ToolbarMetrics
 			OnSelectionChange: func(start, end int) {
 				d.updateHistorySearchSelection(start, end, publish)
 			},
-			OnSelect:      func(index int) { model.apply(d, index); publish() },
-			OnRemoveToken: func(id string) { model.removeBadge(d, id); publish() },
+			OnSelect:      func(index int) { model.apply(&d.historyView, index); publish() },
+			OnRemoveToken: func(id string) { model.removeBadge(&d.historyView, id); publish() },
 			OnClear: func() {
-				model.clear(d)
+				model.clear(&d.historyView)
 				d.filterOpen = false
 				publish()
 			},
@@ -601,7 +601,7 @@ func (d *viewState) scheduleHistorySearchCollapse(ctx *ui.Context, takeover bool
 	return checkLeave
 }
 
-func (d *viewState) updateHistorySearchInput(value *ui.Signal[string], editor *ui.TextInputElement, publish func()) {
+func (d *historyView) updateHistorySearchInput(value *ui.Signal[string], editor *ui.TextInputElement, publish func()) {
 	model := &d.search
 	model.buffer = value.Peek()
 	if model.buffer == model.last {
@@ -616,7 +616,7 @@ func (d *viewState) updateHistorySearchInput(value *ui.Signal[string], editor *u
 	publish()
 }
 
-func (d *viewState) updateHistorySearchSelection(start, end int, publish func()) {
+func (d *historyView) updateHistorySearchSelection(start, end int, publish func()) {
 	model := &d.search
 	if !model.restore && (model.start != start || model.end != end) {
 		model.start, model.end = start, end
@@ -639,7 +639,7 @@ func (d *viewState) historySearchTooltip() string {
 	return d.tr("搜索历史") + " · " + strings.Join(parts, " · ")
 }
 
-func (d *viewState) activeFilterCount() int {
+func (d *historyView) activeFilterCount() int {
 	n := 0
 	if d.searchSnapshot().HasExtraFavoriteFilter() {
 		n++
@@ -758,7 +758,7 @@ func (d *viewState) renderFilterChip(k desktopkit.Kit, dim, value, label string,
 	})
 	btn.OnClick(func() {
 		d.applySearchSnapshot(d.searchSnapshot().Toggle(dim, value))
-		d.search.refresh(d)
+		d.search.refresh(&d.historyView)
 		d.publishView()
 	})
 }
@@ -816,7 +816,7 @@ func (d *viewState) renderFilterPopoverHeader(k desktopkit.Kit, hidden []desktop
 				ui.Text(d.tr("清除全部")).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(k.Color("accent-500")), style.SingleLine(true))
 			})
 			clr.OnClick(func() {
-				d.search.clear(d)
+				d.search.clear(&d.historyView)
 				d.filterOpen = false
 				d.publishView()
 			})
@@ -829,7 +829,7 @@ func (d *viewState) renderFilterPopoverHeader(k desktopkit.Kit, hidden []desktop
 				k.SearchToken(desktopkit.SearchTokenProps{
 					Field: token.Field, Value: token.Value, Kind: token.Kind, RemoveLabel: token.RemoveLabel,
 					OnRemove: func() {
-						d.search.removeBadge(d, token.ID)
+						d.search.removeBadge(&d.historyView, token.ID)
 						d.search.restore = false
 						d.publishView()
 					},

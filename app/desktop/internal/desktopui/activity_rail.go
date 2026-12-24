@@ -86,7 +86,7 @@ func (d *viewState) switchWorkspace(target string) {
 			d.historyActionsMenu = false
 			d.quickLook = false
 
-			d.live.releaseSelectedOriginal(d)
+			d.live.releaseSelectedOriginal(&d.historyView)
 
 		case "devices":
 			d.clearPairingQR()

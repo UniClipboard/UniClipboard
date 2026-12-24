@@ -66,7 +66,7 @@ func (p *quickPanelState) routedKey(key quickpanel.PanelKey) {
 		}
 		s.buffer += key.Text
 		end := utf8.RuneCountInString(s.buffer)
-		s.change(p.live.d, end, end)
+		s.change(p.live.history, end, end)
 		s.restore = true
 		p.queryChanged()
 	}

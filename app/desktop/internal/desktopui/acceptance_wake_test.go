@@ -150,13 +150,13 @@ func scenarioEventWakeup(t *testing.T) {
 	checks = append(checks, "a failed device lookup blocks the main first page and preserves the already visible panel page")
 
 	quick := newLiveQuick(ctx, client, "system", nil)
-	defer quick.live.d.live.cancel()
+	defer quick.live.history.live.cancel()
 	quickFrames := 0
 	panel := ui.NewTester(func() { quickFrames++; quick.panel() }, 380, 366)
 	defer panel.Close()
 	wait("quick-panel initial results", func() bool {
 		panel.Advance(20 * time.Millisecond)
-		return quick.live.d.live.loaded && !quick.live.d.live.loading && len(quick.live.d.live.details.Reads) == 0
+		return quick.live.history.live.loaded && !quick.live.history.live.loading && len(quick.live.history.live.details.Reads) == 0
 	})
 	for n := 0; n < 30; n++ {
 		time.Sleep(10 * time.Millisecond)
@@ -185,7 +185,7 @@ func scenarioEventWakeup(t *testing.T) {
 	live := desktop.d.live
 	serial := live.appliedSerial
 	live.history.Schedule(time.Now().Add(50 * time.Millisecond))
-	live.scheduleWake(desktop.d)
+	live.scheduleWake(&desktop.d.historyView)
 	wait("recovery deadline", func() bool {
 		view.Advance(20 * time.Millisecond)
 		return !live.loading && live.history.Deadline().After(time.Now().Add(time.Second))
@@ -205,53 +205,63 @@ func scenarioEventWakeup(t *testing.T) {
 func checkFirstPageBarrier(ctx context.Context, t *testing.T, home, role string, wait func(string, func() bool), receipt map[string]any) {
 	t.Helper()
 	client := api.NewClient(filepath.Join(home, "unic.sock"))
-	var searches, candidates atomic.Int64
+	var searches, lookups, unused atomic.Int64
+	finalRead := "/v1/candidates"
+	if role == "panel" {
+		finalRead = "/v1/history/tags"
+	}
 	release := make(chan struct{})
 	client.WrapTransport(func(next http.RoundTripper) http.RoundTripper {
 		return browsingTransport(func(r *http.Request) (*http.Response, error) {
 			switch r.URL.Path {
 			case "/v1/history/search":
 				searches.Add(1)
-			case "/v1/candidates":
-				candidates.Add(1)
+			case finalRead:
+				lookups.Add(1)
 				select {
 				case <-release:
-					return nil, errors.New("fixture device lookup failure")
+					return nil, errors.New("fixture final metadata lookup failure")
 				case <-r.Context().Done():
 					return nil, r.Context().Err()
+				}
+			}
+			if role == "panel" {
+				switch r.URL.Path {
+				case "/v1/actions", "/v1/plugins", "/v1/sync-backends", "/v1/candidates":
+					unused.Add(1)
 				}
 			}
 			return next.RoundTrip(r)
 		})
 	})
-	var d *viewState
+	var d *historyView
 	var draw func()
 	if role == "main" {
 		desktop := NewDesktop(ctx, client)
 		defer desktop.Close()
-		d, draw = desktop.d, desktop.View
+		d, draw = &desktop.d.historyView, desktop.View
 	} else {
 		panel := newLiveQuick(ctx, client, "system", nil)
-		defer panel.live.d.live.cancel()
-		d, draw = panel.live.d, func() { panel.panel() }
+		defer panel.live.history.live.cancel()
+		d, draw = panel.live.history, func() { panel.panel() }
 	}
 	view := ui.NewTester(draw, 1100, 720)
 	defer view.Close()
-	wait(role+" held device lookup", func() bool {
+	wait(role+" held metadata lookup", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return candidates.Load() != 0 && (role == "main" || len(d.entries) == 2)
+		return lookups.Load() != 0 && (role == "main" || len(d.entries) == 2)
 	})
 	before := len(d.entries)
 	close(release)
-	wait(role+" device failure delivery", func() bool {
+	wait(role+" metadata failure delivery", func() bool {
 		view.Advance(20 * time.Millisecond)
 		return !d.live.history.Busy() && !d.live.loading
 	})
-	receipt[role+"_device_failure"] = map[string]any{"rows_before": before, "rows_after": len(d.entries), "read_error": d.live.readError != "", "searches": searches.Load(), "candidate_reads": candidates.Load()}
-	if candidates.Load() != 1 || searches.Load() != 1 || before != len(d.entries) ||
+	receipt[role+"_metadata_failure"] = map[string]any{"rows_before": before, "rows_after": len(d.entries), "read_error": d.live.readError != "", "searches": searches.Load(), "failed_read": finalRead, "metadata_reads": lookups.Load(), "unused_reads": unused.Load()}
+	if unused.Load() != 0 || lookups.Load() != 1 || searches.Load() != 1 || before != len(d.entries) ||
 		(role == "main" && (before != 0 || d.live.readError == "")) ||
 		(role == "panel" && (before != 2 || d.live.readError != "")) {
-		t.Fatalf("%s changed first-page delivery around the device lookup failure", role)
+		t.Fatalf("%s changed first-page delivery around the metadata lookup failure", role)
 	}
 }
 

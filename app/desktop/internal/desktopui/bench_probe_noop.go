@@ -2,5 +2,5 @@
 
 package desktopui
 
-func benchRegisterView(*viewState) {}
-func benchNotifyView(*viewState)   {}
+func benchRegisterView(*historyView) {}
+func benchNotifyView(*historyView)   {}

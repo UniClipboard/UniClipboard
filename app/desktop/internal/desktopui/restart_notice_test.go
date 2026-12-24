@@ -20,11 +20,9 @@ import (
 func newRestartNoticeTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	d := &viewState{
-		page:       "settings",
-		theme:      "light",
-		layout:     "list",
-		settings:   desktopkit.NavState{Value: "plugins"},
+	d := &viewState{page: "settings",
+		theme:  "light",
+		layout: "list", settings: desktopkit.NavState{Value: "plugins"},
 		deviceList: desktopkit.SourceState{Value: "local"},
 	}
 	d.live = &liveState{

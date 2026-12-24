@@ -9,7 +9,7 @@ import (
 // Let preview uploads and the renderer's idle trim settle before returning pages.
 const previewHeapQuietPeriod = 10 * time.Second
 
-func (l *liveState) noteHistoryPaint(d *viewState, frameTime time.Time) {
+func (l *liveState) noteHistoryPaint(d *historyView, frameTime time.Time) {
 	l.lastHistoryPaint = frameTime
 	if !l.trackPreviewHeap {
 		return

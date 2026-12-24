@@ -444,7 +444,7 @@ func (d *viewState) detailCached(id string) bool {
 	return ok
 }
 
-func (d *viewState) expectImagePreview(v entry) bool {
+func (d *historyView) expectImagePreview(v entry) bool {
 	if v.kind == desktopkit.KindImage || v.image != nil {
 		return true
 	}
@@ -927,8 +927,8 @@ func (d *viewState) historyUserTags(v entry) []desktopkit.GridTag {
 func (d *viewState) handleHistoryListEvent(items []entry) {
 	first, last := d.list.VisibleRange()
 	if first >= 0 && last >= first {
-		d.live.prefetchDetails(d, items, first, last)
-		d.live.browseRange(d, first, last, len(items))
+		d.live.prefetchDetails(&d.historyView, items, first, last)
+		d.live.browseRange(&d.historyView, first, last, len(items))
 	}
 	changed := false
 
@@ -972,7 +972,7 @@ func (d *viewState) handleHistoryListEvent(items []entry) {
 		}
 	}
 
-	d.live.loadDetail(d)
+	d.live.loadDetail(&d.historyView)
 
 	if ids, ok := d.list.DeleteRequested(); ok && len(ids) > 0 {
 		d.requestDelete(ids)
@@ -1495,7 +1495,7 @@ func (d *viewState) gridDetailDrawerContent(k desktopkit.Kit, items []entry, del
 		d.selectEntry(items[next].id)
 		d.notice = ""
 		d.list.ScrollTo(items[next].id)
-		d.live.loadDetail(d)
+		d.live.loadDetail(&d.historyView)
 		d.publishView()
 	}
 
@@ -1829,7 +1829,7 @@ func (d *viewState) historyCountLabel() string {
 	return fmt.Sprint(len(d.entries))
 }
 
-func (d *viewState) historyHighlightTerms(v entry) []string {
+func (d *historyView) historyHighlightTerms(v entry) []string {
 	out := []string{}
 	seen := map[string]bool{}
 	add := func(term string) {

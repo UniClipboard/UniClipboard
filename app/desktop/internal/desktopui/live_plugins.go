@@ -67,7 +67,7 @@ func (d *viewState) requestPluginForm(id string, f *plugins.Form, save bool) {
 	}
 	if !save {
 		l.pluginSession.ReadForm(l.ctx, l.client, l.post, f, report)
-		l.scheduleWake(d)
+		l.scheduleWake(&d.historyView)
 		return
 	}
 	if l.busy || !l.pluginSession.FormReadSince.IsZero() {
@@ -79,7 +79,7 @@ func (d *viewState) requestPluginForm(id string, f *plugins.Form, save bool) {
 		return
 	}
 	l.startBusy("")
-	defer l.scheduleWake(d)
+	defer l.scheduleWake(&d.historyView)
 	if !l.enqueue(func(ctx context.Context) func() {
 		apply := run(ctx)
 		return func() {
@@ -118,7 +118,7 @@ func (d *viewState) setExternalPluginEnabled(id string, on bool) {
 	generation := l.pluginSession.Generation()
 	page, view, instance, selection := d.page, p.view, p.id, p.marketSelected
 	l.startBusy("")
-	defer l.scheduleWake(d)
+	defer l.scheduleWake(&d.historyView)
 	if !l.enqueue(func(ctx context.Context) func() {
 		info, err := run(ctx)
 		return func() {

@@ -414,7 +414,7 @@ func (d *viewState) runningPairingChannels() []desktopmodel.SyncChannel {
 	return out
 }
 
-func (d *viewState) syncChannelByID(id string) *desktopmodel.SyncChannel {
+func (d *historyView) syncChannelByID(id string) *desktopmodel.SyncChannel {
 	for i := range d.syncChannels {
 		if d.syncChannels[i].ID == id {
 			return &d.syncChannels[i]
@@ -457,7 +457,7 @@ func (d *viewState) setActivePairingChannel(id string, invitation bool) {
 	}
 }
 
-func (d *viewState) deviceByID(id string) *device {
+func (d *historyView) deviceByID(id string) *device {
 	for i := range d.devices {
 		if d.devices[i].id == id {
 			return &d.devices[i]

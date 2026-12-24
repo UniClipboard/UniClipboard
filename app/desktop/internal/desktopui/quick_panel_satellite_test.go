@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -30,7 +31,7 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 				id:     "prod-2319",
 				title:  prodRecord,
 				text:   prodRecord,
-				kind:   "文本",
+				kind:   panelmodel.Text,
 				source: "本机",
 				age:    "昨天 18:50",
 			},
@@ -41,7 +42,7 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 				id:     "prod-2319-zoom",
 				title:  prodRecord,
 				text:   prodRecord,
-				kind:   "文本",
+				kind:   panelmodel.Text,
 				source: "本机",
 				age:    "昨天 18:50",
 			},
@@ -53,7 +54,7 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 				id:     "prod-2319-narrow",
 				title:  prodRecord,
 				text:   prodRecord,
-				kind:   "文本",
+				kind:   panelmodel.Text,
 				source: "本机",
 				age:    "昨天 18:50",
 			},
@@ -65,7 +66,7 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 				id:     "code-long",
 				title:  "func syncWindow",
 				text:   "func syncWindow(width int, height int, anchor Rectangle) error { return applySatelliteBounds(width, height, anchor, true) }",
-				kind:   "代码",
+				kind:   panelmodel.Code,
 				source: "本机",
 				age:    "刚刚",
 			},
@@ -76,7 +77,7 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 				id:     "link-long",
 				title:  "Unic Pull Request #2319: Remove inline status alert component from Desktop quick panel",
 				text:   "https://github.com/UniClipboard/UniClipboard/pull/2319/files?diff=split&w=1#diff-quick-panel-window",
-				kind:   "链接",
+				kind:   panelmodel.Link,
 				source: "本机",
 				age:    "昨天 18:50",
 			},
@@ -87,7 +88,7 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 				id:     "files-long",
 				title:  "files",
 				text:   "/Users/mark/workspace/UniClipboard/app/desktop/internal/desktopui/quick_panel_window.go\nuni-clipboard-desktop-quick-panel-rendering-and-satellite-sizing.go",
-				kind:   "文件",
+				kind:   panelmodel.File,
 				source: "本机",
 				age:    "刚刚",
 			},
@@ -98,7 +99,7 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 				id:     "short",
 				title:  "hello",
 				text:   "hello",
-				kind:   "文本",
+				kind:   panelmodel.Text,
 				source: "本机",
 				age:    "刚刚",
 			},
@@ -109,7 +110,7 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 				id:     "token",
 				title:  "jwt",
 				text:   strings.Repeat("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9", 4),
-				kind:   "文本",
+				kind:   panelmodel.Text,
 				source: "本机",
 				age:    "刚刚",
 			},
@@ -120,7 +121,7 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 				id:     "trailing-nl",
 				title:  "line 1",
 				text:   "第一行内容\n第二行内容\n\n",
-				kind:   "文本",
+				kind:   panelmodel.Text,
 				source: "本机",
 				age:    "刚刚",
 			},
@@ -168,7 +169,7 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 			}
 
 			probe := tc.entry.text
-			if tc.entry.kind == "文件" {
+			if tc.entry.kind == panelmodel.File {
 				parts := strings.Split(tc.entry.text, "\n")
 				probe = parts[len(parts)-1]
 			}
@@ -235,9 +236,9 @@ func TestQuickPanelSatelliteMenuFitsWithoutOverflow(t *testing.T) {
 }
 
 func TestQuickPanelSatelliteSizeClampsHugeTextAndFollowsPreviewID(t *testing.T) {
-	short := qpEntry{id: "short", title: "hi", text: "hi", kind: "文本", source: "本机", age: "刚刚"}
-	huge := qpEntry{id: "huge", title: "huge", text: strings.Repeat("这是一段非常长的剪贴板文本内容用于验证高度上限。", 4000), kind: "文本", source: "本机", age: "刚刚"}
-	multi := qpEntry{id: "multi", title: "multi", text: strings.Repeat("第 1 行内容\n", 10), kind: "文本", source: "本机", age: "刚刚"}
+	short := qpEntry{id: "short", title: "hi", text: "hi", kind: panelmodel.Text, source: "本机", age: "刚刚"}
+	huge := qpEntry{id: "huge", title: "huge", text: strings.Repeat("这是一段非常长的剪贴板文本内容用于验证高度上限。", 4000), kind: panelmodel.Text, source: "本机", age: "刚刚"}
+	multi := qpEntry{id: "multi", title: "multi", text: strings.Repeat("第 1 行内容\n", 10), kind: panelmodel.Text, source: "本机", age: "刚刚"}
 
 	p := &quickPanelState{
 		theme: "light",
@@ -312,9 +313,9 @@ func TestQuickPanelExitFavoritesResetsSelectionAndAnchor(t *testing.T) {
 
 	client := api.NewClient(filepath.Join(t.TempDir(), "unused.sock"))
 	q := newLiveQuick(ctx, client, "light", nil)
-	defer q.live.d.live.cancel()
+	defer q.live.history.live.cancel()
 	// Keep poll() from spawning background RPCs against the unused socket.
-	q.live.d.live.loading = true
+	q.live.history.live.loading = true
 
 	allEntries := testQuickEntries(30, "hist")
 	allEntries[25].pinned = true
@@ -323,11 +324,11 @@ func TestQuickPanelExitFavoritesResetsSelectionAndAnchor(t *testing.T) {
 
 	// Step 1-2: enter Favorites with the old record selected at row 0.
 	q.search().favorite = true
-	favKey := q.live.d.liveQueryKey()
-	q.live.d.entries = []entry{allEntries[25]}
-	q.live.d.live.loaded = true
-	q.live.d.live.displayedKey = favKey
-	q.live.d.live.appliedSerial = 1
+	favKey := q.live.history.liveQueryKey()
+	q.live.history.entries = []entry{allEntries[25]}
+	q.live.history.live.loaded = true
+	q.live.history.live.displayedKey = favKey
+	q.live.history.live.appliedSerial = 1
 
 	var syncedBounds []mygo.Rectangle
 	q.onUpdate = func() {
@@ -356,8 +357,8 @@ func TestQuickPanelExitFavoritesResetsSelectionAndAnchor(t *testing.T) {
 	q.toggleFavoriteFilter()
 	// Cancel the synthetic RPC against unused.sock and keep loading=true so
 	// the test controls exact delivery timing deterministically.
-	q.live.d.live.invalidateSearch()
-	q.live.d.live.loading = true
+	q.live.history.live.invalidateSearch()
+	q.live.history.live.loading = true
 	tt.Frame()
 	if len(q.rows) != 0 {
 		t.Fatalf("stale favorites rows leaked while exiting favorites: len=%d first=%+v", len(q.rows), q.rows[0])
@@ -367,11 +368,11 @@ func TestQuickPanelExitFavoritesResetsSelectionAndAnchor(t *testing.T) {
 	}
 
 	// Now deliver the "All" results where hist-25 sits far below the viewport.
-	q.live.d.entries = allEntries
-	q.live.d.live.displayedKey = q.live.d.liveQueryKey()
-	q.live.d.live.appliedSerial = 2
+	q.live.history.entries = allEntries
+	q.live.history.live.displayedKey = q.live.history.liveQueryKey()
+	q.live.history.live.appliedSerial = 2
 	syncedBounds = nil
-	q.live.d.live.wake()
+	q.live.history.live.wake()
 
 	tt.Frame()
 	tt.Advance(510 * time.Millisecond)
@@ -407,7 +408,7 @@ func TestQuickPanelSatelliteAnchorClampsOffscreenSelectedRow(t *testing.T) {
 			id:     "e-" + string(rune('a'+i/26)) + string(rune('a'+i%26)),
 			title:  "item " + string(rune('A'+i%26)),
 			text:   "preview text",
-			kind:   "文本",
+			kind:   panelmodel.Text,
 			source: "本机",
 			age:    "刚刚",
 		}
@@ -692,10 +693,10 @@ func TestQuickPanelWaylandStableSatelliteAvoidsRemapAcrossSelectionMoves(t *test
 	p := newFixtureQuick(t, "light", "history")
 	p.stableSatellite = true
 	p.entries = []qpEntry{
-		{id: "short", title: "niri", text: "niri", kind: "文本", source: "本机", age: "刚刚"},
-		{id: "long", title: "long", text: strings.Repeat("line of preview text\n", 14), kind: "文本", source: "本机", age: "刚刚"},
-		{id: "code", title: "code", text: "func main() {\n\tprintln(\"hi\")\n}", kind: "代码", source: "本机", age: "刚刚"},
-		{id: "img", title: "shot.png", text: "shot.png", kind: "图片", source: "本机", age: "刚刚"},
+		{id: "short", title: "niri", text: "niri", kind: panelmodel.Text, source: "本机", age: "刚刚"},
+		{id: "long", title: "long", text: strings.Repeat("line of preview text\n", 14), kind: panelmodel.Text, source: "本机", age: "刚刚"},
+		{id: "code", title: "code", text: "func main() {\n\tprintln(\"hi\")\n}", kind: panelmodel.Code, source: "本机", age: "刚刚"},
+		{id: "img", title: "shot.png", text: "shot.png", kind: panelmodel.Image, source: "本机", age: "刚刚"},
 	}
 	p.rows = append([]qpEntry(nil), p.entries...)
 	p.previewID = "short"

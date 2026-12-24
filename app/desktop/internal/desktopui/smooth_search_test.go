@@ -20,6 +20,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -216,14 +217,14 @@ func TestQuickPanelDebouncePreservesRows(t *testing.T) {
 		visible:  true,
 		hovered:  -1,
 		keyboard: true,
-		live:     &quickLive{d: d},
+		live:     &quickLive{history: &d.historyView},
 		rows: []qpEntry{
-			{id: "q1", title: "docker compose up --build", kind: "代码", source: "本机", age: "18:20"},
-			{id: "q2", title: "Desktop Alpha release notes", kind: "文本", source: "本机", age: "18:10"},
+			{id: "q1", title: "docker compose up --build", kind: panelmodel.Code, source: "本机", age: "18:20"},
+			{id: "q2", title: "Desktop Alpha release notes", kind: panelmodel.Text, source: "本机", age: "18:10"},
 		},
 	}
 	p.now = time.Now()
-	editFixtureSearch(d, "docker")
+	editFixtureSearch(&d.historyView, "docker")
 	p.queryDue = p.now.Add(300 * time.Millisecond)
 
 	if len(p.rows) == 0 {
@@ -631,16 +632,16 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		d.live = l
 		p := &quickPanelState{
 			theme: "light", visible: true, hovered: -1, keyboard: true,
-			live: &quickLive{d: d},
+			live: &quickLive{history: &d.historyView},
 			rows: []qpEntry{
-				{id: "q1", title: "docker compose up -d --build && go test -race ./app/desktop/...", kind: "代码", source: "MacBook Pro", age: "18:24", favorite: true},
-				{id: "q2", title: "Desktop Alpha build 4 release checklist & docker verification", kind: "文本", source: "MacBook Pro", age: "18:10"},
-				{id: "q3", title: "BoardUI_Release_Spec.png", kind: "图片", source: "MacBook Pro", age: "17:52"},
-				{id: "q4", title: "https://github.com/UniClipboard/uniclipboard/blob/main/docs/contracts/history-search-contract.md", kind: "链接", source: "iPhone", age: "17:15"},
-				{id: "q5", title: "release-alpha-4-artifacts.pdf", kind: "文件", source: "Linux", age: "昨天"},
+				{id: "q1", title: "docker compose up -d --build && go test -race ./app/desktop/...", kind: panelmodel.Code, source: "MacBook Pro", age: "18:24", favorite: true},
+				{id: "q2", title: "Desktop Alpha build 4 release checklist & docker verification", kind: panelmodel.Text, source: "MacBook Pro", age: "18:10"},
+				{id: "q3", title: "BoardUI_Release_Spec.png", kind: panelmodel.Image, source: "MacBook Pro", age: "17:52"},
+				{id: "q4", title: "https://github.com/UniClipboard/uniclipboard/blob/main/docs/contracts/history-search-contract.md", kind: panelmodel.Link, source: "iPhone", age: "17:15"},
+				{id: "q5", title: "release-alpha-4-artifacts.pdf", kind: panelmodel.File, source: "Linux", age: "昨天"},
 			},
 		}
-		editFixtureSearch(d, "docker")
+		editFixtureSearch(&d.historyView, "docker")
 		p.now = time.Now()
 		p.queryDue = p.now.Add(2 * time.Second)
 		tt := ui.NewTesterWith(p.panel, 600, 420, ui.TesterOptions{Now: p.now})
@@ -762,15 +763,15 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		d.live = l
 
 		allRows := []qpEntry{
-			{id: "q1", title: "Desktop Alpha build 4 release checklist", kind: "文本", source: "MacBook Pro", age: "18:24", favorite: true},
-			{id: "q2", title: "docker compose up -d --build && go test -race ./app/desktop/...", kind: "代码", source: "Linux", age: "18:10"},
-			{id: "q3", title: "BoardUI_Release_Spec.png", kind: "图片", source: "MacBook Pro", age: "17:52"},
-			{id: "q4", title: "https://github.com/UniClipboard/uniclipboard/blob/main/docs/contracts/history-search-contract.md", kind: "链接", source: "iPhone", age: "17:15"},
-			{id: "q5", title: "docker-release-checksums.txt", kind: "文件", source: "Linux", age: "昨天"},
+			{id: "q1", title: "Desktop Alpha build 4 release checklist", kind: panelmodel.Text, source: "MacBook Pro", age: "18:24", favorite: true},
+			{id: "q2", title: "docker compose up -d --build && go test -race ./app/desktop/...", kind: panelmodel.Code, source: "Linux", age: "18:10"},
+			{id: "q3", title: "BoardUI_Release_Spec.png", kind: panelmodel.Image, source: "MacBook Pro", age: "17:52"},
+			{id: "q4", title: "https://github.com/UniClipboard/uniclipboard/blob/main/docs/contracts/history-search-contract.md", kind: panelmodel.Link, source: "iPhone", age: "17:15"},
+			{id: "q5", title: "docker-release-checksums.txt", kind: panelmodel.File, source: "Linux", age: "昨天"},
 		}
 		p := &quickPanelState{
 			theme: "light", visible: true, hovered: -1, keyboard: true,
-			live: &quickLive{d: d},
+			live: &quickLive{history: &d.historyView},
 			rows: allRows,
 		}
 		tt := ui.NewTesterWith(p.panel, 600, 420, ui.TesterOptions{})
@@ -787,7 +788,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		record(16)
 		// Typing "d" -> "do" -> "doc" -> "dock" -> "docker" across 300ms debounce (rows STAY visible!)
 		for _, q := range []string{"d", "do", "doc", "dock", "docker"} {
-			editFixtureSearch(d, q)
+			editFixtureSearch(&d.historyView, q)
 			p.queryChanged()
 			record(10)
 		}

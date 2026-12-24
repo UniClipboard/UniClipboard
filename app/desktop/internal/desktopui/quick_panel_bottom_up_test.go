@@ -146,10 +146,10 @@ func TestQuickPanelBottomUpFallbackAnchorAndStableSatellite(t *testing.T) {
 func TestQuickPanelBottomUpOverflowInitialScrollShowsNewestItems(t *testing.T) {
 	p, _ := newFixtureQuickWithClipboard(t, "dark", "history")
 	// Stop background fixture sync so synthetic overflow rows are never overwritten by async refreshes.
-	p.live.d.live.cancel()
+	p.live.history.live.cancel()
 	p.bottomUp = true
 	// Simulate opening empty while async loadHistory is in-flight.
-	p.live.d.entries = nil
+	p.live.history.entries = nil
 	p.rows = nil
 	p.entries = nil
 	p.revealSelection = false
@@ -169,7 +169,7 @@ func TestQuickPanelBottomUpOverflowInitialScrollShowsNewestItems(t *testing.T) {
 			source: "local",
 		}
 	}
-	p.live.d.entries = entries
+	p.live.history.entries = entries
 	p.live.seen = 0
 	p.keyboard = false // Even if pointer touched the panel before history arrived, newest item must still be revealed.
 	p.live.poll(p)

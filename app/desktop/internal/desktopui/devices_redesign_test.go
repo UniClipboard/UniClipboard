@@ -197,7 +197,7 @@ func TestBatchPauseButtonVisibility(t *testing.T) {
 }
 
 func TestPreciseInlineApprovalFiltering(t *testing.T) {
-	d := &viewState{deviceTask: "invite", live: &liveState{}}
+	d := &viewState{live: &liveState{}, deviceTask: "invite"}
 	status := api.Status{Pending: []api.PendingPeer{
 		{ID: "old-peer", Name: "Old", Revision: 3, ByCode: true, Paths: []engineapi.DeviceBinding{{ID: "b0", InstanceID: "e2e.work", State: "pending"}}},
 	}}
@@ -260,14 +260,13 @@ func TestTrustedDevicePendingPathRejectUsesRemoveBinding(t *testing.T) {
 			}, nil
 		})
 	})
-	d := &viewState{
-		devices: []device{
-			{id: "local", name: "Local"},
-			{id: "trusted-1", name: "Work PC", revision: 5, bindings: []deviceBinding{
-				{id: "b-auth", instanceID: "builtin.tailcat", state: "authorized", syncEnabled: true, revision: 2},
-				{id: "b-pend", instanceID: "e2e.work", state: "pending", syncEnabled: true, revision: 7},
-			}},
-		},
+	d := &viewState{devices: []device{
+		{id: "local", name: "Local"},
+		{id: "trusted-1", name: "Work PC", revision: 5, bindings: []deviceBinding{
+			{id: "b-auth", instanceID: "builtin.tailcat", state: "authorized", syncEnabled: true, revision: 2},
+			{id: "b-pend", instanceID: "e2e.work", state: "pending", syncEnabled: true, revision: 7},
+		}},
+	},
 		live: &liveState{
 			ctx:     ctx,
 			cancel:  cancel,
@@ -850,14 +849,13 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 				}, nil
 			})
 		})
-		d := &viewState{
-			live: &liveState{
-				ctx:     ctx,
-				cancel:  cancel,
-				client:  client,
-				jobs:    make(chan func(context.Context) func(), 4),
-				results: make(chan func(), 8),
-			},
+		d := &viewState{live: &liveState{
+			ctx:     ctx,
+			cancel:  cancel,
+			client:  client,
+			jobs:    make(chan func(context.Context) func(), 4),
+			results: make(chan func(), 8),
+		},
 		}
 		go d.live.work()
 
@@ -1026,7 +1024,7 @@ func TestPairingUnavailableErrorVisual(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newFixtureDesktop(t, "devices", tc.theme)
-			setFixtureLanguage(d, tc.lang)
+			setFixtureLanguage(&d.historyView, tc.lang)
 			d.deviceList.Value = "local"
 			d.deviceTask = tc.task
 			d.connectInput = "123-456"

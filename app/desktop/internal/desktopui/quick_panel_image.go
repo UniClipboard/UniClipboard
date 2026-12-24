@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 )
 
 func (p *quickPanelState) imagePreview(k desktopkit.Kit, a qpPalette, e qpEntry) {
@@ -49,7 +50,7 @@ func (p *quickPanelState) imagePreview(k desktopkit.Kit, a qpPalette, e qpEntry)
 			p.renderImagePreviewStage(k, a, e, current, actualSize, toggle, opacity.Get)
 		})
 	})
-	if e.kind == "文件" {
+	if e.kind == panelmodel.File {
 		if caption := qpSingleFileName(e); caption != "" {
 			ui.Row().Key("img-file-caption").Style(s.Height(30), s.NoShrink(true), s.Padding(0, 12), s.Gap(6), s.BorderColor(a.border), s.Align(s.Center), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 				k.Icon(desktopkit.IconFile, 13).Style(s.TextColor(a.quiet))
@@ -94,7 +95,7 @@ func (p *quickPanelState) handleImagePreviewPointer(ev ui.PointerEvent, current 
 
 func (p *quickPanelState) renderImagePreviewMetadata(k desktopkit.Kit, a qpPalette, e qpEntry, current bitmapPreview, width, height float32, opacity func() float32) {
 	format := "PNG"
-	if e.kind == "文件" {
+	if e.kind == panelmodel.File {
 		if ext := qpFileExtensionBadge(e); ext != "" {
 			format = ext
 		}

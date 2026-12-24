@@ -8,6 +8,7 @@
 #   Inject an HTTP rejection. Then send the same row with synchronization disabled and enabled on the paired services.
 #   Drop the reply to a separate committed send after the independent client has observed it.
 #   Select Favorites while another committed send awaits its reply.
+#   Select two text records in custom order. Filter out the first and merge. Drop the reply after commit. Retry and fail the OS fixture after hiding. Reopen with a different target and retry explicitly.
 # Expected:
 #   The suite runs, passes its assertions and emits a successful receipt.
 #   Built-in and custom tag colors persist through a refresh and Desktop reopen.
@@ -18,8 +19,9 @@
 #   Within 20 seconds the panel stays open on rejection and SyncDisabled. Only SyncQueued hides it and hands the matching operation to Cue once.
 #   A missing reply triggers a single lookup for that committed request ID. It produces the same handoff.
 #   Within five seconds the new query detaches its previous send. The panel stays open without a Cue handoff.
+#   Each opening and handoff finishes within 20 seconds. The missing reply leaves the panel open. The first retry follows the same request through processing to the committed result without posting again. Both local applications use the one merged record. The new opening shows both ordered inputs and the full preview under the same filter. Only the explicit retry pastes to the new target.
 # Forbidden:
-#   A duplicate submission, a new history row, an early Cue handoff, or a panel dismissal before the queued reply.
+#   An automatic paste, a duplicate merge, a new history row for Send To or Retry, an early Cue handoff, or a panel dismissal before the queued reply.
 #   A skipped suite, a missing receipt, or labeling fixtures as native OS acceptance.
 
 acceptance desktopui data-binding

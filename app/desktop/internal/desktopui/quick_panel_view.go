@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
@@ -84,7 +85,7 @@ func (p *quickPanelState) renderPanel(win *mygo.Window) {
 				ui.Text(p.tr("面板已关闭")).Style(s.FontSize(p.scaledPanelText(15)))
 				ui.Button(p.tr("重新唤起")).OnClick(func() {
 					p.visible = true
-					p.search().clear(p.live.d)
+					p.search().clear(p.live.history)
 					p.applySearch()
 				})
 			})
@@ -104,12 +105,12 @@ func (p *quickPanelState) scaledPanelText(size float32) func() float32 {
 
 func (p *quickPanelState) panelLoading() bool {
 	p.observePanel()
-	return p.live.d.live.showForegroundLoading()
+	return p.live.history.live.showForegroundLoading()
 }
 
 func (p *quickPanelState) panelSearchPending() bool {
 	p.observePanel()
-	return !p.queryDue.IsZero() || p.live.d.live.foregroundLoading
+	return !p.queryDue.IsZero() || p.live.history.live.foregroundLoading
 }
 
 type qpIndexedEntry struct {
@@ -296,7 +297,7 @@ func (p *quickPanelState) syncPanelRows(elements map[string]ui.Element, offset *
 		first, last = p.gridTop*3, min(len(p.rows)-1, p.gridTop*3+p.imageGridVisibleRows()*3-1)
 	}
 	if p.queryDue.IsZero() && (p.showsImageGrid() || len(p.rows) == 0 || p.listViewport.H > 0) {
-		p.live.d.live.prefetchDetails(p.live.d, p.live.d.entries, first, last)
+		p.live.history.live.prefetchDetails(p.live.history, p.live.history.entries, first, last)
 	}
 }
 
@@ -373,7 +374,7 @@ func (p *quickPanelState) panelFooter(k desktopkit.Kit, a qpPalette) {
 		b := ui.ButtonBase().Key("actions").Label(p.tr("操作")).KeepFocus().Style(s.Direction(s.Horizontal), s.Gap(6), s.Align(s.Center))
 		b.Children(func() {
 			ui.Text(p.tr("操作")).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
-			hint := shortcutHint(p.live.d.live.config.Current().Config.Desktop.Shortcuts, desktopkeys.PanelActions)
+			hint := shortcutHint(p.live.history.live.config.Current().Config.Desktop.Shortcuts, desktopkeys.PanelActions)
 			if hint != "" {
 				qpKeycap(hint, a)
 			}
@@ -404,7 +405,7 @@ func (p *quickPanelState) panelToggleInk(a qpPalette, on func() bool) func() s.C
 
 func (p *quickPanelState) searchRow(k desktopkit.Kit, a qpPalette) {
 	c := ui.Current()
-	overrides := p.live.d.live.config.Current().Config.Desktop.Shortcuts
+	overrides := p.live.history.live.config.Current().Config.Desktop.Shortcuts
 	searchBorder := s.BorderWidth(0, 0, 1, 0)
 	if p.bottomUp {
 		searchBorder = s.BorderWidth(1, 0, 0, 0)
@@ -505,7 +506,7 @@ func (p *quickPanelState) panelSearchInput(c *ui.Context, a qpPalette) *ui.TextI
 				return
 			}
 		}
-		p.live.d.updateHistorySearchInput(p.queryText, in, p.queryChanged)
+		p.live.history.updateHistorySearchInput(p.queryText, in, p.queryChanged)
 		p.search().restore = false
 	})
 	in.ObserveInput(func(ev ui.InputEvent) {
@@ -529,7 +530,7 @@ func (p *quickPanelState) panelSearchInput(c *ui.Context, a qpPalette) *ui.TextI
 				return
 			}
 			start, end := in.TextSelection()
-			p.live.d.updateHistorySearchSelection(start, end, func() {
+			p.live.history.updateHistorySearchSelection(start, end, func() {
 				p.suggestFocused = p.search().open
 				p.update()
 			})
@@ -615,7 +616,7 @@ func (p *quickPanelState) renderPanelFavoriteFilter(k desktopkit.Kit, a qpPalett
 
 func (p *quickPanelState) bindKeys(in *ui.TextInputElement) {
 	handlers := make(map[shortcutStroke]func())
-	overrides := p.live.d.live.config.Current().Config.Desktop.Shortcuts
+	overrides := p.live.history.live.config.Current().Config.Desktop.Shortcuts
 
 	commands := shortcutCommands(overrides, map[string]func(){
 		desktopkeys.PanelActions:         p.openActions,
@@ -949,7 +950,7 @@ func (p *quickPanelState) bindPanelActions(command ui.Modifiers, bind func(ui.Mo
 	}
 	bind(command, ui.KeyO, func() {
 		e := p.active()
-		if e != nil && (e.kind == "链接" || e.kind == "文件") {
+		if e != nil && (e.kind == panelmodel.Link || e.kind == panelmodel.File) {
 			p.runAction("open")
 		}
 	})
@@ -1182,7 +1183,7 @@ func qpMarkedSpans(e qpEntry, query string, selected, staleQuery bool, ink, quie
 	if selected {
 		tint = ink.Alpha(.3)
 	}
-	link := e.kind == "链接" && !strings.Contains(e.title, " ")
+	link := e.kind == panelmodel.Link && !strings.Contains(e.title, " ")
 	slash := slices.Index(runes, '/')
 	type spanLook struct {
 		matched, linkPath bool
@@ -1287,15 +1288,15 @@ func qpFileExtensionBadge(e qpEntry) string {
 	return strings.ToUpper(ext)
 }
 
-func qpKindIcon(kind string) desktopkit.IconName {
+func qpKindIcon(kind panelmodel.Kind) desktopkit.IconName {
 	switch kind {
-	case "代码":
+	case panelmodel.Code:
 		return desktopkit.IconPackage
-	case "链接":
+	case panelmodel.Link:
 		return desktopkit.IconGlobe
-	case "文件":
+	case panelmodel.File:
 		return desktopkit.IconFile
-	case "文件夹":
+	case panelmodel.Folder:
 		return desktopkit.IconFolder
 	default:
 		return desktopkit.IconList
@@ -1415,7 +1416,7 @@ func (p *quickPanelState) resultRow(k desktopkit.Kit, a qpPalette, item *ui.Stor
 			text := ui.Spans(func() []ui.Span {
 				return qpMarkedSpans(e, p.queryText.Get(), selected.Get(), staleQuery(), ink(), quiet())
 			}).Style(s.FontSize(p.scaledPanelText(13)), s.Grow(1), s.MinWidth(0), s.MaxLines(1))
-			if e.kind == "代码" {
+			if e.kind == panelmodel.Code {
 				text.Style(s.Font("monospace"), s.FontSize(p.scaledPanelText(12)))
 			} else if e.monospaceTitle {
 				text.Style(s.Font("monospace"), s.FontWeight(600))
@@ -1447,15 +1448,15 @@ func (p *quickPanelState) resultBadge(e qpEntry) string {
 		return e.smartBadge
 	}
 	switch e.kind {
-	case "文件":
+	case panelmodel.File:
 		if ext := qpFileExtensionBadge(e); ext != "" {
 			return ext
 		}
-	case "富文本", "文件夹":
+	case panelmodel.RichText, panelmodel.Folder:
 	default:
 		return ""
 	}
-	return p.tr(e.kind)
+	return p.tr(qpKindLabel(e.kind))
 }
 
 func (p *quickPanelState) renderResultOrder(a qpPalette, selected func() bool, order func() int) {
@@ -1493,7 +1494,7 @@ func (p *quickPanelState) renderResultLead(k desktopkit.Kit, a qpPalette, e qpEn
 	}
 	ui.DynamicOn(func() leadState {
 		lead := leadState{selected: selected(), hovered: hovered()}
-		if e.kind == "图片" || e.kind == "文件" {
+		if e.kind == panelmodel.Image || e.kind == panelmodel.File {
 			p.observePanel()
 			lead.hasPreview = p.quickHasImagePreview(e)
 			if lead.hasPreview {
@@ -1663,8 +1664,8 @@ func (p *quickPanelState) emptyView(a qpPalette) {
 	title := func() string {
 		p.observePanel()
 		switch {
-		case p.live.d.live.readError != "":
-			return p.tr(p.live.d.live.readError)
+		case p.live.history.live.readError != "":
+			return p.tr(p.live.history.live.readError)
 		case p.search().buffer != "":
 			return p.tr("没有匹配“") + p.search().buffer + p.tr("”的内容")
 		case p.hasActiveFilter():
@@ -1675,11 +1676,11 @@ func (p *quickPanelState) emptyView(a qpPalette) {
 	}
 	hint := func() string {
 		p.observePanel()
-		if p.live.d.live.readError != "" || !p.hasActiveFilter() {
+		if p.live.history.live.readError != "" || !p.hasActiveFilter() {
 			return p.tr("在任意设备上复制内容，都会出现在这里。")
 		}
-		if len(p.multiIDs) > 0 {
-			return fmt.Sprintf(p.tr("已保留已选中的 %d 项，清空筛选即可查看"), len(p.multiIDs))
+		if len(p.queue.IDs()) > 0 {
+			return fmt.Sprintf(p.tr("已保留已选中的 %d 项，清空筛选即可查看"), len(p.queue.IDs()))
 		}
 		return p.tr("试试其他关键词或筛选条件")
 	}
@@ -1777,7 +1778,7 @@ func (p *quickPanelState) renderSatellite(win *mygo.Window) {
 func (p *quickPanelState) renderPanelMenu(k desktopkit.Kit, a qpPalette) {
 	ui.DynamicOn(func() string {
 		p.observePanel()
-		return p.menu + "\x00" + p.menuReturn + "\x00" + p.live.d.currentLanguage()
+		return p.menu + "\x00" + p.menuReturn + "\x00" + p.live.history.currentLanguage()
 	}, func(_ string) {
 		if p.menu == "send" && p.menuReturn == "main" {
 			ui.Row().Key("menu-hdr-back").Style(s.Width(s.Fill), s.Padding(qpSatelliteMenuPad), s.Align(s.Center), s.NoShrink(true)).Children(func() {
@@ -1931,10 +1932,10 @@ func (p *quickPanelState) renderPanelPreview(k desktopkit.Kit, a qpPalette) {
 					})
 				}
 				ui.Text(e.sourceAppName).Key("sat-app-name").Style(s.FontSize(p.scaledPanelText(11.5)), s.FontWeight(600), s.TextColor(a.foreground), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-				ui.Text("· "+p.tr(e.kind)+" · "+e.age+" · "+e.source).Key("sat-meta").Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet), s.SingleLine(true), s.NoShrink(true))
+				ui.Text("· "+p.tr(qpKindLabel(e.kind))+" · "+e.age+" · "+e.source).Key("sat-meta").Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet), s.SingleLine(true), s.NoShrink(true))
 			})
 		} else {
-			title := p.tr(e.kind) + " · " + e.age + p.tr(" · 来自 ") + e.source
+			title := p.tr(qpKindLabel(e.kind)) + " · " + e.age + p.tr(" · 来自 ") + e.source
 			ui.Text(title).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet), s.NoShrink(true), s.Padding(qpSatelliteHeaderPadTop, qpSatelliteHeaderPadSide, qpSatelliteHeaderPadBot, qpSatelliteHeaderPadSide))
 		}
 		scroll := k.Scroll().Key("satellite-scroll--"+e.id).TrackScroll(p.satelliteScrollState()).Style(s.Grow(1), s.MinHeight(0))
@@ -1950,10 +1951,10 @@ func (p *quickPanelState) renderPanelPreview(k desktopkit.Kit, a qpPalette) {
 						}
 					}
 					switch e.kind {
-					case "链接":
+					case panelmodel.Link:
 						ui.Text(e.title).Style(s.FontSize(p.scaledPanelText(14)), s.FontWeight(s.Bold), s.Width(s.Fill)).Selectable()
 						ui.Text(e.text).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.Width(s.Fill)).Selectable()
-					case "文件":
+					case panelmodel.File:
 						for file := range strings.SplitSeq(e.text, "\n") {
 							ui.Row().Style(s.Width(s.Fill), s.Gap(qpSatelliteFileRowGap), s.Align(s.Center)).Children(func() {
 								k.Icon(desktopkit.IconFile, qpSatelliteFileIconSize).Style(s.Shrink(0))
@@ -1962,7 +1963,7 @@ func (p *quickPanelState) renderPanelPreview(k desktopkit.Kit, a qpPalette) {
 						}
 					default:
 						text := ui.Text(e.text).Style(s.FontSize(p.scaledPanelText(14)), s.Width(s.Fill)).Selectable()
-						if e.kind == "代码" {
+						if e.kind == panelmodel.Code {
 							text.Style(s.Font("monospace"), s.FontSize(p.scaledPanelText(12)))
 						}
 					}

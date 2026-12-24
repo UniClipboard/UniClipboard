@@ -3,31 +3,23 @@ package desktopui
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"errors"
-	"fmt"
-	"io"
-	"mime"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
-	"github.com/uniclipboard/unic/engine"
-	engineapi "github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 type quickLive struct {
 	system            *quickpanel.Controller
-	d                 *viewState
+	history           *historyView
 	seen, contentSeen uint64
 	resetSelection    bool
 	root              func(string)
@@ -37,16 +29,16 @@ type quickLive struct {
 
 func newLiveQuick(ctx context.Context, client *api.Client, theme string, root func(string)) *quickPanelState {
 	p := &quickPanelState{theme: theme, visible: true, hovered: -1, keyboard: true}
-	d := &viewState{isQuickPanel: true, theme: "system", nav: desktopkit.NavState{Value: "all"}, live: newLiveState(ctx, client, true)}
+	d := &historyView{isQuickPanel: true, theme: "system", nav: desktopkit.NavState{Value: "all"}, live: newLiveState(ctx, client, true)}
 	d.search.initialized = true
 	benchRegisterView(d)
-	p.live = &quickLive{d: d, root: root, mergeDone: make(chan func(), 4), sendDone: make(chan func(), 4)}
+	p.live = &quickLive{history: d, root: root, mergeDone: make(chan func(), 4), sendDone: make(chan func(), 4)}
 	return p
 }
 
 // Keep keyboard selection independent of the delayed hover preview.
 func (q *quickLive) advance(p *quickPanelState) {
-	d := q.d
+	d := q.history
 	l := d.live
 	if p.selected >= 0 && p.selected < len(p.rows) && q.seen == l.appliedSerial {
 		l.history.Select(p.rows[p.selected].id)
@@ -86,7 +78,7 @@ func (q *quickLive) poll(p *quickPanelState) {
 		}
 	}
 drained:
-	d := q.d
+	d := q.history
 	l := d.live
 	// The existing 300 ms editor debounce remains authoritative.
 	if p.queryDue.IsZero() {
@@ -108,12 +100,7 @@ drained:
 		}
 		p.entries = nil
 		for _, v := range d.entries {
-			kind := kindName(v.kind)
-			for _, part := range l.items[v.id].Parts {
-				if v.kind == 0 && part.MIME == "text/html" {
-					kind = "富文本"
-				}
-			}
+			kind := panel.Content(l.items[v.id])
 			text := v.text
 			if text == "" {
 				text = v.preview
@@ -187,7 +174,7 @@ drained:
 }
 
 func (p *quickPanelState) quickImageSize(e qpEntry) (float32, float32) {
-	for _, v := range p.live.d.entries {
+	for _, v := range p.live.history.entries {
 		if v.id == e.id {
 			return imageDimensions(v)
 		}
@@ -197,7 +184,7 @@ func (p *quickPanelState) quickImageSize(e qpEntry) (float32, float32) {
 }
 
 func (p *quickPanelState) quickImage(e qpEntry) bitmapPreview {
-	for _, v := range p.live.d.entries {
+	for _, v := range p.live.history.entries {
 		if v.id == e.id {
 			return v.bitmapPreview()
 		}
@@ -205,7 +192,7 @@ func (p *quickPanelState) quickImage(e qpEntry) bitmapPreview {
 	return bitmapPreview{}
 }
 func (p *quickPanelState) quickImageAvailable(e qpEntry) bool {
-	for _, v := range p.live.d.entries {
+	for _, v := range p.live.history.entries {
 		if v.id == e.id {
 			return v.picture != nil || v.image != nil
 		}
@@ -213,22 +200,22 @@ func (p *quickPanelState) quickImageAvailable(e qpEntry) bool {
 	return false
 }
 func (p *quickPanelState) quickImageLoading(e qpEntry) bool {
-	if e.kind != "文件" || e.lost {
+	if e.kind != panelmodel.File || e.lost {
 		return false
 	}
-	l := p.live.d.live
+	l := p.live.history.live
 	if _, cached := l.details.Content[e.id]; cached {
 		return false
 	}
-	for _, v := range p.live.d.entries {
+	for _, v := range p.live.history.entries {
 		if v.id == e.id {
-			return p.live.d.expectImagePreview(v)
+			return p.live.history.expectImagePreview(v)
 		}
 	}
 	return false
 }
 func (p *quickPanelState) quickHasImagePreview(e qpEntry) bool {
-	return e.kind == "图片" || (e.kind == "文件" && (p.quickImageAvailable(e) || p.quickImageLoading(e)))
+	return e.kind == panelmodel.Image || (e.kind == panelmodel.File && (p.quickImageAvailable(e) || p.quickImageLoading(e)))
 }
 func (p *quickPanelState) liveAction(id string) {
 	if id == "main" || id == "settings" {
@@ -239,7 +226,7 @@ func (p *quickPanelState) liveAction(id string) {
 	if e == nil {
 		return
 	}
-	d := p.live.d
+	d := p.live.history
 	if p.live.system != nil && p.live.system.Busy {
 		return
 	}
@@ -289,7 +276,7 @@ func (p *quickPanelState) finishQuickSend(notice cuemodel.SendNotice, succeeded 
 func (q *quickLive) postSend(ctx context.Context, fn func()) {
 	select {
 	case q.sendDone <- fn:
-		q.d.live.wake()
+		q.history.live.wake()
 	case <-ctx.Done():
 	}
 }
@@ -302,7 +289,7 @@ func (p *quickPanelState) liveSendTo(target string) {
 	if q.sendDone == nil {
 		q.sendDone = make(chan func(), 4)
 	}
-	l := q.d.live
+	l := q.history.live
 	if l.delivery.SendFromPanel(l.devices.Peers(), p.active().id, target, q.postSend, p.finishQuickSend) {
 		p.sendSince = p.panelNow()
 		p.update()
@@ -316,188 +303,13 @@ func (s *Desktop) OpenQuickPanel() {
 	}
 }
 
-var (
-	errMergeTooLarge    = errors.New("merged content exceeds limit")
-	errMergeNoPlainText = errors.New("history item has no plain-text representation")
-	errMergeUnavailable = errors.New("history item content unavailable")
-)
-
-func qpIsPlainTextMIME(raw string) bool {
-	if raw == "" {
-		return false
-	}
-	media, _, err := mime.ParseMediaType(raw)
-	if err != nil {
-		return strings.EqualFold(strings.TrimSpace(raw), engine.MimeText)
-	}
-	return strings.EqualFold(media, engine.MimeText)
-}
-
-func qpFindPlainTextPart(it api.HistoryItem) (int, bool) {
-	for i, part := range it.Parts {
-		if qpIsPlainTextMIME(part.MIME) {
-			return i, true
-		}
-	}
-	return -1, false
-}
-
-func qpMergeRequestID() string {
-	var raw [8]byte
-	_, _ = rand.Read(raw[:])
-	return "qp-merge-" + hex.EncodeToString(raw[:])
-}
-
-func resolvePlainTextPart(ctx context.Context, client *api.Client, id string, cached map[string]api.HistoryItem) (int, error) {
-	it, ok := cached[id]
-	if !ok || len(it.Parts) == 0 {
-		fetched, err := client.GetHistory(ctx, id)
-		if err != nil {
-			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-				return -1, err
-			}
-			return -1, fmt.Errorf("%w: %w", errMergeUnavailable, err)
-		}
-		it = fetched
-	}
-	idx, ok := qpFindPlainTextPart(it)
-	if !ok {
-		return -1, errMergeNoPlainText
-	}
-	return idx, nil
-}
-
-func resolveUnconfirmedMerge(ctx context.Context, client *api.Client, reqID string) (historyID, nextReqID string, stillUnconfirmed bool, err error) {
-	sub, err := client.Submission(ctx, reqID)
-	if err != nil {
-		var apiErr *api.Error
-		if api.ReasonOf(err) == string(engineapi.CodeNotFound) || (errors.As(err, &apiErr) && apiErr.Status == 404) {
-			return "", reqID, false, nil
-		}
-		return "", reqID, true, err
-	}
-	switch sub.Phase {
-	case engineapi.SubmissionCommitted:
-		if sub.HistoryID != "" {
-			return string(sub.HistoryID), reqID, false, nil
-		}
-	case engineapi.SubmissionFailed:
-		return "", qpMergeRequestID(), false, nil
-	}
-	return "", reqID, false, nil
-}
-
-func isUnconfirmedSubmitError(err error) bool {
-	if errors.Is(err, context.DeadlineExceeded) {
-		return true
-	}
-	if api.ReasonOf(err) == string(engineapi.CodeTimeout) {
-		return true
-	}
-	var apiErr *api.Error
-	return !errors.As(err, &apiErr)
-}
-
-func readMergedTextParts(ctx context.Context, client *api.Client, ids []string, cached map[string]api.HistoryItem, sep string) (string, error) {
-	const maxMergedBytes = 16 << 20
-	sepBytes := max(0, len(ids)-1) * len(sep)
-	if sepBytes > maxMergedBytes {
-		return "", errMergeTooLarge
-	}
-	budget := maxMergedBytes - sepBytes
-
-	parts := make([]string, 0, len(ids))
-	totalBytes := 0
-	for _, id := range ids {
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		partIdx, err := resolvePlainTextPart(ctx, client, id, cached)
-		if err != nil {
-			return "", err
-		}
-		rc, err := client.HistoryContent(ctx, id, partIdx)
-		if err != nil {
-			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-				return "", err
-			}
-			return "", fmt.Errorf("%w: %w", errMergeUnavailable, err)
-		}
-		if rc.MIME != "" && !qpIsPlainTextMIME(rc.MIME) {
-			_ = rc.Close()
-			return "", errMergeNoPlainText
-		}
-		raw, err := io.ReadAll(io.LimitReader(rc, int64(budget-totalBytes)+1))
-		_ = rc.Close()
-		if err != nil {
-			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-				return "", err
-			}
-			return "", fmt.Errorf("%w: %w", errMergeUnavailable, err)
-		}
-		totalBytes += len(raw)
-		if totalBytes > budget {
-			return "", errMergeTooLarge
-		}
-		parts = append(parts, string(raw))
-	}
-	return strings.Join(parts, sep), nil
-}
-
-func fetchAndSubmitMergedText(ctx context.Context, client *api.Client, reqID string, unconfirmed bool, ids []string, cached map[string]api.HistoryItem, sep string) (historyID, nextReqID string, nextUnconfirmed bool, err error) {
-	if unconfirmed && reqID != "" {
-		historyID, reqID, nextUnconfirmed, err = resolveUnconfirmedMerge(ctx, client, reqID)
-		if err != nil || historyID != "" {
-			return historyID, reqID, nextUnconfirmed, err
-		}
-	}
-	if reqID == "" {
-		reqID = qpMergeRequestID()
-	}
-
-	merged, err := readMergedTextParts(ctx, client, ids, cached, sep)
-	if err != nil {
-		return "", reqID, false, err
-	}
-	if err := ctx.Err(); err != nil {
-		return "", reqID, false, err
-	}
-	res, err := client.Submit(ctx, api.SubmitInput{
-		RequestID:   reqID,
-		LocalOnly:   true,
-		SuppressCue: true,
-		Snapshot: clip.Snapshot{
-			Parts: []clip.Part{{Format: engine.MimeText, Data: []byte(merged)}},
-		},
-	})
-	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			return "", reqID, false, err
-		}
-		if isUnconfirmedSubmitError(err) {
-			return "", reqID, true, err
-		}
-		return "", "", false, err
-	}
-	if res.Error != nil {
-		return "", "", false, res.Error
-	}
-	if res.Phase == engineapi.SubmissionFailed {
-		return "", "", false, errors.New("merged commit failed")
-	}
-	if res.HistoryID == "" {
-		return "", reqID, true, errors.New("merged commit returned empty history id")
-	}
-	return string(res.HistoryID), reqID, false, nil
-}
-
 func (p *quickPanelState) startMergedApply(historyID string, paste, keep bool, gen uint64) {
 	q := p.live
-	if q == nil || q.system == nil || !p.visible || p.mergeGen != gen {
+	if q == nil || q.system == nil || !p.visible || p.queue.Generation() != gen {
 		return
 	}
 	err := q.system.StartLocalOnly(historyID, false, paste, keep, func(succeeded bool) {
-		if succeeded && !keep && p.mergeGen == gen {
+		if succeeded && !keep && p.queue.Generation() == gen {
 			p.resetMultiSelect()
 			p.update()
 		}
@@ -512,81 +324,54 @@ func (p *quickPanelState) startMergedApply(historyID string, paste, keep bool, g
 
 func (p *quickPanelState) liveMergeAndApply(paste, keep bool) {
 	q := p.live
-	if q == nil || p.mergeBusy || q.d.live.busy || q.system == nil || q.system.Busy {
+	if q == nil || p.queue.Busy() || q.history.live.busy || q.system == nil || q.system.Busy {
 		return
 	}
 	if paste && !q.system.CanPaste {
 		return
 	}
-	ids := slices.Clone(p.multiIDs)
-	if len(ids) < 2 {
-		return
-	}
 
-	selKey := p.mergeSelectionKey()
-	if p.mergeReqKey != selKey {
-		p.mergeReqKey = selKey
-		p.mergeReqID = qpMergeRequestID()
-		p.mergeReqUnconfirmed = false
-		p.mergeCommittedID = ""
-	}
-	if p.mergeReqID == "" {
-		p.mergeReqID = qpMergeRequestID()
-	}
-	gen := p.mergeGen
-	if p.mergeCommittedID != "" {
-		p.startMergedApply(p.mergeCommittedID, paste, keep, gen)
-		return
-	}
-
-	cached := make(map[string]api.HistoryItem, len(ids))
-	for _, id := range ids {
-		if it, ok := q.d.live.items[id]; ok {
-			cached[id] = it
+	l := q.history.live
+	p.queue.Merge(l.ctx, l.client, l.items, p.panelNow(), q.postMerge, func(id string, gen uint64) {
+		if id != "" {
+			p.startMergedApply(id, paste, keep, gen)
+		} else {
+			p.update()
 		}
-	}
-	reqID := p.mergeReqID
-	unconfirmed := p.mergeReqUnconfirmed
-	sep := p.mergeSeparator().value
-	client := q.d.live.client
-	baseCtx := q.d.live.ctx
-	mergeCtx, cancel := context.WithCancel(baseCtx)
-	p.mergeCancel = cancel
-	p.mergeBusy = true
-	p.mergeSince = p.panelNow()
+	})
 	p.update()
+}
+func (q *quickLive) postMerge(ctx context.Context, fn func()) {
+	select {
+	case q.mergeDone <- fn:
+		q.history.live.wake()
+	case <-ctx.Done():
+	}
+}
 
-	go func() {
-		callCtx, timeoutCancel := context.WithTimeout(mergeCtx, 15*time.Second)
-		defer timeoutCancel()
-
-		historyID, nextReqID, nextUnconfirmed, mergeErr := fetchAndSubmitMergedText(callCtx, client, reqID, unconfirmed, ids, cached, sep)
-		if q.mergeDone == nil || mergeCtx.Err() != nil {
-			cancel()
-			return
-		}
-		fn := func() {
-			defer cancel()
-			if p.mergeGen != gen || !p.visible || mergeCtx.Err() != nil {
-				return
+// Rehydrate the selected labels only in the reopened view. Do not read every
+// source or depend on the current query including the entire selection.
+func (p *quickPanelState) restoreMerge(r panelmodel.Resume) {
+	p.multiMode = true
+	p.queue.Restore(r)
+	p.multiEntries = make(map[string]qpEntry, len(r.Items))
+	for id, item := range r.Items {
+		p.multiEntries[id] = qpEntry{id: id, kind: item.Kind, lost: item.Lost, title: p.tr(qpKindLabel(item.Kind))}
+	}
+	l := p.live.history.live
+	ids := slices.Clone(r.IDs)
+	l.enqueue(func(ctx context.Context) func() {
+		texts := panel.ReadResume(ctx, l.client, r)
+		return func() {
+			for i, text := range texts {
+				id := ids[i]
+				if row, ok := p.multiEntries[id]; ok && row.text == "" {
+					row.text = text
+					row.title = shortText(text, 90)
+					p.multiEntries[id] = row
+				}
 			}
-			p.mergeCancel = nil
-			p.mergeBusy = false
-			p.mergeSince = time.Time{}
-			p.mergeReqID = nextReqID
-			p.mergeReqUnconfirmed = nextUnconfirmed
-			if mergeErr != nil {
-				p.update()
-				return
-			}
-			p.mergeCommittedID = historyID
-			p.startMergedApply(historyID, paste, keep, gen)
+			p.update()
 		}
-		select {
-		case q.mergeDone <- fn:
-			q.d.live.wake()
-		case <-mergeCtx.Done():
-			cancel()
-		}
-	}()
+	})
 }

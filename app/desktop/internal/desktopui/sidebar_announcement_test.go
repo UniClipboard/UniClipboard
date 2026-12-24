@@ -145,7 +145,7 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 				PublishedAt: "2026-11-25T00:00:00Z",
 			},
 		})
-		setFixtureLanguage(d, "en")
+		setFixtureLanguage(&d.historyView, "en")
 
 		tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{
 			Preferences: ui.Preferences{ReduceMotion: true},

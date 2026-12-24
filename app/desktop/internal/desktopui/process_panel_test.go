@@ -40,9 +40,9 @@ func TestProcessPanelReopenResetsSelectionToFirstRow(t *testing.T) {
 	q1 := panel.newOpenState(false)
 	panel.state = q1
 	entries := testQuickEntries(20, "hist")
-	q1.live.d.entries = entries
-	q1.live.d.live.loaded = true
-	q1.live.d.live.appliedSerial = 1
+	q1.live.history.entries = entries
+	q1.live.history.live.loaded = true
+	q1.live.history.live.appliedSerial = 1
 	q1.live.poll(q1)
 	if q1.selected != 0 || q1.active() == nil || q1.active().id != "hist-00" {
 		t.Fatalf("initial selection = (%d, %v), want (0, hist-00)", q1.selected, q1.active())
@@ -73,9 +73,9 @@ func TestProcessPanelReopenResetsSelectionToFirstRow(t *testing.T) {
 		t.Fatalf("reopen did not preserve zoom: window=%d text=%d", q2.windowZoom, q2.textZoom)
 	}
 
-	q2.live.d.entries = entries
-	q2.live.d.live.loaded = true
-	q2.live.d.live.appliedSerial = 1
+	q2.live.history.entries = entries
+	q2.live.history.live.loaded = true
+	q2.live.history.live.appliedSerial = 1
 	q2.live.poll(q2)
 
 	if q2.selected != 0 || q2.active() == nil || q2.active().id != "hist-00" {
@@ -101,12 +101,12 @@ func TestQuickPanelLiveApplySearchScrollsBackToFirstRow(t *testing.T) {
 
 	client := api.NewClient(filepath.Join(t.TempDir(), "unused.sock"))
 	q := newLiveQuick(ctx, client, "light", nil)
-	defer q.live.d.live.cancel()
+	defer q.live.history.live.cancel()
 
 	entries := testQuickEntries(25, "row")
-	q.live.d.entries = entries
-	q.live.d.live.loaded = true
-	q.live.d.live.appliedSerial = 1
+	q.live.history.entries = entries
+	q.live.history.live.loaded = true
+	q.live.history.live.appliedSerial = 1
 	q.live.poll(q)
 
 	tt := ui.NewTesterWith(q.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: false})
@@ -124,8 +124,8 @@ func TestQuickPanelLiveApplySearchScrollsBackToFirstRow(t *testing.T) {
 	}
 
 	// Simulate fresh search results arriving on the next poll.
-	q.live.d.entries = entries
-	q.live.d.live.appliedSerial = 2
+	q.live.history.entries = entries
+	q.live.history.live.appliedSerial = 2
 	q.live.poll(q)
 	tt.Frame()
 	tt.Frame()

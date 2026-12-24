@@ -5,12 +5,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
@@ -21,20 +22,19 @@ type qpMultiDragItem struct {
 type qpMergeSeparator struct {
 	id    string
 	label string
-	value string
 }
 
 var qpMergeSeparators = []qpMergeSeparator{
-	{id: "nl", label: "换行", value: "\n"},
-	{id: "blank", label: "空行", value: "\n\n"},
-	{id: "space", label: "空格", value: " "},
-	{id: "comma", label: "逗号", value: ", "},
-	{id: "tab", label: "制表符", value: "\t"},
-	{id: "none", label: "无分隔", value: ""},
+	{id: "nl", label: "换行"},
+	{id: "blank", label: "空行"},
+	{id: "space", label: "空格"},
+	{id: "comma", label: "逗号"},
+	{id: "tab", label: "制表符"},
+	{id: "none", label: "无分隔"},
 }
 
 func (p *quickPanelState) inMultiSelect() bool {
-	return p.multiMode || len(p.multiIDs) > 0
+	return p.multiMode || len(p.queue.IDs()) > 0
 }
 
 // canSpaceToggleMulti reports whether bare Space should toggle multi-select on
@@ -46,12 +46,7 @@ func (p *quickPanelState) canSpaceToggleMulti() bool {
 	return p.search().buffer == "" || p.listBrowsing
 }
 
-func (p *quickPanelState) multiOrder(id string) int {
-	if idx := slices.Index(p.multiIDs, id); idx >= 0 {
-		return idx + 1
-	}
-	return 0
-}
+func (p *quickPanelState) multiOrder(id string) int { return p.queue.Order(id) }
 
 func (p *quickPanelState) entryByID(id string) (qpEntry, bool) {
 	for _, e := range p.rows {
@@ -73,11 +68,11 @@ func (p *quickPanelState) entryByID(id string) (qpEntry, bool) {
 }
 
 func (p *quickPanelState) multiSelectedEntries() []qpEntry {
-	if len(p.multiIDs) == 0 {
+	if len(p.queue.IDs()) == 0 {
 		return nil
 	}
-	out := make([]qpEntry, 0, len(p.multiIDs))
-	for _, id := range p.multiIDs {
+	out := make([]qpEntry, 0, len(p.queue.IDs()))
+	for _, id := range p.queue.IDs() {
 		if e, ok := p.entryByID(id); ok {
 			out = append(out, e)
 		}
@@ -86,42 +81,36 @@ func (p *quickPanelState) multiSelectedEntries() []qpEntry {
 }
 
 func (p *quickPanelState) refreshMultiEntriesCache() {
-	if len(p.multiIDs) == 0 || p.multiEntries == nil {
+	if len(p.queue.IDs()) == 0 || p.multiEntries == nil {
 		return
 	}
 	for _, e := range p.entries {
 		if _, ok := p.multiEntries[e.id]; ok {
 			p.multiEntries[e.id] = e
+			p.queue.Refresh(e.id, p.queueItem(e))
 		}
 	}
 }
 
-func (p *quickPanelState) invalidateMerge() {
-	p.mergeGen++
-	if p.mergeCancel != nil {
-		p.mergeCancel()
-		p.mergeCancel = nil
-	}
+func (p *quickPanelState) queueItem(e qpEntry) panelmodel.Item {
+	return panel.Item(e.kind, e.lost, p.live.history.live.items[e.id])
+}
+func (p *quickPanelState) cancelHandoff() {
 	if p.live.system != nil && p.live.system.Busy {
 		p.live.system.Cancel()
 	}
-	p.mergeBusy = false
-	p.mergeSince = time.Time{}
-	p.mergeReqKey = ""
-	p.mergeReqID = ""
-	p.mergeReqUnconfirmed = false
-	p.mergeCommittedID = ""
 }
 
-func (p *quickPanelState) mergeSelectionKey() string {
-	return p.mergeSeparator().id + "\x00" + strings.Join(p.multiIDs, "\x00")
+func (p *quickPanelState) invalidateMerge() {
+	p.queue.Invalidate()
+	p.cancelHandoff()
 }
 
 func (p *quickPanelState) showMergeBusy() bool {
-	if p.mergeBusy && !p.mergeSince.IsZero() && !p.panelNow().Before(p.mergeSince.Add(foregroundLoadingIndicatorDelay)) {
+	if p.queue.Busy() && !p.queue.Started().IsZero() && !p.panelNow().Before(p.queue.Started().Add(foregroundLoadingIndicatorDelay)) {
 		return true
 	}
-	return p.live.d.live.showBusy()
+	return p.live.history.live.showBusy()
 }
 
 func (p *quickPanelState) clampGridTopForSelection() {
@@ -148,39 +137,34 @@ func (p *quickPanelState) enterMultiSelect() {
 	p.update()
 }
 
-func (p *quickPanelState) toggleMultiSelect(e qpEntry) {
-	p.invalidateMerge()
-	p.invalidateSend()
+func (p *quickPanelState) cacheSelection(e qpEntry, selected bool) {
 	p.multiMode = true
 	p.listBrowsing = true
 	p.closeMenu()
-	if p.multiEntries == nil {
-		p.multiEntries = map[string]qpEntry{}
-	}
-	if idx := slices.Index(p.multiIDs, e.id); idx >= 0 {
-		p.multiIDs = slices.Delete(p.multiIDs, idx, idx+1)
-		delete(p.multiEntries, e.id)
-	} else {
-		p.multiIDs = append(p.multiIDs, e.id)
+	if selected {
+		if p.multiEntries == nil {
+			p.multiEntries = make(map[string]qpEntry)
+		}
 		p.multiEntries[e.id] = e
+	} else {
+		delete(p.multiEntries, e.id)
 	}
 	p.clampGridTopForSelection()
+}
+
+func (p *quickPanelState) toggleMultiSelect(e qpEntry) {
+	selected := p.queue.Toggle(e.id, p.queueItem(e))
+	p.cancelHandoff()
+	p.invalidateSend()
+	p.cacheSelection(e, selected)
 	p.update()
 }
 
 func (p *quickPanelState) addMultiEntry(e qpEntry) {
-	p.multiMode = true
-	p.listBrowsing = true
-	p.closeMenu()
-	if p.multiEntries == nil {
-		p.multiEntries = map[string]qpEntry{}
+	if p.queue.Add(e.id, p.queueItem(e)) {
+		p.cancelHandoff()
 	}
-	if !slices.Contains(p.multiIDs, e.id) {
-		p.invalidateMerge()
-		p.multiIDs = append(p.multiIDs, e.id)
-	}
-	p.multiEntries[e.id] = e
-	p.clampGridTopForSelection()
+	p.cacheSelection(e, true)
 }
 
 func (p *quickPanelState) extendMultiSelect(delta int) {
@@ -199,74 +183,57 @@ func (p *quickPanelState) extendMultiSelect(delta int) {
 }
 
 func (p *quickPanelState) moveMultiSelect(idx, delta int) {
-	next := idx + delta
-	if idx < 0 || idx >= len(p.multiIDs) || next < 0 || next >= len(p.multiIDs) {
-		return
+	if p.queue.Move(idx, delta) {
+		p.cancelHandoff()
+		p.update()
 	}
-	p.invalidateMerge()
-	p.multiIDs[idx], p.multiIDs[next] = p.multiIDs[next], p.multiIDs[idx]
-	p.update()
 }
 
 func (p *quickPanelState) reorderMultiSelect(fromID string, toIdx int) {
-	fromIdx := slices.Index(p.multiIDs, fromID)
-	if fromIdx < 0 || toIdx < 0 || toIdx >= len(p.multiIDs) || fromIdx == toIdx {
-		return
+	if p.queue.Reorder(fromID, toIdx) {
+		p.cancelHandoff()
+		p.update()
 	}
-	p.invalidateMerge()
-	p.multiIDs = slices.Delete(p.multiIDs, fromIdx, fromIdx+1)
-	p.multiIDs = slices.Insert(p.multiIDs, toIdx, fromID)
-	p.update()
 }
 
 func (p *quickPanelState) removeMultiSelect(id string) {
-	p.invalidateMerge()
-	if idx := slices.Index(p.multiIDs, id); idx >= 0 {
-		p.multiIDs = slices.Delete(p.multiIDs, idx, idx+1)
-	}
-	if p.multiEntries != nil {
-		delete(p.multiEntries, id)
-	}
+	p.queue.Remove(id)
+	p.cancelHandoff()
+	delete(p.multiEntries, id)
 	p.update()
 }
 
 func (p *quickPanelState) reverseMultiSelect() {
-	if len(p.multiIDs) < 2 {
-		return
+	if p.queue.Reverse() {
+		p.cancelHandoff()
+		p.update()
 	}
-	p.invalidateMerge()
-	slices.Reverse(p.multiIDs)
-	p.update()
 }
 
 func (p *quickPanelState) clearMultiSelection() {
-	p.invalidateMerge()
-	p.multiIDs = nil
+	p.queue.Clear()
+	p.cancelHandoff()
 	p.multiEntries = nil
 	p.update()
 }
 
 func (p *quickPanelState) exitMultiSelect() {
-	p.invalidateMerge()
-	p.multiMode = false
-	p.listBrowsing = false
-	p.multiIDs = nil
-	p.multiEntries = nil
+	p.resetMultiSelect()
 	p.schedulePreview()
 	p.update()
 }
 
 func (p *quickPanelState) resetMultiSelect() {
-	p.invalidateMerge()
+	p.queue.Clear()
+	p.cancelHandoff()
 	p.multiMode = false
 	p.listBrowsing = false
-	p.multiIDs = nil
 	p.multiEntries = nil
 }
 
 func (p *quickPanelState) mergeSeparator() qpMergeSeparator {
 	for _, s := range qpMergeSeparators {
-		if s.id == p.mergeSepID {
+		if s.id == p.queue.Separator() {
 			return s
 		}
 	}
@@ -274,64 +241,38 @@ func (p *quickPanelState) mergeSeparator() qpMergeSeparator {
 }
 
 func (p *quickPanelState) setMergeSeparator(id string) {
-	for _, s := range qpMergeSeparators {
-		if s.id == id {
-			if p.mergeSepID != id {
-				p.invalidateMerge()
-				p.mergeSepID = id
-				p.update()
-			}
+	if p.queue.SetSeparator(id) {
+		p.cancelHandoff()
+		p.update()
+	}
+}
+
+func (p *quickPanelState) cycleMergeSeparator() {
+	for i, s := range qpMergeSeparators {
+		if s.id == p.queue.Separator() {
+			p.setMergeSeparator(qpMergeSeparators[(i+1)%len(qpMergeSeparators)].id)
 			return
 		}
 	}
 }
 
-func (p *quickPanelState) cycleMergeSeparator() {
-	cur := p.mergeSeparator().id
-	for i, s := range qpMergeSeparators {
-		if s.id != cur {
-			continue
-		}
-		p.invalidateMerge()
-		p.mergeSepID = qpMergeSeparators[(i+1)%len(qpMergeSeparators)].id
-		p.update()
-		return
-	}
-}
-
-func qpIsTextMergeableKind(kind string) bool {
-	switch kind {
-	case "文本", "富文本", "代码", "链接":
-		return true
-	default:
-		return false
-	}
-}
-
 func (p *quickPanelState) mergeEligibility() (bool, string) {
-	items := p.multiSelectedEntries()
-	if len(items) < 2 {
+	switch p.queue.Blocker() {
+	case panelmodel.Allowed:
+		return true, ""
+	case panelmodel.Missing:
+		return false, "所选条目包含不可用内容，无法合并。"
+	case panelmodel.NonText:
+		return false, "所选条目包含图片或文件，不支持文本合并。"
+	case panelmodel.NoPlainText:
+		return false, "所选条目缺少纯文本表示，无法合并。"
+	default:
 		return false, "至少选择 2 条文本条目即可按序合并"
 	}
-	for _, e := range items {
-		if e.lost {
-			return false, "所选条目包含不可用内容，无法合并。"
-		}
-		if !qpIsTextMergeableKind(e.kind) {
-			return false, "所选条目包含图片或文件，不支持文本合并。"
-		}
-
-		if it, ok := p.live.d.live.items[e.id]; ok && len(it.Parts) > 0 {
-			if _, okPlain := qpFindPlainTextPart(it); !okPlain {
-				return false, "所选条目缺少纯文本表示，无法合并。"
-			}
-		}
-	}
-	return true, ""
 }
 
 func (p *quickPanelState) entryPreviewText(e qpEntry) string {
-	if detail, ok := p.live.d.live.details.Content[e.id]; ok && detail.Text != "" {
+	if detail, ok := p.live.history.live.details.Content[e.id]; ok && detail.Text != "" {
 		return detail.Text
 	}
 
@@ -350,11 +291,12 @@ func (p *quickPanelState) mergedPreviewText() string {
 	for i, e := range items {
 		parts[i] = p.entryPreviewText(e)
 	}
-	return strings.Join(parts, p.mergeSeparator().value)
+	separator, _ := panelmodel.Separator(p.queue.Separator())
+	return strings.Join(parts, separator)
 }
 
 func (p *quickPanelState) mergeAndApply(paste, keep bool) {
-	if p.mergeBusy || !p.queryDue.IsZero() {
+	if p.queue.Busy() || !p.queryDue.IsZero() {
 		return
 	}
 	ok, _ := p.mergeEligibility()
@@ -367,26 +309,26 @@ func (p *quickPanelState) mergeAndApply(paste, keep bool) {
 }
 
 func (p *quickPanelState) currentStackDisplayMode() string {
-	return p.live.d.live.config.StackDisplayMode()
+	return p.live.history.live.config.StackDisplayMode()
 }
 
 func (p *quickPanelState) toggleStackDisplayMode() {
-	p.live.d.live.config.ToggleStackMode()
+	p.live.history.live.config.ToggleStackMode()
 	p.saveStackMode()
 	p.update()
 }
 
 func (p *quickPanelState) saveStackMode() {
-	if edit, ready := p.live.d.live.config.TakeStackEdit(); ready {
-		p.live.d.editSettingsThen(edit, p.saveStackMode)
+	if edit, ready := p.live.history.live.config.TakeStackEdit(); ready {
+		p.live.history.editSettingsThen(edit, p.saveStackMode)
 	}
 }
 
 func (p *quickPanelState) startFloatingStack() {
-	if p.mergeBusy || !p.queryDue.IsZero() || p.onStartStack == nil {
+	if p.queue.Busy() || !p.queryDue.IsZero() || p.onStartStack == nil {
 		return
 	}
-	p.onStartStack(slices.Clone(p.multiIDs))
+	p.onStartStack(slices.Clone(p.queue.IDs()))
 	p.closeMenu()
 	p.resetMultiSelect()
 	if p.live.system != nil {
@@ -435,7 +377,7 @@ func (p *quickPanelState) renderMultiFooterTop(a qpPalette, count func() int) {
 			qpKeycap("Esc", a)
 		})
 		clearBtn.OnClick(func() {
-			if len(p.multiIDs) > 0 {
+			if len(p.queue.IDs()) > 0 {
 				p.clearMultiSelection()
 			} else {
 				p.exitMultiSelect()
@@ -446,7 +388,7 @@ func (p *quickPanelState) renderMultiFooterTop(a qpPalette, count func() int) {
 		actBtn.Style(p.panelToggleStyle(a, func() bool { return p.menu != "" }))
 		actBtn.Children(func() {
 			ui.Text(p.tr("操作")).Style(style.FontSize(p.scaledPanelText(11.5)), style.TextColor(a.quiet))
-			hint := shortcutHint(p.live.d.live.config.Current().Config.Desktop.Shortcuts, desktopkeys.PanelActions)
+			hint := shortcutHint(p.live.history.live.config.Current().Config.Desktop.Shortcuts, desktopkeys.PanelActions)
 
 			if hint != "" {
 				qpKeycap(hint, a)
@@ -537,13 +479,13 @@ func (p *quickPanelState) renderMultiFooterActions(a qpPalette, count int, scale
 	}
 
 	renderStack := func(fillRow bool) {
-		stackBtn := ui.ButtonBase().Key("multi-start-stack").Label(p.tr("悬浮")).KeepFocus().Disabled(p.mergeBusy).Style(style.Height(28), style.Radius(7), style.Padding(0, 8, 0, 8), style.Direction(style.Horizontal), style.Gap(4), style.Align(style.Center), style.Justify(style.Center), style.Background(a.background), style.BorderWidth(1), style.BorderColor(a.border), style.TextColor(a.foreground))
+		stackBtn := ui.ButtonBase().Key("multi-start-stack").Label(p.tr("悬浮")).KeepFocus().Disabled(p.queue.Busy()).Style(style.Height(28), style.Radius(7), style.Padding(0, 8, 0, 8), style.Direction(style.Horizontal), style.Gap(4), style.Align(style.Center), style.Justify(style.Center), style.Background(a.background), style.BorderWidth(1), style.BorderColor(a.border), style.TextColor(a.foreground))
 		if fillRow {
 			stackBtn.Style(style.Width(style.Fill))
 		} else {
 			stackBtn.Style(style.Shrink(0))
 		}
-		if p.mergeBusy {
+		if p.queue.Busy() {
 			stackBtn.Style(style.Opacity(.45))
 		} else {
 			stackBtn.Style(style.Hover(style.Background(a.muted)))
@@ -659,7 +601,7 @@ func (p *quickPanelState) renderMultiQueueRow(k desktopkit.Kit, a qpPalette, idx
 			})
 		}
 		title := ui.Text(strings.NewReplacer("\n", " ", "\r", " ").Replace(entry.title)).Style(style.FontSize(p.scaledPanelText(12)), style.Grow(1), style.MinWidth(0), style.MaxLines(1))
-		if entry.kind == "代码" {
+		if entry.kind == panelmodel.Code {
 			title.Style(style.Font("monospace"), style.FontSize(p.scaledPanelText(11.5)))
 		}
 		p.renderMultiQueueOp(a, "rm-"+entry.id, "移除", "×", false, func() { p.removeMultiSelect(entry.id) })

@@ -495,8 +495,8 @@ func checkPanelPreviewRecovery(ctx context.Context, t *testing.T, client *api.Cl
 	if sustained {
 		query = `"row 00"`
 	}
-	editFixtureSearch(p.live.d, query)
-	l := p.live.d.live
+	editFixtureSearch(p.live.history, query)
+	l := p.live.history.live
 	defer l.cancel()
 	view := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: true})
 	proof.Capture(t, view)

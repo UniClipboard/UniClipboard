@@ -173,7 +173,7 @@ func scenarioImagePreviews(t *testing.T) {
 	})
 	d := desktop.d
 	l := d.live
-	l.prefetchDetails(d, d.entries, 0, 7)
+	l.prefetchDetails(&d.historyView, d.entries, 0, 7)
 	wait("image prefetch", func() bool {
 		view.Advance(20 * time.Millisecond)
 		return len(l.details.Content) == 8 && len(l.details.Reads) == 0
@@ -196,7 +196,7 @@ func scenarioImagePreviews(t *testing.T) {
 	old := d.selected
 	selected := d.entries[7].id
 	d.selectEntry(selected)
-	l.loadDetail(d)
+	l.loadDetail(&d.historyView)
 	d.publishView()
 	view.Frame()
 	wait("original selection", func() bool {
@@ -228,11 +228,11 @@ func scenarioImagePreviews(t *testing.T) {
 	}
 	checks = append(checks, "selection upgrades to original dimensions; previous selection returns to thumbnail; original bytes unchanged")
 	quick := newLiveQuick(ctx, client, "system", nil)
-	defer quick.live.d.live.cancel()
+	defer quick.live.history.live.cancel()
 	panel := ui.NewTester(quick.panel, 380, 366)
 	wait("quick panel images", func() bool {
 		panel.Advance(20 * time.Millisecond)
-		return !quick.live.d.live.loading && len(quick.rows) == 8
+		return !quick.live.history.live.loading && len(quick.rows) == 8
 	})
 	for i, row := range quick.rows {
 		if row.id == selected {
@@ -247,7 +247,7 @@ func scenarioImagePreviews(t *testing.T) {
 	panel.Frame()
 	wait("quick original", func() bool {
 		panel.Advance(20 * time.Millisecond)
-		v := quick.live.d.current()
+		v := quick.live.history.current()
 		if v == nil {
 			return false
 		}
@@ -276,7 +276,7 @@ func scenarioImagePreviews(t *testing.T) {
 	}
 	id := string(out.HistoryID)
 	wait("EXIF file metadata", func() bool { view.Advance(20 * time.Millisecond); _, ok := l.items[id]; return ok && !l.loading })
-	l.prefetchDetails(d, d.entries, 0, 8)
+	l.prefetchDetails(&d.historyView, d.entries, 0, 8)
 	wait("EXIF thumbnail", func() bool {
 		view.Advance(20 * time.Millisecond)
 		_, ok := l.details.Content[id]
@@ -287,7 +287,7 @@ func scenarioImagePreviews(t *testing.T) {
 		t.Fatalf("thumbnail lost EXIF orientation: %.0fx%.0f", w, h)
 	}
 	d.selectEntry(id)
-	l.loadDetail(d)
+	l.loadDetail(&d.historyView)
 	d.publishView()
 	view.Frame()
 	wait("EXIF original", func() bool {
@@ -316,7 +316,7 @@ func scenarioImagePreviews(t *testing.T) {
 		t.Fatalf("image reads overlap: peak=%d", peak.Load())
 	}
 	checks = append(checks, "image bodies consumed serially across both live windows")
-	quick.live.d.live.cancel()
+	quick.live.history.live.cancel()
 	desktop.Close()
 	wait("original preview readers closed", func() bool { return active.Load() == 0 })
 	items := make([]api.HistoryItem, 0, 8)
@@ -420,7 +420,7 @@ func imageFormatPreviewAcceptance(ctx context.Context, t *testing.T, client *api
 	defer desktop.Close()
 	view := ui.NewTester(desktop.View, 1100, 720)
 	quick := newLiveQuick(ctx, client, "system", nil)
-	defer quick.live.d.live.cancel()
+	defer quick.live.history.live.cancel()
 	panel := ui.NewTester(quick.panel, 380, 366)
 
 	for _, fixture := range imageFormatPreviewFixtures(t, root) {
@@ -534,7 +534,7 @@ func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Clie
 		return ok && item.Kind == kind
 	})
 	desktop.d.selectEntry(id)
-	desktop.d.live.loadDetail(desktop.d)
+	desktop.d.live.loadDetail(&desktop.d.historyView)
 	desktop.d.publishView()
 	// Use the same selection and wake as keyboard navigation. Assigning
 	// previewID directly leaves a quiescent panel on its previous row.
@@ -550,11 +550,11 @@ func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Clie
 	})
 	for _, surface := range []struct {
 		name   string
-		state  *viewState
+		state  *historyView
 		tester *ui.Tester
 	}{
-		{"GUI", desktop.d, view},
-		{"Quick Panel", quick.live.d, panel},
+		{"GUI", &desktop.d.historyView, view},
+		{"Quick Panel", quick.live.history, panel},
 	} {
 		wait(name+" "+surface.name+" preview", func() bool {
 			surface.tester.Advance(20 * time.Millisecond)

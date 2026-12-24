@@ -113,7 +113,7 @@ func openFixtureQuick(t *testing.T, p *quickPanelState, mode string, data fixtur
 		data.QuickEntries = make([]fixtures.QuickEntrySeed, 0, len(p.entries))
 		for _, row := range p.entries {
 			data.QuickEntries = append(data.QuickEntries, fixtures.QuickEntrySeed{
-				ID: row.id, Title: row.title, Text: row.text, Kind: row.kind,
+				ID: row.id, Title: row.title, Text: row.text, Kind: qpKindLabel(row.kind),
 				Source: row.source, Age: row.age, Tags: slices.Clone(row.tags), Favorite: row.favorite, Lost: row.lost,
 			})
 		}
@@ -121,11 +121,11 @@ func openFixtureQuick(t *testing.T, p *quickPanelState, mode string, data fixtur
 	client := api.NewClientWithHandler(demoapi.New(data, mode))
 	quick := newLiveQuick(t.Context(), client, p.theme, nil)
 	p.live = quick.live
-	p.live.d.isQuickPanel = true
-	t.Cleanup(p.live.d.live.cancel)
+	p.live.history.isQuickPanel = true
+	t.Cleanup(p.live.history.live.cancel)
 	clipboard := &stubQuickPanelClipboard{restore: client.UseHistory}
 	p.live.system = quickpanel.New(quickpanel.Options{
-		Context: p.live.d.live.ctx, Client: client, Clipboard: clipboard,
+		Context: p.live.history.live.ctx, Client: client, Clipboard: clipboard,
 		Platform: &stubQuickPanelPlatform{target: quickpanel.Target{ID: 123, PID: 123, Born: 1}, ownsForeground: true},
 		Dispatch: func(apply func()) {
 			select {
@@ -137,19 +137,19 @@ func openFixtureQuick(t *testing.T, p *quickPanelState, mode string, data fixtur
 	})
 	p.live.system.Open()
 	waitFixtureQuick(t, p, func() bool {
-		return fixtureQuickReady(p) || mode == "disconnected" && p.live.d.live.readError != ""
+		return fixtureQuickReady(p) || mode == "disconnected" && p.live.history.live.readError != ""
 	})
 	return clipboard
 }
 
 // Quick Panel publishes rows first. The device catalogue arrives separately.
 func fixtureQuickReady(p *quickPanelState) bool {
-	d := p.live.d
+	d := p.live.history
 	return d.live.loaded && len(d.devices) > 0
 }
 
 // Drive the same edit transition as a paste at the end of the search box.
-func editFixtureSearch(d *viewState, text string) {
+func editFixtureSearch(d *historyView, text string) {
 	d.search.buffer = text
 	end := len([]rune(text))
 	d.search.change(d, end, end)
@@ -164,10 +164,10 @@ func waitFixtureQuick(t *testing.T, p *quickPanelState, ready func() bool) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	t.Fatalf("fixture Quick Panel did not settle: rows=%d visible=%t busy=%t", len(p.rows), p.visible, p.mergeBusy)
+	t.Fatalf("fixture Quick Panel did not settle: rows=%d visible=%t busy=%t", len(p.rows), p.visible, p.queue.Busy())
 }
 
-func setFixtureLanguage(d *viewState, locale string) {
+func setFixtureLanguage(d *historyView, locale string) {
 	d.language = locale
 	d.live.config.Current().Config.Desktop.Language = locale
 }

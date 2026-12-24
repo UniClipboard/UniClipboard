@@ -657,7 +657,7 @@ func (d *viewState) createPluginInstance(k desktopkit.Kit, item api.PluginInfo) 
 							}
 						})
 						d.publishView()
-						l.scheduleWake(d)
+						l.scheduleWake(&d.historyView)
 					})
 				})
 			}).Key("create-instance-row")

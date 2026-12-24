@@ -42,11 +42,10 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body))}, err
 		})
 	})
-	d := &viewState{
-		language: "zh-CN",
-		devices:  []device{{id: "phone", name: "Phone"}},
-		channels: []externalChannel{{id: "channel", name: "WeType"}},
-		live:     &liveState{ctx: ctx, client: client, results: make(chan func(), 1)},
+	d := &viewState{language: "zh-CN",
+		devices: []device{{id: "phone", name: "Phone"}},
+
+		live: &liveState{ctx: ctx, client: client, results: make(chan func(), 1)}, channels: []externalChannel{{id: "channel", name: "WeType"}},
 	}
 	d.live.devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: "phone", Name: "Phone"}}}, false)
 	d.live.delivery = delivery.New(ctx, client, d.live.post)

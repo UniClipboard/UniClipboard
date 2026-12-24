@@ -22,6 +22,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
@@ -202,8 +203,8 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 	}
 	if sceneID == "quick-panel" {
 		p := newFixtureQuick(t, theme, "history")
-		setFixtureLanguage(p.live.d, locale)
-		p.live.d.live.cancel()
+		setFixtureLanguage(p.live.history, locale)
+		p.live.history.live.cancel()
 		tt := ui.NewTesterWith(p.panel, float32(vp.Width), float32(vp.Height), opts)
 		t.Cleanup(tt.Close)
 		if scale != 1 {
@@ -220,9 +221,9 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 			description: "The original build stopped before preparing the desktop package. Verify the selected release and submit the package for each supported platform after the checks complete.",
 			thumbnail:   &historyImage{bitmap: cover, width: 640, height: 360},
 		}}
-		p, _, _ := newSmartPreviewQuickPanel(t, v, qpEntry{id: v.id, kind: "文本", text: url, sourceAppName: "Google Chrome", age: "19:34", source: "本机", tags: v.tags})
+		p, _, _ := newSmartPreviewQuickPanel(t, v, qpEntry{id: v.id, kind: panelmodel.Text, text: url, sourceAppName: "Google Chrome", age: "19:34", source: "本机", tags: v.tags})
 		p.theme = theme
-		setFixtureLanguage(p.live.d, locale)
+		setFixtureLanguage(p.live.history, locale)
 		width, height := measureDesignSpecSatellite(p, opts, scale)
 		if width != vp.Width || height > vp.Height {
 			t.Fatalf("satellite size %dx%d outside viewport %+v", width, height, vp)
@@ -236,7 +237,7 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 	}
 	if sceneID == "quick-panel:multi-satellite" {
 		p := newFixtureQuick(t, theme, "history")
-		setFixtureLanguage(p.live.d, locale)
+		setFixtureLanguage(p.live.history, locale)
 		p.commandLabelOverride = "Ctrl+"
 		if len(p.entries) >= 2 {
 			p.toggleMultiSelect(p.entries[0])
@@ -250,7 +251,7 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 		tt.Frame()
 		return tt, func(key string) string {
 			if key == "合并粘贴 (%d)" {
-				return fmt.Sprintf(p.tr(key), len(p.multiIDs))
+				return fmt.Sprintf(p.tr(key), len(p.queue.IDs()))
 			}
 			return p.tr(key)
 		}
@@ -262,7 +263,7 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 	}
 	d.compact = false
 	d.sidebarHidden = false
-	setFixtureLanguage(d, locale)
+	setFixtureLanguage(&d.historyView, locale)
 	if sceneID == "audit:timeline" {
 		k := desktopkit.Kit{Dark: opts.Dark}
 		pal := newAuditPalette(k)
@@ -1083,8 +1084,8 @@ func measureDesignSpecSatellite(p *quickPanelState, opts ui.TesterOptions, scale
 
 func runMergeSeparatorStability(t *testing.T, spec *designspec.CompiledSpec, contract designspec.StateInteractionSpec, ctx designspec.EvalContext, shotDir string) {
 	p := newFixtureQuick(t, ctx.Theme, "history")
-	setFixtureLanguage(p.live.d, ctx.Locale)
-	p.live.d.live.cancel()
+	setFixtureLanguage(p.live.history, ctx.Locale)
+	p.live.history.live.cancel()
 	// Exercise both a growing satellite and a capped, scrolling queue.
 	count := 3
 	if ctx.Viewport.Name == "narrow" {
@@ -1092,7 +1093,7 @@ func runMergeSeparatorStability(t *testing.T, spec *designspec.CompiledSpec, con
 	}
 	for i := range count {
 		id := fmt.Sprintf("Row %d", i+1)
-		p.toggleMultiSelect(qpEntry{id: id, title: id, text: id, kind: "文本"})
+		p.toggleMultiSelect(qpEntry{id: id, title: id, text: id, kind: panelmodel.Text})
 	}
 	opts := ui.TesterOptions{Dark: ctx.Theme == "dark", Preferences: ui.Preferences{ReduceMotion: true}}
 	w, h := measureDesignSpecSatellite(p, opts, ctx.Scale)
@@ -1140,7 +1141,7 @@ func runDevicesPeerUpdateStateStability(
 ) {
 	t.Helper()
 	d := newFixtureDesktop(t, "devices", theme)
-	setFixtureLanguage(d, locale)
+	setFixtureLanguage(&d.historyView, locale)
 	d.live.cancel()
 
 	// Select the first remote peer device (non-local).
@@ -1248,7 +1249,7 @@ func runHistoryContextMenuScrollStability(
 	t.Helper()
 	newScrollableHistory := func() *viewState {
 		d := newFixtureDesktop(t, "history", theme)
-		setFixtureLanguage(d, locale)
+		setFixtureLanguage(&d.historyView, locale)
 		d.live.cancel()
 		d.layout = layout
 		// Populate enough entries across two groups so the list/grid is genuinely scrollable.

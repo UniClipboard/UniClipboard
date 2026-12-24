@@ -16,7 +16,7 @@ func TestHistorySourceLabelsUseCurrentLanguage(t *testing.T) {
 			},
 		},
 	}}
-	p := &quickPanelState{live: &quickLive{d: d}}
+	p := &quickPanelState{live: &quickLive{history: &d.historyView}}
 	var oldFilter searchCandidate
 	for _, locale := range []struct {
 		id, local, migration string
@@ -52,7 +52,7 @@ func TestHistorySourceLabelsUseCurrentLanguage(t *testing.T) {
 			seen := make(map[string]bool)
 			d.search.buffer = "@"
 			d.search.initialized = true
-			d.search.change(d, 1, 1)
+			d.search.change(&d.historyView, 1, 1)
 			for _, candidate := range p.suggestions() {
 				id := candidate.value
 				label, ok := want[id]

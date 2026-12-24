@@ -56,20 +56,33 @@ func read(ctx context.Context, client *api.Client, fields Set, status *api.Statu
 // Reader has one incremental read and shares the session's one page slot.
 // Only the serial owner changes the sets of fields each may still publish.
 type Reader struct {
+	panel                    bool
 	pending, active, barrier Set
 	cancel                   context.CancelFunc
 	retry                    time.Time
+}
+
+// PanelReader never requests the plugin catalogue or pairing candidates.
+// Their failures cannot stall panel settings or paired delivery targets.
+func PanelReader() Reader { return Reader{panel: true} }
+
+func (r *Reader) fields() Set {
+	if r.panel {
+		return Config | Devices | Tags
+	}
+	return metadata
 }
 
 // Barrier binds one admitted page. Its worker reuses the history status.
 // The first page and recovery keep the original metadata order and errors.
 // Only tags depend on a changed history revision.
 func (r *Reader) Barrier(client *api.Client, apply func(Metadata)) func(context.Context, api.Status, bool) (func(), error) {
-	r.barrier = metadata
+	scope := r.fields()
+	r.barrier = scope
 	return func(ctx context.Context, status api.Status, full bool) (func(), error) {
 		fields := Tags
 		if full {
-			fields = metadata
+			fields = scope
 		}
 		m, err := read(ctx, client, fields, &status)
 		return func() {
@@ -82,7 +95,7 @@ func (r *Reader) Barrier(client *api.Client, apply func(Metadata)) func(context.
 	}
 }
 
-func (r *Reader) Request(fields Set)  { r.pending |= fields & metadata }
+func (r *Reader) Request(fields Set)  { r.pending |= fields & r.fields() }
 func (r *Reader) Deadline() time.Time { return r.retry }
 
 func (r *Reader) Invalidate(fields Set) {

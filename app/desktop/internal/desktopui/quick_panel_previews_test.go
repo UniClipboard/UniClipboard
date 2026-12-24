@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -25,17 +26,17 @@ func newSmartPreviewQuickPanel(t *testing.T, seed entry, qp qpEntry, imagePNG ..
 	}
 	bindFixtureQuick(t, p, imagePNG...)
 	// Replace the projected live entry directly so tests are deterministic and do not race background detail reads.
-	p.live.d.entries = []entry{seed}
+	p.live.history.entries = []entry{seed}
 	var copied, opened string
-	p.live.d.copyText = func(text string) error {
+	p.live.history.copyText = func(text string) error {
 		copied = text
 		return nil
 	}
-	p.live.d.openURL = func(raw string) error {
+	p.live.history.openURL = func(raw string) error {
 		opened = raw
 		return nil
 	}
-	title, badge, swatch, favicon, mono := p.live.d.projectQuickSmartRow(seed)
+	title, badge, swatch, favicon, mono := p.live.history.projectQuickSmartRow(seed)
 	qp.title = title
 	qp.smartBadge = badge
 	qp.colorSwatch = swatch
@@ -79,7 +80,7 @@ func TestQuickPanelSmartPreviewCardsRenderAndActions(t *testing.T) {
 				verificationCode: "004217",
 				previewRevision:  1,
 			},
-			qp:         qpEntry{id: "otp-1", text: "【示例】验证码为 004217，10 分钟内有效。", kind: "文本", source: "本机", age: "刚刚"},
+			qp:         qpEntry{id: "otp-1", text: "【示例】验证码为 004217，10 分钟内有效。", kind: panelmodel.Text, source: "本机", age: "刚刚"},
 			wantTexts:  []string{"验证码", "004217", "复制验证码"},
 			actionID:   "smart_copy_otp",
 			wantCopied: "004217",
@@ -93,7 +94,7 @@ func TestQuickPanelSmartPreviewCardsRenderAndActions(t *testing.T) {
 				colorPreview:    &col,
 				previewRevision: 1,
 			},
-			qp:         qpEntry{id: "col-1", text: "#3b82f6", kind: "文本", source: "本机", age: "刚刚"},
+			qp:         qpEntry{id: "col-1", text: "#3b82f6", kind: panelmodel.Text, source: "本机", age: "刚刚"},
 			wantTexts:  []string{"#3B82F6", "rgb(59, 130, 246)", "HEX", "RGB", "HSL"},
 			actionID:   "smart_copy_hex",
 			wantCopied: "#3B82F6",
@@ -107,7 +108,7 @@ func TestQuickPanelSmartPreviewCardsRenderAndActions(t *testing.T) {
 				jsonPreview:     &builtinpreview.JSONSummary{Kind: "object", Count: 2},
 				previewRevision: 1,
 			},
-			qp:         qpEntry{id: "json-1", text: rawJSON, kind: "文本", source: "本机", age: "刚刚"},
+			qp:         qpEntry{id: "json-1", text: rawJSON, kind: panelmodel.Text, source: "本机", age: "刚刚"},
 			wantTexts:  []string{"JSON 对象 · 2 个字段", "格式化复制", "JSON 原文"},
 			actionID:   "smart_copy_json",
 			wantCopied: prettyJSONText(rawJSON),
@@ -126,7 +127,7 @@ func TestQuickPanelSmartPreviewCardsRenderAndActions(t *testing.T) {
 				},
 				previewRevision: 1,
 			},
-			qp:        qpEntry{id: "link-1", text: "https://example.com/docs/quick-panel", kind: "链接", source: "本机", age: "刚刚"},
+			qp:        qpEntry{id: "link-1", text: "https://example.com/docs/quick-panel", kind: panelmodel.Link, source: "本机", age: "刚刚"},
 			wantTexts: []string{"Example Docs", "Quick Panel Guide", "Share smart previews in Quick Panel."},
 		},
 		{
@@ -147,7 +148,7 @@ func TestQuickPanelSmartPreviewCardsRenderAndActions(t *testing.T) {
 				},
 				previewRevision: 1,
 			},
-			qp:         qpEntry{id: "vid-1", text: "demo-clip.mp4", kind: "文件", source: "本机", age: "刚刚"},
+			qp:         qpEntry{id: "vid-1", text: "demo-clip.mp4", kind: panelmodel.File, source: "本机", age: "刚刚"},
 			wantTexts:  []string{"demo-clip.mp4", "MP4", "H.264", "无音轨", "复制视频信息"},
 			actionID:   "smart_copy_video",
 			wantCopied: "demo-clip.mp4 (MP4 · 01:23 · 1920x1080 · 60fps · H.264 · 无音轨)",
@@ -170,7 +171,7 @@ func TestQuickPanelSmartPreviewCardsRenderAndActions(t *testing.T) {
 				},
 				previewRevision: 1,
 			},
-			qp:        qpEntry{id: "arch-1", text: "release.zip", kind: "文件", source: "本机", age: "刚刚"},
+			qp:        qpEntry{id: "arch-1", text: "release.zip", kind: panelmodel.File, source: "本机", age: "刚刚"},
 			wantTexts: []string{"release.zip", "ZIP", "docs/", "README.md"},
 		},
 		{
@@ -190,7 +191,7 @@ func TestQuickPanelSmartPreviewCardsRenderAndActions(t *testing.T) {
 				},
 				previewRevision: 1,
 			},
-			qp:        qpEntry{id: "tbl-1", text: "metrics.csv", kind: "文件", source: "本机", age: "刚刚"},
+			qp:        qpEntry{id: "tbl-1", text: "metrics.csv", kind: panelmodel.File, source: "本机", age: "刚刚"},
 			wantTexts: []string{"metrics.csv", "CSV", "name", "score", "alpha", "98"},
 		},
 		{
@@ -202,7 +203,7 @@ func TestQuickPanelSmartPreviewCardsRenderAndActions(t *testing.T) {
 				qrPreview:       "https://example.com/invite",
 				previewRevision: 1,
 			},
-			qp:           qpEntry{id: "qr-1", kind: "图片", source: "本机", age: "刚刚"},
+			qp:           qpEntry{id: "qr-1", kind: panelmodel.Image, source: "本机", age: "刚刚"},
 			imagePNG:     pngBytes,
 			wantTexts:    []string{"二维码链接", "https://example.com/invite", "打开链接", "复制内容"},
 			actionID:     "smart_open_qr",
@@ -272,7 +273,7 @@ func TestQuickPanelSmartPreviewRowProjectionAndAsyncUpgrade(t *testing.T) {
 		kind: desktopkit.KindText,
 		text: "Your login code is 849201",
 	}
-	qp := qpEntry{id: "async-otp", text: seed.text, kind: "文本", source: "本机", age: "刚刚"}
+	qp := qpEntry{id: "async-otp", text: seed.text, kind: panelmodel.Text, source: "本机", age: "刚刚"}
 	p, copied, _ := newSmartPreviewQuickPanel(t, seed, qp)
 
 	w0, h0 := p.satelliteSize()
@@ -283,8 +284,8 @@ func TestQuickPanelSmartPreviewRowProjectionAndAsyncUpgrade(t *testing.T) {
 	}
 
 	// Simulate async smart preview annotation arriving from unicd.
-	p.live.d.entries[0].verificationCode = "849201"
-	p.live.d.entries[0].previewRevision = 2
+	p.live.history.entries[0].verificationCode = "849201"
+	p.live.history.entries[0].previewRevision = 2
 	p.update()
 
 	w1, h1 := p.satelliteSize()
@@ -312,11 +313,11 @@ func TestQuickPanelSmartPreviewRowProjectionAndAsyncUpgrade(t *testing.T) {
 	}
 
 	// Verify list row projection includes smart title & badge.
-	title, badge, _, _, mono := p.live.d.projectQuickSmartRow(p.live.d.entries[0])
+	title, badge, _, _, mono := p.live.history.projectQuickSmartRow(p.live.history.entries[0])
 	if title != "849201" || badge != "验证码" || !mono {
 		t.Fatalf("unexpected OTP row projection: title=%q badge=%q mono=%v", title, badge, mono)
 	}
-	if !strings.Contains(p.live.d.tr("验证码"), "验证码") {
+	if !strings.Contains(p.live.history.tr("验证码"), "验证码") {
 		t.Fatal("unexpected zh translation")
 	}
 }
@@ -332,7 +333,7 @@ func TestQuickPanelSatelliteDisplaysTags(t *testing.T) {
 		qp := qpEntry{
 			id:     "tagged-text",
 			text:   seed.text,
-			kind:   "文本",
+			kind:   panelmodel.Text,
 			source: "本机",
 			age:    "刚刚",
 			tags:   []string{"work", plugin.TagVersion, plugin.TagFavorite},
@@ -354,7 +355,7 @@ func TestQuickPanelSatelliteDisplaysTags(t *testing.T) {
 		// Removing tags updates size key and hides the tag strip.
 		p.entries[0].tags = nil
 		p.rows[0].tags = nil
-		p.live.d.entries[0].tags = nil
+		p.live.history.entries[0].tags = nil
 		p.update()
 		w2, h2 := p.satelliteSize()
 		if h2 >= h {
@@ -381,7 +382,7 @@ func TestQuickPanelSatelliteDisplaysTags(t *testing.T) {
 		}
 		qp := qpEntry{
 			id:     "tagged-img",
-			kind:   "图片",
+			kind:   panelmodel.Image,
 			source: "本机",
 			age:    "刚刚",
 			tags:   []string{"design", plugin.TagImage},

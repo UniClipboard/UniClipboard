@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
-
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 )
 
@@ -213,8 +213,8 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Cleanup(tt.Close)
 			tt.Type("/image /text #工作 on:last_30d Hi 你好")
 			tt.Advance(310 * time.Millisecond)
-			waitFixtureView(t, tt, func() bool { return !p.live.d.live.loading && p.queryDue.IsZero() })
-			if p.live.d.currentLanguage() != locale || len(p.filterChips()) != 4 {
+			waitFixtureView(t, tt, func() bool { return !p.live.history.live.loading && p.queryDue.IsZero() })
+			if p.live.history.currentLanguage() != locale || len(p.filterChips()) != 4 {
 				t.Fatalf("%s: expected four filters in the selected language", locale)
 			}
 			if dir := os.Getenv("UNIC_DESKTOP_E2E_CASE_ARTIFACTS"); dir != "" {
@@ -237,19 +237,19 @@ func scenarioQuickPanel(t *testing.T) {
 		p, tt, _ := create(t)
 		tt.Type("/image /text /image #工作 #工作 ")
 		tt.Advance(310 * time.Millisecond)
-		q := p.live.d.historySearchQuery()
+		q := p.live.history.historySearchQuery()
 		if len(q.Types) != 2 || q.Types[0] != "image" || q.Types[1] != "text" || !slices.Equal(q.Tags, []string{"工作"}) || len(q.TextTerms) != 0 {
 			t.Fatal("pasted filters were not committed once each in input order")
 		}
 		tt.Key(0, ui.KeyBackspace)
 		tt.Advance(310 * time.Millisecond)
-		q = p.live.d.historySearchQuery()
+		q = p.live.history.historySearchQuery()
 		if len(q.Types) != 2 || len(q.Tags) != 0 {
 			t.Fatal("Backspace must remove just the last panel filter")
 		}
 		tt.Key(0, ui.KeyBackspace)
 		tt.Advance(310 * time.Millisecond)
-		q = p.live.d.historySearchQuery()
+		q = p.live.history.historySearchQuery()
 		if len(q.Types) != 1 || q.Types[0] != "image" {
 			t.Fatal("removing one type must keep the other")
 		}
@@ -260,7 +260,7 @@ func scenarioQuickPanel(t *testing.T) {
 		tt.Key(0, ui.KeyTab)
 		tt.Type("X")
 		tt.Advance(310 * time.Millisecond)
-		q = p.live.d.historySearchQuery()
+		q = p.live.history.historySearchQuery()
 		if len(q.Types) != 1 || q.Types[0] != "image" || !slices.Equal(q.TextTerms, []string{"好🙂", "X", "后"}) {
 			t.Fatal("completion in the middle must preserve surrounding runes and restore the caret")
 		}
@@ -274,7 +274,7 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Fatal("IME or typing Space intercepted a query or skipped debounce")
 		}
 		tt.Advance(310 * time.Millisecond)
-		q = p.live.d.historySearchQuery()
+		q = p.live.history.historySearchQuery()
 		if !slices.Equal(q.TextTerms, []string{"你好", "Hi", "/image", "@missing", "/tmp/file"}) || len(q.Types)+len(q.Sources) != 0 {
 			t.Fatal("quoted and unknown prefixes must remain searchable text")
 		}
@@ -365,12 +365,12 @@ func scenarioQuickPanel(t *testing.T) {
 			}
 			tt.PressButton(point, 0, 2)
 			// A source app update can arrive while the second press is held.
-			for i := range p.live.d.entries {
-				if p.live.d.entries[i].id == entry.id {
-					p.live.d.entries[i].sourceAppName = "Fixture Editor"
+			for i := range p.live.history.entries {
+				if p.live.history.entries[i].id == entry.id {
+					p.live.history.entries[i].sourceAppName = "Fixture Editor"
 				}
 			}
-			p.live.d.live.contentSerial++
+			p.live.history.live.contentSerial++
 			p.update()
 			tt.Frame()
 			if p.rows[1].sourceAppName != "Fixture Editor" {
@@ -408,11 +408,11 @@ func scenarioQuickPanel(t *testing.T) {
 	})
 	t.Run("text-over-preview-limit", func(t *testing.T) {
 		p := &quickPanelState{theme: "dark", visible: true, hovered: -1, keyboard: true}
-		p.entries = []qpEntry{{id: "large", title: "large.mp4", text: strings.Repeat("x", 1<<20+1), kind: "文本"}}
+		p.entries = []qpEntry{{id: "large", title: "large.mp4", text: strings.Repeat("x", 1<<20+1), kind: panelmodel.Text}}
 		clipboard := bindFixtureQuick(t, p)
 		tt := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: true})
 		waitFixtureView(t, tt, func() bool {
-			return len(p.rows) == 1 && p.live.d.live.details.Content["large"].Problem != history.ContentOK
+			return len(p.rows) == 1 && p.live.history.live.details.Content["large"].Problem != history.ContentOK
 		})
 		if p.rows[0].lost {
 			t.Fatal("preview limit marked readable text lost")
@@ -444,7 +444,7 @@ func scenarioQuickPanel(t *testing.T) {
 		tt.Key(ui.Cmd, ui.KeyK)
 		satellite := ui.NewTesterWith(p.satellite, float32(380), float32(400), ui.TesterOptions{Dark: true})
 		click(satellite, "删除")
-		waitFixtureView(t, tt, func() bool { return !p.live.d.live.busy && len(p.rows) == 0 })
+		waitFixtureView(t, tt, func() bool { return !p.live.history.live.busy && len(p.rows) == 0 })
 		p, tt, _ = create(t)
 		row, _ := tt.AccessByRole(ui.RoleButton, "历史：HTTP 服务示例")
 		tt.MoveTo(ui.Point{X: row.Bounds.X + 20, Y: row.Bounds.Y + 15})
@@ -462,7 +462,7 @@ func scenarioQuickPanel(t *testing.T) {
 	t.Run("delete-selection", func(t *testing.T) {
 		p := &quickPanelState{theme: "dark", visible: true, hovered: -1, keyboard: true}
 		for _, id := range []string{"first", "second", "third", "fourth", "fifth"} {
-			p.entries = append(p.entries, qpEntry{id: id, title: id, text: id, kind: "文本"})
+			p.entries = append(p.entries, qpEntry{id: id, title: id, text: id, kind: panelmodel.Text})
 		}
 		bindFixtureQuick(t, p)
 		tt := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: true})
@@ -489,7 +489,7 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Helper()
 			count := len(p.rows)
 			tt.Key(command|ui.Shift, ui.KeyBackspace)
-			waitFixtureView(t, tt, func() bool { return !p.live.d.live.busy && len(p.rows) == count-1 })
+			waitFixtureView(t, tt, func() bool { return !p.live.history.live.busy && len(p.rows) == count-1 })
 			if slices.ContainsFunc(p.rows, func(row qpEntry) bool { return row.id == id }) {
 				t.Fatalf("deleted row %s still exists", id)
 			}
@@ -605,8 +605,8 @@ func scenarioQuickPanel(t *testing.T) {
 		tt.Key(0, ui.KeyTab)
 		tt.Advance(310 * time.Millisecond)
 		waitFixtureView(t, tt, func() bool {
-			return slices.ContainsFunc(p.rows, func(e qpEntry) bool { return e.kind == "文本" }) &&
-				slices.ContainsFunc(p.rows, func(e qpEntry) bool { return e.kind == "文件" })
+			return slices.ContainsFunc(p.rows, func(e qpEntry) bool { return e.kind == panelmodel.Text }) &&
+				slices.ContainsFunc(p.rows, func(e qpEntry) bool { return e.kind == panelmodel.File })
 		})
 		tt.Key(0, ui.KeyEscape)
 		tt.Advance(310 * time.Millisecond)
@@ -670,7 +670,7 @@ func scenarioQuickPanel(t *testing.T) {
 			if p.menu != "" {
 				t.Fatal("unavailable menu opened")
 			}
-			if mode == "disconnected" && p.live.d.live.readError == "" {
+			if mode == "disconnected" && p.live.history.live.readError == "" {
 				t.Fatal("disconnected service did not reach the view")
 			}
 			host := newFixtureQuick(t, "light", mode)

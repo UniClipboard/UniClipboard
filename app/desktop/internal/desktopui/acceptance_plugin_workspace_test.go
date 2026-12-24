@@ -266,7 +266,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 			t.Run("blocked", func(t *testing.T) { proof.Capture(t, view) })
 			t.Run("blocked-de", func(t *testing.T) {
 				changeLanguage := func(locale string) {
-					setFixtureLanguage(desktop.d, locale)
+					setFixtureLanguage(&desktop.d.historyView, locale)
 					desktop.PublishHostState()
 					view.Frame()
 				}

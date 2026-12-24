@@ -10,7 +10,7 @@ import (
 	"github.com/uniclipboard/unic/plugin"
 )
 
-func (d *viewState) historySortMode() engineapi.HistorySearchSort {
+func (d *historyView) historySortMode() engineapi.HistorySearchSort {
 	if d == nil || d.live == nil {
 		return engineapi.HistorySearchSortRecentUse
 	}
@@ -20,7 +20,7 @@ func (d *viewState) historySortMode() engineapi.HistorySearchSort {
 	return engineapi.HistorySearchSortRecentUse
 }
 
-func (d *viewState) setHistorySortMode(mode engineapi.HistorySearchSort) {
+func (d *historyView) setHistorySortMode(mode engineapi.HistorySearchSort) {
 	if d == nil || d.live == nil {
 		return
 	}
@@ -34,7 +34,7 @@ func (d *viewState) setHistorySortMode(mode engineapi.HistorySearchSort) {
 	d.editSettings(settings.HistorySort(next))
 }
 
-func (d *viewState) entryDisplayDate(v entry) string {
+func (d *historyView) entryDisplayDate(v entry) string {
 	if d.historySortMode() == engineapi.HistorySearchSortRecentUse && v.lastUsedAt > 0 {
 		return formatDate(max(v.lastUsedAt, v.createdAt))
 	}
@@ -42,11 +42,11 @@ func (d *viewState) entryDisplayDate(v entry) string {
 }
 
 func searchQueryKey(q engineapi.HistorySearchQuery) string { return history.Key(q) }
-func (d *viewState) historySearchQuery() engineapi.HistorySearchQuery {
+func (d *historyView) historySearchQuery() engineapi.HistorySearchQuery {
 	return d.searchSnapshot().Query()
 }
 
-func (l *liveState) loadCatalogue(d *viewState) {
+func (l *liveState) loadCatalogue(d *historyView) {
 	prefix := ""
 	field := ""
 	w, active := d.search.active()
@@ -70,7 +70,7 @@ func (l *liveState) loadCatalogue(d *viewState) {
 	})
 }
 
-func (d *viewState) liveSearchValues(dim string) []searchCandidate {
+func (d *historyView) liveSearchValues(dim string) []searchCandidate {
 	var out []searchCandidate
 	add := func(field, value, label string) {
 		out = append(out, searchCandidate{dimension: field, value: value, label: label, kind: searchKinds[field]})
@@ -140,7 +140,7 @@ func (l *liveState) showDetailLoading() bool {
 	return !l.detailLoadingSince.IsZero() && time.Since(l.detailLoadingSince) >= foregroundLoadingIndicatorDelay
 }
 
-func (l *liveState) loadSidebarCounts(d *viewState) {
+func (l *liveState) loadSidebarCounts(d *historyView) {
 	var ids []string
 	for _, tag := range d.tags {
 		if tag.sidebar {

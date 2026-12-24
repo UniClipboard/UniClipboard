@@ -10,7 +10,7 @@ func (d *viewState) togglePin() {
 	d.toggleFavorites(d.list.Selection())
 }
 
-func (d *viewState) toggleFavorites(ids []string) {
+func (d *historyView) toggleFavorites(ids []string) {
 	if len(ids) == 0 || d.live.busy {
 		return
 	}
@@ -26,12 +26,12 @@ func (d *viewState) toggleFavorites(ids []string) {
 	d.mutate(refresh.History, work, success)
 }
 
-func (d *viewState) historySelectionChanged() {
+func (d *historyView) historySelectionChanged() {
 	d.live.message = "历史已变化。请刷新后重试。"
 	d.toastWarning(d.tr(d.live.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
 }
 
-func (d *viewState) applyHistoryTags(changed map[string][]string) {
+func (d *historyView) applyHistoryTags(changed map[string][]string) {
 	apply := func(row *entry) {
 		if tags, ok := changed[row.id]; ok {
 			row.tags, row.pinned = history.VisibleTags(tags), history.IsFavorite(tags)
@@ -54,7 +54,7 @@ func (d *viewState) setEntryTags(id string, tags []string) {
 	}
 }
 
-func (d *viewState) deleteLiveEntries(ids []string, onSuccess func()) {
+func (d *historyView) deleteLiveEntries(ids []string, onSuccess func()) {
 	if len(ids) == 0 || d.live.busy {
 		return
 	}

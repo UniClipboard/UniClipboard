@@ -2,8 +2,6 @@ package desktopui
 
 import (
 	"context"
-	"maps"
-	"slices"
 	"strings"
 	"time"
 
@@ -12,6 +10,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
 	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -53,20 +52,11 @@ func (p *ProcessPanel) SetPreferredLanguages(langs []string) {
 	p.preferredLanguages = append([]string(nil), langs...)
 }
 
-type panelMergeResume struct {
-	ids         []string
-	entries     map[string]qpEntry
-	sepID       string
-	reqKey      string
-	reqID       string
-	committedID string
-}
-
 type panelResume struct {
 	searchConditions
 	buffer               string
 	windowZoom, textZoom int
-	merge                *panelMergeResume
+	merge                *panelmodel.Resume
 }
 type capturedPlatform struct {
 	quickpanel.Platform
@@ -151,11 +141,11 @@ func (p *ProcessPanel) Focus() {
 }
 func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 	q := newLiveQuick(p.ctx, p.client, "system", p.root)
-	q.live.d.openURL = p.openURL
-	q.live.d.live.config = settings.New(config.State{Config: p.settings()})
-	q.live.d.preferredLanguages = append([]string(nil), p.preferredLanguages...)
-	q.live.d.language = q.live.d.live.config.Current().Config.Desktop.Language
-	q.live.d.devices = []device{{id: "local"}}
+	q.live.history.openURL = p.openURL
+	q.live.history.live.config = settings.New(config.State{Config: p.settings()})
+	q.live.history.preferredLanguages = append([]string(nil), p.preferredLanguages...)
+	q.live.history.language = q.live.history.live.config.Current().Config.Desktop.Language
+	q.live.history.devices = []device{{id: "local"}}
 	q.keepFocus = p.native.keepFocus
 	// Routed typing appends to the buffer. Keep filters and failed merge recovery.
 	if q.keepFocus && p.resume.merge == nil {
@@ -171,13 +161,7 @@ func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 	q.onStartStack = p.onStartStack
 	q.onSendQueued = p.onSendQueued
 	if p.resume.merge != nil {
-		q.multiMode = true
-		q.multiIDs = slices.Clone(p.resume.merge.ids)
-		q.multiEntries = maps.Clone(p.resume.merge.entries)
-		q.mergeSepID = p.resume.merge.sepID
-		q.mergeReqKey = p.resume.merge.reqKey
-		q.mergeReqID = p.resume.merge.reqID
-		q.mergeCommittedID = p.resume.merge.committedID
+		q.restoreMerge(*p.resume.merge)
 	}
 	p.resume = panelResume{}
 	if favorites {
@@ -190,7 +174,7 @@ func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 // BeginView opens the production panel content without a native window.
 func (p *ProcessPanel) BeginView(favorites bool) (func(), func()) {
 	q := p.newOpenState(favorites)
-	return q.panel, q.live.d.live.cancel
+	return q.panel, q.live.history.live.cancel
 }
 
 func (p *ProcessPanel) Open(target quickpanel.Target, captureError string, favorites bool) {
@@ -285,7 +269,7 @@ func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError 
 		}
 	}
 	q.live.system = quickpanel.New(quickpanel.Options{
-		Context:   q.live.d.live.ctx,
+		Context:   q.live.history.live.ctx,
 		Client:    p.client,
 		Clipboard: p.clipboard,
 		Platform:  p.native,
@@ -297,10 +281,10 @@ func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError 
 	q.live.system.Open()
 	placeStart := time.Now()
 	pos := p.resolvePanelPosition(q, target)
-	q.telemetry.recordPlacement(time.Since(placeStart), q.live.d.live.config.Current().Config.Desktop.QuickPanelPositionOrDefault())
+	q.telemetry.recordPlacement(time.Since(placeStart), q.live.history.live.config.Current().Config.Desktop.QuickPanelPositionOrDefault())
 	// The first-page read runs while the native window is being created.
 	q.telemetry.markHistoryLoadStart()
-	q.live.d.browseHistory(history.Reconcile)
+	q.live.history.browseHistory(history.Reconcile)
 	winStart := time.Now()
 	p.window = openQuickWindow(q, pos, func() { p.release(q, false) })
 	p.showWindow()
@@ -314,7 +298,7 @@ func (p *ProcessPanel) resolvePanelPosition(q *quickPanelState, target quickpane
 	if !ok {
 		return nil
 	}
-	cfg := q.live.d.live.config.Current().Config.Desktop
+	cfg := q.live.history.live.config.Current().Config.Desktop
 	mode := cfg.QuickPanelPositionOrDefault()
 	anchor, captured := resolver.CapturePlacement(mode, target)
 	if !captured {
@@ -385,17 +369,10 @@ func (p *ProcessPanel) release(q *quickPanelState, destroy bool) {
 	}
 	p.resume = panelResume{searchConditions: q.search().searchConditions, buffer: q.search().buffer, windowZoom: q.windowZoom, textZoom: q.textZoom}
 	if !q.visible && q.live != nil && q.live.system != nil {
-		if q.live.system.HiddenFailureMessage() != "" && q.inMultiSelect() && len(q.multiIDs) > 0 && q.mergeCommittedID != "" {
-			p.resume.merge = &panelMergeResume{
-				ids:         slices.Clone(q.multiIDs),
-				entries:     maps.Clone(q.multiEntries),
-				sepID:       q.mergeSepID,
-				reqKey:      q.mergeReqKey,
-				reqID:       q.mergeReqID,
-				committedID: q.mergeCommittedID,
-			}
-		}
+		p.resume.merge = q.queue.FailedPaste(q.live.system.HiddenFailureMessage() != "")
 	}
+	q.queue.Clear()
+	q.multiEntries = nil
 	q.stopRoutedKeys()
 	w := p.window
 	p.state, p.window = nil, nil
@@ -403,7 +380,7 @@ func (p *ProcessPanel) release(q *quickPanelState, destroy bool) {
 		if q.live.system != nil {
 			q.live.system.Dismiss(false)
 		}
-		q.live.d.live.cancel()
+		q.live.history.live.cancel()
 	}
 	p.native.target = quickpanel.Target{}
 	p.native.captureError = nil

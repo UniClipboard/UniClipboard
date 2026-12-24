@@ -110,7 +110,7 @@ func runQuickPanelSelectionMediaCell(
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(10 * time.Millisecond)
-		if len(p.live.d.live.details.Reads) == 0 && p.live.d.selected == "img-2" {
+		if len(p.live.history.live.details.Reads) == 0 && p.live.history.selected == "img-2" {
 			break
 		}
 		time.Sleep(time.Millisecond)
@@ -119,10 +119,10 @@ func runQuickPanelSelectionMediaCell(
 	settledImg := cloneRGBA(tt.Image())
 
 	// Verify tier upgrade/downgrade completed and retained thumbnail for instant demotion.
-	if got := p.live.d.live.media["img-2"].picture; got == nil || got.edge != 0 || got.thumbnail == nil || got.thumbnail.edge <= 0 {
+	if got := p.live.history.live.media["img-2"].picture; got == nil || got.edge != 0 || got.thumbnail == nil || got.thumbnail.edge <= 0 {
 		t.Fatalf("expected img-2 upgraded to edge=0 with retained thumbnail, got %+v", got)
 	}
-	if got := p.live.d.live.media["img-1"].picture; got == nil || got.edge <= 0 {
+	if got := p.live.history.live.media["img-1"].picture; got == nil || got.edge <= 0 {
 		t.Fatalf("expected img-1 downgraded to thumbnail tier (edge>0), got %+v", got)
 	}
 
@@ -131,7 +131,7 @@ func runQuickPanelSelectionMediaCell(
 	p.selectRow(0)
 	tt.Advance(200 * time.Millisecond)
 	backImg := cloneRGBA(tt.Image())
-	if got := p.live.d.live.media["img-2"].picture; got == nil || got.edge <= 0 {
+	if got := p.live.history.live.media["img-2"].picture; got == nil || got.edge <= 0 {
 		t.Fatalf("expected img-2 to demote instantly to thumbnail tier on switch back, got %+v", got)
 	}
 
@@ -244,7 +244,7 @@ func newQuickPanelMediaFixture(t *testing.T, theme, locale string, imageGrid boo
 
 	d := newFixtureDesktop(t, "history", theme)
 	d.page = ""
-	setFixtureLanguage(d, locale)
+	setFixtureLanguage(&d.historyView, locale)
 	live := newMockLiveState(ctx, cancel, d)
 	live.client = client
 	live.results = make(chan func(), 16)
@@ -295,7 +295,7 @@ func newQuickPanelMediaFixture(t *testing.T, theme, locale string, imageGrid boo
 		hovered:  -1,
 		keyboard: true,
 		expanded: true,
-		live:     &quickLive{d: d, mergeDone: make(chan func(), 4)},
+		live:     &quickLive{history: &d.historyView, mergeDone: make(chan func(), 4)},
 	}
 	if imageGrid {
 		p.search().types = []string{"image"}

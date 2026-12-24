@@ -275,7 +275,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The next scenarios drive the binding without a history viewport.
-	d.live.prefetchDetails(d, nil, -1, -1)
+	d.live.prefetchDetails(&d.historyView, nil, -1, -1)
 	if !d.tagByID("acceptance").sidebar || d.tagByID("builtin:link").sidebar {
 		t.Fatal("unexpected default sidebar visibility")
 	}
@@ -785,6 +785,8 @@ func scenarioDesktopLiveData(t *testing.T) {
 		return d.live.connected && !d.live.loading && d.live.readError == "" && len(d.entries) == 55
 	})
 	checks = append(checks, "real service restart recovers authoritative history without foreground loading")
+	checkPanelMergeRecovery(ctx, t, api.NewClient(client.Path))
+	checks = append(checks, "one merged history row survives hidden paste failure and explicit retry on a new target")
 }
 
 func buildLiveDaemon(ctx context.Context, t *testing.T, exe string) {

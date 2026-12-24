@@ -5,8 +5,6 @@ import (
 	"weak"
 
 	"github.com/egoist/mygo/ui"
-
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
 // Bind moves background completions onto the window's retained UI thread.
@@ -69,75 +67,38 @@ func (l *liveState) stopWake() {
 
 // Recovery, failed-page retry and invitation expiry are model deadlines, not
 // frame heartbeats. Completions and events wake the window independently.
-func (l *liveState) scheduleWake(d *viewState) {
+// A zero deadline leaves the owner asleep. A busy indicator wakes once.
+func earlier(due, at time.Time) time.Time {
+	if !at.IsZero() && (due.IsZero() || at.Before(due)) {
+		return at
+	}
+	return due
+}
+
+func indicatorDeadline(due, started time.Time) time.Time {
+	if at := started.Add(foregroundLoadingIndicatorDelay); !started.IsZero() && time.Now().Before(at) {
+		return earlier(due, at)
+	}
+	return due
+}
+
+func (l *liveState) scheduleWake(d *historyView) {
 	var due time.Time
 	if !l.history.Busy() && !l.busy {
-		due = l.history.Deadline()
-		if retry := l.metadata.Deadline(); !retry.IsZero() && (due.IsZero() || retry.Before(due)) {
-			due = retry
-		}
+		due = earlier(l.history.Deadline(), l.metadata.Deadline())
 	}
-	if len(l.details.Reads) == 0 && !l.previewHeapDue.IsZero() && (due.IsZero() || l.previewHeapDue.Before(due)) {
-		due = l.previewHeapDue
+	if len(l.details.Reads) == 0 {
+		due = earlier(due, l.previewHeapDue)
 	}
-	if l.foregroundLoading && !l.loadingSince.IsZero() {
-		showAt := l.loadingSince.Add(foregroundLoadingIndicatorDelay)
-		if time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
-			due = showAt
-		}
+	if l.foregroundLoading {
+		due = indicatorDeadline(due, l.loadingSince)
 	}
-	if l.market.Loading() {
-		showAt := l.market.LoadingSince.Add(desktopkit.LazyLoadDelay)
-		if time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
-			due = showAt
-		}
+	due = indicatorDeadline(due, l.detailLoadingSince)
+	due = indicatorDeadline(due, l.busySince)
+	if d.workspace != nil {
+		due = d.workspace.workspaceDeadline(due)
 	}
-	if !l.detailLoadingSince.IsZero() {
-		showAt := l.detailLoadingSince.Add(foregroundLoadingIndicatorDelay)
-		if time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
-			due = showAt
-		}
-	}
-	for _, started := range []time.Time{l.busySince, l.pluginSession.FormReadSince} {
-		showAt := started.Add(foregroundLoadingIndicatorDelay)
-		if !started.IsZero() && time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
-			due = showAt
-		}
-	}
-	if l.cloud.Busy() && !l.cloud.BusySince.IsZero() {
-		showAt := l.cloud.BusySince.Add(foregroundLoadingIndicatorDelay)
-		if time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
-			due = showAt
-		}
-	}
-	if l.audit != nil && l.audit.Visible() {
-		if next := l.audit.Deadline(); !next.IsZero() && (due.IsZero() || next.Before(due)) {
-			due = next
-		}
-		for _, started := range []time.Time{d.audit.WriteSince, d.audit.ExportSince, d.audit.DetailLoadingSince, d.audit.Performance.LoadingSince} {
-			showAt := started.Add(foregroundLoadingIndicatorDelay)
-			if !started.IsZero() && time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
-				due = showAt
-			}
-		}
-	}
-	if expires := l.devices.Pairing.Deadline(d.invitationVisible(), d.inviteMode == "ticket"); !expires.IsZero() && (due.IsZero() || expires.Before(due)) {
-		due = expires
-	}
-	if d.workspaceLayout != nil && d.page == "settings" && d.settings.Value == "diagnostics" {
-		if at := d.diagnostics.Deadline(time.Now()); !at.IsZero() && (due.IsZero() || at.Before(due)) {
-			due = at
-		}
-	}
-	if d.page == "settings" && d.settings.Value == "quickPanel" && !d.shortcuts.loading && !d.shortcuts.nextRead.IsZero() && (due.IsZero() || d.shortcuts.nextRead.Before(due)) {
-		due = d.shortcuts.nextRead
-	}
-	if at := l.announcements.Deadline(); !at.IsZero() && (due.IsZero() || at.Before(due)) {
-		due = at
-	}
-	if at := l.delivery.Deadline(); !at.IsZero() && (due.IsZero() || at.Before(due)) {
-		due = at
-	}
+	due = earlier(due, l.delivery.Deadline())
 	l.wakeMu.Lock()
 	defer l.wakeMu.Unlock()
 	if l.ctx.Err() != nil || due.Equal(l.wakeDue) {
@@ -150,4 +111,29 @@ func (l *liveState) scheduleWake(d *viewState) {
 	if !due.IsZero() {
 		l.wakeTimer = time.AfterFunc(max(time.Millisecond, time.Until(due)), l.wake)
 	}
+}
+
+func (d *viewState) workspaceDeadline(due time.Time) time.Time {
+	l := d.live
+	if l.market.Loading() {
+		due = indicatorDeadline(due, l.market.LoadingSince)
+	}
+	due = indicatorDeadline(due, l.pluginSession.FormReadSince)
+	if l.cloud.Busy() {
+		due = indicatorDeadline(due, l.cloud.BusySince)
+	}
+	if l.audit != nil && l.audit.Visible() {
+		due = earlier(due, l.audit.Deadline())
+		for _, started := range []time.Time{d.audit.WriteSince, d.audit.ExportSince, d.audit.DetailLoadingSince, d.audit.Performance.LoadingSince} {
+			due = indicatorDeadline(due, started)
+		}
+	}
+	due = earlier(due, l.devices.Pairing.Deadline(d.invitationVisible(), d.inviteMode == "ticket"))
+	if d.workspaceLayout != nil && d.page == "settings" && d.settings.Value == "diagnostics" {
+		due = earlier(due, d.diagnostics.Deadline(time.Now()))
+	}
+	if d.page == "settings" && d.settings.Value == "quickPanel" && !d.shortcuts.loading {
+		due = earlier(due, d.shortcuts.nextRead)
+	}
+	return earlier(due, l.announcements.Deadline())
 }

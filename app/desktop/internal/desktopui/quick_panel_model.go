@@ -1,7 +1,6 @@
 package desktopui
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"time"
@@ -11,8 +10,10 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/panel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -20,16 +21,17 @@ import (
 )
 
 type qpEntry struct {
-	highlights                         []engineapi.HistorySearchRange
-	id, title, text, kind, source, age string
-	sourceAppName                      string
-	sourceAppIcon                      ui.ImageSource
-	linkFavicon                        ui.ImageSource
-	colorSwatch                        *style.Color
-	smartBadge                         string
-	previewError                       string
-	tags                               []string
-	favorite, lost, monospaceTitle     bool
+	highlights                     []engineapi.HistorySearchRange
+	id, title, text, source, age   string
+	kind                           panelmodel.Kind
+	sourceAppName                  string
+	sourceAppIcon                  ui.ImageSource
+	linkFavicon                    ui.ImageSource
+	colorSwatch                    *style.Color
+	smartBadge                     string
+	previewError                   string
+	tags                           []string
+	favorite, lost, monospaceTitle bool
 }
 type qpAction struct {
 	id, label, shortcut string
@@ -76,54 +78,46 @@ type quickPanelState struct {
 	imageID     string
 	imagePan    ui.Point
 
-	theme                string
-	multiMode            bool
-	listBrowsing         bool
-	composing            bool
-	suppressSpaceText    bool
-	suppressSpaceQuery   string
-	commandLabelOverride string
-	multiIDs             []string
-	multiEntries         map[string]qpEntry
-	mergeSepID           string
-
-	mergeBusy                                 bool
-	mergeSince                                time.Time
-	mergeGen                                  uint64
-	mergeCancel                               context.CancelFunc
-	mergeReqKey, mergeReqID, mergeCommittedID string
-	mergeReqUnconfirmed                       bool
-	sendSince                                 time.Time
-	entries, rows                             []qpEntry
-	selected, hovered, gridTop                int
-	visible, keyboard, suggestFocused         bool
-	bottomUp                                  bool
-	suggestBelow                              bool
-	menu, menuReturn                          string
-	cursor                                    int
-	previewID, pendingPreview, lastPreviewID  string
-	expanded                                  bool
-	satelliteScroll                           *ui.ScrollState
-	queryDue, previewDue                      time.Time
-	now                                       time.Time
-	input                                     ui.Element
-	panelMount                                *qpPanelMount
-	viewRevision                              *ui.Signal[uint64]
-	queryText                                 *ui.Signal[string]
-	anchor, listViewport, searchInputBounds   ui.Rect
-	pointerX, pointerY                        float32
-	pointerKnown                              bool
-	onUpdate                                  func()
-	onStartStack                              func([]string)
-	onSendQueued                              func(cuemodel.SendNotice)
-	measureText                               func(float32, ui.Span) (float32, float32)
-	stableSatellite                           bool
-	satelliteWidth, satelliteHeight           int
-	satelliteAnchor                           mygo.Rectangle
-	satelliteMeasuredOK                       bool
-	satelliteMeasuredKey                      qpSatelliteSizeKey
-	satelliteMeasuredW, satelliteMeasuredH    int
-	syncSuggestions                           func(mygo.Rectangle, int)
+	theme                                    string
+	multiMode                                bool
+	listBrowsing                             bool
+	composing                                bool
+	suppressSpaceText                        bool
+	suppressSpaceQuery                       string
+	commandLabelOverride                     string
+	queue                                    panel.Queue
+	multiEntries                             map[string]qpEntry
+	sendSince                                time.Time
+	entries, rows                            []qpEntry
+	selected, hovered, gridTop               int
+	visible, keyboard, suggestFocused        bool
+	bottomUp                                 bool
+	suggestBelow                             bool
+	menu, menuReturn                         string
+	cursor                                   int
+	previewID, pendingPreview, lastPreviewID string
+	expanded                                 bool
+	satelliteScroll                          *ui.ScrollState
+	queryDue, previewDue                     time.Time
+	now                                      time.Time
+	input                                    ui.Element
+	panelMount                               *qpPanelMount
+	viewRevision                             *ui.Signal[uint64]
+	queryText                                *ui.Signal[string]
+	anchor, listViewport, searchInputBounds  ui.Rect
+	pointerX, pointerY                       float32
+	pointerKnown                             bool
+	onUpdate                                 func()
+	onStartStack                             func([]string)
+	onSendQueued                             func(cuemodel.SendNotice)
+	measureText                              func(float32, ui.Span) (float32, float32)
+	stableSatellite                          bool
+	satelliteWidth, satelliteHeight          int
+	satelliteAnchor                          mygo.Rectangle
+	satelliteMeasuredOK                      bool
+	satelliteMeasuredKey                     qpSatelliteSizeKey
+	satelliteMeasuredW, satelliteMeasuredH   int
+	syncSuggestions                          func(mygo.Rectangle, int)
 }
 
 func (p *quickPanelState) update() {
@@ -141,7 +135,7 @@ func (p *quickPanelState) advanceRevision() {
 	p.viewRevision.Update(func(revision uint64) uint64 { return revision + 1 })
 }
 
-func (p *quickPanelState) search() *historySearchState { return &p.live.d.search }
+func (p *quickPanelState) search() *historySearchState { return &p.live.history.search }
 
 func (p *quickPanelState) showsImageGrid() bool {
 	types := p.search().types
@@ -150,7 +144,7 @@ func (p *quickPanelState) showsImageGrid() bool {
 
 func (p *quickPanelState) hasActiveFilter() bool {
 	s := p.search()
-	return s.buffer != "" || p.live.d.activeFilterCount() != 0
+	return s.buffer != "" || p.live.history.activeFilterCount() != 0
 }
 
 func (p *quickPanelState) closeMenu() {
@@ -159,19 +153,19 @@ func (p *quickPanelState) closeMenu() {
 }
 
 func (p *quickPanelState) sending() bool {
-	return p.live != nil && p.live.d != nil && p.live.d.live != nil && p.live.d.live.delivery.Sending()
+	return p.live != nil && p.live.history != nil && p.live.history.live != nil && p.live.history.live.delivery.Sending()
 }
 
 func (p *quickPanelState) showSendBusy() bool {
 	if p.sending() && !p.sendSince.IsZero() && !p.panelNow().Before(p.sendSince.Add(foregroundLoadingIndicatorDelay)) {
 		return true
 	}
-	return p.live.d.live.showBusy()
+	return p.live.history.live.showBusy()
 }
 
 func (p *quickPanelState) invalidateSend() {
 	if p.sending() {
-		p.live.d.live.delivery.DetachPanel()
+		p.live.history.live.delivery.DetachPanel()
 	}
 	p.sendSince = time.Time{}
 }
@@ -184,10 +178,10 @@ func (p *quickPanelState) canSendActive() bool {
 	if e == nil || e.lost {
 		return false
 	}
-	if p.live.d.live.busy || (p.live.system != nil && p.live.system.Busy) || p.showSendBusy() {
+	if p.live.history.live.busy || (p.live.system != nil && p.live.system.Busy) || p.showSendBusy() {
 		return false
 	}
-	return len(p.live.d.live.devices.Peers()) > 0
+	return len(p.live.history.live.devices.Peers()) > 0
 }
 
 func (p *quickPanelState) menuTitle() string {
@@ -307,7 +301,7 @@ func (p *quickPanelState) bindPanel(win *mygo.Window) {
 		p.schedulePreview()
 	}
 
-	p.live.d.live.bindWake(func() { p.tickPanel(m) })
+	p.live.history.live.bindWake(func() { p.tickPanel(m) })
 	if win != nil {
 		ui.OnCleanup(win.OnFocus(p.handleNativeFocus))
 	}
@@ -352,7 +346,7 @@ func (p *quickPanelState) refreshPanelDeadline() {
 			due = deadline
 		}
 	}
-	if showAt := p.mergeSince.Add(foregroundLoadingIndicatorDelay); p.mergeBusy && !p.mergeSince.IsZero() && now.Before(showAt) && (due.IsZero() || showAt.Before(due)) {
+	if showAt := p.queue.Started().Add(foregroundLoadingIndicatorDelay); p.queue.Busy() && !p.queue.Started().IsZero() && now.Before(showAt) && (due.IsZero() || showAt.Before(due)) {
 		due = showAt
 	}
 	if showAt := p.sendSince.Add(foregroundLoadingIndicatorDelay); p.sending() && !p.sendSince.IsZero() && now.Before(showAt) && (due.IsZero() || showAt.Before(due)) {
@@ -410,7 +404,7 @@ func (p *quickPanelState) tickPanel(m *qpPanelMount) {
 	if !p.queryDue.IsZero() && !p.now.Before(p.queryDue) {
 		p.queryDue = time.Time{}
 		p.applySearch()
-		p.live.d.live.scheduleWake(p.live.d)
+		p.live.history.live.scheduleWake(p.live.history)
 	}
 	if !p.previewDue.IsZero() && !p.now.Before(p.previewDue) {
 		prevPreview := p.previewID
@@ -445,7 +439,7 @@ func (p *quickPanelState) recordPanelFrame(win *mygo.Window) {
 	} else if p.nativeFocused != nil {
 		focused = p.nativeFocused()
 	}
-	p.telemetry.onFrame(focused, strings.TrimSpace(p.search().buffer) != "", p.live.d.activeFilterCount() > 0)
+	p.telemetry.onFrame(focused, strings.TrimSpace(p.search().buffer) != "", p.live.history.activeFilterCount() > 0)
 }
 
 // A single type has its own compact control. Multiple types are displayed
@@ -479,7 +473,7 @@ func (p *quickPanelState) removeFilter(f searchCandidate) {
 	if f.dimension == "time" || f.dimension == "extension" {
 		value = ""
 	}
-	p.live.d.setSearchCondition(f.dimension, value)
+	p.live.history.setSearchCondition(f.dimension, value)
 	p.search().open = false
 	p.queryChanged()
 }
@@ -502,7 +496,7 @@ func (p *quickPanelState) applySearch() {
 	p.keyboard = true
 	p.anchor = ui.Rect{}
 	p.update()
-	l := p.live.d.live
+	l := p.live.history.live
 	l.invalidateSearch()
 	l.history.Select("")
 	p.telemetry.onSearchStart("remote_query")
@@ -587,13 +581,13 @@ func (p *quickPanelState) suggestions() []searchCandidate {
 func (p *quickPanelState) accept(f searchCandidate) {
 	s := p.search()
 	if at := slices.Index(s.options, f); at >= 0 {
-		s.apply(p.live.d, at)
+		s.apply(p.live.history, at)
 		p.queryChanged()
 	}
 }
 
 func (p *quickPanelState) clear() {
-	p.search().clear(p.live.d)
+	p.search().clear(p.live.history)
 	p.closeMenu()
 	p.queryChanged()
 }
@@ -633,14 +627,14 @@ func (p *quickPanelState) tab(reverse bool) {
 }
 
 func (p *quickPanelState) restore(paste, plain, keep bool) {
-	if p.live.d.live.busy {
+	if p.live.history.live.busy {
 		return
 	}
 	e := p.active()
 	if e == nil || !p.queryDue.IsZero() {
 		return
 	}
-	if plain && e.kind != "文本" && e.kind != "富文本" {
+	if plain && e.kind != panelmodel.Text && e.kind != panelmodel.RichText {
 		return
 	}
 	if p.live.system == nil {
@@ -652,7 +646,7 @@ func (p *quickPanelState) restore(paste, plain, keep bool) {
 }
 func (p *quickPanelState) actions() []qpAction {
 	if p.menu == "send" {
-		peers := p.live.d.live.devices.Peers()
+		peers := p.live.history.live.devices.Peers()
 		canSend := p.canSendActive()
 		rows := make([]qpAction, 0, len(peers)+1)
 		rows = append(rows, qpAction{
@@ -688,35 +682,35 @@ func (p *quickPanelState) actions() []qpAction {
 			{id: "merge_copy", label: "合并并复制", shortcut: p.commandLabel() + "C", enabled: canMerge && !visualBusy},
 			{id: "start_stack", label: "悬浮", shortcut: "⇧⏎", enabled: !visualBusy},
 			{id: "toggle_stack_mode", label: stackModeLabel, enabled: !visualBusy},
-			{id: "reverse_multi", label: "反转已选顺序", enabled: len(p.multiIDs) >= 2 && !visualBusy},
-			{id: "clear_multi", label: "清空已选条目", shortcut: "Esc", enabled: len(p.multiIDs) > 0 && !visualBusy},
+			{id: "reverse_multi", label: "反转已选顺序", enabled: len(p.queue.IDs()) >= 2 && !visualBusy},
+			{id: "clear_multi", label: "清空已选条目", shortcut: "Esc", enabled: len(p.queue.IDs()) > 0 && !visualBusy},
 			{id: "exit_multi", label: "退出多选模式", enabled: !visualBusy},
 		}
 	}
 	e := p.active()
 
-	available := e != nil && !p.live.d.live.busy && (p.live.system == nil || !p.live.system.Busy)
+	available := e != nil && !p.live.history.live.busy && (p.live.system == nil || !p.live.system.Busy)
 	canPaste := available && p.live.system != nil && p.live.system.CanPaste
-	canSend := available && !e.lost && !p.showSendBusy() && len(p.live.d.live.devices.Peers()) > 0
+	canSend := available && !e.lost && !p.showSendBusy() && len(p.live.history.live.devices.Peers()) > 0
 	favorite := "收藏"
 	if e != nil && e.favorite {
 		favorite = "取消收藏"
 	}
-	overrides := p.live.d.live.config.Current().Config.Desktop.Shortcuts
+	overrides := p.live.history.live.config.Current().Config.Desktop.Shortcuts
 	sortActionLabel := "排序：切换到入库时间"
 	if p.sortByCreatedAt() {
 		sortActionLabel = "排序：切换到最近使用"
 	}
 	rows := []qpAction{
 		{id: "paste", label: "粘贴到原应用", shortcut: "⏎", enabled: canPaste},
-		{id: "plain", label: "纯文本粘贴", shortcut: "⇧⏎", enabled: canPaste && (e.kind == "文本" || e.kind == "富文本")},
+		{id: "plain", label: "纯文本粘贴", shortcut: "⇧⏎", enabled: canPaste && (e.kind == panelmodel.Text || e.kind == panelmodel.RichText)},
 		{id: "keep", label: "粘贴并保持面板", shortcut: p.commandLabel() + "⏎", enabled: canPaste},
 		{id: "copy", label: "复制到剪贴板", shortcut: p.commandLabel() + "C", enabled: available},
 		{id: "send", label: "发送到…", shortcut: shortcutHint(overrides, desktopkeys.PanelSend), enabled: canSend, submenu: true},
 	}
 	rows = append(rows, p.quickSmartPreviewActions(e)...)
 	return append(rows,
-		qpAction{id: "enter_multi", label: "进入多选模式", shortcut: "Space", enabled: !p.live.d.live.busy},
+		qpAction{id: "enter_multi", label: "进入多选模式", shortcut: "Space", enabled: !p.live.history.live.busy},
 		qpAction{id: "favorite", label: favorite, shortcut: shortcutHint(overrides, desktopkeys.PanelFavorite), enabled: available},
 		qpAction{id: "toggle_sort", label: sortActionLabel, enabled: true},
 		qpAction{id: "delete", label: "删除", shortcut: p.commandLabel() + "⇧⌫", enabled: available},
@@ -1012,11 +1006,11 @@ func (p *quickPanelState) escape() {
 	case len(p.suggestions()) > 0:
 		p.search().dismissed = true
 		p.search().open = false
-		p.search().refresh(p.live.d)
+		p.search().refresh(p.live.history)
 		p.suggestFocused = false
 	case p.hasActiveFilter():
 		p.clear()
-	case len(p.multiIDs) > 0:
+	case len(p.queue.IDs()) > 0:
 		p.clearMultiSelection()
 	case p.multiMode:
 		p.exitMultiSelect()
@@ -1037,11 +1031,11 @@ func (p *quickPanelState) relaxations() []historyRelaxation {
 	if !p.queryDue.IsZero() || len(p.rows) > 0 {
 		return nil
 	}
-	return p.live.d.activeRelaxations()
+	return p.live.history.activeRelaxations()
 }
 
 func (p *quickPanelState) relax(dim string) {
-	p.live.d.relaxSearch(dim)
+	p.live.history.relaxSearch(dim)
 	p.queryChanged()
 }
 
@@ -1057,7 +1051,7 @@ func (p *quickPanelState) host(action string) {
 }
 
 func (p *quickPanelState) toggleFavoriteFilter() {
-	p.live.d.setSearchCondition("favorite", plugin.TagFavorite)
+	p.live.history.setSearchCondition("favorite", plugin.TagFavorite)
 	p.closeMenu()
 	p.search().open, p.suggestFocused = false, false
 	p.queryDue = time.Time{}
@@ -1067,7 +1061,7 @@ func (p *quickPanelState) toggleFavoriteFilter() {
 
 func (p *quickPanelState) setFavoriteFilter(enabled bool) {
 	if enabled {
-		p.search().clear(p.live.d)
+		p.search().clear(p.live.history)
 		p.closeMenu()
 		p.queryDue = time.Time{}
 		p.suggestFocused = false
@@ -1076,10 +1070,10 @@ func (p *quickPanelState) setFavoriteFilter(enabled bool) {
 }
 
 func (p *quickPanelState) currentHistorySort() engineapi.HistorySearchSort {
-	if p.live == nil || p.live.d == nil {
+	if p.live == nil || p.live.history == nil {
 		return engineapi.HistorySearchSortRecentUse
 	}
-	return p.live.d.historySortMode()
+	return p.live.history.historySortMode()
 }
 
 func (p *quickPanelState) sortByCreatedAt() bool {
@@ -1087,15 +1081,34 @@ func (p *quickPanelState) sortByCreatedAt() bool {
 }
 
 func (p *quickPanelState) toggleHistorySort() {
-	if p.live == nil || p.live.d == nil {
+	if p.live == nil || p.live.history == nil {
 		return
 	}
 	next := engineapi.HistorySearchSortCreatedAt
 	if p.sortByCreatedAt() {
 		next = engineapi.HistorySearchSortRecentUse
 	}
-	p.live.d.setHistorySortMode(next)
+	p.live.history.setHistorySortMode(next)
 	p.queryDue = time.Time{}
 	p.applySearch()
 	p.update()
+}
+
+func qpKindLabel(kind panelmodel.Kind) string {
+	switch kind {
+	case panelmodel.RichText:
+		return "富文本"
+	case panelmodel.Code:
+		return "代码"
+	case panelmodel.Link:
+		return "链接"
+	case panelmodel.Image:
+		return "图片"
+	case panelmodel.File:
+		return "文件"
+	case panelmodel.Folder:
+		return "文件夹"
+	default:
+		return "文本"
+	}
 }

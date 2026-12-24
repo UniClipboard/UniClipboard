@@ -17,16 +17,15 @@ func TestBenchOriginalReadyOnSameSelectionInNewView(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("UNIC_BENCH_METRICS_DIR", dir)
 	for range 2 {
-		d := &viewState{
-			selected: "first-image",
+		d := &viewState{selected: "first-image",
 			entries: []entry{{
 				id:      "first-image",
 				picture: &historyImage{bitmap: &ui.Bitmap{}, width: 2048, height: 1536},
 			}},
 		}
-		benchRegisterView(d)
-		benchNotifyView(d)
-		benchNotifyView(d)
+		benchRegisterView(&d.historyView)
+		benchNotifyView(&d.historyView)
+		benchNotifyView(&d.historyView)
 	}
 
 	f, err := os.Open(filepath.Join(dir, fmt.Sprintf("%s-%d.events.jsonl", benchRoleName, os.Getpid())))

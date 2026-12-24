@@ -10,7 +10,7 @@ import (
 func TestKeepFocusPanelSearchesAndPastes(t *testing.T) {
 	board := &stubQuickPanelClipboard{}
 	dispatch := make(chan func(), 1)
-	p := &quickPanelState{visible: true, keepFocus: true, hovered: -1, live: &quickLive{d: &viewState{live: newStaticLiveState()}}}
+	p := &quickPanelState{visible: true, keepFocus: true, hovered: -1, live: &quickLive{history: &historyView{live: newStaticLiveState()}}}
 	p.live.system = quickpanel.New(quickpanel.Options{
 		Context: t.Context(), Clipboard: board,
 		// The stub never owns the foreground, as when the target keeps focus.

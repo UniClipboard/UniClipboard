@@ -146,7 +146,7 @@ func (d *viewState) totalHistoryCount() (int, bool) {
 }
 
 func (d *viewState) clearAllHistoryFilters() {
-	d.search.clear(d)
+	d.search.clear(&d.historyView)
 	d.nav.Value = "all"
 	d.filterOpen = false
 
@@ -158,7 +158,7 @@ type historyRelaxation struct {
 	count     int
 }
 
-func (d *viewState) relaxSearch(dim string) {
+func (d *historyView) relaxSearch(dim string) {
 	d.applySearchSnapshot(d.searchSnapshot().Without(dim))
 	s := &d.search
 	if dim == "query" {
@@ -175,7 +175,7 @@ func (d *viewState) searchRelaxationQueries() []engineapi.HistorySearchQuery {
 	return queries
 }
 
-func (d *viewState) activeRelaxations() []historyRelaxation {
+func (d *historyView) activeRelaxations() []historyRelaxation {
 	dims, queries := d.searchSnapshot().RelaxationTrials()
 	limit := 4
 	if d.isQuickPanel {
@@ -196,7 +196,7 @@ func (d *viewState) activeRelaxations() []historyRelaxation {
 	return out
 }
 
-func (d *viewState) extraTagLabels() string {
+func (d *historyView) extraTagLabels() string {
 	navTag, scoped := strings.CutPrefix(d.nav.Value, "tag:")
 	var names []string
 	for _, id := range d.search.tags {
@@ -207,7 +207,7 @@ func (d *viewState) extraTagLabels() string {
 	return strings.Join(names, ", ")
 }
 
-func (d *viewState) relaxationLabel(dim string) string {
+func (d *historyView) relaxationLabel(dim string) string {
 	if d.isQuickPanel {
 		return d.tr(map[string]string{"favorite": "去掉 ★ 已收藏", "type": "去掉所有类型", "tag": "去掉所有标签", "time": "时间范围扩大到全部", "source": "包含所有设备", "extension": "去掉扩展名限制"}[dim])
 	}
@@ -237,7 +237,7 @@ func (d *viewState) relaxationLabel(dim string) string {
 	}
 }
 
-func (d *viewState) timeRangeLabel(v string) string {
+func (d *historyView) timeRangeLabel(v string) string {
 	return d.tr(searchChoiceLabel(searchTimes, v))
 }
 
@@ -684,15 +684,15 @@ func (d *viewState) renderEmptySearchNoResults(k desktopkit.Kit, p emptyPalette)
 				})
 			}
 			syntaxPill("syn-img", "/"+d.tr("图片"), func() {
-				d.search.clear(d)
+				d.search.clear(&d.historyView)
 				d.setSearchCondition("type", "image")
 			})
 			syntaxPill("syn-folder", "/"+d.tr("文件夹"), func() {
-				d.search.clear(d)
+				d.search.clear(&d.historyView)
 				d.setSearchCondition("type", "folder")
 			})
 			syntaxPill("syn-today", "on:"+d.tr("今天"), func() {
-				d.search.clear(d)
+				d.search.clear(&d.historyView)
 				d.setSearchCondition("time", "today")
 			})
 			for _, dev := range d.devices {
@@ -701,7 +701,7 @@ func (d *viewState) renderEmptySearchNoResults(k desktopkit.Kit, p emptyPalette)
 				}
 				did, dname := dev.id, dev.name
 				syntaxPill("syn-dev", "@"+truncRunes(dname, 12), func() {
-					d.search.clear(d)
+					d.search.clear(&d.historyView)
 					d.setSearchCondition("source", did)
 				})
 				break

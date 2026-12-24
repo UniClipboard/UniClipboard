@@ -17,13 +17,13 @@ func (l *liveState) post(f func()) {
 	}
 }
 
-func (d *viewState) historyViewport() history.Viewport {
+func (d *historyView) historyViewport() history.Viewport {
 	first, _ := d.list.VisibleRange()
 	ids := d.list.Selection()
 	return history.Viewport{Visible: d.live.details.Window, First: first, Single: len(ids) == 1 && ids[0] == d.selected}
 }
 
-func (d *viewState) browseHistory(direction history.Direction) {
+func (d *historyView) browseHistory(direction history.Direction) {
 	l := d.live
 	if l.busy {
 		return
@@ -31,7 +31,7 @@ func (d *viewState) browseHistory(direction history.Direction) {
 	l.history.Browse(d.searchSnapshot().HistoryCriteria, direction, d.historyOutput)
 }
 
-func (d *viewState) historyOutput() history.Output {
+func (d *historyView) historyOutput() history.Output {
 	l := d.live
 	var batch []entry
 	return history.Output{
@@ -60,7 +60,7 @@ func (d *viewState) historyOutput() history.Output {
 	}
 }
 
-func (d *viewState) applyHistoryPage(page desktopmodel.HistoryPage, batch []entry) {
+func (d *historyView) applyHistoryPage(page desktopmodel.HistoryPage, batch []entry) {
 	l := d.live
 	l.loading = false
 	l.stopForegroundLoading()
@@ -103,6 +103,13 @@ func (d *viewState) applyHistoryPage(page desktopmodel.HistoryPage, batch []entr
 		}
 		return
 	}
+	if d.workspace != nil {
+		d.workspace.applyListSelection(page)
+	}
+}
+
+func (d *viewState) applyListSelection(page desktopmodel.HistoryPage) {
+	l := d.live
 	if page.Selected != d.selected || page.Kind != "" || page.OpenedPending {
 		d.quickLook = false
 		d.selectEntry(page.Selected)
@@ -120,7 +127,7 @@ func (d *viewState) applyHistoryPage(page desktopmodel.HistoryPage, batch []entr
 	}
 }
 
-func (l *liveState) resetDetail(d *viewState) {
+func (l *liveState) resetDetail(d *historyView) {
 	l.details.Reset()
 	l.detailKey, l.detailBusy = "", false
 	l.retained = nil
@@ -128,7 +135,7 @@ func (l *liveState) resetDetail(d *viewState) {
 }
 
 // Reuse retained row projections. Bind accepted content to new metadata.
-func (d *viewState) bindRows(page desktopmodel.HistoryPage, batch []entry) {
+func (d *historyView) bindRows(page desktopmodel.HistoryPage, batch []entry) {
 	l := d.live
 	items := l.history.Items()
 	l.details.Reconcile(l.items, items, d.publishDetail)
@@ -151,7 +158,7 @@ func (d *viewState) bindRows(page desktopmodel.HistoryPage, batch []entry) {
 	}
 }
 
-func (d *viewState) retainedDetail(page desktopmodel.HistoryPage, items map[string]api.HistoryItem) *entry {
+func (d *historyView) retainedDetail(page desktopmodel.HistoryPage, items map[string]api.HistoryItem) *entry {
 	id := page.Selected
 	it, ok := items[id]
 	if !ok || slices.ContainsFunc(page.Rows, func(row desktopmodel.HistoryRow) bool { return row.ID == id }) {

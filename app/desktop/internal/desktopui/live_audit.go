@@ -27,7 +27,7 @@ func (d *viewState) setAuditEnabled(enabled bool) {
 		}
 		l.audit = audit.New(l.ctx, l.client, l.enqueue, l.post, func(page desktopmodel.AuditPage) {
 			workspace.AuditPage = page
-			l.scheduleWake(d)
+			l.scheduleWake(&d.historyView)
 		})
 		l.audit.Save = l.auditExporter
 		workspace.actions = l.audit
@@ -45,7 +45,7 @@ func (d *viewState) setAuditEnabled(enabled bool) {
 	}
 	l.audit.Hide()
 	d.audit, l.audit = nil, nil
-	l.scheduleWake(d)
+	l.scheduleWake(&d.historyView)
 }
 
 // Prewarm can select the opening workspace without mounting a view. Attach

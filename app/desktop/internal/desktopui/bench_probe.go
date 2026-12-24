@@ -28,8 +28,8 @@ type BenchCacheSnapshot struct {
 
 var (
 	benchMu                sync.Mutex
-	benchActiveView        weak.Pointer[viewState]
-	benchLastSelectionView weak.Pointer[viewState]
+	benchActiveView        weak.Pointer[historyView]
+	benchLastSelectionView weak.Pointer[historyView]
 	benchRoleName          = "desktop"
 	benchLastSelectedID    string
 	benchLastSelectedReady bool
@@ -46,7 +46,7 @@ func SetBenchRole(role string) {
 	benchMu.Unlock()
 }
 
-func benchRegisterView(d *viewState) {
+func benchRegisterView(d *historyView) {
 	if d == nil {
 		return
 	}
@@ -55,7 +55,7 @@ func benchRegisterView(d *viewState) {
 	benchMu.Unlock()
 }
 
-func benchNotifyView(d *viewState) {
+func benchNotifyView(d *historyView) {
 	if d == nil {
 		return
 	}

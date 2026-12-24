@@ -67,12 +67,10 @@ func newTestAboutLive(t *testing.T) (*Desktop, *viewState) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	d := &viewState{
-		page:       "settings",
-		theme:      "light",
-		layout:     "list",
-		nav:        desktopkit.NavState{Value: "all"},
-		settings:   desktopkit.NavState{Value: "about"},
+	d := &viewState{page: "settings",
+		theme:  "light",
+		layout: "list",
+		nav:    desktopkit.NavState{Value: "all"}, settings: desktopkit.NavState{Value: "about"},
 		deviceList: desktopkit.SourceState{Value: "local"},
 		gridSize:   .4,
 

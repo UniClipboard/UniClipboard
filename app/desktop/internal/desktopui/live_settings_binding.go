@@ -8,15 +8,15 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
-func (d *viewState) editSettings(edit settings.Edit) {
+func (d *historyView) editSettings(edit settings.Edit) {
 	d.editSettingsThen(edit, nil)
 }
 
-func (d *viewState) editSettingsThen(edit settings.Edit, after func()) {
+func (d *historyView) editSettingsThen(edit settings.Edit, after func()) {
 	d.saveSettings(edit, refresh.Config, "设置已保存", after)
 }
 
-func (d *viewState) saveSettings(edit settings.Edit, fields refresh.Set, success string, after func()) {
+func (d *historyView) saveSettings(edit settings.Edit, fields refresh.Set, success string, after func()) {
 	l := d.live
 	if l.busy {
 		return
@@ -44,10 +44,10 @@ func (d *viewState) saveSettings(edit settings.Edit, fields refresh.Set, success
 	}
 }
 
-func (d *viewState) projectSavedSettings() {
+func (d *historyView) projectSavedSettings() {
 	saved := d.live.config.Current()
-	if saved.ApplyError == "" || !saved.Config.Audit.Enabled {
-		d.setAuditEnabled(saved.Config.Audit.Enabled)
+	if d.workspace != nil && (saved.ApplyError == "" || !saved.Config.Audit.Enabled) {
+		d.workspace.setAuditEnabled(saved.Config.Audit.Enabled)
 	}
 	d.projectLiveConfig()
 }

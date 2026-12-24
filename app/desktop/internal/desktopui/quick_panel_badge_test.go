@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 )
 
 func testSolidPNG(t *testing.T, w, h int, fill color.RGBA) []byte {
@@ -61,62 +62,62 @@ func TestQPFileExtensionBadge(t *testing.T) {
 	}{
 		{
 			name:  "png file",
-			entry: qpEntry{kind: "文件", title: "PixPin_2026-11-24_10-31-22.png", text: "PixPin_2026-11-24_10-31-22.png"},
+			entry: qpEntry{kind: panelmodel.File, title: "PixPin_2026-11-24_10-31-22.png", text: "PixPin_2026-11-24_10-31-22.png"},
 			want:  "PNG",
 		},
 		{
 			name:  "lost png file keeps png",
-			entry: qpEntry{kind: "文件", title: "PixPin_2026-11-24_10-31-22.png", text: "PixPin_2026-11-24_10-31-22.png", lost: true},
+			entry: qpEntry{kind: panelmodel.File, title: "PixPin_2026-11-24_10-31-22.png", text: "PixPin_2026-11-24_10-31-22.png", lost: true},
 			want:  "PNG",
 		},
 		{
 			name:  "multi-file uses first file",
-			entry: qpEntry{kind: "文件", title: "界面规范.pdf", text: "界面规范.pdf\n组件清单.csv\n桌面布局.png"},
+			entry: qpEntry{kind: panelmodel.File, title: "界面规范.pdf", text: "界面规范.pdf\n组件清单.csv\n桌面布局.png"},
 			want:  "PDF",
 		},
 		{
 			name:  "truncated title falls back to full text",
-			entry: qpEntry{kind: "文件", title: "very_long_file_name…", text: "very_long_file_name_full.webp"},
+			entry: qpEntry{kind: panelmodel.File, title: "very_long_file_name…", text: "very_long_file_name_full.webp"},
 			want:  "WEBP",
 		},
 		{
 			name:  "title fallback when text empty",
-			entry: qpEntry{kind: "文件", title: "release-alpha-4-artifacts.pdf"},
+			entry: qpEntry{kind: panelmodel.File, title: "release-alpha-4-artifacts.pdf"},
 			want:  "PDF",
 		},
 		{
 			name:  "numeric and five-letter extensions",
-			entry: qpEntry{kind: "文件", title: "archive.7z", text: "archive.7z"},
+			entry: qpEntry{kind: panelmodel.File, title: "archive.7z", text: "archive.7z"},
 			want:  "7Z",
 		},
 		{
 			name:  "swift extension",
-			entry: qpEntry{kind: "文件", title: "App.swift", text: "App.swift"},
+			entry: qpEntry{kind: panelmodel.File, title: "App.swift", text: "App.swift"},
 			want:  "SWIFT",
 		},
 		{
 			name:  "no extension",
-			entry: qpEntry{kind: "文件", title: "Makefile", text: "Makefile"},
+			entry: qpEntry{kind: panelmodel.File, title: "Makefile", text: "Makefile"},
 			want:  "",
 		},
 		{
 			name:  "dotfile",
-			entry: qpEntry{kind: "文件", title: ".gitignore", text: ".gitignore"},
+			entry: qpEntry{kind: panelmodel.File, title: ".gitignore", text: ".gitignore"},
 			want:  "",
 		},
 		{
 			name:  "path directory with dot and extensionless file",
-			entry: qpEntry{kind: "文件", title: "/tmp/a.b/Makefile", text: "/tmp/a.b/Makefile"},
+			entry: qpEntry{kind: panelmodel.File, title: "/tmp/a.b/Makefile", text: "/tmp/a.b/Makefile"},
 			want:  "",
 		},
 		{
 			name:  "truncated title with ellipsis and empty text",
-			entry: qpEntry{kind: "文件", title: "report.v1…"},
+			entry: qpEntry{kind: panelmodel.File, title: "report.v1…"},
 			want:  "",
 		},
 		{
 			name:  "overly long extension falls back",
-			entry: qpEntry{kind: "文件", title: "notes.markdown", text: "notes.markdown"},
+			entry: qpEntry{kind: panelmodel.File, title: "notes.markdown", text: "notes.markdown"},
 			want:  "",
 		},
 	}
@@ -138,10 +139,10 @@ func TestQuickPanelResultRowFileBadges(t *testing.T) {
 		hovered:  -1,
 		keyboard: true,
 		entries: []qpEntry{
-			{id: "png", title: "PixPin_2026-11-24_10-31-22.png", text: "PixPin_2026-11-24_10-31-22.png", kind: "文件", source: "本机", age: "今天 10:31"},
-			{id: "lost-jpg", title: "photo.jpg", text: "photo.jpg", kind: "文件", source: "本机", age: "今天 10:20", lost: true},
-			{id: "no-ext", title: "Makefile", text: "Makefile", kind: "文件", source: "本机", age: "今天 10:10"},
-			{id: "dir", title: "release-artifacts", text: "release-artifacts", kind: "文件夹", source: "本机", age: "今天 10:00"},
+			{id: "png", title: "PixPin_2026-11-24_10-31-22.png", text: "PixPin_2026-11-24_10-31-22.png", kind: panelmodel.File, source: "本机", age: "今天 10:31"},
+			{id: "lost-jpg", title: "photo.jpg", text: "photo.jpg", kind: panelmodel.File, source: "本机", age: "今天 10:20", lost: true},
+			{id: "no-ext", title: "Makefile", text: "Makefile", kind: panelmodel.File, source: "本机", age: "今天 10:10"},
+			{id: "dir", title: "release-artifacts", text: "release-artifacts", kind: panelmodel.Folder, source: "本机", age: "今天 10:00"},
 		},
 	}
 	bindFixtureQuick(t, p)
@@ -178,10 +179,10 @@ func TestQuickPanelImageFilePreview(t *testing.T) {
 		hovered:  -1,
 		keyboard: true,
 		entries: []qpEntry{
-			{id: "png", title: "PixPin_2026-11-24_10-31-22.png", text: "PixPin_2026-11-24_10-31-22.png", kind: "文件", source: "本机", age: "今天 10:31"},
-			{id: "jpg", title: "photo.jpg", text: "photo.jpg", kind: "文件", source: "本机", age: "今天 10:25"},
-			{id: "pdf", title: "spec.pdf", text: "spec.pdf", kind: "文件", source: "本机", age: "今天 10:20"},
-			{id: "multi", title: "a.png", text: "a.png\nb.png", kind: "文件", source: "本机", age: "今天 10:15"},
+			{id: "png", title: "PixPin_2026-11-24_10-31-22.png", text: "PixPin_2026-11-24_10-31-22.png", kind: panelmodel.File, source: "本机", age: "今天 10:31"},
+			{id: "jpg", title: "photo.jpg", text: "photo.jpg", kind: panelmodel.File, source: "本机", age: "今天 10:25"},
+			{id: "pdf", title: "spec.pdf", text: "spec.pdf", kind: panelmodel.File, source: "本机", age: "今天 10:20"},
+			{id: "multi", title: "a.png", text: "a.png\nb.png", kind: panelmodel.File, source: "本机", age: "今天 10:15"},
 		},
 	}
 	bindFixtureQuick(t, p, img)

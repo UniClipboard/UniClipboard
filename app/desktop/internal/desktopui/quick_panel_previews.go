@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -44,9 +45,9 @@ func (p *quickPanelState) quickEntryTags(e qpEntry) []qpSatelliteTag {
 		}
 		label := id
 		color := desktopkit.TagColor("gray")
-		if p.live != nil && p.live.d != nil {
-			label = p.live.d.tagLabel(id)
-			color = p.live.d.tagColor(id)
+		if p.live != nil && p.live.history != nil {
+			label = p.live.history.tagLabel(id)
+			color = p.live.history.tagColor(id)
 		}
 		out = append(out, qpSatelliteTag{id: id, label: "#" + label, color: color})
 	}
@@ -137,13 +138,13 @@ func (p *quickPanelState) renderSatelliteTags(k desktopkit.Kit, a qpPalette, e q
 
 type qpPreviewBodyKey struct {
 	id        string
-	kind      string
+	kind      panelmodel.Kind
 	smartKind string
 	rev       uint64
 	hasOG     bool
 }
 
-func (d *viewState) projectQuickSmartRow(v entry) (title, badge string, swatch *s.Color, favicon ui.ImageSource, mono bool) {
+func (d *historyView) projectQuickSmartRow(v entry) (title, badge string, swatch *s.Color, favicon ui.ImageSource, mono bool) {
 	title = d.entryTitle(v)
 	if lp := v.linkPreview; lp != nil {
 		if lp.title != "" {
@@ -192,10 +193,10 @@ func (d *viewState) projectQuickSmartRow(v entry) (title, badge string, swatch *
 }
 
 func (p *quickPanelState) quickEntry(id string) (entry, bool) {
-	if id == "" || p.live == nil || p.live.d == nil {
+	if id == "" || p.live == nil || p.live.history == nil {
 		return entry{}, false
 	}
-	for _, v := range p.live.d.entries {
+	for _, v := range p.live.history.entries {
 		if v.id == id {
 			return v, true
 		}
@@ -217,8 +218,8 @@ func (p *quickPanelState) copySmartPreviewText(text string) {
 	if text == "" {
 		return
 	}
-	if p.live != nil && p.live.d != nil && p.live.d.copyText != nil {
-		_ = p.live.d.copyText(text)
+	if p.live != nil && p.live.history != nil && p.live.history.copyText != nil {
+		_ = p.live.history.copyText(text)
 	} else {
 		mygo.Clipboard.WriteText(text)
 	}
@@ -226,10 +227,10 @@ func (p *quickPanelState) copySmartPreviewText(text string) {
 }
 
 func (p *quickPanelState) openSmartPreviewURL(raw string) error {
-	if p.live == nil || p.live.d == nil {
+	if p.live == nil || p.live.history == nil {
 		return nil
 	}
-	err := p.live.d.openExternalURL(raw)
+	err := p.live.history.openExternalURL(raw)
 	if err == nil {
 		if p.live.system != nil {
 			p.live.system.Dismiss(false)
@@ -262,10 +263,10 @@ func (p *quickPanelState) quickPreviewPalette(k desktopkit.Kit) previewCardPalet
 }
 
 func (p *quickPanelState) renderQuickSmartPreview(k desktopkit.Kit, v entry) bool {
-	if p.live == nil || p.live.d == nil {
+	if p.live == nil || p.live.history == nil {
 		return false
 	}
-	d := p.live.d
+	d := p.live.history
 	pal := p.quickPreviewPalette(k)
 	highlights := d.historyHighlightTerms(v)
 	switch v.smartPreviewKind() {
@@ -303,12 +304,12 @@ func (p *quickPanelState) renderQuickImageQR(k desktopkit.Kit, e qpEntry) {
 		}
 		return ""
 	}, func(qr string) {
-		if qr == "" || p.live == nil || p.live.d == nil {
+		if qr == "" || p.live == nil || p.live.history == nil {
 			return
 		}
 		pal := p.quickPreviewPalette(k)
 		ui.Box().Key("qp-qr-wrap").Style(s.Width(s.Fill), s.Padding(8, 10, 10, 10), s.NoShrink(true)).Children(func() {
-			p.live.d.renderQRPreview(k, qr, pal)
+			p.live.history.renderQRPreview(k, qr, pal)
 		})
 	})
 }
@@ -410,7 +411,7 @@ func (p *quickPanelState) quickSmartPreviewActions(e *qpEntry) []qpAction {
 	if !ok {
 		return nil
 	}
-	available := !p.live.d.live.busy && (p.live.system == nil || !p.live.system.Busy)
+	available := !p.live.history.live.busy && (p.live.system == nil || !p.live.system.Busy)
 	var out []qpAction
 	switch {
 	case v.verificationCode != "":
@@ -463,7 +464,7 @@ func (p *quickPanelState) runSmartPreviewAction(id string) bool {
 		}
 	case "smart_copy_video":
 		if v.videoPreview != nil {
-			p.copySmartPreviewText(p.live.d.videoPreviewCopySummary(v, *v.videoPreview))
+			p.copySmartPreviewText(p.live.history.videoPreviewCopySummary(v, *v.videoPreview))
 		}
 	case "smart_copy_qr":
 		if v.qrPreview != "" {

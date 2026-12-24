@@ -102,13 +102,13 @@ func (l *liveState) showMarketplaceRefreshBusy() bool {
 
 func (d *viewState) syncMarketplace() {
 	if d.live.market.Visit(d.workspaceLayout != nil && d.page == "plugins", d.pluginSettings.showingMarketplace(), d.showCatalogue) {
-		d.live.scheduleWake(d)
+		d.live.scheduleWake(&d.historyView)
 	}
 }
 
 func (d *viewState) refreshMarketplace() {
 	if d.live.market.Refresh(d.showCatalogue) {
-		d.live.scheduleWake(d)
+		d.live.scheduleWake(&d.historyView)
 		d.publishView()
 	}
 }
@@ -273,7 +273,7 @@ func (d *viewState) uninstallExternalPlugin(id, displayName string) {
 	}
 	p.installError, p.installNotice = "", ""
 	l.startBusy("")
-	defer l.scheduleWake(d)
+	defer l.scheduleWake(&d.historyView)
 	if !l.enqueue(l.market.Uninstall(id, func(err error, configChanged bool) {
 		if configChanged {
 			d.projectSavedSettings()
@@ -303,7 +303,7 @@ func (d *viewState) rollbackExternalPlugin(id, displayName string) {
 	}
 	p.installError, p.installNotice = "", ""
 	l.startBusy("")
-	defer l.scheduleWake(d)
+	defer l.scheduleWake(&d.historyView)
 	if !l.enqueue(l.market.Rollback(id, func(err error) {
 		l.stopBusy()
 		p.rollbackOpen = false

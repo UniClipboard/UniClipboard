@@ -20,12 +20,12 @@ import (
 )
 
 const (
-	defaultSponsorsAPIURL = "https://www.uniclipboard.app/api/v1/sponsors"
-	sponsorChannelURL     = "https://afdian.com/a/mkdir700"
+	websiteURL            = "https://www.uniclipboard.app"
+	defaultSponsorsAPIURL = websiteURL + "/api/v1/sponsors"
+	sponsorChannelURL     = websiteURL + "/sponsor"
+	privacyPolicyURL      = websiteURL + "/privacy"
+	termsOfServiceURL     = websiteURL + "/terms"
 	githubRepositoryURL   = "https://github.com/UniClipboard/UniClipboard"
-	websiteURL            = "https://uniclipboard.app"
-	privacyPolicyURL      = "https://github.com/UniClipboard/UniClipboard"
-	termsOfServiceURL     = "https://github.com/UniClipboard/UniClipboard"
 	aboutMaintainersURL   = "https://github.com/UniClipboard/UniClipboard/blob/main/ABOUT.md"
 	releaseDownloadURL    = "https://uniclipboard.app/download"
 

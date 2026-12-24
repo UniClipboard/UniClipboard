@@ -206,11 +206,13 @@ func (r *Routes) token(peer, origin string) (store.RelayToken, error) {
 }
 
 type senderRegistration struct {
-	done    chan struct{}
-	cancel  context.CancelFunc
-	err     error
-	retryAt time.Time
-	backoff retrySchedule
+	done           chan struct{}
+	cancel         context.CancelFunc
+	err            error
+	retryAt        time.Time
+	backoff        retrySchedule
+	profileWaiters int
+	profilePending bool
 }
 
 func (f *Fleet) deferProfiles(until time.Time) {
@@ -248,19 +250,15 @@ func (f *Fleet) deferProfiles(until time.Time) {
 
 // Startup recovery and live profile exchange use the same registration cache.
 // A late response cannot populate a replacement mailbox or a different limit.
-func (mb *Mailbox) register(ctx context.Context, hash string, limit int64) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+func (mb *Mailbox) startRegistration(hash string, limit int64, forProfile bool) *senderRegistration {
 	f := mb.fleet
 	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.cfg.Limit != limit || mb.Context.Err() != nil {
-		f.mu.Unlock()
-		return context.Canceled
+		return nil
 	}
 	attempt := mb.registrations[hash]
-	joined := attempt != nil && (attempt.retryAt.IsZero() || time.Now().Before(attempt.retryAt))
-	if !joined {
+	if attempt == nil || !attempt.retryAt.IsZero() && !time.Now().Before(attempt.retryAt) {
 		request, cancel := context.WithTimeout(mb.Context, 8*time.Second)
 		previous := attempt
 		attempt = &senderRegistration{done: make(chan struct{}), cancel: cancel}
@@ -275,22 +273,44 @@ func (mb *Mailbox) register(ctx context.Context, hash string, limit int64) error
 			mb.finishRegistration(hash, version, attempt, err)
 		})
 	}
-	f.mu.Unlock()
+	if forProfile && attempt.cancel != nil {
+		attempt.profileWaiters++
+		attempt.profilePending = true
+	}
+	return attempt
+}
+
+func (mb *Mailbox) register(ctx context.Context, hash string, limit int64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	attempt := mb.startRegistration(hash, limit, true)
+	if attempt == nil {
+		return context.Canceled
+	}
+	f := mb.fleet
 	select {
 	case <-ctx.Done():
-		return ctx.Err()
-	case <-attempt.done:
-		if joined && !attempt.retryAt.IsZero() {
-			f.deferProfiles(attempt.retryAt)
+		f.mu.Lock()
+		pending := attempt.cancel != nil
+		if pending {
+			attempt.profileWaiters--
 		}
-		return attempt.err
+		f.mu.Unlock()
+		if pending {
+			return ctx.Err()
+		}
+	case <-attempt.done:
 	}
+	if !attempt.retryAt.IsZero() {
+		f.deferProfiles(attempt.retryAt)
+	}
+	return attempt.err
 }
 
 func (mb *Mailbox) finishRegistration(hash string, version uint64, attempt *senderRegistration, err error) {
 	f := mb.fleet
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	attempt.cancel = nil
 	switch {
 	case mb.registrations[hash] != attempt || mb.Context.Err() != nil:
@@ -301,7 +321,14 @@ func (mb *Mailbox) finishRegistration(hash string, version uint64, attempt *send
 		attempt.retryAt = time.Now().Add(attempt.backoff.next(retryFloor(err), maxMailboxBackoff))
 	}
 	attempt.err = err
+	wake := attempt.profilePending && attempt.profileWaiters == 0
 	close(attempt.done)
+	f.mu.Unlock()
+	if wake && err == nil {
+		f.deferProfiles(time.Now())
+	} else if wake && !attempt.retryAt.IsZero() {
+		f.deferProfiles(attempt.retryAt)
+	}
 }
 
 func (mb *Mailbox) restoreSenders() {
@@ -321,9 +348,16 @@ func (mb *Mailbox) restoreSenders() {
 		if _, ok := r.trusted(tok.DeviceID); !ok {
 			continue
 		}
-		ctx, cancel := context.WithTimeout(mb.Context, 5*time.Second)
-		_ = mb.register(ctx, tok.TokenHash, limit)
-		cancel()
+		attempt := mb.startRegistration(tok.TokenHash, limit, false)
+		if attempt == nil {
+			return
+		}
+		select {
+		case <-mb.Context.Done():
+			return
+		case <-attempt.done:
+		case <-time.After(5 * time.Second):
+		}
 	}
 }
 

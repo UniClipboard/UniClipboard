@@ -397,6 +397,104 @@ func TestProfileWakeUsesEarliestCooldown(t *testing.T) {
 	})
 }
 
+func TestProfileRegistrationCompletion(t *testing.T) {
+	for _, scenario := range []struct {
+		name    string
+		status  int32
+		timeout bool
+	}{
+		{"first failure", http.StatusTooManyRequests, false},
+		{"late success", http.StatusNoContent, true},
+		{"late failure", http.StatusTooManyRequests, true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				transport := &retryTransport{registerGate: make(chan struct{})}
+				transport.registerStatus.Store(scenario.status)
+				fleet := retryFleet(t, transport, nil)
+				var pushes, published atomic.Int32
+				fleet.cfg.PushProfiles = func() {
+					pushes.Add(1)
+					if fleet.Primary.register(t.Context(), "sender", 0) == nil {
+						published.Add(1)
+					}
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				result := make(chan error, 1)
+				go func() { result <- fleet.Primary.register(ctx, "sender", 0) }()
+				synctest.Wait()
+				if scenario.timeout {
+					time.Sleep(6 * time.Second)
+					if err := <-result; !errors.Is(err, context.DeadlineExceeded) {
+						t.Fatalf("caller returned %v", err)
+					}
+				}
+				close(transport.registerGate)
+				synctest.Wait()
+				if !scenario.timeout && <-result == nil {
+					t.Fatal("unexpected registration success")
+				}
+				want := int32(1)
+				if scenario.status == http.StatusTooManyRequests {
+					want = 2
+					transport.registerStatus.Store(http.StatusNoContent)
+					time.Sleep(29 * time.Second)
+					if pushes.Load() != 0 || transport.registrations.Load() != 1 {
+						t.Fatal("retried before the cooldown elapsed")
+					}
+				}
+				time.Sleep(time.Minute)
+				synctest.Wait()
+				if pushes.Load() != 1 || published.Load() != 1 || transport.registrations.Load() != want {
+					t.Fatalf("pushes=%d published=%d registrations=%d, want 1, 1, %d", pushes.Load(), published.Load(), transport.registrations.Load(), want)
+				}
+			})
+		})
+	}
+}
+
+func TestProfileRegistrationRetryBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{}
+		transport.registerStatus.Store(http.StatusTooManyRequests)
+		fleet := retryFleet(t, transport, nil)
+		fleet.cfg.PushProfiles = func() {
+			_ = fleet.Primary.register(t.Context(), "sender", 0)
+		}
+		fleet.cfg.PushProfiles()
+		time.Sleep(24 * time.Hour)
+		synctest.Wait()
+		got := transport.registrations.Load()
+		t.Logf("24h active sender registrations=%d", got)
+		if got < 280 || got > 325 {
+			t.Fatalf("registration probes stopped or exceeded the daily budget: %d", got)
+		}
+	})
+}
+
+func TestProfileRegistrationInvalidatedAfterTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{registerGate: make(chan struct{})}
+		transport.registerStatus.Store(http.StatusNoContent)
+		fleet := retryFleet(t, transport, nil)
+		var pushes atomic.Int32
+		fleet.cfg.PushProfiles = func() { pushes.Add(1) }
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if err := fleet.Primary.register(ctx, "sender", 0); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("caller returned %v", err)
+		}
+		fleet.updateLimit(1)
+		close(transport.registerGate)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if pushes.Load() != 0 {
+			t.Fatal("superseded registration woke active sessions")
+		}
+	})
+}
+
 func TestSenderRegistrationExpiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		transport := &retryTransport{}
@@ -458,6 +556,8 @@ func TestSenderRegistrationCallerDeadline(t *testing.T) {
 		transport := &retryTransport{registerGate: make(chan struct{})}
 		transport.registerStatus.Store(http.StatusNoContent)
 		fleet := retryFleet(t, transport, nil)
+		var pushes atomic.Int32
+		fleet.cfg.PushProfiles = func() { pushes.Add(1) }
 		startupCtx, cancelStartup := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancelStartup()
 		profileCtx, cancelProfile := context.WithTimeout(t.Context(), 8*time.Second)
@@ -478,6 +578,10 @@ func TestSenderRegistrationCallerDeadline(t *testing.T) {
 		}
 		if err := fleet.Primary.register(t.Context(), "sender", 0); err != nil || transport.registrations.Load() != 1 {
 			t.Fatal("successful shared registration was not reused")
+		}
+		synctest.Wait()
+		if pushes.Load() != 0 {
+			t.Fatal("a remaining caller could already publish the profile")
 		}
 	})
 }

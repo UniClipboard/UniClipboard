@@ -14,6 +14,16 @@ Registration alone does not make a build available to the updater. Installing
 a Stable build through the Alpha feed does not change the saved Alpha channel
 preference. An installed build is never offered an older build.
 
+## Release issue notices
+
+A published GitHub Release can notify issues in the same repository. The published
+changelog selects the issues and merged PRs. Preview and Stable may share one
+release ID. Each issue receives at most one bot comment per release ID and stage
+while the comment marker remains present. The release page links to the exact
+build. Optional usage instructions come verbatim from the release tag's
+documentation. A model failure must leave the original notice available.
+Notifications leave issue state and release gates unchanged.
+
 ## Joint release plan
 
 The joint release takes a product version and channel. An Alpha plan binds

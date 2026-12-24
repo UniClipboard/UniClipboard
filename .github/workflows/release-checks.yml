@@ -6,6 +6,9 @@ name: Release checks
     paths:
       - 'release/**'
       - 'tools/release/prepare_release.py'
+      - 'tools/release/issue_notices.py'
+      - 'tools/release/issue_guidance.py'
+      - '.github/prompts/release-issue-guidance.md'
       - 'tools/release/release.py'
       - 'tools/release/mobile.py'
       - 'tools/release/desktop_release.py'
@@ -19,6 +22,8 @@ name: Release checks
       - 'tools/release/requirements.txt'
       - 'tools/ci/validate_release.py'
       - 'e2e/release/prepare_release_test.py'
+      - 'e2e/release/issue_notices.py'
+      - 'e2e/release/github_fixture.py'
       - 'e2e/release/daily_alpha.py'
       - 'e2e/release/stable_promotion_changelog_test.py'
       - 'e2e/release/mobile_delivery_test.py'
@@ -33,6 +38,8 @@ name: Release checks
       - '.github/workflows/daily-alpha.yml'
       - '.github/workflows/release-on-merge.yml'
       - '.github/workflows/release-desktop.yml'
+      - '.github/workflows/release-cli.yml'
+      - '.github/workflows/release-issue-notices.yml'
       - '.github/workflows/release-android.yml'
       - '.github/workflows/submit-fdroid.yml'
       - '.github/workflows/release-ios.yml'
@@ -48,6 +55,9 @@ name: Release checks
     paths:
       - 'release/**'
       - 'tools/release/prepare_release.py'
+      - 'tools/release/issue_notices.py'
+      - 'tools/release/issue_guidance.py'
+      - '.github/prompts/release-issue-guidance.md'
       - 'tools/release/release.py'
       - 'tools/release/mobile.py'
       - 'tools/release/desktop_release.py'
@@ -61,6 +71,8 @@ name: Release checks
       - 'tools/release/requirements.txt'
       - 'tools/ci/validate_release.py'
       - 'e2e/release/prepare_release_test.py'
+      - 'e2e/release/issue_notices.py'
+      - 'e2e/release/github_fixture.py'
       - 'e2e/release/daily_alpha.py'
       - 'e2e/release/stable_promotion_changelog_test.py'
       - 'e2e/release/mobile_delivery_test.py'
@@ -75,6 +87,8 @@ name: Release checks
       - '.github/workflows/daily-alpha.yml'
       - '.github/workflows/release-on-merge.yml'
       - '.github/workflows/release-desktop.yml'
+      - '.github/workflows/release-cli.yml'
+      - '.github/workflows/release-issue-notices.yml'
       - '.github/workflows/release-android.yml'
       - '.github/workflows/submit-fdroid.yml'
       - '.github/workflows/release-ios.yml'
@@ -113,6 +127,8 @@ jobs:
         env:
           HEAD_REF: ${{ github.head_ref }}
         run: python3 tools/ci/validate_release.py --head-ref "$HEAD_REF"
+      - name: Replay release issue notices
+        run: python3 -B e2e/release/issue_notices.py --receipt "$RUNNER_TEMP/release-issue-notices.json"
       - name: Test prepare-release and merge-dispatch workflows
         run: python3 -m unittest e2e/release/prepare_release_test.py
       - uses: actions/checkout@v6
@@ -156,6 +172,7 @@ jobs:
         with:
           name: mobile-release-e2e-attempt-${{ github.run_attempt }}
           path: |
+            ${{ runner.temp }}/release-issue-notices.json
             ${{ runner.temp }}/daily-alpha-e2e.json
             ${{ runner.temp }}/mobile-delivery-e2e/
             ${{ runner.temp }}/fdroid-submission-e2e.json

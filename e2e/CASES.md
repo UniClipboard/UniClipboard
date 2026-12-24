@@ -229,6 +229,8 @@ stable preview and cancellation on Simulator, [replay](../app/expo/e2e/README.md
   [Windows image](windowsimage/main_windows.go) probes. Confirm display isolation first.
 - [Packaging](packaging/README.md) and [release acceptance](release/README.md)
   have separate build prerequisites. A passing check grants no release authorization.
+- [Android APK delivery](release/README.md#android-apk-delivery) covers build target
+  selection and a single update feed for ARM64, ARMv7 and x86_64.
 - [PostHog](posthogcloud/main.go) and [trace acceptance](tracecloud/README.md)
   may use external services. Check authorization and billing limits before any live run.
 - [Conflict relay probe](mobile-sync-conflict/relayprobe/main.go),

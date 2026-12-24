@@ -172,7 +172,9 @@ After selecting Shizuku, **Ready** appears once the clipboard service connects. 
 
 ### In-App Updates & F-Droid
 
-- **Direct APK updates**: Both `arm64-v8a` and `armeabi-v7a` builds support update checks under **Settings → About**. The updater downloads the matching APK from `stable` or `alpha`, verifies SHA-256, and opens the system installer.
+- If you installed an APK from Unic or GitHub, open **Settings → About → Check for updates**. The default `stable` channel currently offers `arm64-v8a` and `armeabi-v7a`.
+- **For `x86_64` updates**, use the `alpha` channel. Back up important data, then turn on **Settings → About → Update to beta**. Review the risks and tap **Accept risks and enable** to check for updates immediately.
+- Unic follows Android’s preference order to choose a compatible APK from your channel. After downloading it, Unic verifies the SHA-256 checksum and opens the system installer.
 - **[F-Droid](https://f-droid.org/) build**: Updates via F-Droid instead of the in-app updater, supports both QR code and 6-digit code pairing, keeps local diagnostic log export, and disables telemetry uploads by default.
 
 ## Background Suspension & Offline Delivery

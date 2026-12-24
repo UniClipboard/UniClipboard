@@ -16,7 +16,7 @@ permissions:
   contents: read
   id-token: write
 concurrency:
-  group: release-${{ inputs.product }}
+  group: ${{ inputs.product == 'desktop' && 'restore-desktop-270-9' || 'release-cli' }}
   cancel-in-progress: false
 jobs:
   restore:

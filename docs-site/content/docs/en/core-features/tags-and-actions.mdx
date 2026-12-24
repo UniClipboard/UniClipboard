@@ -13,7 +13,7 @@ The built-in classifier automatically tags copied, explicitly sent, Action-gener
 |---|---|
 | `builtin:text` / `builtin:image` / `builtin:files` / `builtin:folder` | By content type |
 | `builtin:link` | Contains an HTTP(S) URL within the first 64 KiB of text |
-| Email address (`builtin:email`) | Enabled by default. Matches a complete address within the first 64 KiB of text, such as `name@example.com`. Fragments like `@example.com` do not match. |
+| Email address (`builtin:email`) | Enabled by default. Unic looks for complete addresses in the first 64 KiB of text and checks domain suffixes against a built-in list. It recognizes `demo@163.com` and skips fragments like `@example.com` and filenames with unknown suffixes like `icon@2x.png`. |
 | Color, version, UUID, IPv4, file path | Each rule is enabled by default and matches the entire trimmed text. |
 | JSON, tabular text, IPv6, date | Enable these rules individually. They match complete JSON objects or arrays, CSV or TSV tables, IPv6 addresses, and dates in `YYYY-MM-DD` format. |
 

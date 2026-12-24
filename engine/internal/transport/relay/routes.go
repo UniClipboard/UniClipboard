@@ -217,18 +217,28 @@ func (f *Fleet) deferProfiles(until time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	ctx := f.Primary.Context
-	if f.cfg.PushProfiles == nil || f.profileRetry || ctx.Err() != nil {
+	if f.cfg.PushProfiles == nil || ctx.Err() != nil {
 		return
 	}
-	f.profileRetry = true
+	if f.profileTimer != nil {
+		if until.Before(f.profileRetryAt) {
+			f.profileRetryAt = until
+			f.profileTimer.Reset(time.Until(until))
+		}
+		return
+	}
+	timer := time.NewTimer(time.Until(until))
+	f.profileTimer = timer
+	f.profileRetryAt = until
 	f.wg.Go(func() {
+		defer timer.Stop()
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(time.Until(until)):
+		case <-timer.C:
 		}
 		f.mu.Lock()
-		f.profileRetry = false
+		f.profileTimer = nil
 		f.mu.Unlock()
 		if ctx.Err() == nil {
 			f.cfg.PushProfiles()

@@ -360,6 +360,43 @@ func TestProfileDuringRegistrationCooldown(t *testing.T) {
 	})
 }
 
+func TestProfileWakeUsesEarliestCooldown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fleet := retryFleet(t, &retryTransport{}, nil)
+		var pushes atomic.Int32
+		fleet.cfg.PushProfiles = func() { pushes.Add(1) }
+		now := time.Now()
+		fleet.deferProfiles(now.Add(5 * time.Minute))
+		synctest.Wait()
+		time.Sleep(10 * time.Second)
+		for range 100 {
+			fleet.deferProfiles(now.Add(30 * time.Second))
+			fleet.deferProfiles(now.Add(time.Minute))
+		}
+		time.Sleep(19 * time.Second)
+		synctest.Wait()
+		if pushes.Load() != 0 {
+			t.Fatal("woke before the first cooldown expired")
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if got := pushes.Load(); got != 1 {
+			t.Fatalf("wakes at the earliest deadline = %d, want 1", got)
+		}
+		time.Sleep(5 * time.Minute)
+		synctest.Wait()
+		if got := pushes.Load(); got != 1 {
+			t.Fatalf("superseded deadlines caused extra wakes, got %d total", got)
+		}
+		fleet.deferProfiles(time.Now().Add(time.Minute))
+		fleet.Close()
+		time.Sleep(time.Minute)
+		if pushes.Load() != 1 {
+			t.Fatal("closed fleet pushed profiles")
+		}
+	})
+}
+
 func TestSenderRegistrationExpiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		transport := &retryTransport{}

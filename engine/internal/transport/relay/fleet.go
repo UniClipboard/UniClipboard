@@ -99,10 +99,11 @@ type Fleet struct {
 	wake     chan struct{}
 	wg       sync.WaitGroup
 
-	mu           sync.Mutex
-	origins      map[string]*Mailbox
-	scans        scans
-	profileRetry bool
+	mu             sync.Mutex
+	origins        map[string]*Mailbox
+	scans          scans
+	profileTimer   *time.Timer
+	profileRetryAt time.Time
 }
 
 // Connect returns the current fleet when only the advertised limit changes.

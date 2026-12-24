@@ -2,7 +2,9 @@ package desktopui
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -36,8 +38,10 @@ func TestHistoryToolbarFollowsLiveLanguage(t *testing.T) {
 
 // Failure inventory: missing catalogue entries; lost format arguments;
 // translated content, device names, tags or filter IDs; stale navigation after
-// switching; unsupported persisted languages; selection not applied.
+// switching; unsupported persisted languages; selection not applied;
+// a nested page silently drops out of translation checks or a test key leaks in.
 func scenarioI18n(t *testing.T) {
+	t.Run("nested-sources", checkNestedTranslations)
 	cmd := exec.CommandContext(t.Context(), "go", "run", "./tools/i18ncheck")
 	cmd.Dir = "../../../.."
 	if output, err := cmd.CombinedOutput(); err != nil {
@@ -209,5 +213,37 @@ func scenarioI18n(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func checkNestedTranslations(t *testing.T) {
+	root := t.TempDir()
+	app := filepath.Join(root, "app", "desktop", "internal")
+	page := filepath.Join(app, "desktopui", "internal", "audit")
+	for _, dir := range []string{page, filepath.Join(app, "i18n")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(app, "i18n", "locales.json"), "{}")
+	write(filepath.Join(page, "fixture_test.go"), "package audit\nfunc fixture(){p.tr(\"test key\")}\n")
+	run := func() (string, error) {
+		cmd := exec.CommandContext(t.Context(), "go", "run", "./tools/i18ncheck", root)
+		cmd.Dir = "../../../.."
+		output, err := cmd.CombinedOutput()
+		return string(output), err
+	}
+	if out, err := run(); err != nil {
+		t.Fatalf("test fixture affected production keys: %v\n%s", err, out)
+	}
+	write(filepath.Join(page, "view.go"), "package audit\nfunc view(){p.tr(\"missing nested translation\")}\n")
+	if out, err := run(); err == nil || !strings.Contains(out, "desktopui/internal/audit/view.go: missing nested translation") {
+		t.Fatalf("missing nested source was not identified: %v\n%s", err, out)
 	}
 }

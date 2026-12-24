@@ -20,7 +20,8 @@ import (
 // Failure inventory: launcher built twice, Helper links windows, launcher embeds the tray,
 // demo linked into production, shared renderer imports fixtures,
 // i18n depends on UI, missing embedded catalogue, broken demo entry, GUI on help,
-// an application window or flyout bypasses the shared chrome package.
+// an application window or flyout bypasses the shared chrome package,
+// a nested page imports a sibling, or an unclassified subpackage escapes discovery.
 func scenarioProductionBoundary(t *testing.T) {
 	root, err := filepath.Abs("../../..")
 	must(t, err)
@@ -71,14 +72,17 @@ func scenarioProductionBoundary(t *testing.T) {
 	if !strings.Contains(resident, prefix+"internal/helper\n") {
 		t.Fatal("missing resident runtime")
 	}
-	for _, forbidden := range []string{"boardui", "internal/desktopui", "internal/desktopkit", "internal/windowchrome", "internal/cue", "internal/stackui", "internal/cue/window", "internal/stackui/window", "internal/setupui", "internal/setuphost", "internal/desktopui/updatewindow", "internal/desktopdemo"} {
-		if strings.Contains(resident, prefix+forbidden+"\n") {
-			t.Fatalf("resident Helper imports %s", forbidden)
+	for dep := range strings.FieldsSeq(resident) {
+		for _, forbidden := range []string{"boardui", "internal/desktopui", "internal/desktopkit", "internal/windowchrome", "internal/cue", "internal/stackui", "internal/setupui", "internal/setuphost", "internal/desktopdemo"} {
+			if dep == prefix+forbidden || strings.HasPrefix(dep, prefix+forbidden+"/") {
+				t.Fatalf("resident Helper imports %s", dep)
+			}
 		}
 	}
 	checks = append(checks, "separate installed commands keep the resident runtime and window packages apart")
 	checkDesktopLayers(t, run, launcherTags, helperTags, resident)
 	checks = append(checks,
+		"nested UI packages follow their entry, workspace and shared presentation roles",
 		"all application features, shared models, role decisions and the standalone driver exclude UI dependencies",
 		"shared models and renderers exclude workflows, service and relay clients, runtime configuration and native adapters",
 		"installed and instrumented launchers use the same boundaries and resident dependencies respect Helper tags")
@@ -86,6 +90,9 @@ func scenarioProductionBoundary(t *testing.T) {
 		if !strings.Contains(deps, prefix+required+"\n") {
 			t.Fatalf("missing production dependency: %s", required)
 		}
+	}
+	if strings.Contains(deps, prefix+"internal/desktopui/designspec") {
+		t.Fatal("production imports DesignSpec tooling")
 	}
 	if strings.Contains(deps, prefix+"internal/desktopdemo") {
 		t.Fatal("production imports demo code")
@@ -153,7 +160,24 @@ func checkDesktopLayers(t *testing.T, run func(...string) string, launcher, help
 	const prefix = module + "app/desktop/"
 	const model = "internal/desktopmodel"
 	const app = "internal/desktopapp/"
-	renderers := []string{"internal/desktopui", "internal/cue", "internal/stackui", "internal/setupui", "internal/desktopui/updatewindow"}
+	renderers := []string{"internal/cue", "internal/stackui", "internal/setupui"}
+	// Each list covers the whole transitive UI closure. Go's internal
+	// visibility alone still lets a page import a sibling or the shell.
+	const ui = "internal/desktopui"
+	const part = ui + "/internal/"
+	allowed := map[string][]string{
+		ui:                   {part + "audit", part + "devices", part + "history", part + "plugins", part + "settings", part + "frame", part + "browse", part + "wake"},
+		part + "devices":     {part + "frame"},
+		part + "audit":       {part + "frame"},
+		part + "plugins":     {part + "frame"},
+		part + "settings":    {part + "frame"},
+		part + "history":     {part + "frame", part + "browse"},
+		part + "frame":       nil,
+		part + "browse":      nil,
+		part + "wake":        nil,
+		ui + "/panel":        {part + "browse", part + "wake"},
+		ui + "/updatewindow": nil,
+	}
 	// A feature may call only its own collaborators. The window owner and
 	// the driver compose these features without native or rendering packages.
 	collaborators := map[string][]string{
@@ -168,7 +192,7 @@ func checkDesktopLayers(t *testing.T, run func(...string) string, launcher, help
 	}
 	visual := []string{"boardui", "internal/appicons", "internal/desktopkit", "internal/display", "internal/i18n", "internal/shortcutkey", "internal/windowchrome", "internal/cue"}
 	isModel := func(pkg string) bool { return pkg == model || strings.HasPrefix(pkg, model+"/") }
-	packages := []string{app + "...", model + "/...", "internal/setupflow", "internal/lifecycle", "internal/previewhost", "e2e/historydriver"}
+	packages := []string{ui + "/...", app + "...", model + "/...", "internal/setupflow", "internal/lifecycle", "internal/previewhost", "e2e/historydriver"}
 	packages = append(packages, renderers...)
 	for _, tags := range []string{launcher, launcher + ",bench_probe", helper} {
 		args := []string{"list", "-tags", tags, "-f", "{{.ImportPath}} {{join .Deps \" \"}}"}
@@ -184,19 +208,32 @@ func checkDesktopLayers(t *testing.T, run func(...string) string, launcher, help
 				continue
 			}
 			pkg := strings.TrimPrefix(path, prefix)
-			renderer := slices.Contains(renderers, pkg)
+			if pkg == ui+"/designspec" {
+				continue
+			}
+			links, classified := allowed[pkg]
+			if strings.HasPrefix(pkg, ui+"/") && !classified {
+				t.Fatalf("unclassified renderer %s (%s)", pkg, tags)
+			}
+			renderer := classified || slices.Contains(renderers, pkg)
 			for dep := range strings.FieldsSeq(deps) {
 				if !renderer && strings.HasPrefix(dep, "github.com/egoist/mygo") {
 					t.Fatalf("%s (%s) links %s", pkg, tags, dep)
 				}
 				if renderer || isModel(pkg) {
+					if strings.HasPrefix(dep, module+"app/service/") {
+						t.Fatalf("%s (%s) links %s", pkg, tags, dep)
+					}
 					switch strings.TrimPrefix(dep, module) {
 					case "engine", "internal/localapi", "internal/localconfig", "internal/relayclient", "internal/observability":
 						t.Fatalf("%s (%s) links %s", pkg, tags, dep)
 					}
 				}
 				other, local := strings.CutPrefix(dep, prefix)
-				if !local || isModel(other) {
+				if classified && pkg != ui && other == model+"/window" {
+					t.Fatalf("%s (%s) links the full window contract", pkg, tags)
+				}
+				if !local || isModel(other) || slices.Contains(links, other) {
 					continue
 				}
 				if renderer && slices.Contains(visual, other) || slices.Contains(collaborators[pkg], other) {

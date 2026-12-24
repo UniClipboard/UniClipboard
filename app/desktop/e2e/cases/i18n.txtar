@@ -2,7 +2,8 @@
 # Mode: view
 # Purpose: Exercise six language catalogues through the shared desktop composition.
 # Steps: Select each language through settings, navigate to history, filter files, verify switches have one visible row caption and retain accessible names and keyboard behavior, publish a view refresh between mouse press and release on each startup switch, open an Audit Log trace, and render quick-panel actions in BoardUI and both themes.
-# Expected: Navigation, audit timeline labels and actions use the selected language; content, audit source application names and filter identities remain unchanged; catalogues and format arguments are complete.
+#   Run the production catalogue tool on a nested page with a missing key and a test-only key.
+# Expected: The tool identifies the missing key and ignores the test key. Navigation, audit timeline labels and actions use the selected language; content, audit source application names and filter identities remain unchanged; catalogues and format arguments are complete.
 # Forbidden: Missing translations or translated user content.
 
 acceptance desktopui i18n

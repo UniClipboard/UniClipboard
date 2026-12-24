@@ -20,7 +20,7 @@
     ]
   },
   "app/desktop/internal/desktopui": {
-    "inputs": ["app/desktop/internal/i18n/locales.json", "app/desktop/designspec/"],
+    "inputs": ["app/desktop/internal/i18n/locales.json", "app/desktop/designspec/", "app/desktop/internal/desktopui/", "app/desktop/internal/stackui/view.go", "app/desktop/internal/quickpanel/native_windows.go"],
     "builds": ["app/service/cmd/unicd", "app/service/cmd/unic", "tools/i18ncheck", "app/desktop/e2e/historydriver"]
   },
   "app/desktop/cmd/unic-desktop": {
@@ -73,7 +73,7 @@
     ]
   },
   "job:desktop-e2e": {
-    "inputs": ["app/desktop/e2e/cases/", "plugins/examples/loopback/settings.schema.json"],
+    "inputs": ["app/desktop/e2e/cases/", "app/desktop/internal/desktopui/", "app/desktop/internal/stackui/view.go", "app/desktop/internal/quickpanel/native_windows.go", "plugins/examples/loopback/settings.schema.json"],
     "builds": [
       "app/service/cmd/unic", "app/service/cmd/unicd", "app/desktop/cmd/unic-desktop",
       "app/desktop/cmd/unic-helper", "plugins/examples/loopback/cmd/plugin", "tools/i18ncheck", "app/desktop/e2e/historydriver"

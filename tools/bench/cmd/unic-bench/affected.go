@@ -31,11 +31,13 @@ type impact struct {
 func recommend(path string) string {
 	if file, ok := strings.CutPrefix(path, "app/desktop/internal/desktopui/"); ok {
 		switch {
-		case strings.HasPrefix(file, "audit"):
+		case strings.HasPrefix(file, "internal/browse/"), strings.HasPrefix(file, "internal/wake/"):
+			return "desktop.interaction,desktop.quick-panel"
+		case strings.HasPrefix(file, "audit"), strings.HasPrefix(file, "internal/audit/"):
 			return "desktop.audit"
 		case strings.Contains(file, "settings"):
 			return "desktop.settings"
-		case strings.HasPrefix(file, "quick_panel"), strings.HasPrefix(file, "live_quick"):
+		case strings.HasPrefix(file, "panel/"), strings.HasPrefix(file, "quick_panel"), strings.HasPrefix(file, "live_quick"):
 			return "desktop.quick-panel"
 		}
 	}

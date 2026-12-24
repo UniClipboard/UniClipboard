@@ -5,7 +5,8 @@
 #   Inspect each production renderer, every application and model package, the preview host and the standalone history driver with installed launcher tags and bench_probe.
 #   Check Quick Panel queue and recovery, setup, Cue, Stack, lifecycle, notifications, global shortcuts and updates. Inspect the standalone renderers in the opposite direction.
 #   Repeat the decision and model checks with the installed Helper tags for packages linked into the resident process.
-# Expected: The installed launcher and Helper have distinct entry packages. The launcher imports desktopui and i18n without the resident runtime. The Helper excludes window packages. Production excludes desktopdemo and embeds locales from i18n; application windows and flyouts use windowchrome; the demo command builds and prints help.
+#   Discover every nested renderer and check its full dependency graph against its page, shared presentation or entry role.
+# Expected: Unknown roles, dependencies between sibling pages and links from Quick Panel back to the main window fail the check. The installed launcher and Helper have distinct entry packages. The launcher imports desktopui and i18n without the resident runtime. The Helper excludes window packages. Production excludes desktopdemo and embeds locales from i18n; application windows and flyouts use windowchrome; the demo command builds and prints help.
 # Forbidden: UI dependencies in history, Quick Panel merge logic, event routing or the driver, workflow, host or client dependencies in a renderer or shared model, window packages in Helper, resident runtime in the installed launcher, demo dependencies in production, translations in desktopui, window creation outside windowchrome, skipped checks, or native window launch.
 
 acceptance startup production-boundary

@@ -53,7 +53,16 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 		Screenshots        []screenshot
 	}{SourceHEAD: head, Reference: quickPanelReference, Method: "mygo Tester.Image; two separately rendered views composed at 2x scale", NativeWindowOpened: false}
 	receipt.SourceSHA256 = map[string]string{}
-	sources, err := filepath.Glob("*.go")
+	var sources []string
+	err := filepath.WalkDir(".", func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() && (filepath.Ext(path) == ".go" || filepath.Ext(path) == ".gif") {
+			sources = append(sources, path)
+		}
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

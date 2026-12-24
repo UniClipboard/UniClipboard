@@ -7,7 +7,5 @@ func (d *viewState) startNearby() {
 
 // DismissNearby closes a foreground-only pairing window when the host hides.
 func (s *Desktop) DismissNearby() {
-	if s.d.deviceTask == "nearby" {
-		s.d.setDeviceTask("")
-	}
+	s.d.peers.DismissNearby()
 }

@@ -35,3 +35,20 @@ func WarningSurface(k Kit) (bg, edge, fg style.Color) {
 	edge = k.Color("background-primary-default").MixOklab(fg, 0.28)
 	return bg, edge, fg
 }
+
+func InsetSurface(k Kit, inInspector bool) style.Color {
+	if k.Dark {
+		return k.WorkspaceSurface()
+	}
+	if inInspector {
+		return k.Color("background-primary-default")
+	}
+	return k.Color("background-secondary-default")
+}
+
+func AccentSurface(k Kit) (bg, edge style.Color) {
+	if k.Dark {
+		return k.Color("accent-500").Alpha(0.12), k.Color("accent-400").Alpha(0.32)
+	}
+	return k.Color("accent-50"), k.Color("accent-200")
+}

@@ -147,7 +147,7 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState
 	if hasSub {
 		switch {
 		case sceneID == "devices:local":
-			d.selectDeviceDetail("local")
+			d.peers.Select("local")
 		case sceneID == "plugins:preview":
 			d.pluginSettings.id = builtinpreview.ID
 		case sceneID == "plugins:market":
@@ -1145,20 +1145,10 @@ func runDevicesPeerUpdateStateStability(
 	d.live.Events.Close()
 
 	// Select the first remote peer device (non-local).
-	peerIdx := -1
-	for i := range d.devices {
-		if d.devices[i].id != "local" {
-			peerIdx = i
-			break
-		}
-	}
-	if peerIdx < 0 {
-		t.Fatal("devices fixture must contain at least one remote peer")
-	}
-	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{
+
+	d.peers.Select(setPeerCompatibility(t, d, &engineapi.SyncCompatibility{
 		Status: engineapi.SyncCompatibilityMatch,
-	}
-	d.selectDeviceDetail(d.devices[peerIdx].id)
+	}))
 
 	tt := ui.NewTesterWith(func() { d.view() }, float32(vp.Width), float32(vp.Height), ui.TesterOptions{
 		Dark:        theme == "dark",
@@ -1169,9 +1159,9 @@ func runDevicesPeerUpdateStateStability(
 	baselineNodes := designSpecLayoutBounds(t, tt, tt.AccessAll())
 
 	// Transition peer into SyncCompatibilityUpdatePeer (needs peer update).
-	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{
+	setPeerCompatibility(t, d, &engineapi.SyncCompatibility{
 		Status: engineapi.SyncCompatibilityUpdatePeer,
-	}
+	})
 	d.publishView()
 	tt.Frame()
 	statefulNodes := designSpecLayoutBounds(t, tt, tt.AccessAll())

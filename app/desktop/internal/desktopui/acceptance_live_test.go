@@ -618,7 +618,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	wait("peer", func() bool { _, e := remote.Status(ctx); return e == nil })
 	var ticket string
 	wait("peer ticket", func() bool { ticket, e = remote.ExportTicket(ctx); return e == nil })
-	d.pairLive(ticket, "")
+	d.peers.Connect(ticket, "")
 	if !d.live.busy {
 		t.Fatal("Desktop did not admit the pairing request")
 	}
@@ -626,12 +626,12 @@ func scenarioDesktopLiveData(t *testing.T) {
 		if !d.live.busy && d.live.message != "" {
 			t.Fatalf("pairing failed before approval (HTTP %d)", pairStatus.Load())
 		}
-		return !d.live.busy && len(d.pending) == 1
+		return !d.live.busy && len(d.live.Devices.Reviews()) == 1
 	})
 	if status := pairStatus.Load(); status < 200 || status >= 300 {
 		t.Fatalf("no successful pairing response (HTTP %d)", status)
 	}
-	reviewed := d.pending[0]
+	reviewed := d.live.Devices.Reviews()[0]
 	// The active request exists on both production services. An obsolete
 	// confirmation must never become an admissible write, even for that ID.
 	for _, change := range []func(*desktopmodel.DeviceReview){
@@ -639,19 +639,19 @@ func scenarioDesktopLiveData(t *testing.T) {
 		func(v *desktopmodel.DeviceReview) { v.Revision++ },
 		func(v *desktopmodel.DeviceReview) { v.Fingerprint = "different" },
 	} {
-		stale := reviewed.snapshot
+		stale := reviewed
 		change(&stale)
-		d.decidePairing(stale, desktopmodel.AcceptPairing, false, "")
-		if d.live.busy || len(d.pending) != 1 || d.pending[0].snapshot.Version != reviewed.snapshot.Version {
+		d.peers.DecidePairing(stale, desktopmodel.AcceptPairing, false, "")
+		if d.live.busy || len(d.live.Devices.Reviews()) != 1 || d.live.Devices.Reviews()[0].Version != reviewed.Version {
 			t.Fatal("a stale review admitted approval or replaced the current request")
 		}
 	}
 	pendingBeforeApproval, pendingErr := client.Pending(ctx)
-	if pendingErr != nil || len(pendingBeforeApproval) != 1 || pendingBeforeApproval[0].ID != reviewed.snapshot.ID {
+	if pendingErr != nil || len(pendingBeforeApproval) != 1 || pendingBeforeApproval[0].ID != reviewed.ID {
 		t.Fatal("approval did not wait for the current explicit confirmation")
 	}
 	checks = append(checks, "stale confirmation generation, revision and fingerprint leave the actual request pending")
-	d.decidePairing(reviewed.snapshot, desktopmodel.AcceptPairing, false, "")
+	d.peers.DecidePairing(reviewed, desktopmodel.AcceptPairing, false, "")
 	spin("local approval", func() bool { return !d.live.busy })
 	wait("remote pending", func() bool { p, e := remote.Pending(ctx); return e == nil && len(p) == 1 })
 	requests, e := remote.Pending(ctx)

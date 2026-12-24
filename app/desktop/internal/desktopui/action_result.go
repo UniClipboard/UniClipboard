@@ -45,7 +45,7 @@ func encodeActionQRImage(raw string) *image.NRGBA {
 	if len(target) > actionQRMediumCutoff {
 		level = qrcode.Low
 	}
-	return encodeQRMatrixImage(target, level, actionQRMinPixels)
+	return desktopkit.EncodeQRMatrixImage(target, level, actionQRMinPixels)
 }
 
 func newActionResultQR(img *image.NRGBA) *ui.Bitmap {

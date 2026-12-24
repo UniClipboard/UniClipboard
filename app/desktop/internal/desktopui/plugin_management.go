@@ -100,7 +100,7 @@ func (m *managementDialog) show(out plugin.ManagementResult) {
 	m.text = out.Text
 	m.display = true
 	if out.QR != "" {
-		if img := encodeQRMatrixImage(out.QR, qrcode.Low, 512); img != nil {
+		if img := desktopkit.EncodeQRMatrixImage(out.QR, qrcode.Low, 512); img != nil {
 			m.image = ui.NewBitmap(img)
 		}
 	}

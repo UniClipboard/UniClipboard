@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -153,8 +154,12 @@ func runNearbyPair(ctx context.Context, t *testing.T, exe string, initiator int,
 		}
 		return true
 	})
-	a, b := nodes[0].screen.d.matchingInlinePending(), nodes[1].screen.d.matchingInlinePending()
-	if a == nil || b == nil || a.fingerprint == "" || a.fingerprint != b.fingerprint {
+	review := func(n *nearbyTestNode) desktopmodel.DeviceReview {
+		state := n.screen.d.live.Devices
+		return state.Review(state.Discovery.State.PeerID)
+	}
+	a, b := review(nodes[0]), review(nodes[1])
+	if a.Fingerprint == "" || a.Fingerprint != b.Fingerprint {
 		t.Fatal("fingerprints do not match")
 	}
 	for i, n := range nodes {
@@ -177,7 +182,7 @@ func runNearbyPair(ctx context.Context, t *testing.T, exe string, initiator int,
 		captureNearbySheet(t, n.window, "完成", fmt.Sprintf("connected-%d-%d", initiator, i))
 		click(i, "完成")
 	}
-	step("sheets closed", func() bool { return nodes[0].screen.d.deviceTask == "" && nodes[1].screen.d.deviceTask == "" })
+	step("sheets closed", func() bool { return !nodes[0].screen.d.peers.SheetOpen() && !nodes[1].screen.d.peers.SheetOpen() })
 	before := [2]int32{nodes[0].calls.Load(), nodes[1].calls.Load()}
 	time.Sleep(time.Second)
 	for i, n := range nodes {

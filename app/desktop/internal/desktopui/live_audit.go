@@ -33,8 +33,8 @@ func (d *viewState) setAuditEnabled(enabled bool) {
 				for _, p := range d.devices {
 					yield(p.id, p.name, false)
 				}
-				for _, p := range d.channels {
-					yield(p.id, p.name, true)
+				for _, p := range d.live.Devices.Channels() {
+					yield(p.ID, p.Name, true)
 				}
 			},
 			Resend: func(id string) { d.startHistorySend(id, "all") },

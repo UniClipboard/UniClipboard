@@ -176,8 +176,16 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 	defer desktop.Close()
 	d := desktop.d
 	live := d.live
+	peerBinding := func() engineapi.DeviceBinding {
+		t.Helper()
+		peer, ok := live.Devices.Peer("peer-1")
+		if !ok || len(peer.Bindings) != 1 {
+			t.Fatal("missing peer binding")
+		}
+		return peer.Bindings[0]
+	}
 	d.page = "devices"
-	d.deviceList.Value = "peer-1"
+	d.peers.Select("peer-1")
 
 	tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{})
 	waitFor := func(desc string, cond func() bool) {
@@ -240,7 +248,7 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 		Images: engineapi.SyncDirectionSendOnly,
 		Files:  engineapi.SyncDirectionSendOnly,
 	}
-	if got := d.deviceByID("peer-1").bindings[0].policy; got != wantSendOnly {
+	if got := peerBinding().Policy.Normalized(); got != wantSendOnly {
 		t.Fatalf("policy during in-flight = %+v, want immediate %+v", got, wantSendOnly)
 	}
 	for _, c := range unrelatedControls {
@@ -263,7 +271,7 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 	if err := tt.Click("仅接收"); err != nil {
 		t.Fatal(err)
 	}
-	if got := d.deviceByID("peer-1").bindings[0].policy; got != wantSendOnly {
+	if got := peerBinding().Policy.Normalized(); got != wantSendOnly {
 		t.Fatalf("concurrent click bypassed busy guard: policy=%+v", got)
 	}
 
@@ -289,8 +297,8 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 	waitFor("PATCH completed", func() bool { return !live.busy })
 	tt.Frame()
 	postPatchImg := cloneRGBA(tt.Image())
-	if got := d.deviceByID("peer-1").bindings[0]; got.policy != wantSendOnly || got.revision != 2 {
-		t.Fatalf("post-PATCH state = (policy=%+v rev=%d), want SendOnly rev=2 before Status refresh", got.policy, got.revision)
+	if got := peerBinding(); got.Policy.Normalized() != wantSendOnly || got.Revision != 2 {
+		t.Fatalf("post-PATCH state = (policy=%+v rev=%d), want SendOnly rev=2 before Status refresh", got.Policy.Normalized(), got.Revision)
 	}
 	if patchCalls.Load() != 1 {
 		t.Fatalf("expected exactly 1 PATCH call (concurrent click blocked), got %d", patchCalls.Load())
@@ -324,8 +332,8 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 	waitFor("Switch PATCH completed", func() bool { return !live.busy })
 	tt.Frame()
 	swPostPatch, _ := tt.AccessByRole(ui.RoleSwitch, "同步 跨网络同步")
-	if swPostPatch.Checked || swPostPatch.Disabled || d.deviceByID("peer-1").bindings[0].revision != 3 {
-		t.Fatalf("Switch post-PATCH frame bounced: checked=%v disabled=%v rev=%d", swPostPatch.Checked, swPostPatch.Disabled, d.deviceByID("peer-1").bindings[0].revision)
+	if swPostPatch.Checked || swPostPatch.Disabled || peerBinding().Revision != 3 {
+		t.Fatalf("Switch post-PATCH frame bounced: checked=%v disabled=%v rev=%d", swPostPatch.Checked, swPostPatch.Disabled, peerBinding().Revision)
 	}
 	close(statusGate)
 	waitFor("Switch Status settled", func() bool { return !live.loading })
@@ -343,16 +351,19 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 	// Re-enable binding on mock + local so quick preset is active.
 	binding.SyncEnabled = true
 	mu.Unlock()
-	d.deviceByID("peer-1").bindings[0].syncEnabled = true
+	peer, _ := live.Devices.Peer("peer-1")
+	fixtureSession(live).Devices.Accept(api.Status{ID: live.Devices.LocalID, Name: live.Devices.LocalName, Peers: []api.PeerStatus{{ID: peer.ID, Name: peer.Name, Bindings: []engineapi.DeviceBinding{binding}}}}, false)
+	d.applyWorkspaceDevices("")
+	d.publishView()
 	tt.Frame()
 
 	if err := tt.Click("仅接收"); err != nil {
 		t.Fatal(err)
 	}
 	waitFor("failed PATCH rolled back", func() bool {
-		return !live.busy && !live.loading && d.deviceByID("peer-1").bindings[0].policy == wantSendOnly
+		return !live.busy && !live.loading && peerBinding().Policy.Normalized() == wantSendOnly
 	})
-	if got := d.deviceByID("peer-1").bindings[0].policy; got != wantSendOnly {
+	if got := peerBinding().Policy.Normalized(); got != wantSendOnly {
 		t.Fatalf("failed PATCH did not roll back policy: got %+v, want %+v", got, wantSendOnly)
 	}
 }

@@ -97,11 +97,11 @@ func (d *viewState) deliveryTargetMeta(t delivery.Target) (name string, icon des
 			break
 		}
 	}
-	for _, ch := range d.channels {
-		if ch.id == id {
+	for _, ch := range d.live.Devices.Channels() {
+		if ch.ID == id {
 			external = true
-			if name == "" && ch.name != "" {
-				name = ch.name
+			if name == "" && ch.Name != "" {
+				name = ch.Name
 			}
 			break
 		}

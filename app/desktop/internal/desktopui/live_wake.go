@@ -125,7 +125,7 @@ func (d *viewState) workspaceDeadline(due time.Time) time.Time {
 	if d.audit != nil {
 		due = earlier(due, d.audit.Deadline())
 	}
-	due = earlier(due, l.Devices.Pairing.Deadline(d.invitationVisible(), d.inviteMode == "ticket"))
+	due = earlier(due, d.peers.Deadline())
 	if d.workspaceLayout != nil && d.page == "settings" && d.settings.Value == "diagnostics" {
 		due = earlier(due, d.diagnostics.Deadline(time.Now()))
 	}

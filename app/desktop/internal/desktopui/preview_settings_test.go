@@ -26,7 +26,6 @@ func newSmartPreviewTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 	d := fixtureView(&viewState{page: "plugins",
 		theme:  "light",
 		layout: "list", settings: desktopkit.NavState{Value: "general"},
-		deviceList: desktopkit.SourceState{Value: "local"},
 	})
 	d.live = fixtureBinding(&fixtureOptions{
 		ctx: ctx,

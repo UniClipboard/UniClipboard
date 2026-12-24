@@ -18,6 +18,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/delivery"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
+	deviceui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/devices"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
@@ -52,7 +53,7 @@ func (d *viewState) historySidebarSections() []desktopkit.SidebarNavSection {
 		if v.id == "local" {
 			continue
 		}
-		devices = append(devices, d.sidebarDeviceItem(v))
+		devices = append(devices, deviceui.SourceItem(d.tr, v.id, v.name, v.deviceInfo, v.online, v.connecting))
 	}
 	return []desktopkit.SidebarNavSection{
 		{ID: "library", Items: []desktopkit.SidebarNavItem{{ID: "all", Label: d.tr("全部项目"), Icon: desktopkit.IconHistory}, {ID: "pinned", Label: d.tr("已收藏"), Icon: desktopkit.IconPin}}},
@@ -86,7 +87,7 @@ func (d *viewState) handleHistorySidebar() {
 		d.notice = ""
 		switch {
 		case manageDevices:
-			if len(d.pending) > 0 {
+			if len(d.live.Devices.Reviews()) > 0 {
 				d.openPendingDevice("")
 			} else {
 				d.setWorkspace("devices")
@@ -106,27 +107,6 @@ func (d *viewState) handleHistorySidebar() {
 			d.sidebarHidden = true
 		}
 	}
-}
-
-func (d *viewState) sidebarDeviceItem(v device) desktopkit.SidebarNavItem {
-	kind, osKind := deviceCategoryAndOS(v)
-	icon, label := deviceCategoryIcon(kind), d.deviceCategoryLabel(kind)
-	switch {
-	case osKind != engineapi.DeviceOSUnknown && kind != engineapi.DeviceKindPhone && kind != engineapi.DeviceKindTablet:
-		icon, label = deviceOSIcon(osKind), d.deviceOSLabel(osKind)
-	case kind == engineapi.DeviceKindUnknown:
-		icon = desktopkit.IconDevices
-	}
-
-	status := desktopkit.NavStatusIcon{Label: d.tr("离线"), Icon: desktopkit.IconRemove, Tone: desktopkit.StatusNeutral}
-	if v.online {
-		status = desktopkit.NavStatusIcon{Label: d.tr("已连接"), Icon: desktopkit.IconCheck, Tone: desktopkit.StatusPositive}
-	} else if slices.ContainsFunc(v.bindings, func(b deviceBinding) bool {
-		return b.state == engineapi.BindingAuthorized && b.syncEnabled && b.connection == string(engineapi.Connecting)
-	}) {
-		status = desktopkit.NavStatusIcon{Label: d.tr("连接中"), Icon: desktopkit.IconMore, Tone: desktopkit.StatusWarning}
-	}
-	return desktopkit.SidebarNavItem{ID: "device:" + v.id, Label: v.name, Icon: icon, IconLabel: label, StatusIcon: &status}
 }
 
 func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func()) frame.Workspace {
@@ -181,7 +161,7 @@ func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func())
 		case drawerOpen():
 			closeDetail()
 		case len(d.filtered()) == 0 && (d.searchSnapshot().HasActiveSearchOrFilter() || d.isSearchUnavailableState()) &&
-			!d.tagsOpen && !d.tagEditor.open && !d.actionResult.open && d.deviceTask == "" &&
+			!d.tagsOpen && !d.tagEditor.open && !d.actionResult.open && !d.peers.SheetOpen() &&
 			d.confirm == nil && !d.filterOpen && !d.sortMenuOpen && !d.narrowSearchOpen:
 			d.clearAllHistoryFilters()
 			d.publishView()

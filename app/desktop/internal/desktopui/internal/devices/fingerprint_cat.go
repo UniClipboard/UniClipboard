@@ -1,4 +1,4 @@
-package desktopui
+package devices
 
 import (
 	"fmt"
@@ -293,7 +293,7 @@ var (
 	catCoatNames = [8]string{"纯黑", "橘虎斑", "黑白", "三花", "银虎斑", "奶油白", "玳瑁", "重点色"}
 )
 
-func (d *viewState) catFeatureSummary(f identity.CatFeatures) string {
+func (d *Page) catFeatureSummary(f identity.CatFeatures) string {
 	parts := []string{
 		d.tr(catEarNames[f.Ears&3]),
 		d.tr(catEyeNames[f.Eyes&3]),
@@ -305,7 +305,7 @@ func (d *viewState) catFeatureSummary(f identity.CatFeatures) string {
 	return strings.Join(parts, " · ")
 }
 
-func (d *viewState) catAccessibilityLabel(f identity.CatFeatures) string {
+func (d *Page) catAccessibilityLabel(f identity.CatFeatures) string {
 	return d.tr("配对小猫") + "：" + d.catFeatureSummary(f)
 }
 
@@ -331,7 +331,7 @@ func newFingerprintPanelState() *fingerprintPanelState {
 	}
 }
 
-func (d *viewState) fingerprintSectionCard(k desktopkit.Kit, stateKey, title, subtitle, fp string, mode fpVisualMode) {
+func (d *Page) fingerprintSectionCard(k desktopkit.Kit, stateKey, title, subtitle, fp string, mode fpVisualMode) {
 	card := deviceSectionCard(k).Key("fp-card:" + stateKey).Style(s.Gap(14))
 	state := newFingerprintPanelState()
 	card.Children(func() {
@@ -344,7 +344,7 @@ func (d *viewState) fingerprintSectionCard(k desktopkit.Kit, stateKey, title, su
 	})
 }
 
-func (d *viewState) fingerprintVisualPanel(k desktopkit.Kit, stateKey, fp string, inInspector bool, mode fpVisualMode) {
+func (d *Page) fingerprintVisualPanel(k desktopkit.Kit, stateKey, fp string, inInspector bool, mode fpVisualMode) {
 	if _, err := identity.CatFeaturesFromFingerprint(fp); err != nil {
 		if fp != "" {
 			k.Text(fp, desktopkit.TextProps{Monospace: true})
@@ -359,7 +359,7 @@ func (d *viewState) fingerprintVisualPanel(k desktopkit.Kit, stateKey, fp string
 	})
 }
 
-func (d *viewState) fingerprintModeSwitcher(k desktopkit.Kit, state *fingerprintPanelState) ui.Element {
+func (d *Page) fingerprintModeSwitcher(k desktopkit.Kit, state *fingerprintPanelState) ui.Element {
 	return ui.Row().Style(s.Wrap(true), s.Gap(2), s.Padding(3), s.Radius(9), s.NoShrink(true), s.Background(k.Color("background-tertiary-default"))).Children(func() {
 		for tab, source := range []string{"像素猫", "核对猫码", "完整指纹"} {
 			label := d.tr(source)
@@ -371,9 +371,9 @@ func (d *viewState) fingerprintModeSwitcher(k desktopkit.Kit, state *fingerprint
 							return s.Of()
 						}
 						if k.Dark {
-							return s.Background(deviceCardBg(k))
+							return s.Background(k.CardSurface())
 						}
-						return s.Of(s.Background(deviceCardBg(k)), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .08)}))
+						return s.Of(s.Background(k.CardSurface()), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .08)}))
 					})).
 				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
 			btn.Children(func() {
@@ -396,7 +396,7 @@ func (d *viewState) fingerprintModeSwitcher(k desktopkit.Kit, state *fingerprint
 	})
 }
 
-func (d *viewState) fingerprintVisualBody(k desktopkit.Kit, fp string, _ bool, mode fpVisualMode, state *fingerprintPanelState) {
+func (d *Page) fingerprintVisualBody(k desktopkit.Kit, fp string, _ bool, mode fpVisualMode, state *fingerprintPanelState) {
 	features, err := identity.CatFeaturesFromFingerprint(fp)
 	if err != nil {
 		if fp != "" {
@@ -409,7 +409,7 @@ func (d *viewState) fingerprintVisualBody(k desktopkit.Kit, fp string, _ bool, m
 	})
 }
 
-func (d *viewState) fingerprintVisualInner(k desktopkit.Kit, fp string, features identity.CatFeatures, mode fpVisualMode, state *fingerprintPanelState) {
+func (d *Page) fingerprintVisualInner(k desktopkit.Kit, fp string, features identity.CatFeatures, mode fpVisualMode, state *fingerprintPanelState) {
 	ui.DynamicOn(state.tab.Get, func(tab int) {
 		switch tab {
 		case 0:
@@ -429,7 +429,7 @@ func (d *viewState) fingerprintVisualInner(k desktopkit.Kit, fp string, features
 				})
 				ui.Column().Key("instructions").Style(s.Grow(1), s.MinWidth(180), s.Gap(8)).Children(func() {
 					ui.Text(d.tr("使用另一台设备扫描此核对猫码")).Key("title").Style(s.FontSize(14), s.FontWeight(650), s.TextColor(k.Color("text-primary")))
-					k.Text(d.tr("用另一台设备扫描猫码以核对完整指纹。"), footnote).Key("desc")
+					k.Text(d.tr("用另一台设备扫描猫码以核对完整指纹。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("desc")
 					ui.Row().Key("acts").Style(s.Wrap(true), s.Gap(8), s.Padding(2, 0, 0, 0), s.Align(s.Center)).Children(func() {
 						d.fingerprintCopyButton(k, fp)
 						k.Button(d.tr("返回像素猫"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall}).
@@ -448,7 +448,7 @@ func (d *viewState) fingerprintVisualInner(k desktopkit.Kit, fp string, features
 	})
 }
 
-func (d *viewState) fingerprintCatStage(k desktopkit.Kit, f identity.CatFeatures, mode fpVisualMode, state *fingerprintPanelState) {
+func (d *Page) fingerprintCatStage(k desktopkit.Kit, f identity.CatFeatures, mode fpVisualMode, state *fingerprintPanelState) {
 	traits := []struct{ label, value string }{
 		{"耳朵", catEarNames[f.Ears&3]},
 		{"眼睛", catEyeNames[f.Eyes&3]},
@@ -485,11 +485,11 @@ func (d *viewState) fingerprintCatStage(k desktopkit.Kit, f identity.CatFeatures
 			})
 			switch mode {
 			case fpVisualApproval:
-				k.Text(d.tr("和对方屏幕上的猫一样吗？"), footnote)
+				k.Text(d.tr("和对方屏幕上的猫一样吗？"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
 			case fpVisualWait:
-				k.Text(d.tr("在对方设备上核对同一只猫"), footnote)
+				k.Text(d.tr("在对方设备上核对同一只猫"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
 			default:
-				k.Text(d.tr("悬停上方特征标签可在小猫身上高亮对应部位；完整 128 位核验请切换「核对猫码」或「完整指纹」。"), footnote)
+				k.Text(d.tr("悬停上方特征标签可在小猫身上高亮对应部位；完整 128 位核验请切换「核对猫码」或「完整指纹」。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
 			}
 		})
 		base := catBitmap(f)
@@ -499,7 +499,7 @@ func (d *viewState) fingerprintCatStage(k desktopkit.Kit, f identity.CatFeatures
 	})
 }
 
-func (d *viewState) fingerprintTraitChip(k desktopkit.Kit, state *fingerprintPanelState, hovered *ui.Signal[int], i int, label, value string) {
+func (d *Page) fingerprintTraitChip(k desktopkit.Kit, state *fingerprintPanelState, hovered *ui.Signal[int], i int, label, value string) {
 	accessLabel := d.tr(label) + " · " + d.tr(value)
 	selected := func() bool { return state.feature.Get() == i }
 	active := func() bool { return selected() || hovered.Get() == i }
@@ -511,7 +511,7 @@ func (d *viewState) fingerprintTraitChip(k desktopkit.Kit, state *fingerprintPan
 			return k.Color(fallback)
 		}
 	}
-	bg, _ := deviceAccentSurface(k)
+	bg, _ := desktopkit.AccentSurface(k)
 	chip := ui.ButtonBase().Key(i).Label(accessLabel).AccessSelected(selected).
 		Style(s.Height(28), s.Padding(0, 10), s.Radius(8), s.Gap(5), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 			s.BorderWidth(1), s.BorderColor(tone("separator-border")),
@@ -519,7 +519,7 @@ func (d *viewState) fingerprintTraitChip(k desktopkit.Kit, state *fingerprintPan
 				if active() {
 					return bg
 				}
-				return deviceCardBg(k)
+				return k.CardSurface()
 			})).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
 	chip.Children(func() {
@@ -541,7 +541,7 @@ func (d *viewState) fingerprintTraitChip(k desktopkit.Kit, state *fingerprintPan
 	})
 }
 
-func (d *viewState) fingerprintCatStageImage(f identity.CatFeatures, state *fingerprintPanelState, hovered *ui.Signal[int], base *ui.Bitmap, width, height float32) {
+func (d *Page) fingerprintCatStageImage(f identity.CatFeatures, state *fingerprintPanelState, hovered *ui.Signal[int], base *ui.Bitmap, width, height float32) {
 	ui.Image(func() ui.ImageSource {
 		feature := state.feature.Get()
 		if index := hovered.Get(); index >= 0 {
@@ -580,7 +580,7 @@ func fingerprintQRImage(fp string, f identity.CatFeatures) *image.NRGBA {
 	if err != nil {
 		return nil
 	}
-	img := encodeQRMatrixImage(payload, qrcode.Highest, pairingQRMinPixels)
+	img := desktopkit.EncodeQRMatrixImage(payload, qrcode.Highest, pairingQRMinPixels)
 	if img == nil {
 		return nil
 	}
@@ -592,7 +592,7 @@ func fingerprintQRImage(fp string, f identity.CatFeatures) *image.NRGBA {
 	return img
 }
 
-func (d *viewState) fingerprintGrid(k desktopkit.Kit, fp string, checked *ui.Signal[uint8]) {
+func (d *Page) fingerprintGrid(k desktopkit.Kit, fp string, checked *ui.Signal[uint8]) {
 	compact, _ := identity.NormalizeFingerprint(fp)
 	okBg, okFg, okDot := statusPillColors(k, desktopkit.StatusPositive)
 	ui.Column().Style(s.Gap(8)).Children(func() {
@@ -610,7 +610,7 @@ func (d *viewState) fingerprintGrid(k desktopkit.Kit, fp string, checked *ui.Sig
 							return normal
 						}
 					}
-					_, hoverEdge := deviceAccentSurface(k)
+					_, hoverEdge := desktopkit.AccentSurface(k)
 					hovered := ui.NewSignal(false)
 					edge := desktopkit.CardBorder(k)
 					border := func() s.Color {
@@ -624,7 +624,7 @@ func (d *viewState) fingerprintGrid(k desktopkit.Kit, fp string, checked *ui.Sig
 					}
 					cell := ui.ButtonBase().Key(i).Label(group).AccessSelected(selected).
 						Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(36), s.Radius(9), s.Justify(s.Center), s.Align(s.Center),
-							s.Background(pick(deviceCardBg(k), okBg)), s.BorderWidth(1.5),
+							s.Background(pick(k.CardSurface(), okBg)), s.BorderWidth(1.5),
 							s.BorderColor(border)).OnHover(hovered.Set).
 						FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
 					cell.Children(func() {
@@ -644,11 +644,11 @@ func (d *viewState) fingerprintGrid(k desktopkit.Kit, fp string, checked *ui.Sig
 	})
 }
 
-func (d *viewState) fingerprintCopyButton(k desktopkit.Kit, fp string) {
+func (d *Page) fingerprintCopyButton(k desktopkit.Kit, fp string) {
 	k.Button(d.tr("复制指纹"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Icon: desktopkit.IconCopy}).
 		Key("copy-fp").Style(s.AlignSelf(s.Start)).OnClick(func() {
 		d.copyDeviceText(fp, "已复制设备指纹")
-		d.toastSuccess(d.tr(d.deviceNote), desktopkit.ToastOptions{ID: "device-fingerprint-copied"})
+		d.host.ShowSuccess(d.tr(d.deviceNote), "device-fingerprint-copied")
 	})
 }
 
@@ -685,7 +685,7 @@ func deviceCategoryBadgeStyle(k desktopkit.Kit, kind engineapi.DeviceKind) (icon
 		bg, fg = k.TagTint("purple")
 		return desktopkit.IconTablet, bg, fg, fg.Alpha(0.35), false
 	default:
-		return desktopkit.IconUnknown, deviceCardBg(k), k.Color("text-secondary"), k.Color("border-button-hover"), true
+		return desktopkit.IconUnknown, k.CardSurface(), k.Color("text-secondary"), k.Color("border-button-hover"), true
 	}
 }
 

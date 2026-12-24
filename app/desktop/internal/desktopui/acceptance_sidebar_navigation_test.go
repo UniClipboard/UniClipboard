@@ -316,17 +316,17 @@ func scenarioSidebarNavigation(t *testing.T) {
 // status after an update, or route the header command to the tag manager.
 func checkSidebarDevices(t *testing.T, theme string) {
 	d := newFixtureDesktop(t, "history", theme)
-	connecting := deviceBinding{state: engineapi.BindingAuthorized, syncEnabled: true, connection: string(engineapi.Connecting)}
+	connecting := engineapi.DeviceBinding{State: engineapi.BindingAuthorized, SyncEnabled: true, Connection: engineapi.Connecting}
 	d.devices = []device{
 		{id: "local", name: "This computer"},
-		{id: "win", name: "Workstation", deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSWindows}, online: true, bindings: []deviceBinding{connecting}},
-		{id: "mac", name: "Laptop", deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}, bindings: []deviceBinding{connecting}},
+		{id: "win", name: "Workstation", deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSWindows}, online: true, connecting: sourceConnecting([]engineapi.DeviceBinding{connecting})},
+		{id: "mac", name: "Laptop", deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}, connecting: sourceConnecting([]engineapi.DeviceBinding{connecting})},
 		{id: "linux", name: "Server", deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSLinux}},
 		{id: "phone", name: "Mobile", deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSAndroid}},
-		{id: "legacy", name: "Older peer", bindings: []deviceBinding{
-			{state: engineapi.BindingAuthorized, connection: string(engineapi.Connecting)},
-			{state: engineapi.BindingPending, syncEnabled: true, connection: string(engineapi.Connecting)},
-		}},
+		{id: "legacy", name: "Older peer", connecting: sourceConnecting([]engineapi.DeviceBinding{
+			{State: engineapi.BindingAuthorized, Connection: engineapi.Connecting},
+			{State: engineapi.BindingPending, SyncEnabled: true, Connection: engineapi.Connecting},
+		})},
 	}
 	tt := ui.NewTesterWith(func() { d.view() }, 1100, 900, ui.TesterOptions{Dark: theme == "dark"})
 	proof.Capture(t, tt)
@@ -375,14 +375,14 @@ func checkSidebarDevices(t *testing.T, theme string) {
 		t.Error("connection icon did not show its tooltip on hover")
 	}
 	tt.MoveTo(ui.Point{X: 500, Y: 400})
-	d.devices[2].bindings = nil
+	d.devices[2].connecting = false
 	// Publish the fixture change through the retained sidebar's view revision.
 	d.publishView()
 	tt.Frame()
 	if updated := deviceRow("Laptop", "macOS", "离线"); updated != laptop {
 		t.Errorf("status change moved the device row: before=%+v after=%+v", laptop, updated)
 	}
-	d.devices[2].bindings = []deviceBinding{connecting}
+	d.devices[2].connecting = sourceConnecting([]engineapi.DeviceBinding{connecting})
 	d.publishView()
 	tt.Frame()
 	if err := tt.Click("Laptop"); err != nil || d.search.sourceID() != "mac" {

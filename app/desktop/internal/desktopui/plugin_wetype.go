@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/plugins"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
 	"github.com/uniclipboard/unic/internal/localdata"
@@ -24,10 +25,11 @@ func isWeType(item localdata.PluginInfo) bool {
 	return item.ExternalChannels && item.ImplementationID == "unic.wxime"
 }
 
-func (d *viewState) channelForPlugin(id string) *externalChannel {
-	for i := range d.channels {
-		if d.channels[i].backendID == id {
-			return &d.channels[i]
+func (d *viewState) channelForPlugin(id string) *desktopmodel.ExternalChannel {
+	channels := d.live.Devices.Channels()
+	for i := range channels {
+		if channels[i].BackendID == id {
+			return &channels[i]
 		}
 	}
 	return nil
@@ -44,7 +46,7 @@ func (d *viewState) weTypePairingContent(k desktopkit.Kit, item localdata.Plugin
 		ui.DynamicOn(func() connection {
 			d.updates.plugins.Signal().Get()
 			if ch := d.channelForPlugin(item.ID); ch != nil {
-				return connection{true, ch.enabled, ch.name}
+				return connection{true, ch.Enabled, ch.Name}
 			}
 			return connection{}
 		}, func(channel connection) {
@@ -149,9 +151,6 @@ func (d *viewState) pairWeType(id string, resume bool) {
 		finish := run(ctx)
 		return func() {
 			result := finish()
-			if result == plugins.Paired {
-				d.projectChannels()
-			}
 			l.stopBusy()
 			l.Events.Request(refresh.Devices | refresh.Plugins)
 			if d.pluginSettings.id != id || p.attempt != attempt {

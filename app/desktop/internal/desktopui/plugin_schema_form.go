@@ -741,7 +741,7 @@ func (d *viewState) pluginFormTopLevel(k desktopkit.Kit, item localdata.PluginIn
 
 func (d *viewState) pluginFormNestedObject(k desktopkit.Kit, root plugins.Object, disabled func() bool) {
 	names, groups, texts := orderedSchemaGroups(root.Schema, d.currentLanguage())
-	ui.Column().Key("nested-card").Style(s.MinWidth(0), s.Radius(8), s.Background(deviceInsetBg(k, false)), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Overflow(s.Clip)).Dividers(s.Rule{Width: 1, Color: desktopkit.CardBorder(k)}).Children(func() {
+	ui.Column().Key("nested-card").Style(s.MinWidth(0), s.Radius(8), s.Background(desktopkit.InsetSurface(k, false)), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Overflow(s.Clip)).Dividers(s.Rule{Width: 1, Color: desktopkit.CardBorder(k)}).Children(func() {
 		for _, group := range names {
 			if group != "" {
 				ui.Box().Key("ng-" + group).Style(s.Padding(8, 14)).Children(func() {

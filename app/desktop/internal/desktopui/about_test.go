@@ -72,8 +72,7 @@ func newTestAboutLive(t *testing.T) (*Desktop, *viewState) {
 		theme:  "light",
 		layout: "list",
 		nav:    desktopkit.NavState{Value: "all"}, settings: desktopkit.NavState{Value: "about"},
-		deviceList: desktopkit.SourceState{Value: "local"},
-		gridSize:   .4,
+		gridSize: .4,
 
 		about: aboutState{
 			version:     "2.0.0",

@@ -47,9 +47,9 @@ paths:
   - app/desktop/internal/desktopapp/plugins
   - app/desktop/internal/desktopmodel/devices.go
   - app/desktop/internal/desktopui/live_devices.go
-  - app/desktop/internal/desktopui/devices.go
-  - app/desktop/internal/desktopui/fingerprint_cat.go
-  - app/desktop/internal/desktopui/pairing_qr.go
+  - app/desktop/internal/desktopui/internal/devices/devices.go
+  - app/desktop/internal/desktopui/internal/devices/fingerprint_cat.go
+  - app/desktop/internal/desktopui/internal/devices/pairing_qr.go
   - app/expo/src/screens/pairing/fingerprintCat.ts
   - app/expo/src/screens/pairing/FingerprintCatSvg.tsx
   - app/expo/src/screens/pairing/FingerprintVerifyPanel.tsx
@@ -144,11 +144,15 @@ For noninteractive joins or `--json` mode, the CLI prints manual approval instru
 The desktop process owns no second Engine or identity store.
 The normal desktop uses the approved mygo composition and opens history directly.
 The [device session](../../app/desktop/internal/desktopapp/devices/session.go) refreshes peers and pending requests from service status. A history-only refresh leaves them alone. The session retains a private snapshot of the reviewed fingerprint, device revision and binding revisions. An unchanged request keeps its review version. A changed or reappearing request requires fresh confirmation.
+The [Devices page](../../app/desktop/internal/desktopui/internal/devices/page.go)
+keeps fingerprint verification progress only for the displayed review version.
+Changing the invitation, opening inline approval or leaving the workspace
+discards the invitation bitmap and its payload.
 The [approval workflow](../../app/desktop/internal/desktopapp/devices/approval.go) checks the displayed identity, revision and review version before building an approval from the private snapshot. The view submits the user's choice. A pending request never admits itself. Service replacement invalidates outstanding device results.
 While an invitation or a join-wait task is open and a request is pending, the desktop shows the approval (name, fingerprint, Accept and Reject) inside that task panel. The user does not return to the device sheet. A successful `Approve` closes the task and selects the new device. Reject closes the task. The device sheet still lists pending requests as a fallback.
 The Desktop and Expo add-device screens open on Nearby. A four-digit label identifies a choice within a two-minute display window. It grants no trust and cannot replace a pairing code or ticket. Desktop uses the local service and Expo uses the in-process binding to open the same [Engine window](../contracts/engine-contract.md#nearby-pairing). Both hosts can initiate first contact or review a proven incoming peer. Approval uses the live request, fingerprint and revisions. Only mutual readiness admits the selected socket. Code and ticket entry remain independent.
 
-Inside the desktop invitation panel (`desktopui/devices.go`, `desktopui/pairing_qr.go`), desktop renders a local, integer-scaled QR code for mobile scanning alongside both the 6-digit pairing code (`NNN-NNN`) and the explicit full pairing ticket (`unic-pair:…`). Generating the QR code never performs network I/O or logs the secret, and closing, cancelling, switching channels, or entering inline approval clears the cached QR bitmap and secret payload immediately.
+Inside the desktop invitation panel (`desktopui/internal/devices/devices.go`, `desktopui/internal/devices/pairing_qr.go`), desktop renders a local, integer-scaled QR code for mobile scanning alongside both the 6-digit pairing code (`NNN-NNN`) and the explicit full pairing ticket (`unic-pair:…`). Generating the QR code never performs network I/O or logs the secret, and closing, cancelling, switching channels, or entering inline approval clears the cached QR bitmap and secret payload immediately.
 The host applies the global file-sync switch when projecting backend policy; this restriction does not grant or revoke device trust.
 A newly trusted device emits the categorical `pairing_completed` product event after the trust transaction succeeds.
 The event contains no device identity, fingerprint, binding context or pairing material. See [observability](observability.md).

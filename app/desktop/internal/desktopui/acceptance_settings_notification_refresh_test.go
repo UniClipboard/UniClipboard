@@ -30,7 +30,6 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			d := newFixtureDesktop(t, "settings", "light")
-			d.pending = nil
 			cfg := config.Default()
 			cfg.Desktop.Language = tc.language
 			d.live = fixtureBinding(&fixtureOptions{

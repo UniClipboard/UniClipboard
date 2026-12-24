@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -51,6 +52,7 @@ func TestLanApprovalPrimaryHierarchyAndScopeSelection(t *testing.T) {
 		jobs:    make(chan func(context.Context) func(), 4),
 		results: make(chan func(), 8),
 	})
+	d.bindDevices()
 	status := api.Status{Pending: []api.PendingPeer{
 		{
 			ID:           "iphone-new",
@@ -64,9 +66,9 @@ func TestLanApprovalPrimaryHierarchyAndScopeSelection(t *testing.T) {
 			},
 		}}}
 	fixtureSession(d.live).Devices.Accept(status, false)
-	d.projectPending()
+	d.peers.Observe("")
 	go fixtureSession(d.live).Work()
-	d.deviceList.Value = "pending:iphone-new"
+	d.peers.Select("pending:iphone-new")
 
 	drain := func() {
 		t.Helper()
@@ -159,7 +161,8 @@ func TestLanApprovalTrustedInlineAndWaitingCancel(t *testing.T) {
 		jobs:    make(chan func(context.Context) func(), 4),
 		results: make(chan func(), 8),
 	})
-	status := api.Status{Pending: []api.PendingPeer{
+	d.bindDevices()
+	status := api.Status{Peers: fixtures.Desktop("light").Status.Peers, Pending: []api.PendingPeer{
 		{
 			ID:           "linux",
 			Name:         "Linux Desktop",
@@ -172,9 +175,9 @@ func TestLanApprovalTrustedInlineAndWaitingCancel(t *testing.T) {
 			},
 		}}}
 	fixtureSession(d.live).Devices.Accept(status, false)
-	d.projectPending()
+	d.peers.Observe("")
 	go fixtureSession(d.live).Work()
-	d.deviceList.Value = "linux"
+	d.peers.Select("linux")
 
 	tt := ui.NewTester(func() { d.view() }, 1120, 760)
 	if !tt.HasText("允许局域网直连") || !tt.HasText("已信任设备") {
@@ -190,7 +193,7 @@ func TestLanApprovalTrustedInlineAndWaitingCancel(t *testing.T) {
 	// Waiting state shows cancel without destructive device removal.
 	status.Pending[0].LANRequestSent = true
 	fixtureSession(d.live).Devices.Accept(status, false)
-	d.projectPending()
+	d.peers.Observe("")
 	d.publishView()
 	tt.Frame()
 

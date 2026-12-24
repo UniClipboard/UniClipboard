@@ -4,10 +4,9 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
-
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cloud"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
 )
 
 type settingsSectionSpec struct {
@@ -111,17 +110,12 @@ func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, s
 }
 
 func (d *viewState) openPluginSettings(instanceID string) {
-	if d.deviceTask != "" {
-		d.setDeviceTask("")
-	}
 	d.quickLook = false
 	d.tagsOpen = false
 	d.tagEditor = tagEditorState{}
 	d.actionResult = actionResultState{}
 	d.confirm = nil
 	d.activateWorkspace("plugins")
-	d.renaming = false
-	d.deviceDetailOpen = false
 	if old := d.pluginSettings.management; old != nil {
 		d.live.Plugins.Cancel()
 		old.clear()

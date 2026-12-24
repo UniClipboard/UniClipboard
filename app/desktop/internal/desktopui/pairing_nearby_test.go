@@ -91,17 +91,20 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 
 			// 3. Connect sub-view rejects 4-digit temporary numeric labels.
 			d.live.Devices.Discovery.State.Status = "ready"
-			d.setDeviceTask("connect")
+			if err := tt.Click("输入对方配对码"); err != nil {
+				t.Fatal(err)
+			}
 			tt.Advance(250 * time.Millisecond)
-			d.connectInput = "4821"
-			d.publishView()
+			tt.Type("4821")
 			tt.Frame()
 			if !tt.HasText("这是 4 位临时标识，不能作为配对码输入。请返回「附近的设备」直接点击连接。") {
 				t.Fatalf("missing 4-digit temp label guard message: %v", tt.Texts())
 			}
 
 			// 4. Inline spacious 3-beat LAN approval modal.
-			d.setDeviceTask("nearby")
+			if err := tt.Click("附近设备"); err != nil {
+				t.Fatal(err)
+			}
 			d.live.Devices.Discovery.State.Status, d.live.Devices.Discovery.State.PeerID = "review", "iphone-nearby"
 			fixtureSession(d.live).Devices.Accept(api.Status{Pending: []api.PendingPeer{{
 				ID:           "iphone-nearby",
@@ -113,7 +116,7 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 					{ID: "b-lan-1", InstanceID: engineapi.LANInstance, State: engineapi.BindingPending, Revision: 1},
 				},
 			}}}, false)
-			d.projectPending()
+			d.peers.Observe("")
 			d.publishView()
 			tt.Advance(250 * time.Millisecond)
 			if !tt.HasText("两台设备上的小猫一致吗？") || !tt.HasText("允许局域网直连") {

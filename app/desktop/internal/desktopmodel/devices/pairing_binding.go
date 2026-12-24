@@ -11,6 +11,9 @@ import (
 
 // PairingState is borrowed read-only on the serial owner.
 type PairingState struct {
+	// One capability snapshot feeds the pairing controls, plugin icons and restart notice.
+	Channels                       []desktopmodel.SyncChannel
+	RestartPending                 bool
 	Backend                        string
 	Join                           *Join
 	Code                           string
@@ -25,7 +28,7 @@ type Pairing struct {
 }
 
 type PairingActions interface {
-	SyncChannels(saved *form.Snapshot, backends []localdata.SyncBackendInfo, plugins []localdata.PluginInfo) ([]desktopmodel.SyncChannel, bool)
+	UpdateChannels(saved *form.Snapshot, backends []localdata.SyncBackendInfo, plugins []localdata.PluginInfo)
 	Close()
 	ResetInvitation()
 	Deadline(visible, ticket bool) time.Time
@@ -33,4 +36,13 @@ type PairingActions interface {
 	ChangeBackend(id string, inviting bool) func(context.Context) func()
 	Cancel() func(context.Context) func()
 	Connect(input, candidateBackend string) Write
+}
+
+func (p *PairingState) Channel(id string) *desktopmodel.SyncChannel {
+	for i := range p.Channels {
+		if p.Channels[i].ID == id {
+			return &p.Channels[i]
+		}
+	}
+	return nil
 }

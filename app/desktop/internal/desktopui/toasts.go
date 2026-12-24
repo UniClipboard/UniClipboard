@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 )
 
@@ -142,8 +143,8 @@ func (d *viewState) syncStateToasts() {
 	windowFrameMismatch := d.windowFrame != nil && *d.windowFrame != l.Settings.View().Config.Desktop.SystemWindowFrame
 
 	switch {
-	case d.page == "devices" && d.restartPending:
-		if len(d.runningSyncChannels()) == 0 {
+	case d.page == "devices" && d.live.Devices.Pairing.RestartPending:
+		if !slices.ContainsFunc(d.live.Devices.Pairing.Channels, func(ch desktopmodel.SyncChannel) bool { return ch.State == "running" }) {
 			d.syncRestartToast(true, true, "devices-zero", d.tr("同步渠道配置已更改，请退出并重新启动桌面端以生效。"))
 		} else {
 			d.syncRestartToast(true, true, "devices-running", d.tr("同步渠道设置已保存，请退出并重新启动桌面端以生效。"))
@@ -172,7 +173,7 @@ func (d *viewState) syncStateToasts() {
 
 func (d *viewState) syncPendingDeviceToast() {
 	l := d.live
-	if l == nil || len(l.Devices.Reviews()) == 0 || len(d.pending) == 0 {
+	if l == nil || len(l.Devices.Reviews()) == 0 {
 		d.dismissedPending = ""
 		d.toasts.Dismiss(toastIDPendingDevices)
 		return
@@ -181,27 +182,28 @@ func (d *viewState) syncPendingDeviceToast() {
 		d.toasts.Dismiss(toastIDPendingDevices)
 		return
 	}
-	keys := make([]string, 0, len(d.pending))
-	for _, p := range d.pending {
-		keys = append(keys, fmt.Sprintf("%s:%d", p.id, p.revision))
+	reviews := l.Devices.Reviews()
+	keys := make([]string, 0, len(reviews))
+	for _, p := range reviews {
+		keys = append(keys, fmt.Sprintf("%s:%d", p.ID, p.Revision))
 	}
 	slices.Sort(keys)
 	key := strings.Join(keys, ",")
 	if d.dismissedPending == key {
 		return
 	}
-	first := d.pending[0]
+	first := reviews[0]
 	var title string
-	if len(d.pending) == 1 {
-		if d.isExistingPendingDevice(first.id) {
-			title = fmt.Sprintf("%s %s", first.name, d.tr("请求新增同步路径"))
+	if len(reviews) == 1 {
+		if first.Trusted {
+			title = fmt.Sprintf("%s %s", first.Name, d.tr("请求新增同步路径"))
 		} else {
-			title = fmt.Sprintf("%s %s", first.name, d.tr("请求加入同步网络"))
+			title = fmt.Sprintf("%s %s", first.Name, d.tr("请求加入同步网络"))
 		}
 	} else {
-		title = fmt.Sprintf(d.tr("%d 台设备正在等待批准"), len(d.pending))
+		title = fmt.Sprintf(d.tr("%d 台设备正在等待批准"), len(reviews))
 	}
-	targetID := first.id
+	targetID := first.ID
 	d.toasts.SyncPersistent(toastIDPendingDevices, title, desktopkit.ToastOptions{
 		Status:      desktopkit.ToastInformation,
 		Description: d.tr("请前往设备管理核对双端指纹后批准。"),

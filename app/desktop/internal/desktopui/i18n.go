@@ -111,34 +111,6 @@ func (d *historyView) displayDate(value string) string {
 	return value
 }
 
-func (d *historyView) displayRelativeTime(value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return ""
-	}
-	if value == "刚刚" {
-		return d.tr("刚刚")
-	}
-	for _, prefix := range []string{"今天 ", "昨天 "} {
-		if strings.HasPrefix(value, prefix) {
-			return d.tr(strings.TrimSpace(prefix)) + " " + strings.TrimPrefix(value, prefix)
-		}
-	}
-	if strings.HasSuffix(value, " 分钟前") {
-		n := strings.TrimSuffix(value, " 分钟前")
-		return strings.Replace(d.tr("%s 分钟前"), "%s", n, 1)
-	}
-	if strings.HasSuffix(value, " 小时前") {
-		n := strings.TrimSuffix(value, " 小时前")
-		return strings.Replace(d.tr("%s 小时前"), "%s", n, 1)
-	}
-	if strings.HasSuffix(value, " 天前") {
-		n := strings.TrimSuffix(value, " 天前")
-		return strings.Replace(d.tr("%s 天前"), "%s", n, 1)
-	}
-	return value
-}
-
 func (d *historyView) entryTitle(v entry) string {
 	if v.generatedTitle {
 		return d.tr(v.title)

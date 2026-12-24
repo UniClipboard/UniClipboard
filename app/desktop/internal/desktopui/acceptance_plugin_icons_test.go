@@ -87,7 +87,8 @@ func scenarioSharedPluginIcons(t *testing.T) {
 			d.externalPluginDetail(k, d.live.Market.Installed[0], settings.Fields(cfg))
 		}},
 		{"channel-detail", channelName, false, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.externalChannelDetail(k, channelID)
+			d.peers.Select("channel:" + channelID)
+			d.peers.Workspace(k, d.pageLayout(nil, nil)).Body()
 		}},
 		{"history-list-source", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.layout = "list"
@@ -117,11 +118,13 @@ func scenarioSharedPluginIcons(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "light")
 			d.language = "zh-CN"
 			d.devices = []device{{id: deviceID, deviceID: deviceID, name: deviceName}}
-			d.channels = []externalChannel{{id: channelID, name: channelName, backendID: instanceID, enabled: true}}
+
 			d.live = fixtureBinding(&fixtureOptions{
 				ctx: context.Background(), loaded: true, config: settings.New(config.State{Config: cfg}), market: marketplace.Session{SessionState: catalog.SessionState{Loaded: true}},
 				syncBackends: []api.SyncBackendInfo{{ID: instanceID, ImplementationID: pluginID, State: "running", ExternalChannels: true}},
 			})
+			fixtureSession(d.live).Devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: channelID, Kind: "external", Name: channelName, BackendID: instanceID, Enabled: true}}}, false)
+			d.bindDevices()
 			marketEntry, item := market, installed
 			if sample.inMarket {
 				marketEntry.IconPNG = fixtureIcon

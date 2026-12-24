@@ -3,7 +3,6 @@ package desktopui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"runtime"
 	"slices"
 	"strings"
@@ -34,15 +33,16 @@ type Desktop struct {
 
 // NewDesktop attaches an already composed, independent workspace.
 func NewDesktop(session window.Desktop, enabled bool) *Desktop {
-	d := &viewState{page: "history", theme: "system", layout: "list", nav: desktopkit.NavState{Value: "all"}, settings: desktopkit.NavState{Value: "general"}, deviceList: desktopkit.SourceState{Value: "local"}, gridSize: .4}
+	d := &viewState{page: "history", theme: "system", layout: "list", nav: desktopkit.NavState{Value: "all"}, settings: desktopkit.NavState{Value: "general"}, gridSize: .4}
 	d.live = bindBrowser(session.Browser)
 	d.live.Workspace = &session.Workspace
 	d.bindSettingsSessions()
+	d.bindDevices()
 	d.applySelection = d.applyListSelection
 	d.live.workspaceDeadline = d.workspaceDeadline
 	d.live.Events.Start(window.Observer{
 		Wake: d.live.wake, Update: d.applyWindowMetadata, Recover: d.recoverWorkspace,
-		AddingPath: func() bool { return d.deviceTaskForID != "" }, AuditChanged: func(lost bool) {
+		AddingPath: d.peers.AddingPath, AuditChanged: func(lost bool) {
 			if a := d.live.audit; a != nil {
 				a.Changed(lost)
 			}
@@ -99,8 +99,8 @@ func (s *Desktop) View() {
 
 func (d *viewState) applyLive() {
 	d.live.advance(d)
-	if d.pendingCountChanged != nil && len(d.pending) != d.lastPendingCount {
-		d.lastPendingCount = len(d.pending)
+	if d.pendingCountChanged != nil && len(d.live.Devices.Reviews()) != d.lastPendingCount {
+		d.lastPendingCount = len(d.live.Devices.Reviews())
 		d.pendingCountChanged(d.lastPendingCount)
 	}
 	benchNotifyView(&d.historyView)
@@ -167,7 +167,7 @@ func (s *Desktop) Close() {
 	s.d.notifications.Hide()
 	s.d.live.Devices.Discovery.Close()
 	s.d.live.Devices.Pairing.Close()
-	s.d.clearPairingQR()
+	s.d.peers.ClearInvitation()
 	if closeClipboard := s.d.live.closeClipboardFallback; closeClipboard != nil {
 		closeClipboard()
 	}
@@ -278,7 +278,7 @@ func (l *viewBinding) advance(d *viewState) {
 	l.loadSidebarCounts(&d.historyView)
 	l.loadDetail(&d.historyView)
 	l.releasePreviewHeap()
-	d.updateInvitation()
+	d.peers.UpdateInvitation()
 	if d.workspaceLayout != nil && d.page == "settings" && d.settings.Value == "diagnostics" && l.loaded {
 		d.checkDiagnostics()
 	}
@@ -289,60 +289,6 @@ func (d *historyView) liveQueryKey() string { return searchQueryKey(d.historySea
 
 func (d *historyView) unsupportedSearch() bool {
 	return slices.Contains(d.search.types, "code") || slices.Contains(d.search.types, "link")
-}
-
-func (d *historyView) projectLivePeer(p desktopmodel.Peer) device {
-	bindings := make([]deviceBinding, 0, len(p.Bindings))
-	for _, b := range p.Bindings {
-		impl := b.InstanceID
-		if ch := d.syncChannelByID(b.InstanceID); ch != nil && ch.ImplementationID != "" {
-			impl = ch.ImplementationID
-		}
-		bindings = append(bindings, deviceBinding{
-			id:               b.ID,
-			instanceID:       b.InstanceID,
-			implementationID: impl,
-			state:            b.State,
-			syncEnabled:      b.SyncEnabled,
-			policy:           b.Policy.Normalized(),
-			connection:       string(b.Connection),
-			connectionPath:   b.ConnectionPath,
-			latencyMs:        b.LatencyMs,
-			lastChecked:      formatLastActiveMs(b.LastCheckedMs),
-			revision:         b.Revision,
-			lastActive:       formatLastActiveMs(b.LastActiveMs),
-			lastError:        b.LastError,
-			relayRouteReady:  b.RelayRouteReady,
-		})
-	}
-	info := p.DeviceInfo
-	return device{
-		id:                p.ID,
-		name:              p.Name,
-		userName:          p.UserName,
-		reportedName:      p.ReportedName,
-		icon:              deviceKindIcon(info),
-		deviceInfo:        info,
-		syncCompatibility: p.SyncCompatibility,
-		online:            p.Connected,
-		lastSeen:          formatSeen(p.LastSeen),
-		fingerprint:       p.Fingerprint,
-		revision:          p.Revision,
-		bindings:          bindings,
-	}
-}
-
-func localDeviceInfo() engineapi.DeviceInfo {
-	switch runtime.GOOS {
-	case "windows":
-		return engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSWindows}
-	case "darwin":
-		return engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}
-	case "linux":
-		return engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSLinux}
-	default:
-		return engineapi.DeviceInfo{Kind: engineapi.DeviceKindUnknown, OS: engineapi.DeviceOSUnknown}
-	}
 }
 
 func deviceKindIcon(info *engineapi.DeviceInfo) desktopkit.IconName {
@@ -419,39 +365,6 @@ func formatDate(ms int64) string {
 	return t.Format("2006-01-02 15:04")
 }
 
-func formatSeen(sec int64) string {
-	if sec <= 0 {
-		return ""
-	}
-	return formatRelativeAt(time.Unix(sec, 0), time.Now())
-}
-
-func formatLastActiveMs(ms int64) string {
-	if ms <= 0 {
-		return ""
-	}
-	return formatRelativeAt(time.UnixMilli(ms), time.Now())
-}
-
-func formatRelativeAt(t, now time.Time) string {
-	t = t.In(now.Location())
-	diff := now.Sub(t)
-	if diff < time.Minute && diff > -time.Minute {
-		return "刚刚"
-	}
-	if diff >= time.Minute && diff < time.Hour {
-		return fmt.Sprintf("%d 分钟前", int(diff/time.Minute))
-	}
-	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	if !t.Before(day) && !t.After(now.Add(time.Minute)) {
-		return "今天 " + t.Format("15:04")
-	}
-	if !t.Before(day.AddDate(0, 0, -1)) && t.Before(day) {
-		return "昨天 " + t.Format("15:04")
-	}
-	return t.Format("2006-01-02 15:04")
-}
-
 func (l *viewBinding) errorMessage(err error) string {
 	if errors.Is(err, history.ErrCopyUnsupported) {
 		return "此设备不支持复制该内容。"
@@ -493,9 +406,9 @@ func reasonMessage(reason string) string {
 func (d *viewState) projectLiveSyncChannels() {
 	l := d.live
 	previous := l.Devices.Pairing.Backend
-	d.syncChannels, d.restartPending = l.Devices.Pairing.SyncChannels(l.Settings.View(), l.syncBackends, l.Market.Installed)
+	l.Devices.Pairing.UpdateChannels(l.Settings.View(), l.syncBackends, l.Market.Installed)
 	if previous != l.Devices.Pairing.Backend {
-		d.clearPairingQR()
+		d.peers.ClearInvitation()
 	}
 }
 
@@ -640,10 +553,7 @@ func (d *viewState) recoverWorkspace() {
 	d.recoverSettingsPage()
 	d.projectLiveConfig()
 	d.retirePluginDetail()
-	d.clearPairingQR()
-	if d.deviceTask == "nearby" {
-		d.startNearby()
-	}
+	d.peers.Recover()
 }
 
 func (d *viewState) applyWindowMetadata(m window.Metadata) {
@@ -662,9 +572,19 @@ func (d *viewState) applyWindowMetadata(m window.Metadata) {
 	d.applyHistoryMetadata(m)
 	if m.Fields&refresh.Devices != 0 {
 		l.connected = true
-		d.applyWorkspaceDevices(m)
+		d.applyWorkspaceDevices(m.Joined)
 	}
 	if m.Fields&refresh.Candidates != 0 {
-		d.applyCandidates(m.Candidates)
+		d.peers.Candidates(m.Candidates)
 	}
+}
+
+func (d *viewState) channelDisplayName(id string) string {
+	if id == engineapi.LANInstance {
+		return d.tr("局域网直连")
+	}
+	if id == string(engineapi.BackendTailcat) {
+		return d.tr("跨网络同步")
+	}
+	return id
 }

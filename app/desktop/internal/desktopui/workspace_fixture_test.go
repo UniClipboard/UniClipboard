@@ -67,7 +67,8 @@ func openFixtureDesktop(t *testing.T, page string, data fixtures.Data) *Desktop 
 		desktop.Prewarm()
 		if desktop.d.live.loaded && !desktop.d.live.detailBusy {
 			if page == "devices" && len(data.Status.Peers) > 0 {
-				desktop.d.deviceList.Value = data.Status.Peers[0].ID
+				desktop.d.peers.Select(data.Status.Peers[0].ID)
+				desktop.d.peers.ResetNavigation()
 			}
 			desktop.d.detailOpen, desktop.d.inspector = false, false
 			return desktop
@@ -347,6 +348,7 @@ func fixtureView(d *viewState) *viewState {
 		d.live = fixtureBinding(&fixtureOptions{})
 	}
 	d.bindSettingsSessions()
+	d.bindDevices()
 	return d
 }
 
@@ -357,4 +359,13 @@ func fixtureDecoder(media *detailMedia) history.Decoder {
 	decoder := media.decoder()
 	decoder.Originals = previewhost.Originals
 	return decoder
+}
+
+func (d *historyView) deviceByID(id string) *device {
+	for i := range d.devices {
+		if d.devices[i].id == id {
+			return &d.devices[i]
+		}
+	}
+	return nil
 }

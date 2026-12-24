@@ -1,4 +1,4 @@
-package desktopui
+package devices
 
 import (
 	"fmt"
@@ -12,7 +12,7 @@ import (
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
-func (d *viewState) syncCompatibilityBadge(v device) (desktopkit.StatusTone, string, bool) {
+func (d *Page) syncCompatibilityBadge(v device) (desktopkit.StatusTone, string, bool) {
 	if v.syncCompatibility == nil {
 		return desktopkit.StatusNeutral, "", false
 	}
@@ -26,7 +26,7 @@ func (d *viewState) syncCompatibilityBadge(v device) (desktopkit.StatusTone, str
 	}
 }
 
-func (d *viewState) deviceUpgradeBadge(k desktopkit.Kit, tone desktopkit.StatusTone, tooltip string) {
+func (d *Page) deviceUpgradeBadge(k desktopkit.Kit, tone desktopkit.StatusTone, tooltip string) {
 	_, fg, _ := statusPillColors(k, tone)
 	ui.Row().Key("upgrade-badge").Tooltip(tooltip).AccessHidden(true).Style(
 		s.Width(18), s.Height(18),
@@ -85,7 +85,7 @@ func upgradeFloatOffset(elapsedSec float64) float32 {
 	}
 }
 
-func (d *viewState) deviceCompatPillAndPopover(k desktopkit.Kit, v *device) {
+func (d *Page) deviceCompatPillAndPopover(k desktopkit.Kit, v *device) {
 	if v == nil || v.syncCompatibility == nil {
 		return
 	}
@@ -114,7 +114,7 @@ func (d *viewState) deviceCompatPillAndPopover(k desktopkit.Kit, v *device) {
 		k.Icon(desktopkit.IconChevronDown, 10).Key("chev").Style(s.TextColor(fg.Alpha(0.8)))
 	})
 	pill.OnClick(func() {
-		defer d.publishView()
+		defer d.host.Publish()
 		if d.compatPopoverDeviceID == v.id {
 			d.compatPopoverDeviceID = ""
 		} else {
@@ -127,7 +127,7 @@ func (d *viewState) deviceCompatPillAndPopover(k desktopkit.Kit, v *device) {
 	}
 }
 
-func (d *viewState) renderDeviceCompatPopover(
+func (d *Page) renderDeviceCompatPopover(
 	k desktopkit.Kit,
 	v *device,
 	anchor ui.Element,
@@ -150,7 +150,7 @@ func (d *viewState) renderDeviceCompatPopover(
 	}
 
 	bg, fg, _ := statusPillColors(k, tone)
-	cardBg := deviceCardBg(k)
+	cardBg := k.CardSurface()
 	cardBorder := k.Color("border-button-hover")
 
 	ui.Overlay(func() {
@@ -158,7 +158,7 @@ func (d *viewState) renderDeviceCompatPopover(
 			s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0),
 		).OnClick(func() {
 			d.compatPopoverDeviceID = ""
-			d.publishView()
+			d.host.Publish()
 		})
 	})
 
@@ -171,7 +171,7 @@ func (d *viewState) renderDeviceCompatPopover(
 		panel.Key("compat-popover").Role(ui.RoleDialog).Label(title).
 			OverlayShortcut(0, ui.KeyEscape, func() {
 				d.compatPopoverDeviceID = ""
-				d.publishView()
+				d.host.Publish()
 			}).Style(
 			s.Width(264), s.Padding(12, 14), s.Radius(11), s.Gap(10),
 			s.Background(cardBg), s.BorderWidth(1), s.BorderColor(cardBorder),
@@ -209,20 +209,13 @@ func (d *viewState) renderDeviceCompatPopover(
 				}).Key("action").OnClick(func() {
 					d.compatPopoverDeviceID = ""
 					if isPeer {
-						d.refreshLiveDevices(v.id)
+						d.host.Refresh(v.id)
 					} else {
-						d.openLocalUpdateCheck()
+						d.host.CheckUpdate()
 					}
-					d.publishView()
+					d.host.Publish()
 				})
 			})
 		})
 	})
-}
-
-func (d *viewState) openLocalUpdateCheck() {
-	d.visitSettings("about")
-	if !d.live.busy {
-		d.showUpdateResult(d.live.Updates.Trigger())
-	}
 }

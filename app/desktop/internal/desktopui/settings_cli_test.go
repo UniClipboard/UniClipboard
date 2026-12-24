@@ -19,7 +19,6 @@ func newCLIInstallTestDesktop(t *testing.T, lang string) (*Desktop, *viewState, 
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	d := newFixtureDesktop(t, "settings", "light")
-	d.pending = nil
 	cfg := config.Default()
 	cfg.Desktop.Language = lang
 	d.live = fixtureBinding(&fixtureOptions{

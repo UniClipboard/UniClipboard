@@ -11,9 +11,9 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
-// SyncChannels combines running capabilities with inactive configured
+// UpdateChannels combines running capabilities with inactive configured
 // instances. A running backend always takes precedence over its manifest.
-func (p *Pairing) SyncChannels(saved *form.Snapshot, backends []api.SyncBackendInfo, plugins []api.PluginInfo) ([]desktopmodel.SyncChannel, bool) {
+func (p *Pairing) UpdateChannels(saved *form.Snapshot, backends []api.SyncBackendInfo, plugins []api.PluginInfo) {
 	const builtin = "builtin.tailcat"
 	cfg := &saved.Config
 	byID := make(map[string]api.PluginInfo, len(plugins))
@@ -59,7 +59,7 @@ func (p *Pairing) SyncChannels(saved *form.Snapshot, backends []api.SyncBackendI
 		p.ResetInvitation()
 		p.Backend = fallback
 	}
-	return channels, restart
+	p.Channels, p.RestartPending = channels, restart
 }
 
 func (s *Session) PairChannel(id, code string, resume bool) port.Write {

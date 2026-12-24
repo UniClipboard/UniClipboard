@@ -23,7 +23,6 @@ func newRestartNoticeTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 	d := fixtureView(&viewState{page: "settings",
 		theme:  "light",
 		layout: "list", settings: desktopkit.NavState{Value: "plugins"},
-		deviceList: desktopkit.SourceState{Value: "local"},
 	})
 	d.live = fixtureBinding(&fixtureOptions{
 		ctx: ctx,
@@ -153,8 +152,8 @@ func TestRestartWarningButtonInGeneralSettingsAndDevices(t *testing.T) {
 
 	// 2. Devices view sync-channel strip (both running and zero-channel states).
 	screen.d.page = "devices"
-	screen.d.restartPending = true
-	screen.d.syncChannels = []desktopmodel.SyncChannel{{ID: "builtin.tailcat", ImplementationID: "builtin.tailcat", State: "running", Restart: true}}
+	screen.d.live.Devices.Pairing.RestartPending = true
+	screen.d.live.Devices.Pairing.Channels = []desktopmodel.SyncChannel{{ID: "builtin.tailcat", ImplementationID: "builtin.tailcat", State: "running", Restart: true}}
 	screen.d.publishView()
 	tt.Frame()
 	if !tt.HasText("同步渠道设置已保存，请退出并重新启动桌面端以生效。") {
@@ -168,7 +167,7 @@ func TestRestartWarningButtonInGeneralSettingsAndDevices(t *testing.T) {
 	}
 	tt.Frame()
 
-	screen.d.syncChannels = []desktopmodel.SyncChannel{{ID: "builtin.tailcat", ImplementationID: "builtin.tailcat", State: "disabled", Restart: true}}
+	screen.d.live.Devices.Pairing.Channels = []desktopmodel.SyncChannel{{ID: "builtin.tailcat", ImplementationID: "builtin.tailcat", State: "disabled", Restart: true}}
 	screen.d.publishView()
 	tt.Frame()
 	if !tt.HasText("同步渠道配置已更改，请退出并重新启动桌面端以生效。") {

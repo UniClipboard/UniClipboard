@@ -1,4 +1,4 @@
-package desktopui
+package devices
 
 import (
 	"bytes"
@@ -42,9 +42,9 @@ func TestRenderCatImageDistinctSingleFeature(t *testing.T) {
 func TestFingerprintPanelSwitchesModesAndChecksGroups(t *testing.T) {
 	for _, selection := range []string{"linux", "pending:p1"} {
 		t.Run(selection, func(t *testing.T) {
-			d := newFixtureDesktop(t, "devices", "light")
+			d := newDeviceSurface(t, "light", nil)
 			d.deviceList.Value = selection
-			fingerprint := d.pending[1].fingerprint
+			fingerprint := d.pending[1].Fingerprint
 			if peer := d.deviceByID(selection); peer != nil {
 				fingerprint = peer.fingerprint
 			}
@@ -147,7 +147,7 @@ func TestCaptureFingerprintCatScreenshots(t *testing.T) {
 	}
 
 	// 1. Light: Pending approval in inspector (collapsed — cat only)
-	d := newFixtureDesktop(t, "devices", "light")
+	d := newDeviceSurface(t, "light", nil)
 	d.deviceList.Value = "pending:p1"
 	tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{})
 	tt.Frame()
@@ -161,14 +161,14 @@ func TestCaptureFingerprintCatScreenshots(t *testing.T) {
 	save(tt, "desktop-pending-expanded")
 
 	// 3. Light: Initiator waiting dialog
-	dWait := newFixtureDesktop(t, "devices", "light")
+	dWait := newDeviceSurface(t, "light", nil)
 	dWait.setDeviceTask("wait")
 	ttWait := ui.NewTesterWith(func() { dWait.view() }, 1120, 760, ui.TesterOptions{})
 	ttWait.Frame()
 	save(ttWait, "desktop-wait-dialog")
 
 	// 4. Dark: Trusted device detail with the default cat view
-	dDark := newFixtureDesktop(t, "devices", "dark")
+	dDark := newDeviceSurface(t, "dark", nil)
 	for _, dev := range dDark.devices {
 		if dev.id != "local" && dev.id != "work" && dev.fingerprint != "" {
 			dDark.deviceList.Value = dev.id

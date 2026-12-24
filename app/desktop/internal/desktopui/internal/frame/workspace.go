@@ -29,3 +29,11 @@ func (s *Revision) Publish() {
 		s.change.Set(s.change.Peek() + 1)
 	}
 }
+
+// Layout contains the dimensions used by the split view and its toolbar.
+// The sidebar can change while the page stays mounted.
+type Layout struct {
+	Scale, LeadingWidth, TrailingWidth      float32
+	Leading, Trailing, Compact, UltraNarrow bool
+	SidebarHidden                           func() bool
+}

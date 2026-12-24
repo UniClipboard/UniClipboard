@@ -320,12 +320,12 @@ func (d *viewState) rollbackExternalPlugin(id, displayName string) {
 }
 
 func pluginHowToCard(k desktopkit.Kit, steps []string) {
-	accentBg, accentEdge := deviceAccentSurface(k)
+	accentBg, accentEdge := desktopkit.AccentSurface(k)
 	accentFg := k.Color("accent-600")
 	if k.Dark {
 		accentFg = k.Color("accent-400")
 	}
-	ui.Column().Style(s.Padding(12, 14), s.Radius(12), s.Background(deviceInspectorCardBg(k)), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Gap(9)).Children(func() {
+	ui.Column().Style(s.Padding(12, 14), s.Radius(12), s.Background(k.SubtleCardSurface()), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Gap(9)).Children(func() {
 		for i, step := range steps {
 			ui.Row().Key(strconv.Itoa(i)).Style(s.Gap(9), s.Align(s.Start)).Children(func() {
 
@@ -344,7 +344,7 @@ func (d *viewState) marketplaceUpdateBanner(k desktopkit.Kit, updCount int) {
 		return
 	}
 	l := d.live
-	accentBg, accentEdge := deviceAccentSurface(k)
+	accentBg, accentEdge := desktopkit.AccentSurface(k)
 	accentFg := k.Color("accent-600")
 	if k.Dark {
 		accentFg = k.Color("accent-400")
@@ -524,7 +524,7 @@ func (d *viewState) marketplaceFilters(k desktopkit.Kit, query *ui.Signal[string
 				})
 			})
 			ui.Row().Key("market-cat-chips").Style(s.Wrap(true), s.Gap(6), s.Align(s.Center)).Children(func() {
-				accentBg, accentEdge := deviceAccentSurface(k)
+				accentBg, accentEdge := desktopkit.AccentSurface(k)
 				accentFg := k.Color("accent-600")
 				if k.Dark {
 					accentFg = k.Color("accent-400")
@@ -536,7 +536,7 @@ func (d *viewState) marketplaceFilters(k desktopkit.Kit, query *ui.Signal[string
 							if active() {
 								return accentBg
 							}
-							return deviceCardBg(k)
+							return k.CardSurface()
 						}), s.BorderWidth(1), s.BorderColor(func() s.Color {
 							if active() {
 								return accentEdge
@@ -602,7 +602,7 @@ func (d *viewState) marketplaceList(k desktopkit.Kit, entries func() []localdata
 						})
 					}, func() {
 						ui.Show(func() bool { return len(entries()) == 0 }, func() {
-							ui.Column().Key("market-empty").Style(s.Padding(32, 20), s.Radius(13), s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Align(s.Center), s.Gap(6)).Children(func() {
+							ui.Column().Key("market-empty").Style(s.Padding(32, 20), s.Radius(13), s.Background(k.CardSurface()), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Align(s.Center), s.Gap(6)).Children(func() {
 								k.Text(d.tr("无匹配插件"), desktopkit.TextProps{Emphasized: true}).Key("t")
 								k.Text(d.tr("尝试更换关键词或切换分类。"), secondary).Key("d")
 							})
@@ -681,9 +681,9 @@ func (d *viewState) marketplaceCardTitle(k desktopkit.Kit, entry localdata.Marke
 
 func (d *viewState) marketplaceCard(k desktopkit.Kit, entry localdata.MarketplaceEntry, featured bool) {
 	icon, tone := pluginPresentationIcon(entry.Category, entry.Capabilities, entry.Icon)
-	tile := ui.Column().Key(entry.ID).Style(s.MinWidth(0), s.Radius(16), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Background(deviceCardBg(k)), s.Hover(s.BorderColor(deviceCardBorderHover(k))))
+	tile := ui.Column().Key(entry.ID).Style(s.MinWidth(0), s.Radius(16), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Background(k.CardSurface()), s.Hover(s.BorderColor(k.Color("border-button-hover"))))
 	if featured {
-		accent, edge := deviceAccentSurface(k)
+		accent, edge := desktopkit.AccentSurface(k)
 		tile.Role(ui.RoleGroup).Label(d.tr("官方推荐")).Style(s.BorderColor(edge), ui.GradientFill(ui.LinearGradient{Angle: 110, Stops: []ui.GradientStop{{Color: accent, At: 0}, {Color: edge, At: 1}}}))
 	} else {
 		tile.Style(s.Basis(300), s.Grow(1))
@@ -1039,7 +1039,7 @@ func (d *viewState) pluginOrderDisplayName(id string) string {
 }
 
 func (d *viewState) pipelineOverviewCard(k desktopkit.Kit) {
-	accentBg, _ := deviceAccentSurface(k)
+	accentBg, _ := desktopkit.AccentSurface(k)
 	accentFg := k.Color("accent-600")
 	if k.Dark {
 		accentFg = k.Color("accent-400")
@@ -1054,7 +1054,7 @@ func (d *viewState) pipelineOverviewCard(k desktopkit.Kit) {
 		{"3", d.tr("本地保存"), true},
 		{"4", d.tr("同步发送 & 异步富化"), true},
 	}
-	ui.Column().Style(s.Padding(16, 18), s.Radius(13), s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Gap(12)).Children(func() {
+	ui.Column().Style(s.Padding(16, 18), s.Radius(13), s.Background(k.CardSurface()), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Gap(12)).Children(func() {
 		ui.Row().Key("pipeline-flow").Style(s.Wrap(true), s.Gap(6), s.Align(s.Center)).Children(func() {
 
 			for i, step := range pipeSteps {
@@ -1065,10 +1065,10 @@ func (d *viewState) pipelineOverviewCard(k desktopkit.Kit) {
 				numBg := accentBg
 				numFg := accentFg
 				if step.fixed {
-					numBg = deviceCardBg(k)
+					numBg = k.CardSurface()
 					numFg = k.Color("text-tertiary")
 				}
-				ui.Row().Key(fmt.Sprintf("step-%d", i)).Style(s.Padding(6, 10), s.Radius(9), s.Background(deviceInsetBg(k, false)), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Gap(7), s.Align(s.Center)).Children(func() {
+				ui.Row().Key(fmt.Sprintf("step-%d", i)).Style(s.Padding(6, 10), s.Radius(9), s.Background(desktopkit.InsetSurface(k, false)), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Gap(7), s.Align(s.Center)).Children(func() {
 
 					ui.Box().Key("n").Style(s.Width(18), s.Height(18), s.Radius(9), s.Background(numBg), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
 						k.Text(step.num, desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).Key("t").Style(s.TextColor(numFg))
@@ -1095,7 +1095,7 @@ func (d *viewState) renderPluginStageGroup(k desktopkit.Kit, key, title, footer,
 			pluginID := id
 			leading := func() {
 				ui.Row().Key("rank-ico-"+pluginID).Style(s.Gap(10), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-					ui.Box().Key("rank").Style(s.Width(24), s.Height(24), s.Radius(7), s.Background(deviceInsetBg(k, false)), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+					ui.Box().Key("rank").Style(s.Width(24), s.Height(24), s.Radius(7), s.Background(desktopkit.InsetSurface(k, false)), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
 						k.Text(strconv.Itoa(idx+1), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true}).Key("n")
 					})
 

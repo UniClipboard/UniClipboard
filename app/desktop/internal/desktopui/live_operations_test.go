@@ -135,11 +135,8 @@ func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
 			{id: "dev-mac", deviceID: "dev-mac", name: "Mac-mini.local", icon: desktopkit.IconDesktop, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}},
 		},
 
-		live: fixtureBinding(&fixtureOptions{}), channels: []externalChannel{
-			{id: "ch-wetype", name: "WeType"},
-		},
-	})
-
+		live: fixtureBinding(&fixtureOptions{})})
+	fixtureSession(d.live).Devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: "ch-wetype", Name: "WeType", Kind: "external"}}}, false)
 	iphone := d.deliveryTargetItem("op1", delivery.Target(engine.TargetStatus{
 		BackendID:    engineapi.BackendTailcat,
 		TargetKind:   engineapi.TargetDevice,

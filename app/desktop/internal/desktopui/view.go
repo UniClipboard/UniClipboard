@@ -2,7 +2,6 @@
 package desktopui
 
 import (
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -16,6 +15,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/notifications"
 	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	auditui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/audit"
+	deviceui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/devices"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/localdata"
@@ -65,81 +65,14 @@ type linkPreviewInfo struct {
 	thumbnail   *historyImage
 }
 
-type deviceBinding struct {
-	id               string
-	instanceID       string
-	implementationID string
-	state            string // authorized, pending
-	syncEnabled      bool
-	policy           engineapi.BindingSyncPolicy
-	connection       string // connected, connecting, disconnected
-	connectionPath   string // direct, derp, peer_relay, unknown, ""
-	latencyMs        int64
-	lastChecked      string
-	revision         int64
-	lastActive       string
-	lastError        string
-	relayRouteReady  bool
-}
-
-// device holds unified live and preview display state backed by Engine device/binding facts.
+// A source label is sufficient for history and the panel. Pairing and
+// binding presentation live only in the Devices page.
 type device struct {
-	id                string
-	name              string
-	userName          string
-	reportedName      string
-	deviceID          string
-	icon              desktopkit.IconName
-	deviceInfo        *engineapi.DeviceInfo
-	syncCompatibility *engineapi.SyncCompatibility
-	online            bool
-	lastSeen          string
-	fingerprint       string
-	revision          int64
-	bindings          []deviceBinding
-}
-
-func (v device) displayName() string {
-	if s := strings.TrimSpace(v.name); s != "" {
-		return s
-	}
-	if s := strings.TrimSpace(v.userName); s != "" {
-		return s
-	}
-	if s := strings.TrimSpace(v.reportedName); s != "" {
-		return s
-	}
-	return "未命名设备"
-}
-
-type externalChannel struct {
-	id               string
-	name             string
-	backendID        string
-	enabled          bool
-	autoApply        bool
-	remoteRevocation bool
-	revision         int64
-	lastSeen         string
-	lastError        string
-}
-
-type pendingDevice struct {
-	snapshot    desktopmodel.DeviceReview
-	review      *fingerprintPanelState
-	id          string
-	name        string
-	via         string
-	byCode      bool
-	fingerprint string
-	revision    int64
-	icon        desktopkit.IconName
-}
-
-type deviceCandidate struct {
-	id, name, introducer string
-	backendID            string
-	icon                 desktopkit.IconName
+	id, name, deviceID string
+	icon               desktopkit.IconName
+	deviceInfo         *engineapi.DeviceInfo
+	online, connecting bool
+	revision           int64
 }
 
 // Each opening binds its own history projections. Main-window controls
@@ -159,7 +92,6 @@ type historyView struct {
 	list                desktopkit.ListState
 	isQuickPanel        bool
 	entries             []entry
-	syncChannels        []desktopmodel.SyncChannel
 	devices             []device
 	selected            string
 	quickLook           bool
@@ -206,15 +138,13 @@ type viewState struct {
 	announcement                                                        announcementState
 	lightweightClose                                                    lightweightCloseState
 
-	stackPreview            *stackModePreviewPair
-	tagManager              tagManagerState
-	prevWorkspace           string
-	settings, pluginsNav    desktopkit.NavState
-	deviceList              desktopkit.SourceState
-	expandedBindings        map[string]bool
-	lanScopeReqID, lanScope string
+	stackPreview         *stackModePreviewPair
+	tagManager           tagManagerState
+	prevWorkspace        string
+	settings, pluginsNav desktopkit.NavState
 
-	channels                                                                 []externalChannel
+	peers *deviceui.Page
+
 	confirm                                                                  *desktopkit.AlertDialogProps
 	drawerSwitchDir                                                          int
 	sidebarHidden, detailOpen, inspector, tagsOpen, filterOpen, sortMenuOpen bool
@@ -229,15 +159,8 @@ type viewState struct {
 	dockCopiedUntil                                                          time.Time
 	compact, ultraNarrow                                                     bool
 	gridSize                                                                 float64
-	deviceTask, deviceTaskForID                                              string
-	fieldError                                                               string
-	deviceName                                                               string
-	pending                                                                  []pendingDevice
-	candidates                                                               []deviceCandidate
-	inviteMode, connectInput, renameValue, deviceNote                        string
-	compatPopoverDeviceID                                                    string
-	pairingQR                                                                pairingQRCache
-	renaming, deviceDetailOpen, restartPending                               bool
+
+	deviceName string
 }
 
 // SetPendingCountChanged registers a host callback notified whenever the number
@@ -269,10 +192,6 @@ func (d *viewState) publishViewState() {
 	if d.workspaceLayout != nil {
 		d.syncWorkspace()
 	}
-	if d.page != "devices" && d.deviceTask == "nearby" {
-		d.live.Devices.Discovery.Stop()
-		d.deviceTask = ""
-	}
 	if d.workspaceLayout != nil {
 		d.workspaceLayout.Set(workspaceLayout{d.page, d.compact, d.ultraNarrow})
 	}
@@ -290,7 +209,7 @@ func (d *viewState) activateWorkspace(page string) {
 	case "history":
 		d.leaveHistory()
 	case "devices":
-		d.leaveDevices()
+		d.peers.Leave()
 	case "plugins":
 		d.leavePlugins()
 	case "settings":
@@ -354,7 +273,7 @@ func (d *viewState) view() ui.Element {
 				ui.DynamicOn(workspace.Get, func(_ workspaceLayout) {
 					d.renderWorkspace(k, theme.scale)
 				})
-				d.deviceTaskSheet(k)
+				d.peers.Sheet(k)
 				d.waylandShortcutSheet(k)
 				d.backupImportDialog(k)
 				ui.DynamicOn(func() *desktopkit.AlertDialogProps {
@@ -394,7 +313,7 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 	}
 	ui.DynamicOn(func() shortcuts {
 		d.updates.shell.Signal().Get()
-		if d.confirm != nil || d.announcement.detailOpen || d.lightweightClose.open || d.deviceTask != "" ||
+		if d.confirm != nil || d.announcement.detailOpen || d.lightweightClose.open || d.peers.SheetOpen() ||
 			d.historyOwnsKeys() || d.settingsOwnKeys() || d.page == "audit" && d.audit != nil && d.audit.DialogOpen() {
 			return shortcuts{}
 		}
@@ -429,11 +348,17 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 				if c.ShortcutRepeated() || d.compact && !d.sidebarHidden {
 					return
 				}
-				d.devicesBack(c.Size().Peek().Width/scale < desktopkit.SinglePaneWidth)
+				d.peers.Back(c.Size().Peek().Width/scale < desktopkit.SinglePaneWidth)
 				d.publishView()
 			})
 		}
 	})
+}
+
+func (d *viewState) pageLayout(leading, trailing func()) frame.Layout {
+	return frame.Layout{Scale: zoomScale(d.zoomStep), LeadingWidth: d.hostLeadingW, TrailingWidth: d.hostTrailingW,
+		Leading: leading != nil, Trailing: trailing != nil, Compact: d.compact, UltraNarrow: d.ultraNarrow,
+		SidebarHidden: func() bool { return d.sidebarHidden }}
 }
 
 func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
@@ -444,7 +369,7 @@ func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
 	case "history":
 		ws = d.historyWorkspace(k, leading, trailing)
 	case "devices":
-		ws = d.devicesWorkspace(k, leading, trailing)
+		ws = d.peers.Workspace(k, d.pageLayout(leading, trailing))
 	case "plugins":
 		ws = d.pluginsWorkspace(k)
 	case "audit":
@@ -597,3 +522,8 @@ func (d *viewState) confirmDialog(k desktopkit.Kit, request *desktopkit.AlertDia
 	}
 	k.AlertDialog(dialog, nil)
 }
+
+var (
+	secondary = desktopkit.TextProps{Tone: desktopkit.ToneSecondary}
+	footnote  = desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}
+)

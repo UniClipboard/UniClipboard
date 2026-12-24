@@ -10,7 +10,6 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
-	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
@@ -43,27 +42,6 @@ func (d *viewState) settingsIndicatorTone() *desktopkit.StatusTone {
 	return nil
 }
 
-func (d *viewState) devicesUpdateIndicatorTone() *desktopkit.StatusTone {
-	hasLocalUpdate := false
-	for _, dev := range d.devices {
-		if dev.syncCompatibility == nil {
-			continue
-		}
-		switch dev.syncCompatibility.Status {
-		case engineapi.SyncCompatibilityUpdatePeer:
-			warn := desktopkit.StatusWarning
-			return &warn
-		case engineapi.SyncCompatibilityUpdateLocal:
-			hasLocalUpdate = true
-		}
-	}
-	if hasLocalUpdate {
-		info := desktopkit.StatusInfo
-		return &info
-	}
-	return nil
-}
-
 func (d *viewState) switchWorkspace(target string) {
 	if target == "audit" && d.audit == nil {
 		return
@@ -71,7 +49,7 @@ func (d *viewState) switchWorkspace(target string) {
 	if target == d.page {
 		switch target {
 		case "devices":
-			d.resetDeviceNavigation()
+			d.peers.ResetNavigation()
 		case "settings":
 			d.endShortcutRecording()
 		}
@@ -80,7 +58,7 @@ func (d *viewState) switchWorkspace(target string) {
 	case "history":
 		d.setWorkspace("history")
 	case "devices":
-		if len(d.pending) > 0 && d.page != "devices" {
+		if len(d.live.Devices.Reviews()) > 0 && d.page != "devices" {
 			d.openPendingDevice("")
 		} else {
 			d.setWorkspace("devices")
@@ -131,11 +109,11 @@ func (d *viewState) workspaceSidebarBadge() *desktopkit.StatusTone {
 	if !d.ultraNarrow {
 		return nil
 	}
-	if len(d.pending) > 0 {
+	if len(d.live.Devices.Reviews()) > 0 {
 		crit := desktopkit.StatusCritical
 		return &crit
 	}
-	if tone := d.devicesUpdateIndicatorTone(); tone != nil {
+	if tone := d.peers.UpdateIndicator(); tone != nil {
 		return tone
 	}
 	if tone := d.settingsIndicatorTone(); tone != nil {
@@ -164,10 +142,10 @@ func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []deskto
 		Icon:   desktopkit.IconDevices,
 		Active: d.page == "devices",
 	}
-	if n := len(d.pending); n > 0 {
+	if n := len(d.live.Devices.Reviews()); n > 0 {
 		devicesItem.Badge = fmt.Sprint(n)
 		devicesItem.BadgeTone = desktopkit.StatusCritical
-	} else if tone := d.devicesUpdateIndicatorTone(); tone != nil {
+	} else if tone := d.peers.UpdateIndicator(); tone != nil {
 		devicesItem.Indicator = tone
 	}
 

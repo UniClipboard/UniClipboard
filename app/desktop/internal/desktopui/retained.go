@@ -3,16 +3,15 @@ package desktopui
 import (
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
-
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
 )
 
 // Only mounted controls subscribe. The serial owner delivers data even when
 // the corresponding workspace has no controls, for example during prewarm.
 type viewSignals struct {
-	shell, dialogs, history, peers, settings, plugins frame.Revision
-	appearance                                        *ui.Signal[appearance]
+	shell, dialogs, history, settings, plugins frame.Revision
+	appearance                                 *ui.Signal[appearance]
 }
 
 type appearance struct {
@@ -34,11 +33,12 @@ func (d *viewState) publishView() {
 	}
 	u.shell.Publish()
 	u.dialogs.Publish()
+	d.peers.PublishSheet()
 	switch d.page {
 	case "settings":
 		u.settings.Publish()
 	case "devices":
-		u.peers.Publish()
+		d.peers.Publish()
 	case "plugins":
 		u.plugins.Publish()
 	case "audit":

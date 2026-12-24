@@ -64,7 +64,7 @@ func (d *viewState) pluginForSyncInstance(id string) (localdata.PluginInfo, loca
 		entry, _ := d.installedPluginCatalog(item)
 		return item, entry, true
 	}
-	if channel := d.syncChannelByID(id); channel != nil && channel.ImplementationID != "" {
+	if channel := d.live.Devices.Pairing.Channel(id); channel != nil && channel.ImplementationID != "" {
 		id = channel.ImplementationID
 		if item, ok := d.installedExternalPlugin(id); ok {
 			entry, _ := d.installedPluginCatalog(item)

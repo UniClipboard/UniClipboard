@@ -45,9 +45,9 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 	d := fixtureView(&viewState{language: "zh-CN",
 		devices: []device{{id: "phone", name: "Phone"}},
 
-		live: fixtureBinding(&fixtureOptions{ctx: ctx, client: client, results: make(chan func(), 1)}), channels: []externalChannel{{id: "channel", name: "WeType"}},
+		live: fixtureBinding(&fixtureOptions{ctx: ctx, client: client, results: make(chan func(), 1)}),
 	})
-	fixtureSession(d.live).Devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: "phone", Name: "Phone"}}}, false)
+	fixtureSession(d.live).Devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: "phone", Name: "Phone"}, {ID: "channel", Kind: "external", Name: "WeType"}}}, false)
 	d.live.Delivery = delivery.New(ctx, client, d.live.Events.Post)
 	d.live.Delivery.Update()
 	select {

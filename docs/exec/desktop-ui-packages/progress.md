@@ -8,9 +8,27 @@ A case marked NOT_RUN still needs evidence for that endpoint.
 
 ## Next stage
 
-13. Move the Devices workspace, review state and pairing controls.
+14. Move Plugins, marketplace, forms and built-in editors.
 
 ## History
+
+- Stage 13. Devices now owns the roster, invitations, reviews, fingerprints,
+  and channel controls. The window uses the session's pending count and
+  shares one channel snapshot. A placeholder missed the QR frame's two
+  1 DIP borders on the previous stage. Matching the outer heights keeps
+  the sheet stable throughout the transition. An offline cleanup fixture
+  also needed its demo client for nearby discovery.
+  In `20261224T174629Z-2b4c43e5`, 12 of 13 cases passed. The remaining
+  assertion looked for the selected row under a closing modal. On
+  `8a5e3e2e5` the ID and detail were current immediately, but the row
+  became accessible only after the exit animation. The scenario checks
+  the approval and selected device first, then advances the software
+  animation clock to check the row. All 13 passed on macOS arm64 in
+  `20261224T175656Z-fd961013`, including native inline approval and
+  external sync. The 197 evidence checksums, race checks, 235 launcher and
+  236 probe tests, and 1,320 DesignSpec frames passed. All 96 Devices
+  frames matched the preceding stage. No benchmark isolates approval
+  latency. Native Windows and Linux remain NOT_RUN.
 
 - Stage 12. Each opening starts one observer and combines its own deadlines.
   The shell retires a route before mounting its replacement. The owner of a

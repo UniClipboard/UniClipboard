@@ -125,12 +125,12 @@ func (d *viewState) pluginsToolbarActions(k desktopkit.Kit) {
 }
 
 func pluginIconColors(k desktopkit.Kit, tone string) (bg, border, fg s.Color) {
-	bg = deviceInsetBg(k, false)
+	bg = desktopkit.InsetSurface(k, false)
 	border = desktopkit.CardBorder(k)
 	fg = k.Color("text-primary")
 	switch tone {
 	case "accent":
-		bg, border = deviceAccentSurface(k)
+		bg, border = desktopkit.AccentSurface(k)
 		fg = k.Color("accent-600")
 		if k.Dark {
 			fg = k.Color("accent-400")
@@ -203,7 +203,7 @@ type pluginHeaderBadge struct {
 
 // pluginDetailHeaderCard renders the unified 14px-radius entity header card matching prototype/plugins-redesign.html.
 func pluginDetailHeaderCard(k desktopkit.Kit, icon desktopkit.IconName, tone string, image ui.ImageSource, title, desc string, badges []pluginHeaderBadge, actions func()) {
-	ui.Row().Role(ui.RoleGroup).Label(title).Style(s.Padding(18, 20), s.Radius(14), s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Gap(16), s.Align(s.Start)).Children(func() {
+	ui.Row().Role(ui.RoleGroup).Label(title).Style(s.Padding(18, 20), s.Radius(14), s.Background(k.CardSurface()), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Gap(16), s.Align(s.Start)).Children(func() {
 
 		pluginIconTile(k, icon, tone, 44, image)
 		ui.Column().Key("meta").Style(s.Grow(1), s.MinWidth(0), s.Gap(5)).Children(func() {
@@ -239,7 +239,7 @@ func pluginFactStrip(k desktopkit.Kit, cells []pluginFactCell) {
 	if len(cells) == 0 {
 		return
 	}
-	ui.Row().Style(s.Radius(12), s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Align(s.Stretch)).Children(func() {
+	ui.Row().Style(s.Radius(12), s.Background(k.CardSurface()), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Align(s.Stretch)).Children(func() {
 		for i, cell := range cells {
 			if i > 0 {
 
@@ -261,7 +261,7 @@ func pluginFactStrip(k desktopkit.Kit, cells []pluginFactCell) {
 
 // pluginZeroConfigCard renders the green check zero-config info card matching .zero-config-box in prototype/plugins-redesign.html.
 func pluginZeroConfigCard(k desktopkit.Kit, title, desc string) {
-	ui.Row().Style(s.Padding(16, 18), s.Radius(12), s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Gap(14), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.Padding(16, 18), s.Radius(12), s.Background(k.CardSurface()), s.BorderWidth(1), s.BorderColor(desktopkit.CardBorder(k)), s.Gap(14), s.Align(s.Center)).Children(func() {
 
 		ui.Box().Key("ico").Style(s.Width(36), s.Height(36), s.NoShrink(true), s.Radius(10), s.Background(k.Color("notification-success-background")), s.Align(s.Center), s.Justify(s.Center)).AccessHidden(true).Children(func() {
 

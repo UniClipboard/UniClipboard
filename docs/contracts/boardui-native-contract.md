@@ -15,6 +15,10 @@ The shell owns the single `workspace-shell` split view. Each page supplies
 its layout, content and optional overlay. The Audit page receives traces
 and sends a history ID to the shell for reveal or resend. It owns its
 filters and dialogs. It cannot import the main window or another workspace.
+Devices owns the roster, inspector and pairing sheet. It submits the
+review version, fingerprint and revision that the user saw. The application
+checks all three before admitting a decision. An invitation placeholder
+reserves the image, padding and border so the dialog keeps its height.
 The shell retires the current page on a route change. A feature supplies
 the confirmation text and the action for the original target. The shell
 accepts only the active request. Escape closes the top dialog before the

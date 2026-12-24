@@ -1,9 +1,9 @@
 package desktopui
 
 import (
-	"context"
 	"image"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -13,9 +13,6 @@ import (
 )
 
 func TestSwitchWorkspaceReleasesTransientState(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
 	origPic := &historyImage{bitmap: ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 8, 8))), edge: 0}
 	thumbPic := &historyImage{bitmap: ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 4, 4))), edge: 256}
 	canceledOrig := false
@@ -31,18 +28,14 @@ func TestSwitchWorkspaceReleasesTransientState(t *testing.T) {
 		{id: "orig-1", picture: origPic, image: origPic.bitmap},
 		{id: "thumb-1", picture: thumbPic, image: thumbPic.bitmap},
 	}
-	d.live = fixtureBinding(&fixtureOptions{
-		ctx:   ctx,
-		media: map[string]detailMedia{"orig-1": {picture: origPic}, "thumb-1": {picture: thumbPic}},
-		details: &historyapp.Details{Content: map[string]historyapp.Detail{
-			"orig-1":  {ID: "orig-1", Picture: &history.Picture{}},
-			"thumb-1": {ID: "thumb-1", Picture: &history.Picture{Edge: 256}},
-		}, Reads: map[string]*historyapp.DetailRead{
-			"orig-1":  {Edge: 0, Cancel: func() { canceledOrig = true }},
-			"thumb-1": {Edge: 256, Cancel: func() { canceledThumb = true }},
-		}},
-	})
-
+	d.live.media = map[string]detailMedia{"orig-1": {picture: origPic}, "thumb-1": {picture: thumbPic}}
+	d.live.Details = &historyapp.Details{Content: map[string]historyapp.Detail{
+		"orig-1":  {ID: "orig-1", Picture: &history.Picture{}},
+		"thumb-1": {ID: "thumb-1", Picture: &history.Picture{Edge: 256}},
+	}, Reads: map[string]*historyapp.DetailRead{
+		"orig-1":  {Edge: 0, Cancel: func() { canceledOrig = true }},
+		"thumb-1": {Edge: 256, Cancel: func() { canceledThumb = true }},
+	}}
 	// Leaving History clears dock/menu/quickLook state and releases full-res original only.
 	d.switchWorkspace("devices")
 	if d.dockPickerOpen || d.historySendMenu || d.historyActionsMenu || d.quickLook {
@@ -59,14 +52,29 @@ func TestSwitchWorkspaceReleasesTransientState(t *testing.T) {
 		t.Fatalf("unexpected read cancellations: canceledOrig=%v canceledThumb=%v", canceledOrig, canceledThumb)
 	}
 
-	// Leaving Devices clears pairing QR bitmap cache.
-	d.pairingQR = pairingQRCache{
-		payload: "unic-pair-test",
-		bitmap:  ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 8, 8))),
+	// Leave the actual invitation through the shell. The device package also
+	// checks that the bitmap and secret are discarded by Leave.
+	tt := ui.NewTester(func() { d.view() }, 1120, 760)
+	defer tt.Close()
+	if err := tt.Click("添加设备"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(350 * time.Millisecond)
+	if err := tt.Click("显示本机配对码"); err != nil {
+		t.Fatal(err)
+	}
+	waitFixtureView(t, tt, func() bool {
+		d.live.advance(d)
+		_, ok := tt.AccessByRole(ui.RoleImage, "配对二维码")
+		return ok
+	})
+	if _, ok := tt.AccessByRole(ui.RoleImage, "配对二维码"); !ok {
+		t.Fatal("missing invitation QR before leaving")
 	}
 	d.switchWorkspace("plugins")
-	if d.pairingQR.payload != "" || d.pairingQR.bitmap != nil {
-		t.Fatalf("expected pairingQR cleared when leaving devices, got %+v", d.pairingQR)
+	tt.Advance(350 * time.Millisecond)
+	if _, ok := tt.AccessByRole(ui.RoleImage, "配对二维码"); ok || d.peers.SheetOpen() || d.live.Devices.Pairing.Code != "" {
+		t.Fatal("invitation remained after leaving Devices")
 	}
 
 	// Leaving Plugins clears transient plugin settings form and pairing state.

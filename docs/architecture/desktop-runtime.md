@@ -1273,6 +1273,16 @@ The service and Desktop start with the other plugins. The Plugins page shows
 **Setup required** and keeps the settings available. Saving the required values
 allows the plugin to activate on the next service start.
 
+The [Devices page](../../app/desktop/internal/desktopui/internal/devices/page.go)
+owns selection, rename drafts, the pairing sheet and fingerprint controls.
+The [window](../../app/desktop/internal/desktopui/live_devices.go) supplies
+write admission, navigation, notices and the host clipboard action.
+The [device session](../../app/desktop/internal/desktopapp/devices/session.go)
+publishes the roster, external channels and immutable reviews. The same
+observations supply History source labels, Audit targets and the pending
+badge. The pairing session combines channel capabilities and the restart
+notice in one update. Repainting the roster never issues a service read.
+
 Device management renders service responses with BoardUI and uses "sync channel" terminology. The sync channel overview surfaces running, restarting, unavailable, and disabled channels plus pending-restart notices and links to plugin settings. A global-sync-off warning banner in the detail workspace offers one-click re-enablement. Pending requests distinguish brand-new device joins from new-path requests on already-trusted devices. External channels (`kind == "external"`) appear in their own section without device fingerprints.
 
 The centered detail workspace manages the selected item: the local device displays inline rename (`config.DeviceName`), the local `DeviceID` (never a fabricated pairing fingerprint), and a clickable channel status overview; a trusted device supports revision-checked inline rename (`PATCH /v1/peers/{id}`, clearing to revert to `reported_name`), a top inline pending-path approval card whose rejection removes only the pending binding via `DELETE /v1/bindings/{id}` without unpairing the device, per-path sync switches (`PATCH /v1/bindings/{id}`) and overflow actions (channel policy jump and confirmed path removal), a pairing cat and the full fingerprint, a batch pause/resume button shown only when two or more authorized paths exist, and confirmed device removal (`DELETE /v1/peers/{id}?revision=N`); external channels expose name/enable/auto-apply controls (`PATCH /v1/channels/{id}`) and revocation-aware confirmed removal (`DELETE /v1/channels/{id}?revision=N`). A removed plugin default stays absent after restarting the daemon or plugin; a disabled channel stays disabled, and users can explicitly add the channel again.

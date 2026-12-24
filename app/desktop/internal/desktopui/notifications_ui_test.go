@@ -37,7 +37,8 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 	fixtureSession(d.live).Devices.Accept(api.Status{Pending: []api.PendingPeer{
 		{ID: "dev-m02", Name: "M02 Physical", ByCode: true, Fingerprint: "8F18 D856 C0E4 D7DF", Revision: 1, Paths: []engineapi.DeviceBinding{{ID: "bp-1", InstanceID: "builtin.tailcat", State: "pending", Revision: 1}}},
 	}}, false)
-	d.projectPending()
+	d.bindDevices()
+	d.peers.Observe("")
 
 	screen := &Desktop{d: d}
 
@@ -78,8 +79,8 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 	if d.page != "devices" {
 		t.Fatalf("page = %q, want devices", d.page)
 	}
-	if d.deviceList.Value != "pending:dev-m02" || !d.deviceDetailOpen {
-		t.Fatalf("device selection = (%q, detailOpen=%v), want (pending:dev-m02, true)", d.deviceList.Value, d.deviceDetailOpen)
+	if !selectedDeviceRow(tt, "待批准请求") || !tt.HasText("M02 Physical") {
+		t.Fatal("notification did not focus the requested peer")
 	}
 	if !tt.HasText("新设备请求加入") || !tt.HasText("查看所有请求") {
 		t.Fatal("notification did not show the individual approval workspace")
@@ -91,8 +92,8 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 
 	// Clearing pending items updates badge count to 0.
 	fixtureSession(d.live).Results <- func() {
-		d.pending = nil
 		fixtureSession(d.live).Devices.Accept(api.Status{}, false)
+		d.peers.Observe("")
 	}
 	d.live.wake()
 	tt.Frame()
@@ -106,7 +107,6 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 	defer cancel()
 
 	d := newFixtureDesktop(t, "history", "light")
-	d.pending = nil
 	d.live = fixtureBinding(&fixtureOptions{
 		ctx: ctx,
 
@@ -219,7 +219,8 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 		fixtureSession(sd.live).Devices.Accept(api.Status{Pending: []api.PendingPeer{
 			{ID: "dev-m02", Name: "M02 Physical", ByCode: true, Fingerprint: "8F18 D856 C0E4 D7DF D6BD C71F 5D28 B72C", Revision: 1, Paths: []engineapi.DeviceBinding{{ID: "bp-1", InstanceID: "builtin.tailcat", State: "pending", Revision: 1}}},
 		}}, false)
-		sd.projectPending()
+		sd.bindDevices()
+		sd.peers.Observe("")
 
 		sc := &Desktop{d: sd}
 		st := ui.NewTesterWith(sc.View, 1100, 720, ui.TesterOptions{Dark: true})
@@ -255,7 +256,6 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 			{"05-settings-notifications-light-denied.png", "light", false, "denied"},
 		} {
 			nd := newFixtureDesktop(t, "settings", tc.theme)
-			nd.pending = nil
 			nd.settings.Value = "notifications"
 			nd.live = fixtureBinding(&fixtureOptions{
 				ctx: ctx,

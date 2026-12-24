@@ -731,9 +731,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 				{id: "dev-iphone", name: "iPhone 16 Pro"},
 				{id: "dev-win", name: "Windows 台式机"},
 			}
-			d.channels = []externalChannel{
-				{id: "external:wetype", name: "微信输入法"},
-			}
+			fixtureSession(d.live).Devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: "external:wetype", Name: "微信输入法", Kind: "external"}}}, false)
 			fixtureAudit(d.live).Page.Traces = []engineapi.AuditTraceSummary{
 				{
 					TraceID:           "trc_89214_abcdef01",

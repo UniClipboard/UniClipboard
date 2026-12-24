@@ -1,0 +1,74 @@
+{
+  "generatedAt": "2026-12-24T11:50:41Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "设置页“关于”视图更新了赞助入口文案与链接、版权年份和名称，并调整资源卡片图标对齐。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/about.go",
+    "app/desktop/internal/desktopui/about_sponsors.go",
+    "app/desktop/internal/desktopui/about_test.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "设置 - 关于",
+      "reason": "赞助资源卡片副标题变为“赞助方式”，赞助、隐私政策和使用条款链接改为官方网站路径；页脚版权信息更新，资源图标改为顶部对齐。"
+    },
+    {
+      "surface": "关于页多语言文案",
+      "reason": "新增“赞助方式”和更新后的版权文案翻译，影响关于页在不同语言下的显示。"
+    }
+  ],
+  "reviewHints": [
+    "检查关于页资源卡片图标是否与标题和说明文字顶部对齐，卡片整体布局是否仍然平衡。",
+    "检查赞助入口文案及版权信息在当前语言下是否完整、无截断，并确认各资源链接的显示与点击反馈正常。"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-about-light",
+      "title": "关于页赞助资源与版权信息（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.777787839,
+      "mp4": "settings-about-light.mp4",
+      "gif": "settings-about-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-about-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "检查赞助资源卡片文案、图标对齐、版权信息及资源入口布局。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前位于设置页，并定位侧栏中的“关于”。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开“关于”视图，查看赞助资源与版权信息。",
+          "target": "关于",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查赞助资源卡片文案、图标对齐、版权信息及资源入口布局。",
+          "target": "settings-about-light-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "记录当前“关于”视图的整体呈现。",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

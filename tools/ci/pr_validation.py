@@ -34,9 +34,7 @@ def pages(path, key, deadline):
 
 
 def sampled(row, deadline):
-    if row["head_sha"].endswith("0") or row["head_branch"].lower().startswith("release/"):
-        return True
-    # A selector edit also runs an audit, regardless of its branch and SHA.
+    # Branch and SHA alone cannot tell whether the plan included a race job.
     jobs = pages(f"runs/{row['id']}/jobs?filter=all", "jobs", deadline)
     return any(j["name"] in (job_name("audit"), job_name("compare")) and
                j["conclusion"] != "skipped" for j in jobs)

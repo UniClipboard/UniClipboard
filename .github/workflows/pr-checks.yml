@@ -75,6 +75,7 @@ jobs:
       integration: ${{ steps.classify.outputs.integration }}
       lint: ${{ steps.classify.outputs.lint }}
       test: ${{ steps.classify.outputs.test }}
+      audit: ${{ steps.classify.outputs.audit }}
       compare: ${{ steps.classify.outputs.compare }}
       headless: ${{ steps.classify.outputs.headless }}
       unicd_memory: ${{ steps.classify.outputs.unicd_memory }}
@@ -298,11 +299,7 @@ jobs:
 
   audit:
     needs: changes
-    if: >-
-      !cancelled() && (github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.compare == 'true' ||
-      (github.event_name == 'pull_request' &&
-      (endsWith(github.event.pull_request.head.sha, '0') || startsWith(github.head_ref, 'release/'))))
+    if: ${{ !cancelled() && needs.changes.outputs.audit == 'true' }}
     uses: ./.github/workflows/go-race-audit.yml
 
   compare:

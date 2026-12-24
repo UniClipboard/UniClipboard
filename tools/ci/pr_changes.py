@@ -605,6 +605,12 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
     compare = direct and not diff.fallback and race == "root" and any(
         p.startswith(SELECTOR_PREFIXES) for p in paths
     )
+    event = "pull_request" if args.pull_request else "merge_group" if args.merge_group else (
+        os.getenv("EVENT_NAME", "workflow_dispatch" if args.all else "push")
+    )
+    pr_race = direct and race != "off"
+    sample = diff.head.endswith("0") or os.getenv("GITHUB_HEAD_REF", "").lower().startswith("release/")
+    audit = event == "workflow_dispatch" or compare or (pr_race and sample)
     component = race == "desktop" and desktop_components_only(paths)
     smoke = "desktop_e2e" in hits and not component
     design = "full" if "full_designspec" in hits else "smoke" if "desktop_ui" in hits else "off"
@@ -616,7 +622,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
     )
 
     flags = {key: key in hits for key in ("lint", "headless", "desktop_ui", "unicd_memory", "desktop_idle_memory")}
-    flags.update(compare=compare, test=race != "off", desktop_race_only=race == "desktop", desktop_e2e=smoke,
+    flags.update(audit=audit, compare=compare, test=race != "off", desktop_race_only=race == "desktop", desktop_e2e=smoke,
                  full_designspec=design == "full", preflight=args.preflight, integration=not args.preflight)
     flags.update({name: bool(reason) for name, reason in group.items()})
     outputs = {key: boolean(value) for key, value in flags.items()}
@@ -631,18 +637,14 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
             scope = "run" if scope else "off"
         jobs[name] = {"scope": scope, "reason": reason or "no matching input"}
 
-    event = "pull_request" if args.pull_request else "merge_group" if args.merge_group else (
-        os.getenv("EVENT_NAME", "workflow_dispatch" if args.all else "push")
-    )
     main_pr = args.pull_request and os.getenv("PR_BASE_REF", "main") == "main"
     job("changes", True, event)
     job("report", True, "compare execution with inventory")
     job("repository_docs", args.pull_request or args.merge_group, event)
     job("schema_check", args.preflight and flags["test"], hits.get("test") if args.preflight else "no preflight")
     job("lint", flags["lint"], hits.get("lint"))
-    audit = (event == "workflow_dispatch" or compare or (args.pull_request and (
-        diff.head.endswith("0") or os.getenv("GITHUB_HEAD_REF", "").lower().startswith("release/"))))
-    job("audit", audit, "independent full race" if audit else "outside sample")
+    skip_reason = "outside sample" if pr_race else "no PR race to audit"
+    job("audit", audit, "independent full race" if audit else skip_reason)
     job("compare", compare, "paired selector validation" if compare else "no selector comparison")
     job("test_core", race, hits.get("test"), integration=True)
     job("desktop_ui_race", flags["desktop_ui"], hits.get("desktop_ui"), integration=True)

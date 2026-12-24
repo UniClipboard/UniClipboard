@@ -746,7 +746,7 @@ Rerun a failed notification job to skip completed comments. The
 
 ### PR check trigger boundaries
 
-PR checks classifies the full merge-preview diff and runs the repository documentation check on every pull request. Changes limited to `release/**` also run the release checks. They normally skip the primary Go and Desktop jobs. The independent audit can still run.
+PR checks classifies the full merge-preview diff and runs the repository documentation check on every pull request. Changes limited to release metadata and changelogs also run the release checks. They normally skip the Go race tests, independent race audit and Desktop jobs.
 
 | Workflow | File | Trigger scope |
 |---|---|---|
@@ -849,10 +849,12 @@ repository variable `PR_CHECKS_FULL=true` to request broad PR checks.
 The [independent race workflow](../../.github/workflows/go-race-audit.yml)
 enumerates the full root module without the incremental list. It excludes
 the separately sharded UI package. It runs nightly at 18:23 UTC and on
-demand. PR checks call it for selector comparisons, release PR branches
-(`release/`), manual PR checks and a deterministic sample of PR head SHAs
-ending in `0`. This samples about one in sixteen heads, including their
-subsequent edited events. It grants no release or merge permission.
+demand. PR checks request it for manual runs and selector comparisons.
+For other PRs the plan must select Go race tests in the current run.
+The planner then selects every `release/` branch and PR heads with a SHA
+ending in `0` (about one in sixteen). Merge queue preflight defers the
+race tests and skips this audit. The workflow uses the plan's `audit`
+output. The audit grants no release or merge permission.
 
 The [health check](../../tools/ci/pr_validation.py) reads Actions history
 only for an eligible strict subset. Narrowing requires the latest completed
@@ -861,6 +863,8 @@ attempt within 36 hours of creation. Its source must be an ancestor of the
 PR base and the checked policy files must match. The reader pages through
 the 30-day rerun window preceding that audit. It uses update times to catch
 late attempts, including selector comparisons outside the SHA sample.
+It checks the jobs across attempts to distinguish actual audit or comparison
+runs from skipped jobs on failed or retried PRs.
 Incomplete history, a timeout or an unsuccessful or retried sample since
 audit creation keeps the original scope. A later fresh full validation
 restores eligibility. The report lists failing packages

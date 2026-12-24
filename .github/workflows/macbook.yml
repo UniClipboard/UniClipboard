@@ -25,7 +25,8 @@ jobs:
           test "$(uname -ms)" = "Darwin arm64"
           test "$(id -un)" = unijob
           test -z "${SSH_AUTH_SOCK:-}"
-          if sudo -n true 2>/dev/null || [[ -n "$(netstat -rn -f inet | awk '$1=="default"{print $1}')" ]]; then
+          routes=$(netstat -rn -f inet | awk '$1=="default"{print $1}')
+          if sudo -n true 2>/dev/null || [[ -n "$routes" ]]; then
             exit 1
           fi
           sw_vers

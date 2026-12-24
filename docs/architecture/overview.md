@@ -596,8 +596,16 @@ callbacks revoke the current startup generation before queuing shutdown.
 Engine close attempts storage shutdown before releasing the data directory
 lock. An error in either step leaves release unconfirmed.
 
-The main app reserves background execution time for release and stops draining
-active sends before that reserve. Snapshot refreshes run while the app is
+The main app lets admitted sends, including Relay uploads, run for up to
+25 seconds in the background, reserving five seconds of the available time
+for Engine release. While JavaScript polling pauses, the iOS host updates
+the existing Live Activity from Engine byte counts. It ends the activity
+when sends finish or the window closes. The host tracks up to 64 sends
+in memory. Final snapshots captured in the background survive Engine
+release so the original Send To sheet can look up each result by operation
+ID. Closing the host or terminating the process clears them.
+
+Keyboard snapshot refreshes run while the app is
 active. During handoff, a pending refresh checks the short snapshot budget
 between items and before publishing. The last complete snapshot remains
 available if the refresh cannot finish. The keyboard releases its Engine under

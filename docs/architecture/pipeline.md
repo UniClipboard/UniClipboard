@@ -213,9 +213,13 @@ defines the size and format bounds.
   [Relay profile contract](../contracts/hybrid-relay-contract.md#31-信箱标识与路由交换relay_profile).
 - **Relay route schema upgrades**. The shared Store applies missing SQLite migration steps when the Engine opens a profile. Step 11 creates the original-image capability table for profiles that ran the earlier Relay migration before it included that table. Existing route, trust, capability, and history rows remain in place. Devices can refresh their capabilities at the next authenticated connection. The fleet migration keeps existing tokens, keys them by device and Relay origin, and persists mailbox drain deadlines.
 - **Receive**: Admission checks part sizes, policy, deduplication and storage before body delivery. A header rejected for a receiver size limit produces a finite discard reason and, when the bounded local audit recorder admits the event, a `blocked` rejection trace without received content or history. Processing sees only accepted parts. An empty filtered result is dropped without successful deduplication. Received content is never forwarded. Before committing, Engine rechecks lifecycle, sync policy, and source authorization and selects a free or replaceable Received slot. A failed transaction leaves existing history and receipts intact.
-- **iOS transfer progress**. The iOS host lists retained Engine operations to
-  restore send and receive progress. The transfer Live Activity shows the
-  direction and progress. A discard request for an active peer receive goes
+- **iOS transfer progress**. The foreground transfer summary owns one Live
+  Activity for sending and receiving. During background send completion,
+  the native host supplies byte progress and ends the activity before
+  releasing its background task. The original Send To sheet reads the
+  per-device result by operation ID on return. It distinguishes a remote
+  receipt from Relay storage, rejection, failure and an unconfirmed result.
+  A discard request for an active peer receive goes
   through the mobile binding to Engine. During sharing, the iOS host stages
   encoded image and HTML offers as representations. The mobile binding
   streams their original bytes to Engine for validation. Other attachments

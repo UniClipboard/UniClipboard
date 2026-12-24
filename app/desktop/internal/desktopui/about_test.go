@@ -147,7 +147,7 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 		"关于与维护者",
 		"项目背景",
 		"赞助支持",
-		"爱发电",
+		"赞助方式",
 		"赞助者",
 		"3 位支持者",
 		"Ada Lovelace",
@@ -155,7 +155,7 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 		"成为赞助者",
 		"隐私政策",
 		"使用条款",
-		"© 2025 Unic. All rights reserved.",
+		"© 2026 Uniclipboard. All rights reserved.",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing expected About text %q", want)
@@ -178,15 +178,16 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 		{"GitHub", githubRepositoryURL},
 		{"官方网站", websiteURL},
 		{"关于与维护者", aboutMaintainersURL},
-		{"赞助支持", sponsorChannelURL},
-		{"成为赞助者", sponsorChannelURL},
-		{"隐私政策", privacyPolicyURL},
-		{"使用条款", termsOfServiceURL},
+		{"赞助支持", "https://www.uniclipboard.app/sponsor"},
+		{"成为赞助者", "https://www.uniclipboard.app/sponsor"},
+		{"隐私政策", "https://www.uniclipboard.app/privacy"},
+		{"使用条款", "https://www.uniclipboard.app/terms"},
 	} {
+		opened = nil
 		if err := tt.Click(tc.label); err != nil {
 			t.Fatalf("click %q: %v", tc.label, err)
 		}
-		if len(opened) == 0 || opened[len(opened)-1] != tc.url {
+		if len(opened) != 1 || opened[0] != tc.url {
 			t.Fatalf("click %q opened %v, want %q", tc.label, opened, tc.url)
 		}
 	}

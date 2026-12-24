@@ -7881,12 +7881,12 @@
     "ru": "Поддержать",
     "de": "Unterstützen"
   },
-  "爱发电": {
-    "en": "Afdian",
-    "ja": "Afdian",
-    "pt-BR": "Afdian",
-    "ru": "Afdian",
-    "de": "Afdian"
+  "赞助方式": {
+    "en": "Ways to sponsor",
+    "ja": "支援方法",
+    "pt-BR": "Como apoiar",
+    "ru": "Как помочь",
+    "de": "So geht’s"
   },
   "金牌赞助者 · %d": {
     "en": "Gold Sponsors · %d",
@@ -8007,12 +8007,12 @@
     "ru": "О проекте и сопровождающих",
     "de": "Über & Maintainer"
   },
-  "© 2025 Unic. All rights reserved.": {
-    "en": "© 2025 Unic. All rights reserved.",
-    "ja": "© 2025 Unic. All rights reserved.",
-    "pt-BR": "© 2025 Unic. Todos os direitos reservados.",
-    "ru": "© 2025 Unic. Все права защищены.",
-    "de": "© 2025 Unic. Alle Rechte vorbehalten."
+  "© 2026 Uniclipboard. All rights reserved.": {
+    "en": "© 2026 Uniclipboard. All rights reserved.",
+    "ja": "© 2026 Uniclipboard. All rights reserved.",
+    "pt-BR": "© 2026 Uniclipboard. Todos os direitos reservados.",
+    "ru": "© 2026 Uniclipboard. Все права защищены.",
+    "de": "© 2026 Uniclipboard. Alle Rechte vorbehalten."
   },
   "切换到内测版？": {
     "en": "Switch to Alpha?",

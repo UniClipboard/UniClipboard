@@ -7,7 +7,9 @@ If Unic fails to start or stops syncing, follow [Export diagnostic logs](./expor
 
 ## Content is not syncing to other devices
 
-Start with these three checks in the desktop or mobile app:
+If the sender shows **Stored on relay**, the item may still be waiting for pickup. On the receiving phone, pull down on the Unic home screen to [check for pending items](../core-features/hybrid-relay#catch-up-after-an-outage).
+
+If the item is still missing, check the following in the desktop or mobile app.
 
 1. **Check device connection**: Open **Devices** on Desktop or Mobile and confirm both devices are paired and online.
 2. **Check sync switches**: Open **Settings → Sync** on Desktop (or **Settings → Clipboard sync** on Mobile) and confirm sync, automatic sync, and file sync are turned on.
@@ -28,7 +30,7 @@ Start with these three checks in the desktop or mobile app:
 
 - **Check pending approvals**: Devices added with a pairing code only appear after both sides approve. On Desktop, open **Devices → Pending requests**, verify the fingerprint, and confirm.
 - **Using nearby discovery**: Open **Add device** on both devices and allow local network access. See [Devices & Pairing](../core-features/devices).
-- **Using a 6-digit code**: Only 6-digit codes require network access to the pairing code service (`rendezvous_url`).
+- **Using a 6-digit code** requires access to the pairing code service (`rendezvous_url`). If the code and QR code disappear on desktop and automatic renewal fails, click **Refresh**. If the service is unreachable, [use a full ticket](../core-features/devices#method-3-full-ticket-without-a-server).
 - **Approve via CLI**: Run `unic device list` to see pending requests, then run `unic device approve`.
 
 ## Slow LAN sync, stuck on DERP relay, or offline with Clash / VPN enabled

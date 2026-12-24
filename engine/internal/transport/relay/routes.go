@@ -205,25 +205,54 @@ func (r *Routes) token(peer, origin string) (store.RelayToken, error) {
 	return r.Store.RelayToken(peer, origin)
 }
 
+type senderRegistration struct {
+	done    chan struct{}
+	err     error
+	retryAt time.Time
+	backoff retrySchedule
+}
+
 // Startup recovery and live profile exchange use the same registration cache.
 // A late response cannot populate a replacement mailbox or a different limit.
 func (mb *Mailbox) register(ctx context.Context, hash string, limit int64) error {
 	f := mb.fleet
 	f.mu.Lock()
-	registered := mb.registered[hash]
+	if f.cfg.Limit != limit || mb.Context.Err() != nil {
+		f.mu.Unlock()
+		return context.Canceled
+	}
+	previous := mb.registrations[hash]
+	if previous != nil && (previous.retryAt.IsZero() || time.Now().Before(previous.retryAt)) {
+		f.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-previous.done:
+			return previous.err
+		}
+	}
+	attempt := &senderRegistration{done: make(chan struct{})}
+	if previous != nil {
+		attempt.backoff = previous.backoff
+	}
+	version := mb.authVersion
+	mb.registrations[hash] = attempt
 	f.mu.Unlock()
-	if registered {
-		return nil
-	}
-	if err := mb.Client.RegisterSender(ctx, f.cfg.Owner, mb.ID, hash, limit); err != nil {
-		return err
-	}
+
+	err := mb.Client.RegisterSender(ctx, f.cfg.Owner, mb.ID, hash, limit)
 	f.mu.Lock()
-	if f.cfg.Limit == limit {
-		mb.registered[hash] = true
+	defer f.mu.Unlock()
+	switch {
+	case mb.registrations[hash] != attempt || mb.Context.Err() != nil:
+		err = context.Canceled
+	case errors.Is(err, context.Canceled) || err != nil && mb.authVersion != version:
+		delete(mb.registrations, hash)
+	case err != nil:
+		attempt.retryAt = time.Now().Add(attempt.backoff.next(retryFloor(err), maxMailboxBackoff))
 	}
-	f.mu.Unlock()
-	return nil
+	attempt.err = err
+	close(attempt.done)
+	return err
 }
 
 func (mb *Mailbox) restoreSenders() {
@@ -306,7 +335,7 @@ func (r *Routes) Revoke(f *Fleet, peerID string) {
 	for _, tok := range tokens {
 		if mb := f.Mailbox(tok.RelayOrigin); mb != nil {
 			f.mu.Lock()
-			delete(mb.registered, tok.TokenHash)
+			delete(mb.registrations, tok.TokenHash)
 			f.mu.Unlock()
 			_ = mb.Client.RevokeSender(ctx, f.cfg.Owner, mb.ID, tok.TokenHash)
 		}

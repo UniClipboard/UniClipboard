@@ -3,7 +3,7 @@ title: Hybrid Relay
 description: End-to-end encrypted temporary relay for offline devices—one-click Unic Cloud sign-in, how it compares with direct P2P and DERP, how it works, and CLI setup.
 ---
 
-Copied something on your computer while your phone is locked or closed? Turn on **Hybrid Relay** to stage the encrypted item temporarily so your phone receives it automatically as soon as it comes online.
+Copied something on your computer while your phone is locked or Unic is closed? Turn on **Hybrid Relay** to store the encrypted item temporarily. Your phone can pick it up when Unic reconnects to Relay.
 
 Stored items stay end-to-end encrypted and expire after 10 minutes by default. Unic prefers [LAN Direct or direct P2P](./sync). Even when both devices are online, Unic may use Hybrid Relay if it cannot confirm a direct path in time.
 
@@ -72,6 +72,15 @@ When a device signs out and loses Relay access (and both peers support withdrawa
 | **Tailcat DERP Relay** | Both devices are online, but NAT prevents a direct tunnel | No, live encrypted packet forwarding only | Yes | Part of the Tailcat transport layer |
 | **Hybrid Relay** | Peer is offline, a direct path cannot be confirmed in time, or a large transfer stalls or stays slow | Yes, encrypted temporary storage (10 min default) | **No** — send immediately and receive when online | Yes, via [UniClipboard/relay](https://github.com/UniClipboard/relay) ([Self-Hosting Guide](./self-hosting-relay)) |
 
+## Catch up after an outage
+
+When Unic starts or reconnects to Relay, it automatically fetches the newest complete item that hasn’t expired. If one Relay region is unavailable, Unic can still receive items from other regions.
+
+- **On the receiving phone**, pull down on the Unic home screen to check again without waiting. This also retrieves older items that haven’t expired.
+- **If the send failed or the item expired**, open history on the sending device and choose **Send to** to send it again. Background checks don’t resend failed transfers or extend the default **10-minute** storage period.
+
+After repeated failures, Unic waits up to **5 minutes** before checking for pending items again. If live notifications also fail, Unic may wait up to **30 minutes** to reconnect for notifications. A successful check after a failure ends that wait early.
+
 ## How It Works
 
 When a send uses Hybrid Relay, the sending device encrypts everything locally before uploading. Once the receiving device comes online, it downloads, decrypts, saves the item to local history, and tells Relay to clean it up.
@@ -92,7 +101,6 @@ Key behaviors under default routing:
 - **Automatic cleanup**: After saving an item to local history, the receiver confirms and releases its mailbox entry. Once all recipients claim the transfer—or it expires (10 minutes default)—the ciphertext is deleted.
 - **Fast mailbox staging for short text**: Short single-chunk text up to 64 KiB of ciphertext can be stored directly in the mailbox on compatible servers; larger items stage in object storage.
 - **Shared upload for multiple offline devices**: When several compatible offline devices share the same Relay, Unic uploads the ciphertext once and official Relay counts it once toward your monthly quota.
-- **Automatic catch-up on reconnect**: When a device launches or reconnects to Relay, it automatically fetches the newest complete, unexpired transfer. On mobile, pull to refresh on the home screen to fetch older unexpired items.
 - **Smart mid-transfer handoff (P2P ↔ Relay)**: If a large online P2P transfer fails, stalls for 3 seconds, or stays noticeably slower than Relay, Relay fills in the missing chunks and the receiver merges both routes into one history entry. If P2P recovers and is faster, Unic can switch back.
 - **File and original image limits**: File batches also obey the [cross-network file limit](./sync). Original JPEG, TIFF, WebP, GIF, HEIC, and HEIF clipboard images can use Relay if they fit within the size cap and the receiver supports the format.
 - **Automatic regional routing**: In official mode, [Unic Cloud](https://cloud.uniclipboard.app) automatically picks a nearby trusted HTTPS relay region (such as Tencent Cloud COS in mainland China or Cloudflare R2 elsewhere).

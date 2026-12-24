@@ -1600,6 +1600,11 @@ func (d *viewState) newLiveCode() {
 	if d.live.busy || d.live.pairingBackend == "" {
 		return
 	}
+	if d.live.code.Code != "" && time.Now().UnixMilli() >= d.live.code.ExpiresAtMs {
+		d.live.code = api.Code{}
+		d.inviteCode = ""
+		d.clearPairingQR()
+	}
 	d.deviceNote = ""
 	d.live.codeAttempted = true
 	client := d.live.client

@@ -255,6 +255,13 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 			switch r.Method + " " + r.URL.Path {
 			case "POST /v1/code":
 				codeSeq++
+				if codeSeq == 3 {
+					return &http.Response{
+						StatusCode: http.StatusServiceUnavailable,
+						Body:       io.NopCloser(strings.NewReader(`{"error":{"reason":"unavailable"}}`)),
+						Header:     make(http.Header),
+					}, nil
+				}
 				code := fmt.Sprintf("%03d-%03d", 600+codeSeq, 300+codeSeq)
 				body = api.Code{Code: code, ExpiresAtMs: time.Now().Add(5 * time.Minute).UnixMilli()}
 			case "POST /v1/pairing-ticket":
@@ -410,6 +417,34 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 	}
 	if d.pairingQR.payload != "602-302" {
 		t.Fatalf("refreshed QR payload = %q, want 602-302", d.pairingQR.payload)
+	}
+
+	d.live.code.ExpiresAtMs = time.Now().Add(-time.Second).UnixMilli()
+	d.live.poll(d)
+	drain("failed automatic renewal")
+	for range 20 {
+		d.live.poll(d)
+		if d.live.busy {
+			t.Fatal("expired code retried automatically after a failed renewal")
+		}
+	}
+	tt.Advance(350 * time.Millisecond)
+	if d.inviteCode != "" || d.live.code.ExpiresAtMs != 0 || d.pairingQR.bitmap != nil {
+		t.Fatal("failed renewal kept an expired code or its wake deadline")
+	}
+	if retry, ok := tt.AccessByRole(ui.RoleButton, "刷新"); !ok || retry.Disabled || retry.Bounds != refresh.Bounds {
+		t.Fatal("manual retry moved or became unavailable after failed renewal")
+	}
+	if outDir := os.Getenv("UNIC_PAIRING_QR_EVIDENCE_DIR"); outDir != "" {
+		savePNGFile(t, filepath.Join(outDir, "renewal-unavailable.png"), tt.Image())
+	}
+	if err := tt.Click("刷新"); err != nil {
+		t.Fatal(err)
+	}
+	drain("manual renewal")
+	tt.Frame()
+	if d.inviteCode != "604-304" || d.pairingQR.bitmap == nil {
+		t.Fatal("manual retry did not restore the pairing code in one request")
 	}
 
 	// 5. Entering inline pending approval immediately clears the QR bitmap and secret payload.

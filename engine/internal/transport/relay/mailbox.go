@@ -30,9 +30,11 @@ type Mailbox struct {
 
 	// Protected by fleet.mu.
 	reconnectWake  chan struct{}
+	authVersion    uint64
+	listFailed     bool
 	unhealthyUntil time.Time
 	deferredLive   map[string]int64
-	registered     map[string]bool
+	registrations  map[string]*senderRegistration
 }
 
 func (mb *Mailbox) listen(ctx context.Context, id string) {
@@ -41,7 +43,7 @@ func (mb *Mailbox) listen(ctx context.Context, id string) {
 	mb.initialScan = make(chan struct{})
 	mb.authWake = make(chan struct{}, 1)
 	mb.deferredLive = make(map[string]int64)
-	mb.registered = make(map[string]bool)
+	mb.registrations = make(map[string]*senderRegistration)
 	mb.fleet.scans.request(startup)
 }
 
@@ -64,6 +66,28 @@ func signal(ch chan struct{}) {
 	}
 }
 
+func (f *Fleet) wakeOrigin(origin string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if mb := f.origins[origin]; mb != nil && mb.Context != nil {
+		mb.authChangedLocked()
+	}
+}
+
+func (mb *Mailbox) authChangedLocked() {
+	mb.authVersion++
+	for hash, registration := range mb.registrations {
+		if registration.err != nil {
+			delete(mb.registrations, hash)
+		}
+	}
+	if mb.listFailed {
+		mb.listFailed = false
+		mb.fleet.scans.request(reconnect)
+	}
+	signal(mb.authWake)
+}
+
 // Auth wakes survive an in-flight dial. Manual refresh only interrupts a
 // current backoff and never closes an established stream.
 func (f *Fleet) Wake(authChanged bool) {
@@ -77,7 +101,7 @@ func (f *Fleet) Wake(authChanged bool) {
 	}
 	for _, mb := range f.origins {
 		if authChanged {
-			signal(mb.authWake)
+			mb.authChangedLocked()
 		} else {
 			signal(mb.reconnectWake)
 		}
@@ -93,21 +117,30 @@ func (mb *Mailbox) subscribe() {
 		return
 	case <-mb.initialScan:
 	}
-	backoff := RetryBackoff
+	select {
+	case <-mb.authWake:
+	default:
+	}
+	var backoff retrySchedule
 	failures := 0
 	for ctx.Err() == nil {
-		start := time.Now()
 		// A listing bridges the subscription gap. Replaying frames as live
 		// messages would bypass catch-up selection.
 		span := mb.Client.Quality().Start()
-		var connected bool
+		var connectedAt time.Time
 		err := mb.Client.SubscribeEventsWithReady(ctx, f.cfg.Owner, mb.ID, "", func() {
-			connected = true
+			connectedAt = time.Now()
 			span.End("connect", "succeeded", 0)
 			span = mb.Client.Quality().Start()
-			f.reconnect()
+			f.mu.Lock()
+			if !mb.unhealthyUntil.IsZero() {
+				mb.unhealthyUntil = time.Time{}
+				signal(f.wake)
+			}
+			f.scans.request(reconnect)
+			f.mu.Unlock()
 		}, mb.event)
-		if !connected {
+		if connectedAt.IsZero() {
 			span.End("connect", relayclient.Result(err), 0)
 		} else if ctx.Err() == nil {
 			span.End("disconnect", relayclient.Result(err), 0)
@@ -116,41 +149,50 @@ func (mb *Mailbox) subscribe() {
 			return
 		}
 		failures++
-		if time.Since(start) > 10*time.Second {
-			failures, backoff = 0, RetryBackoff
+		if !connectedAt.IsZero() && time.Since(connectedAt) > 10*time.Second {
+			failures, backoff = 0, retrySchedule{}
 		}
-		backoff = mb.retry(failures, backoff)
+		if mb.retry(failures, &backoff, err, connectedAt.IsZero()) {
+			failures, backoff = 0, retrySchedule{}
+		}
 		if ctx.Err() == nil {
 			mb.Client.Quality().Start().End("reconnect", "succeeded", 0)
-			f.reconnect()
 		}
 	}
 }
 
-const maxBackoff = 30 * time.Second
-
-func (mb *Mailbox) retry(failures int, delay time.Duration) time.Duration {
+func (mb *Mailbox) retry(failures int, backoff *retrySchedule, err error, failedDial bool) bool {
 	f := mb.fleet
-	reconnect := make(chan struct{}, 1)
+	wake := make(chan struct{}, 1)
 	f.mu.Lock()
-	mb.reconnectWake = reconnect
-	if failures >= 3 && !time.Now().Before(mb.unhealthyUntil) && mb.Context.Err() == nil {
-		mb.unhealthyUntil = time.Now().Add(time.Minute)
-		signal(f.wake)
+	mb.reconnectWake = wake
+	ceiling := maxMailboxBackoff
+	if mb.listFailed {
+		ceiling = 30 * time.Minute
+	} else if failedDial && failures > 1 {
+		f.scans.request(reconnect)
+	}
+	delay := backoff.next(retryFloor(err), ceiling)
+	if failures >= 3 && mb.Context.Err() == nil {
+		if !time.Now().Before(mb.unhealthyUntil) {
+			signal(f.wake)
+		}
+		mb.unhealthyUntil = time.Now().Add(max(time.Minute, delay))
 	}
 	f.mu.Unlock()
-	next := RetryBackoff
+	var interrupted bool
 	select {
 	case <-mb.Context.Done():
 	case <-mb.authWake:
-	case <-reconnect:
+		interrupted = true
+	case <-wake:
+		interrupted = true
 	case <-time.After(delay):
-		next = min(delay*2, maxBackoff)
 	}
 	f.mu.Lock()
 	mb.reconnectWake = nil
 	f.mu.Unlock()
-	return next
+	return interrupted
 }
 
 func (mb *Mailbox) event(ev relayclient.SSEEvent) error {

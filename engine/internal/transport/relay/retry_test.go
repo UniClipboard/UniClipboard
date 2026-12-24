@@ -1,0 +1,323 @@
+package relay
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/internal/identity"
+	"github.com/uniclipboard/unic/internal/relayclient"
+	"github.com/uniclipboard/unic/internal/store"
+)
+
+type retryTransport struct {
+	listStatus, eventStatus, registerStatus atomic.Int32
+	lists, events, registrations            atomic.Int32
+	dialDuration                            time.Duration
+	registerGate                            chan struct{}
+}
+
+func (transport *retryTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	var status int32
+	switch {
+	case strings.HasSuffix(request.URL.Path, "/events"):
+		transport.events.Add(1)
+		time.Sleep(transport.dialDuration)
+		status = transport.eventStatus.Load()
+	case strings.HasSuffix(request.URL.Path, "/transfers"):
+		transport.lists.Add(1)
+		status = transport.listStatus.Load()
+	case strings.Contains(request.URL.Path, "/senders/"):
+		transport.registrations.Add(1)
+		status = transport.registerStatus.Load()
+		if transport.registerGate != nil {
+			select {
+			case <-request.Context().Done():
+				return nil, request.Context().Err()
+			case <-transport.registerGate:
+			}
+		}
+	default:
+		return nil, http.ErrNotSupported
+	}
+	return &http.Response{
+		StatusCode: int(status), Header: make(http.Header),
+		Body: io.NopCloser(strings.NewReader(`{"transfers":[]}`)),
+	}, nil
+}
+
+type idleReceiver struct{ Receiver }
+
+func (idleReceiver) RelayPending(context.Context, []Message, time.Time) error { return nil }
+
+func retryFleet(t *testing.T, transport *retryTransport, auth api.OfficialRelayAuthProvider) *Fleet {
+	t.Helper()
+	owner, err := identity.FromSeed(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	database, err := store.Open(filepath.Join(t.TempDir(), "retry.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := database.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	client := &http.Client{Transport: transport}
+	fleet, _, err := Connect(t.Context(), Config{
+		Auth: auth, Owner: owner, Receiver: idleReceiver{},
+		Routes: &Routes{Store: database},
+		Configure: func(cfg *relayclient.Config) {
+			cfg.HTTPClient, cfg.SSEClient = client, client
+		},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(fleet.Close)
+	return fleet
+}
+
+func TestMailboxOutageBudget(t *testing.T) {
+	for _, scenario := range []struct {
+		name               string
+		list, events       int32
+		dialDuration       time.Duration
+		maxLists, maxDials int32
+	}{
+		{"unavailable", 503, 500, 0, 330, 68},
+		{"unauthorized", 401, 401, 0, 330, 68},
+		{"upgrade_required", 200, 426, 0, 330, 330},
+		{"slow_handshake", 200, 503, 11 * time.Second, 330, 330},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				transport := &retryTransport{dialDuration: scenario.dialDuration}
+				transport.listStatus.Store(scenario.list)
+				transport.eventStatus.Store(scenario.events)
+				fleet := retryFleet(t, transport, nil)
+				fleet.Start(nil)
+				time.Sleep(24 * time.Hour)
+				synctest.Wait()
+				lists, dials := transport.lists.Load(), transport.events.Load()
+				t.Logf("24h listings=%d subscriptions=%d total=%d", lists, dials, lists+dials)
+				if lists > scenario.maxLists || dials > scenario.maxDials || lists < 200 || dials < 40 {
+					t.Fatal("mailbox recovery exceeded its request budget or stopped probing")
+				}
+			})
+		})
+	}
+}
+
+func addRetryMailbox(t *testing.T, fleet *Fleet, transport *retryTransport) *Mailbox {
+	t.Helper()
+	client := &http.Client{Transport: transport}
+	fleet.cfg.Configure = func(cfg *relayclient.Config) {
+		cfg.HTTPClient, cfg.SSEClient = client, client
+	}
+	mailbox := fleet.endpoint("https://secondary.test", true)
+	if mailbox == nil {
+		t.Fatal("secondary mailbox not initialized")
+	}
+	return mailbox
+}
+
+func TestMailboxListingRetryFloor(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		unavailable := &retryTransport{}
+		unavailable.listStatus.Store(http.StatusServiceUnavailable)
+		fleet := retryFleet(t, unavailable, nil)
+		limited := &retryTransport{}
+		limited.listStatus.Store(http.StatusTooManyRequests)
+		limited.eventStatus.Store(http.StatusTooManyRequests)
+		secondary := addRetryMailbox(t, fleet, limited)
+		for _, order := range [][]*Mailbox{{fleet.Primary, secondary}, {secondary, fleet.Primary}} {
+			failed, floor := fleet.poll(t.Context(), startup, order)
+			if len(failed) != 2 || floor != 30*time.Second {
+				t.Fatalf("mixed 503 and 429: failed=%d floor=%v", len(failed), floor)
+			}
+		}
+	})
+}
+
+func TestMailboxListingRetryIsolation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		healthy := &retryTransport{}
+		healthy.listStatus.Store(http.StatusOK)
+		healthy.eventStatus.Store(http.StatusUpgradeRequired)
+		fleet := retryFleet(t, healthy, nil)
+		failed := &retryTransport{}
+		failed.listStatus.Store(http.StatusServiceUnavailable)
+		failed.eventStatus.Store(http.StatusServiceUnavailable)
+		addRetryMailbox(t, fleet, failed)
+		fleet.Start(nil)
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		if got := healthy.lists.Load(); got != 1 || failed.lists.Load() < 5 {
+			t.Fatalf("listings during partial outage: healthy=%d failed=%d", got, failed.lists.Load())
+		}
+		before := failed.events.Load()
+		failed.listStatus.Store(http.StatusOK)
+		fleet.reconnect()
+		synctest.Wait()
+		if failed.events.Load() != before+1 {
+			t.Fatal("successful listing did not immediately resume event probes")
+		}
+	})
+}
+
+func TestMailboxManualRecovery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{}
+		transport.listStatus.Store(http.StatusTooManyRequests)
+		transport.eventStatus.Store(http.StatusTooManyRequests)
+		fleet := retryFleet(t, transport, nil)
+		fleet.Start(nil)
+		time.Sleep(29 * time.Second)
+		synctest.Wait()
+		if transport.lists.Load() != 1 || transport.events.Load() != 1 {
+			t.Fatal("retried a rate-limited mailbox within 30 seconds")
+		}
+		fleet.Wake(false)
+		synctest.Wait()
+		if transport.lists.Load() != 2 || transport.events.Load() != 2 {
+			t.Fatal("manual refresh did not wake both requests exactly once")
+		}
+	})
+}
+
+type delayedCredentials struct {
+	ready atomic.Bool
+}
+
+func (auth *delayedCredentials) AccessKey(string) (string, bool) {
+	return "", auth.ready.Load()
+}
+
+func (*delayedCredentials) OnUnauthorized(context.Context, string, string) bool { return false }
+
+func (*delayedCredentials) RelayDirectory(context.Context, bool) (string, []string, bool) {
+	return "", nil, true
+}
+
+func (auth *delayedCredentials) EnsureRelayOrigin(context.Context, string) bool {
+	auth.ready.Store(true)
+	return true
+}
+
+func (*delayedCredentials) EnsureDrainingRelayOrigin(context.Context, string) {}
+
+func TestMailboxCredentialRecovery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{}
+		transport.listStatus.Store(http.StatusOK)
+		transport.eventStatus.Store(http.StatusUpgradeRequired)
+		fleet := retryFleet(t, transport, &delayedCredentials{})
+		fleet.Start(func([]string, bool) {})
+		synctest.Wait()
+		if transport.events.Load() != 0 || transport.lists.Load() != 0 {
+			t.Fatal("missing credentials must prevent outgoing requests")
+		}
+		for range 10 {
+			if !fleet.ensure(t.Context(), relayclient.DefaultURL) {
+				t.Fatal("could not prepare credential")
+			}
+			synctest.Wait()
+		}
+		if transport.events.Load() != 1 || transport.lists.Load() != 1 {
+			t.Fatalf("credential admission caused %d dials and %d queries, want one each", transport.events.Load(), transport.lists.Load())
+		}
+	})
+}
+
+func TestSenderRegistrationCooldown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{}
+		transport.registerStatus.Store(http.StatusUnauthorized)
+		fleet := retryFleet(t, transport, nil)
+		for range 1000 {
+			if err := fleet.Primary.register(t.Context(), "sender", 0); err == nil {
+				t.Fatal("advertised an unregistered sender")
+			}
+		}
+		if got := transport.registrations.Load(); got != 1 {
+			t.Fatalf("registrations with rejected credentials = %d, want 1", got)
+		}
+		transport.registerStatus.Store(http.StatusNoContent)
+		fleet.Wake(true)
+		for range 2 {
+			if err := fleet.Primary.register(t.Context(), "sender", 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := transport.registrations.Load(); got != 2 {
+			t.Fatalf("registrations after rotation = %d, want 2 total", got)
+		}
+	})
+}
+
+func TestSenderRegistrationExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{}
+		transport.registerStatus.Store(http.StatusForbidden)
+		fleet := retryFleet(t, transport, nil)
+		if fleet.Primary.register(t.Context(), "sender", 0) == nil {
+			t.Fatal("registration should have failed")
+		}
+		transport.registerStatus.Store(http.StatusNoContent)
+		time.Sleep(40 * time.Second)
+		if err := fleet.Primary.register(t.Context(), "sender", 0); err != nil {
+			t.Fatal(err)
+		}
+		fleet.updateLimit(1)
+		if err := fleet.Primary.register(t.Context(), "sender", 1); err != nil {
+			t.Fatal(err)
+		}
+		if got := transport.registrations.Load(); got != 3 {
+			t.Fatalf("registrations after cooldown and limit change = %d, want 3", got)
+		}
+	})
+}
+
+func TestSenderRegistrationInFlight(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{registerGate: make(chan struct{})}
+		transport.registerStatus.Store(http.StatusUnauthorized)
+		fleet := retryFleet(t, transport, nil)
+		const callers = 12
+		results := make(chan error, callers)
+		for range callers {
+			go func() { results <- fleet.Primary.register(t.Context(), "sender", 0) }()
+		}
+		synctest.Wait()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := fleet.Primary.register(ctx, "sender", 0); !errors.Is(err, context.Canceled) {
+			t.Fatal("cancelled waiter did not exit")
+		}
+		fleet.Wake(true)
+		transport.registerStatus.Store(http.StatusNoContent)
+		close(transport.registerGate)
+		for range callers {
+			if <-results == nil {
+				t.Fatal("a rejected request advertised a sender")
+			}
+		}
+		if err := fleet.Primary.register(t.Context(), "sender", 0); err != nil {
+			t.Fatal("late failure blocked an updated credential")
+		}
+		if got := transport.registrations.Load(); got != 2 {
+			t.Fatalf("registrations = %d, want one per credential", got)
+		}
+	})
+}

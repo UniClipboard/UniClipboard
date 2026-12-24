@@ -28,6 +28,23 @@ Failure inventory recorded before implementation:
 Acceptance uses the real Go packager, production CLI/service, npm pack/install and a disposable HTTP npm registry fixture. It emits a sanitized replayable source/command/assertion manifest.
 No unit tests are added. GUI, production npm/OIDC, signing and Store operations remain separate.
 
+## Android APK delivery
+
+Use Python 3.13 with `tools/release/requirements.txt`, Bash, Git, GitHub CLI
+(`gh`), jq and Ruby with OpenSSL. Run from the repository root.
+
+```sh
+python3 -B -m unittest e2e/release/prepare_release_test.py e2e/release/stable_promotion_changelog_test.py
+python3 -B e2e/release/mobile_delivery_test.py --output .artifacts/mobile-delivery
+```
+
+The workflow test runs the APK selection step against current and older
+release targets with and without the Play bundle. The delivery test uses
+fixture APKs and local GitHub, R2 and FlareRelease services. It checks that
+the same ARM64, ARMv7 and x86_64 files reach one build, rejects missing
+native libraries and conflicting candidates, and verifies promotion and
+retry behavior. Real APK signing and device startup need separate checks.
+
 ## F-Droid submission
 
 Run `python3 -B e2e/release/fdroid_submission.py --receipt .artifacts/fdroid-submission.json`

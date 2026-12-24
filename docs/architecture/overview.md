@@ -498,7 +498,7 @@ state. The daily startup check and the manual check in About open the same
 dialog when a newer version is available. The dialog shows the installed and
 available versions, release notes when present, and the R2 and GitHub download
 options. Both downloads use the APK selected from the same FlareRelease
-build in the device's preferred ABI order (`arm64-v8a` or `armeabi-v7a`).
+build in the device's preferred ABI order (`arm64-v8a`, `armeabi-v7a` or `x86_64`).
 About shows the available version and active download progress.
 
 Native builds (`modules/unic-engine`) embed the root Go Engine via

@@ -818,6 +818,37 @@ class WorkflowExecutionTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_android_apks_follow_release_source_with_or_without_play_bundle(self):
+        workflow = load_yaml(ROOT / ".github/workflows/release-android.yml")
+        script = workflow_step(workflow, "build", "Select APK architectures for the release source")["run"]
+        metadata = self.tmp / "release/products.toml"
+        metadata.parent.mkdir()
+        current = (ROOT / "release/products.toml").read_text(encoding="utf-8")
+        legacy = FIXTURE_PRODUCTS_TOML
+        dual_arm = legacy.replace('"android-aab"', '"android-apk-armv7", "android-aab"')
+        dual_64 = legacy.replace('"android-aab"', '"android-apk-x86_64", "android-aab"')
+        for source, abis, targets in (
+            (legacy, "arm64-v8a", "android/arm64"),
+            (dual_arm, "arm64-v8a armeabi-v7a", "android/arm64,android/arm"),
+            (dual_64, "arm64-v8a x86_64", "android/arm64,android/amd64"),
+            (current, "arm64-v8a armeabi-v7a x86_64", "android/arm64,android/arm,android/amd64"),
+        ):
+            metadata.write_text(source, encoding="utf-8")
+            for bundle in ("false", "true"):
+                with self.subTest(abis=abis, build_aab=bundle):
+                    output = self.tmp / "output"
+                    output.write_text("", encoding="utf-8")
+                    run_bash(ROOT, script, {
+                        "UNIC_RELEASE_SOURCE_ROOT": str(self.tmp),
+                        "GITHUB_ENV": str(output), "GITHUB_OUTPUT": str(output), "BUILD_AAB": bundle,
+                    })
+                    values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                    expected = targets + (",android/amd64" if bundle == "true" and "x86_64" not in abis else "")
+                    self.assertEqual(values["APK_ABIS"], abis)
+                    self.assertEqual(values["UNIC_ANDROID_ABI_TARGETS"], expected)
+                    self.assertEqual(values["build_armv7"], "true" if "armeabi-v7a" in abis else "false")
+                    self.assertEqual(values["build_x86_64"], "true" if "x86_64" in abis else "false")
+
     def make_sandbox(self, branch):
         origin = self.tmp / "origin.git"
         repo = self.tmp / "work"

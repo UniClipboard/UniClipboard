@@ -121,13 +121,21 @@ The iOS live suite gives XCTest runner preparation seven minutes for the cold
 build, connection and health check. The Android job stops the Gradle daemon
 after building the demo APK so the emulator can use the released memory.
 
-The **Android release** workflow builds separate `arm64-v8a` and `armeabi-v7a`
-production APKs when the selected source declares both APK targets. Both APKs
-are zipaligned and signed with `apksigner` using APK Signature Scheme v3 key
+The **Android release** workflow builds one production APK per target declared
+by the selected source. The current targets are `arm64-v8a`, `armeabi-v7a`
+and `x86_64`. The Go binding includes `android/amd64` once when either the
+`x86_64` APK or the Play bundle is selected. Each APK is zipaligned and
+signed with `apksigner` using APK Signature Scheme v3 key
 rotation from the legacy Expo `debug.keystore` to `ANDROID_UPLOAD_KEYSTORE`
 with `--rotation-min-sdk-version 28` and rollback disabled on the legacy key.
-The workflow checks each APK's ABI, Go Engine library, identity, and signature
-lineage. It optionally builds a dual-ABI (`arm64-v8a,x86_64`) Google Play AAB
+The workflow checks each APK's single ABI, `libgojni.so`, `libreactnative.so`,
+identity and signature lineage. ARM64 retains `candidate.json` for F-Droid.
+The other APKs use `armv7-candidate.json` and `x86_64-candidate.json`.
+When a release includes the additional x86_64 APK, publication and promotion
+receipts record all candidate file digests in `apk_candidate_sha256`. They omit
+the ARM-only `candidate_sha256` field so older tools reject the receipt before
+changing a channel. ARM-only releases keep their original receipt format.
+The workflow optionally builds a dual-ABI (`arm64-v8a,x86_64`) Google Play AAB
 validated with `bundletool`. Android v3 Settings → About includes an in-app updater that
 checks `/v1/android/{stable,alpha}.json`, verifies downloaded APK SHA-256
 digests natively, and launches the system installer via `FileProvider`. When
@@ -139,7 +147,7 @@ numbered FlareRelease build. Promotion to `android/alpha` or `android/stable`
 checks the complete public APK list against the candidates, including each ABI,
 filename, download URL and SHA-256. GitHub Releases lists the same APKs and checksums.
 The website lists the Stable APKs. The in-app updater selects the first available
-ABI in Android's supported ABI order. Both ARM variants require Android 11 (API 30) or later.
+ABI in Android's supported ABI order. All APKs require Android 11 (API 30) or later.
 An optional `publish_play` flag uploads the signed AAB to Google Play
 (`internal`, `alpha`, or `production`). Direct-download APKs (and F-Droid) enable
 `expo.useLegacyPackaging=true` and `android.enableBundleCompression=true` so

@@ -435,7 +435,7 @@ public final class UnicEngineModule: Module {
     foregroundLock.withLock { foregroundActive && !destroyed ? foregroundGeneration : nil }
   }
   private var isForeground: Bool { foregroundAdmission != nil }
-  private var diagnosticShareActive = false
+  private var outgoingShareActive = false
   private var pasteboardObserver: NSObjectProtocol?
   private var engineShouldResumeOnForeground: Bool = false
   private var lastInitDeviceName: String?
@@ -1584,6 +1584,72 @@ public final class UnicEngineModule: Module {
     return controller
   }
 
+  // Called on engineQueue. Keep the originals alive until the system activity
+  // finishes and, for our own extension, the inbox has taken its copy.
+  private func presentShare(files: [URL], text: String? = nil, completion: @escaping (Bool, Error?) -> Void) {
+    guard !outgoingShareActive else {
+      completion(false, CocoaError(.fileLocking))
+      return
+    }
+    outgoingShareActive = true
+    let finish: (Bool, Error?) -> Void = { completed, error in
+      self.engineQueue.async {
+        self.outgoingShareActive = false
+        completion(completed, error)
+        self.sendEvent("onIncomingShare", [:])
+      }
+    }
+    DispatchQueue.main.async {
+      guard let presenter = self.presenter(), let bundleID = Bundle.main.bundleIdentifier else {
+        finish(false, CocoaError(.featureUnsupported))
+        return
+      }
+      let extensionID = bundleID + ".Share"
+      var providers = [NSItemProvider]()
+      if let text, !text.isEmpty { providers.append(NSItemProvider(object: text as NSString)) }
+      for file in files {
+        guard let provider = NSItemProvider(contentsOf: file) else {
+          finish(false, CocoaError(.fileReadUnknown))
+          return
+        }
+        provider.suggestedName = file.lastPathComponent
+        providers.append(provider)
+      }
+      guard let first = providers.first else {
+        finish(false, CocoaError(.fileReadUnknown))
+        return
+      }
+      first.registerDataRepresentation(forTypeIdentifier: ShareDraft.hostMarker(for: extensionID),
+                                       visibility: .all) { reply in
+        reply(Data(), nil)
+        return nil
+      }
+      let config = UIActivityItemsConfiguration(itemProviders: providers)
+      let sheet = UIActivityViewController(activityItemsConfiguration: config)
+      sheet.popoverPresentationController?.sourceView = presenter.view
+      sheet.popoverPresentationController?.sourceRect = CGRect(
+        x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1
+      )
+      sheet.completionWithItemsHandler = { activity, completed, _, error in
+        guard completed, error == nil, activity?.rawValue == extensionID else {
+          finish(completed, error)
+          return
+        }
+        Task {
+          do {
+            let draft = try ShareDraft()
+            try await draft.stage(providers)
+            try draft.publishToHost()
+            finish(true, nil)
+          } catch {
+            finish(false, error)
+          }
+        }
+      }
+      presenter.present(sheet, animated: true)
+    }
+  }
+
   private func presentDocumentPicker(types: [UTType], completion: @escaping ([URL]?) -> Void) {
     DispatchQueue.main.async { [weak self] in
       guard let self, let presenter = self.presenter(), self.activePickerCoordinator == nil else {
@@ -2132,8 +2198,8 @@ public final class UnicEngineModule: Module {
     }.runOnQueue(engineQueue)
 
     AsyncFunction("listIncomingShares") { () -> String in
-      // Wait for the diagnostic share sheet to dismiss before presenting Send To.
-      guard self.isForeground, !self.diagnosticShareActive else { return "[]" }
+      // Wait for the system share sheet to dismiss before presenting Send To.
+      guard self.isForeground, !self.outgoingShareActive else { return "[]" }
       let ids = IncomingShare().ids()
       let handoff = IncomingShare.hasHandoff(consume: true)
       self.offeredShareIDs = Set(ids)
@@ -2144,7 +2210,7 @@ public final class UnicEngineModule: Module {
     AsyncFunction("setShareSessionActive") { (active: Bool) in
       if active {
         self.shareSessionActive = true
-      } else if !self.diagnosticShareActive {
+      } else if !self.outgoingShareActive {
         self.endShareSessionLocked()
       }
     }.runOnQueue(engineQueue)
@@ -2296,8 +2362,8 @@ public final class UnicEngineModule: Module {
       self.engineQueue.async {
         var stageDirURL: URL?
         do {
-          guard !self.diagnosticShareActive else {
-            throw UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"diagnostic share already active\"}")
+          guard !self.outgoingShareActive else {
+            throw UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"share already active\"}")
           }
           let eng = try self.requireEngine()
           let bundle = Bundle.main
@@ -2341,57 +2407,35 @@ public final class UnicEngineModule: Module {
             return text
           }
 
-          let sharing = action != "save"
-          self.diagnosticShareActive = sharing
-          let finishShare = {
-            guard sharing else { return }
-            self.engineQueue.async {
-              self.diagnosticShareActive = false
-              // The extension can finish while the containing app stays in the foreground.
-              self.sendEvent("onIncomingShare", [:])
+          let cleanup = { try? FileManager.default.removeItem(at: dirURL) }
+          if action != "save" {
+            self.presentShare(files: [fileURL]) { completed, error in
+              cleanup()
+              if let error { promise.reject(UnicModuleException(formatGoError(error))) }
+              else { promise.resolve(buildResult(completed)) }
             }
+            return
           }
-
           DispatchQueue.main.async {
-            let cleanup = { try? FileManager.default.removeItem(at: dirURL) }
             guard let presenter = self.presenter() else {
               cleanup()
-              finishShare()
               promise.reject(UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"no available presenter\"}"))
               return
             }
-            if action == "save" {
-              guard self.activePickerCoordinator == nil else {
-                cleanup()
-                promise.reject(UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"document picker already active\"}"))
-                return
-              }
-              let picker = UIDocumentPickerViewController(forExporting: [fileURL], asCopy: true)
-              let coordinator = DocumentPickerCoordinator { [weak self] urls in
-                self?.activePickerCoordinator = nil
-                cleanup()
-                promise.resolve(buildResult(urls != nil))
-              }
-              self.activePickerCoordinator = coordinator
-              picker.delegate = coordinator
-              presenter.present(picker, animated: true)
-            } else {
-              let sheet = UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
-              sheet.popoverPresentationController?.sourceView = presenter.view
-              sheet.popoverPresentationController?.sourceRect = CGRect(
-                x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1
-              )
-              sheet.completionWithItemsHandler = { _, completed, _, error in
-                cleanup()
-                finishShare()
-                if let error {
-                  promise.reject(UnicModuleException(formatGoError(error)))
-                } else {
-                  promise.resolve(buildResult(completed))
-                }
-              }
-              presenter.present(sheet, animated: true)
+            guard self.activePickerCoordinator == nil else {
+              cleanup()
+              promise.reject(UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"document picker already active\"}"))
+              return
             }
+            let picker = UIDocumentPickerViewController(forExporting: [fileURL], asCopy: true)
+            let coordinator = DocumentPickerCoordinator { [weak self] urls in
+              self?.activePickerCoordinator = nil
+              cleanup()
+              promise.resolve(buildResult(urls != nil))
+            }
+            self.activePickerCoordinator = coordinator
+            picker.delegate = coordinator
+            presenter.present(picker, animated: true)
           }
         } catch {
           if let dirURL = stageDirURL {
@@ -2610,26 +2654,10 @@ public final class UnicEngineModule: Module {
             directories.append(dir)
             files.append(contentsOf: parts.map(\.url))
           }
-          DispatchQueue.main.async {
-            let cleanup = { for dir in directories { try? FileManager.default.removeItem(at: dir) } }
-            var items: [Any] = files
-            if let text, !text.isEmpty { items.insert(text, at: 0) }
-            guard let presenter = self.presenter(), !items.isEmpty else {
-              cleanup()
-              promise.reject(UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"no available presenter\"}"))
-              return
-            }
-            let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
-            sheet.popoverPresentationController?.sourceView = presenter.view
-            sheet.popoverPresentationController?.sourceRect = CGRect(
-              x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1
-            )
-            sheet.completionWithItemsHandler = { _, _, _, error in
-              cleanup()
-              if let error { promise.reject(UnicModuleException(formatGoError(error))) }
-              else { promise.resolve(nil) }
-            }
-            presenter.present(sheet, animated: true)
+          self.presentShare(files: files, text: text) { _, error in
+            for dir in directories { try? FileManager.default.removeItem(at: dir) }
+            if let error { promise.reject(UnicModuleException(formatGoError(error))) }
+            else { promise.resolve(nil) }
           }
         } catch {
           for dir in directories { try? FileManager.default.removeItem(at: dir) }

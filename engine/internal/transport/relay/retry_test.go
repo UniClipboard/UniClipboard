@@ -584,6 +584,44 @@ func TestSenderRegistrationStartup(t *testing.T) {
 	})
 }
 
+func TestProfileRecoveryAfterCredentialRotation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{registerGate: make(chan struct{})}
+		transport.registerStatus.Store(http.StatusUnauthorized)
+		fleet := retryFleet(t, transport, nil)
+		peerID := trustedRetryPeer(t, fleet)
+		var pushes, sent atomic.Int32
+		fleet.cfg.PushProfiles = func() {
+			pushes.Add(1)
+			if _, ok, _ := fleet.Profile(peerID, false); ok {
+				sent.Add(1)
+			}
+		}
+		fleet.Primary.restoreSenders()
+		fleet.Wake(true)
+		transport.registerStatus.Store(http.StatusNoContent)
+		result := make(chan error, 1)
+		go func() {
+			_, _, err := fleet.Profile(peerID, false)
+			result <- err
+		}()
+		synctest.Wait()
+		close(transport.registerGate)
+		if <-result == nil {
+			t.Fatal("the stale registration unexpectedly succeeded")
+		}
+		synctest.Wait()
+		if pushes.Load() != 0 || transport.registrations.Load() != 1 {
+			t.Fatal("credential rotation triggered an immediate retry")
+		}
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if pushes.Load() != 1 || sent.Load() != 1 || transport.registrations.Load() != 2 {
+			t.Fatalf("pushes=%d profiles=%d registrations=%d", pushes.Load(), sent.Load(), transport.registrations.Load())
+		}
+	})
+}
+
 func TestSenderRegistrationCallerDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		transport := &retryTransport{registerGate: make(chan struct{})}

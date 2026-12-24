@@ -315,10 +315,13 @@ func (mb *Mailbox) finishRegistration(hash string, version uint64, attempt *send
 	switch {
 	case mb.registrations[hash] != attempt || mb.Context.Err() != nil:
 		err = context.Canceled
-	case errors.Is(err, context.Canceled) || err != nil && mb.authVersion != version:
+	case errors.Is(err, context.Canceled):
 		delete(mb.registrations, hash)
 	case err != nil:
 		attempt.retryAt = time.Now().Add(attempt.backoff.next(retryFloor(err), maxMailboxBackoff))
+		if mb.authVersion != version {
+			delete(mb.registrations, hash)
+		}
 	}
 	attempt.err = err
 	wake := attempt.profilePending && attempt.profileWaiters == 0

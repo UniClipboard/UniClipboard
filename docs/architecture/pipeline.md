@@ -78,6 +78,7 @@ paths:
   - app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/
   - app/expo/modules/unic-engine/ios/
   - app/expo/targets/keyboard/
+  - app/expo/targets/share/
   - app/expo/ios-intents/
   - internal/audit/
   - internal/procmetrics/
@@ -212,7 +213,16 @@ defines the size and format bounds.
 - **iOS transfer progress**. The iOS host lists retained Engine operations to
   restore send and receive progress. The transfer Live Activity shows the
   direction and progress. A discard request for an active peer receive goes
-  through the mobile binding to Engine.
+  through the mobile binding to Engine. During sharing, the iOS host stages
+  encoded image and HTML offers as representations. The mobile binding
+  streams their original bytes to Engine for validation. Other attachments
+  such as archives and movies keep their file names and use the file path.
+  A file URL uses `application/octet-stream` because another type offered
+  by the same provider may represent different bytes.
+  The Share Extension observes only
+  the operations returned by its own history sends. It uses per-device
+  receipts and never writes to the clipboard. See the
+  [mobile host lifecycle](overview.md#expo-mobile-client-and-in-process-engine).
 - **Action Cue**: When `desktop.cue.enabled` is off, the service skips automatic Cue matching. When it is on, Engine takes a snapshot of the registered actions and releases its state lock before matching. It checks the persisted item's origin, type, tags, payload byte bounds, MIME formats, and precompiled RE2 expressions against up to 64 KiB of text. It does this in memory without waking plugins. Local submissions publish content-free matches after writing history. Receives publish them after final admission and receipt commit. The service checks the Cue switch again before merging plugin matches with enabled host Quick Open actions (`desktop.quick_open.*`, remote devices only). The Cue lists at most three actions. Local clipboard matches still require `desktop.cue.allow_local_copy` or a per-plugin `cue_allow_local_copy`. See the [Action contract](../contracts/clipboard-action-contract.md).
 - **Temporary receive**: `AdmitTransfer` reserves the shared receive path under backend `unic.transfer` and pseudo-channel `transfer`. It creates no stored device or channel. Ephemeral receipts bypass device/channel authorization, but still require active lifecycle, enabled sync, receive policy and storage admission. They use origin `external`, run received processors and do not request automatic clipboard application.
 - **Lifecycle and history reads**. Startup and suspend/resume are serialized so suspension drains the run that startup opened. When retaining an item for read or apply, Engine pins its history and cache data before releasing its locks and resolving host file references.

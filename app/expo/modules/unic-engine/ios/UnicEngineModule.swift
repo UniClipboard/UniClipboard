@@ -547,8 +547,8 @@ public final class UnicEngineModule: Module {
   private func hostCapabilities(foreground: Bool) -> [String: Any] {
     let observe = clipboardReadAvailable ? "available" : "permission_required"
     return [
-      "read_formats": ["text/plain", "text/html", "image/png"],
-      "write_formats": ["text/plain", "text/html", "image/png"],
+      "read_formats": IOSClipboardFormats.read,
+      "write_formats": IOSClipboardFormats.write,
       "read_files": true,
       "write_files": true,
       "observe": foreground ? observe : "unavailable",
@@ -801,7 +801,11 @@ public final class UnicEngineModule: Module {
     let metadata = DispatchQueue.main.sync { IOSClipboard.metadata(of: UIPasteboard.general) }
     guard let metadata else { return }
     let changeCount = metadata.changeCount
-    let manualOnly = self.shareExitProbePending
+    // Only foreground probes need to reconcile a share that ran in another
+    // process. The extension never posts an inbox entry for a direct send.
+    let nativeShareExit = consumeShortcutRequest && self.manualClipboardChangeCount != changeCount &&
+      mobileShareRequiresManualCapture(changeCount)
+    let manualOnly = self.shareExitProbePending || nativeShareExit
     self.shareExitProbePending = false
     if manualOnly { self.manualClipboardChangeCount = changeCount }
     let state = self.keyboardBridge.pasteboardState()
@@ -1212,10 +1216,7 @@ public final class UnicEngineModule: Module {
     }
     if let group = mobileSharedAppGroupContainerURL() {
       let fm = FileManager.default
-      let target = group
-        .appendingPathComponent("Library", isDirectory: true)
-        .appendingPathComponent("Caches", isDirectory: true)
-        .appendingPathComponent("unic-cache", isDirectory: true)
+      let target = mobileAppGroupCacheDirectory(group)
       let attrs: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
       try fm.createDirectory(at: target, withIntermediateDirectories: true, attributes: attrs)
       return target.resolvingSymlinksInPath().path

@@ -77,7 +77,7 @@
     "testMessage": "Teste de compartilhamento do Unic",
     "hero": {
       "title": "Envie de qualquer app",
-      "description": "Compartilhe algo e escolha o Unic. O Unic abre com o item pronto para você escolher quais dispositivos recebem."
+      "description": "Escolha Unic ao compartilhar, selecione os dispositivos e toque em Enviar. Confira o resultado sem sair do app atual."
     },
     "flow": {
       "tapShare": "Toque em Compartilhar",

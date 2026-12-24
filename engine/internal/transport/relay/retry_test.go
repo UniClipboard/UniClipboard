@@ -24,6 +24,7 @@ type retryTransport struct {
 	dialDuration                            time.Duration
 	registerGate                            chan struct{}
 	replyAfterCancel                        time.Duration
+	revokeDelay                             time.Duration
 	registered                              atomic.Bool
 	revocations                             atomic.Int32
 	alternateListings                       bool
@@ -45,6 +46,13 @@ func (transport *retryTransport) RoundTrip(request *http.Request) (*http.Respons
 	case strings.Contains(request.URL.Path, "/senders/"):
 		if request.Method == http.MethodDelete {
 			transport.revocations.Add(1)
+			if transport.revokeDelay > 0 {
+				select {
+				case <-time.After(transport.revokeDelay):
+				case <-request.Context().Done():
+					return nil, request.Context().Err()
+				}
+			}
 			transport.registered.Store(false)
 			status = http.StatusNoContent
 			break
@@ -703,7 +711,7 @@ func TestSenderRegistrationLifetime(t *testing.T) {
 
 func TestSenderRegistrationRevocationOrder(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		transport := &retryTransport{replyAfterCancel: time.Millisecond}
+		transport := &retryTransport{replyAfterCancel: 1500 * time.Millisecond}
 		transport.registerStatus.Store(http.StatusNoContent)
 		fleet := retryFleet(t, transport, nil)
 		peerID := trustedRetryPeer(t, fleet)
@@ -720,7 +728,7 @@ func TestSenderRegistrationRevocationOrder(t *testing.T) {
 		if err := <-result; !errors.Is(err, context.Canceled) {
 			t.Fatalf("revoked registration returned %v", err)
 		}
-		if transport.registrations.Load() != 1 || transport.revocations.Load() != 1 || transport.registered.Load() {
+		if transport.registrations.Load() != 1 || transport.revocations.Load() != 2 || transport.registered.Load() {
 			t.Fatal("a late registration survived sender revocation")
 		}
 	})
@@ -735,8 +743,41 @@ func TestSenderRegistrationRevocationTimeout(t *testing.T) {
 		fleet.Primary.restoreSenders()
 		start := time.Now()
 		fleet.cfg.Routes.Revoke(fleet, peerID)
-		if elapsed := time.Since(start); elapsed != CleanupTimeout/2 || transport.revocations.Load() != 1 {
+		if elapsed := time.Since(start); elapsed != CleanupTimeout || transport.revocations.Load() != 1 {
 			t.Fatalf("stalled registration delayed %d revocations by %v", transport.revocations.Load(), elapsed)
+		}
+	})
+}
+
+func TestSenderRegistrationRevocationCanceled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{registerGate: make(chan struct{})}
+		fleet := retryFleet(t, transport, nil)
+		peerID := trustedRetryPeer(t, fleet)
+		fleet.Primary.restoreSenders()
+		start := time.Now()
+		fleet.cfg.Routes.Revoke(fleet, peerID)
+		if elapsed := time.Since(start); elapsed != 0 || transport.revocations.Load() != 1 {
+			t.Fatalf("canceled registration triggered %d deletions in %v", transport.revocations.Load(), elapsed)
+		}
+	})
+}
+
+func TestSenderRegistrationRevocationBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{replyAfterCancel: 2 * CleanupTimeout, revokeDelay: 1500 * time.Millisecond}
+		transport.registered.Store(true)
+		transport.registerStatus.Store(http.StatusForbidden)
+		fleet := retryFleet(t, transport, nil)
+		peerID := trustedRetryPeer(t, fleet)
+		fleet.Primary.restoreSenders()
+		start := time.Now()
+		fleet.cfg.Routes.Revoke(fleet, peerID)
+		if elapsed := time.Since(start); elapsed > CleanupTimeout || transport.registered.Load() {
+			t.Fatalf("previously registered sender still active=%t after %v", transport.registered.Load(), elapsed)
+		}
+		if transport.registrations.Load() != 1 || transport.revocations.Load() != 1 {
+			t.Fatalf("got %d registrations and %d deletions", transport.registrations.Load(), transport.revocations.Load())
 		}
 	})
 }

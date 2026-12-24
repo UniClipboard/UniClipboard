@@ -213,6 +213,7 @@ type senderRegistration struct {
 	backoff        retrySchedule
 	profileWaiters int
 	profilePending bool
+	lateSuccess    bool
 }
 
 func (f *Fleet) deferProfiles(until time.Time) {
@@ -314,6 +315,7 @@ func (mb *Mailbox) finishRegistration(hash string, version uint64, attempt *send
 	attempt.cancel = nil
 	switch {
 	case mb.registrations[hash] != attempt || mb.Context.Err() != nil:
+		attempt.lateSuccess = err == nil
 		err = context.Canceled
 	case errors.Is(err, context.Canceled):
 		delete(mb.registrations, hash)
@@ -410,6 +412,18 @@ func (f *Fleet) Profile(peerID string, multi bool) (plugin.RelayProfile, bool, e
 	return profile, true, nil
 }
 
+func (mb *Mailbox) cancelRegistration(hash string) *senderRegistration {
+	mb.fleet.mu.Lock()
+	defer mb.fleet.mu.Unlock()
+	attempt := mb.registrations[hash]
+	delete(mb.registrations, hash)
+	if attempt == nil || attempt.cancel == nil {
+		return nil
+	}
+	attempt.cancel()
+	return attempt
+}
+
 func (r *Routes) Revoke(f *Fleet, peerID string) {
 	r.Withdraw(peerID)
 	tokens, err := r.Store.DeleteRelayTokens(peerID)
@@ -418,29 +432,28 @@ func (r *Routes) Revoke(f *Fleet, peerID string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), CleanupTimeout)
 	defer cancel()
-	drain, stopDrain := context.WithTimeout(ctx, CleanupTimeout/2)
-	defer stopDrain()
 	var cleanup sync.WaitGroup
 	for _, tok := range tokens {
 		mb := f.Mailbox(tok.RelayOrigin)
 		if mb == nil {
 			continue
 		}
-		f.mu.Lock()
-		attempt := mb.registrations[tok.TokenHash]
-		delete(mb.registrations, tok.TokenHash)
-		if attempt != nil && attempt.cancel != nil {
-			attempt.cancel()
+		attempt := mb.cancelRegistration(tok.TokenHash)
+		revoke := func() {
+			_ = mb.Client.RevokeSender(ctx, f.cfg.Owner, mb.ID, tok.TokenHash)
 		}
-		f.mu.Unlock()
+		cleanup.Go(revoke)
+		if attempt == nil {
+			continue
+		}
 		cleanup.Go(func() {
-			if attempt != nil {
-				select {
-				case <-attempt.done:
-				case <-drain.Done():
+			select {
+			case <-ctx.Done():
+			case <-attempt.done:
+				if attempt.lateSuccess && ctx.Err() == nil {
+					revoke()
 				}
 			}
-			_ = mb.Client.RevokeSender(ctx, f.cfg.Owner, mb.ID, tok.TokenHash)
 		})
 	}
 	cleanup.Wait()

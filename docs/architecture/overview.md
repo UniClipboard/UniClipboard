@@ -453,7 +453,11 @@ at `0.78`, `SendSheet` at `0.70`, and `ReceiveResultsSheet` at `0.44` as a
 read-only receive activity viewer without duplicate copy or auto-apply controls) so
 bottom-anchored sheets with dynamic lists, mode toggles, or lower sections keep a
 fixed top edge, header, and bottom action anchor (expanding to full screen
-automatically when the soft keyboard opens). Both iOS and Android keep Clipboard
+automatically when the soft keyboard opens).
+
+Android 在 `AppBottomSheet` 首次测得有效高度后才开始入场。键盘关闭时，弹窗根视图至少占满窗口高度，避免原生窗口首次测量偏小时面板悬空。已配对设备详情使用 `0.88` 的固定高度比例，为 Compose 开关和按钮预留空间，内容可滚动。保存按钮所在的原生容器完成布局后，详情面板才开始展示。关闭时保留设备内容至退场结束，期间不再更新面板位移所用的高度。Android CI 在同一段 `shell` 录像中检查五次打开，拦截遮罩前提前露出的面板和入场回跳。参见[设备详情动效验收](../../app/expo/e2e/README.md#android-device-sheet)。
+
+Both iOS and Android keep Clipboard
 history cards and list rows free of in-list receiving placeholder cards and
 sending progress overlays; on iOS, active and failed transfers surface through
 the floating bottom dock (`HomeTransferDock`) and the top-bar menu into the

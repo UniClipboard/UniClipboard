@@ -273,6 +273,10 @@ jobs:
         shell: bash
         run: |
           mkdir -p e2e/results
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
           sudo chmod a+rw /dev/kvm
           "$ANDROID_HOME/emulator/emulator" -avd unic-ci -port 5554 -memory 4096 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect > e2e/results/emulator.log 2>&1 &
           emulator_pid=$!
@@ -315,8 +319,13 @@ jobs:
             node e2e/run.mjs --suite native --platform android --device emulator-5554 \
               --app "$RUNNER_TEMP/unic-native.apk" --build-source "$RUNNER_TEMP/android-native-source.json" || status=1
           fi
+          adb -s emulator-5554 shell settings put global transition_animation_scale 1
           node e2e/run.mjs --suite shell --platform android --device emulator-5554 \
+            --record-video --output e2e/results/android-shell \
             --app "$RUNNER_TEMP/unic-demo.apk" --build-source "$RUNNER_TEMP/android-demo-source.json" || status=1
+          node scripts/designspec/run.mjs --device-sheet-video e2e/results/android-shell/shell/video.mp4 \
+            --json > e2e/results/device-sheet.json || status=1
+          jq '.deviceSheetReport, .violations' e2e/results/device-sheet.json
           exit "$status"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -326,6 +335,7 @@ jobs:
             app/expo/e2e/results/**/receipt.json
             app/expo/e2e/results/**/junit.xml
             app/expo/e2e/results/**/report.json
+            app/expo/e2e/results/device-sheet.json
             app/expo/e2e/results/**/trace.md
             app/expo/e2e/results/**/video.mp4
             app/expo/e2e/results/**/results/**/*.png

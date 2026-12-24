@@ -23,7 +23,30 @@ def missing():
 
 
 if args[0] == "api":
-    if args[1] == "graphql":
+    if args[1].endswith("/dispatches"):
+        assert option("--method") == "POST" and option("--input") == "-"
+        state["dispatch"] = json.load(sys.stdin)
+    elif args[1] == "graphql" and "--paginate" in args:
+        if state.get("transient"):
+            state["transient"] = False
+            state_path.write_text(json.dumps(state))
+            sys.exit("Post https://api.github.com/graphql: EOF")
+        number = next(arg.split("=")[1] for arg in args if arg.startswith("number="))
+        node = state["nodes"][number]
+        assert "--slurp" in args and "closingIssuesReferences" in option("-f")
+        print(json.dumps([{"data": {"repository": {"issueOrPullRequest": node}}}]))
+    elif "/issues/" in args[1] and args[1].endswith("/comments"):
+        number = args[1].split("/")[-2]
+        comments = state["comments"].setdefault(number, [])
+        if "--method" in args:
+            assert option("--method") == "POST"
+            if state.get("fail") == number:
+                sys.exit("HTTP 403: fixture write failure")
+            comments.append({"user": {"login": "github-actions[bot]"}, "body": option("-f").removeprefix("body=")})
+        else:
+            assert "--paginate" in args and "--slurp" in args
+            print(json.dumps([[], comments]))
+    elif args[1] == "graphql":
         request = json.loads(Path(option("--input")).read_text())
         assert request["variables"] == {
             "owner": "UniClipboard",

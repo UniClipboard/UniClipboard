@@ -314,6 +314,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 tools/release/release.py record --manifest dist/npm/release-manifest.json --finish --receipt dist/publication.json
+      - name: Dispatch release issue notices
+        if: inputs.version == '' || inputs.channel == 'alpha'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jq -ec '{event_type:"release-issue-notices", client_payload:{tag:"cli/v\(.version)-build.\(.build_number)"}}' dist/npm/release-manifest.json |
+            gh api "repos/$GITHUB_REPOSITORY/dispatches" --method POST --input -
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -77,6 +77,8 @@ paths:
   - .github/workflows/daily-alpha.yml
   - .github/workflows/release-on-merge.yml
   - .github/workflows/release-checks.yml
+  - .github/workflows/release-issue-notices.yml
+  - .github/prompts/release-issue-guidance.md
   - .github/workflows/repo-docs-check.yml
   - .github/workflows/check-nix.yml
   - .github/workflows/check-nix-vendor.yml
@@ -708,9 +710,43 @@ Git attributes require LF checkout bytes for release TOML metadata on every plat
 
 `build-cli.yml` runs on scoped pushes to `main` and accepts manual dispatches and reusable release calls. Explicit distribution builds import the existing Apple certificate into a temporary keychain, sign CLI executables before hashing and remove the keychain after construction. Its callers provide an exact source SHA. It checks the metadata digest, source identity, required target set and native executable receipts before `npm pack`. CI builds do not publish.
 
+### Release issue notices
+
+[`release-issue-notices.yml`](../../.github/workflows/release-issue-notices.yml) listens for
+GitHub Release publication and promotion. GitHub suppresses release events created
+with `GITHUB_TOKEN`, so Desktop, Android, iOS and CLI publishers also dispatch
+`release-issue-notices` after publication. The notification job runs from the
+default branch and reads the published page by tag. Dispatch failure does not
+block distribution. CLI build records currently contain no changelog citations.
+
+[`issue_notices.py`](../../tools/release/issue_notices.py) resolves direct issue
+references and follows merged PRs to their GitHub closing links and explicit
+issue references such as `Refs #123`. It ignores contributor credits and foreign
+repositories. It reads both languages and deduplicates by issue, release ID and
+preview or stable stage. A preview invites the reporter to test. Stable comments
+use the issue's bug or enhancement label when available. These comments never
+close issues or supply DevLoop publication receipts.
+
+When `CODEX_API_KEY` is configured, the job checks out only the documentation
+from the release tag in a separate directory. The script and
+[selection prompt](../../.github/prompts/release-issue-guidance.md) come from
+the default branch. [The selector](../../tools/release/issue_guidance.py)
+ranks passages in the issue title's language using the title and the first
+2,000 characters of the report. It sends the public title, tag and up to 16
+passages to the configured Responses API (`CODEX_API_ENDPOINT` and `CODEX_MODEL`).
+The issue body stays on the runner. Only a valid passage number can append the
+original text and a preview or stable documentation link. Missing documentation,
+no match, invalid output and API errors leave the base notice intact. Allow
+up to 20 seconds per request and 90 seconds total for optional guidance.
+
+Preview recipients with authenticated read access using
+`python3 -B tools/release/issue_notices.py --tag desktop/v2.6.0-build.7`.
+Rerun a failed notification job to skip completed comments. The
+[offline replay](../../e2e/release/README.md#release-issue-notices) exercises both stages.
+
 ### PR check trigger boundaries
 
-PR checks classifies the full merge-preview diff and runs the repository documentation check on every pull request. Changes limited to `release/**` also run the release checks. They normally skip the primary Go and Desktop jobs. The independent audit can still run.
+PR checks classifies the full merge-preview diff and runs the repository documentation check on every pull request. Changes limited to release metadata and changelogs also run the release checks. They normally skip the Go race tests, independent race audit and Desktop jobs.
 
 | Workflow | File | Trigger scope |
 |---|---|---|
@@ -724,7 +760,7 @@ PR checks classifies the full merge-preview diff and runs the repository documen
 | Nix vendorHash check | `.github/workflows/check-nix-vendor.yml` | Any `*.go` file, `go.mod`, `go.sum`, `flake.nix`, `nix/**` and workflow changes. Builds only the vendored Go modules of both Nix packages, so a stale `vendorHash` fails in the pull request that causes it. |
 | Docs Check (`docs-site`) | `.github/workflows/docs-check.yml` | `docs-site/**` and workflow changes. |
 | Repo docs check | `.github/workflows/repo-docs-check.yml` | Called by PR checks for pull requests and merge groups. Also runs after pushes to `main`. Checks documentation links, architecture freshness, and [review trailers](README.md#verification). |
-| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `daily-alpha` / `prepare-release` / `prepare-ios-appstore-notes` / `submit-ios-appstore` / `promote-ios-stable` / `release-on-merge` / mobile release workflows, prompt/templates and `tools/release/{prepare_release,mobile,desktop_release,github_desktop,android_release,fdroid_submit,ios_profiles,ios_appstore_changelog,ios_appstore_submit,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `daily_alpha.py`, `prepare_release_test.py`, `stable_promotion_changelog_test.py`, `mobile_delivery_test.py`, `fdroid_submission.py`, `ios_testflight_notes.py`, `ios_testflight_distribute_test.py`, `ios_appstore_changelog_test.py`, `ios_appstore_submit_test.py`, `ios_flarerelease_test.py`, and `ios_stable_promotion_test.py`. |
+| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `daily-alpha` / `prepare-release` / `prepare-ios-appstore-notes` / `submit-ios-appstore` / `promote-ios-stable` / `release-on-merge` / mobile release workflows, prompt/templates and `tools/release/{prepare_release,mobile,desktop_release,github_desktop,android_release,fdroid_submit,ios_profiles,ios_appstore_changelog,ios_appstore_submit,ios_release}.py`. Runs the release issue notification replay, metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `daily_alpha.py`, `prepare_release_test.py`, `stable_promotion_changelog_test.py`, `mobile_delivery_test.py`, `fdroid_submission.py`, `ios_testflight_notes.py`, `ios_testflight_distribute_test.py`, `ios_appstore_changelog_test.py`, `ios_appstore_submit_test.py`, `ios_flarerelease_test.py`, and `ios_stable_promotion_test.py`. |
 
 CLI and service changes run production headless E2E when the classifier selects them. Tests and benchmarks compile the binaries they exercise. Product builds and package acceptance run in their dedicated workflows. Use a standalone Build CLI run for a `cli-npm-candidate` artifact that the Desktop lock tool can acquire. A first-attempt PR run cancels superseded first attempts on the same ref. Reruns use separate concurrency groups.
 
@@ -813,10 +849,12 @@ repository variable `PR_CHECKS_FULL=true` to request broad PR checks.
 The [independent race workflow](../../.github/workflows/go-race-audit.yml)
 enumerates the full root module without the incremental list. It excludes
 the separately sharded UI package. It runs nightly at 18:23 UTC and on
-demand. PR checks call it for selector comparisons, release PR branches
-(`release/`), manual PR checks and a deterministic sample of PR head SHAs
-ending in `0`. This samples about one in sixteen heads, including their
-subsequent edited events. It grants no release or merge permission.
+demand. PR checks request it for manual runs and selector comparisons.
+For other PRs the plan must select Go race tests in the current run.
+The planner then selects every `release/` branch and PR heads with a SHA
+ending in `0` (about one in sixteen). Merge queue preflight defers the
+race tests and skips this audit. The workflow uses the plan's `audit`
+output. The audit grants no release or merge permission.
 
 The [health check](../../tools/ci/pr_validation.py) reads Actions history
 only for an eligible strict subset. Narrowing requires the latest completed
@@ -825,6 +863,8 @@ attempt within 36 hours of creation. Its source must be an ancestor of the
 PR base and the checked policy files must match. The reader pages through
 the 30-day rerun window preceding that audit. It uses update times to catch
 late attempts, including selector comparisons outside the SHA sample.
+It checks the jobs across attempts to distinguish actual audit or comparison
+runs from skipped jobs on failed or retried PRs.
 Incomplete history, a timeout or an unsuccessful or retried sample since
 audit creation keeps the original scope. A later fresh full validation
 restores eligibility. The report lists failing packages

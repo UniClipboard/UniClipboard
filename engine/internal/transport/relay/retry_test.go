@@ -308,6 +308,58 @@ func TestSenderRegistrationCooldown(t *testing.T) {
 	})
 }
 
+func TestProfileDuringRegistrationCooldown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{}
+		transport.listStatus.Store(http.StatusOK)
+		transport.eventStatus.Store(http.StatusUpgradeRequired)
+		transport.registerStatus.Store(http.StatusTooManyRequests)
+		fleet := retryFleet(t, transport, nil)
+		seed := make([]byte, 32)
+		seed[0] = 1
+		peer, err := identity.FromSeed(seed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		routes := fleet.cfg.Routes
+		device, err := routes.Store.AddDevice(peer.DeviceID(), peer.Public(), "peer")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := routes.Store.TrustDevice(device.ID, device.Revision); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := routes.token(device.ID, fleet.Primary.Client.Origin()); err != nil {
+			t.Fatal(err)
+		}
+		var pushes, sent atomic.Int32
+		fleet.cfg.PushProfiles = func() {
+			pushes.Add(1)
+			if _, ok, _ := fleet.Profile(device.ID, false); ok {
+				sent.Add(1)
+			}
+		}
+		fleet.Start(nil)
+		synctest.Wait()
+		time.Sleep(5 * time.Second)
+		transport.registerStatus.Store(http.StatusNoContent)
+		for range 10 {
+			if _, ok, _ := fleet.Profile(device.ID, false); ok {
+				t.Fatal("profile advertised during registration cooldown")
+			}
+		}
+		time.Sleep(24 * time.Second)
+		if transport.registrations.Load() != 1 || pushes.Load() != 0 {
+			t.Fatal("profile wake bypassed the server cooldown")
+		}
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		if pushes.Load() != 1 || sent.Load() != 1 || transport.registrations.Load() != 2 {
+			t.Fatalf("pushes=%d profiles=%d registrations=%d", pushes.Load(), sent.Load(), transport.registrations.Load())
+		}
+	})
+}
+
 func TestSenderRegistrationExpiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		transport := &retryTransport{}

@@ -212,6 +212,29 @@ type senderRegistration struct {
 	backoff retrySchedule
 }
 
+func (f *Fleet) deferProfiles(until time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ctx := f.Primary.Context
+	if f.cfg.PushProfiles == nil || f.profileRetry || ctx.Err() != nil {
+		return
+	}
+	f.profileRetry = true
+	f.wg.Go(func() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Until(until)):
+		}
+		f.mu.Lock()
+		f.profileRetry = false
+		f.mu.Unlock()
+		if ctx.Err() == nil {
+			f.cfg.PushProfiles()
+		}
+	})
+}
+
 // Startup recovery and live profile exchange use the same registration cache.
 // A late response cannot populate a replacement mailbox or a different limit.
 func (mb *Mailbox) register(ctx context.Context, hash string, limit int64) error {
@@ -228,6 +251,9 @@ func (mb *Mailbox) register(ctx context.Context, hash string, limit int64) error
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-previous.done:
+			if !previous.retryAt.IsZero() {
+				f.deferProfiles(previous.retryAt)
+			}
 			return previous.err
 		}
 	}

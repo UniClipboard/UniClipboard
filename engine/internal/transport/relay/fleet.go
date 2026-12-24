@@ -26,6 +26,7 @@ type Config struct {
 	Owner          *identity.Identity
 	Routes         *Routes
 	Receiver       Receiver
+	PushProfiles   func()
 	Log            *slog.Logger
 }
 
@@ -98,9 +99,10 @@ type Fleet struct {
 	wake     chan struct{}
 	wg       sync.WaitGroup
 
-	mu      sync.Mutex
-	origins map[string]*Mailbox
-	scans   scans
+	mu           sync.Mutex
+	origins      map[string]*Mailbox
+	scans        scans
+	profileRetry bool
 }
 
 // Connect returns the current fleet when only the advertised limit changes.

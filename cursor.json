@@ -19,6 +19,1132 @@
       3509
     ],
     "claimed": "2026-12-24T13:42:53+00:00",
-    "source": "automatic"
+    "source": "automatic",
+    "review": {
+      "findings": [
+        {
+          "attempt": 1,
+          "change": "Keep the benchmark gated to changes that affect its measured service behavior; otherwise skip service.memory-gate and service.clipboard-latency while retaining any independently selected Desktop measurements.",
+          "evidence": "Run 51496231626 failed in attempt 1: Bench memory (macOS ARM64) failed at four measurement steps and artifact upload; attempt 2 again failed at service.clipboard-latency. The PR changes runner selection and adds a macOS build workflow, not benchmark inputs, so this is unrelated expensive validation on this path.",
+          "job": "Bench memory (macOS ARM64)",
+          "kind": "optimization",
+          "pr": 3481,
+          "run": 51496231626,
+          "verify": "For a PR changing only macOS runner-routing workflows, confirm the benchmark job is skipped; for benchmark-input changes, confirm the selected measurement still runs and publishes its artifact."
+        }
+      ],
+      "reviewed": [
+        3490,
+        3481,
+        3492,
+        3493,
+        3491,
+        3505,
+        3506,
+        3507,
+        3508,
+        3509
+      ]
+    },
+    "reviewed_at": "2026-12-24T13:43:27+00:00",
+    "checks": [
+      {
+        "pr": 3490,
+        "head": "d9b2972fb3a974973b36e673bf9376eef8db0158",
+        "merged": "2026-12-24T04:05:28Z",
+        "runs": [
+          {
+            "id": 51501926676,
+            "attempt": 1,
+            "result": "success",
+            "jobs": [
+              {
+                "name": "Detect affected checks",
+                "result": "success",
+                "start_s": 20,
+                "duration_s": 51,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 8,
+                "duration_s": 35,
+                "failed_steps": []
+              },
+              {
+                "name": "Lint",
+                "result": "success",
+                "start_s": 79,
+                "duration_s": 266,
+                "failed_steps": []
+              },
+              {
+                "name": "Go race tests",
+                "result": "success",
+                "start_s": 90,
+                "duration_s": 667,
+                "failed_steps": []
+              },
+              {
+                "name": "Production headless E2E",
+                "result": "success",
+                "start_s": 77,
+                "duration_s": 340,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop UI race tests (A-H)",
+                "result": "success",
+                "start_s": 86,
+                "duration_s": 171,
+                "failed_steps": []
+              },
+              {
+                "name": "Bench memory (macOS ARM64)",
+                "result": "success",
+                "start_s": 676,
+                "duration_s": 1035,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop UI race tests (remaining)",
+                "result": "success",
+                "start_s": 78,
+                "duration_s": 247,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop E2E smoke (2)",
+                "result": "success",
+                "start_s": 74,
+                "duration_s": 867,
+                "failed_steps": []
+              },
+              {
+                "name": "desktop_designspec / Desktop design specification (other)",
+                "result": "success",
+                "start_s": 79,
+                "duration_s": 553,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (go)",
+                "result": "success",
+                "start_s": 75,
+                "duration_s": 353,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop E2E smoke (1)",
+                "result": "success",
+                "start_s": 75,
+                "duration_s": 774,
+                "failed_steps": []
+              },
+              {
+                "name": "desktop_designspec / Desktop design specification (laws-dark)",
+                "result": "success",
+                "start_s": 78,
+                "duration_s": 287,
+                "failed_steps": []
+              },
+              {
+                "name": "desktop_designspec / Desktop design specification (laws-light)",
+                "result": "success",
+                "start_s": 84,
+                "duration_s": 252,
+                "failed_steps": []
+              },
+              {
+                "name": "Test",
+                "result": "success",
+                "start_s": 763,
+                "duration_s": 3,
+                "failed_steps": []
+              },
+              {
+                "name": "Verify PR test evidence",
+                "result": "success",
+                "start_s": 1719,
+                "duration_s": 13,
+                "failed_steps": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "pr": 3481,
+        "head": "6e82c41ab0b70bc2829e415a6fc1da810608cfef",
+        "merged": "2026-12-24T05:51:33Z",
+        "runs": [
+          {
+            "id": 51496231626,
+            "attempt": 1,
+            "result": "failure",
+            "jobs": [
+              {
+                "name": "Detect affected checks",
+                "result": "success",
+                "start_s": 31,
+                "duration_s": 56,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 29,
+                "duration_s": 45,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop UI race tests (A-H)",
+                "result": "success",
+                "start_s": 94,
+                "duration_s": 213,
+                "failed_steps": []
+              },
+              {
+                "name": "Go race tests",
+                "result": "success",
+                "start_s": 106,
+                "duration_s": 689,
+                "failed_steps": []
+              },
+              {
+                "name": "Lint",
+                "result": "success",
+                "start_s": 94,
+                "duration_s": 301,
+                "failed_steps": []
+              },
+              {
+                "name": "Production headless E2E",
+                "result": "success",
+                "start_s": 93,
+                "duration_s": 335,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop UI race tests (remaining)",
+                "result": "success",
+                "start_s": 173,
+                "duration_s": 279,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop E2E smoke (1)",
+                "result": "success",
+                "start_s": 90,
+                "duration_s": 772,
+                "failed_steps": []
+              },
+              {
+                "name": "Bench memory (macOS ARM64)",
+                "result": "failure",
+                "start_s": 315,
+                "duration_s": 622,
+                "failed_steps": [
+                  "Measure service.memory-gate",
+                  "Measure service.clipboard-latency",
+                  "Measure desktop.helper-memory",
+                  "Run actions/upload-artifact@v4",
+                  "Measure desktop.idle-memory"
+                ]
+              },
+              {
+                "name": "Desktop E2E smoke (2)",
+                "result": "success",
+                "start_s": 103,
+                "duration_s": 850,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (python)",
+                "result": "success",
+                "start_s": 264,
+                "duration_s": 105,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (javascript-typescript)",
+                "result": "success",
+                "start_s": 188,
+                "duration_s": 73,
+                "failed_steps": []
+              },
+              {
+                "name": "desktop_designspec / Desktop design specification (laws-light)",
+                "result": "success",
+                "start_s": 95,
+                "duration_s": 379,
+                "failed_steps": []
+              },
+              {
+                "name": "desktop_designspec / Desktop design specification (laws-dark)",
+                "result": "success",
+                "start_s": 94,
+                "duration_s": 341,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (go)",
+                "result": "success",
+                "start_s": 310,
+                "duration_s": 412,
+                "failed_steps": []
+              },
+              {
+                "name": "desktop_designspec / Desktop design specification (other)",
+                "result": "success",
+                "start_s": 215,
+                "duration_s": 484,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (java-kotlin)",
+                "result": "success",
+                "start_s": 337,
+                "duration_s": 124,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (csharp)",
+                "result": "success",
+                "start_s": 277,
+                "duration_s": 70,
+                "failed_steps": []
+              },
+              {
+                "name": "Test",
+                "result": "success",
+                "start_s": 803,
+                "duration_s": 3,
+                "failed_steps": []
+              },
+              {
+                "name": "Verify PR test evidence",
+                "result": "failure",
+                "start_s": 961,
+                "duration_s": 12,
+                "failed_steps": [
+                  "Check job outcomes, shards and tests"
+                ]
+              }
+            ]
+          },
+          {
+            "id": 51496231626,
+            "attempt": 2,
+            "result": "failure",
+            "jobs": [
+              {
+                "name": "Bench memory (macOS ARM64)",
+                "result": "failure",
+                "start_s": 5698,
+                "duration_s": 859,
+                "failed_steps": [
+                  "Measure service.clipboard-latency"
+                ]
+              },
+              {
+                "name": "Detect affected checks",
+                "result": "success",
+                "start_s": 31,
+                "duration_s": 56,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop E2E smoke (1)",
+                "result": "success",
+                "start_s": 90,
+                "duration_s": 772,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop UI race tests (A-H)",
+                "result": "success",
+                "start_s": 94,
+                "duration_s": 213,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop UI race tests (remaining)",
+                "result": "success",
+                "start_s": 173,
+                "duration_s": 279,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (java-kotlin)",
+                "result": "success",
+                "start_s": 337,
+                "duration_s": 124,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop E2E smoke (2)",
+                "result": "success",
+                "start_s": 103,
+                "duration_s": 850,
+                "failed_steps": []
+              },
+              {
+                "name": "desktop_designspec / Desktop design specification (laws-light)",
+                "result": "success",
+                "start_s": 95,
+                "duration_s": 379,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (csharp)",
+                "result": "success",
+                "start_s": 277,
+                "duration_s": 70,
+                "failed_steps": []
+              },
+              {
+                "name": "desktop_designspec / Desktop design specification (other)",
+                "result": "success",
+                "start_s": 215,
+                "duration_s": 484,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (javascript-typescript)",
+                "result": "success",
+                "start_s": 188,
+                "duration_s": 73,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (python)",
+                "result": "success",
+                "start_s": 264,
+                "duration_s": 105,
+                "failed_steps": []
+              },
+              {
+                "name": "Test",
+                "result": "success",
+                "start_s": 803,
+                "duration_s": 3,
+                "failed_steps": []
+              },
+              {
+                "name": "desktop_designspec / Desktop design specification (laws-dark)",
+                "result": "success",
+                "start_s": 94,
+                "duration_s": 341,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (go)",
+                "result": "success",
+                "start_s": 310,
+                "duration_s": 412,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 29,
+                "duration_s": 45,
+                "failed_steps": []
+              },
+              {
+                "name": "Production headless E2E",
+                "result": "success",
+                "start_s": 93,
+                "duration_s": 335,
+                "failed_steps": []
+              },
+              {
+                "name": "Lint",
+                "result": "success",
+                "start_s": 94,
+                "duration_s": 301,
+                "failed_steps": []
+              },
+              {
+                "name": "Go race tests",
+                "result": "success",
+                "start_s": 106,
+                "duration_s": 689,
+                "failed_steps": []
+              },
+              {
+                "name": "Verify PR test evidence",
+                "result": "failure",
+                "start_s": 6573,
+                "duration_s": 19,
+                "failed_steps": [
+                  "Check job outcomes, shards and tests"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "pr": 3492,
+        "head": "fea63ced036f5f1ccbbed991e233251b431accd4",
+        "merged": "2026-12-24T06:14:51Z",
+        "runs": [
+          {
+            "id": 51522094198,
+            "attempt": 1,
+            "result": "success",
+            "jobs": [
+              {
+                "name": "Detect affected checks",
+                "result": "success",
+                "start_s": 56,
+                "duration_s": 61,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 57,
+                "duration_s": 33,
+                "failed_steps": []
+              },
+              {
+                "name": "Lint",
+                "result": "success",
+                "start_s": 125,
+                "duration_s": 317,
+                "failed_steps": []
+              },
+              {
+                "name": "Go race tests",
+                "result": "success",
+                "start_s": 125,
+                "duration_s": 858,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (java-kotlin)",
+                "result": "success",
+                "start_s": 119,
+                "duration_s": 131,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (csharp)",
+                "result": "success",
+                "start_s": 120,
+                "duration_s": 72,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (python)",
+                "result": "success",
+                "start_s": 120,
+                "duration_s": 84,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (javascript-typescript)",
+                "result": "success",
+                "start_s": 121,
+                "duration_s": 86,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (go)",
+                "result": "success",
+                "start_s": 120,
+                "duration_s": 395,
+                "failed_steps": []
+              },
+              {
+                "name": "Test",
+                "result": "success",
+                "start_s": 991,
+                "duration_s": 2,
+                "failed_steps": []
+              },
+              {
+                "name": "Verify PR test evidence",
+                "result": "success",
+                "start_s": 1000,
+                "duration_s": 13,
+                "failed_steps": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "pr": 3493,
+        "head": "80e0640ba0d439e8978ad6587f0dbe0071a627ad",
+        "merged": "2026-12-24T06:42:20Z",
+        "runs": [
+          {
+            "id": 51526807208,
+            "attempt": 1,
+            "result": "success",
+            "jobs": [
+              {
+                "name": "Detect affected checks",
+                "result": "success",
+                "start_s": 44,
+                "duration_s": 46,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 46,
+                "duration_s": 37,
+                "failed_steps": []
+              },
+              {
+                "name": "audit / Independent root race",
+                "result": "success",
+                "start_s": 104,
+                "duration_s": 666,
+                "failed_steps": []
+              },
+              {
+                "name": "Verify PR test evidence",
+                "result": "success",
+                "start_s": 778,
+                "duration_s": 9,
+                "failed_steps": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "pr": 3491,
+        "head": "b17c5251d5aeae701b6f33dff7ed53522013d7c1",
+        "merged": "2026-12-24T08:55:55Z",
+        "runs": [
+          {
+            "id": 51544528627,
+            "attempt": 1,
+            "result": "success",
+            "jobs": [
+              {
+                "name": "Detect affected checks",
+                "result": "success",
+                "start_s": 8,
+                "duration_s": 62,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 6,
+                "duration_s": 32,
+                "failed_steps": []
+              },
+              {
+                "name": "Go race tests",
+                "result": "success",
+                "start_s": 77,
+                "duration_s": 679,
+                "failed_steps": []
+              },
+              {
+                "name": "Bench memory (macOS ARM64)",
+                "result": "success",
+                "start_s": 347,
+                "duration_s": 881,
+                "failed_steps": []
+              },
+              {
+                "name": "Lint",
+                "result": "success",
+                "start_s": 77,
+                "duration_s": 255,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop E2E smoke (2)",
+                "result": "success",
+                "start_s": 73,
+                "duration_s": 889,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop UI race tests (remaining)",
+                "result": "success",
+                "start_s": 86,
+                "duration_s": 216,
+                "failed_steps": []
+              },
+              {
+                "name": "Production headless E2E",
+                "result": "success",
+                "start_s": 78,
+                "duration_s": 394,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop E2E smoke (1)",
+                "result": "success",
+                "start_s": 73,
+                "duration_s": 849,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop UI race tests (A-H)",
+                "result": "success",
+                "start_s": 89,
+                "duration_s": 187,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (go)",
+                "result": "success",
+                "start_s": 73,
+                "duration_s": 477,
+                "failed_steps": []
+              },
+              {
+                "name": "desktop_designspec / Desktop design specification (smoke)",
+                "result": "success",
+                "start_s": 78,
+                "duration_s": 263,
+                "failed_steps": []
+              },
+              {
+                "name": "Test",
+                "result": "success",
+                "start_s": 764,
+                "duration_s": 3,
+                "failed_steps": []
+              },
+              {
+                "name": "Verify PR test evidence",
+                "result": "success",
+                "start_s": 1237,
+                "duration_s": 14,
+                "failed_steps": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "pr": 3505,
+        "head": "93cfef10a73c55bc8a8c43ddcedc168d831593a4",
+        "merged": "2026-12-24T09:59:57Z",
+        "runs": [
+          {
+            "id": 51558774458,
+            "attempt": 1,
+            "result": "success",
+            "jobs": [
+              {
+                "name": "Detect affected checks",
+                "result": "success",
+                "start_s": 8,
+                "duration_s": 53,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 9,
+                "duration_s": 39,
+                "failed_steps": []
+              },
+              {
+                "name": "audit / Independent root race",
+                "result": "success",
+                "start_s": 80,
+                "duration_s": 677,
+                "failed_steps": []
+              },
+              {
+                "name": "Verify PR test evidence",
+                "result": "success",
+                "start_s": 765,
+                "duration_s": 9,
+                "failed_steps": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "pr": 3506,
+        "head": "38bf22de2e21bdf74866312bcb2a3ff7ccdee9c2",
+        "merged": "2026-12-24T10:00:32Z",
+        "runs": [
+          {
+            "id": 51558868445,
+            "attempt": 1,
+            "result": "success",
+            "jobs": [
+              {
+                "name": "Detect affected checks",
+                "result": "success",
+                "start_s": 7,
+                "duration_s": 56,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 7,
+                "duration_s": 32,
+                "failed_steps": []
+              },
+              {
+                "name": "audit / Independent root race",
+                "result": "success",
+                "start_s": 83,
+                "duration_s": 666,
+                "failed_steps": []
+              },
+              {
+                "name": "Verify PR test evidence",
+                "result": "success",
+                "start_s": 767,
+                "duration_s": 11,
+                "failed_steps": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "pr": 3507,
+        "head": "5c049f07810815363b000c83b89aee9dc9d676a7",
+        "merged": "2026-12-24T10:22:06Z",
+        "runs": [
+          {
+            "id": 51562061346,
+            "attempt": 1,
+            "result": "success",
+            "jobs": [
+              {
+                "name": "Detect affected checks",
+                "result": "success",
+                "start_s": 11,
+                "duration_s": 58,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 9,
+                "duration_s": 40,
+                "failed_steps": []
+              },
+              {
+                "name": "audit / Independent root race",
+                "result": "success",
+                "start_s": 76,
+                "duration_s": 829,
+                "failed_steps": []
+              },
+              {
+                "name": "Verify PR test evidence",
+                "result": "success",
+                "start_s": 911,
+                "duration_s": 11,
+                "failed_steps": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "pr": 3508,
+        "head": "465a466f5126a5b588de6c1c3002ae0dbd0a175f",
+        "merged": "2026-12-24T11:25:11Z",
+        "runs": [
+          {
+            "id": 51566505241,
+            "attempt": 1,
+            "result": "success",
+            "jobs": [
+              {
+                "name": "Detect affected checks",
+                "result": "success",
+                "start_s": 7,
+                "duration_s": 69,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 8,
+                "duration_s": 31,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop E2E smoke (2)",
+                "result": "success",
+                "start_s": 79,
+                "duration_s": 874,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop UI race tests (A-H)",
+                "result": "success",
+                "start_s": 83,
+                "duration_s": 178,
+                "failed_steps": []
+              },
+              {
+                "name": "Lint",
+                "result": "success",
+                "start_s": 83,
+                "duration_s": 303,
+                "failed_steps": []
+              },
+              {
+                "name": "Production headless E2E",
+                "result": "success",
+                "start_s": 98,
+                "duration_s": 313,
+                "failed_steps": []
+              },
+              {
+                "name": "Go race tests",
+                "result": "success",
+                "start_s": 82,
+                "duration_s": 624,
+                "failed_steps": []
+              },
+              {
+                "name": "Bench memory (macOS ARM64)",
+                "result": "success",
+                "start_s": 480,
+                "duration_s": 913,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop E2E smoke (1)",
+                "result": "success",
+                "start_s": 79,
+                "duration_s": 854,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop UI race tests (remaining)",
+                "result": "success",
+                "start_s": 95,
+                "duration_s": 218,
+                "failed_steps": []
+              },
+              {
+                "name": "desktop_designspec / Desktop design specification (smoke)",
+                "result": "success",
+                "start_s": 91,
+                "duration_s": 202,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (javascript-typescript)",
+                "result": "success",
+                "start_s": 79,
+                "duration_s": 60,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (python)",
+                "result": "success",
+                "start_s": 79,
+                "duration_s": 106,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (csharp)",
+                "result": "success",
+                "start_s": 79,
+                "duration_s": 70,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (java-kotlin)",
+                "result": "success",
+                "start_s": 79,
+                "duration_s": 127,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (go)",
+                "result": "success",
+                "start_s": 79,
+                "duration_s": 490,
+                "failed_steps": []
+              },
+              {
+                "name": "Test",
+                "result": "success",
+                "start_s": 714,
+                "duration_s": 3,
+                "failed_steps": []
+              },
+              {
+                "name": "Verify PR test evidence",
+                "result": "success",
+                "start_s": 1399,
+                "duration_s": 11,
+                "failed_steps": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "pr": 3509,
+        "head": "54a91acf7347022417d7d61dd535dea662e6bec4",
+        "merged": "2026-12-24T11:59:47Z",
+        "runs": [
+          {
+            "id": 51578523561,
+            "attempt": 1,
+            "result": "success",
+            "jobs": [
+              {
+                "name": "Detect affected checks",
+                "result": "success",
+                "start_s": 7,
+                "duration_s": 67,
+                "failed_steps": []
+              },
+              {
+                "name": "repository_docs / Repository docs lifecycle check",
+                "result": "success",
+                "start_s": 8,
+                "duration_s": 49,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop UI race tests (A-H)",
+                "result": "success",
+                "start_s": 81,
+                "duration_s": 186,
+                "failed_steps": []
+              },
+              {
+                "name": "Bench memory (macOS ARM64)",
+                "result": "success",
+                "start_s": 314,
+                "duration_s": 344,
+                "failed_steps": []
+              },
+              {
+                "name": "Lint",
+                "result": "success",
+                "start_s": 96,
+                "duration_s": 242,
+                "failed_steps": []
+              },
+              {
+                "name": "Go race tests",
+                "result": "success",
+                "start_s": 108,
+                "duration_s": 782,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop UI race tests (remaining)",
+                "result": "success",
+                "start_s": 80,
+                "duration_s": 175,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop E2E smoke (2)",
+                "result": "success",
+                "start_s": 77,
+                "duration_s": 952,
+                "failed_steps": []
+              },
+              {
+                "name": "Desktop E2E smoke (1)",
+                "result": "success",
+                "start_s": 77,
+                "duration_s": 767,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (csharp)",
+                "result": "success",
+                "start_s": 105,
+                "duration_s": 68,
+                "failed_steps": []
+              },
+              {
+                "name": "desktop_designspec / Desktop design specification (laws-dark)",
+                "result": "success",
+                "start_s": 91,
+                "duration_s": 299,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (go)",
+                "result": "success",
+                "start_s": 77,
+                "duration_s": 482,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (javascript-typescript)",
+                "result": "success",
+                "start_s": 110,
+                "duration_s": 87,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (python)",
+                "result": "success",
+                "start_s": 77,
+                "duration_s": 85,
+                "failed_steps": []
+              },
+              {
+                "name": "codeql / Analyze (java-kotlin)",
+                "result": "success",
+                "start_s": 82,
+                "duration_s": 129,
+                "failed_steps": []
+              },
+              {
+                "name": "desktop_designspec / Desktop design specification (other)",
+                "result": "success",
+                "start_s": 81,
+                "duration_s": 473,
+                "failed_steps": []
+              },
+              {
+                "name": "desktop_designspec / Desktop design specification (laws-light)",
+                "result": "success",
+                "start_s": 81,
+                "duration_s": 322,
+                "failed_steps": []
+              },
+              {
+                "name": "Test",
+                "result": "success",
+                "start_s": 907,
+                "duration_s": 4,
+                "failed_steps": []
+              },
+              {
+                "name": "Verify PR test evidence",
+                "result": "success",
+                "start_s": 1035,
+                "duration_s": 14,
+                "failed_steps": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
   }
 }

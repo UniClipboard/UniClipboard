@@ -29,10 +29,7 @@ WEB = gh_desktop.WEB
 API = gh_desktop.API
 TEMPLATE = ROOT / ".github/release-notes/android.md.tmpl"
 EXTRA_APKS = {"armv7": "armeabi-v7a", "x86_64": "x86_64"}
-CANDIDATE_DIGESTS = {
-    "candidate.json": "candidate_sha256",
-    **{f"{name}-candidate.json": f"{name}_candidate_sha256" for name in EXTRA_APKS},
-}
+CANDIDATE_FILES = ("candidate.json", *(f"{name}-candidate.json" for name in EXTRA_APKS))
 
 
 def write_text(path, text):
@@ -133,11 +130,17 @@ def load_installers(args, production):
 
 
 def candidate_digests(hashes):
-    return {field: hashes[name] for name, field in CANDIDATE_DIGESTS.items() if name in hashes}
+    if "x86_64-candidate.json" in hashes:
+        return {"apk_candidate_sha256": {name: hashes[name] for name in CANDIDATE_FILES if name in hashes}}
+    digests = {"candidate_sha256": hashes["candidate.json"]}
+    if "armv7-candidate.json" in hashes:
+        digests["armv7_candidate_sha256"] = hashes["armv7-candidate.json"]
+    return digests
 
 
 def candidates_match(receipt, digests):
-    return all(receipt.get(field) == digests.get(field) for field in CANDIDATE_DIGESTS.values())
+    fields = ("apk_candidate_sha256", "candidate_sha256", "armv7_candidate_sha256")
+    return {field: receipt[field] for field in fields if field in receipt} == digests
 
 
 def apk_artifacts(installers, public):

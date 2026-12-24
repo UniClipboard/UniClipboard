@@ -688,8 +688,12 @@ def test_mobile_delivery_end_to_end(
         )
         pub = json.loads(pub_receipt.read_text())
         assert pub["status"] == "available"
-        x86_64_digest = hashlib.sha256(x86_64_candidate.read_bytes()).hexdigest()
-        assert pub["x86_64_candidate_sha256"] == x86_64_digest
+        candidate_hashes = {
+            path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in (cand_json, armv7_candidate, x86_64_candidate)
+        }
+        assert "candidate_sha256" not in pub, "an ARM-only promoter could accept this publication"
+        assert pub["apk_candidate_sha256"] == candidate_hashes
         assert objects["artifacts/android/3.0.0/build.205/x86_64-candidate.json"] == x86_64_candidate.read_bytes()
         assert "artifacts/android/3.0.0/build.205/publication.json" in objects
         assert len(registrations) == 1
@@ -722,7 +726,8 @@ def test_mobile_delivery_end_to_end(
         subprocess.run(promote_alpha, check=True, env=env)
         promoted = json.loads(pro_receipt.read_text())
         assert promoted["status"] == "promoted"
-        assert promoted["x86_64_candidate_sha256"] == x86_64_digest
+        assert "candidate_sha256" not in promoted
+        assert promoted["apk_candidate_sha256"] == candidate_hashes
 
         # A retry must reject a partial or altered public feed even after selection.
         failed_receipt = temp / "rejected-promotion.json"
@@ -753,7 +758,8 @@ def test_mobile_delivery_end_to_end(
         ]
         for path, receipt in ((pub_receipt, pub), (pro_receipt, promoted)):
             original = path.read_bytes()
-            path.write_text(json.dumps({**receipt, "x86_64_candidate_sha256": "0" * 64}), encoding="utf-8")
+            tampered = {**candidate_hashes, x86_64_candidate.name: "0" * 64}
+            path.write_text(json.dumps({**receipt, "apk_candidate_sha256": tampered}), encoding="utf-8")
             invalid = subprocess.run(publish, capture_output=True, text=True, env=env)
             assert invalid.returncode != 0 and "receipt mismatch" in invalid.stderr, invalid.stderr
             assert releases[0]["draft"] is True
@@ -777,7 +783,8 @@ def test_mobile_delivery_end_to_end(
         assert f"{release_context['notes_sha256']}  android-notes.json" in checksums.splitlines()
         for item in candidates:
             assert f"{item['artifact']['sha256']}  {item['artifact']['name']}" in checksums.splitlines()
-        assert f"{x86_64_digest}  {x86_64_candidate.name}" in checksums.splitlines()
+        for name, digest in candidate_hashes.items():
+            assert f"{digest}  {name}" in checksums.splitlines()
         stable_promotion = temp / "stable-promotion.json"
         subprocess.run(
             [

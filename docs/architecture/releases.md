@@ -131,6 +131,10 @@ with `--rotation-min-sdk-version 28` and rollback disabled on the legacy key.
 The workflow checks each APK's single ABI, `libgojni.so`, `libreactnative.so`,
 identity and signature lineage. ARM64 retains `candidate.json` for F-Droid.
 The other APKs use `armv7-candidate.json` and `x86_64-candidate.json`.
+When a release includes the additional x86_64 APK, publication and promotion
+receipts record all candidate file digests in `apk_candidate_sha256`. They omit
+the ARM-only `candidate_sha256` field so older tools reject the receipt before
+changing a channel. ARM-only releases keep their original receipt format.
 The workflow optionally builds a dual-ABI (`arm64-v8a,x86_64`) Google Play AAB
 validated with `bundletool`. Android v3 Settings → About includes an in-app updater that
 checks `/v1/android/{stable,alpha}.json`, verifies downloaded APK SHA-256

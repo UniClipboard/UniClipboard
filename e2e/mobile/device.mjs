@@ -95,6 +95,14 @@ function adbProbe(args) {
   }
 }
 
+export function androidEngineRuntime(device) {
+  const service = shell.android + "/app.uniclipboard.engine.EngineBridgeService";
+  const dump = adbProbe(["-s", device, "shell", "dumpsys", "activity", "service", service]);
+  const state = dump?.match(/^\s*unic\.runtime=(active|suspended)\s*$/m)?.[1];
+  if (!state) throw new Error("Android Engine runtime unavailable");
+  return state;
+}
+
 // Probe the selected emulator only. Keep window titles and package output private.
 function emulatorHealth(device) {
   const probe = (...args) => adbProbe(["-s", device, "shell", ...args]);

@@ -189,6 +189,7 @@ scene offers pairing and that pending approval takes priority over counts.
 ### Live history, device settings and paste access
 
 [devices-settings](../app/expo/e2e/flows/live-devices-settings.mjs),
+[Android pairing scanner](../app/expo/e2e/flows/android-pair-scan.mjs) (Engine runtime during scanning, cancellation and Home, [replay](../app/expo/e2e/README.md#android-pairing-scanner)),
 [iOS pairing scanner](../app/expo/e2e/flows/ios-pair-scan.mjs) (three entry points,
 stable preview and cancellation on Simulator, [replay](../app/expo/e2e/README.md#ios-pairing-scanner)),
 [history-batch-delete](../app/expo/e2e/flows/live-history-batch-delete.mjs),

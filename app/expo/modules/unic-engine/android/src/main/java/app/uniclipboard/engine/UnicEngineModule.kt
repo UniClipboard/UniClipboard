@@ -63,6 +63,7 @@ class UnicEngineModule : Module() {
   @Volatile private var migrationRunning = false
   @Volatile private var updateRunning = false
   @Volatile private var foreground = false
+  private var mainResumed = false
   private var bridge: EngineBridgeConnection? = null
   private var destroyed = false
   private val engineClient = AndroidEngineClient(::remote)
@@ -109,6 +110,17 @@ class UnicEngineModule : Module() {
     override fun migrationProgress(stage: String, processed: Long, total: Long) {
       runCatching {
         sendEvent("onMigrationProgress", mapOf("stage" to stage, "processed" to processed, "total" to total))
+      }
+    }
+  }
+
+  private val visibilityListener: (Boolean) -> Unit = { visible ->
+    foreground = visible
+    engineScope.launch {
+      runCatching {
+        remote("foreground", visible)
+        remote(if (visible) "startupForeground" else "startupBackground")
+        if (visible) refreshBackgroundStatus()
       }
     }
   }
@@ -574,7 +586,7 @@ class UnicEngineModule : Module() {
         }
       }
     }
-    if (foreground) {
+    if (mainResumed) {
       commit()
     } else {
       pendingPickerCommit?.cancel?.invoke()
@@ -650,6 +662,7 @@ class UnicEngineModule : Module() {
     }.runOnQueue(engineScope)
 
     OnCreate {
+      AndroidUiLifecycle.setVisibilityListener(visibilityListener)
       AndroidUiLifecycle.setFocusGainedListener(focusGainedListener)
       AndroidUiLifecycle.setPendingWorkCheck(this@UnicEngineModule) {
         shareSessionActive || pendingUiWork.get() > 0 || migrationRunning || updateRunning ||
@@ -756,30 +769,19 @@ class UnicEngineModule : Module() {
 
     OnActivityEntersForeground {
       takeColdIncomingShare()?.let(::enqueueIncomingShare)
-      foreground = true
-      engineScope.launch {
-        runCatching {
-          remote("foreground", true)
-          remote("startupForeground")
-          refreshBackgroundStatus()
-        }
-      }
+      mainResumed = true
+      visibilityListener(true)
       val pickerCommit = pendingPickerCommit
       pendingPickerCommit = null
       pickerCommit?.start?.invoke()
     }
 
     OnActivityEntersBackground {
-      foreground = false
-      engineScope.launch {
-        runCatching {
-          remote("foreground", false)
-          remote("startupBackground")
-        }
-      }
+      mainResumed = false
     }
 
     OnDestroy {
+      AndroidUiLifecycle.clearVisibilityListener(visibilityListener)
       AndroidUiLifecycle.clearFocusGainedListener(focusGainedListener)
       AndroidUiLifecycle.clearPendingWorkCheck(this@UnicEngineModule)
       appUpdateManager.cancelDownload()
@@ -1393,6 +1395,9 @@ class UnicEngineModule : Module() {
             val intent = Intent(activity, PairingQRScannerActivity::class.java).apply {
               putExtra(PairingQRScannerActivity.EXTRA_CANCEL_LABEL, cancelLabel)
               putExtra(PairingQRScannerActivity.EXTRA_HINT, hint)
+              if (activity.packageName == "app.uniclipboard.shell") {
+                putExtra("UNIC_E2E_EMPTY_SCANNER", mobileLaunchOverride(activity, "UNIC_E2E_EMPTY_SCANNER"))
+              }
             }
             pendingQRScan = promise
             activity.startActivityForResult(intent, REQ_SCAN_QR)

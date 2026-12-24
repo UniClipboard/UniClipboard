@@ -550,7 +550,13 @@ image and document bytes use the Android content resolver or app-private files.
 The Shizuku UserService reads its current clipboard URI through a shell-attributed
 Provider Binder and bounds the stream at 128 MiB. The UI
 process owns Activity-only permission and picker flows, and reports window
-focus to the Engine owner. The `:sync` process skips React Native initialization.
+focus to the Engine owner. The main Activity and the pairing scanner share
+foreground network access. The UI reports background only after both
+Activities stop. Opening the scanner or cancelling a scan keeps existing
+sessions active. Pressing Home from the scanner applies the usual background
+sync policy. The main Activity still handles share intents before foreground
+activation and waits for resume before committing picker results.
+The `:sync` process skips React Native initialization.
 A cold background start enables the selected clipboard monitor. The overlay
 uses a one-pixel software surface. The Shizuku clipboard worker starts when
 the selected access method or an explicit permission request needs it.

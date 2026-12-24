@@ -14,6 +14,8 @@ import mobile.Mobile
 import mobile.SecretProvider
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.FileDescriptor
+import java.io.PrintWriter
 import java.util.UUID
 
 /** Binds the visible UI to the Engine owner without changing the foreground service lifetime. */
@@ -23,6 +25,14 @@ class EngineBridgeService : Service() {
   private var clientDeath: IBinder.DeathRecipient? = null
   private var migration: MigrationSession? = null
   private val sendSessions = mutableMapOf<String, CancelToken>()
+
+  // The development shell can check networking while another Activity covers the UI.
+  override fun dump(fd: FileDescriptor, writer: PrintWriter, args: Array<out String>) {
+    if (packageName != "app.uniclipboard.shell") return super.dump(fd, writer, args)
+    val runtime = runCatching { JSONObject(UnicEngineHost.engine?.state ?: return).getString("runtime") }
+      .getOrNull() ?: return
+    writer.println("unic.runtime=$runtime")
+  }
 
   private val listener = object : UnicEngineUiListener {
     override fun onEngineEvent(eventJSON: String) {

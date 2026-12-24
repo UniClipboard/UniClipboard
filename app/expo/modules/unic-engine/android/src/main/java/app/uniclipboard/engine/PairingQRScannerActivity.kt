@@ -176,6 +176,16 @@ class PairingQRScannerActivity : Activity() {
     setContentView(root)
   }
 
+  override fun onStart() {
+    super.onStart()
+    AndroidUiLifecycle.activityStarted(scanner = true)
+  }
+
+  override fun onStop() {
+    AndroidUiLifecycle.activityStopped()
+    super.onStop()
+  }
+
   override fun onResume() {
     super.onResume()
     closed = false

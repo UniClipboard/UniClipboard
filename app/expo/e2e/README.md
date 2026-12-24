@@ -189,6 +189,16 @@ node scripts/designspec/run.mjs --device-sheet-video "$output/shell/video.mp4" -
 `shell` 连续打开同一台已配对设备五次，每次检查重命名框后返回设备列表。CI 保留 `shell/video.mp4` 和 `device-sheet.json`。本地可单独重复最后一条命令回放录像。
 门禁逐帧跟踪居中的拖拽把手，以 600 像素高归一化。面板进入上半屏时背景应已变暗，入场至停稳期间把手不得向下回跳超过 2 个归一化像素或短暂消失。打开次数不符、录像缺失或解码失败也会阻断。常规 `npm run verify` 检查详情弹层的固定高度并运行判定器测试，Android 模拟器任务单独验收实际录像。
 
+### Android pairing scanner
+
+Run the Android `live` suite on a disposable emulator with the development
+Release APK. The controller starts `android-pair-scan` with an empty camera
+preview after live setup. Leave background sync off. The flow reads only
+the Engine runtime through the development shell's bound service. It checks
+for active networking before scanning, for two seconds during scanning and
+after cancellation. Pressing Home during a second scan must suspend networking
+within ten seconds. The flow does not require a camera or a paired peer.
+
 ### iOS pairing scanner
 
 The iOS `live` suite opens the scanner from Devices, Add Device and code

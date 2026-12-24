@@ -388,6 +388,14 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
   const flow = usePairingFlow(focused);
   const scanningRef = useRef(false);
   const [selectedDeviceID, setSelectedDeviceID] = useState<string | null>(null);
+  const [detailReady, setDetailReady] = useState(false);
+  const [closingDetail, setClosingDetail] = useState(false);
+  const dismissDetail = useCallback(() => setClosingDetail(true), []);
+  const finishDetailDismiss = useCallback(() => {
+    setSelectedDeviceID(null);
+    setDetailReady(false);
+    setClosingDetail(false);
+  }, []);
   const [selectedCandidate, setSelectedCandidate] = useState<EngineCandidate | null>(null);
   const [name, setName] = useState('');
   const [confirmUnpairDevice, setConfirmUnpairDevice] = useState<EngineDevice | null>(null);
@@ -536,6 +544,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                   compatibilityLabel={syncCompatibilityLabel(device, pair)}
                   onSelect={() => {
                     setName(device.name || device.reported_name || '');
+                    setClosingDetail(false);
                     setSelectedDeviceID(device.id);
                   }}
                 />
@@ -683,9 +692,17 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
       </AppBottomSheet>
 
       {/* Polished M3 Device Detail Sheet */}
-      <AppBottomSheet visible={trusted !== undefined} onDismiss={() => setSelectedDeviceID(null)}>
+      <AppBottomSheet
+        visible={trusted !== undefined && !closingDetail}
+        contentReady={detailReady}
+        fixedHeightRatio={0.88}
+        onDismiss={dismissDetail}
+        onDidDismiss={finishDetailDismiss}
+      >
         {trusted ? (
           <ScrollView
+            pointerEvents={closingDetail ? 'none' : 'auto'}
+            removeClippedSubviews={false}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.sheetBody}
@@ -725,7 +742,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                     {pair(binding.sync_enabled ? 'autoSyncOnHint' : 'autoSyncOffHint')}
                   </Text>
                 </View>
-                <AppHost matchContents>
+                <AppHost matchContents style={styles.detailSwitch}>
                   <AppSwitch
                     value={binding.sync_enabled}
                     onValueChange={(enabled: boolean) =>
@@ -745,7 +762,13 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                 onChangeText={setName}
                 style={[styles.renameInput, { backgroundColor: c.surfaceLow, color: c.textPrimary }]}
               />
-              <AppHost matchContents={{ vertical: true }}>
+              <AppHost
+                matchContents={{ vertical: true }}
+                style={styles.detailButton}
+                onLayoutContent={({ nativeEvent }) => {
+                  if (nativeEvent.height > 0 && nativeEvent.width > 0) setDetailReady(true);
+                }}
+              >
                 <AppButton
                   title={t('common:action.save')}
                   variant="filled"
@@ -754,7 +777,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                   onPress={() => {
                     void run(async () => {
                       await store.renameDevice(trusted.id, trusted.revision, name.trim());
-                      setSelectedDeviceID(null);
+                      dismissDetail();
                     });
                   }}
                 />
@@ -768,7 +791,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
               surfaceColor={c.surfaceMid}
             />
 
-            <AppHost matchContents={{ vertical: true }}>
+            <AppHost matchContents={{ vertical: true }} style={styles.detailButton}>
               <AppButton
                 title={pair('unpair')}
                 variant="tonal"
@@ -776,7 +799,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                 colors={{ containerColor: c.errorContainer, contentColor: c.error }}
                 onPress={() => {
                   const target = trusted;
-                  setSelectedDeviceID(null);
+                  dismissDetail();
                   setConfirmUnpairDevice(target);
                 }}
               />
@@ -829,6 +852,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginTop: 2,
   },
+  detailSwitch: { minWidth: 52, minHeight: 48 },
+  detailButton: { minHeight: 48 },
   detailCardRow: {
     flexDirection: 'row',
     alignItems: 'center',

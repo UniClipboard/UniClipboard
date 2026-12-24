@@ -7,6 +7,7 @@ import {
 } from "./pixel.mjs";
 import { evaluateSettingsInteractions } from "./settings.mjs";
 import { evaluateSheetKeyboardLaws } from "./sheet_keyboard.mjs";
+import { evaluateDeviceSheetVideo } from "./sheet_motion.mjs";
 import { loadDesignSpec, parseToml, runAntiTamperSelfTest } from "./spec.mjs";
 import {
   evaluateStabilityGroup,
@@ -63,6 +64,10 @@ function parseArgs(argv) {
     } else if (argv[i] === "--swipe-video" && argv[i + 1]) {
       args.swipeVideoPath = resolve(argv[i + 1]);
       i += 1;
+    } else if (argv[i] === "--device-sheet-video") {
+      const value = argv[++i];
+      if (!value || value.startsWith("--") || args.deviceSheetVideo) throw new Error("Expected one device sheet video");
+      args.deviceSheetVideo = resolve(value);
     } else if (argv[i].startsWith("--refresh-")) {
       const key = argv[i];
       if (refreshOptions.has(key)) throw new Error(`Repeated refresh option: ${key}`);
@@ -89,6 +94,7 @@ function parseArgs(argv) {
     }
   }
   const inputs = [args.refreshFramesDir, args.refreshVideoPath].filter(Boolean).length;
+  if (args.deviceSheetVideo && args.scanSheets) throw new Error("Cannot scan sheets and evaluate a video together");
   if (inputs > 1 || (!inputs && (args.roi || args.expectedTaps)) || (inputs && args.scanSheets)) {
     throw new Error("Use exactly one of --refresh-video or --refresh-frames for a capture");
   }
@@ -237,6 +243,11 @@ function main() {
   }
   violations.push(...refreshReport.violations);
 
+  const deviceSheetReport = args.deviceSheetVideo
+    ? evaluateDeviceSheetVideo(args.deviceSheetVideo, laws.android_device_sheet)
+    : null;
+  if (deviceSheetReport) violations.push(...deviceSheetReport.violations);
+
   if (args.json) {
     console.log(
       JSON.stringify(
@@ -248,6 +259,7 @@ function main() {
           stabilityGroupsChecked,
           stabilityReports,
           swipeReport,
+          deviceSheetReport,
           refreshReport,
           violations,
         },

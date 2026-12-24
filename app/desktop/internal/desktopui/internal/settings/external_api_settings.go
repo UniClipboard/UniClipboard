@@ -1,4 +1,4 @@
-package desktopui
+package settings
 
 import (
 	"fmt"
@@ -20,22 +20,16 @@ const (
 )
 
 type externalAPISettingsState struct {
-	portDraft    string
-	syncedListen string
-	form.ExternalSession
-	lookupLAN        func() string
+	portDraft        string
+	syncedListen     string
 	tokenVisible     bool
 	tokenJustUpdated bool
 	rotateDialogOpen bool
 }
 
-// SetLANAddressLookup binds a host-owned lookup. It runs only for LAN listeners.
-func (desktop *Desktop) SetLANAddressLookup(lookup func() string) {
-	desktop.d.extAPI.lookupLAN = lookup
-}
-
-func (state *externalAPISettingsState) hide() {
-	state.Hide()
+func (d *Page) hideExternalAPI() {
+	d.sessions.External.Hide()
+	state := &d.extAPI
 	state.tokenVisible, state.tokenJustUpdated, state.rotateDialogOpen = false, false, false
 }
 
@@ -64,39 +58,39 @@ func maskExternalAPIToken(token string) string {
 	return token[:prefixLen] + "••••••••••••••••" + token[len(token)-4:]
 }
 
-func (d *viewState) externalAPIDocsURL() string {
-	if strings.HasPrefix(strings.ToLower(d.currentLanguage()), "en") {
+func (d *Page) externalAPIDocsURL() string {
+	if strings.HasPrefix(strings.ToLower(d.host.Language()), "en") {
 		return externalAPIDocsURLEN
 	}
 	return externalAPIDocsURLZH
 }
 
-func (d *viewState) openExternalAPIDocs() {
-	if err := d.openExternalURL(d.externalAPIDocsURL()); err != nil {
-		d.toastError(d.tr("无法打开文档链接"))
+func (d *Page) openExternalAPIDocs() {
+	if err := d.host.OpenExternal(d.externalAPIDocsURL()); err != nil {
+		d.host.Toasts.Error(d.tr("无法打开文档链接"))
 	}
 }
 
-func (d *viewState) changeExternalAPIToken(rotate bool) {
-	d.extAPI.ChangeToken(rotate, func(ok bool) {
+func (d *Page) changeExternalAPIToken(rotate bool) {
+	d.sessions.External.ChangeToken(rotate, func(ok bool) {
 		if !ok {
 			if rotate {
-				d.toastError(d.tr("重新生成访问令牌失败"))
+				d.host.Toasts.Error(d.tr("重新生成访问令牌失败"))
 			} else {
-				d.toastError(d.tr("生成访问令牌失败"))
+				d.host.Toasts.Error(d.tr("生成访问令牌失败"))
 			}
 			return
 		}
 		d.extAPI.tokenVisible, d.extAPI.tokenJustUpdated = true, true
 		if rotate {
-			d.toastSuccess(d.tr("已重新生成访问令牌，旧令牌已失效"))
+			d.host.Toasts.Success(d.tr("已重新生成访问令牌，旧令牌已失效"))
 		} else {
-			d.toastSuccess(d.tr("已生成新的访问令牌"))
+			d.host.Toasts.Success(d.tr("已生成新的访问令牌"))
 		}
 	})
 }
 
-func (d *viewState) liveExternalAPISettings(k desktopkit.Kit, cfg *form.Fields, save func()) {
+func (d *Page) liveExternalAPISettings(k desktopkit.Kit, cfg *form.Fields, save func()) {
 	apiCfg := &cfg.ExternalAPI
 	host, port := form.SplitExternalListen(apiCfg.Listen)
 	if d.extAPI.syncedListen != apiCfg.Listen {
@@ -114,9 +108,7 @@ func (d *viewState) liveExternalAPISettings(k desktopkit.Kit, cfg *form.Fields, 
 	d.externalAPIRotateDialog(k)
 }
 
-func (d *viewState) externalAPIServiceGroup(k desktopkit.Kit, apiCfg *config.ExternalAPI, isLAN, hasConflict bool, save func()) {
-	l := d.live
-
+func (d *Page) externalAPIServiceGroup(k desktopkit.Kit, apiCfg *config.ExternalAPI, isLAN, hasConflict bool, save func()) {
 	k.SettingsGroup(desktopkit.SettingsGroupProps{}, func() {
 		enableDesc := d.externalAPIEnableDesc(apiCfg.Enabled, isLAN)
 		var statusExtra func()
@@ -135,12 +127,12 @@ func (d *viewState) externalAPIServiceGroup(k desktopkit.Kit, apiCfg *config.Ext
 			Description: enableDesc,
 		}, statusExtra, func() {
 			k.Switch(desktopkit.SettingValue(apiCfg.Enabled, func(next bool) {
-				if l.busy {
+				if d.host.Busy() {
 					return
 				}
 				apiCfg.Enabled = next
 				save()
-			}), desktopkit.SwitchProps{Label: d.tr("启用外部接口"), Disabled: l.showBusy()})
+			}), desktopkit.SwitchProps{Label: d.tr("启用外部接口"), Disabled: d.host.ShowBusy()})
 		}).Key("enabled")
 		if !apiCfg.Enabled {
 			return
@@ -149,7 +141,7 @@ func (d *viewState) externalAPIServiceGroup(k desktopkit.Kit, apiCfg *config.Ext
 	}).Key("external-api")
 }
 
-func (d *viewState) externalAPIEnableDesc(enabled, isLAN bool) string {
+func (d *Page) externalAPIEnableDesc(enabled, isLAN bool) string {
 	if !enabled {
 		return d.tr("允许其他程序通过 HTTP 访问剪贴板。所有请求均需携带访问令牌。")
 	}
@@ -159,36 +151,34 @@ func (d *viewState) externalAPIEnableDesc(enabled, isLAN bool) string {
 	return d.tr("允许本机程序通过 HTTP 访问剪贴板。所有请求均需携带访问令牌。")
 }
 
-func (d *viewState) externalAPIPermissionRows(k desktopkit.Kit, apiCfg *config.ExternalAPI, save func()) {
-	l := d.live
-
+func (d *Page) externalAPIPermissionRows(k desktopkit.Kit, apiCfg *config.ExternalAPI, save func()) {
 	k.SettingsRow(desktopkit.SettingsRowProps{
 		Label:       d.tr("允许读取剪贴板"),
 		Description: d.tr("读取剪贴板内容并通过 SSE 订阅变更通知。"),
 	}, nil, func() {
 		k.Switch(desktopkit.SettingValue(apiCfg.AllowRead, func(next bool) {
-			if l.busy {
+			if d.host.Busy() {
 				return
 			}
 			apiCfg.AllowRead = next
 			save()
-		}), desktopkit.SwitchProps{Label: d.tr("允许读取剪贴板"), Disabled: l.showBusy()})
+		}), desktopkit.SwitchProps{Label: d.tr("允许读取剪贴板"), Disabled: d.host.ShowBusy()})
 	}).Key("read")
 	k.SettingsRow(desktopkit.SettingsRowProps{
 		Label:       d.tr("允许写入剪贴板"),
 		Description: d.tr("写入系统剪贴板或向历史与同步流水线提交内容。"),
 	}, nil, func() {
 		k.Switch(desktopkit.SettingValue(apiCfg.AllowWrite, func(next bool) {
-			if l.busy {
+			if d.host.Busy() {
 				return
 			}
 			apiCfg.AllowWrite = next
 			save()
-		}), desktopkit.SwitchProps{Label: d.tr("允许写入剪贴板"), Disabled: l.showBusy()})
+		}), desktopkit.SwitchProps{Label: d.tr("允许写入剪贴板"), Disabled: d.host.ShowBusy()})
 	}).Key("write")
 }
 
-func (d *viewState) externalAPINetworkGroup(k desktopkit.Kit, apiCfg *config.ExternalAPI, host, port string, isLAN, hasConflict bool, save func()) {
+func (d *Page) externalAPINetworkGroup(k desktopkit.Kit, apiCfg *config.ExternalAPI, host, port string, isLAN, hasConflict bool, save func()) {
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title: d.tr("网络与监听"),
 	}, func() {
@@ -205,8 +195,7 @@ func (d *viewState) externalAPINetworkGroup(k desktopkit.Kit, apiCfg *config.Ext
 	}).Key("external-api-network")
 }
 
-func (d *viewState) externalAPIBindRow(k desktopkit.Kit, apiCfg *config.ExternalAPI, port string, isLAN bool, save func()) {
-	l := d.live
+func (d *Page) externalAPIBindRow(k desktopkit.Kit, apiCfg *config.ExternalAPI, port string, isLAN bool, save func()) {
 	bindValue := "127.0.0.1"
 	bindDesc := d.tr("仅监听 127.0.0.1 回环地址，只接受本机程序连接。")
 	var lanExtra func()
@@ -225,7 +214,7 @@ func (d *viewState) externalAPIBindRow(k desktopkit.Kit, apiCfg *config.External
 		k.SegmentedControl(desktopkit.SegmentedControlProps{
 			Label: d.tr("监听范围"),
 			Value: desktopkit.SettingValue(bindValue, func(value string) {
-				if !l.busy {
+				if !d.host.Busy() {
 					apiCfg.Listen = net.JoinHostPort(value, port)
 					d.extAPI.syncedListen = apiCfg.Listen
 					save()
@@ -239,12 +228,11 @@ func (d *viewState) externalAPIBindRow(k desktopkit.Kit, apiCfg *config.External
 	}).Key("bind-scope")
 }
 
-func (d *viewState) externalAPIPortRow(k desktopkit.Kit, apiCfg *config.ExternalAPI, host, port string, save func()) {
-	l := d.live
+func (d *Page) externalAPIPortRow(k desktopkit.Kit, apiCfg *config.ExternalAPI, host, port string, save func()) {
 	portDesc := d.tr("自定义 HTTP 端口（1–65535，默认 17420）。保存后自动应用新监听地址。")
 	applyPort := func() {
 		portNum, errorKey, _ := validateExternalPort(d.extAPI.portDraft)
-		if errorKey != "" || l.busy {
+		if errorKey != "" || d.host.Busy() {
 			return
 		}
 		nextPort := strconv.FormatUint(uint64(portNum), 10)
@@ -262,10 +250,9 @@ func (d *viewState) externalAPIPortRow(k desktopkit.Kit, apiCfg *config.External
 	}).Key("listen-port")
 }
 
-func (d *viewState) externalAPIPortControls(k desktopkit.Kit, apiCfg *config.ExternalAPI, host, port string, applyPort, save func()) {
-	l := d.live
+func (d *Page) externalAPIPortControls(k desktopkit.Kit, apiCfg *config.ExternalAPI, host, port string, applyPort, save func()) {
 	props := desktopkit.SettingDraft(&d.extAPI.portDraft, desktopkit.TextFieldProps{
-		Label: d.tr("监听端口"), MaxLength: 5, Disabled: l.showBusy(),
+		Label: d.tr("监听端口"), MaxLength: 5, Disabled: d.host.ShowBusy(),
 		OnSubmit: applyPort,
 	})
 	props.OnEscape = func() {
@@ -290,12 +277,12 @@ func (d *viewState) externalAPIPortControls(k desktopkit.Kit, apiCfg *config.Ext
 	})
 	ui.Show(dirty, func() {
 		k.Button(d.tr("应用"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall}).
-			Key("port-apply").Disabled(func() bool { err, _ := issue(); return l.showBusy() || err != "" }).OnClick(applyPort)
+			Key("port-apply").Disabled(func() bool { err, _ := issue(); return d.host.ShowBusy() || err != "" }).OnClick(applyPort)
 	})
 	ui.Show(func() bool { return port != form.ExternalAPIDefaultPort || dirty() }, func() {
-		k.Button(d.tr("恢复默认"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: l.showBusy()}).
+		k.Button(d.tr("恢复默认"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: d.host.ShowBusy()}).
 			Key("port-reset").OnClick(func() {
-			if l.busy {
+			if d.host.Busy() {
 				return
 			}
 			apiCfg.Listen = net.JoinHostPort(host, form.ExternalAPIDefaultPort)
@@ -306,7 +293,7 @@ func (d *viewState) externalAPIPortControls(k desktopkit.Kit, apiCfg *config.Ext
 	})
 }
 
-func (d *viewState) externalAPIConnectGroup(k desktopkit.Kit, apiCfg *config.ExternalAPI, port string, isLAN bool) {
+func (d *Page) externalAPIConnectGroup(k desktopkit.Kit, apiCfg *config.ExternalAPI, port string, isLAN bool) {
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title: d.tr("连接与文档"),
 		Trailing: func() {
@@ -314,7 +301,7 @@ func (d *viewState) externalAPIConnectGroup(k desktopkit.Kit, apiCfg *config.Ext
 				Variant: desktopkit.Link,
 				Size:    desktopkit.SizeSmall,
 			}).Key("docs-top").OnClick(func() {
-				defer d.publishView()
+				defer d.host.Publish()
 				d.openExternalAPIDocs()
 			})
 		},
@@ -327,7 +314,7 @@ func (d *viewState) externalAPIConnectGroup(k desktopkit.Kit, apiCfg *config.Ext
 				Description: d.externalAPIEndpointDesc(port, isLAN),
 			}, nil, func() {
 				externalAPIEndpointChip(k, endpoint, d.tr("复制地址"), func() {
-					d.copyPreviewText(endpoint, fmt.Sprintf(d.tr("已复制 %s"), endpoint))
+					d.host.CopyPreview(endpoint, fmt.Sprintf(d.tr("已复制 %s"), endpoint))
 				})
 			}).Key("address")
 
@@ -341,24 +328,24 @@ func (d *viewState) externalAPIConnectGroup(k desktopkit.Kit, apiCfg *config.Ext
 				Variant: desktopkit.Standard,
 				Size:    desktopkit.SizeSmall,
 			}).Key("docs-open").OnClick(func() {
-				defer d.publishView()
+				defer d.host.Publish()
 				d.openExternalAPIDocs()
 			})
 		}).Key("docs-row")
 	}).Key("external-api-connect")
 }
 
-func (d *viewState) externalAPIEndpointDesc(port string, isLAN bool) string {
+func (d *Page) externalAPIEndpointDesc(port string, isLAN bool) string {
 	if !isLAN {
 		return d.tr("本机 HTTP 监听地址，所有端点以 /ext/v1 开头。")
 	}
-	if lanIP := d.extAPI.LANAddress; lanIP != "" {
+	if lanIP := d.sessions.External.LANAddress; lanIP != "" {
 		return fmt.Sprintf(d.tr("局域网访问示例：http://%s:%s"), lanIP, port)
 	}
 	return d.tr("已监听所有网络接口，可使用本机局域网 IP 访问 /ext/v1 端点。")
 }
 
-func (d *viewState) externalAPIRotateDialog(k desktopkit.Kit) {
+func (d *Page) externalAPIRotateDialog(k desktopkit.Kit) {
 	if !d.extAPI.rotateDialogOpen {
 		return
 	}
@@ -367,7 +354,7 @@ func (d *viewState) externalAPIRotateDialog(k desktopkit.Kit) {
 	ui.Watch(open.Get, func(value, previous bool) {
 		if !value && previous {
 			d.extAPI.rotateDialogOpen = false
-			d.publishView()
+			d.host.Publish()
 		}
 	})
 	k.AlertDialog(desktopkit.AlertDialogProps{
@@ -381,8 +368,8 @@ func (d *viewState) externalAPIRotateDialog(k desktopkit.Kit) {
 	}, nil)
 }
 
-func (d *viewState) externalAPITokenRow(k desktopkit.Kit) {
-	hasToken := d.extAPI.Token != ""
+func (d *Page) externalAPITokenRow(k desktopkit.Kit) {
+	hasToken := d.sessions.External.Token != ""
 	ui.Column().Style(s.Padding(14, 16), s.Gap(10), s.MinWidth(0)).Children(func() {
 		d.externalAPITokenHeader(k, hasToken)
 		if hasToken {
@@ -391,7 +378,7 @@ func (d *viewState) externalAPITokenRow(k desktopkit.Kit) {
 	})
 }
 
-func (d *viewState) externalAPITokenHeader(k desktopkit.Kit, hasToken bool) {
+func (d *Page) externalAPITokenHeader(k desktopkit.Kit, hasToken bool) {
 	ui.Row().Style(s.Wrap(true), s.Align(s.Start), s.Justify(s.SpaceBetween), s.GapX(16), s.GapY(8), s.MinWidth(0)).Children(func() {
 		ui.Column().Key("text").Style(s.Basis(224), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Row().Key("label").Style(s.Wrap(true), s.Gap(7), s.Align(s.Center)).Children(func() {
@@ -412,19 +399,19 @@ func (d *viewState) externalAPITokenHeader(k desktopkit.Kit, hasToken bool) {
 	})
 }
 
-func (d *viewState) externalAPITokenHeaderAction(k desktopkit.Kit, hasToken bool) {
+func (d *Page) externalAPITokenHeaderAction(k desktopkit.Kit, hasToken bool) {
 	if hasToken {
 		k.Button(d.tr("重新生成"), desktopkit.ButtonProps{
 			Variant:  desktopkit.Subtle,
 			Size:     desktopkit.SizeSmall,
 			Icon:     desktopkit.IconRetry,
-			Disabled: d.extAPI.Busy,
-			Busy:     d.extAPI.Busy,
+			Disabled: d.sessions.External.Busy,
+			Busy:     d.sessions.External.Busy,
 		}).Key("rotate").OnClick(func() {
-			if d.extAPI.Busy {
+			if d.sessions.External.Busy {
 				return
 			}
-			defer d.publishView()
+			defer d.host.Publish()
 			d.extAPI.rotateDialogOpen = true
 		})
 		return
@@ -432,28 +419,28 @@ func (d *viewState) externalAPITokenHeaderAction(k desktopkit.Kit, hasToken bool
 	k.Button(d.tr("生成令牌"), desktopkit.ButtonProps{
 		Variant:  desktopkit.Primary,
 		Size:     desktopkit.SizeSmall,
-		Disabled: d.extAPI.Busy,
-		Busy:     d.extAPI.Busy,
+		Disabled: d.sessions.External.Busy,
+		Busy:     d.sessions.External.Busy,
 	}).Key("generate").OnClick(func() {
-		if d.extAPI.Busy {
+		if d.sessions.External.Busy {
 			return
 		}
-		defer d.publishView()
+		defer d.host.Publish()
 		d.changeExternalAPIToken(false)
 	})
 }
 
-func (d *viewState) externalAPITokenSecretBar(k desktopkit.Kit) {
+func (d *Page) externalAPITokenSecretBar(k desktopkit.Kit) {
 	bg := s.RGB(246, 246, 249)
 	border := k.Color("separator-border")
 	divColor := k.Color("separator-border")
 	if k.Dark {
 		bg = s.RGB(23, 23, 26)
 	}
-	displayToken := maskExternalAPIToken(d.extAPI.Token)
+	displayToken := maskExternalAPIToken(d.sessions.External.Token)
 	visLabel := d.tr("显示")
 	if d.extAPI.tokenVisible {
-		displayToken = d.extAPI.Token
+		displayToken = d.sessions.External.Token
 		visLabel = d.tr("隐藏")
 	}
 
@@ -465,7 +452,7 @@ func (d *viewState) externalAPITokenSecretBar(k desktopkit.Kit) {
 			Variant: desktopkit.Subtle,
 			Size:    desktopkit.SizeSmall,
 		}).Key("toggle-vis").OnClick(func() {
-			defer d.publishView()
+			defer d.host.Publish()
 			d.extAPI.tokenVisible = !d.extAPI.tokenVisible
 		})
 
@@ -475,8 +462,8 @@ func (d *viewState) externalAPITokenSecretBar(k desktopkit.Kit) {
 			Size:    desktopkit.SizeSmall,
 			Icon:    desktopkit.IconCopy,
 		}).Key("copy-token").OnClick(func() {
-			defer d.publishView()
-			d.copyPreviewText(d.extAPI.Token, d.tr("已复制访问令牌"))
+			defer d.host.Publish()
+			d.host.CopyPreview(d.sessions.External.Token, d.tr("已复制访问令牌"))
 		})
 	})
 }

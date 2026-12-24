@@ -7,31 +7,6 @@ import (
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
-func (d *viewState) settingsHasWarning() bool {
-	if d.shortcuts.status == "denied" || d.notifications.Status == "denied" || d.storage.Failed {
-		return true
-	}
-	if d.hasGlobalShortcutConflicts() {
-		return true
-	}
-	if d.diagnostics.OverrideActive() {
-		return true
-	}
-	return false
-}
-
-func (d *viewState) settingsIndicatorTone() *desktopkit.StatusTone {
-	if d.hasGlobalShortcutConflicts() {
-		crit := desktopkit.StatusCritical
-		return &crit
-	}
-	if d.settingsHasWarning() {
-		warn := desktopkit.StatusWarning
-		return &warn
-	}
-	return nil
-}
-
 func (d *viewState) switchWorkspace(target string) {
 	if target == "audit" && d.audit == nil {
 		return
@@ -41,7 +16,7 @@ func (d *viewState) switchWorkspace(target string) {
 		case "devices":
 			d.peers.ResetNavigation()
 		case "settings":
-			d.endShortcutRecording()
+			d.settings.EndRecording()
 		}
 	}
 	switch target {
@@ -62,7 +37,7 @@ func (d *viewState) switchWorkspace(target string) {
 			d.setWorkspace("audit")
 		}
 	case "settings":
-		d.visitSettings(d.settings.Value)
+		d.visitSettings(d.settings.Section())
 	}
 }
 
@@ -106,7 +81,7 @@ func (d *viewState) workspaceSidebarBadge() *desktopkit.StatusTone {
 	if tone := d.peers.UpdateIndicator(); tone != nil {
 		return tone
 	}
-	if tone := d.settingsIndicatorTone(); tone != nil {
+	if tone := d.settings.Indicator(); tone != nil {
 		return tone
 	}
 	if d.live.Market.Updates(nil) > 0 {
@@ -172,7 +147,7 @@ func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []deskto
 		ShortcutHint: shortcutHint(overrides, desktopkeys.Settings),
 		Active:       d.page == "settings",
 	}
-	if tone := d.settingsIndicatorTone(); tone != nil {
+	if tone := d.settings.Indicator(); tone != nil {
 		settingsItem.Indicator = tone
 	}
 

@@ -127,7 +127,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	d := desktop.d
 	live := d.live
 	d.page = "settings"
-	d.settings.Value = "sync"
+	d.settings.Select("sync")
 
 	tt := ui.NewTesterWith(func() { d.view() }, 1120, 720, ui.TesterOptions{})
 	waitFor := func(desc string, cond func() bool) {
@@ -356,14 +356,12 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	waitFor("plugin config save completed", func() bool { return !live.busy && !live.loading })
 
 	// 3. Settings > Quick Panel: changing "弹出位置" writes back in-place without flickering sibling controls.
-	prevShowPos := showQuickPanelPositionSetting
-	showQuickPanelPositionSetting = true
-	defer func() { showQuickPanelPositionSetting = prevShowPos }()
+	d.nativeSettings.CaretPosition = true
 
 	// Defer periodic background refreshes while interacting with the transient Select popup.
 	live.History.(*historyapp.Session).Schedule(time.Now().Add(time.Minute))
 	d.page = "settings"
-	d.settings.Value = "quickPanel"
+	d.settings.Select("quickPanel")
 	d.publishView()
 	tt.Frame()
 

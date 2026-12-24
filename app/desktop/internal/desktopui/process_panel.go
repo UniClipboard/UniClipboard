@@ -292,20 +292,6 @@ func (p *ProcessPanel) release(q *quickPanelState, destroy bool) {
 	}
 }
 
-// GlobalShortcutConflict describes one global shortcut binding that failed to
-// register with the operating system.
-type GlobalShortcutConflict struct {
-	ActionID string
-	Binding  string
-}
-
-// SetExternalShortcut exposes the tray's global shortcut conflict receipt
-// without owning a second global registration in the GUI process.
-func (s *Desktop) SetExternalShortcut(conflicts func() []GlobalShortcutConflict, retry func()) {
-	s.d.globalShortcutConflicts = conflicts
-	s.d.retryGlobalShortcuts = retry
-}
-
 // OpenFromPanel navigates the main window to a route requested by the quick
 // panel, tray menu, or a clicked system notification.
 func (s *Desktop) OpenFromPanel(action string) {
@@ -325,7 +311,7 @@ func (s *Desktop) OpenFromPanel(action string) {
 
 // SetQuickPanelOpener delegates opening the independent panel window to the host.
 func (s *Desktop) SetQuickPanelOpener(open func(theme string)) {
-	s.d.openQuickPanel = func() { open(s.d.theme) }
+	s.d.nativeSettings.OpenPanel = func() { open(s.d.theme) }
 }
 
 func (p *ProcessPanel) actionTelemetry(q *quickPanelState, s diagnostics.QuickPanelSample) {

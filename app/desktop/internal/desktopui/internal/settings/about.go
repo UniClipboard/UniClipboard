@@ -1,4 +1,4 @@
-package desktopui
+package settings
 
 import (
 	"fmt"
@@ -16,53 +16,32 @@ import (
 )
 
 type aboutState struct {
-	version, buildNumber string
-	copyText             func(string) error
-	manualUpdateOpen     bool
-	copiedCommand        bool
-	sponsorAvatars       map[string]ui.ImageSource
+	manualUpdateOpen bool
+	copiedCommand    bool
+	sponsorAvatars   map[string]ui.ImageSource
 }
 
-func (d *viewState) showUpdateResult(result update.CheckResult) {
+func (d *Page) ShowUpdateResult(result update.CheckResult) {
 	switch result {
 	case update.Failed:
-		d.toastInfo(d.tr("无法完成更新。请重试。"), desktopkit.ToastOptions{ID: "about-update"})
+		d.host.Toasts.Info(d.tr("无法完成更新。请重试。"), desktopkit.ToastOptions{ID: "about-update"})
 	case update.Manual:
 		d.about.copiedCommand = false
 		d.about.manualUpdateOpen = true
 	case update.Unsupported:
-		d.toastInfo(d.tr("当前开发构建未启用应用内更新。"), desktopkit.ToastOptions{ID: "about-update"})
+		d.host.Toasts.Info(d.tr("当前开发构建未启用应用内更新。"), desktopkit.ToastOptions{ID: "about-update"})
 	}
 }
 
-// SetOpenExternal overrides how external links are opened.
-func (s *Desktop) SetOpenExternal(open func(string) error) {
-	s.d.openURL = open
-}
-
-func (d *viewState) copyAboutText(text string) {
+func (d *Page) copyAboutText(text string) {
 	if text == "" {
 		return
 	}
-	if d.about.copyText != nil {
-		_ = d.about.copyText(text)
-	}
+	d.host.Copy(text)
 }
 
-func (d *viewState) aboutVersionParts() (version, build string) {
-	version = strings.TrimSpace(d.about.version)
-	build = strings.TrimSpace(d.about.buildNumber)
-	if version == "" {
-		version = strings.TrimSpace(releaseinfo.Version)
-	}
-	if build == "" {
-		build = strings.TrimSpace(releaseinfo.BuildNumber)
-	}
-	return version, build
-}
-
-func (d *viewState) aboutDisplayVersion() string {
-	ver, build := d.aboutVersionParts()
+func (d *Page) aboutDisplayVersion() string {
+	ver, build := d.host.Version()
 	if ver == "" {
 		return "..."
 	}
@@ -72,7 +51,7 @@ func (d *viewState) aboutDisplayVersion() string {
 	return ver
 }
 
-func (d *viewState) aboutDiagnosticVersion() string {
+func (d *Page) aboutDiagnosticVersion() string {
 	summary := fmt.Sprintf("Unic %s · %s/%s", d.aboutDisplayVersion(), runtime.GOOS, runtime.GOARCH)
 	src := strings.TrimSpace(releaseinfo.Source)
 	if src != "" && src != "unknown" {
@@ -110,11 +89,7 @@ func aboutChannelLabel(channel string) string {
 	}
 }
 
-func (d *viewState) currentUpdateChannel() string {
-	return update.ConfiguredChannel(d.live.Settings.View().Config.Desktop.UpdateChannel)
-}
-
-func (d *viewState) ownerDisplayName(owner string) string {
+func (d *Page) ownerDisplayName(owner string) string {
 	switch owner {
 	case update.PortableOwner:
 		return d.tr("便携版")
@@ -125,7 +100,7 @@ func (d *viewState) ownerDisplayName(owner string) string {
 	}
 }
 
-func (d *viewState) manualUpdateDetails(owner string) (title, hint, command string) {
+func (d *Page) manualUpdateDetails(owner string) (title, hint, command string) {
 	switch owner {
 	case update.PortableOwner:
 		return d.tr("请下载新的便携版"),
@@ -166,18 +141,17 @@ func (d *viewState) manualUpdateDetails(owner string) (title, hint, command stri
 	}
 }
 
-func (d *viewState) saveUpdateChannel(channel string, after func()) {
-	d.editSettingsThen(d.live.Settings.UpdateChannel(channel), after)
+func (d *Page) saveUpdateChannel(channel string, after func()) {
+	d.host.Edit(d.sessions.Policy.UpdateChannel(channel), after)
 }
 
-func (d *viewState) aboutContent(k desktopkit.Kit) {
-
-	status := d.live.Updates.Status
-	channel := d.currentUpdateChannel()
-	ver, _ := d.aboutVersionParts()
+func (d *Page) aboutContent(k desktopkit.Kit) {
+	status := d.sessions.Updates.Status
+	channel := d.host.UpdateChannel()
+	ver, _ := d.host.Version()
 	badgeChannel := update.ReleaseChannel(ver, channel)
-	busy := d.live.showBusy()
-	isExternalOwner := d.live.Updates.External()
+	busy := d.host.ShowBusy()
+	isExternalOwner := d.sessions.Updates.External()
 
 	// 1. Top Bento Row: Hero identity card (2/3) + Update Radar card (1/3).
 	ui.Row().Key("about-bento-top").Style(style.Wrap(true), style.Gap(12), style.Align(style.Stretch), style.MinWidth(0)).Children(func() {
@@ -204,8 +178,7 @@ func (d *viewState) aboutContent(k desktopkit.Kit) {
 	d.aboutFooter(k)
 }
 
-func (d *viewState) aboutHeroCard(k desktopkit.Kit, badgeChannel string) {
-
+func (d *Page) aboutHeroCard(k desktopkit.Kit, badgeChannel string) {
 	ui.Column().Style(style.Grow(2), style.Basis(380), style.MinWidth(260), style.Padding(18), style.Radius(14), style.Background(k.CardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("separator-border")), style.Justify(style.SpaceBetween), style.Gap(14)).Children(func() {
 		ui.Row().Key("about-header").Style(style.Gap(14), style.Align(style.Center), style.MinWidth(0)).Children(func() {
 			ui.Box().Key("icon-wrap").Style(style.Width(52), style.Height(52), style.Radius(12), style.Overflow(style.Clip), style.NoShrink(true)).Children(func() {
@@ -225,13 +198,13 @@ func (d *viewState) aboutHeroCard(k desktopkit.Kit, badgeChannel string) {
 			k.Text(fmt.Sprintf(d.tr("版本 %s"), d.aboutDisplayVersion()), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary, Monospace: true}).Key("version")
 			k.Button(d.tr("复制版本"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconCopy}).Key("copy-version").OnClick(func() {
 				d.copyAboutText(d.aboutDiagnosticVersion())
-				d.toastSuccess(d.tr("已复制版本信息"), desktopkit.ToastOptions{ID: "about-copy-version"})
+				d.host.Toasts.Success(d.tr("已复制版本信息"), desktopkit.ToastOptions{ID: "about-copy-version"})
 			})
 		})
 	})
 }
 
-func (d *viewState) aboutUpdateRadarCard(k desktopkit.Kit, status desktopmodel.UpdateStatus, isExternalOwner, busy bool) {
+func (d *Page) aboutUpdateRadarCard(k desktopkit.Kit, status desktopmodel.UpdateStatus, isExternalOwner, busy bool) {
 	availableVersion := strings.TrimSpace(status.AvailableVersion)
 	hasUpdate := availableVersion != ""
 
@@ -280,25 +253,24 @@ func (d *viewState) aboutUpdateRadarCard(k desktopkit.Kit, status desktopmodel.U
 			Variant:  checkVariant,
 			Size:     desktopkit.SizeSmall,
 			Icon:     desktopkit.IconUpdate,
-			Disabled: busy || d.live.Updates.Checking,
-			Busy:     d.live.Updates.Checking,
+			Disabled: busy || d.sessions.Updates.Checking,
+			Busy:     d.sessions.Updates.Checking,
 		}).Key("check-update").Style(style.Width(style.Fill)).OnClick(func() {
-			if !d.live.busy && !d.live.Updates.Checking {
-				d.showUpdateResult(d.live.Updates.Trigger())
-				d.publishView()
+			if !d.host.Busy() && !d.sessions.Updates.Checking {
+				d.ShowUpdateResult(d.sessions.Updates.Trigger())
+				d.host.Publish()
 			}
 		})
 	})
 }
 
-func (d *viewState) aboutUpdatePrefsCard(k desktopkit.Kit, status desktopmodel.UpdateStatus, channel string, isExternalOwner, busy bool) {
-
+func (d *Page) aboutUpdatePrefsCard(k desktopkit.Kit, status desktopmodel.UpdateStatus, channel string, isExternalOwner, busy bool) {
 	ui.Column().Role(ui.RoleGroup).Label(d.tr("更新")).Style(style.Grow(7), style.Basis(360), style.MinWidth(260), style.Radius(14), style.Background(k.CardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("separator-border")), style.Overflow(style.Clip)).Dividers(style.Rule{Width: 1, Color: k.Color("separator-border")}).Children(func() {
 		if isExternalOwner {
 
 			settingsNoteRow(k, fmt.Sprintf(d.tr("此安装由 %s 管理更新，应用内自动更新已关闭。"), d.ownerDisplayName(status.Owner)))
 		}
-		prefsDisabled := busy || !d.live.Updates.CanEdit()
+		prefsDisabled := busy || !d.sessions.Updates.CanEdit()
 		autoCheck := status.AutoCheckUpdate
 
 		k.SettingsRow(desktopkit.SettingsRowProps{
@@ -307,9 +279,9 @@ func (d *viewState) aboutUpdatePrefsCard(k desktopkit.Kit, status desktopmodel.U
 		}, nil, func() {
 			value := ui.NewSignal(autoCheck)
 			k.Switch(value, desktopkit.SwitchProps{Label: d.tr("自动检查更新"), Disabled: prefsDisabled}).OnChange(func() {
-				if !d.live.busy {
-					d.live.Updates.AutoCheck(value.Peek())
-					d.publishView()
+				if !d.host.Busy() {
+					d.sessions.Updates.AutoCheck(value.Peek())
+					d.host.Publish()
 				} else {
 					value.Set(autoCheck)
 				}
@@ -328,9 +300,9 @@ func (d *viewState) aboutUpdatePrefsCard(k desktopkit.Kit, status desktopmodel.U
 		}, nil, func() {
 			value := ui.NewSignal(autoDownload)
 			k.Switch(value, desktopkit.SwitchProps{Label: d.tr("后台下载更新"), Disabled: prefsDisabled || !autoCheck}).OnChange(func() {
-				if !d.live.busy {
-					d.live.Updates.AutoDownload(value.Peek())
-					d.publishView()
+				if !d.host.Busy() {
+					d.sessions.Updates.AutoDownload(value.Peek())
+					d.host.Publish()
 				} else {
 					value.Set(autoDownload)
 				}
@@ -352,22 +324,21 @@ func (d *viewState) aboutUpdatePrefsCard(k desktopkit.Kit, status desktopmodel.U
 				},
 			}).OnChange(func() {
 				next := selectedChannel.Peek()
-				if d.live.busy {
+				if d.host.Busy() {
 					selectedChannel.Set(channel)
 					return
 				}
-				d.live.Updates.SelectChannel(next, d.saveUpdateChannel)
-				if d.live.Updates.ConfirmingAlpha {
+				d.sessions.Updates.SelectChannel(next, d.saveUpdateChannel)
+				if d.sessions.Updates.ConfirmingAlpha {
 					selectedChannel.Set(channel)
 				}
-				d.publishView()
+				d.host.Publish()
 			})
 		}).Key("update-channel")
 	})
 }
 
-func (d *viewState) aboutResourceTilesCard(k desktopkit.Kit) {
-
+func (d *Page) aboutResourceTilesCard(k desktopkit.Kit) {
 	ui.Column().Role(ui.RoleGroup).Label(d.tr("项目与资源")).Style(style.Grow(5), style.Basis(240), style.MinWidth(220), style.Padding(12), style.Radius(14), style.Background(k.CardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("separator-border")), style.Gap(8)).Children(func() {
 		ui.Row().Key("row-1").Style(style.Grow(1), style.Gap(8), style.Align(style.Stretch), style.MinWidth(0)).Children(func() {
 
@@ -384,7 +355,7 @@ func (d *viewState) aboutResourceTilesCard(k desktopkit.Kit) {
 	})
 }
 
-func (d *viewState) aboutResourceTile(k desktopkit.Kit, icon desktopkit.IconName, title, sub, targetURL string, gold bool) {
+func (d *Page) aboutResourceTile(k desktopkit.Kit, icon desktopkit.IconName, title, sub, targetURL string, gold bool) {
 	tile := ui.ButtonBase().Label(title).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.MinHeight(74), style.Padding(10, 12), style.Radius(10), style.Overflow(style.Clip))
 
 	if gold {
@@ -424,7 +395,7 @@ func (d *viewState) aboutResourceTile(k desktopkit.Kit, icon desktopkit.IconName
 	})
 
 	tile.OnClick(func() {
-		_ = d.openExternalURL(targetURL)
+		_ = d.host.OpenExternal(targetURL)
 	})
 }
 
@@ -440,30 +411,30 @@ func allGoldSponsors(list []about.Sponsor) bool {
 	return true
 }
 
-func (d *viewState) aboutSponsorsSection(k desktopkit.Kit) {
+func (d *Page) aboutSponsorsSection(k desktopkit.Kit) {
 	// Loaded and empty (or fetch failed) → hide the entire section, matching v1.
-	if d.live.Sponsors.Loaded && len(d.live.Sponsors.Items) == 0 {
+	if d.sessions.Sponsors.Loaded && len(d.sessions.Sponsors.Items) == 0 {
 		return
 	}
-	allGold := d.live.Sponsors.Loaded && allGoldSponsors(d.live.Sponsors.Items)
+	allGold := d.sessions.Sponsors.Loaded && allGoldSponsors(d.sessions.Sponsors.Items)
 
 	ui.Column().Role(ui.RoleRegion).Label(d.tr("赞助者")).Style(style.Padding(16), style.Radius(14), style.Background(k.CardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("separator-border")), style.Gap(12), style.MinWidth(0)).Children(func() {
 		ui.Row().Key("head").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
 			if allGold {
 
-				settingsPill(k, fmt.Sprintf(d.tr("金牌赞助者 · %d"), len(d.live.Sponsors.Items)), desktopkit.StatusWarning, false, false)
+				settingsPill(k, fmt.Sprintf(d.tr("金牌赞助者 · %d"), len(d.sessions.Sponsors.Items)), desktopkit.StatusWarning, false, false)
 			} else {
 
 				k.Text(d.tr("赞助者"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true}).Key("title").Level(3)
-				if d.live.Sponsors.Loaded && len(d.live.Sponsors.Items) > 0 {
+				if d.sessions.Sponsors.Loaded && len(d.sessions.Sponsors.Items) > 0 {
 
-					settingsPill(k, fmt.Sprintf(d.tr("%d 位支持者"), len(d.live.Sponsors.Items)), desktopkit.StatusNeutral, false, false)
+					settingsPill(k, fmt.Sprintf(d.tr("%d 位支持者"), len(d.sessions.Sponsors.Items)), desktopkit.StatusNeutral, false, false)
 				}
 			}
 			k.Text(d.tr("感谢以下朋友的赞助支持，让 Unic 持续向前。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("thanks")
 		})
 
-		if !d.live.Sponsors.Loaded {
+		if !d.sessions.Sponsors.Loaded {
 			ui.Row().Key("skeletons").Style(style.Wrap(true), style.Gap(8), style.MinWidth(0)).Children(func() {
 				for i := range 4 {
 
@@ -479,7 +450,7 @@ func (d *viewState) aboutSponsorsSection(k desktopkit.Kit) {
 		}
 
 		ui.Row().Key("grid").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
-			for _, sp := range d.live.Sponsors.Items {
+			for _, sp := range d.sessions.Sponsors.Items {
 
 				d.aboutSponsorChip(k, sp, allGold)
 			}
@@ -488,13 +459,13 @@ func (d *viewState) aboutSponsorsSection(k desktopkit.Kit) {
 				Size:    desktopkit.SizeSmall,
 				Icon:    desktopkit.IconAdd,
 			}).Key("become-sponsor").OnClick(func() {
-				_ = d.openExternalURL(sponsorChannelURL)
+				_ = d.host.OpenExternal(sponsorChannelURL)
 			})
 		})
 	})
 }
 
-func (d *viewState) aboutSponsorChip(k desktopkit.Kit, sp about.Sponsor, allGold bool) {
+func (d *Page) aboutSponsorChip(k desktopkit.Kit, sp about.Sponsor, allGold bool) {
 	isGold := sp.Tier == "gold"
 	clickable := about.AllowedExternalURL(sp.URL)
 
@@ -548,11 +519,11 @@ func (d *viewState) aboutSponsorChip(k desktopkit.Kit, sp about.Sponsor, allGold
 	})
 
 	if clickable {
-		chip.OnClick(func() { _ = d.openExternalURL(sp.URL) })
+		chip.OnClick(func() { _ = d.host.OpenExternal(sp.URL) })
 	}
 }
 
-func (d *viewState) aboutSponsorChipAvatar(k desktopkit.Kit, sp about.Sponsor, isGold bool) {
+func (d *Page) aboutSponsorChipAvatar(k desktopkit.Kit, sp about.Sponsor, isGold bool) {
 	avatarBorder := k.Color("border-button-default")
 	if isGold {
 		avatarBorder = k.Color("status-yellow-text").Alpha(0.55)
@@ -576,37 +547,36 @@ func (d *viewState) aboutSponsorChipAvatar(k desktopkit.Kit, sp about.Sponsor, i
 	})
 }
 
-func (d *viewState) aboutFooter(k desktopkit.Kit) {
-
+func (d *Page) aboutFooter(k desktopkit.Kit) {
 	ui.Row().Style(style.Wrap(true), style.Justify(style.SpaceBetween), style.Align(style.Center), style.GapX(16), style.GapY(6), style.MinWidth(0)).Style(style.Padding(2, 4, 8)).Children(func() {
 		ui.Row().Key("links").Style(style.Wrap(true), style.Align(style.Center), style.GapX(16), style.GapY(4)).Children(func() {
 
 			k.Button(d.tr("隐私政策"), desktopkit.ButtonProps{Variant: desktopkit.Link, Size: desktopkit.SizeSmall}).Key("privacy").OnClick(func() {
-				_ = d.openExternalURL(privacyPolicyURL)
+				_ = d.host.OpenExternal(privacyPolicyURL)
 			})
 			k.Button(d.tr("使用条款"), desktopkit.ButtonProps{Variant: desktopkit.Link, Size: desktopkit.SizeSmall}).Key("terms").OnClick(func() {
-				_ = d.openExternalURL(termsOfServiceURL)
+				_ = d.host.OpenExternal(termsOfServiceURL)
 			})
 		})
 		k.Text(d.tr("© 2025 Unic. All rights reserved."), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary}).Key("copyright")
 	})
 }
 
-func (d *viewState) aboutDialogs(k desktopkit.Kit) {
+func (d *Page) AboutDialogs(k desktopkit.Kit) {
 	ui.DynamicOn(func() bool {
-		d.updates.dialogs.Signal().Get()
-		return d.live.Updates.ConfirmingAlpha
+		d.host.ReadDialogs()
+		return d.sessions.Updates.ConfirmingAlpha
 	}, func(open bool) {
 		if !open {
 			return
 		}
 		visible := ui.NewSignal(true)
 		dismiss := func() {
-			d.live.Updates.ResolveAlpha(false, d.saveUpdateChannel)
-			d.publishView()
+			d.sessions.Updates.ResolveAlpha(false, d.saveUpdateChannel)
+			d.host.Publish()
 		}
 		ui.Watch(visible.Get, func(open, wasOpen bool) {
-			if !open && wasOpen && d.live.Updates.ConfirmingAlpha {
+			if !open && wasOpen && d.sessions.Updates.ConfirmingAlpha {
 				dismiss()
 			}
 		})
@@ -617,14 +587,14 @@ func (d *viewState) aboutDialogs(k desktopkit.Kit) {
 			ConfirmLabel: d.tr("继续切换"),
 			CancelLabel:  d.tr("取消"),
 			OnConfirm: func() {
-				d.live.Updates.ResolveAlpha(true, d.saveUpdateChannel)
-				d.publishView()
+				d.sessions.Updates.ResolveAlpha(true, d.saveUpdateChannel)
+				d.host.Publish()
 			},
 			OnCancel: dismiss,
 		}, nil)
 	})
 	ui.DynamicOn(func() bool {
-		d.updates.dialogs.Signal().Get()
+		d.host.ReadDialogs()
 		return d.about.manualUpdateOpen
 	}, func(open bool) {
 		if open {
@@ -633,8 +603,8 @@ func (d *viewState) aboutDialogs(k desktopkit.Kit) {
 	})
 }
 
-func (d *viewState) manualUpdateDialog(k desktopkit.Kit) {
-	status := d.live.Updates.Status
+func (d *Page) manualUpdateDialog(k desktopkit.Kit) {
+	status := d.sessions.Updates.Status
 	title, hint, command := d.manualUpdateDetails(status.Owner)
 	visible := ui.NewSignal(true)
 	copied := ui.NewSignal(d.about.copiedCommand)
@@ -642,7 +612,7 @@ func (d *viewState) manualUpdateDialog(k desktopkit.Kit) {
 		if !open && wasOpen {
 			d.about.manualUpdateOpen = false
 			d.about.copiedCommand = false
-			d.publishView()
+			d.host.Publish()
 		}
 	})
 	k.AlertDialog(desktopkit.AlertDialogProps{
@@ -651,7 +621,7 @@ func (d *viewState) manualUpdateDialog(k desktopkit.Kit) {
 		Description:  hint,
 		ConfirmLabel: d.tr("知道了"),
 		CancelLabel:  d.tr("打开发布页"),
-		OnCancel:     func() { _ = d.openExternalURL(releaseDownloadURL) },
+		OnCancel:     func() { _ = d.host.OpenExternal(releaseDownloadURL) },
 	}, func() {
 		ui.Row().Key("current-ver").Style(style.Width(style.Fill), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 			k.Text(d.tr("当前版本"), desktopkit.TextProps{Role: desktopkit.RoleCallout, Tone: desktopkit.ToneSecondary}).Key("l")

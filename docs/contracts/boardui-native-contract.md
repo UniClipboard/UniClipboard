@@ -23,6 +23,11 @@ Plugins owns its workspace, form controls and icon cache. A sidebar click,
 toolbar action and external request must keep the same item selected in
 the sidebar and detail pane. A changed instance retires the old form and
 pairing input. Shared name and icon lookups never start a plugin request.
+Settings owns its sections, recording controls and local dialogs. A section
+change updates both the selected sidebar item and the visible controls.
+Changing the language keeps the current permission read. Leaving
+Notifications retires that read. Passive shortcut permission checks never
+open system settings. Each window uses one settings writer across pages.
 The shell retires the current page on a route change. A feature supplies
 the confirmation text and the action for the original target. The shell
 accepts only the active request. Escape closes the top dialog before the

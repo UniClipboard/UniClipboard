@@ -47,18 +47,19 @@ type Panel struct {
 
 // Workspace contains features that live only in the main window.
 type Workspace struct {
-	Cloud         cloud.Session
-	Announcements about.Announcements
-	Sponsors      about.Sponsors
-	Updates       update.Workspace
-	Market        marketplace.Session
-	Plugins       plugins.Session
-	Storage       storage.Session
-	CLI           commands.Session
-	External      settings.ExternalSession
-	Diagnostics   settings.DiagnosticSession
-	Notifications notifications.PermissionSession
-	OpenAudit     func(func(desktopmodel.AuditPage)) audit.Session
+	Cloud              cloud.Session
+	Announcements      about.Announcements
+	Sponsors           about.Sponsors
+	Updates            update.Workspace
+	Market             marketplace.Session
+	Plugins            plugins.Session
+	Storage            storage.Session
+	CLI                commands.Session
+	External           settings.ExternalSession
+	Diagnostics        settings.DiagnosticSession
+	ShortcutPermission settings.ShortcutPermission
+	Notifications      notifications.PermissionSession
+	OpenAudit          func(func(desktopmodel.AuditPage)) audit.Session
 }
 
 type Desktop struct {

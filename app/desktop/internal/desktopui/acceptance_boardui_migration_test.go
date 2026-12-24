@@ -173,8 +173,8 @@ func scenarioBoardUIProductionMigration(t *testing.T) {
 				tt.ClickAt(field.Bounds.Center())
 				tt.Command("selectAll")
 				tt.Type("BoardUI 中文 🙂")
-				if d.deviceName != "BoardUI 中文 🙂" {
-					t.Fatalf("native editor value=%q", d.deviceName)
+				if field, ok := tt.AccessByRole(ui.RoleTextField, d.tr("设备名称")); !ok || field.Value != "BoardUI 中文 🙂" {
+					t.Fatal("native editor did not reflect the typed name")
 				}
 				if e := tt.Click(d.tr("历史")); e != nil {
 					t.Fatal(e)
@@ -191,10 +191,14 @@ func scenarioBoardUIProductionMigration(t *testing.T) {
 						t.Fatal("settings changed history data")
 					}
 				}
-				if d.deviceName != "BoardUI 中文 🙂" {
+				capture(tt, label+"-returned")
+				if err := tt.Click(d.tr("设置")); err != nil {
+					t.Fatal(err)
+				}
+				tt.Advance(500 * time.Millisecond)
+				if field, ok := tt.AccessByRole(ui.RoleTextField, d.tr("设备名称")); !ok || field.Value != "BoardUI 中文 🙂" {
 					t.Fatal("settings value did not survive return")
 				}
-				capture(tt, label+"-returned")
 				p := newFixtureQuick(t, theme, "history")
 				var quickTheme ui.Theme
 				qt := ui.NewTesterWith(func() { c := ui.Current(); p.panel(); quickTheme = *c.Theme() }, 380, 366, ui.TesterOptions{Dark: dark})

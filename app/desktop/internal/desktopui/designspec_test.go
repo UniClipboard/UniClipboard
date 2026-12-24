@@ -155,7 +155,7 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState
 			d.live.Market.Loaded = true
 			d.live.Market.Catalog.Plugins = []api.MarketplaceEntry{{ID: "fixture.share", Name: "Share", Category: "share", Official: true, Version: "1.0", Summary: "Share a link"}}
 		case page == "settings":
-			d.settings.Value = subTab
+			d.settings.Select(subTab)
 			if subTab == "shortcuts" {
 				if fixtureSession(d.live).Settings.Current().Config.Desktop.Shortcuts == nil {
 					d.live.Settings.View().Config.Desktop.Shortcuts = map[string][]string{}
@@ -684,7 +684,10 @@ func runFastMutationSpec(t *testing.T, contract designspec.InteractionSpec, page
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			live := designFixtureBinding(ctx, d, api.NewClient("/nonexistent-test-sock"), nil)
+			section := d.settings.Section()
 			d.live = live
+			d.bindSettingsSessions()
+			d.settings.Select(section)
 			defer live.stopWake()
 
 			vp := designspec.Viewport{Name: "default", Width: 1120, Height: 688}
@@ -756,7 +759,10 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 				Placements:  []string{plugin.ActionPlacementHistoryToolbar},
 				PostActions: []string{plugin.ActionPostCopy},
 			}}
+			section := d.settings.Section()
 			d.live = live
+			d.bindSettingsSessions()
+			d.settings.Select(section)
 			defer live.stopWake()
 
 			vp := designspec.Viewport{Name: "default", Width: 1120, Height: 688}
@@ -816,22 +822,22 @@ func seedFixtureDiagnostics(d *viewState) {
 		d.live.Settings.View().Config.Logging.Level = "info"
 		d.live.Settings.View().Config.Telemetry.Logs.Level = "warn"
 	}
-	d.diagnostics.Loaded = true
-	d.diagnostics.NextRead = time.Now().Add(time.Hour)
-	d.diagnostics.Failed = false
-	d.diagnostics.Levels = observability.LogLevelState{
+	d.live.Diagnostics.Loaded = true
+	d.live.Diagnostics.NextRead = time.Now().Add(time.Hour)
+	d.live.Diagnostics.Failed = false
+	d.live.Diagnostics.Levels = observability.LogLevelState{
 		Local:  observability.LevelState{Effective: "info"},
 		Remote: observability.LevelState{Effective: "warn"},
 	}
-	d.diagnostics.Telemetry = observability.TelemetryState{
+	d.live.Diagnostics.Telemetry = observability.TelemetryState{
 		Effective: true,
 		Logs:      observability.SignalState{State: "degraded", Dropped: 0},
 		Metrics:   observability.SignalState{State: "degraded", Dropped: 0},
 		Traces:    observability.SignalState{State: "degraded", Dropped: 0},
 		Analytics: observability.AnalyticsState{SignalState: observability.SignalState{State: "degraded", Dropped: 0}},
 	}
-	d.diagnostics.Export = func(context.Context) (string, error) { return "/tmp/unic-diag.zip", nil }
-	d.diagnostics.OpenLogs = func(context.Context) error { return nil }
+	d.live.Diagnostics.Export = func(context.Context) (string, error) { return "/tmp/unic-diag.zip", nil }
+	d.live.Diagnostics.OpenLogs = func(context.Context) error { return nil }
 }
 
 func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.InteractionSpec) {
@@ -882,13 +888,13 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 				t.Cleanup(func() { _ = srv.Close() })
 
 				d := newFixtureDesktop(t, "settings", theme)
-				d.settings.Value = "diagnostics"
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
 				live := designFixtureBinding(ctx, d, api.NewClient(sock), make(chan func(), 1))
 				fixtureSession(live).Settings.Observe(*fixtureSession(d.live).Settings.Current())
 				d.live = live
 				d.bindSettingsSessions()
+				d.settings.Select("diagnostics")
 				defer live.stopWake()
 				seedFixtureDiagnostics(d)
 
@@ -950,7 +956,7 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 				}
 
 				// Trigger the localized log-level override mutation.
-				d.setDiagnosticsOverrideAt(view.Now(), "local", false)
+				d.settings.SetDiagnosticsOverrideAt(view.Now(), "local", false)
 				d.publishView()
 
 				// 1. Fast-window (<120ms): zero flicker, zero unrelated Disabled flips, zero spinner.

@@ -1,4 +1,4 @@
-package desktopui
+package settings
 
 import (
 	"image/png"
@@ -27,7 +27,7 @@ func TestTrayIconPickerAllOptionsAndStability(t *testing.T) {
 		}
 	}
 
-	d := fixtureView(&viewState{page: "settings", live: fixtureBinding(&fixtureOptions{})})
+	d := fixturePage(t, config.State{Config: config.Default()}, nil)
 	cfg := settings.Fields(config.Default())
 	dark := false
 
@@ -37,8 +37,8 @@ func TestTrayIconPickerAllOptionsAndStability(t *testing.T) {
 
 			k.SettingsContent(desktopkit.SettingsContentProps{Label: d.tr("外观")}, func() {
 
-				ui.DynamicOn(d.updates.settings.Signal().Get, func(_ uint64) {
-					d.liveAppearanceContent(k, &cfg, d.publishView)
+				ui.DynamicOn(d.revision.Signal().Get, func(_ uint64) {
+					d.liveAppearanceContent(k, &cfg, d.Publish)
 				})
 			})
 		})

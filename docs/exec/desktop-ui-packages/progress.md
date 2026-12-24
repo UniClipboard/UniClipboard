@@ -8,9 +8,35 @@ A case marked NOT_RUN still needs evidence for that endpoint.
 
 ## Next stage
 
-15. Move Settings, About and settings host bindings.
+16. Share history presentation and the owner wake mechanism.
 
 ## History
+
+- Stage 15. Settings owns the section selection, drafts, About, shortcut
+  recording, permission views, backup review, diagnostics and embedded Stack
+  previews. The host supplies native actions. Passive shortcut reads and
+  explicit guidance have independent admission and ignore replies from
+  replaced callbacks. The shared writer still owns all settings submissions.
+  The 18 baseline cases passed in `20261224T184405Z-67e398d4`. Extending the
+  checks exposed two failures in `20261224T185234Z-31611c6a`. The original
+  deep link changed the section without publishing its revision. The old
+  notification read remained active. The relay fixture also typed during
+  an outgoing animation before its field had focus. The diagnostic run
+  `20261224T185649Z-27c86922` confirmed both causes. The deep link now
+  publishes the retained selection and page together. The fixture finishes
+  the animation and checks focus before typing. Both cases passed before
+  the move in `20261224T185833Z-ace15aa1`.
+  On macOS arm64 all 19 cases passed in `20261224T192517Z-5ef4579c` and
+  `20261224T193950Z-b653d00c` with 246 verified files each. The latter also
+  checked that host errors are never formatted and that accepted shortcut
+  changes reach the Wayland host callback only on the active section.
+  The 237 launcher and 238 probe tests preserve all baseline names.
+  Race checks, 25 targeted checks, 52 ownership previews, 37 workflow
+  checks, the benchmark CLI and 1,320 DesignSpec frames passed. All 576
+  Settings frames matched stage 14. Two of ten additional screenshots
+  differed in the generated temporary path. With the same isolated path
+  all four Wayland frames matched. The macOS native run used a private
+  profile. Native Windows and Linux remain NOT_RUN.
 
 - Stage 14. Plugins now owns marketplace navigation, instance forms, built-in
   editors, pairing controls and image caches. The window keeps write

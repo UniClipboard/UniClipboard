@@ -1,4 +1,4 @@
-package desktopui
+package settings
 
 import (
 	"github.com/egoist/mygo/style"
@@ -44,58 +44,47 @@ var settingsSections = []settingsSectionSpec{
 	},
 }
 
-func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, string) {
-	warnTone := desktopkit.StatusWarning
-	critTone := desktopkit.StatusCritical
-	qpWarn := d.shortcuts.status == "denied"
-	shortcutConflict := d.hasGlobalShortcutConflicts()
-	storageWarn := d.storage.Failed
-	diagActive := d.diagnostics.OverrideActive()
-	var cloudIndicator *desktopkit.StatusTone
-	switch d.live.Cloud.Indicator(d.live.Settings.View().Config.Sync.Relay) {
-	case cloud.Warning:
-		cloudIndicator = &warnTone
-	case cloud.Exhausted:
-		cloudIndicator = &critTone
+func (d *Page) sectionIndicator(id string) *desktopkit.StatusTone {
+	tone := desktopkit.StatusWarning
+	var active bool
+	switch id {
+	case "cloud":
+		switch d.sessions.Cloud.Indicator(d.sessions.Policy.View().Config.Sync.Relay) {
+		case cloud.Warning:
+			return &tone
+		case cloud.Exhausted:
+			tone = desktopkit.StatusCritical
+			return &tone
+		}
+	case "shortcuts":
+		active = d.hasGlobalShortcutConflicts()
+		tone = desktopkit.StatusCritical
+	case "quickPanel":
+		active = d.sessions.Permission.Status == "denied"
+	case "notifications":
+		active = d.sessions.Notifications.Status == "denied"
+	case "storage":
+		active = d.sessions.Storage.Failed
+	case "diagnostics":
+		active = d.sessions.Diagnostics.OverrideActive()
+	case "developer":
+		active = d.sessions.Policy.View().Config.Sync.TransportPolicy.Enabled
 	}
+	if active {
+		return &tone
+	}
+	return nil
+}
 
+func (d *Page) settingsSidebarSections() ([]desktopkit.SidebarNavSection, string) {
 	sections := make([]desktopkit.SidebarNavSection, 0, len(settingsSections))
 	title := d.tr("通用")
 	for _, spec := range settingsSections {
 		items := make([]desktopkit.SidebarNavItem, len(spec.items))
 		for i, it := range spec.items {
 			it.Label = d.tr(it.Label)
-			switch it.ID {
-			case "cloud":
-				if cloudIndicator != nil {
-					it.Indicator = cloudIndicator
-				}
-			case "shortcuts":
-				if shortcutConflict {
-					it.Indicator = &critTone
-				}
-			case "quickPanel":
-				if qpWarn {
-					it.Indicator = &warnTone
-				}
-			case "notifications":
-				if d.notifications.Status == "denied" {
-					it.Indicator = &warnTone
-				}
-			case "storage":
-				if storageWarn {
-					it.Indicator = &warnTone
-				}
-			case "diagnostics":
-				if diagActive {
-					it.Indicator = &warnTone
-				}
-			case "developer":
-				if d.live.Settings.View().Config.Sync.TransportPolicy.Enabled {
-					it.Indicator = &warnTone
-				}
-			}
-			if it.ID == d.settings.Value {
+			it.Indicator = d.sectionIndicator(it.ID)
+			if it.ID == d.nav.Value {
 				title = it.Label
 			}
 			items[i] = it
@@ -109,17 +98,14 @@ func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, s
 	return sections, title
 }
 
-func (d *viewState) settingsWorkspace(k desktopkit.Kit) frame.Workspace {
-	if d.settings.Value == "" || d.settings.Value == "plugins" {
-		d.settings.Value = "general"
-	}
+func (d *Page) Workspace(k desktopkit.Kit) frame.Workspace {
 	readSections := func() []desktopkit.SidebarNavSection {
-		d.updates.settings.Signal().Get()
+		d.revision.Signal().Get()
 		sections, _ := d.settingsSidebarSections()
 		return sections
 	}
 	readTitle := func() string {
-		d.updates.settings.Signal().Get()
+		d.revision.Signal().Get()
 		_, title := d.settingsSidebarSections()
 		return title
 	}
@@ -128,18 +114,15 @@ func (d *viewState) settingsWorkspace(k desktopkit.Kit) frame.Workspace {
 		Props: desktopkit.SplitViewProps{
 			ReadTitle: readTitle, SidebarToggleLabel: d.tr("切换设置侧栏"),
 			Sidebar: func() {
-				k.SidebarNav(&d.settings, desktopkit.SidebarNavProps{
+				k.SidebarNav(&d.nav, desktopkit.SidebarNavProps{
 					Label: d.tr("设置"), ReadSections: readSections,
 					OnEvent: func() {
-						if !d.settings.Changed() {
+						if !d.nav.Changed() {
 							return
 						}
-						d.shortcutEditor = shortcutEditor{}
-						d.shortcuts.wayland.sheetOpen = false
-						if d.compact {
-							d.sidebarHidden = true
-						}
-						d.publishView()
+						d.Leave()
+						d.host.CollapseSidebar()
+						d.host.Publish()
 					},
 				}).Style(style.Grow(1))
 			},
@@ -147,8 +130,8 @@ func (d *viewState) settingsWorkspace(k desktopkit.Kit) frame.Workspace {
 		Body: func() {
 			k.Pane(desktopkit.PaneProps{Kind: desktopkit.PaneMain, Label: title}, func() {
 				ui.DynamicOn(func() string {
-					d.updates.settings.Signal().Get()
-					return d.settings.Value
+					d.revision.Signal().Get()
+					return d.nav.Value
 				}, func(page string) {
 					k.SettingsContent(desktopkit.SettingsContentProps{Label: ui.Untrack(readTitle)}, func() {
 						if page == "general" {
@@ -163,19 +146,41 @@ func (d *viewState) settingsWorkspace(k desktopkit.Kit) frame.Workspace {
 	}
 }
 
-func (d *viewState) openSettingsSection(section string) {
+func (d *Page) EndRecording() { d.shortcutEditor = shortcutEditor{} }
+
+func (d *Page) OwnsKeys() bool {
+	return d.sessions.Updates.ConfirmingAlpha || d.about.manualUpdateOpen || d.backup.confirmOpen || d.shortcutEditor.id != ""
+}
+
+func (d *Page) Indicator() *desktopkit.StatusTone {
+	if d.hasGlobalShortcutConflicts() {
+		crit := desktopkit.StatusCritical
+		return &crit
+	}
+	if d.sessions.Permission.Status == "denied" || d.sessions.Notifications.Status == "denied" || d.sessions.Storage.Failed || d.sessions.Diagnostics.OverrideActive() {
+		warn := desktopkit.StatusWarning
+		return &warn
+	}
+	return nil
+}
+
+func (d *Page) Section() string { return d.nav.Value }
+
+func (d *Page) Select(section string) {
 	if section == "" || section == "plugins" {
 		section = "general"
 	}
-	if d.page == "settings" && d.settings.Value != section {
-		d.confirm = nil
+	if d.nav.Value != section {
+		d.Leave()
 	}
-	d.settings.Value = section
-	d.setWorkspace("settings")
+	d.nav.SetValue(section)
 }
 
-func (d *viewState) endShortcutRecording() { d.shortcutEditor = shortcutEditor{} }
-
-func (d *viewState) settingsOwnKeys() bool {
-	return d.live.Updates.ConfirmingAlpha || d.about.manualUpdateOpen || d.backup.confirmOpen || d.shortcutEditor.id != ""
+func (d *Page) Leave() {
+	d.EndRecording()
+	d.wayland.sheetOpen = false
+	d.backup.confirmOpen = false
+	d.host.DismissConfirmation()
 }
+
+func (d *Page) Recording() bool { return d.shortcutEditor.id != "" }

@@ -20,6 +20,16 @@ type Edit interface {
 // Editor creates intents without starting work. Only Prepare can reserve a write.
 type Editor interface {
 	PluginEditor
+	PreferencesEditor
+	HistorySort(sort string) Edit
+	SyncEnabled(on bool) Edit
+	TagColor(id, color string) Edit
+	TagSidebar(id string, visible bool) Edit
+}
+
+// PreferencesEditor creates the intents available on the Settings page.
+// The opening keeps write admission and the other editors.
+type PreferencesEditor interface {
 	Appearance(mode, icon string, system bool) Edit
 	Language(language string) Edit
 	DeviceName(name string) Edit
@@ -27,7 +37,6 @@ type Editor interface {
 	Mode(mode string) Edit
 	LaunchAtLogin(on bool) Edit
 	StartInBackground(on bool) Edit
-	HistorySort(sort string) Edit
 	PanelPosition(position string) Edit
 	PanelFlipAbove(flip bool) Edit
 	PanelActivation(shortcut, doubleTap, cache string) Edit
@@ -37,15 +46,12 @@ type Editor interface {
 	Diagnostics(audit bool, logging diagnostics.Logging, telemetry diagnostics.Telemetry) Edit
 	Storage(history preferences.History, budget preferences.Size) Edit
 	Inbox(directory string) Edit
-	SyncEnabled(on bool) Edit
 	SyncPreferences(options Sync) Edit
 	TransportPolicy(policy preferences.TransportPolicy) Edit
 	CrossNetworkFileLimit(size preferences.Size) Edit
 	Relay(options Relay) Edit
 	RelayKey(key string) Edit
 	Shortcuts(bindings map[string][]string) Edit
-	TagColor(id, color string) Edit
-	TagSidebar(id string, visible bool) Edit
 }
 
 // PluginEditor builds edits for the installed and built-in plugin views.

@@ -1,4 +1,4 @@
-package desktopui
+package settings
 
 import (
 	"fmt"
@@ -14,19 +14,6 @@ import (
 
 const npmCLICommand = "npm install -g @uniclipboard/cli"
 
-type cliInstallState struct {
-	commands.Session
-	copiedFallback bool
-}
-
-// SetCLIInstallActions binds host-owned user-bin CLI inspection, installation,
-// and removal. Call on the view thread. Callbacks run on independent workers.
-func (s *Desktop) SetCLIInstallActions(read, install, remove commands.Action) {
-	s.d.cli.Configure(read, install, remove)
-	s.d.cli.copiedFallback = false
-	s.d.rebindSettingsPage("general")
-}
-
 func defaultCLIBinLabel() string {
 	if runtime.GOOS == "windows" {
 		return `%LOCALAPPDATA%\Programs\UnicCLI\bin`
@@ -34,40 +21,40 @@ func defaultCLIBinLabel() string {
 	return "~/.local/bin"
 }
 
-func (d *viewState) refreshCLIInstall(now time.Time, manual bool) {
-	l, s := d.live, &d.cli
-	if manual && l.busy {
+func (d *Page) refreshCLIInstall(now time.Time, manual bool) {
+	s := &d.sessions.CLI
+	if manual && d.host.Busy() {
 		return
 	}
-	s.Refresh(l.Context, l.Events.Post, now, manual, func(failed bool) {
-		s.copiedFallback = false
+	s.Refresh(d.host.Context, d.host.Post, now, manual, func(failed bool) {
+		d.cliFallbackCopied = false
 		if failed {
-			d.toastWarning(d.tr("命令行状态读取失败，请重试。"), desktopkit.ToastOptions{ID: "cli-install"})
+			d.host.Toasts.Warning(d.tr("命令行状态读取失败，请重试。"), desktopkit.ToastOptions{ID: "cli-install"})
 		}
 	})
 	if manual {
-		d.publishView()
+		d.host.Publish()
 	}
 }
 
-func (d *viewState) mutateCLIInstall(now time.Time, remove bool) {
-	l, s := d.live, &d.cli
-	if l.busy {
+func (d *Page) mutateCLIInstall(now time.Time, remove bool) {
+	s := &d.sessions.CLI
+	if d.host.Busy() {
 		return
 	}
-	s.Change(l.Context, l.Events.Post, now, remove, func(success bool) {
-		s.copiedFallback = false
+	s.Change(d.host.Context, d.host.Post, now, remove, func(success bool) {
+		d.cliFallbackCopied = false
 		opts := desktopkit.ToastOptions{ID: "cli-install"}
 		switch {
 		case s.WriteFailed:
-			d.toastError(d.tr("命令行操作失败，请检查目标目录权限后重试。"), opts)
+			d.host.Toasts.Error(d.tr("命令行操作失败，请检查目标目录权限后重试。"), opts)
 		case success && remove:
-			d.toastSuccess(d.tr("已移除 unic 与 uniclip。"), opts)
+			d.host.Toasts.Success(d.tr("已移除 unic 与 uniclip。"), opts)
 		case success:
-			d.toastSuccess(d.tr("已安装 unic 与 uniclip。"), opts)
+			d.host.Toasts.Success(d.tr("已安装 unic 与 uniclip。"), opts)
 		}
 	})
-	d.publishView()
+	d.host.Publish()
 }
 
 type cliInstallRowState struct {
@@ -78,7 +65,7 @@ type cliInstallRowState struct {
 
 // Preserve pointer capture across unrelated window publications, including
 // an announcement arriving between a press and its release.
-func (d *viewState) cliInstallSettings(k desktopkit.Kit) {
+func (d *Page) cliInstallSettings(k desktopkit.Kit) {
 	type display struct {
 		commands.State
 		language                                string
@@ -87,24 +74,24 @@ func (d *viewState) cliInstallSettings(k desktopkit.Kit) {
 	}
 	c := ui.Current()
 	ui.DynamicOn(func() display {
-		d.updates.settings.Signal().Get()
-		s := &d.cli
-		v := display{State: s.State, language: d.currentLanguage(), copied: s.copiedFallback,
-			read: s.Read != nil, install: s.Install != nil, remove: s.Remove != nil, hostBusy: d.live.showBusy()}
+		d.revision.Signal().Get()
+		s := &d.sessions.CLI
+		v := display{State: s.State, language: d.host.Language(), copied: d.cliFallbackCopied,
+			read: s.Read != nil, install: s.Install != nil, remove: s.Remove != nil, hostBusy: d.host.ShowBusy()}
 		for i, start := range [...]time.Time{s.FirstReadAt, s.ManualReadAt, s.MutatingAt} {
-			v.waited[i] = !start.IsZero() && c.Now().Sub(start) >= foregroundLoadingIndicatorDelay
+			v.waited[i] = !start.IsZero() && c.Now().Sub(start) >= desktopkit.LazyLoadDelay
 		}
 		return v
 	}, func(_ display) { d.cliInstallSettingsGroup(k) })
 }
 
-func (d *viewState) cliInstallSettingsGroup(k desktopkit.Kit) {
+func (d *Page) cliInstallSettingsGroup(k desktopkit.Kit) {
 	c := ui.Current()
-	s := &d.cli
+	s := &d.sessions.CLI
 	if s.Read == nil {
 		return
 	}
-	l := d.live
+
 	now := c.Now()
 	binPath := s.Status.Bin
 	if binPath == "" {
@@ -156,7 +143,7 @@ func (d *viewState) cliInstallSettingsGroup(k desktopkit.Kit) {
 	refreshBusy := d.delayedActionBusy(now, s.ManualReadAt, s.Loading)
 	installBusy := d.delayedActionBusy(now, s.MutatingAt, s.Mutating && !s.Removing)
 	removeBusy := d.delayedActionBusy(now, s.MutatingAt, s.Mutating && s.Removing)
-	hostBusy := l.showBusy()
+	hostBusy := d.host.ShowBusy()
 	controls := cliInstallRowState{
 		description: desc, managed: isManaged, unavailable: installUnavailable,
 		initialBusy: initialBusy, hostBusy: hostBusy, installBusy: installBusy, removeBusy: removeBusy,
@@ -188,8 +175,8 @@ func (d *viewState) cliInstallSettingsGroup(k desktopkit.Kit) {
 	}).Key("cli-install")
 }
 
-func (d *viewState) cliInstallCommandRow(k desktopkit.Kit, c *ui.Context, controls cliInstallRowState) {
-	s := &d.cli
+func (d *Page) cliInstallCommandRow(k desktopkit.Kit, c *ui.Context, controls cliInstallRowState) {
+	s := &d.sessions.CLI
 	k.SettingsRow(desktopkit.SettingsRowProps{
 		Label:       d.tr("安装 unic 到本机 bin 目录"),
 		Description: controls.description,
@@ -221,8 +208,8 @@ func (d *viewState) cliInstallCommandRow(k desktopkit.Kit, c *ui.Context, contro
 	}).Key("cli-commands")
 }
 
-func (d *viewState) cliInstallGuidance(k desktopkit.Kit, binPath string, isConflict, isMacTemp, isManaged, isMissing bool) {
-	s := &d.cli
+func (d *Page) cliInstallGuidance(k desktopkit.Kit, binPath string, isConflict, isMacTemp, isManaged, isMissing bool) {
+	s := &d.sessions.CLI
 	if s.Loaded && isConflict {
 		detail := s.Detail
 		if detail == "" {
@@ -244,8 +231,7 @@ func (d *viewState) cliInstallGuidance(k desktopkit.Kit, binPath string, isConfl
 	}
 }
 
-func (d *viewState) cliNPMFallback(k desktopkit.Kit, guidance string) {
-	s := &d.cli
+func (d *Page) cliNPMFallback(k desktopkit.Kit, guidance string) {
 	ui.Column().Key("npm-fallback").Style(style.Padding(10, 16), style.Gap(8), style.Background(k.SubtleCardSurface()), style.MinWidth(0)).Children(func() {
 		ui.Row().Key("note").Style(style.Gap(8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
 			k.Icon(desktopkit.IconInfo, 14).Key("icon").Style(style.TextColor(k.Color("text-secondary"))).Style(style.Shrink(0))
@@ -256,13 +242,13 @@ func (d *viewState) cliNPMFallback(k desktopkit.Kit, guidance string) {
 		ui.Row().Key("cmd-box").Style(style.Width(style.Fill), style.Padding(8, 10), style.Gap(8), style.Align(style.Center), style.Radius(8), style.Background(k.CardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("border-button-default"))).Children(func() {
 			k.Text(npmCLICommand, desktopkit.TextProps{Role: desktopkit.RoleCaption, Monospace: true}).Key("cmd").Style(style.Grow(1)).Style(style.MinWidth(0))
 			copyLabel := d.tr("复制命令")
-			if s.copiedFallback {
+			if d.cliFallbackCopied {
 				copyLabel = d.tr("已复制")
 			}
 			k.Button(copyLabel, desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconCopy}).Key("copy-cmd").OnClick(func() {
-				defer d.publishView()
+				defer d.host.Publish()
 				d.copyAboutText(npmCLICommand)
-				s.copiedFallback = true
+				d.cliFallbackCopied = true
 			})
 		})
 	})

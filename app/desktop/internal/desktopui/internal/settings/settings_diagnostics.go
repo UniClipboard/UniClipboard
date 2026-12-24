@@ -1,7 +1,6 @@
-package desktopui
+package settings
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -13,69 +12,49 @@ import (
 	"github.com/uniclipboard/unic/internal/diagnostics"
 )
 
-// SetDiagnosticsActions binds Desktop-owned native dialogs and file actions.
-// Both callbacks run on a worker and must not access view state. An empty export
-// path means cancellation. The host selects the private installation/profile.
-func (s *Desktop) SetDiagnosticsActions(export func(context.Context) (string, error), openLogs func(context.Context) error) {
-	s.d.diagnostics.Export = export
-	s.d.diagnostics.OpenLogs = openLogs
+func (d *Page) RefreshDiagnosticsAt(at time.Time) {
+	d.sessions.Diagnostics.Request(d.host.Enqueue, at, "", false, d.diagnosticsReadFailed)
 }
 
-func (d *viewState) refreshDiagnostics() {
-	d.refreshDiagnosticsAt(time.Now())
-}
-
-func (d *viewState) refreshDiagnosticsAt(at time.Time) {
-	if l := d.live; l != nil {
-		d.diagnostics.Request(l.enqueue, at, "", false, d.diagnosticsReadFailed)
-	}
-}
-
-func (d *viewState) diagnosticsReadFailed(err error) {
-	message := d.live.errorMessage(err)
+func (d *Page) diagnosticsReadFailed(err error) {
+	message := d.host.ErrorMessage(err)
 	if errors.Is(err, form.ErrDiagnosticQueue) {
 		message = "诊断请求未启动，请重试。"
 	}
-	d.toastWarning(d.tr(message), desktopkit.ToastOptions{ID: "diagnostics-feedback"})
+	d.host.Toasts.Warning(d.tr(message), desktopkit.ToastOptions{ID: "diagnostics-feedback"})
 }
 
-func (d *viewState) setDiagnosticsOverride(target string, reset bool) {
-	d.setDiagnosticsOverrideAt(time.Now(), target, reset)
-}
-
-func (d *viewState) setDiagnosticsOverrideAt(at time.Time, target string, reset bool) {
-	l := d.live
-	if l == nil || l.busy {
+func (d *Page) SetDiagnosticsOverrideAt(at time.Time, target string, reset bool) {
+	if d.host.Busy() {
 		return
 	}
-	d.diagnostics.Request(l.enqueue, at, target, reset, func(err error) {
+	d.sessions.Diagnostics.Request(d.host.Enqueue, at, target, reset, func(err error) {
 		if errors.Is(err, form.ErrDiagnosticQueue) {
 			d.diagnosticsReadFailed(err)
 			return
 		}
-		d.toastError(d.tr(d.live.errorMessage(err)), desktopkit.ToastOptions{ID: "diagnostics-feedback"})
+		d.host.Toasts.Error(d.tr(d.host.ErrorMessage(err)), desktopkit.ToastOptions{ID: "diagnostics-feedback"})
 	})
 }
 
-func (d *viewState) runDiagnosticsActionAt(at time.Time, export bool) {
-	l := d.live
-	if l == nil || l.busy {
+func (d *Page) runDiagnosticsActionAt(at time.Time, export bool) {
+	if d.host.Busy() {
 		return
 	}
-	d.diagnostics.RunFileAction(l.Context, l.Events.Post, at, export, func(path string, err error) {
+	d.sessions.Diagnostics.RunFileAction(d.host.Context, d.host.Post, at, export, func(path string, err error) {
 		opts := desktopkit.ToastOptions{ID: "diagnostics-feedback"}
 		switch {
 		case errors.Is(err, errors.ErrUnsupported):
-			d.toastWarning(d.tr("当前宿主不支持此操作。"), opts)
+			d.host.Toasts.Warning(d.tr("当前宿主不支持此操作。"), opts)
 		case err != nil:
-			d.toastError(d.tr("诊断操作失败，请重试。"), opts)
+			d.host.Toasts.Error(d.tr("诊断操作失败，请重试。"), opts)
 		case !export:
-			d.toastInfo(d.tr("已请求打开日志目录。"), opts)
+			d.host.Toasts.Info(d.tr("已请求打开日志目录。"), opts)
 		case path == "":
-			d.toastInfo(d.tr("已取消导出。"), opts)
+			d.host.Toasts.Info(d.tr("已取消导出。"), opts)
 		default:
 			opts.Description = path
-			d.toastSuccess(d.tr("日志已导出"), opts)
+			d.host.Toasts.Success(d.tr("日志已导出"), opts)
 		}
 	})
 }
@@ -89,12 +68,12 @@ func formatOverrideRemaining(expiresMs int64) string {
 	return fmt.Sprintf("%02d:%02d", secs/60, secs%60)
 }
 
-func (d *viewState) diagnosticsSettings(k desktopkit.Kit, cfg *form.Fields, save func()) {
+func (d *Page) diagnosticsSettings(k desktopkit.Kit, cfg *form.Fields, save func()) {
 	c := ui.Current()
-	s := &d.diagnostics
-	l := d.live
+	s := &d.sessions.Diagnostics
+
 	now := c.Now()
-	hostBusy := l.showBusy()
+	hostBusy := d.host.ShowBusy()
 	refreshBusy := d.delayedActionBusy(now, s.BusyAt, s.BusyKind == "refresh")
 	exportBusy := d.delayedActionBusy(now, s.BusyAt, s.BusyKind == "export")
 	openLogsBusy := d.delayedActionBusy(now, s.BusyAt, s.BusyKind == "open-logs")
@@ -105,7 +84,7 @@ func (d *viewState) diagnosticsSettings(k desktopkit.Kit, cfg *form.Fields, save
 			Label: label, Description: d.tr("仅在本机记录活动和性能数据。关闭后立即停止采集，保留已有记录。"),
 		}, nil, func() {
 			k.Switch(desktopkit.SettingValue(cfg.AuditEnabled, func(next bool) {
-				if l.busy {
+				if d.host.Busy() {
 					return
 				}
 				cfg.AuditEnabled = next
@@ -118,9 +97,9 @@ func (d *viewState) diagnosticsSettings(k desktopkit.Kit, cfg *form.Fields, save
 	d.diagnosticsFilesGroup(k, c, hostBusy, exportBusy, openLogsBusy)
 }
 
-func (d *viewState) diagnosticsPrivacyGroup(k desktopkit.Kit, cfg *form.Fields, c *ui.Context, hostBusy, refreshBusy bool, save func()) {
-	s := &d.diagnostics
-	l := d.live
+func (d *Page) diagnosticsPrivacyGroup(k desktopkit.Kit, cfg *form.Fields, c *ui.Context, hostBusy, refreshBusy bool, save func()) {
+	s := &d.sessions.Diagnostics
+
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title: d.tr("隐私与遥测"),
 		Trailing: func() {
@@ -142,8 +121,8 @@ func (d *viewState) diagnosticsPrivacyGroup(k desktopkit.Kit, cfg *form.Fields, 
 				Disabled: hostBusy,
 				Busy:     refreshBusy,
 			}).Key("refresh-diagnostic-status").OnClick(func() {
-				defer d.publishView()
-				d.refreshDiagnosticsAt(c.Now())
+				defer d.host.Publish()
+				d.RefreshDiagnosticsAt(c.Now())
 			})
 		},
 	}, func() {
@@ -152,7 +131,7 @@ func (d *viewState) diagnosticsPrivacyGroup(k desktopkit.Kit, cfg *form.Fields, 
 			Description: d.tr("总开关关闭后立即停止遥测上传，并保留下方各信号的选择。"),
 		}, nil, func() {
 			k.Switch(desktopkit.SettingValue(cfg.Telemetry.Enabled, func(next bool) {
-				if l.busy {
+				if d.host.Busy() {
 					return
 				}
 				cfg.Telemetry.Enabled = next
@@ -195,7 +174,7 @@ func (d *viewState) diagnosticsPrivacyGroup(k desktopkit.Kit, cfg *form.Fields, 
 				settingsPill(k, label, tone, false, true)
 			}, func() {
 				k.Switch(desktopkit.SettingValue(*sig.value, func(next bool) {
-					if l.busy {
+					if d.host.Busy() {
 						return
 					}
 					*sig.value = next
@@ -210,9 +189,9 @@ func (d *viewState) diagnosticsPrivacyGroup(k desktopkit.Kit, cfg *form.Fields, 
 
 }
 
-func (d *viewState) diagnosticsLogLevelsGroup(k desktopkit.Kit, cfg *form.Fields, c *ui.Context, now time.Time, hostBusy bool, save func()) {
-	s := &d.diagnostics
-	l := d.live
+func (d *Page) diagnosticsLogLevelsGroup(k desktopkit.Kit, cfg *form.Fields, c *ui.Context, now time.Time, hostBusy bool, save func()) {
+	s := &d.sessions.Diagnostics
+
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title:  d.tr("诊断日志"),
 		Footer: d.tr("临时调试覆盖仅在服务内存中生效 15 分钟，不改写配置文件，到期后自动恢复已保存等级。"),
@@ -256,7 +235,7 @@ func (d *viewState) diagnosticsLogLevelsGroup(k desktopkit.Kit, cfg *form.Fields
 				k.Select(desktopkit.SelectProps{
 					Label: d.tr(row.label),
 					Value: desktopkit.SettingValue(*row.value, func(next string) {
-						if l.busy {
+						if d.host.Busy() {
 							return
 						}
 						*row.value = next
@@ -270,16 +249,16 @@ func (d *viewState) diagnosticsLogLevelsGroup(k desktopkit.Kit, cfg *form.Fields
 						Size:     desktopkit.SizeSmall,
 						Disabled: hostBusy || !s.Loaded || overrideBusy,
 					}).Key("reset-" + row.target).OnClick(func() {
-						defer d.publishView()
-						d.setDiagnosticsOverrideAt(c.Now(), row.target, true)
+						defer d.host.Publish()
+						d.SetDiagnosticsOverrideAt(c.Now(), row.target, true)
 					})
 				} else {
 					k.Button(d.tr("临时调试 15m"), desktopkit.ButtonProps{
 						Size:     desktopkit.SizeSmall,
 						Disabled: hostBusy || !s.Loaded || overrideBusy,
 					}).Key("debug-" + row.target).OnClick(func() {
-						defer d.publishView()
-						d.setDiagnosticsOverrideAt(c.Now(), row.target, false)
+						defer d.host.Publish()
+						d.SetDiagnosticsOverrideAt(c.Now(), row.target, false)
 					})
 				}
 			}).Key(row.id)
@@ -288,8 +267,8 @@ func (d *viewState) diagnosticsLogLevelsGroup(k desktopkit.Kit, cfg *form.Fields
 
 }
 
-func (d *viewState) diagnosticsFilesGroup(k desktopkit.Kit, c *ui.Context, hostBusy, exportBusy, openLogsBusy bool) {
-	s := &d.diagnostics
+func (d *Page) diagnosticsFilesGroup(k desktopkit.Kit, c *ui.Context, hostBusy, exportBusy, openLogsBusy bool) {
+	s := &d.sessions.Diagnostics
 	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("诊断文件")}, func() {
 		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("导出诊断日志"),
@@ -301,7 +280,7 @@ func (d *viewState) diagnosticsFilesGroup(k desktopkit.Kit, c *ui.Context, hostB
 				Disabled: hostBusy || s.Export == nil,
 				Busy:     exportBusy,
 			}).Key("export-diagnostic-logs").OnClick(func() {
-				defer d.publishView()
+				defer d.host.Publish()
 				d.runDiagnosticsActionAt(c.Now(), true)
 			})
 		}).Key("export-row")
@@ -315,7 +294,7 @@ func (d *viewState) diagnosticsFilesGroup(k desktopkit.Kit, c *ui.Context, hostB
 				Disabled: hostBusy || s.OpenLogs == nil,
 				Busy:     openLogsBusy,
 			}).Key("open-diagnostic-logs").OnClick(func() {
-				defer d.publishView()
+				defer d.host.Publish()
 				d.runDiagnosticsActionAt(c.Now(), false)
 			})
 		}).Key("open-row")

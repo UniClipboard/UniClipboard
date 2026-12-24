@@ -12,7 +12,6 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	catalog "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/marketplace"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/plugins"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -25,7 +24,7 @@ func newSmartPreviewTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(context.Background())
 	d := &viewState{page: "plugins",
 		theme:  "light",
-		layout: "list", settings: desktopkit.NavState{Value: "general"},
+		layout: "list",
 	}
 	d.live = fixtureBinding(&fixtureOptions{
 		ctx: ctx,

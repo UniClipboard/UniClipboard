@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,26 +25,19 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/update"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/internal/releaseinfo"
 )
 
-func TestSponsorInitials(t *testing.T) {
-	cases := []struct {
-		name string
-		want string
-	}{
-		{"Ada Lovelace", "AL"},
-		{"Linus", "LI"},
-		{"X", "X"},
-		{"云端用户", "云"},
-		{"  ", "?"},
-		{"", "?"},
-	}
-	for _, tc := range cases {
-		if got := sponsorInitials(tc.name); got != tc.want {
-			t.Errorf("sponsorInitials(%q) = %q, want %q", tc.name, got, tc.want)
-		}
-	}
-}
+// Verify targets independently of the page constants.
+const (
+	sponsorChannelURL   = "https://afdian.com/a/mkdir700"
+	githubRepositoryURL = "https://github.com/UniClipboard/UniClipboard"
+	websiteURL          = "https://uniclipboard.app"
+	privacyPolicyURL    = "https://github.com/UniClipboard/UniClipboard"
+	termsOfServiceURL   = "https://github.com/UniClipboard/UniClipboard"
+	aboutMaintainersURL = "https://github.com/UniClipboard/UniClipboard/blob/main/ABOUT.md"
+	releaseDownloadURL  = "https://uniclipboard.app/download"
+)
 
 func TestParseAboutChannel(t *testing.T) {
 	cases := []struct {
@@ -69,15 +63,12 @@ func newTestAboutLive(t *testing.T) (*Desktop, *viewState) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	d := fixtureView(&viewState{page: "settings",
-		theme:  "light",
-		layout: "list",
-		nav:    desktopkit.NavState{Value: "all"}, settings: desktopkit.NavState{Value: "about"},
+		theme:    "light",
+		layout:   "list",
+		nav:      desktopkit.NavState{Value: "all"},
 		gridSize: .4,
 
-		about: aboutState{
-			version:     "2.0.0",
-			buildNumber: "1",
-		},
+		version: "2.0.0", buildNumber: "1",
 	})
 	cfg := config.Default()
 	d.live = fixtureBinding(&fixtureOptions{
@@ -93,20 +84,22 @@ func newTestAboutLive(t *testing.T) (*Desktop, *viewState) {
 
 		config: settings.New(config.State{Config: cfg}),
 	})
+	d.bindSettingsSessions()
+	d.settings.Select("about")
 	return &Desktop{d: d}, d
 }
 
 func TestAboutHeaderAndLinks(t *testing.T) {
 	desktop := &Desktop{d: newFixtureDesktop(t, "settings", "light")}
 	d := desktop.d
-	d.settings.Value = "about"
+	d.settings.Select("about")
 	var opened []string
 	var copied string
 	desktop.SetOpenExternal(func(u string) error {
 		opened = append(opened, u)
 		return nil
 	})
-	d.about.copyText = func(s string) error {
+	d.copyText = func(s string) error {
 		copied = s
 		return nil
 	}
@@ -125,7 +118,7 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 		}
 		savePNG("about-light.png", tt)
 		darkDesktop := &Desktop{d: newFixtureDesktop(t, "settings", "dark")}
-		darkDesktop.d.settings.Value = "about"
+		darkDesktop.d.settings.Select("about")
 		darkTT := ui.NewTesterWith(func() { darkDesktop.d.view() }, 1100, 900, ui.TesterOptions{Dark: true})
 		savePNG("about-dark.png", darkTT)
 	}
@@ -166,8 +159,12 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 	if err := tt.Click("复制版本"); err != nil {
 		t.Fatalf("click copy-version: %v", err)
 	}
-	if copied == "" || copied != d.aboutDiagnosticVersion() {
-		t.Fatalf("copied version = %q, want %q", copied, d.aboutDiagnosticVersion())
+	expected := "Unic 2.0.0 (1) · " + runtime.GOOS + "/" + runtime.GOARCH
+	if src := strings.TrimSpace(releaseinfo.Source); src != "" && src != "unknown" {
+		expected += " (" + src[:min(7, len(src))] + ")"
+	}
+	if copied != expected {
+		t.Fatalf("copied version = %q, want %q", copied, expected)
 	}
 
 	// Click sponsor, resource tile, and footer links.
@@ -193,7 +190,7 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 
 	// Verify 10 all-gold sponsors render with unified gold header (no redundant per-chip "金牌" badges).
 	goldDesktop := &Desktop{d: newFixtureDesktop(t, "settings", "light")}
-	goldDesktop.d.settings.Value = "about"
+	goldDesktop.d.settings.Select("about")
 
 	goldDesktop.d.live.Sponsors.Loaded = true
 	goldDesktop.d.live.Sponsors.Items = []feed.Sponsor{
@@ -228,7 +225,7 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 		_ = f.Close()
 
 		goldDark := &Desktop{d: newFixtureDesktop(t, "settings", "dark")}
-		goldDark.d.settings.Value = "about"
+		goldDark.d.settings.Select("about")
 
 		goldDark.d.live.Sponsors.Loaded = true
 		goldDark.d.live.Sponsors.Items = goldDesktop.d.live.Sponsors.Items
@@ -319,7 +316,7 @@ func TestAboutUpdatePreferencesAndAlphaConfirmation(t *testing.T) {
 
 	// 4. Switching channel to Alpha in demo mode shows warning dialog first.
 	demo := &Desktop{d: newFixtureDesktop(t, "settings", "light")}
-	demo.d.settings.Value = "about"
+	demo.d.settings.Select("about")
 	dt := ui.NewTesterWith(func() { demo.d.view() }, 1100, 900, ui.TesterOptions{})
 	if err := dt.Click("内测版"); err != nil {
 		t.Fatalf("select alpha: %v", err)
@@ -361,7 +358,7 @@ func TestAboutExternalOwnerAndDevBuild(t *testing.T) {
 
 	d.live.Sponsors.Loaded = true
 	var copied, opened string
-	d.about.copyText = func(s string) error { copied = s; return nil }
+	d.copyText = func(s string) error { copied = s; return nil }
 	desktop.SetOpenExternal(func(u string) error { opened = u; return nil })
 	fixtureUpdates(desktop.d.live).Configure(
 		func() desktopmodel.UpdateStatus {
@@ -378,7 +375,7 @@ func TestAboutExternalOwnerAndDevBuild(t *testing.T) {
 	if err := tt.Click("检查更新"); err != nil {
 		t.Fatal(err)
 	}
-	if !d.about.manualUpdateOpen || !tt.HasText("请通过系统包管理器升级") || !tt.HasText("brew upgrade --cask uniclipboard") {
+	if !tt.HasText("请通过系统包管理器升级") || !tt.HasText("brew upgrade --cask uniclipboard") {
 		t.Fatal("manual update dialog did not show Homebrew command")
 	}
 	if err := tt.Click("复制命令"); err != nil {
@@ -396,8 +393,8 @@ func TestAboutExternalOwnerAndDevBuild(t *testing.T) {
 
 	// 2. Dev build shows disabled-in-dev notice on click.
 	devDesktop, devD := newTestAboutLive(t)
-	devD.about.version = "dev"
-	devD.about.buildNumber = "0"
+	devD.version = "dev"
+	devD.buildNumber = "0"
 
 	devD.live.Sponsors.Loaded = true
 	fixtureUpdates(devDesktop.d.live).Configure(func() desktopmodel.UpdateStatus { return desktopmodel.UpdateStatus{Supported: false, Owner: "direct"} }, nil, nil)
@@ -430,8 +427,8 @@ func TestAboutPortableUpdateCheck(t *testing.T) {
 	if err := tt.Click("检查更新"); err != nil {
 		t.Fatal(err)
 	}
-	if checked != status.Supported || d.about.manualUpdateOpen == status.Supported {
-		t.Fatalf("check invoked = %t, manual update opened = %t", checked, d.about.manualUpdateOpen)
+	if checked != status.Supported || tt.HasText("请下载新的便携版") == status.Supported {
+		t.Fatalf("check invoked = %t, manual update opened = %t", checked, tt.HasText("请下载新的便携版"))
 	}
 }
 
@@ -482,11 +479,28 @@ func TestAboutSponsorsAsyncLifecycle(t *testing.T) {
 		t.Fatal("sponsors should not appear before fetch settles")
 	}
 
+	// Match the actual synthetic blue pixels inside the named sponsor.
+	decoded := func() bool {
+		chip, ok := tt.AccessByRole(ui.RoleButton, "Grace Hopper")
+		if !ok {
+			return false
+		}
+		im := tt.Image()
+		b := chip.Bounds
+		for y := int(b.Y); y < int(b.Y+b.H); y++ {
+			for x := int(b.X); x < int(b.X+b.W); x++ {
+				if im.RGBAAt(x, y) == (color.RGBA{R: 43, G: 127, B: 255, A: 255}) {
+					return true
+				}
+			}
+		}
+		return false
+	}
 	close(release)
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(20 * time.Millisecond)
-		if d.live.Sponsors.Loaded && d.about.sponsorAvatars["s1"] != nil {
+		if d.live.Sponsors.Loaded && decoded() {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -494,7 +508,7 @@ func TestAboutSponsorsAsyncLifecycle(t *testing.T) {
 	if !d.live.Sponsors.Loaded || len(d.live.Sponsors.Items) != 2 {
 		t.Fatalf("sponsors did not load: loaded=%v count=%d", d.live.Sponsors.Loaded, len(d.live.Sponsors.Items))
 	}
-	if d.about.sponsorAvatars["s1"] == nil {
+	if !decoded() {
 		t.Fatal("sponsor avatar did not decode")
 	}
 	if !tt.HasText("Grace Hopper") || !tt.HasText("金牌") || !tt.HasText("Alan Turing") || !tt.HasText("Great tool") {

@@ -1,4 +1,4 @@
-package desktopui
+package settings
 
 import (
 	s "github.com/egoist/mygo/style"

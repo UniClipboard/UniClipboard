@@ -175,8 +175,13 @@ func scenarioSettingsBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	screen.d.prepareBackupImport(encoded, screen.d.live.Settings.Backup())
-	if screen.d.backup.preview == nil || len(screen.d.backup.preview.Changes) < 3 {
+	review := func(data []byte) *form.BackupPreview {
+		preview, err := screen.d.live.Settings.Backup().Preview(data)
+		screen.d.settings.ShowBackup(preview, err)
+		return preview
+	}
+	preview := review(encoded)
+	if preview == nil || len(preview.Changes) < 3 {
 		t.Fatal("missing readable preview")
 	}
 	still, err := os.ReadFile(filepath.Join(home, "config.toml"))
@@ -186,15 +191,16 @@ func scenarioSettingsBackup(t *testing.T) {
 	if !bytes.Equal(before, still) {
 		t.Fatal("preview wrote configuration")
 	}
-	screen.d.cancelBackupImport()
-	if screen.d.backup.preview != nil {
+	screen.d.settings.CancelBackupImport()
+	screen.d.settings.ConfirmBackupImport()
+	if screen.d.live.busy {
 		t.Fatal("cancel retained import")
 	}
 	checks = append(checks, "preview and cancellation never mutate configuration")
-	invalid := [][]byte{[]byte("{"), append(append([]byte{}, encoded...), []byte("{}")...), bytes.Replace(encoded, []byte(`"version": 2`), []byte(`"version": 3`), 1), bytes.Replace(encoded, []byte(`"logging.level": "warn"`), []byte(`"logging.level": "invalid"`), 1), []byte(strings.Repeat(" ", MaxSettingsBackupBytes+1)), bytes.Replace(encoded, []byte(`"logging.level": "warn"`), []byte(`"plugin.secret": "sensitive"`), 1)}
+	invalid := [][]byte{[]byte("{"), append(append([]byte{}, encoded...), []byte("{}")...), bytes.Replace(encoded, []byte(`"version": 2`), []byte(`"version": 3`), 1), bytes.Replace(encoded, []byte(`"logging.level": "warn"`), []byte(`"logging.level": "invalid"`), 1), []byte(strings.Repeat(" ", form.MaxSettingsBackupBytes+1)), bytes.Replace(encoded, []byte(`"logging.level": "warn"`), []byte(`"plugin.secret": "sensitive"`), 1)}
 	for i, data := range invalid {
-		screen.d.prepareBackupImport(data, screen.d.live.Settings.Backup())
-		if screen.d.backup.preview != nil || screen.d.backup.err == "" {
+		screen.d.toasts.Dismiss("backup-feedback")
+		if preview := review(data); preview != nil || !screen.d.toasts.Has("backup-feedback") {
 			t.Fatalf("invalid input %d accepted", i)
 		}
 		actual, e := os.ReadFile(filepath.Join(home, "config.toml"))
@@ -203,11 +209,10 @@ func scenarioSettingsBackup(t *testing.T) {
 		}
 	}
 	checks = append(checks, "malformed oversize unknown version invalid value unknown key and trailing JSON rejected")
-	screen.d.prepareBackupImport(encoded, screen.d.live.Settings.Backup())
-	if screen.d.backup.preview == nil {
+	if review(encoded) == nil {
 		t.Fatal("valid import not prepared")
 	}
-	screen.d.confirmBackupImport()
+	screen.d.settings.ConfirmBackupImport()
 	wait("import saved", func() bool {
 		return !screen.d.live.busy && fixtureSession(screen.d.live).Settings.Current().Config.Logging.Level == "warn"
 	})
@@ -245,11 +250,10 @@ func scenarioSettingsBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	screen.d.prepareBackupImport(oldBackup, screen.d.live.Settings.Backup())
-	if preview := screen.d.backup.preview; preview == nil || !hasBackupChange(preview.Changes, "storage.max_bytes", "4294967296") || !hasBackupChange(preview.Changes, "sync.cross_network_file_max_bytes", "26214400") || hasBackupChange(preview.Changes, "sync.lan_direct.enabled", "true") {
+	if preview := review(oldBackup); preview == nil || !hasBackupChange(preview.Changes, "storage.max_bytes", "4294967296") || !hasBackupChange(preview.Changes, "sync.cross_network_file_max_bytes", "26214400") || hasBackupChange(preview.Changes, "sync.lan_direct.enabled", "true") {
 		t.Fatal("legacy backup did not map portable limits and preserve current LAN Direct preference")
 	}
-	screen.d.cancelBackupImport()
+	screen.d.settings.CancelBackupImport()
 	checks = append(checks, "version 1 backup maps old limits and keeps the current LAN Direct preference")
 	saved := *fixtureSession(screen.d.live).Settings.Current()
 	changed := saved.Config
@@ -258,13 +262,16 @@ func scenarioSettingsBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	screen.d.prepareBackupImport(updated, screen.d.live.Settings.Backup())
+	screen.d.toasts.Dismiss("backup-feedback")
+	if review(updated) == nil {
+		t.Fatal("missing review before concurrent change")
+	}
 	external := exec.CommandContext(ctx, cli, "config", "set", "device_name", "\"external backup edit\"")
 	external.Env = env
 	if b, err := external.CombinedOutput(); err != nil {
 		t.Fatalf("external edit: %v %s", err, b)
 	}
-	screen.d.confirmBackupImport()
+	screen.d.settings.ConfirmBackupImport()
 	wait("conflict refused", func() bool { return !screen.d.live.busy })
 	current, err := client.Config(ctx)
 	if err != nil {
@@ -273,7 +280,7 @@ func scenarioSettingsBackup(t *testing.T) {
 	if current.Config.DeviceName != "external backup edit" || current.Config.Logging.Level != "warn" {
 		t.Fatal("stale import overwrote external changes")
 	}
-	if screen.d.backup.err == "" && screen.d.live.message == "" {
+	if !screen.d.toasts.Has("backup-feedback") && screen.d.live.message == "" {
 		t.Fatal("conflict not visible")
 	}
 	checks = append(checks, "confirmation is bound to preview revision and cannot overwrite external changes")

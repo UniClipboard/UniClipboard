@@ -12,7 +12,7 @@ paths:
   - app/desktop/internal/cliinstall
   - app/desktop/internal/desktopapp/commands
   - app/desktop/internal/desktopapp/update
-  - app/desktop/internal/desktopui/settings_cli.go
+  - app/desktop/internal/desktopui/internal/settings/settings_cli.go
   - internal/desktopupdate
   - app/service/cmd/unicd/update.go
   - app/desktop/e2e/updateprobe

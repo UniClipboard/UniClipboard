@@ -61,9 +61,7 @@ func (d *viewState) openPendingDevice(id string) {
 }
 
 func (d *viewState) applyWorkspaceDevices(joined string) {
-	if d.deviceName == "" || len(d.devices) > 0 && d.deviceName == d.devices[0].name {
-		d.deviceName = d.live.Devices.LocalName
-	}
+	d.settings.ObserveName(d.live.Devices.LocalName)
 	d.projectDevices()
 	d.peers.Observe(joined)
 }
@@ -113,6 +111,6 @@ func (d *viewState) enableLiveGlobalSync() {
 func (d *viewState) openLocalUpdateCheck() {
 	d.visitSettings("about")
 	if !d.live.busy {
-		d.showUpdateResult(d.live.Updates.Trigger())
+		d.settings.ShowUpdateResult(d.live.Updates.Trigger())
 	}
 }

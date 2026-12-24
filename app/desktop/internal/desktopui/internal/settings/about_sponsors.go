@@ -1,4 +1,4 @@
-package desktopui
+package settings
 
 import (
 	"strings"
@@ -50,7 +50,7 @@ func sponsorInitials(name string) string {
 
 // Decode off the owner thread. Only the accepted result can install an
 // image into the window's rendering cache.
-func (d *viewState) decodeAvatar(id string, raw []byte) func() {
+func (d *Page) decodeAvatar(id string, raw []byte) func() {
 	img, err := ui.DecodeImage(raw)
 	if err != nil || img == nil {
 		return nil

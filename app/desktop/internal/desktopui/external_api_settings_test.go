@@ -7,43 +7,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
-	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
-
-func TestExternalAPIHelpers(t *testing.T) {
-	if h, p := form.SplitExternalListen("0.0.0.0:18080"); h != "0.0.0.0" || p != "18080" {
-		t.Fatalf("splitExternalListen = (%q, %q), want (0.0.0.0, 18080)", h, p)
-	}
-	if h, p := form.SplitExternalListen("invalid"); h != "127.0.0.1" || p != form.ExternalAPIDefaultPort {
-		t.Fatalf("splitExternalListen(invalid) = (%q, %q)", h, p)
-	}
-
-	if num, errMsg, warnMsg := validateExternalPort("17420"); num != 17420 || errMsg != "" || warnMsg != "" {
-		t.Fatalf("validateExternalPort(17420) = (%d, %q, %q)", num, errMsg, warnMsg)
-	}
-	if num, errMsg, warnMsg := validateExternalPort("80"); num != 80 || errMsg != "" || warnMsg == "" {
-		t.Fatalf("validateExternalPort(80) = (%d, %q, %q), want privileged warning", num, errMsg, warnMsg)
-	}
-	for _, bad := range []string{"", "0", "65536", "abc", "08080"} {
-		if _, errMsg, _ := validateExternalPort(bad); errMsg == "" {
-			t.Errorf("validateExternalPort(%q) expected error", bad)
-		}
-	}
-
-	masked := maskExternalAPIToken("unic_ext_1234567890abcdef1234567890abcdef")
-	if !strings.HasPrefix(masked, "unic_ext_") || !strings.HasSuffix(masked, "cdef") || strings.Contains(masked, "1234567890") {
-		t.Fatalf("unexpected masked token: %q", masked)
-	}
-}
 
 func TestExternalAPISettingsUI(t *testing.T) {
 	var mu sync.Mutex
@@ -96,7 +68,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 	d.live.loaded = true
 	fixtureSession(d.live).Settings.Observe(config.State{Config: cfg, Revision: "rev-1"})
 	d.page = "settings"
-	d.settings.Value = "external-api"
+	d.settings.Select("external-api")
 
 	var openedURL, copiedText string
 	d.openURL = func(u string) error { openedURL = u; return nil }
@@ -118,7 +90,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 
 	// Token starts empty -> shows 生成令牌 button.
 	wait("initial empty token loaded", func() bool {
-		return d.extAPI.Loaded && view.HasText("生成令牌") && view.HasText("http://127.0.0.1:17420")
+		return d.live.External.Loaded && view.HasText("生成令牌") && view.HasText("http://127.0.0.1:17420")
 	})
 
 	// Click 生成令牌 -> calls POST /v1/external-api/token and reveals generated token.
@@ -126,7 +98,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 		t.Fatalf("click generate token: %v", err)
 	}
 	wait("token generated", func() bool {
-		return d.extAPI.Token != "" && view.HasText("unic_ext_initialtokenvalue1234567890abcdef1234")
+		return d.live.External.Token != "" && view.HasText("unic_ext_initialtokenvalue1234567890abcdef1234")
 	})
 	if ensureCalls != 1 {
 		t.Fatalf("ensureCalls = %d, want 1", ensureCalls)
@@ -146,7 +118,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 		t.Fatalf("click hide token: %v", err)
 	}
 	view.Frame()
-	if d.extAPI.tokenVisible || view.HasText("unic_ext_initialtokenvalue1234567890abcdef1234") {
+	if view.HasText("unic_ext_initialtokenvalue1234567890abcdef1234") {
 		t.Fatal("expected token to be masked after clicking 隐藏")
 	}
 
@@ -155,14 +127,14 @@ func TestExternalAPISettingsUI(t *testing.T) {
 		t.Fatalf("click rotate: %v", err)
 	}
 	view.Frame()
-	if !d.extAPI.rotateDialogOpen || !view.HasText("重新生成访问令牌？") {
+	if !view.HasText("重新生成访问令牌？") {
 		t.Fatal("expected rotate confirmation dialog to open")
 	}
 	if err := view.Click("确认重新生成"); err != nil {
 		t.Fatalf("click confirm rotate: %v", err)
 	}
 	wait("token rotated", func() bool {
-		return d.extAPI.Token == "unic_ext_rotatedtokenvalue1234567890abcdef9999"
+		return d.live.External.Token == "unic_ext_rotatedtokenvalue1234567890abcdef9999"
 	})
 	if rotateCalls != 1 {
 		t.Fatalf("rotateCalls = %d, want 1", rotateCalls)
@@ -173,8 +145,8 @@ func TestExternalAPISettingsUI(t *testing.T) {
 		t.Fatalf("click docs link: %v", err)
 	}
 	view.Frame()
-	if openedURL != externalAPIDocsURLZH {
-		t.Fatalf("openedURL = %q, want %q", openedURL, externalAPIDocsURLZH)
+	if openedURL != "https://docs.uniclipboard.app/zh/cli/external-clipboard-api" {
+		t.Fatalf("openedURL = %q, want %q", openedURL, "https://docs.uniclipboard.app/zh/cli/external-clipboard-api")
 	}
 
 	// Bind 0.0.0.0 shows security warning and LAN pill.

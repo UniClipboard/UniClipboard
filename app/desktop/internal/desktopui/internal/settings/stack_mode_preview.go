@@ -1,4 +1,4 @@
-package desktopui
+package settings
 
 import (
 	"bytes"
@@ -206,7 +206,7 @@ func gifFrameDelay(anim *gif.GIF, idx int) time.Duration {
 
 // renderStackModeSelector renders the visual two-card Floating Stack display
 // mode picker inside Settings > Quick Panel > Floating Stack.
-func (d *viewState) renderStackModeSelector(k desktopkit.Kit, current func() string, onSelect func(string)) {
+func (d *Page) renderStackModeSelector(k desktopkit.Kit, current func() string, onSelect func(string)) {
 	if d.stackPreview == nil {
 		d.stackPreview = &stackModePreviewPair{}
 	}
@@ -221,7 +221,7 @@ func (d *viewState) renderStackModeSelector(k desktopkit.Kit, current func() str
 			for _, opt := range stackModeOptions {
 				selected := func() bool { return current() == opt.id }
 				d.renderStackModeCard(k, opt, selected, func() {
-					if !d.live.busy && !selected() {
+					if !d.host.Busy() && !selected() {
 						onSelect(opt.id)
 					}
 				})
@@ -230,11 +230,11 @@ func (d *viewState) renderStackModeSelector(k desktopkit.Kit, current func() str
 	})
 }
 
-func (d *viewState) renderStackModeCard(k desktopkit.Kit, opt stackModeOption, selected func() bool, selectMode func()) {
+func (d *Page) renderStackModeCard(k desktopkit.Kit, opt stackModeOption, selected func() bool, selectMode func()) {
 	c := ui.Current()
 	busy := func() bool {
-		d.updates.settings.Signal().Get()
-		return d.live.showBusy()
+		d.revision.Signal().Get()
+		return d.host.ShowBusy()
 	}
 	hover := ui.NewSignal(false)
 	hovered := func() bool { return hover.Get() && !busy() }
@@ -303,7 +303,7 @@ func (d *viewState) renderStackModeCard(k desktopkit.Kit, opt stackModeOption, s
 	})
 }
 
-func (d *viewState) stackModeGIF(c *ui.Context, mode string, animate func() bool) {
+func (d *Page) stackModeGIF(c *ui.Context, mode string, animate func() bool) {
 	player := d.stackPreview.playerFor(mode)
 	bitmap := ui.NewSignal[*ui.Bitmap](nil)
 	preview := ui.Image(func() ui.ImageSource {

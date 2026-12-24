@@ -247,7 +247,8 @@ The Devices page owns selection, approvals and invitation controls.
 The window binds its actions to the device session and shared write queue.
 The Plugins page owns the selected instance, form display and icon cache.
 The window shares its name and icon lookups with Devices and History.
-`live_settings.go` binds the General, Sync and Storage settings. Helper watches the login preference. On Linux and Windows it asks the verified launcher to register itself. macOS uses the application bundle.
+The [Settings page](../../app/desktop/internal/desktopui/internal/settings/page.go) owns section navigation, drafts and About. The window binds native actions and submits changes through its revision-checked writer.
+Helper watches the login preference. On Linux and Windows it asks the verified launcher to register itself. macOS uses the application bundle.
 
 Notification settings place the permission status pill and a subtle refresh action in the group header, with dedicated settings rows for opening OS notification settings and sending a test notification. While the page is open, a view-owned timer wakes it for the next passive permission read five seconds after the previous result is applied. Initial reads withhold the unknown badge below 120 ms, and subsequent reads keep the last permission result visible during reads and after read errors. Passive reads leave the controls unchanged while pending. Manual refresh and explicit host actions guard re-entry immediately and show in-place busy feedback after 120 ms while preserving button bounds. Opening system settings uses primary emphasis only while permission is denied. Test notification delivery and opening system settings require explicit actions.
 

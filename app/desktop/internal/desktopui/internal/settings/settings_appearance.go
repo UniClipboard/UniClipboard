@@ -1,4 +1,4 @@
-package desktopui
+package settings
 
 import (
 	"bytes"
@@ -91,9 +91,9 @@ func trayIconOptionLabel(id string) string {
 // liveAppearanceContent edits only the caller's configuration snapshot. The
 // existing revision-checked save path owns persistence; the Desktop host owns
 // application to every native window through mygo's shared theme source.
-func (d *viewState) liveAppearanceContent(k desktopkit.Kit, cfg *form.Fields, save func()) {
-	busy := d.live.showBusy()
-	logicBusy := d.live.busy
+func (d *Page) liveAppearanceContent(k desktopkit.Kit, cfg *form.Fields, save func()) {
+	busy := d.host.ShowBusy()
+	logicBusy := d.host.Busy()
 
 	// 1. Visual Color Mode cards (matching prototype/settings.html).
 
@@ -157,7 +157,7 @@ func (d *viewState) liveAppearanceContent(k desktopkit.Kit, cfg *form.Fields, sa
 					if logicBusy || selected {
 						return
 					}
-					defer d.publishView()
+					defer d.host.Publish()
 					cfg.Desktop.ColorMode = m.id
 					save()
 				})
@@ -171,9 +171,9 @@ func (d *viewState) liveAppearanceContent(k desktopkit.Kit, cfg *form.Fields, sa
 	d.windowFrameSettings(k, cfg, busy, logicBusy, save)
 }
 
-func (d *viewState) windowFrameSettings(k desktopkit.Kit, cfg *form.Fields, busy, logicBusy bool, save func()) {
+func (d *Page) windowFrameSettings(k desktopkit.Kit, cfg *form.Fields, busy, logicBusy bool, save func()) {
 	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("窗口")}, func() {
-		framePending := d.windowFrame != nil && *d.windowFrame != cfg.Desktop.SystemWindowFrame
+		framePending := d.host.FramePending(cfg.Desktop.SystemWindowFrame)
 		var extra func()
 		if framePending {
 			extra = func() {
@@ -199,7 +199,7 @@ func (d *viewState) windowFrameSettings(k desktopkit.Kit, cfg *form.Fields, busy
 
 }
 
-func (d *viewState) trayIconActivePill(k desktopkit.Kit, active string) {
+func (d *Page) trayIconActivePill(k desktopkit.Kit, active string) {
 	ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Padding(4, 10), s.Radius(999), s.Background(k.SubtleCardSurface()), s.BorderWidth(1), s.BorderColor(k.Color("border-button-default")), s.NoShrink(true)).AccessHidden(true).Children(func() {
 		if src := trayIconPreviewSource(active, k.Dark); src != nil {
 			sz := float32(15)
@@ -214,7 +214,7 @@ func (d *viewState) trayIconActivePill(k desktopkit.Kit, active string) {
 }
 
 // trayIconPicker renders the tray icon group in Appearance.
-func (d *viewState) trayIconPicker(k desktopkit.Kit, current *string, busy, logicBusy bool, save func()) {
+func (d *Page) trayIconPicker(k desktopkit.Kit, current *string, busy, logicBusy bool, save func()) {
 	active := *current
 	if !config.IsValidTrayIcon(active) {
 		active = config.DefaultTrayIcon
@@ -232,14 +232,14 @@ func (d *viewState) trayIconPicker(k desktopkit.Kit, current *string, busy, logi
 }
 
 // trayIconGrid renders the padded 10-item tray icon grid directly inside its own SettingsGroup.
-func (d *viewState) trayIconGrid(k desktopkit.Kit, current *string, busy, logicBusy bool, save func()) {
+func (d *Page) trayIconGrid(k desktopkit.Kit, current *string, busy, logicBusy bool, save func()) {
 	ui.Box().Style(s.Width(s.Fill), s.Padding(14, 16), s.MinWidth(0)).Children(func() {
 		d.trayIconGridItems(k, current, busy, logicBusy, save)
 	})
 }
 
 // trayIconGridItems renders the responsive pixel-cat grid.
-func (d *viewState) trayIconGridItems(k desktopkit.Kit, current *string, busy, logicBusy bool, save func()) {
+func (d *Page) trayIconGridItems(k desktopkit.Kit, current *string, busy, logicBusy bool, save func()) {
 	active := *current
 	if !config.IsValidTrayIcon(active) {
 		active = config.DefaultTrayIcon
@@ -252,7 +252,7 @@ func (d *viewState) trayIconGridItems(k desktopkit.Kit, current *string, busy, l
 	})
 }
 
-func (d *viewState) trayIconTile(k desktopkit.Kit, opt trayIconOption, current *string, selected, busy, logicBusy bool, save func()) {
+func (d *Page) trayIconTile(k desktopkit.Kit, opt trayIconOption, current *string, selected, busy, logicBusy bool, save func()) {
 	tile := ui.ButtonBase().Key("opt-"+opt.id).
 		Role(ui.RoleToggleButton).
 		Label(d.tr(opt.label)).
@@ -297,13 +297,13 @@ func (d *viewState) trayIconTile(k desktopkit.Kit, opt trayIconOption, current *
 		if logicBusy || selected {
 			return
 		}
-		defer d.publishView()
+		defer d.host.Publish()
 		*current = opt.id
 		save()
 	})
 }
 
-func (d *viewState) trayIconTileContent(k desktopkit.Kit, opt trayIconOption, selected bool, stageBg, stageBorder s.Color) {
+func (d *Page) trayIconTileContent(k desktopkit.Kit, opt trayIconOption, selected bool, stageBg, stageBorder s.Color) {
 	ui.Column().Key("inner").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7), s.MinWidth(0)).AccessHidden(true).Children(func() {
 		ui.Row().Key("stage").Style(s.Width(44), s.Height(44), s.Radius(10), s.Align(s.Center), s.Justify(s.Center), s.Background(stageBg), s.BorderWidth(1), s.BorderColor(stageBorder)).Children(func() {
 			if src := trayIconPreviewSource(opt.id, k.Dark); src != nil {

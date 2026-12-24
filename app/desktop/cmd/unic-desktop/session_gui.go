@@ -439,17 +439,10 @@ func (s *desktopSession) openHistory(flow *setupflow.Flow) {
 				return s.checkUpdateOwner(ctx, screen)
 			})
 		}, s.saveUpdatePreferences)
-	screen.SetExternalShortcut(func() []desktopui.GlobalShortcutConflict {
+	screen.SetExternalShortcut(func() []desktopmodel.ShortcutConflict {
 		s.g.mu.Lock()
 		defer s.g.mu.Unlock()
-		if len(s.g.shortcut.Conflicts) == 0 {
-			return nil
-		}
-		out := make([]desktopui.GlobalShortcutConflict, len(s.g.shortcut.Conflicts))
-		for i, c := range s.g.shortcut.Conflicts {
-			out[i] = desktopui.GlobalShortcutConflict{ActionID: c.ActionID, Binding: c.Binding}
-		}
-		return out
+		return slices.Clone(s.g.shortcut.Conflicts)
 	}, func() {
 		host.NativeAsync(func(ctx context.Context) error {
 			var st host.ShortcutStatus

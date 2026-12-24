@@ -29,6 +29,7 @@ func newCLIInstallTestDesktop(t *testing.T, lang string) (*Desktop, *viewState, 
 		config:  settings.New(config.State{Config: cfg}),
 		results: make(chan func(), 16),
 	})
+	d.bindSettingsSessions()
 	screen := &Desktop{d: d}
 	screen.OpenFromPanel("settings:general")
 	return screen, d, cancel
@@ -55,7 +56,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			removeGate := make(chan reply, 1)
 			var readCalls, installCalls, removeCalls atomic.Int32
 			var copied string
-			d.about.copyText = func(text string) error {
+			d.copyText = func(text string) error {
 				copied = text
 				return nil
 			}
@@ -115,7 +116,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 					if view.FrameRequested() {
 						view.Frame()
 					}
-					return !d.cli.Loading && !d.cli.Mutating
+					return !d.live.CLI.Loading && !d.live.CLI.Mutating
 				})
 			}
 			button := func(name string) ui.AccessInfo {

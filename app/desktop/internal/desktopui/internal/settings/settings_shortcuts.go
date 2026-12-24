@@ -1,10 +1,8 @@
-package desktopui
+package settings
 
 import (
-	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -21,141 +19,35 @@ type waylandShortcutUIState struct {
 	mode      string
 }
 
-// SetWaylandExport attaches the Linux host to the shortcut page.
-func (s *Desktop) SetWaylandExport(sync wayland.Sync) {
-	s.d.shortcuts.wayland.sync = sync
-	s.d.updateWaylandExport()
-}
-
-func (d *viewState) updateWaylandExport() {
-	w := &d.shortcuts.wayland
-	if w.sync != nil && d.page == "settings" && d.settings.Value == "shortcuts" && d.live.loaded {
-		w.result = w.sync(d.live.Settings.View().Config.Desktop, w.result.Compositor)
+func (d *Page) UpdateWaylandExport() {
+	w := &d.wayland
+	if w.sync != nil && d.host.Active() && d.nav.Value == "shortcuts" && d.host.Loaded() {
+		w.result = w.sync(d.sessions.Policy.View().Config.Desktop, w.result.Compositor)
 	}
 }
 
-// shortcutSettingsState contains a passive permission receipt, not a promise
-// that native target capture or paste is available. The native host owns the
-// actual permission check and the explicit operating-system settings action.
-type shortcutSettingsState struct {
-	read       func(context.Context) (string, error)
-	open       func(context.Context) error
-	status     string
-	err        string
-	actionErr  string
-	notice     string
-	loaded     bool
-	loading    bool
-	opening    bool
-	generation uint64
-	nextRead   time.Time
-	wayland    waylandShortcutUIState
+func (d *Page) RefreshPermission() {
+	d.sessions.Permission.Refresh(func() {
+		d.host.Toasts.Warning(d.tr("权限状态读取失败，请重试。"), desktopkit.ToastOptions{ID: "shortcut-perm"})
+	})
 }
 
-// SetShortcutPermissionActions binds the installed executable's permission
-// status and explicit settings action. Call on the view thread. Callbacks run
-// on independent workers and must not mutate view state. A read returns one of
-// granted, denied, unknown or unsupported. Neither callback requests a grant.
-func (s *Desktop) SetShortcutPermissionActions(read func(context.Context) (string, error), open func(context.Context) error) {
-	previous := s.d.shortcuts.generation
-	wayland := s.d.shortcuts.wayland
-	s.d.shortcuts = shortcutSettingsState{read: read, open: open, status: "unknown", generation: previous + 1, wayland: wayland}
-}
-
-// RefreshShortcutPermission schedules a passive re-read of the native
-// permission status on the view thread. Safe to call from any goroutine.
-func (s *Desktop) RefreshShortcutPermission() {
-	l := s.d.live
-	if l == nil || l.Context.Err() != nil {
-		return
-	}
-	l.Events.TryPost(s.d.refreshShortcutPermission)
-}
-
-func (d *viewState) refreshShortcutPermission() {
-	l, s := d.live, &d.shortcuts
-	if l == nil || l.Context.Err() != nil || s.loading {
-		return
-	}
-	if s.read == nil {
-		s.status, s.loaded = "unsupported", true
-		return
-	}
-	s.loading = true
-	read, generation := s.read, s.generation
-	go func() {
-		ctx, cancel := context.WithTimeout(l.Context, 5*time.Second)
-		defer cancel()
-		status, err := read(ctx)
-		if ctx.Err() != nil {
-			err = ctx.Err()
+func (d *Page) OpenPermissionSettings() {
+	d.sessions.Permission.OpenSettings(func(ok bool) {
+		opts := desktopkit.ToastOptions{ID: "shortcut-perm-open"}
+		if !ok {
+			d.host.Toasts.Error(d.tr("无法打开系统设置，请重试。"), opts)
+			return
 		}
-		apply := func() {
-			if l.Context.Err() != nil || s.generation != generation {
-				return
-			}
-			s.loading, s.loaded = false, true
-			s.nextRead = time.Now().Add(5 * time.Second)
-			s.err = ""
-			if err != nil {
-				s.status = "unknown"
-				s.err = d.tr("权限状态读取失败，请重试。")
-				d.toastWarning(s.err, desktopkit.ToastOptions{ID: "shortcut-perm"})
-				return
-			}
-			switch status {
-			case "granted", "denied", "unknown", "unsupported":
-				s.status = status
-			default:
-				s.status = "unknown"
-				s.err = d.tr("权限状态读取失败，请重试。")
-				d.toastWarning(s.err, desktopkit.ToastOptions{ID: "shortcut-perm"})
-			}
-		}
-		l.Events.Post(apply)
-	}()
+		d.host.Toasts.Info(d.tr("已请求打开系统设置。请完成授权后刷新状态。"), opts)
+	})
 }
 
-func (d *viewState) openShortcutPermissionSettings() {
-	l, s := d.live, &d.shortcuts
-	if l == nil || l.Context.Err() != nil || s.opening || s.open == nil {
-		return
-	}
-	s.opening, s.notice, s.actionErr = true, "", ""
-	open, generation := s.open, s.generation
-	go func() {
-		ctx, cancel := context.WithTimeout(l.Context, 5*time.Second)
-		defer cancel()
-		err := open(ctx)
-		if ctx.Err() != nil {
-			err = ctx.Err()
-		}
-		apply := func() {
-			if l.Context.Err() != nil || s.generation != generation {
-				return
-			}
-			s.opening = false
-			if err != nil {
-				s.actionErr = d.tr("无法打开系统设置，请重试。")
-				d.toastError(s.actionErr, desktopkit.ToastOptions{ID: "shortcut-perm-open"})
-				return
-			}
-			// Opening a settings page is never evidence that permission changed.
-			s.notice = d.tr("已请求打开系统设置。请完成授权后刷新状态。")
-			d.toastInfo(s.notice, desktopkit.ToastOptions{ID: "shortcut-perm-open"})
-		}
-		l.Events.Post(apply)
-	}()
-}
-
-func (d *viewState) shortcutPermissionSettings(k desktopkit.Kit) {
-	s := &d.shortcuts
-	if !s.loading && (!s.loaded || time.Now().After(s.nextRead)) {
-		d.refreshShortcutPermission()
-	}
+func (d *Page) shortcutPermissionSettings(k desktopkit.Kit) {
+	s := d.sessions.Permission
 	label := d.tr("状态未知")
 	tone := desktopkit.StatusNeutral
-	switch s.status {
+	switch s.Status {
 	case "granted":
 		label = d.tr("已授权")
 		tone = desktopkit.StatusPositive
@@ -166,7 +58,7 @@ func (d *viewState) shortcutPermissionSettings(k desktopkit.Kit) {
 		label = d.tr("此平台没有此权限开关")
 		tone = desktopkit.StatusNeutral
 	}
-	if s.loading {
+	if s.Loading {
 		label = d.tr("正在读取权限状态…")
 		tone = desktopkit.StatusNeutral
 	}
@@ -179,7 +71,7 @@ func (d *viewState) shortcutPermissionSettings(k desktopkit.Kit) {
 			settingsPill(k, label, tone, true, false)
 		}).Key("accessibility-status")
 		hint := d.tr("授权完成后请手动点击刷新，以读取系统最新状态。")
-		if s.status == "unsupported" {
+		if s.Status == "unsupported" {
 			hint = d.tr("当前平台无需 macOS 辅助功能权限开关。")
 		}
 
@@ -187,44 +79,44 @@ func (d *viewState) shortcutPermissionSettings(k desktopkit.Kit) {
 			k.Button(d.tr("刷新权限状态"), desktopkit.ButtonProps{
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconRetry,
-				Disabled: s.loading,
-				Busy:     s.loading,
+				Disabled: s.Loading,
+				Busy:     s.Loading,
 			}).Key("refresh").OnClick(func() {
-				defer d.publishView()
-				d.refreshShortcutPermission()
+				defer d.host.Publish()
+				d.RefreshPermission()
 			})
-			if s.status != "unsupported" {
+			if s.Status != "unsupported" {
 				variant := desktopkit.Standard
-				if s.status == "denied" {
+				if s.Status == "denied" {
 					variant = desktopkit.Primary
 				}
 				k.Button(d.tr("打开系统设置"), desktopkit.ButtonProps{
 					Variant:  variant,
 					Size:     desktopkit.SizeSmall,
-					Disabled: s.opening || s.open == nil,
+					Disabled: s.Opening || !s.CanOpen,
 				}).Key("open-settings").OnClick(func() {
-					defer d.publishView()
-					d.openShortcutPermissionSettings()
+					defer d.host.Publish()
+					d.OpenPermissionSettings()
 				})
 			}
 		})
 	}).Key("shortcut-permissions")
 }
 
-func (d *viewState) showWaylandShortcutExport() bool { return d.shortcuts.wayland.sync != nil }
+func (d *Page) showWaylandShortcutExport() bool { return d.wayland.sync != nil }
 
-func (d *viewState) copyShortcutSnippet(text, toastMsg string) {
+func (d *Page) copyShortcutSnippet(text, toastMsg string) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
-	if d.copyText == nil || d.copyText(text) != nil {
-		d.toastError(d.tr("复制失败，请重试。"), desktopkit.ToastOptions{ID: "wayland-shortcut-copy"})
+	if !d.host.Copy(text) {
+		d.host.Toasts.Error(d.tr("复制失败，请重试。"), desktopkit.ToastOptions{ID: "wayland-shortcut-copy"})
 		return
 	}
-	d.toastSuccess(toastMsg, desktopkit.ToastOptions{ID: "wayland-shortcut-copy"})
+	d.host.Toasts.Success(toastMsg, desktopkit.ToastOptions{ID: "wayland-shortcut-copy"})
 }
 
-func (d *viewState) waylandCompositorLabel(comp wayland.Compositor) string {
+func (d *Page) waylandCompositorLabel(comp wayland.Compositor) string {
 	switch comp {
 	case wayland.CompositorNiri:
 		return "Niri"
@@ -239,11 +131,11 @@ func (d *viewState) waylandCompositorLabel(comp wayland.Compositor) string {
 
 // waylandShortcutExportRow renders a single compact Linux Wayland row inside the Global
 // Shortcuts group with one-click copy and an on-demand configuration sheet trigger.
-func (d *viewState) waylandShortcutExportRow(k desktopkit.Kit, cfg *form.Fields) {
+func (d *Page) waylandShortcutExportRow(k desktopkit.Kit, cfg *form.Fields) {
 	if !d.showWaylandShortcutExport() || cfg == nil {
 		return
 	}
-	w := &d.shortcuts.wayland
+	w := &d.wayland
 	res := w.result.RenderResult
 
 	desc := d.tr("将生成的快捷键命令添加到你的 Wayland 合成器配置中。")
@@ -262,7 +154,7 @@ func (d *viewState) waylandShortcutExportRow(k desktopkit.Kit, cfg *form.Fields)
 				Size: desktopkit.SizeSmall,
 				Icon: desktopkit.IconCopy,
 			}).Key("copy-include").OnClick(func() {
-				defer d.publishView()
+				defer d.host.Publish()
 				d.copyShortcutSnippet(res.IncludeLine, d.tr("已复制引用行"))
 			})
 		} else {
@@ -270,7 +162,7 @@ func (d *viewState) waylandShortcutExportRow(k desktopkit.Kit, cfg *form.Fields)
 				Size: desktopkit.SizeSmall,
 				Icon: desktopkit.IconCopy,
 			}).Key("copy-full").OnClick(func() {
-				defer d.publishView()
+				defer d.host.Publish()
 				d.copyShortcutSnippet(res.Content, d.tr("已复制完整配置"))
 			})
 		}
@@ -278,14 +170,14 @@ func (d *viewState) waylandShortcutExportRow(k desktopkit.Kit, cfg *form.Fields)
 			Variant: desktopkit.Subtle,
 			Size:    desktopkit.SizeSmall,
 		}).Key("open-config").OnClick(func() {
-			defer d.publishView()
+			defer d.host.Publish()
 			w.sheetOpen = true
 		})
 	}).Key("wayland-compositor-row")
 }
 
-func (d *viewState) renderWaylandStatusPill(k desktopkit.Kit) {
-	w := &d.shortcuts.wayland
+func (d *Page) renderWaylandStatusPill(k desktopkit.Kit) {
+	w := &d.wayland
 	switch {
 	case w.result.Failed:
 		settingsPill(k, d.tr("同步失败"), desktopkit.StatusWarning, true, false)
@@ -297,11 +189,11 @@ func (d *viewState) renderWaylandStatusPill(k desktopkit.Kit) {
 	}
 }
 
-func (d *viewState) waylandShortcutSheet(k desktopkit.Kit) {
-	w := &d.shortcuts.wayland
+func (d *Page) waylandShortcutSheet(k desktopkit.Kit) {
+	w := &d.wayland
 	wantOpen := func() bool {
-		d.updates.dialogs.Signal().Get()
-		return d.page == "settings" && d.settings.Value == "shortcuts" && d.showWaylandShortcutExport() && w.sheetOpen
+		d.host.ReadDialogs()
+		return d.host.Active() && d.nav.Value == "shortcuts" && d.showWaylandShortcutExport() && w.sheetOpen
 	}
 	open := ui.NewSignal(ui.Untrack(wantOpen))
 	ui.Watch(wantOpen, func(v, _ bool) { open.Set(v) })
@@ -309,17 +201,17 @@ func (d *viewState) waylandShortcutSheet(k desktopkit.Kit) {
 		Variant: desktopkit.SheetTask, Open: open, Title: d.tr("Wayland 合成器快捷键配置"), Done: d.tr("完成"),
 		OnClose: func() {
 			w.sheetOpen = false
-			d.publishView()
+			d.host.Publish()
 		},
 	}, func() {
-		ui.DynamicOn(d.updates.dialogs.Signal().Get, func(_ uint64) {
+		ui.DynamicOn(d.host.ReadDialogs, func(_ uint64) {
 			d.renderWaylandSheetBody(k, w.result.RenderResult)
 		})
 	})
 }
 
-func (d *viewState) renderWaylandSheetBody(k desktopkit.Kit, res wayland.RenderResult) {
-	w := &d.shortcuts.wayland
+func (d *Page) renderWaylandSheetBody(k desktopkit.Kit, res wayland.RenderResult) {
+	w := &d.wayland
 	supportsInclude := res.IncludeLine != ""
 	if w.mode == "" || (!supportsInclude && w.mode == "include") {
 		if supportsInclude {
@@ -345,13 +237,13 @@ func (d *viewState) renderWaylandSheetBody(k desktopkit.Kit, res wayland.RenderR
 					Value: desktopkit.SettingValue(selected, func(next string) {
 						selected = next
 						w.result.Compositor = wayland.Compositor(selected)
-						d.updateWaylandExport()
+						d.UpdateWaylandExport()
 						if wayland.SupportsInclude(w.result.Compositor) {
 							w.mode = "include"
 						} else {
 							w.mode = "full"
 						}
-						d.publishView()
+						d.host.Publish()
 					}),
 					Items: []desktopkit.SelectItem{
 						{Value: string(wayland.CompositorNiri), Label: "Niri"},
@@ -368,7 +260,7 @@ func (d *viewState) renderWaylandSheetBody(k desktopkit.Kit, res wayland.RenderR
 				}, nil, func() {
 					k.SegmentedControl(desktopkit.SegmentedControlProps{
 						Label: d.tr("配置方式"),
-						Value: desktopkit.SettingValue(w.mode, func(mode string) { w.mode = mode; d.publishView() }),
+						Value: desktopkit.SettingValue(w.mode, func(mode string) { w.mode = mode; d.host.Publish() }),
 						Items: []desktopkit.SegmentedItem{
 							{Value: "include", Label: d.tr("引用行（推荐）")},
 							{Value: "full", Label: d.tr("完整配置")},
@@ -386,8 +278,8 @@ func (d *viewState) renderWaylandSheetBody(k desktopkit.Kit, res wayland.RenderR
 	})
 }
 
-func (d *viewState) renderWaylandSnippetCard(k desktopkit.Kit, res wayland.RenderResult) {
-	w := &d.shortcuts.wayland
+func (d *Page) renderWaylandSnippetCard(k desktopkit.Kit, res wayland.RenderResult) {
+	w := &d.wayland
 	isInclude := w.mode == "include" && res.IncludeLine != ""
 
 	headerTitle := d.tr("完整配置片段")
@@ -417,7 +309,7 @@ func (d *viewState) renderWaylandSnippetCard(k desktopkit.Kit, res wayland.Rende
 						Size: desktopkit.SizeSmall,
 						Icon: desktopkit.IconCopy,
 					}).Key("copy").OnClick(func() {
-						defer d.publishView()
+						defer d.host.Publish()
 						d.copyShortcutSnippet(copyPayload, copyToast)
 					})
 				})
@@ -431,8 +323,8 @@ func (d *viewState) renderWaylandSnippetCard(k desktopkit.Kit, res wayland.Rende
 		})
 }
 
-func (d *viewState) renderWaylandSnippetFooter(k desktopkit.Kit, res wayland.RenderResult, isInclude bool) {
-	w := &d.shortcuts.wayland
+func (d *Page) renderWaylandSnippetFooter(k desktopkit.Kit, res wayland.RenderResult, isInclude bool) {
+	w := &d.wayland
 	if isInclude {
 		if w.result.Failed {
 			settingsFooterBar(k, d.tr("托管文件同步失败，请检查配置目录写入权限。"), true, nil)
@@ -452,4 +344,9 @@ func (d *viewState) renderWaylandSnippetFooter(k desktopkit.Kit, res wayland.Ren
 	}
 
 	settingsNoteRow(k, d.tr("将以下命令绑定到你的 Wayland 合成器快捷键配置中。"))
+}
+
+func (d *Page) SetWaylandExport(sync wayland.Sync) {
+	d.wayland.sync = sync
+	d.UpdateWaylandExport()
 }

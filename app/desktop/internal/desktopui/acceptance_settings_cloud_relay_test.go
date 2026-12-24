@@ -29,6 +29,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	account "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cloud"
+	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/internal/cloudauth"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -435,17 +436,17 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	visibleSyncButton := func(tt *ui.Tester, label string) ui.AccessInfo {
+	visibleSyncControl := func(tt *ui.Tester, role ui.AccessRole, label string) ui.AccessInfo {
 		t.Helper()
 		find := func() ui.AccessInfo {
 			t.Helper()
 			// Use the last enabled match when both relay fields have a Save button.
 			for _, button := range slices.Backward(tt.AccessAll()) {
-				if button.Role == ui.RoleButton && button.Name == label && !button.Disabled {
+				if button.Role == role && button.Name == label && !button.Disabled {
 					return button
 				}
 			}
-			t.Fatalf("missing enabled Sync button %q", label)
+			t.Fatalf("missing enabled Sync control %q", label)
 			return ui.AccessInfo{}
 		}
 		region, ok := tt.AccessByRole(ui.RoleRegion, "同步")
@@ -467,7 +468,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 			button = find()
 		}
 		if button.Offscreen || !viewport.Contains(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2}) {
-			t.Fatalf("Sync button %q is outside the viewport after scrolling", label)
+			t.Fatalf("Sync control %q is outside the viewport after scrolling", label)
 		}
 		return button
 	}
@@ -500,7 +501,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 			return d.live.loaded && !d.live.loading && !d.live.busy
 		})
 		d.page = "settings"
-		d.settings.Value = "sync"
+		d.settings.Select("sync")
 		tt := ui.NewTesterWith(func() { d.view() }, 1200, 920, ui.TesterOptions{})
 		clickSwitch := func(label string) {
 			t.Helper()
@@ -512,7 +513,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		}
 		clickEnabledButton := func(label string) {
 			t.Helper()
-			n := visibleSyncButton(tt, label)
+			n := visibleSyncControl(tt, ui.RoleButton, label)
 			tt.ClickAt(ui.Point{X: n.Bounds.X + n.Bounds.W/2, Y: n.Bounds.Y + n.Bounds.H/2})
 		}
 		capture := func(name string) string {
@@ -520,7 +521,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 			d.publishView()
 			tt.Frame()
 			texts := strings.Join(tt.Texts(), " | ")
-			assertAbsentTexts(t, texts, "uc_dc_", "synth-secret", "synth-jwt", "synth-refresh",
+			proof.AssertAbsentTexts(t, texts, "uc_dc_", "synth-secret", "synth-jwt", "synth-refresh",
 				selfhostKey, hostOnlyKey, desktopOnlyKey, manualOfficialK, expEnvKey, expTomlKey)
 			path := filepath.Join(out, name+".png")
 			f, e := os.Create(path)
@@ -626,7 +627,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		t.Fatal("legacy omitted env_access_key_set must default to false")
 	}
 	legacyTT.Frame()
-	assertAbsentTexts(t, strings.Join(legacyTT.Texts(), " | "), "当前使用手动配置的接入密钥，也可登录云账号。")
+	proof.AssertAbsentTexts(t, strings.Join(legacyTT.Texts(), " | "), "当前使用手动配置的接入密钥，也可登录云账号。")
 	legacyClickSw("启用混合中转")
 	legacyDesktop.Close()
 	_ = legacySrv.Close()
@@ -699,21 +700,16 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	customDesktop, customTester, _, _, _, captureCustom := newBoundDesktop(clientCustom, nil)
 	defer customDesktop.Close()
 	requestsBeforeCustom := quotaRequests.Load()
-	assertAbsentTexts(t, captureCustom("00-env-custom-sync"), "本月用量", "正在读取官方中转额度")
+	proof.AssertAbsentTexts(t, captureCustom("00-env-custom-sync"), "本月用量", "正在读取官方中转额度")
 	if !customDesktop.d.live.Cloud.SignedIn() {
 		t.Fatal("custom relay quota suppression must be exercised while signed in")
 	}
-	customDesktop.d.settings.Value = "cloud"
-	assertAbsentTexts(t, captureCustom("00-env-custom-cloud"), "刷新用量", "额度已用完")
+	customDesktop.d.settings.Select("cloud")
+	proof.AssertAbsentTexts(t, captureCustom("00-env-custom-cloud"), "刷新用量", "额度已用完")
 	customDesktop.d.live.Cloud.UsageFetchedAt = time.Now()
 	customDesktop.d.live.Cloud.Usage = account.Usage{QuotaBytes: 1 << 30, UsedBytes: 1 << 30}
-	sections, _ := customDesktop.d.settingsSidebarSections()
-	for _, section := range sections {
-		for _, item := range section.Items {
-			if item.ID == "cloud" && item.Indicator != nil {
-				t.Fatal("host-only custom relay must hide cached official quota warning")
-			}
-		}
+	if customDesktop.d.live.Cloud.Indicator(customDesktop.d.live.Settings.View().Config.Sync.Relay) != account.Normal {
+		t.Fatal("host-only custom relay must hide cached official quota warning")
 	}
 	customTester.Frame()
 	if customDesktop.d.live.Cloud.UsageLoading || quotaRequests.Load() != requestsBeforeCustom {
@@ -733,9 +729,9 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	// 1. Official mode signed-out without host fallback, EVEN when Desktop process has UNIC_RELAY_ACCESS_KEY set.
 	t.Setenv("UNIC_RELAY_ACCESS_KEY", desktopOnlyKey)
 	t1 := capture("01-official-signed-out")
-	assertPresentTexts(t, t1, "混合中转", "启用混合中转", "服务地址", "云服务账号", "官方服务需登录账号后使用。", "登录", "保存")
-	assertAbsentTexts(t, t1, "当前使用手动配置的接入密钥，也可登录云账号。")
-	assertNoAccessKeyRow(t, tt.Texts())
+	proof.AssertPresentTexts(t, t1, "混合中转", "启用混合中转", "服务地址", "云服务账号", "官方服务需登录账号后使用。", "登录", "保存")
+	proof.AssertAbsentTexts(t, t1, "当前使用手动配置的接入密钥，也可登录云账号。")
+	proof.AssertNoAccessKeyRow(t, tt.Texts())
 	if fixtureSession(d.live).Settings.Current().Config.Sync.Relay.EnvAccessKeySet {
 		t.Fatal("expected EnvAccessKeySet=false when only Desktop env sets UNIC_RELAY_ACCESS_KEY")
 	}
@@ -790,9 +786,6 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	d.live.Cloud.BusySince = time.Now().Add(5 * time.Second)
 	d.publishView()
 	tt.Frame()
-	if d.showCloudBusy() {
-		t.Fatal("expected d.showCloudBusy()=false inside <120ms window")
-	}
 	swFast, ok := tt.AccessByRole(ui.RoleSwitch, "启用混合中转")
 	if !ok || swFast.Disabled {
 		t.Fatalf("expected relay switch visually enabled inside <120ms Cloud busy window, ok=%v disabled=%v", ok, swFast.Disabled)
@@ -801,9 +794,6 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	d.live.Cloud.BusySince = time.Now().Add(-foregroundLoadingIndicatorDelay - 20*time.Millisecond)
 	d.publishView()
 	tt.Frame()
-	if !d.showCloudBusy() {
-		t.Fatal("expected d.showCloudBusy()=true after >=120ms")
-	}
 	swSlow, ok := tt.AccessByRole(ui.RoleSwitch, "启用混合中转")
 	if !ok || !swSlow.Disabled || swSlow.Bounds != swFast.Bounds {
 		t.Fatalf("expected relay switch visually disabled after >=120ms with identical bounds, found=%v disabled=%v fast=%+v slow=%+v", ok, swSlow.Disabled, swFast.Bounds, swSlow.Bounds)
@@ -817,8 +807,8 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		t.Fatalf("expected exactly 1 Cloud login call, got %d", loginCalls.Load())
 	}
 	t2 := capture("02-official-signed-in")
-	assertPresentTexts(t, t2, "混合中转", "已登录 alice@example.com", "已登录", "退出登录")
-	assertNoAccessKeyRow(t, tt.Texts())
+	proof.AssertPresentTexts(t, t2, "混合中转", "已登录 alice@example.com", "已登录", "退出登录")
+	proof.AssertNoAccessKeyRow(t, tt.Texts())
 
 	cfgState, err := client.Config(ctx)
 	if err != nil {
@@ -845,22 +835,22 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	desktop, tt, pump, clickSwitch, clickEnabledButton, capture := newBoundDesktop(client, &loginCalls)
 	d = desktop.d
 	t3Reopen := capture("02b-official-reopened")
-	assertPresentTexts(t, t3Reopen, "已登录 alice@example.com", "已登录", "退出登录")
-	assertNoAccessKeyRow(t, tt.Texts())
+	proof.AssertPresentTexts(t, t3Reopen, "已登录 alice@example.com", "已登录", "退出登录")
+	proof.AssertNoAccessKeyRow(t, tt.Texts())
 	if fixtureSession(d.live).Settings.Current().Config.Sync.Relay.URL != "" {
 		t.Fatalf("expected empty official URL after reopen, got %q", fixtureSession(d.live).Settings.Current().Config.Sync.Relay.URL)
 	}
 
-	d.settings.Value = "cloud"
+	d.settings.Select("cloud")
 	d.publishView()
 	tt.Frame()
 	pump("official quota loaded", func() bool { return d.live.Cloud.UsageLoaded() })
 	t3 := capture("03-cloud-account-signed-in")
-	assertPresentTexts(t, t3, "alice@example.com", "退出登录", "混合中转", "已开启", "设置", "本月已用")
+	proof.AssertPresentTexts(t, t3, "alice@example.com", "退出登录", "混合中转", "已开启", "设置", "本月已用")
 	checks = append(checks, "reopened Desktop and Cloud tab keep official state with TLS advertised relay_url")
 
 	// 4. Simulate background session expiration (reauth_required) cleanly detected by desktopui.
-	d.settings.Value = "sync"
+	d.settings.Select("sync")
 	sess, ok, err := cloudauth.LoadSession(home)
 	if err != nil || !ok {
 		t.Fatalf("LoadSession: ok=%v err=%v", ok, err)
@@ -873,18 +863,18 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	_ = os.Chtimes(cloudauth.SessionPath(home), future, future)
 	fixtureCloud(d.live).Reload(fixtureSession(d.live).Settings.Current())
 	t4 := capture("04-official-reauth-required")
-	assertPresentTexts(t, t4, "需重新登录", "重新登录", "登录已失效，请重新登录。")
-	assertNoAccessKeyRow(t, tt.Texts())
-	d.settings.Value = "cloud"
+	proof.AssertPresentTexts(t, t4, "需重新登录", "重新登录", "登录已失效，请重新登录。")
+	proof.AssertNoAccessKeyRow(t, tt.Texts())
+	d.settings.Select("cloud")
 	t4Cloud := capture("04b-cloud-reauth-required")
-	assertPresentTexts(t, t4Cloud, "需重新登录", "重新登录", "登录已失效，请重新登录以恢复官方服务。")
+	proof.AssertPresentTexts(t, t4Cloud, "需重新登录", "重新登录", "登录已失效，请重新登录以恢复官方服务。")
 	checks = append(checks, "external reauth_required session state updates Sync and Cloud panels without exposing secrets")
 
 	// 5. Re-authenticate via 重新登录, then log out -> official relay flips off when unbacked.
-	d.settings.Value = "sync"
+	d.settings.Select("sync")
 	d.publishView()
 	tt.Frame()
-	reauthButton := visibleSyncButton(tt, "重新登录")
+	reauthButton := visibleSyncControl(tt, ui.RoleButton, "重新登录")
 	capture("04c-sync-reauth-action")
 	loginCallsBeforeReauth := loginCalls.Load()
 	credentialsBeforeReauth := credSeq.Load()
@@ -914,28 +904,37 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	checks = append(checks, "visible Sync reauthentication starts login and provisions a new relay credential; quota loading keeps the account action in place; logout revokes the credential and disables unbacked official relay")
 
 	// 6. Configure explicit self-hosted TLS URL while signed out -> access key row appears and managed cred never hits selfhost.
-	d.relay.urlDraft = selfhostRelaySrv.URL + "/"
-	d.publishView()
+	typeRelayField := func(label, value string) {
+		t.Helper()
+		// Finish the preceding account action before focusing its replacement.
+		tt.Advance(450 * time.Millisecond)
+		field := visibleSyncControl(tt, ui.RoleTextField, label)
+		tt.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
+		if focused, ok := tt.AccessByRole(ui.RoleTextField, label); !ok || !focused.Focused {
+			t.Fatalf("Sync field %q did not receive focus", label)
+		}
+		tt.Type(value)
+	}
+	typeRelayField("服务地址", selfhostRelaySrv.URL+"/")
 	tt.Frame()
 	clickEnabledButton("保存")
 	pump("save selfhost URL", func() bool {
 		return !d.live.busy && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.URL == selfhostRelaySrv.URL
 	})
 	t5 := capture("05-selfhost-no-key")
-	assertPresentTexts(t, t5, "服务地址", "恢复默认", "接入密钥", "未配置", "填写密钥", "用于自建中转服务鉴权（仅写入不回显）。")
-	assertAbsentTexts(t, t5, "云服务账号", "退出登录", "登录账号")
+	proof.AssertPresentTexts(t, t5, "服务地址", "恢复默认", "接入密钥", "未配置", "填写密钥", "用于自建中转服务鉴权（仅写入不回显）。")
+	proof.AssertAbsentTexts(t, t5, "云服务账号", "退出登录", "登录账号")
 
 	clickEnabledButton("填写密钥")
 	tt.Frame()
-	d.relay.accessKeyDraft = selfhostKey
-	d.publishView()
+	typeRelayField("接入密钥", selfhostKey)
 	tt.Frame()
 	clickEnabledButton("保存")
 	pump("save selfhost access key", func() bool {
 		return !d.live.busy && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.AccessKeySet
 	})
 	t6 := capture("06-selfhost-configured")
-	assertPresentTexts(t, t6, "已配置", "更换", "清除", "恢复默认")
+	proof.AssertPresentTexts(t, t6, "已配置", "更换", "清除", "恢复默认")
 	clickSwitch("启用混合中转")
 	pump("enable selfhost relay", func() bool {
 		return !d.live.busy && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.Enabled
@@ -950,7 +949,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 
 	// 7. Reset SelfHost -> Official via 恢复默认 clears key controls and disables unbacked official relay.
 	tt.Frame()
-	visibleSyncButton(tt, "恢复默认")
+	visibleSyncControl(tt, ui.RoleButton, "恢复默认")
 	if err := tt.Click("恢复默认"); err != nil {
 		t.Fatal(err)
 	}
@@ -974,8 +973,8 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	fixtureSession(d.live).Settings.Observe(manualState)
 	d.projectLiveConfig()
 	t8 := capture("08-official-manual-fallback")
-	assertPresentTexts(t, t8, "当前使用手动配置的接入密钥，也可登录云账号。", "登录")
-	assertNoAccessKeyRow(t, tt.Texts())
+	proof.AssertPresentTexts(t, t8, "当前使用手动配置的接入密钥，也可登录云账号。", "登录")
+	proof.AssertNoAccessKeyRow(t, tt.Texts())
 	clickSwitch("启用混合中转")
 	pump("enable official relay with manual fallback", func() bool {
 		return !d.live.busy && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.Enabled && fixtureSession(d.live).Settings.Current().Config.Sync.Relay.AccessKeySet && !d.live.Cloud.Busy()
@@ -1010,8 +1009,8 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		t.Fatalf("expected EnvAccessKeySet=true and AccessKeySet=false on host-env-only daemon, got %+v", fixtureSession(desktopHost.d.live).Settings.Current().Config.Sync.Relay)
 	}
 	t9 := captureHost("09-host-only-env-fallback")
-	assertPresentTexts(t, t9, "当前使用手动配置的接入密钥，也可登录云账号。", "登录")
-	assertNoAccessKeyRow(t, ttHost.Texts())
+	proof.AssertPresentTexts(t, t9, "当前使用手动配置的接入密钥，也可登录云账号。", "登录")
+	proof.AssertNoAccessKeyRow(t, ttHost.Texts())
 	clickHostSwitch("启用混合中转")
 	pumpHost("enable relay via host-only env fallback", func() bool {
 		return !desktopHost.d.live.busy && fixtureSession(desktopHost.d.live).Settings.Current().Config.Sync.Relay.Enabled && !desktopHost.d.live.Cloud.Busy()
@@ -1045,8 +1044,8 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	desktopHost.Close()
 	desktopHost, ttHost, _, _, _, _ = newBoundDesktop(clientHost, &hostLoginCalls)
 	ttHost.Frame()
-	assertPresentTexts(t, strings.Join(ttHost.Texts(), " | "), "当前使用手动配置的接入密钥，也可登录云账号。", "登录")
-	assertNoAccessKeyRow(t, ttHost.Texts())
+	proof.AssertPresentTexts(t, strings.Join(ttHost.Texts(), " | "), "当前使用手动配置的接入密钥，也可登录云账号。", "登录")
+	proof.AssertNoAccessKeyRow(t, ttHost.Texts())
 	if !fixtureSession(desktopHost.d.live).Settings.Current().Config.Sync.Relay.Enabled || !fixtureSession(desktopHost.d.live).Settings.Current().Config.Sync.Relay.EnvAccessKeySet {
 		t.Fatalf("expected host env fallback state preserved on reopen, got %+v", fixtureSession(desktopHost.d.live).Settings.Current().Config.Sync.Relay)
 	}

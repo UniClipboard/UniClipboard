@@ -3,9 +3,6 @@ package desktopui
 import (
 	"strings"
 
-	"github.com/egoist/mygo/ui"
-
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -20,27 +17,6 @@ func (d *historyView) currentLanguage() string {
 func (d *historyView) tr(source string) string { return i18n.Translate(d.currentLanguage(), source) }
 func (p *quickPanelState) tr(source string) string {
 	return p.live.history.tr(source)
-}
-
-func (d *viewState) languageRow(k desktopkit.Kit) {
-	value := d.currentLanguage()
-	if value == "" {
-		value = "zh-CN"
-	}
-	k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr("界面语言"), Description: d.tr("立即生效，并保存到本机。")}, nil, func() {
-		items := make([]desktopkit.SelectItem, 0, len(i18n.Languages))
-		for _, language := range i18n.Languages {
-			items = append(items, desktopkit.SelectItem{Value: language.Code, Label: language.NativeName})
-		}
-		selected := ui.NewSignal(value)
-		k.Select(desktopkit.SelectProps{Label: d.tr("界面语言"), Value: selected, Items: items, Disabled: d.live.showBusy()}).OnChange(func() {
-			if d.live.busy {
-				selected.Set(value)
-				return
-			}
-			d.editSettings(d.live.Settings.Language(selected.Peek()))
-		})
-	}).Key("language-choice")
 }
 
 // historyOriginLabel localizes built-in source IDs, not catalogue text.

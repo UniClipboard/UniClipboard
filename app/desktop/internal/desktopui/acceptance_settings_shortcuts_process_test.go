@@ -22,11 +22,24 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/wayland"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/window"
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/internal/preferences"
 )
+
+// The process checks fail on any attempt to format a private host error,
+// even when no renderer is present to display the resulting message.
+type privateHostError struct{ formatted atomic.Bool }
+
+func (e *privateHostError) Error() string {
+	e.formatted.Store(true)
+	return "private host path /secret/profile"
+}
 
 // Written before the permission UI and host implementation. Failures: passive
 // reads request permission; settings opening implies a grant; blocked reads
@@ -166,10 +179,31 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		desktopkeys.PanelActions: {"mod+k"},
 		desktopkeys.ShowMain:     {"ctrl+alt+j ctrl+alt+h"},
 	}
+	var exported []string
+	screen.SetWaylandExport(func(cfg preferences.Desktop, _ wayland.Compositor) wayland.Export {
+		exported = slices.Clone(cfg.Shortcuts[desktopkeys.Search])
+		return wayland.Export{}
+	})
+	d.openSettingsSection("shortcuts")
 	d.editSettings(settings.Editor{}.Shortcuts(cfg.Desktop.Shortcuts))
 	wait("saved shortcut configuration", func() bool {
 		return !d.live.busy && len(fixtureSession(d.live).Settings.Current().Config.Desktop.Shortcuts) == 4
 	})
+	if !slices.Equal(exported, cfg.Desktop.Shortcuts[desktopkeys.Search]) {
+		t.Fatal("saved shortcuts did not reach the Wayland host")
+	}
+	exported = nil
+	d.applyWindowMetadata(window.Metadata{Fields: refresh.Config})
+	if !slices.Equal(exported, cfg.Desktop.Shortcuts[desktopkeys.Search]) {
+		t.Fatal("configuration refresh did not reach the Wayland host")
+	}
+	d.switchWorkspace("history")
+	exported = nil
+	d.applyWindowMetadata(window.Metadata{Fields: refresh.Config})
+	if exported != nil {
+		t.Fatal("hidden shortcut controls requested a Wayland export")
+	}
+	checks = append(checks, "saved and refreshed shortcuts reach the Wayland host only during the shortcut visit")
 	reopened := fixtureDesktopWithAudit(ctx, client, true)
 	defer reopened.Close()
 	wait("reopened shortcut configuration", func() bool {
@@ -245,26 +279,27 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	open := func(context.Context) error { opens.Add(1); return nil }
 	for _, status := range []string{"denied", "granted", "unknown", "unsupported"} {
 		screen.SetShortcutPermissionActions(func(context.Context) (string, error) { return status, nil }, open)
-		d.refreshShortcutPermission()
-		wait("permission read "+status, func() bool { return !d.shortcuts.loading })
-		if d.shortcuts.status != status || d.shortcuts.err != "" || opens.Load() != 0 {
+		d.settings.RefreshPermission()
+		wait("permission read "+status, func() bool { return !d.live.ShortcutPermission.Loading })
+		if d.live.ShortcutPermission.Status != status || d.toasts.Has("shortcut-perm") || opens.Load() != 0 {
 			t.Fatalf("passive status %s incorrectly opened settings or changed state", status)
 		}
 	}
 	checks = append(checks, "passive reads preserve distinct denied/granted/unknown/unsupported states without settings actions")
 	screen.SetShortcutPermissionActions(func(context.Context) (string, error) { return "denied", nil }, open)
-	d.refreshShortcutPermission()
-	wait("denied before guidance", func() bool { return !d.shortcuts.loading })
-	d.openShortcutPermissionSettings()
-	wait("explicit guidance", func() bool { return !d.shortcuts.opening })
-	if opens.Load() != 1 || d.shortcuts.status != "denied" || d.shortcuts.notice == "" {
+	d.settings.RefreshPermission()
+	wait("denied before guidance", func() bool { return !d.live.ShortcutPermission.Loading })
+	d.settings.OpenPermissionSettings()
+	wait("explicit guidance", func() bool { return !d.live.ShortcutPermission.Opening })
+	if opens.Load() != 1 || d.live.ShortcutPermission.Status != "denied" || !d.toasts.Has("shortcut-perm-open") {
 		t.Fatal("settings guidance was counted as permission grant")
 	}
 	checks = append(checks, "only explicit guidance opens settings and it never grants permission")
-	screen.SetShortcutPermissionActions(func(context.Context) (string, error) { return "granted", errors.New("private native error") }, open)
-	d.refreshShortcutPermission()
-	wait("read failure", func() bool { return !d.shortcuts.loading })
-	if d.shortcuts.status != "unknown" || d.shortcuts.err == "" || strings.Contains(d.shortcuts.err, "private") {
+	failure := &privateHostError{}
+	screen.SetShortcutPermissionActions(func(context.Context) (string, error) { return "granted", failure }, open)
+	d.settings.RefreshPermission()
+	wait("read failure", func() bool { return !d.live.ShortcutPermission.Loading })
+	if d.live.ShortcutPermission.Status != "unknown" || !d.toasts.Has("shortcut-perm") || failure.formatted.Load() {
 		t.Fatal("failed read became granted or leaked a raw native error")
 	}
 	checks = append(checks, "failed native reads become sanitized unknown state")
@@ -275,20 +310,22 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		defer close(completed)
 		return "denied", nil
 	}, open)
-	d.refreshShortcutPermission()
+	d.settings.RefreshPermission()
 	select {
 	case <-started:
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	d.openShortcutPermissionSettings()
-	wait("guidance overlaps read", func() bool { return !d.shortcuts.opening })
-	if !d.shortcuts.loading || opens.Load() != 2 {
+	d.settings.OpenPermissionSettings()
+	wait("guidance overlaps read", func() bool { return !d.live.ShortcutPermission.Opening })
+	if !d.live.ShortcutPermission.Loading || opens.Load() != 2 {
 		t.Fatal("blocked status read prevented independent settings guidance")
 	}
 	screen.SetShortcutPermissionActions(func(context.Context) (string, error) { return "granted", nil }, open)
-	d.refreshShortcutPermission()
-	wait("replacement permission result", func() bool { return !d.shortcuts.loading && d.shortcuts.status == "granted" })
+	d.settings.RefreshPermission()
+	wait("replacement permission result", func() bool {
+		return !d.live.ShortcutPermission.Loading && d.live.ShortcutPermission.Status == "granted"
+	})
 	close(release)
 	<-completed
 	// The old callback completed before returning its result. Drain all returned
@@ -298,10 +335,11 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		d.live.advance(d)
 		time.Sleep(5 * time.Millisecond)
 	}
-	if d.shortcuts.status != "granted" {
+	if d.live.ShortcutPermission.Status != "granted" {
 		t.Fatal("a replaced callback overwrote the newer permission state")
 	}
 	checks = append(checks, "settings guidance does not block on reads and replaced callbacks cannot overwrite newer state")
+	d.toasts.Dismiss("shortcut-perm-open")
 	late := make(chan struct{})
 	lateDone := make(chan struct{})
 	screen.SetShortcutPermissionActions(func(context.Context) (string, error) { return "denied", nil }, func(context.Context) error {
@@ -309,7 +347,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		defer close(lateDone)
 		return nil
 	})
-	d.openShortcutPermissionSettings()
+	d.settings.OpenPermissionSettings()
 	screen.Close()
 	close(late)
 	<-lateDone
@@ -318,7 +356,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		d.live.advance(d)
 		time.Sleep(5 * time.Millisecond)
 	}
-	if d.shortcuts.notice != "" {
+	if d.toasts.Has("shortcut-perm-open") {
 		t.Fatal("cancelled settings action published a late success")
 	}
 	checks = append(checks, "cancelled Desktop actions cannot publish late settings-open success")

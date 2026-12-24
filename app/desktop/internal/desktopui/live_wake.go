@@ -126,11 +126,8 @@ func (d *viewState) workspaceDeadline(due time.Time) time.Time {
 		due = earlier(due, d.audit.Deadline())
 	}
 	due = earlier(due, d.peers.Deadline())
-	if d.workspaceLayout != nil && d.page == "settings" && d.settings.Value == "diagnostics" {
-		due = earlier(due, d.diagnostics.Deadline(time.Now()))
-	}
-	if d.page == "settings" && d.settings.Value == "quickPanel" && !d.shortcuts.loading {
-		due = earlier(due, d.shortcuts.nextRead)
+	if d.workspaceLayout != nil && d.page == "settings" {
+		due = earlier(due, d.settings.Deadline())
 	}
 	return earlier(due, l.Announcements.Deadline())
 }

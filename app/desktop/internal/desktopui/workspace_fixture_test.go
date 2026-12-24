@@ -60,7 +60,7 @@ func openFixtureDesktop(t *testing.T, page string, data fixtures.Data) *Desktop 
 	desktop.SetTextClipboard(func(text string) error {
 		return client.SetClipboard(t.Context(), api.SetClipboard{Text: &text})
 	})
-	desktop.d.about.version, desktop.d.about.buildNumber = "2.0.0", "1"
+	desktop.d.version, desktop.d.buildNumber = "2.0.0", "1"
 	desktop.SetRemoteAnnouncements(nil)
 
 	for deadline := time.Now().Add(4 * time.Second); time.Now().Before(deadline); {

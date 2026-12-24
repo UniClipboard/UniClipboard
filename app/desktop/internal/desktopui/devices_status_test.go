@@ -25,7 +25,7 @@ func TestTrustedDeviceShowsConnectionAndCrossNetworkLimit(t *testing.T) {
 	if err := tt.Click("前往同步"); err != nil {
 		t.Fatal(err)
 	}
-	if d.page != "settings" || d.settings.Value != "sync" {
-		t.Fatalf("file limit settings opened %s / %s", d.page, d.settings.Value)
+	if d.page != "settings" || d.settings.Section() != "sync" {
+		t.Fatalf("file limit settings opened %s / %s", d.page, d.settings.Section())
 	}
 }

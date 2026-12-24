@@ -1,4 +1,4 @@
-package desktopui
+package settings
 
 import (
 	"image/png"
@@ -12,8 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/window"
 	"github.com/uniclipboard/unic/app/desktop/internal/display"
 	"github.com/uniclipboard/unic/app/desktop/internal/waylandbinds"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
@@ -71,14 +69,13 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 		desktopkeys.ToggleStack: {"ctrl+alt+c"},
 	}
 
-	d := newFixtureDesktop(t, "settings", "light")
-	fixtureSession(d.live).Settings.Observe(localconfig.State{Config: cfg})
-	d.settings.Value = "shortcuts"
-	(&Desktop{d: d}).SetWaylandExport(waylandbinds.Exporter(waylandbinds.CompositorNiri, waylandbinds.CommandSpec{Executable: "/usr/local/bin/unic-desktop"}, dir))
+	d := fixturePage(t, localconfig.State{Config: cfg}, nil)
+	d.Select("shortcuts")
+	d.SetWaylandExport(waylandbinds.Exporter(waylandbinds.CompositorNiri, waylandbinds.CommandSpec{Executable: "/usr/local/bin/unic-desktop"}, dir))
 	var copied []string
-	d.copyText = func(s string) error {
+	d.host.Copy = func(s string) bool {
 		copied = append(copied, s)
-		return nil
+		return true
 	}
 
 	var rowWrap ui.Element
@@ -97,7 +94,7 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 					})
 					rowWrap = ui.Column().Key("wayland-wrap").Style(style.Width(style.Fill))
 					rowWrap.Children(func() {
-						ui.DynamicOn(d.updates.settings.Signal().Get, func(_ uint64) { d.waylandShortcutExportRow(k, &d.live.Settings.View().Config) })
+						ui.DynamicOn(d.revision.Signal().Get, func(_ uint64) { d.waylandShortcutExportRow(k, &d.sessions.Policy.View().Config) })
 					})
 				})
 			})
@@ -181,15 +178,15 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 	}
 	tt.ClickAt(ui.Point{X: doneBtn.Bounds.X + doneBtn.Bounds.W/2, Y: doneBtn.Bounds.Y + doneBtn.Bounds.H/2})
 	tt.Frame()
-	if d.shortcuts.wayland.sheetOpen {
+	if d.wayland.sheetOpen {
 		t.Fatal("expected sheet to close after clicking Done")
 	}
 
 	// An accepted shortcut change updates the file before the next render.
 	cfg.Desktop.Shortcuts[desktopkeys.TogglePanel] = []string{"super+v"}
-	fixtureSession(d.live).Settings.Observe(localconfig.State{Revision: "new", Config: cfg})
-	d.applyWindowMetadata(window.Metadata{Fields: refresh.Config})
-	d.publishView()
+	d.config.Observe(localconfig.State{Revision: "new", Config: cfg})
+	d.UpdateWaylandExport()
+	d.Publish()
 	tt.Frame()
 	updated, err := os.ReadFile(managedPath)
 	if err != nil {
@@ -216,15 +213,10 @@ func TestWaylandShortcutScreenshots(t *testing.T) {
 			desktopkeys.TogglePanel: {"ctrl+alt+v"},
 			desktopkeys.ToggleStack: {"ctrl+alt+c"},
 		}
-		theme := "light"
-		if dark {
-			theme = "dark"
-		}
-		d := newFixtureDesktop(t, "settings", theme)
-		fixtureSession(d.live).Settings.Observe(localconfig.State{Config: cfg})
-		d.settings.Value = "shortcuts"
-		d.shortcuts.wayland.sheetOpen, d.shortcuts.wayland.mode = openSheet, mode
-		(&Desktop{d: d}).SetWaylandExport(waylandbinds.Exporter(waylandbinds.CompositorNiri, waylandbinds.CommandSpec{Executable: "/usr/local/bin/unic-desktop"}, dir))
+		d := fixturePage(t, localconfig.State{Config: cfg}, nil)
+		d.Select("shortcuts")
+		d.wayland.sheetOpen, d.wayland.mode = openSheet, mode
+		d.SetWaylandExport(waylandbinds.Exporter(waylandbinds.CompositorNiri, waylandbinds.CommandSpec{Executable: "/usr/local/bin/unic-desktop"}, dir))
 		tt := ui.NewTesterWith(func() {
 			k := desktopkit.For(dark)
 			k.Apply()
@@ -239,7 +231,7 @@ func TestWaylandShortcutScreenshots(t *testing.T) {
 						k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr("切换悬浮栈")}, nil, func() {
 							k.Button("Ctrl+Alt+C", desktopkit.ButtonProps{Size: desktopkit.SizeSmall})
 						})
-						d.waylandShortcutExportRow(k, &d.live.Settings.View().Config)
+						d.waylandShortcutExportRow(k, &d.sessions.Policy.View().Config)
 					})
 					k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("悬浮模式（仅悬浮时临时生效）")}, func() {
 						k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr("粘贴下一项")}, nil, func() {

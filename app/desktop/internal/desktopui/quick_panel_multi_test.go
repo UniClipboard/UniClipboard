@@ -1140,24 +1140,6 @@ func TestQuickPanelMultiSelectToggleStackDisplayMode(t *testing.T) {
 	}
 }
 
-func TestMergeShortcutBindingMulti(t *testing.T) {
-	base := []string{"shift+arrowleft", "shift+arrowup"}
-	appended := mergeShortcutBinding(base, -1, "shift+p")
-	if !slices.Equal(appended, []string{"shift+arrowleft", "shift+arrowup", "shift+p"}) {
-		t.Fatalf("append = %v", appended)
-	}
-	// Duplicate chord is deduplicated.
-	deduped := mergeShortcutBinding(appended, -1, "shift+arrowleft")
-	if !slices.Equal(deduped, appended) {
-		t.Fatalf("deduped = %v, want %v", deduped, appended)
-	}
-	// Edit specific index replaces only that slot.
-	edited := mergeShortcutBinding(appended, 1, "shift+k")
-	if !slices.Equal(edited, []string{"shift+arrowleft", "shift+k", "shift+p"}) {
-		t.Fatalf("edited = %v", edited)
-	}
-}
-
 func TestQuickPanelNeverRendersInlineErrorAlert(t *testing.T) {
 	ctx := t.Context()
 

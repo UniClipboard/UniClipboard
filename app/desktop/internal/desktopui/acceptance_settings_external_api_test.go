@@ -107,7 +107,8 @@ func scenarioSettingsExternalAPI(t *testing.T) {
 	desktop := fixtureDesktop(ctx, client)
 	defer desktop.Close()
 	d := desktop.d
-	d.page, d.settings.Value = "settings", "general"
+	d.page = "settings"
+	d.settings.Select("general")
 	view := ui.NewTesterWith(func() { d.view() }, 1100, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	wait("settings loaded", func() bool { view.Frame(); return d.live.loaded })
 	if err := view.Click("外部接口"); err != nil {

@@ -150,8 +150,8 @@ func TestDevicesCompatUpdateLocalOpensAbout(t *testing.T) {
 	}
 	tt.Frame()
 
-	if d.page != "settings" || d.settings.Value != "about" {
-		t.Fatalf("expected navigation to settings:about, got page=%q settings=%q", d.page, d.settings.Value)
+	if d.page != "settings" || d.settings.Section() != "about" {
+		t.Fatalf("expected navigation to settings:about, got page=%q settings=%q", d.page, d.settings.Section())
 	}
 	if !checked {
 		t.Fatal("expected local update check callback to be triggered")

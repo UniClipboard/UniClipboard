@@ -23,7 +23,7 @@ func (d *viewState) saveSettings(edit form.Edit, fields refresh.Set, success str
 func (d *viewState) projectSettingsEdit(saved bool) {
 	if saved {
 		d.projectSavedSettings()
-		d.updateWaylandExport()
+		d.settings.UpdateWaylandExport()
 	} else {
 		d.projectLiveConfig()
 	}

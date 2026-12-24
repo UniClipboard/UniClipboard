@@ -438,11 +438,10 @@ func (d *viewState) renderEmptyFreshHistory(k desktopkit.Kit, p emptyPalette) {
 		if !hasDevices {
 			emptyActionButton(k, p, d.tr("从旧版导入…"), "", "", false, true).OnClick(func() {
 				defer d.publishView()
-				if d.live.openMigration != nil {
-					d.live.openMigration()
+				if d.nativeSettings.OpenMigration != nil {
+					d.nativeSettings.OpenMigration()
 				} else {
-					d.setWorkspace("settings")
-					d.settings.SetValue("storage")
+					d.openSettingsSection("storage")
 				}
 			})
 		}

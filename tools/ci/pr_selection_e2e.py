@@ -146,7 +146,7 @@ def exercise(repo):
     approval.write_text("")
     evaluate("missing-audit", schema, level="L2")
     approval.write_text(valid)
-    about = "app/desktop/internal/desktopui/about.go"
+    about = "app/desktop/internal/desktopui/internal/settings/about.go"
     renamed = about.replace("about", "about_dialog")
     evaluate("desktop-move", about, level="L1", move=renamed)
     moved = json.loads(plan.read_text())

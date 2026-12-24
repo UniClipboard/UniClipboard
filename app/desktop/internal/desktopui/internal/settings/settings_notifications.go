@@ -1,72 +1,58 @@
-package desktopui
+package settings
 
 import (
-	"context"
 	"errors"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/notifications"
 	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 )
 
-// SetNotificationActions binds host-owned passive notification status reading,
-// opening OS notification settings, and sending an explicit test notification.
-// Call on the view thread. Callbacks run on independent workers.
-func (s *Desktop) SetNotificationActions(
-	read func(context.Context) (string, error),
-	open func(context.Context) error,
-	sendTest func(context.Context) error,
-) {
-	s.d.notifications.Configure(notifications.PermissionActions{Read: read, Open: open, SendTest: sendTest})
-	s.d.rebindSettingsPage("notifications")
-}
-
-func (d *viewState) openNotificationSystemSettings(now time.Time) {
-	d.notifications.OpenSettings(now, func(err error) {
+func (d *Page) openNotificationSystemSettings(now time.Time) {
+	d.sessions.Notifications.OpenSettings(now, func(err error) {
 		opts := desktopkit.ToastOptions{ID: "notif-perm-open"}
 		if err != nil {
-			d.toastError(d.tr("无法打开系统通知设置，请手动在系统设置中查看。"), opts)
+			d.host.Toasts.Error(d.tr("无法打开系统通知设置，请手动在系统设置中查看。"), opts)
 			return
 		}
-		d.toastInfo(d.tr("已请求打开系统通知设置。调整后请点击刷新查看最新状态。"), opts)
+		d.host.Toasts.Info(d.tr("已请求打开系统通知设置。调整后请点击刷新查看最新状态。"), opts)
 	})
 }
 
-func (d *viewState) sendTestNotification(now time.Time) {
-	d.notifications.Test(now, func(err error) {
+func (d *Page) sendTestNotification(now time.Time) {
+	d.sessions.Notifications.Test(now, func(err error) {
 		opts := desktopkit.ToastOptions{ID: "notif-test"}
 		switch {
 		case errors.Is(err, errors.ErrUnsupported):
-			d.toastWarning(d.tr("当前运行环境不支持系统通知。"), opts)
+			d.host.Toasts.Warning(d.tr("当前运行环境不支持系统通知。"), opts)
 		case err != nil:
-			d.toastWarning(d.tr("测试通知发送失败，请检查系统通知权限后重试。"), opts)
+			d.host.Toasts.Warning(d.tr("测试通知发送失败，请检查系统通知权限后重试。"), opts)
 		default:
-			d.toastSuccess(d.tr("已发送测试通知。"), opts)
+			d.host.Toasts.Success(d.tr("已发送测试通知。"), opts)
 		}
 	})
 }
 
-func (d *viewState) delayedActionBusy(now, startedAt time.Time, active bool) bool {
+func (d *Page) delayedActionBusy(now, startedAt time.Time, active bool) bool {
 	c := ui.Current()
 	if !active || startedAt.IsZero() {
 		return false
 	}
 	elapsed := now.Sub(startedAt)
-	if elapsed >= foregroundLoadingIndicatorDelay {
+	if elapsed >= desktopkit.LazyLoadDelay {
 		return true
 	}
 
-	ui.OnCleanup(c.After(foregroundLoadingIndicatorDelay-elapsed, d.publishView))
+	ui.OnCleanup(c.After(desktopkit.LazyLoadDelay-elapsed, d.host.Publish))
 	return false
 }
 
-func (d *viewState) notificationSettingsContent(k desktopkit.Kit, cfg *form.Fields, save func()) {
+func (d *Page) notificationSettingsContent(k desktopkit.Kit, cfg *form.Fields, save func()) {
 	c := ui.Current()
-	l := d.live
-	s := &d.notifications
+
+	s := &d.sessions.Notifications
 	now := c.Now()
 	masterOn := cfg.Desktop.Notifications.EnabledOrDefault()
 	pairingOn := cfg.Desktop.Notifications.DevicePairing == nil || *cfg.Desktop.Notifications.DevicePairing
@@ -78,14 +64,14 @@ func (d *viewState) notificationSettingsContent(k desktopkit.Kit, cfg *form.Fiel
 		}, nil, func() {
 			val := masterOn
 			k.Switch(desktopkit.SettingValue(val, func(next bool) {
-				if l.busy {
+				if d.host.Busy() {
 					return
 				}
 				val = next
 				v := val
 				cfg.Desktop.Notifications.Enabled = &v
 				save()
-			}), desktopkit.SwitchProps{Label: d.tr("系统通知"), Disabled: l.showBusy()})
+			}), desktopkit.SwitchProps{Label: d.tr("系统通知"), Disabled: d.host.ShowBusy()})
 		}).Key("notif-enabled")
 		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("新设备配对与路径请求"),
@@ -94,14 +80,14 @@ func (d *viewState) notificationSettingsContent(k desktopkit.Kit, cfg *form.Fiel
 		}, nil, func() {
 			val := pairingOn
 			k.Switch(desktopkit.SettingValue(val, func(next bool) {
-				if l.busy {
+				if d.host.Busy() {
 					return
 				}
 				val = next
 				v := val
 				cfg.Desktop.Notifications.DevicePairing = &v
 				save()
-			}), desktopkit.SwitchProps{Label: d.tr("新设备配对与路径请求"), Disabled: l.showBusy() || !masterOn})
+			}), desktopkit.SwitchProps{Label: d.tr("新设备配对与路径请求"), Disabled: d.host.ShowBusy() || !masterOn})
 		}).Key("notif-device-pairing")
 	}).Key("notification-switches")
 
@@ -154,7 +140,7 @@ func (d *viewState) notificationSettingsContent(k desktopkit.Kit, cfg *form.Fiel
 				Disabled: s.Read == nil,
 				Busy:     refreshBusy,
 			}).Key("refresh").OnClick(func() {
-				defer d.publishView()
+				defer d.host.Publish()
 				s.Refresh(c.Now())
 			})
 		},
@@ -171,7 +157,7 @@ func (d *viewState) notificationSettingsContent(k desktopkit.Kit, cfg *form.Fiel
 				Disabled: unsupported || s.Open == nil,
 				Busy:     openBusy,
 			}).Key("open-settings").OnClick(func() {
-				defer d.publishView()
+				defer d.host.Publish()
 				d.openNotificationSystemSettings(c.Now())
 			})
 		}).Key("notif-open-settings")
@@ -186,7 +172,7 @@ func (d *viewState) notificationSettingsContent(k desktopkit.Kit, cfg *form.Fiel
 				Disabled: unsupported || s.SendTest == nil,
 				Busy:     testBusy,
 			}).Key("test").OnClick(func() {
-				defer d.publishView()
+				defer d.host.Publish()
 				d.sendTestNotification(c.Now())
 			})
 		}).Key("notif-send-test")

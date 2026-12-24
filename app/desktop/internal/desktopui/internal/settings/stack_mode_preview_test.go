@@ -1,4 +1,4 @@
-package desktopui
+package settings
 
 import (
 	"testing"
@@ -25,11 +25,11 @@ func TestStackModeGIFPreviewPlayer(t *testing.T) {
 		t.Fatalf("cue gif paused: bmp=%v delay=%v, want non-nil bmp and 0 delay", bmp2, delay2)
 	}
 
-	// Render the 2-card visual selector through real viewState + desktopkit.Kit (Light & Dark)
+	// Render the 2-card visual selector through the Settings page + desktopkit.Kit (Light & Dark)
 	// and verify clicking the second card switches display mode to "cue".
 	mode := ui.NewSignal(config.StackDisplayCursor)
 	changed := false
-	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{})})
+	d := fixturePage(t, config.State{Config: config.Default()}, nil)
 	tt := ui.NewTester(func() {
 		k := desktopkit.Kit{Dark: false}
 		k.UiRoot(func() {

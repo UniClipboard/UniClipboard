@@ -33,7 +33,7 @@ type Desktop struct {
 
 // NewDesktop attaches an already composed, independent workspace.
 func NewDesktop(session window.Desktop, enabled bool) *Desktop {
-	d := &viewState{page: "history", theme: "system", layout: "list", nav: desktopkit.NavState{Value: "all"}, settings: desktopkit.NavState{Value: "general"}, gridSize: .4}
+	d := &viewState{page: "history", theme: "system", layout: "list", nav: desktopkit.NavState{Value: "all"}, gridSize: .4}
 	d.live = bindBrowser(session.Browser)
 	d.live.Workspace = &session.Workspace
 	d.bindSettingsSessions()
@@ -78,7 +78,6 @@ func (s *Desktop) SetInitialWorkspace(page, layout, selected string) {
 // SetTextClipboard delegates copying standalone text to the host.
 func (s *Desktop) SetTextClipboard(copyText func(string) error) {
 	s.d.copyText = copyText
-	s.d.about.copyText = copyText
 }
 
 func (s *Desktop) View() {
@@ -164,8 +163,7 @@ func (d *viewState) trailingToolbar() func() {
 func (s *Desktop) Close() {
 	s.d.confirm = nil
 	s.d.live.Events.Close()
-	s.d.extAPI.hide()
-	s.d.notifications.Hide()
+	s.d.settings.Close()
 	s.d.live.Devices.Discovery.Close()
 	s.d.live.Devices.Pairing.Close()
 	s.d.peers.ClearInvitation()
@@ -177,8 +175,8 @@ func (s *Desktop) Close() {
 // SetLoginStatus connects the existing launcher-owned native login receipt.
 // The callback is read only on the view thread.
 func (s *Desktop) SetLoginStatus(read func() (bool, string), retry func()) {
-	s.d.live.loginStatus = read
-	s.d.live.retryLogin = retry
+	s.d.nativeSettings.LoginStatus = read
+	s.d.nativeSettings.RetryLogin = retry
 }
 
 // SetClipboardFallback connects the explicit desktop copy path on sessions
@@ -190,7 +188,7 @@ func (s *Desktop) SetClipboardFallback(unavailable func() bool, copy func(contex
 }
 
 // SetMigrationOpener delegates exclusive runtime ownership to the Desktop host.
-func (s *Desktop) SetMigrationOpener(open func()) { s.d.live.openMigration = open }
+func (s *Desktop) SetMigrationOpener(open func()) { s.d.nativeSettings.OpenMigration = open }
 
 // SetRestarter delegates GUI recreation or a restart that includes the
 // tray-owned service. The host reports failures to a still-open GUI.
@@ -220,7 +218,6 @@ type viewBinding struct {
 	wakeDue           time.Time
 	workspaceDeadline func(time.Time) time.Time
 
-	openMigration                func()
 	restartApp                   func(restartService bool, done func(error))
 	restarting                   bool
 	stopServiceAndQuit           func(done func(error))
@@ -252,8 +249,6 @@ type viewBinding struct {
 	media        map[string]detailMedia
 	actions      []localdata.Action
 	syncBackends []localdata.SyncBackendInfo
-	loginStatus  func() (bool, string)
-	retryLogin   func()
 }
 
 func (l *viewBinding) enqueue(job func(context.Context) func()) bool {
@@ -280,8 +275,8 @@ func (l *viewBinding) advance(d *viewState) {
 	l.loadDetail(&d.historyView)
 	l.releasePreviewHeap()
 	d.peers.UpdateInvitation()
-	if d.workspaceLayout != nil && d.page == "settings" && d.settings.Value == "diagnostics" && l.loaded {
-		d.checkDiagnostics()
+	if d.workspaceLayout != nil && d.page == "settings" && l.loaded {
+		d.settings.Advance()
 	}
 	l.scheduleWake()
 }
@@ -524,34 +519,16 @@ func (d *viewState) useEntry() {
 
 func (d *viewState) projectLiveConfig() {
 	d.projectTheme()
-	d.syncRelayDraft()
+	d.settings.SyncRelay()
 }
 
 func (d *historyView) projectTheme() {
 	d.theme = d.live.Settings.View().Config.Desktop.ColorMode
 }
 
-func (d *viewState) syncRelayDraft() {
-	c := d.live.Settings.View().Config
-	if c.Sync.Relay.URL != d.relay.urlSynced && d.relay.urlDraft == d.relay.urlSynced {
-		d.relay.urlDraft = c.Sync.Relay.URL
-		d.relay.urlSynced = c.Sync.Relay.URL
-		d.relay.urlErr = ""
-	}
-}
-
-func (d *viewState) bindSettingsSessions() {
-	w := d.live.Workspace
-	d.storage.Session = w.Storage
-	d.cli.Session = w.CLI
-	d.extAPI.ExternalSession = w.External
-	d.diagnostics = w.Diagnostics
-	d.notifications = w.Notifications
-}
-
 func (d *viewState) recoverWorkspace() {
 	d.confirm = nil
-	d.recoverSettingsPage()
+	d.settings.Recover()
 	d.projectLiveConfig()
 	d.plugins.Recover()
 	d.peers.Recover()
@@ -564,7 +541,7 @@ func (d *viewState) applyWindowMetadata(m window.Metadata) {
 	}
 	if m.Fields&refresh.Config != 0 {
 		d.projectSavedSettings()
-		d.updateWaylandExport()
+		d.settings.UpdateWaylandExport()
 	}
 	if m.Fields&(refresh.Config|refresh.Plugins) != 0 {
 		d.projectLiveSyncChannels()

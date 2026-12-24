@@ -144,12 +144,12 @@ func scenarioSettingsDiagnostics(t *testing.T) {
 	screen = fixtureDesktop(ctx, client)
 	defer screen.Close()
 	wait("loaded", func() bool { return screen.d.live.loaded })
-	screen.d.refreshDiagnostics()
-	wait("diagnostic status", func() bool { return screen.d.diagnostics.Loaded && screen.d.diagnostics.BusyKind == "" })
-	if screen.d.diagnostics.Failed {
+	screen.d.settings.RefreshDiagnosticsAt(time.Now())
+	wait("diagnostic status", func() bool { return screen.d.live.Diagnostics.Loaded && screen.d.live.Diagnostics.BusyKind == "" })
+	if screen.d.live.Diagnostics.Failed {
 		t.Fatal("effective diagnostic status unavailable")
 	}
-	if screen.d.diagnostics.Telemetry.Effective {
+	if screen.d.live.Diagnostics.Telemetry.Effective {
 		t.Fatal("telemetry unexpectedly active")
 	}
 	checks = append(checks, "read actual effective diagnostic state")
@@ -163,27 +163,27 @@ func scenarioSettingsDiagnostics(t *testing.T) {
 	wait("saved logging", func() bool {
 		return !screen.d.live.busy && fixtureSession(screen.d.live).Settings.Current().Config.Logging.Level == "warn"
 	})
-	screen.d.refreshDiagnostics()
+	screen.d.settings.RefreshDiagnosticsAt(time.Now())
 	wait("effective logging", func() bool {
-		return screen.d.diagnostics.BusyKind == "" && screen.d.diagnostics.Levels.Local.Configured == "warn"
+		return screen.d.live.Diagnostics.BusyKind == "" && screen.d.live.Diagnostics.Levels.Local.Configured == "warn"
 	})
-	if screen.d.diagnostics.Levels.Local.Effective != "warn" || screen.d.diagnostics.Levels.Remote.Configured != "error" {
+	if screen.d.live.Diagnostics.Levels.Local.Effective != "warn" || screen.d.live.Diagnostics.Levels.Remote.Configured != "error" {
 		t.Fatal("saved/effective levels disagree")
 	}
 	checks = append(checks, "persistent local and remote settings apply")
-	screen.d.setDiagnosticsOverride("local", false)
+	screen.d.settings.SetDiagnosticsOverrideAt(time.Now(), "local", false)
 	wait("override", func() bool {
-		return screen.d.diagnostics.BusyKind == "" && screen.d.diagnostics.Levels.Local.Source == "override"
+		return screen.d.live.Diagnostics.BusyKind == "" && screen.d.live.Diagnostics.Levels.Local.Source == "override"
 	})
-	if screen.d.diagnostics.Levels.Local.Effective != "debug" || screen.d.diagnostics.Levels.Local.Expires == nil {
+	if screen.d.live.Diagnostics.Levels.Local.Effective != "debug" || screen.d.live.Diagnostics.Levels.Local.Expires == nil {
 		t.Fatal("override not bounded")
 	}
-	if screen.d.diagnostics.Levels.Remote.Effective != "error" || fixtureSession(screen.d.live).Settings.Current().Config.Logging.Level != "warn" {
+	if screen.d.live.Diagnostics.Levels.Remote.Effective != "error" || fixtureSession(screen.d.live).Settings.Current().Config.Logging.Level != "warn" {
 		t.Fatal("override changed unrelated saved/remote level")
 	}
-	screen.d.setDiagnosticsOverride("local", true)
+	screen.d.settings.SetDiagnosticsOverrideAt(time.Now(), "local", true)
 	wait("override reset", func() bool {
-		return screen.d.diagnostics.BusyKind == "" && screen.d.diagnostics.Levels.Local.Source == "config"
+		return screen.d.live.Diagnostics.BusyKind == "" && screen.d.live.Diagnostics.Levels.Local.Source == "config"
 	})
 	checks = append(checks, "bounded local override and reset preserve remote/saved levels")
 	before := *fixtureSession(screen.d.live).Settings.Current()

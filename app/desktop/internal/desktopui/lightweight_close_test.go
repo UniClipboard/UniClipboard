@@ -104,7 +104,7 @@ func TestLightweightCloseDialogAndServiceStopper(t *testing.T) {
 	t.Run("stop background service button invokes stopper", func(t *testing.T) {
 		desktop, d := newTestAboutLive(t)
 		d.page = "settings"
-		d.settings.Value = "general"
+		d.settings.Select("general")
 		stopped := 0
 		desktop.SetServiceStopper(func(func(error)) {
 			stopped++

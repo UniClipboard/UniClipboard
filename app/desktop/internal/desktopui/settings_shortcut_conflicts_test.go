@@ -4,10 +4,10 @@ import (
 	"slices"
 	"testing"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	localconfig "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -22,7 +22,7 @@ func TestGlobalShortcutConflictShownInShortcutsNotQuickPanel(t *testing.T) {
 		desktopkeys.ToggleStack: {"ctrl+alt+c"},
 	}
 
-	conflicts := []GlobalShortcutConflict{
+	conflicts := []desktopmodel.ShortcutConflict{
 		{ActionID: desktopkeys.ToggleStack, Binding: "ctrl+alt+c"},
 	}
 	retried := 0
@@ -31,30 +31,9 @@ func TestGlobalShortcutConflictShownInShortcutsNotQuickPanel(t *testing.T) {
 	snapshot := *fixtureSession(d.live).Settings.Current()
 	snapshot.Config = cfg
 	fixtureSession(d.live).Settings.Observe(snapshot)
-	d.shortcuts.status = "granted"
-	d.shortcuts.loaded = true
-	d.globalShortcutConflicts = func() []GlobalShortcutConflict { return conflicts }
-	d.retryGlobalShortcuts = func() { retried++ }
-
-	// 1. Sidebar "shortcuts" entry shows a red dot (StatusCritical); "quickPanel" has no indicator.
-	sections, _ := d.settingsSidebarSections()
-	var shortcutsInd, quickPanelInd *desktopkit.StatusTone
-	for _, sec := range sections {
-		for _, it := range sec.Items {
-			switch it.ID {
-			case "shortcuts":
-				shortcutsInd = it.Indicator
-			case "quickPanel":
-				quickPanelInd = it.Indicator
-			}
-		}
-	}
-	if shortcutsInd == nil || *shortcutsInd != desktopkit.StatusCritical {
-		t.Fatalf("shortcuts sidebar indicator = %v, want StatusCritical", shortcutsInd)
-	}
-	if quickPanelInd != nil {
-		t.Fatalf("quickPanel sidebar indicator = %v, want nil", quickPanelInd)
-	}
+	d.live.ShortcutPermission.Status = "granted"
+	d.live.ShortcutPermission.Loaded = true
+	(&Desktop{d: d}).SetExternalShortcut(func() []desktopmodel.ShortcutConflict { return conflicts }, func() { retried++ })
 
 	// Activity rail "settings" icon also shows StatusCritical.
 	_, bottom := d.activityRailItems()
@@ -63,20 +42,9 @@ func TestGlobalShortcutConflictShownInShortcutsNotQuickPanel(t *testing.T) {
 	}
 
 	// 2. Settings -> Shortcuts displays conflict count, row conflict pill, and retry button.
-	d.settings.Value = "shortcuts"
-	tt := ui.NewTesterWith(func() {
-		k := desktopkit.For(false)
-		k.Apply()
-		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-
-			k.SettingsContent(desktopkit.SettingsContentProps{Label: d.tr("设置")}, func() {
-				ui.DynamicOn(func() string {
-					d.updates.settings.Signal().Get()
-					return d.settings.Value
-				}, func(page string) { d.liveSettingsContent(k, page) })
-			})
-		})
-	}, 960, 820, ui.TesterOptions{Dark: false})
+	d.settings.Select("shortcuts")
+	tt := ui.NewTesterWith(func() { d.view() }, 1200, 920, ui.TesterOptions{Dark: false})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Frame()
 
@@ -98,7 +66,7 @@ func TestGlobalShortcutConflictShownInShortcutsNotQuickPanel(t *testing.T) {
 	}
 
 	// 3. Settings -> Quick Panel no longer renders registration status / conflict / retry row.
-	d.settings.Value = "quickPanel"
+	d.settings.Select("quickPanel")
 	d.publishView()
 	tt.Frame()
 	tt.Frame()
@@ -115,20 +83,12 @@ func TestGlobalShortcutConflictShownInShortcutsNotQuickPanel(t *testing.T) {
 
 	// 4. Clearing conflicts removes the red dot and conflict UI.
 	conflicts = nil
-	sections, _ = d.settingsSidebarSections()
-	for _, sec := range sections {
-		for _, it := range sec.Items {
-			if it.ID == "shortcuts" && it.Indicator != nil {
-				t.Fatalf("shortcuts sidebar indicator after clearing conflicts = %v, want nil", *it.Indicator)
-			}
-		}
-	}
 	_, bottom = d.activityRailItems()
 	if len(bottom) == 0 || bottom[0].Indicator != nil {
 		t.Fatalf("activity rail settings indicator after clearing conflicts = %+v, want nil", bottom)
 	}
 
-	d.settings.Value = "shortcuts"
+	d.settings.Select("shortcuts")
 	tt.Frame()
 	tt.Frame()
 	texts = tt.Texts()

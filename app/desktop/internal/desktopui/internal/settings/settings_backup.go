@@ -1,4 +1,4 @@
-package desktopui
+package settings
 
 import (
 	"context"
@@ -15,88 +15,63 @@ import (
 	config "github.com/uniclipboard/unic/internal/preferences"
 )
 
-// MaxSettingsBackupBytes bounds reads made by native file pickers.
-const MaxSettingsBackupBytes = form.MaxSettingsBackupBytes
-
 type backupSettingsState struct {
 	busy, confirmOpen, scopeOpen bool
 	preview                      *form.BackupPreview
-	err, notice                  string
-	export                       func(context.Context, []byte) (string, error)
-	read                         func(context.Context) ([]byte, error)
 }
 
-// SetBackupActions binds native file panels. Callbacks run outside the shared
-// service job queue. Nil data/path denotes cancellation rather than success.
-func (s *Desktop) SetBackupActions(export func(context.Context, []byte) (string, error), read func(context.Context) ([]byte, error)) {
-	s.d.backup.export = export
-	s.d.backup.read = read
-}
-
-func (d *viewState) prepareBackupImport(data []byte, current form.Backup) {
+func (d *Page) ShowBackup(preview *form.BackupPreview, err error) {
 	s := &d.backup
 	s.preview = nil
 	s.confirmOpen = false
-	s.err = ""
-	s.notice = ""
-	preview, err := current.Preview(data)
-	if err != nil {
-		s.err = d.tr("无法导入此配置备份。请检查格式、版本和设置值。")
-		d.toastError(s.err, desktopkit.ToastOptions{ID: "backup-feedback"})
+	if err != nil || preview == nil {
+		d.host.Toasts.Error(d.tr("无法导入此配置备份。请检查格式、版本和设置值。"), desktopkit.ToastOptions{ID: "backup-feedback"})
 		return
 	}
 	s.preview = preview
 	if len(preview.Changes) == 0 {
-		s.notice = d.tr("备份与当前可移动设置相同。")
-		d.toastInfo(s.notice, desktopkit.ToastOptions{ID: "backup-feedback"})
+		d.host.Toasts.Info(d.tr("备份与当前可移动设置相同。"), desktopkit.ToastOptions{ID: "backup-feedback"})
 	}
 }
 
-func (d *viewState) cancelBackupImport() { d.backup.preview = nil; d.backup.confirmOpen = false }
+func (d *Page) CancelBackupImport() { d.backup.preview = nil; d.backup.confirmOpen = false }
 
-func (d *viewState) confirmBackupImport() {
-	l := d.live
+func (d *Page) ConfirmBackupImport() {
 	s := &d.backup
-	if l == nil || l.busy || s.busy || s.preview == nil {
+	if d.host.Busy() || s.busy || s.preview == nil {
 		return
 	}
 	preview := s.preview
 	edit, err := preview.Confirm()
-	if l.Reason(err) == "conflict" {
-		s.err = d.tr("设置已更改。请重新选择备份并检查预览。")
-		d.toastWarning(s.err, desktopkit.ToastOptions{ID: "backup-feedback"})
+	if d.host.Reason(err) == "conflict" {
+		d.host.Toasts.Warning(d.tr("设置已更改。请重新选择备份并检查预览。"), desktopkit.ToastOptions{ID: "backup-feedback"})
 		s.confirmOpen = false
 		return
 	}
 	if len(preview.Changes) == 0 {
-		d.cancelBackupImport()
+		d.CancelBackupImport()
 		return
 	}
 	if err != nil {
-		s.err = d.tr("无法导入此配置备份。请检查格式、版本和设置值。")
-		d.toastError(s.err, desktopkit.ToastOptions{ID: "backup-feedback"})
+		d.host.Toasts.Error(d.tr("无法导入此配置备份。请检查格式、版本和设置值。"), desktopkit.ToastOptions{ID: "backup-feedback"})
 		return
 	}
 	s.preview = nil
 	s.confirmOpen = false
-	s.err = ""
-	s.notice = ""
-	d.editSettingsThen(edit, func() {
-		s.notice = d.tr("配置已导入。请检查需要重启的设置。")
-		d.toastSuccess(s.notice, desktopkit.ToastOptions{ID: "backup-feedback"})
+	d.host.Edit(edit, func() {
+		d.host.Toasts.Success(d.tr("配置已导入。请检查需要重启的设置。"), desktopkit.ToastOptions{ID: "backup-feedback"})
 	})
 }
 
-func (d *viewState) runBackupAction(export bool) {
+func (d *Page) runBackupAction(export bool) {
 	s := &d.backup
-	l := d.live
-	if l == nil || !l.loaded || l.busy || s.busy || (export && s.export == nil) || (!export && s.read == nil) {
+
+	if !d.host.Loaded() || d.host.Busy() || s.busy || (export && d.host.Native.ExportBackup == nil) || (!export && d.host.Native.ReadBackup == nil) {
 		return
 	}
-	current := l.Settings.Backup()
-	if l.Settings.View().Error != "" {
-		s.err = d.tr("当前配置无效。请先修复配置。")
-		d.toastWarning(s.err, desktopkit.ToastOptions{ID: "backup-feedback"})
+	current := d.sessions.Policy.Backup()
+	if d.sessions.Policy.View().Error != "" {
+		d.host.Toasts.Warning(d.tr("当前配置无效。请先修复配置。"), desktopkit.ToastOptions{ID: "backup-feedback"})
 		return
 	}
 	var data []byte
@@ -105,18 +80,15 @@ func (d *viewState) runBackupAction(export bool) {
 		data, err = current.Export()
 	}
 	if err != nil {
-		s.err = d.tr("无法导出当前设置。")
-		d.toastError(s.err, desktopkit.ToastOptions{ID: "backup-feedback"})
+		d.host.Toasts.Error(d.tr("无法导出当前设置。"), desktopkit.ToastOptions{ID: "backup-feedback"})
 		return
 	}
 	s.busy = true
-	s.err = ""
-	s.notice = ""
 	s.preview = nil
 	s.confirmOpen = false
-	exportAction, readAction := s.export, s.read
+	exportAction, readAction := d.host.Native.ExportBackup, d.host.Native.ReadBackup
 	go func() {
-		ctx, cancel := context.WithTimeout(l.Context, 5*time.Minute)
+		ctx, cancel := context.WithTimeout(d.host.Context, 5*time.Minute)
 		defer cancel()
 		var output string
 		var loaded []byte
@@ -132,26 +104,22 @@ func (d *viewState) runBackupAction(export bool) {
 		apply := func() {
 			s.busy = false
 			if err != nil {
-				s.err = d.tr("配置文件操作失败。请重试。")
-				d.toastError(s.err, desktopkit.ToastOptions{ID: "backup-feedback"})
+				d.host.Toasts.Error(d.tr("配置文件操作失败。请重试。"), desktopkit.ToastOptions{ID: "backup-feedback"})
 				return
 			}
 			if export {
 				if output == "" {
-					s.notice = d.tr("已取消导出。")
-					d.toastInfo(s.notice, desktopkit.ToastOptions{ID: "backup-feedback"})
+					d.host.Toasts.Info(d.tr("已取消导出。"), desktopkit.ToastOptions{ID: "backup-feedback"})
 				} else {
-					s.notice = d.tr("配置已导出：") + output
-					d.toastSuccess(d.tr("配置已导出"), desktopkit.ToastOptions{ID: "backup-feedback", Description: output})
+					d.host.Toasts.Success(d.tr("配置已导出"), desktopkit.ToastOptions{ID: "backup-feedback", Description: output})
 				}
 			} else if len(loaded) == 0 {
-				s.notice = d.tr("已取消导入。")
-				d.toastInfo(s.notice, desktopkit.ToastOptions{ID: "backup-feedback"})
+				d.host.Toasts.Info(d.tr("已取消导入。"), desktopkit.ToastOptions{ID: "backup-feedback"})
 			} else {
-				d.prepareBackupImport(loaded, current)
+				d.ShowBackup(current.Preview(loaded))
 			}
 		}
-		l.Events.Post(apply)
+		d.host.Post(apply)
 	}()
 }
 
@@ -167,7 +135,7 @@ var portableSettingLabels = map[string]string{
 	"storage.max_bytes": "应用存储上限",
 }
 
-func (d *viewState) backupDisplayValue(key, value string) string {
+func (d *Page) backupDisplayValue(key, value string) string {
 	switch value {
 	case "true":
 		return d.tr("开启")
@@ -222,10 +190,10 @@ func (d *viewState) backupDisplayValue(key, value string) string {
 	return value
 }
 
-func (d *viewState) backupSettingsContent(k desktopkit.Kit) {
+func (d *Page) backupSettingsContent(k desktopkit.Kit) {
 	s := &d.backup
-	l := d.live
-	disabled := s.busy || l.showBusy() || !l.loaded || l.Settings.View().Error != ""
+
+	disabled := s.busy || d.host.ShowBusy() || !d.host.Loaded() || d.sessions.Policy.View().Error != ""
 
 	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title: d.tr("配置备份"),
@@ -240,9 +208,9 @@ func (d *viewState) backupSettingsContent(k desktopkit.Kit) {
 			k.Button(d.tr("导出配置"), desktopkit.ButtonProps{
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconDownload,
-				Disabled: disabled || s.export == nil,
+				Disabled: disabled || d.host.Native.ExportBackup == nil,
 			}).Key("export-settings").OnClick(func() {
-				defer d.publishView()
+				defer d.host.Publish()
 				d.runBackupAction(true)
 			})
 		}).Key("export-row")
@@ -253,9 +221,9 @@ func (d *viewState) backupSettingsContent(k desktopkit.Kit) {
 			k.Button(d.tr("导入配置"), desktopkit.ButtonProps{
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconUpdate,
-				Disabled: disabled || s.read == nil,
+				Disabled: disabled || d.host.Native.ReadBackup == nil,
 			}).Key("import-settings").OnClick(func() {
-				defer d.publishView()
+				defer d.host.Publish()
 				d.runBackupAction(false)
 			})
 		}).Key("import-row")
@@ -276,7 +244,7 @@ func (d *viewState) backupSettingsContent(k desktopkit.Kit) {
 
 		toggle.OnClick(func() {
 			s.scopeOpen = !s.scopeOpen
-			d.publishView()
+			d.host.Publish()
 		})
 
 		if s.scopeOpen {
@@ -332,23 +300,23 @@ func (d *viewState) backupSettingsContent(k desktopkit.Kit) {
 			settingsFooterBar(k, d.tr("预览阶段尚未写入任何配置。确认后仅替换上方列出的可移动设置。"), false, func() {
 				k.Button(d.tr("取消导入"), desktopkit.ButtonProps{
 					Size:     desktopkit.SizeSmall,
-					Disabled: s.busy || l.showBusy(),
+					Disabled: s.busy || d.host.ShowBusy(),
 				}).Key("cancel-settings-preview").OnClick(func() {
-					if l.busy {
+					if d.host.Busy() {
 						return
 					}
-					defer d.publishView()
-					d.cancelBackupImport()
+					defer d.host.Publish()
+					d.CancelBackupImport()
 				})
 				k.Button(d.tr("应用导入"), desktopkit.ButtonProps{
 					Variant:  desktopkit.Primary,
 					Size:     desktopkit.SizeSmall,
 					Disabled: disabled || len(s.preview.Changes) == 0,
 				}).Key("confirm-settings-preview").OnClick(func() {
-					if l.busy {
+					if d.host.Busy() {
 						return
 					}
-					defer d.publishView()
+					defer d.host.Publish()
 					s.confirmOpen = true
 				})
 			})
@@ -357,18 +325,18 @@ func (d *viewState) backupSettingsContent(k desktopkit.Kit) {
 
 }
 
-func (d *viewState) backupImportDialog(k desktopkit.Kit) {
+func (d *Page) backupImportDialog(k desktopkit.Kit) {
 	s := &d.backup
 	wantOpen := func() bool {
-		d.updates.dialogs.Signal().Get()
-		return d.page == "settings" && d.settings.Value == "storage" && s.confirmOpen
+		d.host.ReadDialogs()
+		return d.host.Active() && d.nav.Value == "storage" && s.confirmOpen
 	}
 	open := ui.NewSignal(ui.Untrack(wantOpen))
 	ui.Watch(wantOpen, func(value, _ bool) { open.Set(value) })
 	ui.Watch(open.Get, func(value, previous bool) {
 		if !value && previous && s.confirmOpen {
 			s.confirmOpen = false
-			d.publishView()
+			d.host.Publish()
 		}
 	})
 	k.AlertDialog(desktopkit.AlertDialogProps{
@@ -376,13 +344,13 @@ func (d *viewState) backupImportDialog(k desktopkit.Kit) {
 		Description:  d.tr("导入将替换预览中的设置。部分设置需要重启。"),
 		ConfirmLabel: d.tr("确认导入"), CancelLabel: d.tr("取消"), Destructive: true,
 		ReadConfirmDisabled: func() bool {
-			d.updates.dialogs.Signal().Get()
-			l := d.live
-			return s.busy || l == nil || l.showBusy() || !l.loaded || l.Settings.View().Error != ""
+			d.host.ReadDialogs()
+
+			return s.busy || d.host.ShowBusy() || !d.host.Loaded() || d.sessions.Policy.View().Error != ""
 		},
 		OnConfirm: func() {
-			d.confirmBackupImport()
-			d.publishView()
+			d.ConfirmBackupImport()
+			d.host.Publish()
 		},
 	}, nil)
 }

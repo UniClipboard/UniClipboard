@@ -3,18 +3,18 @@ package desktopui
 import (
 	"cmp"
 	"context"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
-	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	cuemodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/window"
 )
 
@@ -328,8 +328,8 @@ func (p *quickPanelState) liveSendTo(target string) {
 
 // OpenQuickPanel uses the same target capture path for tray and global activation.
 func (s *Desktop) OpenQuickPanel() {
-	if s.d.openQuickPanel != nil {
-		s.d.openQuickPanel()
+	if s.d.nativeSettings.OpenPanel != nil {
+		s.d.nativeSettings.OpenPanel()
 	}
 }
 

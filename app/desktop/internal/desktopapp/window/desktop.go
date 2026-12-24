@@ -44,11 +44,12 @@ func (d *Desktop) Bind() port.Desktop {
 	features := port.Workspace{
 		Cloud: d.Cloud.Bind(), Announcements: &d.Announcements, Sponsors: d.Sponsors.Bind(), Updates: d.Updates.Bind(),
 		Market: d.Market.Bind(), Plugins: d.Plugins.Bind(),
-		Storage:       (&storage.Session{Client: d.Client, Preferences: d.Settings}).Bind(),
-		CLI:           (&commands.Session{}).Bind(),
-		External:      (&settings.ExternalSession{Client: d.Client}).Bind(),
-		Diagnostics:   (&settings.DiagnosticSession{Client: d.Client}).Bind(),
-		Notifications: (&notifications.PermissionSession{}).Bind(),
+		Storage:            (&storage.Session{Client: d.Client, Preferences: d.Settings}).Bind(),
+		CLI:                (&commands.Session{}).Bind(),
+		External:           (&settings.ExternalSession{Client: d.Client}).Bind(),
+		Diagnostics:        (&settings.DiagnosticSession{Client: d.Client}).Bind(),
+		ShortcutPermission: settings.NewShortcutPermission(d.ctx, d.Post),
+		Notifications:      (&notifications.PermissionSession{}).Bind(),
 		OpenAudit: func(publish func(desktopmodel.AuditPage)) auditmodel.Session {
 			return audit.New(d.ctx, d.Client, func(job func(context.Context) func()) bool { return d.Enqueue(job, 15*time.Second) }, d.Post, publish)
 		},

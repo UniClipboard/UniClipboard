@@ -176,7 +176,8 @@ func scenarioTrayIconSettings(t *testing.T) {
 	desktop := fixtureDesktop(ctx, client)
 	defer desktop.Close()
 	d := desktop.d
-	d.page, d.settings.Value = "settings", "appearance"
+	d.page = "settings"
+	d.settings.Select("appearance")
 	wait("settings", func() bool { d.live.advance(d); return d.live.loaded })
 	checks := []string{"omitted desktop.tray_icon defaults to the classic cat"}
 	// Establish that the real directory watcher is ready before mutating preferences.

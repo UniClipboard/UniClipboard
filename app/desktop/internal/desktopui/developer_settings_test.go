@@ -116,7 +116,7 @@ func TestDeveloperTransportPolicySettings(t *testing.T) {
 	d := desktop.d
 	live := d.live
 	d.page = "settings"
-	d.settings.Value = "developer"
+	d.settings.Select("developer")
 
 	tt := ui.NewTesterWith(func() { d.view() }, 1120, 720, ui.TesterOptions{})
 	waitFor := func(desc string, cond func() bool) {

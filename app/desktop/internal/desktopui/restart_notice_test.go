@@ -10,7 +10,6 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/marketplace"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopapp/settings"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	catalog "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/marketplace"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -22,7 +21,7 @@ func newRestartNoticeTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(context.Background())
 	d := fixtureView(&viewState{page: "settings",
 		theme:  "light",
-		layout: "list", settings: desktopkit.NavState{Value: "plugins"},
+		layout: "list",
 	})
 	d.live = fixtureBinding(&fixtureOptions{
 		ctx: ctx,
@@ -136,7 +135,7 @@ func TestRestartWarningButtonInGeneralSettingsAndDevices(t *testing.T) {
 	snapshot.RestartRequired = nil
 	snapshot.Config.Desktop.SystemWindowFrame = true
 	fixtureSession(screen.d.live).Settings.Observe(snapshot)
-	screen.d.settings.Value = "appearance"
+	screen.d.settings.Select("appearance")
 
 	tt := ui.NewTester(screen.View, 1100, 720)
 	if !tt.HasText("部分设置将在下次启动时生效。") {

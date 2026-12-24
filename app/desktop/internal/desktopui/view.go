@@ -4,8 +4,6 @@ package desktopui
 import (
 	"time"
 
-	pluginui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/plugins"
-
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -14,11 +12,11 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/notifications"
-	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	auditui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/audit"
 	deviceui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/devices"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
+	pluginui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/plugins"
+	settingsui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/settings"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/localdata"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
@@ -103,7 +101,6 @@ type historyView struct {
 
 type viewState struct {
 	historyView
-	settingsBinding    uint64
 	workspaceLayout    *ui.Signal[workspaceLayout]
 	updates            viewSignals
 	colors             *boardui.ColorTheme
@@ -115,34 +112,23 @@ type viewState struct {
 	windowCornerRadius func() float32
 	windowFrame        *bool
 	plugins            *pluginui.Page
-	about              aboutState
-	storage            storageSettingsState
-	diagnostics        form.DiagnosticSession
-	backup             backupSettingsState
-	shortcuts          shortcutSettingsState
-	notifications      notifications.PermissionSession
-	cli                cliInstallState
-	relay              relaySettingsState
 	audit              *auditui.Page
 
-	globalShortcutConflicts                                             func() []GlobalShortcutConflict
-	retryGlobalShortcuts                                                func()
-	extAPI                                                              externalAPISettingsState
 	tagEditor                                                           tagEditorState
 	actionResult                                                        actionResultState
 	dismissedRestart, dismissedCfgErr, dismissedApply, dismissedPending string
 	pendingCountChanged                                                 func(int)
 	lastPendingCount                                                    int
-	openQuickPanel                                                      func()
 	saveExportFile                                                      func(title, defaultName, mime string) (string, error)
 	openFile                                                            func(target, value string) error
 	announcement                                                        announcementState
 	lightweightClose                                                    lightweightCloseState
 
-	stackPreview  *stackModePreviewPair
-	tagManager    tagManagerState
-	prevWorkspace string
-	settings      desktopkit.NavState
+	tagManager           tagManagerState
+	prevWorkspace        string
+	settings             *settingsui.Page
+	nativeSettings       settingsui.Native
+	version, buildNumber string
 
 	peers *deviceui.Page
 
@@ -152,7 +138,6 @@ type viewState struct {
 	narrowSearchOpen, wasNarrow                                              bool
 	zoomStep                                                                 int
 	shortcutReturnPage                                                       string
-	shortcutEditor                                                           shortcutEditor
 	keyboardSequence                                                         shortcutSequence
 	historySendMenu, historyActionsMenu                                      bool
 	dockPickerOpen                                                           bool
@@ -160,8 +145,6 @@ type viewState struct {
 	dockCopiedUntil                                                          time.Time
 	compact, ultraNarrow                                                     bool
 	gridSize                                                                 float64
-
-	deviceName string
 }
 
 // SetPendingCountChanged registers a host callback notified whenever the number
@@ -213,7 +196,7 @@ func (d *viewState) activateWorkspace(page string) {
 	case "plugins":
 		d.plugins.Leave()
 	case "settings":
-		d.endShortcutRecording()
+		d.settings.Leave()
 	}
 	d.page = page
 }
@@ -246,7 +229,7 @@ func (d *viewState) view() ui.Element {
 	workspace := ui.NewSignal(workspaceLayout{d.page, d.compact, d.ultraNarrow})
 	d.workspaceLayout = workspace
 	d.syncWorkspace()
-	d.bindSettingsPages()
+	d.settings.BindVisits(func() bool { return workspace.Get().page == "settings" })
 	ui.OnCleanup(func() {
 		if d.workspaceLayout == workspace {
 			d.confirm = nil
@@ -274,8 +257,7 @@ func (d *viewState) view() ui.Element {
 					d.renderWorkspace(k, theme.scale)
 				})
 				d.peers.Sheet(k)
-				d.waylandShortcutSheet(k)
-				d.backupImportDialog(k)
+				d.settings.Dialogs(k)
 				ui.DynamicOn(func() *desktopkit.AlertDialogProps {
 					dialogs.Get()
 					return d.confirm
@@ -299,7 +281,7 @@ func (d *viewState) renderWorkspace(k desktopkit.Kit, scale float32) {
 	d.renderWorkspaceShell(k)
 	d.tagSheet(k)
 	d.actionResultDialog(k)
-	d.aboutDialogs(k)
+	d.settings.AboutDialogs(k)
 	d.lightweightCloseDialog(k)
 	d.announcementDetailSheet(k)
 	d.toasterOverlay(k)
@@ -314,7 +296,7 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 	ui.DynamicOn(func() shortcuts {
 		d.updates.shell.Signal().Get()
 		if d.confirm != nil || d.announcement.detailOpen || d.lightweightClose.open || d.peers.SheetOpen() ||
-			d.historyOwnsKeys() || d.settingsOwnKeys() || d.page == "audit" && d.audit != nil && d.audit.DialogOpen() {
+			d.historyOwnsKeys() || d.settings.OwnsKeys() || d.page == "audit" && d.audit != nil && d.audit.DialogOpen() {
 			return shortcuts{}
 		}
 		keys := shortcuts{
@@ -379,7 +361,7 @@ func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
 	case "audit":
 		ws = d.audit.Workspace(k)
 	case "settings":
-		ws = d.settingsWorkspace(k)
+		ws = d.settings.Workspace(k)
 	default:
 		d.page = "history"
 		ws = d.historyWorkspace(k, leading, trailing)

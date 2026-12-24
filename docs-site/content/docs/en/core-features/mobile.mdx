@@ -11,6 +11,7 @@ The Unic mobile app (iOS and Android) embeds the full sync engine with a local d
 - **Send Directly**: Tap the bottom `+` menu to take a photo, pick images from your photo library, or select files from the system document picker.
 - In **Devices → Add Device**, tap the [nearby device](./devices) that matches the other device’s 4-digit label. Verify the full fingerprint and tap **Confirm & Connect** on both devices. You can cancel anytime while waiting.
   - If the other device is missing, look under **Can’t find a nearby device? Try another way to connect**. Tap **Scan pairing QR code** or **Enter 6-digit code**. To enter the code on the other device instead, tap **Show This Device’s Code**.
+  - On Android, opening **Devices → Scan QR** or canceling a scan won’t pause sync with paired devices. If you return to the phone’s home screen while scanning, Unic follows your background sync settings.
   - New pairings default to **Automatic sync**; choose **LAN Direct only** under **Advanced** to restrict a pairing to your local network.
   - After switching networks, open **Devices** to check the [connection status](./devices#manage-devices--pause-sync). A device shows **Connected** if any approved path is connected with automatic sync on.
   - On Android, nearby discovery requires Android 14 or later—allow local network access when prompted (or tap the button on the Nearby Devices card to request permission again, or use a 6-digit code).

@@ -12,4 +12,6 @@ local module `app/expo/modules/unic-engine/android` and follows the
 The [Android release workflow](../../docs/architecture/releases.md#mobile-candidates)
 builds signed `arm64-v8a`, `armeabi-v7a` and `x86_64` APKs for FlareRelease and GitHub Releases.
 All require Android 11 (API 30) or newer. Check for updates under **Settings → About**.
+To receive `x86_64` builds while they are available only on Alpha, enable
+**Settings → About → Update to beta**.
 The optional Google Play AAB includes `arm64-v8a` and `x86_64`.

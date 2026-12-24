@@ -151,22 +151,6 @@ func mobileDataDirectoryCandidate() -> URL? {
     .appendingPathComponent("unic-v2", isDirectory: true)
 }
 
-func mobileAppGroupDataDirectory(_ group: URL) -> URL {
-  return group
-    .appendingPathComponent("Library", isDirectory: true)
-    .appendingPathComponent("Application Support", isDirectory: true)
-    .appendingPathComponent("unic-v2", isDirectory: true)
-}
-
-func mobileSharedAppGroupContainerURL() -> URL? {
-  guard let bundleID = Bundle.main.bundleIdentifier, !bundleID.isEmpty else { return nil }
-  let groupID = bundleID == "app.uniclipboard.UniClipboard.dev"
-    ? "group.\(bundleID)" : "group.\(bundleID).incoming-share"
-  return FileManager.default.containerURL(
-    forSecurityApplicationGroupIdentifier: groupID
-  )
-}
-
 func mobileLaunchOverride(_ key: String) -> String? {
   let args = ProcessInfo.processInfo.arguments
   for i in 0..<args.count {

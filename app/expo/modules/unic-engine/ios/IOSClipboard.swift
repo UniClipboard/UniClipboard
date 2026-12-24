@@ -7,7 +7,6 @@ import UniformTypeIdentifiers
 // single write and only proves ownership alongside its observed change count.
 enum IOSClipboard {
   private static let markerType = "app.uniclipboard.local-pasteboard-write"
-  private static let captureFormats = ["image/png", "image/jpeg", "image/tiff", "image/webp", "image/gif", "image/heic", "image/heif"]
   private static let maxCaptureImageBytes: Int64 = 32 * 1024 * 1024
 
   struct Version: Codable, Equatable {
@@ -179,7 +178,7 @@ enum IOSClipboard {
       }
       let request: [String: Any] = [
         "offers": offers,
-        "supported": captureFormats,
+        "supported": IOSClipboardFormats.images,
         // UIPasteboard.types order has not passed native owner-order acceptance.
         "owner_ordered": false,
         "bitmap_available": metadata.hasImages,

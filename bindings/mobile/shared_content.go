@@ -57,7 +57,7 @@ func (m *Engine) CommitSharedItem(dir, deviceIDsJSON string) (string, error) {
 		in.Representations = []engineapi.RepresentationInput{{
 			MIME: engine.MimeText, Size: int64(len(item.Text)), Reader: strings.NewReader(item.Text),
 		}}
-	case "file":
+	case "file", "representation":
 		file, err := os.Open(filepath.Join(dir, "payload"))
 		if err != nil {
 			traceErr = err
@@ -73,7 +73,9 @@ func (m *Engine) CommitSharedItem(dir, deviceIDsJSON string) (string, error) {
 			traceErr = errors.New("invalid share payload")
 			return "", wrapErr(traceErr)
 		}
-		if item.MIME == engine.MimePNG {
+		// Android stages shared PNG streams as files. iOS marks the source
+		// app's encoded image and HTML offers as representations.
+		if item.Kind == "representation" || item.MIME == engine.MimePNG {
 			in.Representations = []engineapi.RepresentationInput{{
 				MIME: item.MIME, Size: info.Size(), Reader: file,
 			}}

@@ -1,0 +1,145 @@
+{
+  "id": "fd94eacd04e6e363",
+  "source": "automatic",
+  "reviewed_at": "2026-12-24T13:43:27+00:00",
+  "prs": [
+    {
+      "pr": 3490,
+      "head": "d9b2972fb3a974973b36e673bf9376eef8db0158",
+      "merged": "2026-12-24T04:05:28Z",
+      "runs": [
+        {
+          "id": 51501926676,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3481,
+      "head": "6e82c41ab0b70bc2829e415a6fc1da810608cfef",
+      "merged": "2026-12-24T05:51:33Z",
+      "runs": [
+        {
+          "id": 51496231626,
+          "attempt": 1,
+          "result": "failure"
+        },
+        {
+          "id": 51496231626,
+          "attempt": 2,
+          "result": "failure"
+        }
+      ]
+    },
+    {
+      "pr": 3492,
+      "head": "fea63ced036f5f1ccbbed991e233251b431accd4",
+      "merged": "2026-12-24T06:14:51Z",
+      "runs": [
+        {
+          "id": 51522094198,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3493,
+      "head": "80e0640ba0d439e8978ad6587f0dbe0071a627ad",
+      "merged": "2026-12-24T06:42:20Z",
+      "runs": [
+        {
+          "id": 51526807208,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3491,
+      "head": "b17c5251d5aeae701b6f33dff7ed53522013d7c1",
+      "merged": "2026-12-24T08:55:55Z",
+      "runs": [
+        {
+          "id": 51544528627,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3505,
+      "head": "93cfef10a73c55bc8a8c43ddcedc168d831593a4",
+      "merged": "2026-12-24T09:59:57Z",
+      "runs": [
+        {
+          "id": 51558774458,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3506,
+      "head": "38bf22de2e21bdf74866312bcb2a3ff7ccdee9c2",
+      "merged": "2026-12-24T10:00:32Z",
+      "runs": [
+        {
+          "id": 51558868445,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3507,
+      "head": "5c049f07810815363b000c83b89aee9dc9d676a7",
+      "merged": "2026-12-24T10:22:06Z",
+      "runs": [
+        {
+          "id": 51562061346,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3508,
+      "head": "465a466f5126a5b588de6c1c3002ae0dbd0a175f",
+      "merged": "2026-12-24T11:25:11Z",
+      "runs": [
+        {
+          "id": 51566505241,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3509,
+      "head": "54a91acf7347022417d7d61dd535dea662e6bec4",
+      "merged": "2026-12-24T11:59:47Z",
+      "runs": [
+        {
+          "id": 51578523561,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "attempt": 1,
+      "change": "Keep the benchmark gated to changes that affect its measured service behavior; otherwise skip service.memory-gate and service.clipboard-latency while retaining any independently selected Desktop measurements.",
+      "evidence": "Run 51496231626 failed in attempt 1: Bench memory (macOS ARM64) failed at four measurement steps and artifact upload; attempt 2 again failed at service.clipboard-latency. The PR changes runner selection and adds a macOS build workflow, not benchmark inputs, so this is unrelated expensive validation on this path.",
+      "job": "Bench memory (macOS ARM64)",
+      "kind": "optimization",
+      "pr": 3481,
+      "run": 51496231626,
+      "verify": "For a PR changing only macOS runner-routing workflows, confirm the benchmark job is skipped; for benchmark-input changes, confirm the selected measurement still runs and publishes its artifact."
+    }
+  ],
+  "issue": "https://github.com/UniClipboard/UniClipboard/issues/3515"
+}

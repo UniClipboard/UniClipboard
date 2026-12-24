@@ -727,7 +727,7 @@
       "completed": "Проверка подключения завершена"
     },
     "addDeviceTitle": "Добавить устройство",
-    "chooseMethodHeading": "Выберите способ",
+    "chooseMethodHeading": "Не нашли устройство поблизости? Выберите другой способ подключения",
     "connectShort": "Подключить",
     "nearbyTitle": "Устройства рядом",
     "nearbySectionHeading": "Устройства рядом (LAN)",

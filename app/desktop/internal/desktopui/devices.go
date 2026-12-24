@@ -470,6 +470,7 @@ func (d *viewState) activePairingChannel() string {
 
 func (d *viewState) setActivePairingChannel(id string, invitation bool) {
 	if invitation {
+		d.deviceNote = ""
 		d.cancelLiveInvitation()
 	}
 	d.live.pairingBackend = id
@@ -2095,53 +2096,49 @@ func (d *viewState) candidateDetail(k desktopkit.Kit, id string) {
 	})
 }
 
-// ---- 440-DIP Pairing Sheet ----
+// ---- Pairing Sheet ----
 
-func (d *viewState) pairCodeBoxes(k desktopkit.Kit, code string) {
-	digits := []rune(strings.ReplaceAll(strings.TrimSpace(code), "-", ""))
-	for len(digits) < 6 {
-		digits = append(digits, '·')
-	}
-	ui.Row().Key("code-boxes").Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-		for i := 0; i < 6; i++ {
-			if i == 3 {
-				k.Text("-", desktopkit.TextProps{Tone: desktopkit.ToneTertiary, Emphasized: true}).Key("dash").Style(style.Padding(0, 1))
-			}
-
-			tile := ui.Row().Key(i).Style(style.Width(29), style.Height(38), style.Radius(8), style.Justify(style.Center), style.Align(style.Center), style.Background(deviceCardBg(k)), style.BorderWidth(1), style.BorderColor(deviceCardBorderHover(k)))
-			if !k.Dark {
-				tile.Style(style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, .05)}))
-			}
-			tile.Children(func() {
-				ui.Text(string(digits[i])).Style(style.Font("monospace"), style.FontSize(17), style.FontWeight(600), style.TextColor(k.Color("text-primary")))
+func (d *viewState) pairingQRFrame(k desktopkit.Kit, raw string, size float32, phase desktopkit.LazyLoadPhase) {
+	side := size + 2*pairingQRPadding
+	bitmap := d.pairingQRBitmap(raw)
+	k.LazyLoad(desktopkit.LazyLoadProps{
+		Label:     d.tr("正在生成…"),
+		ReadPhase: func() desktopkit.LazyLoadPhase { return phase },
+	}, func() {
+		k.SkeletonTile(side, 12, 0)
+	}, func() {
+		if bitmap == nil {
+			ui.Column().Style(style.Height(side), style.Justify(style.Center), style.Align(style.Center), style.Gap(6)).Children(func() {
+				k.Icon(desktopkit.IconPhone, 18).Style(style.TextColor(k.Color("text-tertiary")))
+				k.Text(d.tr("暂无二维码"), footnote)
 			})
+			return
 		}
-	})
-}
-
-func (d *viewState) pairingQRFrame(k desktopkit.Kit, raw string, qrSize, pad float32, showLoading, busy bool) {
-	if bm := d.pairingQRBitmap(raw); bm != nil {
-		ui.Box().Key("qr-frame").Style(style.Padding(pad), style.Radius(10), style.Background(style.RGB(255, 255, 255)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k)), style.NoShrink(true)).Children(func() {
-			ui.Image(bm).Fit(ui.Contain).Key("qr-image").Style(style.Width(qrSize), style.Height(qrSize)).
+		ui.Box().Key("qr-frame").Style(style.Padding(pairingQRPadding), style.Radius(12), style.Background(style.RGB(255, 255, 255)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k))).Children(func() {
+			ui.Image(bitmap).Fit(ui.Contain).Key("qr-image").Style(style.Width(size), style.Height(size)).
 				Role(ui.RoleImage).Label(d.tr("配对二维码"))
 		})
-		return
-	}
-	outer := qrSize + pad*2
+	}).Key("qr").Style(style.Width(side), style.Height(side), style.NoShrink(true))
+}
 
-	ui.Column().Key("qr-placeholder").Style(style.Width(outer), style.Height(outer), style.Padding(10), style.Radius(10), style.Gap(6), style.Justify(style.Center), style.Align(style.Center), style.Background(deviceCardBg(k)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k)), style.NoShrink(true)).Children(func() {
-		k.Icon(desktopkit.IconPhone, 18).Key("ic").Style(style.TextColor(k.Color("text-tertiary")))
-		if showLoading {
-			k.Text(d.tr("正在生成…"), desktopkit.TextProps{
-				Role: desktopkit.RoleCaption,
-				Tone: desktopkit.ToneTertiary,
-			}).Key("lbl").Style(style.TextAlign(style.Center))
-		} else if !busy {
-			k.Text(d.tr("暂无二维码"), desktopkit.TextProps{
-				Role: desktopkit.RoleCaption,
-				Tone: desktopkit.ToneTertiary,
-			}).Key("lbl").Style(style.TextAlign(style.Center))
+func (d *viewState) pairingCodeValue(k desktopkit.Kit, code string, phase desktopkit.LazyLoadPhase) {
+	ui.Column().Key("code-value").Style(style.Height(70), style.Gap(4), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		if phase == desktopkit.LazyLoadSkeleton {
+			k.SkeletonLine(style.Px(170), 34, 0.08)
+			k.SkeletonLine(style.Px(128), 12, 0.16)
+			return
 		}
+		if code == "" {
+			return
+		}
+		if len(code) == 6 {
+			code = code[:3] + "-" + code[3:]
+		}
+		ui.Text(code).Style(style.Font("monospace"), style.FontSize(38), style.FontWeight(600), style.TextColor(k.Color("text-primary")))
+		remaining := deviceCountdown(time.UnixMilli(d.live.code.ExpiresAtMs))
+		ui.Text(func() string {
+			return fmt.Sprintf(d.tr("%d 秒内有效，仅可使用一次。"), remaining.Get())
+		}).Style(style.FontSize(12), style.TextColor(k.Color("text-secondary")))
 	})
 }
 
@@ -2337,67 +2334,66 @@ func (d *viewState) pairingInvitation(targetDev *device, k desktopkit.Kit, busy,
 	}
 	k.Text(intro, secondary)
 
-	showLoading := d.live.showBusy()
-	if !ticket {
-		ui.Row().Key("code-card").Style(style.Padding(14), style.Radius(14), style.Gap(14), style.Align(style.Center), style.Background(deviceInsetBg(k, false)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k))).Children(func() {
-			d.pairingQRFrame(k, d.inviteCode, pairingCodeQRSize, pairingCodeQRPadding, showLoading, busy)
-			ui.Column().Key("code-info").Style(style.Gap(8), style.Grow(1), style.MinWidth(0)).Children(func() {
-				k.Text(d.tr("6 位配对码"), desktopkit.TextProps{
-					Role:       desktopkit.RoleCaption,
-					Tone:       desktopkit.ToneSecondary,
-					Emphasized: true,
-				}).Key("code-lbl")
-				d.pairCodeBoxes(k, d.inviteCode)
-				k.Text(d.tr("使用手机端扫码，或手动输入配对码"), desktopkit.TextProps{
-					Role: desktopkit.RoleCaption,
-					Tone: desktopkit.ToneTertiary,
-				}).Key("scan-hint")
-			})
-		})
-		ui.Row().Key("meta").Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-			ui.Box().Key("dot").Style(style.Width(7), style.Height(7), style.Radius(3.5), style.Background(k.Color("accent-500")), style.NoShrink(true))
-
-			remaining := deviceCountdown(time.UnixMilli(d.live.code.ExpiresAtMs))
-			ui.Text(func() string {
-				return fmt.Sprintf(d.tr("%d 秒内有效，仅可使用一次。"), remaining.Get())
-			}).Style(style.Grow(1), style.FontSize(11), style.TextColor(k.Color("text-secondary")))
-
-			k.Button(d.tr("复制"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconCopy, Disabled: d.inviteCode == ""}).Key("copy-code").OnClick(func() {
-				defer d.publishView()
-				d.copyDeviceText(d.inviteCode, "已复制配对码")
-			})
-			k.Button(d.tr("刷新"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconRetry, Disabled: busy}).Key("regen").OnClick(func() {
-				defer d.publishView()
-				d.newLiveCode()
-			})
-		})
-	} else {
-		ticketText := d.live.ticket
-
-		ui.Column().Key("ticket-box").Style(style.Padding(12, 14), style.Radius(14), style.Gap(10), style.Background(deviceInsetBg(k, false)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k))).Children(func() {
-			ui.Column().Key("ticket-qr-wrap").Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				d.pairingQRFrame(k, ticketText, pairingTicketQRSize, pairingTicketQRPad, showLoading, busy)
-				k.Text(d.tr("使用手机端扫码配对，或复制下方完整票据"), desktopkit.TextProps{
-					Role: desktopkit.RoleCaption,
-					Tone: desktopkit.ToneSecondary,
-				}).Key("ticket-qr-hint").Style(style.TextAlign(style.Center))
-			})
-
-			ui.Row().Key("ticket-act").Style(style.Padding(6, 8), style.Radius(10), style.Gap(8), style.Align(style.Center), style.Background(deviceCardBg(k)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k))).Children(func() {
-				if ticketText != "" {
-					k.Text(ticketText, desktopkit.TextProps{Monospace: true, Truncate: true}).Style(style.Grow(1)).Style(style.MinWidth(0))
-				} else {
-					ui.Spacer()
-				}
-				k.Button(d.tr("复制票据"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Icon: desktopkit.IconCopy, Disabled: ticketText == ""}).Key("copy-ticket").Style(style.Shrink(0)).OnClick(func() {
-					defer d.publishView()
-					d.copyDeviceText(ticketText, "已复制完整票据")
-				})
-			})
-		})
+	value, size, attempted := d.inviteCode, float32(pairingCodeQRSize), d.live.codeAttempted
+	label, copyLabel, copied := d.tr("6 位配对码"), d.tr("复制"), "已复制配对码"
+	if ticket {
+		value, size, attempted = d.live.ticket, pairingTicketQRSize, d.live.ticketAttempted
+		label, copyLabel, copied = d.tr("完整票据"), d.tr("复制票据"), "已复制完整票据"
 	}
+	now := time.Now()
+	if !ticket && now.UnixMilli() >= d.live.code.ExpiresAtMs {
+		value = ""
+	}
+	phase := desktopkit.ResolveLazyLoadPhase(value != "", d.live.busy, d.live.busySince, now, desktopkit.LazyLoadDelay)
+	// Opening the sheet schedules generation on the next live poll.
+	if value == "" && !attempted {
+		phase = desktopkit.LazyLoadPending
+	}
+	if value != "" && d.deviceNote == copied {
+		label = d.tr(copied)
+	}
+	ui.Row().Key("invitation").Style(style.Padding(20, 32), style.Radius(16), style.Gap(28), style.Align(style.Center), style.Background(deviceInsetBg(k, false)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k))).Children(func() {
+		d.pairingQRFrame(k, value, size, phase)
+		ui.Box().Style(style.Width(1), style.Height(116), style.Background(k.Color("separator-border")))
+		ui.Column().Key("details").Style(style.Gap(10), style.Grow(1), style.MinWidth(0), style.Align(style.Center)).Children(func() {
+			k.Text(label, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true})
+			if ticket {
+				ui.Row().Key("ticket-value").Style(style.Width(style.Fill), style.Height(40), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					if phase == desktopkit.LazyLoadSkeleton {
+						k.SkeletonLine(style.Percent(88), 16, 0.08)
+					} else if value != "" {
+						k.Text(value, desktopkit.TextProps{Monospace: true, Truncate: true}).Style(style.MinWidth(0))
+					}
+				})
+			} else {
+				d.pairingCodeValue(k, value, phase)
+			}
+			ui.Row().Key("actions").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				k.Button(copyLabel, desktopkit.ButtonProps{Variant: desktopkit.Primary, Icon: desktopkit.IconCopy, Disabled: value == ""}).Key("copy").OnClick(func() {
+					defer d.publishView()
+					d.copyDeviceText(value, copied)
+				})
+				if !ticket {
+					k.Button(d.tr("刷新"), desktopkit.ButtonProps{Icon: desktopkit.IconRetry, Disabled: busy}).Key("regen").OnClick(func() {
+						defer d.publishView()
+						d.newLiveCode()
+					})
+				}
+			})
+		})
+	})
 
-	ui.Row().Key("ticket-toggle").Style(style.Justify(style.Center)).Children(func() {
+	ui.Row().Key("foot").Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+		if !showSelector {
+			footLabel := d.tr("配对全程端到端加密")
+			if activeCh != "" {
+				footLabel = fmt.Sprintf(d.tr("通过 %s · 端到端加密"), d.channelDisplayName(activeCh))
+			}
+			k.Icon(desktopkit.IconShield, 14).Style(style.TextColor(k.Color("text-secondary")), style.NoShrink(true)).AccessHidden(true)
+			k.Text(footLabel, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Style(style.Grow(1), style.MinWidth(0))
+		} else {
+			ui.Spacer()
+		}
 		toggleLabel := d.tr("跨网或命令行配对？改用完整票据 →")
 		if ticket {
 			toggleLabel = d.tr("← 返回 6 位配对码")
@@ -2413,22 +2409,6 @@ func (d *viewState) pairingInvitation(targetDev *device, k desktopkit.Kit, busy,
 			d.live.wake()
 		})
 	})
-
-	if d.deviceNote != "" {
-		k.Text(d.tr(d.deviceNote), footnote)
-	}
-
-	if !showSelector {
-		ui.Box().Key("sep").Style(style.Height(1), style.Background(k.Color("separator-border")))
-		ui.Row().Key("foot").Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-			footLabel := d.tr("配对全程端到端加密")
-			if !showSelector && activeCh != "" {
-				footLabel = fmt.Sprintf(d.tr("通过 %s · 端到端加密"), d.channelDisplayName(activeCh))
-			}
-			k.Text(footLabel, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary}).Style(style.Grow(1))
-
-		})
-	}
 }
 
 func (d *viewState) pairingConnectForm(k desktopkit.Kit, busy, showSelector bool, activeCh string) {

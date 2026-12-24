@@ -727,7 +727,7 @@
       "completed": "Pairing handshake completed"
     },
     "addDeviceTitle": "Add Device",
-    "chooseMethodHeading": "Choose how to pair",
+    "chooseMethodHeading": "Can’t find a nearby device? Try another way to connect",
     "connectShort": "Connect",
     "nearbyTitle": "Nearby Devices",
     "nearbySectionHeading": "Nearby Devices (LAN)",

@@ -727,7 +727,7 @@
       "completed": "Verificação do pareamento concluída"
     },
     "addDeviceTitle": "Adicionar dispositivo",
-    "chooseMethodHeading": "Escolha como parear",
+    "chooseMethodHeading": "Não encontrou dispositivos próximos? Tente outra forma de conexão",
     "connectShort": "Conectar",
     "nearbyTitle": "Dispositivos por perto",
     "nearbySectionHeading": "Dispositivos por perto (LAN)",

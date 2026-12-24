@@ -53,6 +53,11 @@ def main():
                 dict(info, name="Lint", run_attempt=2)]
         jobs.write_text(json.dumps(rows))
         assert run("report", root, output)["timing"] == {"elapsed": 14, "runner": 10, "queue": 4}
+        # GitHub copies successful dependencies with a new creation time but the old execution times.
+        copies = [dict(row, run_attempt=2, created_at="2026-12-20T02:00:00Z") for row in rows[:2]]
+        jobs.write_text(json.dumps(copies + rows))
+        assert run("report", root, output)["timing"] == {"elapsed": 14, "runner": 10, "queue": 4}
+        # A new execution still needs a fresh receipt.
         rows.append(dict(info, name="Go race tests", run_attempt=2))
         jobs.write_text(json.dumps(rows))
         assert "last successful job attempt" in str(run("report", root, output, accept=False)["errors"])

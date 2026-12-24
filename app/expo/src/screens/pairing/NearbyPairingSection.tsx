@@ -682,6 +682,7 @@ export function NearbyPairingSection({
         <Text
           style={[
             s.secLabel,
+            s.secLabelShrink,
             { color: segmented ? c.accent : c.textSecondary },
           ]}
         >

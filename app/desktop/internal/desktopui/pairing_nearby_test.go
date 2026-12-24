@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"bytes"
 	"fmt"
 	"image/png"
 	"os"
@@ -28,7 +29,7 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 			d.language = "zh-CN"
 			// Freeze service refreshes while stepping through the rendered snapshots.
 			d.live.cancel()
-			d.nearby = nearbyPairingState{
+			ready := nearbyPairingState{
 				status:     "ready",
 				localLabel: "4821",
 				expiresAt:  time.Now().Add(2 * time.Minute),
@@ -56,11 +57,47 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 				}
 			}
 
+			// Opening must not flash the empty search state. A slow open must
+			// reserve the eventual action positions without exposing a fake label.
+			d.nearby = nearbyPairingState{status: "scanning"}
 			// 1. Open Add Device -> 640px Nearby Devices modal (no top 3-tab switcher).
 			if err := tt.Click("添加设备"); err != nil {
 				t.Fatal(err)
 			}
+			tt.Advance(60 * time.Millisecond)
+			if _, ok := tt.AccessByRole(ui.RoleStatus, "正在生成…"); ok || tt.HasText("正在查找附近的设备…") {
+				t.Fatal("opening flashed a skeleton or active search before discovery started")
+			}
 			tt.Advance(350 * time.Millisecond)
+			if _, ok := tt.AccessByRole(ui.RoleStatus, "正在生成…"); !ok || tt.HasText("正在查找附近的设备…") {
+				t.Fatal("slow discovery did not show the loading skeleton")
+			}
+			save(fmt.Sprintf("desktop-opening-%s.png", theme))
+			action, ok := tt.AccessByRole(ui.RoleButton, "显示本机配对码")
+			if !ok || action.Disabled {
+				t.Fatal("alternate pairing should remain available during discovery")
+			}
+			d.nearby.localLabel, d.nearby.expiresAt = ready.localLabel, ready.expiresAt
+			d.publishView()
+			tt.Advance(350 * time.Millisecond)
+			if !tt.HasText("正在查找附近的设备…") {
+				t.Fatal("missing active search")
+			}
+			save(fmt.Sprintf("desktop-scanning-%s.png", theme))
+			first := tt.Image()
+			tt.Advance(300 * time.Millisecond)
+			if bytes.Equal(first.Pix, tt.Image().Pix) {
+				t.Fatal("search animation did not advance")
+			}
+			if scan, ok := tt.AccessByRole(ui.RoleButton, "显示本机配对码"); !ok || scan.Bounds != action.Bounds {
+				t.Fatal("alternate pairing moved when the search started")
+			}
+			d.nearby = ready
+			d.publishView()
+			tt.Advance(350 * time.Millisecond)
+			if found, ok := tt.AccessByRole(ui.RoleButton, "显示本机配对码"); !ok || found.Bounds != action.Bounds || tt.HasText("正在查找附近的设备…") {
+				t.Fatal("results retained search or moved alternate pairing")
+			}
 			if !tt.HasText("附近的设备") || !tt.HasText("本机临时标识") || !tt.HasText("显示本机配对码") || !tt.HasText("输入对方配对码") {
 				t.Fatalf("missing nearby pairing sections: %v", tt.Texts())
 			}

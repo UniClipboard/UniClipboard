@@ -728,7 +728,10 @@ shards, observed results and missing package and test outcomes. The JSON
 includes per-path changes for both comparisons. Missing or unexpected tests fail
 verification. Explicit test skips are separate from missing results. Other
 jobs retain job-level evidence. A partial rerun can carry successful receipts
-from the same candidate and workflow run. See the Actions summary and
+from the same candidate and workflow run. When GitHub copies a successful job
+after it finished, the report matches its name, start and finish times to the
+original execution. It keeps that execution's receipt and excludes the copy
+from rerun timings. A new execution needs its own receipt. See the Actions summary and
 `pr-test-report-<attempt>` for the JSON and Markdown results. The default-branch
 memory reporter updates a single bot comment for a uniquely matched open
 PR at the tested head. It checks the report run, attempt, head when available

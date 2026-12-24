@@ -444,7 +444,8 @@ On iOS and Android, both the Add Device sheet (`PairingSheets.tsx`,
 anchor the static pairing methods (QR scan, 6-digit code/ticket entry, and local
 code/QR) at the top and place dynamic LAN Nearby discovery below them so
 discovery transitions (probing, scanning, discovered peers, duplicate labels,
-timeout, or unavailable LAN) never shift primary controls vertically. On Android,
+timeout, or unavailable LAN) never shift primary controls vertically. The heading
+points users to these methods if they cannot find a nearby device. On Android,
 `AppBottomSheet` supports a `fixedHeightRatio` detent (used by `PairingNearbySheet`
 at `0.78`, `SendSheet` at `0.70`, and `ReceiveResultsSheet` at `0.44` as a
 read-only receive activity viewer without duplicate copy or auto-apply controls) so

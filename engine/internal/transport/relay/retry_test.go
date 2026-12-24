@@ -312,6 +312,28 @@ func TestSenderRegistrationCooldown(t *testing.T) {
 	})
 }
 
+func trustedRetryPeer(t *testing.T, fleet *Fleet) string {
+	t.Helper()
+	seed := make([]byte, 32)
+	seed[0] = 1
+	peer, err := identity.FromSeed(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes := fleet.cfg.Routes
+	device, err := routes.Store.AddDevice(peer.DeviceID(), peer.Public(), "peer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := routes.Store.TrustDevice(device.ID, device.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := routes.token(device.ID, fleet.Primary.Client.Origin()); err != nil {
+		t.Fatal(err)
+	}
+	return device.ID
+}
+
 func TestProfileDuringRegistrationCooldown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		transport := &retryTransport{}
@@ -319,27 +341,11 @@ func TestProfileDuringRegistrationCooldown(t *testing.T) {
 		transport.eventStatus.Store(http.StatusUpgradeRequired)
 		transport.registerStatus.Store(http.StatusTooManyRequests)
 		fleet := retryFleet(t, transport, nil)
-		seed := make([]byte, 32)
-		seed[0] = 1
-		peer, err := identity.FromSeed(seed)
-		if err != nil {
-			t.Fatal(err)
-		}
-		routes := fleet.cfg.Routes
-		device, err := routes.Store.AddDevice(peer.DeviceID(), peer.Public(), "peer")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := routes.Store.TrustDevice(device.ID, device.Revision); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := routes.token(device.ID, fleet.Primary.Client.Origin()); err != nil {
-			t.Fatal(err)
-		}
+		peerID := trustedRetryPeer(t, fleet)
 		var pushes, sent atomic.Int32
 		fleet.cfg.PushProfiles = func() {
 			pushes.Add(1)
-			if _, ok, _ := fleet.Profile(device.ID, false); ok {
+			if _, ok, _ := fleet.Profile(peerID, false); ok {
 				sent.Add(1)
 			}
 		}
@@ -348,7 +354,7 @@ func TestProfileDuringRegistrationCooldown(t *testing.T) {
 		time.Sleep(5 * time.Second)
 		transport.registerStatus.Store(http.StatusNoContent)
 		for range 10 {
-			if _, ok, _ := fleet.Profile(device.ID, false); ok {
+			if _, ok, _ := fleet.Profile(peerID, false); ok {
 				t.Fatal("profile advertised during registration cooldown")
 			}
 		}
@@ -554,6 +560,30 @@ func TestSenderRegistrationInFlight(t *testing.T) {
 	})
 }
 
+func TestSenderRegistrationStartup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := &retryTransport{registerGate: make(chan struct{})}
+		transport.registerStatus.Store(http.StatusNoContent)
+		fleet := retryFleet(t, transport, nil)
+		peerID := trustedRetryPeer(t, fleet)
+		var pushes atomic.Int32
+		fleet.cfg.PushProfiles = func() { pushes.Add(1) }
+		start := time.Now()
+		fleet.Primary.restoreSenders()
+		if time.Since(start) != 5*time.Second || transport.registrations.Load() != 1 {
+			t.Fatal("startup did not stop waiting after five seconds")
+		}
+		close(transport.registerGate)
+		synctest.Wait()
+		if pushes.Load() != 0 {
+			t.Fatal("startup alone requested profile publication")
+		}
+		if _, ok, err := fleet.Profile(peerID, false); err != nil || !ok || transport.registrations.Load() != 1 {
+			t.Fatal("live profile did not reuse the late startup registration")
+		}
+	})
+}
+
 func TestSenderRegistrationCallerDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		transport := &retryTransport{registerGate: make(chan struct{})}
@@ -561,23 +591,23 @@ func TestSenderRegistrationCallerDeadline(t *testing.T) {
 		fleet := retryFleet(t, transport, nil)
 		var pushes atomic.Int32
 		fleet.cfg.PushProfiles = func() { pushes.Add(1) }
-		startupCtx, cancelStartup := context.WithTimeout(t.Context(), 5*time.Second)
-		defer cancelStartup()
+		shortCtx, cancelShort := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancelShort()
 		profileCtx, cancelProfile := context.WithTimeout(t.Context(), 8*time.Second)
 		defer cancelProfile()
-		startupResult := make(chan error, 1)
+		shortResult := make(chan error, 1)
 		profileResult := make(chan error, 1)
-		go func() { startupResult <- fleet.Primary.register(startupCtx, "sender", 0) }()
+		go func() { shortResult <- fleet.Primary.register(shortCtx, "sender", 0) }()
 		synctest.Wait()
 		go func() { profileResult <- fleet.Primary.register(profileCtx, "sender", 0) }()
 		time.Sleep(6 * time.Second)
 		synctest.Wait()
-		if err := <-startupResult; !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("startup wait returned %v", err)
+		if err := <-shortResult; !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("short wait returned %v", err)
 		}
 		close(transport.registerGate)
 		if err := <-profileResult; err != nil {
-			t.Fatalf("profile inherited the startup deadline: %v", err)
+			t.Fatalf("profile inherited the shorter caller deadline: %v", err)
 		}
 		if err := fleet.Primary.register(t.Context(), "sender", 0); err != nil || transport.registrations.Load() != 1 {
 			t.Fatal("successful shared registration was not reused")

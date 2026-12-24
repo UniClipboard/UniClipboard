@@ -533,12 +533,7 @@ func (d *viewState) clearHistorySettingsRow(k desktopkit.Kit) {
 			if l.busy || d.storage.Clearing {
 				return
 			}
-			defer d.publishView()
-			d.confirm = d.tr("删除本机全部历史记录？")
-			d.confirmID = "history:clear-all"
-			d.confirmEntries = nil
-			d.confirmDesc = d.tr("将删除全部本机历史记录及应用管理的图片和文件。此操作无法撤销。源文件和接收目录中的文件会保留。")
-			d.confirmLabel = d.tr("确认清空")
+			d.requestClearHistory()
 		})
 	}).Key("clear-history")
 }

@@ -38,8 +38,16 @@ func NewDesktop(session window.Desktop, enabled bool) *Desktop {
 	d.live = bindBrowser(session.Browser)
 	d.live.Workspace = &session.Workspace
 	d.bindSettingsSessions()
-	d.workspace = d
-	d.startBrowser(func() bool { return d.deviceTaskForID != "" })
+	d.applySelection = d.applyListSelection
+	d.live.workspaceDeadline = d.workspaceDeadline
+	d.live.Events.Start(window.Observer{
+		Wake: d.live.wake, Update: d.applyWindowMetadata, Recover: d.recoverWorkspace,
+		AddingPath: func() bool { return d.deviceTaskForID != "" }, AuditChanged: func(lost bool) {
+			if a := d.live.audit; a != nil {
+				a.Changed(lost)
+			}
+		},
+	})
 	d.setAuditEnabled(enabled)
 	benchRegisterView(&d.historyView)
 	return &Desktop{d: d}
@@ -49,23 +57,6 @@ func bindBrowser(browser window.Browser) *viewBinding {
 	l := &viewBinding{Browser: browser, items: map[string]localdata.HistoryItem{}}
 	context.AfterFunc(browser.Context, l.stopWake)
 	return l
-}
-
-func (d *historyView) startBrowser(adding func() bool) {
-	l := d.live
-	l.Events.Start(window.Observer{Wake: l.wake, Update: d.applyMetadata, AddingPath: adding,
-		Recover: func() {
-			if d.workspace != nil {
-				d.workspace.recoverWorkspace()
-			}
-			d.projectLiveConfig()
-		},
-		AuditChanged: func(lost bool) {
-			if l.audit != nil {
-				l.audit.Changed(lost)
-			}
-		},
-	})
 }
 
 // SetInitialWorkspace configures the host's opening workspace and history view.
@@ -95,7 +86,7 @@ func (s *Desktop) View() {
 	d.live.trackPreviewHeap = runtime.GOOS == "darwin"
 	d.view().DrawOver(func(_ *ui.Painter, _ ui.Rect) {
 		if d.page == "history" && d.live.loaded {
-			d.live.noteHistoryPaint(&d.historyView, time.Now())
+			d.live.noteHistoryPaint(time.Now())
 		}
 		if s.firstHistoryFrame != nil && d.page == "history" && d.live.connected && s.HistoryReady() &&
 			d.live.displayedKey == d.liveQueryKey() && !c.WindowHidden().Peek() {
@@ -170,6 +161,7 @@ func (d *viewState) trailingToolbar() func() {
 }
 
 func (s *Desktop) Close() {
+	s.d.confirm = nil
 	s.d.live.Events.Close()
 	s.d.extAPI.hide()
 	s.d.notifications.Hide()
@@ -219,12 +211,13 @@ type viewBinding struct {
 	copyFallback           func(context.Context, string) error
 	closeClipboardFallback func()
 
-	wakeMu      sync.Mutex
-	wakeContext weak.Pointer[ui.Context]
-	wakeApply   func()
-	wakePosted  bool
-	wakeTimer   *time.Timer
-	wakeDue     time.Time
+	wakeMu            sync.Mutex
+	wakeContext       weak.Pointer[ui.Context]
+	wakeApply         func()
+	wakePosted        bool
+	wakeTimer         *time.Timer
+	wakeDue           time.Time
+	workspaceDeadline func(time.Time) time.Time
 
 	openMigration                func()
 	restartApp                   func(restartService bool, done func(error))
@@ -289,7 +282,7 @@ func (l *viewBinding) advance(d *viewState) {
 	if d.workspaceLayout != nil && d.page == "settings" && d.settings.Value == "diagnostics" && l.loaded {
 		d.checkDiagnostics()
 	}
-	l.scheduleWake(&d.historyView)
+	l.scheduleWake()
 }
 
 func (d *historyView) liveQueryKey() string { return searchQueryKey(d.historySearchQuery()) }
@@ -586,7 +579,7 @@ func (d *historyView) mutateWithResult(fields refresh.Set, work func(context.Con
 		l.stopBusy()
 		return false
 	}
-	l.scheduleWake(d)
+	l.scheduleWake()
 	return true
 }
 
@@ -615,11 +608,13 @@ func (d *viewState) useEntry() {
 	})
 }
 
-func (d *historyView) projectLiveConfig() {
+func (d *viewState) projectLiveConfig() {
+	d.projectTheme()
+	d.syncRelayDraft()
+}
+
+func (d *historyView) projectTheme() {
 	d.theme = d.live.Settings.View().Config.Desktop.ColorMode
-	if d.workspace != nil {
-		d.workspace.syncRelayDraft()
-	}
 }
 
 func (d *viewState) syncRelayDraft() {
@@ -638,4 +633,38 @@ func (d *viewState) bindSettingsSessions() {
 	d.extAPI.ExternalSession = w.External
 	d.diagnostics = w.Diagnostics
 	d.notifications = w.Notifications
+}
+
+func (d *viewState) recoverWorkspace() {
+	d.confirm = nil
+	d.recoverSettingsPage()
+	d.projectLiveConfig()
+	d.retirePluginDetail()
+	d.clearPairingQR()
+	if d.deviceTask == "nearby" {
+		d.startNearby()
+	}
+}
+
+func (d *viewState) applyWindowMetadata(m window.Metadata) {
+	l := d.live
+	if m.Fields&refresh.Plugins != 0 {
+		l.actions, l.syncBackends = m.Actions, m.Backends
+	}
+	if m.Fields&refresh.Config != 0 {
+		d.projectSavedSettings()
+		d.updateWaylandExport()
+	}
+	if m.Fields&(refresh.Config|refresh.Plugins) != 0 {
+		d.projectLiveSyncChannels()
+	}
+
+	d.applyHistoryMetadata(m)
+	if m.Fields&refresh.Devices != 0 {
+		l.connected = true
+		d.applyWorkspaceDevices(m)
+	}
+	if m.Fields&refresh.Candidates != 0 {
+		d.applyCandidates(m.Candidates)
+	}
 }

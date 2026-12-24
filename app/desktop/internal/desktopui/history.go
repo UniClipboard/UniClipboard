@@ -182,7 +182,7 @@ func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func())
 			closeDetail()
 		case len(d.filtered()) == 0 && (d.searchSnapshot().HasActiveSearchOrFilter() || d.isSearchUnavailableState()) &&
 			!d.tagsOpen && !d.tagEditor.open && !d.actionResult.open && d.deviceTask == "" &&
-			d.confirm == "" && !d.filterOpen && !d.sortMenuOpen && !d.narrowSearchOpen:
+			d.confirm == nil && !d.filterOpen && !d.sortMenuOpen && !d.narrowSearchOpen:
 			d.clearAllHistoryFilters()
 			d.publishView()
 		}
@@ -322,7 +322,10 @@ func (d *viewState) renderHistoryLayoutControls(k desktopkit.Kit, layout *ui.Sig
 					{ID: string(engineapi.HistorySearchSortRecentUse), Label: d.tr("最近使用"), Subtitle: d.tr("复制或粘贴后移到最前"), Checked: sortMode == engineapi.HistorySearchSortRecentUse},
 					{ID: string(engineapi.HistorySearchSortCreatedAt), Label: d.tr("入库时间"), Subtitle: d.tr("按首次记录时间倒序"), Checked: sortMode == engineapi.HistorySearchSortCreatedAt},
 				},
-				OnChoose: func(id string) { d.setHistorySortMode(engineapi.HistorySearchSort(id)); d.publishView() },
+				OnChoose: func(id string) {
+					d.setHistorySortMode(engineapi.HistorySearchSort(id), d.editSettingsThen)
+					d.publishView()
+				},
 			}).Key("history-sort").Style(style.Margin(0, 6, 0, 0))
 		})
 		k.SegmentedControl(desktopkit.SegmentedControlProps{
@@ -1885,4 +1888,16 @@ func (d *viewState) historySendFinished(outcome delivery.Result) {
 	case delivery.Unqueued:
 		d.toastWarning(d.tr("发送失败"), opts)
 	}
+}
+
+func (d *viewState) leaveHistory() {
+	d.dockPickerOpen = false
+	d.historySendMenu = false
+	d.historyActionsMenu = false
+	d.quickLook = false
+	d.live.releaseSelectedOriginal(&d.historyView)
+}
+
+func (d *viewState) historyOwnsKeys() bool {
+	return d.quickLook || d.tagsOpen || d.tagEditor.open || d.actionResult.open
 }

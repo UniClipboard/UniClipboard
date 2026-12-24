@@ -9,7 +9,7 @@ import (
 // Let preview uploads and the renderer's idle trim settle before returning pages.
 const previewHeapQuietPeriod = 10 * time.Second
 
-func (l *viewBinding) noteHistoryPaint(d *historyView, frameTime time.Time) {
+func (l *viewBinding) noteHistoryPaint(frameTime time.Time) {
 	l.lastHistoryPaint = frameTime
 	if !l.trackPreviewHeap {
 		return
@@ -19,7 +19,7 @@ func (l *viewBinding) noteHistoryPaint(d *historyView, frameTime time.Time) {
 	armed := !l.previewHeapDue.IsZero()
 	l.previewHeapDue = frameTime.Add(previewHeapQuietPeriod)
 	if !armed {
-		l.scheduleWake(d)
+		l.scheduleWake()
 	}
 }
 

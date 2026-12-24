@@ -52,7 +52,7 @@ func (d *viewState) bindSettingsPages() {
 			ui.OnCleanup(d.notifications.Hide)
 		case "diagnostics":
 			d.checkDiagnostics()
-			l.scheduleWake(&d.historyView)
+			l.scheduleWake()
 			ui.OnCleanup(d.diagnostics.Hide)
 		}
 	})

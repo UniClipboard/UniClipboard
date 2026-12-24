@@ -3,6 +3,8 @@ package desktopui
 import (
 	"time"
 
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
+
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	config "github.com/uniclipboard/unic/internal/preferences"
@@ -19,7 +21,7 @@ func (d *historyView) historySortMode() engineapi.HistorySearchSort {
 	return engineapi.HistorySearchSortRecentUse
 }
 
-func (d *historyView) setHistorySortMode(mode engineapi.HistorySearchSort) {
+func (d *historyView) setHistorySortMode(mode engineapi.HistorySearchSort, apply func(form.Edit, func())) {
 	if d == nil || d.live == nil {
 		return
 	}
@@ -30,7 +32,7 @@ func (d *historyView) setHistorySortMode(mode engineapi.HistorySearchSort) {
 	if d.live.Settings.View().Config.Desktop.HistorySortOrDefault() == next {
 		return
 	}
-	d.editSettings(d.live.Settings.HistorySort(next))
+	apply(d.live.Settings.HistorySort(next), nil)
 }
 
 func (d *historyView) entryDisplayDate(v entry) string {

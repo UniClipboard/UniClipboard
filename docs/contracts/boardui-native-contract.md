@@ -15,6 +15,11 @@ The shell owns the single `workspace-shell` split view. Each page supplies
 its layout, content and optional overlay. The Audit page receives traces
 and sends a history ID to the shell for reveal or resend. It owns its
 filters and dialogs. It cannot import the main window or another workspace.
+The shell retires the current page on a route change. A feature supplies
+the confirmation text and the action for the original target. The shell
+accepts only the active request. Escape closes the top dialog before the
+narrow sidebar. Replacing a request, leaving its route, reconnecting or
+closing the window invalidates the previous confirmation.
 Repaint, resize and localization must never repeat a query or write.
 A changed viewport can request an additional page or preview.
 

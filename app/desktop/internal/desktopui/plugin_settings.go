@@ -593,3 +593,34 @@ func (d *viewState) syncPluginPolicy(k desktopkit.Kit, id string, cfg form.Field
 		}).Key("threshold")
 	}).Key("plugin-detail-" + id)
 }
+
+func (d *viewState) leavePlugins() {
+	d.pluginSettings.form = nil
+	d.pluginSettings.channelPair = weTypePairing{}
+	d.toasts.Dismiss(toastIDPluginUnsaved)
+}
+
+func (d *viewState) pluginOwnsEscape() bool {
+	p := &d.pluginSettings
+	return p.manualOpen || p.uninstallOpen || p.rollbackOpen
+}
+
+func (d *viewState) escapePluginWorkspace(c *ui.Context) {
+	if c.ShortcutRepeated() || d.compact && !d.sidebarHidden {
+		return
+	}
+	defer d.publishView()
+	p := &d.pluginSettings
+	if p.id != "" {
+		p.id = ""
+		p.form = nil
+		p.channelPair = weTypePairing{}
+		p.marketDetailOpen = false
+		return
+	}
+	if p.showingMarketplace() && p.marketDetailOpen {
+		p.marketDetailOpen = false
+		return
+	}
+	d.returnToHistory()
+}

@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
@@ -8,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 )
 
@@ -79,6 +81,18 @@ func scenarioHistoryDeleteSelection(t *testing.T) {
 	}
 }
 
+type deletionProbe struct {
+	history.Browser
+	history.Edits
+	history.Completions
+	targets []string
+}
+
+func (p *deletionProbe) PrepareDelete(ids []string) func(context.Context) error {
+	p.targets = slices.Clone(ids)
+	return p.Edits.PrepareDelete(ids)
+}
+
 func scenarioHistoryRangeDelete(t *testing.T, action string) {
 	data := fixtures.Desktop("light")
 	data.Layout = "list"
@@ -92,6 +106,9 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 	}
 	desktop := openFixtureDesktop(t, "history", data)
 	d := desktop.d
+	browser := d.live.History
+	probe := &deletionProbe{Browser: browser, Edits: browser, Completions: browser}
+	d.live.History = probe
 	tt := ui.NewTesterWith(desktop.View, 1200, 800, ui.TesterOptions{})
 	tt.Advance(250 * time.Millisecond)
 	point := func(id string) ui.Point {
@@ -143,13 +160,14 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 	t.Run("selection", func(t *testing.T) { proof.Capture(t, tt) })
 	if action == "button" {
 		tt.Key(0, ui.KeyDelete)
-		if !slices.Equal(d.confirmEntries, want) {
-			t.Fatalf("delete key targets %v", d.confirmEntries)
+		if !slices.Equal(probe.targets, want) {
+			t.Fatalf("delete key targets %v", probe.targets)
 		}
 		if err := tt.Click("取消"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Advance(250 * time.Millisecond)
+		probe.targets = nil
 		if len(d.entries) != 5 || !slices.Equal(d.list.Selection(), want) {
 			t.Fatal("cancel changed history or selection")
 		}
@@ -166,8 +184,8 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 			t.Fatal(err)
 		}
 	}
-	if !slices.Equal(d.confirmEntries, want) {
-		t.Fatalf("confirm %v, want %v", d.confirmEntries, want)
+	if !slices.Equal(probe.targets, want) {
+		t.Fatalf("confirm %v, want %v", probe.targets, want)
 	}
 	tt.Advance(250 * time.Millisecond)
 	if !tt.HasText("删除 3 条历史？") {

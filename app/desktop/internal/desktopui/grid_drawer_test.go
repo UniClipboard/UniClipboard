@@ -463,7 +463,7 @@ func TestHistoryItemContextMenu(t *testing.T) {
 			}
 			openMenu()
 			clickMenu("删除")
-			if d.confirm == "" {
+			if d.confirm == nil {
 				t.Fatal("context menu delete did not open confirmation dialog")
 			}
 		})

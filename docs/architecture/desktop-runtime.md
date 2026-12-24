@@ -332,6 +332,12 @@ The service validates and persists changes. Shared history and plugin records
 live in `internal/localdata`. Display settings and diagnostics use
 `internal/preferences` and `internal/diagnostics`.
 
+Each opening starts one event observer. The main window distributes changes to
+the affected pages. Quick Panel receives history, peer labels and appearance
+without mounting a workspace. Each opening uses one wake timer. The main
+window includes active workspace deadlines in its next wake. All edits in
+one opening use the same admission guard and revision-aware settings writer.
+
 Workers queue results and wake the owner. The owner retires disconnected
 reads before it applies queued replies. It refreshes the affected metadata
 and publishes the new view state. The [retained view](../../app/desktop/internal/desktopui/retained.go)

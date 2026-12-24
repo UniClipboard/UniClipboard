@@ -186,7 +186,7 @@ func scenarioEventWakeup(t *testing.T) {
 	live := desktop.d.live
 	serial := live.appliedSerial
 	live.History.(*historyapp.Session).Schedule(time.Now().Add(50 * time.Millisecond))
-	live.scheduleWake(&desktop.d.historyView)
+	live.scheduleWake()
 	wait("recovery deadline", func() bool {
 		view.Advance(20 * time.Millisecond)
 		return !live.loading && live.History.Deadline().After(time.Now().Add(time.Second))

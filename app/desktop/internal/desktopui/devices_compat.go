@@ -221,8 +221,7 @@ func (d *viewState) renderDeviceCompatPopover(
 }
 
 func (d *viewState) openLocalUpdateCheck() {
-	d.settings.Value = "about"
-	d.switchWorkspace("settings")
+	d.visitSettings("about")
 	if !d.live.busy {
 		d.showUpdateResult(d.live.Updates.Trigger())
 	}

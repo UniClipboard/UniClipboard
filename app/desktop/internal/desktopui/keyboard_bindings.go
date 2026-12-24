@@ -144,12 +144,14 @@ func (d *viewState) runKeyboardAction(actionID string) {
 	switch actionID {
 	case desktopkeys.Settings:
 		if d.page == "settings" {
-			d.page = d.shortcutReturnPage
-			if d.page == "" {
-				d.setWorkspace("history")
+			target := d.shortcutReturnPage
+			if target == "" {
+				target = "history"
 			}
+			d.setWorkspace(target)
 		} else {
-			d.shortcutReturnPage, d.page = d.page, "settings"
+			d.shortcutReturnPage = d.page
+			d.openSettingsSection(d.settings.Value)
 		}
 	case desktopkeys.ZoomIn:
 		d.zoomStep = min(5, d.zoomStep+1)
@@ -274,7 +276,8 @@ func (d *viewState) bindKeyboardCommands() {
 }
 
 func (d *viewState) openHistoryLibrary(id string) {
-	d.page, d.nav.Value = "history", id
+	d.activateWorkspace("history")
+	d.nav.Value = id
 	d.search.tags, d.search.sources, d.notice = nil, nil, ""
 	d.search.favorite = false
 	if d.compact {

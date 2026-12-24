@@ -118,8 +118,8 @@ func (d *viewState) openPluginSettings(instanceID string) {
 	d.tagsOpen = false
 	d.tagEditor = tagEditorState{}
 	d.actionResult = actionResultState{}
-	d.confirm = ""
-	d.page = "plugins"
+	d.confirm = nil
+	d.activateWorkspace("plugins")
 	d.renaming = false
 	d.deviceDetailOpen = false
 	if old := d.pluginSettings.management; old != nil {
@@ -186,4 +186,21 @@ func (d *viewState) settingsWorkspace(k desktopkit.Kit) frame.Workspace {
 			})
 		},
 	}
+}
+
+func (d *viewState) openSettingsSection(section string) {
+	if section == "" || section == "plugins" {
+		section = "general"
+	}
+	if d.page == "settings" && d.settings.Value != section {
+		d.confirm = nil
+	}
+	d.settings.Value = section
+	d.setWorkspace("settings")
+}
+
+func (d *viewState) endShortcutRecording() { d.shortcutEditor = shortcutEditor{} }
+
+func (d *viewState) settingsOwnKeys() bool {
+	return d.live.Updates.ConfirmingAlpha || d.about.manualUpdateOpen || d.backup.confirmOpen || d.shortcutEditor.id != ""
 }

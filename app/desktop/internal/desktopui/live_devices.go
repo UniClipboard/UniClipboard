@@ -2,7 +2,10 @@ package desktopui
 
 import (
 	"context"
+	"strings"
 	"time"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/window"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
@@ -221,4 +224,60 @@ func (d *viewState) refreshLiveDevices(id string) {
 		}
 		l.Events.Request(deviceFields)
 	})
+}
+
+func (d *viewState) projectChannels() {
+	d.channels = d.channels[:0]
+	for _, ch := range d.live.Devices.Channels() {
+		d.channels = append(d.channels, externalChannel{
+			id: ch.ID, name: ch.Name, backendID: ch.BackendID, enabled: ch.Enabled,
+			autoApply: ch.AutoApply, remoteRevocation: ch.RemoteRevocation,
+			revision: ch.Revision, lastSeen: formatSeen(ch.LastSeen), lastError: ch.LastError,
+		})
+	}
+}
+
+func (d *viewState) projectPending() {
+	previous := make(map[uint64]*fingerprintPanelState, len(d.pending))
+	for _, p := range d.pending {
+		previous[p.snapshot.Version] = p.review
+	}
+	d.pending = nil
+	for _, v := range d.live.Devices.Reviews() {
+		review := previous[v.Version]
+		if review == nil {
+			review = newFingerprintPanelState()
+		}
+		d.pending = append(d.pending, pendingDevice{
+			review: review, snapshot: v, id: v.ID, name: v.Name, via: v.Via, byCode: v.ByCode,
+			fingerprint: v.Fingerprint, revision: v.Revision, icon: desktopkit.IconDesktop,
+		})
+	}
+	if d.deviceTask == "invite" && d.matchingInlinePending() != nil {
+		d.clearPairingQR()
+	}
+}
+
+func (d *viewState) applyCandidates(candidates []desktopmodel.DeviceCandidate) {
+	d.candidates = nil
+	for _, c := range candidates {
+		d.candidates = append(d.candidates, deviceCandidate{id: c.ID, name: c.Name, introducer: strings.Join(c.IntroducedBy, "、"), backendID: c.BackendID, icon: desktopkit.IconDesktop})
+	}
+}
+
+func (d *viewState) applyWorkspaceDevices(m window.Metadata) {
+	l := d.live
+	facts := &l.Devices
+	joined := m.Joined
+	if d.deviceName == "" || len(d.devices) > 0 && d.deviceName == d.devices[0].name {
+		d.deviceName = facts.LocalName
+	}
+	d.projectDevices()
+	d.projectChannels()
+	d.projectPending()
+	if joined != "" {
+		d.deviceTask, d.deviceTaskForID = "", ""
+		d.deviceList.Value = joined
+	}
+
 }

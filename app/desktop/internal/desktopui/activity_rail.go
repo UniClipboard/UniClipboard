@@ -68,37 +68,13 @@ func (d *viewState) switchWorkspace(target string) {
 	if target == "audit" && d.audit == nil {
 		return
 	}
-	prevPage := d.page
-	if prevPage == "" {
-		prevPage = "history"
-	}
-	if target == "settings" && d.page != "settings" && d.page != "" {
-		d.prevWorkspace = d.page
-	}
-	d.notice = ""
-	d.shortcutEditor = shortcutEditor{}
-	d.renaming = false
-	d.deviceDetailOpen = false
-	if prevPage != target {
-		switch prevPage {
-		case "history":
-			d.dockPickerOpen = false
-			d.historySendMenu = false
-			d.historyActionsMenu = false
-			d.quickLook = false
-
-			d.live.releaseSelectedOriginal(&d.historyView)
-
+	if target == d.page {
+		switch target {
 		case "devices":
-			d.clearPairingQR()
-		case "plugins":
-			d.pluginSettings.form = nil
-			d.pluginSettings.channelPair = weTypePairing{}
-			d.toasts.Dismiss(toastIDPluginUnsaved)
+			d.resetDeviceNavigation()
+		case "settings":
+			d.endShortcutRecording()
 		}
-	}
-	if d.deviceTask != "" && target != "devices" {
-		d.setDeviceTask("")
 	}
 	switch target {
 	case "history":
@@ -118,11 +94,17 @@ func (d *viewState) switchWorkspace(target string) {
 			d.setWorkspace("audit")
 		}
 	case "settings":
-		d.setWorkspace("settings")
-		if d.settings.Value == "" || d.settings.Value == "plugins" {
-			d.settings.Value = "general"
-		}
+		d.visitSettings(d.settings.Value)
 	}
+}
+
+// Select the section before publishing the visit. A deep link must
+// not briefly mount the previously selected settings page.
+func (d *viewState) visitSettings(section string) {
+	if d.page != "settings" && d.page != "" {
+		d.prevWorkspace = d.page
+	}
+	d.openSettingsSection(section)
 }
 
 func (d *viewState) returnToHistory() {

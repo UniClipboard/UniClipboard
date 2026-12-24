@@ -8,9 +8,28 @@ A case marked NOT_RUN still needs evidence for that endpoint.
 
 ## Next stage
 
-12. Separate navigation, confirmation ownership, metadata and deadlines.
+13. Move the Devices workspace, review state and pairing controls.
 
 ## History
+
+- Stage 12. Each opening starts one observer and combines its own deadlines.
+  The shell retires a route before mounting its replacement. The owner of a
+  destructive action captures its targets before showing the confirmation.
+  The old window retained a delete dialog after external navigation in
+  `20261224T160943Z-12817ae4`. The corrected scenario verifies two separate
+  Escape presses and external navigation without a delete. All 13 selected
+  cases passed in `20261224T164137Z-3affd2a4`. In the expanded run
+  `20261224T165309Z-9ec1f126`, 16 passed and `peer-device-info` timed out
+  waiting for a pending request. The first run did not record admission or
+  the HTTP outcome. The previous stage passed alone and in the same group.
+  With a request count and HTTP status check, the candidate passed all 17
+  cases in `20261224T171746Z-f5850d31` and all six Devices baseline cases
+  in `20261224T172516Z-20efa9f6`. The cause of the first timeout remains
+  unknown. No product workaround, deadline change or automatic retry was
+  introduced. Race checks, 235 launcher and 236 probe tests and 1,320
+  DesignSpec frames passed. After aligning the sample dates and detail
+  readiness, 216 Audit and Quick Panel frames matched the previous stage.
+  These runs used macOS arm64. Native Windows and Linux remain NOT_RUN.
 
 - Stage 11. The Audit page owns its layout, controls, filters, charts and
   dialogs. The main window routes the original history ID and export

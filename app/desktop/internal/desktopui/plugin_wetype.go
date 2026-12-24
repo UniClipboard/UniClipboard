@@ -144,7 +144,7 @@ func (d *viewState) pairWeType(id string, resume bool) {
 	p.attempt = attempt
 	l.startBusy("")
 	defer d.publishView()
-	defer l.scheduleWake(&d.historyView)
+	defer l.scheduleWake()
 	if !l.enqueueWithin(func(ctx context.Context) func() {
 		finish := run(ctx)
 		return func() {

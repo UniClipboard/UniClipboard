@@ -540,6 +540,7 @@ func (d *viewState) matchingInlinePending() *pendingDevice {
 // openPendingDevice navigates directly to Device Management and focuses the
 // requested pending approval (or the first pending approval when id is empty).
 func (d *viewState) openPendingDevice(id string) {
+	d.confirm = nil
 	d.setWorkspace("devices")
 	d.nav.Value = "all"
 	d.setDeviceTask("")
@@ -1228,11 +1229,10 @@ func (d *viewState) trustedDeviceHeader(k desktopkit.Kit, v *device, statusText 
 				if d.live.busy {
 					return
 				}
-				defer d.publishView()
-				d.confirm = fmt.Sprintf(d.tr("移除「%s」？"), v.displayName())
-				d.confirmDesc = d.tr("将撤销此设备的信任并移除全部同步路径。对方需要重新配对并批准。已同步到对方的内容无法撤回。")
-				d.confirmLabel = d.tr("移除设备")
-				d.confirmID = "device:" + v.id
+				d.confirmDeviceEdit(d.live.Devices.Unpair(v.id), "设备已移除",
+					fmt.Sprintf(d.tr("移除「%s」？"), v.displayName()),
+					d.tr("将撤销此设备的信任并移除全部同步路径。对方需要重新配对并批准。已同步到对方的内容无法撤回。"),
+					d.tr("移除设备"))
 			})
 		})
 	})
@@ -1418,10 +1418,10 @@ func (d *viewState) trustedBindingActions(b deviceBinding, k desktopkit.Kit, bus
 			case "remove":
 				if !d.live.busy {
 					chName := d.channelDisplayName(b.instanceID)
-					d.confirm = fmt.Sprintf(d.tr("移除 %s 路径？"), chName)
-					d.confirmDesc = fmt.Sprintf(d.tr("仅移除与「%s」通过 %s 的同步路径。设备信任与其他同步路径将保留，日后可重新配对添加。"), v.displayName(), chName)
-					d.confirmLabel = d.tr("移除路径")
-					d.confirmID = "binding:" + v.id + ":" + b.id
+					d.confirmDeviceEdit(d.live.Devices.RemoveBinding(v.id, b.id), "同步路径已移除",
+						fmt.Sprintf(d.tr("移除 %s 路径？"), chName),
+						fmt.Sprintf(d.tr("仅移除与「%s」通过 %s 的同步路径。设备信任与其他同步路径将保留，日后可重新配对添加。"), v.displayName(), chName),
+						d.tr("移除路径"))
 				}
 			}
 		},
@@ -1666,8 +1666,7 @@ func (d *viewState) bindingFileLimit(chInfo *desktopmodel.SyncChannel, k desktop
 		}).Key("channel-policy").OnClick(func() {
 			defer d.publishView()
 			if builtInPeer {
-				d.switchWorkspace("settings")
-				d.settings.Value = "sync"
+				d.visitSettings("sync")
 			} else {
 				d.openPluginSettings(b.instanceID)
 			}
@@ -1785,15 +1784,24 @@ func (d *viewState) removeExternalChannel(ch *externalChannel) {
 	if d.live.busy {
 		return
 	}
-	defer d.publishView()
-	d.confirm = fmt.Sprintf(d.tr("移除外部渠道「%s」？"), ch.name)
+	description := d.tr("此操作仅从本机移除该外部渠道记录，不影响第三方远端群组状态。")
 	if ch.remoteRevocation {
-		d.confirmDesc = d.tr("将停用并尝试退出远端群组，退出成功后清除本机记录；若退出失败将保留并标示异常。")
-	} else {
-		d.confirmDesc = d.tr("此操作仅从本机移除该外部渠道记录，不影响第三方远端群组状态。")
+		description = d.tr("将停用并尝试退出远端群组，退出成功后清除本机记录；若退出失败将保留并标示异常。")
 	}
-	d.confirmLabel = d.tr("移除渠道")
-	d.confirmID = "channel:" + ch.id
+	d.confirmDeviceEdit(d.live.Devices.RemoveChannel(ch.id), "外部渠道已移除",
+		fmt.Sprintf(d.tr("移除外部渠道「%s」？"), ch.name), description, d.tr("移除渠道"))
+}
+
+// Removal commands capture the displayed target revision before the user decides.
+// Only explicit confirmation admits the command to the shared writer.
+func (d *viewState) confirmDeviceEdit(write devices.Write, notice, title, description, label string) {
+	if write == nil {
+		return
+	}
+	d.ask(desktopkit.AlertDialogProps{
+		Title: title, Description: description, ConfirmLabel: label, Destructive: true,
+		OnConfirm: func() { d.finishDeviceEdit(write, notice) },
+	})
 }
 
 func (d *viewState) inlineRenameBox(k desktopkit.Kit, label, placeholder, hint string, allowEmpty bool, onCommit func(string)) {
@@ -2662,4 +2670,18 @@ func (d *viewState) pairingApproval(k desktopkit.Kit, p pendingDevice, inModal b
 		d.pairingReview(k, p, snapshot, both, busy, submit)
 	}
 	return true
+}
+
+func (d *viewState) resetDeviceNavigation() {
+	d.renaming = false
+	d.deviceDetailOpen = false
+}
+
+func (d *viewState) leaveDevices() {
+	d.resetDeviceNavigation()
+	if d.deviceTask != "" {
+		d.setDeviceTask("")
+	} else {
+		d.clearPairingQR()
+	}
 }

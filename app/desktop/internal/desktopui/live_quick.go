@@ -3,6 +3,9 @@ package desktopui
 import (
 	"cmp"
 	"context"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
+	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	"slices"
 	"time"
 
@@ -28,11 +31,39 @@ type quickLive struct {
 func bindQuick(session window.Panel, theme string, root func(string)) *quickPanelState {
 	p := &quickPanelState{queue: session.Queue, theme: theme, visible: true, hovered: -1, keyboard: true}
 	d := &historyView{isQuickPanel: true, theme: "system", nav: desktopkit.NavState{Value: "all"}, live: bindBrowser(session.Browser)}
-	d.startBrowser(nil)
+	d.applySelection = d.applyPanelSelection
+	d.live.Events.Start(window.Observer{Wake: d.live.wake, Update: d.applyPanelMetadata, Recover: d.projectTheme})
 	d.search.initialized = true
 	benchRegisterView(d)
 	p.live = &quickLive{history: d, root: root, mergeDone: make(chan func(), 4), sendDone: make(chan func(), 4)}
 	return p
+}
+
+func (q *quickLive) editSettings(edit form.Edit, after func()) {
+	d := q.history
+	d.live.submitSettings(edit, refresh.Config, "设置已保存", after, d)
+}
+
+// The cursor and the delayed preview need not point to the same entry.
+func (d *historyView) applyPanelSelection(page desktopmodel.HistoryPage) {
+	if d.selected == "" || d.current() == nil {
+		d.selected = page.Selected
+	}
+}
+
+func (d *historyView) applyPanelMetadata(m window.Metadata) {
+	if m.Fields&refresh.Config != 0 {
+		d.projectTheme()
+	}
+	labelsChanged := d.applyHistoryMetadata(m)
+	if m.Fields&refresh.Devices != 0 {
+		d.live.connected = true
+		labelsChanged = d.projectDevices() || labelsChanged
+	}
+	if labelsChanged {
+		// Repaint labels without publishing a new result page or moving the cursor.
+		d.live.contentSerial++
+	}
 }
 
 // Keep keyboard selection independent of the delayed hover preview.
@@ -49,7 +80,7 @@ func (q *quickLive) advance(p *quickPanelState) {
 	d.browseHistory(history.Reconcile)
 	l.loadDetail(d)
 	l.releasePreviewHeap()
-	l.scheduleWake(d)
+	l.scheduleWake()
 }
 
 func (q *quickLive) poll(p *quickPanelState) {

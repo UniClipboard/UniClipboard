@@ -86,16 +86,8 @@ func (d *historyView) applyHistoryPage(page desktopmodel.HistoryPage, batch []en
 	if anchor != "" && (first >= len(d.entries) || d.entries[first].id != anchor) {
 		d.list.AnchorNextLayout(anchor)
 	}
-	if d.isQuickPanel {
-		// Panel navigation and its delayed preview can point at different IDs.
-		// The panel binding applies the active ID to its own keyboard cursor.
-		if d.selected == "" || d.current() == nil {
-			d.selected = page.Selected
-		}
-		return
-	}
-	if d.workspace != nil {
-		d.workspace.applyListSelection(page)
+	if d.applySelection != nil {
+		d.applySelection(page)
 	}
 }
 

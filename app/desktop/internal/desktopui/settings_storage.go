@@ -20,6 +20,14 @@ type storageSettingsState struct {
 	openMessage string
 }
 
+func (d *viewState) requestClearHistory() {
+	d.ask(desktopkit.AlertDialogProps{
+		Title:        d.tr("删除本机全部历史记录？"),
+		Description:  d.tr("将删除全部本机历史记录及应用管理的图片和文件。此操作无法撤销。源文件和接收目录中的文件会保留。"),
+		ConfirmLabel: d.tr("确认清空"), Destructive: true, OnConfirm: d.clearAllHistory,
+	})
+}
+
 func (d *viewState) clearAllHistory() {
 	l := d.live
 	if l == nil || l.busy {

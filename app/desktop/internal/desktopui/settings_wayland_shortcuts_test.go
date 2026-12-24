@@ -188,7 +188,7 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 	// An accepted shortcut change updates the file before the next render.
 	cfg.Desktop.Shortcuts[desktopkeys.TogglePanel] = []string{"super+v"}
 	fixtureSession(d.live).Settings.Observe(localconfig.State{Revision: "new", Config: cfg})
-	d.applyWorkspaceMetadata(window.Metadata{Fields: refresh.Config})
+	d.applyWindowMetadata(window.Metadata{Fields: refresh.Config})
 	d.publishView()
 	tt.Frame()
 	updated, err := os.ReadFile(managedPath)

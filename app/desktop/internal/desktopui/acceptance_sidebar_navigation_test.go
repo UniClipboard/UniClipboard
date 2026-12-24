@@ -30,6 +30,7 @@ import (
 // or fail to return to history by click or by Escape with no control focused.
 // Drive the complete history fixture, including its actual sidebar and scroll.
 func scenarioSidebarNavigation(t *testing.T) {
+	t.Run("confirmation ownership", checkNavigationConfirmation)
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme+"/devices", func(t *testing.T) { checkSidebarDevices(t, theme) })
 		for _, scale := range []float32{1, 2} {
@@ -399,4 +400,60 @@ func checkSidebarDevices(t *testing.T, theme string) {
 	}
 	tt.MoveTo(ui.Point{X: 500, Y: 400})
 	tt.Advance(time.Second)
+}
+
+// A stale modal must not delete a record from a replacement page. Escape
+// cancels only the top layer and leaves the sidebar and selection intact.
+func checkNavigationConfirmation(t *testing.T) {
+	desktop := openFixtureDesktop(t, "history", fixtures.Desktop("light"))
+	d := desktop.d
+	tt := ui.NewTester(desktop.View, 820, 720)
+	t.Cleanup(tt.Close)
+	tt.Advance(300 * time.Millisecond)
+	if !d.compact || !d.sidebarHidden || d.current() == nil {
+		t.Fatal("expected a narrow history view with a current entry")
+	}
+	id, count := d.selected, len(d.entries)
+	if err := tt.Click("切换侧栏"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(350 * time.Millisecond)
+	if d.sidebarHidden {
+		t.Fatal("narrow sidebar did not open")
+	}
+	open := func() {
+		t.Helper()
+		d.requestEntryDelete(id)
+		tt.Advance(300 * time.Millisecond)
+		if !tt.HasText("删除 1 条历史？") {
+			t.Fatal("delete confirmation did not open")
+		}
+	}
+	open()
+	proof.Capture(t, tt)
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(350 * time.Millisecond)
+	if tt.HasText("删除 1 条历史？") || d.sidebarHidden || d.page != "history" || d.selected != id || d.live.busy || len(d.entries) != count {
+		t.Fatal("one Escape must dismiss only the confirmation")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(350 * time.Millisecond)
+	if !d.sidebarHidden || d.page != "history" {
+		t.Fatal("second Escape must dismiss the sidebar")
+	}
+	open()
+	desktop.OpenFromPanel("settings")
+	desktop.PublishHostState()
+	tt.Advance(350 * time.Millisecond)
+	proof.Capture(t, tt)
+	if _, ok := tt.AccessByRole(ui.RoleButton, "移除"); ok || tt.HasText("删除 1 条历史？") || d.page != "settings" {
+		t.Fatal("external navigation retained a stale deletion")
+	}
+	desktop.OpenFromPanel("main")
+	desktop.PublishHostState()
+	tt.Advance(350 * time.Millisecond)
+	if d.live.busy || d.page != "history" || d.selected != id || len(d.entries) != count || tt.HasText("删除 1 条历史？") {
+		t.Fatal("returning to history revived the old action or changed the original entry")
+	}
+	proof.Capture(t, tt)
 }

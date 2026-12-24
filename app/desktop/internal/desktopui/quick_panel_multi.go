@@ -319,7 +319,7 @@ func (p *quickPanelState) toggleStackDisplayMode() {
 
 func (p *quickPanelState) saveStackMode() {
 	if edit, ready := p.live.history.live.Settings.TakeStackEdit(); ready {
-		p.live.history.editSettingsThen(edit, p.saveStackMode)
+		p.live.editSettings(edit, p.saveStackMode)
 	}
 }
 

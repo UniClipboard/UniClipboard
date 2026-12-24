@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,14 +33,16 @@ import (
 )
 
 // Failure inventory:
-// - Local device lacks a pixel-cat avatar or computer badge, or labels its avatar as a pairing fingerprint.
-// - Local avatar seed reuses a pairing fingerprint or ignores DeviceID domain separation.
-// - Paired devices miss category badges, OS chips, or inspector specs, or guess from device names.
-// - Unknown or omitted device_info fails to fall back to unknown category/OS labels.
-// - Pending requests or external channels render category badges or OS labels.
-// - Fingerprints with the same original five traits render identical coats, omit the coat name, or lose the complete fingerprint.
-// - Live "peers" events fail to update a paired device's device_info in place.
-// - Independent demo/preview fixtures fail to render cleanly in light/dark themes.
+//   - Local device lacks a pixel-cat avatar or computer badge, or labels its avatar as a pairing fingerprint.
+//   - A pairing command can be refused before enqueue, fail at the local API,
+//     or succeed without publishing the pending review.
+//   - Local avatar seed reuses a pairing fingerprint or ignores DeviceID domain separation.
+//   - Paired devices miss category badges, OS chips, or inspector specs, or guess from device names.
+//   - Unknown or omitted device_info fails to fall back to unknown category/OS labels.
+//   - Pending requests or external channels render category badges or OS labels.
+//   - Fingerprints with the same original five traits render identical coats, omit the coat name, or lose the complete fingerprint.
+//   - Live "peers" events fail to update a paired device's device_info in place.
+//   - Independent demo/preview fixtures fail to render cleanly in light/dark themes.
 func scenarioPeerDeviceInfo(t *testing.T) {
 	if err := boardui.LoadFonts(); err != nil {
 		t.Fatal(err)
@@ -111,6 +114,20 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 		_, client, _ := startDaemon("local-host")
 		_, remote, _ := startDaemon("peer-host")
 
+		var submitted, status atomic.Int32
+		client.WrapTransport(func(next http.RoundTripper) http.RoundTripper {
+			return historySendTransport(func(r *http.Request) (*http.Response, error) {
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/peers" {
+					return next.RoundTrip(r)
+				}
+				submitted.Add(1)
+				res, err := next.RoundTrip(r)
+				if res != nil {
+					status.Store(int32(res.StatusCode))
+				}
+				return res, err
+			})
+		})
 		desktop := fixtureDesktop(ctx, client)
 		defer desktop.Close()
 		d := desktop.d
@@ -130,7 +147,8 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				}
 				time.Sleep(20 * time.Millisecond)
 			}
-			t.Fatalf("timed out waiting for %s", label)
+			t.Fatalf("timed out waiting for %s (submitted=%d HTTP=%d busy=%t service reviews=%d displayed=%d)",
+				label, submitted.Load(), status.Load(), d.live.busy, len(d.live.Devices.Reviews()), len(d.pending))
 		}
 
 		spin("initial status", func() bool {
@@ -171,8 +189,20 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 		if ticket == "" {
 			t.Fatalf("remote service did not export a ticket (reason %q, error type %T)", api.ReasonOf(exportErr), exportErr)
 		}
+		backendSelected := d.live.Devices.Pairing.Backend != ""
 		d.pairLive(ticket, "")
-		spin("pending request", func() bool { return !d.live.busy && len(d.pending) == 1 })
+		if !d.live.busy {
+			t.Fatal("Desktop refused the pairing request before admission")
+		}
+		spin("pending request", func() bool {
+			if !d.live.busy && d.live.message != "" {
+				t.Fatalf("pairing failed before approval (submitted=%d HTTP=%d backend selected=%t)", submitted.Load(), status.Load(), backendSelected)
+			}
+			return !d.live.busy && len(d.pending) == 1
+		})
+		if submitted.Load() != 1 || status.Load() < 200 || status.Load() >= 300 {
+			t.Fatalf("expected one successful pairing request (submitted=%d HTTP=%d)", submitted.Load(), status.Load())
+		}
 		pend := d.pending[0]
 		tt.Advance(350 * time.Millisecond)
 		proof.Capture(t, tt)

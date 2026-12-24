@@ -82,7 +82,7 @@ func indicatorDeadline(due, started time.Time) time.Time {
 	return due
 }
 
-func (l *viewBinding) scheduleWake(d *historyView) {
+func (l *viewBinding) scheduleWake() {
 	var due time.Time
 	if !l.History.Busy() && !l.busy {
 		due = earlier(l.History.Deadline(), l.Events.Deadline())
@@ -95,8 +95,8 @@ func (l *viewBinding) scheduleWake(d *historyView) {
 	}
 	due = indicatorDeadline(due, l.detailLoadingSince)
 	due = indicatorDeadline(due, l.busySince)
-	if d.workspace != nil {
-		due = d.workspace.workspaceDeadline(due)
+	if l.workspaceDeadline != nil {
+		due = l.workspaceDeadline(due)
 	}
 	due = earlier(due, l.Delivery.Deadline())
 	l.wakeMu.Lock()

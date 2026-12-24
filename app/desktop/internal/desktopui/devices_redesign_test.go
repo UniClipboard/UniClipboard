@@ -574,12 +574,12 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 		if err := tt.Click("移除设备"); err != nil {
 			t.Fatal(err)
 		}
-		if d.confirm == "" {
+		if d.confirm == nil {
 			t.Fatal("confirm dialog did not open")
 		}
 		tt.Key(0, ui.KeyEscape)
-		if d.page != "devices" || d.confirm != "" {
-			t.Fatalf("Escape with confirm dialog open: page=%q confirm=%q", d.page, d.confirm)
+		if d.page != "devices" || d.confirm != nil {
+			t.Fatalf("Escape with confirm dialog open: page=%q confirmOpen=%t", d.page, d.confirm != nil)
 		}
 
 		// Pairing sheet

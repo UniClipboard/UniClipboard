@@ -311,11 +311,9 @@ func (s *Desktop) SetExternalShortcut(conflicts func() []GlobalShortcutConflict,
 func (s *Desktop) OpenFromPanel(action string) {
 	switch {
 	case action == "settings":
-		s.d.setWorkspace("settings")
-		s.d.settings.Value = "quickPanel"
+		s.d.openSettingsSection("quickPanel")
 	case action == "settings:notifications":
-		s.d.setWorkspace("settings")
-		s.d.settings.Value = "notifications"
+		s.d.openSettingsSection("notifications")
 	case action == "devices":
 		s.d.openPendingDevice("")
 	case strings.HasPrefix(action, "devices:"):

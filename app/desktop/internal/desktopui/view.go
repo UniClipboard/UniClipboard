@@ -2,8 +2,6 @@
 package desktopui
 
 import (
-	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -166,7 +164,7 @@ type historyView struct {
 	selected            string
 	quickLook           bool
 	notice              string
-	workspace           historyWorkspace
+	applySelection      func(desktopmodel.HistoryPage)
 }
 
 type viewState struct {
@@ -217,7 +215,7 @@ type viewState struct {
 	lanScopeReqID, lanScope string
 
 	channels                                                                 []externalChannel
-	confirmEntries                                                           []string
+	confirm                                                                  *desktopkit.AlertDialogProps
 	drawerSwitchDir                                                          int
 	sidebarHidden, detailOpen, inspector, tagsOpen, filterOpen, sortMenuOpen bool
 	narrowSearchOpen, wasNarrow                                              bool
@@ -232,7 +230,7 @@ type viewState struct {
 	compact, ultraNarrow                                                     bool
 	gridSize                                                                 float64
 	deviceTask, deviceTaskForID                                              string
-	fieldError, confirm, confirmDesc, confirmLabel, confirmID                string
+	fieldError                                                               string
 	deviceName                                                               string
 	pending                                                                  []pendingDevice
 	candidates                                                               []deviceCandidate
@@ -280,8 +278,29 @@ func (d *viewState) publishViewState() {
 	}
 }
 
-func (d *viewState) setWorkspace(page string) {
+// Every entry, including a notification or shortcut, retires the old page
+// before publishing its replacement. A resize never takes this path.
+func (d *viewState) activateWorkspace(page string) {
+	if d.page == page {
+		return
+	}
+	d.confirm = nil
+	d.notice = ""
+	switch d.page {
+	case "history":
+		d.leaveHistory()
+	case "devices":
+		d.leaveDevices()
+	case "plugins":
+		d.leavePlugins()
+	case "settings":
+		d.endShortcutRecording()
+	}
 	d.page = page
+}
+
+func (d *viewState) setWorkspace(page string) {
+	d.activateWorkspace(page)
 	d.publishViewState()
 }
 
@@ -311,6 +330,7 @@ func (d *viewState) view() ui.Element {
 	d.bindSettingsPages()
 	ui.OnCleanup(func() {
 		if d.workspaceLayout == workspace {
+			d.confirm = nil
 			d.workspaceLayout = nil
 			d.updates.appearance = nil
 			d.syncWorkspace()
@@ -337,11 +357,10 @@ func (d *viewState) view() ui.Element {
 				d.deviceTaskSheet(k)
 				d.waylandShortcutSheet(k)
 				d.backupImportDialog(k)
-				type confirmation struct{ title, description, label, id string }
-				ui.DynamicOn(func() confirmation {
+				ui.DynamicOn(func() *desktopkit.AlertDialogProps {
 					dialogs.Get()
-					return confirmation{d.confirm, d.confirmDesc, d.confirmLabel, d.confirmID}
-				}, func(_ confirmation) { d.confirmDialog(k) })
+					return d.confirm
+				}, func(request *desktopkit.AlertDialogProps) { d.confirmDialog(k, request) })
 			})
 			if d.decorateRoot != nil {
 				d.decorateRoot(root, theme.scale, theme.dark)
@@ -375,16 +394,14 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 	}
 	ui.DynamicOn(func() shortcuts {
 		d.updates.shell.Signal().Get()
-		if d.quickLook || d.tagsOpen || d.tagEditor.open || d.actionResult.open || d.announcement.detailOpen || d.deviceTask != "" || d.confirm != "" ||
-			d.live.Updates.ConfirmingAlpha || d.about.manualUpdateOpen || d.backup.confirmOpen || (d.page == "audit" && d.audit != nil && d.audit.DialogOpen()) || d.lightweightClose.open {
+		if d.confirm != nil || d.announcement.detailOpen || d.lightweightClose.open || d.deviceTask != "" ||
+			d.historyOwnsKeys() || d.settingsOwnKeys() || d.page == "audit" && d.audit != nil && d.audit.DialogOpen() {
 			return shortcuts{}
 		}
-		editing := d.page == "settings" && d.shortcutEditor.id != ""
 		keys := shortcuts{
-			page:           d.page,
-			commands:       d.live != nil && !editing,
-			settingsEscape: d.page == "settings" && !editing,
-			pluginsEscape:  d.page == "plugins" && !d.pluginSettings.manualOpen && !d.pluginSettings.uninstallOpen && !d.pluginSettings.rollbackOpen,
+			page: d.page, commands: d.live != nil,
+			settingsEscape: d.page == "settings",
+			pluginsEscape:  d.page == "plugins" && !d.pluginOwnsEscape(),
 			devicesEscape:  d.page == "devices",
 		}
 		if keys.commands {
@@ -417,26 +434,6 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 			})
 		}
 	})
-}
-
-func (d *viewState) escapePluginWorkspace(c *ui.Context) {
-	if c.ShortcutRepeated() || d.compact && !d.sidebarHidden {
-		return
-	}
-	defer d.publishView()
-	p := &d.pluginSettings
-	if p.id != "" {
-		p.id = ""
-		p.form = nil
-		p.channelPair = weTypePairing{}
-		p.marketDetailOpen = false
-		return
-	}
-	if p.showingMarketplace() && p.marketDetailOpen {
-		p.marketDetailOpen = false
-		return
-	}
-	d.returnToHistory()
 }
 
 func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
@@ -569,67 +566,34 @@ func (d *viewState) selectEntry(id string) {
 	}
 }
 
-func (d *viewState) requestEntryDelete(id string) {
-	if d.list.Has(id) {
-		d.requestDelete(d.list.Selection())
-		return
-	}
-	d.requestDelete([]string{id})
-}
-
-func (d *viewState) requestDelete(ids []string) {
-	if len(ids) == 0 {
-		return
-	}
-	d.confirm, d.confirmID = fmt.Sprintf(d.tr("删除 %d 条历史？"), len(ids)), ""
-	d.confirmEntries = slices.Clone(ids)
+// The request itself identifies the active confirmation. A delayed dismissal or
+// button from an earlier dialog cannot dismiss or execute its replacement.
+func (d *viewState) ask(request desktopkit.AlertDialogProps) {
+	d.confirm = &request
 	d.publishView()
 }
 
-func (d *viewState) confirmDialog(k desktopkit.Kit) {
-	if d.confirm == "" {
+func (d *viewState) confirmDialog(k desktopkit.Kit, request *desktopkit.AlertDialogProps) {
+	if request == nil {
 		return
 	}
+	dialog := *request
 	open := ui.NewSignal(true)
-	desc := d.confirmDesc
-	if desc == "" {
-		desc = d.tr("删除历史记录及应用管理的内容。此操作无法撤销。")
-
-		if strings.HasPrefix(d.confirmID, "device:") {
-			desc = d.tr("将撤销此设备的信任并移除全部同步路径。对方需要重新配对并批准。已同步到对方的内容无法撤回。")
-		}
-	}
-	confirmLabel := d.confirmLabel
-	if confirmLabel == "" {
-		confirmLabel = d.tr("移除")
-	}
+	dialog.Open = open
+	dialog.CancelLabel = d.tr("取消")
 	ui.Watch(open.Get, func(show, wasOpen bool) {
-		if !show && wasOpen {
-			d.confirm, d.confirmDesc, d.confirmLabel, d.confirmID = "", "", "", ""
-			d.confirmEntries = nil
+		if !show && wasOpen && d.confirm == request {
+			d.confirm = nil
 			d.publishView()
 		}
 	})
-	k.AlertDialog(desktopkit.AlertDialogProps{
-		Open: open, Title: d.confirm, Description: desc, ConfirmLabel: confirmLabel,
-		CancelLabel: d.tr("取消"), Destructive: true, OnConfirm: d.applyConfirmation,
-	}, nil)
-
-}
-
-func (d *viewState) applyConfirmation() {
-	switch {
-	case d.confirmID == "history:clear-all":
-		d.clearAllHistory()
-	case strings.HasPrefix(d.confirmID, "device:"):
-		d.finishDeviceEdit(d.live.Devices.Unpair(strings.TrimPrefix(d.confirmID, "device:")), "设备已移除")
-	case strings.HasPrefix(d.confirmID, "binding:"):
-		deviceID, bindingID, _ := strings.Cut(strings.TrimPrefix(d.confirmID, "binding:"), ":")
-		d.finishDeviceEdit(d.live.Devices.RemoveBinding(deviceID, bindingID), "同步路径已移除")
-	case strings.HasPrefix(d.confirmID, "channel:"):
-		d.finishDeviceEdit(d.live.Devices.RemoveChannel(strings.TrimPrefix(d.confirmID, "channel:")), "外部渠道已移除")
-	default:
-		ids := d.confirmEntries
-		d.deleteLiveEntries(ids, func() { d.live.History.ConfirmDeleted(ids) })
+	dialog.OnConfirm = func() {
+		if d.confirm != request || d.live.Context.Err() != nil {
+			return
+		}
+		d.confirm = nil
+		request.OnConfirm()
+		d.publishView()
 	}
+	k.AlertDialog(dialog, nil)
 }

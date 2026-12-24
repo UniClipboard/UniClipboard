@@ -403,7 +403,7 @@ func (p *quickPanelState) tickPanel(m *qpPanelMount) {
 	if !p.queryDue.IsZero() && !p.now.Before(p.queryDue) {
 		p.queryDue = time.Time{}
 		p.applySearch()
-		p.live.history.live.scheduleWake(p.live.history)
+		p.live.history.live.scheduleWake()
 	}
 	if !p.previewDue.IsZero() && !p.now.Before(p.previewDue) {
 		prevPreview := p.previewID
@@ -1087,7 +1087,7 @@ func (p *quickPanelState) toggleHistorySort() {
 	if p.sortByCreatedAt() {
 		next = engineapi.HistorySearchSortRecentUse
 	}
-	p.live.history.setHistorySortMode(next)
+	p.live.history.setHistorySortMode(next, p.live.editSettings)
 	p.queryDue = time.Time{}
 	p.applySearch()
 	p.update()

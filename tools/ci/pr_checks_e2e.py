@@ -23,6 +23,8 @@ FULL = DESKTOP + " desktop_e2e headless unicd_memory"
 def exercise(repo, results):
     workflow = load_yaml(WORKFLOW)
     jobs = workflow["jobs"]
+    if jobs["audit"]["if"] != "${{ !cancelled() && needs.changes.outputs.audit == 'true' }}":
+        raise AssertionError("the independent race job must follow the plan")
     detect = next(s["run"] for s in jobs["changes"]["steps"] if s.get("id") == "classify")
     # This tiny tree has no buildable apps. pr_selection_e2e.py runs discovery on a real checkout.
     detect = detect.replace("--discover ", "")
@@ -65,7 +67,7 @@ def exercise(repo, results):
     git("commit", "-qm", "base")
     base = git("rev-parse", "HEAD")
 
-    def preview(changes, *, mode=False, link=False, replace=None, advance=False):
+    def preview(changes, *, mode=False, link=False, replace=None, advance=False, sampled=False):
         git("checkout", "-q", "--detach", base)
         for path, value in changes.items():
             put(path, value)
@@ -76,7 +78,13 @@ def exercise(repo, results):
             (repo / PAGE).symlink_to("link.md")
         if changes:
             git("add", "-A", "--", *changes)
-        head = git("commit-tree", git("write-tree"), "-p", base, "-m", "feature")
+        tree = git("write-tree")
+        for index in range(512):
+            head = git("commit-tree", tree, "-p", base, "-m", f"feature {index}")
+            if head.endswith("0") == sampled:
+                break
+        else:
+            raise AssertionError("could not create the requested PR head sample")
         count = git("diff", "--name-only", "-M", "-z", base, head).count("\0")
         if replace:
             git("restore", "--staged", "--worktree", "--source", base, "--", *changes)
@@ -128,10 +136,22 @@ def exercise(repo, results):
             raise AssertionError(f"{name} is bound to the wrong tree or attempt")
         if report["run"] != env["GITHUB_RUN_ID"] or set(report["jobs"]) != set(jobs):
             raise AssertionError(f"{name} has an incomplete plan")
+        if report["jobs"]["audit"]["scope"] != ("run" if "audit" in wanted else "off"):
+            raise AssertionError(f"{name} has the wrong independent race scope")
         if "FORGED" in summary.read_text().splitlines() or "<details>" in summary.read_text():
             raise AssertionError(f"{name} has incomplete or unsafe summary")
         results[name] = report
 
+    release = {"release/products.toml": "edit", "release/changelogs/android/v3.8.0-build.263.md": "edit",
+               "release/changelogs/android/v3.8.0-build.263.zh.md": "edit"}
+    branch = "release/android-alpha-v3.8.0-build.263"
+    check("release-metadata", preview(release), "", GITHUB_HEAD_REF=branch)
+    check("sampled-docs", preview({PAGE: "edit"}, sampled=True), "")
+    check("release-code", preview({**release, "engine/options.go": "edit"}),
+          "lint test desktop_ui desktop_idle_memory desktop_e2e headless unicd_memory audit", GITHUB_HEAD_REF=branch)
+    check("sampled-code", preview({KIT: "edit"}, sampled=True), DESKTOP + " desktop_race_only audit")
+    check("release-preflight", preview({KIT: "edit"}), DESKTOP + " desktop_e2e",
+          GITHUB_HEAD_REF=branch, RULES='[{"type":"merge_queue"}]')
     for path, expected in (
         (".golangci-strict.yml", "lint"),
         ("tools/ci/install-cjk-fonts.sh", "test desktop_ui full_designspec"),
@@ -171,7 +191,7 @@ def exercise(repo, results):
             raise AssertionError(f"main push cannot reach detection for {path}")
     check("push-recorder", preview({"tools/uipreview/plan.mjs": "edit"}), "lint test", EVENT_NAME="push")
     planner = "tools/ci/pr_changes.py"
-    check("planner", preview({planner: (ROOT / planner).read_text() + "\n"}), FULL + " compare")
+    check("planner", preview({planner: (ROOT / planner).read_text() + "\n"}), FULL + " compare audit")
     root = DESKTOP + " desktop_e2e"
     direct = root + " desktop_race_only"
     check("component", preview({KIT: "edit"}), DESKTOP + " desktop_race_only")
@@ -220,7 +240,7 @@ def exercise(repo, results):
     check("multiple-rules-responses", event, None, RULES="[]\n[]")
     check("empty-rule-type", event, None, RULES='[{"type":""}]')
     check("bad-group", event, None, EVENT_NAME="merge_group", GROUP_BASE="0" * 40)
-    check("manual", event, FULL, EVENT_NAME="workflow_dispatch")
+    check("manual", event, FULL + " audit", EVENT_NAME="workflow_dispatch")
     check("push-no-base", event, FULL, EVENT_NAME="push", PUSH_BEFORE="0" * 40)
     check("push-bad-base", event, FULL, EVENT_NAME="push", PUSH_BEFORE="1" * 40)
     for name, before, after in (

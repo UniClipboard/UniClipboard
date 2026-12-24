@@ -208,9 +208,9 @@ Inspect `candidate/<id>/1/report.json` for native details. Keep the system
 clipboard unchanged throughout a measurement.
 
 The `Bench memory (macOS ARM64)` job runs the selected workloads in order
-through `./bench`. Either a service or Desktop memory selection includes
+through `./bench`. Same-repository PRs use the disposable macOS VM. Fork PRs and merge groups use GitHub-hosted macOS. Either a service or Desktop memory selection includes
 Helper once, on PRs and merge groups. A complete service memory regression
-gets one bounded retry because hosted macOS memory runs can vary between
+gets one bounded retry because macOS memory runs can vary between
 identical virtual machines. The first failed run remains under `first/` in
 the artifact. A second regression fails the shared job. Execution failures
 that do not produce a complete regression are not retried. Later selected

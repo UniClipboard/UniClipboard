@@ -45,7 +45,7 @@ func TestProcessPanelReopenResetsSelectionToFirstRow(t *testing.T) {
 	q1.live.history.entries = entries
 	q1.live.history.live.loaded = true
 	q1.live.history.live.appliedSerial = 1
-	q1.live.advance(q1)
+	q1.live.poll(q1)
 	if q1.selected != 0 || q1.active() == nil || q1.active().id != "hist-00" {
 		t.Fatalf("initial selection = (%d, %v), want (0, hist-00)", q1.selected, q1.active())
 	}
@@ -78,7 +78,7 @@ func TestProcessPanelReopenResetsSelectionToFirstRow(t *testing.T) {
 	q2.live.history.entries = entries
 	q2.live.history.live.loaded = true
 	q2.live.history.live.appliedSerial = 1
-	q2.live.advance(q2)
+	q2.live.poll(q2)
 
 	if q2.selected != 0 || q2.active() == nil || q2.active().id != "hist-00" {
 		t.Fatalf("reopen selection = (%d, %v), want (0, hist-00)", q2.selected, q2.active())

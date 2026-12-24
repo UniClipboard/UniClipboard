@@ -674,6 +674,18 @@ already-published stable release. It binds the offer to the authenticated
 registration digest. It downloads the exact release assets, matches the GitHub
 catalogue to the origin publication receipt, and signs the files with the
 pinned v1 signer. The workflow tests both source versions on all six targets.
+
+The combined `darwin-aarch64` job can run in a disposable Apple silicon VM.
+Before setting `UNIC_MACBOOK_LEGACY=on`, provision Go, Python 3.13 and `gh`
+in the guest and allow the `legacy` role for job `native` in the external
+controller. Accept only `workflow_dispatch` on protected upstream `main`
+from `release-cli.yml` or `prepare-legacy-desktop-alpha.yml`. The label is
+`unic-mac-<run_id>-<run_attempt>-legacy`. Joint Alpha and Stable runs use
+the release plan's validated commit, including an ancestor of the dispatch
+revision. Manual verification uses the dispatch revision. Recovery runs,
+signing and staging stay hosted. Unset the opt-in or set `UNIC_MACBOOK=off`
+to restore hosted scheduling for new runs. Cancel queued jobs separately.
+
 The native jobs verify the old and new signatures, replace an isolated
 installation, verify the restart entry and explicitly migrate synthetic
 clipboard history. The Windows replacement check uses the version and build

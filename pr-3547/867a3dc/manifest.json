@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-25T18:55:56Z",
+  "generatedAt": "2026-12-25T19:22:21Z",
   "source": "llm-grounded",
   "model": "gpt-6-luna",
   "coverage": "supported",
-  "summary": "Cue 的展示与状态处理改由常驻 Helper 的原生窗口承载，影响动作提示及接收提示的呈现；其余改动主要涉及原生宿主、进程与快捷键行为。",
+  "summary": "本次改动重构了 Cue 的呈现与生命周期，并调整快捷面板、Stack 和快捷键相关行为；预览宿主可覆盖这些可见交互，但不能验证原生系统集成。",
   "changedFiles": [
     "app/desktop/AGENTS.md",
     "app/desktop/README.md",
@@ -137,41 +137,64 @@
   "impactedAreas": [
     {
       "surface": "cue",
-      "reason": "Cue 展示逻辑与布局、调色板及状态呈现有所调整；预览宿主支持观察动作提示。"
+      "reason": "Cue 的状态协调、布局、调色板和呈现逻辑有较大调整，影响动作提示的外观与交互。"
     },
     {
       "surface": "receive-cue",
-      "reason": "接收状态快照及 Cue 展示路径调整；预览宿主可呈现模拟接收进度提示。"
+      "reason": "接收快照与 Cue 原生窗口呈现相关代码有变更，接收进度提示属于可预览的受影响界面。"
+    },
+    {
+      "surface": "quick-panel",
+      "reason": "快捷面板的原生打开、定位、按键与保持进度相关实现有所调整。"
+    },
+    {
+      "surface": "stack",
+      "reason": "Stack 宿主剪贴板与协调逻辑有变更，可能影响选择下一项后的序号和预览更新。"
+    },
+    {
+      "surface": "stack-cursor",
+      "reason": "Stack 光标相关入口与协调逻辑调整，适合检查悬浮卡片及当前项展示。"
+    },
+    {
+      "surface": "settings",
+      "reason": "快捷键编辑与保持时长建议相关实现及验收用例有调整。"
     }
   ],
   "reviewHints": [
-    "检查动作提示胶囊在展示、悬停和关闭时的层级与反馈是否清晰。",
-    "检查接收提示中的进度、设备信息和取消操作是否仍易于辨识；原生窗口生命周期、系统托盘及 OS 权限行为不在此预览覆盖范围内。"
+    "重点检查 Cue 主次动作、关闭反馈及接收进度状态是否清晰；预览不代表 cuenative 原生绘制、平台输入或窗口生命周期的真实效果。",
+    "重点检查快捷面板键盘切换与 Stack 当前项更新；系统托盘、原生权限、全局快捷键注册及后台服务联动不在预览宿主覆盖范围内。"
   ],
   "scenarios": [
     {
       "id": "cue-light",
-      "title": "动作提示胶囊交互（浅色）",
+      "title": "动作提示交互与状态（浅色）",
       "page": "cue",
       "theme": "light",
       "width": 1280,
       "height": 780,
       "pixelScale": 2,
-      "durationSec": 3.339551621,
+      "durationSec": 3.367668947,
       "mp4": "cue-light.mp4",
       "gif": "cue-light.gif",
       "screenshots": [
         {
-          "file": "cue-light-01-step-2.png",
-          "name": "step-2",
-          "caption": "记录胶囊布局及主次动作的初始呈现。",
+          "file": "cue-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "记录主动作悬停状态与层级表现。",
           "width": 1036,
           "height": 200
         },
         {
-          "file": "cue-light-02-step-4.png",
-          "name": "step-4",
-          "caption": "记录主动作悬停反馈及布局变化。",
+          "file": "cue-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "记录次动作悬停状态与层级表现。",
+          "width": 1036,
+          "height": 200
+        },
+        {
+          "file": "cue-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "记录关闭按钮的悬停状态。",
           "width": 1036,
           "height": 200
         }
@@ -179,71 +202,70 @@
       "steps": [
         {
           "action": "observe",
-          "caption": "观察动作提示胶囊的整体布局与当前状态。",
-          "status": "ok"
-        },
-        {
-          "action": "screenshot",
-          "caption": "记录胶囊布局及主次动作的初始呈现。",
-          "target": "cue-light-01-step-2.png",
+          "caption": "观察动作提示整体布局与主次动作排列。",
           "status": "ok"
         },
         {
           "action": "hover",
-          "caption": "悬停主动作，观察动作反馈。",
+          "caption": "悬停主动作，检查胶囊反馈。",
           "target": "打开链接",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "记录主动作悬停反馈及布局变化。",
-          "target": "cue-light-02-step-4.png",
+          "caption": "记录主动作悬停状态与层级表现。",
+          "target": "cue-light-01-step-3.png",
           "status": "ok"
         },
         {
           "action": "hover",
-          "caption": "悬停次动作，观察动作反馈。",
+          "caption": "悬停次动作，检查反馈是否与主动作区分。",
           "target": "生成二维码",
           "status": "ok"
         },
         {
+          "action": "screenshot",
+          "caption": "记录次动作悬停状态与层级表现。",
+          "target": "cue-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
           "action": "hover",
-          "caption": "悬停关闭按钮，观察其悬停表现。",
+          "caption": "悬停关闭按钮，检查关闭状态反馈。",
           "target": "关闭",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录关闭按钮的悬停状态。",
+          "target": "cue-light-03-step-7.png",
           "status": "ok"
         }
       ]
     },
     {
       "id": "receive-cue-light",
-      "title": "文件接收进度提示（浅色）",
+      "title": "接收进度与取消反馈",
       "page": "receive-cue",
       "theme": "light",
       "width": 1280,
       "height": 780,
       "pixelScale": 2,
-      "durationSec": 3.040375004,
+      "durationSec": 3.800167293,
       "mp4": "receive-cue-light.mp4",
       "gif": "receive-cue-light.gif",
       "screenshots": [
         {
           "file": "receive-cue-light-01-step-2.png",
           "name": "step-2",
-          "caption": "记录浅色接收提示的整体呈现。",
+          "caption": "记录接收状态与设备信息的当前呈现。",
           "width": 948,
           "height": 200
         },
         {
-          "file": "receive-cue-light-02-step-4.png",
-          "name": "step-4",
-          "caption": "记录进度与文件大小信息的显示效果。",
-          "width": 948,
-          "height": 200
-        },
-        {
-          "file": "receive-cue-light-03-step-6.png",
+          "file": "receive-cue-light-02-step-6.png",
           "name": "step-6",
-          "caption": "记录取消按钮及其与进度信息的相对位置。",
+          "caption": "记录进度、设备信息和取消入口的整体布局。",
           "width": 948,
           "height": 200
         }
@@ -251,62 +273,173 @@
       "steps": [
         {
           "action": "observe",
-          "caption": "观察接收提示整体布局，确认文件数量与来源设备信息是否清晰。",
+          "caption": "查看接收文件数量与来源设备信息。",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "记录浅色接收提示的整体呈现。",
+          "caption": "记录接收状态与设备信息的当前呈现。",
           "target": "receive-cue-light-01-step-2.png",
           "status": "ok"
         },
         {
           "action": "observe",
-          "caption": "检查 60% 进度与已接收/总量信息是否容易辨认。",
-          "status": "ok"
-        },
-        {
-          "action": "screenshot",
-          "caption": "记录进度与文件大小信息的显示效果。",
-          "target": "receive-cue-light-02-step-4.png",
+          "caption": "查看接收进度百分比是否清晰可辨。",
           "status": "ok"
         },
         {
           "action": "observe",
-          "caption": "检查“放弃接收”按钮是否清晰可辨；不触发取消。",
+          "caption": "核对已接收与总文件大小信息。",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "确认取消按钮的文案与位置是否易于辨认。",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "记录取消按钮及其与进度信息的相对位置。",
-          "target": "receive-cue-light-03-step-6.png",
+          "caption": "记录进度、设备信息和取消入口的整体布局。",
+          "target": "receive-cue-light-02-step-6.png",
           "status": "ok"
         }
       ]
     },
     {
+      "id": "quick-panel-light",
+      "title": "快捷面板搜索与键盘选择",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 2.586849767,
+      "mp4": "quick-panel-light.mp4",
+      "gif": "quick-panel-light.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "记录快捷面板紧凑搜索状态与当前列表呈现。",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查键盘选择后的当前项高亮或状态变化。",
+          "width": 1640,
+          "height": 822
+        },
+        {
+          "file": "quick-panel-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录连续键盘切换后的列表状态。",
+          "width": 1640,
+          "height": 822
+        },
+        {
+          "file": "quick-panel-light-04-step-8.png",
+          "name": "step-8",
+          "caption": "记录当前键盘选择反馈",
+          "width": 1640,
+          "height": 822
+        },
+        {
+          "file": "quick-panel-light-05-step-10.png",
+          "name": "step-10",
+          "caption": "记录切换后的当前项反馈",
+          "width": 1640,
+          "height": 822
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "记录快捷面板紧凑搜索状态与当前列表呈现。",
+          "target": "quick-panel-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "聚焦搜索框，准备检查键盘导航反馈。",
+          "target": "搜索快捷面板",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "向下移动一次，观察当前条目反馈。",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查键盘选择后的当前项高亮或状态变化。",
+          "target": "quick-panel-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "继续向下切换，确认当前项反馈随选择更新。",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录连续键盘切换后的列表状态。",
+          "target": "quick-panel-light-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察当前紧凑搜索界面与条目状态",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前键盘选择反馈",
+          "target": "quick-panel-light-04-step-8.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "继续向下切换当前条目",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录切换后的当前项反馈",
+          "target": "quick-panel-light-05-step-10.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\"",
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\"",
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\""
+      ]
+    },
+    {
       "id": "stack-light",
-      "title": "悬浮 Stack 控制条",
+      "title": "Stack 控制条选择更新",
       "page": "stack",
       "theme": "light",
-      "width": 1200,
-      "height": 760,
+      "width": 1280,
+      "height": 780,
       "pixelScale": 2,
-      "durationSec": 2.953153699,
+      "durationSec": 2.147272412,
       "mp4": "stack-light.mp4",
       "gif": "stack-light.gif",
       "screenshots": [
         {
           "file": "stack-light-01-step-2.png",
           "name": "step-2",
-          "caption": "记录点击前的序号、标题与预览提示。",
+          "caption": "记录点击前的序号和预览状态。",
           "width": 1208,
           "height": 248
         },
         {
-          "file": "stack-light-02-step-4.png",
-          "name": "step-4",
-          "caption": "检查切换后的序号与预览内容。",
+          "file": "stack-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "检查当前序号与预览内容是否同步更新。",
           "width": 1208,
           "height": 248
         }
@@ -314,57 +447,52 @@
       "steps": [
         {
           "action": "observe",
-          "caption": "观察悬浮 Stack 控制条及当前记录。",
+          "caption": "确认 Stack 控制条与当前记录信息。",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "记录点击前的序号、标题与预览提示。",
+          "caption": "记录点击前的序号和预览状态。",
           "target": "stack-light-01-step-2.png",
           "status": "ok"
         },
         {
           "action": "click",
-          "caption": "点击“下一张”切换当前记录。",
+          "caption": "点击下一张，切换当前记录。",
           "target": "下一张",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "检查切换后的序号与预览内容。",
-          "target": "stack-light-02-step-4.png",
-          "status": "ok"
-        },
-        {
-          "action": "observe",
-          "caption": "确认控制条显示的当前项和下一张提示已更新。",
+          "caption": "检查当前序号与预览内容是否同步更新。",
+          "target": "stack-light-02-step-5.png",
           "status": "ok"
         }
       ]
     },
     {
       "id": "stack-cursor-light",
-      "title": "悬浮 Stack 光标卡片",
+      "title": "Stack 光标卡片状态",
       "page": "stack-cursor",
       "theme": "light",
-      "width": 1200,
-      "height": 760,
+      "width": 1280,
+      "height": 780,
       "pixelScale": 2,
-      "durationSec": 2.1656641949999997,
+      "durationSec": 2.169513104,
       "mp4": "stack-cursor-light.mp4",
       "gif": "stack-cursor-light.gif",
       "screenshots": [
         {
           "file": "stack-cursor-light-01-step-2.png",
           "name": "step-2",
-          "caption": "记录卡片、当前项及猫咪的位置。",
+          "caption": "截图记录卡片堆叠、当前项标识和猫咪位置。",
           "width": 612,
           "height": 340
         },
         {
           "file": "stack-cursor-light-02-step-4.png",
           "name": "step-4",
-          "caption": "截图记录悬停后的提示与卡片位置。",
+          "caption": "截图记录悬停后的卡片呈现。",
           "width": 612,
           "height": 340
         }
@@ -372,24 +500,77 @@
       "steps": [
         {
           "action": "observe",
-          "caption": "观察悬浮堆叠卡片的整体布局与当前显示内容。",
+          "caption": "观察 Stack 光标卡片整体布局与当前状态。",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "记录卡片、当前项及猫咪的位置。",
+          "caption": "截图记录卡片堆叠、当前项标识和猫咪位置。",
           "target": "stack-cursor-light-01-step-2.png",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "截图记录悬停后的提示与卡片位置。",
+          "caption": "截图记录悬停后的卡片呈现。",
           "target": "stack-cursor-light-02-step-4.png",
           "status": "ok"
         },
         {
           "action": "observe",
-          "caption": "继续观察当前项和猫咪的位置是否清晰可见。",
+          "caption": "确认当前项标识与猫咪位置，结束检查。",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-light",
+      "title": "快捷键设置与保持时长",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.076348224,
+      "mp4": "settings-light.mp4",
+      "gif": "settings-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前设置页状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看快捷键设置页面及保持时长相关内容。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前位于设置页面。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前设置页状态。",
+          "target": "settings-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开快捷键设置。",
+          "target": "快捷键",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看快捷键设置页面及保持时长相关内容。",
+          "target": "settings-light-02-step-4.png",
           "status": "ok"
         }
       ]

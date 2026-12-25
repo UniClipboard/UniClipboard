@@ -150,6 +150,8 @@ try:
                 "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
             }
 
+        delta_requests = []
+        delta_bases = []
         class Server(BaseHTTPRequestHandler):
             def log_message(self, *args):
                 pass
@@ -191,6 +193,11 @@ try:
                     return self.send(404, {"message": "Not Found"})
                 if path.startswith("/api/") and not self.access():
                     return self.send(403, {})
+                if path == "/api/desktop/delta-bases":
+                    query = parse_qs(urlparse(self.path).query)
+                    assert query == {"version": ["2.0.0"], "buildNumber": ["1"]}
+                    delta_requests.append(query)
+                    return self.send(200, {"data": {"bases": delta_bases}})
                 if path in ("/api/contract", "/contract"):
                     return self.send(
                         200, {"buildIdentity": contract, "products": ["desktop"]}
@@ -766,6 +773,36 @@ try:
         run(with_delta)
         assert len(writes) == previous
         report["checks"].append("one verified signed patch per exact base, immutable publication and repeatable read-back")
+
+        objects.clear()
+        writes.clear()
+        registrations.clear()
+        delta_requests.clear()
+        delta_bases.extend([
+            dict(version="1.9.0", buildNumber="1"),
+            dict(version="1.9.0", buildNumber="1"),
+            dict(version="1.8.0", buildNumber="3"),
+        ])
+        old_prefix = "artifacts/desktop/1.9.0/build.1/"
+        objects[old_prefix + "release-manifest.json"] = prior.read_bytes()
+        objects[old_prefix + old.name] = old.read_bytes()
+        automatic = command + ["--auto-deltas"]
+        run(automatic)
+        assert len(delta_requests) == 1
+        assert objects["artifacts/desktop/2.0.0/build.1/desktop-update-v1.json"] == signed
+        release.save(out / "registration.json", registrations[0])
+        registered, = registrations[0]["deltas"]
+        assert registered["platform"] == "linux-amd64"
+        assert registered["sha256"] == patch["sha256"]
+        assert registered["r2Key"] == urlparse(patch["downloadUrl"]).path.lstrip("/")
+        assert registered["filename"] == "linux-amd64-from-1.9.0-build.1.delta"
+        delta_bases.clear()
+        del objects[old_prefix + old.name]
+        del objects[old_prefix + "release-manifest.json"]
+        previous = len(writes)
+        run(automatic)
+        assert len(delta_requests) == 1 and len(writes) == previous
+        report["checks"].append("authenticated channel history, unavailable base omitted, patch registration and retry after history change")
 
         server.shutdown()
         server.server_close()

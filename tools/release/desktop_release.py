@@ -625,14 +625,37 @@ def publish_catalogue(args, directory):
     files.append((prefix + manifest.name, manifest))
     signed = Path(args.receipt).resolve().parent / "desktop-update-v1.json"
     patches = {}
-    if args.delta_base:
+    extra = []
+    if args.delta_base or args.auto_deltas:
         import desktop_delta
-        patches, extra = desktop_delta.prepare(
-            directory, args.delta_base, manifest, m["update_public_key"],
-            private_key, public, prefix, TARGETS,
-        )
+        prior_selection = desktop_delta.existing(
+            directory, client, args.bucket, prefix, m["update_public_key"], body
+        ) if args.auto_deltas else None
+        if prior_selection is not None:
+            patches, extra = prior_selection
+        else:
+            bases = [(prior, TARGETS) for prior in args.delta_base]
+            if args.auto_deltas:
+                route = f"/api/desktop/delta-bases?version={m['version']}&buildNumber={m['build_number']}"
+                bases = desktop_delta.discover(
+                    directory, client, args.bucket, TARGETS,
+                    lambda: request(admin, route, access=True, fixture=args.fixture),
+                )
+            if bases:
+                budget = MAX_UPDATER_TOTAL_SIZE - sum(a["size"] for a in body["artifacts"])
+                patches, extra = desktop_delta.prepare(
+                    directory, bases, manifest, m["update_public_key"],
+                    private_key, public, prefix, budget,
+                )
         files.extend(extra)
     sign_update_manifest(body, m["update_public_key"], signed, private_key, patches)
+    if patches:
+        body["deltas"] = [
+            {**{k: patch[k] for k in ("from", "format", "downloadUrl", "size", "sha256", "signature")},
+             "platform": platform, "filename": patch["downloadUrl"].rsplit("/", 1)[1],
+             "r2Key": patch["downloadUrl"].removeprefix(public + "/")}
+            for platform, entries in patches.items() for patch in entries
+        ]
     files.append((prefix + signed.name, signed))
     expected = {key: package.sha(path) for key, path in files}
     from botocore.exceptions import ClientError
@@ -686,7 +709,10 @@ def publish_catalogue(args, directory):
         missing = [
             entry for entry, found in zip(files, present, strict=True) if not found
         ]
-        list(executor.map(store, missing))
+        # Publish the immutable selector only after all referenced objects exist.
+        list(executor.map(store, (entry for entry in missing if entry[1] != signed)))
+        if files[-1] in missing:
+            store(files[-1])
         if any(package.sha(path) != expected[key] for key, path in files):
             raise ValueError("candidate changed during publication")
         result = request(admin, "/api/releases/register", body, access=True)["data"]
@@ -865,7 +891,9 @@ def main():
             s.add_argument("--cli-manifest")
             s.add_argument("--notes", required=True)
             s.add_argument("--published-at", default="")
-            s.add_argument("--delta-base", type=Path, action="append", default=[],
+            delta = s.add_mutually_exclusive_group()
+            delta.add_argument("--auto-deltas", action="store_true")
+            delta.add_argument("--delta-base", type=Path, action="append", default=[],
                            help="Frozen previous Desktop catalogue with local signed archives")
         else:
             s.add_argument("--publication", required=True)

@@ -98,7 +98,7 @@ jobs:
       actions: read
     runs-on: ubuntu-24.04
     environment: Production
-    timeout-minutes: 60
+    timeout-minutes: 180
     outputs:
       published_tag: ${{ steps.published_tag.outputs.tag }}
     env:
@@ -257,7 +257,7 @@ jobs:
           PYNOTES
           args=()
           if [[ "$OPERATION" == publish ]]; then
-            args+=(--publish-origin dist/publication.json)
+            args+=(--publish-origin dist/publication.json --auto-deltas)
           fi
           python3 "$RELEASE_TOOLS/release/github_desktop.py" draft --manifest dist/catalogue/release-manifest.json --cli-manifest dist/cli-input/release-manifest.json --template "$DESKTOP_TEMPLATE" --source-root "$DESKTOP_SOURCE_ROOT" --output dist/github-page --channel "$CHANNEL" --previous-tag "$PREVIOUS_TAG" --generated-notes dist/generated-notes.md "${args[@]}"
       - name: Verify production Desktop aggregate registration boundary
@@ -315,7 +315,7 @@ jobs:
           R2_ENDPOINT: ${{ vars.R2_RELEASE_ENDPOINT }}
           RELEASE_ADMIN: ${{ vars.FLARE_RELEASE_ADMIN_URL }}
         run: |
-          python3 "$RELEASE_TOOLS/release/desktop_release.py" publish --manifest dist/catalogue/release-manifest.json --cli-manifest dist/cli-input/release-manifest.json --endpoint "$R2_ENDPOINT" --admin "$RELEASE_ADMIN" --notes "$DESKTOP_NOTES" --receipt dist/publication.json
+          python3 "$RELEASE_TOOLS/release/desktop_release.py" publish --auto-deltas --manifest dist/catalogue/release-manifest.json --cli-manifest dist/cli-input/release-manifest.json --endpoint "$R2_ENDPOINT" --admin "$RELEASE_ADMIN" --notes "$DESKTOP_NOTES" --receipt dist/publication.json
       - name: Promote exact immutable numbered build
         if: inputs.operation == 'promote'
         env:

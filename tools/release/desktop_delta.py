@@ -2,6 +2,7 @@
 """Build verified Desktop patches with the unmodified codec pinned by go.mod."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,8 @@ import subprocess
 import tempfile
 import tomllib
 
-ROOT = Path(__file__).resolve().parents[2]
+TOOLS_ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(os.environ.get("UNIC_RELEASE_SOURCE_ROOT", TOOLS_ROOT)).resolve()
 MYGO = "github.com/egoist/mygo"
 
 
@@ -55,7 +57,7 @@ def build_tool(directory):
     (directory / "driver").mkdir()
     shutil.copyfile(source / "driver.go", directory / "driver/driver.go")
     shutil.copyfile(source / "main.go.in", directory / "main.go")
-    tool = directory / "desktop-delta"
+    tool = directory / ("desktop-delta.exe" if os.name == "nt" else "desktop-delta")
     subprocess.run(
         ["go", "build", "-trimpath", "-o", tool, "main.go"],
         cwd=directory,
@@ -107,9 +109,141 @@ def generate(tool, base, target, platform, key, output):
     )
 
 
-def prepare(
-    directory, bases, target, public_key, private_key, public, prefix, platforms
-):
+def fetch(client, bucket, key, path, size):
+    if type(size) is not int or not 0 < size <= 512 << 20:
+        raise ValueError("invalid release object size")
+    digest = hashlib.sha256()
+    obj = client.get_object(Bucket=bucket, Key=key)
+    with obj["Body"] as stream, path.open("xb") as out:
+        remaining = size
+        while chunk := stream.read(min(1 << 20, remaining + 1)):
+            remaining -= len(chunk)
+            if remaining < 0:
+                raise ValueError("oversized release object")
+            digest.update(chunk)
+            out.write(chunk)
+        if remaining:
+            raise ValueError("short release object")
+    return digest.hexdigest()
+
+
+def existing(directory, client, bucket, prefix, public_key, body):
+    """Retry the signed selection even when the base has since been withdrawn."""
+    from botocore.exceptions import ClientError
+
+    try:
+        obj = client.get_object(Bucket=bucket, Key=prefix + "desktop-update-v1.json")
+    except ClientError as error:
+        if error.response["Error"]["Code"] in ("NoSuchKey", "404"):
+            return None
+        raise
+    with obj["Body"] as stream:
+        raw = stream.read((96 << 10) + 1)
+    payload = json.loads(
+        subprocess.check_output(
+            [
+                "go",
+                "run",
+                TOOLS_ROOT / "tools/release/update-sign/main.go",
+                "-manifest",
+                "-verify",
+                "-public-key",
+                public_key,
+            ],
+            input=raw,
+            cwd=ROOT,
+        )
+    )
+    for field in ("version", "buildNumber", "product"):
+        if payload[field] != body[field]:
+            raise ValueError("existing release identity mismatch")
+    patches, files = {}, []
+    for item in payload["artifacts"]:
+        platform = item["platform"]
+        for patch in item.get("deltas", []):
+            name = f"{platform}-from-{patch['from']}.delta"
+            if Path(name).name != name:
+                raise ValueError("unsafe patch name")
+            path = directory / name
+            if (
+                fetch(client, bucket, prefix + name, path, patch["size"])
+                != patch["sha256"]
+            ):
+                raise ValueError("immutable delta checksum mismatch")
+            patches.setdefault(platform, []).append(patch)
+            files.append((prefix + name, path))
+    return patches, files
+
+
+def discover(directory, client, bucket, platforms, history):
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    frozen = {}
+    try:
+        items = history()["data"]["bases"]
+        if not isinstance(items, list) or len(items) > 4:
+            raise ValueError("invalid Desktop base list")
+        for item in items:
+            frozen[(item["version"], item["buildNumber"])] = platforms
+    except (OSError, KeyError, TypeError, ValueError) as e:
+        print(f"Delta history unavailable: {type(e).__name__}", file=sys.stderr)
+        return []
+    bases = []
+    for version, build in frozen:
+        if (
+            not isinstance(version, str)
+            or not isinstance(build, str)
+            or not re.fullmatch(r"[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}", version)
+            or not re.fullmatch(r"[1-9][0-9]{0,8}", build)
+        ):
+            continue
+        root = f"artifacts/desktop/{version}/build.{build}/"
+        dest = directory / f"{version}-build.{build}"
+        dest.mkdir()
+        try:
+            obj = client.get_object(Bucket=bucket, Key=root + "release-manifest.json")
+            with obj["Body"] as stream:
+                raw = stream.read((2 << 20) + 1)
+            if len(raw) > 2 << 20:
+                raise ValueError("oversized release catalogue")
+            data = json.loads(raw)
+            if (data["product"], data["version"], str(data["build_number"])) != (
+                "desktop",
+                version,
+                build,
+            ):
+                raise ValueError("base identity mismatch")
+            catalog = dest / "release-manifest.json"
+            catalog.write_bytes(json.dumps(data).encode())
+        except (ClientError, BotoCoreError, KeyError, ValueError, TypeError) as e:
+            print(f"Skipping {root}: {type(e).__name__}", file=sys.stderr)
+            continue
+        available = []
+        for platform in platforms:
+            try:
+                spec = select(catalog, platform)
+                path = Path(spec["file"])
+                if (
+                    fetch(client, bucket, root + path.name, path, spec["size"])
+                    != spec["sha256"]
+                ):
+                    raise ValueError("base checksum mismatch")
+                available.append(platform)
+            except (
+                OSError,
+                ClientError,
+                BotoCoreError,
+                KeyError,
+                ValueError,
+                TypeError,
+            ) as e:
+                print(f"Skipping {root}{platform}: {type(e).__name__}", file=sys.stderr)
+        if available:
+            bases.append((catalog, available))
+    return bases
+
+
+def prepare(directory, bases, target, public_key, private_key, public, prefix, budget):
     """Keep optional generation separate from immutable upload and signing gates."""
     patches = {}
     files = []
@@ -119,11 +253,11 @@ def prepare(
         print(f"Delta compiler unavailable: {type(error).__name__}", file=sys.stderr)
         return patches, files
     seen = set()
-    for base in bases:
+    for base, platforms in bases:
         try:
             old = json.loads(base.read_bytes())
             number = (old["version"], old["build_number"])
-            if number in seen:
+            if number in seen or len(seen) >= 4:
                 continue
             seen.add(number)
         except (OSError, KeyError, TypeError, ValueError):
@@ -146,9 +280,23 @@ def prepare(
                 )
                 path.unlink(missing_ok=True)
                 continue
+            if record["size"] > budget:
+                print(
+                    f"Skipping {platform} delta over release size limit",
+                    file=sys.stderr,
+                )
+                path.unlink()
+                continue
+            budget -= record["size"]
             signed = json.loads(
                 subprocess.check_output(
-                    ["go", "run", "./tools/release/update-sign", "-file", path],
+                    [
+                        "go",
+                        "run",
+                        TOOLS_ROOT / "tools/release/update-sign/main.go",
+                        "-file",
+                        path,
+                    ],
                     cwd=ROOT,
                     env={**os.environ, "UNIC_UPDATE_PRIVATE_KEY": private_key},
                 )

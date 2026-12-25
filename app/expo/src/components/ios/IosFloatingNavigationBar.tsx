@@ -43,7 +43,7 @@ import {
   IOS_FLOATING_BAR_MINIMIZED_SIZE,
   iosFloatingBarBottom,
 } from '@/navigation/ios/iosFloatingBarContext';
-import { iosSystemHex } from '@/theme/iosDesignTokens';
+import { iosColors, iosSystemColor, iosSystemHex } from '@/theme/iosDesignTokens';
 import { IosAddActionPills } from './IosAddActionPills';
 
 const TAB_ICONS: Record<keyof MainTabParamList, LucideIcon> = {
@@ -196,6 +196,9 @@ export function IosFloatingNavigationBar({
         const options = descriptors[route.key].options;
         const label = options.title ?? route.name;
         const badge = options.tabBarBadge;
+        const badgeCount = typeof badge === 'number' && badge > 0 ? badge : null;
+        // Text badges use a dot and expose the full status to VoiceOver.
+        const warning = typeof badge === 'string' ? { text: badge } : undefined;
         const selected = state.index === index;
         const onPress = () => {
           const event = navigation.emit({
@@ -207,7 +210,7 @@ export function IosFloatingNavigationBar({
             navigation.navigate(route.name, route.params);
           }
         };
-        return { key: route.key, name, label, badge, selected, onPress };
+        return { key: route.key, name, label, badgeCount, warning, selected, onPress };
       }),
     [state.routes, state.index, descriptors, navigation]
   );
@@ -503,8 +506,7 @@ export function IosFloatingNavigationBar({
                 {items.map((item, index) => {
                   const Icon = TAB_ICONS[item.name];
                   const isHighlighted = index === highlightedIndex;
-                  const badgeCount =
-                    typeof item.badge === 'number' && item.badge > 0 ? item.badge : null;
+                  const { badgeCount, warning } = item;
                   return (
                     <Pressable
                       key={item.key}
@@ -513,6 +515,7 @@ export function IosFloatingNavigationBar({
                       accessible={!minimizedAccessible}
                       accessibilityRole="tab"
                       accessibilityLabel={item.label}
+                      accessibilityValue={warning}
                       accessibilityState={{ selected: item.selected }}
                       style={s.tabButton}
                     >
@@ -522,6 +525,7 @@ export function IosFloatingNavigationBar({
                           color={isHighlighted ? activeColor : inactiveColor}
                           strokeWidth={isHighlighted ? 2.1 : 1.9}
                         />
+                        {warning ? <View pointerEvents="none" style={s.warningDot} /> : null}
                         {badgeCount != null ? (
                           <View style={s.badge}>
                             <Text style={s.badgeText} numberOfLines={1}>
@@ -546,10 +550,12 @@ export function IosFloatingNavigationBar({
                     onPress={handleExpandTap}
                     accessibilityRole="button"
                     accessibilityLabel={activeItem.label}
+                    accessibilityValue={activeItem.warning}
                     style={({ pressed }) => [s.minimizedButton, pressed && s.minimizedPressed]}
                   >
                     <ActiveIcon size={21} color={activeColor} strokeWidth={2.1} />
-                    {typeof activeItem.badge === 'number' && activeItem.badge > 0 ? (
+                    {activeItem.warning ? <View pointerEvents="none" style={s.warningDot} /> : null}
+                    {activeItem.badgeCount != null ? (
                       <View
                         style={[
                           s.minimizedBadgeDot,
@@ -657,6 +663,19 @@ const s = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     lineHeight: 13,
+  },
+  warningDot: {
+    position: 'absolute',
+    left: '50%',
+    bottom: '50%',
+    marginLeft: 6,
+    marginBottom: 6,
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: iosColors?.secondarySystemGroupedBackground,
+    backgroundColor: iosSystemColor('systemYellow'),
   },
   minimizedWrap: {
     justifyContent: 'center',

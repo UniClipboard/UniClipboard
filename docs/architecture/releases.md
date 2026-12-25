@@ -111,6 +111,11 @@ New GitHub Release drafts use `Unic Desktop <version> (build <number>)`, `Unic A
 
 ### Mobile candidates
 
+Expo development builds use the `.dev` application IDs and the same colorful
+cat icon on Android and iOS. Android also supplies adaptive and monochrome
+layers. Production builds use the IDs from `release/products.toml` and the
+black and white icon from `app/expo/app.json`.
+
 **Mobile build and acceptance** runs the mobile binding and Engine boundary
 checks and Expo bundle verification on matching pull requests. Pull requests
 that change Expo, the shared mobile runner or the workflow also run the Android

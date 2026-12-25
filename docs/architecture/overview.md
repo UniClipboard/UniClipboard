@@ -524,7 +524,7 @@ Setting `EXPO_PUBLIC_UNIC_RUNTIME=demo`, passing dev-app-only launch overrides
 `UNIC_DEMO_THEME`, `UNIC_DEMO_TAB`, `UNIC_DEMO_SETTINGS_SECTION`,
 `UNIC_DEMO_SEED_JSON`, `UNIC_DEMO_SEED_B64` read synchronously via
 `UnicEngine.getDemoLaunchConfig()` only for `app.uniclipboard.UniClipboard.dev`
-and `app.uniclipboard.shell`), or running non-production JS-only sessions
+and `app.uniclipboard.android.dev`), or running non-production JS-only sessions
 without the native module binds the in-memory demo runtime and declarative
 scenes (`src/engine/demoScenes.json` merged onto `src/engine/demoSeed.default.json`).
 `app/expo/scripts/capture-demo-scenes.mjs` (`npm run scenes:list` /
@@ -550,7 +550,13 @@ image and document bytes use the Android content resolver or app-private files.
 The Shizuku UserService reads its current clipboard URI through a shell-attributed
 Provider Binder and bounds the stream at 128 MiB. The UI
 process owns Activity-only permission and picker flows, and reports window
-focus to the Engine owner. The `:sync` process skips React Native initialization.
+focus to the Engine owner. The main Activity and the pairing scanner share
+foreground network access. The UI reports background only after both
+Activities stop. Opening the scanner or cancelling a scan keeps existing
+sessions active. Pressing Home from the scanner applies the usual background
+sync policy. The main Activity still handles share intents before foreground
+activation and waits for resume before committing picker results.
+The `:sync` process skips React Native initialization.
 A cold background start enables the selected clipboard monitor. The overlay
 uses a one-pixel software surface. The Shizuku clipboard worker starts when
 the selected access method or an explicit permission request needs it.

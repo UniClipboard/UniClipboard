@@ -6,7 +6,7 @@ the local daemon, and declines mobile telemetry. It leaves the installed shell
 and fixture in the disposable device so a first failure can be inspected.
 
 Prepare isolated Release builds for iOS (`app.uniclipboard.UniClipboard.dev`)
-and Android (`app.uniclipboard.shell`). Follow the [mobile E2E build instructions](../README.md).
+and Android (`app.uniclipboard.android.dev`). Follow the [mobile E2E build instructions](../README.md).
 Keep the iOS Share Extension and App Group entitlements in the signed bundle.
 Build the desktop-side binaries and fixture from the same source snapshot.
 Install `ffmpeg` on the simulator host to include a short MP4 in the iOS

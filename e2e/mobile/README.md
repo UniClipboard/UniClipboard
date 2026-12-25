@@ -12,7 +12,7 @@ Use Node from `app/expo/.nvmrc`, Bun 1.4.2, Python 3.11+, Go from
 `go.mod` and the [native prerequisites](../../app/expo/e2e/README.md).
 Use disposable devices with synthetic content. Setup resets application data.
 These commands require an already booted device and an isolated Release build
-of `app.uniclipboard.UniClipboard.dev` on iOS or `app.uniclipboard.shell` on Android. The iOS controller installs the clipboard fixture.
+of `app.uniclipboard.UniClipboard.dev` on iOS or `app.uniclipboard.android.dev` on Android. The iOS controller installs the clipboard fixture.
 
 ```sh
 (cd e2e/mobile && bun install --frozen-lockfile)

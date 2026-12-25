@@ -76,7 +76,7 @@ class PairingQRScannerActivity : Activity() {
   )
 
   private val emptyScannerPreview: Boolean
-    get() = packageName == "app.uniclipboard.shell" &&
+    get() = packageName == DEVELOPMENT_PACKAGE &&
       mobileLaunchOverride(this, "UNIC_E2E_EMPTY_SCANNER") == "1"
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -174,6 +174,16 @@ class PairingQRScannerActivity : Activity() {
     }
 
     setContentView(root)
+  }
+
+  override fun onStart() {
+    super.onStart()
+    AndroidUiLifecycle.activityStarted(scanner = true)
+  }
+
+  override fun onStop() {
+    AndroidUiLifecycle.activityStopped()
+    super.onStop()
   }
 
   override fun onResume() {
@@ -518,7 +528,7 @@ class PairingQRScannerActivity : Activity() {
     private const val DECODE_INTERVAL_MS = 120L
 
     internal fun hasCamera(context: Context): Boolean {
-      if (context.packageName == "app.uniclipboard.shell" &&
+      if (context.packageName == DEVELOPMENT_PACKAGE &&
         mobileLaunchOverride(context as? Activity, "UNIC_E2E_EMPTY_SCANNER") == "1"
       ) {
         return true

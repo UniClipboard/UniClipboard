@@ -461,7 +461,7 @@ try {
       const flows = suite === "live" ? ["live-setup", "live-history", "live-devices-settings"]
         : options.flow ? [options.flow] : shellFlows;
       if (suite === "live" && options.platform === "android") {
-        flows.splice(2, 0, "live-history-delete", "live-history-batch-delete");
+        flows.splice(2, 0, "live-history-delete", "live-history-batch-delete", "android-pair-scan");
       }
       if (suite === "live" && options.platform === "ios") {
         flows.splice(2, 0, "ios-pair-scan");
@@ -499,7 +499,7 @@ try {
             "--session", driverSession(options.device) + "-0", "--timeout", "420000",
           ], "ios-live-prepare-runner");
         }
-        if (options.platform === "android" && (name === "live-setup" || name === "live-devices-settings")) {
+        if (options.platform === "android" && ["live-setup", "live-devices-settings", "android-pair-scan"].includes(name)) {
           const shell = ["-s", options.device, "shell"];
           if (name === "live-setup") {
             await clearAndroidProfile("clear-profile");
@@ -513,7 +513,9 @@ try {
             }
           } else {
             await command("adb", [...shell, "am", "force-stop", appId], "stop-app");
-            const launch = await command("adb", [...shell, "am", "start", "-W", "-n", appId + "/.MainActivity"], name + "-launch");
+            const args = [...shell, "am", "start", "-W", "-n", appId + "/.MainActivity"];
+            if (name === "android-pair-scan") args.push("--es", "UNIC_E2E_EMPTY_SCANNER", "1");
+            const launch = await command("adb", args, name + "-launch");
             if (!/^Status: ok$/m.test(launch)) throw new SuiteError("Android Emulator could not start the test app");
           }
         }

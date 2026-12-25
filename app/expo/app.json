@@ -34,7 +34,7 @@
       }
     },
     "android": {
-      "package": "app.uniclipboard.shell",
+      "package": "app.uniclipboard.android.dev",
       "softwareKeyboardLayoutMode": "pan",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",

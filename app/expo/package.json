@@ -9,8 +9,8 @@
   "scripts": {
     "start": "expo start",
     "start:demo": "EXPO_PUBLIC_UNIC_RUNTIME=demo expo start",
-    "ios": "expo run:ios",
-    "ios:demo": "EXPO_PUBLIC_UNIC_RUNTIME=demo expo run:ios",
+    "ios": "XCODE_XCCONFIG_FILE=\"${XCODE_XCCONFIG_FILE:-$PWD/ios-cache.xcconfig}\" expo run:ios",
+    "ios:demo": "EXPO_PUBLIC_UNIC_RUNTIME=demo npm run ios --",
     "android": "expo run:android",
     "android:demo": "EXPO_PUBLIC_UNIC_RUNTIME=demo expo run:android",
     "prebuild": "expo prebuild",

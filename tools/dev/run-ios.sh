@@ -134,6 +134,7 @@ echo "==> Building $SCHEME ($CONFIGURATION) for iOS Simulator..."
     -sdk iphonesimulator \
     -destination "id=$SIM_UDID" \
     -derivedDataPath "$DERIVED_DATA" \
+    -xcconfig "$EXPO_DIR/ios-cache.xcconfig" \
     CODE_SIGNING_ALLOWED=NO \
     build
 )

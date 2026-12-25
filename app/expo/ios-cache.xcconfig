@@ -1,0 +1,14 @@
+// Keep Xcode's build database and products local to each checkout.
+COMPILATION_CACHE_ENABLE_CACHING = YES
+COMPILATION_CACHE_KEEP_CAS_DIRECTORY = YES
+COMPILATION_CACHE_CAS_PATH = $(HOME)/Library/Caches/UniClipboard/CompilationCache.noindex
+
+// Pods also compile files outside PROJECT_DIR, including Expo's node_modules.
+SWIFT_ENABLE_PREFIX_MAPPING = YES
+SWIFT_ENABLE_PROJECT_PREFIX_MAPPING = YES
+CLANG_ENABLE_PREFIX_MAPPING = YES
+CLANG_ENABLE_PROJECT_PREFIX_MAPPING = YES
+UNIC_CHECKOUT_PATH = $(WORKSPACE_DIR)/../../..
+UNIC_CHECKOUT = $(UNIC_CHECKOUT_PATH:standardizepath)
+SWIFT_OTHER_PREFIX_MAPPINGS = $(inherited) "$(UNIC_CHECKOUT)=/^checkout"
+CLANG_OTHER_PREFIX_MAPPINGS = $(inherited) "$(UNIC_CHECKOUT)=/^checkout"

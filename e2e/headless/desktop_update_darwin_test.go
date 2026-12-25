@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -74,6 +75,11 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 	corruptBytes[len(corruptBytes)/2] ^= 1
 	public, private, err := ed25519.GenerateKey(rand.Reader)
 	need(t, err)
+	mirrorPublic, mirrorPrivate, err := ed25519.GenerateKey(rand.Reader)
+	need(t, err)
+	var mirrorMode, previousList atomic.Value
+	mirrorMode.Store("disabled")
+	var lookups, mirrorHits, mirrorDownloads atomic.Int32
 	digest := sha256.Sum256(validBytes)
 	signature := base64.StdEncoding.EncodeToString(ed25519.Sign(private, digest[:]))
 	key := base64.StdEncoding.EncodeToString(public)
@@ -87,6 +93,9 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 	firstCheckStarted := make(chan struct{})
 	releaseFirstCheck := make(chan struct{})
 	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		address := "http://" + r.Host + "/archive"
+		item := desktopupdate.Artifact{Platform: target, Format: "app.tar.gz", DownloadURL: address,
+			Size: int64(len(validBytes)), SHA256: fmt.Sprintf("%x", digest), Signature: signature, Updater: true}
 		switch r.URL.Path {
 		case "/v1/desktop/alpha.json":
 			if feedChecks.Add(1) == 1 {
@@ -100,10 +109,73 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 			signedSelection.Store(r.URL.Query().Get("from") == desktopVersion)
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"product": "desktop", "version": "2.0.0", "buildNumber": "7", "notes": "English\n<!-- zh -->\n中文",
-				"artifacts": []desktopupdate.Artifact{{Platform: target, Format: "app.tar.gz", DownloadURL: "http://" + r.Host + "/archive",
-					Size: int64(len(validBytes)), SHA256: fmt.Sprintf("%x", digest), Signature: signature, Updater: true}},
+				"artifacts": []desktopupdate.Artifact{item},
 			})
+		case "/artifacts/desktop/2.0.0/build.7/desktop-update-v1.json":
+			payload, _ := json.Marshal(map[string]any{
+				"product": "desktop", "version": "2.0.0", "buildNumber": "7",
+				"mirrorPublicKey": mirrorPublic,
+				"artifacts": []struct {
+					desktopupdate.Artifact
+					Fallbacks []string `json:"fallbackUrls"`
+				}{{item, []string{address}}},
+			})
+			_ = json.NewEncoder(w).Encode(map[string][]byte{
+				"payload": payload, "signature": ed25519.Sign(private, append([]byte("UniClipboard Desktop update v1\x00"), payload...)),
+			})
+		case "/v1/desktop/mirrors.json":
+			lookups.Add(1)
+			q := r.URL.Query()
+			raw, err := hex.DecodeString(q.Get("nonce"))
+			if err != nil || len(raw) != 16 || q.Get("platform") != target || q.Get("sha256") != item.SHA256 ||
+				q.Get("version") != "2.0.0" || q.Get("buildNumber") != "7" {
+				t.Error("invalid mirror lookup identity")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			now := time.Now().Unix()
+			list := map[string]any{"product": "desktop", "version": "2.0.0", "buildNumber": "7",
+				"platform": target, "sha256": item.SHA256, "nonce": q.Get("nonce"),
+				"issuedAt": now, "expiresAt": now + 300, "urls": []string{"http://" + r.Host + "/regional"}}
+			signingKey := mirrorPrivate
+			mode := mirrorMode.Load()
+			switch mode {
+			case "disabled":
+				list["urls"] = []string{}
+			case "expired":
+				list["issuedAt"], list["expiresAt"] = now-301, now-1
+			case "wrong key":
+				signingKey = private
+			case "private host":
+				list["urls"] = []string{"http://" + r.Host + "/regional", "https://127.0.0.1/archive"}
+			case "other artifact":
+				list["sha256"] = strings.Repeat("0", 64)
+			case "replay":
+				_, _ = w.Write(previousList.Load().([]byte))
+				return
+			}
+			payload, _ := json.Marshal(list)
+			sig := ed25519.Sign(signingKey, append([]byte("UniClipboard Desktop mirrors v1\x00"), payload...))
+			if mode == "tampered" {
+				sig[0] ^= 1
+			}
+			envelope, _ := json.Marshal(map[string][]byte{"payload": payload, "signature": sig})
+			if mode == "enabled" {
+				previousList.Store(envelope)
+			}
+			_, _ = w.Write(envelope)
+		case "/regional":
+			mirrorHits.Add(1)
+			if r.Header.Get("Range") == "" {
+				mirrorDownloads.Add(1)
+			}
+			http.ServeContent(w, r, "update.tar.gz", time.Time{}, bytes.NewReader(validBytes))
 		case "/archive":
+			if r.Header.Get("Range") == "bytes=0-65535" {
+				time.Sleep(100 * time.Millisecond)
+				http.ServeContent(w, r, "update.tar.gz", time.Time{}, bytes.NewReader(validBytes))
+				return
+			}
 			if corrupt.Load() {
 				_, _ = w.Write(corruptBytes)
 				return
@@ -208,6 +280,9 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 	if _, err := source.Open(ctx, feed.URL+"/other"); err == nil {
 		t.Fatal("desktop was allowed to replace the selected archive URL")
 	}
+	if lookups.Load() != 0 {
+		t.Fatal("metadata checks must not probe mirrors")
+	}
 	corrupt.Store(true)
 	if _, err := source.Open(ctx, feed.URL+"/archive"); err == nil {
 		t.Fatal("corrupt archive passed daemon verification")
@@ -221,6 +296,27 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 		t.Fatalf("daemon made %d archive requests without resuming at offset %d", archiveRequests.Load(), cut)
 	}
 	checks = append(checks, "daemon resumes the interrupted upstream archive before serving it over local IPC")
+	initialChecks := feedChecks.Load()
+	for _, mode := range []string{"enabled", "replay", "disabled", "expired", "wrong key", "tampered", "other artifact", "private host"} {
+		before, requests := mirrorHits.Load(), lookups.Load()
+		mirrorMode.Store(mode)
+		file, err := source.Open(ctx, feed.URL+"/archive")
+		need(t, err)
+		got, err := io.ReadAll(file)
+		need(t, err)
+		need(t, file.Close())
+		if !bytes.Equal(got, validBytes) || feedChecks.Load() != initialChecks || lookups.Load() != requests+1 {
+			t.Fatalf("%s: expected a fresh mirror lookup under one unchanged selection", mode)
+		}
+		if mode == "enabled" {
+			if mirrorDownloads.Load() != 1 || mirrorHits.Load() != before+2 {
+				t.Fatal("enabled mirror must be probed and selected")
+			}
+		} else if mirrorHits.Load() != before {
+			t.Fatalf("%s: unauthorized mirror was contacted", mode)
+		}
+		checks = append(checks, "cached selection with mirror list: "+mode)
+	}
 	disable := false
 	_, err = client.SetDesktopUpdatePreferences(ctx, api.DesktopUpdatePreferences{AutoCheckUpdate: &disable, SkipVersion: "2.0.0-build.7"})
 	need(t, err)

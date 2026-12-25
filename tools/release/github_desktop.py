@@ -1101,10 +1101,11 @@ def publish_origin(args, notes):
     ]
     if args.fixture:
         command.extend(["--fixture", "--public", args.api_base])
-    subprocess.run(command, check=True)
+    subprocess.run(command, check=True, env={**os.environ, "UNIC_UPDATE_PRIVATE_KEY": args.update_key})
 
 
 def run(args):
+    args.update_key = os.environ.pop("UNIC_UPDATE_PRIVATE_KEY", "")
     parsed = urlparse(args.api_base)
     if args.fixture:
         if (

@@ -159,6 +159,7 @@ def check_cli_source(manifest, target, development=False):
             "./internal/localapi",
             "./internal/servicelifecycle",
             "./internal/servicelaunch",
+            *(["./internal/servicelaunch/macagent"] if target.startswith("darwin-") else []),
             "./app/service/internal/server",
         ],
         env=env,
@@ -399,6 +400,18 @@ def notarize_stage(args):
     print(output / "manifest.json")
 
 
+def write_macos_agent(contents, bundle_id):
+    label = bundle_id + ".unicd"
+    agents = contents / "Library" / "LaunchAgents"
+    agents.mkdir(parents=True, exist_ok=True)
+    (agents / (label + ".plist")).write_bytes(plistlib.dumps({
+        "Label": label,
+        "BundleProgram": "Contents/MacOS/unicd",
+        "ProgramArguments": ["unicd", "--launch-agent"],
+        "MachServices": {label: True},
+    }))
+
+
 def stage(args):
     target = args.target
     if target not in TARGETS:
@@ -502,7 +515,7 @@ def stage(args):
             (payload / "gui-go").symlink_to("unic-desktop")
             info = {
                 "CFBundleIconFile": "icon.icns",
-                "CFBundleIdentifier": APP_ID,
+                "CFBundleIdentifier": APP_ID + (".development" if args.development else ""),
                 "CFBundleName": APP_NAME,
                 "CFBundleDevelopmentRegion": "en",
                 # Match the installed basename so Finder displays the localized name.
@@ -521,6 +534,7 @@ def stage(args):
                 ),
                 "NSPrincipalClass": "NSApplication",
             }
+            write_macos_agent(payload.parent, info["CFBundleIdentifier"])
             (payload.parent / "Info.plist").write_bytes(plistlib.dumps(info))
             localization = resources / "en.lproj"
             localization.mkdir()

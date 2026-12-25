@@ -25,6 +25,7 @@ import (
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/internal/servicelaunch"
 )
 
 type desktopRuntime struct {
@@ -316,6 +317,10 @@ func (s *desktopSession) prepareRuntime(mode host.StartMode, err error, finishGU
 			}
 		}
 		s.startup.failed(err)
+		if errors.Is(err, servicelaunch.ErrBackgroundApproval) {
+			s.showStartupFailure("请在“系统设置”的“登录项”中允许 UniClipboard 在后台运行，然后重试。")
+			return
+		}
 		s.startFailed()
 		return
 	}
@@ -582,7 +587,11 @@ func (s *desktopSession) followHost(ctx context.Context) {
 	}
 }
 func (s *desktopSession) startFailed() {
-	s.message = "无法启动应用。请检查数据目录和后台服务，然后重试。"
+	s.showStartupFailure("无法启动应用。请检查数据目录和后台服务，然后重试。")
+}
+
+func (s *desktopSession) showStartupFailure(message string) {
+	s.message = message
 	if s.setup != nil {
 		s.setup.EnterFailed(s.message)
 	}

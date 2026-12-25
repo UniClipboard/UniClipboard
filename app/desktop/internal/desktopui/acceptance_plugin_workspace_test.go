@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -63,11 +64,17 @@ func scenarioPluginWorkspace(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(value)
 		}
 	}
-	cfg := config.Default()
-	cfg.Desktop.Language = "zh-CN"
+	var preferences atomic.Pointer[config.State]
+	configure := func(theme, locale string) {
+		cfg := config.Default()
+		cfg.Desktop.ColorMode, cfg.Desktop.Language = theme, locale
+		preferences.Store(&config.State{Revision: theme + "-" + locale, Config: cfg})
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/status", reply(api.Status{ID: "fixture"}))
-	mux.HandleFunc("GET /v1/config", reply(config.State{Revision: "fixture", Config: cfg}))
+	mux.HandleFunc("GET /v1/config", func(w http.ResponseWriter, r *http.Request) {
+		reply(preferences.Load())(w, r)
+	})
 	mux.HandleFunc("GET /v1/history", reply(api.HistoryPage{}))
 	mux.HandleFunc("GET /v1/history/tags", reply([]string{}))
 	mux.HandleFunc("POST /v1/history/search", reply(api.HistorySearchPage{}))
@@ -160,15 +167,16 @@ func scenarioPluginWorkspace(t *testing.T) {
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
 
-	newView := func(t *testing.T, width, height float32, zoom int, dark bool) (*ui.Tester, *Desktop) {
+	newView := func(t *testing.T, width, height float32, zoom int, theme string) (*ui.Tester, *Desktop) {
 		t.Helper()
+		configure(theme, "zh-CN")
 		desktop := fixtureDesktop(t.Context(), api.NewClient(sock))
 		t.Cleanup(desktop.Close)
 		desktop.SetRemoteAnnouncements(nil)
 		desktop.d.zoomStep = zoom
 		desktop.d.live.Browse.Language = "zh-CN"
 		view := ui.NewTesterWith(desktop.View, width, height, ui.TesterOptions{
-			Dark: dark, Preferences: ui.Preferences{ReduceMotion: true},
+			Dark: theme == "dark", Preferences: ui.Preferences{ReduceMotion: true},
 		})
 		proof.Capture(t, view)
 		return view, desktop
@@ -177,7 +185,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 		t.Run("ordinary-history/"+label, func(t *testing.T) {
 			installation.Store(int32(mode))
 			before := lists.Load()
-			view, desktop := newView(t, 1150, 860, 0, false)
+			view, desktop := newView(t, 1150, 860, 0, "light")
 			waitPluginWorkspace(t, view, "history with plugin metadata", func() bool {
 				return desktop.HistoryReady() && lists.Load() > before
 			})
@@ -194,7 +202,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 	t.Run("leave-during-read", func(t *testing.T) {
 		holdCatalogue.Store(true)
 		defer holdCatalogue.Store(false)
-		view, _ := newView(t, 1150, 860, 0, false)
+		view, _ := newView(t, 1150, 860, 0, "light")
 		pluginWorkspaceClick(t, view, "插件")
 		waitPluginWorkspace(t, view, "held remote catalogue read", func() bool { return catalogues.Load() == 2 })
 		pluginWorkspaceClick(t, view, "历史")
@@ -214,7 +222,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 		}
 	})
 	t.Run("leave-instance-during-read", func(t *testing.T) {
-		view, _ := newView(t, 1150, 860, 0, false)
+		view, _ := newView(t, 1150, 860, 0, "light")
 		pluginWorkspaceClick(t, view, "插件")
 		waitPluginWorkspace(t, view, "instance list", func() bool {
 			return view.HasText(syncName + " · " + aliasID)
@@ -237,13 +245,9 @@ func scenarioPluginWorkspace(t *testing.T) {
 			t.Fatalf("expected one settings read per visit, got %d", n)
 		}
 	})
-	for _, dark := range []bool{false, true} {
-		theme := "light"
-		if dark {
-			theme = "dark"
-		}
+	for _, theme := range []string{"light", "dark"} {
 		t.Run("compact/"+theme, func(t *testing.T) {
-			view, desktop := newView(t, 600, 480, 5, dark)
+			view, desktop := newView(t, 600, 480, 5, theme)
 			pluginWorkspaceClick(t, view, "切换侧栏")
 			pluginWorkspaceClick(t, view, "插件")
 			waitPluginWorkspace(t, view, "market list", func() bool {
@@ -266,9 +270,10 @@ func scenarioPluginWorkspace(t *testing.T) {
 			t.Run("blocked", func(t *testing.T) { proof.Capture(t, view) })
 			t.Run("blocked-de", func(t *testing.T) {
 				changeLanguage := func(locale string) {
-					setFixtureLanguage(desktop.d.live, locale)
-					desktop.PublishHostState()
-					view.Frame()
+					// Refresh the service snapshot so later reads keep both the language and theme.
+					configure(theme, locale)
+					desktop.d.live.Events.Request(refresh.Config)
+					desktop.d.live.Events.Refresh()
 				}
 				// Capture the German frame before restoring the list's hit targets.
 				t.Cleanup(func() { changeLanguage("zh-CN") })
@@ -302,7 +307,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 
 	t.Run("shared-update", func(t *testing.T) {
 		holdPluginList.Store(true)
-		view, _ := newView(t, 1150, 860, 0, false)
+		view, _ := newView(t, 1150, 860, 0, "light")
 		pluginWorkspaceClick(t, view, "插件")
 		waitPluginWorkspace(t, view, "wide marketplace", func() bool {
 			_, card := view.AccessByRole(ui.RoleButton, shareName)

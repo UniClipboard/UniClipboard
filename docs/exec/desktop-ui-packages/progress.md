@@ -25,6 +25,43 @@ The original maps describe the starting tree.
 
 ## History
 
+- Plugin fixture follow-up. On clean `24e1a0b51` the three shards
+  `20261225T184320Z-acbfaa3e`, `20261225T190143Z-3f4d9332` and
+  `20261225T192415Z-0137018c` passed 30 of 32, 31 of 32 and 34 of 34
+  cases. Both invitation workflows passed. The separate local pairing
+  check passed in `20261225T194302Z-af39fb0c`. All 1,544 evidence
+  digests and the four cleanup checks passed.
+
+  The compact plugin detail missed the German install label. In a
+  controlled replay on another Mac, both themes briefly showed German.
+  Reading the fixture's fixed Chinese configuration then restored Chinese
+  in both views. Supplying the requested locale through the existing
+  configuration reader fixed the label. All 14 screenshots matched the
+  original passing control. That comparison also showed that all four
+  compact light and dark pairs were identical. Supplying the requested
+  color mode at the service fixed the dark renders. The ten other PNGs
+  did not change. Both installation buttons were visible and disabled
+  at 600 by 480 with 150 percent zoom. The control, forced refresh and
+  final diagnostic were `20261225T190346Z-eee9e3e3`,
+  `20261225T190523Z-4d88a39d` and `20261225T191958Z-00a244a2`.
+  The optional-provider, cancellation and shared-update checks remain.
+
+  The search case recorded a 1,871 ms submission against a 1,000 ms
+  budget. The service and history driver matched the earlier 267 ms run.
+  The separate Mac passed in 443 ms. In a diagnostic, a 32-query batch
+  held the History visibility read lock for 363 ms. A concurrent submission
+  waited 361 ms for the exclusive lock. The original run has no lock trace.
+  Preserve the publication barrier and the original limit. Setup again
+  reached verification after the 90-second deadline. The trace showed
+  1,505 imports before the verification count appeared. The exact cause
+  of the two original delays remains unknown.
+
+  The clean, focused replays on the same host kept the original limits.
+  In `20261225T194446Z-033cee20` the same service and driver passed all
+  23 search checks with a 261 ms write. In `20261225T194526Z-f1163bbb`
+  verification appeared after 80.48 seconds. The service returned all
+  1,505 entries. The first failures remain separate.
+
 - Native click follow-up. The first isolated replay of `c9ecacb44`
   passed 95 of 98 cases. Shard 1 passed all 32 in
   `20261225T155216Z-9b9378f0`. Shard 2 passed 30 of 32 in

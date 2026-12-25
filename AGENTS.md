@@ -2,14 +2,6 @@
 
 `unic` synchronizes clipboard content across devices. The platform-independent Go core lives at the repo root (`engine/` public SDK, `internal/` implementation, using tailcat + SQLite); platform apps live under `app/<platform>/` (Desktop uses native mygo + BoardUI; Mobile uses Expo + in-process Go Engine). Dependencies are strictly one-way: apps depend on core, never the reverse.
 
-## Before changing the Desktop Helper
-
-Read the [Helper UI memory rule](docs/architecture/desktop-runtime.md#helper-ui-idle-memory)
-before any change to `unic-helper`, including changes through shared dependencies.
-**Host UI must add near-zero resident memory while hidden.** This applies
-to Cue, the Quick Panel hold progress ring and every new interaction.
-Verify each affected interaction before first display and after repeated use.
-
 ## 文档统一入口（按需读取）
 
 不要凭记忆猜测规格，动手前按任务读取对应入口（**禁止在代码、README 或活文档中引用 `docs/decisions/archive/`**）：

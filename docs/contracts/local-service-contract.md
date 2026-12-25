@@ -215,6 +215,8 @@ On macOS, `POST /v1/desktop/notifications/enable` returns a boolean identifying 
 
 `GET /v1/desktop/update/status` returns the check and download preferences and the available version. `POST /v1/desktop/update/preferences` updates supplied preferences or the skipped version. `POST /v1/desktop/update/candidate` returns the cached eligible candidate for the registered identity without querying the feed. When no candidate is available, it returns an empty selection. These endpoints reject CLI-temporary and retiring services. macOS also requires an active console session.
 
+`GET /v1/desktop/update/delta/{token}` streams only the [signed patch](release-contract.md#numbered-desktop-updater-and-delivery) matching the selection’s registered Desktop version. It accepts no caller-selected URL. The same admission and transfer lock apply to both objects. An expired token or absent patch returns 404. Transfer or verification failure returns 502. Desktop verifies the received bytes again. The archive remains available under the same token. The installer receives only the validated archive fields and localized notes, with the signed envelope preserved for selection checks.
+
 `GET /v1/desktop/update/archive/{token}` streams the selected archive after verifying its size, digest, signature and embedded numbered release identity. The daemon admits one feed query or archive transfer at a time. Periodic checks do not replace the active manual selection token. macOS Desktop verifies the completed local transfer with its embedded public key. Windows and Linux Desktop retrieve and verify the selected archive directly. A download or verification error leaves Desktop processes running.
 
 ## Export and CLI behavior

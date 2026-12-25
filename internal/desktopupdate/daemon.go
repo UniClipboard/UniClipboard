@@ -13,6 +13,7 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
+var ErrNoDelta = errors.New("no matching signed Desktop delta")
 var ErrNoCandidate = errors.New("no pending Desktop update")
 
 // DaemonSource retrieves verified release artifacts from the profile's unicd.
@@ -27,6 +28,7 @@ type DaemonSource struct {
 	mu       sync.Mutex
 	token    string
 	artifact Artifact
+	delta    *signedDelta
 	direct   *Source
 }
 
@@ -45,14 +47,7 @@ func (s *DaemonSource) Manifest(ctx context.Context, _ bool) (io.ReadCloser, err
 	if s.Cached && selection.Token == "" {
 		return nil, ErrNoCandidate
 	}
-	var data struct {
-		Signed    signedManifest `json:"signedManifest"`
-		Version   string         `json:"version"`
-		URL       string         `json:"url"`
-		Size      int64          `json:"size"`
-		SHA256    string         `json:"sha256"`
-		Signature string         `json:"signature"`
-	}
+	var data selectionManifest
 	if selection.Token == "" || json.Unmarshal(selection.Manifest, &data) != nil || data.URL == "" {
 		return nil, errors.New("invalid daemon update selection")
 	}
@@ -62,7 +57,7 @@ func (s *DaemonSource) Manifest(ctx context.Context, _ bool) (io.ReadCloser, err
 		target = runtime.GOOS + "-" + runtime.GOARCH
 	}
 	artifact.Platform, artifact.Format, artifact.Updater = target, archiveFormat(target), true
-	sources, err := data.Signed.sources(s.Key, data.Version, artifact)
+	sources, err := data.Signed.sources(s.Key, data.Version, s.CurrentVersion, artifact)
 	if err != nil {
 		return nil, err
 	}
@@ -75,12 +70,38 @@ func (s *DaemonSource) Manifest(ctx context.Context, _ bool) (io.ReadCloser, err
 		}
 		direct = &Source{CurrentVersion: s.CurrentVersion, Base: FeedBase, sources: sources, Target: s.DirectTarget, Key: s.Key, selected: artifact, version: version, build: numbers[3]}
 	}
+	// Never forward extra IPC fields (including an unsigned mygo deltas list)
+	// to the installer. Only the verified archive is installable.
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	s.token = selection.Token
 	s.artifact = artifact
 	s.direct = direct
+	s.delta = sources.delta
 	s.mu.Unlock()
-	return io.NopCloser(bytes.NewReader(selection.Manifest)), nil
+	return io.NopCloser(bytes.NewReader(encoded)), nil
+}
+
+// OpenDelta retrieves the same verified selection through either download owner.
+func (s *DaemonSource) OpenDelta(ctx context.Context) (io.ReadCloser, error) {
+	s.mu.Lock()
+	token, d, direct := s.token, s.delta, s.direct
+	s.mu.Unlock()
+	if d == nil || token == "" || d.From != s.CurrentVersion {
+		return nil, ErrNoDelta
+	}
+	if direct != nil {
+		return direct.OpenDelta(ctx)
+	}
+	body, err := s.Client.OpenDesktopDelta(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = body.Close() }()
+	return copyVerified(body, d.Artifact, s.Key)
 }
 
 func (s *DaemonSource) Open(ctx context.Context, address string) (io.ReadCloser, error) {

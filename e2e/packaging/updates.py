@@ -196,13 +196,14 @@ try:
             def do_GET(self):
                 request = urlsplit(self.path)
                 if request.path == "/v1/desktop/mirrors.json":
+                    state["lookup_digest"] = parse_qs(request.query)["sha256"][0]
                     state["lookups"] = state.get("lookups", 0) + 1
                     self.write_response(503, b"")
                     return
                 if request.path.endswith("/desktop-update-v1.json"):
                     self.write_response(200, state["signed"])
                     return
-                if request.path in (archive_route, "/archive.tar.gz", "/mirror"):
+                if request.path in ("/patch", archive_route, "/archive.tar.gz", "/mirror"):
                     self.serve_archive(request)
                     return
                 feed = state["feed"]
@@ -211,7 +212,7 @@ try:
                 self.write_response(200, json.dumps(feed).encode())
 
             def serve_archive(self, request):
-                data = state["archive"]
+                data = state["patch" if request.path == "/patch" else "archive"]
                 scenario = state.get("scenario")
                 if not scenario:
                     self.write_response(200, data)
@@ -365,9 +366,11 @@ try:
 
             sign_feed()
 
-        def sign_feed(multi=False, authority=mirror_key):
+        def sign_feed(multi=False, authority=mirror_key, deltas=None):
             payload = copy.deepcopy(state["feed"])
             item = payload["artifacts"][0]
+            if deltas is not None:
+                item["deltas"] = deltas
             payload["mirrorPublicKey"] = authority
             item["fallbackUrls"] = [item["downloadUrl"]]
             if multi:
@@ -449,6 +452,39 @@ try:
             finally:
                 del state["scenario"]
         state["feed"] = copy.deepcopy(original)
+        sign_feed()
+        # The transport treats signed patch bytes as opaque until mygo applies them.
+        patch = state["patch"] = valid[:131072]
+        patch_path = temp / "fixture.delta"
+        patch_path.write_bytes(patch)
+        meta = json.loads(run([signer, "-file", patch_path], env=env))
+        url = base + "/patch"
+        delta = {
+            "from": "2.0.0-build.1", "format": "mygo.delta", "downloadUrl": url,
+            "fallbackUrls": [url, url + "?source=origin"],
+            **{k: meta[k] for k in ("size", "sha256", "signature")},
+        }
+        before = state["lookups"]
+        for choices in ([], [dict(delta, **{"from": "1.9.0-build.1"})], [delta, delta],
+                        [dict(delta, signature=original["artifacts"][0]["signature"])]):
+            sign_feed(deltas=choices)
+            run(command + ["-delta"], env=probe_env, passed=False)
+        assert state["lookups"] == before
+        sign_feed(deltas=[delta])
+        scenario = {"mode": "cross-source resume", "requests": [], "probes": []}
+        state["scenario"] = scenario
+        state["barrier"] = threading.Barrier(2)
+        run(command + ["-delta"], env=probe_env)
+        del state["scenario"]
+        assert state["lookup_digest"] == meta["sha256"]
+        assert scenario["requests"] == [["/patch", "", ""], ["/patch", "origin", "bytes=65536-"]], scenario
+        report["delta_resume"] = scenario
+        state["patch"] = b"!" + patch[1:]
+        run(command + ["-delta"], env=probe_env, passed=False)
+        run(command, env=probe_env)
+        assert state["lookup_digest"] == original["artifacts"][0]["sha256"]
+        assert not list(downloads.iterdir())
+        report["checks"].append("exact signed delta, independent resume, corruption rejection and full archive availability")
         sign_feed()
         report["release_notes"] = []
         for language, notes, expected in [

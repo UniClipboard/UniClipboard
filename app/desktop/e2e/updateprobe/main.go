@@ -24,6 +24,7 @@ func main() {
 	language := flag.String("language", "en", "Desktop interface language")
 	notes := flag.Bool("notes", false, "Report release notes from the actual mygo update check")
 	owner := flag.Bool("owner", false, "Report production installation update ownership")
+	delta := flag.Bool("delta", false, "Fetch the signed delta for this installation")
 	install := flag.Bool("install", false, "Use the actual mygo installation path")
 	timeout := flag.Duration("timeout", 30*time.Second, "Fixture command deadline")
 	flag.Parse()
@@ -84,7 +85,12 @@ func main() {
 		if err = json.NewDecoder(body).Decode(&manifest); err != nil {
 			return err
 		}
-		archive, err := source.Open(ctx, manifest.URL)
+		var archive io.ReadCloser
+		if *delta {
+			archive, err = source.OpenDelta(ctx)
+		} else {
+			archive, err = source.Open(ctx, manifest.URL)
+		}
 		if err != nil {
 			return err
 		}

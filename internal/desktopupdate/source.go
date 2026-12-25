@@ -166,7 +166,7 @@ func (s *Source) Manifest(ctx context.Context, _ bool) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	sources, err := signed.sources(s.Key, version, selected)
+	sources, err := signed.sources(s.Key, version, s.CurrentVersion, selected)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +180,8 @@ func (s *Source) Manifest(ctx context.Context, _ bool) (io.ReadCloser, error) {
 	if s.Language != nil {
 		language = s.Language()
 	}
-	m := map[string]any{"signedManifest": signed, "version": version, "notes": localizedNotes(feed.Notes, language), "url": selected.DownloadURL, "size": selected.Size, "signature": selected.Signature, "sha256": selected.SHA256}
+	m := selectionManifest{Signed: signed, Version: version, Notes: localizedNotes(feed.Notes, language),
+		URL: selected.DownloadURL, Size: selected.Size, Signature: selected.Signature, SHA256: selected.SHA256}
 	encoded, e := json.Marshal(m)
 	if e != nil {
 		return nil, e
@@ -210,12 +211,28 @@ func (f *temporaryFile) Close() error {
 	return e
 }
 
-// Open verifies the signed archive and its embedded identity before mygo handles extraction/swap.
+// OpenDelta returns only the verified transport object. It cannot be installed
+// as an archive. The installer must validate the reconstructed tree separately.
+func (s *Source) OpenDelta(ctx context.Context) (io.ReadCloser, error) {
+	return s.download(ctx, "", true)
+}
+
+// Open verifies the archive and its embedded identity before installation.
 func (s *Source) Open(ctx context.Context, address string) (io.ReadCloser, error) {
+	return s.download(ctx, address, false)
+}
+
+func (s *Source) download(ctx context.Context, address string, delta bool) (io.ReadCloser, error) {
 	s.mu.Lock()
 	a, version, build, sources := s.selected, s.version, s.build, s.sources
 	s.mu.Unlock()
-	if address != a.DownloadURL || a.Size <= 0 {
+	if delta {
+		if sources.delta == nil || sources.delta.From != s.CurrentVersion {
+			return nil, ErrNoDelta
+		}
+		a = sources.delta.Artifact
+		sources.fallbacks = sources.delta.Fallbacks
+	} else if address != a.DownloadURL || a.Size <= 0 {
 		return nil, errors.New("update archive was not selected")
 	}
 	current, installed := ParseNumberedVersion(s.CurrentVersion)
@@ -229,6 +246,9 @@ func (s *Source) Open(ctx context.Context, address string) (io.ReadCloser, error
 	})
 	if e != nil {
 		return nil, e
+	}
+	if delta {
+		return file, nil
 	}
 	ok := false
 	defer func() {

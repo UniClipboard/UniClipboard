@@ -83,6 +83,10 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 	digest := sha256.Sum256(validBytes)
 	signature := base64.StdEncoding.EncodeToString(ed25519.Sign(private, digest[:]))
 	key := base64.StdEncoding.EncodeToString(public)
+	patch := []byte("signed patch transport fixture")
+	patchHash := sha256.Sum256(patch)
+	patchDigest := hex.EncodeToString(patchHash[:])
+	var patchLookups atomic.Int32
 	const desktopVersion = "2.0.0-build.6"
 	var signedSelection atomic.Bool
 	var corrupt atomic.Bool
@@ -111,21 +115,32 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 				"product": "desktop", "version": "2.0.0", "buildNumber": "7", "notes": "English\n<!-- zh -->\n中文",
 				"artifacts": []desktopupdate.Artifact{item},
 			})
+		case "/patch":
+			_, _ = w.Write(patch)
 		case "/artifacts/desktop/2.0.0/build.7/desktop-update-v1.json":
+			patchURL := "http://" + r.Host + "/patch"
+			delta := map[string]any{"from": desktopVersion, "format": "mygo.delta", "downloadUrl": patchURL,
+				"size": len(patch), "sha256": patchDigest, "signature": ed25519.Sign(private, patchHash[:]), "fallbackUrls": []string{patchURL}}
 			payload, _ := json.Marshal(map[string]any{
 				"product": "desktop", "version": "2.0.0", "buildNumber": "7",
 				"mirrorPublicKey": mirrorPublic,
 				"artifacts": []struct {
 					desktopupdate.Artifact
-					Fallbacks []string `json:"fallbackUrls"`
-				}{{item, []string{address}}},
+					Fallbacks []string         `json:"fallbackUrls"`
+					Deltas    []map[string]any `json:"deltas"`
+				}{{item, []string{address}, []map[string]any{delta}}},
 			})
 			_ = json.NewEncoder(w).Encode(map[string][]byte{
 				"payload": payload, "signature": ed25519.Sign(private, append([]byte("UniClipboard Desktop update v1\x00"), payload...)),
 			})
 		case "/v1/desktop/mirrors.json":
-			lookups.Add(1)
 			q := r.URL.Query()
+			if q.Get("sha256") == patchDigest {
+				patchLookups.Add(1)
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			lookups.Add(1)
 			raw, err := hex.DecodeString(q.Get("nonce"))
 			if err != nil || len(raw) != 16 || q.Get("platform") != target || q.Get("sha256") != item.SHA256 ||
 				q.Get("version") != "2.0.0" || q.Get("buildNumber") != "7" {
@@ -283,6 +298,18 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 	if lookups.Load() != 0 {
 		t.Fatal("metadata checks must not probe mirrors")
 	}
+	if _, err := client.OpenDesktopDelta(ctx, "unknown"); err == nil {
+		t.Fatal("invalid delta token accepted")
+	}
+	deltaFile, err := source.OpenDelta(ctx)
+	need(t, err)
+	deltaBytes, err := io.ReadAll(deltaFile)
+	need(t, err)
+	need(t, deltaFile.Close())
+	if !bytes.Equal(deltaBytes, patch) || patchLookups.Load() != 1 {
+		t.Fatal("wrong patch or digest lookup")
+	}
+	checks = append(checks, "daemon serves only the signed patch for this selection")
 	corrupt.Store(true)
 	if _, err := source.Open(ctx, feed.URL+"/archive"); err == nil {
 		t.Fatal("corrupt archive passed daemon verification")

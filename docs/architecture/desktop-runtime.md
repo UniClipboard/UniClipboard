@@ -180,6 +180,18 @@ slot invalidates a pending click. Closing a slot releases its shortcut and
 drawing resources. An action that has already consumed its slot can finish
 after the window closes.
 
+Both views use the Cue controller's width. The first frame opens at the
+estimated width of 180–640 DIP, subject to the available display area.
+Each transfer reserves space for percentages and byte counts. Updates
+within the same operation and phase keep the target width and any running
+transition, even when the total becomes known or a unit changes.
+
+A new operation, terminal state or action may resize the capsule. A
+language or shortcut change can also resize an action. Each transition
+starts at the current width and uses `cubic-bezier(0.22, 1, 0.36, 1)` over
+360 ms. The close control follows the right edge. The expanding body
+reveals action labels at their final layout widths.
+
 `unic-desktop --cue` asks a running Helper to reconcile the service state.
 When no Helper owns the profile, the launcher can still display a standalone
 Cue with the existing service. `--cue-trigger` continues to invoke the

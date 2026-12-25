@@ -64,8 +64,11 @@ func (c *Coordinator) apply(ctx context.Context, u update, rev uint64) time.Time
 }
 
 func (p *presentation) update(u update, now time.Time) {
+	if u.prefs.Language == "" {
+		u.prefs.Language = p.surface.DefaultLanguage()
+	}
 	p.prefs = u.prefs
-	p.ctrl.configure(u.prefs)
+	p.ctrl.configure(u.prefs, now)
 	// An operation may be discarded while an action is queued behind it.
 	if p.state.IsReceiveMode() && p.state.Receive.Phase == ReceivePhaseReceiving && u.receive == nil {
 		p.ctrl.ClearReceive(p.state.Receive.OperationID)
@@ -116,10 +119,15 @@ func (p *presentation) draw() bool {
 		c.hide()
 		return false
 	}
+	starting := p.state.MorphT == 1 && state.MorphT == 0
 	p.state = state
 	c.presented(p)
 	if p.tick == nil {
 		p.tick = time.AfterFunc(p.interval(), func() { c.keys.Post(p.advance) })
+	} else if starting && p.tick.Stop() {
+		// A replacement should not wait for the slower countdown tick.
+		// An already posted callback will reschedule itself in advance.
+		p.tick.Reset(p.interval())
 	}
 	return true
 }

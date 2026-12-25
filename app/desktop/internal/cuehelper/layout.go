@@ -1,6 +1,7 @@
 package cuehelper
 
 import (
+	"math"
 	"strings"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
@@ -29,11 +30,18 @@ const (
 	ShadowPadBottom = 42
 )
 
-// EaseOutMorph approximates cubic-bezier(0.22, 1, 0.36, 1) smoothly on [0, 1].
+// EaseOutMorph uses the prototype's cubic-bezier(0.22, 1, 0.36, 1).
+// Solve x(u) for elapsed time before evaluating y(u). The x derivative
+// stays above 0.62, so four Newton steps suffice over the whole interval.
 func EaseOutMorph(t float32) float32 {
 	t = max(0, min(1, t))
-	inv := 1 - t
-	return 1 - inv*inv*inv*inv
+	u := t
+	for range 4 {
+		x := u * (.66 + u*(-.24+.58*u))
+		u -= (x - t) / (.66 + u*(-.48+1.74*u))
+	}
+	inv := 1 - u
+	return 1 - inv*inv*inv
 }
 
 func FormatShortcutBadge(raw string) string {
@@ -89,68 +97,86 @@ func EstimateActionPillWidth(slot *api.CueSlot, shortcut string) int {
 	return clampPillWidth(w)
 }
 
-func EstimateReceivePillWidth(lang string, recv *ReceiveSnapshot) int {
-	if recv == nil {
-		return 280
+func estimateTransferWidth(title, badge, detail string, active bool) int {
+	badgeWidth := EstimateTextWidth(badge, 12, 7)
+	detailWidth := EstimateTextWidth(detail, 11, 7)
+	if active {
+		// Leave room for a newly discovered total, unit changes and 100%.
+		// Longer labels truncate inside the same frame.
+		badgeWidth = max(badgeWidth, len("100%")*7)
+		detailWidth = max(detailWidth, len("1023.9 MB / 1023.9 MB")*7)
 	}
-	titleW := EstimateTextWidth(FormatReceiveTitle(lang, recv), 13, 8)
-	pctW := EstimateTextWidth(FormatReceiveBadgeText(lang, recv), 12, 7)
-	topW := titleW + 12 + pctW
-
-	bytesW := EstimateTextWidth(FormatReceiveBytesText(lang, recv), 11, 7)
-	bottomW := 96 + 8 + bytesW
-	infoW := max(196, max(topW, bottomW))
-
-	// outer padding(12) + badge(30) + gap(9) + infoW + padRight(4) + gap(6) + close(30) + font margin(16)
-	return clampPillWidth(infoW + 107)
+	top := EstimateTextWidth(title, 13, 8) + 12 + badgeWidth
+	bottom := 96 + 8 + detailWidth
+	// Outer padding, icon, gaps, close control and font margin.
+	return clampPillWidth(max(196, top, bottom) + 107)
 }
 
-func EstimateSendPillWidth(lang string, send *SendSnapshot) int {
-	if send == nil {
-		return 280
-	}
-	titleW := EstimateTextWidth(FormatSendTitle(lang, send), 13, 8)
-	pctW := EstimateTextWidth(FormatSendBadgeText(lang, send), 12, 7)
-	topW := titleW + 12 + pctW
-
-	bytesW := EstimateTextWidth(FormatSendBytesText(lang, send), 11, 7)
-	bottomW := 96 + 8 + bytesW
-	infoW := max(196, max(topW, bottomW))
-
-	// outer padding(12) + badge(30) + gap(9) + infoW + padRight(4) + gap(6) + close(30) + font margin(16)
-	return clampPillWidth(infoW + 107)
+func estimateReceiveWidth(lang string, r *ReceiveSnapshot) int {
+	return estimateTransferWidth(FormatReceiveTitle(lang, r), FormatReceiveBadgeText(lang, r),
+		FormatReceiveBytesText(lang, r), r.Phase == ReceivePhaseReceiving)
 }
 
 func clampPillWidth(w int) int {
-	if w < 180 {
-		return 180
-	}
-	if w > 640 {
-		return 640
-	}
-	return w
+	return max(180, min(640, w))
 }
 
-// EstimatePillWidth estimates a conservative capsule width in DIPs for the
-// active state (Action Cue, Receive Progress, Send Progress, or the wider of
-// the two while morphing so the native window does not jump during the width
-// animation).
-func EstimatePillWidth(state PillState) int {
-	hasAction := state.Slot != nil && len(state.Slot.Actions) > 0
-	if hasAction && state.PrevRecv != nil && state.MorphT < 1 {
-		return max(
-			EstimateReceivePillWidth(state.Language, state.PrevRecv),
-			EstimateActionPillWidth(state.Slot, state.Shortcut),
-		)
+// A visible Cue owns one width transition. Progress samples never change
+// its endpoints. An interrupted transition starts at the last painted width.
+type pillWidth struct {
+	from, to int
+}
+
+func (w pillWidth) at(t float32) int {
+	if t >= 1 || w.from == w.to {
+		return w.to
 	}
-	if hasAction {
-		return EstimateActionPillWidth(state.Slot, state.Shortcut)
+	return w.from + int(math.Round(float64(w.to-w.from)*float64(EaseOutMorph(t))))
+}
+
+func (s PillState) targetWidth() int {
+	switch {
+	case s.Slot != nil && len(s.Slot.Actions) > 0:
+		return EstimateActionPillWidth(s.Slot, s.Shortcut)
+	case s.Receive != nil:
+		return estimateReceiveWidth(s.Language, s.Receive)
+	case s.Send != nil:
+		return estimateTransferWidth(FormatSendTitle(s.Language, s.Send), FormatSendBadgeText(s.Language, s.Send),
+			FormatSendBytesText(s.Language, s.Send), s.Send.Phase == SendPhaseSending)
+	default:
+		return 180
 	}
-	if state.Receive != nil {
-		return EstimateReceivePillWidth(state.Language, state.Receive)
+}
+
+// Fixed design previews can supply a state without a live controller.
+func (s PillState) widths() pillWidth {
+	if s.width.to != 0 {
+		return s.width
 	}
-	if state.Send != nil {
-		return EstimateSendPillWidth(state.Language, state.Send)
+	target := s.targetWidth()
+	if s.IsMorphing() {
+		return pillWidth{from: estimateReceiveWidth(s.Language, s.PrevRecv), to: target}
 	}
-	return 180
+	return pillWidth{from: target, to: target}
+}
+
+// TargetWidth lets an entering layer keep its final text layout while
+// the visible capsule reveals it.
+func (s PillState) TargetWidth() int {
+	return s.widths().to
+}
+
+// Width is the visible capsule width, including the close control.
+func (s PillState) Width() int {
+	return s.widths().at(s.MorphT)
+}
+
+// EstimatePillWidth keeps the standalone transparent window large enough for
+// both endpoints so its centered contents can animate without being clipped.
+func EstimatePillWidth(s PillState) int {
+	w := s.widths()
+	if s.MorphT < 1 {
+		return max(w.from, w.to)
+	}
+	return w.to
 }

@@ -434,11 +434,7 @@ func (w *cueWindow) onLayout(id string, bounds ui.Rect) {
 	if w.win == nil || w.acting || !w.win.IsVisible() || w.ctx.Err() != nil {
 		return
 	}
-	wantID := ""
-	if snap := w.pill.Peek(); actionVisible(snap) {
-		wantID = snap.Slot.CueID
-	}
-	if id != wantID {
+	if id != paintedActionID(w.pill.Peek()) {
 		return
 	}
 	if bounds != w.lastBounds {
@@ -754,14 +750,10 @@ func (w *cueWindow) handleTick(tickCount uint64) {
 			return
 		}
 		snap := w.ctrl.Snapshot()
-		previous := w.pill.Peek()
-		slotChanged := snap.Slot != nil && snap.Slot.CueID != w.currentID
-		if slotChanged {
+		if snap.Slot != nil && snap.Slot.CueID != w.currentID {
 			w.currentID = snap.Slot.CueID
 		}
-		if slotChanged || snap.IsMorphing() != previous.IsMorphing() {
-			w.syncWindowBounds(snap)
-		}
+		w.syncWindowBounds(snap)
 		w.pill.Set(snap)
 	})
 }

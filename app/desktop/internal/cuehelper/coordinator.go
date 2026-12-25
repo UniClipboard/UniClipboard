@@ -39,6 +39,7 @@ type Preferences struct {
 // Surface lives on the native thread for one visible session. Present
 // succeeds only after the first frame has been drawn and submitted.
 type Surface interface {
+	DefaultLanguage() string
 	Present(PillState, string) bool
 	Close()
 }

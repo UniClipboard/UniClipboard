@@ -65,6 +65,13 @@ type painter struct {
 	base bool
 }
 
+func (g *painter) clipActions(right float64) {
+	_, _, _ = clipRect.Call(g.p.mask.dc, 0, 0, g.px(right), g.px(height))
+}
+func (g *painter) endClip() {
+	_, _, _ = selectClip.Call(g.p.mask.dc, 0)
+}
+
 func (g *painter) px(dip float64) uintptr {
 	return uintptr(int32(math.Round(dip * g.p.scale * 2)))
 }

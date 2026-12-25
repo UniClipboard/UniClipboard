@@ -184,6 +184,13 @@ func (g canvas) draw(w *surface) []byte {
 	return unsafe.Slice(data, g.width*g.height*4)
 }
 
+func (g canvas) clipActions(right float64) {
+	cairo.save(g.context)
+	cairo.rectangle(g.context, 0, 0, right, height)
+	cairo.clip(g.context)
+}
+func (g canvas) endClip() { cairo.restore(g.context) }
+
 func (g canvas) round(x, y, width, h, r float64) {
 	ctx := g.context
 	if r <= 0 {

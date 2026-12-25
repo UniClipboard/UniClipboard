@@ -38,8 +38,16 @@ func (w *surface) paint(g canvas, countdown bool) {
 
 func (w *surface) paintActions(g canvas, alpha float32) {
 	p := w.colors
+	if float64(w.state.TargetWidth()) > w.width {
+		g.clipActions(w.controls[dismiss].x - 6)
+		defer g.endClip()
+	}
 	for i, act := range w.state.Slot.Actions[:min(dismiss, len(w.state.Slot.Actions))] {
 		r := w.controls[i]
+		if r.w == 0 {
+			continue
+		}
+		r.w = r.contentWidth
 		color := p.TextPrimary
 		if i == 0 {
 			color = 0xffffffff

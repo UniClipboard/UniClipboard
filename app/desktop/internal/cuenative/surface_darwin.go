@@ -4,8 +4,18 @@ package cuenative
 #cgo CFLAGS: -fobjc-arc
 #cgo LDFLAGS: -framework AppKit -framework QuartzCore -framework CoreText
 #include "cue_darwin.h"
+#include <CoreGraphics/CoreGraphics.h>
 #include <pthread.h>
 #include <pthread/qos.h>
+
+static inline void cue_clip_actions(uintptr_t context, double width, double height) {
+    CGContextRef ctx = (CGContextRef)context;
+    CGContextSaveGState(ctx);
+    CGContextClipToRect(ctx, CGRectMake(0, 0, width, height));
+}
+static inline void cue_end_clip(uintptr_t context) {
+    CGContextRestoreGState((CGContextRef)context);
+}
 
 static inline pthread_override_t cue_begin_frame(void) {
     return pthread_override_qos_class_start_np(pthread_self(), QOS_CLASS_USER_INTERACTIVE, 0);
@@ -164,6 +174,11 @@ func goCuePress(panel C.uintptr_t, index C.int) C.bool {
 }
 
 type canvas C.uintptr_t
+
+func (g canvas) clipActions(right float64) {
+	C.cue_clip_actions(C.uintptr_t(g), C.double(right), height)
+}
+func (g canvas) endClip() { C.cue_end_clip(C.uintptr_t(g)) }
 
 func (g canvas) box(x, y, width, h, r, stroke float64, c ink) {
 	if width > 0 && h > 0 {

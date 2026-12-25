@@ -30,7 +30,8 @@ const (
 )
 
 type control struct {
-	x, w float64
+	x, w         float64
+	contentWidth float64 // full action layout, before clipping at the close control
 }
 
 type surface struct {
@@ -53,31 +54,27 @@ func Open(input cue.Input) cue.Surface {
 	return &surface{input: input, pressed: outside, hot: outside}
 }
 
+func (w *surface) DefaultLanguage() string {
+	if w.language == "" {
+		w.language = i18n.ResolveLanguage("", resident.PreferredLanguages())
+	}
+	return w.language
+}
+
 func (w *surface) Present(state cue.PillState, mode string) bool {
 	if w.closed {
 		return false
 	}
-	if state.Language == "" {
-		if w.language == "" {
-			w.language = i18n.ResolveLanguage("", resident.PreferredLanguages())
-		}
-		state.Language = w.language
-	}
+	width := float64(state.Width())
 	w.changed = !sameContent(state, w.state) || (state.ActionOpacity() > 0) != (w.state.ActionOpacity() > 0)
 	// While counting down, the close control is the only animated region.
-	w.countdown = !w.changed && state.Slot != nil && !state.IsMorphing() && !w.state.IsMorphing() &&
+	w.countdown = width == w.width && !w.changed && state.Slot != nil && !state.IsMorphing() && !w.state.IsMorphing() &&
 		state.Shortcut == w.state.Shortcut && state.Language == w.state.Language && mode == w.mode
 	w.mode = mode
 	if w.changed {
 		w.pressed = outside
 	}
 	w.state = state
-	width := float64(cue.EstimatePillWidth(state))
-	if state.IsMorphing() {
-		start := float64(cue.EstimateReceivePillWidth(state.Language, state.PrevRecv))
-		end := float64(cue.EstimateActionPillWidth(state.Slot, state.Shortcut))
-		width = math.Round(start + (end-start)*float64(cue.EaseOutMorph(state.MorphT)))
-	}
 	return w.present(width, mode)
 }
 
@@ -106,7 +103,7 @@ func (w *surface) Close() {
 func (w *surface) layout(width float64, dark bool) {
 	w.colors = cue.PaletteFor(dark, rgba)
 	w.width = width
-	w.controls = [4]control{dismiss: {width - 6 - closeSize, closeSize}}
+	w.controls = [4]control{dismiss: {x: width - 6 - closeSize, w: closeSize}}
 	if w.state.ActionOpacity() == 0 {
 		return
 	}
@@ -114,7 +111,13 @@ func (w *surface) layout(width float64, dark bool) {
 	n := min(len(actions), dismiss)
 	// Preserve the close target and equal minimum action targets. When a
 	// translated label needs more space, the OS truncates only the text.
-	room := width - 12 - closeSize - 6
+	// During an expansion the incoming labels already have their final
+	// widths. A screen constraint still limits all of the controls.
+	layoutWidth := width
+	if width >= float64(w.state.Width()) {
+		layoutWidth = float64(w.state.TargetWidth())
+	}
+	room := layoutWidth - 12 - closeSize - 6
 	if n > 1 {
 		room -= 17 + 6*float64(n-2)
 	}
@@ -142,7 +145,8 @@ func (w *surface) layout(width float64, dark bool) {
 				size += math.Floor(extra * w.controls[i].w / total)
 			}
 		}
-		w.controls[i] = control{x, size}
+		visible := min(size, max(0, w.controls[dismiss].x-6-x))
+		w.controls[i] = control{x: x, w: visible, contentWidth: size}
 		x += size
 		room -= size
 	}
@@ -163,7 +167,9 @@ func (w *surface) hit(x, y float64) int {
 		if i == dismiss {
 			h = closeSize
 		}
-		if c.w > 0 && inside(x-c.x, y-(height-h)/2, c.w, h) {
+		// Test the original rounded button, then intersect its shape with
+		// the same straight reveal edge used by the painter.
+		if c.w > 0 && x < c.x+c.w && inside(x-c.x, y-(height-h)/2, max(c.w, c.contentWidth), h) {
 			return i
 		}
 	}

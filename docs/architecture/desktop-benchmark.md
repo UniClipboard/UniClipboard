@@ -273,8 +273,10 @@ text records and search documents. Three repository Lua examples replace
 machine-specific installed plugins. The check verifies that all three are
 running. It uses the daemon's own cache, Go runtime and dial settings.
 
-After both ends approve each pairing, the check stops the hub and seven
-peers, then restarts the hub. It checks three settled windows on this PID.
+After both ends approve each pairing, each endpoint must report the newly
+approved peer as connected. An existing connection does not count. The
+check verifies all eight peers, stops the hub and seven peers, then restarts
+the hub. It checks three settled windows on this PID.
 Each window starts after 30 seconds of settling. Samples are 250 ms apart.
 Every hub footprint sample must be below the same 32,000,000 byte limit.
 The check verifies the expected peer count at the start, every five seconds

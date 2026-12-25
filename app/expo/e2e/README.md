@@ -227,7 +227,7 @@ the app still requires fingerprint approval.
 
 The suite harness verifies and installs the supplied artifact. It passes
 `APP_ID=app.uniclipboard.UniClipboard.dev` on iOS and
-`APP_ID=app.uniclipboard.shell` on Android in the child environment. It invokes
+`APP_ID=app.uniclipboard.android.dev` on Android in the child environment. It invokes
 `node e2e/mobile/run-flow.mjs` from the repository by absolute path with
 `--platform`, `--device`, `--flow` and `--output`. The flow runner controls
 the installed app. Each invocation has a separate output directory.
@@ -285,7 +285,7 @@ use the same network and power source throughout.
 
 ```sh
 node e2e/android-background-memory.mjs --device SERIAL \
-  --app-id app.uniclipboard.shell --out /tmp/unic-android-memory-1
+  --app-id app.uniclipboard.android.dev --out /tmp/unic-android-memory-1
 ```
 
 Run from `app/expo` for three independent reboots. Use a new output directory

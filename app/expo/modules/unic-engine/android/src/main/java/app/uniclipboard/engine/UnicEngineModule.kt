@@ -1395,7 +1395,7 @@ class UnicEngineModule : Module() {
             val intent = Intent(activity, PairingQRScannerActivity::class.java).apply {
               putExtra(PairingQRScannerActivity.EXTRA_CANCEL_LABEL, cancelLabel)
               putExtra(PairingQRScannerActivity.EXTRA_HINT, hint)
-              if (activity.packageName == "app.uniclipboard.shell") {
+              if (activity.packageName == DEVELOPMENT_PACKAGE) {
                 putExtra("UNIC_E2E_EMPTY_SCANNER", mobileLaunchOverride(activity, "UNIC_E2E_EMPTY_SCANNER"))
               }
             }
@@ -1410,7 +1410,7 @@ class UnicEngineModule : Module() {
       mainHandler.post {
         val activity = appContext.currentActivity
         val skipPermission = activity != null &&
-          activity.packageName == "app.uniclipboard.shell" &&
+          activity.packageName == DEVELOPMENT_PACKAGE &&
           mobileLaunchOverride(activity, "UNIC_E2E_EMPTY_SCANNER") == "1"
         val permissions = appContext.permissions
         val permission = Manifest.permission.CAMERA
@@ -2030,7 +2030,7 @@ class UnicEngineModule : Module() {
 
     Function("getDemoLaunchConfig") { ->
       val context = appContext.reactContext ?: return@Function null
-      if (context.packageName != "app.uniclipboard.shell") return@Function null
+      if (context.packageName != DEVELOPMENT_PACKAGE) return@Function null
       val activity = appContext.currentActivity
       val keys = listOf(
         "UNIC_RUNTIME",

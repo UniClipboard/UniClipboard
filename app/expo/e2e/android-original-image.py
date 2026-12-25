@@ -17,7 +17,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "e2e"))
 from mobile.driver import sha256_bytes as sha, verify_virtual_device
-from android_image import CASES, HISTORY, adb, newest
+from android_image import APP_ID, CASES, HISTORY, adb, newest
 
 
 def put_image(device, filename, mimes):
@@ -33,7 +33,7 @@ def put_image(device, filename, mimes):
     while time.monotonic() - started < 12:
         if adb(device, "shell", f"su 0 sh -c 'if [ -f {path} ]; then cat {path}; fi'", timeout=3) == token.encode():
             confirmed_ms = round((time.monotonic() - started) * 1000)
-            adb(device, "shell", "am", "start", "-n", "app.uniclipboard.shell/.MainActivity")
+            adb(device, "shell", "am", "start", "-n", f"{APP_ID}/.MainActivity")
             return confirmed_ms
         time.sleep(0.1)
     return None

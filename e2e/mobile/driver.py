@@ -16,7 +16,7 @@ import time
 REPO = Path(__file__).resolve().parents[2]
 CROSS_APP = REPO / "e2e/mobile-to-desktop"
 FLOW_RUNNER = REPO / "e2e/mobile/run-flow.mjs"
-APP_IDS = {"ios": "app.uniclipboard.UniClipboard.dev", "android": "app.uniclipboard.shell"}
+APP_IDS = {"ios": "app.uniclipboard.UniClipboard.dev", "android": "app.uniclipboard.android.dev"}
 
 
 def sha256_bytes(data: bytes) -> str:

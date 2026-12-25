@@ -28,7 +28,7 @@ class EngineBridgeService : Service() {
 
   // The development shell can check networking while another Activity covers the UI.
   override fun dump(fd: FileDescriptor, writer: PrintWriter, args: Array<out String>) {
-    if (packageName != "app.uniclipboard.shell") return super.dump(fd, writer, args)
+    if (packageName != DEVELOPMENT_PACKAGE) return super.dump(fd, writer, args)
     val runtime = runCatching { JSONObject(UnicEngineHost.engine?.state ?: return).getString("runtime") }
       .getOrNull() ?: return
     writer.println("unic.runtime=$runtime")

@@ -197,7 +197,7 @@ The iOS development bundle is `app.uniclipboard.UniClipboard.dev` on both
 devices and Simulator. The host, Share and Keyboard share the App Group
 `group.app.uniclipboard.UniClipboard.dev`. Production uses
 `group.app.uniclipboard.UniClipboard.incoming-share` for the same data.
-The Android development package remains `app.uniclipboard.shell`.
+The Android development package is `app.uniclipboard.android.dev`.
 
 Both iOS build variants declare local network usage and `_uniclip._tcp`.
 Raw multicast requires the multicast entitlement in the signing profile

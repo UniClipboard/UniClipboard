@@ -32,7 +32,7 @@ The harness optionally installs the exact artifact supplied with `--app`
 and records its SHA-256. Omit `--app` to measure an existing installation.
 The harness checks the artifact ID before installation. The flow runner
 receives `APP_ID=app.uniclipboard.UniClipboard.dev` on iOS and
-`APP_ID=app.uniclipboard.shell` on Android. It drives the installed
+`APP_ID=app.uniclipboard.android.dev` on Android. It drives the installed
 app. Flashlight inherits the same environment and `ANDROID_SERIAL` from
 `--device`. Set `FLASHLIGHT_BIN` only to override the executable on `PATH`.
 

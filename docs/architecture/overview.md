@@ -524,7 +524,7 @@ Setting `EXPO_PUBLIC_UNIC_RUNTIME=demo`, passing dev-app-only launch overrides
 `UNIC_DEMO_THEME`, `UNIC_DEMO_TAB`, `UNIC_DEMO_SETTINGS_SECTION`,
 `UNIC_DEMO_SEED_JSON`, `UNIC_DEMO_SEED_B64` read synchronously via
 `UnicEngine.getDemoLaunchConfig()` only for `app.uniclipboard.UniClipboard.dev`
-and `app.uniclipboard.shell`), or running non-production JS-only sessions
+and `app.uniclipboard.android.dev`), or running non-production JS-only sessions
 without the native module binds the in-memory demo runtime and declarative
 scenes (`src/engine/demoScenes.json` merged onto `src/engine/demoSeed.default.json`).
 `app/expo/scripts/capture-demo-scenes.mjs` (`npm run scenes:list` /

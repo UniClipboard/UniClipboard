@@ -4,7 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export const shell = { ios: "app.uniclipboard.UniClipboard.dev", android: "app.uniclipboard.shell" };
+export const shell = { ios: "app.uniclipboard.UniClipboard.dev", android: "app.uniclipboard.android.dev" };
 export const clipboard = "app.uniclipboard.e2e.clipboard";
 
 export function driverSession(device) {
@@ -174,7 +174,8 @@ export function androidFixtureAccess(device) {
   const adb = (...args) => read("adb", "-s", device, "shell", ...args);
   if (adb("getprop", "ro.debuggable") !== "1") throw new Error("Use a disposable Google APIs emulator");
   const packages = adb("cmd", "package", "list", "packages", "--user", "0", "-U", shell.android);
-  const uid = packages.match(/^package:app\.uniclipboard\.shell uid:(1\d{4})$/m)?.[1];
+  const entry = packages.split("\n").find(line => line.startsWith(`package:${shell.android} uid:`));
+  const uid = entry?.match(/ uid:(1\d{4})$/)?.[1];
   if (!uid || adb("su", uid, "id", "-u") !== uid) throw new Error("Shell UID verification failed");
   return (args, options = {}) => {
     try {

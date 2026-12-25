@@ -19,6 +19,9 @@ type Native struct {
 
 func (n Native) Run(ctx context.Context, publish func(Event)) error {
 	err := landirect.BrowseNative(ctx, n.Interface, func(s landirect.NativeService) {
+		if !s.Lost && n.address.IsValid() && s.Address.Addr().Is4() != n.address.Is4() {
+			return
+		}
 		e := Event{Handle: s.Instance, Address: s.Address, Expires: time.Now().Add(min(s.Lifetime, maxLifetime)), Withdraw: s.Lost}
 		if s.Pairing {
 			e.Instance = s.Instance

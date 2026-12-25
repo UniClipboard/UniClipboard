@@ -14,7 +14,7 @@ import (
 	"golang.org/x/net/ipv6"
 )
 
-// MDNS is the isolated desktop multicast adapter. The host chooses the
+// MDNS owns one interface and the current anonymous service. The host chooses the
 // permitted interface and cancels the source on loss of permission.
 type MDNS struct {
 	Interface   *net.Interface
@@ -61,7 +61,7 @@ func (l *Link) Advertise(parent context.Context, m *MDNS) error {
 	stop := context.AfterFunc(parent, cancel)
 	defer stop()
 	defer cancel()
-	return m.run(ctx, nil)
+	return m.runPlatform(ctx, nil)
 }
 
 // Run is a browse-only Source. A host requests it via Link.Run for the
@@ -70,9 +70,10 @@ func (m *MDNS) Run(ctx context.Context, publish func(Event)) error {
 	if publish == nil {
 		return net.ErrClosed
 	}
-	return m.run(ctx, publish)
+	return m.runPlatform(ctx, publish)
 }
 
+// run implements the portable multicast transport.
 func (m *MDNS) run(ctx context.Context, publish func(Event)) (err error) {
 	if ctx.Err() != nil {
 		return ctx.Err()

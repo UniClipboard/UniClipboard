@@ -14,6 +14,10 @@ the development identity when
 `UNIC_MOBILE_VARIANT=test`. Regenerate the iOS project and install Pods after
 changing variants or updating an older checkout.
 
+The shared Go Engine publishes through native Bonjour in the app and
+extensions. The registered Swift browser resolves the same anonymous
+service records on the selected interface.
+
 1. Build the [native Expo app](../expo/README.md) with
    `UNIC_MOBILE_RELEASE_PLATFORM=ios` and `EXPO_PUBLIC_UNIC_RUNTIME=native`.
 2. Check the built app's `CFBundleIdentifier` against

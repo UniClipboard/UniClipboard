@@ -18,14 +18,14 @@ type NativeService struct {
 	Lifetime time.Duration
 }
 
-// NativeBrowseError carries only the platform status, never service names.
-type NativeBrowseError struct {
+// NativeDiscoveryError carries only the platform status, never service names.
+type NativeDiscoveryError struct {
 	Code   int32
 	Denied bool
 }
 
-func (*NativeBrowseError) Error() string { return "native LAN browse failed" }
-func (e *NativeBrowseError) Unwrap() error {
+func (*NativeDiscoveryError) Error() string { return "native LAN discovery failed" }
+func (e *NativeDiscoveryError) Unwrap() error {
 	if e.Denied {
 		return os.ErrPermission
 	}

@@ -387,10 +387,10 @@ if (Test-Path $exe) {
             put("nix/sources.nix", "{\n" + "\n".join(entries) + "\n}\n")
             put(
                 "nix/package.nix",
-                f'''{{ lib, stdenv, fetchurl, dpkg, buildFHSEnv, wrapGAppsHook4, gtk4, gtk4-layer-shell, libxext, glib, cairo, gdk-pixbuf, libxkbcommon, libpulseaudio, alsa-lib }}:
+                f'''{{ lib, stdenv, fetchurl, dpkg, buildFHSEnv, wrapGAppsHook4, gtk4, gtk4-layer-shell, libxext, glib, cairo, pango, gdk-pixbuf, libxkbcommon, libpulseaudio, alsa-lib }}:
 let
   sources = import ./sources.nix;
-  runtimeLibs = [ gtk4 gtk4-layer-shell libxext glib cairo gdk-pixbuf libxkbcommon libpulseaudio alsa-lib ];
+  runtimeLibs = [ gtk4 gtk4-layer-shell libxext glib cairo pango gdk-pixbuf libxkbcommon libpulseaudio alsa-lib ];
   # The signed Desktop images must retain their original interpreter and bytes.
   desktopRuntime = buildFHSEnv {{
     name = "uniclipboard-runtime";

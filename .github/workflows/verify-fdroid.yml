@@ -1,85 +1,22 @@
-name: Verify F-Droid 264
+name: Publish verified F-Droid 264
 on:
   push:
     branches: [verify/fdroid-264]
 permissions:
-  contents: read
+  contents: write
   actions: read
 jobs:
-  sign:
+  publish:
     runs-on: ubuntu-24.04
-    environment: mobile-android
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 51741008062
-          name: fdroid-264
-      - name: Verify the independently rebuilt APK and fetch the legacy certificate
+      - name: Verify and append the signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: UniClipboard/UniClipboard
         run: |
           set -euo pipefail
-          echo '2c104b2113069075ca8840edb85f521d8db43f302730989169c259a7c6cae157  unsigned.apk' | sha256sum -c -
-          curl -fsSL https://registry.npmjs.org/expo/-/expo-57.0.22.tgz | tar -xzO package/template.tgz | tar -xzO package/android/app/debug.keystore > legacy.keystore
-      - name: Sign with the Android release lineage
-        env:
-          ANDROID_UPLOAD_KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
-          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
-          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
-          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
-        shell: bash
-        run: |
-          : "${ANDROID_UPLOAD_KEYSTORE:?}" "${ANDROID_UPLOAD_STORE_PASSWORD:?}" "${ANDROID_UPLOAD_KEY_PASSWORD:?}" "${ANDROID_UPLOAD_KEY_ALIAS:?}"
-          umask 077
-          keystore=$(mktemp)
-          lineage=$(mktemp)
-          aligned=$(mktemp --suffix=.apk)
-          trap 'rm -f "$keystore" "$lineage" "$aligned"' EXIT
-          printf '%s' "$ANDROID_UPLOAD_KEYSTORE" | base64 --decode > "$keystore"
-          legacy_keystore=legacy.keystore
-          legacy_expected_sha256=fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c
-          legacy_actual_sha256=$(keytool -list -v -keystore "$legacy_keystore" -alias androiddebugkey -storepass android \
-            | awk '/SHA256:/ {gsub(/:/, "", $2); print tolower($2); exit}')
-          if [[ "$legacy_actual_sha256" != "$legacy_expected_sha256" ]]; then
-            echo "error: legacy Android debug.keystore SHA-256 mismatch: got $legacy_actual_sha256" >&2
-            exit 1
-          fi
-          build_tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$build_tools/apksigner" rotate \
-            --out "$lineage" \
-            --old-signer \
-              --ks "$legacy_keystore" \
-              --ks-key-alias androiddebugkey \
-              --ks-pass pass:android \
-              --key-pass pass:android \
-              --set-installed-data true \
-              --set-shared-uid false \
-              --set-permission true \
-              --set-rollback false \
-              --set-auth false \
-            --new-signer \
-              --ks "$keystore" \
-              --ks-key-alias "$ANDROID_UPLOAD_KEY_ALIAS" \
-              --ks-pass env:ANDROID_UPLOAD_STORE_PASSWORD \
-              --key-pass env:ANDROID_UPLOAD_KEY_PASSWORD
-          apk_out=unic-fdroid-source-3.8.0-264-arm64-v8a.apk
-          "$build_tools/zipalign" -c -P 16 4 unsigned.apk
-            "$build_tools/apksigner" sign \
-              --v1-signing-enabled false \
-              --v2-signing-enabled false \
-              --v3-signing-enabled true \
-              --rotation-min-sdk-version 28 \
-              --lineage "$lineage" \
-              --ks "$keystore" \
-              --ks-key-alias "$ANDROID_UPLOAD_KEY_ALIAS" \
-              --ks-pass env:ANDROID_UPLOAD_STORE_PASSWORD \
-              --key-pass env:ANDROID_UPLOAD_KEY_PASSWORD \
-              --out "$apk_out" \
-              --alignment-preserved true unsigned.apk
-          "$build_tools/apksigner" verify --verbose --print-certs "$apk_out" | tee verify.txt
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 743578a9932abe04e37865a3d5e4c54fb7f7ede27b69c88e7603453993d0dc22' verify.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: signed-264
-          path: unic-fdroid-source-3.8.0-264-arm64-v8a.apk
-          if-no-files-found: error
+          gh run download 51744675674 -n signed-264
+          apk=unic-fdroid-source-3.8.0-264-arm64-v8a.apk
+          echo "ea2c32296720db8de285955bd32afea5203bd16916767c014a55fd29d41c99c2  $apk" | sha256sum -c -
+          gh release upload android/v3.8.0-build.264 "$apk"

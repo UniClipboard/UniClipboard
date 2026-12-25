@@ -35,7 +35,7 @@ Enter pastes. Command+1–9 on macOS and Ctrl+1–9 on Windows/Linux select and 
 
 Before handing back keyboard focus, validate the captured target and native permission. Prepare an authorized Wayland `RemoteDesktop` session if required. Apply history through the service-coordinated clipboard path and confirm one tracked write through read-back verification. On macOS this path uses the daemon adapter in `unicd` with on-demand opt-in. On Windows and Linux it uses the panel's mygo board authorized by `unicd`'s `/v1/desktop/panel-apply/*` endpoints.
 
-- **Windows**: Request activation of the captured window while the panel process still owns the foreground. Hide the panel and preview after the activation request succeeds. A denied activation sends no paste input and leaves the panel available while it retains focus. The final focus check can wait through a transient empty foreground.
+- **Windows**: Request activation of the captured window while the panel process still owns the foreground. Hide the panel and preview after the activation request succeeds. A denied activation sends no paste input and leaves the panel available while it retains focus. After hiding, wait one readiness interval (20 ms) before rechecking the session, focus and clipboard. The final focus check can wait through a transient empty foreground. Send the paste chord at most once.
 - **macOS**: The Quick Panel is a nonactivating window. It can hold keyboard focus while the captured application remains frontmost. Identify the target by its PID and kernel process start time. This works when AppKit has no launch date for the application. Hide the panel and preview to relinquish keyboard focus. Verify the same process is still frontmost before sending input.
 - **X11 and Wayland**: Hide the panel and preview first. On X11, activate the captured window. On Wayland, let the compositor return focus after unmap and confirm the panel lost keyboard focus.
 
@@ -60,8 +60,13 @@ The tray releases the hook with its other registrations so Windows resumes
 handling Win+V. Windows clipboard history settings stay under system control.
 If the tray installed the Win+V hook before the Desktop runtime was ready,
 it refreshes the hook once when the runtime becomes ready. An explicit
-shortcut retry also refreshes an existing Win+V hook. The registration status
-reports the result of the last registration attempt.
+shortcut retry refreshes a live Win+V hook or starts a new thread if its
+message loop exited. The tray also refreshes on session unlock and resume.
+An unexpected loop exit schedules bounded retries while the same binding
+remains active. When the process has no other raw keyboard receiver, the
+tray uses keyboard activity notifications to detect a silent hook loss.
+It never reads raw input payloads. Recovery affects subsequent presses only.
+The registration status reports the result of the last registration attempt.
 Other platforms use their default shortcut when the stored preset is Win+V.
 The stored value remains available when the profile returns to Windows.
 

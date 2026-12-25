@@ -1,10 +1,10 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$BinDir,
     [Parameter(Mandatory=$true)][string]$OutDir,
     [Parameter(Mandatory=$true)][string]$WorkDir,
     [string]$GuestId = '',
-    [ValidateSet('', 'enter', 'number', 'win-v', 'win-v-recovery')][string]$HotkeyCase = ''
+    [ValidateSet('', 'enter', 'number', 'win-v', 'win-v-recovery', 'win-v-stability')][string]$HotkeyCase = ''
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
@@ -45,6 +45,30 @@ public static class UnicN03Win32 {
     [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hook);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string name);
+
+    delegate bool EnumProc(IntPtr hwnd, IntPtr arg);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback, IntPtr arg);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, uint attr, out int value, int size);
+
+    // The shell flyout need not own foreground focus. Check for a visible,
+    // uncloaked input host and require a positive control after unbinding.
+    public static bool InputHostVisible() {
+        var hosts = new System.Collections.Generic.HashSet<int>();
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName("TextInputHost")) {
+            using (p) hosts.Add(p.Id);
+        }
+        bool visible = false;
+        EnumProc visit = (hwnd, arg) => {
+            int cloaked;
+            if (IsWindowVisible(hwnd) && hosts.Contains(Owner(hwnd)) &&
+                DwmGetWindowAttribute(hwnd, 14, out cloaked, sizeof(int)) == 0 && cloaked == 0) {
+                visible = true;
+            }
+            return !visible;
+        };
+        EnumWindows(visit, IntPtr.Zero);
+        return visible;
+    }
 
     public static IDisposable BlockWinV() {
         return new WinVBlocker();
@@ -367,6 +391,7 @@ function Init-Profile([string]$ShortName, [bool]$SyncEnabled) {
     [IO.File]::WriteAllText((Join-Path $p 'desktop-setup.json'), "{`"complete`":true}`n", (New-Object Text.UTF8Encoding($false)))
     $syncStr = if ($SyncEnabled) { 'true' } else { 'false' }
     $cfg = "[telemetry]`nenabled = false`n[sync]`nenabled = $syncStr`n[desktop]`nmode = 'normal'`nquick_panel_shortcut = 'Ctrl+Alt+V'`n"
+    if ($WinVOnly) { $cfg += "[logging]`nlevel = 'debug'`n" }
     [IO.File]::WriteAllText((Join-Path $p 'config.toml'), $cfg, (New-Object Text.UTF8Encoding($false)))
     $res = Invoke-ProfileCmd $UnicExe @('migrate', '--initialize-empty', '--json') $p 25000
     Log-Step "init_profile:$ShortName" ($res | ConvertFrom-Json)
@@ -399,6 +424,10 @@ $tb.Multiline = $true
 $tb.Dock = 'Fill'
 $tb.Font = New-Object Drawing.Font('Segoe UI', 12)
 $form.Controls.Add($tb)
+$script:pasteChords = 0
+$tb.Add_KeyDown({
+    if ($_.Control -and $_.KeyCode -eq [Windows.Forms.Keys]::V) { $script:pasteChords++ }
+})
 
 function Write-State {
     $obj = [ordered]@{
@@ -411,6 +440,7 @@ function Write-State {
         left = $form.Left
         top = $form.Top
         focused = $form.ContainsFocus
+        paste_chords = $script:pasteChords
     }
     $tmp = $StatePath + '.tmp'
     [IO.File]::WriteAllText($tmp, ($obj | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding($false)))
@@ -530,78 +560,82 @@ function Run-ClipHelper([string]$Op, [string]$Value = '') {
 
 try {
     # 1. Init main + peer profiles & receive real managed cached file
-    $MainProf = Init-Profile 'm' $true
-    $PeerProf = Init-Profile 'p' $true
+    $WinVOnly = $HotkeyCase -like 'win-v*'
+    $MainProf = Init-Profile 'm' (-not $WinVOnly)
 
     $MainDaemon = Start-ProfileProc $UnicdExe @() $MainProf 'main-unicd.log'
     $MainSvc = Wait-Until 'main unicd ready' { Api-Req $MainProf 'GET' '/v1/service' } 25
     Log-Step 'main_unicd_started' $MainSvc
 
-    $PeerDaemon = Start-ProfileProc $UnicdExe @() $PeerProf 'peer-unicd.log'
-    $PeerSvc = Wait-Until 'peer unicd ready' { Api-Req $PeerProf 'GET' '/v1/service' } 25
-    Log-Step 'peer_unicd_started' $PeerSvc
+    # The focused Win+V cases paste only local text and never need a peer.
+    if (-not $WinVOnly) {
+        $PeerProf = Init-Profile 'p' $true
+        $PeerDaemon = Start-ProfileProc $UnicdExe @() $PeerProf 'peer-unicd.log'
+        $PeerSvc = Wait-Until 'peer unicd ready' { Api-Req $PeerProf 'GET' '/v1/service' } 25
+        Log-Step 'peer_unicd_started' $PeerSvc
 
-    $Ticket = (Api-Req $PeerProf 'POST' '/v1/pairing-ticket' @{}).ticket
-    [void](Api-Req $MainProf 'POST' '/v1/peers' @{ addr = $Ticket })
-    $ApproveAll = {
-        param([string]$Prof)
-        $pend = Api-Req $Prof 'GET' '/v1/pending'
-        if ($pend) {
-            foreach ($req in @($pend)) {
-                $binds = As-JsonArray $req.bindings
-                [void](Api-Req $Prof 'POST' "/v1/pending/$($req.id)/approve" @{
-                    fingerprint = $req.fingerprint
-                    revision = $req.revision
-                    bindings = $binds
-                })
+        $Ticket = (Api-Req $PeerProf 'POST' '/v1/pairing-ticket' @{}).ticket
+        [void](Api-Req $MainProf 'POST' '/v1/peers' @{ addr = $Ticket })
+        $ApproveAll = {
+            param([string]$Prof)
+            $pend = Api-Req $Prof 'GET' '/v1/pending'
+            if ($pend) {
+                foreach ($req in @($pend)) {
+                    $binds = As-JsonArray $req.bindings
+                    [void](Api-Req $Prof 'POST' "/v1/pending/$($req.id)/approve" @{
+                        fingerprint = $req.fingerprint
+                        revision = $req.revision
+                        bindings = $binds
+                    })
+                }
             }
+            return $true
         }
-        return $true
+        Wait-Until 'peers connected' {
+            [void](& $ApproveAll $PeerProf)
+            [void](& $ApproveAll $MainProf)
+            $st = Api-Req $MainProf 'GET' '/v1/status'
+            if ($st -and $st.peers) {
+                foreach ($peer in @($st.peers)) {
+                    if ($peer.connected) { return $true }
+                }
+            }
+            return $false
+        } 30
+        Log-Step 'paired_main_and_peer' @{ connected = $true }
+
+        $ManagedPayloadBytes = [Text.Encoding]::UTF8.GetBytes("N03-windows11-managed-file-payload-$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())`n")
+        $ManagedSha = Get-Sha256Hex $ManagedPayloadBytes
+        $SrcFile = Join-Path $WorkDir 'win11-managed-test.txt'
+        [IO.File]::WriteAllBytes($SrcFile, $ManagedPayloadBytes)
+        [void](Api-Req $PeerProf 'POST' '/v1/submissions' @{
+            request_id = 'n03-peer-file'
+            snapshot = @{
+                files = (As-JsonArray @(@{ name = 'win11-managed-test.txt'; path = $SrcFile; size = $ManagedPayloadBytes.Length }))
+            }
+        })
+
+        $ManagedItem = Wait-Until 'main received managed file' {
+            $h = Api-Req $MainProf 'GET' '/v1/history'
+            if ($h -and $h.items) {
+                foreach ($it in @($h.items)) {
+                    if ($it.origin -eq 'remote_device' -and ($it.kind -eq 'file' -or $it.kind -eq 'files')) { return $it }
+                }
+            }
+            return $null
+        } 30
+        Log-Step 'managed_file_received' @{ id = $ManagedItem.id; revision = $ManagedItem.revision; sha256 = $ManagedSha }
+
+        # Stop peer and restart main unicd so receive-list TTL ref is cleared
+        try { [void](Api-Req $PeerProf 'POST' '/v1/service/stop' @{ id = $PeerSvc.id }) } catch {}
+        $PeerDaemon.proc.WaitForExit(10000) | Out-Null
+        [void](Api-Req $MainProf 'POST' '/v1/service/stop' @{ id = $MainSvc.id })
+        $MainDaemon.proc.WaitForExit(10000) | Out-Null
+
+        $MainDaemon = Start-ProfileProc $UnicdExe @() $MainProf 'main-unicd-2.log'
+        $MainSvc = Wait-Until 'main unicd restarted' { Api-Req $MainProf 'GET' '/v1/service' } 25
+        Log-Step 'main_unicd_restarted' $MainSvc
     }
-    Wait-Until 'peers connected' {
-        [void](& $ApproveAll $PeerProf)
-        [void](& $ApproveAll $MainProf)
-        $st = Api-Req $MainProf 'GET' '/v1/status'
-        if ($st -and $st.peers) {
-            foreach ($peer in @($st.peers)) {
-                if ($peer.connected) { return $true }
-            }
-        }
-        return $false
-    } 30
-    Log-Step 'paired_main_and_peer' @{ connected = $true }
-
-    $ManagedPayloadBytes = [Text.Encoding]::UTF8.GetBytes("N03-windows11-managed-file-payload-$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())`n")
-    $ManagedSha = Get-Sha256Hex $ManagedPayloadBytes
-    $SrcFile = Join-Path $WorkDir 'win11-managed-test.txt'
-    [IO.File]::WriteAllBytes($SrcFile, $ManagedPayloadBytes)
-    [void](Api-Req $PeerProf 'POST' '/v1/submissions' @{
-        request_id = 'n03-peer-file'
-        snapshot = @{
-            files = (As-JsonArray @(@{ name = 'win11-managed-test.txt'; path = $SrcFile; size = $ManagedPayloadBytes.Length }))
-        }
-    })
-
-    $ManagedItem = Wait-Until 'main received managed file' {
-        $h = Api-Req $MainProf 'GET' '/v1/history'
-        if ($h -and $h.items) {
-            foreach ($it in @($h.items)) {
-                if ($it.origin -eq 'remote_device' -and ($it.kind -eq 'file' -or $it.kind -eq 'files')) { return $it }
-            }
-        }
-        return $null
-    } 30
-    Log-Step 'managed_file_received' @{ id = $ManagedItem.id; revision = $ManagedItem.revision; sha256 = $ManagedSha }
-
-    # Stop peer and restart main unicd so receive-list TTL ref is cleared
-    try { [void](Api-Req $PeerProf 'POST' '/v1/service/stop' @{ id = $PeerSvc.id }) } catch {}
-    $PeerDaemon.proc.WaitForExit(10000) | Out-Null
-    [void](Api-Req $MainProf 'POST' '/v1/service/stop' @{ id = $MainSvc.id })
-    $MainDaemon.proc.WaitForExit(10000) | Out-Null
-
-    $MainDaemon = Start-ProfileProc $UnicdExe @() $MainProf 'main-unicd-2.log'
-    $MainSvc = Wait-Until 'main unicd restarted' { Api-Req $MainProf 'GET' '/v1/service' } 25
-    Log-Step 'main_unicd_restarted' $MainSvc
 
     # Seed PNG (row 1) and UTF-8 Chinese text (row 0)
     $PngBytes = Make-TestPng
@@ -625,22 +659,32 @@ try {
         }
     })
 
-    Wait-Until '3 history items seeded' {
+    $ExpectedItems = if ($WinVOnly) { 2 } else { 3 }
+    Wait-Until "$ExpectedItems history items seeded" {
         $h = Api-Req $MainProf 'GET' '/v1/history'
-        return ($h.items.Count -ge 3)
+        return ($h.items.Count -ge $ExpectedItems)
     } 15
-    Log-Step 'seeded_history' @{ text = $TextPayload; text_sha = $TextSha; png_sha = $PngSha; file_sha = $ManagedSha }
+    $seed = @{ text_sha = $TextSha; png_sha = $PngSha }
+    if (-not $WinVOnly) { $seed.file_sha = $ManagedSha }
+    Log-Step 'seeded_history' $seed
 
     # 2. Launch external MAXIMIZED WinForms TextBox target window
     $TargetProc = Start-ProfileProc 'powershell.exe' @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', $TargetScript, '-StatePath', $TargetState, '-CmdPath', $TargetCmd) '' 'target-editor.log'
+    $FocusWait = if ($WinVOnly) { 60 } else { 20 }
+    $FocusClock = [Diagnostics.Stopwatch]::StartNew()
     $TState = Wait-Until 'external WinForms target shown and foreground' {
         if (-not (Test-Path -LiteralPath $TargetState)) { return $null }
         $s = Read-TargetState
         $hwnd = [IntPtr][int64]$s.hwnd
         [void][UnicN03Win32]::SetForegroundWindow($hwnd)
-        if ([UnicN03Win32]::Owner([UnicN03Win32]::GetForegroundWindow()) -eq [int]$s.pid) { return $s }
+        $foreground = [UnicN03Win32]::GetForegroundWindow()
+        if ([UnicN03Win32]::Owner($foreground) -eq [int]$s.pid) { return $s }
+        if ($FocusClock.Elapsed.TotalSeconds -gt 5) {
+            Log-Step 'waiting_for_editor' @{ foreground_present = ($foreground -ne [IntPtr]::Zero); editor_visible = [UnicN03Win32]::IsWindowVisible($hwnd) }
+            $FocusClock.Restart()
+        }
         return $null
-    } 20
+    } $FocusWait
     $TargetHwnd = [IntPtr][int64]$TState.hwnd
     $TargetPid = [int]$TState.pid
     if (-not [UnicN03Win32]::IsZoomed($TargetHwnd)) { throw 'Expected external target to start maximized' }
@@ -656,7 +700,7 @@ try {
     function Save-Hotkey([string]$Binding) {
         $state = Api-Req $MainProf 'GET' '/v1/config'
         $config = [IO.File]::ReadAllText($state.path)
-        $updated = $config -replace '(?m)^quick_panel_shortcut[^\r\n]*', "quick_panel_shortcut = '$Binding'"
+        $updated = $config -replace '(?m)^[ \t]*quick_panel_shortcut[ \t]*=[^\r\n]*', "quick_panel_shortcut = '$Binding'"
         if ($updated -ceq $config) { throw "Could not replace the shortcut preset with $Binding" }
         [void](Api-Req $MainProf 'PUT' '/v1/config' @{ revision = $state.revision; toml = $updated })
         if ((Api-Req $MainProf 'GET' '/v1/config').config.desktop.quick_panel_shortcut -cne $Binding) {
@@ -671,9 +715,11 @@ try {
         $OpenPanel = { [UnicN03Win32]::SendKey(0x56, $true, $false, $true) }
         function Assert-GlobalHotkeyPaste([string]$Case, [string]$Trigger, [UInt16]$Key, [bool]$Ctrl, [string]$ExpectedText) {
             [IO.File]::WriteAllText($TargetCmd, 'clear', (New-Object Text.UTF8Encoding($false)))
-            Wait-Until 'external target cleared for hotkey paste' { (Read-TargetState).text -eq '' } 8
-            [void][UnicN03Win32]::SetForegroundWindow($TargetHwnd)
-            Wait-Until 'exact target foreground before hotkey' { [UnicN03Win32]::GetForegroundWindow() -eq $TargetHwnd } 8
+            Wait-Until 'external target cleared for hotkey paste' { (-not (Test-Path -LiteralPath $TargetCmd)) -and (Read-TargetState).text -eq '' } 8
+            Wait-Until 'exact target foreground before hotkey' {
+                [void][UnicN03Win32]::SetForegroundWindow($TargetHwnd)
+                [UnicN03Win32]::GetForegroundWindow() -eq $TargetHwnd
+            } 8
             & $OpenPanel
             Wait-Until 'panel foreground via global hotkey' {
                 $panel = Role-Probe $MainProf 'quick-panel'
@@ -681,6 +727,9 @@ try {
                     ([UnicN03Win32]::Owner([UnicN03Win32]::GetForegroundWindow()) -eq $panel.pid)
             } 10
             Start-Sleep -Milliseconds 350
+            if ($WinVOnly -and [UnicN03Win32]::InputHostVisible()) {
+                throw "Windows input host appeared alongside Quick Panel during $Case"
+            }
             [UnicN03Win32]::SendKey($Key, $Ctrl, $false)
             Wait-Until "panel dismissed after $Trigger" { -not (Role-Cmd $MainProf 'quick-panel' 'status').visible } 10
             Log-Step "${Case}_dismissed" @{
@@ -693,7 +742,7 @@ try {
                 } 8
             } finally {
                 $ClipboardMatches = (Run-ClipHelper 'read-text') -ceq $ExpectedText
-                Log-Step "${Case}_clipboard" @{ trigger = $Trigger; clipboard_match = $ClipboardMatches }
+                Log-Step "${Case}_clipboard" @{ trigger = $Trigger; clipboard_match = $ClipboardMatches; paste_chords = (Read-TargetState).paste_chords }
             }
             Start-Sleep -Milliseconds 700
             $Actual = [string](Read-TargetState).text
@@ -709,8 +758,19 @@ try {
                 single_insertion_verified = $true
             }
         }
-        if ($Selection -eq 'win-v' -or $Selection -eq 'win-v-recovery') {
+        if ($Selection -like 'win-v*') {
             Save-Hotkey 'Win+V'
+            if ($WinVOnly -and [UnicN03Win32]::InputHostVisible()) { throw 'Input host already visible before test' }
+            if ($Selection -eq 'win-v-stability') {
+                Start-Sleep -Seconds 15
+                for ($cycle = 1; $cycle -le 10; $cycle++) {
+                    $logo = if ($cycle % 2) { 0x5B } else { 0x5C }
+                    $OpenPanel = { [UnicN03Win32]::SendWinV($logo, $false, $false) }
+                    Assert-GlobalHotkeyPaste "win_v_cycle_$cycle" "Win+V cycle $cycle" 0x0D $false $TextPayload
+                    if ([UnicN03Win32]::InputHostVisible()) { throw "Windows input host remained visible after cycle $cycle" }
+                }
+                [void]$Manifest.checks.Add('win11-win-v-ten-alternating-cycles-after-idle')
+            }
             $OpenPanel = { [UnicN03Win32]::SendWinV(0x5B, $false, $true) }
             Assert-GlobalHotkeyPaste 'global_hotkey_win_v' 'Left Win+V (repeat), Enter' 0x0D $false $TextPayload
             if ($Selection -eq 'win-v-recovery') {
@@ -733,16 +793,17 @@ try {
                     $Blocker.Dispose()
                 }
                 [void](Role-Cmd $MainProf 'tray' 'quit')
-                if (-not $RestartableTray.proc.WaitForExit(10000)) { throw 'Tray did not exit before the startup recovery case' }
-                $ColdTray = Start-ProfileProc $DesktopExe @('--role', 'tray') $MainProf 'cold-tray.log' -AwaitLauncher
+                [void](Wait-Until 'tray exited before cold startup' { $null -eq (Role-Probe $MainProf 'tray') } 10)
+                [void](Start-ProfileProc $DesktopExe @('--role', 'tray') $MainProf 'cold-tray.log' -AwaitLauncher)
                 Wait-Hotkey 'Win+V'
+                $ColdTray = Role-Probe $MainProf 'tray'
                 if ((Role-Cmd $MainProf 'tray' 'status').ready) { throw 'Cold tray started the runtime before the launcher' }
                 $Blocker = [UnicN03Win32]::BlockWinV()
                 try {
                     [void](Invoke-ProfileCmd $DesktopExe @() $MainProf 45000)
                     [void](Wait-Until 'cold tray starts the runtime' {
                         $tray = Role-Probe $MainProf 'tray'
-                        return ($null -ne $tray) -and ($tray.pid -eq $ColdTray.proc.Id) -and (Role-Cmd $MainProf 'tray' 'status').ready
+                        return ($null -ne $tray) -and ($tray.pid -eq $ColdTray.pid) -and (Role-Cmd $MainProf 'tray' 'status').ready
                     } 15)
                     Assert-GlobalHotkeyPaste 'global_hotkey_win_v_after_startup_refresh' 'Win+V after cold startup, Enter' 0x0D $false $TextPayload
                     [void]$Manifest.checks.Add('win11-win-v-runtime-start-restores-registered-shortcut')
@@ -770,13 +831,22 @@ try {
 
             if ($null -ne $RestartableTray) {
                 [void](Role-Cmd $MainProf 'tray' 'quit')
-                if (-not $RestartableTray.proc.WaitForExit(10000)) { throw 'Tray did not exit before the restart' }
+                [void](Wait-Until 'tray exited before restart' { $null -eq (Role-Probe $MainProf 'tray') } 10)
                 [void](Invoke-ProfileCmd $DesktopExe @() $MainProf 45000)
                 $RestartedTray = Wait-Until 'a new tray owns the original profile' {
                     $tray = Role-Probe $MainProf 'tray'
-                    if ($null -ne $tray -and $tray.pid -ne $RestartableTray.proc.Id) { return $tray }
+                    if ($null -ne $tray -and $tray.pid -ne $RestartableTray.pid) { return $tray }
                 } 15
-                Log-Step 'tray_restarted' @{ previous_pid = $RestartableTray.proc.Id; pid = $RestartedTray.pid }
+                Log-Step 'tray_restarted' @{ previous_pid = $RestartableTray.pid; pid = $RestartedTray.pid }
+                # A normal launch opens History asynchronously. Close it before
+                # selecting the editor so it cannot steal focus during the test.
+                [void](Wait-Until 'main window started' { Role-Probe $MainProf 'gui' } 15)
+                [void](Role-Cmd $MainProf 'gui' 'close')
+                [void](Wait-Until 'main window closed with tray resident' {
+                    ($null -eq (Role-Probe $MainProf 'gui')) -and
+                        ((Role-Probe $MainProf 'tray').pid -eq $RestartedTray.pid)
+                } 15)
+                [void]$Manifest.checks.Add('win11-win-v-restarted-tray-survives-main-window-close')
                 if ((Api-Req $MainProf 'GET' '/v1/config').config.desktop.quick_panel_shortcut -cne 'Win+V') {
                     throw 'The saved Win+V preset was lost on tray restart'
                 }
@@ -792,6 +862,10 @@ try {
             [UnicN03Win32]::SendWinV(0x5B, $false, $false)
             Start-Sleep -Milliseconds 500
             if ((Role-Cmd $MainProf 'quick-panel' 'status').visible) { throw 'Win+V opened Quick Panel after changing the binding' }
+            if ($WinVOnly) {
+                [void](Wait-Until 'Windows input host visible after releasing Win+V' { [UnicN03Win32]::InputHostVisible() } 5)
+                [void]$Manifest.checks.Add('win11-win-v-shell-visible-after-unbind')
+            }
             [UnicN03Win32]::SendKey(0x1B, $false, $false) # Dismiss the Windows input panel if it opened.
             $OpenPanel = { [UnicN03Win32]::SendKey(0x56, $true, $false, $true) }
             Assert-GlobalHotkeyPaste 'global_hotkey_after_win_v' 'Ctrl+Alt+V, Enter' 0x0D $false $TextPayload
@@ -833,7 +907,8 @@ try {
     }
     if ($HotkeyCase) {
         $Manifest.environment.hotkey_case = $HotkeyCase
-        $HotkeyTray = Start-ProfileProc $DesktopExe @('--role', 'tray') $MainProf 'main-tray.log'
+        [void](Start-ProfileProc $DesktopExe @('--role', 'tray') $MainProf 'main-tray.log')
+        $HotkeyTray = Wait-Until 'resident Helper owns the tray' { Role-Probe $MainProf 'tray' } 15
         Invoke-GlobalHotkeyCases $HotkeyCase 0 $HotkeyTray
         if ($HotkeyCase -eq 'win-v-recovery') {
             Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -1135,6 +1210,14 @@ try {
     Log-Step 'FAILED' $_.Exception.Message
     throw
 } finally {
+    if ($HotkeyCase -and (Get-Variable MainProf -ErrorAction SilentlyContinue)) {
+        try {
+            if (Role-Probe $MainProf 'tray') {
+                [void](Role-Cmd $MainProf 'tray' 'quit')
+                [void](Wait-Until 'test Helper stopped' { $null -eq (Role-Probe $MainProf 'tray') } 10)
+            }
+        } catch { Write-Warning 'Could not stop the test Helper through its role command' }
+    }
     try { [IO.File]::WriteAllText($TargetCmd, 'close', (New-Object Text.UTF8Encoding($false))) } catch {}
     Start-Sleep -Milliseconds 300
     foreach ($rec in $SpawnedProcs) {

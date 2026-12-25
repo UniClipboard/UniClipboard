@@ -167,3 +167,9 @@ Rules:
 - **Why**: A caller timeout can fail another session's registration, while a delayed success can publish a revoked sender or consume the time reserved for deletion.
 - **Evidence**: `6387f4cd1` (2026-12-24, `Review-Source: coderabbit`) — a startup deadline canceled a live profile's shared registration; `4351e4caf` (2026-12-24, `Review-Source: coderabbit`) — delayed registration could complete after revocation; `d4b1a3081` (2026-12-24, `Review-Source: coderabbit`) — waiting for cancellation consumed the remote deletion deadline; `39c538070` (2026-12-24, `Review-Source: coderabbit`) — startup admission could register a token already removed by revocation.
 - **Seen**: 1× (2026-12-24)
+
+### L-034: Match carried CI receipts to the original job execution
+- **Rule**: When a partial CI rerun lists a successful job again, reuse its prior receipt only if its job name and execution start and finish match the earlier successful job and that execution finished before the new row was created; require a new receipt for a fresh execution.
+- **Why**: GitHub can copy successful dependencies into a rerun with a new attempt number, so using that number alone rejects valid receipts or accepts an unrelated execution.
+- **Evidence**: `7c43a4c70` (2026-12-24, `Review-Source: ci`, PR #3477) — copied successful jobs in a partial rerun were incorrectly required to produce new shard receipts until the validator matched their original execution windows.
+- **Seen**: 1× (2026-12-24)

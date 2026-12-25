@@ -28,7 +28,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [desktop-lightweight-close](cases/desktop-lightweight-close.txtar) | process | isolated | Verify the updated lightweight user intent through real role and service processes. |
 | [desktop-lightweight-invalid-config-close](cases/desktop-lightweight-invalid-config-close.txtar) | process | isolated | Verify that a bad TOML edit cannot strand tray or panel after a lightweight GUI closes. |
 | [desktop-native-processes](cases/desktop-native-processes.txtar) | native | isolated | Verify independent GUI, quick-panel, tray and service processes through native windows with an isolated directory clipboard. |
-| [desktop-processes](cases/desktop-processes.txtar) | process | isolated | Normal runtime retains tray and service after GUI close and independently recreates GUI and quick-panel processes. |
+| [desktop-processes](cases/desktop-processes.txtar) | process | isolated | Verify independent Desktop role lifetimes and Quick Panel hold progress through the running Helper. |
 | [event-wakeup](cases/event-wakeup.txtar) | process | isolated | Exercise actual service events, content completions and recovery through stopped production renderers. |
 | [external-sync-workflow](cases/external-sync-workflow.txtar) | native | isolated | Configure a runtime instance and pair through an external Go backend with Tailcat disabled. |
 | [first-install-setup](cases/first-install-setup.txtar) | process | isolated | Verify shared CLI and Desktop setup and migration through production binaries, Engine, SQLite and a service process. |

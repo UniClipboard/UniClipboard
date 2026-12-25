@@ -9,6 +9,28 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestLayoutFrameStability(t *testing.T) {
+	_, interactions, _ := validBaseSpec()
+	ctx := EvalContext{Scale: 2}
+	toolbar := ui.Rect{W: 10, H: 2}
+	frame := LayoutFrame{Image: image.NewRGBA(image.Rect(0, 0, 20, 20)), Item: ui.Rect{Y: 3, W: 5, H: 5}}
+	settled := frame
+	settled.Image = image.NewRGBA(frame.Image.Bounds())
+	check := func(want int) {
+		t.Helper()
+		vs := EvaluateLayoutFrame(interactions.Interactions[1], ctx, toolbar, frame, settled)
+		if len(vs) != want {
+			t.Fatalf("got %v, want %d violations", vs, want)
+		}
+	}
+	frame.Image.SetRGBA(5, 3, color.RGBA{A: 255})
+	check(0)
+	frame.Image.SetRGBA(5, 7, color.RGBA{A: 255})
+	check(1)
+	frame.Item.W++
+	check(2)
+}
+
 func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 	laws := LawsFile{
 		Version: 1,
@@ -100,6 +122,9 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			SlowWindowZeroPixelDiffOutside: true,
 			ResolvedImmediateState:         true,
 			ResolvedZeroPixelDiffOutside:   true,
+		}, {
+			ID: "SPEC-STAB-HISTORY-LAYOUT", Scene: "history", Action: "history_layout_switch",
+			FastWindowMS: 120, ZeroBoundsShift: true, ZeroPixelDiffOutside: true, AllowRegions: []string{"toolbar"},
 		}},
 		HoverInteractions: []HoverInteractionSpec{{
 			ID:                    "SPEC-STAB-HOVER-DEMO",
@@ -228,6 +253,16 @@ func TestAntiTamperRejectsLoosenedBounds(t *testing.T) {
 		{
 			name:   "fast_window_too_short",
 			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) { it.Interactions[0].FastWindowMS = 20 },
+		},
+		{
+			name:   "remove_history_layout_switch",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) { it.Interactions = it.Interactions[:1] },
+		},
+		{
+			name: "allow_history_content_flash",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
+				it.Interactions[1].AllowRegions = []string{"content"}
+			},
 		},
 		{
 			name: "disable_zero_pixel_diff",

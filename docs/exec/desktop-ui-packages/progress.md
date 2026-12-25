@@ -25,6 +25,32 @@ The original maps describe the starting tree.
 
 ## History
 
+- Integrated native checks. On `b6eff540e` the first shard
+  (`20261225T071545Z-afdca150`) passed 30 of 32 cases. The toolbar
+  and frame-preference failures also occurred on `cb16a495d` in
+  `20261225T074217Z-e42a7d98`. The native check still expected 52 DIP.
+  After correcting the check to 44 DIP, the 600-DIP light window showed
+  a 0.58-DIP overlap between the search and close targets during entry.
+  The 16 ms view clock first observed a 0.30-DIP gap. An isolated 8 ms
+  clock reproduced the overlap (`20261225T085254Z-38fa9656`). The
+  8-DIP slide exceeded the compact toolbar's 6-DIP gap. Commit
+  `6c89008a0` limits the slide to half the gap. The diagnostic passed
+  with 3.45 DIP of clearance at 8 ms. All eight unmodified-clock cases
+  passed in `20261225T085806Z-54fba5e4`. In both native themes the
+  close button stayed fixed and the settled gap was 6 DIP.
+
+  In `20261225T075546Z-c0b3e315` the Appearance row held the same
+  translated bounds for 351 ms. Its center at (40.42, 129) landed on
+  Devices. Waiting for geometry alone timed out in both themes in
+  `20261225T090732Z-460a3b88`. The unoccluded control completed all
+  six entrances. Simulated occlusion in the isolated mygo diagnostic
+  `20261225T105104Z-bb1a844b` held all six animations without requesting
+  another frame. The first failure did not capture OS occlusion.
+  The driver moves the app pointer toward a clipped row, then requires
+  the same row to clear the rail before clicking its observed center.
+  The original timeout, one click per selection and checks for saved
+  preferences, GUI recreation and service continuity remain in place.
+
 - Stage 19. The five pages now have separate packages and explicit actions.
   The main entry owns composition and routing. Quick Panel has its own
   entry. The shared binding accepts a browser. Layout and wake code cannot

@@ -501,7 +501,24 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 			if err != nil {
 				return err
 			}
-			return s.call(s.ctx, "input", map[string]any{"window": s.window, "events": []any{map[string]any{"type": "click", "x": node.Bounds.X + node.Bounds.Width/2, "y": node.Bounds.Y + node.Bounds.Height/2}}}, nil)
+			if node.sidebarOffset > 0 {
+				// mygo holds animation frames when the window is covered.
+				// Approach the row with the app pointer, then use only fresh
+				// bounds for the click. A held row can hit the rail instead.
+				if moveErr := s.pointer("pointerMove", node, node.sidebarOffset); moveErr != nil {
+					return moveErr
+				}
+				row, findErr := s.find(a[0], a[1])
+				if findErr != nil {
+					return findErr
+				}
+				if row.ID != node.ID || row.sidebarOffset > 0 {
+					return errors.New("sidebar row changed or remained behind the activity rail")
+				}
+				s.result.Assertions = append(s.result.Assertions, "same sidebar row cleared the activity rail before click")
+				node = row
+			}
+			return s.pointer("click", node, 0)
 		},
 		"ui-key": func(s *desktopScenario, a []string) error {
 			if len(a) != 1 {
@@ -759,6 +776,17 @@ type desktopNode struct {
 	Role, Label, Value string
 	States             []string
 	Bounds             struct{ X, Y, Width, Height float64 }
+	// Remaining travel of a sidebar row, from the same tree as Bounds.
+	sidebarOffset float64
+}
+
+func (s *desktopScenario) pointer(kind string, node desktopNode, dx float64) error {
+	event := map[string]any{
+		"type": kind,
+		"x":    node.Bounds.X + node.Bounds.Width/2 + dx,
+		"y":    node.Bounds.Y + node.Bounds.Height/2,
+	}
+	return s.call(s.ctx, "input", map[string]any{"window": s.window, "events": []any{event}}, nil)
 }
 
 func (s *desktopScenario) tree() ([]desktopNode, error) {
@@ -784,8 +812,12 @@ func (s *desktopScenario) find(role, label string) (desktopNode, error) {
 	if len(found) != 1 {
 		return desktopNode{}, fmt.Errorf("expected one %s named %q; found %d", role, label, len(found))
 	}
+	if role == "listItem" {
+		found[0].sidebarOffset = sidebarTravel(nodes, found[0])
+	}
 	return found[0], nil
 }
+
 func (s *desktopScenario) findForClick(role, label string) (desktopNode, error) {
 	if s.call(s.ctx, "idle", map[string]any{"window": s.window, "timeout": 15}, nil) == nil {
 		return s.find(role, label)
@@ -822,6 +854,27 @@ func (s *desktopScenario) findForClick(role, label string) (desktopNode, error) 
 	}
 	return target, nil
 }
+
+// The vertical rail ends where the workspace begins. A horizontal
+// workspace strip inside the narrowest drawer takes no space on the left.
+func sidebarTravel(nodes []desktopNode, row desktopNode) float64 {
+	var railRight float64
+	var sidebar *desktopNode
+	for i := range nodes {
+		n := &nodes[i]
+		switch {
+		case n.Role == "navigation" && n.Label == "工作区" && n.Bounds.Height > n.Bounds.Width:
+			railRight = n.Bounds.X + n.Bounds.Width
+		case n.Role == "dialog" && n.Label == "Sidebar":
+			sidebar = n
+		}
+	}
+	if sidebar == nil || row.Bounds.X < sidebar.Bounds.X || row.Bounds.X+row.Bounds.Width > sidebar.Bounds.X+sidebar.Bounds.Width {
+		return 0
+	}
+	return max(0, railRight-sidebar.Bounds.X)
+}
+
 func (s *desktopScenario) expect(args []string, absent bool) error {
 	if len(args) < 2 || len(args) > 3 {
 		return errors.New("ui assertion requires role, exact label and optional timeout seconds")

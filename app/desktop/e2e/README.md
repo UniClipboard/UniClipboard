@@ -123,7 +123,7 @@ Recording requires an available H.264 encoder. The recorder uses `libx264`, or `
 | `ui-wait <role> <label> [seconds]` | Require a stable matching accessible element; optional timeout is 1–120 seconds (default 20). |
 | `ui-idle` | Require the native window to settle; future timers are checked separately by `event-wakeup`. |
 | `ui-absent <role> <label>` | Require stable absence of matching elements. |
-| `ui-click <role> <label>` | Click the unique matching element through app-scoped window input. |
+| `ui-click <role> <label>` | Click the unique matching element through app-scoped window input. For a sidebar row held behind the activity rail, move the app pointer toward the row first. Click only when the same row clears the rail, using its new bounds. |
 | `ui-enabled <role> <label>` | Wait until the matching live control is enabled before acting. |
 | `ui-set <role> <label> <text>` | Set the unique matching input through its accessibility action. |
 | `ui-key <accelerator>` | Send a key to the owned window, not the global desktop. |

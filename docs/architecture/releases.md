@@ -146,7 +146,7 @@ When a release includes the additional x86_64 APK, publication and promotion
 receipts record all candidate file digests in `apk_candidate_sha256`. They omit
 the ARM-only `candidate_sha256` field so older tools reject the receipt before
 changing a channel. ARM-only releases keep their original receipt format.
-The workflow optionally builds a dual-ABI (`arm64-v8a,x86_64`) Google Play AAB
+Every Android publication builds a dual-ABI (`arm64-v8a,x86_64`) Google Play AAB
 validated with `bundletool`. Android v3 Settings → About includes an in-app updater that
 checks `/v1/android/{stable,alpha}.json`, verifies downloaded APK SHA-256
 digests natively, and launches the system installer via `FileProvider`. When
@@ -159,8 +159,18 @@ checks the complete public APK list against the candidates, including each ABI,
 filename, download URL and SHA-256. GitHub Releases lists the same APKs and checksums.
 The website lists the Stable APKs. The in-app updater selects the first available
 ABI in Android's supported ABI order. All APKs require Android 11 (API 30) or later.
-An optional `publish_play` flag uploads the signed AAB to Google Play
-(`internal`, `alpha`, or `production`). Direct-download APKs (and F-Droid) enable
+For both `alpha` and `stable`, `publish=true` also sends the signed AAB to
+Google Play internal testing. The Play job checks the same candidate archive
+and runs independently of APK delivery. A failed Play job fails the workflow
+and can be retried without repeating APK delivery. Promote the tested version
+to production manually in Play Console. The CI service account only needs
+app read access and permission to release to testing tracks.
+
+With `publish=false`, `publish_play=true` builds and publishes only to internal
+testing. With both publication flags off, `build_aab=true` adds the signed
+bundle to the build artifacts without uploading it to Play.
+
+Direct-download APKs (and F-Droid) enable
 `expo.useLegacyPackaging=true` and `android.enableBundleCompression=true` so
 native libraries, DEX bytecode, and the Hermes bundle are deflated inside the
 APK, while the Google Play AAB keeps both flags `false` so Play handles wire
@@ -384,8 +394,8 @@ When a release PR from the repository is merged into the default branch, **Relea
 
 - `desktop` -> `release-cli.yml` (`channel`, `version`, `expected_source=<merge_commit_sha>` — joint CLI + Desktop release)
 - `cli` -> `release-cli.yml` (`channel`, `expected_source=<merge_commit_sha>` — standalone CLI release)
-- `mobile` -> `release-android.yml` (`channel`, `publish=true`, `play_track=internal` for `alpha` or `production` for `stable`) and `release-ios.yml` (`channel`, `publish=true`), both with `expected_source=<merge_commit_sha>`
-- `android` -> `release-android.yml` (`channel`, `publish=true`, `play_track=internal|production`, `expected_source=<merge_commit_sha>`)
+- `mobile` -> `release-android.yml` (`channel`, `publish=true`) and `release-ios.yml` (`channel`, `publish=true`), both with `expected_source=<merge_commit_sha>`
+- `android` -> `release-android.yml` (`channel`, `publish=true`, `expected_source=<merge_commit_sha>`)
 - `ios` -> `release-ios.yml` (`channel`, `publish=true`, `expected_source=<merge_commit_sha>`)
 
 Keep the existing SQLite schema fingerprints fixed. When adding a migration, run `go test ./internal/store -run '^TestReleasedSchemaSteps$'`. Review the schema for the new step and append the fingerprint printed by the test to [the baseline](../../internal/store/testdata/released_schema_digests.json). The headless PR checks also run `make relay-upgrade-e2e` and upload its delivery receipts.

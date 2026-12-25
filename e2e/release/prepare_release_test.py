@@ -818,6 +818,42 @@ class WorkflowExecutionTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_android_play_internal_delivery(self):
+        workflow = load_yaml(ROOT / ".github/workflows/release-android.yml")
+        inputs = workflow_on(workflow)["workflow_dispatch"]["inputs"]
+        self.assertNotIn("play_track", inputs)
+        for flag in ("publish", "publish_play", "build_aab"):
+            self.assertIs(inputs[flag]["default"], False)
+        jobs = workflow["jobs"]
+        self.assertEqual(jobs["build"]["env"]["BUILD_AAB"],
+                         "${{ inputs.publish || inputs.publish_play || inputs.build_aab }}")
+        self.assertEqual(jobs["play"]["if"], "inputs.publish || inputs.publish_play")
+        self.assertEqual(jobs["play"]["needs"], "build")
+        self.assertEqual(jobs["deliver"]["if"], "inputs.publish")
+
+        candidate = self.tmp / "dist/mobile-android"
+        candidate.mkdir(parents=True)
+        bundle = candidate / "unic-android-3.9.0-265.aab"
+        bundle.write_bytes(b"fixture")
+        (candidate / "aab-candidate.json").write_text(json.dumps({
+            "application_id": "app.uniclipboard.android", "artifact": {"name": bundle.name},
+        }))
+        for name, command in (("gem", "exit 0"), ("fastlane", 'echo "$@"')):
+            tool = self.tmp / name
+            tool.write_text("#!/bin/bash\n" + command + "\n")
+            tool.chmod(0o755)
+        upload = workflow_step(workflow, "play", "Upload AAB to Google Play internal testing")
+        result = run_bash(self.tmp, upload["run"], {
+            "PATH": f"{self.tmp}{os.pathsep}{os.environ['PATH']}",
+            "PLAY_SERVICE_ACCOUNT_JSON": "{}", "TMPDIR": str(self.tmp),
+        })
+        args = result.stdout.split()
+        self.assertEqual(args[args.index("--track") + 1], "internal")
+        self.assertEqual(args[args.index("--aab") + 1], str(bundle.relative_to(self.tmp)))
+        self.assertEqual(args[args.index("--release_status") + 1], "completed")
+        self.assertNotIn("--track_promote_to", args)
+        self.assertFalse(Path(args[args.index("--json_key") + 1]).exists())
+
     def test_android_apks_follow_release_source_with_or_without_play_bundle(self):
         workflow = load_yaml(ROOT / ".github/workflows/release-android.yml")
         script = workflow_step(workflow, "build", "Select APK architectures for the release source")["run"]
@@ -1119,45 +1155,51 @@ printf '%s\\n' "$*" >> {json.dumps(str(log_file))}
 
         cases = [
             (
-                {"PLATFORM": "desktop", "CHANNEL": "alpha", "VERSION": "2.0.0", "ANDROID_TRACK": "internal"},
+                {"PLATFORM": "desktop", "CHANNEL": "alpha", "VERSION": "2.0.0"},
                 [
                     "workflow run release-cli.yml --repo example/repo --ref main -f channel=alpha -f version=2.0.0 -f expected_source=deadbeef"
                 ],
             ),
             (
-                {"PLATFORM": "desktop", "CHANNEL": "stable", "VERSION": "2.0.0", "ANDROID_TRACK": "production"},
+                {"PLATFORM": "desktop", "CHANNEL": "stable", "VERSION": "2.0.0"},
                 [
                     "workflow run release-cli.yml --repo example/repo --ref main -f channel=stable -f version=2.0.0 -f expected_source=deadbeef"
                 ],
             ),
             (
-                {"PLATFORM": "cli", "CHANNEL": "alpha", "VERSION": "2.0.0", "ANDROID_TRACK": "internal"},
+                {"PLATFORM": "cli", "CHANNEL": "alpha", "VERSION": "2.0.0"},
                 [
                     "workflow run release-cli.yml --repo example/repo --ref main -f channel=alpha -f expected_source=deadbeef"
                 ],
             ),
             (
-                {"PLATFORM": "mobile", "CHANNEL": "alpha", "VERSION": "2.5.0", "ANDROID_TRACK": "internal"},
+                {"PLATFORM": "mobile", "CHANNEL": "alpha", "VERSION": "2.5.0"},
                 [
-                    "workflow run release-android.yml --repo example/repo --ref main -f channel=alpha -f publish=true -f expected_source=deadbeef -f play_track=internal",
+                    "workflow run release-android.yml --repo example/repo --ref main -f channel=alpha -f publish=true -f expected_source=deadbeef",
                     "workflow run release-ios.yml --repo example/repo --ref main -f channel=alpha -f expected_source=deadbeef -f publish=true",
                 ],
             ),
             (
-                {"PLATFORM": "mobile", "CHANNEL": "stable", "VERSION": "2.5.0", "ANDROID_TRACK": "production"},
+                {"PLATFORM": "mobile", "CHANNEL": "stable", "VERSION": "2.5.0"},
                 [
-                    "workflow run release-android.yml --repo example/repo --ref main -f channel=stable -f publish=true -f expected_source=deadbeef -f play_track=production",
+                    "workflow run release-android.yml --repo example/repo --ref main -f channel=stable -f publish=true -f expected_source=deadbeef",
                     "workflow run release-ios.yml --repo example/repo --ref main -f channel=stable -f expected_source=deadbeef -f publish=true",
                 ],
             ),
             (
-                {"PLATFORM": "android", "CHANNEL": "stable", "VERSION": "2.5.0", "ANDROID_TRACK": "production"},
+                {"PLATFORM": "android", "CHANNEL": "alpha", "VERSION": "2.5.0"},
                 [
-                    "workflow run release-android.yml --repo example/repo --ref main -f channel=stable -f publish=true -f expected_source=deadbeef -f play_track=production"
+                    "workflow run release-android.yml --repo example/repo --ref main -f channel=alpha -f publish=true -f expected_source=deadbeef"
                 ],
             ),
             (
-                {"PLATFORM": "ios", "CHANNEL": "stable", "VERSION": "2.5.0", "ANDROID_TRACK": "production"},
+                {"PLATFORM": "android", "CHANNEL": "stable", "VERSION": "2.5.0"},
+                [
+                    "workflow run release-android.yml --repo example/repo --ref main -f channel=stable -f publish=true -f expected_source=deadbeef"
+                ],
+            ),
+            (
+                {"PLATFORM": "ios", "CHANNEL": "stable", "VERSION": "2.5.0"},
                 [
                     "workflow run release-ios.yml --repo example/repo --ref main -f channel=stable -f expected_source=deadbeef -f publish=true"
                 ],

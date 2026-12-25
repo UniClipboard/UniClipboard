@@ -28,6 +28,7 @@ const (
 
 type reconnectReceipt struct {
 	receipt
+	FailureStage  string                  `json:"failure_stage,omitempty"`
 	Runtime       report.ProbeRoleSummary `json:"runtime"`
 	HistoryRows   int                     `json:"history_rows"`
 	ActivePlugins []string                `json:"active_plugins"`
@@ -112,21 +113,31 @@ func (r *reconnectReceipt) runReconnect(ctx context.Context, dir, root string) (
 	if err := r.seed(ctx, hub, relay.URL(), root); err != nil {
 		return err
 	}
+	// Record only fixture steps. Underlying errors can contain pairing data.
+	r.FailureStage = "start hub"
 	if _, err := hub.StartDaemon(ctx); err != nil {
 		return err
 	}
 	sender := hub.HTTPClient(30 * time.Second)
 	for i, peer := range nodes[1:] {
+		r.FailureStage = fmt.Sprintf("start peer %d", i+1)
 		if _, err := peer.StartDaemon(ctx); err != nil {
 			return err
 		}
+		r.FailureStage = fmt.Sprintf("pair peer %d", i+1)
 		if err := scenarios.PairLocalDaemons(ctx, sender, peer.HTTPClient(30*time.Second)); err != nil {
 			return fmt.Errorf("pair node %d: %w", i+1, err)
 		}
 	}
-	if err := expectPeers(ctx, api.NewClient(hub.SocketPath), peerCount); err != nil {
+	// Sequential pair approvals do not guarantee simultaneous connectivity.
+	r.FailureStage = "wait for all peers"
+	ready, cancel := context.WithTimeout(ctx, 45*time.Second)
+	err = waitForAllPeers(ready, api.NewClient(hub.SocketPath))
+	cancel()
+	if err != nil {
 		return err
 	}
+	r.FailureStage = "stop fixture daemons"
 	if err := hub.StopDaemon(ctx); err != nil {
 		return err
 	}
@@ -138,10 +149,12 @@ func (r *reconnectReceipt) runReconnect(ctx context.Context, dir, root string) (
 	// Start the runtime counter stream only for the measured process.
 	metrics := filepath.Join(hub.HomeDir, "probe")
 	hub.ExtraEnv = append(hub.ExtraEnv, "UNIC_BENCH_METRICS_DIR="+metrics)
+	r.FailureStage = "restart hub"
 	r.PID, err = hub.StartDaemon(ctx)
 	if err != nil {
 		return err
 	}
+	r.FailureStage = ""
 	measureErr := r.measure(ctx, api.NewClient(hub.SocketPath), nodes[2:])
 	summaries, readErr := scenarios.ParseRuntimeMetricsDir(metrics)
 	r.Runtime = summaries["unicd"]
@@ -330,6 +343,10 @@ func restartPeers(ctx context.Context, c *api.Client, offline []*fixture.Profile
 	if err := errors.Join(errs...); err != nil {
 		return err
 	}
+	return waitForAllPeers(ctx, c)
+}
+
+func waitForAllPeers(ctx context.Context, c *api.Client) error {
 	for {
 		if err := expectPeers(ctx, c, peerCount); err == nil {
 			return nil

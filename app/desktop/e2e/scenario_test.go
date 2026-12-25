@@ -306,8 +306,12 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 			if s.windowWidth > 0 && bar.Bounds.X+bar.Bounds.Width != float64(s.windowWidth) {
 				return fmt.Errorf("actual window width=%v, want %d", bar.Bounds.X+bar.Bounds.Width, s.windowWidth)
 			}
-			if bar.Bounds.Height != 52 {
-				return fmt.Errorf("toolbar height=%v, want 52", bar.Bounds.Height)
+			// Pin the shell contract independently of the rendered bounds.
+			// The tallest control is the 32-DIP search field.
+			const toolbarHeight = 44
+			const minInset = (toolbarHeight - 32) / 2
+			if bar.Bounds.Height != toolbarHeight {
+				return fmt.Errorf("toolbar height=%v, want %d", bar.Bounds.Height, toolbarHeight)
 			}
 			var controls []desktopNode
 			takeover := false
@@ -315,14 +319,14 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 				if n.Role == "button" && n.Label == "收起搜索" {
 					takeover = true
 				}
-				if n.Label != "显示方式" && n.Label != "收起搜索" && n.Label != "最小化" && n.Label != "最大化" && n.Label != "还原" && n.Label != "关闭" && n.Role != "search" {
+				if n.Label != "显示方式" && n.Label != "排序方式" && n.Label != "收起搜索" && n.Label != "最小化" && n.Label != "最大化" && n.Label != "还原" && n.Label != "关闭" && n.Role != "search" {
 					continue
 				}
 				b := n.Bounds
 				if b.Y >= bar.Bounds.Y+bar.Bounds.Height {
 					continue
 				}
-				if b.X < bar.Bounds.X || b.X+b.Width > bar.Bounds.X+bar.Bounds.Width+.1 || b.Y < bar.Bounds.Y+8 || b.Y+b.Height > bar.Bounds.Y+bar.Bounds.Height-8+.1 {
+				if b.X < bar.Bounds.X || b.X+b.Width > bar.Bounds.X+bar.Bounds.Width+.1 || b.Y < bar.Bounds.Y+minInset || b.Y+b.Height > bar.Bounds.Y+bar.Bounds.Height-minInset+.1 {
 					return fmt.Errorf("%s outside toolbar insets: control=%+v toolbar=%+v", n.Label, b, bar.Bounds)
 				}
 				controls = append(controls, n)
@@ -373,7 +377,7 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 			if err := os.WriteFile(filepath.Join(s.out, fmt.Sprintf("toolbar-%02d.json", len(s.result.Steps))), append(data, '\n'), 0644); err != nil {
 				return err
 			}
-			s.result.Assertions = append(s.result.Assertions, fmt.Sprintf("all toolbar controls fit without overlap in the 52-point band at %dx%d, %s", s.windowWidth, s.windowHeight, s.windowTheme))
+			s.result.Assertions = append(s.result.Assertions, fmt.Sprintf("all toolbar controls fit without overlap in the %d-DIP band at %dx%d, %s", toolbarHeight, s.windowWidth, s.windowHeight, s.windowTheme))
 			return nil
 		},
 		"ui-idle": func(s *desktopScenario, a []string) error {

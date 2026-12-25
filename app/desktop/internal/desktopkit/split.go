@@ -169,7 +169,7 @@ type SplitViewProps struct {
 	// SidebarBadge draws a corner status dot on the sidebar toggle when the sidebar is hidden.
 	SidebarBadge *StatusTone
 	Search       func()
-	// SearchCentered places Search in the centered omnibar slot of the 52-DIP toolbar
+	// SearchCentered places Search in the centered omnibar slot of the unified toolbar
 	// between the leading heading and trailing controls (U1 unified search+filter bar).
 	SearchCentered bool
 	// SearchTakeover expands Search across the narrow toolbar band while keeping host
@@ -568,6 +568,9 @@ func (l *splitLayout) renderToggle() {
 	b.OnClick(func() { l.setSidebarHidden(!l.sidebarHidden()) })
 }
 
+// Keep half the compact gap clear while search slides in beside its close button.
+const compactToolbarGap = 6
+
 func (l *splitLayout) renderToolbar() {
 	p, k, t := l.props, l.kit, l.tokens
 	hostTrailingW := p.HostTrailingWidth
@@ -597,7 +600,7 @@ func (l *splitLayout) renderToolbar() {
 	}
 	gap := func() float32 {
 		if tm.Get().compact {
-			return 6
+			return compactToolbarGap
 		}
 		return 8
 	}
@@ -647,7 +650,7 @@ func (l *splitLayout) renderToolbarContents(mode splitToolbarMode) {
 		tp := ui.NewAnimated(0, ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut})
 		tp.Set(1)
 		sc.Style(ui.LiveOpacity(func() float32 { return 0.55 + 0.45*tp.Get() }),
-			ui.LivePose(func() style.Transform { return style.Transform{X: 8 * (1 - tp.Get())} }))
+			ui.LivePose(func() style.Transform { return style.Transform{X: (compactToolbarGap / 2) * (1 - tp.Get())} }))
 
 		sc.Children(p.Search)
 		closeLabel := p.SearchCloseLabel

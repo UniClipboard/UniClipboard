@@ -571,8 +571,11 @@ lights over the application-owned window top. History and Settings use one
 44-DIP top band across macOS, Windows, and Linux. There is no separate
 application-name row. The full-height sidebar reserves the native control band;
 its persistent toggle remains outside the hidden/inert sidebar. The content
-heading leads its toolbar, and view/search/actions trail. Collapsed/overlay
-layouts continuously clear the native control area reported by mygo. Traffic
+heading leads its toolbar, and view/search/actions trail. The 32-DIP search
+field has 6 DIP of vertical clearance on each side. In a narrow window it
+slides no farther than half the 6-DIP gap to the stationary close button.
+Both hit targets remain separate throughout the transition. Collapsed and
+overlay layouts clear the native control area reported by mygo. Traffic
 lights use a (14,14)-DIP native inset; no replacement buttons are drawn.
 Setup extends its panel backgrounds behind the traffic lights and reserves a
 draggable area. Loading and startup-error views fill the client area, including

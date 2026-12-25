@@ -185,7 +185,7 @@ func TestListL1UnifiedSearchU1AndMotionV3(t *testing.T) {
 				tt.SetScale(2)
 			}
 
-			// 1. U1 centered unified omnibar is present in the 52-DIP toolbar with filter funnel button,
+			// 1. U1 centered unified omnibar is present in the unified toolbar with filter funnel button,
 			// and the old separate 4-dropdown filter bar is gone.
 			search, ok := tt.AccessByRole(ui.RoleSearch, "")
 			if !ok || search.Bounds.W < 200 {

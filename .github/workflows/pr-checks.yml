@@ -241,9 +241,20 @@ jobs:
         with:
           go-version-file: go.mod
           cache: ${{ runner.environment == 'github-hosted' }}
+      - name: Check the local linter against the repository pin
+        id: local_lint
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          pin=$(<.golangci-lint-version)
+          if golangci-lint --version 2>/dev/null | grep -Fq "version ${pin#v} "; then
+            echo 'mode=none' >> "$GITHUB_OUTPUT"
+          fi
       - uses: golangci/golangci-lint-action@v9
         with:
           version-file: .golangci-lint-version
+          install-mode: ${{ steps.local_lint.outputs.mode || 'binary' }}
+          skip-cache: ${{ runner.environment == 'self-hosted' }}
       - name: Strict Go best-practices lint (changed lines)
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         env:

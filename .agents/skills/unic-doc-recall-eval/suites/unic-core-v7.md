@@ -1,7 +1,7 @@
 # Suite: unic-core-v7
 
 - **Version**: `v7` (updated 2026-12-24)
-- **Verified**: `7bbd6ee85`
+- **Verified**: `d5130f318`
 - **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
 - **Coverage**: 15 questions × 4 objective boolean assertions = **60 assertions**
 - **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), the CLI E2E catalog, and global guardrails (`AGENTS.md`, `LESSONS.md`). Replaced the Desktop selector and stable-control questions with asynchronous UI lifecycle and Relay registration coverage.

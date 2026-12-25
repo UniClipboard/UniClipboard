@@ -389,7 +389,7 @@ func (d *viewState) fingerprintModeSwitcher(k desktopkit.Kit, state *fingerprint
 						if selected() {
 							return k.Color("text-primary")
 						}
-						return k.Color("text-secondary")
+						return k.ControlInk()
 					}), s.GroupHover(s.TextColor(k.Color("text-primary"))))
 			})
 			btn.OnClick(func() { state.tab.Set(tab) })

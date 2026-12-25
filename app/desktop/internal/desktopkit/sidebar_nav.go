@@ -652,7 +652,7 @@ func (k Kit) navMore(sec SidebarNavSection, st *NavState, lk navLook, onEvent fu
 
 func (k Kit) navSectionAction(label string, icon IconName) ui.Element {
 	return ui.ButtonBase().Label(label).Tooltip(label).Style(s.Width(24), s.Height(24), s.Radius(6), s.Justify(s.Center), s.Align(s.Center),
-		s.TextColor(k.Color("foreground-icon-secondary")), s.Hover(s.Background(k.navHoverFill()), s.TextColor(k.Color("foreground-icon-primary")))).
+		s.TextColor(k.Color("foreground-icon-primary")), s.Hover(s.Background(k.navHoverFill()), s.TextColor(k.Color("foreground-icon-primary")))).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2).Children(func() { k.Icon(icon, 14).AccessHidden(true) })
 }
 

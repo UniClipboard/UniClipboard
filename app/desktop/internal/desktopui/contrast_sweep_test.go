@@ -58,7 +58,8 @@ func sweepContrastFrame(t *testing.T, spec *designspec.CompiledSpec, ctx designs
 	idle := tt.AccessAll()
 	check := func(state string, nodes []ui.AccessInfo, target int) {
 		img := tt.Image()
-		vs := designspec.EvaluateTargetContrast(spec, ctx, img, nodes, target)
+		visible := contrastNodes(nodes, designSpecLayoutBounds(t, tt, nodes), ctx.Viewport)
+		vs := designspec.EvaluateTargetContrast(spec, ctx, img, visible, target)
 		if len(vs) == 0 {
 			return
 		}

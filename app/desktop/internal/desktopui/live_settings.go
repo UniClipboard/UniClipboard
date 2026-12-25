@@ -496,7 +496,7 @@ func (d *viewState) historyExcludedTagPill(k desktopkit.Kit, cfg *config.Config,
 	} else {
 		pill.Style(s.Background(k.SubtleCardSurface())).
 			Style(s.BorderWidth(1), s.BorderColor(k.Color("border-button-default"))).
-			Style(s.TextColor(k.Color("text-secondary")))
+			Style(s.TextColor(k.ControlInk()))
 	}
 	pill.Children(func() {
 		ui.Box().Key("dot").Style(s.Width(7), s.Height(7), s.Radius(3.5), s.NoShrink(true), s.Background(k.SwatchColor(tag.color))).AccessHidden(true)

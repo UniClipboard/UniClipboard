@@ -567,6 +567,8 @@ The pixel check covers labeled controls at least 20 × 20 DIP. It compares
 separate ink runs against the control fill so a bright icon cannot compensate
 for a dim label separated by at least 3 DIP of whitespace. Empty editors,
 occluded controls and decorative color swatches do not supply label samples.
+The static scan uses full layout bounds to avoid treating the visible top
+of a card cut off by the viewport as a complete button.
 
 ### History previews
 

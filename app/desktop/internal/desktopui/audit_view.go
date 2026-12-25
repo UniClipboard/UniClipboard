@@ -597,17 +597,17 @@ func (d *viewState) renderAuditStageHeader(k desktopkit.Kit, pal auditPalette, l
 				Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true), style.NoShrink(true))
 			if summary != "" {
 				ui.Text(summary).Key("sum").
-					Style(style.FontSize(12), style.TextColor(k.ControlInk()), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+					Style(style.FontSize(12), style.TextColor(k.Color("text-primary")), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 			}
 		})
 		ui.Row().Key("right").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 			if dur != "" {
-				ui.Text(dur).Key("dur").Style(style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(k.ControlInk()), style.SingleLine(true))
+				ui.Text(dur).Key("dur").Style(style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
 			}
 			ui.Show(collapsed, func() {
-				k.Icon(desktopkit.IconChevronRight, 13).Key("chev").Style(style.TextColor(k.ControlInk()))
+				k.Icon(desktopkit.IconChevronRight, 13).Key("chev").Style(style.TextColor(k.Color("text-primary")))
 			}, func() {
-				k.Icon(desktopkit.IconChevronDown, 13).Key("chev").Style(style.TextColor(k.ControlInk()))
+				k.Icon(desktopkit.IconChevronDown, 13).Key("chev").Style(style.TextColor(k.Color("text-primary")))
 			})
 		})
 	})

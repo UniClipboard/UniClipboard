@@ -57,7 +57,7 @@ func qpKeycap(text string, a qpPalette) {
 		return
 	}
 	ui.Row().Style(s.MinWidth(18), s.Height(18), s.Padding(0, 5, 0, 5), s.Radius(4), s.Background(a.muted), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
-		ui.Text(text).Tooltip(text).Style(s.MaxWidth(96), s.Ellipsis("…"), s.Font("monospace"), s.FontSize(10.5), s.TextColor(a.quiet), s.SingleLine(true))
+		ui.Text(text).Tooltip(text).Style(s.MaxWidth(96), s.Ellipsis("…"), s.Font("monospace"), s.FontSize(10.5), s.TextColor(a.foreground), s.FontWeight(500), s.SingleLine(true))
 	})
 }
 func (p *quickPanelState) panel() {

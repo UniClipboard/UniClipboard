@@ -92,7 +92,7 @@ func TestDesignSpecLaws(t *testing.T) {
 								FindText:    tt.Find,
 								MeasureText: measureSingleLineTextWidth,
 							})...)
-							vs = append(vs, designspec.EvaluateContrast(spec, ctx, img, nodes)...)
+							vs = append(vs, designspec.EvaluateContrast(spec, ctx, img, contrastNodes(nodes, geometryNodes, ctx.Viewport))...)
 							vs = append(vs, designspec.EvaluateIconSize(spec, ctx, img, nodes)...)
 							vs = append(vs, designspec.EvaluateColorConstraints(spec, ctx, img, nodes, translate)...)
 							if sc.ID == "quick-panel:link-satellite" {
@@ -158,6 +158,18 @@ func checkQuickCopyHover(t *testing.T, tt *ui.Tester, spec *designspec.CompiledS
 	if len(vs) > 0 {
 		t.Fatal(designspec.FormatViolations(vs))
 	}
+}
+
+// Keep scroll clipping for pixel sampling. A card crossing the window edge
+// may expose only its illustration, with the entire label below the fold.
+func contrastNodes(visible, layout []ui.AccessInfo, vp designspec.Viewport) []ui.AccessInfo {
+	nodes := append([]ui.AccessInfo(nil), visible...)
+	for i, n := range layout {
+		if n.Bounds.Y < 0 || n.Bounds.Y+n.Bounds.H > float32(vp.Height) {
+			nodes[i].Offscreen = true
+		}
+	}
+	return nodes
 }
 
 // Geometry and edge sampling use each control's full box. The visible part

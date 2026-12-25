@@ -170,11 +170,20 @@ def collect(directory, report):
     statuses = json.loads(os.getenv("NEEDS_JSON", "{}"))
     report["jobs"] = {name: data["result"] for name, data in statuses.items()}
     if statuses:
+        # GitHub can omit a skipped dependency from `needs`. Confirm that
+        # outcome against the current attempt's Actions job inventory.
+        jobs_file = os.getenv("JOBS_JSON")
+        jobs = json.loads(Path(jobs_file).read_text()) if jobs_file else []
         for name, job in plan["jobs"].items():
             if name == "report":
                 continue
             wanted = "skipped" if job["scope"] == "off" else "success"
             actual = report["jobs"].get(name, "missing")
+            if actual == "missing" and wanted == "skipped":
+                matches = [row for row in jobs if row["name"] == name
+                           and row["run_attempt"] == int(report["attempt"])]
+                if len(matches) == 1 and matches[0]["conclusion"] == "skipped":
+                    actual = report["jobs"][name] = "skipped"
             if actual != wanted:
                 errors.append(f"{name} expected {wanted}, observed {actual}")
     for shard, wanted in plan["expected"].items():

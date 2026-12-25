@@ -60,6 +60,30 @@ def main():
             assert failed["counts"] == good["counts"] and failed["missing_packages"] == 0
         env["NEEDS_JSON"] = json.dumps(needs)
         assert not run("report", root, output)["errors"]
+        # The Actions API includes skipped jobs that GitHub omits from `needs`.
+        skipped = "lint_runner"
+        omitted = dict(needs)
+        del omitted[skipped]
+        env["NEEDS_JSON"] = json.dumps(omitted)
+        missing = run("report", root, output, accept=False)
+        assert missing["errors"] == [f"{skipped} expected skipped, observed missing"]
+        skipped_jobs = root / "skipped-jobs.raw"
+        env["JOBS_JSON"] = str(skipped_jobs)
+        times = dict(created_at="2026-12-20T01:00:01Z", started_at="2026-12-20T01:00:05Z",
+                     completed_at="2026-12-20T01:00:15Z", run_attempt=1)
+        completed = [dict(times, name=name, conclusion="success")
+                     for name in ("Detect affected checks", "Go race tests")]
+        skipped_row = dict(times, name=skipped, conclusion="skipped")
+        skipped_jobs.write_text(json.dumps(completed + [skipped_row]))
+        assert run("report", root, output)["jobs"][skipped] == "skipped"
+        for value in ("failure", "success"):
+            skipped_jobs.write_text(json.dumps(completed + [dict(skipped_row, conclusion=value)]))
+            assert run("report", root, output, accept=False)["errors"] == [
+                f"{skipped} expected skipped, observed missing"]
+        skipped_jobs.write_text(json.dumps(completed + [dict(skipped_row, run_attempt=2)]))
+        assert run("report", root, output, accept=False)["errors"] == [
+            f"{skipped} expected skipped, observed missing"]
+        del env["JOBS_JSON"]
         del env["NEEDS_JSON"]
         # A partial rerun can only carry a receipt from the most recent completed dependency.
         jobs = root / "job-attempts.raw"

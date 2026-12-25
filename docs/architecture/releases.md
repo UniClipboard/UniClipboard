@@ -822,7 +822,9 @@ and verifies dependency job outcomes. Each report shows the original and
 preview diff totals when available, the effective race list, the planned
 shards, observed results and missing package and test outcomes. The JSON
 includes per-path changes for both comparisons. Missing or unexpected tests fail
-verification. Explicit test skips are separate from missing results. Other
+verification. If GitHub omits a skipped dependency from `needs`, the report
+accepts it only when the current attempt's Actions job inventory records that
+exact job as skipped. Explicit test skips are separate from missing results. Other
 jobs retain job-level evidence. A partial rerun can carry successful receipts
 from the same candidate and workflow run. When GitHub copies a successful job
 after it finished, the report matches its name, start and finish times to the

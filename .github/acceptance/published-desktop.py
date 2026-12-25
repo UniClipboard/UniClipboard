@@ -1,7 +1,6 @@
 """Exercise the published Desktop binaries inside disposable native runners."""
 
 import hashlib
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -11,7 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from threading import Thread
+from urllib.request import urlopen
 import time
 import traceback
 from uuid import uuid4
@@ -142,60 +141,28 @@ def install_update(artifact, dest, target, expected, env):
     preserved.write_text("user-data")
     (dest / "obsolete.txt").write_text("previous-owned-file")
     (dest / ".mygo-files").write_text("obsolete.txt\n")
-    requests = []
-
-    class ReleaseServer(BaseHTTPRequestHandler):
-        def do_GET(self):
-            requests.append(self.path)
-            self.send_response(200)
-            if self.path == "/archive":
-                self.send_header("Content-Length", str(expected["size"]))
-                self.end_headers()
-                with artifact.open("rb") as handle:
-                    shutil.copyfileobj(handle, self.wfile)
-                return
-            body = json.dumps(feed).encode()
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-    with ThreadingHTTPServer(("127.0.0.1", 0), ReleaseServer) as server:
-        base = f"http://127.0.0.1:{server.server_port}"
-        signature = (ASSETS / (artifact.name + ".sig")).read_text().strip()
-        feed = {
-            "product": "desktop",
-            "version": VERSION,
-            "buildNumber": BUILD,
-            "artifacts": [
-                {
-                    "platform": target,
-                    "format": expected["format"],
-                    "updater": True,
-                    "downloadUrl": base + "/archive",
-                    "sha256": expected["sha256"],
-                    "size": expected["size"],
-                    "signature": signature,
-                }
-            ],
-        }
-        worker = Thread(target=server.serve_forever, daemon=True)
-        worker.start()
-        try:
-            run(probe, "-base", base, "-key", UPDATE_KEY, "-install", env=env)
-        finally:
-            server.shutdown()
-            worker.join()
-        wait_for(
-            lambda: (dest / f"unic-desktop{suffix}").is_file(), "SDK to install Desktop"
+    base = "https://release.uniclipboard.app"
+    with urlopen(base + "/v1/desktop/alpha.json", timeout=30) as response:
+        channel = response.read()
+    (EVIDENCE / "alpha.json").write_bytes(channel)
+    feed = json.loads(channel)
+    if (feed["product"], feed["version"], str(feed["buildNumber"])) != ("desktop", VERSION, BUILD):
+        raise RuntimeError("Unexpected public Alpha identity")
+    selected, = [row for row in feed["artifacts"] if row["platform"] == target and row["updater"]]
+    signature = (ASSETS / (artifact.name + ".sig")).read_text().strip()
+    if (selected["filename"], selected["sha256"], selected["size"], selected["signature"]) != (
+        artifact.name, expected["sha256"], expected["size"], signature
+    ):
+        raise RuntimeError("Public Alpha differs from the verified GitHub archive")
+    run(probe, "-base", base, "-channel", "alpha", "-key", UPDATE_KEY,
+        "-timeout", "100s", "-install", env=env)
+    wait_for(
+        lambda: (dest / f"unic-desktop{suffix}").is_file(), "SDK to install Desktop"
+    )
+    if (dest / "obsolete.txt").exists() or preserved.read_text() != "user-data":
+        raise RuntimeError(
+            "Native update did not replace owned files and preserve local data"
         )
-        if (
-            "/archive" not in requests
-            or (dest / "obsolete.txt").exists()
-            or preserved.read_text() != "user-data"
-        ):
-            raise RuntimeError(
-                "Native update did not replace owned files and preserve local data"
-            )
 
 
 def install(artifact, item, work, env):

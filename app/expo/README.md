@@ -158,6 +158,28 @@ mandatory. `npm ci` applies them and fails on a dependency mismatch. The two
 Xcode 27 plugins retain the source's Scene lifecycle and Pod deployment-target
 adaptation. `expo-system-ui` enables Android theme handling.
 
+### Development builds in multiple worktrees
+
+Run `npm ci` in each new checkout. Build only the bindings you need from
+`app/expo`. Use the same ABI selection in every checkout you want to compare.
+
+```sh
+UNIC_MOBILE_RELEASE_PLATFORM=ios npm run build:engine
+UNIC_MOBILE_RELEASE_PLATFORM=android UNIC_ANDROID_ABI_TARGETS=android/arm64 npm run build:engine
+```
+
+Each binding cache lookup prints a hit or miss. On macOS, the user cache
+lives in `~/Library/Caches/UniClipboard/bindings`. Set
+`UNIC_MOBILE_CACHE_DIR` to an empty private directory for a controlled run.
+Keep it outside the worktrees. A hit restores independent copies of the
+XCFramework or the AAR and its source JAR. Each miss builds in a private
+directory. After publishing, the cache keeps the four most recent entries
+per platform and skips entries still in use. A worktree has one output
+path per platform. Use separate worktrees for simultaneous app builds.
+Production builds, builds without Python 3 and builds with custom `GOFLAGS`
+other than `-trimpath` and `-mod=readonly` bypass the cache. Run
+`npm run build:engine -- --no-cache` to force a rebuild.
+
 ## Android process ownership
 
 The private `:sync` process hosts the Go Engine, the optional foreground

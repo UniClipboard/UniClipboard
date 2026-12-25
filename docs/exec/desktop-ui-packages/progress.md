@@ -6,11 +6,88 @@ Use this file to pick up the work on another machine. The plan records the
 baseline and dependencies. The architecture pages describe the current tree.
 A case marked NOT_RUN still needs evidence for that endpoint.
 
-## Next stage
+## Integrated replay
 
-19. Enforce the final boundaries and replay the integrated release checks.
+Stages 10 through 19 have landed locally. Resolve the tip with
+`git log -1 --format=%H -- docs/exec/desktop-ui-packages/progress.md`.
+For a clean checkout, run all three disjoint shards with
+`make desktop-e2e SHARD=1/3`, `SHARD=2/3` and `SHARD=3/3`.
+Use the same local DevLoop reservation and a separate directory board
+for each run. Compare the 98 isolated case IDs and cleanup results.
+Run the local LAN case only on a suitable link. Guest-only checks require
+their own authorized lab. See [Desktop acceptance](../../../app/desktop/e2e/README.md)
+and the [measurement guide](../../architecture/desktop-benchmark.md).
+
+The figures below cover the pre-commit checks. Keep the clean-tip replay
+and the final measurements with their actual revision in the local evidence
+directory `.artifacts/desktopui-packages/06fe62c0eb/run/s19/continuation/`.
+The original maps describe the starting tree.
 
 ## History
+
+- Stage 19. The five pages now have separate packages and explicit actions.
+  The main entry owns composition and routing. Quick Panel has its own
+  entry. The shared binding accepts a browser. Layout and wake code cannot
+  import window models. Root production files went from 90 to 20. The
+  corresponding feature sources grew from 39,439 to 39,822 physical lines
+  across tags, excluding DesignSpec, Update and test data. The change
+  isolates state without claiming a size reduction.
+
+  The old guard accepted a panel importing the browser and an opening
+  importing the panel through an alias. The final rules rejected 14
+  controlled violations. One diagnostic matched Engine before the
+  local client. The dependency graph confirmed that path. A separate
+  negative run (`20261225T040851Z-176e5858`) found that Devices imported
+  the identity key store. The display functions and existing vectors now
+  live in `internal/identity/fingerprint`. All four avatar screenshots
+  matched. The QR decoder and approval checks passed.
+
+  The History send and action menus now have a navigation check through
+  actual controls. Two write-only flags were removed. The six controls in
+  `20261225T040255Z-e2e5e234` and five checks in
+  `20261225T041258Z-2e56a4df` passed on macOS arm64. The latter includes
+  native inline approval. The panel rerun `20261225T055118Z-8db39545`
+  covers the localized fixture, panel screenshots and menu controls.
+  The three runs share some scenarios. A local summary helper shadowed
+  Python's locale module after the last run. After renaming that helper,
+  the same report passed both the manifest and all 67 file checks.
+
+  The original 49 UI scenario IDs and all 111 catalogue entries remain.
+  The launcher and probe lists retain every baseline name, with 245 and
+  246 tests respectively. Race checks passed in 28 packages with tests.
+  The preview check, reopen probe, 42 benchmark CLI checks and 53
+  test-selection previews passed. The two offline path comparisons agreed
+  with their local merge previews. The package plan's CSV inventory
+  selects full coverage. Hosted CI was not run.
+
+  The initial full DesignSpec run passed 2,043 subtests and exported 2,188
+  frames. Of 1,320 shared frames, 48 Audit and 43 panel frames differed
+  from stage 18. The panel fixture also applied the requested locale
+  after projecting dates. Only four of 24 date checks matched the toolbar
+  before the change. All 24 matched after seeding the service first.
+  The panel rerun passed 200 subtests and captured 408 frames. The
+  merge scene waits for its selected preview. A second macOS arm64 host
+  passed all 2,043 DesignSpec subtests after the fixture change. All
+  433 selected inputs matched. With identical demo times, locale and content
+  readiness all 1,320 frames matched the original pre-split baseline.
+  The ordinary frames and diagnostic overlays remain separate.
+
+  A local Bash 3.2 wrapper initially expanded empty argument arrays before
+  execution. Its exit status was unusable. The corrected run verified 15
+  binary identities and 15 dependency inventories for macOS arm64,
+  Windows amd64 and Linux amd64. Windows amd64 also compiled both
+  program pairs and the demo on a separate host. All three nonvisual
+  build and identity test packages passed there. Four relevant source
+  hashes matched the macOS worktree. No Windows GUI was launched.
+
+  The Audit benchmark now requires a selectable trace row under the named
+  list. Its smoke run verified 41 visits and 164 scrolls. The startup
+  reader now accounts for overlapping GUI and service startup and checks
+  both dependencies of the initial history load. The first corrected
+  smoke run was invalid because the clipboard counter changed.
+  The next startup smoke run verified both branches and an unchanged counter.
+  Smoke runs do not supersede the stage 17 performance findings.
+  Windows and Linux window interactions and system input remain NOT_RUN.
 
 - Stage 18. Main History owns its controls, selection, layout, shortcuts,
   delivery feedback, tags and dialogs. The main entry supplies the current

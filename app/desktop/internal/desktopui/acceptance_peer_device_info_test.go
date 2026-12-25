@@ -29,7 +29,7 @@ import (
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/internal/identity"
+	"github.com/uniclipboard/unic/internal/identity/fingerprint"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -167,8 +167,8 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 		if tt.HasText("配对小猫") {
 			t.Fatalf("local device detail must not label local avatar as 配对小猫")
 		}
-		f1, ok1 := identity.LocalAvatarCatFeatures(d.live.Browse.Sources[0].DeviceID)
-		f1Again, ok1Again := identity.LocalAvatarCatFeatures(d.live.Browse.Sources[0].DeviceID)
+		f1, ok1 := fingerprint.LocalAvatarCatFeatures(d.live.Browse.Sources[0].DeviceID)
+		f1Again, ok1Again := fingerprint.LocalAvatarCatFeatures(d.live.Browse.Sources[0].DeviceID)
 		if !ok1 || !ok1Again || f1 != f1Again {
 			t.Fatalf("localAvatarCatFeatures not deterministic for DeviceID %q", d.live.Browse.Sources[0].DeviceID)
 		}

@@ -311,72 +311,85 @@ or via Quick Panel multi-select's `⌘K` action menu) hot-reload into the active
 
 ## Window ownership
 
-The launcher creates one [application session](../../app/desktop/internal/desktopapp/window/session.go)
-for the main window and one for each Quick Panel opening. The session owns
-the client, cancellation, bounded work queue, event subscription and pending
-results. Only the main window allocates the [workspace features](../../app/desktop/internal/desktopapp/window/desktop.go).
-Closing either session leaves the other session and a borrowed service running.
+The [GUI host](../../app/desktop/cmd/unic-desktop/session_gui.go) creates
+the main window session. The [panel host](../../app/desktop/internal/panelhost/host.go)
+creates a session for each opening. The host supplies the client and can
+reuse it. Each [session](../../app/desktop/internal/desktopapp/window/session.go)
+owns its cancellation context, work queue, results and event subscription.
+Cancelling a session only stops its work. Host policy can close other
+roles as well, for example when the main window closes in lightweight mode.
 
 ```text
-cmd/unic-desktop and desktopdemo
-    ├── desktopui (main) ───────┐
-    ├── desktopui/panel ────────┴→ desktopmodel/window ← desktopapp/window → localapi → unicd
-    └── desktophost, panelhost and previewhost → native APIs
+desktopui (main) ───┐
+desktopui/panel ────┴→ desktopmodel/window ← desktopapp/window → localapi
+    Production     cmd/unic-desktop → host adapters → unicd
+    Demo           desktopdemo → in-process demoapi
 ```
 
-The [window bindings](../../app/desktop/internal/desktopmodel/window/ports.go)
-expose per-feature actions and display values. The renderer borrows these
-values on the owner thread. It sends edits through named operations.
-The application retains the complete configuration and credentials.
-It publishes the saved revision, editable fields and status flags.
-The service validates and persists changes. Shared history and plugin records
-live in `internal/localdata`. Display settings and diagnostics use
+The [main window](../../app/desktop/internal/desktopui/view.go) selects
+History, Devices, Plugins, Settings or Audit. Each page supplies a
+[layout](../../app/desktop/internal/desktopui/internal/frame/workspace.go)
+to the same split view. Only the main window allocates
+[workspace sessions](../../app/desktop/internal/desktopapp/window/desktop.go).
+It can prewarm History before mounting any page.
+
+The [production boundary check](../../app/desktop/e2e/acceptance_boundary_test.go)
+checks transitive imports. Pages cannot import each other or a window entry.
+The [main entry](../../app/desktop/internal/desktopui/live.go) receives
+`window.Desktop`. The [panel entry](../../app/desktop/internal/desktopui/panel/process.go)
+receives `window.Panel`. Both pass their own `window.Browser` to
+[opening.New](../../app/desktop/internal/desktopui/internal/opening/binding.go).
+The `frame` and `wake` packages do not depend on `desktopmodel`.
+
+The [window contracts](../../app/desktop/internal/desktopmodel/window/ports.go)
+expose feature actions and borrowed display values. The ordinary settings
+snapshot carries editable fields, revision and status. It excludes the
+full configuration, relay secrets and plugin credentials. The dedicated
+[external API session](../../app/desktop/internal/desktopapp/settings/external.go)
+can provide the token for display and copying. It clears the token on exit.
+The service validates and persists changes. Shared history and plugin
+records live in `internal/localdata`. Display settings and diagnostics use
 `internal/preferences` and `internal/diagnostics`.
 
-The launcher and demo open the [main window](../../app/desktop/internal/desktopui/live.go)
-and [Quick Panel](../../app/desktop/internal/desktopui/panel/process.go) independently.
-Each entry creates an [opening.Binding](../../app/desktop/internal/desktopui/internal/opening/binding.go)
-for command admission, write feedback and wake scheduling. Only the main
-entry adds workspace deadlines. A [panel view](../../app/desktop/internal/desktopui/panel/live.go)
-can render supplied history before a live observer starts. Its keyboard
-cursor, merge selection and satellite belong to that opening.
+Each opening owns a [browse.View](../../app/desktop/internal/desktopui/internal/browse/view.go)
+for search editing, projected rows, labels and bitmap lifetime. The
+application admits queries and schedules content reads. The
+[panel view](../../app/desktop/internal/desktopui/panel/live.go) can render
+supplied rows before starting its observer. Its keyboard cursor, merge
+selection and satellite belong to that opening.
 
-Each opening has its own [browse.View](../../app/desktop/internal/desktopui/internal/browse/view.go).
-The view owns search editing, labels, projected rows and bitmap lifetime.
-The application still admits queries, selects records and schedules content reads.
+Each live opening starts one event observer. Workers queue replies and
+wake the owner. On recovery the owner invalidates pending history page
+reads before applying queued replies. A [detail result](../../app/desktop/internal/desktopapp/history/details.go)
+must still match the active query, requested item, revision and preview
+level. Only the main window has workspace visits to retire.
 The [wake owner](../../app/desktop/internal/desktopui/internal/wake/owner.go)
-coalesces posts to a weakly held UI context. Closing the opening stops its
-timer. A recovery event retires reads in either opening. Only the main
-window has workspace visits to retire.
+coalesces posts to a weakly held UI context. The
+[opening](../../app/desktop/internal/desktopui/internal/opening/deadlines.go)
+arms the owner's timer for the earliest pending deadline. A zero deadline
+or session cancellation disarms it. Panel interactions and permission
+refreshes can have separate timers.
 
-Each opening starts one event observer. The main window distributes changes to
-the affected pages. Quick Panel receives history, peer labels and appearance
-without mounting a workspace. Each opening uses one wake timer. The main
-window includes active workspace deadlines in its next wake. All edits in
-one opening use the same admission guard and revision-aware settings writer.
-
-Workers queue results and wake the owner. The owner retires disconnected
-reads before it applies queued replies. It refreshes the affected metadata
-and publishes the new view state. The [retained view](../../app/desktop/internal/desktopui/retained.go)
-tracks appearance, shell, dialogs and each visible page separately.
-The Quick Panel has its own render signal. A frame can report paint timing
-and visibility. Repainting an unchanged surface must never resubmit an action.
-The host owns clipboard writes, Wayland shortcut files and benchmark output.
-The view owns text layout, focus, selection display and bitmap release.
+The [retained view](../../app/desktop/internal/desktopui/retained.go)
+tracks appearance, shell, dialogs and the visible page separately.
+The panel has its own render signal. Repainting must never resubmit an
+action. The view owns focus, selection display and bitmap release.
+History restore normally uses the service. The host supplies standalone
+text copying, clipboard fallback, Wayland shortcut files and probe output.
 
 ## Workspace lifetimes
 
-The main window reports navigation to each session. A retained control can
-rebuild without starting another task. The service owns persisted configuration and installed plugin state.
-The host reads operating system permissions.
+A route change retires the previous visit. Window subscriptions and shared
+history updates continue across visits. Rebuilding a control never starts
+a second visit.
 
-- The [History page](../../app/desktop/internal/desktopui/internal/history/page.go) owns list and grid selection, the scroll anchor, search controls, the inspector and dialogs. It binds one [browser](../../app/desktop/internal/desktopui/internal/history/live_history.go) per main window. Leaving History dismisses transient menus and releases full-resolution originals. The main window routes an Audit jump or resend by record ID. A confirmed clear request reaches History while Settings stays visible. Both paths reuse the opening's application queue.
-- The [marketplace](../../app/desktop/internal/desktopapp/marketplace/catalog.go) requests the disk cache on the first automatic load. Explicit refresh and revalidation of a loaded catalog request remote data directly. Leaving Plugins cancels catalog reads. Returning can revalidate a retained catalog. [Installation](../../app/desktop/internal/desktopapp/marketplace/install.go) tracks one task per implementation or manual repository. Closing the catalog leaves an explicit install running. A completed install updates its own implementation and instances.
-- The [plugin session](../../app/desktop/internal/desktopapp/plugins/management.go) cancels the previous form read and retires management operations on instance or service changes. Form reads leave the window write queue available. [Forms](../../app/desktop/internal/desktopapp/plugins/form.go) use the selected instance. Host configuration changes go through the existing revision-checked settings writer.
-- The [audit session](../../app/desktop/internal/desktopapp/audit/session.go) starts reads only for a mounted Audit Log. Leaving cancels queries and stops Performance page polling. The service continues sampling while `audit.enabled` is true. Returning starts a fresh visit. The host supplies the save dialog and export destination. The view retains disclosure, selection controls and drawing resources.
-- The [Settings page](../../app/desktop/internal/desktopui/internal/settings/page.go) owns the selected section, drafts, shortcut recording, About and both Stack previews. Section changes update the retained selection and body together. [Visit bindings](../../app/desktop/internal/desktopui/internal/settings/live_settings_pages.go) follow the section and host generation. A language or theme change keeps the current visit. Leaving Notifications cancels its read. [Notification permission](../../app/desktop/internal/desktopapp/notifications/permission.go) refreshes five seconds after a completed read while visible.
-- [Shortcut permission](../../app/desktop/internal/desktopapp/settings/shortcut_permission.go) keeps passive status reads separate from explicit system settings actions. Replacing the host invalidates outstanding replies. The host installs CLI tools, supplies local network addresses and opens file dialogs. All settings edits use the [window writer](../../app/desktop/internal/desktopui/live_settings_binding.go), including edits made while Settings is hidden.
-- The [cloud session](../../app/desktop/internal/desktopapp/cloud/session.go) handles login and relay configuration. Leaving the Cloud and Sync pages stops usage reads. About loads sponsors while visible. [Window announcements](../../app/desktop/internal/desktopapp/about/announcements.go) use the current version, release channel and language. The main window owns the refresh deadline. The [update workspace](../../app/desktop/internal/desktopapp/update/workspace.go) evaluates status and confirmation. Helper resolves the update source and forwards preferences. The Update process runs installation and restart.
+- [History](../../app/desktop/internal/desktopui/internal/history/page.go) owns the list, grid, scroll anchor, search controls, inspector and dialogs. Leaving dismisses transient menus and releases original previews. An [Audit jump](../../app/desktop/internal/desktopui/live_audit.go) selects the trace's history ID and requests the inspector. [Resend](../../app/desktop/internal/desktopapp/delivery/send.go) uses the same ID through the delivery session while Audit stays visible. Confirming a clear request in Settings queues the [storage operation](../../app/desktop/internal/desktopapp/storage/session.go) without leaving Settings.
+- [Devices](../../app/desktop/internal/desktopui/internal/devices/devices.go) owns the pairing task, nearby discovery and invitation image. Leaving stops discovery and clears the task and image. Hiding the window also dismisses Nearby. The opening keeps the device snapshot used by other pages.
+- [Plugins](../../app/desktop/internal/desktopapp/plugins/management.go) retires form reads and management actions when the instance, version or service changes. [Form reads](../../app/desktop/internal/desktopapp/plugins/form.go) leave the write queue available. The [marketplace](../../app/desktop/internal/desktopapp/marketplace/catalog.go) uses the disk cache on first automatic load. Explicit refresh and revalidation request remote data. Leaving cancels catalog reads. An explicit [installation](../../app/desktop/internal/desktopapp/marketplace/install.go) can continue. If the inventory reload fails after installation, only the returned plugin is updated.
+- [Audit](../../app/desktop/internal/desktopapp/audit/session.go) starts reads only on a mounted visit. Leaving cancels queries and stops performance polling. The service keeps sampling while `audit.enabled` is true. Returning starts a fresh visit. The host supplies the export destination.
+- [Settings](../../app/desktop/internal/desktopui/internal/settings/page.go) owns the selected section, drafts, shortcut recording, About and both Stack previews. Section changes update the selected row and body together. [Visits](../../app/desktop/internal/desktopui/internal/settings/live_settings_pages.go) follow section and host generation. A language or theme change keeps the current visit. [Notification permission](../../app/desktop/internal/desktopapp/notifications/permission.go) refreshes five seconds after a completed read while visible. Leaving cancels the read. A passive [shortcut check](../../app/desktop/internal/desktopapp/settings/shortcut_permission.go) cannot open system settings.
+- The [window writer](../../app/desktop/internal/desktopui/live_settings_binding.go) admits revision-checked host configuration edits even while Settings is hidden. Update preferences use Helper. Audit retention and plugin forms have dedicated save operations. The host installs CLI tools, supplies local network addresses and opens file dialogs.
+- The [cloud session](../../app/desktop/internal/desktopapp/cloud/session.go) handles login and relay configuration. Leaving Cloud and Sync stops usage reads. About loads sponsors while visible. [Announcements](../../app/desktop/internal/desktopapp/about/announcements.go) use the current version, release channel and language. The main window owns the refresh deadline. The [update workspace](../../app/desktop/internal/desktopapp/update/workspace.go) evaluates status and confirmation. The Update process installs and restarts.
 
 ## Built-in plugin management
 
@@ -1104,6 +1117,11 @@ CLI E2E uses real paired daemons and directory clipboards.
 See the [execution receipt](../exec/0016-sync-and-file-settings.md) for exact verification and remaining limits.
 
 ## Gaps
+
+The Audit jump selects a record in the current History projection. It does
+not fetch a record outside the loaded pages or change active filters.
+The [jump scenario](../../app/desktop/internal/desktopui/acceptance_audit_test.go)
+covers an already loaded record and an unavailable record.
 
 Release signing, installation, update and rollback require native acceptance
 with both executables and the receipt in the installed application.

@@ -21,7 +21,9 @@ import (
 // demo linked into production, shared renderer imports fixtures,
 // i18n depends on UI, missing embedded catalogue, broken demo entry, GUI on help,
 // an application window or flyout bypasses the shared chrome package,
-// a nested page imports a sibling, or an unclassified subpackage escapes discovery.
+// a nested page imports a sibling, a layout or timer links a model, a panel
+// or shared binding takes the wrong window contract through an alias, a
+// fingerprint view loads the identity key store, or a new renderer goes unchecked.
 func scenarioProductionBoundary(t *testing.T) {
 	root, err := filepath.Abs("../../..")
 	must(t, err)
@@ -83,8 +85,9 @@ func scenarioProductionBoundary(t *testing.T) {
 	checkDesktopLayers(t, run, launcherTags, helperTags, resident)
 	checks = append(checks,
 		"nested UI packages follow their entry, workspace and shared presentation roles",
+		"main, panel and shared bindings use only their own window capabilities",
 		"all application features, shared models, role decisions and the standalone driver exclude UI dependencies",
-		"shared models and renderers exclude workflows, service and relay clients, runtime configuration and native adapters",
+		"shared models and renderers exclude workflows, service and relay clients, runtime configuration, credential stores and native adapters",
 		"installed and instrumented launchers use the same boundaries and resident dependencies respect Helper tags")
 	for _, required := range []string{"internal/desktopui", "internal/i18n"} {
 		if !strings.Contains(deps, prefix+required+"\n") {
@@ -227,13 +230,20 @@ func checkDesktopLayers(t *testing.T, run func(...string) string, launcher, help
 						t.Fatalf("%s (%s) links %s", pkg, tags, dep)
 					}
 					switch strings.TrimPrefix(dep, module) {
-					case "engine", "internal/localapi", "internal/localconfig", "internal/relayclient", "internal/observability":
+					case "engine", "internal/localapi", "internal/localconfig", "internal/relayclient", "internal/observability",
+						"internal/identity", "internal/cloudauth", "internal/tcnet", "internal/v1migration":
 						t.Fatalf("%s (%s) links %s", pkg, tags, dep)
 					}
 				}
 				other, local := strings.CutPrefix(dep, prefix)
 				if classified && pkg != ui && pkg != ui+"/panel" && pkg != part+"opening" && other == model+"/window" {
 					t.Fatalf("%s (%s) links the full window contract", pkg, tags)
+				}
+				if (pkg == part+"frame" || pkg == part+"wake") && isModel(other) {
+					t.Fatalf("%s (%s) links a model through %s", pkg, tags, other)
+				}
+				if classified && pkg != ui+"/panel" && other == "internal/windowchrome" {
+					t.Fatalf("%s (%s) links window chrome outside the panel host", pkg, tags)
 				}
 				if !local || isModel(other) || slices.Contains(links, other) {
 					continue
@@ -293,11 +303,16 @@ func checkWindowCreationBoundary(t *testing.T, desktop string) {
 	}))
 }
 
-// Only the main entry may use a workspace or construct a desktop.
-// Panel and opening use window.Panel and window.Browser, respectively.
+// A package dependency cannot distinguish Desktop, Panel and Browser.
+// Check the selectors in all production files, including platform variants.
 func checkWorkspaceImports(t *testing.T) {
 	t.Helper()
-	for _, dir := range []string{"panel", "internal/opening"} {
+	allowed := map[string][]string{
+		".":                {"Desktop", "Workspace", "Observer", "Metadata"},
+		"panel":            {"Panel", "Observer", "Metadata"},
+		"internal/opening": {"Browser", "Events"},
+	}
+	for dir, members := range allowed {
 		base := filepath.Join("..", "internal", "desktopui", dir)
 		files, err := filepath.Glob(filepath.Join(base, "*.go"))
 		must(t, err)
@@ -311,21 +326,26 @@ func checkWorkspaceImports(t *testing.T) {
 			parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
 			must(t, err)
 			for _, imp := range parsed.Imports {
-				if imp.Path.Value != `"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/window"` {
+				path, err := strconv.Unquote(imp.Path.Value)
+				must(t, err)
+				if path != "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/window" {
 					continue
 				}
 				local := "window"
 				if imp.Name != nil {
 					local = imp.Name.Name
 				}
-				if local == "." {
+				switch local {
+				case ".":
 					t.Fatalf("dot import of window in %s", file)
+				case "_":
+					t.Fatalf("blank import of window in %s", file)
 				}
 				ast.Inspect(parsed, func(node ast.Node) bool {
 					if sel, ok := node.(*ast.SelectorExpr); ok {
 						id, ok := sel.X.(*ast.Ident)
-						if ok && id.Name == local && (sel.Sel.Name == "Desktop" || sel.Sel.Name == "Workspace") {
-							t.Fatalf("main workspace dependency in %s", file)
+						if ok && id.Name == local && !slices.Contains(members, sel.Sel.Name) {
+							t.Fatalf("unexpected window.%s in %s", sel.Sel.Name, file)
 						}
 					}
 					return true

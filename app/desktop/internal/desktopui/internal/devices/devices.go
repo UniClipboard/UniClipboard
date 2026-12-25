@@ -15,7 +15,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
 	engineapi "github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/internal/identity"
+	"github.com/uniclipboard/unic/internal/identity/fingerprint"
 )
 
 func connectKind(s string) string {
@@ -619,7 +619,7 @@ func (d *Page) renderDeviceAvatar(k desktopkit.Kit, v device, size float32, ring
 		deviceCatAvatar(k, f, d.tr("本机头像"), info, true, size, false, ringColor)
 		return
 	}
-	if f, err := identity.CatFeaturesFromFingerprint(v.fingerprint); err == nil {
+	if f, err := fingerprint.CatFeaturesFromFingerprint(v.fingerprint); err == nil {
 		deviceCatAvatar(k, f, d.catAccessibilityLabel(f), v.deviceInfo, true, size, false, ringColor)
 		return
 	}
@@ -635,7 +635,7 @@ func (d *Page) renderDeviceAvatar(k desktopkit.Kit, v device, size float32, ring
 }
 
 func (d *Page) renderPendingAvatar(k desktopkit.Kit, p pendingDevice, size float32) {
-	if f, err := identity.CatFeaturesFromFingerprint(p.Fingerprint); err == nil {
+	if f, err := fingerprint.CatFeaturesFromFingerprint(p.Fingerprint); err == nil {
 		deviceCatAvatar(k, f, d.catAccessibilityLabel(f), nil, false, size, true, func() style.Color { return style.Transparent })
 		return
 	}
@@ -2352,7 +2352,7 @@ func (d *Page) pairingReview(k desktopkit.Kit, p pendingDevice, snapshot desktop
 			})
 		})
 		if !snapshot.Trusted {
-			if _, err := identity.CatFeaturesFromFingerprint(p.Fingerprint); err == nil {
+			if _, err := fingerprint.CatFeaturesFromFingerprint(p.Fingerprint); err == nil {
 				d.fingerprintModeSwitcher(k, fpState)
 			}
 		}

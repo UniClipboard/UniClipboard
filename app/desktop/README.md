@@ -39,24 +39,39 @@ unic-desktop --quick-panel / --role quick-panel --+
 | `internal/desktopui/internal/audit` | Audit presentation, local filters, timeline, performance charts and dialogs |
 | `internal/desktopui/internal/devices` | Device roster and detail, pending reviews, sync channels, nearby discovery controls, invitation codes and fingerprints |
 | `internal/desktopui/internal/history` | Main history sidebar, search controls, list and grid, detail drawer, tag assignment, delivery and action dialogs |
-| `internal/desktopui/internal/plugins` | Marketplace, installed plugin selection, management dialogs, schema forms, built-in policy editors and shared icon lookup |
+| `internal/desktopui/internal/plugins` | Marketplace, compatibility display, installed plugin selection, management dialogs, schema controls, built-in editors and shared icon lookup |
 | `internal/desktopui/internal/settings` | Settings navigation, control drafts, permission views, backup review, About and Stack previews |
-| `internal/desktopapp/window` | Per-opening service connection, event inbox, cancellation, results and workspace assembly |
-| `internal/desktopapp/history` | Per-window search, filters, counts, paging, active row, preview scheduling, history edits and event recovery |
-| `internal/panelhost` | Native target ownership, controller, keyboard routing and placement |
+| `internal/desktopapp/window` | Per-opening work queue, event subscription, cancellation, results and workspace assembly |
+| `internal/desktopapp/history` | Search requests, counts, paging, active row, preview scheduling, history edits and event recovery |
+| `internal/desktopapp/panel` | Ordered multi-selection, merge submission and failure recovery |
+| `internal/panelhost` | Panel session and controller assembly, native adapters, keyboard routing and placement |
+| `internal/quickpanel` | Target session, focus checks and paste ordering |
 | `internal/previewhost` | Optional native image decoding and private mapped files |
 | `internal/desktopapp/settings` | Revision checks, pending edits and saved configuration |
 | `internal/desktopapp/delivery` | History sends, retries, operation progress, receipts and Quick Panel queue confirmation |
 | `internal/desktopapp/devices` | Peer snapshots, invitations, approval and channel changes |
-| `internal/desktopapp/marketplace` | Catalog visits, release compatibility display, update eligibility, install tasks and installed plugin inventory |
-| `internal/desktopapp/plugins` | Instance forms, management sessions, enablement and pairing decisions |
+| `internal/desktopapp/marketplace` | Catalog visits, update eligibility, installation and installed plugin inventory |
+| `internal/desktopapp/plugins` | Form reads and saves, management sessions, enablement and pairing decisions |
 | `internal/desktopapp/audit` | Visible trace queries, details, performance samples, retention, clear and export |
 | `internal/desktopapp/{cloud,about}` | Accounts, relay usage, announcements and sponsor data |
 | `internal/desktopapp/{commands,storage}` | CLI actions and storage operations. The host supplies installation and file dialogs |
 | `internal/desktopapp/refresh` | Service event routing and scoped reads of configuration, tags, devices and plugins |
 | `internal/desktopmodel` | Per-feature display values and action contracts shared by views and application sessions |
+| `internal/desktopmodel/window` | Browser, Panel, Workspace and Desktop contracts |
+| `internal/desktopmodel/history`, `internal/desktopmodel/plugins` | Filter edits and plugin form drafts with validation |
 | `internal/i18n` | Embedded translation catalogue and lookup |
 | `internal/desktopdemo` | Independent preview launcher and synthetic fixtures |
+
+For a page change, edit its package under `internal/desktopui/internal`.
+The [main window](internal/desktopui/view.go) switches workspaces for the
+[activity rail](internal/desktopui/activity_rail.go),
+[host requests](internal/desktopui/panel_navigation.go) and
+[keyboard commands](internal/desktopui/keyboard_bindings.go).
+Use [the panel entry](internal/desktopui/panel/process.go) for Quick Panel.
+The [production boundary case](e2e/cases/production-boundary.txtar) checks
+the installed programs and the dependencies of renderers and application
+packages with the launcher tags and again with `bench_probe`.
+Run `make desktop-e2e CASE=production-boundary` from the repository root.
 
 Opening the application icon always shows GUI, including saved lightweight mode and a running unicd. In normal mode, closing GUI keeps tray integration and unicd running. In lightweight mode, closing GUI terminates GUI, tray and quick panel, releases shortcuts and the adapter, and retains only the same unicd generation. Open the application icon to return to settings. Explicit application Quit closes all UI roles and stops only a still-owned service. An independently started or explicitly detached service remains running.
 Pairing requires explicit mutual approval with verified fingerprints. See [identity and trust](../../docs/architecture/identity-and-trust.md).

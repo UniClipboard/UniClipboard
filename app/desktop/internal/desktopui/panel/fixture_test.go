@@ -27,6 +27,17 @@ func newFixtureQuick(t *testing.T, theme, mode string) *View {
 	return panel
 }
 
+// Set the language before the first page projects localized dates and sources.
+// A later change to the controls alone would leave those rows in the seed locale.
+func localizedHistoryPanel(t *testing.T, theme, locale string) *View {
+	t.Helper()
+	p := &View{theme: theme, visible: true, hovered: -1, keyboard: true}
+	data := fixtures.Desktop(theme)
+	data.Config.Desktop.Language = locale
+	openFixtureQuick(t, p, "history", data)
+	return p
+}
+
 func newFixtureQuickWithClipboard(t *testing.T, theme, mode string) (*View, *stubQuickPanelClipboard) {
 	t.Helper()
 	panel := &View{queue: fixtureQueue(), theme: theme, visible: true, hovered: -1, keyboard: true}

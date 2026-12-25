@@ -77,7 +77,6 @@ type Page struct {
 	openFile                                                  func(target, value string) error
 	drawerSwitchDir                                           int
 	narrowSearchOpen, wasNarrow                               bool
-	historySendMenu, historyActionsMenu                       bool
 	dockPickerOpen                                            bool
 	lastSendTarget, dockCopiedID                              string
 	dockCopiedUntil                                           time.Time

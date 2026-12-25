@@ -1,4 +1,4 @@
-package identity
+package fingerprint
 
 import "testing"
 

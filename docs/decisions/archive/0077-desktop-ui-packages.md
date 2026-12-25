@@ -1,7 +1,7 @@
 # 0077 · Desktop UI packages by feature
 
-- Status — Accepted for implementation.
-- Landing page — [Desktop runtime](../../architecture/desktop-runtime.md#window-ownership).
+- 状态：已归档（2026-12-25）
+- 落地：[Desktop runtime](../../architecture/desktop-runtime.md#window-ownership), [BoardUI contract](../../contracts/boardui-native-contract.md#scope-and-ownership)
 
 ## Context
 

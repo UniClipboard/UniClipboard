@@ -14,7 +14,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	panelmodel "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/panel"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
@@ -206,11 +205,7 @@ func scenarioQuickPanel(t *testing.T) {
 	})
 	t.Run("search-controls-at-panel-width", func(t *testing.T) {
 		for _, locale := range []string{"zh-CN", "ru"} {
-			// Seed the service so its refresh cannot replace a view-only locale.
-			p := &View{queue: fixtureQueue(), theme: "dark", visible: true, hovered: -1, keyboard: true}
-			data := fixtures.Desktop(p.theme)
-			data.Config.Desktop.Language = locale
-			openFixtureQuick(t, p, "history", data)
+			p := localizedHistoryPanel(t, "dark", locale)
 			tt := ui.NewTesterWith(p.Draw, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: true})
 			t.Cleanup(tt.Close)
 			tt.Type("/image /text #工作 on:last_30d Hi 你好")

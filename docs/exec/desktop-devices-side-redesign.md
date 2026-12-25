@@ -11,7 +11,7 @@
 
 本次重构按已确认的 **方案 A（经典主从分栏 Master-Detail Side，无左侧竖线指示器）** 落地：
 
-1. **零后端改动**：完全复用现有 `engine`、`internal/localapi` 与 `internal/identity` 能力（含 `ConnectionPath`、`LatencyMs`、`LastCheckedMs`、`BindingSyncPolicy`、`CatFeaturesFromFingerprint`、`VerificationQRPayload`）。
+1. **零后端改动**：完全复用现有 `engine`、`internal/localapi` 与 `internal/identity/fingerprint` 能力（含 `ConnectionPath`、`LatencyMs`、`LastCheckedMs`、`BindingSyncPolicy`、`CatFeaturesFromFingerprint`、`VerificationQRPayload`）。
 2. **消除冗余四列**：将待批准请求、我的设备、外部渠道、可能认识与同步渠道运行状态收拢进左侧 `Side` 面板，右侧主区升级为宽敞的单设备 / 待审批 / 渠道详情工作台。
 3. **指纹默认以 0039 像素猫展示**：已信任设备详情与待批准请求均默认以像素猫 + 六项特征标签展示，支持平滑切换「核对猫码（QR）」与「完整指纹（8 组十六进制）」。
 
@@ -21,7 +21,7 @@
 
 - **P2P 延迟检查 & 路径分类（已支持）**：`DeviceBinding` 已返回 `ConnectionPath`（`direct` / `derp` / `peer_relay`）、`LatencyMs` 和 `LastCheckedMs`；顶栏「刷新状态」触发全量 `RefreshConnections`，本次直接展示连接路径、延迟与最近检测时间，不新增单设备独立测速接口。
 - **同步策略粒度（对齐后端）**：单设备路径保留现有 `BindingSyncPolicy` 按内容类型（文本 / 图片 / 文件）独立控制方向的交互；自动文件同步上限（`AutoFileMaxBytes`）属于渠道级配置（`BackendSyncPolicy`），在单设备详情页仅以只读摘要展示并引导前往同步渠道/插件设置修改，不改动后端协议。
-- **0039 像素猫与核对猫码（已支持）**：直接复用 `internal/identity/fingerprint_cat.go` 中的 `CatFeaturesFromFingerprint`、`LocalAvatarCatFeatures` 与 `VerificationQRPayload`（`unic-fp:v1:<hex>`）。
+- **0039 像素猫与核对猫码（已支持）**：直接复用 `internal/identity/fingerprint/fingerprint_cat.go` 中的 `CatFeaturesFromFingerprint`、`LocalAvatarCatFeatures` 与 `VerificationQRPayload`（`unic-fp:v1:<hex>`）。
 
 ---
 
@@ -69,7 +69,7 @@
   - **默认展示像素猫**：修正 `fpVisualTrusted` 当前默认展开十六进制网格的行为，使已信任设备与待批准请求均默认处于 **「像素猫」** 模式。
   - **三种模式分段切换**：右上角提供分段控件 **`像素猫` | `核对猫码` | `完整指纹`**：
     - **像素猫（默认）**：暖色圆形舞台展示 0039 像素猫 + 毛色标题 + 5 项特征胶囊（耳朵 / 眼睛 / 嘴巴 / 尾巴 / 配饰）；悬停或点击特征胶囊时高亮对应部位。
-    - **核对猫码**：调用 `identity.VerificationQRPayload(fp)` 生成 `unic-fp:v1:<hex>` 二维码（复用现有二维码位图渲染能力，中心嵌小猫），附带一键复制文本指纹。
+    - **核对猫码**：调用 `fingerprint.VerificationQRPayload(fp)` 生成 `unic-fp:v1:<hex>` 二维码（复用现有二维码位图渲染能力，中心嵌小猫），附带一键复制文本指纹。
     - **完整指纹**：展示现有 8 组 4 位十六进制 `fingerprintGrid`，支持逐组点击勾选核对进度与一键复制。
 
 ### 步骤 4：测试更新与验收

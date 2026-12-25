@@ -44,8 +44,7 @@ func TestDesignSpecHoverSweep(t *testing.T) {
 func renderPanelScene(t *testing.T, sceneID, theme, locale string, vp designspec.Viewport, scale float32) (*ui.Tester, designspec.TranslateFunc) {
 	opts := ui.TesterOptions{Dark: theme == "dark", Preferences: ui.Preferences{ReduceMotion: true}}
 	if sceneID == "quick-panel" {
-		p := newFixtureQuick(t, theme, "history")
-		setFixtureLanguage(p.live.binding, locale)
+		p := localizedHistoryPanel(t, theme, locale)
 		p.live.binding.Events.Close()
 		tt := ui.NewTesterWith(p.Draw, float32(vp.Width), float32(vp.Height), opts)
 		t.Cleanup(tt.Close)
@@ -78,13 +77,19 @@ func renderPanelScene(t *testing.T, sceneID, theme, locale string, vp designspec
 		return tt, p.tr
 	}
 	if sceneID == "quick-panel:multi-satellite" {
-		p := newFixtureQuick(t, theme, "history")
-		setFixtureLanguage(p.live.binding, locale)
+		p := localizedHistoryPanel(t, theme, locale)
 		p.commandLabelOverride = "Ctrl+"
-		if len(p.entries) >= 2 {
-			p.toggleMultiSelect(p.entries[0])
-			p.toggleMultiSelect(p.entries[1])
-		}
+		// The list arrives before its selected preview. Capture the same
+		// loaded merge content on both fast and slow fixture responses.
+		waitFixtureQuick(t, p, func() bool {
+			if len(p.entries) < 2 {
+				return false
+			}
+			detail, ok := p.live.binding.Browse.Details.Cached(p.entries[0].id)
+			return ok && detail.Text != ""
+		})
+		p.toggleMultiSelect(p.entries[0])
+		p.toggleMultiSelect(p.entries[1])
 		tt := ui.NewTesterWith(p.DrawSatellite, float32(vp.Width), float32(vp.Height), opts)
 		t.Cleanup(tt.Close)
 		if scale != 1 {
@@ -169,8 +174,7 @@ func measureDesignSpecSatellite(p *View, opts ui.TesterOptions, scale float32) (
 }
 
 func runMergeSeparatorStability(t *testing.T, spec *designspec.CompiledSpec, contract designspec.StateInteractionSpec, ctx designspec.EvalContext, shotDir string) {
-	p := newFixtureQuick(t, ctx.Theme, "history")
-	setFixtureLanguage(p.live.binding, ctx.Locale)
+	p := localizedHistoryPanel(t, ctx.Theme, ctx.Locale)
 	p.live.binding.Events.Close()
 	// Exercise both a growing satellite and a capped, scrolling queue.
 	count := 3

@@ -12,7 +12,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/devices"
 	engineapi "github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/internal/identity"
+	"github.com/uniclipboard/unic/internal/identity/fingerprint"
 )
 
 const (
@@ -421,7 +421,7 @@ func (d *Page) pairingModalReview(k desktopkit.Kit, p pendingDevice, snapshot de
 	scope := d.lanSelectedScope(strconv.FormatUint(snapshot.Version, 10), both)
 	fpState := p.reviewState()
 	hasCat := false
-	if _, err := identity.CatFeaturesFromFingerprint(p.Fingerprint); err == nil {
+	if _, err := fingerprint.CatFeaturesFromFingerprint(p.Fingerprint); err == nil {
 		hasCat = true
 	}
 
@@ -449,7 +449,7 @@ func (d *Page) pairingModalReview(k desktopkit.Kit, p pendingDevice, snapshot de
 
 	// Beat 2: Spacious verification card ("两台设备上的小猫一致吗？" + 3-tab switcher).
 	if !snapshot.Trusted {
-		features, ferr := identity.CatFeaturesFromFingerprint(p.Fingerprint)
+		features, ferr := fingerprint.CatFeaturesFromFingerprint(p.Fingerprint)
 		deviceSubCard(k).Key("ap-fp-card").Style(style.Padding(16, 18), style.Gap(14)).Children(func() {
 			ui.Row().Key("fp-head").Style(style.Align(style.Center), style.Gap(10)).Children(func() {
 				ui.Text(func() string {

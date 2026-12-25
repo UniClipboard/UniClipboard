@@ -20,6 +20,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 // Failure inventory: hovered and selected rows paint identically; a hover
@@ -29,9 +30,14 @@ import (
 // Footer buttons can diverge in width, move with the scroll, or open the wrong page.
 // Back can stay in the scrolling rows, overlap caption controls, lose its Esc hint,
 // or fail to return to history by click or by Escape with no control focused.
+// A host navigation can leave a stale confirmation or menu, submit a
+// delivery, or change the selected record without a user action.
 // Drive the complete history fixture, including its actual sidebar and scroll.
 func scenarioSidebarNavigation(t *testing.T) {
 	t.Run("confirmation ownership", checkNavigationConfirmation)
+	for _, trigger := range []string{"发送到…", "更多动作"} {
+		t.Run(trigger, func(t *testing.T) { checkHistoryMenuExit(t, trigger) })
+	}
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme+"/devices", func(t *testing.T) { checkSidebarDevices(t, theme) })
 		for _, scale := range []float32{1, 2} {
@@ -457,4 +463,37 @@ func checkNavigationConfirmation(t *testing.T) {
 		t.Fatal("returning to history revived the old action or changed the original entry")
 	}
 	proof.Capture(t, tt)
+}
+
+// A host navigation can replace History while a menu still owns the pointer.
+// A detached popup must neither execute a command nor return with the page.
+func checkHistoryMenuExit(t *testing.T, trigger string) {
+	desktop := openFixtureDesktop(t, "history", fixtures.Desktop("light"))
+	d := desktop.d
+	tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{})
+	settleFixtureHistory(t, tt, d)
+	id := d.live.Browse.Selected
+	button, ok := tt.AccessByRole(ui.RoleMenuButton, trigger)
+	if !ok || button.Offscreen || button.Disabled || id == "" {
+		t.Fatalf("missing active History menu %q or selection", trigger)
+	}
+	tt.ClickAt(button.Bounds.Center())
+	if len(boarduiMenuItems(tt)) == 0 {
+		t.Fatalf("empty menu for %q", trigger)
+	}
+	proof.Capture(t, tt)
+	for _, step := range []struct{ action, page string }{{"settings", "settings"}, {"main", "history"}} {
+		desktop.OpenFromPanel(step.action)
+		desktop.PublishHostState()
+		tt.Advance(350 * time.Millisecond)
+		proof.Capture(t, tt)
+		if d.page != step.page || len(boarduiMenuItems(tt)) != 0 || d.history.OwnsKeys() ||
+			d.live.Browse.Selected != id || d.live.Delivery.Sending() || d.live.Busy {
+			t.Fatalf("leaving %q for %s retained a popup or changed the active entry", trigger, step.page)
+		}
+	}
+	ops, err := fixtureSession(d.live).Client.Operations(t.Context(), api.OperationsFilter{HistoryID: id})
+	if err != nil || len(ops) != 0 {
+		t.Fatalf("leaving %q submitted a delivery or failed to read operations: count=%d err=%v", trigger, len(ops), err)
+	}
 }

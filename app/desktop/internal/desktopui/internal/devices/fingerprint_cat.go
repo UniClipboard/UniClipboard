@@ -15,7 +15,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	engineapi "github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/internal/identity"
+	"github.com/uniclipboard/unic/internal/identity/fingerprint"
 )
 
 const (
@@ -47,10 +47,10 @@ var catPalette = map[byte]color.NRGBA{
 
 var (
 	catBitmapMu    sync.Mutex
-	catBitmapCache = map[identity.CatFeatures]*ui.Bitmap{}
+	catBitmapCache = map[fingerprint.CatFeatures]*ui.Bitmap{}
 )
 
-func renderCatGrid(f identity.CatFeatures) [catGridH][catGridW]byte {
+func renderCatGrid(f fingerprint.CatFeatures) [catGridH][catGridW]byte {
 	var g [catGridH][catGridW]byte
 	px := func(x, y int, c byte) {
 		if x >= 0 && x < catGridW && y >= 0 && y < catGridH {
@@ -114,32 +114,7 @@ func renderCatGrid(f identity.CatFeatures) [catGridH][catGridW]byte {
 		mirror(5, 2, 2, 1, 'p')
 	}
 
-	// Apply the coat to the whole silhouette before adding the face and accessory.
-	base, shadow := byte('c'), byte('d')
-	switch f.Coat {
-	case 0, 2, 6:
-		base, shadow = 'k', 'l'
-	case 3:
-		base, shadow = 'w', 'q'
-	case 4:
-		base, shadow = 's', 't'
-	case 5, 7:
-		base, shadow = 'a', 'h'
-	}
-	for y := range g {
-		for x, pixel := range g[y] {
-			if f.Coat == 7 && (pixel == 'c' || pixel == 'd') && (y < 4 || x >= 16 || (x == 15 && y >= 12) || y >= 16) {
-				g[y][x] = 'n' // Ears, tail and feet
-				continue
-			}
-			switch pixel {
-			case 'c':
-				g[y][x] = base
-			case 'd':
-				g[y][x] = shadow
-			}
-		}
-	}
+	colorCatSilhouette(&g, f.Coat)
 	switch f.Coat {
 	case 1: // Orange tabby
 		rect(6, 4, 8, 2, 'd')
@@ -243,7 +218,36 @@ func renderCatGrid(f identity.CatFeatures) [catGridH][catGridW]byte {
 	return g
 }
 
-func renderCatImage(f identity.CatFeatures, scale int) *image.NRGBA {
+// Recolor the base and shadow before adding markings, the face and accessories.
+func colorCatSilhouette(g *[catGridH][catGridW]byte, coat uint8) {
+	base, shadow := byte('c'), byte('d')
+	switch coat {
+	case 0, 2, 6:
+		base, shadow = 'k', 'l'
+	case 3:
+		base, shadow = 'w', 'q'
+	case 4:
+		base, shadow = 's', 't'
+	case 5, 7:
+		base, shadow = 'a', 'h'
+	}
+	for y := range g {
+		for x, pixel := range g[y] {
+			if coat == 7 && (pixel == 'c' || pixel == 'd') && (y < 4 || x >= 16 || (x == 15 && y >= 12) || y >= 16) {
+				g[y][x] = 'n' // Ears, tail and feet
+				continue
+			}
+			switch pixel {
+			case 'c':
+				g[y][x] = base
+			case 'd':
+				g[y][x] = shadow
+			}
+		}
+	}
+}
+
+func renderCatImage(f fingerprint.CatFeatures, scale int) *image.NRGBA {
 	scale = max(1, scale)
 	g := renderCatGrid(f)
 	w := (catGridW + catPadX*2) * scale
@@ -272,7 +276,7 @@ func renderCatImage(f identity.CatFeatures, scale int) *image.NRGBA {
 	return img
 }
 
-func catBitmap(f identity.CatFeatures) *ui.Bitmap {
+func catBitmap(f fingerprint.CatFeatures) *ui.Bitmap {
 	catBitmapMu.Lock()
 	defer catBitmapMu.Unlock()
 	if bm, ok := catBitmapCache[f]; ok && bm != nil {
@@ -293,7 +297,7 @@ var (
 	catCoatNames = [8]string{"纯黑", "橘虎斑", "黑白", "三花", "银虎斑", "奶油白", "玳瑁", "重点色"}
 )
 
-func (d *Page) catFeatureSummary(f identity.CatFeatures) string {
+func (d *Page) catFeatureSummary(f fingerprint.CatFeatures) string {
 	parts := []string{
 		d.tr(catEarNames[f.Ears&3]),
 		d.tr(catEyeNames[f.Eyes&3]),
@@ -305,7 +309,7 @@ func (d *Page) catFeatureSummary(f identity.CatFeatures) string {
 	return strings.Join(parts, " · ")
 }
 
-func (d *Page) catAccessibilityLabel(f identity.CatFeatures) string {
+func (d *Page) catAccessibilityLabel(f fingerprint.CatFeatures) string {
 	return d.tr("配对小猫") + "：" + d.catFeatureSummary(f)
 }
 
@@ -336,7 +340,7 @@ func (d *Page) fingerprintSectionCard(k desktopkit.Kit, stateKey, title, subtitl
 	state := newFingerprintPanelState()
 	card.Children(func() {
 		deviceSectionHeader(k, title, subtitle, func() {
-			if _, err := identity.CatFeaturesFromFingerprint(fp); err == nil {
+			if _, err := fingerprint.CatFeaturesFromFingerprint(fp); err == nil {
 				d.fingerprintModeSwitcher(k, state)
 			}
 		})
@@ -345,7 +349,7 @@ func (d *Page) fingerprintSectionCard(k desktopkit.Kit, stateKey, title, subtitl
 }
 
 func (d *Page) fingerprintVisualPanel(k desktopkit.Kit, stateKey, fp string, inInspector bool, mode fpVisualMode) {
-	if _, err := identity.CatFeaturesFromFingerprint(fp); err != nil {
+	if _, err := fingerprint.CatFeaturesFromFingerprint(fp); err != nil {
 		if fp != "" {
 			k.Text(fp, desktopkit.TextProps{Monospace: true})
 		}
@@ -397,7 +401,7 @@ func (d *Page) fingerprintModeSwitcher(k desktopkit.Kit, state *fingerprintPanel
 }
 
 func (d *Page) fingerprintVisualBody(k desktopkit.Kit, fp string, _ bool, mode fpVisualMode, state *fingerprintPanelState) {
-	features, err := identity.CatFeaturesFromFingerprint(fp)
+	features, err := fingerprint.CatFeaturesFromFingerprint(fp)
 	if err != nil {
 		if fp != "" {
 			k.Text(fp, desktopkit.TextProps{Monospace: true})
@@ -409,7 +413,7 @@ func (d *Page) fingerprintVisualBody(k desktopkit.Kit, fp string, _ bool, mode f
 	})
 }
 
-func (d *Page) fingerprintVisualInner(k desktopkit.Kit, fp string, features identity.CatFeatures, mode fpVisualMode, state *fingerprintPanelState) {
+func (d *Page) fingerprintVisualInner(k desktopkit.Kit, fp string, features fingerprint.CatFeatures, mode fpVisualMode, state *fingerprintPanelState) {
 	ui.DynamicOn(state.tab.Get, func(tab int) {
 		switch tab {
 		case 0:
@@ -448,7 +452,7 @@ func (d *Page) fingerprintVisualInner(k desktopkit.Kit, fp string, features iden
 	})
 }
 
-func (d *Page) fingerprintCatStage(k desktopkit.Kit, f identity.CatFeatures, mode fpVisualMode, state *fingerprintPanelState) {
+func (d *Page) fingerprintCatStage(k desktopkit.Kit, f fingerprint.CatFeatures, mode fpVisualMode, state *fingerprintPanelState) {
 	traits := []struct{ label, value string }{
 		{"耳朵", catEarNames[f.Ears&3]},
 		{"眼睛", catEyeNames[f.Eyes&3]},
@@ -541,7 +545,7 @@ func (d *Page) fingerprintTraitChip(k desktopkit.Kit, state *fingerprintPanelSta
 	})
 }
 
-func (d *Page) fingerprintCatStageImage(f identity.CatFeatures, state *fingerprintPanelState, hovered *ui.Signal[int], base *ui.Bitmap, width, height float32) {
+func (d *Page) fingerprintCatStageImage(f fingerprint.CatFeatures, state *fingerprintPanelState, hovered *ui.Signal[int], base *ui.Bitmap, width, height float32) {
 	ui.Image(func() ui.ImageSource {
 		feature := state.feature.Get()
 		if index := hovered.Get(); index >= 0 {
@@ -558,7 +562,7 @@ func (d *Page) fingerprintCatStageImage(f identity.CatFeatures, state *fingerpri
 		Role(ui.RoleImage).Label(d.catAccessibilityLabel(f))
 }
 
-func highlightedCatBitmap(f identity.CatFeatures, feature int) *ui.Bitmap {
+func highlightedCatBitmap(f fingerprint.CatFeatures, feature int) *ui.Bitmap {
 	regions := [...]image.Rectangle{
 		image.Rect(0, 0, 20, 4), image.Rect(5, 6, 15, 9), image.Rect(7, 9, 13, 12),
 		image.Rect(15, 4, 20, 18), image.Rect(5, 12, 15, 17),
@@ -575,8 +579,8 @@ func highlightedCatBitmap(f identity.CatFeatures, feature int) *ui.Bitmap {
 	return ui.NewBitmap(img).Pixelated()
 }
 
-func fingerprintQRImage(fp string, f identity.CatFeatures) *image.NRGBA {
-	payload, err := identity.VerificationQRPayload(fp)
+func fingerprintQRImage(fp string, f fingerprint.CatFeatures) *image.NRGBA {
+	payload, err := fingerprint.VerificationQRPayload(fp)
 	if err != nil {
 		return nil
 	}
@@ -593,7 +597,7 @@ func fingerprintQRImage(fp string, f identity.CatFeatures) *image.NRGBA {
 }
 
 func (d *Page) fingerprintGrid(k desktopkit.Kit, fp string, checked *ui.Signal[uint8]) {
-	compact, _ := identity.NormalizeFingerprint(fp)
+	compact, _ := fingerprint.NormalizeFingerprint(fp)
 	okBg, okFg, okDot := statusPillColors(k, desktopkit.StatusPositive)
 	ui.Column().Style(s.Gap(8)).Children(func() {
 		for start := 0; start < 8; start += 4 {
@@ -654,16 +658,16 @@ func (d *Page) fingerprintCopyButton(k desktopkit.Kit, fp string) {
 
 // localAvatarCatFeatures derives a deterministic pixel-cat avatar for the local
 // device from its stable DeviceID, with a fallback for records without an ID.
-func localAvatarCatFeatures(deviceID, fallbackFP string) (identity.CatFeatures, bool) {
-	if features, ok := identity.LocalAvatarCatFeatures(deviceID); ok {
+func localAvatarCatFeatures(deviceID, fallbackFP string) (fingerprint.CatFeatures, bool) {
+	if features, ok := fingerprint.LocalAvatarCatFeatures(deviceID); ok {
 		return features, true
 	}
 	if fp := strings.TrimSpace(fallbackFP); fp != "" {
-		if f, err := identity.CatFeaturesFromFingerprint(fp); err == nil {
+		if f, err := fingerprint.CatFeaturesFromFingerprint(fp); err == nil {
 			return f, true
 		}
 	}
-	return identity.CatFeatures{}, false
+	return fingerprint.CatFeatures{}, false
 }
 
 func deviceCatTileSurface(k desktopkit.Kit) (bg, border s.Color) {
@@ -689,7 +693,7 @@ func deviceCategoryBadgeStyle(k desktopkit.Kit, kind engineapi.DeviceKind) (icon
 	}
 }
 
-func deviceCatAvatar(k desktopkit.Kit, f identity.CatFeatures, accessLabel string, info *engineapi.DeviceInfo, showBadge bool, size float32, accent bool, ringColor func() s.Color) {
+func deviceCatAvatar(k desktopkit.Kit, f fingerprint.CatFeatures, accessLabel string, info *engineapi.DeviceInfo, showBadge bool, size float32, accent bool, ringColor func() s.Color) {
 	tileRadius := float32(11)
 	badgeSize := float32(19)
 	iconSize := float32(11)

@@ -1,4 +1,4 @@
-// Package desktopui owns the desktop renderer and production service binding.
+// Package desktopui composes the main window and routes actions between workspaces.
 package desktopui
 
 import (

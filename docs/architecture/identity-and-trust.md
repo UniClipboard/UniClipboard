@@ -198,6 +198,12 @@ valid report. Desktop, CLI and mobile render this guidance independently of
 connection and transfer state. See the
 [compatibility contract](../contracts/device-contract.md#peer-sync-compatibility).
 
+The [Devices renderer](../../app/desktop/internal/desktopui/internal/devices/fingerprint_cat.go)
+uses [fingerprint display functions](../../internal/identity/fingerprint/fingerprint_cat.go)
+for the pairing cat, local avatar and verification QR. These functions
+accept a fingerprint or device ID. The renderer does not import the
+[device key store](../../internal/identity/identity.go).
+
 In Desktop, trusted-device details and approval requests show the pairing cat by default. Select Verification QR to display a code with the full pairing fingerprint. Select Full fingerprint to compare all eight groups and mark each group as checked. Both views offer a copy action. The cat has a localized accessibility label that describes all six traits.
 
 The mobile device list and details use the same pixel-cat mapping. Known pairing fingerprints select the remote avatars. The local avatar uses a separate derivation from the local device ID. Trusted devices with a known category show the category as an avatar badge. Discovery suggestions and records without a usable fingerprint use a generic device icon. The existing approval flow still checks the complete pairing fingerprint.

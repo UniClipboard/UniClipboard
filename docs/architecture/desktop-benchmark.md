@@ -7,8 +7,13 @@ paths:
   - internal/benchstartup
   - app/desktop/prototype/helper
   - app/desktop/internal/desktophost/roles.go
+  - app/desktop/internal/desktophost/automation_e2e.go
   - app/desktop/internal/helper/roles.go
   - app/desktop/internal/helper/roles_native.go
+  - app/desktop/cmd/unic-desktop/session_gui.go
+  - app/desktop/internal/desktopapp/refresh
+  - app/desktop/internal/desktopui/internal/audit
+  - app/desktop/internal/i18n/locales.json
   - app/desktop/internal/desktopapp/window
   - app/desktop/internal/desktopui/live.go
   - app/desktop/internal/desktopapp/history/session.go
@@ -113,7 +118,7 @@ and retains the checksummed evidence on failure.
 - **Benchmark build modes**
   - The shared builder compiles `cmd/unic-desktop` and `cmd/unic-helper` with `unic_split` for installed role verification. Only Helper adds `unic_client,mygo_nowebview,mygo_noinspector`. Each command selects its own probe. Only the launcher samples window caches.
   - **Track A (`production`)** uses the native clipboard and stripped release binaries with `-trimpath` and `-ldflags="-s -w"`. Windows adds `-H windowsgui`. This build excludes race detection, automation sockets and benchmark probes.
-  - **Track B (`interactive`)** adds `bench_probe` to `unicd` and `desktop_e2e,bench_probe` to the Desktop pair. `UNIC_DESKTOP_E2E_STATE_DIR` isolates clipboard state. `UNIC_DESKTOP_E2E_AUTOMATION_SOCKET` selects the UI automation socket. The five-second JSONL probe requires a nonempty `UNIC_BENCH_METRICS_DIR`. Helper reports runtime counters. Only the GUI and Quick Panel sample window caches on the main thread.
+  - **Track B (`interactive`)** adds `bench_probe` to `unicd` and `desktop_e2e,bench_probe` to the Desktop pair. The [Desktop fixture](../../app/desktop/internal/desktophost/automation_e2e.go) validates `UNIC_DESKTOP_E2E_PROFILE` and uses a directory clipboard. It sets `MYGO_AUTOMATION` to a separate socket for each supported window role. The five-second JSONL probe requires a nonempty `UNIC_BENCH_METRICS_DIR`. Helper reports runtime counters. Only the GUI and Quick Panel sample window caches on the main thread.
   - Track B `bench_probe` 采集 `runtime/metrics`（`heap_alloc`、`heap_inuse`、`heap_sys`、`heap_released`、`stack_inuse`、`num_gc`、`goroutines`）以及桌面 UI 缓存与 `weak.Pointer` 对象存活归因（条目数、detail 缓存、image owner、原图、GPU 纹理存活）。探针严禁监听端口、记录剪贴板/历史正文或调用 `runtime.GC()` / 覆盖 `GOGC` / `GOMEMLIMIT`。
   - The cache probe counts accepted details, viewport IDs and occupied read slots in the application scheduler. It counts distinct bitmap owners from the render binding, visible rows and retained selection. Cancelled reads remain occupied until dispatch.
   - The original-preview probe emits readiness once per selection within a view. Each warm Quick Panel reopen creates a new view, so selecting the same image emits a fresh event with process-wide monotonic sequence numbers.
@@ -129,6 +134,12 @@ and retains the checksummed evidence on failure.
 The standard foreground interaction run requires three selected-original
 readiness events. It resolves each image's automation node from its history
 key immediately before selection, since preview loads can replace visible rows.
+
+For interactive image scenarios, the [view probe](../../app/desktop/internal/desktopui/internal/browse/bench_probe.go)
+requires a bitmap at the original preview level. Decoding can still reduce
+its dimensions. The host writes the sequence, width and height. Repainting
+the same selection does not advance its sequence. A new panel view reports
+a new observation even for the same record.
 
 The offline HTML report groups results into overview and alerts, memory lifecycle, Quick Panel and latency, comparison and budgets when comparison data is present, and OS attribution and scope. An in-page control switches between English and Simplified Chinese without network access.
 
@@ -149,16 +160,32 @@ Run the opt-in startup scenario on a signed-in macOS or Windows desktop:
 
 The fixed-seed corpus contains 9,900 text records and 100 PNG records at 512 × 384 pixels. The runner verifies the stored total and the count of each kind before timing. A short, known text record appears beside recent images on the first history page.
 
-Each repetition starts with the isolated profile's Desktop roles and service stopped. The timer starts before the normal Desktop launcher and stops when the visible main window exposes the known history row through its automation tree. Binary builds, corpus generation, seeding and cleanup take place outside the timer. The measurement includes starting the service and loading the first history page. The operating system's file cache can persist across repetitions.
+Each repetition checks that the isolated profile has no GUI, tray,
+Quick Panel or running service. The timer starts before launching Desktop.
+It stops when a visible content window's automation tree contains the
+known history list item. Its width and height must both exceed one unit.
+It must not have the `offscreen` flag. Timing includes automation polling
+and excludes display scanout. Windows also
+checks the native window after timing. Builds, seeding and cleanup run
+outside the timer. File caches can persist between repetitions.
 
-The report breaks that interval into launcher-to-tray entry, tray native initialization, tray readiness to service acquisition, service startup and readiness, remaining tray work, main window initialization, initial status and revision reads, the first history page query, row projection and auxiliary reads, main-thread application, and observation of the visible history row. The final stage includes automation polling. Stage samples for a given repetition sum to its total. Percentiles summarize each stage independently.
+The [tray](../../app/desktop/internal/helper/roles.go) starts two branches.
+Service acquisition waits for native readiness. The tray can request
+the GUI before that gate opens. The [GUI](../../app/desktop/cmd/unic-desktop/session_gui.go)
+waits for the Helper's `start-runtime` reply before opening the history
+session. The [timing reader](../../tools/bench/internal/scenarios/startup.go)
+checks the order within each branch and requires both service readiness
+and a GUI request before history loading. The GUI initialization interval
+includes any wait for service startup. Do not add the two branches together.
+
+The launcher interval, the window branch and the final observation interval
+sum to the elapsed time for each repetition. The window branch includes the
+request, window initialization, status and revision reads, the first page
+query, row projection, auxiliary reads and the UI thread update. The last
+interval includes automation polling. Use the total for end-to-end latency.
+Percentiles summarize each interval independently.
 
 The [history session](../../app/desktop/internal/desktopapp/history/browse.go) records its [startup milestones](../../app/desktop/internal/desktopapp/history/projection.go) only after the main window accepts a nonempty first page. The application timestamp follows row binding and selection. It precedes applying auxiliary metadata to the view.
-
-The view reports original readiness only when the selection has a full-size
-bitmap. The Desktop host writes the sequence, width and height. Repainting
-the same selection does not advance its sequence. Reopening the panel in
-a new view starts a fresh observation, even for the same history ID.
 
 The `bench_probe` build records milestones in an isolated directory for each repetition. Probe writes contribute to the measured interval. The runner verifies milestone order and binds each milestone to the owned tray or GUI process. A missing or invalid milestone fails the repetition. Release builds do not write milestone files.
 
@@ -189,6 +216,15 @@ scenarios. Measure the Settings scenario on the last revision before Audit Log
 and again on the target revision. Then measure the Audit Log scenario on the
 target revision. The first comparison measures the change in ordinary
 browsing. The second compares the two workloads on the same build.
+
+The [Audit driver](../../tools/bench/internal/scenarios/desktop_workspace.go)
+requires a visible, selectable list item under the visible
+`Audit trace list`. The row key must have the form `trc_` followed by
+24 lowercase hexadecimal characters. The driver sends one downward and one
+upward wheel event on each page per visit. After each event it requires
+a shared row to move more than one unit in the expected direction or the
+first visible node ID to change. The latter establishes a change in
+visible rows without measuring the direction.
 
 The standalone service benchmark compares the production daemon before Audit
 Log, the target daemon with collection active, and a target daemon built with

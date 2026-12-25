@@ -14,17 +14,17 @@ import (
 	"golang.org/x/image/draw"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
-	"github.com/uniclipboard/unic/internal/identity"
+	"github.com/uniclipboard/unic/internal/identity/fingerprint"
 )
 
 func TestRenderCatImageDistinctSingleFeature(t *testing.T) {
-	base := identity.CatFeatures{Ears: 0, Eyes: 0, Mouth: 0, Tail: 0, Accessory: 0}
+	base := fingerprint.CatFeatures{Ears: 0, Eyes: 0, Mouth: 0, Tail: 0, Accessory: 0}
 	baseImg := renderCatImage(base, 4)
 	if baseImg.Bounds().Dx() == 0 || baseImg.Bounds().Dy() == 0 {
 		t.Fatal("renderCatImage returned empty image")
 	}
 
-	variants := []identity.CatFeatures{
+	variants := []fingerprint.CatFeatures{
 		{Ears: 1, Eyes: 0, Mouth: 0, Tail: 0, Accessory: 0},
 		{Ears: 0, Eyes: 1, Mouth: 0, Tail: 0, Accessory: 0},
 		{Ears: 0, Eyes: 0, Mouth: 1, Tail: 0, Accessory: 0},
@@ -44,16 +44,16 @@ func TestFingerprintPanelSwitchesModesAndChecksGroups(t *testing.T) {
 		t.Run(selection, func(t *testing.T) {
 			d := newDeviceSurface(t, "light", nil)
 			d.deviceList.Value = selection
-			fingerprint := d.pending[1].Fingerprint
+			fp := d.pending[1].Fingerprint
 			if peer := d.deviceByID(selection); peer != nil {
-				fingerprint = peer.fingerprint
+				fp = peer.fingerprint
 			}
-			features, err := identity.CatFeaturesFromFingerprint(fingerprint)
+			features, err := fingerprint.CatFeaturesFromFingerprint(fp)
 			if err != nil {
 				t.Fatal(err)
 			}
 			tt := ui.NewTester(func() { d.view() }, 1120, 920)
-			group := fingerprint[:4]
+			group := fp[:4]
 			catName := d.catAccessibilityLabel(features)
 			if cat, ok := tt.AccessByRole(ui.RoleImage, catName); !ok || cat.Offscreen || tt.HasText(group) {
 				t.Fatal("the pairing cat must be visible before the hex grid is opened")
@@ -99,7 +99,7 @@ func TestFingerprintQRDecodesWithCenterCat(t *testing.T) {
 		"0000 0000 0000 0000 0000 0000 0000 0000",
 		"FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF",
 	} {
-		f, err := identity.CatFeaturesFromFingerprint(fp)
+		f, err := fingerprint.CatFeaturesFromFingerprint(fp)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,7 +114,7 @@ func TestFingerprintQRDecodesWithCenterCat(t *testing.T) {
 		if err != nil {
 			t.Fatalf("decode displayed QR for %s: %v", fp, err)
 		}
-		if got := identity.VerifyQRPayload(decoded.GetText(), fp); got != identity.VerificationMatch {
+		if got := fingerprint.VerifyQRPayload(decoded.GetText(), fp); got != fingerprint.VerificationMatch {
 			t.Fatalf("decoded QR does not contain the matching fingerprint: %v", got)
 		}
 	}

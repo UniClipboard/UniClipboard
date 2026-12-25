@@ -29,9 +29,6 @@ func (d *Page) RunShortcut(actionID string) {
 		if d.browser.Current() != nil {
 			d.dockPickerOpen = !d.dockPickerOpen
 		}
-		d.historySendMenu, d.historyActionsMenu = false, false
-	case desktopkeys.Actions:
-		d.historyActionsMenu, d.historySendMenu = false, false
 	case "history:pin":
 		d.TogglePin()
 	case "history:copy-hover":

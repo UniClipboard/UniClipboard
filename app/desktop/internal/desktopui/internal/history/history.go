@@ -1765,8 +1765,6 @@ func (d *Page) historySendFinished(outcome delivery.Result) {
 
 func (d *Page) Leave() {
 	d.dockPickerOpen = false
-	d.historySendMenu = false
-	d.historyActionsMenu = false
 	d.quickLook = false
 	d.browser.ReleaseOriginals()
 }

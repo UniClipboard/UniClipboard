@@ -1,4 +1,6 @@
-package identity
+// Package fingerprint formats pairing fingerprints and derives display traits
+// from public values. It has no access to device keys or persistent storage.
+package fingerprint
 
 import (
 	"crypto/sha256"

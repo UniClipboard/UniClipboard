@@ -1099,6 +1099,8 @@ def publish_origin(args, notes):
         "--receipt",
         args.publish_origin,
     ]
+    for prior in args.delta_base:
+        command.extend(["--delta-base", prior])
     if args.fixture:
         command.extend(["--fixture", "--public", args.api_base])
     subprocess.run(command, check=True, env={**os.environ, "UNIC_UPDATE_PRIVATE_KEY": args.update_key})
@@ -1306,6 +1308,7 @@ def main():
         "--publish-origin",
         help="Publish numbered R2 objects while staging the draft and save the availability receipt here",
     )
+    p.add_argument("--delta-base", type=Path, action="append", default=[])
     p.add_argument("--promotion")
     p.add_argument("--api-base", default=API)
     p.add_argument("--fixture", action="store_true")

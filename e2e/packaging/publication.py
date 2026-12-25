@@ -4,6 +4,8 @@
 import argparse
 import base64
 import hashlib
+import io
+import tarfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -35,6 +37,9 @@ report["source_files"] = {
     str(f.relative_to(ROOT)): hashlib.sha256(f.read_bytes()).hexdigest()
     for f in [
         ROOT / "tools/release/desktop_release.py",
+        ROOT / "tools/release/desktop_delta.py",
+        ROOT / "tools/release/delta/main.go.in",
+        ROOT / "tools/release/delta/driver.go",
         ROOT / "tools/release/github_desktop.py",
         ROOT / "tools/release/requirements.txt",
         ROOT / "tools/release/update-sign/main.go",
@@ -718,6 +723,49 @@ try:
         report["checks"].append(
             "desktop stable promote sends and reads back aggregated version_changelog"
         )
+
+        # A new disposable origin exercises real delta generation and read-back.
+        objects.clear()
+        writes.clear()
+        registrations.clear()
+        sample = os.urandom(128 * 1024)
+        def signed_linux(path, version):
+            identity = dict(product="desktop", version=version, build_number=1, target="linux-amd64")
+            with tarfile.open(path, "w:gz") as packed:
+                for name, data in (("shared.bin", sample), ("release-identity.json", json.dumps(identity).encode())):
+                    entry = tarfile.TarInfo(name)
+                    entry.size = len(data)
+                    packed.addfile(entry, io.BytesIO(data))
+            return json.loads(subprocess.check_output(
+                ["go", "run", "./tools/release/update-sign", "-file", path], cwd=ROOT, env=env
+            ))
+
+        old = temp / "prior.tar.gz"
+        old_meta = signed_linux(old, "1.9.0")
+        prior = temp / "prior.json"
+        release.save(prior, dict(product="desktop", version="1.9.0", build_number=1, artifacts=[
+            dict(old_meta, file=old.name, target="linux-amd64", updater=True)
+        ]))
+        linux = next(i for i in catalogue_json["artifacts"] if i["target"] == "linux-amd64" and i["updater"])
+        linux.update(signed_linux(catalogue / linux["file"], "2.0.0"))
+        release.save(manifest, catalogue_json)
+        with_delta = command + ["--delta-base", prior, "--delta-base", prior]
+        run(with_delta)
+        signed = objects["artifacts/desktop/2.0.0/build.1/desktop-update-v1.json"]
+        payload = json.loads(base64.b64decode(json.loads(signed)["payload"]))
+        patch, = [d for item in payload["artifacts"] for d in item.get("deltas", [])]
+        assert patch["from"] == "1.9.0-build.1" and patch["identity"]["path"] == "release-identity.json"
+        assert patch["fallbackUrls"] == [patch["downloadUrl"] + "?source=origin"]
+        content = objects[urlparse(patch["downloadUrl"]).path.lstrip("/")]
+        assert hashlib.sha256(content).hexdigest() == patch["sha256"] and len(content) == patch["size"]
+        local = temp / "verified.delta"
+        local.write_bytes(content)
+        subprocess.run(["go", "run", "./tools/release/update-sign", "-verify", "-file", local,
+                        "-public-key", old_meta["public_key"], "-signature", patch["signature"]], cwd=ROOT, check=True)
+        previous = len(writes)
+        run(with_delta)
+        assert len(writes) == previous
+        report["checks"].append("one verified signed patch per exact base, immutable publication and repeatable read-back")
 
         server.shutdown()
         server.server_close()

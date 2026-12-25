@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import tempfile
 import subprocess
 from urllib.error import HTTPError
 from urllib.parse import quote, urlparse
@@ -555,7 +556,7 @@ def registration(m, public, notes, published):
     }
 
 
-def sign_update_manifest(body, public_key, path, private_key):
+def sign_update_manifest(body, public_key, path, private_key, patches):
     mirror_key = os.environ.get("UNIC_MIRROR_PUBLIC_KEY", "").strip()
     raw_key = base64.b64decode(mirror_key, validate=True)
     if len(raw_key) != 32 or raw_key == base64.b64decode(public_key, validate=True):
@@ -570,7 +571,10 @@ def sign_update_manifest(body, public_key, path, private_key):
             primary + "?source=origin",
             github + quote(body["tagName"], safe="") + "/" + quote(item["filename"], safe=""),
         ]
-        artifacts.append({**item, "fallbackUrls": fallbacks})
+        entry = {**item, "fallbackUrls": fallbacks}
+        if item["platform"] in patches:
+            entry["deltas"] = patches[item["platform"]]
+        artifacts.append(entry)
     payload = {
         "product": "desktop",
         "mirrorPublicKey": mirror_key,
@@ -588,6 +592,11 @@ def sign_update_manifest(body, public_key, path, private_key):
 
 
 def publish(args):
+    with tempfile.TemporaryDirectory(prefix="desktop-publish-") as directory:
+        publish_catalogue(args, Path(directory))
+
+
+def publish_catalogue(args, directory):
     private_key = os.environ.pop("UNIC_UPDATE_PRIVATE_KEY", "")
     manifest, m = load(args.manifest, not args.fixture)
     public = safe_base(args.public, args.fixture)
@@ -615,7 +624,15 @@ def publish(args):
     ]
     files.append((prefix + manifest.name, manifest))
     signed = Path(args.receipt).resolve().parent / "desktop-update-v1.json"
-    sign_update_manifest(body, m["update_public_key"], signed, private_key)
+    patches = {}
+    if args.delta_base:
+        import desktop_delta
+        patches, extra = desktop_delta.prepare(
+            directory, args.delta_base, manifest, m["update_public_key"],
+            private_key, public, prefix, TARGETS,
+        )
+        files.extend(extra)
+    sign_update_manifest(body, m["update_public_key"], signed, private_key, patches)
     files.append((prefix + signed.name, signed))
     expected = {key: package.sha(path) for key, path in files}
     from botocore.exceptions import ClientError
@@ -848,6 +865,8 @@ def main():
             s.add_argument("--cli-manifest")
             s.add_argument("--notes", required=True)
             s.add_argument("--published-at", default="")
+            s.add_argument("--delta-base", type=Path, action="append", default=[],
+                           help="Frozen previous Desktop catalogue with local signed archives")
         else:
             s.add_argument("--publication", required=True)
             s.add_argument("--acceptance")

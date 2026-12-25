@@ -1,0 +1,26 @@
+// The release builder supplies these unmodified functions from the pinned SDK.
+package main
+
+import (
+	"fmt"
+	"os"
+
+	update "desktopdelta/codec"
+	"desktopdelta/driver"
+)
+
+func main() {
+	update.MaxUnpackedSize = 2 << 30
+	codec := driver.Codec{
+		ParsePublicKey: update.ParsePublicKey,
+		Verify:         update.Verify,
+		Compare:        update.Compare,
+		ExtractArchive: update.ExtractArchive,
+		WriteDelta:     update.WriteDelta,
+		ApplyDelta:     update.ApplyDelta,
+	}
+	if err := codec.Run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

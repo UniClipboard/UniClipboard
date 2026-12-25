@@ -19,17 +19,21 @@ var (
 	taskbarCreated uintptr
 	hotkeys        = make(map[uintptr]func())
 	nextID         uintptr
+	sessionResume  func()
 )
 
 const (
-	wmClose         = 0x10
-	wmEndSession    = 0x16
-	wmSettingChange = 0x1a
-	wmThemeChanged  = 0x31a
-	wmDPIChanged    = 0x2e0
-	wmHotkey        = 0x312
-	wmWake          = 0x8001
-	wmTray          = 0x8002
+	wmClose          = 0x10
+	wmEndSession     = 0x16
+	wmSettingChange  = 0x1a
+	wmThemeChanged   = 0x31a
+	wmDPIChanged     = 0x2e0
+	wmHotkey         = 0x312
+	wmPowerBroadcast = 0x0218
+	wmSessionChange  = 0x02b1
+	resumeAutomatic  = 0x12
+	wmWake           = 0x8001
+	wmTray           = 0x8002
 )
 
 // Win32 WNDCLASSW and MSG. The invisible top-level window also receives
@@ -105,6 +109,15 @@ func windowProc(hwnd, msg, w, l uintptr) uintptr {
 		}
 	case wmTray:
 		trayMessage(uint32(w), uint32(l))
+	case wmPowerBroadcast:
+		if w == resumeAutomatic && sessionResume != nil {
+			sessionResume()
+		}
+		return 1
+	case wmSessionChange:
+		if w == windows.WTS_SESSION_UNLOCK && sessionResume != nil {
+			sessionResume()
+		}
 	case wmClose:
 		Quit()
 	case wmEndSession:
@@ -122,6 +135,22 @@ func windowProc(hwnd, msg, w, l uintptr) uintptr {
 		return r
 	}
 	return 0
+}
+
+// OnSessionResume belongs to the active Win+V binding on the resident
+// thread. Power broadcasts still arrive if session registration fails.
+func OnSessionResume(fn func()) func() {
+	const notifyForThisSession = 0
+	hwnd := uintptr(messageWindow)
+	wts := windows.NewLazySystemDLL("wtsapi32.dll")
+	registered, _, _ := wts.NewProc("WTSRegisterSessionNotification").Call(hwnd, notifyForThisSession)
+	sessionResume = fn
+	return func() {
+		sessionResume = nil
+		if registered != 0 {
+			_, _, _ = wts.NewProc("WTSUnRegisterSessionNotification").Call(hwnd)
+		}
+	}
 }
 
 func onMainThread() bool { return windows.GetCurrentThreadId() == threadID.Load() }

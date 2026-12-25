@@ -249,7 +249,7 @@ function ensureIosApp(udid, appPath, shouldBuild) {
   if (shouldBuild) {
     console.error("[ios] Building isolated Release Demo Simulator .app...");
     const metroTmp = mkdtempSync(join(tmpdir(), "unic-ios-demo-metro-"));
-    const derivedData = join(tmpdir(), "unic-ios-demo-derived");
+    const derivedData = join(REPO_ROOT, ".cache/ios-demo/DerivedData");
     const buildEnv = {
       ...process.env,
       EXPO_NO_TELEMETRY: "1",
@@ -284,6 +284,8 @@ function ensureIosApp(udid, appPath, shouldBuild) {
           "generic/platform=iOS Simulator",
           "-derivedDataPath",
           derivedData,
+          "-xcconfig",
+          join(EXPO_ROOT, "ios-cache.xcconfig"),
           `ARCHS=${arch}`,
           "CODE_SIGN_IDENTITY=-",
         ],

@@ -48,6 +48,8 @@ its existing suite before changing that suite.
 | Pairing across daemon upgrades and shared-host pairwise transfers | E1, two private profiles with loopback DERP, both approvals required | [Compatibility and sync.local replay](../docs/exec/0058-phase-6-evidence.md#shared-host-pairing) |
 | Windows Quick Panel input focus | E3, dedicated Windows desktop with Edge. Check native placement anchors before and after blur, on a button, in read-only text, with a document selection and in editable content. No system clipboard or input injection. | Set `$env:UNIC_WINDOWS_PANEL_E2E="1"` in PowerShell, then run `go test -count=1 -v -run '^TestWindowsPanelInputFocus$' ./app/desktop/internal/quickpanel`. |
 | Windows Show in folder | Native Windows Shell with a process-local folder association and a synthetic executable path. Check the exact parent and reject missing paths. No desktop or transfer claim. | In PowerShell set `$env:UNIC_E2E="1"` and run `go test -count=1 -v -run '^TestWindowsFolderHandler$' ./app/desktop/internal/cuehelper` in a dedicated process. |
+| Windows Win+V takeover and release | E3, interactive Windows 11 with real clipboard and a dedicated editor. Check repeated opens, single paste, recovery and the shell input host after unbinding. | [N03](../app/desktop/e2e/testdata/standalone-quick-panel-real/README.md), `-HotkeyCase win-v-stability` and `-HotkeyCase win-v-recovery` |
+| Windows Win+V hook thread recovery | Reserved Windows session with no Win+V owner. Stop the native pump, refresh, verify replacement and release. No synthetic input. | Set `$env:UNIC_WINDOWS_WINV_E2E="1"` and run `go test -count=1 -v -run '^TestWinVNativePumpRestart$' ./app/desktop/internal/quickpanel`. |
 | Window interactions, clipboard, processes and software views | Check mode and guest requirements before claiming E3 | [Desktop cases](../app/desktop/e2e/CASES.md), [runner](../app/desktop/e2e/README.md), `make desktop-e2e CASE=<id>` |
 | History, selection, permissions, settings, image intake | E3, disposable iOS Simulator (`app.uniclipboard.UniClipboard.dev`) or Android emulator (`app.uniclipboard.android.dev`). Foreground image intake requires fixture readback before checking history. | [Mobile driver](mobile/README.md), [Expo execution](../app/expo/e2e/README.md), flow groups below |
 | Android paired-device detail sheet | E3, disposable Android emulator with the demo APK. Open the same peer five times. Reject early exposure, disappearance and reversed entry motion in the recording. | [Expo shell and DesignSpec replay](../app/expo/e2e/README.md#android-device-sheet) |
@@ -242,6 +244,11 @@ stable preview and cancellation on Simulator, [replay](../app/expo/e2e/README.md
 
 ### Shell, account, selection, pairing and clipboard fixtures
 
+On iOS, `--suite account` also runs [Cloud reauthorization](../app/expo/e2e/flows/ios-cloud-reauth.mjs)
+in the demo build. Check the screenshots for a yellow dot on the Settings icon
+from Clipboard, on Settings and after scrolling to collapse the bar. The dot
+and its accessibility value must clear after signing out.
+
 [account-deletion-disclosure](../app/expo/e2e/flows/account-deletion-disclosure.mjs),
 [android-pairing-sheet-keyboard](../app/expo/e2e/flows/android-pairing-sheet-keyboard.mjs),
 [developer-transport](../app/expo/e2e/flows/developer-transport.mjs) (stable smoothness row, last channel and reset),
@@ -280,3 +287,13 @@ and Wi-Fi to cellular transitions require dedicated E5 evidence.
 [Catalog checker replay](../tools/docscheck/e2e-catalog.sh) exercises discovery,
 missing and repeated entries, broken links and recovery in an isolated checkout.
 See [maintenance instructions](README.md#maintain-the-index).
+
+## Repository checks
+
+Run these E1 replays from the repository root.
+
+| Check | Command | Evidence |
+| --- | --- | --- |
+| PR description, tip trailers and merge preview | [`bash tools/docscheck/e2e-pr-review.sh`](../tools/docscheck/e2e-pr-review.sh) | Compare local and hosted decisions in `.artifacts/docscheck/pr-review.*/` and verify `SHA256SUMS`. |
+| Required jobs and test receipts | [`python3 -B tools/ci/pr_evidence_e2e.py`](../tools/ci/pr_evidence_e2e.py) | Inspect the two-package replay under `.artifacts/0074/<revision>/`. Check that a copied success retains its receipt and adds no time. Reject new executions without fresh receipts, failed docs and abandoned memory jobs. |
+| Merged PR audit | [`python3 -B .agents/skills/unic-pr-checks-audit/scripts/replay.py`](../.agents/skills/unic-pr-checks-audit/scripts/replay.py) | Inspect `.build/pr-audit-replay.json` for the preserved findings. The replay uses a local GitHub fixture and the installed DevLoop renderer. |

@@ -258,7 +258,7 @@ func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func())
 			})
 			stage.Children(func() {
 				ui.DynamicOn(layout.Get, func(mode string) {
-					d.historyBody(k, mode, scale, detailOpen)
+					d.historyBody(k, stage, mode, scale, detailOpen)
 				})
 			})
 		},
@@ -349,7 +349,7 @@ type historyContentState struct {
 	empty, cold, waiting, showLoading bool
 }
 
-func (d *viewState) historyBody(k desktopkit.Kit, mode string, scale float32, detailOpen func() bool) {
+func (d *viewState) historyBody(k desktopkit.Kit, stage ui.Element, mode string, scale float32, detailOpen func() bool) {
 	revision := d.viewRevision()
 	state := func() historyContentState {
 		revision.Get()
@@ -357,13 +357,7 @@ func (d *viewState) historyBody(k desktopkit.Kit, mode string, scale float32, de
 		return historyContentState{empty: empty, cold: empty && d.live.foregroundLoading && !d.live.loaded,
 			waiting: empty && d.live.foregroundLoading, showLoading: empty && d.live.showForegroundLoading()}
 	}
-	dir := float32(-1)
-	if mode == "grid" {
-		dir = 1
-	}
-	ui.Row().Key(mode).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch),
-		style.Enter(style.X(28*dir), style.Opacity(.55)), ui.Animate(&ui.Transition{Pose: true, Opacity: true,
-			Animation: ui.Animation{Duration: 230 * time.Millisecond, Ease: easeHistoryStage}})).Children(func() {
+	ui.Row().Key(mode).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 		ui.DynamicOn(state, func(state historyContentState) {
 			showColdDetail := state.cold && mode == "list" && !d.compact
 			pane := desktopkit.PaneList
@@ -371,7 +365,7 @@ func (d *viewState) historyBody(k desktopkit.Kit, mode string, scale float32, de
 				pane = desktopkit.PaneMain
 			}
 			k.Pane(desktopkit.PaneProps{Kind: pane, Label: d.tr("历史列表"), DetailOpen: detailOpen, ContentScale: scale}, func() {
-				d.renderHistoryResults(k, mode, state)
+				d.renderHistoryResults(k, stage, mode, state)
 			}).Key("browse")
 			if mode != "grid" && (showColdDetail || !state.empty) {
 				k.Pane(desktopkit.PaneProps{Kind: desktopkit.PaneDetail, Label: d.tr("历史详情"), DetailOpen: detailOpen, ContentScale: scale},
@@ -389,7 +383,7 @@ func (d *viewState) historyBody(k desktopkit.Kit, mode string, scale float32, de
 	})
 }
 
-func (d *viewState) renderHistoryResults(k desktopkit.Kit, mode string, state historyContentState) {
+func (d *viewState) renderHistoryResults(k desktopkit.Kit, stage ui.Element, mode string, state historyContentState) {
 	revision := d.viewRevision()
 	results := ui.Column().Key("results-stage").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch))
 	desktopkit.ApplyStaleDimming(results, func() bool { revision.Get(); return !state.empty && d.live.showForegroundLoading() })
@@ -426,7 +420,10 @@ func (d *viewState) renderHistoryResults(k desktopkit.Kit, mode string, state hi
 				lastRows = rowsVersion{d.live.appliedSerial, d.live.contentSerial, d.gridSize, d.live.displayedKey}
 				hasRows = true
 				return lastRows
-			}, func(_ rowsVersion) { d.historyList(k, d.filtered()) })
+			}, func(_ rowsVersion) {
+				// PaneMain fills the stage, which survives list/grid switches and resizes.
+				d.historyList(k, d.filtered(), stage.LayoutBounds().W)
+			})
 		}
 	})
 }
@@ -685,7 +682,7 @@ func listRowExcerpt(v entry, title string) string {
 	}
 }
 
-func (d *viewState) historyList(k desktopkit.Kit, items []entry) {
+func (d *viewState) historyList(k desktopkit.Kit, items []entry, stageWidth float32) {
 	groups := []desktopkit.ListGroup{}
 	for _, v := range items {
 		day := strings.Fields(d.entryDisplayDate(v))[0]
@@ -707,7 +704,10 @@ func (d *viewState) historyList(k desktopkit.Kit, items []entry) {
 		for _, v := range items {
 			cards = append(cards, d.historyGridCard(v))
 		}
-		k.GroupedGrid(&d.list, desktopkit.GroupedGridProps{Label: d.tr("历史网格"), Groups: groups, Items: cards, Size: float32(d.gridSize), Menu: d.historyItemMenu, OnEvent: onEvent}).Key("grid").Style(style.Grow(1)).Style(style.MinHeight(0))
+		k.GroupedGrid(&d.list, desktopkit.GroupedGridProps{
+			Label: d.tr("历史网格"), Groups: groups, Items: cards, InitialWidth: stageWidth,
+			Size: float32(d.gridSize), Menu: d.historyItemMenu, OnEvent: onEvent,
+		}).Key("grid").Style(style.Grow(1)).Style(style.MinHeight(0))
 	} else {
 		rows := make([]desktopkit.ItemListItem, 0, len(items))
 		for _, v := range items {

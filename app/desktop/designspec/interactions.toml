@@ -4,6 +4,16 @@
 
 version = 1
 
+# On a layout switch only the toolbar may animate after the first paint.
+[[interactions]]
+id = "SPEC-STAB-HISTORY-LAYOUT"
+scene = "history"
+action = "history_layout_switch"
+fast_window_ms = 120
+zero_bounds_shift = true
+zero_pixel_diff_outside = true
+allow_regions = ["toolbar"]
+
 [[interactions]]
 id = "SPEC-STAB-HISTORY-COPY"
 scene = "history"

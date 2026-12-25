@@ -379,6 +379,8 @@ func TestDesignSpecInteractions(t *testing.T) {
 	for _, contract := range spec.Interactions {
 		t.Run(contract.ID, func(t *testing.T) {
 			switch contract.Action {
+			case "history_layout_switch":
+				runHistoryLayoutSpec(t, spec, contract)
 			case "history_copy":
 				runHistoryCopyInteractionSpec(t, contract)
 			case "devices_sync_toggle":
@@ -1329,6 +1331,37 @@ func runSelectReclick(t *testing.T, contract designspec.PopupInteractionSpec, ct
 	}
 }
 
+func newScrollableHistory(t *testing.T, layout, theme, locale string) *viewState {
+	t.Helper()
+	d := newFixtureDesktop(t, "history", theme)
+	setFixtureLanguage(d, locale)
+	d.live.cancel()
+	d.layout = layout
+	// Populate enough entries across two groups so the list/grid is genuinely scrollable.
+	base := d.entries[0]
+	now := time.Now()
+	entries := make([]entry, 0, 24)
+	for i := range 24 {
+		e := base
+		e.id = fmt.Sprintf("scroll-item-%02d", i+1)
+		e.title = fmt.Sprintf("Clipboard item %02d for scroll context menu gate", i+1)
+		e.preview = fmt.Sprintf("Preview excerpt %02d — deterministic scroll test row", i+1)
+		if i < 4 {
+			e.lastSeenAt = now.Add(-time.Duration(i*5) * time.Minute).UnixMilli()
+			e.date = "今天 09:00"
+		} else {
+			e.lastSeenAt = now.Add(-24*time.Hour - time.Duration(i*5)*time.Minute).UnixMilli()
+			e.date = "昨天 18:00"
+		}
+		e.pinned = i == 0
+		entries = append(entries, e)
+	}
+	d.entries = entries
+	d.selected = entries[0].id
+	d.list.Select(entries[0].id)
+	return d
+}
+
 func runHistoryContextMenuScrollStability(
 	t *testing.T,
 	spec *designspec.CompiledSpec,
@@ -1339,37 +1372,7 @@ func runHistoryContextMenuScrollStability(
 	shotDir string,
 ) {
 	t.Helper()
-	newScrollableHistory := func() *viewState {
-		d := newFixtureDesktop(t, "history", theme)
-		setFixtureLanguage(d, locale)
-		d.live.cancel()
-		d.layout = layout
-		// Populate enough entries across two groups so the list/grid is genuinely scrollable.
-		base := d.entries[0]
-		now := time.Now()
-		entries := make([]entry, 0, 24)
-		for i := range 24 {
-			e := base
-			e.id = fmt.Sprintf("scroll-item-%02d", i+1)
-			e.title = fmt.Sprintf("Clipboard item %02d for scroll context menu gate", i+1)
-			e.preview = fmt.Sprintf("Preview excerpt %02d — deterministic scroll test row", i+1)
-			if i < 4 {
-				e.lastSeenAt = now.Add(-time.Duration(i*5) * time.Minute).UnixMilli()
-				e.date = "今天 09:00"
-			} else {
-				e.lastSeenAt = now.Add(-24*time.Hour - time.Duration(i*5)*time.Minute).UnixMilli()
-				e.date = "昨天 18:00"
-			}
-			e.pinned = i == 0
-			entries = append(entries, e)
-		}
-		d.entries = entries
-		d.selected = entries[0].id
-		d.list.Select(entries[0].id)
-		return d
-	}
-
-	d := newScrollableHistory()
+	d := newScrollableHistory(t, layout, theme, locale)
 	tt := ui.NewTesterWith(func() { d.view() }, float32(vp.Width), float32(vp.Height), ui.TesterOptions{
 		Dark:        theme == "dark",
 		Preferences: ui.Preferences{ReduceMotion: true},
@@ -1406,7 +1409,7 @@ func runHistoryContextMenuScrollStability(
 
 	// Also verify pure background rebuild without scrolling on a fresh instance
 	// so baseline pixels align 1:1 with the un-scrolled frame.
-	d2 := newScrollableHistory()
+	d2 := newScrollableHistory(t, layout, theme, locale)
 	tt2 := ui.NewTesterWith(func() { d2.view() }, float32(vp.Width), float32(vp.Height), ui.TesterOptions{
 		Dark:        theme == "dark",
 		Preferences: ui.Preferences{ReduceMotion: true},

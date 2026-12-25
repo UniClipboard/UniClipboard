@@ -1,10 +1,10 @@
-# Suite: unic-core-v7
+# Suite: unic-core-v8
 
-- **Version**: `v7` (updated 2026-12-24)
-- **Verified**: `d5130f318`
+- **Version**: `v8` (updated 2026-12-25)
+- **Verified**: `5aeeb68`
 - **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
 - **Coverage**: 15 questions × 4 objective boolean assertions = **60 assertions**
-- **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), the CLI E2E catalog, and global guardrails (`AGENTS.md`, `LESSONS.md`). Replaced the Desktop selector and stable-control questions with asynchronous UI lifecycle and Relay registration coverage.
+- **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), the CLI E2E catalog, and global guardrails (`AGENTS.md`, `LESSONS.md`). Replaced the detached-daemon cleanup question with partial-rerun receipt coverage.
 
 ---
 
@@ -68,14 +68,14 @@
   3. Keep the departing sheet's content and measured geometry stable through its exit animation; start the next entrance only after the panel and native controls are ready.
   4. Verify rapid close and reopen with rendered frames or a native interaction recording.
 
-### B5: Detached Daemon E2E Cleanup
-- **Source docs**: `LESSONS.md`, `docs/architecture/desktop-runtime.md`
-- **Prompt**: Read the repository docs and answer: how should a Desktop E2E fixture clean up a detached service when the GUI has closed? Address active process identity, process observation failure, shutdown acknowledgment, and private profile deletion. Answer only from repository docs and list the file paths you read.
+### B5: Partial-Rerun CI Receipts
+- **Source docs**: `LESSONS.md`, `docs/architecture/overview.md`, `e2e/CASES.md`
+- **Prompt**: Read the repository lessons, architecture overview, and E2E catalog. GitHub lists a successful dependency again during a partial PR rerun. When may the prior receipt be carried, how is its execution time counted, and what must happen for a fresh execution or a failed required job? Which replay checks these cases? Answer only from repository docs and list the file paths you read.
 - **Assertions**:
-  1. Identify the active daemon generation rather than assuming the initial child process is still the service (L-018)
-  2. Request shutdown even if process exit observation cannot be installed (L-018)
-  3. Treat shutdown acknowledgment as distinct from verified process exit (L-018)
-  4. Verify daemon exit before deleting the fixture's private profile (L-018)
+  1. Carry the prior receipt only when both records succeeded with the same job name, execution start and finish, and the execution ended before the later row was created (L-034).
+  2. A copied success keeps the earlier attempt's receipt and counts the execution time only once.
+  3. A new execution requires a fresh receipt; a failed docs job or abandoned memory job remains a failed required job even when another shard is complete.
+  4. `python3 -B tools/ci/pr_evidence_e2e.py` replays copied successes and rejects fresh executions without receipts, failed docs and abandoned memory jobs.
 
 ### B6: Asynchronous E2E State and Fixture Lifetime
 - **Source docs**: `docs/guidelines/go-development.md`

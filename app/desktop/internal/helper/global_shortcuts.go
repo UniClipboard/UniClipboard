@@ -326,7 +326,7 @@ func appendWinVConflict(conflicts []host.ShortcutConflict, desktop config.Deskto
 func registerGlobalKey(ctx context.Context, key string, press func()) (func(), error) {
 	if runtime.GOOS == "windows" && key == "super+v" {
 		finish := observability.StartupPhase(ctx, "win_v_register")
-		unregister, err := quickpanel.RegisterWinV(resident.OnMain, func() {
+		unregister, err := quickpanel.RegisterWinV(func() {
 			observability.StartupStatus(ctx, "win_v_received", "succeeded", "")
 		}, func() {
 			observability.StartupStatus(ctx, "win_v_dispatched", "succeeded", "")

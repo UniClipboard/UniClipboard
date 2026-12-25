@@ -376,7 +376,16 @@ func (c *Controller) handleApplied(ctx context.Context, generation uint64, mark 
 	if c.activeAction != nil {
 		c.activeAction.focusReturnStart = time.Now()
 	}
-	c.await(generation, mark, time.Now().Add(time.Second), keep)
+	deadline := time.Now().Add(time.Second)
+	if activateFirst {
+		// Windows can report the target foreground before its focus handoff
+		// and the clipboard listeners triggered by Apply have settled. Allow
+		// one readiness interval, then recheck the generation, target and
+		// clipboard. Never retry a chord already sent to another process.
+		c.schedulePasteCheck(generation, mark, deadline, keep)
+		return
+	}
+	c.await(generation, mark, deadline, keep)
 }
 
 func (c *Controller) start(id string, plain, paste, keep, localOnly bool, onComplete func(bool)) error {
@@ -589,6 +598,9 @@ func (c *Controller) await(generation uint64, mark string, deadline time.Time, k
 		c.failHidden(ErrFocus)
 		return
 	}
+	c.schedulePasteCheck(generation, mark, deadline, keep)
+}
+func (c *Controller) schedulePasteCheck(generation uint64, mark string, deadline time.Time, keep bool) {
 	time.AfterFunc(20*time.Millisecond, func() { c.options.Dispatch(func() { c.await(generation, mark, deadline, keep) }) })
 }
 func (c *Controller) failHidden(err error) {

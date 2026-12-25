@@ -4,9 +4,12 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/resident"
 )
 
 var (
@@ -14,7 +17,6 @@ var (
 	removeKeyboardHook = user32.NewProc("UnhookWindowsHookEx")
 	callNextHook       = user32.NewProc("CallNextHookEx")
 	peekHookMessage    = user32.NewProc("PeekMessageW")
-	waitHookMessage    = user32.NewProc("MsgWaitForMultipleObjectsEx")
 	postHookMessage    = user32.NewProc("PostThreadMessageW")
 	winVCallback       = sync.OnceValue(func() uintptr { return windows.NewCallback(winVKeyboardProc) })
 	currentWinVHook    atomic.Pointer[winVHook]
@@ -30,9 +32,7 @@ const (
 	sysKeyUpMessage      = 0x0105
 	winVPressedMessage   = 0x8000 // WM_APP
 	winVRefreshMessage   = 0x8001
-	postedOrSentMessage  = 0x0048 // QS_POSTMESSAGE | QS_SENDMESSAGE
-	queuedInput          = 0x0004 // MWMO_INPUTAVAILABLE
-	removeMessage        = 0x0001 // PM_REMOVE
+	winVResumeMessage    = 0x8002
 	injectedHookKey      = 0x0010 // LLKHF_INJECTED
 )
 
@@ -56,90 +56,138 @@ type winVHook struct {
 	pressed   chan struct{}
 	refreshed chan error
 	done      chan struct{}
-	stop      windows.Handle
+	watch     winVWatch
+	message   hookMessage
 	stopping  atomic.Bool
 	threadID  uint32
 	vDown     bool
 	consumed  bool
 }
 
-// RegisterWinV claims the shell's clipboard shortcut for the current Desktop
-// session. Call the returned cleanup from the resident event thread.
-func RegisterWinV(onMain func(func()), received, press func()) (func(), error) {
-	stop, err := windows.CreateEvent(nil, 1, 0, nil)
-	if err != nil {
+// The main thread owns the binding. Each pump has its own queue and lifetime.
+// A delayed restart or press must never outlive a change of binding.
+type winVBinding struct {
+	hook            *winVHook
+	received, press func()
+}
+
+var activeWinV *winVBinding
+
+func RegisterWinV(received, press func()) (func(), error) {
+	if activeWinV != nil {
+		return nil, windows.ERROR_ALREADY_EXISTS
+	}
+	b := &winVBinding{received: received, press: press}
+	if err := b.start(); err != nil {
 		return nil, err
 	}
-	hook := &winVHook{
-		pressed:   make(chan struct{}, 1),
-		refreshed: make(chan error, 1),
-		done:      make(chan struct{}),
-		stop:      stop,
-	}
-	ready := make(chan error, 1)
-	go hook.run(ready)
-	if err := <-ready; err != nil {
-		<-hook.done
-		_ = windows.CloseHandle(stop)
-		return nil, err
-	}
-	go func() {
-		for {
-			select {
-			case <-hook.done:
-				return
-			case <-hook.pressed:
-				// Keep SendInput on the worker so the hook thread can continue
-				// processing callbacks while the mask crosses the hook chain.
-				if hook.stopping.Load() {
-					return
-				}
-				received()
-				maskWindowsKeyRelease()
-				onMain(func() {
-					select {
-					case <-hook.done:
-						return
-					default:
-					}
-					if !hook.stopping.Load() {
-						press()
-					}
-				})
-			}
-		}
-	}()
+	activeWinV = b
+	offResume := resident.OnSessionResume(b.resume)
 	return sync.OnceFunc(func() {
-		hook.stopping.Store(true)
-		if err := windows.SetEvent(stop); err != nil {
-			// Fall back to the thread queue if signaling the event fails.
-			posted, _, _ := postHookMessage.Call(uintptr(hook.threadID), quitMessage, 0, 0)
-			if posted == 0 {
-				go func() { <-hook.done; _ = windows.CloseHandle(stop) }()
-				return
-			}
+		activeWinV = nil
+		offResume()
+		h := b.hook
+		h.stopping.Store(true)
+		select {
+		case <-h.done:
+			return
+		default:
 		}
-		<-hook.done
-		_ = windows.CloseHandle(stop)
+		posted, _, _ := postHookMessage.Call(uintptr(h.threadID), quitMessage, 0, 0)
+		if posted != 0 {
+			<-h.done
+		}
 	}), nil
 }
 
-// RefreshWinV moves the active hook to the head of the Windows hook chain.
-// Call it from the resident event thread, which owns registration and shutdown.
+func (b *winVBinding) resume() {
+	if activeWinV != b {
+		return
+	}
+	h := b.hook
+	select {
+	case <-h.done:
+		_ = b.start()
+	default:
+		_, _, _ = postHookMessage.Call(uintptr(h.threadID), winVResumeMessage, 0, 0)
+	}
+}
+
+func (b *winVBinding) start() error {
+	h := &winVHook{
+		pressed:   make(chan struct{}, 1),
+		refreshed: make(chan error, 1),
+		done:      make(chan struct{}),
+	}
+	ready := make(chan error, 1)
+	go h.run(ready)
+	if err := <-ready; err != nil {
+		<-h.done
+		return err
+	}
+	b.hook = h
+	go b.listen(h)
+	return nil
+}
+
+func (b *winVBinding) listen(h *winVHook) {
+	for {
+		select {
+		case <-h.done:
+			if !h.stopping.Load() {
+				b.retry(h, 250*time.Millisecond)
+			}
+			return
+		case <-h.pressed:
+			if h.stopping.Load() {
+				return
+			}
+			b.received()
+			// SendInput must not block the thread pumping the hook.
+			maskWindowsKeyRelease()
+			resident.Post(func() {
+				if activeWinV == b && b.hook == h {
+					b.press()
+				}
+			})
+		}
+	}
+}
+
+func (b *winVBinding) retry(dead *winVHook, delay time.Duration) {
+	time.AfterFunc(delay, func() {
+		resident.Post(func() {
+			if activeWinV == b && b.hook == dead {
+				if err := b.start(); err != nil && delay < 4*time.Second {
+					b.retry(dead, delay*2)
+				}
+			}
+		})
+	})
+}
+
+// RefreshWinV runs on the main thread. A dead pump needs a new thread,
+// whereas a live pump can replace its hook without a gap in coverage.
 func RefreshWinV() error {
-	hook := currentWinVHook.Load()
-	if hook == nil {
+	b := activeWinV
+	if b == nil {
 		return windows.ERROR_INVALID_HOOK_HANDLE
 	}
-	posted, _, err := postHookMessage.Call(uintptr(hook.threadID), winVRefreshMessage, 0, 0)
+	h := b.hook
+	select {
+	case <-h.done:
+		return b.start()
+	default:
+	}
+	posted, _, err := postHookMessage.Call(uintptr(h.threadID), winVRefreshMessage, 0, 0)
 	if posted == 0 {
 		return err
 	}
 	select {
-	case err := <-hook.refreshed:
+	case err := <-h.refreshed:
 		return err
-	case <-hook.done:
-		return windows.ERROR_INVALID_HOOK_HANDLE
+	case <-h.done:
+		return b.start()
 	}
 }
 
@@ -162,8 +210,8 @@ func (h *winVHook) run(ready chan<- error) {
 
 	// Create the thread's queue before installing the hook so the callback
 	// can post Win+V presses as soon as Windows starts delivering input.
-	var message hookMessage
-	_, _, _ = peekHookMessage.Call(uintptr(unsafe.Pointer(&message)), 0, 0, 0, 0)
+	message := &h.message
+	_, _, _ = peekHookMessage.Call(uintptr(unsafe.Pointer(message)), 0, 0, 0, 0)
 	h.threadID = windows.GetCurrentThreadId()
 	var module windows.Handle
 	if err := windows.GetModuleHandleEx(windows.GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, nil, &module); err != nil {
@@ -172,15 +220,17 @@ func (h *winVHook) run(ready chan<- error) {
 	}
 	// Resolve the message pump and callback calls before Windows can deliver
 	// input. A slow callback during cold startup can silently lose the hook.
-	for _, proc := range []*windows.LazyProc{waitHookMessage, callNextHook, postHookMessage} {
+	for _, proc := range []*windows.LazyProc{getHookMessage, callNextHook, postHookMessage} {
 		if err := proc.Find(); err != nil {
 			ready <- err
 			return
 		}
 	}
-	h.vDown = keyIsDown('V')
 	currentWinVHook.Store(h)
 	defer currentWinVHook.Store(nil)
+	closeWatch := h.watch.open()
+	defer closeWatch()
+	h.vDown = keyIsDown('V')
 	install := func() (uintptr, error) {
 		handle, _, err := setKeyboardHook.Call(keyboardLowLevelHook, winVCallback(), uintptr(module), 0)
 		return handle, err
@@ -192,45 +242,55 @@ func (h *winVHook) run(ready chan<- error) {
 	}
 	defer func() { removeKeyboardHook.Call(handle) }()
 	ready <- nil
-	for {
-		reason, _, _ := waitHookMessage.Call(1, uintptr(unsafe.Pointer(&h.stop)), windows.INFINITE, postedOrSentMessage, queuedInput)
-		if reason != windows.WAIT_OBJECT_0+1 {
+	// As with the paste interceptor, pump sent hook calls even after idle.
+	// A filtered wait for posted messages can strand low-level callbacks.
+	for !h.stopping.Load() {
+		got, _, _ := getHookMessage.Call(uintptr(unsafe.Pointer(message)), 0, 0, 0)
+		if int32(got) <= 0 {
 			return
 		}
-		gotMessage, _, _ := peekHookMessage.Call(uintptr(unsafe.Pointer(&message)), 0, 0, 0, removeMessage)
-		if gotMessage == 0 {
+		if message.window != 0 {
+			if message.message == 0xff && message.window == h.watch.window { // WM_INPUT
+				h.watch.activity(h.threadID)
+			}
+			_, _, _ = dispatchWinVMessage.Call(uintptr(unsafe.Pointer(message)))
 			continue
 		}
 		switch message.message {
-		case quitMessage:
-			return
 		case winVPressedMessage:
 			select {
 			case h.pressed <- struct{}{}:
 			default:
 			}
-		case winVRefreshMessage:
+		case winVRefreshMessage, winVResumeMessage:
+			manual := message.message == winVRefreshMessage
 			newHandle, err := install()
 			if newHandle != 0 {
 				removeKeyboardHook.Call(handle)
 				handle, err = newHandle, nil
-				// Continue suppressing repeats of a press we already consumed.
-				if !h.consumed {
-					h.vDown = keyIsDown('V')
+				// A desktop switch or lost hook can hide a V release. Preserve
+				// a consumed hold across an ordinary manual chain refresh.
+				if !manual || !h.consumed {
+					h.vDown, h.consumed = keyIsDown('V'), false
 				}
 			}
-			h.refreshed <- err
+			if manual {
+				h.refreshed <- err
+			}
 		}
 	}
 }
 
 func winVKeyboardProc(code int32, message uintptr, event *keyboardHookEvent) uintptr {
-	if code == 0 && event.key == 'V' {
-		// The paste controller can send Ctrl+V while a physical V from the
-		// consumed shortcut is still down. Keep that separate from repeats.
-		panelPaste := event.flags&injectedHookKey != 0 && event.extraInfo == panelPasteTag
-		if hook := currentWinVHook.Load(); hook != nil && !hook.stopping.Load() && !panelPaste && hook.handleV(message) {
-			return 1
+	if h := currentWinVHook.Load(); code == 0 && h != nil && !h.stopping.Load() {
+		h.watch.sawCallback = true
+		if event.key == 'V' {
+			// The paste controller can send Ctrl+V while a physical V from the
+			// consumed shortcut is still down. Keep that separate from repeats.
+			panelPaste := event.flags&injectedHookKey != 0 && event.extraInfo == panelPasteTag
+			if !panelPaste && h.handleV(message) {
+				return 1
+			}
 		}
 	}
 	result, _, _ := callNextHook.Call(0, uintptr(code), message, uintptr(unsafe.Pointer(event)))

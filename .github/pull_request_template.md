@@ -15,14 +15,16 @@
 
 - Commands run:
   - `go run ./tools/docscheck`
+  - `DOCSCHECK_PR_BODY="$(cat "$body")" go run ./tools/docscheck -pr-tip-base origin/main`
   - `TMPDIR=/private/tmp go test -race ./...`
 - Checks not run (and why):
   - <!-- e.g. Real-machine E2E not run (docs/tooling-only change) -->
 
 <!--
-If this PR touches or reviews any architecture page or its tracked paths,
-uncomment and add one trailer per reviewed page at the end of the PR body
-after a blank line (and keep it in the squash/merge commit message):
+Set body to the file containing this final description. Fetch origin/main
+before checking it. Copy one trailer per reviewed page from the branch tip
+commit to the end of the description, outside this comment, after a blank
+line. Keep those trailers in the squash or merge message.
 
-Docs-Verified: docs/architecture/overview.md
+Example trailer: Docs-Verified: docs/architecture/overview.md
 -->

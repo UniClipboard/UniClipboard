@@ -1,0 +1,584 @@
+{
+  "generatedAt": "2026-12-25T17:00:23Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "通用控件与设计规范强化了深色表面的文字对比度，审计详情和快捷面板等可见控件的文字、图标及交互状态因此更醒目。",
+  "changedFiles": [
+    "app/desktop/boardui/select.go",
+    "app/desktop/designspec/laws.toml",
+    "app/desktop/internal/cue/view.go",
+    "app/desktop/internal/desktopkit/actionbar.go",
+    "app/desktop/internal/desktopkit/button_row.go",
+    "app/desktop/internal/desktopkit/field_look.go",
+    "app/desktop/internal/desktopkit/kit.go",
+    "app/desktop/internal/desktopkit/list_common.go",
+    "app/desktop/internal/desktopkit/search_token.go",
+    "app/desktop/internal/desktopkit/sidebar_nav.go",
+    "app/desktop/internal/desktopkit/split_test.go",
+    "app/desktop/internal/desktopkit/toolbar.go",
+    "app/desktop/internal/desktopui/audit_view.go",
+    "app/desktop/internal/desktopui/contrast_sweep_test.go",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/pixel.go",
+    "app/desktop/internal/desktopui/designspec/roles.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/devices_sidebar.go",
+    "app/desktop/internal/desktopui/fingerprint_cat.go",
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/desktopui/plugin_marketplace.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "通用控件与设计规范",
+      "reason": "对比度检查覆盖更多控件角色，并调整按钮、输入框、导航、工具栏和列表快捷操作的前景色与悬停反馈；影响多个工作区。"
+    },
+    {
+      "surface": "audit",
+      "reason": "审计记录详情中的路径阶段摘要、耗时、图标和操作标签改用更清晰的前景色。"
+    },
+    {
+      "surface": "quick-panel",
+      "reason": "快捷面板纳入通用控件颜色与对比度调整，影响其搜索和条目操作的可读性。"
+    },
+    {
+      "surface": "devices",
+      "reason": "设备侧栏组件纳入通用控件颜色与对比度调整，影响导航操作的可见性。"
+    },
+    {
+      "surface": "settings",
+      "reason": "设置相关视图使用调整后的通用输入和控件颜色。"
+    },
+    {
+      "surface": "plugins",
+      "reason": "插件市场使用调整后的通用控件颜色与交互状态。"
+    }
+  ],
+  "reviewHints": [
+    "优先检查深色主题下搜索框提示、工具栏次要标签、按钮和侧栏操作在默认与悬停状态下的对比度。",
+    "在审计详情中检查传输阶段摘要、耗时和折叠图标的层级；并确认历史列表快捷复制悬停态文字在强调色背景上清晰可读。"
+  ],
+  "scenarios": [
+    {
+      "id": "audit-dark",
+      "title": "审计详情与控件对比度（深色）",
+      "page": "audit",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 5.112482003,
+      "mp4": "audit-dark.mp4",
+      "gif": "audit-dark.gif",
+      "screenshots": [
+        {
+          "file": "audit-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录详情页和常用控件的深色对比度。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看处理阶段摘要、12 ms 耗时及折叠状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-dark-03-step-6.png",
+          "name": "step-6",
+          "caption": "查看传输阶段摘要、350 ms 耗时及折叠状态。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看审计详情与深色表面控件的当前状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录详情页和常用控件的深色对比度。",
+          "target": "audit-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换流水线处理阶段，检查摘要、耗时与折叠图标。",
+          "target": "② Processing · 流水线处理 执行了 1 个处理步骤 12 ms",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看处理阶段摘要、12 ms 耗时及折叠状态。",
+          "target": "audit-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换多端分发阶段，检查传输摘要、耗时与折叠图标。",
+          "target": "④ Sync · 多端分发 1 次尝试 · 2 个目标 350 ms",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看传输阶段摘要、350 ms 耗时及折叠状态。",
+          "target": "audit-dark-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-light",
+      "title": "历史列表快捷复制交互（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.037608414,
+      "mp4": "history-light.mp4",
+      "gif": "history-light.gif",
+      "screenshots": [
+        {
+          "file": "history-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前浅色主题下历史条目的默认外观。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看悬停状态下快捷复制按钮的可读性。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录另一条目悬停时快捷复制按钮的显示效果。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认历史列表与快捷复制目标条目可见。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前浅色主题下历史条目的默认外观。",
+          "target": "history-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停首条历史记录，检查快捷复制按钮的强调色背景与文字、图标对比度。",
+          "target": "Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看悬停状态下快捷复制按钮的可读性。",
+          "target": "history-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "移至另一条历史记录，确认快捷复制按钮状态随悬停切换。",
+          "target": "HTTP 超时与链路追踪中间件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录另一条目悬停时快捷复制按钮的显示效果。",
+          "target": "history-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-dark",
+      "title": "快捷面板控件可读性（深色）",
+      "page": "quick-panel",
+      "theme": "dark",
+      "width": 720,
+      "height": 560,
+      "pixelScale": 2,
+      "durationSec": 5.781528472,
+      "mp4": "quick-panel-dark.mp4",
+      "gif": "quick-panel-dark.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录紧凑搜索框、列表文字和图标的初始对比度。",
+          "width": 1640,
+          "height": 822
+        },
+        {
+          "file": "quick-panel-dark-02-step-9.png",
+          "name": "step-9",
+          "caption": "截取快捷面板当前状态，留存紧凑搜索与条目操作的可读性画面。",
+          "width": 760,
+          "height": 732
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察深色快捷面板当前控件与列表状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录紧凑搜索框、列表文字和图标的初始对比度。",
+          "target": "quick-panel-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "聚焦紧凑搜索框，检查其文字与交互状态。",
+          "target": "搜索快捷面板",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "输入关键词，观察搜索文字及匹配结果的可读性。",
+          "target": "搜索快捷面板=\"Q4\"",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "用方向键切换列表焦点，检查键盘状态的文字和图标对比度。",
+          "status": "warn"
+        },
+        {
+          "action": "click",
+          "caption": "打开条目操作菜单，检查操作控件的深色表面对比度。",
+          "target": "操作",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再次打开条目操作，检查深色表面上的操作文字与图标状态。",
+          "target": "操作",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察操作菜单或弹层是否出现，并检查当前键盘焦点状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取快捷面板当前状态，留存紧凑搜索与条目操作的可读性画面。",
+          "target": "quick-panel-dark-02-step-9.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"ARROWDOWN\" failed: automation invalid_request: event 0: accelerator: unknown key \"ARROWDOWN\" in \"ARROWDOWN\""
+      ]
+    },
+    {
+      "id": "devices-light",
+      "title": "设备侧栏控件可见性（浅色）",
+      "page": "devices",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.732472533,
+      "mp4": "devices-light.mp4",
+      "gif": "devices-light.gif",
+      "screenshots": [
+        {
+          "file": "devices-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色主题下侧栏图标、标签及常用操作的初始可见性。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "devices-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "观察设备导航项悬停后的视觉状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "devices-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录添加设备按钮悬停状态及周边控件对比。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察设备管理工作区与侧栏的默认状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下侧栏图标、标签及常用操作的初始可见性。",
+          "target": "devices-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停设备导航项，查看交互状态下的图标与标签层级。",
+          "target": "设备, 2",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "观察设备导航项悬停后的视觉状态。",
+          "target": "devices-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停添加设备，检查常用操作控件的反馈与文字清晰度。",
+          "target": "添加设备",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录添加设备按钮悬停状态及周边控件对比。",
+          "target": "devices-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-dark",
+      "title": "设置控件与输入提示（深色）",
+      "page": "settings",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 6.729538803,
+      "mp4": "settings-dark.mp4",
+      "gif": "settings-dark.gif",
+      "screenshots": [
+        {
+          "file": "settings-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录通用设置页面中表单文字、设备名称输入框和通知提示的深色显示效果。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-dark-02-step-6.png",
+          "name": "step-6",
+          "caption": "记录快捷键设置页面及其提示、控件的深色显示效果。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-dark-03-step-9.png",
+          "name": "step-9",
+          "caption": "截图记录快捷键提示与控件在深色主题下的显示效果。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "检查深色设置工作区、输入框、说明文字及快捷键入口的当前状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录通用设置页面中表单文字、设备名称输入框和通知提示的深色显示效果。",
+          "target": "settings-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "聚焦设备名称输入框，检查输入区域及提示文字的可读性。",
+          "target": "设备名称",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "输入一段示例设备名称，观察深色输入框中的文字对比度。",
+          "target": "设备名称=\"测试设备\"",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开快捷键设置，检查快捷键提示在深色主题下的可读性。",
+          "target": "快捷键",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录快捷键设置页面及其提示、控件的深色显示效果。",
+          "target": "settings-dark-02-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "查看快捷键设置页中的深色文字、按键提示及操作控件。",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停快捷键录制控件，检查交互状态下的可读性。",
+          "target": "录制快捷键 Ctrl+Alt+V",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录快捷键提示与控件在深色主题下的显示效果。",
+          "target": "settings-dark-03-step-9.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "cue-dark",
+      "title": "动作提示强调色与悬停反馈（深色）",
+      "page": "cue",
+      "theme": "dark",
+      "width": 720,
+      "height": 520,
+      "pixelScale": 2,
+      "durationSec": 3.379140259,
+      "mp4": "cue-dark.mp4",
+      "gif": "cue-dark.gif",
+      "screenshots": [
+        {
+          "file": "cue-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录动作胶囊强调色的初始呈现。",
+          "width": 1036,
+          "height": 200
+        },
+        {
+          "file": "cue-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "记录主动作悬停状态。",
+          "width": 1036,
+          "height": 200
+        },
+        {
+          "file": "cue-dark-03-step-7.png",
+          "name": "step-7",
+          "caption": "记录关闭按钮悬停反馈及整体对比度。",
+          "width": 1036,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察深色动作提示的整体布局与当前状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录动作胶囊强调色的初始呈现。",
+          "target": "cue-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停主动作，观察文字、图标与背景反馈。",
+          "target": "打开链接",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录主动作悬停状态。",
+          "target": "cue-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停次动作，观察交互反馈。",
+          "target": "生成二维码",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停关闭按钮，观察其反馈状态。",
+          "target": "关闭",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录关闭按钮悬停反馈及整体对比度。",
+          "target": "cue-dark-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "receive-cue-light",
+      "title": "接收进度提示",
+      "page": "receive-cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 2.193731677,
+      "mp4": "receive-cue-light.mp4",
+      "gif": "receive-cue-light.gif",
+      "screenshots": [
+        {
+          "file": "receive-cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录接收进度和设备信息的当前显示。",
+          "width": 934,
+          "height": 200
+        },
+        {
+          "file": "receive-cue-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "留存包含进度、来源设备和取消入口的画面。",
+          "width": 934,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看接收来源、文件数量与当前进度。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录接收进度和设备信息的当前显示。",
+          "target": "receive-cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查传输容量数值与放弃接收按钮是否清晰可见。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "留存包含进度、来源设备和取消入口的画面。",
+          "target": "receive-cue-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

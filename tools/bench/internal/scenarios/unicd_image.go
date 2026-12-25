@@ -482,52 +482,52 @@ func (r *runner) runUnicdImagePairedOnce(ctx context.Context, track Track, round
 }
 
 // PairLocalDaemons joins two isolated benchmark daemons and approves both ends.
+// Return only fixed stage names for the public benchmark receipt.
 func PairLocalDaemons(ctx context.Context, sender, receiver *http.Client) error {
 	var ticketResp struct {
 		Ticket string `json:"ticket"`
 	}
 	if err := doUnixJSON(ctx, receiver, http.MethodPost, "/v1/pairing-ticket", nil, &ticketResp); err != nil {
-		return fmt.Errorf("create pairing ticket: %w", err)
+		return errors.New("create pairing ticket")
 	}
 	if ticketResp.Ticket == "" {
 		return errors.New("empty pairing ticket")
 	}
 	peerBody, _ := json.Marshal(map[string]string{"addr": ticketResp.Ticket})
 	if err := doUnixJSON(ctx, sender, http.MethodPost, "/v1/peers", peerBody, nil); err != nil {
-		return fmt.Errorf("join pairing ticket: %w", err)
+		return errors.New("join pairing ticket")
 	}
 
-	approve := func(name string, c *http.Client) (string, error) {
-		var pending []api.PendingPeer
-		if err := waitUntil(ctx, 25*time.Second, func() (bool, error) {
-			pending = nil
-			if err := doUnixJSON(ctx, c, http.MethodGet, "/v1/pending", nil, &pending); err != nil {
-				return false, nil
-			}
-			return len(pending) > 0, nil
-		}); err != nil {
-			return "", fmt.Errorf("wait %s pending approval: %w", name, err)
+	// Match the same pending pairing on both daemons before approving either.
+	pending := func(c *http.Client) api.PendingPeer {
+		var list []api.PendingPeer
+		if err := doUnixJSON(ctx, c, http.MethodGet, "/v1/pending", nil, &list); err == nil && len(list) == 1 {
+			return list[0]
 		}
-		p := pending[0]
-		if p.ID == "" {
-			return "", fmt.Errorf("missing %s pending peer ID", name)
+		return api.PendingPeer{}
+	}
+	var fromSender, fromReceiver api.PendingPeer
+	if err := waitUntil(ctx, 25*time.Second, func() (bool, error) {
+		fromSender, fromReceiver = pending(sender), pending(receiver)
+		if fromSender.ID == "" || fromReceiver.ID == "" || fromSender.Fingerprint == "" || fromSender.Fingerprint != fromReceiver.Fingerprint {
+			return false, nil
 		}
+		return true, nil
+	}); err != nil {
+		return errors.New("wait for matching pending approvals")
+	}
+	approve := func(c *http.Client, p api.PendingPeer) error {
 		body, err := json.Marshal(api.Approval{Fingerprint: p.Fingerprint, Revision: p.Revision, Bindings: p.Bindings})
 		if err != nil {
-			return "", err
+			return err
 		}
-		if err := doUnixJSON(ctx, c, http.MethodPost, "/v1/pending/"+p.ID+"/approve", body, nil); err != nil {
-			return "", fmt.Errorf("approve %s pending peer: %w", name, err)
-		}
-		return p.ID, nil
+		return doUnixJSON(ctx, c, http.MethodPost, "/v1/pending/"+p.ID+"/approve", body, nil)
 	}
-	receiverID, err := approve("sender", sender)
-	if err != nil {
-		return err
+	if err := approve(sender, fromSender); err != nil {
+		return errors.New("approve sender pending peer")
 	}
-	senderID, err := approve("receiver", receiver)
-	if err != nil {
-		return err
+	if err := approve(receiver, fromReceiver); err != nil {
+		return errors.New("approve receiver pending peer")
 	}
 
 	// The reconnect hub already has live peers after the first pairing.
@@ -546,11 +546,11 @@ func PairLocalDaemons(ctx context.Context, sender, receiver *http.Client) error 
 			return false, nil
 		})
 	}
-	if err := waitConnected(sender, receiverID); err != nil {
-		return fmt.Errorf("wait sender connected: %w", err)
+	if err := waitConnected(sender, fromSender.ID); err != nil {
+		return errors.New("wait sender connected")
 	}
-	if err := waitConnected(receiver, senderID); err != nil {
-		return fmt.Errorf("wait receiver connected: %w", err)
+	if err := waitConnected(receiver, fromReceiver.ID); err != nil {
+		return errors.New("wait receiver connected")
 	}
 	return nil
 }

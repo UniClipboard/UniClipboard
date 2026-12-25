@@ -124,9 +124,9 @@ func (r *reconnectReceipt) runReconnect(ctx context.Context, dir, root string) (
 		if _, err := peer.StartDaemon(ctx); err != nil {
 			return err
 		}
-		r.FailureStage = fmt.Sprintf("pair peer %d", i+1)
 		if err := scenarios.PairLocalDaemons(ctx, sender, peer.HTTPClient(30*time.Second)); err != nil {
-			return fmt.Errorf("pair node %d: %w", i+1, err)
+			r.FailureStage = fmt.Sprintf("pair peer %d: %s", i+1, err)
+			return err
 		}
 	}
 	// Sequential pair approvals do not guarantee simultaneous connectivity.

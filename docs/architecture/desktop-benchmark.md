@@ -273,7 +273,9 @@ text records and search documents. Three repository Lua examples replace
 machine-specific installed plugins. The check verifies that all three are
 running. It uses the daemon's own cache, Go runtime and dial settings.
 
-After both ends approve each pairing, each endpoint must report the newly
+Before either approval, both isolated daemons must show one pending
+request with the same nonempty fingerprint. Each daemon approves its
+own observed revision and bindings. After approval, each must report the newly
 approved peer as connected. An existing connection does not count. The
 check waits up to 45 seconds for one hub status with all eight peers
 connected before stopping the hub and seven peers. A failure during

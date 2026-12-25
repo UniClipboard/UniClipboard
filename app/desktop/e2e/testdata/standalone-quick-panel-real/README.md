@@ -58,6 +58,19 @@ GOOS=darwin GOARCH=arm64 go build -o macos-e2e ./app/desktop/e2e/testdata/standa
 
 For a single global shortcut case, append `-HotkeyCase enter`, `-HotkeyCase number`, or `-HotkeyCase win-v` to the Windows command. Append `--hotkey-case enter` or `--hotkey-case number` to the macOS command. Each selection uses its own run and receipt. It skips the standalone paste assertions so a failure in those assertions cannot block a global shortcut case.
 
+Use a short, fresh local `-WorkDir` for Windows Unix socket paths and a private
+`-BinDir` containing both the launcher and its paired Helper. The focused Win+V
+cases use only local fixtures and do not require pairing.
+
+On Windows 11, `-HotkeyCase win-v` and `-HotkeyCase win-v-stability` check
+the resident Helper after restart and main window close. They sample visible,
+uncloaked TextInputHost windows while Quick Panel has focus and require the
+Windows input host to become visible when the binding changes away from Win+V.
+The stability selection adds 15 seconds of idle time and ten alternating
+left/right Win+V opens with exact single-insertion checks and a second input
+host check after each paste. Close other input flyouts before starting. This
+test uses SendInput and does not establish physical key behavior.
+
 On Windows, `-HotkeyCase win-v-recovery` installs a temporary keyboard hook
 that consumes Win+V ahead of the tray. It verifies recovery after an explicit
 shortcut retry and when the launcher completes startup of an existing cold

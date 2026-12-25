@@ -540,6 +540,11 @@ The About view loads the public sponsor feed on demand and hides the sponsors se
 
 ## Incremental history browsing
 
+When switching between list and grid, History paints the results in place at
+full opacity. The grid uses the retained content area's width for its first
+frame, then follows its own measured width on resize. The toolbar can animate
+the layout selection and card size slider independently.
+
 Last Recorded orders the main window and Quick Panel by recording order. Each row shows the last occurrence time.
 Recently Used also considers the last successful restore and displays its time when it is later than the last occurrence.
 Creation filters still use the first creation time.

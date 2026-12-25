@@ -88,11 +88,11 @@ func scenarioSharedPluginIcons(t *testing.T) {
 		}},
 		{"history-list-source", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.layout = "list"
-			d.historyList(k, []entry{projectHistory(source)})
+			d.historyList(k, []entry{projectHistory(source)}, 0)
 		}},
 		{"history-grid-source", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.layout = "grid"
-			d.historyList(k, []entry{projectHistory(source)})
+			d.historyList(k, []entry{projectHistory(source)}, 0)
 		}},
 		{"external-sync-result", channelName, false, true, "正在传输…", func(d *viewState, k desktopkit.Kit) {
 			liveResult(d, engine.TargetStatus{BackendID: instanceID, TargetID: channelID, TargetKind: engineapi.TargetGroup, State: engineapi.TargetSending})

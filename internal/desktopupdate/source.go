@@ -15,9 +15,11 @@ import (
 	"hash"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -64,19 +66,30 @@ type Source struct {
 	Language          func() string
 	mu                sync.Mutex
 	selected          Artifact
+	sources           downloadSources
 	version           string
 	build             int
 }
 
 func allowedURL(value string) bool {
 	u, e := url.Parse(value)
-	return e == nil && u.User == nil && (u.Scheme == "https" || u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))
+	if e != nil || u.Hostname() == "" || u.User != nil {
+		return false
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if u.Scheme == "http" {
+		return host == "127.0.0.1" || host == "::1"
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return u.Scheme == "https" && ip.Unmap().IsGlobalUnicast() && !ip.Unmap().IsPrivate()
+	}
+	return u.Scheme == "https" && host != "localhost" && !strings.HasSuffix(host, ".localhost") && !strings.HasSuffix(host, ".local")
 }
 
 var errUnsafeUpdateRedirect = errors.New("unsafe update redirect")
 
 func checkUpdateRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) > 5 || !allowedURL(req.URL.String()) {
+	if len(via) > 5 || (len(via) > 0 && via[0].URL.Scheme == "https" && req.URL.Scheme != "https") || !allowedURL(req.URL.String()) {
 		return errUnsafeUpdateRedirect
 	}
 	return nil
@@ -136,10 +149,6 @@ func (s *Source) Manifest(ctx context.Context, _ bool) (io.ReadCloser, error) {
 	if !valid || feed.Product != "desktop" {
 		return nil, errors.New("invalid update identity")
 	}
-	format := "update.tar.gz"
-	if strings.HasPrefix(s.Target, "darwin-") {
-		format = "app.tar.gz"
-	}
 	var selected Artifact
 	count := 0
 	for _, a := range feed.Artifacts {
@@ -149,10 +158,20 @@ func (s *Source) Manifest(ctx context.Context, _ bool) (io.ReadCloser, error) {
 		}
 	}
 	sha, e := hex.DecodeString(selected.SHA256)
-	if count != 1 || selected.Format != format || selected.Size <= 0 || selected.Size > maxArchive || e != nil || len(sha) != 32 || !allowedURL(selected.DownloadURL) {
+	if count != 1 || selected.Format != archiveFormat(s.Target) || selected.Size <= 0 || selected.Size > maxArchive || e != nil || len(sha) != 32 || !allowedURL(selected.DownloadURL) {
 		return nil, errors.New("update target or format is unavailable")
 	}
+	path := fmt.Sprintf("%s/artifacts/desktop/%s/build.%d/desktop-update-v1.json?source=origin", strings.TrimRight(s.Base, "/"), feed.Version, numbers[3])
+	signed, err := readSigned(ctx, path, 96<<10)
+	if err != nil {
+		return nil, err
+	}
+	sources, err := signed.sources(s.Key, version, selected)
+	if err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
+	s.sources = sources
 	s.selected = selected
 	s.version = feed.Version
 	s.build = numbers[3]
@@ -161,7 +180,7 @@ func (s *Source) Manifest(ctx context.Context, _ bool) (io.ReadCloser, error) {
 	if s.Language != nil {
 		language = s.Language()
 	}
-	m := map[string]any{"version": version, "notes": localizedNotes(feed.Notes, language), "url": selected.DownloadURL, "size": selected.Size, "signature": selected.Signature, "sha256": selected.SHA256}
+	m := map[string]any{"signedManifest": signed, "version": version, "notes": localizedNotes(feed.Notes, language), "url": selected.DownloadURL, "size": selected.Size, "signature": selected.Signature, "sha256": selected.SHA256}
 	encoded, e := json.Marshal(m)
 	if e != nil {
 		return nil, e
@@ -194,14 +213,19 @@ func (f *temporaryFile) Close() error {
 // Open verifies the signed archive and its embedded identity before mygo handles extraction/swap.
 func (s *Source) Open(ctx context.Context, address string) (io.ReadCloser, error) {
 	s.mu.Lock()
-	a, version, build := s.selected, s.version, s.build
+	a, version, build, sources := s.selected, s.version, s.build, s.sources
 	s.mu.Unlock()
 	if address != a.DownloadURL || a.Size <= 0 {
 		return nil, errors.New("update archive was not selected")
 	}
-	origin := originFallback(address, s.Base, version, build)
+	current, installed := ParseNumberedVersion(s.CurrentVersion)
+	candidate, valid := ParseNumberedVersion(fmt.Sprintf("%s-build.%d", version, build))
+	if !installed || !valid || slices.Compare(current[:], candidate[:]) >= 0 {
+		return nil, errors.New("update must be newer than installed version")
+	}
 	file, e := stageVerified(a, s.Key, func(stage *archiveStage) error {
-		return downloadArchive(ctx, stage, address, origin)
+		urls := sources.resolve(ctx, s.Base, version, build, a)
+		return downloadArchive(ctx, stage, urls, a.SHA256)
 	})
 	if e != nil {
 		return nil, e

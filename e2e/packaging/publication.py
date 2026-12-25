@@ -2,6 +2,7 @@
 """Exercise real release subprocesses and boto3 against disposable HTTP/S3 services."""
 
 import argparse
+import base64
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -36,6 +37,7 @@ report["source_files"] = {
         ROOT / "tools/release/desktop_release.py",
         ROOT / "tools/release/github_desktop.py",
         ROOT / "tools/release/requirements.txt",
+        ROOT / "tools/release/update-sign/main.go",
         Path(__file__),
     ]
 }
@@ -70,12 +72,17 @@ try:
             },
         )
         cli_sha256 = release.package.sha(cli_path)
+        keys = temp / "keys"
+        for directory in (keys, temp / "mirror-keys"):
+            subprocess.run(["go", "run", "./tools/release/update-sign", "-keygen", directory], cwd=ROOT, check=True)
+        mirror_key = (temp / "mirror-keys/public.key").read_text().strip()
         metadata = temp / "products.toml"
         metadata.write_text(
             'schema=1\n[products.desktop]\nversion="2.0.0"\nbuild_number=1\ncli_manifest_sha256="'
             + cli_sha256
             + '"\ntargets='
             + json.dumps(release.TARGETS)
+            + '\nupdate_public_key="' + (keys / "public.key").read_text().strip() + '"'
             + "\n"
         )
         for target in release.TARGETS:
@@ -325,6 +332,8 @@ try:
         base = f"http://127.0.0.1:{server.server_port}"
         env = dict(
             os.environ,
+            UNIC_MIRROR_PUBLIC_KEY=mirror_key,
+            UNIC_UPDATE_PRIVATE_KEY=(keys / "private.key").read_text().strip(),
             AWS_ACCESS_KEY_ID="fixture-id",
             AWS_SECRET_ACCESS_KEY="fixture-secret",
             AWS_EC2_METADATA_DISABLED="true",
@@ -411,15 +420,35 @@ try:
         assert not writes
         report["checks"].append("legacy service contract rejected before writes")
         contract = "product-version-build-v1"
+        for invalid_key in ("", (keys / "public.key").read_text().strip()):
+            env["UNIC_MIRROR_PUBLIC_KEY"] = invalid_key
+            run(command, passed=False, error="distinct Ed25519 public key")
+            assert not writes and not registrations
+        env["UNIC_MIRROR_PUBLIC_KEY"] = mirror_key
+        report["checks"].append("missing and reused mirror keys block publication before writes")
         run(command)
         assert (
             len(writes)
-            == 2 + sum(len(release.FORMATS[t.split("-")[0]]) for t in release.TARGETS)
+            == 3 + sum(len(release.FORMATS[t.split("-")[0]]) for t in release.TARGETS)
             and len(registrations) == 1
         )
         report["checks"].append(
-            "all 22 packages, catalogue and publication receipt uploaded and read back"
+            "all 22 packages, catalogue, signed update manifest and publication receipt uploaded and read back"
         )
+        signed = objects["artifacts/desktop/2.0.0/build.1/desktop-update-v1.json"]
+        assert hashlib.sha256(signed).hexdigest() == json.loads(publication.read_text())["update_manifest_sha256"]
+        payload = json.loads(base64.b64decode(json.loads(signed)["payload"], validate=True))
+        assert payload["mirrorPublicKey"] == mirror_key
+        assert len(payload["artifacts"]) == 6
+        for entry in payload["artifacts"]:
+            primary = entry["downloadUrl"]
+            assert "urls" not in entry
+            assert entry["fallbackUrls"] == [
+                primary + "?source=origin",
+                "https://github.com/UniClipboard/UniClipboard/releases/download/"
+                "desktop%2Fv2.0.0-build.1/" + entry["filename"],
+            ]
+        report["checks"].append("six signed targets bind the independent mirror key, origin and exact GitHub tag")
         previous = len(writes)
         run(command)
         assert len(writes) == previous
@@ -453,6 +482,15 @@ try:
             temp / "promotion.json",
         ]
         # Only a current successful read-back can authorize promotion.
+        unsigned = json.loads(publication.read_bytes())
+        del unsigned["update_manifest_sha256"]
+        missing = temp / "missing-sidecar.json"
+        release.save(missing, unsigned)
+        blocked = promote.copy()
+        blocked[blocked.index(publication)] = missing
+        run(blocked, passed=False, error="matching publication read-back receipt")
+        assert revision == 0
+        report["checks"].append("promotion requires signed manifest read-back")
         run(promote)
         assert revision == 1
         report["checks"].append(

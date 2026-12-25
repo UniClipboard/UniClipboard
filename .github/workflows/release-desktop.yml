@@ -227,6 +227,8 @@ jobs:
           CHANNEL: ${{ inputs.channel }}
           PREVIOUS_TAG: ${{ inputs.previous_tag }}
           OPERATION: ${{ inputs.operation }}
+          UNIC_MIRROR_PUBLIC_KEY: ${{ vars.UNIC_MIRROR_PUBLIC_KEY }}
+          UNIC_UPDATE_PRIVATE_KEY: ${{ inputs.operation == 'publish' && secrets.UNIC_UPDATE_PRIVATE_KEY || '' }}
           AWS_ACCESS_KEY_ID: ${{ inputs.operation == 'publish' && secrets.R2_RELEASE_ACCESS_KEY_ID || '' }}
           AWS_SECRET_ACCESS_KEY: ${{ inputs.operation == 'publish' && secrets.R2_RELEASE_SECRET_ACCESS_KEY || '' }}
           CLOUDFLARE_API_TOKEN: ${{ inputs.operation == 'publish' && secrets.CLOUDFLARE_API_TOKEN || '' }}
@@ -236,7 +238,7 @@ jobs:
           R2_ENDPOINT: ${{ vars.R2_RELEASE_ENDPOINT }}
           RELEASE_ADMIN: ${{ vars.FLARE_RELEASE_ADMIN_URL }}
         run: |
-          python3 - <<'PYNOTES'
+          env -u UNIC_UPDATE_PRIVATE_KEY python3 - <<'PYNOTES'
           import json, os, subprocess
           from pathlib import Path
           m = json.loads(Path('dist/catalogue/release-manifest.json').read_text())
@@ -302,6 +304,8 @@ jobs:
       - name: Publish previously staged packages and register numbered build
         if: inputs.operation == 'publish' && (inputs.recovery_tag != '' || (inputs.joint && inputs.channel == 'stable'))
         env:
+          UNIC_MIRROR_PUBLIC_KEY: ${{ vars.UNIC_MIRROR_PUBLIC_KEY }}
+          UNIC_UPDATE_PRIVATE_KEY: ${{ secrets.UNIC_UPDATE_PRIVATE_KEY }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_RELEASE_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_RELEASE_SECRET_ACCESS_KEY }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

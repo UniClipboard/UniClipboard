@@ -35,7 +35,7 @@ func (p *quickPanelState) palette() qpPalette {
 		background:          k.Color("background-primary-default"),
 		foreground:          k.Color("text-primary"),
 		muted:               k.Color("background-tertiary-default"),
-		quiet:               k.Color("text-secondary"),
+		quiet:               k.ControlInk(),
 		border:              k.Color("separator-border"),
 		primary:             k.Color("accent-500"),
 		white:               k.Color("text-white"),
@@ -1065,7 +1065,7 @@ func (p *quickPanelState) resultRow(k desktopkit.Kit, a qpPalette, item *ui.Stor
 	}
 	quiet := func() s.Color {
 		if selected.Get() {
-			return a.white.Alpha(.78)
+			return a.white
 		}
 		return a.quiet
 	}
@@ -1188,7 +1188,7 @@ func (p *quickPanelState) renderResultLead(k desktopkit.Kit, a qpPalette, e qpEn
 		}
 		color := a.quiet
 		if state.selected {
-			color = a.white.Alpha(.78)
+			color = a.white
 		}
 		p.renderRowLeadIcon(k, a, e, state.selected, rowBg, color)
 	})

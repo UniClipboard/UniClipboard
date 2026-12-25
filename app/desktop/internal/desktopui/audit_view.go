@@ -385,8 +385,8 @@ func (d *viewState) renderAuditHeaderMeta(k desktopkit.Kit, pal auditPalette, tr
 			Style(style.Height(20), style.Padding(0, 6), style.Gap(4), style.Radius(5), style.Align(style.Center), style.NoShrink(true), style.Background(pal.insetBg), style.BorderWidth(1), style.BorderColor(pal.sep), style.Cursor(style.CursorPointer))
 		idBtn.Style(style.Hover(style.BorderColor(k.Color("border-button-hover"))))
 		idBtn.Children(func() {
-			ui.Text(shortID(tr.TraceID)).Key("t").Style(style.FontSize(10.5), style.FontFeatures("tnum"), style.TextColor(k.Color("text-secondary")), style.SingleLine(true))
-			k.Icon(desktopkit.IconCopy, 10).Key("ic").Style(style.TextColor(k.Color("text-tertiary")))
+			ui.Text(shortID(tr.TraceID)).Key("t").Style(style.FontSize(10.5), style.FontFeatures("tnum"), style.TextColor(k.ControlInk()), style.SingleLine(true))
+			k.Icon(desktopkit.IconCopy, 10).Key("ic").Style(style.TextColor(k.ControlInk()))
 		})
 		idBtn.OnClick(func() {
 			d.copyPreviewText(tr.TraceID, d.tr("已复制 Trace ID"))
@@ -422,7 +422,7 @@ func (d *viewState) renderAuditInspectorBody(k desktopkit.Kit, pal auditPalette,
 					return d.tr("白名单结构化字段")
 				}
 				return d.tr("阶段证据时间线")
-			}).Key("lbl").Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(k.Color("text-secondary")),
+			}).Key("lbl").Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(k.ControlInk()),
 				style.Grow(1), style.MinWidth(100), style.SingleLine(true))
 			k.SegmentedControl(desktopkit.SegmentedControlProps{
 				Label: d.tr("详情视图模式"), Value: mode, Toolbar: true,
@@ -597,17 +597,17 @@ func (d *viewState) renderAuditStageHeader(k desktopkit.Kit, pal auditPalette, l
 				Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true), style.NoShrink(true))
 			if summary != "" {
 				ui.Text(summary).Key("sum").
-					Style(style.FontSize(12), style.TextColor(k.Color("text-secondary")), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+					Style(style.FontSize(12), style.TextColor(k.ControlInk()), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 			}
 		})
 		ui.Row().Key("right").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 			if dur != "" {
-				ui.Text(dur).Key("dur").Style(style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(k.Color("text-tertiary")), style.SingleLine(true))
+				ui.Text(dur).Key("dur").Style(style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(k.ControlInk()), style.SingleLine(true))
 			}
 			ui.Show(collapsed, func() {
-				k.Icon(desktopkit.IconChevronRight, 13).Key("chev").Style(style.TextColor(k.Color("text-tertiary")))
+				k.Icon(desktopkit.IconChevronRight, 13).Key("chev").Style(style.TextColor(k.ControlInk()))
 			}, func() {
-				k.Icon(desktopkit.IconChevronDown, 13).Key("chev").Style(style.TextColor(k.Color("text-tertiary")))
+				k.Icon(desktopkit.IconChevronDown, 13).Key("chev").Style(style.TextColor(k.ControlInk()))
 			})
 		})
 	})

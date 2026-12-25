@@ -450,8 +450,8 @@ func (k Kit) renderDockSendWell(p ActionDockProps, pickerOpen *ui.Signal[bool], 
 				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
 			trig.Style(style.Hover(style.Background(k.navHoverFill())))
 			trig.Children(func() {
-				k.Icon(IconSend, 14).Style(style.TextColor(k.Color("text-secondary")), style.NoShrink(true))
-				k.native().Text(sendMenuLabel, "body-2-medium").Style(style.TextColor(k.Color("text-secondary"))).Style(style.SingleLine(true)).Style(style.Shrink(1)).Style(style.MinWidth(0))
+				k.Icon(IconSend, 14).Style(style.TextColor(k.ControlInk()), style.NoShrink(true))
+				k.native().Text(sendMenuLabel, "body-2-medium").Style(style.TextColor(k.ControlInk())).Style(style.SingleLine(true)).Style(style.Shrink(1)).Style(style.MinWidth(0))
 			})
 			trig.OnClick(func() { pickerOpen.Set(!pickerOpen.Peek()) })
 			return
@@ -511,7 +511,7 @@ func (k Kit) renderDockPickerToggle(p ActionDockProps, pickerOpen *ui.Signal[boo
 			if pickerOpen.Get() {
 				return k.Color("status-blue-text")
 			}
-			return k.Color("text-secondary")
+			return k.ControlInk()
 		}
 		if len(p.Targets) > actionDockInlineLimit {
 			k.native().Text(strconv.Itoa(len(p.Targets)), "caption-2-medium").
@@ -616,7 +616,7 @@ func (k Kit) renderDockMoreButton(p ActionDockProps, st *actionDockState, action
 				if st.moreOpen.Get() {
 					return k.Color("status-blue-text")
 				}
-				return k.Color("text-secondary")
+				return k.ControlInk()
 			}))
 		})
 		k.menuPopup(m, p.MoreItems, nil, func(id string) { action(ActionDockResult{MoreCommand: id}) })

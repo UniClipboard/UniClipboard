@@ -426,6 +426,11 @@ func CompileWithCues(laws LawsFile, interactions InteractionsFile, scenes Scenes
 	if err != nil {
 		return nil, err
 	}
+	for _, name := range []string{"button", "popup_button", "tab", "menu_button", "toggle_button", "menu_item", "menu_item_checkbox", "menu_item_radio", "link", "disclosure", "combobox", "checkbox", "radio"} {
+		if !laws.Pixel.ContrastEnabled || !contrastRoles[roleByName[name]] {
+			return nil, fmt.Errorf("SPEC_TAMPERED: contrast required for %s", name)
+		}
+	}
 	iconContainerRoles, err := parseRoleSet("icon_size_container_roles", laws.Pixel.IconSizeContainerRoles)
 	if err != nil {
 		return nil, err

@@ -448,6 +448,12 @@ func isShortcutKeycapText(s string) bool {
 // peak foreground glyph pixels on enabled labeled controls to catch dark-mode
 // or hardcoded-color legibility drift.
 func EvaluateContrast(spec *CompiledSpec, ctx EvalContext, img *image.RGBA, nodes []ui.AccessInfo) []Violation {
+	return EvaluateTargetContrast(spec, ctx, img, nodes, -1)
+}
+
+// EvaluateTargetContrast retains overlay order even when checking just the
+// control under the pointer. A negative target checks the entire frame.
+func EvaluateTargetContrast(spec *CompiledSpec, ctx EvalContext, img *image.RGBA, nodes []ui.AccessInfo, target int) []Violation {
 	if !spec.Laws.Pixel.ContrastEnabled || img == nil {
 		return nil
 	}
@@ -461,10 +467,16 @@ func EvaluateContrast(spec *CompiledSpec, ctx EvalContext, img *image.RGBA, node
 	overlays := visibleOverlays(nodes)
 
 	for i, n := range nodes {
+		if target >= 0 && i != target {
+			continue
+		}
+		if n.Role == ui.RoleComboBox && n.Value == "" && n.Placeholder == "" {
+			continue // An accessible label alone does not paint an empty editor.
+		}
 		if n.Offscreen || n.Disabled || n.Name == "" || !spec.ContrastRoles[n.Role] {
 			continue
 		}
-		if n.Bounds.W < 36 || n.Bounds.H < 20 || n.Bounds.Y < 0 || n.Bounds.Y+n.Bounds.H > maxH {
+		if n.Bounds.W < 20 || n.Bounds.H < 20 || n.Bounds.Y < 0 || n.Bounds.Y+n.Bounds.H > maxH {
 			continue
 		}
 		if isOccludedByLaterOverlay(i, n.Bounds, overlays) {
@@ -475,8 +487,9 @@ func EvaluateContrast(spec *CompiledSpec, ctx EvalContext, img *image.RGBA, node
 			continue
 		}
 		vs = append(vs, Violation{
-			SpecID:  "SPEC-PIX-CONTRAST",
-			Context: ctx,
+			SpecID:    "SPEC-PIX-CONTRAST",
+			Highlight: &n.Bounds,
+			Context:   ctx,
 			Summary: fmt.Sprintf("Control %s %q contrast ratio %.2f:1 is below minimum %.2f:1",
 				RoleName(n.Role), n.Name, ratio, minRatio),
 			Details: []string{
@@ -525,18 +538,57 @@ func measureControlContrast(img *image.RGBA, b ui.Rect, scale float32) (color.RG
 	y0 := clampInt(int(math.Round(float64((b.Y+4)*scale))), rect.Min.Y, rect.Max.Y-1)
 	y1 := clampInt(int(math.Round(float64((b.Y+b.H-4)*scale))), rect.Min.Y, rect.Max.Y-1)
 
-	bestFG := bg
-	bestRatio := 1.0
-	for y := y0; y <= y1; y++ {
-		for x := x0; x <= x1; x++ {
+	// Split ink at whitespace between an icon, its label and trailing
+	// actions. A high-contrast glyph must not hide a dim neighboring run.
+	bestFG, runFG := bg, bg
+	bestRatio, runRatio := 1.0, 1.0
+	weakest := math.Inf(1)
+	start, last := x0, x0-1
+	interior := false
+	top, bottom, pixels := y1, y0, 0
+	finish := func() {
+		w, h := last-start+1, bottom-top+1
+		// Filled circular swatches and avatar tiles are not glyphs.
+		solidTile := max(w, h)-min(w, h) <= int(scale) && pixels*100 >= 65*w*h
+		// A solid field running into the probe edge is a fill or a
+		// partially clipped border, not an independent glyph.
+		edgeFill := (start == x0 || last == x1) && (top == y0 || bottom == y1)
+		if interior && !edgeFill && !solidTile && float32(w) >= 5*scale && float32(h) >= 5*scale && runRatio < weakest {
+			weakest, bestFG = runRatio, runFG
+		}
+		interior = false
+		top, bottom, runRatio, pixels = y1, y0, 1, 0
+	}
+	for x := x0; x <= x1; x++ {
+		for y := y0; y <= y1; y++ {
 			px := img.RGBAAt(x, y)
-			if r := contrastRatio(bgLum, relativeLuminance(px)); r > bestRatio {
+			if maxRGBDiff(px, bg) < 8 {
+				continue
+			}
+			if float32(x-last-1) >= 3*scale {
+				finish()
+				start = x
+			}
+			// Rounded ends can leave two disconnected slivers in a column.
+			if y > y0+(y1-y0)/5 && y < y1-(y1-y0)/5 {
+				interior = true
+			}
+			pixels++
+			last, top, bottom = x, min(top, y), max(bottom, y)
+			r := contrastRatio(bgLum, relativeLuminance(px))
+			if r > runRatio {
+				runRatio, runFG = r, px
+			}
+			if r > bestRatio {
 				bestRatio = r
-				bestFG = px
+				if math.IsInf(weakest, 1) {
+					bestFG = px
+				}
 			}
 		}
 	}
-	return bg, bestFG, bestRatio
+	finish()
+	return bg, bestFG, min(weakest, bestRatio)
 }
 
 func relativeLuminance(c color.RGBA) float64 {

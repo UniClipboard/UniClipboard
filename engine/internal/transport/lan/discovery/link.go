@@ -276,7 +276,7 @@ func (h Hint) Dial(ctx context.Context, ep *landirect.PeerEndpoint, access landi
 		if errors.Is(err, landirect.ErrPeerProof) {
 			reason = "proof_failed"
 		}
-		l.trace(ctx, reason)
+		l.trace(ctx, "reconnect", reason)
 		if h.key.source == 0 && ctx.Err() == nil && errors.Is(err, landirect.ErrPeerProof) && l.hints[h.key].serial == h.serial {
 			delete(l.hints, h.key)
 		}
@@ -361,7 +361,7 @@ func (l *Link) Reconnect(ctx context.Context, ep *landirect.PeerEndpoint, access
 	for run.Err() == nil {
 		hints := l.Hints()
 		if len(hints) == 0 && !waiting {
-			l.trace(run, "no_candidate")
+			l.trace(run, "reconnect", "no_candidate")
 		}
 		waiting = len(hints) == 0
 		current := make(map[uint64]failure, len(hints))

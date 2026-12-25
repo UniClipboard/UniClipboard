@@ -62,7 +62,7 @@ func socketOperation(err error) string {
 	return ""
 }
 
-func (l *Link) trace(ctx context.Context, reason string) {
+func (l *Link) trace(ctx context.Context, stage, reason string) {
 	if l.logger == nil || ctx.Err() != nil {
 		return
 	}
@@ -70,5 +70,5 @@ func (l *Link) trace(ctx context.Context, reason string) {
 	if l.prefix.Addr().Is6() {
 		family = "ipv6"
 	}
-	l.logger.DebugContext(ctx, "sync.lan_discovery", "stage", "reconnect", "family", family, "reason", reason)
+	l.logger.DebugContext(ctx, "sync.lan_discovery", "stage", stage, "family", family, "reason", reason)
 }

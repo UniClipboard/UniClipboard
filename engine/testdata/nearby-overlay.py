@@ -19,6 +19,44 @@ def instrument(name, edits):
     files[str(path)] = str(target)
 
 
+# Fail each first multicast write on exactly one reopened profile. Keep
+# both real listeners, the opposite interface and all later writes intact.
+if "rediscover" in sys.argv:
+    instrument("engine/internal/transport/lan/discovery/mdns.go", [
+        ('"sync"', '"sync"\n "os"\n "sync/atomic"\n "syscall"'),
+        ("type MDNS struct {", """var injectWrites atomic.Bool
+        var selected atomic.Pointer[MDNS]
+        var browseWrites, adWrites atomic.Int32
+
+        func FailFirstWrites() { injectWrites.Store(true) }
+        func WriteAttempts() (int32, int32) { return browseWrites.Load(), adWrites.Load() }
+
+        type MDNS struct {"""),
+        ("send := func(buf []byte) error {", """var firstWrite = true
+        send := func(buf []byte) error {
+            if firstWrite && injectWrites.Load() && ctx.Err()==nil {
+                firstWrite = false
+                selected.CompareAndSwap(nil,m)
+                if selected.Load()==m {
+                    count:=&adWrites
+                    if publish!=nil {count=&browseWrites}
+                    if count.Add(1)==1 {return os.NewSyscallError("sendto", syscall.ENETUNREACH)}
+                }
+            }"""),
+    ])
+    instrument("engine/lan_approval_e2e_test.go", [
+        ('"github.com/uniclipboard/unic/engine/api"', '"github.com/uniclipboard/unic/engine/api"\n "github.com/uniclipboard/unic/engine/internal/transport/lan/discovery"'),
+        ('for _, n := range []*node{&a, &b} {', 'discovery.FailFirstWrites()\n for _, n := range []*node{&a, &b} {'),
+        ('writeReceiveE2EReceipt(t, "lan-rediscover.json", map[string]any{', """
+        browse,ad := discovery.WriteAttempts()
+        if browse<2 || ad<2 { t.Fatalf("incomplete recovery browse=%d advertise=%d", browse, ad) }
+        writeReceiveE2EReceipt(t, "lan-rediscover.json", map[string]any{
+            "browse_starts":browse, "advertise_starts":ad, "injected_first_writes":2,"reopened_faulted_profiles":1,"""),
+    ])
+    (out / "overlay.json").write_text(json.dumps({"Replace": files}))
+    sys.exit(0)
+
+
 instrument("internal/clipstream/lan_clip.go", [
     ('"net"', '"net"\n "os"'),
     ('stream.WritingBody = true', '''stream.WritingBody = true

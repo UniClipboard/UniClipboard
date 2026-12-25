@@ -216,7 +216,9 @@ Include the [socket operation](../../internal/syncdiag/record.go) and
 `errno` when available. The native bridge preserves the first nonzero
 platform status as `native_code`. Numeric codes use canonical decimal
 strings. Debug records at stage `reconnect` distinguish `no_candidate`,
-`dial_failed` and `proof_failed`. Local level and queue capacity determine
+`dial_failed` and `proof_failed`. Debug records also mark a source retry (`retry`)
+and the first successful multicast write per attempt (`write_ok`).
+Successful writes alone cannot establish discovery or delivery. Local level and queue capacity determine
 retention. Never export these records or log interface names, endpoints,
 peer identities, clipboard data or raw errors.
 

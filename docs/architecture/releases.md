@@ -541,7 +541,9 @@ The receipt lives beside the binaries on Linux and Windows and in
 files as a set. The builder seals the Linux payload after linking. Linux
 packagers must preserve its bytes. The Nix source build sets the interpreter
 at link time. The prebuilt Nix channel uses an FHS environment to run the
-original ELF files. Both Nix packages include Pango in the runtime library
+original ELF files. On disposable Ubuntu release runners, an AppArmor profile
+allows the Nix store's Bubblewrap executable to create the user namespace
+for the native launch check. Both Nix packages include Pango in the runtime library
 path so Helper can load PangoCairo directly on first Cue display.
 Sign the nested macOS binaries before signing the bundle.
 Sign both Windows executables before the installer. The receipt identifies

@@ -46,7 +46,7 @@ func logFailure(ctx context.Context, logger *slog.Logger, stage string, addr net
 	if errno, ok := errors.AsType[syscall.Errno](err); ok {
 		fields = append(fields, slog.String("errno", strconv.FormatUint(uint64(errno), 10)))
 	}
-	if native, ok := errors.AsType[*landirect.NativeBrowseError](err); ok && native.Code != 0 {
+	if native, ok := errors.AsType[*landirect.NativeDiscoveryError](err); ok && native.Code != 0 {
 		fields = append(fields, slog.String("native_code", strconv.FormatInt(int64(native.Code), 10)))
 	}
 	logger.LogAttrs(ctx, slog.LevelWarn, "sync.lan_discovery", fields...)

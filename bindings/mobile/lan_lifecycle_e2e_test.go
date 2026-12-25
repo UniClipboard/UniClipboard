@@ -120,7 +120,7 @@ func TestLANMobileLifecycleEndToEnd(t *testing.T) {
 		err := <-done
 		cancel()
 		if i == 0 {
-			native, ok := errors.AsType[*landirect.NativeBrowseError](err)
+			native, ok := errors.AsType[*landirect.NativeDiscoveryError](err)
 			if !ok || native.Code != -65570 {
 				t.Fatal("native status lost")
 			}

@@ -19,39 +19,48 @@ def instrument(name, edits):
     files[str(path)] = str(target)
 
 
-# Fail each first multicast write on exactly one reopened profile. Keep
+# Fail each first adapter operation on exactly one reopened profile. Keep
 # both real listeners, the opposite interface and all later writes intact.
 if "rediscover" in sys.argv:
+    # Bonjour delegates packet writes to the OS. Fail the native start
+    # there and keep the existing raw first-write fault on portable hosts.
     instrument("engine/internal/transport/lan/discovery/mdns.go", [
         ('"sync"', '"sync"\n "os"\n "sync/atomic"\n "syscall"'),
-        ("type MDNS struct {", """var injectWrites atomic.Bool
+        ("type MDNS struct {", """var injectOperations atomic.Bool
         var selected atomic.Pointer[MDNS]
-        var browseWrites, adWrites atomic.Int32
+        var browseStarts, adStarts atomic.Int32
 
-        func FailFirstWrites() { injectWrites.Store(true) }
-        func WriteAttempts() (int32, int32) { return browseWrites.Load(), adWrites.Load() }
+        func FailFirstOperations() { injectOperations.Store(true) }
+        func StartAttempts() (int32, int32) { return browseStarts.Load(), adStarts.Load() }
+        func firstOperation(m *MDNS, browsing bool) bool {
+            if !injectOperations.Load() {return false}
+            selected.CompareAndSwap(nil,m)
+            if selected.Load()!=m {return false}
+            count:=&adStarts
+            if browsing {count=&browseStarts}
+            return count.Add(1)==1
+        }
 
         type MDNS struct {"""),
         ("send := func(buf []byte) error {", """var firstWrite = true
         send := func(buf []byte) error {
-            if firstWrite && injectWrites.Load() && ctx.Err()==nil {
+            if firstWrite && ctx.Err()==nil {
                 firstWrite = false
-                selected.CompareAndSwap(nil,m)
-                if selected.Load()==m {
-                    count:=&adWrites
-                    if publish!=nil {count=&browseWrites}
-                    if count.Add(1)==1 {return os.NewSyscallError("sendto", syscall.ENETUNREACH)}
-                }
+                if firstOperation(m,publish!=nil) {return os.NewSyscallError("sendto", syscall.ENETUNREACH)}
             }"""),
+    ])
+    instrument("engine/internal/transport/lan/discovery/bonjour_darwin.go", [
+        ("return m.runBonjour(ctx, publish)", """if firstOperation(m,publish!=nil) {return bonjourError(-65563)}
+        return m.runBonjour(ctx, publish)"""),
     ])
     instrument("engine/lan_approval_e2e_test.go", [
         ('"github.com/uniclipboard/unic/engine/api"', '"github.com/uniclipboard/unic/engine/api"\n "github.com/uniclipboard/unic/engine/internal/transport/lan/discovery"'),
-        ('for _, n := range []*node{&a, &b} {', 'discovery.FailFirstWrites()\n for _, n := range []*node{&a, &b} {'),
+        ('for _, n := range []*node{&a, &b} {', 'discovery.FailFirstOperations()\n for _, n := range []*node{&a, &b} {'),
         ('writeReceiveE2EReceipt(t, "lan-rediscover.json", map[string]any{', """
-        browse,ad := discovery.WriteAttempts()
+        browse,ad := discovery.StartAttempts()
         if browse<2 || ad<2 { t.Fatalf("incomplete recovery browse=%d advertise=%d", browse, ad) }
         writeReceiveE2EReceipt(t, "lan-rediscover.json", map[string]any{
-            "browse_starts":browse, "advertise_starts":ad, "injected_first_writes":2,"reopened_faulted_profiles":1,"""),
+            "browse_starts":browse, "advertise_starts":ad, "injected_first_operations":2,"reopened_faulted_profiles":1,"""),
     ])
     (out / "overlay.json").write_text(json.dumps({"Replace": files}))
     sys.exit(0)

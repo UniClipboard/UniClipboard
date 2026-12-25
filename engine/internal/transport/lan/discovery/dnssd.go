@@ -11,7 +11,8 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 )
 
-const service = "_uniclip._tcp.local."
+const serviceType = "_uniclip._tcp"
+const service = serviceType + ".local."
 
 type announcement struct {
 	instance, host string

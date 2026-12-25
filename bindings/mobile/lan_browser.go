@@ -54,7 +54,7 @@ func (s *LANBrowseSink) Unavailable() { s.finish(landirect.ErrEndpointUnavailabl
 
 // Failed retires this native operation and preserves its first error.
 func (s *LANBrowseSink) Failed(code int32, denied bool) {
-	s.finish(&landirect.NativeBrowseError{Code: code, Denied: denied})
+	s.finish(&landirect.NativeDiscoveryError{Code: code, Denied: denied})
 }
 
 func (s *LANBrowseSink) finish(err error) {

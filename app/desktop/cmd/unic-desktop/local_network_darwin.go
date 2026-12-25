@@ -8,7 +8,7 @@ package main
 #include <dispatch/dispatch.h>
 
 static void unicTriggerLocalNetworkPrompt(void) {
-	nw_browse_descriptor_t desc = nw_browse_descriptor_create_bonjour_service("_unic._udp", "local.");
+	nw_browse_descriptor_t desc = nw_browse_descriptor_create_bonjour_service("_uniclip._tcp", "local.");
 	if (desc == NULL) {
 		return;
 	}
@@ -48,10 +48,9 @@ import "sync"
 
 var localNetworkPromptOnce sync.Once
 
-// requestLocalNetworkAccess starts a short Bonjour browse via Apple's
-// Network.framework from the foreground GUI bundle process. Per Apple TN3179,
-// this triggers macOS 15+ Local Network authorization so headless child
-// processes (unicd) inherit local-network access for direct LAN P2P sync.
+// requestLocalNetworkAccess requests the local network prompt from the
+// foreground app. Only the service uses discovery results. This request
+// cannot establish whether the service has local network access.
 func requestLocalNetworkAccess() {
 	localNetworkPromptOnce.Do(func() {
 		C.unicTriggerLocalNetworkPrompt()

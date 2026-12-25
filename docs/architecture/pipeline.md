@@ -385,6 +385,11 @@ Removing a cross-network binding leaves a separately approved LAN session intact
 
 The Engine closes local listeners and connections when the runtime stops or suspends, global sync pauses, or the LAN Direct preference turns off. On a network notification the Engine checks the [selected LAN interface](../../engine/internal/transport/lan/discovery/presence.go). Losing the link or changing its name, index or address prefix retires that network and its candidates. A WAN-only change preserves them. Revoking a binding invalidates that peer’s grant. Control addresses and credentials stay within the transport.
 
+Apple hosts use [Bonjour](../contracts/identity-protocol.md#isolated-mobile-browser)
+to discover endpoints. A refreshed address can extend the same observation
+without changing its selection or restarting a send. Discovery never grants
+a binding and runs independently of the dispatch deadline.
+
 On suspension, [LAN sessions](../../engine/internal/transport/lan/setup.go) remember only the peer and binding revisions of live primaries. Runtime activation starts one shared foreground deadline. [Delivery](../../engine/internal/delivery/service.go) can join reauthentication for a fresh automatic clipboard change with no available route. The original observation still owns the send. No socket, discovery hint or pending send survives suspension.
 
 On Android cold start, [Delivery](../../engine/internal/delivery/peer_backend.go) snapshots existing independent LAN grant identities under the lifecycle lock. The first new automatic clipboard change can join normal authentication for those same grants if no other route is available. The deadline starts at Engine start, including a start in suspended mode. The host still treats the retained generation as a baseline. No clipboard payload or network hint is persisted for this wait.

@@ -191,6 +191,15 @@ cli_manifest_sha256 = "{lock}"
             info = plistlib.loads((payload.parent / "Info.plist").read_bytes())
             check("macOS bundle icon declaration", info.get("CFBundleIconFile") == "icon.icns")
             check("macOS bundle starts without a Dock icon", info.get("LSUIElement") is True)
+            services = info.get("NSBonjourServices")
+            usage = info.get("NSLocalNetworkUsageDescription")
+            check(
+                "macOS bundle declares LAN discovery and local network usage",
+                isinstance(services, list)
+                and "_uniclip._tcp" in services
+                and isinstance(usage, str)
+                and bool(usage.strip()),
+            )
             icon_root = payload.parent / "Resources"
             icon_names = ("icon.icns",)
         else:

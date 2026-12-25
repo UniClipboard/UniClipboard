@@ -207,7 +207,7 @@ time 使用 UTC RFC3339Nano；level 使用 `DEBUG`、`INFO`、`WARN`、`ERROR`�
 The local relay address field defined below is the only exception to the address rule.
 Exporter 降级日志只进入本机，按错误分类每分钟最多一条；禁止回送同一远程 exporter。
 
-LAN listener, mDNS and native browser failures emit one local
+LAN listener, mDNS and native DNS-SD failures emit one local
 `sync.lan_discovery` warning per failed attempt. Cancellation stays silent.
 The record requires `stage` (link, listener, socket, configure, advertise,
 browse or native_browse), `family` (ipv4, ipv6 or unknown) and `reason`
@@ -217,7 +217,9 @@ Include the [socket operation](../../internal/syncdiag/record.go) and
 platform status as `native_code`. Numeric codes use canonical decimal
 strings. Debug records at stage `reconnect` distinguish `no_candidate`,
 `dial_failed` and `proof_failed`. Debug records also mark a source retry (`retry`)
-and the first successful multicast write per attempt (`write_ok`).
+and the first successful portable multicast write per attempt (`write_ok`).
+The Apple adapter reports successful registration of both native records
+(`registered`) and the start of a native browse (`browsing`).
 Successful writes alone cannot establish discovery or delivery. Local level and queue capacity determine
 retention. Never export these records or log interface names, endpoints,
 peer identities, clipboard data or raw errors.

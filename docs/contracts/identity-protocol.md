@@ -197,9 +197,26 @@ Reject an unsupported version, incorrect length, stale grant, invalid proof, wro
 ### Isolated LAN discovery v1
 
 
-For a foreground window and the isolated desktop path, browse PTR for `_uniclip._tcp.local.` on the selected interface using IPv4 or IPv6 link-local multicast. Use the listener family for advertisement and the selected local family for browsing. Publish a complete PTR response with SRV, TXT and address records. Use separate random 128-bit hex labels for instance and host. Include only `v=1` and `p=1` (open pairing window) or `p=0` (paired-only). The endpoint and IP metadata remain visible. Never include a device name, stable identity, ticket or credential. Refresh within 120 seconds and withdraw with zero TTL. Replace both random labels on rotation or window close. Without an authorized binding or pairing window, stop discovery.
+For a foreground window and the isolated desktop path, browse PTR for `_uniclip._tcp.local.` on the selected interface using IPv4 or IPv6 link-local multicast. Use the listener family for advertisement and the selected local family for browsing. Publish a complete PTR response with SRV, TXT and address records. Use separate random 128-bit hex labels for instance and host. Include only `v=1` and `p=1` (open pairing window) or `p=0` (paired-only). The endpoint and IP metadata remain visible. Never include a device name, stable identity, ticket or credential. Limit the lifetime of each observation to 120 seconds. Withdraw the records on stop. Replace both random labels on rotation or window close. Without an authorized binding or pairing window, stop discovery.
 
-Browsing and advertising use independent lifetimes. In the desktop adapter, a requested browser sends an immediate PTR query and repeats at intervals of 1, 2, 4, 8, 16 and 32 seconds, then every 60 seconds while requested. A browser needs no advertised endpoint. It neither answers queries nor sends goodbyes. A responder sends no browse query and creates no peer observations. It announces immediately, refreshes every 60 seconds with a 120-second TTL, rate-limits query responses to one per second and rotates labels after 15 minutes. Stopping the responder sends a best-effort zero-TTL goodbye. Cancel both on permission loss or interface retirement. Pairing without authorization ends at its deadline. Replace the authorization snapshot when grants change. OS-managed Bonjour and NSD browsing retain their native schedules.
+Browsing and advertising use independent lifetimes. In the portable Go adapter, a requested browser sends an immediate PTR query and repeats at intervals of 1, 2, 4, 8, 16 and 32 seconds, then every 60 seconds while requested. A browser needs no advertised endpoint. It neither answers queries nor sends goodbyes. A responder sends no browse query and creates no peer observations. It announces immediately, refreshes every 60 seconds with a 120-second TTL, rate-limits query responses to one per second and rotates labels after 15 minutes. Stopping the responder sends a best-effort zero-TTL goodbye. Cancel both on permission loss or interface retirement. Pairing without authorization ends at its deadline. Replace the authorization snapshot when grants change. OS-managed Bonjour and NSD use their native schedules.
+
+On macOS and iOS, publish through Bonjour on the selected interface.
+Register the private A or AAAA record for the random host and use that
+exact target in the service registration. Disable automatic renaming.
+Cancel the shared registration to withdraw both records on rotation,
+window close or network retirement. Preserve the 15-minute label rotation
+and the pairing deadline. Never fall back to raw multicast after an Apple
+permission denial or registration failure.
+
+macOS uses Bonjour for browsing, service resolution and the local address
+query. The iOS host keeps its registered Bonjour browser. Both accept only
+matching local service data for the selected link and address family.
+A persistent native query may report only changes. Requery the address
+at half its bounded lifetime. Only a fresh answer extends an observation.
+Withdrawals cancel pending renewals. Android retains NSD
+browsing where supported and the Go publisher. Windows and Linux keep the
+portable Go adapter. All share the same service type and trust checks.
 
 A response is an untrusted local hint. Accept complete matching bundles only. A browser can assemble split records from a single multicast sender on the same interface and family within a single run. Match the PTR instance, SRV and TXT owner, SRV target and address owner. Bound the cache to 256 components. Honor the earliest component expiry, cap each at 120 seconds and withdraw on a zero TTL. Discard the cache on stop. Never resolve through external DNS. Never grant trust from a record, instance label or matching IP address. The deployed pairing and routing defaults remain unchanged.
 

@@ -1,13 +1,13 @@
 # 0077 · Signed Desktop delta updates with mygo
 
-- **Status** — Accepted, pending implementation
+- **Status** — Accepted, implementation in progress
 - **Date** — 2026-12-25
 - **Scope** — Desktop installations eligible for the built-in updater on macOS, Windows and Linux, including standalone Windows portable installations.
 - **Targets** — [Native application updates](../../architecture/releases.md#native-application-updates), [release contract](../../contracts/release-contract.md#numbered-desktop-updater-and-delivery) and [local service contract](../../contracts/local-service-contract.md).
 
 ## Decision
 
-Use mygo's native file-level delta format. Offer at most one direct patch from the installed build to the selected release. Always publish the full signed archive. Keep the current channel rules, installation ownership, restart confirmation and rollback behavior. No new user setting is needed.
+Keep mygo unchanged. Use its native file-level delta format and public installation API. Offer at most one direct patch from the installed build to the selected release. Always publish the full signed archive. Keep the current channel rules, installation ownership, restart confirmation and rollback behavior. No new user setting is needed.
 
 The client reconstructs a fresh application directory from installed files and a signed patch. It needs neither the old archive nor a local copy of any intermediate release. Package managers, AppImage, standalone CLI distribution and mobile updates remain outside this decision.
 
@@ -32,9 +32,9 @@ Each path ran three times in rotating order. Local time includes signature verif
 ## Release selection and publication
 
 1. For Stable, use the last two distinct promoted Stable builds. For Alpha, use the last two promoted Alpha builds and the latest Stable build. Deduplicate by version and build number. Select only older bases for the same native target. Freeze the base set before signing the immutable release. If a build can advance from Alpha to Stable, include the required Stable bases at first publication.
-2. Verify the original signed archives and their embedded identities. Generate each patch from their final application trees, including platform signing and notarization outputs. Use a supported mygo build interface. The experiment accessed internal helpers that UniClipboard cannot import directly.
+2. Verify the original signed archives and their embedded identities. Generate each patch from their final application trees, including platform signing and notarization outputs. Build a standalone release tool from the same pinned, unmodified mygo codec as Desktop. Isolate that build from application imports and preserve its license. Verify compatibility on every dependency upgrade.
 3. Apply each patch to its exact base in isolation. Compare the complete staged tree with the full archive, including file bytes, paths, permissions and link targets. Omit a failed or non-saving patch before signing the manifest. A missing optional patch must not block an otherwise valid full release. Never relax the full release gates.
-4. Sign the SHA-256 of each patch with the existing release key. Publish immutable objects, verify read-back and include only verified patches in the signed selection. Retain the existing full archive and channel URL for older clients. Never append patches to an already signed release.
+4. Bind the exact target identity file path, size and SHA-256 from the verified full archive in the signed release metadata. Sign the SHA-256 of each patch with the existing release key. Publish immutable objects, verify read-back and include only verified patches in the signed selection. Retain the existing full archive and channel URL for older clients. Never append patches to an already signed release.
 
 A direct patch bounds the client to one reconstruction. Chaining would require several downloads, intermediate trees and additional failure handling. The extra generation and storage cost stays on the release side.
 
@@ -49,12 +49,18 @@ Reuse [mirror resolution](../../../internal/desktopupdate/mirrors.go) and [ranke
 ## Verification, fallback and installation
 
 - Verify patch size, digest and release signature before parsing. Check the exact source and target build identifiers. Apply only into an isolated staging directory. Preserve resource limits, path confinement, platform checks and ownership of installed files. Exclude portable data and user state.
-- The delta path authenticates the patch and its target file index. Check reconstructed files against that index and require exactly one regular `release-identity.json` matching product, version, build and native target before installation. The full path retains its archive signature and identity checks. Define both verification paths in the release contract before enabling deltas.
+- Before handing the patch to mygo, authenticate the target identity through the signed manifest. Require exactly one regular `release-identity.json` in the bounded patch index. Its path, size and digest must match the verified target archive. mygo then verifies the actual bytes of every reconstructed file against that index. The full path retains its archive signature and identity checks.
 - If the base is unavailable or patch transfer, verification or reconstruction fails, discard partial output and try the verified full path once. An invalid release manifest, cancellation or failure of the final full path stops the update. Never install partially verified output.
-- Keep the application running during reconstruction and fallback. Request restart confirmation and prepare installation once, after the final tree passes verification and before replacement. The [current Desktop wrapper](../../../app/desktop/cmd/unic-desktop/update_window.go) prepares installation inside `Open`. mygo may call `Open` again for fallback. Move preparation to a supported pre-replacement hook in mygo so a retry cannot prepare twice or bypass confirmation. Preserve mygo's existing swap and rollback ownership.
+- Confirm restart and prepare installation once per installation attempt, after verifying the downloaded object and before returning it from `Open`. Reuse successful confirmation only within that attempt, including a full download after a reconstruction failure. Cancellation or failed preparation must stop the installation. Never repeat preparation or turn a refusal into permission on fallback. Preserve mygo's swap and rollback ownership.
+
+### Why verification and confirmation precede reconstruction
+
+On macOS ARM64, the unchanged mygo installer applied a signed patch labelled 2.8.0 build 2 that actually reproduced 2.7.0 build 9. Comparing the indexed identity digest with the target archive rejected this fixture and triggered a successful full download. A damaged base also triggered a full download. The public progress and stream callbacks ran before reconstruction. Cancelling after `Install` returned did not prevent the helper from replacing the application on exit.
+
+This design accepts a possible wait for the full archive after confirmation. If preparation retires a tray-owned daemon, Desktop must retain the verified full selection and resolve fresh sources for fallback. The client depends on the pinned delta index format. An unsupported format must never authorize a patch installation.
 
 ## Acceptance before rollout
 
 Require signed publication and read-back for each supported target. Confirm that older clients still install the full archive. Verify matching and skipped builds, cross-version reconstruction, tampered metadata and patches, damaged installed files, interrupted mirrors, cancellation, full fallback, single confirmation, restart and rollback. Check both download owners and preservation of Windows portable data. Verify native signatures and macOS notarization after reconstruction. Measure bytes, latency, memory and temporary disk use on all six targets.
 
-The local experiments demonstrated cross-source resume with temporary keys and manual recovery from a damaged base. Production mirror registration, automatic fallback through Desktop and native installation remain unverified.
+Isolated macOS acceptance used fixture keys, simulated confirmation and the public installer. Standalone generation reproduced the experimental patches byte for byte on macOS ARM64 and Linux AMD64 release inputs. Production registration, real Desktop confirmation and cross-platform acceptance remain open.

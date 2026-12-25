@@ -466,6 +466,7 @@ def stage(args):
             [
                 "go", "run", "./app/desktop/build",
                 "-os", os_name, "-arch", arch,
+                *(["-tags", "mygo_updates"] if update_key else []),
                 "-ldflags", linker, "-out", payload,
             ]
         )

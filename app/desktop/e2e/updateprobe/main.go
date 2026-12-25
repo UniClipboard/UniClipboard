@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -28,7 +29,33 @@ func main() {
 	cancelInstall := flag.Bool("cancel-install", false, "Decline installation after verification")
 	install := flag.Bool("install", false, "Use the actual mygo installation path")
 	timeout := flag.Duration("timeout", 30*time.Second, "Fixture command deadline")
+	startup := flag.String("startup", "", "Isolated restart receipt directory")
+	versionFile := flag.String("version-file", "", "Installed fixture build")
+	failStart := flag.Bool("fail-start", false, "Exit before confirming build 2")
 	flag.Parse()
+	if *startup != "" {
+		build, err := os.ReadFile(*versionFile)
+		if err != nil {
+			panic(err)
+		}
+		mygo.App.SetVersion("2.0.0-build." + string(build))
+		mygo.App.SetPath(mygo.PathUserData, *startup)
+		mygo.App.SetActivationPolicy(mygo.ActivationPolicyProhibited)
+		mygo.App.OnReady(func() {
+			if *failStart && string(build) == "2" {
+				os.Exit(73)
+			}
+			mygo.Updater.ConfirmStart()
+			if e := os.WriteFile(filepath.Join(*startup, "started"), build, 0o600); e != nil {
+				panic(e)
+			}
+			mygo.App.Quit()
+		})
+		if err := mygo.App.Run(); err != nil {
+			panic(err)
+		}
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 	if *owner {

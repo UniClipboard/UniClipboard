@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,7 @@ from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 p = argparse.ArgumentParser()
+p.add_argument("--source-sha", help="Source revision for isolated checkout exports")
 p.add_argument("--output", default=str(ROOT / ".cache/update-e2e"))
 p.add_argument(
     "--prebuilt",
@@ -82,7 +84,7 @@ def fixture_directory():
 
 prebuilt = json.loads((a.prebuilt / "input.json").read_text()) if a.prebuilt else None
 report["source_sha"] = (
-    prebuilt["source_sha"] if prebuilt else run(["git", "rev-parse", "HEAD"]).strip()
+    prebuilt["source_sha"] if prebuilt else a.source_sha or run(["git", "rev-parse", "HEAD"]).strip()
 )
 report["source_files"] = {
     f.relative_to(ROOT).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest()
@@ -154,7 +156,7 @@ try:
                 raise ValueError("prebuilt updater fixture target mismatch")
             shutil.copyfile(a.prebuilt / probe.name, probe)
         else:
-            build_fixture(probe, "./app/desktop/e2e/updateprobe", "-ldflags", linker)
+            build_fixture(probe, "./app/desktop/e2e/updateprobe", "-tags", "mygo_updates", "-ldflags", linker)
         owner_env = dict(os.environ)
         for variable in ("UNIC_HOME", "UNIC_SOCK", "UNIC_PROFILE"):
             owner_env.pop(variable, None)
@@ -551,7 +553,7 @@ try:
             select(blob)
             run(command, env=probe_env, passed=False)
             report["checks"].append(label + " rejected")
-        if not prebuilt and os.name != "nt":
+        if not prebuilt:
             sys.path.insert(0, str(ROOT / "tools/release"))
             sys.dont_write_bytecode = True
             import desktop_delta
@@ -565,18 +567,26 @@ try:
             prefix = "Installed.app/Contents/" if mac else ""
             relative = "Resources/" if mac else ""
 
+            executable = ("MacOS/" if mac else "") + probe.name
+            info = plistlib.dumps(dict(CFBundleExecutable=probe.name, CFBundlePackageType="APPL",
+                                        CFBundleIdentifier="app.uniclipboard.e2e.updateprobe", LSUIElement=True))
+
             def tiny(build):
                 path = temp / f"build-{build}.tar.gz"
                 files = {
                     relative + "release-identity.json": json.dumps(
                         dict(identity, build_number=build)
                     ).encode(),
+                    executable: probe.read_bytes(),
                     relative + "shared.bin": sample,
                     relative + "version.txt": str(build).encode(),
                 }
+                if mac:
+                    files["Info.plist"] = info
                 with tarfile.open(path, "w:gz") as tar:
                     for name, content in files.items():
                         entry = tarfile.TarInfo(prefix + name)
+                        entry.mode = 0o755 if name == executable else 0o644
                         entry.size = len(content)
                         tar.addfile(entry, io.BytesIO(content))
                 sig = json.loads(run([signer, "-file", path], env=env))
@@ -608,13 +618,18 @@ try:
             real.pop("version")
             real["signature"] = json.loads(run([signer, "-file", patch_file], env=env))["signature"]
             report["delta_install"] = []
-            for mode in ("success", "wrong identity", "damaged base", "cancel"):
+            modes = ["success", "wrong identity", "damaged base", "cancel"]
+            if mac or os.name == "nt" or os.environ.get("DISPLAY"):
+                modes.append("rollback")
+            for mode in modes:
                 case = temp / mode / bundle.name
                 binary = case / probe.relative_to(bundle)
                 binary.parent.mkdir(parents=True)
                 shutil.copy2(probe, binary)
                 dest = case / "Contents/Resources" if mac else case
                 dest.mkdir(exist_ok=True)
+                if mac:
+                    (case / "Contents/Info.plist").write_bytes(info)
                 (dest / "shared.bin").write_bytes(b"broken" if mode == "damaged base" else sample)
                 (dest / "version.txt").write_text("1")
                 (dest / "release-identity.json").write_text(json.dumps(dict(identity, build_number=1)))
@@ -639,6 +654,25 @@ try:
                     time.sleep(0.05)
                 assert (dest / "version.txt").read_text() == ("1" if mode == "cancel" else "2")
                 assert (dest / "shared.bin").read_bytes() == sample
+                if mode in ("rollback", "success") and "rollback" in modes:
+                    home = case.parent / "startup"
+                    home.mkdir()
+                    startup = [binary, "-startup", home, "-version-file", dest / "version.txt"]
+                    if mode == "rollback":
+                        startup.append("-fail-start")
+                        first = subprocess.run(startup, env=probe_env, timeout=20)
+                        assert first.returncode == 73, first.returncode
+                    run(startup, env=probe_env, timeout=20)
+                    receipt = home / "started"
+                    end = time.monotonic() + 15
+                    while not receipt.exists() and time.monotonic() < end:
+                        time.sleep(0.05)
+                    expected_version = "1" if mode == "rollback" else "2"
+                    assert receipt.read_text() == expected_version
+                    assert (dest / "version.txt").read_text() == expected_version
+                    if mode == "rollback":
+                        assert (home / "mygo-rolled-back").read_text().startswith("2.0.0-build.2")
+                    report["checks"].append(f"native restart {mode} started build {expected_version}")
                 report["delta_install"].append(dict(mode=mode, transfers=state.pop("transfers")))
             report["checks"].append("standalone generation, authenticated delta installation, cancellation and fallback")
         select(valid)

@@ -834,6 +834,7 @@ func scenarioQuickPanel(t *testing.T) {
 			want string
 		}{
 			{nil, wantChord},
+			{[]string{"hold:ctrl:500ms"}, "长按 Ctrl 0.5 秒"},
 			{[]string{"hold:ctrl:2s"}, "长按 Ctrl 2 秒"},
 			{[]string{"ctrl+alt+v", "hold:shift:750ms"}, wantChord + " / 长按 Shift 0.75 秒"},
 			{[]string{}, ""},

@@ -71,14 +71,14 @@ Desktop-only settings; the CLI service stores them without acting on them.
 
 To set up a hold, use [Settings → Shortcuts → Global shortcuts](../core-features/quick-panel#custom-shortcuts). If you edit the file directly, use `hold:key:duration` in `[desktop.shortcuts]`. Only global actions accept holds. Each hold needs a single key and a positive duration with a unit, such as `2s` or `750ms`.
 
-This example keeps `Ctrl+Alt+V` and adds a 2-second hold on `Alt` on Windows or Linux with X11.
+This example keeps `Ctrl+Alt+V` and adds a half-second hold on `Alt` on Windows or Linux with X11.
 
 ```toml
 [desktop.shortcuts]
-"global.toggleQuickPanel" = ["Ctrl+Alt+V", "hold:alt:2s"]
+"global.toggleQuickPanel" = ["Ctrl+Alt+V", "hold:alt:500ms"]
 ```
 
-The list replaces the `quick_panel_shortcut` preset. On macOS, use `["Cmd+Ctrl+V", "hold:cmd:2s"]` to keep the default and add a hold on `Cmd`. Each key can have only one hold. You can still use it in a combination, but it cannot also be a global shortcut on its own. Left and right modifier keys count as the same key.
+The list replaces the `quick_panel_shortcut` preset. On macOS, use `["Cmd+Ctrl+V", "hold:cmd:500ms"]` to keep the default and add a half-second hold on `Cmd`. Each key can have only one hold. You can still use it in a combination, but it cannot also be a global shortcut on its own. Left and right modifier keys count as the same key.
 
 ## `[audit]`
 

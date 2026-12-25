@@ -2,7 +2,7 @@
 # Mode: view
 # Purpose: Add, change and remove a single-key hold alongside a regular shortcut using the Desktop editor.
 # Steps: Open the Quick Panel shortcut, switch modes, choose recommendations, edit the key and fractional seconds, save and reopen. Test cancellation, conflicts and removal.
-# Expected: The selected key and time survive reopening. Existing bindings stay usable. The editor fits a narrow window in a verbose locale.
+# Expected: Quick Panel starts at 0.5 seconds. Both suggestions use 0.5 seconds. The selected key and custom time survive reopening. Existing bindings stay usable. The editor fits a narrow window in a verbose locale.
 # Forbidden: Saving a draft, saving an invalid duration, dropping the preset, launching native windows or registering real global shortcuts.
 
 acceptance desktopui settings-shortcut-editor

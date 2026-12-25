@@ -1492,7 +1492,7 @@ func waitHoldRing(t *testing.T, home, phase string) {
 // actual role IPC. The fixture substitutes key levels and the OS display.
 func exercisePanelHolds(t *testing.T, home string, client *api.Client, status func(string) host.RoleStatus) {
 	t.Helper()
-	const short = 300 * time.Millisecond
+	const short = 500 * time.Millisecond
 	save := func(bindings ...string) {
 		t.Helper()
 		state, err := client.Config(t.Context())
@@ -1539,7 +1539,7 @@ func exercisePanelHolds(t *testing.T, home string, client *api.Client, status fu
 		}
 	}
 	write("alt", "down")
-	save("hold:alt:300ms")
+	save("hold:alt:" + short.String())
 	stable(false, short)
 	waitHoldRing(t, home, "hidden")
 	key("alt", "up")
@@ -1567,9 +1567,13 @@ func exercisePanelHolds(t *testing.T, home string, client *api.Client, status fu
 	key("alt", "down")
 	stable(false, time.Second)
 	key("alt", "up")
-	save("hold:alt:300ms")
+	save("hold:alt:" + short.String())
+	pressed := time.Now()
 	key("alt", "down")
 	eventually(t, func() bool { return status("quick-panel").Visible })
+	if elapsed := time.Since(pressed); elapsed < short {
+		t.Fatalf("Quick Panel opened after %s, before the %s hold threshold", elapsed, short)
+	}
 	waitHoldRing(t, home, "hidden")
 	stable(true, short)
 	key("alt", "up")

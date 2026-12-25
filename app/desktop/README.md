@@ -242,13 +242,13 @@ The process case uses a private service. The two native cases use an isolated cl
 
 The production host registers Command+Ctrl+V on macOS and Ctrl+Alt+V on Windows/Linux by default. Change or disable it in Settings > Quick Panel. Settings > Shortcuts reports conflicts and offers retry. The tray also opens the panel. The tray owns this shortcut. In normal mode the GUI need not be open. Lightweight GUI close also stops the tray and shortcut. Open the application icon to return.
 
-In Settings > Shortcuts, choose **+** next to a global action to keep its existing shortcuts. Choose **Hold** and select a single key. Enter the duration in seconds, for example `0.75`. The suggested two-second holds use Ctrl and Cmd on macOS or Ctrl and Alt on Windows and X11. A suggestion fills the fields. Choose **Confirm** to save. Click a saved shortcut to edit or remove it.
+In Settings > Shortcuts, choose **+** next to a global action to keep its existing shortcuts. Choose **Hold** and select a single key. Quick Panel suggests holding Ctrl or Cmd on macOS, or Ctrl or Alt on Windows and X11, for 0.5 seconds. You can enter a different duration in seconds, for example `0.75`. Choose **Confirm** to save. Click a saved shortcut to edit or remove it.
 
-To toggle Quick Panel by holding Alt (Option on macOS) for two seconds, you can also add this binding to `config.toml`.
+To toggle Quick Panel by holding Alt (Option on macOS) for half a second, you can also add this binding to `config.toml`.
 
 ```toml
 [desktop.shortcuts]
-"global.toggleQuickPanel" = ["hold:alt:2s"]
+"global.toggleQuickPanel" = ["hold:alt:500ms"]
 ```
 
 The list replaces the preset. To keep the preset, include its key combination in the same list. Use a single key and a duration for each hold, for example `hold:f8:750ms`. Helper fires once per press and leaves the key available to other applications. Holding Alt while using another key still counts. Holds work on Windows, macOS with Accessibility permission, and native X11. Wayland does not expose the required key state.

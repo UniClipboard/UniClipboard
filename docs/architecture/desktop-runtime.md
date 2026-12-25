@@ -352,6 +352,11 @@ and [Helper memory check](desktop-benchmark.md#macos-helper-memory-gate).
 The service protocol stays unchanged. [Release packages](releases.md) install
 both executables and the receipt together.
 
+During final shutdown, Helper asks the GUI, Quick Panel, standalone Cue
+and Stack to quit independently under one eight-second deadline. A GUI
+that disconnects or rejects the request cannot block the other requests.
+Restart and update preparation still report close failures to the caller.
+
 On Unix, Desktop binds each role at
 `<canonical profile>/desktop-runtime/<role>.sock`. Each address must leave
 room for the terminating NUL in the platform socket address (103 usable

@@ -563,8 +563,22 @@ func scenarioDesktopProcesses(t *testing.T) {
 		}
 	}
 	checks = append(checks, "GUI and quick-panel crashes release role ownership and permit independent recreation")
+	// A GUI already leaving its event loop can fail the first Quit request.
+	// Keep that failure deterministic while observing the other role independently.
+	closingGUI := waitRole(home, "gui")
+	closingPanel := waitRole(home, "quick-panel")
+	refuse := filepath.Join(home, "fixture-reject-gui-quit")
+	must(t, os.WriteFile(refuse, nil, 0o600))
 	must(t, command(home, "helper", "quit", nil))
 	waitGone(home, "helper", tray.PID)
+	must(t, os.Remove(refuse))
+	if waitRole(home, "gui").PID != closingGUI.PID {
+		t.Fatal("GUI refusal did not preserve the same GUI")
+	}
+	waitGone(home, "quick-panel", closingPanel.PID)
+	must(t, command(home, "gui", "quit", nil))
+	waitGone(home, "gui", closingGUI.PID)
+	checks = append(checks, "Helper shutdown closes Quick Panel even when the GUI rejects Quit")
 	if service(home).ID != external.ID {
 		t.Fatal("explicit quit stopped independently started unicd")
 	}

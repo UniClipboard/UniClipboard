@@ -851,7 +851,13 @@ func (r *trayRuntime) close() {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	if closeAll || ownsService {
-		_ = r.closeViews(ctx, desktopprocess.GUI, desktopprocess.QuickPanel, desktopprocess.Cue, desktopprocess.Stack)
+		// A GUI that initiated Quit may disconnect before replying. On final
+		// shutdown each role must get its own request within the same deadline.
+		var views sync.WaitGroup
+		for _, role := range []desktopprocess.Role{desktopprocess.GUI, desktopprocess.QuickPanel, desktopprocess.Cue, desktopprocess.Stack} {
+			views.Go(func() { _ = r.closeViews(ctx, role) })
+		}
+		views.Wait()
 	}
 	release, done := context.WithTimeout(context.Background(), 30*time.Second)
 	defer done()

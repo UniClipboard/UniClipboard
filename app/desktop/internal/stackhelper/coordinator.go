@@ -171,7 +171,7 @@ type HistoryReader interface {
 // ClipboardApplier writes one history entry to the local system clipboard
 // without triggering cross-device sync.
 type ClipboardApplier interface {
-	Apply(ctx context.Context, client *api.Client, historyID string, plain bool) (string, error)
+	ApplyLocalOnly(ctx context.Context, client *api.Client, historyID string, plain bool) (string, error)
 	Matches(marker string) bool
 }
 
@@ -618,7 +618,7 @@ func (c *Coordinator) dispatchPaste(ctx context.Context, entry Entry, direct boo
 	}
 
 	applyCtx, cancelApply := context.WithTimeout(ctx, 5*time.Second)
-	marker, err := clipboard.Apply(applyCtx, c.client, entry.HistoryID, false)
+	marker, err := clipboard.ApplyLocalOnly(applyCtx, c.client, entry.HistoryID, false)
 	cancelApply()
 	if err != nil {
 		return err

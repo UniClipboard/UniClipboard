@@ -23,6 +23,8 @@ paths:
   - app/desktop/internal/notifications
   - app/desktop/internal/cue
   - app/desktop/internal/cuehelper
+  - app/desktop/internal/cuenative
+  - internal/waylandwire
   - app/desktop/internal/quickpanel
   - app/desktop/internal/stackhelper
   - app/desktop/internal/stackui
@@ -171,9 +173,24 @@ Cue is hidden, including while another interaction suppresses it.
 
 Helper uses the notification event stream (`cue.updated`, `cue.cleared`, and
 `operations`) to reconcile the current Cue slot and active inbound receive
-transfers with the local service. The on-demand Cue role shows a non-activating
-44 DIP Floating Pill window and limits pointer input to the visible pill. For
-inbound file/directory transfers or payloads at or above 256 KiB, Cue displays
+transfers with the local service. Helper draws the confirmed state in a
+non-activating 44 DIP window. It limits pointer input to the visible pill.
+The same native session handles replacement, hover and progress. A new
+slot invalidates a pending click. Closing a slot releases its shortcut and
+drawing resources. An action that has already consumed its slot can finish
+after the window closes.
+
+`unic-desktop --cue` asks a running Helper to reconcile the service state.
+When no Helper owns the profile, the launcher can still display a standalone
+Cue with the existing service. `--cue-trigger` continues to invoke the
+service directly. The [service slot](../contracts/local-service-plugins-contract.md#action-cue-slot)
+owns the ID, expiration and atomic trigger. The launcher checks the
+background lock again after acquiring the standalone role. A Helper
+starting later asks that owner to yield and waits for its role lock.
+Only one Cue surface can own the profile. A transfer can hand its active
+send notice to the new owner.
+
+For inbound file/directory transfers or payloads at or above 256 KiB, Cue displays
 live receive progress (source device, content category, determinate/indeterminate
 bar, and byte progress, without exposing filenames or clipboard text) with a
 discard button (`POST /v1/operations/{id}/discard`). On completion, if a
@@ -182,20 +199,19 @@ morphs in place (width + cross-fade) into the Action Cue; otherwise it holds the
 completed status briefly and dismisses. When the Quick Panel queues an explicit
 outbound **Send to** request (`quickPanel.send`, `POST /v1/submissions` with
 `async=true`), it hands off a `cuehelper.SendNotice` to Helper (`send-cue`, with
-standalone fallback launching `--role cue` directly) and hides the panel. Cue
-reconciles the send operation over `/v1/events` + `/v1/operations`: fast/short
-sends display a brief green completion pill ("已发送到 …" / "Sent to …") for
+a standalone fallback that refreshes an existing Cue or starts `--role cue`)
+and hides the panel. Helper keeps the latest pending notice for up to
+15 seconds. Cue reconciles the send operation over `/v1/events` and
+`/v1/operations`. Short sends display a green completion pill ("已发送到 …" / "Sent to …") for
 1.6s, while slower/large sends display live determinate or indeterminate upload
 progress with a cancel button (`DELETE /v1/submissions/{request_id}`) before
 transitioning to the completion or failure pill. Helper preserves pending send
 notices across Quick Panel dismissal suppression and registers its Cue shortcut
-only for a confirmed visible Action Cue slot (never during receive or send
-progress), releasing the shortcut when that slot clears, hides, expires, or is
-replaced. A
-pointer action can complete after the service consumes its slot and broadcasts
-the clear event. On Windows, the shortcut and pointer action share the reveal
-executor. It quotes the validated path separately from Explorer's `/select,`
-switch so Explorer selects received items whose paths contain spaces.
+only after a matching action is visible. Opening Quick Panel or Stack
+suppresses Cue. When both close, Helper reads the current service state.
+On Windows, the shortcut and pointer action share the reveal executor.
+Explorer receives a separately quoted path with `/select,`. For a custom
+file manager, the shell opens the parent directory.
 Settings > Quick Panel exposes `desktop.cue.*` (including
 `allow_local_copy`, defaulting to false) and the six host-owned Quick Open
 toggles (`desktop.quick_open.*`), while the Plugins workspace excludes host Quick
@@ -251,9 +267,25 @@ platform keyboard. Ordinary global shortcuts and temporary Cue and Stack
 shortcuts share the native registration table. Win+V has a dedicated hook.
 Wayland uses a portal session for persistent bindings. The Helper identifies
 Wayland from `WAYLAND_DISPLAY` or `XDG_SESSION_TYPE`.
-Cue admission and host actions live in `internal/cuehelper`. Only the window
-process imports the Cue renderer. The installed Helper excludes MyGo,
-BoardUI, application window composition, search, SQL driver registration,
+
+Cue admission and host actions live in `internal/cuehelper`. The shared
+controller, layout and palette serve both the standalone view and the
+native renderer in `internal/cuenative`. Helper uses an AppKit panel and
+Core Graphics with Core Text on macOS, a layered Win32 window with GDI
+on Windows, and Cairo with Pango on Linux. Linux uses a shaped X11 window
+on a local display or a non-keyboard Wayland layer surface where supported.
+If the display cannot present a safe surface, Helper leaves the shortcut
+unbound.
+
+On macOS the first bitmap renders in parallel with panel creation. Both
+tasks use interactive priority only until the first frame completes or
+fails. Helper releases the bitmap after drawing it. Later countdown frames
+redraw only the close control. On Linux the private font map belongs to
+the visible surface. System libraries may keep mapped pages after the
+surface closes. Include those pages in the idle memory comparison.
+
+The installed Helper excludes MyGo, BoardUI, main GUI composition,
+search, SQL driver registration,
 plugin execution and telemetry exporters. It retains the full translation catalogue, native
 tray, notifications, shortcut handling, service supervision and local logs.
 It honors explicit runtime settings. The default Helper uses one Go execution
@@ -274,7 +306,7 @@ covers the entire Linux ELF file. It accounts for the native code signing
 fields on macOS and Windows. A missing, replaced or inconsistent member fails
 verification. The live IPC checks still use the complete file digest, OS peer
 PID, expected executable path, role and canonical profile. Only the installed
-Helper owns the Helper lock. The launcher image owns GUI, Quick Panel, Cue,
+Helper owns the Helper lock. The launcher image owns the role locks for GUI, Quick Panel, standalone Cue,
 Stack and Update. A matching installation suffices for standalone Quick Panel
 with an existing service, without a running Helper. See the
 [macOS sampling procedure](../../app/desktop/prototype/helper/README.md)
@@ -325,8 +357,10 @@ on demand. At dismissal, release the interaction's window, backing buffers
 and drawing caches. Stop its animation timers, polling and rendering workers.
 A late callback must not recreate a dismissed surface.
 
-* **Cue.** Helper coordinates events and pending actions. The on-demand Cue
-  role owns the renderer. A hidden Cue must not keep a renderer warm.
+* **Cue.** Helper creates the native surface only for a visible interaction.
+  Disabling, suppressing, dismissing or expiring the Cue releases its window,
+  stops animation and transfer polling, and drops drawing buffers. The
+  hot path reuses the Helper event stream without starting a Cue child.
 * **Quick Panel hold progress ring.** Reuse the configured key reader.
   Release, interruption, unbinding or activation can end a hold. When the
   last pending panel hold ends, release the surface and bitmap and stop the
@@ -393,7 +427,7 @@ It saves `audit.enabled` through the profile configuration API. The default is o
 The live view creates the workspace on enable. On disable it cancels outstanding
 requests, drops cached results and removes the workspace and shortcut. A user
 viewing Audit Log returns to History. Late replies cannot update a new workspace.
-Resident roles follow profile changes. Helper notifies running Cue and Stack
+Resident roles follow profile changes. Helper notifies running standalone Cue and Stack
 instances to reread the same setting. Disabled roles stop PID lease renewal.
 Remote resource telemetry has its own switches.
 
@@ -448,9 +482,11 @@ can aggregate older positions while retaining interval statistics. If a malforme
 decreasing timestamps, the Desktop view uses sample order for positions,
 hover, and axis labels instead of drawing a line backward.
 When `audit.enabled` is true, GUI, Helper and Quick Panel register their
-PIDs and renew the registration every 30 seconds. Cue and Stack register
-only after acquiring their process roles. Disabling collection stops renewal. Each role attempts to unregister its own PID before releasing role
-ownership on normal exit. Cue and Stack use the local performance API without
+PIDs and renew the registration every 30 seconds. Standalone Cue and Stack
+register after acquiring their process roles. Disabling collection stops
+renewal. Each process attempts to unregister its own PID on normal exit.
+Standalone Cue releases its role lock before unregistering. Standalone Cue
+and Stack use the local performance API without
 enabling remote resource telemetry. Process registration runs independently of
 telemetry settings.
 
@@ -466,8 +502,9 @@ never shift; the declarative DesignSpec suite enforces zero hover layout shift,
 pixel-change isolation outside the target/overlay, and exact unhover pixel
 restoration. The background total covers `unicd`, Helper and Quick Panel.
 A valid tick contributes zero for an absent Quick Panel. Its peaks and sample
-count describe actual readings. Cue and Stack appear separately as short-lived
-processes.
+count describe actual readings. A Cue drawn inside Helper contributes to
+the Helper reading once. Standalone Cue and Stack processes have separate
+short-lived readings.
 The period includes timestamps and a sample count; it remains available after
 GUI returns or `unicd` restarts. `chart_gaps` marks unobserved service downtime.
 The trend view breaks the line there. It does not draw a measured zero or

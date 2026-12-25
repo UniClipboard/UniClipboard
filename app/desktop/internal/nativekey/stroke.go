@@ -4,6 +4,7 @@ package nativekey
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 
 	"github.com/uniclipboard/unic/internal/desktopkeys"
@@ -47,4 +48,18 @@ func Physical(value string) Stroke {
 		}
 	}
 	return s
+}
+
+// DisplayLabel uses the macOS name for Alt without changing the stored stroke.
+func DisplayLabel(stroke string) string {
+	if runtime.GOOS == "darwin" {
+		offset := 0
+		for part := range strings.SplitSeq(stroke, "+") {
+			if strings.EqualFold(part, "alt") {
+				return stroke[:offset] + "Option" + stroke[offset+len(part):]
+			}
+			offset += len(part) + 1
+		}
+	}
+	return stroke
 }

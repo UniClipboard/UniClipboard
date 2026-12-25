@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cue"
+	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
@@ -226,11 +227,11 @@ func renderCueGateScene(t *testing.T, spec *designspec.CompiledSpec, sceneID, th
 	return nil, nil, designspec.Viewport{}, nil
 }
 
-func actionCueDesignSpecState(variant, locale string) cue.PillState {
+func actionCueDesignSpecState(variant, locale string) cuehelper.PillState {
 	tr := func(s string) string { return i18n.Translate(locale, s) }
 	switch variant {
 	case "single":
-		return cue.PillState{
+		return cuehelper.PillState{
 			Language: locale,
 			Shortcut: "Space",
 			Progress: 0.72,
@@ -243,7 +244,7 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 			},
 		}
 	case "dual":
-		return cue.PillState{
+		return cuehelper.PillState{
 			Language: locale,
 			Shortcut: "Space",
 			Progress: 0.65,
@@ -257,7 +258,7 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 			},
 		}
 	case "triple":
-		return cue.PillState{
+		return cuehelper.PillState{
 			Language: locale,
 			Shortcut: "Space",
 			Progress: 0.45,
@@ -272,12 +273,12 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 			},
 		}
 	case "receive-determinate":
-		return cue.PillState{
+		return cuehelper.PillState{
 			Language: locale,
 			AnimTime: 0.4,
-			Receive: &cue.ReceiveSnapshot{
+			Receive: &cuehelper.ReceiveSnapshot{
 				OperationID:   "op-det",
-				Phase:         cue.ReceivePhaseReceiving,
+				Phase:         cuehelper.ReceivePhaseReceiving,
 				PeerName:      "MacBook Pro",
 				ContentKind:   "file",
 				FileCount:     1,
@@ -287,12 +288,12 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 			},
 		}
 	case "receive-indeterminate":
-		return cue.PillState{
+		return cuehelper.PillState{
 			Language: locale,
 			AnimTime: 0.65,
-			Receive: &cue.ReceiveSnapshot{
+			Receive: &cuehelper.ReceiveSnapshot{
 				OperationID:   "op-indet",
-				Phase:         cue.ReceivePhaseReceiving,
+				Phase:         cuehelper.ReceivePhaseReceiving,
 				PeerName:      "iPad",
 				ContentKind:   "file",
 				FileCount:     3,
@@ -302,11 +303,11 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 			},
 		}
 	case "receive-completed":
-		return cue.PillState{
+		return cuehelper.PillState{
 			Language: locale,
-			Receive: &cue.ReceiveSnapshot{
+			Receive: &cuehelper.ReceiveSnapshot{
 				OperationID:   "op-done",
-				Phase:         cue.ReceivePhaseCompleted,
+				Phase:         cuehelper.ReceivePhaseCompleted,
 				PeerName:      "MacBook Pro",
 				ContentKind:   "file",
 				FileCount:     1,
@@ -316,11 +317,11 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 			},
 		}
 	case "receive-failed":
-		return cue.PillState{
+		return cuehelper.PillState{
 			Language: locale,
-			Receive: &cue.ReceiveSnapshot{
+			Receive: &cuehelper.ReceiveSnapshot{
 				OperationID:   "op-fail",
-				Phase:         cue.ReceivePhaseFailed,
+				Phase:         cuehelper.ReceivePhaseFailed,
 				PeerName:      "MacBook Pro",
 				ContentKind:   "directory",
 				BytesReceived: 55 << 20,
@@ -329,13 +330,13 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 			},
 		}
 	case "send-determinate":
-		return cue.PillState{
+		return cuehelper.PillState{
 			Language: locale,
 			AnimTime: 0.4,
-			Send: &cue.SendSnapshot{
+			Send: &cuehelper.SendSnapshot{
 				OperationID: "op-send-det",
 				RequestID:   "req-send-det",
-				Phase:       cue.SendPhaseSending,
+				Phase:       cuehelper.SendPhaseSending,
 				TargetName:  "MacBook Pro",
 				TargetCount: 1,
 				BytesSent:   30 << 20,
@@ -344,13 +345,13 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 			},
 		}
 	case "send-indeterminate":
-		return cue.PillState{
+		return cuehelper.PillState{
 			Language: locale,
 			AnimTime: 0.65,
-			Send: &cue.SendSnapshot{
+			Send: &cuehelper.SendSnapshot{
 				OperationID:   "op-send-indet",
 				RequestID:     "req-send-indet",
-				Phase:         cue.SendPhaseSending,
+				Phase:         cuehelper.SendPhaseSending,
 				TargetCount:   3,
 				BytesSent:     2400 * 1024,
 				TotalBytes:    0,
@@ -358,12 +359,12 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 			},
 		}
 	case "send-completed":
-		return cue.PillState{
+		return cuehelper.PillState{
 			Language: locale,
-			Send: &cue.SendSnapshot{
+			Send: &cuehelper.SendSnapshot{
 				OperationID: "op-send-done",
 				RequestID:   "req-send-done",
-				Phase:       cue.SendPhaseCompleted,
+				Phase:       cuehelper.SendPhaseCompleted,
 				TargetName:  "MacBook Pro",
 				TargetCount: 1,
 				SentCount:   1,
@@ -371,12 +372,12 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 			},
 		}
 	case "send-failed":
-		return cue.PillState{
+		return cuehelper.PillState{
 			Language: locale,
-			Send: &cue.SendSnapshot{
+			Send: &cuehelper.SendSnapshot{
 				OperationID: "op-send-fail",
 				RequestID:   "req-send-fail",
-				Phase:       cue.SendPhaseFailed,
+				Phase:       cuehelper.SendPhaseFailed,
 				TargetName:  "MacBook Pro",
 				TargetCount: 1,
 				FailedCount: 1,
@@ -388,20 +389,20 @@ func actionCueDesignSpecState(variant, locale string) cue.PillState {
 	case "morph-mid":
 		return actionCueMorphState(locale, 0.52)
 	default:
-		return cue.PillState{}
+		return cuehelper.PillState{}
 	}
 }
 
-func actionCueMorphState(locale string, morphT float32) cue.PillState {
+func actionCueMorphState(locale string, morphT float32) cuehelper.PillState {
 	tr := func(s string) string { return i18n.Translate(locale, s) }
-	return cue.PillState{
+	return cuehelper.PillState{
 		Language: locale,
 		Shortcut: "Space",
 		Progress: 0.96,
 		MorphT:   morphT,
-		PrevRecv: &cue.ReceiveSnapshot{
+		PrevRecv: &cuehelper.ReceiveSnapshot{
 			OperationID:   "op-morph",
-			Phase:         cue.ReceivePhaseCompleted,
+			Phase:         cuehelper.ReceivePhaseCompleted,
 			PeerName:      "MacBook Pro",
 			ContentKind:   "file",
 			FileCount:     1,

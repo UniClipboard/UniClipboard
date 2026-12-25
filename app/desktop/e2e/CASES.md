@@ -27,7 +27,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [desktop-diagnostic-export](cases/desktop-diagnostic-export.txtar) | process | isolated | Verify the production Desktop export action with retained logs and a pending CLI migration. |
 | [desktop-lightweight-close](cases/desktop-lightweight-close.txtar) | process | isolated | Verify the updated lightweight user intent through real role and service processes. |
 | [desktop-lightweight-invalid-config-close](cases/desktop-lightweight-invalid-config-close.txtar) | process | isolated | Verify that a bad TOML edit cannot strand tray or panel after a lightweight GUI closes. |
-| [desktop-native-processes](cases/desktop-native-processes.txtar) | native | isolated | Verify independent GUI, quick-panel, tray and service processes through native windows with an isolated directory clipboard. |
+| [desktop-native-processes](cases/desktop-native-processes.txtar) | native | isolated | Verify independent native roles and Helper-owned Cue suppression with an isolated directory clipboard. |
 | [desktop-processes](cases/desktop-processes.txtar) | process | isolated | Verify independent Desktop role lifetimes and Quick Panel hold progress through the running Helper. |
 | [event-wakeup](cases/event-wakeup.txtar) | process | isolated | Exercise actual service events, content completions and recovery through stopped production renderers. |
 | [external-sync-workflow](cases/external-sync-workflow.txtar) | native | isolated | Configure a runtime instance and pair through an external Go backend with Tailcat disabled. |

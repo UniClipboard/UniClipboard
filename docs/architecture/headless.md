@@ -66,7 +66,7 @@ The private plugin management endpoint checks configured and running instances b
 
 The product has four runtime programs and two development distributions.
 `unic` is a command-line client. `unicd` is the Engine owner and local service.
-Desktop uses `unic-helper` for the resident role and `unic-desktop` for the launcher and on-demand GUI, Quick Panel, Cue, Stack and Update roles. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-helper`, `unic-gui`, `unic-panel`, `unic-cue`, `unic-stack`, or `unic-update`) without changing `/proc/<pid>/exe`. Helper owns the optional tray, shortcuts, and notification integration. The GUI, Quick Panel, Cue, Stack and Update roles own their views. `unicd` runs independently and contains no UI toolkit.
+Desktop uses `unic-helper` for the resident role and `unic-desktop` for the launcher and on-demand GUI, Quick Panel, standalone Cue, Stack and Update roles. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-helper`, `unic-gui`, `unic-panel`, `unic-cue`, `unic-stack`, or `unic-update`) without changing `/proc/<pid>/exe`. Helper owns the optional tray, shortcuts, notifications and native Cue window. A standalone Cue remains available without Helper. `unicd` runs independently and contains no UI toolkit.
 The headless distribution includes `unic` and `unicd`.
 The desktop distribution includes those same binary files plus `unic-desktop`, `unic-helper` and the signed pairing receipt.
 Both archives expose `uniclip` as an alias of `unic`.

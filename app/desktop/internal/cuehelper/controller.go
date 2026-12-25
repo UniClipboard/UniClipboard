@@ -1,4 +1,4 @@
-package cue
+package cuehelper
 
 import (
 	"sync"
@@ -70,6 +70,22 @@ func (s PillState) IsMorphing() bool {
 	return s.Slot != nil && s.PrevRecv != nil && s.MorphT < 1
 }
 
+// ActionOpacity is shared by drawing, hit testing and shortcut admission.
+// The first part of a receive-to-action morph still shows only the receipt.
+func (s PillState) ActionOpacity() float32 {
+	if s.Slot == nil || len(s.Slot.Actions) == 0 {
+		return 0
+	}
+	if !s.IsMorphing() {
+		return 1
+	}
+	opacity := EaseOutMorph((s.MorphT - .12) / .88)
+	if opacity < .01 {
+		return 0
+	}
+	return opacity
+}
+
 // IsReceiveMode reports whether the pill is currently displaying receive state
 // (receiving, completed, or failed) rather than an Action Cue.
 func (s PillState) IsReceiveMode() bool {
@@ -100,6 +116,18 @@ func NewController(defaultDuration time.Duration, shortcut string, onKeepAlive f
 func (c *Controller) SetLanguage(lang string) {
 	c.mu.Lock()
 	c.language = lang
+	c.mu.Unlock()
+}
+
+func (c *Controller) configure(prefs Preferences) {
+	c.mu.Lock()
+	c.language, c.shortcut = prefs.Language, prefs.Shortcut
+	c.mu.Unlock()
+}
+
+func (c *Controller) clearPending() {
+	c.mu.Lock()
+	c.pendingSlot = nil
 	c.mu.Unlock()
 }
 
@@ -313,7 +341,7 @@ func (c *Controller) SetHovered(hovered bool, now time.Time) {
 // Tick advances the state machine and reports whether the Cue has expired or
 // been closed.
 func (c *Controller) Tick(now time.Time) bool {
-	expired, _ := c.advance(now)
+	expired, _ := c.Advance(now)
 	return expired
 }
 
@@ -334,7 +362,8 @@ func (c *Controller) NeedsFastTick() bool {
 	return c.slot == nil && c.receive == nil && c.send != nil && c.send.Phase == SendPhaseSending
 }
 
-func (c *Controller) advance(now time.Time) (expired, changed bool) {
+// Advance updates a visible frame and reports expiration and visual changes.
+func (c *Controller) Advance(now time.Time) (expired, changed bool) {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -344,10 +373,7 @@ func (c *Controller) advance(now time.Time) (expired, changed bool) {
 		now = time.Now()
 	}
 	c.ensureAnimOriginLocked(now)
-	newAnim := now.Sub(c.animOrigin).Seconds()
-	if newAnim != c.animTime {
-		c.animTime = newAnim
-	}
+	c.animTime = now.Sub(c.animOrigin).Seconds()
 
 	// 1. Receive-only or Send-only states
 	if c.slot == nil {
@@ -372,11 +398,8 @@ func (c *Controller) advance(now time.Time) (expired, changed bool) {
 	var renewID string
 	var fn func(string)
 	if c.hovered {
-		if c.onKeepAlive != nil && !now.IsZero() {
-			interval := c.total / 2
-			if interval < 500*time.Millisecond {
-				interval = 500 * time.Millisecond
-			}
+		if c.onKeepAlive != nil {
+			interval := max(c.total/2, 500*time.Millisecond)
 			if c.lastKeepAlive.IsZero() || now.Sub(c.lastKeepAlive) >= interval {
 				c.keepAliveFor = c.slot.CueID
 				c.lastKeepAlive = now

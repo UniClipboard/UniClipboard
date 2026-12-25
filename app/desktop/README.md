@@ -1,6 +1,6 @@
 # Desktop application
 
-`unic-desktop` launches the independent `unic-helper` executable on macOS, Linux and Windows. GUI, Quick Panel, Cue, Stack and Update use separate on-demand `unic-desktop` processes. Helper owns global shortcuts, notifications, login registration, and the optional system tray. Cue and Stack run on demand and register their PIDs only with the local Audit Performance service while active. The Update role owns the independent update window. Desktop enables the native clipboard adapter in unicd on supported macOS, Windows and Linux sessions.
+`unic-desktop` launches the independent `unic-helper` executable on macOS, Linux and Windows. GUI, Quick Panel, Stack and Update use separate on-demand launcher processes. Helper owns global shortcuts, notifications, login registration, and the optional system tray. Helper draws Cue in a temporary native window and releases it on dismissal. A standalone Cue and Stack report their own PIDs to Audit Performance only while running. The Update role owns the independent update window. Desktop enables the native clipboard adapter in unicd on supported macOS, Windows and Linux sessions.
 `unicd` runs separately and owns Engine, history, configuration, networking, and Desktop update checks.
 The UI-free `unic` CLI and `unicd` live in [the service application](../service/README.md).
 See [headless architecture](../../docs/architecture/headless.md) and the [local service contract](../../docs/contracts/local-service-contract.md).
@@ -17,9 +17,11 @@ unic-desktop --quick-panel / --role quick-panel --+
 | Path | Responsibility |
 |---|---|
 | `build` | Build the launcher, private Helper and pairing receipt together |
-| `cmd/unic-desktop` | Public launcher, GUI, Quick Panel, Cue, Stack and Update roles |
+| `cmd/unic-desktop` | Public launcher, GUI, Quick Panel, standalone Cue, Stack and Update roles |
 | `cmd/unic-helper` | Private entry point for the installed resident process |
 | `internal/helper` | Tray actions, shortcut policy, service supervision and session lifecycle |
+| `internal/cuehelper` | Cue admission, countdown, transfer state, temporary shortcut and host actions |
+| `internal/cuenative` | Helper's native Cue window, drawing, input and teardown |
 | `internal/resident` | Native event loop, tray, hotkeys, notifications and receive sound |
 | `internal/nativekey` | Platform key mapping for shortcut registration, opening-key capture and hold sampling |
 | `internal/desktophost` | Shared role startup, activation payloads, clipboard adapters and resource reporting |

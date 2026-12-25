@@ -1,0 +1,213 @@
+// Package cuenative draws a transient Cue with system drawing and text APIs.
+// All methods except the platform event readers run on the resident thread.
+package cuenative
+
+import (
+	"math"
+
+	cue "github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
+	"github.com/uniclipboard/unic/app/desktop/internal/resident"
+)
+
+const (
+	height     = cue.PillHeight
+	radius     = height / 2
+	closeSize  = cue.CircularButtonSize
+	button     = cue.PrimaryButtonHeight
+	outside    = -2
+	background = -1
+	dismiss    = 3
+)
+
+type pointerEvent int
+
+const (
+	move pointerEvent = iota
+	down
+	up
+	leave
+)
+
+type control struct {
+	x, w float64
+}
+
+type surface struct {
+	platform
+	changed, countdown bool
+	mode               string
+	input              cue.Input
+	state              cue.PillState
+	colors             cue.Palette[ink]
+	width              float64
+	controls           [4]control
+	hot, pressed       int
+	language           string
+	closed             bool
+}
+
+// Open allocates only a visible session. The first presentation creates the
+// native window using its final size, content and hit regions.
+func Open(input cue.Input) cue.Surface {
+	return &surface{input: input, pressed: outside, hot: outside}
+}
+
+func (w *surface) Present(state cue.PillState, mode string) bool {
+	if w.closed {
+		return false
+	}
+	if state.Language == "" {
+		if w.language == "" {
+			w.language = i18n.ResolveLanguage("", resident.PreferredLanguages())
+		}
+		state.Language = w.language
+	}
+	w.changed = !sameContent(state, w.state) || (state.ActionOpacity() > 0) != (w.state.ActionOpacity() > 0)
+	// While counting down, the close control is the only animated region.
+	w.countdown = !w.changed && state.Slot != nil && !state.IsMorphing() && !w.state.IsMorphing() &&
+		state.Shortcut == w.state.Shortcut && state.Language == w.state.Language && mode == w.mode
+	w.mode = mode
+	if w.changed {
+		w.pressed = outside
+	}
+	w.state = state
+	width := float64(cue.EstimatePillWidth(state))
+	if state.IsMorphing() {
+		start := float64(cue.EstimateReceivePillWidth(state.Language, state.PrevRecv))
+		end := float64(cue.EstimateActionPillWidth(state.Slot, state.Shortcut))
+		width = math.Round(start + (end-start)*float64(cue.EaseOutMorph(state.MorphT)))
+	}
+	return w.present(width, mode)
+}
+
+func sameContent(a, b cue.PillState) bool {
+	switch {
+	case a.Slot != nil:
+		return b.Slot != nil && a.Slot.CueID == b.Slot.CueID
+	case a.IsReceiveMode():
+		return b.IsReceiveMode() && a.Receive.OperationID == b.Receive.OperationID && a.Receive.Phase == b.Receive.Phase
+	case a.IsSendMode():
+		return b.IsSendMode() && a.Send.OperationID == b.Send.OperationID && a.Send.Phase == b.Send.Phase
+	}
+	return false
+}
+
+func (w *surface) Close() {
+	if w.closed {
+		return
+	}
+	w.closed = true
+	w.close()
+	w.state = cue.PillState{}
+	w.input = cue.Input{}
+}
+
+func (w *surface) layout(width float64, dark bool) {
+	w.colors = cue.PaletteFor(dark, rgba)
+	w.width = width
+	w.controls = [4]control{dismiss: {width - 6 - closeSize, closeSize}}
+	if w.state.ActionOpacity() == 0 {
+		return
+	}
+	actions := w.state.Slot.Actions
+	n := min(len(actions), dismiss)
+	// Preserve the close target and equal minimum action targets. When a
+	// translated label needs more space, the OS truncates only the text.
+	room := width - 12 - closeSize - 6
+	if n > 1 {
+		room -= 17 + 6*float64(n-2)
+	}
+	// Distribute any shortage among the translated labels instead of
+	// truncating only the last action.
+	minimum := min(56.0, room/float64(n))
+	extra := room - minimum*float64(n)
+	total := float64(0)
+	for i, a := range actions[:n] {
+		weight := max(0, float64(cue.ActionWidth(a.Title, w.state.Shortcut, i == 0))-minimum)
+		w.controls[i].w = weight
+		total += weight
+	}
+	x := float64(6)
+	for i := range n {
+		if i == 1 {
+			x += 17
+		} else if i > 1 {
+			x += 6
+		}
+		size := room
+		if i+1 < n {
+			size = minimum
+			if total > 0 {
+				size += math.Floor(extra * w.controls[i].w / total)
+			}
+		}
+		w.controls[i] = control{x, size}
+		x += size
+		room -= size
+	}
+}
+
+func inside(x, y, width, h float64) bool {
+	r := h / 2
+	dx, dy := max(0, r-x, x-width+r), y-r
+	return dx*dx+dy*dy <= r*r
+}
+
+func (w *surface) hit(x, y float64) int {
+	if !inside(x, y, w.width, height) {
+		return outside
+	}
+	for i, c := range w.controls {
+		h := float64(button)
+		if i == dismiss {
+			h = closeSize
+		}
+		if c.w > 0 && inside(x-c.x, y-(height-h)/2, c.w, h) {
+			return i
+		}
+	}
+	return background
+}
+
+func (w *surface) pointer(kind pointerEvent, x, y float64) {
+	if w.closed {
+		return
+	}
+	hit := w.hit(x, y)
+	if kind == leave {
+		hit = outside
+	}
+	prev := w.hot
+	w.hot = hit
+	if (prev == outside) != (hit == outside) {
+		w.input.Hover(hit != outside)
+	}
+	pressed := w.pressed
+	switch kind {
+	case down:
+		w.pressed = hit
+	case leave:
+		w.pressed = outside
+	case up:
+		w.pressed = outside
+		if pressed == hit && hit >= 0 {
+			w.activate(hit)
+			return
+		}
+	}
+	if prev != hit {
+		w.invalidate()
+	}
+}
+
+func (w *surface) activate(index int) {
+	if w.closed {
+		return
+	}
+	if index == dismiss {
+		w.input.Dismiss()
+	} else if slot := w.state.Slot; w.state.ActionOpacity() > 0 && index >= 0 && index < len(slot.Actions) {
+		w.input.Activate(slot.CueID, slot.Actions[index].Key)
+	}
+}

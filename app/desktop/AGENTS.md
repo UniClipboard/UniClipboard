@@ -2,7 +2,7 @@
 
 > **Before any Helper change**, read the [Helper UI memory rule](../../docs/architecture/desktop-runtime.md#helper-ui-idle-memory).
 > This includes `cmd/unic-helper`, `internal/helper`, `internal/resident`,
-> `internal/cuehelper`, `internal/quickpanel` and shared dependencies.
+> `internal/cuehelper`, `internal/cuenative`, `internal/quickpanel` and shared dependencies.
 > Cue, the Quick Panel hold progress ring and other host UI interactions
 > must add near-zero resident memory while hidden. For UI changes, verify
 > [idle memory before first display and after repeated use](../../docs/architecture/desktop-benchmark.md#helper-ui-idle-memory-checks).

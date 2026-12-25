@@ -347,6 +347,22 @@ macOS ARM64 gate still applies. Passing it alone cannot establish near-zero cost
    so moving the cost cannot count as a saving. Keep the raw samples and
    replay steps. Mark missing evidence as unverified.
 
+For the [signed Cue workload](../../app/desktop/prototype/helper/README.md#reproduce),
+use the following acceptance targets.
+
+- Keep the hidden Helper delta within the matched idle variation before and
+  after repeated display. Release the native window, drawing resources and
+  animation timer on close. Confirm the original Helper PID survives.
+- Target less than 16 ms from receipt of `cue.updated` on the Helper event
+  stream to the first matching frame submitted by the native renderer.
+  Report the first display, later opens and replacement separately. This
+  measures application presentation. Physical display scanout is unmeasured.
+  Exclude deliberate suppression and transfer completion holds from this
+  latency workload. Report missed or unmatched events.
+- Do not launch the standalone Cue role when Helper owns the interaction.
+  Compare simultaneous Helper, Cue and `unicd` memory at the same phases.
+  Count each live PID once. The visible sum should decrease.
+
 ### macOS Desktop idle memory gate
 
 Run `./bench run desktop.idle-memory --json` from a signed-in macOS ARM64 desktop.

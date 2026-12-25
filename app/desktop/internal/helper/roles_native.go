@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/cuenative"
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/lifecycle"
@@ -22,6 +23,7 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/internal/servicelaunch"
 )
 
 func runTray(settings *config.Manager, background bool) (resultErr error) {
@@ -110,17 +112,17 @@ func runTray(settings *config.Manager, background bool) (resultErr error) {
 // initOverlays installs the coordinators before the first IPC request can arrive.
 func (r *trayRuntime) initOverlays() {
 	ctx, settings := r.ctx, r.settings
-	r.cue = cuehelper.New(r.dir, r.socket, r.client(), func() config.DesktopCue {
-		value := settings.Current().Desktop.Cue
+	r.cue = cuehelper.New(r.client(), func() cuehelper.Preferences {
+		value := settings.Current().Desktop
 		r.mu.Lock()
-		blocked := r.paused || r.retiring
+		blocked := !r.state.Ready || r.paused || r.retiring
 		r.mu.Unlock()
 		if blocked {
 			disabled := false
-			value.Enabled = &disabled
+			value.Cue.Enabled = &disabled
 		}
-		return value
-	}, &resident.Keys)
+		return cuehelper.Preferences{DesktopCue: value.Cue, Language: value.Language, ColorMode: value.ColorMode}
+	}, &resident.Keys, cuenative.Open)
 	stackSyncCh := make(chan stackhelper.Snapshot, 8)
 	r.stack = stackhelper.New(stackhelper.Options{
 		Registrar: &resident.Keys, RunOnMain: resident.Post,
@@ -163,19 +165,41 @@ func (r *trayRuntime) initOverlays() {
 	}()
 }
 
+// The Helper already holds the profile's background lock. An older
+// standalone Cue can still be visible. Retire it once, outside the event
+// thread, and wait for the real role lock before admitting a native window.
+func (r *trayRuntime) runCues(ctx context.Context) {
+	requested := false
+	err := servicelaunch.Wait(ctx, func() (bool, error) {
+		held, err := desktopprocess.StandaloneCueOwnsLock(r.dir)
+		if err != nil || !held {
+			return !held, err
+		}
+		if !requested {
+			call, cancel := context.WithTimeout(ctx, time.Second)
+			defer cancel()
+			var notice cuehelper.SendNotice
+			if desktopprocess.Call(call, r.dir, desktopprocess.Cue, "handoff", nil, &notice) == nil {
+				requested = true
+				if notice.OperationID != "" && r.cue.PendingSend() == nil {
+					r.cue.NotifySend(notice)
+				}
+			}
+		}
+		return false, nil
+	})
+	if err == nil {
+		r.cue.Run(ctx)
+	}
+}
+
 func (r *trayRuntime) nativeCommand(call context.Context, command string, raw json.RawMessage) (any, error) {
 	switch command {
-	case "cue-visible", "cue-hidden":
-		var in cuehelper.Visibility
-		if err := json.Unmarshal(raw, &in); err != nil || in.CueID == "" {
-			return nil, errors.New("missing cue_id")
-		}
-		if command == "cue-hidden" {
-			r.cue.Hidden(in.CueID)
-		} else {
-			r.cue.Wake()
-		}
+	case "cue-refresh":
+		r.cue.Wake()
 		return nil, nil
+	case "cue-status":
+		return r.cue.Status(), nil
 	case "take-opening":
 		var req host.PanelActivation
 		if err := json.Unmarshal(raw, &req); err != nil {
@@ -198,8 +222,6 @@ func (r *trayRuntime) nativeCommand(call context.Context, command string, raw js
 		}
 		r.cue.NotifySend(notice)
 		return nil, nil
-	case "cue-send-status":
-		return r.cue.PendingSend(), nil
 	case "stack-start":
 		var req stackhelper.StartRequest
 		if len(raw) > 0 {
@@ -320,7 +342,6 @@ func (r *trayRuntime) startNative(reporter *resourcereport.Reporter, notifier *n
 	trayCtrl = setupTray(ctx, settings.Current().Desktop)
 	trayCtrl.updateUpdateCheck(r.currentUpdater().Supported)
 	stopWake := watchSystemWake(ctx, r.socket)
-	go r.cue.Run(ctx)
 	go r.stack.Run(ctx)
 	resident.OnWillQuit(func() {
 		r.stack.Stop()
@@ -405,7 +426,9 @@ func (r *trayRuntime) watchSettings(trayCtrl *trayController, reporter *resource
 	settings.OnChange = func(previous, current config.Config, err error) {
 		if err == nil {
 			if previous.Desktop.Cue.EnabledOrDefault() != current.Desktop.Cue.EnabledOrDefault() ||
-				previous.Desktop.Cue.Shortcut != current.Desktop.Cue.Shortcut {
+				previous.Desktop.Cue.Shortcut != current.Desktop.Cue.Shortcut ||
+				previous.Desktop.Language != current.Desktop.Language ||
+				previous.Desktop.ColorMode != current.Desktop.ColorMode {
 				r.cue.Wake()
 			}
 			if previous.Desktop.Stack.DisplayModeOrDefault() != current.Desktop.Stack.DisplayModeOrDefault() ||

@@ -224,8 +224,10 @@ In the isolated Tailcat scenario, the existing negotiated endpoint callback supp
 The host installs an inert factory with `RegisterLANBrowser`. A permitted
 `discovery.Native` run passes one interface name and a fresh sink to
 `Browse`. The sink identifies the network generation. An unavailable browser
-returns no operation or reports `Unavailable`. Neither case requests permission,
-starts an automatic retry, nor changes stored authorizations.
+returns no operation or reports `Unavailable`. Native failures may report
+`Failed(code, denied)` instead. The first terminal callback retires the sink.
+The adapter does not request permission, restart itself or change stored
+authorizations.
 
 `Found` carries a random 32-hex instance, a literal address, a port, a pairing
 flag and a positive lifetime in seconds. The link limits lifetime to 120 seconds

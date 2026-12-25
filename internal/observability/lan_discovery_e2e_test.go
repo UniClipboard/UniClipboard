@@ -43,8 +43,8 @@ func TestLANDiscoveryLocalLogEndToEnd(t *testing.T) {
 	roots.AddCert(sink.Certificate())
 	c.logs.transport.TLSClientConfig.RootCAs = roots
 	log := c.Logger().With("address", "private-marker")
-	log.Warn("sync.lan_discovery", "stage", "socket", "family", "ipv6", "reason", "in_use", "error", "private-marker")
-	log.Warn("sync.lan_discovery", "stage", "private-marker", "family", "ipv4", "reason", "unavailable")
+	log.Warn("sync.lan_discovery", "stage", "socket", "family", "ipv6", "reason", "in_use", "operation", "bind", "errno", "48", "error", "private-marker", "native_code", "private-marker")
+	log.Warn("sync.lan_discovery", "stage", "private-marker", "family", "ipv4", "reason", "unavailable", "operation", "bind", "errno", "48")
 	log.Warn("config.rejected", "code", "invalid_argument")
 	if !c.FlushLocal(t.Context()) || c.logs.forceFlush(t.Context()) != nil {
 		t.Fatal("log flush failed")
@@ -61,7 +61,7 @@ func TestLANDiscoveryLocalLogEndToEnd(t *testing.T) {
 		}
 		if entry["msg"] == "sync.lan_discovery" {
 			count++
-			if len(entry) != 6 || entry["level"] != "WARN" || entry["stage"] != "socket" || entry["family"] != "ipv6" || entry["reason"] != "in_use" {
+			if len(entry) != 8 || entry["operation"] != "bind" || entry["errno"] != "48" || entry["level"] != "WARN" || entry["stage"] != "socket" || entry["family"] != "ipv6" || entry["reason"] != "in_use" {
 				t.Fatal("unexpected LAN warning")
 			}
 		}

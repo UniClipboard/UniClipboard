@@ -1065,5 +1065,5 @@ The mobile hosts register passive Android NSD and iOS Bonjour factories through
 `bindings/mobile`. The [browser contract](../contracts/identity-protocol.md#isolated-mobile-browser)
 routes transient observations through `internal/landirect` to the Engine discovery
 link. Registration does not start a browser, advertise a service or prompt for
-permission. Only the Expo test variant with `UNIC_MDNS_E2E=1` declares the
-test Bonjour service. Production does not start this source.
+permission. The main iOS app declares `_uniclip._tcp`. A native browser reports
+its first terminal status through the sink for [local diagnosis](../contracts/observability-contract.md#41-结构与筛选).

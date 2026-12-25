@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -208,7 +209,11 @@ func (s *Service) Register(mux *http.ServeMux) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"ok":true}`))
+		// Cancellation can close the server before net/http writes a final
+		// chunk. Make the flushed acknowledgement a complete response.
+		const ack = `{"ok":true}`
+		w.Header().Set("Content-Length", strconv.Itoa(len(ack)))
+		_, _ = io.WriteString(w, ack)
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
 		}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -271,7 +272,13 @@ func startProcess(ctx context.Context, dir, socket, executable string, normal, t
 		cmd.Args = append(cmd.Args, "--desktop-owned")
 		cmd.Stdin = read
 	}
-	err = cmd.Start()
+	pid, exit, err := startAgent(ctx, executable, dir, socket, read, traceStartup)
+	if err == nil && exit == nil {
+		err = cmd.Start()
+		if err == nil {
+			pid = cmd.Process.Pid
+		}
+	}
 	if endSpawn != nil {
 		endSpawn(err)
 		endSpawn = nil
@@ -282,7 +289,16 @@ func startProcess(ctx context.Context, dir, socket, executable string, normal, t
 		}
 		return nil, err
 	}
-	go func() { p.err = cmd.Wait(); close(p.done) }()
+	if exit != nil {
+		p.cmd = nil
+		go func() {
+			_, p.err = io.Copy(io.Discard, exit)
+			_ = exit.Close()
+			close(p.done)
+		}()
+	} else {
+		go func() { p.err = cmd.Wait(); close(p.done) }()
+	}
 	readyCtx, readyCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer readyCancel()
 	var endReady func(error)
@@ -293,7 +309,7 @@ func startProcess(ctx context.Context, dir, socket, executable string, normal, t
 	err = servicelaunch.Wait(readyCtx, func() (bool, error) {
 		select {
 		case <-p.done:
-			if cmd.ProcessState.ExitCode() == servicelaunch.ExitDesktopLogUnavailable {
+			if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == servicelaunch.ExitDesktopLogUnavailable {
 				return false, errors.New("unicd could not open desktop-daemon.log")
 			}
 			if p.err != nil {
@@ -305,7 +321,7 @@ func startProcess(ctx context.Context, dir, socket, executable string, normal, t
 		probeCtx, probeCancel := context.WithTimeout(readyCtx, time.Second)
 		defer probeCancel()
 		instance, err := c.Service(probeCtx)
-		ready := err == nil && instance.PID == cmd.Process.Pid && instance.Directory == dir && instance.Mode == mode
+		ready := err == nil && instance.PID == pid && instance.ID != "" && instance.Directory == dir && instance.Mode == mode && !instance.Retiring
 		if ready {
 			p.instance = instance
 		} else if err == nil && traceStartup && !reportedMismatch {
@@ -327,7 +343,7 @@ func startProcess(ctx context.Context, dir, socket, executable string, normal, t
 	return p, nil
 }
 
-// Done closes when the child terminates, including after an ownership release.
+// Done closes when the service terminates, including after an ownership release.
 func (p *Process) Done() <-chan struct{} { return p.done }
 
 // StopOnExit serializes Desktop exit with CLI login registration and startup.
@@ -417,13 +433,16 @@ func (p *Process) Stop() error {
 	}
 	if p.owner != nil {
 		_ = p.owner.Close()
-	} else {
+	} else if p.cmd != nil {
 		_ = p.cmd.Process.Kill()
 	}
 	select {
 	case <-p.done:
 		return p.err
 	case <-time.After(12 * time.Second):
+		if p.cmd == nil {
+			return errors.New("launch agent did not retire after owner exit")
+		}
 		_ = p.cmd.Process.Kill()
 	}
 	select {

@@ -25,7 +25,7 @@ const info = `<?xml version="1.0" encoding="UTF-8"?>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSBonjourServices</key><array><string>_unic._udp</string></array>
+<key>NSBonjourServices</key><array><string>_uniclip._tcp</string></array>
 <key>NSLocalNetworkUsageDescription</key><string>Discover your devices and sync clipboard content over your local network.</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>

@@ -23,6 +23,7 @@ import (
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/internal/servicelaunch"
 )
 
 // Cue and Stack have no configuration watcher. Ask only running roles to
@@ -258,6 +259,10 @@ func (r *trayRuntime) startMeasured(ctx context.Context, mode host.StartMode, st
 	}
 	benchstartup.Mark(benchstartup.ServiceStart)
 	service, err := lifecycle.AcquireService(ctx, r.dir, r.socket, r.executable, setupflow.CheckAdmission, startup.serviceReady)
+	if errors.Is(err, servicelaunch.ErrBackgroundApproval) {
+		// The user must enable the job before an explicit retry.
+		r.wanted = false
+	}
 	if err != nil {
 		return err
 	}

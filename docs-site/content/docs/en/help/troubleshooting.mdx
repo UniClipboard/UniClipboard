@@ -5,6 +5,14 @@ description: Causes and fixes for common sync, connection, image, file, and CLI 
 
 If Unic fails to start or stops syncing, follow [Export diagnostic logs](./export-diagnostic-logs) to save a ZIP from each involved device. For CLI status checks, see [Diagnostics and Logs](../reference/diagnostics).
 
+## Unic asks to run in the background on macOS
+
+If you see this message at startup, Unic waits for you to grant permission and retry.
+
+1. In **System Settings**, search for **Login Items** and open it.
+2. Allow **UniClipboard** to run in the background. You can leave Unic’s **Launch at login** setting unchanged.
+3. Return to Unic and click **Retry** on the **Could not start the app** screen.
+
 ## Content is not syncing to other devices
 
 If the sender shows **Stored on relay**, the item may still be waiting for pickup. On the receiving phone, pull down on the Unic home screen to [check for pending items](../core-features/hybrid-relay#catch-up-after-an-outage).
@@ -29,7 +37,7 @@ If the item is still missing, check the following in the desktop or mobile app.
 ## A new device never appears
 
 - **Check pending approvals**: Devices added with a pairing code only appear after both sides approve. On Desktop, open **Devices → Pending requests**, verify the fingerprint, and confirm.
-- **Using nearby discovery**: Open **Add device** on both devices and allow local network access. See [Devices & Pairing](../core-features/devices).
+- **Using nearby discovery**: Open **Add device** on both devices and allow local network access. On a Mac, check [Local Network permissions](#cannot-establish-lan-direct-connection-on-macos-15-local-network-privacy). See [Devices & Pairing](../core-features/devices).
 - **Using a 6-digit code** requires access to the pairing code service (`rendezvous_url`). If the code and QR code disappear on desktop and automatic renewal fails, click **Refresh**. If the service is unreachable, [use a full ticket](../core-features/devices#method-3-full-ticket-without-a-server).
 - **Approve via CLI**: Run `unic device list` to see pending requests, then run `unic device approve`.
 
@@ -77,13 +85,16 @@ Android only allows the active VPN app itself to bypass the tunnel, so Unic cann
 
 ## Cannot establish LAN direct connection on macOS 15+ (Local Network privacy)
 
-macOS 15 (Sequoia) and later strictly enforce Local Network privacy for apps and their background services. Without permission, macOS silently drops LAN UDP packets, which can route P2P traffic through a distant DERP relay even on the same Wi-Fi with no VPN.
+Unic uses Bonjour to find nearby devices on your Mac. macOS manages local network access separately from permission to run in the background.
 
-To fix this:
+1. Connect both devices to the same local network. For a new pairing, open **Add device** on both devices. If macOS asks for local network access, allow it.
+2. Open **System Settings → Privacy & Security → Local Network**. Check that your current installation of **Unic** or **UniClipboard** has access.
+3. macOS may request local network access separately for the background service. The service may appear as `unicd`, but the name varies by system. If you see a separate entry, confirm it belongs to your current Unic installation before enabling it too.
+4. Return to Unic. If you see **Nearby pairing unavailable**, click **Retry**. For an already paired device, click **Devices → Refresh Status**.
 
-1. Open **System Settings → Privacy & Security → Local Network** and make sure **Unic** / **UniClipboard** is enabled.
-2. If you upgraded from v1 or an earlier build, macOS may list multiple **Unic** / **UniClipboard** entries—enable **all** of them.
-3. Open the Unic main window once so macOS associates permission with the current app bundle. Then enable **Local audit and performance statistics** in **Settings → Diagnostics & Privacy**, resend an item, and confirm **LAN Direct** or **P2P · UDP direct** in the desktop [Audit Log](../core-features/audit-log).
+For devices already approved for LAN Direct, Unic automatically retries discovery after temporary failures. If macOS denies access, Unic waits until you refresh the status or the network changes before trying again.
+
+To check the actual transfer route, turn on **Local audit and performance statistics** in **Settings → Diagnostics & Privacy**. Send an item and check whether the [Audit Log](../core-features/audit-log) shows **LAN Direct**.
 
 ## An image appears twice or does not sync when copied again
 

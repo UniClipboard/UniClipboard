@@ -21,6 +21,8 @@ unic doctor        # 对配置档与后台服务执行只读体检
 - **格式**：JSON Lines（`segment-*.jsonl`），单段上限 4 MiB，总计上限 20 MiB，保留 7 天。
 - **隐私**：日志绝不包含剪贴板正文、设备地址、配对票据或其他秘密。
 
+如果找不到附近设备，请在本机日志中搜索 `sync.lan_discovery`。警告中的 `reason` 为 `denied` 时，请先检查[本地网络权限](../help/troubleshooting#macos-15-上同一局域网无法直连本地网络权限)。系统提供错误码时，可在 `native_code` 或 `errno` 中查看。Unic 不会通过遥测上传这些记录。
+
 如果复制后没有生成历史记录，可以在桌面端本机日志中搜索 `desktop.clipboard_capture` 事件：
 
 ```bash

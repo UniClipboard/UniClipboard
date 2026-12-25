@@ -199,7 +199,10 @@ devices and Simulator. The host, Share and Keyboard share the App Group
 `group.app.uniclipboard.UniClipboard.incoming-share` for the same data.
 The Android development package is `app.uniclipboard.android.dev`.
 
-Both iOS build variants declare local network usage and `_uniclip._tcp`.
+The macOS desktop and both iOS build variants declare local network usage
+and `_uniclip._tcp`. The GUI requests local network access. The running
+service handles discovery failures independently. Apple hosts publish via
+Bonjour and keep the existing iOS multicast entitlement.
 Raw multicast requires the multicast entitlement in the signing profile
 and signed app. The iOS sheet treats an Engine `denied` result as unavailable
 discovery. A missing link or failed startup can produce the same result.

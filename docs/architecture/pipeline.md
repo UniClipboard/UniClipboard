@@ -354,7 +354,16 @@ The LAN transport records [both authenticated listeners](../../engine/internal/t
 
 The [mDNS adapter](../../engine/internal/transport/lan/discovery/mdns.go) opens separate sockets for browsing and responding on an eligible interface. The IPv6 listener joins the selected interface without a zone on its wildcard bind. Outgoing link-local datagrams use that interface as their destination zone. Both sockets check the receiving interface and source port before DNS parsing. The [Windows reader](../../engine/internal/transport/lan/discovery/packet_info_windows.go) enables Winsock packet information for the selected address family and reads the interface index with each datagram. It discards incomplete datagrams and missing or invalid control messages. [Other platforms](../../engine/internal/transport/lan/discovery/packet_info_other.go) use the corresponding `x/net` control message. `Link.Run` owns the browser and its source-local observations. `Link.Advertise` owns the listener announcement and replies to queries even with no browser. Each operation ends on its own cancellation or link retirement.
 
-A failed LAN listener setup or a terminal error from the built-in mDNS responder or browser can produce a [local warning](../../engine/internal/transport/lan/discovery/diagnostics.go). Native browser failures are outside this diagnostic. The [log handler](../../internal/observability/logs.go) accepts only the stage, address family and failure category listed in the [local logging rules](../contracts/observability-contract.md#41-结构与筛选). Cancellation and ineligible windows are silent.
+For previously authorized devices the listener, browser and advertiser
+[retry independently](../../engine/internal/transport/lan/discovery/presence.go).
+A transient failure waits one second, doubling to 30 seconds. A permission
+denial waits for a refresh or a network change. A same-link notification
+wakes waiting discovery tasks without replacing a healthy listener or an
+authenticated session. Losing the link, withdrawing demand and stopping the
+runtime cancel the corresponding waits. A temporary pairing window retains
+its own lifetime and never extends approval.
+
+A failed LAN listener setup or a terminal error from the built-in mDNS responder or browser can produce a [local warning](../../engine/internal/transport/lan/discovery/diagnostics.go). Terminal native browser failures use the same local diagnostic. The [log handler](../../internal/observability/logs.go) accepts only the diagnostic fields listed in the [local logging rules](../contracts/observability-contract.md#41-结构与筛选). Cancellation and ineligible windows are silent.
 
 The [DNS-SD resolver](../../engine/internal/transport/lan/discovery/dnssd.go) scopes split answers to a sender within one IPv4 or IPv6 browser. No partial bundle becomes a dial target. A pairing-only run ends at its deadline. With authorization the responder rotates to paired-only mode. The caller owns demand and cancels obsolete authorization snapshots. Mobile registration installs a Bonjour or NSD browser factory without starting either operation. Opening [Nearby](../../engine/nearby.go) starts the [pairing window](../../engine/internal/transport/lan/discovery/window.go) on a single eligible link; when no active presence exists and no eligible LAN interface is available, `open` marks the new window `denied` immediately rather than waiting for a background poll. It prefers IPv4 and uses a registered native browser where available. Browsing stops after the outgoing dial returns or an incoming connection arrives. The responder delays withdrawal until review ends to preserve the initiator’s post-proof observation check.
 
@@ -375,6 +384,11 @@ An explicit send to selected devices can route oversized files and directories t
 Removing a cross-network binding leaves a separately approved LAN session intact. A peer that lacks a LAN grant cannot receive a LAN offer. The [receipt lookup](../../engine/internal/transport/lan/files.go) checks the same grant and transfer before permitting a single continuation on the querying stream.
 
 The Engine closes local listeners and connections when the runtime stops or suspends, global sync pauses, or the LAN Direct preference turns off. On a network notification the Engine checks the [selected LAN interface](../../engine/internal/transport/lan/discovery/presence.go). Losing the link or changing its name, index or address prefix retires that network and its candidates. A WAN-only change preserves them. Revoking a binding invalidates that peer’s grant. Control addresses and credentials stay within the transport.
+
+Apple hosts use [Bonjour](../contracts/identity-protocol.md#isolated-mobile-browser)
+to discover endpoints. A refreshed address can extend the same observation
+without changing its selection or restarting a send. Discovery never grants
+a binding and runs independently of the dispatch deadline.
 
 On suspension, [LAN sessions](../../engine/internal/transport/lan/setup.go) remember only the peer and binding revisions of live primaries. Runtime activation starts one shared foreground deadline. [Delivery](../../engine/internal/delivery/service.go) can join reauthentication for a fresh automatic clipboard change with no available route. The original observation still owns the send. No socket, discovery hint or pending send survives suspension.
 

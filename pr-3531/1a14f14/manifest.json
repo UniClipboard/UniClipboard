@@ -1,0 +1,164 @@
+{
+  "generatedAt": "2026-12-25T06:40:17Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "历史页网格布局切换时改用已测量的父容器宽度，稳定首帧卡片位置与内容；快捷预览宿主可覆盖这一可见改动。",
+  "changedFiles": [
+    "app/desktop/designspec/interactions.toml",
+    "app/desktop/internal/desktopkit/grid_grouped.go",
+    "app/desktop/internal/desktopui/acceptance_plugin_icons_test.go",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/pixel.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec_history_layout_test.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/history.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history",
+      "reason": "网格首次绘制和列表/网格切换的尺寸计算与过渡稳定性发生变化。"
+    }
+  ],
+  "reviewHints": [
+    "观察列表与网格来回切换时首帧是否出现卡片位移、透明度闪动或内容区域像素变化。",
+    "检查窗口宽度变化后网格列数与卡片尺寸是否匹配可用内容宽度，且工具栏之外保持稳定。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-light",
+      "title": "历史列表与网格布局切换稳定性（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.547097255,
+      "mp4": "history-light.mp4",
+      "gif": "history-light.gif",
+      "screenshots": [
+        {
+          "file": "history-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "检查网格首帧中卡片位置、内容与列宽是否稳定。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查列表布局切回后的卡片位置与内容显示。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "click",
+          "caption": "切换到网格布局，观察卡片排列与列宽变化。",
+          "target": "网格",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查网格首帧中卡片位置、内容与列宽是否稳定。",
+          "target": "history-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切回列表布局，观察卡片是否恢复稳定排列。",
+          "target": "列表",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查列表布局切回后的卡片位置与内容显示。",
+          "target": "history-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-dark",
+      "title": "历史列表与网格布局切换稳定性（深色）",
+      "page": "history",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.466090178,
+      "mp4": "history-dark.mp4",
+      "gif": "history-dark.gif",
+      "screenshots": [
+        {
+          "file": "history-dark-01-step-1.png",
+          "name": "step-1",
+          "caption": "记录深色主题下当前历史列表布局与卡片内容。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-dark-02-step-3.png",
+          "name": "step-3",
+          "caption": "检查网格切换后的首帧卡片排列和文字可读性。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-dark-03-step-4.png",
+          "name": "step-4",
+          "caption": "继续观察网格布局稳定帧，核对卡片位置与内容是否一致。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-dark-04-step-6.png",
+          "name": "step-6",
+          "caption": "记录恢复列表后的卡片位置与内容显示。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "记录深色主题下当前历史列表布局与卡片内容。",
+          "target": "history-dark-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到网格布局，观察首帧卡片位置与内容。",
+          "target": "网格",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查网格切换后的首帧卡片排列和文字可读性。",
+          "target": "history-dark-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "继续观察网格布局稳定帧，核对卡片位置与内容是否一致。",
+          "target": "history-dark-03-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切回列表布局，确认两种布局切换操作正常。",
+          "target": "列表",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录恢复列表后的卡片位置与内容显示。",
+          "target": "history-dark-04-step-6.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

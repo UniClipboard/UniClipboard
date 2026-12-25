@@ -681,7 +681,28 @@ Desktop loads history in 50-entry cursor pages as the list or grid approaches it
 
 When a replacement query publishes results, the main history list or grid scrolls to the first group header. If the results contain an item that Desktop has requested to reveal, Desktop scrolls that item into view instead.
 
+### Interactive control contrast
+
+`TestDesignSpecLaws` checks visible enabled controls in each registered scene,
+including the selected and checked states shown by the fixture. The minimum
+contrast and required roles are in `app/desktop/designspec/laws.toml`.
+`TestDesignSpecInteractions/contrast` also moves the pointer over each target,
+presses it and cancels the press. It follows newly revealed row actions and
+opens the history context menu in a separate fixture. This sweep runs in both
+themes at 2x with Chinese labels and the scene's default viewport.
+
+The pixel check covers labeled controls at least 20 × 20 DIP. It compares
+separate ink runs against the control fill so a bright icon cannot compensate
+for a dim label separated by at least 3 DIP of whitespace. Empty editors,
+occluded controls and decorative color swatches do not supply label samples.
+The static scan uses full layout bounds to avoid treating the visible top
+of a card cut off by the viewport as a complete button.
+
 ### History previews
+
+Hovering a history list row reveals the quick-copy button. Hovering the
+button switches both its icon and label to `text-on-accent` on `accent-500`.
+DesignSpec checks the hovered label against the button fill in both themes.
 
 When copying a history item returns `unsupported`, Desktop tells the user that
 the device cannot copy the content. Only pairing should suggest switching

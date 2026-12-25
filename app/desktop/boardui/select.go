@@ -85,7 +85,7 @@ func (k Kit) Select(p SelectProps) ui.Element {
 		trigger.Children(func() {
 			ui.Text(text).Key("value").Style(s.NoWrap(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 			ui.Icon(IconSVG("chevron-down")).Key("chevron").
-				Style(controlSize(m.IconSize, m.IconSize), s.NoShrink(true), s.TextColor(k.Color("text-secondary")),
+				Style(controlSize(m.IconSize, m.IconSize), s.NoShrink(true), s.TextColor(k.Color("text-primary")),
 					s.Rotate(func() float32 {
 						if open.Get() {
 							return 180

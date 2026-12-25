@@ -1054,7 +1054,7 @@ func (d *viewState) marketplaceFilters(k desktopkit.Kit, query *ui.Signal[string
 							if active() {
 								return accentFg
 							}
-							return k.Color("text-secondary")
+							return k.ControlInk()
 						}), s.FontWeight(func() s.Weight {
 							if active() {
 								return 600
@@ -1170,7 +1170,7 @@ func (d *viewState) marketplaceCardTitle(k desktopkit.Kit, entry api.Marketplace
 	ui.Column().Key("title").Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 		title := desktopkit.TextProps{Emphasized: true}
 		if featured {
-			k.Text(d.tr("官方推荐"), footnote).Key("recommend")
+			k.Text(d.tr("官方推荐"), footnote).Key("recommend").Style(s.TextColor(k.ControlInk()))
 			title.Role = desktopkit.RoleTitle
 		}
 		k.Text(entry.Name, title).Key("name")
@@ -1181,7 +1181,7 @@ func (d *viewState) marketplaceCardTitle(k desktopkit.Kit, entry api.Marketplace
 			}
 			meta += "v" + entry.Version
 		}
-		k.Text(meta, footnote).Key("author")
+		k.Text(meta, footnote).Key("author").Style(s.TextColor(k.ControlInk()))
 	})
 }
 

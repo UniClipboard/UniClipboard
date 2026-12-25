@@ -8,7 +8,6 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -93,7 +92,7 @@ func TestDesignSpecLaws(t *testing.T) {
 								FindText:    tt.Find,
 								MeasureText: measureSingleLineTextWidth,
 							})...)
-							vs = append(vs, designspec.EvaluateContrast(spec, ctx, img, nodes)...)
+							vs = append(vs, designspec.EvaluateContrast(spec, ctx, img, contrastNodes(nodes, geometryNodes, ctx.Viewport))...)
 							vs = append(vs, designspec.EvaluateIconSize(spec, ctx, img, nodes)...)
 							vs = append(vs, designspec.EvaluateColorConstraints(spec, ctx, img, nodes, translate)...)
 							if sc.ID == "quick-panel:link-satellite" {
@@ -110,12 +109,67 @@ func TestDesignSpecLaws(t *testing.T) {
 							if len(vs) > 0 {
 								t.Fatalf("designspec violations:\n%s", designspec.FormatViolations(vs))
 							}
+							if sc.ID == "history" {
+								checkQuickCopyHover(t, tt, spec, ctx, translate("复制"), shotDir)
+							}
 						})
 					}
 				}
 			}
 		}
 	}
+}
+
+// The copy button only exists after row hover. Hover it again to exercise
+// the accent fill, which used to leave both glyphs in secondary gray.
+func checkQuickCopyHover(t *testing.T, tt *ui.Tester, spec *designspec.CompiledSpec, ctx designspec.EvalContext, label, shotDir string) {
+	t.Helper()
+	center := func(b ui.Rect) ui.Point { return ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2} }
+	row, ok := tt.AccessByRole(ui.RoleListItem, "HTTP 服务示例")
+	if !ok {
+		t.Fatal("missing history row for quick-copy hover")
+	}
+	tt.MoveTo(center(row.Bounds))
+	find := func() (ui.AccessInfo, bool) {
+		for _, n := range tt.AccessAll() {
+			if n.Role == ui.RoleButton && n.Name == label && row.Bounds.Contains(center(n.Bounds)) {
+				return n, true
+			}
+		}
+		return ui.AccessInfo{}, false
+	}
+	waitFixtureView(t, tt, func() bool { _, found := find(); return found })
+	button, _ := find()
+	tt.MoveTo(center(button.Bounds))
+	img := settleIdleFrame(tt)
+	button, ok = find()
+	if !ok || button.Bounds.W < 36 || button.Bounds.H < 20 {
+		t.Fatalf("quick-copy unavailable for contrast measurement: %+v", button.Bounds)
+	}
+	// Exclude the leading icon so a bright icon cannot mask a dim label.
+	// RGBA subimages retain the original screen coordinates.
+	labelArea := img.Bounds()
+	labelArea.Min.X = int((button.Bounds.X + 6.5 + 10.5 + 3.5) * ctx.Scale)
+	labelImg := img.SubImage(labelArea).(*image.RGBA)
+	vs := designspec.EvaluateContrast(spec, ctx, labelImg, []ui.AccessInfo{button})
+	if shouldSaveDesignSpecShot(shotDir, len(vs) > 0) {
+		saveDesignSpecShot(t, shotDir, fmt.Sprintf("quick-copy-%s-%s-%s-%.0fx.png", ctx.Theme, ctx.Locale, ctx.Viewport.Name, ctx.Scale), img)
+	}
+	if len(vs) > 0 {
+		t.Fatal(designspec.FormatViolations(vs))
+	}
+}
+
+// Keep scroll clipping for pixel sampling. A card crossing the window edge
+// may expose only its illustration, with the entire label below the fold.
+func contrastNodes(visible, layout []ui.AccessInfo, vp designspec.Viewport) []ui.AccessInfo {
+	nodes := append([]ui.AccessInfo(nil), visible...)
+	for i, n := range layout {
+		if n.Bounds.Y < 0 || n.Bounds.Y+n.Bounds.H > float32(vp.Height) {
+			nodes[i].Offscreen = true
+		}
+	}
+	return nodes
 }
 
 // Geometry and edge sampling use each control's full box. The visible part
@@ -375,6 +429,7 @@ func saveDesignSpecShot(t *testing.T, dir, filename string, img *image.RGBA) {
 
 func TestDesignSpecInteractions(t *testing.T) {
 	spec := loadDesktopDesignSpec(t)
+	t.Run("contrast", func(t *testing.T) { runContrastSweep(t, spec) })
 
 	for _, contract := range spec.Interactions {
 		t.Run(contract.ID, func(t *testing.T) {
@@ -849,18 +904,6 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 		for _, scale := range scales {
 			name := fmt.Sprintf("%s/%.0fx", theme, scale)
 			t.Run(name, func(t *testing.T) {
-				dir, err := os.MkdirTemp("/tmp", "unic-diag-spec-")
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = os.RemoveAll(dir) })
-				sock := filepath.Join(dir, "s.sock")
-				ln, err := net.Listen("unix", sock)
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = ln.Close() })
-
 				expMs := time.Now().Add(15 * time.Minute).UnixMilli()
 				updatedLevels := observability.LogLevelState{
 					Local:  observability.LevelState{Effective: "debug", Expires: &expMs},
@@ -882,16 +925,13 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 						Analytics: observability.AnalyticsState{SignalState: observability.SignalState{State: "degraded", Dropped: 0}},
 					})
 				})
-				srv := &http.Server{Handler: mux}
-				go func() { _ = srv.Serve(ln) }()
-				t.Cleanup(func() { _ = srv.Close() })
 
 				d := newFixtureDesktop(t, "settings", theme)
 				d.settings.Value = "diagnostics"
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
 				live := newMockLiveState(ctx, cancel, d)
-				live.client = api.NewClient(sock)
+				live.client = api.NewClientWithHandler(mux)
 				live.results = make(chan func(), 1)
 				live.config = d.live.config
 				d.live = live

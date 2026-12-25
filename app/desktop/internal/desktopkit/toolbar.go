@@ -188,8 +188,8 @@ func (k Kit) dressQuietButton(e ui.Element, text string, p quietButtonProps) ui.
 		hoverBg = style.RGBA(255, 255, 255, .06)
 		pressBg = style.RGBA(255, 255, 255, .10)
 	}
-	ink := k.Color("foreground-icon-secondary")
-	textInk := k.Color("text-secondary")
+	ink := k.ControlInk()
+	textInk := k.ControlInk()
 	if p.Active && !disabled && p.ActiveColor.A > 0 {
 		ink = p.ActiveColor
 		textInk = p.ActiveColor

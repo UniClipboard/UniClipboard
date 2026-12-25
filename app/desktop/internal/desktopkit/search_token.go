@@ -435,7 +435,7 @@ func (k Kit) searchShortcutHint(p TokenSearchFieldProps, pal fldPal) {
 	}
 	ui.Box().Key("hint").AccessHidden(true).Style(s.Padding(1.5, 5), s.Radius(5), s.Background(k.surfaceSolid()),
 		s.BorderWidth(1), s.BorderColor(k.Color("separator-border")), s.NoShrink(true)).Children(func() {
-		ui.Text(p.ShortcutHint).Style(s.FontSize(10), s.FontWeight(500), s.TextColor(k.Color("text-tertiary")), s.NoWrap(true))
+		ui.Text(p.ShortcutHint).Style(s.FontSize(10), s.FontWeight(500), s.TextColor(k.ControlInk()), s.NoWrap(true))
 	})
 }
 

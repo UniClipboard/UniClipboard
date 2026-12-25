@@ -15,6 +15,6 @@ func (k Kit) ButtonRow(body func()) ui.Element {
 func (k Kit) RemoveButton(label string) ui.Element {
 	return ui.ButtonBase().Label(label).Tooltip(label).
 		Style(s.Width(20), s.Height(20), s.Radius(4), s.Justify(s.Center), s.Align(s.Center),
-			s.Opacity(.7), s.Hover(s.Opacity(1))).
+			s.Opacity(.9), s.Hover(s.Opacity(1))).
 		Children(func() { k.glyph("close", 10) })
 }

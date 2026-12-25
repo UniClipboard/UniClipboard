@@ -55,7 +55,7 @@ func PaletteFor[C any](dark bool, rgba func(uint8, uint8, uint8, float32) C) Pal
 			TextPrimary:     rgba(244, 244, 246, 1),
 			TextSecondary:   rgba(155, 155, 166, 1),
 			SubtleHover:     rgba(48, 48, 55, 1),
-			Accent500:       rgba(51, 146, 255, 1),
+			Accent500:       rgba(43, 127, 255, 1),
 			Accent600:       rgba(31, 116, 245, 1),
 			AccentSoft:      rgba(51, 146, 255, 0.16),
 			AccentWashStart: rgba(51, 146, 255, 0.05),

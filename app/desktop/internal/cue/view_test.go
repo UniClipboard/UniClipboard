@@ -306,3 +306,58 @@ func TestRetainedPillProgressMorphAndActions(t *testing.T) {
 		t.Fatalf("replacement action dispatched trigger=%q dismiss=%q with %d mounts", triggered, dismissed, mounts)
 	}
 }
+
+func TestHostActionsFollowTheDesktopLanguage(t *testing.T) {
+	// Titles emitted by matchHostQuickOpen in app/service/internal/host/quickopen.go.
+	titles := []string{"打开网页", "打开应用", "在文件夹中显示", "发送邮件", "打开文件"}
+	for _, lang := range []string{"en", "ja", "pt-BR", "ru", "de"} {
+		for _, title := range titles {
+			want := i18n.Translate(lang, title)
+			if want == title {
+				t.Errorf("%s has no %s translation", title, lang)
+				continue
+			}
+			state := PillState{Language: lang, Slot: &api.CueSlot{CueID: "host", Actions: []api.CueActionItem{
+				{Key: "primary", Kind: api.CueActionKindHostOpen, Title: title},
+				{Key: "secondary", Kind: api.CueActionKindHostOpen, Title: title},
+			}}}
+			w, h := WindowSize(state)
+			tt := ui.NewTester(func() { RenderPill(state, PillCallbacks{}) }, float32(w), float32(h))
+			if _, ok := tt.Find(title); ok {
+				t.Errorf("%s pill shows the untranslated title %s", lang, title)
+			}
+			if _, ok := tt.Find(want); !ok {
+				t.Errorf("%s pill does not show %q", lang, want)
+			}
+			if _, ok := tt.AccessByRole(ui.RoleButton, want); !ok {
+				t.Errorf("%s pill has no button labelled %q", lang, want)
+			}
+			tt.Close()
+		}
+	}
+}
+
+func TestPluginActionTitleIsNotTranslated(t *testing.T) {
+	const title = "打开文件"
+	state := PillState{Language: "en", Slot: &api.CueSlot{CueID: "plugin", Actions: []api.CueActionItem{
+		{Key: "plugin/open", Kind: api.CueActionKindPluginAction, PluginID: "plugin", Title: title},
+	}}}
+	w, h := WindowSize(state)
+	tt := ui.NewTester(func() { RenderPill(state, PillCallbacks{}) }, float32(w), float32(h))
+	t.Cleanup(tt.Close)
+	if _, ok := tt.AccessByRole(ui.RoleButton, title); !ok {
+		t.Fatalf("plugin action does not keep its declared title %q", title)
+	}
+}
+
+func TestActionPillWidthFitsTranslatedTitles(t *testing.T) {
+	state := PillState{Slot: &api.CueSlot{CueID: "files", Actions: []api.CueActionItem{
+		{Key: "reveal", Kind: api.CueActionKindHostOpen, Title: "在文件夹中显示"},
+		{Key: "file", Kind: api.CueActionKindHostOpen, Title: "打开文件"},
+	}}}
+	source := EstimatePillWidth(state)
+	state.Language = "de"
+	if got := EstimatePillWidth(state); got <= source {
+		t.Fatalf("German pill width %d does not grow past the source-title width %d", got, source)
+	}
+}

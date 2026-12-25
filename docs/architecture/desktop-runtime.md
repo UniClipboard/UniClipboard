@@ -195,7 +195,9 @@ bar, and byte progress, without exposing filenames or clipboard text) with a
 discard button (`POST /v1/operations/{id}/discard`). On completion, if a
 follow-up Action Cue slot arrives, the same pill briefly shows completion and
 morphs in place (width + cross-fade) into the Action Cue; otherwise it holds the
-completed status briefly and dismisses. When the Quick Panel queues an explicit
+completed status briefly and dismisses. Cue shows host-owned action titles in the
+Desktop language and plugin action titles as the plugin declares them. When the
+Quick Panel queues an explicit
 outbound **Send to** request (`quickPanel.send`, `POST /v1/submissions` with
 `async=true`), it hands off a `cuehelper.SendNotice` to Helper (`send-cue`, with
 standalone fallback launching `--role cue` directly) and hides the panel. Cue

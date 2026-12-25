@@ -260,7 +260,7 @@ func renderCapsule(state *ui.Signal[PillState], pal Palette, cb PillCallbacks) {
 					return style.Auto
 				}
 				from := float32(estimateReceivePillWidth(snap.Language, snap.PrevRecv))
-				to := float32(estimateActionPillWidth(snap.Slot, snap.Shortcut))
+				to := float32(estimateActionPillWidth(snap.Language, snap.Slot, snap.Shortcut))
 				return style.Px(from + (to-from)*easeOutMorph(snap.MorphT))
 			}),
 		).
@@ -473,6 +473,14 @@ func dismissPill(state *ui.Signal[PillState], cb PillCallbacks) {
 	}
 }
 
+// actionTitle leaves plugin titles untouched: they are not catalogue IDs.
+func actionTitle(lang string, action api.CueActionItem) string {
+	if action.Kind != api.CueActionKindHostOpen {
+		return action.Title
+	}
+	return i18n.Translate(lang, action.Title)
+}
+
 func renderPillActions(state *ui.Signal[PillState], pal Palette, cb PillCallbacks) {
 	type actionContent struct {
 		id       string
@@ -487,6 +495,9 @@ func renderPillActions(state *ui.Signal[PillState], pal Palette, cb PillCallback
 		}
 		content := actionContent{id: snap.Slot.CueID, shortcut: snap.Shortcut}
 		content.count = copy(content.actions[:], snap.Slot.Actions)
+		for i := range content.actions[:content.count] {
+			content.actions[i].Title = actionTitle(snap.Language, content.actions[i])
+		}
 		return content
 	}, func(content actionContent) {
 		if content.count == 0 {
@@ -972,7 +983,7 @@ func estimateTextWidth(s string, cjkPx, asciiPx int) int {
 	return w
 }
 
-func estimateActionPillWidth(slot *api.CueSlot, shortcut string) int {
+func estimateActionPillWidth(lang string, slot *api.CueSlot, shortcut string) int {
 	if slot == nil || len(slot.Actions) == 0 {
 		return 180
 	}
@@ -982,7 +993,7 @@ func estimateActionPillWidth(slot *api.CueSlot, shortcut string) int {
 		if i >= 3 {
 			break
 		}
-		textW := estimateTextWidth(a.Title, 14, 8)
+		textW := estimateTextWidth(actionTitle(lang, a), 14, 8)
 		if i == 0 {
 			w += textW + 44 // 12+11 padding + 14 icon + 7 gap
 			if badge := formatShortcutBadge(shortcut); badge != "" {
@@ -1051,11 +1062,11 @@ func EstimatePillWidth(state PillState) int {
 	if hasAction && state.PrevRecv != nil && state.MorphT < 1 {
 		return max(
 			estimateReceivePillWidth(state.Language, state.PrevRecv),
-			estimateActionPillWidth(state.Slot, state.Shortcut),
+			estimateActionPillWidth(state.Language, state.Slot, state.Shortcut),
 		)
 	}
 	if hasAction {
-		return estimateActionPillWidth(state.Slot, state.Shortcut)
+		return estimateActionPillWidth(state.Language, state.Slot, state.Shortcut)
 	}
 	if state.Receive != nil {
 		return estimateReceivePillWidth(state.Language, state.Receive)

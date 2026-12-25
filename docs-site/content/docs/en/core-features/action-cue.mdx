@@ -20,7 +20,7 @@ In action mode, the capsule uses a compact single-row layout that **shows only a
 | Element | Behavior |
 |---|---|
 | Primary action button (accent pill on the left) | Highest-priority action with the ephemeral shortcut badge (default `Space`); click or press the shortcut to run immediately |
-| Secondary action buttons (right of the hairline divider) | Up to 2 additional actions (for example, both "Reveal in folder" and "Open file"); click to run |
+| Secondary action buttons (right of the hairline divider) | Up to 2 additional actions (for example, both "Show in folder" and "Open file"); click to run |
 | Circular countdown close button (`×` on the right) | Clockwise draining ring showing remaining time before auto-dismiss; click to dismiss immediately |
 
 - **Non-activating & click-through**: Showing the pill never steals keyboard focus from your active app, and the transparent shadow area around the pill passes mouse input through to underlying windows.
@@ -37,7 +37,7 @@ When receiving inbound files, folders, or payloads of **256 KiB or larger** from
 
 - **Minimal transfer metadata only**: Shows the source device name, content category, progress bar, and received/total bytes (or an indeterminate gliding bar when total size is unknown)—never filenames, file paths, or clipboard text.
 - **Discard mid-transfer**: Clicking the `×` button on the right discards the in-flight transfer and cleans up temporary data.
-- **Seamless transition on completion**: Once received, the pill briefly shows a green completion state. If follow-up actions are available (such as "Open file" / "Reveal in folder" or a plugin action), it **morphs smoothly in place** into an Action Cue with a 5-second countdown; otherwise it auto-dismisses after a brief hold.
+- **Seamless transition on completion**: Once received, the pill briefly shows a green completion state. If follow-up actions are available (such as "Open file" / "Show in folder" or a plugin action), it **morphs smoothly in place** into an Action Cue with a 5-second countdown; otherwise it auto-dismisses after a brief hold.
 
 ## Send Progress and Feedback from Quick Panel
 
@@ -55,7 +55,7 @@ The desktop host includes built-in **Quick Open** actions that work out of the b
 | Type | Config key (`[desktop.quick_open]`) | Default | When it appears |
 |---|---|---|---|
 | Web links | `url` | On | Synced web URLs (`http` / `https`) to open in the default browser |
-| Reveal in folder | `reveal` | On | Received files or folders to reveal in Finder / Explorer / file manager |
+| Show in folder | `reveal` | On | Received files or folders to reveal in Finder / Explorer / file manager |
 | Open file | `file` | On | Safe received files to open with the system default app |
 | App deep links | `app` | Off | Allowlisted app links (such as VS Code or Obsidian) |
 | Local path text | `reveal_path` | Off | Existing local absolute paths received as plain text |

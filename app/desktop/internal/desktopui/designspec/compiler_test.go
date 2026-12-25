@@ -77,7 +77,7 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			MaxSingleLineInkRatio:  0.72,
 			ContrastEnabled:        true,
 			MinContrastRatio:       3.0,
-			ContrastRoles:          []string{"button"},
+			ContrastRoles:          []string{"button", "popup_button", "tab", "menu_button", "toggle_button", "menu_item", "menu_item_checkbox", "menu_item_radio", "link", "disclosure", "combobox", "checkbox", "radio"},
 			IconSizeEnabled:        true,
 			IconSizeContainerRoles: []string{"navigation", "toolbar"},
 			IconSizeRGBThreshold:   24,
@@ -282,6 +282,16 @@ func TestAntiTamperRejectsLoosenedBounds(t *testing.T) {
 			name: "slow_window_pixel_without_disabled_unchanged",
 			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
 				it.Interactions[0].SlowWindowDisabledUnchanged = false
+			},
+		},
+		{
+			name:   "contrast_disabled",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Pixel.ContrastEnabled = false },
+		},
+		{
+			name: "contrast_missing_menu",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) {
+				l.Pixel.ContrastRoles = []string{"button", "popup_button", "tab"}
 			},
 		},
 		{
@@ -608,6 +618,38 @@ func TestContrastDetectsDarkModeIllegibility(t *testing.T) {
 	vs := EvaluateContrast(compiled, ctx, img, nodes)
 	if len(vs) != 1 || vs[0].SpecID != "SPEC-PIX-CONTRAST" {
 		t.Fatalf("expected 1 SPEC-PIX-CONTRAST violation, got:\n%s", FormatViolations(vs))
+	}
+}
+
+func TestContrastSeparatesIconAndLabel(t *testing.T) {
+	laws, interactions, scenes := validBaseSpec()
+	spec, err := Compile(laws, interactions, scenes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := EvalContext{Theme: "dark", Viewport: Viewport{Width: 100, Height: 32}, Scale: 1}
+	bg := color.RGBA{43, 127, 255, 255}
+	dim := color.RGBA{115, 115, 115, 255}
+	white := color.RGBA{255, 255, 255, 255}
+	for _, tc := range []struct {
+		name        string
+		icon, label color.RGBA
+		want        int
+	}{
+		{"readable", white, white, 0},
+		{"dim label", white, dim, 1},
+		{"dim icon", dim, white, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			img := image.NewRGBA(image.Rect(0, 0, 100, 32))
+			fillRect(img, img.Bounds(), bg)
+			fillRect(img, image.Rect(8, 8, 20, 24), tc.icon)
+			fillRect(img, image.Rect(25, 8, 80, 24), tc.label)
+			nodes := []ui.AccessInfo{{Role: ui.RoleMenuItem, Selected: true, Name: "Copy", Bounds: ui.Rect{W: 100, H: 32}}}
+			if vs := EvaluateContrast(spec, ctx, img, nodes); len(vs) != tc.want {
+				t.Fatalf("got %v, want %d violations", vs, tc.want)
+			}
+		})
 	}
 }
 

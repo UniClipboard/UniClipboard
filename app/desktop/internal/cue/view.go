@@ -99,7 +99,7 @@ func PaletteFor(dark bool) Palette {
 			TextPrimary:     style.RGB(244, 244, 246),
 			TextSecondary:   style.RGB(155, 155, 166),
 			SubtleHover:     style.RGB(48, 48, 55),
-			Accent500:       style.RGB(51, 146, 255),
+			Accent500:       style.RGB(43, 127, 255),
 			Accent600:       style.RGB(31, 116, 245),
 			AccentSoft:      style.RGBA(51, 146, 255, 0.16),
 			AccentWashStart: style.RGBA(51, 146, 255, 0.05),

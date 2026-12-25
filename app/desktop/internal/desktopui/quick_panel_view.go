@@ -35,7 +35,7 @@ func (p *quickPanelState) palette() qpPalette {
 		background:          k.Color("background-primary-default"),
 		foreground:          k.Color("text-primary"),
 		muted:               k.Color("background-tertiary-default"),
-		quiet:               k.Color("text-secondary"),
+		quiet:               k.ControlInk(),
 		border:              k.Color("separator-border"),
 		primary:             k.Color("accent-500"),
 		white:               k.Color("text-white"),
@@ -57,7 +57,7 @@ func qpKeycap(text string, a qpPalette) {
 		return
 	}
 	ui.Row().Style(s.MinWidth(18), s.Height(18), s.Padding(0, 5, 0, 5), s.Radius(4), s.Background(a.muted), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
-		ui.Text(text).Tooltip(text).Style(s.MaxWidth(96), s.Ellipsis("…"), s.Font("monospace"), s.FontSize(10.5), s.TextColor(a.quiet), s.SingleLine(true))
+		ui.Text(text).Tooltip(text).Style(s.MaxWidth(96), s.Ellipsis("…"), s.Font("monospace"), s.FontSize(10.5), s.TextColor(a.foreground), s.FontWeight(500), s.SingleLine(true))
 	})
 }
 func (p *quickPanelState) panel() {
@@ -1065,7 +1065,7 @@ func (p *quickPanelState) resultRow(k desktopkit.Kit, a qpPalette, item *ui.Stor
 	}
 	quiet := func() s.Color {
 		if selected.Get() {
-			return a.white.Alpha(.78)
+			return a.white
 		}
 		return a.quiet
 	}
@@ -1188,7 +1188,7 @@ func (p *quickPanelState) renderResultLead(k desktopkit.Kit, a qpPalette, e qpEn
 		}
 		color := a.quiet
 		if state.selected {
-			color = a.white.Alpha(.78)
+			color = a.white
 		}
 		p.renderRowLeadIcon(k, a, e, state.selected, rowBg, color)
 	})

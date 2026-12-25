@@ -389,7 +389,7 @@ func (d *viewState) fingerprintModeSwitcher(k desktopkit.Kit, state *fingerprint
 						if selected() {
 							return k.Color("text-primary")
 						}
-						return k.Color("text-secondary")
+						return k.ControlInk()
 					}), s.GroupHover(s.TextColor(k.Color("text-primary"))))
 			})
 			btn.OnClick(func() { state.tab.Set(tab) })
@@ -504,18 +504,18 @@ func (d *viewState) fingerprintTraitChip(k desktopkit.Kit, state *fingerprintPan
 	accessLabel := d.tr(label) + " · " + d.tr(value)
 	selected := func() bool { return state.feature.Get() == i }
 	active := func() bool { return selected() || hovered.Get() == i }
-	tone := func(fallback string) func() s.Color {
+	tone := func(fallback s.Color) func() s.Color {
 		return func() s.Color {
 			if active() {
 				return k.Color("accent-500")
 			}
-			return k.Color(fallback)
+			return fallback
 		}
 	}
 	bg, _ := deviceAccentSurface(k)
 	chip := ui.ButtonBase().Key(i).Label(accessLabel).AccessSelected(selected).
 		Style(s.Height(28), s.Padding(0, 10), s.Radius(8), s.Gap(5), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-			s.BorderWidth(1), s.BorderColor(tone("separator-border")),
+			s.BorderWidth(1), s.BorderColor(tone(k.Color("separator-border"))),
 			s.Background(func() s.Color {
 				if active() {
 					return bg
@@ -524,8 +524,8 @@ func (d *viewState) fingerprintTraitChip(k desktopkit.Kit, state *fingerprintPan
 			})).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
 	chip.Children(func() {
-		ui.Text(d.tr(label)).Key("k").Style(s.FontSize(12), s.FontWeight(500), s.TextColor(tone("text-secondary")), s.SingleLine(true))
-		ui.Text(d.tr(value)).Key("v").Style(s.FontSize(12), s.FontWeight(600), s.TextColor(tone("text-primary")), s.SingleLine(true))
+		ui.Text(d.tr(label)).Key("k").Style(s.FontSize(12), s.FontWeight(500), s.TextColor(tone(k.ControlInk())), s.SingleLine(true))
+		ui.Text(d.tr(value)).Key("v").Style(s.FontSize(12), s.FontWeight(600), s.TextColor(tone(k.Color("text-primary"))), s.SingleLine(true))
 	})
 	chip.OnHover(func(in bool) {
 		if in {

@@ -22,6 +22,15 @@ func (k Kit) ShellChrome() ShellChrome {
 	return DefaultShellChrome()
 }
 
+// ControlInk keeps secondary labels legible on raised and hovered surfaces.
+func (k Kit) ControlInk() s.Color {
+	ink := k.Color("text-secondary")
+	if k.Dark {
+		return ink.MixOklab(k.Color("text-primary"), .35)
+	}
+	return ink
+}
+
 // Color accepts only canonical BoardUI token names.
 func (k Kit) Color(name string) s.Color { return k.native().Color(name) }
 func (k Kit) Theme() *ui.Theme          { return k.native().Theme() }

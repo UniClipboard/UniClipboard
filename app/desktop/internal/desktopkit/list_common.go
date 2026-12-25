@@ -575,7 +575,14 @@ func (k Kit) l1ListRow(r ui.ListRow, it ItemListItem, state *ListState) ui.Eleme
 				}
 				btn := ui.ButtonBase().Key("quick-copy").Style(style.Position(style.Absolute), style.Top(9), style.Right(11), style.ZIndex(2), style.Height(20), style.Padding(0, 6.5, 0, 6.5), style.Radius(5.5), style.Gap(3.5), style.Align(style.Center), style.NoShrink(true), style.Background(k.CardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("border-button-default"))).TabStop(false).Label(lbl)
 
-				ink := k.Color("text-secondary")
+				copyHover := ui.NewSignal(false)
+				btn.OnHover(copyHover.Set)
+				ink := func() style.Color {
+					if copyHover.Get() {
+						return k.Color("text-on-accent")
+					}
+					return k.Color("text-secondary")
+				}
 				btn.Style(style.Hover(style.Background(k.Color("accent-500")), style.BorderColor(k.Color("accent-500"))))
 				btn.Children(func() {
 					k.Icon(IconCopy, 10.5).Style(style.TextColor(ink))

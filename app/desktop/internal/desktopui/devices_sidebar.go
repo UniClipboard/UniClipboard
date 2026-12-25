@@ -219,25 +219,25 @@ func (d *viewState) renderChannelsFooter(k desktopkit.Kit) {
 	}
 
 	footer.Children(func() {
-		titleColor := k.Color("text-secondary")
+		titleColor := k.ControlInk()
 		if selected {
 			titleColor = k.Color("text-primary")
 		}
 		ui.Row().Key("top").Style(s.Gap(4), s.Align(s.Center), s.MinWidth(0)).Children(func() {
 			ui.Text(title).Key("title").Style(s.FontSize(11), s.FontWeight(600), s.TextColor(titleColor), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-			ui.Textf("· %d", len(running)).Key("count").Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true), s.NoShrink(true))
+			ui.Textf("· %d", len(running)).Key("count").Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(k.ControlInk()), s.SingleLine(true), s.NoShrink(true))
 			k.Icon(desktopkit.IconChevronRight, 12).Key("chev").
-				Style(s.TextColor(k.Color("foreground-icon-tertiary")), s.Shrink(0)).AccessHidden(true)
+				Style(s.TextColor(k.ControlInk()), s.Shrink(0)).AccessHidden(true)
 		})
 		if len(running) == 0 {
-			ui.Text(subtitle).Key("none").Style(s.FontSize(11), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true))
+			ui.Text(subtitle).Key("none").Style(s.FontSize(11), s.TextColor(k.ControlInk()), s.SingleLine(true))
 		} else {
 			ch := running[0]
 			ui.Row().Key("channels").Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
 				deviceSideStatusDot(k, desktopkit.StatusPositive)
 				ui.Text(d.channelDisplayName(ch.id)).Key("name").Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(k.Color("text-primary")), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 				if len(running) > 1 {
-					ui.Textf("+%d", len(running)-1).Key("more").Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true), s.NoShrink(true))
+					ui.Textf("+%d", len(running)-1).Key("more").Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(k.ControlInk()), s.SingleLine(true), s.NoShrink(true))
 				}
 			})
 		}
@@ -302,7 +302,7 @@ func (d *viewState) deviceSideLabel(k desktopkit.Kit, title, subtitle string, se
 	}
 	ui.Column().Key("label").Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 		ui.Text(title).Key("title").Style(s.FontSize(13), s.FixedLineHeight(18), s.FontWeight(s.Weight(titleWeight)), s.TextColor(k.Color("text-primary")), s.SingleLine(true), s.MinWidth(0))
-		ui.Text(subtitle).Key("subtitle").Style(s.FontSize(11), s.FixedLineHeight(15), s.TextColor(k.Color("text-secondary")), s.SingleLine(true), s.MinWidth(0))
+		ui.Text(subtitle).Key("subtitle").Style(s.FontSize(11), s.FixedLineHeight(15), s.TextColor(k.ControlInk()), s.SingleLine(true), s.MinWidth(0))
 	})
 }
 

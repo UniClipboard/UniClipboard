@@ -48,7 +48,8 @@ The CLI packages for this build were staged before the Alpha downgrade
 check stopped npm publication. Verify the original staged archives against
 the Desktop lock and publish them directly to `latest` through the existing
 OIDC publisher. Require integrity and channel read-back before finalizing
-the record. Preserve both Alpha channels.
+the record. Recovery must verify all seven existing packages and their
+`latest` tags before the standard promotion read-back. Preserve both Alpha channels.
 
 ### Package-manager publication
 

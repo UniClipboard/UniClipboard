@@ -118,7 +118,7 @@ jobs:
             target: windows-x86_64
           - runner: windows-11-arm
             target: windows-aarch64
-          - runner: macos-15
+          - runner: macos-26
             target: darwin-aarch64
             source_version: '1.6.2-alpha.2'
             second_source_version: '1.6.2'

@@ -323,22 +323,19 @@ jobs:
           test "${actual%% *}" = "$EXPECTED_DIGEST"
           echo "digest=$EXPECTED_DIGEST" >> "$GITHUB_OUTPUT"
           jq -er '.npm_version | "identity=\(.)"' "$manifest" >> "$GITHUB_OUTPUT"
-      - name: Verify the staged CLI archives against the accepted Desktop lock
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify all seven published Stable packages before normal promotion read-back
         run: |
-          gh release download cli/v2.7.1-build.1 --repo "$GITHUB_REPOSITORY" \
-            --pattern 'release-manifest.json' --pattern '*.tgz' --dir dist/npm
-          cmp dist/joint-plan/cli-manifest.json dist/npm/release-manifest.json
-          python3 tools/release/release.py record --manifest dist/npm/release-manifest.json
-      - name: Publish and read back exact npm packages
-        env:
-          CHANNEL: ${{ inputs.channel }}
-        run: python3 tools/release/release.py publish --manifest dist/npm/release-manifest.json --channel "$CHANNEL" --receipt dist/publication.json
-      - name: Finalize build record
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 tools/release/release.py record --manifest dist/npm/release-manifest.json --finish --receipt dist/publication.json
+          PYTHONPATH=tools/release python3 - <<'PY'
+          from release import registry_get, validate_manifest
+          manifest = validate_manifest("dist/joint-plan/cli-manifest.json")
+          for package in manifest["packages"]:
+              data = registry_get("https://registry.npmjs.org", package["name"])
+              version = package["version"]
+              if (data["dist-tags"]["latest"] != version or
+                      data["versions"][version]["dist"]["integrity"] != package["integrity"]):
+                  raise ValueError("Stable CLI publication changed: " + package["name"])
+          PY
+          python3 tools/release/release.py promote --manifest dist/joint-plan/cli-manifest.json --channel stable --receipt dist/publication.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

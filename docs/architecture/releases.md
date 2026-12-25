@@ -428,7 +428,10 @@ uses the numbered Desktop prerelease and the exact staged npm archives on
 `ci/desktop-271-stable`. The [acceptance record](https://github.com/UniClipboard/UniClipboard/actions/runs/51813665731)
 covers all 22 files. The [Stable run](https://github.com/UniClipboard/UniClipboard/actions/runs/51813748974)
 pins the original product commit as `expected_source`. The branch is
-specific to build 1. Both Alpha channels continue serving the newer release.
+specific to build 1. The CLI completed in the first attempt. Recovery
+verifies all seven existing npm packages and runs both Apple silicon
+upgrade checks on macOS 26 after macOS 15 runner allocation failed.
+Both Alpha channels continue serving the newer release.
 
 The same Actions run displays the two results. Re-run failed jobs to reuse each successful job and its artifacts. Recovering a CLI candidate skips CLI construction. Each product can complete while the other product is failed or still running. The final joint status reports the success of both products.
 

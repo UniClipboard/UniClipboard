@@ -497,26 +497,16 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 			// an enter/layout transition (such as a Sheet scale-in) is animating.
 			s.captureMu.Lock()
 			defer s.captureMu.Unlock()
-			node, err := s.findForClick(a[0], a[1])
+			deadline := time.Now().Add(3 * time.Second)
+			node, err := s.findForClick(a[0], a[1], deadline)
 			if err != nil {
 				return err
 			}
-			if node.sidebarOffset > 0 {
-				// mygo holds animation frames when the window is covered.
-				// Approach the row with the app pointer, then use only fresh
-				// bounds for the click. A held row can hit the rail instead.
-				if moveErr := s.pointer("pointerMove", node, node.sidebarOffset); moveErr != nil {
-					return moveErr
+			if node.clipped || node.sidebarOffset > 0 {
+				node, err = s.approachClickTarget(node, deadline)
+				if err != nil {
+					return err
 				}
-				row, findErr := s.find(a[0], a[1])
-				if findErr != nil {
-					return findErr
-				}
-				if row.ID != node.ID || row.sidebarOffset > 0 {
-					return errors.New("sidebar row changed or remained behind the activity rail")
-				}
-				s.result.Assertions = append(s.result.Assertions, "same sidebar row cleared the activity rail before click")
-				node = row
 			}
 			return s.pointer("click", node, 0)
 		},
@@ -772,20 +762,44 @@ func (s *desktopScenario) launchNative() error {
 }
 
 type desktopNode struct {
-	ID                 string
+	ID, Parent         string
 	Role, Label, Value string
 	States             []string
 	Bounds             struct{ X, Y, Width, Height float64 }
 	// Remaining travel of a sidebar row, from the same tree as Bounds.
 	sidebarOffset float64
+	clipped       bool
+}
+
+func (n desktopNode) center() (float64, float64) {
+	return n.Bounds.X + n.Bounds.Width/2, n.Bounds.Y + n.Bounds.Height/2
+}
+
+// mygo reports the transformed box even when only part of it is visible.
+// The accessibility tree emits parents before their children.
+func (n desktopNode) centerClipped(nodes []desktopNode) bool {
+	if n.Bounds.Width <= 0 || n.Bounds.Height <= 0 {
+		return true
+	}
+	x, y := n.center()
+	parent := n.Parent
+	for i := len(nodes) - 1; i >= 0 && parent != ""; i-- {
+		a := &nodes[i]
+		if a.ID != parent {
+			continue
+		}
+		parent = a.Parent
+		b := a.Bounds
+		if a.Role == "scroll" && (x < b.X || x >= b.X+b.Width || y < b.Y || y >= b.Y+b.Height) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *desktopScenario) pointer(kind string, node desktopNode, dx float64) error {
-	event := map[string]any{
-		"type": kind,
-		"x":    node.Bounds.X + node.Bounds.Width/2 + dx,
-		"y":    node.Bounds.Y + node.Bounds.Height/2,
-	}
+	x, y := node.center()
+	event := map[string]any{"type": kind, "x": x + dx, "y": y}
 	return s.call(s.ctx, "input", map[string]any{"window": s.window, "events": []any{event}}, nil)
 }
 
@@ -812,19 +826,57 @@ func (s *desktopScenario) find(role, label string) (desktopNode, error) {
 	if len(found) != 1 {
 		return desktopNode{}, fmt.Errorf("expected one %s named %q; found %d", role, label, len(found))
 	}
+	found[0].clipped = found[0].centerClipped(nodes)
 	if role == "listItem" {
 		found[0].sidebarOffset = sidebarTravel(nodes, found[0])
 	}
 	return found[0], nil
 }
 
-func (s *desktopScenario) findForClick(role, label string) (desktopNode, error) {
+// A covered window can hold a frame with a steady but unreachable target.
+// Approach each new position without pressing. A dialog can rebuild a button
+// when its content arrives. Bind the click to the fresh, unique match in the
+// same parent. A sliding sidebar must also retain its row ID.
+func (s *desktopScenario) approachClickTarget(node desktopNode, deadline time.Time) (desktopNode, error) {
+	if err := s.pointer("pointerMove", node, node.sidebarOffset); err != nil {
+		return desktopNode{}, err
+	}
+	var moveErr error
+	err := s.waitFor(time.Until(deadline), func() bool {
+		fresh, findErr := s.find(node.Role, node.Label)
+		if findErr != nil || fresh.Parent != node.Parent || fresh.Label != node.Label {
+			return false
+		}
+		if node.sidebarOffset > 0 && fresh.ID != node.ID {
+			return false
+		}
+		if !fresh.clipped && fresh.sidebarOffset == 0 {
+			node = fresh
+			return true
+		}
+		if fresh.Bounds != node.Bounds && node.sidebarOffset == 0 {
+			node = fresh
+			moveErr = s.pointer("pointerMove", node, 0)
+		}
+		return moveErr != nil
+	})
+	if err != nil {
+		return desktopNode{}, fmt.Errorf("no reachable click target after pointer movement: %w", err)
+	}
+	if moveErr != nil {
+		return desktopNode{}, moveErr
+	}
+	s.result.Assertions = append(s.result.Assertions, "click target has a visible center after pointer movement")
+	return node, nil
+}
+
+func (s *desktopScenario) findForClick(role, label string, deadline time.Time) (desktopNode, error) {
 	if s.call(s.ctx, "idle", map[string]any{"window": s.window, "timeout": 15}, nil) == nil {
 		return s.find(role, label)
 	}
 	var prev, target desktopNode
 	stable := time.Time{}
-	err := s.waitFor(3*time.Second, func() bool {
+	err := s.waitFor(time.Until(deadline), func() bool {
 		if s.call(s.ctx, "idle", map[string]any{"window": s.window, "timeout": 15}, nil) == nil {
 			node, err := s.find(role, label)
 			if err != nil {

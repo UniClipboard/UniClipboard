@@ -25,6 +25,48 @@ The original maps describe the starting tree.
 
 ## History
 
+- Native click follow-up. The first isolated replay of `c9ecacb44`
+  passed 95 of 98 cases. Shard 1 passed all 32 in
+  `20261225T155216Z-9b9378f0`. Shard 2 passed 30 of 32 in
+  `20261225T161436Z-d1c0202b`. Shard 3 passed 33 of 34 in
+  `20261225T164256Z-24b2f982`. All 1,521 file checks and all
+  three cleanup checks passed.
+
+  The external workflow stopped at the same invitation button as the
+  earlier inline approval run. Both trees showed the unavailable nearby
+  state. The recordings show unfinished dialog layouts. Neither captured
+  the original hit target. Two controls held the covered window at the
+  first unavailable layout and the first layout with a measured button.
+  In `20261225T173011Z-62f2f624` the button had no size. In
+  `20261225T173332Z-42c8e243` its center at 510.04 DIP was below
+  the scroll boundary at 501.30 DIP. Both presses hit the dialog. No
+  invitation started. A single immediate recheck still saw the old
+  frame. The native driver now checks the center against the scroll
+  ancestors and approaches an unreachable control before pressing.
+  A rebuilt button must still match the unique role, label and parent.
+  A sliding sidebar row must retain its ID. Both controls then reached
+  approval with a single click and the same three-second preparation
+  budget. The product and pairing policy did not change.
+
+  Setup timed out waiting for verification. The recording showed
+  1,378 of 1,505 imports before the deadline. The later failure tree
+  showed 62 records already verified. The clean replay in
+  `20261225T171312Z-3534d0d0` took 32.50 seconds to reach verification
+  and confirmed all 1,505 records through the service. In the native
+  process case, Quick Panel lost focus after reopening window 3 and
+  before the checkpoint returned. The recorder lost that window.
+  The instrumented pre-split control dismissed on blur during its
+  first opening, before the planned focus change. The unmodified
+  `20261225T171806Z-cce2bc82` replay passed both copies, retained the
+  panel process and recreated the GUI. The exact source of the earlier
+  slowdown and focus loss remains unknown.
+
+  The separate local network run `20261225T170430Z-f118f303` timed out
+  before mutual discovery. A diagnostic run and the clean replay
+  `20261225T172410Z-07fc1c32` both completed the 12 checks using the
+  same service binary. The first run lacked per-endpoint observations.
+  Its discovery timeout remains unexplained. No deadline changed.
+
 - DesignSpec fixture follow-up. Before the fixture correction, the clean
   `b0ba3d87c` matrix passed 2,043 checks, but the 1× default German
   History and plugin market captures each showed Chinese controls in one

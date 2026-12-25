@@ -326,6 +326,27 @@ clipboard counter change invalidates the measurement. The
 benchmark report. This window covers idle residency with no UI activity.
 It does not measure post-use reclamation or long-term growth.
 
+### Helper UI idle memory checks
+
+For the [Helper UI idle memory rule](desktop-runtime.md#helper-ui-idle-memory),
+measure the incremental cost of Cue, the Quick Panel hold progress ring or
+any other new or changed host UI interaction. The fixed 15,000,000-byte
+macOS ARM64 gate still applies. Passing it alone cannot establish near-zero cost.
+
+1. Compare matched builds on the same host with the same profile, triggers
+   and service state. Use a control without the added UI work. Record the
+   platform's process memory metric and the variation across idle runs.
+   On macOS use the signed Helper's physical footprint.
+2. Sample idle memory before the first display. Confirm that the UI appears,
+   then repeat activation, dismissal and cancellation. Sample the same
+   Helper process after cleanup using the same settling and sampling windows.
+   Check for leftover windows, drawing resources and background work.
+3. Report the before-use and post-use deltas against the control. Near-zero
+   means no reproducible increase beyond control variation and no cumulative
+   growth across cycles. Include any affected service or window processes
+   so moving the cost cannot count as a saving. Keep the raw samples and
+   replay steps. Mark missing evidence as unverified.
+
 ### macOS Desktop idle memory gate
 
 Run `./bench run desktop.idle-memory --json` from a signed-in macOS ARM64 desktop.

@@ -166,6 +166,9 @@ history do not trigger playback.
 
 ## Action Cue
 
+Apply the [Helper UI idle memory rule](#helper-ui-idle-memory) whenever
+Cue is hidden, including while another interaction suppresses it.
+
 Helper uses the notification event stream (`cue.updated`, `cue.cleared`, and
 `operations`) to reconcile the current Cue slot and active inbound receive
 transfers with the local service. The on-demand Cue role shows a non-activating
@@ -197,6 +200,8 @@ Settings > Quick Panel exposes `desktop.cue.*` (including
 `allow_local_copy`, defaulting to false) and the six host-owned Quick Open
 toggles (`desktop.quick_open.*`), while the Plugins workspace excludes host Quick
 Open from the built-in plugin list.
+
+## Resident Helper
 
 On macOS, Windows and Linux, Desktop starts `unic-helper --role helper`. Helper and the
 previous `tray` role share the profile's kernel lock. On upgrade the new build
@@ -305,6 +310,30 @@ and launches an ephemeral `--role stack` overlay (`desktopprocess.Stack`, render
 or via Quick Panel multi-select's `⌘K` action menu) hot-reload into the active
 `stackhelper` coordinator without restarting Desktop. See
 [Floating Stack contract](../contracts/desktop-quick-panel-contract.md#floating-stack-desktopstack).
+
+### Helper UI idle memory
+
+Every new or changed host UI interaction must add **near-zero resident
+memory while hidden** on macOS, Windows and Linux. This applies before
+first display, while suppressed and after every dismissal or cancellation.
+The budget measures the extra cost of the interaction above the existing
+Helper with the same triggers enabled.
+
+Keep only the state needed to detect triggers and coordinate pending work.
+Reuse the native event loop. Load UI assets and create rendering resources
+on demand. At dismissal, release the interaction's window, backing buffers
+and drawing caches. Stop its animation timers, polling and rendering workers.
+A late callback must not recreate a dismissed surface.
+
+* **Cue.** Helper coordinates events and pending actions. The on-demand Cue
+  role owns the renderer. A hidden Cue must not keep a renderer warm.
+* **Quick Panel hold progress ring.** Reuse the configured key reader.
+  Release, interruption, unbinding or activation can end a hold. When the
+  last pending panel hold ends, release the surface and bitmap and stop the
+  redraw worker. The reader can stay active for the next configured hold.
+
+Verify the [idle memory delta](desktop-benchmark.md#helper-ui-idle-memory-checks)
+separately from the total Helper memory limit.
 
 ## Built-in plugin management
 
@@ -1114,6 +1143,7 @@ The native overlay takes no focus or pointer input. It closes on release,
 interruption, removal or activation when no other panel hold is pending.
 Drawing uses a small reusable bitmap and starts no window role or animation
 timer. A missing display capability leaves the shortcut active.
+Between holds, the [Helper UI idle memory rule](#helper-ui-idle-memory) applies.
 See the [quick-panel contract](../contracts/desktop-quick-panel-contract.md).
 
 On Wayland the Helper registers the desktop entry ID (`app.uniclipboard.Unic`

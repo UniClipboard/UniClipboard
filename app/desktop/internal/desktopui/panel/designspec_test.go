@@ -27,11 +27,7 @@ func loadPanelDesignSpec(t *testing.T) *designspec.CompiledSpec {
 }
 
 func TestDesignSpecLaws(t *testing.T) {
-	loadPanelDesignSpec(t).RunLaws(t, true, func(id, theme string) designspec.RenderScene {
-		return func(t *testing.T, locale string, vp designspec.Viewport, scale float32) (*ui.Tester, designspec.TranslateFunc) {
-			return renderPanelScene(t, id, theme, locale, vp, scale)
-		}
-	})
+	loadPanelDesignSpec(t).RunLaws(t, true, renderPanelScene)
 }
 
 func TestDesignSpecHoverSweep(t *testing.T) {

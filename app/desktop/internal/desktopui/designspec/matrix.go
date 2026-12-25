@@ -19,8 +19,9 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
-// RenderScene renders one matrix cell using the opening prepared for its theme.
-type RenderScene func(t *testing.T, locale string, vp Viewport, scale float32) (*ui.Tester, TranslateFunc)
+// RenderScene owns a fresh opening for one cell. A different locale must
+// not inherit a previous cell's service configuration or pending replies.
+type RenderScene func(t *testing.T, scene, theme, locale string, vp Viewport, scale float32) (*ui.Tester, TranslateFunc)
 
 func PanelScene(id string) bool {
 	return id == "quick-panel" || strings.HasPrefix(id, "quick-panel:")
@@ -28,7 +29,7 @@ func PanelScene(id string) bool {
 
 // RunLaws checks every cell of the supplied opening. The two suites use the
 // same matrix, tolerances, geometry checks and screenshot names.
-func (spec *CompiledSpec) RunLaws(t *testing.T, panel bool, prepare func(scene, theme string) RenderScene) {
+func (spec *CompiledSpec) RunLaws(t *testing.T, panel bool, render RenderScene) {
 	t.Helper()
 	shotDir := os.Getenv("UNIC_DESIGNSPEC_SHOT_DIR")
 	matrix := spec.Laws.Matrix
@@ -45,7 +46,6 @@ func (spec *CompiledSpec) RunLaws(t *testing.T, panel bool, prepare func(scene, 
 			viewports = []Viewport{*sc.CustomViewport}
 		}
 		for _, theme := range matrix.Themes {
-			render := prepare(sc.ID, theme)
 			for _, locale := range matrix.Locales {
 				for _, vp := range viewports {
 					for _, scale := range matrix.Scales {
@@ -63,7 +63,7 @@ func (spec *CompiledSpec) RunLaws(t *testing.T, panel bool, prepare func(scene, 
 
 func (spec *CompiledSpec) checkCell(t *testing.T, ctx EvalContext, render RenderScene, shotDir string) {
 	t.Helper()
-	tt, translate := render(t, ctx.Locale, ctx.Viewport, ctx.Scale)
+	tt, translate := render(t, ctx.Scene, ctx.Theme, ctx.Locale, ctx.Viewport, ctx.Scale)
 	nodes := tt.AccessAll()
 	geometryNodes := LayoutBounds(t, tt, nodes)
 	img := tt.Image()

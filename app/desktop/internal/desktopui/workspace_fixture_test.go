@@ -33,7 +33,14 @@ import (
 )
 
 func newFixtureDesktop(t *testing.T, page, theme string) *viewState {
+	return localizedFixtureDesktop(t, page, theme, "zh-CN")
+}
+
+// Seed the service before the first page. History reconciliation can
+// replace the window's settings with the service snapshot at any time.
+func localizedFixtureDesktop(t *testing.T, page, theme, locale string) *viewState {
 	data := fixtures.Desktop(theme)
+	data.Config.Desktop.Language = locale
 	if page != "devices" {
 		data.Status.Pending = nil
 	}
@@ -110,7 +117,7 @@ func demoSponsors() []feed.Sponsor {
 	}
 }
 
-// Measure hover against the completed viewport rather than the loading frame.
+// Measure layout and hover after the visible entries have loaded.
 func waitFixtureHistoryPreviews(t *testing.T, view *ui.Tester, d *viewState) {
 	t.Helper()
 	proof.WaitView(t, view, func() bool {

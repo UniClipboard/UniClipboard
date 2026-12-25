@@ -25,6 +25,33 @@ The original maps describe the starting tree.
 
 ## History
 
+- DesignSpec fixture follow-up. Before the fixture correction, the clean
+  `b0ba3d87c` matrix passed 2,043 checks, but the 1× default German
+  History and plugin market captures each showed Chinese controls in one
+  theme. Both cells ran after the 30-second history refresh. Bringing
+  that deadline forward in an isolated run replaced German with the
+  service's Chinese configuration in all four cells across the two
+  themes. Each matrix cell now opens a separate fixture with the requested
+  service language. All four refresh checks then retained German, including
+  the rendered navigation label. The first fresh-window comparison
+  found five differences in the History list. Some captures showed
+  incomplete previews. Layout and hover now share the same viewport
+  readiness check. The production renderer, recovery interval, scene
+  list and visual tolerances are unchanged.
+
+  The same pre-correction revision passed 97 of 98 isolated cases on its
+  first pass. The standalone Quick Panel disappeared during the refocus
+  step in `20261225T112515Z-382af805`. macOS reported focus leaving the
+  panel before the step, returning briefly and leaving again. The case
+  retained four screenshots and no playable recording. The exact dismissal
+  callback was not recorded. A separate trace saw one focus command on
+  the same process and no blur before Copy. In the fresh first shard
+  `20261225T133154Z-a7017e48` the panel passed with 48 recorded frames.
+  This time the invitation picker did not advance. No pairing request
+  had been sent. Keep both 31-of-32 attempts. The other shards passed
+  32 and 34 cases, and the local network case passed separately. No
+  focus or pairing policy changed.
+
 - Integrated native checks. On `b6eff540e` the first shard
   (`20261225T071545Z-afdca150`) passed 30 of 32 cases. The toolbar
   and frame-preference failures also occurred on `cb16a495d` in

@@ -41,30 +41,20 @@ func loadDesktopDesignSpec(t *testing.T) *designspec.CompiledSpec {
 }
 
 func TestDesignSpecLaws(t *testing.T) {
-	loadDesktopDesignSpec(t).RunLaws(t, false, func(id, theme string) designspec.RenderScene {
-		d := newDesignSpecDesktopFixture(t, id, theme)
-		return func(t *testing.T, locale string, vp designspec.Viewport, scale float32) (*ui.Tester, designspec.TranslateFunc) {
-			return renderDesignSpecSceneWithDesktop(t, d, id, theme, locale, vp, scale)
-		}
-	})
+	loadDesktopDesignSpec(t).RunLaws(t, false, renderDesignSpecScene)
 }
 
 func TestDesignSpecHoverSweep(t *testing.T) {
 	loadDesktopDesignSpec(t).RunHoverSweep(t, false, func(t *testing.T, id, theme string, vp designspec.Viewport) *ui.Tester {
-		d := newDesignSpecDesktopFixture(t, id, theme)
-		tt, _ := renderDesignSpecSceneWithDesktop(t, d, id, theme, "zh-CN", vp, 1)
-		switch id {
-		case "history", "history:tag-editor", "history:send-picker", "history:multi-select":
-			waitFixtureHistoryPreviews(t, tt, d)
-		}
+		tt, _ := renderDesignSpecScene(t, id, theme, "zh-CN", vp, 1)
 		return tt
 	})
 }
 
-func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState {
+func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme, locale string) *viewState {
 	t.Helper()
 	page, subTab, hasSub := strings.Cut(sceneID, ":")
-	d := newFixtureDesktop(t, page, theme)
+	d := localizedFixtureDesktop(t, page, theme, locale)
 	if hasSub {
 		switch {
 		case sceneID == "devices:local":
@@ -113,21 +103,13 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState
 }
 
 func renderDesignSpecScene(t *testing.T, sceneID, theme, locale string, vp designspec.Viewport, scale float32) (*ui.Tester, designspec.TranslateFunc) {
-	return renderDesignSpecSceneWithDesktop(t, nil, sceneID, theme, locale, vp, scale)
-}
-
-func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sceneID, theme, locale string, vp designspec.Viewport, scale float32) (*ui.Tester, designspec.TranslateFunc) {
+	d := newDesignSpecDesktopFixture(t, sceneID, theme, locale)
 	opts := ui.TesterOptions{
 		Dark:        theme == "dark",
 		Preferences: ui.Preferences{ReduceMotion: true},
 	}
-	d := sharedDesktop
-	if d == nil {
-		d = newDesignSpecDesktopFixture(t, sceneID, theme)
-	}
 	d.compact = false
 	d.sidebarHidden = false
-	setFixtureLanguage(d.live, locale)
 	if sceneID == "audit:timeline" {
 		k := desktopkit.Kit{Dark: opts.Dark}
 		pal := auditui.NewPalette(k)
@@ -169,7 +151,10 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 		tt.SetScale(scale)
 	}
 	tt.Frame()
-	if sceneID == "audit" {
+	switch sceneID {
+	case "history", "history:tag-editor", "history:send-picker", "history:multi-select":
+		waitFixtureHistoryPreviews(t, tt, d)
+	case "audit":
 		// The hover and geometry baselines include the selected trace's details.
 		proof.WaitView(t, tt, func() bool {
 			a := fixtureAudit(d.live).Page
@@ -178,6 +163,14 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 		})
 		// The toolbar progress line can still be fading out after the requests finish.
 		tt.Advance(200 * time.Millisecond)
+	}
+	if got := d.live.Browse.CurrentLanguage(); got != locale {
+		t.Errorf("rendered language %q, want %q", got, locale)
+	}
+	if sceneID == "history" || sceneID == "plugins:market" {
+		if rail, ok := tt.AccessByRole(ui.RoleNavigation, d.tr("工作区")); !ok || rail.Offscreen {
+			t.Errorf("missing visible workspace navigation in %s", locale)
+		}
 	}
 	return tt, d.tr
 }
@@ -725,8 +718,7 @@ func runDevicesPeerUpdateStateStability(
 	shotDir string,
 ) {
 	t.Helper()
-	d := newFixtureDesktop(t, "devices", theme)
-	setFixtureLanguage(d.live, locale)
+	d := localizedFixtureDesktop(t, "devices", theme, locale)
 	d.live.Events.Close()
 
 	// Select the first remote peer device (non-local).
@@ -823,8 +815,7 @@ func runHistoryContextMenuScrollStability(
 ) {
 	t.Helper()
 	newScrollableHistory := func() *viewState {
-		d := newFixtureDesktop(t, "history", theme)
-		setFixtureLanguage(d.live, locale)
+		d := localizedFixtureDesktop(t, "history", theme, locale)
 		d.live.Events.Close()
 		d.live.Browse.Layout = layout
 		// Populate enough entries across two groups so the list/grid is genuinely scrollable.

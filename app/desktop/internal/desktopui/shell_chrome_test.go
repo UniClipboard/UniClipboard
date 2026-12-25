@@ -88,8 +88,7 @@ func TestShellChromeDesignSpecAndGeometry(t *testing.T) {
 					for _, vp := range viewports {
 						name := fmt.Sprintf("%s/%s/%s/%s/%s", mode.name, sc.id, theme, locale, vp.Name)
 						t.Run(name, func(t *testing.T) {
-							d := newDesignSpecDesktopFixture(t, sc.id, theme)
-							setFixtureLanguage(d.live, locale)
+							d := newDesignSpecDesktopFixture(t, sc.id, theme, locale)
 							d.windowCornerRadius = func() float32 { return mode.cornerRadius }
 							if mode.windowsControls {
 								attachWindowsControls(d)

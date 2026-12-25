@@ -1257,6 +1257,14 @@ Windows ARM64 native hotkey delivery, panel foreground ownership and Escape targ
 
 The native script runner sets Simplified Chinese in its private profile so accessibility selectors resolve consistently across host locales. The separate `i18n` case exercises language changes.
 
+Each DesignSpec cell owns its window fixture. For service-backed scenes,
+set the requested language in the demo service before opening the window.
+A history refresh can reapply that configuration during rendering.
+History and the plugin marketplace also check the visible workspace
+navigation label in the requested language. History layout and hover captures
+wait until each entry in the current viewport has a cached detail and no
+preview request remains pending.
+
 The `boardui-surfaces` view case captures its idle baseline after entrance motion settles. It requires exact pixel restoration after pointer exit in both themes and checks that the Send to picker can be cancelled without sending.
 
 The `settings-cloud-relay` view case applies asynchronous service results through

@@ -37,12 +37,13 @@ report = {
 }
 
 
-def run(args, env=None, passed=True, timeout=180):
+def run(args, env=None, passed=True, timeout=180, stdin=None):
     r = subprocess.run(
         list(map(str, args)),
         cwd=ROOT,
         env=env,
         encoding="utf-8",
+        input=stdin,
         capture_output=True,
         timeout=timeout,
     )
@@ -117,6 +118,8 @@ try:
         else:
             build_fixture(signer, "./tools/release/update-sign")
             run([signer, "-keygen", temp / "keys"])
+        run([signer, "-keygen", temp / "mirrors"])
+        mirror_key = (temp / "mirrors/public.key").read_text().strip()
         key = (temp / "keys/public.key").read_text().strip()
         env = dict(
             os.environ,
@@ -192,6 +195,13 @@ try:
 
             def do_GET(self):
                 request = urlsplit(self.path)
+                if request.path == "/v1/desktop/mirrors.json":
+                    state["lookups"] = state.get("lookups", 0) + 1
+                    self.write_response(503, b"")
+                    return
+                if request.path.endswith("/desktop-update-v1.json"):
+                    self.write_response(200, state["signed"])
+                    return
                 if request.path in (archive_route, "/archive.tar.gz", "/mirror"):
                     self.serve_archive(request)
                     return
@@ -208,9 +218,29 @@ try:
                     return
                 source = parse_qs(request.query).get("source", [""])[0]
                 range_header = self.headers.get("Range", "")
+                if range_header == "bytes=0-65535":
+                    scenario["probes"].append(source)
+                    state["barrier"].wait(timeout=2)
+                    scenario["concurrent"] = True
+                    if (source == "origin") != (scenario["mode"] == "fast origin"):
+                        time.sleep(0.08)
+                    self.write_response(206, data[:65536], {"Content-Range": f"bytes 0-65535/{len(data)}"})
+                    return
                 scenario["requests"].append([request.path, source, range_header])
                 mode = scenario["mode"]
                 split = len(data) // 2
+                if mode == "fast origin":
+                    self.write_response(200, data)
+                    return
+                if mode in ("cross-source resume", "bad prefix"):
+                    if not source:
+                        prefix = data[:split] if mode == "cross-source resume" else b"!" + data[1:split]
+                        self.write_response(200, prefix, length=len(data))
+                    elif not range_header:
+                        self.write_response(200, data)
+                    else:
+                        self.write_response(206, data[split:], {"Content-Range": f"bytes {split}-{len(data)-1}/{len(data)}"})
+                    return
                 if mode in (
                     "mirror missing",
                     "mirror corrupt",
@@ -333,6 +363,19 @@ try:
                 ],
             }
 
+            sign_feed()
+
+        def sign_feed(multi=False, authority=mirror_key):
+            payload = copy.deepcopy(state["feed"])
+            item = payload["artifacts"][0]
+            payload["mirrorPublicKey"] = authority
+            item["fallbackUrls"] = [item["downloadUrl"]]
+            if multi:
+                item["fallbackUrls"].append(item["downloadUrl"] + "?source=origin")
+            state["signed"] = run(
+                [signer, "-manifest", "-public-key", key], env=env, stdin=json.dumps(payload)
+            ).encode()
+
         valid = archive()
         select(valid)
         original = copy.deepcopy(state["feed"])
@@ -343,21 +386,41 @@ try:
         )
         command = [probe, "-base", base, "-key", key]
         run(command, env=probe_env)
-        report["checks"].append("valid signed archive accepted")
+        assert state["lookups"] == 1
+        report["checks"].append("valid signed archive accepted while mirror service is unavailable")
         first = [archive_route, "", ""]
         resume = [archive_route, "", f"bytes={len(valid) // 2}-"]
         mirror = ["/mirror", "", ""]
         origin = [archive_route, "origin", ""]
         report["download_scenarios"] = []
+        sign_feed(authority=key)
+        run(command, env=probe_env, passed=False)
+        report["checks"].append("release key cannot act as the mirror authority")
+        state["signed"] = b"{}"
+        run(command, env=probe_env, passed=False)
+        sign_feed()
+        envelope = json.loads(state["signed"])
+        envelope["payload"] = "AAAA" + envelope["payload"][4:]
+        state["signed"] = json.dumps(envelope).encode()
+        run(command, env=probe_env, passed=False)
+        state["feed"]["version"] = "1.9.0"
+        sign_feed()
+        run(command, env=probe_env, passed=False)
+        assert state["lookups"] == 1, "untrusted release caused mirror discovery"
+        report["checks"].append("missing signature, tampered metadata and signed rollback rejected before mirror discovery")
         for mode, route, passed, requests in [
+            ("fast origin", archive_route, True, [origin]),
+            ("bad prefix", archive_route, True, [first, [archive_route, "origin", resume[2]], origin]),
+            ("cross-source resume", archive_route, True, [first, [archive_route, "origin", resume[2]]]),
             ("resume", archive_route, True, [first, resume]),
             ("ignored range", archive_route, True, [first, resume]),
             ("invalid range", archive_route, False, [first, resume]),
             ("unterminated archive", archive_route, True, [first, first]),
             ("cancel", archive_route, False, [first]),
             ("mirror missing", archive_route, True, [first, mirror, origin]),
-            ("mirror interrupted", archive_route, True, [first, mirror, origin]),
+            ("mirror interrupted", archive_route, True, [first, mirror, [archive_route, "origin", resume[2]]]),
             ("mirror corrupt", archive_route, False, [first, mirror]),
+            ("mirror corrupt", archive_route, True, [first, mirror, origin]),
             ("unmarked redirect", archive_route, False, [first, mirror]),
             (
                 "mirror missing",
@@ -367,18 +430,26 @@ try:
             ),
         ]:
             select(valid, route)
-            scenario = {"mode": mode, "route": route, "requests": []}
+            multi = passed and (mode.startswith("mirror") or mode in ("fast origin", "cross-source resume", "bad prefix"))
+            sign_feed(multi)
+            scenario = {"mode": mode, "route": route, "requests": [], "probes": []}
+            state["barrier"] = threading.Barrier(2)
             state["scenario"] = scenario
             report["download_scenarios"].append(scenario)
             try:
                 options = ["-timeout", "500ms"] if mode == "cancel" else []
+                started = time.monotonic()
                 run(command + options, env=probe_env, passed=passed)
+                scenario["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+                assert not multi or scenario.get("concurrent"), scenario
                 assert scenario["requests"] == requests, scenario
+                assert sorted(scenario["probes"]) == (["", "origin"] if multi else []), scenario
                 assert not list(downloads.iterdir()), "private download files remain"
                 scenario["passed"] = True
             finally:
                 del state["scenario"]
         state["feed"] = copy.deepcopy(original)
+        sign_feed()
         report["release_notes"] = []
         for language, notes, expected in [
             ("zh-CN", "Latest\n\n<!-- zh -->\n\n最新", "最新"),
@@ -398,6 +469,7 @@ try:
         chinese = "## v2.0.0-build.3\n\n最新\n\n## v2.0.0-build.2\n\n中间版本"
         state["cumulative_notes"] = english + "\n\n<!-- zh -->\n\n" + chinese
         state["feed"] = {**original, "buildNumber": "3"}
+        sign_feed()
         report["cumulative_release_notes"] = []
         for language, expected in [("en", english), ("zh-CN", chinese)]:
             actual = json.loads(run(command + ["-notes", "-language", language], env=probe_env))
@@ -407,6 +479,8 @@ try:
             assert actual == expected, f"wrong cumulative update notes for {language}: {actual!r}"
         del state["cumulative_notes"]
         report["checks"].append("mygo receives cumulative notes for the installed build and selected language")
+        state["feed"] = copy.deepcopy(original)
+        sign_feed()
         for label, mutate in [
             ("wrong product", lambda f: f.update(product="cli")),
             ("wrong build", lambda f: f.update(buildNumber="0")),

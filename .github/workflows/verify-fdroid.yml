@@ -17,8 +17,8 @@ jobs:
         run: |
           set -euo pipefail
           git archive HEAD > "$RUNNER_TEMP/source.tar"
-          curl -fsSL https://gitlab.com/api/v4/projects/90530022/repository/files/metadata%2Fapp.uniclipboard.android.yml/raw?ref=fdac5e7cf1b0a73054fdab8950bee8fd7a026d86 -o recipe.yml
-          echo 'c98a1564be3a24503ffb334ab661a6d3823526951166e4c474958c54068a96d8  recipe.yml' | sha256sum -c -
+          curl -fsSL https://gitlab.com/api/v4/projects/90530022/repository/files/metadata%2Fapp.uniclipboard.android.yml/raw?ref=f937345222a7860fbbf73ace54e951c678ad8adc -o recipe.yml
+          echo '731564f94f4a430f6e764f7ce60d65670fdd4648264b1647808cf9809ce7fc40  recipe.yml' | sha256sum -c -
           image=registry.gitlab.com/fdroid/fdroidserver@sha256:dee12d536b891127ee984a699ce6542486f652b740f9f8ed56a9fa5b9c8a2bf2
           docker run --name rebuild -i -v "$PWD/recipe.yml:/recipe.yml:ro" -v "$RUNNER_TEMP/source.tar:/source.tar:ro" "$image" bash -se <<'BUILD'
           export ANDROID_HOME=/opt/android-sdk

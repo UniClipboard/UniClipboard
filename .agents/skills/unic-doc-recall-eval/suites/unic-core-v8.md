@@ -1,7 +1,7 @@
 # Suite: unic-core-v8
 
 - **Version**: `v8` (updated 2026-12-25)
-- **Verified**: `b94de390b`
+- **Verified**: `a77cf3e11`
 - **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
 - **Coverage**: 15 questions × 4 objective boolean assertions = **60 assertions**
 - **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), the CLI E2E catalog, and global guardrails (`AGENTS.md`, `LESSONS.md`). Replaced the detached-daemon cleanup question with partial-rerun receipt coverage.

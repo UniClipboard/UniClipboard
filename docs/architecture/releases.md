@@ -968,6 +968,10 @@ The ledger branch contains only audit data. Each write requires its previously r
 
 The workflow sends bounded diff excerpts, final-head job attempts, current CI rules and triage context to the configured Responses endpoint using `CODEX_API_KEY`, optional `CODEX_API_ENDPOINT` and `CODEX_MODEL`. The model has no tools. Validated findings produce one triage issue per batch with `ci:pr-checks`, `enhancement` and `status:triage`. Clean reviews advance without an issue. Temporary evidence artifacts expire after 30 days. Run `python3 .agents/skills/unic-pr-checks-audit/scripts/replay.py` with DevLoop installed for an offline replay and inspect `.build/pr-audit-replay.json`.
 
+Full DesignSpec runs give popup stability its own process and receipt.
+The light and dark law shards and the remaining tests run separately.
+Smoke runs keep all DesignSpec tests together.
+
 The Go race, Desktop UI race, and DesignSpec jobs install `fonts-noto-cjk`
 using only the runner's Ubuntu distribution sources. The font setup keeps
 APT signature verification enabled and leaves the runner's source files intact.

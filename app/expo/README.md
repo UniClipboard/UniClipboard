@@ -180,6 +180,17 @@ Production builds, builds without Python 3 and builds with custom `GOFLAGS`
 other than `-trimpath` and `-mod=readonly` bypass the cache. Run
 `npm run build:engine -- --no-cache` to force a rebuild.
 
+`make run-ios`, `npm run ios`, the demo command and the iOS scene builder use
+[the Xcode compilation cache settings](ios-cache.xcconfig). The Expo commands
+respect an existing `XCODE_XCCONFIG_FILE` and use Xcode's default build
+location. Keep each checkout's `DerivedData`, `Pods`, `node_modules` and
+Gradle build directories separate. The settings enable Swift and Clang
+path mapping on Xcode 27. For a manual simulator build,
+pass `-xcconfig "$PWD/ios-cache.xcconfig"` from `app/expo`. Add
+`COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES` to inspect hits and misses.
+Use `--build-cache --info` with Gradle and count `FROM-CACHE` separately
+from incremental `UP-TO-DATE` tasks.
+
 ## Android process ownership
 
 The private `:sync` process hosts the Go Engine, the optional foreground

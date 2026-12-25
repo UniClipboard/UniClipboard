@@ -244,6 +244,11 @@ stable preview and cancellation on Simulator, [replay](../app/expo/e2e/README.md
 
 ### Shell, account, selection, pairing and clipboard fixtures
 
+On iOS, `--suite account` also runs [Cloud reauthorization](../app/expo/e2e/flows/ios-cloud-reauth.mjs)
+in the demo build. Check the screenshots for a yellow dot on the Settings icon
+from Clipboard, on Settings and after scrolling to collapse the bar. The dot
+and its accessibility value must clear after signing out.
+
 [account-deletion-disclosure](../app/expo/e2e/flows/account-deletion-disclosure.mjs),
 [android-pairing-sheet-keyboard](../app/expo/e2e/flows/android-pairing-sheet-keyboard.mjs),
 [developer-transport](../app/expo/e2e/flows/developer-transport.mjs) (stable smoothness row, last channel and reset),

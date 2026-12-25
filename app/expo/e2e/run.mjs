@@ -455,6 +455,7 @@ try {
       }
     } else if (suite === "account") {
       await runFlow("account-deletion-disclosure");
+      if (options.platform === "ios") await runFlow("ios-cloud-reauth");
     } else if (suite === "transfer-demo") {
       await runFlow("ios-transfer-demo-e2e");
     } else {

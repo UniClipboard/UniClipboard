@@ -431,6 +431,10 @@ with a detached trailing `+` circle (62pt expanded, collapsing symmetrically to
 minimized active-tab circle, tab switch, or return from sub-pages). Tapping `+`
 rotates it into a close button, tucks the tab capsule and Home floating dock,
 and expands a staggered stack of Liquid Glass action pills.
+While Unic Cloud reports `reauth_required`, the Settings icon shows a yellow
+dot and exposes the localized status to VoiceOver. The dot stays on Settings
+when the capsule collapses with that tab selected. Signing in again or signing
+out clears it.
 Android uses the tab navigator header. Clipboard search and selection use
 their own controls. Tab changes use a brief fade and respect the platform's
 Reduce Motion preference. On phones, opening the add menu hides the floating

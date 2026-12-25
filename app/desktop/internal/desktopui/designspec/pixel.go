@@ -675,6 +675,25 @@ func sampleLeadingInterior(img *image.RGBA, b ui.Rect, scale float32) color.RGBA
 	return img.RGBAAt(x, y)
 }
 
+// LayoutFrame captures the same visible result throughout a layout switch.
+type LayoutFrame struct {
+	Image *image.RGBA
+	Item  ui.Rect
+}
+
+// EvaluateLayoutFrame compares a transition frame to the settled destination.
+func EvaluateLayoutFrame(contract InteractionSpec, ctx EvalContext, toolbar ui.Rect, frame, settled LayoutFrame) []Violation {
+	vs := checkOutsidePixelDiff(contract.ID, ctx, settled.Image, frame.Image, nil, nil, []ui.Rect{toolbar},
+		"layout switch", "Use the measured content width on first paint and keep results at full opacity.")
+	if frame.Item != settled.Item {
+		vs = append(vs, Violation{
+			SpecID: contract.ID, Context: ctx, Highlight: &frame.Item,
+			Summary: fmt.Sprintf("Result moved during layout switch: frame=%+v settled=%+v", frame.Item, settled.Item),
+		})
+	}
+	return vs
+}
+
 // FastWindowInput holds the before/after frames and semantic snapshots for a
 // fast-window (<120ms) stability evaluation.
 type FastWindowInput struct {

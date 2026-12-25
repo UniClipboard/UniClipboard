@@ -17,7 +17,9 @@ var (
 	currentCtrlVHook atomic.Pointer[ctrlVHook]
 	currentKeyHook   atomic.Pointer[ctrlVHook]
 	keyCallback      = sync.OnceValue(func() uintptr {
-		return windows.NewCallback(func(code int32, w, l uintptr) uintptr { return dispatchHook(currentKeyHook.Load(), code, w, l) })
+		return windows.NewCallback(func(code int32, message uintptr, ev *keyboardHookEvent) uintptr {
+			return dispatchHook(currentKeyHook.Load(), code, message, ev)
+		})
 	})
 )
 
@@ -38,8 +40,7 @@ func RegisterPasteIntercept(onPaste func()) (func(), error) {
 	return registerKeyHook(onPaste, nil)
 }
 
-// registerKeyHook passes every physical key to onKey when set, and consumes
-// those it accepts. Otherwise it reports Ctrl+V to onPaste.
+// registerKeyHook routes panel input to onKey or physical Ctrl+V to onPaste.
 func registerKeyHook(onPaste func(), onKey func(uintptr, *keyboardHookEvent) bool) (func(), error) {
 	hook := &ctrlVHook{
 		onKey:   onKey,
@@ -126,28 +127,35 @@ func (h *ctrlVHook) run(ready chan<- error) {
 	}
 }
 
-func ctrlVKeyboardProc(code int32, wParam, lParam uintptr) uintptr {
-	return dispatchHook(currentCtrlVHook.Load(), code, wParam, lParam)
+func ctrlVKeyboardProc(code int32, message uintptr, ev *keyboardHookEvent) uintptr {
+	return dispatchHook(currentCtrlVHook.Load(), code, message, ev)
 }
-func dispatchHook(h *ctrlVHook, code int32, wParam, lParam uintptr) uintptr {
-	if code < 0 || h == nil || h.stopping.Load() || lParam == 0 {
-		return callNextHookResult(code, wParam, lParam)
+
+func dispatchHook(h *ctrlVHook, code int32, message uintptr, ev *keyboardHookEvent) uintptr {
+	if code >= 0 && h != nil && !h.stopping.Load() && ev != nil && h.consume(message, ev) {
+		return 1
 	}
-	ev := (*keyboardHookEvent)(unsafe.Pointer(lParam))
-	// Always pass through injected events (including our own SendInput Ctrl+V).
+	ret, _, _ := callNextHook.Call(0, uintptr(code), message, uintptr(unsafe.Pointer(ev)))
+	return ret
+}
+
+func (h *ctrlVHook) consume(message uintptr, ev *keyboardHookEvent) bool {
 	if ev.flags&injectedHookKey != 0 {
-		return callNextHookResult(code, wParam, lParam)
+		// Remapped keyboards can deliver Enter and navigation as injected
+		// events. Only offer named commands to the keep-focus listener. Its
+		// foreground and modifier checks still decide whether to consume them.
+		const lowerIntegrity = 0x02 // LLKHF_LOWER_IL_INJECTED
+		if h.onKey == nil || ev.flags&lowerIntegrity != 0 || ev.extraInfo == panelPasteTag || panelKeyNames[ev.key] == "" {
+			return false
+		}
 	}
 	if h.onKey != nil {
-		if h.onKey(wParam, ev) {
-			return 1
-		}
-		return callNextHookResult(code, wParam, lParam)
+		return h.onKey(message, ev)
 	}
 	if ev.key != 'V' {
-		return callNextHookResult(code, wParam, lParam)
+		return false
 	}
-	switch wParam {
+	switch message {
 	case keyDownMessage, sysKeyDownMessage:
 		ctrl := isAsyncKeyDown(windows.VK_CONTROL) || isAsyncKeyDown(windows.VK_LCONTROL) || isAsyncKeyDown(windows.VK_RCONTROL)
 		other := isAsyncKeyDown(windows.VK_MENU) || isAsyncKeyDown(windows.VK_LMENU) || isAsyncKeyDown(windows.VK_RMENU) ||
@@ -162,21 +170,16 @@ func dispatchHook(h *ctrlVHook, code int32, wParam, lParam uintptr) uintptr {
 				default:
 				}
 			}
-			return 1
+			return true
 		}
 	case keyUpMessage, sysKeyUpMessage:
 		if h.vDown {
 			h.vDown = false
 			if h.consumed {
 				h.consumed = false
-				return 1
+				return true
 			}
 		}
 	}
-	return callNextHookResult(code, wParam, lParam)
-}
-
-func callNextHookResult(code int32, wParam, lParam uintptr) uintptr {
-	ret, _, _ := callNextHook.Call(0, uintptr(code), wParam, lParam)
-	return ret
+	return false
 }

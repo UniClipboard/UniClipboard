@@ -14,6 +14,10 @@ The Quick Panel is a lightweight history window in the desktop app: press a shor
 
 You can also open it from the system tray menu or the button in **Settings → Quick Panel**.
 
+On Windows, go to **Settings → Quick Panel → Open quick panel** and select `Win+V`. This shortcut opens Quick Panel while Unic is running in the system tray. Choose another shortcut or quit Unic to give `Win+V` back to Windows. You can leave Windows clipboard history on.
+
+Unic tries to restore `Win+V` when your PC wakes up or you unlock it. If Windows clipboard history opens, check that Unic is still in the tray and press `Win+V` again. If **Settings → Shortcuts → Global shortcuts** shows a conflict, close the app using the shortcut and click **Retry shortcut registration**.
+
 - If Unic registered the shortcut, press it again to close the panel. Clicking outside the regular Quick Panel also closes it (including on Wayland compositors supporting `wlr-layer-shell`).
 - Compositor bindings running `unic-desktop --quick-panel` or `unic-desktop --quick-panel-favorites` open or focus the panel rather than toggling it closed.
 
@@ -43,6 +47,7 @@ Use the **regular Quick Panel** if you need to compose text with a system input 
 
 - Unic clears the search text when you use this shortcut, except when restoring a selection after a failed merge. Filters carry over while the Quick Panel process stays running.
 - The panel only handles typed characters, `Backspace`, the arrow keys, `Enter`, `Shift+Enter`, and `Esc`. The current app or Windows still handles `Tab` and combinations with `Ctrl`, `Alt`, or `Win`.
+- If you use a key remapping tool, you can also use keys mapped to `Enter`, `Esc`, `Backspace`, or the arrow keys. Release the shortcut keys before selecting an item or pasting.
 - Press the same shortcut again to close the panel. Clicking outside leaves it open. Pressing `Esc` dismisses suggestions first, then clears the search text and filters, then closes the panel.
 
 ## Panel Controls
@@ -181,7 +186,7 @@ How shortcut conflicts are handled:
 
 - Settings rejects bindings that conflict or share a prefix within the same scope.
 - System-wide global shortcuts register independently per key combination, so a conflict on one shortcut does not stop other shortcuts from working.
-- If a registration conflict occurs, a red dot appears on **Shortcuts** in the Settings sidebar and on the Activity Rail Settings icon; open **Settings → Shortcuts → Global shortcuts** to see each highlighted conflict and use the Retry button at the bottom of the group.
+- If a registration conflict occurs, a red dot appears on **Shortcuts** in the Settings sidebar and on the Activity Rail Settings icon. Open **Settings → Shortcuts → Global shortcuts** to see each highlighted conflict and click **Retry shortcut registration** at the bottom of the group.
 
 Corresponding options in `config.toml`:
 

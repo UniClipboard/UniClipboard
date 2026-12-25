@@ -87,10 +87,13 @@ type GridItem struct {
 }
 
 type GroupedGridProps struct {
-	Viewport *HistoryWindowViewport
-	Label    string
-	Groups   []ListGroup
-	Items    []GridItem
+	// InitialWidth is the measured width of a retained, full-width parent.
+	// The grid's own size is only available after its first paint.
+	InitialWidth float32
+	Viewport     *HistoryWindowViewport
+	Label        string
+	Groups       []ListGroup
+	Items        []GridItem
 	// Size 是工具栏滑块给出的卡片尺寸，0 最小到 1 最大。
 	Size    float32
 	Menu    func(ids []string) []MenuEntry
@@ -115,8 +118,13 @@ func (k Kit) GroupedGrid(st *ListState, p GroupedGridProps) ui.Element {
 	gap := float32(12)
 	shell.Children(func() {
 		ui.DynamicOn(func() int {
-			w := width.Get().Width - 2*gridPadX
+			w := width.Get().Width
 			if w <= 0 {
+				w = p.InitialWidth
+			}
+			w -= 2 * gridPadX
+			if w <= 0 {
+				// A standalone or newly opened grid has no previous layout.
 				w = 640
 			}
 			return max(1, int((w+gap)/(cardMin+gap)))

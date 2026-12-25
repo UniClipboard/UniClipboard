@@ -34,6 +34,22 @@ Stage the exact CLI build record before either product publishes a new Alpha bui
 
 Joint Stable pins the highest accepted Desktop Alpha build for the requested version and its exact CLI manifest. The CLI branch promotes the existing npm packages. The Desktop branch verifies the original Alpha publication, three native acceptance receipts covering the exact catalogue and the Desktop channel state. It promotes the existing signed Desktop bytes. A failure in either destination leaves the other branch free to finish.
 
+### Desktop 2.7.1 maintenance delivery
+
+Only the isolated `ci/desktop-271-stable` branch may select
+`2.7.1-build.1` at `c20f0deb9cba54454922742c2a8c103641c445a2` from its
+published GitHub prerelease while Alpha is ahead. Pin both manifests, the
+source and the three platform receipts from [native acceptance](https://github.com/UniClipboard/UniClipboard/actions/runs/51812601246).
+Verify the origin, both Git tags, the Desktop assets and the CLI lock.
+Record acceptance without claiming Alpha selection. Stable must retain
+the legacy upgrade checks, channel revision check and downgrade protection.
+
+The CLI packages for this build were staged before the Alpha downgrade
+check stopped npm publication. Verify the original staged archives against
+the Desktop lock and publish them directly to `latest` through the existing
+OIDC publisher. Require integrity and channel read-back before finalizing
+the record. Preserve both Alpha channels.
+
 ### Package-manager publication
 
 After verified Desktop promotion on the repository default branch, dispatch Desktop package channels. Bind each dispatch and manual retry to the canonical release run and attempt. Resolve the successful Desktop job and the attempt in which it produced its receipt. Require the published Desktop tag to match the catalogue source commit. Require GitHub's asset digest and download bytes to match the catalogue for each selected package.

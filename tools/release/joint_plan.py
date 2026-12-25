@@ -389,6 +389,23 @@ def recover_current_alpha(github, identity, version, directory):
     raise ValueError("published Alpha has no matching CLI build record")
 
 
+def maintenance_candidate(github, work):
+    """Bind the public 2.7.1 prerelease to its staged CLI without moving Alpha."""
+    name = "v2.7.1-build.1"
+    release_assets("desktop/" + name, work, "release-manifest.json")
+    path, manifest = recorded_cli(github, "cli/" + name, work / "cli")
+    candidate = alpha_candidate(work / "release-manifest.json", path)
+    source = "c20f0deb9cba54454922742c2a8c103641c445a2"
+    if (
+        candidate["source_sha"] != source
+        or manifest["source_sha"] != source
+        or candidate["manifest_sha256"] != "623e44b6ae7c36f076f614e638fab7bb67ab3182f4b224764f2aae993e0c9288"
+        or candidate["cli_manifest_sha256"] != "14a0557904ec674f1f81d46f65b9944ebd2c815c50e886f16c4bf958c81ee397"
+    ):
+        raise ValueError("maintenance build does not match the reviewed manifests")
+    return candidate
+
+
 def register_acceptance(args, github):
     match = IDENTITY.fullmatch(args.build)
     if not match or not cli.SEMVER.fullmatch(match[1]):
@@ -397,9 +414,12 @@ def register_acceptance(args, github):
         )
     alpha_record = f"{RECORDS}/published/v{args.build}"
     candidate = read_record(github, alpha_record)
+    maintenance = candidate is None and args.build == "2.7.1-build.1"
     with tempfile.TemporaryDirectory(prefix="unic-acceptance-") as work:
         work = Path(work)
-        if candidate is None:
+        if maintenance:
+            candidate = maintenance_candidate(github, work / "maintenance")
+        elif candidate is None:
             candidate = recover_current_alpha(
                 github, args.build, match[1], work / "legacy"
             )
@@ -407,7 +427,8 @@ def register_acceptance(args, github):
             raise ValueError("matching verified Alpha publication is required")
         path, manifest = verify_alpha(github, candidate, work)
         desktop.verify_stable_acceptance(path, manifest, args.acceptance)
-    write_record(github, alpha_record, candidate)
+    if not maintenance:
+        write_record(github, alpha_record, candidate)
     write_record(
         github,
         f"{RECORDS}/accepted/v{args.build}",

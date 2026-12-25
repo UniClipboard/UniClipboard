@@ -31,4 +31,8 @@ jobs:
           ACCEPTANCE: ${{ inputs.acceptance }}
         run: |
           printf '%s\n' "$ACCEPTANCE" > "$RUNNER_TEMP/desktop-acceptance.json"
+          test "$GITHUB_REF" = refs/heads/ci/desktop-271-stable
+          test "$BUILD" = 2.7.1-build.1
+          # All 22 package and GUI results from run 51812601246, attempt 1.
+          echo "817c7cdc98f762d931c69bd2c0d5180596f80c238cd54287abe9add6670cedba  $RUNNER_TEMP/desktop-acceptance.json" | sha256sum --check --strict
           python3 tools/release/joint_plan.py accept --build "$BUILD" --acceptance "$RUNNER_TEMP/desktop-acceptance.json"

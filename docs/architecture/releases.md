@@ -423,6 +423,13 @@ matches the public Alpha feed and its six updater hashes.
 
 Stable chooses the highest accepted Desktop build for the requested version and pins its matching CLI manifest for the run. For new releases, the Desktop GitHub Release includes the exact locked CLI manifest. Historical releases recover it from the original CLI build record. The Desktop branch verifies and stages the legacy stable upgrade offer across all twelve native upgrade receipts before promotion, then verifies the public origin receipt, GitHub attachments and native acceptance using the channel revision from the legacy staging receipt. It uses the original signed assets and checks the channel revision and public feed. The CLI branch verifies the existing npm packages and promotes them to `latest`.
 
+The [2.7.1 maintenance delivery](../contracts/release-contract.md#desktop-271-maintenance-delivery)
+uses the numbered Desktop prerelease and the exact staged npm archives on
+`ci/desktop-271-stable`. Record native acceptance there before running
+`release-cli.yml` for Stable with the original product commit as
+`expected_source`. The branch is specific to build 1. Both Alpha channels
+continue serving the newer release.
+
 The same Actions run displays the two results. Re-run failed jobs to reuse each successful job and its artifacts. Recovering a CLI candidate skips CLI construction. Each product can complete while the other product is failed or still running. The final joint status reports the success of both products.
 
 ### Package-manager distribution

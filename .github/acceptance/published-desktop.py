@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 import time
 import traceback
 from uuid import uuid4
@@ -142,7 +142,8 @@ def install_update(artifact, dest, target, expected, env):
     (dest / "obsolete.txt").write_text("previous-owned-file")
     (dest / ".mygo-files").write_text("obsolete.txt\n")
     base = "https://release.uniclipboard.app"
-    with urlopen(base + "/v1/desktop/alpha.json", timeout=30) as response:
+    request = Request(base + "/v1/desktop/alpha.json", headers={"User-Agent": "UniClipboard-Release"})
+    with urlopen(request, timeout=30) as response:
         channel = response.read()
     (EVIDENCE / "alpha.json").write_bytes(channel)
     feed = json.loads(channel)

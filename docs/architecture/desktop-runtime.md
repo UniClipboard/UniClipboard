@@ -84,10 +84,27 @@ The service Engine compares automatic clipboard captures with recent
 authenticated paired-device receipts before dispatch. See the
 [clipboard pipeline](pipeline.md#current-behavior).
 
-On macOS, the foreground app requests local network access for
-`_uniclip._tcp`. The app bundle declares this service type. The service
-process owns Bonjour publication and browsing. A prompt in the GUI
-does not establish that a peer was discovered.
+The signed macOS Desktop bundle supplies a per-user LaunchAgent for
+its default profile and socket. The desktop launcher or Helper registers
+the bundled job through SMAppService and requests activation over its
+Mach service only when the existing service acquisition policy permits
+a new generation. The user agent runs the bundled `unicd` directly. The
+desktop login item remains a separate user choice. Approval to run in
+the background does not establish local network access.
+
+The app declares `_uniclip._tcp` and the local network usage description.
+The service performs the real Bonjour publication, browsing and outbound
+LAN connections. Opening a GUI window alone does not start a permission
+probe. A Bonjour result does not establish that an outbound TCP connection
+can succeed. Keep native policy errors distinct from ambiguous route errors.
+
+XPC carries the activation and lifetime descriptors. Business operations
+stay on the existing owner-only socket. The job has no unconditional
+restart policy. The tray still owns the desktop lifetime pipe and monitors
+process exit. An explicit release leaves the same service generation in
+standalone mode. A missing approval stops automatic retry until an explicit
+startup request. Named profiles, custom sockets and unbundled programs
+retain their existing launch path.
 
 The independent GUI process uses the production `desktopui` renderer with live service data. While active, the tray process owns global shortcuts, login intent, Desktop system notifications (`app/desktop/internal/notifications`), pending-request tray/badge state and the service-lifetime pipe. In normal mode on all platforms, the tray delivers native system notifications with foreground banners and click-to-navigate routing to Device Management (and disables any prior macOS daemon fallback subscription). On macOS in lightweight mode (when the tray is not running), a bundled `unicd` service delivers fallback pairing notifications after Desktop opt-in and honors `desktop.notifications`. Desktop opts in to the sole supported native clipboard adapter in unicd. Quick Panel runs in a separate OS process with bounded windowless standby. The separate `unicd` process owns Engine. Manual activation always opens the GUI. Normal GUI close keeps tray and service. Lightweight GUI close retires all Desktop roles and leaves only unicd; unless suppressed in `desktop-setup.json` (`dismissed_lightweight_close_prompt`), a user-initiated main window close in lightweight mode first prompts to confirm (with a "Don't ask again" option or a one-click switch back to normal mode that keeps the window open). Settings > General > Startup & Mode also exposes a "Stop background service & quit" action that calls `StopService` on `unicd` before quitting Desktop.
 

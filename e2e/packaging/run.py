@@ -200,6 +200,18 @@ cli_manifest_sha256 = "{lock}"
                 and isinstance(usage, str)
                 and bool(usage.strip()),
             )
+            label = info["CFBundleIdentifier"] + ".unicd"
+            agent = payload.parent / "Library" / "LaunchAgents" / (label + ".plist")
+            check("macOS development package has a separate agent identity",
+                  info["CFBundleIdentifier"] == "app.uniclipboard.desktop.development")
+            job = plistlib.loads(agent.read_bytes())
+            check("macOS user agent is activated on demand without login or restart policy",
+                  job.get("Label") == label
+                  and job.get("BundleProgram") == "Contents/MacOS/unicd"
+                  and job.get("ProgramArguments") == ["unicd", "--launch-agent"]
+                  and job.get("MachServices") == {label: True}
+                  and not job.get("KeepAlive") and not job.get("RunAtLoad")
+                  and not job.get("EnvironmentVariables"))
             icon_root = payload.parent / "Resources"
             icon_names = ("icon.icns",)
         else:

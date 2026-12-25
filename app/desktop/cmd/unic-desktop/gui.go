@@ -327,7 +327,6 @@ func runGUI(settings *config.Manager) error {
 		updateWindowMainFocused(dir, g.win)
 		g.win.OnShow(func() {
 			reporter.SetAppState("foreground")
-			requestLocalNetworkAccess()
 		})
 		g.win.OnHide(func() {
 			reporter.SetAppState("background")

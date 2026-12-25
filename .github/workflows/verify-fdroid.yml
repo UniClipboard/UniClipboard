@@ -1,0 +1,51 @@
+name: Verify F-Droid 264
+on:
+  push:
+    branches: [verify/fdroid-264]
+permissions:
+  contents: read
+jobs:
+  rebuild:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: e39c0675912b4a8ab889753c93705ba92780e15d
+          persist-credentials: false
+      - name: Rebuild the release in the F-Droid build environment
+        run: |
+          set -euo pipefail
+          git archive HEAD > "$RUNNER_TEMP/source.tar"
+          curl -fsSL https://gitlab.com/api/v4/projects/90530022/repository/files/metadata%2Fapp.uniclipboard.android.yml/raw?ref=fdac5e7cf1b0a73054fdab8950bee8fd7a026d86 -o recipe.yml
+          echo 'c98a1564be3a24503ffb334ab661a6d3823526951166e4c474958c54068a96d8  recipe.yml' | sha256sum -c -
+          image=registry.gitlab.com/fdroid/fdroidserver@sha256:dee12d536b891127ee984a699ce6542486f652b740f9f8ed56a9fa5b9c8a2bf2
+          docker run --name rebuild -i -v "$PWD/recipe.yml:/recipe.yml:ro" -v "$RUNNER_TEMP/source.tar:/source.tar:ro" "$image" bash -se <<'BUILD'
+          export ANDROID_HOME=/opt/android-sdk
+          cd /home/vagrant
+          mkdir -p build/app.uniclipboard.android
+          tar xf /source.tar -C build/app.uniclipboard.android
+          mkdir -p build/srclib
+          git clone --depth=1 --branch go1.27.4 https://github.com/golang/go.git build/srclib/go
+          chown -R vagrant:vagrant build
+          python3 - <<'PY'
+          import yaml,shlex
+          root='/home/vagrant/build/app.uniclipboard.android'
+          b=yaml.safe_load(open('/recipe.yml'))['Builds'][0]
+          def remove(paths):
+              return ['rm -rf -- '+shlex.quote(p) for p in paths]
+          setup=b['sudo']+['sdkmanager --install "ndk;'+b['ndk']+'"']
+          commands=['cd '+root]+remove(b['rm'])+b['prebuild']+remove(yaml.safe_load(open(root+'/release/fdroid/app.uniclipboard.android.yml'))['Builds'][0]['scandelete'])+['find app/expo -name gradle-wrapper.jar -delete']+[cmd.replace('$$go$$','/home/vagrant/build/srclib/go') for cmd in b['build']]
+          for stage,lines in [('setup',setup),('build',commands)]:
+              open('/tmp/'+stage+'.sh','w').write('set -ex\n'+'\n'.join(lines)+'\n')
+          PY
+          bash /tmp/setup.sh
+          sudo -H -u vagrant env ANDROID_HOME=/opt/android-sdk ANDROID_SDK_ROOT=/opt/android-sdk CI=true bash /tmp/build.sh
+          BUILD
+          docker cp rebuild:/home/vagrant/build/app.uniclipboard.android/app/expo/android/app/build/outputs/apk/release/app-release-unsigned.apk unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fdroid-264
+          path: unsigned.apk
+          if-no-files-found: error
+      - run: sha256sum unsigned.apk

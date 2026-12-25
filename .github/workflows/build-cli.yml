@@ -73,6 +73,8 @@ on:
         type: string
         default: ''
     secrets:
+      WINDOWS_RUNNER_STATUS_TOKEN:
+        required: false
       POSTHOG_PROJECT_KEY:
         required: false
       APPLE_CERTIFICATE:
@@ -94,7 +96,38 @@ jobs:
       source_sha: ${{ steps.targets.outputs.source_sha }}
       linux_amd64: ${{ steps.targets.outputs.linux_amd64 }}
       full_candidate: ${{ steps.targets.outputs.full_candidate }}
+      windows: ${{ steps.hosts.outputs.windows }}
+      linux: ${{ steps.hosts.outputs.linux }}
     steps:
+      - name: Check local x64 runners before dispatch
+        id: hosts
+        if: >-
+          github.repository == 'UniClipboard/UniClipboard' &&
+          github.ref == 'refs/heads/main' && github.ref_protected &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/build-cli.yml@refs/heads/main' &&
+          !inputs.distribution && !inputs.joint
+        env:
+          GH_TOKEN: ${{ secrets.WINDOWS_RUNNER_STATUS_TOKEN }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]] || ! hosts=$(timeout 20s gh api "repos/$GITHUB_REPOSITORY/actions/runners?per_page=100" --paginate --slurp); then
+            echo "::warning::Runner inventory unavailable, using GitHub-hosted runners"
+            exit 0
+          fi
+          if ! routes=$(jq -r '
+            .[].runners[] | select(.status == "online" and .busy == false) |
+            [.labels[].name] as $labels |
+            if (.name == "uniclipboard-windows-x64-e-01" or .name == "uniclipboard-windows-x64-e-02")
+              and .os == "Windows" and ($labels | index("uniclipboard-windows-x64"))
+            then "windows=uniclipboard-windows-x64"
+            elif .name == "uniclipboard-ubuntu-x64-e-03" and .os == "Linux"
+              and ($labels | index("uniclipboard-ubuntu-x64"))
+            then "linux=uniclipboard-ubuntu-x64"
+            else empty end' <<< "$hosts" | sort -u); then
+            echo "::warning::Invalid runner inventory, using GitHub-hosted runners"
+            exit 0
+          fi
+          printf '%s\n' "$routes" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
@@ -138,7 +171,10 @@ jobs:
           && !inputs.distribution && needs.prepare.outputs.source_sha == github.sha
           && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
           && github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/build-cli.yml@refs/heads/main'
-          && format('unic-mac-{0}-{1}-cli', github.run_id, github.run_attempt) || matrix.runner }}
+          && format('unic-mac-{0}-{1}-cli', github.run_id, github.run_attempt)
+          || matrix.target == 'windows-amd64' && needs.prepare.outputs.source_sha == github.sha && needs.prepare.outputs.windows
+          || matrix.target == 'linux-amd64' && needs.prepare.outputs.source_sha == github.sha && needs.prepare.outputs.linux
+          || matrix.runner }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -154,7 +190,7 @@ jobs:
           go-version-file: go.mod
           cache: ${{ runner.environment == 'github-hosted' }}
       - uses: actions/setup-python@v6
-        if: runner.environment == 'github-hosted'
+        if: runner.environment == 'github-hosted' || runner.os != 'macOS'
         with:
           python-version: '3.13'
       - name: Import Apple distribution identity

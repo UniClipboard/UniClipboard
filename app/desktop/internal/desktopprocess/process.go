@@ -484,6 +484,8 @@ func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owne
 						reply.Error = err.Error()
 						if errors.Is(err, ErrUnavailable) {
 							reply.ErrorCode = "unavailable"
+						} else if errors.Is(err, servicelaunch.ErrBackgroundApproval) {
+							reply.ErrorCode = "background_approval"
 						} else if errors.Is(err, ErrRetiring) {
 							reply.ErrorCode = "retiring"
 						}
@@ -654,6 +656,9 @@ func callOnce(ctx context.Context, dir string, role Role, command string, payloa
 		return false, errors.New("desktop IPC owner identity mismatch")
 	}
 	if reply.Error != "" {
+		if reply.ErrorCode == "background_approval" {
+			return true, servicelaunch.ErrBackgroundApproval
+		}
 		if reply.ErrorCode == "retiring" {
 			return true, ErrRetiring
 		}

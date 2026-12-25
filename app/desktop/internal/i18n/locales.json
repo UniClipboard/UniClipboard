@@ -4696,6 +4696,13 @@
     "ru": "Не удалось запустить приложение",
     "de": "App konnte nicht gestartet werden"
   },
+  "请在“系统设置”的“登录项”中允许 UniClipboard 在后台运行，然后重试。": {
+    "en": "Allow UniClipboard to run in the background in System Settings > Login Items, then retry.",
+    "ja": "システム設定の「ログイン項目」で UniClipboard のバックグラウンド実行を許可し、再試行してください。",
+    "pt-BR": "Permita que o UniClipboard rode em segundo plano em Ajustes do Sistema > Itens de Início e tente novamente.",
+    "ru": "В системных настройках в разделе «Объекты входа» разрешите фоновую работу UniClipboard и повторите попытку.",
+    "de": "Erlaube UniClipboard unter Systemeinstellungen > Anmeldeobjekte die Ausführung im Hintergrund und versuche es erneut."
+  },
   "无法启动应用。请检查数据目录和后台服务，然后重试。": {
     "en": "Could not start the app. Check the data folder and background service, then retry.",
     "ja": "アプリを起動できませんでした。データフォルダーとバックグラウンドサービスを確認して再試行してください。",

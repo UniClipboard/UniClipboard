@@ -264,6 +264,24 @@ A launcher does not stop a service whose reported directory differs from its sel
 - The OS login entry uses internal `unicd --login ABSOLUTE_PROFILE_DIRECTORY`. It selects the default socket of the registered profile and uses the same transition lock as the other launchers until the service listens. It exits successfully when a persistent generation for that directory is already ready. It waits for a temporary or retiring generation within the startup budget. It does not stop that generation or a listener with an unknown identity.
   An invalid argument list exits with code 2.
 
+The macOS bundle may activate its canonical default profile using the
+internal `unicd --launch-agent` entry. This entry requires launchd and a
+signed same-user activation matching the installation and default directory.
+A job cannot choose a different profile or arbitrary environment from an
+XPC message. The launcher retains the transition lock during activation.
+The agent checks in without acquiring that lock a second time. Readiness
+requires the service PID, directory, ownership mode and a non-retiring
+generation on the local socket. A failed activation never authorizes a
+second direct launch for that request.
+
+The desktop owner passes the read end of its anonymous pipe through XPC
+for an agent launch. It keeps the writer. The same marker and EOF contract
+applies as for inherited stdin. A separate pipe reports agent exit. A
+timeout does not authorize signaling a system-managed PID. The job label
+and Mach service name are scoped to the bundle identifier. Only the
+default profile uses this job. Explicit custom homes and sockets outside
+the default location retain their existing launch policy.
+
 Both Desktop modes use the same tray service-acquisition policy. An existing same-profile standalone generation is borrowed without replacement or an owned-service handle. If no service is running and the profile's CLI login entry is enabled, Desktop starts a standalone generation so either login order has the same service lifetime. Otherwise Desktop starts a desktop-owned generation and retains its lifetime pipe. A live desktop-owned generation and a CLI-temporary generation are refused without stopping them. A retiring generation receives a bounded acquisition retry. GUI and quick-panel processes never own this service pipe. Explicit Desktop Quit never stops a standalone generation.
 The tray can release its owned generation when lightweight GUI closure ends Desktop integration. `Process.Detach(ctx)` writes the fixed marker once and closes its writer. It confirms release only through `GET /v1/service` reporting the original generation, PID and directory as non-retiring `standalone`. A repeated detach queries that original identity; it never writes a second marker. A timeout or lost response remains uncertain. It never authorizes a service stop, kill, replacement or retry against another generation. Cleanup after confirmed detach is a no-op for the released service; cleanup after an unconfirmed attempt refuses to stop or kill it. Independent service acquisition has no owner handle and never uses this protocol.
 

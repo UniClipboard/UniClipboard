@@ -209,14 +209,19 @@ func safeLANDiscoveryAttr(a slog.Attr) (slog.Attr, bool) {
 	switch a.Key {
 	case "stage":
 		switch v {
-		case "link", "listener", "socket", "configure", "advertise", "browse":
+		case "link", "listener", "socket", "configure", "reconnect", "native_browse", "advertise", "browse":
 			return a, true
 		}
+	case "operation":
+		return a, syncdiag.LANOperation(v)
+	case "errno", "native_code":
+		number, err := strconv.ParseInt(v, 10, 32)
+		return a, err == nil && number != 0 && (a.Key == "native_code" || number > 0) && strconv.FormatInt(number, 10) == v
 	case "family":
 		return a, v == "ipv4" || v == "ipv6" || v == "unknown"
 	case "reason":
 		switch v {
-		case "unavailable", "in_use", "denied", "unsupported", "timeout", "io_failure":
+		case "unavailable", "in_use", "denied", "unsupported", "timeout", "io_failure", "no_candidate", "proof_failed", "dial_failed", "retry", "write_ok", "registered", "browsing":
 			return a, true
 		}
 	}
@@ -346,7 +351,7 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 			return true
 		})
 	}
-	if lanDiscovery && (r.Level != slog.LevelWarn || len(fields) != 3) {
+	if lanDiscovery && ((r.Level != slog.LevelWarn && r.Level != slog.LevelDebug) || fields["stage"] == "" || fields["reason"] == "" || fields["family"] == "") {
 		return nil
 	}
 	if capture && (fields["phase"] == "" || fields["result"] == "") {

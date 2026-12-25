@@ -1065,9 +1065,16 @@ Canonical Desktop cases exercise the shared renderer with isolated profiles and 
 
 ### Isolated mobile LAN discovery
 
+The [Apple discovery adapter](../../engine/internal/transport/lan/discovery/bonjour_darwin.go)
+publishes the same anonymous DNS-SD records on macOS and iOS. On macOS
+it also browses for peers. It calls the system DNS-SD library through
+the existing Go runtime binding, including in the macOS service built
+without cgo. Discovery supplies candidates only. The Engine owns the
+listener, peer authentication, admission and data transfer.
+
 The mobile hosts register passive Android NSD and iOS Bonjour factories through
 `bindings/mobile`. The [browser contract](../contracts/identity-protocol.md#isolated-mobile-browser)
 routes transient observations through `internal/landirect` to the Engine discovery
 link. Registration does not start a browser, advertise a service or prompt for
-permission. Only the Expo test variant with `UNIC_MDNS_E2E=1` declares the
-test Bonjour service. Production does not start this source.
+permission. The main iOS app declares `_uniclip._tcp`. A native browser reports
+its first terminal status through the sink for [local diagnosis](../contracts/observability-contract.md#41-结构与筛选).

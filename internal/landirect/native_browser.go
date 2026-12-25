@@ -3,6 +3,7 @@ package landirect
 import (
 	"context"
 	"net/netip"
+	"os"
 	"sync/atomic"
 	"time"
 )
@@ -15,6 +16,20 @@ type NativeService struct {
 	Pairing  bool
 	Lost     bool
 	Lifetime time.Duration
+}
+
+// NativeDiscoveryError carries only the platform status, never service names.
+type NativeDiscoveryError struct {
+	Code   int32
+	Denied bool
+}
+
+func (*NativeDiscoveryError) Error() string { return "native LAN discovery failed" }
+func (e *NativeDiscoveryError) Unwrap() error {
+	if e.Denied {
+		return os.ErrPermission
+	}
+	return ErrEndpointUnavailable
 }
 
 // NativeBrowser runs only on explicit request for a permitted interface.

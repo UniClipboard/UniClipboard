@@ -28,6 +28,23 @@ Failure inventory recorded before implementation:
 Acceptance uses the real Go packager, production CLI/service, npm pack/install and a disposable HTTP npm registry fixture. It emits a sanitized replayable source/command/assertion manifest.
 No unit tests are added. GUI, production npm/OIDC, signing and Store operations remain separate.
 
+## Android APK delivery
+
+Use Python 3.13 with `tools/release/requirements.txt`, Bash, Git, GitHub CLI
+(`gh`), jq and Ruby with OpenSSL. Run from the repository root.
+
+```sh
+python3 -B -m unittest e2e/release/prepare_release_test.py e2e/release/stable_promotion_changelog_test.py
+python3 -B e2e/release/mobile_delivery_test.py --output .artifacts/mobile-delivery
+```
+
+The workflow test runs the APK selection step against current and older
+release targets with and without the Play bundle. The delivery test uses
+fixture APKs and local GitHub, R2 and FlareRelease services. It checks that
+the same ARM64, ARMv7 and x86_64 files reach one build, rejects missing
+native libraries and conflicting candidates, and verifies promotion and
+retry behavior. Real APK signing and device startup need separate checks.
+
 ## F-Droid submission
 
 Run `python3 -B e2e/release/fdroid_submission.py --receipt .artifacts/fdroid-submission.json`
@@ -35,3 +52,26 @@ with the ruamel.yaml version pinned in the release checks workflow. The local
 HTTP fixture checks first submission, retry and update behavior. It rejects
 misplaced APK output, trailing spaces and missing build separators. The upstream
 `fdroid rewritemeta` job checks the complete file.
+
+## Release issue notices
+
+Replay from the repository root with Python 3.13, Bash, jq and PyYAML or Ruby.
+
+```sh
+python3 -B e2e/release/issue_notices.py --receipt .artifacts/release-issue-notices/replay.json
+```
+
+The offline GitHub CLI fixture runs publisher dispatch steps and the notification
+command. A draft, a contributor credit, an unrelated PR mention, an unmerged PR,
+a foreign reference or a PR itself must never receive a notice. Duplicate
+citations, pagination and retries must preserve one comment per issue and
+release stage. A failed write must remain visible and recover on replay.
+Promotion of the same release must send a distinct stable notice. The receipt
+does not prove hosted event delivery or grant publication permission.
+
+The same replay supplies a disposable release documentation tree and a local
+Responses API command fixture. A missing key, unavailable endpoint, unknown
+passage or empty answer must preserve the original comment. A successful
+selection must append only the documented steps and the correct localized
+link. The model must never supply arbitrary text, links or mentions. Replays
+must not call a real model or post to GitHub.

@@ -247,7 +247,7 @@ export async function checkForAndroidUpdate(
 export async function checkForAutomaticAndroidUpdate(
   language: string
 ): Promise<AndroidUpdateCheckResult | null> {
-  if (applicationId === 'app.uniclipboard.shell' || getEngineRuntimeKind() !== 'native') return null;
+  if (applicationId === 'app.uniclipboard.android.dev' || getEngineRuntimeKind() !== 'native') return null;
   const settings = await loadAndroidUpdateSettings();
   if (!settings.autoCheckUpdate) return null;
 

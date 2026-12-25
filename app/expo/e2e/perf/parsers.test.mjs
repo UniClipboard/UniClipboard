@@ -15,7 +15,7 @@ const SAMPLE_GFXINFO = `
 Applications Graphics Acceleration Info:
 Uptime: 12345678 Realtime: 12345678
 
-** Graphics info for pid 12345 [app.uniclipboard.shell] **
+** Graphics info for pid 12345 [app.uniclipboard.android.dev] **
 
 Stats since: 1000000000ns
 Total frames rendered: 240

@@ -86,6 +86,11 @@ authenticated paired-device receipts before dispatch. See the
 
 The independent GUI process uses the production `desktopui` renderer with live service data. While active, the tray process owns global shortcuts, login intent, Desktop system notifications (`app/desktop/internal/notifications`), pending-request tray/badge state and the service-lifetime pipe. In normal mode on all platforms, the tray delivers native system notifications with foreground banners and click-to-navigate routing to Device Management (and disables any prior macOS daemon fallback subscription). On macOS in lightweight mode (when the tray is not running), a bundled `unicd` service delivers fallback pairing notifications after Desktop opt-in and honors `desktop.notifications`. Desktop opts in to the sole supported native clipboard adapter in unicd. Quick Panel runs in a separate OS process with bounded windowless standby. The separate `unicd` process owns Engine. Manual activation always opens the GUI. Normal GUI close keeps tray and service. Lightweight GUI close retires all Desktop roles and leaves only unicd; unless suppressed in `desktop-setup.json` (`dismissed_lightweight_close_prompt`), a user-initiated main window close in lightweight mode first prompts to confirm (with a "Don't ask again" option or a one-click switch back to normal mode that keeps the window open). Settings > General > Startup & Mode also exposes a "Stop background service & quit" action that calls `StopService` on `unicd` before quitting Desktop.
 
+The tray's Settings item opens or focuses the main window and uses the same
+Settings navigation as the sidebar. It opens General on first use and keeps
+the selected section while the window is running. The Quick Panel's Settings
+command opens the Quick Panel section directly.
+
 The desktop renderer uses mygo's retained view model. Native events and completed
 service requests publish state on the window thread. Query and detail
 updates keep history selection and scroll position in the collection model.
@@ -224,7 +229,7 @@ companion. An unpaired Helper command cannot start a session.
 The shortcut host and window decoration share display detection in
 `internal/display`. Cue admission and host actions live in `internal/cuehelper`.
 Only the window process imports the Cue renderer. The resident image excludes
-BoardUI, window composition, search, SQL driver registration, plugin execution
+BoardUI, application window composition, search, SQL driver registration, plugin execution
 and telemetry exporters. It retains the full translation catalogue, native
 tray, notifications, shortcut handling, service supervision and local logs.
 It honors explicit runtime settings. The default Helper uses one Go execution
@@ -525,13 +530,20 @@ Diagnostic Logs. Diagnostic export results appear in a toast.
 
 ## Native application updates
 
-Desktop registers an update-capable direct installation or standalone Windows portable archive with the profile's unicd. The service owns the background schedule, manual feed requests, release selection, and existing preferences in `updater.json`. The background schedule continues while the registered service runs in lightweight mode. Settings > About and the tray menu open the same independent Update role for a manual check. The tray forwards actions and reads service status for About. The [local service contract](../contracts/local-service-contract.md#desktop-updates) lists the service endpoints.
+Desktop registers an update-capable direct installation or standalone Windows portable archive with the profile's unicd. The service owns the background schedule, manual feed requests, release selection, and existing preferences in `updater.json`. Desktop verifies the signed update manifest returned by unicd before accepting the selected archive. The [release architecture](releases.md) describes source selection and verified downloads. The background schedule continues while the registered service runs in lightweight mode. Settings > About and the tray menu open the same independent Update role for a manual check. The tray forwards actions and reads service status for About. The [local service contract](../contracts/local-service-contract.md#desktop-updates) lists the service endpoints.
 
 Each profile has at most one Update role and one native update window. The window reuses its instance across repeated check requests and main-window close or reopen. Windows requests normal Z-order placement above the active main window while preserving its keyboard focus on a background offer. The Update role presents release notes, manages installation through the mygo updater SDK, and relaunches the Desktop launcher. After archive verification, it coordinates the retirement of Desktop views and any tray-owned service. The profile installation lock blocks a new tray or lightweight service startup during installation. On macOS the Update role holds the lock until quit, when the SDK helper takes over the bundle replacement.
 
-`desktop.update_channel` defaults to `stable` and applies on the next check. Switching About to `alpha` requires explicit confirmation before saving the preference and checking. Package-manager installations and portable archives on other platforms route About's update check to their package-manager or release-page instructions. The About view loads the public sponsor feed on demand and hides the sponsors section when empty or offline. The [release architecture](releases.md#native-application-updates) defines signed identity verification and deployment prerequisites.
+`desktop.update_channel` defaults to `stable` and applies on the next check. Switching About to `alpha` requires explicit confirmation before saving the preference and checking. Package-manager installations and portable archives on other platforms route About's update check to their package-manager or release-page instructions. The [release architecture](releases.md#native-application-updates) defines signed identity verification and deployment prerequisites.
+
+The About view loads the public sponsor feed on demand and hides the sponsors section when empty or offline. Both sponsorship actions open the [official sponsorship page](https://www.uniclipboard.app/sponsor). The footer links to the [privacy policy](https://www.uniclipboard.app/privacy) and [terms of service](https://www.uniclipboard.app/terms).
 
 ## Incremental history browsing
+
+When switching between list and grid, History paints the results in place at
+full opacity. The grid uses the retained content area's width for its first
+frame, then follows its own measured width on resize. The toolbar can animate
+the layout selection and card size slider independently.
 
 Last Recorded orders the main window and Quick Panel by recording order. Each row shows the last occurrence time.
 Recently Used also considers the last successful restore and displays its time when it is later than the last occurrence.
@@ -946,6 +958,8 @@ A partial custom destination from failed finalization remains for the user to in
 - Never unlink a custom received file on history deletion, history expiry, lease release, restart, or shutdown.
 - Never enroll an earlier custom received file in cleanup after changing the active location.
 - Keep payloads held by reads, sends, applies, or the clipboard.
+- When a host defers startup cleanup, keep all cache payloads held. Admit new
+  file reservations against available capacity without reclaiming held bytes.
 - Service restart invalidates prior clipboard leases; persisted history and current content holders retain their own managed files.
 - Admit headless file receives without waiting for a desktop baseline.
 - Run bounded age/count cleanup after startup, policy changes, commits, and every 30 seconds while running. Each pass deletes at most 256 eligible records.
@@ -1075,6 +1089,15 @@ adapter and dispatches to the same action handlers as ordinary shortcuts.
 Holds bypass system accelerator registration and portal requests. An unchanged
 hold survives a settings refresh. Removing the binding, pausing or stopping
 Helper stops its reader. With no holds configured, no hold reader runs.
+
+For Quick Panel, keep-focus and favorites holds, Helper shows one 28-DIP
+progress ring beside the pointer. It samples the pointer once when the ring
+opens. The existing key samples drive the ring from the same start time and
+duration as the action. Overlapping holds show the earliest deadline.
+The native overlay takes no focus or pointer input. It closes on release,
+interruption, removal or activation when no other panel hold is pending.
+Drawing uses a small reusable bitmap and starts no window role or animation
+timer. A missing display capability leaves the shortcut active.
 See the [quick-panel contract](../contracts/desktop-quick-panel-contract.md).
 
 On Wayland, the tray supplies its installed desktop entry ID (`app.uniclipboard.Unic`, aligning `GIO_LAUNCHED_DESKTOP_FILE` when unset so MyGo shares the same identity and session token) on the shared GIO session connection before GTK reads settings from the portal, passes stable action IDs and localized descriptions to `GlobalShortcuts`, and disables dynamic temporary portal shortcut registration in `cuehelper` and `stackhelper` (keeping Action Cue pointer/command triggers and Floating Stack's clickable control bar fallback) so transient overlays do not reopen portal confirmation dialogs. The tray reports the effective bindings from the portal's response. Compositor-managed bindings for Niri, Hyprland and Sway use a separate generated include. The compositor runs the Desktop commands after the user adds the include to its configuration.
@@ -1110,7 +1133,7 @@ On Windows, the Stack converts physical pointer and target-window coordinates to
 
 Generation cancellation prevents stale clipboard completions from sending input. Focus checks, held-key waits and input dispatch are bounded; failed or uncertain write completions never inject paste input or automatically replay the write. External blur does not restore focus. Explicit Escape dismissal restores the original target only while unic still owns the foreground. Target names, IDs and clipboard fingerprints remain transient host state and never enter logs or analytics.
 
-macOS uses a nonactivating mygo panel, Accessibility-gated CoreGraphics input, and NSRunningApplication identity. The original application remains frontmost while the panel receives keystrokes. Hiding the panel relinquishes keyboard focus. Windows uses process/window identity and SendInput. It requests target activation while the panel still owns the foreground, then hides the panel and verifies the target again before sending input. The opt-in `toggle-keep-focus` panel is nonfocusable: the Helper watches registered keep-focus shortcuts and buffers panel input for the original foreground window during activation. Both keyboard listeners use dedicated Windows message loops that pump low-level callbacks through GetMessageW even after idle. The panel installs its listener before claiming that input once over private Desktop IPC. A keep-focus opening resets the previous text query before replay, except when recovering a failed merge. Live typing and navigation follow in order. Paste verifies that the target is still in the foreground. The Quick Panel never renders inline error alert banners; failed operations leave the panel available (or preserve the multi-select merge queue on reopen after a post-hide paste failure) without displaying an inline error section. Windows restores only a minimized target and preserves the size and placement of a visible target when returning focus. Linux X11 uses checked XGB/XTest requests and EWMH activation. Linux Wayland retains the mygo portal shortcut and Copy (including windowless selection serving after dismissal), and supports automatic paste via compositor-managed focus return plus pure-Go input injection: `zwp_virtual_keyboard_v1` (with standard `libxkbcommon` XKB keymap) on compositors that advertise `zwp_virtual_keyboard_manager_v1` (Niri, Hyprland, Sway, River, Labwc), or `org.freedesktop.portal.RemoteDesktop` (with `persist_mode=2` and a profile-scoped 0600 `restore_token`) on GNOME/KDE and other portal desktops.
+macOS uses a nonactivating mygo panel, Accessibility-gated CoreGraphics input, and NSRunningApplication identity. The original application remains frontmost while the panel receives keystrokes. Hiding the panel relinquishes keyboard focus. Windows uses process/window identity and SendInput. It requests target activation while the panel still owns the foreground, then hides the panel and verifies the target again before sending input. The opt-in `toggle-keep-focus` panel is nonfocusable: the Helper watches registered keep-focus shortcuts and buffers panel input for the original foreground window during activation. Both keyboard listeners use dedicated Windows message loops that pump low-level callbacks through GetMessageW even after idle. The panel installs its listener before claiming that input once over private Desktop IPC. A keep-focus opening resets the previous text query before replay, except when recovering a failed merge. Live typing and navigation follow in order. The Windows keyboard hook distinguishes panel commands from Floating Stack paste. Remapped Enter, Escape, Backspace and arrow keys follow the panel’s normal foreground and modifier checks. Lower-integrity events and the panel’s own injected input pass through. Paste verifies that the target is still in the foreground. The Quick Panel never renders inline error alert banners; failed operations leave the panel available (or preserve the multi-select merge queue on reopen after a post-hide paste failure) without displaying an inline error section. Windows restores only a minimized target and preserves the size and placement of a visible target when returning focus. Linux X11 uses checked XGB/XTest requests and EWMH activation. Linux Wayland retains the mygo portal shortcut and Copy (including windowless selection serving after dismissal), and supports automatic paste via compositor-managed focus return plus pure-Go input injection: `zwp_virtual_keyboard_v1` (with standard `libxkbcommon` XKB keymap) on compositors that advertise `zwp_virtual_keyboard_manager_v1` (Niri, Hyprland, Sway, River, Labwc), or `org.freedesktop.portal.RemoteDesktop` (with `persist_mode=2` and a profile-scoped 0600 `restore_token`) on GNOME/KDE and other portal desktops.
 
 On Windows, Quick Panel samples the foreground input before opening its window. In caret mode, the host rejects hidden caret locations and selections retained by a read-only document after blur. Without an active text input it uses the pointer. See [Quick Panel placement](../contracts/desktop-quick-panel-contract.md#shortcut-preference).
 
@@ -1192,6 +1215,10 @@ The roster scrolls with the compact pending-request row at the top. The sync
 channel status card stays in the footer and opens the channel overview.
 
 Device invitation and connection tasks select a running peer-sessions channel (hiding the selector when only one channel is running, and replacing the form with plugin-settings guidance when zero are running). External-channel and unsupported object-store types do not enter device pairing. Opening the pairing sheet snapshots existing pending revisions so inline approval switches only for matching new or updated requests.
+
+When Nearby opens or refreshes, the device list and local label reserve their space. After 120 ms without a label they show the shared Desktop skeletons. Once the local label is ready, an empty list shows a pixel cat searching for a food can. Only the illustration requests repaints, at 10 frames per second. Reduced Motion keeps it still. Results and errors replace the illustration.
+
+The invitation sheet places the QR code beside the six-digit code or full ticket. It reserves the QR and text areas while the request is pending. After 120 ms without a value, it shows the shared Desktop skeletons in those areas. The copy and refresh controls stay in place. Only a current code shows a countdown.
 
 History detail shows a collapsed delivery summary when an entry is selected. The list detail pane and grid drawer preserve the user's expansion choice when background history or preview updates refresh that same entry. Live operations show device and external-channel rows with progress, failure details and eligible retry actions. When the live operation is unavailable, the view uses stored backend outcomes or the overall sync state. See [delivery status and disclosure](overview.md#live-desktop-composition).
 

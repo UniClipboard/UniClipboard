@@ -129,6 +129,7 @@ Run the smallest relevant authorized measurement autonomously. Extend or add a r
 - **本地产物存 `.artifacts/` 且不擅删**：截图、录屏、对比报告等需供用户审阅或后续上传 PR 的本地产物（artifact）统一写入仓库根目录 `.artifacts/<主题>/`（已加入 `.gitignore`，严禁提交），收尾时关闭临时进程/模拟器但**不得擅自删除产物**，并在回复中给出路径与内联预览。细则见 [local-artifacts](.agents/rules/local-artifacts.md)。
 - **E2E 失败与验证纪律**：E2E 失败须保留首次现场并限制重试次数；重试通过也须记录原始失败与未解根因，未确认无关前不得放行。
 - **Stable UI controls across content changes**: In Desktop and Mobile UI, keep primary controls reachable in the smallest supported viewport and at a stable position when status text, forms, or translated labels change. Reserve space for text that can wrap; let variable labels shrink or ellipsize before fixed actions. Verify the affected states and verbose locales with rendered UI evidence.
+- **Asynchronous UI lifecycle**: Follow [async-ui-lifecycle](.agents/rules/async-ui-lifecycle.md) when applying late results or replacing native sheets.
 - **Localization and images**: Use standard platform terminology for Desktop translations (`app/desktop/internal/i18n/locales.json`). Show images inline when supported. Otherwise provide accessible links.
 - **评审修复提交纪律**：响应 CodeRabbit、人工 Review、Verifier 或 CI 的修复提交必须单主题、写明具体根因（禁止空泛 `address review comments`），并附 `Review-Source: <coderabbit|human|verifier|ci>` 与 `Review-Issue: <根因>` 尾注（由 `commit-msg` 钩子校验），以便每夜复盘归档。
 - **Release changelog attribution**: Follow [release-changelog-attribution](.agents/rules/release-changelog-attribution.md) when generating or reviewing product release notes.

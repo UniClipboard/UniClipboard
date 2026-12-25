@@ -38,7 +38,7 @@ which files were adapted during migration.
   (absolute-path redirect to `demoRuntimeLoader.prod.ts`), enforced by
   `scripts/verify-shell.mjs`. Native launch config reading
   (`UnicEngine.getDemoLaunchConfig`) is additionally restricted to the isolated
-  development app IDs (`app.uniclipboard.UniClipboard.dev` / `app.uniclipboard.shell`)
+  development app IDs (`app.uniclipboard.UniClipboard.dev` / `app.uniclipboard.android.dev`)
   and returns `null` in Store builds.
 
 ## Development
@@ -106,7 +106,7 @@ How scene launch overrides are delivered without URL schemes:
 - **Android Emulator**: `adb shell am force-stop` + `am start -W --es UNIC_*`
   passes the same keys as Intent extras (with custom seeds encoded as UTF-8
   base64 via `UNIC_DEMO_SEED_B64`), read synchronously only when
-  `packageName == "app.uniclipboard.shell"`.
+  `packageName == "app.uniclipboard.android.dev"`.
 - **Adding a new scene**: add a declarative entry under `scenes` in
   `src/engine/demoScenes.json` (reusing `DemoSeedDocument` fields such as
   `stage`, `devices`, `incoming_shares`, `setup_source`, `capabilities`, and
@@ -134,9 +134,11 @@ npm run android -- --device <device-id>
 `npm run prebuild` generates the ignored `ios/` and `android/` directories under
 this directory. The sibling `app/ios` and `app/android` directories are not build
 inputs. The development app uses `app.uniclipboard.UniClipboard.dev` on iOS
-and `app.uniclipboard.shell` on Android. The iOS Share Extension (`.Share`, no Go Engine linkage) and iOS Keyboard
-Extension (`.Keyboard`, dynamically linking the app-embedded `UnicCore.framework`
-for time-sliced live sync while active) use the separate
+and `app.uniclipboard.android.dev` on Android. Both use the same cat icon on a turquoise background.
+Production builds keep the black and white icon. The iOS Share Extension (`.Share`) and Keyboard
+Extension (`.Keyboard`) link the app-embedded `UnicCore.framework` and acquire
+the same profile exclusively while visible. Share uses a native picker and
+waits for per-device delivery receipts. Both extensions use the separate
 `group.app.uniclipboard.UniClipboard.dev` App Group
 (`Library/Application Support/unic-v2/`, `incoming-share/`, and `keyboard-bridge/`
 subdirectories). The [iOS development signing checks](../ios/README.md#development-builds)

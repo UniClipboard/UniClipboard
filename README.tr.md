@@ -98,7 +98,7 @@
 
 - **Masaüstü**: [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) sayfasından Windows (`.exe`/`.zip`), macOS (`.dmg`) veya Linux (`.deb`/`.rpm`/`.AppImage`) yükleyicisini indirin.
 - **iOS**: [TestFlight](https://testflight.apple.com/join/nyNQ8dQe) üzerinden herkese açık betaya katılın.
-- **Android**: APK dosyasını [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) üzerinden indirin. 64 bit ARM Android için `arm64-v8a`, 32 bit ARM Android için `armeabi-v7a` kullanın. Android 11 (API 30) veya üzeri gerekir.
+- **Android**: APK dosyasını [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) üzerinden indirin. 64 bit ARM için `arm64-v8a`, 32 bit ARM için `armeabi-v7a`, 64 bit x86 için `x86_64` kullanın. Android 11 (API 30) veya üzeri gerekir.
 - **Yalnızca CLI**: `npm install -g @uniclipboard/cli`, `brew install uniclipboard/tap/uniclipboard` veya `nix profile install github:UniClipboard/UniClipboard#unic` komutunu çalıştırın.
 
 | Platform | Paket yöneticisi | Kurulum |

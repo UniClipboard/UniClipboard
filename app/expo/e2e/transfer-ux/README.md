@@ -22,6 +22,8 @@ Design reference prototype:
 | **TX-07** | ON | ON | Grid | Send a file from iOS History while receiving a second file. Verify no in-history sending or receiving placeholder card appears; check the two-task dock and both sheet rows. Cancel only the receive. Require a `remote_discarded` receipt, continued send progress, automatic sheet dismissal and a verified file on the desktop. |
 | **TX-08** | ON | ON | Grid | Interrupt an iOS send after the desktop receives part of the file. Observe the failed send via dock and sheet (no in-history sending overlay), reconnect the same peer, tap Retry once in the failed row and verify renewed progress and the complete file on the desktop. |
 | **TX-09** | OFF | — | List | Switch Home to **List** layout → receive large file uses **bottom floating dock** (`home-transfer-dock`, no in-list placeholder row so zero height jump), completes into real list row with Copy CTA parity. |
+| **TX-10** | ON | ON | Grid | 从历史发送文件，保留「发送到」面板并回到主屏幕。桌面端继续收包并收完文件后，回到原面板核对「已发送」和文件摘要。 |
+| **TX-10** `--relay-lab` | OFF | OFF | Grid | 接收设备保持离线。中转确认最后一块前回到主屏幕，在后台完成暂存后核对原面板显示「已暂存中转」。 |
 
 ## Required `testID` Contract (Implementation Targets)
 
@@ -52,7 +54,7 @@ Use English or Simplified Chinese for the UI assertions. The controller checks
 both bundle identifiers and executables, then verifies the booted simulator
 UUID before it removes an existing isolated Shell and installs both apps.
 
-For TX-03, TX-04 and TX-07 through TX-09, including a full suite run, use the existing
+For desktop TX-03, TX-04 and TX-07 through TX-10, including a full suite run, use the existing
 [body pacing fixture](../../../../e2e/ios-sync-latency/README.md) on Apple silicon.
 Build the simulator app copy and a private daemon with the same overlay from
 the same checkout. Start with the original Release app in `IOS_APP_PATH` and
@@ -79,9 +81,25 @@ python3 -B app/expo/e2e/transfer-ux/run.py \
   --output "$WORK/ios-transfer-ux-run"
 ```
 
-Append `--case TX-07 --case TX-08` to the command above to run just the two
-round trips. TX-03, TX-04 and TX-09 only need the paced simulator app.
-Text-only runs can use the ordinary builds.
+在支持灵动岛的模拟器上，追加 `--case TX-10 --record-video` 验证后台发送。
+同时追加 `--case TX-07 --case TX-08` 可验证并发取消和重试。TX-03、TX-04 和
+TX-09 只需给模拟器应用限速。纯文本场景可用普通构建。
+
+单独验证 TX-10 的 HTTP Relay 路径时，用本地中转和离线接收方替代桌面进程。
+此路径可以使用普通 Release 模拟器构建。每次运行都要指定新的输出目录。
+
+```sh
+CGO_ENABLED=0 GOWORK=off go build -o "$WORK/bin/latency-lab" ./e2e/ios-sync-latency/lab
+python3 -B app/expo/e2e/transfer-ux/run.py \
+  --device "$IOS_SIMULATOR_UUID" \
+  --app "$IOS_APP_PATH" \
+  --fixture "$IOS_FIXTURE_PATH" \
+  --derp-bin "$WORK/bin/derp" \
+  --relay-lab "$WORK/bin/latency-lab" \
+  --case TX-10 --record-video --output "$WORK/ios-transfer-ux-relay"
+```
+
+以下命令仅验证纯文本场景。
 
 ```sh
 python3 -B app/expo/e2e/transfer-ux/run.py \
@@ -132,14 +150,13 @@ throughout a two-second observation window with the device picker open and
 the peer connected. Only then may the flow tap the device. Both cases require
 the desktop to receive the exact synthetic text before the mobile session exits.
 
-## Concurrent transfer and retry evidence
+## 发送、取消和重试的验收证据
 
-Both cases wait for Home, deliver a unique synthetic file to iOS, and require
-`remote_received`. The flow long-presses that file in History and sends it
-back to the only connected peer. It confirms no sending overlay renders on the
-history card and signals `sending` once `home-transfer-dock` reports the send.
-The controller checks the paired peer and partial byte count through
-`/v1/operations?active=true` on the private Unix socket using curl.
+TX-07、TX-08 和 TX-10 的桌面路径在首页就绪后向 iOS 发送唯一的合成文件，要求收到
+`remote_received`。长按历史中的文件，将它发回唯一连接的设备。TX-07 和
+TX-08 检查历史卡片上没有发送浮层，并在 `home-transfer-dock` 显示发送进度后
+发出 `sending`。控制器通过私有 Unix 套接字调用 `/v1/operations?active=true`，
+核对配对设备和接收字节数。
 
 - TX-07 starts the second file only after this check. The flow selects the
   receive row by direction because the sheet can reorder rows during progress.
@@ -150,8 +167,19 @@ The controller checks the paired peer and partial byte count through
   The controller requires a second partial receive on the restarted daemon.
   Retrying a failed receive only refreshes the list, so this case must
   exercise a failed **send**.
+- TX-10 保持「发送到」面板打开。桌面收到超过三分之一的文件后，模拟器回到主屏幕。
+  控制器记录两次递增的接收字节数，等待桌面收完文件，并通过模拟器的 `EngineLifecycle`
+  日志确认本次切入后台后引擎已释放，再打开原应用。桌面连接状态可能滞后，仅作对照。
+  原设备卡片应显示「已发送」，没有重试操作。用 `verification.mp4` 人工核对灵动岛
+  百分比递增，且回到应用前已自动收起。模拟器静态截图可能省略灵动岛。
+  此路径只使用 P2P，关闭了 HTTP Relay 和 LAN Direct。
+- TX-10 的 `--relay-lab` 路径在隔离目录中配对，预置一张合成 PNG，仅启动发送方。
+  本地中转延迟 10 秒确认最后一块。控制器核对切入后台的时间落在这次请求内，
+  所有上传分块都已确认，接收方没有发出 ACK。引擎释放后再打开应用，
+  核对原设备卡片显示「已暂存中转」。录像中，等待最后一块确认时灵动岛应保持显示，
+  确认后应在返回应用前收起。
 
-The signals are private, per-case files under `TX_SIGNALS`. The controller
+The signals are private, per-case files under `TX_SIGNALS`. For desktop runs, the controller
 checks the received file name, size and peer with `unic recv list`, then hashes
 the bytes from `unic recv show`. The receipt includes the partial byte count,
 final byte count and verified SHA-256. The original local history entry cannot

@@ -182,7 +182,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ matrix.target == 'darwin-arm64' && github.repository == 'UniClipboard/UniClipboard'
+          && github.ref == 'refs/heads/main' && github.ref_protected && vars.UNIC_MACBOOK != 'off'
+          && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+          && format('unic-mac-{0}-{1}-bench', github.run_id, github.run_attempt) || matrix.runner }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -203,6 +207,7 @@ jobs:
         if: ${{ matrix.target != 'darwin-amd64' }}
         with:
           go-version-file: go.mod
+          cache: ${{ runner.environment == 'github-hosted' }}
       - name: Build unic-bench
         if: ${{ matrix.target != 'darwin-amd64' }}
         shell: bash

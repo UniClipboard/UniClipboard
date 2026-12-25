@@ -179,10 +179,10 @@ def inventory(plan, args, diff, token):
         suites.add("bench_memory")
     if candidate["level"] == "L3" and not plan["fallback"]:
         broad = plan_checks(args, replace(diff, fallback=candidate["reason"], desktop_only=False))
-        if not plan["ownership_errors"]:
+        if not plan["ownership_errors"] and plan["outputs"]["compare"] == "true":
             for name in ("compare", "audit"):
                 broad["jobs"][name] = jobs[name]
-            broad["outputs"]["compare"] = plan["outputs"]["compare"]
+                broad["outputs"][name] = plan["outputs"][name]
         plan.update(jobs=broad["jobs"], outputs=broad["outputs"], fallback=candidate["reason"])
     elif suites:
         expanded = plan_checks(args, diff, suites)

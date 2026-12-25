@@ -60,12 +60,13 @@ import { usePairingUIStore } from '@/screens/pairing/pairingStore';
 import {
   deviceCategory,
   deviceDisplayName,
-  deviceStatusKind,
+  deviceOverview,
+  type DeviceStatusKind,
   formatDeviceInfoLabel,
   formatFingerprintShort,
   formatPairingCodeDisplay,
   needsDeviceApproval,
-  sortTrustedDevices,
+  trustedDeviceRows,
   syncCompatibilityLabel,
 } from '@/screens/pairing/pairingUtils';
 import { usePairingFlow } from '@/screens/pairing/usePairingFlow';
@@ -145,12 +146,14 @@ function LocalDeviceRow({
 
 function TrustedDeviceRow({
   device,
+  kind,
   statusText,
   infoLabel,
   compatibilityLabel,
   onSelect,
 }: {
   device: EngineDevice;
+  kind: DeviceStatusKind;
   statusText: string;
   infoLabel: string;
   compatibilityLabel: string;
@@ -159,7 +162,6 @@ function TrustedDeviceRow({
   const colors = useMaterialColors();
   const rowColors = useSettingsSectionRowColors();
   const { theme } = useTheme();
-  const kind = deviceStatusKind(device);
   const connected = kind === 'connected';
   const statusColor = connected
     ? (theme.colors.success as string)
@@ -211,8 +213,7 @@ function TrustedDeviceRow({
 
 function DevicesOverviewHero({
   pendingCount,
-  onlineCount,
-  offlineCount,
+  overview,
   pairingCode,
   pairingCodeCountdown,
   onReviewPending,
@@ -221,8 +222,7 @@ function DevicesOverviewHero({
   onOpenCodeSheet,
 }: {
   pendingCount: number;
-  onlineCount: number;
-  offlineCount: number;
+  overview: ReturnType<typeof deviceOverview>;
   pairingCode: string | null;
   pairingCodeCountdown: string;
   onReviewPending: () => void;
@@ -235,8 +235,7 @@ function DevicesOverviewHero({
     t(`settingsSync:pairing.${key}`, values);
   const colors = useMaterialColors();
   const hasPending = pendingCount > 0;
-  const totalTrusted = onlineCount + offlineCount;
-  const healthy = !hasPending && onlineCount > 0;
+  const { title, body, healthy } = overview;
 
   const heroContainer = hasPending
     ? colors.errorContainer
@@ -258,27 +257,6 @@ function DevicesOverviewHero({
     : healthy
       ? colors.primaryContainer
       : colors.onSecondaryContainer;
-
-  const overviewTitle = hasPending
-    ? pair('overviewPendingTitle')
-    : healthy
-      ? pair('overviewReadyTitle')
-      : totalTrusted > 0
-        ? pair('overviewOfflineTitle')
-        : pair('overviewEmptyTitle');
-
-  const overviewBody = hasPending
-    ? pair('overviewPendingBody', { count: pendingCount })
-    : onlineCount > 0
-      ? offlineCount > 0
-        ? t('settingsSync:space.overview.deviceSummary', {
-            online: onlineCount,
-            offline: offlineCount,
-          })
-        : pair('overviewOnlineOnly', { count: onlineCount })
-      : totalTrusted > 0
-        ? pair('overviewAllOffline', { count: totalTrusted })
-        : pair('overviewEmptyBody');
 
   return (
     <Surface
@@ -305,10 +283,10 @@ function DevicesOverviewHero({
           <Spacer modifiers={[widthModifier(14)]} />
           <Column modifiers={[weight(1)]}>
             <ComposeText color={heroContent} style={HERO_TITLE_STYLE}>
-              {overviewTitle}
+              {title}
             </ComposeText>
             <Spacer modifiers={[heightModifier(2)]} />
-            <ComposeText color={heroContent}>{overviewBody}</ComposeText>
+            <ComposeText color={heroContent} minLines={2}>{body}</ComposeText>
           </Column>
         </Row>
 
@@ -410,6 +388,14 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
   const flow = usePairingFlow(focused);
   const scanningRef = useRef(false);
   const [selectedDeviceID, setSelectedDeviceID] = useState<string | null>(null);
+  const [detailReady, setDetailReady] = useState(false);
+  const [closingDetail, setClosingDetail] = useState(false);
+  const dismissDetail = useCallback(() => setClosingDetail(true), []);
+  const finishDetailDismiss = useCallback(() => {
+    setSelectedDeviceID(null);
+    setDetailReady(false);
+    setClosingDetail(false);
+  }, []);
   const [selectedCandidate, setSelectedCandidate] = useState<EngineCandidate | null>(null);
   const [name, setName] = useState('');
   const [confirmUnpairDevice, setConfirmUnpairDevice] = useState<EngineDevice | null>(null);
@@ -488,10 +474,9 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
 
   const store = useEngineStore.getState();
   const pendingDevices = devices.filter(needsDeviceApproval);
-  const trustedDevices = sortTrustedDevices(devices.filter((d) => d.trust === 'trusted'));
-  const onlineCount = trustedDevices.filter((d) => deviceStatusKind(d) === 'connected').length;
-  const offlineCount = trustedDevices.length - onlineCount;
-  const trusted = trustedDevices.find((d) => d.id === selectedDeviceID);
+  const trustedDevices = trustedDeviceRows(devices);
+  const selectedRow = trustedDevices.find(({ device }) => device.id === selectedDeviceID);
+  const trusted = selectedRow?.device;
   const trustedInfoLabel = formatDeviceInfoLabel(trusted, pair);
   const trustedCompatibilityLabel = syncCompatibilityLabel(trusted, pair, true);
 
@@ -512,8 +497,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
         >
           <DevicesOverviewHero
             pendingCount={pendingDevices.length}
-            onlineCount={onlineCount}
-            offlineCount={offlineCount}
+            overview={deviceOverview(trustedDevices, pendingDevices.length, pair)}
             pairingCode={flow.pairingCode?.code ?? null}
             pairingCodeCountdown={flow.countdown}
             onReviewPending={() => {
@@ -550,15 +534,17 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
 
           {trustedDevices.length > 0 ? (
             <SettingsSectionItem variant="grouped" title={`${pair('trusted')} · ${trustedDevices.length}`}>
-              {trustedDevices.map((device) => (
+              {trustedDevices.map(({ device, kind }) => (
                 <TrustedDeviceRow
                   key={device.id}
                   device={device}
-                  statusText={pair(deviceStatusKind(device))}
+                  kind={kind}
+                  statusText={pair(kind)}
                   infoLabel={formatDeviceInfoLabel(device, pair)}
                   compatibilityLabel={syncCompatibilityLabel(device, pair)}
                   onSelect={() => {
                     setName(device.name || device.reported_name || '');
+                    setClosingDetail(false);
                     setSelectedDeviceID(device.id);
                   }}
                 />
@@ -706,9 +692,17 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
       </AppBottomSheet>
 
       {/* Polished M3 Device Detail Sheet */}
-      <AppBottomSheet visible={trusted !== undefined} onDismiss={() => setSelectedDeviceID(null)}>
+      <AppBottomSheet
+        visible={trusted !== undefined && !closingDetail}
+        contentReady={detailReady}
+        fixedHeightRatio={0.88}
+        onDismiss={dismissDetail}
+        onDidDismiss={finishDetailDismiss}
+      >
         {trusted ? (
           <ScrollView
+            pointerEvents={closingDetail ? 'none' : 'auto'}
+            removeClippedSubviews={false}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.sheetBody}
@@ -728,7 +722,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                   {trustedInfoLabel}
                 </Text>
                 <Text style={[styles.detailSub, { color: c.textSecondary }]}>
-                  {pair(deviceStatusKind(trusted))}
+                  {selectedRow && pair(selectedRow.kind)}
                 </Text>
                 {trustedCompatibilityLabel ? (
                   <Text style={[styles.detailSub, { color: c.textSecondary }]}>
@@ -748,7 +742,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                     {pair(binding.sync_enabled ? 'autoSyncOnHint' : 'autoSyncOffHint')}
                   </Text>
                 </View>
-                <AppHost matchContents>
+                <AppHost matchContents style={styles.detailSwitch}>
                   <AppSwitch
                     value={binding.sync_enabled}
                     onValueChange={(enabled: boolean) =>
@@ -768,7 +762,13 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                 onChangeText={setName}
                 style={[styles.renameInput, { backgroundColor: c.surfaceLow, color: c.textPrimary }]}
               />
-              <AppHost matchContents={{ vertical: true }}>
+              <AppHost
+                matchContents={{ vertical: true }}
+                style={styles.detailButton}
+                onLayoutContent={({ nativeEvent }) => {
+                  if (nativeEvent.height > 0 && nativeEvent.width > 0) setDetailReady(true);
+                }}
+              >
                 <AppButton
                   title={t('common:action.save')}
                   variant="filled"
@@ -777,7 +777,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                   onPress={() => {
                     void run(async () => {
                       await store.renameDevice(trusted.id, trusted.revision, name.trim());
-                      setSelectedDeviceID(null);
+                      dismissDetail();
                     });
                   }}
                 />
@@ -791,7 +791,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
               surfaceColor={c.surfaceMid}
             />
 
-            <AppHost matchContents={{ vertical: true }}>
+            <AppHost matchContents={{ vertical: true }} style={styles.detailButton}>
               <AppButton
                 title={pair('unpair')}
                 variant="tonal"
@@ -799,7 +799,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                 colors={{ containerColor: c.errorContainer, contentColor: c.error }}
                 onPress={() => {
                   const target = trusted;
-                  setSelectedDeviceID(null);
+                  dismissDetail();
                   setConfirmUnpairDevice(target);
                 }}
               />
@@ -852,6 +852,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginTop: 2,
   },
+  detailSwitch: { minWidth: 52, minHeight: 48 },
+  detailButton: { minHeight: 48 },
   detailCardRow: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -701,7 +701,12 @@ func validateInteractions(f InteractionsFile) error {
 		return errors.New("SPEC_TAMPERED: interactions.toml must define at least one stability contract")
 	}
 	hasLocalizedIsolation := false
+	hasHistoryLayout := false
 	for _, it := range f.Interactions {
+		if it.Action == "history_layout_switch" && it.Scene == "history" &&
+			len(it.AllowRegions) == 1 && it.AllowRegions[0] == "toolbar" {
+			hasHistoryLayout = true
+		}
 		if it.ID == "" || it.Scene == "" || it.Action == "" {
 			return fmt.Errorf("SPEC_TAMPERED: interaction missing id/scene/action: %+v", it)
 		}
@@ -717,6 +722,9 @@ func validateInteractions(f InteractionsFile) error {
 		if it.SlowWindowDisabledUnchanged && it.SlowWindowZeroPixelDiffOutside && it.ResolvedZeroPixelDiffOutside {
 			hasLocalizedIsolation = true
 		}
+	}
+	if !hasHistoryLayout {
+		return errors.New("SPEC_TAMPERED: history_layout_switch must isolate animation to the toolbar")
 	}
 	if !hasLocalizedIsolation {
 		return errors.New("SPEC_TAMPERED: interactions.toml must define at least one localized isolation contract (slow_window_disabled_unchanged + slow_window_zero_pixel_diff_outside + resolved_zero_pixel_diff_outside)")

@@ -104,6 +104,7 @@ func setupTrayWith(ctx context.Context, cfg config.Desktop, goos string, createT
 		items = append(items,
 			&mygo.MenuItem{Label: tr("打开主窗口"), Click: func(*mygo.MenuItem, *mygo.Window) { showDesktop() }},
 			&mygo.MenuItem{Label: tr("快捷面板"), Click: func(*mygo.MenuItem, *mygo.Window) { showQuickPanel() }},
+			&mygo.MenuItem{Label: tr("设置"), Click: func(*mygo.MenuItem, *mygo.Window) { openDesktopRoute("settings:workspace") }},
 		)
 		if updateCheckAvailable && checkDesktopUpdates != nil {
 			items = append(items, &mygo.MenuItem{Label: tr("检查更新"), Click: func(*mygo.MenuItem, *mygo.Window) { checkDesktopUpdates() }})

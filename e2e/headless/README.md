@@ -55,6 +55,10 @@ ephemeral signing key. It checks scheduling without Desktop, overlapping manual
 and automatic checks, cached selection, preference persistence, and the sibling
 Update role handoff through a process fixture. It also checks numbered selection,
 localized notes, tamper rejection, and verified transfer across daemon exit.
+Reuse the same cached selection for each mirror lookup. Expect a probe and
+download only for the enabled mirror. Confirm that disabling it, replaying a
+response or supplying an expired, misbound, unsafe or incorrectly signed list
+produces zero mirror requests and still delivers the verified origin bytes.
 The receipt binds source and binary hashes. Native window behavior and
 installation require separate acceptance.
 

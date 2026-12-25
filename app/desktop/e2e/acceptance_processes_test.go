@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/png"
 	"io"
 	"os"
 	"os/exec"
@@ -490,6 +491,7 @@ func scenarioDesktopProcesses(t *testing.T) {
 	})
 	must(t, command(home, "quick-panel", "close", nil))
 	checks = append(checks, "Helper ignores initial, short, unbound and interrupted presses, toggles the panel once per sustained press and stops on removal")
+	checks = append(checks, "Quick Panel hold bitmap advances clockwise and clears on release, interruption, activation and removal")
 	success(home, "unic", "config", "set", "desktop.quick_panel_cache", `"low"`)
 	waitGone(home, "quick-panel", hotPanel.PID)
 	must(t, command(home, "helper", "open-quick-panel", nil))
@@ -1452,11 +1454,45 @@ func scenarioLightweightClose(t *testing.T) {
 	checks = append(checks, "four real cold-service background/manual races completed without reproduction; both launchers succeeded, manual GUI stayed visible and lightweight close retained the same standalone core")
 }
 
+// Observe the Helper's actual bitmap at the platform presentation boundary.
+// Samples near the top, right, bottom and left distinguish progress from a spinner.
+func waitHoldRing(t *testing.T, home, phase string) {
+	t.Helper()
+	path := filepath.Join(home, "fixture-ring.png")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(path)
+		if os.IsNotExist(err) && phase == "hidden" {
+			return
+		}
+		if err == nil && phase != "hidden" {
+			frame, err := png.Decode(bytes.NewReader(data))
+			must(t, err)
+			size := frame.Bounds().Dx()
+			if _, _, _, alpha := frame.At(0, 0).RGBA(); alpha != 0 || size != frame.Bounds().Dy() || size < 20 {
+				t.Fatal("hold indicator lost its transparent corners or circular bounds")
+			}
+			lit := func(x, y int) bool {
+				_, green, blue, _ := frame.At(x*size/28, y*size/28).RGBA()
+				return green > 0xaaaa && blue > 0xaaaa
+			}
+			late := phase == "late"
+			if lit(14, 4) && lit(24, 14) == late && lit(14, 24) == late && !lit(4, 14) {
+				out := filepath.Join(os.Getenv("UNIC_DESKTOP_E2E_CASE_ARTIFACTS"), "hold-"+phase+".png")
+				must(t, os.WriteFile(out, data, 0o600))
+				return
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("hold indicator did not reach %s", phase)
+}
+
 // Exercise the running Helper through its settings watcher and the panel's
-// actual role IPC. Only the OS key state is supplied by the process fixture.
+// actual role IPC. The fixture substitutes key levels and the OS display.
 func exercisePanelHolds(t *testing.T, home string, client *api.Client, status func(string) host.RoleStatus) {
 	t.Helper()
-	const threshold = 300 * time.Millisecond
+	const short = 300 * time.Millisecond
 	save := func(bindings ...string) {
 		t.Helper()
 		state, err := client.Config(t.Context())
@@ -1487,7 +1523,7 @@ func exercisePanelHolds(t *testing.T, home string, client *api.Client, status fu
 			return err == nil && string(data) == level
 		})
 	}
-	stable := func(visible bool) {
+	stable := func(visible bool, threshold time.Duration) {
 		t.Helper()
 		until := time.Now().Add(2 * threshold)
 		for {
@@ -1504,23 +1540,38 @@ func exercisePanelHolds(t *testing.T, home string, client *api.Client, status fu
 	}
 	write("alt", "down")
 	save("hold:alt:300ms")
-	stable(false)
+	stable(false, short)
+	waitHoldRing(t, home, "hidden")
 	key("alt", "up")
 	write("f8", "down")
 	key("alt", "down")
 	key("alt", "up")
-	stable(false)
+	stable(false, short)
+	waitHoldRing(t, home, "hidden")
 	if _, err := os.Stat(filepath.Join(home, "fixture-f8.observed")); !os.IsNotExist(err) {
 		t.Fatal("Helper sampled F8 before it was configured")
 	}
+	save("hold:alt:1s")
 	key("alt", "down")
-	key("alt", "unavailable")
-	key("alt", "down")
-	stable(false)
+	waitHoldRing(t, home, "early")
+	waitHoldRing(t, home, "late")
+	if status("quick-panel").Visible {
+		t.Fatal("hold progress activated the panel early")
+	}
 	key("alt", "up")
+	waitHoldRing(t, home, "hidden")
+	key("alt", "down")
+	waitHoldRing(t, home, "early")
+	key("alt", "unavailable")
+	waitHoldRing(t, home, "hidden")
+	key("alt", "down")
+	stable(false, time.Second)
+	key("alt", "up")
+	save("hold:alt:300ms")
 	key("alt", "down")
 	eventually(t, func() bool { return status("quick-panel").Visible })
-	stable(true)
+	waitHoldRing(t, home, "hidden")
+	stable(true, short)
 	key("alt", "up")
 	key("alt", "down")
 	eventually(t, func() bool { return !status("quick-panel").Visible })
@@ -1528,10 +1579,25 @@ func exercisePanelHolds(t *testing.T, home string, client *api.Client, status fu
 	save("hold:f8:300ms")
 	key("f8", "down")
 	eventually(t, func() bool { return status("quick-panel").Visible })
+	key("f8", "up")
+	write("alt", "up")
+	save("hold:alt:5s", "hold:f8:1s")
+	key("alt", "down")
+	waitHoldRing(t, home, "early")
+	key("f8", "down")
+	waitHoldRing(t, home, "late")
+	key("f8", "up")
+	// The slower hold is still live. Removing only it must clear the ring.
+	waitHoldRing(t, home, "early")
+	save("hold:f8:1s")
+	waitHoldRing(t, home, "hidden")
+	key("f8", "down")
+	waitHoldRing(t, home, "early")
 	save()
+	waitHoldRing(t, home, "hidden")
 	write("f8", "up")
 	write("alt", "up")
-	stable(true)
+	stable(true, time.Second)
 	for _, name := range []string{"alt", "f8"} {
 		data, err := os.ReadFile(filepath.Join(home, "fixture-"+name+".observed"))
 		must(t, err)
@@ -1541,7 +1607,7 @@ func exercisePanelHolds(t *testing.T, home string, client *api.Client, status fu
 	}
 	write("alt", "down")
 	write("f8", "down")
-	stable(true)
+	stable(true, time.Second)
 }
 
 func roleImageHash(binaries map[string]string, role string) string {

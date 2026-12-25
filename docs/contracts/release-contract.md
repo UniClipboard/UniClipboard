@@ -14,6 +14,16 @@ Registration alone does not make a build available to the updater. Installing
 a Stable build through the Alpha feed does not change the saved Alpha channel
 preference. An installed build is never offered an older build.
 
+## Release issue notices
+
+A published GitHub Release can notify issues in the same repository. The published
+changelog selects the issues and merged PRs. Preview and Stable may share one
+release ID. Each issue receives at most one bot comment per release ID and stage
+while the comment marker remains present. The release page links to the exact
+build. Optional usage instructions come verbatim from the release tag's
+documentation. A model failure must leave the original notice available.
+Notifications leave issue state and release gates unchanged.
+
 ## Joint release plan
 
 The joint release takes a product version and channel. An Alpha plan binds
@@ -175,6 +185,18 @@ Default version-`dev` data uses `unic-development/`; released data uses `unic/`.
 ## Numbered Desktop updater and delivery
 
 The in-app updater uses mygo's raw Ed25519 format: a base64 32-byte public key and a base64 64-byte private key. The signature covers the archive SHA-256 digest. Existing Minisign and Tauri key encodings are not interchangeable with this format.
+
+Publish `/artifacts/desktop/{version}/build.{number}/desktop-update-v1.json` alongside the immutable archives. Read it back through `?source=origin` and record its SHA-256 in `publication.json` as `update_manifest_sha256` before promoting the channel. Keep the existing single `downloadUrl` in the channel feed for installed clients. Deploy signed metadata before distributing clients that require it. The bundled CLI must include the signed selection protocol.
+
+The JSON envelope contains base64 `payload` and `signature`. Verify Ed25519 with the packaged key over ASCII `UniClipboard Desktop update v1`, one NUL byte and the exact decoded payload bytes (at most 64 KiB). The payload contains `product` (`desktop`), `version`, string `buildNumber` and `artifacts`. Exactly one updater must match the native target. Its platform (including architecture), format, download URL, size, SHA-256 and archive signature must match the selected feed record. The canonical `downloadUrl` identifies the selection. Each signed `fallbackUrls` array contains one or two distinct official addresses. Production supplies the numbered R2 path with `?source=origin` and the exact GitHub release asset. Neither address depends on mirror routing. HTTP loopback is for local fixtures only. A missing or invalid envelope fails the check. Channel assignment and localized notes remain external. This protocol does not provide TUF metadata expiry or key rotation.
+
+**Mirror authority.** Before the first publication, configure a separate Ed25519 signing key in the FlareRelease public Worker secret `MIRROR_PRIVATE_KEY` (base64 PKCS#8). Configure only its raw 32-byte public key in the UniClipboard Actions variable `UNIC_MIRROR_PUBLIC_KEY` (standard base64). The release signer binds it as `mirrorPublicKey` in the immutable payload. Missing or reused keys block publication. The mirror key cannot sign software releases. Keep that key stable for the lifetime of the build. If replaced, builds trusting the previous key retain their official sources.
+
+**Mirror lookup.** Resolve mirrors immediately before downloading an eligible selection, including a cached one. Request `GET /v1/desktop/mirrors.json` on the release origin with `version`, string `buildNumber`, `platform`, lowercase `sha256` and `nonce` (16 fresh random bytes as lowercase hex). Set a two-second deadline and a 32 KiB response limit. Use a non-cacheable envelope with the same base64 fields as the update manifest. The mirror authority signs ASCII `UniClipboard Desktop mirrors v1`, one NUL byte and the exact payload bytes. Check `product` (`desktop`), every request field, integer Unix seconds `issuedAt` and `expiresAt`, and `urls`. Reject expired lists, lifetimes outside 1–300 seconds and issuance over 30 seconds in the future. Accept at most four distinct public HTTPS mirror addresses without credentials, query or fragment. Never reuse a previous list. Any lookup or verification failure discards all mirror addresses and preserves the official sources. A valid empty list has the same effect.
+
+**Operations.** In FlareRelease, open the numbered Desktop release and select the matching updater. Enter the direct HTTPS URL of a byte-identical copy. Verify and enable it. The service checks the complete size and SHA-256 before activation. Disable it on the same release to remove it from subsequent lookups. FlareRelease currently serves regional mirrors for mainland China. Changes affect new downloads without changing the release, rebuilding clients or interrupting a running transfer. Repeat registration for each target and build.
+
+For multiple addresses, probe concurrently with `Range: bytes=0-65535` and a shared three-second timeout. Rank only matching 206 samples with identity encoding. Never mix bytes across signed artifact identities. Refuse an archive at or below the installed numeric version and build. Require the full digest, archive signature and embedded identity before installation.
 
 The signed archive contains exactly one regular `release-identity.json` with the Desktop product, product version, build number and native target. The client verifies the declared identity against that signed content before handing the archive to mygo. A correctly signed archive for another build must fail. Same-version builds compare as `<version>-build.<number>` inside the SDK. Feed channels remain external metadata.
 

@@ -5506,7 +5506,7 @@
     "ja": "ネットワーク越え・CLI 接続には完全チケットを使用 →",
     "pt-BR": "Pareamento remoto ou CLI? Usar tíquete completo →",
     "ru": "Удалённое или CLI-сопряжение? Полный билет →",
-    "de": "Kopplung über verschiedene Netzwerke oder per CLI? Vollständiges Ticket verwenden →"
+    "de": "Anderes Netzwerk oder CLI? Vollständiges Ticket →"
   },
   "← 返回 6 位配对码": {
     "en": "← Back to 6-digit code",
@@ -7881,12 +7881,12 @@
     "ru": "Поддержать",
     "de": "Unterstützen"
   },
-  "爱发电": {
-    "en": "Afdian",
-    "ja": "Afdian",
-    "pt-BR": "Afdian",
-    "ru": "Afdian",
-    "de": "Afdian"
+  "赞助方式": {
+    "en": "Ways to sponsor",
+    "ja": "支援方法",
+    "pt-BR": "Como apoiar",
+    "ru": "Как помочь",
+    "de": "So geht’s"
   },
   "金牌赞助者 · %d": {
     "en": "Gold Sponsors · %d",
@@ -8007,12 +8007,12 @@
     "ru": "О проекте и сопровождающих",
     "de": "Über & Maintainer"
   },
-  "© 2025 Unic. All rights reserved.": {
-    "en": "© 2025 Unic. All rights reserved.",
-    "ja": "© 2025 Unic. All rights reserved.",
-    "pt-BR": "© 2025 Unic. Todos os direitos reservados.",
-    "ru": "© 2025 Unic. Все права защищены.",
-    "de": "© 2025 Unic. Alle Rechte vorbehalten."
+  "© 2026 Uniclipboard. All rights reserved.": {
+    "en": "© 2026 Uniclipboard. All rights reserved.",
+    "ja": "© 2026 Uniclipboard. All rights reserved.",
+    "pt-BR": "© 2026 Uniclipboard. Todos os direitos reservados.",
+    "ru": "© 2026 Uniclipboard. Все права защищены.",
+    "de": "© 2026 Uniclipboard. Alle Rechte vorbehalten."
   },
   "切换到内测版？": {
     "en": "Switch to Alpha?",
@@ -12129,20 +12129,6 @@
     "pt-BR": "Escaneie o código QR ou digite o código ou bilhete abaixo em \"%s\" e confirme a impressão digital para adicionar o caminho.",
     "ru": "Отсканируйте QR-код или введите код либо билет ниже на «%s» и сверьте отпечаток, чтобы добавить путь.",
     "de": "Scanne den QR-Code auf „%s“ oder gib dort den Kopplungscode oder das Ticket unten ein. Vergleiche die Fingerabdrücke, um diesen Synchronisierungspfad hinzuzufügen."
-  },
-  "使用手机端扫码，或手动输入配对码": {
-    "en": "Scan on your phone or enter the code manually",
-    "ja": "スマートフォンでスキャンするか手動で入力",
-    "pt-BR": "Escaneie no celular ou digite o código",
-    "ru": "Отсканируйте телефоном или введите вручную",
-    "de": "Mit dem Smartphone scannen oder Code manuell eingeben"
-  },
-  "使用手机端扫码配对，或复制下方完整票据": {
-    "en": "Scan on your phone to pair, or copy the full ticket below",
-    "ja": "スマートフォンでスキャンするか、下の完全チケットをコピー",
-    "pt-BR": "Escaneie no celular para parear ou copie o bilhete completo abaixo",
-    "ru": "Отсканируйте телефоном для сопряжения или скопируйте полный билет ниже",
-    "de": "Mit dem Smartphone scannen, um zu koppeln, oder das vollständige Ticket unten kopieren"
   },
   "切换仅看已收藏": {
     "en": "Toggle favorites filter",
@@ -20278,12 +20264,12 @@
     "ru": "Обновить",
     "de": "Erneuern"
   },
-  "不在同一局域网？使用其他连接方式": {
-    "en": "Not on the same network? Other ways to connect",
-    "ja": "別のネットワークですか？その他の接続方法",
-    "pt-BR": "Em redes diferentes? Outras formas de conectar",
-    "ru": "В разных сетях? Другие способы подключения",
-    "de": "Nicht im selben Netzwerk? Weitere Verbindungsarten"
+  "未找到附近设备？使用其他连接方式": {
+    "en": "Can’t find a nearby device? Try another way to connect",
+    "ja": "近くのデバイスが見つからない場合は、別の方法で接続してください",
+    "pt-BR": "Não encontrou dispositivos próximos? Tente outra forma de conexão",
+    "ru": "Не нашли устройство поблизости? Выберите другой способ подключения",
+    "de": "Kein Gerät in der Nähe gefunden? Anders verbinden"
   },
   "手机扫码、6 位码或完整票据": {
     "en": "QR code, 6-digit code, or full ticket",

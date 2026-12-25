@@ -179,29 +179,9 @@ final class KeyboardSnapshotStore {
     return cache
   }()
 
-  var appGroupContainerURL: URL? {
-    guard let extID = Bundle.main.bundleIdentifier, extID.hasSuffix(".Keyboard") else {
-      return nil
-    }
-    let mainID = String(extID.dropLast(".Keyboard".count))
-    let groupID = mainID == "app.uniclipboard.UniClipboard.dev"
-      ? "group.\(mainID)" : "group.\(mainID).incoming-share"
-    return fileManager.containerURL(forSecurityApplicationGroupIdentifier: groupID)
-  }
+  var appGroupContainerURL: URL? { mobileSharedAppGroupContainerURL() }
 
-  var sharedEngineDataDir: URL? {
-    appGroupContainerURL?
-      .appendingPathComponent("Library", isDirectory: true)
-      .appendingPathComponent("Application Support", isDirectory: true)
-      .appendingPathComponent("unic-v2", isDirectory: true)
-  }
-
-  var sharedEngineCacheDir: URL? {
-    appGroupContainerURL?
-      .appendingPathComponent("Library", isDirectory: true)
-      .appendingPathComponent("Caches", isDirectory: true)
-      .appendingPathComponent("unic-cache", isDirectory: true)
-  }
+  var sharedEngineCacheDir: URL? { appGroupContainerURL.map(mobileAppGroupCacheDirectory) }
 
   private var rootURL: URL? {
     appGroupContainerURL?.appendingPathComponent("keyboard-bridge", isDirectory: true)

@@ -45,6 +45,10 @@ paths:
   - app/desktop/internal/desktopui/devices.go
   - app/desktop/internal/desktopui/fingerprint_cat.go
   - app/desktop/internal/desktopui/pairing_qr.go
+  - app/expo/src/screens/pairing/pairingUtils.ts
+  - app/expo/src/screens/ios/devices/DevicesRootPage.tsx
+  - app/expo/src/screens/ios/devices/deviceRows.tsx
+  - app/expo/src/screens/DevicesScreen.android.tsx
   - app/expo/src/screens/pairing/fingerprintCat.ts
   - app/expo/src/screens/pairing/FingerprintCatSvg.tsx
   - app/expo/src/screens/pairing/FingerprintVerifyPanel.tsx
@@ -143,6 +147,7 @@ While an invitation or a join-wait task is open and a request is pending, the de
 The Desktop and Expo add-device screens open on Nearby. A four-digit label identifies a choice within a two-minute display window. It grants no trust and cannot replace a pairing code or ticket. Desktop uses the local service and Expo uses the in-process binding to open the same [Engine window](../contracts/engine-contract.md#nearby-pairing). Both hosts can initiate first contact or review a proven incoming peer. Approval uses the live request, fingerprint and revisions. Only mutual readiness admits the selected socket. Code and ticket entry remain independent.
 
 Inside the desktop invitation panel (`desktopui/devices.go`, `desktopui/pairing_qr.go`), desktop renders a local, integer-scaled QR code for mobile scanning alongside both the 6-digit pairing code (`NNN-NNN`) and the explicit full pairing ticket (`unic-pair:…`). Generating the QR code never performs network I/O or logs the secret, and closing, cancelling, switching channels, or entering inline approval clears the cached QR bitmap and secret payload immediately.
+When a visible six-digit code expires, `desktopui/live.go` clears the code, its wake deadline and the QR image before requesting a replacement. If renewal fails, the user can refresh, change pairing channels or reopen the invitation. Ordinary UI updates cannot retry the expired code.
 The host applies the global file-sync switch when projecting backend policy; this restriction does not grant or revoke device trust.
 A newly trusted device emits the categorical `pairing_completed` product event after the trust transaction succeeds.
 The event contains no device identity, fingerprint, binding context or pairing material. See [observability](observability.md).
@@ -170,6 +175,14 @@ A handshake that revives a revoked device records it as pending and queues a coa
 ## Device connection refresh
 
 A device binding reports its current connection state. When the peer-session backend has the data, it also reports a finite transport category, the last measured round-trip time and the last check time. Route and timing fields contain no endpoints or credentials.
+
+On mobile, the Devices screen considers all authorized paths for each trusted
+device. A connected path with sync enabled takes priority over a connecting
+path, then a connected path with sync paused, then an offline path. A device
+without an authorized path has a separate status. The list, detail view and
+sort order use this same rule regardless of path order. The overview counts
+each device once and shows pending approvals first. These display rules do
+not change delivery eligibility.
 
 `Engine.RefreshConnections` checks one device or all devices. A capable backend probes existing sessions, closes half-open connections and resets reconnect backoff. Backends without a probe fall back to the existing network-change signal. Connection checks do not grant trust or change binding authorization. See the [service routes](../contracts/local-service-plugins-contract.md#device-connection-refresh).
 

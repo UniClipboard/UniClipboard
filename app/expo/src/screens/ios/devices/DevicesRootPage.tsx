@@ -17,6 +17,7 @@ import {
   font,
   foregroundStyle,
   frame,
+  lineLimit,
   padding,
   shapes,
 } from '@expo/ui/swift-ui/modifiers';
@@ -28,12 +29,12 @@ import { iosProminentButtonModifiers } from '@/components/ui/iosButtonStyles.ios
 import type { EngineCandidate, EngineDevice, PairingCode } from '@/engine/types';
 import {
   deviceCategory,
-  deviceStatusKind,
+  deviceOverview,
   formatDeviceInfoLabel,
   formatFingerprintShort,
   formatPairingCodeDisplay,
   needsDeviceApproval,
-  sortTrustedDevices,
+  trustedDeviceRows,
   syncCompatibilityLabel,
 } from '@/screens/pairing/pairingUtils';
 import {
@@ -46,7 +47,6 @@ import {
   DeviceIconTile,
   EngineDeviceRow,
   LocalDeviceRow,
-  OFFLINE_DOT,
   engineDeviceStatus,
 } from './deviceRows';
 
@@ -98,43 +98,19 @@ export function DevicesRootPage({
     t(`settingsSync:pairing.${key}`, values);
 
   const pendingDevices = devices.filter(needsDeviceApproval);
-  const trustedDevices = sortTrustedDevices(devices.filter((d) => d.trust === 'trusted'));
-  const onlineCount = trustedDevices.filter((d) => deviceStatusKind(d) === 'connected').length;
-  const offlineCount = trustedDevices.length - onlineCount;
-
+  const trustedDevices = trustedDeviceRows(devices);
+  const { title, body, healthy } = deviceOverview(trustedDevices, pendingDevices.length, pair);
   const hasPending = pendingDevices.length > 0;
-  const hasTrusted = trustedDevices.length > 0;
   const badgeColor = hasPending
     ? settingsTileColors.orange
-    : onlineCount > 0
+    : healthy
       ? statusGreen
       : settingsTileColors.blue;
   const badgeIcon = hasPending
     ? 'exclamationmark.shield.fill'
-    : onlineCount > 0
+    : healthy
       ? 'checkmark'
       : 'laptopcomputer.and.iphone';
-
-  const overviewTitle = hasPending
-    ? pair('overviewPendingTitle')
-    : onlineCount > 0
-      ? pair('overviewReadyTitle')
-      : hasTrusted
-        ? pair('overviewOfflineTitle')
-        : pair('overviewEmptyTitle');
-
-  const overviewBody = hasPending
-    ? pair('overviewPendingBody', { count: pendingDevices.length })
-    : onlineCount > 0
-      ? offlineCount > 0
-        ? t('settingsSync:space.overview.deviceSummary', {
-            online: onlineCount,
-            offline: offlineCount,
-          })
-        : pair('overviewOnlineOnly', { count: onlineCount })
-      : hasTrusted
-        ? pair('overviewAllOffline', { count: trustedDevices.length })
-        : pair('overviewEmptyBody');
 
   return (
     <IosSheetPage tabRoot scrollTab="Devices" title={t('home:nav.devices')}>
@@ -159,10 +135,12 @@ export function DevicesRootPage({
               />
               <VStack alignment="leading" spacing={3}>
                 <SwiftUIText modifiers={[font({ size: 17, weight: 'semibold' })]}>
-                  {overviewTitle}
+                  {title}
                 </SwiftUIText>
-                <SwiftUIText modifiers={[font({ size: 14 }), foregroundStyle('secondary')]}>
-                  {overviewBody}
+                <SwiftUIText
+                  modifiers={[font({ size: 14 }), foregroundStyle('secondary'), lineLimit({ min: 2, max: 8 })]}
+                >
+                  {body}
                 </SwiftUIText>
               </VStack>
               <Spacer />
@@ -274,8 +252,8 @@ export function DevicesRootPage({
           <Section
             header={<SwiftUIText>{`${pair('trusted')} · ${trustedDevices.length}`}</SwiftUIText>}
           >
-            {trustedDevices.map((device) => {
-              const status = engineDeviceStatus(device, pair);
+            {trustedDevices.map(({ device, kind }) => {
+              const status = engineDeviceStatus(device, pair, kind);
               const infoLabel = formatDeviceInfoLabel(device, pair);
               return (
                 <EngineDeviceRow

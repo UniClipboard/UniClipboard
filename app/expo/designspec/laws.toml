@@ -89,6 +89,7 @@ fixed_height_sheet_files = [
   "src/components/ReceiveResultsSheet.tsx",
   "src/screens/SendSheet.tsx"
 ]
+fixed_height_sheet_anchors = [["src/screens/DevicesScreen.android.tsx", "devices-rename-input"]]
 # Dynamic LAN nearby section headers must pin header & status/identity capsule height
 # across probing/scanning/ready/unavailable/denied/expired states.
 require_fixed_nearby_header = true
@@ -96,6 +97,10 @@ nearby_header_files = [
   "src/screens/ios/devices/PairingSheets.tsx",
   "src/screens/pairing/NearbyPairingSection.tsx"
 ]
+
+[android_device_sheet]
+openings = 5
+max_reverse_px = 2
 
 [ios_swipe_motion]
 enabled = true

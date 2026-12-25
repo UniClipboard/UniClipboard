@@ -45,6 +45,8 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
   The [local PR preflight](../../CONTRIBUTING.md#submit-a-change) reads the proposed description from `DOCSCHECK_PR_BODY`. With `-pr-tip-base`, it compares the tip and its review trailers against a temporary merge tree without changing the checkout.
   The [merged PR audit](../../.agents/skills/unic-pr-checks-audit/SKILL.md) checks failed evidence jobs against bounded reports for the same run, attempt and head. It omits a duplicate repair only when the report and GitHub job records agree that the only errors were a failed docs check or an unassigned memory job. Independent errors and inconclusive reports remain available for investigation. All required jobs still gate the PR.
   The repository docs check compares each reviewed page and its tracked paths between the PR branch tip and the merge preview. When `main` changes a tracked path, update the PR branch, review the page again, and wait for the new check before merging, even if the page text is unchanged. After a two-parent merge, the push check accepts the branch tip's verification only if the page and its tracked paths match the merged tree. See the [architecture verification procedure](README.md#verification).
+- The [isolated macOS build](../../.github/workflows/macbook.yml) checks the guest account and network before building a temporary CLI on manual dispatch. The same controller provisions one disposable Apple silicon VM per eligible job on protected `main` or a same-repository PR in `UniClipboard/UniClipboard`. It checks the caller, event, revision, run, attempt and job. Public labels only route work. For PRs, the controller also verifies the open PR, both repository IDs, head revision and merge preview. Only ARM64 native packaging and memory checks can use this route. Fork PRs stay on GitHub-hosted runners.
+- The [release workflows](releases.md) and [Desktop benchmarks](desktop-benchmark.md) use the VM for selected ARM64 jobs. Set the repository variable `UNIC_MACBOOK=off` to send new jobs back to GitHub-hosted runners. Cancel already queued jobs separately. The manual diagnostic remains available.
 - `check-expo.yml` verifies mobile bindings, TypeScript, Expo prebuild, and JavaScript bundles on matching PRs. PRs that change Expo, the shared mobile runner or the workflow also run Android demo-shell acceptance. The [mobile E2E runner](../../e2e/mobile/README.md) shares its device configuration with the project MCP server. The Expo controller installs the isolated shell and records source identities and artifact and flow hashes. Full iOS and Android simulator and emulator acceptance runs on matching pushes to `main`, on schedule, and on manual dispatch.
   The Android CI demo build isolates its Metro transform cache from the native build. The iOS live history flow retries the Auto-send copied step once if the off-state assertion fails. Each attempt taps only while the switch is on. With Auto-send copied off, the flow grants Paste from Other Apps in the disposable simulator's Settings and verifies that only an explicit read adds the next clipboard value to history.
   The [physical paste case](../../e2e/mobile-to-desktop/README.md#physical-mac-and-android) uses a separate Android clipboard fixture. Its receiver accepts only a platform paste and reports a match without exporting clipboard data. The optional permission control targets the dedicated test UID.
@@ -447,13 +449,18 @@ On iOS and Android, both the Add Device sheet (`PairingSheets.tsx`,
 anchor the static pairing methods (QR scan, 6-digit code/ticket entry, and local
 code/QR) at the top and place dynamic LAN Nearby discovery below them so
 discovery transitions (probing, scanning, discovered peers, duplicate labels,
-timeout, or unavailable LAN) never shift primary controls vertically. On Android,
+timeout, or unavailable LAN) never shift primary controls vertically. The heading
+points users to these methods if they cannot find a nearby device. On Android,
 `AppBottomSheet` supports a `fixedHeightRatio` detent (used by `PairingNearbySheet`
 at `0.78`, `SendSheet` at `0.70`, and `ReceiveResultsSheet` at `0.44` as a
 read-only receive activity viewer without duplicate copy or auto-apply controls) so
 bottom-anchored sheets with dynamic lists, mode toggles, or lower sections keep a
 fixed top edge, header, and bottom action anchor (expanding to full screen
-automatically when the soft keyboard opens). Both iOS and Android keep Clipboard
+automatically when the soft keyboard opens).
+
+Android 在 `AppBottomSheet` 首次测得有效高度后才开始入场。键盘关闭时，弹窗根视图至少占满窗口高度，避免原生窗口首次测量偏小时面板悬空。已配对设备详情使用 `0.88` 的固定高度比例，为 Compose 开关和按钮预留空间，内容可滚动。保存按钮所在的原生容器完成布局后，详情面板才开始展示。关闭时保留设备内容至退场结束，期间不再更新面板位移所用的高度。Android CI 在同一段 `shell` 录像中检查五次打开，拦截遮罩前提前露出的面板和入场回跳。参见[设备详情动效验收](../../app/expo/e2e/README.md#android-device-sheet)。
+
+Both iOS and Android keep Clipboard
 history cards and list rows free of in-list receiving placeholder cards and
 sending progress overlays; on iOS, active and failed transfers surface through
 the floating bottom dock (`HomeTransferDock`) and the top-bar menu into the
@@ -498,7 +505,7 @@ state. The daily startup check and the manual check in About open the same
 dialog when a newer version is available. The dialog shows the installed and
 available versions, release notes when present, and the R2 and GitHub download
 options. Both downloads use the APK selected from the same FlareRelease
-build in the device's preferred ABI order (`arm64-v8a` or `armeabi-v7a`).
+build in the device's preferred ABI order (`arm64-v8a`, `armeabi-v7a` or `x86_64`).
 About shows the available version and active download progress.
 
 Native builds (`modules/unic-engine`) embed the root Go Engine via
@@ -520,7 +527,7 @@ Setting `EXPO_PUBLIC_UNIC_RUNTIME=demo`, passing dev-app-only launch overrides
 `UNIC_DEMO_THEME`, `UNIC_DEMO_TAB`, `UNIC_DEMO_SETTINGS_SECTION`,
 `UNIC_DEMO_SEED_JSON`, `UNIC_DEMO_SEED_B64` read synchronously via
 `UnicEngine.getDemoLaunchConfig()` only for `app.uniclipboard.UniClipboard.dev`
-and `app.uniclipboard.shell`), or running non-production JS-only sessions
+and `app.uniclipboard.android.dev`), or running non-production JS-only sessions
 without the native module binds the in-memory demo runtime and declarative
 scenes (`src/engine/demoScenes.json` merged onto `src/engine/demoSeed.default.json`).
 `app/expo/scripts/capture-demo-scenes.mjs` (`npm run scenes:list` /
@@ -546,7 +553,13 @@ image and document bytes use the Android content resolver or app-private files.
 The Shizuku UserService reads its current clipboard URI through a shell-attributed
 Provider Binder and bounds the stream at 128 MiB. The UI
 process owns Activity-only permission and picker flows, and reports window
-focus to the Engine owner. The `:sync` process skips React Native initialization.
+focus to the Engine owner. The main Activity and the pairing scanner share
+foreground network access. The UI reports background only after both
+Activities stop. Opening the scanner or cancelling a scan keeps existing
+sessions active. Pressing Home from the scanner applies the usual background
+sync policy. The main Activity still handles share intents before foreground
+activation and waits for resume before committing picker results.
+The `:sync` process skips React Native initialization.
 A cold background start enables the selected clipboard monitor. The overlay
 uses a one-pixel software surface. The Shizuku clipboard worker starts when
 the selected access method or an explicit permission request needs it.
@@ -596,8 +609,16 @@ callbacks revoke the current startup generation before queuing shutdown.
 Engine close attempts storage shutdown before releasing the data directory
 lock. An error in either step leaves release unconfirmed.
 
-The main app reserves background execution time for release and stops draining
-active sends before that reserve. Snapshot refreshes run while the app is
+The main app lets admitted sends, including Relay uploads, run for up to
+25 seconds in the background, reserving five seconds of the available time
+for Engine release. While JavaScript polling pauses, the iOS host updates
+the existing Live Activity from Engine byte counts. It ends the activity
+when sends finish or the window closes. The host tracks up to 64 sends
+in memory. Final snapshots captured in the background survive Engine
+release so the original Send To sheet can look up each result by operation
+ID. Closing the host or terminating the process clears them.
+
+Keyboard snapshot refreshes run while the app is
 active. During handoff, a pending refresh checks the short snapshot budget
 between items and before publishing. The last complete snapshot remains
 available if the refresh cannot finish. The keyboard releases its Engine under
@@ -666,8 +687,17 @@ secret file and in-memory Engine settings state (ignoring restore errors). On
 startup, `loadRelaySecretForTarget` admits a persisted key only when its
 recorded canonical target matches the loaded `sync.relay.url`; unattributed
 legacy records, target mismatches, or malformed records are rejected and
-attempted to be removed (healing `has_access_key`) before Engine starts. The
-binding also manages Unic Cloud PKCE session exchange,
+scheduled for removal before networking starts. Only the owner of the
+profile lock can remove an invalid record or correct `has_access_key`.
+Before writing a repair, the binding checks that the settings and credential
+still match its startup reads. A competing app or extension leaves both
+files untouched and can retry after the owner releases the profile.
+An extension defers startup cleanup and validates its snapshot under
+the lock before starting. This prevents a stale retention policy from
+evicting history during an ownership change. While cleanup is deferred,
+the extension can still receive files within the available storage budget.
+Existing cache files remain held and provide no credit for new reservations.
+The binding also manages Unic Cloud PKCE session exchange,
 `cloud-session.json` persistence, scoped relay device credential rotation,
 HTTPS-only advertised `relay_url` binding, non-blocking admission via
 `engine.Options.RelayAuth`, and authoritative revocation inside the in-process Go
@@ -795,23 +825,79 @@ entry form a scrollable viewport with the keyboard open or dismissed.
 History tags use revision-checked updates and Engine tag queries.
 
 Android SAF copies the selected v1 backup to private cache before passing
-it to the existing migration session. Android share intents and the iOS
-Share Extension stage items for import in the main application.
-Android and iOS each cap pending share payloads at 4 GiB and keep separate item-count limits.
-The iOS Share Extension declares support for movies shared from Photos and
-stages them through the existing file import path.
-The iOS extension uses the provider's suggested file name when available.
-Otherwise it uses the name from the source URL, including for typed file
-representations. For a file URL, the extension infers the type from its name.
-After staging succeeds, the iOS extension requests a handoff using the host
-bundle identifier as the URL scheme and `share` as the URL host. The URL
-carries no shared content. The main application reads the App Group queue
-on mount, on receipt of the share URL, and when the app becomes active.
+it to the existing migration session. Android share intents stage
+items for import in the main application. Both platforms cap pending share
+payloads at 4 GiB and keep separate item-count limits.
+
+When the iOS app shares diagnostics, history or selected text, it adds an
+empty representation specific to its own Share Extension. The matching
+extension completes immediately without opening the shared profile. After
+the system sheet closes, the host checks the completed activity identifier,
+stages its original items and publishes them to the inbox for **Send To**.
+Cancellation and other activities leave the inbox unchanged. The marker
+alone cannot import data or authorize a send.
+
+For shares from other apps, the iOS 17+ Share Extension presents its
+SwiftUI device picker in the source app. The picker fills the system extension container. It does not present
+a second sheet. Device discovery and input staging run in parallel. While discovery runs, noninteractive placeholders reserve the
+first row of device cards. Reduce Motion disables their pulse and fade.
+The picker shows devices without displaying the shared content or decoding
+image thumbnails. Compact layouts use smaller avatars. The send button stays below the scrolling
+content. Local trusted devices are selectable before networking starts.
+Send accepts the selection while staging finishes. Dispatch requires a
+ready draft, a running Engine and a fresh trust check.
+
+The app, keyboard and share targets link one app-embedded dynamic
+`UnicCore.framework`. Only one process can own the initialized App Group
+profile at a time. The extension uses the same bounded lock acquisition as
+the keyboard. Clipboard observation and application are unavailable. The
+extension only requests app activation when the user taps **Unic ↗**. It
+never reads clipboard contents.
+
+The app, Shortcuts, keyboard and Share Extension use the same
+[iOS format list](../../app/expo/modules/unic-engine/ios/IOSClipboardFormats.swift)
+for plain text, HTML, PNG, JPEG, TIFF, WebP, GIF, HEIC and HEIF. The
+clipboard and Shortcuts image selectors use the image subset. Native image
+write-back remains PNG-only. The Share Extension advertises no write
+formats. Its input comes from the source app's item providers. The system
+matches a data representation on every attachment so an HTML-only provider
+can appear alongside links and files. The extension checks the combined
+item count and selects the representation before loading it.
+
+Each presentation privately stages up to 20 text, URL, image, movie or file
+providers. It reserves space across active drafts and published items under
+a short lock, with a 64-item total and a 256 KiB limit per text item.
+File copies use the provider's suggested name or source name and preserve
+the bytes. File URLs use the source extension for type inference. A live
+directory lock protects each draft from abandoned-draft cleanup.
+
+Selection starts empty. Only Send commits each item locally, checks for a
+retained history ID and calls `SendHistory` with the selected trusted devices.
+Each recipient has a separate ordered queue. The extension reuses one local
+history entry per item. It tries each recipient immediately so that LAN
+Direct and Relay can work independently of P2P. Only a committed
+`no_targets` result without an operation permits waiting for a route when
+P2P is allowed. A live route triggers a new request after a trust check.
+The extension waits up to 30 seconds for a connection. A waiting arc shows
+no percentage. Transfer percentages use only Engine byte counts. Only `remote_received` confirms a
+remote commit. Relay storage and refusal have separate outcomes. A local
+write waits for a receipt and remains unconfirmed if none arrives. Only
+retryable pairs reuse the same history ID for a user-requested retry.
+Stopping cannot undo a delivery. An unconfirmed close retains the Engine
+and prevents another acquisition. Unpublished drafts are released after the
+last provider callback. No background delivery is promised.
+
+**Unic ↗** only requests app activation. The extension releases its Engine
+before asking its window scene to open the matching app variant. The URL
+carries no share data. Opening Unic does not publish the draft, send content,
+or request another picker. If iOS declines, the extension stays open and
+shows an inline message. The action is disabled during delivery.
+A commit without retained history stops the batch.
+
+The host reads the queue on mount and activation.
 The iOS native host defers queue reads and saves while it is in the background
 and prompts another scan after it restores the Engine in the foreground.
-If iOS declines the handoff, the staged items remain available when the user
-opens the app.
-The main application saves staged content to local Engine history without
+For existing inbox entries and Android shares, the main application saves staged content to local Engine history without
 requesting network dispatch. Once saved, the item opens in the same device
 send sheet as the history action. The first saved item in an incoming batch
 advances an open send sheet to the shared item without a manual dismissal.
@@ -822,7 +908,7 @@ reuse the stored record when sending. The sheet reads transfer status from the E
 When local dispatch rejects the send for exceeding a size limit, the sheet
 directs the user to Settings → Storage to adjust the single-file or total
 content limit.
-Each opening ranks trusted devices by descending local count of explicit
+Each opening of the in-app sheet ranks trusted devices by descending local count of explicit
 sends queued from the sheet. Ties use the Engine's device creation order.
 The app saves the counts on this device across restarts. The ranking uses the
 counts from when the sheet opened. Connection and relay availability update
@@ -889,8 +975,15 @@ work. Send To holds the share session through import and dismissal. While the
 session is active, automatic clipboard capture and application pause. Remote
 receipts remain available for manual copy. On Android, the UI reports the
 share session to the Engine owner before it reports foreground activation.
-After dismissal, iOS offers manual
-capture for the clipboard content that was already present. Android uses the
+After dismissal, iOS offers manual capture for the clipboard content that
+was already present. The native Share Extension stores the pasteboard
+change counter in the App Group before enabling Send. At dismissal it
+atomically refreshes that counter. If the refresh fails, the original
+counter still protects the earlier copy. Unic requires manual capture for
+a matching counter or an unreadable record. A newer copy follows the usual
+capture policy after a direct share. After an in-app handoff, the first
+probe after dismissal treats the current copy as manual even if its counter
+changed during the handoff. Android uses the
 next readable clipboard snapshot as a baseline. Subsequent copies use the
 ordinary capture path.
 

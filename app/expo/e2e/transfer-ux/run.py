@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end iOS Transfer UX & Send/Receive Feedback acceptance runner (TX-01..TX-09).
+"""End-to-end iOS Transfer UX & Send/Receive Feedback acceptance runner (TX-01..TX-10).
 
 Pairs an isolated local desktop daemon (`unicd` + `unic`) with a booted iOS
 Simulator running the isolated `app.uniclipboard.UniClipboard.dev` Release app and
@@ -10,7 +10,9 @@ redesigned iOS transfer UX specification.
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
+from datetime import datetime
 import hashlib
+from importlib import import_module
 import json
 import os
 from pathlib import Path
@@ -19,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.request import urlopen
 from uuid import uuid4
 
 
@@ -43,8 +46,11 @@ ALL_CASES = (
     "TX-07",
     "TX-08",
     "TX-09",
+    "TX-10",
 )
-FILE_CASES = {"TX-03", "TX-04", "TX-07", "TX-08", "TX-09"}
+ROUND_TRIPS = {"TX-07", "TX-08", "TX-10"}
+FILE_CASES = {"TX-03", "TX-04", "TX-09"} | ROUND_TRIPS
+
 
 def write_synthetic_file(directory: Path, name: str, size_mb: int) -> Path:
     """Create a synthetic payload so transfer progress is observable."""
@@ -90,6 +96,21 @@ class IOSSimulator:
         env = {**os.environ, **{f"SIMCTL_CHILD_{k}": v for k, v in self.overrides.items()}}
         self.simctl("launch", APP, env=env)
 
+    def engine_release_after(self, started):
+        events = self.simctl(
+            "spawn", "log", "show", "--style", "ndjson", "--last", "1m", "--predicate",
+            'subsystem == "app.uniclipboard" AND category == "EngineLifecycle" '
+            'AND eventMessage BEGINSWITH "Foreground Engine released in "',
+            timeout=5,
+        )
+        for line in events.splitlines():
+            event = json.loads(line)
+            if event.get("eventMessage") and event.get("timestamp"):
+                released = datetime.fromisoformat(event["timestamp"]).timestamp()
+                if released > started:
+                    return released
+        return None
+
     def seed_clipboard(self, text: str):
         self.simctl("pbcopy", input=text)
 
@@ -122,7 +143,11 @@ def send_fixture(unic, env, peer_id, path, *, cancel=False):
     )
     actual = (result.returncode, report.get("outcome"), target.get("state"), target.get("receipt_stage"))
     if actual != expected or target.get("peer_id") != peer_id or target.get("error"):
-        raise RuntimeError(f"Expected {expected[-1]} from the paired mobile peer")
+        raise RuntimeError(
+            f"Expected {expected[-1]} from the paired mobile peer, got {actual}, "
+            f"matching_peer={target.get('peer_id') == peer_id}, "
+            f"error_code={(target.get('error') or {}).get('code')}"
+        )
     return expected[-1]
 
 
@@ -150,20 +175,137 @@ def file_receipt(cli, peer_id, path):
     return None
 
 
+def record_video(cleanup, options, receipt):
+    if not options.record_video:
+        return
+    video_path = options.output / "verification.mp4"
+    log = cleanup.enter_context((options.output / "recordVideo.log").open("w"))
+    process = subprocess.Popen(
+        ["xcrun", "simctl", "io", options.device, "recordVideo", "--codec=h264", "--force", video_path],
+        cwd=ROOT, stdout=log, stderr=log,
+    )
+
+    def stop_recording():
+        if process.poll() is None:
+            process.send_signal(signal.SIGINT)
+            try:
+                process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                process.terminate()
+                process.wait(timeout=5)
+        if video_path.exists():
+            receipt["video"] = str(video_path)
+
+    cleanup.callback(stop_recording)
+
+
+def background_relay(cleanup, ios, receipt, work, coordinated_flow):
+    latency = import_module("ios-sync-latency.run")
+    options = ios.options
+    map_url = ios.overrides["UNIC_TAILCAT_DERP_MAP_URL"]
+    row = receipt["cases"]["TX-10"]
+    row.update(status="FAIL", route="relay", started_at=time.time())
+    ready = work / "relay-ready.json"
+    start(cleanup, options.output, options.relay_lab, ("relay", "--ready", ready, "--commit-delay", "10s"))
+    origin = until("local Relay", lambda: latency.ready_file(ready), timeout=10)["url"]
+    png = work / "fixture.png"
+    latency.make_png(png)
+    profiles = work / "profiles"
+    row["fixture"] = json.loads(checked(
+        options.relay_lab, "seed", "--root", profiles, "--derp-map", map_url,
+        "--png", png, "--relay", origin, timeout=75,
+    ))
+
+    def metrics():
+        with urlopen(origin + "/fixture/status", timeout=4) as response:
+            return json.load(response)
+
+    def last_commit():
+        status = metrics()
+        row["relay"] = status
+        return next((event for event in status["events"] if event.get("delayed")), None)
+
+    sender = profiles / "sender"
+    ios.overrides.update(UNIC_MOBILE_DATA_DIR=str(sender), UNIC_MOBILE_CACHE_DIR=str(sender / "cache"))
+    cleanup.callback(latency.terminate_shells, [ios.device])
+    record_video(cleanup, options, receipt)
+    with coordinated_flow("ios-transfer-tx10-background-send", "tx10", TX_ROUTE="relay") as (signals, wait_for):
+        wait_for("sending")
+        wait_for("last Relay chunk pending", lambda: metrics()["delay_count"] == 1, 15)
+        (signals / "switch").touch(exist_ok=False)
+        wait_for("background", timeout=15)
+        row["background_at"] = time.time()
+        commit = wait_for("background Relay commit", last_commit, 20)
+        relay = row["relay"]
+        if not (commit["started_ms"] < row["background_at"] * 1000 < commit["ended_ms"]
+                and 200 <= commit["status"] < 300 and relay["creates"] == 1 and relay["acks"] == 0
+                and relay["puts"] == relay["commits"] > 0):
+            raise RuntimeError("Expected a single Relay transfer committed while iOS was in the background")
+        row["engine_released_at"] = wait_for(
+            "iOS Engine release", lambda: ios.engine_release_after(commit["ended_ms"] / 1000),
+            timeout=max(1, row["background_at"] + 30 - time.time()),
+        )
+        (signals / "delivered").touch(exist_ok=False)
+    row.update(status="PASS", finished_at=time.time())
+
+
 def run(options, receipt):
     selected = options.case or list(ALL_CASES)
-    round_trips = bool({"TX-07", "TX-08"}.intersection(selected))
+    round_trips = bool(ROUND_TRIPS.intersection(selected))
     paced_receive = bool(FILE_CASES.intersection(selected))
     with ExitStack() as cleanup:
         work = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix="unic-txux-", dir="/private/tmp")))
+        derp = lab.start_derp(cleanup, options, interval=0.6)
+        ios = IOSSimulator(options)
+        ios.install(derp)
+        ios.flow(
+            "ios-clipboard-fixture",
+            "clear-clipboard",
+            CLIPBOARD_FIXTURE_ACTION="clipboard-fixture-clear",
+        )
+
+        @contextmanager
+        def coordinated_flow(name, step, *, clipboard=None, **env):
+            signals = work / step
+            signals.mkdir()
+            # A previous CLI run may have terminated the Shell and its in-process engine.
+            ios.launch()
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                flow = pool.submit(
+                    ios.flow, name, step, timeout=320, TX_SIGNALS=str(signals), **env,
+                )
+
+                def wait_for(stage, predicate=None, timeout=60):
+                    def check():
+                        if flow.done():
+                            flow.result()
+                            raise RuntimeError(f"{step} ended before {stage}")
+                        return predicate() if predicate else (signals / stage).is_file()
+
+                    return until(f"{step} {stage}", check, timeout=timeout, interval=0.05)
+
+                try:
+                    wait_for("ready", timeout=90)
+                    if not options.relay_lab:
+                        wait_for("paired peer online", peer_connected, 45)
+                    if clipboard is not None:
+                        ios.seed_clipboard(clipboard)
+                    (signals / "start").touch(exist_ok=False)
+                    yield signals, wait_for
+                    flow.result()
+                finally:
+                    (signals / "stop").touch()
+
+        if options.relay_lab:
+            background_relay(cleanup, ios, receipt, work, coordinated_flow)
+            return
+
         home = work / "desktop-home"
         inbox = work / "desktop-inbox"
         payloads = work / "payloads"
         home.mkdir(mode=0o700)
         inbox.mkdir(mode=0o700)
         payloads.mkdir(mode=0o700)
-
-        derp = lab.start_derp(cleanup, options, interval=0.6)
         denv = lab.desktop_env(home, derp) | {"UNIC_DEVICE_NAME": DEVICE_NAME, "UNIC_NO_TRAY": "1"}
         if round_trips:
             # The optional session overlay paces reads. Keep the iOS send active longer.
@@ -197,37 +339,6 @@ def run(options, receipt):
                         return True
             return False
 
-        @contextmanager
-        def coordinated_flow(name, step, *, clipboard=None, **env):
-            signals = work / step
-            signals.mkdir()
-            # A previous CLI run may have terminated the Shell and its in-process engine.
-            ios.launch()
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                flow = pool.submit(
-                    ios.flow, name, step, timeout=320, TX_SIGNALS=str(signals), **env,
-                )
-
-                def wait_for(stage, predicate=None, timeout=60):
-                    def check():
-                        if flow.done():
-                            flow.result()
-                            raise RuntimeError(f"{step} ended before {stage}")
-                        return predicate() if predicate else (signals / stage).is_file()
-
-                    return until(f"{step} {stage}", check, timeout=timeout, interval=0.05)
-
-                try:
-                    wait_for("ready", timeout=90)
-                    wait_for("paired peer online", peer_connected, 45)
-                    if clipboard is not None:
-                        ios.seed_clipboard(clipboard)
-                    (signals / "start").touch(exist_ok=False)
-                    yield signals, wait_for
-                    flow.result()
-                finally:
-                    (signals / "stop").touch()
-
         def receive_text(name, step, payload, *, sentinel=None):
             with coordinated_flow(
                 name, step, clipboard=sentinel, RECEIVED_TEXT=payload, DEVICE_NAME=DEVICE_NAME,
@@ -258,16 +369,9 @@ def run(options, receipt):
         until("unicd socket", (home / "unic.sock").exists, timeout=20)
         ticket = until("desktop pairing ticket", lambda: driver.pairing_ticket(cli), timeout=45)
 
-        ios = IOSSimulator(options)
-        ios.install(derp)
         if paced_receive:
             ios.overrides["UNIC_IOS_LATENCY_BODY_KIB_S"] = str(options.file_mb * 1024 // 16)
             ios.overrides["UNIC_IOS_LATENCY_BODY_SAMPLES"] = str(work / "ios-body.samples")
-        ios.flow(
-            "ios-clipboard-fixture",
-            "clear-clipboard",
-            CLIPBOARD_FIXTURE_ACTION="clipboard-fixture-clear",
-        )
         ios.launch()
 
         ios.flow("ios-transfer-setup", "setup")
@@ -313,16 +417,35 @@ def run(options, receipt):
                 incoming = write_synthetic_file(payloads, f"cancel-{token}.bin", options.file_mb)
 
             with coordinated_flow(
-                name, step, FILE_NAME=seed.name, FILE_STEM=seed.stem,
+                name, step, FILE_NAME=seed.name, FILE_STEM=seed.stem, TX_ROUTE="p2p",
             ) as (signals, wait_for):
                 row["seed"] = send_fixture(unic, denv, peer_id, seed)
                 wait_for("sending")
 
-                def progress():
-                    return receive_progress(denv, peer_id, size)
+                def progress(after=0):
+                    current = receive_progress(denv, peer_id, size)
+                    return current if current and current > after else None
 
                 row["in_flight_bytes"] = wait_for("partial desktop receive", progress, 10)
-                if incoming:
+                if step == "tx10":
+                    row["route"] = "p2p"
+                    wait_for("one third received", lambda: progress(size // 3), 20)
+                    (signals / "switch").touch(exist_ok=False)
+                    wait_for("background", timeout=15)
+                    row["background_at"] = time.time()
+                    before = wait_for("partial background receive", progress, 5)
+                    row["background_bytes"] = before
+                    row["background_bytes_later"] = wait_for(
+                        "more background bytes", lambda: progress(before + size // 8), 10,
+                    )
+                    wait_for("background delivery", lambda: file_receipt(cli, peer_id, seed), 25)
+                    row["engine_released_at"] = wait_for(
+                        "iOS Engine release", lambda: ios.engine_release_after(row["background_at"]),
+                        timeout=max(1, row["background_at"] + 30 - time.time()),
+                    )
+                    row["desktop_connected_after_release"] = peer_connected()
+                    (signals / "delivered").touch(exist_ok=False)
+                elif incoming:
                     row["cancel"] = send_fixture(unic, denv, peer_id, incoming, cancel=True)
                 else:
                     desktop_proc.terminate()
@@ -359,37 +482,7 @@ def run(options, receipt):
             CLIPBOARD_FIXTURE_ACTION="clipboard-fixture-clear",
         )
 
-        if options.record_video:
-            video_path = options.output / "verification.mp4"
-            rec_log = cleanup.enter_context((options.output / "recordVideo.log").open("w"))
-            rec_proc = subprocess.Popen(
-                [
-                    "xcrun",
-                    "simctl",
-                    "io",
-                    options.device,
-                    "recordVideo",
-                    "--codec=h264",
-                    "--force",
-                    str(video_path),
-                ],
-                cwd=ROOT,
-                stdout=rec_log,
-                stderr=rec_log,
-            )
-
-            def stop_recording():
-                if rec_proc.poll() is None:
-                    rec_proc.send_signal(signal.SIGINT)
-                    try:
-                        rec_proc.wait(timeout=15)
-                    except subprocess.TimeoutExpired:
-                        rec_proc.terminate()
-                        rec_proc.wait(timeout=5)
-                if video_path.exists():
-                    receipt["video"] = str(video_path)
-
-            cleanup.callback(stop_recording)
+        record_video(cleanup, options, receipt)
 
         for case in selected:
             row = receipt["cases"][case]
@@ -474,6 +567,9 @@ def run(options, receipt):
                 with coordinated_flow("ios-transfer-tx09-list-layout", "tx09", FILE_STEM=fpath.stem):
                     row["delivery"] = send_fixture(unic, denv, peer_id, fpath)
 
+            elif case == "TX-10":
+                round_trip("tx10", "ios-transfer-tx10-background-send", token, row)
+
             row["status"] = "PASS"
             row["finished_at"] = time.time()
             write_receipt(options, receipt)
@@ -487,19 +583,24 @@ def main():
     parser.add_argument("--device", required=True, help="Booted iOS Simulator UUID")
     parser.add_argument("--app", type=Path, required=True, help="Release UniClipboardUIShell.app")
     parser.add_argument("--fixture", type=Path, required=True, help="ClipboardFixture.app")
-    parser.add_argument("--bin-dir", type=Path, required=True, help="Dir containing unic & unicd")
+    peer = parser.add_mutually_exclusive_group(required=True)
+    peer.add_argument("--bin-dir", type=Path, help="Dir containing unic & unicd")
+    peer.add_argument("--relay-lab", type=Path, help="Use the iOS latency lab for offline Relay TX-10")
     parser.add_argument("--derp-bin", type=Path, required=True, help="Isolated DERP binary")
     parser.add_argument("--output", type=Path, required=True, help="Output directory for receipts/logs")
     parser.add_argument("--file-mb", type=int, default=24, help="Synthetic large file size in MiB")
     parser.add_argument("--case", choices=ALL_CASES, action="append")
     parser.add_argument("--record-video", action="store_true", help="Record Simulator video to verification.mp4")
     options = parser.parse_args()
+    if options.relay_lab:
+        if options.case != ["TX-10"]:
+            parser.error("--relay-lab requires --case TX-10 alone")
     if options.case and len(set(options.case)) != len(options.case):
         parser.error("each case must be requested once per output directory")
     if FILE_CASES.intersection(options.case or ALL_CASES) and not 1 <= options.file_mb <= 100:
         parser.error("File transfer cases require --file-mb between 1 and 100")
 
-    for name in ("app", "fixture", "bin_dir", "derp_bin", "output"):
+    for name in ("app", "fixture", "relay_lab" if options.relay_lab else "bin_dir", "derp_bin", "output"):
         setattr(options, name, getattr(options, name).resolve())
     options.output.mkdir(mode=0o700, parents=True, exist_ok=False)
 
@@ -512,10 +613,9 @@ def main():
     }
     try:
         receipt["e2e"] = driver.mobile_version()
-        receipt["artifacts"] = {
-            str(artifact): driver.sha256_tree(artifact)
-            for artifact in (options.app, options.fixture, options.derp_bin, options.bin_dir / "unic", options.bin_dir / "unicd")
-        }
+        artifacts = [options.app, options.fixture, options.derp_bin]
+        artifacts.extend([options.relay_lab] if options.relay_lab else [options.bin_dir / "unic", options.bin_dir / "unicd"])
+        receipt["artifacts"] = {str(artifact): driver.sha256_tree(artifact) for artifact in artifacts}
         run(options, receipt)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         receipt["failure"] = f"{Path(error.cmd[0]).name} failed ({type(error).__name__})"

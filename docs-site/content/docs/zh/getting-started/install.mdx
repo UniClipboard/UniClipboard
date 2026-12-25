@@ -75,12 +75,14 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
   <Tab value="Android">
     需要 Android 11（API 30）或更新版本。
 
-    前往[官网下载页](https://uniclipboard.app/download)或 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载 APK：
+    稳定版目前提供两种 ARM 安装包，可从[官网下载页](https://uniclipboard.app/download)或 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载。
 
-    - **绝大多数新款安卓手机**都选择 `arm64-v8a`（64 位）。
-    - 仅非常老旧的 32 位设备需要选择 `armeabi-v7a`。
+    - **大多数安卓手机**使用 64 位 ARM，选择 `arm64-v8a`。
+    - 32 位 ARM 设备选择 `armeabi-v7a`。
 
-    安装后可在 **设置 → 关于** 中检查更新。后台自动同步与剪贴板读取配置见[移动端使用指南](../core-features/mobile#android-使用要点)。
+    如果 Chromebook 或其他设备的 Android 系统支持 **64 位 x86**，请选择 `alpha`（尝鲜版）通道。在 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 中找到列出 `x86_64` 的 Android 预发布版本，下载文件名以 `-x86_64.apk` 结尾的安装包。
+
+    安装后，请参阅移动端使用指南，了解如何[选择更新通道](../core-features/mobile#应用内更新与-f-droid)和[设置后台同步与剪贴板读取方式](../core-features/mobile#android-使用要点)。
   </Tab>
 </Tabs>
 
@@ -108,12 +110,14 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
 
 ## 版本通道：stable 与 alpha
 
-直接安装的桌面端、自行解压的 Windows 便携版以及 Android APK，都支持在应用内选择更新通道：
+直接安装的桌面端、自行解压的 Windows 便携版以及从官网或 GitHub 下载的 Android APK，都支持在应用内选择更新通道。
 
 - **stable（稳定版，推荐）**：只推送经过完整验证的正式版本，日常使用最稳妥。npm 对应 `latest` 标签。
 - **alpha（尝鲜版）**：可以抢先体验新功能，也会同步获取更新的稳定版。安装稳定版后，应用内更新通道仍保持 `alpha`。npm 使用 `alpha` 标签，GitHub Releases 会标为预发布（Prerelease）。
 
 版本号形如 `2.0.0-build.N`，其中不带通道名。同一通道内安装 v2 桌面端会替换已有的 v1 并保留用户数据；`alpha` 与 `stable` 共用同一安装身份。
+
+在支持应用内更新的桌面端，打开 **设置 → 关于** 即可检查更新。下载时，Unic 会自动比较可用的下载源，无需手动选择镜像。如果下载中断，Unic 会尝试从其他来源继续下载。如果新来源不支持续传，下载会从头开始。安装前，Unic 会[验证更新包](../core-features/privacy-and-security#发布包校验)。
 
 ## 查看版本
 

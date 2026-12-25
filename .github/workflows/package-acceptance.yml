@@ -127,7 +127,12 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.native_matrix) }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ matrix.target == 'darwin-arm64' && github.event_name == 'pull_request'
+          && github.repository == 'UniClipboard/UniClipboard'
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && vars.UNIC_MACBOOK != 'off'
+          && format('unic-mac-{0}-{1}-pkg', github.run_id, github.run_attempt) || matrix.runner }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
@@ -136,10 +141,13 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          cache: ${{ runner.environment == 'github-hosted' }}
       - uses: actions/setup-python@v6
+        if: runner.environment == 'github-hosted'
         with:
           python-version: '3.13'
       - uses: actions/setup-node@v6
+        if: runner.environment == 'github-hosted'
         with:
           node-version: '22.23.4'
       - name: Real native packaging processes without a GUI

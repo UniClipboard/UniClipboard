@@ -435,13 +435,23 @@ public final class UnicEngineModule: Module {
     foregroundLock.withLock { foregroundActive && !destroyed ? foregroundGeneration : nil }
   }
   private var isForeground: Bool { foregroundAdmission != nil }
-  private var diagnosticShareActive = false
+  private var outgoingShareActive = false
   private var pasteboardObserver: NSObjectProtocol?
   private var engineShouldResumeOnForeground: Bool = false
   private var lastInitDeviceName: String?
   private var legacyDataMigrated: Bool = false
   private var backgroundTask: UnicBackgroundTask?
   private var bgDrainWorkItem: DispatchWorkItem?
+  private struct SendSubmission: Decodable {
+    let operationId: String?
+  }
+  private let sendDecoder: JSONDecoder = {
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    return decoder
+  }()
+  private var trackedSends: [(id: String, result: String?)] = []
+  private static let retainedSendLimit = 64
   private static let bgDrainMaxSeconds: TimeInterval = 25
   private static let bgDrainPollSeconds: TimeInterval = 0.35
   private static let bgCloseReserveSeconds: TimeInterval = 5
@@ -519,11 +529,46 @@ public final class UnicEngineModule: Module {
     self.backgroundTask = nil
   }
 
+  private func trackSendSubmission(_ result: String) -> String {
+    if let id = try? sendDecoder.decode(SendSubmission.self, from: Data(result.utf8)).operationId,
+       !id.isEmpty, !trackedSends.contains(where: { $0.id == id }) {
+      if trackedSends.count == Self.retainedSendLimit {
+        trackedSends.remove(at: trackedSends.firstIndex { $0.result != nil } ?? 0)
+      }
+      trackedSends.append((id, nil))
+    }
+    return result
+  }
+
+  private func refreshBackgroundSendsLocked(_ eng: MobileEngine) {
+    var active: [BackgroundSend] = []
+    for index in trackedSends.indices where trackedSends[index].result == nil {
+      let id = trackedSends[index].id
+      guard let json = try? callGoString({ eng.getOperation(id, error: $0) }),
+            let send = try? sendDecoder.decode(BackgroundSend.self, from: Data(json.utf8)),
+            send.id == id, send.kind == "send" else { continue }
+      if send.finished {
+        trackedSends[index].result = json
+      } else {
+        active.append(send)
+      }
+    }
+    SendLiveActivityBridge.updateBackground(active)
+  }
+
   private func finishBackgroundReleaseLocked() {
     self.stopPasteboardObserver()
     self.stopNetworkMonitor()
+    if let eng = engine { refreshBackgroundSendsLocked(eng) }
+    trackedSends.removeAll { $0.result == nil }
+    let task = backgroundTask
+    backgroundTask = nil
+    bgDrainWorkItem?.cancel()
+    bgDrainWorkItem = nil
+    SendLiveActivityBridge.end { [engineQueue] in
+      engineQueue.async { task?.end() }
+    }
     self.shutdownEngineInternal(keepResumeIntent: true)
-    self.endBackgroundTaskLocked()
   }
 
   private func scheduleBackgroundDrainPollLocked(eng: MobileEngine, deadline: DispatchTime) {
@@ -538,6 +583,7 @@ public final class UnicEngineModule: Module {
         self.finishBackgroundReleaseLocked()
         return
       }
+      self.refreshBackgroundSendsLocked(eng)
       self.scheduleBackgroundDrainPollLocked(eng: eng, deadline: deadline)
     }
     self.bgDrainWorkItem = item
@@ -547,8 +593,8 @@ public final class UnicEngineModule: Module {
   private func hostCapabilities(foreground: Bool) -> [String: Any] {
     let observe = clipboardReadAvailable ? "available" : "permission_required"
     return [
-      "read_formats": ["text/plain", "text/html", "image/png"],
-      "write_formats": ["text/plain", "text/html", "image/png"],
+      "read_formats": IOSClipboardFormats.read,
+      "write_formats": IOSClipboardFormats.write,
       "read_files": true,
       "write_files": true,
       "observe": foreground ? observe : "unavailable",
@@ -706,7 +752,7 @@ public final class UnicEngineModule: Module {
     self.lastObservedPasteboardVersion = version
     self.localClipboardChanged = true
     self.keyboardBridge.recordPasteboardState(version, handling: .captured)
-    return result
+    return trackSendSubmission(result)
   }
 
   private func retainUnconfirmedClipboardWrite(_ eng: MobileEngine, readback: IOSClipboard.Snapshot?) {
@@ -801,7 +847,11 @@ public final class UnicEngineModule: Module {
     let metadata = DispatchQueue.main.sync { IOSClipboard.metadata(of: UIPasteboard.general) }
     guard let metadata else { return }
     let changeCount = metadata.changeCount
-    let manualOnly = self.shareExitProbePending
+    // Only foreground probes need to reconcile a share that ran in another
+    // process. The extension never posts an inbox entry for a direct send.
+    let nativeShareExit = consumeShortcutRequest && self.manualClipboardChangeCount != changeCount &&
+      mobileShareRequiresManualCapture(changeCount)
+    let manualOnly = self.shareExitProbePending || nativeShareExit
     self.shareExitProbePending = false
     if manualOnly { self.manualClipboardChangeCount = changeCount }
     let state = self.keyboardBridge.pasteboardState()
@@ -1212,10 +1262,7 @@ public final class UnicEngineModule: Module {
     }
     if let group = mobileSharedAppGroupContainerURL() {
       let fm = FileManager.default
-      let target = group
-        .appendingPathComponent("Library", isDirectory: true)
-        .appendingPathComponent("Caches", isDirectory: true)
-        .appendingPathComponent("unic-cache", isDirectory: true)
+      let target = mobileAppGroupCacheDirectory(group)
       let attrs: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
       try fm.createDirectory(at: target, withIntermediateDirectories: true, attributes: attrs)
       return target.resolvingSymlinksInPath().path
@@ -1424,6 +1471,8 @@ public final class UnicEngineModule: Module {
 
   private func shutdownEngineInternal(keepResumeIntent: Bool = false) {
     if !keepResumeIntent {
+      trackedSends.removeAll()
+      SendLiveActivityBridge.end()
       engineShouldResumeOnForeground = false
       initialClipboardProbeReady = false
       self.settlePendingCloudLogin(.failure(
@@ -1583,6 +1632,72 @@ public final class UnicEngineModule: Module {
     return controller
   }
 
+  // Called on engineQueue. Keep the originals alive until the system activity
+  // finishes and, for our own extension, the inbox has taken its copy.
+  private func presentShare(files: [URL], text: String? = nil, completion: @escaping (Bool, Error?) -> Void) {
+    guard !outgoingShareActive else {
+      completion(false, CocoaError(.fileLocking))
+      return
+    }
+    outgoingShareActive = true
+    let finish: (Bool, Error?) -> Void = { completed, error in
+      self.engineQueue.async {
+        self.outgoingShareActive = false
+        completion(completed, error)
+        self.sendEvent("onIncomingShare", [:])
+      }
+    }
+    DispatchQueue.main.async {
+      guard let presenter = self.presenter(), let bundleID = Bundle.main.bundleIdentifier else {
+        finish(false, CocoaError(.featureUnsupported))
+        return
+      }
+      let extensionID = bundleID + ".Share"
+      var providers = [NSItemProvider]()
+      if let text, !text.isEmpty { providers.append(NSItemProvider(object: text as NSString)) }
+      for file in files {
+        guard let provider = NSItemProvider(contentsOf: file) else {
+          finish(false, CocoaError(.fileReadUnknown))
+          return
+        }
+        provider.suggestedName = file.lastPathComponent
+        providers.append(provider)
+      }
+      guard let first = providers.first else {
+        finish(false, CocoaError(.fileReadUnknown))
+        return
+      }
+      first.registerDataRepresentation(forTypeIdentifier: ShareDraft.hostMarker(for: extensionID),
+                                       visibility: .all) { reply in
+        reply(Data(), nil)
+        return nil
+      }
+      let config = UIActivityItemsConfiguration(itemProviders: providers)
+      let sheet = UIActivityViewController(activityItemsConfiguration: config)
+      sheet.popoverPresentationController?.sourceView = presenter.view
+      sheet.popoverPresentationController?.sourceRect = CGRect(
+        x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1
+      )
+      sheet.completionWithItemsHandler = { activity, completed, _, error in
+        guard completed, error == nil, activity?.rawValue == extensionID else {
+          finish(completed, error)
+          return
+        }
+        Task {
+          do {
+            let draft = try ShareDraft()
+            try await draft.stage(providers)
+            try draft.publishToHost()
+            finish(true, nil)
+          } catch {
+            finish(false, error)
+          }
+        }
+      }
+      presenter.present(sheet, animated: true)
+    }
+  }
+
   private func presentDocumentPicker(types: [UTType], completion: @escaping ([URL]?) -> Void) {
     DispatchQueue.main.async { [weak self] in
       guard let self, let presenter = self.presenter(), self.activePickerCoordinator == nil else {
@@ -1655,7 +1770,7 @@ public final class UnicEngineModule: Module {
     }
     let requestJSON = String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)
     let submission = try callGoString { eng.commitContent(sendToken, reqJSON: requestJSON, error: $0) }
-    return "{\"cancelled\":false,\"submission\":\(submission)}"
+    return "{\"cancelled\":false,\"submission\":\(trackSendSubmission(submission))}"
   }
 
   private func commitPickedFile(
@@ -1867,6 +1982,7 @@ public final class UnicEngineModule: Module {
       }
       if let eng = self.engine, task.isAvailable, .now() < deadline, eng.hasActiveSends() {
         self.updateHostCapabilities(eng, foreground: false)
+        self.refreshBackgroundSendsLocked(eng)
         self.scheduleBackgroundDrainPollLocked(eng: eng, deadline: deadline)
         return
       }
@@ -2131,8 +2247,8 @@ public final class UnicEngineModule: Module {
     }.runOnQueue(engineQueue)
 
     AsyncFunction("listIncomingShares") { () -> String in
-      // Wait for the diagnostic share sheet to dismiss before presenting Send To.
-      guard self.isForeground, !self.diagnosticShareActive else { return "[]" }
+      // Wait for the system share sheet to dismiss before presenting Send To.
+      guard self.isForeground, !self.outgoingShareActive else { return "[]" }
       let ids = IncomingShare().ids()
       let handoff = IncomingShare.hasHandoff(consume: true)
       self.offeredShareIDs = Set(ids)
@@ -2143,7 +2259,7 @@ public final class UnicEngineModule: Module {
     AsyncFunction("setShareSessionActive") { (active: Bool) in
       if active {
         self.shareSessionActive = true
-      } else if !self.diagnosticShareActive {
+      } else if !self.outgoingShareActive {
         self.endShareSessionLocked()
       }
     }.runOnQueue(engineQueue)
@@ -2295,8 +2411,8 @@ public final class UnicEngineModule: Module {
       self.engineQueue.async {
         var stageDirURL: URL?
         do {
-          guard !self.diagnosticShareActive else {
-            throw UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"diagnostic share already active\"}")
+          guard !self.outgoingShareActive else {
+            throw UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"share already active\"}")
           }
           let eng = try self.requireEngine()
           let bundle = Bundle.main
@@ -2340,57 +2456,35 @@ public final class UnicEngineModule: Module {
             return text
           }
 
-          let sharing = action != "save"
-          self.diagnosticShareActive = sharing
-          let finishShare = {
-            guard sharing else { return }
-            self.engineQueue.async {
-              self.diagnosticShareActive = false
-              // The extension can finish while the containing app stays in the foreground.
-              self.sendEvent("onIncomingShare", [:])
+          let cleanup = { try? FileManager.default.removeItem(at: dirURL) }
+          if action != "save" {
+            self.presentShare(files: [fileURL]) { completed, error in
+              cleanup()
+              if let error { promise.reject(UnicModuleException(formatGoError(error))) }
+              else { promise.resolve(buildResult(completed)) }
             }
+            return
           }
-
           DispatchQueue.main.async {
-            let cleanup = { try? FileManager.default.removeItem(at: dirURL) }
             guard let presenter = self.presenter() else {
               cleanup()
-              finishShare()
               promise.reject(UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"no available presenter\"}"))
               return
             }
-            if action == "save" {
-              guard self.activePickerCoordinator == nil else {
-                cleanup()
-                promise.reject(UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"document picker already active\"}"))
-                return
-              }
-              let picker = UIDocumentPickerViewController(forExporting: [fileURL], asCopy: true)
-              let coordinator = DocumentPickerCoordinator { [weak self] urls in
-                self?.activePickerCoordinator = nil
-                cleanup()
-                promise.resolve(buildResult(urls != nil))
-              }
-              self.activePickerCoordinator = coordinator
-              picker.delegate = coordinator
-              presenter.present(picker, animated: true)
-            } else {
-              let sheet = UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
-              sheet.popoverPresentationController?.sourceView = presenter.view
-              sheet.popoverPresentationController?.sourceRect = CGRect(
-                x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1
-              )
-              sheet.completionWithItemsHandler = { _, completed, _, error in
-                cleanup()
-                finishShare()
-                if let error {
-                  promise.reject(UnicModuleException(formatGoError(error)))
-                } else {
-                  promise.resolve(buildResult(completed))
-                }
-              }
-              presenter.present(sheet, animated: true)
+            guard self.activePickerCoordinator == nil else {
+              cleanup()
+              promise.reject(UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"document picker already active\"}"))
+              return
             }
+            let picker = UIDocumentPickerViewController(forExporting: [fileURL], asCopy: true)
+            let coordinator = DocumentPickerCoordinator { [weak self] urls in
+              self?.activePickerCoordinator = nil
+              cleanup()
+              promise.resolve(buildResult(urls != nil))
+            }
+            self.activePickerCoordinator = coordinator
+            picker.delegate = coordinator
+            presenter.present(picker, animated: true)
           }
         } catch {
           if let dirURL = stageDirURL {
@@ -2609,26 +2703,10 @@ public final class UnicEngineModule: Module {
             directories.append(dir)
             files.append(contentsOf: parts.map(\.url))
           }
-          DispatchQueue.main.async {
-            let cleanup = { for dir in directories { try? FileManager.default.removeItem(at: dir) } }
-            var items: [Any] = files
-            if let text, !text.isEmpty { items.insert(text, at: 0) }
-            guard let presenter = self.presenter(), !items.isEmpty else {
-              cleanup()
-              promise.reject(UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"no available presenter\"}"))
-              return
-            }
-            let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
-            sheet.popoverPresentationController?.sourceView = presenter.view
-            sheet.popoverPresentationController?.sourceRect = CGRect(
-              x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1
-            )
-            sheet.completionWithItemsHandler = { _, _, _, error in
-              cleanup()
-              if let error { promise.reject(UnicModuleException(formatGoError(error))) }
-              else { promise.resolve(nil) }
-            }
-            presenter.present(sheet, animated: true)
+          self.presentShare(files: files, text: text) { _, error in
+            for dir in directories { try? FileManager.default.removeItem(at: dir) }
+            if let error { promise.reject(UnicModuleException(formatGoError(error))) }
+            else { promise.resolve(nil) }
           }
         } catch {
           for dir in directories { try? FileManager.default.removeItem(at: dir) }
@@ -2730,7 +2808,7 @@ public final class UnicEngineModule: Module {
       }
       let reqData = try JSONSerialization.data(withJSONObject: commitReq)
       let reqJSON = String(data: reqData, encoding: .utf8) ?? "{}"
-      return try callGoString { eng.commitContent(token, reqJSON: reqJSON, error: $0) }
+      return self.trackSendSubmission(try callGoString { eng.commitContent(token, reqJSON: reqJSON, error: $0) })
     }.runOnQueue(engineQueue)
 
     AsyncFunction("pickAndCommitFile") { (deviceIdsJson: String?, sessionID: String?, promise: Promise) in
@@ -2748,14 +2826,15 @@ public final class UnicEngineModule: Module {
       let token = try self.sendSessionToken(sessionID)
       let eng = try self.requireEngine()
       guard let token else {
-        return try callGoString { eng.resendHistoryItem(nil, reqJSON: reqJSON, error: $0) }
+        return self.trackSendSubmission(try callGoString { eng.resendHistoryItem(nil, reqJSON: reqJSON, error: $0) })
       }
       guard var request = try? JSONSerialization.jsonObject(with: Data(reqJSON.utf8)) as? [String: Any] else {
         throw UnicModuleException(#"[unic:invalid_argument] {"code":"invalid_argument","message":"invalid resend history request"}"#)
       }
       request["cancel_on_context"] = true
       let data = try JSONSerialization.data(withJSONObject: request)
-      return try callGoString { eng.resendHistoryItem(token, reqJSON: String(decoding: data, as: UTF8.self), error: $0) }
+      let result = try callGoString { eng.resendHistoryItem(token, reqJSON: String(decoding: data, as: UTF8.self), error: $0) }
+      return self.trackSendSubmission(result)
     }.runOnQueue(engineQueue)
 
     AsyncFunction("listReceived") { () -> String in
@@ -2852,8 +2931,17 @@ public final class UnicEngineModule: Module {
     }.runOnQueue(engineQueue)
 
     AsyncFunction("getOperation") { (opID: String) -> String in
+      let index = self.trackedSends.firstIndex { $0.id == opID }
+      if self.isForeground, let index, let result = self.trackedSends[index].result {
+        return result
+      }
       let eng = try self.requireEngine()
-      return try callGoString { eng.getOperation(opID, error: $0) }
+      let json = try callGoString { eng.getOperation(opID, error: $0) }
+      if let index, let send = try? self.sendDecoder.decode(BackgroundSend.self, from: Data(json.utf8)),
+         send.finished {
+        self.trackedSends.remove(at: index)
+      }
+      return json
     }.runOnQueue(engineQueue)
 
     AsyncFunction("listOperations") { () -> String in
@@ -2872,12 +2960,14 @@ public final class UnicEngineModule: Module {
     }.runOnQueue(engineQueue)
 
     AsyncFunction("updateSendLiveActivity") { (payloadJSON: String) -> Bool in
+      guard self.isForeground, self.engine != nil else { return false }
       return SendLiveActivityBridge.update(payloadJSON: payloadJSON)
-    }
+    }.runOnQueue(engineQueue)
 
     AsyncFunction("endSendLiveActivity") { () -> Bool in
+      guard self.isForeground else { return false }
       return SendLiveActivityBridge.end()
-    }
+    }.runOnQueue(engineQueue)
 
     AsyncFunction("listDevices") { () -> String in
       let eng = try self.requireEngine()

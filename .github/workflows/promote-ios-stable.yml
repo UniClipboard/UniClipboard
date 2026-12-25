@@ -239,6 +239,13 @@ jobs:
             --source-root "${{ github.workspace }}/candidate-source" \
             --channel stable \
             --receipt dist/ios-github-receipt.json
+      - name: Dispatch release issue notices
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jq -ec '{event_type:"release-issue-notices", client_payload:{tag:.tag}}' dist/ios-github-receipt.json |
+            gh api "repos/$GITHUB_REPOSITORY/dispatches" --method POST --input -
 
       - name: Upload iOS promotion receipts
         uses: actions/upload-artifact@v4

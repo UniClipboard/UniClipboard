@@ -24,7 +24,18 @@ module.exports = ({ config }) => {
       },
     },
   };
-  if (variant === "test") return config;
+  if (variant === "test") {
+    config.icon = "./assets/icon-dev.png";
+    config.android = {
+      ...config.android,
+      adaptiveIcon: {
+        foregroundImage: "./assets/adaptive-icon-dev.png",
+        backgroundColor: "#39DCC0",
+        monochromeImage: "./assets/adaptive-icon-dev-mono.png",
+      },
+    };
+    return config;
+  }
   if (variant !== "production") throw new Error("Invalid UNIC_MOBILE_VARIANT");
 
   const python =

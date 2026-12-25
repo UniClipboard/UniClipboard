@@ -4,6 +4,8 @@ package emailaddr
 import (
 	"regexp"
 	"strings"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 const domainLabel = `[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?`
@@ -31,11 +33,17 @@ func First(text string, complete bool) string {
 			continue
 		}
 		address := strings.TrimSuffix(text[start:end], ".")
-		if len(address) <= 254 && strings.IndexByte(address, '@') <= 64 && addressPattern.MatchString(address) {
+		local, domain, _ := strings.Cut(address, "@")
+		if len(address) <= 254 && len(local) <= 64 && addressPattern.MatchString(address) && hasKnownSuffix(domain) {
 			return address
 		}
 	}
 	return ""
+}
+
+func hasKnownSuffix(domain string) bool {
+	suffix, icann := publicsuffix.PublicSuffix(strings.ToLower(domain))
+	return icann || strings.Contains(suffix, ".")
 }
 
 func isCandidateRune(r rune) bool {

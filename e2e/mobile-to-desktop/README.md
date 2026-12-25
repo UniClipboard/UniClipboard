@@ -243,7 +243,7 @@ resource reservation through cleanup. Only the owner handles OS prompts.
    tags. Do not use the application in the daily profile.
 2. Follow the [native build guide](../../app/expo/e2e/README.md) in a private
    checkout. Use the native release runtime and a dedicated
-   `app.uniclipboard.shell.<suffix>` application ID. Use a fresh test identity.
+   `app.uniclipboard.android.dev.<suffix>` application ID. Use a fresh test identity.
    Enable automatic capture, send and apply. Record whether the user enabled
    the Android foreground service. Keep the service enabled for the stable
    link control. Repeat with it disabled as a separate lifecycle case.

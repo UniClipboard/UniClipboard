@@ -75,6 +75,7 @@ jobs:
       integration: ${{ steps.classify.outputs.integration }}
       lint: ${{ steps.classify.outputs.lint }}
       test: ${{ steps.classify.outputs.test }}
+      audit: ${{ steps.classify.outputs.audit }}
       compare: ${{ steps.classify.outputs.compare }}
       headless: ${{ steps.classify.outputs.headless }}
       unicd_memory: ${{ steps.classify.outputs.unicd_memory }}
@@ -298,11 +299,7 @@ jobs:
 
   audit:
     needs: changes
-    if: >-
-      !cancelled() && (github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.compare == 'true' ||
-      (github.event_name == 'pull_request' &&
-      (endsWith(github.event.pull_request.head.sha, '0') || startsWith(github.head_ref, 'release/'))))
+    if: ${{ !cancelled() && needs.changes.outputs.audit == 'true' }}
     uses: ./.github/workflows/go-race-audit.yml
 
   compare:
@@ -439,7 +436,12 @@ jobs:
     name: Bench memory (macOS ARM64)
     needs: changes
     if: needs.changes.outputs.unicd_memory == 'true' || needs.changes.outputs.desktop_idle_memory == 'true'
-    runs-on: macos-15
+    runs-on: >-
+      ${{ github.event_name == 'pull_request'
+          && github.repository == 'UniClipboard/UniClipboard'
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && vars.UNIC_MACBOOK != 'off'
+          && format('unic-mac-{0}-{1}-memory', github.run_id, github.run_attempt) || 'macos-15' }}
     timeout-minutes: 55
     env:
       TMPDIR: /private/tmp
@@ -451,6 +453,7 @@ jobs:
         id: setup
         with:
           go-version-file: go.mod
+          cache: ${{ runner.environment == 'github-hosted' }}
       - name: Measure service.memory-gate
         if: needs.changes.outputs.unicd_memory == 'true'
         timeout-minutes: 38
@@ -554,12 +557,12 @@ jobs:
           retention-days: 14
       # Either the service or Desktop selection exercises the resident Helper.
       - uses: actions/setup-python@v6
-        if: "!cancelled() && steps.setup.outcome == 'success'"
+        if: "!cancelled() && steps.setup.outcome == 'success' && runner.environment == 'github-hosted'"
         id: helper_python
         with:
           python-version: '3.13'
       - name: Measure desktop.helper-memory
-        if: "!cancelled() && steps.helper_python.outcome == 'success'"
+        if: "!cancelled() && steps.setup.outcome == 'success' && (runner.environment == 'self-hosted' || steps.helper_python.outcome == 'success')"
         timeout-minutes: 6
         run: ./bench run desktop.helper-memory --output .build/bench/desktop-helper-memory --json
       - uses: actions/upload-artifact@v4

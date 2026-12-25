@@ -13,7 +13,7 @@ description: 自动分类标签、自定义标签，以及由你主动触发的�
 |---|---|
 | `builtin:text` / `builtin:image` / `builtin:files` / `builtin:folder` | 按内容类型 |
 | `builtin:link` | 文本前 64 KiB 中包含 HTTP(S) 链接 |
-| 邮箱地址（`builtin:email`） | 默认开启。匹配文本前 64 KiB 中的完整地址，例如 `name@example.com`；`@example.com` 这类片段不会匹配。 |
+| 邮箱地址（`builtin:email`） | 默认开启。Unic 在文本前 64 KiB 中查找完整的邮箱地址，并用内置列表核对域名后缀。它能识别 `demo@163.com`，会跳过 `@example.com` 这类片段和 `icon@2x.png` 这类后缀未知的文件名。 |
 | 颜色、版本号、UUID、IPv4、文件路径 | 每项规则默认开启。去掉首尾空白后匹配整段文本。 |
 | JSON、表格文本、IPv6、日期 | 可逐项开启。匹配完整的 JSON 对象或数组、CSV 或 TSV 表格、IPv6 地址和 `YYYY-MM-DD` 格式的日期。 |
 

@@ -41,7 +41,7 @@
 | [history-restore-sync](testdata/history-restore-sync.txtar) | History restore sync policy | Restore stored content without duplicate local history. |
 | [host-received-files](testdata/host-received-files.txtar) | Host-owned custom receive files | Verify stream storage and opaque host references through real daemons. |
 | [interactive-device-pairing](testdata/interactive-device-pairing.txtar) | 终端交互式设备配对全流程（出码端原地审批、加入端六位码/票据、事后审批、拒绝与安全边界） | 验证真实 CLI 在终端下两端均可原地核对完整 8 组指纹完成配对，并覆盖 unic pair、票据交互、device approve、拒绝及安全防误触。 |
-| [optional-classification](testdata/optional-classification.txtar) | Optional content classification | Verify opt-in tags on clipboard capture and peer receipt through real service processes. |
+| [optional-classification](testdata/optional-classification.txtar) | Optional content classification | Verify email and opt-in tags on clipboard capture and peer receipt through real service processes. |
 | [pair-and-sync-text](testdata/pair-and-sync-text.txtar) | 两台设备配对批准后，文本双向同步 | 验证最基本的交付路径：全新的两个 unicd 经完整地址配对、双方批准后互通，且批准前不通。 |
 | [peer-device-information](testdata/peer-device-information.txtar) | Exchange peer device information and retain it across an offline restart | Verify the normal device list reports metadata only after mutual approval. |
 | [plugin-schema-reload](testdata/plugin-schema-reload.txtar) | 插件设置与 Lua 热替换 | 验证本机服务写入插件设置、秘密字段的只写语义、失败保留及重启持久化。 |

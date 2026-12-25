@@ -174,6 +174,31 @@ uses the verified app UID on a disposable Google APIs emulator to stage the
 default private paths. Both Debug and Release exercise discovery without
 intent overrides. The runner checks eight rows before repair and nine after.
 
+### Android device sheet
+
+在 `app/expo` 下用已启动的专用 Pixel 7 模拟器和演示版 APK 运行。将 `ANDROID_SERIAL` 设为该模拟器的序列号，`DEMO_APK` 指向构建好的 APK，`BUILD_SOURCE` 指向构建时保存的 `node ../../e2e/mobile/source.mjs` 输出。启用 Android 过渡动画，保留完整竖屏录像。分析需要 FFmpeg。
+
+```sh
+output="$PWD/../../.artifacts/ui-evidence/android-device-sheet/$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$(dirname "$output")"
+node e2e/run.mjs --suite shell --flow shell --platform android --device "$ANDROID_SERIAL" \
+  --app "$DEMO_APK" --build-source "$BUILD_SOURCE" --record-video --output "$output"
+node scripts/designspec/run.mjs --device-sheet-video "$output/shell/video.mp4" --json > "$output/gate.json"
+```
+
+`shell` 连续打开同一台已配对设备五次，每次检查重命名框后返回设备列表。CI 保留 `shell/video.mp4` 和 `device-sheet.json`。本地可单独重复最后一条命令回放录像。
+门禁逐帧跟踪居中的拖拽把手，以 600 像素高归一化。面板进入上半屏时背景应已变暗，入场至停稳期间把手不得向下回跳超过 2 个归一化像素或短暂消失。打开次数不符、录像缺失或解码失败也会阻断。常规 `npm run verify` 检查详情弹层的固定高度并运行判定器测试，Android 模拟器任务单独验收实际录像。
+
+### Android pairing scanner
+
+Run the Android `live` suite on a disposable emulator with the development
+Release APK. The controller starts `android-pair-scan` with an empty camera
+preview after live setup. Leave background sync off. The flow reads only
+the Engine runtime through the development shell's bound service. It checks
+for active networking before scanning, for two seconds during scanning and
+after cancellation. Pressing Home during a second scan must suspend networking
+within ten seconds. The flow does not require a camera or a paired peer.
+
 ### iOS pairing scanner
 
 The iOS `live` suite opens the scanner from Devices, Add Device and code
@@ -202,7 +227,7 @@ the app still requires fingerprint approval.
 
 The suite harness verifies and installs the supplied artifact. It passes
 `APP_ID=app.uniclipboard.UniClipboard.dev` on iOS and
-`APP_ID=app.uniclipboard.shell` on Android in the child environment. It invokes
+`APP_ID=app.uniclipboard.android.dev` on Android in the child environment. It invokes
 `node e2e/mobile/run-flow.mjs` from the repository by absolute path with
 `--platform`, `--device`, `--flow` and `--output`. The flow runner controls
 the installed app. Each invocation has a separate output directory.
@@ -260,7 +285,7 @@ use the same network and power source throughout.
 
 ```sh
 node e2e/android-background-memory.mjs --device SERIAL \
-  --app-id app.uniclipboard.shell --out /tmp/unic-android-memory-1
+  --app-id app.uniclipboard.android.dev --out /tmp/unic-android-memory-1
 ```
 
 Run from `app/expo` for three independent reboots. Use a new output directory

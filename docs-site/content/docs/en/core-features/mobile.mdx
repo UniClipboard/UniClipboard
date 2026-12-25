@@ -9,8 +9,11 @@ The Unic mobile app (iOS and Android) embeds the full sync engine with a local d
 
 - **Local History & Search**: Browse text, links, images, files, and folders (up to 200 items in the folder viewer) with keyword search, tag filters, and multi-select. When you copy or receive [the same content](./history-and-search#copying-or-receiving-the-same-content-again) again, the history list and iOS keyboard show the latest recording time for the existing item.
 - **Send Directly**: Tap the bottom `+` menu to take a photo, pick images from your photo library, or select files from the system document picker.
-- **Device Pairing & Nearby Discovery**: In **Devices → Add Device**, tap a [nearby device](./devices) on the same LAN using its 4-digit label, scan a QR code, or use a 6-digit pairing code. Verify the full fingerprint and tap **Confirm & Connect** (you can cancel anytime while waiting).
+- In **Devices → Add Device**, tap the [nearby device](./devices) that matches the other device’s 4-digit label. Verify the full fingerprint and tap **Confirm & Connect** on both devices. You can cancel anytime while waiting.
+  - If the other device is missing, look under **Can’t find a nearby device? Try another way to connect**. Tap **Scan pairing QR code** or **Enter 6-digit code**. To enter the code on the other device instead, tap **Show This Device’s Code**.
+  - On Android, opening **Devices → Scan QR** or canceling a scan won’t pause sync with paired devices. If you return to the phone’s home screen while scanning, Unic follows your background sync settings.
   - New pairings default to **Automatic sync**; choose **LAN Direct only** under **Advanced** to restrict a pairing to your local network.
+  - After switching networks, open **Devices** to check the [connection status](./devices#manage-devices--pause-sync). A device shows **Connected** if any approved path is connected with automatic sync on.
   - On Android, nearby discovery requires Android 14 or later—allow local network access when prompted (or tap the button on the Nearby Devices card to request permission again, or use a 6-digit code).
 - **Export & Share**: For a single image or video file (including PNG or MP4 received from another device), long-press its card or open **More** in details and choose **Save to gallery**. Use **Save file** for other files. Details also open web links and the system share sheet.
 - **Storage & Diagnostics**: Manage storage limits, clear preview caches, or [import v1 history](../migration/v1-to-v2) under **Settings → Storage**; export redacted [diagnostic logs](../help/export-diagnostic-logs) under **Settings → Diagnostic logs**. Builds with telemetry also show a telemetry switch in Settings.
@@ -73,9 +76,32 @@ Long-press the globe key in any text field and choose **Unic**. Inside Unic, ope
 
 ### 3. System Share Sheet (Share Extension)
 
-Tap **Share → Unic** in any app to send text, links, images, or files straight to chosen paired devices without copying first.
+On iOS 17 or later, you can send text, links, photos, videos and files without copying them or leaving the app you’re using. Open Unic once to finish setup and [pair your devices](./devices).
 
-- Unic appears automatically in the Share Sheet after installation. Follow **Settings → Share** to pin Unic to Favorites at the front of the list.
+Unic preserves the format the source app shares for PNG, JPEG, TIFF, WebP, GIF, HEIC and HEIF images. It also accepts HTML. Videos and other files keep their file names.
+
+1. In Photos, Safari or Files, tap **Share → Unic**.
+2. Tap one or more device cards. Tap a card again to deselect it. Nothing sends until you tap the send button at the bottom.
+3. Check the device name or count on the button, then tap it. Keep the sheet open to see each device’s result.
+4. Once delivery is confirmed, tap **Done** to return to the original app.
+
+Choose a paired device even if it is offline. Unic uses an available LAN Direct or Relay route immediately. If it needs a peer connection, keep the sheet open for up to 30 seconds. Each device proceeds independently. A percentage appears when the transfer reports its size.
+
+- **Received** means the device confirmed receipt. Its clipboard may still be unchanged.
+- **Stored on Relay** means the device can pick up the item later from [Hybrid Relay](./hybrid-relay).
+- If you see **Receipt unconfirmed**, check the recipient’s history before sending again.
+- When available, **Retry failed transfers** resends only the failed items to the affected devices.
+
+Tap **Unic ↗** to open the app. This does not save or send your draft. If iOS keeps the share sheet open, you can still send from there or open Unic manually.
+
+To add Unic to Favorites in the share sheet, follow the steps in **Settings → Share** in Unic.
+
+**Sharing from Unic itself**
+
+When you share a history item, selected text or a [diagnostic bundle](../help/export-diagnostic-logs) from Unic, choose **Unic** in the share sheet. If you have two versions installed, choose the one you started from. Unic saves the item in local history and opens **Send to**. Closing the panel before sending keeps the local copy.
+
+- To send to one device, tap its card. This starts the transfer immediately.
+- To send to several devices, tap **Select** first. Choose the devices, check the count and tap the send button.
 
 ### 4. Sync the Clipboard with Shortcuts
 
@@ -107,7 +133,9 @@ When sending or receiving larger images or files on iOS, Unic keeps progress cle
 - **Home screen progress**: Active transfers do not insert placeholder cards or progress overlays into the history grid or list. In both Grid and List views, a floating bar at the bottom summarizes send (`↑`) and receive (`↓`) activity and opens the transfer sheet on tap.
 - **Quick receive actions**: When **Auto-copy received** is on, a brief notice confirms the item was copied; when it is off, both the notice bar and the new item offer a one-tap **Copy** button.
 - **"Transferring" sheet**: Tap the bottom floating bar or top-right `…` → **Transfer results** (shown while transfers are active or failed) to view live progress, transferred bytes, speed, transport path (`LAN Direct`, `P2P`, or `Relay`), and per-device delivery status. You can cancel or retry tasks, and the sheet closes automatically once finished.
-- **Dynamic Island & Lock Screen (iOS 16.2+)**: With Live Activities enabled, send and receive progress continues updating in Dynamic Island and on the Lock Screen when you switch apps.
+- If you switch apps or lock your screen after starting a transfer in the main Unic app, Unic can **keep sending in the background for up to 25 seconds**. iOS may pause Unic sooner, so keep it open when sending large files.
+- With Live Activities enabled on iOS 16.2 or later, you can track sending progress on the **Lock Screen** and, on supported models, in the **Dynamic Island**. The Live Activity disappears when sending ends or background time runs out.
+- Return to Unic and check each device in the original **Send to** panel. **Sent** means the device confirmed receipt. **Stored on relay** only confirms that [Hybrid Relay](./hybrid-relay) stored the encrypted item. The device may still need to pick it up. If you see **Delivery unconfirmed**, check the receiving device’s history before resending.
 
 ## Android Highlights
 
@@ -147,7 +175,9 @@ After selecting Shizuku, **Ready** appears once the clipboard service connects. 
 
 ### In-App Updates & F-Droid
 
-- **Direct APK updates**: Both `arm64-v8a` and `armeabi-v7a` builds support update checks under **Settings → About**. The updater downloads the matching APK from `stable` or `alpha`, verifies SHA-256, and opens the system installer.
+- If you installed an APK from Unic or GitHub, open **Settings → About → Check for updates**. The default `stable` channel currently offers `arm64-v8a` and `armeabi-v7a`.
+- **For `x86_64` updates**, use the `alpha` channel. Back up important data, then turn on **Settings → About → Update to beta**. Review the risks and tap **Accept risks and enable** to check for updates immediately.
+- Unic follows Android’s preference order to choose a compatible APK from your channel. After downloading it, Unic verifies the SHA-256 checksum and opens the system installer.
 - **[F-Droid](https://f-droid.org/) build**: Updates via F-Droid instead of the in-app updater, supports both QR code and 6-digit code pairing, keeps local diagnostic log export, and disables telemetry uploads by default.
 
 ## Background Suspension & Offline Delivery

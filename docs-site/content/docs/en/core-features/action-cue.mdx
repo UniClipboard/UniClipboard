@@ -59,7 +59,7 @@ The desktop host includes built-in **Quick Open** actions that work out of the b
 | Open file | `file` | On | Safe received files to open with the system default app |
 | App deep links | `app` | Off | Allowlisted app links (such as VS Code or Obsidian) |
 | Local path text | `reveal_path` | Off | Existing local absolute paths received as plain text |
-| Email addresses | `email` | Off | Synced email addresses to compose in the default mail client |
+| Email addresses | `email` | Off | Unic skips filenames like `icon@2x.png` in synced text. It offers to open your default mail app with the first [recognized email address](./tags-and-actions#auto-tags) as the recipient. |
 
 <Callout>
 To prevent popups every time you copy locally, Quick Open and plugin Action Cues trigger **only for items synced from other devices** by default; explicit sends from Quick Panel still use the same pill for progress and completion feedback.

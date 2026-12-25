@@ -429,6 +429,8 @@ func (s *Desktop) SetExternalShortcut(conflicts func() []GlobalShortcutConflict,
 // panel, tray menu, or a clicked system notification.
 func (s *Desktop) OpenFromPanel(action string) {
 	switch {
+	case action == "settings:workspace":
+		s.d.switchWorkspace("settings")
 	case action == "settings":
 		s.d.setWorkspace("settings")
 		s.d.settings.Value = "quickPanel"

@@ -1,9 +1,9 @@
 const { withMod, createRunOncePlugin } = require("expo/config-plugins");
 const { PBXBuildFile, PBXFileReference, PBXNativeTarget } = require("@bacons/xcode");
 
-const KEYBOARD_TARGET_NAME = "UniClipboardKeyboard";
+const EXTENSION_TARGETS = ["UniClipboardKeyboard", "UniClipboardShare"];
 const FRAMEWORK_REL_PATH = "../modules/unic-engine/ios/Frameworks/UnicCore.xcframework";
-const CLIPBOARD_SOURCE_PATH = "../modules/unic-engine/ios/IOSClipboard.swift";
+const IOS_MODULE = "../modules/unic-engine/ios";
 
 function appendSetting(current, additions) {
   const list = Array.isArray(current)
@@ -19,81 +19,56 @@ function appendSetting(current, additions) {
   return list;
 }
 
-function linkUnicCoreIntoKeyboard(project) {
-  const targets = project.rootObject?.props?.targets ?? [];
-  const keyboardTarget = targets.find(
-    (t) =>
-      PBXNativeTarget.is(t) &&
-      (t.props.name === KEYBOARD_TARGET_NAME || t.props.productName === KEYBOARD_TARGET_NAME),
+function reference(project, group, path, type) {
+  const existing = group.props.children.find(
+    (child) => PBXFileReference.is(child) && child.props.path === path,
   );
-  if (!keyboardTarget) {
-    return project;
-  }
+  if (existing) return existing;
+  const file = PBXFileReference.create(project, {
+    lastKnownFileType: type,
+    name: path.split("/").pop(),
+    path,
+    sourceTree: "<group>",
+  });
+  group.props.children.push(file);
+  return file;
+}
 
-  // Ensure PBXFileReference for UnicCore.xcframework (shared dynamic framework, NOT embedded in .appex).
-  const mainGroup = project.rootObject.props.mainGroup;
-  let frameworksGroup = mainGroup.props.children.find(
-    (child) => child?.props?.name === "Frameworks",
-  );
-  if (!frameworksGroup) {
-    frameworksGroup = mainGroup;
+function addToPhase(project, phase, fileRef) {
+  if (!phase.getBuildFile(fileRef)) {
+    phase.props.files.push(PBXBuildFile.create(project, { fileRef }));
   }
+}
 
-  let fileRef = frameworksGroup.props.children.find(
-    (child) => PBXFileReference.is(child) && child.props.path === FRAMEWORK_REL_PATH,
-  );
-  if (!fileRef) {
-    fileRef = PBXFileReference.create(project, {
-      lastKnownFileType: "wrapper.xcframework",
-      name: "UnicCore.xcframework",
-      path: FRAMEWORK_REL_PATH,
-      sourceTree: "<group>",
-    });
-    frameworksGroup.props.children.push(fileRef);
+function linkExtensionEngines(project) {
+  const { mainGroup, targets } = project.rootObject.props;
+  const frameworks = mainGroup.props.children.find((child) => child?.props?.name === "Frameworks") ?? mainGroup;
+  const core = reference(project, frameworks, FRAMEWORK_REL_PATH, "wrapper.xcframework");
+  for (const name of EXTENSION_TARGETS) {
+    const target = targets.find((t) =>
+      PBXNativeTarget.is(t) && (t.props.name === name || t.props.productName === name),
+    );
+    if (!target) throw new Error(`Missing iOS extension target ${name}`);
+    // The containing app embeds the only copy of this dynamic framework.
+    addToPhase(project, target.getFrameworksBuildPhase(), core);
+    const sources = ["MobileAppGroup.swift", "IOSClipboardFormats.swift", "Extensions/ExtensionEngine.swift"];
+    if (name === "UniClipboardKeyboard") sources.push("IOSClipboard.swift");
+    if (name === "UniClipboardShare") sources.push("ShareDraft.swift");
+    for (const file of sources) {
+      const ref = reference(project, mainGroup, `${IOS_MODULE}/${file}`, "sourcecode.swift");
+      addToPhase(project, target.getSourcesBuildPhase(), ref);
+    }
+    for (const config of target.props.buildConfigurationList.props.buildConfigurations) {
+      const settings = config.props.buildSettings;
+      settings.LD_RUNPATH_SEARCH_PATHS = appendSetting(settings.LD_RUNPATH_SEARCH_PATHS, [
+        "$(inherited)", "@executable_path/../../Frameworks",
+      ]);
+      settings.FRAMEWORK_SEARCH_PATHS = appendSetting(settings.FRAMEWORK_SEARCH_PATHS, [
+        "$(inherited)", "$(SRCROOT)/../modules/unic-engine/ios/Frameworks",
+      ]);
+      settings.APPLICATION_EXTENSION_API_ONLY = "YES";
+    }
   }
-
-  // Add to UniClipboardKeyboard's Frameworks build phase (Link Binary With Libraries only).
-  const frameworksPhase = keyboardTarget.getFrameworksBuildPhase();
-  if (!frameworksPhase.getBuildFile(fileRef)) {
-    const buildFile = PBXBuildFile.create(project, {
-      fileRef,
-    });
-    frameworksPhase.props.files.push(buildFile);
-  }
-
-  let clipboardSource = mainGroup.props.children.find(
-    (child) => PBXFileReference.is(child) && child.props.path === CLIPBOARD_SOURCE_PATH,
-  );
-  if (!clipboardSource) {
-    clipboardSource = PBXFileReference.create(project, {
-      lastKnownFileType: "sourcecode.swift",
-      name: "IOSClipboard.swift",
-      path: CLIPBOARD_SOURCE_PATH,
-      sourceTree: "<group>",
-    });
-    mainGroup.props.children.push(clipboardSource);
-  }
-  const sourcesPhase = keyboardTarget.getSourcesBuildPhase();
-  if (!sourcesPhase.getBuildFile(clipboardSource)) {
-    sourcesPhase.props.files.push(PBXBuildFile.create(project, { fileRef: clipboardSource }));
-  }
-
-  // Ensure @executable_path/../../Frameworks rpath and framework search path on all configs.
-  const configs = keyboardTarget.props.buildConfigurationList?.props?.buildConfigurations ?? [];
-  for (const cfg of configs) {
-    const bs = cfg.props.buildSettings;
-    bs.LD_RUNPATH_SEARCH_PATHS = appendSetting(bs.LD_RUNPATH_SEARCH_PATHS, [
-      "$(inherited)",
-      "@executable_path/Frameworks",
-      "@executable_path/../../Frameworks",
-    ]);
-    bs.FRAMEWORK_SEARCH_PATHS = appendSetting(bs.FRAMEWORK_SEARCH_PATHS, [
-      "$(inherited)",
-      "$(SRCROOT)/../modules/unic-engine/ios/Frameworks",
-    ]);
-    bs.APPLICATION_EXTENSION_API_ONLY = "YES";
-  }
-
   return project;
 }
 
@@ -102,7 +77,7 @@ const withKeyboardUnicCore = (config) =>
     platform: "ios",
     mod: "xcodeProjectBeta2",
     action: (cfg) => {
-      cfg.modResults = linkUnicCoreIntoKeyboard(cfg.modResults);
+      cfg.modResults = linkExtensionEngines(cfg.modResults);
       return cfg;
     },
   });

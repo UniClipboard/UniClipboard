@@ -26,6 +26,8 @@ paths:
 ---
 # Win/Mac 桌面资源 Benchmark
 
+Scheduled and manual `darwin-arm64` benchmarks on protected upstream `main` use a disposable macOS VM. Intel and other platforms retain their hosted runners. Compare results from the same runner environment. Establish a new baseline when switching between hosted hardware and the VM. The separate GitHub-hosted job publishes reports.
+
 The `service-lifecycle-bench` Make target requires a successful Go exit,
 a successful log write and the `TestServiceLifecycleResources` pass line.
 See the [runner controls](../exec/e2e-consolidation.md#make-pipelines).
@@ -206,9 +208,9 @@ Inspect `candidate/<id>/1/report.json` for native details. Keep the system
 clipboard unchanged throughout a measurement.
 
 The `Bench memory (macOS ARM64)` job runs the selected workloads in order
-through `./bench`. Either a service or Desktop memory selection includes
+through `./bench`. Same-repository PRs use the disposable macOS VM. Fork PRs and merge groups use GitHub-hosted macOS. Either a service or Desktop memory selection includes
 Helper once, on PRs and merge groups. A complete service memory regression
-gets one bounded retry because hosted macOS memory runs can vary between
+gets one bounded retry because macOS memory runs can vary between
 identical virtual machines. The first failed run remains under `first/` in
 the artifact. A second regression fails the shared job. Execution failures
 that do not produce a complete regression are not retried. Later selected

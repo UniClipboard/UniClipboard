@@ -107,7 +107,7 @@
 
 - **桌面端**：从 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载 Windows（`.exe`/`.zip`）、macOS（`.dmg`）或 Linux（`.deb`/`.rpm`/`.AppImage`）安装包。
 - **iOS**：通过 [TestFlight](https://testflight.apple.com/join/nyNQ8dQe) 加入公开 Beta 测试。
-- **Android**：从 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载 APK。64 位 ARM Android 使用 `arm64-v8a`，32 位 ARM Android 使用 `armeabi-v7a`。要求 Android 11（API 30）或更新版本。
+- **Android**：从 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载 APK。64 位 ARM 系统选择 `arm64-v8a`，32 位 ARM 系统选择 `armeabi-v7a`，64 位 x86 系统选择 `x86_64`。要求 Android 11（API 30）或更新版本。
 - **仅命令行**：运行 `npm install -g @uniclipboard/cli`、`brew install uniclipboard/tap/uniclipboard` 或 `nix profile install github:UniClipboard/UniClipboard#unic`。
 
 | 平台 | 包管理器 | 安装命令 |

@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 FIXTURE = "app.uniclipboard.e2e.clipboard"
-APP = "app.uniclipboard.shell.MainActivity"
+APP = "app.uniclipboard.android.dev.MainActivity"
 
 
 class Failure(Exception):
@@ -146,7 +146,7 @@ class Lab:
         owner = command("lsof", "-nP", "-t", str(self.home / "unic.sock"))
         require(owner.isdigit() and command("ps", "-p", owner, "-o", "comm=") ==
                 str(self.args.bin.resolve() / "unicd"), "unexpected desktop service")
-        require(re.fullmatch(r"app\.uniclipboard\.shell\.[a-z][a-z0-9_]*", self.app),
+        require(re.fullmatch(r"app\.uniclipboard\.android\.dev\.[a-z][a-z0-9_]*", self.app),
                 "use a dedicated Android application ID")
         command("node", "--input-type=module", "-e",
                 'import {inspectDevice} from "./e2e/mobile/device.mjs";'

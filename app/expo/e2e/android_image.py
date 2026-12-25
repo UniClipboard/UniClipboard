@@ -3,9 +3,12 @@ import pathlib
 import shlex
 import subprocess
 
+from mobile.driver import APP_IDS
+
+APP_ID = APP_IDS["android"]
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-DB = "/data/user/0/app.uniclipboard.shell/files/unic-v2/unic.db"
-HISTORY = "/data/user/0/app.uniclipboard.shell/files/unic-v2/history"
+DB = f"/data/user/0/{APP_ID}/files/unic-v2/unic.db"
+HISTORY = f"/data/user/0/{APP_ID}/files/unic-v2/history"
 BASE = ROOT / "engine/testdata/original-image-v2"
 IMAGES = pathlib.Path(__file__).resolve().parent / "fixtures/android-clipboard/images"
 CASES = {

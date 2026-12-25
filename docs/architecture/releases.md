@@ -425,10 +425,10 @@ Stable chooses the highest accepted Desktop build for the requested version and 
 
 The [2.7.1 maintenance delivery](../contracts/release-contract.md#desktop-271-maintenance-delivery)
 uses the numbered Desktop prerelease and the exact staged npm archives on
-`ci/desktop-271-stable`. Record native acceptance there before running
-`release-cli.yml` for Stable with the original product commit as
-`expected_source`. The branch is specific to build 1. Both Alpha channels
-continue serving the newer release.
+`ci/desktop-271-stable`. The [acceptance record](https://github.com/UniClipboard/UniClipboard/actions/runs/51813665731)
+covers all 22 files. The [Stable run](https://github.com/UniClipboard/UniClipboard/actions/runs/51813748974)
+pins the original product commit as `expected_source`. The branch is
+specific to build 1. Both Alpha channels continue serving the newer release.
 
 The same Actions run displays the two results. Re-run failed jobs to reuse each successful job and its artifacts. Recovering a CLI candidate skips CLI construction. Each product can complete while the other product is failed or still running. The final joint status reports the success of both products.
 

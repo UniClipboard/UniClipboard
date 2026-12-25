@@ -117,7 +117,18 @@ You can choose an update channel in the app for direct desktop installations, se
 
 Version numbers look like `2.0.0-build.N` and do not include the channel name. Within the same channel, installing the v2 desktop app replaces an installed v1 while keeping your user data; `alpha` and `stable` share the same installation identity.
 
-If your desktop installation supports in-app updates, open **Settings → About** to check for updates. Unic automatically compares available download sources, so you don’t need to choose a mirror. If a download stops, Unic tries to resume it from another source. If that source can’t resume the download, Unic starts again from the beginning. Unic [verifies the update](../core-features/privacy-and-security#release-verification) before installation.
+### Update the desktop app
+
+For direct installations and Windows portable ZIPs you extracted yourself, open **Settings → About → Check for updates**. If you used a package manager, update Unic through that manager.
+
+1. Choose **Download update** if prompted. When a smaller patch matches your installed build, Unic downloads it automatically. Otherwise, it downloads the full update.
+2. After Unic [verifies the download](../core-features/privacy-and-security#release-verification), choose **Restart now** to install it. Choose **Later** to keep using your current version.
+
+Unic compares download sources automatically. If a download stops, Unic tries to resume it from another source. If that source can’t resume it, the download starts over.
+
+If Unic can’t apply the patch, it downloads the full update. If you already chose **Restart now**, you won’t need to confirm again. Keep your internet connection active until Unic restarts.
+
+If the new version closes unexpectedly before it finishes starting for the first time, open Unic again. It can restore the previous version automatically.
 
 ## Check Version
 

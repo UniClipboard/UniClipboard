@@ -121,7 +121,7 @@ Local logs are separate from telemetry uploads: written as JSON Lines in your da
 
 ## Release Verification
 
-The desktop app verifies the signature on the update manifest. Before installation, Unic also checks the update package’s signature, size, SHA-256 checksum, and version. Unic won’t install a package that fails these checks.
+For an [in-app desktop update](../getting-started/install#update-the-desktop-app), Unic verifies the signed update manifest. It checks the signature, size, SHA-256 checksum, and version information for both patches and full updates. When applying a patch, Unic also checks each file it rebuilds. If the patch fails verification, Unic can download and verify the full update instead.
 
 The mirror list has a separate signature. If Unic can’t fetch or verify the list, it uses official download sources. A mirror can’t change which package Unic accepts.
 

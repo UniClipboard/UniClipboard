@@ -73,6 +73,8 @@ type desktopUpdateService struct {
 	next                      time.Time
 }
 
+const deltaRoute = "GET /v1/desktop/update/delta/{token}"
+
 func registerDesktopUpdate(ctx context.Context, mux *http.ServeMux, settings *config.Manager, lifecycle *servicelifecycle.Service, dir, sock string) {
 	u := &desktopUpdateService{
 		settings: settings, lifecycle: lifecycle, dir: dir, socket: sock,
@@ -84,6 +86,7 @@ func registerDesktopUpdate(ctx context.Context, mux *http.ServeMux, settings *co
 	mux.HandleFunc("POST /v1/desktop/update/candidate", u.candidate)
 	mux.HandleFunc("POST /v1/desktop/update/check", u.manualCheck)
 	mux.HandleFunc("GET /v1/desktop/update/archive/{token}", u.archive)
+	mux.HandleFunc(deltaRoute, u.archive)
 	if lifecycle.Info().Mode == servicelifecycle.ModeCLITemporary {
 		return
 	}
@@ -496,14 +499,29 @@ func (u *desktopUpdateService) archive(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "desktop update selection expired", http.StatusNotFound)
 		return
 	}
-	archive, err := current.source.Open(r.Context(), current.address)
+	var archive io.ReadCloser
+	var err error
+	delta := r.Pattern == deltaRoute
+	if delta {
+		archive, err = current.source.OpenDelta(r.Context())
+	} else {
+		archive, err = current.source.Open(r.Context(), current.address)
+	}
+	if errors.Is(err, desktopupdate.ErrNoDelta) {
+		http.Error(w, "desktop delta unavailable", http.StatusNotFound)
+		return
+	}
 	if err != nil {
 		http.Error(w, "desktop update verification failed", http.StatusBadGateway)
 		return
 	}
 	defer func() { _ = archive.Close() }()
-	w.Header().Set("Content-Type", "application/gzip")
-	w.Header().Set("Content-Length", strconv.FormatInt(current.size, 10))
+	if delta {
+		w.Header().Set("Content-Type", "application/octet-stream")
+	} else {
+		w.Header().Set("Content-Type", "application/gzip")
+		w.Header().Set("Content-Length", strconv.FormatInt(current.size, 10))
+	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(2 * time.Minute))
 	_, _ = io.Copy(w, archive)
 }

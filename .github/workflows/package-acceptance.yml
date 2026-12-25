@@ -206,8 +206,11 @@ jobs:
         env:
           CGO_ENABLED: '0'
         run: PATH="/tmp:$PATH" python3 e2e/packaging/run.py --format deb --format rpm --format archlinux --lifecycle
-      - name: Signed update and native SDK installation acceptance
-        run: python3 e2e/packaging/updates.py
+      - name: Signed update, native restart and failed-start rollback
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xvfb xauth dbus-x11 libgtk-4-1 libxext6
+          xvfb-run -a dbus-run-session -- python3 e2e/packaging/updates.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

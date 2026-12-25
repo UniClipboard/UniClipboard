@@ -113,8 +113,10 @@ copy before writing. Embedded Engine observers subscribe directly and
 reconcile once on subscription or resubscription.
 
 On macOS, the native listener checks only the active console user's
-pasteboard change count every 25 ms. It coalesces signals while the
-observer is busy. The observer verifies the generation before reading
+pasteboard change count every 25 ms while idle. After a change from the
+initial baseline, it checks every 12 ms until two seconds pass without
+another change. It coalesces signals while the observer is busy.
+The observer verifies the generation before reading
 content. AppKit can clear the board and publish the new payload under
 the same generation. The first unmarked empty capture gets one more
 read after 25 ms. Two empty reads of the same generation confirm it.

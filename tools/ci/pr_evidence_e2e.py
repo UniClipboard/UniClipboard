@@ -75,14 +75,21 @@ def main():
                      for name in ("Detect affected checks", "Go race tests")]
         skipped_row = dict(times, name=skipped, conclusion="skipped")
         skipped_jobs.write_text(json.dumps(completed + [skipped_row]))
-        assert run("report", root, output)["jobs"][skipped] == "skipped"
+        recovered = run("report", root, output)
+        assert recovered["jobs"][skipped] == "skipped"
+        skipped_evidence = {"job": skipped, "omitted_needs_error": missing["errors"],
+                            "recovered_job": recovered["jobs"][skipped], "rejected": {}}
         for value in ("failure", "success"):
             skipped_jobs.write_text(json.dumps(completed + [dict(skipped_row, conclusion=value)]))
-            assert run("report", root, output, accept=False)["errors"] == [
+            errors = run("report", root, output, accept=False)["errors"]
+            assert errors == [
                 f"{skipped} expected skipped, observed missing"]
+            skipped_evidence["rejected"][value] = errors
         skipped_jobs.write_text(json.dumps(completed + [dict(skipped_row, run_attempt=2)]))
-        assert run("report", root, output, accept=False)["errors"] == [
+        errors = run("report", root, output, accept=False)["errors"]
+        assert errors == [
             f"{skipped} expected skipped, observed missing"]
+        skipped_evidence["rejected"]["wrong_attempt"] = errors
         del env["JOBS_JSON"]
         del env["NEEDS_JSON"]
         # A partial rerun can only carry a receipt from the most recent completed dependency.
@@ -181,7 +188,8 @@ def main():
         evidence = ROOT / ".artifacts/0074" / data["candidate"]
         evidence.mkdir(exist_ok=True, parents=True)
         (evidence / "evidence-e2e.json").write_text(json.dumps(
-            {"control": good, "carried_timing": carried["timing"], "rejected": checks}, indent=2))
+            {"control": good, "skipped_dependency": skipped_evidence,
+             "carried_timing": carried["timing"], "rejected": checks}, indent=2))
         print(f"Verified two real packages and rejected {len(checks)} incomplete executions in {evidence}")
 
 

@@ -62,6 +62,8 @@ PairProof = HMAC-SHA256(tok, "unic/pair-token/v1\0" || T)
 
 出码方用本地保存的 `tok` 验证后立即作废该码（并通知 rendezvous consume）。这样窃听或恶意传输中继拿不到可重用的令牌，且证明绑定了本次转录。`PairProof` 只证明对方拿到过这张票，**不授信**：通过配对码进入的设备始终等待出码方用户批准（配对码与统一身份的原则不变）。
 
+<a id="authenticated-runtime-generation"></a>
+
 ### 4.5 Authenticated runtime generation
 
 The built-in backend can advertise identity versions `[1, 2]`. Identity version 2 keeps the existing Hello layout, 32-byte nonce size, and transcript construction. The nonce contains 24 fresh CSPRNG bytes followed by the nonzero runtime generation as an unsigned 64-bit big-endian integer. Both identity signatures and the pairing token proof cover these bytes through the existing transcript.

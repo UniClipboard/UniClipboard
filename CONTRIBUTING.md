@@ -2,8 +2,8 @@
 
 ## Choose the code line
 
-Use `v2` for active development. The retired implementation is preserved on `v1`.
-Target v2 pull requests at `v2` until that branch is promoted to `main`.
+Use `main` for active development. The retired implementation is preserved on `v1`.
+Target pull requests at `main`.
 Read [AGENTS.md](AGENTS.md) and the relevant
 [architecture pages](docs/architecture/README.md) before editing.
 Application-specific instructions live under `app/<platform>/`.
@@ -14,7 +14,7 @@ Install the Go version declared in [go.mod](go.mod) and the native prerequisites
 listed in the [desktop guide](app/desktop/README.md).
 
 ```sh
-git clone --branch v2 https://github.com/UniClipboard/UniClipboard.git
+git clone --branch main https://github.com/UniClipboard/UniClipboard.git
 cd UniClipboard
 go mod download
 make build
@@ -142,9 +142,8 @@ Review-Issue: missing rows.Err check after scanning query results
 
 Allowed `Review-Source` values: `coderabbit`, `human`, `verifier`, `ci`. Keep `Review-Issue` free of secrets or clipboard content.
 
-## Branch promotion checklist
+## Branch promotion status
 
-When `v2` becomes `main`, update the clone command and branch guidance in this
-file. Remove both `target-branch: v2` entries from
-[Dependabot configuration](.github/dependabot.yml) so updates follow the default
-branch. CodeRabbit already accepts both `v2` and `main` as review targets.
+`v2` has been promoted to `main`, the current default and development branch.
+[Dependabot configuration](.github/dependabot.yml) still targets `v2`; its
+configuration update remains pending.

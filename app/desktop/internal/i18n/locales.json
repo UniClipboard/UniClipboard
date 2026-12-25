@@ -16372,6 +16372,27 @@
     "ru": "Открыть файл",
     "de": "Datei öffnen"
   },
+  "打开网页": {
+    "en": "Open web page",
+    "ja": "Web ページを開く",
+    "pt-BR": "Abrir página da web",
+    "ru": "Открыть веб-страницу",
+    "de": "Webseite öffnen"
+  },
+  "打开应用": {
+    "en": "Open app",
+    "ja": "アプリを開く",
+    "pt-BR": "Abrir aplicativo",
+    "ru": "Открыть приложение",
+    "de": "App öffnen"
+  },
+  "发送邮件": {
+    "en": "Send email",
+    "ja": "メールを送信",
+    "pt-BR": "Enviar e-mail",
+    "ru": "Отправить письмо",
+    "de": "E-Mail senden"
+  },
   "收到安全类型的文件时，提示用系统默认应用直接打开。": {
     "en": "Prompt to open safe received files with the system default app.",
     "ja": "安全な種類の受信ファイルを既定のアプリで開くよう提案します。",

@@ -38,7 +38,12 @@ func (g *globalShortcuts) applyHolds(handlers map[string]func()) {
 			old.stop()
 		}
 		if read := g.holdSource.HoldKey(key); read != nil {
-			stop := watchHold(g.ctx, b.hold, read, handlers[b.actionID])
+			var ring *holdRing
+			switch b.actionID {
+			case desktopkeys.TogglePanel, desktopkeys.TogglePanelKeepFocus, desktopkeys.ShowFavorites:
+				ring = g.holdRing
+			}
+			stop := watchHold(g.ctx, b.hold, read, handlers[b.actionID], ring)
 			next[key] = activeHold{b.actionID, b.hold.Duration, stop}
 		}
 	}
@@ -50,7 +55,7 @@ func (g *globalShortcuts) applyHolds(handlers map[string]func()) {
 
 // The action handlers only enqueue work. Drain the reader on removal so that
 // a paused or replaced binding cannot dispatch a late activation.
-func watchHold(parent context.Context, hold desktopkeys.Hold, read func() (bool, bool), trigger func()) func() {
+func watchHold(parent context.Context, hold desktopkeys.Hold, read func() (bool, bool), trigger func(), ring *holdRing) func() {
 	ctx, cancel := context.WithCancel(parent)
 	done := make(chan struct{})
 	down, available := read()
@@ -60,23 +65,37 @@ func watchHold(parent context.Context, hold desktopkeys.Hold, read func() (bool,
 		ticker := time.NewTicker(20 * time.Millisecond)
 		defer ticker.Stop()
 		var started time.Time
+		clearPress := func() {
+			if !started.IsZero() && ring != nil {
+				ring.update(hold, time.Time{})
+			}
+			started = time.Time{}
+		}
+		defer clearPress()
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
 				down, available := read()
-				switch {
-				case !available || !down:
+				if !available || !down {
 					armed = available
-					started = time.Time{}
-				case !armed:
+					clearPress()
 					continue
-				case started.IsZero():
+				}
+				if !armed {
+					continue
+				}
+				if started.IsZero() {
 					started = time.Now()
-				case time.Since(started) >= hold.Duration && ctx.Err() == nil:
+				} else if time.Since(started) >= hold.Duration && ctx.Err() == nil {
 					armed = false
+					clearPress()
 					trigger()
+					continue
+				}
+				if ring != nil {
+					ring.update(hold, started)
 				}
 			}
 		}

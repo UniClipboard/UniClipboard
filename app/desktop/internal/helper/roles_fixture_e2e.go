@@ -3,14 +3,18 @@
 package helper
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"time"
 
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
+	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -62,6 +66,7 @@ func runProcessFixture(settings *config.Manager, _ bool) error {
 	defer reporter.Close()
 	shortcuts := globalShortcuts{
 		ctx: ctx, holdSource: fixtureHoldSource(dir),
+		holdRing: &holdRing{onMain: func(f func()) { f() }, open: fixtureHoldSource(dir).OpenHoldSurface},
 		register: func(context.Context, string, func()) (func(), error) {
 			return nil, errors.New("no native accelerators in the process fixture")
 		},
@@ -115,6 +120,27 @@ func runProcessFixture(settings *config.Manager, _ bool) error {
 // Only the private process fixture reads synthetic key levels. Acknowledge
 // each transition so a slow test host cannot silently skip a short press.
 type fixtureHoldSource string
+
+// Replace only the display. Keep the reader, frame selection and rasterizer
+// live, with one atomic snapshot so a reader never decodes a partial frame.
+func (dir fixtureHoldSource) OpenHoldSurface() *quickpanel.HoldSurface {
+	path := filepath.Join(string(dir), "fixture-ring.png")
+	const pixels = 2 * quickpanel.HoldRingSize
+	frame := image.NewRGBA(image.Rect(0, 0, pixels, pixels))
+	return &quickpanel.HoldSurface{
+		Frame: frame,
+		Present: func() {
+			var data bytes.Buffer
+			if err := png.Encode(&data, frame); err != nil {
+				return
+			}
+			if err := os.WriteFile(path+".next", data.Bytes(), 0o600); err == nil {
+				_ = os.Rename(path+".next", path)
+			}
+		},
+		Close: func() { _ = os.Remove(path) },
+	}
+}
 
 func (dir fixtureHoldSource) HoldKey(key string) func() (bool, bool) {
 	if key != "alt" && key != "f8" {

@@ -253,6 +253,8 @@ To toggle Quick Panel by holding Alt (Option on macOS) for two seconds, you can 
 
 The list replaces the preset. To keep the preset, include its key combination in the same list. Use a single key and a duration for each hold, for example `hold:f8:750ms`. Helper fires once per press and leaves the key available to other applications. Holding Alt while using another key still counts. Holds work on Windows, macOS with Accessibility permission, and native X11. Wayland does not expose the required key state.
 
+When you hold a Quick Panel shortcut, a small ring beside the pointer fills clockwise. Release the key early to cancel. The ring lets clicks pass through and leaves the current application focused. If the desktop cannot display the ring, the hold still works.
+
 On Windows, choose Win+V in Settings > Quick Panel to use the Windows clipboard shortcut for Quick Panel while the tray runs. If a custom binding is active, reset the Open Quick Panel action in Settings > Shortcuts to return to the preset selector. Changing away from Win+V or stopping the tray returns the shortcut to Windows.
 
 Open the panel from another application to capture its target. Enter applies history and sends paste to that target. Shift+Enter applies the stored plain-text representation before pasting. Command/Ctrl+Enter sends paste and reopens the panel. Command/Ctrl+C copies without input injection. macOS requires Accessibility permission. On Linux Wayland, automatic paste uses compositor-managed focus return with `zwp_virtual_keyboard_v1` (Niri/Hyprland/Sway) or the user-consented `org.freedesktop.portal.RemoteDesktop` portal (GNOME/KDE, storing a persistent `restore_token` in the profile), and falls back cleanly to Copy when neither is available or consent is declined.

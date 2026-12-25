@@ -39,6 +39,11 @@ func (r *trayRuntime) bindShortcuts(nativePlatform quickpanel.Platform, portalAv
 		preferredLanguages: mygo.App.PreferredLanguages,
 	}
 	shortcuts.holdSource, _ = nativePlatform.(holdSource)
+	if display, ok := nativePlatform.(interface {
+		OpenHoldSurface() *quickpanel.HoldSurface
+	}); ok {
+		shortcuts.holdRing = &holdRing{onMain: mygo.RunOnMain, open: display.OpenHoldSurface}
+	}
 	shortcutHandlers := r.shortcutHandlers()
 	r.shortcut = func(retry bool) host.ShortcutStatus {
 		done := make(chan host.ShortcutStatus, 1)
@@ -60,6 +65,9 @@ func (r *trayRuntime) bindShortcuts(nativePlatform quickpanel.Platform, portalAv
 			shortcuts.stopOpening()
 		}
 		_ = shortcuts.apply(config.Desktop{}, true, nil)
+		if shortcuts.holdRing != nil {
+			shortcuts.holdRing.hide()
+		}
 	}
 }
 

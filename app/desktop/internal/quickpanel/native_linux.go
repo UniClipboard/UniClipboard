@@ -15,10 +15,11 @@ import (
 )
 
 type x11Platform struct {
-	conn        *xgb.Conn
-	root        xproto.Window
-	active, pid xproto.Atom
-	control, v  byte
+	conn           *xgb.Conn
+	root           xproto.Window
+	active, pid    xproto.Atom
+	control, v     byte
+	holdPixelLimit func() int
 }
 
 func NewNative() Platform {

@@ -229,7 +229,7 @@ companion. An unpaired Helper command cannot start a session.
 The shortcut host and window decoration share display detection in
 `internal/display`. Cue admission and host actions live in `internal/cuehelper`.
 Only the window process imports the Cue renderer. The resident image excludes
-BoardUI, window composition, search, SQL driver registration, plugin execution
+BoardUI, application window composition, search, SQL driver registration, plugin execution
 and telemetry exporters. It retains the full translation catalogue, native
 tray, notifications, shortcut handling, service supervision and local logs.
 It honors explicit runtime settings. The default Helper uses one Go execution
@@ -1084,6 +1084,15 @@ adapter and dispatches to the same action handlers as ordinary shortcuts.
 Holds bypass system accelerator registration and portal requests. An unchanged
 hold survives a settings refresh. Removing the binding, pausing or stopping
 Helper stops its reader. With no holds configured, no hold reader runs.
+
+For Quick Panel, keep-focus and favorites holds, Helper shows one 28-DIP
+progress ring beside the pointer. It samples the pointer once when the ring
+opens. The existing key samples drive the ring from the same start time and
+duration as the action. Overlapping holds show the earliest deadline.
+The native overlay takes no focus or pointer input. It closes on release,
+interruption, removal or activation when no other panel hold is pending.
+Drawing uses a small reusable bitmap and starts no window role or animation
+timer. A missing display capability leaves the shortcut active.
 See the [quick-panel contract](../contracts/desktop-quick-panel-contract.md).
 
 On Wayland, the tray supplies its installed desktop entry ID (`app.uniclipboard.Unic`, aligning `GIO_LAUNCHED_DESKTOP_FILE` when unset so MyGo shares the same identity and session token) on the shared GIO session connection before GTK reads settings from the portal, passes stable action IDs and localized descriptions to `GlobalShortcuts`, and disables dynamic temporary portal shortcut registration in `cuehelper` and `stackhelper` (keeping Action Cue pointer/command triggers and Floating Stack's clickable control bar fallback) so transient overlays do not reopen portal confirmation dialogs. The tray reports the effective bindings from the portal's response. Compositor-managed bindings for Niri, Hyprland and Sway use a separate generated include. The compositor runs the Desktop commands after the user adds the include to its configuration.

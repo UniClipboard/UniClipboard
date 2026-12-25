@@ -250,7 +250,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 		}
 		l.Browse.LoadDetail()
 		wait("four occupied view jobs", func() bool { return l.Browse.Details.Pending() == 4 })
-		d.selectEntry(target)
+		d.history.Select(target)
 		view.Frame()
 		until := time.Now().Add(150 * time.Millisecond)
 		for time.Now().Before(until) {

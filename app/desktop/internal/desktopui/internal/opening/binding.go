@@ -90,7 +90,7 @@ func reasonMessage(reason string) string {
 	case "config_apply_failed":
 		return "设置已保存，但未能生效。请检查设置后重试。"
 	case "action_apply_failed":
-		return ActionApplyFailed
+		return browse.ActionApplyFailed
 	case "conflict":
 		return "数据已变化。请刷新后重试。"
 	case "invalid":
@@ -169,7 +169,7 @@ func (l *Binding) MutateWithResult(fields refresh.Set, work func(context.Context
 			if err != nil {
 				l.Message = l.ErrorMessage(err)
 				l.Notice = "操作失败"
-				l.ToastError(l.Browse.Tr(l.Message), desktopkit.ToastOptions{ID: LiveMessage})
+				l.ToastError(l.Browse.Tr(l.Message), desktopkit.ToastOptions{ID: desktopkit.LiveMessage})
 			} else {
 				l.Message = ""
 				l.Notice = success

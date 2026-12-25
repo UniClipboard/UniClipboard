@@ -1,4 +1,4 @@
-package desktopui
+package history
 
 import (
 	"fmt"
@@ -36,15 +36,15 @@ type multiSelectionSummary struct {
 	missingCount int
 }
 
-func (d *viewState) buildMultiSelectionSummary(ids []string) multiSelectionSummary {
+func (d *Page) buildMultiSelectionSummary(ids []string) multiSelectionSummary {
 	selectedSet := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		selectedSet[id] = true
 	}
-	entryByID := make(map[string]*browse.Entry, min(len(ids), len(d.live.Browse.Rows)))
-	for i := range d.live.Browse.Rows {
-		if selectedSet[d.live.Browse.Rows[i].ID] {
-			entryByID[d.live.Browse.Rows[i].ID] = &d.live.Browse.Rows[i]
+	entryByID := make(map[string]*browse.Entry, min(len(ids), len(d.browser.Rows)))
+	for i := range d.browser.Rows {
+		if selectedSet[d.browser.Rows[i].ID] {
+			entryByID[d.browser.Rows[i].ID] = &d.browser.Rows[i]
 		}
 	}
 
@@ -60,7 +60,7 @@ func (d *viewState) buildMultiSelectionSummary(ids []string) multiSelectionSumma
 
 	for _, id := range ids {
 		v := entryByID[id]
-		liveItem, hasLive := d.live.Browse.Items[id]
+		liveItem, hasLive := d.browser.Items[id]
 
 		pinned := false
 		if hasLive {
@@ -96,7 +96,7 @@ func (d *viewState) buildMultiSelectionSummary(ids []string) multiSelectionSumma
 		if v != nil {
 			kind = v.Kind
 			isLink = v.LinkPreview != nil || slices.Contains(v.Tags, plugin.TagLink)
-			title = desktopkit.SingleLineText(d.live.Browse.EntryTitle(*v))
+			title = desktopkit.SingleLineText(d.browser.EntryTitle(*v))
 			size = v.Size
 			img = v.Image
 		} else {
@@ -147,7 +147,7 @@ func kindFromAPI(kind string) desktopkit.ContentKind {
 	}
 }
 
-func (d *viewState) formatMultiKindSummary(counts map[desktopkit.ContentKind]int) (label, tooltip string) {
+func (d *Page) formatMultiKindSummary(counts map[desktopkit.ContentKind]int) (label, tooltip string) {
 	if len(counts) == 0 {
 		return "—", ""
 	}
@@ -186,18 +186,18 @@ func (d *viewState) formatMultiKindSummary(counts map[desktopkit.ContentKind]int
 	}
 }
 
-func (d *viewState) multiSelectionFavCount(ids []string) int {
+func (d *Page) multiSelectionFavCount(ids []string) int {
 	n := 0
 	for _, id := range ids {
-		if liveItem, ok := d.live.Browse.Items[id]; ok {
+		if liveItem, ok := d.browser.Items[id]; ok {
 			if history.IsFavorite(liveItem.Tags) {
 				n++
 			}
 			continue
 		}
-		for i := range d.live.Browse.Rows {
-			if d.live.Browse.Rows[i].ID == id {
-				if d.live.Browse.Rows[i].Pinned {
+		for i := range d.browser.Rows {
+			if d.browser.Rows[i].ID == id {
+				if d.browser.Rows[i].Pinned {
 					n++
 				}
 				break
@@ -207,12 +207,12 @@ func (d *viewState) multiSelectionFavCount(ids []string) int {
 	return n
 }
 
-func (d *viewState) clearHistoryMultiSelection() {
-	d.selectEntry("")
-	d.publishView()
+func (d *Page) clearHistoryMultiSelection() {
+	d.Select("")
+	d.host.Publish()
 }
 
-func (d *viewState) deselectHistoryEntry(id string) {
+func (d *Page) deselectHistoryEntry(id string) {
 	ids := d.list.Selection()
 	remaining := make([]string, 0, len(ids))
 	for _, cur := range ids {
@@ -225,26 +225,24 @@ func (d *viewState) deselectHistoryEntry(id string) {
 	}
 	switch len(remaining) {
 	case 0:
-		d.selectEntry("")
+		d.Select("")
 	case 1:
-		d.selectEntry(remaining[0])
-		d.detailOpen, d.inspector = true, true
-		d.live.Browse.LoadDetail()
+		d.Select(remaining[0])
+		d.OpenDetails()
+		d.browser.LoadDetail()
 	default:
-		d.list.Select(remaining...)
-		d.setActiveEntry(remaining[0])
-		d.live.Notice = ""
+		d.SelectGroup(remaining)
 	}
-	d.publishView()
+	d.host.Publish()
 }
 
-func (d *viewState) renderMultiSelectionDetail(k desktopkit.Kit, ids []string) {
+func (d *Page) renderMultiSelectionDetail(k desktopkit.Kit, ids []string) {
 	summary := d.buildMultiSelectionSummary(ids)
 	bg := k.SubtleCardSurface()
 	border := k.Color("separator-border")
 
 	stage := ui.Column().Key("detail-multi-stage").Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip))
-	desktopkit.ApplyStaleDimming(stage, func() bool { d.updates.history.Signal().Get(); return d.live.Browse.ShowForegroundLoading() })
+	desktopkit.ApplyStaleDimming(stage, func() bool { d.revision.Signal().Get(); return d.browser.ShowForegroundLoading() })
 	stage.Children(func() {
 		scroll := k.Scroll().Key("multi-selection-scroll").Style(style.Grow(1), style.MinHeight(0))
 		scroll.Children(func() {
@@ -257,7 +255,7 @@ func (d *viewState) renderMultiSelectionDetail(k desktopkit.Kit, ids []string) {
 	})
 }
 
-func (d *viewState) renderMultiSelectionHeader(k desktopkit.Kit, count int) {
+func (d *Page) renderMultiSelectionHeader(k desktopkit.Kit, count int) {
 	ui.Row().Key("multi-header").Style(style.Gap(10), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		ui.Box().Key("badge").Style(
 			style.Width(28), style.Height(28), style.Radius(8),
@@ -283,7 +281,7 @@ func (d *viewState) renderMultiSelectionHeader(k desktopkit.Kit, count int) {
 	})
 }
 
-func (d *viewState) renderMultiSelectionFacts(k desktopkit.Kit, summary multiSelectionSummary, bg, border style.Color) {
+func (d *Page) renderMultiSelectionFacts(k desktopkit.Kit, summary multiSelectionSummary, bg, border style.Color) {
 	ui.Row().Key("multi-facts").Style(style.Gap(8), style.Align(style.Stretch)).Children(func() {
 		factCard := func(key, label, value, tip string) {
 			card := ui.Column().Key(key).Style(
@@ -305,7 +303,7 @@ func (d *viewState) renderMultiSelectionFacts(k desktopkit.Kit, summary multiSel
 	})
 }
 
-func (d *viewState) renderMultiSelectionItems(k desktopkit.Kit, summary multiSelectionSummary, bg, border style.Color) {
+func (d *Page) renderMultiSelectionItems(k desktopkit.Kit, summary multiSelectionSummary, bg, border style.Color) {
 	if len(summary.items) == 0 {
 		return
 	}
@@ -391,7 +389,7 @@ func multiItemTileColors(k desktopkit.Kit, item multiSelectionItem) (bg, ink sty
 	}
 }
 
-func (d *viewState) renderMultiSelectionItemRow(k desktopkit.Kit, item multiSelectionItem, first bool, border, removeInk style.Color) {
+func (d *Page) renderMultiSelectionItemRow(k desktopkit.Kit, item multiSelectionItem, first bool, border, removeInk style.Color) {
 	row := ui.Row().Key(item.id).Style(
 		style.Align(style.Center), style.Gap(10),
 		style.Padding(6, 8, 6, 12), style.MinHeight(42),
@@ -465,7 +463,7 @@ func (d *viewState) renderMultiSelectionItemRow(k desktopkit.Kit, item multiSele
 	})
 }
 
-func (d *viewState) renderMultiSelectActionDock(k desktopkit.Kit, allPinned, busy bool) {
+func (d *Page) renderMultiSelectActionDock(k desktopkit.Kit, allPinned, busy bool) {
 	pinLabel := d.tr("收藏")
 	pinIconInk := k.Color("text-primary")
 	if allPinned {
@@ -517,10 +515,10 @@ func (d *viewState) renderMultiSelectActionDock(k desktopkit.Kit, allPinned, bus
 				)
 			})
 			pinBtn.OnClick(func() {
-				if d.live.Busy {
+				if d.browser.Busy() {
 					return
 				}
-				d.live.ToggleFavorites(d.list.Selection())
+				d.host.Writer.ToggleFavorites(d.list.Selection())
 			})
 
 			k.ActionDockSeparator()
@@ -543,11 +541,22 @@ func (d *viewState) renderMultiSelectActionDock(k desktopkit.Kit, allPinned, bus
 				)
 			})
 			delBtn.OnClick(func() {
-				if d.live.Busy {
+				if d.browser.Busy() {
 					return
 				}
 				d.requestDelete(d.list.Selection())
 			})
 		})
 	})
+}
+
+// SelectGroup keeps the caller's order. The first item owns the detail pane.
+func (d *Page) SelectGroup(ids []string) {
+	if len(ids) == 0 {
+		d.Select("")
+		return
+	}
+	d.list.Select(ids...)
+	d.setActiveEntry(ids[0])
+	d.host.Notice("")
 }

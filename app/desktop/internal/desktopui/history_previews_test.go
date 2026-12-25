@@ -118,7 +118,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 	view := ui.NewTester(desk.View, 1180, 760)
 
 	// 1. Verification code (with surrounding text)
-	desk.d.selectEntry("otp-msg")
+	desk.d.history.Select("otp-msg")
 	desk.d.publishView()
 	view.Frame()
 	if !view.HasText("004217") || !view.HasText("6 位") || !view.HasText("原文") || !view.HasText("【示例】验证码为 004217，10 分钟内有效。") {
@@ -132,7 +132,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 	}
 
 	// Standalone verification code omits redundant Original strip.
-	desk.d.selectEntry("otp-bare")
+	desk.d.history.Select("otp-bare")
 	desk.d.publishView()
 	view.Frame()
 	if !view.HasText("004318") || view.HasText("原文") {
@@ -140,7 +140,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 	}
 
 	// 2. Color (dark-ish blue copied as rgb(), and pale light swatch)
-	desk.d.selectEntry("color-rgb")
+	desk.d.history.Select("color-rgb")
 	desk.d.publishView()
 	view.Frame()
 	if !view.HasText("#3B82F6") || !view.HasText("rgb(59, 130, 246)") || !view.HasText("HSL") || !view.HasText("深色") {
@@ -162,7 +162,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 		}
 	}
 
-	desk.d.selectEntry("color-light")
+	desk.d.history.Select("color-light")
 	desk.d.publishView()
 	view.Frame()
 	if !view.HasText("#F5F5F4") || !view.HasText("浅色") {
@@ -170,7 +170,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 	}
 
 	// 3. JSON inspector: expand nested nodes, copy formatted JSON, reveal original JSON.
-	desk.d.selectEntry("json-obj")
+	desk.d.history.Select("json-obj")
 	desk.d.publishView()
 	view.Frame()
 	if !view.HasText("JSON 对象 · 2 个字段") || !view.HasText("[1]") || !view.HasText("格式化复制") {
@@ -198,7 +198,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 	}
 
 	// 4. QR code (URL and plain text)
-	desk.d.selectEntry("qr-url")
+	desk.d.history.Select("qr-url")
 	desk.d.publishView()
 	view.Frame()
 	if !view.HasText("二维码链接") || !view.HasText("example.invalid") || !view.HasText("https://example.invalid/share") {
@@ -217,7 +217,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 		t.Fatalf("copied qr url = %q", got)
 	}
 
-	desk.d.selectEntry("qr-text")
+	desk.d.history.Select("qr-text")
 	desk.d.publishView()
 	view.Frame()
 	if !view.HasText("二维码文本") || !view.HasText("WIFI:T:WPA;S:Studio;P:secret;;") || view.HasText("打开链接") {
@@ -268,8 +268,8 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 		} {
 			desk.d.theme = "light"
 			desk.d.live.Browse.Layout = "list"
-			desk.d.inspector = false
-			desk.d.selectEntry(tc.id)
+			desk.d.history.CloseDetails()
+			desk.d.history.Select(tc.id)
 			tt := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{Dark: false})
 			if tc.id == "json-obj" {
 				tt.Frame()
@@ -293,8 +293,12 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 		} {
 			desk.d.theme = "dark"
 			desk.d.live.Browse.Layout = tc.layout
-			desk.d.inspector = tc.layout == "grid"
-			desk.d.selectEntry(tc.id)
+			if tc.layout == "grid" {
+				desk.d.history.OpenDetails()
+			} else {
+				desk.d.history.CloseDetails()
+			}
+			desk.d.history.Select(tc.id)
 			tt := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{Dark: true})
 			if tc.id == "json-obj" {
 				tt.Frame()
@@ -309,9 +313,9 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		desk.d.theme = theme
 		desk.d.live.Browse.Layout = "grid"
-		desk.d.inspector = true
+		desk.d.history.OpenDetails()
 		for _, id := range []string{"otp-msg", "color-rgb", "json-obj", "qr-url"} {
-			desk.d.selectEntry(id)
+			desk.d.history.Select(id)
 			desk.d.publishView()
 			view.Frame()
 		}
@@ -404,7 +408,7 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 		t.Fatalf("unexpected copied video info: %v", copied)
 	}
 
-	desk.d.selectEntry("vid-portrait")
+	desk.d.history.Select("vid-portrait")
 	desk.d.publishView()
 	tt.Frame()
 	for _, want := range []string{"IMG_4821.MOV", "00:28", "竖屏", "9:16"} {
@@ -413,7 +417,7 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 		}
 	}
 
-	desk.d.selectEntry("vid-muted")
+	desk.d.history.Select("vid-muted")
 	desk.d.publishView()
 	tt.Frame()
 	for _, want := range []string{"bug-repro.webm", "00:14", "VP9", "无音轨"} {
@@ -422,7 +426,7 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 		}
 	}
 
-	desk.d.selectEntry("vid-multi")
+	desk.d.history.Select("vid-multi")
 	desk.d.publishView()
 	tt.Frame()
 	for _, want := range []string{"teaser-zh.mp4", "subtitles.srt", "2 个文件"} {
@@ -435,9 +439,9 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		desk.d.theme = theme
 		desk.d.live.Browse.Layout = "grid"
-		desk.d.inspector = true
+		desk.d.history.OpenDetails()
 		for _, id := range []string{"vid-4k", "vid-portrait", "vid-muted", "vid-multi"} {
-			desk.d.selectEntry(id)
+			desk.d.history.Select(id)
 			desk.d.publishView()
 			tt.Frame()
 		}
@@ -475,8 +479,12 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 		} {
 			desk.d.theme = tc.theme
 			desk.d.live.Browse.Layout = tc.layout
-			desk.d.inspector = tc.layout == "grid"
-			desk.d.selectEntry(tc.id)
+			if tc.layout == "grid" {
+				desk.d.history.OpenDetails()
+			} else {
+				desk.d.history.CloseDetails()
+			}
+			desk.d.history.Select(tc.id)
 			snapTT := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{Dark: tc.theme == "dark"})
 			saveSnap(tc.name, snapTT)
 		}
@@ -557,12 +565,12 @@ func TestGridLinkAndSparseVideoCardDisplay(t *testing.T) {
 		Description: "了解 Unic 跨设备同步引擎、插件宿主边界与安全模型。",
 		Canonical:   "https://docs.uniclipboard.app/architecture",
 	}
-	desk.d.inspector = false
+	desk.d.history.CloseDetails()
 
 	for _, theme := range []string{"light", "dark"} {
 		for _, gridSize := range []float64{0, 0.5, 1.0} {
 			desk.d.theme = theme
-			desk.d.gridSize = gridSize
+			desk.d.history.SetGridSize(gridSize)
 			tt := ui.NewTesterWith(func() { desk.d.view() }, 920, 520, ui.TesterOptions{Dark: theme == "dark"})
 			tt.Advance(120 * time.Millisecond)
 			for _, want := range []string{"preview.docs.uniclipboard.app", "本地审计日志 - Unic", "ScreenRecording_12-02-2026 10.32.45.mp4", "MP4", "01:42", "4K"} {
@@ -674,7 +682,7 @@ func TestArchiveAndTablePreviewsRender(t *testing.T) {
 	}
 	saveSnap("archive-zip-light.png", ttArch)
 
-	desk.d.selectEntry("tbl")
+	desk.d.history.Select("tbl")
 	ttCSV := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{})
 	for _, want := range []string{"sync-latency-benchmark.csv", "CSV", "transport", "lan_direct", "14.2"} {
 		if !ttCSV.HasText(want) {
@@ -683,7 +691,7 @@ func TestArchiveAndTablePreviewsRender(t *testing.T) {
 	}
 	saveSnap("table-csv-light.png", ttCSV)
 
-	desk.d.selectEntry("xlsx")
+	desk.d.history.Select("xlsx")
 	ttXLSX := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{})
 	for _, want := range []string{"Q4-release-metrics.xlsx", "XLSX", "Summary", "macOS", "99.94%"} {
 		if !ttXLSX.HasText(want) {
@@ -693,7 +701,7 @@ func TestArchiveAndTablePreviewsRender(t *testing.T) {
 	saveSnap("table-xlsx-light.png", ttXLSX)
 
 	desk.d.theme = "dark"
-	desk.d.selectEntry("arch")
+	desk.d.history.Select("arch")
 	ttDark := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{Dark: true})
 	saveSnap("archive-zip-dark.png", ttDark)
 }

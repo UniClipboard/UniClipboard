@@ -95,7 +95,7 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 	}
 
 	// Start a fast copy mutation (worker has not completed yet, elapsed < 120ms).
-	d.useEntry()
+	d.history.Copy()
 	if !live.Busy || live.BusySince.IsZero() {
 		t.Fatal("expected live.busy and busySince during in-flight copy")
 	}
@@ -148,11 +148,11 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 	if len(fixtureSession(live).Jobs) != 1 {
 		t.Fatalf("expected 1 queued job, got %d", len(fixtureSession(live).Jobs))
 	}
-	d.useEntry()
-	d.togglePin()
-	d.openTagEditor()
-	if len(fixtureSession(live).Jobs) != 1 || d.tagEditor.open {
-		t.Fatalf("busy guard failed: jobs=%d tagEditorOpen=%v", len(fixtureSession(live).Jobs), d.tagEditor.open)
+	d.history.Copy()
+	d.history.TogglePin()
+	d.history.OpenTagEditor()
+	if len(fixtureSession(live).Jobs) != 1 || d.history.OwnsKeys() {
+		t.Fatalf("busy guard failed: jobs=%d tagEditorOpen=%v", len(fixtureSession(live).Jobs), d.history.OwnsKeys())
 	}
 
 	// 3. Once busy exceeds the delay threshold (> 120ms), busy cues appear WITHOUT shifting layout.
@@ -398,7 +398,7 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 	initialSerial := live.Browse.ContentRevision
 
 	// Toggle favorite ON and observe every frame until reconciliation completes.
-	d.togglePin()
+	d.history.TogglePin()
 	assertStable := func(stage string) {
 		t.Helper()
 		if live.Browse.DetailBusy {
@@ -433,7 +433,7 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 	}
 
 	// Add another custom tag — must also preserve detail cache without dropping preview.
-	d.setEntryTags("text-1", []string{"custom-tag", "extra-tag"})
+	d.history.SetTags("text-1", []string{"custom-tag", "extra-tag"})
 	waitFor("tag edit reconciled", func() bool {
 		if live.Browse.DetailBusy {
 			t.Fatal("tag edit flashed detailBusy")
@@ -445,7 +445,7 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 	}
 
 	// Now select the image entry and favorite it: image preview and quick-look button must stay intact with 0 re-fetches!
-	d.selectEntry("img-1")
+	d.history.Select("img-1")
 	waitFor("img-1 original preview loaded", func() bool {
 		current := d.live.Browse.Current()
 		return !live.Browse.DetailBusy && live.Browse.Details.Pending() == 0 && current != nil &&
@@ -455,7 +455,7 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 	imgFetchesBefore := imgContentFetches.Load()
 	imgSerialBefore := live.Browse.ContentRevision
 
-	d.togglePin()
+	d.history.TogglePin()
 	waitFor("img-1 favorite reconciled", func() bool {
 		if live.Browse.DetailBusy {
 			t.Fatal("favoriting image flashed detailBusy")
@@ -530,7 +530,7 @@ func TestEnterCopyTriggersDockButtonFeedback(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnter)
 	proof.WaitView(t, tt, func() bool {
-		return d.dockCopiedID == first.ID && tt.HasText("已复制")
+		return d.live.Browse.Selected == first.ID && tt.HasText("已复制")
 	})
 	// Advance past the scheduled redraw without waiting on the wall clock.
 	tt.Advance(1516 * time.Millisecond)

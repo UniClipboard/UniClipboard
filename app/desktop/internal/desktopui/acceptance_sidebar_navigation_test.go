@@ -242,8 +242,8 @@ func scenarioSidebarNavigation(t *testing.T) {
 				}
 				tt.ClickAt(ui.Point{X: work.X + work.W/2, Y: work.Y + work.H/2})
 				settleFixtureHistory(t, tt, d)
-				if d.live.Browse.Scope.Value != "tag:工作" || strings.Join(d.live.Browse.Search.Tags, ",") != "工作" || len(d.filtered()) != 3 {
-					t.Fatalf("tag selection failed: nav=%s tag=%s results=%d", d.live.Browse.Scope.Value, strings.Join(d.live.Browse.Search.Tags, ","), len(d.filtered()))
+				if d.live.Browse.Scope.Value != "tag:工作" || strings.Join(d.live.Browse.Search.Tags, ",") != "工作" || len(d.live.Browse.VisibleRows()) != 3 {
+					t.Fatalf("tag selection failed: nav=%s tag=%s results=%d", d.live.Browse.Scope.Value, strings.Join(d.live.Browse.Search.Tags, ","), len(d.live.Browse.VisibleRows()))
 				}
 				a, _ := tt.AccessByRole(ui.RoleListItem, "全部项目, 22")
 				b, _ := tt.AccessByRole(ui.RoleListItem, "工作, 3")
@@ -253,7 +253,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 				all = row("全部项目, 22")
 				tt.ClickAt(ui.Point{X: all.X + all.W/2, Y: all.Y + all.H/2})
 				settleFixtureHistory(t, tt, d)
-				if d.live.Browse.Scope.Value != "all" || len(d.live.Browse.Search.Tags) != 0 || len(d.filtered()) != 22 {
+				if d.live.Browse.Scope.Value != "all" || len(d.live.Browse.Search.Tags) != 0 || len(d.live.Browse.VisibleRows()) != 22 {
 					t.Fatal("all-items navigation did not clear the tag filter")
 				}
 				tt.Scroll(ui.Point{X: scroll.X + scroll.W - 18, Y: scroll.Y + scroll.H/2}, 0, 120)
@@ -393,8 +393,8 @@ func checkSidebarDevices(t *testing.T, theme string) {
 	if !ok || manage.Bounds.W != 24 || manage.Bounds.H != 24 || manage.Bounds.X+manage.Bounds.W != first.X+first.W-4 || manage.Bounds.Y+manage.Bounds.H > first.Y {
 		t.Fatalf("device management button is missing or outside the section header: %+v", manage.Bounds)
 	}
-	if err := tt.Click("设备管理"); err != nil || d.page != "devices" || d.tagsOpen {
-		t.Fatalf("device section action did not open Device Management: %v, page=%q, tags=%v", err, d.page, d.tagsOpen)
+	if err := tt.Click("设备管理"); err != nil || d.page != "devices" || d.history.OwnsKeys() {
+		t.Fatalf("device section action did not open Device Management: %v, page=%q, tags=%v", err, d.page, d.history.OwnsKeys())
 	}
 	if err := tt.Click("历史"); err != nil || d.page != "history" {
 		t.Fatalf("could not return to the history sidebar via ActivityRail: %v, page=%q", err, d.page)
@@ -424,7 +424,7 @@ func checkNavigationConfirmation(t *testing.T) {
 	}
 	open := func() {
 		t.Helper()
-		d.requestEntryDelete(id)
+		d.history.RequestEntryDelete(id)
 		tt.Advance(300 * time.Millisecond)
 		if !tt.HasText("删除 1 条历史？") {
 			t.Fatal("delete confirmation did not open")

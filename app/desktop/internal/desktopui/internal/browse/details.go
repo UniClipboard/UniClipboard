@@ -180,3 +180,9 @@ func (d *View) LoadDetail() {
 		},
 	})
 }
+
+// DetailCached includes both a completed preview and a settled read error.
+func (d *View) DetailCached(id string) bool {
+	_, ok := d.Details.Cached(id)
+	return ok
+}

@@ -182,7 +182,7 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 				t.Fatalf("%s: click relaxation %q: %v", theme, relax[0].Label, err)
 			}
 			settleFixtureHistory(t, tt, d)
-			if len(d.filtered()) == 0 {
+			if len(d.live.Browse.VisibleRows()) == 0 {
 				t.Fatalf("%s: clicking relaxation did not recover results", theme)
 			}
 		}
@@ -211,8 +211,8 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 		}
 		tt.Key(0, ui.KeyEscape)
 		settleFixtureHistory(t, tt, d)
-		if d.live.Browse.Search.Query != "" || len(d.filtered()) == 0 {
-			t.Fatalf("Escape did not clear empty search: query=%q items=%d", d.live.Browse.Search.Query, len(d.filtered()))
+		if d.live.Browse.Search.Query != "" || len(d.live.Browse.VisibleRows()) == 0 {
+			t.Fatalf("Escape did not clear empty search: query=%q items=%d", d.live.Browse.Search.Query, len(d.live.Browse.VisibleRows()))
 		}
 	})
 

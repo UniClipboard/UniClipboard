@@ -196,7 +196,7 @@ func scenarioImagePreviews(t *testing.T) {
 	checks = append(checks, "eight real PNG entries prefetch bounded thumbnails")
 	old := d.live.Browse.Selected
 	selected := d.live.Browse.Rows[7].ID
-	d.selectEntry(selected)
+	d.history.Select(selected)
 	l.Browse.LoadDetail()
 	d.publishView()
 	view.Frame()
@@ -287,7 +287,7 @@ func scenarioImagePreviews(t *testing.T) {
 	if w >= h || h > 256 {
 		t.Fatalf("thumbnail lost EXIF orientation: %.0fx%.0f", w, h)
 	}
-	d.selectEntry(id)
+	d.history.Select(id)
 	l.Browse.LoadDetail()
 	d.publishView()
 	view.Frame()
@@ -534,7 +534,7 @@ func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Clie
 		item, ok := desktop.d.live.Browse.Items[id]
 		return ok && item.Kind == kind
 	})
-	desktop.d.selectEntry(id)
+	desktop.d.history.Select(id)
 	desktop.d.live.Browse.LoadDetail()
 	desktop.d.publishView()
 	// Use the same selection and wake as keyboard navigation. Assigning

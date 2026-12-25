@@ -5,7 +5,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
@@ -45,10 +44,10 @@ func (d *viewState) runKeyboardAction(actionID string) {
 		d.zoomStep = max(-3, d.zoomStep-1)
 	case desktopkeys.All:
 		d.switchWorkspace("history")
-		d.openHistoryLibrary("all")
+		d.history.OpenLibrary("all")
 	case desktopkeys.Favorites:
 		d.switchWorkspace("history")
-		d.openHistoryLibrary("pinned")
+		d.history.OpenLibrary("pinned")
 	case desktopkeys.Devices:
 		d.switchWorkspace("devices")
 	case desktopkeys.Plugins:
@@ -57,50 +56,8 @@ func (d *viewState) runKeyboardAction(actionID string) {
 		d.switchWorkspace("audit")
 	case desktopkeys.Sidebar:
 		d.sidebarHidden = !d.sidebarHidden
-	case desktopkeys.Search:
-		d.narrowSearchOpen = true
-		d.live.Browse.Search.Restore = true
-		d.live.Browse.Search.HadActivity = false
-		d.filterOpen = false
-	case desktopkeys.Favorite:
-		if item := d.live.Browse.Current(); item != nil {
-			d.live.ToggleFavorites([]string{item.ID})
-		}
-	case desktopkeys.Tags:
-		d.openTagEditor()
-	case desktopkeys.Layout:
-		if d.live.Browse.Layout == "grid" {
-			d.live.Browse.Layout = "list"
-		} else {
-			d.live.Browse.Layout = "grid"
-		}
-		d.inspector, d.detailOpen = false, false
-	case desktopkeys.Send:
-		if d.live.Browse.Current() != nil {
-			d.dockPickerOpen = !d.dockPickerOpen
-		}
-		d.historySendMenu, d.historyActionsMenu = false, false
-	case desktopkeys.Actions:
-		d.historyActionsMenu, d.historySendMenu = false, false
-	case "history:pin":
-		d.togglePin()
-	case "history:copy-hover":
-		if id := d.list.Hovered(d.live.Browse.Layout == "grid"); id != "" {
-			d.selectEntry(id)
-			d.useEntry()
-		}
-	case "history:delete-hover":
-		if id := d.list.Hovered(d.live.Browse.Layout == "grid"); id != "" {
-			d.requestEntryDelete(id)
-		}
-	case "history:quicklook":
-		if item := d.live.Browse.Current(); item != nil && (item.Kind == desktopkit.KindImage || item.Image != nil) {
-			d.quickLook = true
-		}
-	case "history:inspector":
-		if d.live.Browse.Layout == "grid" && d.live.Browse.Current() != nil {
-			d.inspector = !d.inspector
-		}
+	default:
+		d.history.RunShortcut(actionID)
 	}
 }
 
@@ -130,7 +87,7 @@ func (d *viewState) bindKeyboardCommands() {
 	}
 	if d.page == "history" {
 		bindings = append(bindings,
-			shortcutkey.Command{First: shortcutkey.Stroke{Mods: ui.Cmd, Key: ui.KeyP}, Run: d.togglePin},
+			shortcutkey.Command{First: shortcutkey.Stroke{Mods: ui.Cmd, Key: ui.KeyP}, Run: d.history.TogglePin},
 			shortcutkey.Command{First: shortcutkey.Stroke{Key: ui.KeyC}, Run: func() { d.runKeyboardAction("history:copy-hover") }},
 			shortcutkey.Command{First: shortcutkey.Stroke{Key: ui.KeyD}, Run: func() { d.runKeyboardAction("history:delete-hover") }},
 			shortcutkey.Command{First: shortcutkey.Stroke{Key: ui.KeySpace}, Run: func() { d.runKeyboardAction("history:quicklook") }},
@@ -158,15 +115,5 @@ func (d *viewState) bindKeyboardCommands() {
 				d.live.Owner.Post()
 			})
 		}
-	}
-}
-
-func (d *viewState) openHistoryLibrary(id string) {
-	d.activateWorkspace("history")
-	d.live.Browse.Scope.Value = id
-	d.live.Browse.Search.Tags, d.live.Browse.Search.Sources, d.live.Notice = nil, nil, ""
-	d.live.Browse.Search.Favorite = false
-	if d.compact {
-		d.sidebarHidden = true
 	}
 }

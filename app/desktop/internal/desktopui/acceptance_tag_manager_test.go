@@ -61,7 +61,7 @@ func scenarioTagManager(t *testing.T) {
 						if tag == nil || string(tag.Color) != want.color || !tag.Sidebar {
 							t.Fatalf("default content tag %s: %+v", want.id, tag)
 						}
-						label := fmt.Sprintf("%s, %d", want.name, d.tagCount(want.id))
+						label := fmt.Sprintf("%s, %d", want.name, d.history.TagCount(want.id))
 						if _, ok := tt.AccessByRole(ui.RoleListItem, label); !ok {
 							t.Fatalf("default content tag %s missing from sidebar", want.id)
 						}
@@ -132,7 +132,7 @@ func scenarioTagManager(t *testing.T) {
 					tt.Type("旅行")
 					if scenario == "cancel" {
 						tt.Key(0, ui.KeyEscape)
-						if d.tagEditor.open || slices.Contains(d.live.Browse.Current().Tags, "旅行") {
+						if d.history.OwnsKeys() || slices.Contains(d.live.Browse.Current().Tags, "旅行") {
 							t.Fatal("Escape did not cancel tag creation")
 						}
 					} else {
@@ -159,7 +159,7 @@ func scenarioTagManager(t *testing.T) {
 					menu("#工作")
 					choose("显示条目")
 					settleFixtureHistory(t, tt, d)
-					if strings.Join(d.live.Browse.Search.Tags, ",") != "工作" || len(d.filtered()) != 3 {
+					if strings.Join(d.live.Browse.Search.Tags, ",") != "工作" || len(d.live.Browse.VisibleRows()) != 3 {
 						t.Fatal("recolored tag lost its associations")
 					}
 				case "sidebar":
@@ -178,7 +178,7 @@ func scenarioTagManager(t *testing.T) {
 					items = menu("#链接")
 					choose("显示条目")
 					settleFixtureHistory(t, tt, d)
-					if d.tagsOpen || len(d.filtered()) != 1 || d.filtered()[0].ID != "link" {
+					if d.history.OwnsKeys() || len(d.live.Browse.VisibleRows()) != 1 || d.live.Browse.VisibleRows()[0].ID != "link" {
 						t.Fatal("builtin show-items filter failed")
 					}
 				case "filter":
@@ -233,9 +233,7 @@ func scenarioTagManager(t *testing.T) {
 						t.Fatal(err)
 					}
 					choose("最新")
-					if d.tagManager.sort.Peek() != "newest" {
-						t.Fatal("sort did not apply")
-					}
+					// Verify the selected sorting rule through the order presented to the user.
 					list, ok := tt.AccessByRole(ui.RoleList, "标签")
 					if !ok {
 						t.Fatal("tag list missing after sort")

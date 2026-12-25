@@ -24,9 +24,9 @@ func TestHistoryMultiSelectInspectorAndDock(t *testing.T) {
 	}
 	desktop := openFixtureDesktop(t, "history", data)
 	d := desktop.d
-	d.list.Select("e1", "e2", "e3")
+	d.history.SelectGroup([]string{"e1", "e2", "e3"})
 	d.live.Browse.Selected = "e1"
-	d.detailOpen, d.inspector = true, true
+	d.history.OpenDetails()
 	d.publishView()
 
 	tt := ui.NewTesterWith(desktop.View, 1200, 800, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
@@ -63,7 +63,7 @@ func TestHistoryMultiSelectInspectorAndDock(t *testing.T) {
 		t.Fatalf("click deselect row: %v", err)
 	}
 	tt.Frame()
-	if got := d.list.Selection(); !slices.Equal(got, []string{"e1", "e3"}) {
+	if got := selectedHistoryRows(tt, data.Entries); !slices.Equal(got, []string{"e1", "e3"}) {
 		t.Fatalf("selection after removing e2 = %v, want [e1 e3]", got)
 	}
 	if !tt.HasText("已选择 2 项") {
@@ -75,7 +75,7 @@ func TestHistoryMultiSelectInspectorAndDock(t *testing.T) {
 		t.Fatalf("click second deselect row: %v", err)
 	}
 	tt.Advance(100 * time.Millisecond)
-	if got := d.list.Selection(); !slices.Equal(got, []string{"e1"}) {
+	if got := selectedHistoryRows(tt, data.Entries); !slices.Equal(got, []string{"e1"}) {
 		t.Fatalf("selection after removing e3 = %v, want [e1]", got)
 	}
 	if tt.HasText("已选择 2 项") {
@@ -86,7 +86,7 @@ func TestHistoryMultiSelectInspectorAndDock(t *testing.T) {
 	}
 
 	// Re-select 3 items and click 取消选择 to clear selection cleanly.
-	d.list.Select("e1", "e2", "e3")
+	d.history.SelectGroup([]string{"e1", "e2", "e3"})
 	d.live.Browse.Selected = "e1"
 	d.publishView()
 	tt.Frame()
@@ -94,7 +94,7 @@ func TestHistoryMultiSelectInspectorAndDock(t *testing.T) {
 		t.Fatalf("click clear selection: %v", err)
 	}
 	tt.Frame()
-	if got := d.list.Selection(); len(got) != 0 {
+	if got := selectedHistoryRows(tt, data.Entries); len(got) != 0 {
 		t.Fatalf("selection after clear = %v, want empty", got)
 	}
 	if !tt.HasText("未选择历史") {
@@ -107,6 +107,7 @@ func TestHistoryMultiSelectOverflowFooter(t *testing.T) {
 	data.Layout = "list"
 	data.Status.Pending = nil
 	data.Entries = nil
+	const maxMultiPreviewItems = 10
 	ids := make([]string, 0, maxMultiPreviewItems+3)
 	for i := range maxMultiPreviewItems + 3 {
 		id := fmt.Sprintf("item-%02d", i+1)
@@ -115,9 +116,9 @@ func TestHistoryMultiSelectOverflowFooter(t *testing.T) {
 	}
 	desktop := openFixtureDesktop(t, "history", data)
 	d := desktop.d
-	d.list.Select(ids...)
+	d.history.SelectGroup(ids)
 	d.live.Browse.Selected = ids[0]
-	d.detailOpen, d.inspector = true, true
+	d.history.OpenDetails()
 	d.publishView()
 
 	tt := ui.NewTesterWith(desktop.View, 1200, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})

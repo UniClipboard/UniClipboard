@@ -13,7 +13,9 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/window"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
+	historyui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/opening"
+	pluginui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/plugins"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/localdata"
 )
@@ -27,7 +29,7 @@ type Desktop struct {
 
 // NewDesktop attaches an already composed, independent workspace.
 func NewDesktop(session window.Desktop, enabled bool) *Desktop {
-	d := &viewState{page: "history", theme: "system", gridSize: .4, live: &viewBinding{Binding: opening.New(session.Browser), Workspace: &session.Workspace}}
+	d := &viewState{page: "history", theme: "system", live: &viewBinding{Binding: opening.New(session.Browser), Workspace: &session.Workspace}}
 	d.live.Browse.Layout = "list"
 
 	d.bindSettingsSessions()
@@ -61,6 +63,11 @@ func (s *Desktop) SetInitialWorkspace(page, layout, selected string) {
 		s.d.live.Browse.Layout = layout
 	}
 	s.d.live.Browse.History.RevealOnLoad(selected)
+}
+
+// SetHistoryFiles binds the role's native file picker and validated opener.
+func (s *Desktop) SetHistoryFiles(save func(title, defaultName, mime string) (string, error), open func(target, value string) error) {
+	s.d.history.SetFiles(save, open)
 }
 
 // SetTextClipboard delegates copying standalone text to the host.
@@ -239,25 +246,6 @@ func (d *viewState) projectLiveSyncChannels() {
 	}
 }
 
-func (d *viewState) markDockCopied(id string) {
-	d.dockCopiedID = id
-	now := d.live.Owner.Now()
-	d.dockCopiedUntil = now.Add(1500 * time.Millisecond)
-}
-
-func (d *viewState) useEntry() {
-	if d.live.Busy || d.live.Browse.Current() == nil {
-		return
-	}
-
-	id := d.live.Browse.Selected
-	l := d.live
-	restore := l.Browse.History.PrepareRestore(id, l.clipboardUnavailable, l.copyFallback)
-	d.live.MutateOnSuccess(refresh.History, restore, "已复制", func() {
-		d.markDockCopied(id)
-	})
-}
-
 func (d *viewState) projectLiveConfig() {
 	d.projectTheme()
 	d.settings.SyncRelay()
@@ -304,4 +292,46 @@ func (d *viewState) channelDisplayName(id string) string {
 		return d.tr("跨网络同步")
 	}
 	return id
+}
+
+func (d *viewState) bindHistory() {
+	l := d.live
+	l.Browse.Original = func() bool { return d.page == "" || d.page == "history" }
+	d.history = historyui.New(l.Browse, historyui.Host{
+		Clear: func(failedRead func(), done func(int, int, bool)) bool {
+			return l.Storage.Clear(l.EnqueueWithin, l.Browse.History, failedRead, done)
+		},
+		Writer: l.Binding, Directory: l.Devices, Policy: l.Settings, Delivery: l.Delivery,
+		Post: l.Owner.Post, Publish: d.publishView, Now: l.Owner.Now, Confirm: d.ask, Edit: d.editSettingsThen,
+		Blocked: func() bool { return d.confirm != nil || d.peers.SheetOpen() },
+		Message: func(text string) { l.Message = text }, Notice: func(text string) { l.Notice = text },
+		PrepareRestore: func(id string) func(context.Context) error {
+			return l.Browse.History.PrepareRestore(id, l.clipboardUnavailable, l.copyFallback)
+		},
+		Actions:     func() []localdata.Action { return l.actions },
+		ChannelName: d.channelDisplayName, BuiltinName: pluginui.BuiltinName,
+		SyncName:  func(id string) string { return d.plugins.SyncName(id) },
+		SyncImage: func(id string) ui.ImageSource { return d.plugins.SyncImage(id) },
+		CollapseSidebar: func() {
+			if d.compact {
+				d.sidebarHidden = true
+			}
+		},
+		OpenDevices: func() { d.setWorkspace("devices") },
+		ManageDevices: func() {
+			if len(l.Devices.Reviews()) > 0 {
+				d.openPendingDevice("")
+			} else {
+				d.setWorkspace("devices")
+				l.Browse.Scope.SetValue("all")
+			}
+		},
+		OpenMigration: func() {
+			if d.nativeSettings.OpenMigration != nil {
+				d.nativeSettings.OpenMigration()
+			} else {
+				d.openSettingsSection("storage")
+			}
+		},
+	})
 }

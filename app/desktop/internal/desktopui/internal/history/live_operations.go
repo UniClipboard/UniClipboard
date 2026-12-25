@@ -1,4 +1,4 @@
-package desktopui
+package history
 
 import (
 	"fmt"
@@ -13,7 +13,7 @@ import (
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
-func targetErrorText(d *viewState, code engineapi.Code, needsUpgrade bool) string {
+func targetErrorText(d *Page, code engineapi.Code, needsUpgrade bool) string {
 	if code == "" {
 		return ""
 	}
@@ -42,7 +42,7 @@ func targetErrorText(d *viewState, code engineapi.Code, needsUpgrade bool) strin
 	}
 }
 
-func (d *viewState) failedTargetPresentation(t delivery.Target, external, offline bool) (desktopkit.StatusTone, string, string) {
+func (d *Page) failedTargetPresentation(t delivery.Target, external, offline bool) (desktopkit.StatusTone, string, string) {
 	switch delivery.FailureFor(t, external, offline) {
 	case delivery.Unconfirmed:
 		return desktopkit.StatusCritical, d.tr("未收到对端确认"), d.tr("本地已写出，但未收到对端确认")
@@ -72,14 +72,14 @@ func historySendStageLabel(stage string) string {
 	}
 }
 
-func (d *viewState) deliverySummary(sent, total int, hasExternal bool) string {
+func (d *Page) deliverySummary(sent, total int, hasExternal bool) string {
 	if hasExternal {
 		return fmt.Sprintf("%s %d/%d", d.tr("已发送"), sent, total)
 	}
 	return fmt.Sprintf(d.tr("已送达 %d/%d 台设备"), sent, total)
 }
 
-func (d *viewState) deliveryTargetMeta(t delivery.Target) (name string, icon desktopkit.IconName, external, offline bool) {
+func (d *Page) TargetMeta(t delivery.Target) (name string, icon desktopkit.IconName, external, offline bool) {
 	id := t.TargetID
 	if id == "" {
 		id = string(t.PeerID)
@@ -87,7 +87,7 @@ func (d *viewState) deliveryTargetMeta(t delivery.Target) (name string, icon des
 	external = t.TargetKind == engineapi.TargetGroup || t.TargetKind == engineapi.TargetRepository
 
 	var devInfo *engineapi.DeviceInfo
-	for _, dev := range d.live.Browse.Sources {
+	for _, dev := range d.browser.Sources {
 		if dev.ID != id && dev.DeviceID != id {
 			continue
 		}
@@ -97,7 +97,7 @@ func (d *viewState) deliveryTargetMeta(t delivery.Target) (name string, icon des
 		offline = id != "" && !dev.Online
 		break
 	}
-	for _, ch := range d.live.Devices.Channels() {
+	for _, ch := range d.host.Directory.Channels() {
 		if ch.ID == id {
 			external = true
 			if name == "" && ch.Name != "" {
@@ -125,8 +125,8 @@ func (d *viewState) deliveryTargetMeta(t delivery.Target) (name string, icon des
 	return name, icon, false, offline
 }
 
-func (d *viewState) deliveryTargetItem(idPrefix string, t delivery.Target) desktopkit.DeliveryTargetItem {
-	name, icon, external, offline := d.deliveryTargetMeta(t)
+func (d *Page) TargetItem(idPrefix string, t delivery.Target) desktopkit.DeliveryTargetItem {
+	name, icon, external, offline := d.TargetMeta(t)
 	retryTarget := delivery.RetryTarget(t, external)
 	if t.TransportRoute == engineapi.RouteLANDirect {
 		name += " · " + d.tr("局域网直传")
@@ -141,7 +141,7 @@ func (d *viewState) deliveryTargetItem(idPrefix string, t delivery.Target) deskt
 		Retryable:    retryTarget != "", RetryTarget: retryTarget,
 	}
 	if external {
-		item.Image = d.plugins.SyncImage(string(t.BackendID))
+		item.Image = d.host.SyncImage(string(t.BackendID))
 	}
 	formatBytes := func(p *engineapi.TransferProgress) string {
 		if p == nil || p.TotalBytes <= 0 {
@@ -211,21 +211,21 @@ func syncStateTone(s string) desktopkit.StatusTone {
 	}
 }
 
-func (d *viewState) historyBackendItems(v *browse.Entry) []desktopkit.DeliveryTargetItem {
+func (d *Page) historyBackendItems(v *browse.Entry) []desktopkit.DeliveryTargetItem {
 	items := make([]desktopkit.DeliveryTargetItem, 0, len(v.SyncBackends))
 	for _, backend := range v.SyncBackends {
 		if backend.BackendID == "" {
 			continue
 		}
-		name := d.channelDisplayName(backend.BackendID)
-		if pluginName := d.plugins.SyncName(backend.BackendID); pluginName != "" && pluginName != name {
+		name := d.host.ChannelName(backend.BackendID)
+		if pluginName := d.host.SyncName(backend.BackendID); pluginName != "" && pluginName != name {
 			name = pluginName + " · " + name
 		}
 		item := desktopkit.DeliveryTargetItem{
 			ID:     backend.BackendID,
 			Label:  name,
 			Icon:   desktopkit.IconLink,
-			Image:  d.plugins.SyncImage(backend.BackendID),
+			Image:  d.host.SyncImage(backend.BackendID),
 			Status: d.tr(syncStateLabel(backend.State)),
 			Tone:   syncStateTone(backend.State),
 		}
@@ -243,8 +243,8 @@ func (d *viewState) historyBackendItems(v *browse.Entry) []desktopkit.DeliveryTa
 	return items
 }
 
-func (d *viewState) renderDeliverySection(k desktopkit.Kit, v *browse.Entry, inDrawer bool, open *ui.Signal[bool]) {
-	revision := d.updates.history.Signal()
+func (d *Page) DeliveryCard(k desktopkit.Kit, v *browse.Entry, inDrawer bool, open *ui.Signal[bool]) {
+	revision := d.revision.Signal()
 	props := ui.NewMemoFunc(func() desktopkit.DeliveryCardProps {
 		revision.Get()
 		return d.deliveryCardProps(v)
@@ -257,18 +257,18 @@ func (d *viewState) renderDeliverySection(k desktopkit.Kit, v *browse.Entry, inD
 	})
 }
 
-func (d *viewState) deliveryCardProps(v *browse.Entry) desktopkit.DeliveryCardProps {
-	if op, ok := d.live.Delivery.Record(v.ID, v.SyncTargets); ok {
+func (d *Page) deliveryCardProps(v *browse.Entry) desktopkit.DeliveryCardProps {
+	if op, ok := d.host.Delivery.Record(v.ID, v.SyncTargets); ok {
 		items := make([]desktopkit.DeliveryTargetItem, 0, op.Count)
 		received, active, failed, discarded := 0, 0, 0, 0
 		hasExternal := false
 		hasCriticalFailure := false
 		for t := range op.Targets {
-			item := d.deliveryTargetItem(v.ID, t)
+			item := d.TargetItem(v.ID, t)
 			if item.Retryable {
-				_, paired := d.live.Devices.Peer(item.RetryTarget)
-				item.RetryBusy = d.live.Delivery.Retrying(item.ID, op.RequestID)
-				item.RetryDisabled = !paired || d.live.Delivery.Sending() && !item.RetryBusy
+				_, paired := d.host.Directory.Peer(item.RetryTarget)
+				item.RetryBusy = d.host.Delivery.Retrying(item.ID, op.RequestID)
+				item.RetryDisabled = !paired || d.host.Delivery.Sending() && !item.RetryBusy
 			}
 			hasExternal = hasExternal || item.External
 			items = append(items, item)
@@ -309,9 +309,9 @@ func (d *viewState) deliveryCardProps(v *browse.Entry) desktopkit.DeliveryCardPr
 			Tone:      headTone,
 			Items:     items,
 			OnRetry: func(target, itemID string) {
-				if target != "" && v.ID == d.live.Browse.Selected {
-					d.live.Delivery.Retry(d.live.Devices.Peers(), v.ID, target, itemID, v.SyncTargets, d.historySendFinished)
-					d.publishView()
+				if target != "" && v.ID == d.browser.Selected {
+					d.host.Delivery.Retry(d.host.Directory.Peers(), v.ID, target, itemID, v.SyncTargets, d.historySendFinished)
+					d.host.Publish()
 				}
 			},
 		}

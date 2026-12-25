@@ -75,7 +75,7 @@ The [history session](../../app/desktop/internal/desktopapp/history/session.go)
 accepts a query and the previous selection. It issues one result read for
 each settled edit. The serial owner discards obsolete completions, starts
 the last queued edit and resolves any activation received during the read.
-The [binding](../../app/desktop/internal/desktopui/live_history.go) applies
+The [binding](../../app/desktop/internal/desktopui/internal/history/live_history.go) applies
 the accepted page. It retains the existing metadata barrier, detail cache,
 scroll actions and startup observation points.
 

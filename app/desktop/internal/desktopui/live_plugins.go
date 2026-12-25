@@ -54,10 +54,7 @@ func (l *viewBinding) submitPlugin(job func(context.Context) func(), budget time
 }
 
 func (d *viewState) openPluginSettings(instanceID string) {
-	d.quickLook = false
-	d.tagsOpen = false
-	d.tagEditor = tagEditorState{}
-	d.actionResult = actionResultState{}
+	d.history.DismissDialogs()
 	d.confirm = nil
 	d.activateWorkspace("plugins")
 	d.plugins.Open(instanceID)

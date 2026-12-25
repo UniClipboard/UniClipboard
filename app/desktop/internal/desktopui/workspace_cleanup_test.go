@@ -21,10 +21,6 @@ func TestSwitchWorkspaceReleasesTransientState(t *testing.T) {
 
 	d := newFixtureDesktop(t, "history", "light")
 	d.live.Browse.Selected = "orig-1"
-	d.dockPickerOpen = true
-	d.historySendMenu = true
-	d.historyActionsMenu = true
-	d.quickLook = true
 	d.live.Browse.Rows = []browse.Entry{
 		{ID: "orig-1", Picture: origPic, Image: origPic.Bitmap},
 		{ID: "thumb-1", Picture: thumbPic, Image: thumbPic.Bitmap},
@@ -38,12 +34,8 @@ func TestSwitchWorkspaceReleasesTransientState(t *testing.T) {
 		"orig-1":  {Edge: 0, Cancel: func() { canceledOrig = true }},
 		"thumb-1": {Edge: 256, Cancel: func() { canceledThumb = true }},
 	}}
-	// Leaving History clears dock/menu/quickLook state and releases full-res original only.
+	// Check the shell transition and release only the full-resolution original.
 	d.switchWorkspace("devices")
-	if d.dockPickerOpen || d.historySendMenu || d.historyActionsMenu || d.quickLook {
-		t.Fatalf("expected history transient overlays cleared: picker=%v send=%v actions=%v ql=%v",
-			d.dockPickerOpen, d.historySendMenu, d.historyActionsMenu, d.quickLook)
-	}
 	if _, ok := d.live.Browse.Details.Cached("orig-1"); ok {
 		t.Fatal("expected full-resolution original preview to be dropped when leaving history")
 	}

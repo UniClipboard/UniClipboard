@@ -155,7 +155,7 @@ link_preview=false
 				return d.live.Browse.Items[id].ID == id
 			})
 			d.live.Browse.Layout = "list"
-			d.selectEntry(id)
+			d.history.Select(id)
 			wait(t, "show original and verification code in list and detail", func() bool {
 				view.Advance(20 * time.Millisecond)
 				v := d.live.Browse.Current()
@@ -164,12 +164,13 @@ link_preview=false
 			})
 			if enabled {
 				label := d.tr("验证码")
-				d.live.Browse.Layout, d.detailOpen, d.inspector = "grid", false, false
+				d.live.Browse.Layout = "grid"
+				d.history.CloseDetails()
 				view.Frame()
 				if _, ok := view.Find(code); !ok || !view.HasText(label) {
 					t.Fatal("grid card must display the verification code and its label")
 				}
-				d.detailOpen, d.inspector = true, true
+				d.history.OpenDetails()
 				wait(t, "show code and original in grid detail", func() bool {
 					view.Advance(20 * time.Millisecond)
 					return strings.Count(strings.Join(view.Texts(), "\n"), "\n"+code+"\n") >= 2 && slices.Contains(view.Texts(), body)
@@ -240,11 +241,11 @@ link_preview=false
 					view.Advance(20 * time.Millisecond)
 					return d.live.Browse.Items[id].ID == id
 				})
-				d.selectEntry(id)
+				d.history.Select(id)
 				wait(t, "open "+label, func() bool {
 					view.Advance(20 * time.Millisecond)
 					v := d.live.Browse.Current()
-					return v != nil && v.ID == id && d.detailCached(id) && !d.live.Browse.DetailBusy && (label == "" || view.HasText(label))
+					return v != nil && v.ID == id && d.live.Browse.DetailCached(id) && !d.live.Browse.DetailBusy && (label == "" || view.HasText(label))
 				})
 			}
 			if !enabled {

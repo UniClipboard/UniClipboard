@@ -354,7 +354,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	l := d.live
 	window := func(first, last int) {
 		t.Helper()
-		d.selectEntry(d.live.Browse.Rows[first].ID)
+		d.history.Select(d.live.Browse.Rows[first].ID)
 		l.Browse.Prefetch(d.live.Browse.Rows, first, last)
 		wait("prefetch window", func() bool {
 			l.advance(d)
@@ -375,7 +375,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	}
 	serialBefore := l.Browse.ContentRevision
 	for i := 20; i <= 39; i++ {
-		d.selectEntry(d.live.Browse.Rows[i].ID)
+		d.history.Select(d.live.Browse.Rows[i].ID)
 		l.Browse.LoadDetail()
 		if l.Browse.DetailBusy || d.live.Browse.Current().Text == "" {
 			t.Fatal("prefetched selection is not immediately ready")
@@ -399,7 +399,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		t.Fatal("reverse scroll did not refill top window")
 	}
 	// Keep the active detail while its list row leaves the prefetch window.
-	d.selectEntry(d.live.Browse.Rows[0].ID)
+	d.history.Select(d.live.Browse.Rows[0].ID)
 	l.Browse.Prefetch(d.live.Browse.Rows, 40, 49)
 	wait("active detail retained", func() bool {
 		l.advance(d)
@@ -556,7 +556,8 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		wait("same "+dim+" relaxation count", func() bool {
 			l.advance(d)
 			quick.Poll()
-			l.Browse.History.RequestCounts(d.searchRelaxationQueries())
+			_, trials := d.live.Browse.Filters().RelaxationTrials()
+			l.Browse.History.RequestCounts(trials)
 			mainOptions, panelOptions := d.live.Browse.ActiveRelaxations(), quick.Relaxations()
 			return slices.ContainsFunc(mainOptions, matches) && slices.ContainsFunc(panelOptions, matches)
 		})
@@ -770,8 +771,8 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		wait(label, func() bool { favoriteView.live.advance(favoriteView); return ready() })
 	}
 	spin("production history", func() bool { return favoriteView.live.Browse.Loaded && !favoriteView.live.Browse.Loading })
-	favoriteView.selectEntry(favoriteID)
-	favoriteView.togglePin()
+	favoriteView.history.Select(favoriteID)
+	favoriteView.history.TogglePin()
 	spin("favorite saved", func() bool {
 		return !favoriteView.live.Busy && !favoriteView.live.Browse.Loading && favoriteView.live.Browse.Current() != nil && favoriteView.live.Browse.Current().Pinned
 	})
@@ -784,7 +785,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	if err != nil || !slices.Contains(favorite.Tags, "favorite") {
 		t.Fatal("favorite must persist as the reserved history tag", err)
 	}
-	favoriteView.setEntryTags(favoriteID, []string{"acceptance-visible"})
+	favoriteView.history.SetTags(favoriteID, []string{"acceptance-visible"})
 	spin("ordinary tag edit preserves favorite", func() bool {
 		entry := favoriteView.live.Browse.Current()
 		return !favoriteView.live.Busy && !favoriteView.live.Browse.Loading && entry != nil && entry.Pinned && slices.Contains(entry.Tags, "acceptance-visible")
@@ -809,19 +810,19 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	}
 	editFixtureSearch(favoriteView.live.Browse, "#favorite acceptance")
 	spin("explicit favorite token", func() bool {
-		items := favoriteView.filtered()
+		items := favoriteView.live.Browse.VisibleRows()
 		return !favoriteView.live.Browse.Loading && len(items) == 1 && items[0].ID == favoriteID
 	})
 	// A pending exact token must not re-add the favorite filter when
 	// previewing removal of the already selected suggestion.
 	editFixtureSearch(favoriteView.live.Browse, "favorite acceptance #favorite")
 	spin("favorite suggestion count", func() bool {
-		presentation := favoriteView.historySearchPresentation()
-		return len(presentation.suggestions) == 1 && presentation.suggestions[0].Selected && presentation.suggestions[0].Detail == fmt.Sprintf(favoriteView.tr("%d 项"), 2)
+		presentation := favoriteView.history.SearchPresentation()
+		return len(presentation.Suggestions) == 1 && presentation.Suggestions[0].Selected && presentation.Suggestions[0].Detail == fmt.Sprintf(favoriteView.tr("%d 项"), 2)
 	})
 	favoriteView.live.Browse.Search.Apply(favoriteView.live.Browse, 0)
 	spin("favorite suggestion removal", func() bool {
-		return !favoriteView.live.Browse.Loading && len(favoriteView.filtered()) == 2
+		return !favoriteView.live.Browse.Loading && len(favoriteView.live.Browse.VisibleRows()) == 2
 	})
 	checks = append(checks, "removing a selected favorite suggestion matches the prospective count")
 	favoriteDesktop.Close()
@@ -834,13 +835,13 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	favoriteView.live.Browse.Scope.Value = "pinned"
 	favoriteView.live.Browse.Search.Query = "favorite acceptance"
 	spin("favorite filter after restart", func() bool {
-		items := favoriteView.filtered()
+		items := favoriteView.live.Browse.VisibleRows()
 		return favoriteView.live.Browse.Loaded && !favoriteView.live.Browse.Loading && len(items) == 1 && items[0].ID == favoriteID && items[0].Pinned
 	})
-	favoriteView.selectEntry(favoriteID)
-	favoriteView.togglePin()
+	favoriteView.history.Select(favoriteID)
+	favoriteView.history.TogglePin()
 	spin("removed favorite disappears from scope", func() bool {
-		return !favoriteView.live.Busy && !favoriteView.live.Browse.Loading && len(favoriteView.filtered()) == 0 && favoriteView.live.Browse.Current() == nil
+		return !favoriteView.live.Busy && !favoriteView.live.Browse.Loading && len(favoriteView.live.Browse.VisibleRows()) == 0 && favoriteView.live.Browse.Current() == nil
 	})
 	favorite, err = client.GetHistory(ctx, favoriteID)
 	if err != nil || slices.Contains(favorite.Tags, "favorite") || !slices.Contains(favorite.Tags, "acceptance-visible") {

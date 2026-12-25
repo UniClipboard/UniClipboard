@@ -94,8 +94,8 @@ func scenarioSourceApplication(t *testing.T) {
 						legacy.Text = "Legacy content"
 						d.live.Browse.Rows = []browse.Entry{v, legacy}
 						d.live.Browse.Sources = append(d.live.Browse.Sources, browse.Source{ID: item.DeviceID, Name: "Workstation", Online: true})
-						d.selectEntry(v.ID)
-						d.detailOpen = true
+						d.history.Select(v.ID)
+						d.history.OpenDetails()
 						tt := ui.NewTesterWith(func() { d.view() }, float32(width), 720, ui.TesterOptions{Dark: theme == "dark"})
 						proof.Capture(t, tt)
 						var normalTimeWidth float32
@@ -176,7 +176,7 @@ func scenarioSourceApplication(t *testing.T) {
 				b.Title = "Without application"
 				b.Text = "Second fixture"
 				d.live.Browse.Rows = []browse.Entry{a, b}
-				d.selectEntry(a.ID)
+				d.history.Select(a.ID)
 				tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				if _, ok := tt.AccessByRole(ui.RoleGroup, "来源应用"); !ok {

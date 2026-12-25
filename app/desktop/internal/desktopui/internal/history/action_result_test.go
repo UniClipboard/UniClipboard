@@ -1,4 +1,4 @@
-package desktopui
+package history
 
 import (
 	"context"
@@ -14,7 +14,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
@@ -179,70 +178,63 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	defer func() { _ = srv.Close() }()
 	go func() { _ = srv.Serve(ln) }()
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	live := fixtureBinding(&fixtureOptions{
-		ctx:     ctx,
-		client:  api.NewClient(socket),
-		jobs:    make(chan func(context.Context) func(), 4),
-		results: make(chan func(), 4),
-
-		items: map[string]api.HistoryItem{
-			"code": {ID: "code", Kind: "text"},
+	d := historyFixture(t, api.NewClient(socket))
+	live := d.live
+	d.app.Jobs = make(chan func(context.Context) func(), 4)
+	d.app.Results = make(chan func(), 4)
+	d.browser.Items = map[string]api.HistoryItem{
+		"code": {ID: "code", Kind: "text"},
+	}
+	d.actions = []api.Action{
+		{
+			Key:         "unic.wenshushu/share",
+			PluginID:    "unic.wenshushu",
+			Title:       "通过文叔叔临时分享",
+			Accepts:     []string{"text", "image", "files"},
+			Placements:  []string{plugin.ActionPlacementHistoryItemMenu, plugin.ActionPlacementHistoryToolbar},
+			PostActions: []string{plugin.ActionPostCopy, plugin.ActionPostPresent},
 		},
-		actions: []api.Action{
-			{
-				Key:         "unic.wenshushu/share",
-				PluginID:    "unic.wenshushu",
-				Title:       "通过文叔叔临时分享",
-				Accepts:     []string{"text", "image", "files"},
-				Placements:  []string{plugin.ActionPlacementHistoryItemMenu, plugin.ActionPlacementHistoryToolbar},
-				PostActions: []string{plugin.ActionPostCopy, plugin.ActionPostPresent},
-			},
-			{
-				Key:         "unic.wormhole/share",
-				PluginID:    "unic.wormhole",
-				Title:       "通过 Wormhole 临时分享",
-				Accepts:     []string{"text", "image", "files"},
-				Placements:  []string{plugin.ActionPlacementHistoryItemMenu, plugin.ActionPlacementHistoryToolbar},
-				PostActions: []string{plugin.ActionPostCopy, plugin.ActionPostPresent},
-			},
-			{
-				Key:         "example.preview/local",
-				PluginID:    "example.preview",
-				Title:       "本地预览链接",
-				Accepts:     []string{"text"},
-				Placements:  []string{plugin.ActionPlacementHistoryItemMenu},
-				PostActions: []string{plugin.ActionPostPresent},
-			},
-			{
-				Key:         "example.translate/zh",
-				PluginID:    "example.translate",
-				Title:       "翻译为中文",
-				Accepts:     []string{"text"},
-				Placements:  []string{plugin.ActionPlacementHistoryItemMenu},
-				PostActions: []string{plugin.ActionPostPresent},
-			},
-			{
-				Key:         "example.archive/none",
-				PluginID:    "example.archive",
-				Title:       "仅归档",
-				Accepts:     []string{"text"},
-				Placements:  []string{plugin.ActionPlacementHistoryItemMenu},
-				PostActions: []string{plugin.ActionPostNone},
-			},
+		{
+			Key:         "unic.wormhole/share",
+			PluginID:    "unic.wormhole",
+			Title:       "通过 Wormhole 临时分享",
+			Accepts:     []string{"text", "image", "files"},
+			Placements:  []string{plugin.ActionPlacementHistoryItemMenu, plugin.ActionPlacementHistoryToolbar},
+			PostActions: []string{plugin.ActionPostCopy, plugin.ActionPostPresent},
 		},
-	})
-	session := historyapp.New(ctx, fixtureSession(live).Client, false, live.Events.Post)
-	live.Browse.History = &session
-	go fixtureSession(live).Work()
+		{
+			Key:         "example.preview/local",
+			PluginID:    "example.preview",
+			Title:       "本地预览链接",
+			Accepts:     []string{"text"},
+			Placements:  []string{plugin.ActionPlacementHistoryItemMenu},
+			PostActions: []string{plugin.ActionPostPresent},
+		},
+		{
+			Key:         "example.translate/zh",
+			PluginID:    "example.translate",
+			Title:       "翻译为中文",
+			Accepts:     []string{"text"},
+			Placements:  []string{plugin.ActionPlacementHistoryItemMenu},
+			PostActions: []string{plugin.ActionPostPresent},
+		},
+		{
+			Key:         "example.archive/none",
+			PluginID:    "example.archive",
+			Title:       "仅归档",
+			Accepts:     []string{"text"},
+			Placements:  []string{plugin.ActionPlacementHistoryItemMenu},
+			PostActions: []string{plugin.ActionPostNone},
+		},
+	}
+	go d.app.Work()
 
-	drain := func(t *testing.T, d *viewState) {
+	drain := func(t *testing.T, d *historySurface) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for d.live.Busy && time.Now().Before(deadline) {
 			select {
-			case apply := <-fixtureSession(d.live).Results:
+			case apply := <-d.app.Results:
 				apply()
 			case <-time.After(10 * time.Millisecond):
 			}
@@ -253,16 +245,14 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	}
 
 	// 1. copy + present: passes Apply=true, opens modal with URL + copied badge + Open Link + Re-copy.
-	d := newFixtureDesktop(t, "history", "dark")
-	d.live.Browse.Layout = "grid"
-	live.Browse.RequestedKey = d.live.Browse.QueryKey()
-	live.Browse.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
-
-	d.attachFixture(live)
+	d.dark = true
+	d.browser.Layout = "grid"
+	d.browser.RequestedKey = d.browser.QueryKey()
+	d.app.History.Schedule(time.Now().Add(time.Hour))
 	var openedURL string
 	d.live.Browse.OpenURL = func(u string) error { openedURL = u; return nil }
 
-	d.runHistoryAction("code", "unic.wenshushu/share")
+	d.RunAction("code", "unic.wenshushu/share")
 	req := <-reqs
 	if !req.in.Apply || !req.in.CancelOnContext {
 		t.Fatalf("share action request = %+v, want Apply=true CancelOnContext=true", req.in)
@@ -271,11 +261,11 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	if !d.actionResult.open || !d.actionResult.copied || d.actionResult.url != "https://wss.ink/f/demo2026share" || d.actionResult.qr == nil {
 		t.Fatalf("unexpected share actionResult: %+v", d.actionResult)
 	}
-	live.Browse.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
+	d.app.History.Schedule(time.Now().Add(time.Hour))
 	live.Message = ""
 	live.Browse.Problem = ""
 
-	tt := ui.NewTesterWith((&Desktop{d: d}).View, 1180, 760, ui.TesterOptions{Dark: true})
+	tt := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: true})
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	tt.Advance(300 * time.Millisecond)
 	if snapDir := os.Getenv("UNIC_GRID_SNAP_DIR"); snapDir != "" {
@@ -324,7 +314,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	tt.Close()
 
 	// 1b. Wormhole URL with #fragment keeps the full link and shows QR code by default.
-	d.runHistoryAction("code", "unic.wormhole/share")
+	d.RunAction("code", "unic.wormhole/share")
 	req = <-reqs
 	if !req.in.Apply || !req.in.CancelOnContext {
 		t.Fatalf("wormhole action request = %+v, want Apply=true CancelOnContext=true", req.in)
@@ -333,11 +323,11 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	if !d.actionResult.open || d.actionResult.url != "https://wormhole.app/demo123#secretKeyFragment" || d.actionResult.qr == nil {
 		t.Fatalf("unexpected wormhole actionResult: %+v", d.actionResult)
 	}
-	live.Browse.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
+	d.app.History.Schedule(time.Now().Add(time.Hour))
 	live.Message = ""
 	live.Browse.Problem = ""
-	d.theme = "light"
-	ttLight := ui.NewTesterWith((&Desktop{d: d}).View, 1180, 760, ui.TesterOptions{Dark: false})
+	d.dark = false
+	ttLight := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: false})
 	ttLight.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	ttLight.Advance(300 * time.Millisecond)
 	if _, ok := ttLight.AccessByRole(ui.RoleImage, "链接二维码"); !ok {
@@ -357,20 +347,20 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 		}
 	}
 	ttLight.Close()
-	d.theme = "dark"
+	d.dark = true
 	d.actionResult = actionResultState{}
 
 	// 1c. Loopback URL keeps Open Link button but omits the phone QR code.
-	d.runHistoryAction("code", "example.preview/local")
+	d.RunAction("code", "example.preview/local")
 	<-reqs
 	drain(t, d)
 	if !d.actionResult.open || d.actionResult.url != "http://127.0.0.1:8080/preview" || d.actionResult.qr != nil {
 		t.Fatalf("unexpected loopback actionResult: %+v", d.actionResult)
 	}
-	live.Browse.History.(*historyapp.Session).Schedule(time.Now().Add(time.Hour))
+	d.app.History.Schedule(time.Now().Add(time.Hour))
 	live.Message = ""
 	live.Browse.Problem = ""
-	ttLocal := ui.NewTesterWith((&Desktop{d: d}).View, 1180, 760, ui.TesterOptions{Dark: true})
+	ttLocal := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: true})
 	ttLocal.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	ttLocal.Advance(300 * time.Millisecond)
 	if ttLocal.HasText("使用手机扫码打开链接") {
@@ -387,7 +377,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	ttLocal.Close()
 
 	// 2. present-only (no copy): passes Apply=false, opens modal without copied badge, QR code, or Open Link for non-URL text.
-	d.runHistoryAction("code", "example.translate/zh")
+	d.RunAction("code", "example.translate/zh")
 	req = <-reqs
 	if req.in.Apply {
 		t.Fatalf("present-only action unexpectedly set Apply=true")
@@ -399,7 +389,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	d.actionResult = actionResultState{}
 
 	// 3. none: passes Apply=false, shows neither dialog nor toast.
-	d.runHistoryAction("code", "example.archive/none")
+	d.RunAction("code", "example.archive/none")
 	req = <-reqs
 	if req.in.Apply {
 		t.Fatalf("none post_action unexpectedly set Apply=true")

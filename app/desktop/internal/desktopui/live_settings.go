@@ -2,7 +2,6 @@ package desktopui
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"runtime"
 
@@ -33,7 +32,7 @@ func (d *viewState) bindSettingsSessions() {
 			}
 		},
 		ReadDialogs: func() uint64 { return d.updates.dialogs.Signal().Get() },
-		Edit:        d.editSettingsThen, Confirm: d.ask, DismissConfirmation: func() { d.confirm = nil }, ClearHistory: d.clearAllHistory,
+		Edit:        d.editSettingsThen, Confirm: d.ask, DismissConfirmation: func() { d.confirm = nil }, ClearHistory: func(failedRead func()) { d.history.Clear(failedRead) },
 		ErrorMessage: l.ErrorMessage, Reason: l.Reason, ReportConflict: func(text string) { l.Message = text },
 		Peers: l.Devices.Peers, Tags: d.settingsTags, TagLabel: d.live.Browse.TagLabel, Translate: d.tr,
 		Language: d.live.Browse.CurrentLanguage, UpdateChannel: d.currentUpdateChannel, Version: d.versionParts, Toasts: &d.live.Toasts,
@@ -179,26 +178,4 @@ func (d *viewState) requestStopServiceAndQuit() {
 			}
 		})
 	})
-}
-
-func (d *viewState) clearAllHistory(failedRead func()) {
-	l := d.live
-	if l == nil || l.Busy {
-		return
-	}
-	if l.Storage.Clear(l.EnqueueWithin, l.Browse.History, failedRead, func(deleted, total int, failed bool) {
-		l.StopBusy()
-		switch {
-		case failed && total > 0:
-			d.live.ToastError(fmt.Sprintf(d.tr("清空历史失败。已处理 %d/%d 条，请重试。"), deleted, total), desktopkit.ToastOptions{ID: "history-clear"})
-		case failed:
-			d.live.ToastError(d.tr("无法清空历史。请重试。"), desktopkit.ToastOptions{ID: "history-clear"})
-		case total == 0:
-			d.toastInfo(d.tr("没有可清空的历史记录。"), desktopkit.ToastOptions{ID: "history-clear"})
-		default:
-			d.live.ToastSuccess(fmt.Sprintf(d.tr("已删除 %d 条历史记录。"), deleted), desktopkit.ToastOptions{ID: "history-clear"})
-		}
-	}) {
-		l.StartBusy("正在处理…")
-	}
 }

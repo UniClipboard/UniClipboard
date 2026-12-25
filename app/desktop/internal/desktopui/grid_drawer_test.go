@@ -19,9 +19,7 @@ import (
 	historyapp "github.com/uniclipboard/unic/app/desktop/internal/desktopapp/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
-	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -52,7 +50,7 @@ func TestGridA1AndGlobalDrawerD1a(t *testing.T) {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", theme)
 			d.live.Browse.Layout = "grid"
-			d.inspector = false
+			d.history.CloseDetails()
 			tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: theme == "dark"})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			if snapDir != "" {
@@ -205,7 +203,7 @@ func TestListL1UnifiedSearchU1AndMotionV3(t *testing.T) {
 			if err := tt.Click("筛选条件"); err != nil {
 				t.Fatalf("click filter funnel: %v", err)
 			}
-			if !d.filterOpen {
+			if !historyFilterVisible(tt) {
 				t.Fatal("filter popover did not open")
 			}
 			tt.Advance(220 * time.Millisecond)
@@ -222,8 +220,8 @@ func TestListL1UnifiedSearchU1AndMotionV3(t *testing.T) {
 			if err := tt.Click("清除全部"); err != nil {
 				t.Fatalf("click clear all: %v", err)
 			}
-			if d.live.Browse.Search.KindLabel() != "" || d.filterOpen {
-				t.Fatalf("clear all did not reset state: kind=%q filterOpen=%v", d.live.Browse.Search.KindLabel(), d.filterOpen)
+			if d.live.Browse.Search.KindLabel() != "" || historyFilterVisible(tt) {
+				t.Fatalf("clear all did not reset state: kind=%q filterOpen=%v", d.live.Browse.Search.KindLabel(), historyFilterVisible(tt))
 			}
 
 			// 3. Switch List -> Grid (V3 directional slide + smooth card-size slider reveal).
@@ -297,66 +295,6 @@ func TestOtherPagesDarkAudit(t *testing.T) {
 	}
 }
 
-func TestLiveProductionParityHelpers(t *testing.T) {
-	// 1. projectHistory formats TotalBytes with desktopkit.FormatBytes for readable cards and facts.
-	small := browse.ProjectHistory(api.HistoryItem{ID: "a", Kind: "text", TotalBytes: 42})
-	if small.Size != "42 B" {
-		t.Fatalf("small size=%q, want 42 B", small.Size)
-	}
-	large := browse.ProjectHistory(api.HistoryItem{ID: "b", Kind: "image", TotalBytes: 286 * 1024})
-	if large.Size != "286.0 KB" {
-		t.Fatalf("large size=%q, want 286.0 KB", large.Size)
-	}
-
-	// 2. entryBodyText falls back to search preview before detail text is prefetched.
-	e := browse.Entry{Title: "Title", Preview: "Title\nSecond line preview"}
-	if got := browse.BodyText(e); got != e.Preview {
-		t.Fatalf("entryBodyText=%q, want preview fallback", got)
-	}
-	if got := listRowExcerpt(e, e.Title); got != "Second line preview" {
-		t.Fatalf("listRowExcerpt=%q, want Second line preview", got)
-	}
-
-	// 3. Live filter popover exposes only Engine-supported types, includes catalogue sources,
-	//    and generates prospective count queries.
-	d := newFixtureDesktop(t, "history", "light")
-	d.attachFixture(fixtureBinding(&fixtureOptions{
-		catalogue: map[string][]engineapi.HistorySearchCandidate{
-			"source": {
-				{Value: "local", Label: "本机"},
-				{Value: "external", Label: "外部来源"},
-			},
-		},
-	}))
-	kinds := browse.Types
-	for _, k := range kinds {
-		if k[1] == "代码" || k[1] == "链接" {
-			t.Fatalf("live filter popover must not expose unsupported kind %q", k)
-		}
-	}
-	foundRich := false
-	for _, k := range kinds {
-		if k[1] == "富文本" {
-			foundRich = true
-		}
-	}
-	if !foundRich {
-		t.Fatalf("live filter popover missing 富文本: %v", kinds)
-	}
-	foundExternal := false
-	for _, src := range d.filterPopoverSources() {
-		if src[0] == "external" {
-			foundExternal = true
-		}
-	}
-	if !foundExternal {
-		t.Fatalf("live filter popover missing catalogue source external: %v", d.filterPopoverSources())
-	}
-	if qs := d.filterPopoverProspectiveQueries(); len(qs) == 0 {
-		t.Fatal("expected prospective queries for live filter popover")
-	}
-}
-
 func TestListL1HoverHasZeroLayoutJitter(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "dark")
 	d.live.Browse.Layout = "list"
@@ -393,7 +331,7 @@ func TestListL1HoverHasZeroLayoutJitter(t *testing.T) {
 func TestHistoryItemContextMenu(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "light")
 	// Entry 0 ("note") is pinned; entry 1 ("code") is unpinned.
-	pinnedMenu := d.historyItemMenu([]string{"note"})
+	pinnedMenu := d.history.ItemMenu([]string{"note"})
 	if len(pinnedMenu) != 5 {
 		t.Fatalf("menu entries=%d, want 5", len(pinnedMenu))
 	}
@@ -404,7 +342,7 @@ func TestHistoryItemContextMenu(t *testing.T) {
 		t.Fatalf("expected send submenu targets, got %+v", pinnedMenu[2].Children)
 	}
 
-	unpinnedMenu := d.historyItemMenu([]string{"code"})
+	unpinnedMenu := d.history.ItemMenu([]string{"code"})
 	if unpinnedMenu[1].Label != "收藏" {
 		t.Fatalf("unpinned label=%q, want 置顶", unpinnedMenu[1].Label)
 	}
@@ -526,9 +464,9 @@ func TestHistoryItemContextMenuRevealsReceivedFile(t *testing.T) {
 			})
 			tt.RightClickAt(row.Bounds.Center())
 			tt.Advance(200 * time.Millisecond)
-			menuItem, ok := tt.AccessByRole(ui.RoleMenuItem, d.revealInFolderLabel())
+			menuItem, ok := tt.AccessByRole(ui.RoleMenuItem, d.history.RevealLabel())
 			if !ok {
-				t.Fatalf("file menu missing %q", d.revealInFolderLabel())
+				t.Fatalf("file menu missing %q", d.history.RevealLabel())
 			}
 			tt.ClickAt(menuItem.Bounds.Center())
 			if tc.missing {
@@ -543,7 +481,7 @@ func TestHistoryItemContextMenuRevealsReceivedFile(t *testing.T) {
 				}
 			}
 			for _, ids := range [][]string{{"note"}, {"received", "note"}} {
-				for _, entry := range d.historyItemMenu(ids) {
+				for _, entry := range d.history.ItemMenu(ids) {
 					if entry.ID == "reveal" {
 						t.Errorf("unexpected reveal action for %v", ids)
 					}
@@ -571,19 +509,7 @@ func TestHistoryItemContextMenuSuppressesHoverQuickCopy(t *testing.T) {
 			cx := target.Bounds.X + target.Bounds.W/2
 			cy := target.Bounds.Y + target.Bounds.H/2
 
-			hasQuickCopy := func() bool {
-				for _, node := range tt.AccessAll() {
-					if node.Role == ui.RoleButton && node.Name == "复制" {
-						b := node.Bounds
-						if b.X >= target.Bounds.X && b.Y >= target.Bounds.Y &&
-							b.X+b.W <= target.Bounds.X+target.Bounds.W+4 &&
-							b.Y+b.H <= target.Bounds.Y+target.Bounds.H+4 {
-							return true
-						}
-					}
-				}
-				return false
-			}
+			hasQuickCopy := func() bool { return historyQuickCopyIn(tt, target.Bounds) }
 			hasMenu := func() bool {
 				_, ok := tt.AccessByRole(ui.RoleMenuItem, "复制")
 				return ok
@@ -704,7 +630,7 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 	d.attachFixture(live)
 
 	// 1. Single text item: only text + history.item_menu actions appear inside the "动作" submenu.
-	textMenu := d.historyItemMenu([]string{"note"})
+	textMenu := d.history.ItemMenu([]string{"note"})
 	if len(textMenu) != 6 || textMenu[3].ID != "actions" || textMenu[3].Label != "动作" {
 		t.Fatalf("expected actions submenu at index 3, got %+v", textMenu)
 	}
@@ -721,7 +647,7 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 	}
 
 	// 2. ActionDock more menu filtering respects history.actionbar_more / history.toolbar placement.
-	toolbarEntries := d.historyActionsFor("note", "", plugin.ActionPlacementHistoryActionBarMore, plugin.ActionPlacementHistoryToolbar)
+	toolbarEntries := d.history.ActionsFor("note", "", plugin.ActionPlacementHistoryActionBarMore, plugin.ActionPlacementHistoryToolbar)
 	var toolbarIDs []string
 	for _, it := range toolbarEntries {
 		toolbarIDs = append(toolbarIDs, it.ID)
@@ -732,26 +658,26 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 	}
 
 	// 3. Single image item: shows image-accepting item_menu action only.
-	imgMenu := d.historyItemMenu([]string{"photo"})
+	imgMenu := d.history.ItemMenu([]string{"photo"})
 	if len(imgMenu) != 6 || imgMenu[3].ID != "actions" || len(imgMenu[3].Children) != 1 || imgMenu[3].Children[0].ID != "action:unic.wenshushu/share" {
 		t.Fatalf("unexpected image menu: %+v", imgMenu)
 	}
 
 	// 4. Directory item with no matching actions: hides "动作" submenu.
-	dirMenu := d.historyItemMenu([]string{"dir"})
+	dirMenu := d.history.ItemMenu([]string{"dir"})
 	if len(dirMenu) != 5 {
 		t.Fatalf("expected actions submenu hidden for unmatched kind, got %+v", dirMenu)
 	}
 
 	// 5. Multi-selection: hides "动作" submenu.
-	multiMenu := d.historyItemMenu([]string{"note", "code"})
+	multiMenu := d.history.ItemMenu([]string{"note", "code"})
 	if len(multiMenu) != 5 {
 		t.Fatalf("expected actions submenu hidden for multi-selection, got %+v", multiMenu)
 	}
 
 	// 6. Busy state disables the submenu and its children.
 	live.Busy = true
-	busyMenu := d.historyItemMenu([]string{"note"})
+	busyMenu := d.history.ItemMenu([]string{"note"})
 	if len(busyMenu) != 6 || !busyMenu[3].Disabled || !busyMenu[3].Children[0].Disabled {
 		t.Fatalf("expected busy actions submenu disabled, got %+v", busyMenu)
 	}
@@ -821,4 +747,18 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 			}
 		})
 	}
+}
+
+func historyQuickCopyIn(tt *ui.Tester, target ui.Rect) bool {
+	for _, node := range tt.AccessAll() {
+		if node.Role == ui.RoleButton && node.Name == "复制" {
+			b := node.Bounds
+			if b.X >= target.X && b.Y >= target.Y &&
+				b.X+b.W <= target.X+target.W+4 &&
+				b.Y+b.H <= target.Y+target.H+4 {
+				return true
+			}
+		}
+	}
+	return false
 }

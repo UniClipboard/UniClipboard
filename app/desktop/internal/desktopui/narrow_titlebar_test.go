@@ -160,12 +160,12 @@ func TestNarrowTitlebarWindowsAllActionsAndDetail(t *testing.T) {
 					}
 
 					// Open single-pane detail view (adds Back icon button) and verify still zero overlap.
-					d.detailOpen = true
+					d.history.OpenDetails()
 					d.publishView()
 					tt.Frame()
 					assertToolbarNoOverlap(t, tt, "工具栏", float32(width))
 					saveOptionalCapture(t, tt, "win-600-"+theme+"-detail-back")
-					d.detailOpen = false
+					d.history.CloseDetails()
 					d.publishView()
 					tt.Frame()
 				}
@@ -218,14 +218,14 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	// 3. Type query, then open Filter popover inside takeover: takeover must stay open.
 	tt.Type("HTTP 服务示例")
 	settleFixtureHistory(t, tt, d)
-	if d.live.Browse.Search.Query != "HTTP 服务示例" || len(d.filtered()) != 1 {
-		t.Fatalf("expected query HTTP 服务示例 -> 1 match, got query=%q len=%d", d.live.Browse.Search.Query, len(d.filtered()))
+	if d.live.Browse.Search.Query != "HTTP 服务示例" || len(d.live.Browse.VisibleRows()) != 1 {
+		t.Fatalf("expected query HTTP 服务示例 -> 1 match, got query=%q len=%d", d.live.Browse.Search.Query, len(d.live.Browse.VisibleRows()))
 	}
 	if err := tt.Click("筛选条件"); err != nil {
 		t.Fatal(err)
 	}
-	if !d.filterOpen || !d.narrowSearchOpen {
-		t.Fatalf("expected filter popover & takeover open: filterOpen=%v narrowSearchOpen=%v", d.filterOpen, d.narrowSearchOpen)
+	if !historyFilterVisible(tt) || !historySearchExpanded(tt) {
+		t.Fatalf("expected filter popover & takeover open: filterOpen=%v narrowSearchOpen=%v", historyFilterVisible(tt), historySearchExpanded(tt))
 	}
 	saveOptionalCapture(t, tt, "win-600-dark-takeover-filter")
 	chip, ok := tt.AccessByRole(ui.RoleButton, "文本")
@@ -233,8 +233,8 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 		t.Fatal("filter chip 文本 missing")
 	}
 	tt.ClickAt(ui.Point{X: chip.Bounds.X + chip.Bounds.W/2, Y: chip.Bounds.Y + chip.Bounds.H/2})
-	if d.live.Browse.Search.KindLabel() != "文本" || !d.narrowSearchOpen {
-		t.Fatalf("filter chip did not keep takeover open: kind=%q narrowSearchOpen=%v", d.live.Browse.Search.KindLabel(), d.narrowSearchOpen)
+	if d.live.Browse.Search.KindLabel() != "文本" || !historySearchExpanded(tt) {
+		t.Fatalf("filter chip did not keep takeover open: kind=%q narrowSearchOpen=%v", d.live.Browse.Search.KindLabel(), historySearchExpanded(tt))
 	}
 
 	// 4. Clicking collapse button exits takeover while preserving query & filter, showing active indicator.
@@ -242,8 +242,8 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(200 * time.Millisecond)
-	if d.narrowSearchOpen || d.filterOpen {
-		t.Fatalf("collapse button did not close takeover/filter: narrowSearchOpen=%v filterOpen=%v", d.narrowSearchOpen, d.filterOpen)
+	if historySearchExpanded(tt) || historyFilterVisible(tt) {
+		t.Fatalf("collapse button did not close takeover/filter: narrowSearchOpen=%v filterOpen=%v", historySearchExpanded(tt), historyFilterVisible(tt))
 	}
 	if d.live.Browse.Search.Query != "HTTP 服务示例" || d.live.Browse.Search.KindLabel() != "文本" {
 		t.Fatalf("collapsing narrow takeover lost active search/filter: query=%q kind=%q", d.live.Browse.Search.Query, d.live.Browse.Search.KindLabel())
@@ -258,7 +258,7 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	// 5. Cmd/Ctrl+F re-opens takeover with existing query & filter intact.
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Advance(200 * time.Millisecond)
-	if !d.narrowSearchOpen {
+	if !historySearchExpanded(tt) {
 		t.Fatal("Cmd+F did not reopen narrow search takeover")
 	}
 	if active, _ := tt.TextInputActive(); !active {
@@ -270,12 +270,12 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	if d.live.Browse.Search.Query != "" || d.live.Browse.Search.KindLabel() != "" {
 		t.Fatalf("first Escape should clear active query/filter: query=%q kind=%q", d.live.Browse.Search.Query, d.live.Browse.Search.KindLabel())
 	}
-	if !d.narrowSearchOpen {
+	if !historySearchExpanded(tt) {
 		t.Fatal("first Escape clearing query should keep search takeover open")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(200 * time.Millisecond)
-	if d.narrowSearchOpen {
+	if historySearchExpanded(tt) {
 		t.Fatal("second Escape on empty search should collapse takeover")
 	}
 	assertToolbarNoOverlap(t, tt, "工具栏", 600)
@@ -290,7 +290,7 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(200 * time.Millisecond)
-	if d.narrowSearchOpen {
+	if historySearchExpanded(tt) {
 		t.Fatal("clicking list item outside search should collapse narrow takeover")
 	}
 	if d.live.Browse.Search.Query != "HTTP" {
@@ -308,12 +308,12 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	}
 	tt.Resize(600, 480)
 	tt.Frame()
-	if !d.narrowSearchOpen {
+	if !historySearchExpanded(tt) {
 		t.Fatal("shrinking from focused wide search to narrow should preserve search takeover")
 	}
 	tt.Resize(1100, 720)
 	tt.Frame()
-	if d.narrowSearchOpen {
+	if historySearchExpanded(tt) {
 		t.Fatal("widening back to 1100 should leave takeover mode")
 	}
 	if d.live.Browse.Search.Query != "HTTP" {
@@ -672,7 +672,7 @@ func TestNarrowGridUsesFloatingDrawer(t *testing.T) {
 			}
 
 			// Simulate clicking a grid card (sets both detailOpen and inspector).
-			d.detailOpen, d.inspector = true, true
+			d.history.OpenDetails()
 			d.publishView()
 			tt.Frame()
 			tt.Advance(350 * time.Millisecond)
@@ -709,19 +709,19 @@ func TestNarrowGridUsesFloatingDrawer(t *testing.T) {
 				t.Fatalf("%s click 关闭详情 failed: %v", tc.name, err)
 			}
 			tt.Advance(300 * time.Millisecond)
-			if d.inspector || d.detailOpen {
-				t.Fatalf("%s expected drawer closed after clicking 关闭详情: inspector=%v detailOpen=%v", tc.name, d.inspector, d.detailOpen)
+			if historyDrawerVisible(tt) {
+				t.Fatalf("%s expected drawer closed after clicking 关闭详情", tc.name)
 			}
 
 			// 5. Re-open and verify Escape closes the floating drawer.
-			d.detailOpen, d.inspector = true, true
+			d.history.OpenDetails()
 			d.publishView()
 			tt.Frame()
 			tt.Advance(350 * time.Millisecond)
 			tt.Key(0, ui.KeyEscape)
 			tt.Advance(300 * time.Millisecond)
-			if d.inspector || d.detailOpen {
-				t.Fatalf("%s expected Escape to close floating drawer: inspector=%v detailOpen=%v", tc.name, d.inspector, d.detailOpen)
+			if historyDrawerVisible(tt) {
+				t.Fatalf("%s expected Escape to close floating drawer", tc.name)
 			}
 		})
 	}
@@ -732,7 +732,7 @@ func TestNarrowGridUsesFloatingDrawer(t *testing.T) {
 		d.live.Browse.Layout = "list"
 		attachWindowsControls(d)
 		tt := ui.NewTesterWith(func() { d.view() }, 600, 640, ui.TesterOptions{Dark: false})
-		d.detailOpen = true
+		d.history.OpenDetails()
 		d.publishView()
 		tt.Frame()
 		if _, ok := tt.AccessByRole(ui.RoleButton, "返回历史"); !ok {

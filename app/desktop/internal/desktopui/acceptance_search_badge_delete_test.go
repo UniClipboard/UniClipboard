@@ -73,7 +73,7 @@ func scenarioSearchBadgeDelete(t *testing.T) {
 				}
 				tt.Type("界面规范")
 				settleFixtureHistory(t, tt, d)
-				if d.live.Browse.Search.Buffer != "界面规范" || len(d.filtered()) != 1 {
+				if d.live.Browse.Search.Buffer != "界面规范" || len(d.live.Browse.VisibleRows()) != 1 {
 					t.Fatal("badge deletion lost input focus or the remaining condition")
 				}
 				results = append(results, result{skin, action, d.live.Browse.Search.Query, strings.Join(d.live.Browse.Search.Tags, ","), d.live.Browse.Search.SourceID(), d.live.Browse.Search.KindLabel()})

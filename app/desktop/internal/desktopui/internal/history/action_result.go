@@ -1,4 +1,4 @@
-package desktopui
+package history
 
 import (
 	"context"
@@ -14,7 +14,6 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/history"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/opening"
 )
 
 const (
@@ -56,60 +55,60 @@ func newActionResultQR(img *image.NRGBA) *ui.Bitmap {
 	return ui.NewBitmap(img)
 }
 
-func (d *viewState) copyHistoryID(id string, onApplied func()) {
+func (d *Page) copyHistoryID(id string, onApplied func()) {
 	if id == "" {
 		return
 	}
-	l := d.live
-	if l.Busy {
+	if d.browser.Busy() {
 		return
 	}
-	restore := l.Browse.History.PrepareRestore(id, l.clipboardUnavailable, l.copyFallback)
-	l.StartBusy("")
-	l.Message = ""
-	if !l.Enqueue(func(ctx context.Context) func() {
+	restore := d.host.PrepareRestore(id)
+	d.host.Writer.StartBusy("")
+	d.host.Message("")
+	if !d.host.Writer.Enqueue(func(ctx context.Context) func() {
 		err := restore(ctx)
 		return func() {
-			l.StopBusy()
-			l.Browse.History.Changed()
+			d.host.Writer.StopBusy()
+			d.browser.History.Changed()
 			if err != nil {
-				l.Message = l.ErrorMessage(err)
-				d.live.Notice = "操作失败"
-				d.live.ToastError(d.tr(l.Message), desktopkit.ToastOptions{ID: opening.LiveMessage})
+				message := d.host.Writer.ErrorMessage(err)
+				d.host.Message(message)
+				d.host.Notice("操作失败")
+				d.browser.Toasts.Error(d.tr(message), desktopkit.ToastOptions{ID: desktopkit.LiveMessage})
 				return
 			}
-			l.Message = ""
-			d.live.Notice = "已复制"
+			d.host.Message("")
+			d.host.Notice("已复制")
 			if onApplied != nil {
 				onApplied()
 			}
 		}
 	}) {
-		l.StopBusy()
+		d.host.Writer.StopBusy()
 	}
-	l.Owner.Post()
+	d.host.Post()
 }
 
-func (d *viewState) focusHistoryItem(id string) {
+func (d *Page) focusHistoryItem(id string) {
 	if id == "" {
 		return
 	}
-	if slices.ContainsFunc(d.live.Browse.Rows, func(e browse.Entry) bool { return e.ID == id }) {
-		d.selectEntry(id)
-		d.detailOpen, d.inspector = true, true
-		d.list.ScrollTo(id)
-		d.live.Owner.Post()
+	if slices.ContainsFunc(d.browser.Rows, func(e browse.Entry) bool { return e.ID == id }) {
+		d.Select(id)
+		d.OpenDetails()
+		d.ScrollTo(id)
+		d.host.Post()
 		return
 	}
 
-	d.live.Browse.History.RevealOnLoad(id)
-	d.live.Browse.History.Changed()
-	d.live.Owner.Post()
+	d.browser.History.RevealOnLoad(id)
+	d.browser.History.Changed()
+	d.host.Post()
 }
 
-func (d *viewState) actionResultDialog(k desktopkit.Kit) {
+func (d *Page) actionResultDialog(k desktopkit.Kit) {
 	c := ui.Current()
-	revision := d.updates.dialogs.Signal()
+	revision := d.dialogs.Signal()
 	open := ui.NewSignal(false)
 	presented := ui.NewSignal(actionResultState{})
 	copied := ui.NewSignal(false)
@@ -131,7 +130,7 @@ func (d *viewState) actionResultDialog(k desktopkit.Kit) {
 			return
 		}
 		d.actionResult = actionResultState{}
-		d.publishView()
+		d.host.Publish()
 		// Let the dialog's backdrop and panel exit before releasing its content.
 		delay := time.Duration(boardui.Number("dialog-ms")) * time.Millisecond
 		if c.Preferences().ReduceMotion {
@@ -146,7 +145,7 @@ func (d *viewState) actionResultDialog(k desktopkit.Kit) {
 	})
 }
 
-func (d *viewState) mountActionResult(k desktopkit.Kit, result actionResultState, open *ui.Signal[bool], copied func() bool) {
+func (d *Page) mountActionResult(k desktopkit.Kit, result actionResultState, open *ui.Signal[bool], copied func() bool) {
 	dismiss := func() { open.Set(false) }
 	border := k.Color("separator-border")
 	k.Dialog(desktopkit.DialogProps{
@@ -176,7 +175,7 @@ func (d *viewState) mountActionResult(k desktopkit.Kit, result actionResultState
 				k.Button(d.tr("查看条目"), desktopkit.ButtonProps{Variant: desktopkit.Link}).Key("view-item").OnClick(func() {
 					dismiss()
 					d.focusHistoryItem(result.historyID)
-					d.publishView()
+					d.host.Publish()
 				})
 			}
 			ui.Spacer().Key("spacer")
@@ -188,7 +187,7 @@ func (d *viewState) mountActionResult(k desktopkit.Kit, result actionResultState
 	})
 }
 
-func (d *viewState) renderActionResultText(k desktopkit.Kit, result actionResultState, border style.Color) {
+func (d *Page) renderActionResultText(k desktopkit.Kit, result actionResultState, border style.Color) {
 	content := result.text
 	if content == "" {
 		content = d.tr("结果已保存到历史。")
@@ -218,7 +217,7 @@ func (d *viewState) renderActionResultText(k desktopkit.Kit, result actionResult
 	}
 }
 
-func (d *viewState) renderActionResultCopy(k desktopkit.Kit, native boardui.Kit, historyID string, copied func() bool) {
+func (d *Page) renderActionResultCopy(k desktopkit.Kit, native boardui.Kit, historyID string, copied func() bool) {
 	if historyID != "" {
 		native.DressButtonLive(ui.ButtonBase().Key("copy-result"), func() string {
 			if copied() {
@@ -226,13 +225,13 @@ func (d *viewState) renderActionResultCopy(k desktopkit.Kit, native boardui.Kit,
 			}
 			return d.tr("复制")
 		}, func() boardui.ButtonProps {
-			d.updates.dialogs.Signal().Get()
+			d.dialogs.Signal().Get()
 			variant := "primary"
 			if copied() {
 				variant = "secondary"
 			}
 			return boardui.ButtonProps{
-				Variant: variant, Disabled: d.live.ShowBusy(),
+				Variant: variant, Disabled: d.host.Writer.ShowBusy(),
 				Leading: func(size float32) { k.Icon(desktopkit.IconCopy, size).AccessHidden(true) },
 			}
 		}).OnClick(func() {
@@ -242,12 +241,12 @@ func (d *viewState) renderActionResultCopy(k desktopkit.Kit, native boardui.Kit,
 					d.actionResult.applyFailed = false
 				}
 			})
-			d.publishView()
+			d.host.Publish()
 		})
 	}
 }
 
-func (d *viewState) renderActionResultLink(k desktopkit.Kit, native boardui.Kit, link string, copied func() bool) {
+func (d *Page) renderActionResultLink(k desktopkit.Kit, native boardui.Kit, link string, copied func() bool) {
 	if link != "" {
 		native.DressButtonLive(ui.ButtonBase().Key("open-link"), func() string {
 			return d.tr("打开链接")
@@ -261,8 +260,8 @@ func (d *viewState) renderActionResultLink(k desktopkit.Kit, native boardui.Kit,
 				Leading: func(size float32) { k.Icon(desktopkit.IconLink, size).AccessHidden(true) },
 			}
 		}).OnClick(func() {
-			if err := d.live.Browse.OpenExternalURL(link); err != nil {
-				d.live.ToastError(d.tr("无法打开链接。"))
+			if err := d.browser.OpenExternalURL(link); err != nil {
+				d.browser.Toasts.Error(d.tr("无法打开链接。"))
 			}
 		})
 	}

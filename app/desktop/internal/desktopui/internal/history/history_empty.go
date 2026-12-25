@@ -1,4 +1,4 @@
-package desktopui
+package history
 
 import (
 	"fmt"
@@ -12,7 +12,6 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/opening"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
@@ -113,46 +112,46 @@ func emptyPaletteFor(k desktopkit.Kit) emptyPalette {
 	}
 }
 
-func (d *viewState) historyHeadingTitle() string {
+func (d *Page) historyHeadingTitle() string {
 	switch {
-	case d.live.Browse.Scope.Value == "pinned":
+	case d.browser.Scope.Value == "pinned":
 		return d.tr("已收藏")
-	case strings.HasPrefix(d.live.Browse.Scope.Value, "tag:"):
-		return d.live.Browse.TagLabel(strings.TrimPrefix(d.live.Browse.Scope.Value, "tag:"))
-	case strings.HasPrefix(d.live.Browse.Scope.Value, "device:"):
-		return d.live.Browse.SourceName(strings.TrimPrefix(d.live.Browse.Scope.Value, "device:"))
+	case strings.HasPrefix(d.browser.Scope.Value, "tag:"):
+		return d.browser.TagLabel(strings.TrimPrefix(d.browser.Scope.Value, "tag:"))
+	case strings.HasPrefix(d.browser.Scope.Value, "device:"):
+		return d.browser.SourceName(strings.TrimPrefix(d.browser.Scope.Value, "device:"))
 	default:
 		return d.tr("全部")
 	}
 }
 
-func (d *viewState) isSearchUnavailableState() bool {
-	if d.live.Browse.UnsupportedSearch() {
+func (d *Page) isSearchUnavailableState() bool {
+	if d.browser.UnsupportedSearch() {
 		return true
 	}
-	return d.live.Browse.Problem != "" && d.live.Browse.Filters().HasActiveSearchOrFilter()
+	return d.browser.Problem != "" && d.browser.Filters().HasActiveSearchOrFilter()
 }
 
-func (d *viewState) totalHistoryCount() (int, bool) {
-	if count, ok := d.live.Browse.History.ScopeCount("all"); ok {
+func (d *Page) totalHistoryCount() (int, bool) {
+	if count, ok := d.browser.History.ScopeCount("all"); ok {
 		return int(count), true
 	}
-	if d.live.Browse.Scope.Value == "all" && !d.live.Browse.Filters().HasActiveSearchOrFilter() && d.live.Browse.Loaded {
-		return len(d.live.Browse.Rows), true
+	if d.browser.Scope.Value == "all" && !d.browser.Filters().HasActiveSearchOrFilter() && d.browser.Loaded {
+		return len(d.browser.Rows), true
 	}
 	return 0, false
 }
 
-func (d *viewState) clearAllHistoryFilters() {
-	d.live.Browse.Search.Clear(d.live.Browse)
-	d.live.Browse.Scope.Value = "all"
+func (d *Page) clearAllHistoryFilters() {
+	d.browser.Search.Clear(d.browser)
+	d.browser.Scope.Value = "all"
 	d.filterOpen = false
 
-	d.live.Browse.Problem = ""
+	d.browser.Problem = ""
 }
 
-func (d *viewState) searchRelaxationQueries() []engineapi.HistorySearchQuery {
-	_, queries := d.live.Browse.Filters().RelaxationTrials()
+func (d *Page) searchRelaxationQueries() []engineapi.HistorySearchQuery {
+	_, queries := d.browser.Filters().RelaxationTrials()
 	return queries
 }
 
@@ -163,29 +162,29 @@ func shortcutText(mac, other string) string {
 	return other
 }
 
-func (d *viewState) trySampleCopy() {
+func (d *Page) trySampleCopy() {
 	sampleText := d.tr("让每一次复制更有用 — Unic 示例文本")
 
-	l := d.live
-	if l.Busy {
+	if d.browser.Busy() {
 		return
 	}
-	l.StartBusy("")
-	l.Browse.History.CopySample(sampleText, func(err error) {
-		l.StopBusy()
+	d.host.Writer.StartBusy("")
+	d.browser.History.CopySample(sampleText, func(err error) {
+		d.host.Writer.StopBusy()
 		if err != nil {
-			l.Message = "无法创建示例内容，请稍后重试。"
-			d.live.ToastError(d.tr(l.Message), desktopkit.ToastOptions{ID: opening.LiveMessage})
+			message := "无法创建示例内容，请稍后重试。"
+			d.host.Message(message)
+			d.browser.Toasts.Error(d.tr(message), desktopkit.ToastOptions{ID: desktopkit.LiveMessage})
 			return
 		}
 		d.clearAllHistoryFilters()
-		d.live.Notice = "已捕获新剪贴板内容"
+		d.host.Notice("已捕获新剪贴板内容")
 	})
 }
 
 // historyEmptyState renders the unified full-canvas empty state for both Empty
 // History (fresh, cleared, favorites, tag, device) and Search/Filter No-Results.
-func (d *viewState) historyEmptyState(k desktopkit.Kit) {
+func (d *Page) historyEmptyState(k desktopkit.Kit) {
 	p := emptyPaletteFor(k)
 	scroll := k.Scroll().Key("empty-scroll").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0))
 	scroll.Children(func() {
@@ -194,18 +193,18 @@ func (d *viewState) historyEmptyState(k desktopkit.Kit) {
 			shell := ui.Column().Key("empty-shell").Style(style.Width(style.Fill), style.MaxWidth(448), style.Align(style.Center), style.Margin(0, 0, 12, 0))
 			shell.Children(func() {
 				ui.Dynamic(func() {
-					d.updates.history.Signal().Get()
+					d.revision.Signal().Get()
 					switch {
 					case d.isSearchUnavailableState():
 						d.renderEmptySearchUnavailable(k, p)
-					case d.live.Browse.Filters().HasActiveSearchOrFilter():
+					case d.browser.Filters().HasActiveSearchOrFilter():
 						d.renderEmptySearchNoResults(k, p)
-					case d.live.Browse.Scope.Value == "pinned":
+					case d.browser.Scope.Value == "pinned":
 						d.renderEmptyPinned(k, p)
-					case strings.HasPrefix(d.live.Browse.Scope.Value, "tag:"):
-						d.renderEmptyTag(k, p, strings.TrimPrefix(d.live.Browse.Scope.Value, "tag:"))
-					case strings.HasPrefix(d.live.Browse.Scope.Value, "device:"):
-						d.renderEmptyDevice(k, p, strings.TrimPrefix(d.live.Browse.Scope.Value, "device:"))
+					case strings.HasPrefix(d.browser.Scope.Value, "tag:"):
+						d.renderEmptyTag(k, p, strings.TrimPrefix(d.browser.Scope.Value, "tag:"))
+					case strings.HasPrefix(d.browser.Scope.Value, "device:"):
+						d.renderEmptyDevice(k, p, strings.TrimPrefix(d.browser.Scope.Value, "device:"))
 					default:
 						d.renderEmptyFreshHistory(k, p)
 					}
@@ -215,34 +214,34 @@ func (d *viewState) historyEmptyState(k desktopkit.Kit) {
 	})
 }
 
-func (d *viewState) renderEmptySearchUnavailable(k desktopkit.Kit, p emptyPalette) {
+func (d *Page) renderEmptySearchUnavailable(k desktopkit.Kit, p emptyPalette) {
 	emptySquircleBadge(k, p, desktopkit.IconInfo, p.warnBg, p.warnBorder, p.warnFg, nil)
 	title := d.tr("搜索索引暂不可用")
 	desc := d.tr("本地搜索索引正在修复或遇到预算限制。为避免漏检，当前暂停关键词检索；你仍可按侧栏或时间浏览完整历史。")
-	if d.live.Browse.UnsupportedSearch() {
+	if d.browser.UnsupportedSearch() {
 		title = d.tr("此搜索条件暂不可用")
 		desc = d.tr("请选择类型、设备、标签或时间筛选。")
-	} else if d.live.Browse.Problem != "" && !strings.Contains(d.live.Browse.Problem, "索引") {
-		desc = d.tr(d.live.Browse.Problem)
+	} else if d.browser.Problem != "" && !strings.Contains(d.browser.Problem, "索引") {
+		desc = d.tr(d.browser.Problem)
 	}
 	emptyTitleText(title, p)
 	emptyDescText(desc, p)
 	ui.Row().Key("actions").Style(style.Margin(18, 0, 0)).Style(style.Gap(8), style.Wrap(true), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 		emptyActionButton(k, p, d.tr("浏览全部历史"), "", "", true, false).OnClick(func() {
-			defer d.publishView()
+			defer d.host.Publish()
 			d.clearAllHistoryFilters()
 		})
-		if !d.live.Browse.UnsupportedSearch() {
+		if !d.browser.UnsupportedSearch() {
 			emptyActionButton(k, p, d.tr("重试搜索"), "", "", false, false).OnClick(func() {
-				defer d.publishView()
-				d.live.Browse.Problem = ""
-				d.live.Browse.History.Reload()
+				defer d.host.Publish()
+				d.browser.Problem = ""
+				d.browser.History.Reload()
 			})
 		}
 	})
 }
 
-func (d *viewState) renderEmptyFreshHistory(k desktopkit.Kit, p emptyPalette) {
+func (d *Page) renderEmptyFreshHistory(k desktopkit.Kit, p emptyPalette) {
 	// Layered canvas emblem matching prototype .canvas-emblem (112×74).
 	emblem := ui.Box().Key("canvas-emblem").Style(style.Width(112), style.Height(74), style.Margin(0, 0, 18, 0), style.NoShrink(true)).AccessHidden(true)
 	emblem.Children(func() {
@@ -265,7 +264,7 @@ func (d *viewState) renderEmptyFreshHistory(k desktopkit.Kit, p emptyPalette) {
 	})
 
 	// Live listening status pill (.listen-pill).
-	connected := d.live.Browse.Connected
+	connected := d.browser.Connected
 	pillDot := p.okDot
 	pillText := d.tr("正在监听本机剪贴板")
 	if !connected {
@@ -284,7 +283,7 @@ func (d *viewState) renderEmptyFreshHistory(k desktopkit.Kit, p emptyPalette) {
 
 	// 3-Row BoardUI Inset Capability Card (.inset-card).
 	remoteCount, onlineCount := 0, 0
-	for _, dev := range d.live.Browse.Sources {
+	for _, dev := range d.browser.Sources {
 		if dev.ID == "local" {
 			continue
 		}
@@ -335,31 +334,27 @@ func (d *viewState) renderEmptyFreshHistory(k desktopkit.Kit, p emptyPalette) {
 				})
 			})
 			btn.OnClick(func() {
-				defer d.publishView()
-				d.setWorkspace("devices")
+				defer d.host.Publish()
+				d.host.OpenDevices()
 			})
 		})
 
 	// Bottom actions (.empty-actions).
 	ui.Row().Key("actions").Style(style.Margin(18, 0, 0)).Style(style.Gap(8), style.Wrap(true), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 		emptyActionButton(k, p, d.tr("复制示例试试"), desktopkit.IconCopy, "", false, false).OnClick(func() {
-			defer d.publishView()
+			defer d.host.Publish()
 			d.trySampleCopy()
 		})
 		if !hasDevices {
 			emptyActionButton(k, p, d.tr("从旧版导入…"), "", "", false, true).OnClick(func() {
-				defer d.publishView()
-				if d.nativeSettings.OpenMigration != nil {
-					d.nativeSettings.OpenMigration()
-				} else {
-					d.openSettingsSection("storage")
-				}
+				defer d.host.Publish()
+				d.host.OpenMigration()
 			})
 		}
 	})
 }
 
-func (d *viewState) renderEmptyPinned(k desktopkit.Kit, p emptyPalette) {
+func (d *Page) renderEmptyPinned(k desktopkit.Kit, p emptyPalette) {
 	emptySquircleBadge(k, p, desktopkit.IconPin, p.warnBg, p.warnBorder, p.warnDot, nil)
 	emptyTitleText(d.tr("还没有收藏的内容"), p)
 	emptyDescText(fmt.Sprintf(d.tr("选中任意历史条目后点击工具栏星标，或按下 %s，即可把常用片段固定在这里。"), shortcutText("⌘P", "Ctrl+P")), p)
@@ -371,23 +366,23 @@ func (d *viewState) renderEmptyPinned(k desktopkit.Kit, p emptyPalette) {
 				lbl = fmt.Sprintf(d.tr("返回全部项目 (%d)"), total)
 			}
 			emptyActionButton(k, p, lbl, desktopkit.IconBack, "", false, false).OnClick(func() {
-				defer d.publishView()
-				d.live.Browse.Scope.Value = "all"
-				d.live.Browse.Search.Tags, d.live.Browse.Search.Sources = nil, nil
+				defer d.host.Publish()
+				d.browser.Scope.Value = "all"
+				d.browser.Search.Tags, d.browser.Search.Sources = nil, nil
 			})
 		} else {
 			emptyActionButton(k, p, d.tr("复制示例试试"), desktopkit.IconCopy, "", false, false).OnClick(func() {
-				defer d.publishView()
+				defer d.host.Publish()
 				d.trySampleCopy()
 			})
 		}
 	})
 }
 
-func (d *viewState) renderEmptyTag(k desktopkit.Kit, p emptyPalette, tagID string) {
-	label := d.live.Browse.TagLabel(tagID)
+func (d *Page) renderEmptyTag(k desktopkit.Kit, p emptyPalette, tagID string) {
+	label := d.browser.TagLabel(tagID)
 	var col desktopkit.TagColor
-	if t := d.live.Browse.TagByID(tagID); t != nil {
+	if t := d.browser.TagByID(tagID); t != nil {
 		col = t.Color
 	}
 	bg, fg := k.TagTint(col)
@@ -403,22 +398,22 @@ func (d *viewState) renderEmptyTag(k desktopkit.Kit, p emptyPalette, tagID strin
 				lbl = fmt.Sprintf(d.tr("返回全部项目 (%d)"), total)
 			}
 			emptyActionButton(k, p, lbl, desktopkit.IconBack, "", false, false).OnClick(func() {
-				defer d.publishView()
-				d.live.Browse.Scope.Value = "all"
-				d.live.Browse.Search.Tags, d.live.Browse.Search.Sources = nil, nil
+				defer d.host.Publish()
+				d.browser.Scope.Value = "all"
+				d.browser.Search.Tags, d.browser.Search.Sources = nil, nil
 			})
 		}
 		emptyActionButton(k, p, d.tr("管理标签…"), "", "", false, true).OnClick(func() {
-			defer d.publishView()
+			defer d.host.Publish()
 			d.tagsOpen = true
 		})
 	})
 }
 
-func (d *viewState) renderEmptyDevice(k desktopkit.Kit, p emptyPalette, devID string) {
-	name := d.live.Browse.SourceName(devID)
+func (d *Page) renderEmptyDevice(k desktopkit.Kit, p emptyPalette, devID string) {
+	name := d.browser.SourceName(devID)
 	online := false
-	for _, dev := range d.live.Browse.Sources {
+	for _, dev := range d.browser.Sources {
 		if dev.ID == devID {
 			online = dev.Online
 			break
@@ -443,14 +438,14 @@ func (d *viewState) renderEmptyDevice(k desktopkit.Kit, p emptyPalette, devID st
 				lbl = fmt.Sprintf(d.tr("返回全部项目 (%d)"), total)
 			}
 			emptyActionButton(k, p, lbl, desktopkit.IconBack, "", false, false).OnClick(func() {
-				defer d.publishView()
-				d.live.Browse.Scope.Value = "all"
-				d.live.Browse.Search.Tags, d.live.Browse.Search.Sources = nil, nil
+				defer d.host.Publish()
+				d.browser.Scope.Value = "all"
+				d.browser.Search.Tags, d.browser.Search.Sources = nil, nil
 			})
 		}
 		emptyActionButton(k, p, d.tr("查看设备状态…"), "", "", false, true).OnClick(func() {
-			defer d.publishView()
-			d.setWorkspace("devices")
+			defer d.host.Publish()
+			d.host.OpenDevices()
 		})
 	})
 }
@@ -460,44 +455,44 @@ type emptyConstraintChip struct {
 	kind             desktopkit.SearchTokenKind
 }
 
-func (d *viewState) activeConstraintChips() []emptyConstraintChip {
+func (d *Page) activeConstraintChips() []emptyConstraintChip {
 	var chips []emptyConstraintChip
 	add := func(id, field, value string, kind desktopkit.SearchTokenKind) {
 		chips = append(chips, emptyConstraintChip{id: id, field: d.tr(field), value: value, kind: kind})
 	}
 	switch {
-	case d.live.Browse.Scope.Value == "pinned":
+	case d.browser.Scope.Value == "pinned":
 		add("scope", "范围", d.tr("已收藏"), desktopkit.SearchKindOther)
-	case strings.HasPrefix(d.live.Browse.Scope.Value, "tag:"):
-		add("scope", "范围", d.live.Browse.TagLabel(strings.TrimPrefix(d.live.Browse.Scope.Value, "tag:")), desktopkit.SearchKindTag)
-	case strings.HasPrefix(d.live.Browse.Scope.Value, "device:"):
-		add("scope", "范围", d.live.Browse.SourceName(strings.TrimPrefix(d.live.Browse.Scope.Value, "device:")), desktopkit.SearchKindSource)
+	case strings.HasPrefix(d.browser.Scope.Value, "tag:"):
+		add("scope", "范围", d.browser.TagLabel(strings.TrimPrefix(d.browser.Scope.Value, "tag:")), desktopkit.SearchKindTag)
+	case strings.HasPrefix(d.browser.Scope.Value, "device:"):
+		add("scope", "范围", d.browser.SourceName(strings.TrimPrefix(d.browser.Scope.Value, "device:")), desktopkit.SearchKindSource)
 	}
-	if len(d.live.Browse.Search.Types) > 0 {
-		add("type", "类型", d.tr(d.live.Browse.Search.KindLabel()), desktopkit.SearchKindType)
+	if len(d.browser.Search.Types) > 0 {
+		add("type", "类型", d.tr(d.browser.Search.KindLabel()), desktopkit.SearchKindType)
 	}
-	if d.live.Browse.Filters().HasExtraTagFilter() {
-		add("tag", "标签", d.live.Browse.ExtraTagLabels(), desktopkit.SearchKindTag)
+	if d.browser.Filters().HasExtraTagFilter() {
+		add("tag", "标签", d.browser.ExtraTagLabels(), desktopkit.SearchKindTag)
 	}
-	if d.live.Browse.Filters().HasExtraSourceFilter() {
-		add("source", "设备", d.live.Browse.SourceName(d.live.Browse.Search.SourceID()), desktopkit.SearchKindSource)
+	if d.browser.Filters().HasExtraSourceFilter() {
+		add("source", "设备", d.browser.SourceName(d.browser.Search.SourceID()), desktopkit.SearchKindSource)
 	}
-	if d.live.Browse.Search.TimeRange != "" && d.live.Browse.Search.TimeRange != "all" {
-		add("time", "时间", d.live.Browse.TimeRangeLabel(d.live.Browse.Search.TimeRange), desktopkit.SearchKindTime)
+	if d.browser.Search.TimeRange != "" && d.browser.Search.TimeRange != "all" {
+		add("time", "时间", d.browser.TimeRangeLabel(d.browser.Search.TimeRange), desktopkit.SearchKindTime)
 	}
-	if d.live.Browse.Search.Extension != "" {
-		add("extension", "扩展名", "."+d.live.Browse.Search.Extension, desktopkit.SearchKindOther)
+	if d.browser.Search.Extension != "" {
+		add("extension", "扩展名", "."+d.browser.Search.Extension, desktopkit.SearchKindOther)
 	}
-	if d.live.Browse.Filters().HasExtraFavoriteFilter() {
+	if d.browser.Filters().HasExtraFavoriteFilter() {
 		add("favorite", "范围", "★ "+d.tr("已收藏"), desktopkit.SearchKindOther)
 	}
 	return chips
 }
 
-func (d *viewState) renderEmptySearchNoResults(k desktopkit.Kit, p emptyPalette) {
-	qText := strings.TrimSpace(d.live.Browse.Search.Query)
+func (d *Page) renderEmptySearchNoResults(k desktopkit.Kit, p emptyPalette) {
+	qText := strings.TrimSpace(d.browser.Search.Query)
 	chips := d.activeConstraintChips()
-	relaxations := d.live.Browse.ActiveRelaxations()
+	relaxations := d.browser.ActiveRelaxations()
 	isFilterOnly := qText == "" && len(chips) > 0
 
 	badgeIcon := desktopkit.IconSearch
@@ -516,9 +511,9 @@ func (d *viewState) renderEmptySearchNoResults(k desktopkit.Kit, p emptyPalette)
 					Field: chip.field + ":", Value: chip.value, Kind: chip.kind,
 					RemoveLabel: fmt.Sprintf(d.tr("清除%s筛选"), chip.field),
 					OnRemove: func() {
-						d.live.Browse.RelaxSearch(chip.id)
-						d.live.Browse.Scope.SetValue(d.live.Browse.Scope.Value)
-						d.publishView()
+						d.browser.RelaxSearch(chip.id)
+						d.browser.Scope.SetValue(d.browser.Scope.Value)
+						d.host.Publish()
 					},
 				}).Key("echo-" + chip.id)
 			}
@@ -539,11 +534,11 @@ func (d *viewState) renderEmptySearchNoResults(k desktopkit.Kit, p emptyPalette)
 		if scopeRelax != nil {
 			sr := *scopeRelax
 			emptyActionButton(k, p, fmt.Sprintf(d.tr("在全部项目中搜索 (%d)"), sr.Count), "", "", true, false).OnClick(func() {
-				defer d.publishView()
-				d.live.Browse.RelaxSearch(sr.ID)
+				defer d.host.Publish()
+				d.browser.RelaxSearch(sr.ID)
 			})
 			emptyActionButton(k, p, d.tr("清除全部筛选"), "", "Esc", false, false).OnClick(func() {
-				defer d.publishView()
+				defer d.host.Publish()
 				d.clearAllHistoryFilters()
 			})
 		} else {
@@ -552,7 +547,7 @@ func (d *viewState) renderEmptySearchNoResults(k desktopkit.Kit, p emptyPalette)
 				lbl = d.tr("清除搜索词")
 			}
 			emptyActionButton(k, p, lbl, "", "Esc", false, false).OnClick(func() {
-				defer d.publishView()
+				defer d.host.Publish()
 				d.clearAllHistoryFilters()
 			})
 		}
@@ -570,30 +565,30 @@ func (d *viewState) renderEmptySearchNoResults(k desktopkit.Kit, p emptyPalette)
 					ui.Text(text).Style(style.FontSize(11.5), style.TextColor(p.textPrimary), style.SingleLine(true))
 				})
 				b.OnClick(func() {
-					defer d.publishView()
+					defer d.host.Publish()
 					onClick()
 				})
 			}
 			syntaxPill("syn-img", "/"+d.tr("图片"), func() {
-				d.live.Browse.Search.Clear(d.live.Browse)
-				d.live.Browse.EditFilter("type", "image")
+				d.browser.Search.Clear(d.browser)
+				d.browser.EditFilter("type", "image")
 			})
 			syntaxPill("syn-folder", "/"+d.tr("文件夹"), func() {
-				d.live.Browse.Search.Clear(d.live.Browse)
-				d.live.Browse.EditFilter("type", "folder")
+				d.browser.Search.Clear(d.browser)
+				d.browser.EditFilter("type", "folder")
 			})
 			syntaxPill("syn-today", "on:"+d.tr("今天"), func() {
-				d.live.Browse.Search.Clear(d.live.Browse)
-				d.live.Browse.EditFilter("time", "today")
+				d.browser.Search.Clear(d.browser)
+				d.browser.EditFilter("time", "today")
 			})
-			for _, dev := range d.live.Browse.Sources {
+			for _, dev := range d.browser.Sources {
 				if dev.ID == "local" {
 					continue
 				}
 				did, dname := dev.ID, dev.Name
 				syntaxPill("syn-dev", "@"+browse.Truncate(dname, 12), func() {
-					d.live.Browse.Search.Clear(d.live.Browse)
-					d.live.Browse.EditFilter("source", did)
+					d.browser.Search.Clear(d.browser)
+					d.browser.EditFilter("source", did)
 				})
 				break
 			}
@@ -601,7 +596,7 @@ func (d *viewState) renderEmptySearchNoResults(k desktopkit.Kit, p emptyPalette)
 	}
 }
 
-func (d *viewState) renderEmptySearchTitle(p emptyPalette, qText string, chipCount int, filterOnly bool) {
+func (d *Page) renderEmptySearchTitle(p emptyPalette, qText string, chipCount int, filterOnly bool) {
 	// Title + Description.
 	if filterOnly {
 		emptyTitleText(d.tr("当前筛选条件下没有内容"), p)
@@ -636,7 +631,7 @@ func (d *viewState) renderEmptySearchTitle(p emptyPalette, qText string, chipCou
 	}
 }
 
-func (d *viewState) renderSearchRelaxations(k desktopkit.Kit, p emptyPalette, relaxations []browse.Relaxation) {
+func (d *Page) renderSearchRelaxations(k desktopkit.Kit, p emptyPalette, relaxations []browse.Relaxation) {
 	if len(relaxations) > 0 {
 		ui.Column().Key("relax-card").Style(style.Width(style.Fill), style.MaxWidth(424), style.Radius(12), style.Overflow(style.Clip), style.Background(p.cardSubtle), style.BorderWidth(1), style.BorderColor(p.cardBorder), style.Align(style.Stretch)).Style(style.Margin(18, 0, 0)).
 			Children(func() {
@@ -661,8 +656,8 @@ func (d *viewState) renderSearchRelaxations(k desktopkit.Kit, p emptyPalette, re
 						k.Icon(desktopkit.IconChevronRight, 14).Key("chev").Style(style.TextColor(p.textTertiary)).AccessHidden(true)
 					})
 					row.OnClick(func() {
-						defer d.publishView()
-						d.live.Browse.RelaxSearch(r.ID)
+						defer d.host.Publish()
+						d.browser.RelaxSearch(r.ID)
 					})
 				}
 			})

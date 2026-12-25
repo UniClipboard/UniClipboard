@@ -14,7 +14,6 @@ import (
 )
 
 const (
-	toastIDActionRun      = "action-run"
 	toastIDRestart        = "restart-required"
 	toastIDRestartError   = "restart-error"
 	toastIDConfigInvalid  = "config-invalid"
@@ -38,13 +37,6 @@ func (s *Desktop) ShowToast(status desktopkit.ToastStatus, title string, opts ..
 // ShowErrorToast pushes an error toast into the shared BoardUI Toaster on the view thread.
 func (s *Desktop) ShowErrorToast(title string) {
 	s.ShowToast(desktopkit.ToastError, title)
-}
-
-func (d *viewState) toastInfo(title string, opts ...desktopkit.ToastOptions) string {
-	if title == "" {
-		return ""
-	}
-	return d.live.Toasts.Info(title, opts...)
 }
 
 func (d *viewState) toastDismiss(id string) {

@@ -58,7 +58,7 @@ func TestHistoryListLeadingBlankLineTitle(t *testing.T) {
 			Size:          "58 B",
 		},
 	}
-	d.selectEntry("blank-first-line")
+	d.history.Select("blank-first-line")
 
 	tt := ui.NewTesterWith(func() { d.view() }, 1040, 560, ui.TesterOptions{})
 	tt.SetScale(2)

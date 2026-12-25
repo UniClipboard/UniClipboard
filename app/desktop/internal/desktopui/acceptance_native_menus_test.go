@@ -49,7 +49,7 @@ func scenarioBoardUIMenus(t *testing.T) {
 			{"标签筛选", "设计", func(d *viewState) string { return strings.Join(d.live.Browse.Search.Tags, ",") }, "设计"},
 			{"时间范围", "今天", func(d *viewState) string { return d.live.Browse.Search.TimeRange }, "today"},
 			{"更多动作", "管理标签", func(d *viewState) string {
-				if d.tagsOpen {
+				if d.history.OwnsKeys() {
 					return "open"
 				}
 				return "closed"
@@ -90,7 +90,7 @@ func scenarioBoardUIMenus(t *testing.T) {
 				open()
 				items := boarduiMenuItems(tt)
 				if filter {
-					if !d.filterOpen {
+					if !historyFilterVisible(tt) {
 						t.Fatal("unified filter popover did not open")
 					}
 					for _, node := range tt.AccessAll() {
@@ -103,7 +103,7 @@ func scenarioBoardUIMenus(t *testing.T) {
 					t.Fatalf("BoardUI popup choice missing: %v", items)
 				}
 				tt.Key(0, ui.KeyEscape)
-				if tc.value(d) != before || d.filterOpen || boarduiMenuItems(tt) != nil {
+				if tc.value(d) != before || historyFilterVisible(tt) || boarduiMenuItems(tt) != nil {
 					t.Fatal("cancellation failed or changed application state")
 				}
 				open()
@@ -121,11 +121,11 @@ func scenarioBoardUIMenus(t *testing.T) {
 				}
 				if filter {
 					// Chips apply immediately and keep the popover open for more choices.
-					if !d.filterOpen {
+					if !historyFilterVisible(tt) {
 						t.Fatal("filter chip unexpectedly dismissed the popover")
 					}
 					tt.Key(0, ui.KeyEscape)
-					if d.filterOpen || tc.value(d) != tc.want {
+					if historyFilterVisible(tt) || tc.value(d) != tc.want {
 						t.Fatal("filter dismissal lost the selected value")
 					}
 				} else if boarduiMenuItems(tt) != nil {

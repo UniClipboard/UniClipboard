@@ -8,9 +8,30 @@ A case marked NOT_RUN still needs evidence for that endpoint.
 
 ## Next stage
 
-18. Move main History controls and dialogs to their own package.
+19. Enforce the final boundaries and replay the integrated release checks.
 
 ## History
+
+- Stage 18. Main History owns its controls, selection, layout, shortcuts,
+  delivery feedback, tags and dialogs. The main entry supplies the current
+  browser and actions. Audit can inspect and resend the same record. Settings
+  can clear history through its existing confirmation without changing routes.
+  The macOS arm64 run `20261225T005636Z-73bf7696` passed 34 cases across
+  14 process, 15 software and five native cases. The additional 13 controls
+  passed in `20261225T012051Z-032068e7`. All 619 file checks passed on the
+  same candidate tree. Strict lint first found two shadowed names in tests.
+  Lint, race, reopen, all 53 ownership previews and the original test
+  inventory then passed. Launcher and probe lists contain 245 and 246 tests.
+  All 1,337 DesignSpec checks passed with 1,320 frames. All 192 History
+  frames matched stage 17. The ordinary matrix differed on 48 Audit and
+  33 panel frames. All 456 Audit and panel frames matched when both builds
+  used identical demo times and waited for the same loaded preview.
+  The completed stage 17 panel comparison (`run-4144467930`) flagged
+  cold standby CPU (0.153% to 0.199%) and production memory growth per
+  close (1,000,422 to 1,560,952 bytes). Seven latency metrics were
+  unassessed. These process totals do not identify a single cause.
+  Keep the original results and repeat on the integrated revision.
+  Native Windows, Linux and system clipboard checks are NOT_RUN.
 
 - Stage 17. The launcher and demo now open `desktopui/panel` directly.
   Each opening binds its own browser, write admission and wake owner.

@@ -66,7 +66,7 @@ func openFixtureDesktop(t *testing.T, page string, data fixtures.Data) *Desktop 
 				desktop.d.peers.Select(data.Status.Peers[0].ID)
 				desktop.d.peers.ResetNavigation()
 			}
-			desktop.d.detailOpen, desktop.d.inspector = false, false
+			desktop.d.history.CloseDetails()
 			return desktop
 		}
 		time.Sleep(time.Millisecond)
@@ -119,7 +119,7 @@ func waitFixtureHistoryPreviews(t *testing.T, view *ui.Tester, d *viewState) {
 			return false
 		}
 		for _, id := range live.Browse.Details.Viewport() {
-			if !d.detailCached(id) {
+			if !d.live.Browse.DetailCached(id) {
 				return false
 			}
 		}
@@ -293,4 +293,21 @@ func fixtureCandidates(view *browse.View, text string) []browse.Candidate {
 	editor := browse.Editor{Buffer: text, Initialized: true, Start: len([]rune(text)), End: len([]rune(text))}
 	editor.Refresh(view)
 	return editor.Options
+}
+
+// Read actual controls even when the popover is layered above the toolbar.
+func historyFilterVisible(tt *ui.Tester) bool {
+	_, ok := tt.AccessByRole(ui.RoleButton, "文本")
+	return ok
+}
+
+func historySearchExpanded(tt *ui.Tester) bool {
+	_, ok := tt.AccessByRole(ui.RoleButton, "收起搜索")
+	return ok
+}
+
+func historyDrawerVisible(tt *ui.Tester) bool {
+	_, region := tt.AccessByRole(ui.RoleRegion, "历史详情")
+	_, hasClose := tt.AccessByRole(ui.RoleButton, "关闭详情")
+	return region || hasClose
 }

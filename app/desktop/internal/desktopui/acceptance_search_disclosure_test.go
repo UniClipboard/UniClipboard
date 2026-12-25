@@ -59,8 +59,8 @@ func scenarioSearchDisclosure(t *testing.T) {
 	}
 	tt.Type("HTTP 服务示例")
 	settleFixtureHistory(t, tt, d)
-	if d.live.Browse.Search.Query != "HTTP 服务示例" || len(d.filtered()) != 1 {
-		t.Errorf("search input/results: %q %d", d.live.Browse.Search.Query, len(d.filtered()))
+	if d.live.Browse.Search.Query != "HTTP 服务示例" || len(d.live.Browse.VisibleRows()) != 1 {
+		t.Errorf("search input/results: %q %d", d.live.Browse.Search.Query, len(d.live.Browse.VisibleRows()))
 	}
 	if d.live.Browse.Search.Open {
 		t.Error("plain text search must not open legacy suggestion panel")
@@ -76,7 +76,7 @@ func scenarioSearchDisclosure(t *testing.T) {
 		t.Fatal(err)
 	}
 	settleFixtureHistory(t, tt, d)
-	if d.live.Browse.Search.Query != "" || len(d.filtered()) != 22 {
+	if d.live.Browse.Search.Query != "" || len(d.live.Browse.VisibleRows()) != 22 {
 		t.Error("clear did not restore all results")
 	}
 	tt.Type("HTTP 服务示例")
@@ -95,7 +95,7 @@ func scenarioSearchDisclosure(t *testing.T) {
 	if err := tt.Click("筛选条件"); err != nil {
 		t.Fatal(err)
 	}
-	if !d.filterOpen {
+	if !historyFilterVisible(tt) {
 		t.Error("filter funnel button did not open filter popover")
 	}
 	chip, ok := tt.AccessByRole(ui.RoleButton, "文本")
@@ -108,7 +108,7 @@ func scenarioSearchDisclosure(t *testing.T) {
 	}
 	// Cmd+F closes the filter popover and focuses the input.
 	tt.Key(ui.Cmd, ui.KeyF)
-	if d.filterOpen {
+	if historyFilterVisible(tt) {
 		t.Error("Cmd+F did not dismiss open filter popover")
 	}
 	if active, _ := tt.TextInputActive(); !active {

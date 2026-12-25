@@ -14,12 +14,12 @@ The standalone demo uses fabricated history and devices. The GUI and Quick Panel
 | --- | --- |
 | `boardui` | Public native controls, semantic resources, complete type records, source geometry/motion and licensed assets |
 | `internal/desktopkit` | Application lists/tables/navigation, search/tag/status/settings/modal compositions using those resources |
-| `internal/desktopui/history.go` | Sidebar, toolbar, grouped list/grid, details, filters and commands |
+| `internal/desktopui/internal/history/history.go` | Sidebar, toolbar, grouped list/grid, details, filters and commands |
 | `internal/desktopui/internal/devices` | Device list/detail, invitations, connection tasks, fingerprints and policy controls |
 | `internal/desktopui/internal/audit` | Audit filters, trace inspector, management and performance charts |
 | `internal/desktopui/internal/plugins` | Marketplace, installation and plugin editors |
 | `internal/desktopui/internal/settings` | Settings navigation, product settings, Stack previews and About |
-| `internal/desktopui/tag_manager.go`, `tag_editor.go` | Shared tag registry, assignment, colors, table and application actions |
+| `internal/desktopui/internal/history/tag_manager.go`, `internal/desktopui/internal/history/tag_editor.go` | Shared tag registry, assignment, colors, table and application actions |
 | `internal/desktopui/internal/browse` | Token/filter semantics, candidate matching, counts and caret-preserving edits |
 | `internal/windowchrome` | Native frame policy, reserved caption area and OS window actions |
 | `internal/desktopui/panel` | Quick Panel model, content, image previews and native parent/satellite host |

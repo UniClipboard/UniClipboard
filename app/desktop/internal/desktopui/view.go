@@ -2,8 +2,6 @@
 package desktopui
 
 import (
-	"time"
-
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -11,9 +9,9 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	auditui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/audit"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/browse"
 	deviceui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/devices"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/frame"
+	historyui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/history"
 	pluginui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/plugins"
 	settingsui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/settings"
 	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
@@ -22,8 +20,6 @@ import (
 type viewState struct {
 	live               *viewBinding
 	page, theme        string
-	list               desktopkit.ListState
-	quickLook          bool
 	workspaceLayout    *ui.Signal[workspaceLayout]
 	updates            viewSignals
 	colors             *boardui.ColorTheme
@@ -37,17 +33,12 @@ type viewState struct {
 	plugins            *pluginui.Page
 	audit              *auditui.Page
 
-	tagEditor                                                           tagEditorState
-	actionResult                                                        actionResultState
 	dismissedRestart, dismissedCfgErr, dismissedApply, dismissedPending string
 	pendingCountChanged                                                 func(int)
 	lastPendingCount                                                    int
-	saveExportFile                                                      func(title, defaultName, mime string) (string, error)
-	openFile                                                            func(target, value string) error
 	announcement                                                        announcementState
 	lightweightClose                                                    lightweightCloseState
 
-	tagManager           tagManagerState
 	prevWorkspace        string
 	settings             *settingsui.Page
 	nativeSettings       settingsui.Native
@@ -55,19 +46,13 @@ type viewState struct {
 
 	peers *deviceui.Page
 
-	confirm                                                                  *desktopkit.AlertDialogProps
-	drawerSwitchDir                                                          int
-	sidebarHidden, detailOpen, inspector, tagsOpen, filterOpen, sortMenuOpen bool
-	narrowSearchOpen, wasNarrow                                              bool
-	zoomStep                                                                 int
-	shortcutReturnPage                                                       string
-	keyboardSequence                                                         shortcutkey.Sequence
-	historySendMenu, historyActionsMenu                                      bool
-	dockPickerOpen                                                           bool
-	lastSendTarget, dockCopiedID                                             string
-	dockCopiedUntil                                                          time.Time
-	compact, ultraNarrow                                                     bool
-	gridSize                                                                 float64
+	confirm              *desktopkit.AlertDialogProps
+	sidebarHidden        bool
+	history              *historyui.Page
+	zoomStep             int
+	shortcutReturnPage   string
+	keyboardSequence     shortcutkey.Sequence
+	compact, ultraNarrow bool
 }
 
 // SetPendingCountChanged registers a host callback notified whenever the number
@@ -113,7 +98,7 @@ func (d *viewState) activateWorkspace(page string) {
 	d.live.Notice = ""
 	switch d.page {
 	case "history":
-		d.leaveHistory()
+		d.history.Leave()
 	case "devices":
 		d.peers.Leave()
 	case "plugins":
@@ -202,8 +187,7 @@ func (d *viewState) renderWorkspace(k desktopkit.Kit, scale float32) {
 
 	d.bindWorkspaceKeys(scale)
 	d.renderWorkspaceShell(k)
-	d.tagSheet(k)
-	d.actionResultDialog(k)
+	d.history.Dialogs(k)
 	d.settings.AboutDialogs(k)
 	d.lightweightCloseDialog(k)
 	d.announcementDetailSheet(k)
@@ -219,7 +203,7 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 	ui.DynamicOn(func() shortcuts {
 		d.updates.shell.Signal().Get()
 		if d.confirm != nil || d.announcement.detailOpen || d.lightweightClose.open || d.peers.SheetOpen() ||
-			d.historyOwnsKeys() || d.settings.OwnsKeys() || d.page == "audit" && d.audit != nil && d.audit.DialogOpen() {
+			d.history.OwnsKeys() || d.settings.OwnsKeys() || d.page == "audit" && d.audit != nil && d.audit.DialogOpen() {
 			return shortcuts{}
 		}
 		keys := shortcuts{
@@ -276,7 +260,7 @@ func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
 	var ws frame.Workspace
 	switch d.page {
 	case "history":
-		ws = d.historyWorkspace(k, leading, trailing)
+		ws = d.history.Workspace(k, d.pageLayout(leading, trailing))
 	case "devices":
 		ws = d.peers.Workspace(k, d.pageLayout(leading, trailing))
 	case "plugins":
@@ -287,7 +271,7 @@ func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
 		ws = d.settings.Workspace(k)
 	default:
 		d.page = "history"
-		ws = d.historyWorkspace(k, leading, trailing)
+		ws = d.history.Workspace(k, d.pageLayout(leading, trailing))
 	}
 	scale := desktopkit.ZoomScale(d.zoomStep)
 	ws.Props.ContentScale = scale
@@ -325,47 +309,6 @@ func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
 	}
 }
 
-func kindName(kind desktopkit.ContentKind) string {
-	return [...]string{
-		desktopkit.KindText:   "文本",
-		desktopkit.KindCode:   "代码",
-		desktopkit.KindImage:  "图片",
-		desktopkit.KindFile:   "文件",
-		desktopkit.KindFolder: "文件夹",
-	}[kind]
-}
-
-func (d *viewState) filtered() []browse.Entry {
-	if d.live.Browse.UnsupportedSearch() {
-		return nil
-	}
-	return d.live.Browse.Rows
-}
-
-func (d *viewState) setActiveEntry(id string) {
-	d.live.Browse.Selected = id
-	if d.live != nil {
-		d.live.Browse.History.Select(id)
-	}
-}
-
-func (d *viewState) selectEntry(id string) {
-	changed := d.live.Browse.Selected != id
-	if changed {
-		d.tagEditor = tagEditorState{}
-	}
-	d.setActiveEntry(id)
-	if id == "" {
-		d.list.Select()
-	} else {
-		d.list.Select(id)
-	}
-	d.live.Notice = ""
-	if changed && d.live != nil {
-		d.live.Owner.Post()
-	}
-}
-
 // The request itself identifies the active confirmation. A delayed dismissal or
 // button from an earlier dialog cannot dismiss or execute its replacement.
 func (d *viewState) ask(request desktopkit.AlertDialogProps) {
@@ -397,8 +340,3 @@ func (d *viewState) confirmDialog(k desktopkit.Kit, request *desktopkit.AlertDia
 	}
 	k.AlertDialog(dialog, nil)
 }
-
-var (
-	secondary = desktopkit.TextProps{Tone: desktopkit.ToneSecondary}
-	footnote  = desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}
-)

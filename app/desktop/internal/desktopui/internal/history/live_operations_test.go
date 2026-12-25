@@ -1,4 +1,4 @@
-package desktopui
+package history
 
 import (
 	"slices"
@@ -17,10 +17,10 @@ import (
 
 func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 	nowMs := time.Now().UnixMilli()
-	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{})})
-	d.live.Browse.Language = "zh-CN"
-	d.live.Browse.Sources = []browse.Source{{ID: "dev-mac", DeviceID: "dev-mac", Name: "MacBook Pro"}}
-	fixtureDelivery(d.live).Observe([]engine.Operation{{
+	d := historyFixture(t, nil)
+	d.browser.Language = "zh-CN"
+	d.browser.Sources = []browse.Source{{ID: "dev-mac", DeviceID: "dev-mac", Name: "MacBook Pro"}}
+	d.app.Delivery.Observe([]engine.Operation{{
 		ID:          "op-file-1",
 		Kind:        engineapi.OperationSend,
 		HistoryID:   "hist-file-1",
@@ -34,8 +34,8 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 		}},
 	}})
 
-	if fixtureDelivery(d.live).ActiveCount() != 1 {
-		t.Fatalf("activeOps = %d, want 1", fixtureDelivery(d.live).ActiveCount())
+	if d.app.Delivery.ActiveCount() != 1 {
+		t.Fatalf("activeOps = %d, want 1", d.app.Delivery.ActiveCount())
 	}
 
 	k := desktopkit.Kit{}
@@ -45,7 +45,7 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 	}
 	tester := ui.NewTester(func() {
 		k.Apply()
-		d.renderDeliverySection(k, detailEntry, false, nil)
+		d.DeliveryCard(k, detailEntry, false, nil)
 	}, 900, 600)
 	tester.Frame()
 	if err := tester.Click("正在传输到 1 台设备"); err != nil {
@@ -59,7 +59,7 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 	}
 
 	// Transition to remote_received and verify UI updates to "对端已接收" without collapsing.
-	fixtureDelivery(d.live).Observe([]engine.Operation{{
+	d.app.Delivery.Observe([]engine.Operation{{
 		ID:          "op-file-1",
 		Kind:        engineapi.OperationSend,
 		HistoryID:   "hist-file-1",
@@ -74,7 +74,7 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 			Progress:     &engineapi.TransferProgress{BytesSent: 100 << 20, TotalBytes: 100 << 20, PartCount: 1},
 		}},
 	}})
-	d.publishView()
+	d.publish()
 	tester.Frame()
 	if !tester.HasText("对端已接收") {
 		t.Fatalf("expected MacBook Pro receipt confirmation label after remote_received, texts=%v", tester.Texts())
@@ -84,21 +84,22 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 func TestHistoryDeliveryDisclosureSurvivesDetailRefresh(t *testing.T) {
 	for _, layout := range []string{"list", "grid"} {
 		t.Run(layout, func(t *testing.T) {
-			d := newFixtureDesktop(t, "history", "light")
-			d.live.Browse.Rows = []browse.Entry{{ID: "first", Text: "First"}, {ID: "second", Text: "Second"}}
+			d := historyFixture(t, nil)
+			d.browser.Sources = []browse.Source{{ID: "windows", DeviceID: "windows", Name: "Windows"}}
+			d.browser.Rows = []browse.Entry{{ID: "first", Text: "First"}, {ID: "second", Text: "Second"}}
 			var ops []engine.Operation
-			for _, item := range d.live.Browse.Rows {
+			for _, item := range d.browser.Rows {
 				ops = append(ops, engine.Operation{Kind: engineapi.OperationSend, HistoryID: engineapi.HistoryID(item.ID), Targets: []engine.TargetStatus{{
 					TargetKind: engineapi.TargetDevice, TargetID: "windows", State: engineapi.TargetFailed,
 				}}})
 			}
-			fixtureDelivery(d.live).Observe(ops)
-			d.selectEntry("first")
+			d.app.Delivery.Observe(ops)
+			d.Select("first")
 			k := desktopkit.Kit{}
 			tt := ui.NewTesterWith(func() {
 				k.Apply()
 				if layout == "grid" {
-					d.gridDetailDrawer(k, d.live.Browse.Rows)
+					d.gridDetailDrawer(k, d.browser.Rows)
 				} else {
 					d.detail(k)
 				}
@@ -109,17 +110,17 @@ func TestHistoryDeliveryDisclosureSurvivesDetailRefresh(t *testing.T) {
 				t.Fatal(err)
 			}
 			// History reconciliation can replace the entry while the selection stays.
-			d.live.Browse.Rows = slices.Clone(d.live.Browse.Rows)
-			d.publishView()
+			d.browser.Rows = slices.Clone(d.browser.Rows)
+			d.publish()
 			tt.Frame()
 			if header, ok := tt.AccessByRole(ui.RoleButton, summary); !ok || !header.Expanded {
 				t.Fatal("history refresh collapsed the selected entry's delivery details")
 			}
-			if _, ok := tt.AccessByRole(ui.RoleButton, "重试 "+d.live.deviceByID("windows").Name); !ok {
+			if _, ok := tt.AccessByRole(ui.RoleButton, "重试 "+d.browser.Sources[0].Name); !ok {
 				t.Fatal("history refresh removed the revealed Retry button")
 			}
-			d.selectEntry("second")
-			d.publishView()
+			d.Select("second")
+			d.publish()
 			tt.Frame()
 			if header, ok := tt.AccessByRole(ui.RoleButton, summary); !ok || header.Expanded {
 				t.Fatal("newly selected history entry did not start collapsed")
@@ -129,14 +130,14 @@ func TestHistoryDeliveryDisclosureSurvivesDetailRefresh(t *testing.T) {
 }
 
 func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
-	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{})})
-	d.live.Browse.Language = "zh-CN"
-	d.live.Browse.Sources = []browse.Source{
+	d := historyFixture(t, nil)
+	d.browser.Language = "zh-CN"
+	d.browser.Sources = []browse.Source{
 		{ID: "dev-iphone", DeviceID: "dev-iphone", Name: "iPhone", Icon: desktopkit.IconDesktop, DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSiOS}},
 		{ID: "dev-mac", DeviceID: "dev-mac", Name: "Mac-mini.local", Icon: desktopkit.IconDesktop, DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}},
 	}
-	fixtureSession(d.live).Devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: "ch-wetype", Name: "WeType", Kind: "external"}}}, false)
-	iphone := d.deliveryTargetItem("op1", delivery.Target(engine.TargetStatus{
+	d.app.Devices.Accept(api.Status{Peers: []api.PeerStatus{{ID: "ch-wetype", Name: "WeType", Kind: "external"}}}, false)
+	iphone := d.TargetItem("op1", delivery.Target(engine.TargetStatus{
 		BackendID:    engineapi.BackendTailcat,
 		TargetKind:   engineapi.TargetDevice,
 		TargetID:     "dev-iphone",
@@ -149,7 +150,7 @@ func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
 		t.Fatalf("iphone delivery item = %+v", iphone)
 	}
 
-	mac := d.deliveryTargetItem("op1", delivery.Target(engine.TargetStatus{
+	mac := d.TargetItem("op1", delivery.Target(engine.TargetStatus{
 		BackendID:    engineapi.BackendTailcat,
 		TargetKind:   engineapi.TargetDevice,
 		TargetID:     "dev-mac",
@@ -161,7 +162,7 @@ func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
 		t.Fatalf("mac delivery item = %+v", mac)
 	}
 
-	relay := d.deliveryTargetItem("op1", delivery.Target(engine.TargetStatus{
+	relay := d.TargetItem("op1", delivery.Target(engine.TargetStatus{
 		BackendID:      engineapi.BackendTailcat,
 		TargetKind:     engineapi.TargetDevice,
 		TargetID:       "dev-mac",
@@ -174,7 +175,7 @@ func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
 		t.Fatalf("relay delivery item = %+v", relay)
 	}
 
-	wetype := d.deliveryTargetItem("op1", delivery.Target(engine.TargetStatus{
+	wetype := d.TargetItem("op1", delivery.Target(engine.TargetStatus{
 		BackendID:  "unic.wxime",
 		TargetKind: engineapi.TargetGroup,
 		TargetID:   "ch-wetype",
@@ -187,9 +188,9 @@ func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
 }
 
 func TestPersistedSyncTargetsRenderAfterRestartWithoutLiveOperation(t *testing.T) {
-	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{})})
-	d.live.Browse.Language = "zh-CN"
-	d.live.Browse.Sources = []browse.Source{
+	d := historyFixture(t, nil)
+	d.browser.Language = "zh-CN"
+	d.browser.Sources = []browse.Source{
 		{ID: "dev-mac", DeviceID: "dev-mac", Name: "Mac-mini.local", Icon: desktopkit.IconDesktop, DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}},
 		{ID: "dev-phone", DeviceID: "dev-phone", Name: "M02 Physical", Icon: desktopkit.IconPhone, DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSAndroid}},
 	}
@@ -208,7 +209,7 @@ func TestPersistedSyncTargetsRenderAfterRestartWithoutLiveOperation(t *testing.T
 	k := desktopkit.Kit{}
 	tester := ui.NewTester(func() {
 		k.Apply()
-		d.renderDeliverySection(k, v, false, nil)
+		d.DeliveryCard(k, v, false, nil)
 	}, 720, 480)
 	tester.Frame()
 	if !tester.HasText("已送达 2/2 台设备") {

@@ -23,3 +23,6 @@ func DetailMessage(problem history.Problem) string {
 	}
 	return ""
 }
+
+// ActionApplyFailed reports a committed history record with a failed copy.
+const ActionApplyFailed = "动作结果已保存到历史记录。未能复制到剪贴板。"

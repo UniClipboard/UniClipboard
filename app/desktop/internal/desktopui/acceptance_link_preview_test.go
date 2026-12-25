@@ -187,13 +187,14 @@ enabled=false
 	}
 	checks = append(checks, "selected text item gained a link card without rereading original content")
 	t.Run("list-with-preview", func(t *testing.T) { proof.Capture(t, view) })
-	d.live.Browse.Layout, d.detailOpen, d.inspector = "grid", false, false
+	d.live.Browse.Layout = "grid"
+	d.history.CloseDetails()
 	wait("grid link card", func() bool {
 		v := advance()
 		return v != nil && v.ID == id && view.HasText(title) && view.HasText(summary)
 	})
 	t.Run("grid-with-preview", func(t *testing.T) { proof.Capture(t, view) })
-	d.detailOpen, d.inspector = true, true
+	d.history.OpenDetails()
 	wait("grid detail drawer", func() bool {
 		advance()
 		return view.HasText(rawURL)
@@ -204,7 +205,7 @@ enabled=false
 	mixed := "Read the guide at " + rawURL
 	mixedID := submit("link-preview-mixed", mixed)
 	wait("mixed entry reaches the history", func() bool { advance(); return d.live.Browse.Items[mixedID].ID == mixedID })
-	d.selectEntry(mixedID)
+	d.history.Select(mixedID)
 	wait("mixed entry retains text preview", func() bool {
 		v := advance()
 		return v != nil && v.ID == mixedID && v.Text == mixed && v.Kind == desktopkit.KindText &&

@@ -38,6 +38,7 @@ unic-desktop --quick-panel / --role quick-panel --+
 | `internal/desktopui/internal/frame` | Split-view layout and scoped view revisions |
 | `internal/desktopui/internal/audit` | Audit presentation, local filters, timeline, performance charts and dialogs |
 | `internal/desktopui/internal/devices` | Device roster and detail, pending reviews, sync channels, nearby discovery controls, invitation codes and fingerprints |
+| `internal/desktopui/internal/history` | Main history sidebar, search controls, list and grid, detail drawer, tag assignment, delivery and action dialogs |
 | `internal/desktopui/internal/plugins` | Marketplace, installed plugin selection, management dialogs, schema forms, built-in policy editors and shared icon lookup |
 | `internal/desktopui/internal/settings` | Settings navigation, control drafts, permission views, backup review, About and Stack previews |
 | `internal/desktopapp/window` | Per-opening service connection, event inbox, cancellation, results and workspace assembly |

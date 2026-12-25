@@ -479,13 +479,13 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 					t.Fatalf("unexpected 手机 category text in peer-win view; texts=%v", tt.Texts())
 				}
 				// Verify deliveryTargetMeta uses DeviceInfo (not name) for "My Phone" (computer -> IconDesktop), "Workstation" (phone -> IconPhone), and "Studio Pad" (tablet -> IconTablet).
-				if _, ic, _, _ := d.deliveryTargetMeta(delivery.Target{TargetKind: engineapi.TargetDevice, TargetID: "peer-win", PeerID: "peer-win"}); ic != desktopkit.IconDesktop {
+				if _, ic, _, _ := d.history.TargetMeta(delivery.Target{TargetKind: engineapi.TargetDevice, TargetID: "peer-win", PeerID: "peer-win"}); ic != desktopkit.IconDesktop {
 					t.Fatalf("peer-win delivery icon = %q, want desktop (must not guess from 'My Phone')", ic)
 				}
-				if _, ic, _, _ := d.deliveryTargetMeta(delivery.Target{TargetKind: engineapi.TargetDevice, TargetID: "peer-phone", PeerID: "peer-phone"}); ic != desktopkit.IconPhone {
+				if _, ic, _, _ := d.history.TargetMeta(delivery.Target{TargetKind: engineapi.TargetDevice, TargetID: "peer-phone", PeerID: "peer-phone"}); ic != desktopkit.IconPhone {
 					t.Fatalf("peer-phone delivery icon = %q, want phone (must not guess from 'Workstation')", ic)
 				}
-				if _, ic, _, _ := d.deliveryTargetMeta(delivery.Target{TargetKind: engineapi.TargetDevice, TargetID: "peer-tablet", PeerID: "peer-tablet"}); ic != desktopkit.IconTablet {
+				if _, ic, _, _ := d.history.TargetMeta(delivery.Target{TargetKind: engineapi.TargetDevice, TargetID: "peer-tablet", PeerID: "peer-tablet"}); ic != desktopkit.IconTablet {
 					t.Fatalf("peer-tablet delivery icon = %q, want tablet", ic)
 				}
 

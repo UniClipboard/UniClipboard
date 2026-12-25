@@ -16,7 +16,7 @@ paths:
   - app/desktop/internal/desktopui/internal/browse
   - app/desktop/internal/desktopapp/history/browse.go
   - app/desktop/internal/desktopapp/history/projection.go
-  - app/desktop/internal/desktopui/live_history.go
+  - app/desktop/internal/desktopui/internal/history
   - Makefile
   - app/service/cmd/unicd/bench_probe.go
   - app/desktop/internal/desktophost/bench_probe.go

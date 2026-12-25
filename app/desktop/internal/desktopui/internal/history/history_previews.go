@@ -1,4 +1,4 @@
-package desktopui
+package history
 
 import (
 	"fmt"
@@ -7,7 +7,7 @@ import (
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 )
 
-func (d *viewState) videoPreviewSpecLine(vp builtinpreview.VideoPreview) string {
+func (d *Page) videoPreviewSpecLine(vp builtinpreview.VideoPreview) string {
 	var parts []string
 	if tier := vp.ResolutionTier(); tier != "" {
 		parts = append(parts, tier)
@@ -26,7 +26,7 @@ func (d *viewState) videoPreviewSpecLine(vp builtinpreview.VideoPreview) string 
 	return strings.Join(parts, " · ")
 }
 
-func (d *viewState) videoPreviewExcerpt(vp builtinpreview.VideoPreview) string {
+func (d *Page) videoPreviewExcerpt(vp builtinpreview.VideoPreview) string {
 	var parts []string
 	if vp.Container != "" {
 		parts = append(parts, vp.Container)
@@ -40,7 +40,7 @@ func (d *viewState) videoPreviewExcerpt(vp builtinpreview.VideoPreview) string {
 	return strings.Join(parts, " · ")
 }
 
-func (d *viewState) archivePreviewExcerpt(ap builtinpreview.ArchivePreview) string {
+func (d *Page) archivePreviewExcerpt(ap builtinpreview.ArchivePreview) string {
 	var parts []string
 	if ap.Format != "" {
 		parts = append(parts, ap.Format)
@@ -54,7 +54,7 @@ func (d *viewState) archivePreviewExcerpt(ap builtinpreview.ArchivePreview) stri
 	return strings.Join(parts, " · ")
 }
 
-func (d *viewState) tablePreviewExcerpt(tp builtinpreview.TablePreview) string {
+func (d *Page) tablePreviewExcerpt(tp builtinpreview.TablePreview) string {
 	var parts []string
 	if tp.Format != "" {
 		parts = append(parts, tp.Format)

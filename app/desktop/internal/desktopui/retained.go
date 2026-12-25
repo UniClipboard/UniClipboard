@@ -11,8 +11,8 @@ import (
 // Only mounted controls subscribe. The serial owner delivers data even when
 // the corresponding workspace has no controls, for example during prewarm.
 type viewSignals struct {
-	shell, dialogs, history frame.Revision
-	appearance              *ui.Signal[appearance]
+	shell, dialogs frame.Revision
+	appearance     *ui.Signal[appearance]
 }
 
 type appearance struct {
@@ -34,6 +34,7 @@ func (d *viewState) publishView() {
 	}
 	u.shell.Publish()
 	u.dialogs.Publish()
+	d.history.PublishDialogs()
 	d.peers.PublishSheet()
 	switch d.page {
 	case "settings":
@@ -45,7 +46,7 @@ func (d *viewState) publishView() {
 	case "audit":
 		d.audit.Publish()
 	default:
-		u.history.Publish()
+		d.history.Publish()
 	}
 }
 

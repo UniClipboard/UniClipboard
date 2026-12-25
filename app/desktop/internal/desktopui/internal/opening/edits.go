@@ -17,7 +17,7 @@ func (l *Binding) SubmitSettings(edit form.Edit, fields refresh.Set, success str
 	request, err := l.Settings.Prepare(edit)
 	if err != nil {
 		l.Message = l.ErrorMessage(err)
-		l.ToastWarning(l.Browse.Tr(l.Message), desktopkit.ToastOptions{ID: LiveMessage})
+		l.ToastWarning(l.Browse.Tr(l.Message), desktopkit.ToastOptions{ID: desktopkit.LiveMessage})
 		l.Events.Request(refresh.Config)
 		l.Owner.Post()
 		return
@@ -58,7 +58,7 @@ func (l *Binding) ToggleFavorites(ids []string) {
 
 func (l *Binding) HistorySelectionChanged() {
 	l.Message = "历史已变化。请刷新后重试。"
-	l.ToastWarning(l.Browse.Tr(l.Message), desktopkit.ToastOptions{ID: LiveMessage})
+	l.ToastWarning(l.Browse.Tr(l.Message), desktopkit.ToastOptions{ID: desktopkit.LiveMessage})
 }
 
 func (l *Binding) Delete(ids []string, onSuccess func()) {
@@ -99,6 +99,3 @@ func (l *Binding) ToastError(title string, opts ...desktopkit.ToastOptions) {
 	}
 	l.Toasts.Error(title, opts...)
 }
-
-const ActionApplyFailed = "动作结果已保存到历史记录。未能复制到剪贴板。"
-const LiveMessage = "live-message"

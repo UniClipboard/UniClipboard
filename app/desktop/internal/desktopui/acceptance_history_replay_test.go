@@ -183,7 +183,7 @@ func replayHistoryList(t *testing.T, page desktopmodel.HistoryPage) (int, []redr
 	for _, row := range page.Rows {
 		d.live.Browse.Rows = append(d.live.Browse.Rows, browse.ProjectRow(row))
 	}
-	d.selectEntry(page.Selected)
+	d.history.Select(page.Selected)
 	h := d.live.Browse.History
 	actions := &replayActions{Browser: h, Completions: h, Edits: h}
 	d.live.Browse.History = actions
@@ -195,7 +195,7 @@ func replayHistoryList(t *testing.T, page desktopmodel.HistoryPage) (int, []redr
 		d.live.Browse.Language = lang
 		view := ui.NewTester(func() {
 			k.Apply()
-			d.historyList(k, d.live.Browse.Rows)
+			d.history.List(k, d.live.Browse.Rows)
 		}, 960, 640)
 		defer view.Close()
 		before := redrawCounts{QueriesBefore: actions.queries, SelectionsBefore: len(actions.selected)}
@@ -203,12 +203,12 @@ func replayHistoryList(t *testing.T, page desktopmodel.HistoryPage) (int, []redr
 			view.Resize(width, 640)
 			view.Frame()
 			view.Frame()
-			if fixtureSession(d.live).Client != nil || d.live.Browse.Selected != selected || (selected != "" && !d.list.Has(selected)) {
+			if fixtureSession(d.live).Client != nil || d.live.Browse.Selected != selected || selected != "" && !d.live.Browse.Viewport().Single {
 				t.Fatal("disconnected list lost the supplied selection")
 			}
 			for _, row := range d.live.Browse.Rows {
-				title, _ := d.historyRowText(row)
-				if _, ok := view.AccessByRole(ui.RoleListItem, title); !ok {
+				title, _ := d.history.RowText(row)
+				if node, ok := view.AccessByRole(ui.RoleListItem, title); !ok || node.Selected != (row.ID == selected) {
 					t.Fatal("software list omitted a supplied search row")
 				}
 			}
@@ -223,7 +223,7 @@ func replayHistoryList(t *testing.T, page desktopmodel.HistoryPage) (int, []redr
 				if row.ID == selected {
 					continue
 				}
-				title, _ := d.historyRowText(row)
+				title, _ := d.history.RowText(row)
 				item, ok := view.AccessByRole(ui.RoleListItem, title)
 				if !ok || item.Selected {
 					continue

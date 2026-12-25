@@ -8,7 +8,6 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/refresh"
 	form "github.com/uniclipboard/unic/app/desktop/internal/desktopmodel/settings"
 	deviceui "github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/devices"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/internal/opening"
 	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 )
 
@@ -39,7 +38,7 @@ func (d *viewState) bindDevices() {
 		},
 		ShowSuccess: func(notice, id string) {
 			if id == "" {
-				id = opening.LiveMessage
+				id = desktopkit.LiveMessage
 			}
 			d.live.ToastSuccess(notice, desktopkit.ToastOptions{ID: id})
 		}, ErrorMessage: l.ErrorMessage,
@@ -100,7 +99,7 @@ func (d *viewState) refreshLiveDevices(id string) {
 	l.Devices.Refresh(l.Context, id, l.Events.Post, func(err error) {
 		if err != nil {
 			l.Message = "无法刷新连接状态，请重试。"
-			d.live.ToastWarning(d.tr(l.Message), desktopkit.ToastOptions{ID: opening.LiveMessage})
+			d.live.ToastWarning(d.tr(l.Message), desktopkit.ToastOptions{ID: desktopkit.LiveMessage})
 		}
 		l.Events.Request(deviceFields)
 	})

@@ -87,16 +87,16 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState
 				seedFixtureDiagnostics(d)
 			}
 		case page == "history" && subTab == "tag-editor":
-			d.openTagEditor()
+			d.history.OpenTagEditor()
 		case page == "history" && subTab == "send-picker":
-			d.dockPickerOpen = true
+			d.runKeyboardAction(desktopkeys.Send)
 		case page == "history" && subTab == "multi-select":
 			d.live.Browse.Layout = "list"
 			if len(d.live.Browse.Rows) >= 3 {
 				ids := []string{d.live.Browse.Rows[0].ID, d.live.Browse.Rows[1].ID, d.live.Browse.Rows[2].ID}
-				d.list.Select(ids...)
+				d.history.SelectGroup(ids)
 				d.live.Browse.Selected = ids[0]
-				d.detailOpen, d.inspector = true, true
+				d.history.OpenDetails()
 			}
 		case page == "audit" && subTab == "perf":
 			base := time.Date(2026, 12, 8, 17, 0, 0, 0, time.Local)
@@ -417,7 +417,7 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 			beforeNodes := tt.AccessAll()
 
 			// Trigger fast-path copy mutation (< 120ms window).
-			d.useEntry()
+			d.history.Copy()
 			live.BusySince = time.Now().Add(30 * time.Second)
 			tt.Frame()
 			afterImg := designspec.CloneRGBA(tt.Image())
@@ -848,7 +848,7 @@ func runHistoryContextMenuScrollStability(
 		}
 		d.live.Browse.Rows = entries
 		d.live.Browse.Selected = entries[0].ID
-		d.list.Select(entries[0].ID)
+		d.history.Select(entries[0].ID)
 		return d
 	}
 

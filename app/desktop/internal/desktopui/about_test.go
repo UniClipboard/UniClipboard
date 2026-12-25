@@ -64,8 +64,6 @@ func newTestAboutLive(t *testing.T) (*Desktop, *viewState) {
 	d := fixtureView(&viewState{page: "settings",
 		theme: "light",
 
-		gridSize: .4,
-
 		version: "2.0.0", buildNumber: "1",
 	})
 	cfg := config.Default()

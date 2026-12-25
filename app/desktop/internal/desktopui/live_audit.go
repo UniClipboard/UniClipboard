@@ -35,11 +35,10 @@ func (d *viewState) setAuditEnabled(enabled bool) {
 					yield(p.ID, p.Name, true)
 				}
 			},
-			Resend: func(id string) { d.startHistorySend(id, "all") },
+			Resend: func(id string) { d.history.Send(id, "all") },
 			RevealHistory: func(id string) {
-				d.selectEntry(id)
+				d.history.Inspect(id)
 				d.setWorkspace("history")
-				d.inspector = true
 				d.publishView()
 			},
 		}, func(observe func(desktopmodel.AuditPage)) audit.Session {

@@ -209,7 +209,7 @@ type EnrichmentAsset struct {
 
 直接复用并升级既有组件，不引入新的独立窗口或插件专用页面：
 
-- **详情页语义卡片**（[app/desktop/internal/desktopui/history.go](../../../app/desktop/internal/desktopui/history.go)）：
+- **详情页语义卡片**（[app/desktop/internal/desktopui/internal/history/history.go](../../../app/desktop/internal/desktopui/internal/history/history.go)）：
   - 当存在 `link_preview.v1` 注解时：顶部展示有界比例的网页封面图（若存在 `thumbnail` 附件，无封面图则自然折叠不占空白），站点栏用真实 `favicon` 替换通用 `IconLink` 并优先展示 `site_name`（回退为域名），正文突出展示网页 `title` 与两行有界 `description` 摘要，底部保留原有等宽 `url-box` 与显式打开按钮；
   - While the annotation is unavailable, the detail shows the original text.
 - **网格模式卡片**（[app/desktop/internal/desktopkit/grid_grouped.go](../../../app/desktop/internal/desktopkit/grid_grouped.go)）：

@@ -244,16 +244,16 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 		ids = append(ids, id)
 		spin("follow new first row and detail", func() bool {
 			tt.Frame()
-			first, _ := d.list.VisibleRange()
+			first := d.live.Browse.Viewport().First
 			return !d.live.Browse.Loading && first == 0 && d.live.Browse.Rows[0].ID == id && d.live.Browse.Selected == id &&
-				slices.Equal(d.list.Selection(), []string{id}) && d.live.Browse.Current().Text == text
+				d.live.Browse.Viewport().Single && d.live.Browse.Current().Text == text
 		})
 	}
 	proof.Capture(t, tt)
 	checks = append(checks, "two consecutive insertions keep the first row selected and update its detail")
 	selected := d.live.Browse.Rows[20].ID
-	d.selectEntry(selected)
-	d.detailOpen, d.inspector = true, true
+	d.history.Select(selected)
+	d.history.OpenDetails()
 	spin("selected detail", func() bool { return d.live.Browse.Current() != nil && d.live.Browse.Current().Text != "" })
 	selectedText := d.live.Browse.Current().Text
 	serial := d.live.Browse.Revision
@@ -320,7 +320,9 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 			t.Fatal("missing history", id)
 		}
 	}
-	if d.live.Browse.Selected != selected || d.live.Browse.Current() == nil || d.live.Browse.Current().Text != selectedText || !d.detailOpen || !d.inspector {
+	tt.Frame()
+	_, detailShown := tt.AccessByRole(ui.RoleRegion, "历史详情")
+	if d.live.Browse.Selected != selected || d.live.Browse.Current() == nil || d.live.Browse.Current().Text != selectedText || !detailShown {
 		t.Fatal("paging lost selected detail")
 	}
 	checks = append(checks, "621 fixture records traversed exactly once per window; at most 500 rows plus one selected detail")
@@ -332,13 +334,14 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	checks = append(checks, "newer browsing reloads evicted rows while retaining selection")
 	// Reconciliation must retain a surviving middle row after insertion.
 	scrollID := d.live.Browse.Rows[200].ID
-	d.list.ScrollTo(scrollID)
+	d.history.ScrollTo(scrollID)
 	first := 0
 	spin("scroll to middle of history", func() bool {
 		tt.Frame()
-		var last int
-		first, last = d.list.VisibleRange()
-		return first > 0 && first <= 200 && last >= 200 && d.live.Browse.Rows[200].ID == scrollID
+		first = d.live.Browse.Viewport().First
+		title, _ := d.history.RowText(d.live.Browse.Rows[200])
+		row, found := tt.AccessByRole(ui.RoleListItem, title)
+		return first > 0 && first <= 200 && found && !row.Offscreen && row.Bounds.H > 0 && d.live.Browse.Rows[200].ID == scrollID
 	})
 	anchor := d.live.Browse.Rows[first].ID
 	for n := range 60 {
@@ -354,7 +357,7 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	})
 	spin("restore keyed scroll anchor", func() bool {
 		tt.Frame()
-		now, _ := d.list.VisibleRange()
+		now := d.live.Browse.Viewport().First
 		return now >= 0 && now < len(d.live.Browse.Rows) && d.live.Browse.Rows[now].ID == anchor
 	})
 	checks = append(checks, "sixty new history entries preserve the visible keyed scroll anchor")
@@ -393,7 +396,7 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 		t.Fatal(err)
 	}
 	spin("selected deletion", func() bool { _, ok := d.live.Browse.Items[selected]; return !ok && !d.live.Browse.Loading })
-	if d.live.Browse.Selected == selected || d.quickLook {
+	if d.live.Browse.Selected == selected || d.history.OwnsKeys() {
 		t.Fatal("deleted selection remains active")
 	}
 	checks = append(checks, "history event removes deleted selection explicitly")

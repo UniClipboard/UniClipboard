@@ -114,7 +114,7 @@ func TestSearchMatcherMultilingualAndPinyin(t *testing.T) {
 func TestGUISearchFavoritesQuickSwitch(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "dark")
 	tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Dark: true})
-	total := len(d.filtered())
+	total := len(d.live.Browse.VisibleRows())
 	favCount := 0
 	for _, e := range d.live.Browse.Rows {
 		if e.Pinned {
@@ -141,14 +141,14 @@ func TestGUISearchFavoritesQuickSwitch(t *testing.T) {
 		t.Fatal("reserved favorite tag leaked into ordinary tags")
 	}
 	settleFixtureHistory(t, tt, d)
-	if len(d.filtered()) != favCount {
-		t.Fatalf("favorite filter count=%d want=%d", len(d.filtered()), favCount)
+	if len(d.live.Browse.VisibleRows()) != favCount {
+		t.Fatalf("favorite filter count=%d want=%d", len(d.live.Browse.VisibleRows()), favCount)
 	}
 	// Backspace removes the favorite chip cleanly.
 	tt.Key(0, ui.KeyBackspace)
 	settleFixtureHistory(t, tt, d)
-	if d.live.Browse.Search.Favorite || len(d.filtered()) != total {
-		t.Fatalf("Backspace did not clear favorite filter: fav=%v count=%d", d.live.Browse.Search.Favorite, len(d.filtered()))
+	if d.live.Browse.Search.Favorite || len(d.live.Browse.VisibleRows()) != total {
+		t.Fatalf("Backspace did not clear favorite filter: fav=%v count=%d", d.live.Browse.Search.Favorite, len(d.live.Browse.VisibleRows()))
 	}
 
 	// 2. Switch to Favorites via FilterPopover chip.
@@ -159,7 +159,7 @@ func TestGUISearchFavoritesQuickSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	settleFixtureHistory(t, tt, d)
-	if !d.live.Browse.Search.Favorite || len(d.filtered()) != favCount {
-		t.Fatalf("filter popover favorite toggle failed: fav=%v count=%d", d.live.Browse.Search.Favorite, len(d.filtered()))
+	if !d.live.Browse.Search.Favorite || len(d.live.Browse.VisibleRows()) != favCount {
+		t.Fatalf("filter popover favorite toggle failed: fav=%v count=%d", d.live.Browse.Search.Favorite, len(d.live.Browse.VisibleRows()))
 	}
 }

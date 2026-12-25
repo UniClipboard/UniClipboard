@@ -73,7 +73,7 @@ func scenarioTagFixedColumns(t *testing.T) {
 				if err := boarduiChooseMenu(tt, "显示条目"); err != nil {
 					t.Fatal(err)
 				}
-				if d.tagsOpen || strings.Join(d.live.Browse.Search.Tags, ",") != "工作" {
+				if d.history.OwnsKeys() || strings.Join(d.live.Browse.Search.Tags, ",") != "工作" {
 					t.Fatal("row menu stopped working")
 				}
 			})

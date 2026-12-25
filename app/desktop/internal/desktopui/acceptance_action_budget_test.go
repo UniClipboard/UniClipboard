@@ -52,7 +52,7 @@ func TestActionWorkerBudgetE2E(t *testing.T) {
 	session := historyapp.New(ctx, fixtureSession(live).Client, false, live.Events.Post)
 	live.Browse.History = &session
 	go fixtureSession(live).Work()
-	d.runHistoryAction("synthetic-history", "example.content/share")
+	d.history.RunAction("synthetic-history", "example.content/share")
 	select {
 	case apply := <-fixtureSession(live).Results:
 		apply()

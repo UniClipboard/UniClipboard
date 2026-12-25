@@ -1,4 +1,4 @@
-package desktopui
+package history
 
 import (
 	"bytes"
@@ -19,34 +19,32 @@ import (
 )
 
 func TestActionPlacementsInMenusAndActionDock(t *testing.T) {
-	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{})})
-	d.attachFixture(fixtureBinding(&fixtureOptions{
-		items: map[string]api.HistoryItem{
-			"img-1": {ID: "img-1", Kind: "image"},
-			"txt-1": {ID: "txt-1", Kind: "text"},
+	d := historyFixture(t, nil)
+	d.browser.Items = map[string]api.HistoryItem{
+		"img-1": {ID: "img-1", Kind: "image"},
+		"txt-1": {ID: "txt-1", Kind: "text"},
+	}
+	d.actions = []api.Action{
+		{
+			Key:        builtinexport.ID + "/" + builtinexport.ActionExportImage,
+			PluginID:   builtinexport.ID,
+			Title:      "导出图片",
+			Icon:       "download",
+			Accepts:    []string{"image"},
+			Placements: []string{plugin.ActionPlacementHistoryContextMenu, plugin.ActionPlacementHistoryActionBarMore},
 		},
-		actions: []api.Action{
-			{
-				Key:        builtinexport.ID + "/" + builtinexport.ActionExportImage,
-				PluginID:   builtinexport.ID,
-				Title:      "导出图片",
-				Icon:       "download",
-				Accepts:    []string{"image"},
-				Placements: []string{plugin.ActionPlacementHistoryContextMenu, plugin.ActionPlacementHistoryActionBarMore},
-			},
-			{
-				Key:        "example.texttools/upper",
-				PluginID:   "example.texttools",
-				Title:      "转大写",
-				Icon:       "text",
-				Accepts:    []string{"text"},
-				Placements: []string{plugin.ActionPlacementHistoryItemMenu, plugin.ActionPlacementHistoryToolbar, plugin.ActionPlacementHistoryActionBarMore},
-			},
+		{
+			Key:        "example.texttools/upper",
+			PluginID:   "example.texttools",
+			Title:      "转大写",
+			Icon:       "text",
+			Accepts:    []string{"text"},
+			Placements: []string{plugin.ActionPlacementHistoryItemMenu, plugin.ActionPlacementHistoryToolbar, plugin.ActionPlacementHistoryActionBarMore},
 		},
-	}))
+	}
 
 	// Image context menu: export appears directly at top level, no empty "动作" submenu.
-	imgMenu := d.historyItemMenu([]string{"img-1"})
+	imgMenu := d.ItemMenu([]string{"img-1"})
 	var foundDirectExport bool
 	var foundSubmenu bool
 	for _, entry := range imgMenu {
@@ -68,7 +66,7 @@ func TestActionPlacementsInMenusAndActionDock(t *testing.T) {
 	}
 
 	// Text context menu: export does NOT appear; upper appears inside "动作" submenu.
-	txtMenu := d.historyItemMenu([]string{"txt-1"})
+	txtMenu := d.ItemMenu([]string{"txt-1"})
 	var foundUpperInSubmenu bool
 	for _, entry := range txtMenu {
 		if entry.ID == "action:"+builtinexport.ID+"/"+builtinexport.ActionExportImage {
@@ -87,11 +85,11 @@ func TestActionPlacementsInMenusAndActionDock(t *testing.T) {
 	}
 
 	// ActionDock more menu deduplicates actions declaring both history.toolbar and history.actionbar_more.
-	txtMore := d.historyActionsFor("txt-1", "action:", plugin.ActionPlacementHistoryActionBarMore, plugin.ActionPlacementHistoryToolbar)
+	txtMore := d.ActionsFor("txt-1", "action:", plugin.ActionPlacementHistoryActionBarMore, plugin.ActionPlacementHistoryToolbar)
 	if len(txtMore) != 1 || txtMore[0].ID != "action:example.texttools/upper" {
 		t.Fatalf("expected deduplicated ActionDock actions for text item, got %+v", txtMore)
 	}
-	imgMore := d.historyActionsFor("img-1", "action:", plugin.ActionPlacementHistoryActionBarMore, plugin.ActionPlacementHistoryToolbar)
+	imgMore := d.ActionsFor("img-1", "action:", plugin.ActionPlacementHistoryActionBarMore, plugin.ActionPlacementHistoryToolbar)
 	if len(imgMore) != 1 || imgMore[0].ID != "action:"+builtinexport.ID+"/"+builtinexport.ActionExportImage {
 		t.Fatalf("expected export action in ActionDock more menu for image item, got %+v", imgMore)
 	}
@@ -125,7 +123,7 @@ func TestWriteExportedHistoryPartAndRevealToast(t *testing.T) {
 		t.Fatalf("exported bytes = %x, want %x", got, wantBytes)
 	}
 
-	d := fixtureView(&viewState{live: fixtureBinding(&fixtureOptions{})})
+	d := historyFixture(t, nil)
 	var revealed string
 	d.openFile = func(_ string, p string) error {
 		revealed = p
@@ -135,7 +133,7 @@ func TestWriteExportedHistoryPartAndRevealToast(t *testing.T) {
 	if runtime.GOOS == "darwin" {
 		wantLabel = "在访达中显示"
 	}
-	if gotLabel := d.revealInFolderLabel(); gotLabel != wantLabel {
+	if gotLabel := d.RevealLabel(); gotLabel != wantLabel {
 		t.Fatalf("revealInFolderLabel() = %q, want %q", gotLabel, wantLabel)
 	}
 
@@ -144,7 +142,7 @@ func TestWriteExportedHistoryPartAndRevealToast(t *testing.T) {
 		Status:      desktopkit.ToastSuccess,
 		Duration:    5 * time.Second,
 		Actions: []desktopkit.ToastAction{{
-			Label:   d.revealInFolderLabel(),
+			Label:   d.RevealLabel(),
 			Variant: "secondary",
 			OnClick: func() {
 				_ = d.revealHistoryPath(dest)

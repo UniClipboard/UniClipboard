@@ -67,8 +67,7 @@ func TestLinkPreviewDetailAndGridCardsRender(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {
 			desk.d.live.Browse.Layout = layout
 			desk.d.theme = theme
-			desk.d.detailOpen = true
-			desk.d.inspector = true
+			desk.d.history.OpenDetails()
 			for _, tc := range []struct {
 				id       string
 				wantText string
@@ -78,7 +77,7 @@ func TestLinkPreviewDetailAndGridCardsRender(t *testing.T) {
 				{id: "l-fallback", wantText: "https://plain.unic.example/raw"},
 			} {
 				desk.d.live.Browse.Selected = tc.id
-				desk.d.list.Select(tc.id)
+				desk.d.history.Select(tc.id)
 				tt := ui.NewTesterWith(desk.View, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				if !tt.HasText(tc.wantText) {
 					t.Fatalf("layout=%s theme=%s id=%s: expected text %q", layout, theme, tc.id, tc.wantText)

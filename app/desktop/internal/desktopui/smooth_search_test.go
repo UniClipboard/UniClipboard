@@ -86,7 +86,7 @@ func TestSmoothSearchSubtitleAndColdStartSkeleton(t *testing.T) {
 		l.Browse.DisplayedKey = "old-key"
 		d.attachFixture(l)
 		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{})
-		wantCount := d.historyCountLabel()
+		wantCount := d.history.CountLabel()
 		// Fast (<120ms) query keeps previous count visible without blanking to "".
 		foundCount := false
 		for _, txt := range tt.Texts() {
@@ -164,7 +164,7 @@ func TestProgressiveDetailAndHighlightViews(t *testing.T) {
 				Preview: "release-artifacts/", Date: "今天 18:00", Source: "local",
 			},
 		}
-		d.selectEntry("txt-long")
+		d.history.Select("txt-long")
 		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: theme == "dark"})
 		if !tt.HasText(longText) {
 			t.Fatalf("%s: expected loading preview text visible, got %v", theme, tt.Texts())
@@ -173,7 +173,7 @@ func TestProgressiveDetailAndHighlightViews(t *testing.T) {
 
 		// 2. Image upgrading from cached thumbnail (edge > 0 -> 0) shows blur-up + HD badge after 120ms.
 		d.live.Browse.DetailBusy = false
-		d.selectEntry("img-up")
+		d.history.Select("img-up")
 		d.publishView()
 		tt.Frame()
 		if !tt.HasText("正在加载原图…") {
@@ -183,13 +183,13 @@ func TestProgressiveDetailAndHighlightViews(t *testing.T) {
 
 		// 3. Uncached image (img == nil) renders shimmer placeholder without panic.
 		d.live.Browse.DetailBusy = true
-		d.selectEntry("img-nil")
+		d.history.Select("img-nil")
 		d.publishView()
 		tt.Frame()
 		_ = tt.Image()
 
 		// 4. Folder detail loading renders structured skeleton rather than plain loading text.
-		d.selectEntry("folder-1")
+		d.history.Select("folder-1")
 		d.publishView()
 		tt.Frame()
 		if tt.HasText("正在读取内容…") {
@@ -199,8 +199,8 @@ func TestProgressiveDetailAndHighlightViews(t *testing.T) {
 
 		// 5. Grid view + Grid Detail Drawer with search highlights & shimmer image card.
 		d.live.Browse.Layout = "grid"
-		d.inspector = true
-		d.selectEntry("txt-long")
+		d.history.OpenDetails()
+		d.history.Select("txt-long")
 		d.publishView()
 		tt.Frame()
 		_ = tt.Image()
@@ -316,7 +316,7 @@ func TestSelectionContinuityVsScopeSwitch(t *testing.T) {
 	}
 
 	// 2. User selects h2 and refines query in same scope; h2 remains in results -> stays selected!
-	d.selectEntry("h2")
+	d.history.Select("h2")
 	d.live.Browse.Search.Query = "release"
 	spin("refine keep selection", func() bool { return !d.live.Browse.Loading && d.live.Browse.DisplayedKey == d.live.Browse.QueryKey() })
 	if d.live.Browse.Selected != "h2" {
@@ -456,7 +456,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		l.Browse.DisplayedKey = l.Browse.RequestedKey
 		d.attachFixture(l)
 		d.live.Browse.Rows = makeEvidenceEntries(fullImg, thumbImg)
-		d.selectEntry("e1")
+		d.history.Select("e1")
 		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -468,7 +468,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 	{
 		d := newFixtureDesktop(t, "history", "dark")
 		d.live.Browse.Layout = "grid"
-		d.inspector = true
+		d.history.OpenDetails()
 		d.live.Browse.Search.Query = "release"
 		l := newStaticLiveState()
 		l.Browse.Loaded = true
@@ -476,7 +476,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		l.Browse.DisplayedKey = l.Browse.RequestedKey
 		d.attachFixture(l)
 		d.live.Browse.Rows = makeEvidenceEntries(fullImg, thumbImg)
-		d.selectEntry("e2")
+		d.history.Select("e2")
 		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: true})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -496,7 +496,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		l.Browse.DisplayedKey = "prev-query"
 		d.attachFixture(l)
 		d.live.Browse.Rows = makeEvidenceEntries(fullImg, thumbImg)
-		d.selectEntry("e1")
+		d.history.Select("e1")
 		var now func() time.Time
 		tt := ui.NewTesterWith(func() {
 			now = ui.Current().Now
@@ -528,7 +528,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		entries[2].Image = thumbImg
 		entries[2].Picture = &browse.Image{Bitmap: thumbImg, Edge: 256, Width: 1600, Height: 1000, Released: true}
 		d.live.Browse.Rows = entries
-		d.selectEntry("e3")
+		d.history.Select("e3")
 		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -593,7 +593,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		l.Browse.DisplayedKey = d.live.Browse.QueryKey()
 		l.Browse.ResultEpoch++
 		d.live.Browse.Rows = allEntries
-		d.selectEntry("e2") // User reading item #2 (code)
+		d.history.Select("e2") // User reading item #2 (code)
 		record(32)
 
 		// Phase C (1.8s): Slow search typing "release" (>120ms) — hairline glides, subtitle dims,
@@ -625,7 +625,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		entriesBlur[2].Picture = &browse.Image{Bitmap: thumbImg, Edge: 256, Width: 1600, Height: 1000, Released: true}
 		d.live.Browse.Rows = entriesBlur
 		l.Browse.DetailLoadingSince = time.Now().Add(-250 * time.Millisecond)
-		d.selectEntry("e3")
+		d.history.Select("e3")
 		record(28)
 
 		// Full-res arrives -> smooth blur(6) -> blur(0) sharpening!
@@ -640,10 +640,10 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		// Phase F (2.2s): Switch to Grid View with highlights & shimmer card, then open 436px drawer!
 		d.live.Browse.Rows = makeEvidenceEntries(fullImg, thumbImg)
 		d.live.Browse.Layout = "grid"
-		d.inspector = false
+		d.history.CloseDetails()
 		record(26)
-		d.selectEntry("e1")
-		d.inspector = true
+		d.history.Select("e1")
+		d.history.OpenDetails()
 		record(28)
 	}
 
@@ -792,7 +792,7 @@ func TestSearchScrollsToTop(t *testing.T) {
 			if d.live.Browse.Selected != "run-d2-00" {
 				t.Fatalf("selected = %q, want run-d2-00", d.live.Browse.Selected)
 			}
-			if first, _ := d.list.VisibleRange(); first != 0 {
+			if first := d.live.Browse.Viewport().First; first != 0 {
 				t.Fatalf("after search run: VisibleRange first = %d, want 0", first)
 			}
 			if !tt.HasText("local-runs top 00") {
@@ -801,13 +801,13 @@ func TestSearchScrollsToTop(t *testing.T) {
 
 			// 3. Scroll deep into the search results and select a surviving item, then refine to "runs".
 			// Selection stays on run-d4-20 (sameScope continuity), and the list scrolls back to top.
-			d.selectEntry("run-d4-20")
-			d.list.ScrollTo("run-d4-20")
+			d.history.Select("run-d4-20")
+			d.history.ScrollTo("run-d4-20")
 			spin("scroll away from top", func() bool {
-				first, _ := d.list.VisibleRange()
+				first := d.live.Browse.Viewport().First
 				return first > 0
 			})
-			if first, _ := d.list.VisibleRange(); first == 0 {
+			if first := d.live.Browse.Viewport().First; first == 0 {
 				t.Fatalf("expected list to scroll away from top before refine, got first=%d", first)
 			}
 			setQuery("runs")
@@ -817,7 +817,7 @@ func TestSearchScrollsToTop(t *testing.T) {
 			if d.live.Browse.Selected != "run-d4-20" {
 				t.Fatalf("refine selection continuity: selected = %q, want run-d4-20", d.live.Browse.Selected)
 			}
-			if first, _ := d.list.VisibleRange(); first != 0 {
+			if first := d.live.Browse.Viewport().First; first != 0 {
 				t.Fatalf("after refine runs: VisibleRange first = %d, want 0", first)
 			}
 			if !tt.HasText("local-runs top 00") {

@@ -33,8 +33,8 @@ func scenarioHistoryDeleteSelection(t *testing.T) {
 			assertSelection := func(id string) {
 				t.Helper()
 				tt.Frame()
-				if current := d.live.Browse.Current(); current == nil || current.ID != id || !slices.Equal(d.list.Selection(), []string{id}) {
-					t.Fatalf("history selection is %q, detail ID is %q, want %s", d.list.Selection(), d.live.Browse.Selected, id)
+				if current := d.live.Browse.Current(); current == nil || current.ID != id || !slices.Equal(selectedHistoryRows(tt, data.Entries), []string{id}) {
+					t.Fatalf("history selection is %q, detail ID is %q, want %s", selectedHistoryRows(tt, data.Entries), d.live.Browse.Selected, id)
 				}
 				if layout == "list" {
 					if row, ok := tt.AccessByRole(ui.RoleListItem, id); !ok || !row.Selected {
@@ -75,7 +75,7 @@ func scenarioHistoryDeleteSelection(t *testing.T) {
 			deleteSelected("third")
 			assertSelection("first")
 			deleteSelected("first")
-			if d.live.Browse.Current() != nil || d.live.Browse.Selected != "" || len(d.list.Selection()) != 0 {
+			if d.live.Browse.Current() != nil || d.live.Browse.Selected != "" || len(selectedHistoryRows(tt, data.Entries)) != 0 {
 				t.Fatal("empty history still has a selection")
 			}
 		})
@@ -135,9 +135,16 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 		target := point(id)
 		tt.MoveTo(target)
 		tt.Frame()
-		if hover := d.list.Hovered(action == "grid"); hover != id {
+		var hovered bool
+		for _, row := range slices.Backward(tt.AccessAll()) {
+			if row.Role == ui.RoleListItem && row.Name == id && row.Bounds.Center() == target && historyQuickCopyIn(tt, row.Bounds) {
+				hovered = true
+				break
+			}
+		}
+		if !hovered {
 			proof.Capture(t, tt)
-			t.Fatalf("pointer at %v over %q, want %q (drawer open: %v)", target, hover, id, d.inspector)
+			t.Fatalf("missing hover action at %v on %q", target, id)
 		}
 		tt.Press(target, ui.Shift)
 		tt.Release(target)
@@ -148,14 +155,14 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 	d.publishView()
 	tt.Frame()
 	extend("fifth")
-	if got := d.list.Selection(); !slices.Equal(got, []string{"second", "third", "fourth", "fifth"}) {
+	if got := selectedHistoryRows(tt, data.Entries); !slices.Equal(got, []string{"second", "third", "fourth", "fifth"}) {
 		proof.Capture(t, tt)
 		t.Fatalf("extended range %v", got)
 	}
 	extend("fourth")
 	tt.Advance(300 * time.Millisecond)
 	want := []string{"second", "third", "fourth"}
-	if got := d.list.Selection(); !slices.Equal(got, want) {
+	if got := selectedHistoryRows(tt, data.Entries); !slices.Equal(got, want) {
 		t.Fatalf("range %v, want %v", got, want)
 	}
 	t.Run("selection", func(t *testing.T) { proof.Capture(t, tt) })
@@ -169,7 +176,7 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 		}
 		tt.Advance(250 * time.Millisecond)
 		probe.targets = nil
-		if len(d.live.Browse.Rows) != 5 || !slices.Equal(d.list.Selection(), want) {
+		if len(d.live.Browse.Rows) != 5 || !slices.Equal(selectedHistoryRows(tt, data.Entries), want) {
 			t.Fatal("cancel changed history or selection")
 		}
 	}
@@ -201,4 +208,22 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 		t.Fatal("unselected rows changed")
 	}
 	proof.Capture(t, tt)
+}
+
+// Single-card groups can repeat a card's name. Keep the display order
+// and count each fixture record once, regardless of the group wrapper.
+func selectedHistoryRows(tt *ui.Tester, records []fixtures.EntrySeed) []string {
+	selected := map[string]bool{}
+	for _, node := range tt.AccessAll() {
+		if node.Role == ui.RoleListItem && node.Selected {
+			selected[node.Name] = true
+		}
+	}
+	var ids []string
+	for _, record := range records {
+		if selected[record.Title] {
+			ids = append(ids, record.ID)
+		}
+	}
+	return ids
 }

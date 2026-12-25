@@ -79,7 +79,7 @@ func scenarioTagEditor(t *testing.T) {
 				mustClick("添加标签")
 				tt.Type("取消")
 				tt.Key(ui.Shift, ui.KeyTab)
-				if d.tagEditor.color.Peek() != "gray" {
+				if gray, ok := tt.AccessByRole(ui.RoleRadio, "gray"); !ok || !gray.Selected {
 					t.Fatal("Shift-Tab did not wrap colors")
 				}
 				tt.Key(0, ui.KeyEscape)
@@ -90,13 +90,13 @@ func scenarioTagEditor(t *testing.T) {
 				tt.Type("不应创建")
 				tt.ClickAt(ui.Point{X: 1090, Y: 710})
 				tt.Advance(100 * time.Millisecond)
-				if d.tagEditor.open || d.live.Browse.TagByID("不应创建") != nil {
+				if d.history.OwnsKeys() || d.live.Browse.TagByID("不应创建") != nil {
 					t.Fatal("click-away did not cancel the editor")
 				}
 				mustClick("添加标签")
 				tt.Type("另一条目")
 				mustClick("HTTP 服务示例")
-				if d.tagEditor.open || d.live.Browse.TagByID("另一条目") != nil {
+				if d.history.OwnsKeys() || d.live.Browse.TagByID("另一条目") != nil {
 					t.Fatal("selection change retained tag intent")
 				}
 				mustClick("管理标签")

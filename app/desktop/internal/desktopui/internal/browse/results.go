@@ -151,3 +151,12 @@ func (d *View) BrowseRange(first, last, total int) {
 		d.Browse(direction)
 	}
 }
+
+// VisibleRows omits stale rows when an edit cannot be represented by
+// the service. The underlying page remains available when the edit clears.
+func (d *View) VisibleRows() []Entry {
+	if d.UnsupportedSearch() {
+		return nil
+	}
+	return d.Rows
+}

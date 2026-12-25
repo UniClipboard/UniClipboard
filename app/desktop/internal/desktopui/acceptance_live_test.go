@@ -196,7 +196,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 		}
 		return len(d.live.Browse.Rows) == 1 && d.live.Browse.Rows[0].ID == id
 	})
-	d.selectEntry(id)
+	d.history.Select(id)
 	spin("text detail", func() bool {
 		return d.live.Browse.Current() != nil && d.live.Browse.Current().Text == "Desktop live acceptance" && !d.live.Browse.DetailBusy
 	})
@@ -231,12 +231,12 @@ func scenarioDesktopLiveData(t *testing.T) {
 	})
 	d.live.Browse.Search.Query = ""
 	spin("clear idle query", func() bool { return !d.live.Browse.Loading && len(d.live.Browse.Rows) == 1 })
-	d.selectEntry(id)
+	d.history.Select(id)
 	spin("restore selected text", func() bool {
 		return !d.live.Browse.DetailBusy && d.live.Browse.Current() != nil && d.live.Browse.Current().Text == "Desktop live acceptance"
 	})
 	checks = append(checks, "query changes expose loading; obsolete query completions cannot hide active loading")
-	d.setEntryTags(id, []string{"acceptance"})
+	d.history.SetTags(id, []string{"acceptance"})
 	spin("tag update", func() bool {
 		return !d.live.Busy && !d.live.Browse.Loading && d.live.Browse.Current() != nil && slices.Contains(d.live.Browse.Current().Tags, "acceptance") && d.live.Browse.TagByID("acceptance") != nil
 	})
@@ -245,7 +245,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 		t.Fatal("tags not persisted", e)
 	}
 	checks = append(checks, "revision-checked tag assignment persists")
-	d.tagAction("color:purple", []string{"acceptance"})
+	d.history.TagAction("color:purple", []string{"acceptance"})
 	spin("tag color save", func() bool {
 		if !d.live.Busy && d.live.Message != "" {
 			t.Fatal("tag color save failed", d.live.Message)
@@ -286,11 +286,11 @@ func scenarioDesktopLiveData(t *testing.T) {
 	if !d.live.Browse.TagByID("acceptance").Sidebar || d.live.Browse.TagByID("builtin:link").Sidebar {
 		t.Fatal("unexpected default sidebar visibility")
 	}
-	d.setTagSidebar("acceptance", false)
+	d.history.SetTagSidebar("acceptance", false)
 	spin("hide custom tag", func() bool {
 		return !d.live.Busy && !d.live.Browse.TagByID("acceptance").Sidebar
 	})
-	d.setTagSidebar("builtin:link", true)
+	d.history.SetTagSidebar("builtin:link", true)
 	spin("show built-in tag", func() bool {
 		return !d.live.Busy && d.live.Browse.TagByID("builtin:link").Sidebar
 	})
@@ -313,7 +313,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	checks = append(checks, "built-in and custom sidebar choices persist through the service and Desktop reopen")
 	checks = append(checks, "built-in and custom tag colors persist through real service, refresh and Desktop reopen")
 	// The same creation intent used by ComboField reaches both real APIs.
-	d.pickTag(d.live.Browse.Current(), desktopkit.SearchSuggestion{ID: "palette-created", Create: true}, "blue")
+	d.history.PickTag(d.live.Browse.Current(), desktopkit.SearchSuggestion{ID: "palette-created", Create: true}, "blue")
 	spin("create colored tag", func() bool {
 		return !d.live.Busy && d.live.Browse.Current() != nil && slices.Contains(d.live.Browse.Current().Tags, "palette-created") && d.live.Browse.TagColor("palette-created") == "blue"
 	})
@@ -347,7 +347,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	if _, e = client.SaveConfig(ctx, savedColors.Revision, colorData.Bytes()); e != nil {
 		t.Fatal(e)
 	}
-	d.tagAction("color:orange", []string{"acceptance"})
+	d.history.TagAction("color:orange", []string{"acceptance"})
 	spin("stale color error", func() bool { return !d.live.Busy && d.live.Message != "" })
 	spin("reconcile color conflict", func() bool { return !d.live.Browse.Loading && d.live.Browse.TagColor("acceptance") == "green" })
 	checks = append(checks, "stale color save reports failure and preserves the concurrent color")
@@ -376,14 +376,14 @@ func scenarioDesktopLiveData(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	d.setEntryTags(id, []string{"stale"})
+	d.history.SetTags(id, []string{"stale"})
 	spin("stale update", func() bool { return !d.live.Busy && d.live.Message != "" })
 	current, e = client.GetHistory(ctx, id)
 	if e != nil || len(current.Tags) != 1 || current.Tags[0] != "concurrent" {
 		t.Fatal("stale write replaced tags", e)
 	}
 	checks = append(checks, "stale mutation fails and preserves concurrent tags")
-	d.useEntry()
+	d.history.Copy()
 	spin("restore unavailable", func() bool { return !d.live.Busy && d.live.Message != "" })
 	checks = append(checks, "restore without adapter reports failure")
 	adapterCtx, stopAdapter := context.WithCancel(ctx)
@@ -405,7 +405,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	})
 	// RunRemote's command loop is ready once the clipboard read command succeeds.
 	wait("adapter commands", func() bool { _, e := client.Clipboard(ctx); return e == nil })
-	d.useEntry()
+	d.history.Copy()
 	spin("restore completes", func() bool { return !d.live.Busy })
 	wait("clipboard bytes", func() bool {
 		s, e := board.Read()
@@ -418,14 +418,14 @@ func scenarioDesktopLiveData(t *testing.T) {
 	}
 	imageID := submit("image", clip.Snapshot{Parts: []clip.Part{{Format: "image/png", Data: pngBytes.Bytes()}}})
 	spin("image metadata", func() bool { return len(d.live.Browse.Rows) == 2 })
-	d.selectEntry(imageID)
+	d.history.Select(imageID)
 	spin("image payload", func() bool {
 		return d.live.Browse.Current() != nil && d.live.Browse.Current().ID == imageID && d.live.Browse.Current().Image != nil && !d.live.Browse.DetailBusy
 	})
 	checks = append(checks, "real image content decoded without fixture image")
-	d.selectEntry(id)
+	d.history.Select(id)
 	d.live.advance(d)
-	d.selectEntry(imageID)
+	d.history.Select(imageID)
 	spin("selection race", func() bool {
 		return !d.live.Browse.DetailBusy && d.live.Browse.DetailKey == imageID && d.live.Browse.Current() != nil && d.live.Browse.Current().Image != nil
 	})
@@ -440,7 +440,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	}
 	fileID := submit("file", clip.Snapshot{Files: []clip.File{{Name: "acceptance.txt", Path: filePath, Size: 10}}})
 	spin("file metadata", func() bool { return len(d.live.Browse.Rows) == 3 })
-	d.selectEntry(fileID)
+	d.history.Select(fileID)
 	spin("file detail", func() bool {
 		return d.live.Browse.Current() != nil && d.live.Browse.Current().Text == "acceptance.txt" && !d.live.Browse.DetailBusy
 	})
@@ -471,7 +471,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 		}
 		previewID := submit(sample.name, clip.Snapshot{Files: []clip.File{{Name: sample.name, Path: path, Size: int64(len(sample.data))}}})
 		spin("preview file metadata", func() bool { _, ok := d.live.Browse.Items[previewID]; return ok })
-		d.selectEntry(previewID)
+		d.history.Select(previewID)
 		spin("preview file detail", func() bool {
 			return d.live.Browse.DetailKey == previewID && !d.live.Browse.DetailBusy && d.live.Browse.Current() != nil && d.live.Browse.Current().Text == sample.name
 		})
@@ -485,7 +485,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 				t.Fatalf("preview uses wrong pixels: %v x %v", w, h)
 			}
 			lastUsedAt := d.live.Browse.Items[previewID].LastUsedAt
-			d.useEntry()
+			d.history.Copy()
 			// Restore advances the history revision. Settle that change before probing unchanged history.
 			spin("image file restore reconciled", func() bool {
 				return !d.live.Busy && !d.live.Browse.Loading && d.live.Browse.Items[previewID].LastUsedAt > lastUsedAt
@@ -526,7 +526,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 		{Name: "acceptance.txt", Path: filePath, Size: 10},
 	}})
 	spin("multi-file metadata", func() bool { _, ok := d.live.Browse.Items[multiID]; return ok })
-	d.selectEntry(multiID)
+	d.history.Select(multiID)
 	spin("multi-file detail", func() bool {
 		return d.live.Browse.DetailKey == multiID && !d.live.Browse.DetailBusy && d.live.Browse.Current() != nil && strings.Contains(d.live.Browse.Current().Text, "acceptance.txt")
 	})
@@ -700,7 +700,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	checks = append(checks, "stale configuration cannot replace concurrent settings")
 	spin("post-conflict refresh", func() bool { return !d.live.Browse.Loading && len(d.live.Browse.Rows) == 56 })
 
-	d.selectEntry(id)
+	d.history.Select(id)
 	d.live.Delete([]string{id}, nil)
 	spin("delete", func() bool {
 		if d.live.Busy {
@@ -936,7 +936,7 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	desktop := fixtureDesktop(ctx, client)
 	defer desktop.Close()
 	d := desktop.d
-	d.selectEntry(historyID)
+	d.history.Select(historyID)
 	waitLiveService(ctx, t, "send cancellation: history and detail loaded", func() bool {
 		d.live.advance(d)
 		return d.live.Browse.Current() != nil && d.live.Browse.Current().ID == historyID && len(d.live.Browse.Sources) == 2 &&
@@ -1091,7 +1091,7 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 func checkHistoryResend(ctx context.Context, t *testing.T, desktop *Desktop, client, remote *api.Client, historyID, peerID string, sendInputs <-chan api.SubmitInput, spin func(string, func() bool)) {
 	t.Helper()
 	d := desktop.d
-	d.selectEntry(historyID)
+	d.history.Select(historyID)
 	historyIDs := func() []string {
 		page, err := client.QueryHistory(ctx, api.HistoryQuery{Limit: 100})
 		if err != nil {
@@ -1126,7 +1126,7 @@ func checkHistoryResend(ctx context.Context, t *testing.T, desktop *Desktop, cli
 		return result.OperationID
 	}
 
-	d.sendTo("all")
+	d.history.SendTo("all")
 	checkSend("Send to all devices", engineapi.SyncDisabled)
 	checkPanelSend := func(want engineapi.SyncDisposition, mode panelReply) {
 		t.Helper()

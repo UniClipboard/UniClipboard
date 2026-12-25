@@ -33,6 +33,11 @@ the confirmation text and the action for the original target. The shell
 accepts only the active request. Escape closes the top dialog before the
 narrow sidebar. Replacing a request, leaving its route, reconnecting or
 closing the window invalidates the previous confirmation.
+History owns its toolbar, list, grid, detail drawer, tag editor, delivery
+controls and action dialogs. An Audit jump opens the original record.
+Resend uses its ID once and keeps Audit visible. Clearing history from
+Settings keeps Settings visible. The opening admits the confirmed write.
+Leaving History releases original images and preserves cached thumbnails.
 The main list and Quick Panel each use a separate `browse.View` and wake
 owner. Only an accepted page can move the visible selection. The list
 preserves its scroll anchor. A panel cursor may differ from its preview.

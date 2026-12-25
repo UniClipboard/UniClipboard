@@ -1299,6 +1299,8 @@ func checkAuditHistoryActions(t *testing.T) {
 		d.live.Events.Close()
 		probe := &auditDeliveryProbe{Session: d.live.Delivery}
 		d.live.Delivery = probe
+		d.bindHistory()
+		d.live.Browse.Layout = "grid"
 		if len(d.live.Browse.Rows) < 2 {
 			t.Fatal("fixture needs two history records")
 		}
@@ -1344,8 +1346,10 @@ func checkAuditHistoryActions(t *testing.T) {
 		if err := view.Click("跳转到历史条目 #" + key[:min(len(key), 8)] + " →"); err != nil {
 			t.Fatal(err)
 		}
-		view.Frame()
-		if d.page != "history" || d.live.Browse.Selected != id || !d.inspector || probe.calls != 1 {
+		view.Advance(350 * time.Millisecond)
+		_, drawer := view.AccessByRole(ui.RoleRegion, "历史详情")
+		_, hasClose := view.AccessByRole(ui.RoleButton, "关闭详情")
+		if d.page != "history" || d.live.Browse.Selected != id || !drawer || !hasClose || probe.calls != 1 {
 			t.Fatal("history jump did not reveal the original record exactly once")
 		}
 	}

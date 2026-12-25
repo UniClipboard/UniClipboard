@@ -192,7 +192,21 @@ The JSON envelope contains base64 `payload` and `signature`. Verify Ed25519 with
 
 **Optional Desktop delta transport.** A signed native updater record may contain a `deltas` array. Each entry inherits the parent platform and target build. Omit `platform` and `updater` on the entry. Select only an exact `from` match for the installed numbered version, including the build suffix. The target must be newer. Reject duplicate matches and invalid matching metadata before contacting any source. An absent match leaves the archive available.
 
-Require `format` equal to `mygo.delta`, a distinct `downloadUrl`, one or two `fallbackUrls` under the archive URL policy, a positive `size` smaller than the archive, lowercase hex `sha256` and a base64 Ed25519 `signature` over the patch digest using the release key. The signed payload limit still applies. Resolve mirrors with the patch digest and use independent staging and resume offsets. Verify the completed patch before handing it to a caller. Transport verification alone never authorizes application replacement. The production installer still requires the complete signed archive and its embedded identity.
+Require `format` equal to `mygo.delta`, a distinct `downloadUrl`, one or two `fallbackUrls` under the archive URL policy, a positive `size` smaller than the archive, lowercase hex `sha256` and a base64 Ed25519 `signature` over the patch digest using the release key. The signed payload limit still applies. Resolve mirrors with the patch digest and use independent staging and resume offsets. Verify the completed patch before handing it to a caller. For installation require an `identity` object containing `path`, `size` and lowercase hex `sha256` of the identity file in the verified target. Missing identity metadata leaves the full archive available. Recreate the mygo offer from the authenticated selection. Discard any independent list received over IPC.
+
+Read the `mygo delta 1` index only after verification. Bound both compressed and expanded index sizes to 16 MiB. Require the exact source and destination versions and one regular identity entry of 1–16384 bytes at `Contents/Resources/release-identity.json` inside a macOS bundle or `release-identity.json` elsewhere. Match the signed path, size and digest. mygo checks reconstructed bytes against the same index. A failed index check or reconstruction permits one full-archive fallback. Confirm once after the first successful download and identity check. Cancellation or preparation failure ends the attempt. A new attempt requires new approval.
+
+**Generating patches.** Place each signed updater beside its release catalogue. Run the following command from the repository root on a POSIX build host with Go and Python 3.11 or later. Choose a fresh output path.
+
+```sh
+python3 tools/release/desktop_delta.py --platform linux-amd64 \
+  --base previous/release-manifest.json --target current/release-manifest.json \
+  --output update.delta
+```
+
+The tool uses the Desktop public key from `release/products.toml`. It checks archive sizes, SHA-256, signatures, versions, platform and embedded identities. It generates a direct patch and applies it in isolation. Equality covers paths, file contents, permissions and link targets. The command refuses a non-saving patch or an existing output. It writes unsigned bytes and prints metadata as JSON. No signing secret is required.
+
+For publication, repeat `--delta-base previous/release-manifest.json` on `desktop_release.py publish` or `github_desktop.py draft --publish-origin ...` for the frozen catalogue set. Keep base order and files fixed across retries. Omit unavailable or non-saving patches before signing. The release signer binds each generated patch to its target record and origin fallback. Upload and read back each immutable patch using the same storage checks as the full archives. With no bases the publisher produces an archive-only release.
 
 **Mirror authority.** Before the first publication, configure a separate Ed25519 signing key in the FlareRelease public Worker secret `MIRROR_PRIVATE_KEY` (base64 PKCS#8). Configure only its raw 32-byte public key in the UniClipboard Actions variable `UNIC_MIRROR_PUBLIC_KEY` (standard base64). The release signer binds it as `mirrorPublicKey` in the immutable payload. Missing or reused keys block publication. The mirror key cannot sign software releases. Keep that key stable for the lifetime of the build. If replaced, builds trusting the previous key retain their official sources.
 

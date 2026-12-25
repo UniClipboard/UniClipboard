@@ -15,6 +15,7 @@ import (
 )
 
 type selectionManifest struct {
+	Deltas    []deltaOffer   `json:"deltas,omitempty"`
 	Signed    signedManifest `json:"signedManifest"`
 	Notes     string         `json:"notes"`
 	Version   string         `json:"version"`
@@ -37,6 +38,7 @@ type downloadSources struct {
 
 // A delta inherits its target platform and build from the signed archive record.
 type signedDelta struct {
+	Identity deltaIdentity `json:"identity"`
 	Artifact
 	From      string   `json:"from"`
 	Fallbacks []string `json:"fallbackUrls"`

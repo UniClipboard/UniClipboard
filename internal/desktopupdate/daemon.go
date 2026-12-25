@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"runtime"
 	"strings"
@@ -61,17 +62,14 @@ func (s *DaemonSource) Manifest(ctx context.Context, _ bool) (io.ReadCloser, err
 	if err != nil {
 		return nil, err
 	}
-	var direct *Source
-	if s.DirectTarget != "" {
-		version, _, _ := strings.Cut(data.Version, "-build.")
-		numbers, ok := ParseNumberedVersion(data.Version)
-		if !ok || artifact.Size < 1 || artifact.Size > maxArchive || !allowedURL(artifact.DownloadURL) {
-			return nil, errors.New("invalid direct update selection")
-		}
-		direct = &Source{CurrentVersion: s.CurrentVersion, Base: FeedBase, sources: sources, Target: s.DirectTarget, Key: s.Key, selected: artifact, version: version, build: numbers[3]}
+
+	version, _, _ := strings.Cut(data.Version, "-build.")
+	numbers, ok := ParseNumberedVersion(data.Version)
+	if !ok || artifact.Size < 1 || artifact.Size > maxArchive || !allowedURL(artifact.DownloadURL) {
+		return nil, errors.New("invalid direct update selection")
 	}
-	// Never forward extra IPC fields (including an unsigned mygo deltas list)
-	// to the installer. Only the verified archive is installable.
+	direct := &Source{CurrentVersion: s.CurrentVersion, Base: FeedBase, sources: sources, Target: target, Key: s.Key, selected: artifact, version: version, build: numbers[3]}
+	data.Deltas = sources.offers()
 	encoded, err := json.Marshal(data)
 	if err != nil {
 		return nil, err
@@ -93,7 +91,7 @@ func (s *DaemonSource) OpenDelta(ctx context.Context) (io.ReadCloser, error) {
 	if d == nil || token == "" || d.From != s.CurrentVersion {
 		return nil, ErrNoDelta
 	}
-	if direct != nil {
+	if s.DirectTarget != "" {
 		return direct.OpenDelta(ctx)
 	}
 	body, err := s.Client.OpenDesktopDelta(ctx, token)
@@ -106,12 +104,16 @@ func (s *DaemonSource) OpenDelta(ctx context.Context) (io.ReadCloser, error) {
 
 func (s *DaemonSource) Open(ctx context.Context, address string) (io.ReadCloser, error) {
 	s.mu.Lock()
-	token, artifact, direct := s.token, s.artifact, s.direct
+	token, artifact, direct, d := s.token, s.artifact, s.direct, s.delta
 	s.mu.Unlock()
+	if d != nil && address == d.DownloadURL {
+		body, err := s.OpenDelta(ctx)
+		return verifiedDelta(body, err, d, fmt.Sprintf("%s-build.%d", direct.version, direct.build))
+	}
 	if token == "" || artifact.DownloadURL != address {
 		return nil, errors.New("update archive was not selected")
 	}
-	if direct != nil {
+	if s.DirectTarget != "" {
 		return direct.Open(ctx, address)
 	}
 	body, err := s.Client.OpenDesktopUpdate(ctx, token)
@@ -121,4 +123,17 @@ func (s *DaemonSource) Open(ctx context.Context, address string) (io.ReadCloser,
 	defer func() { _ = body.Close() }()
 	// Complete and verify the handoff before the installer retires unicd.
 	return copyVerified(body, artifact, s.Key)
+}
+
+// OpenFallback is used only after a verified patch has been handed to mygo
+// and preparation may have retired the tray-owned daemon. Keep the original
+// signed selection and resolve fresh sources for the full object.
+func (s *DaemonSource) OpenFallback(ctx context.Context, address string) (io.ReadCloser, error) {
+	s.mu.Lock()
+	direct := s.direct
+	s.mu.Unlock()
+	if direct == nil || address != direct.selected.DownloadURL {
+		return nil, errManifest
+	}
+	return direct.Open(ctx, address)
 }

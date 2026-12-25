@@ -25,6 +25,7 @@ func main() {
 	notes := flag.Bool("notes", false, "Report release notes from the actual mygo update check")
 	owner := flag.Bool("owner", false, "Report production installation update ownership")
 	delta := flag.Bool("delta", false, "Fetch the signed delta for this installation")
+	cancelInstall := flag.Bool("cancel-install", false, "Decline installation after verification")
 	install := flag.Bool("install", false, "Use the actual mygo installation path")
 	timeout := flag.Duration("timeout", 30*time.Second, "Fixture command deadline")
 	flag.Parse()
@@ -61,8 +62,7 @@ func main() {
 	}
 	err := func() error {
 		if *install || *notes {
-			mygo.Updater.SetSource(source)
-			candidate, err := mygo.Updater.Check(ctx)
+			candidate, err := appupdates.Check(ctx, source)
 			if err != nil {
 				return err
 			}
@@ -72,7 +72,13 @@ func main() {
 			if *notes {
 				return json.NewEncoder(os.Stdout).Encode(candidate.Notes)
 			}
-			return candidate.Install(ctx, nil)
+			return candidate.Install(ctx, func(context.Context) error {
+				fmt.Println("prepare-install")
+				if *cancelInstall {
+					return context.Canceled
+				}
+				return nil
+			})
 		}
 		body, err := source.Manifest(ctx, false)
 		if err != nil {

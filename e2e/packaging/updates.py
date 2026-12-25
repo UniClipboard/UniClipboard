@@ -13,6 +13,7 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -212,6 +213,8 @@ try:
                 self.write_response(200, json.dumps(feed).encode())
 
             def serve_archive(self, request):
+                if "transfers" in state:
+                    state["transfers"].append(request.path)
                 data = state["patch" if request.path == "/patch" else "archive"]
                 scenario = state.get("scenario")
                 if not scenario:
@@ -548,6 +551,96 @@ try:
             select(blob)
             run(command, env=probe_env, passed=False)
             report["checks"].append(label + " rejected")
+        if not prebuilt and os.name != "nt":
+            sys.path.insert(0, str(ROOT / "tools/release"))
+            sys.dont_write_bytecode = True
+            import desktop_delta
+
+            for source in ("tools/release/desktop_delta.py", "tools/release/delta/main.go.in",
+                           "tools/release/delta/driver.go", "go.mod", "go.sum"):
+                report["source_files"][source] = hashlib.sha256((ROOT / source).read_bytes()).hexdigest()
+            tool = desktop_delta.build_tool(temp)
+            sample = os.urandom(128 * 1024)
+            mac = target.startswith("darwin")
+            prefix = "Installed.app/Contents/" if mac else ""
+            relative = "Resources/" if mac else ""
+
+            def tiny(build):
+                path = temp / f"build-{build}.tar.gz"
+                files = {
+                    relative + "release-identity.json": json.dumps(
+                        dict(identity, build_number=build)
+                    ).encode(),
+                    relative + "shared.bin": sample,
+                    relative + "version.txt": str(build).encode(),
+                }
+                with tarfile.open(path, "w:gz") as tar:
+                    for name, content in files.items():
+                        entry = tarfile.TarInfo(prefix + name)
+                        entry.size = len(content)
+                        tar.addfile(entry, io.BytesIO(content))
+                sig = json.loads(run([signer, "-file", path], env=env))
+                record = dict(sig, file=path.name, target=target, updater=True)
+                catalog = path.with_suffix(".json")
+                catalog.write_text(json.dumps(dict(identity, build_number=build, artifacts=[record])))
+                return catalog, path
+
+            old, old_file = tiny(1)
+            new, new_file = tiny(2)
+            patch_file = temp / "real.delta"
+            def generate():
+                return desktop_delta.generate(tool, old, new, target, key, patch_file)
+            prior = old_file.read_bytes()
+            old_file.write_bytes(prior[:-1] + bytes([prior[-1] ^ 1]))
+            try:
+                generate()
+            except subprocess.CalledProcessError:
+                assert not patch_file.exists()
+            else:
+                raise AssertionError("tampered base accepted")
+            old_file.write_bytes(prior)
+            meta = generate()
+            state["patch"] = patch_file.read_bytes()
+            assert meta["size"] < new_file.stat().st_size
+            select(new_file.read_bytes())
+            real = dict(meta, downloadUrl=url, fallbackUrls=[url])
+            real.pop("platform")
+            real.pop("version")
+            real["signature"] = json.loads(run([signer, "-file", patch_file], env=env))["signature"]
+            report["delta_install"] = []
+            for mode in ("success", "wrong identity", "damaged base", "cancel"):
+                case = temp / mode / bundle.name
+                binary = case / probe.relative_to(bundle)
+                binary.parent.mkdir(parents=True)
+                shutil.copy2(probe, binary)
+                dest = case / "Contents/Resources" if mac else case
+                dest.mkdir(exist_ok=True)
+                (dest / "shared.bin").write_bytes(b"broken" if mode == "damaged base" else sample)
+                (dest / "version.txt").write_text("1")
+                (dest / "release-identity.json").write_text(json.dumps(dict(identity, build_number=1)))
+                if not mac:
+                    (dest / ".mygo-files").write_text(binary.name + "\nshared.bin\nversion.txt\nrelease-identity.json\n")
+                selected = copy.deepcopy(real)
+                if mode == "wrong identity":
+                    selected["identity"]["sha256"] = "0" * 64
+                sign_feed(deltas=[selected])
+                state["transfers"] = []
+                args = [binary, *command[1:], "-install"]
+                if mode == "cancel":
+                    args.append("-cancel-install")
+                output = run(args, env=probe_env, passed=mode != "cancel")
+                assert output.count("prepare-install") == 1, output
+                expected = ["/patch"] + ([archive_route] if mode in ("wrong identity", "damaged base") else [])
+                assert state["transfers"] == expected, state["transfers"]
+                end = time.monotonic() + 15
+                while mode != "cancel" and time.monotonic() < end:
+                    if (dest / "version.txt").exists() and (dest / "version.txt").read_bytes() == b"2":
+                        break
+                    time.sleep(0.05)
+                assert (dest / "version.txt").read_text() == ("1" if mode == "cancel" else "2")
+                assert (dest / "shared.bin").read_bytes() == sample
+                report["delta_install"].append(dict(mode=mode, transfers=state.pop("transfers")))
+            report["checks"].append("standalone generation, authenticated delta installation, cancellation and fallback")
         select(valid)
         run(command + ["-install"], env=probe_env)
         deadline = time.monotonic() + 20

@@ -180,7 +180,7 @@ func (s *Source) Manifest(ctx context.Context, _ bool) (io.ReadCloser, error) {
 	if s.Language != nil {
 		language = s.Language()
 	}
-	m := selectionManifest{Signed: signed, Version: version, Notes: localizedNotes(feed.Notes, language),
+	m := selectionManifest{Deltas: sources.offers(), Signed: signed, Version: version, Notes: localizedNotes(feed.Notes, language),
 		URL: selected.DownloadURL, Size: selected.Size, Signature: selected.Signature, SHA256: selected.SHA256}
 	encoded, e := json.Marshal(m)
 	if e != nil {
@@ -219,6 +219,13 @@ func (s *Source) OpenDelta(ctx context.Context) (io.ReadCloser, error) {
 
 // Open verifies the archive and its embedded identity before installation.
 func (s *Source) Open(ctx context.Context, address string) (io.ReadCloser, error) {
+	s.mu.Lock()
+	d, version, build := s.sources.delta, s.version, s.build
+	s.mu.Unlock()
+	if d != nil && address == d.DownloadURL {
+		body, err := s.OpenDelta(ctx)
+		return verifiedDelta(body, err, d, fmt.Sprintf("%s-build.%d", version, build))
+	}
 	return s.download(ctx, address, false)
 }
 

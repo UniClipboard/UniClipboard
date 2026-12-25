@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/rand/v2"
 	"net"
 	"net/netip"
@@ -55,6 +56,7 @@ type observation struct {
 // Link uses a bounded observation table. Expiry is checked on every read and
 // write, without a goroutine or timer per observation.
 type Link struct {
+	logger   *slog.Logger
 	attempts *rate.Limiter
 	scanning bool
 	ctx      context.Context
@@ -270,6 +272,11 @@ func (h Hint) Dial(ctx context.Context, ep *landirect.PeerEndpoint, access landi
 		}
 	}
 	if err != nil {
+		reason := "dial_failed"
+		if errors.Is(err, landirect.ErrPeerProof) {
+			reason = "proof_failed"
+		}
+		l.trace(ctx, reason)
 		if h.key.source == 0 && ctx.Err() == nil && errors.Is(err, landirect.ErrPeerProof) && l.hints[h.key].serial == h.serial {
 			delete(l.hints, h.key)
 		}
@@ -350,8 +357,13 @@ func (l *Link) Reconnect(ctx context.Context, ep *landirect.PeerEndpoint, access
 		delay time.Duration
 	}
 	failed := make(map[uint64]failure)
+	waiting := false
 	for run.Err() == nil {
 		hints := l.Hints()
+		if len(hints) == 0 && !waiting {
+			l.trace(run, "no_candidate")
+		}
+		waiting = len(hints) == 0
 		current := make(map[uint64]failure, len(hints))
 		var wake time.Time
 		for _, h := range hints {

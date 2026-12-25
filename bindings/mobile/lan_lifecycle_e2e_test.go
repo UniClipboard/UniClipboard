@@ -107,7 +107,11 @@ func TestLANMobileLifecycleEndToEnd(t *testing.T) {
 			t.Fatal("missing withdrawal")
 		}
 		expected := landirect.ErrEndpointUnavailable
-		if i%2 == 0 {
+		if i == 0 {
+			sink.Failed(-65570, true)
+			sink.Unavailable() // A late callback must not overwrite the first error.
+			expected = os.ErrPermission
+		} else if i%2 == 0 {
 			sink.Unavailable()
 		} else {
 			expected = context.Canceled
@@ -115,6 +119,12 @@ func TestLANMobileLifecycleEndToEnd(t *testing.T) {
 		}
 		err := <-done
 		cancel()
+		if i == 0 {
+			native, ok := errors.AsType[*landirect.NativeBrowseError](err)
+			if !ok || native.Code != -65570 {
+				t.Fatal("native status lost")
+			}
+		}
 		if !errors.Is(err, expected) || int(probe.stops.Load()) != i+1 {
 			t.Fatal("native operation leaked")
 		}
@@ -128,5 +138,5 @@ func TestLANMobileLifecycleEndToEnd(t *testing.T) {
 	if probe.starts.Load() != 9 {
 		t.Fatal("unsolicited retry")
 	}
-	t.Log("controlled_host=true denied=1 unavailable=4 canceled=4 stale_events=0 operations_stopped=8 unicast_proofs=8")
+	t.Log("controlled_host=true denied=1 unavailable=4 native_code_preserved=true canceled=4 stale_events=0 operations_stopped=8 unicast_proofs=8")
 }

@@ -28,13 +28,17 @@ private final class BonjourRun: NSObject, MobileLANBrowseOperationProtocol {
     self.sink = sink
   }
 
+  private func fail(_ code: DNSServiceErrorType) {
+    sink.failed(code, denied: code == kDNSServiceErr_PolicyDenied || code == kDNSServiceErr_NotPermitted)
+  }
+
   func start() {
     queue.async {
       let result = DNSServiceBrowse(&self.browser, 0, self.index, "_uniclip._tcp", "local.", {
         _, flags, index, error, name, _, _, context in
         guard let context else { return }
         let run = Unmanaged<BonjourRun>.fromOpaque(context).takeUnretainedValue()
-        guard error == 0 else { run.sink.unavailable(); return }
+        guard error == 0 else { run.fail(error); return }
         guard index == run.index, let name else { return }
         let id = String(cString: name)
         if flags & kDNSServiceFlagsAdd != 0 {
@@ -43,11 +47,10 @@ private final class BonjourRun: NSObject, MobileLANBrowseOperationProtocol {
           run.remove(id)
         }
       }, Unmanaged.passUnretained(self).toOpaque())
-      guard result == 0, let ref = self.browser,
-            DNSServiceSetDispatchQueue(ref, self.queue) == 0 else {
-        self.sink.unavailable()
-        return
-      }
+      guard result == 0 else { self.fail(result); return }
+      guard let ref = self.browser else { self.sink.unavailable(); return }
+      let status = DNSServiceSetDispatchQueue(ref, self.queue)
+      if status != 0 { self.fail(status) }
     }
   }
 

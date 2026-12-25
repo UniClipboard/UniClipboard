@@ -37,7 +37,9 @@ func Listen(ctx context.Context, local *identity.Identity, logger *slog.Logger) 
 		logFailure(ctx, logger, "listener", prefix.Addr(), err)
 		return nil, err
 	}
-	return &Presence{Link: New(ctx, prefix), Endpoint: ep, mdns: &MDNS{Interface: iface, Endpoint: addr, Authorized: true, logger: logger}}, nil
+	link := New(ctx, prefix)
+	link.logger = logger
+	return &Presence{Link: link, Endpoint: ep, mdns: &MDNS{Interface: iface, Endpoint: addr, Authorized: true, logger: logger}}, nil
 }
 
 func (p *Presence) Current() bool {
@@ -86,7 +88,7 @@ func (p *Presence) Browse(ctx context.Context) error {
 
 func (m *MDNS) browser() Source {
 	if landirect.HasNativeBrowser() {
-		return Native{Interface: m.Interface.Name}
+		return Native{Interface: m.Interface.Name, logger: m.logger, address: m.Endpoint.Addr()}
 	}
 	return m
 }

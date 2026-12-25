@@ -38,9 +38,14 @@ func warnf(format string, a ...any)  { warns = append(warns, fmt.Sprintf(format,
 func main() {
 	strict := flag.Bool("strict", false, "treat staleness warnings as errors")
 	pr := flag.String("pr-base", "", "base of a GitHub PR merge checkout; read review trailers from DOCSCHECK_PR_BODY")
+	tipBase := flag.String("pr-tip-base", "", "preflight DOCSCHECK_PR_BODY and HEAD against the target branch before opening a PR")
 	push := flag.String("push-base", "", "previous main commit; require merged trailers for changed architecture pages")
 	queuedHead := flag.String("pr-head", "", "reviewed PR head of a merge queue candidate; requires -push-base and DOCSCHECK_PR_BODY")
 	flag.Parse()
+	if *tipBase != "" && (*pr != "" || *push != "" || *queuedHead != "") {
+		fmt.Fprintln(os.Stderr, "docscheck: -pr-tip-base cannot be combined with hosted review flags")
+		os.Exit(2)
+	}
 	if *queuedHead != "" && (*pr != "" || *push == "") {
 		fmt.Fprintln(os.Stderr, "docscheck: -pr-head requires -push-base and cannot be used with -pr-base")
 		os.Exit(2)
@@ -58,6 +63,9 @@ func main() {
 
 	checkArchiveRefs()
 	checkLinks()
+	if *tipBase != "" {
+		checkPRTip(*tipBase)
+	}
 	checkArchitecture(*pr, *push, *queuedHead)
 	checkDecisions()
 	checkLessons()
@@ -400,11 +408,11 @@ func prVerifications(head string, pages []string) map[string]bool {
 
 // A page that still had the old marker on the base can migrate without
 // claiming a new review. Subsequent edits must have a trailer.
-func changedArchitecturePages(base string, pages []string) []string {
+func changedArchitecturePages(base, candidate string, pages []string) []string {
 	if base == "" {
 		return nil
 	}
-	changed, err := gitOut("diff", "--name-only", base, "HEAD", "--", "docs/architecture")
+	changed, err := gitOut("diff", "--name-only", base, candidate, "--", "docs/architecture")
 	if err != nil {
 		errorf("find changed architecture pages: %v", err)
 		return nil
@@ -423,7 +431,7 @@ func changedArchitecturePages(base string, pages []string) []string {
 }
 
 func checkMergedVerifications(base string, pages []string, baselines map[string]string) {
-	for _, page := range changedArchitecturePages(base, pages) {
+	for _, page := range changedArchitecturePages(base, "HEAD", pages) {
 		baseline := baselines[page]
 		if baseline != "" {
 			newCommit, err := gitOut("rev-list", "-1", baseline, "--not", base)
@@ -444,14 +452,33 @@ func checkMergedVerifications(base string, pages []string, baselines map[string]
 	}
 }
 
-func checkReviewVerifications(base, head string, pages []string) map[string]bool {
+func checkReviewVerifications(base, head, candidate string, pages []string) map[string]bool {
 	reviewed := prVerifications(head, pages)
-	for _, page := range changedArchitecturePages(base, pages) {
+	for _, page := range changedArchitecturePages(base, candidate, pages) {
 		if !reviewed[page] {
 			errorf("%s: add %s to the PR body after checking the page against code", page, verificationTrailer)
 		}
 	}
 	return reviewed
+}
+
+// The local checkout contains the branch tip. GitHub checks out the merge preview.
+func checkPRTip(target string) {
+	base, err := gitOut("rev-parse", "--verify", "--end-of-options", target+"^{commit}")
+	if err != nil {
+		errorf("resolve PR target %q: %v", target, err)
+		return
+	}
+	tree, err := gitOut("merge-tree", "--write-tree", base, "HEAD")
+	if err != nil {
+		errorf("cannot preview the merge with %s: run git merge-tree --write-tree %s HEAD", base, base)
+		return
+	}
+	for page := range checkReviewVerifications(base, "HEAD", tree, architecturePages()) {
+		if !reviewedPathsMatch("HEAD", tree, page, architecturePagePaths(page)) {
+			errorf("%s: the PR head differs from the merge preview under the reviewed paths; update the branch and review again", page)
+		}
+	}
 }
 
 func checkCandidateVerifications(reviewed map[string]bool) {
@@ -506,12 +533,12 @@ func checkArchitecture(prBase, pushBase, queuedHead string) {
 		// ALLGREEN checks each prefix. The last squash commit represents this PR.
 		reviewedHead = queuedHead
 		preview = "merge candidate"
-		reviewed = checkReviewVerifications("HEAD^1", reviewedHead, pages)
+		reviewed = checkReviewVerifications("HEAD^1", reviewedHead, "HEAD", pages)
 		checkCandidateVerifications(reviewed)
 	case prBase != "":
 		// A pull request preview has the source branch tip as its second parent.
 		reviewedHead = "HEAD^2"
-		reviewed = checkReviewVerifications(prBase, reviewedHead, pages)
+		reviewed = checkReviewVerifications(prBase, reviewedHead, "HEAD", pages)
 	}
 	checkMergedVerifications(pushBase, pages, baselines)
 	for _, p := range pages {

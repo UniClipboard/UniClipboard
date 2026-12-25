@@ -7,6 +7,12 @@ missing coverage, dependency boundaries, expensive unrelated jobs, avoidable
 serialization, duplicated work, flakes and failed steps. Distinguish runner time
 from elapsed time. Job start offsets include dependencies, delays and retries.
 Match the PR head and attempt. A cancelled run alone does not prove a failure.
+For "Verify PR test evidence", a nonempty upstream_only lists the confirmed
+causes of the failed check. Investigate those jobs once. Do not propose a
+separate validator repair. An empty or absent list leaves the cause open.
+Require direct evidence of an independent error before claiming lost receipts.
+An unassigned job ran no steps. Check later attempts and same-head runs for
+recovery before proposing a repair. Keep first failures visible.
 An empty run list is a coverage gap, not proof that checks were skipped.
 For a failed run with an empty jobs array use the exact job name "Workflow without jobs".
 Do not invent its cause or duration. Diff excerpts are partial. Do not infer safety from absent lines. Require positive

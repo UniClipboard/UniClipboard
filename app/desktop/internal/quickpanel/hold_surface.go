@@ -3,8 +3,6 @@ package quickpanel
 import (
 	"image"
 	"math"
-
-	"github.com/egoist/mygo"
 )
 
 // HoldRingSize is the diameter of the shortcut indicator in display points.
@@ -17,14 +15,10 @@ type HoldSurface struct {
 	Close   func()
 }
 
-// Use the panel's cursor placement, including edge flipping and the active
-// monitor's work area. Sample the pointer just once, when the ring opens.
-func holdPosition() (int, int, mygo.Display, bool) {
-	pt := mygo.Screen.CursorScreenPoint()
-	d := mygo.Screen.DisplayNearestPoint(pt)
-	display := Display{Bounds: Rect(d.Bounds), WorkArea: Rect(d.WorkArea)}
-	x, y, _ := placeAtCursor(Point(pt), HoldRingSize, HoldRingSize, effectiveWorkArea(display))
-	return x, y, d, d.Bounds.Width > 0 && d.Bounds.Height > 0
+// Work area and pointer must share the same logical origin.
+func holdPosition(cursor Point, work Rect) (int, int) {
+	x, y, _ := placeAtCursor(cursor, HoldRingSize, HoldRingSize, work)
+	return x, y
 }
 
 // Draw paints round caps and antialiased edges in a single pass.

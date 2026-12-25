@@ -8,11 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
-
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
+	"github.com/uniclipboard/unic/app/desktop/internal/resident"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/observability"
@@ -261,22 +260,22 @@ func (g *globalShortcuts) result() globalShortcutsResult {
 }
 
 func (g *globalShortcuts) registerPortalKey(_ context.Context, key string, spec portalShortcutSpec, press func()) (func(), error) {
-	accelerator := desktopkeys.Accelerator(key)
-	options := mygo.GlobalShortcutOptions{
-		ID:          spec.id,
-		Description: spec.description,
-		OnKeys: func(keys string) {
-			g.bound[key] = keys
-			if g.onBound != nil {
-				g.onBound(g.result())
-			}
-		},
-	}
-	if err := mygo.GlobalShortcut.RegisterWith(accelerator, options, press); err != nil {
-		delete(g.bound, key)
+	// The portal replaces its entire session when any key changes.
+	// Even retained keys are pending until the next binding response.
+	clear(g.bound)
+	stop, err := registerPortal(key, spec, press, func(keys string) {
+		g.bound[key] = keys
+		if g.onBound != nil {
+			g.onBound(g.result())
+		}
+	})
+	if err != nil {
 		return nil, err
 	}
-	return func() { mygo.GlobalShortcut.Unregister(accelerator) }, nil
+	return func() {
+		clear(g.bound)
+		stop()
+	}, nil
 }
 
 func (g *globalShortcuts) retryUnbound() {
@@ -327,7 +326,7 @@ func appendWinVConflict(conflicts []host.ShortcutConflict, desktop config.Deskto
 func registerGlobalKey(ctx context.Context, key string, press func()) (func(), error) {
 	if runtime.GOOS == "windows" && key == "super+v" {
 		finish := observability.StartupPhase(ctx, "win_v_register")
-		unregister, err := quickpanel.RegisterWinV(func() {
+		unregister, err := quickpanel.RegisterWinV(resident.OnMain, func() {
 			observability.StartupStatus(ctx, "win_v_received", "succeeded", "")
 		}, func() {
 			observability.StartupStatus(ctx, "win_v_dispatched", "succeeded", "")
@@ -336,11 +335,10 @@ func registerGlobalKey(ctx context.Context, key string, press func()) (func(), e
 		finish(err)
 		return unregister, err
 	}
-	accelerator := desktopkeys.Accelerator(key)
-	if err := mygo.GlobalShortcut.Register(accelerator, press); err != nil {
+	if err := resident.Keys.Register(key, press); err != nil {
 		return nil, err
 	}
-	return func() { mygo.GlobalShortcut.Unregister(accelerator) }, nil
+	return func() { resident.Keys.Unregister(key) }, nil
 }
 
 func (g *globalShortcuts) press(key string) {

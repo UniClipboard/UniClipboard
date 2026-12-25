@@ -11,7 +11,6 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
-	"github.com/egoist/mygo"
 )
 
 const (
@@ -97,18 +96,20 @@ type macAXRect struct {
 }
 type macAXRange struct{ Location, Length int }
 
-// CapturePlacement uses logical screen points. Accessibility geometry and
-// mygo share the global top-left coordinate space on macOS.
+// CapturePlacement uses the same top-left logical coordinates as Accessibility.
 func (p *macPlatform) CapturePlacement(mode string, target Target) (PlacementAnchor, bool) {
 	mode = NormalizePosition(mode)
 	if mode == PositionCenter {
 		return PlacementAnchor{}, false
 	}
 
-	cursor := mygo.Screen.CursorScreenPoint()
+	cursor, _, primaryHeight, _ := macCursorScreen()
+	if primaryHeight == 0 {
+		return PlacementAnchor{}, false
+	}
 	anchor := PlacementAnchor{
 		HasCursor: true,
-		Cursor:    Point{X: cursor.X, Y: cursor.Y},
+		Cursor:    cursor,
 		Logical:   true,
 	}
 	if mode != PositionCaret || !p.canProbePlacement(target) || !p.placementBusy.CompareAndSwap(false, true) {

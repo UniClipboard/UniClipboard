@@ -20,9 +20,11 @@ environment. See the
   for one idle minute. Lightweight mode can leave only the service after the
   windows close. Record those states separately.
 
-The Helper uses the mygo build options for a process without a web view or
-inspector. It skips the default AppKit window menu. The status item keeps
-its own menu. Each window process retains its normal application menu.
+The Helper runs an AppKit event loop with an NSStatusItem and a temporary
+NSMenu for secondary clicks. The installed Helper links neither MyGo nor
+BoardUI. The `production-boundary` case checks its linked modules and the
+package graph under the installed build tags. Each window process retains
+its normal application menu.
 The builder compiles `cmd/unic-helper` separately from `cmd/unic-desktop`.
 Only the launcher imports the window roles. The Helper uses `unic_client`
 to select the client side of shared packages. The shared Engine types still

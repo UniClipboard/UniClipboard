@@ -15,7 +15,7 @@ type spec struct {
 }
 
 // Icon serializes image preferences on its owner's thread. It never changes menus.
-// The Desktop host invokes it on the mygo main thread.
+// The Desktop host invokes it on the native event thread.
 type Icon struct {
 	apply func([]byte, bool) error
 	shown string

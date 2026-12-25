@@ -178,7 +178,7 @@ func runPanel(settings *config.Manager) error {
 	defer reporter.Close()
 	qpReporter := quickpanelreport.New(ctx, quickpanelreport.Options{Socket: socket, Settings: settings})
 	defer qpReporter.Close()
-	host.ConfigureNativeRole(dir, settings.Current().Desktop.ColorMode)
+	configureNativeRole(dir, settings.Current().Desktop.ColorMode)
 	c, err := host.Client()
 	if err != nil {
 		return err
@@ -201,12 +201,12 @@ func runPanel(settings *config.Manager) error {
 		if host.UseDaemonClipboard {
 			adapter := host.DaemonClipboard{Daemon: c}
 			if runtime.GOOS == "linux" {
-				localClipboard = clipboardintegration.NewPanelClipboard(dir, host.NewBoard())
+				localClipboard = clipboardintegration.NewPanelClipboard(dir, newWindowBoard())
 				adapter.Fallback = localClipboard
 			}
 			clipboard = adapter
 		} else {
-			localClipboard = clipboardintegration.NewPanelClipboard(dir, host.NewBoard())
+			localClipboard = clipboardintegration.NewPanelClipboard(dir, newWindowBoard())
 			clipboard = localClipboard
 		}
 		p.panel = desktopui.NewProcessPanel(ctx, c, clipboard, settings.Current, func(action string) {

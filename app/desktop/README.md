@@ -8,10 +8,10 @@ See [headless architecture](../../docs/architecture/headless.md) and the [local 
 ```text
 unic -----------+-- local socket -- unicd -- Engine / network / history
 unic-helper --role helper --- adapter IPC --+
-     +-- clipboard observer / shortcut / notifications
+     +-- clipboard adapter opt-in / shortcuts / notifications
 unic-desktop --role gui -------- local IPC -- unicd
 unic-desktop --quick-panel / --role quick-panel --+
-     +-- target checks / focus / paste; macOS daemon opt-in or Windows/Linux /v1/desktop/panel-apply/*
+     +-- target checks / focus / paste through unicd, explicit-copy fallback on Linux
 ```
 
 | Path | Responsibility |
@@ -19,9 +19,11 @@ unic-desktop --quick-panel / --role quick-panel --+
 | `build` | Build the launcher, private Helper and pairing receipt together |
 | `cmd/unic-desktop` | Public launcher, GUI, Quick Panel, Cue, Stack and Update roles |
 | `cmd/unic-helper` | Private entry point for the installed resident process |
-| `internal/helper` | Tray, global shortcuts, notifications, service supervision and session lifecycle |
+| `internal/helper` | Tray actions, shortcut policy, service supervision and session lifecycle |
+| `internal/resident` | Native event loop, tray, hotkeys, notifications and receive sound |
+| `internal/nativekey` | Platform key mapping for shortcut registration, opening-key capture and hold sampling |
 | `internal/desktophost` | Shared role startup, activation payloads, clipboard adapters and resource reporting |
-| `internal/display` | Live display backend detection for the shortcut host and window decoration |
+| `internal/display` | Desktop entry ID and live display backend detection for window decoration |
 | `internal/desktopprocess` | Profile role locks, private activation IPC and OS peer executable verification |
 | `internal/board` | Native clipboard access |
 | `boardui` | Public native BoardUI controls and source-bound resources |
@@ -30,7 +32,7 @@ unic-desktop --quick-panel / --role quick-panel --+
 | `internal/i18n` | Embedded translation catalogue and lookup |
 | `internal/desktopdemo` | Independent preview launcher and synthetic fixtures |
 
-Opening the application icon always shows GUI, including saved lightweight mode and a running unicd. In normal mode, closing GUI keeps tray integration and unicd running. In lightweight mode, closing GUI terminates GUI, tray and quick panel, releases shortcuts and the adapter, and retains only the same unicd generation. Open the application icon to return to settings. Explicit application Quit closes all UI roles and stops only a still-owned service. An independently started or explicitly detached service remains running.
+Opening the application icon always shows GUI, including saved lightweight mode and a running unicd. In normal mode, closing GUI keeps tray integration and unicd running. In lightweight mode, closing GUI closes GUI, the Helper and Quick Panel. It releases shortcuts and keeps the same unicd generation with its clipboard adapter. Open the application icon to return to settings. Explicit application Quit closes all UI roles and stops only a still-owned service. An independently started or explicitly detached service remains running.
 Pairing requires explicit mutual approval with verified fingerprints. See [identity and trust](../../docs/architecture/identity-and-trust.md).
 
 ## 开发
@@ -206,7 +208,7 @@ One live role lock exists per canonical profile. Private Unix sockets or current
 
 The tray borrows a same-profile standalone service without restarting it. Explicit application Quit never stops that independent service. With no service, the tray starts a sibling `unicd --desktop-owned` and retains its lifetime pipe. Tray exit closes the pipe. A live desktop owner or CLI-temporary service blocks acquisition without being replaced. GUI or panel crashes leave tray integration running; a later request recreates the missing role. Tray recovery after a crash follows the [process design](../../docs/exec/desktop-process-design.md).
 
-Login registration uses mygo's native API from the tray. The stable product identity remains shared across internal roles. Actual OS status and failures stay separate from saved intent. An external system disable remains effective until an explicit retry or intent change. macOS requires an application bundle. Custom user profile/socket overrides remain unsupported for login registration; internal propagation of the default profile does not count as a user override. A change made without a tray waits for its next session.
+The installed Helper runs without MyGo or BoardUI. On macOS it uses the app bundle's login service. On Windows and Linux the verified public launcher applies the login preference. The stable product identity remains shared across internal roles. Actual OS status and failures stay separate from saved intent. An external system disable remains effective until an explicit retry or intent change. macOS requires an application bundle. Custom user profile/socket overrides remain unsupported for login registration; internal propagation of the default profile does not count as a user override. A change made without a tray waits for its next session.
 
 Repeatable process acceptance uses the canonical entry:
 

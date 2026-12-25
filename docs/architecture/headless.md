@@ -318,8 +318,8 @@ configuration, credentials, databases or history. See section 12 of the
 - A tray starts a desktop-owned service only when no service owns the profile. Tray exit or abrupt death closes that service owner pipe.
 - Manual launch opens the GUI in either mode. Normal GUI close retains tray and service. Lightweight GUI close retires tray and Quick Panel and retains the service. An open Update window survives either close.
 - Explicit background entry retains tray/service in normal mode and only the service in lightweight mode, after setup admission. Normal login startup uses its saved background preference; lightweight login keeps only the service.
-- GUI and quick-panel processes never acquire a second background observer adapter or register a global shortcut. Quick Panel uses macOS daemon on-demand opt-in or bounded `/v1/desktop/panel-apply/*` service coordination on Windows and Linux.
-- `unic-desktop --quick-panel` borrows an already running non-temporary same-profile `unicd` after read-only setup/migration admission; it never implicitly starts `unicd`, `tray`, or `gui`, and dismissing or exiting the panel never stops that `unicd`. When a tray borrowing a standalone `unicd` exits on its own (`SIGTERM`), it releases shortcuts and its background observer without terminating an independent Quick Panel.
+- GUI and quick-panel processes never acquire a second background observer adapter or register a global shortcut. Quick Panel requests the daemon clipboard adapter on all three platforms. Only an explicit refusal of Linux background access permits an authorized window copy through `/v1/desktop/panel-apply/*`.
+- `unic-desktop --quick-panel` borrows an already running non-temporary same-profile `unicd` after read-only setup/migration admission; it never implicitly starts `unicd`, `tray`, or `gui`, and dismissing or exiting the panel never stops that `unicd`. When a tray borrowing a standalone `unicd` exits on its own (`SIGTERM`), it releases shortcuts. The service keeps its clipboard adapter and an independent Quick Panel can keep running.
 - CLI and desktop access the service through shared local DTOs and clients.
 - External API requests use a dedicated loopback listener with bearer authentication. Control routes, file paths, and clipboard event payload bytes stay outside that interface.
 - The CLI does not launch a GUI or silently replace system clipboard reads with history reads.
@@ -395,7 +395,7 @@ checks still terminate the adapter directly.
 
 Native macOS, Windows and Linux clipboard acceptance remains separate from process fixtures.
 The development archive builder does not supply signed platform installers, standalone service-manager registration or store publication. Separate Desktop format construction does not establish those release gates.
-Helper manages the login preference. The launcher registers login startup through mygo on Linux and Windows. macOS uses the containing application bundle.
+Helper manages the login preference. The verified launcher registers login startup through MyGo on Linux and Windows. On macOS the Helper uses SMAppService for the containing application bundle.
 The flat development binary archives are not macOS application bundles. The production Desktop stager constructs a macOS bundle, but signing/notarization acceptance and a selected public CLI lock remain open.
 A temporary service gives no continuous reception between CLI invocations; run `unicd` or the desktop for that.
 Temporary transfer has no GUI entry. This follow-up remains separate from the archived command-surface and host implementation. The page's reply (`push`) is not supported. The production code service for `uc-web-try` tickets is not verified; links work without it.

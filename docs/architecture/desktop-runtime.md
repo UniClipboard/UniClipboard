@@ -31,6 +31,9 @@ paths:
   - app/desktop/cmd/unic-helper
   - app/desktop/internal/desktophost
   - app/desktop/internal/helper
+  - app/desktop/internal/resident
+  - app/desktop/internal/nativekey
+  - app/desktop/internal/xdgportal
   - app/desktop/build
   - app/desktop/internal/desktopimage
   - app/desktop/prototype/helper
@@ -226,11 +229,27 @@ startup, IPC payloads, clipboard adapters and resource reporting.
 lifetime. The packaged launcher delegates the resident role to its verified
 companion. An unpaired Helper command cannot start a session.
 
-The shortcut host and window decoration share display detection in
-`internal/display`. Cue admission and host actions live in `internal/cuehelper`.
-Only the window process imports the Cue renderer. The resident image excludes
-BoardUI, application window composition, search, SQL driver registration, plugin execution
-and telemetry exporters. It retains the full translation catalogue, native
+The Helper owns one native event loop in `internal/resident`. AppKit provides
+the macOS menu bar item, menu and Carbon shortcut dispatch. Windows uses a
+hidden top-level window, notification area icon and registered hotkeys. It
+restores the icon after Explorer restarts. Linux serves a StatusNotifierItem
+and DBusMenu on the session bus and registers again when the panel returns.
+The common tray controller owns the current menu, pending count and action
+routes. Primary activation opens the main window. On macOS the menu attaches
+only during a secondary click. macOS and Windows keep the targets for the
+open menu. Linux assigns new IDs to a replacement menu and ignores events
+from earlier revisions.
+A missing tray host does not disable the rest of the Helper.
+
+`internal/nativekey` maps physical shortcut strokes and hold keys to the
+platform keyboard. Ordinary global shortcuts and temporary Cue and Stack
+shortcuts share the native registration table. Win+V has a dedicated hook.
+Wayland uses a portal session for persistent bindings. The Helper identifies
+Wayland from `WAYLAND_DISPLAY` or `XDG_SESSION_TYPE`.
+Cue admission and host actions live in `internal/cuehelper`. Only the window
+process imports the Cue renderer. The installed Helper excludes MyGo,
+BoardUI, application window composition, search, SQL driver registration,
+plugin execution and telemetry exporters. It retains the full translation catalogue, native
 tray, notifications, shortcut handling, service supervision and local logs.
 It honors explicit runtime settings. The default Helper uses one Go execution
 slot and a smaller heap growth target. Only macOS applies allocator hints.
@@ -710,8 +729,9 @@ When pending device or sync-path approval requests exist, the GUI highlights the
 Settings > Appearance exposes `desktop.color_mode` as `system`, `light` or
 `dark` (default `system`) via visual theme cards, alongside `desktop.tray_icon`
 and `desktop.system_window_frame`. The revision-checked configuration path
-persists these host-only preferences. Each native Desktop role sets mygo's
-shared theme source before startup and watches subsequent configuration changes.
+persists these host-only preferences. Window roles set MyGo's theme source
+and watch configuration changes. The macOS Helper updates its AppKit
+appearance. Windows and Linux use the shell's menu theme.
 Main GUI, setup and Quick Panel therefore consume the same saved scheme. The
 [appearance receipt](../exec/desktop-settings-appearance.md) proves configuration
 and production binding behavior; native appearance remains separate acceptance.
@@ -1073,9 +1093,8 @@ Search editing keeps priority for selected text and ordinary typing.
 Menu navigation uses the same bindings as the list. Windows keep-focus mode
 only handles keys delivered by the existing listener.
 
-The tray registers each system-wide key
-independently so a conflict on one global shortcut does not block unrelated
-global bindings; any failed global bindings are surfaced per action and per key
+The Helper registers ordinary system-wide keys independently. Wayland
+submits a single set to the portal. Settings reports failed bindings per action and per key
 chip in Settings > Shortcuts (with a retry footer bar and a red-dot indicator on
 the Shortcuts sidebar entry and Activity Rail settings icon), while Settings >
 Quick Panel no longer displays a shortcut registration status or conflict row.
@@ -1097,7 +1116,15 @@ Drawing uses a small reusable bitmap and starts no window role or animation
 timer. A missing display capability leaves the shortcut active.
 See the [quick-panel contract](../contracts/desktop-quick-panel-contract.md).
 
-On Wayland, the tray supplies its installed desktop entry ID (`app.uniclipboard.Unic`, aligning `GIO_LAUNCHED_DESKTOP_FILE` when unset so MyGo shares the same identity and session token) on the shared GIO session connection before GTK reads settings from the portal, passes stable action IDs and localized descriptions to `GlobalShortcuts`, and disables dynamic temporary portal shortcut registration in `cuehelper` and `stackhelper` (keeping Action Cue pointer/command triggers and Floating Stack's clickable control bar fallback) so transient overlays do not reopen portal confirmation dialogs. The tray reports the effective bindings from the portal's response. Compositor-managed bindings for Niri, Hyprland and Sway use a separate generated include. The compositor runs the Desktop commands after the user adds the include to its configuration.
+On Wayland the Helper registers the desktop entry ID (`app.uniclipboard.Unic`
+by default) on the same private D-Bus connection that requests global
+shortcuts. Sandboxed installations use their portal identity. The Helper
+groups changes into one binding set with stable action IDs and localized
+descriptions. Replacing the session clears effective bindings until the new
+response arrives. The Helper ignores replies from retired sessions. `internal/xdgportal` supplies
+the request and response handling shared with the separate RemoteDesktop
+paste session. Cue keeps pointer and command triggers. Stack uses its
+clickable control bar. Neither creates temporary portal registrations. Compositor-managed bindings for Niri, Hyprland and Sway use a separate generated include. The compositor runs the Desktop commands after the user adds the include to its configuration.
 Normal mode keeps shortcuts available after the GUI closes. Lightweight mode
 releases all Desktop registrations when only unicd remains.
 
@@ -1122,6 +1149,15 @@ Quick Panel ordered multi-select and built-in text merge live in `app/desktop/in
 
 Floating Stack session coordination (`app/desktop/internal/stackhelper`) runs inside the resident Desktop Helper alongside `cuehelper.Coordinator` on the shared `/v1/events` stream. It handles global empty-stack Toggle (`desktopkeys.ToggleStack`), Quick Panel multi-select handoff (`stack-start` IPC), FIFO persisted-history auto-enqueue with self-write suppression, tail deduplication and 50-item cap, local-only sequential paste dispatch, dynamic session shortcut registration/release, and mutual exclusion with Action Cue (suppressing Cue during both Quick Panel visibility and active Floating Stack sessions via `cuehelper.Coordinator.SetSuppressed`). The global Floating Stack toggle defaults to `⌘⌃C` (`super+ctrl+c`) on macOS and `Ctrl+Alt+C` on Windows and Linux; saved shortcut overrides remain in effect. When active, the Helper launches and syncs the ephemeral `desktopprocess.Stack` (`unic-desktop --stack` / `--role stack`) non-activating transparent overlay (`app/desktop/internal/stackui`), rendering either click-through cursor-following stacked cards with a perched `20×14` direct-painted pixel cat micro-interaction (respecting reduced motion) or the clickable 3-tier bottom control bar fallback when shortcuts, cursor position, or explicit placement are unavailable, exiting on session end to release GPU memory.
 
+Stack requests a local-only write from `unicd`. If Linux reports
+`clipboard_unsupported` while enabling background access, the active Stack
+window performs the local-only copy. It asks the Helper to confirm that the
+selected history ID belongs to a paste in progress. The clipboard commands
+exchange the ID and a one-use marker over private role IPC. Queue snapshots
+travel separately. Failed writes never switch to another clipboard owner.
+The Helper checks clipboard ownership before paste. On Wayland the compositor
+manages focus. Stack cannot identify the foreground application there.
+
 The Helper suppresses Action Cue immediately on Stack activation. For cursor mode it waits for the initial shortcut registration result before launching or syncing the overlay. A failed registration selects the control bar. An explicit control bar preference does not wait for registration.
 
 The Helper remembers history IDs already queued in the current session. Later `EventHistory` notifications for those IDs can update metadata without adding another card. New copies receive new history IDs and still enter the queue in FIFO order.
@@ -1130,7 +1166,7 @@ On Windows, the Stack converts physical pointer and target-window coordinates to
 
 Generation cancellation prevents stale clipboard completions from sending input. Focus checks, held-key waits and input dispatch are bounded; failed or uncertain write completions never inject paste input or automatically replay the write. External blur does not restore focus. Explicit Escape dismissal restores the original target only while unic still owns the foreground. Target names, IDs and clipboard fingerprints remain transient host state and never enter logs or analytics.
 
-macOS uses a nonactivating mygo panel, Accessibility-gated CoreGraphics input, and NSRunningApplication identity. The original application remains frontmost while the panel receives keystrokes. Hiding the panel relinquishes keyboard focus. Windows uses process/window identity and SendInput. It requests target activation while the panel still owns the foreground, then hides the panel and verifies the target again before sending input. The opt-in `toggle-keep-focus` panel is nonfocusable: the Helper watches registered keep-focus shortcuts and buffers panel input for the original foreground window during activation. Both keyboard listeners use dedicated Windows message loops that pump low-level callbacks through GetMessageW even after idle. The panel installs its listener before claiming that input once over private Desktop IPC. A keep-focus opening resets the previous text query before replay, except when recovering a failed merge. Live typing and navigation follow in order. Paste verifies that the target is still in the foreground. The Quick Panel never renders inline error alert banners; failed operations leave the panel available (or preserve the multi-select merge queue on reopen after a post-hide paste failure) without displaying an inline error section. Windows restores only a minimized target and preserves the size and placement of a visible target when returning focus. Linux X11 uses checked XGB/XTest requests and EWMH activation. Linux Wayland retains the mygo portal shortcut and Copy (including windowless selection serving after dismissal), and supports automatic paste via compositor-managed focus return plus pure-Go input injection: `zwp_virtual_keyboard_v1` (with standard `libxkbcommon` XKB keymap) on compositors that advertise `zwp_virtual_keyboard_manager_v1` (Niri, Hyprland, Sway, River, Labwc), or `org.freedesktop.portal.RemoteDesktop` (with `persist_mode=2` and a profile-scoped 0600 `restore_token`) on GNOME/KDE and other portal desktops.
+macOS uses a nonactivating mygo panel, Accessibility-gated CoreGraphics input, and NSRunningApplication identity. The original application remains frontmost while the panel receives keystrokes. Hiding the panel relinquishes keyboard focus. Windows uses process/window identity and SendInput. It requests target activation while the panel still owns the foreground, then hides the panel and verifies the target again before sending input. The opt-in `toggle-keep-focus` panel is nonfocusable: the Helper watches registered keep-focus shortcuts and buffers panel input for the original foreground window during activation. Both keyboard listeners use dedicated Windows message loops that pump low-level callbacks through GetMessageW even after idle. The panel installs its listener before claiming that input once over private Desktop IPC. A keep-focus opening resets the previous text query before replay, except when recovering a failed merge. Live typing and navigation follow in order. Paste verifies that the target is still in the foreground. The Quick Panel never renders inline error alert banners; failed operations leave the panel available (or preserve the multi-select merge queue on reopen after a post-hide paste failure) without displaying an inline error section. Windows restores only a minimized target and preserves the size and placement of a visible target when returning focus. Linux X11 uses checked XGB/XTest requests and EWMH activation. Linux Wayland uses the Helper’s GlobalShortcuts portal session and supports Copy (including windowless selection serving after dismissal), and supports automatic paste via compositor-managed focus return plus pure-Go input injection: `zwp_virtual_keyboard_v1` (with standard `libxkbcommon` XKB keymap) on compositors that advertise `zwp_virtual_keyboard_manager_v1` (Niri, Hyprland, Sway, River, Labwc), or `org.freedesktop.portal.RemoteDesktop` (with `persist_mode=2` and a profile-scoped 0600 `restore_token`) on GNOME/KDE and other portal desktops.
 
 On Windows, Quick Panel samples the foreground input before opening its window. In caret mode, the host rejects hidden caret locations and selections retained by a read-only document after blur. Without an active text input it uses the pointer. See [Quick Panel placement](../contracts/desktop-quick-panel-contract.md#shortcut-preference).
 
@@ -1177,9 +1213,9 @@ The tray tooltip displays `Unic` and appends a localized count when device reque
 
 Settings > Appearance > Tray icon presents a visual icon grid offering ten pixel-cat styles (`cat` by default, plus `amber-tabby`, `tuxedo-one-bit`, `pastel-calico`, `voxel-siamese`, `mint-lcd`, `violet-arcade`, `moon-dither`, `tin-robot`, and `golden-shaded`). The Desktop demo keeps its selection in the in-memory configuration endpoint. Legacy `glyph` remains accepted via CLI and TOML. The revision-checked configuration API persists `desktop.tray_icon`. The Desktop file watcher applies the saved preference immediately. `unic config set desktop.tray_icon '"cat"'` and direct TOML edits use the same validation and update path. Invalid values retain the previous valid configuration. The tray applies this preference while it runs. Normal GUI close retains the tray. Lightweight GUI close removes it.
 
-`app/desktop/internal/trayicon` owns geometry, platform palettes and image publication. It uses mygo's existing SVG renderer for the v1 glyph paths and x/image for cat scaling. macOS uses a 44-pixel canvas with a centered 36-pixel template glyph or a 38-pixel full-color non-template cat. Windows uses the system small-icon metric with mygo template contrast for `glyph` and full-color non-template rendering for `cat`. Linux uses 22 pixels, explicit light/dark foreground colors and the v1 KDE/gsettings palette selection for `glyph`, and full-color rendering for `cat`. Theme changes repaint the currently selected style; Linux also checks KDE configuration changes once per second until Desktop shutdown.
+`app/desktop/internal/trayicon` owns geometry, platform palettes and image publication. It uses the generated alpha mask for the original glyph and x/image for scaling. Run `go generate ./app/desktop/internal/trayicon` after changing the source glyph. macOS uses a 44-pixel canvas with a centered 36-pixel template glyph or a 38-pixel full-color non-template cat. Windows uses the system small-icon metric with the taskbar theme foreground for `glyph` and full-color non-template rendering for `cat`. Linux uses 22 pixels, explicit light/dark foreground colors and the v1 KDE/gsettings palette selection for `glyph`, and full-color rendering for `cat`. macOS template images follow AppKit. Windows refreshes the icon on theme, display scale and settings messages. Linux checks KDE palette changes once per second while the Helper runs. Other Linux desktops read the palette when rendering.
 
-Unchanged style preferences do not publish an image. Failed native delivery retains the shown style so the next update can retry. Style changes call only the native image API. Only language changes rebuild translated menus. No state badges or animation are implemented.
+Unchanged style preferences do not publish an image. A failed image update leaves the previous style eligible for retry. Windows retains the icon handle when Explorer is absent at launch and republishes it after Explorer starts. Style changes update the native image. Language, pending requests and update availability determine the menu. The tray image has no state badges or animation.
 
 The [style execution receipt](../exec/desktop-tray-icon-styles.md) records nonvisual acceptance and remaining native tray appearance, DPI, theme-event and open-menu acceptance boundaries.
 

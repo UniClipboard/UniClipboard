@@ -10,8 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/egoist/mygo"
-
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -32,9 +30,17 @@ type binding struct {
 	expires time.Time
 }
 
+// Shortcuts is the resident event thread and its native registration table.
+type Shortcuts interface {
+	Post(func())
+	Register(string, func()) error
+	Unregister(string)
+}
+
 // Coordinator uses the Helper's existing event stream. The service owns the
 // active slot and the Cue process confirms window visibility.
 type Coordinator struct {
+	keys        Shortcuts
 	dir, socket string
 	client      *api.Client
 	config      func() config.DesktopCue
@@ -51,11 +57,11 @@ type Coordinator struct {
 	pendingSendAt     time.Time
 
 	queued     atomic.Bool
-	registered binding // mygo main thread only
+	registered binding // Helper event thread only
 }
 
-func New(dir, socket string, client *api.Client, cueConfig func() config.DesktopCue) *Coordinator {
-	return &Coordinator{dir: dir, socket: socket, client: client, config: cueConfig, wake: make(chan struct{}, 1)}
+func New(dir, socket string, client *api.Client, cueConfig func() config.DesktopCue, keys Shortcuts) *Coordinator {
+	return &Coordinator{keys: keys, dir: dir, socket: socket, client: client, config: cueConfig, wake: make(chan struct{}, 1)}
 }
 
 // Wake coalesces events. The worker reconciles against the service instead of
@@ -368,10 +374,10 @@ func (c *Coordinator) currentBinding() binding {
 }
 
 func (c *Coordinator) queueShortcut() {
-	if !c.queued.CompareAndSwap(false, true) {
+	if c.keys == nil || !c.queued.CompareAndSwap(false, true) {
 		return
 	}
-	go mygo.RunOnMain(func() {
+	c.keys.Post(func() {
 		c.queued.Store(false)
 		c.applyShortcut()
 	})
@@ -383,24 +389,24 @@ func (c *Coordinator) applyShortcut() {
 		return
 	}
 	if c.registered.key != "" {
-		mygo.GlobalShortcut.Unregister(c.registered.key)
+		c.keys.Unregister(c.registered.key)
 		c.registered = binding{}
 	}
 	if next.key == "" {
 		return
 	}
-	if err := mygo.GlobalShortcut.Register(next.key, func() { c.trigger(next.cueID) }); err != nil {
+	if err := c.keys.Register(next.key, func() { c.trigger(next.cueID) }); err != nil {
 		return // Pointer and command activation remain available.
 	}
 	current := c.currentBinding()
 	if current.cueID != next.cueID || current.key != next.key {
-		mygo.GlobalShortcut.Unregister(next.key)
+		c.keys.Unregister(next.key)
 		return
 	}
 	c.registered = next
 }
 
-// Stop runs on the mygo main thread during Helper shutdown.
+// Stop runs on the Helper event thread during shutdown.
 func (c *Coordinator) Stop() {
 	c.mu.Lock()
 	c.stopped, c.desired = true, binding{}

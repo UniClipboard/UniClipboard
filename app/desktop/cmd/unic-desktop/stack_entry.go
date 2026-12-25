@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
+	"sync"
 	"syscall"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/resourcereport"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackui"
+	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
@@ -76,6 +79,13 @@ func runStackRoleWithPaths(dir, socket string, settings *config.Manager) error {
 		return nil
 	}
 
+	var fallback *clipboardintegration.PanelClipboard
+	var fallbackMu sync.Mutex
+	var lastMark string
+	if runtime.GOOS == "linux" && hasHelper && host.UseDaemonClipboard {
+		fallback = clipboardintegration.NewPanelClipboard(dir, newWindowBoard())
+		defer fallback.Close()
+	}
 	signals := make(chan stackui.Signal, 16)
 	var registration resourcereport.Registration
 	defer registration.Close()
@@ -83,8 +93,35 @@ func runStackRoleWithPaths(dir, socket string, settings *config.Manager) error {
 		_ = settings.Reload()
 		registration.Set(ctx, api.NewClient(socket), "stack", settings.Current().Audit.Enabled)
 	}
-	owner, err := desktopprocess.Acquire(ctx, dir, desktopprocess.Stack, func(_ context.Context, command string, raw json.RawMessage) (any, error) {
+	owner, err := desktopprocess.Acquire(ctx, dir, desktopprocess.Stack, func(call context.Context, command string, raw json.RawMessage) (any, error) {
 		switch command {
+		case "apply-entry", "match-entry":
+			var value string
+			if fallback == nil || json.Unmarshal(raw, &value) != nil || value == "" {
+				return nil, errors.New("invalid clipboard request")
+			}
+			fallbackMu.Lock()
+			defer fallbackMu.Unlock()
+			if command == "match-entry" {
+				if value != lastMark {
+					return false, nil
+				}
+				lastMark = ""
+				return fallback.Matches(value), nil
+			}
+			apply, stop := context.WithTimeout(call, 5*time.Second)
+			defer stop()
+			var applying bool
+			if desktopprocess.Call(apply, dir, desktopprocess.Helper, "stack-applying", value, &applying) != nil || !applying {
+				return nil, errors.New("stale stack entry")
+			}
+			lastMark = ""
+			mark, err := fallback.ApplyLocalOnly(apply, api.NewClient(socket), value, false)
+			if err != nil {
+				return nil, errors.New("stack copy failed")
+			}
+			lastMark = mark
+			return mark, nil
 		case "audit-refresh":
 			refreshAudit()
 			return nil, nil

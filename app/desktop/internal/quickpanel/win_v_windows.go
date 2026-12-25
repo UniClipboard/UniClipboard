@@ -6,7 +6,6 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/egoist/mygo"
 	"golang.org/x/sys/windows"
 )
 
@@ -65,8 +64,8 @@ type winVHook struct {
 }
 
 // RegisterWinV claims the shell's clipboard shortcut for the current Desktop
-// session. Call the returned cleanup from the mygo main thread.
-func RegisterWinV(received, press func()) (func(), error) {
+// session. Call the returned cleanup from the resident event thread.
+func RegisterWinV(onMain func(func()), received, press func()) (func(), error) {
 	stop, err := windows.CreateEvent(nil, 1, 0, nil)
 	if err != nil {
 		return nil, err
@@ -97,7 +96,7 @@ func RegisterWinV(received, press func()) (func(), error) {
 				}
 				received()
 				maskWindowsKeyRelease()
-				mygo.RunOnMain(func() {
+				onMain(func() {
 					select {
 					case <-hook.done:
 						return
@@ -126,7 +125,7 @@ func RegisterWinV(received, press func()) (func(), error) {
 }
 
 // RefreshWinV moves the active hook to the head of the Windows hook chain.
-// Call it from the mygo main thread, which owns registration and shutdown.
+// Call it from the resident event thread, which owns registration and shutdown.
 func RefreshWinV() error {
 	hook := currentWinVHook.Load()
 	if hook == nil {

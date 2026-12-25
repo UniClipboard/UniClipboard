@@ -294,6 +294,14 @@ Both devices approve the LAN binding separately. The Engine checks the current b
 
 The listener and discovery hints live only in memory. On a network notification, retain the LAN network only if the selected interface is still available with the same name, index and address prefix. A WAN-only change preserves that network. Suspension, shutdown and disabling sync or LAN Direct close the listener and its connections. Removing a LAN binding ends its sessions. Removing only a cross-network binding preserves the independent LAN grant. Keep all addresses and credentials out of logs, audit, public errors and diagnostics.
 
+For active authorized discovery, retry transient listener, advertisement
+and browser failures independently. Use exponential backoff from one to
+30 seconds. A permission denial stops timed retries for that run. Wake
+failed sources on an explicit refresh or network notification. Retire
+the old source before starting its replacement. Preserve independent
+sessions and stop obsolete work on cancellation. Discovery recovery must
+never delay an otherwise eligible send.
+
 ### Ordinary clipboard on LAN
 
 An approved nearby connection carries one multiplexed session for the independent `engine:lan` binding. Either endpoint can open an ordinary clipboard stream on that socket without a Tailcat session. Closing the pairing window leaves the connection active. The same listener accepts paired recognition with valid grants. Simultaneous connections select the same primary by ordered device IDs and authenticated transcript. Retiring sessions admit no new streams. Session expiry, network retirement, sync or LAN shutdown, and revocation invalidate the affected streams.

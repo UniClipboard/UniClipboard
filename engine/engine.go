@@ -461,6 +461,13 @@ func (e *Engine) NotifyNetworkChanged(ctx context.Context) error {
 // devices; a non-empty deviceID targets only that device.
 func (e *Engine) RefreshConnections(ctx context.Context, deviceID string) ([]api.Device, error) {
 	result, err := e.dev.RefreshConnections(ctx, deviceID)
+	if err == nil {
+		e.rt.Lock()
+		if p := e.nearby.presence; p != nil {
+			p.RetryDiscovery()
+		}
+		e.rt.Unlock()
+	}
 	return result, publicError(err)
 }
 

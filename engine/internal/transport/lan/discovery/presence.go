@@ -2,9 +2,12 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/netip"
+	"os"
 	"sync/atomic"
+	"time"
 
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/landirect"
@@ -14,10 +17,11 @@ import (
 // browser restarts. A new network generation never inherits the old Link.
 type Presence struct {
 	*Link
-	Endpoint *landirect.PeerEndpoint
-	mdns     *MDNS
-	window   atomic.Pointer[Window]
-	access   atomic.Pointer[landirect.PeerAccess]
+	Endpoint             *landirect.PeerEndpoint
+	mdns                 *MDNS
+	window               atomic.Pointer[Window]
+	access               atomic.Pointer[landirect.PeerAccess]
+	retryAd, retryBrowse chan struct{}
 }
 
 func Listen(ctx context.Context, local *identity.Identity, logger *slog.Logger) (*Presence, error) {
@@ -39,7 +43,7 @@ func Listen(ctx context.Context, local *identity.Identity, logger *slog.Logger) 
 	}
 	link := New(ctx, prefix)
 	link.logger = logger
-	return &Presence{Link: link, Endpoint: ep, mdns: &MDNS{Interface: iface, Endpoint: addr, Authorized: true, logger: logger}}, nil
+	return &Presence{Link: link, Endpoint: ep, retryAd: make(chan struct{}), retryBrowse: make(chan struct{}), mdns: &MDNS{Interface: iface, Endpoint: addr, Authorized: true, logger: logger}}, nil
 }
 
 func (p *Presence) Current() bool {
@@ -79,11 +83,62 @@ func (p *Presence) Serve(admitted func(*landirect.PeerConn)) {
 	})
 }
 
-// AdvertiseAuthorized is independent of local browsing demand.
-func (p *Presence) AdvertiseAuthorized(ctx context.Context) error { return p.Advertise(ctx, p.mdns) }
+// Backoff belongs to a single listener, browser or responder. Only an
+// explicit refresh or network notification can retry a permission denial.
+type Backoff struct{ delay time.Duration }
 
-func (p *Presence) Browse(ctx context.Context) error {
-	return p.Run(ctx, p.mdns.browser())
+func (b *Backoff) Wait(ctx context.Context, wake <-chan struct{}, cause error) {
+	var tick <-chan time.Time
+	if !errors.Is(cause, os.ErrPermission) && !errors.Is(cause, socketDenied) {
+		b.delay = min(30*time.Second, max(time.Second, 2*b.delay))
+		tick = time.After(b.delay)
+	}
+	select {
+	case <-ctx.Done():
+	case <-wake:
+		b.delay = 0
+	case <-tick:
+	}
+}
+
+// RetryDiscovery wakes only tasks that are waiting after a failure.
+// A healthy source never consumes a wakeup or loses its observations.
+func (p *Presence) RetryDiscovery() {
+	for _, wake := range []chan struct{}{p.retryAd, p.retryBrowse} {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (p *Presence) maintain(ctx context.Context, stage string, wake <-chan struct{}, run func() error) {
+	var retry Backoff
+	for ctx.Err() == nil {
+		start := time.Now()
+		err := run()
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		if time.Since(start) >= 30*time.Second {
+			retry = Backoff{}
+		}
+		retry.Wait(ctx, wake, err)
+		p.trace(ctx, stage, "retry")
+	}
+}
+
+// AdvertiseAuthorized is independent of local browsing demand.
+func (p *Presence) AdvertiseAuthorized(ctx context.Context) {
+	p.maintain(ctx, "advertise", p.retryAd, func() error {
+		return p.Advertise(ctx, p.mdns)
+	})
+}
+
+func (p *Presence) Browse(ctx context.Context) {
+	p.maintain(ctx, "browse", p.retryBrowse, func() error {
+		return p.Run(ctx, p.mdns.browser())
+	})
 }
 
 func (m *MDNS) browser() Source {

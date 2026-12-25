@@ -110,9 +110,18 @@ func (m *MDNS) run(ctx context.Context, publish func(Event)) (err error) {
 	}
 	stop := context.AfterFunc(ctx, func() { _ = socket.SetReadDeadline(time.Now()) })
 	defer stop()
+	announced := false
 	send := func(buf []byte) error {
 		_ = socket.SetWriteDeadline(time.Now().Add(time.Second))
 		_, err := socket.WriteToUDP(buf, group)
+		if err == nil && !announced && ctx.Err() == nil && m.logger != nil {
+			announced = true
+			family := "ipv4"
+			if network == "udp6" {
+				family = "ipv6"
+			}
+			m.logger.DebugContext(ctx, "sync.lan_discovery", "stage", stage, "family", family, "reason", "write_ok")
+		}
 		return err
 	}
 	if publish == nil {

@@ -221,7 +221,7 @@ func safeLANDiscoveryAttr(a slog.Attr) (slog.Attr, bool) {
 		return a, v == "ipv4" || v == "ipv6" || v == "unknown"
 	case "reason":
 		switch v {
-		case "unavailable", "in_use", "denied", "unsupported", "timeout", "io_failure", "no_candidate", "proof_failed", "dial_failed":
+		case "unavailable", "in_use", "denied", "unsupported", "timeout", "io_failure", "no_candidate", "proof_failed", "dial_failed", "retry", "write_ok":
 			return a, true
 		}
 	}

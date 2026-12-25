@@ -144,6 +144,7 @@ func (e *Engine) startNearbyLocked() {
 func (e *Engine) networkChangedLocked() bool {
 	n := &e.nearby
 	if n.presence != nil && n.presence.Current() {
+		n.presence.RetryDiscovery()
 		return true
 	}
 	active := n.presence != nil || n.window != nil
@@ -157,6 +158,7 @@ func (e *Engine) networkChangedLocked() bool {
 func (e *Engine) maintainNearby(ctx context.Context, changed <-chan struct{}) {
 	var p *discovery.Presence
 	var stopAd func()
+	var listenRetry discovery.Backoff
 	defer func() {
 		if stopAd != nil {
 			stopAd()
@@ -175,7 +177,7 @@ func (e *Engine) maintainNearby(ctx context.Context, changed <-chan struct{}) {
 			continue
 		}
 		if p == nil {
-			p = e.listenNearby(ctx, window, changed)
+			p = e.listenNearby(ctx, window, changed, &listenRetry)
 			if p == nil {
 				continue
 			}
@@ -227,16 +229,13 @@ func (e *Engine) nearbyDemand(ctx context.Context, changed <-chan struct{}, auth
 	return w, syncpolicy.OutboundLanDirect(e.pol.Settings.Sync), true
 }
 
-func (e *Engine) listenNearby(ctx context.Context, window *discovery.Window, changed <-chan struct{}) *discovery.Presence {
+func (e *Engine) listenNearby(ctx context.Context, window *discovery.Window, changed <-chan struct{}, retry *discovery.Backoff) *discovery.Presence {
 	p, err := discovery.Listen(ctx, e.ident, e.obs.Logger())
 	if err != nil {
 		if window != nil {
 			window.Deny()
 		}
-		select {
-		case <-ctx.Done():
-		case <-changed:
-		}
+		retry.Wait(ctx, changed, err)
 		return nil
 	}
 	e.rt.Lock()
@@ -266,9 +265,8 @@ func (e *Engine) awaitDemand(ctx context.Context, changed <-chan struct{}, p *di
 		}
 	}
 	if len(pending.Recognize) > 0 {
-		stop := runSource(ctx, func(run context.Context) error {
+		stop := runSource(ctx, func(run context.Context) {
 			e.reconnectNearby(ctx, run, p, pending)
-			return nil
 		})
 		defer stop()
 	}
@@ -278,10 +276,10 @@ func (e *Engine) awaitDemand(ctx context.Context, changed <-chan struct{}, p *di
 	}
 }
 
-func runSource(ctx context.Context, run func(context.Context) error) func() {
+func runSource(ctx context.Context, run func(context.Context)) func() {
 	active, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
-	go func() { defer close(done); _ = run(active) }()
+	go func() { defer close(done); run(active) }()
 	return func() { cancel(); <-done }
 }
 

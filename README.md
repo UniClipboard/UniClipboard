@@ -96,7 +96,7 @@
   </tr>
   <tr>
     <td>🌍 <strong>Languages &amp; themes</strong></td>
-    <td>English, 简体中文, 日本語, Português, Русский. Light and dark themes.</td>
+    <td>Desktop UI: English, 简体中文, 日本語, Português, Русский, Deutsch. Light and dark themes.</td>
   </tr>
 </table>
 
@@ -148,7 +148,7 @@ See the [CLI guide](app/service/README.md) for all commands.
 
 ## Privacy
 
-- Content is end-to-end encrypted between devices. Unic runs no server that stores your clipboard.
+- Content is end-to-end encrypted between devices, and clipboard history stays on your devices. When official Hybrid Relay is enabled, the service temporarily stores only encrypted content for delivery to offline recipients.
 - You verify a fingerprint and approve every new device. A removed device loses access immediately.
 - Clipboard content, file paths and device addresses never go into logs.
 - Anonymous diagnostics contain no clipboard content or device identity. Turn them off anytime in **Settings → Diagnostics & Privacy**.

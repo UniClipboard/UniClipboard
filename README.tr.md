@@ -86,7 +86,7 @@
   </tr>
   <tr>
     <td>🌍 <strong>Diller ve temalar</strong></td>
-    <td>English, 简体中文, 日本語, Português, Русский. Açık ve koyu temalar.</td>
+    <td>Masaüstü arayüzü: English, 简体中文, 日本語, Português, Русский, Deutsch. Açık ve koyu temalar.</td>
   </tr>
 </table>
 

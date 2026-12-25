@@ -86,7 +86,7 @@
   </tr>
   <tr>
     <td>🌍 <strong>Idiomas e temas</strong></td>
-    <td>English, 简体中文, 日本語, Português, Русский. Temas claro e escuro.</td>
+    <td>Interface desktop: English, 简体中文, 日本語, Português, Русский, Deutsch. Temas claro e escuro.</td>
   </tr>
 </table>
 
@@ -138,7 +138,7 @@ Veja todos os comandos no [guia da CLI](app/service/README.md).
 
 ## Privacidade
 
-- O conteúdo é criptografado de ponta a ponta entre dispositivos. O Unic não mantém servidores que guardem sua área de transferência.
+- O conteúdo é criptografado de ponta a ponta entre dispositivos, e o histórico da área de transferência fica nos seus dispositivos. Quando o Hybrid Relay oficial está ativado, o serviço armazena temporariamente apenas conteúdo criptografado para entrega aos dispositivos destinatários offline.
 - Você confere uma impressão digital e aprova cada novo dispositivo. Um dispositivo removido perde o acesso na hora.
 - Conteúdo copiado, caminhos de arquivos e endereços de dispositivos nunca vão para os logs.
 - O diagnóstico anônimo não inclui conteúdo nem identidade do dispositivo. Desative quando quiser em **Configurações → Diagnóstico e privacidade**.

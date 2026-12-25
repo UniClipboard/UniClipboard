@@ -417,7 +417,7 @@ CLI lifecycle acceptance gaps:
 - Text help does not explain command requirements or held session windows. General syntax and ticket-kind errors exit 1, despite the advertised usage exit code 2.
 
 See the [lifecycle execution receipt](../exec/0021-cli-on-demand-service-lifecycle.md).
-The local submission cache also hashes only the snapshot, so changing `device_ids` under the same request ID returns the original result instead of a conflict.
+The local submission cache digest includes the target `device_ids`, so changing `device_ids` under the same request ID returns a conflict.
 
 The [documentation review](README.md#verification) covers the tracked source. Platform acceptance remains limited to the scenarios listed above.
 Historical process evidence retains its original source/binary identity. The latest documentation audit does not establish a new process acceptance result.

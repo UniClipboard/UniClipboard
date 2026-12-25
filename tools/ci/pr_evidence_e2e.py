@@ -32,6 +32,9 @@ def main():
         subprocess.run([sys.executable, "-B", "tools/ci/pr_changes.py", "--all", "--discover", "--plan", plan],
                        cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL)
         data = json.loads(plan.read_text())
+        popup = "TestDesignSpecPopupStability"
+        assert [shard for shard, packages in data["expected"].items()
+                if shard.startswith("design-") and any(popup in tests for tests in packages.values())] == ["design-popup"]
         assert len(data["expected"]["smoke-1"]) + len(data["expected"]["smoke-2"]) >= 11
         packages = ["plugin/settings", "tools/uipreview/cmd/recorder"]
         tests = {p: names for p, names in data["expected"]["core"].items()

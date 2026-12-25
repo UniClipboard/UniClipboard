@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
+	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
@@ -19,12 +19,21 @@ func isShortcutHold(binding string) bool {
 	return hold.Key != ""
 }
 
+func suggestedHoldSeconds(actionID string) string {
+	switch actionID {
+	case desktopkeys.TogglePanel, desktopkeys.TogglePanelKeepFocus, desktopkeys.ShowFavorites:
+		return "0.5"
+	default:
+		return "2"
+	}
+}
+
 func newShortcutEditor(action desktopkeys.Action, keys []string, index int) shortcutEditor {
 	editor := shortcutEditor{id: action.ID, index: index}
 	if action.Scope != desktopkeys.Global {
 		return editor
 	}
-	editor.mode, editor.holdKey, editor.seconds = "keys", "ctrl", "2"
+	editor.mode, editor.holdKey, editor.seconds = "keys", "ctrl", suggestedHoldSeconds(action.ID)
 	if index >= 0 && index < len(keys) {
 		if hold, _ := desktopkeys.ParseHold(keys[index]); hold.Key != "" {
 			editor.mode, editor.holdKey, editor.seconds = "hold", hold.Key, holdSeconds(hold.Duration)
@@ -65,7 +74,7 @@ func holdKeyLabel(key string) string {
 			return "Win"
 		}
 	case "alt":
-		return shortcutkey.DisplayLabel("Alt")
+		return nativekey.DisplayLabel("Alt")
 	case "pageup":
 		return "Page Up"
 	case "pagedown":
@@ -113,11 +122,12 @@ func (d *viewState) holdSettings(k desktopkit.Kit, draft *ui.Signal[shortcutEdit
 		if runtime.GOOS == "darwin" {
 			other = "super"
 		}
+		suggested := suggestedHoldSeconds(editor.id)
 		for _, name := range []string{"ctrl", other} {
-			label := fmt.Sprintf(d.tr("%s · 2 秒"), holdKeyLabel(name))
+			label := fmt.Sprintf(d.tr("%s · %s 秒"), holdKeyLabel(name), suggested)
 			k.Button(label, desktopkit.ButtonProps{Size: desktopkit.SizeSmall}).Key(name).OnClick(func() {
 				key.Set(name)
-				seconds.Set("2")
+				seconds.Set(suggested)
 			})
 		}
 	})

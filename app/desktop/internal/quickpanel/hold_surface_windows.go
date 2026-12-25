@@ -13,18 +13,24 @@ var gdi = windows.NewLazySystemDLL("gdi32.dll")
 // OpenHoldSurface uses one top-down DIB for the duration of a press.
 // WS_EX_TRANSPARENT passes mouse events through the entire layered window.
 func (*windowsPlatform) OpenHoldSurface() *HoldSurface {
-	x, y, display, ok := holdPosition()
-	if !ok || display.ScaleFactor <= 0 {
+	var cursor winPoint
+	if ok, _, _ := getCursorPos.Call(uintptr(unsafe.Pointer(&cursor))); ok == 0 {
 		return nil
 	}
+	area := winRect{Left: cursor.X, Top: cursor.Y, Right: cursor.X + 1, Bottom: cursor.Y + 1}
+	mon, _, _ := monitorFromRect.Call(uintptr(unsafe.Pointer(&area)), monitorDefaultToNearest)
 	var monitor winMonitorInfo
 	monitor.Size = uint32(unsafe.Sizeof(monitor))
-	if result, _, _ := getMonitorInfoW.Call(uintptr(display.ID), uintptr(unsafe.Pointer(&monitor))); result == 0 {
+	if result, _, _ := getMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&monitor))); result == 0 {
 		return nil
 	}
-	// Convert from the chosen display's DIP origin, including mixed DPI.
-	scale := func(v int) int32 { return int32(math.Round(float64(v) * display.ScaleFactor)) }
-	origin := winPoint{monitor.Monitor.Left + scale(x-display.Bounds.X), monitor.Monitor.Top + scale(y-display.Bounds.Y)}
+	// Compute placement relative to this monitor's physical work origin.
+	dpi := monitorDPIForRect(area.toRect())
+	toDIP := func(v int32) int { return scaledInt(int(v), 96, dpi) }
+	scale := func(v int) int32 { return int32(math.Round(float64(v) * float64(dpi) / 96)) }
+	w := monitor.Work
+	x, y := holdPosition(Point{toDIP(cursor.X - w.Left), toDIP(cursor.Y - w.Top)}, Rect{Width: toDIP(w.Right - w.Left), Height: toDIP(w.Bottom - w.Top)})
+	origin := winPoint{w.Left + scale(x), w.Top + scale(y)}
 	pixels := scale(HoldRingSize)
 	const (
 		popup       = 0x80000000

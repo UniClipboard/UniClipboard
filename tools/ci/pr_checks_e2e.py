@@ -23,6 +23,9 @@ FULL = DESKTOP + " desktop_e2e headless unicd_memory"
 def exercise(repo, results):
     workflow = load_yaml(WORKFLOW)
     jobs = workflow["jobs"]
+    missing = set(jobs) - {"report"} - set(jobs["report"]["needs"])
+    if missing:
+        raise AssertionError(f"report cannot read results for {sorted(missing)}")
     if jobs["audit"]["if"] != "${{ !cancelled() && needs.changes.outputs.audit == 'true' }}":
         raise AssertionError("the independent race job must follow the plan")
     detect = next(s["run"] for s in jobs["changes"]["steps"] if s.get("id") == "classify")

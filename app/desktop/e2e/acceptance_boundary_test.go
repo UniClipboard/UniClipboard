@@ -16,7 +16,7 @@ import (
 	"testing"
 )
 
-// Failure inventory: launcher built twice, Helper links windows, launcher embeds the tray,
+// Failure inventory: launcher built twice, Helper links MyGo or windows, launcher embeds the tray,
 // demo linked into production, shared renderer imports fixtures,
 // i18n depends on UI, missing embedded catalogue, broken demo entry, GUI on help,
 // an application window or flyout bypasses the shared chrome package.
@@ -52,6 +52,13 @@ func scenarioProductionBoundary(t *testing.T) {
 		if info.Path != prefix+"cmd/"+name {
 			t.Fatalf("%s built from %s", name, info.Path)
 		}
+		if name == "unic-helper" {
+			for _, dep := range info.Deps {
+				if dep.Path == "github.com/egoist/mygo" {
+					t.Fatal("installed Helper links MyGo")
+				}
+			}
+		}
 		for _, setting := range info.Settings {
 			if setting.Key == "-tags" {
 				return run("list", "-deps", "-tags", setting.Value, info.Path)
@@ -68,6 +75,12 @@ func scenarioProductionBoundary(t *testing.T) {
 	if !strings.Contains(resident, prefix+"internal/helper\n") {
 		t.Fatal("missing resident runtime")
 	}
+	for pkg := range strings.FieldsSeq(resident) {
+		if pkg == "github.com/egoist/mygo" || strings.HasPrefix(pkg, "github.com/egoist/mygo/") {
+			t.Fatalf("resident Helper depends on %s", pkg)
+		}
+	}
+	checks = append(checks, "installed Helper excludes MyGo from the dependency graph and linked modules")
 	for _, forbidden := range []string{"boardui", "internal/desktopui", "internal/desktopkit", "internal/windowchrome", "internal/cue", "internal/stackui", "internal/desktopdemo"} {
 		if strings.Contains(resident, prefix+forbidden+"\n") {
 			t.Fatalf("resident Helper imports %s", forbidden)

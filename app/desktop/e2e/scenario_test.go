@@ -78,6 +78,7 @@ type desktopScenario struct {
 	window                         int
 	mainWindow                     int
 	nativeRoleBaseline             map[string]desktopRoleIdentity
+	queuedCue                      string
 	nativeServiceID                string
 	media                          *desktopRecording
 	result                         desktopResult
@@ -597,7 +598,7 @@ func (s *desktopScenario) startNative(migration string) error {
 	config := "[history]\nauto_cleanup=false\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n[desktop]\nlanguage='zh-CN'\nmode='normal'\nlaunch_at_login=false\nstart_in_background=false\nquick_panel_shortcut=''\n"
 	// Keep the host name out of the tray Settings screenshots and recording.
 	if s.name == "desktop-native-processes" {
-		config = "device_name='Test Desktop'\n" + config
+		config = "device_name='Test Desktop'\n" + config + "[desktop.cue]\nenabled=true\nshortcut=''\nduration_ms=15000\n"
 	}
 	// Oversized automatic copies are blocked and audited on the sender.
 	if s.name == "builtin-plugin-policy" {
@@ -709,6 +710,9 @@ func (s *desktopScenario) launchNative() error {
 		return err
 	}
 	s.app.Env = append(s.app.Env, "UNIC_E2E_DOWNLOADS_DIR="+downloads)
+	if s.name == "desktop-native-processes" {
+		s.app.Env = append(s.app.Env, "UNIC_DEV_CUE=1")
+	}
 	if s.name == "system-managed-cleanup" {
 		s.app.Env = append(s.app.Env, "UNIC_E2E_MANAGED_RECEIVE_CACHE=true")
 	}

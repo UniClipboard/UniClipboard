@@ -13,6 +13,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
 	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	localconfig "github.com/uniclipboard/unic/internal/localconfig"
@@ -106,7 +107,7 @@ func newShortcutModReplacer() *strings.Replacer {
 	} else if runtime.GOOS == "windows" {
 		super = "Win+"
 	}
-	return strings.NewReplacer("ctrl+", "Ctrl+", "alt+", shortcutkey.DisplayLabel("Alt+"), "shift+", "Shift+", "super+", super)
+	return strings.NewReplacer("ctrl+", "Ctrl+", "alt+", nativekey.DisplayLabel("Alt+"), "shift+", "Shift+", "super+", super)
 }
 
 func formatShortcutBindings(values []string) string {

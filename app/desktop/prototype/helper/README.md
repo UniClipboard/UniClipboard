@@ -10,19 +10,21 @@ environment. See the
 
 * `unic-helper` runs the native menu bar item, global shortcuts, notification
   policy and click handling, role IPC, service lifecycle, and the existing
-  Cue and Stack controllers. It keeps the local settings manager, validation,
+  Cue and Stack controllers. It draws Cue on demand. It keeps the local settings manager, validation,
   crash and startup logs, and the resource reporting client.
 * `unicd` keeps its own process and owns the clipboard adapter, history,
   synchronization, telemetry exporters and plugin execution.
 * `unic-desktop` remains the launcher, login target and public command
-  interface. It starts GUI, Quick Panel, Cue, Stack and Update in separate
+  interface. It starts GUI, Quick Panel, standalone Cue, Stack and Update in separate
   processes when needed. A normal-mode copy can start a hidden Quick Panel
   for one idle minute. Lightweight mode can leave only the service after the
   windows close. Record those states separately.
 
-The Helper uses the mygo build options for a process without a web view or
-inspector. It skips the default AppKit window menu. The status item keeps
-its own menu. Each window process retains its normal application menu.
+The Helper runs an AppKit event loop with an NSStatusItem and a temporary
+NSMenu for secondary clicks. The installed Helper links neither MyGo nor
+BoardUI. The `production-boundary` case checks its linked modules and the
+package graph under the installed build tags. Each window process retains
+its normal application menu.
 The builder compiles `cmd/unic-helper` separately from `cmd/unic-desktop`.
 Only the launcher imports the window roles. The Helper uses `unic_client`
 to select the client side of shared packages. The shared Engine types still
@@ -123,6 +125,8 @@ run_helper_check fixture go run ./app/desktop/prototype/helper -fixture
 bundle="$root/fixture/Unic Helper Study.app"
 verify=(python3 -B app/desktop/prototype/helper/verify.py "$bundle")
 run_helper_check acceptance "${verify[@]}" acceptance
+run_helper_check cue "${verify[@]}" cue
+run_helper_check handoff "${verify[@]}" cue-handoff
 run_helper_check views "${verify[@]}" views
 run_helper_check idle "${verify[@]}" configured --seconds 360
 run_helper_check standard "${verify[@]}" configured --dataset standard --seconds 360
@@ -165,6 +169,24 @@ regular installation is running. Use the fixture for the measurements.
   after 15 seconds. A second copy must keep that same hidden panel alive
   past its first deadline. The panel must then exit on its own.
   Select an individual case with `verify.py --help`.
+* `cue` opens the native window six times and replaces one visible slot.
+  It checks the frame ID, explicit `--cue` reuse and idempotent dismissal
+  of the old ID. It checks Helper visibility reports and the absence of
+  a standalone role after each close. It disables the temporary shortcut
+  to isolate display costs. Check shortcut dispatch and native resource
+  teardown separately.
+* Inspect `cue_latency.met` for the sub-16 ms target, separately from the
+  functional verdict. The case records cold, repeated and replacement times.
+  A missing measurement fails verification. Both idle intervals have
+  twenty seconds of settling and ten half-second samples. The receipt also
+  records simultaneous process footprints during each display and after
+  each dismissal. Use the same verifier with `cue-control` and the signed
+  split bundle from the pre-change revision to include the old Cue PID.
+  The single-image `-reference` build is a different comparison.
+  See the [acceptance targets](../../../../docs/architecture/desktop-benchmark.md#helper-ui-idle-memory-checks).
+* `cue-handoff` opens a standalone Cue against an independent daemon.
+  It starts Helper, checks the matching slot after the standalone window
+  exits and preserves the borrowed service generation.
 * `memory` disables the test shortcut and notification setting. `configured`
   enables them. `reporting` also runs the normal 60-second resource sampler.
   It requires an empty endpoint and verifies that no export credential is

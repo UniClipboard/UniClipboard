@@ -690,6 +690,7 @@ jobs:
       - repository_docs
       - codeql
       - schema_check
+      - lint_runner
       - lint
       - test_core
       - compare

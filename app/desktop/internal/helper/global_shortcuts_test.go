@@ -189,7 +189,7 @@ func TestGlobalShortcutsPortalStableIDsDescriptionsAndRebindOrder(t *testing.T) 
 
 	// Rebinding TogglePanel from ctrl+alt+v to ctrl+alt+q must unregister the
 	// old key before registering the new key so the stable portal ID does not
-	// collide inside mygo.
+	// collide during native registration.
 	ops = nil
 	desktop.Shortcuts = map[string][]string{
 		desktopkeys.TogglePanel: {"ctrl+alt+q"},

@@ -344,8 +344,7 @@ def run(specs, selected, output, guest=None, control=None, shard=None, suite='al
                 manifest['binary_sha256'][name] = digest(binaries / (name + ('.exe' if os.name == 'nt' else '')))
             manifest['binary_sha256']['unic-desktop.roles'] = digest(binaries / 'unic-desktop.roles')
         manifest['desktop_build_tags'] = ['desktop_e2e', 'unic_split'] if native else []
-        manifest['helper_build_tags'] = ['desktop_e2e', 'unic_split', 'unic_client',
-                                         'mygo_nowebview', 'mygo_noinspector'] if native else []
+        manifest['helper_build_tags'] = ['desktop_e2e', 'unic_split', 'unic_client'] if native else []
         manifest['service_build_tags'] = ['unic_e2e'] if native else []
         environment = {k: v for k, v in os.environ.items() if not k.startswith(('UNIC_', 'MYGO_AUTOMATION'))}
         environment.update(TMPDIR=str(private), UNIC_DESKTOP_E2E='1', UNIC_DESKTOP_E2E_BIN=str(binaries),

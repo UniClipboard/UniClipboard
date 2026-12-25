@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.full && '["laws-light","laws-dark","other"]' || '["smoke"]') }}
+        shard: ${{ fromJSON(inputs.full && '["laws-light","laws-dark","popup","other"]' || '["smoke"]') }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -49,7 +49,8 @@ jobs:
           case "$SHARD" in
             laws-light) test_regex='^TestDesignSpecLaws$/./^light$' ;;
             laws-dark) test_regex='^TestDesignSpecLaws$/./^dark$' ;;
-            other) skip_regex='^TestDesignSpecLaws$' ;;
+            popup) test_regex='^TestDesignSpecPopupStability$' ;;
+            other) skip_regex='^TestDesignSpec(Laws|PopupStability)$' ;;
             smoke) ;;
             *) exit 1 ;;
           esac

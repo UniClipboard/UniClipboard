@@ -14,8 +14,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/egoist/mygo"
-
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -171,7 +169,7 @@ type HistoryReader interface {
 // ClipboardApplier writes one history entry to the local system clipboard
 // without triggering cross-device sync.
 type ClipboardApplier interface {
-	Apply(ctx context.Context, client *api.Client, historyID string, plain bool) (string, error)
+	ApplyLocalOnly(ctx context.Context, client *api.Client, historyID string, plain bool) (string, error)
 	Matches(marker string) bool
 }
 
@@ -179,16 +177,6 @@ type ClipboardApplier interface {
 type ShortcutRegistrar interface {
 	Register(accelerator string, fn func()) error
 	Unregister(accelerator string)
-}
-
-type mygoShortcutRegistrar struct{}
-
-func (mygoShortcutRegistrar) Register(accelerator string, fn func()) error {
-	return mygo.GlobalShortcut.Register(accelerator, fn)
-}
-
-func (mygoShortcutRegistrar) Unregister(accelerator string) {
-	mygo.GlobalShortcut.Unregister(accelerator)
 }
 
 // Options configures a Floating Stack Coordinator.
@@ -235,7 +223,7 @@ type Coordinator struct {
 	index                   int
 	lastEvent               EventKind
 	lastError               string
-	pasting                 bool
+	pasting                 string
 	lastPasteAt             time.Time
 	stopped                 bool
 	shortcutsPending        bool
@@ -258,9 +246,6 @@ func New(opts Options) *Coordinator {
 		history = opts.Client
 	}
 	registrar := opts.Registrar
-	if registrar == nil {
-		registrar = mygoShortcutRegistrar{}
-	}
 	pasteInterceptor := opts.PasteInterceptor
 	if pasteInterceptor == nil {
 		pasteInterceptor = quickpanel.RegisterPasteIntercept
@@ -271,7 +256,7 @@ func New(opts Options) *Coordinator {
 	}
 	runOnMain := opts.RunOnMain
 	if runOnMain == nil {
-		runOnMain = func(fn func()) { go mygo.RunOnMain(fn) }
+		runOnMain = func(fn func()) { fn() }
 	}
 	shortcutsFn := opts.ShortcutsFn
 	if shortcutsFn == nil {
@@ -317,9 +302,6 @@ func New(opts Options) *Coordinator {
 // bindings (for example to disable portal shortcut churn on Wayland so
 // Floating Stack falls back to its clickable control bar).
 func (c *Coordinator) SetRegistrar(registrar ShortcutRegistrar) {
-	if registrar == nil {
-		registrar = mygoShortcutRegistrar{}
-	}
 	c.mu.Lock()
 	c.registrar = registrar
 	c.mu.Unlock()
@@ -521,7 +503,7 @@ func (c *Coordinator) PasteCurrent(ctx context.Context) error {
 
 func (c *Coordinator) onInterceptedPaste() {
 	c.mu.Lock()
-	if !c.active || len(c.items) == 0 || c.pasting || c.stopped || time.Since(c.lastPasteAt) < c.pasteThrottle {
+	if !c.active || len(c.items) == 0 || c.pasting != "" || c.stopped || time.Since(c.lastPasteAt) < c.pasteThrottle {
 		c.mu.Unlock()
 		return
 	}
@@ -531,12 +513,12 @@ func (c *Coordinator) onInterceptedPaste() {
 
 func (c *Coordinator) pasteCurrent(ctx context.Context, direct bool) error {
 	c.mu.Lock()
-	if !c.active || len(c.items) == 0 || c.pasting || c.stopped {
+	if !c.active || len(c.items) == 0 || c.pasting != "" || c.stopped {
 		c.mu.Unlock()
 		return nil
 	}
 	entry := c.items[c.index]
-	c.pasting = true
+	c.pasting = entry.HistoryID
 	c.lastError = ""
 	c.markSelfAppliedLocked(entry)
 	c.mu.Unlock()
@@ -544,7 +526,7 @@ func (c *Coordinator) pasteCurrent(ctx context.Context, direct bool) error {
 	err := c.dispatchPaste(ctx, entry, direct)
 
 	c.mu.Lock()
-	c.pasting = false
+	c.pasting = ""
 	var exited bool
 	var remaining int
 	if err != nil {
@@ -592,6 +574,15 @@ func (c *Coordinator) Stop() {
 	c.applyShortcuts()
 }
 
+// Applying limits the Linux window fallback to the in-flight Stack paste.
+// Do not return a queue snapshot or its previews to authorize a write.
+func (c *Coordinator) Applying(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return id != "" && c.active && !c.stopped && c.pasting == id &&
+		c.index >= 0 && c.index < len(c.items) && c.items[c.index].HistoryID == id
+}
+
 func (c *Coordinator) dispatchPaste(ctx context.Context, entry Entry, direct bool) error {
 	c.mu.Lock()
 	clipboard := c.clipboard
@@ -618,7 +609,7 @@ func (c *Coordinator) dispatchPaste(ctx context.Context, entry Entry, direct boo
 	}
 
 	applyCtx, cancelApply := context.WithTimeout(ctx, 5*time.Second)
-	marker, err := clipboard.Apply(applyCtx, c.client, entry.HistoryID, false)
+	marker, err := clipboard.ApplyLocalOnly(applyCtx, c.client, entry.HistoryID, false)
 	cancelApply()
 	if err != nil {
 		return err
@@ -950,6 +941,10 @@ func (c *Coordinator) applyShortcuts() {
 
 	c.unregisterAllShortcuts()
 	registrar := c.currentRegistrar()
+	if registrar == nil {
+		c.setShortcutsActive(false)
+		return
+	}
 	var added []string
 	for _, b := range desired {
 		if err := registrar.Register(b.key, b.fn); err != nil {

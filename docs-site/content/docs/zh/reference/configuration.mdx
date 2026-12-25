@@ -45,7 +45,7 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 | `color_mode` | `"system"` | 外观主题：`system`、`light`、`dark` |
 | `language` | `""`（跟随系统） | 界面语言：`zh-CN`、`en`、`ja`、`pt-BR`、`ru`、`de`；立即生效 |
 | `mode` | `"normal"` | 运行模式：`normal` 或 `lightweight`；下次启动生效 |
-| `launch_at_login` | `false` | 开机登录后自动启动 |
+| `launch_at_login` | `false` | 使用桌面端默认配置时，可在 **设置 → 通用 → 登录时启动** 开启自动启动。[自定义配置](./environment)无法更改此登录启动项。 |
 | `start_in_background` | `false` | 启动时不显示主窗口；下次启动生效 |
 | `system_window_frame` | `false` | 使用系统原生标题栏；关闭并重开窗口后生效 |
 | `tray_icon` | `"cat"` | 托盘图标样式：`cat`、`glyph`；立即生效 |
@@ -62,7 +62,7 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 | `stack.intercept_paste` | `true` | 悬浮队列非空时临时接管 `⌘V` / `Ctrl+V` 顺序粘贴（macOS / Windows）；立即生效 |
 | `cue.enabled` | `true` | 是否启用桌面端[动作轻提示](../core-features/action-cue)悬浮胶囊 |
 | `cue.duration_ms` | `5000` | 未悬停时的停留时长（毫秒），范围 `2000`–`15000` |
-| `cue.shortcut` | `"Space"` | 轻提示可见期间的临时快捷键（收发进度与 Linux Wayland 下不注册）；设 `""` 禁用键盘触发 |
+| `cue.shortcut` | `"Space"` | Helper 仅在动作可见时注册此快捷键。显示传输进度时、使用 Linux Wayland 时或动作轻提示独立运行时，此快捷键不可用。设为 `""` 可禁用。 |
 | `cue.allow_local_copy` | `false` | 是否允许声明支持本机复制的插件在本地复制时触发轻提示 |
 | `quick_open.url` / `reveal` / `file` | `true` | 内置「快捷打开」：网页链接、在文件夹中显示、打开安全类型文件 |
 | `quick_open.app` / `reveal_path` / `email` | `false` | 内置「快捷打开」：白名单应用深链、本机绝对路径文本、邮件地址 |
@@ -71,14 +71,14 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 
 可以在 [设置 → 快捷键 → 全局快捷键](../core-features/quick-panel#自定义快捷键) 中设置长按。直接编辑文件时，在 `[desktop.shortcuts]` 中使用 `hold:按键:时长`。只有全局操作支持长按。每次长按只能指定一个键。时长必须大于零并带单位，例如 `2s` 或 `750ms`。
 
-在 Windows 或使用 X11 的 Linux 上，以下配置会保留 `Ctrl+Alt+V`，并增加长按 `Alt` 2 秒的打开方式。
+在 Windows 或使用 X11 的 Linux 上，以下配置会保留 `Ctrl+Alt+V`，并增加长按 `Alt` 0.5 秒的打开方式。
 
 ```toml
 [desktop.shortcuts]
-"global.toggleQuickPanel" = ["Ctrl+Alt+V", "hold:alt:2s"]
+"global.toggleQuickPanel" = ["Ctrl+Alt+V", "hold:alt:500ms"]
 ```
 
-列表会替代 `quick_panel_shortcut` 预设。在 macOS 上，使用 `["Cmd+Ctrl+V", "hold:cmd:2s"]` 可保留默认快捷键，并增加长按 `Cmd` 2 秒的打开方式。每个键只能设置一个长按操作。该键仍可用于组合键，但不能再单独设为全局快捷键。左右两侧的同名修饰键算同一个键。
+列表会替代 `quick_panel_shortcut` 预设。在 macOS 上，使用 `["Cmd+Ctrl+V", "hold:cmd:500ms"]` 可保留默认快捷键，并增加长按 `Cmd` 0.5 秒的打开方式。每个键只能设置一个长按操作。该键仍可用于组合键，但不能再单独设为全局快捷键。左右两侧的同名修饰键算同一个键。
 
 ## `[audit]`
 

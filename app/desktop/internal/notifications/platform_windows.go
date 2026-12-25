@@ -5,16 +5,11 @@ package notifications
 import (
 	"context"
 	"os/exec"
-
-	"github.com/egoist/mygo"
 )
 
 // PermissionStatus reports whether native notifications are available on Windows.
 func PermissionStatus(context.Context) string {
-	if mygo.NotificationsSupported() {
-		return "supported"
-	}
-	return "unsupported"
+	return "supported"
 }
 
 // OpenSystemSettings opens Windows Settings to Notifications.

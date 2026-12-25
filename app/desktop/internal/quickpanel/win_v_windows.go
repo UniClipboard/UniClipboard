@@ -7,8 +7,9 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/egoist/mygo"
 	"golang.org/x/sys/windows"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/resident"
 )
 
 var (
@@ -81,11 +82,9 @@ func RegisterWinV(received, press func()) (func(), error) {
 		return nil, err
 	}
 	activeWinV = b
-	offResume := mygo.Power.OnResume(b.resume)
-	offUnlock := mygo.Power.OnUnlockScreen(b.resume)
+	offResume := resident.OnSessionResume(b.resume)
 	return sync.OnceFunc(func() {
 		activeWinV = nil
-		offUnlock()
 		offResume()
 		h := b.hook
 		h.stopping.Store(true)
@@ -146,7 +145,7 @@ func (b *winVBinding) listen(h *winVHook) {
 			b.received()
 			// SendInput must not block the thread pumping the hook.
 			maskWindowsKeyRelease()
-			mygo.RunOnMain(func() {
+			resident.Post(func() {
 				if activeWinV == b && b.hook == h {
 					b.press()
 				}
@@ -157,7 +156,7 @@ func (b *winVBinding) listen(h *winVHook) {
 
 func (b *winVBinding) retry(dead *winVHook, delay time.Duration) {
 	time.AfterFunc(delay, func() {
-		mygo.RunOnMain(func() {
+		resident.Post(func() {
 			if activeWinV == b && b.hook == dead {
 				if err := b.start(); err != nil && delay < 4*time.Second {
 					b.retry(dead, delay*2)

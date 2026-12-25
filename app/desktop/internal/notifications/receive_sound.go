@@ -1,22 +1,8 @@
 package notifications
 
-import (
-	_ "embed"
-	"sync"
+import _ "embed"
 
-	"github.com/egoist/mygo/audio"
-)
-
+// ReceiveChime is the existing mono 48 kHz 16-bit PCM notification asset.
+//
 //go:embed receive-chime.wav
-var receiveChimeWAV []byte
-
-var receiveChime = sync.OnceValues(func() (*audio.Sound, error) {
-	return audio.DecodeSound(receiveChimeWAV)
-})
-
-// PlayReceiveChime starts the bundled chime without blocking the event stream.
-func PlayReceiveChime() {
-	if sound, err := receiveChime(); err == nil {
-		sound.Play()
-	}
-}
+var ReceiveChime []byte

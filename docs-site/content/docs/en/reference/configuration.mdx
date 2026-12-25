@@ -45,7 +45,7 @@ Desktop-only settings; the CLI service stores them without acting on them.
 | `color_mode` | `"system"` | Theme: `system`, `light`, `dark` |
 | `language` | `""` (OS language) | UI language: `zh-CN`, `en`, `ja`, `pt-BR`, `ru`, `de`; applies immediately |
 | `mode` | `"normal"` | Run mode: `normal` or `lightweight`; takes effect on next launch |
-| `launch_at_login` | `false` | Launch automatically at login |
+| `launch_at_login` | `false` | Turn on **Settings → General → Launch at login** in the default Desktop profile. [Custom profiles](./environment) cannot change this login item. |
 | `start_in_background` | `false` | Start without showing the main window; takes effect on next launch |
 | `system_window_frame` | `false` | Use native OS title bar; close and reopen the window to apply |
 | `tray_icon` | `"cat"` | Tray icon style: `cat`, `glyph`; applies immediately |
@@ -62,7 +62,7 @@ Desktop-only settings; the CLI service stores them without acting on them.
 | `stack.intercept_paste` | `true` | Temporarily bind `⌘V` / `Ctrl+V` for sequential paste while Floating Stack is non-empty (macOS / Windows); applies immediately |
 | `cue.enabled` | `true` | Enable the desktop [Action Cue](../core-features/action-cue) floating pill |
 | `cue.duration_ms` | `5000` | Auto-dismiss duration in milliseconds when not hovered (`2000`–`15000`) |
-| `cue.shortcut` | `"Space"` | Ephemeral shortcut while Action Cue is visible (disabled during send or receive progress and on Linux Wayland); `""` disables keyboard trigger |
+| `cue.shortcut` | `"Space"` | Helper registers this shortcut only while an action is visible. It is unavailable during transfers, on Linux Wayland and in standalone Action Cue. Set `""` to disable it. |
 | `cue.allow_local_copy` | `false` | Allow eligible plugins to trigger Action Cue on local copies |
 | `quick_open.url` / `reveal` / `file` | `true` | Built-in Quick Open: web links, reveal received files/folders, open safe files |
 | `quick_open.app` / `reveal_path` / `email` | `false` | Built-in Quick Open: allowlisted app deep links, local absolute path text, email addresses |
@@ -71,14 +71,14 @@ Desktop-only settings; the CLI service stores them without acting on them.
 
 To set up a hold, use [Settings → Shortcuts → Global shortcuts](../core-features/quick-panel#custom-shortcuts). If you edit the file directly, use `hold:key:duration` in `[desktop.shortcuts]`. Only global actions accept holds. Each hold needs a single key and a positive duration with a unit, such as `2s` or `750ms`.
 
-This example keeps `Ctrl+Alt+V` and adds a 2-second hold on `Alt` on Windows or Linux with X11.
+This example keeps `Ctrl+Alt+V` and adds a half-second hold on `Alt` on Windows or Linux with X11.
 
 ```toml
 [desktop.shortcuts]
-"global.toggleQuickPanel" = ["Ctrl+Alt+V", "hold:alt:2s"]
+"global.toggleQuickPanel" = ["Ctrl+Alt+V", "hold:alt:500ms"]
 ```
 
-The list replaces the `quick_panel_shortcut` preset. On macOS, use `["Cmd+Ctrl+V", "hold:cmd:2s"]` to keep the default and add a hold on `Cmd`. Each key can have only one hold. You can still use it in a combination, but it cannot also be a global shortcut on its own. Left and right modifier keys count as the same key.
+The list replaces the `quick_panel_shortcut` preset. On macOS, use `["Cmd+Ctrl+V", "hold:cmd:500ms"]` to keep the default and add a half-second hold on `Cmd`. Each key can have only one hold. You can still use it in a combination, but it cannot also be a global shortcut on its own. Left and right modifier keys count as the same key.
 
 ## `[audit]`
 

@@ -541,11 +541,19 @@ The receipt lives beside the binaries on Linux and Windows and in
 files as a set. The builder seals the Linux payload after linking. Linux
 packagers must preserve its bytes. The Nix source build sets the interpreter
 at link time. The prebuilt Nix channel uses an FHS environment to run the
-original ELF files. Sign the nested macOS binaries before signing the bundle.
+original ELF files. Both Nix packages include Pango in the runtime library
+path so Helper can load PangoCairo directly on first Cue display.
+Sign the nested macOS binaries before signing the bundle.
 Sign both Windows executables before the installer. The receipt identifies
 members of one build. Publisher identity still comes from platform signing.
 
-`unic-helper` owns the tray. `unic-desktop` supplies the launcher, GUI, Quick Panel, Cue, Stack and Update roles. Each role runs in its own process. The macOS `CFBundleExecutable`, Windows Start-menu and Scoop shortcuts, and Linux desktop entry keep using the launcher without a role argument. Login startup also enters this launcher and reads the saved desktop mode.
+The installed `unic-helper` has no MyGo or BoardUI dependency. Release
+packaging marks the Desktop update client for production. The client verifies
+that the installation is self-managed and that the parent of the replacement
+target is writable before it registers for background updates.
+
+`unic-helper` owns the tray and native Cue window. `unic-desktop` supplies the launcher, GUI, Quick Panel, standalone Cue, Stack and Update roles. The macOS `CFBundleExecutable`, Windows Start-menu and Scoop shortcuts, and Linux desktop entry keep using the launcher without a role argument. Login startup also enters this launcher and reads the saved desktop mode.
+
 The macOS package includes a bundle-relative `Contents/Library/LaunchAgents`
 job pointing at `Contents/MacOS/unicd`. The app identifier determines the
 job label and Mach service name. Development stages use the development
@@ -959,6 +967,10 @@ The [PR checks audit](../../.github/workflows/pr-checks-audit.yml) and [manual s
 The ledger branch contains only audit data. Each write requires its previously read branch tip. The collector reserves the PR numbers in `cursor.json` before requesting diffs. An abandoned claim expires after 30 minutes. A saved review resumes without calling the model. Issue publication requires a separate reservation and checks the batch marker across open and closed reports. An uncertain submission without a matching issue requires manual reconciliation as described in the skill. The final commit advances the cursor and adds `batches/NNNNNN.json` together, including PR numbers, head SHAs, run attempts, review time, findings and optional issue URL. Restore a missing branch from its confirmed tip before resuming. Labels carry no progress data.
 
 The workflow sends bounded diff excerpts, final-head job attempts, current CI rules and triage context to the configured Responses endpoint using `CODEX_API_KEY`, optional `CODEX_API_ENDPOINT` and `CODEX_MODEL`. The model has no tools. Validated findings produce one triage issue per batch with `ci:pr-checks`, `enhancement` and `status:triage`. Clean reviews advance without an issue. Temporary evidence artifacts expire after 30 days. Run `python3 .agents/skills/unic-pr-checks-audit/scripts/replay.py` with DevLoop installed for an offline replay and inspect `.build/pr-audit-replay.json`.
+
+Full DesignSpec runs give popup stability its own process and receipt.
+The light and dark law shards and the remaining tests run separately.
+Smoke runs keep all DesignSpec tests together.
 
 The Go race, Desktop UI race, and DesignSpec jobs install `fonts-noto-cjk`
 using only the runner's Ubuntu distribution sources. The font setup keeps

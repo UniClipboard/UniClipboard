@@ -78,7 +78,7 @@ func init() {
 	if os.Getenv("UNIC_DESKTOP_E2E_GUEST") == "" {
 		UseDaemonClipboard = false
 		UseDaemonNotifications = false
-		NewBoard = func() clipboardintegration.Board { return testboard.Dir(filepath.Join(profile, "board")) }
+		FixtureBoard = func() clipboardintegration.Board { return testboard.Dir(filepath.Join(profile, "board")) }
 
 	} else {
 		if runtime.GOOS != "linux" || os.Getenv("WAYLAND_DISPLAY") == "" {

@@ -121,7 +121,7 @@ func runUpdate(settings *config.Manager) error {
 		}
 		_ = owner.Close()
 	}()
-	host.ConfigureNativeRole(dir, settings.Current().Desktop.ColorMode)
+	configureNativeRole(dir, settings.Current().Desktop.ColorMode)
 	mygo.App.OnWindowAllClosed(mygo.App.Quit)
 	stop := context.AfterFunc(ctx, mygo.App.Quit)
 	defer stop()

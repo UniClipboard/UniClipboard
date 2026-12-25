@@ -5,6 +5,8 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 )
 
 // Crisp 24x24 Lucide-style vector icons matching prototype/cue.html
@@ -66,24 +68,24 @@ func closeIconSVG() *ui.SVG {
 	return loadCueIcons()["close"]
 }
 
-func receiveStatusIconSVG(phase ReceivePhase) *ui.SVG {
+func receiveStatusIconSVG(phase cuehelper.ReceivePhase) *ui.SVG {
 	icons := loadCueIcons()
 	switch phase {
-	case ReceivePhaseCompleted:
+	case cuehelper.ReceivePhaseCompleted:
 		return icons["check"]
-	case ReceivePhaseFailed:
+	case cuehelper.ReceivePhaseFailed:
 		return icons["alert"]
 	default:
 		return icons["download"]
 	}
 }
 
-func sendStatusIconSVG(phase SendPhase) *ui.SVG {
+func sendStatusIconSVG(phase cuehelper.SendPhase) *ui.SVG {
 	icons := loadCueIcons()
 	switch phase {
-	case SendPhaseCompleted:
+	case cuehelper.SendPhaseCompleted:
 		return icons["check"]
-	case SendPhasePartial, SendPhaseFailed:
+	case cuehelper.SendPhasePartial, cuehelper.SendPhaseFailed:
 		return icons["alert"]
 	default:
 		return icons["upload"]

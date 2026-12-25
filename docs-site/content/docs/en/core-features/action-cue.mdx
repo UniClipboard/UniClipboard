@@ -11,6 +11,8 @@ It helps with three everyday moments:
 - **Confirm sends from Quick Panel**: After sending an item to another device from [Quick Panel](./quick-panel), it shows a brief completion pill for quick sends or live progress with cancel support for large transfers.
 - **Open links or files in one step**: When a web link, file, or item matching an [action plugin](./tags-and-actions) arrives, the pill appears (or morphs seamlessly in place) so you can click once or press one key to open the link, reveal or open the file, or run an action.
 
+The pill stays the same width as send or receive progress updates. If it needs more or less space to show a result or a follow-up action, it resizes smoothly over 360 ms.
+
 ![Close-up of the floating Action Cue pill showing the primary action with a Space keycap, a secondary action, and the circular countdown dismiss button](/images/docs/core-features/action-cue-pill.png)
 
 ## Pill Anatomy & Interaction
@@ -26,7 +28,7 @@ In action mode, the capsule uses a compact single-row layout that **shows only a
 - **Non-activating & click-through**: Showing the pill never steals keyboard focus from your active app, and the transparent shadow area around the pill passes mouse input through to underlying windows.
 - Hover over the pill to pause the countdown. The action expires at most 30 seconds after it was created.
 - Helper registers the temporary shortcut (default `Space`) only while an action is visible. Click the action if the shortcut is unavailable or the pill runs independently.
-- **Linux Wayland note**: To avoid repeated desktop Global Shortcuts portal prompts, this temporary global shortcut is not registered on Wayland sessions; clicking the pill or running `unic-desktop --cue-trigger` still works.
+- **Linux Wayland**: Helper needs XWayland or a desktop that supports `wlr-layer-shell` to show the pill. The temporary shortcut is unavailable on Wayland. Click an action or run `unic-desktop --cue-trigger` to trigger the current primary action.
 - Helper hides the pill and releases its shortcut while [Quick Panel](./quick-panel) or [Floating Stack](./quick-panel#floating-stack-sequential-paste) is open. It restores the action if it is still valid when both close.
 
 ![Action Cue floating cleanly at the bottom center of a Windows 11 desktop without stealing focus from the foreground window](/images/docs/core-features/action-cue-desktop.png)

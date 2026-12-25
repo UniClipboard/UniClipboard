@@ -642,6 +642,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
     job("report", True, "compare execution with inventory")
     job("repository_docs", args.pull_request or args.merge_group, event)
     job("schema_check", args.preflight and flags["test"], hits.get("test") if args.preflight else "no preflight")
+    job("lint_runner", flags["lint"] and event == "push", "protected main push only")
     job("lint", flags["lint"], hits.get("lint"))
     skip_reason = "outside sample" if pr_race else "no PR race to audit"
     job("audit", audit, "independent full race" if audit else skip_reason)

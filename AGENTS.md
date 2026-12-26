@@ -85,6 +85,15 @@ coverage. Review the inputs, compare the old and proposed test lists and
 verify the independent audit's observed reads before copying the plan's
 `engine_review.digest` into `reviewed_readers`. Never refresh it automatically.
 
+## GitHub Actions timing
+
+For a completed run URL, use [actions_trace.py](tools/ci/actions_trace.py)
+with `uv run tools/ci/actions_trace.py "$run_url" --history 50`.
+For an authorized push, capture `push_at=$(date -u +%FT%TZ)` immediately
+before `git push`. Pass `--push-at "$push_at"` only for the matching
+PR checks run. Verify the head SHA and trigger. See the
+[timing guide](tools/ci/actions-trace.md) for scope and replay.
+
 ## Performance checks for features and debugging
 
 Assess performance before editing and again before delivery, even when the user did not mention benchmarks. For unexplained slowness, resource growth, hot paths, I/O, caches, concurrency, background work, startup, rendering or sync changes, load the [unic-bench skill](.agents/skills/unic-bench/SKILL.md) immediately. Record the starting commit and existing edits. Reconcile the task with `./bench affected --base <starting-commit> --json` after code changes. Inspect unmatched paths. Skip prose-only edits and changes with no plausible runtime impact.

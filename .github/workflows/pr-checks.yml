@@ -129,6 +129,20 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          fetch-depth: 16
+          persist-credentials: false
+      # A proven ancestor is the unique merge base even in a shallow checkout.
+      - id: history
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          TIP: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if ! git merge-base --is-ancestor "$BASE_SHA" "$TIP"; then
+            echo 'full=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v6
+        if: steps.history.outputs.full == 'true'
+        with:
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v6
@@ -182,6 +196,7 @@ jobs:
           cache-dependency-path: |
             go.sum
             formal/registry.yaml
+            ${{ startsWith(matrix.part, 'engines-') && 'engine/invite_fault_e2e_test.go' || '' }}
       - name: Verify partition
         env:
           PART: ${{ matrix.part }}
@@ -238,6 +253,10 @@ jobs:
         if: needs.formal_plan.outputs.selected == 'true'
         with:
           go-version-file: go.mod
+          # Keep export data for both matrix build tags separate from fast checks.
+          cache-dependency-path: |
+            go.sum
+            tools/formalcheck/source.go
       - uses: actions/download-artifact@v4
         if: needs.formal_plan.outputs.selected == 'true'
         with:

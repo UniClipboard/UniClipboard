@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -436,12 +437,13 @@ func verifyInlineReceiveAudit(t *testing.T, receiver *engine.Engine, historyID e
 
 func TestRelayShortTextInlineE2E(t *testing.T) {
 	ctx := context.Background()
+	const retention = 30 * 24 * time.Hour
 	srv, proxy := newInlineE2EProxy(relayserver.Config{
-		MaxTTL:           8 * 24 * time.Hour,
+		MaxTTL:           retention,
 		MaxTransferBytes: relaycrypto.DefaultInlineMaxBytes * 20, // >= 1 MiB
 		InlineMaxBytes:   relaycrypto.DefaultInlineMaxBytes,
 	})
-	proxy.advertisedTTL = "691200" // Eight days exceeds the self-hosted client limit.
+	proxy.advertisedTTL = strconv.FormatInt(int64(retention/time.Second), 10)
 	ts := httptest.NewServer(proxy)
 	t.Cleanup(ts.Close)
 	t.Cleanup(srv.Close)
@@ -550,7 +552,7 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 			proxy.s3Puts.Load(), proxy.s3Gets.Load(), proxy.s3Deletes.Load(), proxy.inlineCreateReqs.Load(), proxy.chunkDirectGets.Load())
 	}
 	signedMillis, healthChecks := proxy.signedMillis.Load(), proxy.healthChecks.Load()
-	if signedMillis != (7*24*time.Hour).Milliseconds() || healthChecks != 0 {
+	if signedMillis != retention.Milliseconds() || healthChecks != 0 {
 		t.Fatalf("signed lifetime = %d ms, health probes = %d", signedMillis, healthChecks)
 	}
 	inlineAudit := verifyInlineReceiveAudit(t, mac, inlineHistoryID, engineapi.DeliveryLive)

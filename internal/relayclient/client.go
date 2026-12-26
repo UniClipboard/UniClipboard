@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
@@ -515,8 +516,9 @@ func (c *Client) observeInlineCapability(resp *http.Response) {
 	if c.selfHosted && (resp.StatusCode == http.StatusSwitchingProtocols || resp.StatusCode/100 == 2) {
 		ttl := relaycrypto.DefaultTTL
 		raw := strings.TrimSpace(resp.Header.Get("X-Unic-Relay-TTL"))
-		if seconds, err := strconv.ParseUint(raw, 10, 64); err == nil && seconds > 0 {
-			ttl = time.Duration(min(seconds, uint64(relaycrypto.SelfHostedMaxTTL/time.Second))) * time.Second
+		// Check representability before converting the advertised seconds to nanoseconds.
+		if seconds, err := strconv.ParseUint(raw, 10, 64); err == nil && seconds > 0 && seconds <= uint64(math.MaxInt64/time.Second) {
+			ttl = time.Duration(seconds) * time.Second
 		}
 		c.ttlMillis.Store(ttl.Milliseconds())
 	}

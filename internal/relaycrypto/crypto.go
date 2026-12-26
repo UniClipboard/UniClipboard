@@ -53,7 +53,6 @@ const (
 
 	DefaultTTL       = 10 * time.Minute
 	MaxTTL           = 30 * time.Minute
-	SelfHostedMaxTTL = 7 * 24 * time.Hour
 	MaxClockSkew     = 5 * time.Minute
 	OwnerAuthMaxSkew = 60 * time.Second
 
@@ -536,9 +535,10 @@ func VerifyEnvelope(relayOrigin string, env Envelope, selfID string, senderPK []
 	return verifyEnvelope(relayOrigin, env, selfID, senderPK, now, MaxTTL)
 }
 
-// VerifySelfHostedEnvelope permits extended retention only for a configured self-hosted Relay.
+// VerifySelfHostedEnvelope checks the signed expiry without imposing a local
+// lifetime limit. The self-hosted server controls transfer retention.
 func VerifySelfHostedEnvelope(relayOrigin string, env Envelope, selfID string, senderPK []byte, now time.Time) (VerifiedEnvelope, error) {
-	return verifyEnvelope(relayOrigin, env, selfID, senderPK, now, SelfHostedMaxTTL)
+	return verifyEnvelope(relayOrigin, env, selfID, senderPK, now, 0)
 }
 
 func verifyEnvelope(relayOrigin string, env Envelope, selfID string, senderPK []byte, now time.Time, limit time.Duration) (VerifiedEnvelope, error) {
@@ -555,7 +555,7 @@ func verifyEnvelope(relayOrigin string, env Envelope, selfID string, senderPK []
 	nowMs := now.UnixMilli()
 	if env.CreatedMs <= 0 || env.ExpiresMs <= nowMs ||
 		env.CreatedMs > nowMs+MaxClockSkew.Milliseconds() ||
-		env.ExpiresMs-env.CreatedMs > limit.Milliseconds() {
+		(limit > 0 && env.ExpiresMs-env.CreatedMs > limit.Milliseconds()) {
 		return VerifiedEnvelope{}, ErrExpired
 	}
 	if env.TotalChunks <= 0 || env.TotalChunks > MaxChunks || len(env.ChunkHashes) != env.TotalChunks {

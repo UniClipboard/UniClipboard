@@ -24,7 +24,7 @@
 
 ### Self-hosted retention
 
-Go Hyper advertises `X-Unic-Relay-TTL` on mailbox responses and `/healthz`. The value is the smaller of the effective `HYPER_DEFAULT_TTL` and `HYPER_MAX_TTL`, in whole seconds. Self-hosted senders cache this value per origin and cap it at 604800 seconds. A sender without a capability response may probe `HEAD /healthz` once. A missing, invalid or zero value or a failed probe selects 600 seconds. Official senders always use 600 seconds. The local Relay configuration determines the receive limit independently of the header.
+Go Hyper advertises `X-Unic-Relay-TTL` on mailbox responses and `/healthz`. The value is the smaller of the effective `HYPER_DEFAULT_TTL` and `HYPER_MAX_TTL`, in whole seconds. Self-hosted senders cache this value per origin and sign the advertised lifetime without imposing a separate retention limit. The value must be a positive decimal number of whole seconds that fits in a Go `time.Duration`. A sender without a capability response may probe `HEAD /healthz` once. A missing, invalid or zero value or a failed probe selects 600 seconds. Official senders always use 600 seconds. Self-hosted receivers verify the signed expiry independently of the current server setting. A configuration change does not rewrite an existing envelope.
 
 Upgrade every device before setting retention above 30 minutes. Older receivers reject longer envelopes. Keep the object storage lifecycle longer than retention. Expiry and consumption cleanup still apply. Automatic catch-up selects the latest eligible item. Use manual refresh to retrieve the remaining items before expiry.
 
@@ -137,7 +137,7 @@ sig          = Ed25519.Sign(sk_sender, "unic/relay-envelope-sig/v1\0" || envelop
 
 接收端强制验证顺序（任一失败直接丢弃且不进入解密/写盘）：
 1. `v == 1`，`recipient_id == self_device_id`，`sender_id != self_device_id`；
-2. Require `expires_ms > now`, `created_ms <= now + 5min` and a signed lifetime of at most 30 minutes for official Relay or 7 days for a configured self-hosted Relay.
+2. Require `0 < created_ms < expires_ms`, `expires_ms > now` and `created_ms <= now + 5min`. Only official Relay also requires `expires_ms - created_ms <= 30min`.
 3. 查本机 `devices` / `device_bindings`：`sender_id` 必须为 `trusted`、关联已授权且 `sync_enabled=true`；
 4. 用本机已登记的 `sender_pk` 验证 `sig`（绝不信任信封自报公钥）；
 5. 检查 `total_chunks`、`chunk_size`、`total_ciphertext_bytes` 在全局与本机 `Limits` 内，且跨通道去重表未命中相同 `(sender_id, transfer_id)`；

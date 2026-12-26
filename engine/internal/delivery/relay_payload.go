@@ -94,8 +94,8 @@ func (b *PeerBackend) checkRelaySend(ctx context.Context, plan relayPlan) (int64
 	return min(plan.effectiveMax, relay.MaxBytes(syncSettings.Relay)), false, nil
 }
 
-func (s *Service) sealRelayPayload(ctx context.Context, origin string, plan relayPlan, hdrBytes []byte, chunkSize, totalChunks int, saveChunk func(int, []byte) error) (relaycrypto.Envelope, *relayclient.CreatePreparation, error) {
-	params, prep, err := s.prepareRelayPayload(ctx, origin, plan, hdrBytes, chunkSize, totalChunks, false, saveChunk)
+func (s *Service) sealRelayPayload(ctx context.Context, cli *relayclient.Client, plan relayPlan, hdrBytes []byte, chunkSize, totalChunks int, saveChunk func(int, []byte) error) (relaycrypto.Envelope, *relayclient.CreatePreparation, error) {
+	params, prep, err := s.prepareRelayPayload(ctx, cli, plan, hdrBytes, chunkSize, totalChunks, false, saveChunk)
 	if err != nil {
 		return relaycrypto.Envelope{}, nil, err
 	}
@@ -159,7 +159,8 @@ func sealRelayChunks(ctx context.Context, seq io.Reader, cc *relaycrypto.ChunkCi
 	return hashes, totalCT, nil
 }
 
-func (s *Service) prepareRelayPayload(ctx context.Context, origin string, plan relayPlan, hdrBytes []byte, chunkSize, totalChunks int, shared bool, saveChunk func(int, []byte) error) (relaycrypto.SealEnvelopeInput, *relayclient.CreatePreparation, error) {
+func (s *Service) prepareRelayPayload(ctx context.Context, cli *relayclient.Client, plan relayPlan, hdrBytes []byte, chunkSize, totalChunks int, shared bool, saveChunk func(int, []byte) error) (relaycrypto.SealEnvelopeInput, *relayclient.CreatePreparation, error) {
+	origin := cli.Origin()
 	checked := time.Now()
 	hs, err := openRelayPartReaders(ctx, plan)
 	if err != nil {
@@ -196,13 +197,14 @@ func (s *Service) prepareRelayPayload(ctx context.Context, origin string, plan r
 		return relaycrypto.SealEnvelopeInput{}, nil, fault.New(api.CodeLimitExceeded, "encrypted payload exceeds relay limit")
 	}
 
+	ttl := cli.EnvelopeTTL(ctx)
 	now := time.Now()
 	params := relaycrypto.SealEnvelopeInput{
 		RelayOrigin:          origin,
 		TransferID:           plan.clip.ID,
 		RecipientPK:          plan.peerPK,
 		CreatedMs:            now.UnixMilli(),
-		ExpiresMs:            now.Add(relaycrypto.DefaultTTL).UnixMilli(),
+		ExpiresMs:            now.Add(ttl).UnixMilli(),
 		ChunkSize:            chunkSize,
 		TotalChunks:          totalChunks,
 		TotalCiphertextBytes: totalCT,

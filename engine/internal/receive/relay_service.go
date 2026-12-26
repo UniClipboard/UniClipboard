@@ -217,7 +217,7 @@ func (s *Service) authorizedPeerBackend(senderID string) (api.PluginID, bool) {
 	return "", false
 }
 
-func (s *Service) verifyReceiveEnvelope(origin string, env relaycrypto.Envelope, now time.Time) (relaycrypto.VerifiedEnvelope, api.PluginID, string) {
+func (s *Service) verifyReceiveEnvelope(client *relayclient.Client, env relaycrypto.Envelope, now time.Time) (relaycrypto.VerifiedEnvelope, api.PluginID, string) {
 	d, err := s.st.Device(env.SenderID)
 	if err != nil || d.Trust != store.TrustTrusted {
 		return relaycrypto.VerifiedEnvelope{}, "", "permission_denied"
@@ -226,7 +226,7 @@ func (s *Service) verifyReceiveEnvelope(origin string, env relaycrypto.Envelope,
 	if !allowed {
 		return relaycrypto.VerifiedEnvelope{}, "", "policy"
 	}
-	ve, err := relaycrypto.VerifyEnvelope(origin, env, s.ident.DeviceID(), d.PublicKey, now)
+	ve, err := client.VerifyEnvelope(env, s.ident.DeviceID(), d.PublicKey, now)
 	if err != nil {
 		return relaycrypto.VerifiedEnvelope{}, "", "invalid_argument"
 	}
@@ -266,7 +266,7 @@ func (s *Service) admitOrGetAssembly(message relay.Message) (asm *relayAssembly,
 	mb, env := message.Mailbox, message.Envelope
 	fromP2P := message.Trigger == relay.PeerOffer
 	origin := mb.Client.Origin()
-	ve, backendID, reason := s.verifyReceiveEnvelope(origin, env, time.Now())
+	ve, backendID, reason := s.verifyReceiveEnvelope(mb.Client, env, time.Now())
 	if reason != "" {
 		if reason == "limit_exceeded" && !fromP2P {
 			mb.Delete(env.TransferID)
@@ -683,7 +683,7 @@ func (s *Service) relayEligible(item relay.Message, now time.Time) bool {
 		return false
 	}
 	origin := mb.Client.Origin()
-	verified, _, reason := s.verifyReceiveEnvelope(origin, env, now)
+	verified, _, reason := s.verifyReceiveEnvelope(mb.Client, env, now)
 	if reason != "" {
 		if item.Ready && reason == "limit_exceeded" {
 			mb.Delete(env.TransferID)

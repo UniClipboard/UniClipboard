@@ -408,6 +408,8 @@ Engine checks selected device trust at admission without loading bindings or liv
 
 Desktop uses the history item's existing Send To action for an explicit device selection. Mobile uses the existing file picker and Send To sheet. Both display LAN Direct in the same transfer operations as ordinary sync.
 
+Self-hosted Relay clients learn retention from mailbox capability responses or one cold health probe. Each sender signs the lifetime into the envelope for normal, continuation and shared delivery. The self-hosted server determines retention. Live receive, peer handoff and catch-up verify the signed expiry without a separate client lifetime limit. Official Relay keeps its ten-minute send lifetime and thirty-minute receive limit. See the [Relay contract](../contracts/hybrid-relay-contract.md#self-hosted-retention).
+
 ## Receive boundaries and diagnostics
 
 Every adapter supplies part sizes before shared admission. External channels supply actual byte lengths.

@@ -160,7 +160,7 @@ func (d *peerTarget) sendP2PFirst(parent context.Context, initial devices.Sessio
 		return Fact{}, false, nil
 	}
 	var spoolErr error
-	s.env, s.prep, err = e.sealRelayPayload(ctx, s.client.Origin(), s.plan, header, chunkSize, chunks, func(index int, ciphertext []byte) error {
+	s.env, s.prep, err = e.sealRelayPayload(ctx, s.client, s.plan, header, chunkSize, chunks, func(index int, ciphertext []byte) error {
 		spoolErr = bodies.Write(index, ciphertext)
 		return spoolErr
 	})

@@ -4,14 +4,15 @@ package engine
 
 import (
 	"bytes"
-	"github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/internal/store"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/internal/store"
 )
 
 func TestInviteFaultEndToEnd(t *testing.T) {

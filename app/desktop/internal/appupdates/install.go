@@ -1,3 +1,6 @@
+//go:build !unic_client
+
+// The resident Helper shares update ownership checks but must not link MyGo.
 package appupdates
 
 import (

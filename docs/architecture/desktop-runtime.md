@@ -326,6 +326,8 @@ The installed Helper excludes MyGo, BoardUI, main GUI composition,
 search, SQL driver registration,
 plugin execution and telemetry exporters. It retains the full translation catalogue, native
 tray, notifications, shortcut handling, service supervision and local logs.
+The Helper's `unic_client` build shares update ownership checks but excludes
+the MyGo installer in `appupdates/install.go`. The launcher handles installation.
 It honors explicit runtime settings. The default Helper uses one Go execution
 slot and a smaller heap growth target. Only macOS applies allocator hints.
 

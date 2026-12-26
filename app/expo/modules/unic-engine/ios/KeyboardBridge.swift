@@ -10,7 +10,6 @@ import UniformTypeIdentifiers
 /// - Cross-process pasteboard anti-loopback state (`pasteboard-state.json`)
 /// - Pending lightweight actions (`actions/`) when keyboard runs in degraded snapshot mode.
 final class KeyboardBridge {
-  private static let maxItems = 50
   private static let maxImages = 20
   private static let maxImageBytes: Int64 = 4 * 1024 * 1024
   private static let thumbnailMaxPixel = 260
@@ -319,41 +318,13 @@ final class KeyboardBridge {
     }
 
     // 2. Fetch recent items + pinned items (deduplicated, preserving recency order).
-    var listErr: NSError?
-    let recentJSON = engine.listKeyboardHistory(Self.maxItems, pinned: false, error: &listErr)
-    if let listErr = listErr { throw listErr }
-
-    guard let recentData = recentJSON.data(using: .utf8),
-          let recentObj = try? JSONSerialization.jsonObject(with: recentData) as? [String: Any] else {
-      return 0
+    let page = try KeyboardHistory.load { limit, pinned in
+      var error: NSError?
+      let json = engine.listKeyboardHistory(limit, pinned: pinned, error: &error)
+      if let error { throw error }
+      return json
     }
-    let historyRevision = (recentObj["history_revision"] as? String) ?? "0"
-    let recentItems = (recentObj["items"] as? [[String: Any]]) ?? []
-
-    var pinErr: NSError?
-    let pinnedJSON = engine.listKeyboardHistory(25, pinned: true, error: &pinErr)
-    let pinnedItems: [[String: Any]] = {
-      guard pinErr == nil,
-            let d = pinnedJSON.data(using: .utf8),
-            let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-            let arr = o["items"] as? [[String: Any]] else { return [] }
-      return arr
-    }()
-
-    var seen = Set<String>()
-    var merged: [[String: Any]] = []
-    for raw in recentItems {
-      if let id = raw["id"] as? String, !seen.contains(id) {
-        seen.insert(id)
-        merged.append(raw)
-      }
-    }
-    for raw in pinnedItems where merged.count < Self.maxItems + 15 {
-      if let id = raw["id"] as? String, !seen.contains(id) {
-        seen.insert(id)
-        merged.append(raw)
-      }
-    }
+    guard let page else { return 0 }
 
     // 3. Build SnapshotItems with bounded text & downscaled thumbnails.
     let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
@@ -362,10 +333,9 @@ final class KeyboardBridge {
     var keepImages = Set<String>()
     var imageCount = 0
 
-    for raw in merged {
+    for raw in page.items {
       guard hasTime() else { return 0 }
-      guard items.count < Self.maxItems,
-            let id = raw["id"] as? String,
+      guard let id = raw["id"] as? String,
             let kind = raw["kind"] as? String else { continue }
 
       // Skip expired items.
@@ -482,7 +452,7 @@ final class KeyboardBridge {
     let snapshot = Snapshot(
       version: 1,
       generatedAtMs: nowMs,
-      historyRevision: historyRevision,
+      historyRevision: page.revision,
       selfDeviceName: selfDeviceName,
       items: items
     )

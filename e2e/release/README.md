@@ -39,8 +39,14 @@ python3 -B e2e/release/mobile_delivery_test.py --output .artifacts/mobile-delive
 ```
 
 The workflow test runs the APK selection step against current and older
-release targets with and without the Play bundle. The delivery test uses
-fixture APKs and local GitHub, R2 and FlareRelease services. It checks that
+release targets with and without the Play bundle. It checks that only the
+Play bundle gets a clean Expo prebuild with the Play flag. The release job
+checks the final bundle manifest and rejects APK installation permission. It exercises the Android
+and joint mobile dispatch scripts for both channels, checks the publication
+conditions and runs the Play upload shell with a local Fastlane stand-in.
+It checks one internal upload followed by closed Alpha promotion of the same
+version code and rejects a missing version code. No live Play credentials
+are required. The delivery test uses fixture APKs and local GitHub, R2 and FlareRelease services. It checks that
 the same ARM64, ARMv7 and x86_64 files reach one build, rejects missing
 native libraries and conflicting candidates, and verifies promotion and
 retry behavior. Real APK signing and device startup need separate checks.

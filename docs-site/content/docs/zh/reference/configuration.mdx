@@ -38,17 +38,18 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 
 ## `[desktop]`
 
-桌面端专用设置，命令行服务只负责保存。
+这里可以设置桌面端的外观和行为。命令行安装插件时也会使用当前配置中的下载代理。
 
 | 键 | 默认值 | 说明与取值 |
 |---|---|---|
 | `color_mode` | `"system"` | 外观主题：`system`、`light`、`dark` |
 | `language` | `""`（跟随系统） | 界面语言：`zh-CN`、`en`、`ja`、`pt-BR`、`ru`、`de`；立即生效 |
 | `mode` | `"normal"` | 运行模式：`normal` 或 `lightweight`；下次启动生效 |
-| `launch_at_login` | `false` | 开机登录后自动启动 |
+| `launch_at_login` | `false` | 使用桌面端默认配置时，可在 **设置 → 通用 → 登录时启动** 开启自动启动。[自定义配置](./environment)无法更改此登录启动项。 |
 | `start_in_background` | `false` | 启动时不显示主窗口；下次启动生效 |
 | `system_window_frame` | `false` | 使用系统原生标题栏；关闭并重开窗口后生效 |
 | `tray_icon` | `"cat"` | 托盘图标样式：`cat`、`glyph`；立即生效 |
+| `download_proxy` | `"auto"` | [下载代理](#下载代理)。省略或留空也使用自动设置。手动设置支持 HTTP 和 SOCKS5。 |
 | `update_channel` | `"stable"` | 更新通道：`stable` 或 `alpha`（见[安装与发布通道](../getting-started/install)）；下次检查更新生效 |
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`，其他 `"Ctrl+Alt+V"` | [快捷面板](../core-features/quick-panel)快捷键。还支持 ``"Ctrl+`"``、`"CmdOrCtrl+Shift+Space"`、`"Win+V"`（仅 Windows）或 `""`（关闭） |
 | `quick_panel_double_tap` | `""`（关闭） | 双击修饰键打开快捷面板。可选 `alt`（macOS 上显示为 `Option`）、`control` 或 `meta` |
@@ -62,7 +63,7 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 | `stack.intercept_paste` | `true` | 悬浮队列非空时临时接管 `⌘V` / `Ctrl+V` 顺序粘贴（macOS / Windows）；立即生效 |
 | `cue.enabled` | `true` | 是否启用桌面端[动作轻提示](../core-features/action-cue)悬浮胶囊 |
 | `cue.duration_ms` | `5000` | 未悬停时的停留时长（毫秒），范围 `2000`–`15000` |
-| `cue.shortcut` | `"Space"` | 轻提示可见期间的临时快捷键（收发进度与 Linux Wayland 下不注册）；设 `""` 禁用键盘触发 |
+| `cue.shortcut` | `"Space"` | Helper 仅在动作可见时注册此快捷键。显示传输进度时、使用 Linux Wayland 时或动作轻提示独立运行时，此快捷键不可用。设为 `""` 可禁用。 |
 | `cue.allow_local_copy` | `false` | 是否允许声明支持本机复制的插件在本地复制时触发轻提示 |
 | `quick_open.url` / `reveal` / `file` | `true` | 内置「快捷打开」：网页链接、在文件夹中显示、打开安全类型文件 |
 | `quick_open.app` / `reveal_path` / `email` | `false` | 内置「快捷打开」：白名单应用深链、本机绝对路径文本、邮件地址 |
@@ -71,14 +72,25 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 
 可以在 [设置 → 快捷键 → 全局快捷键](../core-features/quick-panel#自定义快捷键) 中设置长按。直接编辑文件时，在 `[desktop.shortcuts]` 中使用 `hold:按键:时长`。只有全局操作支持长按。每次长按只能指定一个键。时长必须大于零并带单位，例如 `2s` 或 `750ms`。
 
-在 Windows 或使用 X11 的 Linux 上，以下配置会保留 `Ctrl+Alt+V`，并增加长按 `Alt` 2 秒的打开方式。
+在 Windows 或使用 X11 的 Linux 上，以下配置会保留 `Ctrl+Alt+V`，并增加长按 `Alt` 0.5 秒的打开方式。
 
 ```toml
 [desktop.shortcuts]
-"global.toggleQuickPanel" = ["Ctrl+Alt+V", "hold:alt:2s"]
+"global.toggleQuickPanel" = ["Ctrl+Alt+V", "hold:alt:500ms"]
 ```
 
-列表会替代 `quick_panel_shortcut` 预设。在 macOS 上，使用 `["Cmd+Ctrl+V", "hold:cmd:2s"]` 可保留默认快捷键，并增加长按 `Cmd` 2 秒的打开方式。每个键只能设置一个长按操作。该键仍可用于组合键，但不能再单独设为全局快捷键。左右两侧的同名修饰键算同一个键。
+列表会替代 `quick_panel_shortcut` 预设。在 macOS 上，使用 `["Cmd+Ctrl+V", "hold:cmd:500ms"]` 可保留默认快捷键，并增加长按 `Cmd` 0.5 秒的打开方式。每个键只能设置一个长按操作。该键仍可用于组合键，但不能再单独设为全局快捷键。左右两侧的同名修饰键算同一个键。
+
+### 下载代理
+
+如果网络要求通过代理下载，请打开桌面端 **设置 → 通用 → 网络 → 下载代理**。此设置只影响[插件市场](../plugins/marketplace)刷新、插件安装与更新，以及[桌面端更新](../getting-started/install#更新桌面端)检查和下载。它不改变配对、同步传输或插件运行时的网络连接。
+
+- **使用自动设置（默认）**。将输入框留空。Windows 优先使用当前用户的系统代理设置。系统未配置代理时，Unic 使用代理环境变量。macOS 和 Linux 也使用代理环境变量。
+- **手动输入代理地址**。格式为 `http://主机名:端口` 或 `socks5://主机名:端口`。端口范围为 1–65535。请勿填写账号、密码、路径或查询参数。手动代理不可用时，Unic 不会改为直连。
+
+点击 **保存**。要恢复自动设置，请清空输入框并再次点击 **保存**。
+
+新设置只对新发起的请求生效，无需重启。如果定时检查正在进行，手动检查更新时可能会沿用这次检查的结果。该定时检查仍使用原来的代理设置。
 
 ## `[audit]`
 

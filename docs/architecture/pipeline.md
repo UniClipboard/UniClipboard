@@ -636,7 +636,8 @@ shows the raw process exit positions. The reduced display does not change
 interval statistics or extend usage across service downtime. An aligned
 `chart_gaps` flag marks unobserved positions. The view breaks its line instead
 of inventing zero samples during service downtime.
-The on-demand Cue and Stack processes contribute registration and exit samples
+Helper accounts for its native Cue window in the existing Helper sample.
+Standalone Cue and Stack processes contribute registration and exit samples
 and use the shared five-second sampler while running. They do not start a
 resident sampler. A successful unregister or a failed OS probe
 sets an exited Desktop role's current usage to zero. The live memory cache is
@@ -647,7 +648,7 @@ summary after the previous GUI PID becomes unreadable to the OS probe. The
 audit store retains historical GUI-free intervals, including intervals closed
 by `unicd` restart. It does
 not infer GUI absence from a missing registration at service startup. These
-summaries exclude GUI usage and list on-demand Cue and Stack activity separately from
+summaries exclude GUI usage and list standalone Cue and Stack activity separately from
 resident process totals. Quick Panel's background averages include zero usage
 on valid sampling ticks when the process is absent. Actual Quick Panel
 readings determine its peaks and sample counts. The performance tracker keeps

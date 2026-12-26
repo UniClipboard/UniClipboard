@@ -7,6 +7,7 @@ paths:
   - app/desktop/internal/helper
   - internal/localapi
   - internal/localconfig
+  - internal/downloadproxy
   - internal/cloudauth
   - internal/relayclient
   - internal/localpaths
@@ -66,7 +67,7 @@ The private plugin management endpoint checks configured and running instances b
 
 The product has four runtime programs and two development distributions.
 `unic` is a command-line client. `unicd` is the Engine owner and local service.
-Desktop uses `unic-helper` for the resident role and `unic-desktop` for the launcher and on-demand GUI, Quick Panel, Cue, Stack and Update roles. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-helper`, `unic-gui`, `unic-panel`, `unic-cue`, `unic-stack`, or `unic-update`) without changing `/proc/<pid>/exe`. Helper owns the optional tray, shortcuts, and notification integration. The GUI, Quick Panel, Cue, Stack and Update roles own their views. `unicd` runs independently and contains no UI toolkit.
+Desktop uses `unic-helper` for the resident role and `unic-desktop` for the launcher and on-demand GUI, Quick Panel, standalone Cue, Stack and Update roles. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-helper`, `unic-gui`, `unic-panel`, `unic-cue`, `unic-stack`, or `unic-update`) without changing `/proc/<pid>/exe`. Helper owns the optional tray, shortcuts, notifications and native Cue window. A standalone Cue remains available without Helper. `unicd` runs independently and contains no UI toolkit.
 The headless distribution includes `unic` and `unicd`.
 The desktop distribution includes those same binary files plus `unic-desktop`, `unic-helper` and the signed pairing receipt.
 Both archives expose `uniclip` as an alias of `unic`.
@@ -113,8 +114,10 @@ copy before writing. Embedded Engine observers subscribe directly and
 reconcile once on subscription or resubscription.
 
 On macOS, the native listener checks only the active console user's
-pasteboard change count every 25 ms. It coalesces signals while the
-observer is busy. The observer verifies the generation before reading
+pasteboard change count every 25 ms while idle. After a change from the
+initial baseline, it checks every 12 ms until two seconds pass without
+another change. It coalesces signals while the observer is busy.
+The observer verifies the generation before reading
 content. AppKit can clear the board and publish the new payload under
 the same generation. The first unmarked empty capture gets one more
 read after 25 ms. Two empty reads of the same generation confirm it.
@@ -209,6 +212,13 @@ contract](../contracts/local-service-config-contract.md#cross-network-file-and-s
 `send` without `--to` and `recv CODE|LINK` run a temporary transfer with a peer that has no unic device identity, such as the page at `try.uniclipboard.app`. It speaks the page's pull protocol (`internal/webtransfer`: frames, offer, SHA-256 verification, 20 MiB and 50 items per transfer). The sender listens on a fresh random-key tailcat endpoint (`internal/tcnet/ephemeral.go`) that accepts every virtual port and serves one receiver. When rendezvous accepts the ticket, a 6-digit code aliases it for at most five minutes with ticket kind `uc-web-try`; otherwise the sender prints only a link. Bare tailcat addresses cannot initiate a pull. `recv` accepts links or ticket fragments (`#c=…&k=…`); `recv` refuses a `unic-pair` code and `device add` refuses a transfer code.
 
 The receiver submits an `api.TransferOffer` through `Engine.AdmitTransfer` before reading data, writes files into a private inbox directory and completes into the ordinary received pipeline. The host may reuse representation buffers after `TransferInbox.Complete` returns. History origin is `external` with plugin ID `unic.transfer`. The transfer never creates a device or trust. The sender keeps its prepared transfer payload in memory. Delivery means that the receiver verified payload hashes and sent a protocol ACK. The ACK precedes receiver file placement and pipeline completion; it does not prove history persistence or system clipboard application. Addresses, tokens, codes and links are never logged.
+
+The marketplace, standalone CLI installer and Desktop updater use
+[downloadproxy](../../internal/downloadproxy) for outbound HTTP requests.
+The service reads the [local setting](../contracts/local-service-config-contract.md#download-proxy)
+for catalog refreshes and plugin installations, including installations
+from a repository URL. Standalone `unic plugin install` reads the profile
+itself. Each manual operation uses its own connection pool. No process proxy variables or shared HTTP defaults change.
 
 The plugin manager installs public GitHub Go and Lua plugins from a pinned commit. It prefers a verified release asset and permits a source build only with `--build`. Use `unic plugin list` for installed and active versions and any unmet host requirements, and `unic plugin settings` for revision-checked configuration through the local service. See the [installation contract](../contracts/plugin-contract.md#8-从-github-仓库安装).
 
@@ -318,8 +328,8 @@ configuration, credentials, databases or history. See section 12 of the
 - A tray starts a desktop-owned service only when no service owns the profile. Tray exit or abrupt death closes that service owner pipe.
 - Manual launch opens the GUI in either mode. Normal GUI close retains tray and service. Lightweight GUI close retires tray and Quick Panel and retains the service. An open Update window survives either close.
 - Explicit background entry retains tray/service in normal mode and only the service in lightweight mode, after setup admission. Normal login startup uses its saved background preference; lightweight login keeps only the service.
-- GUI and quick-panel processes never acquire a second background observer adapter or register a global shortcut. Quick Panel uses macOS daemon on-demand opt-in or bounded `/v1/desktop/panel-apply/*` service coordination on Windows and Linux.
-- `unic-desktop --quick-panel` borrows an already running non-temporary same-profile `unicd` after read-only setup/migration admission; it never implicitly starts `unicd`, `tray`, or `gui`, and dismissing or exiting the panel never stops that `unicd`. When a tray borrowing a standalone `unicd` exits on its own (`SIGTERM`), it releases shortcuts and its background observer without terminating an independent Quick Panel.
+- GUI and quick-panel processes never acquire a second background observer adapter or register a global shortcut. Quick Panel requests the daemon clipboard adapter on all three platforms. Only an explicit refusal of Linux background access permits an authorized window copy through `/v1/desktop/panel-apply/*`.
+- `unic-desktop --quick-panel` borrows an already running non-temporary same-profile `unicd` after read-only setup/migration admission; it never implicitly starts `unicd`, `tray`, or `gui`, and dismissing or exiting the panel never stops that `unicd`. When a tray borrowing a standalone `unicd` exits on its own (`SIGTERM`), it releases shortcuts. The service keeps its clipboard adapter and an independent Quick Panel can keep running.
 - CLI and desktop access the service through shared local DTOs and clients.
 - External API requests use a dedicated loopback listener with bearer authentication. Control routes, file paths, and clipboard event payload bytes stay outside that interface.
 - The CLI does not launch a GUI or silently replace system clipboard reads with history reads.
@@ -395,7 +405,7 @@ checks still terminate the adapter directly.
 
 Native macOS, Windows and Linux clipboard acceptance remains separate from process fixtures.
 The development archive builder does not supply signed platform installers, standalone service-manager registration or store publication. Separate Desktop format construction does not establish those release gates.
-Helper manages the login preference. The launcher registers login startup through mygo on Linux and Windows. macOS uses the containing application bundle.
+Helper manages the login preference. The verified launcher registers login startup through MyGo on Linux and Windows. On macOS the Helper uses SMAppService for the containing application bundle.
 The flat development binary archives are not macOS application bundles. The production Desktop stager constructs a macOS bundle, but signing/notarization acceptance and a selected public CLI lock remain open.
 A temporary service gives no continuous reception between CLI invocations; run `unicd` or the desktop for that.
 Temporary transfer has no GUI entry. This follow-up remains separate from the archived command-surface and host implementation. The page's reply (`push`) is not supported. The production code service for `uc-web-try` tickets is not verified; links work without it.

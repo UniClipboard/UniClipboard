@@ -24,7 +24,7 @@ Open **Plugins** from the left activity rail. The workspace opens directly in **
 - **Browse & search**: Search by keyword or filter by category. With no filters active, an official featured plugin appears above the grid.
 - **Install & inspect**: Click **Install** on a card to install immediately, or open the card first to read usage steps and privacy notes. Click **Back to list** or press **Esc** to return to your previous search.
 - **Manage installed plugins**: Select any plugin under **Built-in plugins** or **Third-Party Plugins** in the sidebar to toggle, configure, or uninstall it. Zero-config plugins (such as Wenshushu temporary share) hide the settings form.
-- **Check for updates**: Click **Check for updates** in the toolbar to refresh the catalog. Click **Update All** when updates appear, or update one plugin from its detail page.
+- Click **Check for updates** in the upper-right corner to refresh the catalog. In narrow windows, the button shows only a circular arrow. When updates appear, click **Update All** or update one plugin from its detail page.
 - **Order & advanced settings**: Use **Execution Order** in the sidebar to reorder plugins in the same stage, and **Advanced Settings** to configure the error policy and marketplace download source.
 - **Manual install**: To install an unlisted plugin from a public GitHub repository, open **More (…) → Install manually from URL** in the toolbar.
 
@@ -63,7 +63,7 @@ https://plugins.uniclipboard.app/registry-v2.json
 How version selection and caching work:
 
 - **Compatible version matching**: The service picks the highest compatible release for your OS and shows current vs. minimum host version requirements on the detail page. If no update qualifies, your installed version stays intact; if a component is too old, update it and restart Desktop. The legacy `registry.json` catalog is also supported.
-- **Mirror fallback & download source**: If the official mirror is unreachable, unic automatically falls back to GitHub. Open **Plugins → Advanced Settings → Download source** to switch to direct GitHub or a custom mirror.
+- Open **Plugins → Advanced Settings → Download source** to choose a mirror or **Direct (GitHub)**. If you set a manual [download proxy](../reference/configuration#download-proxy), Unic uses it for catalog refreshes and plugin installs. The proxy stays the same whether you choose **Direct (GitHub)** or Unic switches to GitHub because the mirror is unavailable.
 - **Local cache & background refresh**: Validated catalogs are cached at `plugins/marketplace-cache.json` under [`$UNIC_HOME`](../reference/environment) (15-minute default freshness window). Each time you open the desktop Plugin Marketplace, it shows the local cache right away and silently refreshes the latest catalog in the background; if no cache exists yet, it displays a loading skeleton. When a manual **Check for updates** or initial load fails, unic falls back to the cached catalog first, then to the built-in official catalog, with a notice in Desktop.
 - **Environment override**: Set [`UNIC_PLUGIN_REGISTRY_URL`](../reference/environment) to override the catalog URL, or set it to empty, `off`, or `none` to stay offline and use only the built-in catalog. Remote URLs must use HTTPS (HTTP is allowed only for local loopback tests).
 

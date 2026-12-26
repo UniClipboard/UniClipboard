@@ -1,4 +1,32 @@
 {
+  "下载代理": {
+    "en": "Download proxy",
+    "ja": "ダウンロード用プロキシ",
+    "pt-BR": "Proxy de download",
+    "ru": "Прокси для загрузок",
+    "de": "Download-Proxy"
+  },
+  "自动": {
+    "en": "Automatic",
+    "ja": "自動",
+    "pt-BR": "Automático",
+    "ru": "Автоматически",
+    "de": "Automatisch"
+  },
+  "仅用于插件市场和应用更新。支持 HTTP 和 SOCKS5，留空使用自动设置。": {
+    "en": "Only for the plugin marketplace and app updates. Enter an HTTP or SOCKS5 URL, or leave blank for automatic settings.",
+    "ja": "プラグインストアとアプリの更新にのみ使用します。HTTP または SOCKS5 の URL を入力してください。空欄にすると自動設定になります。",
+    "pt-BR": "Somente para a loja de plugins e as atualizações do aplicativo. Insira uma URL HTTP ou SOCKS5 ou deixe em branco para usar a configuração automática.",
+    "ru": "Только для каталога плагинов и обновлений приложения. Введите адрес HTTP или SOCKS5. Оставьте поле пустым для автоматической настройки.",
+    "de": "Nur für den Plugin-Marktplatz und App-Updates. Geben Sie eine HTTP- oder SOCKS5-URL ein. Für automatische Einstellungen lassen Sie das Feld leer."
+  },
+  "请输入 HTTP 或 SOCKS5 代理地址和端口。请勿包含账号或密码。": {
+    "en": "Enter an HTTP or SOCKS5 proxy URL with a port. Omit the username and password.",
+    "ja": "HTTP または SOCKS5 プロキシの URL とポートを入力してください。ユーザー名とパスワードは含めないでください。",
+    "pt-BR": "Insira a URL e a porta do proxy HTTP ou SOCKS5, sem usuário ou senha.",
+    "ru": "Укажите адрес и порт прокси HTTP или SOCKS5 без имени пользователя и пароля.",
+    "de": "Geben Sie die HTTP- oder SOCKS5-Proxy-URL mit Port ein. Lassen Sie Benutzername und Passwort weg."
+  },
   "后台缓存": {
     "en": "Background cache",
     "ja": "バックグラウンドキャッシュ",
@@ -10821,12 +10849,12 @@
     "ru": "Варианты",
     "de": "Vorschläge"
   },
-  "%s · 2 秒": {
-    "en": "%s · 2 s",
-    "ja": "%s · 2 秒",
-    "pt-BR": "%s · 2 s",
-    "ru": "%s · 2 с",
-    "de": "%s · 2 s"
+  "%s · %s 秒": {
+    "en": "%s · %s s",
+    "ja": "%s · %s 秒",
+    "pt-BR": "%s · %s s",
+    "ru": "%s · %s с",
+    "de": "%s · %s s"
   },
   "长按 %s %s 秒": {
     "en": "Hold %s for %s s",

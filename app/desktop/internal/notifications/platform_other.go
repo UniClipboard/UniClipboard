@@ -6,12 +6,12 @@ import (
 	"context"
 	"errors"
 
-	"github.com/egoist/mygo"
+	"github.com/godbus/dbus/v5"
 )
 
 // PermissionStatus reports whether desktop notifications are available on this host.
 func PermissionStatus(context.Context) string {
-	if mygo.NotificationsSupported() {
+	if _, err := dbus.SessionBus(); err == nil {
 		return "supported"
 	}
 	return "unsupported"

@@ -1,24 +1,24 @@
 schema = 1
 
 [products.cli]
-version = "2.0.0"
-build_number = 7
+version = "2.8.0"
+build_number = 4
 targets = ["darwin-arm64", "darwin-amd64", "linux-arm64", "linux-amd64", "windows-amd64", "windows-arm64"]
 
 [products.desktop]
-version = "2.8.0"
-build_number = 5
+version = "2.9.0"
+build_number = 1
 targets = ["darwin-arm64", "darwin-amd64", "linux-arm64", "linux-amd64", "windows-amd64", "windows-arm64"]
 cli_version = "2.8.0"
-cli_build_number = 2
-cli_manifest_sha256 = "5c1f40a54b7626fdc7d478afa4bc971754bbce2a3330a864203c4b9a083cd063"
+cli_build_number = 4
+cli_manifest_sha256 = "5d949a51ecc7a378866592db6b4805ee63ef32e3c9a9e8001f67740a97495786"
 
 # Configure the durable raw Ed25519 public key before enabling in-app updates.
 update_public_key = "4/pGKRfV8KGneAnMEci+DnpdrnoFLM5uVhDq0Kp/pvk="
 
 [products.android]
 version = "3.9.0"
-build_number = 265
+build_number = 267
 targets = ["android-apk-arm64", "android-apk-armv7", "android-apk-x86_64", "android-aab"]
 application_id = "app.uniclipboard.android"
 legacy_build_floor = 204

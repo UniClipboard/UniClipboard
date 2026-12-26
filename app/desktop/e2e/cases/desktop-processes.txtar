@@ -6,13 +6,13 @@
 #   On Unix, unlink the live Helper socket after GUI close and issue one manual launch. Verify GUI visibility and the original Helper and service identities.
 #   Change the isolated clipboard twice, open and close Quick Panel, wait for its low-occupancy idle exit, switch to hot cache and verify the hidden process survives its idle window, then switch back to low occupancy and verify retirement.
 #   While the hot panel is hidden, save an Alt hold, sample the progress bitmap, interrupt the press, overlap Alt and F8 holds and remove them.
-#   Reject a GUI quit, retry the GUI-only restart, and request a full restart after saving a plugin change.
+#   Reject GUI quit during Helper shutdown. Verify the panel exits before closing the same GUI explicitly.
 # Expected:
 #   Tray, GUI, quick panel and unicd have independent process identities; tray activation works with unicd already running.
-#   Each sustained press toggles the panel once. Initial, brief, unconfigured, interrupted and removed holds have no effect over two hold intervals.
+#   The 500 ms Alt hold cannot open the panel early. Each sustained press toggles the panel once. Initial, brief, unconfigured, interrupted and removed holds have no effect over two hold intervals.
 #   The ring follows the earliest deadline, fills clockwise before activation and disappears on release, loss of input, removal and activation. The bitmap does not establish native window placement or focus.
 #   Clipboard changes start and renew a hidden Quick Panel. Activation within the warm window reuses its PID. Low occupancy exits after its idle window. Hot cache releases the view while retaining the process, and switching back to low occupancy retires it.
-#   GUI-only restart returns the quit failure and preserves the tray, quick panel and unicd on retry. Full restart replaces the owned unicd and clears the pending configuration.
+#   A rejected GUI quit cannot strand Quick Panel or stop an independently started service.
 # Forbidden:
 #   Resident hidden GUI, shared role PID, duplicate owners, foreign-profile activation, lost state, leaked processes, or native acceptance claims.
 

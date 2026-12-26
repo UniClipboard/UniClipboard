@@ -93,3 +93,6 @@ submit behind
 [[ $(cat activity) == $'pr\npr\nsync\npr' ]]
 [[ $(git --git-dir=behind.git rev-parse master) == "$(git -C upstream rev-parse HEAD)" ]]
 [[ $(git --git-dir=behind.git rev-parse "$branch^") == "$(git -C upstream rev-parse HEAD)" ]]
+
+# The Windows publishers use GitHub Git data against the same diverged fork.
+python3 "$(dirname "$publisher")/../../e2e/packaging/windows_submission.py"

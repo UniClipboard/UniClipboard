@@ -162,7 +162,9 @@ DevLoop executes the squash merge. For L4, obtain explicit human approval at
 Gate 1 before implementation and at Gate 4 before manual merge: a human
 administrator confirms the approved head in `merge.data.human_approval` and
 records the actual commit. Daily Alpha standing approval covers only prepared
-Desktop, Android or iOS Alpha candidates after PR and release checks. Issue
+Desktop, Android or iOS Alpha candidates after both **PR checks** and
+**Release checks** pass for the prepared head. On matching PRs the latter
+runs only the Linux release metadata and branch validation. Issue
 requests cannot select this operation.
 
 ## Delegate execution

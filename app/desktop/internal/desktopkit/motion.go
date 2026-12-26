@@ -52,7 +52,8 @@ var (
 	easeOverlayOut  = ui.CubicBezier(.4, 0, 1, 1)
 	easePopoverOut  = ui.CubicBezier(0, 0, .2, 1)
 	easeStandard    = ui.CubicBezier(.4, 0, .2, 1)
-	easeSearchWidth = ui.CubicBezier(.2, 0, 0, 1)
+	easeEnter       = ui.CubicBezier(.2, 0, 0, 1)
+	easeSearchWidth = easeEnter
 	snappyPressAnim = ui.Animation{
 		Duration: 110 * time.Millisecond,
 		Ease:     ui.EaseOut,
@@ -170,4 +171,62 @@ func ApplyStaleDimming(host ui.Element, stale func() bool) {
 	}), ui.Animate(&ui.Transition{Opacity: true, Animation: ui.Animation{
 		Duration: 140 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true,
 	}}))
+}
+
+// Desktop motion timings. Keep independent layers concurrent and paint-only.
+const (
+	motionPress      = 60 * time.Millisecond
+	motionReveal     = 80 * time.Millisecond
+	motionToolbar    = 100 * time.Millisecond
+	motionSidebar    = 120 * time.Millisecond
+	motionNavigation = 160 * time.Millisecond
+	quickCopyDwell   = 120 * time.Millisecond
+)
+
+func motion(duration time.Duration) ui.Animation {
+	return ui.Animation{Duration: duration, Ease: easeEnter}
+}
+
+// NewRailPosition belongs to the window, outside the replaceable workspace.
+// A negative position means no top item was previously selected.
+func NewRailPosition() *ui.Animated {
+	return ui.NewAnimated(-1, ui.Animation{Duration: motionNavigation, Ease: ui.CubicBezier(.3, 0, .1, 1)})
+}
+
+func enterProgress(duration time.Duration) *ui.Animated {
+	progress := ui.NewAnimated(0, motion(duration))
+	progress.Set(1)
+	return progress
+}
+
+// Mount only the destination. Keep some ink on screen from the first frame
+// so fast repeated navigation never produces a blank workspace.
+func (l *splitLayout) startEntry() {
+	if !l.props.EnterWorkspace || l.context.Preferences().ReduceMotion {
+		return
+	}
+	l.heading = enterProgress(motionToolbar)
+	l.sidebar = enterProgress(motionSidebar)
+	l.panes = enterProgress(motionNavigation)
+}
+
+func entryOpacity(progress *ui.Animated) float32 {
+	if progress == nil {
+		return 1
+	}
+	return .35 + .65*progress.Get()
+}
+
+func fadeEntry(el ui.Element, progress *ui.Animated) ui.Element {
+	if progress != nil {
+		el.Style(ui.LiveOpacity(func() float32 { return entryOpacity(progress) }))
+	}
+	return el
+}
+
+func (l *splitLayout) enterPanes(el ui.Element) ui.Element {
+	if l.panes != nil {
+		el.Style(ui.LivePose(func() s.Transform { return s.Transform{Y: 4 * (1 - l.panes.Get())} }))
+	}
+	return fadeEntry(el, l.panes)
 }

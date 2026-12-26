@@ -48,18 +48,13 @@ jobs:
           }
           winget validate --manifest dist/channel/winget
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Submit manifests using WinGetCreate
+      - name: Install the YAML reader for existing WinGet manifests
+        run: python -m pip install PyYAML==6.0.3
+      - name: Submit verified manifests from the upstream commit
         if: steps.release.outputs.publish == 'true'
-        shell: pwsh
         env:
-          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
-        run: |
-          if (-not $env:WINGET_CREATE_GITHUB_TOKEN) { throw 'WINGET_TOKEN is required' }
-          python tools/release/package_channel.py check-current --manifest dist/channel/release-manifest.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
-          .\wingetcreate.exe submit (Resolve-Path dist/channel/winget).Path --no-open
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: python tools/release/windows_submission.py winget
       - if: ${{ !cancelled() && steps.release.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:

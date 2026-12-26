@@ -5,6 +5,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cue"
+	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackui"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
@@ -39,11 +40,11 @@ func runOverlayPreview(page string) error {
 }
 
 func cuePreview(receiving bool) (int, int, func()) {
-	state := cue.PillState{Language: "zh-CN", Shortcut: "Space", Progress: 0.7}
+	state := cuehelper.PillState{Language: "zh-CN", Shortcut: "Space", Progress: 0.7}
 	if receiving {
-		state.Receive = &cue.ReceiveSnapshot{
+		state.Receive = &cuehelper.ReceiveSnapshot{
 			OperationID:   "preview-transfer",
-			Phase:         cue.ReceivePhaseReceiving,
+			Phase:         cuehelper.ReceivePhaseReceiving,
 			PeerName:      "MacBook Pro",
 			ContentKind:   "file",
 			FileCount:     3,

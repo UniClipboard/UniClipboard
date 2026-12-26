@@ -108,7 +108,7 @@ Select **Performance** in the left sidebar of **Audit Log** to inspect CPU, memo
 - **Chart gaps**: A blank CPU interval means no sample was collected; memory charts also break when older samples use a different metric or a reading is unavailable. A blank interval does not mean zero usage. Lua and built-in plugin activity uses elapsed callback time.
 - **Background performance without GUI**: Switch between **All Periods** and **Latest Period**, or click any session block in **Background Session Timeline** to inspect an individual period (hover to preview its summary; click again to return).
   - The background total and resource breakdown cover the service, Helper, and [Quick Panel](./quick-panel). After Quick Panel exits, it counts as zero toward background CPU and memory averages at valid sample points, while peaks and sample counts keep actual readings.
-  - [Action Cue](./action-cue) and [Floating Stack](./quick-panel#floating-stack-sequential-paste) appear separately as short-lived processes.
+  - Helper usage includes [Action Cue](./action-cue) when Helper draws the pill. A standalone Cue and [Floating Stack](./quick-panel#floating-stack-sequential-paste) appear as separate processes.
 - **Shared storage cap**: Performance samples and clipboard traces share the same local audit segments, one retention period, and a **512 MiB** cap. Disk pressure can remove older data before the selected retention period ends.
 
 <Callout type="info" title="Advanced details: OS memory metrics">

@@ -23,6 +23,8 @@ paths:
   - app/desktop/internal/notifications
   - app/desktop/internal/cue
   - app/desktop/internal/cuehelper
+  - app/desktop/internal/cuenative
+  - internal/waylandwire
   - app/desktop/internal/quickpanel
   - app/desktop/internal/stackhelper
   - app/desktop/internal/stackui
@@ -31,6 +33,9 @@ paths:
   - app/desktop/cmd/unic-helper
   - app/desktop/internal/desktophost
   - app/desktop/internal/helper
+  - app/desktop/internal/resident
+  - app/desktop/internal/nativekey
+  - app/desktop/internal/xdgportal
   - app/desktop/build
   - app/desktop/internal/desktopimage
   - app/desktop/prototype/helper
@@ -185,11 +190,41 @@ history do not trigger playback.
 
 ## Action Cue
 
+Apply the [Helper UI idle memory rule](#helper-ui-idle-memory) whenever
+Cue is hidden, including while another interaction suppresses it.
+
 Helper uses the notification event stream (`cue.updated`, `cue.cleared`, and
 `operations`) to reconcile the current Cue slot and active inbound receive
-transfers with the local service. The on-demand Cue role shows a non-activating
-44 DIP Floating Pill window and limits pointer input to the visible pill. For
-inbound file/directory transfers or payloads at or above 256 KiB, Cue displays
+transfers with the local service. Helper draws the confirmed state in a
+non-activating 44 DIP window. It limits pointer input to the visible pill.
+The same native session handles replacement, hover and progress. A new
+slot invalidates a pending click. Closing a slot releases its shortcut and
+drawing resources. An action that has already consumed its slot can finish
+after the window closes.
+
+Both views use the Cue controller's width. The first frame opens at the
+estimated width of 180–640 DIP, subject to the available display area.
+Each transfer reserves space for percentages and byte counts. Updates
+within the same operation and phase keep the target width and any running
+transition, even when the total becomes known or a unit changes.
+
+A new operation, terminal state or action may resize the capsule. A
+language or shortcut change can also resize an action. Each transition
+starts at the current width and uses `cubic-bezier(0.22, 1, 0.36, 1)` over
+360 ms. The close control follows the right edge. The expanding body
+reveals action labels at their final layout widths.
+
+`unic-desktop --cue` asks a running Helper to reconcile the service state.
+When no Helper owns the profile, the launcher can still display a standalone
+Cue with the existing service. `--cue-trigger` continues to invoke the
+service directly. The [service slot](../contracts/local-service-plugins-contract.md#action-cue-slot)
+owns the ID, expiration and atomic trigger. The launcher checks the
+background lock again after acquiring the standalone role. A Helper
+starting later asks that owner to yield and waits for its role lock.
+Only one Cue surface can own the profile. A transfer can hand its active
+send notice to the new owner.
+
+For inbound file/directory transfers or payloads at or above 256 KiB, Cue displays
 live receive progress (source device, content category, determinate/indeterminate
 bar, and byte progress, without exposing filenames or clipboard text) with a
 discard button (`POST /v1/operations/{id}/discard`). On completion, if a
@@ -198,24 +233,25 @@ morphs in place (width + cross-fade) into the Action Cue; otherwise it holds the
 completed status briefly and dismisses. When the Quick Panel queues an explicit
 outbound **Send to** request (`quickPanel.send`, `POST /v1/submissions` with
 `async=true`), it hands off a `cuehelper.SendNotice` to Helper (`send-cue`, with
-standalone fallback launching `--role cue` directly) and hides the panel. Cue
-reconciles the send operation over `/v1/events` + `/v1/operations`: fast/short
-sends display a brief green completion pill ("已发送到 …" / "Sent to …") for
+a standalone fallback that refreshes an existing Cue or starts `--role cue`)
+and hides the panel. Helper keeps the latest pending notice for up to
+15 seconds. Cue reconciles the send operation over `/v1/events` and
+`/v1/operations`. Short sends display a green completion pill ("已发送到 …" / "Sent to …") for
 1.6s, while slower/large sends display live determinate or indeterminate upload
 progress with a cancel button (`DELETE /v1/submissions/{request_id}`) before
 transitioning to the completion or failure pill. Helper preserves pending send
 notices across Quick Panel dismissal suppression and registers its Cue shortcut
-only for a confirmed visible Action Cue slot (never during receive or send
-progress), releasing the shortcut when that slot clears, hides, expires, or is
-replaced. A
-pointer action can complete after the service consumes its slot and broadcasts
-the clear event. On Windows, the shortcut and pointer action share the reveal
-executor. It quotes the validated path separately from Explorer's `/select,`
-switch so Explorer selects received items whose paths contain spaces.
+only after a matching action is visible. Opening Quick Panel or Stack
+suppresses Cue. When both close, Helper reads the current service state.
+On Windows, the shortcut and pointer action share the reveal executor.
+Explorer receives a separately quoted path with `/select,`. For a custom
+file manager, the shell opens the parent directory.
 Settings > Quick Panel exposes `desktop.cue.*` (including
 `allow_local_copy`, defaulting to false) and the six host-owned Quick Open
 toggles (`desktop.quick_open.*`), while the Plugins workspace excludes host Quick
 Open from the built-in plugin list.
+
+## Resident Helper
 
 On macOS, Windows and Linux, Desktop starts `unic-helper --role helper`. Helper and the
 previous `tray` role share the profile's kernel lock. On upgrade the new build
@@ -248,12 +284,53 @@ startup, IPC payloads, clipboard adapters and resource reporting.
 lifetime. The packaged launcher delegates the resident role to its verified
 companion. An unpaired Helper command cannot start a session.
 
-The shortcut host and window decoration share display detection in
-`internal/display`. Cue admission and host actions live in `internal/cuehelper`.
-Only the window process imports the Cue renderer. The resident image excludes
-BoardUI, application window composition, search, SQL driver registration, plugin execution
-and telemetry exporters. It retains the full translation catalogue, native
+The Helper owns one native event loop in `internal/resident`. AppKit provides
+the macOS menu bar item, menu and Carbon shortcut dispatch. Windows uses a
+hidden top-level window, notification area icon and registered hotkeys. It
+restores the icon after Explorer restarts. Linux serves a StatusNotifierItem
+and DBusMenu on the session bus and registers again when the panel returns.
+The common tray controller owns the current menu, pending count and action
+routes. Primary activation opens the main window. On macOS the menu attaches
+only during a secondary click. macOS and Windows keep the targets for the
+open menu. Linux assigns new IDs to a replacement menu and ignores events
+from earlier revisions.
+A missing tray host does not disable the rest of the Helper.
+
+`internal/nativekey` maps physical shortcut strokes and hold keys to the
+platform keyboard. Ordinary global shortcuts and temporary Cue and Stack
+shortcuts share the native registration table. Win+V has a dedicated hook.
+The Windows resident window routes resume and session unlock events to
+the active Win+V binding. Removing the binding releases its session
+notification registration. Presses and recovery retries return to the
+resident event thread and check the binding and hook identities there.
+Wayland uses a portal session for persistent bindings. The Helper identifies
+Wayland from `WAYLAND_DISPLAY` or `XDG_SESSION_TYPE`.
+
+Cue admission and host actions live in `internal/cuehelper`. The shared
+controller, layout and palette serve both the standalone view and the
+native renderer in `internal/cuenative`. Helper uses an AppKit panel and
+Core Graphics with Core Text on macOS, a layered Win32 window with GDI
+on Windows, and Cairo with Pango on Linux. Linux uses a shaped X11 window
+on a local display or a non-keyboard Wayland layer surface where supported.
+If the display cannot present a safe surface, Helper leaves the shortcut
+unbound.
+
+On macOS the first bitmap renders in parallel with panel creation. Both
+tasks use interactive priority only until the first frame completes or
+fails. Helper releases the bitmap after drawing it. Later countdown frames
+redraw only the close control. On Linux the private font map belongs to
+the visible surface. System libraries may keep mapped pages after the
+surface closes. Include those pages in the idle memory comparison.
+
+The installed Helper excludes MyGo, BoardUI, main GUI composition,
+search, SQL driver registration,
+plugin execution and telemetry exporters. The Helper build uses `unic_client`
+to retain update registration without linking the MyGo installer.
+The Update role in the launcher owns installation.
+The Helper retains the full translation catalogue, native
 tray, notifications, shortcut handling, service supervision and local logs.
+The Helper's `unic_client` build shares update ownership checks but excludes
+the MyGo installer in `appupdates/install.go`. The launcher handles installation.
 It honors explicit runtime settings. The default Helper uses one Go execution
 slot and a smaller heap growth target. Only macOS applies allocator hints.
 
@@ -272,13 +349,18 @@ covers the entire Linux ELF file. It accounts for the native code signing
 fields on macOS and Windows. A missing, replaced or inconsistent member fails
 verification. The live IPC checks still use the complete file digest, OS peer
 PID, expected executable path, role and canonical profile. Only the installed
-Helper owns the Helper lock. The launcher image owns GUI, Quick Panel, Cue,
+Helper owns the Helper lock. The launcher image owns the role locks for GUI, Quick Panel, standalone Cue,
 Stack and Update. A matching installation suffices for standalone Quick Panel
 with an existing service, without a running Helper. See the
 [macOS sampling procedure](../../app/desktop/prototype/helper/README.md)
 and [Helper memory check](desktop-benchmark.md#macos-helper-memory-gate).
 The service protocol stays unchanged. [Release packages](releases.md) install
 both executables and the receipt together.
+
+During final shutdown, Helper asks the GUI, Quick Panel, standalone Cue
+and Stack to quit independently under one eight-second deadline. A GUI
+that disconnects or rejects the request cannot block the other requests.
+Restart and update preparation still report close failures to the caller.
 
 On Unix, Desktop binds each role at
 `<canonical profile>/desktop-runtime/<role>.sock`. Each address must leave
@@ -308,6 +390,32 @@ and launches an ephemeral `--role stack` overlay (`desktopprocess.Stack`, render
 or via Quick Panel multi-select's `⌘K` action menu) hot-reload into the active
 `stackhelper` coordinator without restarting Desktop. See
 [Floating Stack contract](../contracts/desktop-quick-panel-contract.md#floating-stack-desktopstack).
+
+### Helper UI idle memory
+
+Every new or changed host UI interaction must add **near-zero resident
+memory while hidden** on macOS, Windows and Linux. This applies before
+first display, while suppressed and after every dismissal or cancellation.
+The budget measures the extra cost of the interaction above the existing
+Helper with the same triggers enabled.
+
+Keep only the state needed to detect triggers and coordinate pending work.
+Reuse the native event loop. Load UI assets and create rendering resources
+on demand. At dismissal, release the interaction's window, backing buffers
+and drawing caches. Stop its animation timers, polling and rendering workers.
+A late callback must not recreate a dismissed surface.
+
+* **Cue.** Helper creates the native surface only for a visible interaction.
+  Disabling, suppressing, dismissing or expiring the Cue releases its window,
+  stops animation and transfer polling, and drops drawing buffers. The
+  hot path reuses the Helper event stream without starting a Cue child.
+* **Quick Panel hold progress ring.** Reuse the configured key reader.
+  Release, interruption, unbinding or activation can end a hold. When the
+  last pending panel hold ends, release the surface and bitmap and stop the
+  redraw worker. The reader can stay active for the next configured hold.
+
+Verify the [idle memory delta](desktop-benchmark.md#helper-ui-idle-memory-checks)
+separately from the total Helper memory limit.
 
 ## Built-in plugin management
 
@@ -367,7 +475,7 @@ It saves `audit.enabled` through the profile configuration API. The default is o
 The live view creates the workspace on enable. On disable it cancels outstanding
 requests, drops cached results and removes the workspace and shortcut. A user
 viewing Audit Log returns to History. Late replies cannot update a new workspace.
-Resident roles follow profile changes. Helper notifies running Cue and Stack
+Resident roles follow profile changes. Helper notifies running standalone Cue and Stack
 instances to reread the same setting. Disabled roles stop PID lease renewal.
 Remote resource telemetry has its own switches.
 
@@ -404,7 +512,7 @@ The audit view distinguishes a verified clipboard echo from a host block before 
 The **Performance** view reads live and retained samples from `unicd`.
 Its summary, background, trend, and ranking sections share an 18-unit horizontal
 gutter. The ranking table uses an elevated card surface with a distinct border.
-The PR smoke suite checks rendered section edges within one physical pixel at
+The Desktop smoke suite checks rendered section edges within one physical pixel at
 1x and 2x, and samples the table fill and border against the workspace.
 It labels the memory metric by platform: private working set on Windows,
 memory footprint on macOS, and PSS on Linux. It displays unavailable process
@@ -422,9 +530,11 @@ can aggregate older positions while retaining interval statistics. If a malforme
 decreasing timestamps, the Desktop view uses sample order for positions,
 hover, and axis labels instead of drawing a line backward.
 When `audit.enabled` is true, GUI, Helper and Quick Panel register their
-PIDs and renew the registration every 30 seconds. Cue and Stack register
-only after acquiring their process roles. Disabling collection stops renewal. Each role attempts to unregister its own PID before releasing role
-ownership on normal exit. Cue and Stack use the local performance API without
+PIDs and renew the registration every 30 seconds. Standalone Cue and Stack
+register after acquiring their process roles. Disabling collection stops
+renewal. Each process attempts to unregister its own PID on normal exit.
+Standalone Cue releases its role lock before unregistering. Standalone Cue
+and Stack use the local performance API without
 enabling remote resource telemetry. Process registration runs independently of
 telemetry settings.
 
@@ -440,13 +550,53 @@ never shift; the declarative DesignSpec suite enforces zero hover layout shift,
 pixel-change isolation outside the target/overlay, and exact unhover pixel
 restoration. The background total covers `unicd`, Helper and Quick Panel.
 A valid tick contributes zero for an absent Quick Panel. Its peaks and sample
-count describe actual readings. Cue and Stack appear separately as short-lived
-processes.
+count describe actual readings. A Cue drawn inside Helper contributes to
+the Helper reading once. Standalone Cue and Stack processes have separate
+short-lived readings.
 The period includes timestamps and a sample count; it remains available after
 GUI returns or `unicd` restarts. `chart_gaps` marks unobserved service downtime.
 The trend view breaks the line there. It does not draw a measured zero or
 extend an earlier resource value through the gap.
 See the [performance API](../contracts/local-audit-contract.md#local-audit-performance).
+
+## Desktop workspace styling
+
+History, Devices and Plugins share the selected sidebar surface in
+`desktopkit.SidebarSelection`. History and Marketplace keep their search fields
+in their existing locations and share a 32 DIP surface with the same focus and
+hover feedback. Device refresh and plugin update checks use a 28 DIP toolbar
+button that switches to an icon in compact windows.
+
+Device details use dividers inside the device ID, sync path and trusted
+fingerprint sections. Approval panels retain their separate emphasis.
+Device and plugin status badges share semantic colors. Green indicates a
+positive state, blue indicates information or an available update, and
+installed plugins without configuration use a neutral label. Category and
+publisher tags remain distinct from operational status.
+
+Link covers anchor the dark gradient to the title and description so wrapping
+does not move text into the bright part of the image. Marketplace recommendations
+use a shallow tint and reserve artwork space only in wide windows.
+
+## Desktop motion
+
+Use the shared timings in `desktopkit/motion.go` for new main-window interactions.
+Keep layout, hit targets and system controls stable. Start independent effects together.
+Respect Reduce Motion, including when the user changes workspaces repeatedly.
+
+| Interaction | Timing | Behaviour |
+| --- | --- | --- |
+| Rail press | 60 ms | Scale the icon while keeping the hover background unchanged. Commit on click. |
+| Hover | Immediate row highlight, 120 ms dwell, 80 ms reveal | Reserve the timestamp slot. Cancel pending quick copy on exit, menu open or disposal. |
+| Workspace | 100 ms heading and commands, 120 ms sidebar, 160 ms panes | Fade in the destination with up to 4 DIP of vertical travel in the panes. Keep the frame still. |
+| Navigation | 160 ms | Move the selection between adjacent or nonadjacent top items from its current position. Settings stays independently anchored. |
+
+Initial display, same-page updates and resizing do not trigger page entry.
+Keep only the destination tree interactive. Drive paint properties from the UI
+clock and stop at rest. Reduced motion skips interpolation but preserves hover
+intent. Keep the rail position outside the page lifetime in `desktopui/view.go`.
+In the single-item History dock, update the favorite icon and accessible action
+label in place so a fast favorite write does not interrupt the release animation.
 
 ## Main-window decoration
 
@@ -554,7 +704,9 @@ Diagnostic Logs. Diagnostic export results appear in a toast.
 
 Desktop registers an update-capable direct installation or standalone Windows portable archive with the profile's unicd. The service owns the background schedule, manual feed requests, release selection, and existing preferences in `updater.json`. Desktop verifies the signed update manifest returned by unicd before accepting the selected archive. The [release architecture](releases.md) describes source selection and verified downloads. The background schedule continues while the registered service runs in lightweight mode. Settings > About and the tray menu open the same independent Update role for a manual check. The tray forwards actions and reads service status for About. The [local service contract](../contracts/local-service-contract.md#desktop-updates) lists the service endpoints.
 
-Each profile has at most one Update role and one native update window. The window reuses its instance across repeated check requests and main-window close or reopen. Windows requests normal Z-order placement above the active main window while preserving its keyboard focus on a background offer. The Update role presents release notes, manages installation through the mygo updater SDK, and relaunches the Desktop launcher. After archive verification, it coordinates the retirement of Desktop views and any tray-owned service. The profile installation lock blocks a new tray or lightweight service startup during installation. On macOS the Update role holds the lock until quit, when the SDK helper takes over the bundle replacement.
+Each profile has at most one Update role and one native update window. The window reuses its instance across repeated check requests and main-window close or reopen. Windows requests normal Z-order placement above the active main window while preserving its keyboard focus on a background offer. The Update role presents release notes, manages installation through the mygo updater SDK, and relaunches the Desktop launcher. After verification of the full archive or the signed patch and its identity index, it asks for restart permission. It retires Desktop views and any tray-owned service once per approved installation. A fallback after reconstruction failure reuses that approval only within the same installation attempt.
+
+Desktop packaging includes the `mygo_updates` build tag when the package has an update key. The SDK checks the installed build at `App.Run`. It retains the previous version until the first successful start. If that start exits abnormally before confirmation, a subsequent start restores the previous version and records the failed build in the profile. This check cannot detect failures that occur before the SDK starts. The profile installation lock blocks a new tray or lightweight service startup during installation. On macOS the Update role holds the lock until quit, when the SDK helper takes over the bundle replacement.
 
 `desktop.update_channel` defaults to `stable` and applies on the next check. Switching About to `alpha` requires explicit confirmation before saving the preference and checking. Package-manager installations and portable archives on other platforms route About's update check to their package-manager or release-page instructions. The [release architecture](releases.md#native-application-updates) defines signed identity verification and deployment prerequisites.
 
@@ -758,8 +910,9 @@ When pending device or sync-path approval requests exist, the GUI highlights the
 Settings > Appearance exposes `desktop.color_mode` as `system`, `light` or
 `dark` (default `system`) via visual theme cards, alongside `desktop.tray_icon`
 and `desktop.system_window_frame`. The revision-checked configuration path
-persists these host-only preferences. Each native Desktop role sets mygo's
-shared theme source before startup and watches subsequent configuration changes.
+persists these host-only preferences. Window roles set MyGo's theme source
+and watch configuration changes. The macOS Helper updates its AppKit
+appearance. Windows and Linux use the shell's menu theme.
 Main GUI, setup and Quick Panel therefore consume the same saved scheme. The
 [appearance receipt](../exec/desktop-settings-appearance.md) proves configuration
 and production binding behavior; native appearance remains separate acceptance.
@@ -850,6 +1003,7 @@ See the [permission settings receipt](../exec/desktop-settings-shortcuts.md).
 | `history.retention_days` | `180` | Age from record creation; 0 disables the age limit. Applies to existing records. |
 | `history.max_items` | `0` | Limit eligible records; 0 means unlimited. Excluded records do not count. |
 | `history.excluded_tags` | `["favorite"]` | Skip any record with an exact matching tag, including its managed files. An explicit list replaces the default. |
+| `desktop.download_proxy` | `"auto"` | Settings → General → Network. [Download proxy](../contracts/local-service-config-contract.md#download-proxy) for the marketplace, plugin installation and built-in updater. Clear and save to restore automatic routing. |
 | `plugins.mirror_url` | `https://plugins.uniclipboard.app` | HTTPS mirror for the marketplace catalog and plugin downloads, with automatic GitHub fallback. An explicit empty value selects direct GitHub. Applies without restart. |
 
 When automatic cleanup is off, Desktop retains the saved age, item-count and excluded-tag rules but disables their controls. The application storage limit remains editable. Reenabling cleanup makes the retained rules editable again.
@@ -875,7 +1029,9 @@ The saved file and runtime Engine state do not share a transaction.
 `deprecation_warnings` identifies old keys read for compatibility.
 `desktop.mode` applies to the next GUI close. `desktop.start_in_background` applies
 to normal-mode login startup. Neither field requires a restart flag or suppresses manual activation.
-The service only validates and stores desktop settings. It never registers a login item or opens a window.
+Desktop owns login registration and window presentation. The service validates and
+stores these preferences. It also reads the download proxy for marketplace requests
+and Desktop update checks and downloads.
 See [headless architecture](headless.md#desktop-startup-settings) for desktop ownership, actual login status and platform limits.
 An external editor does not share the daemon write mutex; a later external save remains authoritative through the file watcher.
 
@@ -1102,10 +1258,12 @@ The panel submits bounded interaction measurements to the current profile's
 
 Settings > Shortcuts groups actions by where they run. All actions accept
 one or two recorded key combinations. For global actions, the editor also
-offers a single-key hold with a duration in seconds. Suggested holds only
-update the draft. Clicking the key selector again closes its list and keeps
-the editor and draft open. Both modes share validation and the normal settings save
-path. Window navigation, history actions and quick-panel actions read
+offers a single-key hold with a duration in seconds. New holds and suggestions
+start at 0.5 seconds for Quick Panel, including favorites and Windows keep-focus
+mode. Other global actions start at 2 seconds. Editing a saved hold preserves
+its duration. Suggestions only update the draft. Clicking the key selector
+again closes its list and keeps the editor and draft open. Both modes share
+validation and the normal settings save path. Window navigation, history actions and quick-panel actions read
 the current profile preferences.
 
 Quick Panel resolves its shortcuts from `internal/desktopkeys` at each opening.
@@ -1119,9 +1277,8 @@ Search editing keeps priority for selected text and ordinary typing.
 Menu navigation uses the same bindings as the list. Windows keep-focus mode
 only handles keys delivered by the existing listener.
 
-The tray registers each system-wide key
-independently so a conflict on one global shortcut does not block unrelated
-global bindings; any failed global bindings are surfaced per action and per key
+The Helper registers ordinary system-wide keys independently. Wayland
+submits a single set to the portal. Settings reports failed bindings per action and per key
 chip in Settings > Shortcuts (with a retry footer bar and a red-dot indicator on
 the Shortcuts sidebar entry and Activity Rail settings icon), while Settings >
 Quick Panel no longer displays a shortcut registration status or conflict row.
@@ -1141,9 +1298,18 @@ The native overlay takes no focus or pointer input. It closes on release,
 interruption, removal or activation when no other panel hold is pending.
 Drawing uses a small reusable bitmap and starts no window role or animation
 timer. A missing display capability leaves the shortcut active.
+Between holds, the [Helper UI idle memory rule](#helper-ui-idle-memory) applies.
 See the [quick-panel contract](../contracts/desktop-quick-panel-contract.md).
 
-On Wayland, the tray supplies its installed desktop entry ID (`app.uniclipboard.Unic`, aligning `GIO_LAUNCHED_DESKTOP_FILE` when unset so MyGo shares the same identity and session token) on the shared GIO session connection before GTK reads settings from the portal, passes stable action IDs and localized descriptions to `GlobalShortcuts`, and disables dynamic temporary portal shortcut registration in `cuehelper` and `stackhelper` (keeping Action Cue pointer/command triggers and Floating Stack's clickable control bar fallback) so transient overlays do not reopen portal confirmation dialogs. The tray reports the effective bindings from the portal's response. Compositor-managed bindings for Niri, Hyprland and Sway use a separate generated include. The compositor runs the Desktop commands after the user adds the include to its configuration.
+On Wayland the Helper registers the desktop entry ID (`app.uniclipboard.Unic`
+by default) on the same private D-Bus connection that requests global
+shortcuts. Sandboxed installations use their portal identity. The Helper
+groups changes into one binding set with stable action IDs and localized
+descriptions. Replacing the session clears effective bindings until the new
+response arrives. The Helper ignores replies from retired sessions. `internal/xdgportal` supplies
+the request and response handling shared with the separate RemoteDesktop
+paste session. Cue keeps pointer and command triggers. Stack uses its
+clickable control bar. Neither creates temporary portal registrations. Compositor-managed bindings for Niri, Hyprland and Sway use a separate generated include. The compositor runs the Desktop commands after the user adds the include to its configuration.
 Normal mode keeps shortcuts available after the GUI closes. Lightweight mode
 releases all Desktop registrations when only unicd remains.
 
@@ -1168,6 +1334,15 @@ Quick Panel ordered multi-select and built-in text merge live in `app/desktop/in
 
 Floating Stack session coordination (`app/desktop/internal/stackhelper`) runs inside the resident Desktop Helper alongside `cuehelper.Coordinator` on the shared `/v1/events` stream. It handles global empty-stack Toggle (`desktopkeys.ToggleStack`), Quick Panel multi-select handoff (`stack-start` IPC), FIFO persisted-history auto-enqueue with self-write suppression, tail deduplication and 50-item cap, local-only sequential paste dispatch, dynamic session shortcut registration/release, and mutual exclusion with Action Cue (suppressing Cue during both Quick Panel visibility and active Floating Stack sessions via `cuehelper.Coordinator.SetSuppressed`). The global Floating Stack toggle defaults to `⌘⌃C` (`super+ctrl+c`) on macOS and `Ctrl+Alt+C` on Windows and Linux; saved shortcut overrides remain in effect. When active, the Helper launches and syncs the ephemeral `desktopprocess.Stack` (`unic-desktop --stack` / `--role stack`) non-activating transparent overlay (`app/desktop/internal/stackui`), rendering either click-through cursor-following stacked cards with a perched `20×14` direct-painted pixel cat micro-interaction (respecting reduced motion) or the clickable 3-tier bottom control bar fallback when shortcuts, cursor position, or explicit placement are unavailable, exiting on session end to release GPU memory.
 
+Stack requests a local-only write from `unicd`. If Linux reports
+`clipboard_unsupported` while enabling background access, the active Stack
+window performs the local-only copy. It asks the Helper to confirm that the
+selected history ID belongs to a paste in progress. The clipboard commands
+exchange the ID and a one-use marker over private role IPC. Queue snapshots
+travel separately. Failed writes never switch to another clipboard owner.
+The Helper checks clipboard ownership before paste. On Wayland the compositor
+manages focus. Stack cannot identify the foreground application there.
+
 The Helper suppresses Action Cue immediately on Stack activation. For cursor mode it waits for the initial shortcut registration result before launching or syncing the overlay. A failed registration selects the control bar. An explicit control bar preference does not wait for registration.
 
 The Helper remembers history IDs already queued in the current session. Later `EventHistory` notifications for those IDs can update metadata without adding another card. New copies receive new history IDs and still enter the queue in FIFO order.
@@ -1176,7 +1351,7 @@ On Windows, the Stack converts physical pointer and target-window coordinates to
 
 Generation cancellation prevents stale clipboard completions from sending input. Focus checks, held-key waits and input dispatch are bounded; failed or uncertain write completions never inject paste input or automatically replay the write. External blur does not restore focus. Explicit Escape dismissal restores the original target only while unic still owns the foreground. Target names, IDs and clipboard fingerprints remain transient host state and never enter logs or analytics.
 
-macOS uses a nonactivating mygo panel, Accessibility-gated CoreGraphics input, and NSRunningApplication identity. The original application remains frontmost while the panel receives keystrokes. Hiding the panel relinquishes keyboard focus. Windows uses process/window identity and SendInput. It requests target activation while the panel still owns the foreground, then hides the panel and verifies the target again before sending input. The opt-in `toggle-keep-focus` panel is nonfocusable: the Helper watches registered keep-focus shortcuts and buffers panel input for the original foreground window during activation. Both keyboard listeners use dedicated Windows message loops that pump low-level callbacks through GetMessageW even after idle. The panel installs its listener before claiming that input once over private Desktop IPC. A keep-focus opening resets the previous text query before replay, except when recovering a failed merge. Live typing and navigation follow in order. The Windows keyboard hook distinguishes panel commands from Floating Stack paste. Remapped Enter, Escape, Backspace and arrow keys follow the panel’s normal foreground and modifier checks. Lower-integrity events and the panel’s own injected input pass through. Paste verifies that the target is still in the foreground. The Quick Panel never renders inline error alert banners; failed operations leave the panel available (or preserve the multi-select merge queue on reopen after a post-hide paste failure) without displaying an inline error section. Windows restores only a minimized target and preserves the size and placement of a visible target when returning focus. Linux X11 uses checked XGB/XTest requests and EWMH activation. Linux Wayland retains the mygo portal shortcut and Copy (including windowless selection serving after dismissal), and supports automatic paste via compositor-managed focus return plus pure-Go input injection: `zwp_virtual_keyboard_v1` (with standard `libxkbcommon` XKB keymap) on compositors that advertise `zwp_virtual_keyboard_manager_v1` (Niri, Hyprland, Sway, River, Labwc), or `org.freedesktop.portal.RemoteDesktop` (with `persist_mode=2` and a profile-scoped 0600 `restore_token`) on GNOME/KDE and other portal desktops.
+macOS uses a nonactivating mygo panel, Accessibility-gated CoreGraphics input, and NSRunningApplication identity. The original application remains frontmost while the panel receives keystrokes. Hiding the panel relinquishes keyboard focus. Windows uses process/window identity and SendInput. It requests target activation while the panel still owns the foreground, then hides the panel and verifies the target again before sending input. The opt-in `toggle-keep-focus` panel is nonfocusable: the Helper watches registered keep-focus shortcuts and buffers panel input for the original foreground window during activation. Both keyboard listeners use dedicated Windows message loops that pump low-level callbacks through GetMessageW even after idle. The panel installs its listener before claiming that input once over private Desktop IPC. A keep-focus opening resets the previous text query before replay, except when recovering a failed merge. Live typing and navigation follow in order. The Windows keyboard hook distinguishes panel commands from Floating Stack paste. Remapped Enter, Escape, Backspace and arrow keys follow the panel’s normal foreground and modifier checks. Lower-integrity events and the panel’s own injected input pass through. Paste verifies that the target is still in the foreground. The Quick Panel never renders inline error alert banners; failed operations leave the panel available (or preserve the multi-select merge queue on reopen after a post-hide paste failure) without displaying an inline error section. Windows restores only a minimized target and preserves the size and placement of a visible target when returning focus. Linux X11 uses checked XGB/XTest requests and EWMH activation. Linux Wayland uses the Helper’s GlobalShortcuts portal session and supports Copy (including windowless selection serving after dismissal), and supports automatic paste via compositor-managed focus return plus pure-Go input injection: `zwp_virtual_keyboard_v1` (with standard `libxkbcommon` XKB keymap) on compositors that advertise `zwp_virtual_keyboard_manager_v1` (Niri, Hyprland, Sway, River, Labwc), or `org.freedesktop.portal.RemoteDesktop` (with `persist_mode=2` and a profile-scoped 0600 `restore_token`) on GNOME/KDE and other portal desktops.
 
 On Windows, Quick Panel samples the foreground input before opening its window. In caret mode, the host rejects hidden caret locations and selections retained by a read-only document after blur. Without an active text input it uses the pointer. See [Quick Panel placement](../contracts/desktop-quick-panel-contract.md#shortcut-preference).
 
@@ -1188,7 +1363,7 @@ Windows ARM64 native hotkey delivery, panel foreground ownership and Escape targ
 
 ## Desktop acceptance entry
 
-`make desktop-e2e` is the canonical local and CI acceptance entry. Declarative testscript cases live under `app/desktop/e2e/cases`; the generated catalogue is checked during ordinary Go tests. The runner owns source snapshots, binary assembly, private profiles, per-case results and one HTML report. It retains screenshots and continuously sampled window-content recordings for native cases, with source/program/evidence hashes. All 25 former Desktop acceptance entries are migrated into package-local scenario registries. The generated catalogue identifies each case's mode and environment. When selected by the [PR classifier](releases.md#pr-check-trigger-boundaries), PR CI (`pr-checks.yml`) runs the curated smoke suite (`SUITE=smoke`) plus any isolated cases modified in the PR across two duration-balanced shards (twenty-minute budget per job). Nightly CI (`desktop-e2e-nightly.yml`, also callable on demand) runs all ordinary isolated cases in six disjoint duration-balanced shards (thirty-minute budget per job) alongside the timing report and cross-platform native acceptance; full acceptance requires all six shards to pass. View cases retain decodable software-rendered checkpoints. The runner verifies Go JSON events and rejects skipped subcases. Registry/catalogue mismatches fail preflight. Original test entries and standalone scripts are removed.
+`make desktop-e2e` is the canonical local and CI acceptance entry. Declarative testscript cases live under `app/desktop/e2e/cases`; the generated catalogue is checked during ordinary Go tests. The runner owns source snapshots, binary assembly, private profiles, per-case results and one HTML report. Batch smoke shards verify the shared build against the frozen source and keep per-case installations private. The owned service recovery case runs separately from the external service and panel lifecycle checks. It retains screenshots and continuously sampled window-content recordings for native cases, with source/program/evidence hashes. All 25 former Desktop acceptance entries are migrated into package-local scenario registries. The generated catalogue identifies each case's mode and environment. For Desktop changes, PR checks validate the catalogue. [Full checks](releases.md#ten-merged-prs) runs the curated smoke suite and affected isolated cases across four duration-balanced shards with a twenty-minute limit per job. Nightly CI (`desktop-e2e-nightly.yml`, also callable on demand) runs all ordinary isolated cases in six disjoint duration-balanced shards (thirty-minute budget per job) alongside the timing report and cross-platform native acceptance; full acceptance requires all six shards to pass. View cases retain decodable software-rendered checkpoints. The runner verifies Go JSON events and rejects skipped subcases. Registry/catalogue mismatches fail preflight. Original test entries and standalone scripts are removed.
 
 The native script runner sets Simplified Chinese in its private profile so accessibility selectors resolve consistently across host locales. The separate `i18n` case exercises language changes.
 
@@ -1223,9 +1398,9 @@ The tray tooltip displays `Unic` and appends a localized count when device reque
 
 Settings > Appearance > Tray icon presents a visual icon grid offering ten pixel-cat styles (`cat` by default, plus `amber-tabby`, `tuxedo-one-bit`, `pastel-calico`, `voxel-siamese`, `mint-lcd`, `violet-arcade`, `moon-dither`, `tin-robot`, and `golden-shaded`). The Desktop demo keeps its selection in the in-memory configuration endpoint. Legacy `glyph` remains accepted via CLI and TOML. The revision-checked configuration API persists `desktop.tray_icon`. The Desktop file watcher applies the saved preference immediately. `unic config set desktop.tray_icon '"cat"'` and direct TOML edits use the same validation and update path. Invalid values retain the previous valid configuration. The tray applies this preference while it runs. Normal GUI close retains the tray. Lightweight GUI close removes it.
 
-`app/desktop/internal/trayicon` owns geometry, platform palettes and image publication. It uses mygo's existing SVG renderer for the v1 glyph paths and x/image for cat scaling. macOS uses a 44-pixel canvas with a centered 36-pixel template glyph or a 38-pixel full-color non-template cat. Windows uses the system small-icon metric with mygo template contrast for `glyph` and full-color non-template rendering for `cat`. Linux uses 22 pixels, explicit light/dark foreground colors and the v1 KDE/gsettings palette selection for `glyph`, and full-color rendering for `cat`. Theme changes repaint the currently selected style; Linux also checks KDE configuration changes once per second until Desktop shutdown.
+`app/desktop/internal/trayicon` owns geometry, platform palettes and image publication. It uses the generated alpha mask for the original glyph and x/image for scaling. Run `go generate ./app/desktop/internal/trayicon` after changing the source glyph. macOS uses a 44-pixel canvas with a centered 36-pixel template glyph or a 38-pixel full-color non-template cat. Windows uses the system small-icon metric with the taskbar theme foreground for `glyph` and full-color non-template rendering for `cat`. Linux uses 22 pixels, explicit light/dark foreground colors and the v1 KDE/gsettings palette selection for `glyph`, and full-color rendering for `cat`. macOS template images follow AppKit. Windows refreshes the icon on theme, display scale and settings messages. Linux checks KDE palette changes once per second while the Helper runs. Other Linux desktops read the palette when rendering.
 
-Unchanged style preferences do not publish an image. Failed native delivery retains the shown style so the next update can retry. Style changes call only the native image API. Only language changes rebuild translated menus. No state badges or animation are implemented.
+Unchanged style preferences do not publish an image. A failed image update leaves the previous style eligible for retry. Windows retains the icon handle when Explorer is absent at launch and republishes it after Explorer starts. Style changes update the native image. Language, pending requests and update availability determine the menu. The tray image has no state badges or animation.
 
 The [style execution receipt](../exec/desktop-tray-icon-styles.md) records nonvisual acceptance and remaining native tray appearance, DPI, theme-event and open-menu acceptance boundaries.
 

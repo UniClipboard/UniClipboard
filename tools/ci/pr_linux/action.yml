@@ -1,0 +1,22 @@
+name: Prepare Ubuntu test dependencies
+description: Reuse Ubuntu packages on the same hosted image revision.
+inputs:
+  profile:
+    description: fonts or desktop
+    default: fonts
+runs:
+  using: composite
+  steps:
+    - id: image
+      shell: bash
+      run: echo "version=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v4
+      if: "!contains(steps.image.outputs.version, 'unknown')"
+      with:
+        path: ${{ runner.temp }}/ubuntu-deps
+        key: ubuntu-deps-${{ steps.image.outputs.version }}-${{ runner.arch }}-${{ inputs.profile }}-${{ hashFiles('app/desktop/e2e/install-ubuntu-deps.sh', 'tools/ci/pr_linux/action.yml') }}
+    - shell: bash
+      env:
+        PROFILE: ${{ inputs.profile }}
+        PACKAGE_DIR: ${{ runner.temp }}/ubuntu-deps
+      run: bash app/desktop/e2e/install-ubuntu-deps.sh "$PROFILE"

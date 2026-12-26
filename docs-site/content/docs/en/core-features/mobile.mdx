@@ -53,6 +53,10 @@ By default, iOS shows a "Allow Paste" prompt every time you switch back to an ap
 
 Switch to the **Unic** keyboard in any supported text field and tap text or links from local history to insert them—**no internet connection or Allow Full Access required**.
 
+Tap **Pinned** to find up to 25 pinned items. Copying 50 new items won’t push older pinned text off this list. **All** combines the 50 most recent items with up to 25 pinned items and shows each item only once. The keyboard displays up to 20 images across both groups.
+
+After inserting several items or spaces, leave the cursor in place and tap **Undo** (the curved left arrow) once for each insertion you want to remove, starting with the most recent. Moving the cursor, selecting text, or switching fields clears the keyboard’s undo history. Unic also disables Undo if it can’t confirm the insertion point, so it won’t delete earlier text by mistake.
+
 When you turn on **Allow Full Access**, the keyboard also runs **live two-way sync while open**:
 
 - **Auto-capture & send**: Automatically reads new text and images from the system clipboard while open, saves them locally, and sends them to online paired devices (never logs external keystrokes).
@@ -177,9 +181,12 @@ After selecting Shizuku, **Ready** appears once the clipboard service connects. 
 
 ### In-App Updates & F-Droid
 
-- If you installed an APK from Unic or GitHub, open **Settings → About → Check for updates**. The default `stable` channel currently offers `arm64-v8a` and `armeabi-v7a`.
-- **For `x86_64` updates**, use the `alpha` channel. Back up important data, then turn on **Settings → About → Update to beta**. Review the risks and tap **Accept risks and enable** to check for updates immediately.
-- Unic follows Android’s preference order to choose a compatible APK from your channel. After downloading it, Unic verifies the SHA-256 checksum and opens the system installer.
+- **Google Play** handles updates for its version of Unic. This version can’t update itself with an APK, so **Settings → About** hides **Check for updates** and **Update to beta**. Testers should use the account they enrolled with. Google may need to review a release before it appears.
+- **APKs from the Unic website or GitHub** still support in-app updates. Open **Settings → About → Check for updates**.
+  - The default `stable` channel offers `arm64-v8a`, `armeabi-v7a`, and `x86_64` APKs. Unic follows Android’s preference order to choose a compatible APK. After downloading it, Unic verifies the SHA-256 checksum and opens the system installer.
+  - To try preview builds, back up important data, then turn on **Settings → About → Update to beta**. Review the risks and tap **Accept risks and enable** to switch to `alpha` and check for updates immediately. This doesn’t enroll you in Google Play testing.
+  - When an update is available, tap **Download (recommended)** or **Download from GitHub**. The dialog shows a progress bar right away and a percentage when available.
+  - Tap **Hide progress** to keep downloading while you use Unic. You can check progress in **Settings → About**. To stop the download, tap the button showing the percentage, then tap **Cancel download**.
 - **[F-Droid](https://f-droid.org/) build**: Updates via F-Droid instead of the in-app updater, supports both QR code and 6-digit code pairing, keeps local diagnostic log export, and disables telemetry uploads by default.
 
 ## Background Suspension & Offline Delivery

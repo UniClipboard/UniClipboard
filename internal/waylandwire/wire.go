@@ -40,9 +40,12 @@ func SocketPath() string {
 }
 
 type Conn struct {
-	uc     *net.UnixConn
-	nextID uint32
-	buf    []byte
+	// WriteTimeout bounds each send for long-lived event readers. Set it
+	// before dispatch. Zero preserves the original socket deadline.
+	WriteTimeout time.Duration
+	uc           *net.UnixConn
+	nextID       uint32
+	buf          []byte
 }
 
 func Dial(path string) (*Conn, error) {
@@ -80,6 +83,11 @@ func (c *Conn) Send(objectID uint32, opcode uint16, payload, oob []byte) error {
 	binary.LittleEndian.PutUint32(msg[0:4], objectID)
 	binary.LittleEndian.PutUint32(msg[4:8], (uint32(size)<<16)|uint32(opcode))
 	copy(msg[8:], payload)
+	if c.WriteTimeout > 0 {
+		if err := c.uc.SetWriteDeadline(time.Now().Add(c.WriteTimeout)); err != nil {
+			return err
+		}
+	}
 	n, oobn, err := c.uc.WriteMsgUnix(msg, oob, nil)
 	if err != nil {
 		return err
@@ -102,11 +110,12 @@ func (c *Conn) BindGlobal(regID, name uint32, iface string, version, newID uint3
 }
 
 func (c *Conn) DiscoverGlobals() (map[string]Global, error) {
-	_, globals, err := c.discoverGlobals()
+	_, globals, err := c.DiscoverRegistry()
 	return globals, err
 }
 
-func (c *Conn) discoverGlobals() (uint32, map[string]Global, error) {
+// DiscoverRegistry keeps the registry ID available to bind advertised globals.
+func (c *Conn) DiscoverRegistry() (uint32, map[string]Global, error) {
 	regID := c.AllocateID()
 	syncID := c.AllocateID()
 	if err := c.Send(DisplayID, OpGetRegistry, EncodeU32s(regID), nil); err != nil {
@@ -127,8 +136,7 @@ func (c *Conn) discoverGlobals() (uint32, map[string]Global, error) {
 }
 
 func (c *Conn) Roundtrip() error {
-	cbID := c.nextID
-	c.nextID++
+	cbID := c.AllocateID()
 	if err := c.Send(DisplayID, OpSync, EncodeU32s(cbID), nil); err != nil {
 		return err
 	}
@@ -145,6 +153,16 @@ func (c *Conn) readUntilCallback(cbID uint32, onEvent func(uint32, uint16, []byt
 		}
 		return false
 	})
+}
+
+// Dispatch handles events until the callback returns true or the connection
+// closes. Long-lived clients use a zero deadline after their initial handshake.
+// Payloads are valid only during the callback. Use a single reader per connection.
+func (c *Conn) Dispatch(deadline time.Time, done func(uint32, uint16, []byte) bool) error {
+	if err := c.uc.SetReadDeadline(deadline); err != nil {
+		return err
+	}
+	return c.readUntilEvent(done)
 }
 
 func (c *Conn) readUntilEvent(done func(uint32, uint16, []byte) bool) error {

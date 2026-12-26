@@ -104,7 +104,7 @@ func runWindowFixture(role desktopprocess.Role, settings *config.Manager) error 
 	var panelBoard *clipboardintegration.PanelClipboard
 	var panelWrites atomic.Int64
 	if role == desktopprocess.QuickPanel {
-		panelBoard = clipboardintegration.NewPanelClipboard(dir, &countingFixtureBoard{base: host.NewBoard(), writes: &panelWrites})
+		panelBoard = clipboardintegration.NewPanelClipboard(dir, &countingFixtureBoard{base: newWindowBoard(), writes: &panelWrites})
 		defer panelBoard.Close()
 	}
 	idle := panelIdleLifetime{

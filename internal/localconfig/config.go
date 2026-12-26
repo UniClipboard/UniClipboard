@@ -22,6 +22,7 @@ import (
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
+	"github.com/uniclipboard/unic/internal/downloadproxy"
 	"github.com/uniclipboard/unic/internal/observability"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinexport"
@@ -107,8 +108,9 @@ func (a ExternalAPI) validate() error {
 	return nil
 }
 
-// Desktop configures the graphical launcher. The service only stores these values.
+// Desktop configures the graphical launcher and profile download preferences.
 type Desktop struct {
+	DownloadProxy string `toml:"download_proxy" json:"download_proxy"`
 	ColorMode     string `toml:"color_mode" json:"color_mode"`
 	TrayIcon      string `toml:"tray_icon" json:"tray_icon"`
 	UpdateChannel string `toml:"update_channel" json:"update_channel"`
@@ -627,6 +629,7 @@ func Default() Config {
 			ColorMode:          "system",
 			TrayIcon:           DefaultTrayIcon,
 			UpdateChannel:      "stable",
+			DownloadProxy:      downloadproxy.Automatic,
 			Language:           "",
 			Mode:               "normal",
 			QuickPanelShortcut: defaultQuickPanelShortcut(),
@@ -839,6 +842,9 @@ func (c Config) Validate() error {
 	if !IsValidTrayIcon(c.Desktop.TrayIcon) {
 		return fmt.Errorf("desktop.tray_icon: unsupported style %q", c.Desktop.TrayIcon)
 	}
+	if downloadproxy.Validate(c.Desktop.DownloadProxy) != nil {
+		return errors.New("desktop.download_proxy: expected auto or an HTTP or SOCKS5 endpoint with a port and no credentials")
+	}
 	if c.Desktop.UpdateChannel != "stable" && c.Desktop.UpdateChannel != "alpha" {
 		return errors.New(`desktop.update_channel: must be "stable" or "alpha"`)
 	}
@@ -965,6 +971,7 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # Desktop launcher settings. Mode and background visibility apply on next launch.
 # Login registration is applied by a running normal desktop session.
 # [desktop]
+# download_proxy = "auto"  # Marketplace and Desktop updates only. Use http://host:port or socks5://host:port.
 # update_channel = "stable"  # "stable" or "alpha"; applies on the next update check
 # language = ""  # "zh-CN", "en", "ja", "pt-BR", "ru", "de", or "" for OS language; applies immediately
 # mode = "normal"  # "normal" or "lightweight"

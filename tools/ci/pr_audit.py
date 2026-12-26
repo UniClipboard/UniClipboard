@@ -9,7 +9,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from pr_engine import observe
+from pr_engine import observed_workers
 from pr_owners import ROOT, declarations
 from pr_evidence import check_shard, record_go, save
 from pr_inventory import UI, discover, packages
@@ -29,7 +29,7 @@ def full(file):
         receipt = json.loads(file.read_text())
         if any(p.endswith("/engine") for p in eligible):
             try:
-                receipt["engine_reads"] = observe(ROOT, log, declarations()["engine"]["inputs"])
+                receipt["engine_reads"] = observed_workers(ROOT, log, declarations()["engine"]["inputs"])
             except (OSError, KeyError, ValueError, RuntimeError):
                 receipt["errors"].append("missing or invalid Engine file-access evidence")
     inventory, _ = discover(packages())

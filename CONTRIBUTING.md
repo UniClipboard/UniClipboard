@@ -66,7 +66,9 @@ The hooks run in Bash and require the Go toolchain:
   The lint run disables Go's `-trimpath` flag so its build cache keeps each
   snapshot's cgo source paths separate.
 
-GitHub runs the same baseline lint, incremental strict lint, and formatting checks when you update a pull request.
+GitHub runs [Linux fast checks](docs/architecture/releases.md#pr-check-trigger-boundaries)
+on pull requests. Run affected suites locally. The [ten-PR batch](docs/architecture/releases.md#ten-merged-prs)
+runs repository-wide lint, strict lint across the batch and full integration checks.
 
 ## Submit a change
 

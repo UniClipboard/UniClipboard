@@ -105,7 +105,7 @@ func readSelection(ctx context.Context, supported []string, hostMaxBytes int64, 
 }
 
 func (c *Conn) bindDataDevice() (uint32, error) {
-	registry, globals, err := c.discoverGlobals()
+	registry, globals, err := c.DiscoverRegistry()
 	if err != nil {
 		return 0, err
 	}

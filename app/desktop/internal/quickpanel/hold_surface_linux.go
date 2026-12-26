@@ -3,8 +3,12 @@ package quickpanel
 import (
 	"image"
 	"math"
+	"os"
+	"strconv"
 	"sync"
 
+	"github.com/jezek/xgb"
+	"github.com/jezek/xgb/randr"
 	"github.com/jezek/xgb/shape"
 	"github.com/jezek/xgb/xproto"
 )
@@ -16,14 +20,17 @@ func (p *x11Platform) OpenHoldSurface() *HoldSurface {
 	if p.holdPixelLimit == nil {
 		p.holdPixelLimit = sync.OnceValue(p.initHoldShape)
 	}
-	x, y, display, ok := holdPosition()
-	if !ok {
-		return nil
-	}
 	c := p.conn
-	scale := max(1, int(math.Round(display.ScaleFactor)))
+	scale, _ := strconv.Atoi(os.Getenv("GDK_SCALE"))
+	if scale <= 0 || scale > 8 {
+		scale = 1
+	}
 	n := HoldRingSize * scale
 	if n*n > p.holdPixelLimit() {
+		return nil
+	}
+	x, y, ok := p.holdOrigin(scale)
+	if !ok {
 		return nil
 	}
 	window, err := xproto.NewWindowId(c)
@@ -36,7 +43,7 @@ func (p *x11Platform) OpenHoldSurface() *HoldSurface {
 	}
 	edge := uint16(n)
 	// Inherit the root window's depth and visual.
-	if err := xproto.CreateWindowChecked(c, 0, window, p.root, int16(x*scale), int16(y*scale), edge, edge, 0,
+	if err := xproto.CreateWindowChecked(c, 0, window, p.root, int16(x), int16(y), edge, edge, 0,
 		xproto.WindowClassInputOutput, 0, xproto.CwOverrideRedirect, []uint32{1}).Check(); err != nil {
 		return nil
 	}
@@ -89,6 +96,12 @@ func (p *x11Platform) initHoldShape() int {
 		if format.Depth != 24 || format.BitsPerPixel != 32 {
 			continue
 		}
+		p.hasMonitors = randr.Init(p.conn) == nil
+		for name, atom := range map[string]*xproto.Atom{"_NET_WORKAREA": &p.workArea, "_NET_CURRENT_DESKTOP": &p.currentDesktop} {
+			if r, err := xproto.InternAtom(p.conn, true, uint16(len(name)), name).Reply(); err == nil && r != nil {
+				*atom = r.Atom
+			}
+		}
 		if shape.Init(p.conn) != nil {
 			return 0
 		}
@@ -100,4 +113,53 @@ func (p *x11Platform) initHoldShape() int {
 		return int(setup.MaximumRequestLength) - 6
 	}
 	return 0
+}
+
+// Resolve geometry only at the start of the gesture. X11 coordinates are
+// physical pixels. Preserve the monitor origin when converting logical offsets.
+func (p *x11Platform) holdOrigin(scale int) (int, int, bool) {
+	reply, err := xproto.QueryPointer(p.conn, p.root).Reply()
+	if err != nil || reply == nil || !reply.SameScreen {
+		return 0, 0, false
+	}
+	pt := Point{int(reply.RootX), int(reply.RootY)}
+	screen := xproto.Setup(p.conn).DefaultScreen(p.conn)
+	work := Rect{Width: int(screen.WidthInPixels), Height: int(screen.HeightInPixels)}
+	if p.hasMonitors {
+		if monitors, e := randr.GetMonitors(p.conn, p.root, true).Reply(); e == nil && monitors != nil {
+			for _, mon := range monitors.Monitors {
+				r := Rect{int(mon.X), int(mon.Y), int(mon.Width), int(mon.Height)}
+				if pt.X >= r.X && pt.X < r.X+r.Width && pt.Y >= r.Y && pt.Y < r.Y+r.Height {
+					work = r
+					break
+				}
+			}
+		}
+	}
+	work = p.holdWorkArea(work)
+	x, y := holdPosition(Point{(pt.X - work.X) / scale, (pt.Y - work.Y) / scale}, Rect{Width: work.Width / scale, Height: work.Height / scale})
+	return work.X + x*scale, work.Y + y*scale, true
+}
+
+// Intersect the monitor under the pointer with the active desktop's usable
+// area. A window manager without EWMH still gets the monitor bounds.
+func (p *x11Platform) holdWorkArea(m Rect) Rect {
+	if p.currentDesktop == 0 || p.workArea == 0 {
+		return m
+	}
+	index, err := p.property(p.root, p.currentDesktop)
+	if err != nil || index > math.MaxUint32/4 {
+		return m
+	}
+	r, err := xproto.GetProperty(p.conn, false, p.root, p.workArea, xproto.AtomCardinal, 4*index, 4).Reply()
+	if err != nil || r == nil || r.Format != 32 || len(r.Value) != 16 {
+		return m
+	}
+	x, y := int(int32(xgb.Get32(r.Value))), int(int32(xgb.Get32(r.Value[4:])))
+	w, h := int(xgb.Get32(r.Value[8:])), int(xgb.Get32(r.Value[12:]))
+	work := image.Rect(m.X, m.Y, m.X+m.Width, m.Y+m.Height).Intersect(image.Rect(x, y, x+w, y+h))
+	if work.Empty() {
+		return m
+	}
+	return Rect{work.Min.X, work.Min.Y, work.Dx(), work.Dy()}
 }

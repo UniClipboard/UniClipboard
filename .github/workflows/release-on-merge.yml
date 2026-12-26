@@ -16,7 +16,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  release_gate:
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      startsWith(github.event.pull_request.head.ref, 'release/')
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      source_sha: ${{ github.event.pull_request.merge_commit_sha }}
+
   dispatch:
+    needs: release_gate
     name: Validate and dispatch release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -68,7 +82,6 @@ jobs:
           PLATFORM: ${{ steps.release.outputs.platform }}
           CHANNEL: ${{ steps.release.outputs.channel }}
           VERSION: ${{ steps.release.outputs.version }}
-          ANDROID_TRACK: ${{ steps.release.outputs.android_track }}
         run: |
           case "$PLATFORM" in
             desktop)
@@ -92,8 +105,7 @@ jobs:
                 --ref "$BASE_REF" \
                 -f channel="$CHANNEL" \
                 -f publish=true \
-                -f expected_source="$MERGE_SHA" \
-                -f play_track="$ANDROID_TRACK"
+                -f expected_source="$MERGE_SHA"
               gh workflow run release-ios.yml \
                 --repo "$GITHUB_REPOSITORY" \
                 --ref "$BASE_REF" \
@@ -107,8 +119,7 @@ jobs:
                 --ref "$BASE_REF" \
                 -f channel="$CHANNEL" \
                 -f publish=true \
-                -f expected_source="$MERGE_SHA" \
-                -f play_track="$ANDROID_TRACK"
+                -f expected_source="$MERGE_SHA"
               ;;
             ios)
               gh workflow run release-ios.yml \

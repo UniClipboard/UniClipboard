@@ -1,0 +1,114 @@
+name: Ten merged PRs
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Recover coalesced pushes and process a second boundary after a busy run.
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      release_source:
+        type: string
+        description: Full release commit on main. Leave empty for the ten-merge scheduler or batch recovery.
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ten-merged-prs
+  queue: max
+
+jobs:
+  claim:
+    if: github.repository == 'UniClipboard/UniClipboard' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+      actions: read
+    outputs:
+      source: ${{ steps.batch.outputs.source }}
+      base: ${{ steps.batch.outputs.base }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: batch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SOURCE: ${{ inputs.release_source }}
+        run: python3 -B tools/ci/pr_batch.py claim
+
+  full:
+    needs: claim
+    if: needs.claim.outputs.source != ''
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      security-events: write
+    uses: ./.github/workflows/full-checks.yml
+    with:
+      source_sha: ${{ needs.claim.outputs.source }}
+      base_sha: ${{ needs.claim.outputs.base }}
+
+  packages:
+    needs: claim
+    if: needs.claim.outputs.source != ''
+    uses: ./.github/workflows/package-acceptance.yml
+    with:
+      source_sha: ${{ needs.claim.outputs.source }}
+
+  mobile:
+    needs: claim
+    if: needs.claim.outputs.source != ''
+    uses: ./.github/workflows/check-expo.yml
+    with:
+      source_sha: ${{ needs.claim.outputs.source }}
+
+  nix:
+    needs: claim
+    if: needs.claim.outputs.source != ''
+    uses: ./.github/workflows/check-nix.yml
+    with:
+      source_sha: ${{ needs.claim.outputs.source }}
+
+  vendor:
+    needs: claim
+    if: needs.claim.outputs.source != ''
+    uses: ./.github/workflows/check-nix-vendor.yml
+    with:
+      source_sha: ${{ needs.claim.outputs.source }}
+
+  react:
+    needs: claim
+    if: needs.claim.outputs.source != ''
+    uses: ./.github/workflows/react-doctor.yml
+    with:
+      source_sha: ${{ needs.claim.outputs.source }}
+
+  record:
+    needs: [claim, full, packages, mobile, nix, vendor, react]
+    if: always() && needs.claim.result == 'success' && needs.claim.outputs.source != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Record batch result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SOURCE: ${{ inputs.release_source }}
+          SOURCE_SHA: ${{ needs.claim.outputs.source }}
+          SUCCESS: >-
+            ${{ needs.full.result == 'success' && needs.packages.result == 'success' &&
+                needs.mobile.result == 'success' && needs.nix.result == 'success' &&
+                needs.vendor.result == 'success' && needs.react.result == 'success' }}
+        run: python3 -B tools/ci/pr_batch.py finish

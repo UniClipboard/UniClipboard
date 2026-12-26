@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"runtime"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
 	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/updatewindow"
@@ -41,7 +41,7 @@ type desktopUpdateWindow struct {
 	updateDone <-chan struct{}
 	confirm    chan struct{}
 	savingPref bool
-	candidate  *mygo.Update
+	candidate  *appupdates.Candidate
 
 	// Read and written only by the active installer worker.
 	restoreTray    bool
@@ -121,7 +121,7 @@ func runUpdate(settings *config.Manager) error {
 		}
 		_ = owner.Close()
 	}()
-	host.ConfigureNativeRole(dir, settings.Current().Desktop.ColorMode)
+	configureNativeRole(dir, settings.Current().Desktop.ColorMode)
 	mygo.App.OnWindowAllClosed(mygo.App.Quit)
 	stop := context.AfterFunc(ctx, mygo.App.Quit)
 	defer stop()
@@ -164,18 +164,24 @@ func (u *desktopUpdateWindow) check(user bool) {
 	}()
 }
 
-func (u *desktopUpdateWindow) checkCandidate(ctx context.Context, cached bool) (*mygo.Update, error) {
+func (u *desktopUpdateWindow) checkCandidate(ctx context.Context, cached bool) (*appupdates.Candidate, error) {
 	source := &desktopupdate.DaemonSource{
+		// The tray-owned daemon can exit before full-archive fallback.
+		DownloadProxy: func() (string, error) {
+			if err := u.settings.Reload(); err != nil {
+				return "", err
+			}
+			return u.settings.Current().Desktop.DownloadProxy, nil
+		},
 		Client: u.client, CurrentVersion: u.identity.CurrentVersion, Key: u.identity.PublicKey, Cached: cached,
 	}
 	if runtime.GOOS != "darwin" {
 		source.DirectTarget = runtime.GOOS + "-" + runtime.GOARCH
 	}
-	mygo.Updater.SetSource(&desktopUpdateSource{UpdateSource: source, prepare: u.confirmInstall})
-	return mygo.Updater.Check(ctx)
+	return appupdates.Check(ctx, source)
 }
 
-func (u *desktopUpdateWindow) checked(up *mygo.Update, status api.DesktopUpdateStatus, err error) {
+func (u *desktopUpdateWindow) checked(up *appupdates.Candidate, status api.DesktopUpdateStatus, err error) {
 	u.checking = false
 	if u.user && errors.Is(err, desktopupdate.ErrNoCandidate) {
 		u.check(true)
@@ -317,7 +323,7 @@ func (u *desktopUpdateWindow) download() {
 		}
 		var err error
 		if up != nil {
-			err = up.Install(u.ctx, nil)
+			err = up.Install(u.ctx, u.confirmInstall)
 		}
 		unlock := u.releaseInstall
 		u.releaseInstall = nil
@@ -360,7 +366,7 @@ func (u *desktopUpdateWindow) download() {
 	}()
 }
 
-// The source has verified the archive. Keep the installed files and running
+// The source has verified the selected download. Keep the installed files and running
 // roles in place while the user decides whether to proceed.
 func (u *desktopUpdateWindow) confirmInstall(ctx context.Context) error {
 	var confirm <-chan struct{}
@@ -424,22 +430,4 @@ func (u *desktopUpdateWindow) resumeTray() {
 	if err != nil {
 		host.LogFailure()
 	}
-}
-
-type desktopUpdateSource struct {
-	mygo.UpdateSource
-	prepare func(context.Context) error
-}
-
-// Complete signature verification before the installer may retire any roles.
-func (s *desktopUpdateSource) Open(ctx context.Context, url string) (io.ReadCloser, error) {
-	archive, err := s.UpdateSource.Open(ctx, url)
-	if err != nil {
-		return nil, err
-	}
-	if err = s.prepare(ctx); err != nil {
-		_ = archive.Close()
-		return nil, err
-	}
-	return archive, nil
 }

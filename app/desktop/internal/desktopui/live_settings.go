@@ -11,9 +11,10 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
-	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
+	"github.com/uniclipboard/unic/internal/downloadproxy"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
@@ -143,6 +144,59 @@ func (d *viewState) generalSettings(k desktopkit.Kit) {
 		}, func(_ languageAndDeviceView) { d.languageAndDeviceSettings(k) })
 		d.startupSettings(k)
 		ui.DynamicOn(revision.Get, func(_ uint64) { d.cliInstallSettingsGroup(k) })
+		d.downloadProxySettings(k)
+	})
+}
+
+// Keep drafts mounted when unrelated service snapshots arrive.
+func (d *viewState) downloadProxySettings(k desktopkit.Kit) {
+	type preference struct{ value, language string }
+	ui.DynamicOn(func() preference {
+		d.viewRevision().Get()
+		return preference{d.live.config.Config.Desktop.DownloadProxy, d.currentLanguage()}
+	}, func(p preference) {
+		value := p.value
+		if value == downloadproxy.Automatic {
+			value = ""
+		}
+		draft := ui.NewSignal(value)
+		var validationToast string
+		clearError := func(string) {
+			if validationToast != "" {
+				d.toastDismiss(validationToast)
+				validationToast = ""
+			}
+		}
+		save := func() {
+			if d.live.busy {
+				return
+			}
+			next := strings.TrimSpace(draft.Peek())
+			if next == "" {
+				next = downloadproxy.Automatic
+			}
+			if downloadproxy.Validate(next) != nil {
+				clearError("")
+				validationToast = d.toastError(d.tr("请输入 HTTP 或 SOCKS5 代理地址和端口。请勿包含账号或密码。"))
+				return
+			}
+			cfg := d.live.config.Config
+			if cfg.Desktop.DownloadProxy == next {
+				return
+			}
+			cfg.Desktop.DownloadProxy = next
+			d.saveLiveConfig(cfg)
+			d.publishView()
+		}
+		liveSettingsGroup(k, "downloads", d.tr("网络"), func() {
+			label := d.tr("下载代理")
+			k.SettingsRow(desktopkit.SettingsRowProps{Label: label, Description: d.tr("仅用于插件市场和应用更新。支持 HTTP 和 SOCKS5，留空使用自动设置。")}, nil, func() {
+				ui.Box().Key("download-proxy-address").Style(s.Width(215)).Children(func() {
+					k.TextField(desktopkit.TextFieldProps{Label: label, Value: draft, Placeholder: d.tr("自动"), MaxLength: 512, OnEdit: clearError, OnSubmit: save})
+				})
+				k.Button(d.tr("保存"), desktopkit.ButtonProps{Variant: desktopkit.Primary}).Key("save-download-proxy").OnClick(save)
+			}).Key("download-proxy")
+		})
 	})
 }
 
@@ -804,7 +858,7 @@ func (d *viewState) actionCueSettings(k desktopkit.Kit, cfg *config.Config, save
 				Disabled: l.showBusy() || !cueOn,
 				Items: []desktopkit.SelectItem{
 					{Value: "Space", Label: "Space"},
-					{Value: "Alt+Space", Label: shortcutkey.DisplayLabel("Alt+Space")},
+					{Value: "Alt+Space", Label: nativekey.DisplayLabel("Alt+Space")},
 					{Value: "", Label: d.tr("关闭")},
 				},
 			}).Key("cue-shortcut-select")
@@ -872,7 +926,7 @@ func (d *viewState) quickPanelShortcutPresetRow(k desktopkit.Kit, cfg *config.Co
 			return
 		}
 		items := []desktopkit.SelectItem{
-			{Value: "Ctrl+Alt+V", Label: shortcutkey.DisplayLabel("Ctrl+Alt+V")},
+			{Value: "Ctrl+Alt+V", Label: nativekey.DisplayLabel("Ctrl+Alt+V")},
 			{Value: "Cmd+Ctrl+V", Label: "Command+Ctrl+V"},
 			{Value: "Ctrl+`", Label: "Ctrl+`"},
 			{Value: "CmdOrCtrl+Shift+Space", Label: "Command/Ctrl+Shift+Space"},

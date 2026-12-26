@@ -57,7 +57,16 @@ func (c *Client) CheckDesktopUpdate(ctx context.Context, req DesktopUpdateReques
 
 // OpenDesktopUpdate streams the archive selected by a successful check.
 func (c *Client) OpenDesktopUpdate(ctx context.Context, token string) (io.ReadCloser, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://unic/v1/desktop/update/archive/"+url.PathEscape(token), nil)
+	return c.openDesktopArtifact(ctx, "archive", token)
+}
+
+// OpenDesktopDelta requests only the matching patch bound to this token.
+func (c *Client) OpenDesktopDelta(ctx context.Context, token string) (io.ReadCloser, error) {
+	return c.openDesktopArtifact(ctx, "delta", token)
+}
+
+func (c *Client) openDesktopArtifact(ctx context.Context, kind, token string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://unic/v1/desktop/update/"+kind+"/"+url.PathEscape(token), http.NoBody)
 	if err != nil {
 		return nil, err
 	}

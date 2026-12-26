@@ -610,6 +610,12 @@ is separate from the active production profile.
 
 Without Full Access, the iOS Keyboard Extension reads text and links from the
 local App Group snapshot and inserts them through the active text input.
+The keyboard tracks consecutive text and space insertions for undo. Before
+deleting, it checks the document identity, empty selection and fingerprints
+of the expected text on both sides of the cursor. A mismatch, cursor scrub
+or keyboard dismissal discards the stack. This includes cases where the
+host truncates the expected context. Replacing a selection or joining
+an existing character also clears undo history.
 Full Access enables image clipboard actions, changes to pins, and live sync.
 The iOS main app and keyboard take turns holding the Engine's App Group data
 directory lock. The main app admits its normal Engine startup when iOS reports

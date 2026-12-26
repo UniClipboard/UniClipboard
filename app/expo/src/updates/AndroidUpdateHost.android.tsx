@@ -7,7 +7,15 @@ import {
   useState,
   type PropsWithChildren,
 } from 'react';
-import { AlertDialog, Host, Text, TextButton } from '@expo/ui/jetpack-compose';
+import {
+  AlertDialog,
+  Column,
+  Host,
+  LinearProgressIndicator,
+  Text,
+  TextButton,
+} from '@expo/ui/jetpack-compose';
+import { fillMaxWidth } from '@expo/ui/jetpack-compose/modifiers';
 import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -117,8 +125,8 @@ export function AndroidUpdateHost({ children }: PropsWithChildren) {
 
   const handleDownload = async (update: AndroidUpdateCheckResult, source: AndroidApkSource) => {
     if (isFdroidBuild || isDownloading) return;
-    setDialogOpen(false);
     if (!update.artifact) {
+      setDialogOpen(false);
       showMessage(t('settingsAbout:download.noSuitableApk'), 'error');
       return;
     }
@@ -136,6 +144,7 @@ export function AndroidUpdateHost({ children }: PropsWithChildren) {
         showMessage(t('settingsAbout:download.failed'), 'error');
       }
     } finally {
+      setDialogOpen(false);
       setIsDownloading(false);
       setDownloadProgress(0);
     }
@@ -164,31 +173,62 @@ export function AndroidUpdateHost({ children }: PropsWithChildren) {
         >
           <AlertDialog onDismissRequest={() => setDialogOpen(false)}>
             <AlertDialog.Title>
-              <Text>{t('settingsAbout:download.newVersionTitle')}</Text>
+              <Text>
+                {isDownloading
+                  ? t('settingsAbout:download.latestVersion', { version: dialogUpdate.displayVersion })
+                  : t('settingsAbout:download.newVersionTitle')}
+              </Text>
             </AlertDialog.Title>
             <AlertDialog.Text>
-              <Text>
-                {`${t('settingsAbout:download.latestVersion', {
-                  version: dialogUpdate.displayVersion,
-                })}\n${t('settingsAbout:download.currentVersion', {
-                  version: getInstalledAndroidIdentity().displayVersion,
-                })}${
-                  dialogUpdate.releaseNotes
-                    ? `\n\n${t('settingsAbout:download.releaseNotes', { notes: dialogUpdate.releaseNotes })}`
-                    : ''
-                }`}
-              </Text>
+              {isDownloading ? (
+                <Column modifiers={[fillMaxWidth()]} verticalArrangement={{ spacedBy: 12 }}>
+                  <Text>
+                    {downloadProgress >= 1
+                      ? t('settingsAbout:download.preparingInstall')
+                      : downloadProgress > 0
+                        ? t('settingsAbout:download.downloading', {
+                            percent: Math.floor(downloadProgress * 100),
+                          })
+                        : t('settingsAbout:download.downloadingUpdate')}
+                  </Text>
+                  <LinearProgressIndicator
+                    modifiers={[fillMaxWidth()]}
+                    progress={downloadProgress > 0 ? downloadProgress : null}
+                  />
+                  <Text>{t('settingsAbout:download.progressHint')}</Text>
+                </Column>
+              ) : (
+                <Text>
+                  {`${t('settingsAbout:download.latestVersion', {
+                    version: dialogUpdate.displayVersion,
+                  })}\n${t('settingsAbout:download.currentVersion', {
+                    version: getInstalledAndroidIdentity().displayVersion,
+                  })}${
+                    dialogUpdate.releaseNotes
+                      ? `\n\n${t('settingsAbout:download.releaseNotes', { notes: dialogUpdate.releaseNotes })}`
+                      : ''
+                  }`}
+                </Text>
+              )}
             </AlertDialog.Text>
             <AlertDialog.ConfirmButton>
-              <TextButton onClick={() => void handleDownload(dialogUpdate, 'r2')}>
-                <Text>{t('settingsAbout:download.r2')}</Text>
-              </TextButton>
+              {isDownloading ? (
+                <TextButton onClick={() => setDialogOpen(false)}>
+                  <Text>{t('settingsAbout:download.hideProgress')}</Text>
+                </TextButton>
+              ) : (
+                <TextButton onClick={() => void handleDownload(dialogUpdate, 'r2')}>
+                  <Text>{t('settingsAbout:download.r2')}</Text>
+                </TextButton>
+              )}
             </AlertDialog.ConfirmButton>
-            <AlertDialog.DismissButton>
-              <TextButton onClick={() => void handleDownload(dialogUpdate, 'github')}>
-                <Text>{t('settingsAbout:download.github')}</Text>
-              </TextButton>
-            </AlertDialog.DismissButton>
+            {!isDownloading && (
+              <AlertDialog.DismissButton>
+                <TextButton onClick={() => void handleDownload(dialogUpdate, 'github')}>
+                  <Text>{t('settingsAbout:download.github')}</Text>
+                </TextButton>
+              </AlertDialog.DismissButton>
+            )}
           </AlertDialog>
         </Host>
       ) : null}

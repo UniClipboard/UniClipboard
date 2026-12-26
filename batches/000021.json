@@ -1,0 +1,155 @@
+{
+  "id": "f46db408b26a5bcc",
+  "source": "automatic",
+  "reviewed_at": "2026-12-26T13:20:07+00:00",
+  "prs": [
+    {
+      "pr": 3542,
+      "head": "7dc8dd8c7ec5d64f38d85a303d600c8c15a95929",
+      "merged": "2026-12-25T18:13:06Z",
+      "runs": [
+        {
+          "id": 51818031323,
+          "attempt": 1,
+          "result": "failure"
+        }
+      ]
+    },
+    {
+      "pr": 3553,
+      "head": "eeab740466f5e23403c919396baf0ca87ebe01ef",
+      "merged": "2026-12-25T19:56:22Z",
+      "runs": [
+        {
+          "id": 51839442727,
+          "attempt": 1,
+          "result": "failure"
+        }
+      ]
+    },
+    {
+      "pr": 3547,
+      "head": "fd262b7a82a8d65a86c0623c54a2aa00b5526e49",
+      "merged": "2026-12-25T23:00:33Z",
+      "runs": [
+        {
+          "id": 51844410405,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3537,
+      "head": "43f4844c4e101f21ec07915a0934ead62ed5ba72",
+      "merged": "2026-12-25T23:09:01Z",
+      "runs": [
+        {
+          "id": 51752457799,
+          "attempt": 1,
+          "result": "failure"
+        }
+      ]
+    },
+    {
+      "pr": 3558,
+      "head": "2d41bc541c6981ee287e6b97eac71fb38e296773",
+      "merged": "2026-12-25T23:22:43Z",
+      "runs": [
+        {
+          "id": 51863271026,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3557,
+      "head": "df1a4cc291c362d1e389128c972adce80cec417a",
+      "merged": "2026-12-25T23:27:34Z",
+      "runs": [
+        {
+          "id": 51863029949,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3560,
+      "head": "58027c583529c513764f795af8792bb2f828922d",
+      "merged": "2026-12-25T23:52:27Z",
+      "runs": [
+        {
+          "id": 51866540320,
+          "attempt": 1,
+          "result": "success"
+        },
+        {
+          "id": 51866021658,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3554,
+      "head": "7a8ea9c90364b57ad5142b9f6ab70b063b47bdf9",
+      "merged": "2026-12-26T00:35:51Z",
+      "runs": [
+        {
+          "id": 51868417720,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3561,
+      "head": "e23e894ecd30e15ea61c53ea18d5caeefe7d8fb9",
+      "merged": "2026-12-26T01:50:04Z",
+      "runs": [
+        {
+          "id": 51877326668,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3563,
+      "head": "9a3909202708d795eaac24b859ac9ebf001f0653",
+      "merged": "2026-12-26T05:45:59Z",
+      "runs": [
+        {
+          "id": 51904708386,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "attempt": 1,
+      "change": "Inspect the race-detector logs and fix the underlying failing test or race; keep the affected Desktop design-spec coverage required.",
+      "evidence": "Run 51818031323, Go race tests failed in “Test with race detector” for the UI and design-spec changes; the supplied data gives no failure detail, so no specific code cause is established.",
+      "job": "Go race tests",
+      "kind": "repair",
+      "pr": 3542,
+      "run": 51818031323,
+      "verify": "The affected race-test command passes on the PR head, and existing UI and design-spec shards remain enabled."
+    },
+    {
+      "attempt": 1,
+      "change": "Inspect the failing design-spec test output and repair the regression or test expectation; retain the other design-spec shards.",
+      "evidence": "Run 51818031323, “desktop_designspec / Desktop design specification (other)” failed in “Test design specification with race detector” after this PR expanded contrast evaluation and target coverage; the supplied data does not identify the failing assertion.",
+      "job": "desktop_designspec / Desktop design specification (other)",
+      "kind": "repair",
+      "pr": 3542,
+      "run": 51818031323,
+      "verify": "The other shard passes on the PR head, while laws-light, laws-dark, and the new contrast sweep continue to run."
+    }
+  ],
+  "issue": "https://github.com/UniClipboard/UniClipboard/issues/3576"
+}

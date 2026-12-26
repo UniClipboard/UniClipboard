@@ -124,6 +124,7 @@ type quickPanelState struct {
 	measureText                               func(float32, ui.Span) (float32, float32)
 	stableSatellite                           bool
 	satelliteWidth, satelliteHeight           int
+	previewLayoutHeight                       *ui.Signal[float32]
 	satelliteAnchor                           mygo.Rectangle
 	satelliteMeasuredOK                       bool
 	satelliteMeasuredKey                      qpSatelliteSizeKey
@@ -572,9 +573,17 @@ func (p *quickPanelState) schedulePreview() {
 		return
 	}
 	p.pendingPreview = e.id
-	delay := 500 * time.Millisecond
-	if p.expanded {
+	var delay time.Duration
+	switch {
+	case !p.expanded:
+		delay = 500 * time.Millisecond
+	case p.previewLayoutHeight == nil:
 		delay = 120 * time.Millisecond
+	case p.keyboard:
+		delay = 16 * time.Millisecond
+	default:
+		// Filter brief pointer crossings before loading another preview.
+		delay = 50 * time.Millisecond
 	}
 	p.previewDue = p.panelNow().Add(delay)
 }

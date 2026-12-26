@@ -615,7 +615,8 @@ and Simulator. The host resolves the Engine profile, incoming shares and
 keyboard snapshots from that container. The production legacy import group
 is separate from the active production profile.
 
-Without Full Access, the iOS Keyboard Extension reads text and links from the
+The iOS Keyboard Extension targets iOS 16.4, matching the host app.
+Without Full Access, it reads text and links from the
 local App Group snapshot and inserts them through the active text input.
 The keyboard tracks consecutive text and space insertions for undo. Before
 deleting, it checks the document identity, empty selection and fingerprints

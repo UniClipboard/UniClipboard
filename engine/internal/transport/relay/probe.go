@@ -75,7 +75,7 @@ func (s *send) probe(parent, httpCtx context.Context, workers int) (bool, string
 		if !qualified {
 			// A terminal receipt can race with a failed write or session closure.
 			if receipt == "" {
-				receipt = s.drain()
+				receipt = s.probeReceipt()
 			}
 			s.Close()
 		}
@@ -99,7 +99,8 @@ func (s *send) tryProbe(ctx, httpCtx context.Context, workers int) (bool, string
 	s.merge(s.offer.HaveBitmap)
 	state := s.chunks.Snapshot()
 	if relaycrypto.CountBits(state.Verified, s.chunks.count) == s.chunks.count {
-		return false, rpc.ReceiptRemoteReceived
+		// A full bitmap proves staging, not receive admission.
+		return false, ""
 	}
 	index := s.selectChunk(state)
 	if index < 0 {
@@ -135,7 +136,7 @@ func (s *send) tryProbe(ctx, httpCtx context.Context, workers int) (bool, string
 			s.chunks.VerifyChunk(index)
 			s.hybrid = true
 			s.progress(nil)
-			return s.qualifies(httpCtx, index, elapsed, workers), ""
+			return s.qualifies(httpCtx, index, elapsed, workers)
 		case <-s.recordsClosed:
 			return false, ""
 		case <-ctx.Done():
@@ -146,14 +147,19 @@ func (s *send) tryProbe(ctx, httpCtx context.Context, workers int) (bool, string
 
 func (s *send) recordChunkAck(ack plugin.RelayChunkAck) string {
 	s.merge(ack.HaveBitmap)
-	switch ack.Status {
-	case wire.RelayChunkAckCompleted:
-		return rpc.ReceiptRemoteReceived
-	case wire.RelayChunkAckDiscarded:
+	if ack.Status == wire.RelayChunkAckDiscarded {
 		return rpc.ReceiptRemoteDiscarded
-	default:
-		return ""
 	}
+	return ""
+}
+
+// Older receivers can report a completed chunk set before the receive
+// commits. Only a clip acknowledgement can establish remote receipt.
+func (s *send) probeReceipt() string {
+	if receipt := s.drain(); receipt != "" {
+		return receipt
+	}
+	return Receipt(s.Poll())
 }
 
 // Prefer an idle missing chunk, then an in-flight chunk, then a committed
@@ -182,32 +188,35 @@ func (s *send) selectChunk(state Snapshot) int {
 }
 
 // Re-evaluate a still-fresh verified probe without uploading another chunk.
-func (s *send) qualifies(ctx context.Context, index int, elapsed time.Duration, workers int) bool {
+func (s *send) qualifies(ctx context.Context, index int, elapsed time.Duration, workers int) (bool, string) {
 	fresh := time.NewTimer(probeTimeout)
 	tick := time.NewTicker(25 * time.Millisecond)
 	defer tick.Stop()
 	defer fresh.Stop()
 	if s.faster(index, elapsed, workers) {
-		return true
+		return true, ""
 	}
 	for {
 		select {
 		case <-ctx.Done():
-			return false
+			return false, ""
 		case <-fresh.C:
-			return false
+			return false, ""
 		case <-s.recordsClosed:
+			if receipt := s.probeReceipt(); receipt != "" {
+				return false, receipt
+			}
 			s.Close()
 			if ctx.Err() != nil || !s.waitSession(ctx, chunkReceipt) {
-				return false
+				return false, ""
 			}
 			s.Bind()
 			if !s.BindRecords() {
-				return false
+				return false, ""
 			}
 		case <-tick.C:
 			if s.faster(index, elapsed, workers) {
-				return true
+				return true, ""
 			}
 		}
 	}

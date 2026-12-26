@@ -112,7 +112,11 @@ func (s *send) run(ctx context.Context) (Result, error) {
 			return Result{}, ctx.Err()
 		}
 		if err != nil && !s.canSwitch(offerOnly) {
-			return Result{}, err
+			// The failed HTTP batch may have raced with a probe losing its
+			// session. Allow the replacement to recover without another probe.
+			if !s.probed || s.switches >= s.maxSwitches || !s.waitSession(ctx, offerOnly) {
+				return Result{}, err
+			}
 		}
 		if !qualified && err == nil {
 			continue

@@ -34,7 +34,10 @@ type handoffProbeTestPlugin struct {
 	probeWriteError    bool
 	probeAttempted     chan struct{}
 	probeDisconnected  chan struct{}
-	bufferedDiscard    chan plugin.RelayChunkAck
+	probeAcks          chan plugin.RelayChunkAck
+	bufferedStatus     string
+	loseSessionOnWrite bool
+	reconnecting       atomic.Bool
 	failNextOffer      atomic.Bool
 	chunkDelay         time.Duration
 	offerCalls         atomic.Int32
@@ -42,6 +45,10 @@ type handoffProbeTestPlugin struct {
 }
 
 func (p *handoffProbeTestPlugin) PeerHandoffCaps(peerID string) (connected, handoffCap, clipAckCap, chunkAckCap bool) {
+	if p.reconnecting.Swap(false) {
+		// Only the first capability check sees the session replacement.
+		return false, false, false, false
+	}
 	connected, handoffCap, clipAckCap, chunkAckCap = p.Plugin.PeerHandoffCaps(peerID)
 	if p.disableChunkAckCap.Load() {
 		chunkAckCap = false
@@ -74,9 +81,13 @@ func (p *handoffProbeTestPlugin) SendRelayChunk(ctx context.Context, peerID, tra
 	err := p.Plugin.SendRelayChunk(ctx, peerID, transferID, index, ciphertext)
 	if attempt == 1 && err == nil {
 		// A transport failure can arrive after the peer received the bytes.
-		if p.bufferedDiscard != nil {
-			p.bufferedDiscard <- plugin.RelayChunkAck{TransferID: transferID, Index: index, Status: wire.RelayChunkAckProgress}
-			p.bufferedDiscard <- plugin.RelayChunkAck{TransferID: transferID, Index: index, Status: wire.RelayChunkAckDiscarded}
+		if p.loseSessionOnWrite {
+			p.reconnecting.Store(true)
+			return rpc.NewError(rpc.CodeUnavailable)
+		}
+		if p.probeAcks != nil {
+			p.probeAcks <- plugin.RelayChunkAck{TransferID: transferID, Index: index, Status: wire.RelayChunkAckProgress}
+			p.probeAcks <- plugin.RelayChunkAck{TransferID: transferID, Index: index, Status: p.bufferedStatus}
 			return rpc.NewError(rpc.CodeUnavailable)
 		}
 		if p.probeWriteError {
@@ -94,8 +105,8 @@ func (p *handoffProbeTestPlugin) RegisterRelayChunkAckWaiter(peerID, transferID 
 		return nil, nil, func() {}, false
 	}
 	ch, done, cleanup, ok := p.Plugin.RegisterRelayChunkAckWaiter(peerID, transferID)
-	if ok && p.bufferedDiscard != nil {
-		return p.bufferedDiscard, done, cleanup, true
+	if ok && p.probeAcks != nil {
+		return p.probeAcks, done, cleanup, true
 	}
 	if ok && p.probeDisconnected != nil && p.chunkCalls.Load() == 0 {
 		return nil, p.probeDisconnected, cleanup, true
@@ -290,7 +301,7 @@ func TestHybridRelay0040DuplicateProbeAckAbandonsProbe(t *testing.T) {
 }
 
 func TestHybridRelay0040InterruptedProbeKeepsRelay(t *testing.T) {
-	for _, fault := range []string{"disconnect", "write-error", "buffered-discard"} {
+	for _, fault := range []string{"disconnect", "write-error", "buffered-discard", "staged-only"} {
 		t.Run(fault, func(t *testing.T) { testInterruptedProbe(t, fault) })
 	}
 }
@@ -332,8 +343,13 @@ func testInterruptedProbe(t *testing.T, fault string) {
 		probePlugin.probeDisconnected = make(chan struct{})
 	case "write-error":
 		probePlugin.probeWriteError = true
-	case "buffered-discard":
-		probePlugin.bufferedDiscard = make(chan plugin.RelayChunkAck, 2)
+	case "buffered-discard", "staged-only":
+		probePlugin.probeAcks = make(chan plugin.RelayChunkAck, 2)
+		probePlugin.bufferedStatus = wire.RelayChunkAckDiscarded
+		if fault == "staged-only" {
+			// Older peers can report completed before admitting the file.
+			probePlugin.bufferedStatus = wire.RelayChunkAckCompleted
+		}
 	}
 	a := startRelayTestEngineWithPlugin(t, "PhoneDupProbe", ts.URL, true, 20<<20, probePlugin, engine.Options{})
 	b := startRelayTestEngine(t, "MacDupProbe", ts.URL, true, 20<<20, trB)
@@ -378,6 +394,9 @@ func testInterruptedProbe(t *testing.T, fault string) {
 		op, err := a.GetOperation(ctx, opID)
 		if err != nil || !op.Done() || len(op.Targets) != 1 {
 			return false
+		}
+		if fault == "staged-only" && op.Targets[0].ReceiptStage == engineapi.ReceiptStageRemoteReceived {
+			t.Fatal("a chunk acknowledgement alone was reported as a receive commit")
 		}
 		if fault == "buffered-discard" {
 			if op.Targets[0].State != engineapi.TargetDiscarded || op.Targets[0].ReceiptStage != engineapi.ReceiptStageRemoteDiscarded {
@@ -485,14 +504,18 @@ func TestHybridRelay0040PeerWithoutChunkAckCapKeepsRelay(t *testing.T) {
 // Relay failure can still recover over an authorized P2P session with
 // CapRelayHandoff even without CapRelayChunkAck.
 func TestHybridRelay0040TerminalRelayFailureRecoversViaP2P(t *testing.T) {
-	testHybridRelay0040TerminalRelayFailure(t, false)
+	testHybridRelay0040TerminalRelayFailure(t, false, false)
 }
 
 func TestHybridRelay0040TerminalRelayFailureKeepsP2PProbe(t *testing.T) {
-	testHybridRelay0040TerminalRelayFailure(t, true)
+	testHybridRelay0040TerminalRelayFailure(t, true, false)
 }
 
-func testHybridRelay0040TerminalRelayFailure(t *testing.T, activeProbe bool) {
+func TestHybridRelay0040TerminalRelayFailureWaitsForReplacement(t *testing.T) {
+	testHybridRelay0040TerminalRelayFailure(t, true, true)
+}
+
+func testHybridRelay0040TerminalRelayFailure(t *testing.T, activeProbe, replaceSession bool) {
 	t.Helper()
 	ctx := context.Background()
 	srv := relayserver.New(relayserver.Config{MaxTransferBytes: 20 << 20})
@@ -554,6 +577,7 @@ func testHybridRelay0040TerminalRelayFailure(t *testing.T, activeProbe bool) {
 	}
 	probePlugin := &handoffProbeTestPlugin{Plugin: tailcat.NewOn(trA)}
 	probePlugin.disableChunkAckCap.Store(!activeProbe)
+	probePlugin.loseSessionOnWrite = replaceSession
 	a := startRelayTestEngineWithPlugin(t, "PhoneRelayFail", ts.URL, true, 20<<20, probePlugin, engine.Options{})
 	b := startRelayTestEngine(t, "MacRelayFail", ts.URL, true, 20<<20, trB)
 	aID, bID := pairAndConnect(t, a, b)
@@ -645,6 +669,9 @@ func testHybridRelay0040TerminalRelayFailure(t *testing.T, activeProbe bool) {
 			return false
 		}
 		tg := op.Targets[0]
+		if replaceSession && tg.State != engineapi.TargetSent {
+			t.Fatalf("recovery stopped before session replacement: %s", tg.State)
+		}
 		return tg.State == engineapi.TargetSent &&
 			tg.TransportRoute == engineapi.RouteHybrid &&
 			tg.ReceiptStage == engineapi.ReceiptStageRemoteReceived

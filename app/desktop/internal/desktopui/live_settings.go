@@ -142,9 +142,9 @@ func (d *viewState) generalSettings(k desktopkit.Kit) {
 				language: d.currentLanguage(), deviceName: d.deviceName, showBusy: d.live.showBusy(),
 			}
 		}, func(_ languageAndDeviceView) { d.languageAndDeviceSettings(k) })
-		d.downloadProxySettings(k)
 		d.startupSettings(k)
 		ui.DynamicOn(revision.Get, func(_ uint64) { d.cliInstallSettingsGroup(k) })
+		d.downloadProxySettings(k)
 	})
 }
 

@@ -17,8 +17,12 @@ installed() {
 if installed; then exit 0; fi
 if [[ -n ${PACKAGE_DIR:-} ]]; then
   mkdir -p "$PACKAGE_DIR"
-  if compgen -G "$PACKAGE_DIR/*.deb" >/dev/null &&
-      sudo apt-get --no-download --no-remove --no-install-recommends install -y "$PACKAGE_DIR"/*.deb && installed; then
+  # A fresh hosted image has no matching apt indices. Install the complete
+  # download from the same image directly, then verify the requested profile.
+  if [[ -f "$PACKAGE_DIR/SHA256SUMS" ]] &&
+      (cd "$PACKAGE_DIR" && sha256sum -- *.deb | cmp -s - SHA256SUMS) &&
+      sudo dpkg --install "$PACKAGE_DIR"/*.deb && installed; then
+    echo "Restored Ubuntu dependencies offline"
     exit 0
   fi
 fi
@@ -43,9 +47,11 @@ for mirror in https://azure.archive.ubuntu.com/ubuntu https://archive.ubuntu.com
   ' apt-download "$ubuntu_sources" "$archives" "${packages[@]}"; then
     if [[ -n ${PACKAGE_DIR:-} ]] && compgen -G "$archives/*.deb" >/dev/null; then
       cp "$archives"/*.deb "$PACKAGE_DIR/"
+      (cd "$PACKAGE_DIR" && sha256sum -- *.deb >SHA256SUMS)
     fi
     sudo apt-get -o "Dir::Cache::archives=$archives" -o "Dir::Etc::sourcelist=$ubuntu_sources" -o Dir::Etc::sourceparts=- \
       install -y --no-download --no-install-recommends "${packages[@]}"
+    installed
     exit 0
   fi
   echo "::warning::Could not download Desktop E2E dependencies from $mirror"

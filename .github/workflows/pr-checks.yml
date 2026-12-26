@@ -690,6 +690,11 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - name: Prepare the native dependencies for the smoke runners
+        timeout-minutes: 5
+        uses: ./tools/ci/pr_linux
+        with:
+          profile: desktop
       - run: python3 -B app/desktop/e2e/run.py build --out "$RUNNER_TEMP/smoke"
       - uses: actions/upload-artifact@v4
         with:

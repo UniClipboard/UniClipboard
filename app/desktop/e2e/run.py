@@ -29,6 +29,7 @@ SMOKE_CASES = (
     'boardui-production-migration',
     'desktop-native-processes',
     'desktop-processes',
+    'desktop-owned-service',
     'external-sync-workflow',
     'history-search-copy',
     'i18n',
@@ -149,8 +150,11 @@ def catalogue(specs):
     return text
 
 
-def select_shard(specs, index, count, base=HERE):
-    weights = json.loads((base / 'timings.json').read_text(encoding='utf-8'))['case_ms']
+def select_shard(specs, index, count, base=HERE, *, suite='all'):
+    history = json.loads((base / 'timings.json').read_text(encoding='utf-8'))
+    weights = dict(history['case_ms'])
+    if suite == 'smoke':
+        weights.update(history['smoke']['case_ms'])
     if any(type(ms) is not int or ms <= 0 for ms in weights.values()):
         raise ValueError('historical case durations must be positive integer milliseconds')
     estimates = {mode: 180_000 for mode in ('native', 'process', 'view')}
@@ -381,7 +385,7 @@ def run(specs, selected, output, guest=None, control=None, shard=None, suite='al
             raise RuntimeError('case selection changed while taking the snapshot')
         if shard:
             eligible = filter_eligible(specs, suite=suite, include_cases=include_cases, include_guests=include_guests)
-            if selected != select_shard(eligible, index, count, snapshot / 'app/desktop/e2e'):
+            if selected != select_shard(eligible, index, count, snapshot / 'app/desktop/e2e', suite=suite):
                 raise RuntimeError('shard assignment changed while taking the snapshot')
         identity = build_identity(manifest['source_head'], snapshot_hashes)
         manifest.update(identity)
@@ -519,6 +523,9 @@ def main():
         if not all(args.case) or len(set(args.case)) != len(args.case):
             raise ValueError('select each Desktop case once')
         selected = args.case
+        # Preserve the full original single-case replay after separating owned recovery.
+        if 'desktop-processes' in selected and 'desktop-owned-service' not in selected:
+            selected.append('desktop-owned-service')
     elif args.action == 'catalog' or (args.action == 'list' and args.suite == 'all' and not args.shard):
         selected = [s['id'] for s in specs]
     else:
@@ -531,7 +538,7 @@ def main():
         index, count = map(int, match.groups())
         if not 1 <= index <= count <= len(eligible):
             raise ValueError('shard requires 1 <= index <= count <= eligible catalogue size')
-        selected = select_shard(eligible, index, count)
+        selected = select_shard(eligible, index, count, suite=args.suite)
         shard = (index, count, bool(args.guest))
     if not set(selected).issubset({s['id'] for s in specs}):
         raise ValueError('unknown Desktop case')

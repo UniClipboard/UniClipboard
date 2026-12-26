@@ -42,6 +42,15 @@ type desktopRoleIdentity struct {
 // Failure inventory: docs/exec/desktop-process-failures.md. The first run of
 // this scenario failed against the baseline before role implementation.
 func scenarioDesktopProcesses(t *testing.T) {
+	runDesktopProcesses(t, false)
+}
+
+func scenarioDesktopOwnedService(t *testing.T) {
+	runDesktopProcesses(t, true)
+}
+
+func runDesktopProcesses(t *testing.T, ownedOnly bool) {
+	t.Helper()
 	root, err := filepath.Abs("../../..")
 	must(t, err)
 	private := os.Getenv("UNIC_DESKTOP_E2E_CASE_PRIVATE")
@@ -104,6 +113,10 @@ func scenarioDesktopProcesses(t *testing.T) {
 	receipt["binary_sha256"] = binaries
 	startupLogsHome := filepath.Join(base, "startup-logs")
 	homes := []string{filepath.Join(base, "external"), filepath.Join(base, "owned"), filepath.Join(base, "foreign"), filepath.Join(base, "fresh"), startupLogsHome}
+	activeHomes := []string{homes[0], homes[2], homes[3], startupLogsHome}
+	if ownedOnly {
+		activeHomes = []string{homes[1]}
+	}
 	const panelIdleWindow = 14 * time.Second
 	receipt["fixture_panel_idle_window_ms"] = panelIdleWindow.Milliseconds()
 	envFor := func(home string) []string {
@@ -142,7 +155,7 @@ func scenarioDesktopProcesses(t *testing.T) {
 		}
 		return out
 	}
-	for _, home := range homes {
+	for _, home := range activeHomes {
 		must(t, os.MkdirAll(home, 0700))
 		must(t, os.WriteFile(filepath.Join(home, "e2e-owner"), []byte("desktop-e2e"), 0600))
 		must(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte("[desktop]\nmode=\"normal\"\nstart_in_background=true\nquick_panel_shortcut=\"\"\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n"), 0600))
@@ -233,10 +246,10 @@ func scenarioDesktopProcesses(t *testing.T) {
 	}
 	cleanup = func() {
 		// Graceful profile-scoped Quit precedes the bounded fallback, including failures.
-		for _, home := range homes {
+		for _, home := range activeHomes {
 			_, _ = run(home, "unic-desktop", "--role", "helper", "--command", "quit")
 		}
-		for _, home := range homes {
+		for _, home := range activeHomes {
 			for _, role := range []string{"gui", "quick-panel", "helper"} {
 				_, _ = run(home, "unic-desktop", "--role", role, "--command", "quit")
 				var live desktopRoleIdentity
@@ -257,7 +270,7 @@ func scenarioDesktopProcesses(t *testing.T) {
 				cleanupPassed = false
 			}
 		}
-		for _, home := range homes {
+		for _, home := range activeHomes {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			v, err := cFor(home).Service(ctx)
 			if err == nil && v.Directory == home {
@@ -265,6 +278,151 @@ func scenarioDesktopProcesses(t *testing.T) {
 			}
 			cancel()
 		}
+	}
+	if ownedOnly {
+		// No independent service exists here. The tray must own and clean up the service it creates.
+		ownedHome := homes[1]
+		launch(ownedHome, "unic-desktop")
+		ownedTray := waitRole(ownedHome, "helper")
+		ownedService := service(ownedHome)
+		services = append(services, ownedService)
+		must(t, command(ownedHome, "helper", "open-gui", nil))
+		ownedGUI := waitRole(ownedHome, "gui")
+		must(t, command(ownedHome, "helper", "open-quick-panel", nil))
+		waitRole(ownedHome, "quick-panel")
+		serviceProcess, err := os.FindProcess(ownedService.PID)
+		must(t, err)
+		must(t, serviceProcess.Kill())
+		var recoveredService servicelifecycle.Instance
+		eventually(t, func() bool {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			var err error
+			recoveredService, err = cFor(ownedHome).Service(ctx)
+			return err == nil && recoveredService.ID != ownedService.ID
+		})
+		if waitRole(ownedHome, "helper").PID != ownedTray.PID {
+			t.Fatal("service restart replaced tray")
+		}
+		must(t, command(ownedHome, "helper", "open-gui", nil))
+		if waitRole(ownedHome, "gui").PID != ownedGUI.PID {
+			t.Fatal("service restart replaced GUI")
+		}
+		checks = append(checks, "tray recovers a crashed owned service without replacing independent GUI and panel roles")
+		ownedService = recoveredService
+		services = append(services, ownedService)
+		trayProcess, err := os.FindProcess(ownedTray.PID)
+		must(t, err)
+		must(t, trayProcess.Kill())
+		waitGone(ownedHome, "helper", ownedTray.PID)
+		eventually(t, func() bool {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			_, err := cFor(ownedHome).Service(ctx)
+			return err != nil
+		})
+		exited(t, ownedService.PID)
+		launch(ownedHome, "unic-desktop")
+		ownedTray = waitRole(ownedHome, "helper")
+		ownedService = service(ownedHome)
+		services = append(services, ownedService)
+		must(t, command(ownedHome, "helper", "open-gui", nil))
+		must(t, command(ownedHome, "helper", "open-quick-panel", nil))
+		ownedGUI = waitRole(ownedHome, "gui")
+		ownedPanel := waitRole(ownedHome, "quick-panel")
+		checks = append(checks, "tray crash closes its owned service pipe and restart reclaims the profile role lock")
+		success(ownedHome, "unic", "config", "set", "desktop.system_window_frame", "true")
+		// A failed GUI close must reach the caller and leave the GUI available for a retry.
+		rejectQuit := filepath.Join(ownedHome, "fixture-reject-gui-quit")
+		must(t, os.WriteFile(rejectQuit, nil, 0o600))
+		if err := command(ownedHome, "helper", "restart-gui", nil); err == nil || !strings.Contains(err.Error(), "fixture rejected GUI quit") {
+			t.Fatalf("expected GUI quit failure from restart, got %v", err)
+		}
+		if current := waitRole(ownedHome, "gui"); current.PID != ownedGUI.PID {
+			t.Fatal("failed restart replaced the GUI")
+		}
+		must(t, os.Remove(rejectQuit))
+		must(t, command(ownedHome, "helper", "restart-gui", nil))
+		exited(t, ownedGUI.PID)
+		reopenedGUI := waitRole(ownedHome, "gui")
+		if reopenedGUI.PID == ownedGUI.PID || waitRole(ownedHome, "quick-panel").PID != ownedPanel.PID ||
+			waitRole(ownedHome, "helper").PID != ownedTray.PID || service(ownedHome).ID != ownedService.ID {
+			t.Fatal("GUI-only restart must replace only the GUI")
+		}
+		ownedGUI = reopenedGUI
+		checks = append(checks, "GUI-only restart reports a close failure, accepts a retry, and preserves tray, quick panel and service")
+
+		// Tray restart command closes graphical views, restarts the tray-owned service, and reopens GUI.
+		cfgCtx, cfgCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		beforeRestartCfg, err := cFor(ownedHome).Config(cfgCtx)
+		cfgCancel()
+		must(t, err)
+		if !beforeRestartCfg.Config.Desktop.SystemWindowFrame || len(beforeRestartCfg.RestartRequired) != 0 {
+			t.Fatal("the frame preference must persist without a pending service restart")
+		}
+		existingRaw, err := os.ReadFile(filepath.Join(ownedHome, "config.toml"))
+		must(t, err)
+		updatedRaw := append([]byte(strings.TrimSpace(string(existingRaw))), []byte("\n[plugins.instances.\"builtin.classify\"]\nenabled = false\n")...)
+		putCtx, putCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		savedRestartCfg, err := cFor(ownedHome).SaveConfig(putCtx, beforeRestartCfg.Revision, updatedRaw)
+		putCancel()
+		must(t, err)
+		if len(savedRestartCfg.RestartRequired) == 0 {
+			t.Fatal("expected pending restart requirement after disabling builtin.classify")
+		}
+		must(t, command(ownedHome, "helper", "restart", nil))
+		exited(t, ownedPanel.PID)
+		exited(t, ownedGUI.PID)
+		exited(t, ownedService.PID)
+		var restartedService servicelifecycle.Instance
+		eventually(t, func() bool {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			var err error
+			restartedService, err = cFor(ownedHome).Service(ctx)
+			return err == nil && restartedService.ID != ownedService.ID
+		})
+		var restartedGUI desktopRoleIdentity
+		eventually(t, func() bool {
+			id, err := probe(ownedHome, "gui")
+			if err != nil || id.PID == ownedGUI.PID {
+				return false
+			}
+			restartedGUI = id
+			return true
+		})
+		afterCtx, afterCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		afterRestartCfg, err := cFor(ownedHome).Config(afterCtx)
+		afterCancel()
+		must(t, err)
+		if len(afterRestartCfg.RestartRequired) != 0 {
+			t.Fatalf("restart_required not cleared after tray restart: %v", afterRestartCfg.RestartRequired)
+		}
+		ownedGUI = restartedGUI
+		ownedService = restartedService
+		services = append(services, ownedService)
+		if _, err := probe(ownedHome, "quick-panel"); err == nil {
+			t.Fatal("full restart proactively created a panel without a clipboard copy")
+		}
+		must(t, command(ownedHome, "helper", "open-quick-panel", nil))
+		ownedPanel = waitRole(ownedHome, "quick-panel")
+		checks = append(checks, "tray restart replaces its owned service, clears restart_required, reopens GUI and leaves Quick Panel absent before activation")
+		must(t, command(ownedHome, "helper", "quit", nil))
+		waitGone(ownedHome, "helper", ownedTray.PID)
+		waitGone(ownedHome, "gui", ownedGUI.PID)
+		waitGone(ownedHome, "quick-panel", ownedPanel.PID)
+		eventually(t, func() bool {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			_, err := cFor(ownedHome).Service(ctx)
+			return err != nil
+		})
+		exited(t, ownedService.PID)
+		checks = append(checks, "explicit Quit retires the tray-owned service and every owned graphical role")
+		receipt["setup_migration"] = "NOT_RUN in this process scenario; separate canonical first-install-setup and native setup cases"
+		receipt["shortcut_permission_failure"] = "NOT_RUN in this process scenario; requires explicit fixture/native failure injection"
+		receipt["service_restart"] = "PASS: real owned unicd crash and replacement"
+		return
 	}
 	func() {
 		release, err := servicelaunch.Lock(startupLogsHome)
@@ -602,148 +760,6 @@ func scenarioDesktopProcesses(t *testing.T) {
 	must(t, command(home, "helper", "quit", nil))
 	waitGone(home, "helper", tray.PID)
 	waitGone(home, "gui", gui.PID)
-	// No independent service exists here. The tray must own and clean up the service it creates.
-	ownedHome := homes[1]
-	launch(ownedHome, "unic-desktop")
-	ownedTray := waitRole(ownedHome, "helper")
-	ownedService := service(ownedHome)
-	services = append(services, ownedService)
-	must(t, command(ownedHome, "helper", "open-gui", nil))
-	ownedGUI := waitRole(ownedHome, "gui")
-	must(t, command(ownedHome, "helper", "open-quick-panel", nil))
-	ownedPanel := waitRole(ownedHome, "quick-panel")
-	serviceProcess, err := os.FindProcess(ownedService.PID)
-	must(t, err)
-	must(t, serviceProcess.Kill())
-	var recoveredService servicelifecycle.Instance
-	eventually(t, func() bool {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		var err error
-		recoveredService, err = cFor(ownedHome).Service(ctx)
-		return err == nil && recoveredService.ID != ownedService.ID
-	})
-	if waitRole(ownedHome, "helper").PID != ownedTray.PID {
-		t.Fatal("service restart replaced tray")
-	}
-	must(t, command(ownedHome, "helper", "open-gui", nil))
-	if waitRole(ownedHome, "gui").PID != ownedGUI.PID {
-		t.Fatal("service restart replaced GUI")
-	}
-	checks = append(checks, "tray recovers a crashed owned service without replacing independent GUI and panel roles")
-	ownedService = recoveredService
-	services = append(services, ownedService)
-	trayProcess, err := os.FindProcess(ownedTray.PID)
-	must(t, err)
-	must(t, trayProcess.Kill())
-	waitGone(ownedHome, "helper", ownedTray.PID)
-	eventually(t, func() bool {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		_, err := cFor(ownedHome).Service(ctx)
-		return err != nil
-	})
-	exited(t, ownedService.PID)
-	launch(ownedHome, "unic-desktop")
-	ownedTray = waitRole(ownedHome, "helper")
-	ownedService = service(ownedHome)
-	services = append(services, ownedService)
-	must(t, command(ownedHome, "helper", "open-gui", nil))
-	must(t, command(ownedHome, "helper", "open-quick-panel", nil))
-	ownedGUI = waitRole(ownedHome, "gui")
-	ownedPanel = waitRole(ownedHome, "quick-panel")
-	checks = append(checks, "tray crash closes its owned service pipe and restart reclaims the profile role lock")
-	success(ownedHome, "unic", "config", "set", "desktop.system_window_frame", "true")
-	// A failed GUI close must reach the caller and leave the GUI available for a retry.
-	rejectQuit := filepath.Join(ownedHome, "fixture-reject-gui-quit")
-	must(t, os.WriteFile(rejectQuit, nil, 0600))
-	if err := command(ownedHome, "helper", "restart-gui", nil); err == nil || !strings.Contains(err.Error(), "fixture rejected GUI quit") {
-		t.Fatalf("expected GUI quit failure from restart, got %v", err)
-	}
-	if current := waitRole(ownedHome, "gui"); current.PID != ownedGUI.PID {
-		t.Fatal("failed restart replaced the GUI")
-	}
-	must(t, os.Remove(rejectQuit))
-	must(t, command(ownedHome, "helper", "restart-gui", nil))
-	exited(t, ownedGUI.PID)
-	reopenedGUI := waitRole(ownedHome, "gui")
-	if reopenedGUI.PID == ownedGUI.PID || waitRole(ownedHome, "quick-panel").PID != ownedPanel.PID ||
-		waitRole(ownedHome, "helper").PID != ownedTray.PID || service(ownedHome).ID != ownedService.ID {
-		t.Fatal("GUI-only restart must replace only the GUI")
-	}
-	ownedGUI = reopenedGUI
-	checks = append(checks, "GUI-only restart reports a close failure, accepts a retry, and preserves tray, quick panel and service")
-
-	// Tray restart command closes graphical views, restarts the tray-owned service, and reopens GUI.
-	cfgCtx, cfgCancel := context.WithTimeout(context.Background(), 3*time.Second)
-	beforeRestartCfg, err := cFor(ownedHome).Config(cfgCtx)
-	cfgCancel()
-	must(t, err)
-	if !beforeRestartCfg.Config.Desktop.SystemWindowFrame || len(beforeRestartCfg.RestartRequired) != 0 {
-		t.Fatal("the frame preference must persist without a pending service restart")
-	}
-	existingRaw, err := os.ReadFile(filepath.Join(ownedHome, "config.toml"))
-	must(t, err)
-	updatedRaw := append([]byte(strings.TrimSpace(string(existingRaw))), []byte("\n[plugins.instances.\"builtin.classify\"]\nenabled = false\n")...)
-	putCtx, putCancel := context.WithTimeout(context.Background(), 3*time.Second)
-	savedRestartCfg, err := cFor(ownedHome).SaveConfig(putCtx, beforeRestartCfg.Revision, updatedRaw)
-	putCancel()
-	must(t, err)
-	if len(savedRestartCfg.RestartRequired) == 0 {
-		t.Fatal("expected pending restart requirement after disabling builtin.classify")
-	}
-	must(t, command(ownedHome, "helper", "restart", nil))
-	exited(t, ownedPanel.PID)
-	exited(t, ownedGUI.PID)
-	exited(t, ownedService.PID)
-	var restartedService servicelifecycle.Instance
-	eventually(t, func() bool {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		var err error
-		restartedService, err = cFor(ownedHome).Service(ctx)
-		return err == nil && restartedService.ID != ownedService.ID
-	})
-	var restartedGUI desktopRoleIdentity
-	eventually(t, func() bool {
-		id, err := probe(ownedHome, "gui")
-		if err != nil || id.PID == ownedGUI.PID {
-			return false
-		}
-		restartedGUI = id
-		return true
-	})
-	afterCtx, afterCancel := context.WithTimeout(context.Background(), 3*time.Second)
-	afterRestartCfg, err := cFor(ownedHome).Config(afterCtx)
-	afterCancel()
-	must(t, err)
-	if len(afterRestartCfg.RestartRequired) != 0 {
-		t.Fatalf("restart_required not cleared after tray restart: %v", afterRestartCfg.RestartRequired)
-	}
-	ownedGUI = restartedGUI
-	ownedService = restartedService
-	services = append(services, ownedService)
-	if _, err := probe(ownedHome, "quick-panel"); err == nil {
-		t.Fatal("full restart proactively created a panel without a clipboard copy")
-	}
-	must(t, command(ownedHome, "helper", "open-quick-panel", nil))
-	ownedPanel = waitRole(ownedHome, "quick-panel")
-	checks = append(checks, "tray restart replaces its owned service, clears restart_required, reopens GUI and leaves Quick Panel absent before activation")
-	must(t, command(ownedHome, "helper", "quit", nil))
-	waitGone(ownedHome, "helper", ownedTray.PID)
-	waitGone(ownedHome, "gui", ownedGUI.PID)
-	waitGone(ownedHome, "quick-panel", ownedPanel.PID)
-	eventually(t, func() bool {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		_, err := cFor(ownedHome).Service(ctx)
-		return err != nil
-	})
-	exited(t, ownedService.PID)
-	checks = append(checks, "explicit Quit retires the tray-owned service and every owned graphical role")
-	receipt["setup_migration"] = "NOT_RUN in this process scenario; separate canonical first-install-setup and native setup cases"
-	receipt["shortcut_permission_failure"] = "NOT_RUN in this process scenario; requires explicit fixture/native failure injection"
-	receipt["service_restart"] = "PASS: real owned unicd crash and replacement"
 }
 
 type startupEvent struct {

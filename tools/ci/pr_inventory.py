@@ -244,7 +244,7 @@ def inventory(plan, args, diff, token):
         count = jobs["desktop-e2e"]["shards"]
         assigned = []
         for index in range(1, count + 1):
-            cases_in_shard = desktop.select_shard(selected, index, count)
+            cases_in_shard = desktop.select_shard(selected, index, count, suite="smoke")
             if not cases_in_shard:
                 raise ValueError("empty smoke shard")
             expected[f"smoke-{index}"] = cases_in_shard

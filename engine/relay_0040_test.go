@@ -34,6 +34,7 @@ type handoffProbeTestPlugin struct {
 	probeWriteError    bool
 	probeAttempted     chan struct{}
 	probeDisconnected  chan struct{}
+	bufferedDiscard    chan plugin.RelayChunkAck
 	failNextOffer      atomic.Bool
 	chunkDelay         time.Duration
 	offerCalls         atomic.Int32
@@ -73,6 +74,11 @@ func (p *handoffProbeTestPlugin) SendRelayChunk(ctx context.Context, peerID, tra
 	err := p.Plugin.SendRelayChunk(ctx, peerID, transferID, index, ciphertext)
 	if attempt == 1 && err == nil {
 		// A transport failure can arrive after the peer received the bytes.
+		if p.bufferedDiscard != nil {
+			p.bufferedDiscard <- plugin.RelayChunkAck{TransferID: transferID, Index: index, Status: wire.RelayChunkAckProgress}
+			p.bufferedDiscard <- plugin.RelayChunkAck{TransferID: transferID, Index: index, Status: wire.RelayChunkAckDiscarded}
+			return rpc.NewError(rpc.CodeUnavailable)
+		}
 		if p.probeWriteError {
 			return rpc.NewError(rpc.CodeUnavailable)
 		}
@@ -88,6 +94,9 @@ func (p *handoffProbeTestPlugin) RegisterRelayChunkAckWaiter(peerID, transferID 
 		return nil, nil, func() {}, false
 	}
 	ch, done, cleanup, ok := p.Plugin.RegisterRelayChunkAckWaiter(peerID, transferID)
+	if ok && p.bufferedDiscard != nil {
+		return p.bufferedDiscard, done, cleanup, true
+	}
 	if ok && p.probeDisconnected != nil && p.chunkCalls.Load() == 0 {
 		return nil, p.probeDisconnected, cleanup, true
 	}
@@ -281,7 +290,7 @@ func TestHybridRelay0040DuplicateProbeAckAbandonsProbe(t *testing.T) {
 }
 
 func TestHybridRelay0040InterruptedProbeKeepsRelay(t *testing.T) {
-	for _, fault := range []string{"disconnect", "write-error"} {
+	for _, fault := range []string{"disconnect", "write-error", "buffered-discard"} {
 		t.Run(fault, func(t *testing.T) { testInterruptedProbe(t, fault) })
 	}
 }
@@ -323,6 +332,8 @@ func testInterruptedProbe(t *testing.T, fault string) {
 		probePlugin.probeDisconnected = make(chan struct{})
 	case "write-error":
 		probePlugin.probeWriteError = true
+	case "buffered-discard":
+		probePlugin.bufferedDiscard = make(chan plugin.RelayChunkAck, 2)
 	}
 	a := startRelayTestEngineWithPlugin(t, "PhoneDupProbe", ts.URL, true, 20<<20, probePlugin, engine.Options{})
 	b := startRelayTestEngine(t, "MacDupProbe", ts.URL, true, 20<<20, trB)
@@ -363,10 +374,16 @@ func testInterruptedProbe(t *testing.T, fault string) {
 	_ = a.NotifyNetworkChanged(ctx)
 	_ = b.NotifyNetworkChanged(ctx)
 
-	waitUntil(t, 15*time.Second, "transfer completes via Relay after an unsuccessful probe", func() bool {
+	waitUntil(t, 15*time.Second, "probe outcome", func() bool {
 		op, err := a.GetOperation(ctx, opID)
 		if err != nil || !op.Done() || len(op.Targets) != 1 {
 			return false
+		}
+		if fault == "buffered-discard" {
+			if op.Targets[0].State != engineapi.TargetDiscarded || op.Targets[0].ReceiptStage != engineapi.ReceiptStageRemoteDiscarded {
+				t.Fatalf("buffered discard lost: %s", op.Targets[0].ReceiptStage)
+			}
+			return true
 		}
 		return op.Targets[0].State == engineapi.TargetSent &&
 			op.Targets[0].ReceiptStage == engineapi.ReceiptStageRelayStored
@@ -375,7 +392,9 @@ func testInterruptedProbe(t *testing.T, fault string) {
 	if chunks := probePlugin.chunkCalls.Load(); chunks != 1 {
 		t.Fatalf("expected exactly 1 P2P probe chunk on %s, sent %d", fault, chunks)
 	}
-	verifySingleHistoryFileHash(t, ctx, b, aID, wantHash)
+	if fault != "buffered-discard" {
+		verifySingleHistoryFileHash(t, ctx, b, aID, wantHash)
+	}
 }
 
 // TestHybridRelay0040PeerWithoutChunkAckCapKeepsRelay verifies that when a peer

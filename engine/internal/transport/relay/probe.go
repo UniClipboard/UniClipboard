@@ -6,6 +6,7 @@ import (
 
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/wire"
+	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
@@ -72,6 +73,10 @@ func (s *send) probe(parent, httpCtx context.Context, workers int) (bool, string
 		}
 		qualified, receipt := s.tryProbe(ctx, httpCtx, workers)
 		if !qualified {
+			// A terminal receipt can race with a failed write or session closure.
+			if receipt == "" {
+				receipt = s.drain()
+			}
 			s.Close()
 		}
 		return qualified, receipt
@@ -117,12 +122,8 @@ func (s *send) tryProbe(ctx, httpCtx context.Context, workers int) (bool, string
 			if !open {
 				return false, ""
 			}
-			s.merge(ack.HaveBitmap)
-			switch ack.Status {
-			case wire.RelayChunkAckCompleted:
-				return false, rpc.ReceiptRemoteReceived
-			case wire.RelayChunkAckDiscarded:
-				return false, rpc.ReceiptRemoteDiscarded
+			if receipt := s.recordChunkAck(ack); receipt != "" {
+				return false, receipt
 			}
 			if ack.Index != index {
 				continue
@@ -140,6 +141,18 @@ func (s *send) tryProbe(ctx, httpCtx context.Context, workers int) (bool, string
 		case <-ctx.Done():
 			return false, ""
 		}
+	}
+}
+
+func (s *send) recordChunkAck(ack plugin.RelayChunkAck) string {
+	s.merge(ack.HaveBitmap)
+	switch ack.Status {
+	case wire.RelayChunkAckCompleted:
+		return rpc.ReceiptRemoteReceived
+	case wire.RelayChunkAckDiscarded:
+		return rpc.ReceiptRemoteDiscarded
+	default:
+		return ""
 	}
 }
 

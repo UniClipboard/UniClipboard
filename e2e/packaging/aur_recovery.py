@@ -231,8 +231,16 @@ esac
                 PRODUCER=json.dumps(producer | changes),
                 ACTIVE=json.dumps(
                     dict(
-                        workflow_runs=[producer | dict(status="queued",display_title="AUR other from joint release 321/2" if label=="binary" else producer["display_title"])]
-                        if label in ("queued","binary")
+                        workflow_runs=[
+                            producer
+                            | dict(
+                                status="queued",
+                                display_title="AUR other from joint release 321/2"
+                                if label == "binary"
+                                else producer["display_title"],
+                            )
+                        ]
+                        if label in ("queued", "binary")
                         else []
                     )
                 ),
@@ -254,7 +262,7 @@ esac
             text=True,
             timeout=15,
         )
-        if label in ("current","binary"):
+        if label in ("current", "binary"):
             assert p.returncode == 0 and calls.read_text().splitlines() == [
                 "workflow run release-aur.yml --ref main -f release_run_id=321 -f release_run_attempt=2 -f publish=true -f source_only=true"
             ], p.stderr
@@ -273,6 +281,7 @@ def preparation_cases(work):
     gh = lab / "gh"
     gh.write_text("""#!/bin/sh
 case "$1 $2" in
+ 'api '*/jobs*) printf '%s' "$JOBS" ;;
  'api '*) printf '%s' "$BUILDING" ;;
  'pr list') printf '%s' "$OPEN" ;;
  'run list') printf '%s' "$RUNNING" ;;
@@ -284,6 +293,7 @@ esac
     for label, opened, running in [
         ("new", "", ""),
         ("building", "", ""),
+        ("finished", "", ""),
         ("already open", "https://example.test/pr", ""),
         ("already preparing", "", "https://example.test/run"),
     ]:
@@ -298,6 +308,18 @@ esac
                 HOME=str(lab),
                 PATH=str(lab),
                 LAB=str(lab),
+                JOBS=json.dumps(
+                    dict(
+                        jobs=[
+                            dict(
+                                name="Check rolling AUR lock",
+                                status="completed"
+                                if label == "finished"
+                                else "in_progress",
+                            )
+                        ]
+                    )
+                ),
                 BUILDING=json.dumps(
                     dict(
                         workflow_runs=[
@@ -306,10 +328,10 @@ esac
                                 head_commit=dict(
                                     message="release(cli): v2.8.0-build.4 (alpha)"
                                 ),
-                                html_url="busy",
+                                id=456,
                             )
                         ]
-                        if label == "building"
+                        if label in ("building", "finished")
                         else []
                     )
                 ),
@@ -338,7 +360,7 @@ esac
                 VERSION="2.8.0",
             ),
         )
-        if label == "new":
+        if label in ("new", "finished"):
             assert calls.read_text().splitlines() == [
                 "workflow run prepare-release.yml --ref main -f platform=cli -f channel=alpha -f version=2.8.0 -f base_branch=main"
             ]

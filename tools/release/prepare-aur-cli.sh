@@ -18,9 +18,16 @@ if [[ -n "$runs" ]]; then
 fi
 building=$(gh api "repos/{owner}/{repo}/actions/workflows/release-cli.yml/runs?branch=main&event=workflow_dispatch&per_page=50" |
   jq -r --arg v "$VERSION" '.workflow_runs[] | select(.status!="completed" and
-    ((.head_commit.message // "") | startswith("release(cli): v"+$v+"-build."))) | .html_url')
-if [[ -n "$building" ]]; then
-  printf 'CLI publication in progress: %s\n' "$building"
-  exit 0
-fi
+    ((.head_commit.message // "") | startswith("release(cli): v"+$v+"-build."))) | .id')
+for run in $building; do
+  [[ "$run" =~ ^[1-9][0-9]*$ ]]
+  # A completed lock check cannot supply a future lock, even while its
+  # recovery dispatch is still the last active job of the CLI workflow.
+  finished=$(gh api "repos/{owner}/{repo}/actions/runs/$run/jobs?per_page=100" |
+    jq -r 'any(.jobs[]; .name=="Check rolling AUR lock" and .status=="completed")')
+  if [[ "$finished" != true ]]; then
+    printf 'CLI publication in progress: %s\n' "$run"
+    exit 0
+  fi
+done
 gh workflow run prepare-release.yml --ref main -f platform=cli -f channel=alpha -f version="$VERSION" -f base_branch=main

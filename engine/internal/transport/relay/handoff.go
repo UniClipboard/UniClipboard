@@ -194,16 +194,19 @@ func (s *send) write(ctx context.Context, index int) error {
 	return s.Bridge.SendRelayChunk(ctx, s.Peer, s.TransferID, index, data)
 }
 
-func (s *send) drain() {
+func (s *send) drain() string {
+	var receipt string
 	for {
 		select {
 		case ack, ok := <-s.Records:
 			if !ok {
-				return
+				return receipt
 			}
-			s.merge(ack.HaveBitmap)
+			if terminal := s.recordChunkAck(ack); receipt == "" {
+				receipt = terminal
+			}
 		default:
-			return
+			return receipt
 		}
 	}
 }

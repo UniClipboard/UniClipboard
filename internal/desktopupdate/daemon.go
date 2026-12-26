@@ -19,6 +19,7 @@ var ErrNoCandidate = errors.New("no pending Desktop update")
 
 // DaemonSource retrieves verified release artifacts from the profile's unicd.
 type DaemonSource struct {
+	DownloadProxy  func() (string, error)
 	Client         *api.Client
 	CurrentVersion string
 	Key            string
@@ -68,7 +69,7 @@ func (s *DaemonSource) Manifest(ctx context.Context, _ bool) (io.ReadCloser, err
 	if !ok || artifact.Size < 1 || artifact.Size > maxArchive || !allowedURL(artifact.DownloadURL) {
 		return nil, errors.New("invalid direct update selection")
 	}
-	direct := &Source{CurrentVersion: s.CurrentVersion, Base: FeedBase, sources: sources, Target: target, Key: s.Key, selected: artifact, version: version, build: numbers[3]}
+	direct := &Source{DownloadProxy: s.DownloadProxy, CurrentVersion: s.CurrentVersion, Base: FeedBase, sources: sources, Target: target, Key: s.Key, selected: artifact, version: version, build: numbers[3]}
 	data.Deltas = sources.offers()
 	encoded, err := json.Marshal(data)
 	if err != nil {

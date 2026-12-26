@@ -280,7 +280,8 @@ func (u *desktopUpdateService) candidate(w http.ResponseWriter, r *http.Request)
 func (u *desktopUpdateService) check(ctx context.Context, req api.DesktopUpdateRequest) (*desktopUpdateSelection, error) {
 	prefs := u.settings.Current().Desktop
 	source := &desktopupdate.Source{
-		Base: desktopUpdateFeed, Target: runtime.GOOS + "-" + runtime.GOARCH,
+		DownloadProxy: func() (string, error) { return u.settings.Current().Desktop.DownloadProxy, nil },
+		Base:          desktopUpdateFeed, Target: runtime.GOOS + "-" + runtime.GOARCH,
 		Key: req.PublicKey, CurrentVersion: req.CurrentVersion,
 		Channel: func() string { return prefs.UpdateChannel }, Language: func() string { return prefs.Language },
 	}

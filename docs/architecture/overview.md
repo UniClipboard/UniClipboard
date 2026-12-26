@@ -617,6 +617,10 @@ or keyboard dismissal discards the stack. This includes cases where the
 host truncates the expected context. Replacing a selection or joining
 an existing character also clears undo history.
 Full Access enables image clipboard actions, changes to pins, and live sync.
+The app and keyboard both fetch up to 50 recent records and 25 pinned records
+independently. The snapshot keeps their union in recent-first order, storing
+each ID once. Both windows share the 20-image limit. The pinned tab and its
+badge show at most 25 pins after local changes.
 The iOS main app and keyboard take turns holding the Engine's App Group data
 directory lock. The main app admits its normal Engine startup when iOS reports
 the app active. It defers a pending initialization until the app becomes active

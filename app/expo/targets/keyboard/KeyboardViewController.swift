@@ -499,7 +499,7 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func renderRail() {
-    let pinnedCount = allItems.filter(\.pinned).count
+    let pinnedCount = KeyboardCategoryFilter.pinned.filter(allItems).count
     railView.configure(
       selectedFilter: selectedFilter,
       pinnedCount: pinnedCount,
@@ -536,7 +536,7 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
 
-    let filtered = allItems.filter { selectedFilter.matches($0) }
+    let filtered = selectedFilter.filter(allItems)
     displayedItems = filtered
     itemsByID = Dictionary(uniqueKeysWithValues: filtered.map { ($0.id, $0) })
 

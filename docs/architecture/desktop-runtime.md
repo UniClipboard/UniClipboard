@@ -554,6 +554,45 @@ The trend view breaks the line there. It does not draw a measured zero or
 extend an earlier resource value through the gap.
 See the [performance API](../contracts/local-audit-contract.md#local-audit-performance).
 
+## Desktop workspace styling
+
+History, Devices and Plugins share the selected sidebar surface in
+`desktopkit.SidebarSelection`. History and Marketplace keep their search fields
+in their existing locations and share a 32 DIP surface with the same focus and
+hover feedback. Device refresh and plugin update checks use a 28 DIP toolbar
+button that switches to an icon in compact windows.
+
+Device details use dividers inside the device ID, sync path and trusted
+fingerprint sections. Approval panels retain their separate emphasis.
+Device and plugin status badges share semantic colors. Green indicates a
+positive state, blue indicates information or an available update, and
+installed plugins without configuration use a neutral label. Category and
+publisher tags remain distinct from operational status.
+
+Link covers anchor the dark gradient to the title and description so wrapping
+does not move text into the bright part of the image. Marketplace recommendations
+use a shallow tint and reserve artwork space only in wide windows.
+
+## Desktop motion
+
+Use the shared timings in `desktopkit/motion.go` for new main-window interactions.
+Keep layout, hit targets and system controls stable. Start independent effects together.
+Respect Reduce Motion, including when the user changes workspaces repeatedly.
+
+| Interaction | Timing | Behaviour |
+| --- | --- | --- |
+| Rail press | 60 ms | Scale the icon while keeping the hover background unchanged. Commit on click. |
+| Hover | Immediate row highlight, 120 ms dwell, 80 ms reveal | Reserve the timestamp slot. Cancel pending quick copy on exit, menu open or disposal. |
+| Workspace | 100 ms heading and commands, 120 ms sidebar, 160 ms panes | Fade in the destination with up to 4 DIP of vertical travel in the panes. Keep the frame still. |
+| Navigation | 160 ms | Move the selection between adjacent or nonadjacent top items from its current position. Settings stays independently anchored. |
+
+Initial display, same-page updates and resizing do not trigger page entry.
+Keep only the destination tree interactive. Drive paint properties from the UI
+clock and stop at rest. Reduced motion skips interpolation but preserves hover
+intent. Keep the rail position outside the page lifetime in `desktopui/view.go`.
+In the single-item History dock, update the favorite icon and accessible action
+label in place so a fast favorite write does not interrupt the release animation.
+
 ## Main-window decoration
 
 `windowchrome` creates application-owned Desktop windows and selects the frame

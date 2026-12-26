@@ -1233,12 +1233,12 @@ func (d *viewState) detail(k desktopkit.Kit) {
 
 func (d *viewState) detailDock(k desktopkit.Kit, allowMulti bool) {
 	type dockState struct {
-		mode                  string
-		id, lastTarget, lang  string
-		allPinned             bool
-		pinned, busy, sending bool
-		firstDevice           *device
-		devices               int
+		mode                 string
+		id, lastTarget, lang string
+		allPinned            bool
+		busy, sending        bool
+		firstDevice          *device
+		devices              int
 	}
 	ui.DynamicOn(func() dockState {
 		d.viewRevision().Get()
@@ -1260,7 +1260,7 @@ func (d *viewState) detailDock(k desktopkit.Kit, allowMulti bool) {
 		}
 		state := dockState{
 			mode: "single", id: v.id, lang: d.currentLanguage(),
-			pinned: v.pinned, busy: d.live.showBusy(), sending: d.live.sendCancel != nil,
+			busy: d.live.showBusy(), sending: d.live.sendCancel != nil,
 			lastTarget: d.lastSendTarget, devices: len(d.devices),
 		}
 		if len(d.devices) != 0 {
@@ -1726,10 +1726,12 @@ func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry) {
 	})
 	picker := ui.NewSignal(d.dockPickerOpen)
 	ui.Watch(picker.Get, func(open, _ bool) { d.dockPickerOpen = open })
-	pinLabel := d.tr("收藏")
-	if v.pinned {
-		pinLabel = d.tr("取消收藏")
-	}
+	// Keep the pressed button mounted through the metadata write.
+	pinned := ui.NewMemo(func() bool {
+		revision.Get()
+		current := d.current()
+		return current != nil && current.id == v.id && current.pinned
+	})
 	k.ActionDock(desktopkit.ActionDockProps{
 		Floating:      true,
 		CopyLabel:     d.tr("复制"),
@@ -1748,8 +1750,9 @@ func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry) {
 		SendDisabled:  sendBusy,
 		PickerOpen:    picker,
 		ShowPin:       true,
-		Pinned:        v.pinned,
-		PinLabel:      pinLabel,
+		ReadPinned:    pinned.Get,
+		PinLabel:      d.tr("收藏"),
+		UnpinLabel:    d.tr("取消收藏"),
 		PinDisabled:   d.live.showBusy(),
 		MoreLabel:     d.tr("更多动作"),
 		MoreIcon:      desktopkit.IconMore,

@@ -234,14 +234,14 @@ func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []deskto
 	return main, []desktopkit.ActivityRailItem{settingsItem}
 }
 
-func (d *viewState) renderActivityRail(k desktopkit.Kit, compactStrip bool) {
+func (d *viewState) renderActivityRail(k desktopkit.Kit, compactStrip bool, position *ui.Animated) {
 	k.ActivityRail(desktopkit.ActivityRailProps{
 		Label: d.tr("工作区"),
 		ReadItems: func() ([]desktopkit.ActivityRailItem, []desktopkit.ActivityRailItem) {
 			d.viewRevision().Get()
 			return d.activityRailItems()
 		},
-		CompactStrip: compactStrip,
+		CompactStrip: compactStrip, Position: position,
 		OnSelect: func(clicked string) {
 			defer d.publishView()
 			if clicked == "settings" && d.page == "settings" {
@@ -270,7 +270,7 @@ func (d *viewState) ultraNarrowRailHeader(k desktopkit.Kit) func() {
 		return nil
 	}
 	return func() {
-		d.renderActivityRail(k, true)
+		d.renderActivityRail(k, true, nil)
 	}
 }
 
@@ -426,10 +426,9 @@ func (d *viewState) pluginSidebarSections() []desktopkit.SidebarNavSection {
 	d.viewRevision().Get()
 
 	marketItem := desktopkit.SidebarNavItem{
-		ID:     "marketplace",
-		Label:  d.tr("插件市场"),
-		Icon:   desktopkit.IconGlobe,
-		Accent: true,
+		ID:    "marketplace",
+		Label: d.tr("插件市场"),
+		Icon:  desktopkit.IconGlobe,
 	}
 	if n := d.pluginUpdateCount(); n > 0 {
 		marketItem.Badge = fmt.Sprintf(d.tr("%d 更新"), n)

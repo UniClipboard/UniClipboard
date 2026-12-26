@@ -146,7 +146,7 @@ func (k Kit) TokenSearchField(p TokenSearchFieldProps) TokenSearchResult {
 func styleSearchFieldRow(row ui.Element, p TokenSearchFieldProps, disclosure bool, disclosed *ui.Signal[bool], pad, gap float32) func() float32 {
 	switch {
 	case p.Unified:
-		row.Style(s.Grow(1), s.Height(32), s.MinWidth(0), s.MaxWidth(456), s.Shrink(1), s.Padding(0, 4, 0, pad), s.Gap(gap), s.Overflow(s.Clip))
+		row.Style(s.Grow(1), s.Height(workspaceSearchHeight), s.MinWidth(0), s.MaxWidth(456), s.Shrink(1), s.Padding(0, 4, 0, pad), s.Gap(gap), s.Overflow(s.Clip))
 	case disclosure:
 		width := ui.AnimateTo(func() float32 {
 			if disclosed.Get() {

@@ -49,7 +49,7 @@ permissions:
   pull-requests: read
 
 env:
-  DESKTOP_E2E_SMOKE_SHARDS: 2
+  DESKTOP_E2E_SMOKE_SHARDS: 4
 
 concurrency:
   group: >-
@@ -94,11 +94,6 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - name: Verify PR check trigger rules
-        run: |
-          python3 -B -m unittest tools/ci/pr_changes_test.py
-          python3 -B tools/ci/pr_checks_e2e.py
-          python3 -B tools/ci/pr_impact_e2e.py
       - name: Classify changed files
         id: classify
         shell: bash
@@ -152,12 +147,6 @@ jobs:
           fi
           python3 -B tools/ci/pr_changes.py "${args[@]}" --head "$HEAD_SHA" \
             --discover --github-output "$GITHUB_OUTPUT" --plan "$RUNNER_TEMP/pr-checks-plan.json"
-      - name: Exercise ownership, execution and failure controls
-        if: steps.classify.outputs.compare == 'true'
-        run: |
-          python3 -B tools/ci/pr_selection_e2e.py
-          python3 -B tools/ci/pr_evidence_e2e.py
-          python3 -B tools/ci/pr_audit_e2e.py
       - name: Retain selection evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -166,9 +155,46 @@ jobs:
           path: ${{ runner.temp }}/pr-checks-plan.json
           retention-days: 14
           if-no-files-found: error
+
+  rules:
+    name: Verify PR rules and Desktop catalogue
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Verify PR check trigger rules
+        run: |
+          python3 -B -m unittest tools/ci/pr_changes_test.py
+          python3 -B tools/ci/pr_checks_e2e.py
+          python3 -B tools/ci/pr_impact_e2e.py
       - name: Check Desktop E2E catalogue
         id: catalog
         run: python3 -B app/desktop/e2e/run.py catalog --check
+
+  controls:
+    name: Verify selection and evidence controls
+    needs: changes
+    if: needs.changes.outputs.compare == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Exercise ownership, execution and failure controls
+        run: |
+          python3 -B tools/ci/pr_selection_e2e.py
+          python3 -B tools/ci/pr_evidence_e2e.py
+          python3 -B tools/ci/pr_audit_e2e.py
 
   repository_docs:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
@@ -280,7 +306,7 @@ jobs:
         run: go mod verify
       - &install_cjk_fonts
         name: Install CJK font for desktop UI pixel tests
-        run: bash tools/ci/install-cjk-fonts.sh
+        uses: ./tools/ci/pr_linux
       - name: Select race packages and check Desktop consumers
         id: packages
         shell: bash
@@ -367,9 +393,34 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  build_ui:
+    name: Build Desktop UI race binary
+    needs: changes
+    if: >-
+      ${{ needs.changes.outputs.integration == 'true' &&
+          (needs.changes.outputs.desktop_ui == 'true' || needs.changes.outputs.full_designspec == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Compile the UI tests once for this candidate
+        run: go test -race -c -o "$RUNNER_TEMP/desktopui.test" ./app/desktop/internal/desktopui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktopui-race-${{ github.sha }}
+          path: ${{ runner.temp }}/desktopui.test
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
   desktop_ui_race:
     name: Desktop UI race tests (${{ matrix.shard }})
-    needs: changes
+    needs: [changes, build_ui]
     if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.desktop_ui == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -389,8 +440,12 @@ jobs:
         with:
           go-version-file: go.mod
       - *install_cjk_fonts
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktopui-race-${{ github.sha }}
+          path: ${{ runner.temp }}
       - name: Test Desktop UI with race detector
-        run: python3 -B tools/ci/pr_evidence.py go "ui-${{ matrix.shard }}" "$RUNNER_TEMP/receipt.json" -skip '${{ matrix.skip_regex }}' -run '${{ matrix.test_regex }}' ./app/desktop/internal/desktopui
+        run: python3 -B tools/ci/pr_evidence.py ui "ui-${{ matrix.shard }}" "$RUNNER_TEMP/receipt.json" '${{ matrix.skip_regex }}' '${{ matrix.test_regex }}'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -400,7 +455,7 @@ jobs:
           retention-days: 14
 
   desktop_designspec:
-    needs: changes
+    needs: [changes, build_ui]
     if: >-
       ${{ needs.changes.outputs.integration == 'true' &&
           (needs.changes.outputs.desktop_ui == 'true' || needs.changes.outputs.full_designspec == 'true') }}
@@ -631,7 +686,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
@@ -639,7 +694,9 @@ jobs:
           go-version-file: go.mod
       - name: Install native display and recording dependencies
         timeout-minutes: 5
-        run: bash app/desktop/e2e/install-ubuntu-deps.sh
+        uses: ./tools/ci/pr_linux
+        with:
+          profile: desktop
       - name: Execute the Desktop smoke suite
         env:
           INCLUDE_CASES: ${{ needs.changes.outputs.desktop_e2e_extra_cases }}
@@ -687,6 +744,8 @@ jobs:
     if: always()
     needs:
       - changes
+      - rules
+      - controls
       - repository_docs
       - codeql
       - schema_check
@@ -695,6 +754,7 @@ jobs:
       - test_core
       - compare
       - audit
+      - build_ui
       - desktop_ui_race
       - desktop_designspec
       - test

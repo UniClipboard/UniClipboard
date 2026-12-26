@@ -33,6 +33,8 @@ paths:
   - .github/workflows/build-desktop-test.yml
   - .github/workflows/package-acceptance.yml
   - .github/workflows/pr-checks.yml
+  - .github/workflows/go-race-audit.yml
+  - app/desktop/e2e/install-ubuntu-deps.sh
   - .github/workflows/pr-checks-audit.yml
   - .agents/skills/unic-pr-checks-audit
   - .github/workflows/react-doctor.yml
@@ -591,7 +593,7 @@ Joint Alpha releases, including releases triggered by merging the daily release 
 `build-desktop.yml` verifies the exact CLI lock against the selected source before it starts the six native build jobs. A target failure cancels queued and running targets. The workflow requires all six targets to succeed. Explicit distribution mode imports an ephemeral Apple keychain, signs the Desktop payload, submits a copied bundle to Apple notarization and staples the accepted ticket before final archive hashing, and signs, notarizes and staples the `ULFO` DMG container (`--notarize-container`). Credentials stay in the ephemeral keychain. Cleanup runs after failure as well as success.
 Native package smoke keeps version inspection state-free, then explicitly initializes its isolated CLI profile with `unic migrate --initialize-empty --json` before shared-configuration IPC. Discovery HOME, XDG and Windows profile paths remain private. Portable and explicit data directories initialize independently; there is no gate bypass or direct receipt write. Disposable DEB lifecycle acceptance initializes before its first business command and verifies that the receipt survives upgrade and removal.
 
-The primary PR Desktop suite uses the same Ubuntu 24.04 and native GTK 4.14 runtime baseline as the native Linux acceptance workflow. It installs display and recording tools. PR checks run the smoke suite and modified isolated cases in two shards. The nightly workflow runs the full suite in six shards. The runner records a separate evidence artifact for each shard.
+The primary PR Desktop suite uses the same Ubuntu 24.04 and native GTK 4.14 runtime baseline as the native Linux acceptance workflow. It installs display and recording tools. PR checks run the smoke suite and modified isolated cases in four duration-balanced shards. The nightly workflow runs the full suite in six shards. The runner records a separate evidence artifact for each shard.
 
 The package workflow runs nonvisual packaging and signed-update checks on six targets.
 Linux also checks the DEB lifecycle in pinned Debian 13 (Trixie) containers with GTK 4.14 or later.
@@ -804,7 +806,7 @@ PR checks classifies the full merge-preview diff and runs the repository documen
 
 | Workflow | File | Trigger scope |
 |---|---|---|
-| PR checks | `.github/workflows/pr-checks.yml` | All pull requests and merge groups. Classification gates Lint, Go race tests, production headless E2E, the [unified service and Desktop memory checks](desktop-benchmark.md#fixed-native-memory-checks), the [clipboard latency gate](desktop-benchmark.md#clipboard-latency-gate), and two-shard Desktop E2E smoke plus changed isolated cases. Pushes to `main` use path filters. Manual dispatch runs all core checks. Full Desktop E2E, DesignSpec, and native acceptance also run nightly. |
+| PR checks | `.github/workflows/pr-checks.yml` | All pull requests and merge groups. Classification gates Lint, Go race tests, production headless E2E, the [unified service and Desktop memory checks](desktop-benchmark.md#fixed-native-memory-checks), the [clipboard latency gate](desktop-benchmark.md#clipboard-latency-gate), and four-shard Desktop E2E smoke plus changed isolated cases. Pushes to `main` use path filters. Manual dispatch runs all core checks. Full Desktop E2E, DesignSpec, and native acceptance also run nightly. |
 | React Doctor | `.github/workflows/react-doctor.yml` | Advisory scan for PRs that change Expo, the BoardUI React reference, the docs-site application, or the workflow itself. PR path filters skip README and AGENTS files, docs-site content, and public assets. Every push to `main` runs a full scan. |
 | CodeQL | `.github/workflows/codeql.yml` | PR checks on `main` select languages by source extension and skip analysis for documentation or release metadata alone. Unclassified changes select all languages. Matching pushes to `main`, weekly runs, and manual runs use the full matrix. |
 | Build CLI | `.github/workflows/build-cli.yml` | Builds and accepts complete candidates on matching pushes to `main`, manual runs, and release calls. |
@@ -819,6 +821,28 @@ PR checks classifies the full merge-preview diff and runs the repository documen
 CLI and service changes run production headless E2E when the classifier selects them. Tests and benchmarks compile the binaries they exercise. Product builds and package acceptance run in their dedicated workflows. Use a standalone Build CLI run for a `cli-npm-candidate` artifact that the Desktop lock tool can acquire. A first-attempt PR run cancels superseded first attempts on the same ref. Reruns use separate concurrency groups.
 
 The [planner](../../tools/ci/pr_changes.py) verifies the PR checkout and both parents against the event. Strict Lint uses the first parent. The planner compares the original PR paths with the first-parent preview paths. It counts both sides of a move and checks the rename-aware file count separately. Invalid event revisions, unreadable branch rules or unavailable PR path sets fail detection. When the event base differs from the first parent, update the PR branch from the target and check the new preview. Do not reuse a result from the old event. A count or path mismatch selects full core coverage. The planner takes case paths from both sets. It adds only cases that still exist and are registered as isolated in the preview. An invoked package workflow selects all six targets if it cannot verify its comparison. Standalone workflows keep their own path filters. Package acceptance includes its legacy Desktop offer test. Main pushes can reach detection for root Go files, the recorder plan, macOS settings resources and contract test vectors.
+
+Workflow trigger checks, the dependency graph replay and Desktop catalogue
+verification run in parallel with detection. The comparison plan also starts
+the ownership, evidence and audit controls alongside the selected tests.
+The final report requires every planned job, including these controls.
+Use the [timing guide](../../tools/ci/actions-trace.md) to distinguish local
+push time, workflow creation, job waits and setup time.
+
+The [Ubuntu preparation action](../../tools/ci/pr_linux/action.yml) reuses
+downloaded packages by hosted image version, architecture, dependency profile
+and installer revision. The nightly Desktop suite and independent race audit
+populate the desktop and font caches on the default branch. An installed
+profile requires no network. A cold or unusable cache uses bounded mirror
+downloads. The shared installer is a root race input even though it lives in
+the Desktop tree.
+
+PR checks compile the Desktop UI race test executable once per candidate.
+The UI and DesignSpec shards download it from the same workflow run, start
+separate processes in the package directory and stream results through
+`go tool test2json`. Standalone DesignSpec runs compile from their selected
+source. Desktop smoke uses the existing timing catalogue and checks that
+each selected case occurs in exactly one nonempty shard.
 
 The [inventory](../../tools/ci/pr_inventory.py) reads the Go race build inputs and
 uses the Go parser to enumerate top-level tests. The Desktop runner owns
@@ -974,7 +998,7 @@ Run `python3 -B -m unittest tools/ci/pr_changes_test.py` for the classifier and 
 
 The original Desktop package set includes `tools/uipreview/cmd/recorder` because its page consistency test reads Desktop sources directly. The job checks production, test and external test imports with `go list -race`. An outside importer restores the root package set. An incomplete listing or a missing recorder fails the Desktop selection. See the [selection audit](../exec/0073-pr-checks.md) for the rollout evidence and a replay command.
 
-Direct PRs confined to Go component files directly in `app/desktop/internal/desktopkit/` skip Desktop smoke unless they change `acceptance_test.go`. See the [Desktop E2E rules](../contracts/desktop-e2e-contract.md#entry-and-catalogue). PRs that select Desktop UI tests run two `Desktop UI race tests` shards for the non-DesignSpec UI tests. Selecting UI race also selects the default DesignSpec matrix unless full coverage applies. Smoke alone does not select DesignSpec. Changes to layout, themes, fonts, shared UI, DesignSpec fixtures, or global build inputs select the full matrix. Nightly Desktop acceptance uses the same full matrix. It runs the light and dark laws in separate processes and runs the remaining cue and interaction tests in a third process. On failure each shard attempts to upload annotated screenshots if available. The `Test` job compares the race, UI race and DesignSpec results with their selections. It also runs for DesignSpec alone and requires the unselected dependencies to be skipped.
+Direct PRs confined to Go component files directly in `app/desktop/internal/desktopkit/` skip Desktop smoke unless they change `acceptance_test.go`. See the [Desktop E2E rules](../contracts/desktop-e2e-contract.md#entry-and-catalogue). PRs that select Desktop UI tests run two `Desktop UI race tests` shards for the non-DesignSpec UI tests. Selecting UI race also selects the default DesignSpec matrix unless full coverage applies. Smoke alone does not select DesignSpec. Changes to layout, themes, fonts, shared UI, DesignSpec fixtures, or global build inputs select the full matrix. Nightly Desktop acceptance uses the same full matrix. It runs the light laws, dark laws, popup stability and remaining tests in four separate processes. On failure each shard attempts to upload annotated screenshots if available. The `Test` job compares the race, UI race and DesignSpec results with their selections. It also runs for DesignSpec alone and requires the unselected dependencies to be skipped.
 
 The [PR checks audit](../../.github/workflows/pr-checks-audit.yml) and [manual skill](../../.agents/skills/unic-pr-checks-audit/SKILL.md) share the [ci-audit-state ledger](https://github.com/UniClipboard/UniClipboard/tree/ci-audit-state). On main pushes, daily and on dispatch, automation checks for the next multiple of ten merged PRs. Manual runs can review part of that group early. Both take the oldest unreviewed main merges in merge-time and PR-number order. Three early reviews leave seven for the automatic run.
 

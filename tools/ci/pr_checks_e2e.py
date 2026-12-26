@@ -28,6 +28,8 @@ def exercise(repo, results):
         raise AssertionError(f"report cannot read results for {sorted(missing)}")
     if jobs["audit"]["if"] != "${{ !cancelled() && needs.changes.outputs.audit == 'true' }}":
         raise AssertionError("the independent race job must follow the plan")
+    if jobs["controls"]["if"] != jobs["compare"]["if"] or "needs" in jobs["rules"]:
+        raise AssertionError("rule checks must be independent and controls must follow comparison")
     detect = next(s["run"] for s in jobs["changes"]["steps"] if s.get("id") == "classify")
     # This tiny tree has no buildable apps. pr_selection_e2e.py runs discovery on a real checkout.
     detect = detect.replace("--discover ", "")
@@ -157,7 +159,7 @@ def exercise(repo, results):
           GITHUB_HEAD_REF=branch, RULES='[{"type":"merge_queue"}]')
     for path, expected in (
         (".golangci-strict.yml", "lint"),
-        ("tools/ci/install-cjk-fonts.sh", "test desktop_ui full_designspec"),
+        ("app/desktop/e2e/install-ubuntu-deps.sh", "test desktop_ui full_designspec desktop_e2e desktop_idle_memory"),
         ("e2e/cli/plugin_install_e2e_test.go", "lint test headless"),
         ("e2e/cli/e2e_test.go", "lint test headless"),
         ("e2e/cli/fixture_initialization_test.go", "lint test headless"),
@@ -222,7 +224,7 @@ def exercise(repo, results):
     check("removed-registered", preview({CASE: None}), None)
     check("extra", preview({CASE: case}), "desktop_e2e desktop_idle_memory", extra="sheet-motion")
     # A stale purpose still selects the correct case. Smoke alone cannot detect the stale table.
-    catalog = next(s["run"] for s in jobs["changes"]["steps"] if s.get("id") == "catalog")
+    catalog = next(s["run"] for s in jobs["rules"]["steps"] if s.get("id") == "catalog")
     subprocess.run(["bash", "-ec", catalog], cwd=repo, timeout=10, check=True)
     check("stale-catalog", preview({CASE: case.replace("# Purpose:", "# Purpose: Changed", 1), PAGE: "edit"}),
           "desktop_e2e desktop_idle_memory", extra="sheet-motion")
@@ -248,7 +250,7 @@ def exercise(repo, results):
     check("push-bad-base", event, FULL, EVENT_NAME="push", PUSH_BEFORE="1" * 40)
     for name, before, after in (
         ("wrong-output", "steps.classify.outputs.test ", "steps.classify.outputs.lint "),
-        ("missing-shard", "shard: [1, 2]", "shard: [1]"),
+        ("missing-shard", "shard: [1, 2, 3, 4]", "shard: [1, 2, 3]"),
         ("duplicate-ui-shard", "shard: remaining", "shard: A-H"),
     ):
         path = ".github/workflows/pr-checks.yml"

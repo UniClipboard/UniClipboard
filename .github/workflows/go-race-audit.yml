@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: bash tools/ci/install-cjk-fonts.sh
+      - uses: ./tools/ci/pr_linux
       - name: Discover all eligible packages independently and verify their receipts
         run: python3 -B tools/ci/pr_audit.py "$RUNNER_TEMP/receipt.json"
       - uses: actions/upload-artifact@v4

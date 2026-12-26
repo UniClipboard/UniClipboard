@@ -170,7 +170,7 @@ EXTERNAL_FILES = {
     "LICENSE", "SECURITY.md", "flake.nix", "lefthook.yml", "skills-lock.json",
     "tools/ci/merge_group_docs.sh", "tools/ci/unicd_memory_report.py", "tools/ci/validate_release.py",
 }
-CJK_INSTALLER = "tools/ci/install-cjk-fonts.sh"
+UBUNTU_INSTALLER = "app/desktop/e2e/install-ubuntu-deps.sh"
 HEADLESS_CLI_FIXTURES = {
     "e2e/cli/e2e_test.go",
     "e2e/cli/fixture_initialization_test.go",
@@ -222,8 +222,8 @@ def consumers(paths: list[str], root_go: set[str]) -> dict[str, str]:
             jobs.add("full_designspec")
         elif path in LINT_ONLY_FILES:
             jobs.add("lint")
-        elif path == CJK_INSTALLER:
-            jobs.update(("test", "desktop_ui", "full_designspec"))
+        elif path == UBUNTU_INSTALLER:
+            jobs.update(("test", "desktop_ui", "full_designspec", "desktop_e2e"))
         elif path in DESKTOP_E2E_WORKFLOW_FILES:
             jobs.update(("desktop_e2e", "full_designspec"))
         elif path == ".github/workflows/desktop-designspec.yml":
@@ -600,7 +600,9 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
     direct = args.pull_request and not args.preflight
     race = "off"
     if "test" in hits:
-        desktop = direct and diff.desktop_only and any(p.startswith("app/desktop/") for p in paths)
+        # The shared Ubuntu installer also prepares root race packages.
+        desktop = (direct and diff.desktop_only and UBUNTU_INSTALLER not in paths
+                   and any(p.startswith("app/desktop/") for p in paths))
         race = "desktop" if desktop else "root"
     compare = direct and not diff.fallback and race == "root" and any(
         p.startswith(SELECTOR_PREFIXES) for p in paths
@@ -639,6 +641,8 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
 
     main_pr = args.pull_request and os.getenv("PR_BASE_REF", "main") == "main"
     job("changes", True, event)
+    job("rules", True, "workflow triggers and Desktop catalogue")
+    job("controls", compare, "selector and evidence verification")
     job("report", True, "compare execution with inventory")
     job("repository_docs", args.pull_request or args.merge_group, event)
     job("schema_check", args.preflight and flags["test"], hits.get("test") if args.preflight else "no preflight")
@@ -648,6 +652,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
     job("audit", audit, "independent full race" if audit else skip_reason)
     job("compare", compare, "paired selector validation" if compare else "no selector comparison")
     job("test_core", race, hits.get("test"), integration=True)
+    job("build_ui", flags["desktop_ui"] or design != "off", "shared UI race binary", integration=True)
     job("desktop_ui_race", flags["desktop_ui"], hits.get("desktop_ui"), integration=True)
     job("desktop_designspec", design, hits.get("full_designspec") or hits.get("desktop_ui"), integration=True)
     job("test", flags["test"] or design != "off", hits.get("test") or hits.get("full_designspec"), integration=True)
@@ -663,7 +668,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
 
     if (extra and not smoke) or (flags["desktop_ui"] and not flags["test"]):
         raise ValueError("inconsistent Desktop selection")
-    if args.plan:
+    if args.plan or args.discover:
         workflow = load_yaml(ROOT / ".github/workflows/pr-checks.yml")
         configured = workflow["jobs"]
         bindings = {key: "${{ steps.classify.outputs." + key + " }}" for key in outputs}
@@ -675,6 +680,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
         if (not shards or sorted(shards) != list(range(1, count + 1))
                 or sorted(row["shard"] for row in ui) != ["A-H", "remaining"]):
             raise ValueError("incomplete Desktop matrix")
+        jobs["desktop-e2e"]["shards"] = count
     return {
         "event": event, "base": diff.base, "head": diff.head, "candidate": diff.candidate, "tree": diff.tree,
         "run": os.getenv("GITHUB_RUN_ID", ""), "attempt": os.getenv("GITHUB_RUN_ATTEMPT", ""),

@@ -26,15 +26,29 @@ def identity():
                 run=os.getenv("GITHUB_RUN_ID", ""), attempt=os.getenv("GITHUB_RUN_ATTEMPT", ""))
 
 
+def record_ui(shard, file, skip, run):
+    binary = Path(os.environ["RUNNER_TEMP"]) / "desktopui.test"
+    binary.chmod(0o700)
+    directory = "app/desktop/internal/desktopui"
+    package = subprocess.check_output(["go", "list", "-race", "."], cwd=directory, text=True).strip()
+    # Match go test's package working directory and JSON event stream.
+    return record_events(shard, file, ["go", "tool", "test2json", "-t", "-p", package, str(binary),
+                     "-test.v=test2json", "-test.timeout=15m", "-test.count=1",
+                     "-test.skip=" + skip, "-test.run=" + run], cwd=directory)
+
+
 def record_go(shard, file, *args):
+    return record_events(shard, file, ["go", "test", "-race", "-count=1", "-timeout", "15m", "-json", *args])
+
+
+def record_events(shard, file, cmd, cwd=None):
     toolchain = target()
     started = time.monotonic()
     packages, tests, details = {}, defaultdict(dict), Counter()
     durations = {}
     tails = defaultdict(lambda: deque(maxlen=36))
     errors = []
-    cmd = ["go", "test", "-race", "-count=1", "-timeout", "15m", "-json", *args]
-    with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, errors="replace") as proc:
+    with subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, text=True, errors="replace") as proc:
         for line in proc.stdout:
             event = json.loads(line)
             package, test = event.get("Package"), event.get("Test", "")
@@ -80,7 +94,8 @@ def record_smoke(shard, file, directory):
     valid = (data["source_head"] == source["candidate"] and not data["worktree_dirty"]
              and data["snapshot_unchanged"] and data["private_cleanup"] == "PASS"
              and data["status"] == "PASS" and data["suite"] == "smoke"
-             and data["shard"] == shard[-1] + "/2" and cases == observed)
+             and data["shard"] == shard.removeprefix("smoke-") + "/" + os.environ["DESKTOP_E2E_SMOKE_SHARDS"]
+             and cases == observed)
     save(Path(file), dict(source, shard=shard, cases=cases, exit=int(not valid),
                           seconds=data["elapsed_ms"] / 1000))
     return int(not valid)
@@ -328,7 +343,7 @@ def report(directory, output):
 
 
 def main(command, *args):
-    return {"planned": planned, "go": record_go, "smoke": record_smoke, "report": report}[command](*args)
+    return {"planned": planned, "ui": record_ui, "go": record_go, "smoke": record_smoke, "report": report}[command](*args)
 
 
 if __name__ == "__main__":

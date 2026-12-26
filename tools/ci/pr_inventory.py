@@ -180,9 +180,10 @@ def inventory(plan, args, diff, token):
     if candidate["level"] == "L3" and not plan["fallback"]:
         broad = plan_checks(args, replace(diff, fallback=candidate["reason"], desktop_only=False))
         if not plan["ownership_errors"] and plan["outputs"]["compare"] == "true":
-            for name in ("compare", "audit"):
+            for name in ("compare", "audit", "controls"):
                 broad["jobs"][name] = jobs[name]
-                broad["outputs"][name] = plan["outputs"][name]
+                if name in plan["outputs"]:
+                    broad["outputs"][name] = plan["outputs"][name]
         plan.update(jobs=broad["jobs"], outputs=broad["outputs"], fallback=candidate["reason"])
     elif suites:
         expanded = plan_checks(args, diff, suites)
@@ -234,10 +235,15 @@ def inventory(plan, args, diff, token):
     if jobs["desktop-e2e"]["scope"] == "run":
         extra = desktop.parse_case_list(plan["outputs"]["desktop_e2e_extra_cases"])
         selected = desktop.filter_eligible(cases, "smoke", extra)
-        for index in (1, 2):
-            expected[f"smoke-{index}"] = desktop.select_shard(selected, index, 2)
-        both = expected["smoke-1"] + expected["smoke-2"]
-        if sorted(both) != sorted(s["id"] for s in selected):
+        count = jobs["desktop-e2e"]["shards"]
+        assigned = []
+        for index in range(1, count + 1):
+            cases_in_shard = desktop.select_shard(selected, index, count)
+            if not cases_in_shard:
+                raise ValueError("empty smoke shard")
+            expected[f"smoke-{index}"] = cases_in_shard
+            assigned.extend(cases_in_shard)
+        if sorted(assigned) != sorted(s["id"] for s in selected):
             raise ValueError("case missing from smoke shards")
     plan.update(expected=expected, inventory=names, desktop_cases=[s["id"] for s in cases])
     print(f"Discovered {len(entries)} packages, {sum(map(len, names.values()))} Go tests, "

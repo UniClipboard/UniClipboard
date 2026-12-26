@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
@@ -24,7 +25,7 @@ func (p *quickPanelState) loadShortcuts() {
 			continue
 		}
 		if a.ID == desktopkeys.TogglePanel {
-			keys := panelToggleBindings(&cfg)
+			keys := keycap.PanelBindings(&cfg)
 			labels := make([]string, len(keys))
 			for i, key := range keys {
 				labels[i] = p.live.d.shortcutLabel(key)
@@ -35,7 +36,7 @@ func (p *quickPanelState) loadShortcuts() {
 		keys := desktopkeys.Bindings(cfg.Shortcuts, a)
 		p.bindings = appendShortcutCommands(p.bindings, a, keys, nil)
 		if len(keys) > 0 {
-			label := formatShortcutBindings(keys[:1])
+			label := keycap.Bindings(keys[:1])
 			if p.commandLabelOverride != "" {
 				label = strings.ReplaceAll(label, "⌘", p.commandLabelOverride)
 			}

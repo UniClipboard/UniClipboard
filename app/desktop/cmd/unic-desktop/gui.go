@@ -368,6 +368,7 @@ func runGUI(settings *config.Manager) error {
 					mygo.Theme.SetSource(mygo.ThemeSource(current.Desktop.ColorMode))
 					if session.setup != nil {
 						session.setup.SetLanguage(resolvedDesktopLanguage(current.Desktop.Language))
+						session.setup.SetShortcuts(current.Desktop)
 					}
 					refreshChrome()
 					session.invalidate()

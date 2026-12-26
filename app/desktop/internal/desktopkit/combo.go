@@ -3,6 +3,8 @@ package desktopkit
 import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 )
 
 type ComboFieldProps struct {
@@ -71,12 +73,17 @@ func (k Kit) ComboField(p ComboFieldProps) ComboResult {
 	}
 	show := ui.NewSignal(false)
 	ui.Watch(func() bool { return in.Focused() && len(suggestions()) > 0 }, func(open, _ bool) { show.Set(open) })
-	place := ui.Placement{MatchWidth: true}
+	showKeys := keycap.Mac && p.Footer != ""
+	place := ui.Placement{MatchWidth: !showKeys}
+	size := ui.Current().Size()
 	if p.OpenAbove {
 		place.Side = ui.SideTop
 	}
 	ui.PopoverBase(row, show, func(panel ui.Element) {
 		k.fldPopup(panel, pal, 220)
+		if showKeys {
+			panel.Style(s.Width(func() float32 { return min(400, size.Get().Width-24) }))
+		}
 		k.fldSuggestions(suggestions, suggestCfg{
 			label: p.Label, footer: p.Footer, dots: true, typed: p.Value.Get, hi: p.Highlighted,
 			createColor: p.CreateColor, onSelect: p.OnSelect,

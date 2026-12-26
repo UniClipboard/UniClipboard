@@ -12,9 +12,11 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 )
 
 type welcomeTourState struct {
+	shortcuts     ShortcutHints
 	page          int
 	originAt      time.Time
 	pageAt        time.Time
@@ -205,6 +207,7 @@ type welcomeFrame struct {
 }
 
 func renderWelcome(k desktopkit.Kit, read func() Model, a Actions, tr func(string) string, compact bool, topBand float32, st *welcomeTourState) {
+	st.shortcuts = read().Shortcuts
 	c := ui.Current()
 	p := paletteFor(k)
 	pal := welcomePalette(k.Dark)
@@ -561,7 +564,11 @@ func renderWelcomePageSync(k desktopkit.Kit, p setupColors, pal welcomePixelPale
 				ui.Text("MacBook Pro").Style(s.Font("monospace"), s.FontSize(12), s.TextColor(p.textMuted))
 				ui.Spacer()
 
-				ui.Text("⌘C").Style(s.Font("monospace"), s.FontSize(12), s.TextColor(pal.accent.rgba(1)))
+				if keycap.Mac {
+					keycap.Draw("⌘C", pal.accent.rgba(1))
+				} else {
+					ui.Text("⌘C").Style(s.Font("monospace"), s.FontSize(12), s.TextColor(pal.accent.rgba(1)))
+				}
 			})
 
 			ui.Text("unic sync --e2ee").Style(s.Font("monospace"), s.FontSize(15), s.TextColor(pal.catFg.rgba(0.96)))
@@ -627,7 +634,7 @@ func renderWelcomePageSix(k desktopkit.Kit, p setupColors, pal welcomePixelPalet
 
 	size := ui.Current().Size()
 	nodes := [6][2]string{
-		{"macOS", "⌥V · Quick Panel"},
+		{"macOS", "Quick Panel"},
 		{"Windows", "Win+V · Native"},
 		{"Linux", "Wayland / X11"},
 		{"iOS", "In-process Go"},
@@ -676,7 +683,17 @@ func renderWelcomePageSix(k desktopkit.Kit, p setupColors, pal welcomePixelPalet
 				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(1.5), s.Background(func() s.Color { return signalColor(false) })).AccessHidden(true)
 			})
 
-			ui.Text(nd[1]).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(p.textMuted), s.NoWrap(true))
+			if keycap.Mac && idx == 0 {
+				hint := st.shortcuts.Panel
+				if hint == "" || compact {
+					hint = nd[1]
+				} else {
+					hint += " · " + nd[1]
+				}
+				ui.Text(hint).Style(s.FontSize(11), s.TextColor(p.textMuted), s.SingleLine(true), s.Ellipsis("…"))
+			} else {
+				ui.Text(nd[1]).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(p.textMuted), s.NoWrap(true))
+			}
 		})
 
 		sat.OnClick(func() {
@@ -727,11 +744,11 @@ func renderWelcomePageQuickPanel(k desktopkit.Kit, p setupColors, pal welcomePix
 		}
 
 		// Bottom-right keycap indicator synced to each token & Enter paste.
-		kLabel, kDown := "⌥ V", t > 0.12 && t < 0.50
+		kLabel, kDown := st.shortcuts.Panel, t > 0.12 && t < 0.50
 		kCol := pal.accent
 		switch {
 		case t >= 4.95:
-			kLabel = "Enter ↵"
+			kLabel = st.shortcuts.Accept
 			kDown = t >= 4.95 && t < 5.35
 			kCol = pal.ok
 		case t >= 3.70:
@@ -752,6 +769,15 @@ func renderWelcomePageQuickPanel(k desktopkit.Kit, p setupColors, pal welcomePix
 			kBg, kFg, kBdr = kCol.rgba(0.95), s.RGB(255, 255, 255), kCol.rgba(1)
 		}
 
+		if !keycap.Mac && t < 1.15 {
+			kLabel = "⌥ V"
+		}
+		if !keycap.Mac && t >= 4.95 {
+			kLabel = "Enter ↵"
+		}
+		if kLabel == "" {
+			return
+		}
 		ui.Row().Key("qp-keycap").Style(s.Position(s.Absolute), s.Right(52), s.Bottom(106), s.Height(38), s.Padding(0, 16, 0, 16), s.Radius(8), s.Background(kBg), s.BorderWidth(1.3), s.BorderColor(kBdr), s.Align(s.Center)).Children(func() {
 
 			ui.Text(kLabel).Style(s.Font("monospace"), s.FontSize(13), s.TextColor(kFg), s.NoWrap(true))
@@ -907,22 +933,28 @@ func buildStackDeck(pushed, rotations, popped int) (remaining, popOrder []int) {
 
 func renderStackKeycap(pal welcomePixelPalette, st *welcomeTourState, sample func() float64, stepAt func(float64) int) {
 	size := ui.Current().Size()
-	type keycap struct {
+	type demoKey struct {
 		label          string
 		bg, fg, border s.Color
 	}
-	state := func() keycap {
+	state := func() demoKey {
 		t := sample()
 		step := stepAt(t)
-		kLabel, kDown := "⌘ C", (t >= 0.30 && t < 0.65) || (t >= 1.20 && t < 1.55) || (t >= 2.10 && t < 2.45)
+		kLabel, kDown := "⌘C", (t >= 0.30 && t < 0.65) || (t >= 1.20 && t < 1.55) || (t >= 2.10 && t < 2.45)
 		kCol := pal.accent
 		switch step {
 		case 1:
-			kLabel = "⇧ →"
+			kLabel = st.shortcuts.Next
+			if !keycap.Mac {
+				kLabel = "⇧ →"
+			}
 			kDown = (t >= 3.50 && t < 3.90) || (t >= 4.60 && t < 5.00)
 			kCol = pal.cyan
 		case 2:
-			kLabel = "⌘ V"
+			kLabel = st.shortcuts.Paste
+			if !keycap.Mac {
+				kLabel = "⌘ V"
+			}
 			kDown = (t >= 5.90 && t < 6.25) || (t >= 6.90 && t < 7.25) || (t >= 7.90 && t < 8.25)
 			kCol = pal.ok
 		}
@@ -931,7 +963,7 @@ func renderStackKeycap(pal welcomePixelPalette, st *welcomeTourState, sample fun
 			kBg, kFg, kBdr = kCol.rgba(0.95), s.RGB(255, 255, 255), kCol.rgba(1)
 		}
 
-		return keycap{kLabel, kBg, kFg, kBdr}
+		return demoKey{kLabel, kBg, kFg, kBdr}
 	}
 	label := func() string { return state().label }
 	keyBtn := ui.ButtonBase().Key("stack-keycap").Label(label).Style(
@@ -943,6 +975,12 @@ func renderStackKeycap(pal welcomePixelPalette, st *welcomeTourState, sample fun
 		s.BorderWidth(1.4), s.BorderColor(func() s.Color { return state().border }),
 		s.Align(s.Center), s.Gap(8),
 	)
+	keyBtn.Style(s.Opacity(func() float32 {
+		if label() == "" {
+			return 0
+		}
+		return 1
+	}))
 	keyBtn.Children(func() {
 		ui.Text(label).Style(s.Font("monospace"), s.FontSize(13.5), s.TextColor(func() s.Color { return state().fg }), s.NoWrap(true))
 	})
@@ -974,7 +1012,7 @@ func renderWelcomePageStack(k desktopkit.Kit, p setupColors, pal welcomePixelPal
 
 	renderWelcomeHeading(k, "05 · STACK MODE", tr("悬浮模式，复制堆叠粘贴出栈"), pal.cyan, topPad, compact)
 	if !compact {
-		renderModeChips(pal, []string{tr("复制堆叠"), "⇧→ " + tr("切换顺序"), tr("粘贴出栈")}, func() int { return stepAt(sample(frame())) }, pal.cyan, topPad, func(idx int) {
+		renderModeChips(pal, []string{tr("复制堆叠"), tr("切换顺序"), tr("粘贴出栈")}, func() int { return stepAt(sample(frame())) }, pal.cyan, topPad, func(idx int) {
 			offsets := [3]float64{0.1, 3.3, 5.85}
 			st.pageAt = ui.Current().Now()
 			st.stackOffset = offsets[idx]

@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 )
 
 type NavAction struct {
@@ -283,8 +284,12 @@ func (k Kit) sidebarNavEntry(st *NavState, item SidebarNavItem, p *SidebarNavPro
 			})
 		}
 		if item.ShortcutHint != "" {
-			navText(item.ShortcutHint, "caption-1-regular", "caption-1-medium", selected).
-				Style(s.NoShrink(true), s.TextColor(k.Color("text-secondary"))).AccessHidden(true)
+			if keycap.Mac {
+				keycap.Draw(item.ShortcutHint, k.ControlInk())
+			} else {
+				navText(item.ShortcutHint, "caption-1-regular", "caption-1-medium", selected).
+					Style(s.NoShrink(true), s.TextColor(k.Color("text-secondary"))).AccessHidden(true)
+			}
 		}
 	})
 	row.OnClick(func() {
@@ -500,7 +505,8 @@ func (k Kit) sidebarNavFooterButton(st *NavState, item SidebarNavItem, lk navLoo
 		if item.ShortcutHint != "" {
 			tip += " (" + item.ShortcutHint + ")"
 		}
-		btn.Tooltip(tip).Style(s.Justify(s.Center), s.Height(36), s.Padding(0), s.Grow(1), s.Basis(0), s.MinWidth(0),
+		k.ShortcutTooltip(btn, tip, item.ShortcutHint)
+		btn.Style(s.Justify(s.Center), s.Height(36), s.Padding(0), s.Grow(1), s.Basis(0), s.MinWidth(0),
 			s.Pressed(s.Background(k.Color("accent-500").Alpha(.12))))
 		iconSize = 20
 		iconColor = k.Color("text-secondary")
@@ -537,8 +543,12 @@ func (k Kit) sidebarNavFooterButton(st *NavState, item SidebarNavItem, lk navLoo
 			}
 		}
 		if !iconOnly && item.ShortcutHint != "" {
-			k.native().Text(item.ShortcutHint, "caption-1-regular").Style(s.TextColor(k.Color("text-tertiary")), s.SingleLine(true),
-				s.NoShrink(true)).AccessHidden(true)
+			if keycap.Mac {
+				keycap.Draw(item.ShortcutHint, k.ControlInk())
+			} else {
+				k.native().Text(item.ShortcutHint, "caption-1-regular").Style(s.TextColor(k.Color("text-tertiary")), s.SingleLine(true),
+					s.NoShrink(true)).AccessHidden(true)
+			}
 		}
 	})
 	btn.OnClick(func() { st.pick(item.ID, onEvent) })

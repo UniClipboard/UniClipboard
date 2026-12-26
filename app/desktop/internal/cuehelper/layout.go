@@ -2,6 +2,7 @@ package cuehelper
 
 import (
 	"math"
+	"runtime"
 	"strings"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
@@ -52,7 +53,10 @@ func FormatShortcutBadge(raw string) string {
 	if strings.EqualFold(s, "space") {
 		return "Space"
 	}
-	return nativekey.DisplayLabel(s)
+	if runtime.GOOS == "darwin" {
+		return strings.ReplaceAll(nativekey.DisplayLabel(s), "+", "")
+	}
+	return s
 }
 
 func EstimateTextWidth(s string, cjkPx, asciiPx int) int {
@@ -67,6 +71,13 @@ func EstimateTextWidth(s string, cjkPx, asciiPx int) int {
 	return w
 }
 
+func ShortcutWidth(badge string) int {
+	if runtime.GOOS == "darwin" {
+		return EstimateTextWidth(badge, 12, 8) + 2
+	}
+	return EstimateTextWidth(badge, 11, 7) + 12
+}
+
 // ActionWidth includes icon, label, padding and the optional primary badge.
 func ActionWidth(title, shortcut string, primary bool) int {
 	w := EstimateTextWidth(title, 14, 8)
@@ -74,7 +85,7 @@ func ActionWidth(title, shortcut string, primary bool) int {
 		return w + 40
 	}
 	if badge := FormatShortcutBadge(shortcut); badge != "" {
-		w += EstimateTextWidth(badge, 11, 7) + 22
+		w += ShortcutWidth(badge) + 10
 	}
 	return w + 44
 }

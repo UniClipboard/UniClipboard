@@ -50,3 +50,55 @@ jobs:
           path: ${{ runner.temp }}/quick-checks.json
           if-no-files-found: error
           retention-days: 14
+
+  formal:
+    name: Formal verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select affected models
+        id: select
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+        run: python3 -B tools/ci/pr_formal.py --event --plan-only
+      - uses: actions/setup-go@v6
+        if: steps.select.outputs.selected == 'true'
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        if: steps.select.outputs.selected == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify 0078 and replay counterexamples
+        if: steps.select.outputs.selected == 'true'
+        env:
+          TLA2TOOLS_JAR: ${{ runner.temp }}/tla2tools.jar
+          UNIC_LAN_E2E: '1'
+        run: |
+          curl -fsSL --retry 3 --max-time 90 -o "$TLA2TOOLS_JAR" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          python3 -B tools/ci/pr_formal.py
+      - name: Retain formal reports and first failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: formal-0078-${{ github.run_attempt }}
+          path: |
+            .artifacts/formalcheck/**/*.json
+            .artifacts/formalcheck/**/*.jsonl
+            .artifacts/formalcheck/**/*.md
+            .artifacts/formalcheck/**/*.sha256
+            .artifacts/formalcheck/**/*.cfg
+            .artifacts/formalcheck/**/*.tla
+            .artifacts/formalcheck/**/tlc.log
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: error

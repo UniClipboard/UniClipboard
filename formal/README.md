@@ -107,3 +107,21 @@ go run ./tools/formalcheck matrix lan-invite --baseline PATH/TO/previous/matrix.
 ### 配置校验
 
 工具从仓库根读取 [suite.schema.json](schema/suite.schema.json) 和 [matrix.schema.json](schema/matrix.schema.json)，按 JSON Schema 2020-12 校验 YAML。配置首行也为支持 YAML Language Server 的编辑器指向同一份 Schema。拒绝重复键、多文档、合并键、锚点、未知字段和类型错误。编号如 `"0078"` 保持字符串。`list` 检查套件，`matrix` 在读取报告前检查两份配置。缺失的证据用空列表或空映射明确表示，不要删除保证行。
+
+<a id="pr-ci"></a>
+## DevLoop 与 PR CI 门禁
+
+在仓库根目录配置上文的 JAR、Java、Go 和 Python。将 `BASE` 换成任务开始时的提交或 PR 合并基点。
+
+```sh
+python3 -B tools/ci/pr_formal.py --base BASE --plan-only
+python3 -B tools/ci/pr_formal.py --base BASE
+```
+
+本地检查包括未跟踪且未忽略的文件，并保留重命名两端。不传 `--base` 时强制全量运行。仅在获准使用私有 LAN 接口的实验环境设置 `UNIC_LAN_E2E=1`。缺少授权时仍检查模型和协议，双 Engine 记录为 NOT_RUN 并阻止机器门禁通过。
+
+[PR 选择器](../tools/ci/pr_changes.py)复用原始 PR 和合并预览的完整路径。路径或计数不一致时全量运行，无法验证事件身份时检测失败。当前注册的验证单位为 0078 的 `lan-invite`。模型、工具、契约、Engine、会话、存储、协议和 E2E 输入等命中时，计划列出直接关联组。共享模块包括导入方，宽泛或无法细分的输入标为 `*`。例如修改 Recovery.tla 会列出 lifecycle 和 recovery。为保证跨组证据齐全，每次命中都执行整个套件。普通独立页面文案无需运行。
+
+[CI 编排](../tools/ci/pr_formal.py)调用 Go formalcheck 保存源码快照、执行正常检查、错误注入及探针，逐条重放 TRACE 并核对轨迹。随后从现有 E2E 目录读取协议和双 Engine 选择项，执行后用矩阵核对实现、调用、测试、结果和版本。PR 使用独立的 Ubuntu runner 和 Java 17，JAR 由 Go 工具校验固定摘要。DevLoop 已要求 PR checks，独立的 Formal verification 任务校验事件并记录选择计划，执行失败使工作流失败。
+
+查看 `.artifacts/formalcheck/gate-*/gate.json` 中的 `machine_pass` 和 `complete`。只有矩阵明确列出的真机项可以保留 NOT_RUN。其他缺口、过期证据、反例不一致或运行失败都会阻断。提前失败时检查命令退出码与已有运行目录。`replays.jsonl` 记录各反例的重放目录。CI 在 `formal-0078-<attempt>` 中保留报告和复现输入 14 天。真机验收及 F3 独立评审仍需单独完成。

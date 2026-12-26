@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -118,17 +119,26 @@ func replayAll(o Options, report Report, cases map[string]Case, dir string) erro
 	type replay struct {
 		ID     string `json:"id"`
 		Report string `json:"report"`
+		index  int
 		err    error
 	}
 	var items []*replay
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, max(1, o.Jobs))
-	for _, result := range report.Results {
+	// Start the slowest measured searches first without reordering the receipts.
+	for i, result := range report.Results {
 		if result.Status != "TRACE" {
 			continue
 		}
-		item := &replay{ID: result.ID, Report: filepath.Join(dir, "replays", result.ID)}
+		item := &replay{index: i, ID: result.ID, Report: filepath.Join(dir, "replays", result.ID)}
 		items = append(items, item)
+	}
+	order := slices.Clone(items)
+	slices.SortStableFunc(order, func(a, b *replay) int {
+		return cmp.Compare(report.Results[b.index].Seconds, report.Results[a.index].Seconds)
+	})
+	for _, item := range order {
+		result := report.Results[item.index]
 		slots <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-slots }()

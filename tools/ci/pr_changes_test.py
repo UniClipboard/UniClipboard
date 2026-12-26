@@ -49,6 +49,11 @@ class FormalGateTests(unittest.TestCase):
         jobs = read_workflow(WORKFLOWS_DIR / "pr-checks.yml")["jobs"]
         steps = jobs["formal_plan"]["steps"]
         selector, = [step for step in steps if step.get("id") == "select"]
+        runner, = [step for step in steps if step.get("id") == "runner"]
+        self.assertEqual(runner["with"]["path"], "${{ runner.temp }}/formalcheck")
+        for source in ("go.mod", "go.sum", "tools/formalcheck/**", ".github/workflows/pr-checks.yml"):
+            self.assertIn(source, runner["with"]["key"])
+        self.assertNotIn("if", selector)
         self.assertIn("affected --event", selector["run"])
         part = jobs["formal_part"]
         self.assertFalse(part["strategy"]["fail-fast"])

@@ -145,9 +145,20 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # The selector only imports third-party packages and embeds its own Go files.
+      # Reuse the executable, never a selection, test verdict or TLC result.
+      - uses: actions/cache@v4
+        id: runner
+        with:
+          path: ${{ runner.temp }}/formalcheck
+          key: formalcheck-ubuntu24-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', 'tools/formalcheck/**', '.github/workflows/pr-checks.yml') }}
       - uses: actions/setup-go@v6
+        if: steps.runner.outputs.cache-hit != 'true'
         with:
           go-version-file: go.mod
+      - name: Build formalcheck
+        if: steps.runner.outputs.cache-hit != 'true'
+        run: go build -buildvcs=false -o "$RUNNER_TEMP/formalcheck" ./tools/formalcheck
       - name: Select affected models
         id: select
         env:
@@ -156,7 +167,6 @@ jobs:
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
         run: |
           python3 -B tools/ci/pr_formal.py
-          go build -o "$RUNNER_TEMP/formalcheck" ./tools/formalcheck
           mkdir -p .artifacts/formalcheck
           "$RUNNER_TEMP/formalcheck" affected --event "$RUNNER_TEMP/formal-event.json" | tee .artifacts/formalcheck/plan.json
           jq -er 'if (.selected | type) == "boolean" then "selected=\(.selected)" else error("invalid selection") end' .artifacts/formalcheck/plan.json >> "$GITHUB_OUTPUT"

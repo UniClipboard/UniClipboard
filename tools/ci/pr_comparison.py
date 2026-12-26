@@ -22,6 +22,10 @@ def attempts(report):
     if not inputs:
         return
     rows = json.loads(Path(inputs).read_text())
+    prefix = os.getenv("FULL_JOB_PREFIX", "")
+    if prefix:
+        rows = [dict(row, name=row["name"].removeprefix(prefix))
+                for row in rows if row["name"].startswith(prefix)]
     current = int(report["attempt"])
     completed = {}
     elapsed, runner, queued = [], 0, 0

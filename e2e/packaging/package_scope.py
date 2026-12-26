@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
-from pr_changes import load_yaml, matches_github_paths, workflow_on  # noqa: E402
+from pr_changes import load_yaml, workflow_on  # noqa: E402
 
 WORKFLOW = ".github/workflows/package-acceptance.yml"
 DISPATCH = ".github/workflows/dispatch-package-releases.yml"
@@ -41,7 +41,7 @@ def main():
         base = git("rev-parse", "HEAD")
         (repo / "tools").symlink_to(ROOT / "tools")
 
-        def check(name, paths, expected, already_merged=None, **overrides):
+        def check(name, paths, expected, already_merged=None, invocation=None, **overrides):
             git("checkout", "-q", "--detach", base)
             for path in paths:
                 target = repo / path
@@ -61,21 +61,22 @@ def main():
             git("merge", "--no-ff", "-qm", "preview", head)
             output = repo / "output"
             output.write_text("")
-            env = dict(
-                os.environ,
-                GITHUB_REPOSITORY="owner/project",
-                WORKFLOW_REF=f"owner/project/{WORKFLOW}@refs/pull/1/merge",
-                EVENT_NAME="pull_request",
-                HEAD_SHA=git("rev-parse", "HEAD"),
-                PR_BASE_SHA=git("rev-parse", "HEAD^1"),
-                PR_HEAD_SHA=head,
-                CHANGED_FILES=str(len(paths)),
-                GITHUB_OUTPUT=str(output),
-            )
-            env.update(overrides)
-            subprocess.run(
-                ["bash", "-eo", "pipefail", "-c", script], cwd=repo, env=env, check=True
-            )
+            env = dict(os.environ, GITHUB_OUTPUT=str(output))
+            if invocation:
+                # Manual and reusable runs have no verified PR path set.
+                if invocation not in workflow_on(workflow):
+                    raise AssertionError(f"missing packaging trigger {invocation}")
+                subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=repo, env=env, check=True)
+            else:
+                # Exercise the classifier directly with a real merge preview.
+                subprocess.run([
+                    sys.executable, "tools/ci/pr_changes.py",
+                    "--base", overrides.get("PR_BASE_SHA", git("rev-parse", "HEAD^1")),
+                    "--head", overrides.get("HEAD_SHA", git("rev-parse", "HEAD")),
+                    "--pr-head", overrides.get("PR_HEAD_SHA", head),
+                    "--package-count", overrides.get("CHANGED_FILES", str(len(paths))),
+                    "--github-output", str(output),
+                ], cwd=repo, env=env, check=True)
             flags = dict(line.split("=", 1) for line in output.read_text().splitlines())
             targets = [row["target"] for row in json.loads(flags["native_matrix"])]
             if flags["run_linux"] == "true":
@@ -90,7 +91,10 @@ def main():
             results[name] = targets
 
         legacy = "e2e/release/legacy_desktop_offer_test.py"
-        if not matches_github_paths(workflow_on(workflow)["pull_request"]["paths"], [legacy]):
+        if "pull_request" in workflow_on(workflow):
+            raise AssertionError("packaging must not run independently on PRs")
+        steps = jobs["github-release"]["steps"]
+        if not any(legacy in step.get("run", "") for step in steps):
             raise AssertionError(f"packaging workflow excludes its own test {legacy}")
         check("legacy-offer", [legacy], ALL)
         check("3267", [DISPATCH, "docs/architecture/releases.md"], set())
@@ -110,13 +114,8 @@ def main():
         check("wrong-checkout", [DISPATCH], ALL, HEAD_SHA=base)
         check("wrong-head", [DISPATCH], ALL, PR_HEAD_SHA=base)
         check("wrong-base", [DISPATCH], ALL, PR_BASE_SHA="0" * 40)
-        check("manual", [DISPATCH], ALL, EVENT_NAME="workflow_dispatch")
-        check(
-            "reusable",
-            [DISPATCH],
-            ALL,
-            WORKFLOW_REF="owner/project/.github/workflows/caller.yml@main",
-        )
+        check("manual", [DISPATCH], ALL, invocation="workflow_dispatch")
+        check("reusable", [DISPATCH], ALL, invocation="workflow_call")
 
     report = ROOT / ".cache/product-dispatch-e2e/package-scope.json"
     report.parent.mkdir(parents=True, exist_ok=True)

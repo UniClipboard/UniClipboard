@@ -35,7 +35,8 @@ def main():
         popup = "TestDesignSpecPopupStability"
         assert [shard for shard, packages in data["expected"].items()
                 if shard.startswith("design-") and any(popup in tests for tests in packages.values())] == ["design-popup"]
-        assert len(data["expected"]["smoke-1"]) + len(data["expected"]["smoke-2"]) >= 11
+        smoke = [data["expected"][f"smoke-{i}"] for i in range(1, 5)]
+        assert all(smoke) and sum(map(len, smoke)) == len(set().union(*smoke)) >= 11
         packages = ["plugin/settings", "tools/uipreview/cmd/recorder"]
         tests = {p: names for p, names in data["expected"]["core"].items()
                  if p.split("/", 3)[-1] in packages}

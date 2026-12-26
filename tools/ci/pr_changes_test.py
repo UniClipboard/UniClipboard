@@ -365,7 +365,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         files = [".github/workflows/release-ios.yml", "app/expo/app.config.js"]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"check-expo.yml", "release-checks.yml", "pr-checks.yml", "react-doctor.yml"},
+            {"release-checks.yml", "pr-checks.yml"},
         )
 
     def test_pr_2416_mobile_release_tooling(self):
@@ -385,7 +385,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"check-expo.yml", "release-checks.yml", "pr-checks.yml", "react-doctor.yml"},
+            {"release-checks.yml", "pr-checks.yml"},
         )
 
     def test_pr_2414_prepare_release_workflow(self):
@@ -413,7 +413,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"pr-checks.yml", "check-expo.yml", "check-nix-vendor.yml"},
+            {"pr-checks.yml"},
         )
 
     def test_pr_2413_desktop_quickpanel_and_localconfig(self):
@@ -425,7 +425,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"pr-checks.yml", "check-expo.yml", "check-nix-vendor.yml", "ui-preview.yml"},
+            {"pr-checks.yml"},
         )
 
     def test_pure_desktop_ui_runs_pr_checks(self):
@@ -435,7 +435,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"pr-checks.yml", "check-nix-vendor.yml", "ui-preview.yml"},
+            {"pr-checks.yml"},
         )
 
     def test_pure_repo_docs_runs_repo_docs_check(self):
@@ -444,13 +444,13 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
             {"pr-checks.yml"},
         )
 
-    def test_pure_docs_site_runs_docs_check(self):
+    def test_pure_docs_site_is_light(self):
         self.assertEqual(
             pr_trigger_workflows(["docs-site/content/docs/index.mdx"]),
-            {"docs-check.yml", "pr-checks.yml"},
+            {"pr-checks.yml"},
         )
 
-    def test_react_doctor_runs_for_project_inputs_and_workflow_changes(self):
+    def test_react_doctor_is_deferred_for_project_inputs_and_workflow_changes(self):
         for path in (
             "app/expo/package.json",
             "app/desktop/boardui/reference/fixture.tsx",
@@ -459,7 +459,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
             ".github/workflows/react-doctor.yml",
         ):
             with self.subTest(path=path):
-                self.assertIn("react-doctor.yml", pr_trigger_workflows([path]))
+                self.assertEqual({"pr-checks.yml"}, pr_trigger_workflows([path]))
 
     def test_react_doctor_skips_project_documentation_and_site_assets(self):
         for path in (
@@ -470,30 +470,26 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertNotIn("react-doctor.yml", pr_trigger_workflows([path]))
 
-    def test_pure_packaging_change_runs_package_acceptance(self):
+    def test_pure_packaging_change_is_light(self):
         self.assertEqual(
             pr_trigger_workflows(["packaging/windows/installer.nsi"]),
-            {"package-acceptance.yml", "pr-checks.yml"},
+            {"pr-checks.yml"},
         )
 
-    def test_pure_nix_change_runs_check_nix(self):
+    def test_pure_nix_change_is_light(self):
         self.assertEqual(
             pr_trigger_workflows(["nix/package.nix"]),
-            {"check-nix.yml", "check-nix-vendor.yml", "pr-checks.yml"},
+            {"pr-checks.yml"},
         )
 
     def test_desktop_only_internal_does_not_trigger_mobile(self):
         self.assertEqual(
             pr_trigger_workflows(["internal/localapi/api.go"]),
-            {"pr-checks.yml", "check-nix-vendor.yml"},
+            {"pr-checks.yml"},
         )
         self.assertEqual(
             pr_trigger_workflows(["internal/desktopupdate/updater.go"]),
-            {
-                "pr-checks.yml",
-                "check-nix-vendor.yml",
-                "package-acceptance.yml",
-            },
+            {"pr-checks.yml"},
         )
 
 

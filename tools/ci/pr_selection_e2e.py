@@ -215,7 +215,7 @@ def exercise(repo):
     evaluate("new-consumers", "tools/uipreview/plan.mjs", ["job:headless", "job:desktop-e2e", "job:bench_memory"])
     changed = json.loads(plan.read_text())
     if (any(changed["outputs"][job] != "true" for job in ("headless", "desktop_e2e", "desktop_ui", "unicd_memory"))
-            or not {"ui-A-H", "ui-remaining", "smoke-1", "smoke-2"} <= changed["expected"].keys()):
+            or not {"ui-A-H", "ui-remaining", "smoke-1", "smoke-2", "smoke-3", "smoke-4"} <= changed["expected"].keys()):
         raise AssertionError("runtime owner did not reach its job or shards")
     evaluate("clipboard-latency", latency, ["job:bench_memory"])
     latency_plan = json.loads(plan.read_text())

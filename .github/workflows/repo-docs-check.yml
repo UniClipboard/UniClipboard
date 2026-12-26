@@ -2,6 +2,13 @@ name: Repo docs check
 
 on:
   workflow_call:
+    inputs:
+      source_sha:
+        type: string
+        required: false
+      base_sha:
+        type: string
+        required: false
   push:
     branches: [main]
   workflow_dispatch:
@@ -18,6 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v6
@@ -26,11 +34,17 @@ jobs:
       - name: Run docscheck
         env:
           DOCSCHECK_PR_BODY: ${{ github.event.pull_request.body }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          BATCH_BASE: ${{ inputs.base_sha }}
           DOCSCHECK_PUSH_BASE: ${{ github.event.before }}
           DOCSCHECK_EVENT: ${{ github.event_name }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$DOCSCHECK_EVENT" = pull_request ]; then
+          if [ -n "$SOURCE_SHA" ]; then
+            args=()
+            if [ -n "$BATCH_BASE" ]; then args+=(-push-base "$BATCH_BASE"); fi
+            go run ./tools/docscheck "${args[@]}"
+          elif [ "$DOCSCHECK_EVENT" = pull_request ]; then
             go run ./tools/docscheck -pr-base "$(git rev-parse HEAD^1)"
           elif [ "$DOCSCHECK_EVENT" = merge_group ]; then
             bash tools/ci/merge_group_docs.sh

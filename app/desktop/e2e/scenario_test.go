@@ -1252,7 +1252,7 @@ func (s *desktopScenario) acceptance(group, id string) error {
 			command.Env = append(command.Env, v)
 		}
 	}
-	command.Env = append(command.Env, "UNIC_DESKTOP_E2E=1", "UNIC_DESKTOP_E2E_SOURCE_HEAD="+os.Getenv("UNIC_DESKTOP_E2E_SOURCE_HEAD"), "UNIC_DESKTOP_E2E_CASE_RECEIPT="+receiptPath, "UNIC_DESKTOP_E2E_CASE_ARTIFACTS="+s.out, "UNIC_DESKTOP_E2E_CASE_PRIVATE="+artifact)
+	command.Env = append(command.Env, "UNIC_DESKTOP_E2E=1", "UNIC_DESKTOP_E2E_SHARED_BIN="+os.Getenv("UNIC_DESKTOP_E2E_SHARED_BIN"), "UNIC_DESKTOP_E2E_SOURCE_HEAD="+os.Getenv("UNIC_DESKTOP_E2E_SOURCE_HEAD"), "UNIC_DESKTOP_E2E_CASE_RECEIPT="+receiptPath, "UNIC_DESKTOP_E2E_CASE_ARTIFACTS="+s.out, "UNIC_DESKTOP_E2E_CASE_PRIVATE="+artifact)
 	log, err := os.Create(filepath.Join(s.private, "acceptance.log"))
 	if err != nil {
 		return err

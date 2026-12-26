@@ -53,7 +53,8 @@ def report(shards, directory, source, run_url):
             print(f'- {label}: `{case_id}` took {ms / 1000:.1f}s')
     if complete:
         output = directory / 'timings.json'
-        write_json(output, dict(source_head=source, run_url=run_url, case_ms=dict(sorted(measured.items()))))
+        smoke = json.loads(Path(__file__).with_name('timings.json').read_text())['smoke']
+        write_json(output, dict(source_head=source, run_url=run_url, case_ms=dict(sorted(measured.items())), smoke=smoke))
         print('\nThe `desktop-e2e-timing-baseline` artifact contains a candidate baseline for review.')
     else:
         print('\nTiming coverage is incomplete. A passing baseline requires every shard to pass.')

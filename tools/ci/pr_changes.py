@@ -34,6 +34,8 @@ GLOBAL_ALL_FILES = {
     "go.sum",
     "Makefile",
     ".github/workflows/pr-checks.yml",
+    ".github/workflows/full-checks.yml",
+    ".github/workflows/batch-checks.yml",
     ".github/workflows/go-race-audit.yml",
 }
 
@@ -170,7 +172,7 @@ EXTERNAL_FILES = {
     "LICENSE", "SECURITY.md", "flake.nix", "lefthook.yml", "skills-lock.json",
     "tools/ci/merge_group_docs.sh", "tools/ci/unicd_memory_report.py", "tools/ci/validate_release.py",
 }
-CJK_INSTALLER = "tools/ci/install-cjk-fonts.sh"
+UBUNTU_INSTALLER = "app/desktop/e2e/install-ubuntu-deps.sh"
 HEADLESS_CLI_FIXTURES = {
     "e2e/cli/e2e_test.go",
     "e2e/cli/fixture_initialization_test.go",
@@ -178,10 +180,10 @@ HEADLESS_CLI_FIXTURES = {
 }
 
 
-def extra_desktop_e2e_cases(paths: list[str], repo_root: Path = ROOT) -> list[str]:
+def extra_desktop_e2e_cases(paths: list[str], repo_root: Path = ROOT, *, all_isolated=False) -> list[str]:
     prefix = "app/desktop/e2e/cases/"
     changed = {p.removeprefix("./") for p in paths if p.endswith(".txtar")}
-    if not any(p.startswith(prefix) for p in changed):
+    if not all_isolated and not any(p.startswith(prefix) for p in changed):
         return []
     # Use the same catalogue and registry checks as the smoke runner, even on deletion.
     sys.path.insert(0, str(ROOT))
@@ -191,7 +193,7 @@ def extra_desktop_e2e_cases(paths: list[str], repo_root: Path = ROOT) -> list[st
         sys.path.pop(0)
     specs = cases(repo_root / "app/desktop/e2e")
     return sorted(s["id"] for s in specs if s["environment"] == "isolated"
-                  and f'{prefix}{s["id"]}.txtar' in changed)
+                  and (all_isolated or f'{prefix}{s["id"]}.txtar' in changed))
 
 
 def is_ignored_doc(path: str) -> bool:
@@ -222,8 +224,8 @@ def consumers(paths: list[str], root_go: set[str]) -> dict[str, str]:
             jobs.add("full_designspec")
         elif path in LINT_ONLY_FILES:
             jobs.add("lint")
-        elif path == CJK_INSTALLER:
-            jobs.update(("test", "desktop_ui", "full_designspec"))
+        elif path == UBUNTU_INSTALLER:
+            jobs.update(("test", "desktop_ui", "full_designspec", "desktop_e2e"))
         elif path in DESKTOP_E2E_WORKFLOW_FILES:
             jobs.update(("desktop_e2e", "full_designspec"))
         elif path == ".github/workflows/desktop-designspec.yml":
@@ -372,8 +374,16 @@ def merge_workflows(paths: list[str]) -> dict[str, str]:
     result = {}
     for check, workflow in MERGE_WORKFLOWS.items():
         data = load_yaml(ROOT / ".github" / "workflows" / workflow)
-        triggers = workflow_on(data)["pull_request"]
-        result[check] = next((p for p in paths if matches_github_paths(triggers["paths"], [p])), "")
+        # Retain historical merge-group classification after removal of PR triggers.
+        triggers = workflow_on(data)
+        patterns = (triggers.get("pull_request") or triggers.get("push") or {}).get("paths")
+        if not patterns and check == "docs_site":
+            patterns = ["docs-site/**", ".github/workflows/docs-check.yml"]
+        if not patterns and check == "linux_metadata":
+            patterns = ["packaging/linux/**", "tools/package/desktop.py", "tools/package/channels.py",
+                        "e2e/packaging/channels.py", ".github/workflows/release-flatpak.yml",
+                        ".github/workflows/check-linux-metadata.yml"]
+        result[check] = next((p for p in paths if matches_github_paths(patterns, [p])), "")
     return result
 
 
@@ -489,6 +499,20 @@ def read_event(args: argparse.Namespace) -> Diff:
     if args.all:
         diff.fallback = "all checks requested or no base"
         return diff
+    if args.batch:
+        try:
+            if not re.fullmatch("[0-9a-f]{40}", args.base):
+                raise ValueError("invalid batch boundary")
+            git("merge-base", "--is-ancestor", args.base, candidate)
+            # Include intermediate edits even when a later merge restores a file.
+            raw = git("log", "--format=", "--name-only", "-z", "--no-renames",
+                      "--diff-merges=separate", "--full-history", f"{args.base}..{candidate}", "--")
+            diff.paths = sorted({os.fsdecode(p) for p in raw.split(b"\0") if p})
+            diff.preview = len(diff.paths)
+            diff.base = args.base
+        except (subprocess.CalledProcessError, ValueError):
+            diff.fallback = "unverified batch boundary or paths"
+        return diff
     if args.pull_request or args.package_count is not None:
         parents = git("show", "-s", "--format=%P", candidate).decode("ascii").split()
         diff.base = revision(args.base + "^{commit}")
@@ -580,11 +604,12 @@ def desktop_components_only(paths: list[str]) -> bool:
 
 def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
     paths = diff.paths
-    broad = bool(diff.fallback)
+    broad = args.batch or bool(diff.fallback)
+    reason = diff.fallback or "full batch"
     hits = consumers(paths, root_go_files(diff)) if not broad else {}
     if broad:
         hits = dict.fromkeys((*ALL_TRUE, "desktop_ui", "full_designspec", "unicd_memory",
-                              "desktop_idle_memory"), diff.fallback)
+                              "desktop_idle_memory"), reason)
     # Add runtime consumers before deriving the workflow outputs and matrices.
     # Pure transport changes keep the explicit Desktop smoke exemption.
     if "desktop-e2e" in runtime and not all(p.startswith(DESKTOP_RUNTIME_EXCLUDED_PATHS) for p in paths):
@@ -600,9 +625,11 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
     direct = args.pull_request and not args.preflight
     race = "off"
     if "test" in hits:
-        desktop = direct and diff.desktop_only and any(p.startswith("app/desktop/") for p in paths)
+        # The shared Ubuntu installer also prepares root race packages.
+        desktop = (direct and diff.desktop_only and UBUNTU_INSTALLER not in paths
+                   and any(p.startswith("app/desktop/") for p in paths))
         race = "desktop" if desktop else "root"
-    compare = direct and not diff.fallback and race == "root" and any(
+    compare = args.batch or direct and not diff.fallback and race == "root" and any(
         p.startswith(SELECTOR_PREFIXES) for p in paths
     )
     event = "pull_request" if args.pull_request else "merge_group" if args.merge_group else (
@@ -614,11 +641,11 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
     component = race == "desktop" and desktop_components_only(paths)
     smoke = "desktop_e2e" in hits and not component
     design = "full" if "full_designspec" in hits else "smoke" if "desktop_ui" in hits else "off"
-    extra = extra_desktop_e2e_cases(paths)
-    sources = dict.fromkeys(CODEQL_LANGUAGES, diff.fallback) if broad else codeql_inputs(paths)
+    extra = extra_desktop_e2e_cases(paths, all_isolated=args.batch and not diff.base)
+    sources = dict.fromkeys(CODEQL_LANGUAGES, reason) if broad else codeql_inputs(paths)
     languages = sorted(sources)
     group = merge_workflows(paths) if args.merge_group and not broad else dict.fromkeys(
-        MERGE_WORKFLOWS, diff.fallback if args.merge_group else ""
+        MERGE_WORKFLOWS, reason if args.batch or args.merge_group else ""
     )
 
     flags = {key: key in hits for key in ("lint", "headless", "desktop_ui", "unicd_memory", "desktop_idle_memory")}
@@ -637,34 +664,38 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
             scope = "run" if scope else "off"
         jobs[name] = {"scope": scope, "reason": reason or "no matching input"}
 
-    main_pr = args.pull_request and os.getenv("PR_BASE_REF", "main") == "main"
+    run_codeql = args.batch or args.pull_request and os.getenv("PR_BASE_REF", "main") == "main"
     job("changes", True, event)
+    job("rules", True, "workflow triggers and Desktop catalogue")
+    job("controls", compare, "selector and evidence verification")
     job("report", True, "compare execution with inventory")
-    job("repository_docs", args.pull_request or args.merge_group, event)
-    job("schema_check", args.preflight and flags["test"], hits.get("test") if args.preflight else "no preflight")
+    job("repository_docs", args.batch or args.pull_request or args.merge_group, event)
+    job("schema_check", args.batch or args.preflight and flags["test"], hits.get("test") if args.batch or args.preflight else "no preflight")
     job("lint_runner", flags["lint"] and event == "push", "protected main push only")
     job("lint", flags["lint"], hits.get("lint"))
     skip_reason = "outside sample" if pr_race else "no PR race to audit"
     job("audit", audit, "independent full race" if audit else skip_reason)
     job("compare", compare, "paired selector validation" if compare else "no selector comparison")
     job("test_core", race, hits.get("test"), integration=True)
+    job("build_ui", flags["desktop_ui"] or design != "off", "shared UI race binary", integration=True)
     job("desktop_ui_race", flags["desktop_ui"], hits.get("desktop_ui"), integration=True)
     job("desktop_designspec", design, hits.get("full_designspec") or hits.get("desktop_ui"), integration=True)
     job("test", flags["test"] or design != "off", hits.get("test") or hits.get("full_designspec"), integration=True)
     job("headless", flags["headless"], hits.get("headless"), integration=True)
+    job("build_smoke", smoke, "shared smoke binaries", integration=True)
     job("desktop-e2e", smoke, "desktopkit components only" if component else hits.get("desktop_e2e"), integration=True)
     memory = [name for name in ("unicd_memory", "desktop_idle_memory") if flags[name]]
     job("bench_memory", ", ".join(memory + ["helper"]) if memory else "off",
         ", ".join(dict.fromkeys(hits[name] for name in memory)))
-    job("codeql", ", ".join(languages) if main_pr and languages else "off",
-        ", ".join(dict.fromkeys(sources.values())) if main_pr else "outside main PR")
+    job("codeql", ", ".join(languages) if run_codeql and languages else "off",
+        ", ".join(dict.fromkeys(sources.values())) if run_codeql else "outside main PR")
     for name, reason in group.items():
-        job(name, bool(reason), reason if args.merge_group else "outside merge group")
+        job(name, bool(reason), reason if args.batch or args.merge_group else "outside merge group")
 
     if (extra and not smoke) or (flags["desktop_ui"] and not flags["test"]):
         raise ValueError("inconsistent Desktop selection")
-    if args.plan:
-        workflow = load_yaml(ROOT / ".github/workflows/pr-checks.yml")
+    if args.plan or args.discover:
+        workflow = load_yaml(ROOT / ".github/workflows/full-checks.yml")
         configured = workflow["jobs"]
         bindings = {key: "${{ steps.classify.outputs." + key + " }}" for key in outputs}
         if set(jobs) != set(configured) or configured["changes"]["outputs"] != bindings:
@@ -675,6 +706,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
         if (not shards or sorted(shards) != list(range(1, count + 1))
                 or sorted(row["shard"] for row in ui) != ["A-H", "remaining"]):
             raise ValueError("incomplete Desktop matrix")
+        jobs["desktop-e2e"]["shards"] = count
     return {
         "event": event, "base": diff.base, "head": diff.head, "candidate": diff.candidate, "tree": diff.tree,
         "run": os.getenv("GITHUB_RUN_ID", ""), "attempt": os.getenv("GITHUB_RUN_ATTEMPT", ""),
@@ -709,6 +741,7 @@ def main() -> int:
     parser.add_argument("--head", default="HEAD")
     parser.add_argument("--all", action="store_true")
     event = parser.add_mutually_exclusive_group()
+    event.add_argument("--batch", action="store_true", help="Run the complete matrix over a batch")
     event.add_argument("--pull-request", action="store_true")
     event.add_argument("--merge-group", action="store_true")
     event.add_argument("--package-count", help="Package workflow PR file count")

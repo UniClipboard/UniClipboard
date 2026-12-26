@@ -243,10 +243,9 @@ Each flow stage links to its directory with `receipt.json`, `junit.xml` and
 screenshots. Inspect that directory for failures. The harness omits raw
 driver output because it can include screen content.
 
-CI runs the mobile preflight once per workflow. Pull requests that change Expo,
-the shared mobile runner or this workflow run the Android demo `shell` suite.
-Matching pushes to `main`, scheduled runs and manual runs also execute the
-Engine-enabled `native` suite on iOS and Android. CI uploads receipts, sanitized
+The ten-PR batch, scheduled checks and manual checks run the mobile preflight,
+Android demo shell and Engine-enabled native suites on iOS and Android.
+Lightweight PR checks do not start a simulator or emulator. CI uploads receipts, sanitized
 JSON and JUnit reports, selected PNGs, sanitized failure traces and validated failure videos from opted-in synthetic flows. See [failure diagnostics](../../../e2e/mobile/README.md#diagnose-a-failed-flow). Preserve the first
 failure before repeating a run with the same artifact and test source.
 Bundle checks alone leave native UI acceptance at `NOT RUN`.

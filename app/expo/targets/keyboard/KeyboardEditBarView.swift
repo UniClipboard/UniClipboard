@@ -46,6 +46,7 @@ final class KeyboardEditBarView: UIView {
     currentStrings = strings
 
     undoButton.accessibilityLabel = strings.undoLabel
+    undoButton.isEnabled = canUndo
     if canUndo {
       undoButton.style = .undoReady
     } else {

@@ -34,6 +34,8 @@ type handoffProbeTestPlugin struct {
 	probeWriteError    bool
 	probeAttempted     func()
 	priorReceipt       chan string
+	fullOffer          bool
+	delayedCommit      bool
 	failRegistration   atomic.Bool
 	probeDisconnected  chan struct{}
 	probeAcks          chan plugin.RelayChunkAck
@@ -63,7 +65,23 @@ func (p *handoffProbeTestPlugin) SendRelayHandoffOffer(ctx context.Context, peer
 	if p.failNextOffer.Swap(false) {
 		return plugin.RelayHandoffAck{}, rpc.NewError(rpc.CodeUnavailable)
 	}
-	return p.Plugin.SendRelayHandoffOffer(ctx, peerID, offer)
+	ack, err := p.Plugin.SendRelayHandoffOffer(ctx, peerID, offer)
+	if p.fullOffer && err == nil && ack.Accept {
+		// HTTP is blocked before its first commit. Report every requested
+		// chunk as staged, independently of the actual clip receipt.
+		ack.HaveBitmap, ack.WantP2PBitmap = ack.WantP2PBitmap, ack.HaveBitmap
+		if p.delayedCommit {
+			// Keep HTTP pending until the delayed receipt arrives so an HTTP
+			// success cannot legitimately end the probe before the replay.
+			time.AfterFunc(20*time.Millisecond, func() {
+				p.priorReceipt <- wire.ClipAckReceived
+				p.probeAttempted()
+			})
+		} else {
+			p.probeAttempted()
+		}
+	}
+	return ack, err
 }
 
 func (p *handoffProbeTestPlugin) SendRelayChunk(ctx context.Context, peerID, transferID string, index int, ciphertext []byte) error {
@@ -103,7 +121,7 @@ func (p *handoffProbeTestPlugin) SendRelayChunk(ctx context.Context, peerID, tra
 }
 
 func (p *handoffProbeTestPlugin) RegisterRelayClipAckWaiter(peerID, transferID string) (<-chan string, <-chan struct{}, func(), bool) {
-	if p.priorReceipt != nil && p.failRegistration.Load() {
+	if p.fullOffer || p.failRegistration.Load() {
 		return p.priorReceipt, nil, func() {}, true
 	}
 	return p.Plugin.RegisterRelayClipAckWaiter(peerID, transferID)
@@ -315,7 +333,7 @@ func TestHybridRelay0040DuplicateProbeAckAbandonsProbe(t *testing.T) {
 }
 
 func TestHybridRelay0040InterruptedProbeKeepsRelay(t *testing.T) {
-	for _, fault := range []string{"disconnect", "write-error", "buffered-discard", "staged-only", "registration-discard"} {
+	for _, fault := range []string{"disconnect", "write-error", "buffered-discard", "staged-only", "registration-discard", "full-staged", "full-replay"} {
 		t.Run(fault, func(t *testing.T) { testInterruptedProbe(t, fault) })
 	}
 }
@@ -353,6 +371,10 @@ func testInterruptedProbe(t *testing.T, fault string) {
 	// Make a repeated write visible even if the real peer responds immediately.
 	probePlugin.forceDuplicateAck.Store(true)
 	switch fault {
+	case "full-staged", "full-replay":
+		probePlugin.fullOffer = true
+		probePlugin.delayedCommit = fault == "full-replay"
+		probePlugin.priorReceipt = make(chan string, 1)
 	case "registration-discard":
 		probePlugin.priorReceipt = make(chan string, 1)
 		probePlugin.failRegistration.Store(true)
@@ -412,7 +434,13 @@ func testInterruptedProbe(t *testing.T, fault string) {
 		if err != nil || !op.Done() || len(op.Targets) != 1 {
 			return false
 		}
-		if fault == "staged-only" && op.Targets[0].ReceiptStage == engineapi.ReceiptStageRemoteReceived {
+		if fault == "full-replay" {
+			if op.Targets[0].ReceiptStage != engineapi.ReceiptStageRemoteReceived {
+				t.Fatalf("missed replayed clip receipt: %s", op.Targets[0].ReceiptStage)
+			}
+			return true
+		}
+		if (fault == "staged-only" || fault == "full-staged") && op.Targets[0].ReceiptStage == engineapi.ReceiptStageRemoteReceived {
 			t.Fatal("a chunk acknowledgement alone was reported as a receive commit")
 		}
 		if fault == "buffered-discard" || fault == "registration-discard" {
@@ -425,6 +453,15 @@ func testInterruptedProbe(t *testing.T, fault string) {
 			op.Targets[0].ReceiptStage == engineapi.ReceiptStageRelayStored
 	})
 
+	if probePlugin.fullOffer {
+		if probePlugin.chunkCalls.Load() != 0 {
+			t.Fatal("full bitmap must not trigger another P2P chunk")
+		}
+		if !probePlugin.delayedCommit {
+			verifySingleHistoryFileHash(t, ctx, b, aID, wantHash)
+		}
+		return
+	}
 	if fault == "registration-discard" {
 		if chunks := probePlugin.chunkCalls.Load(); chunks != 0 {
 			t.Fatalf("sent %d chunks despite a queued discard before registration", chunks)

@@ -97,13 +97,25 @@ func (s *send) tryProbe(ctx, httpCtx context.Context, workers int) (bool, string
 			s.Bind()
 		}
 	}
-	s.merge(s.offer.HaveBitmap)
-	state := s.chunks.Snapshot()
-	if relaycrypto.CountBits(state.Verified, s.chunks.count) == s.chunks.count {
-		// A full bitmap proves staging, not receive admission.
+	have, err := relaycrypto.DecodeBitmap(s.offer.HaveBitmap, s.chunks.count)
+	if err != nil {
 		return false, ""
 	}
-	index := s.selectChunk(state)
+	if relaycrypto.CountBits(have, s.chunks.count) == s.chunks.count {
+		// A replayed commit can arrive after the offer. Do not suppress HTTP
+		// writes based on staging alone while waiting within the probe budget.
+		if s.Ack != nil {
+			select {
+			case status := <-s.Ack:
+				return false, Receipt(status)
+			case <-s.Done:
+			case <-ctx.Done():
+			}
+		}
+		return false, ""
+	}
+	s.chunks.merge(have)
+	index := s.selectChunk(s.chunks.Snapshot())
 	if index < 0 {
 		return false, ""
 	}

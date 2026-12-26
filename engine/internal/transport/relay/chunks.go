@@ -99,6 +99,12 @@ func (c *Chunks) MayBeStored() bool {
 	return relaycrypto.CountBits(c.attempted, c.count) == c.count
 }
 
+func (c *Chunks) clearPeer() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.state.Verified)
+}
+
 func (c *Chunks) HasCommit() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()

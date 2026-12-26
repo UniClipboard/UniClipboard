@@ -115,6 +115,9 @@ func (s *send) run(ctx context.Context) (Result, error) {
 			// The failed HTTP batch may have raced with a probe losing its
 			// session. Allow the replacement to recover without another probe.
 			if !s.probed || s.switches >= s.maxSwitches || !s.waitSession(ctx, offerOnly) {
+				if ctx.Err() != nil {
+					return Result{}, ctx.Err()
+				}
 				return Result{}, err
 			}
 		}
@@ -157,6 +160,10 @@ func (s *send) race(ctx context.Context, batch Batch) (bool, string, error) {
 	stopProbe()
 	if qualified || receipt != "" {
 		return qualified, receipt, nil
+	}
+	if s.probed && err == nil {
+		// An abandoned probe must leave HTTP responsible for all missing commits.
+		s.chunks.clearPeer()
 	}
 	return false, "", err
 }
@@ -260,6 +267,9 @@ func (s *send) recover(ctx context.Context, recovery bool) (bool, string, error)
 			s.hybrid = true
 			return false, receipt, nil
 		case err == nil && s.offer.Accept:
+			// Only the new offer describes this assembly. transfer merges its
+			// bitmap before sending. Keep independent HTTP commits intact.
+			s.chunks.clearPeer()
 			if s.Ack == nil {
 				s.Bind()
 			}

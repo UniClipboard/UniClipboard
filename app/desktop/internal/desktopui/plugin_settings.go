@@ -91,16 +91,10 @@ func builtinPluginByID(id string) (builtinPluginEntry, bool) {
 func (d *viewState) pluginsToolbarActions(k desktopkit.Kit) {
 	l := d.live
 	p := &d.pluginSettings
-	ui.DynamicOn(func() bool {
-		d.viewRevision().Get()
-		return l.showMarketplaceRefreshBusy()
-	}, func(loading bool) {
-		k.ToolbarQuietButton(d.tr("检查更新"), desktopkit.ToolbarQuietButtonProps{
-			Icon: desktopkit.IconRetry, Busy: loading, Disabled: loading,
-		}).Key("tb-refresh-marketplace").OnClick(func() {
-			d.ensureMarketplaceLoaded(true)
-		})
-	})
+	d.refreshToolbarButton(k, "tb-refresh-marketplace", d.tr("检查更新"), func() (bool, bool) {
+		busy := l.showMarketplaceRefreshBusy()
+		return busy, busy
+	}, func() { d.ensureMarketplaceLoaded(true) })
 	k.ToolbarIconMenu(desktopkit.ToolbarIconMenuProps{
 		Label: d.tr("更多"),
 		Icon:  desktopkit.IconMore,
@@ -200,12 +194,13 @@ func pluginSidebarIcon(k desktopkit.Kit, icon desktopkit.IconName, tone string, 
 }
 
 type pluginHeaderBadge struct {
+	tone  desktopkit.StatusTone
 	text  string
 	color desktopkit.TagColor
 }
 
 // pluginDetailHeaderCard renders the unified 14px-radius entity header card matching prototype/plugins-redesign.html.
-func pluginDetailHeaderCard(k desktopkit.Kit, icon desktopkit.IconName, tone string, image ui.ImageSource, title, desc string, badges []pluginHeaderBadge, actions func()) {
+func (d *viewState) pluginDetailHeaderCard(k desktopkit.Kit, icon desktopkit.IconName, tone string, image ui.ImageSource, title, desc string, badges []pluginHeaderBadge, actions func()) {
 	ui.Row().Role(ui.RoleGroup).Label(title).Style(s.Padding(18, 20), s.Radius(14), s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(deviceCardBorder(k)), s.Gap(16), s.Align(s.Start)).Children(func() {
 
 		pluginIconTile(k, icon, tone, 44, image)
@@ -217,7 +212,12 @@ func pluginDetailHeaderCard(k desktopkit.Kit, icon desktopkit.IconName, tone str
 					if b.text == "" {
 						continue
 					}
-					k.Tag(b.text, desktopkit.TagProps{Color: b.color}).Key(fmt.Sprintf("b-%d", i))
+					key := fmt.Sprintf("b-%d", i)
+					if b.color != "" {
+						k.Tag(b.text, desktopkit.TagProps{Color: b.color}).Key(key)
+					} else {
+						d.inlineBadge(k, b.text, b.tone).Key(key)
+					}
 				}
 			})
 			if desc != "" {
@@ -516,13 +516,6 @@ func (d *viewState) builtinPluginStatus(pending, enabled bool) (string, desktopk
 func (d *viewState) builtinPluginHeader(k desktopkit.Kit, entry builtinPluginEntry, enabled bool, text string, tone desktopkit.StatusTone) {
 	l := d.live
 	name := d.tr(entry.name)
-	statusColor := desktopkit.TagColor("gray")
-	switch tone {
-	case desktopkit.StatusPositive:
-		statusColor = "green"
-	case desktopkit.StatusWarning, desktopkit.StatusCritical:
-		statusColor = "orange"
-	}
 	var actions func()
 	if entry.id != "builtin.tailcat" {
 		actions = func() {
@@ -544,7 +537,7 @@ func (d *viewState) builtinPluginHeader(k desktopkit.Kit, entry builtinPluginEnt
 		}
 	}
 
-	pluginDetailHeaderCard(
+	d.pluginDetailHeaderCard(
 		k,
 		entry.icon,
 		entry.tone,
@@ -553,7 +546,7 @@ func (d *viewState) builtinPluginHeader(k desktopkit.Kit, entry builtinPluginEnt
 		d.tr(entry.description),
 		[]pluginHeaderBadge{
 			{text: d.tr("内置"), color: "gray"},
-			{text: text, color: statusColor},
+			{text: text, tone: tone},
 		},
 		actions,
 	)

@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/mod/semver"
 
+	"github.com/uniclipboard/unic/internal/downloadproxy"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin/settings"
 )
@@ -160,6 +161,11 @@ func FetchMarketplace(ctx context.Context, root string, refresh bool) api.Plugin
 // optional configured mirror (or UNIC_PLUGIN_MIRROR_URL) before falling back
 // to GitHub, disk cache, and finally the bundled official catalog.
 func FetchMarketplaceWithMirror(ctx context.Context, root string, refresh bool, mirrorURL string) api.PluginMarketplace {
+	return FetchCatalog(ctx, root, refresh, mirrorURL, "")
+}
+
+// FetchCatalog applies the profile route to every remote catalog attempt.
+func FetchCatalog(ctx context.Context, root string, refresh bool, mirrorURL, proxy string) api.PluginMarketplace {
 	bundled := BundledMarketplace()
 	regURLs, offline := marketplaceRegistryURLs(mirrorURL)
 	if offline {
@@ -181,14 +187,17 @@ func FetchMarketplaceWithMirror(ctx context.Context, root string, refresh bool, 
 	}
 
 	var remote api.PluginMarketplace
-	var err error
-	for _, regURL := range regURLs {
-		remote, err = fetchRemoteMarketplace(ctx, regURL)
-		if err == nil {
-			break
-		}
-		if ctx.Err() != nil {
-			break
+	transport, closeIdle, err := downloadproxy.Open(proxy)
+	if err == nil {
+		defer closeIdle()
+		for _, regURL := range regURLs {
+			remote, err = fetchRemoteMarketplace(ctx, regURL, transport)
+			if err == nil {
+				break
+			}
+			if ctx.Err() != nil {
+				break
+			}
 		}
 	}
 	if err == nil {
@@ -211,7 +220,7 @@ func FetchMarketplaceWithMirror(ctx context.Context, root string, refresh bool, 
 	return bundled
 }
 
-func fetchRemoteMarketplace(ctx context.Context, rawURL string) (api.PluginMarketplace, error) {
+func fetchRemoteMarketplace(ctx context.Context, rawURL string, transport http.RoundTripper) (api.PluginMarketplace, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Host == "" || u.User != nil {
 		return api.PluginMarketplace{}, errors.New("invalid marketplace registry URL")
@@ -228,7 +237,8 @@ func fetchRemoteMarketplace(ctx context.Context, rawURL string) (api.PluginMarke
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "unic-desktop/plugin-marketplace")
 	client := &http.Client{
-		Timeout: 8 * time.Second,
+		Transport: transport,
+		Timeout:   8 * time.Second,
 		CheckRedirect: func(next *http.Request, via []*http.Request) error {
 			if len(via) >= 5 || next.URL.User != nil {
 				return errors.New("unexpected marketplace redirect")

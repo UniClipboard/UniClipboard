@@ -30,7 +30,7 @@ func init() {
 	}
 	if !host.UseDaemonClipboard {
 		runTrayClipboardFixture = func(ctx context.Context, client *api.Client) {
-			_ = clipboardintegration.RunRemote(ctx, client, clipboardintegration.NewTrackedBoard(host.NewBoard()), nil)
+			_ = clipboardintegration.RunRemote(ctx, client, clipboardintegration.NewTrackedBoard(host.FixtureBoard()), nil)
 		}
 	}
 }

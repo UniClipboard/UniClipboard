@@ -81,6 +81,14 @@ configuration remain intact.
 `configured_enabled`, `running_version` and `restart_required` fields remain
 the source of activation state.
 
+The [download proxy](local-service-config-contract.md#download-proxy)
+covers registry requests, ref resolution, repository archives and release
+assets for installation and replacement. The mirror URL chooses a source.
+An allowed fallback to GitHub keeps the manual proxy. Automatic mode can
+select a different route for each destination. A cache-only read does not
+resolve a proxy. External Go toolchain downloads during a
+source build are outside this setting.
+
 Marketplace `source` is `remote`, `cache` or `bundled`. Passing `cache_only=1`
 (without `refresh=1`) reads the validated disk cache without network I/O
 regardless of cache age, returning `version: 0` with `source: "cache"` on a

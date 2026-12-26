@@ -1,6 +1,6 @@
 # AI UI 自动录屏预览（`tools/uipreview`）
 
-当 PR 修改 `app/desktop/**` 时，[`.github/workflows/ui-preview.yml`](../../.github/workflows/ui-preview.yml) 会自动执行以下闭环：
+Dispatch [AI UI Preview](../../.github/workflows/ui-preview.yml) manually on the source branch. Supply a PR number to publish a preview comment.
 
 ```text
 git diff ─▶ seed.mjs (读取 fixtures/baseline.json 生成 30 天合成数据)

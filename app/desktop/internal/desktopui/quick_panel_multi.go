@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -432,6 +433,9 @@ func (p *quickPanelState) renderMultiFooterTop(a qpPalette, count func() int) {
 			return p.tr("退出多选")
 		}
 		clearBtn := ui.ButtonBase().Key("multi-clear").Label(clearLabel).KeepFocus().Style(style.Direction(style.Horizontal), style.Gap(4), style.Align(style.Center), style.Padding(2, 5), style.Radius(5))
+		if keycap.Mac {
+			clearBtn.Style(style.Padding(4, 5))
+		}
 		clearBtn.Style(style.Hover(style.Background(a.muted)))
 		clearBtn.Children(func() {
 			ui.Text(clearLabel).Style(style.FontSize(p.scaledPanelText(11.5)), style.TextColor(a.quiet))
@@ -446,6 +450,9 @@ func (p *quickPanelState) renderMultiFooterTop(a qpPalette, count func() int) {
 			p.input.Focus()
 		})
 		actBtn := ui.ButtonBase().Key("actions").Label(p.tr("操作")).KeepFocus().Style(style.Direction(style.Horizontal), style.Gap(4), style.Align(style.Center), style.Padding(2, 5), style.Radius(5))
+		if keycap.Mac {
+			actBtn.Style(style.Padding(4, 5))
+		}
 		actBtn.Style(p.panelToggleStyle(a, func() bool { return p.menu != "" }))
 		actBtn.Children(func() {
 			ui.Text(p.tr("操作")).Style(style.FontSize(p.scaledPanelText(11.5)), style.TextColor(a.quiet))
@@ -459,19 +466,32 @@ func (p *quickPanelState) renderMultiFooterTop(a qpPalette, count func() int) {
 	})
 }
 
-func (p *quickPanelState) multiFooterActionWidth(label, keycap string, gap, textScale float32) float32 {
+// The inline hint has the same horizontal clearance as a keycap, without
+// a nested surface inside the button.
+func multiActionHint(hint string, a qpPalette) {
+	if !keycap.Mac || hint == "" {
+		qpKeycap(hint, a)
+		return
+	}
+	ui.Row().Style(style.MinWidth(18), style.Padding(0, 5), style.NoShrink(true), style.Justify(style.Center)).Children(func() { qpKeycap(hint, a) })
+}
+
+func (p *quickPanelState) multiFooterActionWidth(label, hint string, gap, textScale float32) float32 {
 	labelW := p.measureSingleLineWidth(label, 12*textScale) * 1.06
 	if p.measureText != nil {
 		if w, _ := p.measureText(10000, ui.Span{Text: label, Style: style.Of(style.FontSize(12*textScale), style.FontWeight(500))}); w > 0 {
 			labelW = w
 		}
 	}
-	if keycap == "" {
+	if hint == "" {
 		return labelW + 20
 	}
-	keycapW := max(float32(18), p.measureSingleLineWidth(keycap, 10.5)+10)
+	if keycap.Mac {
+		return labelW + gap + max(float32(18), p.measureSingleLineWidth(keycap.Compact(hint), 11.5)+10) + 20
+	}
+	keycapW := max(float32(18), p.measureSingleLineWidth(hint, 10.5)+10)
 	if p.measureText != nil {
-		if w, _ := p.measureText(10000, ui.Span{Text: keycap, Style: style.Of(style.Font("monospace"), style.FontSize(10.5))}); w > 0 {
+		if w, _ := p.measureText(10000, ui.Span{Text: hint, Style: style.Of(style.Font("monospace"), style.FontSize(10.5))}); w > 0 {
 			keycapW = max(float32(18), w+10)
 		}
 	}
@@ -520,7 +540,7 @@ func (p *quickPanelState) renderMultiFooterActions(a qpPalette, count int, scale
 			ui.Text(pasteLabel).Style(style.FontSize(12*scale), style.FontWeight(500), style.TextColor(a.white), style.SingleLine(true))
 			colors := a
 			colors.muted, colors.quiet = a.white.Alpha(.22), a.white
-			qpKeycap(p.hint(desktopkeys.PanelPaste), colors)
+			multiActionHint(p.hint(desktopkeys.PanelPaste), colors)
 		})
 		pasteBtn.OnClick(func() { p.mergeAndApply(true, false) })
 	}
@@ -537,7 +557,7 @@ func (p *quickPanelState) renderMultiFooterActions(a qpPalette, count int, scale
 		}
 		copyBtn.Children(func() {
 			ui.Text(p.tr("合并复制")).Style(style.FontSize(12*scale), style.FontWeight(500), style.TextColor(a.foreground), style.SingleLine(true))
-			qpKeycap(p.hint(desktopkeys.PanelCopy), a)
+			multiActionHint(p.hint(desktopkeys.PanelCopy), a)
 		})
 		copyBtn.OnClick(func() { p.mergeAndApply(false, false) })
 	}
@@ -556,7 +576,7 @@ func (p *quickPanelState) renderMultiFooterActions(a qpPalette, count int, scale
 		}
 		stackBtn.Children(func() {
 			ui.Text(p.tr("悬浮")).Style(style.FontSize(12*scale), style.FontWeight(500), style.TextColor(a.foreground), style.SingleLine(true))
-			qpKeycap(p.hint(desktopkeys.PanelPlain), a)
+			multiActionHint(p.hint(desktopkeys.PanelPlain), a)
 		})
 		stackBtn.OnClick(p.startFloatingStack)
 	}

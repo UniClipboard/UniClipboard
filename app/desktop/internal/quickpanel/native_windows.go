@@ -7,10 +7,9 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/egoist/mygo/ui"
 	"golang.org/x/sys/windows"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
+	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
 )
 
 var user32 = windows.NewLazySystemDLL("user32.dll")
@@ -216,20 +215,7 @@ func (*windowsPlatform) HoldKey(key string) func() (bool, bool) {
 	}
 	vk := map[string]uintptr{"alt": windows.VK_MENU, "ctrl": windows.VK_CONTROL, "shift": windows.VK_SHIFT}[key]
 	if vk == 0 {
-		code := shortcutkey.Parse(key).Key
-		if code == ui.KeyUnknown {
-			return nil
-		}
-		// Match the main keyboard, excluding the numeric pad aliases.
-		for i := range panelKeys {
-			if i >= windows.VK_NUMPAD0 && i <= windows.VK_DIVIDE {
-				continue
-			}
-			if panelKeyCode(uint32(i)) == code {
-				vk = uintptr(i)
-				break
-			}
-		}
+		vk = nativekey.WindowsCode(key)
 	}
 	if vk == 0 {
 		return nil

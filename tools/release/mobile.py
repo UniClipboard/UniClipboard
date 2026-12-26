@@ -110,6 +110,9 @@ def _verify_android_aab(artifact, entries, product, bundletool):
         product["application_id"], product["version"], str(product["build_number"])
     ):
         raise ValueError("app bundle identity differs from release metadata")
+    if any(node.get(ns + "name") == "android.permission.REQUEST_INSTALL_PACKAGES"
+           for node in manifest.findall("uses-permission")):
+        raise ValueError("Google Play bundles must not request APK installation")
 
 
 def _verify_ios_ipa(artifact, archive, entries, product):

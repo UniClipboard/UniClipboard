@@ -291,6 +291,20 @@ try {
     await running;
   }
 
+  async function iosGroupContainer(stage) {
+    // On Xcode 27 a direct lookup by group ID can return usage (117)
+    // even though the same application lists the group and its path.
+    const groups = await command(
+      "xcrun", ["simctl", "get_app_container", options.device, appId, "groups"], stage,
+    );
+    const matches = groups.split("\n").map(row => row.split("\t"))
+      .filter(([id]) => id === `group.${appId}`);
+    if (matches.length !== 1 || matches[0].length !== 2 || !matches[0][1].startsWith("/")) {
+      throw new SuiteError("Expected the isolated iOS application's App Group container");
+    }
+    return matches[0][1];
+  }
+
   async function querySQLiteCount(dbPath, sql, stageName) {
     const out = await command("sqlite3", ["-readonly", dbPath, sql], stageName);
     return Number.parseInt(out.trim(), 10);
@@ -354,11 +368,7 @@ try {
         await command("xcrun", ["simctl", "uninstall", options.device, appId], "ios-sb-uninstall").catch(() => {});
         await command("xcrun", ["simctl", "install", options.device, artifact], "ios-sb-reinstall");
         const container = await command("xcrun", ["simctl", "get_app_container", options.device, appId, "data"], "ios-sb-container");
-        const groupContainer = await command(
-          "xcrun",
-          ["simctl", "get_app_container", options.device, appId, `group.${appId}`],
-          "ios-sb-group-container",
-        ).catch(() => container);
+        const groupContainer = await iosGroupContainer("ios-sb-group-container");
         const sbTarget = join(groupContainer, "Library/Application Support/unic-v2");
         rmSync(sbTarget, { recursive: true, force: true });
         cpSync(join(fixtureDir, "ios-sandbox/Documents/SQLite"), join(container, "Documents/SQLite"), { recursive: true });
@@ -473,21 +483,9 @@ try {
             "ios-pair-scan-launch", { SIMCTL_CHILD_UNIC_E2E_EMPTY_SCANNER: "1" });
         }
         if (options.platform === "ios" && name === "live-setup") {
-          const groupContainer = await command(
-            "xcrun",
-            ["simctl", "get_app_container", options.device, appId, `group.${appId}`],
-            "ios-live-group-container",
-          ).catch(() => "");
-          if (groupContainer) {
-            rmSync(join(groupContainer, "Library/Application Support/unic-v2"), {
-              recursive: true,
-              force: true,
-            });
-            rmSync(join(groupContainer, "keyboard-bridge"), {
-              recursive: true,
-              force: true,
-            });
-          }
+          const groupContainer = await iosGroupContainer("ios-live-group-container");
+          rmSync(join(groupContainer, "Library/Application Support/unic-v2"), { recursive: true, force: true });
+          rmSync(join(groupContainer, "keyboard-bridge"), { recursive: true, force: true });
           try {
             await seedIOSClipboard(options.device, "clipboard-fixture-clear");
           } catch (error) {

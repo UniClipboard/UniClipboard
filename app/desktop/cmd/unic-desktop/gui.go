@@ -206,7 +206,7 @@ func runGUI(settings *config.Manager) error {
 	}
 	reporter := host.StartResourceReporter(ctx, "gui", socket, settings, "foreground")
 	defer reporter.Close()
-	host.ConfigureNativeRole(dir, settings.Current().Desktop.ColorMode)
+	configureNativeRole(dir, settings.Current().Desktop.ColorMode)
 	defer session.close()
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 		session.requestQuit(e)
@@ -368,6 +368,7 @@ func runGUI(settings *config.Manager) error {
 					mygo.Theme.SetSource(mygo.ThemeSource(current.Desktop.ColorMode))
 					if session.setup != nil {
 						session.setup.SetLanguage(resolvedDesktopLanguage(current.Desktop.Language))
+						session.setup.SetShortcuts(current.Desktop)
 					}
 					refreshChrome()
 					session.invalidate()

@@ -389,6 +389,60 @@ def recover_current_alpha(github, identity, version, directory):
     raise ValueError("published Alpha has no matching CLI build record")
 
 
+def gate_sources(args, github, directory):
+    """Resolve the Desktop source and immutable CLI lock before delivery."""
+    manifest_digest = ""
+    if args.tag:
+        if not re.fullmatch(r"desktop/v[0-9]+[.][0-9]+[.][0-9]+-build[.]" + BUILD, args.tag):
+            raise ValueError("invalid Desktop tag")
+        release_assets(args.tag, directory, "release-manifest.json")
+        path = directory / "release-manifest.json"
+        manifest = cli.read_json(path)
+        if (
+            manifest["product"] != "desktop"
+            or args.tag != "desktop/v" + cli.identity(manifest)
+            or not manifest["source_clean"]
+            or manifest["development"]
+        ):
+            raise ValueError("invalid published Desktop identity")
+        manifest_digest = cli.digest(path)
+        if args.recovery_digest is not None and manifest_digest != args.recovery_digest:
+            raise ValueError("recovery catalogue digest mismatch")
+    elif args.plan:
+        manifest = cli.read_json(args.plan / "plan.json")["accepted"]
+        manifest_digest = manifest["manifest_sha256"]
+    elif args.run_id:
+        if not re.fullmatch(r"[1-9][0-9]*", args.run_id):
+            raise ValueError("invalid Desktop candidate run")
+        run = github.api("GET", f"{PREFIX}/actions/runs/{args.run_id}")
+        workflow = github.api("GET", f"{PREFIX}/actions/workflows/build-desktop.yml")
+        if (
+            run["workflow_id"] != workflow["id"]
+            or run["repository"]["full_name"] != REPO
+            or run["conclusion"] != "success"
+        ):
+            raise ValueError("expected a successful canonical Desktop build")
+        source = run["head_sha"]
+        if not re.fullmatch(r"[0-9a-f]{40}", source):
+            raise ValueError("invalid Desktop build source")
+        fetch_source_file(github, source, "release/products.toml", directory)
+        manifest = cli.metadata(directory / "release/products.toml", "desktop")
+        manifest["source_sha"] = source
+    else:
+        manifest = {"source_sha": args.source, "cli_manifest_sha256": args.cli_digest}
+
+    if not re.fullmatch(r"[0-9a-f]{40}", manifest["source_sha"]) or not re.fullmatch(
+        r"[0-9a-f]{64}", manifest["cli_manifest_sha256"]
+    ):
+        raise ValueError("invalid Desktop source or CLI lock")
+    if manifest_digest and not re.fullmatch(r"[0-9a-f]{64}", manifest_digest):
+        raise ValueError("invalid Desktop manifest digest")
+    with args.github_output.open("a") as output:
+        print(f"desktop_sha={manifest['source_sha']}", file=output)
+        print(f"cli_digest={manifest['cli_manifest_sha256']}", file=output)
+        print(f"manifest_digest={manifest_digest}", file=output)
+
+
 def register_acceptance(args, github):
     match = IDENTITY.fullmatch(args.build)
     if not match or not cli.SEMVER.fullmatch(match[1]):
@@ -571,6 +625,15 @@ def fetch_stable(args, github):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("gate-sources")
+    mode = p.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--tag")
+    mode.add_argument("--plan", type=Path)
+    mode.add_argument("--run-id")
+    mode.add_argument("--source")
+    p.add_argument("--recovery-digest")
+    p.add_argument("--cli-digest")
+    p.add_argument("--github-output", type=Path, required=True)
     p = sub.add_parser("plan")
     p.add_argument("--channel", required=True, choices=["alpha", "stable"])
     p.add_argument("--version", required=True)
@@ -593,7 +656,10 @@ def main():
     p.add_argument("--acceptance", type=Path, required=True)
     args = parser.parse_args()
     github = GitHub(API)
-    if args.command == "mark-alpha":
+    if args.command == "gate-sources":
+        with tempfile.TemporaryDirectory(prefix="unic-gate-") as work:
+            gate_sources(args, github, Path(work))
+    elif args.command == "mark-alpha":
         marked_alpha(args, github)
     elif args.command == "accept":
         register_acceptance(args, github)

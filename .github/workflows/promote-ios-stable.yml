@@ -133,9 +133,18 @@ jobs:
           if-no-files-found: warn
           overwrite: true
 
+  release-gate:
+    needs: verify-appstore-live
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      source_sha: ${{ needs.verify-appstore-live.outputs.source_sha }}
+
   promote:
     name: Promote FlareRelease ios/stable and GitHub Release
-    needs: verify-appstore-live
+    needs: [verify-appstore-live, release-gate]
     runs-on: ubuntu-24.04
     environment: Production
     permissions:

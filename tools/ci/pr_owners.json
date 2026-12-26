@@ -73,7 +73,7 @@
     ]
   },
   "job:desktop-e2e": {
-    "inputs": ["app/desktop/e2e/cases/", "plugins/examples/loopback/settings.schema.json"],
+    "inputs": ["app/desktop/e2e/cases/", "app/desktop/e2e/run.py", "app/desktop/e2e/timings.json", "app/desktop/e2e/install-ubuntu-deps.sh", "plugins/examples/loopback/settings.schema.json"],
     "builds": [
       "app/service/cmd/unic", "app/service/cmd/unicd", "app/desktop/cmd/unic-desktop",
       "app/desktop/cmd/unic-helper", "plugins/examples/loopback/cmd/plugin", "tools/i18ncheck"

@@ -23,8 +23,15 @@ commit-msg:
     conventional-commit:
       run: bash tools/hooks/commit-msg.sh {1}
 
+post-commit:
+  commands:
+    prepare-push:
+      run: bash tools/hooks/pre-push.sh --start
+
 pre-push:
   commands:
     verify-commits:
+      # Git supplies the actual tips on stdin, even when HEAD has no diff.
+      files: echo tools/hooks/pre-push.sh
       use_stdin: true
-      run: bash tools/hooks/pre-push.sh
+      run: bash {files}

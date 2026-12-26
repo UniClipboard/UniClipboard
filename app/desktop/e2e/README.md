@@ -14,11 +14,13 @@ make desktop-e2e-list SUITE=smoke
 make desktop-e2e-doctor
 make desktop-e2e CASE=history-search-copy
 make desktop-e2e SUITE=smoke
-make desktop-e2e SUITE=smoke SHARD=1/2
+make desktop-e2e SUITE=smoke SHARD=1/4
 make desktop-e2e SHARD=1/6
 ```
 
-`SHARD=index/count` selects one disjoint partition of eligible cases using the checked-in [timing baseline](timings.json). `SUITE=smoke` selects the curated PR smoke subset (`audit-perf-view`, `boardui-production-migration`, `desktop-native-processes`, `desktop-processes`, `external-sync-workflow`, `history-search-copy`, `i18n`, `production-boundary`, `search-contract`, `setup-onboarding`, `standalone-quick-panel-lifecycle`, `startup-lifecycle`), and `INCLUDE_CASES=a,b` adds extra isolated cases to that smoke run. Preview an exact selection with `python3 app/desktop/e2e/run.py list --shard 1/6` or `python3 app/desktop/e2e/run.py list --suite smoke --shard 1/2`. Run every shard for complete coverage. Do not combine `CASE` with `SHARD`, `SUITE=smoke` or `INCLUDE_CASES`. PR CI (`pr-checks.yml`) runs the smoke suite (plus any modified isolated `cases/*.txtar`) across two shards with a twenty-minute limit per job; full six-shard isolated acceptance, timing baseline updates and cross-platform native acceptance run nightly in `desktop-e2e-nightly.yml` (also dispatchable on demand).
+`SHARD=index/count` selects one disjoint partition of eligible cases using the checked-in [timing baseline](timings.json). `SUITE=smoke` selects the curated smoke subset (`audit-perf-view`, `boardui-production-migration`, `desktop-native-processes`, `desktop-owned-service`, `desktop-processes`, `external-sync-workflow`, `history-search-copy`, `i18n`, `production-boundary`, `search-contract`, `setup-onboarding`, `standalone-quick-panel-lifecycle`, `startup-lifecycle`), and `INCLUDE_CASES=a,b` adds extra isolated cases to that smoke run. Preview an exact selection with `python3 app/desktop/e2e/run.py list --shard 1/6` or `python3 app/desktop/e2e/run.py list --suite smoke --shard 1/4`. Run every shard for complete coverage. Do not combine `CASE` with `SHARD`, `SUITE=smoke` or `INCLUDE_CASES`.
+
+For changes under `app/desktop/` or `tools/ci/`, PR checks validate the catalogue without executing Desktop cases. Run affected cases locally before submission. [Full checks](../../../docs/architecture/releases.md#ten-merged-prs) runs smoke plus affected isolated cases in four shards with a twenty-minute limit per job. The nightly workflow (`desktop-e2e-nightly.yml`) runs six-shard isolated acceptance, timing analysis and cross-platform native acceptance. It also supports manual dispatch.
 
 [CASES.md](CASES.md) is generated from `cases/*.txtar`. Each case states its purpose, actions, expected result, forbidden result and evidence mode. Developers do not set individual `UNIC_*` switches or assemble receipt paths. All 25 prior Desktop acceptance entries are migrated. Original test files, switches and standalone entries are removed. See the [migration map](MIGRATION.md). UI Kit component checks remain outside the Desktop E2E catalogue.
 
@@ -83,7 +85,7 @@ Use the repository Go toolchain, Python 3.10+, ffmpeg and ffprobe. Native cases 
 
 The ordinary runner opens only test-owned windows with synthetic content and a unique profile. It never reads or replaces the user's system clipboard. Explicit guest cases use the task-owned guest clipboard under the requirements above. Do not run two native Desktop acceptance commands against the same physical desktop concurrently.
 
-The PR smoke and nightly workflows use the same Ubuntu dependency installer. It limits downloads separately for each mirror, tries the GitHub runner’s Azure mirror first, and installs the downloaded packages before starting the tests.
+The batch smoke and nightly workflows use the same Ubuntu dependency installer. They share a package cache for matching hosted images. On a miss the installer limits downloads separately for each mirror, tries the GitHub runner’s Azure mirror first, and installs the downloaded packages before starting the tests.
 
 Recording requires an available H.264 encoder. The recorder uses `libx264`, or `libopenh264` when the distribution supplies it. These software encoders require no optional video drivers. Each native result records the selected encoder. Recording failure is appended to the original scenario failure.
 
@@ -107,7 +109,7 @@ Recording requires an available H.264 encoder. The recorder uses `libx264`, or `
 
 - Give each case one independently reproducible scenario. Split expensive combinations into independently runnable groups when the scenarios allow it. Preserve all assertions and required evidence, including screenshots, native recordings and cleanup checks. Measure the groups together and account for repeated setup and cleanup when comparing the split with the original case.
 - Check new and changed cases against their measured durations in hosted nightly CI (`desktop-e2e-nightly.yml`). Use the per-case timeline in the existing report. Flag cases that reach two minutes. At three minutes, review opportunities to split the scenario or remove duplicated setup. If the scenario must run as one case, record the reason and measured duration in the PR. If runner variance may explain a single slow measurement, retain the first report and repeat the measurement within a stated limit before deciding.
-- Aim for 10–12 minutes of elapsed wall-clock time for the complete six-shard Desktop E2E run in nightly CI, and under 8 minutes for the two-shard PR smoke run. When balancing shards by duration, use a conservative estimate from comparable cases for each new case. The nightly timing job reports the slowest measured case and shard. Compare hosted job elapsed times when checking the 10–12 minute target, since the timing job reports runner time.
+- Aim for 10–12 minutes of elapsed wall-clock time for the complete six-shard Desktop E2E run in nightly CI, and under 8 minutes for the four-shard batch smoke run. When balancing shards by duration, use a conservative estimate from comparable cases for each new case. The nightly timing job reports the slowest measured case and shard. Compare hosted job elapsed times when checking the 10–12 minute target, since the timing job reports runner time.
 - Refresh `timings.json` from a successful hosted nightly or dispatched `desktop-e2e-nightly.yml` run when cases change or the timing report shows imbalance. Download `desktop-e2e-timing-baseline`, review its source SHA and per-case durations, then commit its `timings.json` in the next change. The initial baseline uses the last timed step in each verified case report. Later baselines use elapsed time through case cleanup.
 
 ### Native commands
@@ -144,6 +146,11 @@ The [Desktop E2E contract](../../../docs/contracts/desktop-e2e-contract.md) defi
 `make desktop-e2e CASE=tray-icon-settings` drives the real settings composition through the software tester, production unicd/CLI processes and the production configuration watcher. It observes generated PNGs at the tray image API boundary and verifies both styles, persistence, immediate delivery, invalid-value rejection, duplicate suppression, repaint and failed-delivery retry. It opens no native window. Its receipt does not establish OS-tray visibility, native menu preservation or actual theme notification delivery.
 
 ### Independent Desktop processes
+
+The single-case replay for `desktop-processes` also runs
+`desktop-owned-service` to retain owned-service recovery coverage.
+The smoke and nightly matrices schedule these two cases separately.
+Use `make desktop-e2e CASE=desktop-owned-service` to isolate recovery.
 
 `make desktop-e2e CASE=desktop-processes` executes the production Desktop entry
 with a build-tagged nonvisual host. Tray, GUI, quick panel and unicd run in

@@ -24,17 +24,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.full && '["laws-light","laws-dark","other"]' || '["smoke"]') }}
+        shard: ${{ fromJSON(inputs.full && inputs.receipts && '["laws-light","laws-dark","popup","interactions","contrast-1","contrast-2","contrast-3","hover","other"]' || inputs.full && '["laws-light","laws-dark","popup","interactions","hover","other"]' || '["smoke"]') }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.receipts && inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - name: Install CJK font for desktop UI pixel tests
+        uses: ./tools/ci/pr_linux
+      - uses: actions/checkout@v6
+        if: ${{ !inputs.receipts && inputs.source_sha != github.sha }}
         with:
           ref: ${{ inputs.source_sha }}
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - name: Install CJK font for desktop UI pixel tests
-        run: bash tools/ci/install-cjk-fonts.sh
+      - uses: actions/download-artifact@v4
+        if: inputs.receipts
+        with:
+          name: desktopui-race-${{ inputs.source_sha }}
+          path: ${{ runner.temp }}
       # Linux Testers share app font state. Keep each shard in its own process.
       - name: Test design specification with race detector
         env:
@@ -49,13 +59,22 @@ jobs:
           case "$SHARD" in
             laws-light) test_regex='^TestDesignSpecLaws$/./^light$' ;;
             laws-dark) test_regex='^TestDesignSpecLaws$/./^dark$' ;;
-            other) skip_regex='^TestDesignSpecLaws$' ;;
+            popup) test_regex='^TestDesignSpecPopupStability$' ;;
+            interactions)
+              test_regex='^TestDesignSpecInteractions$'
+              if [[ "$RECEIPTS" == true ]]; then
+                skip_regex='^TestDesignSpecInteractions$/^contrast$'
+              fi
+              ;;
+            contrast-*) test_regex=$(python3 -B tools/ci/pr_design.py "$SHARD") ;;
+            hover) test_regex='^TestDesignSpecHoverSweep$' ;;
+            other) skip_regex='^TestDesignSpec(Laws|PopupStability|Interactions|HoverSweep)$' ;;
             smoke) ;;
             *) exit 1 ;;
           esac
           args=(-skip "$skip_regex" -run "$test_regex" ./app/desktop/internal/desktopui)
           if [[ "$RECEIPTS" == true ]]; then
-            python3 -B tools/ci/pr_evidence.py go "design-$SHARD" "$RUNNER_TEMP/receipt.json" "${args[@]}"
+            python3 -B tools/ci/pr_evidence.py ui "design-$SHARD" "$RUNNER_TEMP/receipt.json" "$skip_regex" "$test_regex"
           else
             go test -race -timeout 15m -count=1 -v "${args[@]}"
           fi

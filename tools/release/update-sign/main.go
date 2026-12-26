@@ -51,6 +51,16 @@ func run() error {
 		if err != nil || len(key) != ed25519.PublicKeySize {
 			return fmt.Errorf("invalid public key")
 		}
+		if *manifest {
+			var envelope struct{ Payload, Signature []byte }
+			raw, err := io.ReadAll(io.LimitReader(os.Stdin, (96<<10)+1))
+			if err != nil || len(raw) > 96<<10 || json.Unmarshal(raw, &envelope) != nil || len(envelope.Payload) > 65536 ||
+				!ed25519.Verify(key, append([]byte("UniClipboard Desktop update v1\x00"), envelope.Payload...), envelope.Signature) {
+				return errors.New("invalid signed Desktop manifest")
+			}
+			_, err = os.Stdout.Write(envelope.Payload)
+			return err
+		}
 		sig, err := base64.StdEncoding.DecodeString(*signature)
 		if err != nil {
 			return err

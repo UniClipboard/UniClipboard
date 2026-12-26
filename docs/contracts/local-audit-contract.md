@@ -182,8 +182,9 @@ duration, sample count, simultaneous background CPU/memory averages and peaks,
 `processes`, and optional `on_demand`. The background rows cover `unicd`,
 Helper, and Quick Panel when observed in that interval. Quick Panel averages
 include zero contribution on valid regular samples taken while it was absent.
-Its peaks and sample count still reflect its actual process readings. Cue and
-Stack are listed separately in `on_demand`. A completed window remains
+Its peaks and sample count still reflect its actual process readings.
+The Helper sample includes Cue windows hosted by that process. Only
+independently registered Cue and Stack processes appear in `on_demand`. A completed window remains
 available after GUI reopens or Engine restart. A restart interrupts an active
 interval; downtime has no samples and cannot continue an earlier active value.
 The background history endpoint lists retained intervals and returns a summary

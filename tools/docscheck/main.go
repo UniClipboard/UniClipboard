@@ -118,7 +118,7 @@ func readLines(p string) []string {
 	defer func() { _ = f.Close() }()
 	var lines []string
 	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	sc.Buffer(nil, 1<<20)
 	for sc.Scan() {
 		lines = append(lines, sc.Text())
 	}
@@ -257,7 +257,7 @@ type verificationCommit struct {
 	pages   string
 }
 
-func verificationHistory() (map[string]string, error) {
+func verificationHistory(pages []string) (map[string]string, error) {
 	format := "%H%x00%P%x00" + verificationTrailerFormat
 	log, err := gitOut("log", "--topo-order", "--format="+format)
 	if err != nil {
@@ -283,7 +283,7 @@ func verificationHistory() (map[string]string, error) {
 		}
 		if len(commit.parents) == 2 {
 			reviewed := commits[commit.parents[1]].pages
-			recordMergedVerifications(baselines, sha, commit.parents[0], commit.parents[1], reviewed)
+			recordMergedVerifications(baselines, sha, commit.parents[0], commit.parents[1], reviewed, pages)
 		}
 		if len(commit.parents) == 0 {
 			break
@@ -295,18 +295,21 @@ func verificationHistory() (map[string]string, error) {
 
 // Carry a merged branch tip's review onto the first-parent history only when
 // the page and its tracked paths match the reviewed tree.
-func recordMergedVerifications(baselines map[string]string, merge, firstParent, reviewedTip, trailers string) {
-	if trailers == "" {
-		return
-	}
-	introduced, err := gitOut("rev-list", "-1", reviewedTip, "--not", firstParent)
-	if err != nil || introduced == "" {
-		return
-	}
+func recordMergedVerifications(baselines map[string]string, merge, firstParent, reviewedTip, trailers string, pages []string) {
+	// Older merges cannot replace a newer verification. Query ancestry
+	// only when this merge could still supply a missing baseline.
+	checked := false
 	for value := range strings.SplitSeq(trailers, "\x1f") {
 		page := strings.TrimSpace(value)
-		if page == "" || baselines[page] != "" {
+		if baselines[page] != "" || !slices.Contains(pages, page) {
 			continue
+		}
+		if !checked {
+			introduced, err := gitOut("rev-list", "-1", reviewedTip, "--not", firstParent)
+			if err != nil || introduced == "" {
+				return
+			}
+			checked = true
 		}
 		content, err := gitOut("show", reviewedTip+":"+page)
 		if err != nil {
@@ -520,7 +523,7 @@ func architecturePagePaths(page string) []string {
 
 func checkArchitecture(prBase, pushBase, queuedHead string) {
 	pages := architecturePages()
-	baselines, err := verificationHistory()
+	baselines, err := verificationHistory(pages)
 	if err != nil {
 		errorf("read architecture verification history: %v", err)
 		return
@@ -556,14 +559,15 @@ func checkArchitecture(prBase, pushBase, queuedHead string) {
 		}
 		if baseline == "" {
 			baseline = legacyBaseline(p)
-		}
-		if baseline == "" {
-			errorf("%s: no %s verification baseline", p, verificationTrailer)
-			continue
-		}
-		if _, err := gitOut("cat-file", "-e", baseline+"^{commit}"); err != nil {
-			warnf("%s: legacy verification commit %q is unavailable; review the page and record a %s trailer", p, baseline, verificationTrailer)
-			continue
+			if baseline == "" {
+				errorf("%s: no %s verification baseline", p, verificationTrailer)
+				continue
+			}
+			// Only a legacy marker can refer to a commit outside the history just read.
+			if _, err := gitOut("cat-file", "-e", baseline+"^{commit}"); err != nil {
+				warnf("%s: legacy verification commit %q is unavailable; review the page and record a %s trailer", p, baseline, verificationTrailer)
+				continue
+			}
 		}
 		args := append([]string{"diff", "--name-only", baseline, "--"}, paths...)
 		out, err := gitOut(args...)

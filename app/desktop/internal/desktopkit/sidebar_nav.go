@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 )
 
 type NavAction struct {
@@ -31,8 +32,6 @@ type SidebarNavItem struct {
 	LeadingKey string
 	// Muted softens the row label for inactive/disabled entries.
 	Muted bool
-	// Accent gives a primary entry (e.g. Plugin Marketplace) an accented selection tint.
-	Accent bool
 	// Swatch 是智能视图/标签的色点。
 	Swatch TagColor
 	// Count 是已格式化的尾部计数。
@@ -233,16 +232,12 @@ func (k Kit) sidebarNavEntry(st *NavState, item SidebarNavItem, p *SidebarNavPro
 	lk := k.navLook()
 	selected := func() bool { return st.current() == item.ID }
 	accLabel, count := navEntryLabels(item, p.ReadCount)
-	height := lk.h
-	if item.Accent {
-		height = 34
-	}
 	row := ui.ButtonBase().Key(item.ID).Label(accLabel).Role(ui.RoleListItem).Group().AccessSelected(selected).
-		Style(s.Align(s.Center), s.Justify(s.Start), s.Gap(lk.gap), s.Padding(0, lk.padX), s.Height(height), s.NoShrink(true), s.Radius(lk.radius),
+		Style(s.Align(s.Center), s.Justify(s.Start), s.Gap(lk.gap), s.Padding(0, lk.padX), s.Height(lk.h), s.NoShrink(true), s.Radius(lk.radius),
 			s.Hover(s.Background(k.navHoverFill())),
 			s.Dynamic(func() s.Attr {
 				if selected() {
-					return k.navSelectedStyle(item.Accent)
+					return k.SidebarSelection()
 				}
 				return s.Attr{}
 			})).
@@ -251,12 +246,6 @@ func (k Kit) sidebarNavEntry(st *NavState, item SidebarNavItem, p *SidebarNavPro
 	inkSelected := k.Color("text-primary")
 	if k.Dark {
 		iconSelected = k.Color("accent-400")
-	}
-	if item.Accent {
-		inkSelected = iconSelected
-		if !k.Dark {
-			iconSelected = k.Color("accent-500")
-		}
 	}
 	row.Children(func() {
 		switch {
@@ -295,8 +284,12 @@ func (k Kit) sidebarNavEntry(st *NavState, item SidebarNavItem, p *SidebarNavPro
 			})
 		}
 		if item.ShortcutHint != "" {
-			navText(item.ShortcutHint, "caption-1-regular", "caption-1-medium", selected).
-				Style(s.NoShrink(true), s.TextColor(k.Color("text-secondary"))).AccessHidden(true)
+			if keycap.Mac {
+				keycap.Draw(item.ShortcutHint, k.ControlInk())
+			} else {
+				navText(item.ShortcutHint, "caption-1-regular", "caption-1-medium", selected).
+					Style(s.NoShrink(true), s.TextColor(k.Color("text-secondary"))).AccessHidden(true)
+			}
 		}
 	})
 	row.OnClick(func() {
@@ -326,25 +319,14 @@ func navDotTile(size, dot float32, color s.Color) {
 	})
 }
 
-func (k Kit) navSelectedStyle(accent bool) s.Attr {
+// SidebarSelection keeps the same selected surface across workspace lists.
+func (k Kit) SidebarSelection() s.Attr {
 	bg := k.navSelectedFill()
-	edge := k.Color("separator-border")
-	if accent {
-		bg, edge = k.Color("accent-50"), k.Color("accent-200")
-		if k.Dark {
-			bg = k.Color("accent-500").Alpha(.14)
-			edge = k.Color("accent-400").Alpha(.35)
-		}
-	}
 	fill := s.Of(s.Background(bg), s.Hover(s.Background(bg)))
-	if k.Dark && !accent {
+	if k.Dark {
 		return fill
 	}
-	stroke := s.Of(s.BorderWidth(1), s.BorderColor(edge))
-	if accent {
-		return s.Of(fill, stroke)
-	}
-	return s.Of(fill, stroke, s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: k.Color("sidebar-selection-shadow")}))
+	return s.Of(fill, s.BorderWidth(1), s.BorderColor(k.Color("separator-border")), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: k.Color("sidebar-selection-shadow")}))
 }
 
 func (k Kit) navEntryIndicator(item SidebarNavItem, lk navLook) {
@@ -523,7 +505,8 @@ func (k Kit) sidebarNavFooterButton(st *NavState, item SidebarNavItem, lk navLoo
 		if item.ShortcutHint != "" {
 			tip += " (" + item.ShortcutHint + ")"
 		}
-		btn.Tooltip(tip).Style(s.Justify(s.Center), s.Height(36), s.Padding(0), s.Grow(1), s.Basis(0), s.MinWidth(0),
+		k.ShortcutTooltip(btn, tip, item.ShortcutHint)
+		btn.Style(s.Justify(s.Center), s.Height(36), s.Padding(0), s.Grow(1), s.Basis(0), s.MinWidth(0),
 			s.Pressed(s.Background(k.Color("accent-500").Alpha(.12))))
 		iconSize = 20
 		iconColor = k.Color("text-secondary")
@@ -560,8 +543,12 @@ func (k Kit) sidebarNavFooterButton(st *NavState, item SidebarNavItem, lk navLoo
 			}
 		}
 		if !iconOnly && item.ShortcutHint != "" {
-			k.native().Text(item.ShortcutHint, "caption-1-regular").Style(s.TextColor(k.Color("text-tertiary")), s.SingleLine(true),
-				s.NoShrink(true)).AccessHidden(true)
+			if keycap.Mac {
+				keycap.Draw(item.ShortcutHint, k.ControlInk())
+			} else {
+				k.native().Text(item.ShortcutHint, "caption-1-regular").Style(s.TextColor(k.Color("text-tertiary")), s.SingleLine(true),
+					s.NoShrink(true)).AccessHidden(true)
+			}
 		}
 	})
 	btn.OnClick(func() { st.pick(item.ID, onEvent) })
@@ -652,7 +639,7 @@ func (k Kit) navMore(sec SidebarNavSection, st *NavState, lk navLook, onEvent fu
 
 func (k Kit) navSectionAction(label string, icon IconName) ui.Element {
 	return ui.ButtonBase().Label(label).Tooltip(label).Style(s.Width(24), s.Height(24), s.Radius(6), s.Justify(s.Center), s.Align(s.Center),
-		s.TextColor(k.Color("foreground-icon-secondary")), s.Hover(s.Background(k.navHoverFill()), s.TextColor(k.Color("foreground-icon-primary")))).
+		s.TextColor(k.Color("foreground-icon-primary")), s.Hover(s.Background(k.navHoverFill()), s.TextColor(k.Color("foreground-icon-primary")))).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2).Children(func() { k.Icon(icon, 14).AccessHidden(true) })
 }
 

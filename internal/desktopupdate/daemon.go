@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"runtime"
 	"strings"
@@ -13,10 +14,12 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
+var ErrNoDelta = errors.New("no matching signed Desktop delta")
 var ErrNoCandidate = errors.New("no pending Desktop update")
 
 // DaemonSource retrieves verified release artifacts from the profile's unicd.
 type DaemonSource struct {
+	DownloadProxy  func() (string, error)
 	Client         *api.Client
 	CurrentVersion string
 	Key            string
@@ -27,6 +30,7 @@ type DaemonSource struct {
 	mu       sync.Mutex
 	token    string
 	artifact Artifact
+	delta    *signedDelta
 	direct   *Source
 }
 
@@ -45,14 +49,7 @@ func (s *DaemonSource) Manifest(ctx context.Context, _ bool) (io.ReadCloser, err
 	if s.Cached && selection.Token == "" {
 		return nil, ErrNoCandidate
 	}
-	var data struct {
-		Signed    signedManifest `json:"signedManifest"`
-		Version   string         `json:"version"`
-		URL       string         `json:"url"`
-		Size      int64          `json:"size"`
-		SHA256    string         `json:"sha256"`
-		Signature string         `json:"signature"`
-	}
+	var data selectionManifest
 	if selection.Token == "" || json.Unmarshal(selection.Manifest, &data) != nil || data.URL == "" {
 		return nil, errors.New("invalid daemon update selection")
 	}
@@ -62,35 +59,62 @@ func (s *DaemonSource) Manifest(ctx context.Context, _ bool) (io.ReadCloser, err
 		target = runtime.GOOS + "-" + runtime.GOARCH
 	}
 	artifact.Platform, artifact.Format, artifact.Updater = target, archiveFormat(target), true
-	sources, err := data.Signed.sources(s.Key, data.Version, artifact)
+	sources, err := data.Signed.sources(s.Key, data.Version, s.CurrentVersion, artifact)
 	if err != nil {
 		return nil, err
 	}
-	var direct *Source
-	if s.DirectTarget != "" {
-		version, _, _ := strings.Cut(data.Version, "-build.")
-		numbers, ok := ParseNumberedVersion(data.Version)
-		if !ok || artifact.Size < 1 || artifact.Size > maxArchive || !allowedURL(artifact.DownloadURL) {
-			return nil, errors.New("invalid direct update selection")
-		}
-		direct = &Source{CurrentVersion: s.CurrentVersion, Base: FeedBase, sources: sources, Target: s.DirectTarget, Key: s.Key, selected: artifact, version: version, build: numbers[3]}
+
+	version, _, _ := strings.Cut(data.Version, "-build.")
+	numbers, ok := ParseNumberedVersion(data.Version)
+	if !ok || artifact.Size < 1 || artifact.Size > maxArchive || !allowedURL(artifact.DownloadURL) {
+		return nil, errors.New("invalid direct update selection")
+	}
+	direct := &Source{DownloadProxy: s.DownloadProxy, CurrentVersion: s.CurrentVersion, Base: FeedBase, sources: sources, Target: target, Key: s.Key, selected: artifact, version: version, build: numbers[3]}
+	data.Deltas = sources.offers()
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		return nil, err
 	}
 	s.mu.Lock()
 	s.token = selection.Token
 	s.artifact = artifact
 	s.direct = direct
+	s.delta = sources.delta
 	s.mu.Unlock()
-	return io.NopCloser(bytes.NewReader(selection.Manifest)), nil
+	return io.NopCloser(bytes.NewReader(encoded)), nil
+}
+
+// OpenDelta retrieves the same verified selection through either download owner.
+func (s *DaemonSource) OpenDelta(ctx context.Context) (io.ReadCloser, error) {
+	s.mu.Lock()
+	token, d, direct := s.token, s.delta, s.direct
+	s.mu.Unlock()
+	if d == nil || token == "" || d.From != s.CurrentVersion {
+		return nil, ErrNoDelta
+	}
+	if s.DirectTarget != "" {
+		return direct.OpenDelta(ctx)
+	}
+	body, err := s.Client.OpenDesktopDelta(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = body.Close() }()
+	return copyVerified(body, d.Artifact, s.Key)
 }
 
 func (s *DaemonSource) Open(ctx context.Context, address string) (io.ReadCloser, error) {
 	s.mu.Lock()
-	token, artifact, direct := s.token, s.artifact, s.direct
+	token, artifact, direct, d := s.token, s.artifact, s.direct, s.delta
 	s.mu.Unlock()
+	if d != nil && address == d.DownloadURL {
+		body, err := s.OpenDelta(ctx)
+		return verifiedDelta(body, err, d, fmt.Sprintf("%s-build.%d", direct.version, direct.build))
+	}
 	if token == "" || artifact.DownloadURL != address {
 		return nil, errors.New("update archive was not selected")
 	}
-	if direct != nil {
+	if s.DirectTarget != "" {
 		return direct.Open(ctx, address)
 	}
 	body, err := s.Client.OpenDesktopUpdate(ctx, token)
@@ -100,4 +124,17 @@ func (s *DaemonSource) Open(ctx context.Context, address string) (io.ReadCloser,
 	defer func() { _ = body.Close() }()
 	// Complete and verify the handoff before the installer retires unicd.
 	return copyVerified(body, artifact, s.Key)
+}
+
+// OpenFallback is used only after a verified patch has been handed to mygo
+// and preparation may have retired the tray-owned daemon. Keep the original
+// signed selection and resolve fresh sources for the full object.
+func (s *DaemonSource) OpenFallback(ctx context.Context, address string) (io.ReadCloser, error) {
+	s.mu.Lock()
+	direct := s.direct
+	s.mu.Unlock()
+	if direct == nil || address != direct.selected.DownloadURL {
+		return nil, errManifest
+	}
+	return direct.Open(ctx, address)
 }

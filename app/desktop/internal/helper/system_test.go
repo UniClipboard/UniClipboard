@@ -6,16 +6,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo"
-
 	"github.com/uniclipboard/unic/app/desktop/internal/notifications"
+	"github.com/uniclipboard/unic/app/desktop/internal/resident"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 type fakeTrayHost struct {
-	initOpts     mygo.TrayOptions
-	menu         *mygo.Menu
-	poppedMenus  []*mygo.Menu
+	initOpts     resident.TrayOptions
+	menu         resident.Menu
+	poppedMenus  []resident.Menu
 	events       []string
 	tooltip      string
 	onClick      func()
@@ -25,7 +24,7 @@ type fakeTrayHost struct {
 
 func (f *fakeTrayHost) SetIcon([]byte, bool) error { return nil }
 func (f *fakeTrayHost) SetToolTip(tip string)      { f.tooltip = tip }
-func (f *fakeTrayHost) SetMenu(m *mygo.Menu) {
+func (f *fakeTrayHost) SetMenu(m resident.Menu) {
 	f.menu = m
 	if m == nil {
 		f.events = append(f.events, "set-menu:nil")
@@ -47,12 +46,12 @@ func (f *fakeTrayHost) OnRightClick(fn func()) func() {
 }
 func (f *fakeTrayHost) Destroy() { f.destroyed = true }
 
-func menuLabels(m *mygo.Menu) []string {
+func menuLabels(m resident.Menu) []string {
 	if m == nil {
 		return nil
 	}
 	var out []string
-	for _, item := range m.Items() {
+	for _, item := range m {
 		if item.Label != "" {
 			out = append(out, item.Label)
 		}
@@ -60,15 +59,15 @@ func menuLabels(m *mygo.Menu) []string {
 	return out
 }
 
-func checkTraySettings(t *testing.T, menu *mygo.Menu, label string) {
+func checkTraySettings(t *testing.T, menu resident.Menu, label string) {
 	t.Helper()
 	previous := openDesktopRoute
 	defer func() { openDesktopRoute = previous }()
 	var routes []string
 	openDesktopRoute = func(route string) { routes = append(routes, route) }
-	for _, item := range menu.Items() {
+	for _, item := range menu {
 		if item.Label == label && item.Click != nil {
-			item.Click(item, nil)
+			item.Click()
 		}
 	}
 	if !slices.Equal(routes, []string{"settings:workspace"}) {
@@ -94,7 +93,7 @@ func TestSetupTrayLeftClickOpensMainWindowOnDarwin(t *testing.T) {
 
 	var fake *fakeTrayHost
 	hooks, quit := testTrayHooks()
-	ctrl := setupTrayWith(context.Background(), config.Desktop{Language: "zh-CN", TrayIcon: "glyph"}, "darwin", func(opts mygo.TrayOptions) (trayHost, error) {
+	ctrl := setupTrayWith(context.Background(), config.Desktop{Language: "zh-CN", TrayIcon: "glyph"}, "darwin", func(opts resident.TrayOptions) (trayHost, error) {
 		fake = &fakeTrayHost{initOpts: opts, menu: opts.Menu}
 		return fake, nil
 	}, hooks)
@@ -183,7 +182,7 @@ func TestSetupTrayLeftClickOpensMainWindowOnWindowsAndLinux(t *testing.T) {
 
 			var fake *fakeTrayHost
 			hooks, quit := testTrayHooks()
-			ctrl := setupTrayWith(context.Background(), config.Desktop{Language: "zh-CN", TrayIcon: "glyph"}, goos, func(opts mygo.TrayOptions) (trayHost, error) {
+			ctrl := setupTrayWith(context.Background(), config.Desktop{Language: "zh-CN", TrayIcon: "glyph"}, goos, func(opts resident.TrayOptions) (trayHost, error) {
 				fake = &fakeTrayHost{initOpts: opts, menu: opts.Menu}
 				return fake, nil
 			}, hooks)

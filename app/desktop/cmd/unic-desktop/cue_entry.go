@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -24,6 +23,7 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
+	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
 
@@ -73,12 +73,37 @@ func resolveRunningCueService() (dir, socket string, err error) {
 	return dir, socket, nil
 }
 
-// runCueEntry handles `unic-desktop --cue`: refreshes an already-running Cue
-// process in place or runs an ephemeral Floating Pill until the active slot
-// expires, is dismissed, or is triggered, then exits.
+// An explicit Cue request shares the resident window when Helper owns this
+// profile. Only an absent Helper permits an independent window.
+func refreshResidentCue(dir string, send *cuehelper.SendNotice) (bool, error) {
+	held, err := desktopprocess.BackgroundRoleOwnsLock(dir)
+	if err != nil || !held {
+		return false, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	// A role may own the lock before its authenticated endpoint is ready.
+	err = servicelaunch.Wait(ctx, func() (bool, error) {
+		var err error
+		if send != nil {
+			err = desktopprocess.Call(ctx, dir, desktopprocess.Helper, "send-cue", send, nil)
+		} else {
+			err = desktopprocess.Call(ctx, dir, desktopprocess.Helper, "cue-refresh", nil, nil)
+		}
+		if errors.Is(err, desktopprocess.ErrUnavailable) {
+			return false, nil
+		}
+		return err == nil, err
+	})
+	return true, err
+}
+
 func runCueEntry() error {
 	dir, socket, err := resolveRunningCueService()
 	if err != nil {
+		return err
+	}
+	if handled, err := refreshResidentCue(dir, nil); handled || err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -133,6 +158,9 @@ func runCueRole(settings *config.Manager) error {
 	if err != nil {
 		return err
 	}
+	if handled, err := refreshResidentCue(dir, fetchPendingSendNotice()); handled || err != nil {
+		return err
+	}
 	return runCueRoleWithPaths(dir, socket, settings)
 }
 
@@ -142,7 +170,7 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 
 	c := api.NewClient(socket)
 	fetchCtx, cancelFetch := context.WithTimeout(ctx, 2*time.Second)
-	initial := fetchInitialCueState(fetchCtx, dir, c)
+	initial := fetchInitialCueState(fetchCtx, c)
 	cancelFetch()
 	if initial.Slot == nil && initial.Receive == nil && initial.Send == nil {
 		return nil
@@ -163,6 +191,19 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 			refreshAudit()
 			return nil, nil
 
+		case "handoff":
+			ready := make(chan cuehelper.SendNotice, 1)
+			select {
+			case signals <- cue.Signal{Handoff: ready}:
+			case <-commandCtx.Done():
+				return nil, commandCtx.Err()
+			}
+			select {
+			case notice := <-ready:
+				return notice, nil
+			case <-commandCtx.Done():
+				return nil, commandCtx.Err()
+			}
 		case "refresh", "clear":
 			var identity cuehelper.Visibility
 			if len(payload) != 0 {
@@ -208,46 +249,31 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 		return err
 	}
 	defer func() { _ = owner.Close() }()
+	// Close the race between the first probe and acquiring the standalone
+	// role. A Helper arriving after this check waits for our lock instead.
+	if handled, err := refreshResidentCue(dir, initial.SendNotice); handled || err != nil {
+		return err
+	}
 	refreshAudit()
 
-	var notices sync.WaitGroup
-	defer func() {
-		cancel()
-		notices.Wait()
-	}()
-	notify := func(command, id string) {
-		notices.Go(func() {
-			nctx, ncancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
-			defer ncancel()
-			_ = desktopprocess.Call(nctx, dir, desktopprocess.Helper, command, cuehelper.Visibility{CueID: id}, nil)
-		})
-	}
-	return cue.RunWindow(ctx, c, settings.Current().Desktop, initial, signals, func(id string) {
-		old := visible.Swap(id).(string)
-		if old != "" {
-			notify("cue-hidden", old)
-		}
-		if id != "" {
-			notify("cue-visible", id)
-		}
-	})
+	return cue.RunWindow(ctx, c, settings.Current().Desktop, initial, signals, func(id string) { visible.Store(id) })
 }
 
-func fetchInitialCueState(ctx context.Context, dir string, c *api.Client) cue.InitialState {
+func fetchInitialCueState(ctx context.Context, c *api.Client) cue.InitialState {
 	var initial cue.InitialState
 	if st, err := c.Cue(ctx); err == nil && st.Slot != nil {
 		initial.Slot = st.Slot
 	}
-	if notice := fetchPendingSendNotice(ctx, dir); notice != nil {
+	if notice := fetchPendingSendNotice(); notice != nil {
 		if op, err := c.Operation(ctx, notice.OperationID); err == nil {
-			if ss, ok := cue.SendSnapshotFromOperation(op, func(id engineapi.DeviceID) string {
+			if ss, ok := cuehelper.SendSnapshotFromOperation(op, func(id engineapi.DeviceID) string {
 				return resolvePeerDisplayName(ctx, c, id)
 			}, *notice); ok {
 				initial.Send = &ss
 				initial.SendNotice = notice
 			}
 		} else if notice.OperationID != "" {
-			ss := cue.SendSnapshotFromNotice(*notice)
+			ss := cuehelper.SendSnapshotFromNotice(*notice)
 			initial.Send = &ss
 			initial.SendNotice = notice
 		}
@@ -261,7 +287,7 @@ func fetchInitialCueState(ctx context.Context, dir string, c *api.Client) cue.In
 			continue
 		}
 		peerName := resolvePeerDisplayName(ctx, c, op.Receive.PeerID)
-		if rs, ok := cue.ReceiveSnapshotFromOperation(op, peerName); ok {
+		if rs, ok := cuehelper.ReceiveSnapshotFromOperation(op, peerName); ok {
 			initial.Receive = &rs
 			break
 		}
@@ -269,14 +295,7 @@ func fetchInitialCueState(ctx context.Context, dir string, c *api.Client) cue.In
 	return initial
 }
 
-func fetchPendingSendNotice(ctx context.Context, dir string) *cuehelper.SendNotice {
-	probeCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
-	var notice *cuehelper.SendNotice
-	err := desktopprocess.Call(probeCtx, dir, desktopprocess.Helper, "cue-send-status", nil, &notice)
-	cancel()
-	if err == nil && notice != nil && (notice.OperationID != "" || notice.RequestID != "") {
-		return notice
-	}
+func fetchPendingSendNotice() *cuehelper.SendNotice {
 	if opID := os.Getenv("UNIC_CUE_SEND_OP"); opID != "" {
 		return &cuehelper.SendNotice{
 			OperationID: opID,

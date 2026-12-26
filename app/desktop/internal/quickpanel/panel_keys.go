@@ -5,12 +5,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
 )
 
 type panelKeyboard [256]bool
 
-type OpeningShortcut struct{ First, Second ui.KeyEvent }
+type OpeningShortcut struct{ First, Second nativekey.Stroke }
 
 // OpeningKeys belongs to the helper. Only the panel activation carrying the
 // one-time token can drain the keys after its own listener is running.

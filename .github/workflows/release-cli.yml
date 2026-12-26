@@ -183,14 +183,88 @@ jobs:
       POSTHOG_PROJECT_KEY: ${{ secrets.POSTHOG_PROJECT_KEY }}
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-  stage_cli:
-    name: Stage immutable CLI build record
+  select_cli:
+    name: Identify the exact CLI candidate
     needs: [plan, resolve, build]
     if: >-
       ${{ !cancelled() && needs.plan.result == 'success' &&
-      (inputs.version == '' || inputs.channel == 'alpha') &&
-      (inputs.candidate_run_id != ''
+      ((inputs.version != '' && inputs.channel == 'stable') || inputs.candidate_run_id != ''
       || (needs.resolve.result == 'success' && (needs.build.result == 'success' || needs.resolve.outputs.staged == 'true'))) }}
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      source_sha: ${{ steps.selected.outputs.source_sha }}
+      manifest_sha256: ${{ steps.selected.outputs.manifest_sha256 }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        if: inputs.candidate_run_id != '' && needs.plan.outputs.source_sha != github.sha
+        with:
+          ref: ${{ needs.plan.outputs.source_sha }}
+          path: .release-product-source
+          sparse-checkout: release
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: inputs.version != '' && inputs.channel == 'stable'
+        with:
+          name: joint-release-plan
+          path: dist/joint-plan
+      - uses: actions/download-artifact@v4
+        if: inputs.candidate_run_id == '' && (inputs.version == '' || inputs.channel == 'alpha')
+        with:
+          name: ${{ needs.resolve.outputs.staged == 'true' && 'cli-npm-resumed' || 'cli-npm-candidate' }}
+          path: dist/npm
+      - name: Acquire the selected immutable CLI candidate
+        if: inputs.candidate_run_id != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
+          PRODUCT_METADATA: ${{ needs.plan.outputs.source_sha != github.sha && '.release-product-source/release/products.toml' || 'release/products.toml' }}
+        run: python3 tools/release/cli_candidate.py --run-id "$CANDIDATE_RUN" --metadata "$PRODUCT_METADATA" --output dist/npm --require-macos-signing
+      - name: Bind the gate to the selected CLI manifest
+        id: selected
+        env:
+          STABLE: ${{ inputs.version != '' && inputs.channel == 'stable' }}
+          PLAN_DIGEST: ${{ needs.plan.outputs.cli_manifest_sha256 || needs.plan.outputs.reused_cli_sha256 }}
+          EXPECTED_DIGEST: ${{ inputs.candidate_manifest_sha256 }}
+        run: |
+          manifest=dist/npm/release-manifest.json
+          if [[ "$STABLE" == true ]]; then manifest=dist/joint-plan/cli-manifest.json; fi
+          actual=$(sha256sum "$manifest")
+          digest=${actual%% *}
+          if [[ -n "$PLAN_DIGEST" ]]; then test "$digest" = "$PLAN_DIGEST"; fi
+          if [[ -n "$EXPECTED_DIGEST" ]]; then test "$digest" = "$EXPECTED_DIGEST"; fi
+          jq -er '.source_sha | select(test("^[0-9a-f]{40}$") and length == 40) | "source_sha=\(.)"' "$manifest" >> "$GITHUB_OUTPUT"
+          echo "manifest_sha256=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: inputs.candidate_run_id != ''
+        with:
+          name: cli-npm-selected
+          path: dist/npm/
+          overwrite: true
+          if-no-files-found: error
+  release-gate:
+    name: Product verification
+    needs: select_cli
+    if: ${{ !cancelled() && needs.select_cli.result == 'success' }}
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      source_sha: ${{ needs.select_cli.outputs.source_sha }}
+  stage_cli:
+    name: Stage immutable CLI build record
+    needs: [select_cli, resolve, release-gate]
+    if: >-
+      ${{ !cancelled() && needs.select_cli.result == 'success' && needs.release-gate.result == 'success' &&
+      (inputs.version == '' || inputs.channel == 'alpha') }}
     concurrency:
       group: release-cli-record
       cancel-in-progress: false
@@ -206,54 +280,31 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/checkout@v6
-        if: inputs.candidate_run_id != '' && needs.plan.outputs.source_sha != github.sha
-        with:
-          ref: ${{ needs.plan.outputs.source_sha }}
-          path: .release-product-source
-          sparse-checkout: release
-          persist-credentials: false
       - uses: actions/download-artifact@v4
-        if: inputs.candidate_run_id == ''
         with:
-          name: ${{ needs.resolve.outputs.staged == 'true' && 'cli-npm-resumed' || 'cli-npm-candidate' }}
+          name: ${{ inputs.candidate_run_id != '' && 'cli-npm-selected' || needs.resolve.outputs.staged == 'true' && 'cli-npm-resumed' || 'cli-npm-candidate' }}
           path: dist/npm
-      - name: Acquire the selected immutable CLI candidate
-        if: inputs.candidate_run_id != ''
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
-          PRODUCT_METADATA: ${{ needs.plan.outputs.source_sha != github.sha && '.release-product-source/release/products.toml' || 'release/products.toml' }}
-        run: python3 tools/release/cli_candidate.py --run-id "$CANDIDATE_RUN" --metadata "$PRODUCT_METADATA" --output dist/npm --require-macos-signing
       - name: Stage and bind the exact CLI manifest
         id: record
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          EXPECTED_DIGEST: ${{ inputs.candidate_manifest_sha256 }}
+          EXPECTED_DIGEST: ${{ needs.select_cli.outputs.manifest_sha256 }}
         run: |
           manifest=dist/npm/release-manifest.json
           actual=$(sha256sum "$manifest")
           digest=${actual%% *}
-          if [[ -n "$EXPECTED_DIGEST" ]]; then
-            test "$digest" = "$EXPECTED_DIGEST"
-          fi
+          test "$digest" = "$EXPECTED_DIGEST"
           python3 tools/release/release.py record --manifest "$manifest"
           echo "manifest_sha256=$digest" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        if: inputs.candidate_run_id != ''
-        with:
-          name: cli-npm-selected
-          path: dist/npm/
-          overwrite: true
-          if-no-files-found: error
   publish:
     name: Publish CLI to npm
     outputs:
       identity: ${{ steps.verified.outputs.identity }}
       digest: ${{ steps.verified.outputs.digest }}
-    needs: [plan, resolve, stage_cli]
+    needs: [plan, resolve, stage_cli, select_cli, release-gate]
     if: >-
       ${{ !cancelled() && needs.plan.result == 'success' &&
+      needs.select_cli.result == 'success' && needs.release-gate.result == 'success' &&
       ((inputs.version != '' && inputs.channel == 'stable') || needs.stage_cli.result == 'success') }}
     concurrency:
       group: release-cli
@@ -294,11 +345,14 @@ jobs:
         id: verified
         env:
           EXPECTED_DIGEST: ${{ needs.plan.outputs.cli_manifest_sha256 || needs.stage_cli.outputs.manifest_sha256 }}
+          STABLE: ${{ inputs.version != '' && inputs.channel == 'stable' }}
+          GATED_DIGEST: ${{ needs.select_cli.outputs.manifest_sha256 }}
         run: |
           manifest=dist/npm/release-manifest.json
-          if [[ -f dist/joint-plan/cli-manifest.json ]]; then manifest=dist/joint-plan/cli-manifest.json; fi
+          if [[ "$STABLE" == true ]]; then manifest=dist/joint-plan/cli-manifest.json; fi
           actual=$(sha256sum "$manifest")
           test "${actual%% *}" = "$EXPECTED_DIGEST"
+          test "$EXPECTED_DIGEST" = "$GATED_DIGEST"
           echo "digest=$EXPECTED_DIGEST" >> "$GITHUB_OUTPUT"
           jq -er '.npm_version | "identity=\(.)"' "$manifest" >> "$GITHUB_OUTPUT"
       - name: Publish and read back exact npm packages
@@ -337,9 +391,13 @@ jobs:
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      state: ${{ steps.rolling.outputs.state }}
     permissions:
       contents: read
-    concurrency: aur-cli-lock
+    concurrency:
+      group: aur-cli-lock
+      queue: max
     steps:
       - uses: actions/checkout@v6
         with:
@@ -350,30 +408,33 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Verify both Linux packages against the default branch
+        id: rolling
         env:
           IDENTITY: ${{ needs.publish.outputs.identity }}
           DIGEST: ${{ needs.publish.outputs.digest }}
-        run: python3 tools/release/aur_lock.py "$IDENTITY" "$DIGEST"
-      - name: Propose a validated lock change for manual review
+        run: python3 tools/release/aur_lock.py "$IDENTITY" "$DIGEST" --github-output "$GITHUB_OUTPUT"
+      - name: Propose the verified rolling lock
         env:
           GH_TOKEN: ${{ secrets.REPO_BOT_TOKEN }}
           IDENTITY: ${{ needs.publish.outputs.identity }}
-          BASE: ${{ github.event.repository.default_branch }}
-        run: |
-          if git diff --quiet -- release/products.toml; then exit 0; fi
-          branch="automation/aur-cli-$IDENTITY"
-          existing=$(gh pr list --base "$BASE" --head "$branch" --state open --json number --jq 'length')
-          if [[ "$existing" != 0 ]]; then exit 0; fi
-          gh auth setup-git
-          git switch -c "$branch"
-          git -c user.name="Unic Release" -c user.email=release@uniclipboard.app commit \
-            -m "fix(desktop): refresh the rolling AUR CLI lock to $IDENTITY" \
-            -m "Docs-Verified: docs/architecture/releases.md" -- release/products.toml
-          make docs-check
-          git push origin "HEAD:refs/heads/$branch"
-          gh pr create --base "$BASE" --head "$branch" --draft \
-            --title "fix(desktop): refresh the rolling AUR CLI lock to $IDENTITY" \
-            --body "Both Linux packages passed the shared source and integrity checks. Verify the AUR source build before manual integration. Run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+        run: bash tools/release/propose-aur-lock.sh
+
+  retry_deferred_source:
+    needs: aur_lock
+    if: inputs.version == '' && needs.aur_lock.outputs.state == 'incompatible'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Retry a waiting Stable source when main moved during the CLI build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/release/aur_resume.py
 
   desktop_lock:
     name: Lock Desktop to the accepted CLI
@@ -433,6 +494,9 @@ jobs:
     name: Verify and stage legacy upgrades
     needs: [plan, desktop_publish]
     if: ${{ !cancelled() && inputs.version != '' && needs.plan.result == 'success' && ((inputs.channel == 'alpha' && needs.desktop_publish.result == 'success') || inputs.channel == 'stable') }}
+    permissions:
+      contents: read
+      actions: write
     uses: ./.github/workflows/prepare-legacy-desktop-alpha.yml
     with:
       version: ${{ inputs.version }}

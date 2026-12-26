@@ -311,7 +311,8 @@ func TestQuickPanelPortalConsentOutcomes(t *testing.T) {
 		p.restore(true, false, false)
 		<-inStart
 		p.escape()
-		waitFixtureView(t, tt, func() bool { return !p.live.system.Busy && !p.visible })
+		// Escape hides the panel before the portal worker can observe cancellation.
+		waitFixtureView(t, tt, func() bool { return !p.live.system.Busy && !p.visible && ctxCanceled.Load() })
 		if !ctxCanceled.Load() || len(clip.applied) != 0 || plat.pastes != 0 {
 			t.Fatalf("escape must cancel Start with 0 writes/0 pastes: canceled=%v app=%d paste=%d", ctxCanceled.Load(), len(clip.applied), plat.pastes)
 		}

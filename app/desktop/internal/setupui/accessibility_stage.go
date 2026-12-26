@@ -16,7 +16,7 @@ func renderAccessibility(k desktopkit.Kit, read func() Model, a Actions, tr func
 			return state{m.AccessibilityGranted, m.AccessibilityDismissed, m.Entering}
 		}, func(v state) {
 			renderAccessibilityAction(k, p, Model{
-				AccessibilityGranted: v.granted, AccessibilityDismissed: v.dismissed, Entering: v.entering,
+				Shortcuts: read().Shortcuts, AccessibilityGranted: v.granted, AccessibilityDismissed: v.dismissed, Entering: v.entering,
 			}, a, tr, compact, topBand)
 		})
 	}
@@ -123,10 +123,6 @@ func renderAccessibilityPreviewCard(k desktopkit.Kit, p setupColors, tr func(str
 			k.Text(tr("一步完成开启"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).
 				Style(s.FontSize(12)).Style(s.Grow(1)).Style(s.MinWidth(0)).Style(s.SingleLine(true))
 
-			ui.Box().Key("a11y-kbd").Style(s.Padding(2, 6), s.Radius(5), s.Background(p.inset), s.BorderWidth(1), s.BorderColor(p.cardBorder), s.NoShrink(true)).Children(func() {
-				k.Text("⌘⌃V", desktopkit.TextProps{Role: desktopkit.RoleCaption, Monospace: true, Emphasized: true}).
-					Style(s.FontSize(10.5)).Style(s.TextColor(p.textSub))
-			})
 		})
 
 		dropH, miniLogo := float32(62), float32(46)
@@ -164,8 +160,7 @@ func renderAccessibilitySummaryRow(k desktopkit.Kit, p setupColors, tr func(stri
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			k.Text(tr("选中历史，直接粘贴"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).
 				Style(s.FontSize(12)).Style(s.SingleLine(true))
-			k.Text(tr("无需再手动按 ⌘V"), desktopkit.TextProps{Role: desktopkit.RoleCaption}).
-				Style(s.FontSize(10.8)).Style(s.TextColor(p.textMuted)).Style(s.SingleLine(true))
+			k.Text(tr("无需再手动按 ⌘V"), desktopkit.TextProps{Role: desktopkit.RoleCaption}).Style(s.FontSize(11), s.TextColor(p.textMuted), s.SingleLine(true))
 		})
 	})
 }
@@ -188,7 +183,7 @@ func renderAccessibilityAction(k desktopkit.Kit, p setupColors, m Model, a Actio
 		ui.Column().Key("a11y-action-top").Style(s.Width(s.Fill), s.Gap(0)).Children(func() {
 			renderAccessibilityCrumbs(k, p, m.AccessibilityGranted, compact, tr)
 			renderAccessibilityHeader(k, p, m.AccessibilityGranted, m.AccessibilityDismissed, compact, tr)
-			renderAccessibilityBody(k, p, m.AccessibilityGranted, compact, tr)
+			renderAccessibilityBody(k, p, m.AccessibilityGranted, compact, tr, m.Shortcuts.Panel)
 		})
 
 		ui.Row().Key("a11y-cta-row").Style(s.Gap(10), s.Align(s.Center)).Children(func() {
@@ -238,16 +233,15 @@ func renderAccessibilityHeader(k desktopkit.Kit, p setupColors, granted, dismiss
 	subText := tr("开启辅助功能后，选中剪贴板记录即可直接粘贴。")
 	if granted {
 		headingText = tr("已准备就绪")
-		subText = tr("现在按 ⌘⌃V，选中历史记录即可直接粘贴。")
+		subText = tr("选中历史，直接粘贴")
 	}
 
 	k.Text(headingText, desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true}).Key("a11y-heading").
 		Style(s.FontSize(headSize)).Style(s.LetterSpacing(-0.3))
-	k.Text(subText, desktopkit.TextProps{}).Key("a11y-sub").
-		Style(s.FontSize(13)).Style(s.TextColor(p.textSub)).Style(s.Margin(6, 0, subMarginBottom))
+	k.Text(subText, desktopkit.TextProps{}).Key("a11y-sub").Style(s.FontSize(13), s.TextColor(p.textSub), s.Margin(6, 0, subMarginBottom))
 }
 
-func renderAccessibilityBody(k desktopkit.Kit, p setupColors, granted, compact bool, tr func(string) string) {
+func renderAccessibilityBody(k desktopkit.Kit, p setupColors, granted, compact bool, tr func(string) string, panel string) {
 	if granted {
 
 		ui.Row().Key("a11y-granted-card").Style(s.Width(s.Fill), s.Padding(13, 14), s.Radius(11), s.Gap(12), s.Align(s.Center), s.Background(p.okBg), s.BorderWidth(1), s.BorderColor(p.okEdge)).Children(func() {
@@ -256,8 +250,12 @@ func renderAccessibilityBody(k desktopkit.Kit, p setupColors, granted, compact b
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 				k.Text(tr("辅助功能已开启"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).
 					Style(s.FontSize(13)).Style(s.TextColor(p.okFg))
-				k.Text(tr("按 ⌘⌃V 选中历史记录即可直接粘贴。"), desktopkit.TextProps{Role: desktopkit.RoleCaption}).
-					Style(s.FontSize(11.8)).Style(s.TextColor(p.okFg.Alpha(.88)))
+				if panel != "" {
+					ui.Row().Style(s.Gap(7), s.Align(s.Center), s.Wrap(true)).Children(func() {
+						ui.Text(tr("打开快捷面板")).Style(s.FontSize(12), s.TextColor(p.okFg))
+						ui.Text(panel).Style(s.FontSize(13), s.TextColor(p.okFg), s.FontWeight(600))
+					})
+				}
 			})
 		})
 		return
@@ -270,7 +268,7 @@ func renderAccessibilityBody(k desktopkit.Kit, p setupColors, granted, compact b
 
 	ui.Column().Key("a11y-benefits").Style(s.Width(s.Fill), s.Gap(benGap)).Style(s.Margin(0, 0, benMarginBottom)).Children(func() {
 
-		renderBenefitItem(k, p, compact, desktopkit.IconCopy, tr("一键直接粘贴"), tr("按 ⌘⌃V 选中内容，直接上屏"))
+		renderBenefitItem(k, p, compact, desktopkit.IconCopy, tr("一键直接粘贴"), tr("选中历史，直接粘贴"))
 
 		renderBenefitItem(k, p, compact, desktopkit.IconSend, tr("拖入图标即开启"), tr("跟随系统设置浮窗引导，不用翻找目录"))
 	})
@@ -342,8 +340,7 @@ func renderBenefitItem(k desktopkit.Kit, p setupColors, compact bool, icon deskt
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			k.Text(title, desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).
 				Style(s.FontSize(13)).Style(s.SingleLine(true))
-			k.Text(desc, desktopkit.TextProps{Role: desktopkit.RoleCaption}).
-				Style(s.FontSize(12)).Style(s.TextColor(p.textSub)).Style(s.SingleLine(true))
+			k.Text(desc, desktopkit.TextProps{Role: desktopkit.RoleCaption}).Style(s.FontSize(12), s.TextColor(p.textSub), s.SingleLine(true))
 		})
 	})
 }

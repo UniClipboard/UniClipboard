@@ -11,7 +11,10 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
+	"github.com/uniclipboard/unic/internal/desktopkeys"
+	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/v1migration"
 )
 
@@ -230,6 +233,34 @@ func (s *Screen) dismissGuide() {
 		fn()
 	}
 }
+
+// SetShortcuts updates the examples when the watched settings change.
+func (s *Screen) SetShortcuts(desktop config.Desktop) {
+	if !keycap.Mac {
+		return
+	}
+	hints := HintsFor(desktop, s.model.Language)
+	if s.model.Shortcuts != hints {
+		s.model.Shortcuts = hints
+		s.publish()
+	}
+}
+
+// HintsFor resolves the shortcuts shown by the setup renderer.
+func HintsFor(desktop config.Desktop, language string) ShortcutHints {
+	tr := func(label string) string { return i18n.Translate(language, label) }
+	hints := ShortcutHints{
+		Panel:  keycap.PanelHint(&desktop, tr),
+		Next:   keycap.First(desktop.Shortcuts, desktopkeys.StackNext),
+		Paste:  keycap.First(desktop.Shortcuts, desktopkeys.StackPaste),
+		Accept: keycap.First(desktopkeys.ResolvePanelDefaults(desktop.Shortcuts), desktopkeys.PanelPaste),
+	}
+	if desktop.Stack.InterceptPasteOrDefault() {
+		hints.Paste = "⌘V"
+	}
+	return hints
+}
+
 func (s *Screen) SetLanguage(language string) {
 	if s.model.Language != language {
 		s.model.Language = language

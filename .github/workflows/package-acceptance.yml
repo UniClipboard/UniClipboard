@@ -1,55 +1,19 @@
 name: Package process acceptance
 on:
   workflow_call:
-  pull_request:
-    paths:
-      - 'tools/ci/pr_changes.py'
-      - 'tools/package/**'
-      - 'tools/release/**'
-      - '!tools/release/android_release.py'
-      - '!tools/release/ios_profiles.py'
-      - '!tools/release/mobile.py'
-      - '!tools/release/prepare_release.py'
-      - 'packaging/**'
-      - 'e2e/packaging/**'
-      - '!e2e/packaging/CASES.md'
-      - 'e2e/release/legacy_desktop_offer_test.py'
-      - 'internal/localpaths/**'
-      - 'internal/releaseinfo/**'
-      - 'app/desktop/build/**'
-      - 'app/desktop/cmd/unic-desktop/**'
-      - 'app/desktop/cmd/unic-helper/**'
-      - 'app/desktop/internal/desktophost/**'
-      - 'app/desktop/internal/desktopimage/**'
-      - 'app/desktop/internal/desktopprocess/**'
-      - 'app/desktop/internal/helper/**'
-      - 'app/desktop/internal/appupdates/**'
-      - 'app/desktop/internal/appicons/**'
-      - 'app/desktop/boardui/assets/**'
-      - 'internal/desktopupdate/**'
-      - 'app/service/cmd/unicd/update*.go'
-      - 'app/desktop/e2e/updateprobe/**'
-      - '.github/workflows/package-acceptance.yml'
-      - '.github/workflows/build-cli.yml'
-      - '.github/workflows/build-desktop.yml'
-      - '.github/workflows/build-desktop-test.yml'
-      - '.github/workflows/prepare-legacy-desktop-alpha.yml'
-      - '.github/workflows/release-cli.yml'
-      - '.github/workflows/release-desktop.yml'
-      - '.github/workflows/dispatch-package-releases.yml'
-      - '.github/workflows/release-homebrew-tap.yml'
-      - '.github/release-notes/desktop.md.tmpl'
-      - '!**/README*.md'
-      - '!**/AGENTS.md'
+    inputs:
+      source_sha:
+        type: string
+        required: false
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: package-acceptance-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: package-acceptance-${{ inputs.source_sha || github.sha }}
+  cancel-in-progress: false
 jobs:
   changes:
-    name: Detect affected packaging checks
+    name: Select packaging targets
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -58,27 +22,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
-      - name: Classify the complete merge preview
+      - name: Select all packaging targets for manual and batch runs
         id: classify
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          WORKFLOW_REF: ${{ github.workflow_ref }}
-          HEAD_SHA: ${{ github.sha }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
-        run: |
-          args=(--all)
-          # Reusable workflows inherit the caller's event and workflow ref.
-          if [[ "$EVENT_NAME" == pull_request && "$WORKFLOW_REF" == "$GITHUB_REPOSITORY/.github/workflows/package-acceptance.yml@"* ]] &&
-             [[ "$(git rev-parse HEAD)" == "$HEAD_SHA" ]] &&
-             [[ -n "$PR_BASE_SHA" && -n "$PR_HEAD_SHA" ]]; then
-            args=(--base "$PR_BASE_SHA" --head "$HEAD_SHA" --pr-head "$PR_HEAD_SHA")
-          fi
-          python3 tools/ci/pr_changes.py "${args[@]}" --package-count "$CHANGED_FILES" --github-output "$GITHUB_OUTPUT"
+        run: python3 tools/ci/pr_changes.py --all --package-count "" --github-output "$GITHUB_OUTPUT"
   github-release:
     name: GitHub Release page process acceptance
     runs-on: ubuntu-24.04
@@ -86,6 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -127,16 +76,12 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.native_matrix) }}
-    runs-on: >-
-      ${{ matrix.target == 'darwin-arm64' && github.event_name == 'pull_request'
-          && github.repository == 'UniClipboard/UniClipboard'
-          && github.event.pull_request.head.repo.full_name == github.repository
-          && vars.UNIC_MACBOOK != 'off'
-          && format('unic-mac-{0}-{1}-pkg', github.run_id, github.run_attempt) || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
@@ -163,6 +108,7 @@ jobs:
         if: startsWith(matrix.target, 'windows-')
         run: go test -run 'Test(DesktopUpdateIdentityForPortableOwner|AboutPortableUpdateCheck)$' ./app/desktop/cmd/unic-desktop ./app/desktop/internal/desktopui
       - name: Signed update and native SDK installation acceptance
+        if: matrix.target != 'darwin-arm64'
         run: python e2e/packaging/updates.py
       - name: Channel renderer process acceptance
         run: python e2e/packaging/channels.py
@@ -177,6 +123,33 @@ jobs:
             .cache/desktop-test-package-e2e/
           include-hidden-files: true
           if-no-files-found: warn
+  # Rollback relaunches the restored app via LaunchServices. The packaging VM
+  # can run the probe directly but does not reliably launch it via open -n.
+  macos-arm64-updates:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.native_matrix).*.target, 'darwin-arm64')
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Signed update and native SDK installation acceptance
+        run: python e2e/packaging/updates.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: signed-update-darwin-arm64
+          path: .cache/update-e2e/
+          include-hidden-files: true
+          if-no-files-found: error
   linux:
     needs: changes
     if: needs.changes.outputs.run_linux == 'true'
@@ -194,6 +167,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -206,8 +180,11 @@ jobs:
         env:
           CGO_ENABLED: '0'
         run: PATH="/tmp:$PATH" python3 e2e/packaging/run.py --format deb --format rpm --format archlinux --lifecycle
-      - name: Signed update and native SDK installation acceptance
-        run: python3 e2e/packaging/updates.py
+      - name: Signed update, native restart and failed-start rollback
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xvfb xauth dbus-x11 libgtk-4-1 libxext6
+          xvfb-run -a dbus-run-session -- python3 e2e/packaging/updates.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

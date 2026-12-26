@@ -44,6 +44,7 @@ jobs:
     needs: desktop_publish
     permissions:
       contents: read
+      actions: write
     uses: ./.github/workflows/prepare-legacy-desktop-alpha.yml
     with:
       version: ${{ inputs.version }}

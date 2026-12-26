@@ -43,6 +43,10 @@ It serves as **Layer 2 (Permanent Standards)** for mobile in `unic`'s three-laye
 
 ## 6. Verification & Acceptance Discipline
 
+[Mobile build and acceptance](../../.github/workflows/check-expo.yml) runs
+for every ten PRs merged into `main`, weekly and on manual dispatch.
+Linux PR checks provide no simulator or emulator evidence.
+
 - **Required shell & type checks**:
   ```sh
   cd app/expo

@@ -5,7 +5,7 @@
 #   Start isolated normal-mode unicd; verify there is no background period before or after the first GUI registration.
 #   Start Helper and hidden Quick Panel processes; run a Cue for less than five seconds and close it.
 #   Read the real service until at least 36 event positions have been returned; inspect the exact response.
-#   Close GUI, run another short Cue, collect background samples, run a short Stack, then reopen GUI and inspect the completed interval.
+#   Close GUI and wait for a complete background sample without on-demand roles. Run another short standalone Cue, collect background samples, run a short Stack, then reopen GUI and inspect the completed interval.
 #   Close and reopen GUI before another sample, then repeat the GUI-free interval in lightweight mode.
 # Expected:
 #   A fresh service does not invent a GUI-free period. Cue has OS memory and CPU samples before exit, then zero current usage and retained peaks.

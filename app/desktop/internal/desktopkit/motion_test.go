@@ -167,3 +167,75 @@ func TestDetailSwitchProgressAndReducedMotion(t *testing.T) {
 		})
 	}
 }
+
+// Exercise the same lifetime boundary as the desktop without live data loads.
+func TestWorkspaceEntry(t *testing.T) {
+	for _, reduce := range []bool{false, true} {
+		name := "normal"
+		if reduce {
+			name = "reduced"
+		}
+		t.Run(name, func(t *testing.T) {
+			selected := ui.NewSignal(0)
+			var position *ui.Animated
+			view := func() {
+				k := Kit{}
+				k.Apply()
+				position = NewRailPosition()
+				ui.DynamicOn(selected.Get, func(index int) {
+					k.SplitView(SplitViewProps{
+						EnterWorkspace: index != 0, Title: "Workspace",
+						ActivityRail: func() {
+							k.ActivityRail(ActivityRailProps{Position: position, TopItems: []ActivityRailItem{
+								{ID: "a", Label: "A", Icon: IconHistory, Active: index == 0},
+								{ID: "b", Label: "B", Icon: IconDevices, Active: index == 1},
+								{ID: "c", Label: "C", Icon: IconPlugins, Active: index == 2},
+							}})
+						},
+						Sidebar: func() { ui.Text("Sidebar") },
+					}, func() { ui.Text("Destination") })
+				})
+			}
+			tt := ui.NewTesterWith(view, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduce}})
+			t.Cleanup(tt.Close)
+			bounds := func() ui.Rect {
+				n, ok := tt.AccessByRole(ui.RoleText, "Destination")
+				if !ok {
+					t.Fatal("missing destination")
+				}
+				return n.Bounds
+			}
+			initial := bounds()
+			selected.Set(2)
+			tt.Frame()
+			start := bounds()
+			if reduce {
+				if start != initial || position.Get() != position.Target() || tt.Animating() {
+					t.Fatal("reduced motion must settle immediately")
+				}
+				return
+			}
+			if start.Y <= initial.Y || start.Y > initial.Y+4 {
+				t.Fatalf("unexpected entry offset %v", start.Y-initial.Y)
+			}
+			before := tt.Stats()
+			tt.Advance(48 * time.Millisecond)
+			if y := bounds().Y; y >= start.Y || y < initial.Y {
+				t.Fatalf("entry did not progress: %.2f", y)
+			}
+			after := tt.Stats()
+			if before.Made != after.Made || before.Arranged != after.Arranged || before.Measured != after.Measured {
+				t.Fatalf("animation triggered layout: %+v -> %+v", before, after)
+			}
+			selected.Set(1)
+			tt.Frame()
+			if position.Get() == position.Target() {
+				t.Fatal("interruption snapped to the new target")
+			}
+			tt.Advance(180 * time.Millisecond)
+			if position.Get() != position.Target() || bounds() != initial || tt.Animating() {
+				t.Fatal("interrupted animation did not settle")
+			}
+		})
+	}
+}

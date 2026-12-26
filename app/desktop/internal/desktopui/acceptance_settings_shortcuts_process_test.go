@@ -180,7 +180,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	}
 	wantHint := "Ctrl+Alt+J Ctrl+Alt+H"
 	if runtime.GOOS == "darwin" {
-		wantHint = "Ctrl+Option+J Ctrl+Option+H"
+		wantHint = "⌃+⌥+J ⌃+⌥+H"
 	}
 	if got := shortcutHint(saved, desktopkeys.ShowMain); got != wantHint {
 		t.Fatalf("reopened shortcut hint = %q, want %q", got, wantHint)

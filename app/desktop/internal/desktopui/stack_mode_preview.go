@@ -3,6 +3,7 @@ package desktopui
 import (
 	"bytes"
 	_ "embed"
+	"fmt"
 	"image"
 	"image/draw"
 	"image/gif"
@@ -13,6 +14,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
+	"github.com/uniclipboard/unic/internal/desktopkeys"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
@@ -34,13 +37,13 @@ var stackModeOptions = []stackModeOption{
 		id:       config.StackDisplayCursor,
 		title:    "跟随光标",
 		audience: "鼠标操作",
-		desc:     "堆叠卡片贴近鼠标移动，点击目标框按 ⌘V / Ctrl+V 顺序粘贴。",
+		desc:     "堆叠卡片贴近鼠标移动，点击目标框按 %s 顺序粘贴。",
 	},
 	{
 		id:       config.StackDisplayCue,
 		title:    "底部固定胶囊",
 		audience: "纯键盘",
-		desc:     "固定在屏幕底部居中，Tab 切换焦点 + ⌘V / Ctrl+V 顺序粘贴。",
+		desc:     "固定在屏幕底部居中，Tab 切换焦点 + %s 顺序粘贴。",
 	},
 }
 
@@ -297,7 +300,19 @@ func (d *viewState) renderStackModeCard(k desktopkit.Kit, opt stackModeOption, s
 						k.Text(d.tr(opt.audience), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("badge-txt")
 					})
 				})
-				k.Text(d.tr(opt.desc), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("desc")
+				paste := "⌘V / Ctrl+V"
+				if keycap.Mac {
+					desktop := d.live.config.Config.Desktop
+					paste = keycap.First(desktop.Shortcuts, desktopkeys.StackPaste)
+					if desktop.Stack.InterceptPasteOrDefault() {
+						paste = "⌘V"
+					}
+				}
+				description := d.tr("粘贴")
+				if paste != "" {
+					description = fmt.Sprintf(d.tr(opt.desc), paste)
+				}
+				k.Text(description, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("desc")
 			})
 		})
 	})

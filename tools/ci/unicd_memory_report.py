@@ -171,6 +171,9 @@ def test_summary(run, url):
     # Only interpolate bounded counts. The contributing workflow controls every byte in the zip.
     report = read_test_report(run)
     if not report:
+        quick = json.loads(api(f"actions/runs/{run['id']}/artifacts?name=quick-checks-{run['run_attempt']}"))
+        if quick["artifacts"]:
+            return "Linux fast checks. Full test and memory evidence is collected every ten merged PRs."
         return "No test execution report for this attempt."
     data, artifact_id = report
     plan, counts = data.get("plan", {}), data["counts"]

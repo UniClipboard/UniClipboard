@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
@@ -19,24 +19,27 @@ func isShortcutHold(binding string) bool {
 	return hold.Key != ""
 }
 
+func suggestedHoldSeconds(actionID string) string {
+	switch actionID {
+	case desktopkeys.TogglePanel, desktopkeys.TogglePanelKeepFocus, desktopkeys.ShowFavorites:
+		return "0.5"
+	default:
+		return "2"
+	}
+}
+
 func newShortcutEditor(action desktopkeys.Action, keys []string, index int) shortcutEditor {
 	editor := shortcutEditor{id: action.ID, index: index}
 	if action.Scope != desktopkeys.Global {
 		return editor
 	}
-	editor.mode, editor.holdKey, editor.seconds = "keys", "ctrl", "2"
+	editor.mode, editor.holdKey, editor.seconds = "keys", "ctrl", suggestedHoldSeconds(action.ID)
 	if index >= 0 && index < len(keys) {
 		if hold, _ := desktopkeys.ParseHold(keys[index]); hold.Key != "" {
-			editor.mode, editor.holdKey, editor.seconds = "hold", hold.Key, holdSeconds(hold.Duration)
+			editor.mode, editor.holdKey, editor.seconds = "hold", hold.Key, keycap.Seconds(hold.Duration)
 		}
 	}
 	return editor
-}
-
-// Preserve all fractional digits of holds loaded from the configuration file.
-func holdSeconds(duration time.Duration) string {
-	seconds := fmt.Sprintf("%d.%09d", duration/time.Second, duration%time.Second)
-	return strings.TrimSuffix(strings.TrimRight(seconds, "0"), ".")
 }
 
 func (e shortcutEditor) binding() string {
@@ -55,31 +58,11 @@ func (e shortcutEditor) binding() string {
 	return "hold:" + e.holdKey + ":" + duration.String()
 }
 
-func holdKeyLabel(key string) string {
-	switch key {
-	case "super":
-		switch runtime.GOOS {
-		case "darwin":
-			return "Cmd"
-		case "windows":
-			return "Win"
-		}
-	case "alt":
-		return shortcutkey.DisplayLabel("Alt")
-	case "pageup":
-		return "Page Up"
-	case "pagedown":
-		return "Page Down"
-	}
-	name := desktopkeys.Accelerator(key)
-	return strings.ToUpper(name[:1]) + name[1:]
-}
-
 func (d *viewState) shortcutLabel(binding string) string {
 	if hold, _ := desktopkeys.ParseHold(binding); hold.Key != "" {
-		return fmt.Sprintf(d.tr("长按 %s %s 秒"), holdKeyLabel(hold.Key), holdSeconds(hold.Duration))
+		return fmt.Sprintf(d.tr("长按 %s %s 秒"), keycap.HoldKey(hold.Key), keycap.Seconds(hold.Duration))
 	}
-	return formatShortcutBindings([]string{binding})
+	return keycap.Bindings([]string{binding})
 }
 
 // Modifier-only presses do not consistently reach key-down handlers. Offer
@@ -92,7 +75,7 @@ func holdKeyChoices() []desktopkit.SelectItem {
 	}
 	items := make([]desktopkit.SelectItem, 0, len(keys))
 	for _, key := range keys {
-		items = append(items, desktopkit.SelectItem{Value: key, Label: holdKeyLabel(key)})
+		items = append(items, desktopkit.SelectItem{Value: key, Label: keycap.HoldKey(key)})
 	}
 	return items
 }
@@ -113,18 +96,19 @@ func (d *viewState) holdSettings(k desktopkit.Kit, draft *ui.Signal[shortcutEdit
 		if runtime.GOOS == "darwin" {
 			other = "super"
 		}
+		suggested := suggestedHoldSeconds(editor.id)
 		for _, name := range []string{"ctrl", other} {
-			label := fmt.Sprintf(d.tr("%s · 2 秒"), holdKeyLabel(name))
+			label := fmt.Sprintf(d.tr("%s · %s 秒"), keycap.HoldKey(name), suggested)
 			k.Button(label, desktopkit.ButtonProps{Size: desktopkit.SizeSmall}).Key(name).OnClick(func() {
 				key.Set(name)
-				seconds.Set("2")
+				seconds.Set(suggested)
 			})
 		}
 	})
 	ui.Row().Key("hold-fields").Style(style.Gap(12)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(4)).Children(func() {
 			k.Text(d.tr("按键"), secondary)
-			k.Select(desktopkit.SelectProps{Label: d.tr("按键"), Value: key, Items: holdKeyChoices()})
+			k.Select(desktopkit.SelectProps{Shortcut: true, Label: d.tr("按键"), Value: key, Items: holdKeyChoices()})
 		})
 		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(4)).Children(func() {
 			k.Text(d.tr("时长（秒）"), secondary)

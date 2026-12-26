@@ -15,7 +15,12 @@ import (
 	"github.com/uniclipboard/unic/internal/v1migration"
 )
 
+type ShortcutHints struct {
+	Panel, Next, Paste, Accept string
+}
+
 type Model struct {
+	Shortcuts                                                          ShortcutHints
 	Colors                                                             *boardui.ColorTheme
 	Toasts                                                             *desktopkit.ToastStore
 	WindowControls                                                     func()
@@ -108,9 +113,10 @@ func render(read func() Model, fields *Fields, a Actions) {
 		tr := func(text string) string { return i18n.Translate(theme.language, text) }
 		root := k.UiRoot(func() {
 			type pane struct {
-				name    string
-				compact bool
-				topBand float32
+				name      string
+				compact   bool
+				topBand   float32
+				shortcuts ShortcutHints
 			}
 			ui.DynamicOn(func() pane {
 				name := read().Stage
@@ -118,7 +124,7 @@ func render(read func() Model, fields *Fields, a Actions) {
 					name = "migration"
 				}
 				compact, topBand := layout()
-				return pane{name, compact, topBand}
+				return pane{name, compact, topBand, read().Shortcuts}
 			}, func(view pane) {
 				switch view.name {
 				case "welcome":

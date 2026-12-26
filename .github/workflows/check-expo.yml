@@ -2,65 +2,10 @@ name: Mobile build and acceptance
 
 on:
   workflow_call:
-  pull_request:
-    paths:
-      - 'app/expo/**'
-      - 'e2e/mobile/**'
-      - 'e2e/mobile-to-desktop/flows/**'
-      - 'e2e/ios-sync-latency/send.mjs'
-      - '.codex/config.toml'
-      - 'bindings/**'
-      - 'engine/**'
-      - 'plugin/**'
-      - 'sourceapp/**'
-      - 'internal/**'
-      - '!internal/climigration/**'
-      - '!internal/clipboardintegration/**'
-      - '!internal/desktopupdate/**'
-      - '!internal/localapi/**'
-      - '!internal/localcontent/**'
-      - '!internal/nativeboard/**'
-      - '!internal/pairnotice/**'
-      - '!internal/servicelaunch/**'
-      - '!internal/servicelifecycle/**'
-      - '!internal/testboard/**'
-      - '!internal/waylandwire/**'
-      - '!internal/webtransfer/**'
-      - 'go.mod'
-      - 'go.sum'
-      - '.github/workflows/check-expo.yml'
-      - '!**/README*.md'
-      - '!**/AGENTS.md'
-  push:
-    branches: [main]
-    paths:
-      - 'app/expo/**'
-      - 'e2e/mobile/**'
-      - 'e2e/mobile-to-desktop/flows/**'
-      - 'e2e/ios-sync-latency/send.mjs'
-      - '.codex/config.toml'
-      - 'bindings/**'
-      - 'engine/**'
-      - 'plugin/**'
-      - 'sourceapp/**'
-      - 'internal/**'
-      - '!internal/climigration/**'
-      - '!internal/clipboardintegration/**'
-      - '!internal/desktopupdate/**'
-      - '!internal/localapi/**'
-      - '!internal/localcontent/**'
-      - '!internal/nativeboard/**'
-      - '!internal/pairnotice/**'
-      - '!internal/servicelaunch/**'
-      - '!internal/servicelifecycle/**'
-      - '!internal/testboard/**'
-      - '!internal/waylandwire/**'
-      - '!internal/webtransfer/**'
-      - 'go.mod'
-      - 'go.sum'
-      - '.github/workflows/check-expo.yml'
-      - '!**/README*.md'
-      - '!**/AGENTS.md'
+    inputs:
+      source_sha:
+        type: string
+        required: false
   schedule:
     - cron: '20 3 * * 2'
   workflow_dispatch:
@@ -69,8 +14,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: check-expo-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: check-expo-${{ inputs.source_sha || github.sha }}
+  cancel-in-progress: false
 
 env:
   EXPO_NO_TELEMETRY: '1'
@@ -80,6 +25,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: bindings/go.mod
@@ -96,23 +44,11 @@ jobs:
 
   mobile-e2e-preflight:
     runs-on: ubuntu-latest
-    outputs:
-      android-shell: ${{ steps.scope.outputs.android-shell }}
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
-      - name: Select the Android shell PR gate
-        id: scope
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          changes=$(git diff --name-only HEAD^1 HEAD -- \
-            app/expo e2e/mobile .github/workflows/check-expo.yml \
-            ':(exclude,glob)**/README*.md' ':(exclude,glob)**/AGENTS.md')
-          if [[ -n "$changes" ]]; then
-            echo 'android-shell=true' >> "$GITHUB_OUTPUT"
-          fi
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: app/expo/.nvmrc
@@ -135,6 +71,9 @@ jobs:
         working-directory: app/expo
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: app/expo/.nvmrc
@@ -153,17 +92,19 @@ jobs:
 
   native:
     needs: mobile-e2e-preflight
-    if: github.event_name != 'pull_request' || needs.mobile-e2e-preflight.outputs.android-shell == 'true'
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON(github.event_name == 'pull_request' && '["android"]' || '["ios","android"]') }}
+        platform: [ios, android]
     runs-on: ${{ matrix.platform == 'ios' && 'xcode-27' || 'ubuntu-latest' }}
     timeout-minutes: 60
     env:
       UNIC_MOBILE_RELEASE_PLATFORM: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: app/expo/.nvmrc
@@ -245,7 +186,7 @@ jobs:
           node e2e/run.mjs --suite native --platform ios --device "$device" \
             --app "$app" --build-source "$RUNNER_TEMP/ios-build-source.json"
       - name: Build Android emulator APK
-        if: matrix.platform == 'android' && github.event_name != 'pull_request'
+        if: matrix.platform == 'android'
         working-directory: app/expo/android
         run: |
           node ../../../e2e/mobile/source.mjs > "$RUNNER_TEMP/android-native-source.json"
@@ -315,10 +256,8 @@ jobs:
           adb -s emulator-5554 shell settings put global transition_animation_scale 0
           adb -s emulator-5554 shell settings put global animator_duration_scale 0
           status=0
-          if [[ "$GITHUB_EVENT_NAME" != 'pull_request' ]]; then
-            node e2e/run.mjs --suite native --platform android --device emulator-5554 \
-              --app "$RUNNER_TEMP/unic-native.apk" --build-source "$RUNNER_TEMP/android-native-source.json" || status=1
-          fi
+          node e2e/run.mjs --suite native --platform android --device emulator-5554 \
+            --app "$RUNNER_TEMP/unic-native.apk" --build-source "$RUNNER_TEMP/android-native-source.json" || status=1
           adb -s emulator-5554 shell settings put global transition_animation_scale 1
           node e2e/run.mjs --suite shell --platform android --device emulator-5554 \
             --record-video --output e2e/results/android-shell \

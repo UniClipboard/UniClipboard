@@ -1,11 +1,6 @@
 name: AI UI Preview
 
 on:
-  pull_request:
-    paths:
-      - 'app/desktop/**'
-      - 'tools/uipreview/**'
-      - '.github/workflows/ui-preview.yml'
   workflow_dispatch:
     inputs:
       pr_number:
@@ -19,7 +14,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: ui-preview-${{ github.event.pull_request.number || github.ref }}
+  group: ui-preview-${{ inputs.pr_number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -63,14 +58,14 @@ jobs:
           UI_PREVIEW_LLM_BASE_URL: ${{ secrets.UI_PREVIEW_LLM_BASE_URL || secrets.CODEX_BASE_URL || secrets.OPENAI_BASE_URL || secrets.DEEPSEEK_BASE_URL }}
           UI_PREVIEW_LLM_API_KEY: ${{ secrets.UI_PREVIEW_LLM_API_KEY || secrets.CODEX_API_KEY || secrets.OPENAI_API_KEY || secrets.DEEPSEEK_API_KEY }}
           UI_PREVIEW_LLM_MODEL: ${{ vars.UI_PREVIEW_LLM_MODEL || vars.CODEX_MODEL || '' }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || 'HEAD~1' }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number || '' }}
+          BASE_SHA: HEAD~1
+          HEAD_SHA: ${{ github.sha }}
+          PR_NUMBER: ${{ inputs.pr_number || '' }}
           GDK_SCALE: '2'
           GDK_DPI_SCALE: '1'
         run: |
           set -euo pipefail
-          xvfb-run -a -s '-screen 0 2560x1600x24' dbus-run-session -- bash -euo pipefail -c '
+          xvfb-run -a -s '-screen 0 2560x1600x24' dbus-run-session -- bash -euo pipefail <<'RECORD'
             node tools/uipreview/plan.mjs \
               --base "$BASE_SHA" \
               --head "$HEAD_SHA" \
@@ -86,7 +81,7 @@ jobs:
               -seed .build/ui-preview/seed.json \
               -plan .build/ui-preview/plan.json \
               -out .build/ui-preview/out
-          '
+          RECORD
           HAS_SCENARIOS="$(node -e 'const m = JSON.parse(require("fs").readFileSync(".build/ui-preview/out/manifest.json","utf8")); console.log((m.scenarios || []).length > 0 ? "true" : "false")')"
           echo "has_scenarios=${HAS_SCENARIOS}" >> "$GITHUB_OUTPUT"
           if [ -f .build/ui-preview/seed-overlay.json ]; then
@@ -99,7 +94,7 @@ jobs:
       - name: Upload preview artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ui-preview-${{ github.event.pull_request.number || inputs.pr_number || github.run_id }}
+          name: ui-preview-${{ inputs.pr_number || github.run_id }}
           path: |
             .build/ui-preview/plan.json
             .build/ui-preview/out/
@@ -108,13 +103,10 @@ jobs:
       - name: Publish media assets to ui-preview-assets branch
         id: publish_assets
         if: >-
-          steps.record.outputs.has_scenarios == 'true' && (
-            github.event_name == 'workflow_dispatch' ||
-            github.event.pull_request.head.repo.full_name == github.repository
-          )
+          steps.record.outputs.has_scenarios == 'true'
         env:
-          PR_NUM: ${{ github.event.pull_request.number || inputs.pr_number || github.run_id }}
-          SHORT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_NUM: ${{ inputs.pr_number || github.run_id }}
+          SHORT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           BRANCH="ui-preview-assets"
@@ -131,7 +123,7 @@ jobs:
             git -C "$WORKTREE" checkout -B "$BRANCH"
           else
             git worktree add --orphan -b "$BRANCH" "$WORKTREE"
-            rm -rf "$WORKTREE"/*
+            rm -rf "${WORKTREE:?}"/*
           fi
 
           # Replace older commits for the same PR to keep asset branch compact.
@@ -153,15 +145,13 @@ jobs:
           echo "base_url=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${ASSET_SHA}/${REL_DIR}" >> "$GITHUB_OUTPUT"
 
       - name: Render and post sticky PR comment
-        if: >-
-          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
-          (github.event_name == 'workflow_dispatch' && inputs.pr_number != '')
+        if: inputs.pr_number != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          PR_NUMBER: ${{ inputs.pr_number }}
           ASSET_BASE_URL: ${{ steps.publish_assets.outputs.base_url || '' }}
           ARTIFACT_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD_SHA: ${{ github.sha }}
           HAS_CUSTOM_SEED: ${{ steps.record.outputs.has_custom_seed || 'false' }}
         run: |
           set -euo pipefail

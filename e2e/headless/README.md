@@ -55,6 +55,8 @@ ephemeral signing key. It checks scheduling without Desktop, overlapping manual
 and automatic checks, cached selection, preference persistence, and the sibling
 Update role handoff through a process fixture. It also checks numbered selection,
 localized notes, tamper rejection, and verified transfer across daemon exit.
+Check that the patch route rejects an unknown token and hands off only the signed bytes for the registered base. Verify a separate mirror lookup by patch digest. This checks transport only.
+
 Reuse the same cached selection for each mirror lookup. Expect a probe and
 download only for the enabled mirror. Confirm that disabling it, replaying a
 response or supplying an expired, misbound, unsafe or incorrectly signed list

@@ -3,6 +3,8 @@ package desktopkit
 import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 )
 
 type MenuEntry struct {
@@ -164,7 +166,11 @@ func (k Kit) menuEntryContent(gutter *bool, e MenuEntry, col *s.Color, tert s.Co
 		ui.Text(e.Count).Style(s.FontSize(k.menuFont()-1), s.Opacity(.6))
 	}
 	if e.Shortcut != "" {
-		ui.Text(e.Shortcut).Style(s.FontSize(k.menuFont()-1), s.Opacity(.6))
+		if keycap.Mac {
+			keycap.Draw(e.Shortcut, k.ControlInk())
+		} else {
+			ui.Text(e.Shortcut).Style(s.FontSize(k.menuFont()-1), s.Opacity(.6))
+		}
 	}
 	if len(e.Children) > 0 {
 		k.Icon(IconChevronRight, 10)

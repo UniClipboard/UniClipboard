@@ -750,6 +750,10 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 			}
 
 			saveShot(tt, "marketplace-"+theme+".png")
+			field, ok := tt.AccessNamed("搜索插件市场")
+			if !ok || field.Bounds.H != 32 {
+				t.Fatalf("marketplace search height = %v, want 32 DIP", field.Bounds.H)
+			}
 
 			// Verify toolbar buttons ("检查更新" and "更多") match history toolbar's 28px quiet neutral style.
 			more, ok := tt.AccessNamed("更多")
@@ -797,6 +801,9 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 				cards = append(cards, info.Bounds)
 			}
 			hero, left, right := cards[0], cards[1], cards[2]
+			if hero.H > 116 {
+				t.Fatalf("single-line recommendation body too tall: %v", hero.H)
+			}
 			if hero.W <= left.W || left.W != right.W || left.Y != right.Y || left.Y < hero.Y+hero.H || right.X < left.X+left.W {
 				t.Fatalf("invalid recommendation and grid geometry: %+v", cards)
 			}

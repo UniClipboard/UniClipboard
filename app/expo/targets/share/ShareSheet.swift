@@ -43,6 +43,19 @@ private struct ConnectionArc: View {
   }
 }
 
+private struct PlaceholderPulse: ViewModifier {
+  @State private var bright = false
+
+  func body(content: Content) -> some View {
+    content.opacity(bright ? 1 : 0.6)
+      .onAppear {
+        withAnimation(.easeInOut(duration: 0.85).repeatForever(autoreverses: true)) {
+          bright = true
+        }
+      }
+  }
+}
+
 struct ShareSheet: View {
   // Keep recipient names visible in landscape and compact extension containers.
   private enum Height {
@@ -107,12 +120,12 @@ struct ShareSheet: View {
     .foregroundStyle(ink)
     .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
     .interactiveDismissDisabled(model.locked)
-    .onChange(of: model.phase) { _, next in
+    .onChange(of: model.phase) { next in
       confirmStop = false
-      if next != .closing { AccessibilityNotification.Announcement(summary).post() }
+      if next != .closing { UIAccessibility.post(notification: .announcement, argument: summary) }
     }
-    .onChange(of: model.confirming) { _, waiting in
-      if waiting { AccessibilityNotification.Announcement(label("Waiting for receipt")).post() }
+    .onChange(of: model.confirming) { waiting in
+      if waiting { UIAccessibility.post(notification: .announcement, argument: label("Waiting for receipt")) }
     }
     .alert(label("Stop sending?"), isPresented: $confirmStop) {
       Button(label("Stop sending"), role: .destructive, action: model.stop)
@@ -193,11 +206,7 @@ struct ShareSheet: View {
 
     Group {
       if reduceMotion { silhouette }
-      else {
-        silhouette.phaseAnimator([0.6, 1.0]) { content, opacity in
-          content.opacity(opacity)
-        } animation: { _ in .easeInOut(duration: 0.85) }
-      }
+      else { silhouette.modifier(PlaceholderPulse()) }
     }
     .background(card, in: RoundedRectangle(cornerRadius: 18))
   }

@@ -615,7 +615,8 @@ and Simulator. The host resolves the Engine profile, incoming shares and
 keyboard snapshots from that container. The production legacy import group
 is separate from the active production profile.
 
-Without Full Access, the iOS Keyboard Extension reads text and links from the
+The iOS Keyboard Extension targets iOS 16.4, matching the host app.
+Without Full Access, it reads text and links from the
 local App Group snapshot and inserts them through the active text input.
 The keyboard tracks consecutive text and space insertions for undo. Before
 deleting, it checks the document identity, empty selection and fingerprints
@@ -866,7 +867,7 @@ stages its original items and publishes them to the inbox for **Send To**.
 Cancellation and other activities leave the inbox unchanged. The marker
 alone cannot import data or authorize a send.
 
-For shares from other apps, the iOS 17+ Share Extension presents its
+For shares from other apps, the iOS 16.4+ Share Extension presents its
 SwiftUI device picker in the source app. The picker fills the system extension container. It does not present
 a second sheet. Device discovery and input staging run in parallel. While discovery runs, noninteractive placeholders reserve the
 first row of device cards. Reduce Motion disables their pulse and fade.

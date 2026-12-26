@@ -76,11 +76,39 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Verify the merge preview and run focused checks
+        id: quick
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
         run: python3 -B tools/ci/pr_quick.py
+      - name: Lint changed workflows
+        if: steps.quick.outputs.workflows == 'true'
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --retry 2 -o "$archive" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          # 1.7.12 predates concurrency.queue and the hosted Xcode 27 image.
+          jq -j '.workflows[] | ., "\u0000"' "$RUNNER_TEMP/quick-checks.json" |
+            xargs -0 "$RUNNER_TEMP/actionlint" -ignore 'unexpected key "queue" for "concurrency" section' -ignore 'label "xcode-27" is unknown'
+      - uses: actions/setup-node@v4
+        if: steps.quick.outputs.mobile == 'true'
+        with:
+          node-version-file: app/expo/.nvmrc
+      - uses: actions/setup-python@v6
+        if: steps.quick.outputs.mobile == 'true'
+        with:
+          python-version: '3.13'
+      - uses: oven-sh/setup-bun@v2
+        if: steps.quick.outputs.mobile == 'true'
+        with:
+          bun-version: '1.4.2'
+      - name: Check mobile E2E flows
+        if: steps.quick.outputs.mobile == 'true'
+        run: |
+          (cd e2e/mobile && bun install --frozen-lockfile)
+          node e2e/mobile/check.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

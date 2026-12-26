@@ -852,19 +852,29 @@ PR preview parents, compares the original and preview path sets and checks
 the event file count. A mismatch fails the check. Refresh the preview
 before retrying. Merge groups use the diff from their verified base.
 
-The runner checks whitespace, Go formatting and Python and Bash syntax.
-Paths select the Engine boundary test, Desktop catalogue validation,
-CI classifier tests and short tests in a
-small set of Go packages. Inspect `quick-checks-<attempt>/quick-checks.json`
-for revision IDs, counts and selected packages when the runner produces it.
+Every quick run verifies Go modules, the Desktop translation catalogue and
+Desktop E2E catalogue. It checks whitespace, Go formatting and Python and
+Bash syntax. Changed JSON, TOML and YAML files must parse. ShellCheck checks
+changed `.sh` and `.bash` files. actionlint checks changed workflow files.
+Version 1.7.12 ignores two unsupported diagnostics for `concurrency.queue`
+and the `xcode-27` runner label.
+
+Paths select the Engine boundary test and short Go tests. CI changes
+exercise classification, workflow selection, batch scheduling and Go impact
+analysis. Mobile changes run flow discovery without devices. Packaging changes
+exercise channel renderers. Release changes replay preparation, merge dispatch
+and stable promotion changelogs without publishing.
+Inspect `quick-checks-<attempt>/quick-checks.json` for revision IDs, counts
+and selected checks. The job conclusion includes the subsequent actionlint
+and mobile steps.
 PR checks remain required. They run no macOS jobs and produce no full
 test or memory report.
 
 For PRs matching the paths in [Release checks](../../.github/workflows/release-checks.yml),
 that workflow runs only `release-preview` on Ubuntu. It validates release
 metadata and the branch name within three minutes. This independent check
-preserves the Daily Alpha merge gate. Release tooling tests and AUR builds
-do not run on PRs.
+preserves the Daily Alpha merge gate. The complete release suite and AUR builds
+remain outside PR checks.
 [AI UI Preview](../../.github/workflows/ui-preview.yml) is manual.
 
 #### Ten merged PRs

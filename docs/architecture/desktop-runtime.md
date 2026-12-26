@@ -959,7 +959,7 @@ See the [permission settings receipt](../exec/desktop-settings-shortcuts.md).
 | `history.retention_days` | `180` | Age from record creation; 0 disables the age limit. Applies to existing records. |
 | `history.max_items` | `0` | Limit eligible records; 0 means unlimited. Excluded records do not count. |
 | `history.excluded_tags` | `["favorite"]` | Skip any record with an exact matching tag, including its managed files. An explicit list replaces the default. |
-| `desktop.download_proxy` | `"auto"` | Settings → General → Network. [Download proxy](../contracts/local-service-config-contract.md#download-proxy) for the marketplace and built-in updater. Clear and save to restore automatic routing. |
+| `desktop.download_proxy` | `"auto"` | Settings → General → Network. [Download proxy](../contracts/local-service-config-contract.md#download-proxy) for the marketplace, plugin installation and built-in updater. Clear and save to restore automatic routing. |
 | `plugins.mirror_url` | `https://plugins.uniclipboard.app` | HTTPS mirror for the marketplace catalog and plugin downloads, with automatic GitHub fallback. An explicit empty value selects direct GitHub. Applies without restart. |
 
 When automatic cleanup is off, Desktop retains the saved age, item-count and excluded-tag rules but disables their controls. The application storage limit remains editable. Reenabling cleanup makes the retained rules editable again.
@@ -985,7 +985,9 @@ The saved file and runtime Engine state do not share a transaction.
 `deprecation_warnings` identifies old keys read for compatibility.
 `desktop.mode` applies to the next GUI close. `desktop.start_in_background` applies
 to normal-mode login startup. Neither field requires a restart flag or suppresses manual activation.
-The service only validates and stores desktop settings. It never registers a login item or opens a window.
+Desktop owns login registration and window presentation. The service validates and
+stores these preferences. It also reads the download proxy for marketplace requests
+and Desktop update checks and downloads.
 See [headless architecture](headless.md#desktop-startup-settings) for desktop ownership, actual login status and platform limits.
 An external editor does not share the daemon write mutex; a later external save remains authoritative through the file watcher.
 

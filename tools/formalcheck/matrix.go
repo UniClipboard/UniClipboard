@@ -264,6 +264,12 @@ func (e Evidence) checkResults(a *Assessment) {
 			status = "NOT_RUN"
 		}
 		a.Evidence[id] = status
+		if status == "OUT_OF_SCOPE" {
+			if a.Verdict == "COMPLETE" {
+				a.Verdict = "PARTIAL"
+			}
+			continue
+		}
 		want := "TRACE"
 		if _, ok := r.Checks[id]; ok {
 			want = "PASS"
@@ -371,6 +377,13 @@ func matrix(o Options, cases map[string]Case) (int, error) {
 	maps.Copy(tests, o.GoTests)
 	ev := Evidence{o.Config, o.Domain, cases, tlc, tests, cat, source, baseline}
 	a := Audit{Matrix: m, Revision: rev, Match: match, Gaps: gaps, Complete: len(gaps) == 0, Counts: map[string]map[string]int{"tlc": {}}}
+	// A manual matrix has no layout. Missing evidence must remain NOT_RUN.
+	for id, status := range tlc {
+		if o.Layout.Assignment != nil && status == "NOT_RUN" && o.Layout.Assignment[o.Domain+"/"+id] == "" {
+			tlc[id] = "OUT_OF_SCOPE"
+			a.Complete = false
+		}
+	}
 	for _, s := range tlc {
 		a.Counts["tlc"][s]++
 	}

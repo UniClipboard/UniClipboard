@@ -159,6 +159,11 @@ jobs:
       - name: Build formalcheck
         if: steps.runner.outputs.cache-hit != 'true'
         run: go build -buildvcs=false -o "$RUNNER_TEMP/formalcheck" ./tools/formalcheck
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/formal-times.json
+          key: formal-times-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: formal-times-v1-
       - name: Select affected models
         id: select
         env:
@@ -199,14 +204,10 @@ jobs:
         with:
           name: formal-plan
           path: ${{ runner.temp }}/plan
-      - uses: actions/setup-go@v6
+      - uses: ./.github/actions/formal-go
         if: "!startsWith(matrix.part, 'tlc-')"
         with:
-          go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            formal/registry.yaml
-            ${{ startsWith(matrix.part, 'engines-') && 'engine/invite_fault_e2e_test.go' || '' }}
+          workload: ${{ startsWith(matrix.part, 'engines-') && 'engines' || 'protocol' }}
       - name: Verify partition
         env:
           PART: ${{ matrix.part }}
@@ -259,14 +260,10 @@ jobs:
         if: needs.formal_plan.outputs.selected == 'true'
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v6
+      - uses: ./.github/actions/formal-go
         if: needs.formal_plan.outputs.selected == 'true'
         with:
-          go-version-file: go.mod
-          # Keep export data for both matrix build tags separate from fast checks.
-          cache-dependency-path: |
-            go.sum
-            tools/formalcheck/source.go
+          workload: matrix
       - uses: actions/download-artifact@v4
         if: needs.formal_plan.outputs.selected == 'true'
         with:
@@ -300,3 +297,11 @@ jobs:
           include-hidden-files: true
           retention-days: 14
           if-no-files-found: error
+      - name: Record search and replay times after successful audit
+        if: success() && needs.formal_plan.outputs.selected == 'true'
+        run: python3 -B tools/ci/pr_formal.py --record
+      - uses: actions/cache/save@v4
+        if: success() && needs.formal_plan.outputs.selected == 'true'
+        with:
+          path: ${{ runner.temp }}/formal-times.json
+          key: formal-times-v1-${{ github.run_id }}-${{ github.run_attempt }}

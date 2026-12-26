@@ -242,6 +242,7 @@ func suite(domain string) (map[string]Case, error) {
 }
 
 type Options struct {
+	Layout                                                           schedule
 	Config                                                           Domain
 	Output                                                           string
 	GoTests                                                          map[string]string

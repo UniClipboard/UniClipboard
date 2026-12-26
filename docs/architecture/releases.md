@@ -849,10 +849,14 @@ the pinned linter with `--fast-only` and checks formatting and imports.
 Full lint and strict changed-line checks remain in the full workflow.
 
 The target for all PR checks is 120 seconds from workflow creation to the last
-successful job. [Formal verification](../../formal/README.md#pr-ci) selects domains
-once and runs eight TLC partitions, four Engine partitions and one protocol
-partition concurrently for the current invitation domain. The final job checks
-all partition outcomes and audits their evidence against the same checkout.
+successful job. [Formal verification](../../formal/README.md#pr-ci) selects model
+groups from the verified diff. Shared or ambiguous inputs select whole domains.
+It balances searches and replays across up to 14 TLC partitions using measured
+durations. The invitation domain retains four Engine partitions and one protocol
+partition. The final job checks every selected result and audits the complete
+matrix definition. A partial run identifies out-of-scope cases explicitly.
+[Default branch builds](../../.github/workflows/formal-cache.yml) populate separate
+Go caches for the three workloads. The deadline includes queue and cache delays.
 The formal job passes the verified event paths to the Go selector. It
 checks the [registry](../../formal/registry.yaml), runs each affected domain
 and retains its plan and reports. Only the E2E owner interprets device

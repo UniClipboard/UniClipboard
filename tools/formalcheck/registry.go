@@ -86,6 +86,7 @@ func (d Domain) matrix(name string) (Matrix, error) {
 }
 
 type eventDiff struct {
+	Timings                         map[string]int
 	Candidate, Tree, Base, Fallback string
 	Paths                           []string
 }
@@ -105,7 +106,7 @@ func pathMatch(path string, patterns []string) bool {
 	return false
 }
 
-// Groups explain direct hits. Verification always covers the entire selected domain.
+// Shared and unclassified inputs dominate direct matches, regardless of path order.
 func (r Registry) selectDomains(diff eventDiff) ([]Selection, error) {
 	selected := []Selection{}
 	for _, name := range slices.Sorted(maps.Keys(r.Domains)) {
@@ -142,17 +143,33 @@ func (r Registry) selectDomains(diff eventDiff) ([]Selection, error) {
 			if reason == "" {
 				reason = p
 			}
-			all = !direct
+			all = !direct || pathMatch(p, r.Shared)
 		}
 		if reason != "" {
 			groups := slices.Sorted(maps.Keys(hits))
-			if all {
+			if all || !coveredGroups(d, s, groups) {
 				groups = []string{"*"}
 			}
 			selected = append(selected, Selection{name, reason, groups})
 		}
 	}
 	return selected, nil
+}
+
+// A group without its own positive and required negative controls depends
+// on other groups. Keep the whole domain when that boundary is unclear.
+func coveredGroups(d Domain, suite Suite, groups []string) bool {
+	for _, group := range groups {
+		var check, mutant bool
+		for _, c := range suite.Groups[group].Cases {
+			check = check || c.Kind == "check"
+			mutant = mutant || c.Kind == "mutate"
+		}
+		if !check || d.Risk != "F1" && !mutant {
+			return false
+		}
+	}
+	return len(groups) > 0
 }
 
 func changes(base, event string) (eventDiff, error) {
@@ -208,7 +225,7 @@ func directGroups(p, name string, s Suite, m Matrix, hits map[string]bool) bool 
 			if strings.SplitN(ref, "#", 2)[0] != p {
 				continue
 			}
-			for key := range row.Checks {
+			for _, key := range slices.Concat(slices.Sorted(maps.Keys(row.Checks)), row.Mutations, row.Probes, row.Actions) {
 				hits[strings.SplitN(key, "/", 2)[0]] = true
 				direct = true
 			}

@@ -2,26 +2,12 @@ package main
 
 import (
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
-const modelParts = 8
 const engineParts = 4
-
-func partitions() []string {
-	parts := []string{"protocol"}
-	for i := range engineParts {
-		parts = append(parts, fmt.Sprintf("engines-%d", i))
-	}
-	for i := range modelParts {
-		parts = append(parts, fmt.Sprintf("tlc-%d", i))
-	}
-	return parts
-}
 
 func regressionNames(names []string, engines bool, part string) []string {
 	if !engines && part == "protocol" {
@@ -36,20 +22,10 @@ func regressionNames(names []string, engines bool, part string) []string {
 	return selected
 }
 
-func modelCases(cases map[string]Case, part string) map[string]Case {
-	selected := map[string]Case{}
-	for i, id := range slices.Sorted(maps.Keys(cases)) {
-		if part == fmt.Sprintf("tlc-%d", i%modelParts) {
-			selected[id] = cases[id]
-		}
-	}
-	return selected
-}
-
 // A partition never emits a gate verdict. Only a complete join can do that.
 func runPartition(o Options, cases map[string]Case, dir, part string) error {
 	if strings.HasPrefix(part, "tlc-") {
-		subset := modelCases(cases, part)
+		subset := o.Layout.subset(o.Domain, cases, part)
 		if len(subset) == 0 {
 			return nil
 		}
@@ -68,7 +44,7 @@ func runPartition(o Options, cases map[string]Case, dir, part string) error {
 // Recheck each case against the checkout before assembling the normal matrix input.
 func collect(o *Options, cases map[string]Case, root, rev string, report *Report) error {
 	*report = Report{Operation: "all", Domain: o.Domain, Revision: rev, Suite: digest("formal/" + o.Domain + "/suite.yaml"), Runner: runnerHash(), Planned: len(cases), Counts: map[string]int{}}
-	for _, part := range partitions() {
+	for _, part := range o.Layout.Parts {
 		dir := filepath.Join(root, part, o.Domain)
 		if !strings.HasPrefix(part, "tlc-") {
 			paths, err := filepath.Glob(filepath.Join(dir, "*", "result.json"))
@@ -78,7 +54,7 @@ func collect(o *Options, cases map[string]Case, root, rev string, report *Report
 			o.E2E = append(o.E2E, paths...)
 			continue
 		}
-		subset := modelCases(cases, part)
+		subset := o.Layout.subset(o.Domain, cases, part)
 		if len(subset) == 0 {
 			continue
 		}

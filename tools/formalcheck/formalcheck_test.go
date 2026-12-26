@@ -247,8 +247,16 @@ func TestPartitionCoverage(t *testing.T) {
 	seen := map[string]bool{}
 	var engines, protocols []string
 	names := []string{"a", "b", "c", "d", "e", "f", "g", "h"}
-	for _, part := range partitions() {
-		for id := range modelCases(cases, part) {
+	r, err := registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout, err := r.layout([]Selection{{Domain: domain, Groups: []string{"*"}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range layout.Parts {
+		for id := range layout.subset(domain, cases, part) {
 			if seen[id] {
 				t.Fatalf("duplicate case %s", id)
 			}
@@ -270,7 +278,7 @@ func TestJoinRejectsIncompleteEvidence(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	o := Options{Domain: domain, Output: t.TempDir()}
+	o := Options{Domain: domain, Output: t.TempDir(), Layout: balance(map[string]int{domain + "/one": 1})}
 	cases := map[string]Case{"one": {Name: "one"}}
 	if err := collect(&o, cases, root, "rev", new(Report)); !os.IsNotExist(err) {
 		t.Fatal(err)
@@ -286,7 +294,7 @@ func TestJoinRejectsIncompleteEvidence(t *testing.T) {
 
 func TestBatchOrder(t *testing.T) {
 	done := make(chan struct{})
-	results, err := executeBatch([]Case{{Name: "a"}, {Name: "b"}}, 2, func(c Case) (Result, error) {
+	results, err := executeBatch([]Case{{Name: "a"}, {Name: "b"}}, Options{Jobs: 2}, func(c Case) (Result, error) {
 		if c.Name == "a" {
 			<-done
 		} else {

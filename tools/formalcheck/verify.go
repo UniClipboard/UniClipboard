@@ -62,7 +62,7 @@ func command(args []string) (int, error) {
 		if id != "" {
 			return 2, errors.New(usage)
 		}
-		names, err = r.plan(*base, *event)
+		names, o.Layout, err = r.plan(*base, *event)
 		if err != nil {
 			return 2, err
 		}
@@ -74,8 +74,18 @@ func command(args []string) (int, error) {
 			return 2, errors.New(usage)
 		}
 		names = []string{id}
+		o.Layout, err = r.layout([]Selection{{Domain: id, Groups: []string{"*"}}}, nil)
+		if err != nil {
+			return 2, err
+		}
+	}
+	if *part != "" && !slices.Contains(o.Layout.Parts, *part) {
+		return 2, errors.New("unknown partition")
 	}
 	for _, domain := range names {
+		if !o.Layout.runs(domain, *part, r.Domains[domain]) {
+			continue
+		}
 		o.Domain, o.Config = domain, r.Domains[domain]
 		if *part != "" && *join != "" {
 			return 2, errors.New("choose --part or --join")
@@ -194,11 +204,12 @@ func verify(o Options, part, join string) error {
 	if err != nil {
 		return err
 	}
+	selected := o.Layout.subset(o.Domain, cases, "")
+	if len(selected) == 0 {
+		return errors.New("no cases in selected domain")
+	}
 	var dir string
 	if part != "" {
-		if !slices.Contains(partitions(), part) {
-			return errors.New("unknown partition")
-		}
 		dir = filepath.Join(".artifacts", "formalcheck", part, o.Domain)
 		err = os.MkdirAll(dir, 0o700)
 	} else {
@@ -224,12 +235,12 @@ func verify(o Options, part, join string) error {
 	o.TLC = filepath.Join(o.Output, "report.json")
 	var report Report
 	if part != "" {
-		return runPartition(o, cases, dir, part)
+		return runPartition(o, selected, dir, part)
 	}
 	if join != "" {
-		err = collect(&o, cases, join, rev, &report)
+		err = collect(&o, selected, join, rev, &report)
 	} else {
-		err = runModels(o, cases, dir, &report)
+		err = runModels(o, selected, dir, &report)
 	}
 	if err != nil {
 		return err
@@ -239,11 +250,11 @@ func verify(o Options, part, join string) error {
 
 func finishGate(o Options, dir, rev string, report Report, cases map[string]Case, joined bool) error {
 	if o.Config.Mode == "model" {
-		if err := checkModelEvidence(o, cases, rev); err != nil {
+		if err := checkModelEvidence(o, o.Layout.subset(o.Domain, cases, ""), rev); err != nil {
 			return err
 		}
 	}
-	summary := map[string]any{"domain": o.Domain, "revision": rev, "tlc": o.Output, "replayed": report.Counts["TRACE"], "counts": report.Counts, "machine_pass": true, "scope": o.Config.Mode}
+	summary := map[string]any{"selected_cases": report.Planned, "suite_cases": len(cases), "domain": o.Domain, "revision": rev, "tlc": o.Output, "replayed": report.Counts["TRACE"], "counts": report.Counts, "machine_pass": true, "scope": o.Config.Mode}
 	if o.Config.Mode == "matrix" {
 		m, err := o.Config.matrix(o.Domain)
 		if err != nil {
@@ -400,23 +411,27 @@ func goRegression(sel []string, d Domain, dir, name string) error {
 	return save(filepath.Join(dir, name+".json"), passed)
 }
 
-func (r Registry) plan(base, event string) ([]string, error) {
+func (r Registry) plan(base, event string) ([]string, schedule, error) {
 	var names []string
 	diff, err := changes(base, event)
 	if err != nil {
-		return nil, err
+		return nil, schedule{}, err
 	}
 	selected, err := r.selectDomains(diff)
 	if err != nil {
-		return nil, err
+		return nil, schedule{}, err
 	}
 
 	for _, item := range selected {
 		names = append(names, item.Domain)
 	}
-	plan := map[string]any{"partitions": partitions(), "candidate": diff.Candidate, "base": diff.Base, "tree": diff.Tree, "domains": selected, "selected": len(names) > 0}
-	if err := json.NewEncoder(os.Stdout).Encode(plan); err != nil {
-		return nil, err
+	layout, err := r.layout(selected, diff.Timings)
+	if err != nil {
+		return nil, schedule{}, err
 	}
-	return names, nil
+	plan := map[string]any{"partitions": layout.Parts, "assignment": layout.Assignment, "estimated_worker_ms": layout.Loads, "candidate": diff.Candidate, "base": diff.Base, "tree": diff.Tree, "domains": selected, "selected": len(names) > 0}
+	if err := json.NewEncoder(os.Stdout).Encode(plan); err != nil {
+		return nil, schedule{}, err
+	}
+	return names, layout, nil
 }

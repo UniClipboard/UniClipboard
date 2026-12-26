@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -242,12 +243,19 @@ func display[T any](p *T) string {
 }
 
 // Each case owns its working directory. Only the caller writes the combined report.
-func executeBatch(cases []Case, jobs int, run func(Case) (Result, error)) ([]Result, error) {
+func executeBatch(cases []Case, o Options, run func(Case) (Result, error)) ([]Result, error) {
 	results := make([]Result, len(cases))
 	errs := make([]error, len(cases))
-	slots := make(chan struct{}, max(1, jobs))
+	slots := make(chan struct{}, max(1, o.Jobs))
 	var wg sync.WaitGroup
-	for i, c := range cases {
+	order := make([]int, len(cases))
+	for i := range cases {
+		order[i] = i
+	}
+	weight := func(i int) int { return o.Layout.Costs[o.Domain+"/"+cases[i].id()] }
+	slices.SortStableFunc(order, func(i, j int) int { return cmp.Compare(weight(j), weight(i)) })
+	for _, i := range order {
+		c := cases[i]
 		slots <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-slots }()
@@ -286,7 +294,7 @@ func batch(o Options, cases []Case) (int, error) {
 	}
 	defer func() { _ = summary.Close() }()
 	var md strings.Builder
-	results, err := executeBatch(cases, o.Jobs, func(c Case) (Result, error) {
+	results, err := executeBatch(cases, o, func(c Case) (Result, error) {
 		return execute(o, c, filepath.Join(root, c.id()))
 	})
 	if err != nil {

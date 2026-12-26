@@ -33,6 +33,14 @@
       "status": "failure",
       "controller": "b7145b10ed2e2a9cfbf8b5eb7ed6eabe55daedfc",
       "attempt": 1
+    },
+    "25951d22fa89a8265429ebf49714a3fcc59ffb44": {
+      "source": "25951d22fa89a8265429ebf49714a3fcc59ffb44",
+      "base": "1985100b82351a0df036731344c434198300fd18",
+      "run": "51973052515",
+      "status": "failure",
+      "controller": "25951d22fa89a8265429ebf49714a3fcc59ffb44",
+      "attempt": 1
     }
   },
   "active": {
@@ -81,6 +89,6 @@
       }
     ],
     "run": "51973052515",
-    "status": "recovering"
+    "status": "failure"
   }
 }

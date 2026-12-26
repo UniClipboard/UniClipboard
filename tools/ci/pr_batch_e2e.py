@@ -237,10 +237,21 @@ def main():
                     else:
                         assert "github.event_name != 'pull_request'" in job["if"]
     quick = load_yaml(workflows / "pr-checks.yml")["jobs"]
-    assert set(quick) == {"quick", "repository_docs"}
-    assert quick["quick"]["runs-on"].startswith("ubuntu-")
-    assert quick["repository_docs"]["uses"] == "./.github/workflows/repo-docs-check.yml"
-    assert all(j["runs-on"].startswith("ubuntu-") for j in load_yaml(workflows / "repo-docs-check.yml")["jobs"].values())
+    calls = {"repository_docs": "repo-docs-check", "react": "react-doctor", "docs_site": "docs-check"}
+    assert set(quick) == {"quick", "lint", "schema_check", *calls}
+    for key, job in quick.items():
+        assert "needs" not in job and "if" not in job, key
+        if key in calls:
+            name = calls[key] + ".yml"
+            assert job["uses"] == "./.github/workflows/" + name
+            children = load_yaml(workflows / name)["jobs"].values()
+            assert children and all(j["runs-on"].startswith("ubuntu-") for j in children)
+        else:
+            assert job["runs-on"].startswith("ubuntu-")
+    lint = quick["lint"]["steps"]
+    assert any(step.get("with", {}).get("args") == "--fast-only" for step in lint)
+    assert any("golangci-lint fmt --diff" in step.get("run", "") for step in lint)
+    assert any("TestReleasedSchemaSteps" in step.get("run", "") for step in quick["schema_check"]["steps"])
     jobs = load_yaml(ROOT / BATCH)["jobs"]
     assert set(jobs["record"]["needs"]) == set(jobs) - {"record"}
     for key in set(jobs) - {"claim", "record"}:

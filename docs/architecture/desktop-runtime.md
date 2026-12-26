@@ -413,6 +413,10 @@ A late callback must not recreate a dismissed surface.
   Release, interruption, unbinding or activation can end a hold. When the
   last pending panel hold ends, release the surface and bitmap and stop the
   redraw worker. The reader can stay active for the next configured hold.
+  On Windows, the Helper distinguishes polled panel holds from registered
+  hotkeys until it grants foreground access to the panel process. The
+  [foreground retry](../contracts/desktop-quick-panel-contract.md) runs only
+  on opening and adds no background worker.
 
 Verify the [idle memory delta](desktop-benchmark.md#helper-ui-idle-memory-checks)
 separately from the total Helper memory limit.

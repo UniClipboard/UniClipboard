@@ -37,6 +37,13 @@ func (r *trayRuntime) bindShortcuts(nativePlatform quickpanel.Platform) func() {
 		preferredLanguages: resident.PreferredLanguages,
 	}
 	shortcuts.holdSource, _ = nativePlatform.(holdSource)
+	if runtime.GOOS == "windows" {
+		shortcuts.panelHold = func(action host.PanelAction) {
+			host.NativeAsync(func(ctx context.Context) error {
+				return r.openPanelActionTrigger(ctx, action, host.PanelHoldTrigger)
+			})
+		}
+	}
 	if display, ok := nativePlatform.(interface {
 		OpenHoldSurface() *quickpanel.HoldSurface
 	}); ok {

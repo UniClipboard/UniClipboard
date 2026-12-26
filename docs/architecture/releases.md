@@ -841,7 +841,9 @@ Rerun a failed notification job to skip completed comments. The
 The [PR checks workflow](../../.github/workflows/pr-checks.yml) runs six parallel Linux jobs for
 pull requests and merge groups. Repository docs verification also runs on
 PR description edits. React Doctor scans the full project. The docs-site job
-checks deployment configuration, content and types, then builds the site.
+uses a sparse checkout of `docs-site/` on PRs and merge groups. It checks
+deployment configuration, content and types, then builds the site. Batch
+and release runs retain the full checkout.
 The schema job verifies released SQLite fingerprints. Fast Go lint runs
 the pinned linter with `--fast-only` and checks formatting and imports.
 Full lint and strict changed-line checks remain in the full workflow.

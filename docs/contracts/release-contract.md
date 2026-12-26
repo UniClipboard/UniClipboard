@@ -86,6 +86,27 @@ Single-target device-test construction is a separate, nonpublishing operation. I
 Test packages explicitly preserve unsigned/not-notarized states, have disabled automatic updates, and retain the existing installation identity. Their downloadable bundle has one `test-<source>-` package plus exact input manifests, a test-purpose receipt and full SHA-256 inventory. The test workflow has no publication credentials or write/OIDC permissions. A successful test package is not release, installer-lifecycle, GUI or public-availability evidence. Existing production signing, source, CLI-lock and complete-catalogue gates remain unchanged.
 
 Public publication requires a clean source SHA and required native/process acceptance.
+The [release gate](../architecture/releases.md#ten-merged-prs) requires each
+candidate commit to equal or precede the trusted `main` workflow commit in Git
+history. Signing, notarization and product-specific acceptance still apply.
+
+An unresolved ten-PR batch blocks release. Use the exact source record in
+`full-checks.json` or, if absent, the nearest recorded first-parent ancestor.
+Require all six checks to pass. Verify the repository's successful `main`
+`batch-checks.yml` run against the recorded run ID, controller SHA and attempt.
+Never fall back past a failed record or borrow a newer build's result.
+
+For an ancestor, compare the cumulative Git diff to the candidate. Allow only
+regular non-executable file additions or edits. In `release/products.toml`,
+only valid product `version` and `build_number` values may differ. Other allowed
+paths are the candidate builds' English and Chinese Markdown changelogs,
+Desktop promotion request and Android Fastlane `en-US` and `zh-CN` changelogs.
+
+Desktop delivery binds the verified Desktop revision to the immutable CLI
+manifest digest. A separate CLI publication verifies its own build source.
+Package-channel publication requires the corresponding successful product
+gate on the selected upstream release run. Preview-only rendering remains available.
+
 CLI release and promotion use npm OIDC trusted publishing. Workflow identities must be authorized per package, with dist-tag management enabled for promotion.
 Local orchestration acceptance uses only a loopback npm registry fixture; fixture acceptance cannot establish npm OIDC/provenance or public availability.
 A GitHub build record stores the immutable manifest. It is not CLI channel authority.

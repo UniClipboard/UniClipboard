@@ -68,8 +68,25 @@ Each process fixture emits a report and SHA256SUMS. The canonical native-window 
 
 ## Public delivery after separate authorization
 
+Run publication, recovery and promotion from `main`. Check the **Release Gate**
+summary for the Desktop candidate and verify its locked CLI digest. Read-only preflight skips
+this gate. Historical candidates must be reachable from the workflow commit
+and pass the [same checks](../contracts/release-contract.md#publication-authority).
+Manual Desktop selection also requires a successful canonical Desktop run and
+the CLI lock from the original candidate checkout. A newer green build cannot qualify an
+older candidate. If the batch cursor is at or beyond the candidate, a fresh
+check uses the full fallback without a base. A candidate that predates
+the supported full-check tooling cannot be promoted without verification.
+Prepare a new candidate in that case.
+
+On failure, preserve the first failing job and inspect the linked run. Recover
+any failed ten-PR batch on `main` with `release_source` empty. For a release-only
+failure, dispatch **Ten merged PRs** on `main` with `release_source` set to the
+affected full SHA after fixing the cause. Retry the blocked workflow after
+success. If the fix changes candidate code, select a new accepted build.
+
 1. Review the English and Chinese Markdown files under `release/changelogs/desktop/` for the candidate build. Accept the final candidate run, source SHA, CLI lock and update public key.
-2. Run `Release CLI` with `candidate_run_id=<final-locked-cli-run-id>` to preserve the locked bytes. The current Desktop lock selects run `45030337326`. Select a new compatible source candidate when shared configuration/API has changed. Select the intended npm channel. Do not rebuild the candidate at a later source SHA.
+2. Match the CLI manifest digest to the Desktop lock in `release/products.toml`. Run `45030337326` is historical. Run `Release CLI` with `candidate_run_id=<final-locked-cli-run-id>` to preserve the locked bytes. Select a new compatible source candidate when shared configuration/API has changed. Select the intended npm channel. Do not rebuild the candidate at a later source SHA.
 3. Run `Release Desktop` with `operation=publish` and the accepted Desktop run ID. It validates the complete 22-artifact catalogue, both deployed contracts, all signatures and the exact locked CLI manifest before writes. It conditionally creates immutable objects, reads every object back, registers six updater archives and stores the immutable publication receipt. It does not change a Desktop channel. The workflow first stages/verifies the GitHub draft and downloads every attachment for hash verification. After origin availability passes, alpha publishes a prerelease page without selecting GitHub latest. Stable keeps the page in draft.
 4. Read the current `desktop/alpha` or `desktop/stable` channel revision through the admin API. Review the selected build and availability receipt.
 5. Run `Release Desktop` with `operation=promote`, the same candidate run ID, the intended channel and that exact revision. It uses the API's compare-and-swap operation and checks the public numbered identity and updater hashes. A concurrent change fails. Stable fails if lifecycle/native-GUI evidence is incomplete. After verified stable promotion, the workflow publishes the GitHub page as stable/latest. Page staging is verified before channel mutation. Omitted comparison/contributor input is restored from `release-page.json`.
@@ -106,7 +123,7 @@ gh workflow run release-desktop.yml --ref main \
 
 The v2 development line continues on `main`. The three independent release workflows are registered on the default branch. `pr-checks.yml`, `build-cli.yml` and `check-expo.yml` run on pushes to `main`. The `v1` branch retains the legacy source and existing maintenance PRs. GitHub requires workflows to exist on the default branch for manual dispatch.
 
-Run the read-only Desktop preflight with `gh workflow run release-desktop.yml --ref main -f operation=preflight`. After a cutover rollback, select the intended default branch explicitly and verify workflow registration before dispatching a release.
+Run the read-only Desktop preflight with `gh workflow run release-desktop.yml --ref main -f operation=preflight`. After a cutover rollback, verify workflow registration. The release gate accepts only `main`.
 
 ## GitHub page preview and draft
 

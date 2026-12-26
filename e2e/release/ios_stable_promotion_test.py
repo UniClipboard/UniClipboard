@@ -1440,7 +1440,7 @@ class IosStablePromotionE2ETests(unittest.TestCase):
         jobs = promote_wf["jobs"]
         self.assertEqual(jobs["verify-appstore-live"]["environment"], "mobile-ios")
         self.assertEqual(jobs["promote"]["environment"], "Production")
-        self.assertEqual(jobs["promote"]["needs"], "verify-appstore-live")
+        self.assertEqual(jobs["promote"]["needs"], ["verify-appstore-live", "release-gate"])
 
         verify_steps = jobs["verify-appstore-live"]["steps"]
         verify_checkouts = [s for s in verify_steps if s.get("uses", "").startswith("actions/checkout@")]

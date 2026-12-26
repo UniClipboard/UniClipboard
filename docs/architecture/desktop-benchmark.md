@@ -212,7 +212,8 @@ clipboard unchanged throughout a measurement.
 
 The [full workflow](../../.github/workflows/full-checks.yml) runs
 `Bench memory (macOS ARM64)` on GitHub-hosted `macos-15` for each
-[ten-PR batch](releases.md#ten-merged-prs). It runs service memory,
+[ten-PR batch](releases.md#ten-merged-prs) and on-demand release checks.
+It runs service memory,
 clipboard latency, Helper memory and Desktop idle memory in order through
 `./bench`. A complete service memory regression
 gets one bounded retry because macOS memory runs can vary between

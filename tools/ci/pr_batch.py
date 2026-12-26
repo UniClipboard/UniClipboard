@@ -102,6 +102,24 @@ def claim(oid, state, run):
     if not state:
         first = git("log", "--first-parent", "--diff-filter=A", "--format=%H", "--", WORKFLOW).splitlines()[-1]
         state = dict(cursor=git("rev-parse", first + "^1"), completed=0)
+    release = os.getenv("RELEASE_SOURCE")
+    if release:
+        from release_gate import green, require_source
+        if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch" or state.get("active"):
+            raise RuntimeError("release checks cannot replace a batch or perform batch recovery")
+        require_source(release)
+        if green(state, release):
+            return
+        # Cover all unbatched changes, even when the release contains fewer
+        # than ten merges. For an older candidate, request the broad fallback.
+        base = state["cursor"]
+        if git("merge-base", base, release) != base or release == base:
+            base = ""
+        gate = dict(source=release, base=base, run=run, status="running")
+        state.setdefault("gates", {})[release] = gate
+        save(oid, state)
+        emit(dict(gate, prs=[]))
+        return
     if state.get("last", {}).get("run") == run:
         print("Batch already completed")
         return
@@ -120,23 +138,38 @@ def claim(oid, state, run):
         if not prs:
             return
         batch = dict(base=state["cursor"], source=prs[-1]["sha"], prs=prs, run=run, status="running")
+        # A release can cover this range before its metadata PR becomes
+        # merge ten. Only the same base and verified content can count.
+        from release_gate import green, latest
+        proof = latest(state, batch["source"])
+        if proof and proof["base"] == batch["base"] and green(state, batch["source"]):
+            batch.update(status="success", verified_by=proof["run"], verified_source=proof["source"])
+            state.update(cursor=batch["source"], completed=state["completed"] + 1, last=batch)
+            save(oid, state)
+            return
         state["active"] = batch
     save(oid, state)
     emit(batch)
 
 
 def finish(oid, state, run, success):
-    batch = state["active"]
+    release = os.getenv("RELEASE_SOURCE")
+    batch = state["gates"][release] if release else state["active"]
+    if release and (state.get("active") or release != batch["source"] or os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch"):
+        raise ValueError("invalid release verification")
     if batch["run"] != run or batch["source"] != os.environ["SOURCE_SHA"]:
         raise ValueError("refusing to finalize a different batch")
     batch["status"] = "success" if success else "failure"
-    if success:
+    state.setdefault("gates", {})[batch["source"]] = dict(
+        source=batch["source"], base=batch["base"], run=run, status=batch["status"],
+        controller=git("rev-parse", "HEAD"), attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")))
+    if success and not release:
         state["cursor"] = batch["prs"][-1]["sha"]
         state["completed"] += 1
         state["last"] = state.pop("active")
     save(oid, state)
     if not success:
-        raise RuntimeError("batch failed; inspect the first failed job and dispatch recovery after repair")
+        raise RuntimeError("full checks failed; inspect the first failed job before retrying")
 
 
 def main():

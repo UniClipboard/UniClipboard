@@ -244,10 +244,21 @@ def check_current(channel, manifest):
     )
 
 
+def require_release_gate(gh, args, *, desktop):
+    # A package retry can target an older release run. The publication
+    # receipt alone does not establish that its source cleared the gate.
+    prefix = "Advance and verify Desktop channel / " if desktop else ""
+    name = prefix + "Product verification / Verify release source"
+    if product_job(gh, args.run_id, args.attempt, name) is None:
+        raise ValueError("missing successful release gate in the selected product run")
+
+
 def prepare(gh, args, work, selected):
     channel, tag, manifest, m, release = selected
     kind, platform = INPUTS[args.channel]
     live = args.publish and (channel == "stable" or args.channel == "copr")
+    if live:
+        require_release_gate(gh, args, desktop=True)
     if live or (args.channel == "copr" and args.run_id == COPR_HOTFIX_RUN):
         check_current(channel, m)
     if channel == "stable":
@@ -329,6 +340,8 @@ def prepare_formula(gh, args, work):
         or receipt["fixture"] is not False
     ):
         raise ValueError("expected a public CLI publication receipt")
+    if args.publish and channel == "stable":
+        require_release_gate(gh, args, desktop=False)
     tag = "cli/v" + cli.identity(receipt)
     release = joint.published_release(gh, tag)
     directory = work / "cli"

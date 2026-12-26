@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Admit only a verified main revision or a metadata-only descendant."""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import tomllib
+
+from pr_batch import WORKFLOW, git, ledger, read
+
+PRODUCTS = "release/products.toml"
+PLATFORMS = {"cli", "desktop", "android", "ios"}
+API = f"repos/{ledger.REPO}/actions"
+
+
+def require_source(sha):
+    if not re.fullmatch("[0-9a-f]{40}", sha) or git("rev-parse", sha + "^{commit}") != sha:
+        raise ValueError("expected an immutable release commit")
+    git("merge-base", "--is-ancestor", sha, "HEAD")
+
+
+def metadata(sha):
+    data = tomllib.loads(git("show", sha + ":" + PRODUCTS))
+    allowed = {PRODUCTS}
+    for name in PLATFORMS:
+        product = data["products"][name]
+        version = product.pop("version")
+        build = product.pop("build_number")
+        if (not isinstance(version, str) or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version)
+                or type(build) is not int or not 1 <= build <= (65535 if name in {"desktop", "cli"} else 999999999)):
+            raise ValueError("invalid release version or build")
+        identity = f"v{version}-build.{build}"
+        for suffix in (".md", ".zh.md"):
+            allowed.add(f"release/changelogs/{name}/{identity}{suffix}")
+        if name == "desktop":
+            allowed.add(f"release/promotions/desktop/{identity}.md")
+        if name == "android":
+            for locale in ("en-US", "zh-CN"):
+                allowed.add(f"fastlane/metadata/android/{locale}/changelogs/{build}.txt")
+    # Canonical serialization also distinguishes true, 1 and 1.0.
+    return json.dumps(data, sort_keys=True, allow_nan=False), allowed
+
+
+def equivalent(verified, source):
+    if not re.fullmatch("[0-9a-f]{40}", verified):
+        raise ValueError("invalid verification source")
+    if verified == source:
+        return True
+    if git("merge-base", verified, source) != verified:
+        return False
+    raw = subprocess.check_output(["git", "diff", "--raw", "--no-renames", "-z", "--no-ext-diff",
+                                   "--no-textconv", "--ignore-submodules=none", verified, source, "--"])
+    if not raw:
+        return True
+    if not raw.endswith(b"\0"):
+        raise ValueError("truncated release diff")
+    changes = raw[:-1].split(b"\0")
+    if len(changes) % 2:
+        raise ValueError("incomplete release diff")
+    current, allowed = metadata(source)
+    for header, path in zip(changes[::2], changes[1::2]):
+        old, new, _, _, status = header.split()
+        if (old, new, status) not in {(b":000000", b"100644", b"A"), (b":100644", b"100644", b"M")}:
+            return False
+        if os.fsdecode(path) not in allowed:
+            return False
+    return metadata(verified)[0] == current
+
+
+def api(path, payload=None):
+    cmd = ["gh", "api", f"{API}/{path}", "-H", "X-GitHub-Api-Version: 2026-03-10"]
+    if payload is not None:
+        cmd += ["--method", "POST", "--input", "-"]
+    result = subprocess.run(cmd, input=json.dumps(payload).encode() if payload else None,
+                            stdout=subprocess.PIPE, timeout=45)
+    if result.returncode and not payload and json.loads(result.stdout).get("status") == "404":
+        return None  # Deleted evidence cannot authorize a release.
+    result.check_returncode()
+    return json.loads(result.stdout)
+
+
+def workflow(run):
+    if not re.fullmatch("[1-9][0-9]*", run):
+        raise ValueError("invalid verification run")
+    result = api(f"runs/{run}")
+    if result is None:
+        return None
+    if (str(result["id"]) != run or result["path"] != WORKFLOW or result["head_branch"] != "main"
+            or result["repository"]["full_name"] != ledger.REPO
+            or result["event"] not in {"workflow_dispatch", "push", "schedule"}):
+        raise ValueError("untrusted verification workflow")
+    return result
+
+
+def latest(state, source):
+    # Stable promotion may address an older immutable build. Never borrow
+    # verification from a descendant, a sibling branch or a superseded run.
+    gates = state.get("gates", {})
+    if not gates or source in gates:
+        return gates.get(source)
+    for sha in git("rev-list", "--first-parent", source).splitlines():
+        if sha in gates:
+            return gates[sha]
+    return None
+
+
+def green(state, source):
+    proof = latest(state, source)
+    if state.get("active") or not proof or proof["status"] != "success":
+        return False
+    if not equivalent(proof["source"], source):
+        return False
+    result = workflow(proof["run"])
+    if (not result or result["head_sha"] != proof["controller"] or result["run_attempt"] != proof["attempt"]
+            or result["status"] != "completed" or result["conclusion"] != "success"):
+        return False
+    message = f"Release `{source}` covered by `{proof['source']}` in {result['html_url']}"
+    print(message, flush=True)
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+            print(message, file=summary)
+    return True
+
+
+def wait(run):
+    print(f"Waiting for https://github.com/{ledger.REPO}/actions/runs/{run}", flush=True)
+    deadline = time.monotonic() + 110 * 60
+    while time.monotonic() < deadline:
+        result = workflow(run)
+        if not result:
+            raise RuntimeError("verification run disappeared")
+        if result["status"] == "completed":
+            if result["conclusion"] != "success":
+                raise RuntimeError(f"full checks {run} ended with {result['conclusion']}")
+            return
+        time.sleep(20)
+    raise TimeoutError("full checks did not complete within 110 minutes")
+
+
+def ensure(source):
+    require_source(source)
+    _, state = read()
+    pending = state.get("active") or latest(state, source)
+    if pending and pending["status"] in ("running", "recovering"):
+        # A cancelled release may never have reached its finalizer. A new
+        # request can run fresh checks, but cannot clear a failed PR batch.
+        previous = workflow(pending["run"])
+        if previous and previous["status"] != "completed":
+            wait(pending["run"])
+        _, state = read()
+    if state.get("active"):
+        raise RuntimeError("unresolved ten-PR batch; recover it on main first")
+    if green(state, source):
+        return
+    # The controller double-checks after acquiring its shared concurrency slot.
+    result = api("workflows/batch-checks.yml/dispatches", {"ref": "main", "inputs": {"release_source": source}})
+    wait(str(result["workflow_run_id"]))
+    if not green(read()[1], source):
+        raise RuntimeError("no successful full matrix for this release source")
+
+
+if __name__ == "__main__":
+    if os.environ["GITHUB_REPOSITORY"] != ledger.REPO or os.environ["GITHUB_REF"] != "refs/heads/main":
+        raise ValueError("release verification must run from the trusted main workflow")
+    ensure(sys.argv[1])

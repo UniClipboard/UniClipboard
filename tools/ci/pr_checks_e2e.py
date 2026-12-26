@@ -9,9 +9,9 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
-from pr_changes import ROOT, load_yaml, matches_github_paths, workflow_on
+from pr_changes import ROOT, load_yaml, workflow_on
 
-WORKFLOW = ROOT / ".github/workflows/pr-checks.yml"
+WORKFLOW = ROOT / ".github/workflows/full-checks.yml"
 VIEW = "app/desktop/internal/desktopui/live.go"
 KIT = "app/desktop/internal/desktopkit/button.go"
 PAGE = "docs/architecture/desktop-runtime.md"
@@ -23,11 +23,22 @@ FULL = DESKTOP + " desktop_e2e headless unicd_memory"
 def exercise(repo, results):
     workflow = load_yaml(WORKFLOW)
     jobs = workflow["jobs"]
+    triggers = workflow_on(workflow)
+    if set(triggers) != {"workflow_dispatch", "workflow_call"}:
+        raise AssertionError("full checks require manual or reusable dispatch")
+    for job in jobs.values():
+        if "uses" in job and "source_sha" not in job["with"]:
+            raise AssertionError("unbound reusable workflow")
+        for step in job.get("steps", []):
+            if step.get("uses", "").startswith("actions/checkout@") and step["with"]["ref"] != "${{ inputs.source_sha || github.sha }}":
+                raise AssertionError("unbound checkout")
     missing = set(jobs) - {"report"} - set(jobs["report"]["needs"])
     if missing:
         raise AssertionError(f"report cannot read results for {sorted(missing)}")
     if jobs["audit"]["if"] != "${{ !cancelled() && needs.changes.outputs.audit == 'true' }}":
         raise AssertionError("the independent race job must follow the plan")
+    if jobs["controls"]["if"] != jobs["compare"]["if"] or "needs" in jobs["rules"]:
+        raise AssertionError("rule checks must be independent and controls must follow comparison")
     detect = next(s["run"] for s in jobs["changes"]["steps"] if s.get("id") == "classify")
     # This tiny tree has no buildable apps. pr_selection_e2e.py runs discovery on a real checkout.
     detect = detect.replace("--discover ", "")
@@ -64,7 +75,7 @@ def exercise(repo, results):
                  "boardui/e2e/acceptance_test.go", "internal/desktopkit/acceptance_test.go"):
         put(str(desktop / path), (ROOT / desktop / path).read_bytes())
     put("tools/ci/pr_changes.py", (ROOT / "tools/ci/pr_changes.py").read_bytes())
-    for name in ("pr-checks.yml", "docs-check.yml", "check-linux-metadata.yml", "release-checks.yml"):
+    for name in ("full-checks.yml", "docs-check.yml", "check-linux-metadata.yml", "release-checks.yml"):
         put(".github/workflows/" + name, (WORKFLOW.parent / name).read_bytes())
     git("add", ".")
     git("commit", "-qm", "base")
@@ -108,7 +119,7 @@ def exercise(repo, results):
     def check(name, event, expected, *, extra="", **overrides):
         env = dict(PATH=os.environ["PATH"], HOME=str(repo), RUNNER_TEMP=str(repo), EVENT_NAME="pull_request",
                    GITHUB_REPOSITORY="owner/project", GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="2",
-                   PR_BASE_REF="main", GROUP_BASE=base, PUSH_BEFORE=base, GITHUB_OUTPUT=str(output),
+                   PR_BASE_REF="main", GROUP_BASE=base, BATCH_BASE=base, GITHUB_OUTPUT=str(output),
                    GITHUB_STEP_SUMMARY=str(summary), RULES="[]", PYTHONDONTWRITEBYTECODE="1", **event)
         env.update(overrides)
         output.write_text("")
@@ -157,7 +168,7 @@ def exercise(repo, results):
           GITHUB_HEAD_REF=branch, RULES='[{"type":"merge_queue"}]')
     for path, expected in (
         (".golangci-strict.yml", "lint"),
-        ("tools/ci/install-cjk-fonts.sh", "test desktop_ui full_designspec"),
+        ("app/desktop/e2e/install-ubuntu-deps.sh", "test desktop_ui full_designspec desktop_e2e desktop_idle_memory"),
         ("e2e/cli/plugin_install_e2e_test.go", "lint test headless"),
         ("e2e/cli/e2e_test.go", "lint test headless"),
         ("e2e/cli/fixture_initialization_test.go", "lint test headless"),
@@ -190,9 +201,8 @@ def exercise(repo, results):
         (".github/workflows/desktop-designspec.yml", "full_designspec"),
     ):
         check(path, preview({path: "edit"}), expected)
-        if expected and not matches_github_paths(workflow_on(workflow)["push"]["paths"], [path]):
-            raise AssertionError(f"main push cannot reach detection for {path}")
-    check("push-recorder", preview({"tools/uipreview/plan.mjs": "edit"}), "lint test", EVENT_NAME="push")
+    batch = FULL + " compare audit docs_site linux_metadata release"
+    check("push-recorder", preview({"tools/uipreview/plan.mjs": "edit"}), batch, EVENT_NAME="push")
     planner = "tools/ci/pr_changes.py"
     check("planner", preview({planner: (ROOT / planner).read_text() + "\n"}), FULL + " compare audit")
     root = DESKTOP + " desktop_e2e"
@@ -222,7 +232,7 @@ def exercise(repo, results):
     check("removed-registered", preview({CASE: None}), None)
     check("extra", preview({CASE: case}), "desktop_e2e desktop_idle_memory", extra="sheet-motion")
     # A stale purpose still selects the correct case. Smoke alone cannot detect the stale table.
-    catalog = next(s["run"] for s in jobs["changes"]["steps"] if s.get("id") == "catalog")
+    catalog = next(s["run"] for s in jobs["rules"]["steps"] if s.get("id") == "catalog")
     subprocess.run(["bash", "-ec", catalog], cwd=repo, timeout=10, check=True)
     check("stale-catalog", preview({CASE: case.replace("# Purpose:", "# Purpose: Changed", 1), PAGE: "edit"}),
           "desktop_e2e desktop_idle_memory", extra="sheet-motion")
@@ -243,15 +253,37 @@ def exercise(repo, results):
     check("multiple-rules-responses", event, None, RULES="[]\n[]")
     check("empty-rule-type", event, None, RULES='[{"type":""}]')
     check("bad-group", event, None, EVENT_NAME="merge_group", GROUP_BASE="0" * 40)
-    check("manual", event, FULL + " audit", EVENT_NAME="workflow_dispatch")
-    check("push-no-base", event, FULL, EVENT_NAME="push", PUSH_BEFORE="0" * 40)
-    check("push-bad-base", event, FULL, EVENT_NAME="push", PUSH_BEFORE="1" * 40)
+    isolated = ",".join(sorted(p.stem for p in (repo / CASE).parent.glob("*.txtar")
+                               if not any(line.startswith("# Environment:") and line.strip() != "# Environment: isolated"
+                                          for line in p.read_text().splitlines())))
+    for name, trigger, boundary in (("manual", "workflow_dispatch", ""), ("schedule", "schedule", ""),
+                                    ("push-no-base", "push", "0" * 40), ("push-bad-base", "push", "1" * 40)):
+        check(name, event, batch, EVENT_NAME=trigger, BATCH_BASE=boundary, extra=isolated)
+        if results[name]["base"]:
+            raise AssertionError("unverified boundary passed to lint")
+    # A later merge restores the first case. Endpoint-only diffs would lose it.
+    second = CASE.replace("sheet-motion", "sheet-exit-stability")
+    git("restore", "--source", base, "--staged", "--worktree", "--", CASE)
+    put(second, (repo / second).read_text() + "\n")
+    git("add", second)
+    tip = git("commit-tree", git("write-tree"), "-p", event["HEAD_SHA"], "-m", "next PR")
+    git("checkout", "--detach", "-q", tip)
+    for trigger in ("push", "schedule", "workflow_dispatch"):
+        check(trigger + "-batch", dict(HEAD_SHA=tip), batch, EVENT_NAME=trigger,
+              extra="sheet-exit-stability,sheet-motion")
+        full = results[trigger + "-batch"]
+        off = {k for k, v in full["jobs"].items() if v["scope"] == "off"}
+        if (full["base"] != base or full["jobs"]["test_core"]["scope"] != "root"
+                or off != (set() if trigger == "push" else {"lint_runner"})
+                or json.loads(full["outputs"]["codeql_languages"]) !=
+                ["csharp", "go", "java-kotlin", "javascript-typescript", "python"]):
+            raise AssertionError(f"incomplete {trigger} batch")
     for name, before, after in (
         ("wrong-output", "steps.classify.outputs.test ", "steps.classify.outputs.lint "),
-        ("missing-shard", "shard: [1, 2]", "shard: [1]"),
+        ("missing-shard", "shard: [1, 2, 3, 4]", "shard: [1, 2, 3]"),
         ("duplicate-ui-shard", "shard: remaining", "shard: A-H"),
     ):
-        path = ".github/workflows/pr-checks.yml"
+        path = ".github/workflows/full-checks.yml"
         check(name, preview({path: WORKFLOW.read_text().replace(before, after)}), None)
     matched = {"docs_site": "docs-site/site\nname.ts", "release": "release/file", "linux_metadata": "packaging/linux/AppRun"}
     check("group-workflows", preview(dict.fromkeys(matched.values(), "x")),

@@ -1,14 +1,14 @@
 name: 'Docs Check'
-run-name: 'Docs check for ${{ github.head_ref }}'
 
 on:
   workflow_call:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - 'docs-site/**'
-      - '.github/workflows/docs-check.yml'
+    inputs:
+      source_sha:
+        type: string
+        required: false
+
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -20,6 +20,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
 
       - name: Install Bun
         uses: oven-sh/setup-bun@v2
@@ -27,9 +30,7 @@ jobs:
           bun-version: latest
 
       - name: Restore Bun dependencies
-        # PR 只读取 default branch 上由 cache-warmup 写入的 docs Bun cache。
-        # actions/cache 会在 miss 时自动保存,这里用 restore 子 action 避免
-        # 每个 refs/pull/*/merge 写出重复 cache 并挤掉 release 预热缓存。
+        # Reuse the default branch cache without saving partial restores.
         uses: actions/cache/restore@v4
         with:
           path: |

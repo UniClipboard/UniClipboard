@@ -21,6 +21,8 @@ paths:
   - app/desktop/internal/desktopui/bench_probe_noop.go
   - .github/workflows/desktop-benchmark.yml
   - .github/workflows/pr-checks.yml
+  - .github/workflows/batch-checks.yml
+  - .github/workflows/full-checks.yml
   - .github/workflows/unicd-memory-report.yml
   - tools/ci/unicd_memory_report.py
   - tools/ci/pr_changes.py
@@ -95,7 +97,7 @@ time. These include transport, so only the seven client medians determine
 the absolute verdict. Ten samples per format do not support a P95 claim.
 The fixture uses embedded adapters. It excludes service socket overhead,
 source application icon lookup, Internet latency and rendering in a paste
-target. The PR benchmark job runs this check with the service selection
+target. The batch benchmark job runs this check after the service memory gate
 and retains the checksummed evidence on failure.
 
 ## 现状
@@ -208,9 +210,11 @@ verdict and findings. Incomplete measurements fail and retain partial evidence.
 Inspect `candidate/<id>/1/report.json` for native details. Keep the system
 clipboard unchanged throughout a measurement.
 
-The `Bench memory (macOS ARM64)` job runs the selected workloads in order
-through `./bench`. Same-repository PRs use the disposable macOS VM. Fork PRs and merge groups use GitHub-hosted macOS. Either a service or Desktop memory selection includes
-Helper once, on PRs and merge groups. A complete service memory regression
+The [full workflow](../../.github/workflows/full-checks.yml) runs
+`Bench memory (macOS ARM64)` on GitHub-hosted `macos-15` for each
+[ten-PR batch](releases.md#ten-merged-prs). It runs service memory,
+clipboard latency, Helper memory and Desktop idle memory in order through
+`./bench`. A complete service memory regression
 gets one bounded retry because macOS memory runs can vary between
 identical virtual machines. The first failed run remains under `first/` in
 the artifact. A second regression fails the shared job. Execution failures
@@ -218,19 +222,11 @@ that do not produce a complete regression are not retried. Later selected
 checks still run after a measurement failure. Each check uploads its own
 evidence.
 
-After a non-cancelled PR checks run, the default-branch reporter updates
-one bot comment only for a unique open PR at the tested head. It checks the
-test report run and attempt, the head when present and the numeric counts.
-On success it also reads memory JSON by run ID and verifies its SHA-256. One table shows the peak physical footprint,
-limit, remaining headroom and report link for Engine (`unicd`), Helper and
-GUI. Values use decimal MB. Engine uses the highest of nine windows. Helper
-and GUI use their respective idle peaks. The expandable Engine section
-retains all nine windows, search P95 and recovery time.
-
-The reporter marks unmeasured processes as “Not measured”. A failed run or a run
-without memory artifacts shows the execution summary without a memory table.
-The workflow serializes updates by source repository and branch. Cancelled
-runs, stale heads and older or duplicate attempts cannot replace newer results.
+PRs and merge groups run Linux checks only. They produce no macOS
+measurements or `pr-test-report-<attempt>`. The default-branch reporter
+can still update a unique open PR at the tested head with the run status.
+It reports the missing execution report and has no memory table to show.
+Use the full workflow artifacts for measured values.
 
 ### macOS unicd memory gate
 
@@ -303,11 +299,7 @@ records a warning if `footprint -j` stalls. On tool failure, the snapshot
 labels totals from `proc_pid_rusage` and leaves region categories absent.
 The time series and budget checks use the same kernel samples in either case.
 
-The `Bench memory (macOS ARM64)` job selects this scenario for changes to
-production headless inputs, including the local DERP server, as well as
-the benchmark launcher, benchmark tools, source capture and Lua examples.
-The CLI mirror fixtures and Text Tools plugin alone do not select it.
-The job also runs on affected merge groups. GitHub uploads the
+GitHub uploads the
 `unicd-memory-gate` artifact even on failure. The root, `paired/` and
 `reconnect/` reports have their own checksum manifests. The `first/run-*/` and
 `retry/run-*/` directories contain the full benchmark and source hashes when
@@ -389,12 +381,7 @@ When a probe reports a new paint, the interval since the previous probe is
 treated as active because the probe retains the latest completed paint.
 The receipt records the peak during startup and the peak during later paints.
 The launch, role, window, build, and runtime diagnostics appear in the JSON receipt.
-PR checks select this workload for Desktop runtime and harness inputs,
-including the file clipboard in `internal/testboard`, benchmark tools, the
-benchmark launcher and source capture. The same rules apply to a merge
-group. Changes to Loopback or the sources used to build the CLI command
-or `tools/i18ncheck` select smoke without this workload. Either memory selection
-also schedules the Helper check. CI uploads the receipt and runtime samples
+The batch job uploads the Desktop idle memory receipt and runtime samples
 on failure as well as success.
 
 ## 不变量
@@ -424,7 +411,7 @@ on failure as well as success.
 | `tools/bench/ci/publish_pages.py`、`test_publish_pages.py` | GitHub Pages `/bench/` 目录纯标准库发布工具（`index.html`、`history.html`、`manifest.json`、30 轮归档裁剪与严格路径/XSS/CSP/git 隔离单测） |
 | `app/service/cmd/unicd/bench_probe.go` | `//go:build bench_probe` 纯标准库 `runtime/metrics` JSONL 探针（零 UI 依赖） |
 | `app/desktop/internal/desktophost/bench_probe.go`, `app/desktop/cmd/unic-helper/bench_probe.go`, `app/desktop/cmd/unic-desktop/bench_probe_views.go`, `app/desktop/internal/desktopui/bench_probe*.go` | Shared runtime counters under `bench_probe` and launcher-only window cache sampling |
-| `Makefile`, `.github/workflows/desktop-benchmark.yml` | Local CLI shortcut, CI memory checks, Parallels, lifecycle comparison and scheduled or manual cross-platform runs |
+| `Makefile`, `.github/workflows/desktop-benchmark.yml`, `.github/workflows/full-checks.yml` | Local CLI shortcut, CI memory checks, Parallels, lifecycle comparison and scheduled or manual cross-platform runs |
 
 ## 规格与背景
 

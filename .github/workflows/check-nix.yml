@@ -2,31 +2,10 @@ name: Nix flake check
 
 on:
   workflow_call:
-  pull_request:
-    paths:
-      - 'flake.nix'
-      - 'nix/**'
-      - 'go.mod'
-      - 'go.sum'
-      - 'packaging/linux/**'
-      - 'app/desktop/internal/appicons/**'
-      - 'app/desktop/boardui/assets/**'
-      - '.github/workflows/check-nix.yml'
-      - '!**/README*.md'
-      - '!**/AGENTS.md'
-  push:
-    branches: [main]
-    paths:
-      - 'flake.nix'
-      - 'nix/**'
-      - 'go.mod'
-      - 'go.sum'
-      - 'packaging/linux/**'
-      - 'app/desktop/internal/appicons/**'
-      - 'app/desktop/boardui/assets/**'
-      - '.github/workflows/check-nix.yml'
-      - '!**/README*.md'
-      - '!**/AGENTS.md'
+    inputs:
+      source_sha:
+        type: string
+        required: false
   workflow_dispatch:
   # Weekly: the flake has no flake.lock, so a nixpkgs change can break the
   # build with no change in this repository.
@@ -37,8 +16,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: check-nix-${{ github.ref }}
-  cancel-in-progress: true
+  group: check-nix-${{ inputs.source_sha || github.sha }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -49,6 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
       - name: Evaluate flake outputs

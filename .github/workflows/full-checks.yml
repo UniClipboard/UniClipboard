@@ -1,0 +1,816 @@
+name: Full checks
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      source_sha:
+        type: string
+        required: true
+      base_sha:
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+
+env:
+  DESKTOP_E2E_SMOKE_SHARDS: 4
+
+jobs:
+  changes:
+    name: Detect affected checks
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      docs_site: ${{ steps.classify.outputs.docs_site }}
+      linux_metadata: ${{ steps.classify.outputs.linux_metadata }}
+      release: ${{ steps.classify.outputs.release }}
+      base_sha: ${{ steps.classify.outputs.base_sha }}
+      preflight: ${{ steps.classify.outputs.preflight }}
+      integration: ${{ steps.classify.outputs.integration }}
+      lint: ${{ steps.classify.outputs.lint }}
+      test: ${{ steps.classify.outputs.test }}
+      audit: ${{ steps.classify.outputs.audit }}
+      compare: ${{ steps.classify.outputs.compare }}
+      headless: ${{ steps.classify.outputs.headless }}
+      unicd_memory: ${{ steps.classify.outputs.unicd_memory }}
+      desktop_idle_memory: ${{ steps.classify.outputs.desktop_idle_memory }}
+      desktop_e2e: ${{ steps.classify.outputs.desktop_e2e }}
+      desktop_e2e_extra_cases: ${{ steps.classify.outputs.desktop_e2e_extra_cases }}
+      desktop_race_only: ${{ steps.classify.outputs.desktop_race_only }}
+      desktop_ui: ${{ steps.classify.outputs.desktop_ui }}
+      full_designspec: ${{ steps.classify.outputs.full_designspec }}
+      codeql_languages: ${{ steps.classify.outputs.codeql_languages }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Classify changed files
+        id: classify
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BATCH_BASE: ${{ inputs.base_sha }}
+          HEAD_SHA: ${{ inputs.source_sha || github.sha }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_CHECKS_FULL: ${{ vars.PR_CHECKS_FULL }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          base=''
+          args=()
+          case "$EVENT_NAME" in
+            pull_request)
+              base="$PR_BASE_SHA"
+              test -n "$base"
+              args+=(--pull-request --pr-head "$PR_HEAD_SHA" --changed-files "$CHANGED_FILES")
+              branch="$(jq -nr --arg ref "$PR_BASE_REF" '$ref | @uri')"
+              rules="$(gh api "repos/$GITHUB_REPOSITORY/rules/branches/$branch")"
+              jq -se 'length == 1 and (.[0] | type == "array" and
+                all(.[]; .type | type == "string" and length > 0))' <<< "$rules" >/dev/null
+              if jq -e 'any(.[]; .type == "merge_queue")' <<< "$rules" >/dev/null; then
+                args+=(--preflight)
+              fi
+              ;;
+            merge_group)
+              test -n "$GROUP_BASE"
+              base="$GROUP_BASE"
+              args+=(--merge-group)
+              ;;
+            push|schedule|workflow_dispatch)
+              base="$BATCH_BASE"
+              args+=(--batch)
+              ;;
+            *) exit 1 ;;
+          esac
+          printf 'Base: %s\nCandidate: %s\nTree: %s\n' "${base:-none}" "$HEAD_SHA" "$(git rev-parse 'HEAD^{tree}')"
+          if [[ -n "$base" ]]; then
+            args+=(--base "$base")
+          else
+            args+=(--all)
+          fi
+          python3 -B tools/ci/pr_changes.py "${args[@]}" --head "$HEAD_SHA" \
+            --discover --github-output "$GITHUB_OUTPUT" --plan "$RUNNER_TEMP/pr-checks-plan.json"
+      - name: Retain selection evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-checks-plan-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pr-checks-plan.json
+          retention-days: 14
+          if-no-files-found: error
+
+  rules:
+    name: Verify PR rules and Desktop catalogue
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Verify PR check trigger rules
+        run: |
+          python3 -B -m unittest tools/ci/pr_changes_test.py
+          python3 -B tools/ci/pr_checks_e2e.py
+          python3 -B tools/ci/pr_batch_e2e.py
+          python3 -B tools/ci/pr_impact_e2e.py
+      - name: Check Desktop E2E catalogue
+        id: catalog
+        run: python3 -B app/desktop/e2e/run.py catalog --check
+
+  controls:
+    name: Verify selection and evidence controls
+    needs: changes
+    if: needs.changes.outputs.compare == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Exercise ownership, execution and failure controls
+        run: |
+          python3 -B tools/ci/pr_selection_e2e.py
+          python3 -B tools/ci/pr_evidence_e2e.py
+          python3 -B tools/ci/pr_audit_e2e.py
+
+  repository_docs:
+    needs: changes
+    uses: ./.github/workflows/repo-docs-check.yml
+    with:
+      source_sha: ${{ inputs.source_sha || github.sha }}
+      base_sha: ${{ needs.changes.outputs.base_sha }}
+
+  codeql:
+    needs: changes
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    uses: ./.github/workflows/codeql.yml
+    with:
+      source_sha: ${{ inputs.source_sha || github.sha }}
+      languages: ${{ needs.changes.outputs.codeql_languages }}
+
+  schema_check:
+    name: PR schema check
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Verify released SQLite schema fingerprints
+        run: go test ./internal/store -run '^TestReleasedSchemaSteps$' -count=1
+
+  lint_runner:
+    needs: changes
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 2
+    outputs:
+      runner: ${{ steps.local_linux.outputs.runner }}
+    steps:
+      - name: Check Ubuntu availability for protected main
+        if: github.repository == 'UniClipboard/UniClipboard' && github.ref == 'refs/heads/main' && github.ref_protected && inputs.source_sha == github.sha
+        id: local_linux
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WINDOWS_RUNNER_STATUS_TOKEN }}
+        run: |
+          if [[ -n "$GH_TOKEN" ]] && timeout 20s gh api "repos/$GITHUB_REPOSITORY/actions/runners?per_page=100" --paginate --slurp |
+            jq -e 'any(.[].runners[]; .name == "uniclipboard-ubuntu-x64-e-03" and .os == "Linux" and
+              .status == "online" and .busy == false and any(.labels[]; .name == "uniclipboard-ubuntu-x64"))' >/dev/null; then
+            echo 'runner=uniclipboard-ubuntu-x64' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Using GitHub-hosted Ubuntu'
+          fi
+  lint:
+    name: Lint
+    needs: [changes, lint_runner]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.lint == 'true' }}
+    runs-on: ${{ needs.lint_runner.outputs.runner || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: ${{ runner.environment == 'github-hosted' }}
+      - name: Check the local linter against the repository pin
+        id: local_lint
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          pin=$(<.golangci-lint-version)
+          if golangci-lint --version 2>/dev/null | grep -Fq "version ${pin#v} "; then
+            echo 'mode=none' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version-file: .golangci-lint-version
+          install-mode: ${{ steps.local_lint.outputs.mode || 'binary' }}
+          skip-cache: ${{ runner.environment == 'self-hosted' }}
+      - name: Strict Go best-practices lint (changed lines)
+        if: needs.changes.outputs.base_sha != ''
+        env:
+          BASE_SHA: ${{ needs.changes.outputs.base_sha }}
+        run: |
+          test -n "$BASE_SHA"
+          golangci-lint run -c .golangci-strict.yml --new-from-rev="$BASE_SHA" ./...
+      - name: Check formatting
+        run: golangci-lint fmt --diff --diff-colored=false
+
+  test_core:
+    name: Go race tests
+    needs: changes
+    if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.test == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Verify dependencies
+        run: go mod verify
+      - &install_cjk_fonts
+        name: Install CJK font for desktop UI pixel tests
+        uses: ./tools/ci/pr_linux
+      - name: Select race packages and check Desktop consumers
+        id: packages
+        shell: bash
+        env:
+          DESKTOP_RACE_ONLY: ${{ needs.changes.outputs.desktop_race_only }}
+        run: |
+          scope=root
+          list="$RUNNER_TEMP/go-packages.txt"
+          : > "$list"
+          if [[ "$DESKTOP_RACE_ONLY" == true ]]; then
+            module="$(go list -m -f '{{.Path}}')"
+            test -n "$module"
+            go list -race -f '{{.ImportPath}} {{.Incomplete}}{{range .Imports}} {{.}}{{end}}{{range .TestImports}} {{.}}{{end}}{{range .XTestImports}} {{.}}{{end}}' ./... > "$RUNNER_TEMP/imports"
+            # TestPreviewPagesStayInSync reads Desktop sources without importing them.
+            scope=$(awk -v desktop="$module/app/desktop" -v recorder="$module/tools/uipreview/cmd/recorder" -v list="$list" '
+              function inside(p) { return p == desktop || index(p, desktop "/") == 1 }
+              $2 != "false" { bad = 1 }
+              inside($1) && $1 != desktop "/internal/desktopui" { haveDesktop = 1 }
+              $1 == recorder { haveRecorder = 1 }
+              !inside($1) { for (i = 3; i <= NF; i++) if (inside($i)) outside = 1 }
+              { packages[NR] = $1 }
+              END {
+                if (bad || !haveDesktop || !haveRecorder) exit 1
+                for (i = 1; i <= NR; i++)
+                  if ((outside || inside(packages[i]) || packages[i] == recorder) && packages[i] != desktop "/internal/desktopui")
+                    print packages[i] > list
+                print outside ? "root (outside Desktop importer)" : "desktop"
+              }
+            ' "$RUNNER_TEMP/imports")
+          elif [[ "$DESKTOP_RACE_ONLY" == false ]]; then
+            go list -race ./... | grep -v '/app/desktop/internal/desktopui$' > "$list"
+          else
+            exit 1
+          fi
+          test -s "$list"
+          printf 'Original race scope: %s (%s packages)\n' "$scope" "$(wc -l < "$list")" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pr-checks-plan-*
+          path: ${{ runner.temp }}/plans
+      - name: Test with race detector
+        if: "!cancelled() && steps.packages.outcome == 'success'"
+        run: |
+          python3 -B tools/ci/pr_evidence.py planned core "$RUNNER_TEMP/plans" \
+            "$RUNNER_TEMP/receipt.json" "$RUNNER_TEMP/go-packages.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr-receipt-core-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/receipt.json
+          if-no-files-found: error
+          retention-days: 14
+
+  audit:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.audit == 'true' }}
+    uses: ./.github/workflows/go-race-audit.yml
+    with:
+      source_sha: ${{ inputs.source_sha || github.sha }}
+
+  compare:
+    name: Compare proposed race packages
+    needs: changes
+    if: needs.changes.outputs.compare == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - *install_cjk_fonts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pr-checks-plan-*
+          path: ${{ runner.temp }}/plans
+      - name: Run the proposed subset without test result caching
+        run: python3 -B tools/ci/pr_evidence.py planned compare "$RUNNER_TEMP/plans" "$RUNNER_TEMP/receipt.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr-receipt-compare-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/receipt.json
+          if-no-files-found: error
+          retention-days: 14
+
+  build_ui:
+    name: Build Desktop UI race binary
+    needs: changes
+    if: >-
+      ${{ needs.changes.outputs.integration == 'true' &&
+          (needs.changes.outputs.desktop_ui == 'true' || needs.changes.outputs.full_designspec == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Compile the UI tests once for this candidate
+        run: go test -race -c -o "$RUNNER_TEMP/desktopui.test" ./app/desktop/internal/desktopui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktopui-race-${{ inputs.source_sha || github.sha }}
+          path: ${{ runner.temp }}/desktopui.test
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  desktop_ui_race:
+    name: Desktop UI race tests (${{ matrix.shard }})
+    needs: [changes, build_ui]
+    if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.desktop_ui == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: A-H
+            test_regex: '^Test[A-H]'
+            skip_regex: '^TestDesignSpec'
+          - shard: remaining
+            test_regex: '.'
+            skip_regex: '^(Test[A-H]|TestDesignSpec)'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - *install_cjk_fonts
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktopui-race-${{ inputs.source_sha || github.sha }}
+          path: ${{ runner.temp }}
+      - name: Test Desktop UI with race detector
+        run: python3 -B tools/ci/pr_evidence.py ui "ui-${{ matrix.shard }}" "$RUNNER_TEMP/receipt.json" '${{ matrix.skip_regex }}' '${{ matrix.test_regex }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr-receipt-ui-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/receipt.json
+          if-no-files-found: error
+          retention-days: 14
+
+  desktop_designspec:
+    needs: [changes, build_ui]
+    if: >-
+      ${{ needs.changes.outputs.integration == 'true' &&
+          (needs.changes.outputs.desktop_ui == 'true' || needs.changes.outputs.full_designspec == 'true') }}
+    uses: ./.github/workflows/desktop-designspec.yml
+    with:
+      source_sha: ${{ inputs.source_sha || github.sha }}
+      receipts: true
+      full: ${{ needs.changes.outputs.full_designspec == 'true' }}
+
+  test:
+    name: Test
+    needs: [changes, test_core, desktop_ui_race, desktop_designspec]
+    if: >-
+      always() && needs.changes.outputs.integration == 'true' &&
+      (needs.changes.outputs.test == 'true' || needs.changes.outputs.full_designspec == 'true')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify race tests and design specification shards
+        env:
+          CORE_EXPECTED: ${{ needs.changes.outputs.test == 'true' && 'success' || 'skipped' }}
+          CORE_RESULT: ${{ needs.test_core.result }}
+          DESKTOP_UI_EXPECTED: ${{ needs.changes.outputs.desktop_ui == 'true' && 'success' || 'skipped' }}
+          DESKTOP_UI_RESULT: ${{ needs.desktop_ui_race.result }}
+          DESIGNSPEC_EXPECTED: ${{ (needs.changes.outputs.desktop_ui == 'true' || needs.changes.outputs.full_designspec == 'true') && 'success' || 'skipped' }}
+          DESIGNSPEC_RESULT: ${{ needs.desktop_designspec.result }}
+        run: |
+          test "$CORE_RESULT" = "$CORE_EXPECTED"
+          test "$DESKTOP_UI_RESULT" = "$DESKTOP_UI_EXPECTED"
+          test "$DESIGNSPEC_RESULT" = "$DESIGNSPEC_EXPECTED"
+
+  headless:
+    name: Production headless E2E
+    needs: changes
+    if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.headless == 'true'
+    runs-on: ubuntu-latest
+    container: golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Trust the checked-out repository for container builds
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Verify production binaries without a display
+        run: env -u DISPLAY -u WAYLAND_DISPLAY make headless-e2e
+      - name: Test the Text Tools module used by headless acceptance
+        run: GOWORK=off go -C plugins/examples/texttools test -mod=readonly -race -count=1 ./...
+      - name: Verify SQLite profile upgrades and offline Relay delivery
+        run: make relay-upgrade-e2e
+      - name: Verify plugin install fallback after a mirror download interruption
+        env:
+          UNIC_E2E: "1"
+        run: env -u DISPLAY -u WAYLAND_DISPLAY go test ./e2e/cli -run '^TestPluginInstallFallsBackAfterInterruptedMirrorArchive$' -count=1 -v
+      - name: Verify v1 tag and color migration
+        env:
+          UNIC_MIGRATION_TAGS_E2E: "1"
+          UNIC_MIGRATION_TAGS_ARTIFACTS: ${{ github.workspace }}/.cache/0015-acceptance/migration
+        run: env -u DISPLAY -u WAYLAND_DISPLAY go test ./e2e/headless -run '^TestProductionMigrationTags$' -count=1 -v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: headless-acceptance
+          path: |
+            .cache/0015-acceptance
+            .cache/relay-upgrade
+          include-hidden-files: true
+
+  bench_memory:
+    name: Bench memory (macOS ARM64)
+    needs: changes
+    if: needs.changes.outputs.unicd_memory == 'true' || needs.changes.outputs.desktop_idle_memory == 'true'
+    runs-on: macos-15
+    timeout-minutes: 55
+    env:
+      TMPDIR: /private/tmp
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        id: setup
+        with:
+          go-version-file: go.mod
+          cache: ${{ runner.environment == 'github-hosted' }}
+      - name: Measure service.memory-gate
+        if: needs.changes.outputs.unicd_memory == 'true'
+        timeout-minutes: 38
+        shell: bash
+        run: |
+          set -uo pipefail
+          root=.build/bench/unicd-memory-gate
+          first="$root/first"
+          retry="$root/retry"
+          mkdir -p "$root"
+
+          set +e
+          ./bench run service.memory-gate --output "$first" --json >"$root/first.json" 2>"$root/first.log"
+          first_status=$?
+          set -e
+          if (( first_status == 0 )); then
+            printf '%s\n' "$first" >"$root/selected"
+            cat "$root/first.log"
+            cat "$root/first.json"
+            exit 0
+          fi
+
+          cat "$root/first.log" >&2
+          cat "$root/first.json"
+          if ! jq -e '.complete == true and .verdict == "regression"' "$root/first.json" >/dev/null; then
+            exit "$first_status"
+          fi
+
+          echo 'service.memory-gate returned one complete regression. Retrying once and retaining the first artifact.' >&2
+          set +e
+          ./bench run service.memory-gate --output "$retry" --json >"$root/retry.json" 2>"$root/retry.log"
+          retry_status=$?
+          set -e
+          cat "$root/retry.log" >&2
+          cat "$root/retry.json"
+          if (( retry_status != 0 )); then
+            exit "$retry_status"
+          fi
+          printf '%s\n' "$retry" >"$root/selected"
+      - name: Export checksummed receipts for the default-branch PR reporter
+        if: always() && needs.changes.outputs.unicd_memory == 'true'
+        run: |
+          root=.build/bench/unicd-memory-gate
+          selected=''
+          if [[ -f "$root/selected" ]]; then
+            selected=$(<"$root/selected")
+          else
+            for candidate in "$root/retry" "$root/first"; do
+              if compgen -G "$candidate/run-*/candidate/service.memory-gate/1/report.json" >/dev/null; then
+                selected="$candidate"
+                break
+              fi
+            done
+          fi
+          if [[ -z "$selected" ]]; then
+            echo 'No service.memory-gate receipt was produced.' >&2
+            exit 0
+          fi
+          receipts=("$selected"/run-*/candidate/service.memory-gate/1)
+          if (( ${#receipts[@]} != 1 )); then
+            echo "Expected one service.memory-gate receipt under $selected, found ${#receipts[@]}." >&2
+            exit 1
+          fi
+          receipt=${receipts[0]}
+          if [[ -f "$receipt/SHA256SUMS" ]]; then
+            cp "$receipt/"{report.json,SHA256SUMS} "$root/"
+          fi
+          for part in paired reconnect; do
+            if [[ -d "$receipt/$part" ]]; then
+              cp -R "$receipt/$part" "$root/"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always() && needs.changes.outputs.unicd_memory == 'true'
+        with:
+          name: unicd-memory-gate
+          overwrite: true
+          path: .build/bench/unicd-memory-gate
+          retention-days: 14
+      - name: Measure service.clipboard-latency
+        if: "!cancelled() && steps.setup.outcome == 'success' && needs.changes.outputs.unicd_memory == 'true'"
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=.build/bench/clipboard-latency
+          mkdir -p "$root"
+          ./bench run service.clipboard-latency --output "$root" --json | tee "$root/result.json"
+          jq -se 'length == 1 and (.[0] |
+            .status == "ok" and .complete == true and .verdict == "within_limits" and
+            .completed == ["service.clipboard-latency"] and .skipped == {})' "$root/result.json"
+          cd "$root"/run-*
+          shasum -a 256 -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always() && needs.changes.outputs.unicd_memory == 'true'
+        with:
+          name: clipboard-latency
+          overwrite: true
+          path: .build/bench/clipboard-latency
+          if-no-files-found: error
+          retention-days: 14
+      # Either the service or Desktop selection exercises the resident Helper.
+      - uses: actions/setup-python@v6
+        if: "!cancelled() && steps.setup.outcome == 'success' && runner.environment == 'github-hosted'"
+        id: helper_python
+        with:
+          python-version: '3.13'
+      - name: Measure desktop.helper-memory
+        if: "!cancelled() && steps.setup.outcome == 'success' && (runner.environment == 'self-hosted' || steps.helper_python.outcome == 'success')"
+        timeout-minutes: 6
+        run: ./bench run desktop.helper-memory --output .build/bench/desktop-helper-memory --json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-helper-memory
+          overwrite: true
+          path: .build/bench/desktop-helper-memory
+          if-no-files-found: error
+          retention-days: 14
+      - name: Measure desktop.idle-memory
+        if: "!cancelled() && steps.setup.outcome == 'success' && needs.changes.outputs.desktop_idle_memory == 'true'"
+        timeout-minutes: 12
+        run: ./bench run desktop.idle-memory --output .build/bench/desktop-idle-memory --json
+      - uses: actions/upload-artifact@v4
+        if: always() && needs.changes.outputs.desktop_idle_memory == 'true'
+        with:
+          name: desktop-idle-memory
+          overwrite: true
+          path: .build/bench/desktop-idle-memory
+          retention-days: 14
+
+  build_smoke:
+    name: Build Desktop smoke programs
+    needs: changes
+    if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.desktop_e2e == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Prepare the native dependencies for the smoke runners
+        timeout-minutes: 5
+        uses: ./tools/ci/pr_linux
+        with:
+          profile: desktop
+      - run: python3 -B app/desktop/e2e/run.py build --out "$RUNNER_TEMP/smoke"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-smoke-build-${{ inputs.source_sha || github.sha }}
+          path: ${{ runner.temp }}/smoke
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  desktop-e2e:
+    name: Desktop E2E smoke (${{ matrix.shard }})
+    needs: [changes, build_smoke]
+    if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.desktop_e2e == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Install native display and recording dependencies
+        timeout-minutes: 5
+        uses: ./tools/ci/pr_linux
+        with:
+          profile: desktop
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-smoke-build-${{ inputs.source_sha || github.sha }}
+          path: ${{ runner.temp }}/smoke
+      - name: Execute the Desktop smoke suite
+        env:
+          UNIC_DESKTOP_E2E_PREBUILT: ${{ runner.temp }}/smoke
+          INCLUDE_CASES: ${{ needs.changes.outputs.desktop_e2e_extra_cases }}
+        run: xvfb-run -a -s '-screen 0 1600x1000x24' make desktop-e2e SUITE=smoke SHARD="${{ matrix.shard }}/$DESKTOP_E2E_SMOKE_SHARDS" INCLUDE_CASES="$INCLUDE_CASES"
+      - name: Read the native case results
+        if: always()
+        run: python3 -B tools/ci/pr_evidence.py smoke "smoke-${{ matrix.shard }}" "$RUNNER_TEMP/receipt.json" .build/desktop-e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr-receipt-smoke-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/receipt.json
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-e2e-smoke-evidence-${{ matrix.shard }}
+          path: .build/desktop-e2e
+          include-hidden-files: true
+          retention-days: 7
+          overwrite: true
+
+
+  docs_site:
+    needs: changes
+    if: needs.changes.outputs.docs_site == 'true'
+    uses: ./.github/workflows/docs-check.yml
+    with:
+      source_sha: ${{ inputs.source_sha || github.sha }}
+
+  linux_metadata:
+    needs: changes
+    if: needs.changes.outputs.linux_metadata == 'true'
+    uses: ./.github/workflows/check-linux-metadata.yml
+    with:
+      source_sha: ${{ inputs.source_sha || github.sha }}
+
+  release:
+    needs: changes
+    if: needs.changes.outputs.release == 'true'
+    uses: ./.github/workflows/release-checks.yml
+    with:
+      source_sha: ${{ inputs.source_sha || github.sha }}
+
+  report:
+    name: Verify PR test evidence
+    permissions:
+      actions: read
+      contents: read
+    if: always()
+    needs:
+      - changes
+      - rules
+      - controls
+      - repository_docs
+      - codeql
+      - schema_check
+      - lint_runner
+      - lint
+      - test_core
+      - compare
+      - audit
+      - build_ui
+      - desktop_ui_race
+      - desktop_designspec
+      - test
+      - headless
+      - bench_memory
+      - build_smoke
+      - desktop-e2e
+      - docs_site
+      - linux_metadata
+      - release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pr-*
+          path: ${{ runner.temp }}/evidence
+      - name: Read attempt timings and completed job identities
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" \
+            | jq '[.[].jobs[] | {name,status,conclusion,run_attempt,created_at,started_at,completed_at}]' > "$RUNNER_TEMP/jobs.json"
+      - name: Check job outcomes, shards and tests
+        if: always()
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          FULL_JOB_PREFIX: ${{ inputs.source_sha && 'full / ' || '' }}
+          JOBS_JSON: ${{ runner.temp }}/jobs.json
+        run: python3 -B tools/ci/pr_evidence.py report "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/report"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr-test-report-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/report
+          if-no-files-found: error
+          retention-days: 14

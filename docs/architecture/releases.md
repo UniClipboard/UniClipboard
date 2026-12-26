@@ -34,6 +34,11 @@ paths:
   - .github/workflows/build-desktop-test.yml
   - .github/workflows/package-acceptance.yml
   - .github/workflows/pr-checks.yml
+  - .github/workflows/batch-checks.yml
+  - .github/workflows/full-checks.yml
+  - .github/workflows/docs-check.yml
+  - .github/workflows/go-race-audit.yml
+  - app/desktop/e2e/install-ubuntu-deps.sh
   - .github/workflows/pr-checks-audit.yml
   - .agents/skills/unic-pr-checks-audit
   - .github/workflows/react-doctor.yml
@@ -117,16 +122,15 @@ cat icon on Android and iOS. Android also supplies adaptive and monochrome
 layers. Production builds use the IDs from `release/products.toml` and the
 black and white icon from `app/expo/app.json`.
 
-**Mobile build and acceptance** runs the mobile binding and Engine boundary
-checks and Expo bundle verification on matching pull requests. Pull requests
-that change Expo, the shared mobile runner or the workflow also run the Android
-demo `shell` suite. The Android job enables transition animations for the
+[Mobile build and acceptance](../../.github/workflows/check-expo.yml) runs
+for each ten-PR batch, weekly and on manual dispatch. It verifies mobile
+bindings, the Engine boundary and Expo bundles. It runs the native suite
+on iOS and Android and the demo `shell` suite on Android.
+The Android job enables transition animations for the
 demo suite and checks five paired-device sheet openings in the `shell`
 recording with [DesignSpec](../../app/expo/e2e/README.md#android-device-sheet).
 The native artifacts include the video and `device-sheet.json`.
-Matching pushes to `main`, scheduled runs, and manual
-dispatches run the demo suite and build both Engine-enabled apps for `live`,
-`v1` and `migration` acceptance. CI uploads native receipts and Expo bundle
+CI uploads native receipts and Expo bundle
 verification artifacts separately.
 
 The iOS live suite gives XCTest runner preparation seven minutes for the cold
@@ -388,8 +392,8 @@ artifact names.
 The changelog job accepts the Lody GitHub App by account ID for scheduled Daily
 Alpha runs from this repository's `main` branch. Manual preparation uses the
 Codex Action's default repository write-access check.
-The [pinned DevLoop Action](../../.github/workflows/prepare-release.yml) with `operation: daily-alpha` accepts Daily Alpha from the release workflow without human approval. It requests a merge at the exact prepared head after **PR
-checks** and **Release checks** pass. Failed checks or a changed head stop the
+The [pinned DevLoop Action](../../.github/workflows/prepare-release.yml) with `operation: daily-alpha` accepts Daily Alpha from the release workflow without human approval. It requests a merge at the exact prepared head after both
+**PR checks** and **Release checks** pass. Failed checks or a changed head stop the
 automatic merge. GitHub's branch rules still apply. Desktop follows its joint
 CLI release flow, Android follows its GitHub and Alpha updater delivery flow,
 and iOS follows its TestFlight and GitHub delivery flow.
@@ -402,7 +406,7 @@ When a release PR from the repository is merged into the default branch, **Relea
 - `android` -> `release-android.yml` (`channel`, `publish=true`, `expected_source=<merge_commit_sha>`)
 - `ios` -> `release-ios.yml` (`channel`, `publish=true`, `expected_source=<merge_commit_sha>`)
 
-Keep the existing SQLite schema fingerprints fixed. When adding a migration, run `go test ./internal/store -run '^TestReleasedSchemaSteps$'`. Review the schema for the new step and append the fingerprint printed by the test to [the baseline](../../internal/store/testdata/released_schema_digests.json). The headless PR checks also run `make relay-upgrade-e2e` and upload its delivery receipts.
+Keep the existing SQLite schema fingerprints fixed. When adding a migration, run `go test ./internal/store -run '^TestReleasedSchemaSteps$'`. Review the schema for the new step and append the fingerprint printed by the test to [the baseline](../../internal/store/testdata/released_schema_digests.json). The batch headless checks also run `make relay-upgrade-e2e` and upload its delivery receipts.
 
 ### Joint CLI and Desktop delivery
 
@@ -474,7 +478,7 @@ Homebrew Cask retains its Git submission path. If workflow files differ, it requ
 
 WinGet declares the schema for each manifest type and validates the complete set on Windows before submission. The Chocolatey package declares the required `clipboard`, `clipboard-manager` and `sync` tags. Snap repackages the accepted Debian artifact, excludes its host launcher symlink, and checks the finished archive before upload. The Snap command points directly to the packaged Desktop executable.
 
-The AUR source recipe follows main and uses its checked-in CLI lock. The CLI publication job checks both Linux targets and proposes a compatible newer lock when shared sources differ. The Release checks workflow on a lock PR checks the merge preview against both target packages and runs an Arch source build pinned to the PR head. A maintainer reviews and merges the lock. Preview dispatches pin the workflow commit. Download or integrity errors stop recovery.
+The AUR source recipe follows main and uses its checked-in CLI lock. The CLI publication job checks both Linux targets and proposes a compatible newer lock when shared sources differ. A maintainer reviews and merges the lock. On a direct `main` push that changes the CLI lock in `release/products.toml`, **Release checks** verifies the lock and runs the Arch source build against the pushed revision. Preview dispatches pin the workflow commit. Download or integrity errors stop recovery.
 
 Stable source delivery pins makepkg to the same main commit used for both CLI checks. It restores the rolling branch in the public PKGBUILD and .SRCINFO while preserving the computed package version. On a shared-source mismatch it tries newer published CLI builds in descending version order. If none fits, it requests a standalone CLI Alpha release PR, subject to review. If main changes again during that CLI build, the standalone CLI workflow rechecks the pending source request. Only a reviewed CLI PR can start another build. A deferred source job records an `aur-waiting-<identity>` artifact and fails explicitly. On a main lock change, `aur_resume.py` checks the current Stable identity and the originating AUR workflow, then dispatches `source_only` with the original joint run and attempt. A newer `aur-published-<identity>` receipt or an active AUR source job for the same request suppresses recovery. The normal delivery checks still apply. If the waiting marker expires, manual dispatch still requires the joint run’s original Desktop promotion receipt and native acceptance records. Stop if those records are unavailable.
 
@@ -605,16 +609,9 @@ Joint Alpha releases, including releases triggered by merging the daily release 
 `build-desktop.yml` verifies the exact CLI lock against the selected source before it starts the six native build jobs. A target failure cancels queued and running targets. The workflow requires all six targets to succeed. Explicit distribution mode imports an ephemeral Apple keychain, signs the Desktop payload, submits a copied bundle to Apple notarization and staples the accepted ticket before final archive hashing, and signs, notarizes and staples the `ULFO` DMG container (`--notarize-container`). Credentials stay in the ephemeral keychain. Cleanup runs after failure as well as success.
 Native package smoke keeps version inspection state-free, then explicitly initializes its isolated CLI profile with `unic migrate --initialize-empty --json` before shared-configuration IPC. Discovery HOME, XDG and Windows profile paths remain private. Portable and explicit data directories initialize independently; there is no gate bypass or direct receipt write. Disposable DEB lifecycle acceptance initializes before its first business command and verifies that the receipt survives upgrade and removal.
 
-The primary PR Desktop suite uses the same Ubuntu 24.04 and native GTK 4.14 runtime baseline as the native Linux acceptance workflow. It installs display and recording tools. PR checks run the smoke suite and modified isolated cases in two shards. The nightly workflow runs the full suite in six shards. The runner records a separate evidence artifact for each shard.
-
 The package workflow runs nonvisual packaging and signed-update checks on six targets.
 Linux also checks the DEB lifecycle in pinned Debian 13 (Trixie) containers with GTK 4.14 or later.
-Direct pull requests compare the original PR paths with the merge preview. A mismatch selects all six targets.
-Git counts a rename once and reports both paths for platform selection.
-A PR that changes only `dispatch-package-releases.yml` runs the classifier and GitHub Release checks
-without platform builds. Editing this page in the same PR preserves that selection. Platform-specific assets select both architectures of each
-affected platform. Shared or unknown inputs, incomplete diffs, manual runs and reusable
-calls retain all six targets. The package receipts record observed results. These checks do not publish.
+Batch and manual runs select all six targets. The package receipts record observed results. These checks do not publish.
 
 ### Native application updates
 
@@ -823,54 +820,141 @@ Rerun a failed notification job to skip completed comments. The
 
 ### PR check trigger boundaries
 
-PR checks classifies the full merge-preview diff and runs the repository documentation check on every pull request. Changes limited to release metadata and changelogs also run the release checks. They normally skip the Go race tests, independent race audit and Desktop jobs.
+The [PR checks workflow](../../.github/workflows/pr-checks.yml) runs two Linux jobs for
+pull requests and merge groups. Repository docs verification also runs on
+PR description edits. **Linux fast checks** has a five-minute limit.
+[The quick runner](../../tools/ci/pr_quick.py) verifies the checkout and
+PR preview parents, compares the original and preview path sets and checks
+the event file count. A mismatch fails the check. Refresh the preview
+before retrying. Merge groups use the diff from their verified base.
 
-| Workflow | File | Trigger scope |
-|---|---|---|
-| PR checks | `.github/workflows/pr-checks.yml` | All pull requests and merge groups. Classification gates Lint, Go race tests, production headless E2E, the [unified service and Desktop memory checks](desktop-benchmark.md#fixed-native-memory-checks), the [clipboard latency gate](desktop-benchmark.md#clipboard-latency-gate), and two-shard Desktop E2E smoke plus changed isolated cases. Pushes to `main` use path filters. Manual dispatch runs all core checks. Full Desktop E2E, DesignSpec, and native acceptance also run nightly. |
-| React Doctor | `.github/workflows/react-doctor.yml` | Advisory scan for PRs that change Expo, the BoardUI React reference, the docs-site application, or the workflow itself. PR path filters skip README and AGENTS files, docs-site content, and public assets. Every push to `main` runs a full scan. |
-| CodeQL | `.github/workflows/codeql.yml` | PR checks on `main` select languages by source extension and skip analysis for documentation or release metadata alone. Unclassified changes select all languages. Matching pushes to `main`, weekly runs, and manual runs use the full matrix. |
-| Build CLI | `.github/workflows/build-cli.yml` | Builds and accepts complete candidates on matching pushes to `main`, manual runs, and release calls. |
-| Package process acceptance | `.github/workflows/package-acceptance.yml` | The ARM64 macOS packaging job uses a disposable VM for same-repository PRs and a hosted runner for forks. When the matrix selects macOS ARM64, a separate GitHub-hosted macOS job runs signed update acceptance so LaunchServices can restart the restored app and record its build. Runs independently on PRs that change Desktop packaging, installers, updaters, app icons/license assets, the Desktop release-note template, Desktop packaging/release workflows, or `tools/ci/pr_changes.py`. Direct PRs classify the merge-preview diff to run the classifier and `github-release` with zero platform builds for a dispatch-only change, whether or not this page also changes, affected platform targets for platform-specific or mixed changes, and all six targets for shared/uncertain/incomplete diffs, `workflow_dispatch`, and `workflow_call`. |
-| Mobile build and acceptance | `.github/workflows/check-expo.yml` | `app/expo/**`, `e2e/mobile/**`, shared mobile flows, `.codex/config.toml`, `bindings/**` and core Go packages transitively imported by `bindings/` (excluding desktop/service-only `internal/*` packages and `release/products.toml`). PRs run binding, Engine boundary, E2E collection, MCP discovery and Expo bundle checks. Expo, mobile runner and workflow changes also run Android demo-shell acceptance. Matching pushes to `main`, scheduled runs and manual dispatches run full simulator and emulator acceptance. |
-| Nix flake check | `.github/workflows/check-nix.yml` | `flake.nix`, `nix/**`, `go.mod`, `go.sum`, `packaging/linux/**`, Desktop icons/assets and workflow changes. Also runs weekly in the upstream repository, because the flake has no `flake.lock` and a nixpkgs change can break the build. |
-| Nix vendorHash check | `.github/workflows/check-nix-vendor.yml` | Any `*.go` file, `go.mod`, `go.sum`, `flake.nix`, `nix/**` and workflow changes. Builds only the vendored Go modules of both Nix packages, so a stale `vendorHash` fails in the pull request that causes it. |
-| Docs Check (`docs-site`) | `.github/workflows/docs-check.yml` | `docs-site/**` and workflow changes. |
-| Repo docs check | `.github/workflows/repo-docs-check.yml` | Called by PR checks for pull requests and merge groups. Also runs after pushes to `main`. Checks documentation links, architecture freshness, and [review trailers](README.md#verification). |
-| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `daily-alpha` / `prepare-release` / `prepare-ios-appstore-notes` / `submit-ios-appstore` / `promote-ios-stable` / `release-on-merge` / mobile release workflows, prompt/templates and `tools/release/{prepare_release,mobile,desktop_release,github_desktop,android_release,fdroid_submit,ios_profiles,ios_appstore_changelog,ios_appstore_submit,ios_release}.py`. Runs the release issue notification replay, metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `daily_alpha.py`, `prepare_release_test.py`, `stable_promotion_changelog_test.py`, `mobile_delivery_test.py`, `fdroid_submission.py`, `ios_testflight_notes.py`, `ios_testflight_distribute_test.py`, `ios_appstore_changelog_test.py`, `ios_appstore_submit_test.py`, `ios_flarerelease_test.py`, and `ios_stable_promotion_test.py`. |
+The runner checks whitespace, Go formatting and Python and Bash syntax.
+Paths select the Engine boundary test, Desktop catalogue validation,
+CI classifier tests and short tests in a
+small set of Go packages. Inspect `quick-checks-<attempt>/quick-checks.json`
+for revision IDs, counts and selected packages when the runner produces it.
+PR checks remain required. They run no macOS jobs and produce no full
+test or memory report.
 
-CLI and service changes run production headless E2E when the classifier selects them. Tests and benchmarks compile the binaries they exercise. Product builds and package acceptance run in their dedicated workflows. Use a standalone Build CLI run for a `cli-npm-candidate` artifact that the Desktop lock tool can acquire. A first-attempt PR run cancels superseded first attempts on the same ref. Reruns use separate concurrency groups.
+For PRs matching the paths in [Release checks](../../.github/workflows/release-checks.yml),
+that workflow runs only `release-preview` on Ubuntu. It validates release
+metadata and the branch name within three minutes. This independent check
+preserves the Daily Alpha merge gate. Release tooling tests and AUR builds
+do not run on PRs.
+[AI UI Preview](../../.github/workflows/ui-preview.yml) is manual.
 
-The [planner](../../tools/ci/pr_changes.py) verifies the PR checkout and both parents against the event. Strict Lint uses the first parent. The planner compares the original PR paths with the first-parent preview paths. It counts both sides of a move and checks the rename-aware file count separately. Invalid event revisions, unreadable branch rules or unavailable PR path sets fail detection. When the event base differs from the first parent, update the PR branch from the target and check the new preview. Do not reuse a result from the old event. A count or path mismatch selects full core coverage. The planner takes case paths from both sets. It adds only cases that still exist and are registered as isolated in the preview. An invoked package workflow selects all six targets if it cannot verify its comparison. Standalone workflows keep their own path filters. Package acceptance includes its legacy Desktop offer test. Main pushes can reach detection for root Go files, the recorder plan, macOS settings resources and contract test vectors.
+#### Ten merged PRs
+
+[Ten merged PRs](../../.github/workflows/batch-checks.yml) checks for work
+on pushes to `main`, hourly at minute 17 UTC and on manual dispatch on
+`main`. The [batch controller](../../tools/ci/pr_batch.py) walks the
+first-parent history from the cursor, oldest first. The initial cursor
+is the parent of the commit that added the workflow. The rollout merge
+counts as PR 1. Only merged PRs targeting this repository's `main` with
+a matching merge SHA count. Direct commits do not count.
+
+Each normal run claims one group of ten distinct PRs or exits if fewer
+are available. The controller records the ten PRs, source and run in `full-checks.json` on the `ci-audit-state` branch. This file is
+independent of the merged PR audit's `cursor.json`. Writes require the
+branch tip read by the controller. The normal source is the tenth merge,
+even if later PRs have already landed.
+
+- The workflow runs [Full checks](../../.github/workflows/full-checks.yml), package
+  acceptance, mobile acceptance, Nix flake and vendor checks and React
+  Doctor against that source. The cursor advances only after all six
+  workflow calls succeed.
+- A recorded failure blocks subsequent PR and merge-group fast checks.
+  Preserve the first failure. A same-repository repair PR with the
+  `ci:batch-repair` label can pass the batch guard. It still runs the
+  quick checks and repository docs verification.
+- After merging the repair, dispatch **Ten merged PRs** on `main`.
+  Recovery checks the repaired tip and keeps ordinary PRs blocked.
+  Success advances the cursor only to the original tenth merge. Later
+  PRs, including the repair, count toward the next batch. Dispatching
+  **Full checks** alone cannot update the ledger.
+
+Replay the batch transitions and Linux trigger checks offline with
+`python3 -B tools/ci/pr_batch_e2e.py`. Inspect `.build/pr-batch-e2e.json`.
+
+#### Full checks and independent workflows
+
+The [planner](../../tools/ci/pr_changes.py) requests broad coverage for
+every batch. It includes intermediate changes even when later commits
+restore the file. Desktop smoke adds affected isolated cases to the
+curated suite. Without a verified batch range it includes all isolated
+cases. See the [Desktop E2E contract](../contracts/desktop-e2e-contract.md).
+
+Full checks include lint, schema validation, Go race tests, an independent
+race audit and selection comparison, headless E2E, Desktop UI and DesignSpec,
+[macOS memory and latency checks](desktop-benchmark.md#fixed-native-memory-checks),
+CodeQL, repository docs, the documentation site, Linux metadata and release
+checks. Use the [timing guide](../../tools/ci/actions-trace.md) to separate
+queue time from execution.
+
+Independent triggers still apply. Repository docs run on `main` pushes.
+Build CLI and Release checks retain their path filters on `main` pushes
+and support manual dispatch. CodeQL also runs weekly and on demand. Mobile and Nix flake checks retain weekly runs.
+The [race audit](../../.github/workflows/go-race-audit.yml) also runs daily
+at 18:23 UTC and on demand. Nightly Desktop acceptance, scheduled benchmarks
+and release-specific gates keep their own schedules or release events.
+
+The [Ubuntu preparation action](../../tools/ci/pr_linux/action.yml) reuses
+downloaded packages by hosted image version, architecture, dependency profile
+and installer revision. The nightly Desktop suite and independent race audit
+populate the desktop and font caches on the default branch. An installed
+profile requires no network. The batch smoke builder primes the cache for its
+consumers. On a hit the installer verifies archive checksums, installs the
+local files with dpkg and checks the complete requested profile. A cold or
+unusable cache uses bounded mirror downloads. The shared installer is a root race input even though it lives in
+the Desktop tree.
+
+Full checks compile the Desktop UI race test executable once per candidate.
+The UI and DesignSpec shards download it from the same workflow run, start
+separate processes in the package directory and stream results through
+`go tool test2json`. Standalone DesignSpec runs compile from their selected
+source. Batch smoke builds the race-enabled Desktop pair, CLI and fixture daemon
+once. Each shard verifies the source, toolchain and binary identities, then
+copies programs into private installations. Different tag sets still build
+independently. The smoke timing table assigns each selected case to exactly
+one nonempty shard. Receipts must agree on the shared binary digests.
+
+Go receipts record package and top-level test seconds. The
+[Engine executor](../../tools/ci/pr_engine.py) enumerates the compiled
+binary and partitions its tests over three processes. The slowest tests
+in the [timing sample](../../tools/ci/pr_engine_timings.json) go first.
+New tests receive a one-second weight. The wrapper preserves detector and
+timeout flags, forwards every worker's output to the Go test driver and
+fails on any worker failure. The independent audit checks each worker's
+read log and combines observed inputs. Scheduled audits retain the original
+single-process execution. No selection approval follows from timing data.
+
+The [DesignSpec partitioner](../../tools/ci/pr_design.py) assigns each
+registered contrast scene with both themes to one of three contrast shards.
+The [scene timing sample](../../tools/ci/pr_design_timings.json) sums both
+themes per scene. A new scene gets the largest recorded weight. The interaction shard runs all remaining
+contracts. The evidence checker reconciles scenario IDs and pass outcomes
+with the registry. It records scenario times without exporting arbitrary
+subtest names.
 
 The [inventory](../../tools/ci/pr_inventory.py) reads the Go race build inputs and
 uses the Go parser to enumerate top-level tests. The Desktop runner owns
 case IDs and shard assignment. The [report](../../tools/ci/pr_evidence.py)
 checks Go JSON results and Desktop smoke manifests against that inventory
-and verifies dependency job outcomes. Each report shows the original and
-preview diff totals when available, the effective race list, the planned
-shards, observed results and missing package and test outcomes. The JSON
-includes per-path changes for both comparisons. Missing or unexpected tests fail
+and verifies dependency job outcomes. Each report shows the planned shards, observed results and missing outcomes. Missing or unexpected tests fail
 verification. Explicit test skips are separate from missing results. Other
 jobs retain job-level evidence. A partial rerun can carry successful receipts
 from the same candidate and workflow run. When GitHub copies a successful job
 after it finished, the report matches its name, start and finish times to the
 original execution. It keeps that execution's receipt and excludes the copy
 from rerun timings. A new execution needs its own receipt. See the Actions summary and
-`pr-test-report-<attempt>` for the JSON and Markdown results. The default-branch
-memory reporter updates a single bot comment for a uniquely matched open
-PR at the tested head. It checks the report run, attempt, head when available
-and count bounds before publishing the summary. Run `python3 -B tools/ci/pr_evidence_e2e.py` to replay the local report
+`pr-test-report-<attempt>` for the JSON and Markdown results. Run `python3 -B tools/ci/pr_evidence_e2e.py` to replay the local report
 checks on two real packages.
 
 Use the [runtime inputs](../../tools/ci/pr_owners.json) for tests that read
 files outside their package or build executables. Each owner is a package
 directory, `job:headless`, `job:desktop-e2e` or `job:bench_memory`. `inputs` are tracked files or trees with a
 trailing slash. `builds` are executable package directories. Changes to a
-binary's production dependencies reach its process consumers. A new dependency
-can activate headless, Desktop smoke or both Desktop UI shards and DesignSpec
-even if no directory rule selected them. Explicit Desktop smoke exemptions
-and the merge queue's integration deferral still apply. The existing
+binary's production dependencies reach its process consumers. The existing
 Desktop registry owns scenario IDs. Run
 `python3 -B tools/ci/pr_selection_e2e.py` to replay ownership checks.
 
@@ -900,104 +984,15 @@ the audit. Publish only the declared groups and counts. The Go log
 cannot observe arbitrary system calls or child-process reads. Keep
 process targets explicit and verify their callers separately.
 
-Only a change with at least one Desktop Go source in the active graph
-can omit Engine from the root race list. Every other path must be a
-Desktop Go input, a selected isolated Desktop case or verified companion
-text. An import, test dependency or runtime input always retains Engine.
-The reviewed sources and declarations must match. Upstream changes outside
-Desktop and documentation since the last independent audit restore Engine.
-Missing validation keeps the original scope.
+The [impact calculation](../../tools/ci/pr_impact.py) tracks production
+imports through callers. Test imports and test embeds stop at their owner.
+The comparison checks a subset against broad coverage on the same candidate.
+Review excluded failures and differences in test results and skips.
+Run `python3 -B tools/ci/pr_impact_e2e.py` to check compiler inputs against
+test binary dependencies. Run `python3 -B tools/ci/pr_checks_e2e.py` to replay
+workflow selection.
 
-Changes to `tools/ci/pr_*` or `tools/ci/testinventory/**`, including new
-files, require broad coverage. Verified direct PRs with these changes,
-without a diff fallback or ownership errors, also run a strict subset
-of the broad Go list on the same candidate and target. This comparison
-uses representative inputs even though the selector change itself requires
-full coverage. Each side disables Go test result caching. The report compares
-package and test outcomes, including skips, and lists excluded failures.
-The comparison does not contribute a second time to totals. Runner seconds
-and queue seconds are sums. Elapsed time covers the completed jobs in the
-current attempt before reporting. See the [rollout evidence](../exec/0074-test-selection.md).
-
-The [impact calculation](../../tools/ci/pr_impact.py) keeps the original
-race list and the effective package list. A verified direct PR may use a
-strict subset on Linux amd64 with cgo and the default Go flags. Set the
-repository variable `PR_CHECKS_FULL=true` to request broad PR checks.
-The [independent race workflow](../../.github/workflows/go-race-audit.yml)
-enumerates the full root module without the incremental list. It excludes
-the separately sharded UI package. It runs nightly at 18:23 UTC and on
-demand. PR checks request it for manual runs and selector comparisons.
-For other PRs the plan must select Go race tests in the current run.
-The planner then selects every `release/` branch and PR heads with a SHA
-ending in `0` (about one in sixteen). Merge queue preflight defers the
-race tests and skips this audit. The workflow uses the plan's `audit`
-output. The audit grants no release or merge permission.
-
-The [health check](../../tools/ci/pr_validation.py) reads Actions history
-only for an eligible strict subset. Narrowing requires the latest completed
-scheduled or manual full audit on the default branch to pass on its first
-attempt within 36 hours of creation. Its source must be an ancestor of the
-PR base and the checked policy files must match. The reader pages through
-the 30-day rerun window preceding that audit. It uses update times to catch
-late attempts, including selector comparisons outside the SHA sample.
-It checks the jobs across attempts to distinguish actual audit or comparison
-runs from skipped jobs on failed or retried PRs.
-Incomplete history, a timeout or an unsuccessful or retried sample since
-audit creation keeps the original scope. A later fresh full validation
-restores eligibility. The report lists failing packages
-outside the incremental selection and any outcome differences for review.
-
-The executor checks the original list independently. An invalid list runs
-the original scope when available and fails the job.
-
-| Level | Race coverage |
-|---|---|
-| L0 | Verified production, test and runtime consumers plus opaque readers, subject to the Engine review above |
-| L1 | Retain the Desktop boundary for a verified local source move, unresolved local inputs or separate job policy |
-| L2 | Root race scope for other structural changes and uncertain root inputs. Preserve the existing event policy outside direct PRs. |
-| L3 | Broad applicable checks for selector or global changes, inconsistent counts or invalid owners |
-
-A missing required path set or checkout mismatch stops detection.
-Production imports propagate through callers. Test-only imports, external tests and test embeds stop at the test
-owner. A Desktop-only move keeps the complete Desktop list when the PR
-is current with its base and both trees contain only in-scope consumers.
-The planner checks the old and new source paths with the Go toolchain,
-declared runtime inputs and separate jobs. It requires ordinary Go files
-and successful independent validation. A deletion without a matching
-rename, a changed build constraint or an incomplete proof keeps root
-coverage. Unclassified inputs retain broader coverage.
-
-A companion document may leave the Go selection unchanged when both
-the original and merge-preview diffs show an in-place text edit to a
-regular, non-executable file. This applies to direct Markdown children
-of `docs/architecture` and `docs/contracts` and to section articles in
-the English and Chinese documentation site. A known reader, import or
-embed still selects its consumer. The Desktop case catalogue also needs
-a changed isolated case in the smoke dispatch. The CLI catalogue,
-new documents and binary inputs have no such exemption. The existing
-Desktop component exemption applies to smoke only. It does not veto
-Go dependency selection or disable UI and DesignSpec checks.
-
-Run `python3 -B tools/ci/pr_impact_e2e.py` to compare every compiler input
-against the dependencies of the test binaries for the current race target.
-
-The `pr-checks-plan-<attempt>` artifact records revision and tree IDs, the run and attempt, comparison counts, fallback reasons, job scopes and Actions outputs. Check the original scope in the Go job summary and the effective scope in the evidence job summary. An unknown input without a separate owner selects broad core coverage. Root-module Go files select Lint and race even outside the usual directories. Changes to the strict lint configuration select Lint. The CJK installer selects Go race, both UI shards and full DesignSpec.
-
-After successful detection and evidence upload, the workflow runs `python3 -B app/desktop/e2e/run.py catalog --check`. This checks the generated case table even when the diff selects no Go race tests or a queue defers smoke to the merge group.
-
-Go settings tests read the macOS SettingsSchema resources. Headless acceptance uses the mirror fallback fixtures and runs the Text Tools module tests separately from the root module. Neither fixture alone selects memory checks. The local DERP server affects both headless acceptance and service memory. Source capture feeds both memory workloads.
-
-Desktop smoke builds the CLI, runs `tools/i18ncheck` and uses the Loopback plugin. A change confined to `*_test.go` files in either command does not select smoke. These tools and Loopback alone do not select Desktop idle memory. The file clipboard in `internal/testboard` affects both smoke and Desktop idle memory. The UI race shards cover direct imports of `relayclient`, `relaycrypto` and `rendezvous`. These transport changes alone do not select Desktop smoke or idle memory.
-
-The workflow also supports GitHub's `merge_group` event. When a branch ruleset requires a queue, the PR workflow runs the SQLite schema check for Go changes. The merge group runs the affected integration tests and reuses the docs-site, Linux metadata, and release tooling checks.
-
-Run `python3 -B -m unittest tools/ci/pr_changes_test.py` for the classifier and independent workflow filters. Run [the workflow replay](../../tools/ci/pr_checks_e2e.py) with `python3 -B tools/ci/pr_checks_e2e.py` for Git previews, Actions output bindings, smoke shard numbers, UI shard names, the package selector in an offline Go module and the result script with simulated job results. This replay does not prove UI test regex coverage or DesignSpec shard membership. The local report in `.build/pr-checks-e2e.json` covers selection. Check the job names, conclusions and individual shard receipts for the exact hosted run and attempt.
-
-`Go race tests` excludes `desktopui`, which has separate shards. A direct PR that selects Go tests can start from the Desktop package set when it changes at least one path under `app/desktop/` and both comparisons satisfy the following rule. Every path outside Desktop must be an in-place text edit to an existing regular Markdown file directly under `docs/architecture/` with unchanged mode. An added, removed, moved or binary page, a symlink or any other outside input restores the root set. This exception applies only to Go race. For example, adding an architecture edit to a Desktop component change keeps Desktop race and selects smoke.
-
-The original Desktop package set includes `tools/uipreview/cmd/recorder` because its page consistency test reads Desktop sources directly. The job checks production, test and external test imports with `go list -race`. An outside importer restores the root package set. An incomplete listing or a missing recorder fails the Desktop selection. See the [selection audit](../exec/0073-pr-checks.md) for the rollout evidence and a replay command.
-
-Direct PRs confined to Go component files directly in `app/desktop/internal/desktopkit/` skip Desktop smoke unless they change `acceptance_test.go`. See the [Desktop E2E rules](../contracts/desktop-e2e-contract.md#entry-and-catalogue). PRs that select Desktop UI tests run two `Desktop UI race tests` shards for the non-DesignSpec UI tests. Selecting UI race also selects the default DesignSpec matrix unless full coverage applies. Smoke alone does not select DesignSpec. Changes to layout, themes, fonts, shared UI, DesignSpec fixtures, or global build inputs select the full matrix. Nightly Desktop acceptance uses the same full matrix. It runs the light and dark laws in separate processes and runs the remaining cue and interaction tests in a third process. On failure each shard attempts to upload annotated screenshots if available. The `Test` job compares the race, UI race and DesignSpec results with their selections. It also runs for DesignSpec alone and requires the unselected dependencies to be skipped.
+#### Independent merged PR audit
 
 The [PR checks audit](../../.github/workflows/pr-checks-audit.yml) and [manual skill](../../.agents/skills/unic-pr-checks-audit/SKILL.md) share the [ci-audit-state ledger](https://github.com/UniClipboard/UniClipboard/tree/ci-audit-state). On main pushes, daily and on dispatch, automation checks for the next multiple of ten merged PRs. Manual runs can review part of that group early. Both take the oldest unreviewed main merges in merge-time and PR-number order. Three early reviews leave seven for the automatic run.
 
@@ -1005,17 +1000,13 @@ The ledger branch contains only audit data. Each write requires its previously r
 
 The workflow sends bounded diff excerpts, final-head job attempts, current CI rules and triage context to the configured Responses endpoint using `CODEX_API_KEY`, optional `CODEX_API_ENDPOINT` and `CODEX_MODEL`. The model has no tools. Validated findings produce one triage issue per batch with `ci:pr-checks`, `enhancement` and `status:triage`. Clean reviews advance without an issue. Temporary evidence artifacts expire after 30 days. Run `python3 .agents/skills/unic-pr-checks-audit/scripts/replay.py` with DevLoop installed for an offline replay and inspect `.build/pr-audit-replay.json`.
 
-Full DesignSpec runs give popup stability its own process and receipt.
-The light and dark law shards and the remaining tests run separately.
-Smoke runs keep all DesignSpec tests together.
-
-The Go race, Desktop UI race, and DesignSpec jobs install `fonts-noto-cjk`
-using only the runner's Ubuntu distribution sources. The font setup keeps
-APT signature verification enabled and leaves the runner's source files intact.
+### Package and security checks
 
 Package process acceptance runs the GitHub, R2 transport, and 11-channel `dispatch-package-releases.yml` step replay (via `e2e/packaging/product_dispatch.py` with an isolated `gh` shim validating run/attempt inputs, AUR-only `publish_binary=true`, and failure propagation) on the Ubuntu runner with GitHub CLI installed. It uploads the transport receipt with the GitHub release checks. The Linux containers run format construction and package lifecycle checks when selected.
 
 The repository CodeQL workflow uses the `code-quality` query suite for C#, Go, Java, JavaScript/TypeScript, and Python. Go uses autobuild. Buildless Java analysis excludes Kotlin. Review its SARIF results in GitHub Code scanning. Keep GitHub-hosted Code Quality disabled while this workflow is active to avoid duplicate analysis.
+
+### CLI publication and promotion
 
 `release-cli.yml` supports alpha and direct stable publication. When `candidate_run_id` is supplied, the CLI record job acquires the canonical candidate directly. Otherwise the workflow checks for a durable record for the selected version/build and restores its exact package files when it exists. It awaits the reusable build when no record exists. It stages the manifest and packages in a draft GitHub release before publishing to npm. The product tag is `cli/v<version>-build.<number>` and must reference the accepted source SHA. Existing assets are compared and never overwritten. Incomplete staging fails before npm publication, and recovery requires the original candidate artifacts.
 
@@ -1086,9 +1077,7 @@ python3 e2e/release/daily_alpha.py --receipt /tmp/daily-alpha-e2e.json
 
 ## Gaps
 
-The first scheduled or manual audit on the default branch and the trusted
-comment require the workflows on that branch. A PR preview cannot verify
-these two operations. Static discovery cannot prove coverage of every
+A PR preview cannot verify batch ledger writes or recovery on `main`. Static discovery cannot prove coverage of every
 dynamic process or the adequacy of assertions. See the [execution evidence](../exec/0074-test-selection.md).
 
 Stable advancement requires the exact Desktop acceptance and publication receipts described above. Each distribution format has its own availability and acceptance evidence. Native sandbox GUI, package refresh and real-OS clipboard, file and network acceptance remain separate checks.

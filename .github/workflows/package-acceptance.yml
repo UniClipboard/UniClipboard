@@ -1,58 +1,19 @@
 name: Package process acceptance
 on:
   workflow_call:
-  pull_request:
-    paths:
-      - 'tools/ci/pr_changes.py'
-      - 'tools/package/**'
-      - 'tools/release/**'
-      - '!tools/release/android_release.py'
-      - '!tools/release/ios_profiles.py'
-      - '!tools/release/mobile.py'
-      - '!tools/release/prepare_release.py'
-      - 'packaging/**'
-      - 'e2e/packaging/**'
-      - '!e2e/packaging/CASES.md'
-      - 'e2e/release/legacy_desktop_offer_test.py'
-      - 'internal/localpaths/**'
-      - 'internal/releaseinfo/**'
-      - 'app/desktop/build/**'
-      - 'app/desktop/cmd/unic-desktop/**'
-      - 'app/desktop/cmd/unic-helper/**'
-      - 'app/desktop/internal/desktophost/**'
-      - 'app/desktop/internal/desktopimage/**'
-      - 'app/desktop/internal/desktopprocess/**'
-      - 'app/desktop/internal/helper/**'
-      - 'app/desktop/internal/appupdates/**'
-      - 'app/desktop/internal/appicons/**'
-      - 'app/desktop/boardui/assets/**'
-      - 'internal/desktopupdate/**'
-      - 'app/service/cmd/unicd/update*.go'
-      - 'app/desktop/e2e/updateprobe/**'
-      - '.github/workflows/package-acceptance.yml'
-      - '.github/workflows/build-cli.yml'
-      - '.github/workflows/build-desktop.yml'
-      - '.github/workflows/build-desktop-test.yml'
-      - '.github/workflows/prepare-legacy-desktop-alpha.yml'
-      - '.github/workflows/release-cli.yml'
-      - '.github/workflows/release-desktop.yml'
-      - '.github/workflows/dispatch-package-releases.yml'
-      - '.github/workflows/release-homebrew-tap.yml'
-      - '.github/workflows/release-aur.yml'
-      - '.github/workflows/release-scoop.yml'
-      - '.github/workflows/release-winget.yml'
-      - '.github/release-notes/desktop.md.tmpl'
-      - '!**/README*.md'
-      - '!**/AGENTS.md'
+    inputs:
+      source_sha:
+        type: string
+        required: false
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: package-acceptance-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: package-acceptance-${{ inputs.source_sha || github.sha }}
+  cancel-in-progress: false
 jobs:
   changes:
-    name: Detect affected packaging checks
+    name: Select packaging targets
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -61,27 +22,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
-      - name: Classify the complete merge preview
+      - name: Select all packaging targets for manual and batch runs
         id: classify
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          WORKFLOW_REF: ${{ github.workflow_ref }}
-          HEAD_SHA: ${{ github.sha }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
-        run: |
-          args=(--all)
-          # Reusable workflows inherit the caller's event and workflow ref.
-          if [[ "$EVENT_NAME" == pull_request && "$WORKFLOW_REF" == "$GITHUB_REPOSITORY/.github/workflows/package-acceptance.yml@"* ]] &&
-             [[ "$(git rev-parse HEAD)" == "$HEAD_SHA" ]] &&
-             [[ -n "$PR_BASE_SHA" && -n "$PR_HEAD_SHA" ]]; then
-            args=(--base "$PR_BASE_SHA" --head "$HEAD_SHA" --pr-head "$PR_HEAD_SHA")
-          fi
-          python3 tools/ci/pr_changes.py "${args[@]}" --package-count "$CHANGED_FILES" --github-output "$GITHUB_OUTPUT"
+        run: python3 tools/ci/pr_changes.py --all --package-count "" --github-output "$GITHUB_OUTPUT"
   github-release:
     name: GitHub Release page process acceptance
     runs-on: ubuntu-24.04
@@ -89,6 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -130,16 +76,12 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.native_matrix) }}
-    runs-on: >-
-      ${{ matrix.target == 'darwin-arm64' && github.event_name == 'pull_request'
-          && github.repository == 'UniClipboard/UniClipboard'
-          && github.event.pull_request.head.repo.full_name == github.repository
-          && vars.UNIC_MACBOOK != 'off'
-          && format('unic-mac-{0}-{1}-pkg', github.run_id, github.run_attempt) || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
@@ -191,6 +133,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
@@ -224,6 +167,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:

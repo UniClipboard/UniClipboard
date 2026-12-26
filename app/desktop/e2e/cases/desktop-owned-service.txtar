@@ -1,0 +1,12 @@
+# Case: Owned Desktop service recovery
+# Mode: process
+# Purpose: Verify owned service recovery, GUI-only restart and full restart in a private Desktop installation.
+# Steps:
+#   Launch the tray, GUI and panel. Kill the service and then the tray. Reopen the installation.
+#   Reject a GUI quit, retry the GUI-only restart, and request a full restart after saving a plugin change.
+# Expected:
+#   Service recovery preserves graphical roles. A tray crash releases its owned service and role lock.
+#   GUI-only restart returns the quit failure and preserves the tray, quick panel and unicd on retry. Full restart replaces the owned unicd and clears the pending configuration.
+# Forbidden: Lost settings, replaced independent roles, residual processes or native acceptance claims.
+
+acceptance startup desktop-owned-service

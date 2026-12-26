@@ -2,6 +2,10 @@ name: Release checks
 
 'on':
   workflow_call:
+    inputs:
+      source_sha:
+        type: string
+        required: false
   pull_request:
     paths:
       - 'release/**'
@@ -105,20 +109,19 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-checks-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: release-checks-${{ inputs.source_sha || github.sha }}
+  cancel-in-progress: false
 
 jobs:
   aur-lock:
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      startsWith(github.head_ref, 'automation/aur-cli-')
+    needs: release-metadata-and-tooling
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.release-metadata-and-tooling.outputs.aur_lock == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -126,11 +129,11 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - name: Verify both Linux CLI packages on the merge preview
+      - name: Verify both Linux CLI packages at the selected commit
         run: python3 tools/release/aur_lock.py --check
       - name: Build the proposed Arch package
         env:
-          BUILD_SOURCE: ${{ github.event.pull_request.head.sha }}
+          BUILD_SOURCE: ${{ inputs.source_sha || github.sha }}
         run: bash tools/release/build-aur-source.sh packaging/aur/uniclipboard-git/PKGBUILD
       - uses: actions/upload-artifact@v4
         with:
@@ -142,13 +145,30 @@ jobs:
             dist/aur-build/.SRCINFO
             dist/aur-build/*.pkg.tar.zst
 
-  release-metadata-and-tooling:
-    name: Release metadata and tooling checks
+  release-preview:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v6
         with:
+          persist-credentials: false
+      - name: Validate release metadata and branch
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: python3 -B tools/ci/validate_release.py --head-ref "$HEAD_REF"
+
+  release-metadata-and-tooling:
+    if: github.event_name != 'pull_request'
+    name: Release metadata and tooling checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      aur_lock: ${{ steps.lock.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v6
@@ -156,6 +176,17 @@ jobs:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: tools/release/requirements.txt
+      - name: Detect rolling AUR CLI lock changes on main
+        id: lock
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          github.workflow_ref == format('{0}/.github/workflows/release-checks.yml@refs/heads/main', github.repository)
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if ! git diff --quiet -G '^cli_(version|build_number|manifest_sha256) *=' "$BEFORE" HEAD -- release/products.toml; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Validate release metadata and release PR branch
         env:
           HEAD_REF: ${{ github.head_ref }}

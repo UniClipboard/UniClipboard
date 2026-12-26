@@ -29,6 +29,7 @@ SMOKE_CASES = (
     'boardui-production-migration',
     'desktop-native-processes',
     'desktop-processes',
+    'desktop-owned-service',
     'external-sync-workflow',
     'history-search-copy',
     'i18n',
@@ -149,8 +150,11 @@ def catalogue(specs):
     return text
 
 
-def select_shard(specs, index, count, base=HERE):
-    weights = json.loads((base / 'timings.json').read_text(encoding='utf-8'))['case_ms']
+def select_shard(specs, index, count, base=HERE, *, suite='all'):
+    history = json.loads((base / 'timings.json').read_text(encoding='utf-8'))
+    weights = dict(history['case_ms'])
+    if suite == 'smoke':
+        weights.update(history['smoke']['case_ms'])
     if any(type(ms) is not int or ms <= 0 for ms in weights.values()):
         raise ValueError('historical case durations must be positive integer milliseconds')
     estimates = {mode: 180_000 for mode in ('native', 'process', 'view')}
@@ -268,6 +272,69 @@ def case_result(out, case, *, pending=False):
         return {'status': 'FAIL', 'failure': 'case emitted no valid result; a skipped test cannot pass'}
 
 
+def build_identity(head, hashes):
+    target = subprocess.check_output(['go', 'env', 'GOOS', 'GOARCH'], text=True).splitlines()
+    return dict(source_head=head, source_digest=hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest(),
+                go=subprocess.check_output(['go', 'version'], text=True).strip(), platform=target,
+                go_options=subprocess.check_output(['go', 'env', 'CGO_ENABLED', 'GOFLAGS'], text=True).splitlines(),
+                race_detector=target != ['windows', 'arm64'])
+
+
+def build_programs(snapshot, binaries, race_flags, include_cli, manifest):
+    programs = [('unicd', ['-tags', 'unic_e2e'])]
+    if include_cli:
+        programs.append(('unic', []))
+    for name, tags in programs:
+        build_start = time.monotonic()
+        print('BUILD ' + name, flush=True)
+        target = binaries / (name + ('.exe' if os.name == 'nt' else ''))
+        subprocess.run(['go', 'build', *race_flags, '-buildvcs=false', *tags, '-o', str(target),
+                        './app/service/cmd/' + name], cwd=snapshot, check=True)
+        manifest['build_ms'][name] = round((time.monotonic() - build_start) * 1000)
+        manifest['binary_sha256'][name] = digest(target)
+    build_start = time.monotonic()
+    print('BUILD unic-desktop and unic-helper', flush=True)
+    subprocess.run(['go', 'run', './app/desktop/build', '-out', str(binaries), *race_flags,
+                    '-tags', 'desktop_e2e', '-ldflags='], cwd=snapshot, check=True)
+    manifest['build_ms']['desktop_pair'] = round((time.monotonic() - build_start) * 1000)
+    for name in ('unic-desktop', 'unic-helper'):
+        manifest['binary_sha256'][name] = digest(binaries / (name + ('.exe' if os.name == 'nt' else '')))
+    manifest['binary_sha256']['unic-desktop.roles'] = digest(binaries / 'unic-desktop.roles')
+
+
+def prepare_build(out):
+    if subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT):
+        raise ValueError('shared build requires a clean checkout')
+    head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    out.mkdir(parents=True, exist_ok=False)
+    with tempfile.TemporaryDirectory() as tmp:
+        snapshot = Path(tmp) / 'source'
+        hashes = freeze(snapshot)
+        manifest = build_identity(head, hashes)
+        manifest.update(binary_sha256={}, build_ms={})
+        build_programs(snapshot, out, ['-race'] if manifest['race_detector'] else [], True, manifest)
+        if any(digest(snapshot / path) != sha for path, sha in hashes.items()):
+            raise RuntimeError('build mutated frozen sources')
+        write_json(out / 'build.json', manifest)
+
+
+def restore_build(source, binaries, identity, manifest):
+    data = json.loads((source / 'build.json').read_text())
+    if any(data[k] != v for k, v in identity.items()):
+        raise ValueError('Desktop build source or target mismatch')
+    suffix = '.exe' if os.name == 'nt' else ''
+    for name in ('unic', 'unicd', 'unic-desktop', 'unic-helper', 'unic-desktop.roles'):
+        filename = name if name.endswith('.roles') else name + suffix
+        path = binaries / filename
+        shutil.copyfile(source / filename, path)
+        path.chmod(0o600 if name.endswith('.roles') else 0o700)
+        if digest(path) != data['binary_sha256'][name]:
+            raise ValueError('Desktop build digest mismatch: ' + name)
+    manifest['binary_sha256'] = data['binary_sha256']
+    manifest['build_ms'] = data['build_ms']
+    manifest['shared_build'] = hashlib.sha256(json.dumps(data['binary_sha256'], sort_keys=True).encode()).hexdigest()
+
+
 def run(specs, selected, output, guest=None, control=None, shard=None, suite='all', include_cases=()):
     started = time.monotonic()
     run_id = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid.uuid4().hex[:8]
@@ -304,7 +371,9 @@ def run(specs, selected, output, guest=None, control=None, shard=None, suite='al
         manifest['worktree_dirty'] = bool(subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT))
         private = Path(tempfile.mkdtemp(prefix='de-', dir='/tmp' if os.name == 'posix' else None)).resolve()
         snapshot = private / 'source'
+        freeze_start = time.monotonic()
         snapshot_hashes = freeze(snapshot)
+        manifest['freeze_ms'] = round((time.monotonic() - freeze_start) * 1000)
         manifest['source_sha256'] = snapshot_hashes
         if snapshot_hashes.get('app/desktop/e2e/run.py') != manifest['runner_sha256']:
             raise RuntimeError('runner source changed while taking the snapshot')
@@ -316,39 +385,31 @@ def run(specs, selected, output, guest=None, control=None, shard=None, suite='al
             raise RuntimeError('case selection changed while taking the snapshot')
         if shard:
             eligible = filter_eligible(specs, suite=suite, include_cases=include_cases, include_guests=include_guests)
-            if selected != select_shard(eligible, index, count, snapshot / 'app/desktop/e2e'):
+            if selected != select_shard(eligible, index, count, snapshot / 'app/desktop/e2e', suite=suite):
                 raise RuntimeError('shard assignment changed while taking the snapshot')
-        manifest['go'] = subprocess.check_output(['go', 'version'], text=True).strip()
-        manifest['host_os'] = platform.platform()
-        manifest['platform'] = subprocess.check_output(['go', 'env', 'GOOS', 'GOARCH'], text=True).splitlines()
-        # The pinned Go toolchain has no race detector for Windows arm64.
-        race_flags = [] if manifest['platform'] == ['windows', 'arm64'] else ['-race']
-        manifest['race_detector'] = bool(race_flags)
+        identity = build_identity(manifest['source_head'], snapshot_hashes)
+        manifest.update(identity)
+        race_flags = ['-race'] if manifest['race_detector'] else []
         binaries = private / 'bin'
         binaries.mkdir()
+        shared = os.getenv('UNIC_DESKTOP_E2E_PREBUILT')
         manifest['binary_sha256'] = {}
-        if native:
-            programs = [('unicd', ['-tags', 'unic_e2e'])]
-            if guest:
-                programs.append(('unic', []))
-            for name, tags in programs:
-                print('BUILD ' + name, flush=True)
-                target = binaries / (name + ('.exe' if os.name == 'nt' else ''))
-                subprocess.run(['go', 'build', *race_flags, '-buildvcs=false', *tags, '-o', str(target),
-                                './app/service/cmd/' + name], cwd=snapshot, check=True)
-                manifest['binary_sha256'][name] = digest(target)
-            print('BUILD unic-desktop and unic-helper', flush=True)
-            subprocess.run(['go', 'run', './app/desktop/build', '-out', str(binaries), *race_flags,
-                            '-tags', 'desktop_e2e', '-ldflags='], cwd=snapshot, check=True)
-            for name in ('unic-desktop', 'unic-helper'):
-                manifest['binary_sha256'][name] = digest(binaries / (name + ('.exe' if os.name == 'nt' else '')))
-            manifest['binary_sha256']['unic-desktop.roles'] = digest(binaries / 'unic-desktop.roles')
-        manifest['desktop_build_tags'] = ['desktop_e2e', 'unic_split'] if native else []
-        manifest['helper_build_tags'] = ['desktop_e2e', 'unic_split', 'unic_client'] if native else []
-        manifest['service_build_tags'] = ['unic_e2e'] if native else []
+        manifest['build_ms'] = {}
+        if shared:
+            if guest or suite != 'smoke' or manifest['worktree_dirty']:
+                raise ValueError('shared build requires a clean, isolated smoke run')
+            restore_build(Path(shared), binaries, identity, manifest)
+        elif native:
+            build_programs(snapshot, binaries, race_flags, bool(guest), manifest)
+        manifest['desktop_build_tags'] = ['desktop_e2e', 'unic_split'] if native or shared else []
+        manifest['helper_build_tags'] = ['desktop_e2e', 'unic_split', 'unic_client'] if native or shared else []
+        manifest['service_build_tags'] = ['unic_e2e'] if native or shared else []
+        manifest['host_os'] = platform.platform()
         environment = {k: v for k, v in os.environ.items() if not k.startswith(('UNIC_', 'MYGO_AUTOMATION'))}
         environment.update(TMPDIR=str(private), UNIC_DESKTOP_E2E='1', UNIC_DESKTOP_E2E_BIN=str(binaries),
                            UNIC_DESKTOP_E2E_SOURCE_HEAD=manifest['source_head'], UNIC_DESKTOP_E2E_ARTIFACTS=str(out / 'cases'), UNIC_DESKTOP_E2E_PRIVATE=str(private / 'cases'))
+        if shared:
+            environment['UNIC_DESKTOP_E2E_SHARED_BIN'] = str(binaries)
         if guest:
             environment['UNIC_DESKTOP_E2E_GUEST'] = guest['id']
         if control:
@@ -436,7 +497,7 @@ def run(specs, selected, output, guest=None, control=None, shard=None, suite='al
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('run', 'list', 'doctor', 'catalog'), nargs='?', default='run')
+    parser.add_argument('action', choices=('run', 'list', 'doctor', 'catalog', 'build'), nargs='?', default='run')
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--case', action='append', help='exact ID, repeat for a batch')
     selection.add_argument('--shard', help='one-based index/count over the eligible catalogue, balanced by duration')
@@ -448,6 +509,11 @@ def main():
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--update', action='store_true')
     args = parser.parse_args()
+    if args.action == 'build':
+        if not args.out or args.guest or args.case or args.shard:
+            raise ValueError('build requires only --out')
+        prepare_build(Path(args.out).resolve())
+        return 0
     specs = cases()
     include_cases = parse_case_list(args.include_cases)
     if args.case and (args.suite != 'all' or include_cases):
@@ -457,6 +523,9 @@ def main():
         if not all(args.case) or len(set(args.case)) != len(args.case):
             raise ValueError('select each Desktop case once')
         selected = args.case
+        # Preserve the full original single-case replay after separating owned recovery.
+        if 'desktop-processes' in selected and 'desktop-owned-service' not in selected:
+            selected.append('desktop-owned-service')
     elif args.action == 'catalog' or (args.action == 'list' and args.suite == 'all' and not args.shard):
         selected = [s['id'] for s in specs]
     else:
@@ -469,7 +538,7 @@ def main():
         index, count = map(int, match.groups())
         if not 1 <= index <= count <= len(eligible):
             raise ValueError('shard requires 1 <= index <= count <= eligible catalogue size')
-        selected = select_shard(eligible, index, count)
+        selected = select_shard(eligible, index, count, suite=args.suite)
         shard = (index, count, bool(args.guest))
     if not set(selected).issubset({s['id'] for s in specs}):
         raise ValueError('unknown Desktop case')

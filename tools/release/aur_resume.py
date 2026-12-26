@@ -31,7 +31,7 @@ def main(identity):
         if state == "published":
             return
         match = re.fullmatch(
-            r"AUR from joint release ([1-9][0-9]*)/([1-9][0-9]*)", run["display_title"]
+            r"AUR source from joint release ([1-9][0-9]*)/([1-9][0-9]*)", run["display_title"]
         )
         if not match:
             raise ValueError("unrecognized AUR release binding")

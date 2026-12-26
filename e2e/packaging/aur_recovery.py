@@ -204,17 +204,18 @@ esac
         event="workflow_dispatch",
         head_branch="main",
         path=".github/workflows/release-aur.yml",
-        display_title="AUR from joint release 321/2",
+        display_title="AUR source from joint release 321/2",
         head_repository={"full_name": "UniClipboard/UniClipboard"},
     )
     for label, changes, done in [
         ("current", {}, False),
+        ("binary", {}, False),
         ("superseded", {}, True),
         ("queued", {}, False),
         ("foreign", dict(path="other.yml"), False),
         (
             "invalid",
-            dict(display_title="AUR from joint release 321/2 unexpected"),
+            dict(display_title="AUR source from joint release 321/2 unexpected"),
             False,
         ),
     ]:
@@ -230,8 +231,8 @@ esac
                 PRODUCER=json.dumps(producer | changes),
                 ACTIVE=json.dumps(
                     dict(
-                        workflow_runs=[producer | dict(status="queued")]
-                        if label == "queued"
+                        workflow_runs=[producer | dict(status="queued",display_title="AUR other from joint release 321/2" if label=="binary" else producer["display_title"])]
+                        if label in ("queued","binary")
                         else []
                     )
                 ),
@@ -253,7 +254,7 @@ esac
             text=True,
             timeout=15,
         )
-        if label == "current":
+        if label in ("current","binary"):
             assert p.returncode == 0 and calls.read_text().splitlines() == [
                 "workflow run release-aur.yml --ref main -f release_run_id=321 -f release_run_attempt=2 -f publish=true -f source_only=true"
             ], p.stderr

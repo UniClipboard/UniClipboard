@@ -1,5 +1,5 @@
 name: Release AUR
-run-name: AUR from joint release ${{ inputs.release_run_id }}/${{ inputs.release_run_attempt }}
+run-name: AUR ${{ inputs.publish && !inputs.binary_only && github.ref == 'refs/heads/main' && 'source' || 'other' }} from joint release ${{ inputs.release_run_id }}/${{ inputs.release_run_attempt }}
 on:
   push:
     branches: [main]
@@ -48,7 +48,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -56,8 +56,9 @@ jobs:
       - name: Resume the current Stable source only after a lock change
         env:
           GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          change=$(git diff HEAD^ HEAD -- release/products.toml)
+          change=$(git diff "$BEFORE" "$GITHUB_SHA" -- release/products.toml)
           if grep -q '^+cli_manifest_sha256 =' <<< "$change"; then
             python tools/release/aur_resume.py
           fi

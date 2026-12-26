@@ -133,17 +133,24 @@ func verifySingleHistoryFileHash(t *testing.T, ctx context.Context, eng *engine.
 			}
 			matches++
 			ret, rerr := eng.RetainHistoryContent(ctx, it.ID)
-			if rerr != nil || len(ret.Content.Parts) == 0 {
-				continue
+			if rerr != nil {
+				return false
+			}
+			if len(ret.Content.Parts) == 0 {
+				_ = eng.ReleaseContent(ctx, ret.LeaseID)
+				return false
 			}
 			rc, oerr := eng.ReadContent(ctx, ret.LeaseID, ret.Content.Parts[0].ID)
 			if oerr != nil {
 				_ = eng.ReleaseContent(ctx, ret.LeaseID)
-				continue
+				return false
 			}
-			got, _ := io.ReadAll(rc)
+			got, readErr := io.ReadAll(rc)
 			_ = rc.Close()
 			_ = eng.ReleaseContent(ctx, ret.LeaseID)
+			if readErr != nil {
+				return false
+			}
 			if sha256.Sum256(got) != wantHash {
 				t.Fatalf("received file SHA-256 mismatch")
 			}

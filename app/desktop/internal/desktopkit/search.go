@@ -5,7 +5,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const workspaceSearchHeight = 32
+
 type SearchFieldProps struct {
+	Unified     bool // Match the workspace toolbar search surface.
 	Label       string
 	Value       *ui.Signal[string]
 	Placeholder string
@@ -22,8 +25,14 @@ func (k Kit) SearchField(p SearchFieldProps) FieldResult {
 	}
 	var in ui.Element
 	row := ui.Row().Style(s.Align(s.Center), s.Gap(8), s.PaddingX(pal.padX), s.MinWidth(160)).Role(ui.RoleSearch)
+	glyph := float32(16)
+	if p.Unified {
+		pal.h = workspaceSearchHeight
+		glyph = 14
+		row.Style(s.Height(pal.h), s.Gap(6), s.PaddingX(10), s.MinWidth(0))
+	}
 	row.Children(func() {
-		k.Icon(IconSearch, 16).Key("glyph").Style(s.TextColor(pal.fg2))
+		k.Icon(IconSearch, glyph).Key("glyph").Style(s.TextColor(pal.fg2))
 		editor := ui.TextInputBase(p.Value).Placeholder(p.Placeholder).OnChange(p.OnChange).OnSubmit(p.OnSubmit)
 		if p.OnEscape != nil {
 			editor.OnTextKey(func(key ui.TextKey) bool {
@@ -41,6 +50,10 @@ func (k Kit) SearchField(p SearchFieldProps) FieldResult {
 			})
 		}
 	})
+	if p.Unified && !p.Disabled {
+		k.unifiedSearchSurface(row, in, func() bool { return false })
+		return FieldResult{Element: row, Input: in}
+	}
 	k.fldStyle(row, pal, false, false, p.Disabled)
 	if !p.Disabled {
 		row.Style(s.FocusWithin(s.Shadow(s.BoxShadow{Spread: 2, Color: pal.focus, Inset: true})))

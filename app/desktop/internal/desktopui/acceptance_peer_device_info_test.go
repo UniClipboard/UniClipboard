@@ -55,9 +55,14 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer func() { _ = os.RemoveAll(private) }()
+		// Run after the daemon cleanups so Windows can release the executable.
+		t.Cleanup(func() {
+			if err := os.RemoveAll(private); err != nil {
+				t.Error(err)
+			}
+		})
 
-		exe := filepath.Join(private, "unicd")
+		exe := filepath.Join(private, "unicd.exe")
 		build := exec.CommandContext(ctx, "go", "build", "-race", "-o", exe, "./app/service/cmd/unicd")
 		build.Dir = root
 		if out, err := build.CombinedOutput(); err != nil {

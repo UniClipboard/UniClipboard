@@ -286,6 +286,8 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	d.live.marketplaceLoaded = true
 	d.publishView()
 	tt.Frame()
+	// Compare saves against the settled workspace, outside the entry motion.
+	tt.Advance(300 * time.Millisecond)
 
 	// The email rule can fail by starting disabled, bouncing after a click,
 	// flashing another switch, allowing a concurrent save, or losing the saved value.
@@ -365,6 +367,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	d.settings.Value = "quickPanel"
 	d.publishView()
 	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 
 	posSel, ok := tt.AccessByRole(ui.RolePopUpButton, "弹出位置")
 	if !ok {

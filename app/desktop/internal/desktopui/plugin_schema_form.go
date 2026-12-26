@@ -276,13 +276,6 @@ func (d *viewState) externalPluginHeader(k desktopkit.Kit, item api.PluginInfo, 
 		badgeColor = "blue"
 	}
 	stateText, stateTone := d.externalPluginStatus(item)
-	statusColor := desktopkit.TagColor("gray")
-	switch stateTone {
-	case desktopkit.StatusPositive:
-		statusColor = "green"
-	case desktopkit.StatusWarning, desktopkit.StatusCritical:
-		statusColor = "orange"
-	}
 	canUpdate := d.marketplaceUpdateAvailable(item, cat)
 	updating := updateTask != nil
 
@@ -296,9 +289,9 @@ func (d *viewState) externalPluginHeader(k desktopkit.Kit, item api.PluginInfo, 
 	if isGuard {
 		badges = append(badges, pluginHeaderBadge{text: d.tr("前置拦截"), color: "purple"})
 	}
-	badges = append(badges, pluginHeaderBadge{text: stateText, color: statusColor})
+	badges = append(badges, pluginHeaderBadge{text: stateText, tone: stateTone})
 
-	pluginDetailHeaderCard(
+	d.pluginDetailHeaderCard(
 		k,
 		icon,
 		tone,

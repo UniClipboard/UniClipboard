@@ -5,12 +5,12 @@ set -euo pipefail
 # then exec it with all arguments.
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-common_dir=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)
 pin=$(cat "$root/.golangci-lint-version")
 version=${pin#v}
 
 lint=golangci-lint
 if ! "$lint" --version 2>/dev/null | grep -Fq "version $version "; then
+    common_dir=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)
     cache="$common_dir/unic-tools/golangci-lint/$pin"
     lint="$cache/golangci-lint$(go env GOEXE)"
     if [[ ! -x "$lint" ]]; then
@@ -18,6 +18,10 @@ if ! "$lint" --version 2>/dev/null | grep -Fq "version $version "; then
         mkdir -p "$cache"
         GOBIN="$cache" go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$pin"
     fi
+fi
+
+if [[ ${1:-} == --push-fingerprint ]]; then
+    exec git hash-object --no-filters "$(command -v "$lint")"
 fi
 
 exec "$lint" "$@"

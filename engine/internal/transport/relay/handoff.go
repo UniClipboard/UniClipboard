@@ -112,7 +112,14 @@ func (s *send) run(ctx context.Context) (Result, error) {
 			return Result{}, ctx.Err()
 		}
 		if err != nil && !s.canSwitch(offerOnly) {
-			return Result{}, err
+			// The failed HTTP batch may have raced with a probe losing its
+			// session. Allow the replacement to recover without another probe.
+			if !s.probed || s.switches >= s.maxSwitches || !s.waitSession(ctx, offerOnly) {
+				if ctx.Err() != nil {
+					return Result{}, ctx.Err()
+				}
+				return Result{}, err
+			}
 		}
 		if !qualified && err == nil {
 			continue
@@ -153,6 +160,10 @@ func (s *send) race(ctx context.Context, batch Batch) (bool, string, error) {
 	stopProbe()
 	if qualified || receipt != "" {
 		return qualified, receipt, nil
+	}
+	if s.probed && err == nil {
+		// An abandoned probe must leave HTTP responsible for all missing commits.
+		s.chunks.clearPeer()
 	}
 	return false, "", err
 }
@@ -211,16 +222,19 @@ func (s *send) drain() string {
 	}
 }
 
-func (s *send) open(ctx context.Context) error {
+func (s *send) open(ctx context.Context) (string, error) {
 	s.Bind()
 	var err error
 	s.offer, err = s.Bridge.SendRelayHandoffOffer(ctx, s.Peer, plugin.RelayHandoffOffer{
 		TransferID: s.TransferID, EnvelopeJSON: s.envelope, RelayUploadedBitmap: relaycrypto.EncodeBitmap(s.chunks.Snapshot().Committed),
 	})
 	if err != nil || !s.offer.Accept {
+		// A final clip acknowledgement can arrive while the offer fails.
+		receipt := Receipt(s.Poll())
 		s.Close()
+		return receipt, err
 	}
-	return err
+	return "", nil
 }
 
 func (s *send) retryOffer(ctx context.Context, reason string, err error) bool {
@@ -247,9 +261,15 @@ func (s *send) retryOffer(ctx context.Context, reason string, err error) bool {
 
 func (s *send) recover(ctx context.Context, recovery bool) (bool, string, error) {
 	for s.canSwitch(offerOnly) {
-		err := s.open(ctx)
+		receipt, err := s.open(ctx)
 		switch {
+		case receipt != "":
+			s.hybrid = true
+			return false, receipt, nil
 		case err == nil && s.offer.Accept:
+			// Only the new offer describes this assembly. transfer merges its
+			// bitmap before sending. Keep independent HTTP commits intact.
+			s.chunks.clearPeer()
 			if s.Ack == nil {
 				s.Bind()
 			}

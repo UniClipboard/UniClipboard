@@ -885,12 +885,12 @@ class WorkflowExecutionTests(unittest.TestCase):
         output.mkdir(parents=True)
         (output / "app-release-unsigned.apk").write_bytes(b"direct")
         for tool in (project / "gradlew", self.tmp / "npx"):
-            tool.write_text('#!/bin/bash\necho "${EXPO_PUBLIC_UNIC_PLAY:-0} $@"\n')
+            tool.write_text('#!/bin/bash\necho "${EXPO_PUBLIC_UNIC_PLAY:-0} $@ ${TMPDIR:-}"\n')
             tool.chmod(0o755)
         for bundle in ("false", "true"):
             result = run_bash(project, step["run"], {
                 "PATH": f"{self.tmp}{os.pathsep}{os.environ['PATH']}",
-                "RUNNER_TEMP": str(self.tmp), "APK_ABIS": "arm64-v8a x86_64",
+                "RUNNER_TEMP": str(self.tmp), "TMPDIR": str(self.tmp), "APK_ABIS": "arm64-v8a x86_64",
                 "BUILD_AAB": bundle, "EXPO_PUBLIC_UNIC_PLAY": "0",
             })
             calls = result.stdout.splitlines()
@@ -902,6 +902,10 @@ class WorkflowExecutionTests(unittest.TestCase):
                 self.assertIn("1 expo prebuild --platform android --no-install --clean", calls[2])
                 self.assertTrue(calls[3].startswith("1 "))
                 self.assertIn(":app:bundleRelease", calls[3])
+                play_temp = Path(calls[3].rsplit(" ", 1)[1])
+                self.assertEqual(play_temp.parent, self.tmp)
+                self.assertTrue(play_temp.is_dir())
+                self.assertTrue(calls[2].endswith(str(play_temp)))
 
     def test_android_apks_follow_release_source_with_or_without_play_bundle(self):
         workflow = load_yaml(ROOT / ".github/workflows/release-android.yml")

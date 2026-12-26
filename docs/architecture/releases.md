@@ -148,7 +148,8 @@ the ARM-only `candidate_sha256` field so older tools reject the receipt before
 changing a channel. ARM-only releases keep their original receipt format.
 Every Android publication builds a dual-ABI (`arm64-v8a,x86_64`) Google Play AAB
 validated with `bundletool`. After staging the direct APKs, CI regenerates the
-Android project with `EXPO_PUBLIC_UNIC_PLAY=1` for the Play bundle. Expo removes
+Android project with `EXPO_PUBLIC_UNIC_PLAY=1` and a fresh Metro cache for
+the Play bundle. Expo removes
 `REQUEST_INSTALL_PACKAGES` and the candidate verifier rejects a bundle that
 still requests this permission. Google Play manages updates. The app skips
 update checks and hides the APK download and channel controls. Play keeps

@@ -159,7 +159,9 @@ jobs:
           if [[ "$BUILD_AAB" == true ]]; then
             # APKs are already staged. Regenerate the manifest and JS bundle for Play.
             cd ..
-            export EXPO_PUBLIC_UNIC_PLAY=1
+            # Expo ignores --reset-cache in CI. Keep Play transforms out of the APK cache.
+            export TMPDIR EXPO_PUBLIC_UNIC_PLAY=1
+            TMPDIR=$(mktemp -d "$RUNNER_TEMP/unic-play-metro.XXXXXX")
             npx expo prebuild --platform android --no-install --clean
             cd android
             ./gradlew "${gradle_args[@]}" :app:bundleRelease \

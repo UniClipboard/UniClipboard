@@ -39,8 +39,8 @@ func (s *send) retryProbe(ctx context.Context) bool {
 	return true
 }
 
-// At most one verified probe is used. A replaced session may retry an
-// unacknowledged probe within the original deadline and offer budget.
+// Only negotiation may retry. Once a probe write starts, neither an error
+// nor a lost acknowledgement proves the peer did not receive the chunk.
 func (s *send) probe(parent, httpCtx context.Context, workers int) (bool, string) {
 	for !s.eligible() {
 		select {
@@ -70,23 +70,20 @@ func (s *send) probe(parent, httpCtx context.Context, workers int) (bool, string
 			}
 			return false, ""
 		}
-		qualified, replaced, receipt := s.tryProbe(ctx, httpCtx, workers)
-		if qualified {
-			return true, ""
+		qualified, receipt := s.tryProbe(ctx, httpCtx, workers)
+		if !qualified {
+			s.Close()
 		}
-		s.Close()
-		if !replaced || !s.retryProbe(ctx) {
-			return false, receipt
-		}
+		return qualified, receipt
 	}
 }
 
-func (s *send) tryProbe(ctx, httpCtx context.Context, workers int) (bool, bool, string) {
+func (s *send) tryProbe(ctx, httpCtx context.Context, workers int) (bool, string) {
 	// Check a receipt already queued by the old session before rebinding.
 	select {
 	case <-s.Done:
 		if status := s.Poll(); status != "" {
-			return false, false, Receipt(status)
+			return false, Receipt(status)
 		}
 		s.Bind()
 	default:
@@ -97,44 +94,51 @@ func (s *send) tryProbe(ctx, httpCtx context.Context, workers int) (bool, bool, 
 	s.merge(s.offer.HaveBitmap)
 	state := s.chunks.Snapshot()
 	if relaycrypto.CountBits(state.Verified, s.chunks.count) == s.chunks.count {
-		return false, false, rpc.ReceiptRemoteReceived
+		return false, rpc.ReceiptRemoteReceived
 	}
 	index := s.selectChunk(state)
 	if index < 0 {
-		return false, false, ""
+		return false, ""
 	}
-	started, ok := s.writeProbe(ctx, index)
-	if !ok {
-		return false, false, ""
+	for !s.BindRecords() {
+		s.Close()
+		if !s.retryProbe(ctx) {
+			return false, ""
+		}
+		s.Bind()
+	}
+	started := time.Now()
+	if s.write(ctx, index) != nil {
+		return false, ""
 	}
 	for {
 		select {
 		case ack, open := <-s.Records:
 			if !open {
-				return false, true, ""
+				return false, ""
 			}
 			s.merge(ack.HaveBitmap)
 			switch ack.Status {
 			case wire.RelayChunkAckCompleted:
-				return false, false, rpc.ReceiptRemoteReceived
+				return false, rpc.ReceiptRemoteReceived
 			case wire.RelayChunkAckDiscarded:
-				return false, false, rpc.ReceiptRemoteDiscarded
+				return false, rpc.ReceiptRemoteDiscarded
 			}
 			if ack.Index != index {
 				continue
 			}
 			if ack.Status != wire.RelayChunkAckRecorded {
-				return false, false, ""
+				return false, ""
 			}
 			elapsed := time.Since(started)
 			s.chunks.VerifyChunk(index)
 			s.hybrid = true
 			s.progress(nil)
-			return s.qualifies(httpCtx, index, elapsed, workers), false, ""
+			return s.qualifies(httpCtx, index, elapsed, workers), ""
 		case <-s.recordsClosed:
-			return false, true, ""
+			return false, ""
 		case <-ctx.Done():
-			return false, false, ""
+			return false, ""
 		}
 	}
 }
@@ -162,22 +166,6 @@ func (s *send) selectChunk(state Snapshot) int {
 		}
 	}
 	return best
-}
-
-func (s *send) writeProbe(ctx context.Context, index int) (time.Time, bool) {
-	for {
-		if s.BindRecords() {
-			started := time.Now()
-			if s.write(ctx, index) == nil {
-				return started, true
-			}
-		}
-		s.Close()
-		if !s.retryProbe(ctx) {
-			return time.Time{}, false
-		}
-		s.Bind()
-	}
 }
 
 // Re-evaluate a still-fresh verified probe without uploading another chunk.

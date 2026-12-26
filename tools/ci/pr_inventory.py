@@ -219,13 +219,15 @@ def inventory(plan, args, diff, token):
     matrix = jobs["desktop_designspec"]["scope"]
     if matrix == "full":
         law = "TestDesignSpecLaws"
-        popup = "TestDesignSpecPopupStability"
-        if law not in design or popup not in design:
-            raise ValueError("missing design law or popup stability test")
+        separate = {"popup": "TestDesignSpecPopupStability", "interactions": "TestDesignSpecInteractions",
+                    "hover": "TestDesignSpecHoverSweep"}
+        if law not in design or not set(separate.values()) <= set(design):
+            raise ValueError("missing dedicated DesignSpec test")
         for theme in ("light", "dark"):
             expected[f"design-laws-{theme}"] = {ui: [law]}
-        expected["design-popup"] = {ui: [popup]}
-        expected["design-other"] = {ui: [t for t in design if t not in (law, popup)]}
+        for shard, test in separate.items():
+            expected[f"design-{shard}"] = {ui: [test]}
+        expected["design-other"] = {ui: [t for t in design if t != law and t not in separate.values()]}
     elif matrix == "smoke":
         expected["design-smoke"] = {ui: design}
 

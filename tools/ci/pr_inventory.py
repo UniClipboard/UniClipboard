@@ -218,6 +218,10 @@ def inventory(plan, args, diff, token):
         expected["ui-remaining"] = {ui: sorted(ordinary - first)}
     matrix = jobs["desktop_designspec"]["scope"]
     if matrix == "full":
+        import pr_design
+        plan["design_cases"] = pr_design.expected()
+        for key in pr_design.CONTRAST:
+            expected["design-" + key] = {ui: [pr_design.TEST]}
         law = "TestDesignSpecLaws"
         separate = {"popup": "TestDesignSpecPopupStability", "interactions": "TestDesignSpecInteractions",
                     "hover": "TestDesignSpecHoverSweep"}

@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.full && '["laws-light","laws-dark","popup","interactions","hover","other"]' || '["smoke"]') }}
+        shard: ${{ fromJSON(inputs.full && inputs.receipts && '["laws-light","laws-dark","popup","interactions","contrast-1","contrast-2","contrast-3","hover","other"]' || inputs.full && '["laws-light","laws-dark","popup","interactions","hover","other"]' || '["smoke"]') }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -59,7 +59,13 @@ jobs:
             laws-light) test_regex='^TestDesignSpecLaws$/./^light$' ;;
             laws-dark) test_regex='^TestDesignSpecLaws$/./^dark$' ;;
             popup) test_regex='^TestDesignSpecPopupStability$' ;;
-            interactions) test_regex='^TestDesignSpecInteractions$' ;;
+            interactions)
+              test_regex='^TestDesignSpecInteractions$'
+              if [[ "$RECEIPTS" == true ]]; then
+                skip_regex='^TestDesignSpecInteractions$/^contrast$'
+              fi
+              ;;
+            contrast-*) test_regex=$(python3 -B tools/ci/pr_design.py "$SHARD") ;;
             hover) test_regex='^TestDesignSpecHoverSweep$' ;;
             other) skip_regex='^TestDesignSpec(Laws|PopupStability|Interactions|HoverSweep)$' ;;
             smoke) ;;

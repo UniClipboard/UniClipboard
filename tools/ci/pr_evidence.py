@@ -47,6 +47,10 @@ def record_events(shard, file, cmd, cwd=None):
     started = time.monotonic()
     packages, tests, details = {}, defaultdict(dict), Counter()
     durations, test_seconds, design_seconds = {}, defaultdict(dict), {}
+    design_cases = None
+    if shard == "design-interactions" or shard.startswith("design-contrast-"):
+        import pr_design
+        design_cases = set(pr_design.expected()[shard])
     tails = defaultdict(lambda: deque(maxlen=36))
     errors = []
     with subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, text=True, errors="replace") as proc:
@@ -65,9 +69,12 @@ def record_events(shard, file, cmd, cwd=None):
                 details[action] += 1
                 parts = test.split("/")
                 # Only DesignSpec registry identifiers are stable timing keys.
-                if (shard.startswith("design-") and parts[0] == "TestDesignSpecInteractions"
-                        and (len(parts) == 2 or (len(parts) == 4 and parts[1] == "contrast"))):
-                    design_seconds[test] = event.get("Elapsed", 0)
+                if design_cases is not None and parts[0] == "TestDesignSpecInteractions" and (
+                        (len(parts) == 2 and parts[1] != "contrast") or (len(parts) == 4 and parts[1] == "contrast")):
+                    if test not in design_cases or test in design_seconds or action != "pass":
+                        errors.append("unexpected, repeated or unsuccessful interaction scenario")
+                    else:
+                        design_seconds[test] = event.get("Elapsed", 0)
                 if parts[0] == "TestDesignSpecLaws" and len(parts) == 6 and action == "pass":
                     if parts[2] in ("light", "dark"):
                         details[parts[2]] += 1
@@ -210,6 +217,8 @@ def collect(directory, report):
             result = latest(receipts[shard], shard, report)
             report["results"][shard] = result
             errors.extend(check_shard(shard, wanted, result))
+            if shard in plan.get("design_cases", {}) and sorted(result.get("design_seconds", {})) != plan["design_cases"][shard]:
+                errors.append(f"{shard} missing or unexpected DesignSpec scenarios")
             if not shard.startswith("smoke-") and result.get("target") != plan["target"]:
                 errors.append(f"{shard} build target differs from detection")
         except ValueError as exc:

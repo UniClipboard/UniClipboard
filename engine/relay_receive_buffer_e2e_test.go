@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,6 +32,7 @@ type relayReceiveBufferFixture struct {
 	receiverID  string
 	historyCap  int64
 
+	retention       time.Duration
 	receiverMailbox atomic.Value
 	lists           atomic.Int32
 	listFailures    atomic.Int32
@@ -53,12 +55,19 @@ type relayReceiveBufferFixture struct {
 
 func newRelayReceiveBufferFixture(t *testing.T, downloadGate, ackGate <-chan struct{}) *relayReceiveBufferFixture {
 	t.Helper()
+	return newRelayBufferWithRetention(t, downloadGate, ackGate, 0)
+}
+
+func newRelayBufferWithRetention(t *testing.T, downloadGate, ackGate <-chan struct{}, retention time.Duration) *relayReceiveBufferFixture {
+	t.Helper()
 	f := &relayReceiveBufferFixture{
-		ctx: t.Context(), gateDownload: downloadGate, gateFirstAck: ackGate,
+		retention: retention,
+		ctx:       t.Context(), gateDownload: downloadGate, gateFirstAck: ackGate,
 		eventsReached: make(chan struct{}, 1), resumeEvents: make(chan struct{}),
 	}
 	f.receiverMailbox.Store("")
 	f.server = relayserver.New(relayserver.Config{
+		MaxTTL:            retention,
 		KeepaliveInterval: 50 * time.Millisecond,
 		EventFrameHook: func(r *http.Request, _ relayserver.SSEEvent, raw []byte, _ func([]byte) bool) ([]byte, bool) {
 			if muted, _ := r.Context().Value(mutedRefreshCtxKey{}).(*atomic.Int32); muted != nil {
@@ -103,6 +112,9 @@ func newRelayReceiveBufferFixture(t *testing.T, downloadGate, ackGate <-chan str
 }
 
 func (f *relayReceiveBufferFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if f.retention > 0 && (r.URL.Path == "/healthz" || strings.HasPrefix(r.URL.Path, "/v1/relay/mailboxes/")) {
+		w.Header().Set("X-Unic-Relay-TTL", strconv.FormatInt(int64(f.retention/time.Second), 10))
+	}
 	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/commit") && f.holdNextCommit.Swap(false) {
 		// The sender finishes locally while this chunk remains unavailable.
 		w.WriteHeader(http.StatusNoContent)
@@ -492,7 +504,7 @@ func TestRelayReceiveBufferE2E(t *testing.T) {
 		downloadGate, ackGate := make(chan struct{}), make(chan struct{})
 		releaseDownload := sync.OnceFunc(func() { close(downloadGate) })
 		releaseAck := sync.OnceFunc(func() { close(ackGate) })
-		f := newRelayReceiveBufferFixture(t, downloadGate, ackGate)
+		f := newRelayBufferWithRetention(t, downloadGate, ackGate, 24*time.Hour)
 		f.send(t, "backlog-marker-one")
 		f.send(t, "backlog-marker-two")
 		f.send(t, "backlog-marker-three")
@@ -529,7 +541,7 @@ func TestRelayReceiveBufferE2E(t *testing.T) {
 		waitUntil(t, 5*time.Second, "all transfers consumed", func() bool { return f.server.ActiveTransferCount() == 0 })
 	})
 	run("reconnect_selects_latest_and_leaves_older_entries_until_expiry", func(t *testing.T) {
-		f := newRelayReceiveBufferFixture(t, nil, nil)
+		f := newRelayBufferWithRetention(t, nil, nil, 24*time.Hour)
 		f.send(t, "relay-reconnect-seed")
 		allowReconnect := make(chan struct{})
 		reconnect := sync.OnceFunc(func() { close(allowReconnect) })
@@ -573,7 +585,11 @@ func TestRelayReceiveBufferE2E(t *testing.T) {
 		if got := f.server.ActiveTransferCount(); got != 1 {
 			t.Fatalf("older entries retained after restart = %d, want 1", got)
 		}
-		f.clockOffset.Store(int64(relaycrypto.DefaultTTL + time.Second))
+		f.clockOffset.Store(int64(relaycrypto.MaxTTL + time.Second))
+		if got := f.server.ActiveTransferCount(); got != 1 {
+			t.Fatalf("older entries after 30 minutes = %d, want 1", got)
+		}
+		f.clockOffset.Store(int64(f.retention + time.Second))
 		if got := f.server.ActiveTransferCount(); got != 0 {
 			t.Fatalf("older entries after expiry = %d, want 0", got)
 		}

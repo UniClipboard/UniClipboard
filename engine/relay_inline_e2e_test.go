@@ -39,6 +39,9 @@ import (
 type inlineE2EProxy struct {
 	mu                      sync.Mutex
 	srv                     *relayserver.Server
+	advertisedTTL           string
+	signedMillis            atomic.Int64
+	healthChecks            atomic.Int64
 	stripCapHeader          bool
 	stripSubIDHeader        bool
 	rejectInlineAsLegacy    bool
@@ -76,6 +79,12 @@ func (p *inlineE2EProxy) resetCounts() {
 }
 
 func (p *inlineE2EProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/healthz" {
+		p.healthChecks.Add(1)
+	}
+	if p.advertisedTTL != "" && (strings.HasPrefix(r.URL.Path, "/v1/relay/mailboxes/") || r.URL.Path == "/healthz") {
+		w.Header().Set("X-Unic-Relay-TTL", p.advertisedTTL)
+	}
 	if strings.HasPrefix(r.URL.Path, "/_s3/") {
 		switch r.Method {
 		case http.MethodPut:
@@ -224,6 +233,9 @@ func newInlineE2EProxy(cfg relayserver.Config) (*relayserver.Server, *inlineE2EP
 func (p *inlineE2EProxy) interceptEventFrame(_ *http.Request, ev relayserver.SSEEvent, raw []byte, send func([]byte) bool) ([]byte, bool) {
 	if ev.Event != "transfer_announced" {
 		return raw, false
+	}
+	if ev.Envelope != nil {
+		p.signedMillis.Store(ev.Envelope.ExpiresMs - ev.Envelope.CreatedMs)
 	}
 	p.mu.Lock()
 	if p.droppedAnnounceTransfer != "" && ev.TransferID == p.droppedAnnounceTransfer {
@@ -425,9 +437,11 @@ func verifyInlineReceiveAudit(t *testing.T, receiver *engine.Engine, historyID e
 func TestRelayShortTextInlineE2E(t *testing.T) {
 	ctx := context.Background()
 	srv, proxy := newInlineE2EProxy(relayserver.Config{
+		MaxTTL:           8 * 24 * time.Hour,
 		MaxTransferBytes: relaycrypto.DefaultInlineMaxBytes * 20, // >= 1 MiB
 		InlineMaxBytes:   relaycrypto.DefaultInlineMaxBytes,
 	})
+	proxy.advertisedTTL = "691200" // Eight days exceeds the self-hosted client limit.
 	ts := httptest.NewServer(proxy)
 	t.Cleanup(ts.Close)
 	t.Cleanup(srv.Close)
@@ -534,6 +548,10 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	if proxy.s3Puts.Load() != 0 || proxy.s3Gets.Load() != 0 || proxy.s3Deletes.Load() != 0 || proxy.inlineCreateReqs.Load() != 1 || proxy.chunkDirectGets.Load() != 0 {
 		t.Fatalf("online inline expected 0 S3 ops & 1 inline create & 0 chunk GETs; got put=%d get=%d del=%d inline=%d directGet=%d",
 			proxy.s3Puts.Load(), proxy.s3Gets.Load(), proxy.s3Deletes.Load(), proxy.inlineCreateReqs.Load(), proxy.chunkDirectGets.Load())
+	}
+	signedMillis, healthChecks := proxy.signedMillis.Load(), proxy.healthChecks.Load()
+	if signedMillis != (7*24*time.Hour).Milliseconds() || healthChecks != 0 {
+		t.Fatalf("signed lifetime = %d ms, health probes = %d", signedMillis, healthChecks)
 	}
 	inlineAudit := verifyInlineReceiveAudit(t, mac, inlineHistoryID, engineapi.DeliveryLive)
 
@@ -751,6 +769,8 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	// Write machine-readable E2E receipt.
 	receipt := map[string]any{
 		"scenario":                    "short_text_inline_e2e",
+		"signed_lifetime_ms":          signedMillis,
+		"warm_health_checks":          healthChecks,
 		"online_zero_s3_verified":     true,
 		"catchup_zero_s3_verified":    true,
 		"inline_receive_audit":        inlineAudit,

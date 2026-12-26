@@ -16,11 +16,11 @@ The two self-hosted backends use different live mailbox notification protocols. 
 | Backend | Live notification protocol | Matching clients | Best for |
 |---|---|---|---|
 | **Cloudflare Workers + Durable Objects** (Recommended) | WebSocket (`wss://`) | Newer clients (e.g., Desktop 2.4.0+, Android / iOS 3.5.0+) | Zero-ops personal or small-team hosting, one-click deploy, optional dual-region storage |
-| **Docker Compose (Standalone Go Container)** | SSE | Older SSE-only clients (e.g., Desktop 2.1.x, Android / iOS 3.0.x) | Existing VPS, cloud VM, or NAS running older SSE clients |
+| **Docker Compose (Go Hyper)** | WebSocket or SSE | Updated clients with custom retention support and older SSE clients | Existing VPS, cloud VM, NAS, or [custom retention](#set-retention-on-go-hyper) |
 
 Key compatibility notes:
 
-- **The two notification protocols are not interchangeable**: forwarding WebSocket upgrade headers in front of the Go container does not turn SSE into WebSocket, and the Cloudflare Worker returns `426 Upgrade Required` to older SSE subscriptions.
+- **Older clients** receive `426 Upgrade Required` if they try to subscribe to the Cloudflare Worker over SSE.
 - **Always configure an HTTPS URL in clients**: enter your public HTTPS origin in `sync.relay.url`. WebSocket clients upgrade to `wss://` automatically.
 - **Only live notifications differ**: startup HTTP mailbox checks and direct P2P sync are unaffected by notification protocol differences.
 - **How to verify**: check `/healthz` for service health and shared-upload support, then test an offline relayed receive through your public URL with a matching client build.
@@ -39,7 +39,7 @@ Hyper Relay works with any S3-compatible object storage supporting standard AWS 
 | **Local MinIO** | `http://minio:9000` (with `S3_PUBLIC_ENDPOINT`) | `us-east-1` | `true` |
 
 <Callout type="warn">
-**Add a 1-day bucket expiration lifecycle rule.** In your storage provider console, expire objects under prefix `mailboxes/` after **1 day**. Relay cleans up normal completed or expired transfers automatically, and this rule catches objects orphaned by interrupted uploads.
+In your storage provider’s console, set an expiration rule for the `mailboxes/` prefix to clean up interrupted uploads. **Keep objects longer than the Relay retention period** to avoid losing items early. Use 1 day for the default 10-minute retention or 2 days for 24-hour retention.
 </Callout>
 
 ## Option 1: Docker Compose (VPS / Cloud VM / NAS)
@@ -102,7 +102,7 @@ curl --fail http://127.0.0.1:8080/healthz
 <Step>
 ### Configure an SSE Reverse Proxy
 
-Terminate TLS in front of `127.0.0.1:8080`. The Go container serves an SSE stream at `/v1/relay/mailboxes/{mailbox_id}/events`, so disable proxy buffering on that route.
+Terminate TLS in front of `127.0.0.1:8080`. Preserve the `X-Unic-Relay-TTL` response header. Updated clients use WebSocket for live notifications. Older SSE clients need proxy buffering disabled.
 
 <Tabs items={['Nginx', 'Caddy']}>
 <Tab value="Nginx">
@@ -135,7 +135,7 @@ server {
 }
 ```
 
-If you place Nginx in front of a WebSocket-capable upstream, forward upgrade headers as shown in the [Nginx WebSocket documentation](https://nginx.org/en/docs/http/websocket.html).
+This example covers SSE only. For live notifications on updated clients with custom retention support, forward upgrade requests as shown in the [Nginx WebSocket documentation](https://nginx.org/en/docs/http/websocket.html).
 
 </Tab>
 <Tab value="Caddy">
@@ -154,6 +154,31 @@ relay.example.com {
 </Tabs>
 </Step>
 </Steps>
+
+### Set retention on Go Hyper
+
+To give offline devices a full day to pick up items, change retention from **10 minutes** to **24 hours** on the server. These steps apply only to Go Hyper versions that report retention to clients.
+
+<Callout type="warn">
+Upgrade Unic on every device before setting retention above **30 minutes**. Older receivers reject transfers with a longer lifetime, even immediately after sending. Older senders still use 10 minutes.
+</Callout>
+
+1. Restarting Go Hyper can make pending items unavailable. [Pick them up](./hybrid-relay#catch-up-after-an-outage) before restarting.
+2. Set the bucket expiration rule to 2 days.
+3. In `.env`, set both `HYPER_DEFAULT_TTL=24h` and `HYPER_MAX_TTL=24h`. The defaults are `10m` and `30m`, respectively. Go Hyper uses the shorter duration. Raising only the maximum leaves the default at 10 minutes.
+4. Run `docker compose up -d` to apply the settings. Replace the example domain below with your public domain and check the response headers.
+
+```bash
+curl --fail --head https://relay.example.com/healthz
+```
+
+`X-Unic-Relay-TTL: 86400` means the server reports 86,400 seconds, or 24 hours. Check that your reverse proxy preserves this header on both health checks and mailbox responses.
+
+The sender remembers the retention period reported by each Relay server. If it hasn’t received a value yet, it can check once with `HEAD /healthz`. The sender uses **10 minutes** if the check fails or the header is missing, invalid, or zero.
+
+The sender sets the expiry when it creates a transfer, up to **7 days** ahead. The server still enforces its maximum. Changing `S3_PRESIGN_TTL` only affects how long temporary links work.
+
+Relay removes items once all recipients confirm receipt or the items expire. When Unic reconnects, it automatically retrieves only the newest eligible item. To collect the remaining unexpired items, pull down on the Unic home screen on the receiving phone.
 
 ## Option 2: Cloudflare Workers + Durable Objects
 
@@ -255,7 +280,7 @@ Public self-hosted instances support two zero-knowledge-compatible admission con
 ### 3. Additional Tips
 
 - **Quotas & rate limiting**: tune `HYPER_MAX_TRANSFER_BYTES`, `HYPER_MAX_TRANSFERS`, and reverse-proxy or Cloudflare Rate Limiting rules to cap traffic spikes.
-- **Health monitoring**: probe `GET /healthz` and monitor bucket object counts; under normal operation, object counts return to zero within minutes as transfers are confirmed or expire.
+- **Health monitoring**: probe `GET /healthz` and check that Relay removes objects after recipients confirm receipt or the retention period ends.
 
 ## Server Environment Variables Reference
 
@@ -284,7 +309,7 @@ When deploying on Cloudflare Workers with R2, you can also bind native `r2_bucke
 | `S3_REGION` | Var | No | `auto` | Storage region (`auto` for R2, `ap-guangzhou` for COS, `us-east-1` for AWS S3) |
 | `S3_BUCKET` | Var | Yes | — | Private bucket name (Tencent Cloud COS uses `<name>-<appid>`) |
 | `S3_FORCE_PATH_STYLE` | Var | No | `false` | Force path-style addressing (`true` for R2 / MinIO; `false` for COS / S3 / OSS) |
-| `S3_KEY_PREFIX` | Var | No | `mailboxes` | Ciphertext object key prefix; keep aligned with your 1-day bucket expiration rule |
+| `S3_KEY_PREFIX` | Var | No | `mailboxes` | Match this object key prefix to the prefix in your bucket expiration rule |
 | `S3_PRESIGN_TTL` / `S3_PRESIGN_TTL_SEC` | Var | No | `5m` / `300` | Validity window for presigned PUT/GET URLs (duration for Docker, seconds for Worker) |
 | `S3_ACCESS_KEY_ID` | **Secret** | Yes | — | Object storage Access Key ID with read/write/delete scope (inject via `wrangler secret put` on Cloudflare) |
 | `S3_SECRET_ACCESS_KEY` | **Secret** | Yes | — | Object storage Secret Access Key (inject via `wrangler secret put` on Cloudflare) |

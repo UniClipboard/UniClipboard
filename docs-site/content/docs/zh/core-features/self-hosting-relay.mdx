@@ -16,11 +16,11 @@ description: 使用 Docker Compose 或 Cloudflare Workers 自部署 Hyper 混合
 | 自部署后端 | 实时通知协议 | 适用客户端 | 适合场景 |
 |---|---|---|---|
 | **Cloudflare Workers + Durable Objects**（推荐） | WebSocket（`wss://`） | 较新版本客户端（如桌面端 2.4.0+、Android / iOS 3.5.0+） | 个人或小团队零运维部署，支持一键部署与双存储分流 |
-| **Docker Compose（独立 Go 容器）** | SSE | 仅支持 SSE 的旧版客户端（如桌面端 2.1.x、Android / iOS 3.0.x） | 已有公网 VPS / 轻量服务器 / NAS，且使用旧版客户端 |
+| **Docker Compose（Go Hyper）** | WebSocket 或 SSE | 支持自定义保留时间的新版客户端，也兼容旧版 SSE 客户端 | 已有公网 VPS / 轻量服务器 / NAS，或需要[调整保留时间](#调整-go-hyper-的保留时间) |
 
 选型前需要注意：
 
-- **两套协议不互通**：在 Docker Go 容器前加反向代理转发 WebSocket 头，无法把 SSE 变成 WebSocket。Cloudflare Worker 收到旧版 SSE 订阅时会返回 `426 Upgrade Required`。
+- **旧版客户端**：Cloudflare Worker 收到旧版 SSE 订阅时会返回 `426 Upgrade Required`。
 - **客户端统一填 HTTPS 地址**：无论哪种后端，客户端的 `sync.relay.url` 都填写公网 HTTPS 地址（例如你的域名），WebSocket 客户端会自动使用 `wss://` 订阅。
 - **仅影响实时通知**：客户端启动时的 HTTP 信箱查询，以及 P2P 直连同步，不受通知协议差异影响。
 - **验证方式**：`/healthz` 可检查服务健康状态与共用上传能力；验证实时通知时，请用匹配版本的客户端通过公网地址完成一次离线接收。
@@ -39,7 +39,7 @@ Hyper Relay 兼容任何支持标准 AWS SigV4 的 S3 对象存储。请先创�
 | **本地 MinIO** | `http://minio:9000`（配合 `S3_PUBLIC_ENDPOINT`） | `us-east-1` | `true` |
 
 <Callout type="warn">
-**务必配置 1 天兜底生命周期规则。** 在对象存储控制台中，对前缀 `mailboxes/` 添加「创建 1 天后自动删除对象」规则。正常接收或到期后中转会自动清理密文，生命周期规则可兜底清除上传中断遗留的孤立分块。
+在对象存储控制台中，为 `mailboxes/` 前缀设置自动删除规则，清理上传中断后遗留的文件。**对象的保留时间必须长于中转保留时间**，否则内容可能提前丢失。中转使用默认的 10 分钟时，存储桶可设为 1 天。中转改为 24 小时后，存储桶可设为 2 天。
 </Callout>
 
 ## 方案一：Docker Compose（VPS / 轻量应用服务器 / NAS）
@@ -102,7 +102,7 @@ curl --fail http://127.0.0.1:8080/healthz
 <Step>
 ### 配置 SSE 反向代理
 
-将公网 HTTPS 流量反代至 `127.0.0.1:8080`。Go 容器在 `/v1/relay/mailboxes/{mailbox_id}/events` 提供 SSE 推送流，反代需要关闭缓冲。
+将公网 HTTPS 流量反代至 `127.0.0.1:8080`。请保留 `X-Unic-Relay-TTL` 响应头。新版客户端通过 WebSocket 接收实时通知，旧版 SSE 客户端需要关闭代理缓冲。
 
 <Tabs items={['Nginx', 'Caddy']}>
 <Tab value="Nginx">
@@ -135,7 +135,7 @@ server {
 }
 ```
 
-若将来在支持 WebSocket 的上游前配置反代，请参考 [Nginx WebSocket 代理文档](https://nginx.org/en/docs/http/websocket.html)保留升级头。
+以上示例仅适用于 SSE。使用支持自定义保留时间的新版客户端时，请按 [Nginx WebSocket 代理文档](https://nginx.org/en/docs/http/websocket.html)转发升级请求，以接收实时通知。
 
 </Tab>
 <Tab value="Caddy">
@@ -154,6 +154,31 @@ relay.example.com {
 </Tabs>
 </Step>
 </Steps>
+
+### 调整 Go Hyper 的保留时间
+
+如果设备经常离线过夜，可以在服务器上将保留时间从默认的 **10 分钟** 调到 **24 小时**。以下步骤仅适用于能向客户端报告保留时间的 Go Hyper 版本。
+
+<Callout type="warn">
+设置超过 **30 分钟** 的保留时间前，请先升级所有设备上的 Unic。旧版接收端会拒绝保留时间超过 30 分钟的传输，即使刚发出也无法接收。旧版发送端仍使用 10 分钟。
+</Callout>
+
+1. 重启 Go Hyper 后，未领取的内容可能丢失。请先[领取待接收的内容](./hybrid-relay#中转中断后如何补收)。
+2. 将存储桶的自动删除时间设为 2 天。
+3. 在 `.env` 中同时设置 `HYPER_DEFAULT_TTL=24h` 和 `HYPER_MAX_TTL=24h`。两项默认值分别为 `10m` 和 `30m`。Go Hyper 取较小值。只改上限时，默认保留时间仍为 10 分钟。
+4. 运行 `docker compose up -d` 应用配置。将下方域名换成你的公网域名，检查响应头。
+
+```bash
+curl --fail --head https://relay.example.com/healthz
+```
+
+`X-Unic-Relay-TTL: 86400` 表示服务端告知客户端的保留时间为 86,400 秒，即 24 小时。请确保反向代理在健康检查和信箱响应中都保留这个响应头。
+
+发送端会记住每台中转服务器报告的保留时间。如果还没收到该值，发送端可通过 `HEAD /healthz` 查询一次。查询失败、响应头缺失、值无效或为零时，发送端使用 **10 分钟**。
+
+发送端在创建传输时确定到期时间，最长 **7 天**。服务端仍会执行保留时间上限。调整 `S3_PRESIGN_TTL` 只会改变临时链接的有效期。
+
+所有接收端确认领取后，中转会提前清理内容。未领取的内容到期后也会清理。重新连接时，Unic 只自动补收最新一条符合条件的内容。要领取其余未过期内容，请在接收手机的 Unic 首页下拉刷新。
 
 ## 方案二：Cloudflare Workers + Durable Objects
 
@@ -255,7 +280,7 @@ curl --fail https://relay.example.com/healthz
 ### 3. 其它加固建议
 
 - **配额与限流**：按需调低 `HYPER_MAX_TRANSFER_BYTES` 和 `HYPER_MAX_TRANSFERS`，并在反向代理或 Cloudflare 配置速率限制（Rate Limiting）。
-- **监控健康检查**：定期探测 `GET /healthz` 并关注存储桶对象数量；正常情况下，对象数量会在几分钟内随接收确认或 TTL 到期归零。
+- **监控健康检查**：定期探测 `GET /healthz`。检查中转是否在接收端确认领取或保留时间到期后清理对象。
 
 ## 服务端环境变量参考
 
@@ -284,7 +309,7 @@ curl --fail https://relay.example.com/healthz
 | `S3_REGION` | Var | 否 | `auto` | 对象存储区域（R2 填 `auto`，COS 如 `ap-guangzhou`，AWS 如 `us-east-1`） |
 | `S3_BUCKET` | Var | 是 | — | 私有存储桶名称（腾讯云 COS 需包含 `<name>-<appid>`） |
 | `S3_FORCE_PATH_STYLE` | Var | 否 | `false` | 是否强制 Path-Style 访问（R2 / MinIO 设 `true`，COS / S3 / OSS 设 `false`） |
-| `S3_KEY_PREFIX` | Var | 否 | `mailboxes` | 密文对象键前缀，建议与 1 天生命周期规则前缀保持一致 |
+| `S3_KEY_PREFIX` | Var | 否 | `mailboxes` | 密文对象键前缀，应与存储桶自动删除规则的前缀一致 |
 | `S3_PRESIGN_TTL` / `S3_PRESIGN_TTL_SEC` | Var | 否 | `5m` / `300` | 预签名 PUT/GET URL 的有效期（Docker 用 duration，Worker 用秒数） |
 | `S3_ACCESS_KEY_ID` | **Secret** | 是 | — | 对象存储读写删 Access Key ID（Cloudflare 请用 `wrangler secret put` 注入） |
 | `S3_SECRET_ACCESS_KEY` | **Secret** | 是 | — | 对象存储读写删 Secret Access Key（Cloudflare 请用 `wrangler secret put` 注入） |

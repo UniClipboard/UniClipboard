@@ -76,10 +76,12 @@ When a device signs out and loses Relay access (and both peers support withdrawa
 
 ## Catch up after an outage
 
+Official Relay keeps encrypted items for up to **10 minutes** from the time the sender creates the transfer. If your devices often stay offline longer, you can [set retention on a self-hosted Go Hyper server](./self-hosting-relay#set-retention-on-go-hyper) to as long as **7 days**. Checking for or trying to download an item never extends its lifetime.
+
 When Unic starts or reconnects to Relay, it automatically fetches the newest complete item that hasn’t expired. If one Relay region is unavailable, Unic can still receive items from other regions.
 
 - **On the receiving phone**, pull down on the Unic home screen to check again without waiting. This also retrieves older items that haven’t expired.
-- **If the send failed or the item expired**, open history on the sending device and choose **Send to** to send it again. Background checks don’t resend failed transfers or extend the default **10-minute** storage period.
+- **If the send failed or the item expired**, open history on the sending device and choose **Send to** to send it again. Background checks don’t resend failed transfers.
 
 After repeated failures, Unic waits up to **5 minutes** before checking for pending items again. If live notifications also fail, Unic may wait up to **30 minutes** to reconnect for notifications. A successful check after a failure ends that wait early.
 

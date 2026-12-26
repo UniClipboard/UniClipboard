@@ -217,7 +217,7 @@ func (batch *relaySharedBatch) run() {
 		return
 	}
 	defer bodies.Close()
-	seal, _, err := e.prepareRelayPayload(ctx, cli.Origin(), plan, header, chunkSize, count, true, bodies.Write)
+	seal, _, err := e.prepareRelayPayload(ctx, cli, plan, header, chunkSize, count, true, bodies.Write)
 	if err != nil {
 		batch.fail(members, err)
 		return

@@ -838,7 +838,7 @@ Rerun a failed notification job to skip completed comments. The
 
 ### PR check trigger boundaries
 
-The [PR checks workflow](../../.github/workflows/pr-checks.yml) runs seven parallel Linux jobs for
+The [PR checks workflow](../../.github/workflows/pr-checks.yml) runs seven groups of Linux checks for
 pull requests and merge groups. Repository docs verification also runs on
 PR description edits. React Doctor scans the full project. The docs-site job
 uses a sparse checkout of `docs-site/` on PRs and merge groups. It checks
@@ -848,7 +848,11 @@ The schema job verifies released SQLite fingerprints. Fast Go lint runs
 the pinned linter with `--fast-only` and checks formatting and imports.
 Full lint and strict changed-line checks remain in the full workflow.
 
-[Formal verification](../../formal/README.md#pr-ci) runs alongside the other checks.
+The target for all PR checks is 120 seconds from workflow creation to the last
+successful job. [Formal verification](../../formal/README.md#pr-ci) selects domains
+once and runs eight TLC partitions, four Engine partitions and one protocol
+partition concurrently for the current invitation domain. The final job checks
+all partition outcomes and audits their evidence against the same checkout.
 The formal job passes the verified event paths to the Go selector. It
 checks the [registry](../../formal/registry.yaml), runs each affected domain
 and retains its plan and reports. Only the E2E owner interprets device

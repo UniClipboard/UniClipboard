@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -240,6 +241,28 @@ func display[T any](p *T) string {
 	return fmt.Sprint(*p)
 }
 
+// Each case owns its working directory. Only the caller writes the combined report.
+func executeBatch(cases []Case, jobs int, run func(Case) (Result, error)) ([]Result, error) {
+	results := make([]Result, len(cases))
+	errs := make([]error, len(cases))
+	slots := make(chan struct{}, max(1, jobs))
+	var wg sync.WaitGroup
+	for i, c := range cases {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			results[i], errs[i] = run(c)
+		})
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
+	}
+	return results, nil
+}
+
 func batch(o Options, cases []Case) (int, error) {
 	rev, err := git("rev-parse", "HEAD")
 	if err != nil {
@@ -263,17 +286,20 @@ func batch(o Options, cases []Case) (int, error) {
 	}
 	defer func() { _ = summary.Close() }()
 	var md strings.Builder
-	for _, c := range cases {
-		r, e := execute(o, c, filepath.Join(root, c.id()))
-		if e != nil {
-			return 2, e
-		}
+	results, err := executeBatch(cases, o.Jobs, func(c Case) (Result, error) {
+		return execute(o, c, filepath.Join(root, c.id()))
+	})
+	if err != nil {
+		return 2, err
+	}
+	for i, r := range results {
+		c := cases[i]
 		r.Path = r.ID
 		report.Results = append(report.Results, r)
 		report.Counts[r.Status]++
 		line := fmt.Sprintln(r.ID, r.Status, display(r.Generated), display(r.Distinct), display(r.Queue))
 		fmt.Print(line)
-		if _, e = summary.WriteString(line); e != nil {
+		if _, e := summary.WriteString(line); e != nil {
 			return 2, e
 		}
 		link, target := "tlc.log", r.Target

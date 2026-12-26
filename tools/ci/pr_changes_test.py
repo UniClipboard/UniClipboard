@@ -47,11 +47,16 @@ def pr_trigger_workflows(files: list[str]) -> set[str]:
 class FormalGateTests(unittest.TestCase):
     def test_required_workflow(self):
         jobs = read_workflow(WORKFLOWS_DIR / "pr-checks.yml")["jobs"]
-        steps = jobs["formal"]["steps"]
+        steps = jobs["formal_plan"]["steps"]
         selector, = [step for step in steps if step.get("id") == "select"]
         self.assertIn("affected --event", selector["run"])
-        verify, = [step for step in steps if "TLA2TOOLS_JAR" in step.get("env", {})]
-        self.assertEqual(verify["if"], "steps.select.outputs.selected == 'true'")
+        part = jobs["formal_part"]
+        self.assertFalse(part["strategy"]["fail-fast"])
+        verify, = [step for step in part["steps"] if "TLA2TOOLS_JAR" in step.get("env", {})]
+        self.assertEqual(part["if"], "needs.formal_plan.outputs.selected == 'true'")
+        self.assertIn("--part", verify["run"])
+        self.assertEqual(jobs["formal"]["needs"], ["formal_plan", "formal_part"])
+        self.assertTrue(any("--join" in s.get("run", "") for s in jobs["formal"]["steps"]))
         self.assertIn("verify --affected --event", verify["run"])
 
 

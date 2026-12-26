@@ -42,6 +42,9 @@ func command(args []string) (int, error) {
 	f.StringVar(&o.Jar, "jar", os.Getenv("TLA2TOOLS_JAR"), "pinned JAR")
 	f.StringVar(&o.Java, "java", os.Getenv("TLC_JAVA"), "Java executable")
 	f.IntVar(&o.Timeout, "timeout", 240, "seconds per TLC case")
+	f.IntVar(&o.Jobs, "jobs", 2, "maximum concurrent TLC processes (1-4)")
+	part := f.String("part", "", "CI partition to execute")
+	join := f.String("join", "", "directory of CI partitions to audit")
 	rest := args[1:]
 	id := ""
 	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
@@ -51,7 +54,7 @@ func command(args []string) (int, error) {
 	if err := f.Parse(rest); err != nil {
 		return 2, err
 	}
-	if f.NArg() != 0 {
+	if f.NArg() != 0 || o.Jobs < 1 || o.Jobs > 4 {
 		return 2, errors.New(usage)
 	}
 	if args[0] == "affected" || *affected {
@@ -73,7 +76,10 @@ func command(args []string) (int, error) {
 	}
 	for _, domain := range names {
 		o.Domain, o.Config = domain, r.Domains[domain]
-		if err := verify(o); err != nil {
+		if *part != "" && *join != "" {
+			return 2, errors.New("choose --part or --join")
+		}
+		if err := verify(o, *part, *join); err != nil {
 			return 1, fmt.Errorf("%s: %w", domain, err)
 		}
 	}
@@ -108,7 +114,7 @@ func replayAll(o Options, report Report, cases map[string]Case, dir string) erro
 		return err
 	}
 	defer func() { _ = log.Close() }()
-	// Two independent TLC processes, with ordered receipts and the same worker limit as CI.
+	// Each replay has a separate directory. Publish receipts in suite order.
 	type replay struct {
 		ID     string `json:"id"`
 		Report string `json:"report"`
@@ -116,7 +122,7 @@ func replayAll(o Options, report Report, cases map[string]Case, dir string) erro
 	}
 	var items []*replay
 	var wg sync.WaitGroup
-	slots := make(chan struct{}, 2)
+	slots := make(chan struct{}, max(1, o.Jobs))
 	for _, result := range report.Results {
 		if result.Status != "TRACE" {
 			continue
@@ -173,12 +179,21 @@ func checkModelEvidence(o Options, cases map[string]Case, rev string) error {
 	return nil
 }
 
-func verify(o Options) error {
+func verify(o Options, part, join string) error {
 	cases, err := suite(o.Domain)
 	if err != nil {
 		return err
 	}
-	dir, err := folder(o.Domain, "gate-")
+	var dir string
+	if part != "" {
+		if !slices.Contains(partitions(), part) {
+			return errors.New("unknown partition")
+		}
+		dir = filepath.Join(".artifacts", "formalcheck", part, o.Domain)
+		err = os.MkdirAll(dir, 0o700)
+	} else {
+		dir, err = folder(o.Domain, "gate-")
+	}
 	if err != nil {
 		return err
 	}
@@ -196,21 +211,23 @@ func verify(o Options) error {
 	if err := os.Mkdir(o.Output, 0o700); err != nil {
 		return err
 	}
-	code, err := runCases(o, cases)
+	o.TLC = filepath.Join(o.Output, "report.json")
+	var report Report
+	if part != "" {
+		return runPartition(o, cases, dir, part)
+	}
+	if join != "" {
+		err = collect(&o, cases, join, rev, &report)
+	} else {
+		err = runModels(o, cases, dir, &report)
+	}
 	if err != nil {
 		return err
 	}
-	if code != 0 {
-		return errors.New("TLC verification failed")
-	}
-	o.TLC = filepath.Join(o.Output, "report.json")
-	var report Report
-	if err := read(o.TLC, &report); err != nil {
-		return err
-	}
-	if err := replayAll(o, report, cases, dir); err != nil {
-		return err
-	}
+	return finishGate(o, dir, rev, report, cases, join != "")
+}
+
+func finishGate(o Options, dir, rev string, report Report, cases map[string]Case, joined bool) error {
 	if o.Config.Mode == "model" {
 		if err := checkModelEvidence(o, cases, rev); err != nil {
 			return err
@@ -222,8 +239,10 @@ func verify(o Options) error {
 		if err != nil {
 			return err
 		}
-		if err := regressions(&o, m, dir); err != nil {
-			return err
+		if !joined || o.Config.Catalog == "" {
+			if err := regressions(&o, m, dir, ""); err != nil {
+				return err
+			}
 		}
 		o.Output = filepath.Join(dir, "matrix")
 		if err := os.Mkdir(o.Output, 0o700); err != nil {
@@ -256,7 +275,25 @@ func verify(o Options) error {
 	return nil
 }
 
-func regressions(o *Options, m Matrix, dir string) error {
+func runModels(o Options, cases map[string]Case, dir string, report *Report) error {
+	code, err := runCases(o, cases)
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return errors.New("TLC verification failed")
+	}
+
+	if err := read(o.TLC, report); err != nil {
+		return err
+	}
+	if err := replayAll(o, *report, cases, dir); err != nil {
+		return err
+	}
+	return nil
+}
+
+func regressions(o *Options, m Matrix, dir, part string) error {
 	d := o.Config
 	cat, err := catalog(m)
 	if err != nil {
@@ -277,7 +314,14 @@ func regressions(o *Options, m Matrix, dir string) error {
 			continue
 		}
 		args := []string{"-B", "e2e/run.py", "run", id}
-		args = append(args, slices.Sorted(maps.Keys(cat[id]))...)
+		names := slices.Sorted(maps.Keys(cat[id]))
+		if part != "" {
+			names = regressionNames(names, id == d.Engines, part)
+			if len(names) == 0 {
+				continue
+			}
+		}
+		args = append(args, names...)
 		if id == d.Engines {
 			if os.Getenv(d.Permission) != "1" {
 				fmt.Println(id, "NOT_RUN: needs", d.Permission)
@@ -360,7 +404,7 @@ func (r Registry) plan(base, event string) ([]string, error) {
 	for _, item := range selected {
 		names = append(names, item.Domain)
 	}
-	plan := map[string]any{"candidate": diff.Candidate, "base": diff.Base, "tree": diff.Tree, "domains": selected, "selected": len(names) > 0}
+	plan := map[string]any{"partitions": partitions(), "candidate": diff.Candidate, "base": diff.Base, "tree": diff.Tree, "domains": selected, "selected": len(names) > 0}
 	if err := json.NewEncoder(os.Stdout).Encode(plan); err != nil {
 		return nil, err
 	}

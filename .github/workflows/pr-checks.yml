@@ -117,10 +117,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  formal:
-    name: Formal verification
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
+  formal_plan:
+    name: Select formal checks
+    outputs:
+      selected: ${{ steps.select.outputs.selected }}
+      parts: ${{ steps.select.outputs.parts }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
@@ -143,21 +146,117 @@ jobs:
           mkdir -p .artifacts/formalcheck
           "$RUNNER_TEMP/formalcheck" affected --event "$RUNNER_TEMP/formal-event.json" | tee .artifacts/formalcheck/plan.json
           jq -er 'if (.selected | type) == "boolean" then "selected=\(.selected)" else error("invalid selection") end' .artifacts/formalcheck/plan.json >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-java@v4
-        if: steps.select.outputs.selected == 'true'
+          echo "parts=$(jq -c .partitions .artifacts/formalcheck/plan.json)" >> "$GITHUB_OUTPUT"
+          cp "$RUNNER_TEMP/formal-event.json" "$RUNNER_TEMP/formalcheck" .artifacts/formalcheck/
+      - uses: actions/upload-artifact@v4
         with:
-          distribution: temurin
-          java-version: '17'
-      - name: Verify selected domains and replay counterexamples
-        if: steps.select.outputs.selected == 'true'
+          name: formal-plan
+          path: .artifacts/formalcheck/
+          overwrite: true
+          retention-days: 14
+
+  formal_part:
+    name: Formal / ${{ matrix.part }}
+    needs: formal_plan
+    if: needs.formal_plan.outputs.selected == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.formal_plan.outputs.parts) }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: formal-plan
+          path: ${{ runner.temp }}/plan
+      - uses: actions/setup-go@v6
+        if: "!startsWith(matrix.part, 'tlc-')"
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            formal/registry.yaml
+      - name: Verify partition
         env:
+          PART: ${{ matrix.part }}
           TLA2TOOLS_JAR: ${{ runner.temp }}/tla2tools.jar
           UNIC_LAN_E2E: '1'
+          GORACE: atexit_sleep_ms=0
         run: |
-          curl -fsSL --retry 3 --max-time 90 -o "$TLA2TOOLS_JAR" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
-          "$RUNNER_TEMP/formalcheck" verify --affected --event "$RUNNER_TEMP/formal-event.json"
+          if [[ "$PART" == tlc-* ]]; then
+            export TLC_JAVA="$JAVA_HOME_17_X64/bin/java"
+            curl -fsSL --retry 3 --max-time 90 -o "$TLA2TOOLS_JAR" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          fi
+          chmod +x "$RUNNER_TEMP/plan/formalcheck"
+          "$RUNNER_TEMP/plan/formalcheck" verify --affected --event "$RUNNER_TEMP/plan/formal-event.json" --part "$PART" --jobs 4
       - name: Retain formal reports and first failure
         if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: formal-part-${{ matrix.part }}
+          overwrite: true
+          path: |
+            .artifacts/formalcheck/**/*.json
+            .artifacts/formalcheck/**/*.jsonl
+            .artifacts/formalcheck/**/*.md
+            .artifacts/formalcheck/**/*.sha256
+            .artifacts/formalcheck/**/*.cfg
+            .artifacts/formalcheck/**/*.tla
+            .artifacts/formalcheck/**/tlc.log
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: error
+
+  formal:
+    name: Formal verification
+    needs: [formal_plan, formal_part]
+    if: always() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check partition outcomes
+        env:
+          PLAN: ${{ needs.formal_plan.result }}
+          SELECTED: ${{ needs.formal_plan.outputs.selected }}
+          PARTS: ${{ needs.formal_part.result }}
+        run: |
+          [[ "$PLAN" == success ]]
+          [[ "$SELECTED:$PARTS" == true:success || "$SELECTED:$PARTS" == false:skipped ]]
+      - uses: actions/checkout@v6
+        if: needs.formal_plan.outputs.selected == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        if: needs.formal_plan.outputs.selected == 'true'
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        if: needs.formal_plan.outputs.selected == 'true'
+        with:
+          pattern: formal-part-*
+          path: ${{ runner.temp }}/formal
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        if: needs.formal_plan.outputs.selected == 'true'
+        with:
+          name: formal-plan
+          path: ${{ runner.temp }}/plan
+      - name: Audit complete evidence against this revision
+        if: needs.formal_plan.outputs.selected == 'true'
+        run: |
+          plan="$RUNNER_TEMP/plan"
+          chmod +x "$plan/formalcheck"
+          "$plan/formalcheck" verify --affected --event "$plan/formal-event.json" --join "$RUNNER_TEMP/formal"
+      - name: Retain formal reports and first failure
+        if: always() && needs.formal_plan.outputs.selected == 'true' && needs.formal_part.result == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: formal-reports-${{ github.run_attempt }}

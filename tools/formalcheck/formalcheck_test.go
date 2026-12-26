@@ -237,3 +237,64 @@ func TestSelectedChild(t *testing.T) {
 		}
 	}
 }
+
+func TestPartitionCoverage(t *testing.T) {
+	workspace(t)
+	cases, err := suite(domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	var engines, protocols []string
+	names := []string{"a", "b", "c", "d", "e", "f", "g", "h"}
+	for _, part := range partitions() {
+		for id := range modelCases(cases, part) {
+			if seen[id] {
+				t.Fatalf("duplicate case %s", id)
+			}
+			seen[id] = true
+		}
+		engines = append(engines, regressionNames(names, true, part)...)
+		protocols = append(protocols, regressionNames(names, false, part)...)
+	}
+	slices.Sort(engines)
+	if len(seen) != len(cases) || !slices.Equal(names, engines) || !slices.Equal(names, protocols) {
+		t.Fatal(len(seen), engines, protocols)
+	}
+}
+
+func TestJoinRejectsIncompleteEvidence(t *testing.T) {
+	workspace(t)
+	root := t.TempDir()
+	dir := filepath.Join(root, "tlc-0", domain, "tlc")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	o := Options{Domain: domain, Output: t.TempDir()}
+	cases := map[string]Case{"one": {Name: "one"}}
+	if err := collect(&o, cases, root, "rev", new(Report)); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	shard := Report{Domain: domain, Revision: "rev", Suite: digest("formal/" + domain + "/suite.yaml"), Runner: runnerHash(), Planned: 1, OK: true, Results: []Result{{ID: "one", Status: "TRACE"}}}
+	if err := save(filepath.Join(dir, "report.json"), shard); err != nil {
+		t.Fatal(err)
+	}
+	if err := collect(&o, cases, root, "rev", new(Report)); !os.IsNotExist(err) || !strings.Contains(err.Error(), "replays") {
+		t.Fatal(err)
+	}
+}
+
+func TestBatchOrder(t *testing.T) {
+	done := make(chan struct{})
+	results, err := executeBatch([]Case{{Name: "a"}, {Name: "b"}}, 2, func(c Case) (Result, error) {
+		if c.Name == "a" {
+			<-done
+		} else {
+			close(done)
+		}
+		return Result{ID: c.Name}, nil
+	})
+	if err != nil || results[0].ID != "a" || results[1].ID != "b" {
+		t.Fatal(results, err)
+	}
+}

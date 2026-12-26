@@ -138,6 +138,8 @@ go run ./tools/formalcheck verify lan-invite
 
 本地包含未跟踪且未忽略的文件，保留重命名两端。不传基点时 `--affected` 选择所有域。0078 仅在获准使用私有 LAN 接口时设置 `UNIC_LAN_E2E=1`，否则仍检查模型和协议，双 Engine 记录 NOT_RUN 并阻止机器门禁通过。
 
-[PR 事件适配](../tools/ci/pr_formal.py)复用仓库的原始 PR 与合并预览检查，输出路径和 Git 身份。Go 校验候选提交和树，计算选择范围，运行 TLC、重放、测试与矩阵。路径或数量不一致时全选，身份错误时失败。[PR checks](../.github/workflows/pr-checks.yml) 在独立 Linux 任务上传 `formal-reports-<attempt>`，保留 14 天。
+[PR 事件适配](../tools/ci/pr_formal.py)复用仓库的原始 PR 与合并预览检查，输出路径和 Git 身份。路径或数量不一致时全选，身份错误时失败。[PR checks](../.github/workflows/pr-checks.yml) 以整轮 120 秒为目标。选择任务只编译一次工具。命中时按排序后的用例 ID 轮流分配给 8 个 TLC 任务，另有 4 个双 Engine 任务和 1 个协议任务。每个 TLC 任务最多同时运行 4 个独立 JVM，按用例顺序写报告，并在同一任务内重放每个预期反例。本地 `verify` 默认最多 2 个 JVM，可用 `--jobs 1` 至 `--jobs 4` 调整。
+
+分片只提供证据。最终任务核对提交、工具、套件、各分片的用例集合和重放轨迹，再用完整报告和回执检查矩阵。缺失或重复用例均会阻止通过。查看 `formal-plan` 中的选择结果、`formal-part-*` 中的原始日志与重放记录，以及 `formal-reports-<attempt>` 中的汇总报告。产物保留 14 天。
 
 查看 `.artifacts/formalcheck/<域>/gate-*/gate.json` 的 `scope` 与 `machine_pass`。矩阵模式另列 `complete`，只有明确声明的真机 NOT_RUN 可以延后。检查 `tlc/report.json`、`replays.jsonl` 和 `matrix/matrix.json` 了解细项。提前失败时检查退出码与已有产物。F3 真机验收及独立评审仍需单独完成。

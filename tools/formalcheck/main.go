@@ -241,7 +241,7 @@ type Options struct {
 	Output                                                           string
 	GoTests                                                          map[string]string
 	Op, Domain, Group, ID, Jar, Java, TLC, Sources, Replay, Baseline string
-	Timeout                                                          int
+	Timeout, Jobs                                                    int
 	Snapshot                                                         bool
 	E2E                                                              []string
 	Original                                                         Result

@@ -83,6 +83,14 @@ def run(out):
         receipt, = out.glob(suite + "-*/result.json")
         args.extend(["--e2e", receipt])
 
+    # Draft PR negative control. Keep the original report for comparison.
+    valid = load(formal(*args, matrix=True) / "matrix.json")
+    if blocking(valid):
+        raise ValueError("positive control failed before stale evidence injection")
+    stale = root / "stale.json"
+    report["revision"] = revision("HEAD^1")
+    stale.write_text(json.dumps(report), encoding="utf-8")
+    args[args.index("--tlc") + 1] = stale
     final = formal(*args, matrix=True)
     matrix = load(final / "matrix.json")
     errors = blocking(matrix)

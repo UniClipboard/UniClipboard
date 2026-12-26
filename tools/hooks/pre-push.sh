@@ -44,7 +44,7 @@ check_commit() (
             PATH="$(dirname "$compiler"):$PATH"
         fi
         printf 'pre-push: selecting formal checks for %s..%s\n' "${3:-full}" "$commit"
-        go run ./tools/formalcheck verify --affected --base "$3" --jobs 4 --pre-push
+        go run ./tools/formalcheck verify --affected --base "$3" --jobs 4
         exit 0
     fi
 

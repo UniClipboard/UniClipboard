@@ -7,21 +7,6 @@ import (
 	"strings"
 )
 
-const engineParts = 4
-
-func regressionNames(names []string, engines bool, part string) []string {
-	if !engines && part == "protocol" {
-		return names
-	}
-	var selected []string
-	for i, name := range names {
-		if engines && part == fmt.Sprintf("engines-%d", i%engineParts) {
-			selected = append(selected, name)
-		}
-	}
-	return selected
-}
-
 // A partition never emits a gate verdict. Only a complete join can do that.
 func runPartition(o Options, cases map[string]Case, dir, part string) error {
 	if strings.HasPrefix(part, "tlc-") {
@@ -38,7 +23,7 @@ func runPartition(o Options, cases map[string]Case, dir, part string) error {
 	if err != nil {
 		return err
 	}
-	return regressions(&o, m, dir, part)
+	return regressions(&o, m, dir)
 }
 
 // Recheck each case against the checkout before assembling the normal matrix input.

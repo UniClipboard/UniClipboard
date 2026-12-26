@@ -123,7 +123,7 @@ domains:
 
 - `model` 只证明已声明的模型性质。至少需要一个正常检查，F2 和 F3 还需要变异用例。模型通过不能替代实现、设备和评审证据。
 - `matrix` 的 `risk` 必须与矩阵一致。计划表首列使用 `T01` 等保证编号。没有 `catalog` 时，`regression` 是本域 Go 回归套件名。将矩阵 `selectors` 中的 `unit/cancel` 等键映射到 `["./包路径", "TestName"]`，在行内 `regression` 列出 `cancel`，未使用的 `engines` 和 `physical` 写空列表。`verify` 用 `go test -race -count=1 -json` 检查父测试和指定子测试均实际通过，输出保存在本次运行目录。
-- 使用已有 E2E 时，`catalog` 指向仓库 `e2e/` 下的 Python 清单入口。无参数时输出套件名、用例名到 Go 选择项或 null 的映射，`--check-receipt PATH` 离线核对原始观测，成功仅输出 `true`，失败返回非零。`regression`、`engines`、`physical` 绑定清单中的套件。`tagged` 列出需要 `unic_e2e` 构建标签的顶层测试。`engines` 必须声明授权环境变量 `permission`，值为 1 才允许使用已准备好的实验环境。`physical` 只核对手工提供的收据，绝不自动启动设备。新业务若需要全新观测，仍须由对应 E2E 套件实现断言。
+- 使用已有 E2E 时，`catalog` 指向仓库 `e2e/` 下的 Python 清单入口。无参数时输出套件名、用例名到 Go 选择项或 null 的映射，`--check-receipt PATH` 离线核对原始观测，成功仅输出 `true`，失败返回非零。`regression`、`engines`、`physical` 绑定清单中的套件。`tagged` 列出需要 `unic_e2e` 构建标签的顶层测试。`engines` 和 `physical` 只核对独立 E2E 提供的收据。新业务若需要全新观测，仍须由对应 E2E 套件实现断言。
 - `shared` 影响所有域，`inputs` 补充域内依赖。路径相对仓库根，尾部 `/` 表示目录，尾部 `*` 表示前缀，其余精确匹配。模型文件命中所有声明该模块的组。实现文件和契约命中引用它的全部矩阵行，取检查、变异、探针和动作所在组的并集。组内用例全部执行。共享输入、清单、计划、套件、矩阵、无法细分的域内路径或缺少独立正反例的组都会扩大到整个相关域。直接运行 `verify 域名` 仍检查整个域。
 - 注册表、套件和矩阵分别按 [registry.schema.json](schema/registry.schema.json)、[suite.schema.json](schema/suite.schema.json) 和 [matrix.schema.json](schema/matrix.schema.json) 校验。拒绝重复键、多文档、合并键、锚点、未知字段和未注册的套件。编号如 `"0078"` 保持字符串。
 
@@ -138,16 +138,16 @@ go run ./tools/formalcheck verify --affected --base BASE
 go run ./tools/formalcheck verify lan-invite
 ```
 
-本地包含未跟踪且未忽略的文件，保留重命名两端。不传基点时 `--affected` 选择所有域。0078 仅在获准使用私有 LAN 接口时设置 `UNIC_LAN_E2E=1`，否则仍检查模型和协议，双 Engine 记录 NOT_RUN 并阻止机器门禁通过。
+本地包含未跟踪且未忽略的文件，保留重命名两端。不传基点时 `--affected` 选择所有域。0078 的双 Engine 验收使用[统一入口](../e2e/README.md#dual-lan)。离线审计时将其中的 `invite-engines-*/result.json` 传给 `matrix --e2e`。
 
 运行 `lefthook install` 后，[pre-push](../tools/hooks/pre-push.sh) 在推送前为每组不同的基点和目标提交创建干净工作树，执行下列命令。已有分支以 Git 提供的远端旧提交为基点，新分支使用本地 `origin/main` 与目标提交的共同祖先。缺少基点或无法读取差异时全选。标签和删除分支跳过。未提交的修改不会进入推送检查。Java 和 JAR 请使用绝对路径或 PATH 中的 Java。
 
 ```sh
-go run ./tools/formalcheck verify --affected --base BASE --jobs 4 --pre-push
+go run ./tools/formalcheck verify --affected --base BASE --jobs 4
 ```
 
 命令先输出选择计划。未命中时无需启动 Java。命中时按[历史耗时](timings.json)优先运行慢用例，最多并发 4 个 JVM，再按实测耗时重放反例。0078 还运行 15 项协议回归并审计矩阵。选中用例缺失、重放不一致或协议回归失败都会阻止推送。范围外的 TLC 用例显示 `OUT_OF_SCOPE`。
 
-推送检查看 `pre_push_pass`，即使设置了 LAN 环境变量也不启动双 Engine。8 项双 Engine 和真机测试保留 `NOT_RUN`，需独立验收。完整 `verify` 的 `machine_pass` 仍要求双 Engine 证据。PR checks 和合并队列不再执行此门禁。
+`verify` 和 pre-push 均只执行模型、重放及本地回归。即使设置了 LAN 环境变量也不启动双 Engine。PR checks 和合并队列不再执行此门禁。
 
-查看 `.artifacts/formalcheck/<域>/gate-*/gate.json` 的 `scope` 与 `machine_pass`。矩阵模式另列 `complete`，只有明确声明的真机 NOT_RUN 可以延后。检查 `tlc/report.json`、`replays.jsonl` 和 `matrix/matrix.json` 了解细项。提前失败时检查退出码与已有产物。F3 真机验收及独立评审仍需单独完成。
+查看 `.artifacts/formalcheck/<域>/gate-*/gate.json` 的 `scope` 与 `machine_pass`。矩阵模式另列 `complete`，只有明确声明的双 Engine 和真机 NOT_RUN 可以延后，缺少这些证据时 `complete` 仍为假。检查 `tlc/report.json`、`replays.jsonl` 和 `matrix/matrix.json` 了解细项。提前失败时检查退出码与已有产物。F3 真机验收及独立评审仍需单独完成。

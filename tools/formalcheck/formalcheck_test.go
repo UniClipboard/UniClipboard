@@ -245,8 +245,7 @@ func TestPartitionCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen := map[string]bool{}
-	var engines, protocols []string
-	names := []string{"a", "b", "c", "d", "e", "f", "g", "h"}
+	protocols := 0
 	r, err := registry()
 	if err != nil {
 		t.Fatal(err)
@@ -262,12 +261,14 @@ func TestPartitionCoverage(t *testing.T) {
 			}
 			seen[id] = true
 		}
-		engines = append(engines, regressionNames(names, true, part)...)
-		protocols = append(protocols, regressionNames(names, false, part)...)
+		if part == "protocol" {
+			protocols++
+		} else if !strings.HasPrefix(part, "tlc-") {
+			t.Fatalf("unexpected formal partition %s", part)
+		}
 	}
-	slices.Sort(engines)
-	if len(seen) != len(cases) || !slices.Equal(names, engines) || !slices.Equal(names, protocols) {
-		t.Fatal(len(seen), engines, protocols)
+	if len(seen) != len(cases) || protocols != 1 {
+		t.Fatal(len(seen), protocols)
 	}
 }
 

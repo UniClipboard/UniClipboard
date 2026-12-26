@@ -40,7 +40,6 @@ func command(args []string) (int, error) {
 	event := f.String("event", "", "verified event paths")
 	affected := f.Bool("affected", false, "verify affected domains")
 	o := Options{Op: "all"}
-	f.BoolVar(&o.PrePush, "pre-push", false, "check affected models and local regressions only")
 	f.StringVar(&o.Jar, "jar", os.Getenv("TLA2TOOLS_JAR"), "pinned JAR")
 	f.StringVar(&o.Java, "java", os.Getenv("TLC_JAVA"), "Java executable")
 	f.IntVar(&o.Timeout, "timeout", 240, "seconds per TLC case")
@@ -58,9 +57,6 @@ func command(args []string) (int, error) {
 	}
 	if f.NArg() != 0 || o.Jobs < 1 || o.Jobs > 4 {
 		return 2, errors.New(usage)
-	}
-	if o.PrePush && (args[0] != "verify" || !*affected || *part != "" || *join != "" || *event != "") {
-		return 2, errors.New("--pre-push requires verify --affected with a local diff")
 	}
 	if args[0] == "affected" || *affected {
 		if id != "" {
@@ -171,7 +167,7 @@ func replayAll(o Options, report Report, cases map[string]Case, dir string) erro
 	return nil
 }
 
-func blocking(a Audit, prePush bool) []string {
+func blocking(a Audit) []string {
 	failures := append([]string{}, a.Gaps...)
 	if !a.Match || len(a.Rows) == 0 {
 		failures = append(failures, "unverified source snapshot or empty matrix")
@@ -181,10 +177,8 @@ func blocking(a Audit, prePush bool) []string {
 		for _, name := range row.Physical {
 			pending[a.Config.Physical+"/"+name+" NOT_RUN"] = true
 		}
-		if prePush {
-			for _, name := range row.Engines {
-				pending[a.Config.Engines+"/"+name+" NOT_RUN"] = true
-			}
+		for _, name := range row.Engines {
+			pending[a.Config.Engines+"/"+name+" NOT_RUN"] = true
 		}
 		for _, gap := range row.Gaps {
 			if !pending[gap] {
@@ -271,7 +265,7 @@ func finishGate(o Options, dir, rev string, report Report, cases map[string]Case
 			return err
 		}
 		if !joined || o.Config.Catalog == "" {
-			if err := regressions(&o, m, dir, ""); err != nil {
+			if err := regressions(&o, m, dir); err != nil {
 				return err
 			}
 		}
@@ -287,17 +281,10 @@ func finishGate(o Options, dir, rev string, report Report, cases map[string]Case
 			return err
 		}
 		a.Config = o.Config
-		gaps := blocking(a, false)
+		gaps := blocking(a)
 		summary["matrix"], summary["complete"], summary["counts"] = o.Output, a.Complete, a.Counts
 		summary["blocking"], summary["machine_pass"] = gaps, len(gaps) == 0
-		if o.PrePush {
-			gaps = blocking(a, true)
-			summary["pre_push_blocking"] = gaps
-		}
 		pass = len(gaps) == 0
-	}
-	if o.PrePush {
-		summary["pre_push_pass"] = pass
 	}
 	if head, err := git("rev-parse", "HEAD"); err != nil || head != rev {
 		return errors.New("revision changed during verification")
@@ -332,7 +319,7 @@ func runModels(o Options, cases map[string]Case, dir string, report *Report) err
 	return nil
 }
 
-func regressions(o *Options, m Matrix, dir, part string) error {
+func regressions(o *Options, m Matrix, dir string) error {
 	d := o.Config
 	cat, err := catalog(m)
 	if err != nil {
@@ -348,46 +335,25 @@ func regressions(o *Options, m Matrix, dir, part string) error {
 		}
 		return nil
 	}
-	for _, id := range []string{d.Regression, d.Engines} {
-		if id == "" {
-			continue
-		}
-		args := []string{"-B", "e2e/run.py", "run", id}
-		names := slices.Sorted(maps.Keys(cat[id]))
-		if part != "" {
-			names = regressionNames(names, id == d.Engines, part)
-			if len(names) == 0 {
-				continue
-			}
-		}
-		args = append(args, names...)
-		if id == d.Engines {
-			if o.PrePush {
-				fmt.Println(id, "NOT_RUN: separate LAN acceptance")
-				continue
-			}
-			if os.Getenv(d.Permission) != "1" {
-				fmt.Println(id, "NOT_RUN: needs", d.Permission)
-				continue
-			}
-			args = append(args, "--lab-ready")
-		}
-		abs, err := filepath.Abs(dir)
-		if err != nil {
-			return err
-		}
-		cmd := exec.Command(python(), args...)
-		cmd.Env = append(os.Environ(), "DEVLOOP_RESOURCE_OUT="+abs)
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("%s: %w", id, err)
-		}
-		paths, err := filepath.Glob(filepath.Join(dir, id+"-*", "result.json"))
-		if err != nil || len(paths) != 1 {
-			return fmt.Errorf("expected one receipt for %s", id)
-		}
-		o.E2E = append(o.E2E, paths[0])
+	// LAN and physical suites only contribute independently captured receipts.
+	id := d.Regression
+	args := []string{"-B", "e2e/run.py", "run", id}
+	args = append(args, slices.Sorted(maps.Keys(cat[id]))...)
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return err
 	}
+	cmd := exec.Command(python(), args...)
+	cmd.Env = append(os.Environ(), "DEVLOOP_RESOURCE_OUT="+abs)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%s: %w", id, err)
+	}
+	paths, err := filepath.Glob(filepath.Join(dir, id+"-*", "result.json"))
+	if err != nil || len(paths) != 1 {
+		return fmt.Errorf("expected one receipt for %s", id)
+	}
+	o.E2E = append(o.E2E, paths[0])
 	return nil
 }
 

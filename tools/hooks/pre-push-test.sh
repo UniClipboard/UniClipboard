@@ -15,7 +15,7 @@ cat >bin/go <<'SH'
 #!/usr/bin/env bash
 set -eu
 if [[ $1 == run && $2 == ./tools/formalcheck ]]; then
-    [[ $3 == verify && $4 == --affected && $5 == --base && $9 == --pre-push ]]
+    [[ $3 == verify && $4 == --affected && $5 == --base && $7 == --jobs && $8 == 4 ]]
     [[ $(cat tracked) == pushed && ! -e dirty ]]
     mkdir -p "$UNIC_FORMAL_OUT"
     echo "$6 $(git rev-parse HEAD)" >>"$UNIC_FORMAL_OUT/log"

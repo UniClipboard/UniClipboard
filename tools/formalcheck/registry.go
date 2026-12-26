@@ -17,8 +17,8 @@ type Registry struct {
 }
 
 type Domain struct {
-	Risk, Mode, Catalog, Regression, Engines, Physical, Permission string
-	Inputs, Tagged                                                 []string
+	Risk, Mode, Catalog, Regression, Engines, Physical string
+	Inputs, Tagged                                     []string
 }
 
 func (d Domain) suites() []string {

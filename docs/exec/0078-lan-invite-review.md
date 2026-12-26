@@ -245,6 +245,12 @@ EXTEND invite-protocol、invite-engines、lan-invite。复用上方重放命令�
 
 Windows 双 Engine 不能证明手机生命周期或原生点击。原生 reauthorize 需隔离配置和双方实际操作，预期稳定同网 30 秒内分别出现一行，刷新三次不重复。原生验收和独立复核需单独记录。
 
+## 双 Engine 统一验收
+
+| 操作与禁止结果 | 角色与输入 | 入口 | 基线与相邻场景 | 证据 |
+|---|---|---|---|---|
+| T01–T11 复用[矩阵](../../formal/lan-invite/matrix.yaml)中的邀请子集，禁止重复审批和重复交付 | E3，同机两端，合成数据，获准使用私有 LAN 和多播 | EXTEND [engine dual-lan](../../e2e/README.md#dual-lan) | 保留双端授权、文件、附近设备父测试和 invite-engines 原有 8 项，用例超时和断言沿用 Go 测试 | 检查当前提交的组回执、子回执和清理结果，未执行的真机项单独交接 |
+
 ## 7.5 DevLoop 与本地推送检查
 
 F3，T01–T11，REUSE。按[门禁流程](../../formal/README.md#pr-ci)执行完整套件。

@@ -64,7 +64,7 @@ func TestAffectedLayout(t *testing.T) {
 					t.Fatalf("%v: wrong coverage for %s", tc.paths, id)
 				}
 			}
-			if !slices.Contains(layout.Parts, "protocol") || !slices.Contains(layout.Parts, "engines-3") {
+			if !slices.Contains(layout.Parts, "protocol") {
 				t.Fatal("regression omitted")
 			}
 			t.Log(tc.paths, len(subset), layout.Loads)

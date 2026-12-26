@@ -66,6 +66,9 @@ def selection(args, available, parser):
         if lab:
             keys.append("UC_WEBSITE")
             tools.append("bun")
+        if run is scenarios.dual_lan:
+            lab = True
+            keys.append("UNIC_LAN_E2E")
         if suite != "release" and (suite != "packaging" or cases == ["archive"]):
             tools.append("go")
     elif suite == "invite-protocol":
@@ -162,6 +165,8 @@ def main(argv=None):
     if not args.suite:
         parser.error("a suite is required")
     run, plan = selection(args, catalog(args.suite), parser)
+    if run is scenarios.dual_lan:
+        plan["tests"] = [*scenarios.LAN_TESTS, *map(invitations.engine_selector, invitations.SUITES["invite-engines"])]
     if args.action == "run":
         return execute(args.suite, args.cases, run, target=plan["platform"], requires_lab=plan["requires_lab"],
                        lab_ready=args.lab_ready, keys=plan["inputs"], tools=plan["tools"])

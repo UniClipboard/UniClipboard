@@ -10,6 +10,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import run
+import scenarios
+
 sys.path.insert(0, str(Path(__file__).resolve().parent / "mobile-to-desktop"))
 from invite_driver import Lab, Pair, Trace, LAN, TAIL, network_evidence
 import lan_invite
@@ -39,6 +42,38 @@ def trace(points):
 
 
 class Invitation(unittest.TestCase):
+    def test_dual_lan_requires_permission_and_all_invitation_cases(self):
+        with patch.dict(os.environ, UNIC_LAN_E2E=""), patch.object(scenarios, "invoke") as launch:
+            with self.assertRaises(Blocked):
+                scenarios.dual_lan(Path("."))
+            launch.assert_not_called()
+            with patch("builtins.print"):
+                self.assertEqual(run.main(["doctor", "engine", "dual-lan", "--lab-ready"]), 2)
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, UNIC_LAN_E2E="1"), \
+                patch.object(scenarios, "invoke") as launch, patch.object(scenarios, "go_case") as go, \
+                patch.object(invitations, "check_receipt") as check:
+            out = Path(tmp)
+            cases = invitations.SUITES["invite-engines"]
+            self.assertEqual(len(cases), 8)
+            with self.assertRaises(RunFailure):
+                scenarios.dual_lan(out)
+            launch.reset_mock()
+            receipt = out / "invite-engines-test" / "result.json"
+            receipt.parent.mkdir()
+            receipt.write_text('{"status":"PASS","selected":[],"scratch_removed":true}')
+            with self.assertRaises(RunFailure):
+                scenarios.dual_lan(out)
+            go.assert_not_called()
+            launch.reset_mock()
+            with patch.object(scenarios, "read", return_value={
+                    "status": "PASS", "selected": list(cases), "scratch_removed": True}):
+                scenarios.dual_lan(out)
+            launch.assert_called_once_with(sys.executable, "-B", "e2e/run.py", "run", "invite-engines",
+                                           *cases, "--lab-ready", DEVLOOP_RESOURCE_OUT=tmp)
+            check.assert_called_once_with(receipt)
+            self.assertEqual([call.args[1] for call in go.call_args_list], [
+                "TestLANBilateralApprovalEndToEnd", "TestLANDirectExplicitFilesEndToEnd", "TestNearbyEndToEnd"])
+
     def setUp(self):
         self.data = status()
         self.pair = Pair()

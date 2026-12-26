@@ -52,11 +52,10 @@ func (r Registry) layout(selected []Selection, times map[string]int) (schedule, 
 		}
 	}
 	cost := map[string]int{}
-	var protocol, engines bool
+	var protocol bool
 	for _, item := range selected {
 		d := r.Domains[item.Domain]
 		protocol = protocol || d.Catalog != "" && d.Regression != ""
-		engines = engines || d.Catalog != "" && d.Engines != ""
 		cases, err := suite(item.Domain)
 		if err != nil {
 			return schedule{}, err
@@ -80,11 +79,6 @@ func (r Registry) layout(selected []Selection, times map[string]int) (schedule, 
 	if protocol {
 		s.Parts = append(s.Parts, "protocol")
 	}
-	if engines {
-		for i := range engineParts {
-			s.Parts = append(s.Parts, fmt.Sprintf("engines-%d", i))
-		}
-	}
 	return s, nil
 }
 
@@ -104,7 +98,7 @@ func (s schedule) runs(domain, part string, d Domain) bool {
 		return true
 	}
 	if !strings.HasPrefix(part, "tlc-") {
-		return d.Catalog != "" && (part == "protocol" || d.Engines != "")
+		return d.Catalog != "" && part == "protocol" && d.Regression != ""
 	}
 	for key, p := range s.Assignment {
 		if p == part && strings.HasPrefix(key, domain+"/") {

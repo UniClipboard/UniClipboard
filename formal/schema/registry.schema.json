@@ -64,10 +64,6 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]*$"
           },
-          "permission": {
-            "type": "string",
-            "pattern": "^UNIC_[A-Z0-9_]+$"
-          },
           "tagged": {
             "type": "array",
             "items": {
@@ -84,11 +80,7 @@
         ],
         "dependentRequired": {
           "engines": [
-            "catalog",
-            "permission"
-          ],
-          "permission": [
-            "engines"
+            "catalog"
           ],
           "physical": [
             "catalog"

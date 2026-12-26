@@ -66,36 +66,36 @@ func TestDomainSelection(t *testing.T) {
 	}
 }
 
-func TestGateDefersOnlyDeclaredPhysicalCases(t *testing.T) {
+func TestGateDefersDeclaredPhysicalCases(t *testing.T) {
 	row := Assessment{ID: "T01", Physical: []string{"phone"}, Gaps: []string{"devices/phone NOT_RUN"}}
 	a := Audit{Config: Domain{Physical: "devices"}, Match: true, Rows: []Assessment{row}}
-	if len(blocking(a, false)) != 0 {
-		t.Fatal(blocking(a, false))
+	if len(blocking(a)) != 0 {
+		t.Fatal(blocking(a))
 	}
 	for _, gap := range []string{"devices/phone FAIL", "devices/other NOT_RUN", "local/case NOT_RUN", "core/safety STALE", "missing Go symbol", "no direct mutant"} {
 		a.Rows[0].Gaps = []string{gap}
-		if len(blocking(a, false)) == 0 {
+		if len(blocking(a)) == 0 {
 			t.Error(gap)
 		}
 	}
 	a.Rows[0] = row
 	a.Match = false
-	if len(blocking(a, false)) == 0 {
+	if len(blocking(a)) == 0 {
 		t.Fatal("stale sources")
 	}
 	a.Match = true
 	a.Gaps = []string{"unmapped TLC"}
-	if len(blocking(a, false)) == 0 {
+	if len(blocking(a)) == 0 {
 		t.Fatal("unmapped")
 	}
 }
 
-func TestPrePushDefersOnlyDeclaredEngineAbsences(t *testing.T) {
+func TestGateDefersOnlyDeclaredEngineAbsences(t *testing.T) {
 	row := Assessment{ID: "T01", Engines: []string{"restore"}}
 	a := Audit{Config: Domain{Engines: "engines"}, Match: true, Rows: []Assessment{row}}
 	for _, gap := range []string{"engines/restore NOT_RUN", "engines/restore FAIL", "engines/other NOT_RUN", "protocol/restore NOT_RUN", "missing Go symbol"} {
 		a.Rows[0].Gaps = []string{gap}
-		if len(blocking(a, false)) == 0 || (len(blocking(a, true)) == 0) != (gap == "engines/restore NOT_RUN") {
+		if (len(blocking(a)) == 0) != (gap == "engines/restore NOT_RUN") {
 			t.Error(gap)
 		}
 	}

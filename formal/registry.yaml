@@ -32,5 +32,4 @@ domains:
     regression: invite-protocol
     engines: invite-engines
     physical: lan-invite
-    permission: UNIC_LAN_E2E
     tagged: [TestInviteProcesses, TestInviteFaultEndToEnd]

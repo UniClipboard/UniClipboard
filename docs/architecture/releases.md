@@ -861,8 +861,8 @@ single-process execution. No selection approval follows from timing data.
 
 The [DesignSpec partitioner](../../tools/ci/pr_design.py) assigns each
 registered contrast scene with both themes to one of three PR shards.
-It uses recorded scene seconds when available and the declared control
-count for the initial split. The interaction shard runs all remaining
+The [scene timing sample](../../tools/ci/pr_design_timings.json) sums both
+themes per scene. A new scene gets the largest recorded weight. The interaction shard runs all remaining
 contracts. The evidence checker reconciles scenario IDs and pass outcomes
 with the registry. It records scenario times without exporting arbitrary
 subtest names.

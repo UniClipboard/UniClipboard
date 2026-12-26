@@ -19,9 +19,7 @@ def registry(name):
 def scenes():
     rows = registry("scenes")["scenes"]
     history = Path(__file__).with_name("pr_design_timings.json")
-    weights = json.loads(history.read_text())["seconds"] if history.exists() else {}
-    if not weights:
-        weights = {r["id"]: max(1, r.get("min_interactive_controls", 1)) for r in rows}
+    weights = json.loads(history.read_text())["seconds"]
     ids = [row["id"] for row in rows]
     if len(ids) != len(set(ids)) or not all(re.fullmatch(r"[A-Za-z0-9:_-]+", i) for i in ids):
         raise ValueError("unsafe or duplicate DesignSpec scene ID")

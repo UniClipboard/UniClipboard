@@ -92,21 +92,22 @@
     "window-chrome-startup-error": 7284
   },
   "smoke": {
-    "run_url": "https://github.com/UniClipboard/UniClipboard/actions/runs/51887435182",
-    "source_head": "7eb3343bbfaaf01fcf7c7ab399a718320e3a35f9",
+    "run_url": "https://github.com/UniClipboard/UniClipboard/actions/runs/51904721217",
+    "source_head": "4678c87f2ca1df5e293a288d9fae390c26cf822d",
     "case_ms": {
-      "audit-perf-view": 35795,
-      "boardui-production-migration": 87403,
-      "external-sync-workflow": 42480,
-      "standalone-quick-panel-lifecycle": 78374,
-      "desktop-native-processes": 61936,
-      "desktop-processes": 229666,
-      "history-search-copy": 20504,
-      "i18n": 46474,
-      "production-boundary": 62502,
-      "search-contract": 54298,
-      "setup-onboarding": 136159,
-      "startup-lifecycle": 142284
+      "audit-perf-view": 74813,
+      "boardui-production-migration": 98507,
+      "desktop-native-processes": 63894,
+      "desktop-owned-service": 40007,
+      "desktop-processes": 188731,
+      "external-sync-workflow": 43257,
+      "history-search-copy": 18871,
+      "i18n": 90708,
+      "production-boundary": 253233,
+      "search-contract": 111664,
+      "setup-onboarding": 116667,
+      "standalone-quick-panel-lifecycle": 144595,
+      "startup-lifecycle": 169113
     }
   }
 }

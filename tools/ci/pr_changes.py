@@ -657,6 +657,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
     job("desktop_designspec", design, hits.get("full_designspec") or hits.get("desktop_ui"), integration=True)
     job("test", flags["test"] or design != "off", hits.get("test") or hits.get("full_designspec"), integration=True)
     job("headless", flags["headless"], hits.get("headless"), integration=True)
+    job("build_smoke", smoke, "shared smoke binaries", integration=True)
     job("desktop-e2e", smoke, "desktopkit components only" if component else hits.get("desktop_e2e"), integration=True)
     memory = [name for name in ("unicd_memory", "desktop_idle_memory") if flags[name]]
     job("bench_memory", ", ".join(memory + ["helper"]) if memory else "off",

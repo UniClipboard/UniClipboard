@@ -102,9 +102,11 @@ def record_smoke(shard, file, directory):
     valid = (data["source_head"] == source["candidate"] and not data["worktree_dirty"]
              and data["snapshot_unchanged"] and data["private_cleanup"] == "PASS"
              and data["status"] == "PASS" and data["suite"] == "smoke"
+             and data["race_detector"] and data["shared_build"]
              and data["shard"] == shard.removeprefix("smoke-") + "/" + os.environ["DESKTOP_E2E_SMOKE_SHARDS"]
              and cases == observed)
     save(Path(file), dict(source, shard=shard, cases=cases, exit=int(not valid),
+                          shared_build=data["shared_build"], build_ms=data["build_ms"], freeze_ms=data["freeze_ms"],
                           seconds=data["elapsed_ms"] / 1000))
     return int(not valid)
 
@@ -212,6 +214,9 @@ def collect(directory, report):
                 errors.append(f"{shard} build target differs from detection")
         except ValueError as exc:
             errors.append(str(exc))
+    builds = {r.get("shared_build") for k, r in report["results"].items() if k.startswith("smoke-")}
+    if None in builds or len(builds) > 1:
+        errors.append("smoke shards did not use the same verified build")
     for extra in receipts.keys() - plan["expected"].keys():
         errors.append(f"unexpected shard {extra}")
     compare(report)

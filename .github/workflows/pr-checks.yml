@@ -677,9 +677,31 @@ jobs:
           path: .build/bench/desktop-idle-memory
           retention-days: 14
 
+  build_smoke:
+    name: Build Desktop smoke programs
+    needs: changes
+    if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.desktop_e2e == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: python3 -B app/desktop/e2e/run.py build --out "$RUNNER_TEMP/smoke"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-smoke-build-${{ github.sha }}
+          path: ${{ runner.temp }}/smoke
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
   desktop-e2e:
     name: Desktop E2E smoke (${{ matrix.shard }})
-    needs: changes
+    needs: [changes, build_smoke]
     if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.desktop_e2e == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -697,8 +719,13 @@ jobs:
         uses: ./tools/ci/pr_linux
         with:
           profile: desktop
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-smoke-build-${{ github.sha }}
+          path: ${{ runner.temp }}/smoke
       - name: Execute the Desktop smoke suite
         env:
+          UNIC_DESKTOP_E2E_PREBUILT: ${{ runner.temp }}/smoke
           INCLUDE_CASES: ${{ needs.changes.outputs.desktop_e2e_extra_cases }}
         run: xvfb-run -a -s '-screen 0 1600x1000x24' make desktop-e2e SUITE=smoke SHARD="${{ matrix.shard }}/$DESKTOP_E2E_SMOKE_SHARDS" INCLUDE_CASES="$INCLUDE_CASES"
       - name: Read the native case results
@@ -760,6 +787,7 @@ jobs:
       - test
       - headless
       - bench_memory
+      - build_smoke
       - desktop-e2e
       - docs_site
       - linux_metadata

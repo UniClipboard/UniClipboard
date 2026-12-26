@@ -1637,10 +1637,33 @@ func roleImageHash(binaries map[string]string, role string) string {
 
 // Build the same installed images that the package and development launchers
 // use. Keep the test-only daemon controls opt-in for each existing workload.
+// Copy each program into the scenario's own installation. Some scenarios
+// move executables or replace files during their lifecycle checks.
+func installFixture(t *testing.T, source, target string) {
+	t.Helper()
+	input, err := os.Open(source)
+	must(t, err)
+	defer func() { must(t, input.Close()) }()
+	output, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700)
+	must(t, err)
+	_, err = io.Copy(output, input)
+	must(t, output.Close())
+	must(t, err)
+	if hash(t, target) != hash(t, source) {
+		t.Fatal("shared fixture copy differs from verified build")
+	}
+}
+
 func buildProcessFixtures(t *testing.T, root, bin, suffix string, race, daemonFixture bool) map[string]string {
 	t.Helper()
 	binaries := buildDesktopPair(t, root, bin, suffix, "desktop_e2e", race)
 	for _, name := range []string{"unic", "unicd"} {
+		if shared := os.Getenv("UNIC_DESKTOP_E2E_SHARED_BIN"); shared != "" && race && (name == "unic" || daemonFixture) {
+			path := filepath.Join(bin, name+suffix)
+			installFixture(t, filepath.Join(shared, name+suffix), path)
+			binaries[name] = hash(t, path)
+			continue
+		}
 		args := []string{"build"}
 		if race {
 			args = append(args, "-race")
@@ -1661,6 +1684,15 @@ func buildProcessFixtures(t *testing.T, root, bin, suffix string, race, daemonFi
 
 func buildDesktopPair(t *testing.T, root, bin, suffix, tags string, race bool) map[string]string {
 	t.Helper()
+	if shared := os.Getenv("UNIC_DESKTOP_E2E_SHARED_BIN"); shared != "" && race && tags == "desktop_e2e" {
+		hashes := make(map[string]string)
+		for _, name := range []string{"unic-desktop" + suffix, "unic-helper" + suffix, "unic-desktop.roles"} {
+			path := filepath.Join(bin, name)
+			installFixture(t, filepath.Join(shared, name), path)
+			hashes[strings.TrimSuffix(name, suffix)] = hash(t, path)
+		}
+		return hashes
+	}
 	args := []string{"run", "./app/desktop/build", "-out", bin, "-tags", tags, "-ldflags="}
 	if race {
 		args = append(args, "-race")

@@ -58,8 +58,9 @@ func (s *send) probe(parent, httpCtx context.Context, workers int) (bool, string
 		case <-s.Wake:
 		default:
 		}
-		err := s.open(ctx)
-		if err != nil {
+		if receipt, err := s.open(ctx); receipt != "" {
+			return false, receipt
+		} else if err != nil {
 			if s.retryProbe(ctx) {
 				continue
 			}
@@ -107,6 +108,9 @@ func (s *send) tryProbe(ctx, httpCtx context.Context, workers int) (bool, string
 		return false, ""
 	}
 	for !s.BindRecords() {
+		if receipt := s.probeReceipt(); receipt != "" {
+			return false, receipt
+		}
 		s.Close()
 		if !s.retryProbe(ctx) {
 			return false, ""

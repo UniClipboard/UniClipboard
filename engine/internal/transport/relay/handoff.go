@@ -215,16 +215,19 @@ func (s *send) drain() string {
 	}
 }
 
-func (s *send) open(ctx context.Context) error {
+func (s *send) open(ctx context.Context) (string, error) {
 	s.Bind()
 	var err error
 	s.offer, err = s.Bridge.SendRelayHandoffOffer(ctx, s.Peer, plugin.RelayHandoffOffer{
 		TransferID: s.TransferID, EnvelopeJSON: s.envelope, RelayUploadedBitmap: relaycrypto.EncodeBitmap(s.chunks.Snapshot().Committed),
 	})
 	if err != nil || !s.offer.Accept {
+		// A final clip acknowledgement can arrive while the offer fails.
+		receipt := Receipt(s.Poll())
 		s.Close()
+		return receipt, err
 	}
-	return err
+	return "", nil
 }
 
 func (s *send) retryOffer(ctx context.Context, reason string, err error) bool {
@@ -251,8 +254,11 @@ func (s *send) retryOffer(ctx context.Context, reason string, err error) bool {
 
 func (s *send) recover(ctx context.Context, recovery bool) (bool, string, error) {
 	for s.canSwitch(offerOnly) {
-		err := s.open(ctx)
+		receipt, err := s.open(ctx)
 		switch {
+		case receipt != "":
+			s.hybrid = true
+			return false, receipt, nil
 		case err == nil && s.offer.Accept:
 			if s.Ack == nil {
 				s.Bind()

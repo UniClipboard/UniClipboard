@@ -32,7 +32,9 @@ type handoffProbeTestPlugin struct {
 	disableChunkAckCap atomic.Bool
 	forceDuplicateAck  atomic.Bool
 	probeWriteError    bool
-	probeAttempted     chan struct{}
+	probeAttempted     func()
+	priorReceipt       chan string
+	failRegistration   atomic.Bool
 	probeDisconnected  chan struct{}
 	probeAcks          chan plugin.RelayChunkAck
 	bufferedStatus     string
@@ -76,7 +78,7 @@ func (p *handoffProbeTestPlugin) SendRelayChunk(ctx context.Context, peerID, tra
 		}
 	}
 	if attempt == 1 && p.probeAttempted != nil {
-		defer close(p.probeAttempted)
+		defer p.probeAttempted()
 	}
 	err := p.Plugin.SendRelayChunk(ctx, peerID, transferID, index, ciphertext)
 	if attempt == 1 && err == nil {
@@ -100,7 +102,19 @@ func (p *handoffProbeTestPlugin) SendRelayChunk(ctx context.Context, peerID, tra
 	return err
 }
 
+func (p *handoffProbeTestPlugin) RegisterRelayClipAckWaiter(peerID, transferID string) (<-chan string, <-chan struct{}, func(), bool) {
+	if p.priorReceipt != nil && p.failRegistration.Load() {
+		return p.priorReceipt, nil, func() {}, true
+	}
+	return p.Plugin.RegisterRelayClipAckWaiter(peerID, transferID)
+}
+
 func (p *handoffProbeTestPlugin) RegisterRelayChunkAckWaiter(peerID, transferID string) (<-chan plugin.RelayChunkAck, <-chan struct{}, func(), bool) {
+	if p.failRegistration.Swap(false) {
+		p.priorReceipt <- wire.ClipAckDiscarded
+		p.probeAttempted()
+		return nil, nil, func() {}, false
+	}
 	if p.disableChunkAckCap.Load() {
 		return nil, nil, func() {}, false
 	}
@@ -301,7 +315,7 @@ func TestHybridRelay0040DuplicateProbeAckAbandonsProbe(t *testing.T) {
 }
 
 func TestHybridRelay0040InterruptedProbeKeepsRelay(t *testing.T) {
-	for _, fault := range []string{"disconnect", "write-error", "buffered-discard", "staged-only"} {
+	for _, fault := range []string{"disconnect", "write-error", "buffered-discard", "staged-only", "registration-discard"} {
 		t.Run(fault, func(t *testing.T) { testInterruptedProbe(t, fault) })
 	}
 }
@@ -335,10 +349,13 @@ func testInterruptedProbe(t *testing.T, fault string) {
 	}()
 
 	trA, trB := newToggleTransport(), newToggleTransport()
-	probePlugin := &handoffProbeTestPlugin{Plugin: tailcat.NewOn(trA), probeAttempted: probeAttempted}
+	probePlugin := &handoffProbeTestPlugin{Plugin: tailcat.NewOn(trA), probeAttempted: sync.OnceFunc(func() { close(probeAttempted) })}
 	// Make a repeated write visible even if the real peer responds immediately.
 	probePlugin.forceDuplicateAck.Store(true)
 	switch fault {
+	case "registration-discard":
+		probePlugin.priorReceipt = make(chan string, 1)
+		probePlugin.failRegistration.Store(true)
 	case "disconnect":
 		probePlugin.probeDisconnected = make(chan struct{})
 	case "write-error":
@@ -398,7 +415,7 @@ func testInterruptedProbe(t *testing.T, fault string) {
 		if fault == "staged-only" && op.Targets[0].ReceiptStage == engineapi.ReceiptStageRemoteReceived {
 			t.Fatal("a chunk acknowledgement alone was reported as a receive commit")
 		}
-		if fault == "buffered-discard" {
+		if fault == "buffered-discard" || fault == "registration-discard" {
 			if op.Targets[0].State != engineapi.TargetDiscarded || op.Targets[0].ReceiptStage != engineapi.ReceiptStageRemoteDiscarded {
 				t.Fatalf("buffered discard lost: %s", op.Targets[0].ReceiptStage)
 			}
@@ -408,6 +425,12 @@ func testInterruptedProbe(t *testing.T, fault string) {
 			op.Targets[0].ReceiptStage == engineapi.ReceiptStageRelayStored
 	})
 
+	if fault == "registration-discard" {
+		if chunks := probePlugin.chunkCalls.Load(); chunks != 0 {
+			t.Fatalf("sent %d chunks despite a queued discard before registration", chunks)
+		}
+		return
+	}
 	if chunks := probePlugin.chunkCalls.Load(); chunks != 1 {
 		t.Fatalf("expected exactly 1 P2P probe chunk on %s, sent %d", fault, chunks)
 	}

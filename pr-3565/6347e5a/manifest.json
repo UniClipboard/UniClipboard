@@ -1,0 +1,148 @@
+{
+  "generatedAt": "2026-12-26T07:12:49Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "设置页「通用」新增下载代理配置，可保存 HTTP/SOCKS5 地址或恢复自动路由，并提供输入校验提示。",
+  "changedFiles": [
+    "app/desktop/cmd/unic-desktop/update_window.go",
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/cases/settings-download-proxy.txtar",
+    "app/desktop/internal/appupdates/install.go",
+    "app/desktop/internal/desktopui/acceptance_download_proxy_test.go",
+    "app/desktop/internal/desktopui/acceptance_settings_external_api_test.go",
+    "app/desktop/internal/desktopui/acceptance_test.go",
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "设置 / 通用",
+      "reason": "新增下载代理输入框与保存按钮；留空代表自动设置，非法地址会触发校验提示。"
+    }
+  ],
+  "reviewHints": [
+    "检查网络分组中的下载代理字段、说明文案、自动占位提示与保存按钮是否清晰易辨。",
+    "检查非法代理地址的错误提示，以及手动地址保存后重新打开和清空恢复自动设置的交互反馈。"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-download-proxy-light",
+      "title": "通用设置中的下载代理配置（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1100,
+      "height": 820,
+      "pixelScale": 2,
+      "durationSec": 4.665844042,
+      "mp4": "settings-download-proxy-light.mp4",
+      "gif": "settings-download-proxy-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-download-proxy-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "查看下载代理字段、自动设置提示、说明文案与保存按钮布局。",
+          "width": 2200,
+          "height": 1640
+        },
+        {
+          "file": "settings-download-proxy-light-02-step-6.png",
+          "name": "step-6",
+          "caption": "记录网络分组及下载代理配置的整体呈现。",
+          "width": 2200,
+          "height": 1640
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前页面为通用设置，并定位网络分组。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看下载代理字段、自动设置提示、说明文案与保存按钮布局。",
+          "target": "settings-download-proxy-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "检查下载代理输入框的交互状态。",
+          "target": "下载代理",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "聚焦下载代理字段，查看输入区域呈现。",
+          "target": "下载代理",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "查看保存按钮的布局与状态。",
+          "target": "保存",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录网络分组及下载代理配置的整体呈现。",
+          "target": "settings-download-proxy-light-02-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-download-proxy-dark",
+      "title": "通用设置中的下载代理配置（深色）",
+      "page": "settings",
+      "theme": "dark",
+      "width": 1100,
+      "height": 820,
+      "pixelScale": 2,
+      "durationSec": 2.855782572,
+      "mp4": "settings-download-proxy-dark.mp4",
+      "gif": "settings-download-proxy-dark.gif",
+      "screenshots": [
+        {
+          "file": "settings-download-proxy-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录网络区域中下载代理配置的整体层级与对比度。",
+          "width": 2200,
+          "height": 1640
+        },
+        {
+          "file": "settings-download-proxy-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查输入框、说明文案和保存按钮在深色背景下的层次与可读性。",
+          "width": 2200,
+          "height": 1640
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看深色主题下通用设置页面整体布局与当前状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录网络区域中下载代理配置的整体层级与对比度。",
+          "target": "settings-download-proxy-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "聚焦下载代理输入框，检查字段边界与提示状态的可读性。",
+          "target": "下载代理",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查输入框、说明文案和保存按钮在深色背景下的层次与可读性。",
+          "target": "settings-download-proxy-dark-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

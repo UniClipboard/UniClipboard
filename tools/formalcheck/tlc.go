@@ -245,7 +245,10 @@ func batch(o Options, cases []Case) (int, error) {
 	if err != nil {
 		return 2, err
 	}
-	root, err := folder(o.Domain, "")
+	root := o.Output
+	if root == "" {
+		root, err = folder(o.Domain, "")
+	}
 	if err != nil {
 		return 2, err
 	}

@@ -267,9 +267,9 @@ Offline example with a simulated L2 policy and pre-merge state. Never submit it.
 For stateful protocols apply the [formal verification workflow](formal-verification.md#workflow)
 in this plan. Keep F risk separate from the assigned DevLoop level and verification mode.
 
-For Gate 2 run `python3 -B tools/ci/pr_formal.py --base BASE --plan-only`
-with the starting commit or PR merge base. For a selected suite remove
-`--plan-only` and attach the [gate report](../../formal/README.md#pr-ci)
+For Gate 2 run `go run ./tools/formalcheck affected --base BASE`
+with the starting commit or PR merge base. For selected domains run
+`go run ./tools/formalcheck verify --affected --base BASE` and attach the [gate report](../../formal/README.md#pr-ci)
 and unresolved device observations to the verification record. For Gate 3
 check the formal job and the execution report in the required PR checks
 workflow on the candidate revision. A successful machine job does not

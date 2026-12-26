@@ -237,6 +237,9 @@ func suite(domain string) (map[string]Case, error) {
 }
 
 type Options struct {
+	Config                                                           Domain
+	Output                                                           string
+	GoTests                                                          map[string]string
 	Op, Domain, Group, ID, Jar, Java, TLC, Sources, Replay, Baseline string
 	Timeout                                                          int
 	Snapshot                                                         bool
@@ -244,11 +247,14 @@ type Options struct {
 	Original                                                         Result
 }
 
-const usage = "formalcheck list|check|mutate|probe|all|matrix DOMAIN | replay CASE_DIRECTORY"
+const usage = "formalcheck domains | affected [--base REF] | verify DOMAIN | verify --affected [--base REF] | list|check|mutate|probe|all|matrix DOMAIN | replay CASE_DIRECTORY"
 
 var validDomain = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 func run(args []string) (int, error) {
+	if len(args) > 0 && (args[0] == "domains" || args[0] == "affected" || args[0] == "verify") {
+		return command(args)
+	}
 	if len(args) < 2 {
 		return 2, errors.New(usage)
 	}
@@ -289,11 +295,22 @@ func run(args []string) (int, error) {
 	if !validDomain.MatchString(o.Domain) {
 		return 2, errors.New("invalid domain")
 	}
+	r, err := registry()
+	if err != nil {
+		return 2, err
+	}
+	var ok bool
+	if o.Config, ok = r.Domains[o.Domain]; !ok {
+		return 2, errors.New("unregistered domain")
+	}
 	cases, err := suite(o.Domain)
 	if err != nil {
 		return 2, err
 	}
 	if o.Op == "matrix" {
+		if o.Config.Mode != "matrix" {
+			return 2, errors.New("domain has no matrix")
+		}
 		return matrix(o, cases)
 	}
 	return runCases(o, cases)
@@ -352,7 +369,9 @@ func main() {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		if code == 0 {
+			code = 2
+		}
 	}
 	os.Exit(code)
 }

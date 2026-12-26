@@ -54,6 +54,7 @@ type declaration struct {
 }
 
 type sourceIndex struct {
+	tagged []string
 	// Multiple hits must be reported, not resolved by directory traversal order.
 	byName   map[string][]*declaration
 	problems []string
@@ -92,11 +93,6 @@ func testKey(pkg, name string, tagged bool) string {
 	return fmt.Sprintf("%s#%s:%t", filepath.ToSlash(filepath.Clean(pkg)), name, tagged)
 }
 
-// Match the existing E2E owner's two build configurations.
-func taggedTest(sel []string) bool {
-	return strings.HasPrefix(sel[1], "TestInviteProcesses/") || strings.HasPrefix(sel[1], "TestInviteFaultEndToEnd/")
-}
-
 func sourceTargets(m Matrix, tagged bool) (map[string]bool, map[string]bool) {
 	wanted, dirs := map[string]bool{}, map[string]bool{}
 	if !tagged {
@@ -109,7 +105,7 @@ func sourceTargets(m Matrix, tagged bool) (map[string]bool, map[string]bool) {
 		}
 	}
 	for _, sel := range m.Selectors {
-		if taggedTest(sel) == tagged {
+		if slices.Contains(m.Config.Tagged, strings.SplitN(sel[1], "/", 2)[0]) == tagged {
 			dirs[sel[0]] = true
 			parent, _, _ := strings.Cut(sel[1], "/")
 			wanted[testKey(sel[0], parent, tagged)] = true
@@ -119,7 +115,7 @@ func sourceTargets(m Matrix, tagged bool) (map[string]bool, map[string]bool) {
 }
 
 func loadSource(m Matrix, overlay map[string][]byte) (sourceIndex, error) {
-	idx := sourceIndex{byName: map[string][]*declaration{}}
+	idx := sourceIndex{tagged: m.Config.Tagged, byName: map[string][]*declaration{}}
 	root, err := os.Getwd()
 	if err != nil {
 		return idx, err
@@ -237,8 +233,7 @@ func literal(info *types.Info, expr ast.Expr, want string) bool {
 	return v != nil && v.Kind() == constant.String && constant.StringVal(v) == want
 }
 
-// Accept named literal children and the range-over-literals pattern used by
-// invite-protocol and invite-engines. Dynamic names still require live evidence.
+// Accept named literal children and ranges over literals. Dynamic names still require live evidence.
 func (d *declaration) hasChild(name string) bool {
 	found := false
 	ast.PreorderStack(d.node.Body, nil, func(n ast.Node, stack []ast.Node) bool {
@@ -282,7 +277,7 @@ func (idx sourceIndex) test(sel []string) (*declaration, string) {
 		return nil, "INVALID_SELECTOR"
 	}
 	parent, child, hasChild := strings.Cut(sel[1], "/")
-	hits := idx.byName[testKey(sel[0], parent, taggedTest(sel))]
+	hits := idx.byName[testKey(sel[0], parent, slices.Contains(idx.tagged, parent))]
 	if len(hits) == 0 {
 		return nil, "MISSING_TEST"
 	}

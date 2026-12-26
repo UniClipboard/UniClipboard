@@ -9,6 +9,9 @@ import (
 	"testing"
 )
 
+const protocol = "invite-protocol"
+const engines = "invite-engines"
+const physical = "lan-invite"
 const domain = "lan-invite"
 const end = "4 states generated, 3 distinct states found, 0 states left on queue.\nFinished in 1s\n"
 const success = "Model checking completed. No error has been found.\n" + end
@@ -150,6 +153,7 @@ func TestMatrixInventory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	m.Config = Domain{Regression: protocol, Engines: engines, Physical: physical}
 	cat := Catalog{protocol: {}, engines: {}, physical: {}}
 	for key, sel := range m.Selectors {
 		s, name, _ := strings.Cut(key, "/")
@@ -215,7 +219,7 @@ func TestStaleAndDuplicate(t *testing.T) {
 
 func TestSelectedChild(t *testing.T) {
 	workspace(t)
-	sel := []string{"./engine/internal/devices", "TestInviteProcesses/sealed"}
+	path := filepath.Join(t.TempDir(), "result.json")
 	sh := digest("e2e/invitations.py")
 	if sh == "" {
 		t.Fatal("missing catalog")
@@ -225,7 +229,10 @@ func TestSelectedChild(t *testing.T) {
 			"selection_sha256": json.RawMessage(`"` + sh + `"`),
 			"workers":          json.RawMessage(`{"passed":["TestInviteProcesses","TestInviteProcesses/` + child + `"]}`),
 		}}
-		if observed("", "sealed", r, sel) != (child == "sealed") {
+		if err := save(path, map[string]any{"suite": r.Suite, "selected": []string{"sealed"}, "observations": r.Observations}); err != nil {
+			t.Fatal(err)
+		}
+		if observed(path, Domain{Catalog: "e2e/invitations.py"}) != (child == "sealed") {
 			t.Error(child)
 		}
 	}

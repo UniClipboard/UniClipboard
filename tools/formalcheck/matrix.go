@@ -27,11 +27,12 @@ type Claim struct {
 	Limitation     string              `json:"limitation,omitempty"`
 }
 
-func (r Claim) selections() map[string][]string {
-	return map[string][]string{protocol: r.Regression, engines: r.Engines, physical: r.Physical}
+func (r Claim) selections(d Domain) map[string][]string {
+	return map[string][]string{d.Regression: r.Regression, d.Engines: r.Engines, d.Physical: r.Physical}
 }
 
 type Matrix struct {
+	Config    Domain              `json:"-"`
 	Version   int                 `json:"version"`
 	Domain    string              `json:"domain"`
 	Decision  string              `json:"decision"`
@@ -90,7 +91,7 @@ func inventory(m Matrix, cases map[string]Case, cat Catalog) ([]string, error) {
 		for _, id := range slices.Concat(row.Mutations, row.Probes) {
 			used[id] = true
 		}
-		for suite, names := range row.selections() {
+		for suite, names := range row.selections(m.Config) {
 			for _, name := range names {
 				used[suite+"/"+name] = true
 			}
@@ -161,6 +162,7 @@ func contract(ref string) bool {
 }
 
 type Evidence struct {
+	Config     Domain
 	Domain     string
 	Cases      map[string]Case
 	TLC, Tests map[string]string
@@ -184,7 +186,7 @@ func (e Evidence) assess(r Claim) Assessment {
 	if len(r.Regression) == 0 {
 		gap("missing regression")
 	}
-	if len(r.Physical) == 0 {
+	if e.Config.Physical != "" && len(r.Physical) == 0 {
 		gap("missing physical")
 	}
 	if !contract(r.Contract) {
@@ -270,8 +272,8 @@ func (e Evidence) checkResults(a *Assessment) {
 			gap(id + " " + status)
 		}
 	}
-	selections := r.selections()
-	for _, suite := range suites {
+	selections := r.selections(e.Config)
+	for _, suite := range e.Config.suites() {
 		for _, name := range selections[suite] {
 			key := suite + "/" + name
 			status := e.Tests[key]
@@ -333,14 +335,11 @@ func matrix(o Options, cases map[string]Case) (int, error) {
 		}
 		return 0, snapshot(o.Domain)
 	}
-	var m Matrix
-	if err := load(o.Domain, "matrix", &m); err != nil {
+	m, err := o.Config.matrix(o.Domain)
+	if err != nil {
 		return 2, err
 	}
-	if m.Domain != o.Domain || m.Domain != "lan-invite" {
-		return 2, errors.New("expected a registered LAN invitation matrix")
-	}
-	cat, err := invitationCatalog()
+	cat, err := catalog(m)
 	if err != nil {
 		return 2, err
 	}
@@ -369,7 +368,8 @@ func matrix(o Options, cases map[string]Case) (int, error) {
 	if err != nil {
 		return 2, err
 	}
-	ev := Evidence{o.Domain, cases, tlc, tests, cat, source, baseline}
+	maps.Copy(tests, o.GoTests)
+	ev := Evidence{o.Config, o.Domain, cases, tlc, tests, cat, source, baseline}
 	a := Audit{Matrix: m, Revision: rev, Match: match, Gaps: gaps, Complete: len(gaps) == 0, Counts: map[string]map[string]int{"tlc": {}}}
 	for _, s := range tlc {
 		a.Counts["tlc"][s]++
@@ -390,12 +390,15 @@ func matrix(o Options, cases map[string]Case) (int, error) {
 		a.Complete = a.Complete && len(result.Gaps) == 0
 	}
 	src := "formal/" + o.Domain + "/"
-	for _, path := range append([]string{src + "matrix.yaml", src + "suite.yaml", "formal/schema/suite.schema.json", "formal/schema/matrix.schema.json", "tools/formalcheck/matrix.go", "tools/formalcheck/evidence.go", "tools/formalcheck/source.go", o.Baseline, m.Plan, o.TLC, o.Sources}, o.E2E...) {
+	for _, path := range append([]string{"formal/registry.yaml", "formal/schema/registry.schema.json", o.Config.Catalog, src + "matrix.yaml", src + "suite.yaml", "formal/schema/suite.schema.json", "formal/schema/matrix.schema.json", "tools/formalcheck/matrix.go", "tools/formalcheck/evidence.go", "tools/formalcheck/source.go", o.Baseline, m.Plan, o.TLC, o.Sources}, o.E2E...) {
 		if path != "" {
 			a.Inputs = append(a.Inputs, map[string]string{"file": filepath.Base(filepath.Dir(path)) + "/" + filepath.Base(path), "sha256": digest(path)})
 		}
 	}
-	root, err := folder(o.Domain, "matrix-")
+	root := o.Output
+	if root == "" {
+		root, err = folder(o.Domain, "matrix-")
+	}
 	if err != nil {
 		return 2, err
 	}

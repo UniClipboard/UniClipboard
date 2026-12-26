@@ -62,35 +62,39 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
       - name: Select affected models
         id: select
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
-        run: python3 -B tools/ci/pr_formal.py --event --plan-only
-      - uses: actions/setup-go@v6
-        if: steps.select.outputs.selected == 'true'
-        with:
-          go-version-file: go.mod
+        run: |
+          python3 -B tools/ci/pr_formal.py
+          go build -o "$RUNNER_TEMP/formalcheck" ./tools/formalcheck
+          mkdir -p .artifacts/formalcheck
+          "$RUNNER_TEMP/formalcheck" affected --event "$RUNNER_TEMP/formal-event.json" | tee .artifacts/formalcheck/plan.json
+          jq -er 'if (.selected | type) == "boolean" then "selected=\(.selected)" else error("invalid selection") end' .artifacts/formalcheck/plan.json >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         if: steps.select.outputs.selected == 'true'
         with:
           distribution: temurin
           java-version: '17'
-      - name: Verify 0078 and replay counterexamples
+      - name: Verify selected domains and replay counterexamples
         if: steps.select.outputs.selected == 'true'
         env:
           TLA2TOOLS_JAR: ${{ runner.temp }}/tla2tools.jar
           UNIC_LAN_E2E: '1'
         run: |
           curl -fsSL --retry 3 --max-time 90 -o "$TLA2TOOLS_JAR" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
-          python3 -B tools/ci/pr_formal.py
+          "$RUNNER_TEMP/formalcheck" verify --affected --event "$RUNNER_TEMP/formal-event.json"
       - name: Retain formal reports and first failure
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: formal-0078-${{ github.run_attempt }}
+          name: formal-reports-${{ github.run_attempt }}
           path: |
             .artifacts/formalcheck/**/*.json
             .artifacts/formalcheck/**/*.jsonl

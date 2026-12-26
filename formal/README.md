@@ -60,7 +60,7 @@ go run ./tools/formalcheck matrix lan-invite --sources sources.sha256 --tlc repo
 | `contract`、`implementation` | 检查契约标题锚点，用 Go AST 和类型信息核对文件、函数、方法接收者与 `calls` 调用关系 |
 | `checks`、`mutations`、`probes` | 校验正常配置确实检查所列性质。按同一保证、模型组及性质匹配直接注入。探针和动作不会补足注入。不同场景的公平性、反例因果步骤仍须评审 |
 | `selectors`、`regression`、`engines`、`physical` | 比对套件目录和 Go 选择器，检查测试声明、父子用例、各端事件、回执及唤醒时间。协议、双 Engine 与真机分别计数 |
-| 证据有效性 | 校验 Git 修订、运行器和输入摘要，重新解析 TLC 日志并比对轨迹。E2E 工作区有改动时需提供测试前的快照，覆盖 Go、根模块文件与 E2E Python 改动。本机套件排除不加载的移动驱动和 Python 自测 |
+| 证据有效性 | 校验 Git 修订、运行器和输入摘要，重新解析 TLC 日志并比对轨迹。E2E 工作区有改动时需提供测试前的快照，覆盖 Go、根模块文件与 E2E Python 改动。各域统一核对完整快照，移动驱动和 Python 自测发生改动后也应重取证据 |
 
 `STALE` 表示输入或修订不匹配，`INVALID` 表示证据损坏或缺少必要观测。`TRACE` 仅用于预期反例。缺少结果为 `NOT_RUN`。重复运行须分别核对，保留首次失败。只读取可信本地产物，快照依赖本机时间和文件修改时间，不能证明运行中未发生临时改动，也不覆盖外部设备构建来源。真机证据仍需按平台和角色人工复核。
 
@@ -101,27 +101,43 @@ go run ./tools/formalcheck matrix lan-invite --baseline PATH/TO/previous/matrix.
 1. 在 `formal/<domain>/` 放入模型和假设说明。域名以小写字母开头，可包含小写字母、数字和短横线。
 2. 参照 [0078 套件](lan-invite/suite.yaml) 编写 `suite.yaml`。每组列出 `modules`，路径相对于域目录，省略扩展名。主模块排在第一位，复制后文件名不能冲突。用例 ID 由组名和 `name` 组成。
 3. `config: |` 保存完整的 TLC 配置，包括常量、边界、要检查的性质及故障。只有允许终态时设置 `allow_terminal: true`。正常检查省略 `target`，其余用例写入 TLC 预期错误正文，省略句号。时序反例使用 `Temporal properties were violated` 和唯一的 `PROPERTY Name`。
-4. 运行 `go run ./tools/formalcheck list DOMAIN` 和 `all DOMAIN`。接入验证矩阵时添加 `matrix.yaml`，在 [Go 矩阵检查器](../tools/formalcheck/matrix.go) 和[证据核对逻辑](../tools/formalcheck/evidence.go)注册该域的保证清单、选择器和原始观测。现已注册 0078 的 `lan-invite`。
-5. 修改工具后运行 `go test -count=1 ./tools/formalcheck`，再用真实 TLC 和已有 E2E 套件验证。CLI 选项放在域或用例目录后。需要直接消费退出码时先 `go build -o formalcheck ./tools/formalcheck`，`go run` 会将子进程的非零退出码转为 1。
+4. 在 [registry.yaml](registry.yaml) 的 `domains` 下加入域名、风险等级、验证方式和额外依赖。选择 `model` 时只需模型与套件。选择 `matrix` 时再提供 `matrix.yaml`，关联已有计划、契约、实现和测试。
+5. 运行 `go run ./tools/formalcheck domains`、`list DOMAIN` 和 `verify DOMAIN`。CLI 选项放在域名之后。直接消费退出码时先编译，`go run` 会把非零退出码转为 1。
 
-### 配置校验
+以下为两个独立的注册示例，实际注册前请先准备对应目录。
 
-工具从仓库根读取 [suite.schema.json](schema/suite.schema.json) 和 [matrix.schema.json](schema/matrix.schema.json)，按 JSON Schema 2020-12 校验 YAML。配置首行也为支持 YAML Language Server 的编辑器指向同一份 Schema。拒绝重复键、多文档、合并键、锚点、未知字段和类型错误。编号如 `"0078"` 保持字符串。`list` 检查套件，`matrix` 在读取报告前检查两份配置。缺失的证据用空列表或空映射明确表示，不要删除保证行。
+```yaml
+version: 1
+domains:
+  sample:
+    mode: model
+    risk: F1
+    inputs: [examples/]
+  queue:
+    mode: matrix
+    risk: F1
+    regression: unit
+```
+
+- `model` 只证明已声明的模型性质。至少需要一个正常检查，F2 和 F3 还需要变异用例。模型通过不能替代实现、设备和评审证据。
+- `matrix` 的 `risk` 必须与矩阵一致。计划表首列使用 `T01` 等保证编号。没有 `catalog` 时，`regression` 是本域 Go 回归套件名。将矩阵 `selectors` 中的 `unit/cancel` 等键映射到 `["./包路径", "TestName"]`，在行内 `regression` 列出 `cancel`，未使用的 `engines` 和 `physical` 写空列表。`verify` 用 `go test -race -count=1 -json` 检查父测试和指定子测试均实际通过，输出保存在本次运行目录。
+- 使用已有 E2E 时，`catalog` 指向仓库 `e2e/` 下的 Python 清单入口。无参数时输出套件名、用例名到 Go 选择项或 null 的映射，`--check-receipt PATH` 离线核对原始观测，成功仅输出 `true`，失败返回非零。`regression`、`engines`、`physical` 绑定清单中的套件。`tagged` 列出需要 `unic_e2e` 构建标签的顶层测试。`engines` 必须声明授权环境变量 `permission`，值为 1 才允许使用已准备好的实验环境。`physical` 只核对手工提供的收据，绝不自动启动设备。新业务若需要全新观测，仍须由对应 E2E 套件实现断言。
+- `shared` 影响所有域，`inputs` 补充域内依赖。路径相对仓库根，尾部 `/` 表示目录，尾部 `*` 表示前缀，其余精确匹配。工具自动关联域目录、计划、清单、矩阵引用的契约、实现文件和 Go 测试包。共享模块列出所有直接引用组，无法细分时用 `*` 表示。命中后运行整个域。
+- 注册表、套件和矩阵分别按 [registry.schema.json](schema/registry.schema.json)、[suite.schema.json](schema/suite.schema.json) 和 [matrix.schema.json](schema/matrix.schema.json) 校验。拒绝重复键、多文档、合并键、锚点、未知字段和未注册的套件。编号如 `"0078"` 保持字符串。
 
 <a id="pr-ci"></a>
 ## DevLoop 与 PR CI 门禁
 
-在仓库根目录配置上文的 JAR、Java、Go 和 Python。将 `BASE` 换成任务开始时的提交或 PR 合并基点。
+在仓库根目录配置上文的 JAR、Java 和 Go。接入 E2E 时还需要 Python。将 `BASE` 换成任务开始时的提交或 PR 合并基点。
 
 ```sh
-python3 -B tools/ci/pr_formal.py --base BASE --plan-only
-python3 -B tools/ci/pr_formal.py --base BASE
+go run ./tools/formalcheck affected --base BASE
+go run ./tools/formalcheck verify --affected --base BASE
+go run ./tools/formalcheck verify lan-invite
 ```
 
-本地检查包括未跟踪且未忽略的文件，并保留重命名两端。不传 `--base` 时强制全量运行。仅在获准使用私有 LAN 接口的实验环境设置 `UNIC_LAN_E2E=1`。缺少授权时仍检查模型和协议，双 Engine 记录为 NOT_RUN 并阻止机器门禁通过。
+本地包含未跟踪且未忽略的文件，保留重命名两端。不传基点时 `--affected` 选择所有域。0078 仅在获准使用私有 LAN 接口时设置 `UNIC_LAN_E2E=1`，否则仍检查模型和协议，双 Engine 记录 NOT_RUN 并阻止机器门禁通过。
 
-[PR 选择器](../tools/ci/pr_changes.py)复用原始 PR 和合并预览的完整路径。路径或计数不一致时全量运行，无法验证事件身份时检测失败。当前注册的验证单位为 0078 的 `lan-invite`。模型、工具、契约、Engine、会话、存储、协议和 E2E 输入等命中时，计划列出直接关联组。共享模块包括导入方，宽泛或无法细分的输入标为 `*`。例如修改 Recovery.tla 会列出 lifecycle 和 recovery。为保证跨组证据齐全，每次命中都执行整个套件。普通独立页面文案无需运行。
+[PR 事件适配](../tools/ci/pr_formal.py)复用仓库的原始 PR 与合并预览检查，输出路径和 Git 身份。Go 校验候选提交和树，计算选择范围，运行 TLC、重放、测试与矩阵。路径或数量不一致时全选，身份错误时失败。[PR checks](../.github/workflows/pr-checks.yml) 在独立 Linux 任务上传 `formal-reports-<attempt>`，保留 14 天。
 
-[CI 编排](../tools/ci/pr_formal.py)调用 Go formalcheck 保存源码快照、执行正常检查、错误注入及探针，逐条重放 TRACE 并核对轨迹。随后从现有 E2E 目录读取协议和双 Engine 选择项，执行后用矩阵核对实现、调用、测试、结果和版本。PR 使用独立的 Ubuntu runner 和 Java 17，JAR 由 Go 工具校验固定摘要。DevLoop 已要求 PR checks，独立的 Formal verification 任务校验事件并记录选择计划，执行失败使工作流失败。
-
-查看 `.artifacts/formalcheck/gate-*/gate.json` 中的 `machine_pass` 和 `complete`。只有矩阵明确列出的真机项可以保留 NOT_RUN。其他缺口、过期证据、反例不一致或运行失败都会阻断。提前失败时检查命令退出码与已有运行目录。`replays.jsonl` 记录各反例的重放目录。CI 在 `formal-0078-<attempt>` 中保留报告和复现输入 14 天。真机验收及 F3 独立评审仍需单独完成。
+查看 `.artifacts/formalcheck/<域>/gate-*/gate.json` 的 `scope` 与 `machine_pass`。矩阵模式另列 `complete`，只有明确声明的真机 NOT_RUN 可以延后。检查 `tlc/report.json`、`replays.jsonl` 和 `matrix/matrix.json` 了解细项。提前失败时检查退出码与已有产物。F3 真机验收及独立评审仍需单独完成。

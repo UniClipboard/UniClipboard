@@ -841,6 +841,11 @@ Rerun a failed notification job to skip completed comments. The
 The [PR checks workflow](../../.github/workflows/pr-checks.yml) runs three Linux jobs including [conditional formal verification](../../formal/README.md#pr-ci) for
 pull requests and merge groups. Repository docs verification also runs on
 PR description edits. **Linux fast checks** has a five-minute limit.
+The formal job passes the verified event paths to the Go selector. It
+checks the [registry](../../formal/registry.yaml), runs each affected domain
+and retains its plan and reports. Only the E2E owner interprets device
+observations. A machine pass leaves outstanding native checks open.
+
 [The quick runner](../../tools/ci/pr_quick.py) verifies the checkout and
 PR preview parents, compares the original and preview path sets and checks
 the event file count. A mismatch fails the check. Refresh the preview

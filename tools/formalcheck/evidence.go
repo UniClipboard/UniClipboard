@@ -104,7 +104,8 @@ func sources() (map[string]string, error) {
 	return paths, nil
 }
 
-func snapshot(domain string) error {
+func snapshot(domain string) error { return writeSnapshot(domain, nil) }
+func writeSnapshot(domain string, dest *string) error {
 	current, err := sources()
 	if err != nil {
 		return err
@@ -124,11 +125,14 @@ func snapshot(domain string) error {
 	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
 		return err
 	}
+	if dest != nil {
+		*dest = path
+	}
 	fmt.Println(path)
 	return nil
 }
 
-func matchSources(path string, physical bool) (bool, float64, error) {
+func matchSources(path string) (bool, float64, error) {
 	current, err := sources()
 	if err != nil {
 		return false, 0, err
@@ -158,33 +162,33 @@ func matchSources(path string, physical bool) (bool, float64, error) {
 			}
 		}
 	}
-	if !physical {
-		unused := func(p, _ string) bool {
-			return strings.HasPrefix(p, "e2e/mobile-to-desktop/") || strings.HasPrefix(p, "e2e/test_")
-		}
-		maps.DeleteFunc(current, unused)
-		maps.DeleteFunc(saved, unused)
-	}
 	return maps.Equal(current, saved), modified, nil
 }
 
 type Catalog map[string]map[string][]string
 
-const (
-	protocol = "invite-protocol"
-	engines  = "invite-engines"
-	physical = "lan-invite"
-)
-
-var suites = []string{protocol, engines, physical}
+func python() string {
+	if py, err := exec.LookPath("python"); err == nil {
+		return py
+	}
+	return "python3"
+}
 
 // The E2E owner exports selectors without opening a lab or running tests.
-func invitationCatalog() (Catalog, error) {
-	py, err := exec.LookPath("python")
-	if err != nil {
-		py = "python3"
+func catalog(m Matrix) (Catalog, error) {
+	d := m.Config
+	if d.Catalog == "" {
+		cat := Catalog{d.Regression: {}}
+		for key, sel := range m.Selectors {
+			role, name, _ := strings.Cut(key, "/")
+			if role != d.Regression {
+				return nil, fmt.Errorf("unknown regression suite %s", role)
+			}
+			cat[role][name] = sel
+		}
+		return cat, nil
 	}
-	data, err := exec.Command(py, "-B", "e2e/invitations.py").Output()
+	data, err := exec.Command(python(), "-B", d.Catalog).Output()
 	if err != nil {
 		return nil, fmt.Errorf("E2E catalog: %w", err)
 	}
@@ -192,7 +196,10 @@ func invitationCatalog() (Catalog, error) {
 	if err := json.Unmarshal(data, &cat); err != nil {
 		return nil, err
 	}
-	for _, s := range suites {
+	if len(cat) != len(d.suites()) {
+		return nil, errors.New("unexpected catalog suites")
+	}
+	for _, s := range d.suites() {
 		if len(cat[s]) == 0 {
 			return nil, fmt.Errorf("missing suite %s", s)
 		}
@@ -217,88 +224,22 @@ func exactlyOnce(names []string, name string) bool {
 	return i >= 0 && !slices.Contains(names[i+1:], name)
 }
 
-func faultObserved(dir, name string) bool {
-	if strings.HasPrefix(name, "restore-") {
-		var got map[string]any
-		want := map[string]any{"deleted_dials": name == "restore-low" || name == "restore-wake" || name == "restore-peer", "restarted": name == "restore-restart" || name == "restore-peer", "declined_retained": true, "reauthorized": true}
-		return read(filepath.Join(dir, name+".json"), &got) == nil && reflect.DeepEqual(got, want)
-	}
-	var fault struct {
-		Wake                 *int `json:"wake_ms"`
-		Initiator, Responder []string
-	}
-	if read(filepath.Join(dir, "fault-"+name+".json"), &fault) != nil || fault.Wake == nil {
+func observed(path string, d Domain) bool {
+	if d.Catalog == "" {
 		return false
 	}
-	if name == "drop-proofs" && *fault.Wake < 15000 || name != "drop-proofs" && *fault.Wake != 0 {
-		return false
-	}
-	for _, role := range [][]string{fault.Initiator, fault.Responder} {
-		if !exactlyOnce(role, "review") || !exactlyOnce(role, "allow") {
-			return false
-		}
-	}
-	return true
-}
-func engineObserved(dir, name string) bool {
-	if !faultObserved(dir, name) {
-		return false
-	}
-	var got map[string]any
-	want := map[string]any{"restored": false, "lan_only": true, "acknowledged": true, "matching_receipts": float64(1), "revoked": true}
-	return read(filepath.Join(dir, "auto-"+name+".json"), &got) == nil && reflect.DeepEqual(got, want)
-}
-
-func observed(dir, name string, r Receipt, selector []string) bool {
-	obs := r.Observations
-	if r.Suite == physical {
-		var stored, reported map[string]any
-		raw, err := json.Marshal(obs)
-		if err != nil || len(r.Selected) != 1 || read(filepath.Join(dir, "observations.json"), &stored) != nil || json.Unmarshal(raw, &reported) != nil || !reflect.DeepEqual(stored, reported) {
-			return false
-		}
-		var drivers map[string]string
-		if json.Unmarshal(obs["drivers"], &drivers) != nil {
-			return false
-		}
-		for _, p := range []string{"invite_driver.py", "lan_invite.py", "lan_paste.py"} {
-			if drivers[p] == "" || drivers[p] != digest("e2e/mobile-to-desktop/"+p) {
-				return false
-			}
-		}
-		return true
-	}
-	var selection string
-	if len(selector) != 2 || json.Unmarshal(obs["selection_sha256"], &selection) != nil || selection == "" || selection != digest("e2e/invitations.py") {
-		return false
-	}
-	test := selector[1]
-	parent, _, child := strings.Cut(test, "/")
-	if r.Suite == protocol {
-		key := name
-		if child {
-			key = "workers"
-		}
-		if json.Unmarshal(obs[key], &obs) != nil {
-			return false
-		}
-	} else if !engineObserved(dir, name) {
-		return false
-	}
-	var passed []string
-	return json.Unmarshal(obs["passed"], &passed) == nil && exactlyOnce(passed, test) && exactlyOnce(passed, parent)
+	out, err := exec.Command(python(), "-B", d.Catalog, "--check-receipt", path).Output()
+	return err == nil && strings.TrimSpace(string(out)) == "true"
 }
 
 func receipts(o Options, cat Catalog, rev string) (map[string]string, bool, error) {
 	reports := make([]Receipt, len(o.E2E))
-	native := false
 	for i, p := range o.E2E {
 		if err := read(p, &reports[i]); err != nil {
 			return nil, false, err
 		}
-		native = native || reports[i].Suite == physical
 	}
-	match, mtime, err := matchSources(o.Sources, native)
+	match, mtime, err := matchSources(o.Sources)
 	if err != nil {
 		return nil, false, err
 	}
@@ -307,8 +248,9 @@ func receipts(o Options, cat Catalog, rev string) (map[string]string, bool, erro
 		if len(r.Selected) == 0 {
 			return nil, false, errors.New("empty E2E selection")
 		}
+		valid := r.Status != "PASS" || observed(o.E2E[i], o.Config)
 		for _, name := range r.Selected {
-			selector, ok := cat[r.Suite][name]
+			_, ok := cat[r.Suite][name]
 			key := r.Suite + "/" + name
 			if !ok || out[key] != "" {
 				return nil, false, fmt.Errorf("unknown or duplicate selection %s", key)
@@ -319,7 +261,7 @@ func receipts(o Options, cat Catalog, rev string) (map[string]string, bool, erro
 			case "PASS":
 				if !match || !r.Scratch || r.Revision != rev || r.Dirty == nil || (*r.Dirty && (mtime == 0 || mtime > r.Started)) || r.Entry != digest("e2e/run.py") || r.Runner != digest("e2e/runner.py") || r.Scenarios != digest("e2e/scenarios.py") {
 					status = "STALE"
-				} else if !observed(filepath.Dir(o.E2E[i]), name, r, selector) {
+				} else if !valid {
 					status = "INVALID"
 				}
 			default:

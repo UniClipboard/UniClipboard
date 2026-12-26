@@ -83,7 +83,9 @@ by the user, including model-only work.
 
 ## Traceability
 
-For a registered domain run [formalcheck matrix](../../formal/README.md#检查验证追踪矩阵)
+Declare each domain in the [registry](../../formal/registry.yaml). Use [the Go gate](../../formal/README.md#pr-ci) for selection, checks and replay. Model-only runs do not establish implementation or device claims.
+
+For a domain with a verification matrix run [formalcheck matrix](../../formal/README.md#检查验证追踪矩阵)
 before collecting evidence and again with the saved reports. Keep stable IDs in
 the acceptance plan and link the [0078 machine-readable matrix](../../formal/lan-invite/matrix.yaml)
 to the existing suites. Review unmatched mutations per claim. A stale report

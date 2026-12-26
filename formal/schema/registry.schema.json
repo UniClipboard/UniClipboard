@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "shared": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)*/?\\*?$"
+      },
+      "uniqueItems": true,
+      "minItems": 1
+    },
+    "domains": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "risk": {
+            "enum": [
+              "F1",
+              "F2",
+              "F3"
+            ]
+          },
+          "mode": {
+            "enum": [
+              "model",
+              "matrix"
+            ]
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)*/?\\*?$"
+            },
+            "uniqueItems": true,
+            "minItems": 1
+          },
+          "catalog": {
+            "type": "string",
+            "pattern": "^e2e/[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*\\.py$"
+          },
+          "regression": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "engines": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "physical": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "permission": {
+            "type": "string",
+            "pattern": "^UNIC_[A-Z0-9_]+$"
+          },
+          "tagged": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^Test[A-Z0-9_][a-zA-Z0-9_]*$"
+            },
+            "uniqueItems": true,
+            "minItems": 1
+          }
+        },
+        "required": [
+          "risk",
+          "mode"
+        ],
+        "dependentRequired": {
+          "engines": [
+            "catalog",
+            "permission"
+          ],
+          "permission": [
+            "engines"
+          ],
+          "physical": [
+            "catalog"
+          ],
+          "catalog": [
+            "regression"
+          ]
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "matrix"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "regression"
+              ]
+            },
+            "else": {
+              "propertyNames": {
+                "enum": [
+                  "risk",
+                  "mode",
+                  "inputs"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "version",
+    "domains"
+  ]
+}

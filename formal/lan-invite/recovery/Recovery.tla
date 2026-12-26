@@ -1,5 +1,6 @@
 --------------------------- MODULE Recovery ---------------------------
 EXTENDS Naturals, FiniteSets
+\* Check shared module selection on the isolated acceptance PR.
 CONSTANT Fault
 P == {"A","B"}
 Other(p) == IF p = "A" THEN "B" ELSE "A"

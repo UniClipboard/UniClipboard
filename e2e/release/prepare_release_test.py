@@ -877,6 +877,32 @@ class WorkflowExecutionTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             run_bash(self.tmp, promote["run"], {**env, "VERSION_CODE": ""})
 
+    def test_play_prebuild_is_isolated_from_direct_apks(self):
+        workflow = load_yaml(ROOT / ".github/workflows/release-android.yml")
+        step = workflow_step(workflow, "build", "Build Android release APKs (and optional AAB)")
+        project = self.tmp / "android"
+        output = project / "app/build/outputs/apk/release"
+        output.mkdir(parents=True)
+        (output / "app-release-unsigned.apk").write_bytes(b"direct")
+        for tool in (project / "gradlew", self.tmp / "npx"):
+            tool.write_text('#!/bin/bash\necho "${EXPO_PUBLIC_UNIC_PLAY:-0} $@"\n')
+            tool.chmod(0o755)
+        for bundle in ("false", "true"):
+            result = run_bash(project, step["run"], {
+                "PATH": f"{self.tmp}{os.pathsep}{os.environ['PATH']}",
+                "RUNNER_TEMP": str(self.tmp), "APK_ABIS": "arm64-v8a x86_64",
+                "BUILD_AAB": bundle, "EXPO_PUBLIC_UNIC_PLAY": "0",
+            })
+            calls = result.stdout.splitlines()
+            self.assertEqual(len(calls), 4 if bundle == "true" else 2)
+            for command in calls[:2]:
+                self.assertTrue(command.startswith("0 "))
+                self.assertIn(":app:assembleRelease", command)
+            if bundle == "true":
+                self.assertIn("1 expo prebuild --platform android --no-install --clean", calls[2])
+                self.assertTrue(calls[3].startswith("1 "))
+                self.assertIn(":app:bundleRelease", calls[3])
+
     def test_android_apks_follow_release_source_with_or_without_play_bundle(self):
         workflow = load_yaml(ROOT / ".github/workflows/release-android.yml")
         script = workflow_step(workflow, "build", "Select APK architectures for the release source")["run"]

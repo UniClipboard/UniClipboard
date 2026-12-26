@@ -157,6 +157,11 @@ jobs:
             cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/unsigned-$abi.apk"
           done
           if [[ "$BUILD_AAB" == true ]]; then
+            # APKs are already staged. Regenerate the manifest and JS bundle for Play.
+            cd ..
+            export EXPO_PUBLIC_UNIC_PLAY=1
+            npx expo prebuild --platform android --no-install --clean
+            cd android
             ./gradlew "${gradle_args[@]}" :app:bundleRelease \
               -PreactNativeArchitectures=arm64-v8a,x86_64 \
               -PunicAbiFilters=arm64-v8a,x86_64 \

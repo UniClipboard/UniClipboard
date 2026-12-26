@@ -682,7 +682,9 @@ can change the choice after onboarding. The consent page opens the iOS privacy
 policy on iOS and shows a local privacy explanation on Android. The F-Droid
 Android distribution completes onboarding with uploads disabled and omits the
 consent page and telemetry settings. Its local diagnostic capture and export
-remain available.
+remain available. Google Play and F-Droid builds delegate Android updates
+to their stores. Only direct builds expose the APK updater. See the
+[Android release workflow](releases.md) for distribution settings.
 
 Live settings use the Engine's revision-checked settings API. The mobile
 binding saves user-facing Engine settings in `mobile-settings.json` and manual

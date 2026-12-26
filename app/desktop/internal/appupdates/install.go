@@ -1,3 +1,6 @@
+//go:build !unic_client
+
+// The resident Helper registers updates. Only the launcher installs them with MyGo.
 package appupdates
 
 import (

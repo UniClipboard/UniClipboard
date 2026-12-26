@@ -40,7 +40,7 @@ def packages(root=ROOT):
 
 
 def discover(entries):
-    files = {p: [str(Path(entry["dir"]) / f) for key in ("TestGoFiles", "XTestGoFiles")
+    files = {p: [(Path(entry["dir"]) / f).as_posix() for key in ("TestGoFiles", "XTestGoFiles")
                  for f in entry.get(key, [])] for p, entry in entries.items()}
     host = {k: v for k, v in os.environ.items() if k not in {"GOOS", "GOARCH", "CGO_ENABLED"}}
     data = json.loads(subprocess.check_output(["go", "run", "./tools/ci/testinventory"],

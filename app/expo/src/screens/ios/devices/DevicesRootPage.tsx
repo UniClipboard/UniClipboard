@@ -238,7 +238,7 @@ export function DevicesRootPage({
                 key={device.id}
                 testID={`pending-${device.id}`}
                 device={device}
-                subtitle={formatFingerprintShort(device.fingerprint)}
+                subtitle={device.lan_request_restore ? pair('restoreLAN') : formatFingerprintShort(device.fingerprint)}
                 statusLabel={pair('reviewNow')}
                 dotColor={settingsTileColors.orange}
                 onPress={() => onReviewPending(device)}

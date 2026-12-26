@@ -37,6 +37,9 @@ The Expo `native` group runs live, v1 and migration in order.
 |---|---|---|
 | engine, pasteboard, headless, actioncontent, bindings, tracecloud, release, packaging, syncpath | `list packaging` lists scope and archive | See the [isolated examples](samples/README.md#isolated-samples) |
 | webinterop | `browser` | UC_WEBSITE and permission for public network tests |
+| invite-protocol | `hello frames store restore-store proof boundary loss retry before-seal sealed grant both promoted drop-proof drop-proofs` | Go race toolchain, loopback only, no physical lab |
+| invite-engines | `duplicate drop-proof drop-proofs restore-low restore-high restore-restart restore-wake restore-peer` | Go race toolchain, LAN interface, UNIC_LAN_E2E=1 and --lab-ready. Two local Engines |
+| lan-invite | `automatic` | One [Windows](mobile-to-desktop/README.md#windows-and-android-invitations) or [Mac](mobile-to-desktop/README.md#automatic-lan-invitations) and Android selection per fresh pair |
 | cli | `content-formats pair-and-sync-text` | Directory clipboards. Explicit LAN scripts require UNIC_LAN_E2E=1 and permission |
 | desktop | `audit-management sidebar-collapse` | Native cases require recording permission. Guest cases also require GUEST and disposable clipboard cases need CONTROL_DIR |
 | mobile | `shell/search --platform ios` | IOS_DEVICE and IOS_APP or ANDROID_DEVICE and ANDROID_APP. Use the matching platform |

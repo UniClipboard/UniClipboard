@@ -193,6 +193,27 @@ func TestLanApprovalTrustedInlineAndWaitingCancel(t *testing.T) {
 
 	// Waiting state shows cancel without destructive device removal.
 	p := d.live.pending["linux"]
+	p.LANRequestAutomatic = true
+	d.live.pending["linux"] = p
+	d.publishView()
+	tt.Frame()
+	if !tt.HasText("Linux Desktop · 跨网络同步不变。拒绝后不会再自动邀请。") {
+		t.Fatal("automatic review lacks refusal notice")
+	}
+	p.LANRequestRestore = true
+	d.live.pending["linux"] = p
+	d.publishView()
+	tt.Frame()
+	if !tt.HasText("Linux Desktop · 对端不可达，正在等待重连") || !tt.HasText("拒绝") {
+		t.Fatal("waiting card missing after interruption")
+	}
+	p.LANRequestExpiresMS = time.Now().Add(time.Minute).UnixMilli()
+	d.live.pending["linux"] = p
+	d.publishView()
+	tt.Frame()
+	if !tt.HasText("Linux Desktop · 允许后将更新局域网授权，跨网络同步保持不变。") {
+		t.Fatal("missing restore guidance")
+	}
 	p.LANRequestSent = true
 	d.live.pending["linux"] = p
 	d.publishView()

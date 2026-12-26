@@ -3,10 +3,12 @@ package engine
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -25,10 +27,14 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 	if os.Getenv("UNIC_LAN_E2E") != "1" {
 		t.Skip("needs a LAN interface")
 	}
-	for _, mode := range []string{"silent", "relay-direct", "relay-offline", "relay-stalled", "relay-only",
+	for _, mode := range []string{"auto", "auto-reject", "auto-cancel", "auto-recover", "auto-withdraw", "silent", "relay-direct", "relay-offline", "relay-stalled", "relay-only",
 		"relay-stale-lan", "relay-stale-direct", "relay-stale-timeout", "relay-stale-lost", "relay-stale-derp",
 		"unified", "offline", "separated", "restart", "restricted", "fresh", "rediscover", "trusted", "crossed", "repair", "unpair", "cancel", "voted-expiry", "stale", "partial", "disjoint", "both"} {
 		t.Run(mode, func(t *testing.T) {
+			if strings.HasPrefix(mode, "auto") {
+				autoReview(t, mode)
+				return
+			}
 			var a, b node
 			separated := mode == "separated" || mode == "restart"
 			withRelay := strings.HasPrefix(mode, "relay-")
@@ -221,22 +227,8 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 					}
 				}
 			}
-			review := func(n, other node, includeLAN, includeOther bool) api.LANDecision {
-				var d api.Device
-				eventually(t, "live LAN request", func() bool { d, _ = listedDevice(n, other); return d.LANRequestID != "" })
-				req := api.LANDecision{RequestID: d.LANRequestID, Action: "allow", Approval: api.ApproveDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}}
-				if d.Trust != store.TrustTrusted {
-					req.Approval.ExpectedFingerprint = d.Fingerprint
-				}
-				for _, p := range d.Bindings {
-					if (p.InstanceID == store.LANInstance && includeLAN) || (p.InstanceID != store.LANInstance && includeOther) {
-						req.Approval.Bindings = append(req.Approval.Bindings, api.BindingRequest{ID: p.ID, ExpectedRevision: p.Revision})
-					}
-				}
-				return req
-			}
-			ar := review(a, b, true, unified || mode == "partial" || mode == "both")
-			br := review(b, a, mode != "disjoint", unified && mode != "restricted" || mode == "both" || mode == "disjoint")
+			ar := lanReview(t, a, b, true, unified || mode == "partial" || mode == "both")
+			br := lanReview(t, b, a, mode != "disjoint", unified && mode != "restricted" || mode == "both" || mode == "disjoint")
 			if unified && len(ar.Approval.Bindings) != 2 {
 				t.Fatal("nearby review lacks cross-network proposal")
 			}
@@ -509,4 +501,213 @@ func verifyApprovedRediscovery(t *testing.T, a, b node) {
 		"approval_actions": 2, "cold_restart": true, "injected_addresses_after_restart": 0,
 		"lan_only": true, "acknowledged": true, "matching_receipts": 1, "duplicate_watch_seconds": 5,
 	})
+}
+
+func lanReview(t *testing.T, n, other node, includeLAN, includeOther bool) api.LANDecision {
+	var d api.Device
+	eventually(t, "live LAN request", func() bool { d, _ = listedDevice(n, other); return d.LANRequestID != "" && d.LANRequestExpiresMS > 0 })
+	req := api.LANDecision{RequestID: d.LANRequestID, Action: "allow", Approval: api.ApproveDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}}
+	if d.Trust != store.TrustTrusted {
+		req.Approval.ExpectedFingerprint = d.Fingerprint
+	}
+	for _, p := range d.Bindings {
+		if (p.InstanceID == store.LANInstance && includeLAN) || (p.InstanceID != store.LANInstance && includeOther) {
+			req.Approval.Bindings = append(req.Approval.Bindings, api.BindingRequest{ID: p.ID, ExpectedRevision: p.Revision})
+		}
+	}
+	return req
+}
+
+func autoReview(t *testing.T, mode string) {
+	a, b := pairedPair(t, nil)
+	if mode == "auto-recover" {
+		if selfID(a.e) > selfID(b.e) {
+			a, b = b, a
+		}
+		// Fail the real promotion transaction without forging either decision.
+		inviteFault(t, a, `CREATE TRIGGER stop_promotion BEFORE UPDATE OF state ON device_bindings
+        WHEN OLD.instance_id='engine:lan' AND NEW.state='authorized'
+        BEGIN SELECT RAISE(ABORT,'promotion fault'); END`)
+	}
+	enableReviews(t, a, b)
+	ar, br := lanReview(t, a, b, true, false), lanReview(t, b, a, true, false)
+	autoDecide(t, a, b, mode, ar, br)
+}
+
+func enableReviews(t *testing.T, a, b node) {
+	t.Helper()
+	for _, n := range []node{a, b} {
+		caps, err := n.e.GetCapabilities(bg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := caps.Host
+		h.AutoLANReview = true
+		if err = n.e.UpdateHostCapabilities(bg, h); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+func autoDecide(t *testing.T, a, b node, mode string, ar, br api.LANDecision) {
+	t.Helper()
+	if a.e.DecideLAN(bg, lanReview(t, a, b, true, true)) == nil {
+		t.Fatal("automatic scope expanded")
+	}
+	for _, pair := range [][2]node{{a, b}, {b, a}} {
+		d, ok := listedDevice(pair[0], pair[1])
+		if !ok || !d.LANRequestAutomatic || d.Trust != store.TrustTrusted || len(d.Bindings) != 2 {
+			t.Fatal("automatic review not attached to trusted identity")
+		}
+	}
+	if err := a.e.DecideLAN(bg, ar); err != nil {
+		t.Fatal(err)
+	}
+	if a.e.DecideLAN(bg, ar) == nil || len(a.e.dev.RecognitionAccess().Recognize) != 0 {
+		t.Fatal("duplicate or unilateral consent")
+	}
+	if mode == "auto-withdraw" {
+		updateSettings(t, a.e, func(s *Settings) { s.Sync.TransportPolicy = api.TransportPolicy{Enabled: true, P2P: true} })
+		eventually(t, "withdrawn review", func() bool {
+			x, _ := listedDevice(a, b)
+			y, _ := listedDevice(b, a)
+			return x.LANRequestID == "" && y.LANRequestID == ""
+		})
+		if b.e.DecideLAN(bg, br) == nil || len(a.e.dev.RecognitionAccess().Recognize)+len(b.e.dev.RecognitionAccess().Recognize) != 0 {
+			t.Fatal("late consent")
+		}
+		return
+	}
+	decline := mode == "auto-reject" || mode == "auto-cancel"
+	if decline {
+		br.Action = strings.TrimPrefix(mode, "auto-")
+		br.Approval.Bindings = nil
+	}
+	if err := b.e.DecideLAN(bg, br); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "both reviews retired", func() bool {
+		x, _ := listedDevice(a, b)
+		y, _ := listedDevice(b, a)
+		return x.LANRequestID == "" && y.LANRequestID == ""
+	})
+	if a.e.DecideLAN(bg, ar) == nil {
+		t.Fatal("replayed review")
+	}
+	if decline {
+		if mode == "auto-reject" {
+			restartReviewed(t, &a, &b, false)
+			enableReviews(t, a, b)
+			if sendText(t, a, b, "cross-network after denial").Outcome != api.OutcomeSuccess {
+				t.Fatal("existing sync lost")
+			}
+			waitReceived(t, b.e, 1)
+		}
+		for _, n := range [][2]node{{a, b}, {b, a}} {
+			x, _ := listedDevice(n[0], n[1])
+			if p, _ := n[0].e.st.AutoLANState(x.ID); p != "" || x.LANRequestID != "" || len(x.Bindings) != 1 || x.Bindings[0].State != store.BindingAuthorized {
+				t.Fatal("rejection lost trust or permitted another prompt")
+			}
+		}
+		return
+	}
+	if mode == "auto-recover" {
+		eventually(t, "seal without access and matching remote receipt", func() bool {
+			p, x := a.e.st.AutoLANState(ar.Approval.ID)
+			q, y := b.e.st.AutoLANState(br.Approval.ID)
+			return p == "recover" && q == "answer" && x != "" && x == y && len(a.e.dev.RecognitionAccess().Recognize) == 0
+		})
+		restartReviewed(t, &a, &b, true)
+		enableReviews(t, a, b)
+	}
+	verifyAutomaticPath(t, a, b, mode)
+}
+
+func inviteFault(t *testing.T, n node, stmt string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(n.dir, "unic.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err = db.Exec(stmt); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The reopened Engines get neither a LAN address nor a new user decision.
+func restartReviewed(t *testing.T, a, b *node, promotionFault bool) {
+	t.Helper()
+	for _, n := range []*node{a, b} {
+		if err := n.e.Close(bg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if promotionFault {
+		inviteFault(t, *a, "DROP TRIGGER stop_promotion")
+	}
+	reopenReviewed(t, a, b)
+	eventually(t, "restored Tailcat session", func() bool { return connected(*a, *b) })
+}
+
+func reopenReviewed(t *testing.T, nodes ...*node) {
+	t.Helper()
+	for _, n := range nodes {
+		e, err := New(bg, Options{DataDir: n.dir, Plugins: []api.PluginInstance{{Plugin: tailcat.NewOn(n.net), Builtin: true}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n.e = e
+		t.Cleanup(func() { _ = e.Close(bg) })
+	}
+	for _, n := range nodes {
+		start(t, *n)
+	}
+}
+
+func verifyAutomaticPath(t *testing.T, a, b node, mode string) {
+	t.Helper()
+	eventually(t, "automatic LAN ready", func() bool {
+		return a.e.deliv.Nearby.Connected(b.e.ident.DeviceID()) && b.e.deliv.Nearby.Connected(a.e.ident.DeviceID())
+	})
+	for _, n := range []node{a, b} {
+		updateSettings(t, n.e, func(s *Settings) { s.Sync.TransportPolicy = api.TransportPolicy{Enabled: true, LanDirect: true} })
+	}
+	if sendText(t, a, b, "automatic-lan").Outcome != api.OutcomeSuccess {
+		t.Fatal("LAN missing acknowledgement")
+	}
+	r := waitReceived(t, b.e, 1)[0]
+	if r.PeerID != selfID(a.e) {
+		t.Fatal("wrong sender")
+	}
+	page, err := b.e.ListHistory(bg, api.ListHistoryRequest{})
+	if err != nil || len(page.Items) != 1 {
+		t.Fatal("expected one received history entry")
+	}
+	h, err := b.e.RetainContent(bg, r.Content.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.e.ReleaseContent(bg, h.LeaseID) }()
+	if len(r.Content.Parts) != 1 || readAll(t, b.e, h.LeaseID, r.Content.Parts[0].ID) != "automatic-lan" {
+		t.Fatal("content mismatch")
+	}
+	d, _ := listedDevice(b, a)
+	if d.LANRequestID != "" {
+		t.Fatal("repeated approval")
+	}
+	for _, p := range d.Bindings {
+		if p.InstanceID == store.LANInstance {
+			if err := b.e.RemoveBinding(bg, api.BindingRequest{ID: p.ID, ExpectedRevision: p.Revision}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	eventually(t, "revoked LAN retired", func() bool { return !b.e.deliv.Nearby.Connected(d.ID) })
+	if p, _ := b.e.st.AutoLANState(d.ID); p != "" || len(b.e.dev.RecognitionAccess().Recognize) != 0 {
+		t.Fatal("revocation reversed")
+	}
+	if sendText(t, a, b, "after-revoke").Outcome == api.OutcomeSuccess || len(received(b.e)) != 1 {
+		t.Fatal("accepted after revoke")
+	}
+	writeReceiveE2EReceipt(t, mode+".json", map[string]any{"restored": mode == "auto-recover", "lan_only": true, "acknowledged": true, "matching_receipts": 1, "revoked": true})
 }

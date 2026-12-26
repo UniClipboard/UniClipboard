@@ -492,6 +492,18 @@ func (s *Service) ConnectPeerPlugin(id api.PluginID, implID string, builtin bool
 	if s.Relay != nil {
 		s.connectPluginRelay(raw, builtin, pp)
 	}
+	if ib, ok := raw.(interface{ SetInviteHandler(func(wire.InviteLink)) }); ok && builtin && id == api.BackendTailcat && s.invite != nil {
+		ib.SetInviteHandler(func(l wire.InviteLink) {
+			a, err := pp.Authenticated(l.Conn, l.Token)
+			if err == nil && a.Active() && a.Peer == l.Peer {
+				l.Current = func(binding string, authRev int64, trust uint64) bool {
+					current, err := pp.Authenticated(l.Conn, l.Token)
+					return err == nil && current.Active() && current.Peer == l.Peer && current.Binding == binding && current.BindingRevision == authRev && current.Trust == trust
+				}
+				s.invite(l)
+			}
+		})
+	}
 	if db, ok := raw.(plugin.PeerDeviceInfoBridge); ok && builtin {
 		db.SetDeviceInfoCallbacks(s.provideLocalDeviceInfo, pp.reportPeerDeviceInfo)
 	}

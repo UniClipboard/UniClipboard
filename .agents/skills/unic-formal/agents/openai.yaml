@@ -1,0 +1,4 @@
+interface:
+  display_name: "UniClipboard Formal Verification"
+  short_description: "Trace TLA+ protocol properties to Go tests and E2E evidence"
+  default_prompt: "Use $unic-formal to assess this change and connect its TLA+ properties to Go and E2E verification."

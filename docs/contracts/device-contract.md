@@ -149,9 +149,27 @@ Global transport settings still apply.
 
 ## Scoped LAN approval
 
+### Automatic requests for existing peers
+
+An authorized, enabled built-in Tailcat relationship with no LAN path can initiate a known-key LAN review outside Nearby. Require enabled sync, LAN policy and an opted-in host. Only LAN can be selected. Existing trust and cross-network permissions do not change. A verified automatic review sets the optional read-only `lan_request_automatic` flag. Reject, cancel and expiry end the request. Persist a one-prompt marker before exposing it, including for older peers whose deleted paths left no record. Manual review remains available. Removing LAN suppresses ordinary add but permits the distinct recovery below. Unpairing clears the suppression marker, invalidates outstanding recovery and keeps the device tombstone.
+
+#### One-sided LAN restore
+
+With exactly one enabled LAN grant remaining, the missing peer (D) automatically checks the retained peer (K) over their current mutually capable, trusted, enabled Tailcat session. Re-evaluate on deletion, startup, network changes, resume and reconnection. Require LAN policy, host opt-in and a fresh expected-key LAN handshake. Never fall back to ordinary add. Show one non-modal pending row per device on both hosts with a pending count. No restore button or approval is required to initiate. Only two explicit fresh LAN approvals can replace the grant. Keep the peer, Tailcat authorization and history unchanged.
+
+K records the request before returning shown. D records it after verifying shown. Preserve K's grant, settings and receipt until final. Pending cards survive interruption or expiry. Show them waiting without an allow action until a new live review. Never persist votes or reuse a previous connection proof. A local rejection or cancellation durably suppresses invitations and withdraws the remote card on notification. Each refusing owner alone can rearm their own side in device details. Rearming casts no vote. A live seal takes precedence over any new review.
+
+Check device, binding and source revisions at commit. K updates the existing binding context and authorization revision together with its new receipt in one transaction. D can promote only its own matching seal. A local withdrawal prevents local completion even if the other host independently commits a final already in flight. Recovery uses the same validity bounds as other known-peer reviews.
+
+[Invitation confirmation](identity-protocol.md#known-peer-invitation) is distinct from manual approval below. The initiator's seal grants no access. A matching receipt or seal is eligible for at most ten minutes, starting at local persistence. Check the device revision, binding ID and revision, source authorization revision, current trust, sync and time before promotion. A clock earlier than creation fails closed. Recovery cannot renew the two-minute decision period. A committed grant survives loss of the other path. If no matching receipt remains, use manual review.
+
+### Shared decision fields
+
 A verified connection can supply a live `lan_request_id`, `lan_request_expires_ms` and `lan_request_sent` on the current device snapshot. Show the request only with its matching device and binding revisions. The request is local to one connection. The decision deadline is at most two minutes.
 
-`Engine.DecideLAN` takes an `api.LANDecision` with the live request ID, an action and the displayed approval snapshot. `allow` selects one or both displayed paths by binding ID and revision. The built-in peer path must be pending. The LAN path may be pending or already authorized and enabled for sync. Only the latter can renew an existing LAN authorization. Require the pair fingerprint for pending trust. A trusted key verified on this connection needs no additional manual comparison. `reject` and `cancel` close this request only. A successful call acknowledges local input. Reload device state to observe durable approval. It does not indicate delivery.
+`Engine.DecideLAN` takes an `api.LANDecision` with the live request ID, an action and the displayed approval snapshot. `allow` selects one or both displayed paths by binding ID and revision. The built-in peer path must be pending. The LAN path may be pending or already authorized and enabled for sync. Only the latter can renew an existing LAN authorization. Require the pair fingerprint for pending trust. A trusted key verified on this connection needs no additional manual comparison. `reject` and `cancel` end the current review. For restore they also persist the local refusal. After the retaining peer releases its echo the decision is final on that peer. A successful call acknowledges local input. Reload device state to observe durable approval. It does not indicate delivery.
+
+### Manual review
 
 Exchange one selection byte over the authenticated socket. Both peers then echo the nonempty intersection as a second byte before committing. A disconnect during review invalidates the outstanding vote. Bit 0 denotes LAN and bit 1 denotes the built-in peer path. Bit 2 requests
 [private endpoint exchange](identity-protocol.md#nearby-pairing-endpoint-exchange)

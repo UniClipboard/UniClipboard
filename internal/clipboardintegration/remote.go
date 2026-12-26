@@ -95,12 +95,12 @@ var (
 
 // RunRemote reconnects with a fresh baseline. Commands with uncertain results are never replayed.
 func RunRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)) error {
-	return runRemote(ctx, c, b, emit, nil, nil, nil)
+	return runRemote(ctx, c, b, emit, nil, nil, nil, false)
 }
 
 // RunRemoteReady closes ready when the initial baseline and session are ready.
-func RunRemoteReady(ctx context.Context, c *api.Client, b Board, ready chan<- struct{}, host AdapterHost, logger *slog.Logger) error {
-	return runRemote(ctx, c, b, nil, ready, host, logger)
+func RunRemoteReady(ctx context.Context, c *api.Client, b Board, ready chan<- struct{}, host AdapterHost, logger *slog.Logger, autoReview bool) error {
+	return runRemote(ctx, c, b, nil, ready, host, logger, autoReview)
 }
 
 func waitRetry(ctx context.Context, delay time.Duration) bool {
@@ -156,7 +156,7 @@ func waitForBaseline(ctx context.Context, cb *Clipboard) bool {
 	return true
 }
 
-func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event), ready chan<- struct{}, host AdapterHost, logger *slog.Logger) error {
+func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event), ready chan<- struct{}, host AdapterHost, logger *slog.Logger, autoReview bool) error {
 	diag, stopDiagnostics := startCaptureLog(logger)
 	defer stopDiagnostics()
 	registration := api.AdapterRegistration{LaunchID: randID()}
@@ -182,7 +182,7 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 			}
 			continue
 		}
-		healthy := runRemoteSession(ctx, c, b, session, &registration, emit, markReady, host, diag)
+		healthy := runRemoteSession(ctx, c, b, session, &registration, emit, markReady, host, diag, autoReview)
 		if ctx.Err() == nil {
 			diag.result("session", "reconnecting", nil)
 		}
@@ -197,11 +197,12 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 	return nil
 }
 
-func runRemoteSession(ctx context.Context, c *api.Client, b Board, session string, registration *api.AdapterRegistration, emit func(api.Event), markReady func(), host AdapterHost, diag *captureLog) bool {
+func runRemoteSession(ctx context.Context, c *api.Client, b Board, session string, registration *api.AdapterRegistration, emit func(api.Event), markReady func(), host AdapterHost, diag *captureLog, autoReview bool) bool {
 	diag.start("session")
 	run, stop := context.WithCancel(ctx)
 	r := &Remote{Client: c, Session: session, host: host}
 	caps := remoteHostCapabilities(b, host != nil)
+	caps.AutoLANReview = autoReview
 	if err := r.call(run, "capabilities", caps, nil); err != nil {
 		diag.result("session", "failed", err)
 		stop()

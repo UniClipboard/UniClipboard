@@ -157,6 +157,7 @@ interface EngineStoreState {
   exportPairingTicket: () => Promise<SensitiveTicket>;
   joinByCode: (code: string) => Promise<string>;
   joinByTicket: (ticket: string) => Promise<string>;
+  restoreLAN: (device: EngineDevice) => Promise<void>;
   approveDevice: (device: EngineDevice, verifiedFingerprint: string, scope?: import("./types").ApprovalScope | "reject" | "cancel") => Promise<void>;
   renameDevice: (id: string, expectedRevision: number, name: string) => Promise<void>;
   setBindingSync: (bindingId: string, expectedRevision: number, syncEnabled: boolean) => Promise<void>;
@@ -1356,6 +1357,20 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
     request_id: `mobile-join-ticket-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     ticket: ticket.trim(),
   }),
+
+  restoreLAN: async (device) => {
+    if (!device.lan_rearm_id) return;
+    try {
+      await unicEngineNative.approveDevice({
+        id: device.id, expected_revision: device.revision, expected_fingerprint: "",
+        lan_request_id: device.lan_rearm_id,
+        lan_action: "rearm",
+        bindings: [],
+      });
+    } finally {
+      await get().refreshDevicesAndCandidates();
+    }
+  },
 
   approveDevice: async (device, verifiedFingerprint, scope) => {
     if (device.lan_request_id || scope === "reject" || scope === "cancel") {

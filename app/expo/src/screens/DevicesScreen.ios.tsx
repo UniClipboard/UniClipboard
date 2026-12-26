@@ -137,6 +137,10 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                 setSelectedDeviceID(null);
               });
             }}
+            onRestore={async (device) => {
+              setSelectedDeviceID(null);
+              await run(() => store.restoreLAN(device));
+            }}
             onToggleSync={async (binding, enabled) => {
               await run(() => store.setBindingSync(binding.id, binding.revision, enabled));
             }}

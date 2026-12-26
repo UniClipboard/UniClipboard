@@ -963,9 +963,13 @@ A host can implement `OfficialRelayAuthProvider` on the same object to supply th
 
 ## Scoped LAN decisions
 
+Hosts that can show an automatic LAN-only review opt in via `HostCapabilities.AutoLANReview` (`auto_lan_review_v1`), initially or with `UpdateHostCapabilities`. Default false. Hosts own platform permission and foreground lifecycle. A proven [automatic request](device-contract.md#automatic-requests-for-existing-peers) does not require a Nearby window. Read `Device.LANRequestAutomatic` alongside the live request ID and revisions. Withdrawing capability stops active invitations. It preserves existing LAN sessions and unexpired durable decisions for a later opt-in. Cancel while the request is live. After local finalization the ID is stale and cancellation conflicts. Remove the LAN binding to revoke a local grant. Refresh device state after any decision.
+
 `api.LANInstance` identifies the built-in `engine:lan` binding. It is not a plugin ID.
 
-`Engine.DecideLAN(ctx, api.LANDecision) error` applies only to an authenticated live request. See the [device contract](device-contract.md#scoped-lan-approval) for selection, conflict and cancellation rules. A successful call records local input. Only a fresh proof and matching readiness unlock the independent transfer session. The explicit-hint service fixture is built with `unic_e2e`. An explicit foreground selection or a proven inbound contact in an open window starts review.
+`Engine.DecideLAN(ctx, api.LANDecision) error` accepts allow, reject and cancel on the live request. [One-sided recovery](device-contract.md#one-sided-lan-restore) starts automatically. A trusted device with LANRequestRestore, LANRequestAutomatic and a nonempty LANRequestID but zero LANRequestExpiresMS has a durable waiting card. Only reject is valid for that ID. A fresh live request replaces it. Rearm using action `rearm`, local Device.LANRearmID as RequestID and only Approval.ID and ExpectedRevision. This permits a future review without approving it. Do not auto-open the approval sheet for restoration.
+
+`Device.LANRequestRestore` marks the restore subset of `LANRequestAutomatic`. Use the LAN binding ID and revision even when that binding is already authorized. The optional `LANRearmID` is a local single-use comparison token, never a grant. See the [device contract](device-contract.md#scoped-lan-approval) for selection, conflict and cancellation rules. A successful call records local input. Only a fresh proof and matching readiness unlock the independent transfer session. The explicit-hint service fixture is built with `unic_e2e`. For manual review, use an explicit foreground selection or a proven inbound contact in an open window.
 
 ### Nearby pairing
 

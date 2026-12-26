@@ -1,0 +1,1111 @@
+# yaml-language-server: $schema=../schema/suite.schema.json
+version: 1
+domain: lan-invite
+groups:
+  basic:
+    modules: ["LanInvite"]
+    cases:
+      - name: safety
+        kind: check
+        allow_terminal: false
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "none"
+          INVARIANT NoDuplicateInvitation NoInvitationSpam NoStaleApproval NoImplicitAuthorization MutualApproval RevocationWins PreserveExistingTrust NoDuplicateDevice SessionCurrent
+      - name: progress
+        kind: check
+        allow_terminal: true
+        config: |
+          SPECIFICATION ProgressSpec
+          PROPERTY EventuallyReady
+          CONSTANT Fault = "none"
+          INVARIANT NoDuplicateInvitation NoInvitationSpam NoStaleApproval NoImplicitAuthorization MutualApproval RevocationWins PreserveExistingTrust NoDuplicateDevice SessionCurrent
+      - name: parallel
+        kind: mutate
+        allow_terminal: false
+        target: Invariant NoDuplicateInvitation is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "parallel"
+          INVARIANT NoDuplicateInvitation NoInvitationSpam NoStaleApproval NoImplicitAuthorization MutualApproval RevocationWins PreserveExistingTrust NoDuplicateDevice SessionCurrent
+      - name: spam
+        kind: mutate
+        allow_terminal: false
+        target: Invariant NoInvitationSpam is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "spam"
+          INVARIANT NoDuplicateInvitation NoInvitationSpam NoStaleApproval NoImplicitAuthorization MutualApproval RevocationWins PreserveExistingTrust NoDuplicateDevice SessionCurrent
+      - name: stale
+        kind: mutate
+        allow_terminal: false
+        target: Invariant NoStaleApproval is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "stale"
+          INVARIANT NoDuplicateInvitation NoInvitationSpam NoStaleApproval NoImplicitAuthorization MutualApproval RevocationWins PreserveExistingTrust NoDuplicateDevice SessionCurrent
+      - name: implicit
+        kind: mutate
+        allow_terminal: false
+        target: Invariant NoImplicitAuthorization is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "implicit"
+          INVARIANT NoDuplicateInvitation NoInvitationSpam NoStaleApproval NoImplicitAuthorization MutualApproval RevocationWins PreserveExistingTrust NoDuplicateDevice SessionCurrent
+      - name: single
+        kind: mutate
+        allow_terminal: false
+        target: Invariant MutualApproval is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "single"
+          INVARIANT NoDuplicateInvitation NoInvitationSpam NoStaleApproval NoImplicitAuthorization MutualApproval RevocationWins PreserveExistingTrust NoDuplicateDevice SessionCurrent
+      - name: early
+        kind: mutate
+        allow_terminal: false
+        target: Invariant MutualApproval is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "early"
+          INVARIANT NoDuplicateInvitation NoInvitationSpam NoStaleApproval NoImplicitAuthorization MutualApproval RevocationWins PreserveExistingTrust NoDuplicateDevice SessionCurrent
+      - name: revision
+        kind: mutate
+        allow_terminal: false
+        target: Invariant RevocationWins is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "revision"
+          INVARIANT NoDuplicateInvitation NoInvitationSpam NoStaleApproval NoImplicitAuthorization MutualApproval RevocationWins PreserveExistingTrust NoDuplicateDevice SessionCurrent
+      - name: lostTrust
+        kind: mutate
+        allow_terminal: false
+        target: Invariant PreserveExistingTrust is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "lostTrust"
+          INVARIANT NoDuplicateInvitation NoInvitationSpam NoStaleApproval NoImplicitAuthorization MutualApproval RevocationWins PreserveExistingTrust NoDuplicateDevice SessionCurrent
+      - name: newRecord
+        kind: mutate
+        allow_terminal: false
+        target: Invariant NoDuplicateDevice is violated
+        config: |
+          INIT Init
+          NEXT Next
+          CONSTANT Fault = "newRecord"
+          INVARIANT NoDuplicateInvitation NoInvitationSpam NoStaleApproval NoImplicitAuthorization MutualApproval RevocationWins PreserveExistingTrust NoDuplicateDevice SessionCurrent
+      - name: stall
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          SPECIFICATION ProgressSpec
+          PROPERTY EventuallyReady
+          CONSTANT Fault = "stall"
+          INVARIANT NoDuplicateInvitation NoInvitationSpam NoStaleApproval NoImplicitAuthorization MutualApproval RevocationWins PreserveExistingTrust NoDuplicateDevice SessionCurrent
+      - name: keepReady
+        kind: mutate
+        allow_terminal: false
+        target: Invariant SessionCurrent is violated
+        config: |
+          CONSTANT Fault = "keepReady"
+          INIT Init
+          NEXT Next
+          INVARIANT SessionCurrent
+  distributed:
+    modules: ["distributed/Distributed"]
+    cases:
+      - name: safety
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANTS Fault = "none" Limit = 2
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          INIT Init
+          NEXT Next
+      - name: nag
+        kind: mutate
+        allow_terminal: true
+        target: Invariant NoRepeatAfterDeny is violated
+        config: |
+          CONSTANTS Fault = "nag" Limit = 2
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          INIT Init
+          NEXT Next
+      - name: replay
+        kind: mutate
+        allow_terminal: true
+        target: Invariant OnePrompt is violated
+        config: |
+          CONSTANTS Fault = "replay" Limit = 2
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          INIT Init
+          NEXT Next
+      - name: skip
+        kind: mutate
+        allow_terminal: true
+        target: Invariant BothClicked is violated
+        config: |
+          CONSTANTS Fault = "skip" Limit = 2
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          INIT Init
+          NEXT Next
+      - name: stale
+        kind: mutate
+        allow_terminal: true
+        target: Invariant BothClicked is violated
+        config: |
+          CONSTANTS Fault = "stale" Limit = 2
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          INIT Init
+          NEXT Next
+      - name: oldAck
+        kind: mutate
+        allow_terminal: true
+        target: Invariant BothClicked is violated
+        config: |
+          CONSTANTS Fault = "oldAck" Limit = 2
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          INIT Init
+          NEXT Next
+      - name: oldReady
+        kind: mutate
+        allow_terminal: true
+        target: Invariant AckRequired is violated
+        config: |
+          CONSTANTS Fault = "oldReady" Limit = 2
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          INIT Init
+          NEXT Next
+      - name: early
+        kind: mutate
+        allow_terminal: true
+        target: Invariant AckRequired is violated
+        config: |
+          CONSTANTS Fault = "early" Limit = 2
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          INIT Init
+          NEXT Next
+      - name: volatile
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Durable is violated
+        config: |
+          CONSTANTS Fault = "volatile" Limit = 2
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          INIT Init
+          NEXT Next
+      - name: resurrect
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Durable is violated
+        config: |
+          CONSTANTS Fault = "resurrect" Limit = 2
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          INIT Init
+          NEXT Next
+      - name: PeerStillOnline
+        kind: probe
+        allow_terminal: true
+        target: Invariant PeerStillOnline is violated
+        config: |
+          CONSTANTS Fault = "none" Limit = 2
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          INIT Init
+          NEXT Next
+          INVARIANT PeerStillOnline
+      - name: PeerStillGranted
+        kind: probe
+        allow_terminal: true
+        target: Invariant PeerStillGranted is violated
+        config: |
+          CONSTANTS Fault = "none" Limit = 2
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          INIT Init
+          NEXT Next
+          INVARIANT PeerStillGranted
+      - name: progress
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANTS Fault = "none" Limit = 1
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          SPECIFICATION Progress
+          PROPERTY EventuallyReady
+      - name: recovery
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANTS Fault = "none" Limit = 2
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          SPECIFICATION Recovery
+          PROPERTY AfterRetry
+      - name: witness
+        kind: probe
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANTS Fault = "none" Limit = 2
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          SPECIFICATION Recovery
+          PROPERTY NoRecoveryWitness
+      - name: lossy
+        kind: probe
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANTS Fault = "none" Limit = 1
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          SPECIFICATION Lossy
+          PROPERTY EventuallyReady
+      - name: noRetry
+        kind: probe
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANTS Fault = "none" Limit = 1
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          SPECIFICATION WithoutRetry
+          PROPERTY EventuallyReady
+      - name: noAck
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANTS Fault = "noAck" Limit = 1
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          SPECIFICATION Progress
+          PROPERTY EventuallyReady
+      - name: needVote
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANTS Fault = "needVote" Limit = 1
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          SPECIFICATION Progress
+          PROPERTY EventuallyReady
+      - name: lostRetryOffer
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "lostRetryOffer" Limit = 2
+          SPECIFICATION Recovery
+          INVARIANT NoRepeatAfterDeny OnePrompt BothClicked AckRequired Durable
+          PROPERTY AfterRetry
+  recovery:
+    modules: ["recovery/Recovery"]
+    cases:
+      - name: safety
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Full
+          INVARIANT FreshProof NoExpansion NoForgottenGrant ReadyWithProof Bounded SafeAdmission
+          PROPERTY NoResurrection ClosedUntilFresh KeepGrant
+      - name: dual
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION BothGrants
+          INVARIANT FreshProof NoExpansion NoForgottenGrant ReadyWithProof Bounded SafeAdmission
+          PROPERTY Converge
+      - name: partial
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Partial
+          INVARIANT FreshProof NoExpansion NoForgottenGrant ReadyWithProof Bounded SafeAdmission
+          PROPERTY Converge
+      - name: missing
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Missing
+          INVARIANT FreshProof NoExpansion NoForgottenGrant ReadyWithProof Bounded SafeAdmission
+          PROPERTY Converge
+      - name: oneLoss
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION OneLoss
+          INVARIANT FreshProof NoExpansion NoForgottenGrant ReadyWithProof Bounded SafeAdmission
+          PROPERTY Converge
+      - name: implicit
+        kind: mutate
+        allow_terminal: true
+        target: Invariant NoExpansion is violated
+        config: |
+          CONSTANT Fault = "implicit"
+          SPECIFICATION Full
+          INVARIANT NoExpansion
+      - name: forget
+        kind: mutate
+        allow_terminal: true
+        target: Invariant NoForgottenGrant is violated
+        config: |
+          CONSTANT Fault = "forget"
+          SPECIFICATION Full
+          INVARIANT NoForgottenGrant
+      - name: early
+        kind: mutate
+        allow_terminal: true
+        target: Invariant ReadyWithProof is violated
+        config: |
+          CONSTANT Fault = "early"
+          SPECIFICATION Full
+          INVARIANT ReadyWithProof
+      - name: stale
+        kind: mutate
+        allow_terminal: true
+        target: Invariant FreshProof is violated
+        config: |
+          CONSTANT Fault = "stale"
+          SPECIFICATION Full
+          INVARIANT FreshProof
+      - name: spin
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Bounded is violated
+        config: |
+          CONSTANT Fault = "spin"
+          SPECIFICATION Full
+          INVARIANT Bounded
+      - name: localOnly
+        kind: mutate
+        allow_terminal: true
+        target: Invariant SafeAdmission is violated
+        config: |
+          CONSTANT Fault = "localOnly"
+          SPECIFICATION Full
+          INVARIANT SafeAdmission
+      - name: revive
+        kind: mutate
+        allow_terminal: true
+        target: Action property NoResurrection is violated
+        config: |
+          CONSTANT Fault = "revive"
+          SPECIFICATION Full
+          INVARIANT FreshProof NoExpansion NoForgottenGrant ReadyWithProof Bounded SafeAdmission
+          PROPERTY NoResurrection
+      - name: restart
+        kind: mutate
+        allow_terminal: true
+        target: Action property ClosedUntilFresh is violated
+        config: |
+          CONSTANT Fault = "restart"
+          SPECIFICATION Full
+          INVARIANT FreshProof NoExpansion NoForgottenGrant ReadyWithProof Bounded SafeAdmission
+          PROPERTY ClosedUntilFresh
+      - name: coalesce
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "coalesce"
+          SPECIFICATION OneLoss
+          INVARIANT FreshProof NoExpansion NoForgottenGrant ReadyWithProof Bounded SafeAdmission
+          PROPERTY Converge
+      - name: lostDone
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "lostDone"
+          SPECIFICATION Spec
+          INVARIANT FreshProof NoExpansion NoForgottenGrant ReadyWithProof Bounded SafeAdmission
+          PROPERTY Converge
+      - name: budget
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "budget"
+          SPECIFICATION Spec
+          INVARIANT FreshProof NoExpansion NoForgottenGrant ReadyWithProof Bounded SafeAdmission
+          PROPERTY Converge
+      - name: lag
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoRemoteLag is violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Full
+          INVARIANT NoRemoteLag
+      - name: flight
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoInFlightAfterRemoval is violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Full
+          INVARIANT NoInFlightAfterRemoval
+      - name: noWake
+        kind: probe
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION NoWake
+          INVARIANT FreshProof NoExpansion NoForgottenGrant ReadyWithProof Bounded SafeAdmission
+          PROPERTY NoWakeGoal
+      - name: unstable
+        kind: probe
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Unstable
+          INVARIANT FreshProof NoExpansion NoForgottenGrant ReadyWithProof Bounded SafeAdmission
+          PROPERTY Converge
+      - name: twoLosses
+        kind: probe
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION TwoLosses
+          INVARIANT FreshProof NoExpansion NoForgottenGrant ReadyWithProof Bounded SafeAdmission
+          PROPERTY Converge
+      - name: dualWitness
+        kind: probe
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION BothGrants
+          INVARIANT FreshProof NoExpansion NoForgottenGrant ReadyWithProof Bounded SafeAdmission
+          PROPERTY NoRestartWitness
+      - name: partialWitness
+        kind: probe
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Partial
+          INVARIANT FreshProof NoExpansion NoForgottenGrant ReadyWithProof Bounded SafeAdmission
+          PROPERTY NoRestartWitness
+      - name: retainRejected
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "retainRejected"
+          SPECIFICATION Missing
+          INVARIANT FreshProof NoExpansion NoForgottenGrant ReadyWithProof Bounded SafeAdmission
+          PROPERTY Converge
+      - name: downgrade
+        kind: mutate
+        allow_terminal: true
+        target: Action property KeepGrant is violated
+        config: |
+          CONSTANT Fault = "downgrade"
+          SPECIFICATION Full
+          PROPERTY KeepGrant
+  lifecycle:
+    modules: ["lifecycle/Lifecycle", "recovery/Recovery"]
+    cases:
+      - name: safety
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safety
+          INVARIANT Evidence PublishAfterWrite NoOrphanGrant FreshProof ReadyWithProof Bounded SafeAdmission
+          PROPERTY AfterTimer ResetTimer NoReplay NoResurrection KeepGrant
+      - name: connected
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION LossyLife
+          INVARIANT Evidence PublishAfterWrite NoOrphanGrant FreshProof ReadyWithProof Bounded SafeAdmission
+          PROPERTY Connected
+      - name: silent
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Silent
+          INVARIANT Evidence PublishAfterWrite NoOrphanGrant FreshProof ReadyWithProof Bounded SafeAdmission
+          PROPERTY Recovered
+      - name: progress
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION ProgressLife
+          INVARIANT Evidence PublishAfterWrite NoOrphanGrant FreshProof ReadyWithProof Bounded SafeAdmission
+          PROPERTY Recovered
+      - name: publishFirst
+        kind: mutate
+        allow_terminal: true
+        target: Invariant PublishAfterWrite is violated
+        config: |
+          CONSTANT Fault = "publishFirst"
+          SPECIFICATION Safety
+          INVARIANT PublishAfterWrite
+      - name: replay
+        kind: mutate
+        allow_terminal: true
+        target: Action property NoReplay is violated
+        config: |
+          CONSTANT Fault = "replay"
+          SPECIFICATION Safety
+          INVARIANT Evidence PublishAfterWrite NoOrphanGrant FreshProof ReadyWithProof Bounded SafeAdmission
+          PROPERTY NoReplay
+      - name: oldAlarm
+        kind: mutate
+        allow_terminal: true
+        target: Action property ResetTimer is violated
+        config: |
+          CONSTANT Fault = "oldAlarm"
+          SPECIFICATION Safety
+          INVARIANT Evidence PublishAfterWrite NoOrphanGrant FreshProof ReadyWithProof Bounded SafeAdmission
+          PROPERTY ResetTimer
+      - name: skipClick
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Evidence is violated
+        config: |
+          CONSTANT Fault = "skipClick"
+          SPECIFICATION Safety
+          INVARIANT Evidence
+      - name: premature
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Evidence is violated
+        config: |
+          CONSTANT Fault = "premature"
+          SPECIFICATION Safety
+          INVARIANT Evidence
+      - name: orphan
+        kind: mutate
+        allow_terminal: true
+        target: Invariant NoOrphanGrant is violated
+        config: |
+          CONSTANT Fault = "orphan"
+          SPECIFICATION Safety
+          INVARIANT NoOrphanGrant
+      - name: bypass
+        kind: mutate
+        allow_terminal: true
+        target: Action property AfterTimer is violated
+        config: |
+          CONSTANT Fault = "bypass"
+          SPECIFICATION Safety
+          INVARIANT Evidence PublishAfterWrite NoOrphanGrant FreshProof ReadyWithProof Bounded SafeAdmission
+          PROPERTY AfterTimer
+      - name: stale
+        kind: mutate
+        allow_terminal: true
+        target: Invariant FreshProof is violated
+        config: |
+          CONSTANT Fault = "stale"
+          SPECIFICATION Safety
+          INVARIANT FreshProof
+      - name: spin
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Bounded is violated
+        config: |
+          CONSTANT Fault = "spin"
+          SPECIFICATION Safety
+          INVARIANT Bounded
+      - name: revive
+        kind: mutate
+        allow_terminal: true
+        target: Action property NoResurrection is violated
+        config: |
+          CONSTANT Fault = "revive"
+          SPECIFICATION Safety
+          INVARIANT Evidence PublishAfterWrite NoOrphanGrant FreshProof ReadyWithProof Bounded SafeAdmission
+          PROPERTY NoResurrection
+      - name: localOnly
+        kind: mutate
+        allow_terminal: true
+        target: Invariant SafeAdmission is violated
+        config: |
+          CONSTANT Fault = "localOnly"
+          SPECIFICATION Safety
+          INVARIANT SafeAdmission
+      - name: noTimer
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "noTimer"
+          SPECIFICATION Silent
+          INVARIANT Evidence PublishAfterWrite NoOrphanGrant FreshProof ReadyWithProof Bounded SafeAdmission
+          PROPERTY Recovered
+      - name: lostDone
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "lostDone"
+          SPECIFICATION ProgressLife
+          INVARIANT Evidence PublishAfterWrite NoOrphanGrant FreshProof ReadyWithProof Bounded SafeAdmission
+          PROPERTY Recovered
+      - name: budget
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "budget"
+          SPECIFICATION ProgressLife
+          INVARIANT Evidence PublishAfterWrite NoOrphanGrant FreshProof ReadyWithProof Bounded SafeAdmission
+          PROPERTY Recovered
+      - name: interrupted
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoInterruptedSeal is violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safety
+          INVARIANT NoInterruptedSeal
+      - name: lossyData
+        kind: probe
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION LossyLife
+          INVARIANT Evidence PublishAfterWrite NoOrphanGrant FreshProof ReadyWithProof Bounded SafeAdmission
+          PROPERTY Recovered
+      - name: wakeWitness
+        kind: probe
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Silent
+          INVARIANT Evidence PublishAfterWrite NoOrphanGrant FreshProof ReadyWithProof Bounded SafeAdmission
+          PROPERTY NoExhaustedPath
+      - name: fullWitness
+        kind: probe
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safety
+          INVARIANT Evidence PublishAfterWrite NoOrphanGrant FreshProof ReadyWithProof Bounded SafeAdmission
+          PROPERTY NoFullPath
+      - name: loseCommit
+        kind: mutate
+        allow_terminal: true
+        target: Action property KeepGrant is violated
+        config: |
+          CONSTANT Fault = "loseCommit"
+          SPECIFICATION Safety
+          PROPERTY KeepGrant
+      - name: dropProof
+        kind: mutate
+        allow_terminal: true
+        target: Invariant ReadyWithProof is violated
+        config: |
+          CONSTANT Fault = "dropProof"
+          SPECIFICATION Safety
+          INVARIANT ReadyWithProof
+      - name: silentProof
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "silentProof"
+          SPECIFICATION LossyLife
+          INVARIANT Evidence PublishAfterWrite NoOrphanGrant FreshProof ReadyWithProof Bounded SafeAdmission
+          PROPERTY Connected
+  negotiation:
+    modules: ["negotiation/Negotiation"]
+    cases:
+      - name: safety
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safety
+          INVARIANT Agreement
+          PROPERTY CurrentOnly
+      - name: ignoreRemote
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Agreement is violated
+        config: |
+          CONSTANT Fault = "ignoreRemote"
+          SPECIFICATION Safety
+          INVARIANT Agreement
+      - name: disable
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Agreement is violated
+        config: |
+          CONSTANT Fault = "disable"
+          SPECIFICATION Safety
+          INVARIANT Agreement
+      - name: staleSend
+        kind: mutate
+        allow_terminal: true
+        target: Action property CurrentOnly is violated
+        config: |
+          CONSTANT Fault = "staleSend"
+          SPECIFICATION Safety
+          PROPERTY CurrentOnly
+      - name: exchange
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoExchange is violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safety
+          INVARIANT NoExchange
+      - name: mixed
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoMixed is violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safety
+          INVARIANT NoMixed
+  asymmetric:
+    modules: ["asymmetric/Reauthorize"]
+    cases:
+      - name: safety
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safety
+          INVARIANT ExplicitOnly OneReview BothClicked KeepOld WriteFirst ReceiptRequired NoResurrection NoLateDecision FreshProof SafeAdmission
+      - name: progress
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Progress
+          PROPERTY Restored
+      - name: nag
+        kind: mutate
+        allow_terminal: true
+        target: Invariant ExplicitOnly is violated
+        config: |
+          CONSTANT Fault = "nag"
+          SPECIFICATION Safety
+          INVARIANT ExplicitOnly
+      - name: repeat
+        kind: mutate
+        allow_terminal: true
+        target: Invariant OneReview is violated
+        config: |
+          CONSTANT Fault = "repeat"
+          SPECIFICATION Safety
+          INVARIANT OneReview
+      - name: oldConsent
+        kind: mutate
+        allow_terminal: true
+        target: Invariant BothClicked is violated
+        config: |
+          CONSTANT Fault = "oldConsent"
+          SPECIFICATION Safety
+          INVARIANT BothClicked
+      - name: erase
+        kind: mutate
+        allow_terminal: true
+        target: Invariant KeepOld is violated
+        config: |
+          CONSTANT Fault = "erase"
+          SPECIFICATION Safety
+          INVARIANT KeepOld
+      - name: early
+        kind: mutate
+        allow_terminal: true
+        target: Invariant WriteFirst is violated
+        config: |
+          CONSTANT Fault = "early"
+          SPECIFICATION Safety
+          INVARIANT WriteFirst
+      - name: sealOnly
+        kind: mutate
+        allow_terminal: true
+        target: Invariant ReceiptRequired is violated
+        config: |
+          CONSTANT Fault = "sealOnly"
+          SPECIFICATION Safety
+          INVARIANT ReceiptRequired
+      - name: staleFinal
+        kind: mutate
+        allow_terminal: true
+        target: Invariant NoResurrection is violated
+        config: |
+          CONSTANT Fault = "staleFinal"
+          SPECIFICATION Safety
+          INVARIANT NoResurrection
+      - name: lateVote
+        kind: mutate
+        allow_terminal: true
+        target: Invariant NoLateDecision is violated
+        config: |
+          CONSTANT Fault = "lateVote"
+          SPECIFICATION Safety
+          INVARIANT NoLateDecision
+      - name: replay
+        kind: mutate
+        allow_terminal: true
+        target: Invariant FreshProof is violated
+        config: |
+          CONSTANT Fault = "replay"
+          SPECIFICATION Safety
+          INVARIANT FreshProof
+      - name: oldData
+        kind: mutate
+        allow_terminal: true
+        target: Invariant SafeAdmission is violated
+        config: |
+          CONSTANT Fault = "oldData"
+          SPECIFICATION Safety
+          INVARIANT SafeAdmission
+      - name: oldGate
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "oldGate"
+          SPECIFICATION Progress
+          PROPERTY Restored
+      - name: forget
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "forget"
+          SPECIFICATION Progress
+          PROPERTY Restored
+      - name: interrupted
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoInterrupted is violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safety
+          INVARIANT NoInterrupted
+      - name: success
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoRecovery is violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safety
+          INVARIANT NoRecovery
+      - name: rejected
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoRejected is violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safety
+          INVARIANT NoRejected
+      - name: revokedFinal
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoRevokedFinal is violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safety
+          INVARIANT NoRevokedFinal
+  pending:
+    modules: ["pending/Pending"]
+    cases:
+      - name: safety
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safety
+          INVARIANT Verified OneReview InlineOnly Durable RefusalWins Silent FreshVotes BothClicked FreshProof NoResurrection
+      - name: auto
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Auto
+          PROPERTY Visible
+      - name: accept
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Accept
+          PROPERTY Handoff
+      - name: decline
+        kind: check
+        allow_terminal: true
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Decline
+          PROPERTY Quiet
+      - name: unverified
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Verified is violated
+        config: |
+          CONSTANT Fault = "unverified"
+          SPECIFICATION Safety
+          INVARIANT Verified
+      - name: append
+        kind: mutate
+        allow_terminal: true
+        target: Invariant OneReview is violated
+        config: |
+          CONSTANT Fault = "append"
+          SPECIFICATION Safety
+          INVARIANT OneReview
+      - name: popup
+        kind: mutate
+        allow_terminal: true
+        target: Invariant InlineOnly is violated
+        config: |
+          CONSTANT Fault = "popup"
+          SPECIFICATION Safety
+          INVARIANT InlineOnly
+      - name: forgetCard
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Durable is violated
+        config: |
+          CONSTANT Fault = "forgetCard"
+          SPECIFICATION Safety
+          INVARIANT Durable
+      - name: forgetNo
+        kind: mutate
+        allow_terminal: true
+        target: Invariant RefusalWins is violated
+        config: |
+          CONSTANT Fault = "forgetNo"
+          SPECIFICATION Safety
+          INVARIANT RefusalWins
+      - name: remember
+        kind: mutate
+        allow_terminal: true
+        target: Invariant FreshVotes is violated
+        config: |
+          CONSTANT Fault = "remember"
+          SPECIFICATION Safety
+          INVARIANT FreshVotes
+      - name: stale
+        kind: mutate
+        allow_terminal: true
+        target: Invariant FreshVotes is violated
+        config: |
+          CONSTANT Fault = "stale"
+          SPECIFICATION Safety
+          INVARIANT FreshVotes
+      - name: oldGrant
+        kind: mutate
+        allow_terminal: true
+        target: Invariant BothClicked is violated
+        config: |
+          CONSTANT Fault = "oldGrant"
+          SPECIFICATION Safety
+          INVARIANT BothClicked
+      - name: proof
+        kind: mutate
+        allow_terminal: true
+        target: Invariant FreshProof is violated
+        config: |
+          CONSTANT Fault = "proof"
+          SPECIFICATION Safety
+          INVARIANT FreshProof
+      - name: revive
+        kind: mutate
+        allow_terminal: true
+        target: Invariant NoResurrection is violated
+        config: |
+          CONSTANT Fault = "revive"
+          SPECIFICATION Safety
+          INVARIANT NoResurrection
+      - name: manual
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "manual"
+          SPECIFICATION Auto
+          PROPERTY Visible
+      - name: silent
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "silent"
+          SPECIFICATION Decline
+          PROPERTY Quiet
+      - name: restart
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoRestart is violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safety
+          INVARIANT NoRestart
+      - name: rearm
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoRearm is violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safety
+          INVARIANT NoRearm
+      - name: offlineno
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoOfflineNo is violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safety
+          INVARIANT NoOfflineNo
+      - name: late
+        kind: probe
+        allow_terminal: true
+        target: Invariant NoLate is violated
+        config: |
+          CONSTANT Fault = "none"
+          SPECIFICATION Safety
+          INVARIANT NoLate
+      - name: clearBoth
+        kind: mutate
+        allow_terminal: true
+        target: Invariant RefusalWins is violated
+        config: |
+          CONSTANT Fault = "clearBoth"
+          SPECIFICATION Safety
+          INVARIANT RefusalWins
+      - name: relist
+        kind: mutate
+        allow_terminal: true
+        target: Invariant Silent is violated
+        config: |
+          CONSTANT Fault = "relist"
+          SPECIFICATION Safety
+          INVARIANT Silent
+      - name: stall
+        kind: mutate
+        allow_terminal: true
+        target: Temporal properties were violated
+        config: |
+          CONSTANT Fault = "stall"
+          SPECIFICATION Accept
+          PROPERTY Handoff

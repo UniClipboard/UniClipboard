@@ -158,7 +158,7 @@ func TestAdapterSubmitSocket(t *testing.T) {
 	tracked := clipboardintegration.NewTrackedBoard(receiver)
 	go func() {
 		defer close(done)
-		_ = clipboardintegration.RunRemoteReady(run, client, tracked, ready, n, nil)
+		_ = clipboardintegration.RunRemoteReady(run, client, tracked, ready, n, nil, false)
 	}()
 	defer func() { cancel(); <-done }()
 	select {

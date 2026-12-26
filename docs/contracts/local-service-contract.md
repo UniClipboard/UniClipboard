@@ -462,7 +462,11 @@ Omission retains the old behavior. Do not combine it with a LAN request.
 
 ## Scoped LAN requests
 
+Desktop requests review support when starting the adapter via `POST /v1/desktop/clipboard/enable?auto_lan_review_v1=1`. Absence means false. A live adapter declares `auto_lan_review_v1` in its host capabilities. Clear the declaration on lease loss. Without opt-in there is no new automatic review. An automatic request appears on the trusted peer without opening Nearby. `lan_request_automatic` is an optional response-only boolean, independent of `lan_request_sent`. Display LAN only and explain that declining stops automatic invitations. The CLI can decide the same live request. Never infer approval from a disappearing request or an existing cross-network session. Old IDs expire on restart.
+
 A pending peer may carry `lan_request_id`, `lan_request_expires_ms`, `lan_request_sent` and `trusted`. Keep the request attached to the existing device. A trusted key on this proven connection needs no new fingerprint comparison. A pending identity still requires the full matching fingerprint.
+
+Restore starts automatically. The old empty-ID restore action is invalid. A trusted peer in pending with `lan_request_restore` and no positive `lan_request_expires_ms` is awaiting verification. Its opaque `lan_request_id` permits rejection only. Refresh after every change. The refusing endpoint may send `{"revision":3,"lan_action":"rearm","lan_request_id":"<lan_rearm_id>"}` with the latest local token, without bindings, scope or fingerprint. An enabled retained LAN path remains selectable for an active restore. Both parties must approve.
 
 Use `POST /v1/pending/{id}/approve` with the displayed device revision, request ID in `lan_request_id` and `lan_action`. For `allow`, include the selected binding IDs and revisions. For `reject` or `cancel`, omit bindings. Never use the device rejection or unpair endpoint to decline a LAN request. A successful response acknowledges the decision with the device ID and reviewed revision. Refresh pending and peer state to observe bilateral approval. Discard expired snapshots and require another user decision on a new request.
 

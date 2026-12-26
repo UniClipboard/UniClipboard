@@ -123,6 +123,7 @@ func (e *Engine) reconcileNearby() {
 }
 
 func (e *Engine) startNearbyLocked() {
+	defer e.dev.SignalInvitesLocked()
 	n := &e.nearby
 	settings := e.pol.Settings.Sync
 	if !e.rt.Active() || !e.rt.NetworkUp() || !settings.Enabled || !syncpolicy.LanListenerEnabled(settings) {
@@ -147,6 +148,7 @@ func (e *Engine) networkChangedLocked() bool {
 		n.presence.RetryDiscovery()
 		return true
 	}
+	e.dev.ResetInvitesLocked()
 	active := n.presence != nil || n.window != nil
 	n.reset()
 	e.startNearbyLocked()
@@ -347,4 +349,14 @@ func (e *Engine) serveNearby(ctx context.Context, session *devices.LANSession, r
 		e.nearbyChanged(ctx)
 	})
 	e.nearbyChanged(ctx)
+}
+
+// A committed LAN session outlives the adapter lease that presented the review.
+func (e *Engine) serveInvite(session *devices.LANSession) {
+	e.rt.Lock()
+	network := e.nearby.network
+	e.rt.Unlock()
+	if network != nil && network.Err() == nil && session.Current() {
+		e.serveNearby(network, session, nil)
+	}
 }

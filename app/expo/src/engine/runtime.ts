@@ -349,7 +349,7 @@ export interface UnicEngineRuntime {
   approveDevice(req: {
     pairing_scope?: import("./types").ApprovalScope;
     lan_request_id?: string;
-    lan_action?: "allow" | "reject" | "cancel";
+    lan_action?: "allow" | "reject" | "cancel" | "restore" | "rearm";
     id: string;
     expected_revision: number;
     expected_fingerprint: string;

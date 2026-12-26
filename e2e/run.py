@@ -6,13 +6,16 @@ import os
 import sys
 
 import scenarios
+import invitations
 from runner import ROOT, RunFailure, cli_cases, desktop_cases, execute, invoke, missing_inputs
 
-SUITES = (*scenarios.CASES, "cli", "desktop", "mobile", "conflict", "transfer-ux", *scenarios.IMAGE_SCRIPTS,
+SUITES = (*scenarios.CASES, *invitations.SUITES, "cli", "desktop", "mobile", "conflict", "transfer-ux", *scenarios.IMAGE_SCRIPTS,
           "delivery", "paint", "safari", "real", "ios-sync-latency")
 
 
 def catalog(suite):
+    if suite in invitations.SUITES:
+        return invitations.SUITES[suite]
     if suite in scenarios.CASES:
         return scenarios.CASES[suite]
     if suite == "cli":
@@ -42,7 +45,7 @@ def selection(args, available, parser):
     suite, cases = args.suite, args.cases
     if not cases or len(set(cases)) != len(cases) or not set(cases) <= set(available):
         parser.error("select one or more distinct IDs from the suite list")
-    if suite in (*scenarios.CASES, "real", "mobile", "shizuku") and len(cases) != 1:
+    if suite in (*scenarios.CASES, "lan-invite", "real", "mobile", "shizuku") and len(cases) != 1:
         parser.error("select one case or one native group")
     platform = args.platform
     if suite in ("mobile", "conflict", "delivery"):
@@ -65,6 +68,27 @@ def selection(args, available, parser):
             tools.append("bun")
         if suite != "release" and (suite != "packaging" or cases == ["archive"]):
             tools.append("go")
+    elif suite == "invite-protocol":
+        lab = False
+        tools.append("go")
+        def run(out):
+            return invitations.protocol(cases)
+    elif suite == "invite-engines":
+        keys.append("UNIC_LAN_E2E")
+        tools.append("go")
+        def run(out):
+            return invitations.engines(out, cases)
+    elif suite == "lan-invite":
+        windows = sys.platform == "win32"
+        platform = "windows-android" if windows else "macos-android"
+        if windows and os.getenv("INVITE_AVD"):
+            platform = "windows-android-emulator"
+        keys.extend(["UNIC_HOME", "INVITE_BIN", "ANDROID_DEVICE", "ANDROID_PACKAGE",
+                     "INVITE_NODE" if windows else "INVITE_BOARD"])
+        tools.extend(["adb", "node"])
+        tools.extend(["powershell.exe", "devloop"] if windows else ["lsof"])
+        def run(out):
+            return invitations.supervised(out, cases[0])
     elif suite == "cli":
         tools.append("go")
         lab = any("[!lan] skip" in available[name].read_text() for name in cases)

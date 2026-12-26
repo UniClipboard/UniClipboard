@@ -63,13 +63,14 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, socket st
 			board = tracked
 			stopped = make(chan struct{})
 			ready = make(chan struct{})
+			autoReview := r.URL.Query().Get("auto_lan_review_v1") == "1"
 			go func() {
 				defer close(stopped)
 				defer stopTracking()
 				if closer, ok := native.(interface{ Close() }); ok {
 					defer closer.Close()
 				}
-				_ = clipboardintegration.RunRemoteReady(ctx, client, tracked, ready, n, n.Diagnostics().Logger())
+				_ = clipboardintegration.RunRemoteReady(ctx, client, tracked, ready, n, n.Diagnostics().Logger(), autoReview)
 			}()
 		}
 		awaitReady := ready

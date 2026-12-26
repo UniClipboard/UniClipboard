@@ -25,9 +25,10 @@ const peerProtocol = "unic-lan-identity/1"
 // TLS authenticates the ephemeral keys. Neither caller receives a socket
 // before the Engine proof covers this exact TLS session and its certificates.
 type PeerEndpoint struct {
-	ep      *ControlEndpoint
-	local   *identity.Identity
-	release func() bool
+	inviteContext []byte
+	ep            *ControlEndpoint
+	local         *identity.Identity
+	release       func() bool
 }
 
 // PeerAccess is a snapshot for one handshake. A dial specifies exactly one
@@ -53,10 +54,20 @@ type PeerConn struct {
 }
 
 func NewPeerEndpoint(local *identity.Identity) (*PeerEndpoint, error) {
+	return newPeerEndpoint(local, peerProtocol)
+}
+func NewInviteEndpoint(local *identity.Identity, id, purpose string) (*PeerEndpoint, error) {
+	e, err := newPeerEndpoint(local, "unic-lan-invite/1")
+	if err == nil {
+		e.inviteContext = []byte("unic-lan-invite/1:" + purpose + ":" + id)
+	}
+	return e, err
+}
+func newPeerEndpoint(local *identity.Identity, protocol string) (*PeerEndpoint, error) {
 	if local == nil {
 		return nil, ErrEndpointUnavailable
 	}
-	ep, err := NewControlEndpoint(peerProtocol)
+	ep, err := NewControlEndpoint(protocol)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +120,7 @@ func (e *PeerEndpoint) Dial(ctx context.Context, hints []string, access PeerAcce
 	if !access.canDial() {
 		return nil, ErrUnreachable
 	}
-	cfg := e.ep.socket.tlsConfig(peerProtocol, false, func([32]byte) bool { return true })
+	cfg := e.ep.socket.tlsConfig(e.ep.protocol, false, func([32]byte) bool { return true })
 	routes := e.ep.socket.routes(hints)
 	if access.Local.IsValid() {
 		for _, route := range routes {
@@ -117,6 +128,9 @@ func (e *PeerEndpoint) Dial(ctx context.Context, hints []string, access PeerAcce
 				return nil, ErrUnreachable
 			}
 		}
+	}
+	if e.inviteContext != nil && len(routes) > 1 {
+		routes = routes[:1]
 	}
 	c, _ := e.ep.dialRoutes(ctx, routes, cfg)
 	if c == nil {
@@ -139,13 +153,16 @@ func (e *PeerEndpoint) Dial(ctx context.Context, hints []string, access PeerAcce
 type peerHello [3 + 32 + ed25519.PublicKeySize]byte
 
 func (e *PeerEndpoint) prove(c net.Conn, access PeerAccess, server bool) (*PeerConn, error) {
+	if e.inviteContext != nil && (len(access.Trusted) != 1 || !access.PairUntil.IsZero() || access.Recognize != nil) {
+		return nil, ErrPeerProof
+	}
 	raw, ok := c.(*controlConn)
 	if !ok {
 		return nil, ErrUnreachable
 	}
 	_ = c.SetDeadline(time.Now().Add(DialTimeout))
 	state := raw.ConnectionState()
-	exporter, err := state.ExportKeyingMaterial("EXPORTER-unic-lan-identity-v1", nil, 32)
+	exporter, err := state.ExportKeyingMaterial("EXPORTER-unic-lan-identity-v1", e.inviteContext, 32)
 	if err != nil {
 		return nil, ErrUnreachable
 	}

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -20,6 +21,9 @@ import (
 // a changed signature, another removed method or a changed named type.
 func TestEnginecheckE2E(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "enginecheck")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	if out, err := exec.Command("go", "build", "-mod=readonly", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build enginecheck: %v\n%s", err, out)
 	}
@@ -190,6 +194,13 @@ func use(context.Context,api.Device){}
 	lanBase := submitTree(priorDevice, lanImports+retained)
 	lanNext := lanDecision + strings.Replace(priorDevice, "Device struct{", "Device struct{"+lanFields, 1)
 	check("scoped LAN approval", lanBase, submitTree(lanNext, lanImports+retained+lanMethod), false)
+	auto := strings.Replace(lanNext, "LANRequestSent", "LANRequestAutomatic bool `json:\"lan_request_automatic,omitempty\"`;LANRequestSent", 1)
+	scoped := submitTree(lanNext, lanImports+retained+lanMethod)
+	check("automatic review", scoped, submitTree(auto, lanImports+retained+lanMethod), false)
+	restore := strings.Replace(auto, "LANRequestAutomatic", "LANRearmID string `json:\"lan_rearm_id,omitempty\"`; LANRequestRestore bool `json:\"lan_request_restore,omitempty\"`; LANRequestAutomatic", 1)
+	check("restore review", scoped, submitTree(restore, lanImports+retained+lanMethod), false)
+	check("restore tag drift", scoped, submitTree(strings.Replace(restore, "lan_rearm_id", "rearm", 1), lanImports+retained+lanMethod), true, "Device")
+	check("automatic tag drift", scoped, submitTree(strings.Replace(auto, "lan_request_automatic", "automatic", 1), lanImports+retained+lanMethod), true, "Device")
 	const hook = "func (*Engine) PairLANForE2E(context.Context,*Engine,bool)error{return nil}\n"
 	check("no LAN test hook in production", lanBase, submitTree(lanNext, lanImports+retained+lanMethod+hook), true, "PairLANForE2E")
 	lanTagged := submitTree(lanNext, lanImports+retained+lanMethod)

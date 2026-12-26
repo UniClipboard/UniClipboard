@@ -13,6 +13,7 @@ import {
   deviceDisplayName,
   isDeviceConnected,
   needsDeviceApproval,
+  shouldOpenApproval,
 } from './pairingUtils';
 
 /**
@@ -51,7 +52,7 @@ export function PairingApprovalHost() {
   const autoDevice =
     activeInMain && !inlinePairingActive && sendQueueLen === 0 && !postApproval
       ? (devices.find(
-          (d) => needsDeviceApproval(d) && !dismissedApprovalKeys[deviceApprovalKey(d)],
+          (d) => shouldOpenApproval(d) && !dismissedApprovalKeys[deviceApprovalKey(d)],
         ) ?? null)
       : null;
 

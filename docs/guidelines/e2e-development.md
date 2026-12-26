@@ -74,6 +74,11 @@ differently, preserve its contract in a separate expectation.
 
 ### Handoff template
 
+For a [formal property](formal-verification.md#traceability), prefix the action
+with its stable ID. Include the model case, Go selector and observable endpoint
+in the existing row or link its verification matrix. Report model and endpoint
+results separately. A TLC trace alone cannot satisfy an E2E claim.
+
 Use the existing plan and receipt. Record one row per claim. Keep machine-specific
 values in the private lab. Include the working directory, prerequisites, selector,
 build choice and a copyable command using private variable names.

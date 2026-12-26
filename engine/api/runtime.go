@@ -34,6 +34,8 @@ const (
 
 // HostCapabilities is what the host can do right now. By default nothing.
 type HostCapabilities struct {
+	// AutoLANReview opts a live host into displaying automatic LAN-only reviews.
+	AutoLANReview bool     `json:"auto_lan_review_v1,omitempty"`
 	ReadFormats   []string `json:"read_formats"`  // MIME types the host can read from the clipboard
 	WriteFormats  []string `json:"write_formats"` // MIME types the host can write
 	ReadFiles     bool     `json:"read_files"`

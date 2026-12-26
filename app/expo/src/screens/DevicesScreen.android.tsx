@@ -58,6 +58,8 @@ import { FingerprintVerifyPanel } from '@/screens/pairing/FingerprintVerifyPanel
 import { PairingFlowModal } from '@/screens/pairing/PairingFlowModal';
 import { usePairingUIStore } from '@/screens/pairing/pairingStore';
 import {
+  bindingName,
+  lanRestoreAction,
   deviceCategory,
   deviceDisplayName,
   deviceOverview,
@@ -524,7 +526,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                   }
                   tone="warning"
                   title={deviceDisplayName(device)}
-                  description={formatFingerprintShort(device.fingerprint)}
+                  description={device.lan_request_restore ? pair('restoreLAN') : formatFingerprintShort(device.fingerprint)}
                   trailing={{ pill: pair('reviewNow') }}
                   onPress={() => usePairingUIStore.getState().openManualApproval(device.id)}
                 />
@@ -732,11 +734,24 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
               </View>
             </View>
 
-            {trusted.bindings?.map((binding) => (
+            {lanRestoreAction(trusted) ? (
+              <AppHost matchContents={{ vertical: true }}>
+                <AppButton
+                  title={pair('rearmLAN')}
+                  variant="tonal"
+                  fullWidth
+                  onPress={() => {
+                    dismissDetail();
+                    void run(() => store.restoreLAN(trusted));
+                  }}
+                />
+              </AppHost>
+            ) : null}
+            {trusted.bindings?.filter(binding => binding.state === 'authorized').map((binding) => (
               <View key={binding.id} style={[styles.detailCardRow, { backgroundColor: c.surfaceMid }]}>
                 <View style={styles.flex1}>
                   <Text style={[styles.rowTitle, { color: c.textPrimary }]}>
-                    {pair('autoSyncToggle')}
+                    {bindingName(binding, pair)} · {pair('autoSyncToggle')}
                   </Text>
                   <Text style={[styles.rowSub, { color: c.textSecondary }]}>
                     {pair(binding.sync_enabled ? 'autoSyncOnHint' : 'autoSyncOffHint')}

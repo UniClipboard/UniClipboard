@@ -139,6 +139,13 @@
     "ru": "Разрешить прямую синхронизацию с этим устройством в одной локальной сети?",
     "de": "Direkte Synchronisierung mit diesem Gerät im selben lokalen Netzwerk erlauben?"
   },
+  "跨网络同步不变。拒绝后不会再自动邀请。": {
+    "en": "Cross-network sync stays on. Decline to stop automatic invitations.",
+    "ja": "ネットワーク間の同期は変わりません。拒否すると自動招待は停止します。",
+    "pt-BR": "A sincronização entre redes continua. Recuse para interromper os convites automáticos.",
+    "ru": "Синхронизация между сетями сохранится. После отказа автоматические приглашения прекратятся.",
+    "de": "Die Synchronisierung über Netzwerke bleibt aktiv. Ablehnen beendet automatische Einladungen."
+  },
   "已允许跨网络同步。现有权限保持不变。": {
     "en": "Sync across networks is already allowed. This won’t change that permission.",
     "ja": "別のネットワーク間での同期は許可済みです。この権限は変わりません。",
@@ -6151,6 +6158,41 @@
     "pt-BR": "Todos os canais pareáveis em execução já estão vinculados",
     "ru": "Все активные каналы с сопряжением уже связаны",
     "de": "Alle aktiven kopplungsfähigen Synchronisierungskanäle sind bereits verknüpft"
+  },
+  "恢复局域网直连": {
+    "en": "Restore LAN connection",
+    "ja": "LAN 接続を復元",
+    "pt-BR": "Restaurar conexão LAN",
+    "ru": "Восстановить связь по LAN",
+    "de": "LAN-Verbindung wiederherstellen"
+  },
+  "重新允许接收恢复请求": {
+    "en": "Allow restore requests again",
+    "ja": "復元リクエストを再度許可",
+    "pt-BR": "Permitir novas solicitações de restauração",
+    "ru": "Снова разрешить запросы на восстановление",
+    "de": "Anfragen erneut zulassen"
+  },
+  "允许后将更新局域网授权，跨网络同步保持不变。": {
+    "en": "Approval renews LAN access. Cross-network sync stays unchanged.",
+    "ja": "承認すると LAN の権限を更新します。ネットワーク間の同期は変更されません。",
+    "pt-BR": "A aprovação renova o acesso à LAN e mantém a sincronização entre redes.",
+    "ru": "Подтверждение обновит доступ по LAN. Синхронизация между сетями не изменится.",
+    "de": "Die Zustimmung erneuert den LAN-Zugriff. Netzwerkübergreifende Synchronisierung bleibt unverändert."
+  },
+  "已请求恢复，请在两端确认。": {
+    "en": "Restore requested. Confirm on both devices.",
+    "ja": "復元をリクエストしました。両方のデバイスで確認してください。",
+    "pt-BR": "Restauração solicitada. Confirme nos dois dispositivos.",
+    "ru": "Запрос отправлен. Подтвердите на обоих устройствах.",
+    "de": "Wiederherstellung angefragt. Auf beiden Geräten bestätigen."
+  },
+  "已允许对方再次发起恢复请求。": {
+    "en": "The other device can request restoration again.",
+    "ja": "相手のデバイスからの復元リクエストを再度許可しました。",
+    "pt-BR": "O outro dispositivo pode solicitar a restauração novamente.",
+    "ru": "Другое устройство снова может запросить восстановление.",
+    "de": "Das andere Gerät kann die Wiederherstellung erneut anfragen."
   },
   "添加路径": {
     "en": "Add path",

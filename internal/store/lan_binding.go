@@ -20,6 +20,19 @@ var ErrPendingLimit = errors.New("store: too many pending devices")
 // A verified key is not evidence of permission. Never redirect an existing
 // binding or replace the durable context of an authorized peer.
 func (s *Store) StageLANBinding(bindingID, id string, key []byte, expected int64, pendingLimit int) (Binding, error) {
+	return s.stageLANBinding(bindingID, id, key, expected, pendingLimit, false)
+}
+
+// StageAutomaticLAN claims the single prompt in the same transaction as
+// the pending binding. A crash cannot leave a pending path without a claim.
+func (s *Store) StageAutomaticLAN(bindingID, id string, key []byte, expected int64) (Binding, error) {
+	return s.stageLANBinding(bindingID, id, key, expected, 0, true)
+}
+
+func (s *Store) stageLANBinding(bindingID, id string, key []byte, expected int64, pendingLimit int, automatic bool) (Binding, error) {
+	if automatic && expected == 0 {
+		return Binding{}, ErrDeviceConflict
+	}
 	if identity.CheckID(id, key) != nil {
 		return Binding{}, ErrIdentityConflict
 	}
@@ -53,6 +66,20 @@ func (s *Store) StageLANBinding(bindingID, id string, key []byte, expected int64
 		return Binding{}, ErrDeviceConflict
 	}
 	b, err := scanBinding(tx.QueryRow(`SELECT `+bindingCols+` FROM device_bindings WHERE device_id=? AND instance_id=?`, id, LANInstance))
+	if automatic {
+		if d.Trust != TrustTrusted || !errors.Is(err, sql.ErrNoRows) {
+			return Binding{}, ErrBindingConflict
+		}
+		res, claimErr := tx.Exec(`INSERT INTO lan_reviews(peer) SELECT device_id FROM device_bindings
+        WHERE device_id=? AND instance_id='builtin.tailcat' AND state='authorized' AND sync_enabled=1
+        ON CONFLICT(peer) DO NOTHING`, id)
+		if claimErr != nil {
+			return Binding{}, claimErr
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return Binding{}, ErrBindingConflict
+		}
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		b, err = insertBinding(tx, bindingID, id, LANInstance, []byte{}, time.Now().UnixMilli())
 	}

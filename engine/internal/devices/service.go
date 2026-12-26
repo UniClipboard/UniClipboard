@@ -29,6 +29,7 @@ import (
 
 // Hooks connects Devices to transport, runtime, and sibling cleanup without cycles.
 type Hooks struct {
+	ServeInvite            func(*LANSession)
 	PeerLinks              func() map[api.PluginID]map[string]rpc.PeerLinkStatus
 	PeerConnected          func(instanceID, deviceID string) bool
 	HasLivePeerVersion     func(binding store.Binding, d store.Device) bool
@@ -47,6 +48,7 @@ type Hooks struct {
 // Service owns persisted device trust, bindings, channels, pairing offers,
 // and candidate projections/retries.
 type Service struct {
+	invite      inviteRuntime
 	lanMu       sync.Mutex
 	lanPending  map[string]*lanRequest
 	st          *store.Store
@@ -154,6 +156,8 @@ func (s *Service) projectDevice(d store.Device, bs []store.Binding, links map[ap
 				out.LANRequestID = req.id
 				out.LANRequestExpiresMS = req.until.UnixMilli()
 				out.LANRequestSent = req.voted
+				out.LANRequestRestore = req.restore
+				out.LANRequestAutomatic = req.automatic
 				if req.proposal.ID != "" && !slices.ContainsFunc(bs, func(path store.Binding) bool { return path.InstanceID == req.proposal.InstanceID }) {
 					bs = append(bs, req.proposal)
 				}
@@ -170,6 +174,18 @@ func (s *Service) projectDevice(d store.Device, bs []store.Binding, links map[ap
 		out.SyncCompatibility = s.peerSyncCompatibility(d, bs)
 	}
 	for _, b := range bs {
+		// A sealed pending row belongs only to the proof protocol.
+		if b.InstanceID == store.LANInstance && b.State == store.BindingPending && out.LANRequestExpiresMS == 0 && d.Trust == store.TrustTrusted {
+			continue
+		}
+		if out.LANRequestID == "" && b.InstanceID == string(api.BackendTailcat) && b.State == store.BindingAuthorized && b.SyncEnabled && d.Trust == store.TrustTrusted {
+			if b.LANCardID != "" {
+				out.LANRequestID = "waiting:" + b.LANCardID
+				out.LANRequestRestore = true
+				out.LANRequestAutomatic = true
+			}
+			out.LANRearmID = b.LANRearmID
+		}
 		out.Bindings = append(out.Bindings, s.projectBinding(b, links))
 	}
 	return out
@@ -353,10 +369,14 @@ func (s *Service) bindingOp(id string, rev int64, step audit.StepType, reconcile
 	s.obs.RecordDeviceChange(generation, step, b.DeviceID, b.ID, b.InstanceID)
 	if b.InstanceID == store.LANInstance && (!b.SyncEnabled || !b.Policy.Normalized().Files.AllowsReceive()) {
 		s.hooks.StopLANPeer(b.DeviceID)
+		s.wakeRestore()
 	}
 	if reconcile && b.InstanceID != store.LANInstance {
 		s.hooks.SyncPeerStates()
 		if !b.SyncEnabled {
+			if b.InstanceID == string(api.BackendTailcat) {
+				s.cancelAutomatic(b.DeviceID)
+			}
 			s.hooks.RevokeRelayPeer(b.DeviceID, false)
 		}
 	}
@@ -378,6 +398,8 @@ func (s *Service) RemoveBinding(req api.BindingRequest) *fault.Error {
 	if err == nil {
 		if b.InstanceID == store.LANInstance {
 			s.cancelLAN(b.DeviceID)
+		} else if b.InstanceID == string(api.BackendTailcat) {
+			s.cancelAutomatic(b.DeviceID)
 		}
 		s.hooks.OnBindingRemovedLocked(b)
 	}
@@ -388,6 +410,7 @@ func (s *Service) RemoveBinding(req api.BindingRequest) *fault.Error {
 	s.obs.RecordDeviceChange(generation, audit.StepBindingRemoved, b.DeviceID, b.ID, b.InstanceID)
 	if b.InstanceID == store.LANInstance {
 		s.hooks.StopLANPeer(b.DeviceID)
+		s.wakeRestore()
 	} else {
 		s.hooks.RevokeRelayPeer(b.DeviceID, true)
 	}

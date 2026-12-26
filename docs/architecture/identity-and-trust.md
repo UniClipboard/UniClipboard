@@ -1,5 +1,9 @@
 ---
 paths:
+  - engine/internal/devices/invite.go
+  - engine/internal/devices/invite_runtime.go
+  - internal/store/lan_invite.go
+  - internal/wire/invite.go
   - engine/api/transfers.go
   - engine/api/devices.go
   - engine/internal/devices/types.go
@@ -277,7 +281,9 @@ A scoped vote belongs to the active device and binding snapshot. On receipt of b
 
 ### LAN review in hosts
 
-The service, CLI, Desktop and Mobile binding forward a displayed request ID and path revisions to the same Engine decision. The host shows one peer with independent transport choices. An existing connection on another path cannot complete a LAN review. During approval the reader observes cancellation even after a vote. An authenticated expiry notice ends review on the other device without waiting for its local deadline. Neither the notice nor a disconnect can authorize a binding. Both sides echo the intersection before committing. If either local write fails, matching readiness still prevents a usable session. Restart requires fresh proof. The explicit endpoint fixture exercises the service without automatic discovery.
+For an existing trusted Tailcat peer, [the invitation coordinator](../../engine/internal/devices/invite_runtime.go) uses a negotiated session to find one local candidate. Only a new expected-key handshake can start a LAN-only request. Both hosts must opt in and both users must agree. [Review storage](../../internal/store/lan_invite.go) separates the durable suppression marker from proof of a final decision. After interruption only an exact current grant on the other device can complete a sealed decision. See [automatic requests](../contracts/device-contract.md#automatic-requests-for-existing-peers).
+
+For manual review, the service, CLI, Desktop and Mobile binding forward a displayed request ID and path revisions to the same Engine decision. The host shows one peer with independent transport choices. An existing connection on another path cannot complete a LAN review. During approval the reader observes cancellation even after a vote. An authenticated expiry notice ends review on the other device without waiting for its local deadline. Neither the notice nor a disconnect can authorize a binding. Both sides echo the intersection before committing. If either local write fails, matching readiness still prevents a usable session. Restart requires fresh proof. The explicit endpoint fixture exercises the service without automatic discovery.
 
 A fresh bilateral pairing window can expose a volatile proposal for a revoked key. Until mutual approval the database keeps the tombstone and no LAN path. Removing the device during review cancels the socket. The unchanged plugin handshake may independently reintroduce a pending path when a verified peer reconnects.
 
@@ -288,3 +294,9 @@ retains device IDs and binding revisions only to restrict which authenticated
 primaries can wake the first automatic copy. The snapshot cannot authorize
 a connection or a send. Replacing the binding invalidates the wait even if
 the device ID stays the same.
+
+### 单端删除后的 LAN 恢复
+
+移除端通过已有 Tailcat 会话自动确认对方仍有授权，验证局域网连接后双方各显示一条待批准记录。中断后保留记录，重新验证并重新投票。拒绝者在设备详情可重新开启邀请，不能清除另一端的拒绝。仅双方明确批准才能换代，原有 Tailcat 授权与历史不变。见[恢复约束](../contracts/device-contract.md#one-sided-lan-restore)。
+
+[邀请协调器](../../engine/internal/devices/invite_runtime.go)按设备 ID 选择拨号端，按删除方向选择封存端。两者可以不同。[本地事务](../../internal/store/lan_invite.go)把保留端授权换代和回执一起提交，移除端须验证当前连接的证明才能补写。重启只恢复有效的持久化决定。

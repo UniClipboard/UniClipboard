@@ -50,6 +50,19 @@ Computer Use in the matching interactive Windows session. Verify the target
 and desktop tool before acting. Stop on lock loss and release the reservation
 after the task. SSH availability alone does not establish desktop control.
 
+## Formal verification
+
+Before planning or changing ordering, cancellation, retries, concurrent state,
+multi-path delivery, durable recovery, pairing or revocation, use
+[unic-formal](.agents/skills/unic-formal/SKILL.md). Also use it for model edits
+and failures that suggest a missing transition. Classify the affected guarantee
+with [F0–F3](docs/guidelines/formal-verification.md#risk-levels). Pure wording
+and layout changes with unchanged behavior need no model.
+
+Reuse existing properties and record their IDs in the current plan and E2E
+handoff. F2 and F3 require bounded TLC checks and mutation evidence. Preserve
+DevLoop levels, approvals, resource rules and the independent E2E requirements below.
+
 ## Reusable end-to-end acceptance
 
 Before changing runtime behavior or planning, writing, modifying or removing

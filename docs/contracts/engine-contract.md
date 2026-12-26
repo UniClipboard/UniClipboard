@@ -903,7 +903,7 @@ Engine owns `SearchHistory`, `ListHistorySearchCandidates` and `CountHistorySear
 They use typed queries and a derived projection in the same history database.
 SearchHistory is an explicit bounded content read; ordinary metadata lists and events remain content-free.
 Matching, source selectors, tag all/any mode, cursor rules, read isolation, limits and incomplete-index behavior are defined in the [history search contract](history-search-contract.md).
-The implementation is in `engine/history_search.go` and `engine/history_search_types.go`.
+The public entry points are in `engine/history.go`, query DTOs are in `engine/api/history.go`, and query execution is in `engine/internal/history/query.go`.
 
 ## Directory extension
 

@@ -543,7 +543,7 @@ normal retention. Disabling the facility preserves existing files.
 
 When enabled, Engine maintains a local audit catalogue at `audit-catalog.sqlite` and data
 segments in `audit-segments/` inside the Engine profile (`internal/audit/`,
-`engine/audit.go`).
+`engine/observability.go`, `engine/internal/observability/`).
 Business paths
 enqueue strictly allowlisted metadata non-blockingly to a single background
 writer with bounds for the queue (1,024 events), metadata (2 KiB) and steps

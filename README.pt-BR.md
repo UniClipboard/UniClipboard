@@ -138,7 +138,7 @@ Veja todos os comandos no [guia da CLI](app/service/README.md).
 
 ## Privacidade
 
-- O conteúdo é criptografado de ponta a ponta entre dispositivos, e o histórico da área de transferência fica nos seus dispositivos. Quando o Hybrid Relay oficial está ativado, o serviço armazena temporariamente apenas conteúdo criptografado para entrega aos dispositivos destinatários offline.
+- O conteúdo é criptografado de ponta a ponta entre dispositivos, e o histórico da área de transferência fica nos seus dispositivos. Ao usar o Hybrid Relay, o serviço de retransmissão e seu armazenamento de objetos guardam temporariamente o conteúdo da transferência criptografado de ponta a ponta. A retransmissão pode ser usada com destinatários online ou offline; o conteúdo é removido após a confirmação de consumo, o cancelamento ou a expiração.
 - Você confere uma impressão digital e aprova cada novo dispositivo. Um dispositivo removido perde o acesso na hora.
 - Conteúdo copiado, caminhos de arquivos e endereços de dispositivos nunca vão para os logs.
 - O diagnóstico anônimo não inclui conteúdo nem identidade do dispositivo. Desative quando quiser em **Configurações → Diagnóstico e privacidade**.

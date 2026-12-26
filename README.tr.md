@@ -48,7 +48,7 @@
 - **6 platformun tamamında tam kapsam**: Windows, macOS, Linux, iOS, Android ve CLI desteğiyle masaüstü bilgisayarlardan telefonlara, terminallerden başsız sunuculara kadar tüm cihazlarınızı tek araçta buluşturur.
 - **Tek makinede harika, tümünde sorunsuz**: Kutudan çıktığı anda yerel geçmiş araması, Hızlı Panel, otomatik etiketler ve bağlantı önizlemeleri — ayrıca daha fazla cihaz eklediğinizde metin, görsel, dosya ve klasörler için platformlar arası eşitleme.
 - **Gerçekten yerel, Electron yok**: Go çekirdeği ve yerel masaüstü arayüzüyle geliştirilmiştir. Ana pencereyi kapatmak sürecini sonlandırır ve `unicd` başsız (headless) makinelerde tek başına da çalışabilir.
-- **Oturum açmak gerekmez**: Yerel geçmişi ve eşleştirilmiş cihazlar arasında uçtan uca şifreli eşitlemeyi oturum açmadan kullanabilirsiniz. Pano geçmişi cihazlarınızda kalır. Çevrimdışı cihazlara gönderim için Unic Cloud'da oturum açıp resmî Hybrid Relay özelliğini etkinleştirebilirsiniz. Bu hizmet, kötüye kullanımı önlemek için kimlik doğrulaması gerektirir ve alıcı cihaz çevrimdışıyken şifreli içeriği geçici olarak saklar.
+- **Oturum açmak gerekmez**: Yerel geçmişi ve eşleştirilmiş cihazlar arasında uçtan uca şifreli eşitlemeyi oturum açmadan kullanabilirsiniz. Pano geçmişi cihazlarınızda kalır. Çevrimdışı cihazlara gönderim için Unic Cloud'da oturum açıp resmî Hybrid Relay özelliğini etkinleştirebilirsiniz. Bu hizmet, kötüye kullanımı önlemek için kimlik doğrulaması gerektirir. Hybrid Relay çevrimiçi veya çevrimdışı teslimat için kullanıldığında uçtan uca şifrelenmiş içeriği geçici olarak saklar.
 - **Kopyala-yapıştırın ötesinde genişletilebilir**: Yerleşik Eylemler (Actions), tek tıkla Go ve Lua eklentileri ve terminaller, SSH, betikler ve eşleştirmesiz 6 haneli aktarımlar için eksiksiz bir CLI (`unic`).
 
 <a id="features"></a>
@@ -138,7 +138,7 @@ Tüm komutlar için [CLI rehberine](app/service/README.md) bakın.
 
 ## Gizlilik
 
-- İçerik cihazlar arasında uçtan uca şifrelenir ve pano geçmişi cihazlarınızda kalır. Resmî Hybrid Relay etkinse hizmet, çevrimdışı alıcıya teslim etmek üzere yalnızca şifreli içeriği geçici olarak saklar.
+- İçerik cihazlar arasında uçtan uca şifrelenir ve pano geçmişi cihazlarınızda kalır. Hybrid Relay kullanıldığında aktarma hizmeti ve nesne depolaması, uçtan uca şifrelenmiş aktarım içeriğini geçici olarak saklar. Aktarma hem çevrimiçi hem de çevrimdışı alıcılar için kullanılabilir; içerik, tüketim onayı, iptal veya sürenin dolması üzerine temizlenir.
 - Bir parmak izini doğrular ve her yeni cihazı onaylarsınız. Kaldırılan bir cihaz erişimi anında kaybeder.
 - Pano içeriği, dosya yolları ve cihaz adresleri asla günlüklere (log) yazılmaz.
 - Anonim tanılama verileri pano içeriği veya cihaz kimliği içermez. İstediğiniz zaman **Settings → Diagnostics & Privacy** altından kapatabilirsiniz.

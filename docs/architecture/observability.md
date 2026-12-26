@@ -332,14 +332,14 @@ The exact settings and public hook are defined in the [observability contract](.
 
 | Path | Responsibility |
 |---|---|
-| `engine/product_events.go` | Finite public product-event hook and callback panic isolation |
+| `engine/api/observability.go`, `engine/internal/observability/service.go`, `engine/internal/observability/telemetry.go` | Finite public product-event hook and callback panic isolation |
 | `internal/observability/analytics_daily.go` | Worker-owned private daily admission marker |
 | `internal/syncdiag`, `internal/session/observability.go`, `internal/tcnet/path.go`, `internal/observability/sync.go` | Finite built-in records, session/recovery ownership, passive reduction and OTLP instruments |
 | `internal/observability/analytics.go`, `deployment.go` | SDK lifecycle, private identity, final event filtering and release endpoint/token binding |
 | `internal/observability/exceptions.go`, `exception_export.go`, `crash_output.go`, `crash_collection.go` | Sanitized PostHog `$exception` pipeline, rate limiter, `debug.SetCrashOutput` persistence and startup crash pickup |
 | `e2e/cli/posthog_e2e_test.go` | Local TLS, delta aggregation, product events, privacy, faults and queue/generation acceptance |
-| `engine/diagnostics.go` | Public record types, categorical content/backend mapping, callback isolation, apply termination |
-| `engine/submission.go`, `pipeline.go`, `peersend.go`, `receive.go`, `clipboard.go` | Business execution points and measurements |
+| `engine/api/observability.go`, `engine/internal/observability/`, `engine/internal/clipboard/apply_service.go` | Public record types, categorical content/backend mapping, callback isolation, apply termination |
+| `engine/internal/submission/`, `engine/internal/delivery/`, `engine/internal/receive/`, `engine/internal/clipboard/` | Business execution points and measurements |
 | `internal/observability/config.go`, `controller.go` | Validated settings, snapshots, level overrides, lifecycle generations |
 | `internal/observability/logs.go`, `local_log.go` | Safe slog handler, async local files, retention |
 | `internal/observability/metrics.go` | Instrument catalog, validation, histogram and health counters |

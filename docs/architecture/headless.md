@@ -331,7 +331,7 @@ configuration, credentials, databases or history. See section 12 of the
 - GUI and quick-panel processes never acquire a second background observer adapter or register a global shortcut. Quick Panel requests the daemon clipboard adapter on all three platforms. Only an explicit refusal of Linux background access permits an authorized window copy through `/v1/desktop/panel-apply/*`.
 - `unic-desktop --quick-panel` borrows an already running non-temporary same-profile `unicd` after read-only setup/migration admission; it never implicitly starts `unicd`, `tray`, or `gui`, and dismissing or exiting the panel never stops that `unicd`. When a tray borrowing a standalone `unicd` exits on its own (`SIGTERM`), it releases shortcuts. The service keeps its clipboard adapter and an independent Quick Panel can keep running.
 - CLI and desktop access the service through shared local DTOs and clients.
-- External API requests use a dedicated loopback listener with bearer authentication. Control routes, file paths, and clipboard event payload bytes stay outside that interface.
+- External API requests use a separate TCP listener with bearer authentication, defaulting to loopback and supporting an explicitly configured trusted LAN binding. See the [External clipboard API contract](../contracts/external-clipboard-api-contract.md). Control routes, file paths, and clipboard event payload bytes stay outside that interface.
 - The CLI does not launch a GUI or silently replace system clipboard reads with history reads.
 - A CLI command stops only a temporary generation whose last lease it released. It never stops a standalone or desktop-owned service.
 - The launcher never unlinks a socket or kills a process it did not create and verify.

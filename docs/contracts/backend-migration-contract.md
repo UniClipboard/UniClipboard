@@ -45,6 +45,8 @@ Options 区分 builtin 实例装配与外部程序装配；实现标识、实例
 
 实现注记（2026-11-09 合并后）：`builtin.tailcat`（`internal/plugins/tailcat/`）是进程内的通用 `plugin.PeerBackend` 插件，经与进程外后端相同的 `engine.peerProcBackend` 路径接入；旧的进程内专用路径（`Options.Peer`/PeerFactory、`peerbackend.Host` 等）已删除，`internal/peerbackend` 只保留 Standing/Verified/Admission 与哨兵错误。Engine 不导入 `internal/session` 与 `internal/tcnet`（`engine/boundary_test.go` 守护）；`session.Backend` 只搬运握手字节，转录、证明与授信全部由 Engine 完成。隧道（Transport.Start）只启动一次，仅在插件 Close 时关闭，Stop/挂起只关监听与连接；Start 不再因网络起不来而失败，后端自行重试。Engine 另按实例建立私有目录并加 `runtime.lock`，all sync backend instances use the validated local `PluginInstance.ID` (defaulting to `Spec.ID`) for `plugin-data/<instance-id>/`，持锁到 Engine 关闭；进程外后端的目录由 Engine 指定，同一目录被占用返回 `in_use`。
 
+当前通用 peer 后端接入位置为 `engine/internal/delivery/peer_backend.go` 的 `PeerBackend` 与 `ConnectPeerPlugin`。
+
 零后端是本机模式，不隐式启动 tailcat；设备离线查询和撤销仍可用，需要网络能力而无合适后端的调用返回 unsupported。sync.enabled=false 只关闭内容工作，必要控制连接与配对可保留。
 
 ## 4. 默认构建与分发

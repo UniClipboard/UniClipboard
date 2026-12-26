@@ -152,7 +152,15 @@ receipts record all candidate file digests in `apk_candidate_sha256`. They omit
 the ARM-only `candidate_sha256` field so older tools reject the receipt before
 changing a channel. ARM-only releases keep their original receipt format.
 Every Android publication builds a dual-ABI (`arm64-v8a,x86_64`) Google Play AAB
-validated with `bundletool`. Android v3 Settings → About includes an in-app updater that
+validated with `bundletool`. After staging the direct APKs, CI regenerates the
+Android project with `EXPO_PUBLIC_UNIC_PLAY=1` and a fresh Metro cache for
+the Play bundle. Expo removes
+`REQUEST_INSTALL_PACKAGES` and the candidate verifier rejects a bundle that
+still requests this permission. Google Play manages updates. The app skips
+update checks and hides the APK download and channel controls. Play keeps
+the standard telemetry consent flow.
+
+In direct APK builds, Android Settings → About includes an in-app updater that
 checks `/v1/android/{stable,alpha}.json`, verifies downloaded APK SHA-256
 digests natively, and launches the system installer via `FileProvider`. When
 `publish` is enabled, a separate `Production` delivery job stages an immutable

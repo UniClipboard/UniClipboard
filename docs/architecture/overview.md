@@ -507,7 +507,7 @@ rail that expands into a bounded two-column grid so long action lists never
 overflow the viewport. Android's back action steps through cancelling delete
 confirmation, collapsing the grid, and closing the overlay.
 
-On Android, the main navigator owns the new-version dialog and APK download
+In direct Android builds, the main navigator owns the new-version dialog and APK download
 state. The daily startup check and the manual check in About open the same
 dialog when a newer version is available. The dialog shows the installed and
 available versions, release notes when present, and the R2 and GitHub download
@@ -685,7 +685,9 @@ can change the choice after onboarding. The consent page opens the iOS privacy
 policy on iOS and shows a local privacy explanation on Android. The F-Droid
 Android distribution completes onboarding with uploads disabled and omits the
 consent page and telemetry settings. Its local diagnostic capture and export
-remain available.
+remain available. Google Play and F-Droid builds delegate Android updates
+to their stores. Only direct builds expose the APK updater. See the
+[Android release workflow](releases.md) for distribution settings.
 
 Live settings use the Engine's revision-checked settings API. The mobile
 binding saves user-facing Engine settings in `mobile-settings.json` and manual

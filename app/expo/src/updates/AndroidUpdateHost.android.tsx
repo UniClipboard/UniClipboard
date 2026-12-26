@@ -23,7 +23,7 @@ import { unicEngineNative } from '@/engine/nativeModule';
 import { EngineError } from '@/engine/types';
 import { useTheme } from '@/hooks/useTheme';
 import i18n from '@/i18n';
-import { isFdroidBuild } from '@/lib/distribution';
+import { storeManagesUpdates } from '@/lib/distribution';
 import { useMessageStore } from '@/stores/messageStore';
 import { MATERIAL_SEED_COLOR } from '@/theme/colors';
 import {
@@ -73,7 +73,7 @@ export function AndroidUpdateHost({ children }: PropsWithChildren) {
   }, []);
 
   useEffect(() => {
-    if (isFdroidBuild) return;
+    if (storeManagesUpdates) return;
     let active = true;
     const generation = ++checkGenerationRef.current;
     const language = i18n.resolvedLanguage ?? i18n.language ?? 'en';
@@ -90,7 +90,7 @@ export function AndroidUpdateHost({ children }: PropsWithChildren) {
   }, [publishCheckResult]);
 
   useEffect(() => {
-    if (isFdroidBuild) return;
+    if (storeManagesUpdates) return;
     const subscription = unicEngineNative.addUpdateDownloadProgressListener(({ progress }) => {
       setDownloadProgress(progress);
     });
@@ -98,7 +98,7 @@ export function AndroidUpdateHost({ children }: PropsWithChildren) {
   }, []);
 
   const runUpdateCheck = async (channel: AndroidUpdateChannel) => {
-    if (isFdroidBuild) return;
+    if (storeManagesUpdates) return;
     const generation = ++checkGenerationRef.current;
     const language = i18n.resolvedLanguage ?? i18n.language ?? 'en';
     setIsCheckingUpdate(true);
@@ -124,7 +124,7 @@ export function AndroidUpdateHost({ children }: PropsWithChildren) {
   };
 
   const handleDownload = async (update: AndroidUpdateCheckResult, source: AndroidApkSource) => {
-    if (isFdroidBuild || isDownloading) return;
+    if (storeManagesUpdates || isDownloading) return;
     if (!update.artifact) {
       setDialogOpen(false);
       showMessage(t('settingsAbout:download.noSuitableApk'), 'error');

@@ -39,7 +39,9 @@ python3 -B e2e/release/mobile_delivery_test.py --output .artifacts/mobile-delive
 ```
 
 The workflow test runs the APK selection step against current and older
-release targets with and without the Play bundle. It exercises the Android
+release targets with and without the Play bundle. It checks that only the
+Play bundle gets a clean Expo prebuild with the Play flag. The release job
+checks the final bundle manifest and rejects APK installation permission. It exercises the Android
 and joint mobile dispatch scripts for both channels, checks the publication
 conditions and runs the Play upload shell with a local Fastlane stand-in.
 It checks one internal upload followed by closed Alpha promotion of the same

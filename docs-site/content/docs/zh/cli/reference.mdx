@@ -358,7 +358,7 @@ unic plugin settings save ID JSON-FILE|-
 - `uninstall`：卸载 GitHub 插件；`rollback`：回退到上一个已安装的提交。
 - `settings show` / `save`：查看 Schema 与脱敏设置，或从文件 / stdin（`-`）保存 `{"values": {...}}`。
 
-参见[插件市场](../plugins/marketplace)。
+`unic plugin install` 和[插件市场](../plugins/marketplace)共用当前配置中的[下载代理](../reference/configuration#下载代理)（`desktop.download_proxy`）。使用 `--build` 时，Go 工具链自行下载依赖，不受此设置影响。
 
 ## init
 

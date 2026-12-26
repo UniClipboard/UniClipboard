@@ -358,7 +358,7 @@ unic plugin settings save ID JSON-FILE|-
 - `uninstall`: remove a GitHub installation; `rollback`: switch back to the previous installed commit.
 - `settings show` / `save`: inspect schema and redacted values, or save `{"values": {...}}` from a file or stdin (`-`).
 
-See [Plugin Marketplace](../plugins/marketplace).
+`unic plugin install` and the [Plugin Marketplace](../plugins/marketplace) share the current profile’s [download proxy](../reference/configuration#download-proxy) (`desktop.download_proxy`). When you use `--build`, the Go toolchain downloads dependencies using its own network settings.
 
 ## init
 

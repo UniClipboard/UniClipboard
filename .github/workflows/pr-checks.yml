@@ -19,6 +19,44 @@ jobs:
   repository_docs:
     uses: ./.github/workflows/repo-docs-check.yml
 
+  react:
+    uses: ./.github/workflows/react-doctor.yml
+
+  docs_site:
+    uses: ./.github/workflows/docs-check.yml
+
+  lint:
+    name: Fast Go lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version-file: .golangci-lint-version
+          args: --fast-only
+      - name: Check formatting and imports
+        run: golangci-lint fmt --diff --diff-colored=false
+
+  schema_check:
+    name: PR schema check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Verify released SQLite schema fingerprints
+        run: go test ./internal/store -run '^TestReleasedSchemaSteps$' -count=1
+
   quick:
     name: Linux fast checks
     runs-on: ubuntu-24.04

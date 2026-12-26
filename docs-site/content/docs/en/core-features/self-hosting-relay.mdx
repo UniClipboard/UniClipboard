@@ -184,6 +184,14 @@ Relay removes items once all recipients confirm receipt or the items expire. Whe
 
 Best for zero-ops personal or small-team deployments running newer WebSocket clients. The control plane runs on Cloudflare Workers and SQLite Durable Objects (with automatic TTL cleanup) and works with **Cloudflare R2**, **Tencent Cloud COS**, **AWS S3**, or **Aliyun OSS**.
 
+### Set retention on Cloudflare Workers
+
+Upgrade all devices before setting retention above **30 minutes**. Older receivers reject longer transfers. Keep bucket objects longer than the retention period.
+
+For a self-hosted Worker, edit **Settings → Variables** in Cloudflare or the top-level `vars` in `wrangler.jsonc`. Set both `HYPER_DEFAULT_TTL_SEC` and `HYPER_MAX_TTL_SEC` to `86400` for 24 hours. Use whole seconds. The Worker reports the smaller value. The defaults are `600` and `1800`.
+
+Deploy the changes and run `curl --fail --head https://relay.example.com/healthz` with your domain. Look for `X-Unic-Relay-TTL: 86400`. The official service keeps its existing policy.
+
 ### One-Click Deploy
 
 Click [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/UniClipboard/relay/tree/main/deploy/cloudflare) and follow the guided setup.
@@ -217,6 +225,8 @@ Edit `vars` in `wrangler.jsonc` (or in Cloudflare Dashboard → **Worker → Set
 
 <Step>
 ### Create the R2 Bucket and 1-Day Lifecycle Rule
+
+This example assumes the default retention. For 24-hour retention, use `--expire-days 2`.
 
 ```bash
 npx wrangler r2 bucket create uniclipboard-hyper-chunks

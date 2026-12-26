@@ -184,6 +184,14 @@ curl --fail --head https://relay.example.com/healthz
 
 适合个人或小团队零运维部署，支持较新版本客户端的 WebSocket 实时通知。控制面运行在 Cloudflare Workers 与 SQLite Durable Objects 上，并会自动清理过期记录。对象存储可直连 **Cloudflare R2**，也可跨云连接 **腾讯云 COS / AWS S3 / 阿里云 OSS**。
 
+### 调整 Cloudflare Worker 的保留时间
+
+设置超过 **30 分钟** 的保留时间前，请先升级所有设备。旧版接收端会拒绝保留时间超过 30 分钟的传输。存储桶的自动删除时间必须长于保留时间。
+
+在 Cloudflare 的 Worker 设置中修改变量，或修改 `wrangler.jsonc` 顶层的 `vars`。如需保留 24 小时，将 `HYPER_DEFAULT_TTL_SEC` 和 `HYPER_MAX_TTL_SEC` 都设为 `86400`。两项都使用整数秒，默认值分别为 `600` 和 `1800`。Worker 取较小值。
+
+部署后，将示例域名替换成你的域名，运行 `curl --fail --head https://relay.example.com/healthz`。确认响应头包含 `X-Unic-Relay-TTL: 86400`。官方中转仍沿用原有规则。
+
 ### 一键部署
 
 点击 [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/UniClipboard/relay/tree/main/deploy/cloudflare)，按网页引导授权仓库并创建 Worker。
@@ -217,6 +225,8 @@ npm ci
 
 <Step>
 ### 创建 R2 桶并配置 1 天生命周期兜底
+
+下例适用于默认保留时间。如果保留 24 小时，请使用 `--expire-days 2`。
 
 ```bash
 npx wrangler r2 bucket create uniclipboard-hyper-chunks

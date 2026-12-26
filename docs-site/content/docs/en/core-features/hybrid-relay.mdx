@@ -76,7 +76,7 @@ When a device signs out and loses Relay access (and both peers support withdrawa
 
 ## Catch up after an outage
 
-Official Relay keeps encrypted items for up to **10 minutes** from the time the sender creates the transfer. If your devices often stay offline longer, you can [set retention on a self-hosted Go Hyper server](./self-hosting-relay#set-retention-on-go-hyper). Checking for or trying to download an item never extends its lifetime.
+Official Relay keeps encrypted items for up to **10 minutes** from the time the sender creates the transfer. If your devices often stay offline longer, you can [set retention on a self-hosted Go Hyper server](./self-hosting-relay#set-retention-on-go-hyper) or [a self-hosted Cloudflare Worker](./self-hosting-relay#set-retention-on-cloudflare-workers). Checking for or trying to download an item never extends its lifetime.
 
 When Unic starts or reconnects to Relay, it automatically fetches the newest complete item that hasn’t expired. If one Relay region is unavailable, Unic can still receive items from other regions.
 

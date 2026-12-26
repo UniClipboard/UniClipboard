@@ -24,7 +24,9 @@
 
 ### Self-hosted retention
 
-Go Hyper advertises `X-Unic-Relay-TTL` on mailbox responses and `/healthz`. The value is the smaller of the effective `HYPER_DEFAULT_TTL` and `HYPER_MAX_TTL`, in whole seconds. Self-hosted senders cache this value per origin and sign the advertised lifetime without imposing a separate retention limit. The value must be a positive decimal number of whole seconds that fits in a Go `time.Duration`. A sender without a capability response may probe `HEAD /healthz` once. A missing, invalid or zero value or a failed probe selects 600 seconds. Official senders always use 600 seconds. Self-hosted receivers verify the signed expiry independently of the current server setting. A configuration change does not rewrite an existing envelope.
+Go Hyper and standalone Cloudflare Workers advertise `X-Unic-Relay-TTL` on mailbox responses (including WebSocket upgrades) and `GET` or `HEAD /healthz`. The value is the smaller of the effective default and maximum in whole seconds. Go Hyper reads `HYPER_DEFAULT_TTL` and `HYPER_MAX_TTL`. Workers read `HYPER_DEFAULT_TTL_SEC` and `HYPER_MAX_TTL_SEC` (defaults 600 and 1800). The official Worker origin, managed nodes and Workers configured for Cloud verification omit this header.
+
+Self-hosted senders cache this value per origin and sign the advertised lifetime without imposing a separate retention limit. The value must be a positive decimal number of whole seconds that fits in a Go `time.Duration`. A sender without a capability response may probe `HEAD /healthz` once. A missing, invalid or zero value or a failed probe selects 600 seconds. Official senders always use 600 seconds. Self-hosted receivers verify the signed expiry independently of the current server setting. A configuration change does not rewrite an existing envelope.
 
 Upgrade every device before setting retention above 30 minutes. Older receivers reject longer envelopes. Keep the object storage lifecycle longer than retention. Expiry and consumption cleanup still apply. Automatic catch-up selects the latest eligible item. Use manual refresh to retrieve the remaining items before expiry.
 

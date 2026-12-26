@@ -867,7 +867,7 @@ stages its original items and publishes them to the inbox for **Send To**.
 Cancellation and other activities leave the inbox unchanged. The marker
 alone cannot import data or authorize a send.
 
-For shares from other apps, the iOS 17+ Share Extension presents its
+For shares from other apps, the iOS 16.4+ Share Extension presents its
 SwiftUI device picker in the source app. The picker fills the system extension container. It does not present
 a second sheet. Device discovery and input staging run in parallel. While discovery runs, noninteractive placeholders reserve the
 first row of device cards. Reduce Motion disables their pulse and fade.

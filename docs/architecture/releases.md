@@ -838,7 +838,7 @@ Rerun a failed notification job to skip completed comments. The
 
 ### PR check trigger boundaries
 
-The [PR checks workflow](../../.github/workflows/pr-checks.yml) runs two Linux jobs for
+The [PR checks workflow](../../.github/workflows/pr-checks.yml) runs three Linux jobs including [conditional formal verification](../../formal/README.md#pr-ci) for
 pull requests and merge groups. Repository docs verification also runs on
 PR description edits. **Linux fast checks** has a five-minute limit.
 [The quick runner](../../tools/ci/pr_quick.py) verifies the checkout and

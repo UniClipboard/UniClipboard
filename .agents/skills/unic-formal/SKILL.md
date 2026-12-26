@@ -24,6 +24,8 @@ For F2/F3 and any modeled F1 use [formalcheck](../../../formal/README.md) and th
 
 ## Hand off evidence
 
+For 0078 use the [automated gate](../../../formal/README.md#pr-ci) at Gate 2. Use the starting commit with `--base`. Check the PR plan and formal job at Gate 3. Preserve pending native observations and record the machine verdict separately.
+
 For registered domains, run `go run ./tools/formalcheck matrix DOMAIN --snapshot` before tests. Follow the [matrix instructions](../../../formal/README.md#检查验证追踪矩阵) to join saved results. Keep the pre-change matrix report and compare Go declarations with `--baseline`. Review receiver, signature and call-order findings. Report gaps by guarantee ID and keep physical claims separate from local results.
 
 Use [unic-e2e](../unic-e2e/SKILL.md) before runtime changes or E2E planning. Put each property ID in the existing handoff. Name the contract, model action, Go transaction or guard, test selector, device roles, bounded positive and negative assertions, and replay command. Follow existing lab authorization and cleanup rules.

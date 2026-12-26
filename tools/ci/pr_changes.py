@@ -602,6 +602,45 @@ def desktop_components_only(paths: list[str]) -> bool:
     )
 
 
+def formal_reason(paths, fallback=""):
+    if fallback:
+        return fallback
+    for path in paths:
+        if (path in GLOBAL_ALL_FILES or path in {
+            ".github/devloop.yml", "docs/exec/0078-lan-invite-review.md",
+            "docs/guidelines/formal-verification.md",
+        } or path.startswith((
+            "formal/", "tools/formalcheck/", "tools/ci/pr_", "docs/contracts/",
+            "engine/", "internal/session/", "internal/store/", "internal/wire/",
+            "internal/plugins/", "internal/identity/", "internal/lan/", "e2e/mobile-to-desktop/",
+        )) or (path.startswith("e2e/") and path.endswith(".py") and path.count("/") == 1)):
+            return path
+    return ""
+
+
+def formal_groups(paths, fallback):
+    """Explain direct hits. Still run all groups for cross-model evidence."""
+    root = ROOT / "formal/lan-invite"
+    if fallback or not (root / "matrix.yaml").is_file() or not (root / "suite.yaml").is_file():
+        return "*"
+    groups = load_yaml(root / "suite.yaml")["groups"]
+    matrix = load_yaml(root / "matrix.yaml")
+    selected = set()
+    for path in paths:
+        if not formal_reason([path]):
+            continue
+        hits = {name for name, group in groups.items()
+                if any(path == f"formal/lan-invite/{mod}.tla" for mod in group["modules"])}
+        for row in matrix["rows"]:
+            if (row["contract"].split("#")[0] == path or
+                    any(ref.split("#")[0] == path for ref in row["implementation"])):
+                hits.update(key.split("/")[0] for key in row["checks"])
+        if not hits:
+            return "*"
+        selected.update(hits)
+    return ",".join(sorted(selected)) if selected else "*"
+
+
 def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
     paths = diff.paths
     broad = args.batch or bool(diff.fallback)

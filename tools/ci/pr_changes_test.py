@@ -16,6 +16,7 @@ WORKFLOWS_DIR = ROOT / ".github/workflows"
 sys.path.insert(0, str(ROOT / "tools/ci"))
 
 import pr_changes  # noqa: E402
+import pr_formal  # noqa: E402
 import validate_release  # noqa: E402
 
 
@@ -42,6 +43,49 @@ def pr_trigger_workflows(files: list[str]) -> set[str]:
             continue
         triggered.add(wf_path.name)
     return triggered
+
+
+class FormalGateTests(unittest.TestCase):
+    def test_selection(self):
+        self.assertFalse(pr_changes.formal_reason(["README.md", "app/desktop/view.go"]))
+        self.assertTrue(pr_changes.formal_reason([], "missing preview"))
+        for path in ("e2e/invitations.py", "internal/session/engine.go", "tools/formalcheck/main.go",
+                     "formal/schema/matrix.schema.json", "engine/invite_fault_e2e_test.go"):
+            self.assertEqual(pr_changes.formal_reason(["README.md", path]), path)
+        self.assertEqual(pr_changes.formal_groups(["formal/lan-invite/recovery/Recovery.tla"], ""),
+                         "lifecycle,recovery")
+        self.assertIn("negotiation", pr_changes.formal_groups(["internal/session/engine.go"], ""))
+        self.assertEqual(pr_changes.formal_groups(["internal/session/engine.go"], "divergent"), "*")
+
+    def test_every_registered_implementation_and_test_package_triggers_the_gate(self):
+        matrix = read_workflow(ROOT / "formal/lan-invite/matrix.yaml")
+        inputs = {matrix["plan"]}
+        for row in matrix["rows"]:
+            for ref in [row["contract"], *row["implementation"]]:
+                inputs.add(ref.split("#")[0])
+        for package, _ in matrix["selectors"].values():
+            inputs.add(package.removeprefix("./") + "/example_test.go")
+        for path in inputs:
+            self.assertEqual(pr_changes.formal_reason([path]), path)
+
+    def test_only_pending_physical_observations_are_deferred(self):
+        row = dict(id="T01", physical=["upgrade"], gaps=["lan-invite/upgrade NOT_RUN"])
+        matrix = dict(gaps=[], sources_match=True, rows=[row])
+        self.assertEqual(pr_formal.blocking(matrix), [])
+        for gap in ("lan-invite/upgrade FAIL", "lan-invite/other NOT_RUN", "invite-engines/duplicate NOT_RUN",
+                    "negotiation/safety NOT_RUN", "missing Go symbol", "no direct mutant"):
+            self.assertTrue(pr_formal.blocking(dict(matrix, rows=[dict(row, gaps=[gap])])))
+        self.assertTrue(pr_formal.blocking(dict(matrix, sources_match=False)))
+        self.assertTrue(pr_formal.blocking(dict(matrix, gaps=["unmapped TLC"])))
+
+    def test_required_workflow(self):
+        jobs = read_workflow(WORKFLOWS_DIR / "pr-checks.yml")["jobs"]
+        steps = jobs["formal"]["steps"]
+        selector, = [step for step in steps if step.get("id") == "select"]
+        self.assertIn("--event --plan-only", selector["run"])
+        verify, = [step for step in steps if "TLA2TOOLS_JAR" in step.get("env", {})]
+        self.assertEqual(verify["if"], "steps.select.outputs.selected == 'true'")
+        self.assertIn("tools/ci/pr_formal.py", verify["run"])
 
 
 class PrChangesClassifierTests(unittest.TestCase):

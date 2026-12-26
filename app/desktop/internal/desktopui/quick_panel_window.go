@@ -13,6 +13,8 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/display"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
+	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 )
 
@@ -262,7 +264,11 @@ func (p *quickPanelState) multiSatelliteHeight(width int, textScale float32, min
 	items := p.multiSelectedEntries()
 	actionAreaW := max(float32(1), float32(width)-2*qpSatelliteBorder-22)
 	actionRows := p.multiFooterActionRows(actionAreaW, len(items), textScale)
-	actionBarH := float32(16) + max(float32(20), 18*textScale) + 6 + 28 + float32(max(0, actionRows-1))*34
+	topHeight := float32(20)
+	if keycap.Mac {
+		topHeight = nativekey.CapHeight + 8
+	}
+	actionBarH := float32(16) + max(topHeight, 18*textScale) + 6 + 28 + float32(max(0, actionRows-1))*34
 	if len(items) == 0 {
 		total := float32(2*qpSatelliteBorder) + headerH + 172 + actionBarH
 		return max(minHeight, min(maxHeight, int(math.Ceil(float64(total)))))

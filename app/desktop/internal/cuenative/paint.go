@@ -2,6 +2,7 @@ package cuenative
 
 import (
 	"math"
+	"runtime"
 	"strings"
 
 	cue "github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
@@ -80,11 +81,15 @@ func (w *surface) paintActions(g canvas, alpha float32) {
 }
 
 func (w *surface) paintKey(g canvas, r control, key string, alpha float32) float64 {
-	width := float64(cue.EstimateTextWidth(key, 11, 7) + 12)
+	width := float64(cue.ShortcutWidth(key))
 	if r.w-width < 65 {
 		return 0
 	}
 	x := r.x + r.w - width - 9
+	if runtime.GOOS == "darwin" {
+		g.label(key, x, 22, width, 11, ink(0xffffffff).fade(alpha*.88), true)
+		return width + 7
+	}
 	g.box(x, 13, width, 18, 9, 0, w.colors.KeycapBg.fade(alpha))
 	g.box(x+.5, 13.5, width-1, 17, 8.5, 1, w.colors.KeycapBorder.fade(alpha))
 	g.label(key, x+3, 22, width-6, 10.5, ink(0xffffffff).fade(alpha), true)

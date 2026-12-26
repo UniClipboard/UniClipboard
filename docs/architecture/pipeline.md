@@ -224,6 +224,9 @@ defines the size and format bounds.
   encoded image and HTML offers as representations. The mobile binding
   streams their original bytes to Engine for validation. Other attachments
   such as archives and movies keep their file names and use the file path.
+  For a file URL, the iOS host accepts a URL object or decodes the provider's
+  data with Foundation. Both paths require a local regular file and copy it
+  before the provider callback returns.
   A file URL uses `application/octet-stream` because another type offered
   by the same provider may represent different bytes.
   When the app shares back to its own extension, the host stages the

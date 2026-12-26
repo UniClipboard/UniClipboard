@@ -50,16 +50,25 @@ func Physical(value string) Stroke {
 	return s
 }
 
-// DisplayLabel uses the macOS name for Alt without changing the stored stroke.
+// DisplayLabel uses macOS modifier symbols without changing the stored stroke.
 func DisplayLabel(stroke string) string {
-	if runtime.GOOS == "darwin" {
-		offset := 0
-		for part := range strings.SplitSeq(stroke, "+") {
-			if strings.EqualFold(part, "alt") {
-				return stroke[:offset] + "Option" + stroke[offset+len(part):]
-			}
+	if runtime.GOOS != "darwin" {
+		return stroke
+	}
+	offset := 0
+	for part := range strings.SplitSeq(stroke, "+") {
+		var symbol string
+		switch {
+		case strings.EqualFold(part, "ctrl"):
+			symbol = "⌃"
+		case strings.EqualFold(part, "alt"):
+			symbol = "⌥"
+		default:
 			offset += len(part) + 1
+			continue
 		}
+		stroke = stroke[:offset] + symbol + stroke[offset+len(part):]
+		offset += len(symbol) + 1
 	}
 	return stroke
 }

@@ -3,6 +3,8 @@ package desktopkit
 import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 )
 
 const workspaceSearchHeight = 32
@@ -46,7 +48,11 @@ func (k Kit) SearchField(p SearchFieldProps) FieldResult {
 		in = fldBareInput(editor.Element.Label(p.Label).Disabled(p.Disabled), pal, p.Placeholder)
 		if p.ShortcutHint != "" {
 			ui.Show(func() bool { return p.Value.Get() == "" }, func() {
-				ui.Text(p.ShortcutHint).Style(s.FontSize(pal.size-2), s.TextColor(pal.hint))
+				if keycap.Mac {
+					ui.Text(keycap.Compact(p.ShortcutHint)).Key("hint").Style(s.FontSize(11.5), s.TextColor(pal.hint), s.SingleLine(true), s.NoShrink(true))
+				} else {
+					ui.Text(p.ShortcutHint).Style(s.FontSize(pal.size-2), s.TextColor(pal.hint))
+				}
 			})
 		}
 	})

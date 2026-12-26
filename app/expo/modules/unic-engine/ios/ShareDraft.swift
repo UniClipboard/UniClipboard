@@ -189,7 +189,16 @@ final class ShareDraft {
       }
       if type == .fileURL {
         // The temporary file from loadFileRepresentation can have a generated name.
-        provider.loadItem(forTypeIdentifier: type.identifier) { item, error in copyFile(item as? URL, error) }
+        provider.loadItem(forTypeIdentifier: type.identifier) { item, error in
+          // An in-process provider can return the encoded file URL instead of NSURL.
+          guard let data = item as? Data else { return copyFile(item as? URL, error) }
+          do {
+            let url = try NSURL.object(withItemProviderData: data, typeIdentifier: type.identifier)
+            copyFile(url as URL, nil)
+          } catch {
+            copyFile(nil, error)
+          }
+        }
       } else {
         provider.loadFileRepresentation(forTypeIdentifier: type.identifier, completionHandler: copyFile)
       }

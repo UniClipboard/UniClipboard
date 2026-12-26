@@ -115,6 +115,7 @@ func (s *desktopSession) showSetup(migrationOnly bool) {
 		s.startRuntime(mode)
 	})
 	if runtime.GOOS == "darwin" && !migrationOnly {
+		s.setup.SetShortcuts(s.settings.Current().Desktop)
 		s.setup.SetAccessibilityHooks(setupui.AccessibilityHooks{
 			Check: setupAccessibilityCheck,
 			OpenGuide: func(language string, colors *boardui.ColorTheme, onGranted, onClosed func()) (func(), error) {

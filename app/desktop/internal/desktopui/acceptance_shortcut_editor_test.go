@@ -11,6 +11,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
@@ -48,6 +49,7 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 			view.SetScale(2)
 			view.Frame()
 			proof.Capture(t, view)
+			captureLiveFrame(t, view, "bindings-"+tc.locale)
 			node := func(role ui.AccessRole, label string) ui.AccessInfo {
 				t.Helper()
 				n, ok := view.AccessByRole(role, label)
@@ -85,11 +87,11 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 			if got := node(ui.RoleTextField, seconds).Value; got != "0.5" {
 				t.Fatalf("new Quick Panel hold starts at %q seconds, want 0.5", got)
 			}
-			other := "Alt"
+			other, ctrl := "Alt", "Ctrl"
 			if runtime.GOOS == "darwin" {
-				other = "Cmd"
+				other, ctrl = "Cmd", "⌃"
 			}
-			for _, name := range []string{other, "Ctrl"} {
+			for _, name := range []string{other, ctrl} {
 				click(ui.RoleButton, fmt.Sprintf(d.tr("%s · %s 秒"), name, "0.5"))
 				if node(ui.RolePopUpButton, key).Value != name || node(ui.RoleTextField, seconds).Value != "0.5" || d.live.config.Revision != revision {
 					t.Fatalf("recommendation %q did not update only the draft", name)
@@ -113,11 +115,11 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 			if view.Image().RGBAAt(x, y) == enabled {
 				t.Fatal("disabled confirmation still looks enabled")
 			}
-			click(ui.RoleButton, fmt.Sprintf(d.tr("%s · %s 秒"), "Ctrl", "0.5"))
+			click(ui.RoleButton, fmt.Sprintf(d.tr("%s · %s 秒"), ctrl, "0.5"))
 			t.Run("recommendations", func(t *testing.T) { proof.Capture(t, view) })
 			commit(preset, "hold:ctrl:500ms")
 			if tc.locale != "zh-CN" {
-				chip(fmt.Sprintf(d.tr("长按 %s %s 秒"), "Ctrl", "0.5"))
+				chip(fmt.Sprintf(d.tr("长按 %s %s 秒"), ctrl, "0.5"))
 				node(ui.RoleButton, d.tr("移除"))
 				node(ui.RoleButton, d.tr("取消"))
 				node(ui.RoleButton, d.tr("确认"))
@@ -125,14 +127,14 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 			}
 			chip("+")
 			click(ui.RoleToggleButton, mode)
-			click(ui.RoleButton, "Ctrl · 0.5 秒")
+			click(ui.RoleButton, ctrl+" · 0.5 秒")
 			click(ui.RoleButton, "确认")
 			if !view.HasExactText("此快捷键与现有绑定冲突。") || d.live.busy {
 				t.Fatal("duplicate recommendation did not show a conflict")
 			}
 			click(ui.RoleButton, "取消")
-			chip("长按 Ctrl 0.5 秒")
-			if !node(ui.RoleToggleButton, mode).Checked || node(ui.RolePopUpButton, key).Value != "Ctrl" || node(ui.RoleTextField, seconds).Value != "0.5" {
+			chip("长按 " + ctrl + " 0.5 秒")
+			if !node(ui.RoleToggleButton, mode).Checked || node(ui.RolePopUpButton, key).Value != ctrl || node(ui.RoleTextField, seconds).Value != "0.5" {
 				t.Fatal("reopened shortcut lost its hold")
 			}
 			click(ui.RolePopUpButton, key)
@@ -195,23 +197,43 @@ func scenarioSettingsShortcutEditor(t *testing.T) {
 			}
 			chip("+")
 			view.Key(ui.Ctrl|ui.Alt, ui.KeyJ)
+			if runtime.GOOS == "darwin" {
+				captureLiveFrame(t, view, "recording")
+				if !view.HasExactText("⌃") || !view.HasExactText("⌥") || !view.HasExactText("J") {
+					t.Fatal("recorded chord must show separate Control, Option and J keys")
+				}
+			}
 			view.Key(0, ui.KeyEnter)
 			waitFixtureView(t, view, func() bool { return !d.live.busy && d.shortcutEditor.id == "" })
 			if !slices.Equal(d.live.config.Config.Desktop.Shortcuts[desktopkeys.TogglePanel], []string{preset, "ctrl+alt+j"}) {
 				t.Fatal("ordinary recording failed")
 			}
+			if runtime.GOOS == "darwin" {
+				captureLiveFrame(t, view, "alternatives")
+				left := node(ui.RoleButton, d.tr("录制快捷键")+" "+keycap.Bindings([]string{preset})).Bounds
+				right := node(ui.RoleButton, d.tr("录制快捷键")+" ⌃+⌥+J").Bounds
+				slash, ok := view.Find("/")
+				if !ok || slash.X < left.X+left.W || slash.X+slash.W > right.X || slash.Center().Y < right.Y || slash.Center().Y > right.Y+right.H {
+					t.Fatalf("expected a slash between independent shortcuts: %v / %v / %v", left, slash, right)
+				}
+				chip("⌃+⌥+J")
+				if d.shortcutEditor.id != desktopkeys.TogglePanel || d.shortcutEditor.index != 1 {
+					t.Fatal("second shortcut did not open its own editor")
+				}
+				click(ui.RoleButton, "取消")
+			}
 			chip("长按 F8 2 秒")
 			if node(ui.RoleTextField, seconds).Value != "2" {
 				t.Fatal("opening the favorites shortcut replaced its saved duration")
 			}
-			click(ui.RoleButton, "Ctrl · 0.5 秒")
+			click(ui.RoleButton, ctrl+" · 0.5 秒")
 			if node(ui.RoleTextField, seconds).Value != "0.5" {
 				t.Fatal("favorites did not use the Quick Panel suggestion")
 			}
 			click(ui.RoleButton, "取消")
 			chip("F7")
 			click(ui.RoleToggleButton, mode)
-			node(ui.RoleButton, "Ctrl · 2 秒")
+			node(ui.RoleButton, ctrl+" · 2 秒")
 			if node(ui.RoleTextField, seconds).Value != "2" {
 				t.Fatal("the main window inherited the Quick Panel duration")
 			}

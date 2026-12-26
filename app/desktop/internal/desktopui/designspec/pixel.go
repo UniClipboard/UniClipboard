@@ -441,6 +441,7 @@ func isShortcutKeycapText(s string) bool {
 	return s == "Esc" || s == "⇧⏎" ||
 		strings.HasPrefix(s, "Ctrl+") ||
 		strings.HasPrefix(s, "⌘") ||
+		strings.HasPrefix(s, "⌃") ||
 		strings.HasPrefix(s, "⌥")
 }
 

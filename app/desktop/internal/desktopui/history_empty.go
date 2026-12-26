@@ -14,8 +14,10 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/desktopkeys"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -509,7 +511,7 @@ func (d *viewState) renderEmptyFreshHistory(k desktopkit.Kit, p emptyPalette) {
 			ui.Box().Key("sep-1").Style(style.Width(style.Fill), style.Height(1), style.Background(p.sep), style.NoShrink(true))
 			emptyGuideStaticRow(k, p, desktopkit.IconSearch,
 				d.tr("随时唤起快捷面板"), d.tr("无需切出当前应用，搜索后直接粘贴"),
-				shortcutText("⇧⌘V", "Ctrl+Shift+V"))
+				keycap.PanelHint(&d.live.config.Config.Desktop, d.tr))
 			ui.Box().Key("sep-2").Style(style.Width(style.Fill), style.Height(1), style.Background(p.sep), style.NoShrink(true))
 
 			devTitle := d.tr("关联其他设备")
@@ -569,7 +571,12 @@ func (d *viewState) renderEmptyFreshHistory(k desktopkit.Kit, p emptyPalette) {
 func (d *viewState) renderEmptyPinned(k desktopkit.Kit, p emptyPalette) {
 	emptySquircleBadge(k, p, desktopkit.IconPin, p.warnBg, p.warnBorder, p.warnDot, nil)
 	emptyTitleText(d.tr("还没有收藏的内容"), p)
-	emptyDescText(fmt.Sprintf(d.tr("选中任意历史条目后点击工具栏星标，或按下 %s，即可把常用片段固定在这里。"), shortcutText("⌘P", "Ctrl+P")), p)
+	favorite := keycap.First(d.live.config.Config.Desktop.Shortcuts, desktopkeys.Favorite)
+	if favorite == "" {
+		emptyDescText(d.tr("选中历史条目后点击工具栏星标，即可将其收藏。"), p)
+	} else {
+		emptyDescText(fmt.Sprintf(d.tr("选中任意历史条目后点击工具栏星标，或按下 %s，即可把常用片段固定在这里。"), favorite), p)
+	}
 	total, known := d.totalHistoryCount()
 	ui.Row().Key("actions").Style(style.Margin(18, 0, 0)).Style(style.Gap(8), style.Wrap(true), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 		if !known || total > 0 {
@@ -601,7 +608,12 @@ func (d *viewState) renderEmptyTag(k desktopkit.Kit, p emptyPalette, tagID strin
 	swatch := k.SwatchColor(col)
 	emptySquircleBadge(k, p, desktopkit.IconTag, bg, swatch.Alpha(.28), fg, &swatch)
 	emptyTitleText(fmt.Sprintf(d.tr("“%s” 标签下还没有内容"), label), p)
-	emptyDescText(fmt.Sprintf(d.tr("选中任意历史条目后按 T 添加「%s」标签，相关内容会自动归集在这里。"), label), p)
+	tags := keycap.First(d.live.config.Config.Desktop.Shortcuts, desktopkeys.Tags)
+	if tags == "" {
+		emptyDescText(fmt.Sprintf(d.tr("添加「%s」标签后，相关条目会显示在这里。"), label), p)
+	} else {
+		emptyDescText(fmt.Sprintf(d.tr("选中任意历史条目后按 %s 添加「%s」标签，相关内容会自动归集在这里。"), tags, label), p)
+	}
 	total, known := d.totalHistoryCount()
 	ui.Row().Key("actions").Style(style.Margin(18, 0, 0)).Style(style.Gap(8), style.Wrap(true), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 		if !known || total > 0 {
@@ -912,7 +924,11 @@ func emptyGuideStaticRow(k desktopkit.Kit, p emptyPalette, icon desktopkit.IconN
 			ui.Text(sub).Key("s").Style(style.FontSize(11.5), style.TextColor(p.textSecondary))
 		})
 		if kbd != "" {
-			emptyKeycap(p, kbd)
+			if keycap.Mac {
+				ui.Text(kbd).Style(style.TextColor(p.textSecondary), style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(150))
+			} else {
+				emptyKeycap(p, kbd)
+			}
 		}
 	})
 }
@@ -956,9 +972,13 @@ func emptyActionButton(k desktopkit.Kit, p emptyPalette, label string, icon desk
 				kbdBg = style.RGBA(255, 255, 255, .20)
 				kbdFg = k.Color("text-white")
 			}
-			ui.Box().Key("kbd").Style(style.Padding(1, 5), style.Radius(4), style.Background(kbdBg)).AccessHidden(true).Children(func() {
-				ui.Text(kbd).Style(style.FontSize(10.5), style.FontWeight(500), style.TextColor(kbdFg), style.SingleLine(true))
-			})
+			if keycap.Mac {
+				ui.Text(keycap.Compact(kbd)).Style(style.FontSize(11), style.TextColor(kbdFg), style.SingleLine(true))
+			} else {
+				ui.Box().Key("kbd").Style(style.Padding(1, 5), style.Radius(4), style.Background(kbdBg)).AccessHidden(true).Children(func() {
+					ui.Text(kbd).Style(style.FontSize(10.5), style.FontWeight(500), style.TextColor(kbdFg), style.SingleLine(true))
+				})
+			}
 		}
 	})
 	return b

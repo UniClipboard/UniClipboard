@@ -79,7 +79,7 @@ def comparison(plan, entries, core, ui, inputs):
     paths = ["app/desktop/internal/i18n/locales.json", "app/desktop/internal/desktopui/view.go",
              "app/mac/Sources/SettingsSchema/Resources/validation-cases.json",
              "plugins/examples/linkpreview/main.go", "tools/uipreview/cmd/recorder/contract_test.go"]
-    sample = dict(plan, paths=paths, unmatched=None, structural=[], fallback="")
+    sample = dict(plan, event="pull_request", paths=paths, unmatched=None, structural=[], fallback="")
     proposed = proposal(sample, entries, core, ui, inputs)
     selected = proposed["selected"]
     consumers = {entries[p]["dir"] for p in selected}

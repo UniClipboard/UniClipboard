@@ -28,11 +28,12 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.receipts && inputs.source_sha || github.sha }}
           persist-credentials: false
       - name: Install CJK font for desktop UI pixel tests
         uses: ./tools/ci/pr_linux
       - uses: actions/checkout@v6
-        if: inputs.source_sha != github.sha
+        if: ${{ !inputs.receipts && inputs.source_sha != github.sha }}
         with:
           ref: ${{ inputs.source_sha }}
           persist-credentials: false

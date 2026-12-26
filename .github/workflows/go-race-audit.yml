@@ -5,6 +5,10 @@ on:
     - cron: '23 18 * * *'
   workflow_dispatch:
   workflow_call:
+    inputs:
+      source_sha:
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -17,6 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:

@@ -72,11 +72,15 @@ the package, cross-language fixtures and subprocess build targets in
 belongs to that package. Declare the parent test if it opens the file.
 Include the consuming test package and any separately dispatched suite.
 Keep dynamic inputs broad.
-Classify the complete original PR and merge-preview path sets, including both
-sides of renames. If either set is missing or they disagree, run all affected
-checks. Register extracted workflow helpers with every consuming job.
+For PRs, verify both the original and merge-preview paths, including both
+sides of renames. Run all affected checks locally if a set is missing or the sets disagree.
+Refresh the preview if the path sets or file counts disagree.
+Register extracted workflow helpers with every consuming job.
 Run `python3 -B tools/ci/pr_selection_e2e.py` after changing ownership.
-Check the PR test report for missing packages, skipped cases and failures.
+[PR checks](docs/architecture/releases.md#pr-check-trigger-boundaries) run
+on Linux only. Matching release PR paths also trigger Linux metadata validation.
+Run affected tests locally. Use the [batch report](docs/architecture/releases.md#ten-merged-prs)
+to check missing packages, skipped cases and failures after full execution.
 Document the assertion that covers the changed behavior or identify the gap.
 
 For Engine tests, inspect file reads and child commands in test helpers

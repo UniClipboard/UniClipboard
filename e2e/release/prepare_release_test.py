@@ -818,7 +818,7 @@ class WorkflowExecutionTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def test_android_play_internal_delivery(self):
+    def test_android_play_testing_tracks(self):
         workflow = load_yaml(ROOT / ".github/workflows/release-android.yml")
         inputs = workflow_on(workflow)["workflow_dispatch"]["inputs"]
         self.assertNotIn("play_track", inputs)
@@ -836,14 +836,17 @@ class WorkflowExecutionTests(unittest.TestCase):
         bundle = candidate / "unic-android-3.9.0-265.aab"
         bundle.write_bytes(b"fixture")
         (candidate / "aab-candidate.json").write_text(json.dumps({
-            "application_id": "app.uniclipboard.android", "artifact": {"name": bundle.name},
+            "application_id": "app.uniclipboard.android", "build_number": 265,
+            "artifact": {"name": bundle.name},
         }))
         for name, command in (("gem", "exit 0"), ("fastlane", 'echo "$@"')):
             tool = self.tmp / name
             tool.write_text("#!/bin/bash\n" + command + "\n")
             tool.chmod(0o755)
         upload = workflow_step(workflow, "play", "Upload AAB to Google Play internal testing")
+        output = self.tmp / "outputs"
         result = run_bash(self.tmp, upload["run"], {
+            "GITHUB_OUTPUT": str(output),
             "PATH": f"{self.tmp}{os.pathsep}{os.environ['PATH']}",
             "PLAY_SERVICE_ACCOUNT_JSON": "{}", "TMPDIR": str(self.tmp),
         })
@@ -853,6 +856,26 @@ class WorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(args[args.index("--release_status") + 1], "completed")
         self.assertNotIn("--track_promote_to", args)
         self.assertFalse(Path(args[args.index("--json_key") + 1]).exists())
+
+        closed = jobs["play-closed"]
+        self.assertEqual(closed["needs"], "play")
+        self.assertEqual(closed["if"], "inputs.publish")
+        promote = workflow_step(workflow, "play-closed", "Promote the internal version to closed Alpha")
+        values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+        env = {"PATH": f"{self.tmp}{os.pathsep}{os.environ['PATH']}", "SUPPLY_JSON_KEY_DATA": "{}"}
+        for key, field in (("APP", "app"), ("VERSION_CODE", "version_code")):
+            self.assertEqual(jobs["play"]["outputs"][field], "${{ steps.upload.outputs." + field + " }}")
+            self.assertEqual(promote["env"][key], "${{ needs.play.outputs." + field + " }}")
+            env[key] = values[field]
+        args = run_bash(self.tmp, promote["run"], env).stdout.split()
+        self.assertEqual(args[args.index("--package_name") + 1], "app.uniclipboard.android")
+        self.assertEqual(args[args.index("--track") + 1], "internal")
+        self.assertEqual(args[args.index("--track_promote_to") + 1], "alpha")
+        self.assertEqual(args[args.index("--version_code") + 1], "265")
+        self.assertNotIn("--aab", args)
+        self.assertNotIn("production", args)
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_bash(self.tmp, promote["run"], {**env, "VERSION_CODE": ""})
 
     def test_android_apks_follow_release_source_with_or_without_play_bundle(self):
         workflow = load_yaml(ROOT / ".github/workflows/release-android.yml")

@@ -9,7 +9,7 @@ on:
         options: [alpha, stable]
         default: alpha
       publish:
-        description: Publish APKs to GitHub Releases, R2 and FlareRelease and sync the AAB to Play internal testing
+        description: Publish APKs to GitHub Releases, R2 and FlareRelease and sync to Play internal and closed Alpha testing
         type: boolean
         default: false
       promote:
@@ -29,7 +29,7 @@ on:
         type: boolean
         default: false
       publish_play:
-        description: Publish to Play internal testing even without APK publication
+        description: Upload to internal testing only when APK publication is off
         type: boolean
         default: false
 
@@ -268,6 +268,9 @@ jobs:
 
   play:
     needs: build
+    outputs:
+      app: ${{ steps.upload.outputs.app }}
+      version_code: ${{ steps.upload.outputs.version_code }}
     if: inputs.publish || inputs.publish_play
     runs-on: ubuntu-latest
     environment: mobile-android
@@ -284,6 +287,7 @@ jobs:
         with:
           ruby-version: '3.3'
       - name: Upload AAB to Google Play internal testing
+        id: upload
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         shell: bash
@@ -296,8 +300,33 @@ jobs:
           gem install fastlane -v 2.242.0 --no-document
           app=$(jq -er .application_id dist/mobile-android/aab-candidate.json)
           aab=$(jq -er .artifact.name dist/mobile-android/aab-candidate.json)
+          version_code=$(jq -er '.build_number | select(type == "number" and . > 0)' dist/mobile-android/aab-candidate.json)
           fastlane supply --json_key "$credentials" --package_name "$app" --track internal \
             --aab "dist/mobile-android/${aab}" --release_status completed \
+            --skip_upload_metadata true --skip_upload_changelogs true --skip_upload_images true --skip_upload_screenshots true
+          printf 'app=%s\nversion_code=%s\n' "$app" "$version_code" >> "$GITHUB_OUTPUT"
+
+  play-closed:
+    needs: play
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    environment: mobile-android
+    timeout-minutes: 15
+    steps:
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - run: gem install fastlane -v 2.242.0 --no-document
+      - name: Promote the internal version to closed Alpha
+        env:
+          SUPPLY_JSON_KEY_DATA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          APP: ${{ needs.play.outputs.app }}
+          VERSION_CODE: ${{ needs.play.outputs.version_code }}
+        shell: bash
+        run: |
+          : "${SUPPLY_JSON_KEY_DATA:?}" "${APP:?}" "${VERSION_CODE:?}"
+          fastlane supply --package_name "$APP" --track internal --version_code "$VERSION_CODE" \
+            --track_promote_to alpha --track_promote_release_status completed \
             --skip_upload_metadata true --skip_upload_changelogs true --skip_upload_images true --skip_upload_screenshots true
 
   deliver:

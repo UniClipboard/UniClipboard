@@ -268,7 +268,7 @@ and its accessibility value must clear after signing out.
 - [Packaging](packaging/README.md) and [release acceptance](release/README.md)
   have separate build prerequisites. A passing check grants no release authorization.
 - [Android APK delivery](release/README.md#android-apk-delivery) covers build target
-  selection, internal-only Play dispatch and a single update feed for ARM64, ARMv7 and x86_64.
+  selection, Play internal upload and closed Alpha promotion and a single update feed for ARM64, ARMv7 and x86_64.
 - [PostHog](posthogcloud/main.go) and [trace acceptance](tracecloud/README.md)
   may use external services. Check authorization and billing limits before any live run.
 - [Conflict relay probe](mobile-sync-conflict/relayprobe/main.go),

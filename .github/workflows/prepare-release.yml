@@ -588,10 +588,10 @@ jobs:
               TRIGGER_DESC="Dispatches **Release CLI and Desktop** (\`release-cli.yml\`) in standalone CLI mode with \`channel=${CHANNEL}\` and \`expected_source=<merge_commit_sha>\`."
               ;;
             mobile)
-              TRIGGER_DESC="Dispatches **Android release** (\`release-android.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`) with Google Play internal testing and **iOS release** (\`release-ios.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`)."
+              TRIGGER_DESC="Dispatches **Android release** (\`release-android.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`) with Google Play internal and closed Alpha testing and **iOS release** (\`release-ios.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`)."
               ;;
             android)
-              TRIGGER_DESC="Dispatches **Android release** (\`release-android.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`) with Google Play internal testing."
+              TRIGGER_DESC="Dispatches **Android release** (\`release-android.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`) with Google Play internal and closed Alpha testing."
               ;;
             ios)
               TRIGGER_DESC="Dispatches **iOS release** (\`release-ios.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`)."

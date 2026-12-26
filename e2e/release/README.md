@@ -42,8 +42,9 @@ The workflow test runs the APK selection step against current and older
 release targets with and without the Play bundle. It exercises the Android
 and joint mobile dispatch scripts for both channels, checks the publication
 conditions and runs the Play upload shell with a local Fastlane stand-in.
-Only the internal track is allowed. No live Play credentials are required. The delivery test uses
-fixture APKs and local GitHub, R2 and FlareRelease services. It checks that
+It checks one internal upload followed by closed Alpha promotion of the same
+version code and rejects a missing version code. No live Play credentials
+are required. The delivery test uses fixture APKs and local GitHub, R2 and FlareRelease services. It checks that
 the same ARM64, ARMv7 and x86_64 files reach one build, rejects missing
 native libraries and conflicting candidates, and verifies promotion and
 retry behavior. Real APK signing and device startup need separate checks.

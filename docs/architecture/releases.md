@@ -160,11 +160,14 @@ filename, download URL and SHA-256. GitHub Releases lists the same APKs and chec
 The website lists the Stable APKs. The in-app updater selects the first available
 ABI in Android's supported ABI order. All APKs require Android 11 (API 30) or later.
 For both `alpha` and `stable`, `publish=true` also sends the signed AAB to
-Google Play internal testing. The Play job checks the same candidate archive
-and runs independently of APK delivery. A failed Play job fails the workflow
-and can be retried without repeating APK delivery. Promote the tested version
-to production manually in Play Console. The CI service account only needs
-app read access and permission to release to testing tracks.
+Google Play internal testing. The Play job verifies the candidate archive
+independently of APK delivery. After upload, a separate job promotes that
+exact package and version code from `internal` to the closed `alpha` track.
+Both jobs report failures. Retry a failed promotion without uploading the
+bundle again. Finish the initial closed track setup in Play Console before
+automatic promotion. Google may require review before testers receive the
+release. Promote to production manually in Play Console. The CI service
+account only needs app read access and permission to release to testing tracks.
 
 With `publish=false`, `publish_play=true` builds and publishes only to internal
 testing. With both publication flags off, `build_aab=true` adds the signed

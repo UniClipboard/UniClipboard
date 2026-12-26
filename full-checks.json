@@ -9,6 +9,14 @@
       "status": "failure",
       "controller": "488c6812478453e845c596ab613340bc2abca789",
       "attempt": 3
+    },
+    "1972fb66e2685bc32c80ca097f953e3251a9ec39": {
+      "source": "1972fb66e2685bc32c80ca097f953e3251a9ec39",
+      "base": "1985100b82351a0df036731344c434198300fd18",
+      "run": "51955962577",
+      "status": "failure",
+      "controller": "1972fb66e2685bc32c80ca097f953e3251a9ec39",
+      "attempt": 1
     }
   },
   "active": {
@@ -57,6 +65,6 @@
       }
     ],
     "run": "51955962577",
-    "status": "running"
+    "status": "failure"
   }
 }

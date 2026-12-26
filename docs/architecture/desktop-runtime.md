@@ -607,7 +607,17 @@ label in place so a fast favorite write does not interrupt the release animation
 `windowchrome` creates application-owned Desktop windows and selects the frame
 for each window. History, Settings, Devices and Setup use the main window.
 Quick Panel uses a frameless window with a parent-owned mygo flyout for preview
-and Actions. For a content-sized link preview with cover art, the flyout measures
+and Actions. On macOS and Windows, switching between visible single-item
+previews eases the row anchor and visible height over 180 ms. A new target
+starts from the current geometry. The incoming preview uses its final layout
+inside a moving clip. Windows updates the native flyout bounds. On macOS,
+AppKit can stretch a previous Metal frame during native resizing. Keep the
+transparent preview surface at a fixed size for the current zoom and animate
+the card inside it. Use the actual window origins to account for work-area
+clamping. Verify text proportions in composited window captures because
+application-rendered screenshots omit this scaling.
+First display, menus, multi-select, reduced motion and Linux skip interpolation.
+For a content-sized link preview with cover art, the flyout measures
 the wrapped title, description and URL before applying its height cap. The body
 scrolls independently of the tags. The `quick-panel:link-satellite` scene checks
 the 16 DIP gutter above the tag bar and the visibility of both tags.

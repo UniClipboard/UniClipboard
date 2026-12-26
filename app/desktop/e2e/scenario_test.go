@@ -484,6 +484,39 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 				return node.Bounds.Y >= 0 && (s.windowHeight == 0 || node.Bounds.Y+node.Bounds.Height <= float64(s.windowHeight))
 			})
 		},
+		"ui-scrollbar": func(s *desktopScenario, a []string) error {
+			if len(a) != 5 {
+				return errors.New("ui-scrollbar role label move|press|release trailing-inset top-offset")
+			}
+			dx, err := strconv.Atoi(a[3])
+			if err != nil {
+				return err
+			}
+			dy, err := strconv.Atoi(a[4])
+			if err != nil {
+				return err
+			}
+			node, err := s.find(a[0], a[1])
+			if err != nil {
+				return err
+			}
+			at := func(kind string) any {
+				return map[string]any{"type": kind, "x": node.Bounds.X + node.Bounds.Width - float64(dx), "y": node.Bounds.Y + float64(dy)}
+			}
+			// Match Tester.PressButton. A separate move can be superseded by
+			// native hover events while a recording frame is being captured.
+			events := []any{at("pointerMove")}
+			switch a[2] {
+			case "move":
+			case "press":
+				events = append(events, at("pointerDown"))
+			case "release":
+				events = append(events, at("pointerUp"))
+			default:
+				return errors.New("unknown scrollbar action")
+			}
+			return s.call(s.ctx, "input", map[string]any{"window": s.window, "events": events}, nil)
+		},
 		"ui-click": func(s *desktopScenario, a []string) error {
 			if len(a) != 2 {
 				return errors.New("ui-click role label")

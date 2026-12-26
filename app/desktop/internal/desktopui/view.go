@@ -345,7 +345,9 @@ func (d *viewState) view() ui.Element {
 		scale    float32
 	}
 	ui.Shortcut(ui.Cmd, ui.KeyQ, mygo.App.Quit)
-	return ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+	window := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill))
+	kit := desktopkit.For(false).WithScrollbarInput(window)
+	return window.Children(func() {
 		ui.DynamicOn(func() appearance {
 			revision.Get()
 			dark := c.Theme().Dark
@@ -355,7 +357,8 @@ func (d *viewState) view() ui.Element {
 			}
 			return appearance{system, dark, d.currentLanguage(), d.colors, zoomScale(d.zoomStep)}
 		}, func(theme appearance) {
-			k := desktopkit.Kit{Dark: theme.dark, Colors: theme.colors}
+			k := kit
+			k.Dark, k.Colors = theme.dark, theme.colors
 			ui.Watch(func() float32 { return c.Size().Get().Width }, func(width, _ float32) {
 				d.resizeWorkspace(width, theme.scale)
 			})

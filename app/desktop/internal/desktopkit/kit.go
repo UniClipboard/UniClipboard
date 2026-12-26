@@ -10,8 +10,9 @@ import (
 
 // Kit carries the application color scheme. Mutable state belongs to callers.
 type Kit struct {
-	Dark   bool
-	Colors *boardui.ColorTheme
+	Dark       bool
+	Colors     *boardui.ColorTheme
+	pressedBar *ui.Signal[*ui.ScrollState]
 }
 
 func For(dark bool) Kit           { return Kit{Dark: dark} }

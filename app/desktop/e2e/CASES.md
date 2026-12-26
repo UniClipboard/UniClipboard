@@ -40,6 +40,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [history-delivery-status](cases/history-delivery-status.txtar) | process | isolated | Exercise Desktop delivery disclosure and LAN Direct failure presentation with deterministic local API data. |
 | [history-favorites](cases/history-favorites.txtar) | native | isolated | Verify persistent favorites, chronological history and the hidden reserved tag using production history. |
 | [history-link-preview](cases/history-link-preview.txtar) | process | isolated | Verify that Desktop renders link previews from production history and refreshes them after asynchronous enrichment. |
+| [history-scrollbar-drag](cases/history-scrollbar-drag.txtar) | native | isolated | Grab the thumb from the edge of its lane without wheel input and drag across captures. |
 | [history-search-copy](cases/history-search-copy.txtar) | native | isolated | Connect visible user actions to production history and clipboard application. |
 | [history-smart-previews](cases/history-smart-previews.txtar) | process | isolated | Verify local verification code, color, JSON and QR code enrichment through production history. |
 | [i18n](cases/i18n.txtar) | view | isolated | Exercise six language catalogues through the shared desktop composition. |
@@ -111,7 +112,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [toolbar-bounds-light-1100](cases/toolbar-bounds-light-1100.txtar) | native | isolated | Keep unified production history controls within the toolbar at 1100x720. |
 | [toolbar-bounds-light-600](cases/toolbar-bounds-light-600.txtar) | native | isolated | Keep responsive narrow production history controls within the toolbar at 600x480 without overlap. |
 | [tray-icon-settings](cases/tray-icon-settings.txtar) | view | isolated | Verify the classic cat default, settings selection and immediate image delivery. |
-| [unified-scrollbars](cases/unified-scrollbars.txtar) | view | isolated | Scrollbar visibility during hover, scroll, idle and nested preview interaction. |
+| [unified-scrollbars](cases/unified-scrollbars.txtar) | view | isolated | Reveal idle scrollbars near the edge and drag through preview updates and pauses. |
 | [wetype-pairing](cases/wetype-pairing.txtar) | view | isolated | Join the first shared space with a six-digit code using the installed default plugin instance. |
 | [window-chrome-native-dark](cases/window-chrome-native-dark.txtar) | native | isolated | Verify the shared frame switch and pending state against GUI lifetime rather than daemon lifetime. |
 | [window-chrome-native-input](cases/window-chrome-native-input.txtar) | native | owned-window-guest | Verify physical input on the owned main window without clipboard access. |

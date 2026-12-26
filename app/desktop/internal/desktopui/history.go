@@ -410,11 +410,31 @@ func (d *viewState) renderHistoryResults(k desktopkit.Kit, stage ui.Element, mod
 				size            float64
 				displayed       string
 			}
+			// mygo publishes TrackScroll after presenting a frame. A final
+			// move and release can share that frame, so keep the same list
+			// until the next frame can restore the published position.
+			keepRows := ui.NewSignal(false)
+			ui.Watch(func() bool { return k.ScrollbarPressed(&d.list) }, func(pressed, wasPressed bool) {
+				if pressed {
+					keepRows.Set(true)
+				} else if wasPressed {
+					// Watch owns the loop and cancels it on a new press or unmount.
+					first := true
+					ui.OnFrame(func(ui.Frame) bool {
+						if first {
+							first = false
+							return true
+						}
+						keepRows.Set(false)
+						return false
+					})
+				}
+			})
 			var lastRows rowsVersion
 			hasRows := false
 			ui.DynamicOn(func() rowsVersion {
 				revision.Get()
-				if d.list.MenuOpen() && hasRows {
+				if (d.list.MenuOpen() || keepRows.Get()) && hasRows {
 					return lastRows
 				}
 				lastRows = rowsVersion{d.live.appliedSerial, d.live.contentSerial, d.gridSize, d.live.displayedKey}

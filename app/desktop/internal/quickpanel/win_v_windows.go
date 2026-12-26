@@ -144,7 +144,7 @@ func (b *winVBinding) listen(h *winVHook) {
 			}
 			b.received()
 			// SendInput must not block the thread pumping the hook.
-			maskWindowsKeyRelease()
+			sendMaskKeyUp()
 			resident.Post(func() {
 				if activeWinV == b && b.hook == h {
 					b.press()
@@ -330,9 +330,9 @@ func keyIsDown(key uintptr) bool {
 	return state&0x8000 != 0
 }
 
-func maskWindowsKeyRelease() {
+func sendMaskKeyUp() bool {
 	// With V suppressed, releasing Win could open Start. Send the same
 	// unused virtual-key release that PowerToys uses to mark the chord.
 	inputs := [...]keyboardInput{{kind: keyboardInputKind, keyboardInputData: keyboardInputData{key: 0xff, flags: keyboardKeyUp}}}
-	sendKeyboardInputs(inputs[:])
+	return sendKeyboardInputs(inputs[:]) == 1
 }

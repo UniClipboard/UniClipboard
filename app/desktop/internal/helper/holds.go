@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
@@ -43,7 +44,7 @@ func (g *globalShortcuts) applyHolds(handlers map[string]func()) {
 			case desktopkeys.TogglePanel, desktopkeys.TogglePanelKeepFocus, desktopkeys.ShowFavorites:
 				ring = g.holdRing
 			}
-			stop := watchHold(g.ctx, b.hold, read, handlers[b.actionID], ring)
+			stop := watchHold(g.ctx, b.hold, read, g.holdHandler(b.actionID, handlers[b.actionID]), ring)
 			next[key] = activeHold{b.actionID, b.hold.Duration, stop}
 		}
 	}
@@ -51,6 +52,18 @@ func (g *globalShortcuts) applyHolds(handlers map[string]func()) {
 		old.stop()
 	}
 	g.holds = next
+}
+
+func (g *globalShortcuts) holdHandler(id string, normal func()) func() {
+	if g.panelHold != nil {
+		switch id {
+		case desktopkeys.TogglePanel:
+			return func() { g.panelHold(host.PanelToggle) }
+		case desktopkeys.ShowFavorites:
+			return func() { g.panelHold(host.PanelFavorites) }
+		}
+	}
+	return normal
 }
 
 // The action handlers only enqueue work. Drain the reader on removal so that

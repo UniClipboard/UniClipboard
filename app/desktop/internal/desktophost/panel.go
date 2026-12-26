@@ -10,6 +10,9 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 )
 
+// PanelHoldTrigger distinguishes polled holds locally. IPC still reports a hotkey.
+const PanelHoldTrigger = "hold"
+
 type PanelAction string
 
 const (
@@ -77,6 +80,9 @@ func activateQuickPanelOnce(ctx context.Context, dir string, action PanelAction,
 	activation.Action = action
 	activation.Favorites = action == PanelFavorites
 	activation.Trigger = trigger
+	if trigger == PanelHoldTrigger {
+		activation.Trigger = "hotkey"
+	}
 	activation.TargetCaptureNs = time.Since(captureStart).Nanoseconds()
 	launchStart := time.Now()
 	info, err := launch(ctx)
@@ -89,7 +95,11 @@ func activateQuickPanelOnce(ctx context.Context, dir string, action PanelAction,
 		activation.Warmth = "cold"
 		activation.ProcessLaunchNs = time.Since(launchStart).Nanoseconds()
 	}
-	quickpanel.AllowForeground(info.PID)
+	if trigger == PanelHoldTrigger && (action == PanelToggle || action == PanelFavorites) {
+		quickpanel.AllowHoldForeground(info.PID, activation.Target)
+	} else {
+		quickpanel.AllowForeground(info.PID)
+	}
 	activation.PreIPCNs = time.Since(startedAt).Nanoseconds()
 	return desktopprocess.Call(ctx, dir, desktopprocess.QuickPanel, "activate", activation, nil)
 }

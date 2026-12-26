@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/e2e/downloadtest"
 	"github.com/uniclipboard/unic/internal/desktopupdate"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -208,14 +209,16 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 		}
 	}))
 	t.Cleanup(feed.Close)
+	proxy := downloadtest.Start(t, feed.Config.Handler)
+	feedURL := proxy.Origin
 	need(t, os.WriteFile(filepath.Join(profile, "config.toml"),
-		[]byte("[sync]\nenabled = false\n[telemetry]\nenabled = false\n[desktop]\nupdate_channel = \"alpha\"\nlanguage = \"zh-CN\"\n"), 0600))
+		[]byte(fmt.Sprintf("[sync]\nenabled = false\n[telemetry]\nenabled = false\n[desktop]\nupdate_channel = \"alpha\"\nlanguage = \"zh-CN\"\ndownload_proxy = %q\n", proxy.URL)), 0o600))
 	need(t, os.WriteFile(filepath.Join(profile, "updater.json"), []byte(`{"automaticChecks":false,"automaticDownloads":true,"skippedVersion":"2.0.0-build.5"}`), 0600))
 	// Record the daemon's Desktop handoff without starting a native application.
 	shim := "#!/bin/sh\nprintf '%s\\n' \"$@\" \"$UNIC_HOME\" \"$UNIC_SOCK\" \"$UNIC_DESKTOP_PROFILE_KIND\" > \"$UNIC_HOME/update-handoff.txt\"\n"
 	need(t, os.WriteFile(filepath.Join(profile, "unic-desktop"), []byte(shim), 0700))
 	socket := filepath.Join(profile, "u.sock")
-	env := append(os.Environ(), "UNIC_HOME="+profile, "UNIC_SOCK="+socket, "UNIC_DESKTOP_PROFILE_KIND=custom", "UNIC_E2E_DESKTOP_UPDATE_FEED="+feed.URL)
+	env := append(os.Environ(), "UNIC_HOME="+profile, "UNIC_SOCK="+socket, "UNIC_DESKTOP_PROFILE_KIND=custom", "UNIC_E2E_DESKTOP_UPDATE_FEED="+feedURL)
 	proc := start(t, binary, nil, env, filepath.Join(artifacts, "daemon.log"))
 	client := api.NewClient(socket)
 	until(t, "daemon readiness", func() bool {
@@ -278,7 +281,7 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 		return err == nil && string(actual) == handoff
 	})
 	checks = append(checks, "daemon launches only its sibling update role with the resolved profile")
-	source := &desktopupdate.DaemonSource{Client: client, Key: key, CurrentVersion: desktopVersion}
+	source := &desktopupdate.DaemonSource{DownloadProxy: func() (string, error) { return proxy.URL, nil }, Client: client, Key: key, CurrentVersion: desktopVersion}
 	if _, err := client.OpenDesktopUpdate(ctx, "unknown"); err == nil {
 		t.Fatal("an unselected archive was served")
 	}
@@ -292,7 +295,7 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 		t.Fatal("daemon did not use the configured channel, locale and Desktop version")
 	}
 	checks = append(checks, "daemon selects feed and localized notes")
-	if _, err := source.Open(ctx, feed.URL+"/other"); err == nil {
+	if _, err := source.Open(ctx, feedURL+"/other"); err == nil {
 		t.Fatal("desktop was allowed to replace the selected archive URL")
 	}
 	if lookups.Load() != 0 {
@@ -311,12 +314,12 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 	}
 	checks = append(checks, "daemon serves only the signed patch for this selection")
 	corrupt.Store(true)
-	if _, err := source.Open(ctx, feed.URL+"/archive"); err == nil {
+	if _, err := source.Open(ctx, feedURL+"/archive"); err == nil {
 		t.Fatal("corrupt archive passed daemon verification")
 	}
 	checks = append(checks, "unselected URL and tampered archive refused")
 	corrupt.Store(false)
-	download, err := source.Open(ctx, feed.URL+"/archive")
+	download, err := source.Open(ctx, feedURL+"/archive")
 	need(t, err)
 	defer func() { _ = download.Close() }()
 	if archiveRequests.Load() != 2 || !resumedAtExpectedOffset.Load() {
@@ -327,7 +330,7 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 	for _, mode := range []string{"enabled", "replay", "disabled", "expired", "wrong key", "tampered", "other artifact", "private host"} {
 		before, requests := mirrorHits.Load(), lookups.Load()
 		mirrorMode.Store(mode)
-		file, err := source.Open(ctx, feed.URL+"/archive")
+		file, err := source.Open(ctx, feedURL+"/archive")
 		need(t, err)
 		got, err := io.ReadAll(file)
 		need(t, err)
@@ -348,6 +351,24 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 	_, err = client.SetDesktopUpdatePreferences(ctx, api.DesktopUpdatePreferences{AutoCheckUpdate: &disable, SkipVersion: "2.0.0-build.7"})
 	need(t, err)
 	proc.stop()
+	fallback, err := source.OpenFallback(ctx, feedURL+"/archive")
+	need(t, err)
+	fallbackBytes, err := io.ReadAll(fallback)
+	need(t, err)
+	need(t, fallback.Close())
+	if !bytes.Equal(fallbackBytes, validBytes) {
+		t.Fatal("post-daemon full fallback differs")
+	}
+	proxy.Refuse.Store(true)
+	before := proxy.Rejected.Load()
+	if f, err := source.OpenFallback(ctx, feedURL+"/archive"); err == nil {
+		_ = f.Close()
+		t.Fatal("download bypassed rejecting proxy")
+	}
+	if proxy.Rejected.Load() <= before || proxy.Bypass.Load() != 0 {
+		t.Fatal("fallback escaped selected proxy")
+	}
+	checks = append(checks, "feed, metadata, probes, patch, resume and full fallback via proxy; proxy refusal prevents direct retry")
 	actual, err := io.ReadAll(download)
 	need(t, err)
 	if !bytes.Equal(actual, validBytes) {

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"slices"
 	"strings"
 )
@@ -74,8 +75,8 @@ func (d signedDelta) valid(pub ed25519.PublicKey, full Artifact) bool {
 
 var errManifest = errors.New("invalid signed Desktop update manifest")
 
-func readSigned(ctx context.Context, address string, limit int64) (signedManifest, error) {
-	body, err := get(ctx, address)
+func readSigned(ctx context.Context, client *http.Client, address string, limit int64) (signedManifest, error) {
+	body, err := get(ctx, client, address)
 	if err != nil {
 		return signedManifest{}, err
 	}

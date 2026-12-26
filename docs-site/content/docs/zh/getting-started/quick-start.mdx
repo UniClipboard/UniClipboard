@@ -17,6 +17,7 @@ Unic（`unic`）让你在 **Windows、Linux、macOS 电脑**与 **iOS、Android 
   - 首次启动会打开 7 页功能引导，点 **继续** 或 **上一步** 浏览，在末页点击 **开始使用** 生成本机身份。
   - 如果检测到旧版 v1 数据，可点击[**迁移旧数据**](../migration/v1-to-v2)导入历史，或点击 **暂不迁移，直接进入** 跳过。
   - 在 macOS 上，**开启自动粘贴** 是可选步骤。点击 **去开启**，按浮窗指引在系统设置中授予辅助功能权限。如果 macOS 提示输入密码，请在系统弹窗中输入。要稍后设置，请点击 **以后再说**。
+  - macOS 引导会显示你设置的第一个[快捷面板](../core-features/quick-panel#自定义快捷键)打开快捷键。默认是 `⌃⌘V`（Control、Command 和 V 一起按）。
 - **手机端（iOS / Android）**：
   - 首次启动会进入简短引导，可直接通过附近发现、扫码或 6 位配对码连接第一台设备，也可先跳过直接进入历史列表。
   - 所有剪贴板历史都保存在本机，无需云端账号。
@@ -98,7 +99,8 @@ Unic（`unic`）让你在 **Windows、Linux、macOS 电脑**与 **iOS、Android 
   </Tab>
   <Tab value="macOS">
     - 按 `⌘C` 复制，按 `⌘V` 直接粘贴收到的内容。密码管理器等保密内容的跳过规则见[剪贴板同步](../core-features/sync)。
-    - 按 `⌘ ⌃ V` 呼出[快捷面板](../core-features/quick-panel)，选中历史条目回车即可自动粘贴回原应用（需开启辅助功能权限，未开启时会复制回剪贴板）。
+    - 按 `⌃⌘V` 呼出[快捷面板](../core-features/quick-panel)，选中历史条目回车即可自动粘贴回原应用（需开启辅助功能权限，未开启时会复制回剪贴板）。
+    - 要[按位置粘贴](../core-features/quick-panel#在-macos-上按位置粘贴)，请按住 `⌘` 查看列表或图片上的数字，再按对应数字。
   </Tab>
   <Tab value="iOS">
     受 iOS 后台与剪贴板权限限制，日常有三种互补用法：
@@ -130,7 +132,7 @@ Unic（`unic`）让你在 **Windows、Linux、macOS 电脑**与 **iOS、Android 
 
 ## 常用高频操作
 
-- **[快捷面板](../core-features/quick-panel)随处粘贴**：在电脑端任意应用中按 `Ctrl+Alt+V`（macOS 为 `⌘ ⌃ V`）。直接输入关键词，或用 [`#标签`、`/类型`、`@设备`](../reference/search-syntax) 筛选。出现下拉建议时按 `Tab` 确认，选中条目后按 `Enter` 粘贴。在 **设置 → 快捷键** 中可[自定义面板内的快捷键](../core-features/quick-panel#自定义快捷键)。
+- **[快捷面板](../core-features/quick-panel)随处粘贴**：在电脑端任意应用中按 `Ctrl+Alt+V`（macOS 为 `⌃⌘V`）。直接输入关键词，或用 [`#标签`、`/类型`、`@设备`](../reference/search-syntax) 筛选。出现下拉建议时按 `Tab` 确认，选中条目后按 `Enter` 粘贴。在 **设置 → 快捷键** 中可[自定义面板内的快捷键](../core-features/quick-panel#自定义快捷键)。
 
 ![Windows 11 记事本上方唤出快捷面板，支持快捷键 Ctrl+1~6 与关键词过滤粘贴](/images/docs/core-features/quick-panel-overlay.png)
 

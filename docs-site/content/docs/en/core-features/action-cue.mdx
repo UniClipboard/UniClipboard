@@ -13,7 +13,7 @@ It helps with three everyday moments:
 
 The pill stays the same width as send or receive progress updates. If it needs more or less space to show a result or a follow-up action, it resizes smoothly over 360 ms.
 
-![Close-up of the floating Action Cue pill showing the primary action with a Space keycap, a secondary action, and the circular countdown dismiss button](/images/docs/core-features/action-cue-pill.png)
+![Close-up of the floating Action Cue pill showing the primary action with a Space shortcut hint, a secondary action, and the circular countdown dismiss button](/images/docs/core-features/action-cue-pill.png)
 
 ## Pill Anatomy & Interaction
 
@@ -21,7 +21,7 @@ In action mode, the capsule uses a compact single-row layout that **shows only a
 
 | Element | Behavior |
 |---|---|
-| Primary action button (left) | Click to run the highest-priority action. The badge shows the configured shortcut. |
+| Primary action button (left) | Click to run the highest-priority action. On macOS, the shortcut appears beside the action name. |
 | Secondary action buttons (right of the hairline divider) | Up to 2 additional actions (for example, both "Reveal in folder" and "Open file"); click to run |
 | Circular countdown close button (`×` on the right) | Clockwise draining ring showing remaining time before auto-dismiss; click to dismiss immediately |
 
@@ -81,7 +81,7 @@ If you want plugins that declare local-copy support to also trigger Action Cue w
 Open **Settings → Quick Panel** in Desktop and scroll to **Action Cue** and **Quick Open** to configure every option:
 
 - **Display duration**: Choose `3 s`, `5 s`, `8 s`, `10 s`, or `15 s` (default: `5 s`).
-- Under **Ephemeral trigger shortcut**, choose `Space`, `Option+Space` (`Alt+Space` on Windows and Linux), or **Close**.
+- Under **Ephemeral trigger shortcut**, choose `Space`, `⌥Space` (Option and Space on macOS, `Alt+Space` on Windows and Linux), or **Close**.
 - **Local copies & Quick Open**: Control local-copy triggering and toggle individual Quick Open categories.
 
 Corresponding `config.toml` keys (hot-reloaded on save):

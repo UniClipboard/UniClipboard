@@ -141,7 +141,7 @@ type SyncCompatibility struct {
 	Status                SyncCompatibilityStatus `json:"status"`
 }
 
-// LANDecision applies only to the live request shown for this device.
+// LANDecision targets a live review, a waiting card (reject only), or a local rearm token.
 type LANDecision struct {
 	RequestID string
 	Action    string
@@ -154,6 +154,9 @@ type LANDecision struct {
 type Device struct {
 	LANRequestID        string `json:"lan_request_id,omitempty"`
 	LANRequestExpiresMS int64  `json:"lan_request_expires_ms,omitempty"`
+	LANRearmID          string `json:"lan_rearm_id,omitempty"`
+	LANRequestRestore   bool   `json:"lan_request_restore,omitempty"`
+	LANRequestAutomatic bool   `json:"lan_request_automatic,omitempty"`
 	LANRequestSent      bool   `json:"lan_request_sent,omitempty"`
 
 	ID                string             `json:"id"`

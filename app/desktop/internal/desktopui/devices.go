@@ -1188,6 +1188,19 @@ func (d *viewState) trustedDeviceDetail(k desktopkit.Kit, v *device) {
 		deviceSectionCard(k).Style(style.Gap(12)).Children(func() {
 			deviceSectionHeader(k, fmt.Sprintf(d.tr("同步路径 (%d)"), len(auth)), d.tr("单路径开关控制是否暂停该路径；策略仅控制本机自动同步与接收，手动发送不受限制。"), func() { d.trustedDevicePathsHeader(auth, v, k, busy, unbound) })
 
+			if d.live != nil && pendEntry == nil {
+				if a := v.lanRestoreAction(); a.LANAction != "" {
+					label, notice := d.tr("重新允许接收恢复请求"), d.tr("已允许对方再次发起恢复请求。")
+					id, client := v.id, d.live.client
+					k.Button(label, desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: busy}).Key("restore-lan").OnClick(func() {
+						if d.live == nil || d.live.busy {
+							return
+						}
+						defer d.publishView()
+						d.mutate(func(ctx context.Context) error { _, err := client.Approve(ctx, id, a); return err }, notice)
+					})
+				}
+			}
 			if len(auth) == 0 {
 				deviceSubCard(k).Style(style.Align(style.Center), style.Gap(8)).Children(func() { d.trustedDeviceEmptyPaths(k, busy, unbound, v) })
 			} else {
@@ -2598,11 +2611,21 @@ func (d *viewState) lanApprovalTrustedInline(k desktopkit.Kit, p pendingDevice, 
 	ui.Row().Key("lan-trusted-inline").Style(style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
 		ui.Column().Key("meta").Style(style.Gap(4), style.Grow(1), style.MinWidth(200)).Children(func() {
 			ui.Row().Key("title-row").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-				k.Text(d.tr("允许这台设备在同一局域网内直接同步吗？"), desktopkit.TextProps{Emphasized: true})
+				title := d.tr("允许这台设备在同一局域网内直接同步吗？")
+				if snapshot.LANRequestRestore {
+					title = d.tr("恢复局域网直连")
+				}
+				k.Text(title, desktopkit.TextProps{Emphasized: true})
 				d.statusPill(k, d.tr("已信任设备"), desktopkit.StatusPositive)
 			})
 			sub := p.name
-			if snapshot.HasTailcatPath(engineapi.BindingAuthorized) {
+			if snapshot.LANRequestRestore && snapshot.LANRequestExpiresMS == 0 {
+				sub += " · " + d.tr("对端不可达，正在等待重连")
+			} else if snapshot.LANRequestRestore {
+				sub += " · " + d.tr("允许后将更新局域网授权，跨网络同步保持不变。")
+			} else if snapshot.LANRequestAutomatic {
+				sub += " · " + d.tr("跨网络同步不变。拒绝后不会再自动邀请。")
+			} else if snapshot.HasTailcatPath(engineapi.BindingAuthorized) {
 				sub += " · " + d.tr("已允许跨网络同步。现有权限保持不变。")
 			}
 			k.Text(sub, footnote)
@@ -2611,7 +2634,7 @@ func (d *viewState) lanApprovalTrustedInline(k desktopkit.Kit, p pendingDevice, 
 			deviceQuietDangerButton(k, d.tr("拒绝"), busy).OnClick(func() {
 				submit(reviewDecision(snapshot, false, false), d.tr("已拒绝授权请求"))
 			})
-			deviceApproveButton(k, d.tr("允许局域网直连"), busy).OnClick(func() {
+			deviceApproveButton(k, d.tr("允许局域网直连"), busy || (snapshot.LANRequestRestore && snapshot.LANRequestExpiresMS == 0)).OnClick(func() {
 				submit(snapshot.LANDecision("allow", true, false), d.tr("已提交授权选择"))
 			})
 		})
@@ -2764,4 +2787,15 @@ func reviewDecision(p api.PendingPeer, allow, cross bool) api.Approval {
 		scope = lanScopeBoth
 	}
 	return api.Approval{PairingScope: scope, Fingerprint: p.Fingerprint, Revision: p.Revision, Bindings: slices.Clone(p.Bindings)}
+}
+
+func (v device) lanRestoreAction() api.Approval {
+	if v.lanRearmID != "" {
+		for _, b := range v.bindings {
+			if b.instanceID == string(engineapi.BackendTailcat) && b.state == "authorized" && b.syncEnabled {
+				return api.Approval{Revision: v.revision, LANAction: "rearm", LANRequestID: v.lanRearmID}
+			}
+		}
+	}
+	return api.Approval{}
 }

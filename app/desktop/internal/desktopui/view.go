@@ -129,6 +129,7 @@ type deviceBinding struct {
 
 // device holds unified live and preview display state backed by Engine device/binding facts.
 type device struct {
+	lanRearmID        string
 	id                string
 	name              string
 	userName          string

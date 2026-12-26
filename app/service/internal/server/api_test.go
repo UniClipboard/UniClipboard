@@ -265,8 +265,13 @@ func TestLANApprovalHTTP(t *testing.T) {
 	f := &fake{}
 	h := Handler(f, config.Static(config.Default()))
 	const path = "/v1/pending/abc/approve"
+	if rec := do(t, h, "POST", path, `{"revision":3,"lan_action":"restore"}`); rec.Code != 400 {
+		t.Fatal("manual restore must not bypass automatic discovery")
+	}
+
 	for _, body := range []string{
 		`{"revision":3,"lan_request_id":"r","lan_action":"allow","bindings":[{"id":"path","revision":2}]}`,
+		`{"revision":3,"lan_request_id":"r","lan_action":"rearm"}`,
 		`{"revision":3,"lan_request_id":"r","lan_action":"cancel"}`,
 		`{"revision":3,"lan_request_id":"r","lan_action":"reject"}`,
 	} {
@@ -277,6 +282,9 @@ func TestLANApprovalHTTP(t *testing.T) {
 	for _, body := range []string{
 		`{"revision":3,"lan_request_id":"r","lan_action":"allow"}`,
 		`{"revision":3,"lan_action":"reject"}`,
+		`{"revision":3,"lan_action":"rearm"}`,
+		`{"revision":3,"lan_action":"restore","lan_request_id":"r"}`,
+		`{"revision":3,"lan_action":"restore","bindings":[{"id":"path","revision":2}]}`,
 		`{"revision":3,"lan_request_id":"r","lan_action":"unknown"}`,
 		`{"revision":3,"lan_request_id":"r","fingerprint":"x","bindings":[{"id":"path","revision":2}]}`,
 	} {

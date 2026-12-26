@@ -103,6 +103,8 @@ type Device struct {
 
 // Binding links a device to one local backend instance.
 type Binding struct {
+	LANCardID     string
+	LANRearmID    string // Populated only by device list/detail snapshots.
 	ID            string
 	DeviceID      string
 	InstanceID    string
@@ -248,7 +250,7 @@ func (s *Store) DevicesWithBindings() ([]Device, map[string][]Binding, error) {
 	if err != nil || len(ds) == 0 {
 		return ds, nil, err
 	}
-	rows, err := tx.Query(`SELECT ` + bindingCols + ` FROM device_bindings
+	rows, err := tx.Query(`SELECT ` + displayBindingCols + ` FROM device_bindings
  WHERE device_id IN (SELECT id FROM devices WHERE trust <> 'revoked')
  ORDER BY device_id, created_ms, id`)
 	if err != nil {
@@ -257,7 +259,7 @@ func (s *Store) DevicesWithBindings() ([]Device, map[string][]Binding, error) {
 	defer func() { _ = rows.Close() }()
 	byDevice := make(map[string][]Binding, len(ds))
 	for rows.Next() {
-		b, err := scanBinding(rows)
+		b, err := readBinding(rows, true)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -397,6 +399,12 @@ func (s *Store) RevokeDevice(id string, expected int64) error {
 	if _, err := tx.Exec(`DELETE FROM device_bindings WHERE device_id=?`, id); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`DELETE FROM lan_restore WHERE peer=?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM lan_reviews WHERE peer=?`, id); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -426,12 +434,23 @@ func (s *Store) SetDeviceInfo(id, bindingID string, expectedTrustRev uint64, kin
 const bindingBase = `id, device_id, instance_id, remote_context, state, sync_enabled, policy_text, policy_images, policy_files, auth_revision, revision, created_ms, updated_ms, last_active_ms, last_error`
 const bindingCols = bindingBase + `, endpoint, ticket`
 
+const displayBindingCols = bindingCols + `, CASE WHEN instance_id='builtin.tailcat' THEN
+ COALESCE((SELECT token FROM lan_cards WHERE peer=device_bindings.device_id AND refused=1),'') ELSE '' END,
+ CASE WHEN instance_id='builtin.tailcat' THEN COALESCE((SELECT token FROM lan_cards WHERE peer=device_bindings.device_id AND refused=0),'') ELSE '' END`
+
 func scanBinding(r interface{ Scan(...any) error }) (Binding, error) {
+	return readBinding(r, false)
+}
+func readBinding(r interface{ Scan(...any) error }, display bool) (Binding, error) {
 	var b Binding
 	var en, tk int
-	err := r.Scan(&b.ID, &b.DeviceID, &b.InstanceID, &b.RemoteContext, &b.State, &en,
+	cols := []any{&b.ID, &b.DeviceID, &b.InstanceID, &b.RemoteContext, &b.State, &en,
 		&b.Policy.Text, &b.Policy.Images, &b.Policy.Files, &b.AuthRevision,
-		&b.Revision, &b.CreatedMs, &b.UpdatedMs, &b.LastActiveMs, &b.LastError, &b.Endpoint, &tk)
+		&b.Revision, &b.CreatedMs, &b.UpdatedMs, &b.LastActiveMs, &b.LastError, &b.Endpoint, &tk}
+	if display {
+		cols = append(cols, &b.LANRearmID, &b.LANCardID)
+	}
+	err := r.Scan(cols...)
 	b.SyncEnabled, b.Ticket = en != 0, tk != 0
 	b.Policy = b.Policy.Normalized()
 	return b, err
@@ -499,14 +518,14 @@ func (s *Store) Binding(id string) (Binding, error) {
 
 // Bindings lists the bindings of one device.
 func (s *Store) Bindings(deviceID string) ([]Binding, error) {
-	rows, err := s.db.Query(`SELECT `+bindingCols+` FROM device_bindings WHERE device_id=? ORDER BY created_ms, id`, deviceID)
+	rows, err := s.db.Query(`SELECT `+displayBindingCols+` FROM device_bindings WHERE device_id=? ORDER BY created_ms, id`, deviceID)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	var out []Binding
 	for rows.Next() {
-		b, err := scanBinding(rows)
+		b, err := readBinding(rows, true)
 		if err != nil {
 			return nil, err
 		}

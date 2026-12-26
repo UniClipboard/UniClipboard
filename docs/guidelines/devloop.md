@@ -264,6 +264,9 @@ Offline example with a simulated L2 policy and pre-merge state. Never submit it.
 
 ### Reusable E2E evidence at each gate
 
+For stateful protocols apply the [formal verification workflow](formal-verification.md#workflow)
+in this plan. Keep F risk separate from the assigned DevLoop level and verification mode.
+
 Apply the [E2E standard](e2e-development.md) inside the existing plan and receipts.
 Use the same checks inline for eligible short tasks. These instructions preserve
 risk levels, identity restrictions, App transitions and human holds.

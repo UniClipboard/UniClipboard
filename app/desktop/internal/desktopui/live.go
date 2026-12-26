@@ -1024,6 +1024,7 @@ func projectLivePeer(p api.PeerStatus, implByID map[string]string) device {
 		reportedName:      p.ReportedName,
 		icon:              deviceKindIcon(info),
 		deviceInfo:        info,
+		lanRearmID:        p.LANRearmID,
 		syncCompatibility: p.SyncCompatibility,
 		online:            p.Connected,
 		lastSeen:          formatSeen(p.LastSeen),

@@ -14,6 +14,8 @@ import { DeviceAvatar } from '@/screens/pairing/DeviceAvatar';
 import { PairingFlowModal } from '@/screens/pairing/PairingFlowModal';
 import { usePairingUIStore } from '@/screens/pairing/pairingStore';
 import {
+  bindingName,
+  lanRestoreAction,
   deviceCategory,
   deviceDisplayName,
   formatDeviceInfoLabel,
@@ -127,7 +129,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                       />
                     ),
                     title: deviceDisplayName(device),
-                    description: formatFingerprintShort(device.fingerprint),
+                    description: device.lan_request_restore ? pair('restoreLAN') : formatFingerprintShort(device.fingerprint),
                     value: pair('reviewNow'),
                     onPress: () => usePairingUIStore.getState().openManualApproval(device.id),
                   })),
@@ -317,10 +319,23 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                 }}
               />
             </AppHost>
-            {trusted.bindings?.map((binding) => (
+            {lanRestoreAction(trusted) ? (
+              <AppHost matchContents={{ vertical: true }}>
+                <AppButton
+                  title={pair('rearmLAN')}
+                  variant="tonal"
+                  fullWidth
+                  onPress={() => {
+                    setSelectedDeviceID(null);
+                    void run(() => store.restoreLAN(trusted));
+                  }}
+                />
+              </AppHost>
+            ) : null}
+            {trusted.bindings?.filter(binding => binding.state === 'authorized').map((binding) => (
               <AppHost key={binding.id} matchContents={{ vertical: true }}>
                 <AppButton
-                  title={pair(binding.sync_enabled ? 'pauseSync' : 'resumeSync')}
+                  title={bindingName(binding, pair) + ' · ' + pair(binding.sync_enabled ? 'pauseSync' : 'resumeSync')}
                   variant="tonal"
                   fullWidth
                   onPress={() =>

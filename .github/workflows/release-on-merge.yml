@@ -68,7 +68,6 @@ jobs:
           PLATFORM: ${{ steps.release.outputs.platform }}
           CHANNEL: ${{ steps.release.outputs.channel }}
           VERSION: ${{ steps.release.outputs.version }}
-          ANDROID_TRACK: ${{ steps.release.outputs.android_track }}
         run: |
           case "$PLATFORM" in
             desktop)
@@ -92,8 +91,7 @@ jobs:
                 --ref "$BASE_REF" \
                 -f channel="$CHANNEL" \
                 -f publish=true \
-                -f expected_source="$MERGE_SHA" \
-                -f play_track="$ANDROID_TRACK"
+                -f expected_source="$MERGE_SHA"
               gh workflow run release-ios.yml \
                 --repo "$GITHUB_REPOSITORY" \
                 --ref "$BASE_REF" \
@@ -107,8 +105,7 @@ jobs:
                 --ref "$BASE_REF" \
                 -f channel="$CHANNEL" \
                 -f publish=true \
-                -f expected_source="$MERGE_SHA" \
-                -f play_track="$ANDROID_TRACK"
+                -f expected_source="$MERGE_SHA"
               ;;
             ios)
               gh workflow run release-ios.yml \

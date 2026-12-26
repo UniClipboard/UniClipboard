@@ -1440,7 +1440,7 @@ func (p *quickPanelState) renderSatellite(win *mygo.Window) {
 			case multiMode:
 				p.renderMultiSatellite(k, a)
 			default:
-				p.renderPanelPreview(k, a)
+				p.renderPreviewViewport(k, a)
 			}
 		})
 	})
@@ -1578,6 +1578,24 @@ func (p *quickPanelState) renderPanelMenu(k desktopkit.Kit, a qpPalette) {
 		})
 	})
 	ui.Text(p.navigationHints(false)).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet), s.Padding(10, 12), s.NoShrink(true))
+}
+
+func (p *quickPanelState) renderPreviewViewport(k desktopkit.Kit, a qpPalette) {
+	if p.previewLayoutHeight == nil {
+		p.renderPanelPreview(k, a)
+		return
+	}
+	// Clip the final layout at the window edge. In particular, image
+	// fitting must not follow the animated viewport height.
+	height := p.previewLayoutHeight
+	body := ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Height(func() float32 {
+		return height.Get() - 2*qpSatelliteBorder
+	}))
+	desktopkit.ApplyDetailFadeMotion(body, desktopkit.DetailSwitchProgress(func() string {
+		p.observePanel()
+		return p.previewID
+	}))
+	body.Children(func() { p.renderPanelPreview(k, a) })
 }
 
 func (p *quickPanelState) renderPanelPreview(k desktopkit.Kit, a qpPalette) {

@@ -306,9 +306,12 @@ typography and glyphs as the main interface.
 `quick_panel_shortcuts.go` resolves panel actions and their visible key labels from the same profile settings each time the panel opens.
 `quick_panel_image.go` owns image fit, actual-size and bounded pan.
 `quick_panel_window.go` creates the frameless history window and a parent-owned nonfocusable mygo Flyout.
-The preview is 400 points wide; actions use the same satellite at 380 points wide.
+The preview is 400 points wide. Actions use the same satellite at 380 points wide.
+On macOS and Windows, the panel frame clock drives [preview transitions](desktop-runtime.md#main-window-decoration).
 The satellite follows the active result with an 8-point gap and delegates edge flipping to mygo.
-Search waits 300 ms. The first preview waits 500 ms; subsequent previews wait 120 ms.
+Search waits 300 ms. The first preview waits 500 ms. Subsequent native previews
+on macOS and Windows wait 16 ms for keyboard selection or 50 ms for pointer
+selection. Linux retains the 120 ms delay.
 Keyboard selection clamps at list boundaries. Hover changes the active preview without changing the keyboard selection.
 Deleting the active result selects the next result in the current view. If the deleted result was last, selection moves to the preceding result. An empty view has no active result.
 The history input handles panel commands through mygo OnTextKey, preserving input-method composition and normal copying of selected query text.

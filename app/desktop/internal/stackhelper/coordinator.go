@@ -71,14 +71,17 @@ type StartRequest struct {
 
 // Snapshot is the immutable projection of the current Floating Stack session.
 type Snapshot struct {
-	Active               bool      `json:"active"`
-	Mode                 Mode      `json:"mode,omitempty"`
-	DisplayModePref      string    `json:"display_mode_pref,omitempty"`
-	Items                []Entry   `json:"items,omitempty"`
-	Index                int       `json:"index"`
-	Capacity             int       `json:"capacity"`
-	Full                 bool      `json:"full"`
-	ShortcutsActive      bool      `json:"shortcuts_active"`
+	Active          bool    `json:"active"`
+	Mode            Mode    `json:"mode,omitempty"`
+	DisplayModePref string  `json:"display_mode_pref,omitempty"`
+	Items           []Entry `json:"items,omitempty"`
+	Index           int     `json:"index"`
+	Capacity        int     `json:"capacity"`
+	Full            bool    `json:"full"`
+	ShortcutsActive bool    `json:"shortcuts_active"`
+	// Only advertise accelerators after the session registrar accepts them.
+	PasteKey             string    `json:"paste_key,omitempty"`
+	ExitKey              string    `json:"exit_key,omitempty"`
 	ShortcutsPending     bool      `json:"-"`
 	PasteInterceptActive bool      `json:"paste_intercept_active"`
 	LastEvent            EventKind `json:"last_event,omitempty"`
@@ -228,6 +231,7 @@ type Coordinator struct {
 	stopped                 bool
 	shortcutsPending        bool
 	shortcutsActive         bool
+	pasteKey, exitKey       string
 	pasteInterceptActive    bool
 	selfAppliedIDs          map[string]time.Time
 	selfAppliedFingerprints map[string]time.Time
@@ -235,8 +239,8 @@ type Coordinator struct {
 	seenHistoryIDs map[string]struct{}
 
 	shortcutQueued      atomic.Bool
-	registeredKeys      []string // UI main thread only
-	unregisterIntercept func()   // UI main thread only
+	registeredKeys      []sessionKey // UI main thread only
+	unregisterIntercept func()       // UI main thread only
 }
 
 // New constructs a Floating Stack Coordinator.
@@ -861,6 +865,8 @@ func (c *Coordinator) snapshotLocked() Snapshot {
 		Capacity:             c.capacity,
 		Full:                 len(c.items) >= c.capacity,
 		ShortcutsActive:      c.shortcutsActive,
+		PasteKey:             c.pasteKey,
+		ExitKey:              c.exitKey,
 		ShortcutsPending:     c.active && c.shortcutsPending,
 		PasteInterceptActive: c.pasteInterceptActive,
 		LastEvent:            c.lastEvent,
@@ -884,6 +890,10 @@ func (c *Coordinator) queueShortcuts() {
 	})
 }
 
+// A key reassigned to another action needs a new callback, even if the
+// ordered list of accelerator strings did not change.
+type sessionKey struct{ key, action string }
+
 func (c *Coordinator) applyShortcuts() {
 	c.mu.Lock()
 	wantActive := c.active && !c.stopped
@@ -895,76 +905,74 @@ func (c *Coordinator) applyShortcuts() {
 
 	if !wantActive {
 		c.unregisterAllShortcuts()
-		c.setShortcutsActive(false)
+		c.publishRegisteredKeys(nil)
 		return
 	}
 	sc := c.shortcutsFn()
 	if len(sc.Prev) == 0 && len(sc.Next) == 0 && len(sc.Paste) == 0 && len(sc.Exit) == 0 {
 		// Platform (e.g. Wayland) has no session shortcut bindings; fall back to control bar.
 		c.unregisterAllShortcuts()
-		c.setShortcutsActive(false)
+		c.publishRegisteredKeys(nil)
 		return
 	}
 
 	type binding struct {
-		key string
-		fn  func()
+		sessionKey
+		fn func()
 	}
 	var desired []binding
 	seen := make(map[string]bool, len(sc.Prev)+len(sc.Next)+len(sc.Paste)+len(sc.Exit))
-	addGroup := func(keys []string, fn func()) {
+	addGroup := func(action string, keys []string, fn func()) {
 		for _, k := range keys {
 			if k == "" || seen[k] {
 				continue
 			}
 			seen[k] = true
-			desired = append(desired, binding{key: k, fn: fn})
+			desired = append(desired, binding{sessionKey{k, action}, fn})
 		}
 	}
 	// Only grab Prev/Next navigation keys when at least 2 items are queued so
 	// single-modifier chords like Shift+Arrows do not interfere while empty or on the last card.
 	if itemCount >= 2 {
-		addGroup(sc.Prev, func() { c.Prev() })
-		addGroup(sc.Next, func() { c.Next() })
+		addGroup(desktopkeys.StackPrev, sc.Prev, func() { c.Prev() })
+		addGroup(desktopkeys.StackNext, sc.Next, func() { c.Next() })
 	}
-	addGroup(sc.Paste, func() { go func() { _ = c.PasteCurrent(context.Background()) }() })
-	addGroup(sc.Exit, func() { c.Exit() })
+	addGroup(desktopkeys.StackPaste, sc.Paste, func() { go func() { _ = c.PasteCurrent(context.Background()) }() })
+	addGroup(desktopkeys.StackExit, sc.Exit, func() { c.Exit() })
 
-	desiredKeys := make([]string, len(desired))
+	desiredKeys := make([]sessionKey, len(desired))
 	for i, b := range desired {
-		desiredKeys[i] = b.key
+		desiredKeys[i] = b.sessionKey
 	}
 	if slices.Equal(c.registeredKeys, desiredKeys) {
-		c.setShortcutsActive(len(desiredKeys) > 0)
+		c.publishRegisteredKeys(desiredKeys)
 		return
 	}
 
 	c.unregisterAllShortcuts()
 	registrar := c.currentRegistrar()
 	if registrar == nil {
-		c.setShortcutsActive(false)
+		c.publishRegisteredKeys(nil)
 		return
 	}
-	var added []string
-	for _, b := range desired {
+	for i, b := range desired {
 		if err := registrar.Register(b.key, b.fn); err != nil {
-			c.unregisterKeys(added)
-			c.setShortcutsActive(false)
+			c.unregisterKeys(desiredKeys[:i])
+			c.publishRegisteredKeys(nil)
 			return
 		}
-		added = append(added, b.key)
 	}
 
 	c.mu.Lock()
 	stillActive := c.active && !c.stopped
 	c.mu.Unlock()
 	if !stillActive {
-		c.unregisterKeys(added)
-		c.setShortcutsActive(false)
+		c.unregisterKeys(desiredKeys)
+		c.publishRegisteredKeys(nil)
 		return
 	}
-	c.registeredKeys = added
-	c.setShortcutsActive(len(added) > 0)
+	c.registeredKeys = desiredKeys
+	c.publishRegisteredKeys(desiredKeys)
 }
 
 func (c *Coordinator) syncPasteIntercept(want bool) {
@@ -1018,17 +1026,34 @@ func (c *Coordinator) unregisterAllShortcuts() {
 	c.registeredKeys = nil
 }
 
-func (c *Coordinator) unregisterKeys(keys []string) {
+func (c *Coordinator) unregisterKeys(keys []sessionKey) {
 	registrar := c.currentRegistrar()
 	for _, key := range keys {
-		registrar.Unregister(key)
+		registrar.Unregister(key.key)
 	}
 }
 
-func (c *Coordinator) setShortcutsActive(active bool) {
+func (c *Coordinator) publishRegisteredKeys(keys []sessionKey) {
+	active := len(keys) > 0
+	var paste, exit string
+	if runtime.GOOS == "darwin" {
+		for _, k := range keys {
+			switch k.action {
+			case desktopkeys.StackPaste:
+				if paste == "" {
+					paste = k.key
+				}
+			case desktopkeys.StackExit:
+				if exit == "" {
+					exit = k.key
+				}
+			}
+		}
+	}
 	c.mu.Lock()
 	// A failed first attempt must also publish the fallback bar.
-	changed := c.shortcutsPending || c.shortcutsActive != active
+	changed := c.shortcutsPending || c.shortcutsActive != active || c.pasteKey != paste || c.exitKey != exit
+	c.pasteKey, c.exitKey = paste, exit
 	c.shortcutsPending = false
 	c.shortcutsActive = active
 	var snap Snapshot

@@ -8,6 +8,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -434,13 +435,17 @@ func renderPrimaryAction(primary api.CueActionItem, shortcut string, pal Palette
 		Children(func() {
 			renderActionLabel(primary, white, 500)
 			if badge := cuehelper.FormatShortcutBadge(shortcut); badge != "" {
-				ui.Row().Key("keycap").
-					Style(style.Padding(2, 6, 2, 6), style.Radius(999), style.Background(pal.KeycapBg), style.BorderWidth(1),
-						style.BorderColor(pal.KeycapBorder), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
-					Children(func() {
-						ui.Text(badge).Key("keycap-txt").
-							Style(style.Font("monospace"), style.FontSize(10.5), style.FontWeight(500), style.TextColor(white), style.SingleLine(true))
-					})
+				if keycap.Mac {
+					ui.Text(badge).Key("keycap-txt").Style(style.FontSize(11), style.TextColor(white.Alpha(.88)), style.SingleLine(true))
+				} else {
+					ui.Row().Key("keycap").
+						Style(style.Padding(2, 6, 2, 6), style.Radius(999), style.Background(pal.KeycapBg), style.BorderWidth(1),
+							style.BorderColor(pal.KeycapBorder), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
+						Children(func() {
+							ui.Text(badge).Key("keycap-txt").
+								Style(style.Font("monospace"), style.FontSize(10.5), style.FontWeight(500), style.TextColor(white), style.SingleLine(true))
+						})
+				}
 			}
 		})
 }

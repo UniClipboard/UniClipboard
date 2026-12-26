@@ -10541,12 +10541,26 @@
     "ru": "Нет записей с меткой «%s»",
     "de": "Noch keine Einträge mit dem Tag „%s“"
   },
-  "选中任意历史条目后按 T 添加「%s」标签，相关内容会自动归集在这里。": {
-    "en": "Select any item and press T to add the \"%s\" tag; matching items will appear here.",
-    "ja": "履歴を選択して T キーで「%s」タグを付けると、関連する項目がここにまとまります。",
-    "pt-BR": "Selecione qualquer item e pressione T para adicionar a etiqueta \"%s\".",
-    "ru": "Выберите запись и нажмите T, чтобы добавить метку «%s».",
-    "de": "Wähle einen Verlaufseintrag aus und drücke T, um den Tag „%s“ hinzuzufügen. Passende Einträge werden hier gesammelt."
+  "选中任意历史条目后按 %s 添加「%s」标签，相关内容会自动归集在这里。": {
+    "en": "Select any item and press %s to add the \"%s\" tag; matching items will appear here.",
+    "ja": "履歴を選択して %s キーで「%s」タグを付けると、関連する項目がここにまとまります。",
+    "pt-BR": "Selecione qualquer item e pressione %s para adicionar a etiqueta \"%s\".",
+    "ru": "Выберите запись и нажмите %s, чтобы добавить метку «%s».",
+    "de": "Wähle einen Verlaufseintrag aus und drücke %s, um den Tag „%s“ hinzuzufügen. Passende Einträge werden hier gesammelt."
+  },
+  "选中历史条目后点击工具栏星标，即可将其收藏。": {
+    "en": "Select a history item and click the star in the toolbar to add it to Favorites.",
+    "ja": "履歴を選択してツールバーの星をクリックすると、お気に入りに追加できます。",
+    "pt-BR": "Selecione um item do histórico e clique na estrela na barra de ferramentas para adicioná-lo aos favoritos.",
+    "ru": "Выберите запись и нажмите на звёздочку на панели инструментов, чтобы добавить её в избранное.",
+    "de": "Wähle einen Verlaufseintrag aus und klicke auf den Stern in der Symbolleiste, um ihn zu den Favoriten hinzuzufügen."
+  },
+  "添加「%s」标签后，相关条目会显示在这里。": {
+    "en": "Items tagged “%s” will appear here.",
+    "ja": "「%s」タグを付けた項目がここに表示されます。",
+    "pt-BR": "Os itens com a etiqueta “%s” aparecerão aqui.",
+    "ru": "Здесь появятся записи с меткой «%s».",
+    "de": "Einträge mit dem Tag „%s“ erscheinen hier."
   },
   "管理标签…": {
     "en": "Manage tags…",
@@ -18262,12 +18276,12 @@
     "ru": "Временно перехватывать системную вставку",
     "de": "Systemtaste zum Einfügen vorübergehend übernehmen"
   },
-  "悬浮队列非空时按 ⌘V / Ctrl+V 直接顺序粘贴，空栈或退出自动恢复；关闭后仅使用专用粘贴键。": {
-    "en": "While items are queued, pressing ⌘V / Ctrl+V pastes sequentially and restores automatically when empty or exited; turn off to use only the dedicated paste shortcut.",
-    "ja": "キューに項目がある間は ⌘V / Ctrl+V で順次貼り付けし、空になるか終了すると自動復帰します。オフにすると専用ショートカットのみ使用します。",
-    "pt-BR": "Com itens na fila, ⌘V / Ctrl+V cola em sequência e restaura ao esvaziar ou sair; desative para usar apenas o atalho dedicado.",
-    "ru": "Пока очередь не пуста, ⌘V / Ctrl+V вставляет по порядку и автоматически возвращается при опустошении или выходе; отключите, чтобы использовать только выделенную клавишу.",
-    "de": "Solange die Warteschlange nicht leer ist, fügt ⌘V / Ctrl+V die Inhalte der Reihe nach ein. Bei leerer Warteschlange oder beim Beenden wird die Taste automatisch wiederhergestellt. Deaktiviere diese Option, um nur den speziellen Einfüge-Kurzbefehl zu verwenden."
+  "悬浮队列非空时按 %s 直接顺序粘贴，空栈或退出自动恢复；关闭后仅使用专用粘贴键。": {
+    "en": "While items are queued, pressing %s pastes sequentially and restores automatically when empty or exited; turn off to use only the dedicated paste shortcut.",
+    "ja": "キューに項目がある間は %s で順次貼り付けし、空になるか終了すると自動復帰します。オフにすると専用ショートカットのみ使用します。",
+    "pt-BR": "Com itens na fila, %s cola em sequência e restaura ao esvaziar ou sair; desative para usar apenas o atalho dedicado.",
+    "ru": "Пока очередь не пуста, %s вставляет по порядку и автоматически возвращается при опустошении или выходе; отключите, чтобы использовать только выделенную клавишу.",
+    "de": "Solange die Warteschlange nicht leer ist, fügt %s die Inhalte der Reihe nach ein. Bei leerer Warteschlange oder beim Beenden wird die Taste automatisch wiederhergestellt. Deaktiviere diese Option, um nur den speziellen Einfüge-Kurzbefehl zu verwenden."
   },
   "悬浮形态：切换到底部固定胶囊": {
     "en": "Floating style: switch to pinned capsule",
@@ -18346,12 +18360,12 @@
     "ru": "Мышь",
     "de": "Mausbedienung"
   },
-  "堆叠卡片贴近鼠标移动，点击目标框按 ⌘V / Ctrl+V 顺序粘贴。": {
-    "en": "Stacked cards follow the pointer; click a target field and press ⌘V / Ctrl+V to paste in order.",
-    "ja": "スタックカードがカーソルに追従し、入力欄をクリックして ⌘V / Ctrl+V で順次貼り付けします。",
-    "pt-BR": "Cartões empilhados seguem o cursor; clique no campo e pressione ⌘V / Ctrl+V para colar em ordem.",
-    "ru": "Стопка карточек следует за курсором; нажмите на поле и вставьте по порядку с ⌘V / Ctrl+V.",
-    "de": "Die gestapelten Karten folgen dem Mauszeiger. Klicke auf das gewünschte Eingabefeld und drücke ⌘V / Ctrl+V, um die Inhalte der Reihe nach einzufügen."
+  "堆叠卡片贴近鼠标移动，点击目标框按 %s 顺序粘贴。": {
+    "en": "Stacked cards follow the pointer; click a target field and press %s to paste in order.",
+    "ja": "スタックカードがカーソルに追従し、入力欄をクリックして %s で順次貼り付けします。",
+    "pt-BR": "Cartões empilhados seguem o cursor; clique no campo e pressione %s para colar em ordem.",
+    "ru": "Стопка карточек следует за курсором; нажмите на поле и вставьте по порядку с %s.",
+    "de": "Die gestapelten Karten folgen dem Mauszeiger. Klicke auf das gewünschte Eingabefeld und drücke %s, um die Inhalte der Reihe nach einzufügen."
   },
   "底部固定胶囊": {
     "en": "Pinned capsule",
@@ -18367,12 +18381,12 @@
     "ru": "Клавиатура",
     "de": "Tastaturbedienung"
   },
-  "固定在屏幕底部居中，Tab 切换焦点 + ⌘V / Ctrl+V 顺序粘贴。": {
-    "en": "Anchored at the bottom center; move focus with Tab and paste sequentially with ⌘V / Ctrl+V.",
-    "ja": "画面下部中央に固定され、Tab でフォーカス移動し ⌘V / Ctrl+V で順次貼り付けします。",
-    "pt-BR": "Fixada na base da tela; navegue com Tab e cole em sequência com ⌘V / Ctrl+V.",
-    "ru": "Закреплена внизу по центру; переключайтесь через Tab и вставляйте по порядку с ⌘V / Ctrl+V.",
-    "de": "Unten mittig fixiert; wechsle mit Tab den Fokus und füge die Inhalte mit ⌘V / Ctrl+V der Reihe nach ein."
+  "固定在屏幕底部居中，Tab 切换焦点 + %s 顺序粘贴。": {
+    "en": "Anchored at the bottom center; move focus with Tab and paste sequentially with %s.",
+    "ja": "画面下部中央に固定され、Tab でフォーカス移動し %s で順次貼り付けします。",
+    "pt-BR": "Fixada na base da tela; navegue com Tab e cole em sequência com %s.",
+    "ru": "Закреплена внизу по центру; переключайтесь через Tab и вставляйте по порядку с %s.",
+    "de": "Unten mittig fixiert; wechsle mit Tab den Fokus und füge die Inhalte mit %s der Reihe nach ein."
   },
   "快捷操作": {
     "en": "Quick Actions",

@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 )
 
 type SearchFieldToken struct {
@@ -429,6 +430,10 @@ func (k Kit) unifiedSearchSurface(row, input ui.Element, filterOpen func() bool)
 }
 
 func (k Kit) searchShortcutHint(p TokenSearchFieldProps, pal fldPal) {
+	if keycap.Mac {
+		ui.Text(keycap.Compact(p.ShortcutHint)).Key("hint").Style(s.FontSize(11.5), s.TextColor(pal.hint), s.SingleLine(true), s.NoShrink(true))
+		return
+	}
 	if !p.Unified {
 		ui.Text(p.ShortcutHint).Key("hint").Style(s.FontSize(pal.size-2), s.TextColor(pal.hint))
 		return
@@ -488,7 +493,7 @@ func (k Kit) collapsedSearch(p TokenSearchFieldProps, active func() bool, filter
 					return s.Of(s.Width(28), s.TextColor(k.Color("foreground-icon-secondary")),
 						s.Hover(s.Background(hoverBg), s.TextColor(fg)), s.Pressed(s.Background(pressBg), s.TextColor(fg)))
 				}))
-		button.Tooltip(func() string {
+		tipText := func() string {
 			if hasActive() {
 				tip := p.ActiveTooltip
 				if p.ReadActiveTooltip != nil {
@@ -502,7 +507,16 @@ func (k Kit) collapsedSearch(p TokenSearchFieldProps, active func() bool, filter
 				return p.Label + " (" + p.ShortcutHint + ")"
 			}
 			return p.Label
-		}).OnClick(p.OnExpand)
+		}
+		if keycap.Mac && p.ShortcutHint != "" {
+			ui.TooltipBase(button, tipText, func(tip ui.Element) {
+				k.tooltipSurface(tip)
+				tip.Children(func() { ui.DynamicOn(tipText, func(text string) { k.tooltipLabel(text, p.ShortcutHint) }) })
+			})
+		} else {
+			button.Tooltip(tipText)
+		}
+		button.OnClick(p.OnExpand)
 		if p.Disabled {
 			button.Style(s.Opacity(.35))
 		}

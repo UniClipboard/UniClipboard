@@ -8,6 +8,8 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 )
 
 type ActionBarProps struct {
@@ -543,9 +545,13 @@ func (k Kit) renderDockCopyContent(copiedLabel, copyLabel string, p ActionDockPr
 		k.Icon(IconCopy, 14).Style(style.TextColor(ink), style.NoShrink(true))
 		k.native().Text(copyLabel, "body-2-medium").Style(style.TextColor(ink), style.SingleLine(true))
 		if p.CopyShortcut != "" {
-			ui.Box().Key("kbd").Style(style.Padding(1, 5), style.Radius(5), style.Background(ink.Alpha(.18)), style.NoShrink(true)).Children(func() {
-				k.native().Text(p.CopyShortcut, "caption-2-medium").Style(style.TextColor(ink.Alpha(.90)), style.SingleLine(true))
-			})
+			if keycap.Mac {
+				ui.Text(keycap.Compact(p.CopyShortcut)).Style(style.FontSize(12), style.TextColor(ink.Alpha(.88)), style.SingleLine(true))
+			} else {
+				ui.Box().Key("kbd").Style(style.Padding(1, 5), style.Radius(5), style.Background(ink.Alpha(.18)), style.NoShrink(true)).Children(func() {
+					k.native().Text(p.CopyShortcut, "caption-2-medium").Style(style.TextColor(ink.Alpha(.90)), style.SingleLine(true))
+				})
+			}
 		}
 	}
 	if p.ReadCopied != nil {

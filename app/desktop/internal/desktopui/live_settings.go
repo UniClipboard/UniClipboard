@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
@@ -645,13 +646,13 @@ func (d *viewState) quickPanelShortcutSettings(k desktopkit.Kit, cfg *config.Con
 		d.quickPanelShortcutPresetRow(k, cfg, save)
 		altLabel := "Option / Alt"
 		if runtime.GOOS == "darwin" {
-			altLabel = "Option"
+			altLabel = nativekey.DisplayLabel("Alt")
 		}
 		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label: d.tr("双击修饰键打开快捷面板"),
 		}, nil, func() {
 			k.Select(desktopkit.SelectProps{
-				Label: d.tr("双击修饰键打开快捷面板"), Value: settingsValue(cfg.Desktop.QuickPanelDoubleTap, func(next string) {
+				Shortcut: true, Label: d.tr("双击修饰键打开快捷面板"), Value: settingsValue(cfg.Desktop.QuickPanelDoubleTap, func(next string) {
 					if l.busy {
 						return
 					}
@@ -660,7 +661,7 @@ func (d *viewState) quickPanelShortcutSettings(k desktopkit.Kit, cfg *config.Con
 				}), Disabled: l.showBusy(),
 				Items: []desktopkit.SelectItem{
 					{Value: "", Label: d.tr("关闭")}, {Value: "alt", Label: altLabel},
-					{Value: "control", Label: "Ctrl"}, {Value: "meta", Label: "Command / Win / Super"},
+					{Value: "control", Label: nativekey.DisplayLabel("Ctrl")}, {Value: "meta", Label: shortcutText("⌘", "Command / Win / Super")},
 				},
 			})
 		}).Key("double-tap")
@@ -804,8 +805,9 @@ func (d *viewState) floatingStackSettings(k desktopkit.Kit, cfg *config.Config, 
 		if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 			interceptOn := cfg.Desktop.Stack.InterceptPasteOrDefault()
 			k.SettingsRow(desktopkit.SettingsRowProps{
-				Label:       d.tr("临时接管系统粘贴键"),
-				Description: d.tr("悬浮队列非空时按 ⌘V / Ctrl+V 直接顺序粘贴，空栈或退出自动恢复；关闭后仅使用专用粘贴键。"),
+				Label: d.tr("临时接管系统粘贴键"),
+
+				Description: fmt.Sprintf(d.tr("悬浮队列非空时按 %s 直接顺序粘贴，空栈或退出自动恢复；关闭后仅使用专用粘贴键。"), shortcutText("⌘V", "⌘V / Ctrl+V")),
 			}, nil, func() {
 				k.Switch(settingsValue(interceptOn, func(next bool) {
 					if l.busy {
@@ -846,7 +848,8 @@ func (d *viewState) actionCueSettings(k desktopkit.Kit, cfg *config.Config, save
 			Description: d.tr("仅在轻提示可见期间临时生效，消失后立即释放。"),
 		}, nil, func() {
 			k.Select(desktopkit.SelectProps{
-				Label: d.tr("临时触发快捷键"),
+				Shortcut: true,
+				Label:    d.tr("临时触发快捷键"),
 				Value: settingsValue(cueKey, func(next string) {
 					if l.busy {
 						return
@@ -927,9 +930,9 @@ func (d *viewState) quickPanelShortcutPresetRow(k desktopkit.Kit, cfg *config.Co
 		}
 		items := []desktopkit.SelectItem{
 			{Value: "Ctrl+Alt+V", Label: nativekey.DisplayLabel("Ctrl+Alt+V")},
-			{Value: "Cmd+Ctrl+V", Label: "Command+Ctrl+V"},
-			{Value: "Ctrl+`", Label: "Ctrl+`"},
-			{Value: "CmdOrCtrl+Shift+Space", Label: "Command/Ctrl+Shift+Space"},
+			{Value: "Cmd+Ctrl+V", Label: shortcutText(keycap.Bindings([]string{"Cmd+Ctrl+V"}), "Command+Ctrl+V")},
+			{Value: "Ctrl+`", Label: nativekey.DisplayLabel("Ctrl+`")},
+			{Value: "CmdOrCtrl+Shift+Space", Label: shortcutText("Command+Shift+Space", "Command/Ctrl+Shift+Space")},
 		}
 		if runtime.GOOS == "windows" {
 			items = append(items, desktopkit.SelectItem{Value: "Win+V", Label: "Win+V"})
@@ -937,7 +940,8 @@ func (d *viewState) quickPanelShortcutPresetRow(k desktopkit.Kit, cfg *config.Co
 		items = append(items, desktopkit.SelectItem{Value: "", Label: d.tr("关闭")})
 		preset := cfg.Desktop.QuickPanelShortcutForPlatform()
 		k.Select(desktopkit.SelectProps{
-			Label: d.tr("全局快捷键"),
+			Label:    d.tr("全局快捷键"),
+			Shortcut: true,
 			Value: settingsValue(preset, func(next string) {
 				if l.busy {
 					return

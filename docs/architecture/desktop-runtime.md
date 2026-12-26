@@ -876,9 +876,27 @@ Settings > Sync preserves the cross-network file limit menu and keyboard focus
 when unrelated settings refresh. Selecting a limit updates the latest configuration
 so the save preserves other changes.
 
-On macOS, shortcut labels, the Quick Panel double-tap selector and action
-Cue badges show `Option` for the Alt key. Stored bindings and shortcut
-registration keep their original values.
+On macOS, Desktop uses `internal/keycap` to format shortcuts. Control and
+Option appear as `⌃` and `⌥`. Settings, shortcut recording and the action
+menu show a separate cap for each physical key. A slash separates alternative
+bindings and an arrow separates successive strokes. Each binding opens its
+own editor. The plus button adds a binding. Buttons, search fields and
+explanatory text use compact labels. The controls retain their accessible
+names and keyboard behavior.
+
+Setup and empty History use the first configured Quick Panel binding, including
+a hold duration. They use the platform preset only when there is no override.
+An explicitly empty binding list suppresses the hint. Setup refreshes its
+examples on settings changes. Quick Panel resolves its hints and commands
+from the same snapshot. Holding Command reveals the remaining keys for
+Command-prefixed result shortcuts. Image tiles use a contrasting backing.
+Unbound results have no hint.
+
+The Stack coordinator publishes the first registered paste and exit
+accelerators in its private window snapshot. It refreshes them on binding
+changes and clears them on registration failure. A live system paste
+interceptor takes precedence for the paste hint. Native Cue uses the
+configured trigger without loading the view toolkit.
 
 Settings > Quick Panel keeps the double-click and position menus open through
 unrelated background refreshes. Both controls save against the latest configuration

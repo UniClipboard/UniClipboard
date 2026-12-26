@@ -3,7 +3,6 @@ package desktopui
 import (
 	"fmt"
 	"maps"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -13,7 +12,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	localconfig "github.com/uniclipboard/unic/internal/localconfig"
@@ -98,59 +97,10 @@ func (s *shortcutSequence) match(stroke shortcutStroke, commands []shortcutComma
 	return shortcutCommand{}, false
 }
 
-var shortcutModReplacer = newShortcutModReplacer()
-
-func newShortcutModReplacer() *strings.Replacer {
-	super := "Super+"
-	if ui.Cmd == ui.Super {
-		super = "⌘"
-	} else if runtime.GOOS == "windows" {
-		super = "Win+"
-	}
-	return strings.NewReplacer("ctrl+", "Ctrl+", "alt+", nativekey.DisplayLabel("Alt+"), "shift+", "Shift+", "super+", super)
-}
-
-func formatShortcutBindings(values []string) string {
-	labels := make([]string, 0, len(values))
-	for _, value := range values {
-		normalized, err := desktopkeys.Normalize(value)
-		if err != nil {
-			labels = append(labels, value)
-			continue
-		}
-		strokes := strings.Fields(desktopkeys.Physical(normalized))
-		for i, stroke := range strokes {
-			stroke = desktopkeys.Accelerator(stroke)
-			at := strings.LastIndexByte(stroke, '+') + 1
-			key := stroke[at:]
-			switch key {
-			case "pageup":
-				key = "Page Up"
-			case "pagedown":
-				key = "Page Down"
-			case "left":
-				key = "←"
-			case "right":
-				key = "→"
-			case "up":
-				key = "↑"
-			case "down":
-				key = "↓"
-			default:
-				key = strings.ToUpper(key[:1]) + key[1:]
-			}
-			stroke = shortcutModReplacer.Replace(stroke[:at]) + key
-			strokes[i] = stroke
-		}
-		labels = append(labels, strings.Join(strokes, " "))
-	}
-	return strings.Join(labels, " / ")
-}
-
 func shortcutHint(overrides map[string][]string, id string) string {
 	for _, action := range desktopkeys.ActionsForPlatform() {
 		if action.ID == id {
-			return formatShortcutBindings(desktopkeys.Bindings(overrides, action))
+			return keycap.Bindings(desktopkeys.Bindings(overrides, action))
 		}
 	}
 	return ""
@@ -437,20 +387,10 @@ func (d *viewState) editShortcuts(k desktopkit.Kit, cfg *localconfig.Config, com
 	})
 }
 
-func panelToggleBindings(desktop *localconfig.Desktop) []string {
-	if keys, ok := desktop.Shortcuts[desktopkeys.TogglePanel]; ok {
-		return keys
-	}
-	if preset := desktop.QuickPanelShortcutForPlatform(); preset != "" {
-		return []string{preset}
-	}
-	return nil
-}
-
 func (d *viewState) shortcutSettingsRow(k desktopkit.Kit, cfg *localconfig.Config, action desktopkeys.Action, actionConflicts []string, conflictKeys map[string]bool, commit func()) {
 	keys := desktopkeys.Bindings(cfg.Desktop.Shortcuts, action)
 	if action.ID == desktopkeys.TogglePanel {
-		keys = panelToggleBindings(&cfg.Desktop)
+		keys = keycap.PanelBindings(&cfg.Desktop)
 	}
 	rowProps := desktopkit.SettingsRowProps{Label: d.tr(action.Label)}
 	var labelExtra func()
@@ -461,6 +401,9 @@ func (d *viewState) shortcutSettingsRow(k desktopkit.Kit, cfg *localconfig.Confi
 			settingsPill(k, d.tr("注册冲突"), desktopkit.StatusCritical, true, false)
 		}
 		rowProps.Description = d.shortcutConflictDescription(keys, actionConflicts, conflictKeys)
+		if keycap.Mac && len(keys) == 1 && !isShortcutHold(keys[0]) {
+			rowProps.Description = ""
+		}
 	}
 	k.SettingsRow(rowProps, labelExtra, func() {
 		d.renderShortcutChips(k, cfg, action, keys, actionConflictKeys, commit)
@@ -500,7 +443,7 @@ func (d *viewState) shortcutConflictDescription(keys, actionConflicts []string, 
 	if slices.ContainsFunc(actionConflicts, isShortcutHold) {
 		return d.tr("无法监听长按。请检查系统权限和桌面会话。")
 	}
-	badText := formatShortcutBindings(actionConflicts)
+	badText := keycap.Compact(keycap.Bindings(actionConflicts))
 	if len(okKeys) > 0 {
 		return fmt.Sprintf(d.tr("%s 已被其他应用占用，当前未生效（%s 正常生效）。"), badText, strings.Join(okKeys, " / "))
 	}
@@ -557,10 +500,23 @@ func mergeShortcutBinding(existing []string, index int, value string) []string {
 func (d *viewState) renderShortcutChipButton(k desktopkit.Kit, cfg *localconfig.Config, action desktopkeys.Action, label string, keys []string, index int, conflict bool, commit func()) {
 	editor := &d.shortcutEditor
 	props := desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Label: d.tr("录制快捷键") + " " + label, Disabled: d.live.showBusy()}
-	if conflict {
+	if conflict && !keycap.Mac {
 		props.Variant = desktopkit.Destructive
+	} else if keycap.Mac && len(keys) > 0 {
+		props.Variant = desktopkit.Subtle
+	}
+	if keycap.Mac && index >= 0 {
+		ink := k.Color("text-primary")
+		if conflict {
+			ink = k.Color("text-error-primary")
+		}
+		props.Content = func() { d.bindingKeycaps(keys[index], ink) }
 	}
 	btn := k.Button(label, props)
+	if props.Variant == desktopkit.Subtle {
+		// Keep the same hit target and row height as the disabled and conflict states.
+		btn.Style(style.Height(32), style.MinWidth(32), style.Padding(0, 4))
+	}
 	btn.OnClick(func() {
 		if d.live.busy {
 			return
@@ -571,6 +527,14 @@ func (d *viewState) renderShortcutChipButton(k desktopkit.Kit, cfg *localconfig.
 	if editor.id == action.ID && editor.index == index {
 		d.recordShortcut(k, cfg, keys, btn, commit)
 	}
+}
+
+func (d *viewState) bindingKeycaps(binding string, ink style.Color) {
+	if hold, _ := desktopkeys.ParseHold(binding); hold.Key != "" {
+		keycap.Inline(d.tr("长按 %s %s 秒"), keycap.HoldKey(hold.Key), keycap.Seconds(hold.Duration), ink)
+		return
+	}
+	keycap.Draw(d.shortcutLabel(binding), ink)
 }
 
 func (d *viewState) renderShortcutChips(k desktopkit.Kit, cfg *localconfig.Config, action desktopkeys.Action, keys []string, conflictKeys map[string]bool, commit func()) {
@@ -590,7 +554,16 @@ func (d *viewState) renderShortcutChips(k desktopkit.Kit, cfg *localconfig.Confi
 			label := d.shortcutLabel(binding)
 			isConflict := conflictKeys[shortcutBindingKey(binding)]
 
-			d.renderShortcutChipButton(k, cfg, action, label, keys, i, isConflict, commit)
+			render := func() { d.renderShortcutChipButton(k, cfg, action, label, keys, i, isConflict, commit) }
+			if keycap.Mac && i > 0 {
+				// Keep the separator with its binding when a long row wraps.
+				ui.Row().Style(style.Align(style.Center), style.Gap(6), style.NoShrink(true)).Children(func() {
+					ui.Text("/").Style(style.FontSize(13), style.TextColor(k.Color("text-secondary"))).AccessHidden(true)
+					render()
+				})
+			} else {
+				render()
+			}
 		}
 		if len(keys) < 8 {
 			d.renderShortcutChipButton(k, cfg, action, "+", keys, -1, false, commit)
@@ -760,7 +733,11 @@ func (d *viewState) applyShortcut(cfg *localconfig.Config, id string, keys []str
 }
 
 func recordedShortcutKey(k desktopkit.Kit, stroke string) {
+	if keycap.Mac {
+		keycap.Draw(keycap.Bindings([]string{stroke}), k.ControlInk())
+		return
+	}
 	ui.Row().Style(style.Height(26), style.Padding(0, 8, 0, 8), style.Radius(5), style.BorderWidth(1), style.BorderColor(k.Color("border-button-default")), style.Background(k.SubtleCardSurface()), style.Align(style.Center)).Children(func() {
-		ui.Text(formatShortcutBindings([]string{stroke})).Style(style.FontSize(12), style.FontWeight(600), style.SingleLine(true))
+		ui.Text(keycap.Bindings([]string{stroke})).Style(style.FontSize(12), style.FontWeight(600), style.SingleLine(true))
 	})
 }

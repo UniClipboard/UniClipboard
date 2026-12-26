@@ -5,6 +5,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 )
 
 type SearchSuggestion struct {
@@ -75,7 +77,20 @@ func (k Kit) fldSuggestions(list func() []SearchSuggestion, cfg suggestCfg) {
 		})
 	})
 	if cfg.footer != "" {
-		ui.Text(cfg.footer).Key("footer").Style(s.FontSize(pal.size-2), s.TextColor(pal.fg2), s.Padding(6, 10, 2))
+		if keycap.Mac {
+			ui.Row().Key("footer").Style(s.Padding(6, 10, 2), s.Wrap(true), s.Align(s.Center), s.GapX(12), s.GapY(3)).Children(func() {
+				for i, hint := range strings.Split(cfg.footer, " · ") {
+					render := func() { ui.Text(hint).Style(s.FontSize(pal.size-2), s.TextColor(pal.fg2)) }
+					if !cfg.dots && i == 1 && cfg.feedback != nil {
+						ui.Show(func() bool { return cfg.feedback() == "" }, render)
+					} else {
+						render()
+					}
+				}
+			})
+		} else {
+			ui.Text(cfg.footer).Key("footer").Style(s.FontSize(pal.size-2), s.TextColor(pal.fg2), s.Padding(6, 10, 2))
+		}
 	}
 }
 

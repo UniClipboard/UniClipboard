@@ -16,6 +16,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
@@ -73,7 +74,7 @@ func scenarioQuickPanel(t *testing.T) {
 		d := newFixtureDesktop(t, "settings", "light")
 		d.settings.Value = "shortcuts"
 		tt := ui.NewTester(func() { d.view() }, 900, 650)
-		label := d.tr("录制快捷键") + " " + formatShortcutBindings([]string{"mod+c"})
+		label := d.tr("录制快捷键") + " " + keycap.Bindings([]string{"mod+c"})
 		for range 24 {
 			if b, ok := tt.AccessByRole(ui.RoleButton, label); ok && b.Bounds.Y > 80 && b.Bounds.Y < 430 {
 				break
@@ -126,11 +127,25 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Fatal("multi-select dismissal changed")
 		}
 		captureLiveFrame(t, panel, "view-shortcut-panel")
+		if runtime.GOOS == "darwin" {
+			panel.HoldModifiers(ui.Cmd)
+			if !panel.HasExactText("G") || panel.HasExactText("1") {
+				t.Fatal("result hint ignored custom Command+G")
+			}
+			captureLiveFrame(t, panel, "result-remapped")
+			panel.HoldModifiers(0)
+		}
 		panel.Key(ui.Cmd, ui.KeyK)
 		width, height := p.satelliteSize()
 		menu := ui.NewTesterWith(p.satellite, float32(width), float32(height), ui.TesterOptions{Dark: true})
 		captureLiveFrame(t, menu, "view-shortcut-menu")
-		if !slices.Contains(menu.Texts(), formatShortcutBindings(keys["quickPanel.copy"])) {
+		if runtime.GOOS == "darwin" {
+			texts := menu.Texts()
+			at := slices.Index(texts, "J")
+			if at < 1 || at+4 > len(texts) || !slices.Equal(texts[at-1:at+4], []string{"⌘", "J", "→", "⌘", "C"}) {
+				t.Fatalf("expected separate keys in both copy strokes: %q", texts)
+			}
+		} else if !slices.Contains(menu.Texts(), keycap.Bindings(keys["quickPanel.copy"])) {
 			t.Fatal("copy hint does not show recorded sequence")
 		}
 		panel.Key(0, ui.KeyEscape)
@@ -151,7 +166,7 @@ func scenarioQuickPanel(t *testing.T) {
 		view.Key(ui.Ctrl, ui.KeySpace)
 		wantPreview := "Alt+Space"
 		if runtime.GOOS == "darwin" {
-			wantPreview = "Option+Space"
+			wantPreview = "⌥+Space"
 		}
 		if got := legacy.hint("quickPanel.preview"); legacy.menu != "main" || got != wantPreview {
 			t.Fatalf("existing binding opened menu %q with preview hint %q, want main and %q", legacy.menu, got, wantPreview)
@@ -164,7 +179,7 @@ func scenarioQuickPanel(t *testing.T) {
 		d.language = "ru"
 		d.live.config.Config.Desktop.Language = "ru"
 		tt := ui.NewTesterWith(func() { d.view() }, 640, 520, ui.TesterOptions{Dark: true})
-		label := d.tr("录制快捷键") + " " + formatShortcutBindings([]string{"mod+c"})
+		label := d.tr("录制快捷键") + " " + keycap.Bindings([]string{"mod+c"})
 		for range 32 {
 			if b, ok := tt.AccessByRole(ui.RoleButton, label); ok && b.Bounds.Y > 70 && b.Bounds.Y < 380 {
 				captureLiveFrame(t, tt, "view-shortcut-narrow")
@@ -825,17 +840,17 @@ func scenarioQuickPanel(t *testing.T) {
 		record("themes-and-platform-modifiers")
 	})
 	t.Run("empty-opening-shortcuts", func(t *testing.T) {
-		wantChord := "Ctrl+Alt+V"
+		wantChord, ctrl := "Ctrl+Alt+V", "Ctrl"
 		if runtime.GOOS == "darwin" {
-			wantChord = "Ctrl+Option+V"
+			wantChord, ctrl = "⌃+⌥+V", "⌃"
 		}
 		for _, tc := range []struct {
 			keys []string
 			want string
 		}{
 			{nil, wantChord},
-			{[]string{"hold:ctrl:500ms"}, "长按 Ctrl 0.5 秒"},
-			{[]string{"hold:ctrl:2s"}, "长按 Ctrl 2 秒"},
+			{[]string{"hold:ctrl:500ms"}, "长按 " + ctrl + " 0.5 秒"},
+			{[]string{"hold:ctrl:2s"}, "长按 " + ctrl + " 2 秒"},
 			{[]string{"ctrl+alt+v", "hold:shift:750ms"}, wantChord + " / 长按 Shift 0.75 秒"},
 			{[]string{}, ""},
 		} {
@@ -847,7 +862,14 @@ func scenarioQuickPanel(t *testing.T) {
 			p := &quickPanelState{theme: "light", visible: true, hovered: -1, keyboard: true}
 			openFixtureQuick(t, p, "empty", data)
 			tt := ui.NewTester(p.panel, 380, 366)
-			if tc.want == "" && tt.HasText("随时唤起") || tc.want != "" && !tt.HasExactText("随时唤起  "+tc.want) {
+			shown := tt.HasExactText("随时唤起  " + tc.want)
+			if runtime.GOOS == "darwin" && tc.want != "" {
+				shown = tt.HasExactText("随时唤起") && p.hint(desktopkeys.TogglePanel) == tc.want
+				if strings.Contains(tc.want, "⌥") {
+					shown = shown && tt.HasExactText("⌃") && tt.HasExactText("⌥") && tt.HasExactText("V")
+				}
+			}
+			if tc.want == "" && tt.HasText("随时唤起") || tc.want != "" && !shown {
 				t.Fatalf("unexpected empty panel shortcuts for %v: %v", tc.keys, tt.Texts())
 			}
 			proof.Capture(t, tt)

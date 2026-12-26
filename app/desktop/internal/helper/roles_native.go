@@ -6,7 +6,10 @@ import (
 	"errors"
 	"os"
 	"runtime"
+	"slices"
 	"time"
+
+	"github.com/uniclipboard/unic/internal/desktopkeys"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/cuenative"
@@ -413,6 +416,17 @@ func (r *trayRuntime) bindLogin() {
 	}
 }
 
+func stackBindingsChanged(previous, current map[string][]string) bool {
+	for _, id := range []string{desktopkeys.StackPrev, desktopkeys.StackNext, desktopkeys.StackPaste, desktopkeys.StackExit} {
+		before, had := previous[id]
+		after, has := current[id]
+		if had != has || !slices.Equal(before, after) {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *trayRuntime) watchSettings(trayCtrl *trayController, reporter *resourcereport.Reporter) {
 	ctx, settings := r.ctx, r.settings
 	apply := func() {
@@ -432,7 +446,8 @@ func (r *trayRuntime) watchSettings(trayCtrl *trayController, reporter *resource
 				r.cue.Wake()
 			}
 			if previous.Desktop.Stack.DisplayModeOrDefault() != current.Desktop.Stack.DisplayModeOrDefault() ||
-				previous.Desktop.Stack.InterceptPasteOrDefault() != current.Desktop.Stack.InterceptPasteOrDefault() {
+				previous.Desktop.Stack.InterceptPasteOrDefault() != current.Desktop.Stack.InterceptPasteOrDefault() ||
+				(runtime.GOOS == "darwin" && stackBindingsChanged(previous.Desktop.Shortcuts, current.Desktop.Shortcuts)) {
 				r.stack.RefreshConfig()
 			}
 			reporter.ApplySettings(current)

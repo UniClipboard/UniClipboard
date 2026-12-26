@@ -212,7 +212,7 @@ func (k Kit) activityRailButton(item *ui.Store[ActivityRailItem], compact bool, 
 		if initial.ShortcutHint != "" {
 			tip += " (" + initial.ShortcutHint + ")"
 		}
-		k.WithRightTooltip(btn, tip)
+		k.WithRightTooltip(btn, tip, initial.ShortcutHint)
 	}
 	btn.Children(func() {
 		ui.Show(func() bool { return active.Get() && fallbackSelection() }, func() {

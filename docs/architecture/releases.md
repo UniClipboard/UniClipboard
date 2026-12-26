@@ -35,6 +35,7 @@ paths:
   - .github/workflows/package-acceptance.yml
   - .github/workflows/pr-checks.yml
   - .github/workflows/batch-checks.yml
+  - .github/workflows/release-gate.yml
   - .github/workflows/full-checks.yml
   - .github/workflows/docs-check.yml
   - .github/workflows/go-race-audit.yml
@@ -353,6 +354,15 @@ submitted. After resolving it or configuring credentials, use the
 Android stable tag to retry without republishing the Android release.
 
 ### Prepare Release and automatic merge dispatch
+
+**Prepare Release** calls [Release Gate](../../.github/workflows/release-gate.yml)
+on the pinned `base_sha` before changelog generation only when planning selects
+a platform. A skipped Daily Alpha does not start checks. **Release on PR Merge**
+checks the merge SHA again before dispatch. Manual publication, recovery and
+promotion check the actual product candidate `source_sha`. Desktop binds
+the approved catalogue to the CLI manifest digest. CLI publication checks
+the CLI source separately. Package-channel publication requires a successful
+product gate on the canonical publication run, including on manual retries. See [publication authority](../contracts/release-contract.md#publication-authority).
 
 Run **Prepare Release** (`.github/workflows/prepare-release.yml`) with `platform` (`desktop`, `cli`, `mobile`, `android`, or `ios`), `channel` (`alpha` or `stable`), optional canonical semver `version` (defaults to the current product version in `release/products.toml`), and optional `base_branch` (defaults to `main`). `tools/release/prepare_release.py` computes the next unused build number, selects the comparison baseline, updates `release/products.toml` (preserving LF bytes and unrelated sections), and initializes bilingual Markdown under `release/changelogs/<product>/v<version>-build.<number>.md` and `.zh.md`. A `mobile` release gives Android and iOS one shared build identity and creates two files per product. Each product uses its own comparison baseline. When an iOS comparison tag is unavailable, preparation uses the recorded prior iOS build's changelog commit if available, including the historical combined Markdown layout.
 
@@ -871,7 +881,7 @@ even if later PRs have already landed.
   acceptance, mobile acceptance, Nix flake and vendor checks and React
   Doctor against that source. The cursor advances only after all six
   workflow calls succeed.
-- A recorded failure blocks subsequent PR and merge-group fast checks.
+- A failed ten-PR batch blocks subsequent PR and merge-group fast checks.
   Preserve the first failure. A same-repository repair PR with the
   `ci:batch-repair` label can pass the batch guard. It still runs the
   quick checks and repository docs verification.
@@ -880,6 +890,15 @@ even if later PRs have already landed.
   Success advances the cursor only to the original tenth merge. Later
   PRs, including the repair, count toward the next batch. Dispatching
   **Full checks** alone cannot update the ledger.
+
+Release workflows call **Release Gate** via `workflow_call`. Without reusable
+evidence, [the gate](../../tools/ci/release_gate.py) dispatches `batch-checks.yml`
+on `main` with the `workflow_dispatch` input `release_source` set to the full SHA.
+It waits for the same six checks and verifies the recorded result. A normal
+run that exits below ten merges supplies no evidence. Early checks leave the
+cursor and count unchanged. At ten merges, the controller can reuse a successful
+run only if the batch base matches and the tenth merge is the verified
+source or its metadata-only descendant. The ledger keeps both identities.
 
 Replay the batch transitions and Linux trigger checks offline with
 `python3 -B tools/ci/pr_batch_e2e.py`. Inspect `.build/pr-batch-e2e.json`.

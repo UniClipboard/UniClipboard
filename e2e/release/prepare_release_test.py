@@ -1017,7 +1017,7 @@ class WorkflowExecutionTests(unittest.TestCase):
             job_name
             for job_name, job in self.prepare_wf["jobs"].items()
             if any(
-                step.get("uses") == "openai/codex-action@v1" for step in job["steps"]
+                step.get("uses") == "openai/codex-action@v1" for step in job.get("steps", [])
             )
         )
         self.assertEqual(codex_jobs, ["changelog", "ios_changelog"])

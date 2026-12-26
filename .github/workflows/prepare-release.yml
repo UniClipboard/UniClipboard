@@ -222,9 +222,19 @@ jobs:
           retention-days: 14
           overwrite: true
 
+  release_gate:
+    needs: prepare
+    if: needs.prepare.outputs.platform != ''
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      source_sha: ${{ needs.prepare.outputs.base_sha }}
+
   changelog:
     name: Generate changelog with Codex
-    needs: prepare
+    needs: [prepare, release_gate]
     if: needs.prepare.outputs.platform != ''
     # Ubuntu 24.04 is required for codex-action drop-sudo socket ACL compatibility.
     runs-on: ubuntu-24.04
@@ -511,10 +521,10 @@ jobs:
 
   publish:
     name: Create release PR
-    needs: [prepare, changelog, ios_changelog]
+    needs: [prepare, release_gate, changelog, ios_changelog]
     # A skipped ios_changelog job (every non-mobile platform) would otherwise
     # skip this job, because a skipped dependency does not satisfy need.
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.changelog.result == 'success' && (needs.ios_changelog.result == 'success' || needs.ios_changelog.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.release_gate.result == 'success' && needs.changelog.result == 'success' && (needs.ios_changelog.result == 'success' || needs.ios_changelog.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:

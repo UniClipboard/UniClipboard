@@ -7,13 +7,18 @@ on:
     # Recover coalesced pushes and process a second boundary after a busy run.
     - cron: '17 * * * *'
   workflow_dispatch:
+    inputs:
+      release_source:
+        type: string
+        description: Full release commit on main. Leave empty for the ten-merge scheduler or batch recovery.
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
   group: ten-merged-prs
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   claim:
@@ -23,6 +28,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
+      actions: read
     outputs:
       source: ${{ steps.batch.outputs.source }}
       base: ${{ steps.batch.outputs.base }}
@@ -34,6 +40,7 @@ jobs:
       - id: batch
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_SOURCE: ${{ inputs.release_source }}
         run: python3 -B tools/ci/pr_batch.py claim
 
   full:
@@ -98,6 +105,10 @@ jobs:
       - name: Record batch result
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_SOURCE: ${{ inputs.release_source }}
           SOURCE_SHA: ${{ needs.claim.outputs.source }}
-          SUCCESS: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}
+          SUCCESS: >-
+            ${{ needs.full.result == 'success' && needs.packages.result == 'success' &&
+                needs.mobile.result == 'success' && needs.nix.result == 'success' &&
+                needs.vendor.result == 'success' && needs.react.result == 'success' }}
         run: python3 -B tools/ci/pr_batch.py finish

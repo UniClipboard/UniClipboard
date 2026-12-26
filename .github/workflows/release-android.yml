@@ -41,11 +41,54 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  resolve-source:
+    runs-on: ubuntu-24.04
+    outputs:
+      source_sha: ${{ steps.source.outputs.source_sha }}
+    steps:
+      - name: Resolve release source
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SOURCE: ${{ inputs.expected_source }}
+        shell: bash
+        run: |
+          source="${EXPECTED_SOURCE:-$GITHUB_SHA}"
+          if [[ ! "$source" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'error: expected_source must be a 40-character lowercase commit SHA' >&2
+            exit 1
+          fi
+          if [[ "$source" != "$GITHUB_SHA" ]]; then
+            ancestor=$(gh api "repos/$GITHUB_REPOSITORY/compare/$source...$GITHUB_SHA" \
+              --jq '.behind_by == 0 and (.status == "identical" or .status == "ahead")')
+            if [[ "$ancestor" != true ]]; then
+              echo 'error: expected_source is not an ancestor of the dispatched commit' >&2
+              exit 1
+            fi
+          fi
+          printf 'source_sha=%s\n' "$source" >> "$GITHUB_OUTPUT"
+
+  release-gate:
+    needs: resolve-source
+    if: inputs.publish || inputs.publish_play
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      source_sha: ${{ needs.resolve-source.outputs.source_sha }}
+
   build:
+    needs: [resolve-source, release-gate]
+    if: >-
+      needs.resolve-source.result == 'success' && !cancelled() &&
+      (needs.release-gate.result == 'success' ||
+       (needs.release-gate.result == 'skipped' && !(inputs.publish || inputs.publish_play)))
     runs-on: ubuntu-latest
     environment: mobile-android
     timeout-minutes: 45
     outputs:
+      source_sha: ${{ needs.resolve-source.outputs.source_sha }}
       build_armv7: ${{ steps.apk_targets.outputs.build_armv7 }}
       build_x86_64: ${{ steps.apk_targets.outputs.build_x86_64 }}
     env:
@@ -54,29 +97,9 @@ jobs:
       UNIC_MOBILE_VARIANT: production
       UNIC_MOBILE_RELEASE_PLATFORM: android
     steps:
-      - name: Verify requested source is on the dispatched ref
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED_SOURCE: ${{ inputs.expected_source }}
-        run: |
-          if [[ -z "$EXPECTED_SOURCE" ]]; then
-            exit 0
-          fi
-          if [[ ! "$EXPECTED_SOURCE" =~ ^[0-9a-f]{40}$ ]]; then
-            echo 'error: expected_source must be a 40-character lowercase commit SHA' >&2
-            exit 1
-          fi
-          if [[ "$EXPECTED_SOURCE" != "$GITHUB_SHA" ]]; then
-            ancestor=$(gh api "repos/$GITHUB_REPOSITORY/compare/$EXPECTED_SOURCE...$GITHUB_SHA" \
-              --jq '.behind_by == 0 and (.status == "identical" or .status == "ahead")')
-            if [[ "$ancestor" != true ]]; then
-              echo 'error: expected_source is not an ancestor of the dispatched commit' >&2
-              exit 1
-            fi
-          fi
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.expected_source || github.sha }}
+          ref: ${{ needs.resolve-source.outputs.source_sha }}
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
@@ -289,7 +312,11 @@ jobs:
           path: dist/mobile-android
       - name: Verify signed candidate checksums
         working-directory: dist/mobile-android
-        run: sha256sum -c SHA256SUMS
+        env:
+          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+        run: |
+          sha256sum -c SHA256SUMS
+          test "$(jq -er .source_sha aab-candidate.json)" = "$SOURCE_SHA"
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.3'
@@ -352,11 +379,12 @@ jobs:
       UNIC_RELEASE_SOURCE_ROOT: ${{ github.workspace }}
       RELEASE_TOOLS: ${{ inputs.expected_source != '' && inputs.expected_source != github.sha && '.release-tools/tools' || 'tools' }}
     outputs:
+      source_sha: ${{ needs.build.outputs.source_sha }}
       published_tag: ${{ steps.published_tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.expected_source || github.sha }}
+          ref: ${{ needs.build.outputs.source_sha }}
           persist-credentials: false
       - uses: actions/checkout@v6
         if: inputs.expected_source != '' && inputs.expected_source != github.sha
@@ -501,6 +529,8 @@ jobs:
     if: ${{ success() && inputs.publish && inputs.promote && inputs.channel == 'stable' && needs.deliver.outputs.published_tag != '' }}
     permissions:
       contents: read
+      actions: write
     uses: ./.github/workflows/submit-fdroid.yml
     with:
       tag_name: ${{ needs.deliver.outputs.published_tag }}
+      expected_source: ${{ needs.deliver.outputs.source_sha }}

@@ -7,6 +7,10 @@ on:
         description: Published Android stable release tag
         type: string
         required: true
+      expected_source:
+        description: Source commit of the published Android release
+        type: string
+        required: true
       allow_unconfigured:
         type: boolean
         default: true
@@ -25,8 +29,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  submit:
+  resolve-source:
     if: github.repository == 'UniClipboard/UniClipboard' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    outputs:
+      source_sha: ${{ steps.target.outputs.source_sha }}
+    steps:
+      - name: Resolve the published Android tag
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ inputs.tag_name }}
+          EXPECTED_SOURCE: ${{ inputs.expected_source }}
+        run: |
+          [[ "$TAG_NAME" =~ ^android/v[0-9]+\.[0-9]+\.[0-9]+-build\.[1-9][0-9]{0,8}$ ]]
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG_NAME" --jq 'select(.object.type == "commit") | .object.sha')
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          if [[ -n "$EXPECTED_SOURCE" && "$sha" != "$EXPECTED_SOURCE" ]]; then
+            echo 'Published Android tag changed after delivery' >&2
+            exit 1
+          fi
+          echo "source_sha=$sha" >> "$GITHUB_OUTPUT"
+
+  release-gate:
+    needs: resolve-source
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      source_sha: ${{ needs.resolve-source.outputs.source_sha }}
+
+  submit:
+    needs: [resolve-source, release-gate]
     runs-on: ubuntu-24.04
     environment: fdroid
     timeout-minutes: 10
@@ -42,6 +77,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FDROID_GITLAB_TOKEN: ${{ secrets.FDROID_GITLAB_TOKEN }}
           FDROID_GITLAB_FORK_ID: ${{ vars.FDROID_GITLAB_FORK_ID }}
+          SOURCE_SHA: ${{ needs.resolve-source.outputs.source_sha }}
           ALLOW_UNCONFIGURED: ${{ inputs.allow_unconfigured }}
           TAG_NAME: ${{ inputs.tag_name }}
         run: |
@@ -50,4 +86,25 @@ jobs:
             exit 0
           fi
           python3 -m pip install --disable-pip-version-check ruamel.yaml==0.18.10
-          python3 -B tools/release/fdroid_submit.py "$TAG_NAME"
+          # Pass the checked identity directly to submit so a second lookup cannot change it.
+          PYTHONPATH=tools/release python3 -B - <<'PYTHON'
+          import os, re
+          import fdroid_submit as fdroid
+
+          fork = os.environ["FDROID_GITLAB_FORK_ID"]
+          token = os.environ["FDROID_GITLAB_TOKEN"]
+          github = os.environ["GH_TOKEN"]
+          tag = os.environ["TAG_NAME"]
+          if not re.fullmatch(r"[1-9][0-9]*", fork) or not token or not github:
+              raise SystemExit("Configure FDROID_GITLAB_FORK_ID and FDROID_GITLAB_TOKEN in the fdroid environment")
+          try:
+              identity = fdroid.published_source(tag, github)
+              if identity[2] != os.environ["SOURCE_SHA"]:
+                  raise ValueError("Android tag and candidate no longer match the approved commit")
+              message = fdroid.submit(token, int(fork), tag, *identity)
+          except (ValueError, KeyError, TypeError) as error:
+              raise SystemExit(fdroid._redact(str(error), [token, github])) from None
+          print(message)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              print(message, file=summary)
+          PYTHON

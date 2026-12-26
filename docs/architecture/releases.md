@@ -838,32 +838,51 @@ Rerun a failed notification job to skip completed comments. The
 
 ### PR check trigger boundaries
 
-The [PR checks workflow](../../.github/workflows/pr-checks.yml) runs three Linux jobs including [conditional formal verification](../../formal/README.md#pr-ci) for
+The [PR checks workflow](../../.github/workflows/pr-checks.yml) runs seven parallel Linux jobs for
 pull requests and merge groups. Repository docs verification also runs on
-PR description edits. **Linux fast checks** has a five-minute limit.
+PR description edits. React Doctor scans the full project. The docs-site job
+uses a sparse checkout of `docs-site/` on PRs and merge groups. It checks
+deployment configuration, content and types, then builds the site. Batch
+and release runs retain the full checkout.
+The schema job verifies released SQLite fingerprints. Fast Go lint runs
+the pinned linter with `--fast-only` and checks formatting and imports.
+Full lint and strict changed-line checks remain in the full workflow.
+
+[Formal verification](../../formal/README.md#pr-ci) runs alongside the other checks.
 The formal job passes the verified event paths to the Go selector. It
 checks the [registry](../../formal/registry.yaml), runs each affected domain
 and retains its plan and reports. Only the E2E owner interprets device
 observations. A machine pass leaves outstanding native checks open.
 
+**Linux fast checks** has a five-minute limit.
 [The quick runner](../../tools/ci/pr_quick.py) verifies the checkout and
 PR preview parents, compares the original and preview path sets and checks
 the event file count. A mismatch fails the check. Refresh the preview
 before retrying. Merge groups use the diff from their verified base.
 
-The runner checks whitespace, Go formatting and Python and Bash syntax.
-Paths select the Engine boundary test, Desktop catalogue validation,
-CI classifier tests and short tests in a
-small set of Go packages. Inspect `quick-checks-<attempt>/quick-checks.json`
-for revision IDs, counts and selected packages when the runner produces it.
+Every quick run verifies Go modules, the Desktop translation catalogue and
+Desktop E2E catalogue. It checks whitespace, Go formatting and Python and
+Bash syntax. Changed JSON, TOML and YAML files must parse. ShellCheck checks
+changed `.sh` and `.bash` files. actionlint checks changed workflow files.
+Version 1.7.12 ignores two unsupported diagnostics for `concurrency.queue`
+and the `xcode-27` runner label.
+
+Paths select the Engine boundary test and short Go tests. CI changes
+exercise classification, workflow selection, batch scheduling and Go impact
+analysis. Mobile changes run flow discovery without devices. Packaging changes
+exercise channel renderers. Release changes replay preparation, merge dispatch
+and stable promotion changelogs without publishing.
+Inspect `quick-checks-<attempt>/quick-checks.json` for revision IDs, counts
+and selected checks. The job conclusion includes the subsequent actionlint
+and mobile steps.
 PR checks remain required. They run no macOS jobs and produce no full
 test or memory report.
 
 For PRs matching the paths in [Release checks](../../.github/workflows/release-checks.yml),
 that workflow runs only `release-preview` on Ubuntu. It validates release
 metadata and the branch name within three minutes. This independent check
-preserves the Daily Alpha merge gate. Release tooling tests and AUR builds
-do not run on PRs.
+preserves the Daily Alpha merge gate. The complete release suite and AUR builds
+remain outside PR checks.
 [AI UI Preview](../../.github/workflows/ui-preview.yml) is manual.
 
 #### Ten merged PRs
@@ -889,7 +908,7 @@ even if later PRs have already landed.
 - A failed ten-PR batch blocks subsequent PR and merge-group fast checks.
   Preserve the first failure. A same-repository repair PR with the
   `ci:batch-repair` label can pass the batch guard. It still runs the
-  quick checks and repository docs verification.
+  same six PR checks.
 - After merging the repair, dispatch **Ten merged PRs** on `main`.
   Recovery checks the repaired tip and keeps ordinary PRs blocked.
   Success advances the cursor only to the original tenth merge. Later

@@ -23,6 +23,7 @@ jobs:
         with:
           ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
+          sparse-checkout: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'docs-site' || '' }}
 
       - name: Install Bun
         uses: oven-sh/setup-bun@v2

@@ -940,7 +940,16 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
       if (reqSeq !== historyRequestSeq) return;
       const error = parseEngineError(err);
       if (isHomePage && !get().startupHistoryReady) unicEngineNative.recordStartup("", error.code);
-      set({ lastError: error, loadingMore: false });
+      // The query filters already changed; results from the previous query must not stay visible.
+      set({
+        lastError: error,
+        loadingMore: false,
+        rawHistory: [],
+        records: [],
+        nextCursor: null,
+        hasMore: false,
+        historyRevision: null,
+      });
     }
   },
 

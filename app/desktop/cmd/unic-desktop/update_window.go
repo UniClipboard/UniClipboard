@@ -166,6 +166,13 @@ func (u *desktopUpdateWindow) check(user bool) {
 
 func (u *desktopUpdateWindow) checkCandidate(ctx context.Context, cached bool) (*appupdates.Candidate, error) {
 	source := &desktopupdate.DaemonSource{
+		// The tray-owned daemon can exit before full-archive fallback.
+		DownloadProxy: func() (string, error) {
+			if err := u.settings.Reload(); err != nil {
+				return "", err
+			}
+			return u.settings.Current().Desktop.DownloadProxy, nil
+		},
 		Client: u.client, CurrentVersion: u.identity.CurrentVersion, Key: u.identity.PublicKey, Cached: cached,
 	}
 	if runtime.GOOS != "darwin" {

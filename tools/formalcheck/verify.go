@@ -40,6 +40,7 @@ func command(args []string) (int, error) {
 	event := f.String("event", "", "verified event paths")
 	affected := f.Bool("affected", false, "verify affected domains")
 	o := Options{Op: "all"}
+	f.BoolVar(&o.PrePush, "pre-push", false, "check affected models and local regressions only")
 	f.StringVar(&o.Jar, "jar", os.Getenv("TLA2TOOLS_JAR"), "pinned JAR")
 	f.StringVar(&o.Java, "java", os.Getenv("TLC_JAVA"), "Java executable")
 	f.IntVar(&o.Timeout, "timeout", 240, "seconds per TLC case")
@@ -57,6 +58,9 @@ func command(args []string) (int, error) {
 	}
 	if f.NArg() != 0 || o.Jobs < 1 || o.Jobs > 4 {
 		return 2, errors.New(usage)
+	}
+	if o.PrePush && (args[0] != "verify" || !*affected || *part != "" || *join != "" || *event != "") {
+		return 2, errors.New("--pre-push requires verify --affected with a local diff")
 	}
 	if args[0] == "affected" || *affected {
 		if id != "" {
@@ -167,7 +171,7 @@ func replayAll(o Options, report Report, cases map[string]Case, dir string) erro
 	return nil
 }
 
-func blocking(a Audit) []string {
+func blocking(a Audit, prePush bool) []string {
 	failures := append([]string{}, a.Gaps...)
 	if !a.Match || len(a.Rows) == 0 {
 		failures = append(failures, "unverified source snapshot or empty matrix")
@@ -176,6 +180,11 @@ func blocking(a Audit) []string {
 		pending := map[string]bool{}
 		for _, name := range row.Physical {
 			pending[a.Config.Physical+"/"+name+" NOT_RUN"] = true
+		}
+		if prePush {
+			for _, name := range row.Engines {
+				pending[a.Config.Engines+"/"+name+" NOT_RUN"] = true
+			}
 		}
 		for _, gap := range row.Gaps {
 			if !pending[gap] {
@@ -254,6 +263,7 @@ func finishGate(o Options, dir, rev string, report Report, cases map[string]Case
 			return err
 		}
 	}
+	pass := true
 	summary := map[string]any{"selected_cases": report.Planned, "suite_cases": len(cases), "domain": o.Domain, "revision": rev, "tlc": o.Output, "replayed": report.Counts["TRACE"], "counts": report.Counts, "machine_pass": true, "scope": o.Config.Mode}
 	if o.Config.Mode == "matrix" {
 		m, err := o.Config.matrix(o.Domain)
@@ -277,9 +287,17 @@ func finishGate(o Options, dir, rev string, report Report, cases map[string]Case
 			return err
 		}
 		a.Config = o.Config
-		gaps := blocking(a)
+		gaps := blocking(a, false)
 		summary["matrix"], summary["complete"], summary["counts"] = o.Output, a.Complete, a.Counts
 		summary["blocking"], summary["machine_pass"] = gaps, len(gaps) == 0
+		if o.PrePush {
+			gaps = blocking(a, true)
+			summary["pre_push_blocking"] = gaps
+		}
+		pass = len(gaps) == 0
+	}
+	if o.PrePush {
+		summary["pre_push_pass"] = pass
 	}
 	if head, err := git("rev-parse", "HEAD"); err != nil || head != rev {
 		return errors.New("revision changed during verification")
@@ -290,7 +308,7 @@ func finishGate(o Options, dir, rev string, report Report, cases map[string]Case
 	if err := json.NewEncoder(os.Stdout).Encode(summary); err != nil {
 		return err
 	}
-	if summary["machine_pass"] != true {
+	if !pass {
 		return errors.New("blocking evidence gaps")
 	}
 	return nil
@@ -344,6 +362,10 @@ func regressions(o *Options, m Matrix, dir, part string) error {
 		}
 		args = append(args, names...)
 		if id == d.Engines {
+			if o.PrePush {
+				fmt.Println(id, "NOT_RUN: separate LAN acceptance")
+				continue
+			}
 			if os.Getenv(d.Permission) != "1" {
 				fmt.Println(id, "NOT_RUN: needs", d.Permission)
 				continue

@@ -19,6 +19,7 @@ fingerprint() {
 
 check_commit() (
     commit=$1
+    root=$(git rev-parse --show-toplevel)
     # Git may set a temporary index for commit hooks.
     while IFS= read -r var; do
         unset "$var"
@@ -33,6 +34,14 @@ check_commit() (
     git -c core.hooksPath=/dev/null worktree add --quiet --detach "$snapshot" "$commit"
 
     cd "$snapshot"
+
+    if [[ ${2:-} == --formal ]]; then
+        # Write evidence outside the disposable checkout, including on failure.
+        export UNIC_FORMAL_OUT="$root/.artifacts/formalcheck"
+        printf 'pre-push: selecting formal checks for %s..%s\n' "${3:-full}" "$commit"
+        go run ./tools/formalcheck verify --affected --base "$3" --jobs 4 --pre-push
+        exit 0
+    fi
 
     goflags=$(go env GOFLAGS)
     printf 'pre-push: checking %s with docscheck, golangci-lint and fmt\n' "$commit"
@@ -100,11 +109,21 @@ verify_tip() {
 
 # Each input line identifies a ref this push would update.
 checked=' '
-while read -r local_ref local_oid remote_ref _remote_oid; do
+formal_checked=' '
+while read -r local_ref local_oid remote_ref remote_oid; do
     [[ "$remote_ref" == refs/heads/* && "$local_ref" != '(delete)' ]] || continue
-    case "$checked" in
-        *" $local_oid "*) continue ;;
-    esac
-    verify_tip "$local_oid" </dev/null
-    checked+="$local_oid "
+    if [[ "$checked" != *" $local_oid "* ]]; then
+        verify_tip "$local_oid" </dev/null
+        checked+="$local_oid "
+    fi
+    # Existing refs can have different old trees even for the same new tip.
+    # For a new branch prefer its fork point. Empty/unreadable bases select all.
+    base=$remote_oid
+    if [[ "$base" =~ ^0+$ ]]; then
+        base=$(git merge-base refs/remotes/origin/main "$local_oid") || base=''
+    fi
+    if [[ "$formal_checked" != *" $base:$local_oid "* ]]; then
+        check_commit "$local_oid" --formal "$base" </dev/null
+        formal_checked+="$base:$local_oid "
+    fi
 done

@@ -10,14 +10,12 @@ import re
 import subprocess
 import sys
 import unittest
-from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = ROOT / ".github/workflows"
 sys.path.insert(0, str(ROOT / "tools/ci"))
 
 import pr_changes  # noqa: E402
-import pr_formal  # noqa: E402
 import validate_release  # noqa: E402
 
 
@@ -44,62 +42,6 @@ def pr_trigger_workflows(files: list[str]) -> set[str]:
             continue
         triggered.add(wf_path.name)
     return triggered
-
-
-class FormalGateTests(unittest.TestCase):
-    def test_formal_timing_history(self):
-        with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            hint = root / "hint.json"
-            self.assertEqual(pr_formal.history(hint), {})
-            hint.write_text("[]")
-            self.assertEqual(pr_formal.history(hint), {})
-            hint.write_text('{"wrong": true, "slow": 999999, "bad": -2, "one/a/b": 4000}')
-            before = pr_formal.history(hint)
-            self.assertEqual(before, {"one/a/b": 4000})
-            report = root / "tlc/report.json"
-            replay = root / "replays/a/b/report.json"
-            for path in (report, replay):
-                path.parent.mkdir(parents=True)
-            report.write_text(json.dumps({"domain": "one", "results": [
-                {"id": "a/b", "seconds": 3, "status": "TRACE"},
-                {"id": "a/c", "seconds": 1, "status": "PASS"}]}))
-            replay.write_text('{"results":[{"seconds": 5}]}')
-            before["other/x/y"] = 500
-            self.assertEqual(pr_formal.update_times(before, [report]),
-                             {"one/a/b": 6000, "one/a/c": 1000, "other/x/y": 500})
-
-    def test_default_branch_warmup(self):
-        workflow = read_workflow(WORKFLOWS_DIR / "formal-cache.yml")
-        self.assertNotIn("pull_request", pr_changes.workflow_on(workflow))
-        warm = workflow["jobs"]["warm"]
-        self.assertIn("refs/heads/main", warm["if"])
-        self.assertEqual(set(warm["strategy"]["matrix"]["workload"]), {"engines", "protocol", "matrix"})
-        self.assertIn("go test -race -c", warm["steps"][-1]["run"])
-        self.assertNotIn("UNIC_LAN_E2E", warm["steps"][-1]["run"])
-        action = read_workflow(ROOT / ".github/actions/formal-go/action.yml")
-        cache = action["runs"]["steps"][-1]["with"]
-        self.assertIn("inputs.workload", cache["restore-keys"])
-        self.assertIn("go.sum", cache["key"])
-
-    def test_required_workflow(self):
-        jobs = read_workflow(WORKFLOWS_DIR / "pr-checks.yml")["jobs"]
-        steps = jobs["formal_plan"]["steps"]
-        selector, = [step for step in steps if step.get("id") == "select"]
-        runner, = [step for step in steps if step.get("id") == "runner"]
-        self.assertEqual(runner["with"]["path"], "${{ runner.temp }}/formalcheck")
-        for source in ("go.mod", "go.sum", "tools/formalcheck/**", ".github/workflows/pr-checks.yml"):
-            self.assertIn(source, runner["with"]["key"])
-        self.assertNotIn("if", selector)
-        self.assertIn("affected --event", selector["run"])
-        part = jobs["formal_part"]
-        self.assertFalse(part["strategy"]["fail-fast"])
-        verify, = [step for step in part["steps"] if "TLA2TOOLS_JAR" in step.get("env", {})]
-        self.assertEqual(part["if"], "needs.formal_plan.outputs.selected == 'true'")
-        self.assertIn("--part", verify["run"])
-        self.assertEqual(jobs["formal"]["needs"], ["formal_plan", "formal_part"])
-        self.assertTrue(any("--join" in s.get("run", "") for s in jobs["formal"]["steps"]))
-        self.assertIn("verify --affected --event", verify["run"])
 
 
 class PrChangesClassifierTests(unittest.TestCase):

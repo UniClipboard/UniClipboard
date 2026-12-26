@@ -238,12 +238,9 @@ def main():
                         assert "github.event_name != 'pull_request'" in job["if"]
     quick = load_yaml(workflows / "pr-checks.yml")["jobs"]
     calls = {"repository_docs": "repo-docs-check", "react": "react-doctor", "docs_site": "docs-check"}
-    assert set(quick) == {"quick", "lint", "schema_check", "formal_plan", "formal_part", "formal", *calls}
-    assert quick["formal_part"]["needs"] == "formal_plan"
-    assert quick["formal"]["needs"] == ["formal_plan", "formal_part"]
+    assert set(quick) == {"quick", "lint", "schema_check", *calls}
     for key, job in quick.items():
-        if key not in ("formal_part", "formal"):
-            assert "needs" not in job and "if" not in job, key
+        assert "needs" not in job and "if" not in job, key
         if key in calls:
             name = calls[key] + ".yml"
             assert job["uses"] == "./.github/workflows/" + name

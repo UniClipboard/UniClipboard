@@ -849,18 +849,15 @@ the pinned linter with `--fast-only` and checks formatting and imports.
 Full lint and strict changed-line checks remain in the full workflow.
 
 The target for all PR checks is 120 seconds from workflow creation to the last
-successful job. [Formal verification](../../formal/README.md#pr-ci) selects model
-groups from the verified diff. Shared or ambiguous inputs select whole domains.
-It balances searches and replays across up to 14 TLC partitions using measured
-durations. The invitation domain retains four Engine partitions and one protocol
-partition. The final job checks every selected result and audits the complete
-matrix definition. A partial run identifies out-of-scope cases explicitly.
-[Default branch builds](../../.github/workflows/formal-cache.yml) populate separate
-Go caches for the three workloads. The deadline includes queue and cache delays.
-The formal job passes the verified event paths to the Go selector. It
-checks the [registry](../../formal/registry.yaml), runs each affected domain
-and retains its plan and reports. Only the E2E owner interprets device
-observations. A machine pass leaves outstanding native checks open.
+successful job, including queue and cache delays.
+
+[Formal verification](../../formal/README.md#pr-ci) runs locally in
+[pre-push](../../tools/hooks/pre-push.sh). Each branch update uses a clean
+checkout of its proposed tip and the old remote commit. New branches use
+the merge base with local `origin/main`. Missing bases select all domains.
+The [registry](../../formal/registry.yaml) selects affected models and local
+regressions. LAN and native acceptance remain separate. PR checks and merge
+groups do not run this gate.
 
 **Linux fast checks** has a five-minute limit.
 [The quick runner](../../tools/ci/pr_quick.py) verifies the checkout and

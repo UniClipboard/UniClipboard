@@ -71,7 +71,11 @@ func git(args ...string) (string, error) {
 }
 
 func folder(domain, prefix string) (string, error) {
-	root := filepath.Join(".artifacts", "formalcheck", domain)
+	root := os.Getenv("UNIC_FORMAL_OUT")
+	if root == "" {
+		root = filepath.Join(".artifacts", "formalcheck")
+	}
+	root = filepath.Join(root, domain)
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return "", err
 	}
@@ -248,7 +252,7 @@ type Options struct {
 	GoTests                                                          map[string]string
 	Op, Domain, Group, ID, Jar, Java, TLC, Sources, Replay, Baseline string
 	Timeout, Jobs                                                    int
-	Snapshot                                                         bool
+	Snapshot, PrePush                                                bool
 	E2E                                                              []string
 	Original                                                         Result
 }

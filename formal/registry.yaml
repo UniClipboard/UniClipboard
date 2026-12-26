@@ -4,9 +4,8 @@ shared:
   - go.mod
   - go.sum
   - Makefile
-  - .github/workflows/pr-checks.yml
-  - .github/workflows/formal-cache.yml
-  - .github/actions/formal-go/
+  - lefthook.yml
+  - tools/hooks/pre-push.sh
   - formal/timings.json
   - .github/workflows/full-checks.yml
   - .github/workflows/batch-checks.yml

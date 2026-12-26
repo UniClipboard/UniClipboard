@@ -128,7 +128,7 @@ domains:
 - 注册表、套件和矩阵分别按 [registry.schema.json](schema/registry.schema.json)、[suite.schema.json](schema/suite.schema.json) 和 [matrix.schema.json](schema/matrix.schema.json) 校验。拒绝重复键、多文档、合并键、锚点、未知字段和未注册的套件。编号如 `"0078"` 保持字符串。
 
 <a id="pr-ci"></a>
-## DevLoop 与 PR CI 门禁
+## DevLoop 与本地 pre-push
 
 在仓库根目录配置上文的 JAR、Java 和 Go。接入 E2E 时还需要 Python。将 `BASE` 换成任务开始时的提交或 PR 合并基点。
 
@@ -140,14 +140,14 @@ go run ./tools/formalcheck verify lan-invite
 
 本地包含未跟踪且未忽略的文件，保留重命名两端。不传基点时 `--affected` 选择所有域。0078 仅在获准使用私有 LAN 接口时设置 `UNIC_LAN_E2E=1`，否则仍检查模型和协议，双 Engine 记录 NOT_RUN 并阻止机器门禁通过。
 
-[PR 事件适配](../tools/ci/pr_formal.py)复用仓库的原始 PR 与合并预览检查，输出路径和 Git 身份。路径或数量不一致时全选，身份错误时失败。[PR checks](../.github/workflows/pr-checks.yml) 以整轮 120 秒为目标。0078 保留 4 个双 Engine 任务和 1 个协议任务。每个 TLC 分片最多同时运行 4 个独立 JVM，按用例顺序写报告，在同一任务内重放每个预期反例。本地 `verify` 默认最多 2 个 JVM，可用 `--jobs 1` 至 `--jobs 4` 调整。
+运行 `lefthook install` 后，[pre-push](../tools/hooks/pre-push.sh) 在推送前为每组不同的基点和目标提交创建干净工作树，执行下列命令。已有分支以 Git 提供的远端旧提交为基点，新分支使用本地 `origin/main` 与目标提交的共同祖先。缺少基点或无法读取差异时全选。标签和删除分支跳过。未提交的修改不会进入推送检查。Java 和 JAR 请使用绝对路径或 PATH 中的 Java。
 
-CI 只复用工具和编译依赖。每轮重新选择范围，完整审计矩阵定义和 Go 回归。范围外的 TLC 证据显示 `OUT_OF_SCOPE`，对应行最多为 `PARTIAL`，整域 `complete` 为假。选中用例缺失仍阻止通过。手工 `matrix` 没有选择计划，缺失仍为 `NOT_RUN`。
+```sh
+go run ./tools/formalcheck verify --affected --base BASE --jobs 4 --pre-push
+```
 
-初始耗时取自 [51959664821](https://github.com/UniClipboard/UniClipboard/actions/runs/51959664821) 的搜索和重放报告，按毫秒保存在 [timings.json](timings.json)。成功汇总后将本轮样本与旧值等权平均，供下次选择使用。没有记录时，正常用例按 3 秒估计，带重放的用例按 6 秒估计。分片和汇总共用本轮冻结的估值。所有域的选中用例按预计耗时降序放入当前总量最小的分片，同值按完整 ID 排序。每 96 个 JVM 工作秒分配一片，最多 14 片。分片内优先启动慢搜索，按本轮实测耗时安排重放。
+命令先输出选择计划。未命中时无需启动 Java。命中时按[历史耗时](timings.json)优先运行慢用例，最多并发 4 个 JVM，再按实测耗时重放反例。0078 还运行 15 项协议回归并审计矩阵。选中用例缺失、重放不一致或协议回归失败都会阻止推送。范围外的 TLC 用例显示 `OUT_OF_SCOPE`。
 
-`plan.json` 的 `assignment` 列出每个用例的分片，`estimated_worker_ms` 是各片的累计工作量。比较实际耗时还要算上最长单例、排队、启动和汇总。达到上限后工作量仍会增加，检查最慢用例和模型边界，保留全部选中用例。默认分支的[预热任务](../.github/workflows/formal-cache.yml)只编译依赖。冷启动、运行器紧张或单例超长时仍可能超过目标。
-
-分片只提供证据。最终任务核对提交、工具、套件、各分片的用例集合和重放轨迹，再用完整报告和回执检查矩阵。缺失或重复用例均会阻止通过。查看 `formal-plan` 中的选择结果、`formal-part-*` 中的原始日志与重放记录，以及 `formal-reports-<attempt>` 中的汇总报告。产物保留 14 天。
+推送检查看 `pre_push_pass`，即使设置了 LAN 环境变量也不启动双 Engine。8 项双 Engine 和真机测试保留 `NOT_RUN`，需独立验收。完整 `verify` 的 `machine_pass` 仍要求双 Engine 证据。PR checks 和合并队列不再执行此门禁。
 
 查看 `.artifacts/formalcheck/<域>/gate-*/gate.json` 的 `scope` 与 `machine_pass`。矩阵模式另列 `complete`，只有明确声明的真机 NOT_RUN 可以延后。检查 `tlc/report.json`、`replays.jsonl` 和 `matrix/matrix.json` 了解细项。提前失败时检查退出码与已有产物。F3 真机验收及独立评审仍需单独完成。

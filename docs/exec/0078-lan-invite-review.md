@@ -245,12 +245,12 @@ EXTEND invite-protocol、invite-engines、lan-invite。复用上方重放命令�
 
 Windows 双 Engine 不能证明手机生命周期或原生点击。原生 reauthorize 需隔离配置和双方实际操作，预期稳定同网 30 秒内分别出现一行，刷新三次不重复。原生验收和独立复核需单独记录。
 
-## 7.5 DevLoop 与 PR CI
+## 7.5 DevLoop 与本地推送检查
 
 F3，T01–T11，REUSE。按[门禁流程](../../formal/README.md#pr-ci)执行完整套件。
 用原有 invite-protocol 验证协商、存储和进程边界，用 invite-engines 在同一主机启动双 Engine 验证交付、重试和单边撤销恢复。沿用原 Runner、驱动、限时和清理断言，不新增设备操作。
 
-修改共享 Recovery.tla 应识别 recovery 与 lifecycle。原始变更和合并预览不一致时必须运行整套。对每份 TRACE 重新执行 TLC 并比较目标及状态轨迹，缺失回归、失效快照或跨提交收据必须阻断。原生 lan-invite 的 NOT_RUN 逐项保留，继续按上方真机验收表交接。
+修改共享 Recovery.tla 应识别 recovery 与 lifecycle。本地推送缺少基点时必须运行整套模型。双 Engine 在完整验收中单独执行。对每份 TRACE 重新执行 TLC 并比较目标及状态轨迹，缺失回归、失效快照或跨提交收据必须阻断。原生 lan-invite 的 NOT_RUN 逐项保留，继续按上方真机验收表交接。
 
 ## 7.7 通用门禁等价性
 

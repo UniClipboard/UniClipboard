@@ -24,7 +24,7 @@ For F2/F3 and any modeled F1 use [formalcheck](../../../formal/README.md) and th
 
 ## Hand off evidence
 
-For registered domains use the [automated gate](../../../formal/README.md#pr-ci) at Gate 2. Run `go run ./tools/formalcheck affected --base BASE` with the starting commit, then `verify --affected --base BASE`. Register new domains in `formal/registry.yaml`. Check the PR plan and formal job at Gate 3. Preserve pending native observations and record the machine verdict separately.
+For registered domains use the [automated gate](../../../formal/README.md#pr-ci) at Gate 2. Run `go run ./tools/formalcheck affected --base BASE` with the starting commit, then `verify --affected --base BASE`. Register new domains in `formal/registry.yaml`. At Gate 3 check the local report against the pushed revision. The pre-push hook checks affected models and local regressions. LAN acceptance remains separate. Preserve pending native observations and record the machine verdict separately.
 
 For manual evidence collection in matrix mode, run `go run ./tools/formalcheck matrix DOMAIN --snapshot` before tests. Follow the [matrix instructions](../../../formal/README.md#检查验证追踪矩阵) to join saved results. Keep the pre-change matrix report and compare Go declarations with `--baseline`. Review receiver, signature and call-order findings. Report gaps by guarantee ID and keep physical claims separate from local results.
 

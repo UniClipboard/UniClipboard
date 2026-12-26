@@ -24,6 +24,7 @@ import (
 
 	"github.com/rogpeppe/go-internal/lockedfile"
 
+	"github.com/uniclipboard/unic/e2e/downloadtest"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
@@ -31,7 +32,10 @@ import (
 	"github.com/uniclipboard/unic/internal/localcontent"
 )
 
-func TestMarketplaceLivePluginUpdate(t *testing.T) {
+func TestMarketplaceLivePluginUpdate(t *testing.T) { marketplaceUpdate(t, false) }
+func TestMarketplaceDownloadProxy(t *testing.T)    { marketplaceUpdate(t, true) }
+
+func marketplaceUpdate(t *testing.T, proxied bool) {
 	if os.Getenv("UNIC_E2E") == "" {
 		t.Skip("set UNIC_E2E=1")
 	}
@@ -166,6 +170,17 @@ min_desktop_version = "2.7.0"`)})
 	t.Setenv("UNIC_E2E_GITHUB", github.URL)
 	t.Setenv("UNIC_PLUGIN_REGISTRY_URL", github.URL+"/registry-v2.json")
 	t.Setenv("UNIC_PLUGIN_MIRROR_URL", "off")
+	var proxy *downloadtest.Proxy
+	var proxyConfig string
+	if proxied {
+		// Use real HTTP transports for the proxy case, including a refused
+		// CONNECT to GitHub. The default case retains the origin fixture.
+		t.Setenv("UNIC_E2E_GITHUB", "")
+		proxy = downloadtest.Start(t, github.Config.Handler)
+		t.Setenv("UNIC_PLUGIN_REGISTRY_URL", proxy.Origin+"/registry-v2.json")
+		t.Setenv("UNIC_PLUGIN_MIRROR_URL", proxy.Origin)
+		proxyConfig = fmt.Sprintf("[desktop]\ndownload_proxy=%q\n", proxy.URL)
+	}
 	n := &node{home: filepath.Join(work, "home"), sock: filepath.Join(work, "u.sock")}
 	if err := os.Mkdir(n.home, 0700); err != nil {
 		t.Fatal(err)
@@ -173,7 +188,7 @@ min_desktop_version = "2.7.0"`)})
 	if err := initializeFixtureProfile(filepath.Join(binDir, "unic"), n.home, n.env()); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(n.home, "config.toml"), []byte("[audit]\nenabled=true\n[telemetry]\nenabled=false\n[plugins.instances.\"builtin.tailcat\"]\nenabled=false\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(n.home, "config.toml"), []byte(proxyConfig+"[audit]\nenabled=true\n[telemetry]\nenabled=false\n[plugins.instances.\"builtin.tailcat\"]\nenabled=false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "unicd"))
@@ -320,7 +335,7 @@ min_desktop_version = "2.7.0"`)})
 	if after, err := client.Config(ctx); err != nil || before.Revision != after.Revision {
 		t.Fatal("direct start changed configuration after rejected binding")
 	}
-	if _, err = client.SaveConfig(ctx, before.Revision, []byte("[audit]\nenabled=true\n[telemetry]\nenabled=false\n[plugins.instances.'builtin.tailcat']\nenabled=false\n[plugins]\norder=['example.live-update']\n")); err != nil {
+	if _, err = client.SaveConfig(ctx, before.Revision, []byte(proxyConfig+"[audit]\nenabled=true\n[telemetry]\nenabled=false\n[plugins.instances.'builtin.tailcat']\nenabled=false\n[plugins]\norder=['example.live-update']\n")); err != nil {
 		t.Fatal(err)
 	}
 	oldSettings, err := client.PluginSettings(ctx, id)
@@ -487,6 +502,16 @@ min_desktop_version = "2.7.0"`)})
 			t.Fatalf("expected only the active action declaration, got %v", titles)
 		}
 	}
+	if proxied {
+		proxy.Refuse.Store(true)
+		if _, _, err := n.unic("plugin", "install", repository, "--ref", commits[0], "--replace"); err == nil || proxy.Rejected.Load() < 2 {
+			t.Fatal("CLI must keep both mirror and GitHub attempts on the rejecting proxy")
+		}
+		cached, err := client.PluginMarketplace(ctx, true)
+		if err != nil || cached.Source != "cache" || cached.Warning == "" {
+			t.Fatal("proxy failure must retain the cached catalog")
+		}
+	}
 	channelAudit := verifyChannelAudit(ctx, t, client, channel)
 	if dest := os.Getenv("UNIC_E2E_ARTIFACTS"); dest != "" {
 		if err := os.MkdirAll(dest, 0700); err != nil {
@@ -503,7 +528,11 @@ min_desktop_version = "2.7.0"`)})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dest, "marketplace-live-plugin-update.json"), data, 0600); err != nil {
+		name := "marketplace-live-plugin-update.json"
+		if proxied {
+			name = "marketplace-download-proxy.json"
+		}
+		if err := os.WriteFile(filepath.Join(dest, name), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

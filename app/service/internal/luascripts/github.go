@@ -27,6 +27,7 @@ var githubPath = regexp.MustCompile(`^/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$`)
 var errAssetMissing = errors.New("GitHub asset not found")
 
 type githubRepo struct {
+	transport      http.RoundTripper
 	location       string
 	slug           string
 	mirror         *url.URL
@@ -102,7 +103,8 @@ func mirrorInstallDeadline(ctx context.Context, now time.Time) time.Time {
 func (g githubRepo) mirrorClient() *http.Client {
 	mirror := g.mirror
 	return &http.Client{
-		Timeout: 2 * time.Minute,
+		Transport: g.transport,
+		Timeout:   2 * time.Minute,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 || req.URL.User != nil || req.URL.Scheme != mirror.Scheme || !strings.EqualFold(req.URL.Host, mirror.Host) {
 				return errors.New("unexpected mirror redirect")
@@ -200,7 +202,11 @@ func (g githubRepo) fetch(ctx context.Context, target string, limit int64, consu
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	_, err := attempt(ctx, githubHTTP, target, true)
+	origin := *githubHTTP
+	if origin.Transport == nil {
+		origin.Transport = g.transport
+	}
+	_, err := attempt(ctx, &origin, target, true)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

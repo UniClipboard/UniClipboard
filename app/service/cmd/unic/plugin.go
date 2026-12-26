@@ -285,9 +285,12 @@ func pluginInstall(ctx context.Context, args []string, root, cfg string, out io.
 		return errors.New(strings.TrimRight(pluginUsage, "\n"))
 	}
 	opt := luascripts.InstallOptions{Host: pluginHost, Repository: args[0]}
-	if conf, err := loadConfig(cfg); err == nil {
-		opt.MirrorURL = conf.Plugins.MirrorURL
+	conf, err := loadConfig(cfg)
+	if err != nil {
+		return errors.New("cannot load plugin download settings")
 	}
+	opt.MirrorURL = conf.Plugins.MirrorURL
+	opt.DownloadProxy = conf.Desktop.DownloadProxy
 	fs, parseErr := strictOptions("plugin install", args[1:])
 	if parseErr != nil && (strings.HasPrefix(parseErr.Error(), "flag needs an argument") || strings.HasPrefix(parseErr.Error(), "missing plugin")) {
 		return errors.New("missing plugin installation option value")

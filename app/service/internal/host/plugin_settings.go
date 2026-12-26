@@ -187,7 +187,8 @@ func (n *Node) pluginsLocked() []api.PluginInfo {
 }
 
 func (n *Node) PluginMarketplace(ctx context.Context, refresh bool) (api.PluginMarketplace, error) {
-	return n.pluginHost().SelectMarketplace(ctx, luascripts.FetchMarketplaceWithMirror(ctx, n.luaDir, refresh, n.cfg.Current().Plugins.MirrorURL)), nil
+	cfg := n.cfg.Current()
+	return n.pluginHost().SelectMarketplace(ctx, luascripts.FetchCatalog(ctx, n.luaDir, refresh, cfg.Plugins.MirrorURL, cfg.Desktop.DownloadProxy)), nil
 }
 
 func (n *Node) CachedPluginMarketplace(ctx context.Context) (api.PluginMarketplace, error) {
@@ -210,15 +211,17 @@ func (n *Node) InstallPlugin(ctx context.Context, in api.PluginInstallRequest) (
 	}
 	// Download, verify, and build outside n.pluginMu so listing plugins,
 	// reading plugin settings, and refreshing history stay responsive.
+	cfg := n.cfg.Current()
 	prep, err := luascripts.PrepareInstall(ctx, n.luaDir, luascripts.InstallOptions{
-		Host:       n.pluginHost,
-		Selection:  in.Selection,
-		Repository: repo,
-		Ref:        strings.TrimSpace(in.Ref),
-		Path:       strings.TrimSpace(in.Path),
-		MirrorURL:  n.cfg.Current().Plugins.MirrorURL,
-		Build:      in.Build,
-		Replace:    in.Replace,
+		Host:          n.pluginHost,
+		Selection:     in.Selection,
+		Repository:    repo,
+		Ref:           strings.TrimSpace(in.Ref),
+		Path:          strings.TrimSpace(in.Path),
+		MirrorURL:     cfg.Plugins.MirrorURL,
+		DownloadProxy: cfg.Desktop.DownloadProxy,
+		Build:         in.Build,
+		Replace:       in.Replace,
 	})
 	if err != nil {
 		return api.PluginInfo{}, installAPIError(ctx, err)

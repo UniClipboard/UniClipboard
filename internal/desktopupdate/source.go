@@ -25,6 +25,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/downloadproxy"
 	"github.com/uniclipboard/unic/internal/releaseinfo"
 )
 
@@ -60,6 +61,9 @@ func ParseNumberedVersion(raw string) (numbers [4]int, ok bool) {
 }
 
 type Source struct {
+	// DownloadProxy reads the local preference at check and download boundaries.
+	DownloadProxy func() (string, error)
+
 	Base, Target, Key string
 	CurrentVersion    string
 	Channel           func() string
@@ -95,7 +99,24 @@ func checkUpdateRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-func get(ctx context.Context, address string) (io.ReadCloser, error) {
+// Each operation owns one route through redirects, parallel probes and retries.
+func (s *Source) client() (*http.Client, func(), error) {
+	var value string
+	if s.DownloadProxy != nil {
+		var err error
+		value, err = s.DownloadProxy()
+		if err != nil {
+			return nil, nil, errors.New("cannot read download settings")
+		}
+	}
+	tr, closeIdle, err := downloadproxy.Open(value)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &http.Client{Transport: tr, CheckRedirect: checkUpdateRedirect}, closeIdle, nil
+}
+
+func get(ctx context.Context, client *http.Client, address string) (io.ReadCloser, error) {
 	if !allowedURL(address) {
 		return nil, errors.New("update URL must use HTTPS")
 	}
@@ -104,10 +125,17 @@ func get(ctx context.Context, address string) (io.ReadCloser, error) {
 		return nil, e
 	}
 	req.Header.Set("User-Agent", "UniClipboard/"+releaseinfo.Version)
-	c := http.Client{Timeout: 2 * time.Minute, CheckRedirect: checkUpdateRedirect}
+	c := *client
+	c.Timeout = 2 * time.Minute
 	r, e := c.Do(req)
 	if e != nil {
-		return nil, e
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if errors.Is(e, errUnsafeUpdateRedirect) {
+			return nil, errUnsafeUpdateRedirect
+		}
+		return nil, errors.New("update metadata request failed")
 	}
 	if r.StatusCode != http.StatusOK {
 		_ = r.Body.Close()
@@ -128,7 +156,12 @@ func (s *Source) Manifest(ctx context.Context, _ bool) (io.ReadCloser, error) {
 	if s.CurrentVersion != "" {
 		address += "?from=" + url.QueryEscape(s.CurrentVersion)
 	}
-	body, e := get(ctx, address)
+	client, closeIdle, err := s.client()
+	if err != nil {
+		return nil, err
+	}
+	defer closeIdle()
+	body, e := get(ctx, client, address)
 	if e != nil {
 		return nil, e
 	}
@@ -162,7 +195,7 @@ func (s *Source) Manifest(ctx context.Context, _ bool) (io.ReadCloser, error) {
 		return nil, errors.New("update target or format is unavailable")
 	}
 	path := fmt.Sprintf("%s/artifacts/desktop/%s/build.%d/desktop-update-v1.json?source=origin", strings.TrimRight(s.Base, "/"), feed.Version, numbers[3])
-	signed, err := readSigned(ctx, path, 96<<10)
+	signed, err := readSigned(ctx, client, path, 96<<10)
 	if err != nil {
 		return nil, err
 	}
@@ -247,9 +280,14 @@ func (s *Source) download(ctx context.Context, address string, delta bool) (io.R
 	if !installed || !valid || slices.Compare(current[:], candidate[:]) >= 0 {
 		return nil, errors.New("update must be newer than installed version")
 	}
+	client, closeIdle, err := s.client()
+	if err != nil {
+		return nil, err
+	}
+	defer closeIdle()
 	file, e := stageVerified(a, s.Key, func(stage *archiveStage) error {
-		urls := sources.resolve(ctx, s.Base, version, build, a)
-		return downloadArchive(ctx, stage, urls, a.SHA256)
+		urls := sources.resolve(ctx, client, s.Base, version, build, a)
+		return downloadArchive(ctx, client, stage, urls, a.SHA256)
 	})
 	if e != nil {
 		return nil, e

@@ -67,6 +67,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [settings-backup](cases/settings-backup.txtar) | process | isolated | Verify portable allowlisting, strict preflight, preview confirmation, revision conflicts and restart persistence. |
 | [settings-cloud-relay](cases/settings-cloud-relay.txtar) | view | isolated | Verify official credential origin binding, static fallback isolation, and the host relay mode used by the Desktop quota display. |
 | [settings-diagnostics](cases/settings-diagnostics.txtar) | process | isolated | Verify persistent logging, bounded overrides, telemetry controls and safe diagnostic export through production processes. |
+| [settings-download-proxy](cases/settings-download-proxy.txtar) | view | isolated | Verify that download routing is editable and local to this profile. |
 | [settings-external-api](cases/settings-external-api.txtar) | view | isolated | Verify the independent settings page, opt-in listener and read and write permission controls. |
 | [settings-notification-refresh](cases/settings-notification-refresh.txtar) | view | isolated | Verify the production notification settings layout while permission reads and host actions are pending and after they complete. |
 | [settings-shortcut-editor](cases/settings-shortcut-editor.txtar) | view | isolated | Add, change and remove a single-key hold alongside a regular shortcut using the Desktop editor. |

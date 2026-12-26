@@ -11,6 +11,7 @@ paths:
   - app/desktop/internal/appupdates
   - app/desktop/internal/cliinstall
   - app/desktop/internal/desktopui/settings_cli.go
+  - internal/downloadproxy
   - internal/desktopupdate
   - app/service/cmd/unicd/update.go
   - app/desktop/e2e/updateprobe
@@ -613,6 +614,15 @@ Linux also checks the DEB lifecycle in pinned Debian 13 (Trixie) containers with
 Batch and manual runs select all six targets. The package receipts record observed results. These checks do not publish.
 
 ### Native application updates
+
+The service uses the [download proxy](../contracts/local-service-config-contract.md#download-proxy)
+for the feed and signed manifest. Desktop verifies the selection received
+over private IPC. Each download owner applies the profile setting to mirror
+selection, Range probes and retries. On Windows and Linux the Update role
+reloads the profile before opening the selected artifact. On macOS the
+service normally downloads it. On all three platforms the Update role can
+reload the profile and fetch the full archive after the service has retired
+if patch reconstruction fails. A cached selection does not own an HTTP pool.
 
 The bundled unicd performs scheduled and manual checks. `internal/desktopupdate` converts the numbered FlareRelease feed into mygo manifests. The app version includes `-build.<number>` so later builds of one product version compare numerically. The Desktop Update role uses the pinned mygo SDK for extraction and installation. The adapter validates the target, archive format, bounded size, SHA-256, raw Ed25519 signature over the archive digest, and the signed embedded `release-identity.json`. On macOS, unicd fetches and verifies the archive. Desktop stages and revalidates the transferred file with its embedded public key before retiring any owned processes. On Windows and Linux, Desktop retrieves and verifies the selected archive directly. Manual and automatic downloads both wait for restart confirmation after verification while the original Desktop continues running. Choosing Later discards the staged archive and leaves the installed version in place for the next launch. Only Restart Now lets the Update role retire the owned Desktop processes, install the update, and restart the launcher. A full download may still be needed after confirmation if the installed base has changed. The Desktop package must lock a CLI build with the [update service endpoints](../contracts/local-service-contract.md#desktop-updates).
 

@@ -38,7 +38,7 @@ Size values accept raw byte counts or strings such as `"512MB"` and `"2GiB"` (al
 
 ## `[desktop]`
 
-Desktop-only settings; the CLI service stores them without acting on them.
+These settings control how the desktop app looks and works. The CLI also uses the current profile’s download proxy when installing plugins.
 
 | Key | Default | Values & Behavior |
 |---|---|---|
@@ -49,6 +49,7 @@ Desktop-only settings; the CLI service stores them without acting on them.
 | `start_in_background` | `false` | Start without showing the main window; takes effect on next launch |
 | `system_window_frame` | `false` | Use native OS title bar; close and reopen the window to apply |
 | `tray_icon` | `"cat"` | Tray icon style: `cat`, `glyph`; applies immediately |
+| `download_proxy` | `"auto"` | [Download proxy](#download-proxy). An omitted or empty value also selects automatic settings. Manual settings support HTTP and SOCKS5. |
 | `update_channel` | `"stable"` | Release channel: `stable` or `alpha` (see [Install & Release Channels](../getting-started/install)); applies on next update check |
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`, others `"Ctrl+Alt+V"` | [Quick Panel](../core-features/quick-panel) shortcut. Also accepts ``"Ctrl+`"``, `"CmdOrCtrl+Shift+Space"`, `"Win+V"` (Windows only), or `""` (off) |
 | `quick_panel_double_tap` | `""` (off) | Double-press a modifier to open Quick Panel. Choose `alt` (shown as `Option` on macOS), `control`, or `meta`. |
@@ -79,6 +80,17 @@ This example keeps `Ctrl+Alt+V` and adds a half-second hold on `Alt` on Windows 
 ```
 
 The list replaces the `quick_panel_shortcut` preset. On macOS, use `["Cmd+Ctrl+V", "hold:cmd:500ms"]` to keep the default and add a half-second hold on `Cmd`. Each key can have only one hold. You can still use it in a combination, but it cannot also be a global shortcut on its own. Left and right modifier keys count as the same key.
+
+### Download proxy
+
+If your network requires a proxy for downloads, open **Settings → General → Network → Download proxy** in the desktop app. This setting covers [Plugin Marketplace](../plugins/marketplace) refreshes, plugin installs and updates, and [desktop update](../getting-started/install#update-the-desktop-app) checks and downloads. It leaves pairing, sync transfers, and network connections made by running plugins unchanged.
+
+- **Automatic (default)**. Leave the field blank. On Windows, Unic uses the current user’s system proxy settings first. If Windows has no proxy configuration, Unic uses proxy environment variables. macOS and Linux also use proxy environment variables.
+- **Manual**. Enter the proxy address in the form `http://host:port` or `socks5://host:port`. Use a port from 1 to 65535. Omit usernames, passwords, paths, and query parameters. If the manual proxy fails, Unic won’t switch to a direct connection.
+
+Click **Save**. To restore automatic settings, clear the field and click **Save** again.
+
+The new setting applies only to new requests. No restart is needed. When you check for updates manually, Unic may reuse the result of a scheduled check already in progress. That check keeps its original proxy settings.
 
 ## `[audit]`
 

@@ -405,6 +405,10 @@ func (d *viewState) fingerprintVisualBody(k desktopkit.Kit, fp string, _ bool, m
 		}
 		return
 	}
+	if mode == fpVisualTrusted {
+		ui.Column().Style(deviceRowDivider(k), s.Padding(16, 0, 0, 0)).Children(func() { d.fingerprintVisualInner(k, fp, features, mode, state) })
+		return
+	}
 	deviceSubCard(k).Style(s.Padding(16, 18), s.Gap(12)).Children(func() {
 		d.fingerprintVisualInner(k, fp, features, mode, state)
 	})

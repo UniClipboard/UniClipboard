@@ -1,6 +1,6 @@
 //go:build !unic_client
 
-// The resident Helper registers updates. Only the launcher installs them with MyGo.
+// The resident Helper shares update ownership checks but must not link MyGo.
 package appupdates
 
 import (

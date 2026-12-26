@@ -509,6 +509,21 @@ func (k Kit) l1ListRow(r ui.ListRow, it ItemListItem, state *ListState) ui.Eleme
 		state.trackHover(it.ID, in)
 	})
 	hovered := func() bool { return hover.Get() && !state.menuOpen.Get() }
+	showCopy := hovered
+	if it.OnCopy != nil {
+		ready := ui.NewSignal(false)
+		c := ui.Current()
+		ui.Watch(hovered, func(in, _ bool) {
+			if !in {
+				ready.Set(false)
+				return
+			}
+			// The watch owns the one-shot timer. Exit, menu open and row
+			// disposal all cancel it without polling idle rows.
+			ui.OnCleanup(c.After(quickCopyDwell, func() { ready.Set(true) }))
+		})
+		showCopy = func() bool { return ready.Get() && hovered() }
+	}
 	hoverFill := k.Color("background-secondary-default")
 	bgAlpha, borderAlpha := float32(.09), float32(.48)
 	if k.Dark {
@@ -547,7 +562,7 @@ func (k Kit) l1ListRow(r ui.ListRow, it ItemListItem, state *ListState) ui.Eleme
 		// Main 2.5-line stack: Title + Time (fixed 20-DIP top row so hover never shifts layout),
 		// optional Excerpt, Meta + User Tags.
 		ui.Column().Key("col").Style(style.Gap(2.5), style.Grow(1), style.MinWidth(0), style.Shrink(1)).Children(func() {
-			ui.Row().Key("top").Style(style.Height(20), style.Align(style.Center), style.Gap(6), style.MinWidth(0)).Children(func() { k.renderListRowHeading(it, hovered) })
+			ui.Row().Key("top").Style(style.Height(20), style.Align(style.Center), style.Gap(6), style.MinWidth(0)).Children(func() { k.renderListRowHeading(it, showCopy) })
 
 			if it.Excerpt != "" {
 				k.HighlightedText(it.Excerpt, it.Highlight, HighlightTextProps{
@@ -568,12 +583,12 @@ func (k Kit) l1ListRow(r ui.ListRow, it ItemListItem, state *ListState) ui.Eleme
 		})
 		// Float quick-copy over the top-right slot so hovering causes zero vertical or horizontal jitter.
 		if it.OnCopy != nil {
-			ui.Show(hovered, func() {
+			ui.Show(showCopy, func() {
 				lbl := it.CopyLabel
 				if lbl == "" {
 					lbl = "Copy"
 				}
-				btn := ui.ButtonBase().Key("quick-copy").Style(style.Position(style.Absolute), style.Top(9), style.Right(11), style.ZIndex(2), style.Height(20), style.Padding(0, 6.5, 0, 6.5), style.Radius(5.5), style.Gap(3.5), style.Align(style.Center), style.NoShrink(true), style.Background(k.CardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("border-button-default"))).TabStop(false).Label(lbl)
+				btn := ui.ButtonBase().Key("quick-copy").Style(ui.LiveOpacity(enterProgress(motionReveal)), style.Position(style.Absolute), style.Top(9), style.Right(11), style.ZIndex(2), style.Height(20), style.Padding(0, 6.5, 0, 6.5), style.Radius(5.5), style.Gap(3.5), style.Align(style.Center), style.NoShrink(true), style.Background(k.CardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("border-button-default"))).TabStop(false).Label(lbl)
 
 				copyHover := ui.NewSignal(false)
 				btn.OnHover(copyHover.Set)

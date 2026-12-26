@@ -507,13 +507,16 @@ rail that expands into a bounded two-column grid so long action lists never
 overflow the viewport. Android's back action steps through cancelling delete
 confirmation, collapsing the grid, and closing the overlay.
 
-On Android, the main navigator owns the new-version dialog and APK download
+In direct Android builds, the main navigator owns the new-version dialog and APK download
 state. The daily startup check and the manual check in About open the same
 dialog when a newer version is available. The dialog shows the installed and
 available versions, release notes when present, and the R2 and GitHub download
 options. Both downloads use the APK selected from the same FlareRelease
 build in the device's preferred ABI order (`arm64-v8a`, `armeabi-v7a` or `x86_64`).
-About shows the available version and active download progress.
+Choosing either source switches the same dialog to download progress. The
+indicator starts indeterminate, shows progress when available and switches
+to installation preparation at completion. Dismissing the dialog leaves the
+download running. About shows progress and lets the user cancel the download.
 
 Native builds (`modules/unic-engine`) embed the root Go Engine via
 `bindings/mobile`. iOS links `UnicCore.xcframework` in its native host and

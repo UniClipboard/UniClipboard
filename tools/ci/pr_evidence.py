@@ -45,7 +45,7 @@ def record_events(shard, file, cmd, cwd=None):
     toolchain = target()
     started = time.monotonic()
     packages, tests, details = {}, defaultdict(dict), Counter()
-    durations = {}
+    durations, test_seconds, design_seconds = {}, defaultdict(dict), {}
     tails = defaultdict(lambda: deque(maxlen=36))
     errors = []
     with subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, text=True, errors="replace") as proc:
@@ -63,6 +63,10 @@ def record_events(shard, file, cmd, cwd=None):
                 # Dynamic subtest names can contain private data. Keep only counts.
                 details[action] += 1
                 parts = test.split("/")
+                # Only DesignSpec registry identifiers are stable timing keys.
+                if (shard.startswith("design-") and parts[0] == "TestDesignSpecInteractions"
+                        and (len(parts) == 2 or (len(parts) == 4 and parts[1] == "contrast"))):
+                    design_seconds[test] = event.get("Elapsed", 0)
                 if parts[0] == "TestDesignSpecLaws" and len(parts) == 6 and action == "pass":
                     if parts[2] in ("light", "dark"):
                         details[parts[2]] += 1
@@ -71,7 +75,9 @@ def record_events(shard, file, cmd, cwd=None):
             if name in bucket:
                 errors.append(f"duplicate result {package} {name}")
             bucket[name] = action
-            if not test:
+            if test:
+                test_seconds[package][test] = event.get("Elapsed", 0)
+            else:
                 durations[package] = event.get("Elapsed", 0)
             if action == "fail":
                 print(f"FAIL {package} {test}", file=sys.stderr)
@@ -79,6 +85,7 @@ def record_events(shard, file, cmd, cwd=None):
             elif not test:
                 print(action, package, flush=True)
     save(Path(file), dict(identity(), shard=shard, target=toolchain, packages=packages, tests=tests,
+                          test_seconds=test_seconds, design_seconds=design_seconds,
                           subtests=details, durations=durations, errors=errors, exit=proc.returncode,
                           seconds=round(time.monotonic() - started, 2)))
     return proc.returncode or int(bool(errors))

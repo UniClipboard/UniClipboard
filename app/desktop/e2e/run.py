@@ -304,7 +304,9 @@ def run(specs, selected, output, guest=None, control=None, shard=None, suite='al
         manifest['worktree_dirty'] = bool(subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT))
         private = Path(tempfile.mkdtemp(prefix='de-', dir='/tmp' if os.name == 'posix' else None)).resolve()
         snapshot = private / 'source'
+        freeze_start = time.monotonic()
         snapshot_hashes = freeze(snapshot)
+        manifest['freeze_ms'] = round((time.monotonic() - freeze_start) * 1000)
         manifest['source_sha256'] = snapshot_hashes
         if snapshot_hashes.get('app/desktop/e2e/run.py') != manifest['runner_sha256']:
             raise RuntimeError('runner source changed while taking the snapshot')
@@ -327,19 +329,24 @@ def run(specs, selected, output, guest=None, control=None, shard=None, suite='al
         binaries = private / 'bin'
         binaries.mkdir()
         manifest['binary_sha256'] = {}
+        manifest['build_ms'] = {}
         if native:
             programs = [('unicd', ['-tags', 'unic_e2e'])]
             if guest:
                 programs.append(('unic', []))
             for name, tags in programs:
+                build_start = time.monotonic()
                 print('BUILD ' + name, flush=True)
                 target = binaries / (name + ('.exe' if os.name == 'nt' else ''))
                 subprocess.run(['go', 'build', *race_flags, '-buildvcs=false', *tags, '-o', str(target),
                                 './app/service/cmd/' + name], cwd=snapshot, check=True)
+                manifest['build_ms'][name] = round((time.monotonic() - build_start) * 1000)
                 manifest['binary_sha256'][name] = digest(target)
+            build_start = time.monotonic()
             print('BUILD unic-desktop and unic-helper', flush=True)
             subprocess.run(['go', 'run', './app/desktop/build', '-out', str(binaries), *race_flags,
                             '-tags', 'desktop_e2e', '-ldflags='], cwd=snapshot, check=True)
+            manifest['build_ms']['desktop_pair'] = round((time.monotonic() - build_start) * 1000)
             for name in ('unic-desktop', 'unic-helper'):
                 manifest['binary_sha256'][name] = digest(binaries / (name + ('.exe' if os.name == 'nt' else '')))
             manifest['binary_sha256']['unic-desktop.roles'] = digest(binaries / 'unic-desktop.roles')

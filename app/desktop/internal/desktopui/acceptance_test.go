@@ -52,6 +52,7 @@ func TestDesktopAcceptance(t *testing.T) {
 	t.Run("audit-perf-view", scenarioAuditPerfView)
 	t.Run("settings-storage", scenarioSettingsStorageProcess)
 	t.Run("settings-appearance", scenarioSettingsAppearance)
+	t.Run("settings-download-proxy", scenarioDownloadProxy)
 	t.Run("settings-external-api", scenarioSettingsExternalAPI)
 	t.Run("settings-cloud-relay", scenarioSettingsCloudRelay)
 	t.Run("settings-backup", scenarioSettingsBackup)

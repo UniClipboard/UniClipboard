@@ -959,6 +959,7 @@ See the [permission settings receipt](../exec/desktop-settings-shortcuts.md).
 | `history.retention_days` | `180` | Age from record creation; 0 disables the age limit. Applies to existing records. |
 | `history.max_items` | `0` | Limit eligible records; 0 means unlimited. Excluded records do not count. |
 | `history.excluded_tags` | `["favorite"]` | Skip any record with an exact matching tag, including its managed files. An explicit list replaces the default. |
+| `desktop.download_proxy` | `"auto"` | Settings → General → Network. [Download proxy](../contracts/local-service-config-contract.md#download-proxy) for the marketplace and built-in updater. Clear and save to restore automatic routing. |
 | `plugins.mirror_url` | `https://plugins.uniclipboard.app` | HTTPS mirror for the marketplace catalog and plugin downloads, with automatic GitHub fallback. An explicit empty value selects direct GitHub. Applies without restart. |
 
 When automatic cleanup is off, Desktop retains the saved age, item-count and excluded-tag rules but disables their controls. The application storage limit remains editable. Reenabling cleanup makes the retained rules editable again.

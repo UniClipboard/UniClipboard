@@ -4,6 +4,8 @@
 
 ## 运行 0078
 
+预期时序反例使用 `-lncheck final`。TLC 在完整状态图上检查时序性质，避免按时间触发的中途检查因机器负载不同而选中不同轨迹。重放仍逐状态核对反例和回边。
+
 将 `TLA2TOOLS_JAR` 指向 JAR，Java 不在 PATH 时设置 `TLC_JAVA`。也可以在每次执行时追加 `--jar 路径` 和 `--java 路径`。例如 PowerShell 使用 `$env:TLA2TOOLS_JAR = 'C:\tools\tla2tools.jar'`，sh 使用 `export TLA2TOOLS_JAR=/opt/tla2tools.jar`。
 
 ```sh

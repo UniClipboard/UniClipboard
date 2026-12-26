@@ -121,7 +121,7 @@ func TestReplayInputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(r.Options, []string{"-workers", "1", "-seed", "1", "-fp", "0", "-deadlock"}) {
+	if !slices.Equal(r.Options, []string{"-workers", "1", "-seed", "1", "-fp", "0", "-lncheck", "final", "-deadlock"}) {
 		t.Fatal(r.Options)
 	}
 	o.Original, o.Replay = r, dir

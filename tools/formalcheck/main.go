@@ -94,6 +94,11 @@ func (c Case) module() string { return filepath.Base(c.Modules[0]) }
 
 func (c Case) options() []string {
 	opts := []string{"-workers", "1", "-seed", "1", "-fp", "0"}
+	// Periodic liveness checks see a different partial graph under CPU contention.
+	// Search the complete graph so replay compares the same counterexample.
+	if c.Target == temporal {
+		opts = append(opts, "-lncheck", "final")
+	}
 	if c.Terminal {
 		opts = append(opts, "-deadlock")
 	}

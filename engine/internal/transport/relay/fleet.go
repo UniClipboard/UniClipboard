@@ -72,7 +72,9 @@ func WithAuthWait(ctx context.Context, wait AuthWait) context.Context {
 }
 
 func (c Config) dial(origin, key string) (*relayclient.Client, error) {
-	cfg := relayclient.Config{BaseURL: origin, Logger: c.Log, AccessKey: key}
+	cfg := relayclient.Config{BaseURL: origin, Logger: c.Log, AccessKey: key,
+		SelfHosted: strings.TrimSpace(c.URL) != "" && origin != relayclient.DefaultURL,
+	}
 	if auth := c.Auth; auth != nil {
 		cfg.AccessKey = ""
 		cfg.AccessKeyProvider = func() (string, bool) { return auth.AccessKey(origin) }
@@ -358,7 +360,7 @@ func (f *Fleet) ForEnvelope(env relaycrypto.Envelope) *Mailbox {
 		return nil
 	}
 	for _, mb := range mailboxes {
-		if _, err := relaycrypto.VerifyEnvelope(mb.Client.Origin(), env, f.cfg.Owner.DeviceID(), device.PublicKey, time.Now()); err == nil {
+		if _, err := mb.Client.VerifyEnvelope(env, f.cfg.Owner.DeviceID(), device.PublicKey, time.Now()); err == nil {
 			return mb
 		}
 	}

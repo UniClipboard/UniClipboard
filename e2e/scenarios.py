@@ -32,7 +32,7 @@ def dual_lan(out):
     invitations.check_receipt(paths[0])
     results = {"invite-engines": str(paths[0].relative_to(out))}
     for test in LAN_TESTS:
-        results[test] = go_case("./engine", test, CGO_ENABLED="1", GOFLAGS="-parallel=2",
+        results[test] = go_case("./engine", test, artifact_dir=out, CGO_ENABLED="1", GOFLAGS="-parallel=2",
                                 UNIC_NEARBY_ROLE="", UNIC_E2E_ARTIFACTS=str(out))
     return results
 

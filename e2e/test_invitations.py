@@ -71,6 +71,7 @@ class Invitation(unittest.TestCase):
             launch.assert_called_once_with(sys.executable, "-B", "e2e/run.py", "run", "invite-engines",
                                            *cases, "--lab-ready", DEVLOOP_RESOURCE_OUT=tmp)
             check.assert_called_once_with(receipt)
+            self.assertTrue(all(call.kwargs["artifact_dir"] == out for call in go.call_args_list))
             self.assertEqual([call.args[1] for call in go.call_args_list], [
                 "TestLANBilateralApprovalEndToEnd", "TestLANDirectExplicitFilesEndToEnd", "TestNearbyEndToEnd"])
 

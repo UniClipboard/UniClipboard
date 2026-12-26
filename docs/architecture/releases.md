@@ -833,16 +833,39 @@ The [Ubuntu preparation action](../../tools/ci/pr_linux/action.yml) reuses
 downloaded packages by hosted image version, architecture, dependency profile
 and installer revision. The nightly Desktop suite and independent race audit
 populate the desktop and font caches on the default branch. An installed
-profile requires no network. A cold or unusable cache uses bounded mirror
-downloads. The shared installer is a root race input even though it lives in
+profile requires no network. The PR smoke builder primes the cache for its
+consumers. On a hit the installer verifies archive checksums, installs the
+local files with dpkg and checks the complete requested profile. A cold or
+unusable cache uses bounded mirror downloads. The shared installer is a root race input even though it lives in
 the Desktop tree.
 
 PR checks compile the Desktop UI race test executable once per candidate.
 The UI and DesignSpec shards download it from the same workflow run, start
 separate processes in the package directory and stream results through
 `go tool test2json`. Standalone DesignSpec runs compile from their selected
-source. Desktop smoke uses the existing timing catalogue and checks that
-each selected case occurs in exactly one nonempty shard.
+source. PR smoke builds the race-enabled Desktop pair, CLI and fixture daemon
+once. Each shard verifies the source, toolchain and binary identities, then
+copies programs into private installations. Different tag sets still build
+independently. The smoke timing table assigns each selected case to exactly
+one nonempty shard. Receipts must agree on the shared binary digests.
+
+Go receipts record package and top-level test seconds. The
+[Engine executor](../../tools/ci/pr_engine.py) enumerates the compiled
+binary and partitions its tests over three processes. The slowest tests
+in the [timing sample](../../tools/ci/pr_engine_timings.json) go first.
+New tests receive a one-second weight. The wrapper preserves detector and
+timeout flags, forwards every worker's output to the Go test driver and
+fails on any worker failure. The independent audit checks each worker's
+read log and combines observed inputs. Scheduled audits retain the original
+single-process execution. No selection approval follows from timing data.
+
+The [DesignSpec partitioner](../../tools/ci/pr_design.py) assigns each
+registered contrast scene with both themes to one of three PR shards.
+It uses recorded scene seconds when available and the declared control
+count for the initial split. The interaction shard runs all remaining
+contracts. The evidence checker reconciles scenario IDs and pass outcomes
+with the registry. It records scenario times without exporting arbitrary
+subtest names.
 
 The [inventory](../../tools/ci/pr_inventory.py) reads the Go race build inputs and
 uses the Go parser to enumerate top-level tests. The Desktop runner owns
@@ -998,7 +1021,7 @@ Run `python3 -B -m unittest tools/ci/pr_changes_test.py` for the classifier and 
 
 The original Desktop package set includes `tools/uipreview/cmd/recorder` because its page consistency test reads Desktop sources directly. The job checks production, test and external test imports with `go list -race`. An outside importer restores the root package set. An incomplete listing or a missing recorder fails the Desktop selection. See the [selection audit](../exec/0073-pr-checks.md) for the rollout evidence and a replay command.
 
-Direct PRs confined to Go component files directly in `app/desktop/internal/desktopkit/` skip Desktop smoke unless they change `acceptance_test.go`. See the [Desktop E2E rules](../contracts/desktop-e2e-contract.md#entry-and-catalogue). PRs that select Desktop UI tests run two `Desktop UI race tests` shards for the non-DesignSpec UI tests. Selecting UI race also selects the default DesignSpec matrix unless full coverage applies. Smoke alone does not select DesignSpec. Changes to layout, themes, fonts, shared UI, DesignSpec fixtures, or global build inputs select the full matrix. Nightly Desktop acceptance uses the same full matrix. It runs six separate processes for light laws, dark laws, popup stability, interactions, hover sweeps and remaining tests. On failure each shard attempts to upload annotated screenshots if available. The `Test` job compares the race, UI race and DesignSpec results with their selections. It also runs for DesignSpec alone and requires the unselected dependencies to be skipped.
+Direct PRs confined to Go component files directly in `app/desktop/internal/desktopkit/` skip Desktop smoke unless they change `acceptance_test.go`. See the [Desktop E2E rules](../contracts/desktop-e2e-contract.md#entry-and-catalogue). PRs that select Desktop UI tests run two `Desktop UI race tests` shards for the non-DesignSpec UI tests. Selecting UI race also selects the default DesignSpec matrix unless full coverage applies. Smoke alone does not select DesignSpec. Changes to layout, themes, fonts, shared UI, DesignSpec fixtures, or global build inputs select the full matrix. Nightly Desktop acceptance uses the same full matrix. Standalone runs use six processes for light laws, dark laws, popup stability, interactions, hover sweeps and remaining tests. Full PR runs also assign the interaction contrast sweep to three separate processes. On failure each shard attempts to upload annotated screenshots if available. The `Test` job compares the race, UI race and DesignSpec results with their selections. It also runs for DesignSpec alone and requires the unselected dependencies to be skipped.
 
 The [PR checks audit](../../.github/workflows/pr-checks-audit.yml) and [manual skill](../../.agents/skills/unic-pr-checks-audit/SKILL.md) share the [ci-audit-state ledger](https://github.com/UniClipboard/UniClipboard/tree/ci-audit-state). On main pushes, daily and on dispatch, automation checks for the next multiple of ten merged PRs. Manual runs can review part of that group early. Both take the oldest unreviewed main merges in merge-time and PR-number order. Three early reviews leave seven for the automatic run.
 

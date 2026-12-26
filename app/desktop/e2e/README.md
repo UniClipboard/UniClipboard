@@ -18,7 +18,7 @@ make desktop-e2e SUITE=smoke SHARD=1/4
 make desktop-e2e SHARD=1/6
 ```
 
-`SHARD=index/count` selects one disjoint partition of eligible cases using the checked-in [timing baseline](timings.json). `SUITE=smoke` selects the curated PR smoke subset (`audit-perf-view`, `boardui-production-migration`, `desktop-native-processes`, `desktop-processes`, `external-sync-workflow`, `history-search-copy`, `i18n`, `production-boundary`, `search-contract`, `setup-onboarding`, `standalone-quick-panel-lifecycle`, `startup-lifecycle`), and `INCLUDE_CASES=a,b` adds extra isolated cases to that smoke run. Preview an exact selection with `python3 app/desktop/e2e/run.py list --shard 1/6` or `python3 app/desktop/e2e/run.py list --suite smoke --shard 1/4`. Run every shard for complete coverage. Do not combine `CASE` with `SHARD`, `SUITE=smoke` or `INCLUDE_CASES`. PR CI (`pr-checks.yml`) runs the smoke suite (plus any modified isolated `cases/*.txtar`) across four shards with a twenty-minute limit per job; full six-shard isolated acceptance, timing baseline updates and cross-platform native acceptance run nightly in `desktop-e2e-nightly.yml` (also dispatchable on demand).
+`SHARD=index/count` selects one disjoint partition of eligible cases using the checked-in [timing baseline](timings.json). `SUITE=smoke` selects the curated PR smoke subset (`audit-perf-view`, `boardui-production-migration`, `desktop-native-processes`, `desktop-owned-service`, `desktop-processes`, `external-sync-workflow`, `history-search-copy`, `i18n`, `production-boundary`, `search-contract`, `setup-onboarding`, `standalone-quick-panel-lifecycle`, `startup-lifecycle`), and `INCLUDE_CASES=a,b` adds extra isolated cases to that smoke run. Preview an exact selection with `python3 app/desktop/e2e/run.py list --shard 1/6` or `python3 app/desktop/e2e/run.py list --suite smoke --shard 1/4`. Run every shard for complete coverage. Do not combine `CASE` with `SHARD`, `SUITE=smoke` or `INCLUDE_CASES`. PR CI (`pr-checks.yml`) runs the smoke suite (plus any modified isolated `cases/*.txtar`) across four shards with a twenty-minute limit per job; full six-shard isolated acceptance, timing baseline updates and cross-platform native acceptance run nightly in `desktop-e2e-nightly.yml` (also dispatchable on demand).
 
 [CASES.md](CASES.md) is generated from `cases/*.txtar`. Each case states its purpose, actions, expected result, forbidden result and evidence mode. Developers do not set individual `UNIC_*` switches or assemble receipt paths. All 25 prior Desktop acceptance entries are migrated. Original test files, switches and standalone entries are removed. See the [migration map](MIGRATION.md). UI Kit component checks remain outside the Desktop E2E catalogue.
 
@@ -144,6 +144,11 @@ The [Desktop E2E contract](../../../docs/contracts/desktop-e2e-contract.md) defi
 `make desktop-e2e CASE=tray-icon-settings` drives the real settings composition through the software tester, production unicd/CLI processes and the production configuration watcher. It observes generated PNGs at the tray image API boundary and verifies both styles, persistence, immediate delivery, invalid-value rejection, duplicate suppression, repaint and failed-delivery retry. It opens no native window. Its receipt does not establish OS-tray visibility, native menu preservation or actual theme notification delivery.
 
 ### Independent Desktop processes
+
+The single-case replay for `desktop-processes` also runs
+`desktop-owned-service` to retain owned-service recovery coverage.
+The smoke and nightly matrices schedule these two cases separately.
+Use `make desktop-e2e CASE=desktop-owned-service` to isolate recovery.
 
 `make desktop-e2e CASE=desktop-processes` executes the production Desktop entry
 with a build-tagged nonvisual host. Tray, GUI, quick panel and unicd run in

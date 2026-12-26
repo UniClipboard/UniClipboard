@@ -35,14 +35,17 @@ def aur_cases(work):
     lab.mkdir()
     # Run the actual build commands. Only the container boundary is replaced.
     helper = Path("tools/release/build-aur-source.sh")
-    (lab/helper).parent.mkdir(parents=True)
-    (lab/helper).symlink_to(ROOT/helper)
-    for command in ("cp", "mkdir", "bash"):
+    (lab / helper).parent.mkdir(parents=True)
+    (lab / helper).symlink_to(ROOT / helper)
+    for command in ("cp", "mkdir", "bash", "grep", "sed", "mv"):
         (lab / command).symlink_to(shutil.which(command))
     docker = lab / "docker"
     docker.write_text("""#!/bin/sh
 case "$*" in
-  *aur-build:/work*) exit 4 ;;
+  *aur-build:/work*)
+    cp dist/aur-build/PKGBUILD observed
+    cp observed dist/aur-build/.SRCINFO
+    exit "${SOURCE_RESULT:-4}" ;;
   *aur-binary:/work*) exit 0 ;;
   *) exit 2 ;;
 esac
@@ -75,12 +78,46 @@ esac
         result = subprocess.run(
             ["/bin/bash", "-eo", "pipefail", "-c", build["run"]],
             cwd=lab,
-            env=dict(PATH=str(lab), PREVIEW_SOURCE=""),
+            env=dict(PATH=str(lab), BUILD_SOURCE=SOURCE),
             timeout=10,
         )
         yield dict(
             case=f"AUR {package} with source failure", passed=result.returncode == code
         )
+
+        if package == "source":
+            for rolling, valid in [(False, True), (True, True), (False, False)]:
+                observed = lab / "observed"
+                observed.unlink(missing_ok=True)
+                if not valid:
+                    (folder / "PKGBUILD").write_text(
+                        "source=('git+fixture#branch=other')\n"
+                    )
+                preview = subprocess.run(
+                    ["/bin/bash", "-eo", "pipefail", "-c", build["run"]],
+                    cwd=lab,
+                    env=dict(
+                        PATH=str(lab),
+                        BUILD_SOURCE=SOURCE,
+                        ROLLING=str(rolling).lower(),
+                        SOURCE_RESULT="0",
+                    ),
+                    timeout=10,
+                )
+                if valid:
+                    assert (
+                        preview.returncode == 0
+                        and "#commit=" + SOURCE in observed.read_text()
+                    )
+                    expected = "#branch=main" if rolling else "#commit=" + SOURCE
+                    for name in ["PKGBUILD", ".SRCINFO"]:
+                        assert expected in (lab / "dist/aur-build" / name).read_text()
+                else:
+                    assert preview.returncode != 0 and not observed.exists()
+                yield dict(
+                    case=f"AUR pinned build rolling={rolling} valid={valid}",
+                    passed=True,
+                )
 
 
 def dispatch_cases(work):

@@ -112,7 +112,7 @@ jobs:
         run: |
           git fetch --no-tags origin refs/heads/main
           git switch --detach FETCH_HEAD
-          git diff --exit-code HEAD -- release/products.toml
+          echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           python3 tools/release/aur_lock.py --discover --github-output "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.lock.outputs.state == 'prepare' || steps.lock.outputs.state == 'lock'
@@ -145,7 +145,8 @@ jobs:
       - name: Build the rolling source package and generate its AUR metadata
         if: matrix.package == 'source'
         env:
-          PREVIEW_SOURCE: ${{ steps.release.outputs.publish != 'true' && github.sha || '' }}
+          BUILD_SOURCE: ${{ steps.lock.outputs.source || github.sha }}
+          ROLLING: ${{ steps.release.outputs.publish }}
         run: bash tools/release/build-aur-source.sh dist/channel/aur/uniclipboard-git/PKGBUILD
       - name: Build uniclipboard-official-bin and generate its AUR metadata
         if: matrix.package == 'binary'

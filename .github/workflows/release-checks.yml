@@ -130,7 +130,7 @@ jobs:
         run: python3 tools/release/aur_lock.py --check
       - name: Build the proposed Arch package
         env:
-          PREVIEW_SOURCE: ${{ github.event.pull_request.head.sha }}
+          BUILD_SOURCE: ${{ github.event.pull_request.head.sha }}
         run: bash tools/release/build-aur-source.sh packaging/aur/uniclipboard-git/PKGBUILD
       - uses: actions/upload-artifact@v4
         with:

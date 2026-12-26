@@ -154,24 +154,19 @@ func renderLinkPreviewCover(k desktopkit.Kit, lp *linkPreviewInfo, displayURL, s
 			}
 		})
 
-		// Atmospheric scrim overlay preserving an open visual window for the OG artwork.
-		ui.Box().Key("og-scrim").Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill), ui.GradientFill(ui.LinearGradient{
-			Angle: 180,
-			Stops: []ui.GradientStop{
-				{Color: s.RGBA(10, 12, 16, .38), At: 0},
-				{Color: s.RGBA(10, 12, 16, .10), At: .28},
-				{Color: s.RGBA(10, 12, 16, .60), At: .52},
-				{Color: s.RGBA(10, 12, 16, .88), At: .74},
-				{Color: s.RGBA(10, 12, 16, .95), At: 1},
-			},
-		})).PassThrough(true).AccessHidden(true)
-
+		// Anchor the gradient to the text, not to a percentage of the cover.
+		// Long titles start higher, but always sit on the same dark surface.
+		scrim := func(alpha float32) s.Color { return s.RGBA(10, 12, 16, alpha) }
 		// Foreground editorial stack anchored over the background artwork.
 		ui.Column().Key("og-fg").Style(s.Grow(1), s.ZIndex(1)).Children(func() {
 			renderLinkPreviewPublisher(k, lp.favicon, siteLabel, highlights)
-			ui.Box().Key("og-gap").Style(s.Grow(1), s.MinHeight(72))
+			ui.Box().Key("og-gap").Style(s.Grow(1), s.MinHeight(72), ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+				{Color: scrim(0), At: 0}, {Color: scrim(.18), At: .38}, {Color: scrim(.72), At: 1},
+			}}))
 
-			ui.Column().Key("lp-body").Style(s.Padding(10, 14, 12, 14), s.Gap(5), s.NoShrink(true)).Children(func() {
+			ui.Column().Key("lp-body").Style(s.Padding(10, 14, 12, 14), s.Gap(5), s.NoShrink(true), ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+				{Color: scrim(.72), At: 0}, {Color: scrim(.91), At: 1},
+			}})).Children(func() {
 				if lp.title != "" {
 					k.HighlightedText(lp.title, highlights, desktopkit.HighlightTextProps{
 						FontSize:   15,
@@ -190,7 +185,7 @@ func renderLinkPreviewCover(k desktopkit.Kit, lp *linkPreviewInfo, displayURL, s
 			})
 
 			if displayURL != "" {
-				ui.Row().Key("url-strip").Style(s.Padding(9, 14), s.Gap(7), s.Align(s.Center), s.NoShrink(true), s.Background(s.RGBA(8, 10, 14, .56)), s.BorderColor(s.RGBA(255, 255, 255, .14)), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+				ui.Row().Key("url-strip").Style(s.Padding(9, 14), s.Gap(7), s.Align(s.Center), s.NoShrink(true), s.Background(scrim(.96)), s.BorderColor(s.RGBA(255, 255, 255, .14)), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 					k.Icon(desktopkit.IconLink, 11.5).Key("url-ico").Style(s.TextColor(s.RGB(147, 197, 253)), s.NoShrink(true))
 					k.HighlightedText(displayURL, highlights, desktopkit.HighlightTextProps{
 						FontSize:  11,
@@ -207,7 +202,7 @@ func renderLinkPreviewCover(k desktopkit.Kit, lp *linkPreviewInfo, displayURL, s
 func renderLinkPreviewPublisher(k desktopkit.Kit, favicon ui.ImageSource, siteLabel string, highlights []string) {
 	if siteLabel != "" || favicon != nil {
 		ui.Row().Key("og-top").Style(s.Padding(12, 14, 0, 14)).Children(func() {
-			ui.Row().Key("og-site-pill").Style(s.Padding(4, 9, 4, 6), s.Radius(999), s.Gap(6), s.Align(s.Center), s.Background(s.RGBA(12, 14, 18, .62)), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, .16))).Children(func() {
+			ui.Row().Key("og-site-pill").Style(s.Padding(4, 9, 4, 6), s.Radius(999), s.Gap(6), s.Align(s.Center), s.Background(s.RGBA(12, 14, 18, .74)), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, .16))).Children(func() {
 				if favicon != nil {
 					ui.Image(func() ui.ImageSource { return favicon }).Fit(ui.Contain).Key("fav").Style(s.Width(14), s.Height(14), s.Radius(3), s.NoShrink(true)).Label(siteLabel)
 				} else {

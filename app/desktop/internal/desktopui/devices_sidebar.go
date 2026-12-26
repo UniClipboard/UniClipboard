@@ -248,14 +248,9 @@ func (d *viewState) renderChannelsFooter(k desktopkit.Kit) {
 }
 
 func applyDeviceSideNavSurface(row ui.Element, k desktopkit.Kit, selected bool) {
-	switch {
-	case selected && k.Dark:
-		row.Style(s.Background(k.Color("text-primary").Alpha(.095))).Style(s.BorderWidth(1), s.BorderColor(s.Transparent))
-	case selected:
-		row.Style(s.Background(k.Color("background-primary-default"))).
-			Style(s.BorderWidth(1), s.BorderColor(k.Color("separator-border"))).
-			Style(s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: k.Color("sidebar-selection-shadow")}))
-	default:
+	if selected {
+		row.Style(s.BorderWidth(1), s.BorderColor(s.Transparent), k.SidebarSelection())
+	} else {
 		hoverBg := k.Color("background-secondary-hover")
 		if k.Dark {
 			hoverBg = k.Color("text-primary").Alpha(.045)

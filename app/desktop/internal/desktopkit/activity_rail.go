@@ -2,7 +2,6 @@ package desktopkit
 
 import (
 	"slices"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -35,9 +34,9 @@ type ActivityRailProps struct {
 
 	// CompactStrip puts the workspace buttons in a single row.
 	CompactStrip bool
+	// Position retains the docked selection across workspace mounts.
+	Position *ui.Animated
 }
-
-var activityRailAnimation = ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.CubicBezier(.22, 1, .36, 1)}
 
 // ActivityRail renders the docked workspace rail or compact drawer strip.
 func (k Kit) ActivityRail(p ActivityRailProps) {
@@ -97,10 +96,25 @@ func (k Kit) ActivityRail(p ActivityRailProps) {
 	btnStep := btnSize + chrome.ActivityButtonGap
 	rail := ui.Column().Key("activity-rail").Role(ui.RoleNavigation).Label(label).
 		Style(s.Width(railW), s.NoShrink(true), s.MinHeight(0), s.ZIndex(22), s.Align(s.Center), s.Padding(chrome.ActivityPadTop, 0, chrome.ActivityPadBottom, 0), s.Gap(chrome.ActivityButtonGap), s.Background(k.activityRailSurface()))
+	position := p.Position
+	if position == nil {
+		position = NewRailPosition()
+	}
+	ui.Watch(activeTop.Get, func(index, _ int) {
+		if index < 0 {
+			position.Jump(-1)
+			return
+		}
+		y := chrome.ActivityPadTop + float32(index)*btnStep
+		if position.Target() < 0 {
+			position.Jump(y)
+		} else if position.Target() != y {
+			position.Set(y)
+		}
+	})
 	rail.Children(func() {
 		ui.Show(func() bool { return activeTop.Get() >= 0 }, func() {
-			y := activityRailSlide(func() float32 { return chrome.ActivityPadTop + float32(activeTop.Get())*btnStep })
-			k.activitySelection(chrome.ActivityButtonRadius, s.Left((railW-btnSize)/2), s.Top(0), s.Width(btnSize), s.Height(btnSize), s.Y(y))
+			k.activitySelection(chrome.ActivityButtonRadius, s.Left((railW-btnSize)/2), s.Top(0), s.Width(btnSize), s.Height(btnSize), ui.LivePose(ui.AnimatedPose{Y: position}))
 		})
 		ui.Column().Key("rail-top").Style(s.Align(s.Center), s.Gap(chrome.ActivityButtonGap), s.NoShrink(true), s.ZIndex(1)).Children(func() {
 			buttons(top, func() bool { return false })
@@ -115,7 +129,7 @@ func (k Kit) ActivityRail(p ActivityRailProps) {
 // Start the slide on the next frame so it opens at the previously painted position.
 func activityRailSlide(target func() float32) func() float32 {
 	next := ui.Untrack(target)
-	slide := ui.NewAnimated(next, activityRailAnimation)
+	slide := ui.NewAnimated(next, motion(motionNavigation))
 	frame := ui.OnFrame(func(ui.Frame) bool {
 		slide.Set(next)
 		return false
@@ -177,14 +191,14 @@ func (k Kit) activityRailButton(item *ui.Store[ActivityRailItem], compact bool, 
 			return pressScale
 		}
 		return 1
-	}, ui.Animation{Duration: 90 * time.Millisecond, Ease: ui.EaseOut})
+	}, motion(motionPress))
 	accent := k.Color("accent-600")
 	if k.Dark {
 		accent = k.Color("accent-400")
 	}
 	btn := ui.ButtonBase().Key(initial.ID).Label(accLabel).AccessSelected(active).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(focusOffset).
-		Style(buttonSize, s.Radius(radius), s.Align(s.Center), s.Justify(s.Center), s.Scale(scale.Get), s.Dynamic(func() s.Attr {
+		Style(buttonSize, s.Radius(radius), s.Align(s.Center), s.Justify(s.Center), s.Dynamic(func() s.Attr {
 			if active.Get() {
 				return s.TextColor(accent)
 			}
@@ -205,7 +219,7 @@ func (k Kit) activityRailButton(item *ui.Store[ActivityRailItem], compact bool, 
 			k.activitySelection(radius, s.Left(0), s.Top(0), s.Right(0), s.Bottom(0))
 		})
 		ui.DynamicOn(func() IconName { return item.Get().Icon }, func(icon IconName) {
-			k.Icon(icon, iconSize).Style(s.ZIndex(1))
+			k.Icon(icon, iconSize).Style(s.ZIndex(1), ui.LivePose(ui.AnimatedPose{Scale: scale}))
 		})
 		ui.Show(func() bool { return item.Get().Badge != "" }, func() {
 			ui.Row().Key("badge").Style(s.Position(s.Absolute), s.Top(2), s.Right(badgeRight), s.MinWidth(badgeSize), s.Height(badgeSize), s.Padding(0, badgePadding), s.Radius(badgeSize/2), s.ZIndex(2), s.Justify(s.Center), s.Align(s.Center), s.Background(func() s.Color {

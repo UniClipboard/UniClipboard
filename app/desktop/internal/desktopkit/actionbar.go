@@ -162,6 +162,7 @@ type ActionDockProps struct {
 	Pinned      bool
 	ReadPinned  func() bool // optional retained source for Pinned
 	PinLabel    string
+	UnpinLabel  string
 	PinDisabled bool
 
 	MoreLabel    string
@@ -558,7 +559,12 @@ func (k Kit) renderDockPinButton(p ActionDockProps, action func(ActionDockResult
 	if !p.ShowPin {
 		return
 	}
-	pinBtn := ui.ButtonBase().Key("pin").Label(p.PinLabel).Disabled(p.PinDisabled).
+	pinBtn := ui.ButtonBase().Key("pin").Label(func() string {
+		if p.ReadPinned != nil && p.UnpinLabel != "" && p.ReadPinned() {
+			return p.UnpinLabel
+		}
+		return p.PinLabel
+	}).Disabled(p.PinDisabled).
 		Style(style.Width(32), style.Height(32), style.Radius(16), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true)).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
 	pinStyle := func(pinned bool) style.Attr {

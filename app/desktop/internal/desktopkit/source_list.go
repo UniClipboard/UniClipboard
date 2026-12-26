@@ -175,12 +175,11 @@ func (k Kit) sourceSection(st *SourceState, sec SourceListSection, lk navLook, o
 
 func (k Kit) sourceRow(st *SourceState, it SourceListItem, lk navLook, onEvent func()) {
 	selected := func() bool { return st.current() == it.ID }
-	fill := k.navSelectedFill()
 	row := ui.ButtonBase().Key(it.ID).Label(it.Title).Role(ui.RoleListItem).TabStop(false).AccessSelected(selected).
 		Style(s.Align(s.Center), s.Justify(s.Start), s.Gap(10), s.Padding(6, lk.padX), s.MinHeight(44), s.NoShrink(true), s.Radius(lk.radius),
 			s.Hover(s.Background(k.navHoverFill())), s.Dynamic(func() s.Attr {
 				if selected() {
-					return s.Of(s.Background(fill), s.Hover(s.Background(fill)))
+					return k.SidebarSelection()
 				}
 				return s.Attr{}
 			}))

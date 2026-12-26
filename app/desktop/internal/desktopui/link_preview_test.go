@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
 func syntheticBitmap(t *testing.T, w, h int, c color.RGBA) *ui.Bitmap {
@@ -120,5 +121,26 @@ func TestLinkPreviewDetailAndGridCardsRender(t *testing.T) {
 				tt.Close()
 			}
 		}
+	}
+}
+
+func TestLinkCoverLongTitleContrast(t *testing.T) {
+	cover := syntheticBitmap(t, 320, 240, color.RGBA{255, 255, 255, 255})
+	lp := &linkPreviewInfo{thumbnail: &historyImage{bitmap: cover, width: 320, height: 240}, title: "A long article heading with several lines of text over a bright image that also contains text"}
+	tt := ui.NewTester(func() {
+		k := desktopkit.Kit{}
+		k.Apply()
+		renderLinkPreviewCover(k, lp, "https://example.org", "Example", "A description that wraps onto multiple lines and pushes the title higher.", nil, k.CardSurface())
+	}, 260, 440)
+	t.Cleanup(tt.Close)
+	title, ok := tt.AccessByRole(ui.RoleText, lp.title)
+	if !ok {
+		t.Fatal("missing title")
+	}
+	// Sample the clear left gutter at the first line, where white text
+	// needs a background no brighter than approximately #767676.
+	c := tt.Image().RGBAAt(8, int(title.Bounds.Y)+4)
+	if c.R > 118 || c.G > 118 || c.B > 118 {
+		t.Fatalf("bright cover behind wrapped heading: %v", c)
 	}
 }

@@ -31,8 +31,6 @@ type SidebarNavItem struct {
 	LeadingKey string
 	// Muted softens the row label for inactive/disabled entries.
 	Muted bool
-	// Accent gives a primary entry (e.g. Plugin Marketplace) an accented selection tint.
-	Accent bool
 	// Swatch 是智能视图/标签的色点。
 	Swatch TagColor
 	// Count 是已格式化的尾部计数。
@@ -233,16 +231,12 @@ func (k Kit) sidebarNavEntry(st *NavState, item SidebarNavItem, p *SidebarNavPro
 	lk := k.navLook()
 	selected := func() bool { return st.current() == item.ID }
 	accLabel, count := navEntryLabels(item, p.ReadCount)
-	height := lk.h
-	if item.Accent {
-		height = 34
-	}
 	row := ui.ButtonBase().Key(item.ID).Label(accLabel).Role(ui.RoleListItem).Group().AccessSelected(selected).
-		Style(s.Align(s.Center), s.Justify(s.Start), s.Gap(lk.gap), s.Padding(0, lk.padX), s.Height(height), s.NoShrink(true), s.Radius(lk.radius),
+		Style(s.Align(s.Center), s.Justify(s.Start), s.Gap(lk.gap), s.Padding(0, lk.padX), s.Height(lk.h), s.NoShrink(true), s.Radius(lk.radius),
 			s.Hover(s.Background(k.navHoverFill())),
 			s.Dynamic(func() s.Attr {
 				if selected() {
-					return k.navSelectedStyle(item.Accent)
+					return k.SidebarSelection()
 				}
 				return s.Attr{}
 			})).
@@ -251,12 +245,6 @@ func (k Kit) sidebarNavEntry(st *NavState, item SidebarNavItem, p *SidebarNavPro
 	inkSelected := k.Color("text-primary")
 	if k.Dark {
 		iconSelected = k.Color("accent-400")
-	}
-	if item.Accent {
-		inkSelected = iconSelected
-		if !k.Dark {
-			iconSelected = k.Color("accent-500")
-		}
 	}
 	row.Children(func() {
 		switch {
@@ -326,25 +314,14 @@ func navDotTile(size, dot float32, color s.Color) {
 	})
 }
 
-func (k Kit) navSelectedStyle(accent bool) s.Attr {
+// SidebarSelection keeps the same selected surface across workspace lists.
+func (k Kit) SidebarSelection() s.Attr {
 	bg := k.navSelectedFill()
-	edge := k.Color("separator-border")
-	if accent {
-		bg, edge = k.Color("accent-50"), k.Color("accent-200")
-		if k.Dark {
-			bg = k.Color("accent-500").Alpha(.14)
-			edge = k.Color("accent-400").Alpha(.35)
-		}
-	}
 	fill := s.Of(s.Background(bg), s.Hover(s.Background(bg)))
-	if k.Dark && !accent {
+	if k.Dark {
 		return fill
 	}
-	stroke := s.Of(s.BorderWidth(1), s.BorderColor(edge))
-	if accent {
-		return s.Of(fill, stroke)
-	}
-	return s.Of(fill, stroke, s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: k.Color("sidebar-selection-shadow")}))
+	return s.Of(fill, s.BorderWidth(1), s.BorderColor(k.Color("separator-border")), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: k.Color("sidebar-selection-shadow")}))
 }
 
 func (k Kit) navEntryIndicator(item SidebarNavItem, lk navLook) {

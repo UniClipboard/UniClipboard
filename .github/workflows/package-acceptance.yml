@@ -166,6 +166,7 @@ jobs:
         if: startsWith(matrix.target, 'windows-')
         run: go test -run 'Test(DesktopUpdateIdentityForPortableOwner|AboutPortableUpdateCheck)$' ./app/desktop/cmd/unic-desktop ./app/desktop/internal/desktopui
       - name: Signed update and native SDK installation acceptance
+        if: matrix.target != 'darwin-arm64'
         run: python e2e/packaging/updates.py
       - name: Channel renderer process acceptance
         run: python e2e/packaging/channels.py
@@ -180,6 +181,32 @@ jobs:
             .cache/desktop-test-package-e2e/
           include-hidden-files: true
           if-no-files-found: warn
+  # Rollback relaunches the restored app via LaunchServices. The packaging VM
+  # can run the probe directly but does not reliably launch it via open -n.
+  macos-arm64-updates:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.native_matrix).*.target, 'darwin-arm64')
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Signed update and native SDK installation acceptance
+        run: python e2e/packaging/updates.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: signed-update-darwin-arm64
+          path: .cache/update-e2e/
+          include-hidden-files: true
+          if-no-files-found: error
   linux:
     needs: changes
     if: needs.changes.outputs.run_linux == 'true'

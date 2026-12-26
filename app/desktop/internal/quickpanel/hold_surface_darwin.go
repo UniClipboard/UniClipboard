@@ -2,22 +2,19 @@ package quickpanel
 
 import (
 	"image"
+	"math"
 	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
-	"github.com/egoist/mygo"
 )
 
 // OpenHoldSurface uses a nonactivating NSPanel and one AppKit bitmap.
 func (*macPlatform) OpenHoldSurface() *HoldSurface {
-	x, y, display, ok := holdPosition()
-	if !ok {
+	cursor, work, primaryHeight, scale := macCursorScreen()
+	if work.Width <= 0 || work.Height <= 0 {
 		return nil
 	}
-	primaryHeight := display.Bounds.Height
-	if !display.Primary {
-		primaryHeight = mygo.Screen.PrimaryDisplay().Bounds.Height
-	}
+	x, y := holdPosition(cursor, work)
 	size := macAXSize{HoldRingSize, HoldRingSize}
 	frame := macAXRect{macAXPoint{float64(x), float64(primaryHeight - y - HoldRingSize)}, size}
 	alloc := func(class string) objc.ID { return macSend(objc.ID(objc.GetClass(class)), "alloc") }
@@ -43,7 +40,7 @@ func (*macPlatform) OpenHoldSurface() *HoldSurface {
 	macSend(panel, "setLevel:", 25) // NSStatusWindowLevel
 	macSend(panel, "setCollectionBehavior:", allSpaces|transient|ignoreCycle|fullScreenAuxiliary)
 	macSend(panel, "setAnimationBehavior:", 2) // NSWindowAnimationBehaviorNone
-	pixels := HoldRingSize * max(1, int(display.ScaleFactor))
+	pixels := HoldRingSize * max(1, scale)
 	space := macSend(objc.ID(objc.GetClass("NSString")), "stringWithUTF8String:", "NSDeviceRGBColorSpace")
 	rep := macSend(alloc("NSBitmapImageRep"), "initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:",
 		0, pixels, pixels, 8, 4, true, false, space, pixels*4, 32)
@@ -86,4 +83,33 @@ func (*macPlatform) OpenHoldSurface() *HoldSurface {
 			macSend(panel, "release")
 		},
 	}
+}
+
+// NSScreen uses a lower-left origin. Placement and accessibility use the
+// top-left of the same primary display. Keep negative display origins intact.
+func macCursorScreen() (cursor Point, work Rect, primaryHeight, scale int) {
+	sel := objc.RegisterName
+	screens := macSend(objc.ID(objc.GetClass("NSScreen")), "screens")
+	count := int(macSend(screens, "count"))
+	if count == 0 {
+		return
+	}
+	first := macSend(screens, "objectAtIndex:", 0)
+	primary := objc.Send[macAXRect](first, sel("frame"))
+	primaryHeight = int(primary.H)
+	pt := objc.Send[macAXPoint](objc.ID(objc.GetClass("NSEvent")), sel("mouseLocation"))
+	cursor = Point{int(math.Floor(pt.X)), int(math.Floor(primary.H - pt.Y))}
+	screen := first
+	for i := range count {
+		d := macSend(screens, "objectAtIndex:", i)
+		f := objc.Send[macAXRect](d, sel("frame"))
+		if pt.X >= f.X && pt.X < f.X+f.W && pt.Y >= f.Y && pt.Y < f.Y+f.H {
+			screen = d
+			break
+		}
+	}
+	r := objc.Send[macAXRect](screen, sel("visibleFrame"))
+	work = Rect{int(r.X), int(primary.H - r.Y - r.H), int(r.W), int(r.H)}
+	scale = int(objc.Send[float64](screen, sel("backingScaleFactor")))
+	return
 }

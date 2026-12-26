@@ -9,7 +9,7 @@ on:
         options: [alpha, stable]
         default: alpha
       publish:
-        description: Publish all selected APKs to GitHub Releases, R2 and FlareRelease
+        description: Publish APKs to GitHub Releases, R2 and FlareRelease and sync to Play internal and closed Alpha testing
         type: boolean
         default: false
       promote:
@@ -25,18 +25,13 @@ on:
         type: string
         default: ''
       build_aab:
-        description: Also build and sign a Google Play AAB
+        description: Build a signed AAB even without publishing
         type: boolean
         default: false
       publish_play:
-        description: Upload signed AAB to Google Play (requires build_aab)
+        description: Upload to internal testing only when APK publication is off
         type: boolean
         default: false
-      play_track:
-        description: Google Play track (when publish_play is true)
-        type: choice
-        options: [internal, alpha, production]
-        default: internal
 
 permissions:
   contents: read
@@ -54,19 +49,11 @@ jobs:
       build_armv7: ${{ steps.apk_targets.outputs.build_armv7 }}
       build_x86_64: ${{ steps.apk_targets.outputs.build_x86_64 }}
     env:
+      BUILD_AAB: ${{ inputs.publish || inputs.publish_play || inputs.build_aab }}
       EXPO_NO_TELEMETRY: '1'
       UNIC_MOBILE_VARIANT: production
       UNIC_MOBILE_RELEASE_PLATFORM: android
     steps:
-      - name: Validate workflow inputs
-        env:
-          BUILD_AAB: ${{ inputs.build_aab }}
-          PUBLISH_PLAY: ${{ inputs.publish_play }}
-        run: |
-          if [[ "$PUBLISH_PLAY" == true && "$BUILD_AAB" != true ]]; then
-            echo 'error: publish_play requires build_aab=true' >&2
-            exit 1
-          fi
       - name: Verify requested source is on the dispatched ref
         env:
           GH_TOKEN: ${{ github.token }}
@@ -111,8 +98,6 @@ jobs:
           python-version: '3.12'
       - name: Select APK architectures for the release source
         id: apk_targets
-        env:
-          BUILD_AAB: ${{ inputs.build_aab }}
         run: |
           cfg=$(python3 -B tools/release/mobile.py config)
           build_armv7=$(jq -er '.android.targets | contains(["android-apk-armv7"]) | tostring' <<< "$cfg")
@@ -160,8 +145,6 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - name: Build Android release APKs (and optional AAB)
         working-directory: app/expo/android
-        env:
-          BUILD_AAB: ${{ inputs.build_aab }}
         run: |
           gradle_args=(--build-cache --stacktrace '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1536m')
           read -ra apk_abis <<< "$APK_ABIS"
@@ -182,7 +165,6 @@ jobs:
           fi
       - name: Sign and verify candidate
         env:
-          BUILD_AAB: ${{ inputs.build_aab }}
           ANDROID_UPLOAD_KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
           ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
           ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
@@ -283,15 +265,31 @@ jobs:
           name: mobile-android-candidate
           path: dist/mobile-android/
           if-no-files-found: error
+
+  play:
+    needs: build
+    outputs:
+      app: ${{ steps.upload.outputs.app }}
+      version_code: ${{ steps.upload.outputs.version_code }}
+    if: inputs.publish || inputs.publish_play
+    runs-on: ubuntu-latest
+    environment: mobile-android
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mobile-android-candidate
+          path: dist/mobile-android
+      - name: Verify signed candidate checksums
+        working-directory: dist/mobile-android
+        run: sha256sum -c SHA256SUMS
       - uses: ruby/setup-ruby@v1
-        if: inputs.publish_play
         with:
           ruby-version: '3.3'
-      - name: Upload optional AAB to Google Play
-        if: inputs.publish_play
+      - name: Upload AAB to Google Play internal testing
+        id: upload
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          PLAY_TRACK: ${{ inputs.play_track }}
         shell: bash
         run: |
           : "${PLAY_SERVICE_ACCOUNT_JSON:?}"
@@ -302,8 +300,33 @@ jobs:
           gem install fastlane -v 2.242.0 --no-document
           app=$(jq -er .application_id dist/mobile-android/aab-candidate.json)
           aab=$(jq -er .artifact.name dist/mobile-android/aab-candidate.json)
-          fastlane supply --json_key "$credentials" --package_name "$app" --track "$PLAY_TRACK" \
+          version_code=$(jq -er '.build_number | select(type == "number" and . > 0)' dist/mobile-android/aab-candidate.json)
+          fastlane supply --json_key "$credentials" --package_name "$app" --track internal \
             --aab "dist/mobile-android/${aab}" --release_status completed \
+            --skip_upload_metadata true --skip_upload_changelogs true --skip_upload_images true --skip_upload_screenshots true
+          printf 'app=%s\nversion_code=%s\n' "$app" "$version_code" >> "$GITHUB_OUTPUT"
+
+  play-closed:
+    needs: play
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    environment: mobile-android
+    timeout-minutes: 15
+    steps:
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - run: gem install fastlane -v 2.242.0 --no-document
+      - name: Promote the internal version to closed Alpha
+        env:
+          SUPPLY_JSON_KEY_DATA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          APP: ${{ needs.play.outputs.app }}
+          VERSION_CODE: ${{ needs.play.outputs.version_code }}
+        shell: bash
+        run: |
+          : "${SUPPLY_JSON_KEY_DATA:?}" "${APP:?}" "${VERSION_CODE:?}"
+          fastlane supply --package_name "$APP" --track internal --version_code "$VERSION_CODE" \
+            --track_promote_to alpha --track_promote_release_status completed \
             --skip_upload_metadata true --skip_upload_changelogs true --skip_upload_images true --skip_upload_screenshots true
 
   deliver:

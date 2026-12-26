@@ -1311,7 +1311,7 @@ func runSelectReclick(t *testing.T, contract designspec.PopupInteractionSpec, ct
 		if runtime.GOOS == "darwin" {
 			key = "Cmd"
 		}
-		tt.ClickAt(control(ui.RoleButton, fmt.Sprintf(d.tr("%s · 2 秒"), key)).Bounds.Center())
+		tt.ClickAt(control(ui.RoleButton, fmt.Sprintf(d.tr("%s · %s 秒"), key, "0.5")).Bounds.Center())
 		label = d.tr("按键")
 	}
 	// Keep the same hover state on both sides of the list and let both the

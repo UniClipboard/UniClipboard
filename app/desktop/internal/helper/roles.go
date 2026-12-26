@@ -52,6 +52,7 @@ type trayRuntime struct {
 	settings                *config.Manager
 	serviceClient           *api.Client
 	cue                     *cuehelper.Coordinator
+	cueStarted              bool // runtimeMu
 	stack                   *stackhelper.Coordinator
 	runtimeMu               sync.Mutex
 	service                 *lifecycle.Process
@@ -309,6 +310,14 @@ func (r *trayRuntime) startMeasured(ctx context.Context, mode host.StartMode, st
 	r.state.SetupRequired = false
 	r.paused = false
 	r.mu.Unlock()
+	if r.cue != nil {
+		if !r.cueStarted {
+			r.cueStarted = true
+			go r.runCues(r.ctx)
+		} else {
+			r.cue.Wake()
+		}
+	}
 	if r.checkUpdates != nil {
 		go r.registerRuntimeUpdates(adapterCtx)
 	}
@@ -388,6 +397,9 @@ func (r *trayRuntime) pauseAdmission() bool {
 	defer r.mu.Unlock()
 	wasPaused := r.paused
 	r.paused = true
+	if r.cue != nil {
+		r.cue.Wake()
+	}
 	return wasPaused
 }
 
@@ -419,6 +431,9 @@ func (r *trayRuntime) stopRuntime(migration bool, stopService func(*lifecycle.Pr
 	r.mu.Lock()
 	r.state.Ready = false
 	r.mu.Unlock()
+	if r.cue != nil {
+		r.cue.Wake()
+	}
 	return err
 }
 func (r *trayRuntime) openGUI(ctx context.Context) error { return r.openGUIAction(ctx, "") }
@@ -689,6 +704,9 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 			r.mu.Lock()
 			r.paused = false
 			r.mu.Unlock()
+			if r.cue != nil {
+				r.cue.Wake()
+			}
 			if r.shortcut != nil {
 				r.shortcut(false)
 			}
@@ -833,7 +851,13 @@ func (r *trayRuntime) close() {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	if closeAll || ownsService {
-		_ = r.closeViews(ctx, desktopprocess.GUI, desktopprocess.QuickPanel, desktopprocess.Cue, desktopprocess.Stack)
+		// A GUI that initiated Quit may disconnect before replying. On final
+		// shutdown each role must get its own request within the same deadline.
+		var views sync.WaitGroup
+		for _, role := range []desktopprocess.Role{desktopprocess.GUI, desktopprocess.QuickPanel, desktopprocess.Cue, desktopprocess.Stack} {
+			views.Go(func() { _ = r.closeViews(ctx, role) })
+		}
+		views.Wait()
 	}
 	release, done := context.WithTimeout(context.Background(), 30*time.Second)
 	defer done()

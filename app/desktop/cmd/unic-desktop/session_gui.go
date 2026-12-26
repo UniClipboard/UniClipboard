@@ -389,7 +389,7 @@ func (s *desktopSession) openHistory(flow *setupflow.Flow) {
 	})
 	screen.SetLoginStatus(func() (bool, string) { s.g.mu.Lock(); defer s.g.mu.Unlock(); return s.g.loginEnabled, s.g.loginError }, func() { s.g.applyLoginSettings(s.settings.Current().Desktop.LaunchAtLogin, true) })
 	if runtime.GOOS == "linux" && host.UseDaemonClipboard {
-		fallback := clipboardintegration.NewPanelClipboard(s.dir, host.NewBoard())
+		fallback := clipboardintegration.NewPanelClipboard(s.dir, newWindowBoard())
 		screen.SetClipboardFallback(func() bool {
 			s.g.mu.Lock()
 			defer s.g.mu.Unlock()

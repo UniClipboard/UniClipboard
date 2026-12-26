@@ -563,8 +563,22 @@ func scenarioDesktopProcesses(t *testing.T) {
 		}
 	}
 	checks = append(checks, "GUI and quick-panel crashes release role ownership and permit independent recreation")
+	// A GUI already leaving its event loop can fail the first Quit request.
+	// Keep that failure deterministic while observing the other role independently.
+	closingGUI := waitRole(home, "gui")
+	closingPanel := waitRole(home, "quick-panel")
+	refuse := filepath.Join(home, "fixture-reject-gui-quit")
+	must(t, os.WriteFile(refuse, nil, 0o600))
 	must(t, command(home, "helper", "quit", nil))
 	waitGone(home, "helper", tray.PID)
+	must(t, os.Remove(refuse))
+	if waitRole(home, "gui").PID != closingGUI.PID {
+		t.Fatal("GUI refusal did not preserve the same GUI")
+	}
+	waitGone(home, "quick-panel", closingPanel.PID)
+	must(t, command(home, "gui", "quit", nil))
+	waitGone(home, "gui", closingGUI.PID)
+	checks = append(checks, "Helper shutdown closes Quick Panel even when the GUI rejects Quit")
 	if service(home).ID != external.ID {
 		t.Fatal("explicit quit stopped independently started unicd")
 	}
@@ -1492,7 +1506,7 @@ func waitHoldRing(t *testing.T, home, phase string) {
 // actual role IPC. The fixture substitutes key levels and the OS display.
 func exercisePanelHolds(t *testing.T, home string, client *api.Client, status func(string) host.RoleStatus) {
 	t.Helper()
-	const short = 300 * time.Millisecond
+	const short = 500 * time.Millisecond
 	save := func(bindings ...string) {
 		t.Helper()
 		state, err := client.Config(t.Context())
@@ -1539,7 +1553,7 @@ func exercisePanelHolds(t *testing.T, home string, client *api.Client, status fu
 		}
 	}
 	write("alt", "down")
-	save("hold:alt:300ms")
+	save("hold:alt:" + short.String())
 	stable(false, short)
 	waitHoldRing(t, home, "hidden")
 	key("alt", "up")
@@ -1567,9 +1581,13 @@ func exercisePanelHolds(t *testing.T, home string, client *api.Client, status fu
 	key("alt", "down")
 	stable(false, time.Second)
 	key("alt", "up")
-	save("hold:alt:300ms")
+	save("hold:alt:" + short.String())
+	pressed := time.Now()
 	key("alt", "down")
 	eventually(t, func() bool { return status("quick-panel").Visible })
+	if elapsed := time.Since(pressed); elapsed < short {
+		t.Fatalf("Quick Panel opened after %s, before the %s hold threshold", elapsed, short)
+	}
 	waitHoldRing(t, home, "hidden")
 	stable(true, short)
 	key("alt", "up")

@@ -27,19 +27,25 @@ def aur_cases(work):
     job = workflow["jobs"]["release"]
     strategy = job["strategy"]
     if strategy["fail-fast"] or strategy["matrix"]["package"] != (
-        """${{ fromJSON(inputs.binary_only && '["binary"]' || '["binary","source"]') }}"""
+        """${{ fromJSON(inputs.binary_only && '["binary"]' || inputs.source_only && '["source"]' || '["binary","source"]') }}"""
     ):
         raise ValueError("AUR jobs must run independently with binary-only recovery")
     steps = job["steps"]
     lab = work / "aur"
     lab.mkdir()
     # Run the actual build commands. Only the container boundary is replaced.
-    for command in ("cp", "mkdir"):
+    helper = Path("tools/release/build-aur-source.sh")
+    (lab / helper).parent.mkdir(parents=True)
+    (lab / helper).symlink_to(ROOT / helper)
+    for command in ("cp", "mkdir", "bash", "grep", "sed", "mv"):
         (lab / command).symlink_to(shutil.which(command))
     docker = lab / "docker"
     docker.write_text("""#!/bin/sh
 case "$*" in
-  *aur-build:/work*) exit 4 ;;
+  *aur-build:/work*)
+    cp dist/aur-build/PKGBUILD observed
+    cp observed dist/aur-build/.SRCINFO
+    exit "${SOURCE_RESULT:-4}" ;;
   *aur-binary:/work*) exit 0 ;;
   *) exit 2 ;;
 esac
@@ -53,7 +59,7 @@ esac
         folder.mkdir(parents=True)
         (folder / "PKGBUILD").write_text("source=('git+fixture#branch=main')\n")
         guard = f"matrix.package == '{package}'"
-        [build] = [s for s in steps if s.get("if") == guard]
+        [build] = [s for s in steps if s.get("if") == guard and "run" in s]
         [publish] = [
             s
             for s in steps
@@ -72,12 +78,46 @@ esac
         result = subprocess.run(
             ["/bin/bash", "-eo", "pipefail", "-c", build["run"]],
             cwd=lab,
-            env=dict(PATH=str(lab), PREVIEW_SOURCE=""),
+            env=dict(PATH=str(lab), BUILD_SOURCE=SOURCE),
             timeout=10,
         )
         yield dict(
             case=f"AUR {package} with source failure", passed=result.returncode == code
         )
+
+        if package == "source":
+            for rolling, valid in [(False, True), (True, True), (False, False)]:
+                observed = lab / "observed"
+                observed.unlink(missing_ok=True)
+                if not valid:
+                    (folder / "PKGBUILD").write_text(
+                        "source=('git+fixture#branch=other')\n"
+                    )
+                preview = subprocess.run(
+                    ["/bin/bash", "-eo", "pipefail", "-c", build["run"]],
+                    cwd=lab,
+                    env=dict(
+                        PATH=str(lab),
+                        BUILD_SOURCE=SOURCE,
+                        ROLLING=str(rolling).lower(),
+                        SOURCE_RESULT="0",
+                    ),
+                    timeout=10,
+                )
+                if valid:
+                    assert (
+                        preview.returncode == 0
+                        and "#commit=" + SOURCE in observed.read_text()
+                    )
+                    expected = "#branch=main" if rolling else "#commit=" + SOURCE
+                    for name in ["PKGBUILD", ".SRCINFO"]:
+                        assert expected in (lab / "dist/aur-build" / name).read_text()
+                else:
+                    assert preview.returncode != 0 and not observed.exists()
+                yield dict(
+                    case=f"AUR pinned build rolling={rolling} valid={valid}",
+                    passed=True,
+                )
 
 
 def dispatch_cases(work):
@@ -551,6 +591,12 @@ def main():
             )
         results.extend(dispatch_cases(work))
         results.extend(aur_cases(work))
+        from aur_recovery import cases, resume_cases, preparation_cases, proposal_cases
+
+        results.extend(cases(work))
+        results.extend(resume_cases(work))
+        results.extend(preparation_cases(work))
+        results.extend(proposal_cases(work))
     passed = all(result["passed"] for result in results)
     report = output / "report.json"
     digest = save(

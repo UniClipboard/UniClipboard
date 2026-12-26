@@ -124,7 +124,7 @@ func (b build) compile(path, overlay string, helper bool) error {
 	}
 	if helper {
 		entry = "./app/desktop/cmd/unic-helper"
-		tags += ",unic_client,mygo_nowebview,mygo_noinspector"
+		tags += ",unic_client"
 	}
 	args = append(args, "-tags", tags, "-o", path, entry)
 	cmd := exec.Command("go", args...)

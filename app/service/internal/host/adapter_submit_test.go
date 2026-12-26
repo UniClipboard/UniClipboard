@@ -16,6 +16,30 @@ import (
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
 
+// Hold the ready reply after the service takes its receipt snapshot.
+// The event subscription is live, but the reconciliation ticker has not started.
+type adapterReadyBarrier struct {
+	*Node
+	snapshot chan struct{}
+	release  chan struct{}
+}
+
+func (b *adapterReadyBarrier) AdapterCall(ctx context.Context, in api.AdapterRequest) api.AdapterReply {
+	reply := b.Node.AdapterCall(ctx, in)
+	if in.Method == "ready" && reply.Error == nil {
+		select {
+		case b.snapshot <- struct{}{}:
+			select {
+			case <-b.release:
+			case <-ctx.Done():
+			}
+		case <-b.release:
+		case <-ctx.Done():
+		}
+	}
+	return reply
+}
+
 func TestAdapterSubmitSocket(t *testing.T) {
 	ctx := t.Context()
 	n, _, _, cleanup := openPanelTestNode(t, servicelifecycle.ModeStandalone, nil, true)
@@ -25,7 +49,8 @@ func TestAdapterSubmitSocket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &http.Server{Handler: server.Handler(n, n.cfg)}
+	barrier := &adapterReadyBarrier{n, make(chan struct{}), make(chan struct{})}
+	srv := &http.Server{Handler: server.Handler(barrier, n.cfg)}
 	go func() { _ = srv.Serve(ln) }()
 	defer func() { _ = srv.Close() }()
 	client := api.NewClient(sock)
@@ -123,9 +148,7 @@ func TestAdapterSubmitSocket(t *testing.T) {
 	}
 	eventually(t, "clipboard copy received", func() bool { return got(peer) == "remote copy" })
 
-	// Reconnect through the built-in adapter and exercise its actual event
-	// stream, session checks and socket. Start the clock before RunRemoteReady
-	// so the first reconciliation tick cannot make this assertion pass.
+	// Queue a real receipt between the baseline snapshot and its reply.
 	if err := client.AdapterCall(ctx, session, "close", nil, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -133,14 +156,13 @@ func TestAdapterSubmitSocket(t *testing.T) {
 	ready, done := make(chan struct{}), make(chan struct{})
 	receiver := &fakeBoard{}
 	tracked := clipboardintegration.NewTrackedBoard(receiver)
-	started := time.Now()
 	go func() {
 		defer close(done)
 		_ = clipboardintegration.RunRemoteReady(run, client, tracked, ready, n, nil)
 	}()
 	defer func() { cancel(); <-done }()
 	select {
-	case <-ready:
+	case <-barrier.snapshot:
 	case <-time.After(5 * time.Second):
 		t.Fatal("adapter did not reconnect")
 	}
@@ -148,11 +170,23 @@ func TestAdapterSubmitSocket(t *testing.T) {
 	if _, err := peer.n.Submit(ctx, api.SubmitInput{RequestID: "adapter-reverse", Snapshot: incoming}); err != nil {
 		t.Fatal(err)
 	}
+	eventually(t, "reverse transfer received", func() bool {
+		receipts, err := n.e.ListReceived(ctx)
+		return err == nil && len(receipts) == 1
+	})
+	// Start before the first possible tick, excluding setup and peer transfer.
+	started := time.Now()
+	close(barrier.release)
+	select {
+	case <-ready:
+	case <-time.After(400 * time.Millisecond):
+		t.Fatal("adapter did not acknowledge readiness")
+	}
 	eventually(t, "new receipt applied", func() bool { return receiver.writes() > 0 })
 	if latency := time.Since(started); latency >= 400*time.Millisecond {
 		t.Fatalf("adapter missed receipt notification, first write after %s", latency)
 	} else {
-		t.Logf("adapter startup through first write: %s", latency)
+		t.Logf("adapter ready reply through first write: %s", latency)
 	}
 	time.Sleep(450 * time.Millisecond)
 	back, err := receiver.Read()

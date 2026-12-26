@@ -2,18 +2,20 @@ package trayicon
 
 import (
 	"bytes"
+	_ "embed"
 	"errors"
 	"image"
 	"image/draw"
 	"image/png"
 
-	"github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
 )
 
-var glyph = ui.MustParseSVG(appicons.TrayGlyphSVG)
+//go:generate go run generate.go
+//go:embed glyph-mask.png
+var glyphMask []byte
 
 // Render returns a PNG in the platform's tray geometry and current palette.
 func Render(style string) ([]byte, bool, error) {
@@ -21,9 +23,14 @@ func Render(style string) ([]byte, bool, error) {
 	img := image.NewNRGBA(image.Rect(0, 0, s.size, s.size))
 	template := s.template
 	if style == "glyph" {
-		source := glyph.Image(s.glyph, s.glyph, s.foreground)
+		mask, err := png.Decode(bytes.NewReader(glyphMask))
+		if err != nil {
+			return nil, false, err
+		}
+		alpha := image.NewAlpha(image.Rect(0, 0, s.glyph, s.glyph))
+		xdraw.CatmullRom.Scale(alpha, alpha.Bounds(), mask, mask.Bounds(), draw.Src, nil)
 		offset := (s.size - s.glyph) / 2
-		draw.Draw(img, source.Bounds().Add(image.Pt(offset, offset)), source, image.Point{}, draw.Src)
+		draw.DrawMask(img, alpha.Bounds().Add(image.Pt(offset, offset)), image.NewUniform(s.foreground), image.Point{}, alpha, image.Point{}, draw.Src)
 	} else if raw, ok := appicons.TrayCatPNG(style); ok {
 		source, err := png.Decode(bytes.NewReader(raw))
 		if err != nil {

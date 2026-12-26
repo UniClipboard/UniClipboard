@@ -11,8 +11,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
-	"github.com/uniclipboard/unic/app/desktop/internal/shortcutkey"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -804,7 +804,7 @@ func (d *viewState) actionCueSettings(k desktopkit.Kit, cfg *config.Config, save
 				Disabled: l.showBusy() || !cueOn,
 				Items: []desktopkit.SelectItem{
 					{Value: "Space", Label: "Space"},
-					{Value: "Alt+Space", Label: shortcutkey.DisplayLabel("Alt+Space")},
+					{Value: "Alt+Space", Label: nativekey.DisplayLabel("Alt+Space")},
 					{Value: "", Label: d.tr("关闭")},
 				},
 			}).Key("cue-shortcut-select")
@@ -872,7 +872,7 @@ func (d *viewState) quickPanelShortcutPresetRow(k desktopkit.Kit, cfg *config.Co
 			return
 		}
 		items := []desktopkit.SelectItem{
-			{Value: "Ctrl+Alt+V", Label: shortcutkey.DisplayLabel("Ctrl+Alt+V")},
+			{Value: "Ctrl+Alt+V", Label: nativekey.DisplayLabel("Ctrl+Alt+V")},
 			{Value: "Cmd+Ctrl+V", Label: "Command+Ctrl+V"},
 			{Value: "Ctrl+`", Label: "Ctrl+`"},
 			{Value: "CmdOrCtrl+Shift+Space", Label: "Command/Ctrl+Shift+Space"},

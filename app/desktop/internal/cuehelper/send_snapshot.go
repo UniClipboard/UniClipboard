@@ -1,4 +1,4 @@
-package cue
+package cuehelper
 
 import (
 	"cmp"
@@ -6,7 +6,6 @@ import (
 	"math"
 	"strings"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -48,7 +47,7 @@ type sendTargetStats struct {
 	totalBytes     int64
 }
 
-func resolveSendTargetLabel(targets []engine.TargetStatus, resolvePeer func(engineapi.DeviceID) string, fallback cuehelper.SendNotice) (name string, count int) {
+func resolveSendTargetLabel(targets []engine.TargetStatus, resolvePeer func(engineapi.DeviceID) string, fallback SendNotice) (name string, count int) {
 	count = len(targets)
 	if count == 0 {
 		count = fallback.TargetCount
@@ -131,7 +130,7 @@ func resolveSendPhase(op engine.Operation, stats sendTargetStats) (SendPhase, bo
 // SendSnapshotFromOperation converts an engine send operation into a
 // privacy-safe SendSnapshot. Returns false for non-send, superseded, or
 // user-cancelled operations.
-func SendSnapshotFromOperation(op engine.Operation, resolvePeer func(engineapi.DeviceID) string, fallback cuehelper.SendNotice) (SendSnapshot, bool) {
+func SendSnapshotFromOperation(op engine.Operation, resolvePeer func(engineapi.DeviceID) string, fallback SendNotice) (SendSnapshot, bool) {
 	if op.Kind != engineapi.OperationSend {
 		return SendSnapshot{}, false
 	}
@@ -170,7 +169,7 @@ func SendSnapshotFromOperation(op engine.Operation, resolvePeer func(engineapi.D
 
 // SendSnapshotFromNotice builds an initial indeterminate sending snapshot when
 // the operation record has not yet materialized.
-func SendSnapshotFromNotice(notice cuehelper.SendNotice) SendSnapshot {
+func SendSnapshotFromNotice(notice SendNotice) SendSnapshot {
 	return SendSnapshot{
 		OperationID:   notice.OperationID,
 		RequestID:     notice.RequestID,
@@ -181,7 +180,7 @@ func SendSnapshotFromNotice(notice cuehelper.SendNotice) SendSnapshot {
 	}
 }
 
-func formatSendTitle(lang string, s *SendSnapshot) string {
+func FormatSendTitle(lang string, s *SendSnapshot) string {
 	if s == nil {
 		return ""
 	}
@@ -210,7 +209,7 @@ func formatSendTitle(lang string, s *SendSnapshot) string {
 	}
 }
 
-func formatSendBadgeText(lang string, s *SendSnapshot) string {
+func FormatSendBadgeText(lang string, s *SendSnapshot) string {
 	if s == nil {
 		return ""
 	}
@@ -233,7 +232,7 @@ func formatSendBadgeText(lang string, s *SendSnapshot) string {
 	}
 }
 
-func formatSendBytesText(lang string, s *SendSnapshot) string {
+func FormatSendBytesText(lang string, s *SendSnapshot) string {
 	if s == nil {
 		return ""
 	}

@@ -40,22 +40,28 @@ func (r DaemonClipboard) ApplyLocalOnly(ctx context.Context, client *api.Client,
 }
 
 func (r DaemonClipboard) apply(ctx context.Context, client *api.Client, id string, plain, localOnly bool) (string, error) {
-	if err := r.Daemon.EnableDesktopClipboard(ctx); err != nil {
-		if r.Fallback == nil || api.ReasonOf(err) != api.ReasonClipboardUnsupported {
-			return "", quickpanel.ErrClipboard
-		}
-		apply := r.Fallback.Apply
-		if localOnly {
-			apply = r.Fallback.ApplyLocalOnly
-		}
-		mark, err := apply(ctx, client, id, plain)
-		if err != nil {
-			return "", err
-		}
-		return "local:" + mark, nil
+	mark, unsupported, err := r.applyDaemon(ctx, id, plain, localOnly)
+	if !unsupported || r.Fallback == nil {
+		return mark, err
+	}
+	apply := r.Fallback.Apply
+	if localOnly {
+		apply = r.Fallback.ApplyLocalOnly
+	}
+	mark, err = apply(ctx, client, id, plain)
+	if err != nil {
+		return "", err
+	}
+	return "local:" + mark, nil
+}
+
+// Only a refused background adapter admits an explicit window copy. Never
+// retry a failed write through the second owner.
+func (r DaemonClipboard) applyDaemon(ctx context.Context, id string, plain, localOnly bool) (mark string, unsupported bool, err error) {
+	if err = r.Daemon.EnableDesktopClipboard(ctx); err != nil {
+		return "", api.ReasonOf(err) == api.ReasonClipboardUnsupported, quickpanel.ErrClipboard
 	}
 	var out api.ClipboardApplication
-	var err error
 	if localOnly {
 		out, err = r.Daemon.ApplyDesktopClipboardLocalOnly(ctx, id, plain)
 	} else {
@@ -64,7 +70,7 @@ func (r DaemonClipboard) apply(ctx context.Context, client *api.Client, id strin
 	if err == nil {
 		err = quickpanel.FailureFromCode(out.Failure)
 	}
-	return out.Mark, err
+	return out.Mark, false, err
 }
 
 func (r DaemonClipboard) Matches(mark string) bool {

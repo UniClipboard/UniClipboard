@@ -146,7 +146,7 @@ When a release includes the additional x86_64 APK, publication and promotion
 receipts record all candidate file digests in `apk_candidate_sha256`. They omit
 the ARM-only `candidate_sha256` field so older tools reject the receipt before
 changing a channel. ARM-only releases keep their original receipt format.
-The workflow optionally builds a dual-ABI (`arm64-v8a,x86_64`) Google Play AAB
+Every Android publication builds a dual-ABI (`arm64-v8a,x86_64`) Google Play AAB
 validated with `bundletool`. Android v3 Settings → About includes an in-app updater that
 checks `/v1/android/{stable,alpha}.json`, verifies downloaded APK SHA-256
 digests natively, and launches the system installer via `FileProvider`. When
@@ -159,8 +159,21 @@ checks the complete public APK list against the candidates, including each ABI,
 filename, download URL and SHA-256. GitHub Releases lists the same APKs and checksums.
 The website lists the Stable APKs. The in-app updater selects the first available
 ABI in Android's supported ABI order. All APKs require Android 11 (API 30) or later.
-An optional `publish_play` flag uploads the signed AAB to Google Play
-(`internal`, `alpha`, or `production`). Direct-download APKs (and F-Droid) enable
+For both `alpha` and `stable`, `publish=true` also sends the signed AAB to
+Google Play internal testing. The Play job verifies the candidate archive
+independently of APK delivery. After upload, a separate job promotes that
+exact package and version code from `internal` to the closed `alpha` track.
+Both jobs report failures. Retry a failed promotion without uploading the
+bundle again. Finish the initial closed track setup in Play Console before
+automatic promotion. Google may require review before testers receive the
+release. Promote to production manually in Play Console. The CI service
+account only needs app read access and permission to release to testing tracks.
+
+With `publish=false`, `publish_play=true` builds and publishes only to internal
+testing. With both publication flags off, `build_aab=true` adds the signed
+bundle to the build artifacts without uploading it to Play.
+
+Direct-download APKs (and F-Droid) enable
 `expo.useLegacyPackaging=true` and `android.enableBundleCompression=true` so
 native libraries, DEX bytecode, and the Hermes bundle are deflated inside the
 APK, while the Google Play AAB keeps both flags `false` so Play handles wire
@@ -384,8 +397,8 @@ When a release PR from the repository is merged into the default branch, **Relea
 
 - `desktop` -> `release-cli.yml` (`channel`, `version`, `expected_source=<merge_commit_sha>` — joint CLI + Desktop release)
 - `cli` -> `release-cli.yml` (`channel`, `expected_source=<merge_commit_sha>` — standalone CLI release)
-- `mobile` -> `release-android.yml` (`channel`, `publish=true`, `play_track=internal` for `alpha` or `production` for `stable`) and `release-ios.yml` (`channel`, `publish=true`), both with `expected_source=<merge_commit_sha>`
-- `android` -> `release-android.yml` (`channel`, `publish=true`, `play_track=internal|production`, `expected_source=<merge_commit_sha>`)
+- `mobile` -> `release-android.yml` (`channel`, `publish=true`) and `release-ios.yml` (`channel`, `publish=true`), both with `expected_source=<merge_commit_sha>`
+- `android` -> `release-android.yml` (`channel`, `publish=true`, `expected_source=<merge_commit_sha>`)
 - `ios` -> `release-ios.yml` (`channel`, `publish=true`, `expected_source=<merge_commit_sha>`)
 
 Keep the existing SQLite schema fingerprints fixed. When adding a migration, run `go test ./internal/store -run '^TestReleasedSchemaSteps$'`. Review the schema for the new step and append the fingerprint printed by the test to [the baseline](../../internal/store/testdata/released_schema_digests.json). The headless PR checks also run `make relay-upgrade-e2e` and upload its delivery receipts.
@@ -454,11 +467,17 @@ The publication destinations are the project Homebrew Tap, Homebrew Cask, Scoop 
 
 Scoop Extras discovers updates from `https://release.uniclipboard.app/v1/desktop/stable.json`, not the repository-wide GitHub Latest release, which can be Android or iOS. It uses the Windows x64 updater filename from that feed only to read the version and build; Scoop still installs the matching Windows x64 or ARM64 GitHub portable archive and checks the GitHub SHA-256 list. The generated manifest uses four-space JSON indentation, retains `bin` shims for the bundled `unic.exe` and `unicd.exe`, and directs v1 users to the Desktop setup wizard for an explicit history import.
 
-Scoop Extras and Homebrew Cask create package PR branches from the upstream default branch. Before pushing a new branch, they fast-forward the fork only if its workflow files differ from the upstream files in the package branch's parent commit. If the fork has diverged and GitHub rejects that sync, publication stops. A retry can reuse a previously pushed branch after verifying its package files.
+Scoop Extras and WinGet use `tools/release/windows_submission.py`. The publisher reads the upstream tree, applies only the generated manifests and creates a numbered branch in the verified fork through the GitHub Git API. It never updates the fork default branch. A retry checks the parent, changed paths, contents and PR head. A conflicting branch or closed submission requires review. The publisher checks Stable before creating the branch and before opening the PR. Submission and upstream approval are separate outcomes.
+
+Homebrew Cask retains its Git submission path. If workflow files differ, it requires a fast-forwardable fork before pushing a new branch.
 
 WinGet declares the schema for each manifest type and validates the complete set on Windows before submission. The Chocolatey package declares the required `clipboard`, `clipboard-manager` and `sync` tags. Snap repackages the accepted Debian artifact, excludes its host launcher symlink, and checks the finished archive before upload. The Snap command points directly to the packaged Desktop executable.
 
-The rolling AUR source package uses the CLI lock checked into the default branch source. A nonpublishing workflow run pins a temporary copy of the recipe to the workflow source commit for reproducible verification. After CLI publication on the default branch, the AUR lock job checks the rolling source against both Linux targets. When the existing lock fails shared-source validation, it verifies a newer published manifest and packages against the recorded digest and current source before proposing a draft PR. The job fetches the full default-branch history so the documentation check can resolve earlier `Docs-Verified` trailers before it pushes the lock change. A maintainer reviews and merges the lock change. Download and integrity errors fail the job without editing the lock. Desktop staging can acquire a published lock from the exact CLI release tag and verifies the manifest, target packages, and shared-source compatibility. A configured CI build record supplies candidate artifacts for an unpublished lock.
+The AUR source recipe follows main and uses its checked-in CLI lock. The CLI publication job checks both Linux targets and proposes a compatible newer lock when shared sources differ. The Release checks workflow on a lock PR checks the merge preview against both target packages and runs an Arch source build pinned to the PR head. A maintainer reviews and merges the lock. Preview dispatches pin the workflow commit. Download or integrity errors stop recovery.
+
+Stable source delivery pins makepkg to the same main commit used for both CLI checks. It restores the rolling branch in the public PKGBUILD and .SRCINFO while preserving the computed package version. On a shared-source mismatch it tries newer published CLI builds in descending version order. If none fits, it requests a standalone CLI Alpha release PR, subject to review. If main changes again during that CLI build, the standalone CLI workflow rechecks the pending source request. Only a reviewed CLI PR can start another build. A deferred source job records an `aur-waiting-<identity>` artifact and fails explicitly. On a main lock change, `aur_resume.py` checks the current Stable identity and the originating AUR workflow, then dispatches `source_only` with the original joint run and attempt. A newer `aur-published-<identity>` receipt or an active AUR source job for the same request suppresses recovery. The normal delivery checks still apply. If the waiting marker expires, manual dispatch still requires the joint run’s original Desktop promotion receipt and native acceptance records. Stop if those records are unavailable.
+
+Desktop staging can acquire a published lock from the exact CLI release tag and verifies the manifest, target packages, and shared-source compatibility. A configured CI build record supplies candidate artifacts for an unpublished lock.
 
 The Desktop dispatcher passes `publish=true` to all channels and adds `publish_binary=true` only for AUR. For a verified Stable release, the AUR workflow publishes both `uniclipboard-git` and `uniclipboard-official-bin`. Alpha AUR runs remain previews. Manual runs of `release-aur.yml` default both publication inputs to `false`.
 
@@ -541,11 +560,21 @@ The receipt lives beside the binaries on Linux and Windows and in
 files as a set. The builder seals the Linux payload after linking. Linux
 packagers must preserve its bytes. The Nix source build sets the interpreter
 at link time. The prebuilt Nix channel uses an FHS environment to run the
-original ELF files. Sign the nested macOS binaries before signing the bundle.
+original ELF files. On disposable Ubuntu release runners, an AppArmor profile
+allows the Nix store's Bubblewrap executable to create the user namespace
+for the native launch check. Both Nix packages include Pango in the runtime library
+path so Helper can load PangoCairo directly on first Cue display.
+Sign the nested macOS binaries before signing the bundle.
 Sign both Windows executables before the installer. The receipt identifies
 members of one build. Publisher identity still comes from platform signing.
 
-`unic-helper` owns the tray. `unic-desktop` supplies the launcher, GUI, Quick Panel, Cue, Stack and Update roles. Each role runs in its own process. The macOS `CFBundleExecutable`, Windows Start-menu and Scoop shortcuts, and Linux desktop entry keep using the launcher without a role argument. Login startup also enters this launcher and reads the saved desktop mode.
+The installed `unic-helper` has no MyGo or BoardUI dependency. Release
+packaging marks the Desktop update client for production. The client verifies
+that the installation is self-managed and that the parent of the replacement
+target is writable before it registers for background updates.
+
+`unic-helper` owns the tray and native Cue window. `unic-desktop` supplies the launcher, GUI, Quick Panel, standalone Cue, Stack and Update roles. The macOS `CFBundleExecutable`, Windows Start-menu and Scoop shortcuts, and Linux desktop entry keep using the launcher without a role argument. Login startup also enters this launcher and reads the saved desktop mode.
+
 The macOS package includes a bundle-relative `Contents/Library/LaunchAgents`
 job pointing at `Contents/MacOS/unicd`. The app identifier determines the
 job label and Mach service name. Development stages use the development
@@ -588,9 +617,15 @@ calls retain all six targets. The package receipts record observed results. Thes
 
 ### Native application updates
 
-The bundled unicd performs scheduled and manual checks. `internal/desktopupdate` converts the numbered FlareRelease feed into mygo manifests. The app version includes `-build.<number>` so later builds of one product version compare numerically. The Desktop Update role uses the pinned mygo SDK for extraction and installation. The adapter validates the target, archive format, bounded size, SHA-256, raw Ed25519 signature over the archive digest, and the signed embedded `release-identity.json`. On macOS, unicd fetches and verifies the archive. Desktop stages and revalidates the transferred file with its embedded public key before retiring any owned processes. On Windows and Linux, Desktop retrieves and verifies the selected archive directly. Manual and automatic downloads both wait for restart confirmation after verification while the original Desktop continues running. Choosing Later discards the staged archive and leaves the installed version in place for the next launch. Only Restart Now lets the Update role retire the owned Desktop processes, install the update, and restart the launcher. The Desktop package must lock a CLI build with the [update service endpoints](../contracts/local-service-contract.md#desktop-updates).
+The bundled unicd performs scheduled and manual checks. `internal/desktopupdate` converts the numbered FlareRelease feed into mygo manifests. The app version includes `-build.<number>` so later builds of one product version compare numerically. The Desktop Update role uses the pinned mygo SDK for extraction and installation. The adapter validates the target, archive format, bounded size, SHA-256, raw Ed25519 signature over the archive digest, and the signed embedded `release-identity.json`. On macOS, unicd fetches and verifies the archive. Desktop stages and revalidates the transferred file with its embedded public key before retiring any owned processes. On Windows and Linux, Desktop retrieves and verifies the selected archive directly. Manual and automatic downloads both wait for restart confirmation after verification while the original Desktop continues running. Choosing Later discards the staged archive and leaves the installed version in place for the next launch. Only Restart Now lets the Update role retire the owned Desktop processes, install the update, and restart the launcher. A full download may still be needed after confirmation if the installed base has changed. The Desktop package must lock a CLI build with the [update service endpoints](../contracts/local-service-contract.md#desktop-updates).
 
 Before a channel advances, publication signs and reads back the [numbered update manifest](../contracts/release-contract.md#numbered-desktop-updater-and-delivery). The channel identifies the build and supplies localized notes. Both unicd and Desktop verify the signed artifact selection. The immutable manifest delegates only mirror selection to a separate FlareRelease key. At download time the downloading process requests a short-lived, independently signed list for the exact artifact and a fresh nonce. The updater combines validated regional mirrors with the official origin and GitHub release asset. It ranks sources by first-byte latency plus the time to read the same prefix. A missing, expired or invalid mirror list leaves both official sources available. Failed probes remain last so servers without Range support can still serve a full response.
+
+Desktop and unicd select at most one signed delta for the exact installed build. Each download gets its own mirror lookup, staging file and digest check. The client compares the bounded mygo index with the release-signed identity of the target archive. mygo verifies the files it reconstructs. The first verified download prompts for restart. If reconstruction fails after confirmation, Desktop retrieves the selected full archive directly because the tray may already have retired unicd. A failed preparation cancels that installation attempt. See the [local service boundary](../contracts/local-service-contract.md#desktop-updates).
+
+[The standalone generator](../../tools/release/desktop_delta.py) builds the unmodified mygo codec from the pinned, verified Go module in a temporary directory. It authenticates both archives and checks the reconstructed tree before emitting an unsigned patch. The Desktop workflow requests the latest two eligible promotions from each of Stable and Alpha through the authenticated FlareRelease history endpoint. It deduplicates them and reads the matching catalogues and archives from R2. An unavailable base or a patch over the remaining size budget leaves the full path available. The publisher signs each verified patch and stores the signed selection after its objects. A retry verifies and reuses that selection without depending on the current channel pointers or retained base files.
+
+Registration passes patches separately for digest-specific mirror management. The six full channel records stay unchanged. Deploy FlareRelease migration 0013 and the matching Workers before enabling this path in production. The [release contract](../contracts/release-contract.md#numbered-desktop-updater-and-delivery) covers the signed metadata and deployment order.
 
 The downloader shares a ten-minute deadline across sources. Each transfer stops after 30 seconds without progress. It makes up to three attempts or one per signed source if more are listed. A retry accepts a partial response only at the staged offset and with the selected total size. A full response starts over. A digest mismatch discards the staged bytes. When the last source completes a bad prefix from another source, it gets one additional clean download within the same deadline. The adapter verifies the complete archive before handing it to the installer.
 
@@ -614,7 +649,7 @@ The registered CLI build entry can also call `native-desktop-acceptance.yml` to 
 
 `tools/release/desktop_release.py` acquires six-target candidates only from a successful canonical repository build, checks package/source provenance and assembles the complete 22-artifact catalogue. Production assembly requires native executable identity, macOS code signatures, Apple notarization and native updater signatures. Windows payloads and installers may be unsigned Authenticode for both alpha and stable. Their `signed`, `payload_signed` and `container_signed` fields remain false; release pages explicitly declare unsigned Windows. Test certificates never establish production signing. Raw Ed25519 updater signatures remain mandatory for every updater archive. The publication command verifies the exact locked CLI manifest.
 
-The controller uses the maintained boto3 SDK with create-only conditional R2 writes and byte-for-byte read-back. It checks all existing objects before the first write. Four workers handle independent object checks, missing object uploads and public origin read-backs. It reuses objects whose bytes passed preflight. The catalogue and successful publication receipt remain immutable objects. It checks the deployed FlareRelease contract, authenticates with Cloudflare Access service credentials and registers the six updater archives through the existing API. The Production environment pins the R2 endpoint. When dedicated S3 credentials are absent, the controller verifies the existing Cloudflare token and derives the SigV4 key in memory for the configured account’s default-jurisdiction endpoint. The read-only preflight compares the full bytes of a known v1 object with its accepted hash and checks both numbered contracts. Numbered Desktop registration accepts up to 640 MiB for the updater set and 512 MiB per artifact. All other formats remain downloadable immutable objects. Registration does not change a channel.
+The controller uses the maintained boto3 SDK with create-only conditional R2 writes and byte-for-byte read-back. It checks all existing objects before the first write. Four workers handle independent object checks, missing object uploads and public origin read-backs. It reuses objects whose bytes passed preflight. The catalogue and successful publication receipt remain immutable objects. It checks the deployed FlareRelease contract, authenticates with Cloudflare Access service credentials and registers the six updater archives and any signed deltas through the existing API. The Production environment pins the R2 endpoint. When dedicated S3 credentials are absent, the controller verifies the existing Cloudflare token and derives the SigV4 key in memory for the configured account’s default-jurisdiction endpoint. The read-only preflight compares the full bytes of a known v1 object with its accepted hash and checks both numbered contracts. Numbered Desktop registration accepts up to 640 MiB for all full updaters and patches combined and 512 MiB per artifact. All other formats remain downloadable immutable objects. Registration does not change a channel.
 
 Promotion consumes the immutable availability receipt, requires an explicit channel revision and verifies public numbered identity/updater hashes after the API's compare-and-swap mutation. Stable requires one native acceptance receipt for each of macOS, Linux and Windows. Each receipt binds the catalogue SHA-256 and records passing GUI and lifecycle checks against the exact hash of every artifact for that platform. `release-desktop.yml` defines separate manual read-only preflight, publication and promotion operations. The joint workflow calls publication and promotion after their product gates. `release-cli.yml` can consume an accepted canonical run without rebuilding the locked CLI bytes.
 
@@ -959,6 +994,10 @@ The [PR checks audit](../../.github/workflows/pr-checks-audit.yml) and [manual s
 The ledger branch contains only audit data. Each write requires its previously read branch tip. The collector reserves the PR numbers in `cursor.json` before requesting diffs. An abandoned claim expires after 30 minutes. A saved review resumes without calling the model. Issue publication requires a separate reservation and checks the batch marker across open and closed reports. An uncertain submission without a matching issue requires manual reconciliation as described in the skill. The final commit advances the cursor and adds `batches/NNNNNN.json` together, including PR numbers, head SHAs, run attempts, review time, findings and optional issue URL. Restore a missing branch from its confirmed tip before resuming. Labels carry no progress data.
 
 The workflow sends bounded diff excerpts, final-head job attempts, current CI rules and triage context to the configured Responses endpoint using `CODEX_API_KEY`, optional `CODEX_API_ENDPOINT` and `CODEX_MODEL`. The model has no tools. Validated findings produce one triage issue per batch with `ci:pr-checks`, `enhancement` and `status:triage`. Clean reviews advance without an issue. Temporary evidence artifacts expire after 30 days. Run `python3 .agents/skills/unic-pr-checks-audit/scripts/replay.py` with DevLoop installed for an offline replay and inspect `.build/pr-audit-replay.json`.
+
+Full DesignSpec runs give popup stability its own process and receipt.
+The light and dark law shards and the remaining tests run separately.
+Smoke runs keep all DesignSpec tests together.
 
 The Go race, Desktop UI race, and DesignSpec jobs install `fonts-noto-cjk`
 using only the runner's Ubuntu distribution sources. The font setup keeps

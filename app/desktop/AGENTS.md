@@ -1,5 +1,13 @@
 # 桌面应用
 
+> **Before any Helper change**, read the [Helper UI memory rule](../../docs/architecture/desktop-runtime.md#helper-ui-idle-memory).
+> This includes `cmd/unic-helper`, `internal/helper`, `internal/resident`,
+> `internal/cuehelper`, `internal/cuenative`, `internal/quickpanel` and shared dependencies.
+> Cue, the Quick Panel hold progress ring and other host UI interactions
+> must add near-zero resident memory while hidden. For UI changes, verify
+> [idle memory before first display and after repeated use](../../docs/architecture/desktop-benchmark.md#helper-ui-idle-memory-checks).
+> Include any UI cost moved to a window process or `unicd`.
+
 先读 [README](README.md)。本目录是 `engine` 的桌面宿主，Go 代码里的约束：
 
 - `internal/` 下的包只供桌面端使用；核心（根上的 `engine`、`internal/`）不能 import 本目录，`go test ./engine` 会检查。

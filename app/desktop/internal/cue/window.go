@@ -23,11 +23,11 @@ import (
 )
 
 // InitialState seeds the Cue window with an Action Cue slot, an active
-// inbound ReceiveSnapshot, an outbound SendSnapshot, or combinations thereof.
+// inbound cuehelper.ReceiveSnapshot, an outbound cuehelper.SendSnapshot, or combinations thereof.
 type InitialState struct {
 	Slot       *api.CueSlot
-	Receive    *ReceiveSnapshot
-	Send       *SendSnapshot
+	Receive    *cuehelper.ReceiveSnapshot
+	Send       *cuehelper.SendSnapshot
 	SendNotice *cuehelper.SendNotice
 }
 
@@ -38,6 +38,7 @@ type Signal struct {
 	Send    *cuehelper.SendNotice
 	Clear   bool
 	Shown   chan<- string
+	Handoff chan<- cuehelper.SendNotice
 }
 
 type cueWindow struct {
@@ -45,7 +46,7 @@ type cueWindow struct {
 	cancel       context.CancelFunc
 	client       *api.Client
 	cfg          config.Desktop
-	ctrl         *Controller
+	ctrl         *cuehelper.Controller
 	signals      <-chan Signal
 	onVisibility func(string)
 
@@ -59,7 +60,7 @@ type cueWindow struct {
 
 	// Main-thread owned UI state.
 	win          *mygo.Window
-	pill         *ui.Signal[PillState]
+	pill         *ui.Signal[cuehelper.PillState]
 	hovered      bool
 	animating    atomic.Bool
 	acting       bool
@@ -121,7 +122,7 @@ func newCueWindow(ctx context.Context, client *api.Client, cfg config.Desktop, i
 		peerNames:    map[engineapi.DeviceID]string{},
 	}
 	duration := time.Duration(cfg.Cue.DurationOrDefault()) * time.Millisecond
-	w.ctrl = NewController(duration, cfg.Cue.Shortcut, w.sendKeepAlive)
+	w.ctrl = cuehelper.NewController(duration, cfg.Cue.Shortcut, w.sendKeepAlive)
 
 	now := time.Now()
 	if initial.Receive != nil {
@@ -132,7 +133,7 @@ func newCueWindow(ctx context.Context, client *api.Client, cfg config.Desktop, i
 	}
 	if initial.Send != nil {
 		w.ctrl.UpdateSend(*initial.Send, now)
-		if initial.Send.Phase == SendPhaseSending {
+		if initial.Send.Phase == cuehelper.SendPhaseSending {
 			notice := cuehelper.SendNotice{
 				OperationID: initial.Send.OperationID,
 				RequestID:   initial.Send.RequestID,
@@ -282,7 +283,7 @@ func (w *cueWindow) clearCue(id string) {
 	}
 }
 
-func (w *cueWindow) syncWindowBounds(snap PillState) {
+func (w *cueWindow) syncWindowBounds(snap cuehelper.PillState) {
 	if w.win == nil {
 		return
 	}
@@ -383,13 +384,13 @@ func (w *cueWindow) presentSlot(slot *api.CueSlot) {
 	w.showPill()
 }
 
-func (w *cueWindow) presentReceive(rs ReceiveSnapshot) {
-	if w.ctrl.Snapshot().Slot != nil && rs.Phase == ReceivePhaseReceiving {
+func (w *cueWindow) presentReceive(rs cuehelper.ReceiveSnapshot) {
+	if w.ctrl.Snapshot().Slot != nil && rs.Phase == cuehelper.ReceivePhaseReceiving {
 		w.publish("")
 		w.currentID = ""
 	}
 	w.ctrl.UpdateReceive(rs, time.Now())
-	if rs.Phase == ReceivePhaseReceiving {
+	if rs.Phase == cuehelper.ReceivePhaseReceiving {
 		w.activeReceiveID.Store(rs.OperationID)
 	} else {
 		w.activeReceiveID.Store("")
@@ -397,13 +398,13 @@ func (w *cueWindow) presentReceive(rs ReceiveSnapshot) {
 	w.showPill()
 }
 
-func (w *cueWindow) presentSend(ss SendSnapshot, notice cuehelper.SendNotice) {
+func (w *cueWindow) presentSend(ss cuehelper.SendSnapshot, notice cuehelper.SendNotice) {
 	if w.ctrl.Snapshot().Slot != nil {
 		w.publish("")
 		w.currentID = ""
 	}
 	w.ctrl.UpdateSend(ss, time.Now())
-	if ss.Phase == SendPhaseSending {
+	if ss.Phase == cuehelper.SendPhaseSending {
 		notice.OperationID = ss.OperationID
 		notice.RequestID = ss.RequestID
 		w.setActiveSend(notice)
@@ -433,11 +434,7 @@ func (w *cueWindow) onLayout(id string, bounds ui.Rect) {
 	if w.win == nil || w.acting || !w.win.IsVisible() || w.ctx.Err() != nil {
 		return
 	}
-	wantID := ""
-	if snap := w.pill.Peek(); actionVisible(snap) {
-		wantID = snap.Slot.CueID
-	}
-	if id != wantID {
+	if id != paintedActionID(w.pill.Peek()) {
 		return
 	}
 	if bounds != w.lastBounds {
@@ -556,11 +553,11 @@ func (w *cueWindow) reconcileReceive() {
 		})
 		return
 	}
-	rs, ok := ReceiveSnapshotFromOperation(*target, w.resolvePeerName(target.Receive.PeerID))
+	rs, ok := cuehelper.ReceiveSnapshotFromOperation(*target, w.resolvePeerName(target.Receive.PeerID))
 	if !ok {
 		return
 	}
-	if rs.Phase == ReceivePhaseCompleted {
+	if rs.Phase == cuehelper.ReceivePhaseCompleted {
 		w.wake(w.cueWake)
 	}
 	mygo.RunOnMain(func() {
@@ -603,7 +600,7 @@ func (w *cueWindow) reconcileSend(notice cuehelper.SendNotice, fromSignal bool) 
 	rcancel()
 	if err != nil {
 		if fromSignal {
-			ss := SendSnapshotFromNotice(notice)
+			ss := cuehelper.SendSnapshotFromNotice(notice)
 			mygo.RunOnMain(func() {
 				if w.acting || w.ctx.Err() != nil {
 					return
@@ -613,7 +610,7 @@ func (w *cueWindow) reconcileSend(notice cuehelper.SendNotice, fromSignal bool) 
 		}
 		return
 	}
-	ss, ok := SendSnapshotFromOperation(op, w.resolvePeerName, notice)
+	ss, ok := cuehelper.SendSnapshotFromOperation(op, w.resolvePeerName, notice)
 	if !ok {
 		opID := notice.OperationID
 		w.clearActiveSend(opID)
@@ -653,6 +650,18 @@ func (w *cueWindow) reconcileCue() {
 }
 
 func (w *cueWindow) handleSignal(sig Signal) {
+	if sig.Handoff != nil {
+		// A running action owns its result until completion. Its surface is
+		// already hidden. Finish the action without reopening a queued slot.
+		sig.Handoff <- w.getActiveSend()
+		mygo.RunOnMain(func() {
+			w.nextSlot = nil
+			if !w.acting {
+				w.quit()
+			}
+		})
+		return
+	}
 	if sig.Clear {
 		mygo.RunOnMain(func() { w.clearCue(sig.CueID) })
 		return
@@ -730,7 +739,7 @@ func (w *cueWindow) handleTick(tickCount uint64) {
 		if !w.animating.Load() || w.ctx.Err() != nil {
 			return
 		}
-		expired, changed := w.ctrl.advance(time.Now())
+		expired, changed := w.ctrl.Advance(time.Now())
 		if expired {
 			if !w.acting {
 				w.quit()
@@ -741,14 +750,10 @@ func (w *cueWindow) handleTick(tickCount uint64) {
 			return
 		}
 		snap := w.ctrl.Snapshot()
-		previous := w.pill.Peek()
-		slotChanged := snap.Slot != nil && snap.Slot.CueID != w.currentID
-		if slotChanged {
+		if snap.Slot != nil && snap.Slot.CueID != w.currentID {
 			w.currentID = snap.Slot.CueID
 		}
-		if slotChanged || snap.IsMorphing() != previous.IsMorphing() {
-			w.syncWindowBounds(snap)
-		}
+		w.syncWindowBounds(snap)
 		w.pill.Set(snap)
 	})
 }

@@ -6,7 +6,7 @@ import (
 )
 
 func TestCoordinatorSuppressionMultiReason(t *testing.T) {
-	c := New("", "", nil, nil)
+	c := New(nil, nil, nil, nil)
 	c.mu.Lock()
 	c.desired = binding{
 		cueID:   "cue-1",
@@ -48,7 +48,7 @@ func TestCoordinatorSuppressionMultiReason(t *testing.T) {
 }
 
 func TestCoordinatorGlobalShortcutsDisabled(t *testing.T) {
-	c := New("", "", nil, nil)
+	c := New(nil, nil, nil, nil)
 	c.mu.Lock()
 	c.desired = binding{
 		cueID:   "cue-1",
@@ -69,7 +69,7 @@ func TestCoordinatorGlobalShortcutsDisabled(t *testing.T) {
 }
 
 func TestCoordinatorPendingSendPreservedAcrossQuickPanelSuppression(t *testing.T) {
-	c := New("", "", nil, nil)
+	c := New(nil, nil, nil, nil)
 	c.SetSuppressed("quick_panel", true)
 
 	// Drain wake from SetSuppressed.

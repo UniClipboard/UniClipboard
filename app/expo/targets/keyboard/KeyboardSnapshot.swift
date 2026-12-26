@@ -15,12 +15,12 @@ enum KeyboardCategoryFilter: Int, CaseIterable, Hashable {
   case url
   case image
 
-  func matches(_ item: KeyboardClipItem) -> Bool {
+  func filter(_ items: [KeyboardClipItem]) -> [KeyboardClipItem] {
     switch self {
-    case .all: return true
-    case .pinned: return item.pinned
-    case .url: return item.kind == .url
-    case .image: return item.kind == .image
+    case .all: return items
+    case .pinned: return KeyboardHistory.pinnedItems(items, where: \.pinned)
+    case .url: return items.filter { $0.kind == .url }
+    case .image: return items.filter { $0.kind == .image }
     }
   }
 }

@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shlex
 import sys
 import time
 
@@ -172,6 +173,9 @@ def planned(shard, directory, destination, baseline=None):
         print(f"Invalid plan, retaining the original suite: {exc}", file=sys.stderr)
         record_go(shard, destination, *broad)
         return 1
+    if any(p.endswith("/engine") for p in packages):
+        wrapper = shlex.join([sys.executable, "-B", str(Path(__file__).with_name("pr_engine.py").resolve()), "-"])
+        return record_go(shard, destination, "-exec", wrapper, *packages)
     return record_go(shard, destination, *packages)
 
 

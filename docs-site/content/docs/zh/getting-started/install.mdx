@@ -75,12 +75,15 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
   <Tab value="Android">
     需要 Android 11（API 30）或更新版本。
 
-    稳定版目前提供两种 ARM 安装包，可从[官网下载页](https://uniclipboard.app/download)或 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载。
+    请从[官网下载页](https://uniclipboard.app/download)或 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载适合你设备的**稳定版 APK**。
 
     - **大多数安卓手机**使用 64 位 ARM，选择 `arm64-v8a`。
     - 32 位 ARM 设备选择 `armeabi-v7a`。
+    - 64 位 x86 设备选择 `x86_64`。
 
-    如果 Chromebook 或其他设备的 Android 系统支持 **64 位 x86**，请选择 `alpha`（尝鲜版）通道。在 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 中找到列出 `x86_64` 的 Android 预发布版本，下载文件名以 `-x86_64.apk` 结尾的安装包。
+    如果你已加入 **Google Play 测试**，请在 64 位 ARM 或 64 位 x86 设备上用参加测试的账号登录 Google Play，安装 Unic。
+
+    Unic 会将 `stable` 和 `alpha` 版本先提交到内部测试，再将同一版本提交到封闭式 Alpha 测试。在 Google Play 公开上架需要单独发布。
 
     安装后，请参阅移动端使用指南，了解如何[选择更新通道](../core-features/mobile#应用内更新与-f-droid)和[设置后台同步与剪贴板读取方式](../core-features/mobile#android-使用要点)。
   </Tab>

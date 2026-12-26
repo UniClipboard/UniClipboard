@@ -38,6 +38,11 @@ check_commit() (
     if [[ ${2:-} == --formal ]]; then
         # Write evidence outside the disposable checkout, including on failure.
         export UNIC_FORMAL_OUT="$root/.artifacts/formalcheck"
+        # Git Bash prepends its own tools. Keep the selected MinGW tools
+        # together so Windows race binaries can map the TSan shadow memory.
+        if [[ $OSTYPE == msys* ]] && compiler=$(command -v "${CC:-gcc}"); then
+            PATH="$(dirname "$compiler"):$PATH"
+        fi
         printf 'pre-push: selecting formal checks for %s..%s\n' "${3:-full}" "$commit"
         go run ./tools/formalcheck verify --affected --base "$3" --jobs 4 --pre-push
         exit 0

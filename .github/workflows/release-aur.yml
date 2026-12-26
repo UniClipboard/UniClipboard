@@ -1,6 +1,12 @@
 name: Release AUR
 run-name: AUR from joint release ${{ inputs.release_run_id }}/${{ inputs.release_run_attempt }}
 on:
+  push:
+    branches: [main]
+    paths: [release/products.toml]
+  pull_request:
+    branches: [main]
+    paths: [release/products.toml]
   workflow_dispatch:
     inputs:
       release_run_id:
@@ -20,6 +26,10 @@ on:
         description: Also publish uniclipboard-official-bin (requires publish)
         type: boolean
         default: false
+      source_only:
+        description: Resume only the rolling source after its lock changes
+        type: boolean
+        default: false
       binary_only:
         description: Publish only the accepted binary package when the rolling source lock is stale
         type: boolean
@@ -31,14 +41,48 @@ concurrency:
   group: release-package-aur
   queue: max
 jobs:
+  resume:
+    if: github.event_name == 'push' && github.repository == 'UniClipboard/UniClipboard'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Resume the current Stable source only after a lock change
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          change=$(git diff HEAD^ HEAD -- release/products.toml)
+          if grep -q '^+cli_manifest_sha256 =' <<< "$change"; then
+            python tools/release/aur_resume.py
+          fi
+
   release:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+       startsWith(github.head_ref, 'automation/aur-cli-'))
     strategy:
       fail-fast: false
       matrix:
-        package: ${{ fromJSON(inputs.binary_only && '["binary"]' || '["binary","source"]') }}
+        package: ${{ fromJSON(inputs.binary_only && '["binary"]' || (inputs.source_only || github.event_name == 'pull_request') && '["source"]' || '["binary","source"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    concurrency:
+      group: ${{ matrix.package == 'source' && inputs.publish && 'aur-cli-lock' || format('aur-{0}-{1}', matrix.package, github.run_id) }}
+      queue: max
     steps:
+      - name: Reject conflicting selections
+        if: inputs.binary_only && inputs.source_only
+        run: exit 1
       - name: Validate binary-only publication
         if: inputs.binary_only
         env:
@@ -52,17 +96,71 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: ${{ matrix.package == 'source' && '0' || '1' }}
+      - uses: actions/setup-python@v6
+        if: github.event_name == 'pull_request'
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-go@v6
+        if: matrix.package == 'source'
+        with:
+          go-version-file: go.mod
+      - name: Verify both Linux packages on the proposed merge
+        if: github.event_name == 'pull_request'
+        run: |
+          python3 tools/release/aur_lock.py --check
+          mkdir -p dist/channel
+          cp -R packaging/aur dist/channel/
       - uses: ./.github/actions/package-release
+        if: github.event_name == 'workflow_dispatch'
         id: release
         with:
           run-id: ${{ inputs.release_run_id }}
           run-attempt: ${{ inputs.release_run_attempt }}
           channel: aur
           publish: ${{ inputs.publish }}
+      - name: Check the current rolling checkout and find a compatible CLI
+        if: matrix.package == 'source' && steps.release.outputs.publish == 'true'
+        id: lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags origin refs/heads/main
+          git switch --detach FETCH_HEAD
+          git diff --exit-code HEAD -- release/products.toml
+          python3 tools/release/aur_lock.py --discover --github-output "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.lock.outputs.state == 'prepare' || steps.lock.outputs.state == 'lock'
+        with:
+          name: aur-waiting-${{ steps.release.outputs.version }}-build.${{ steps.release.outputs.build }}
+          path: dist/channel/release-manifest.json
+          if-no-files-found: error
+          overwrite: true
+      - name: Open or reuse a compatible lock PR
+        if: steps.lock.outputs.state == 'lock'
+        env:
+          GH_TOKEN: ${{ secrets.REPO_BOT_TOKEN }}
+          IDENTITY: ${{ steps.lock.outputs.identity }}
+        run: |
+          python3 tools/release/package_channel.py check-current --manifest dist/channel/release-manifest.json
+          bash tools/release/propose-aur-lock.sh
+      - name: Prepare a CLI Alpha PR only when no compatible publication exists
+        if: steps.lock.outputs.state == 'prepare'
+        env:
+          GH_TOKEN: ${{ secrets.REPO_BOT_TOKEN }}
+          VERSION: ${{ steps.lock.outputs.identity }}
+        run: |
+          python3 tools/release/package_channel.py check-current --manifest dist/channel/release-manifest.json
+          bash tools/release/prepare-aur-cli.sh
+      - name: Report deferred source publication
+        if: steps.lock.outputs.state == 'prepare' || steps.lock.outputs.state == 'lock'
+        run: |
+          echo '::error::AUR source deferred until the compatible CLI lock merges. Binary delivery is independent.'
+          exit 1
       - name: Build the rolling source package and generate its AUR metadata
         if: matrix.package == 'source'
         env:
-          PREVIEW_SOURCE: ${{ steps.release.outputs.publish != 'true' && github.sha || '' }}
+          PREVIEW_SOURCE: ${{ github.event.pull_request.head.sha || steps.release.outputs.publish != 'true' && github.sha || '' }}
         run: |
           source_recipe="$PWD/dist/aur-build"
           mkdir "$source_recipe"
@@ -105,6 +203,13 @@ jobs:
           AUR_HOST_FINGERPRINTS: ${{ vars.AUR_HOST_FINGERPRINTS }}
           RELEASE_IDENTITY: ${{ steps.release.outputs.version }}-build.${{ steps.release.outputs.build }}
         run: bash tools/release/package-aur.sh uniclipboard-git
+      - uses: actions/upload-artifact@v4
+        if: matrix.package == 'source' && steps.release.outputs.publish == 'true'
+        with:
+          name: aur-published-${{ steps.release.outputs.version }}-build.${{ steps.release.outputs.build }}
+          path: dist/channel/release-manifest.json
+          if-no-files-found: error
+          overwrite: true
       - name: Publish uniclipboard-official-bin
         if: matrix.package == 'binary' && inputs.publish && inputs.publish_binary && steps.release.outputs.publish == 'true'
         env:
@@ -112,7 +217,7 @@ jobs:
           AUR_HOST_FINGERPRINTS: ${{ vars.AUR_HOST_FINGERPRINTS }}
           RELEASE_IDENTITY: ${{ steps.release.outputs.version }}-build.${{ steps.release.outputs.build }}
         run: bash tools/release/package-aur.sh uniclipboard-official-bin
-      - if: ${{ !cancelled() && steps.release.outcome == 'success' }}
+      - if: ${{ !cancelled() && (steps.release.outcome == 'success' || github.event_name == 'pull_request') }}
         uses: actions/upload-artifact@v4
         with:
           name: aur-definitions-${{ matrix.package }}

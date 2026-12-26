@@ -27,7 +27,7 @@ def aur_cases(work):
     job = workflow["jobs"]["release"]
     strategy = job["strategy"]
     if strategy["fail-fast"] or strategy["matrix"]["package"] != (
-        """${{ fromJSON(inputs.binary_only && '["binary"]' || '["binary","source"]') }}"""
+        """${{ fromJSON(inputs.binary_only && '["binary"]' || (inputs.source_only || github.event_name == 'pull_request') && '["source"]' || '["binary","source"]') }}"""
     ):
         raise ValueError("AUR jobs must run independently with binary-only recovery")
     steps = job["steps"]
@@ -53,7 +53,7 @@ esac
         folder.mkdir(parents=True)
         (folder / "PKGBUILD").write_text("source=('git+fixture#branch=main')\n")
         guard = f"matrix.package == '{package}'"
-        [build] = [s for s in steps if s.get("if") == guard]
+        [build] = [s for s in steps if s.get("if") == guard and "run" in s]
         [publish] = [
             s
             for s in steps
@@ -551,6 +551,12 @@ def main():
             )
         results.extend(dispatch_cases(work))
         results.extend(aur_cases(work))
+        from aur_recovery import cases, resume_cases, preparation_cases, proposal_cases
+
+        results.extend(cases(work))
+        results.extend(resume_cases(work))
+        results.extend(preparation_cases(work))
+        results.extend(proposal_cases(work))
     passed = all(result["passed"] for result in results)
     report = output / "report.json"
     digest = save(

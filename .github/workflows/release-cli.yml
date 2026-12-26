@@ -337,9 +337,13 @@ jobs:
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      state: ${{ steps.rolling.outputs.state }}
     permissions:
       contents: read
-    concurrency: aur-cli-lock
+    concurrency:
+      group: aur-cli-lock
+      queue: max
     steps:
       - uses: actions/checkout@v6
         with:
@@ -350,30 +354,33 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Verify both Linux packages against the default branch
+        id: rolling
         env:
           IDENTITY: ${{ needs.publish.outputs.identity }}
           DIGEST: ${{ needs.publish.outputs.digest }}
-        run: python3 tools/release/aur_lock.py "$IDENTITY" "$DIGEST"
-      - name: Propose a validated lock change for manual review
+        run: python3 tools/release/aur_lock.py "$IDENTITY" "$DIGEST" --github-output "$GITHUB_OUTPUT"
+      - name: Propose the verified rolling lock
         env:
           GH_TOKEN: ${{ secrets.REPO_BOT_TOKEN }}
           IDENTITY: ${{ needs.publish.outputs.identity }}
-          BASE: ${{ github.event.repository.default_branch }}
-        run: |
-          if git diff --quiet -- release/products.toml; then exit 0; fi
-          branch="automation/aur-cli-$IDENTITY"
-          existing=$(gh pr list --base "$BASE" --head "$branch" --state open --json number --jq 'length')
-          if [[ "$existing" != 0 ]]; then exit 0; fi
-          gh auth setup-git
-          git switch -c "$branch"
-          git -c user.name="Unic Release" -c user.email=release@uniclipboard.app commit \
-            -m "fix(desktop): refresh the rolling AUR CLI lock to $IDENTITY" \
-            -m "Docs-Verified: docs/architecture/releases.md" -- release/products.toml
-          make docs-check
-          git push origin "HEAD:refs/heads/$branch"
-          gh pr create --base "$BASE" --head "$branch" --draft \
-            --title "fix(desktop): refresh the rolling AUR CLI lock to $IDENTITY" \
-            --body "Both Linux packages passed the shared source and integrity checks. Verify the AUR source build before manual integration. Run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+        run: bash tools/release/propose-aur-lock.sh
+
+  retry_deferred_source:
+    needs: aur_lock
+    if: inputs.version == '' && needs.aur_lock.outputs.state == 'incompatible'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Retry a waiting Stable source when main moved during the CLI build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/release/aur_resume.py
 
   desktop_lock:
     name: Lock Desktop to the accepted CLI

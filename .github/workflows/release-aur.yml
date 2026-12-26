@@ -4,9 +4,6 @@ on:
   push:
     branches: [main]
     paths: [release/products.toml]
-  pull_request:
-    branches: [main]
-    paths: [release/products.toml]
   workflow_dispatch:
     inputs:
       release_run_id:
@@ -66,14 +63,11 @@ jobs:
           fi
 
   release:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
-       startsWith(github.head_ref, 'automation/aur-cli-'))
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
-        package: ${{ fromJSON(inputs.binary_only && '["binary"]' || (inputs.source_only || github.event_name == 'pull_request') && '["source"]' || '["binary","source"]') }}
+        package: ${{ fromJSON(inputs.binary_only && '["binary"]' || inputs.source_only && '["source"]' || '["binary","source"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     concurrency:
@@ -97,22 +91,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: ${{ matrix.package == 'source' && '0' || '1' }}
-      - uses: actions/setup-python@v6
-        if: github.event_name == 'pull_request'
-        with:
-          python-version: '3.13'
       - uses: actions/setup-go@v6
         if: matrix.package == 'source'
         with:
           go-version-file: go.mod
-      - name: Verify both Linux packages on the proposed merge
-        if: github.event_name == 'pull_request'
-        run: |
-          python3 tools/release/aur_lock.py --check
-          mkdir -p dist/channel
-          cp -R packaging/aur dist/channel/
       - uses: ./.github/actions/package-release
-        if: github.event_name == 'workflow_dispatch'
         id: release
         with:
           run-id: ${{ inputs.release_run_id }}
@@ -160,26 +143,8 @@ jobs:
       - name: Build the rolling source package and generate its AUR metadata
         if: matrix.package == 'source'
         env:
-          PREVIEW_SOURCE: ${{ github.event.pull_request.head.sha || steps.release.outputs.publish != 'true' && github.sha || '' }}
-        run: |
-          source_recipe="$PWD/dist/aur-build"
-          mkdir "$source_recipe"
-          cp dist/channel/aur/uniclipboard-git/PKGBUILD "$source_recipe/"
-          if [[ -n "$PREVIEW_SOURCE" ]]; then
-            sed -i "s/#branch=main')/#commit=$PREVIEW_SOURCE')/" "$source_recipe/PKGBUILD"
-            grep -Fq "#commit=$PREVIEW_SOURCE')" "$source_recipe/PKGBUILD"
-          fi
-          docker run --rm -v "$source_recipe:/work" archlinux:base-devel bash -ec '
-            pacman -Syu --noconfirm git go python
-            useradd -m builder
-            uid=$(stat -c %u /work/PKGBUILD)
-            gid=$(stat -c %g /work/PKGBUILD)
-            chown -R builder:builder /work
-            cd /work
-            runuser -u builder -- makepkg --nodeps --noconfirm
-            runuser -u builder -- makepkg --printsrcinfo > .SRCINFO
-            chown -R "$uid:$gid" /work
-          '
+          PREVIEW_SOURCE: ${{ steps.release.outputs.publish != 'true' && github.sha || '' }}
+        run: bash tools/release/build-aur-source.sh dist/channel/aur/uniclipboard-git/PKGBUILD
       - name: Build uniclipboard-official-bin and generate its AUR metadata
         if: matrix.package == 'binary'
         run: |
@@ -217,7 +182,7 @@ jobs:
           AUR_HOST_FINGERPRINTS: ${{ vars.AUR_HOST_FINGERPRINTS }}
           RELEASE_IDENTITY: ${{ steps.release.outputs.version }}-build.${{ steps.release.outputs.build }}
         run: bash tools/release/package-aur.sh uniclipboard-official-bin
-      - if: ${{ !cancelled() && (steps.release.outcome == 'success' || github.event_name == 'pull_request') }}
+      - if: ${{ !cancelled() && steps.release.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: aur-definitions-${{ matrix.package }}

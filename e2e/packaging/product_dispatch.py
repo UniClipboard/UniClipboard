@@ -27,14 +27,17 @@ def aur_cases(work):
     job = workflow["jobs"]["release"]
     strategy = job["strategy"]
     if strategy["fail-fast"] or strategy["matrix"]["package"] != (
-        """${{ fromJSON(inputs.binary_only && '["binary"]' || (inputs.source_only || github.event_name == 'pull_request') && '["source"]' || '["binary","source"]') }}"""
+        """${{ fromJSON(inputs.binary_only && '["binary"]' || inputs.source_only && '["source"]' || '["binary","source"]') }}"""
     ):
         raise ValueError("AUR jobs must run independently with binary-only recovery")
     steps = job["steps"]
     lab = work / "aur"
     lab.mkdir()
     # Run the actual build commands. Only the container boundary is replaced.
-    for command in ("cp", "mkdir"):
+    helper = Path("tools/release/build-aur-source.sh")
+    (lab/helper).parent.mkdir(parents=True)
+    (lab/helper).symlink_to(ROOT/helper)
+    for command in ("cp", "mkdir", "bash"):
         (lab / command).symlink_to(shutil.which(command))
     docker = lab / "docker"
     docker.write_text("""#!/bin/sh

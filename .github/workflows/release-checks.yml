@@ -109,6 +109,39 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  aur-lock:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'automation/aur-cli-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Verify both Linux CLI packages on the merge preview
+        run: python3 tools/release/aur_lock.py --check
+      - name: Build the proposed Arch package
+        env:
+          PREVIEW_SOURCE: ${{ github.event.pull_request.head.sha }}
+        run: bash tools/release/build-aur-source.sh packaging/aur/uniclipboard-git/PKGBUILD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aur-lock-preview
+          include-hidden-files: true
+          if-no-files-found: error
+          path: |
+            dist/aur-build/PKGBUILD
+            dist/aur-build/.SRCINFO
+            dist/aur-build/*.pkg.tar.zst
+
   release-metadata-and-tooling:
     name: Release metadata and tooling checks
     runs-on: ubuntu-24.04

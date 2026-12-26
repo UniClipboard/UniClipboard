@@ -838,9 +838,15 @@ Rerun a failed notification job to skip completed comments. The
 
 ### PR check trigger boundaries
 
-The [PR checks workflow](../../.github/workflows/pr-checks.yml) runs two Linux jobs for
+The [PR checks workflow](../../.github/workflows/pr-checks.yml) runs six parallel Linux jobs for
 pull requests and merge groups. Repository docs verification also runs on
-PR description edits. **Linux fast checks** has a five-minute limit.
+PR description edits. React Doctor scans the full project. The docs-site job
+checks deployment configuration, content and types, then builds the site.
+The schema job verifies released SQLite fingerprints. Fast Go lint runs
+the pinned linter with `--fast-only` and checks formatting and imports.
+Full lint and strict changed-line checks remain in the full workflow.
+
+**Linux fast checks** has a five-minute limit.
 [The quick runner](../../tools/ci/pr_quick.py) verifies the checkout and
 PR preview parents, compares the original and preview path sets and checks
 the event file count. A mismatch fails the check. Refresh the preview
@@ -884,7 +890,7 @@ even if later PRs have already landed.
 - A failed ten-PR batch blocks subsequent PR and merge-group fast checks.
   Preserve the first failure. A same-repository repair PR with the
   `ci:batch-repair` label can pass the batch guard. It still runs the
-  quick checks and repository docs verification.
+  same six PR checks.
 - After merging the repair, dispatch **Ten merged PRs** on `main`.
   Recovery checks the repaired tip and keeps ordinary PRs blocked.
   Success advances the cursor only to the original tenth merge. Later

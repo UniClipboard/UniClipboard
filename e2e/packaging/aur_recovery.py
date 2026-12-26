@@ -192,6 +192,7 @@ api)
  */actions/artifacts*waiting*) echo '{"artifacts":[{"id":35,"expired":false,"workflow_run":{"id":501,"head_branch":"main"}}]}' ;;
  */actions/artifacts*published*) echo "$PUBLISHED" ;;
  */workflows/release-aur.yml/runs*) echo "$ACTIVE" ;;
+ */actions/runs/502/jobs*) echo "$JOBS" ;;
  */actions/runs/501) echo "$PRODUCER" ;;
  *) exit 9 ;;
  esac ;;
@@ -210,6 +211,8 @@ esac
     for label, changes, done in [
         ("current", {}, False),
         ("binary", {}, False),
+        ("mixed", {}, False),
+        ("running", {}, False),
         ("superseded", {}, True),
         ("queued", {}, False),
         ("foreign", dict(path="other.yml"), False),
@@ -229,18 +232,36 @@ esac
                 PATH=str(lab),
                 LAB=str(lab),
                 PRODUCER=json.dumps(producer | changes),
+                JOBS=json.dumps(
+                    dict(
+                        jobs=[]
+                        if label == "queued"
+                        else [
+                            dict(
+                                name="release (source)",
+                                status="completed"
+                                if label == "mixed"
+                                else "in_progress",
+                            ),
+                            dict(name="release (binary)", status="in_progress"),
+                        ]
+                    )
+                ),
                 ACTIVE=json.dumps(
                     dict(
                         workflow_runs=[
                             producer
                             | dict(
-                                status="queued",
+                                id=502,
+                                status="in_progress"
+                                if label in ("mixed", "running")
+                                else "queued",
                                 display_title="AUR other from joint release 321/2"
                                 if label == "binary"
                                 else producer["display_title"],
                             )
                         ]
-                        if label in ("queued", "binary")
+                        if label in ("queued", "binary", "mixed", "running")
                         else []
                     )
                 ),
@@ -262,7 +283,7 @@ esac
             text=True,
             timeout=15,
         )
-        if label in ("current", "binary"):
+        if label in ("current", "binary", "mixed"):
             assert p.returncode == 0 and calls.read_text().splitlines() == [
                 "workflow run release-aur.yml --ref main -f release_run_id=321 -f release_run_attempt=2 -f publish=true -f source_only=true"
             ], p.stderr

@@ -64,6 +64,7 @@ jobs:
           fi
 
   release:
+    name: release (${{ matrix.package }})
     if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false

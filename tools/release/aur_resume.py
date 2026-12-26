@@ -31,7 +31,8 @@ def main(identity):
         if state == "published":
             return
         match = re.fullmatch(
-            r"AUR source from joint release ([1-9][0-9]*)/([1-9][0-9]*)", run["display_title"]
+            r"AUR source from joint release ([1-9][0-9]*)/([1-9][0-9]*)",
+            run["display_title"],
         )
         if not match:
             raise ValueError("unrecognized AUR release binding")
@@ -39,12 +40,23 @@ def main(identity):
             "GET",
             f"{PREFIX}/actions/workflows/release-aur.yml/runs?event=workflow_dispatch&branch=main&per_page=100",
         )
-        if any(
-            r["status"] != "completed" and r["display_title"] == run["display_title"]
-            for r in active["workflow_runs"]
-        ):
-            print("AUR delivery already queued or running")
-            return
+        for other in active["workflow_runs"]:
+            if (
+                other["status"] == "completed"
+                or other["display_title"] != run["display_title"]
+            ):
+                continue
+            jobs = github.api(
+                "GET", f"{PREFIX}/actions/runs/{other['id']}/jobs?per_page=100"
+            )["jobs"]
+            sources = [j for j in jobs if j["name"] == "release (source)"]
+            # A workflow queued behind this one may not have jobs yet.
+            if any(j["status"] != "completed" for j in sources) or (
+                not sources
+                and other["status"] in {"pending", "queued", "requested", "waiting"}
+            ):
+                print("AUR source delivery already queued or running")
+                return
         # The normal release action re-verifies the original attempt, Stable
         # receipt, public feed and asset hashes before any AUR write.
         print(

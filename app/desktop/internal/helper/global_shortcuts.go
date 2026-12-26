@@ -45,6 +45,7 @@ type portalShortcutSpec struct {
 // The tray owns the OS registrations. All methods run on the main thread.
 type globalShortcuts struct {
 	holdSource         holdSource
+	panelHold          func(host.PanelAction)
 	holdRing           *holdRing
 	holds              map[string]activeHold
 	listeningModifier  string

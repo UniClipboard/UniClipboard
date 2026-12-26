@@ -102,6 +102,11 @@ the threshold cancels the hold. Other keys neither cancel nor trigger it.
 A key already down at registration or after an unavailable sample must be
 released first. Transitions between samples can be missed. No hold is enabled
 by default. Holds pass through to the foreground application.
+On Windows, when a hold opens a hidden regular or favorites panel and
+foreground authorization fails, the Helper may send one unused virtual-key
+release (`0xFF`) and retry authorization once per activation attempt. It checks
+the captured foreground window before sending and again before retrying.
+This does not release the held modifier. Keep-focus holds skip this step.
 
 macOS requires Accessibility permission and suspends detection during secure
 input. Windows and native X11 also support holds. On Wayland, or when a key

@@ -102,17 +102,7 @@ func (s *send) tryProbe(ctx, httpCtx context.Context, workers int) (bool, string
 		return false, ""
 	}
 	if relaycrypto.CountBits(have, s.chunks.count) == s.chunks.count {
-		// A replayed commit can arrive after the offer. Do not suppress HTTP
-		// writes based on staging alone while waiting within the probe budget.
-		if s.Ack != nil {
-			select {
-			case status := <-s.Ack:
-				return false, Receipt(status)
-			case <-s.Done:
-			case <-ctx.Done():
-			}
-		}
-		return false, ""
+		return false, s.waitReplayReceipt(ctx)
 	}
 	s.chunks.merge(have)
 	index := s.selectChunk(s.chunks.Snapshot())
@@ -159,6 +149,21 @@ func (s *send) tryProbe(ctx, httpCtx context.Context, workers int) (bool, string
 			return false, ""
 		}
 	}
+}
+
+// A replayed commit can arrive after the offer. Keep HTTP active while
+// waiting for a clip acknowledgement within the original probe budget.
+func (s *send) waitReplayReceipt(ctx context.Context) string {
+	if s.Ack == nil {
+		return ""
+	}
+	select {
+	case status := <-s.Ack:
+		return Receipt(status)
+	case <-s.Done:
+	case <-ctx.Done():
+	}
+	return ""
 }
 
 func (s *send) recordChunkAck(ack plugin.RelayChunkAck) string {

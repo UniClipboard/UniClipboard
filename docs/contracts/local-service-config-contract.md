@@ -47,6 +47,36 @@ idle window or keeps its process-level runtime warm. The setting does not
 retain hidden windows, history payloads, preview caches, captured target
 identity or temporary clipboard state.
 
+## Download proxy
+
+The revision-checked `/v1/config` accepts `desktop.download_proxy` as one
+profile-local string. The default is `"auto"`. An omitted or empty value
+also selects automatic routing. Desktop saves `"auto"` when the field is
+cleared. The setting is excluded from portable settings backups.
+
+- On Windows, automatic mode reads the current user's active WinHTTP
+  proxy settings. It honors configured PAC, static proxy entries and
+  bypass rules. Without a static proxy or PAC URL, enabled automatic
+  detection uses Windows discovery. Loopback stays local. If there is no
+  system proxy, the ordinary HTTP environment applies. Other platforms
+  retain the ordinary HTTP environment in automatic mode.
+- A manual URL selects `http://host:port` or `socks5://host:port`. Specify
+  a port from 1 to 65535. The URL is limited to 512 bytes. Reject user
+  information, paths other than a root slash, queries and fragments.
+  Reject invalid saves without changing the previous revision. Never echo
+  invalid input in diagnostics.
+- Each marketplace refresh, installation or update operation reads the
+  current setting. A save applies to the next operation without restarting.
+  In-flight requests and retries keep the selected manual route. Manual
+  mode overrides environment proxy exclusions, including `NO_PROXY`.
+  Proxy failure never enables a direct retry. Existing cache and installed
+  content remain available.
+
+The only consumers are [plugin downloads](local-service-plugins-contract.md#marketplace-and-installation-lifecycle)
+and [Desktop updates](local-service-contract.md#desktop-updates). Pairing,
+sync, LAN Direct, Relay, plugin execution and external package managers
+are independent. No proxy value is added to a pairing or sync message.
+
 ## Desktop language configuration
 
 The existing configuration response and TOML save API include `desktop.language`.

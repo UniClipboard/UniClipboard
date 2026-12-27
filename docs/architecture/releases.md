@@ -881,8 +881,11 @@ successful job, including queue and cache delays.
 checkout of its proposed tip and the old remote commit. New branches use
 the merge base with local `origin/main`. Missing bases select all domains.
 The [registry](../../formal/registry.yaml) selects affected models and local
-regressions. LAN and native acceptance remain separate. PR checks and merge
-groups do not run this gate.
+regressions. Changes to the LAN invitation catalog, shared runners or invitation
+drivers select the full invitation domain. Unrelated E2E files, such as Windows
+installer tests, neither trigger this domain nor expand a narrower selection.
+LAN and native acceptance remain separate. PR checks and merge groups do not
+run this gate.
 
 **Linux fast checks** has a five-minute limit.
 [The quick runner](../../tools/ci/pr_quick.py) verifies the checkout and

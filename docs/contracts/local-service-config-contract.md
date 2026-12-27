@@ -35,6 +35,13 @@ The Desktop tray owns system-wide registration, retry and effective status.
 No target identity or OS input command enters service DTOs. See the
 [Desktop quick-panel contract](desktop-quick-panel-contract.md).
 
+`desktop.quick_panel_swapped_ctrl_super_labels` is an optional boolean in TOML
+and `/v1/config`. It defaults to false. Only Quick Panel on Linux uses it
+when displaying shortcuts for a keyboard with Ctrl and Super swapped.
+Before starting an older service that does not recognize this setting, remove
+`quick_panel_swapped_ctrl_super_labels` from `[desktop]` in `config.toml`.
+An explicit `false` still fails strict parsing on those versions.
+
 `desktop.quick_panel_double_click` is an optional Desktop preference in TOML
 and the `/v1/config` response. It accepts `"copy"`, `"paste"` and
 `"paste_reopen"`. An omitted or empty value selects `"copy"`. An unknown value

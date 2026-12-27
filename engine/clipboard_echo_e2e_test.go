@@ -618,8 +618,9 @@ func TestClipboardEchoE2E(t *testing.T) {
 	})
 	run("expired-receipt", func(t *testing.T) {
 		const message = "expired-receipt"
-		rc := send(t, mac, phone, stage(t, mac, text(message)), phoneID)
-		time.Sleep(time.Until(time.UnixMilli(rc.ReceivedAtMs).Add(3100 * time.Millisecond)))
+		send(t, mac, phone, stage(t, mac, text(message)), phoneID)
+		// ReceivedAtMs precedes commit. The remote receipt confirms the echo window has started.
+		time.Sleep(3100 * time.Millisecond)
 		capture(t, text(message), api.DispSubmitted)
 	})
 	for _, pair := range []struct {

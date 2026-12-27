@@ -334,6 +334,9 @@ Function .onInit
     ${EndIf}
   ${EndIf}
   ${If} $R0 != ""
+    ; DisplayVersion can contain a release tag such as 2.9.0-build.1.
+    ; VersionCompare expects numeric components separated by dots.
+    ${WordReplace} "$R0" "-build." "." "+1" $R0
     ${VersionCompare} "$R0" "@VERSION@.@BUILD@" $R1
     ${If} $R1 == 1
       MessageBox MB_ICONSTOP "$(MsgNewerInstalled)" /SD IDOK

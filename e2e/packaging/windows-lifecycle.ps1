@@ -54,7 +54,12 @@ try {
   while ((Test-Path (Join-Path $profile 'unic.sock')) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
   if (Test-Path (Join-Path $profile 'unic.sock')) { throw 'Temporary service did not release its socket.' }
   $checks += 'temporary_service_shutdown'
+  # Reproduce the release-tag DisplayVersion found on existing installations.
+  Set-ItemProperty -LiteralPath $key -Name DisplayVersion -Value "$Version-build.$BuildNumber"
   Install-Package $Newer
+  if ((Get-ItemPropertyValue -LiteralPath $key -Name DisplayVersion) -ne "$Version.$($BuildNumber + 1)") {
+    throw 'Upgrade did not register the new four-part version.'
+  }
   $value = (& (Join-Path $install 'unic-desktop.exe') --version --json | ConvertFrom-Json)
   if ($value.version -ne $Version -or $value.build_number -ne [string]($BuildNumber + 1)) { throw 'Upgrade did not select the later build.' }
   $checks += 'upgrade'

@@ -49,6 +49,8 @@ The archive-content E2E runs on macOS/Linux. It invokes real CLI/npm/Desktop/pac
 
 `python3 e2e/packaging/signing_policy.py` drives production-mode catalogue and page controllers with synthetic six-target records and real temporary raw Ed25519 signatures. It accepts unsigned Windows without relaxing macOS or updater gates.
 
+The Windows lifecycle case seeds a release-tag `DisplayVersion` before upgrading, verifies the new four-part registration and checks that a downgrade leaves the installed build intact.
+
 `windows-lifecycle.ps1 -IsolatedVMRoot C:\ProgramData\UniClipboard-Acceptance-<task>` permits the canonical runner in an explicitly authorized VM under SYSTEM only. It refuses existing installations and roots. Use task-owned inputs and receipts. This is native process acceptance, not an interactive desktop session.
 
 `windows-v1-replacement.ps1` accepts a separately downloaded official v1 installer and its independently verified SHA-256. It installs v1 in a private location, replaces it with v2, checks the candidate identity supplied with `-ExpectedVersion` and `-ExpectedBuild`, imports frozen synthetic v3 history through the actual bundled CLI, verifies reopened content, then checks that uninstall preserves v1/v2 data. Pass the source fixture directory and the existing `internal/v1migration/testdata/v3.json` as fixture metadata; passphrases travel through stdin. The fixture can be created with `frozen_source` in `e2e/release/migration_acceptance.py`; remove its intentionally invalid `entry-bad` row for a complete-import case. No personal credentials or profile is used. `/UPDATE` excludes WebView2 bootstrap; no GUI is started.

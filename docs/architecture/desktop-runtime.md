@@ -230,9 +230,11 @@ bar, and byte progress, without exposing filenames or clipboard text) with a
 discard button (`POST /v1/operations/{id}/discard`). On completion, if a
 follow-up Action Cue slot arrives, the same pill briefly shows completion and
 morphs in place (width + cross-fade) into the Action Cue; otherwise it holds the
-completed status briefly and dismisses. Cue shows host-owned action titles in the
-Desktop language and plugin action titles as the plugin declares them. When the
-Quick Panel queues an explicit
+completed status briefly and dismisses. Cue translates host open actions into the
+Desktop language and preserves plugin titles verbatim. Both pill width estimation
+and rendering use the title returned by `cuehelper.ActionTitle`.
+
+When the Quick Panel queues an explicit
 outbound **Send to** request (`quickPanel.send`, `POST /v1/submissions` with
 `async=true`), it hands off a `cuehelper.SendNotice` to Helper (`send-cue`, with
 a standalone fallback that refreshes an existing Cue or starts `--role cue`)

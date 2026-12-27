@@ -154,6 +154,15 @@
       "formal": false,
       "controller": "64cab48c83a7495f0bedef6bcb9d7d9a0b3847a9",
       "attempt": 1
+    },
+    "98e7c4e4fff567733b719e7cf046d886c79b1973": {
+      "source": "98e7c4e4fff567733b719e7cf046d886c79b1973",
+      "base": "b1aefa02194a7cda025807fd2d4afb638d9918e1",
+      "run": "52166790863",
+      "status": "failure",
+      "formal": false,
+      "controller": "98e7c4e4fff567733b719e7cf046d886c79b1973",
+      "attempt": 1
     }
   },
   "last": {
@@ -250,7 +259,15 @@
       }
     ],
     "run": "52166790863",
-    "status": "recovering",
-    "repair_issue": 3632
+    "status": "failure",
+    "repair_issue": 3632,
+    "first_failure": {
+      "source": "98e7c4e4fff567733b719e7cf046d886c79b1973",
+      "run": "52166790863",
+      "attempt": 1,
+      "checks": [
+        "mobile (abandoned)"
+      ]
+    }
   }
 }

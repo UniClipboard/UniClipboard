@@ -265,6 +265,10 @@ func scenarioUnifiedScrollbars(t *testing.T) {
 						if r.WheelWidth != 4 {
 							t.Errorf("wheel thumb width = %d", r.WheelWidth)
 						}
+						// A preview can arrive after the wheel stops. Rebuild the
+						// rows at the same offset without restarting the idle period.
+						d.live.Browse.ContentRevision++
+						d.publishView()
 						tt.Advance(400 * time.Millisecond)
 						if !slices.Equal(wheel, edge(box)) {
 							t.Error("wheel indicator faded before 600ms")

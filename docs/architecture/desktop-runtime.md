@@ -489,6 +489,9 @@ The `frame` and `wake` packages do not depend on `desktopmodel`.
 The shared toolbar reserves the same space while a refresh is pending.
 The main window owns the rail animation and routes scrollbar input across
 workspace changes. History holds its list while the scrollbar is pressed.
+The History results pane watches the scroll position across row updates.
+Rebuilt rows bind to the current indicator. The pane releases its timer
+and animation when it closes.
 
 The [window contracts](../../app/desktop/internal/desktopmodel/window/ports.go)
 expose feature actions and borrowed display values. The ordinary settings

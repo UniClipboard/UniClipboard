@@ -397,6 +397,7 @@ func (d *Page) renderHistoryResults(k desktopkit.Kit, stage ui.Element, mode str
 					})
 				}
 			})
+			listKit := k.WithListScrollbar(&d.list)
 			var lastRows rowsVersion
 			hasRows := false
 			ui.DynamicOn(func() rowsVersion {
@@ -409,7 +410,7 @@ func (d *Page) renderHistoryResults(k desktopkit.Kit, stage ui.Element, mode str
 				return lastRows
 			}, func(_ rowsVersion) {
 				// PaneMain fills the stage, which survives list/grid switches and resizes.
-				d.List(k, d.browser.VisibleRows(), stage.LayoutBounds().W)
+				d.List(listKit, d.browser.VisibleRows(), stage.LayoutBounds().W)
 			})
 		}
 	})

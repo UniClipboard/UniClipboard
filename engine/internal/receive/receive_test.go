@@ -18,7 +18,6 @@ import (
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/store"
-	"github.com/uniclipboard/unic/internal/wire"
 )
 
 func newReceiveTestService(t *testing.T) *Service {
@@ -139,7 +138,7 @@ func TestUnifiedClaimReceiveAtomicOccupancyAndRollback(t *testing.T) {
 		Transfer:   "tx-1",
 		View:       "view-1",
 		SendSeq:    7,
-		SendIntent: wire.SendIntentAutomatic,
+		SendIntent: clip.SendIntentAutomatic,
 		Parts:      []ReceivePart{{MIME: clip.Text, Size: 5}},
 	}
 	t1 := &receiveTicket{route: NewRoute()}
@@ -237,7 +236,7 @@ func TestExpiredApplyReceiptDoesNotRearmTimer(t *testing.T) {
 // A rejected route must not release another transfer's sequence.
 func TestHedgeHoldsSequenceUntilBothRoutesFinish(t *testing.T) {
 	s := newReceiveTestService(t)
-	req := ReceiveRequest{Backend: api.BackendTailcat, Source: "peer-a", Transfer: "shared", HedgeView: "view", SendSeq: 7, SendIntent: wire.SendIntentAutomatic, Parts: []ReceivePart{{MIME: clip.Text, Size: 5}}}
+	req := ReceiveRequest{Backend: api.BackendTailcat, Source: "peer-a", Transfer: "shared", HedgeView: "view", SendSeq: 7, SendIntent: clip.SendIntentAutomatic, Parts: []ReceivePart{{MIME: clip.Text, Size: 5}}}
 	claim := func(id string, route uint8, want receiveResult) *receiveTicket {
 		t.Helper()
 		req.Transfer, req.HedgeRoute = id, route

@@ -11,6 +11,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/internal/clip"
 )
 
 // CommitSharedItem consumes a host-owned share staging directory. The native
@@ -73,9 +74,8 @@ func (m *Engine) CommitSharedItem(dir, deviceIDsJSON string) (string, error) {
 			traceErr = errors.New("invalid share payload")
 			return "", wrapErr(traceErr)
 		}
-		// Android stages shared PNG streams as files. iOS marks the source
-		// app's encoded image and HTML offers as representations.
-		if item.Kind == "representation" || item.MIME == engine.MimePNG {
+		// Android stages shared streams as files. Use the same image formats as iOS.
+		if item.Kind == "representation" || item.MIME == engine.MimePNG || clip.IsOriginalImage(item.MIME) {
 			in.Representations = []engineapi.RepresentationInput{{
 				MIME: item.MIME, Size: info.Size(), Reader: file,
 			}}
@@ -95,6 +95,9 @@ func (m *Engine) CommitSharedItem(dir, deviceIDsJSON string) (string, error) {
 		return "", wrapErr(err)
 	}
 	defer func() { _ = m.e.ReleaseContent(ctx, handle.LeaseID) }()
+	if devices != nil {
+		ctx = clip.WithSystemShare(ctx)
+	}
 	result, err := m.e.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: requestID,
 		LeaseID:   handle.LeaseID,

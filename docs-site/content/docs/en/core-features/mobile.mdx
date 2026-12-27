@@ -30,7 +30,17 @@ The Unic mobile app (iOS and Android) embeds the full sync engine with a local d
   />
 </div>
 
-File and image sync notes:
+### Share an image from your phone to your computer
+
+Want to paste an image on your computer and keep the original file too? Update Unic on both devices, then [pair them](./devices).
+
+1. Select one image in your phone’s photo library or file manager and tap **Share → Unic**.
+2. Choose your computer and send the image. Once it arrives, you can copy it from Unic history on your computer and paste it into a chat or document.
+3. Look for the original in **Downloads** on your computer. If you changed the location, check **Settings → Storage & Backup → Folder for received files** for the current path.
+
+Unic gives the file a name starting with `Photo-` and keeps the image format supplied by the source app. You can still paste the image from history after moving or deleting the file.
+
+### File and image sync notes
 
 - **Cross-network file limit**: Set it under **Settings → Storage → Cross-network file limit** (up to 100 MiB per batch). Larger batches stay in local history; to send one manually on your local network, [approve LAN Direct on both devices](./devices) and choose that peer in **Send to** (LAN Direct ignores the receiver's cross-network limit, even when set to 0). See [Clipboard Sync](./sync).
 - **Original library photos**: Photos picked from your library keep the format supplied by the OS. If the device can decode it, history shows a thumbnail for a single HEIC / HEIF file; sending and exporting always use the original file.

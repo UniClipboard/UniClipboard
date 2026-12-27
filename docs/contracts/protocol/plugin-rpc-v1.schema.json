@@ -1211,7 +1211,7 @@
           "$ref": "#/$defs/uint64"
         },
         "send_intent": {
-          "enum": ["automatic", "explicit"]
+          "enum": ["automatic", "explicit", "share"]
         },
         "wire_id": {
           "type": "string",

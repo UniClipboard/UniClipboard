@@ -23,6 +23,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/internal/clip"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
@@ -1250,11 +1251,23 @@ func (m *Engine) CommitAutomaticText(token *CancelToken, reqJSON string) (string
 }
 
 type resendHistoryReqDTO struct {
+	SendIntent      string               `json:"send_intent,omitempty"`
 	CancelOnContext bool                 `json:"cancel_on_context"`
 	RequestID       engineapi.RequestID  `json:"request_id"`
 	HistoryID       engineapi.HistoryID  `json:"history_id"`
 	BackendIDs      []engineapi.PluginID `json:"backend_ids,omitempty"`
 	DeviceIDs       []engineapi.DeviceID `json:"device_ids,omitempty"`
+}
+
+// History sends must opt in to each manual intent. New protocol values
+// do not automatically become valid mobile requests.
+func validHistorySendIntent(intent string) bool {
+	switch intent {
+	case "", clip.SendIntentExplicit, clip.SendIntentShare:
+		return true
+	default:
+		return false
+	}
 }
 
 // ResendHistoryItem sends the stored record to explicitly selected devices.
@@ -1263,11 +1276,17 @@ func (m *Engine) ResendHistoryItem(token *CancelToken, reqJSON string) (string, 
 	if err := json.Unmarshal([]byte(reqJSON), &dto); err != nil {
 		return "", wrapErr(errors.New("invalid resend history request json"))
 	}
+	if !validHistorySendIntent(dto.SendIntent) {
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInvalidArgument, Message: "invalid history send intent"})
+	}
 	ctx, cancel := withSubmissionToken(token, dto.CancelOnContext)
 	defer cancel()
 	var endTrace func(engineapi.DiagnosticResult, engineapi.Code)
 	if _, existsErr := m.e.GetSubmission(ctx, dto.RequestID); existsErr != nil {
 		ctx, endTrace = m.diagnostics.controller.StartSubmission(ctx)
+	}
+	if dto.SendIntent == clip.SendIntentShare {
+		ctx = clip.WithSystemShare(ctx)
 	}
 	res, err := m.e.SendHistory(ctx, engineapi.SendHistoryRequest{
 		CancelOnContext: dto.CancelOnContext,

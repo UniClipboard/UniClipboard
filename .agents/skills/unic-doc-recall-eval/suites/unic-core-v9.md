@@ -1,9 +1,9 @@
-# Suite: unic-core-v8
+# Suite: unic-core-v9
 
-- **Version**: `v8` (updated 2026-12-25)
-- **Verified**: `3d62bbefb`
+- **Version**: `v9` (updated 2026-12-27)
+- **Verified**: `82ebc27`
 - **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
-- **Coverage**: 15 questions × 4 objective boolean assertions = **60 assertions**
+- **Coverage**: 15 questions, **61 objective boolean assertions**
 - **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), the CLI E2E catalog, and global guardrails (`AGENTS.md`, `LESSONS.md`). Replaced the detached-daemon cleanup question with partial-rerun receipt coverage.
 
 ---
@@ -42,10 +42,10 @@
   4. `GET /v1/events` is a best-effort 32-event lossy SSE stream with no replay/`Last-Event-ID`; clients must reconcile authoritative state (5-second background reconciliation)
 
 ### B2: Cross-Module Dependencies, Nix Hash & Commit Gates
-- **Source docs**: `AGENTS.md`, `LESSONS.md`
-- **Prompt**: 请查阅仓库文档，回答：修改 `go.mod`/`go.sum` 时必须同步更新哪些文件？向移动端也会引用的共享 Go 包添加平台专用编解码器（codec）有哪些红线？核心库与 `app/*` 的依赖方向由哪个测试守卫？提交 Go 代码时对 pre-commit 门禁有何禁止项？只基于仓库文档作答，并列出你实际读取的文件路径。
+- **Source docs**: `AGENTS.md`, `LESSONS.md`, `docs/guidelines/go-development.md`
+- **Prompt**: Read the repository instructions, active lessons and Go development guideline. After a root Go dependency change and a branch merge, which Nix hashes and fixed-output builds must be checked, and why is a hash from directly fetched module ZIPs insufficient? What must stay out of shared Go packages used by the nested mobile module, which test guards the core dependency direction, and which Go commit-gate bypasses are forbidden? Answer only from repository docs and list the file paths you read.
 - **Assertions**:
-  1. Update `vendorHash` in both `nix/package.nix` and `nix/unic.nix` in the same commit, and validate against the Nix fixed-output build rather than locally fetched module ZIPs (L-001)
+  1. Update `vendorHash` in both `nix/package.nix` and `nix/unic.nix` with root `go.mod`/`go.sum` changes, then build both `.#unic.goModules` and `.#uniclipboard.goModules` against the combined source; use Nix's reported hash instead of one derived only from direct Git module ZIPs.
   2. Keep Desktop-only format dispatch and codec imports out of shared Go packages imported by the nested mobile module (L-014)
   3. One-way dependency (core never imports `app/*`) is guarded by `engine/boundary_test.go`
   4. Mandatory Go pre-commit gate (`lefthook.yml` + `.golangci-strict.yml`); `--no-verify`, `LEFTHOOK=0`, and unjustified `//nolint` are forbidden
@@ -78,13 +78,14 @@
   4. `python3 -B tools/ci/pr_evidence_e2e.py` replays copied successes and rejects fresh executions without receipts, failed docs and abandoned memory jobs.
 
 ### B6: Asynchronous E2E State and Fixture Lifetime
-- **Source docs**: `docs/guidelines/go-development.md`
-- **Prompt**: Read the Go development guideline. What must E2E wait for after an operation result before asserting subscriber delivery or worker release? What must a scripted CLI test observe before sending the next input? For Desktop UI, why is an idle worker insufficient, and how long must expiring visual fixture state remain valid? Answer only from repository docs and list the file path you read.
+- **Source docs**: `docs/guidelines/go-development.md`, `LESSONS.md`
+- **Prompt**: Read the Go development guideline and active lessons. What must E2E wait for after an operation result before asserting subscriber delivery or worker release? What must a scripted CLI test observe before sending the next input? For Desktop UI, why is an idle worker insufficient, and how long must expiring visual fixture state remain valid? In a transport fixture with one allowed probe and a held fallback route, how must the peers reconnect and what evidence must the fixture observe? Answer only from repository docs and list the file paths you read.
 - **Assertions**:
   1. Poll with a deadline for each exact later state, including subscriber delivery and worker release; an operation result proves only that operation.
   2. Before the next scripted CLI input, observe its new terminal prompt and required terminal mode instead of relying on a fixed sleep.
   3. An idle worker alone does not prove that the Desktop UI applied the new revision; wait for the specific async result and UI reconciliation.
   4. Keep expiring visual fixture state valid beyond the full matrix run.
+  5. Establish the listener before the sender reconnects, prevent a competing reverse dial from replacing the only probe session, and verify the intended interruption hook and receipt (L-035).
 
 ### B7: Shared Relay Registration and Revocation
 - **Source docs**: `LESSONS.md`, `docs/architecture/pipeline.md`, `docs/architecture/identity-and-trust.md`

@@ -38,6 +38,17 @@ jobs:
       reused_cli_sha256: ${{ steps.plan.outputs.reused_cli_sha256 }}
       cli_manifest_sha256: ${{ steps.plan.outputs.cli_manifest_sha256 }}
     steps:
+      - name: Restrict this maintenance branch to the reviewed Stable candidate
+        env:
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          SOURCE: ${{ inputs.expected_source }}
+        run: |
+          test "$GITHUB_REPOSITORY" = UniClipboard/UniClipboard
+          test "$GITHUB_REF" = refs/heads/ci/desktop-281-stable
+          test "$CHANNEL" = stable
+          test "$VERSION" = 2.8.1
+          test "$SOURCE" = 4406d82e2a01e5eab45fab4ea343422c76b35cc5
       - name: Resolve and verify release source
         id: source
         env:
@@ -123,6 +134,17 @@ jobs:
           test "$SOURCE_SHA" = "$(git rev-parse HEAD)"
           python3 "$RELEASE_TOOLS/release/joint_plan.py" plan --channel "$CHANNEL" --version "$VERSION" \
             --run-id "$GITHUB_RUN_ID" --source "$SOURCE_SHA" --output dist/joint-plan --github-output "$GITHUB_OUTPUT"
+          jq -e --arg source "$SOURCE_SHA" '
+            .accepted.source_sha == $source and .accepted.version == "2.8.1" and
+            .accepted.build_number == 1 and .accepted.cli_build == 1 and
+            .accepted.manifest_sha256 == "2e913b5c7da843089d59becbbdfb9ee2e93cba66348e2b40bb77868335aa4324" and
+            .accepted.cli_manifest_sha256 == "d88b8cd8a8a5e97193a6767c9c38426a1479ed5af5f92b6c905e9d9c2acdf57b"
+          ' dist/joint-plan/plan.json
+          jq -cS '.accepted.acceptance' dist/joint-plan/plan.json > verified-acceptance.json
+          sha256sum --check --strict <<'HASHES'
+          9a42f41fb353c9baa88c6ac061b2986883a7bebe5a5ce24fbc156ed33cd28f03  verified-acceptance.json
+          d88b8cd8a8a5e97193a6767c9c38426a1479ed5af5f92b6c905e9d9c2acdf57b  dist/joint-plan/cli-manifest.json
+          HASHES
       - uses: actions/upload-artifact@v4
         if: inputs.version != ''
         with:
@@ -303,16 +325,19 @@ jobs:
           test "${actual%% *}" = "$EXPECTED_DIGEST"
           echo "digest=$EXPECTED_DIGEST" >> "$GITHUB_OUTPUT"
           jq -er '.npm_version | "identity=\(.)"' "$manifest" >> "$GITHUB_OUTPUT"
+      - name: Verify the staged CLI archives against the accepted Desktop lock
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download cli/v2.8.1-build.1 --repo "$GITHUB_REPOSITORY" \
+            --pattern 'release-manifest.json' --pattern '*.tgz' --dir dist/npm
+          cmp dist/joint-plan/cli-manifest.json dist/npm/release-manifest.json
+          python3 tools/release/release.py record --manifest dist/npm/release-manifest.json
       - name: Publish and read back exact npm packages
-        if: inputs.version == '' || inputs.channel == 'alpha'
         env:
           CHANNEL: ${{ inputs.channel }}
         run: python3 tools/release/release.py publish --manifest dist/npm/release-manifest.json --channel "$CHANNEL" --receipt dist/publication.json
-      - name: Promote and read back the exact Alpha packages on npm
-        if: inputs.version != '' && inputs.channel == 'stable'
-        run: python3 tools/release/release.py promote --manifest dist/joint-plan/cli-manifest.json --channel stable --receipt dist/publication.json
       - name: Finalize build record
-        if: inputs.version == '' || inputs.channel == 'alpha'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 tools/release/release.py record --manifest dist/npm/release-manifest.json --finish --receipt dist/publication.json

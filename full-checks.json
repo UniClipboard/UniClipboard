@@ -118,7 +118,9 @@
       "source": "de0d636d5254049283f8985124923b66c368740d",
       "base": "b1aefa02194a7cda025807fd2d4afb638d9918e1",
       "run": "52098329728",
-      "status": "running"
+      "status": "failure",
+      "controller": "de0d636d5254049283f8985124923b66c368740d",
+      "attempt": 1
     }
   },
   "last": {

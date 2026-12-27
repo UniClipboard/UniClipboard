@@ -6,12 +6,22 @@ on:
   schedule:
     # Recover coalesced pushes and process a second boundary after a busy run.
     - cron: '17 * * * *'
+    # Check the main tip at 00:00 Asia/Shanghai even below ten merges.
+    - cron: '0 16 * * *'
   workflow_dispatch:
     inputs:
+      release_intent:
+        type: choice
+        description: Package acceptance for release_source only. Scheduled batches always run all checks.
+        options: [both, mobile, desktop]
+        default: both
       release_source:
         type: string
         description: Full release commit on main. Leave empty for the ten-merge scheduler or batch recovery.
         required: false
+
+env:
+  DAILY: ${{ github.event_name == 'schedule' && github.event.schedule == '0 16 * * *' }}
 
 permissions:
   contents: read
@@ -30,6 +40,7 @@ jobs:
       pull-requests: read
       actions: read
     outputs:
+      intent: ${{ steps.batch.outputs.intent }}
       source: ${{ steps.batch.outputs.source }}
       base: ${{ steps.batch.outputs.base }}
     steps:
@@ -40,12 +51,13 @@ jobs:
       - id: batch
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_INTENT: ${{ inputs.release_intent }}
           RELEASE_SOURCE: ${{ inputs.release_source }}
         run: python3 -B tools/ci/pr_batch.py claim
 
   full:
     needs: claim
-    if: needs.claim.outputs.source != ''
+    if: needs.claim.outputs.source != '' && needs.claim.outputs.intent == 'full'
     permissions:
       actions: read
       contents: read
@@ -58,35 +70,36 @@ jobs:
 
   packages:
     needs: claim
-    if: needs.claim.outputs.source != ''
+    if: needs.claim.outputs.source != '' && needs.claim.outputs.intent != 'mobile'
     uses: ./.github/workflows/package-acceptance.yml
     with:
       source_sha: ${{ needs.claim.outputs.source }}
 
   mobile:
     needs: claim
-    if: needs.claim.outputs.source != ''
+    if: needs.claim.outputs.source != '' && needs.claim.outputs.intent != 'desktop'
     uses: ./.github/workflows/check-expo.yml
     with:
+      packages_only: ${{ needs.claim.outputs.intent != 'full' }}
       source_sha: ${{ needs.claim.outputs.source }}
 
   nix:
     needs: claim
-    if: needs.claim.outputs.source != ''
+    if: needs.claim.outputs.source != '' && needs.claim.outputs.intent != 'mobile'
     uses: ./.github/workflows/check-nix.yml
     with:
       source_sha: ${{ needs.claim.outputs.source }}
 
   vendor:
     needs: claim
-    if: needs.claim.outputs.source != ''
+    if: needs.claim.outputs.source != '' && needs.claim.outputs.intent != 'mobile'
     uses: ./.github/workflows/check-nix-vendor.yml
     with:
       source_sha: ${{ needs.claim.outputs.source }}
 
   react:
     needs: claim
-    if: needs.claim.outputs.source != ''
+    if: needs.claim.outputs.source != '' && needs.claim.outputs.intent == 'full'
     uses: ./.github/workflows/react-doctor.yml
     with:
       source_sha: ${{ needs.claim.outputs.source }}
@@ -105,10 +118,13 @@ jobs:
       - name: Record batch result
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_INTENT: ${{ inputs.release_intent }}
           RELEASE_SOURCE: ${{ inputs.release_source }}
           SOURCE_SHA: ${{ needs.claim.outputs.source }}
           SUCCESS: >-
-            ${{ needs.full.result == 'success' && needs.packages.result == 'success' &&
-                needs.mobile.result == 'success' && needs.nix.result == 'success' &&
-                needs.vendor.result == 'success' && needs.react.result == 'success' }}
+            ${{ needs.full.result == (needs.claim.outputs.intent == 'full' && 'success' || 'skipped') &&
+                needs.react.result == (needs.claim.outputs.intent == 'full' && 'success' || 'skipped') &&
+                needs.mobile.result == (needs.claim.outputs.intent == 'desktop' && 'skipped' || 'success') &&
+                needs.packages.result == (needs.claim.outputs.intent == 'mobile' && 'skipped' || 'success') &&
+                needs.nix.result == needs.packages.result && needs.vendor.result == needs.packages.result }}
         run: python3 -B tools/ci/pr_batch.py finish

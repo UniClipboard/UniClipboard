@@ -124,7 +124,9 @@ layers. Production builds use the IDs from `release/products.toml` and the
 black and white icon from `app/expo/app.json`.
 
 [Mobile build and acceptance](../../.github/workflows/check-expo.yml) runs
-for each ten-PR batch, weekly and on manual dispatch. It verifies mobile
+for each ten-PR batch, the daily fallback, weekly and on manual dispatch.
+Mobile release packaging also runs this workflow with the standalone Engine
+job disabled. The full workflow verifies mobile
 bindings, the Engine boundary and Expo bundles. It runs the native suite
 on iOS and Android and the demo `shell` suite on Android.
 The Android job enables transition animations for the
@@ -935,14 +937,43 @@ even if later PRs have already landed.
   PRs, including the repair, count toward the next batch. Dispatching
   **Full checks** alone cannot update the ledger.
 
-Release workflows call **Release Gate** via `workflow_call`. Without reusable
-evidence, [the gate](../../tools/ci/release_gate.py) dispatches `batch-checks.yml`
-on `main` with the `workflow_dispatch` input `release_source` set to the full SHA.
-It waits for the same six checks and verifies the recorded result. A normal
-run that exits below ten merges supplies no evidence. Early checks leave the
-cursor and count unchanged. At ten merges, the controller can reuse a successful
-run only if the batch base matches and the tenth merge is the verified
-source or its metadata-only descendant. The ledger keeps both identities.
+At 16:00 UTC daily (00:00 Asia/Shanghai), the same controller checks the
+scheduled `main` SHA, even below ten merges. It skips all six workflows when
+`gates` has a successful record for that exact SHA and GitHub confirms the
+trusted run, controller SHA and attempt. A packaging record, an ancestor with
+identical content or an unsuccessful run cannot satisfy this daily check.
+A standalone **Full checks** run covers only one of the six workflows.
+Daily Alpha remains scheduled for 01:00 Asia/Shanghai. Each product reuses
+a verified full result for the same SHA without dispatching packaging again.
+Scheduling times do not guarantee that the earlier run has finished.
+
+The daily run uses the batch cursor as its comparison base and requests all
+checks if the cursor equals the tip. A successful daily run or verified reuse
+of the exact SHA advances the cursor to that checked commit. The next batch
+counts ten merges after it, including merges that landed while the daily
+checks ran. This reset preserves the completed batch count and the last
+ten-PR audit record. A stale run cannot move the cursor backwards.
+
+An unresolved batch blocks the daily run. Daily failures and cancellations
+leave the cursor unchanged and remain eligible for a later retry. They do
+not create a failed ten-PR batch or block repair PRs.
+
+Release workflows call **Release Gate** with the candidate SHA and packaging
+intent. When no verified result covers the request, [the gate](../../tools/ci/release_gate.py)
+dispatches `batch-checks.yml` on `main` with `release_source` and `release_intent`.
+
+| Intent | Callers | Required workflows |
+|---|---|---|
+| `mobile` | Android, iOS and joint mobile releases | Mobile bundle and native acceptance with E2E preflight |
+| `desktop` | Desktop and CLI releases | Package process acceptance, Nix flake and vendor checks |
+| `both` | Manual dispatch with a release SHA and both products selected (default) | All four packaging workflows |
+
+Full checks (including lint), React Doctor and the standalone mobile Engine
+job run in ten-PR batches and daily verification. A dispatch without a release SHA always uses
+the batch rules, including during recovery. Release checks leave the cursor
+and count unchanged. Only a six-check record with the same batch base and
+verified source or metadata-only descendant can satisfy a ten-PR batch.
+An hourly or push run that exits below ten merges supplies no evidence.
 
 Replay the batch transitions and Linux trigger checks offline with
 `python3 -B tools/ci/pr_batch_e2e.py`. Inspect `.build/pr-batch-e2e.json`.

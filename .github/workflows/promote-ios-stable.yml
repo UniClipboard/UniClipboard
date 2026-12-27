@@ -140,6 +140,7 @@ jobs:
       actions: write
     uses: ./.github/workflows/release-gate.yml
     with:
+      intent: mobile
       source_sha: ${{ needs.verify-appstore-live.outputs.source_sha }}
 
   promote:

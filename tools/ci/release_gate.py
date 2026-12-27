@@ -8,7 +8,7 @@ import sys
 import time
 import tomllib
 
-from pr_batch import WORKFLOW, git, ledger, read
+from pr_batch import WORKFLOW, git, ledger, read, release_intent
 
 PRODUCTS = "release/products.toml"
 PLATFORMS = {"cli", "desktop", "android", "ios"}
@@ -94,20 +94,35 @@ def workflow(run):
     return result
 
 
-def latest(state, source):
+def latest(state, source, intent="full"):
     # Stable promotion may address an older immutable build. Never borrow
     # verification from a descendant, a sibling branch or a superseded run.
     gates = state.get("gates", {})
-    if not gates or source in gates:
-        return gates.get(source)
-    for sha in git("rev-list", "--first-parent", source).splitlines():
-        if sha in gates:
-            return gates[sha]
+    packages = state.get("packages", {}) if intent != "full" else {}
+    def lookup(sha):
+        scopes = packages.get(sha, {})
+        for scope in (intent, "both"):
+            if scope in scopes:
+                proof = scopes[scope]
+                if proof["source"] != sha or proof["intent"] != scope:
+                    raise ValueError("invalid package verification scope")
+                return proof
+        proof = gates.get(sha)
+        if proof and (proof["source"] != sha or "intent" in proof):
+            raise ValueError("invalid full verification record")
+        return proof
+
+    exact = lookup(source)
+    if exact or not (gates or packages):
+        return exact
+    for sha in git("rev-list", "--first-parent", "--skip=1", source).splitlines():
+        if proof := lookup(sha):
+            return proof
     return None
 
 
-def green(state, source):
-    proof = latest(state, source)
+def green(state, source, intent="full"):
+    proof = latest(state, source, intent)
     if state.get("active") or not proof or proof["status"] != "success":
         return False
     if not equivalent(proof["source"], source):
@@ -116,7 +131,7 @@ def green(state, source):
     if (not result or result["head_sha"] != proof["controller"] or result["run_attempt"] != proof["attempt"]
             or result["status"] != "completed" or result["conclusion"] != "success"):
         return False
-    message = f"Release `{source}` covered by `{proof['source']}` in {result['html_url']}"
+    message = f"{intent} verification for `{source}` covered by `{proof['source']}` in {result['html_url']}"
     print(message, flush=True)
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
@@ -133,16 +148,16 @@ def wait(run):
             raise RuntimeError("verification run disappeared")
         if result["status"] == "completed":
             if result["conclusion"] != "success":
-                raise RuntimeError(f"full checks {run} ended with {result['conclusion']}")
+                raise RuntimeError(f"verification {run} ended with {result['conclusion']}")
             return
         time.sleep(20)
-    raise TimeoutError("full checks did not complete within 110 minutes")
+    raise TimeoutError("verification did not complete within 110 minutes")
 
 
-def ensure(source):
+def ensure(source, intent):
     require_source(source)
     _, state = read()
-    pending = state.get("active") or latest(state, source)
+    pending = state.get("active") or latest(state, source, intent)
     if pending and pending["status"] in ("running", "recovering"):
         # A cancelled release may never have reached its finalizer. A new
         # request can run fresh checks, but cannot clear a failed PR batch.
@@ -152,16 +167,17 @@ def ensure(source):
         _, state = read()
     if state.get("active"):
         raise RuntimeError("unresolved ten-PR batch; recover it on main first")
-    if green(state, source):
+    if green(state, source, intent):
         return
     # The controller double-checks after acquiring its shared concurrency slot.
-    result = api("workflows/batch-checks.yml/dispatches", {"ref": "main", "inputs": {"release_source": source}})
+    inputs = {"release_source": source, "release_intent": intent}
+    result = api("workflows/batch-checks.yml/dispatches", {"ref": "main", "inputs": inputs})
     wait(str(result["workflow_run_id"]))
-    if not green(read()[1], source):
-        raise RuntimeError("no successful full matrix for this release source")
+    if not green(read()[1], source, intent):
+        raise RuntimeError("no successful package acceptance for this release source")
 
 
 if __name__ == "__main__":
     if os.environ["GITHUB_REPOSITORY"] != ledger.REPO or os.environ["GITHUB_REF"] != "refs/heads/main":
         raise ValueError("release verification must run from the trusted main workflow")
-    ensure(sys.argv[1])
+    ensure(sys.argv[1], release_intent(sys.argv[2]))

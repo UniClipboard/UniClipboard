@@ -69,6 +69,7 @@ jobs:
       actions: write
     uses: ./.github/workflows/release-gate.yml
     with:
+      intent: desktop
       source_sha: ${{ needs.sources.outputs.desktop_sha }}
   sign:
     needs: [sources, release-gate]

@@ -3,6 +3,9 @@ name: Mobile build and acceptance
 on:
   workflow_call:
     inputs:
+      packages_only:
+        type: boolean
+        default: false
       source_sha:
         type: string
         required: false
@@ -22,6 +25,7 @@ env:
 
 jobs:
   engine:
+    if: ${{ !inputs.packages_only }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

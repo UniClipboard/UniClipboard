@@ -76,6 +76,7 @@ jobs:
       actions: write
     uses: ./.github/workflows/release-gate.yml
     with:
+      intent: mobile
       source_sha: ${{ needs.resolve-source.outputs.source_sha }}
 
   build:

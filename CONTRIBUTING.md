@@ -63,14 +63,18 @@ The hooks run in Bash and require the Go toolchain:
   - `desktop-i18n` checks staged Desktop UI sources and the translation catalogue for missing keys, missing translations, and changed format arguments. Run `go run ./tools/i18ncheck` to check the working tree. The Go format and lint checks exclude `internal/luavm/`.
 - `commit-msg` rejects subjects that do not follow the Conventional Commits format below.
 - `post-commit` starts verification of the new commit in the background.
-  The hook uses a fresh detached checkout. It runs `go run ./tools/docscheck`,
-  the pinned `golangci-lint run --allow-parallel-runners ./...` and
-  `golangci-lint fmt --diff --diff-colored=false` in parallel. All three
-  must succeed. The stable checkout path and `-trimpath=false` let Go reuse
-  cgo cache entries safely. Concurrent runs use separate checkouts.
-- `pre-push` checks each distinct branch tip, skipping tags and deletions.
-  It waits for pending verification and can consume a successful result
-  once within ten minutes for the same commit, worktree, hook scripts,
+  In a clean detached checkout, `go run ./tools/docscheck` runs alongside
+  incremental Go checks. The pinned formatter checks added and modified Go
+  files. Lint runs once per owning module, on affected packages only, and
+  reports issues introduced since the base. Renames include both packages
+  when they still contain Go files. Changes outside Go skip both tools.
+  The existing `internal/luavm/` exclusion applies.
+- `pre-push` checks each distinct base and tip pair, skipping tags and deletions.
+  Existing branches compare against the old remote commit. New branches use
+  the merge base with local `origin/main`. If the base is unavailable, fetch
+  the remote branch or `origin/main` before retrying. The hook waits for pending
+  verification and can consume a successful result once within ten minutes
+  for the same base, tip, worktree, hook scripts,
   pinned linter binary and Go environment. A missing, expired or mismatched
   result requires the same checks synchronously. An immediate push or a
   cold build can take longer. The hook prints the original check output.

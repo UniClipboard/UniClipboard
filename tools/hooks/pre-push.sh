@@ -9,8 +9,8 @@ export GOWORK=off
 # Only local, short-lived results for the exact commit and tools can be used.
 fingerprint() {
     {
-        printf '%s\n' "$1" &&
-        git hash-object --no-filters tools/hooks/{pre-push,golangci-lint}.sh .golangci-lint-version &&
+        printf '%s\n' "$1" "$2" &&
+        git hash-object --no-filters tools/hooks/{pre-push,pre-commit-lint,golangci-lint}.sh .golangci-lint-version &&
         bash tools/hooks/golangci-lint.sh --push-fingerprint &&
         # Go adds a fresh temporary build directory to GOGCCFLAGS on every call.
         go env -json | sed -E '/"GOGCCFLAGS":/s@go-build[0-9]+=/tmp/go-build@go-build=/tmp/go-build@g'
@@ -48,18 +48,12 @@ check_commit() (
         exit 0
     fi
 
-    goflags=$(go env GOFLAGS)
-    printf 'pre-push: checking %s with docscheck, golangci-lint and fmt\n' "$commit"
+    printf 'pre-push: checking documentation and Go changes in %s..%s\n' "$2" "$commit"
     go run ./tools/docscheck &
     docs=$!
-    # Keep absolute cgo paths in the Go cache key.
-    GOFLAGS="${goflags:+$goflags }-trimpath=false" \
-        bash tools/hooks/golangci-lint.sh run --allow-parallel-runners ./... &
-    lint=$!
     status=0
-    bash tools/hooks/golangci-lint.sh fmt --diff --diff-colored=false || status=$?
+    bash tools/hooks/pre-commit-lint.sh --push "$2" || status=$?
     wait "$docs" || status=$?
-    wait "$lint" || status=$?
     exit "$status"
 )
 
@@ -79,8 +73,14 @@ if [[ ${1:-} == --prepare ]]; then
     pending="$state.$2.pending"
     trap 'rm -f "$pending"; if [[ -f "$log" ]]; then mv "$log" "$state.failed"; fi' EXIT
     printf '%s\n' "$$" >"$pending"
-    key=$(fingerprint "$2")
-    check_commit "$2" >"$log" 2>&1
+    branch=$(git symbolic-ref -q --short HEAD || true)
+    if [[ -n $branch ]] && git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+        base=$(git rev-parse "refs/remotes/origin/$branch")
+    else
+        base=$(git merge-base refs/remotes/origin/main "$2") || exit 0
+    fi
+    key=$(fingerprint "$2" "$base")
+    check_commit "$2" "$base" >"$log" 2>&1
     printf '\n%s %s %s\n' "$2" "$key" "$(date +%s)" >>"$log"
     mv "$log" "$state.ready"
     exit 0
@@ -101,7 +101,7 @@ verify_tip() {
         if read -r pending key stamp < <(tail -1 "$state.claim.$$") &&
             [[ "$pending" == "$tip" && "$stamp" =~ ^[0-9]+$ ]] &&
             ((now >= stamp && now - stamp <= 600)) &&
-            actual=$(fingerprint "$tip") && [[ -n "$key" && "$key" == "$actual" ]]; then
+            actual=$(fingerprint "$tip" "$2") && [[ -n "$key" && "$key" == "$actual" ]]; then
             printf 'pre-push: verified after commit %s\n' "$tip"
             sed '$d' "$state.claim.$$"
             rm -f "$state.claim.$$"
@@ -109,26 +109,29 @@ verify_tip() {
         fi
         rm -f "$state.claim.$$"
     fi
-    check_commit "$tip"
+    check_commit "$tip" "$2"
 }
 
 # Each input line identifies a ref this push would update.
 checked=' '
-formal_checked=' '
 while read -r local_ref local_oid remote_ref remote_oid; do
     [[ "$remote_ref" == refs/heads/* && "$local_ref" != '(delete)' ]] || continue
-    if [[ "$checked" != *" $local_oid "* ]]; then
-        verify_tip "$local_oid" </dev/null
-        checked+="$local_oid "
-    fi
     # Existing refs can have different old trees even for the same new tip.
     # For a new branch prefer its fork point. Empty/unreadable bases select all.
     base=$remote_oid
     if [[ "$base" =~ ^0+$ ]]; then
         base=$(git merge-base refs/remotes/origin/main "$local_oid") || base=''
     fi
-    if [[ "$formal_checked" != *" $base:$local_oid "* ]]; then
+    if [[ "$checked" != *" $base:$local_oid "* ]]; then
+        if [[ -n $base ]] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+            verify_tip "$local_oid" "$base" </dev/null
+        else
+            # Preserve full formal verification without guessing a lint range.
+            check_commit "$local_oid" --formal "" </dev/null
+            echo "pre-push: fetch the remote branch or origin/main to establish the Go diff" >&2
+            exit 1
+        fi
         check_commit "$local_oid" --formal "$base" </dev/null
-        formal_checked+="$base:$local_oid "
+        checked+="$base:$local_oid "
     fi
 done

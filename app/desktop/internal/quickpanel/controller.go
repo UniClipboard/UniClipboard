@@ -34,7 +34,7 @@ type Target struct {
 	ID   uintptr
 	PID  int
 	Born uint64
-	Name string
+	Name string // Leave empty when unknown so the panel can translate the full action.
 }
 
 // Platform methods must not block waiting for focus or held keys.

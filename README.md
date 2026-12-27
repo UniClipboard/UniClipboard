@@ -50,7 +50,7 @@
 - **Across 6 platforms, all covered**: Covers Windows, macOS, Linux, iOS, Android, and CLI — connecting your desktops, phones, terminals, and headless servers with one tool.
 - **Great on one machine, seamless across all**: Local history search, Quick Panel, auto-tags, and link previews out of the box — plus cross-platform sync for text, images, files, and folders when you add more devices.
 - **Truly native, no Electron**: Built with a Go core and native desktop UI. Closing the main window exits its process, and `unicd` also runs standalone on headless machines.
-- **No sign-in required**: Use local history and end-to-end encrypted sync between paired devices without signing in. Clipboard history stays on your devices. You can sign in to Unic Cloud to enable official Hybrid Relay for offline delivery. The official relay uses account authentication to prevent abuse. It temporarily stores encrypted content for delivery while the receiving device is offline.
+- **No sign-in required**: Use local history and end-to-end encrypted sync between paired devices without signing in. Clipboard history stays on your devices. You can sign in to Unic Cloud to enable official Hybrid Relay for offline delivery. The official relay uses account authentication to prevent abuse. When Hybrid Relay is used for online or offline delivery, it temporarily stores end-to-end encrypted content.
 - **Extensible beyond copy-paste**: Built-in Actions, one-click Go & Lua plugins, and a full CLI (`unic`) for terminals, SSH, scripts, and no-pairing 6-digit transfers.
 
 <a id="features"></a>
@@ -96,7 +96,7 @@
   </tr>
   <tr>
     <td>🌍 <strong>Languages &amp; themes</strong></td>
-    <td>English, 简体中文, 日本語, Português, Русский. Light and dark themes.</td>
+    <td>Desktop UI: English, 简体中文, 日本語, Português, Русский, Deutsch. Light and dark themes.</td>
   </tr>
 </table>
 
@@ -148,7 +148,7 @@ See the [CLI guide](app/service/README.md) for all commands.
 
 ## Privacy
 
-- Content is end-to-end encrypted between devices. Unic runs no server that stores your clipboard.
+- Content is end-to-end encrypted between devices, and clipboard history stays on your devices. When Hybrid Relay is used, the relay service and its object storage temporarily store end-to-end encrypted transfer content. Relay may be used for both online and offline recipients; content is cleaned up on consumption acknowledgement, cancellation or expiry.
 - You verify a fingerprint and approve every new device. A removed device loses access immediately.
 - Clipboard content, file paths and device addresses never go into logs.
 - Anonymous diagnostics contain no clipboard content or device identity. Turn them off anytime in **Settings → Diagnostics & Privacy**.

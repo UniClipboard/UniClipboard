@@ -117,6 +117,8 @@ List rows, image tiles, multi-select queue rows, and preview headers display the
 - **Right-side preview panel & tag bar**: The preview panel renders Smart Preview cards (verification codes, color swatches, collapsible JSON trees, link previews, video specs, archive top-level listings, CSV/XLSX tables, and QR code cards below image previews) alongside a bottom bar showing the item's `#tags`.
 - **Contextual actions**: Opening the **Actions** menu (`⌘K` / `Ctrl+K`) appends Smart Preview actions matching the active item (such as Copy Code, Copy HEX/RGB, Copy Formatted JSON, Copy Video Info, and Open Link / Copy QR Content).
 
+If Unic can paste but can’t read the app’s name, the Quick Panel shows **Paste into original app**. This means the app you were using when you opened the panel.
+
 Before pasting automatically:
 
 - The panel verifies the clipboard has not been replaced and, where supported, confirms the target app is still in front (on Wayland, it waits to lose focus and relies on the compositor to restore focus).

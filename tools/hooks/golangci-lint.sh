@@ -21,7 +21,12 @@ if ! "$lint" --version 2>/dev/null | grep -Fq "version $version "; then
 fi
 
 if [[ ${1:-} == --push-fingerprint ]]; then
-    exec git hash-object --no-filters "$(command -v "$lint")"
+    binary=$(command -v "$lint")
+    # Git Bash resolves .exe implicitly, but git hash-object needs the actual path.
+    if [[ $OSTYPE == msys* && $binary != *.exe && -f $binary.exe ]]; then
+        binary+=.exe
+    fi
+    exec git hash-object --no-filters "$binary"
 fi
 
 exec "$lint" "$@"

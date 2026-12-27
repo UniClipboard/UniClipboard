@@ -1224,12 +1224,12 @@ Cleanup does not enumerate unknown default-cache directories merely because thei
 - `app/desktop/internal/desktopprocess`: profile-scoped kernel role locks, private activation IPC, OS peer executable verification, and handle-verified retirement of orphaned previous-build view roles (`gui`, `quick-panel`) after executable replacement.
 - `app/service/cmd/unic/history.go`: explicit history restore, Action execution and retry key.
 - `app/service/cmd/unic/requirements.go`, `session.go`, `sendwait.go`: command requirements, generation-bound service usage and own-operation completion.
-- `engine/restore.go`: token-authorized resend without a new commit.
-- `engine/file_cache.go`: private-cache ownership, quota reservation, pins, orphan reclamation, and host callback validation.
-- `engine/history_cleanup.go`: unified age/count cleanup, tag exclusions, and capacity-driven record deletion.
+- `engine/clipboard.go`, `engine/internal/clipboard/restore_service.go`: token-authorized resend without a new commit.
+- `engine/internal/content/file_cache.go`: private-cache ownership, quota reservation, pins, orphan reclamation, and host callback validation.
+- `engine/internal/history/cleanup_service.go`, `engine/internal/history/retention.go`: unified age/count cleanup, tag exclusions, and capacity-driven record deletion.
 - `app/service/internal/host/received_files.go`: service destination validation, custom file writing, and reference encoding/resolution.
 - `engine/content.go`: separate access to Engine-owned file paths and opaque host references.
-- `engine/history_import.go`: the existing directory-sync helper used by cache finalization.
+- `engine/internal/content/cache.go`: the shared directory-sync helper used by cache finalization and history imports.
 - `internal/store/file_cache.go`: durable ownership and availability transitions.
 - [Pipeline](pipeline.md), [Engine contract](../contracts/engine-contract.md), and [history contract](../contracts/history-contract.md).
 
@@ -1287,7 +1287,7 @@ Unsupported OS paste and semantic classifications remain separate from retrieval
 
 ## Quick-panel system interaction
 
-Windows keeps an unnamed paste target separate from its display label. The panel localizes the full fallback action for a valid unnamed target and preserves real application names. The empty floating stack keeps the Esc key label and translates its exit action.
+When the OS provides no application name, the platform adapter leaves `Target.Name` empty. The panel translates the entire fallback action and preserves real application names. The empty floating stack keeps the Esc key label and translates its exit action.
 
 `desktop.quick_panel_copy_only` defaults to false. When enabled, Quick Panel copies numbered selections, Enter actions, double-clicks and merged results without preparing or sending a paste shortcut. The saved double-click preference resumes when the switch is off. Floating Stack is independent.
 

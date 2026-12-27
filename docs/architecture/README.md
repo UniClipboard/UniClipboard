@@ -61,6 +61,11 @@ describe an older target tree, and the docs check can fail after the merge.
 For a two-parent merge, the main-branch check can use the branch tip's trailers
 when each reviewed page and its tracked paths match the merge commit. For a
 squash merge, copy the trailer block to the end of the squash commit message.
+Keep `Docs-Verified` and `Co-authored-by` lines in one final block. A blank
+line between them makes Git ignore the earlier block. Before merging, save
+the proposed message to a file and run `git interpret-trailers --parse < message.txt`.
+Check that the output includes every reviewed page.
+
 When rebasing, keep each trailer on the commit that contains the reviewed page
 and source state.
 

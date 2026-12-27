@@ -19,7 +19,7 @@ Run the local LAN case only on a suitable link. Guest-only checks require
 their own authorized lab. See [Desktop acceptance](../../../app/desktop/e2e/README.md)
 and the [measurement guide](../../architecture/desktop-benchmark.md).
 
-The integration of main `5d50aa0e0` with `779f7d758` retains the two
+The integration of main `071d7d7a2` with `779f7d758` retains the two
 window entries and all five page packages. The catalogue now has 102
 isolated cases, one same-host LAN case and twelve guest-only cases.
 The Settings editor checks a recorded copy sequence against a newly

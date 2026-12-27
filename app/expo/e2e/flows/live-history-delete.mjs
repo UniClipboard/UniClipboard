@@ -3,9 +3,9 @@ export const title = "Android live image deletion survives restart";
 export const recordVideo = true;
 
 export default async function run(ctx) {
-  const { app, device, expect, id, text } = ctx;
+  const { app, expect, id, text } = ctx;
   await id("send-close").tap();
-  await device.closeApp();
+  // Restart the app without closing the driver session that owns the video.
   await app.restart();
   await expect(id(/history-card-[a-f0-9]+/).filter({ hasText: /.*\[Image\].*/ }).first()).toBeVisible({ timeout: 20000 });
   await id(/history-card-[a-f0-9]+/).filter({ hasText: /.*\[Image\].*/ }).first().longPress();
@@ -19,7 +19,6 @@ export default async function run(ctx) {
   await app.screenshot("live-image-after-delete");
   await expect(text(/.*\[Image\].*/)).toBeHidden({ timeout: 5000 });
   await expect(text(/.*Unic Mobile E2E.*/)).toBeVisible({ timeout: 10000 });
-  await device.closeApp();
   await app.restart();
   await expect(text(/.*Unic Mobile E2E.*/)).toBeVisible({ timeout: 20000 });
   await expect(text(/.*\[Image\].*/)).toBeHidden();

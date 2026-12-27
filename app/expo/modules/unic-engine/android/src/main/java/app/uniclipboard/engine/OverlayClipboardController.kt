@@ -103,7 +103,7 @@ internal class OverlayClipboardController(
       if (!shouldRunPollTick()) return
       if (!pollReadInFlight && hasOverlayPermission() && canReadAutomatically()) {
         pollReadInFlight = true
-        readSnapshotAsync("poll") { snapshot ->
+        readSnapshotAsync("poll") { snapshot, _ ->
           pollReadInFlight = false
           if (snapshot != null && snapshot !is AndroidClipSnapshot.Empty) {
             onBackgroundClipCaptured(snapshot)
@@ -125,8 +125,10 @@ internal class OverlayClipboardController(
   @Volatile private var selfReadInFlight = false
   @Volatile private var selfReadQuietUntilElapsedMs = 0L
   // Main thread only.
-  private var lastReadDenied = false
   private var deniedReadRetries = 0
+  // Bumped when monitoring stops or the app comes forward, so a read still in flight
+  // cannot schedule a retry for an older monitor session.
+  private var deniedReadGeneration = 0
 
   // Trailing-edge coalescing debounce for logcat triggers (accessed on main thread).
   private var burstStartElapsedMs = 0L
@@ -141,11 +143,14 @@ internal class OverlayClipboardController(
   private fun readFromLogcatTrigger() {
     if (!eventMonitorDesired || appInForeground) return
     if (!hasOverlayPermission() || !canReadAutomatically()) return
-    readSnapshotAsync("logcat") { snapshot ->
+    val generation = deniedReadGeneration
+    readSnapshotAsync("logcat") { snapshot, denied ->
       if (snapshot != null && snapshot !is AndroidClipSnapshot.Empty) {
         deniedReadRetries = 0
         onBackgroundClipCaptured(snapshot)
-      } else if (lastReadDenied && deniedReadRetries < DENIED_READ_MAX_RETRIES) {
+      } else if (denied && generation == deniedReadGeneration &&
+        deniedReadRetries < DENIED_READ_MAX_RETRIES
+      ) {
         // The overlay could not take focus (for example another Android window holds it on
         // ChromeOS). Try again later instead of reacting to our own denial lines.
         val delay = DENIED_READ_RETRY_INITIAL_MS shl deniedReadRetries
@@ -186,6 +191,7 @@ internal class OverlayClipboardController(
         mainHandler.removeCallbacks(pollRunnable)
         mainHandler.removeCallbacks(logcatTriggerRunnable)
         mainHandler.removeCallbacks(deniedReadRetryRunnable)
+        deniedReadGeneration += 1
         burstStartElapsedMs = 0L
         removePersistentOverlay()
       } else {
@@ -245,6 +251,7 @@ internal class OverlayClipboardController(
     mainHandler.post {
       mainHandler.removeCallbacks(logcatTriggerRunnable)
       mainHandler.removeCallbacks(deniedReadRetryRunnable)
+      deniedReadGeneration += 1
       burstStartElapsedMs = 0L
       if (!pollingDesired) {
         removePersistentOverlay()
@@ -264,6 +271,7 @@ internal class OverlayClipboardController(
       mainHandler.removeCallbacks(pollRunnable)
       mainHandler.removeCallbacks(logcatTriggerRunnable)
       mainHandler.removeCallbacks(deniedReadRetryRunnable)
+      deniedReadGeneration += 1
       burstStartElapsedMs = 0L
       pollReadInFlight = false
       focusQueue.clear()
@@ -355,19 +363,21 @@ internal class OverlayClipboardController(
     mainHandler.postDelayed(pollRunnable, if (immediate) 200L else POLL_INTERVAL_MS)
   }
 
-  private fun readSnapshotAsync(tag: String, callback: (AndroidClipSnapshot?) -> Unit) {
+  // `denied` is true only when the read ran without overlay focus and got nothing, which is
+  // when ClipboardService denies it. An empty clipboard read with focus is not a denial.
+  private fun readSnapshotAsync(tag: String, callback: (AndroidClipSnapshot?, Boolean) -> Unit) {
     enqueueFocusTask(
       tag = tag,
-      onError = { callback(null) },
+      onError = { callback(null, false) },
       op = { context, done ->
         selfReadInFlight = true
         readClipWithRetry(context, 0) { clip ->
           selfReadQuietUntilElapsedMs = SystemClock.elapsedRealtime() + SELF_READ_LOGCAT_GRACE_MS
           selfReadInFlight = false
-          lastReadDenied = clip == null
+          val denied = clip == null && persistentView?.hasWindowFocus() != true
           val snapshot = extractSnapshot(context, clip)
           done()
-          callback(snapshot)
+          callback(snapshot, denied)
         }
       },
     )

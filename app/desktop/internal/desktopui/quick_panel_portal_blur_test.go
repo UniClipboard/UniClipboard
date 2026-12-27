@@ -458,3 +458,27 @@ func TestQuickPanelCopyOnlyNumberedResult(t *testing.T) {
 		t.Fatal("expected only the fifth item to be copied and the panel dismissed")
 	}
 }
+
+func TestQuickPanelCopyOnlySavedAfterOpening(t *testing.T) {
+	var prepared atomic.Bool
+	plat := &portalBlurTestPlatform{focused: true, ready: true, mayPrompt: true, prepareFn: func(context.Context) error { prepared.Store(true); return nil }}
+	p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
+	client := p.live.d.live.client
+	before, err := client.Config(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := client.SaveConfig(t.Context(), before.Revision, []byte("[desktop]\nquick_panel_copy_only = true\n"))
+	if err != nil || !saved.Config.Desktop.QuickPanelCopyOnly {
+		t.Fatalf("saving Copy only: %v", err)
+	}
+	if p.copyOnly() || !p.canPaste() {
+		t.Fatal("expected a stale panel that still offers paste")
+	}
+	want := p.rows[0].id
+	p.selectAndPaste(0, false)
+	waitFixtureView(t, tt, func() bool { return !p.live.system.Busy })
+	if prepared.Load() || plat.pastes != 0 || p.visible || !slices.Equal(clip.applied, []string{want}) {
+		t.Fatal("saved Copy only must suppress portal preparation and paste even with a stale panel")
+	}
+}

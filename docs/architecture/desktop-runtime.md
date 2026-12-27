@@ -1290,6 +1290,10 @@ Unsupported OS paste and semantic classifications remain separate from retrieval
 When the OS provides no application name, the platform adapter leaves `Target.Name` empty. The panel translates the entire fallback action and preserves real application names. The empty floating stack keeps the Esc key label and translates its exit action.
 
 `desktop.quick_panel_copy_only` defaults to false. When enabled, Quick Panel copies numbered selections, Enter actions, double-clicks and merged results without preparing or sending a paste shortcut. The saved double-click preference resumes when the switch is off. Floating Stack is independent.
+A panel opened before a save can still show its original hints. Before preparing
+a paste, the controller reads the current service configuration off the UI
+thread. If Copy only is enabled or the read fails, it only copies. A panel
+already in Copy only mode stays that way until reopened.
 
 The activator (either the tray or the public `unic-desktop --quick-panel` entry) captures the external foreground target before starting or activating the independent quick-panel process, rejecting any PID belonging to the profile's own Desktop roles. It sends the ephemeral target through private Desktop IPC. The quick-panel process owns the target session in `app/desktop/internal/quickpanel`, its history window and its nonfocusable preview. `--quick-panel`, tray menu, main-window button and global shortcuts share one activation path with explicit `open` (reuse the visible window without recapturing its target and focus it only in regular mode), `toggle` (global shortcut hides visible window), `toggle-keep-focus` (Windows only, toggles without taking focus from the target) and `favorites` (switch filter without recapturing target) semantics.
 

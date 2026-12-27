@@ -435,10 +435,22 @@ func (c *Controller) start(id string, plain, paste, keep, localOnly bool, onComp
 			mark, err = c.runApplyStage(ctx, action, id, plain, localOnly)
 		}
 		c.options.Dispatch(func() {
+			if generation == c.generation && c.activeAction != nil {
+				c.activeAction.kind = action
+			}
 			c.handleApplied(ctx, generation, mark, err, sendPaste, keep, restore)
 		})
 	}
 	go func() {
+		// An open or recently reused panel can predate a Settings save.
+		// Check the service off the UI thread before asking for paste consent.
+		if paste && c.options.Client != nil {
+			state, err := c.options.Client.Config(ctx)
+			if err != nil || state.Config.Desktop.QuickPanelCopyOnly {
+				apply(nil, false, true, "copy")
+				return
+			}
+		}
 		var err error
 		if paste && hasPreparer {
 			err = c.runPrepareStage(ctx, kind, preparer)

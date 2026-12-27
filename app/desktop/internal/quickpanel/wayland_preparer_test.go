@@ -3,6 +3,7 @@ package quickpanel
 import (
 	"context"
 	"errors"
+	"net/http"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -445,4 +446,21 @@ func TestControllerPortalConsentCancelSupersedeAndClipboardTamper(t *testing.T) 
 			t.Fatalf("tampered clipboard was not blocked: sent=%v paste=%d fail=%q", h.ctrl.Sent, h.plat.pastes, h.ctrl.FailureMessage())
 		}
 	})
+}
+
+func TestControllerCopiesWhenPastePreferenceIsUnavailable(t *testing.T) {
+	plat := &preparerPlatform{focused: true, mayPrompt: true}
+	h := newPreparerHarness(t.Context(), t, plat, nil)
+	h.ctrl.options.Client = api.NewClientWithHandler(http.NotFoundHandler())
+	h.start(t, "item-1", false, true, false)
+	h.waitIdle(t)
+	if plat.prepares != 0 || plat.pastes != 0 || h.cb.applies != 1 || h.ctrl.Sent {
+		t.Fatal("an unavailable preference must not authorize paste")
+	}
+	for _, sample := range h.snapshotSamples() {
+		if sample.Event == "action_result" && sample.Kind == "copy" && sample.Result == "succeeded" {
+			return
+		}
+	}
+	t.Fatal("missing copy result")
 }

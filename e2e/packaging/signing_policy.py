@@ -129,6 +129,7 @@ try:
                 "acceptance": {
                     "native_identity": True,
                     "shared_configuration_api": True,
+                    **({"macos_minimum": "13.0"} if target.startswith("darwin-") else {}),
                 },
                 "artifacts": artifacts,
             }
@@ -213,6 +214,18 @@ try:
             assert "Synthetic policy fixture item." in page_text
             assert "<summary>中文变更日志</summary>" in page_text
             report["checks"].append(channel + " page declares unsigned Windows")
+
+        for target, minimum in [("darwin-arm64", None), ("darwin-amd64", "15.0")]:
+            reset()
+            path = records / target / "artifacts.json"
+            record = copy.deepcopy(originals[path])
+            if minimum is None:
+                del record["acceptance"]["macos_minimum"]
+            else:
+                record["acceptance"]["macos_minimum"] = minimum
+            release.save(path, record)
+            assemble("invalid macOS minimum version acceptance")
+            report["checks"].append(target + " invalid minimum version acceptance rejected")
 
         cases = [
             (

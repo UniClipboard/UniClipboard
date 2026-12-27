@@ -498,6 +498,12 @@ Versioned CLI candidates and Desktop stages link `unic`, `unicd`, `unic-helper` 
 The linker omits symbol and DWARF debug data before packaging hashes or signs the executables.
 Desktop copies the CLI and service executables byte for byte from its locked CLI candidate, so their size follows that candidate.
 
+Both macOS architectures target macOS 13.0. `app/desktop/build/macos-min.txt` supplies the deployment target for CGO compilation, linking and `LSMinimumSystemVersion`.
+Explicit compiler flags prevent reuse of cached native objects built for a different target. The versioned macOS CLI packager disables CGO for source discovery and compilation, matching the release workflow.
+Before signing or packaging, stage validation checks the plist and the Mach-O deployment target of each regular file in `Contents/MacOS`, including the locked CLI and service.
+Production catalogue validation requires matching `acceptance.macos_minimum` on every macOS artifact, including previously built candidates selected for promotion.
+This check establishes build metadata only. Runtime compatibility requires native acceptance on the minimum system.
+
 Desktop packaging uses the platform assets in `app/desktop/internal/appicons`. macOS declares the multi-resolution ICNS through `CFBundleIconFile`. Windows executables embed the multi-resolution ICO and PE `VERSIONINFO` metadata (`Unic` description/product name and numeric version from `release/products.toml`) through architecture-specific `.syso` resources, and the NSIS installer uses the same ICO. Linux native packages and the source AUR recipe install scalable SVG and 48- and 512-pixel PNG icons under the hicolor theme. AppImage carries the 512-pixel PNG at its root. The stage manifest digests each staged icon. See the [asset guide](../../app/desktop/internal/appicons/README.md) for regeneration.
 
 Desktop uses `Unic` in its application UI and launcher metadata. macOS localizes the existing `UniClipboard.app` basename to `Unic`. Linux changes the desktop entry `Name` field and keeps its existing filename, executable and icon keys. Windows NSIS writes the `Unic` uninstall display name to the existing registry key and replaces the previous Start menu entry after it creates the `Unic` shortcut. Windows in-app updates replace the private payload. Running the installer refreshes its Windows shell registration and Start menu entry.

@@ -189,6 +189,20 @@ cli_manifest_sha256 = "{lock}"
         icons = ROOT / "app/desktop/internal/appicons"
         if operating_system == "darwin":
             info = plistlib.loads((payload.parent / "Info.plist").read_bytes())
+            check("macOS 13 deployment target",
+                  info.get("LSMinimumSystemVersion") == "13.0"
+                  and receipt["acceptance"].get("macos_minimum") == "13.0")
+            # Keep the stage inventory valid so the deployment check must reject the image.
+            bad = temp / "higher minimum"
+            shutil.copytree(stage, bad, symlinks=True)
+            image = bad / receipt["payload"] / "unic-helper"
+            run(["xcrun", "vtool", "-set-build-version", "macos", "14.0", "14.0",
+                 "-replace", "-output", image, payload / "unic-helper"])
+            altered = json.loads((bad / "manifest.json").read_text())
+            altered["files"][str(image.relative_to(bad))] = sha(image)
+            (bad / "manifest.json").write_text(json.dumps(altered))
+            failure = run([sys.executable, desktop, "smoke", "--stage", bad], ok=False)
+            check("higher Helper deployment target rejected", "unic-helper: expected macOS 13.0" in failure)
             check("macOS bundle icon declaration", info.get("CFBundleIconFile") == "icon.icns")
             check("macOS bundle starts without a Dock icon", info.get("LSUIElement") is True)
             services = info.get("NSBonjourServices")

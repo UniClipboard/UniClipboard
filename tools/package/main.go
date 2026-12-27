@@ -130,6 +130,13 @@ func run() error {
 	if targetOS == "" {
 		targetOS = runtime.GOOS
 	}
+	if targetOS == "darwin" && *product == "cli" {
+		// Match the release workflow for both source discovery and compilation.
+		// The host C linker otherwise raises unicd's deployment target.
+		if err := os.Setenv("CGO_ENABLED", "0"); err != nil {
+			return err
+		}
+	}
 	arch := os.Getenv("GOARCH")
 	if arch == "" {
 		arch = runtime.GOARCH

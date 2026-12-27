@@ -5,6 +5,7 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	_ "embed"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -17,6 +18,9 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopimage"
 )
+
+//go:embed macos-min.txt
+var macOSMinimum string
 
 type build struct {
 	out, target, arch, linker, tags string
@@ -133,6 +137,23 @@ func (b build) compile(path, overlay string, helper bool) error {
 		cmd.Env = append(cmd.Env, "CGO_ENABLED=1")
 	} else {
 		cmd.Env = append(cmd.Env, "CGO_ENABLED=0")
+	}
+	if b.target == "darwin" {
+		// Explicit flags key the Go cache. The environment variable alone
+		// can reuse native objects built for a newer deployment target.
+		minimum := strings.TrimSpace(macOSMinimum)
+		cmd.Env = append(cmd.Env, "MACOSX_DEPLOYMENT_TARGET="+minimum)
+		for _, key := range []string{"CGO_CFLAGS", "CGO_CXXFLAGS", "CGO_LDFLAGS"} {
+			flags := os.Getenv(key)
+			if flags == "" {
+				flags = "-O2 -g"
+			}
+			flags += " -mmacosx-version-min=" + minimum
+			if key != "CGO_LDFLAGS" {
+				flags += " -Werror=unguarded-availability-new"
+			}
+			cmd.Env = append(cmd.Env, key+"="+flags)
+		}
 	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {

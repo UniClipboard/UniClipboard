@@ -126,7 +126,9 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: .release-tools
-          sparse-checkout: tools
+          sparse-checkout: |
+            tools
+            app/desktop/build
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:

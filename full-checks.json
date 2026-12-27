@@ -163,6 +163,15 @@
       "formal": false,
       "controller": "98e7c4e4fff567733b719e7cf046d886c79b1973",
       "attempt": 1
+    },
+    "bda2493544942582fc456e7812824f30eb86cf6c": {
+      "source": "bda2493544942582fc456e7812824f30eb86cf6c",
+      "base": "b1aefa02194a7cda025807fd2d4afb638d9918e1",
+      "run": "52168445043",
+      "status": "failure",
+      "formal": false,
+      "controller": "bda2493544942582fc456e7812824f30eb86cf6c",
+      "attempt": 1
     }
   },
   "last": {
@@ -259,7 +268,7 @@
       }
     ],
     "run": "52168445043",
-    "status": "recovering",
+    "status": "failure",
     "repair_issue": 3632,
     "first_failure": {
       "source": "98e7c4e4fff567733b719e7cf046d886c79b1973",

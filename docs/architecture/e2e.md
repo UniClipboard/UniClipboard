@@ -39,6 +39,12 @@ timeout and teardown control. The launcher checks selection or native receipts
 and emits a per-attempt summary. The [catalog](../../e2e/CASES.md) remains the
 discovery entry for the full corpus.
 
+The [dual LAN group](../../e2e/README.md#dual-lan) runs the existing Engine
+approval, file transfer, nearby and invitation tests on one authorized host.
+The invitation runner owns its case list and receipts. Formal verification
+and pre-push schedule only local protocol regressions alongside the models.
+The matrix can audit the saved invitation receipt without opening LAN sockets.
+
 The [Make runners](../../Makefile) that stream Go test output through
 `tee` require successful test and log-writer exits before checking the
 selected pass lines. The [offline control](../../e2e/make-pipelines.sh)

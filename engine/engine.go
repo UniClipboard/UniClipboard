@@ -41,6 +41,7 @@ import (
 	"github.com/uniclipboard/unic/internal/startuptrace"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/syncdiag"
+	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
@@ -304,7 +305,8 @@ func assembleEngine(
 		},
 	})
 	e.deliv = delivery.NewService(delivery.ServiceConfig{
-		Peers: peers,
+		Invite: func(l wire.InviteLink) { e.dev.StartInvites(l) },
+		Peers:  peers,
 		Introduce: func(b *delivery.PeerBackend, r rpc.Introduce) error {
 			return delivery.AuthenticateIntroduce(b, r, e.dev.RecordIntroductions)
 		},
@@ -324,6 +326,7 @@ func assembleEngine(
 		PeerLinks: e.deliv.PeerLinkSnapshots, PeerConnected: e.deliv.PeerConnected,
 		HasLivePeerVersion: e.deliv.HasLivePeerVersion, RelayRouteReady: e.deliv.Relay.RouteReady,
 		SyncPeerStates: e.deliv.SyncPeerStates,
+		ServeInvite:    e.serveInvite,
 		StopLANPeer:    e.deliv.Nearby.Stop, RevokeRelayPeer: e.deliv.Relay.RevokePeer,
 		OnBindingRemovedLocked: func(b store.Binding) {
 			if b.InstanceID == string(api.BackendTailcat) {
@@ -339,6 +342,7 @@ func assembleEngine(
 		OnChannelChanged:   func(id string) { commitObj("channel", id, api.EventDevices) },
 		ChannelBackend:     e.deliv.ChannelBackendInfo,
 	})
+	e.dev.ConfigureInviteLab(opts.DataDir)
 	e.dev.ConfigurePairing(devices.PairingConfig{
 		Runtime: rt, Events: ev, Ops: ops, Policy: pol, Offers: offers,
 		Transport: e.deliv, PluginChangeLock: &reg.Changes,
@@ -379,8 +383,11 @@ func assembleEngine(
 	})
 	e.ctrl = lifecycle.NewController(rt, lifecycle.ControllerHooks{
 		Store: st, Logger: opts.Logger, Lock: lock, MigrationMode: opts.MigrationMode,
-		SyncEnabledLocked:    func() bool { return pol.Settings.Sync.Enabled },
-		RetireNearbyLocked:   e.nearby.reset,
+		SyncEnabledLocked: func() bool { return pol.Settings.Sync.Enabled },
+		RetireNearbyLocked: func() bool {
+			e.dev.ResetInvitesLocked()
+			return e.nearby.reset()
+		},
 		NetworkChangedLocked: e.networkChangedLocked,
 		Peers:                e.deliv, Relay: fleet, History: e.maint, Enrichment: e.enrich, Pairing: e.dev,
 		Clipboard: e.clip, Receive: e.recv, Events: ev, Plugins: e.plugs, PluginChanges: &reg.Changes,
@@ -590,7 +597,14 @@ func (e *Engine) UpdateHostCapabilities(ctx context.Context, caps api.HostCapabi
 	return publicError(e.pol.UpdateHostCapabilities(ctx, e.rt, caps, syncpolicy.UpdateHostHooks{
 		EmitCancelledApply:    e.clip.EmitCancelledApply,
 		InvalidateApplyLocked: e.clip.InvalidateApplyLocked,
-		CommitCapabilities:    func() { e.ev.Publish(nil, api.EventCapabilities) },
+		CommitCapabilities: func() {
+			if !e.pol.Host.AutoLANReview {
+				e.dev.ResetInvitesLocked()
+			} else {
+				e.dev.SignalInvitesLocked()
+			}
+			e.ev.Publish(nil, api.EventCapabilities)
+		},
 	}))
 }
 
@@ -606,6 +620,9 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 		BackendIDsLocked:    e.deliv.BackendIDsLocked,
 		SetStorageLimit:     e.cs.SetLimit,
 		StopLANOnPolicyLocked: func(disabled bool) {
+			if disabled || !syncpolicy.OutboundLanDirect(e.pol.Settings.Sync) {
+				e.dev.ResetInvitesLocked()
+			}
 			if disabled {
 				e.nearby.reset()
 			}

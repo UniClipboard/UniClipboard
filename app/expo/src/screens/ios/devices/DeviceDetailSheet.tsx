@@ -31,7 +31,7 @@ import {
   settingsTileColors,
 } from '@/screens/settings/ios/common';
 import { DeviceAvatar } from '@/screens/pairing/DeviceAvatar';
-import { deviceCategory, formatDeviceInfoLabel, syncCompatibilityLabel } from '@/screens/pairing/pairingUtils';
+import { bindingName, lanRestoreAction, deviceCategory, formatDeviceInfoLabel, syncCompatibilityLabel } from '@/screens/pairing/pairingUtils';
 import { deviceDisplayName, engineDeviceStatus } from './deviceRows';
 import { IosFingerprintSection } from './IosFingerprintSection';
 
@@ -39,6 +39,7 @@ export interface DeviceDetailSheetProps {
   device: EngineDevice | null;
   onClose: () => void;
   onRename: (device: EngineDevice, nextName: string) => Promise<void>;
+  onRestore: (device: EngineDevice) => Promise<void>;
   onToggleSync: (binding: DeviceBinding, enabled: boolean) => Promise<void>;
   onUnpair: (device: EngineDevice) => Promise<void>;
 }
@@ -50,6 +51,7 @@ export function DeviceDetailSheet({
   device,
   onClose,
   onRename,
+  onRestore,
   onToggleSync,
   onUnpair,
 }: DeviceDetailSheetProps) {
@@ -148,12 +150,18 @@ export function DeviceDetailSheet({
 
             {device.bindings && device.bindings.length > 0 ? (
               <Section header={<SwiftUIText>{t('settings:category.sync')}</SwiftUIText>}>
-                {device.bindings.map((binding) => (
+                {lanRestoreAction(device) ? (
+                  <SwiftUIButton
+                    label={pair('rearmLAN')}
+                    onPress={() => void onRestore(device)}
+                  />
+                ) : null}
+                {device.bindings.filter(binding => binding.state === 'authorized').map((binding) => (
                   <IconToggleRow
                     key={binding.id}
                     icon="arrow.triangle.2.circlepath"
                     iconColor={settingsTileColors.green}
-                    label={pair('autoSyncToggle')}
+                    label={bindingName(binding, pair) + ' · ' + pair('autoSyncToggle')}
                     isOn={binding.sync_enabled}
                     onIsOnChange={(enabled) => void onToggleSync(binding, enabled)}
                   />

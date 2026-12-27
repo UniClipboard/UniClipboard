@@ -26,6 +26,7 @@ import (
 
 // PeerStatus is a paired device and whether it is connected right now.
 type PeerStatus struct {
+	LANRearmID        string                    `json:"lan_rearm_id,omitempty"`
 	Bindings          []engapi.DeviceBinding    `json:"bindings,omitempty"`
 	ID                string                    `json:"id"`
 	Name              string                    `json:"name"`
@@ -81,6 +82,8 @@ type Candidate struct {
 type PendingPeer struct {
 	LANRequestID        string `json:"lan_request_id,omitempty"`
 	LANRequestExpiresMS int64  `json:"lan_request_expires_ms,omitempty"`
+	LANRequestRestore   bool   `json:"lan_request_restore,omitempty"`
+	LANRequestAutomatic bool   `json:"lan_request_automatic,omitempty"`
 	LANRequestSent      bool   `json:"lan_request_sent,omitempty"`
 	Trusted             bool   `json:"trusted,omitempty"`
 
@@ -665,6 +668,8 @@ func (a Approval) Valid() bool {
 	switch a.LANAction {
 	case "allow":
 		return len(a.Bindings) > 0 && len(a.Bindings) <= 2
+	case "rearm":
+		return a.PairingScope == "" && a.Fingerprint == "" && len(a.Bindings) == 0
 	case "cancel", "reject":
 		return len(a.Bindings) == 0
 	}

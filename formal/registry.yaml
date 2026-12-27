@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=schema/registry.schema.json
+version: 1
+shared:
+  - go.mod
+  - go.sum
+  - Makefile
+  - lefthook.yml
+  - tools/hooks/pre-push.sh
+  - formal/timings.json
+  - .github/workflows/full-checks.yml
+  - .github/workflows/batch-checks.yml
+  - .github/workflows/go-race-audit.yml
+  - .github/devloop.yml
+  - tools/ci/pr_*
+  - tools/formalcheck/
+  - docs/guidelines/formal-verification.md
+domains:
+  lan-invite:
+    risk: F3
+    mode: matrix
+    inputs:
+      - docs/contracts/
+      - engine/
+      - internal/session/
+      - internal/store/
+      - internal/wire/
+      - internal/plugins/
+      - internal/identity/
+      - internal/lan/
+      - e2e/
+    catalog: e2e/invitations.py
+    regression: invite-protocol
+    engines: invite-engines
+    physical: lan-invite
+    tagged: [TestInviteProcesses, TestInviteFaultEndToEnd]

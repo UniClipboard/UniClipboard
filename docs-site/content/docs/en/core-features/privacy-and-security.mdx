@@ -35,6 +35,7 @@ flowchart TB
   - Nearby discovery advertises only a temporary service name and **omits your real device name**. The 4-digit label only distinguishes devices—always check the full fingerprint before approving.
   - New pairings default to **Automatic sync** (which allows cross-network sync when both sides permit it); pick **LAN Direct only** in advanced settings to keep a pairing local.
   - Closing **Add Device** immediately stops new nearby pairing requests. While an approved LAN pairing remains active and network access is allowed, the app may continue sending anonymous mDNS announcements so paired LAN devices can reconnect automatically.
+  - Devices paired through Tailcat can receive [LAN Direct invitations](./devices#enable-lan-direct-for-paired-devices) even when **Add device** is closed. Adding or restoring LAN access requires approval on both devices.
 
 ## Handling Secrets
 

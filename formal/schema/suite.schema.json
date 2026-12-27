@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "domain": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "groups": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "modules": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^([A-Za-z0-9_-]+/)*[A-Za-z_][A-Za-z0-9_]*$"
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$"
+                },
+                "kind": {
+                  "enum": [
+                    "check",
+                    "mutate",
+                    "probe"
+                  ]
+                },
+                "allow_terminal": {
+                  "type": "boolean"
+                },
+                "target": {
+                  "type": "string",
+                  "pattern": "^(Invariant [A-Za-z0-9_]+ is violated|Action property [A-Za-z0-9_]+ is violated|Temporal properties were violated)$"
+                },
+                "config": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "name",
+                "kind",
+                "allow_terminal",
+                "config"
+              ],
+              "additionalProperties": false,
+              "if": {
+                "properties": {
+                  "kind": {
+                    "const": "check"
+                  }
+                }
+              },
+              "then": {
+                "not": {
+                  "required": [
+                    "target"
+                  ]
+                }
+              },
+              "else": {
+                "required": [
+                  "target"
+                ]
+              }
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "modules",
+          "cases"
+        ],
+        "additionalProperties": false
+      },
+      "minProperties": 1
+    }
+  },
+  "required": [
+    "version",
+    "domain",
+    "groups"
+  ],
+  "additionalProperties": false
+}

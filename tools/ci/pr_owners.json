@@ -1,4 +1,9 @@
 {
+  "tools/formalcheck": {
+    "inputs": [
+      "formal/", "docs/exec/0078-lan-invite-review.md", "e2e/invitations.py"
+    ]
+  },
   "tools/uipreview/cmd/recorder": {
     "inputs": [
       "app/desktop/internal/desktopui/view.go",

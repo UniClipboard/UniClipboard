@@ -79,7 +79,7 @@ func commitQueued(t *testing.T, e *Engine, h api.ContentHandle) api.OperationID 
 }
 
 func commitHandle(e *Engine, h api.ContentHandle) (SubmissionResult, error) {
-	return e.CommitContent(bg, api.CommitRequest{RequestID: api.RequestID(fmt.Sprint("r", reqN.Add(1))), LeaseID: h.LeaseID})
+	return e.CommitContent(bg, api.CommitRequest{RequestID: api.RequestID(fmt.Sprint("commit-", reqN.Add(1))), LeaseID: h.LeaseID})
 }
 
 func waitSend(t *testing.T, e *Engine, id api.OperationID) Operation {

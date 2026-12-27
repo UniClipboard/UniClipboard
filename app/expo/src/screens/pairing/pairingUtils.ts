@@ -1,5 +1,5 @@
 import type { NearbyPairingPeer } from '@/engine/types';
-import { TAILCAT_INSTANCE, type ApprovalScope, type DeviceKind, type DeviceOS, type EngineDevice } from '@/engine/types';
+import { LAN_INSTANCE, TAILCAT_INSTANCE, type DeviceBinding, type ApprovalScope, type DeviceKind, type DeviceOS, type EngineDevice } from '@/engine/types';
 
 export type DeviceStatusKind = 'connected' | 'paused' | 'connecting' | 'offline' | 'noBinding';
 
@@ -62,10 +62,24 @@ export function deviceDisplayName(device: EngineDevice | null | undefined): stri
   return device.name || device.reported_name || device.id.slice(0, 8);
 }
 
-/**
- * True when this device requires explicit user fingerprint approval:
- * either the device itself is pending trust, or a trusted device has a new pending binding.
- */
+// Only the user who refused a restore can re-enable automatic invitations.
+export function lanRestoreAction(device: EngineDevice) {
+  if (device.trust !== 'trusted' || device.lan_request_id) return;
+  const paths = device.bindings ?? [];
+  if (!paths.some(b => b.instance_id === TAILCAT_INSTANCE && b.state === 'authorized' && b.sync_enabled)) return;
+  if (device.lan_rearm_id) return 'rearm';
+}
+
+export function bindingName(binding: DeviceBinding, pair: (key: string) => string) {
+  if (binding.instance_id === LAN_INSTANCE) return pair('lanPathName');
+  if (binding.instance_id === TAILCAT_INSTANCE) return 'Tailcat';
+  return binding.instance_id;
+}
+
+export function shouldOpenApproval(device: EngineDevice): boolean {
+  return !device.lan_request_restore && needsDeviceApproval(device);
+}
+
 export function needsDeviceApproval(device: EngineDevice): boolean {
   if (device.lan_request_id) return true;
   if (device.trust === 'pending') return true;
@@ -126,7 +140,7 @@ export function approvalScopeSummary(scope: ApprovalScope): { label: string; hin
 }
 
 export function approvalPrimaryAction(device: EngineDevice | null, selectedScope?: ApprovalScope) {
-  if (!device || device.lan_request_sent) return null;
+  if (!device || device.lan_request_sent || (device.lan_request_restore && !device.lan_request_expires_ms)) return null;
   if (!approvalDefaultScope(device)) return { scope: undefined, label: 'approve' };
   if (!hasCrossNetworkRequest(device)) return { scope: 'lan' as const, label: 'allowLan' };
   const scope: ApprovalScope = selectedScope ?? 'both';
@@ -142,6 +156,10 @@ export function approvalTitle(device: EngineDevice | null) {
 
 export function approvalDescription(device: EngineDevice, pair: (key: string) => string) {
   if (!device.lan_request_id) return pair('incomingSubtitle');
+  if (device.lan_request_restore && !device.lan_request_expires_ms) return pair('restoreWaiting');
+  if (device.lan_request_automatic && !device.lan_request_sent) {
+    return pair('lanRequest') + '\n' + pair(device.lan_request_restore ? 'renewLANHint' : 'autoLanReview');
+  }
   if (!device.lan_request_sent && hasCrossNetworkRequest(device) && device.trust !== 'trusted') {
     return pair('incomingSubtitle');
   }

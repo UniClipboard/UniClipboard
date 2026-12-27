@@ -59,6 +59,24 @@ func TestLANPeerProofEndToEnd(t *testing.T) {
 	check(a, b, ka, kb, PeerAccess{PairUntil: until})
 	check(b, a, kb, ka, PeerAccess{PairUntil: until})
 	check(a, c, ka, kc, PeerAccess{Trusted: [][]byte{kc.Public()}})
+	invite := func(local *identity.Identity, id, purpose string) *PeerEndpoint {
+		ep, err := NewInviteEndpoint(local, id, purpose)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = ep.Close() })
+		return ep
+	}
+	responder := invite(kb, "one", "add")
+	serve(responder, ka, time.Time{})
+	access := PeerAccess{Trusted: [][]byte{kb.Public()}}
+	check(invite(ka, "one", "add"), responder, ka, kb, access)
+	for _, wrong := range []*PeerEndpoint{a, invite(ka, "two", "add"), invite(ka, "one", "recover")} {
+		if conn, err := wrong.Dial(ctx, responder.Addrs(), access); err == nil {
+			_ = conn.Close()
+			t.Fatal("invitation context mismatch")
+		}
+	}
 	for _, v := range []struct {
 		from, to *PeerEndpoint
 		access   PeerAccess

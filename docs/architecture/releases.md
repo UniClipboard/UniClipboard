@@ -838,7 +838,7 @@ Rerun a failed notification job to skip completed comments. The
 
 ### PR check trigger boundaries
 
-The [PR checks workflow](../../.github/workflows/pr-checks.yml) runs six parallel Linux jobs for
+The [PR checks workflow](../../.github/workflows/pr-checks.yml) runs seven groups of Linux checks for
 pull requests and merge groups. Repository docs verification also runs on
 PR description edits. React Doctor scans the full project. The docs-site job
 uses a sparse checkout of `docs-site/` on PRs and merge groups. It checks
@@ -847,6 +847,17 @@ and release runs retain the full checkout.
 The schema job verifies released SQLite fingerprints. Fast Go lint runs
 the pinned linter with `--fast-only` and checks formatting and imports.
 Full lint and strict changed-line checks remain in the full workflow.
+
+The target for all PR checks is 120 seconds from workflow creation to the last
+successful job, including queue and cache delays.
+
+[Formal verification](../../formal/README.md#pr-ci) runs locally in
+[pre-push](../../tools/hooks/pre-push.sh). Each branch update uses a clean
+checkout of its proposed tip and the old remote commit. New branches use
+the merge base with local `origin/main`. Missing bases select all domains.
+The [registry](../../formal/registry.yaml) selects affected models and local
+regressions. LAN and native acceptance remain separate. PR checks and merge
+groups do not run this gate.
 
 **Linux fast checks** has a five-minute limit.
 [The quick runner](../../tools/ci/pr_quick.py) verifies the checkout and

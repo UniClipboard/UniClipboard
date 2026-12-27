@@ -1,5 +1,6 @@
 export const only = "android";
 export const title = "Android live image deletion survives restart";
+export const recordVideo = true;
 
 export default async function run(ctx) {
   const { app, device, expect, id, text } = ctx;
@@ -8,7 +9,12 @@ export default async function run(ctx) {
   await app.restart();
   await expect(id(/history-card-[a-f0-9]+/).filter({ hasText: /.*\[Image\].*/ }).first()).toBeVisible({ timeout: 20000 });
   await id(/history-card-[a-f0-9]+/).filter({ hasText: /.*\[Image\].*/ }).first().longPress();
-  await id("history-action-delete").tap();
+  // The action is discoverable while its dock is still sliding into place.
+  const remove = id("history-action-delete");
+  await expect(remove).toBeVisible();
+  await ctx.settle(2000);
+  await app.screenshot("live-image-delete-menu");
+  await remove.tap();
   await id("history-action-delete-confirm").tap();
   await app.screenshot("live-image-after-delete");
   await expect(text(/.*\[Image\].*/)).toBeHidden({ timeout: 5000 });

@@ -1,10 +1,13 @@
 package desktopkit
 
 import (
+	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 )
 
 func (k Kit) WithTooltip(anchor ui.Element, text string) ui.Element {
@@ -18,7 +21,7 @@ func (k Kit) WithTooltip(anchor ui.Element, text string) ui.Element {
 }
 
 // WithRightTooltip places a hover or keyboard focus tooltip beside the anchor.
-func (k Kit) WithRightTooltip(anchor ui.Element, text string) ui.Element {
+func (k Kit) WithRightTooltip(anchor ui.Element, text, shortcut string) ui.Element {
 	if text == "" {
 		return anchor
 	}
@@ -36,10 +39,29 @@ func (k Kit) WithRightTooltip(anchor ui.Element, text string) ui.Element {
 	ui.Show(show, func() {
 		ui.AttachTo(anchor, ui.Placement{Side: ui.SideRight, Offset: 8}, func(tip ui.Element) {
 			k.tooltipSurface(tip.PassThrough(true).AccessHidden(true).OverlayShortcut(0, ui.KeyEscape, func() { show.Set(false) }))
-			tip.Children(func() { ui.Text(text).Style(s.FontSize(13)) })
+			tip.Children(func() { k.tooltipLabel(text, shortcut) })
 		})
 	})
 	return anchor
+}
+
+func (k Kit) tooltipLabel(text, shortcut string) {
+	if keycap.Mac && shortcut != "" && strings.HasSuffix(text, " ("+shortcut+")") {
+		ui.Row().Label(text).Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+			ui.Text(strings.TrimSuffix(text, " ("+shortcut+")")).Style(s.FontSize(13))
+			keycap.Draw(shortcut, k.ControlInk())
+		})
+		return
+	}
+	ui.Text(text).Style(s.FontSize(13))
+}
+
+func (k Kit) ShortcutTooltip(anchor ui.Element, text, shortcut string) {
+	if !keycap.Mac || shortcut == "" {
+		anchor.Tooltip(text)
+		return
+	}
+	k.WithRichTooltip(anchor, text, func() { k.tooltipLabel(text, shortcut) })
 }
 
 func (k Kit) WithRichTooltip(anchor ui.Element, description string, body func()) ui.Element {

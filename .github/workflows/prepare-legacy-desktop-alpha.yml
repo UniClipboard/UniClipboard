@@ -45,7 +45,33 @@ on:
 permissions:
   contents: read
 jobs:
+  sources:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      desktop_sha: ${{ steps.identity.outputs.desktop_sha }}
+      manifest_digest: ${{ steps.identity.outputs.manifest_digest }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Identify the published Desktop catalogue
+        id: identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: desktop/v${{ inputs.version }}-build.${{ inputs.build_number }}
+        run: python3 tools/release/joint_plan.py gate-sources --tag "$TAG" --github-output "$GITHUB_OUTPUT"
+  release-gate:
+    needs: sources
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      source_sha: ${{ needs.sources.outputs.desktop_sha }}
   sign:
+    needs: [sources, release-gate]
     environment: Production
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -91,6 +117,10 @@ jobs:
         run: |
           python3 "$RELEASE_TOOLS/release/legacy_desktop_alpha.py" --version "$VERSION" --build "$BUILD_NUMBER" \
             --channel "$CHANNEL" --admin "$RELEASE_ADMIN" --legacy-source v1-source --output dist/legacy-offer
+      - name: Verify the gated Desktop catalogue
+        env:
+          DIGEST: ${{ needs.sources.outputs.manifest_digest }}
+        run: echo "$DIGEST  dist/legacy-offer/release-manifest.json" | sha256sum --strict --check
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-legacy-${{ inputs.channel || 'alpha' }}
@@ -204,7 +234,7 @@ jobs:
           if-no-files-found: error
           overwrite: ${{ steps.verify_second.outcome == 'success' }}
   stage:
-    needs: [sign, native]
+    needs: [sources, release-gate, sign, native]
     if: inputs.stage
     environment: Production
     runs-on: ubuntu-24.04
@@ -239,6 +269,10 @@ jobs:
         with:
           pattern: legacy-native-*
           path: dist/legacy-receipts
+      - name: Verify the gated Desktop catalogue
+        env:
+          DIGEST: ${{ needs.sources.outputs.manifest_digest }}
+        run: echo "$DIGEST  dist/legacy-offer/release-manifest.json" | sha256sum --strict --check
       - name: Verify and stage the immutable legacy offer
         id: stage
         env:

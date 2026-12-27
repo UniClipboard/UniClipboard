@@ -436,7 +436,7 @@ func applyLauncherLogin(action string) error {
 		return err
 	}
 	mygo.App.SetName(host.AppName)
-	enabled, err := host.LoginRegistration(dir).Apply(settings.Current().Desktop.LaunchAtLogin, action == "retry")
+	enabled, err := host.LoginRegistration(dir, mygo.App.OpenAtLogin, mygo.App.SetOpenAtLogin).Apply(settings.Current().Desktop.LaunchAtLogin, action == "retry")
 	if encodeErr := json.NewEncoder(os.Stdout).Encode(enabled); encodeErr != nil {
 		return encodeErr
 	}

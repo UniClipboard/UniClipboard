@@ -218,7 +218,7 @@ func (k Kit) groupedGridRows(st *ListState, p GroupedGridProps, cols int, cardH,
 			k.gridCardRow(st, p, row, cols, cardH, gap)
 		}
 	}).Header(func(row ggRow) bool { return row.header >= 0 })
-	e := scrollingIndicatorWithState(list.Element, st.scroll).Label(p.Label).
+	e := k.scrollingIndicatorWithState(list.Element, st.scroll).Label(p.Label).
 		Style(style.Grow(1), style.MinHeight(0)).Focusable().Multiselectable(true)
 	st.observeList(e, list.ScrollTo, list.ScrollBy, list.Visible, p.OnEvent, func() {
 		st.visibleGrid(len(rows), [2]int{loLoaded, hiLoaded}, rows, off)

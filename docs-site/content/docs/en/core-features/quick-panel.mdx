@@ -9,10 +9,12 @@ The Quick Panel is a lightweight history window in the desktop app: press a shor
 
 | Platform | Default Shortcut |
 |---|---|
-| macOS | `⌘ ⌃ V` (Command+Control+V) |
+| macOS | `⌃⌘V` (Control+Command+V) |
 | Windows / Linux | `Ctrl Alt V` |
 
 You can also open it from the system tray menu or the button in **Settings → Quick Panel**.
+
+On macOS, you can open the panel by pressing one modifier key twice. Grant Unic Accessibility permission first. Go to **Settings → Quick Panel → Global shortcuts → Double-Press a Modifier to Open Quick Panel**. Choose `⌥ Option`, `⌃ Control`, or `⌘ Command`. This option is off by default.
 
 On Windows, go to **Settings → Quick Panel → Open quick panel** and select `Win+V`. This shortcut opens Quick Panel while Unic is running in the system tray. Choose another shortcut or quit Unic to give `Win+V` back to Windows. You can leave Windows clipboard history on.
 
@@ -31,7 +33,7 @@ In normal mode, a new local copy prewarms Quick Panel silently in the background
 - **Hot cache**: Switch to **Hot cache** under **Settings → Quick Panel → Global shortcuts → Background cache** to keep the process and background warm state ready for faster reopening.
 - **Privacy cleanup**: Both modes release the hidden window, history queries, preview caches, target app window info, and temporary clipboard resources after dismissal. Hot cache keeps only the minimal process state needed to open a new window and read history—never the previous clipboard content or paste target.
 
-![Standalone Quick Panel floating over an active target application](/images/docs/core-features/quick-panel-overlay.png)
+![Windows Quick Panel with Ctrl and a number beside each result](/images/docs/core-features/quick-panel-overlay.png)
 
 ### Keep focus in the current window (Windows only)
 
@@ -51,6 +53,10 @@ Use the **regular Quick Panel** if you need to compose text with a system input 
 - Press the same shortcut again to close the panel. Clicking outside leaves it open. Pressing `Esc` dismisses suggestions first, then clears the search text and filters, then closes the panel.
 
 ## Panel Controls
+
+In single-select mode, use `↑` or `↓` to select an item, or hover over it. The first preview appears beside the list after about half a second.
+
+When you switch items on macOS or Windows, the preview pane moves smoothly to the new row and adjusts its height to fit the content. The new content fades in without stretching text or images. Unic skips this animation for the first preview, on Linux, and when your system requests reduced motion.
 
 To paste with the mouse, go to **Settings → Quick Panel → Panel behavior → Double-click action** and select **Paste and close**. Place the cursor where you want to paste, open the panel with its shortcut, and double-click a history row or image tile.
 
@@ -74,6 +80,17 @@ This setting leaves multi-select controls unchanged. A single click still select
 | `Esc` | Close the suggestion flyout or step back from a submenu first, then clear active search filters; with neither active, close the panel and return focus to the previous app if unic is still in front |
 
 Choose **Delete** in the **Actions** menu to remove the active item. The panel selects the next item in the current results, selects the previous one when deleting the last item, and clears selection if no results remain.
+
+### Paste by position on macOS
+
+1. Open Quick Panel and hold `⌘` (Command). By default, numbers appear on the right of the first nine list items. In the image grid, look for a number on a dark background in the lower-right corner of each image on the current page.
+2. Keep holding `⌘` and press the number beside the item you want. For example, `⌘2` pastes the second item. In multi-select mode, the same shortcut selects or deselects it.
+3. Release `⌘` to hide the numbers.
+
+To change a shortcut, go to **Settings → Shortcuts → Quick Panel · Paste by position**. Reopen the panel to see hints based on the first shortcut for each position.
+
+- If the shortcut starts with `⌘`, hold `⌘` to see the remaining keys. For example, if you assign `⌘G` to the first item, holding `⌘` reveals `G`.
+- Other shortcuts stay visible in full. Choose **Clear Binding** to remove the shortcut and its hint for that position.
 
 ### Send to Another Device
 
@@ -129,7 +146,7 @@ While multi-select is active, the right-side queue panel expands automatically a
 Floating Stack lets you collect clipboard items in FIFO order and paste them one by one into target applications—ideal for filling forms or moving multiple links, snippets, or images:
 
 - **Two ways to start**:
-  - **Global shortcut**: Press `⌘⌃C` (macOS) or `Ctrl+Alt+C` (Windows / Linux) to open an empty collecting stack. Each copy enqueues in order (up to 50 items, ignoring consecutive duplicates). After pasting the final item, it stays listening; press the shortcut again or `Esc` to exit.
+  - **Global shortcut**: Press `⌃⌘C` (macOS) or `Ctrl+Alt+C` (Windows / Linux) to open an empty collecting stack. Each copy enqueues in order (up to 50 items, ignoring consecutive duplicates). After pasting the final item, it stays listening; press the shortcut again or `Esc` to exit.
   - **From Quick Panel multi-select**: Select items in Quick Panel and press `Shift+Enter` (or click **Float**) to load them in selection order. The session exits automatically after the last item is pasted.
 - **Local-only sequential paste**: Each paste writes only to the local clipboard and pastes into the active app without triggering cross-device sync; [Action Cue](./action-cue) pauses automatically during Floating Stack.
 - **Two display modes** (switch visually in **Settings → Quick Panel → Floating Stack**, or toggle via `⌘K` in multi-select):
@@ -137,7 +154,9 @@ Floating Stack lets you collect clipboard items in FIFO order and paste them one
   - **Pinned capsule (Cue style)**: Anchored at the bottom center of the active screen for keyboard-only `Tab` + paste workflows, with clickable Previous / Next / Paste / Skip / Exit controls.
 - **How pasting works**:
   - **Temporary system Paste key** (on by default on macOS and Windows): While items are queued, press `⌘V` / `Ctrl+V` to paste the next card in order; native system paste restores immediately once the queue empties or exits.
-  - **Dedicated shortcut & button**: Turn off Paste key takeover in **Settings → Quick Panel → Floating Stack**. When off (and on Linux), use the dedicated paste shortcut (`⌘⌃⇧V` / `Ctrl+Alt+Shift+V`) or the bottom capsule **Paste** button.
+  - **Dedicated shortcut & button**: Turn off Paste key takeover in **Settings → Quick Panel → Floating Stack**. When off (and on Linux), use the dedicated paste shortcut (`⌃⇧⌘V` / `Ctrl+Alt+Shift+V`) or the bottom capsule **Paste** button.
+
+On macOS, the floating cards and pinned capsule show `⌘V` while Unic takes over the system paste key. Otherwise, they show the first available dedicated paste shortcut. When the queue is empty, the card following your pointer shows the first available exit shortcut. Unic hides the hint if no shortcut is available for that action.
 
 ## Custom Shortcuts
 
@@ -152,9 +171,13 @@ To change the shortcut for showing the preview, follow these steps.
 
 You can also record two key combinations in sequence. When using the shortcut, press the second combination within one second of the first. To disable an action’s shortcuts, choose **Clear Binding** from its row menu. Choose **Reset** to restore its defaults.
 
-On macOS, Unic shows `Alt` as `Option` (`⌥`). For example, `Ctrl+Alt+V` in your configuration file appears as `Ctrl+Option+V` in Settings. You can keep your existing configuration.
+On macOS, Settings, the shortcut recorder, and the **Actions** menu show each key separately. Hover over the star beside the panel’s search field to see the **Favorites only** shortcut.
 
-Under **Global shortcuts**, you can change **Open Quick Panel** and **Floating Collect / Paste in Order** (default `⌘⌃C` / `Ctrl+Alt+C`). **Open main window** and **Open Quick Panel with Favorites** have no shortcuts by default.
+- `⌃` means Control, `⌥` means Option, `⇧` means Shift, and `⌘` means Command. Press adjacent keys together. For example, Unic displays `Ctrl+Alt+V` from your configuration file as `⌃⌥V`. You can keep the file as it is.
+- A slash (`/`) separates alternative shortcuts. Click one to edit it independently.
+- An arrow (`→`) between two groups means to press the first combination and then the second.
+
+Under **Global shortcuts**, you can change **Open Quick Panel** and **Floating Collect / Paste in Order** (default `⌃⌘C` / `Ctrl+Alt+C`). **Open main window** and **Open Quick Panel with Favorites** have no shortcuts by default.
 
 On Windows, you can also assign a separate shortcut to [keep focus in the current window](#keep-focus-in-the-current-window-windows-only). Your regular Quick Panel shortcut stays the same.
 
@@ -164,22 +187,28 @@ Only global shortcuts support a hold. Holds are off by default. You can use them
 
 1. Go to **Settings → Shortcuts → Global shortcuts**.
 2. Click `+` beside **Open quick panel** to keep your current shortcut. Select **Hold**.
-3. Pick a suggestion to hold `Ctrl` for 2 seconds. The other suggestion uses `Cmd` on macOS or `Alt` on Windows and X11.
+3. Pick a suggested key. Both suggestions use 0.5 seconds. Choose `⌃` (Control) or `Cmd` (Command) on macOS, or `Ctrl` or `Alt` on Windows and X11.
    - To customize the hold, choose a **Key** and enter a positive **Duration (seconds)** such as `0.75`.
    - Click the key selector again to close the list without changing your choice.
 4. Click **Confirm** to save. Hold the key for the chosen time to open the panel. Release it and hold it again to close the panel.
 
+Unic also suggests 0.5 seconds for **Open Quick Panel with Favorites** and, on Windows, **Toggle Quick Panel without taking focus**. Other global actions suggest 2 seconds.
+
+Saved shortcuts keep their original duration. To change it, click the shortcut, edit **Duration (seconds)** and click **Confirm**.
+
 When you hold a Quick Panel shortcut, a small ring beside the mouse pointer fills clockwise. Release the key early to cancel the hold. The ring lets clicks pass through and leaves your current app in focus. If your desktop cannot show the ring, the shortcut still works.
+
+On Windows, keyboard focus moves to Quick Panel when a hold opens the regular panel or your favorites. Release the key, then type to search or use `↑` and `↓` to select an item without clicking the panel. Press `Esc` to clear any search or filters and then close the panel. To keep the cursor in your original text field, use **Toggle Quick Panel without taking focus**.
 
 Unic checks only the keys you set up for holds. Pressing another key does not stop the timer, and the active app still receives the keystrokes. If you often hold a modifier while typing, try a function key such as `F8`.
 
-When your history is empty, the panel shows your configured opening shortcuts. Clearing them hides the hint.
+When your history is empty, Quick Panel lists your opening shortcuts. On macOS, setup and the empty History page in the main window show only the first one. If it’s a hold, the hint includes the duration. Clearing all opening shortcuts hides the hint.
 
 Temporary session shortcuts live in the **Floating Stack (active session only)** group and unregister automatically when Floating Stack exits (Wayland falls back to the clickable bottom capsule):
 
 - **Previous** (`stack.prev`): defaults to `Shift+←`, `Shift+↑` (registered only while `>= 2` items are queued)
 - **Next** (`stack.next`): defaults to `Shift+→`, `Shift+↓` (registered only while `>= 2` items are queued)
-- **Paste current item** (`stack.paste`): defaults to `⌘⌃⇧V` / `Ctrl+Alt+Shift+V`
+- **Paste current item** (`stack.paste`): defaults to `⌃⇧⌘V` / `Ctrl+Alt+Shift+V`
 - **Exit Floating Stack** (`stack.exit`): defaults to `Esc`
 
 How shortcut conflicts are handled:

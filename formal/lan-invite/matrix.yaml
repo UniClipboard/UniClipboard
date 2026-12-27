@@ -1,0 +1,547 @@
+# yaml-language-server: $schema=../schema/matrix.schema.json
+version: 1
+domain: "lan-invite"
+decision: "0078"
+risk: "F3"
+plan: "docs/exec/0078-lan-invite-review.md"
+selectors:
+  invite-protocol/hello: ["./internal/session", "TestInviteNegotiation"]
+  invite-protocol/frames: ["./internal/wire", "TestInviteFrames"]
+  invite-protocol/store: ["./internal/store", "TestLANReviewDurability"]
+  invite-protocol/boundary: ["./engine/internal/devices", "TestInviteWriteBoundary"]
+  invite-protocol/proof: ["./engine/internal/devices", "TestInviteProofVector"]
+  invite-protocol/retry: ["./engine/internal/devices", "TestInviteRetry"]
+  invite-protocol/loss: ["./engine/internal/devices", "TestInviteLostRequest"]
+  invite-protocol/before-seal: ["./engine/internal/devices", "TestInviteProcesses/before-seal"]
+  invite-protocol/sealed: ["./engine/internal/devices", "TestInviteProcesses/sealed"]
+  invite-protocol/grant: ["./engine/internal/devices", "TestInviteProcesses/grant"]
+  invite-protocol/both: ["./engine/internal/devices", "TestInviteProcesses/both"]
+  invite-protocol/promoted: ["./engine/internal/devices", "TestInviteProcesses/promoted"]
+  invite-protocol/drop-proof: ["./engine/internal/devices", "TestInviteProcesses/drop-proof"]
+  invite-protocol/drop-proofs: ["./engine/internal/devices", "TestInviteProcesses/drop-proofs"]
+  invite-engines/duplicate: ["./engine", "TestInviteFaultEndToEnd/duplicate"]
+  invite-engines/drop-proof: ["./engine", "TestInviteFaultEndToEnd/drop-proof"]
+  invite-engines/drop-proofs: ["./engine", "TestInviteFaultEndToEnd/drop-proofs"]
+  invite-protocol/restore-store: ["./internal/store", "TestLANRestore"]
+  invite-engines/restore-low: ["./engine", "TestInviteFaultEndToEnd/restore-low"]
+  invite-engines/restore-high: ["./engine", "TestInviteFaultEndToEnd/restore-high"]
+  invite-engines/restore-restart: ["./engine", "TestInviteFaultEndToEnd/restore-restart"]
+  invite-engines/restore-wake: ["./engine", "TestInviteFaultEndToEnd/restore-wake"]
+  invite-engines/restore-peer: ["./engine", "TestInviteFaultEndToEnd/restore-peer"]
+rows:
+  - id: "T01"
+    claim: "仅当前互信会话且双方支持时自动邀请，旧端不得发送新帧"
+    contract: "docs/contracts/sync-backend-contract.md#lan-direct-control-and-data"
+    checks:
+      pending/safety: ["Verified"]
+      negotiation/safety: ["Agreement", "CurrentOnly"]
+    mutations:
+      - pending/unverified
+      - negotiation/ignoreRemote
+      - negotiation/disable
+      - negotiation/staleSend
+    probes:
+      - negotiation/exchange
+      - negotiation/mixed
+    implementation:
+      - internal/store/lan_invite.go#(*Store).RestoreStatus
+      - internal/session/engine.go#(*session).sendInvite
+      - internal/wire/invite.go#ParseInvite
+      - engine/internal/devices/invite_runtime.go#(*Service).watchInvites
+    calls:
+      - from: invite-protocol/hello
+        to: (*session).sendInvite
+      - from: invite-protocol/frames
+        to: ParseInvite
+    regression:
+      - hello
+      - frames
+    engines: []
+    physical:
+      - upgrade
+      - automatic
+      - mixed
+    actions:
+      - pending/safety:Scan
+      - pending/safety:Verify
+      - pending/safety:Offer
+      - negotiation/safety:Hello
+      - negotiation/safety:Negotiate
+      - negotiation/safety:Send
+      - basic/safety:Propose
+      - distributed/safety:Send
+    limitation: "以已认证的 Tailcat 会话为前提，检查写入准入时的本地会话有效性。真实升级与混合版本互通仍需设备验证。"
+  - id: "T02"
+    claim: "重复提议不得新建设备或重复展示审批"
+    contract: "docs/contracts/device-contract.md#automatic-requests-for-existing-peers"
+    checks:
+      pending/safety: ["OneReview", "InlineOnly"]
+      pending/auto: ["Visible"]
+      asymmetric/safety: ["OneReview"]
+      basic/safety: ["NoDuplicateInvitation", "NoDuplicateDevice"]
+      distributed/safety: ["OnePrompt"]
+    mutations:
+      - pending/append
+      - pending/popup
+      - pending/manual
+      - asymmetric/repeat
+      - basic/parallel
+      - basic/newRecord
+      - distributed/replay
+    probes: []
+    actions:
+      - pending/safety:Show
+      - pending/safety:Duplicate
+    implementation:
+      - engine/internal/devices/service.go#(*Service).projectDevice
+      - internal/store/lan_invite.go#(*Store).StageLANRestore
+      - engine/internal/devices/lan.go#(*Service).beginLAN
+      - internal/store/lan_binding.go#(*Store).StageAutomaticLAN
+    calls:
+      - from: (*Service).beginLAN
+        to: (*Store).StageAutomaticLAN
+      - from: invite-protocol/store
+        to: (*Store).StageAutomaticLAN
+    regression:
+      - restore-store
+      - store
+    engines:
+      - restore-low
+      - restore-high
+      - restore-restart
+      - duplicate
+    physical:
+      - reauthorize
+      - duplicate
+  - id: "T03"
+    claim: "须双方明确同意，单票不得扩大授权"
+    contract: "docs/contracts/identity-protocol.md#known-peer-invitation"
+    checks:
+      pending/safety: ["BothClicked"]
+      asymmetric/safety: ["BothClicked"]
+      basic/safety: ["NoImplicitAuthorization", "MutualApproval"]
+      distributed/safety: ["BothClicked"]
+      lifecycle/safety: ["Evidence"]
+    mutations:
+      - pending/oldGrant
+      - asymmetric/oldConsent
+      - basic/implicit
+      - basic/single
+      - basic/early
+      - distributed/skip
+      - distributed/stale
+      - distributed/oldAck
+      - lifecycle/skipClick
+      - lifecycle/premature
+    probes: []
+    actions:
+      - pending/safety:Allow
+      - pending/safety:Echo
+    implementation:
+      - engine/internal/devices/lan.go#(*Service).DecideLAN
+      - engine/internal/devices/invite.go#(*Service).reviewAutomatic
+      - internal/store/lan_invite.go#(*Store).SaveLANReview
+      - engine/internal/devices/lan.go#(*Service).beginLAN
+    calls:
+      - from: (*Service).reviewAutomatic
+        to: (*Service).beginLAN
+      - from: (*Service).reviewAutomatic
+        to: (*Store).SaveLANReview
+    regression:
+      - boundary
+      - store
+    engines:
+      - restore-low
+      - restore-high
+      - restore-restart
+    physical:
+      - reauthorize
+      - approve
+      - one-vote
+  - id: "T04"
+    claim: "过期、取消或旧修订的决定不得再生效"
+    contract: "docs/contracts/device-contract.md#automatic-requests-for-existing-peers"
+    checks:
+      pending/safety: ["FreshVotes"]
+      asymmetric/safety: ["NoLateDecision"]
+      basic/safety: ["NoStaleApproval"]
+      lifecycle/safety: ["NoReplay"]
+    mutations:
+      - pending/stale
+      - pending/remember
+      - asymmetric/lateVote
+      - basic/stale
+      - lifecycle/replay
+    probes:
+      - pending/late
+    actions:
+      - pending/safety:Interrupt
+      - pending/safety:Late
+    implementation:
+      - engine/internal/devices/lan.go#(*Service).DecideLAN
+      - internal/store/lan_invite.go#(*Store).SaveLANReview
+      - engine/internal/devices/invite.go#(*Service).cancelAutomatic
+    calls:
+      - from: invite-protocol/store
+        to: (*Store).SaveLANReview
+    regression:
+      - store
+    engines:
+      - restore-low
+      - restore-high
+      - restore-restart
+    physical:
+      - cancel
+      - expire
+  - id: "T05"
+    claim: "拒绝后不得重复邀请或损坏已有 Tailcat 信任"
+    contract: "docs/contracts/device-contract.md#automatic-requests-for-existing-peers"
+    checks:
+      pending/safety: ["RefusalWins", "Silent"]
+      pending/decline: ["Quiet"]
+      asymmetric/safety: ["KeepOld", "ExplicitOnly"]
+      basic/safety: ["NoInvitationSpam", "PreserveExistingTrust"]
+      distributed/safety: ["NoRepeatAfterDeny"]
+    mutations:
+      - pending/forgetNo
+      - pending/clearBoth
+      - pending/relist
+      - pending/silent
+      - asymmetric/erase
+      - asymmetric/nag
+      - basic/spam
+      - basic/lostTrust
+      - distributed/nag
+    probes:
+      - pending/offlineno
+      - asymmetric/rejected
+    actions:
+      - pending/safety:Reject
+      - pending/safety:Notify
+      - pending/safety:Suppress
+      - pending/safety:Rearm
+    implementation:
+      - internal/store/lan_invite.go#(*Store).RefuseLAN
+      - internal/store/lan_invite.go#(*Store).RemoteLANRefused
+      - engine/internal/devices/lan.go#(*Service).DecideLAN
+      - internal/store/lan_invite.go#(*Store).RequestLANRestore
+      - internal/store/lan_invite.go#(*Store).RearmLAN
+      - internal/store/lan_invite.go#(*Store).AutoLANState
+      - internal/store/lan_binding.go#(*Store).StageAutomaticLAN
+      - internal/store/lan_binding.go#(*Store).stageLANBinding
+    calls:
+      - from: (*Store).StageAutomaticLAN
+        to: (*Store).stageLANBinding
+      - from: invite-protocol/store
+        to: (*Store).AutoLANState
+    regression:
+      - restore-store
+      - store
+    engines:
+      - restore-low
+      - restore-high
+      - restore-restart
+    physical:
+      - reauthorize
+      - reject
+  - id: "T06"
+    claim: "确认必须先持久化再发布，孤立封存不得生成授权"
+    contract: "docs/contracts/identity-protocol.md#known-peer-invitation"
+    checks:
+      asymmetric/safety: ["ReceiptRequired", "WriteFirst"]
+      lifecycle/safety: ["PublishAfterWrite", "NoOrphanGrant"]
+      recovery/safety: ["NoExpansion"]
+      recovery/missing: ["Converge"]
+    mutations:
+      - asymmetric/sealOnly
+      - asymmetric/early
+      - recovery/retainRejected
+      - lifecycle/publishFirst
+      - lifecycle/orphan
+      - recovery/implicit
+    probes:
+      - lifecycle/interrupted
+    implementation:
+      - internal/store/lan_invite.go#(*Store).StageLANRestore
+      - engine/internal/devices/invite.go#(*Service).reviewAutomatic
+      - internal/store/lan_invite.go#(*Store).SaveLANReview
+      - engine/internal/devices/invite.go#inviteStream.send
+    calls:
+      - from: (*Service).reviewAutomatic
+        to: (*Store).SaveLANReview
+        before: inviteStream.send
+        first_arg: final
+      - from: invite-protocol/store
+        to: (*Store).SaveLANReview
+    regression:
+      - restore-store
+      - boundary
+      - store
+      - before-seal
+      - sealed
+    engines:
+      - restore-wake
+      - restore-peer
+      - restore-low
+      - restore-high
+      - restore-restart
+    physical:
+      - before-seal
+      - sealed
+  - id: "T07"
+    claim: "重启保留已提交授权，匹配的封存和凭据可恢复，无需重投"
+    contract: "docs/contracts/identity-protocol.md#known-peer-invitation"
+    checks:
+      pending/safety: ["Durable"]
+      asymmetric/progress: ["Restored"]
+      distributed/safety: ["Durable"]
+      recovery/safety: ["NoForgottenGrant", "KeepGrant"]
+      lifecycle/safety: ["KeepGrant"]
+    mutations:
+      - pending/forgetCard
+      - asymmetric/forget
+      - recovery/downgrade
+      - lifecycle/loseCommit
+      - distributed/volatile
+      - distributed/resurrect
+      - recovery/forget
+    probes:
+      - pending/restart
+      - asymmetric/interrupted
+      - distributed/witness
+      - recovery/dualWitness
+      - recovery/partialWitness
+      - lifecycle/fullWitness
+    actions:
+      - pending/safety:Restart
+    implementation:
+      - engine/internal/devices/service.go#(*Service).projectDevice
+      - engine/internal/devices/invite.go#(*Service).automaticLAN
+      - internal/store/lan_invite.go#(*Store).ReviewSecret
+      - internal/store/lan_invite.go#(*Store).SaveLANReview
+      - engine/internal/devices/invite.go#(*Service).reviewAutomatic
+    calls:
+      - from: (*Service).automaticLAN
+        to: (*Service).reviewAutomatic
+      - from: (*Service).automaticLAN
+        to: (*Store).ReviewSecret
+      - from: invite-protocol/store
+        to: (*Store).ReviewSecret
+    regression:
+      - restore-store
+      - store
+      - grant
+      - both
+      - promoted
+    engines:
+      - restore-wake
+      - restore-peer
+      - restore-restart
+    physical:
+      - grant
+      - both
+      - promoted
+  - id: "T08"
+    claim: "就绪必须具有当前会话的有效证明和确认"
+    contract: "docs/contracts/identity-protocol.md#known-peer-invitation"
+    checks:
+      pending/safety: ["FreshProof"]
+      asymmetric/safety: ["FreshProof"]
+      distributed/safety: ["AckRequired"]
+      basic/safety: ["SessionCurrent"]
+      recovery/safety: ["FreshProof", "ReadyWithProof"]
+      lifecycle/safety: ["FreshProof", "ReadyWithProof"]
+    mutations:
+      - pending/proof
+      - asymmetric/replay
+      - basic/keepReady
+      - lifecycle/dropProof
+      - distributed/oldReady
+      - distributed/early
+      - recovery/early
+      - recovery/stale
+      - lifecycle/stale
+    probes:
+      - distributed/PeerStillOnline
+    actions:
+      - pending/safety:Verify
+    implementation:
+      - engine/internal/devices/invite.go#inviteProof
+      - engine/internal/devices/invite.go#(*Service).automaticLAN
+      - engine/internal/devices/invite.go#inviteStream.request
+    calls:
+      - from: (*Service).automaticLAN
+        to: inviteProof
+      - from: invite-protocol/proof
+        to: inviteProof
+      - from: invite-protocol/loss
+        to: inviteStream.request
+      - from: invite-protocol/boundary
+        to: (*Service).automaticLAN
+    regression:
+      - proof
+      - boundary
+      - loss
+      - drop-proof
+    engines:
+      - restore-wake
+      - restore-peer
+      - restore-restart
+      - drop-proof
+    physical:
+      - drop-proof
+  - id: "T09"
+    claim: "撤销后拒绝本地新接收，迟到结果不得复活授权"
+    contract: "docs/contracts/device-contract.md#automatic-requests-for-existing-peers"
+    checks:
+      pending/safety: ["NoResurrection"]
+      asymmetric/safety: ["SafeAdmission", "NoResurrection"]
+      basic/safety: ["RevocationWins"]
+      recovery/safety: ["NoResurrection", "SafeAdmission", "ClosedUntilFresh"]
+      lifecycle/safety: ["NoResurrection", "SafeAdmission"]
+    mutations:
+      - pending/revive
+      - asymmetric/oldData
+      - asymmetric/staleFinal
+      - basic/revision
+      - recovery/revive
+      - recovery/localOnly
+      - recovery/restart
+      - lifecycle/revive
+      - lifecycle/localOnly
+    probes:
+      - asymmetric/revokedFinal
+      - distributed/PeerStillGranted
+      - recovery/lag
+      - recovery/flight
+    actions:
+      - pending/safety:Cut
+    implementation:
+      - internal/store/lan_binding.go#(*Store).LANGrantCurrent
+      - internal/store/lan_invite.go#(*Store).SaveLANReview
+      - engine/internal/devices/invite_runtime.go#(*Service).inviteAccess
+      - engine/internal/devices/lan.go#(*LANSession).Current
+      - engine/internal/devices/invite_runtime.go#(*Service).runInvite
+    calls:
+      - from: (*LANSession).Current
+        to: (*Store).LANGrantCurrent
+      - from: (*Service).runInvite
+        to: (*Service).inviteAccess
+    regression:
+      - restore-store
+      - store
+    engines:
+      - restore-low
+      - restore-high
+      - restore-restart
+      - duplicate
+      - drop-proof
+      - drop-proofs
+    physical:
+      - reauthorize
+      - remove-lan
+      - remove-source
+  - id: "T10"
+    claim: "重试有界，耗尽后延迟唤醒一次，撤销或换代清除旧任务"
+    contract: "docs/contracts/identity-protocol.md#known-peer-invitation"
+    checks:
+      recovery/safety: ["Bounded"]
+      lifecycle/safety: ["Bounded", "AfterTimer", "ResetTimer"]
+      lifecycle/silent: ["Recovered"]
+    mutations:
+      - recovery/spin
+      - lifecycle/spin
+      - lifecycle/bypass
+      - lifecycle/oldAlarm
+      - lifecycle/noTimer
+    probes:
+      - recovery/noWake
+      - lifecycle/wakeWitness
+    implementation:
+      - engine/internal/devices/invite_runtime.go#retryInvite
+      - engine/internal/devices/invite_runtime.go#(*Service).inviteCycle
+      - engine/internal/devices/invite_runtime.go#(*Service).watchInvites
+    calls:
+      - from: (*Service).watchInvites
+        to: (*Service).inviteCycle
+      - from: (*Service).inviteCycle
+        to: retryInvite
+      - from: invite-protocol/retry
+        to: retryInvite
+    regression:
+      - retry
+      - drop-proofs
+    engines:
+      - restore-wake
+      - restore-peer
+      - drop-proofs
+    physical:
+      - drop-proofs
+      - background
+      - denied
+      - restore
+  - id: "T11"
+    claim: "满足公平和网络假设时最终恢复，实际交付只产生一条接收和历史"
+    contract: "docs/contracts/identity-protocol.md#known-peer-invitation"
+    checks:
+      pending/accept: ["Handoff"]
+      asymmetric/progress: ["Restored"]
+      basic/progress: ["EventuallyReady"]
+      distributed/progress: ["EventuallyReady"]
+      distributed/recovery: ["AfterRetry"]
+      recovery/dual: ["Converge"]
+      recovery/partial: ["Converge"]
+      recovery/oneLoss: ["Converge"]
+      lifecycle/connected: ["Connected"]
+      lifecycle/progress: ["Recovered"]
+    mutations:
+      - pending/stall
+      - asymmetric/oldGate
+      - distributed/lostRetryOffer
+      - lifecycle/silentProof
+      - basic/stall
+      - distributed/noAck
+      - distributed/needVote
+      - recovery/coalesce
+      - recovery/lostDone
+      - recovery/budget
+      - lifecycle/lostDone
+      - lifecycle/budget
+    probes:
+      - pending/rearm
+      - asymmetric/success
+      - distributed/lossy
+      - distributed/noRetry
+      - recovery/unstable
+      - recovery/twoLosses
+      - lifecycle/lossyData
+    actions:
+      - pending/safety:Seal
+    implementation:
+      - engine/internal/devices/invite_runtime.go#(*Service).requestRestore
+      - engine/internal/devices/invite_runtime.go#(*Service).runInvite
+      - engine/internal/devices/invite.go#(*Service).automaticLAN
+      - engine/nearby.go#(*Engine).serveNearby
+      - engine/internal/delivery/peer_backend.go#(*PeerBackend).OpenClip
+    calls:
+      - from: (*Service).runInvite
+        to: (*Service).automaticLAN
+    regression:
+      - loss
+      - grant
+      - both
+    engines:
+      - restore-wake
+      - restore-peer
+      - restore-low
+      - restore-high
+      - restore-restart
+      - duplicate
+      - drop-proof
+      - drop-proofs
+    physical:
+      - reauthorize
+      - wifi
+      - no-multicast
+      - no-wan
+    limitation: "模型只验证恢复进展，实际送达与历史数量由双 Engine 和真机观察。"

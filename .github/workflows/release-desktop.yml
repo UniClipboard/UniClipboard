@@ -91,14 +91,65 @@ jobs:
           R2_ENDPOINT: ${{ vars.R2_RELEASE_ENDPOINT }}
           RELEASE_ADMIN: ${{ vars.FLARE_RELEASE_ADMIN_URL }}
         run: python3 tools/release/desktop_release.py preflight --endpoint "$R2_ENDPOINT" --admin "$RELEASE_ADMIN"
+  sources:
+    if: inputs.operation != 'preflight'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      manifest_digest: ${{ steps.identity.outputs.manifest_digest }}
+      desktop_sha: ${{ steps.identity.outputs.desktop_sha }}
+      cli_digest: ${{ steps.identity.outputs.cli_digest }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: inputs.joint && inputs.channel == 'stable'
+        with:
+          name: joint-release-plan
+          path: dist/joint-plan
+      - name: Identify Desktop and its locked CLI
+        id: identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.recovery_tag }}
+          RECOVERY_DIGEST: ${{ inputs.recovery_manifest_sha256 }}
+          JOINT: ${{ inputs.joint }}
+          CHANNEL: ${{ inputs.channel }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          CLI_DIGEST: ${{ inputs.accepted_cli_sha256 }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
+        run: |
+          if [[ -n "$TAG" ]]; then
+            args=(--tag "$TAG" --recovery-digest "$RECOVERY_DIGEST")
+          elif [[ "$JOINT" == true && "$CHANNEL" == stable ]]; then
+            args=(--plan dist/joint-plan)
+          elif [[ "$JOINT" == true ]]; then
+            args=(--source "$SOURCE_SHA" --cli-digest "$CLI_DIGEST")
+          else
+            args=(--run-id "$CANDIDATE_RUN")
+          fi
+          python3 tools/release/joint_plan.py gate-sources "${args[@]}" --github-output "$GITHUB_OUTPUT"
+  release-gate:
+    name: Product verification
+    needs: sources
+    if: inputs.operation != 'preflight'
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      source_sha: ${{ needs.sources.outputs.desktop_sha }}
   deliver:
+    needs: [sources, release-gate]
     if: inputs.operation != 'preflight'
     permissions:
       contents: write
       actions: read
     runs-on: ubuntu-24.04
     environment: Production
-    timeout-minutes: 60
+    timeout-minutes: 180
     outputs:
       published_tag: ${{ steps.published_tag.outputs.tag }}
     env:
@@ -106,7 +157,7 @@ jobs:
       RELEASE_TOOLS: ${{ inputs.source_sha != '' && inputs.source_sha != github.sha && '.release-tools/tools' || 'tools' }}
       DESKTOP_NOTES: ${{ inputs.joint && inputs.channel == 'stable' && 'dist/catalogue/desktop-notes.json' || 'dist/github-page/desktop-notes.json' }}
       DESKTOP_TEMPLATE: ${{ inputs.joint && inputs.channel == 'stable' && 'dist/catalogue/release-template.md' || '.github/release-notes/desktop.md.tmpl' }}
-      DESKTOP_SOURCE_ROOT: ${{ inputs.joint && inputs.channel == 'stable' && 'dist/catalogue/source' || '.' }}
+      DESKTOP_SOURCE_ROOT: ${{ inputs.joint && inputs.channel == 'stable' && 'dist/catalogue/source' || (!inputs.joint && needs.sources.outputs.desktop_sha != github.sha && '.candidate-source') || '.' }}
     steps:
       - name: Reject a mismatched manual source
         if: inputs.source_sha == '' && inputs.expected_source != '' && inputs.expected_source != github.sha
@@ -116,6 +167,13 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - name: Check out the original manual candidate for release notes
+        if: ${{ !inputs.joint && needs.sources.outputs.desktop_sha != github.sha }}
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.sources.outputs.desktop_sha }}
+          path: .candidate-source
           persist-credentials: false
       - name: Verify source revision
         env:
@@ -207,7 +265,7 @@ jobs:
           IN_RUN_BUILD: ${{ inputs.joint && inputs.channel == 'alpha' }}
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
-          metadata=release/products.toml
+          metadata="$DESKTOP_SOURCE_ROOT/release/products.toml"
           args=()
           if [[ "$IN_RUN_BUILD" == true ]]; then
             metadata=dist/cli-input/products.toml
@@ -216,10 +274,23 @@ jobs:
               args+=(--source-sha "$SOURCE_SHA")
             fi
           else
-            python3 tools/package/desktop.py fetch-cli --allow-ci --target linux-amd64 --output dist/cli-input
+            UNIC_RELEASE_SOURCE_ROOT="$PWD/$DESKTOP_SOURCE_ROOT" python3 tools/package/desktop.py fetch-cli \
+              --metadata "$metadata" --allow-ci --target linux-amd64 --output dist/cli-input
           fi
           python3 "$RELEASE_TOOLS/release/desktop_release.py" acquire --run-id "$CANDIDATE_RUN" --output dist/candidate "${args[@]}"
           python3 "$RELEASE_TOOLS/release/desktop_release.py" assemble --metadata "$metadata" --input dist/candidate --output dist/catalogue
+      - name: Bind delivery to the gated Desktop and CLI sources
+        env:
+          DESKTOP_SHA: ${{ needs.sources.outputs.desktop_sha }}
+          CLI_DIGEST: ${{ needs.sources.outputs.cli_digest }}
+          MANIFEST_DIGEST: ${{ needs.sources.outputs.manifest_digest }}
+        run: |
+          manifest=dist/catalogue/release-manifest.json
+          jq -e '.source_sha == env.DESKTOP_SHA and .cli_manifest_sha256 == env.CLI_DIGEST' "$manifest"
+          echo "$CLI_DIGEST  dist/cli-input/release-manifest.json" | sha256sum --strict --check
+          if [[ -n "$MANIFEST_DIGEST" ]]; then
+            echo "$MANIFEST_DIGEST  $manifest" | sha256sum --strict --check
+          fi
       - name: Stage GitHub attachments and publish origin, or verify the draft for promotion
         if: ${{ inputs.recovery_tag == '' && (!inputs.joint || inputs.channel == 'alpha') }}
         env:
@@ -257,7 +328,7 @@ jobs:
           PYNOTES
           args=()
           if [[ "$OPERATION" == publish ]]; then
-            args+=(--publish-origin dist/publication.json)
+            args+=(--publish-origin dist/publication.json --auto-deltas)
           fi
           python3 "$RELEASE_TOOLS/release/github_desktop.py" draft --manifest dist/catalogue/release-manifest.json --cli-manifest dist/cli-input/release-manifest.json --template "$DESKTOP_TEMPLATE" --source-root "$DESKTOP_SOURCE_ROOT" --output dist/github-page --channel "$CHANNEL" --previous-tag "$PREVIOUS_TAG" --generated-notes dist/generated-notes.md "${args[@]}"
       - name: Verify production Desktop aggregate registration boundary
@@ -315,7 +386,7 @@ jobs:
           R2_ENDPOINT: ${{ vars.R2_RELEASE_ENDPOINT }}
           RELEASE_ADMIN: ${{ vars.FLARE_RELEASE_ADMIN_URL }}
         run: |
-          python3 "$RELEASE_TOOLS/release/desktop_release.py" publish --manifest dist/catalogue/release-manifest.json --cli-manifest dist/cli-input/release-manifest.json --endpoint "$R2_ENDPOINT" --admin "$RELEASE_ADMIN" --notes "$DESKTOP_NOTES" --receipt dist/publication.json
+          python3 "$RELEASE_TOOLS/release/desktop_release.py" publish --auto-deltas --manifest dist/catalogue/release-manifest.json --cli-manifest dist/cli-input/release-manifest.json --endpoint "$R2_ENDPOINT" --admin "$RELEASE_ADMIN" --notes "$DESKTOP_NOTES" --receipt dist/publication.json
       - name: Promote exact immutable numbered build
         if: inputs.operation == 'promote'
         env:

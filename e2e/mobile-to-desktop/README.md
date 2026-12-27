@@ -351,3 +351,219 @@ for both. Paint and Safari use their own format lists. Each Paint case
 checks the original export, native paste, saved dimensions and pixels,
 then rechecks the same history item after the duplicate window. The sample
 uses this same PNG case. A basic PNG delivery does not certify a paste.
+
+## Automatic LAN invitations
+
+The [scenario](lan_invite.py) reuses the [physical paste driver](lan_paste.py).
+Run `python3 -B e2e/test_invitations.py` to check the driver offline.
+`list` and `plan` never query the devices. Use the
+[0078 matrix](../../docs/exec/0078-lan-invite-review.md) for the matching
+protocol and Engine selectors. Run the physical case twice on independent
+disposable pairs. Keep the first failure and both private runner directories.
+
+### Before starting the two apps
+
+Reserve both participants and obtain permission for the clipboard, UI and
+selected fault. Follow [physical setup](#physical-mac-and-android) for the
+Mac home marker, socket, MacPaste, Android USB checks and paste fixture.
+Use these changes to the starting state.
+
+1. Start with exactly one trusted, connected, sync-enabled builtin Tailcat
+   path, established through normal pairing with fingerprint comparison.
+   Keep Relay off. Use pre-feature builds or withhold LAN until setup ends.
+   No LAN binding, prior automatic request or pending device may exist.
+   Stop both test apps. Preserve their data. Never edit the databases.
+2. Build the candidate daemon with `go build -tags unic_e2e -o "$BIN/unicd" ./app/service/cmd/unicd`.
+   Include `unic_e2e` in the Android engine binding build tags. Use a debuggable
+   dedicated APK with the real native runtime, default private data directory,
+   and working `run-as`. Keep the same signing key and app ID for an upgrade.
+   Record source revision, build identifiers and binary digests. Stock builds
+   ignore the fixture. Never distribute this build.
+3. Set `UNIC_HOME`, `INVITE_BIN` (directory with unicd, unic-desktop and
+   unic-helper), `INVITE_BOARD` (MacPaste executable), `ANDROID_DEVICE`,
+   `ANDROID_PACKAGE` and a fresh private `DEVLOOP_RESOURCE_OUT`. Set `MODE` to
+   the selector for `duplicate`, `before-seal`, `sealed`, `grant`, `promoted`,
+   `drop-proof` and `drop-proofs`. Use `grant` for `both` and `observe` otherwise.
+   Provision only a new fixture directory. Stop if either already exists.
+
+```sh
+set -eu
+umask 077
+mkdir "$UNIC_HOME/invite-e2e"
+printf '%s' "$MODE" > "$UNIC_HOME/invite-e2e/armed"
+adb -s "$ANDROID_DEVICE" shell run-as "$ANDROID_PACKAGE" mkdir files/unic-v2/invite-e2e
+adb -s "$ANDROID_DEVICE" shell -T run-as "$ANDROID_PACKAGE" tee files/unic-v2/invite-e2e/armed < "$UNIC_HOME/invite-e2e/armed"
+python3 -B e2e/run.py plan lan-invite automatic
+```
+
+4. Start both apps with LAN and Tailcat enabled. Keep Android foreground.
+   The lower device ID waits up to 90 seconds **before** the first probe.
+   Start the selected run promptly. The driver checks both roles, the old
+   peer and binding revision, then releases the probe. Never click Add device.
+   For `mixed` and `upgrade` start the pinned legacy Android instead and set
+   `INVITE_LEGACY_APK` to its known SHA-256. For `upgrade` install the candidate
+   in place when prompted. The desktop peer and source must remain unchanged.
+
+```sh
+python3 -B e2e/run.py run lan-invite automatic --lab-ready
+```
+
+### Native actions and evidence
+
+Follow prompts only after checking both fingerprints. Approve LAN only.
+`approve` orders Android first. `automatic` orders Mac first. Keep the second
+vote pending for the observation interval. `one-vote` holds 16 seconds before
+cancellation. `expire` waits for the actual request deadline without a vote.
+A cancellation or rejection must retire the request on both ends. No grant
+may appear for another 16 seconds. Successful cases require LAN delivery,
+remote acknowledgement, one history change, a matching Android paste and
+a five-second duplicate check. `remove-lan` and `remove-source` then require
+removing only the specified path on Mac. The local Engine test additionally
+attempts a LAN-only send after revocation.
+
+The tagged checkpoint records only timestamps and fixed event names.
+`before-seal` pauses before local persistence, `sealed` after sealing and
+before final, `grant` after responder commit and before proof, `promoted`
+after initiator promotion. `both` uses the grant barrier. The controller
+force-stops only the dedicated Android app when targeted. The operator
+force-quits and restarts the private daemon when prompted. Keep profiles
+intact. A fresh boot event is required. A pause times out after 90 seconds.
+For `grant`, keep the responder stopped until prompted (301 seconds). The
+surviving initiator suppresses new cycles for five minutes. This tests a
+fresh eligible session within the ten-minute receipt lifetime. It cannot
+establish immediate recovery after a rapid reconnect. `both` restarts both
+sides immediately. Never restart a daily daemon.
+The local worker tests independently check durable rows after process death.
+A lost proof is suppressed inside the test build. `drop-proofs` requires one
+delayed recovery with the same initiator session and no extra vote.
+
+`background` sends Android Home before release and brings it back after
+three seconds. Record foreground-service configuration. `denied` and
+`restore` require a Mac initiator and a real, denied Android ACCESS_LOCAL_NETWORK permission
+visible to dumpsys. Only the operator may grant it in system settings.
+Unsupported permission evidence yields NOT_RUN.
+
+`wifi` and `no-wan` change the isolated network after approval.
+`no-multicast` requires isolation before release. Supply an independent
+lab monitor for these cases. Read `probe.json` in the run output and atomically
+publish `<token>.json` with the same `token` and `condition` plus these measured
+booleans. Verify the condition again after paste with the fresh token.
+
+| Condition | Required measurements |
+|---|---|
+| wifi | `interface_changed=true` relative to the initial interface, `same_lan=true` |
+| no-wan | `wan_reachable=false`, `unicast=true` |
+| no-multicast | `multicast_received=false`, `unicast=true` |
+
+Keep the monitor's private measurements with the run. The driver neither
+changes firewall rules nor supplies a lab monitor. Missing measurement after
+30 seconds yields NOT_RUN. Manual assertions cannot substitute for a probe.
+
+Collect `result.json`, `observations.json` and reviewed native UI evidence.
+Keep failure artifacts even after a later pass. Stop only test apps, restore
+lab network and permission settings, isolate used profiles and follow the
+[physical cleanup](#cleanup). Release reservations. Never reuse `events`,
+`paused` or `release` in a new attempt.
+
+## Windows and Android invitations
+
+Run from the physical Windows host in an isolated interactive test session.
+For a separate Android emulator run set `INVITE_AVD` to the exact disposable
+AVD name and `ANDROID_DEVICE` to its booted `emulator-N` serial. Use a dedicated
+test APK and disable host clipboard sharing. The driver verifies QEMU, boot,
+AVD name and a shared private subnet before allowing the invitation. A
+default NAT emulator may fail this prerequisite. ADB forwarding cannot
+establish LAN acceptance. Receipts use `windows-android-emulator` and cannot
+satisfy the physical-device gate. Unset `INVITE_AVD` for USB acceptance.
+All other isolation, reservation, approval and paste checks still apply.
+The shared entry selects the [Windows driver](invite_windows.py) on Windows.
+This is a supervised lab. Never use a daily Windows session, production
+Android profile or shared clipboard. Use the same approved candidate revision
+on both sides. The [common scenario](lan_invite.py) accepts these selections.
+
+| Selection | Expected sequence |
+|---|---|
+| `automatic` | The established Tailcat session prompts both sides without Add device. Windows approves first. |
+| `approve` | Android approves first. Windows remains pending for at least five seconds. |
+| `one-vote` | Only Windows votes. After 16 seconds cancel on Windows. |
+| `reject` | Windows votes, then Android rejects. |
+| `cancel` | Windows votes, then cancels before the Android vote. |
+| `remove-lan` | Both vote, complete LAN delivery, then remove only LAN on Windows. |
+
+1. Inspect `devloop resource list --json`. Select the matching authorized Windows
+   host with `computer_use_authorized` and confirm device and clipboard grants.
+   Hold `devloop resource reserve --node $env:INVITE_NODE` in a separate terminal
+   until cleanup. A busy node alone proves no ownership. Stop immediately on lock loss.
+   Verify the Windows desktop session and the authorized USB Android test device.
+2. Follow [the existing pairing setup](#before-starting-the-two-apps) with
+   the dedicated Android ID, USB debugging, native tagged Engine, physical
+   Android paste fixture and `observe` mode. Keep Tailcat connected with
+   direct P2P available. Disable Relay. Use a fresh existing Tailcat-only pair
+   for each attempt. Do not clear suppression markers or modify databases.
+3. Set `INVITE_BIN` to the absolute candidate folder containing `unic-desktop.exe`
+   and `unicd.exe`. Build the tagged daemon with
+   `go build -tags unic_e2e -o "$env:INVITE_BIN\unicd.exe" ./app/service/cmd/unicd`.
+   Set `UNIC_HOME` to a short private directory containing the exact ASCII
+   marker `desktop-e2e` in `e2e-owner`. Use its default `unic.sock`.
+   Set `ANDROID_DEVICE`, `ANDROID_PACKAGE` and `DEVLOOP_RESOURCE_OUT`.
+   No MacPaste or lsof is needed. Start only the test client and private
+   service in this session. Do not run another clipboard listener.
+4. Provision the gate before either tagged app starts. In PowerShell use
+   the following in place of the Mac fixture shell commands. Stop if a
+   fixture directory already exists. No newline or BOM is required.
+
+```powershell
+$ErrorActionPreference = "Stop"
+$gate = Join-Path $env:UNIC_HOME "invite-e2e"
+New-Item -ItemType Directory -Path $gate
+[IO.File]::WriteAllText((Join-Path $gate "armed"), "observe", [Text.Encoding]::ASCII)
+adb -s $env:ANDROID_DEVICE shell run-as $env:ANDROID_PACKAGE mkdir files/unic-v2/invite-e2e
+if ($LASTEXITCODE) { throw "Android gate unavailable" }
+"observe" | adb -s $env:ANDROID_DEVICE shell -T run-as $env:ANDROID_PACKAGE tee files/unic-v2/invite-e2e/armed
+if ($LASTEXITCODE) { throw "Android gate write failed" }
+python -B e2e/run.py doctor lan-invite automatic --lab-ready
+```
+
+5. Start both clients, keep Android foreground and run the selected case
+   within the 90-second probe gate. Example for one prepared pair
+   `python -B e2e/run.py run lan-invite automatic --lab-ready`.
+   The flag confirms actual ownership of the reservation, device permissions
+   and isolation. Verify fingerprints before each approval. Follow prompts.
+   Bring Android history to the foreground for paste checks.
+6. The client checks the Windows AF_UNIX peer PID on every request. Require
+   `lan_direct` after approval. After denial, cancellation or removal, the
+   driver observes 16 seconds without LAN authorization, then requires a
+   fresh `p2p` receipt and a matching Android paste over the surviving path.
+   Reject fallback on the first delivery and any LAN use after revocation.
+   Observe five seconds for duplicate records. Preserve the two independent
+   attempts, including any initial failure. Stop only the lab clients,
+   retire used profiles and release the resource. Other invitation fault
+   and lifecycle cases currently use the Mac driver.
+
+### Isolated Engine checks on Windows and an AOSP emulator
+
+Use [invite_avd.py](invite_avd.py) only with a disposable lab controller
+under a DevLoop reservation or local resource job. This is a protocol
+subset of the six invitation cases. Keep the native runs separate.
+
+Build the [worker](../../engine/invite_avd_e2e_test.go) twice with
+`CGO_ENABLED=0 GOARCH=amd64 GOOS=<windows or linux> go test -c -tags unic_e2e -o <output> ./engine`.
+The static Linux worker runs inside the x86_64 AOSP guest under ADB.
+Run both with `UNIC_AVD_WORKER=1`, `-test.run=^TestInviteAVDWorker$` and
+a private stdin/stdout pipe. Never capture those pipes in test logs.
+Call `scenario(case, commands, configs, result)` with the desktop first,
+then the guest. Each command starts a fresh worker. Each config supplies
+the actual `Name`, `Index` and host `Prefix` of one end of a dedicated
+private /30. Keep the link isolated and remove it on exit.
+
+The lab supplies interface observations through the host hook. The builtin
+Tailcat plugin uses the test TCP network with 35 ms per write to model a
+slower overlay over the same wire. Both transport probes still run.
+A P2P win fails a required LAN delivery even if content arrives.
+The guest and host each check one stable peer and automatic review.
+The guest checks received bytes and record counts. This does not exercise
+the production overlay, OS network selection, APK, UI or native clipboard.
+
+### One-sided restoration
+
+Use the isolated invitation setup above with `observe` on both builds. Select `python3 -B e2e/run.py run lan-invite reauthorize --lab-ready` on Windows or macOS with Android. Follow the prompts. Approve the original LAN invitation, then remove only the desktop LAN path. Keep Android history visible while the driver confirms Tailcat delivery and checks that removal prevents LAN delivery. Open Pending on both devices without requesting restoration. Wait for the fresh review, approve on desktop first, then Android. The driver preserves both approval traces, requires unchanged peer and Tailcat revisions and verifies another LAN delivery. Do not reuse a personal profile.

@@ -1,8 +1,12 @@
 package main
 
 import (
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/uniclipboard/unic/internal/desktopkeys"
+	config "github.com/uniclipboard/unic/internal/localconfig"
 
 	"github.com/egoist/mygo/ui"
 
@@ -15,12 +19,38 @@ import (
 // the actual renderer with semantic controls, without native windows or secrets.
 func scenarioSetupPages(t *testing.T) {
 	eachGUITheme(t, func(t *testing.T, dark bool) {
+		if runtime.GOOS == "darwin" {
+			for _, tc := range []struct {
+				name string
+				keys []string
+				want string
+			}{
+				{"default", nil, "⌃⌘V"}, {"custom", []string{"alt+f8"}, "⌥F8"}, {"disabled", []string{}, ""}, {"hold", []string{"hold:alt:2s"}, "长按 ⌥ 2 秒"},
+			} {
+				t.Run("accessibility-"+tc.name, func(t *testing.T) {
+					cfg := config.Default().Desktop
+					if tc.keys != nil {
+						cfg.Shortcuts = map[string][]string{desktopkeys.TogglePanel: tc.keys}
+					}
+					m := setupui.Model{Stage: "accessibility", AccessibilityGranted: true, Language: "zh-CN", Shortcuts: setupui.HintsFor(cfg, "zh-CN")}
+					fields := setupui.Fields{}
+					view := ui.NewTesterWith(func() { setupui.Render(m, &fields, setupui.Actions{}) }, 640, 560, ui.TesterOptions{Dark: dark})
+					proof.Capture(t, view)
+					if m.Shortcuts.Panel != tc.want || (tc.want != "" && !view.HasExactText(tc.want)) || (tc.want == "" && view.HasExactText("打开快捷面板")) {
+						t.Fatalf("unexpected setup hint for %s: %q", tc.name, view.Texts())
+					}
+				})
+			}
+		}
 		for _, stage := range []string{"welcome", "welcome-detecting", "welcome-none", "welcome-error", "confirm", "invalid", "password", "conflict", "credentials", "import", "verify", "stopping", "complete", "complete-retry", "partial", "cancelled", "failed"} {
 			t.Run(stage, func(t *testing.T) {
 				fields := setupui.Fields{}
 				count := 0
 				action := func() { count++ }
 				model := setupui.Model{Stage: stage, Source: "/synthetic/v1", Found: true, Progress: v1migration.Progress{Stage: stage, Processed: 3, Total: 5}, Report: v1migration.Report{Status: stage, Total: 5, Imported: 2, Skipped: 1, Failed: 1, MissingParts: 2, Verified: 3, VerificationFailed: 1}}
+				if runtime.GOOS == "darwin" {
+					model.Shortcuts = setupui.HintsFor(config.Default().Desktop, "zh-CN")
+				}
 				if strings.HasPrefix(stage, "welcome-") {
 					model.Stage = "welcome"
 				}

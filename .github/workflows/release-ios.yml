@@ -25,17 +25,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    runs-on: xcode-27
-    environment: mobile-ios
-    timeout-minutes: 50
+  resolve-source:
+    runs-on: ubuntu-24.04
     outputs:
       source_sha: ${{ steps.source.outputs.source_sha }}
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      EXPO_NO_TELEMETRY: '1'
-      UNIC_MOBILE_VARIANT: production
-      UNIC_MOBILE_RELEASE_PLATFORM: ios
     steps:
       - name: Resolve release source
         id: source
@@ -58,9 +51,37 @@ jobs:
             fi
           fi
           printf 'source_sha=%s\n' "$source" >> "$GITHUB_OUTPUT"
+
+  release-gate:
+    needs: resolve-source
+    if: inputs.publish
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      source_sha: ${{ needs.resolve-source.outputs.source_sha }}
+
+  build:
+    needs: [resolve-source, release-gate]
+    if: >-
+      needs.resolve-source.result == 'success' && !cancelled() &&
+      (needs.release-gate.result == 'success' ||
+       (needs.release-gate.result == 'skipped' && !inputs.publish))
+    runs-on: xcode-27
+    environment: mobile-ios
+    timeout-minutes: 50
+    outputs:
+      source_sha: ${{ needs.resolve-source.outputs.source_sha }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      EXPO_NO_TELEMETRY: '1'
+      UNIC_MOBILE_VARIANT: production
+      UNIC_MOBILE_RELEASE_PLATFORM: ios
+    steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ steps.source.outputs.source_sha }}
+          ref: ${{ needs.resolve-source.outputs.source_sha }}
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
@@ -220,6 +241,7 @@ jobs:
       - name: Upload to App Store Connect (TestFlight)
         if: inputs.publish
         env:
+          SOURCE_SHA: ${{ needs.resolve-source.outputs.source_sha }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
@@ -227,6 +249,7 @@ jobs:
         run: |
           : "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_PRIVATE_KEY:?}"
           umask 077
+          test "$(jq -er .source_sha dist/mobile-ios/candidate.json)" = "$SOURCE_SHA"
           export API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/unic-app-store-connect"
           mkdir -p "$API_PRIVATE_KEYS_DIR"
           key="$API_PRIVATE_KEYS_DIR/AuthKey_$ASC_KEY_ID.p8"

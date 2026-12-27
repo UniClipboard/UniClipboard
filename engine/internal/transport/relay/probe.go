@@ -6,6 +6,7 @@ import (
 
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/wire"
+	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
@@ -39,8 +40,8 @@ func (s *send) retryProbe(ctx context.Context) bool {
 	return true
 }
 
-// At most one verified probe is used. A replaced session may retry an
-// unacknowledged probe within the original deadline and offer budget.
+// Only negotiation may retry. Once a probe write starts, neither an error
+// nor a lost acknowledgement proves the peer did not receive the chunk.
 func (s *send) probe(parent, httpCtx context.Context, workers int) (bool, string) {
 	for !s.eligible() {
 		select {
@@ -57,8 +58,9 @@ func (s *send) probe(parent, httpCtx context.Context, workers int) (bool, string
 		case <-s.Wake:
 		default:
 		}
-		err := s.open(ctx)
-		if err != nil {
+		if receipt, err := s.open(ctx); receipt != "" {
+			return false, receipt
+		} else if err != nil {
 			if s.retryProbe(ctx) {
 				continue
 			}
@@ -70,23 +72,24 @@ func (s *send) probe(parent, httpCtx context.Context, workers int) (bool, string
 			}
 			return false, ""
 		}
-		qualified, replaced, receipt := s.tryProbe(ctx, httpCtx, workers)
-		if qualified {
-			return true, ""
+		qualified, receipt := s.tryProbe(ctx, httpCtx, workers)
+		if !qualified {
+			// A terminal receipt can race with a failed write or session closure.
+			if receipt == "" {
+				receipt = s.probeReceipt()
+			}
+			s.Close()
 		}
-		s.Close()
-		if !replaced || !s.retryProbe(ctx) {
-			return false, receipt
-		}
+		return qualified, receipt
 	}
 }
 
-func (s *send) tryProbe(ctx, httpCtx context.Context, workers int) (bool, bool, string) {
+func (s *send) tryProbe(ctx, httpCtx context.Context, workers int) (bool, string) {
 	// Check a receipt already queued by the old session before rebinding.
 	select {
 	case <-s.Done:
 		if status := s.Poll(); status != "" {
-			return false, false, Receipt(status)
+			return false, Receipt(status)
 		}
 		s.Bind()
 	default:
@@ -94,49 +97,90 @@ func (s *send) tryProbe(ctx, httpCtx context.Context, workers int) (bool, bool, 
 			s.Bind()
 		}
 	}
-	s.merge(s.offer.HaveBitmap)
-	state := s.chunks.Snapshot()
-	if relaycrypto.CountBits(state.Verified, s.chunks.count) == s.chunks.count {
-		return false, false, rpc.ReceiptRemoteReceived
+	have, err := relaycrypto.DecodeBitmap(s.offer.HaveBitmap, s.chunks.count)
+	if err != nil {
+		return false, ""
 	}
-	index := s.selectChunk(state)
+	if relaycrypto.CountBits(have, s.chunks.count) == s.chunks.count {
+		return false, s.waitReplayReceipt(ctx)
+	}
+	s.chunks.merge(have)
+	index := s.selectChunk(s.chunks.Snapshot())
 	if index < 0 {
-		return false, false, ""
+		return false, ""
 	}
-	started, ok := s.writeProbe(ctx, index)
-	if !ok {
-		return false, false, ""
+	for !s.BindRecords() {
+		if receipt := s.probeReceipt(); receipt != "" {
+			return false, receipt
+		}
+		s.Close()
+		if !s.retryProbe(ctx) {
+			return false, ""
+		}
+		s.Bind()
+	}
+	started := time.Now()
+	if s.write(ctx, index) != nil {
+		return false, ""
 	}
 	for {
 		select {
 		case ack, open := <-s.Records:
 			if !open {
-				return false, true, ""
+				return false, ""
 			}
-			s.merge(ack.HaveBitmap)
-			switch ack.Status {
-			case wire.RelayChunkAckCompleted:
-				return false, false, rpc.ReceiptRemoteReceived
-			case wire.RelayChunkAckDiscarded:
-				return false, false, rpc.ReceiptRemoteDiscarded
+			if receipt := s.recordChunkAck(ack); receipt != "" {
+				return false, receipt
 			}
 			if ack.Index != index {
 				continue
 			}
 			if ack.Status != wire.RelayChunkAckRecorded {
-				return false, false, ""
+				return false, ""
 			}
 			elapsed := time.Since(started)
 			s.chunks.VerifyChunk(index)
 			s.hybrid = true
 			s.progress(nil)
-			return s.qualifies(httpCtx, index, elapsed, workers), false, ""
+			return s.qualifies(httpCtx, index, elapsed, workers)
 		case <-s.recordsClosed:
-			return false, true, ""
+			return false, ""
 		case <-ctx.Done():
-			return false, false, ""
+			return false, ""
 		}
 	}
+}
+
+// A replayed commit can arrive after the offer. Keep HTTP active while
+// waiting for a clip acknowledgement within the original probe budget.
+func (s *send) waitReplayReceipt(ctx context.Context) string {
+	if s.Ack == nil {
+		return ""
+	}
+	select {
+	case status := <-s.Ack:
+		return Receipt(status)
+	case <-s.Done:
+	case <-ctx.Done():
+	}
+	return ""
+}
+
+func (s *send) recordChunkAck(ack plugin.RelayChunkAck) string {
+	s.merge(ack.HaveBitmap)
+	if ack.Status == wire.RelayChunkAckDiscarded {
+		return rpc.ReceiptRemoteDiscarded
+	}
+	return ""
+}
+
+// Older receivers can report a completed chunk set before the receive
+// commits. Only a clip acknowledgement can establish remote receipt.
+func (s *send) probeReceipt() string {
+	if receipt := s.drain(); receipt != "" {
+		return receipt
+	}
+	return Receipt(s.Poll())
 }
 
 // Prefer an idle missing chunk, then an in-flight chunk, then a committed
@@ -164,49 +208,36 @@ func (s *send) selectChunk(state Snapshot) int {
 	return best
 }
 
-func (s *send) writeProbe(ctx context.Context, index int) (time.Time, bool) {
-	for {
-		if s.BindRecords() {
-			started := time.Now()
-			if s.write(ctx, index) == nil {
-				return started, true
-			}
-		}
-		s.Close()
-		if !s.retryProbe(ctx) {
-			return time.Time{}, false
-		}
-		s.Bind()
-	}
-}
-
 // Re-evaluate a still-fresh verified probe without uploading another chunk.
-func (s *send) qualifies(ctx context.Context, index int, elapsed time.Duration, workers int) bool {
+func (s *send) qualifies(ctx context.Context, index int, elapsed time.Duration, workers int) (bool, string) {
 	fresh := time.NewTimer(probeTimeout)
 	tick := time.NewTicker(25 * time.Millisecond)
 	defer tick.Stop()
 	defer fresh.Stop()
 	if s.faster(index, elapsed, workers) {
-		return true
+		return true, ""
 	}
 	for {
 		select {
 		case <-ctx.Done():
-			return false
+			return false, ""
 		case <-fresh.C:
-			return false
+			return false, ""
 		case <-s.recordsClosed:
+			if receipt := s.probeReceipt(); receipt != "" {
+				return false, receipt
+			}
 			s.Close()
 			if ctx.Err() != nil || !s.waitSession(ctx, chunkReceipt) {
-				return false
+				return false, ""
 			}
 			s.Bind()
 			if !s.BindRecords() {
-				return false
+				return false, ""
 			}
 		case <-tick.C:
 			if s.faster(index, elapsed, workers) {
-				return true
+				return true, ""
 			}
 		}
 	}

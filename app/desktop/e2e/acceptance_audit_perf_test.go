@@ -184,7 +184,11 @@ func scenarioAuditPerfCueBackground(t *testing.T) {
 	normal.waitGone("gui", gui.PID)
 	normal.waitRole("helper")
 	normal.waitRole("quick-panel")
-	time.Sleep(1300 * time.Millisecond) // Stay clear of the GUI-exit sample boundary.
+	// The service confirms GUI exit on its own sampling clock. A short
+	// standalone Cue can otherwise start and finish before that observation.
+	beforeCue := normal.waitActiveBackground()
+	snapshots["normal_background_before_cue"] = beforeCue
+	assertBackgroundRoles(t, beforeCue.BackgroundWindow, "active", []string{"system.unicd", "system.helper", "system.quick_panel"}, nil)
 	backgroundCueStarted := time.Now()
 	backgroundCue := normal.launch("unic-desktop", "--role", "cue")
 	backgroundCueID := normal.waitRole("cue")

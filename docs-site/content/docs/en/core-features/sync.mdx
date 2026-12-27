@@ -94,17 +94,17 @@ Below is Arch Linux Wayland receiving `release-notes.md` and `#2563EB` from Wind
 
 On macOS, Unic automatically skips history and sync when it detects a concealment marker from the source app (such as a password manager), while keeping the item available for local paste.
 
-Incoming items write straight to the macOS system clipboard so `⌘V` pastes immediately. Press `⌘ ⌃ V` anytime to search and paste older items from the [Quick Panel](./quick-panel).
+Incoming items write straight to the macOS system clipboard so `⌘V` pastes immediately. Press `⌃⌘V` anytime to search and paste older items from the [Quick Panel](./quick-panel).
 
 ![Mixed content types and per-target delivery status in the desktop history view](/images/docs/core-features/sync-history-status.png)
 
 </Tab>
 <Tab value="iOS Mobile">
 
-Because iOS suspends background apps and limits silent clipboard reads, combine these three workflows (see [iOS Highlights](./mobile#ios-highlights) for full steps):
+Because iOS suspends background apps and limits silent clipboard reads, choose a workflow for your iOS version (see [iOS Highlights](./mobile#ios-highlights) for full steps):
 
-- **Sync while typing ([Unic Keyboard](./mobile#ios-highlights))**: Switch to the Unic keyboard in any text field to insert local history; turn on **Allow Full Access** to capture new copies and receive items from your computer live while the keyboard is open.
-- **Send without copying**. Tap **Share → Unic** in Safari, Photos or Files. Choose the paired devices and tap the send button. Check each result in the [share sheet](./mobile#ios-highlights).
+- **Sync while typing ([Unic Keyboard](./mobile#ios-highlights))**: On iOS 16.4 or later, switch to the Unic keyboard to insert saved text and links. Turn on **Allow Full Access** to capture new copies and receive items from your computer live while the keyboard is open.
+- **Send without copying**. On iOS 16.4 or later, tap **Share → Unic** in Safari, Photos or Files. Choose the paired devices and tap the send button. Check each result in the [share sheet](./mobile#ios-highlights).
 - **Receive while locked**: Enable [Hybrid Relay](./hybrid-relay) so desktop copies stage encrypted while your iPhone is locked and pull automatically when you reconnect.
 
 </Tab>
@@ -190,7 +190,7 @@ To send a file batch larger than the cross-network limit (100 MiB):
 
 1. Copy the files on Desktop, right-click the history entry, and select **Send to** (on Mobile, pick files and open the **Send to** sheet).
 2. Choose a paired device on the same LAN.
-3. Both devices must enable and approve LAN Direct. New pairing-code or ticket pairings can grant LAN access at the same time; use **Nearby Devices** only if LAN approval is missing.
+3. Both devices must enable and approve LAN Direct. You can grant access when pairing by code or ticket. Already paired devices can also use [an automatic invitation or nearby discovery](./devices#enable-lan-direct-for-paired-devices).
 4. LAN Direct stays strictly on your local network—if it cannot connect, the send fails instead of pushing large files over DERP or Hybrid Relay.
 
 ## Folders

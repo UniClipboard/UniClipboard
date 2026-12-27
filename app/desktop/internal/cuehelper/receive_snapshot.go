@@ -1,4 +1,4 @@
-package cue
+package cuehelper
 
 import (
 	"fmt"
@@ -80,7 +80,7 @@ func ReceiveSnapshotFromOperation(op engine.Operation, peerName string) (Receive
 	}, true
 }
 
-func formatReceiveTitle(lang string, r *ReceiveSnapshot) string {
+func FormatReceiveTitle(lang string, r *ReceiveSnapshot) string {
 	if r == nil {
 		return ""
 	}
@@ -123,7 +123,7 @@ func formatReceiveTitle(lang string, r *ReceiveSnapshot) string {
 	}
 }
 
-func formatReceiveBadgeText(lang string, r *ReceiveSnapshot) string {
+func FormatReceiveBadgeText(lang string, r *ReceiveSnapshot) string {
 	if r == nil {
 		return ""
 	}
@@ -141,7 +141,7 @@ func formatReceiveBadgeText(lang string, r *ReceiveSnapshot) string {
 	}
 }
 
-func formatReceiveBytesText(lang string, r *ReceiveSnapshot) string {
+func FormatReceiveBytesText(lang string, r *ReceiveSnapshot) string {
 	if r == nil {
 		return ""
 	}

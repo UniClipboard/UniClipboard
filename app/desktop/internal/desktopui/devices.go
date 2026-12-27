@@ -99,6 +99,10 @@ func deviceSectionCard(k desktopkit.Kit) ui.Element {
 	return card
 }
 
+func deviceRowDivider(k desktopkit.Kit) style.Attr {
+	return style.Of(style.BorderWidth(1, 0, 0, 0), style.BorderColor(k.Color("separator-border")))
+}
+
 func deviceSubCard(k desktopkit.Kit) ui.Element {
 
 	return ui.Column().Style(style.Padding(14, 16), style.Radius(12), style.Gap(12), style.Background(deviceInspectorCardBg(k)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k)))
@@ -698,7 +702,7 @@ func statusPillColors(k desktopkit.Kit, tone desktopkit.StatusTone) (bg, fg, dot
 	case desktopkit.StatusCritical:
 		return k.Color("notification-error-background"), k.Color("notification-error-foreground"), k.Color("notification-error-foreground")
 	default:
-		return k.Color("background-tertiary-default"), k.Color("text-secondary"), k.Color("text-tertiary")
+		return k.Color("background-tertiary-default"), k.ControlInk(), k.Color("text-tertiary")
 	}
 }
 
@@ -885,7 +889,7 @@ func (d *viewState) devicesBack(singlePane bool) {
 }
 
 // devicesWorkspace builds the Device Management workspace for the unified shell.
-func (d *viewState) devicesWorkspace(k desktopkit.Kit, leading, trailing func()) workspaceView {
+func (d *viewState) devicesWorkspace(k desktopkit.Kit) workspaceView {
 	c := ui.Current()
 	d.ensureDeviceSelection()
 
@@ -896,14 +900,6 @@ func (d *viewState) devicesWorkspace(k desktopkit.Kit, leading, trailing func())
 		return d.deviceDetailOpen
 	}
 	showRoster := func() bool { return logicalWidth() < desktopkit.SinglePaneWidth && !detailOpen() }
-
-	hostLeadingW, hostTrailingW := d.hostLeadingW, d.hostTrailingW
-	if trailing != nil && hostTrailingW <= 0 {
-		hostTrailingW = 144
-	}
-	if leading != nil && hostLeadingW <= 0 {
-		hostLeadingW = 144
-	}
 
 	summaryText := d.deviceWorkspaceSubtitle
 
@@ -922,41 +918,9 @@ func (d *viewState) devicesWorkspace(k desktopkit.Kit, leading, trailing func())
 				d.devicesSidebar(k, true)
 			},
 			Toolbar: func() {
-				type refreshState struct{ busy, disabled, compact bool }
-				ui.DynamicOn(func() refreshState {
-					d.viewRevision().Get()
-					compact := desktopkit.ToolbarLayoutWithHost(c, scale, 0, hostLeadingW, hostTrailingW).Compact
-					return refreshState{d.refreshingDevices && d.refreshingDeviceID == "", d.refreshingDevices || d.live.showBusy(), compact}
-				}, func(state refreshState) {
-					refreshLabel := d.tr("刷新状态")
-					refreshBusy := state.busy
-					if refreshBusy {
-						refreshLabel = d.tr("检测中…")
-					}
-					refreshDisabled := state.disabled
-					if state.compact {
-						k.ToolbarIconButton(desktopkit.ToolbarIconButtonProps{
-							Icon:     desktopkit.IconRetry,
-							Label:    refreshLabel,
-							Tooltip:  refreshLabel,
-							Busy:     refreshBusy,
-							Disabled: refreshDisabled,
-						}).Key("refresh-devices").OnClick(func() {
-							defer d.publishView()
-							d.refreshLiveDevices("")
-						})
-					} else {
-						k.Button(refreshLabel, desktopkit.ButtonProps{
-							Variant:  desktopkit.Subtle,
-							Size:     desktopkit.SizeSmall,
-							Icon:     desktopkit.IconRetry,
-							Disabled: refreshDisabled,
-						}).Key("refresh-devices").OnClick(func() {
-							defer d.publishView()
-							d.refreshLiveDevices("")
-						})
-					}
-				})
+				d.refreshToolbarButton(k, "refresh-devices", d.tr("刷新状态"), func() (bool, bool) {
+					return d.refreshingDevices && d.refreshingDeviceID == "", d.refreshingDevices || d.live.showBusy()
+				}, func() { defer d.publishView(); d.refreshLiveDevices("") })
 				k.Button(d.tr("添加设备"), desktopkit.ButtonProps{
 					Variant: desktopkit.Primary,
 					Size:    desktopkit.SizeSmall,
@@ -1129,7 +1093,7 @@ func (d *viewState) localDeviceDetail(k desktopkit.Kit, v *device, width float32
 					})
 				})
 
-				ui.Row().Key("id-box").Style(style.Padding(10, 13), style.Radius(10), style.Gap(10), style.Align(style.Center), style.Background(deviceInspectorCardBg(k)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k))).Children(func() {
+				ui.Row().Key("id-box").Style(style.Padding(10, 0), style.Gap(10), style.Align(style.Center), deviceRowDivider(k)).Children(func() {
 					k.Text(v.deviceID, desktopkit.TextProps{Role: desktopkit.RoleCallout, Monospace: true, Truncate: true}).Key("id").Style(style.Grow(1)).Style(style.MinWidth(0))
 
 					d.inlineBadge(k, "Ed25519", desktopkit.StatusNeutral)
@@ -1224,6 +1188,19 @@ func (d *viewState) trustedDeviceDetail(k desktopkit.Kit, v *device) {
 		deviceSectionCard(k).Style(style.Gap(12)).Children(func() {
 			deviceSectionHeader(k, fmt.Sprintf(d.tr("同步路径 (%d)"), len(auth)), d.tr("单路径开关控制是否暂停该路径；策略仅控制本机自动同步与接收，手动发送不受限制。"), func() { d.trustedDevicePathsHeader(auth, v, k, busy, unbound) })
 
+			if d.live != nil && pendEntry == nil {
+				if a := v.lanRestoreAction(); a.LANAction != "" {
+					label, notice := d.tr("重新允许接收恢复请求"), d.tr("已允许对方再次发起恢复请求。")
+					id, client := v.id, d.live.client
+					k.Button(label, desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: busy}).Key("restore-lan").OnClick(func() {
+						if d.live == nil || d.live.busy {
+							return
+						}
+						defer d.publishView()
+						d.mutate(func(ctx context.Context) error { _, err := client.Approve(ctx, id, a); return err }, notice)
+					})
+				}
+			}
 			if len(auth) == 0 {
 				deviceSubCard(k).Style(style.Align(style.Center), style.Gap(8)).Children(func() { d.trustedDeviceEmptyPaths(k, busy, unbound, v) })
 			} else {
@@ -1278,8 +1255,8 @@ func (d *viewState) trustedDeviceBinding(b deviceBinding, auth []deviceBinding, 
 	expanded := d.bindingExpanded(b, len(auth))
 	customized := !isDefaultBindingPolicy(b.policy)
 
-	ui.Column().Key("path-"+b.id).Style(style.Radius(12), style.Background(deviceInspectorCardBg(k)), style.BorderWidth(1), style.BorderColor(deviceCardBorder(k)), style.Overflow(style.Clip)).Children(func() {
-		ui.Row().Key("head").Style(style.Padding(12, 14), style.Gap(8), style.Align(style.Center)).Children(func() {
+	ui.Column().Key("path-"+b.id).Style(deviceRowDivider(k), style.Overflow(style.Clip)).Children(func() {
+		ui.Row().Key("head").Style(style.Padding(12, 2), style.Gap(8), style.Align(style.Center)).Children(func() {
 			toggle := ui.ButtonBase().Key("toggle-expand").Label(d.tr("展开或收起同步策略")+" "+d.channelDisplayName(b.instanceID)).
 				Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Start)).
 				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
@@ -2634,11 +2611,21 @@ func (d *viewState) lanApprovalTrustedInline(k desktopkit.Kit, p pendingDevice, 
 	ui.Row().Key("lan-trusted-inline").Style(style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
 		ui.Column().Key("meta").Style(style.Gap(4), style.Grow(1), style.MinWidth(200)).Children(func() {
 			ui.Row().Key("title-row").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-				k.Text(d.tr("允许这台设备在同一局域网内直接同步吗？"), desktopkit.TextProps{Emphasized: true})
+				title := d.tr("允许这台设备在同一局域网内直接同步吗？")
+				if snapshot.LANRequestRestore {
+					title = d.tr("恢复局域网直连")
+				}
+				k.Text(title, desktopkit.TextProps{Emphasized: true})
 				d.statusPill(k, d.tr("已信任设备"), desktopkit.StatusPositive)
 			})
 			sub := p.name
-			if snapshot.HasTailcatPath(engineapi.BindingAuthorized) {
+			if snapshot.LANRequestRestore && snapshot.LANRequestExpiresMS == 0 {
+				sub += " · " + d.tr("对端不可达，正在等待重连")
+			} else if snapshot.LANRequestRestore {
+				sub += " · " + d.tr("允许后将更新局域网授权，跨网络同步保持不变。")
+			} else if snapshot.LANRequestAutomatic {
+				sub += " · " + d.tr("跨网络同步不变。拒绝后不会再自动邀请。")
+			} else if snapshot.HasTailcatPath(engineapi.BindingAuthorized) {
 				sub += " · " + d.tr("已允许跨网络同步。现有权限保持不变。")
 			}
 			k.Text(sub, footnote)
@@ -2647,7 +2634,7 @@ func (d *viewState) lanApprovalTrustedInline(k desktopkit.Kit, p pendingDevice, 
 			deviceQuietDangerButton(k, d.tr("拒绝"), busy).OnClick(func() {
 				submit(reviewDecision(snapshot, false, false), d.tr("已拒绝授权请求"))
 			})
-			deviceApproveButton(k, d.tr("允许局域网直连"), busy).OnClick(func() {
+			deviceApproveButton(k, d.tr("允许局域网直连"), busy || (snapshot.LANRequestRestore && snapshot.LANRequestExpiresMS == 0)).OnClick(func() {
 				submit(snapshot.LANDecision("allow", true, false), d.tr("已提交授权选择"))
 			})
 		})
@@ -2800,4 +2787,15 @@ func reviewDecision(p api.PendingPeer, allow, cross bool) api.Approval {
 		scope = lanScopeBoth
 	}
 	return api.Approval{PairingScope: scope, Fingerprint: p.Fingerprint, Revision: p.Revision, Bindings: slices.Clone(p.Bindings)}
+}
+
+func (v device) lanRestoreAction() api.Approval {
+	if v.lanRearmID != "" {
+		for _, b := range v.bindings {
+			if b.instanceID == string(engineapi.BackendTailcat) && b.state == "authorized" && b.syncEnabled {
+				return api.Approval{Revision: v.revision, LANAction: "rearm", LANRequestID: v.lanRearmID}
+			}
+		}
+	}
+	return api.Approval{}
 }

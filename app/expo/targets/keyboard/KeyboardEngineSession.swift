@@ -60,7 +60,6 @@ final class KeyboardEngineSession {
     var graceExpired: Bool
   }
 
-  private static let maxItems = 50
   private static let maxImages = 20
   private static let maxTextBytes = 4 * 1024 * 1024
   private static let maxCaptureImageBytes = 4 * 1024 * 1024
@@ -1098,39 +1097,13 @@ final class KeyboardEngineSession {
       }
     }
 
-    var listErr: NSError?
-    let recentJSON = eng.listKeyboardHistory(Self.maxItems, pinned: false, error: &listErr)
-    guard listErr == nil,
-          let recentData = recentJSON.data(using: .utf8),
-          let recentObj = try? JSONSerialization.jsonObject(with: recentData) as? [String: Any] else { return }
-
-    let historyRevision = (recentObj["history_revision"] as? String) ?? "0"
-    let recentItems = (recentObj["items"] as? [[String: Any]]) ?? []
-
-    var pinErr: NSError?
-    let pinnedJSON = eng.listKeyboardHistory(25, pinned: true, error: &pinErr)
-    let pinnedItems: [[String: Any]] = {
-      guard pinErr == nil,
-            let d = pinnedJSON.data(using: .utf8),
-            let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-            let arr = o["items"] as? [[String: Any]] else { return [] }
-      return arr
-    }()
-
-    var seen = Set<String>()
-    var merged: [[String: Any]] = []
-    for raw in recentItems {
-      if let id = raw["id"] as? String, !seen.contains(id) {
-        seen.insert(id)
-        merged.append(raw)
-      }
+    let page = try? KeyboardHistory.load { limit, pinned in
+      var error: NSError?
+      let json = eng.listKeyboardHistory(limit, pinned: pinned, error: &error)
+      if let error { throw error }
+      return json
     }
-    for raw in pinnedItems where merged.count < Self.maxItems + 15 {
-      if let id = raw["id"] as? String, !seen.contains(id) {
-        seen.insert(id)
-        merged.append(raw)
-      }
-    }
+    guard let page else { return }
 
     let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
     var items: [KeyboardClipItem] = []
@@ -1139,10 +1112,9 @@ final class KeyboardEngineSession {
     var imageCount = 0
     let fm = FileManager.default
 
-    for raw in merged {
+    for raw in page.items {
       guard engine === eng else { return }
-      guard items.count < Self.maxItems,
-            let id = raw["id"] as? String,
+      guard let id = raw["id"] as? String,
             let kind = raw["kind"] as? String else { continue }
 
       if let expiresAt = (raw["expires_at_ms"] as? NSNumber)?.int64Value, expiresAt > 0, expiresAt < nowMs {
@@ -1248,7 +1220,7 @@ final class KeyboardEngineSession {
     guard engine === eng else { return }
     store.saveSnapshot(
       items: items,
-      historyRevision: historyRevision,
+      historyRevision: page.revision,
       selfDeviceName: selfDeviceName,
       keepThumbs: keepThumbs,
       keepImages: keepImages

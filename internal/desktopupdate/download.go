@@ -31,7 +31,7 @@ type probeResult struct {
 
 // All successful probes read the same byte count. Total duration measures
 // effective throughput. Add time to first byte to favor responsive routes.
-func probe(ctx context.Context, address string, size int64) time.Duration {
+func probe(ctx context.Context, client *http.Client, address string, size int64) time.Duration {
 	const unavailable = time.Hour
 	req, err := archiveRequest(ctx, address)
 	if err != nil {
@@ -39,7 +39,7 @@ func probe(ctx context.Context, address string, size int64) time.Duration {
 	}
 	req.Header.Set("Range", "bytes=0-65535")
 	start := time.Now()
-	res, err := archiveClient.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return unavailable
 	}
@@ -61,7 +61,7 @@ func probe(ctx context.Context, address string, size int64) time.Duration {
 	return latency + time.Since(start)
 }
 
-func rankSources(ctx context.Context, urls []string, size int64) []string {
+func rankSources(ctx context.Context, client *http.Client, urls []string, size int64) []string {
 	if len(urls) < 2 {
 		return urls
 	}
@@ -70,7 +70,7 @@ func rankSources(ctx context.Context, urls []string, size int64) []string {
 	results := make([]probeResult, len(urls))
 	var group sync.WaitGroup
 	for i, address := range urls {
-		group.Go(func() { results[i] = probeResult{address, probe(ctx, address, size)} })
+		group.Go(func() { results[i] = probeResult{address, probe(ctx, client, address, size)} })
 	}
 	group.Wait()
 	slices.SortStableFunc(results, func(a, b probeResult) int { return cmp.Compare(a.score, b.score) })
@@ -81,18 +81,18 @@ func rankSources(ctx context.Context, urls []string, size int64) []string {
 	return ordered
 }
 
-func downloadArchive(ctx context.Context, stage *archiveStage, urls []string, digest string) error {
+func downloadArchive(ctx context.Context, client *http.Client, stage *archiveStage, urls []string, digest string) error {
 	if len(urls) == 0 {
 		return errManifest
 	}
 	ctx, cancel := context.WithTimeout(ctx, archiveDownloadTimeout)
 	defer cancel()
-	ordered := rankSources(ctx, urls, stage.limit)
+	ordered := rankSources(ctx, client, urls, stage.limit)
 	attempts := max(archiveAttempts, len(ordered))
 	for attempt := 0; ; attempt++ {
 		address := ordered[attempt%len(ordered)]
 		resumed := stage.size > 0
-		result := fetchArchive(ctx, stage, address)
+		result := fetchArchive(ctx, client, stage, address)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -105,7 +105,7 @@ func downloadArchive(ctx context.Context, stage *archiveStage, urls []string, di
 			if err := stage.reset(); err != nil {
 				return err
 			}
-			return fetchArchive(ctx, stage, address).err
+			return fetchArchive(ctx, client, stage, address).err
 		}
 		if result.err == nil {
 			result.err = errArchiveVerification
@@ -133,8 +133,6 @@ type archiveResult struct {
 	retry bool
 }
 
-var archiveClient = http.Client{CheckRedirect: checkUpdateRedirect}
-
 func archiveRequest(ctx context.Context, address string) (*http.Request, error) {
 	if !allowedURL(address) {
 		return nil, errors.New("invalid update archive URL")
@@ -153,7 +151,7 @@ func identityEncoding(res *http.Response) bool {
 	return encoding == "" || strings.EqualFold(encoding, "identity")
 }
 
-func fetchArchive(ctx context.Context, stage *archiveStage, address string) archiveResult {
+func fetchArchive(ctx context.Context, client *http.Client, stage *archiveStage, address string) archiveResult {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	timer := time.AfterFunc(archiveIdleTimeout, cancel)
@@ -165,7 +163,7 @@ func fetchArchive(ctx context.Context, stage *archiveStage, address string) arch
 	if stage.size > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", stage.size))
 	}
-	res, err := archiveClient.Do(req)
+	res, err := client.Do(req)
 	if errors.Is(err, errUnsafeUpdateRedirect) {
 		return archiveResult{err: errUnsafeUpdateRedirect}
 	}

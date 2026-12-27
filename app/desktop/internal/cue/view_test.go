@@ -9,6 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -23,7 +24,7 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 	if closeIconSVG() == nil {
 		t.Fatal("nil close icon svg")
 	}
-	for _, phase := range []ReceivePhase{ReceivePhaseReceiving, ReceivePhaseCompleted, ReceivePhaseFailed} {
+	for _, phase := range []cuehelper.ReceivePhase{cuehelper.ReceivePhaseReceiving, cuehelper.ReceivePhaseCompleted, cuehelper.ReceivePhaseFailed} {
 		if receiveStatusIconSVG(phase) == nil {
 			t.Fatalf("nil receive status svg for phase %v", phase)
 		}
@@ -31,11 +32,11 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 
 	scenarios := []struct {
 		name  string
-		state PillState
+		state cuehelper.PillState
 	}{
 		{
 			name: "single",
-			state: PillState{
+			state: cuehelper.PillState{
 				Shortcut: "Space",
 				Progress: 0.72,
 				Slot: &api.CueSlot{
@@ -49,7 +50,7 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 		},
 		{
 			name: "dual",
-			state: PillState{
+			state: cuehelper.PillState{
 				Shortcut: "Space",
 				Progress: 0.65,
 				Slot: &api.CueSlot{
@@ -64,7 +65,7 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 		},
 		{
 			name: "triple",
-			state: PillState{
+			state: cuehelper.PillState{
 				Shortcut: "Space",
 				Progress: 0.45,
 				Slot: &api.CueSlot{
@@ -80,11 +81,11 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 		},
 		{
 			name: "receive_determinate",
-			state: PillState{
+			state: cuehelper.PillState{
 				AnimTime: 0.4,
-				Receive: &ReceiveSnapshot{
+				Receive: &cuehelper.ReceiveSnapshot{
 					OperationID:   "op-det",
-					Phase:         ReceivePhaseReceiving,
+					Phase:         cuehelper.ReceivePhaseReceiving,
 					PeerName:      "MacBook Pro",
 					ContentKind:   "file",
 					FileCount:     1,
@@ -96,11 +97,11 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 		},
 		{
 			name: "receive_indeterminate",
-			state: PillState{
+			state: cuehelper.PillState{
 				AnimTime: 0.65,
-				Receive: &ReceiveSnapshot{
+				Receive: &cuehelper.ReceiveSnapshot{
 					OperationID:   "op-indet",
-					Phase:         ReceivePhaseReceiving,
+					Phase:         cuehelper.ReceivePhaseReceiving,
 					PeerName:      "iPad",
 					ContentKind:   "file",
 					FileCount:     3,
@@ -112,10 +113,10 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 		},
 		{
 			name: "receive_completed",
-			state: PillState{
-				Receive: &ReceiveSnapshot{
+			state: cuehelper.PillState{
+				Receive: &cuehelper.ReceiveSnapshot{
 					OperationID:   "op-done",
-					Phase:         ReceivePhaseCompleted,
+					Phase:         cuehelper.ReceivePhaseCompleted,
 					PeerName:      "MacBook Pro",
 					ContentKind:   "file",
 					FileCount:     1,
@@ -127,10 +128,10 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 		},
 		{
 			name: "receive_failed",
-			state: PillState{
-				Receive: &ReceiveSnapshot{
+			state: cuehelper.PillState{
+				Receive: &cuehelper.ReceiveSnapshot{
 					OperationID:   "op-fail",
-					Phase:         ReceivePhaseFailed,
+					Phase:         cuehelper.ReceivePhaseFailed,
 					PeerName:      "MacBook Pro",
 					ContentKind:   "directory",
 					BytesReceived: 55 << 20,
@@ -141,13 +142,13 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 		},
 		{
 			name: "morph_mid",
-			state: PillState{
+			state: cuehelper.PillState{
 				Shortcut: "Space",
 				Progress: 0.96,
 				MorphT:   0.52,
-				PrevRecv: &ReceiveSnapshot{
+				PrevRecv: &cuehelper.ReceiveSnapshot{
 					OperationID:   "op-morph",
-					Phase:         ReceivePhaseCompleted,
+					Phase:         cuehelper.ReceivePhaseCompleted,
 					PeerName:      "MacBook Pro",
 					ContentKind:   "file",
 					FileCount:     1,
@@ -225,8 +226,8 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 
 func TestRetainedPillProgressMorphAndActions(t *testing.T) {
 	const lang = "en"
-	recv := ReceiveSnapshot{OperationID: "inbound", Phase: ReceivePhaseReceiving, TotalBytes: 100, BytesReceived: 25, Fraction: .25}
-	start := PillState{Receive: &recv, Language: lang}
+	recv := cuehelper.ReceiveSnapshot{OperationID: "inbound", Phase: cuehelper.ReceivePhaseReceiving, TotalBytes: 100, BytesReceived: 25, Fraction: .25}
+	start := cuehelper.PillState{Receive: &recv, Language: lang}
 	state := ui.NewSignal(start)
 	var layoutID, cancelled, triggered, dismissed string
 	var bounds ui.Rect
@@ -265,8 +266,8 @@ func TestRetainedPillProgressMorphAndActions(t *testing.T) {
 	}
 
 	finished := progressed
-	finished.Phase = ReceivePhaseCompleted
-	morph := PillState{
+	finished.Phase = cuehelper.ReceivePhaseCompleted
+	morph := cuehelper.PillState{
 		Language: lang,
 		PrevRecv: &finished,
 		MorphT:   .5,
@@ -317,7 +318,7 @@ func TestHostActionsFollowTheDesktopLanguage(t *testing.T) {
 				t.Errorf("%s has no %s translation", title, lang)
 				continue
 			}
-			state := PillState{Language: lang, Slot: &api.CueSlot{CueID: "host", Actions: []api.CueActionItem{
+			state := cuehelper.PillState{Language: lang, Slot: &api.CueSlot{CueID: "host", Actions: []api.CueActionItem{
 				{Key: "primary", Kind: api.CueActionKindHostOpen, Title: title},
 				{Key: "secondary", Kind: api.CueActionKindHostOpen, Title: title},
 			}}}
@@ -339,7 +340,7 @@ func TestHostActionsFollowTheDesktopLanguage(t *testing.T) {
 
 func TestPluginActionTitleIsNotTranslated(t *testing.T) {
 	const title = "打开文件"
-	state := PillState{Language: "en", Slot: &api.CueSlot{CueID: "plugin", Actions: []api.CueActionItem{
+	state := cuehelper.PillState{Language: "en", Slot: &api.CueSlot{CueID: "plugin", Actions: []api.CueActionItem{
 		{Key: "plugin/open", Kind: api.CueActionKindPluginAction, PluginID: "plugin", Title: title},
 	}}}
 	w, h := WindowSize(state)
@@ -351,13 +352,13 @@ func TestPluginActionTitleIsNotTranslated(t *testing.T) {
 }
 
 func TestActionPillWidthFitsTranslatedTitles(t *testing.T) {
-	state := PillState{Slot: &api.CueSlot{CueID: "files", Actions: []api.CueActionItem{
+	state := cuehelper.PillState{Slot: &api.CueSlot{CueID: "files", Actions: []api.CueActionItem{
 		{Key: "reveal", Kind: api.CueActionKindHostOpen, Title: "在文件夹中显示"},
 		{Key: "file", Kind: api.CueActionKindHostOpen, Title: "打开文件"},
 	}}}
-	source := EstimatePillWidth(state)
+	source := cuehelper.EstimatePillWidth(state)
 	state.Language = "de"
-	if got := EstimatePillWidth(state); got <= source {
+	if got := cuehelper.EstimatePillWidth(state); got <= source {
 		t.Fatalf("German pill width %d does not grow past the source-title width %d", got, source)
 	}
 }

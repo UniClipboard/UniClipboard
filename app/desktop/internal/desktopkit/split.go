@@ -139,6 +139,8 @@ type SplitViewProps struct {
 	ReadToolbarLoading func() bool
 	// TitleLeading holds navigation controls immediately before the heading.
 	TitleLeading func()
+	// EnterWorkspace starts a paint-only transition on page changes.
+	EnterWorkspace bool
 	// ActivityRail renders a persistent leading workspace rail below a full-width
 	// unified top chrome bar (Solution A). When non-nil, the toolbar spans the entire
 	// window width so macOS traffic lights never cross a vertical divider, and the
@@ -241,6 +243,7 @@ type splitLayout struct {
 	sidebarWidth                                 float32
 	dockedWidth, overlayProgress, drawerProgress func() float32
 	trailingOpacity                              style.Attr
+	heading, sidebar, panes                      *ui.Animated
 }
 
 func (k Kit) SplitView(p SplitViewProps, body func()) ui.Element {
@@ -256,6 +259,7 @@ func (k Kit) SplitView(p SplitViewProps, body func()) ui.Element {
 		rootBg = k.activityRailSurface()
 	}
 	root := ui.Column().Style(style.Grow(1), style.MinHeight(0), style.AlignSelf(style.Stretch), style.Overflow(style.Clip), style.Background(rootBg), style.Align(style.Stretch))
+	layout.startEntry()
 	layout.startAnimations()
 	root.Children(layout.render)
 	return root
@@ -366,7 +370,7 @@ func (l *splitLayout) startAnimations() {
 		})
 		l.drawerProgress = pos.Get
 	}
-	l.trailingOpacity = ui.LiveOpacity(func() float32 { return max(0, 1-l.drawerProgress()*1.4) })
+	l.trailingOpacity = ui.LiveOpacity(func() float32 { return entryOpacity(l.heading) * max(0, 1-l.drawerProgress()*1.4) })
 }
 
 func (l *splitLayout) render() {
@@ -511,7 +515,7 @@ func (l *splitLayout) renderRailSidebar(overlayPanel bool) {
 		// Full-bleed header (e.g. ultra-narrow merged workspace strip).
 		p.SidebarHeader()
 	}
-	ui.Column().Key("split-sidebar-inner").Style(style.Grow(1), style.MinHeight(0), style.Padding(8, 0, 8, 8), style.Align(style.Stretch)).Children(p.Sidebar)
+	fadeEntry(ui.Column().Key("split-sidebar-inner"), l.sidebar).Style(style.Grow(1), style.MinHeight(0), style.Padding(8, 0, 8, 8), style.Align(style.Stretch)).Children(p.Sidebar)
 }
 
 func (l *splitLayout) renderClassicSidebarCaption(mode uint8) {
@@ -729,7 +733,7 @@ func (l *splitLayout) renderToolbarTitleControls(mode splitToolbarMode) {
 
 func (l *splitLayout) renderToolbarHeading(mode splitToolbarMode) {
 	p, k := l.props, l.kit
-	hd := ui.Row().Key("split-heading").Style(style.Gap(6), style.Align(style.Baseline), style.MinWidth(0), style.Shrink(1))
+	hd := fadeEntry(ui.Row().Key("split-heading"), l.heading).Style(style.Gap(6), style.Align(style.Baseline), style.MinWidth(0), style.Shrink(1))
 	if p.SearchCentered && !mode.compact {
 		hd.Style(style.MinWidth(68))
 	} else if p.SearchCentered && mode.compact && !mode.narrow {
@@ -804,7 +808,7 @@ func (l *splitLayout) renderPanes() {
 		if !l.unifiedTop {
 			l.renderToolbar()
 		}
-		ui.Row().Key("split-panes").Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Align(style.Stretch)).Children(func() {
+		l.enterPanes(ui.Row().Key("split-panes")).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Align(style.Stretch)).Children(func() {
 			if l.body != nil {
 				l.body()
 			}

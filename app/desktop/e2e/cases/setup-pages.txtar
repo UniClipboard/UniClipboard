@@ -3,6 +3,7 @@
 # Purpose: Exercise the production BoardUI setup renderer in light and dark.
 # Steps: Render welcome, detection error, confirmation, invalid source, passphrase, conflict, import, verification, stopping and each terminal result; activate primary and secondary actions.
 # Expected: Agreed welcome copy, masked input, separate progress phases and report counts, actionable errors, correct buttons and screenshots for each exercised view.
+#   macOS shows the configured opening shortcut once in the success card, including holds, and omits disabled shortcuts.
 # Forbidden: Native window launch, credential access, personal data access, partial results labeled complete, or missing view evidence.
 
 acceptance gui setup-pages

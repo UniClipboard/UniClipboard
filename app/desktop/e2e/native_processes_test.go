@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"image/png"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -127,6 +130,18 @@ func nativeProcessCommands() map[string]func(*desktopScenario, []string) error {
 			s.result.Screenshots = append(s.result.Screenshots, args[0]+".png")
 			s.result.Assertions = append(s.result.Assertions, "OS frame geometry and exact-window capture: "+args[0]+"; action="+action)
 			return nil
+		},
+		"role-queue-cue": func(s *desktopScenario, args []string) error {
+			if len(args) != 0 || s.name != "desktop-native-processes" || s.systemClipboard {
+				return errors.New("role-queue-cue requires the isolated native role profile")
+			}
+			return s.queueNativeCue()
+		},
+		"role-dismiss-cue": func(s *desktopScenario, args []string) error {
+			if len(args) != 0 || s.queuedCue == "" {
+				return errors.New("role-dismiss-cue requires a queued Cue")
+			}
+			return s.dismissNativeCue()
 		},
 		"role-checkpoint": func(s *desktopScenario, args []string) error {
 			if len(args) < 1 || len(args) > 2 || filepath.Base(args[0]) != args[0] ||
@@ -655,5 +670,74 @@ func (s *desktopScenario) nativeRoleCheckpoint(name string, expectPanelAbsent bo
 		return err
 	}
 	s.result.Assertions = append(s.result.Assertions, "native role checkpoint "+name+" verified distinct OS PIDs and private profile identity")
+	return nil
+}
+
+// Publish through the existing development endpoint on the isolated socket.
+// This path exercises the service slot and real panel visibility handoff.
+func (s *desktopScenario) queueNativeCue() error {
+	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
+	defer cancel()
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", s.client.Path)
+	}}
+	defer transport.CloseIdleConnections()
+	const payload = `{"text":"Synthetic action","actions":[{"key":"e2e.inspect","kind":"plugin_action","title":"Inspect","icon":"text"}]}`
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://localhost/v1/dev/cue", strings.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := transport.RoundTrip(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Body.Close() }()
+	var state api.CueState
+	if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&state) != nil || state.Slot == nil || state.Slot.CueID == "" {
+		return errors.New("service did not publish a synthetic Cue")
+	}
+	s.queuedCue = state.Slot.CueID
+	raw, err := s.roleCommand("helper", "cue-status")
+	if err != nil {
+		return err
+	}
+	var frame cuehelper.Status
+	if err := json.Unmarshal(raw, &frame); err != nil {
+		return fmt.Errorf("decode Cue status: %w", err)
+	}
+	if frame.Visible || frame.CueID != "" {
+		return errors.New("a Cue overlapped Quick Panel")
+	}
+	s.result.Assertions = append(s.result.Assertions, "Quick Panel suppressed the queued action")
+	return nil
+}
+
+func (s *desktopScenario) dismissNativeCue() error {
+	waitFrame := func(id string) error {
+		return s.waitFor(5*time.Second, func() bool {
+			raw, err := s.roleCommand("helper", "cue-status")
+			var frame cuehelper.Status
+			return err == nil && json.Unmarshal(raw, &frame) == nil && frame.Visible == (id != "") && frame.CueID == id
+		})
+	}
+	if err := waitFrame(s.queuedCue); err != nil {
+		return fmt.Errorf("Helper did not present the queued Cue: %w", err)
+	}
+	if _, err := s.roleCommand("cue", "probe"); err == nil {
+		return errors.New("Helper started a second Cue process")
+	}
+	if err := s.checkNativeBackground(); err != nil {
+		return err
+	}
+	if err := s.client.DismissCue(s.ctx, s.queuedCue); err != nil {
+		return err
+	}
+	if err := waitFrame(""); err != nil {
+		return fmt.Errorf("Helper kept a dismissed Cue: %w", err)
+	}
+	s.queuedCue = ""
+	s.result.Assertions = append(s.result.Assertions, "The original Helper presented and released the same service slot without a Cue process")
 	return nil
 }

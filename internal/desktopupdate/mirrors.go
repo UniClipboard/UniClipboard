@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -15,7 +16,7 @@ import (
 
 // Resolve at download time, including for cached update selections. No
 // mirror service failure can suppress the release-signed official sources.
-func (s downloadSources) resolve(ctx context.Context, base, version string, build int, a Artifact) []string {
+func (s downloadSources) resolve(ctx context.Context, client *http.Client, base, version string, build int, a Artifact) []string {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	var challenge [16]byte
@@ -27,7 +28,7 @@ func (s downloadSources) resolve(ctx context.Context, base, version string, buil
 		"sha256": {a.SHA256}, "nonce": {nonce},
 	}
 	address := strings.TrimRight(base, "/") + "/v1/desktop/mirrors.json?" + query.Encode()
-	signed, err := readSigned(ctx, address, 32<<10)
+	signed, err := readSigned(ctx, client, address, 32<<10)
 	if err != nil || !ed25519.Verify(s.mirrorKey, append([]byte("UniClipboard Desktop mirrors v1\x00"), signed.Payload...), signed.Signature) {
 		return s.fallbacks
 	}

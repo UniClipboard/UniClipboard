@@ -159,6 +159,9 @@ export type ApprovalScope = "lan" | "both";
 export interface EngineDevice {
   lan_request_id?: string;
   lan_request_expires_ms?: number;
+  lan_request_automatic?: boolean;
+  lan_request_restore?: boolean;
+  lan_rearm_id?: string;
   lan_request_sent?: boolean;
   id: string;
   name?: string;
@@ -399,6 +402,7 @@ export interface PickAndCommitFileResult {
 }
 
 export interface HostCapabilities {
+  auto_lan_review_v1?: boolean;
   read_formats: string[];
   write_formats: string[];
   read_files: boolean;

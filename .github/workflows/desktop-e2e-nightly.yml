@@ -55,7 +55,9 @@ jobs:
           persist-credentials: false
       - name: Install native display and recording dependencies
         timeout-minutes: 5
-        run: bash app/desktop/e2e/install-ubuntu-deps.sh
+        uses: ./tools/ci/pr_linux
+        with:
+          profile: desktop
       # Older source revisions can still be tested without requiring the new CI helper there.
       - uses: actions/checkout@v6
         if: ${{ inputs.source_sha != '' && inputs.source_sha != github.sha }}

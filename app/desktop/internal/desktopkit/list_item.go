@@ -135,7 +135,7 @@ func (k Kit) runList(st *ListState, r listRun) ui.Element {
 		st.activated, st.activatedB = row.id, true
 		st.notify()
 	})
-	e := scrollingIndicatorWithState(list.Element, st.scroll).Label(r.label)
+	e := k.scrollingIndicatorWithState(list.Element, st.scroll).Label(r.label)
 	st.observeList(e, list.ScrollTo, list.ScrollBy, list.Visible, r.onEvent, func() {
 		st.visible(len(rows), r.loaded, r.abs)
 	})

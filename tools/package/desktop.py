@@ -184,7 +184,6 @@ def locked_cli(metadata, manifest_path, target, development):
         metadata.get("cli_build_number"),
     ):
         raise ValueError("Desktop CLI lock mismatch")
-    native = check_cli_source(manifest, target, development)
     package = next(p for p in manifest["packages"] if p.get("target") == target)
     path = cli.checked_file(
         Path(manifest_path).parent, package["file"], package["sha256"]
@@ -194,9 +193,12 @@ def locked_cli(metadata, manifest_path, target, development):
     )
     if (
         package["integrity"] != actual
-        or package["binaries_sha256"] != native["binaries_sha256"]
+        or package["binaries_sha256"]
+        != manifest["target_manifests"][target]["binaries_sha256"]
     ):
         raise ValueError("CLI package integrity or target mismatch")
+    # A source mismatch can trigger AUR recovery only after integrity is established.
+    check_cli_source(manifest, target, development)
     return manifest, package, path
 
 
@@ -465,7 +467,7 @@ def stage(args):
             # Existing Windows Run values and Linux autostart files derive their key from mygo's previous name.
             linker += " -X github.com/egoist/mygo.packageIdentifier=UniClipboard"
         if not args.development:
-            linker += " -X github.com/egoist/mygo.production=1"
+            linker += " -X github.com/egoist/mygo.production=1 -X github.com/uniclipboard/unic/app/desktop/internal/appupdates.production=1"
         update_key = record.get("update_public_key", "")
         if update_key:
             if len(base64.b64decode(update_key, validate=True)) != 32:
@@ -479,6 +481,7 @@ def stage(args):
             [
                 "go", "run", "./app/desktop/build",
                 "-os", os_name, "-arch", arch,
+                *(["-tags", "mygo_updates"] if update_key else []),
                 "-ldflags", linker, "-out", payload,
             ]
         )

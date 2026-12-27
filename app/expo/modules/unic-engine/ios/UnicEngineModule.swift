@@ -593,6 +593,7 @@ public final class UnicEngineModule: Module {
   private func hostCapabilities(foreground: Bool) -> [String: Any] {
     let observe = clipboardReadAvailable ? "available" : "permission_required"
     return [
+      "auto_lan_review_v1": foreground,
       "read_formats": IOSClipboardFormats.read,
       "write_formats": IOSClipboardFormats.write,
       "read_files": true,

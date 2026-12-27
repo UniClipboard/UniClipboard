@@ -129,6 +129,7 @@ type deviceBinding struct {
 
 // device holds unified live and preview display state backed by Engine device/binding facts.
 type device struct {
+	lanRearmID        string
 	id                string
 	name              string
 	userName          string
@@ -345,7 +346,9 @@ func (d *viewState) view() ui.Element {
 		scale    float32
 	}
 	ui.Shortcut(ui.Cmd, ui.KeyQ, mygo.App.Quit)
-	return ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+	window := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill))
+	kit := desktopkit.For(false).WithScrollbarInput(window)
+	return window.Children(func() {
 		ui.DynamicOn(func() appearance {
 			revision.Get()
 			dark := c.Theme().Dark
@@ -355,13 +358,18 @@ func (d *viewState) view() ui.Element {
 			}
 			return appearance{system, dark, d.currentLanguage(), d.colors, zoomScale(d.zoomStep)}
 		}, func(theme appearance) {
-			k := desktopkit.Kit{Dark: theme.dark, Colors: theme.colors}
+			k := kit
+			k.Dark, k.Colors = theme.dark, theme.colors
 			ui.Watch(func() float32 { return c.Size().Get().Width }, func(width, _ float32) {
 				d.resizeWorkspace(width, theme.scale)
 			})
 			root := k.ScaledUiRoot(theme.scale, func() {
-				ui.DynamicOn(workspace.Get, func(_ workspaceLayout) {
-					d.renderWorkspace(k, theme.scale)
+				rail := desktopkit.NewRailPosition()
+				previous := workspace.Peek().page
+				ui.DynamicOn(workspace.Get, func(current workspaceLayout) {
+					enter := previous != current.page
+					previous = current.page
+					d.renderWorkspace(k, theme.scale, rail, enter)
 				})
 				d.deviceTaskSheet(k)
 				d.waylandShortcutSheet(k)
@@ -384,10 +392,10 @@ func (d *viewState) view() ui.Element {
 	})
 }
 
-func (d *viewState) renderWorkspace(k desktopkit.Kit, scale float32) {
+func (d *viewState) renderWorkspace(k desktopkit.Kit, scale float32, rail *ui.Animated, enter bool) {
 
 	d.bindWorkspaceKeys(scale)
-	d.renderWorkspaceShell(k)
+	d.renderWorkspaceShell(k, rail, enter)
 	d.tagSheet(k)
 	d.actionResultDialog(k)
 	d.aboutDialogs(k)
@@ -474,7 +482,7 @@ type workspaceView struct {
 	overlay func()
 }
 
-func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
+func (d *viewState) renderWorkspaceShell(k desktopkit.Kit, rail *ui.Animated, enter bool) {
 	if d.page != "plugins" {
 		d.leaveMarketplace()
 	}
@@ -485,7 +493,7 @@ func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
 	case "history":
 		ws = d.historyWorkspace(k, leading, trailing)
 	case "devices":
-		ws = d.devicesWorkspace(k, leading, trailing)
+		ws = d.devicesWorkspace(k)
 	case "plugins":
 		ws = d.pluginsWorkspace(k)
 	case "audit":
@@ -507,8 +515,9 @@ func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
 	ws.props.ToolbarTrailing = trailing
 	ws.props.HostLeadingWidth = d.hostLeadingW
 	ws.props.HostTrailingWidth = d.hostTrailingW
+	ws.props.EnterWorkspace = enter
 	ws.props.ActivityRail = func() {
-		d.renderActivityRail(k, false)
+		d.renderActivityRail(k, false, rail)
 	}
 	ws.props.ActivityRailHidden = d.ultraNarrow
 	ws.props.SidebarHidden = func() bool {
@@ -697,4 +706,28 @@ func (d *viewState) applyConfirmation() {
 			}
 		})
 	}
+}
+
+// Keep refresh commands at a fixed size while the busy icon changes.
+func (d *viewState) refreshToolbarButton(k desktopkit.Kit, key, label string, state func() (bool, bool), refresh func()) {
+	c := ui.Current()
+	left, right := d.hostLeadingW, d.hostTrailingW
+	if left <= 0 && d.toolbarLeading != nil {
+		left = 144
+	}
+	if right <= 0 && d.toolbarTrailing != nil {
+		right = 144
+	}
+	type presentation struct{ busy, disabled, compact bool }
+	ui.DynamicOn(func() presentation {
+		d.viewRevision().Get()
+		busy, disabled := state()
+		return presentation{busy, disabled, desktopkit.ToolbarLayoutWithHost(c, zoomScale(d.zoomStep), 0, left, right).Compact}
+	}, func(p presentation) {
+		text := label
+		if p.compact {
+			text = ""
+		}
+		k.ToolbarQuietButton(text, desktopkit.ToolbarQuietButtonProps{Icon: desktopkit.IconRetry, Label: label, Busy: p.busy, Disabled: p.disabled}).Key(key).OnClick(refresh)
+	})
 }

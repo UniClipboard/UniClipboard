@@ -41,7 +41,7 @@ type fakeClipboard struct {
 	failErr error
 }
 
-func (f *fakeClipboard) Apply(_ context.Context, _ *api.Client, historyID string, _ bool) (string, error) {
+func (f *fakeClipboard) ApplyLocalOnly(_ context.Context, _ *api.Client, historyID string, _ bool) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failErr != nil {

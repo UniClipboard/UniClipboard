@@ -47,8 +47,8 @@ function files(directory) {
       return entry.isDirectory() ? files(path) : [path];
     });
 }
-function run(name, args) {
-  const result = spawnSync(process.execPath, args, {
+function run(name, args, command = process.execPath) {
+  const result = spawnSync(command, args, {
     cwd: root,
     encoding: "utf8",
     env: { ...process.env, CI: "1", EXPO_NO_TELEMETRY: "1" },
@@ -134,6 +134,14 @@ try {
   const pkg = JSON.parse(readFileSync("package.json"));
   if (Object.keys(pkg.dependencies).some((name) => forbidden.test(name)))
     throw new Error("Integration package in dependencies");
+  if (process.platform === "darwin") {
+    const test = join(output, "keyboard-history-tests");
+    run("keyboard-history-build", [
+      "swiftc", "modules/unic-engine/ios/KeyboardHistory.swift",
+      "scripts/KeyboardHistoryTests.swift", "-o", test,
+    ], "xcrun");
+    run("keyboard-history", [], test);
+  }
   run("types", ["node_modules/typescript/bin/tsc", "--noEmit"]);
   run("designspec", ["scripts/designspec/run.mjs", "--json"]);
   run("designspec-tests", [

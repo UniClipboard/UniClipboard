@@ -209,13 +209,22 @@ On macOS, `POST /v1/desktop/notifications/enable` returns a boolean identifying 
 
 ## Desktop updates
 
+The [download proxy](local-service-config-contract.md#download-proxy)
+applies to scheduled and manual feed checks, signed metadata, mirror
+lookups, Range probes, resume, patches and full archives. The Update role
+uses the same profile for direct downloads and for a full archive after
+daemon shutdown. Private IPC stays local. The proxy never changes URL
+admission or artifact verification.
+
 `POST /v1/desktop/update/register` accepts the current numbered Desktop version and its public archive verification key. An eligible Desktop installation registers once per service generation. The [release contract](release-contract.md#numbered-desktop-updater-and-delivery) defines eligible installation sources. The service checks soon after registration and then daily when automatic checks are enabled. A successful manual check resets that schedule. Requests for the same registered identity and settings can share an in-flight periodic check. The service retains the preferences in the existing `updater.json`.
 
 `POST /v1/desktop/update/check` accepts the current Desktop version and public verification key and returns a manifest and an opaque selection token. The service uses the fixed release origin, the configured channel, the service host target, and the current Desktop language. A manual check reads the latest valid channel setting before fetching. The caller supplies the installed identity only. The returned manifest carries the original signed envelope as `signedManifest`. Desktop rechecks the signature and artifact fields against its packaged key and native target before accepting either a fresh or cached selection. Selections never cache regional mirror addresses. The process downloading the archive resolves and verifies the [mirror list](release-contract.md#numbered-desktop-updater-and-delivery) at download time.
 
 `GET /v1/desktop/update/status` returns the check and download preferences and the available version. `POST /v1/desktop/update/preferences` updates supplied preferences or the skipped version. `POST /v1/desktop/update/candidate` returns the cached eligible candidate for the registered identity without querying the feed. When no candidate is available, it returns an empty selection. These endpoints reject CLI-temporary and retiring services. macOS also requires an active console session.
 
-`GET /v1/desktop/update/archive/{token}` streams the selected archive after verifying its size, digest, signature and embedded numbered release identity. The daemon admits one feed query or archive transfer at a time. Periodic checks do not replace the active manual selection token. macOS Desktop verifies the completed local transfer with its embedded public key. Windows and Linux Desktop retrieve and verify the selected archive directly. A download or verification error leaves Desktop processes running.
+`GET /v1/desktop/update/delta/{token}` streams only the [signed patch](release-contract.md#numbered-desktop-updater-and-delivery) matching the selection’s registered Desktop version. It accepts no caller-selected URL. The same admission and transfer lock apply to both objects. An expired token or absent patch returns 404. Transfer or verification failure returns 502. Desktop verifies the received bytes again. The archive remains available under the same token. Desktop reconstructs the installer’s delta offer only from the verified signed envelope. Ignore independent delta offers in the local response.
+
+`GET /v1/desktop/update/archive/{token}` streams the selected archive after verifying its size, digest, signature and embedded numbered release identity. The daemon admits one feed query or archive transfer at a time. Periodic checks do not replace the active manual selection token. macOS Desktop verifies the completed local transfer with its embedded public key. Windows and Linux Desktop retrieve and verify the selected archive directly. On macOS the initial download also supports a patch through unicd. Approved preparation can stop unicd. If reconstruction then fails, Desktop downloads the same signed full selection directly. No fresh channel selection or second confirmation is allowed. A download failure before preparation leaves Desktop processes running.
 
 ## Export and CLI behavior
 
@@ -453,7 +462,11 @@ Omission retains the old behavior. Do not combine it with a LAN request.
 
 ## Scoped LAN requests
 
+Desktop requests review support when starting the adapter via `POST /v1/desktop/clipboard/enable?auto_lan_review_v1=1`. Absence means false. A live adapter declares `auto_lan_review_v1` in its host capabilities. Clear the declaration on lease loss. Without opt-in there is no new automatic review. An automatic request appears on the trusted peer without opening Nearby. `lan_request_automatic` is an optional response-only boolean, independent of `lan_request_sent`. Display LAN only and explain that declining stops automatic invitations. The CLI can decide the same live request. Never infer approval from a disappearing request or an existing cross-network session. Old IDs expire on restart.
+
 A pending peer may carry `lan_request_id`, `lan_request_expires_ms`, `lan_request_sent` and `trusted`. Keep the request attached to the existing device. A trusted key on this proven connection needs no new fingerprint comparison. A pending identity still requires the full matching fingerprint.
+
+Restore starts automatically. The old empty-ID restore action is invalid. A trusted peer in pending with `lan_request_restore` and no positive `lan_request_expires_ms` is awaiting verification. Its opaque `lan_request_id` permits rejection only. Refresh after every change. The refusing endpoint may send `{"revision":3,"lan_action":"rearm","lan_request_id":"<lan_rearm_id>"}` with the latest local token, without bindings, scope or fingerprint. An enabled retained LAN path remains selectable for an active restore. Both parties must approve.
 
 Use `POST /v1/pending/{id}/approve` with the displayed device revision, request ID in `lan_request_id` and `lan_action`. For `allow`, include the selected binding IDs and revisions. For `reject` or `cancel`, omit bindings. Never use the device rejection or unpair endpoint to decline a LAN request. A successful response acknowledges the decision with the device ID and reviewed revision. Refresh pending and peer state to observe bilateral approval. Discard expired snapshots and require another user decision on a new request.
 

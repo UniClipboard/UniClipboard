@@ -271,7 +271,7 @@ func (b *PeerBackend) sendViaRelay(ctx context.Context, plan relayPlan, h Dispat
 		return Fact{}, err
 	}
 	defer bodies.Close()
-	env, prep, err := s.sealRelayPayload(ctx, cli.Origin(), plan, hdrBytes, chunkSize, totalChunks, bodies.Write)
+	env, prep, err := s.sealRelayPayload(ctx, cli, plan, hdrBytes, chunkSize, totalChunks, bodies.Write)
 	if err != nil {
 		return Fact{}, err
 	}

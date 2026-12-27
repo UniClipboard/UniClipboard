@@ -90,5 +90,24 @@
     "window-chrome-native-dark": 49333,
     "window-chrome-setup": 12913,
     "window-chrome-startup-error": 7284
+  },
+  "smoke": {
+    "run_url": "https://github.com/UniClipboard/UniClipboard/actions/runs/51904721217",
+    "source_head": "4678c87f2ca1df5e293a288d9fae390c26cf822d",
+    "case_ms": {
+      "audit-perf-view": 74813,
+      "boardui-production-migration": 98507,
+      "desktop-native-processes": 63894,
+      "desktop-owned-service": 40007,
+      "desktop-processes": 188731,
+      "external-sync-workflow": 43257,
+      "history-search-copy": 18871,
+      "i18n": 90708,
+      "production-boundary": 253233,
+      "search-contract": 111664,
+      "setup-onboarding": 116667,
+      "standalone-quick-panel-lifecycle": 144595,
+      "startup-lifecycle": 169113
+    }
   }
 }

@@ -241,7 +241,7 @@ func TestDefaultWorkspaceCornerRadiusPerPlatform(t *testing.T) {
 
 func TestSplitViewWorkspaceCornerRadiusOverride(t *testing.T) {
 	k := Kit{Dark: true}
-	render := func(radius float32) (railBg, sidebarBg, probeTop color.RGBA) {
+	render := func(radius float32, scale int) (railBg, sidebarBg, probeTop color.RGBA) {
 		hidden := ui.NewSignal(false)
 		view := func() {
 			k.UiRoot(func() {
@@ -266,23 +266,26 @@ func TestSplitViewWorkspaceCornerRadiusOverride(t *testing.T) {
 			})
 		}
 		tt := ui.NewTesterWith(view, 1000, 600, ui.TesterOptions{Dark: true})
+		defer tt.Close()
+		tt.SetScale(float32(scale))
 		im := tt.Image()
-		scale := max(1, im.Bounds().Dx()/1000)
 		at := func(x, y int) color.RGBA { return im.RGBAAt(x*scale, y*scale) }
 		chrome := k.ShellChrome()
 		railW := int(chrome.ActivityRailWidth)
 		barH := int(chrome.TitleBarHeight)
-		// Point (railW+3, barH+3) is inside an 8-DIP arc (sidebarBg)
-		// and outside a 16-DIP arc (railBg).
-		return at(10, 10), at(railW+40, barH+28), at(railW+3, barH+3)
+		// At (3,3) the 1-DIP stroke of the 8-DIP arc touches the pixel.
+		// (3,4) clears its inner edge and remains outside the 16-DIP arc.
+		return at(10, 10), at(railW+40, barH+28), at(railW+3, barH+4)
 	}
 
-	rail8, side8, top8 := render(8)
-	if top8 != side8 {
-		t.Fatalf("expected 8-DIP radius to keep (rail+3,55) inside sidebar=%v, got top=%v rail=%v", side8, top8, rail8)
-	}
-	rail16, side16, top16 := render(16)
-	if top16 != rail16 {
-		t.Fatalf("expected 16-DIP radius to clip (rail+3,55) to rail=%v, got top=%v sidebar=%v", rail16, top16, side16)
+	for _, scale := range []int{1, 2} {
+		rail8, side8, top8 := render(8, scale)
+		if rail8 == side8 || top8 != side8 {
+			t.Errorf("%dx: expected 8-DIP radius to keep (3,4) inside sidebar=%v, got top=%v rail=%v", scale, side8, top8, rail8)
+		}
+		rail16, side16, top16 := render(16, scale)
+		if rail16 == side16 || top16 != rail16 {
+			t.Errorf("%dx: expected 16-DIP radius to clip (3,4) to rail=%v, got top=%v sidebar=%v", scale, rail16, top16, side16)
+		}
 	}
 }

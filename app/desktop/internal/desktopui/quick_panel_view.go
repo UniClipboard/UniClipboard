@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/keycap"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -35,7 +36,7 @@ func (p *quickPanelState) palette() qpPalette {
 		background:          k.Color("background-primary-default"),
 		foreground:          k.Color("text-primary"),
 		muted:               k.Color("background-tertiary-default"),
-		quiet:               k.Color("text-secondary"),
+		quiet:               k.ControlInk(),
 		border:              k.Color("separator-border"),
 		primary:             k.Color("accent-500"),
 		white:               k.Color("text-white"),
@@ -53,13 +54,105 @@ func (p *quickPanelState) commandLabel() string {
 	return "Ctrl+"
 }
 func qpKeycap(text string, a qpPalette) {
+	if keycap.Mac {
+		if text != "" {
+			ui.Text(keycap.Compact(text)).Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(a.quiet), s.SingleLine(true), s.NoShrink(true))
+		}
+		return
+	}
 	if text == "" {
 		return
 	}
 	ui.Row().Style(s.MinWidth(18), s.Height(18), s.Padding(0, 5, 0, 5), s.Radius(4), s.Background(a.muted), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
-		ui.Text(text).Tooltip(text).Style(s.MaxWidth(96), s.Ellipsis("…"), s.Font("monospace"), s.FontSize(10.5), s.TextColor(a.quiet), s.SingleLine(true))
+		ui.Text(text).Tooltip(text).Style(s.MaxWidth(96), s.Ellipsis("…"), s.Font("monospace"), s.FontSize(10.5), s.TextColor(a.foreground), s.FontWeight(500), s.SingleLine(true))
 	})
 }
+
+// Reveal Command shortcuts on demand. A remapped chord without Command
+// stays explicit so holding Command never implies a different binding.
+func qpResultHint(label string, a qpPalette, grid bool, selected func() bool) {
+	if !keycap.Mac {
+		qpKeycap(label, a)
+		return
+	}
+	if label == "" {
+		return
+	}
+	c := ui.Current()
+	reveal := strings.HasPrefix(label, "⌘")
+	if reveal {
+		label = strings.TrimPrefix(label, "⌘")
+	}
+	text := keycap.Compact(label)
+	render := func() {
+		ink := func() s.Color {
+			if grid || selected() {
+				return a.white
+			}
+			return a.quiet
+		}
+		hint := ui.Text(text).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(ink), s.SingleLine(true), s.NoShrink(true))
+		if grid {
+			hint.Style(s.Background(s.RGBA(0, 0, 0, .76)), s.Padding(2, 6), s.Radius(5))
+		}
+	}
+	if !reveal {
+		render()
+		return
+	}
+	show := func() { ui.Show(func() bool { return c.Modifiers()&ui.Cmd != 0 }, render) }
+	if !grid && len(text) == 1 {
+		// Reserve a digit so the timestamp stays still on modifier changes.
+		ui.Row().Style(s.Width(10), s.NoShrink(true), s.Justify(s.Center)).Children(show)
+		return
+	}
+	show()
+}
+
+func qpHighlightedKeys(label string, a qpPalette, highlighted func() bool) {
+	if runtime.GOOS != "darwin" {
+		qpKeycap(label, a)
+		return
+	}
+	ink := func() s.Color {
+		if highlighted() {
+			return a.white
+		}
+		return a.foreground
+	}
+	keycap.Live(label, ink)
+}
+
+func (p *quickPanelState) navigationKeys(a qpPalette, suggestions bool) {
+	row := ui.Row().Style(s.Align(s.Center), s.Gap(5), s.MinWidth(0))
+	if !suggestions {
+		row.Style(s.Padding(7, 12), s.NoShrink(true), s.Wrap(true))
+	}
+	row.Children(func() {
+		render := func(label string, ids ...string) {
+			ui.Row().Style(s.Align(s.Center), s.Gap(3), s.MinWidth(0)).Children(func() {
+				visible := false
+				for _, id := range ids {
+					if hint := p.hint(id); hint != "" {
+						qpKeycap(hint, a)
+						visible = true
+					}
+				}
+				if visible && label != "" {
+					ui.Text(label).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+				}
+			})
+		}
+		render(p.tr("选择"), desktopkeys.PanelPrevious, desktopkeys.PanelNext)
+		render(p.tr("执行"), desktopkeys.PanelPaste)
+		if suggestions {
+			render("", desktopkeys.PanelTab)
+		} else {
+			render(p.tr("返回"), desktopkeys.PanelEscape)
+		}
+	})
+}
+
 func (p *quickPanelState) panel() {
 	p.renderPanel(nil)
 }
@@ -375,6 +468,9 @@ func (p *quickPanelState) panelFooter(k desktopkit.Kit, a qpPalette) {
 			p.input.Focus()
 		})
 		b := ui.ButtonBase().Key("actions").Label(p.tr("操作")).KeepFocus().Style(s.Direction(s.Horizontal), s.Gap(6), s.Align(s.Center))
+		if keycap.Mac {
+			b.Style(s.Padding(4, 5))
+		}
 		b.Children(func() {
 			ui.Text(p.tr("操作")).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
 			hint := p.hint(desktopkeys.PanelActions)
@@ -464,6 +560,9 @@ func (p *quickPanelState) searchRow(k desktopkit.Kit, a qpPalette) {
 		p.renderPanelFavoriteFilter(k, a, overrides)
 
 		b := ui.ButtonBase().Key("type").Label(p.tr("切换类型")).KeepFocus().Style(s.Direction(s.Horizontal), s.Gap(6), s.Align(s.Center), s.NoShrink(true))
+		if keycap.Mac {
+			b.Style(s.MinHeight(24), s.MinWidth(24), s.Padding(0, 5))
+		}
 		b.Children(func() {
 			ui.Text(func() string {
 				p.observePanel()
@@ -564,12 +663,13 @@ func (p *quickPanelState) renderPanelFavoriteFilter(k desktopkit.Kit, a qpPalett
 		favTip += " (" + favHint + ")"
 	}
 	favoriteOnly := func() bool { p.observePanel(); return p.search().favorite }
-	favBtn := ui.ButtonBase().Key("favorites-toggle").Label(p.tr("仅看已收藏")).Tooltip(favTip).KeepFocus().Style(s.Height(24), s.Radius(6), s.Padding(0, 6), s.Direction(s.Horizontal), s.Gap(4), s.Align(s.Center), s.NoShrink(true), s.Hover(s.Background(a.muted)), s.Dynamic(func() s.Attr {
+	favBtn := ui.ButtonBase().Key("favorites-toggle").Label(p.tr("仅看已收藏")).KeepFocus().Style(s.Height(24), s.Radius(6), s.Padding(0, 6), s.Direction(s.Horizontal), s.Gap(4), s.Align(s.Center), s.NoShrink(true), s.Hover(s.Background(a.muted)), s.Dynamic(func() s.Attr {
 		if favoriteOnly() {
 			return s.Background(a.muted)
 		}
 		return s.Of()
 	}))
+	k.ShortcutTooltip(favBtn, favTip, favHint)
 	favBtn.Children(func() {
 		ui.Text("★").Style(s.FontSize(p.scaledPanelText(12.5)), s.TextColor(func() s.Color {
 			if favoriteOnly() {
@@ -745,7 +845,11 @@ func (p *quickPanelState) renderSuggestions(win *mygo.Window) {
 				}), s.Padding(0, 8, 0, 8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 					ui.Text(p.tr("建议")).Style(s.FontSize(p.scaledPanelText(11)), s.FontWeight(s.Bold), s.TextColor(a.quiet))
 					ui.Spacer()
-					ui.Text(p.navigationHints(true)).Style(s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1), s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet))
+					if keycap.Mac {
+						p.navigationKeys(a, true)
+					} else {
+						ui.Text(p.navigationHints(true)).Style(s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1), s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet))
+					}
 				})
 				ui.For(func() []panelSuggestionItem {
 					return p.visibleSuggestionItems(options(), cursor.Get())
@@ -1065,7 +1169,7 @@ func (p *quickPanelState) resultRow(k desktopkit.Kit, a qpPalette, item *ui.Stor
 	}
 	quiet := func() s.Color {
 		if selected.Get() {
-			return a.white.Alpha(.78)
+			return a.white
 		}
 		return a.quiet
 	}
@@ -1111,7 +1215,7 @@ func (p *quickPanelState) resultRow(k desktopkit.Kit, a qpPalette, item *ui.Stor
 			}
 			ui.Text(e.age).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(quiet), s.NoShrink(true))
 			if i < 9 {
-				qpKeycap(p.hint(desktopkeys.PanelResult(i, false)), a)
+				qpResultHint(p.hint(desktopkeys.PanelResult(i, false)), a, false, selected.Get)
 			}
 		})
 	})
@@ -1188,7 +1292,7 @@ func (p *quickPanelState) renderResultLead(k desktopkit.Kit, a qpPalette, e qpEn
 		}
 		color := a.quiet
 		if state.selected {
-			color = a.white.Alpha(.78)
+			color = a.white
 		}
 		p.renderRowLeadIcon(k, a, e, state.selected, rowBg, color)
 	})
@@ -1331,7 +1435,7 @@ func (p *quickPanelState) imageTile(k desktopkit.Kit, a qpPalette, item *ui.Stor
 					}
 				})
 			}
-			ui.Row().Style(s.Position(s.Absolute), s.Right(4), s.Bottom(4)).Children(func() { qpKeycap(p.hint(desktopkeys.PanelResult(slot, false)), a) })
+			ui.Row().Style(s.Position(s.Absolute), s.Right(4), s.Bottom(4)).Children(func() { qpResultHint(p.hint(desktopkeys.PanelResult(slot, false)), a, true, nil) })
 		})
 	})
 	p.bindPanelRow(b, item)
@@ -1400,7 +1504,19 @@ func (p *quickPanelState) emptyView(a qpPalette) {
 			ui.Button(p.tr("清空筛选")).KeepFocus().OnClick(func() { p.clear(); p.input.Focus() })
 		}, func() {
 			if hint := p.hint(desktopkeys.TogglePanel); hint != "" {
-				ui.Text(p.tr("随时唤起  ")+hint).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.Width(s.Fill), s.TextAlign(s.Center), s.SingleLine(true), s.Ellipsis("…"))
+				if keycap.Mac {
+					ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Wrap(true), s.Gap(6)).Children(func() {
+						ui.Text(strings.TrimSpace(p.tr("随时唤起  "))).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
+						for i, binding := range keycap.PanelBindings(&p.live.d.live.config.Config.Desktop) {
+							if i > 0 {
+								ui.Text("/").Style(s.TextColor(a.quiet))
+							}
+							p.live.d.bindingKeycaps(binding, a.foreground)
+						}
+					})
+				} else {
+					ui.Text(p.tr("随时唤起  ")+hint).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.Width(s.Fill), s.TextAlign(s.Center), s.SingleLine(true), s.Ellipsis("…"))
+				}
 			}
 		})
 	})
@@ -1440,7 +1556,7 @@ func (p *quickPanelState) renderSatellite(win *mygo.Window) {
 			case multiMode:
 				p.renderMultiSatellite(k, a)
 			default:
-				p.renderPanelPreview(k, a)
+				p.renderPreviewViewport(k, a)
 			}
 		})
 	})
@@ -1561,10 +1677,17 @@ func (p *quickPanelState) renderPanelMenu(k desktopkit.Kit, a qpPalette) {
 							})).AccessHidden(true)
 						}
 						if row.shortcut != "" {
-							qpKeycap(row.shortcut, a)
+							qpHighlightedKeys(row.shortcut, a, highlighted)
+						}
+						if keycap.Mac && !row.submenu && row.shortcut != "" {
+							ui.Box().Style(s.Width(10), s.NoShrink(true)).AccessHidden(true)
 						}
 						if row.submenu {
-							ui.Text("›").Style(s.FontSize(p.scaledPanelText(14)), s.NoShrink(true), s.TextColor(func() s.Color {
+							chevron := ui.Text("›")
+							if keycap.Mac {
+								chevron.Style(s.Width(10), s.TextAlign(s.Center))
+							}
+							chevron.Style(s.FontSize(p.scaledPanelText(14)), s.NoShrink(true), s.TextColor(func() s.Color {
 								if highlighted() {
 									return a.white.Alpha(.85)
 								}
@@ -1577,7 +1700,29 @@ func (p *quickPanelState) renderPanelMenu(k desktopkit.Kit, a qpPalette) {
 			})
 		})
 	})
-	ui.Text(p.navigationHints(false)).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet), s.Padding(10, 12), s.NoShrink(true))
+	if keycap.Mac {
+		p.navigationKeys(a, false)
+	} else {
+		ui.Text(p.navigationHints(false)).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet), s.Padding(10, 12), s.NoShrink(true))
+	}
+}
+
+func (p *quickPanelState) renderPreviewViewport(k desktopkit.Kit, a qpPalette) {
+	if p.previewLayoutHeight == nil {
+		p.renderPanelPreview(k, a)
+		return
+	}
+	// Clip the final layout at the window edge. In particular, image
+	// fitting must not follow the animated viewport height.
+	height := p.previewLayoutHeight
+	body := ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Height(func() float32 {
+		return height.Get() - 2*qpSatelliteBorder
+	}))
+	desktopkit.ApplyDetailFadeMotion(body, desktopkit.DetailSwitchProgress(func() string {
+		p.observePanel()
+		return p.previewID
+	}))
+	body.Children(func() { p.renderPanelPreview(k, a) })
 }
 
 func (p *quickPanelState) renderPanelPreview(k desktopkit.Kit, a qpPalette) {

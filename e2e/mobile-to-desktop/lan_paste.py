@@ -87,20 +87,20 @@ class Lab:
         require(wait_for(self.ready, "generation reconnect") == self.peer, "peer changed")
         return stamp[1]
 
-    def restart_android(self, recopy=None):
-        def processes():
-            return {name: pid for pid, name in (line.split(maxsplit=1) for line in
-                    self.shell("ps", "-A", "-o", "PID,NAME").splitlines() if len(line.split()) == 2)
-                    if name in (self.app, self.app + ":sync")}
+    def android_processes(self):
+        return {name: pid for pid, name in (line.split(maxsplit=1) for line in
+                self.shell("ps", "-A", "-o", "PID,NAME").splitlines() if len(line.split()) == 2)
+                if name in (self.app, self.app + ":sync")}
 
-        before = processes()
+    def restart_android(self, recopy=None):
+        before = self.android_processes()
         require(self.foreground() and len(before) == 2, "Android processes missing")
         self.shell("am", "force-stop", self.app)
-        wait_for(lambda: not processes() and not self.ready(), "Android still running")
+        wait_for(lambda: not self.android_processes() and not self.ready(), "Android still running")
         if recopy is not None:
             self.copy_android("text", recopy)
         self.activate()
-        after = wait_for(lambda: p if len(p := processes()) == 2 else None, "Android not running")
+        after = wait_for(lambda: p if len(p := self.android_processes()) == 2 else None, "Android not running")
         require(all(after[name] != pid for name, pid in before.items()), "warm Android process")
 
     def paste_android(self, kind, expected):
@@ -119,12 +119,15 @@ class Lab:
     def board(self, action, kind="text", data=None):
         return int(command(self.args.driver, action, kind, data=data))
 
-    def api(self, path):
-        conn = http.client.HTTPConnection("localhost")
+    def connect_service(self, conn):
         conn.sock = socket.socket(socket.AF_UNIX)
         conn.sock.settimeout(5)
+        conn.sock.connect(str(self.home / "unic.sock"))
+
+    def api(self, path):
+        conn = http.client.HTTPConnection("localhost")
         try:
-            conn.sock.connect(str(self.home / "unic.sock"))
+            self.connect_service(conn)
             conn.request("GET", "/v1/" + path)
             response = conn.getresponse()
             require(response.status == 200, "private service response")
@@ -141,18 +144,32 @@ class Lab:
         return peers[0]["id"] if binding["connection"] == "connected" else None
 
     def preflight(self, report):
+        self.check_devices(report)
+        self.peer = wait_for(self.ready, "LAN connection")
+
+    def check_devices(self, report):
         require(sys.platform == "darwin" and self.args.authorized, "supervised clipboard permission required")
         require((self.home / "e2e-owner").read_text() == "desktop-e2e", "missing isolated home marker")
         owner = command("lsof", "-nP", "-t", str(self.home / "unic.sock"))
         require(owner.isdigit() and command("ps", "-p", owner, "-o", "comm=") ==
                 str(self.args.bin.resolve() / "unicd"), "unexpected desktop service")
-        require(re.fullmatch(r"app\.uniclipboard\.android\.dev\.[a-z][a-z0-9_]*", self.app),
-                "use a dedicated Android application ID")
+        self.check_android(report)
+        report["driver"] = sha(self.args.driver.read_bytes())
+        report["mac"] = {n: sha((self.args.bin / n).read_bytes()) for n in ("unicd", "unic-desktop", "unic-helper")}
+        report["platform"] = ["macOS " + command("sw_vers", "-productVersion"),
+                              "Android " + self.shell("getprop", "ro.build.version.release")]
+
+    def check_android_target(self, report):
         command("node", "--input-type=module", "-e",
                 'import {inspectDevice} from "./e2e/mobile/device.mjs";'
                 'if (inspectDevice("android",process.argv[1],true).type!=="physical") process.exit(1)',
                 self.args.device)
         require(command("adb", "-d", "get-serialno") == self.args.device, "USB device mismatch")
+
+    def check_android(self, report):
+        require(re.fullmatch(r"app\.uniclipboard\.android\.dev\.[a-z][a-z0-9_]*", self.app),
+                "use a dedicated Android application ID")
+        self.check_android_target(report)
         for package in [self.app, FIXTURE]:
             apk = self.shell("pm", "path", package).removeprefix("package:")
             require(re.fullmatch(r"/data/app/[\w=+./~-]+/base.apk", apk), "unexpected package path")
@@ -163,11 +180,6 @@ class Lab:
         require(self.foreground(), "open the test app on Android")
         report["android_foreground_service"] = "isForeground=true" in self.shell(
             "dumpsys", "activity", "services", self.app)
-        self.peer = wait_for(self.ready, "LAN connection")
-        report["driver"] = sha(self.args.driver.read_bytes())
-        report["mac"] = {n: sha((self.args.bin / n).read_bytes()) for n in ("unicd", "unic-desktop", "unic-helper")}
-        report["platform"] = ["macOS " + command("sw_vers", "-productVersion"),
-                              "Android " + self.shell("getprop", "ro.build.version.release")]
 
     def write_counts(self):
         # Android can omit other package headings but keep their attribution rows
@@ -247,18 +259,18 @@ def verify_snapshot(before, after):
     return len(missing)
 
 
-def exercise(lab, row, data, expected, *, cold_copy=False):
+def exercise(lab, row, data, expected, *, cold_copy=False, expected_route="lan_direct"):
     kind = row["kind"]
     forward = row["to"] == "android"
     require(lab.foreground() and wait_for(lab.ready, "reconnect") == lab.peer, "pair changed")
     cards = lab.cards()
     before = lab.snapshot()
     generation = lab.board("generation")
-    require(generation == lab.expected_generation, "Mac clipboard changed between cases")
+    require(generation == lab.expected_generation, "desktop clipboard changed between cases")
     row["input_sha256"] = sha(data)
     if forward:
         generation = lab.board("copy", kind, data)
-        require(generation == lab.expected_generation + 1, "unexpected Mac copy count")
+        require(generation == lab.expected_generation + 1, "unexpected desktop copy count")
     elif cold_copy:
         lab.restart_android(recopy=data)
     else:
@@ -278,7 +290,7 @@ def exercise(lab, row, data, expected, *, cold_copy=False):
         target = op["receive"]
         require(target["peer_id"] == lab.peer and item["origin"] == "remote_device", "unexpected peer")
     row["route"] = target["transport_route"]
-    require(row["route"] == "lan_direct", "unexpected delivery route")
+    require(row["route"] == expected_route, "unexpected delivery route")
     new_cards = wait_for(lambda: lab.cards() - cards, "Android history unchanged", 15)
     row["new_visible_cards"] = len(new_cards)
     require(len(new_cards) == 1, "unexpected Android history change")

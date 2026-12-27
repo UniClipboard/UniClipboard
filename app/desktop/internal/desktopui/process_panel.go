@@ -296,7 +296,9 @@ func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError 
 	q.live.d.live.loadHistory(q.live.d, false)
 	winStart := time.Now()
 	p.window = openQuickWindow(q, pos, func() { p.release(q, false) })
-	p.showWindow()
+	// Open captures the paste target. Only this host knows when the new
+	// window is ready. Use the same visibility callback as a restored panel.
+	show(true)
 	p.window.Invalidate()
 	q.telemetry.recordWindowCreate(time.Since(winStart))
 }

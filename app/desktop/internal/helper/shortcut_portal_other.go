@@ -2,6 +2,10 @@
 
 package helper
 
-func prepareShortcutPortal() (bool, func()) { return false, nil }
+func prepareShortcutPortal() func() { return nil }
 
 func waylandDisplay() bool { return false }
+
+func registerPortal(string, portalShortcutSpec, func(), func(string)) (func(), error) {
+	return nil, errPortalDynamicShortcutsDisabled
+}

@@ -1,5 +1,3 @@
-// Package cue implements the ephemeral Action Cue Floating Pill controller,
-// BoardUI view, non-activating window host, and bounded host-open executor.
 package cuehelper
 
 import (

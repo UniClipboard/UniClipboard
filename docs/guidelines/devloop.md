@@ -162,7 +162,9 @@ DevLoop executes the squash merge. For L4, obtain explicit human approval at
 Gate 1 before implementation and at Gate 4 before manual merge: a human
 administrator confirms the approved head in `merge.data.human_approval` and
 records the actual commit. Daily Alpha standing approval covers only prepared
-Desktop, Android or iOS Alpha candidates after PR and release checks. Issue
+Desktop, Android or iOS Alpha candidates after both **PR checks** and
+**Release checks** pass for the prepared head. On matching PRs the latter
+runs only the Linux release metadata and branch validation. Issue
 requests cannot select this operation.
 
 ## Delegate execution
@@ -261,6 +263,18 @@ Offline example with a simulated L2 policy and pre-merge state. Never submit it.
 > validation, DevLoop will squash and merge.
 
 ### Reusable E2E evidence at each gate
+
+For stateful protocols apply the [formal verification workflow](formal-verification.md#workflow)
+in this plan. Keep F risk separate from the assigned DevLoop level and verification mode.
+
+For Gate 2 run `go run ./tools/formalcheck affected --base BASE`
+with the starting commit or PR merge base. For selected domains run
+`go run ./tools/formalcheck verify --affected --base BASE` and attach the [gate report](../../formal/README.md#pr-ci)
+and unresolved device observations to the verification record. For Gate 3
+compare the local verification record with the candidate revision and
+check the required PR workflow separately. The pre-push report excludes
+LAN and device execution. A successful local check does not
+close native observations or replace independent review.
 
 Apply the [E2E standard](e2e-development.md) inside the existing plan and receipts.
 Use the same checks inline for eligible short tasks. These instructions preserve

@@ -17,6 +17,7 @@ Follow [Installation](./install) to run Unic on both devices:
   - On first launch, walk through the 7-page onboarding guide (**Continue** / **Back**) and click **Get started** on the last page to generate your device identity.
   - If existing v1 data is detected, choose **[Migrate old data](../migration/v1-to-v2)** to import your history, or skip and start fresh.
   - On macOS, **Enable auto-paste** is optional. Click **Enable now** and follow the floating guide to grant Accessibility permission in System Settings. If macOS asks for your password, enter it in the system prompt. To set this up later, click **Not now**.
+  - On macOS, setup shows your first shortcut for opening [Quick Panel](../core-features/quick-panel#custom-shortcuts). The default is `⌃⌘V` (press Control, Command, and V together).
 - **Mobile (iOS / Android)**:
   - First launch opens a quick setup guide where you can pair your first device via nearby discovery, QR code, or a 6-digit code—or skip straight to clipboard history.
   - Your clipboard history stays stored locally on your device with no cloud account required.
@@ -98,14 +99,15 @@ For supported content types and how duplicate copies are handled, see [Clipboard
   </Tab>
   <Tab value="macOS">
     - Press `⌘C` to copy and `⌘V` to paste incoming items. See [Clipboard Sync](../core-features/sync) for how confidential copies from password managers are skipped.
-    - Press `⌘ ⌃ V` to open the [Quick Panel](../core-features/quick-panel) and press Enter to paste into your previous app (requires Accessibility permission, or copies to the clipboard instead).
+    - Press `⌃⌘V` to open the [Quick Panel](../core-features/quick-panel) and press Enter to paste into your previous app (requires Accessibility permission, or copies to the clipboard instead).
+    - To [paste by position](../core-features/quick-panel#paste-by-position-on-macos), hold `⌘` to see numbers beside list items or on images, then press the corresponding number.
   </Tab>
   <Tab value="iOS">
-    Because iOS restricts background apps and clipboard reads, three complementary workflows work together:
+    Choose a sync method for your iOS version and what you want to do.
 
-    1. **In the Unic app**: Go to **System Settings → Apps → Unic → Paste from Other Apps → Allow** to stop repeated prompts. With **Detect clipboard changes** and **Settings → Clipboard sync → Auto-send copied** turned on, returning to Unic automatically reads and syncs new clipboard items; if auto-send is off, tap **Read** on Home to save it to history.
-    2. **Unic Keyboard (recommended)**: Add **Unic** in **System Settings → Keyboards**. Turn on **Allow Full Access** to receive desktop items live while typing, paste with one tap, and send what you just copied on iPhone.
-    3. In Photos, Safari or Files, tap **Share → Unic**. Select one or more paired devices, tap the send button and wait for the result in the [share sheet](../core-features/mobile#ios-highlights). You can stay in the current app.
+    1. **Sync when you open Unic**. Open **Unic** in iOS Settings (on iOS 18 or later, tap **Apps** first). Set **Paste from Other Apps** to **Allow** to stop repeated prompts. With **Detect clipboard changes** and **Settings → Clipboard sync → Auto-send copied** turned on, returning to Unic automatically reads and syncs new clipboard items. If auto-send is off, tap **Read** on Home to save the item to history.
+    2. **Unic keyboard (iOS 16.4 or later)**. Open **Settings → General → Keyboard → Keyboards → Add New Keyboard** and select **Unic**. In a text field, press and hold the globe key and choose **Unic** to insert saved text and links. For live sync while the keyboard is open, turn on **Allow Full Access**.
+    3. **Share sheet (iOS 16.4 or later)**. In Photos, Safari or Files, tap **Share → Unic**. Select one or more paired devices, tap the send button and wait for the result in the [share sheet](../core-features/mobile#ios-highlights). You can stay in the current app.
 
     See [Mobile Guide: iOS Highlights](../core-features/mobile#ios-highlights) for full setup details.
   </Tab>
@@ -130,7 +132,7 @@ For supported content types and how duplicate copies are handled, see [Clipboard
 
 ## Common Actions
 
-- **Paste anywhere with [Quick Panel](../core-features/quick-panel)**: Press `Ctrl+Alt+V` (`⌘ ⌃ V` on macOS) in any app. Search by keyword or filter with [`#tag`, `/type`, or `@device`](../reference/search-syntax). Press `Tab` to accept a highlighted suggestion, then `Enter` to paste. You can [customize panel shortcuts](../core-features/quick-panel#custom-shortcuts) in **Settings → Shortcuts**.
+- **Paste anywhere with [Quick Panel](../core-features/quick-panel)**: Press `Ctrl+Alt+V` (`⌃⌘V` on macOS) in any app. Search by keyword or filter with [`#tag`, `/type`, or `@device`](../reference/search-syntax). Press `Tab` to accept a highlighted suggestion, then `Enter` to paste. You can [customize panel shortcuts](../core-features/quick-panel#custom-shortcuts) in **Settings → Shortcuts**.
 
 ![Quick Panel floating above Windows 11 Notepad with Ctrl+1–6 shortcuts and instant paste](/images/docs/core-features/quick-panel-overlay.png)
 

@@ -18,13 +18,10 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
-// Failure inventory: the settings page is missing, the default opens a port,
-// a saved switch does not reach the listener, permission edits flicker or move
-// other switches, a second click saves while busy, the old switch value appears
-// after save, or the configured permissions are lost on reopen.
-func scenarioSettingsExternalAPI(t *testing.T) {
+func settingsService(t *testing.T) (context.Context, *api.Client, string, func(string, func() bool)) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
+	t.Cleanup(cancel)
 	private, err := os.MkdirTemp("", "ext-settings-")
 	if err != nil {
 		t.Fatal(err)
@@ -74,12 +71,12 @@ func scenarioSettingsExternalAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = log.Close() }()
+	t.Cleanup(func() { _ = log.Close() })
 	cmd.Stdout, cmd.Stderr = log, log
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	client := api.NewClient(sock)
 	wait := func(label string, check func() bool) {
 		t.Helper()
@@ -93,6 +90,15 @@ func scenarioSettingsExternalAPI(t *testing.T) {
 		t.Fatalf("timeout: %s", label)
 	}
 	wait("production service", func() bool { _, err := client.Config(ctx); return err == nil })
+	return ctx, client, addr, wait
+}
+
+// Failure inventory: the settings page is missing, the default opens a port,
+// a saved switch does not reach the listener, permission edits flicker or move
+// other switches, a second click saves while busy, the old switch value appears
+// after save, or the configured permissions are lost on reopen.
+func scenarioSettingsExternalAPI(t *testing.T) {
+	ctx, client, addr, wait := settingsService(t)
 	portOpen := func() bool {
 		conn, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
 		if err != nil {

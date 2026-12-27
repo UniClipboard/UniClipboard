@@ -14,6 +14,10 @@ Check the actual execution report for the expected workload and result.
 
 ## Before editing
 
+For Desktop Helper UI changes, follow the [idle memory checks](../../../docs/architecture/desktop-benchmark.md#helper-ui-idle-memory-checks).
+The fixed `desktop.helper-memory` gate alone cannot verify the incremental
+cost of a hidden interaction or memory retained after dismissal.
+
 1. Identify the operation, input scale, expected outcome and suspected cost. Start from the symptom even with a clean tree. Skip prose, translations and changes without a plausible runtime effect.
 2. Record `BASE=$(git rev-parse HEAD)` and `git status --short`. Keep this SHA across intermediate commits. For branch review use the target merge base. Existing edits are part of a working-tree candidate. Capture a pre-edit run if they affect the operation. Never reset them or attribute their effect to this task.
 3. Run `./bench list --json`. Match purpose, dataset, track and metrics against the operation. Inspect the fixture if coverage is unclear. For a performance bug, reproduce the symptom on the original inputs and keep the first evidence. A paired comparison can reconstruct a clean committed baseline later.

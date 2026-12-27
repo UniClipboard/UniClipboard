@@ -1,6 +1,6 @@
 # Desktop application
 
-`unic-desktop` launches the independent `unic-helper` executable on macOS, Linux and Windows. GUI, Quick Panel, Cue, Stack and Update use separate on-demand `unic-desktop` processes. Helper owns global shortcuts, notifications, login registration, and the optional system tray. Cue and Stack run on demand and register their PIDs only with the local Audit Performance service while active. The Update role owns the independent update window. Desktop enables the native clipboard adapter in unicd on supported macOS, Windows and Linux sessions.
+`unic-desktop` launches the independent `unic-helper` executable on macOS, Linux and Windows. GUI, Quick Panel, Stack and Update use separate on-demand launcher processes. Helper owns global shortcuts, notifications, login registration, and the optional system tray. Helper draws Cue in a temporary native window and releases it on dismissal. A standalone Cue and Stack report their own PIDs to Audit Performance only while running. The Update role owns the independent update window. Desktop enables the native clipboard adapter in unicd on supported macOS, Windows and Linux sessions.
 `unicd` runs separately and owns Engine, history, configuration, networking, and Desktop update checks.
 The UI-free `unic` CLI and `unicd` live in [the service application](../service/README.md).
 See [headless architecture](../../docs/architecture/headless.md) and the [local service contract](../../docs/contracts/local-service-contract.md).
@@ -8,20 +8,24 @@ See [headless architecture](../../docs/architecture/headless.md) and the [local 
 ```text
 unic -----------+-- local socket -- unicd -- Engine / network / history
 unic-helper --role helper --- adapter IPC --+
-     +-- clipboard observer / shortcut / notifications
+     +-- clipboard adapter opt-in / shortcuts / notifications
 unic-desktop --role gui -------- local IPC -- unicd
 unic-desktop --quick-panel / --role quick-panel --+
-     +-- target checks / focus / paste; macOS daemon opt-in or Windows/Linux /v1/desktop/panel-apply/*
+     +-- target checks / focus / paste through unicd, explicit-copy fallback on Linux
 ```
 
 | Path | Responsibility |
 |---|---|
 | `build` | Build the launcher, private Helper and pairing receipt together |
-| `cmd/unic-desktop` | Public launcher, GUI, Quick Panel, Cue, Stack and Update roles |
+| `cmd/unic-desktop` | Public launcher, GUI, Quick Panel, standalone Cue, Stack and Update roles |
 | `cmd/unic-helper` | Private entry point for the installed resident process |
-| `internal/helper` | Tray, global shortcuts, notifications, service supervision and session lifecycle |
+| `internal/helper` | Tray actions, shortcut policy, service supervision and session lifecycle |
+| `internal/cuehelper` | Cue admission, countdown, transfer state, temporary shortcut and host actions |
+| `internal/cuenative` | Helper's native Cue window, drawing, input and teardown |
+| `internal/resident` | Native event loop, tray, hotkeys, notifications and receive sound |
+| `internal/nativekey` | Platform key mapping for shortcut registration, opening-key capture and hold sampling |
 | `internal/desktophost` | Shared role startup, activation payloads, clipboard adapters and resource reporting |
-| `internal/display` | Live display backend detection for the shortcut host and window decoration |
+| `internal/display` | Desktop entry ID and live display backend detection for window decoration |
 | `internal/desktopprocess` | Profile role locks, private activation IPC and OS peer executable verification |
 | `internal/board` | Native clipboard access |
 | `boardui` | Public native BoardUI controls and source-bound resources |
@@ -30,7 +34,7 @@ unic-desktop --quick-panel / --role quick-panel --+
 | `internal/i18n` | Embedded translation catalogue and lookup |
 | `internal/desktopdemo` | Independent preview launcher and synthetic fixtures |
 
-Opening the application icon always shows GUI, including saved lightweight mode and a running unicd. In normal mode, closing GUI keeps tray integration and unicd running. In lightweight mode, closing GUI terminates GUI, tray and quick panel, releases shortcuts and the adapter, and retains only the same unicd generation. Open the application icon to return to settings. Explicit application Quit closes all UI roles and stops only a still-owned service. An independently started or explicitly detached service remains running.
+Opening the application icon always shows GUI, including saved lightweight mode and a running unicd. In normal mode, closing GUI keeps tray integration and unicd running. In lightweight mode, closing GUI closes GUI, the Helper and Quick Panel. It releases shortcuts and keeps the same unicd generation with its clipboard adapter. Open the application icon to return to settings. Explicit application Quit closes all UI roles and stops only a still-owned service. An independently started or explicitly detached service remains running.
 Pairing requires explicit mutual approval with verified fingerprints. See [identity and trust](../../docs/architecture/identity-and-trust.md).
 
 ## 开发
@@ -206,7 +210,7 @@ One live role lock exists per canonical profile. Private Unix sockets or current
 
 The tray borrows a same-profile standalone service without restarting it. Explicit application Quit never stops that independent service. With no service, the tray starts a sibling `unicd --desktop-owned` and retains its lifetime pipe. Tray exit closes the pipe. A live desktop owner or CLI-temporary service blocks acquisition without being replaced. GUI or panel crashes leave tray integration running; a later request recreates the missing role. Tray recovery after a crash follows the [process design](../../docs/exec/desktop-process-design.md).
 
-Login registration uses mygo's native API from the tray. The stable product identity remains shared across internal roles. Actual OS status and failures stay separate from saved intent. An external system disable remains effective until an explicit retry or intent change. macOS requires an application bundle. Custom user profile/socket overrides remain unsupported for login registration; internal propagation of the default profile does not count as a user override. A change made without a tray waits for its next session.
+The installed Helper runs without MyGo or BoardUI. On macOS it uses the app bundle's login service. On Windows and Linux the verified public launcher applies the login preference. The stable product identity remains shared across internal roles. Actual OS status and failures stay separate from saved intent. An external system disable remains effective until an explicit retry or intent change. macOS requires an application bundle. Custom user profile/socket overrides remain unsupported for login registration; internal propagation of the default profile does not count as a user override. A change made without a tray waits for its next session.
 
 Repeatable process acceptance uses the canonical entry:
 
@@ -242,13 +246,13 @@ The process case uses a private service. The two native cases use an isolated cl
 
 The production host registers Command+Ctrl+V on macOS and Ctrl+Alt+V on Windows/Linux by default. Change or disable it in Settings > Quick Panel. Settings > Shortcuts reports conflicts and offers retry. The tray also opens the panel. The tray owns this shortcut. In normal mode the GUI need not be open. Lightweight GUI close also stops the tray and shortcut. Open the application icon to return.
 
-In Settings > Shortcuts, choose **+** next to a global action to keep its existing shortcuts. Choose **Hold** and select a single key. Enter the duration in seconds, for example `0.75`. The suggested two-second holds use Ctrl and Cmd on macOS or Ctrl and Alt on Windows and X11. A suggestion fills the fields. Choose **Confirm** to save. Click a saved shortcut to edit or remove it.
+In Settings > Shortcuts, choose **+** next to a global action to keep its existing shortcuts. Choose **Hold** and select a single key. Quick Panel suggests holding Ctrl or Cmd on macOS, or Ctrl or Alt on Windows and X11, for 0.5 seconds. You can enter a different duration in seconds, for example `0.75`. Choose **Confirm** to save. Click a saved shortcut to edit or remove it.
 
-To toggle Quick Panel by holding Alt (Option on macOS) for two seconds, you can also add this binding to `config.toml`.
+To toggle Quick Panel by holding Alt (Option on macOS) for half a second, you can also add this binding to `config.toml`.
 
 ```toml
 [desktop.shortcuts]
-"global.toggleQuickPanel" = ["hold:alt:2s"]
+"global.toggleQuickPanel" = ["hold:alt:500ms"]
 ```
 
 The list replaces the preset. To keep the preset, include its key combination in the same list. Use a single key and a duration for each hold, for example `hold:f8:750ms`. Helper fires once per press and leaves the key available to other applications. Holding Alt while using another key still counts. Holds work on Windows, macOS with Accessibility permission, and native X11. Wayland does not expose the required key state.

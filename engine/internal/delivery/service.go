@@ -92,6 +92,7 @@ type Service struct {
 	inboxDir          string
 	migrationMode     bool
 	hasLANDestination bool
+	invite            func(wire.InviteLink)
 	localDeviceInfo   api.DeviceInfo
 	localCompat       func() uint32
 	inbound           PeerInbound
@@ -130,6 +131,7 @@ type ServiceConfig struct {
 	InboxDir          string
 	MigrationMode     bool
 	HasLANDestination bool
+	Invite            func(wire.InviteLink)
 	LocalDeviceInfo   api.DeviceInfo
 	LocalCompat       func() uint32
 	Inbound           PeerInbound
@@ -156,6 +158,7 @@ func NewService(cfg ServiceConfig) *Service {
 		inboxDir:          cfg.InboxDir,
 		migrationMode:     cfg.MigrationMode,
 		hasLANDestination: cfg.HasLANDestination,
+		invite:            cfg.Invite,
 		localDeviceInfo:   cfg.LocalDeviceInfo,
 		localCompat:       cfg.LocalCompat,
 		inbound:           cfg.Inbound,

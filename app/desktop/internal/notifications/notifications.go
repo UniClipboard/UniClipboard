@@ -10,8 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo"
-
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -52,26 +50,6 @@ type Deliverer interface {
 	Deliver(ctx context.Context, msg Message) error
 }
 
-// MyGoDeliverer delivers notifications via mygo's native notification backend.
-type MyGoDeliverer struct{}
-
-func (MyGoDeliverer) Supported() bool { return mygo.NotificationsSupported() }
-
-func (MyGoDeliverer) Deliver(ctx context.Context, msg Message) error {
-	if !mygo.NotificationsSupported() {
-		return errors.ErrUnsupported
-	}
-	n := mygo.NewNotification(mygo.NotificationOptions{
-		ID:       msg.ID,
-		Title:    msg.Title,
-		Subtitle: msg.Subtitle,
-		Body:     msg.Body,
-		Group:    msg.Group,
-		Silent:   msg.Silent,
-	})
-	return n.ShowContext(ctx)
-}
-
 const (
 	defaultCooldown = 5 * time.Second
 	maxTrackedIDs   = 128
@@ -107,10 +85,6 @@ type Options struct {
 
 // New creates a Desktop notification Service.
 func New(opts Options) *Service {
-	deliverer := opts.Deliverer
-	if deliverer == nil {
-		deliverer = MyGoDeliverer{}
-	}
 	cfgFn := opts.Config
 	if cfgFn == nil {
 		cfgFn = func() config.Desktop { return config.Default().Desktop }
@@ -120,7 +94,7 @@ func New(opts Options) *Service {
 		cooldown = defaultCooldown
 	}
 	return &Service{
-		deliverer:        deliverer,
+		deliverer:        opts.Deliverer,
 		configFn:         cfgFn,
 		onNavigate:       opts.OnNavigate,
 		onError:          opts.OnError,

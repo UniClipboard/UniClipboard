@@ -1,0 +1,45 @@
+# Case: Drag the history scrollbar in a native window
+# Mode: native
+# Purpose: Grab the thumb from the edge of its lane without wheel input and drag across captures.
+# Steps: Start at the newest entry. Press near the left edge of the thumb lane. Drag off the lane to the oldest entry, reverse and release.
+# Expected: The viewport reaches both ends and stays at the top after release.
+# Forbidden: Paging by wheel, losing capture, or using the system clipboard.
+
+start 1100 520 dark
+submit drag0 'Scroll sample 00'
+submit drag1 'Scroll sample 01'
+submit drag2 'Scroll sample 02'
+submit drag3 'Scroll sample 03'
+submit drag4 'Scroll sample 04'
+submit drag5 'Scroll sample 05'
+submit drag6 'Scroll sample 06'
+submit drag7 'Scroll sample 07'
+submit drag8 'Scroll sample 08'
+submit drag9 'Scroll sample 09'
+submit drag10 'Scroll sample 10'
+submit drag11 'Scroll sample 11'
+submit drag12 'Scroll sample 12'
+submit drag13 'Scroll sample 13'
+submit drag14 'Scroll sample 14'
+submit drag15 'Scroll sample 15'
+submit drag16 'Scroll sample 16'
+submit drag17 'Scroll sample 17'
+submit drag18 'Scroll sample 18'
+submit drag19 'Scroll sample 19'
+ui-wait listItem 'Scroll sample 19'
+ui-absent listItem 'Scroll sample 00'
+ui-idle
+ui-scrollbar list 历史条目 move 14 28
+screenshot near
+ui-scrollbar list 历史条目 press 11 28
+screenshot held
+ui-scrollbar list 历史条目 move 36 440
+ui-wait listItem 'Scroll sample 00'
+ui-absent listItem 'Scroll sample 19'
+screenshot bottom
+ui-scrollbar list 历史条目 release 36 28
+ui-wait listItem 'Scroll sample 19'
+ui-scrollbar list 历史条目 move 11 440
+ui-idle
+ui-absent listItem 'Scroll sample 00'
+screenshot released

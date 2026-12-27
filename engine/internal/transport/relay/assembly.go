@@ -177,9 +177,9 @@ func (a *Assembly) PeerChunk(index int, data []byte, elapsed time.Duration) plug
 		ack.Status = wire.RelayChunkAckRejected
 	case accepted:
 		ack.Status = wire.RelayChunkAckRecorded
-	case a.count == a.Envelope.TotalChunks:
-		ack.Status = wire.RelayChunkAckCompleted
 	default:
+		// An active assembly only knows which chunks were written. The receive
+		// service owns the committed outcome after admission and deduplication.
 		ack.Status = wire.RelayChunkAckDuplicate
 	}
 	if err == nil {

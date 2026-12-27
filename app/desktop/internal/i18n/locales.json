@@ -1,4 +1,32 @@
 {
+  "下载代理": {
+    "en": "Download proxy",
+    "ja": "ダウンロード用プロキシ",
+    "pt-BR": "Proxy de download",
+    "ru": "Прокси для загрузок",
+    "de": "Download-Proxy"
+  },
+  "自动": {
+    "en": "Automatic",
+    "ja": "自動",
+    "pt-BR": "Automático",
+    "ru": "Автоматически",
+    "de": "Automatisch"
+  },
+  "仅用于插件市场和应用更新。支持 HTTP 和 SOCKS5，留空使用自动设置。": {
+    "en": "Only for the plugin marketplace and app updates. Enter an HTTP or SOCKS5 URL, or leave blank for automatic settings.",
+    "ja": "プラグインストアとアプリの更新にのみ使用します。HTTP または SOCKS5 の URL を入力してください。空欄にすると自動設定になります。",
+    "pt-BR": "Somente para a loja de plugins e as atualizações do aplicativo. Insira uma URL HTTP ou SOCKS5 ou deixe em branco para usar a configuração automática.",
+    "ru": "Только для каталога плагинов и обновлений приложения. Введите адрес HTTP или SOCKS5. Оставьте поле пустым для автоматической настройки.",
+    "de": "Nur für den Plugin-Marktplatz und App-Updates. Geben Sie eine HTTP- oder SOCKS5-URL ein. Für automatische Einstellungen lassen Sie das Feld leer."
+  },
+  "请输入 HTTP 或 SOCKS5 代理地址和端口。请勿包含账号或密码。": {
+    "en": "Enter an HTTP or SOCKS5 proxy URL with a port. Omit the username and password.",
+    "ja": "HTTP または SOCKS5 プロキシの URL とポートを入力してください。ユーザー名とパスワードは含めないでください。",
+    "pt-BR": "Insira a URL e a porta do proxy HTTP ou SOCKS5, sem usuário ou senha.",
+    "ru": "Укажите адрес и порт прокси HTTP или SOCKS5 без имени пользователя и пароля.",
+    "de": "Geben Sie die HTTP- oder SOCKS5-Proxy-URL mit Port ein. Lassen Sie Benutzername und Passwort weg."
+  },
   "后台缓存": {
     "en": "Background cache",
     "ja": "バックグラウンドキャッシュ",
@@ -110,6 +138,13 @@
     "pt-BR": "Permitir a sincronização direta com este dispositivo na mesma rede local?",
     "ru": "Разрешить прямую синхронизацию с этим устройством в одной локальной сети?",
     "de": "Direkte Synchronisierung mit diesem Gerät im selben lokalen Netzwerk erlauben?"
+  },
+  "跨网络同步不变。拒绝后不会再自动邀请。": {
+    "en": "Cross-network sync stays on. Decline to stop automatic invitations.",
+    "ja": "ネットワーク間の同期は変わりません。拒否すると自動招待は停止します。",
+    "pt-BR": "A sincronização entre redes continua. Recuse para interromper os convites automáticos.",
+    "ru": "Синхронизация между сетями сохранится. После отказа автоматические приглашения прекратятся.",
+    "de": "Die Synchronisierung über Netzwerke bleibt aktiv. Ablehnen beendet automatische Einladungen."
   },
   "已允许跨网络同步。现有权限保持不变。": {
     "en": "Sync across networks is already allowed. This won’t change that permission.",
@@ -6124,6 +6159,41 @@
     "ru": "Все активные каналы с сопряжением уже связаны",
     "de": "Alle aktiven kopplungsfähigen Synchronisierungskanäle sind bereits verknüpft"
   },
+  "恢复局域网直连": {
+    "en": "Restore LAN connection",
+    "ja": "LAN 接続を復元",
+    "pt-BR": "Restaurar conexão LAN",
+    "ru": "Восстановить связь по LAN",
+    "de": "LAN-Verbindung wiederherstellen"
+  },
+  "重新允许接收恢复请求": {
+    "en": "Allow restore requests again",
+    "ja": "復元リクエストを再度許可",
+    "pt-BR": "Permitir novas solicitações de restauração",
+    "ru": "Снова разрешить запросы на восстановление",
+    "de": "Anfragen erneut zulassen"
+  },
+  "允许后将更新局域网授权，跨网络同步保持不变。": {
+    "en": "Approval renews LAN access. Cross-network sync stays unchanged.",
+    "ja": "承認すると LAN の権限を更新します。ネットワーク間の同期は変更されません。",
+    "pt-BR": "A aprovação renova o acesso à LAN e mantém a sincronização entre redes.",
+    "ru": "Подтверждение обновит доступ по LAN. Синхронизация между сетями не изменится.",
+    "de": "Die Zustimmung erneuert den LAN-Zugriff. Netzwerkübergreifende Synchronisierung bleibt unverändert."
+  },
+  "已请求恢复，请在两端确认。": {
+    "en": "Restore requested. Confirm on both devices.",
+    "ja": "復元をリクエストしました。両方のデバイスで確認してください。",
+    "pt-BR": "Restauração solicitada. Confirme nos dois dispositivos.",
+    "ru": "Запрос отправлен. Подтвердите на обоих устройствах.",
+    "de": "Wiederherstellung angefragt. Auf beiden Geräten bestätigen."
+  },
+  "已允许对方再次发起恢复请求。": {
+    "en": "The other device can request restoration again.",
+    "ja": "相手のデバイスからの復元リクエストを再度許可しました。",
+    "pt-BR": "O outro dispositivo pode solicitar a restauração novamente.",
+    "ru": "Другое устройство снова может запросить восстановление.",
+    "de": "Das andere Gerät kann die Wiederherstellung erneut anfragen."
+  },
   "添加路径": {
     "en": "Add path",
     "ja": "パスを追加",
@@ -10513,12 +10583,26 @@
     "ru": "Нет записей с меткой «%s»",
     "de": "Noch keine Einträge mit dem Tag „%s“"
   },
-  "选中任意历史条目后按 T 添加「%s」标签，相关内容会自动归集在这里。": {
-    "en": "Select any item and press T to add the \"%s\" tag; matching items will appear here.",
-    "ja": "履歴を選択して T キーで「%s」タグを付けると、関連する項目がここにまとまります。",
-    "pt-BR": "Selecione qualquer item e pressione T para adicionar a etiqueta \"%s\".",
-    "ru": "Выберите запись и нажмите T, чтобы добавить метку «%s».",
-    "de": "Wähle einen Verlaufseintrag aus und drücke T, um den Tag „%s“ hinzuzufügen. Passende Einträge werden hier gesammelt."
+  "选中任意历史条目后按 %s 添加「%s」标签，相关内容会自动归集在这里。": {
+    "en": "Select any item and press %s to add the \"%s\" tag; matching items will appear here.",
+    "ja": "履歴を選択して %s キーで「%s」タグを付けると、関連する項目がここにまとまります。",
+    "pt-BR": "Selecione qualquer item e pressione %s para adicionar a etiqueta \"%s\".",
+    "ru": "Выберите запись и нажмите %s, чтобы добавить метку «%s».",
+    "de": "Wähle einen Verlaufseintrag aus und drücke %s, um den Tag „%s“ hinzuzufügen. Passende Einträge werden hier gesammelt."
+  },
+  "选中历史条目后点击工具栏星标，即可将其收藏。": {
+    "en": "Select a history item and click the star in the toolbar to add it to Favorites.",
+    "ja": "履歴を選択してツールバーの星をクリックすると、お気に入りに追加できます。",
+    "pt-BR": "Selecione um item do histórico e clique na estrela na barra de ferramentas para adicioná-lo aos favoritos.",
+    "ru": "Выберите запись и нажмите на звёздочку на панели инструментов, чтобы добавить её в избранное.",
+    "de": "Wähle einen Verlaufseintrag aus und klicke auf den Stern in der Symbolleiste, um ihn zu den Favoriten hinzuzufügen."
+  },
+  "添加「%s」标签后，相关条目会显示在这里。": {
+    "en": "Items tagged “%s” will appear here.",
+    "ja": "「%s」タグを付けた項目がここに表示されます。",
+    "pt-BR": "Os itens com a etiqueta “%s” aparecerão aqui.",
+    "ru": "Здесь появятся записи с меткой «%s».",
+    "de": "Einträge mit dem Tag „%s“ erscheinen hier."
   },
   "管理标签…": {
     "en": "Manage tags…",
@@ -10821,12 +10905,12 @@
     "ru": "Варианты",
     "de": "Vorschläge"
   },
-  "%s · 2 秒": {
-    "en": "%s · 2 s",
-    "ja": "%s · 2 秒",
-    "pt-BR": "%s · 2 s",
-    "ru": "%s · 2 с",
-    "de": "%s · 2 s"
+  "%s · %s 秒": {
+    "en": "%s · %s s",
+    "ja": "%s · %s 秒",
+    "pt-BR": "%s · %s s",
+    "ru": "%s · %s с",
+    "de": "%s · %s s"
   },
   "长按 %s %s 秒": {
     "en": "Hold %s for %s s",
@@ -18255,12 +18339,12 @@
     "ru": "Временно перехватывать системную вставку",
     "de": "Systemtaste zum Einfügen vorübergehend übernehmen"
   },
-  "悬浮队列非空时按 ⌘V / Ctrl+V 直接顺序粘贴，空栈或退出自动恢复；关闭后仅使用专用粘贴键。": {
-    "en": "While items are queued, pressing ⌘V / Ctrl+V pastes sequentially and restores automatically when empty or exited; turn off to use only the dedicated paste shortcut.",
-    "ja": "キューに項目がある間は ⌘V / Ctrl+V で順次貼り付けし、空になるか終了すると自動復帰します。オフにすると専用ショートカットのみ使用します。",
-    "pt-BR": "Com itens na fila, ⌘V / Ctrl+V cola em sequência e restaura ao esvaziar ou sair; desative para usar apenas o atalho dedicado.",
-    "ru": "Пока очередь не пуста, ⌘V / Ctrl+V вставляет по порядку и автоматически возвращается при опустошении или выходе; отключите, чтобы использовать только выделенную клавишу.",
-    "de": "Solange die Warteschlange nicht leer ist, fügt ⌘V / Ctrl+V die Inhalte der Reihe nach ein. Bei leerer Warteschlange oder beim Beenden wird die Taste automatisch wiederhergestellt. Deaktiviere diese Option, um nur den speziellen Einfüge-Kurzbefehl zu verwenden."
+  "悬浮队列非空时按 %s 直接顺序粘贴，空栈或退出自动恢复；关闭后仅使用专用粘贴键。": {
+    "en": "While items are queued, pressing %s pastes sequentially and restores automatically when empty or exited; turn off to use only the dedicated paste shortcut.",
+    "ja": "キューに項目がある間は %s で順次貼り付けし、空になるか終了すると自動復帰します。オフにすると専用ショートカットのみ使用します。",
+    "pt-BR": "Com itens na fila, %s cola em sequência e restaura ao esvaziar ou sair; desative para usar apenas o atalho dedicado.",
+    "ru": "Пока очередь не пуста, %s вставляет по порядку и автоматически возвращается при опустошении или выходе; отключите, чтобы использовать только выделенную клавишу.",
+    "de": "Solange die Warteschlange nicht leer ist, fügt %s die Inhalte der Reihe nach ein. Bei leerer Warteschlange oder beim Beenden wird die Taste automatisch wiederhergestellt. Deaktiviere diese Option, um nur den speziellen Einfüge-Kurzbefehl zu verwenden."
   },
   "悬浮形态：切换到底部固定胶囊": {
     "en": "Floating style: switch to pinned capsule",
@@ -18339,12 +18423,12 @@
     "ru": "Мышь",
     "de": "Mausbedienung"
   },
-  "堆叠卡片贴近鼠标移动，点击目标框按 ⌘V / Ctrl+V 顺序粘贴。": {
-    "en": "Stacked cards follow the pointer; click a target field and press ⌘V / Ctrl+V to paste in order.",
-    "ja": "スタックカードがカーソルに追従し、入力欄をクリックして ⌘V / Ctrl+V で順次貼り付けします。",
-    "pt-BR": "Cartões empilhados seguem o cursor; clique no campo e pressione ⌘V / Ctrl+V para colar em ordem.",
-    "ru": "Стопка карточек следует за курсором; нажмите на поле и вставьте по порядку с ⌘V / Ctrl+V.",
-    "de": "Die gestapelten Karten folgen dem Mauszeiger. Klicke auf das gewünschte Eingabefeld und drücke ⌘V / Ctrl+V, um die Inhalte der Reihe nach einzufügen."
+  "堆叠卡片贴近鼠标移动，点击目标框按 %s 顺序粘贴。": {
+    "en": "Stacked cards follow the pointer; click a target field and press %s to paste in order.",
+    "ja": "スタックカードがカーソルに追従し、入力欄をクリックして %s で順次貼り付けします。",
+    "pt-BR": "Cartões empilhados seguem o cursor; clique no campo e pressione %s para colar em ordem.",
+    "ru": "Стопка карточек следует за курсором; нажмите на поле и вставьте по порядку с %s.",
+    "de": "Die gestapelten Karten folgen dem Mauszeiger. Klicke auf das gewünschte Eingabefeld und drücke %s, um die Inhalte der Reihe nach einzufügen."
   },
   "底部固定胶囊": {
     "en": "Pinned capsule",
@@ -18360,12 +18444,12 @@
     "ru": "Клавиатура",
     "de": "Tastaturbedienung"
   },
-  "固定在屏幕底部居中，Tab 切换焦点 + ⌘V / Ctrl+V 顺序粘贴。": {
-    "en": "Anchored at the bottom center; move focus with Tab and paste sequentially with ⌘V / Ctrl+V.",
-    "ja": "画面下部中央に固定され、Tab でフォーカス移動し ⌘V / Ctrl+V で順次貼り付けします。",
-    "pt-BR": "Fixada na base da tela; navegue com Tab e cole em sequência com ⌘V / Ctrl+V.",
-    "ru": "Закреплена внизу по центру; переключайтесь через Tab и вставляйте по порядку с ⌘V / Ctrl+V.",
-    "de": "Unten mittig fixiert; wechsle mit Tab den Fokus und füge die Inhalte mit ⌘V / Ctrl+V der Reihe nach ein."
+  "固定在屏幕底部居中，Tab 切换焦点 + %s 顺序粘贴。": {
+    "en": "Anchored at the bottom center; move focus with Tab and paste sequentially with %s.",
+    "ja": "画面下部中央に固定され、Tab でフォーカス移動し %s で順次貼り付けします。",
+    "pt-BR": "Fixada na base da tela; navegue com Tab e cole em sequência com %s.",
+    "ru": "Закреплена внизу по центру; переключайтесь через Tab и вставляйте по порядку с %s.",
+    "de": "Unten mittig fixiert; wechsle mit Tab den Fokus und füge die Inhalte mit %s der Reihe nach ein."
   },
   "快捷操作": {
     "en": "Quick Actions",

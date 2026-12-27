@@ -76,10 +76,12 @@ When a device signs out and loses Relay access (and both peers support withdrawa
 
 ## Catch up after an outage
 
+Official Relay keeps encrypted items for up to **10 minutes** from the time the sender creates the transfer. If your devices often stay offline longer, you can [set retention on a self-hosted Go Hyper server](./self-hosting-relay#set-retention-on-go-hyper) or [a self-hosted Cloudflare Worker](./self-hosting-relay#set-retention-on-cloudflare-workers). Checking for or trying to download an item never extends its lifetime.
+
 When Unic starts or reconnects to Relay, it automatically fetches the newest complete item that hasn’t expired. If one Relay region is unavailable, Unic can still receive items from other regions.
 
 - **On the receiving phone**, pull down on the Unic home screen to check again without waiting. This also retrieves older items that haven’t expired.
-- **If the send failed or the item expired**, open history on the sending device and choose **Send to** to send it again. Background checks don’t resend failed transfers or extend the default **10-minute** storage period.
+- **If the send failed or the item expired**, open history on the sending device and choose **Send to** to send it again. Background checks don’t resend failed transfers.
 
 After repeated failures, Unic waits up to **5 minutes** before checking for pending items again. If live notifications also fail, Unic may wait up to **30 minutes** to reconnect for notifications. A successful check after a failure ends that wait early.
 
@@ -103,7 +105,9 @@ Key behaviors under default routing:
 - **Automatic cleanup**: After saving an item to local history, the receiver confirms and releases its mailbox entry. Once all recipients claim the transfer—or it expires (10 minutes default)—the ciphertext is deleted.
 - **Fast mailbox staging for short text**: Short single-chunk text up to 64 KiB of ciphertext can be stored directly in the mailbox on compatible servers; larger items stage in object storage.
 - **Shared upload for multiple offline devices**: When several compatible offline devices share the same Relay, Unic uploads the ciphertext once and official Relay counts it once toward your monthly quota.
-- **Smart mid-transfer handoff (P2P ↔ Relay)**: If a large online P2P transfer fails, stalls for 3 seconds, or stays noticeably slower than Relay, Relay fills in the missing chunks and the receiver merges both routes into one history entry. If P2P recovers and is faster, Unic can switch back.
+- **Large file transfers**. If an online P2P transfer disconnects, stalls for 3 seconds, or stays noticeably slower than Hybrid Relay, Hybrid Relay sends the missing chunks. The receiving device saves one history entry.
+- **While the relay upload is working**, Unic can test P2P once per receiving device by sending a single chunk. Unic switches back only if the receiver confirms that the chunk arrived over P2P first and Unic expects P2P to finish the transfer sooner. Otherwise, Unic keeps using Hybrid Relay without repeating the test.
+- **If the relay upload fails**, Unic can resume over P2P even if the test failed. If P2P disconnected during the test, Unic waits briefly for it to reconnect. Even after all chunks arrive, Unic marks the file as delivered only when the receiving app confirms receipt of the complete file.
 - **File and original image limits**: File batches also obey the [cross-network file limit](./sync). Original JPEG, TIFF, WebP, GIF, HEIC, and HEIF clipboard images can use Relay if they fit within the size cap and the receiver supports the format.
 - **Automatic regional routing**: In official mode, [Unic Cloud](https://cloud.uniclipboard.app) automatically picks a nearby trusted HTTPS relay region (such as Tencent Cloud COS in mainland China or Cloudflare R2 elsewhere).
 

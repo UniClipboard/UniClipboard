@@ -23,7 +23,9 @@ this run. Do not publish a user profile or live credentials.
 - The shortcut cannot be registered, changed, suspended or released.
   Quick Panel requires an extra role, fails to prewarm, fails to retire,
   duplicates a command or loses target capture and permission checks.
-  The Cue or Stack controller creates a window or loses action handling.
+  A resident Cue starts a second process, acknowledges an undrawn frame,
+  reuses a stale action, loses a queued send, or retains a hidden window,
+  timer or graphics buffer. The Stack controller loses action handling.
 - Login registration targets the companion. Badge, theme, tray icon, localized
   menu, settings updates, notification click, wake or update routing changes.
   A permission prompt, real clipboard event or production service interferes.

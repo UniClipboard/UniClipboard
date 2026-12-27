@@ -78,6 +78,7 @@ type desktopScenario struct {
 	window                         int
 	mainWindow                     int
 	nativeRoleBaseline             map[string]desktopRoleIdentity
+	queuedCue                      string
 	nativeServiceID                string
 	media                          *desktopRecording
 	result                         desktopResult
@@ -483,6 +484,39 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 				return node.Bounds.Y >= 0 && (s.windowHeight == 0 || node.Bounds.Y+node.Bounds.Height <= float64(s.windowHeight))
 			})
 		},
+		"ui-scrollbar": func(s *desktopScenario, a []string) error {
+			if len(a) != 5 {
+				return errors.New("ui-scrollbar role label move|press|release trailing-inset top-offset")
+			}
+			dx, err := strconv.Atoi(a[3])
+			if err != nil {
+				return err
+			}
+			dy, err := strconv.Atoi(a[4])
+			if err != nil {
+				return err
+			}
+			node, err := s.find(a[0], a[1])
+			if err != nil {
+				return err
+			}
+			at := func(kind string) any {
+				return map[string]any{"type": kind, "x": node.Bounds.X + node.Bounds.Width - float64(dx), "y": node.Bounds.Y + float64(dy)}
+			}
+			// Match Tester.PressButton. A separate move can be superseded by
+			// native hover events while a recording frame is being captured.
+			events := []any{at("pointerMove")}
+			switch a[2] {
+			case "move":
+			case "press":
+				events = append(events, at("pointerDown"))
+			case "release":
+				events = append(events, at("pointerUp"))
+			default:
+				return errors.New("unknown scrollbar action")
+			}
+			return s.call(s.ctx, "input", map[string]any{"window": s.window, "events": events}, nil)
+		},
 		"ui-click": func(s *desktopScenario, a []string) error {
 			if len(a) != 2 {
 				return errors.New("ui-click role label")
@@ -597,7 +631,7 @@ func (s *desktopScenario) startNative(migration string) error {
 	config := "[history]\nauto_cleanup=false\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n[desktop]\nlanguage='zh-CN'\nmode='normal'\nlaunch_at_login=false\nstart_in_background=false\nquick_panel_shortcut=''\n"
 	// Keep the host name out of the tray Settings screenshots and recording.
 	if s.name == "desktop-native-processes" {
-		config = "device_name='Test Desktop'\n" + config
+		config = "device_name='Test Desktop'\n" + config + "[desktop.cue]\nenabled=true\nshortcut=''\nduration_ms=15000\n"
 	}
 	// Oversized automatic copies are blocked and audited on the sender.
 	if s.name == "builtin-plugin-policy" {
@@ -709,6 +743,9 @@ func (s *desktopScenario) launchNative() error {
 		return err
 	}
 	s.app.Env = append(s.app.Env, "UNIC_E2E_DOWNLOADS_DIR="+downloads)
+	if s.name == "desktop-native-processes" {
+		s.app.Env = append(s.app.Env, "UNIC_DEV_CUE=1")
+	}
 	if s.name == "system-managed-cleanup" {
 		s.app.Env = append(s.app.Env, "UNIC_E2E_MANAGED_RECEIVE_CACHE=true")
 	}
@@ -1248,7 +1285,7 @@ func (s *desktopScenario) acceptance(group, id string) error {
 			command.Env = append(command.Env, v)
 		}
 	}
-	command.Env = append(command.Env, "UNIC_DESKTOP_E2E=1", "UNIC_DESKTOP_E2E_SOURCE_HEAD="+os.Getenv("UNIC_DESKTOP_E2E_SOURCE_HEAD"), "UNIC_DESKTOP_E2E_CASE_RECEIPT="+receiptPath, "UNIC_DESKTOP_E2E_CASE_ARTIFACTS="+s.out, "UNIC_DESKTOP_E2E_CASE_PRIVATE="+artifact)
+	command.Env = append(command.Env, "UNIC_DESKTOP_E2E=1", "UNIC_DESKTOP_E2E_SHARED_BIN="+os.Getenv("UNIC_DESKTOP_E2E_SHARED_BIN"), "UNIC_DESKTOP_E2E_SOURCE_HEAD="+os.Getenv("UNIC_DESKTOP_E2E_SOURCE_HEAD"), "UNIC_DESKTOP_E2E_CASE_RECEIPT="+receiptPath, "UNIC_DESKTOP_E2E_CASE_ARTIFACTS="+s.out, "UNIC_DESKTOP_E2E_CASE_PRIVATE="+artifact)
 	log, err := os.Create(filepath.Join(s.private, "acceptance.log"))
 	if err != nil {
 		return err

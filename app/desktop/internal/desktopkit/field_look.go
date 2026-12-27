@@ -25,7 +25,7 @@ type fldPal struct {
 func (k Kit) fldPal() fldPal {
 	m := boardui.Geometry("input", "medium")
 	return fldPal{
-		bg: k.Color("background-tertiary-default"), fg: k.Color("text-primary"), fg2: k.Color("text-secondary"), hint: k.Color("text-tertiary"),
+		bg: k.Color("background-tertiary-default"), fg: k.Color("text-primary"), fg2: k.ControlInk(), hint: k.ControlInk(),
 		edge: k.Color("border-button-default"), underline: k.Color("border-button-default"), focus: k.Color("border-button-active"), accent: k.Color("accent-500"), danger: k.Color("border-error-default"),
 		fill: k.Color("background-secondary-default"), hover: k.Color("background-primary-hover"), press: k.Color("background-primary-active"), popup: k.Color("background-full"),
 		h: m.Height, radius: m.Radius, padX: m.PaddingX, size: boardui.Typography("body-regular").Size, popupRadius: boardui.Number("select-popup-radius"),

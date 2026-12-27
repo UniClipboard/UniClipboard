@@ -27,7 +27,8 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [desktop-diagnostic-export](cases/desktop-diagnostic-export.txtar) | process | isolated | Verify the production Desktop export action with retained logs and a pending CLI migration. |
 | [desktop-lightweight-close](cases/desktop-lightweight-close.txtar) | process | isolated | Verify the updated lightweight user intent through real role and service processes. |
 | [desktop-lightweight-invalid-config-close](cases/desktop-lightweight-invalid-config-close.txtar) | process | isolated | Verify that a bad TOML edit cannot strand tray or panel after a lightweight GUI closes. |
-| [desktop-native-processes](cases/desktop-native-processes.txtar) | native | isolated | Verify independent GUI, quick-panel, tray and service processes through native windows with an isolated directory clipboard. |
+| [desktop-native-processes](cases/desktop-native-processes.txtar) | native | isolated | Verify independent native roles and Helper-owned Cue suppression with an isolated directory clipboard. |
+| [desktop-owned-service](cases/desktop-owned-service.txtar) | process | isolated | Verify owned service recovery, GUI-only restart and full restart in a private Desktop installation. |
 | [desktop-processes](cases/desktop-processes.txtar) | process | isolated | Verify independent Desktop role lifetimes and Quick Panel hold progress through the running Helper. |
 | [event-wakeup](cases/event-wakeup.txtar) | process | isolated | Exercise actual service events, content completions and recovery through stopped production renderers. |
 | [external-sync-workflow](cases/external-sync-workflow.txtar) | native | isolated | Configure a runtime instance and pair through an external Go backend with Tailcat disabled. |
@@ -39,6 +40,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [history-delivery-status](cases/history-delivery-status.txtar) | process | isolated | Exercise Desktop delivery disclosure and LAN Direct failure presentation with deterministic local API data. |
 | [history-favorites](cases/history-favorites.txtar) | native | isolated | Verify persistent favorites, chronological history and the hidden reserved tag using production history. |
 | [history-link-preview](cases/history-link-preview.txtar) | process | isolated | Verify that Desktop renders link previews from production history and refreshes them after asynchronous enrichment. |
+| [history-scrollbar-drag](cases/history-scrollbar-drag.txtar) | native | isolated | Grab the thumb from the edge of its lane without wheel input and drag across captures. |
 | [history-search-copy](cases/history-search-copy.txtar) | native | isolated | Connect visible user actions to production history and clipboard application. |
 | [history-smart-previews](cases/history-smart-previews.txtar) | process | isolated | Verify local verification code, color, JSON and QR code enrichment through production history. |
 | [i18n](cases/i18n.txtar) | view | isolated | Exercise six language catalogues through the shared desktop composition. |
@@ -52,7 +54,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [plugin-management-admission](cases/plugin-management-admission.txtar) | process | isolated | Exercise the production Engine through two isolated instances. |
 | [plugin-management](cases/plugin-management.txtar) | native | isolated | Check instance availability, stale clicks and saved state across restart in native plugin settings. |
 | [plugin-workspace](cases/plugin-workspace.txtar) | view | isolated | Show skipped platform releases at minimum window size and refresh an instance's settings after replacing its implementation. |
-| [production-boundary](cases/production-boundary.txtar) | process | isolated | Build independent launcher, resident Helper and demo commands and verify their dependency and embedded catalogue boundaries. |
+| [production-boundary](cases/production-boundary.txtar) | process | isolated | Build independent launcher, resident Helper and demo commands and verify their dependency and embedded catalogue boundaries, including a MyGo-free Helper. |
 | [quick-panel-contract](cases/quick-panel-contract.txtar) | process | isolated | Double-click preferences, target sessions, clipboard application, cancellation and paste-request ordering with OS fixtures. |
 | [quick-panel-screenshots](cases/quick-panel-screenshots.txtar) | view | isolated | Quick-panel history, action menu and image-grid compositions in both themes. |
 | [quick-panel](cases/quick-panel.txtar) | view | isolated | Quick-panel keyboard, double-click actions, search, previews, scrolling and simulated effects. |
@@ -66,6 +68,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [settings-backup](cases/settings-backup.txtar) | process | isolated | Verify portable allowlisting, strict preflight, preview confirmation, revision conflicts and restart persistence. |
 | [settings-cloud-relay](cases/settings-cloud-relay.txtar) | view | isolated | Verify official credential origin binding, static fallback isolation, and the host relay mode used by the Desktop quota display. |
 | [settings-diagnostics](cases/settings-diagnostics.txtar) | process | isolated | Verify persistent logging, bounded overrides, telemetry controls and safe diagnostic export through production processes. |
+| [settings-download-proxy](cases/settings-download-proxy.txtar) | view | isolated | Verify that download routing is editable and local to this profile. |
 | [settings-external-api](cases/settings-external-api.txtar) | view | isolated | Verify the independent settings page, opt-in listener and read and write permission controls. |
 | [settings-notification-refresh](cases/settings-notification-refresh.txtar) | view | isolated | Verify the production notification settings layout while permission reads and host actions are pending and after they complete. |
 | [settings-shortcut-editor](cases/settings-shortcut-editor.txtar) | view | isolated | Add, change and remove a single-key hold alongside a regular shortcut using the Desktop editor. |
@@ -109,7 +112,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [toolbar-bounds-light-1100](cases/toolbar-bounds-light-1100.txtar) | native | isolated | Keep unified production history controls within the toolbar at 1100x720. |
 | [toolbar-bounds-light-600](cases/toolbar-bounds-light-600.txtar) | native | isolated | Keep responsive narrow production history controls within the toolbar at 600x480 without overlap. |
 | [tray-icon-settings](cases/tray-icon-settings.txtar) | view | isolated | Verify the classic cat default, settings selection and immediate image delivery. |
-| [unified-scrollbars](cases/unified-scrollbars.txtar) | view | isolated | Scrollbar visibility during hover, scroll, idle and nested preview interaction. |
+| [unified-scrollbars](cases/unified-scrollbars.txtar) | view | isolated | Reveal idle scrollbars near the edge and drag through preview updates and pauses. |
 | [wetype-pairing](cases/wetype-pairing.txtar) | view | isolated | Join the first shared space with a six-digit code using the installed default plugin instance. |
 | [window-chrome-native-dark](cases/window-chrome-native-dark.txtar) | native | isolated | Verify the shared frame switch and pending state against GUI lifetime rather than daemon lifetime. |
 | [window-chrome-native-input](cases/window-chrome-native-input.txtar) | native | owned-window-guest | Verify physical input on the owned main window without clipboard access. |

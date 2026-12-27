@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shlex
 import sys
 import time
 
@@ -26,15 +27,33 @@ def identity():
                 run=os.getenv("GITHUB_RUN_ID", ""), attempt=os.getenv("GITHUB_RUN_ATTEMPT", ""))
 
 
+def record_ui(shard, file, skip, run):
+    binary = Path(os.environ["RUNNER_TEMP"]) / "desktopui.test"
+    binary.chmod(0o700)
+    directory = "app/desktop/internal/desktopui"
+    package = subprocess.check_output(["go", "list", "-race", "."], cwd=directory, text=True).strip()
+    # Match go test's package working directory and JSON event stream.
+    return record_events(shard, file, ["go", "tool", "test2json", "-t", "-p", package, str(binary),
+                     "-test.v=test2json", "-test.timeout=15m", "-test.count=1",
+                     "-test.skip=" + skip, "-test.run=" + run], cwd=directory)
+
+
 def record_go(shard, file, *args):
+    return record_events(shard, file, ["go", "test", "-race", "-count=1", "-timeout", "15m", "-json", *args])
+
+
+def record_events(shard, file, cmd, cwd=None):
     toolchain = target()
     started = time.monotonic()
     packages, tests, details = {}, defaultdict(dict), Counter()
-    durations = {}
+    durations, test_seconds, design_seconds = {}, defaultdict(dict), {}
+    design_cases = None
+    if shard == "design-interactions" or shard.startswith("design-contrast-"):
+        import pr_design
+        design_cases = set(pr_design.expected()[shard])
     tails = defaultdict(lambda: deque(maxlen=36))
     errors = []
-    cmd = ["go", "test", "-race", "-count=1", "-timeout", "15m", "-json", *args]
-    with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, errors="replace") as proc:
+    with subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, text=True, errors="replace") as proc:
         for line in proc.stdout:
             event = json.loads(line)
             package, test = event.get("Package"), event.get("Test", "")
@@ -49,6 +68,13 @@ def record_go(shard, file, *args):
                 # Dynamic subtest names can contain private data. Keep only counts.
                 details[action] += 1
                 parts = test.split("/")
+                # Only DesignSpec registry identifiers are stable timing keys.
+                if design_cases is not None and parts[0] == "TestDesignSpecInteractions" and (
+                        (len(parts) == 2 and parts[1] != "contrast") or (len(parts) == 4 and parts[1] == "contrast")):
+                    if test not in design_cases or test in design_seconds or action != "pass":
+                        errors.append("unexpected, repeated or unsuccessful interaction scenario")
+                    else:
+                        design_seconds[test] = event.get("Elapsed", 0)
                 if parts[0] == "TestDesignSpecLaws" and len(parts) == 6 and action == "pass":
                     if parts[2] in ("light", "dark"):
                         details[parts[2]] += 1
@@ -57,7 +83,9 @@ def record_go(shard, file, *args):
             if name in bucket:
                 errors.append(f"duplicate result {package} {name}")
             bucket[name] = action
-            if not test:
+            if test:
+                test_seconds[package][test] = event.get("Elapsed", 0)
+            else:
                 durations[package] = event.get("Elapsed", 0)
             if action == "fail":
                 print(f"FAIL {package} {test}", file=sys.stderr)
@@ -65,6 +93,7 @@ def record_go(shard, file, *args):
             elif not test:
                 print(action, package, flush=True)
     save(Path(file), dict(identity(), shard=shard, target=toolchain, packages=packages, tests=tests,
+                          test_seconds=test_seconds, design_seconds=design_seconds,
                           subtests=details, durations=durations, errors=errors, exit=proc.returncode,
                           seconds=round(time.monotonic() - started, 2)))
     return proc.returncode or int(bool(errors))
@@ -80,8 +109,11 @@ def record_smoke(shard, file, directory):
     valid = (data["source_head"] == source["candidate"] and not data["worktree_dirty"]
              and data["snapshot_unchanged"] and data["private_cleanup"] == "PASS"
              and data["status"] == "PASS" and data["suite"] == "smoke"
-             and data["shard"] == shard[-1] + "/2" and cases == observed)
+             and data["race_detector"] and data["shared_build"]
+             and data["shard"] == shard.removeprefix("smoke-") + "/" + os.environ["DESKTOP_E2E_SMOKE_SHARDS"]
+             and cases == observed)
     save(Path(file), dict(source, shard=shard, cases=cases, exit=int(not valid),
+                          shared_build=data["shared_build"], build_ms=data["build_ms"], freeze_ms=data["freeze_ms"],
                           seconds=data["elapsed_ms"] / 1000))
     return int(not valid)
 
@@ -150,6 +182,9 @@ def planned(shard, directory, destination, baseline=None):
         print(f"Invalid plan, retaining the original suite: {exc}", file=sys.stderr)
         record_go(shard, destination, *broad)
         return 1
+    if any(p.endswith("/engine") for p in packages):
+        wrapper = shlex.join([sys.executable, "-B", str(Path(__file__).with_name("pr_engine.py").resolve()), "-"])
+        return record_go(shard, destination, "-exec", wrapper, *packages)
     return record_go(shard, destination, *packages)
 
 
@@ -182,10 +217,15 @@ def collect(directory, report):
             result = latest(receipts[shard], shard, report)
             report["results"][shard] = result
             errors.extend(check_shard(shard, wanted, result))
+            if shard in plan.get("design_cases", {}) and sorted(result.get("design_seconds", {})) != plan["design_cases"][shard]:
+                errors.append(f"{shard} missing or unexpected DesignSpec scenarios")
             if not shard.startswith("smoke-") and result.get("target") != plan["target"]:
                 errors.append(f"{shard} build target differs from detection")
         except ValueError as exc:
             errors.append(str(exc))
+    builds = {r.get("shared_build") for k, r in report["results"].items() if k.startswith("smoke-")}
+    if None in builds or len(builds) > 1:
+        errors.append("smoke shards did not use the same verified build")
     for extra in receipts.keys() - plan["expected"].keys():
         errors.append(f"unexpected shard {extra}")
     compare(report)
@@ -328,7 +368,7 @@ def report(directory, output):
 
 
 def main(command, *args):
-    return {"planned": planned, "go": record_go, "smoke": record_smoke, "report": report}[command](*args)
+    return {"planned": planned, "ui": record_ui, "go": record_go, "smoke": record_smoke, "report": report}[command](*args)
 
 
 if __name__ == "__main__":

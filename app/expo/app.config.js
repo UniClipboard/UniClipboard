@@ -8,6 +8,16 @@ module.exports = ({ config }) => {
   if (fdroid && (variant !== "production" || platform !== "android")) {
     throw new Error("F-Droid requires production Android configuration");
   }
+  if (fdroid || process.env.EXPO_PUBLIC_UNIC_PLAY === "1") {
+    config.android = {
+      ...config.android,
+      blockedPermissions: [
+        ...(config.android?.blockedPermissions ?? []),
+        ...(fdroid ? ["android.permission.RECORD_AUDIO"] : []),
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+      ],
+    };
+  }
   const infoPlist = config.ios?.infoPlist ?? {};
   config = {
     ...config,
@@ -77,13 +87,6 @@ module.exports = ({ config }) => {
       ...config.android,
       package: android.application_id,
       versionCode: android.build_number,
-      ...(fdroid && {
-        blockedPermissions: [
-          ...(config.android.blockedPermissions ?? []),
-          "android.permission.RECORD_AUDIO",
-          "android.permission.REQUEST_INSTALL_PACKAGES",
-        ],
-      }),
     },
     plugins,
   };

@@ -5,6 +5,10 @@ import json
 import os
 from pathlib import Path
 import sys
+import re
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
 
 UPSTREAM_CHANGED = "engine inputs changed since full audit"
 
@@ -47,10 +51,66 @@ def observe(root, file, inputs):
     return dict(opened=sorted(opened), missing=sorted(set(inputs) - opened), unexpected=unexpected)
 
 
+WORKERS = 3
+
+
+def observed_workers(root, file, inputs):
+    if file.exists():
+        return observe(root, file, inputs)
+    # A missing worker log is an error even when another worker opened every input.
+    reports = [observe(root, file.with_suffix(f".{i}"), inputs) for i in range(WORKERS)]
+    opened = set().union(*(r["opened"] for r in reports))
+    return dict(opened=sorted(opened), missing=sorted(set(inputs) - opened),
+                unexpected=sum(r["unexpected"] for r in reports))
+
+
+def partition(names):
+    # The compiled binary owns membership. Timings affect placement only.
+    weights = json.loads(Path(__file__).with_name("pr_engine_timings.json").read_text())["seconds"]
+    groups = [[] for _ in range(WORKERS)]
+    loads = [0.0] * WORKERS
+    for name in sorted(names, key=lambda n: (-weights.get(n, 1), n)):
+        index = min(range(WORKERS), key=loads.__getitem__)
+        groups[index].append(name)
+        loads[index] += weights.get(name, 1)
+    return groups
+
+
+def run_engine(args, log):
+    names = subprocess.check_output([args[0], "-test.list=^(Test|Example|Fuzz)"], text=True).splitlines()
+    if len(names) < WORKERS or os.getenv("GITHUB_EVENT_NAME") == "schedule":
+        if log:
+            args.append("-test.testlogfile=" + log)
+        os.execv(args[0], args)
+    if len(names) != len(set(names)) or not all(re.fullmatch(r"(Test|Example|Fuzz)\w*", n) for n in names):
+        raise ValueError("invalid Engine binary test list")
+    with TemporaryDirectory() as tmp:
+        workers = []
+        try:
+            for i, group in enumerate(partition(names)):
+                cmd = [*args, "-test.run=^(" + "|".join(group) + ")$"]
+                if log:
+                    cmd.append(f"-test.testlogfile={log}.{i}")
+                path = Path(tmp) / str(i)
+                with path.open("wb") as output:
+                    workers.append((subprocess.Popen(cmd, stdout=output, stderr=subprocess.STDOUT), path))
+            failed = False
+            # Keep Go's test2json frames intact, including failures and child processes.
+            for proc, path in workers:
+                if proc.wait() != 0:
+                    failed = True
+                with path.open("rb") as stream:
+                    shutil.copyfileobj(stream, sys.stdout.buffer)
+            return int(failed)
+        finally:
+            for proc, _ in workers:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+
+
 if __name__ == "__main__":
-    # go test -exec launches each binary from its package directory. Leave the
-    # original argv and exit status intact for every other package.
     args = sys.argv[2:]
     if Path.cwd() == Path(__file__).resolve().parents[2] / "engine":
-        args.append("-test.testlogfile=" + sys.argv[1])
+        sys.exit(run_engine(args, None if sys.argv[1] == "-" else sys.argv[1]))
     os.execv(args[0], args)

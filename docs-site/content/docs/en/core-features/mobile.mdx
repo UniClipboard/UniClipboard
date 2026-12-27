@@ -15,6 +15,7 @@ The Unic mobile app (iOS and Android) embeds the full sync engine with a local d
   - New pairings default to **Automatic sync**; choose **LAN Direct only** under **Advanced** to restrict a pairing to your local network.
   - After switching networks, open **Devices** to check the [connection status](./devices#manage-devices--pause-sync). A device shows **Connected** if any approved path is connected with automatic sync on.
   - On Android, nearby discovery requires Android 14 or later—allow local network access when prompted (or tap the button on the Nearby Devices card to request permission again, or use a 6-digit code).
+- Devices already paired through Tailcat can [invite you to enable LAN Direct](./devices#enable-lan-direct-for-paired-devices). Keep Unic in the foreground and check **Devices** for requests. In the device details, you can toggle automatic sync separately for the local network and Tailcat.
 - **Export & Share**: For a single image or video file (including PNG or MP4 received from another device), long-press its card or open **More** in details and choose **Save to gallery**. Use **Save file** for other files. Details also open web links and the system share sheet.
 - **Storage & Diagnostics**: Manage storage limits, clear preview caches, or [import v1 history](../migration/v1-to-v2) under **Settings → Storage**; export redacted [diagnostic logs](../help/export-diagnostic-logs) under **Settings → Diagnostic logs**. Builds with telemetry also show a telemetry switch in Settings.
 - **Cloud & Hybrid Relay**: Sign in to Unic Cloud at the top of **Settings** to enable offline [Hybrid Relay](./hybrid-relay), or enter a [self-hosted](./self-hosting-relay) URL under **Settings → Advanced Network → Hybrid Relay**.
@@ -51,7 +52,11 @@ By default, iOS shows a "Allow Paste" prompt every time you switch back to an ap
 
 ### 2. Unic Keyboard Extension (Works Offline, Optional Live Sync)
 
-Switch to the **Unic** keyboard in any supported text field and tap text or links from local history to insert them—**no internet connection or Allow Full Access required**.
+On iOS or iPadOS 16.4 or later, switch to the **Unic** keyboard in a text field that supports third-party keyboards. Tap a saved text item or link to insert it. This works offline with **Allow Full Access** turned off.
+
+Tap **Pinned** to find up to 25 pinned items. Copying 50 new items won’t push older pinned text off this list. **All** combines the 50 most recent items with up to 25 pinned items and shows each item only once. The keyboard displays up to 20 images across both groups.
+
+After inserting several items or spaces, leave the cursor in place and tap **Undo** (the curved left arrow) once for each insertion you want to remove, starting with the most recent. Moving the cursor, selecting text, or switching fields clears the keyboard’s undo history. Unic also disables Undo if it can’t confirm the insertion point, so it won’t delete earlier text by mistake.
 
 When you turn on **Allow Full Access**, the keyboard also runs **live two-way sync while open**:
 
@@ -62,7 +67,9 @@ When you turn on **Allow Full Access**, the keyboard also runs **live two-way sy
 <Step>
 ### Add the Unic Keyboard
 
-Open **Settings → Apps → Unic → Keyboards** (or **Settings → General → Keyboard → Keyboards → Add New Keyboard**) and add **Unic**.
+If you use Unic 3.8.0 on iOS 16, Unic will be missing from both the keyboard list and the share sheet. That version requires iOS 17 for both extensions even though the app runs on iOS 16.4 and later. Changing paste permissions will not make the keyboard appear.
+
+Open **Settings → General → Keyboard → Keyboards → Add New Keyboard** and select **Unic**.
 </Step>
 <Step>
 ### Enable Live Sync (Optional)
@@ -78,7 +85,7 @@ Long-press the globe key in any text field and choose **Unic**. Inside Unic, ope
 
 ### 3. System Share Sheet (Share Extension)
 
-On iOS 17 or later, you can send text, links, photos, videos and files without copying them or leaving the app you’re using. Open Unic once to finish setup and [pair your devices](./devices).
+On iOS or iPadOS 16.4 or later, you can send text, links, photos, videos and files without copying them or leaving the app you’re using. Open Unic once to finish setup and [pair your devices](./devices).
 
 Unic preserves the format the source app shares for PNG, JPEG, TIFF, WebP, GIF, HEIC and HEIF images. It also accepts HTML. Videos and other files keep their file names.
 
@@ -177,9 +184,12 @@ After selecting Shizuku, **Ready** appears once the clipboard service connects. 
 
 ### In-App Updates & F-Droid
 
-- If you installed an APK from Unic or GitHub, open **Settings → About → Check for updates**. The default `stable` channel currently offers `arm64-v8a` and `armeabi-v7a`.
-- **For `x86_64` updates**, use the `alpha` channel. Back up important data, then turn on **Settings → About → Update to beta**. Review the risks and tap **Accept risks and enable** to check for updates immediately.
-- Unic follows Android’s preference order to choose a compatible APK from your channel. After downloading it, Unic verifies the SHA-256 checksum and opens the system installer.
+- **Google Play** handles updates for its version of Unic. This version can’t update itself with an APK, so **Settings → About** hides **Check for updates** and **Update to beta**. Testers should use the account they enrolled with. Google may need to review a release before it appears.
+- **APKs from the Unic website or GitHub** still support in-app updates. Open **Settings → About → Check for updates**.
+  - The default `stable` channel offers `arm64-v8a`, `armeabi-v7a`, and `x86_64` APKs. Unic follows Android’s preference order to choose a compatible APK. After downloading it, Unic verifies the SHA-256 checksum and opens the system installer.
+  - To try preview builds, back up important data, then turn on **Settings → About → Update to beta**. Review the risks and tap **Accept risks and enable** to switch to `alpha` and check for updates immediately. This doesn’t enroll you in Google Play testing.
+  - When an update is available, tap **Download (recommended)** or **Download from GitHub**. The dialog shows a progress bar right away and a percentage when available.
+  - Tap **Hide progress** to keep downloading while you use Unic. You can check progress in **Settings → About**. To stop the download, tap the button showing the percentage, then tap **Cancel download**.
 - **[F-Droid](https://f-droid.org/) build**: Updates via F-Droid instead of the in-app updater, supports both QR code and 6-digit code pairing, keeps local diagnostic log export, and disables telemetry uploads by default.
 
 ## Background Suspension & Offline Delivery

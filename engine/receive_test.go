@@ -1,7 +1,11 @@
 package engine
 
 import (
+	"bytes"
+	"context"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +15,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
+	"github.com/uniclipboard/unic/internal/clip"
 )
 
 func updateSettings(t *testing.T, e *Engine, f func(*Settings)) {
@@ -46,6 +51,151 @@ func waitReceived(t *testing.T, e *Engine, n int) []api.ReceivedContent {
 	t.Helper()
 	eventually(t, "received list", func() bool { return len(received(e)) == n })
 	return received(e)
+}
+
+func receiveInto(dir string) func(*Options) {
+	return func(o *Options) {
+		o.StoreReceivedFile = func(_ context.Context, f api.ReceivedFile) (api.PersistentFileSource, error) {
+			path := filepath.Join(dir, f.Name)
+			out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+			if err != nil {
+				return nil, err
+			}
+			_, err = io.Copy(out, f.Reader)
+			closeErr := out.Close()
+			if err != nil {
+				return nil, err
+			}
+			return refSource{pathSource{path}}, closeErr
+		}
+	}
+}
+
+func TestShareIntentReceive(t *testing.T) {
+	t.Run("Automatic", func(t *testing.T) {
+		dir := t.TempDir()
+		a, b := newContentNode(t, withHost), newContentNode(t, receiveInto(dir))
+		start(t, a)
+		start(t, b)
+		pairTwo(t, a, b)
+		host := newHost(t, a.e)
+		host.must(api.ObserveBaseline, "")
+		h, err := a.e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{rep(MimePNG, string(pngBytes(t)))}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = a.e.ReleaseContent(bg, h.LeaseID) }()
+		result, err := a.e.ObserveClipboard(bg, api.Observation{Epoch: host.epoch, Sequence: host.seq + 1, Mode: api.ObserveChange, LeaseID: h.LeaseID})
+		if err != nil || result.OperationID == "" || waitSend(t, a.e, result.OperationID).Outcome != api.OutcomeSuccess {
+			t.Fatalf("clipboard sync failed: %v", err)
+		}
+		receipt := waitReceived(t, b.e, 1)[0]
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 || receipt.SendIntent != "automatic" {
+			t.Fatal("automatic clipboard image should not create a file")
+		}
+	})
+	t.Run("TextAndFile", func(t *testing.T) {
+		dir := t.TempDir()
+		a, b := pairedPair(t, receiveInto(dir))
+		for i, input := range []api.ContentInput{
+			{Representations: []api.RepresentationInput{rep(MimeText, "shared text")}},
+			{Files: []api.FileInput{fileIn("report.pdf", "file body")}},
+		} {
+			h, err := a.e.ImportContent(bg, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := a.e.CommitContent(clip.WithSystemShare(bg), api.CommitRequest{RequestID: api.RequestID(fmt.Sprint("share-", i)), LeaseID: h.LeaseID, DeviceIDs: []api.DeviceID{selfID(b.e)}})
+			_ = a.e.ReleaseContent(bg, h.LeaseID)
+			if err != nil || waitSend(t, a.e, result.OperationID).Outcome != api.OutcomeSuccess {
+				t.Fatalf("share failed: %v", err)
+			}
+			for _, receipt := range waitReceived(t, b.e, i+1) {
+				if receipt.SendIntent != "share" {
+					t.Fatalf("intent=%q", receipt.SendIntent)
+				}
+			}
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != i {
+				t.Fatalf("unexpected file count %d", len(entries))
+			}
+		}
+		if data, err := os.ReadFile(filepath.Join(dir, "report.pdf")); err != nil || string(data) != "file body" {
+			t.Fatal("ordinary file share lost its name or bytes")
+		}
+	})
+
+	var jpg bytes.Buffer
+	if err := jpeg.Encode(&jpg, image.NewGray(image.Rect(0, 0, 8, 8)), nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("PNG", func(t *testing.T) { checkSharedPhoto(t, MimePNG, ".png", pngBytes(t)) })
+	t.Run("JPEG", func(t *testing.T) { checkSharedPhoto(t, MimeJPEG, ".jpeg", jpg.Bytes()) })
+}
+
+func checkSharedPhoto(t *testing.T, mime, extension string, img []byte) {
+	t.Helper()
+	dir := t.TempDir()
+	a, b := pairedPair(t, receiveInto(dir))
+	h, err := a.e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{rep(mime, string(img))}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.e.ReleaseContent(bg, h.LeaseID) }()
+	saved, err := a.e.CommitContent(bg, api.CommitRequest{RequestID: "save", LeaseID: h.LeaseID, LocalOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, shared := range []bool{false, true} {
+		req := api.SendHistoryRequest{RequestID: api.RequestID(fmt.Sprint("send-", i)), HistoryID: saved.HistoryID, DeviceIDs: []api.DeviceID{selfID(b.e)}}
+		ctx := bg
+		if shared {
+			ctx = clip.WithSystemShare(ctx)
+		}
+		result, err := a.e.SendHistory(ctx, req)
+		if err != nil || waitSend(t, a.e, result.OperationID).Outcome != api.OutcomeSuccess {
+			t.Fatalf("send failed: %v", err)
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) != i {
+			t.Fatalf("shared=%t: received %d files, %v", shared, len(entries), err)
+		}
+		if shared {
+			path := filepath.Join(dir, entries[0].Name())
+			data, err := os.ReadFile(path)
+			if err != nil || filepath.Ext(path) != extension || !bytes.Equal(data, img) {
+				t.Fatal("missing or altered original")
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := a.e.SendHistory(bg, req); code(err) != api.CodeConflict {
+				t.Fatal("request identity ignored share intent")
+			}
+		}
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := a.e.SendHistory(clip.WithSystemShare(bg), api.SendHistoryRequest{RequestID: "storage-failure", HistoryID: saved.HistoryID, DeviceIDs: []api.DeviceID{selfID(b.e)}})
+	if err != nil || waitSend(t, a.e, failed.OperationID).Outcome == api.OutcomeSuccess {
+		t.Fatal("storage failure was acknowledged")
+	}
+	intents := map[string]int{}
+	for _, r := range waitReceived(t, b.e, 2) {
+		intents[r.SendIntent]++
+		item, err := b.e.GetItem(bg, r.HistoryID)
+		if err != nil || item.Kind != api.HistoryImage || len(r.Content.Parts) != 1 || r.Content.Parts[0].Kind != api.PartRepresentation || r.Content.Parts[0].MIME != mime || r.ApplyState != api.ApplyAvailable {
+			t.Fatal("expected one pasteable image")
+		}
+		lease, err := b.e.RetainContent(bg, r.Content.ID)
+		if err != nil || readAll(t, b.e, lease.LeaseID, r.Content.Parts[0].ID) != string(img) {
+			t.Fatal("image depended on downloaded file")
+		}
+		_ = b.e.ReleaseContent(bg, lease.LeaseID)
+	}
+	if intents["share"] != 1 || intents["explicit"] != 1 {
+		t.Fatalf("unexpected intents %v", intents)
+	}
 }
 
 func TestReceiveBetweenEngines(t *testing.T) {

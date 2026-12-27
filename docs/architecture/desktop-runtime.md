@@ -1157,6 +1157,12 @@ The host opens the system Downloads directory on the first receive that uses the
 Engine calls that callback with `ReceivedFile{Name, MIME, Size, Reader}` after processing the received content.
 The callback consumes the stream and returns a readable `PersistentFileSource`.
 The desktop host creates the file exclusively and owns its destination, permissions, and reference format.
+For `send_intent=share`, text creates no file and files use the normal path.
+A single image from Photos or a file manager uses the same destination and exclusive writer for an
+independent copy of the encoded image. The receiver generates a unique
+`Photo-<id>.<format>` name because image parts carry no filename. The history
+entry remains an image and pastes normally even after the file is moved.
+Automatic clipboard sync and ordinary history sends skip this write.
 Ordinary received files keep their original basename when the local filesystem supports it.
 If that name already exists in the receive directory, the host saves the incoming file in a new subdirectory under the same name.
 The clipboard passes those paths to the file manager, which handles name conflicts in the paste destination.

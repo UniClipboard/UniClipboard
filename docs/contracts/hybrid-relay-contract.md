@@ -54,7 +54,7 @@ PlaintextStream = u32_be(len(header_json)) || header_json || part[0].bytes || pa
 ```
 
 - `header_json` 为 UTF-8 编码的 `wire.Clip` JSON（含 `t="clip"`、`id=transfer_id`、`origin=sender_device_id`、`ts`、`hash`、`source_application`、`parts[{kind,name,size}]`），最大 `wire.MaxControl`（1 MiB）。
-- The encrypted `header_json` can include `send_seq` as a nonzero unsigned 64-bit number and `send_intent` as `automatic` or `explicit`. Direct, hedged and handoff routes of one dispatch share these values. An omitted sequence means the sender uses arrival order. These fields are authenticated by the encrypted payload and stay inside it. The signed outer envelope and its version remain unchanged.
+- The encrypted `header_json` can include `send_seq` as a nonzero unsigned 64-bit number and `send_intent` as `automatic`, `explicit` or `share`. Direct, hedged and handoff routes of one dispatch share these values. An omitted sequence means the sender uses arrival order. These fields are authenticated by the encrypted payload and stay inside it. The signed outer envelope and its version remain unchanged.
 - Concatenate part bodies in order. Their encoded lengths are
   `parts[k].zstd_bytes` for compressed TIFF or `parts[k].size` otherwise.
   Original images use the [peer image framing](sync-backend-contract.md#original-image-parts).

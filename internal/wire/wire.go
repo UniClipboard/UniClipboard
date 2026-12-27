@@ -220,11 +220,6 @@ type Clip struct {
 	Parts              []PartMeta             `json:"parts"`
 }
 
-const (
-	SendIntentAutomatic = "automatic"
-	SendIntentExplicit  = "explicit"
-)
-
 // SanitizeTraceParent returns s if it is a valid W3C Trace Context v00
 // traceparent with non-zero trace and span IDs, or empty otherwise.
 // Malformed values from peers are silently dropped so sync never breaks.
@@ -402,10 +397,10 @@ func (c *Conn) SendRelayChunk(transferID string, index int, ct []byte) error {
 
 // Validate checks a Clip message against the size limits before any blob is read.
 func (m *Clip) Validate() error {
-	if m.SendIntent != "" && m.SendIntent != SendIntentAutomatic && m.SendIntent != SendIntentExplicit {
+	if !clip.ValidSendIntent(m.SendIntent) {
 		return errors.New("wire: invalid send intent")
 	}
-	if m.ReconnectCandidate != "" && (m.SendSeq == 0 || m.SendIntent != SendIntentAutomatic || !validCatchupCandidateID(m.ReconnectCandidate)) {
+	if m.ReconnectCandidate != "" && (m.SendSeq == 0 || m.SendIntent != clip.SendIntentAutomatic || !validCatchupCandidateID(m.ReconnectCandidate)) {
 		return errors.New("wire: invalid reconnect catch-up header")
 	}
 	if m.SourceApplication.Validate() != nil {

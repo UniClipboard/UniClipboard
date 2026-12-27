@@ -1,6 +1,6 @@
 {
-  "cursor": "1985100b82351a0df036731344c434198300fd18",
-  "completed": 0,
+  "cursor": "1972fb66e2685bc32c80ca097f953e3251a9ec39",
+  "completed": 1,
   "gates": {
     "488c6812478453e845c596ab613340bc2abca789": {
       "source": "488c6812478453e845c596ab613340bc2abca789",
@@ -62,12 +62,12 @@
       "source": "dd82d0254decfefe2ad932cfca4013fc49db1b30",
       "base": "1985100b82351a0df036731344c434198300fd18",
       "run": "52032708922",
-      "status": "failure",
+      "status": "success",
       "controller": "dd82d0254decfefe2ad932cfca4013fc49db1b30",
-      "attempt": 1
+      "attempt": 2
     }
   },
-  "active": {
+  "last": {
     "base": "1985100b82351a0df036731344c434198300fd18",
     "source": "dd82d0254decfefe2ad932cfca4013fc49db1b30",
     "prs": [
@@ -113,6 +113,6 @@
       }
     ],
     "run": "52032708922",
-    "status": "failure"
+    "status": "success"
   }
 }

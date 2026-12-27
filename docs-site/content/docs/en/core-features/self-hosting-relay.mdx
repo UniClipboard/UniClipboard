@@ -11,19 +11,17 @@ If you just want offline sync for daily use, sign in to [Unic Cloud](https://clo
 
 ## Choosing a Backend & Notification Compatibility
 
-The two self-hosted backends use different live mailbox notification protocols. Pick the one that matches your installed Unic clients:
+Current Unic clients receive live mailbox notifications over WebSocket on both backends. They do not fall back to SSE.
 
-| Backend | Live notification protocol | Matching clients | Best for |
-|---|---|---|---|
-| **Cloudflare Workers + Durable Objects** (Recommended) | WebSocket (`wss://`) | Newer clients (e.g., Desktop 2.4.0+, Android / iOS 3.5.0+) | Zero-ops personal or small-team hosting, one-click deploy, optional dual-region storage |
-| **Docker Compose (Go Hyper)** | WebSocket or SSE | Updated clients with custom retention support and older SSE clients | Existing VPS, cloud VM, NAS, or [custom retention](#set-retention-on-go-hyper) |
+| Backend | Best for |
+|---|---|
+| **Cloudflare Workers + Durable Objects** (Recommended) | Zero-ops personal or small-team hosting, one-click deploy, optional dual-region storage |
+| **Docker Compose (Go Hyper)** | Existing VPS, cloud VM, NAS, or [custom retention](#set-retention-on-go-hyper) |
 
-Key compatibility notes:
-
-- **Older clients** receive `426 Upgrade Required` if they try to subscribe to the Cloudflare Worker over SSE.
-- **Always configure an HTTPS URL in clients**: enter your public HTTPS origin in `sync.relay.url`. WebSocket clients upgrade to `wss://` automatically.
-- **Only live notifications differ**: startup HTTP mailbox checks and direct P2P sync are unaffected by notification protocol differences.
-- **How to verify**: check `/healthz` for service health and shared-upload support, then test an offline relayed receive through your public URL with a matching client build.
+- **Older clients**. Update Unic on devices that can only subscribe over SSE. Go Hyper still accepts legacy SSE subscriptions. Cloudflare Workers returns `426 Upgrade Required`.
+- **Server URL**. Set `sync.relay.url` to your public HTTPS origin. Unic automatically uses `wss://` for notifications.
+- **Startup and direct sync**. The HTTP mailbox check at startup and direct P2P sync work independently of WebSocket.
+- **Verify live notifications**. The `/healthz` endpoint only reports service health and capabilities. Check that the receiver gets `101 Switching Protocols` when it subscribes to `/v1/relay/mailboxes/{mailbox_id}/events` through your public URL.
 - **Pairing requirement**: every device using the same self-hosted relay must configure the exact same URL and connect over P2P at least once to exchange delivery routes.
 
 ## Step 1: Prepare Object Storage
@@ -100,14 +98,19 @@ curl --fail http://127.0.0.1:8080/healthz
 </Step>
 
 <Step>
-### Configure an SSE Reverse Proxy
+### Configure a WebSocket Reverse Proxy
 
-Terminate TLS in front of `127.0.0.1:8080`. Preserve the `X-Unic-Relay-TTL` response header. Updated clients use WebSocket for live notifications. Older SSE clients need proxy buffering disabled.
+Terminate TLS at the proxy and forward requests to `127.0.0.1:8080`. Forward WebSocket upgrades on the mailbox events endpoint and preserve the `X-Unic-Relay-TTL` response header.
 
 <Tabs items={['Nginx', 'Caddy']}>
 <Tab value="Nginx">
 
 ```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
 server {
     listen 443 ssl http2;
     server_name relay.example.com;
@@ -117,7 +120,8 @@ server {
     location ~ ^/v1/relay/mailboxes/[^/]+/events$ {
         proxy_pass http://127.0.0.1:8080;
         proxy_http_version 1.1;
-        proxy_set_header Connection "";
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
         proxy_buffering off;
         proxy_cache off;
         proxy_set_header Host $host;
@@ -135,18 +139,16 @@ server {
 }
 ```
 
-This example covers SSE only. For live notifications on updated clients with custom retention support, forward upgrade requests as shown in the [Nginx WebSocket documentation](https://nginx.org/en/docs/http/websocket.html).
+Place `map` in the Nginx `http` block. It sets `Connection: upgrade` only when the client requests an upgrade. See [Nginx WebSocket proxying](https://nginx.org/en/docs/http/websocket.html).
 
 </Tab>
 <Tab value="Caddy">
 
-Use `flush_interval -1` to stream SSE immediately (Caddy's [reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) also handles WebSocket upgrades automatically):
+Caddy’s [reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) handles WebSocket upgrades automatically.
 
 ```text
 relay.example.com {
-    reverse_proxy 127.0.0.1:8080 {
-        flush_interval -1
-    }
+    reverse_proxy 127.0.0.1:8080
 }
 ```
 
@@ -182,7 +184,7 @@ Relay removes items once all recipients confirm receipt or the items expire. Whe
 
 ## Option 2: Cloudflare Workers + Durable Objects
 
-Best for zero-ops personal or small-team deployments running newer WebSocket clients. The control plane runs on Cloudflare Workers and SQLite Durable Objects (with automatic TTL cleanup) and works with **Cloudflare R2**, **Tencent Cloud COS**, **AWS S3**, or **Aliyun OSS**.
+Best for zero-ops personal or small-team deployments. The control plane runs on Cloudflare Workers and SQLite Durable Objects (with automatic TTL cleanup) and works with **Cloudflare R2**, **Tencent Cloud COS**, **AWS S3**, or **Aliyun OSS**.
 
 ### Set retention on Cloudflare Workers
 
@@ -267,7 +269,7 @@ Avoid relying on the default `*.workers.dev` subdomain in daily use: it can be u
 </Callout>
 
 <Callout>
-This project does not currently provide a one-click Tencent Cloud Serverless template. On Tencent Cloud, run **Docker Compose on Lighthouse / CVM with Tencent Cloud COS**, or pair **Cloudflare Workers with Tencent Cloud COS** depending on your clients' notification protocol.
+This project does not currently provide a one-click Tencent Cloud Serverless template. On Tencent Cloud, run **Docker Compose on Lighthouse / CVM with Tencent Cloud COS**, or pair **Cloudflare Workers with Tencent Cloud COS**.
 </Callout>
 
 ## Hardening Public Instances

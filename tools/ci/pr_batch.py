@@ -69,12 +69,16 @@ def pulls(sha):
             and pr["base"]["repo"]["full_name"] == ledger.REPO and pr["merge_commit_sha"] == sha]
 
 
-def next_batch(cursor, head):
+def commits_since(cursor, head):
     commits = git("rev-list", "--first-parent", "--reverse", f"{cursor}..{head}").splitlines()
-    if head != cursor and (not commits or git("rev-parse", commits[0] + "^1") != cursor):
+    if commits and git("rev-parse", commits[0] + "^1") != cursor:
         raise ValueError("batch cursor is not on the main first-parent chain")
+    return commits
+
+
+def next_batch(cursor, head):
     batch = []
-    for sha in commits:
+    for sha in commits_since(cursor, head):
         records = pulls(sha)
         if len(records) > 1:
             raise ValueError("ambiguous merge identity")
@@ -89,11 +93,22 @@ def next_batch(cursor, head):
     return []
 
 
+def release_intent(value):
+    if value not in ("mobile", "desktop", "both"):
+        raise ValueError("expected mobile, desktop or both")
+    return value
+
+
+def daily_check():
+    return os.environ["GITHUB_EVENT_NAME"] == "schedule" and os.getenv("DAILY") == "true"
+
+
 def emit(batch):
+    batch = {"intent": "full", **batch}
     with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-        for key in ("source", "base"):
+        for key in ("source", "base", "intent"):
             print(f"{key}={batch[key]}", file=f)
-    print("Full checks", batch["source"], [pr["number"] for pr in batch["prs"]])
+    print("Verification", batch["intent"], batch["source"], [pr["number"] for pr in batch["prs"]])
 
 
 def claim(oid, state, run):
@@ -108,15 +123,35 @@ def claim(oid, state, run):
         if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch" or state.get("active"):
             raise RuntimeError("release checks cannot replace a batch or perform batch recovery")
         require_source(release)
-        if green(state, release):
+        intent = release_intent(os.environ["RELEASE_INTENT"])
+        if green(state, release, intent):
             return
-        # Cover all unbatched changes, even when the release contains fewer
-        # than ten merges. For an older candidate, request the broad fallback.
-        base = state["cursor"]
-        if git("merge-base", base, release) != base or release == base:
-            base = ""
-        gate = dict(source=release, base=base, run=run, status="running")
-        state.setdefault("gates", {})[release] = gate
+        gate = dict(source=release, base="", run=run, status="running", intent=intent)
+        scopes = state.setdefault("packages", {}).setdefault(release, {})
+        if intent == "both":
+            scopes.clear()
+        scopes[intent] = gate
+        save(oid, state)
+        emit(dict(gate, prs=[]))
+        return
+    if daily_check():
+        from release_gate import green
+        if state.get("active"):
+            raise RuntimeError("resolve the active ten-PR batch before daily verification")
+        # An older scheduled checkout can reach the queue after a newer batch.
+        base = state["cursor"] if state["cursor"] != head else ""
+        if base and not commits_since(base, head):
+            print("Daily source already behind the batch cursor")
+            return
+        # Daily coverage requires the exact tip, even for a metadata-only change.
+        gates = state.setdefault("gates", {})
+        if head in gates and green(state, head):
+            if base:
+                state["cursor"] = head
+                save(oid, state)
+            return
+        gate = dict(source=head, base=base, run=run, status="running")
+        gates[head] = gate
         save(oid, state)
         emit(dict(gate, prs=[]))
         return
@@ -138,8 +173,7 @@ def claim(oid, state, run):
         if not prs:
             return
         batch = dict(base=state["cursor"], source=prs[-1]["sha"], prs=prs, run=run, status="running")
-        # A release can cover this range before its metadata PR becomes
-        # merge ten. Only the same base and verified content can count.
+        # Reuse prior full coverage only when the batch boundaries match.
         from release_gate import green, latest
         proof = latest(state, batch["source"])
         if proof and proof["base"] == batch["base"] and green(state, batch["source"]):
@@ -154,22 +188,40 @@ def claim(oid, state, run):
 
 def finish(oid, state, run, success):
     release = os.getenv("RELEASE_SOURCE")
-    batch = state["gates"][release] if release else state["active"]
+    intent = release_intent(os.environ["RELEASE_INTENT"]) if release else "full"
+    daily = daily_check()
+    if daily:
+        if state.get("active") or os.environ["SOURCE_SHA"] != git("rev-parse", "HEAD"):
+            raise ValueError("invalid daily verification")
+        batch = state["gates"][os.environ["SOURCE_SHA"]]
+        if state["cursor"] not in (batch["base"], batch["source"]):
+            raise ValueError("daily verification no longer matches the batch cursor")
+    elif release:
+        batch = state["packages"][release][intent]
+    else:
+        batch = state["active"]
     if release and (state.get("active") or release != batch["source"] or os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch"):
         raise ValueError("invalid release verification")
     if batch["run"] != run or batch["source"] != os.environ["SOURCE_SHA"]:
         raise ValueError("refusing to finalize a different batch")
     batch["status"] = "success" if success else "failure"
-    state.setdefault("gates", {})[batch["source"]] = dict(
-        source=batch["source"], base=batch["base"], run=run, status=batch["status"],
-        controller=git("rev-parse", "HEAD"), attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")))
-    if success and not release:
+    if release:
+        batch.update(controller=git("rev-parse", "HEAD"), attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")))
+    else:
+        state.get("packages", {}).pop(batch["source"], None)
+        state.setdefault("gates", {})[batch["source"]] = dict(
+            source=batch["source"], base=batch["base"], run=run, status=batch["status"],
+            controller=git("rev-parse", "HEAD"), attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")))
+    if success and daily:
+        # Count only merges after the checked commit. Keep the ten-PR audit intact.
+        state["cursor"] = batch["source"]
+    elif success and not release:
         state["cursor"] = batch["prs"][-1]["sha"]
         state["completed"] += 1
         state["last"] = state.pop("active")
     save(oid, state)
     if not success:
-        raise RuntimeError("full checks failed; inspect the first failed job before retrying")
+        raise RuntimeError("verification failed; inspect the first failed job before retrying")
 
 
 def main():

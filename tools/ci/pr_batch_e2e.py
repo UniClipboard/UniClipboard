@@ -34,7 +34,10 @@ elif "/actions/runs/" in sys.argv[2]:
         print("completed")
     else:
         run = sys.argv[2].split("/")[-1]
-        proofs = json.loads(state.read_text())["gates"].values()
+        ledger = json.loads(state.read_text())
+        proofs = list(ledger.get("gates", {}).values())
+        for scopes in ledger.get("packages", {}).values():
+            proofs.extend(scopes.values())
         proof = next(row for row in proofs if row["run"] == run)
         if os.getenv("MISSING_RUN") == run:
             print(json.dumps(dict(status="404")))
@@ -52,13 +55,13 @@ elif sys.argv[2].endswith("/batch-checks.yml/dispatches"):
     with log.open("a") as stream:
         print(source, file=stream)
     run = 100 + len(log.read_text().splitlines())
-    env = dict(os.environ, RELEASE_SOURCE=source, GITHUB_EVENT_NAME="workflow_dispatch",
+    env = dict(os.environ, RELEASE_SOURCE=source, RELEASE_INTENT=data["inputs"]["release_intent"], GITHUB_EVENT_NAME="workflow_dispatch",
                GITHUB_RUN_ID=str(run), SOURCE_SHA=source, SUCCESS=os.getenv("FIXTURE_SUCCESS", "true"))
     cmd = [sys.executable, "-B", env["CONTROLLER"]]
     Path(env["GITHUB_OUTPUT"]).write_text("")
     subprocess.run(cmd + ["claim"], env=env, check=True, stdout=sys.stderr)
     outputs = dict(row.split("=", 1) for row in Path(env["GITHUB_OUTPUT"]).read_text().splitlines())
-    assert outputs["source"] == source
+    assert outputs["source"] == source and outputs["intent"] == env["RELEASE_INTENT"]
     subprocess.run(cmd + ["finish"], env=env, check=env["SUCCESS"] == "true", stdout=sys.stderr)
     print(json.dumps(dict(workflow_run_id=run)))
 elif "/git/blobs/blob" in sys.argv[2]:
@@ -78,7 +81,7 @@ def exercise(repo):
                GITHUB_EVENT_NAME="push", GITHUB_OUTPUT=str(repo / "output"),
                GIT_AUTHOR_NAME="Fixture", GIT_AUTHOR_EMAIL="ci@example.invalid",
                GIT_COMMITTER_NAME="Fixture", GIT_COMMITTER_EMAIL="ci@example.invalid")
-    for k in ("GH_TOKEN", "GITHUB_TOKEN", "REPAIR", "GITHUB_STEP_SUMMARY", "RELEASE_SOURCE"):
+    for k in ("GH_TOKEN", "GITHUB_TOKEN", "REPAIR", "GITHUB_STEP_SUMMARY", "RELEASE_SOURCE", "RELEASE_INTENT", "DAILY"):
         env.pop(k, None)
     (repo / "gh").write_text(GH)
     (repo / "gh").chmod(0o700)
@@ -98,16 +101,16 @@ def exercise(repo):
         results[label] = dict(accepted=ok, outputs=outputs)
         return outputs
 
-    def release(label, source, dispatch, ok=True, **overrides):
+    def release(label, source, dispatch, ok=True, intent="both", **overrides):
         log = repo / "dispatches"
         before = log.read_text() if log.exists() else ""
-        result = subprocess.run([sys.executable, "-B", SCRIPT.with_name("release_gate.py"), source],
+        result = subprocess.run([sys.executable, "-B", SCRIPT.with_name("release_gate.py"), source, intent],
                                 cwd=repo, env=dict(env, CONTROLLER=str(SCRIPT), **overrides),
                                 capture_output=True, text=True, timeout=45)
         after = log.read_text() if log.exists() else ""
         if (result.returncode == 0) != ok or after != before + (source + "\n" if dispatch else ""):
             raise AssertionError((label, result.stderr[-700:], result.stdout[-350:]))
-        results[label] = dict(source=source, dispatched=dispatch, accepted=ok)
+        results[label] = dict(source=source, intent=intent, dispatched=dispatch, accepted=ok)
 
     git("init", "-q", "-b", "main")
     products = repo / "release/products.toml"
@@ -137,12 +140,74 @@ def exercise(repo):
     release("same-source", tips[8], False)
     release("wrong-workflow", tips[8], False, False, FIXTURE_PATH="another.yml")
     release("deleted-result", tips[8], True, MISSING_RUN="101")
+    release("both-covers-mobile", tips[8], False, intent="mobile")
+    release("both-covers-desktop", tips[8], False, intent="desktop")
+    release("invalid-intent", tips[8], False, False, intent="typo")
+    daily = dict(GITHUB_EVENT_NAME="schedule", DAILY="true")
+    before = (repo / "ledger.json").read_bytes()
+    assert not invoke("hourly-nine", "claim", 80, GITHUB_EVENT_NAME="schedule")
+    expected = dict(base=start, source=tips[8], intent="full")
+    assert invoke("daily-after-packaging", "claim", 81, **daily) == expected
+    invoke("daily-wrong-run", "finish", 82, False, SOURCE_SHA=tips[8], SUCCESS="true", **daily)
+    invoke("daily-failed", "finish", 81, False, SOURCE_SHA=tips[8], SUCCESS="false", **daily)
+    assert json.loads((repo / "ledger.json").read_text())["cursor"] == start
+    invoke("daily-keeps-guard-open", "guard", 82)
+    assert invoke("daily-after-failure", "claim", 83, **daily) == expected
+    invoke("daily-passed", "finish", 83, SOURCE_SHA=tips[8], SUCCESS="true", **daily)
+    checked = (repo / "ledger.json").read_bytes()
+    ledger = json.loads(checked)
+    assert ledger["cursor"] == tips[8] and ledger["completed"] == 0 and not ledger.get("active")
+    assert not invoke("daily-same-sha", "claim", 84, **daily)
+    for intent in ("desktop", "mobile", "both"):
+        release(f"daily-reuse-{intent}", tips[8], False, intent=intent)
+    assert (repo / "ledger.json").read_bytes() == checked
+    # A verified tip can already have a receipt before the daily schedule runs.
+    ledger["cursor"] = start
+    (repo / "ledger.json").write_text(json.dumps(ledger))
+    assert not invoke("daily-reuse-resets", "claim", 91, **daily)
+    assert json.loads((repo / "ledger.json").read_text())["cursor"] == tips[8]
+    git("checkout", "-q", "--detach", tips[7])
+    assert not invoke("daily-older-tip", "claim", 92, **daily)
+    assert json.loads((repo / "ledger.json").read_text())["cursor"] == tips[8]
+    git("checkout", "-q", "--detach", tips[17])
+    assert not invoke("nine-new-after-daily", "claim", 93)
+    git("checkout", "-q", "--detach", tips[20])
+    assert invoke("ten-new-after-daily", "claim", 94) == dict(base=tips[8], source=tips[18], intent="full")
+    invoke("ten-new-complete", "finish", 94, SOURCE_SHA=tips[18], SUCCESS="true")
+    counted = json.loads((repo / "ledger.json").read_text())
+    assert counted["completed"] == 1 and [pr["number"] for pr in counted["last"]["prs"]] == list(range(10, 20))
+    git("checkout", "-q", "--detach", tips[8])
+    invoke("daily-late-finish", "finish", 83, False, SOURCE_SHA=tips[8], SUCCESS="true", **daily)
+    assert json.loads((repo / "ledger.json").read_text()) == counted
+    (repo / "ledger.json").write_bytes(checked)
+    assert invoke("daily-stale-attempt", "claim", 85, FIXTURE_ATTEMPT="2", **daily) == dict(expected, base="")
+    (repo / "ledger.json").write_bytes(checked)
+    git("commit", "-qm", "same tree, different SHA", "--allow-empty")
+    changed = git("rev-parse", "HEAD")
+    assert invoke("daily-new-sha", "claim", 86, **daily)["source"] == changed
+    git("checkout", "-q", "--detach", tips[8])
+    (repo / "ledger.json").write_bytes(before)
     # The tenth PR can itself be a release metadata change. The evidence
     # covers all nine preceding merges and the same range start.
     saved = (repo / "ledger.json").read_bytes()
     git("commit", "-qm", "metadata only", "--allow-empty")
     marker = git("rev-parse", "HEAD")
     (repo / "merges.json").write_text(json.dumps({**merges, marker: 22}))
+    assert invoke("ten-after-packaging", "claim", 71)["intent"] == "full"
+    invoke("daily-no-recovery", "claim", 87, False, **daily)
+    (repo / "ledger.json").write_bytes(saved)
+    assert invoke("daily-at-ten", "claim", 88, **daily)["source"] == marker
+    invoke("daily-at-ten-pass", "finish", 88, SOURCE_SHA=marker, SUCCESS="true", **daily)
+    assert not invoke("ten-after-daily", "claim", 89)
+    counted = json.loads((repo / "ledger.json").read_text())
+    assert counted["completed"] == 0 and counted["cursor"] == marker and "last" not in counted
+    # Historical six-check receipts remain eligible for batch reuse.
+    prior = json.loads(saved)
+    proof = prior.pop("packages")[tips[8]]["both"]
+    proof.pop("intent")
+    proof["base"] = start
+    prior["gates"] = {tips[8]: proof}
+    (repo / "ledger.json").write_text(json.dumps(prior))
     assert not invoke("ten-with-early-gate", "claim", 72)
     completed = json.loads((repo / "ledger.json").read_text())
     assert completed["cursor"] == marker and completed["last"]["verified_source"] == tips[8]
@@ -150,7 +215,7 @@ def exercise(repo):
     (repo / "merges.json").write_text(json.dumps(merges))
     assert json.loads((repo / "ledger.json").read_text())["cursor"] == start
     git("checkout", "-q", "--detach", tips[9])
-    first = dict(source=tips[9], base=start)
+    first = dict(source=tips[9], base=start, intent="full")
     assert invoke("ten", "claim", 2) == first
     assert invoke("same-run", "claim", 2) == first
     invoke("cancelled-before-record", "guard", 3, False)
@@ -168,8 +233,11 @@ def exercise(repo):
     invoke("resumed", "guard", 6)
     assert not invoke("eleven", "claim", 7)
     git("checkout", "-q", "--detach", tips[-1])
-    assert invoke("backlog", "claim", 8) == dict(base=tips[9], source=tips[19])
+    assert invoke("backlog", "claim", 8) == dict(base=tips[9], source=tips[19], intent="full")
     invoke("complete", "finish", 8, SOURCE_SHA=tips[19], SUCCESS="true")
+    git("checkout", "-q", "--detach", tips[19])
+    assert not invoke("daily-after-ten", "claim", 90, **daily)
+    git("checkout", "-q", "--detach", tips[-1])
     assert not invoke("duplicate", "claim", 8)
     assert not invoke("twenty-one", "claim", 9)
     state = json.loads((repo / "ledger.json").read_text())
@@ -198,6 +266,11 @@ def exercise(repo):
     head = edit(f"fastlane/metadata/android/en-US/changelogs/{build}.txt", "notes")
     release("metadata-only", head, False)
     bad = edit("engine/core.go", "package engine")
+    release("desktop-only", bad, True, intent="desktop")
+    release("desktop-reuse", bad, False, intent="desktop")
+    release("mobile-after-desktop", bad, True, intent="mobile")
+    release("desktop-still-covered", bad, False, intent="desktop")
+    release("mobile-reuse", bad, False, intent="mobile")
     release("mixed-change", bad, True)
     protected = edit("release/products.toml", target.replace("cli_manifest_sha256 = \"", "cli_manifest_sha256 = \"0"))
     release("cli-lock", protected, True)
@@ -215,6 +288,8 @@ def exercise(repo):
     release("deleted-changelog", git("rev-parse", "HEAD"), True)
     failed = edit("source.go", "package main")
     release("failed-verification", failed, True, False, FIXTURE_SUCCESS="false")
+    release("failed-both-blocks-desktop-reuse", failed, True, intent="desktop")
+    release("failed-both-blocks-mobile-reuse", failed, True, intent="mobile")
     release("future-revision", "0"*40, False, False)
     release("historical-candidate", bad, False)
     release("cancelled-evidence", bad, True, False, FIXTURE_RESULT="cancelled")
@@ -252,10 +327,25 @@ def main():
     assert any(step.get("with", {}).get("args") == "--fast-only" for step in lint)
     assert any("golangci-lint fmt --diff" in step.get("run", "") for step in lint)
     assert any("TestReleasedSchemaSteps" in step.get("run", "") for step in quick["schema_check"]["steps"])
-    jobs = load_yaml(ROOT / BATCH)["jobs"]
+    workflow = load_yaml(ROOT / BATCH)
+    schedules = {entry["cron"] for entry in workflow_on(workflow)["schedule"]}
+    assert schedules == {"17 * * * *", "0 16 * * *"}
+    assert workflow["env"]["DAILY"] == "${{ github.event_name == 'schedule' && github.event.schedule == '0 16 * * *' }}"
+    alpha = load_yaml(workflows / "daily-alpha.yml")
+    assert workflow_on(alpha)["schedule"] == [{"cron": "0 17 * * *"}]
+    jobs = workflow["jobs"]
     assert set(jobs["record"]["needs"]) == set(jobs) - {"record"}
     for key in set(jobs) - {"claim", "record"}:
         assert jobs[key]["with"]["source_sha"] == "${{ needs.claim.outputs.source }}"
+    for keys, predicate in (
+        (("full", "react"), "== 'full'"),
+        (("mobile",), "!= 'desktop'"),
+        (("packages", "nix", "vendor"), "!= 'mobile'"),
+    ):
+        for key in keys:
+            assert jobs[key]["if"] == f"needs.claim.outputs.source != '' && needs.claim.outputs.intent {predicate}"
+    assert jobs["mobile"]["with"]["packages_only"] == "${{ needs.claim.outputs.intent != 'full' }}"
+    assert load_yaml(workflows / "check-expo.yml")["jobs"]["engine"]["if"] == "${{ !inputs.packages_only }}"
     # Check every writer, including the alternate trigger and candidate paths.
     for filename, consumers in {
         "prepare-release": ["changelog", "publish"],
@@ -273,6 +363,11 @@ def main():
         graph = load_yaml(workflows / (filename + ".yml"))["jobs"]
         gate, = [key for key, job in graph.items() if job.get("uses") == "./.github/workflows/release-gate.yml"]
         assert graph[gate]["permissions"] == {"contents": "read", "actions": "write"}
+        intent = graph[gate]["with"]["intent"]
+        if filename in ("prepare-release", "release-on-merge"):
+            assert all(word in intent for word in ("mobile", "desktop", "android", "ios"))
+        else:
+            assert intent == ("mobile" if any(x in filename for x in ("ios", "android", "fdroid")) else "desktop")
         for key in consumers:
             job = graph[key]
             assert gate in job["needs"], (filename, key)

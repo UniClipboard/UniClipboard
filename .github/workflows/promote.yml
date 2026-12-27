@@ -64,6 +64,7 @@ jobs:
       actions: write
     uses: ./.github/workflows/release-gate.yml
     with:
+      intent: desktop
       source_sha: ${{ needs.select.outputs.source_sha }}
   promote:
     needs: [select, release-gate]

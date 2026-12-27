@@ -140,6 +140,7 @@ jobs:
       actions: write
     uses: ./.github/workflows/release-gate.yml
     with:
+      intent: desktop
       source_sha: ${{ needs.sources.outputs.desktop_sha }}
   deliver:
     needs: [sources, release-gate]

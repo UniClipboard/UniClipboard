@@ -27,6 +27,10 @@ jobs:
       actions: write
     uses: ./.github/workflows/release-gate.yml
     with:
+      intent: >-
+        ${{ (startsWith(github.event.pull_request.head.ref, 'release/android-') ||
+            startsWith(github.event.pull_request.head.ref, 'release/ios-') ||
+            startsWith(github.event.pull_request.head.ref, 'release/mobile-')) && 'mobile' || 'desktop' }}
       source_sha: ${{ github.event.pull_request.merge_commit_sha }}
 
   dispatch:

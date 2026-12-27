@@ -145,7 +145,7 @@ def claim(oid, state, run):
             return
         # Daily coverage requires the exact tip, even for a metadata-only change.
         gates = state.setdefault("gates", {})
-        if head in gates and green(state, head):
+        if gates.get(head, {}).get("formal") is True and green(state, head):
             if base:
                 state["cursor"] = head
                 save(oid, state)
@@ -176,7 +176,7 @@ def claim(oid, state, run):
         # Reuse prior full coverage only when the batch boundaries match.
         from release_gate import green, latest
         proof = latest(state, batch["source"])
-        if proof and proof["base"] == batch["base"] and green(state, batch["source"]):
+        if proof and proof.get("formal") is True and proof["base"] == batch["base"] and green(state, batch["source"]):
             batch.update(status="success", verified_by=proof["run"], verified_source=proof["source"])
             state.update(cursor=batch["source"], completed=state["completed"] + 1, last=batch)
             save(oid, state)
@@ -211,6 +211,7 @@ def finish(oid, state, run, success):
         state.get("packages", {}).pop(batch["source"], None)
         state.setdefault("gates", {})[batch["source"]] = dict(
             source=batch["source"], base=batch["base"], run=run, status=batch["status"],
+            formal=success,
             controller=git("rev-parse", "HEAD"), attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")))
     if success and daily:
         # Count only merges after the checked commit. Keep the ten-PR audit intact.

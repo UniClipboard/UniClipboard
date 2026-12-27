@@ -35,6 +35,7 @@ paths:
   - .github/workflows/package-acceptance.yml
   - .github/workflows/pr-checks.yml
   - .github/workflows/batch-checks.yml
+  - .github/workflows/formal-checks.yml
   - .github/workflows/release-gate.yml
   - .github/workflows/full-checks.yml
   - .github/workflows/docs-check.yml
@@ -863,7 +864,7 @@ Rerun a failed notification job to skip completed comments. The
 
 ### PR check trigger boundaries
 
-The [PR checks workflow](../../.github/workflows/pr-checks.yml) runs seven groups of Linux checks for
+The [PR checks workflow](../../.github/workflows/pr-checks.yml) runs six groups of Linux checks for
 pull requests and merge groups. Repository docs verification also runs on
 PR description edits. React Doctor scans the full project. The docs-site job
 uses a sparse checkout of `docs-site/` on PRs and merge groups. It checks
@@ -876,16 +877,16 @@ Full lint and strict changed-line checks remain in the full workflow.
 The target for all PR checks is 120 seconds from workflow creation to the last
 successful job, including queue and cache delays.
 
-[Formal verification](../../formal/README.md#pr-ci) runs locally in
-[pre-push](../../tools/hooks/pre-push.sh). Each branch update uses a clean
-checkout of its proposed tip and the old remote commit. New branches use
-the merge base with local `origin/main`. Missing bases select all domains.
+[Formal verification](../../formal/README.md#pr-ci) runs during development
+for modeled F1 changes and all F2 and F3 changes. The developer supplies
+the risk and starting revision. The command fails if no model is selected.
+Review the selection against each affected guarantee.
 The [registry](../../formal/registry.yaml) selects affected models and local
 regressions. Changes to the LAN invitation catalog, shared runners or invitation
 drivers select the full invitation domain. Unrelated E2E files, such as Windows
 installer tests, neither trigger this domain nor expand a narrower selection.
-LAN and native acceptance remain separate. PR checks and merge groups do not
-run this gate.
+LAN and native acceptance remain separate. Git hooks, PR checks and merge
+groups do not run TLC.
 
 **Linux fast checks** has a five-minute limit.
 [The quick runner](../../tools/ci/pr_quick.py) verifies the checkout and
@@ -934,10 +935,14 @@ independent of the merged PR audit's `cursor.json`. Writes require the
 branch tip read by the controller. The normal source is the tenth merge,
 even if later PRs have already landed.
 
-- The workflow runs [Full checks](../../.github/workflows/full-checks.yml), package
+- The workflow runs [Full checks](../../.github/workflows/full-checks.yml),
+  [Formal checks](../../.github/workflows/formal-checks.yml), package
   acceptance, mobile acceptance, Nix flake and vendor checks and React
-  Doctor against that source. The cursor advances only after all six
-  workflow calls succeed.
+  Doctor against that source. All seven workflow calls must succeed.
+- Formal checks verify every registered model, replay expected traces and run
+  local protocol regressions on Linux. The workflow retains reports and
+  failure evidence for 14 days. A manual run of **Formal checks** verifies
+  the chosen revision without advancing the batch cursor.
 - On protected upstream `main`, batch pushes, schedules and manual dispatches
   use disposable MacBook VMs for ARM64 packaging, signed-update acceptance
   and memory checks. Manual runs of the package and full workflows use the
@@ -958,11 +963,11 @@ even if later PRs have already landed.
   **Full checks** alone cannot update the ledger.
 
 At 16:00 UTC daily (00:00 Asia/Shanghai), the same controller checks the
-scheduled `main` SHA, even below ten merges. It skips all six workflows when
-`gates` has a successful record for that exact SHA and GitHub confirms the
+scheduled `main` SHA, even below ten merges. It skips all seven workflows when
+`gates` has a successful record including formal checks for that exact SHA and GitHub confirms the
 trusted run, controller SHA and attempt. A packaging record, an ancestor with
 identical content or an unsuccessful run cannot satisfy this daily check.
-A standalone **Full checks** run covers only one of the six workflows.
+A standalone **Full checks** run covers only one of the seven workflows.
 Daily Alpha remains scheduled for 01:00 Asia/Shanghai. Each product reuses
 a verified full result for the same SHA without dispatching packaging again.
 Scheduling times do not guarantee that the earlier run has finished.
@@ -988,10 +993,10 @@ dispatches `batch-checks.yml` on `main` with `release_source` and `release_inten
 | `desktop` | Desktop and CLI releases | Package process acceptance, Nix flake and vendor checks |
 | `both` | Manual dispatch with a release SHA and both products selected (default) | All four packaging workflows |
 
-Full checks (including lint), React Doctor and the standalone mobile Engine
+Full checks (including lint), Formal checks, React Doctor and the standalone mobile Engine
 job run in ten-PR batches and daily verification. A dispatch without a release SHA always uses
 the batch rules, including during recovery. Release checks leave the cursor
-and count unchanged. Only a six-check record with the same batch base and
+and count unchanged. Only a full record with `formal: true`, the same batch base and
 verified source or metadata-only descendant can satisfy a ten-PR batch.
 An hourly or push run that exits below ten merges supplies no evidence.
 

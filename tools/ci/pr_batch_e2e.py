@@ -157,12 +157,17 @@ def exercise(repo):
     checked = (repo / "ledger.json").read_bytes()
     ledger = json.loads(checked)
     assert ledger["cursor"] == tips[8] and ledger["completed"] == 0 and not ledger.get("active")
+    assert ledger["gates"][tips[8]]["formal"] is True
     assert not invoke("daily-same-sha", "claim", 84, **daily)
     for intent in ("desktop", "mobile", "both"):
         release(f"daily-reuse-{intent}", tips[8], False, intent=intent)
     assert (repo / "ledger.json").read_bytes() == checked
     # A verified tip can already have a receipt before the daily schedule runs.
     ledger["cursor"] = start
+    del ledger["gates"][tips[8]]["formal"]
+    (repo / "ledger.json").write_text(json.dumps(ledger))
+    assert invoke("daily-missing-formal", "claim", 90, **daily) == expected
+    ledger["gates"][tips[8]]["formal"] = True
     (repo / "ledger.json").write_text(json.dumps(ledger))
     assert not invoke("daily-reuse-resets", "claim", 91, **daily)
     assert json.loads((repo / "ledger.json").read_text())["cursor"] == tips[8]
@@ -201,12 +206,15 @@ def exercise(repo):
     assert not invoke("ten-after-daily", "claim", 89)
     counted = json.loads((repo / "ledger.json").read_text())
     assert counted["completed"] == 0 and counted["cursor"] == marker and "last" not in counted
-    # Historical six-check receipts remain eligible for batch reuse.
+    # A receipt from before formal checks joined the batch cannot advance the cursor.
     prior = json.loads(saved)
     proof = prior.pop("packages")[tips[8]]["both"]
     proof.pop("intent")
     proof["base"] = start
     prior["gates"] = {tips[8]: proof}
+    (repo / "ledger.json").write_text(json.dumps(prior))
+    assert invoke("ten-missing-formal", "claim", 70) == dict(base=start, source=marker, intent="full")
+    proof["formal"] = True
     (repo / "ledger.json").write_text(json.dumps(prior))
     assert not invoke("ten-with-early-gate", "claim", 72)
     completed = json.loads((repo / "ledger.json").read_text())
@@ -278,9 +286,7 @@ def exercise(repo):
     release("unrelated-notes", wrong, True)
     key = edit("release/products.toml", products.read_text().replace('update_public_key = "', 'update_public_key = "changed'))
     release("signing-key", key, True)
-    mode = repo / (stem + ".md")
-    mode.chmod(0o755)
-    git("add", stem + ".md")
+    git("add", "--chmod=+x", stem + ".md")
     git("commit", "-qm", "mode change")
     release("executable-changelog", git("rev-parse", "HEAD"), True)
     git("rm", "-q", stem + ".md")
@@ -312,6 +318,7 @@ def main():
                     else:
                         assert "github.event_name != 'pull_request'" in job["if"]
     quick = load_yaml(workflows / "pr-checks.yml")["jobs"]
+    assert "formalcheck" not in json.dumps(quick)
     calls = {"repository_docs": "repo-docs-check", "react": "react-doctor", "docs_site": "docs-check"}
     assert set(quick) == {"quick", "lint", "schema_check", *calls}
     for key, job in quick.items():
@@ -338,12 +345,25 @@ def main():
     for key in set(jobs) - {"claim", "record"}:
         assert jobs[key]["with"]["source_sha"] == "${{ needs.claim.outputs.source }}"
     for keys, predicate in (
-        (("full", "react"), "== 'full'"),
+        (("full", "formal", "react"), "== 'full'"),
         (("mobile",), "!= 'desktop'"),
         (("packages", "nix", "vendor"), "!= 'mobile'"),
     ):
         for key in keys:
             assert jobs[key]["if"] == f"needs.claim.outputs.source != '' && needs.claim.outputs.intent {predicate}"
+    assert jobs["formal"]["uses"] == "./.github/workflows/formal-checks.yml"
+    verdict = jobs["record"]["steps"][-1]["env"]["SUCCESS"]
+    assert "needs.formal.result == needs.full.result" in verdict
+    formal = load_yaml(workflows / "formal-checks.yml")
+    assert set(workflow_on(formal)) == {"workflow_call", "workflow_dispatch"}
+    steps = formal["jobs"]["verify"]["steps"]
+    checkout, = (s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"]["ref"] == "${{ inputs.source_sha || github.sha }}"
+    verify, = (s for s in steps if "go run ./tools/formalcheck" in s.get("run", ""))
+    # No diff filter: every registered domain must run on the claimed revision.
+    assert verify["run"].strip() == "go run ./tools/formalcheck verify --affected --jobs 4"
+    upload, = (s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@"))
+    assert upload["if"] == "always()" and upload["with"]["include-hidden-files"] is True
     assert jobs["mobile"]["with"]["packages_only"] == "${{ needs.claim.outputs.intent != 'full' }}"
     assert load_yaml(workflows / "check-expo.yml")["jobs"]["engine"]["if"] == "${{ !inputs.packages_only }}"
     # Check every writer, including the alternate trigger and candidate paths.

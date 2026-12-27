@@ -127,7 +127,7 @@ func (w *surface) layout(width float64, dark bool) {
 	extra := room - minimum*float64(n)
 	total := float64(0)
 	for i, a := range actions[:n] {
-		weight := max(0, float64(cue.ActionWidth(a.Title, w.state.Shortcut, i == 0))-minimum)
+		weight := max(0, float64(cue.ActionWidth(cue.ActionTitle(w.state.Language, a), w.state.Shortcut, i == 0))-minimum)
 		w.controls[i].w = weight
 		total += weight
 	}

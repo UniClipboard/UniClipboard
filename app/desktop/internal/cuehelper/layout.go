@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/app/desktop/internal/nativekey"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -90,7 +91,15 @@ func ActionWidth(title, shortcut string, primary bool) int {
 	return w + 44
 }
 
-func EstimateActionPillWidth(slot *api.CueSlot, shortcut string) int {
+// ActionTitle translates host actions and preserves plugin-provided titles.
+func ActionTitle(lang string, action api.CueActionItem) string {
+	if action.Kind != api.CueActionKindHostOpen {
+		return action.Title
+	}
+	return i18n.Translate(lang, action.Title)
+}
+
+func EstimateActionPillWidth(lang string, slot *api.CueSlot, shortcut string) int {
 	if slot == nil {
 		return 180
 	}
@@ -103,7 +112,7 @@ func EstimateActionPillWidth(slot *api.CueSlot, shortcut string) int {
 		case 2:
 			w += 6
 		}
-		w += ActionWidth(a.Title, shortcut, i == 0)
+		w += ActionWidth(ActionTitle(lang, a), shortcut, i == 0)
 	}
 	return clampPillWidth(w)
 }
@@ -148,7 +157,7 @@ func (w pillWidth) at(t float32) int {
 func (s PillState) targetWidth() int {
 	switch {
 	case s.Slot != nil && len(s.Slot.Actions) > 0:
-		return EstimateActionPillWidth(s.Slot, s.Shortcut)
+		return EstimateActionPillWidth(s.Language, s.Slot, s.Shortcut)
 	case s.Receive != nil:
 		return estimateReceiveWidth(s.Language, s.Receive)
 	case s.Send != nil:

@@ -152,7 +152,7 @@ func goCueButton(panel C.uintptr_t, index C.int, x, width *C.double) *C.char {
 		if s.Slot == nil || i >= len(s.Slot.Actions) {
 			return nil
 		}
-		return C.CString(s.Slot.Actions[i].Title)
+		return C.CString(cue.ActionTitle(s.Language, s.Slot.Actions[i]))
 	}
 	label := "关闭"
 	if s.IsReceiveMode() && s.Receive.Phase == cue.ReceivePhaseReceiving {

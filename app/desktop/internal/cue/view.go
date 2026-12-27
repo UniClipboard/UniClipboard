@@ -393,6 +393,9 @@ func renderPillActions(state *ui.Signal[cuehelper.PillState], pal Palette, cb Pi
 		}
 		content := actionContent{id: snap.Slot.CueID, shortcut: snap.Shortcut}
 		content.count = copy(content.actions[:], snap.Slot.Actions)
+		for i := range content.actions[:content.count] {
+			content.actions[i].Title = cuehelper.ActionTitle(snap.Language, content.actions[i])
+		}
 		return content
 	}, func(content actionContent) {
 		if content.count == 0 {

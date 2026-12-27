@@ -69,13 +69,14 @@ func (w *surface) paintActions(g canvas, alpha float32) {
 			}
 		}
 		color = color.fade(alpha)
-		labelWidth := float64(cue.EstimateTextWidth(act.Title, 13, 7))
+		title := cue.ActionTitle(w.state.Language, act)
+		labelWidth := float64(cue.EstimateTextWidth(title, 13, 7))
 		left := max(9.0, (r.w-labelWidth-20)/2)
 		if r.w >= 60 {
 			paintIcon(g, act.Icon, r.x+left+7, 22, color)
-			g.label(act.Title, r.x+left+20, 22, r.w-left-27, 12.5, color, false)
+			g.label(title, r.x+left+20, 22, r.w-left-27, 12.5, color, false)
 		} else {
-			g.label(act.Title, r.x+3, 22, r.w-6, 12, color, true)
+			g.label(title, r.x+3, 22, r.w-6, 12, color, true)
 		}
 	}
 }

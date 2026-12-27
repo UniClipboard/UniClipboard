@@ -44,6 +44,7 @@ func loadDesktopDesignSpec(t *testing.T) *designspec.CompiledSpec {
 func TestDesignSpecLaws(t *testing.T) {
 	spec := loadDesktopDesignSpec(t)
 	shotDir := os.Getenv("UNIC_DESIGNSPEC_SHOT_DIR")
+	var failures []string
 	matrix := spec.Laws.Matrix
 	if os.Getenv("UNIC_DESIGNSPEC_FULL") == "1" && len(spec.Laws.FullMatrix.Themes) > 0 {
 		matrix = spec.Laws.FullMatrix
@@ -64,8 +65,19 @@ func TestDesignSpecLaws(t *testing.T) {
 					for _, scale := range matrix.Scales {
 						scaleTag := fmt.Sprintf("%.0fx", scale)
 						name := sc.ID + "/" + theme + "/" + locale + "/" + vp.Name + "/" + scaleTag
-						t.Run(name, func(t *testing.T) {
+						stage := "render"
+						passed := t.Run(name, func(t *testing.T) {
 							tt, translate := renderDesignSpecSceneWithDesktop(t, sharedDesktop, sc.ID, theme, locale, vp, scale)
+							stage = "accessibility"
+							// A fixture assertion can stop the case before an annotated image exists.
+							if shotDir != "" {
+								t.Cleanup(func() {
+									if t.Failed() && stage != "laws" {
+										file := strings.NewReplacer(":", "_", "/", "-").Replace(name)
+										saveDesignSpecShot(t, shotDir, file+"-failure.png", tt.Image())
+									}
+								})
+							}
 
 							ctx := designspec.EvalContext{
 								Scene:    sc.ID,
@@ -80,6 +92,7 @@ func TestDesignSpecLaws(t *testing.T) {
 							if sc.ID == "quick-panel:link-satellite" {
 								ctx.Viewport.Height = img.Bounds().Dy() / int(scale)
 							}
+							stage = "laws"
 							vs := designspec.EvaluateGeometry(spec, ctx, geometryNodes, translate)
 							vs = append(vs, designspec.EvaluateTextBleed(spec, ctx, img, geometryNodes)...)
 							vs = append(vs, designspec.EvaluateVerticalTextBleed(spec, ctx, img, geometryNodes)...)
@@ -110,13 +123,21 @@ func TestDesignSpecLaws(t *testing.T) {
 								t.Fatalf("designspec violations:\n%s", designspec.FormatViolations(vs))
 							}
 							if sc.ID == "history" {
+								stage = "quick-copy hover"
 								checkQuickCopyHover(t, tt, spec, ctx, translate("复制"), shotDir)
 							}
 						})
+						if !passed {
+							failures = append(failures, name+" ("+stage+")")
+						}
 					}
 				}
 			}
 		}
+	}
+	// CI keeps only the tail of the package output. Report static matrix IDs here.
+	if len(failures) != 0 {
+		t.Logf("Failed DesignSpec cases: %s", strings.Join(failures, ", "))
 	}
 }
 

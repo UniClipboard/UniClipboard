@@ -67,6 +67,8 @@ Each completed run includes `candidate.json`, per-round evidence, `report.md`, `
 
 `./bench affected --base REV --json` compares the working tree with the named commit. It includes tracked changes, both sides of renames and untracked non-ignored paths. Each JSON recommendation cites matching paths and includes purpose, track, dataset and metrics from the catalog. Check the effective plan for profile-specific overrides. The Desktop UI rules select settings, audit and Quick Panel workloads before the general Desktop fallback. Recommendations describe possible impact. Check that the operation and its cost are both covered. See the [benchmark development guide](../guidelines/benchmark-development.md) for coverage gaps. `unmatched` lists paths without a rule. Repeat `--add ID` to extend the selection. The command never runs workloads. See the [agent skill](../../.agents/skills/unic-bench/SKILL.md).
 
+The `engine.retention` probe plans eviction at three shortfalls for 1, 256 and 513 rows. For the rollback and reopen checks, the incoming byte fits the History budget and requires one byte of shared storage. The current writer derives this shortage from the fixture. The benchmark overlay supplies the same two values directly when comparing a revision with the older writer signature.
+
 ### Clipboard latency gate
 
 Run `./bench run service.clipboard-latency --json` on a Mac with an active

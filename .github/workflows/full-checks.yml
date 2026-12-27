@@ -798,7 +798,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" \
+          # Large pages can time out when GitHub expands jobs from several attempts.
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=30" \
             | jq '[.[].jobs[] | {name,status,conclusion,run_attempt,created_at,started_at,completed_at}]' > "$RUNNER_TEMP/jobs.json"
       - name: Check job outcomes, shards and tests
         if: always()

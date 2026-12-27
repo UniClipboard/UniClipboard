@@ -422,10 +422,10 @@ func (p *quickPanelState) panelFooter(k desktopkit.Kit, a qpPalette) {
 		}).Style(s.FontSize(p.scaledPanelText(12)), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 		ui.DynamicOn(func() bool {
 			p.observePanel()
-			return p.live.system != nil && p.live.system.CanPaste
+			return p.canPaste()
 		}, func(canPaste bool) {
 			shortcut := p.hint(desktopkeys.PanelPaste)
-			if !canPaste {
+			if !canPaste && !p.copyOnly() {
 				shortcut = p.hint(desktopkeys.PanelCopy)
 			}
 			qpKeycap(shortcut, a)
@@ -1341,6 +1341,9 @@ func (p *quickPanelState) bindPanelRow(b ui.Element, item *ui.Store[qpIndexedEnt
 			p.restore(true, true, false)
 		} else if doubleClick {
 			action := p.live.d.live.config.Config.Desktop.QuickPanelDoubleClickOrDefault()
+			if p.copyOnly() {
+				action = config.QuickPanelDoubleClickCopy
+			}
 			reopen := action == config.QuickPanelDoubleClickPasteReopen
 			p.restore(action == config.QuickPanelDoubleClickPaste || reopen, false, reopen)
 		}
@@ -1800,7 +1803,7 @@ func (p *quickPanelState) renderPanelPreview(k desktopkit.Kit, a qpPalette) {
 }
 
 func (p *quickPanelState) pasteTargetLabel() string {
-	if p.live.system != nil && p.live.system.CanPaste {
+	if p.canPaste() {
 		if p.live.system.TargetName == "" {
 			return p.tr("粘贴到原应用")
 		}

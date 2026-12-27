@@ -12298,6 +12298,20 @@
     "ru": "Выполняется при двойном щелчке по записи истории или изображению в режиме одиночного выбора.",
     "de": "Gilt beim Doppelklick auf einen Verlaufseintrag oder ein Bild im Einzelauswahlmodus."
   },
+  "仅复制": {
+    "en": "Copy only",
+    "ja": "コピーのみ",
+    "pt-BR": "Apenas copiar",
+    "ru": "Только копировать",
+    "de": "Nur kopieren"
+  },
+  "选择条目时只更新剪贴板，由你手动粘贴。": {
+    "en": "Choosing an item updates the clipboard. Paste it yourself when ready.",
+    "ja": "項目を選ぶとクリップボードが更新されます。貼り付けは手動で行います。",
+    "pt-BR": "Escolha um item para copiar e cole quando quiser.",
+    "ru": "Выбранный элемент копируется в буфер обмена. Вставьте его вручную.",
+    "de": "Die Auswahl wird in die Zwischenablage kopiert. Füge sie selbst ein."
+  },
   "复制并关闭": {
     "en": "Copy and close",
     "ja": "コピーして閉じる",

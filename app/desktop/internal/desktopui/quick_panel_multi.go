@@ -412,7 +412,7 @@ func (p *quickPanelState) renderMultiFooter(a qpPalette, count func() int) {
 		ui.DynamicOn(func() actionState {
 			p.observePanel()
 			canMerge, reason := p.mergeEligibility()
-			canPaste := p.live.system != nil && p.live.system.CanPaste
+			canPaste := p.canPaste()
 			return actionState{count(), p.textZoom, p.windowZoom, canMerge, canPaste, p.showMergeBusy(), reason}
 		}, func(state actionState) {
 			p.withPanelTextMeasure(c, func() {
@@ -518,7 +518,7 @@ func (p *quickPanelState) multiFooterActionRows(rowWidth float32, count int, tex
 
 func (p *quickPanelState) renderMultiFooterActions(a qpPalette, count int, scale float32) {
 	canMerge, reason := p.mergeEligibility()
-	canPaste := canMerge && (p.live.system != nil && p.live.system.CanPaste)
+	canPaste := canMerge && p.canPaste()
 	pasteLabel := p.tr("合并粘贴")
 	if count > 0 {
 		pasteLabel = fmt.Sprintf(p.tr("合并粘贴 (%d)"), count)

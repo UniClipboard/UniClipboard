@@ -706,14 +706,15 @@ func (d *viewState) quickPanelShortcutSettings(k desktopkit.Kit, cfg *config.Con
 func (d *viewState) quickPanelBehaviorSettings(k desktopkit.Kit) {
 	l := d.live
 	type behaviorView struct {
-		doubleClick, position, language   string
-		flipAbove, writePending, disabled bool
+		doubleClick, position, language             string
+		copyOnly, flipAbove, writePending, disabled bool
 	}
 	// Keep the menu mounted when background updates do not change these controls.
 	ui.DynamicOn(func() behaviorView {
 		d.viewRevision().Get()
 		desktop := l.config.Config.Desktop
 		return behaviorView{
+			copyOnly:     desktop.QuickPanelCopyOnly,
 			doubleClick:  desktop.QuickPanelDoubleClickOrDefault(),
 			language:     d.currentLanguage(),
 			position:     desktop.QuickPanelPositionOrDefault(),
@@ -723,7 +724,23 @@ func (d *viewState) quickPanelBehaviorSettings(k desktopkit.Kit) {
 		}
 	}, func(state behaviorView) {
 		liveSettingsGroup(k, "quick-panel-behavior", d.tr("面板行为"), func() {
+			k.SettingsRow(desktopkit.SettingsRowProps{
+				Label: d.tr("仅复制"), Description: d.tr("选择条目时只更新剪贴板，由你手动粘贴。"),
+			}, nil, func() {
+				k.Switch(settingsValue(state.copyOnly, func(next bool) {
+					if l.busy {
+						return
+					}
+					cfg := l.config.Config
+					cfg.Desktop.QuickPanelCopyOnly = next
+					d.saveLiveConfig(cfg)
+					d.publishView()
+				}), desktopkit.SwitchProps{Label: d.tr("仅复制"), Disabled: state.disabled}).Key("quick-panel-copy-only-switch")
+			}).Key("quick-panel-copy-only")
 			label := d.tr("双击行为")
+			if state.copyOnly {
+				state.doubleClick = config.QuickPanelDoubleClickCopy
+			}
 			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label: label, Description: d.tr("在单选模式下双击历史条目或图片时执行。"),
 			}, nil, func() {
@@ -738,7 +755,7 @@ func (d *viewState) quickPanelBehaviorSettings(k desktopkit.Kit) {
 						d.saveLiveConfig(cfg)
 						d.publishView()
 					}),
-					Disabled: state.disabled,
+					Disabled: state.disabled || state.copyOnly,
 					Items: []desktopkit.SelectItem{
 						{Value: config.QuickPanelDoubleClickCopy, Label: d.tr("复制并关闭")},
 						{Value: config.QuickPanelDoubleClickPaste, Label: d.tr("粘贴并关闭")},

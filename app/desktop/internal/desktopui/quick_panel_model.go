@@ -658,6 +658,12 @@ func (p *quickPanelState) tab(reverse bool) {
 	p.queryChanged()
 }
 
+func (p *quickPanelState) copyOnly() bool {
+	return p.live != nil && p.live.d != nil && p.live.d.live != nil && p.live.d.live.config.Config.Desktop.QuickPanelCopyOnly
+}
+func (p *quickPanelState) canPaste() bool {
+	return p.live.system != nil && p.live.system.CanPaste && !p.copyOnly()
+}
 func (p *quickPanelState) restore(paste, plain, keep bool) {
 	if p.live.d.live.busy {
 		return
@@ -672,7 +678,7 @@ func (p *quickPanelState) restore(paste, plain, keep bool) {
 	if p.live.system == nil {
 		return
 	}
-	_ = p.live.system.Start(e.id, plain, paste, keep)
+	_ = p.live.system.Start(e.id, plain, paste && !p.copyOnly(), keep)
 	p.closeMenu()
 	p.update()
 }
@@ -704,7 +710,7 @@ func (p *quickPanelState) actions() []qpAction {
 	if p.inMultiSelect() {
 		canMerge, _ := p.mergeEligibility()
 		visualBusy := p.showMergeBusy()
-		canPaste := canMerge && !visualBusy && (p.live.system != nil && p.live.system.CanPaste)
+		canPaste := canMerge && !visualBusy && p.canPaste()
 		stackModeLabel := "悬浮形态：切换到底部固定胶囊"
 		if p.currentStackDisplayMode() == config.StackDisplayCue {
 			stackModeLabel = "悬浮形态：切换到跟随光标"
@@ -722,7 +728,7 @@ func (p *quickPanelState) actions() []qpAction {
 	e := p.active()
 
 	available := e != nil && !p.live.d.live.busy && (p.live.system == nil || !p.live.system.Busy)
-	canPaste := available && p.live.system != nil && p.live.system.CanPaste
+	canPaste := available && p.canPaste()
 	canSend := available && !e.lost && !p.showSendBusy() && len(p.remoteDevices()) > 0
 	favorite := "收藏"
 	if e != nil && e.favorite {

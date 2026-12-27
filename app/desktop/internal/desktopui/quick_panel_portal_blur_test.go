@@ -439,3 +439,22 @@ func TestQuickPanelFilteredEscapeDuringPortalPaste(t *testing.T) {
 		})
 	}
 }
+
+func TestQuickPanelCopyOnlyNumberedResult(t *testing.T) {
+	var prepared atomic.Bool
+	plat := &portalBlurTestPlatform{focused: true, ready: true, mayPrompt: true, prepareFn: func(context.Context) error { prepared.Store(true); return nil }}
+	p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
+	p.live.d.live.config.Config.Desktop.QuickPanelCopyOnly = true
+	if len(p.rows) < 5 {
+		t.Fatal("fixture needs five items")
+	}
+	want := p.rows[4].id
+	if p.canPaste() || p.pasteTargetLabel() != p.tr("复制到剪贴板") {
+		t.Fatal("copy-only footer offered paste")
+	}
+	p.selectAndPaste(4, false)
+	waitFixtureView(t, tt, func() bool { return !p.live.system.Busy })
+	if prepared.Load() || plat.pastes != 0 || p.visible || !slices.Equal(clip.applied, []string{want}) {
+		t.Fatal("expected only the fifth item to be copied and the panel dismissed")
+	}
+}

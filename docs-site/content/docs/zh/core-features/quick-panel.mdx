@@ -58,6 +58,10 @@ description: 在任意应用中用全局快捷键呼出历史，选中后回车�
 
 在 macOS 和 Windows 上切换条目时，预览栏会平滑移到新条目旁，并根据内容调整高度。新内容会淡入，文字和图片不会随预览栏拉伸。首次显示预览时，Unic 会跳过这段动画。在 Linux 上或系统要求减少动态效果时，切换条目也没有动画。
 
+如果想手动粘贴，请打开 **设置 → 快捷面板 → 面板行为 → 仅复制**。此选项默认关闭。开启后，按 `Enter`、使用数字快捷键、双击条目或合并多选条目时，快捷面板只会把结果复制到剪贴板。切换到目标应用后，按 `Cmd+V` 或 `Ctrl+V` 粘贴。
+
+开启 **仅复制** 后，**双击行为** 固定为 **复制并关闭**。关闭 **仅复制** 后会恢复之前的双击设置。悬浮模式不受影响。
+
 要用鼠标直接粘贴，请在 **设置 → 快捷面板 → 面板行为 → 双击行为** 中选择 **粘贴并关闭**。将光标放在要插入内容的位置，用快捷键打开面板，然后双击历史条目或图片。
 
 | 双击行为 | 单选模式下的结果 |
@@ -223,6 +227,7 @@ Unic 只对你指定的按键计时。按其他键不会中断计时，当前应
 [desktop]
 quick_panel_shortcut = "Ctrl+Alt+V"   # macOS 默认 "Cmd+Ctrl+V"
 quick_panel_double_tap = ""           # off、alt、control 或 meta
+quick_panel_copy_only = false         # 只复制所选内容，手动粘贴
 quick_panel_double_click = "copy"     # copy、paste 或 paste_reopen
 quick_panel_cache = "low"             # "low" 低占用；"hot" 热缓存
 

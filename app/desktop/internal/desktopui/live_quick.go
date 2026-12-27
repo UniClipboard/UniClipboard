@@ -550,7 +550,7 @@ func (p *quickPanelState) startMergedApply(historyID string, paste, keep bool, g
 	if q == nil || q.system == nil || !p.visible || p.mergeGen != gen {
 		return
 	}
-	err := q.system.StartLocalOnly(historyID, false, paste, keep, func(succeeded bool) {
+	err := q.system.StartLocalOnly(historyID, false, paste && !p.copyOnly(), keep, func(succeeded bool) {
 		if succeeded && !keep && p.mergeGen == gen {
 			p.resetMultiSelect()
 			p.update()
@@ -569,6 +569,7 @@ func (p *quickPanelState) liveMergeAndApply(paste, keep bool) {
 	if q == nil || p.mergeBusy || q.d.live.busy || q.system == nil || q.system.Busy {
 		return
 	}
+	paste = paste && !p.copyOnly()
 	if paste && !q.system.CanPaste {
 		return
 	}

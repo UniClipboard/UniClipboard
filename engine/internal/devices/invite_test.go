@@ -97,7 +97,8 @@ func TestInviteWriteBoundary(t *testing.T) {
 			var sides [2]*Service
 			var changed [2]chan struct{}
 			for i := range sides {
-				dir := t.TempDir()
+				// Let the loader create a private profile regardless of the test process's umask.
+				dir := filepath.Join(t.TempDir(), "profile")
 				local, _, err := identity.LoadOrCreate(dir)
 				if err != nil {
 					t.Fatal(err)

@@ -24,12 +24,11 @@ func command(args []string) (int, error) {
 	if err != nil {
 		return 2, err
 	}
-	names := slices.Sorted(maps.Keys(r.Domains))
 	if args[0] == "domains" {
 		if len(args) != 1 {
 			return 2, errors.New(usage)
 		}
-		for _, id := range names {
+		for _, id := range slices.Sorted(maps.Keys(r.Domains)) {
 			d := r.Domains[id]
 			fmt.Println(id, d.Risk, d.Mode)
 		}
@@ -58,27 +57,14 @@ func command(args []string) (int, error) {
 	if f.NArg() != 0 || o.Jobs < 1 || o.Jobs > 4 {
 		return 2, errors.New(usage)
 	}
-	if args[0] == "affected" || *affected {
-		if id != "" {
-			return 2, errors.New(usage)
-		}
-		names, o.Layout, err = r.plan(*base, *event)
-		if err != nil {
-			return 2, err
-		}
-		if args[0] == "affected" {
-			return 0, nil
-		}
-	} else {
-		if _, ok := r.Domains[id]; !ok || *base != "" || *event != "" {
-			return 2, errors.New(usage)
-		}
-		names = []string{id}
-		o.Layout, err = r.layout([]Selection{{Domain: id, Groups: []string{"*"}}}, nil)
-		if err != nil {
-			return 2, err
-		}
+	names, layout, err := r.commandPlan(id, *base, *event, args[0] == "affected" || *affected)
+	if err != nil {
+		return 2, err
 	}
+	if args[0] == "affected" {
+		return 0, nil
+	}
+	o.Layout = layout
 	if *part != "" && !slices.Contains(o.Layout.Parts, *part) {
 		return 2, errors.New("unknown partition")
 	}
@@ -95,6 +81,20 @@ func command(args []string) (int, error) {
 		}
 	}
 	return 0, nil
+}
+
+func (r Registry) commandPlan(id, base, event string, affected bool) ([]string, schedule, error) {
+	if affected {
+		if id != "" {
+			return nil, schedule{}, errors.New(usage)
+		}
+		return r.plan(base, event)
+	}
+	if _, ok := r.Domains[id]; !ok || base != "" || event != "" {
+		return nil, schedule{}, errors.New(usage)
+	}
+	layout, err := r.layout([]Selection{{Domain: id, Groups: []string{"*"}}}, nil)
+	return []string{id}, layout, err
 }
 
 func replayCase(o Options, c Case, original Result, dest string) error {
@@ -251,6 +251,30 @@ func verify(o Options, part, join string) error {
 	return finishGate(o, dir, rev, report, cases, join != "")
 }
 
+func gateAudit(o Options, dir string, cases map[string]Case, joined bool) (Audit, error) {
+	m, err := o.Config.matrix(o.Domain)
+	if err != nil {
+		return Audit{}, err
+	}
+	if !joined || o.Config.Catalog == "" {
+		if err := regressions(&o, m, dir); err != nil {
+			return Audit{}, err
+		}
+	}
+	o.Output = filepath.Join(dir, "matrix")
+	if err := os.Mkdir(o.Output, 0o700); err != nil {
+		return Audit{}, err
+	}
+	if _, err := matrix(o, cases); err != nil {
+		return Audit{}, err
+	}
+	var a Audit
+	if err := read(filepath.Join(o.Output, "matrix.json"), &a); err != nil {
+		return Audit{}, err
+	}
+	return a, nil
+}
+
 func finishGate(o Options, dir, rev string, report Report, cases map[string]Case, joined bool) error {
 	if o.Config.Mode == "model" {
 		if err := checkModelEvidence(o, o.Layout.subset(o.Domain, cases, ""), rev); err != nil {
@@ -260,29 +284,13 @@ func finishGate(o Options, dir, rev string, report Report, cases map[string]Case
 	pass := true
 	summary := map[string]any{"selected_cases": report.Planned, "suite_cases": len(cases), "domain": o.Domain, "revision": rev, "tlc": o.Output, "replayed": report.Counts["TRACE"], "counts": report.Counts, "machine_pass": true, "scope": o.Config.Mode}
 	if o.Config.Mode == "matrix" {
-		m, err := o.Config.matrix(o.Domain)
+		a, err := gateAudit(o, dir, cases, joined)
 		if err != nil {
-			return err
-		}
-		if !joined || o.Config.Catalog == "" {
-			if err := regressions(&o, m, dir); err != nil {
-				return err
-			}
-		}
-		o.Output = filepath.Join(dir, "matrix")
-		if err := os.Mkdir(o.Output, 0o700); err != nil {
-			return err
-		}
-		if _, err := matrix(o, cases); err != nil {
-			return err
-		}
-		var a Audit
-		if err := read(filepath.Join(o.Output, "matrix.json"), &a); err != nil {
 			return err
 		}
 		a.Config = o.Config
 		gaps := blocking(a)
-		summary["matrix"], summary["complete"], summary["counts"] = o.Output, a.Complete, a.Counts
+		summary["matrix"], summary["complete"], summary["counts"] = filepath.Join(dir, "matrix"), a.Complete, a.Counts
 		summary["blocking"], summary["machine_pass"] = gaps, len(gaps) == 0
 		pass = len(gaps) == 0
 	}

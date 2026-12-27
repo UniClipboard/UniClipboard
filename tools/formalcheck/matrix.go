@@ -334,6 +334,29 @@ func (a Audit) markdown() string {
 	return b.String()
 }
 
+func (a *Audit) countEvidence(layout schedule, ev Evidence) {
+	// A manual matrix has no layout. Missing evidence must remain NOT_RUN.
+	for id, status := range ev.TLC {
+		if layout.Assignment != nil && status == "NOT_RUN" && layout.Assignment[ev.Domain+"/"+id] == "" {
+			ev.TLC[id] = "OUT_OF_SCOPE"
+			a.Complete = false
+		}
+	}
+	for _, s := range ev.TLC {
+		a.Counts["tlc"][s]++
+	}
+	for suite, items := range ev.Catalog {
+		a.Counts[suite] = map[string]int{}
+		for name := range items {
+			status := ev.Tests[suite+"/"+name]
+			if status == "" {
+				status = "NOT_RUN"
+			}
+			a.Counts[suite][status]++
+		}
+	}
+}
+
 func matrix(o Options, cases map[string]Case) (int, error) {
 	if o.Snapshot {
 		if o.Baseline != "" || len(o.E2E) > 0 || o.Sources != "" || o.TLC != "" {
@@ -377,26 +400,7 @@ func matrix(o Options, cases map[string]Case) (int, error) {
 	maps.Copy(tests, o.GoTests)
 	ev := Evidence{o.Config, o.Domain, cases, tlc, tests, cat, source, baseline}
 	a := Audit{Matrix: m, Revision: rev, Match: match, Gaps: gaps, Complete: len(gaps) == 0, Counts: map[string]map[string]int{"tlc": {}}}
-	// A manual matrix has no layout. Missing evidence must remain NOT_RUN.
-	for id, status := range tlc {
-		if o.Layout.Assignment != nil && status == "NOT_RUN" && o.Layout.Assignment[o.Domain+"/"+id] == "" {
-			tlc[id] = "OUT_OF_SCOPE"
-			a.Complete = false
-		}
-	}
-	for _, s := range tlc {
-		a.Counts["tlc"][s]++
-	}
-	for suite, items := range cat {
-		a.Counts[suite] = map[string]int{}
-		for name := range items {
-			status := tests[suite+"/"+name]
-			if status == "" {
-				status = "NOT_RUN"
-			}
-			a.Counts[suite][status]++
-		}
-	}
+	a.countEvidence(o.Layout, ev)
 	for _, r := range m.Rows {
 		result := ev.assess(r)
 		a.Rows = append(a.Rows, result)

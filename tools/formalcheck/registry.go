@@ -123,28 +123,7 @@ func (r Registry) selectDomains(diff eventDiff) ([]Selection, error) {
 				return nil, err
 			}
 		}
-		hits := map[string]bool{}
-		reason := diff.Fallback
-		all := reason != ""
-		for _, p := range diff.Paths {
-			if p == "" {
-				continue
-			}
-			if all {
-				break
-			}
-			direct := directGroups(p, name, s, m, hits)
-			match := pathMatch(p, r.Shared) || pathMatch(p, d.Inputs) || p == m.Plan || p == d.Catalog ||
-				strings.HasPrefix(p, "formal/"+name+"/") || strings.HasPrefix(p, "formal/schema/") || p == "formal/registry.yaml" || p == "formal/README.md"
-			match = match || packageInput(m, p)
-			if !match && !direct {
-				continue
-			}
-			if reason == "" {
-				reason = p
-			}
-			all = !direct || pathMatch(p, r.Shared)
-		}
+		hits, reason, all := d.matchInputs(name, s, m, r.Shared, diff)
 		if reason != "" {
 			groups := slices.Sorted(maps.Keys(hits))
 			if all || !coveredGroups(d, s, groups) {
@@ -154,6 +133,32 @@ func (r Registry) selectDomains(diff eventDiff) ([]Selection, error) {
 		}
 	}
 	return selected, nil
+}
+
+func (d Domain) matchInputs(name string, s Suite, m Matrix, shared []string, diff eventDiff) (map[string]bool, string, bool) {
+	hits := map[string]bool{}
+	reason := diff.Fallback
+	all := reason != ""
+	for _, p := range diff.Paths {
+		if p == "" {
+			continue
+		}
+		if all {
+			break
+		}
+		direct := directGroups(p, name, s, m, hits)
+		match := pathMatch(p, shared) || pathMatch(p, d.Inputs) || p == m.Plan || p == d.Catalog ||
+			strings.HasPrefix(p, "formal/"+name+"/") || strings.HasPrefix(p, "formal/schema/") || p == "formal/registry.yaml" || p == "formal/README.md"
+		match = match || packageInput(m, p)
+		if !match && !direct {
+			continue
+		}
+		if reason == "" {
+			reason = p
+		}
+		all = !direct || pathMatch(p, shared)
+	}
+	return hits, reason, all
 }
 
 // A group without its own positive and required negative controls depends

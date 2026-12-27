@@ -52,6 +52,7 @@ unic config apply ./my-config.toml      # 用整个文件替换配置
 | `download_proxy` | `"auto"` | [下载代理](#下载代理)。省略或留空也使用自动设置。手动设置支持 HTTP 和 SOCKS5。 |
 | `update_channel` | `"stable"` | 更新通道：`stable` 或 `alpha`（见[安装与发布通道](../getting-started/install)）；下次检查更新生效 |
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`，其他 `"Ctrl+Alt+V"` | [快捷面板](../core-features/quick-panel)快捷键。还支持 ``"Ctrl+`"``、`"CmdOrCtrl+Shift+Space"`、`"Win+V"`（仅 Windows）或 `""`（关闭） |
+| `quick_panel_swapped_ctrl_super_labels` | `false` | 仅限 Linux。在系统中互换 Ctrl 和 Super 键后，可让[快捷面板](../core-features/quick-panel#自定义快捷键)将 Ctrl 显示为 `⌘`，将 Super 显示为 `⌃`。此选项只能在 `config.toml` 中设置，不会修改键位。 |
 | `quick_panel_double_tap` | `""`（关闭） | 双击修饰键打开快捷面板。可选 `alt`、`control` 或 `meta`。在 macOS 上分别对应 `⌥`（Option）、`⌃`（Control）和 `⌘`（Command） |
 | `quick_panel_double_click` | `"copy"` | 在[快捷面板](../core-features/quick-panel)单选模式下双击条目时，`copy` 复制并关闭，`paste` 粘贴并关闭，`paste_reopen` 粘贴后重新打开面板 |
 | `quick_panel_cache` | `"low"` | `low` 在隐藏空闲后退出面板进程；`hot` 保留后台预热状态；立即生效 |

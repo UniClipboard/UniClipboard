@@ -12,6 +12,16 @@ import (
 
 var panelKeyLabels = strings.NewReplacer("Shift+", "⇧", "Enter", "⏎", "Escape", "Esc", "Backspace", "⌫", "Tab", "⇥")
 
+// Match both chords and standalone modifiers in localized hold hints.
+var swappedPanelModifiers = strings.NewReplacer("Ctrl+", "⌘", "Super+", "⌃", "Ctrl", "⌘", "Super", "⌃")
+
+func (p *quickPanelState) modifierLabels(label string) string {
+	if runtime.GOOS == "linux" && p.live.d.live.config.Config.Desktop.QuickPanelSwappedCtrlSuperLabels {
+		return swappedPanelModifiers.Replace(label)
+	}
+	return label
+}
+
 // Each opening owns one settings snapshot. Compile its commands and keycaps together.
 func (p *quickPanelState) loadShortcuts() {
 	if p.hints != nil {
@@ -28,7 +38,7 @@ func (p *quickPanelState) loadShortcuts() {
 			keys := keycap.PanelBindings(&cfg)
 			labels := make([]string, len(keys))
 			for i, key := range keys {
-				labels[i] = p.live.d.shortcutLabel(key)
+				labels[i] = p.modifierLabels(p.live.d.shortcutLabel(key))
 			}
 			p.hints[a.ID] = strings.Join(labels, " / ")
 			continue
@@ -40,7 +50,7 @@ func (p *quickPanelState) loadShortcuts() {
 			if p.commandLabelOverride != "" {
 				label = strings.ReplaceAll(label, "⌘", p.commandLabelOverride)
 			}
-			p.hints[a.ID] = panelKeyLabels.Replace(label)
+			p.hints[a.ID] = panelKeyLabels.Replace(p.modifierLabels(label))
 		}
 	}
 }

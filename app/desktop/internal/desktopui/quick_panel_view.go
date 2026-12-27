@@ -51,7 +51,7 @@ func (p *quickPanelState) commandLabel() string {
 	if runtime.GOOS == "darwin" {
 		return "⌘"
 	}
-	return "Ctrl+"
+	return p.modifierLabels("Ctrl+")
 }
 func qpKeycap(text string, a qpPalette) {
 	if keycap.Mac {
@@ -657,7 +657,7 @@ func (p *quickPanelState) panelSearchInput(c *ui.Context, a qpPalette) *ui.TextI
 }
 
 func (p *quickPanelState) renderPanelFavoriteFilter(k desktopkit.Kit, a qpPalette, overrides map[string][]string) {
-	favHint := shortcutHint(overrides, desktopkeys.PanelFavoritesFilter)
+	favHint := p.modifierLabels(shortcutHint(overrides, desktopkeys.PanelFavoritesFilter))
 	favTip := p.tr("仅看已收藏")
 	if favHint != "" {
 		favTip += " (" + favHint + ")"

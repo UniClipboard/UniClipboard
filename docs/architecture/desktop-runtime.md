@@ -1312,6 +1312,8 @@ Quick Panel resolves its shortcuts from `internal/desktopkeys` at each opening.
 Settings groups actions, navigation, preview, multi-select and numbered results
 under Shortcuts. The list, grid, menus and footers show the first active binding.
 The empty panel shows all opening shortcuts, including localized holds.
+On Linux, `desktop.quick_panel_swapped_ctrl_super_labels` changes the labels
+after resolving bindings. The panel still matches the original logical keys.
 An empty binding list hides the hint and disables that keyboard action.
 Saved global or panel shortcuts take precedence over newly exposed defaults.
 The editor checks new assignments against the effective bindings.

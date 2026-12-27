@@ -135,6 +135,8 @@ type Desktop struct {
 	Cue                   DesktopCue           `toml:"cue" json:"cue"`
 	Stack                 DesktopStack         `toml:"stack" json:"stack"`
 	QuickOpen             DesktopQuickOpen     `toml:"quick_open" json:"quick_open"`
+	// QuickPanelSwappedCtrlSuperLabels reflects a Linux keyboard remap in hints only.
+	QuickPanelSwappedCtrlSuperLabels bool `toml:"quick_panel_swapped_ctrl_super_labels,omitempty" json:"quick_panel_swapped_ctrl_super_labels,omitempty"`
 }
 
 const (

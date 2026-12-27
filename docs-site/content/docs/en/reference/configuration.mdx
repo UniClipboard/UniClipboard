@@ -52,6 +52,7 @@ These settings control how the desktop app looks and works. The CLI also uses th
 | `download_proxy` | `"auto"` | [Download proxy](#download-proxy). An omitted or empty value also selects automatic settings. Manual settings support HTTP and SOCKS5. |
 | `update_channel` | `"stable"` | Release channel: `stable` or `alpha` (see [Install & Release Channels](../getting-started/install)); applies on next update check |
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`, others `"Ctrl+Alt+V"` | [Quick Panel](../core-features/quick-panel) shortcut. Also accepts ``"Ctrl+`"``, `"CmdOrCtrl+Shift+Space"`, `"Win+V"` (Windows only), or `""` (off) |
+| `quick_panel_swapped_ctrl_super_labels` | `false` | Linux only. Show `⌘` for Ctrl and `⌃` for Super in [Quick Panel](../core-features/quick-panel#custom-shortcuts) after swapping those keys in Linux. This option is available only in `config.toml` and does not remap keys. |
 | `quick_panel_double_tap` | `""` (off) | Double-press a modifier to open Quick Panel. On macOS, `alt` maps to `⌥` (Option), `control` to `⌃` (Control), and `meta` to `⌘` (Command). |
 | `quick_panel_double_click` | `"copy"` | When you double-click a single item in [Quick Panel](../core-features/quick-panel), `copy` copies and closes the panel, `paste` pastes and closes it, and `paste_reopen` pastes and reopens it |
 | `quick_panel_cache` | `"low"` | `low` exits the hidden panel after idle; `hot` keeps background warm state; applies immediately |

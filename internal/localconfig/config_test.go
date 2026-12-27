@@ -101,6 +101,16 @@ auto_file_max_bytes = "100MB"
 	}
 }
 
+func TestQuickPanelSwappedCtrlSuperLabels(t *testing.T) {
+	if Default().Desktop.QuickPanelSwappedCtrlSuperLabels {
+		t.Fatal("swapped modifier labels must be opt-in")
+	}
+	c, err := Parse([]byte("[desktop]\nquick_panel_swapped_ctrl_super_labels = true\n"))
+	if err != nil || !c.Desktop.QuickPanelSwappedCtrlSuperLabels {
+		t.Fatalf("enable swapped labels: %v", err)
+	}
+}
+
 func TestRelayConfigParseAndRedaction(t *testing.T) {
 	c, err := Parse([]byte(`
 [sync.relay]

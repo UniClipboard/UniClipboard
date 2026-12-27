@@ -140,6 +140,11 @@ samples only the selected modifier and the presence of other keys while this
 feature is active. macOS requires Accessibility permission. Windows and native
 X11 support the feature. Wayland cannot observe the global modifier gesture.
 
+On Linux, enabling `desktop.quick_panel_swapped_ctrl_super_labels` displays
+logical Ctrl as ⌘ and Super as ⌃ in Quick Panel, including result shortcuts,
+Actions, the favorites tooltip, multi-select and opening hints. Shortcut dispatch,
+global registration and labels outside Quick Panel stay unchanged.
+
 In single-select mode, a primary click selects a result. A primary double-click
 on a history row or image tile applies the selected result once according to
 [`desktop.quick_panel_double_click`](local-service-config-contract.md#desktop-shortcut-preferences).

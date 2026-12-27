@@ -51,6 +51,16 @@ the same ARM64, ARMv7 and x86_64 files reach one build, rejects missing
 native libraries and conflicting candidates, and verifies promotion and
 retry behavior. Real APK signing and device startup need separate checks.
 
+## iOS GitHub delivery
+
+The mobile delivery command above runs trusted tooling with a separate
+historical source tree. The fixture denies tag creation and then draft
+creation with HTTP 403. Check the permission hint and retry with the same
+IPA. The publisher must reuse the matching tag and verify the attachment.
+The issue notice replay checks the Production token boundary and native
+release event configuration for both iOS workflows. These local checks
+cannot establish the permissions of a deployed GitHub secret.
+
 ## F-Droid submission
 
 Run `python3 -B e2e/release/fdroid_submission.py --receipt .artifacts/fdroid-submission.json`

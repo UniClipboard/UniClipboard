@@ -196,7 +196,12 @@ def test_ios_github_delivery(temp, base, env, git_refs, releases, assets, regist
     (changelogs / "v3.0.0-build.215.zh.md").write_text(
         earlier_header + "### 修复\n\n- 更早的 iOS 修复。 (#1215)\n", encoding="utf-8",
     )
+    # A historical checkout contains data, never the publisher or its credentials.
+    old_tool = source_root / "tools/release/ios_release.py"
+    old_tool.parent.mkdir(parents=True)
+    old_tool.write_text("raise SystemExit('historical release tool executed')\n", encoding="utf-8")
     source_sha = commit_fixture_source(source_root, "Prepare iOS release")
+    env = {**env, "UNIC_RELEASE_SOURCE_ROOT": str(source_root)}
     zh.write_text(header + "- Uncommitted decoy.\n", encoding="utf-8")
 
     ipa = temp / "UniClipboard.ipa"
@@ -224,7 +229,7 @@ def test_ios_github_delivery(temp, base, env, git_refs, releases, assets, regist
     command = [
         sys.executable, "-B", str(ROOT / "tools/release/ios_release.py"),
         "--candidate", str(candidate), "--receipt", str(receipt),
-        "--source-root", str(source_root), "--api-base", base, "--fixture",
+        "--api-base", base, "--fixture",
     ]
 
     def publish(channel="alpha", error=None):
@@ -261,7 +266,6 @@ def test_ios_github_delivery(temp, base, env, git_refs, releases, assets, regist
         "--channel", "alpha",
         "--admin", base,
         "--public", base,
-        "--source-root", str(source_root),
         "--source", "github-actions:UniClipboard/UniClipboard:424242",
         "--initial-delay-seconds", "0",
         "--max-delay-seconds", "0",
@@ -283,6 +287,18 @@ def test_ios_github_delivery(temp, base, env, git_refs, releases, assets, regist
         "zh": "新功能\n\n- 提供签名 IPA。",
     }
     assert ios_reg["source"] == "github-actions:UniClipboard/UniClipboard:424242"
+
+    # Reproduce both permission failures in order. A valid tag survives a
+    # draft creation failure, and neither attempt may create an attachment.
+    for endpoint in ("git/refs", "releases"):
+        publish(error="HTTP 403")
+        failure = json.loads(receipt.read_text(encoding="utf-8"))
+        assert failure["status"] == "failed" and failure["status_code"] == 403
+        assert f"POST /repos/UniClipboard/UniClipboard/{endpoint}" in failure["error"]
+        assert "Workflows" in failure["error"] and "Contents" in failure["error"]
+        assert "private-server-detail" not in receipt.read_text(encoding="utf-8")
+        assert git_refs.get(tag) == (None if endpoint == "git/refs" else source_sha)
+        assert not any(item["tag_name"] == tag for item in releases)
 
     # The GitHub fixture rejects the first iOS publication after accepting its draft and IPA.
     publish(error="HTTP 503")
@@ -336,6 +352,7 @@ def test_ios_github_delivery(temp, base, env, git_refs, releases, assets, regist
         "checks": [
             "source and IPA identity verified before GitHub writes",
             "tag conflicts rejected",
+            "iOS tag and draft permission failures diagnosed and resumed without retagging",
             "iOS FlareRelease registration retries transient TestFlight found 0 and omits artifacts",
             "draft and IPA reused after publication failure",
             "both changelogs read from the tagged commit",
@@ -366,6 +383,7 @@ def test_mobile_delivery_end_to_end(
     releases: list[dict] = []
     assets: dict[int, dict] = {}
     next_id = [100]
+    denied_ios_writes = {"git/refs", "releases"}
     failed_ios_publish = False
     failed_ios_register = False
 
@@ -527,10 +545,18 @@ def test_mobile_delivery_end_to_end(
             if path == "/repos/UniClipboard/UniClipboard/git/refs":
                 payload = json.loads(raw)
                 tag = payload["ref"].removeprefix("refs/tags/")
+                if tag.startswith("ios/"):
+                    if "git/refs" in denied_ios_writes:
+                        denied_ios_writes.remove("git/refs")
+                        return self.send_json(403, {"message": "private-server-detail"})
+                    assert tag not in git_refs
                 git_refs[tag] = payload["sha"]
                 return self.send_json(201, {"ref": payload["ref"], "object": {"type": "commit", "sha": payload["sha"]}})
             if path == "/repos/UniClipboard/UniClipboard/releases":
                 payload = json.loads(raw)
+                if payload["tag_name"].startswith("ios/") and "releases" in denied_ios_writes:
+                    denied_ios_writes.remove("releases")
+                    return self.send_json(403, {"message": "private-server-detail"})
                 rid = alloc_id()
                 rel = {
                     "id": rid,

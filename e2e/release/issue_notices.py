@@ -37,10 +37,30 @@ def exercise(root):
     publishers = {
         "release-desktop": ("deliver", "github-page/github-receipt.json"),
         "release-android": ("deliver", "github-page/github-receipt.json"),
-        "release-ios": ("deliver", "github-receipt.json"),
-        "promote-ios-stable": ("promote", "ios-github-receipt.json"),
         "release-cli": ("publish", "npm/release-manifest.json"),
     }
+    # The iOS publisher uses a dedicated token. GitHub emits the release event
+    # itself, so a repository_dispatch would run the same notification twice.
+    for name, job, step_name in (
+        ("release-ios", "deliver", "Publish signed IPA"),
+        ("promote-ios-stable", "promote", "Upgrade GitHub Release to Stable"),
+    ):
+        publisher = load_yaml(WORKFLOWS / f"{name}.yml")
+        delivery = publisher["jobs"][job]
+        assert delivery["environment"] == "Production"
+        assert delivery["permissions"]["contents"] == "read"
+        assert workflow_step(publisher, job, step_name)["env"]["GH_TOKEN"] == "${{ secrets.IOS_RELEASE_TOKEN }}"
+        assert all(step.get("name") != "Dispatch release issue notices" for step in delivery["steps"])
+        checkouts = [s["with"] for s in delivery["steps"] if s.get("uses", "").startswith("actions/checkout@")]
+        assert checkouts[0]["ref"] == "${{ github.sha }}" and checkouts[0]["sparse-checkout"] == "tools"
+        assert checkouts[1]["path"] == "candidate-source"
+        assert all(step["persist-credentials"] is False for step in checkouts)
+        assert delivery["env"]["UNIC_RELEASE_SOURCE_ROOT"] == "${{ github.workspace }}/candidate-source"
+        if name == "release-ios":
+            assert checkouts[1]["ref"] == "${{ needs.build.outputs.source_sha }}"
+            assert "publisher-access" in publisher["jobs"]["release-gate"]["needs"]
+            assert "release-gate" in publisher["jobs"]["build"]["needs"]
+            assert "IOS_RELEASE_TOKEN" not in json.dumps(publisher["jobs"]["build"])
     for name, (job, receipt) in publishers.items():
         platform = "ios" if name.startswith("promote") else name.split("-")[1]
         tag = f"{platform}/v2.7.0-build.9"

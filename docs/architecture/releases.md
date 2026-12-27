@@ -231,6 +231,22 @@ photo action uses the system camera. This distribution delegates app updates
 to F-Droid. It omits the APK installation and microphone permissions. Telemetry
 upload is disabled. Local diagnostic capture and export remain available.
 
+Configure `IOS_RELEASE_TOKEN` in the GitHub `Production` environment as a
+fine-grained personal access token restricted to this repository. Grant
+**Contents** and **Workflows** read and write access. GitHub can reject both
+tag creation and [Release creation](https://docs.github.com/en/rest/releases/releases#create-a-release)
+when the target contains different workflow files from the default branch.
+The built-in token lacks workflow write access. An existing tag alone does
+not resolve a Release permission failure.
+
+Dispatch iOS publication and Stable promotion from `main`. The credential
+check reads the selected commit before TestFlight upload or Stable promotion.
+It detects a missing or invalid token but cannot prove write access. Only
+the check and GitHub publishing steps receive the token. Both publishers run
+tools from the dispatch commit and read candidate data from a separate checkout.
+For a write denial, correct the environment secret and rerun the failed delivery
+job against the original artifact. Keep the verified tag and IPA intact.
+
 The **iOS release** workflow
 runs on `xcode-27` (Xcode 27.2, iOS 27.2 SDK), fetches and validates the active App Store
 provisioning profiles for the main app, `.Share`, `.Keyboard`, and `.LiveActivity` targets via
@@ -814,8 +830,9 @@ Git attributes require LF checkout bytes for release TOML metadata on every plat
 
 [`release-issue-notices.yml`](../../.github/workflows/release-issue-notices.yml) listens for
 GitHub Release publication and promotion. GitHub suppresses release events created
-with `GITHUB_TOKEN`, so Desktop, Android, iOS and CLI publishers also dispatch
-`release-issue-notices` after publication. The notification job runs from the
+with `GITHUB_TOKEN`, so Desktop, Android and CLI publishers also dispatch
+`release-issue-notices` after publication. iOS uses the native release event
+from its dedicated token. The notification job runs from the
 default branch and reads the published page by tag. Dispatch failure does not
 block distribution. CLI build records currently contain no changelog citations.
 

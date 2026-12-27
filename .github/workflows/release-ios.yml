@@ -52,8 +52,26 @@ jobs:
           fi
           printf 'source_sha=%s\n' "$source" >> "$GITHUB_OUTPUT"
 
-  release-gate:
+  publisher-access:
     needs: resolve-source
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    environment: Production
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - name: Check publishing credentials before uploading to TestFlight
+        env:
+          GH_TOKEN: ${{ secrets.IOS_RELEASE_TOKEN }}
+          SOURCE_SHA: ${{ needs.resolve-source.outputs.source_sha }}
+        run: |
+          test "$GITHUB_REPOSITORY" = UniClipboard/UniClipboard
+          test "$GITHUB_REF" = refs/heads/main
+          : "${GH_TOKEN:?Set IOS_RELEASE_TOKEN in Production with Contents and Workflows write access}"
+          gh api --silent "repos/$GITHUB_REPOSITORY/git/commits/$SOURCE_SHA"
+
+  release-gate:
+    needs: [resolve-source, publisher-access]
     if: inputs.publish
     permissions:
       contents: read
@@ -327,12 +345,22 @@ jobs:
     runs-on: ubuntu-24.04
     environment: Production
     permissions:
-      contents: write
+      contents: read
     timeout-minutes: 20
+    env:
+      UNIC_RELEASE_SOURCE_ROOT: ${{ github.workspace }}/candidate-source
     steps:
-      - uses: actions/checkout@v6
+      - name: Checkout trusted release tooling
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: tools
+          persist-credentials: false
+      - name: Checkout verified release source
+        uses: actions/checkout@v6
         with:
           ref: ${{ needs.build.outputs.source_sha }}
+          path: candidate-source
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -359,20 +387,14 @@ jobs:
             --receipt dist/flarerelease-receipt.json
       - name: Publish signed IPA
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.IOS_RELEASE_TOKEN }}
         run: |
+          : "${GH_TOKEN:?Missing Production secret IOS_RELEASE_TOKEN}"
           # iOS builds always start as prerelease Alpha on GitHub until promote-ios-stable.yml verifies App Store availability.
           python3 -B tools/release/ios_release.py github \
             --candidate dist/candidate/candidate.json \
             --receipt dist/github-receipt.json \
             --channel alpha
-      - name: Dispatch release issue notices
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          jq -ec '{event_type:"release-issue-notices", client_payload:{tag:.tag}}' dist/github-receipt.json |
-            gh api "repos/$GITHUB_REPOSITORY/dispatches" --method POST --input -
       - uses: actions/upload-artifact@v4
         if: always()
         with:

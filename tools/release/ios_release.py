@@ -1531,18 +1531,23 @@ def main(argv=None):
             publish(args)
         except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
             redacted = _redact_secrets(error)
-            release.save(
-                args.receipt,
-                {
-                    "status": "failed",
-                    "phase": "github",
-                    "product": "ios",
-                    "channel": args.channel,
-                    "error": redacted,
-                    "error_type": type(error).__name__,
-                    "fixture": args.fixture,
-                },
-            )
+            failure = {
+                "status": "failed",
+                "phase": "github",
+                "product": "ios",
+                "channel": args.channel,
+                "error_type": type(error).__name__,
+                "fixture": args.fixture,
+            }
+            if isinstance(error, github_desktop.GitHubRequestError):
+                failure["status_code"] = error.status_code
+                if error.status_code in (401, 403, 404) and error.method in ("POST", "PATCH"):
+                    redacted += (
+                        ". Check IOS_RELEASE_TOKEN access to this repository and Contents: write. "
+                        "Historical targets with different workflow files also require Workflows: write."
+                    )
+            failure["error"] = redacted
+            release.save(args.receipt, failure)
             parser.exit(1, f"error: {redacted}\n")
         return
 

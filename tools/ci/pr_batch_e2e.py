@@ -345,8 +345,11 @@ def exercise(repo):
     release("unrelated-notes", wrong, True)
     key = edit("release/products.toml", products.read_text().replace('update_public_key = "', 'update_public_key = "changed'))
     release("signing-key", key, True)
+    # --chmod updates only the index. Match it on disk for filemode-aware Git.
+    (repo / (stem + ".md")).chmod(0o755)
     git("add", "--chmod=+x", stem + ".md")
     git("commit", "-qm", "mode change")
+    assert not git("status", "--porcelain", "--", stem + ".md")
     release("executable-changelog", git("rev-parse", "HEAD"), True)
     git("rm", "-q", stem + ".md")
     git("commit", "-qm", "deletion")

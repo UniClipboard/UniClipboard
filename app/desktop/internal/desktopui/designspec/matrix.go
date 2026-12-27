@@ -32,6 +32,7 @@ func PanelScene(id string) bool {
 func (spec *CompiledSpec) RunLaws(t *testing.T, panel bool, render RenderScene) {
 	t.Helper()
 	shotDir := os.Getenv("UNIC_DESIGNSPEC_SHOT_DIR")
+	var failures []string
 	matrix := spec.Laws.Matrix
 	if os.Getenv("UNIC_DESIGNSPEC_FULL") == "1" && len(spec.Laws.FullMatrix.Themes) > 0 {
 		matrix = spec.Laws.FullMatrix
@@ -51,25 +52,47 @@ func (spec *CompiledSpec) RunLaws(t *testing.T, panel bool, render RenderScene) 
 					for _, scale := range matrix.Scales {
 						scaleTag := fmt.Sprintf("%.0fx", scale)
 						name := sc.ID + "/" + theme + "/" + locale + "/" + vp.Name + "/" + scaleTag
-						t.Run(name, func(t *testing.T) {
-							spec.checkCell(t, EvalContext{Scene: sc.ID, Theme: theme, Locale: locale, Viewport: vp, Scale: scale}, render, shotDir)
+						stage := "render"
+						passed := t.Run(name, func(t *testing.T) {
+							spec.checkCell(t, EvalContext{Scene: sc.ID, Theme: theme, Locale: locale, Viewport: vp, Scale: scale}, render, shotDir, &stage)
 						})
+						if !passed {
+							failures = append(failures, name+" ("+stage+")")
+						}
 					}
 				}
 			}
 		}
 	}
+	// CI keeps only the tail of the package output. Report static matrix IDs here.
+	if len(failures) != 0 {
+		t.Logf("Failed DesignSpec cases: %s", strings.Join(failures, ", "))
+	}
 }
 
-func (spec *CompiledSpec) checkCell(t *testing.T, ctx EvalContext, render RenderScene, shotDir string) {
+func (spec *CompiledSpec) checkCell(t *testing.T, ctx EvalContext, render RenderScene, shotDir string, stage *string) {
 	t.Helper()
 	tt, translate := render(t, ctx.Scene, ctx.Theme, ctx.Locale, ctx.Viewport, ctx.Scale)
+	*stage = "accessibility"
+	filename := func(suffix string) string {
+		safeID := strings.ReplaceAll(ctx.Scene, ":", "_")
+		return fmt.Sprintf("%s-%s-%s-%s-%.0fx%s.png", safeID, ctx.Theme, ctx.Locale, ctx.Viewport.Name, ctx.Scale, suffix)
+	}
+	if shotDir != "" {
+		// Capture before the tester closes if a fixture assertion stops the cell.
+		t.Cleanup(func() {
+			if t.Failed() && *stage != "laws" {
+				SaveShot(t, shotDir, filename("-failure"), tt.Image())
+			}
+		})
+	}
 	nodes := tt.AccessAll()
 	geometryNodes := LayoutBounds(t, tt, nodes)
 	img := tt.Image()
 	if ctx.Scene == "quick-panel:link-satellite" {
 		ctx.Viewport.Height = img.Bounds().Dy() / int(ctx.Scale)
 	}
+	*stage = "laws"
 	vs := EvaluateGeometry(spec, ctx, geometryNodes, translate)
 	vs = append(vs, EvaluateTextBleed(spec, ctx, img, geometryNodes)...)
 	vs = append(vs, EvaluateVerticalTextBleed(spec, ctx, img, geometryNodes)...)
@@ -89,17 +112,17 @@ func (spec *CompiledSpec) checkCell(t *testing.T, ctx EvalContext, render Render
 		vs = append(vs, EvaluateLinkSatellite(ctx, img, tt.Find, translate, SatelliteLinkURL)...)
 	}
 	if ShouldSaveShot(shotDir, len(vs) > 0) {
-		safeID := strings.ReplaceAll(ctx.Scene, ":", "_")
 		outImg := img
 		if len(vs) > 0 {
 			outImg = AnnotateImage(img, vs, ctx.Scale)
 		}
-		SaveShot(t, shotDir, fmt.Sprintf("%s-%s-%s-%s-%.0fx.png", safeID, ctx.Theme, ctx.Locale, ctx.Viewport.Name, ctx.Scale), outImg)
+		SaveShot(t, shotDir, filename(""), outImg)
 	}
 	if len(vs) > 0 {
 		t.Fatalf("designspec violations:\n%s", FormatViolations(vs))
 	}
 	if ctx.Scene == "history" {
+		*stage = "quick-copy hover"
 		checkQuickCopyHover(t, tt, spec, ctx, translate("复制"), shotDir)
 	}
 }

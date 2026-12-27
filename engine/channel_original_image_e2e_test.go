@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gen2brain/h265/heic"
 	"github.com/gen2brain/vpx/webp"
@@ -142,6 +143,10 @@ func runChannelImage(t *testing.T, mime string, data []byte, caps string, send, 
 	}
 	n := newContentNode(t, func(o *Options) {
 		i := chanInstanceID(originalChannelID)
+		if filepath.Base(t.Name()) == "limit" {
+			// The race-instrumented child reads all 16 MiB before acknowledging Submit.
+			i.Process.Options.ProcessTimeout = 5 * time.Second
+		}
 		i.Process.Spec.Capabilities = append(i.Process.Spec.Capabilities, strings.Fields(caps)...)
 		i.Process.Env = append(i.Process.Env, "IMAGE_DIR="+dir, "IMAGE_MIME="+mime, "IMAGE_CAPS="+caps)
 		o.Plugins = []api.PluginInstance{i}
@@ -202,12 +207,16 @@ func runChannelImage(t *testing.T, mime string, data []byte, caps string, send, 
 		t.Fatal(err)
 	}
 	defer func() { _ = n.e.ReleaseContent(bg, h.LeaseID) }()
+	started := time.Now()
 	r, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "original", LeaseID: h.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if (r.SyncDisposition == api.SyncQueued) != send {
-		t.Fatalf("unexpected disposition %s", r.SyncDisposition)
+		if r.SyncError != nil {
+			t.Logf("sync error code: %s", r.SyncError.Code)
+		}
+		t.Fatalf("unexpected disposition %s after %v", r.SyncDisposition, time.Since(started))
 	}
 	if send {
 		wait(r)

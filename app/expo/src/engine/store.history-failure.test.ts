@@ -1,4 +1,7 @@
+/// <reference types="bun-types/test" />
+
 import { expect, mock, test } from "bun:test";
+import type { HistoryPage } from "./types";
 
 // The store imports React Native, zustand and the native bridge. Replace those
 // runtime edges with minimal in-memory doubles so the real history logic runs.
@@ -38,16 +41,22 @@ mock.module("@/i18n", () => ({
   default: { t: (key: string) => key, language: "en" },
 }));
 
-mock.module("./mapper", () => ({
-  buildDeviceNameMap: () => new Map(),
-  mapEngineHistoryItem: (item: { id: string }) => ({ id: item.id }),
-}));
-
 const engineCalls = {
-  listHistory: async () => ({
-    items: [{ id: "old-item", revision: "1", kind: "text", parts: [] }],
+  listHistory: async (): Promise<HistoryPage> => ({
+    items: [{
+      id: "old-item",
+      revision: "1",
+      kind: "text",
+      origin: { kind: "local_system" },
+      created_at_ms: 1,
+      updated_at_ms: 1,
+      expires_at_ms: 0,
+      tags: [],
+      parts: [],
+      total_bytes: 0,
+      sync_state: "local",
+    }],
     history_revision: "rev-1",
-    next_cursor: null,
   }),
   searchHistory: async (): Promise<never> => {
     throw new Error("query has too many terms");
@@ -77,7 +86,7 @@ test("failed history query does not keep stale records under the new filter", as
 
   await store.refreshHistory();
 
-  expect(useEngineStore.getState().records.map((r: { id: string }) => r.id)).toEqual(["old-item"]);
+  expect(useEngineStore.getState().records.map((record) => record.profileHash)).toEqual(["old-item"]);
 
   await useEngineStore.getState().setQueryFilters({
     text: "w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17",

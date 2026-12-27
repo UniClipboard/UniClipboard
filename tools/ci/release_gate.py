@@ -74,7 +74,7 @@ def api(path, payload=None):
     if payload is not None:
         cmd += ["--method", "POST", "--input", "-"]
     result = subprocess.run(cmd, input=json.dumps(payload).encode() if payload else None,
-                            stdout=subprocess.PIPE, timeout=45)
+                            stdout=subprocess.PIPE, timeout=45, check=False)
     if result.returncode and not payload and json.loads(result.stdout).get("status") == "404":
         return None  # Deleted evidence cannot authorize a release.
     result.check_returncode()
@@ -165,8 +165,11 @@ def ensure(source, intent):
         if previous and previous["status"] != "completed":
             wait(pending["run"])
         _, state = read()
-    if state.get("active"):
-        raise RuntimeError("unresolved ten-PR batch; recover it on main first")
+    if batch := state.get("active"):
+        link = f"https://github.com/{ledger.REPO}/actions/runs/{batch['run']}"
+        if batch.get("repair_issue"):
+            link += f" (repair https://github.com/{ledger.REPO}/issues/{batch['repair_issue']})"
+        raise RuntimeError(f"Unresolved ten-PR batch {link}. Recover it on main before publishing.")
     if green(state, source, intent):
         return
     # The controller double-checks after acquiring its shared concurrency slot.

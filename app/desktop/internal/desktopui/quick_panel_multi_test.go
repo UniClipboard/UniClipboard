@@ -16,6 +16,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -824,8 +826,9 @@ func TestQuickPanelPostHidePasteFailurePreservesMergeQueueOnReopen(t *testing.T)
 	t.Cleanup(cancel)
 
 	pp := &ProcessPanel{
-		ctx:      ctx,
-		client:   api.NewClient("/nonexistent.sock"),
+		ctx: ctx,
+		// The service must confirm paste is enabled before the platform can fail.
+		client:   api.NewClientWithHandler(demoapi.New(fixtures.Desktop("light"), "history")),
 		native:   &capturedPlatform{},
 		settings: config.Default,
 	}

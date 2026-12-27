@@ -4,7 +4,7 @@ set -euo pipefail
 repo=$(mktemp -d)
 trap 'rm -rf "$repo"' EXIT
 mkdir -p "$repo/tools/hooks" "$repo/bin"
-cp tools/hooks/{pre-push,pre-commit-lint}.sh "$repo/tools/hooks/"
+cp tools/hooks/{pre-push,pre-commit-lint,lint-files}.sh "$repo/tools/hooks/"
 cd "$repo"
 git init -q -b main
 git config core.autocrlf false
@@ -13,7 +13,7 @@ git config user.name Test
 export LINT_LOG="$repo/lint.log"
 cat >tools/hooks/golangci-lint.sh <<'SH'
 #!/usr/bin/env bash
-if [[ $1 == --push-fingerprint ]]; then echo pinned; exit 0; fi
+if [[ $1 == --push-fingerprint ]]; then echo pinned >>"$LINT_LOG.go"; echo pinned; exit 0; fi
 printf '%s %s\n' "${PWD##*/}" "$*" >>"$LINT_LOG"
 exit "${FAIL_LINT:-0}"
 SH
@@ -31,7 +31,7 @@ SH
 chmod +x bin/go
 export PATH="$repo/bin:$PATH"
 echo base >tracked
-touch go.mod .golangci-lint-version
+touch go.mod .golangci-lint-version unchanged.ts deleted.swift old.kt
 mkdir -p pkg nested/sub unrelated internal/luavm
 touch pkg/old.go pkg/keep.go nested/go.mod unrelated/skip.go
 git add .
@@ -82,3 +82,46 @@ if FAIL_FORMAL=1 bash tools/hooks/pre-push.sh <<<"HEAD $tip refs/heads/new $zero
 fi
 [[ $(tail -1 "$log") == " $tip" ]]
 [[ $(git worktree list --porcelain | grep -c '^worktree ') == 1 ]]
+
+# A non-Go push must not even resolve or install the pinned Go linter.
+git mv old.kt "new name.kt"
+git rm -q deleted.swift
+touch page.ts component.tsx script.mjs new.swift build.kts run.sh check.py
+git add -- page.ts component.tsx script.mjs new.swift build.kts run.sh check.py
+git commit -qm languages
+languages=$(git rev-parse HEAD)
+git update-ref refs/remotes/origin/main "$tip"
+for tool in oxlint swiftlint ktlint ruff shellcheck; do
+    cat >"bin/$tool" <<'SH'
+#!/usr/bin/env bash
+printf '%s' "${0##*/}" >>"$LINT_LOG.files"
+printf ' <%s>' "$@" >>"$LINT_LOG.files"
+echo >>"$LINT_LOG.files"
+exit "${FAIL_FILES:-0}"
+SH
+    chmod +x "bin/$tool"
+done
+: >"$LINT_LOG.go"
+bash tools/hooks/pre-push.sh --prepare "$languages"
+bash tools/hooks/pre-push.sh <<<"HEAD $languages refs/heads/new $tip"
+[[ ! -s "$LINT_LOG.go" ]]
+diff - "$LINT_LOG.files" <<'EOF'
+oxlint <./component.tsx> <./page.ts> <./script.mjs>
+swiftlint <lint> <--no-cache> <./new.swift>
+ktlint <./build.kts> <./new name.kt>
+ruff <check> <./check.py>
+shellcheck <./run.sh>
+EOF
+if FAIL_FILES=1 bash tools/hooks/pre-push.sh <<<"HEAD $languages refs/heads/new $tip"; then
+    exit 1
+fi
+# An unavailable tool warns without suppressing other languages.
+function type() {
+    if [[ $2 == swiftlint ]]; then return 1; fi
+    builtin type "$@"
+}
+export -f type
+: >"$LINT_LOG.files"
+bash tools/hooks/lint-files.sh "$tip" HEAD check 2>warning
+grep -F 'swiftlint not found' warning
+[[ $(wc -l <"$LINT_LOG.files") == 4 ]]

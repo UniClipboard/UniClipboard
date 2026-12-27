@@ -7,11 +7,21 @@ state=${dirs#*$'\n'}/unic-push
 export GOWORK=off
 
 # Only local, short-lived results for the exact commit and tools can be used.
+go_fingerprint() {
+    if git diff --quiet --no-ext-diff "$2" "$1" -- '*.go' ':!internal/luavm/**'; then
+        return 0
+    else
+        [[ $? == 1 ]] || return 1
+    fi
+    bash tools/hooks/golangci-lint.sh --push-fingerprint
+}
+
 fingerprint() {
     {
         printf '%s\n' "$1" "$2" &&
-        git hash-object --no-filters tools/hooks/{pre-push,pre-commit-lint,golangci-lint}.sh .golangci-lint-version &&
-        bash tools/hooks/golangci-lint.sh --push-fingerprint &&
+        git hash-object --no-filters tools/hooks/{pre-push,pre-commit-lint,golangci-lint,lint-files}.sh .golangci-lint-version &&
+        go_fingerprint "$1" "$2" &&
+        bash tools/hooks/lint-files.sh "$2" "$1" fingerprint &&
         # Go adds a fresh temporary build directory to GOGCCFLAGS on every call.
         go env -json | sed -E '/"GOGCCFLAGS":/s@go-build[0-9]+=/tmp/go-build@go-build=/tmp/go-build@g'
     } | git hash-object --stdin
@@ -48,11 +58,12 @@ check_commit() (
         exit 0
     fi
 
-    printf 'pre-push: checking documentation and Go changes in %s..%s\n' "$2" "$commit"
+    printf 'pre-push: checking documentation and changed code in %s..%s\n' "$2" "$commit"
     go run ./tools/docscheck &
     docs=$!
     status=0
     bash tools/hooks/pre-commit-lint.sh --push "$2" || status=$?
+    bash tools/hooks/lint-files.sh "$2" HEAD check || status=$?
     wait "$docs" || status=$?
     exit "$status"
 )
@@ -128,7 +139,7 @@ while read -r local_ref local_oid remote_ref remote_oid; do
         else
             # Preserve full formal verification without guessing a lint range.
             check_commit "$local_oid" --formal "" </dev/null
-            echo "pre-push: fetch the remote branch or origin/main to establish the Go diff" >&2
+            echo "pre-push: fetch the remote branch or origin/main to establish the diff" >&2
             exit 1
         fi
         check_commit "$local_oid" --formal "$base" </dev/null

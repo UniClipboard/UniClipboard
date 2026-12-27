@@ -98,7 +98,7 @@ func TestInviteWriteBoundary(t *testing.T) {
 			var changed [2]chan struct{}
 			for i := range sides {
 				dir := t.TempDir()
-				local, _, err := identity.LoadOrCreate(dir)
+				local, _, err := identity.LoadOrCreate(filepath.Join(dir, "identity"))
 				if err != nil {
 					t.Fatal(err)
 				}

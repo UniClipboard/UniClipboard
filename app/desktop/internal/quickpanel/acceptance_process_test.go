@@ -332,7 +332,8 @@ func scenarioQuickPanelProcess(t *testing.T) {
 		}
 		err := controller.Start(id, false, true, false)
 		if mode == "permission" {
-			if !errors.Is(err, quickpanel.ErrPermission) {
+			wait(mode, func() bool { return !controller.Busy })
+			if err != nil || !strings.Contains(controller.FailureMessage(), "辅助功能") {
 				t.Fatal("permission was not rejected before apply")
 			}
 		} else {
@@ -625,10 +626,11 @@ func scenarioQuickPanelProcess(t *testing.T) {
 	if waylandCtrl.CanPaste || !strings.Contains(waylandCtrl.Message, "不支持自动粘贴") {
 		t.Fatalf("Wayland session did not report auto-paste unavailable: canPaste=%v msg=%q", waylandCtrl.CanPaste, waylandCtrl.Message)
 	}
-	if err := waylandCtrl.Start(id, false, true, false); !errors.Is(err, quickpanel.ErrUnsupported) {
-		t.Fatalf("Wayland Enter expected ErrUnsupported, got %v", err)
+	if err := waylandCtrl.Start(id, false, true, false); err != nil {
+		t.Fatal(err)
 	}
-	if waylandNative.pastes != 0 {
+	wait("unsupported Wayland paste", func() bool { return !waylandCtrl.Busy })
+	if !strings.Contains(waylandCtrl.FailureMessage(), "不支持自动粘贴") || waylandNative.pastes != 0 {
 		t.Fatal("Wayland Enter injected paste")
 	}
 	if err := waylandCtrl.Start(id, false, false, false); err != nil {

@@ -118,13 +118,25 @@ func openPortalBlurQuickPanel(t *testing.T, plat quickpanel.Platform, telemetry 
 	return p, tt, clip
 }
 
+// A paste preference read posts target validation back to the UI thread.
+// Keep pumping frames until the portal worker reaches the requested phase.
+func waitPanelPhase[T any](t *testing.T, tt *ui.Tester, ready <-chan T) T {
+	t.Helper()
+	var value T
+	waitFixtureView(t, tt, func() bool {
+		select {
+		case value = <-ready:
+			return true
+		default:
+			return false
+		}
+	})
+	return value
+}
+
 func simulatePortalBlurAfter(t *testing.T, p *quickPanelState, tt *ui.Tester, plat *portalBlurTestPlatform, ready <-chan struct{}, advance time.Duration) {
 	t.Helper()
-	select {
-	case <-ready:
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for PreparePaste stage")
-	}
+	waitPanelPhase(t, tt, ready)
 	plat.mu.Lock()
 	plat.focused = false
 	plat.mu.Unlock()
@@ -309,7 +321,7 @@ func TestQuickPanelPortalConsentOutcomes(t *testing.T) {
 		}
 		p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
 		p.restore(true, false, false)
-		<-inStart
+		waitPanelPhase(t, tt, inStart)
 		p.escape()
 		// Escape hides the panel before the portal worker can observe cancellation.
 		waitFixtureView(t, tt, func() bool { return !p.live.system.Busy && !p.visible && ctxCanceled.Load() })
@@ -416,12 +428,7 @@ func TestQuickPanelFilteredEscapeDuringPortalPaste(t *testing.T) {
 			}
 			p.search().favorite = true
 			p.restore(true, false, false)
-			var ctx context.Context
-			select {
-			case ctx = <-entered:
-			case <-time.After(2 * time.Second):
-				t.Fatal("paste did not reach the requested phase")
-			}
+			ctx := waitPanelPhase(t, tt, entered)
 			p.escape()
 			canceled := ctx.Err() != nil
 			close(release)

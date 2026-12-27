@@ -464,3 +464,57 @@ func TestControllerCopiesWhenPastePreferenceIsUnavailable(t *testing.T) {
 	}
 	t.Fatal("missing copy result")
 }
+
+func TestControllerCopyOnlyBeforeTargetCheck(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		plat := &preparerPlatform{focused: true, mayPrompt: true}
+		h := newPreparerHarness(t.Context(), t, plat, nil)
+		h.ctrl.CanPaste = false
+		h.ctrl.captureErr = ErrPermission
+		h.ctrl.options.Client = api.NewClientWithHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if enabled {
+				_, _ = w.Write([]byte(`{"config":{"desktop":{"quick_panel_copy_only":true}}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"config":{}}`))
+		}))
+		h.start(t, "item-1", false, true, false)
+		h.waitIdle(t)
+		if plat.prepares != 0 || plat.pastes != 0 {
+			t.Fatal("invalid paste target reached the platform")
+		}
+		if enabled && (h.cb.applies != 1 || h.ctrl.Message != copiedMessage) {
+			t.Fatal("copy was blocked by a paste-only permission")
+		}
+		if !enabled && (h.cb.applies != 0 || h.ctrl.FailureMessage() != message(ErrPermission)) {
+			t.Fatal("missing paste permission must fail before applying the clipboard")
+		}
+	}
+}
+
+func TestControllerPastePreferenceTimeoutAndCancel(t *testing.T) {
+	for _, cancel := range []bool{false, true} {
+		plat := &preparerPlatform{focused: true, mayPrompt: true}
+		h := newPreparerHarness(t.Context(), t, plat, nil)
+		started := make(chan struct{})
+		h.ctrl.options.Client = api.NewClientWithHandler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			close(started)
+			<-r.Context().Done()
+		}))
+		h.start(t, "item-1", false, true, false)
+		select {
+		case <-started:
+		case <-time.After(2 * time.Second):
+			t.Fatal("preference request never started")
+		}
+		if cancel {
+			h.mu.Lock()
+			h.ctrl.Cancel()
+			h.mu.Unlock()
+		}
+		h.waitIdle(t)
+		if plat.prepares != 0 || plat.pastes != 0 || (cancel && h.cb.applies != 0) || (!cancel && h.cb.applies != 1) {
+			t.Fatalf("cancel=%v: prepared=%d pasted=%d copied=%d", cancel, plat.prepares, plat.pastes, h.cb.applies)
+		}
+	}
+}

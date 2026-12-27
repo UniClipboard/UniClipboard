@@ -620,6 +620,9 @@ func TestQuickPanelLiveMergeFailurePreservesSelectionAndCancelDropsStale(t *test
 	inContent := make(chan struct{}, 1)
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/config", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(config.State{Config: config.Default()})
+	})
 	mux.HandleFunc("GET /v1/history/{id}/content", func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case inContent <- struct{}{}:
@@ -693,7 +696,7 @@ func TestQuickPanelLiveMergeFailurePreservesSelectionAndCancelDropsStale(t *test
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		p.live.poll(p)
-		if !p.mergeBusy {
+		if !p.mergeBusy && !ctrl.Busy {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)

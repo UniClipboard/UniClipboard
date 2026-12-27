@@ -831,10 +831,12 @@ func TestHybridRelay0040ReceiptBeforeRelayCleanup(t *testing.T) {
 		t.Fatal("timed out waiting for HTTP upload to reach chunk 3")
 	}
 
-	trA.SetBlocked(false)
+	// HTTP is held until handoff. Keep the single probe on one session:
+	// a simultaneous reverse dial could replace it before its receipt.
+	trB.dialBlocked.Store(true)
 	trB.SetBlocked(false)
+	trA.SetBlocked(false)
 	_ = a.NotifyNetworkChanged(ctx)
-	_ = b.NotifyNetworkChanged(ctx)
 
 	// Wait for Relay cleanup request to arrive and be HELD, AND assert sender
 	// ALREADY receives clip_ack(received) while POST .../ack is still blocked!

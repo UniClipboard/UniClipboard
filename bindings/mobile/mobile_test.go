@@ -25,6 +25,19 @@ import (
 	"github.com/uniclipboard/unic/internal/v1migration/v1fixture"
 )
 
+func TestValidHistorySendIntent(t *testing.T) {
+	for _, intent := range []string{"", "explicit", "share"} {
+		if !validHistorySendIntent(intent) {
+			t.Errorf("rejected manual intent %q", intent)
+		}
+	}
+	for _, intent := range []string{"automatic", "unknown", "SHARE"} {
+		if validHistorySendIntent(intent) {
+			t.Errorf("accepted invalid manual intent %q", intent)
+		}
+	}
+}
+
 type testSink struct {
 	mu     sync.Mutex
 	events []engineapi.Event

@@ -907,6 +907,11 @@ directory lock protects each draft from abandoned-draft cleanup.
 
 Selection starts empty. Only Send commits each item locally, checks for a
 retained history ID and calls `SendHistory` with the selected trusted devices.
+The iOS extension and the app's incoming share sheet mark only that send as
+a system share. Android imports supported encoded image streams as images.
+The Engine sets `send_intent` to `share` for every content type on this path,
+including images shared from Photos or a file manager. The receiver decides
+whether to save a file. Later history sends use `explicit`.
 Each recipient has a separate ordered queue. The extension reuses one local
 history entry per item. It tries each recipient immediately so that LAN
 Direct and Relay can work independently of P2P. Only a committed

@@ -141,7 +141,7 @@ interface EngineStoreState {
     deviceIds?: string[],
     sessionID?: string,
   ) => Promise<PickAndCommitFileResult & { selectDeviceFor?: ClipboardItem }>;
-  resendHistoryItem: (historyID: string, deviceIds: string[], sessionID?: string) => Promise<SubmissionResult>;
+  resendHistoryItem: (historyID: string, deviceIds: string[], sessionID?: string, fromSystemShare?: boolean) => Promise<SubmissionResult>;
   readSystemClipboardAndCommit: (explicit?: boolean, expectedChangeCount?: number, sessionID?: string) => Promise<{ skipped?: boolean; reason?: string; disposition?: string; operation_id?: string }>;
   applyToClipboard: (historyID: string) => Promise<void>;
   applyReceivedToClipboard: (receiptID: string) => Promise<void>;
@@ -1247,10 +1247,11 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
     return res;
   },
 
-  resendHistoryItem: async (historyID, deviceIds, sessionID) => {
+  resendHistoryItem: async (historyID, deviceIds, sessionID, fromSystemShare) => {
     return unicEngineNative.resendHistoryItem({
       request_id: `mobile-resend-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       history_id: historyID,
+      send_intent: fromSystemShare ? "share" : undefined,
       device_ids: deviceIds,
     }, sessionID);
   },

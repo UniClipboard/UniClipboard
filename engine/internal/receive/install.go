@@ -167,6 +167,11 @@ func (s *Service) commitReceive(t *receiveTicket, pc *plugins.ProcessedContent, 
 	if err := t.reservation.FinalizeFiles(t.workCtx, c, s.storeReceivedFile, s.storeReceivedDirectory); err != nil {
 		return Unconfirmed, err
 	}
+	if t.saveImageCopy && pc.Policy.Persist && s.storeReceivedFile != nil {
+		if err := content.SaveImageCopy(t.workCtx, c, s.storeReceivedFile); err != nil {
+			return Unconfirmed, err
+		}
+	}
 	c.PruneReceiveStaging(files)
 	desc := c.Descriptor()
 

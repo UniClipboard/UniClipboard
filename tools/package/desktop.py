@@ -402,6 +402,25 @@ def notarize_stage(args):
     print(output / "manifest.json")
 
 
+def macos_minimum():
+    return (TOOLS_ROOT / "app/desktop/build/macos-min.txt").read_text().strip()
+
+
+def check_macos_minimum(payload):
+    expected = macos_minimum()
+    info = plistlib.loads((payload.parent / "Info.plist").read_bytes())
+    if info.get("LSMinimumSystemVersion") != expected:
+        raise ValueError(f"Info.plist: expected macOS {expected}")
+    for image in sorted(payload.iterdir()):
+        if image.is_symlink() or not image.is_file():
+            continue
+        build = run(["xcrun", "vtool", "-show-build", image])
+        versions = re.findall(r"^\s*minos\s+(\S+)", build, re.MULTILINE)
+        if versions != [expected] or not re.search(r"^\s*platform\s+MACOS$", build, re.MULTILINE):
+            raise ValueError(f"{image.name}: expected macOS {expected}, got {versions}")
+    return expected
+
+
 def write_macos_agent(contents, bundle_id):
     label = bundle_id + ".unicd"
     agents = contents / "Library" / "LaunchAgents"
@@ -527,7 +546,7 @@ def stage(args):
                 "CFBundlePackageType": "APPL",
                 "CFBundleShortVersionString": record["version"],
                 "CFBundleVersion": str(record["build_number"]),
-                "LSMinimumSystemVersion": "13.0",
+                "LSMinimumSystemVersion": macos_minimum(),
                 "LSHasLocalizedDisplayName": True,
                 "LSUIElement": True,
                 "NSHighResolutionCapable": True,
@@ -660,6 +679,8 @@ def validated_stage(path):
     for image in [payload / ("unic-desktop" + suffix), payload / ("unic-helper" + suffix), resources / "unic-desktop.roles"]:
         if str(image.relative_to(root)) not in m["files"]:
             raise ValueError("incomplete Desktop role installation")
+    if m["target"].startswith("darwin-"):
+        m["acceptance"]["macos_minimum"] = check_macos_minimum(payload)
     return root, m, payload
 
 

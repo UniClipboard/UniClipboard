@@ -29,7 +29,6 @@ fingerprint() {
 
 check_commit() (
     commit=$1
-    root=$(git rev-parse --show-toplevel)
     # Git may set a temporary index for commit hooks.
     while IFS= read -r var; do
         unset "$var"
@@ -44,19 +43,6 @@ check_commit() (
     git -c core.hooksPath=/dev/null worktree add --quiet --detach "$snapshot" "$commit"
 
     cd "$snapshot"
-
-    if [[ ${2:-} == --formal ]]; then
-        # Write evidence outside the disposable checkout, including on failure.
-        export UNIC_FORMAL_OUT="$root/.artifacts/formalcheck"
-        # Git Bash prepends its own tools. Keep the selected MinGW tools
-        # together so Windows race binaries can map the TSan shadow memory.
-        if [[ $OSTYPE == msys* ]] && compiler=$(command -v "${CC:-gcc}"); then
-            PATH="$(dirname "$compiler"):$PATH"
-        fi
-        printf 'pre-push: selecting formal checks for %s..%s\n' "${3:-full}" "$commit"
-        go run ./tools/formalcheck verify --affected --base "$3" --jobs 4
-        exit 0
-    fi
 
     printf 'pre-push: checking documentation and changed code in %s..%s\n' "$2" "$commit"
     go run ./tools/docscheck &
@@ -128,21 +114,17 @@ checked=' '
 while read -r local_ref local_oid remote_ref remote_oid; do
     [[ "$remote_ref" == refs/heads/* && "$local_ref" != '(delete)' ]] || continue
     # Existing refs can have different old trees even for the same new tip.
-    # For a new branch prefer its fork point. Empty/unreadable bases select all.
+    # For a new branch use the fork point with origin/main.
     base=$remote_oid
     if [[ "$base" =~ ^0+$ ]]; then
         base=$(git merge-base refs/remotes/origin/main "$local_oid") || base=''
     fi
     if [[ "$checked" != *" $base:$local_oid "* ]]; then
-        if [[ -n $base ]] && git cat-file -e "$base^{commit}" 2>/dev/null; then
-            verify_tip "$local_oid" "$base" </dev/null
-        else
-            # Preserve full formal verification without guessing a lint range.
-            check_commit "$local_oid" --formal "" </dev/null
+        if [[ -z $base ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             echo "pre-push: fetch the remote branch or origin/main to establish the diff" >&2
             exit 1
         fi
-        check_commit "$local_oid" --formal "$base" </dev/null
+        verify_tip "$local_oid" "$base" </dev/null
         checked+="$base:$local_oid "
     fi
 done

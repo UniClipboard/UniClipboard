@@ -95,11 +95,12 @@ The hooks run in Bash and require the Go toolchain:
   Run `lefthook install` to update an existing installation. Inspect
   `$(git rev-parse --absolute-git-dir)/unic-push.failed` for the last
   failed background check.
-  The hook also runs [affected formal checks](formal/README.md#pr-ci)
-  on each distinct base and tip, even when background checks were cached.
-  Install Java 17 and set `TLA2TOOLS_JAR` to an absolute path for affected
-  models. The invitation protocol tests require Python and a race-enabled
-  Go toolchain. LAN and physical device tests are separate acceptance steps.
+
+Run [risk-based formal checks](formal/README.md#pr-ci) during development for
+modeled F1 changes and all F2 and F3 changes. Git hooks and PR checks do
+not require TLC. The full batch verifies every registered model, replays
+traces and runs local protocol regressions. LAN and physical device tests
+are separate acceptance steps.
 
 GitHub runs [Linux fast checks](docs/architecture/releases.md#pr-check-trigger-boundaries)
 on pull requests. Run affected suites locally. The [ten-PR batch](docs/architecture/releases.md#ten-merged-prs)

@@ -267,14 +267,16 @@ Offline example with a simulated L2 policy and pre-merge state. Never submit it.
 For stateful protocols apply the [formal verification workflow](formal-verification.md#workflow)
 in this plan. Keep F risk separate from the assigned DevLoop level and verification mode.
 
-For Gate 2 run `go run ./tools/formalcheck affected --base BASE`
-with the starting commit or PR merge base. For selected domains run
-`go run ./tools/formalcheck verify --affected --base BASE` and attach the [gate report](../../formal/README.md#pr-ci)
-and unresolved device observations to the verification record. For Gate 3
-compare the local verification record with the candidate revision and
-check the required PR workflow separately. The pre-push report excludes
-LAN and device execution. A successful local check does not
-close native observations or replace independent review.
+At Gate 2 skip TLC for F0 and ordinary F1. For modeled F1, F2 and F3,
+run the [development command](../../formal/README.md#pr-ci) against the
+starting commit or PR merge base. Attach the selection, gate report and
+unresolved device observations to the verification record. At Gate 3
+compare this evidence with the candidate revision and repeat affected
+checks when evidence is missing or stale. Keep the required PR workflow
+separate. Git hooks, PR checks and merge groups do not execute TLC.
+The [full batch](../architecture/releases.md#ten-merged-prs) covers every
+registered domain. Local and batch results leave LAN, device observations
+and independent review to their respective owners.
 
 Apply the [E2E standard](e2e-development.md) inside the existing plan and receipts.
 Use the same checks inline for eligible short tasks. These instructions preserve

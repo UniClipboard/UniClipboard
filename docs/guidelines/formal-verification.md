@@ -43,11 +43,16 @@ by the user, including model-only work.
    Resolve unexpected counterexamples first. Map the verified transitions to
    Go ownership, transactions, callback guards and cancellation. Exercise the
    same failures through Go tests with race detection and the owning E2E suite.
+   For modeled F1, F2 and F3 changes run the [development command](../../formal/README.md#pr-ci)
+   against the starting commit. Verify that the selected models cover each
+   affected guarantee. Register missing inputs and rerun before handoff.
+   Skip TLC for F0 and unmodeled F1.
    Update affected live docs and run the normal preflight.
 3. **Gate 3 — Verify the candidate.** Follow the assigned verification mode.
    For independent review, challenge omitted interleavings, unrealizable atomic
    steps, fairness, unreachable success and weak test oracles. Replay selected
-   cases at the candidate revision and inspect actual assertions and skips.
+   cases when the evidence is missing or stale at the candidate revision.
+   Inspect actual assertions and skips.
    Capture the F3 protocol review in the existing verification record.
 4. **Gate 4 — Reconcile evidence.** Report each required layer as PASS, FAIL or
    NOT_RUN with revision, evidence and remaining limitations. Keep mandatory

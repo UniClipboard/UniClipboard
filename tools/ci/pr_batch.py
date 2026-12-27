@@ -3,9 +3,9 @@
 import base64
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".agents/skills/unic-pr-checks-audit/scripts"))
 import ledger
@@ -43,9 +43,12 @@ def read():
 def save(snapshot, state):
     oid, previous = snapshot
     content = base64.b64encode((json.dumps(state, indent=2) + "\n").encode()).decode()
-    change = dict(branch=dict(repositoryNameWithOwner=ledger.REPO, branchName=ledger.BRANCH),
-                  expectedHeadOid=oid, message=dict(headline="ci(shared): record full checks batch"),
-                  fileChanges=dict(additions=[dict(path=STATE, contents=content)]))
+    change = {
+        "branch": {"repositoryNameWithOwner": ledger.REPO, "branchName": ledger.BRANCH},
+        "expectedHeadOid": oid,
+        "message": {"headline": "ci(shared): record full checks batch"},
+        "fileChanges": {"additions": [{"path": STATE, "contents": content}]},
+    }
     mutation = """mutation($change: CreateCommitOnBranchInput!) {
         createCommitOnBranch(input: $change) { commit { oid } }
     }"""
@@ -84,7 +87,7 @@ def next_batch(cursor, head):
             raise ValueError("ambiguous merge identity")
         if not records:
             continue
-        batch.append(dict(number=records[0]["number"], sha=sha))
+        batch.append({"number": records[0]["number"], "sha": sha})
         if len(batch) == SIZE:
             if len({r["number"] for r in batch}) != SIZE:
                 raise ValueError("duplicate merged PR")
@@ -116,7 +119,7 @@ def claim(oid, state, run):
     head = git("rev-parse", "HEAD")
     if not state:
         first = git("log", "--first-parent", "--diff-filter=A", "--format=%H", "--", WORKFLOW).splitlines()[-1]
-        state = dict(cursor=git("rev-parse", first + "^1"), completed=0)
+        state = {"cursor": git("rev-parse", first + "^1"), "completed": 0}
     release = os.getenv("RELEASE_SOURCE")
     if release:
         from release_gate import green, require_source
@@ -126,7 +129,7 @@ def claim(oid, state, run):
         intent = release_intent(os.environ["RELEASE_INTENT"])
         if green(state, release, intent):
             return
-        gate = dict(source=release, base="", run=run, status="running", intent=intent)
+        gate = {"source": release, "base": "", "run": run, "status": "running", "intent": intent}
         scopes = state.setdefault("packages", {}).setdefault(release, {})
         if intent == "both":
             scopes.clear()
@@ -145,12 +148,12 @@ def claim(oid, state, run):
             return
         # Daily coverage requires the exact tip, even for a metadata-only change.
         gates = state.setdefault("gates", {})
-        if head in gates and green(state, head):
+        if gates.get(head, {}).get("formal") is True and green(state, head):
             if base:
                 state["cursor"] = head
                 save(oid, state)
             return
-        gate = dict(source=head, base=base, run=run, status="running")
+        gate = {"source": head, "base": base, "run": run, "status": "running"}
         gates[head] = gate
         save(oid, state)
         emit(dict(gate, prs=[]))
@@ -172,11 +175,11 @@ def claim(oid, state, run):
         prs = next_batch(state["cursor"], head)
         if not prs:
             return
-        batch = dict(base=state["cursor"], source=prs[-1]["sha"], prs=prs, run=run, status="running")
+        batch = {"base": state["cursor"], "source": prs[-1]["sha"], "prs": prs, "run": run, "status": "running"}
         # Reuse prior full coverage only when the batch boundaries match.
         from release_gate import green, latest
         proof = latest(state, batch["source"])
-        if proof and proof["base"] == batch["base"] and green(state, batch["source"]):
+        if proof and proof.get("formal") is True and proof["base"] == batch["base"] and green(state, batch["source"]):
             batch.update(status="success", verified_by=proof["run"], verified_source=proof["source"])
             state.update(cursor=batch["source"], completed=state["completed"] + 1, last=batch)
             save(oid, state)
@@ -209,9 +212,11 @@ def finish(oid, state, run, success):
         batch.update(controller=git("rev-parse", "HEAD"), attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")))
     else:
         state.get("packages", {}).pop(batch["source"], None)
-        state.setdefault("gates", {})[batch["source"]] = dict(
-            source=batch["source"], base=batch["base"], run=run, status=batch["status"],
-            controller=git("rev-parse", "HEAD"), attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")))
+        state.setdefault("gates", {})[batch["source"]] = {
+            "source": batch["source"], "base": batch["base"], "run": run, "status": batch["status"],
+            "formal": success,
+            "controller": git("rev-parse", "HEAD"), "attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
+        }
     if success and daily:
         # Count only merges after the checked commit. Keep the ten-PR audit intact.
         state["cursor"] = batch["source"]

@@ -68,6 +68,13 @@ jobs:
       source_sha: ${{ needs.claim.outputs.source }}
       base_sha: ${{ needs.claim.outputs.base }}
 
+  formal:
+    needs: claim
+    if: needs.claim.outputs.source != '' && needs.claim.outputs.intent == 'full'
+    uses: ./.github/workflows/formal-checks.yml
+    with:
+      source_sha: ${{ needs.claim.outputs.source }}
+
   packages:
     needs: claim
     if: needs.claim.outputs.source != '' && needs.claim.outputs.intent != 'mobile'
@@ -105,7 +112,7 @@ jobs:
       source_sha: ${{ needs.claim.outputs.source }}
 
   record:
-    needs: [claim, full, packages, mobile, nix, vendor, react]
+    needs: [claim, full, formal, packages, mobile, nix, vendor, react]
     if: always() && needs.claim.result == 'success' && needs.claim.outputs.source != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -123,6 +130,7 @@ jobs:
           SOURCE_SHA: ${{ needs.claim.outputs.source }}
           SUCCESS: >-
             ${{ needs.full.result == (needs.claim.outputs.intent == 'full' && 'success' || 'skipped') &&
+                needs.formal.result == needs.full.result &&
                 needs.react.result == (needs.claim.outputs.intent == 'full' && 'success' || 'skipped') &&
                 needs.mobile.result == (needs.claim.outputs.intent == 'desktop' && 'skipped' || 'success') &&
                 needs.packages.result == (needs.claim.outputs.intent == 'mobile' && 'skipped' || 'success') &&

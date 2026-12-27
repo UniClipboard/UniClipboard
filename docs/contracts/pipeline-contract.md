@@ -90,7 +90,7 @@ request idempotency.
 
 各后端结果保存在 BackendResults，任一有任务则聚合 queued，返回一个涵盖实际目标的 OperationID；没有任务时 disabled/not_requested/no_backend/failed/no_targets/policy_filtered 的优先级按 0007。实际目标键是 (BackendID, TargetKind, TargetID)，其他后端的失败/跳过不得冒充某目标发送成功。历史保存过滤前的最终内容，同一提交只处理和 commit 一次。
 
-首次派发决策不因后来联网或放宽策略而自动补发。开始每个目标传输前再次校验；普通类型/阈值/限额更新只影响之后开始的工作，全局关闭、挂起及撤销信任立即取消在途内容工作。queued 只表示任务建立；P2P sent 仅为写完，repository 目标完成仅表示对象写入，不表示其他设备已收到或应用。通知不承担派发。
+首次派发决策不因后来联网或放宽策略而自动补发。开始每个目标传输前再次校验；普通类型/阈值/限额更新只影响之后开始的工作，全局关闭、挂起及撤销信任立即取消在途内容工作。queued 只表示任务建立；P2P sent 的确认范围取决于协商能力：未协商 `clip_ack` 时仅为本地写完（`local_written`），协商后可按回执报告远端接收（`remote_received`）或丢弃（`remote_discarded`）。接收确认不等于写入 OS 剪贴板或完成粘贴；repository 目标完成仅表示对象写入，不表示其他设备已收到或应用。通知不承担派发。
 
 ## 4. 幂等、并发与保留
 
@@ -170,7 +170,7 @@ State 不包含整张 submission 表。新增 `submissions` 事件，仅用 Obje
 | 显式提交 | 先查 RequestID，再校验运行条件、原租约和容量 | 取得独立处理引用，执行 captured；Origin 不允许调用方任意指定 | 历史可选；按 explicit 决策同步 |
 | 远端接收 | 认证、策略、去重占位、receive_id 与字节预留；完整流及原始 hash 校验后再过滤 | 取得完整且交付策略允许的输入，执行 received（只标注）；内部标记 remote ingress 不可被插件改掉 | 同时发布 Received、可选历史和成功去重记录；不创建转发；应用只经 BeginApply |
 
-捕获/显式提交的接纳是第 2 节建立 processing 的时点；接收的 receive_open 只是资源准入，不表示已有 submission 或已执行 received。接收 submission 在完整内容校验/过滤成功、进入处理器前建立；先前失败仅结束 receive，不伪造提交记录。接收请求和观察请求使用内部命名空间，不经普通宿主提交入口。
+捕获/显式提交的接纳是第 2 节建立 processing 的时点；接收的 receive_open 只是资源准入，不表示已有 submission 或已执行 received。完整内容校验/过滤成功后进入接收处理与提交，使用接收状态和去重记录，不创建可由 GetSubmission 查询的 submission 记录（见第 4 节）；先前失败仅结束 receive，不伪造提交记录。观察请求使用内部命名空间；接收不经普通宿主提交入口。
 
 ```mermaid
 stateDiagram-v2

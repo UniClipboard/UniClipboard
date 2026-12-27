@@ -111,6 +111,7 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 	probe := &deletionProbe{Browser: browser, Edits: browser, Completions: browser}
 	d.live.Browse.History = probe
 	tt := ui.NewTesterWith(desktop.View, 1200, 800, ui.TesterOptions{})
+	proof.Capture(t, tt)
 	tt.Advance(250 * time.Millisecond)
 	point := func(id string) ui.Point {
 		t.Helper()
@@ -134,18 +135,16 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 		}
 		target := point(id)
 		tt.MoveTo(target)
-		tt.Frame()
-		var hovered bool
-		for _, row := range slices.Backward(tt.AccessAll()) {
-			if row.Role == ui.RoleListItem && row.Name == id && row.Bounds.Center() == target && historyQuickCopyIn(tt, row.Bounds) {
-				hovered = true
-				break
+		// A list row paints its hover before the quick-copy action appears.
+		// Keep the pointer on the same card through the hover delay.
+		proof.WaitView(t, tt, func() bool {
+			for _, row := range slices.Backward(tt.AccessAll()) {
+				if row.Role == ui.RoleListItem && row.Name == id && row.Bounds.Center() == target && historyQuickCopyIn(tt, row.Bounds) {
+					return true
+				}
 			}
-		}
-		if !hovered {
-			proof.Capture(t, tt)
-			t.Fatalf("missing hover action at %v on %q", target, id)
-		}
+			return false
+		})
 		tt.Press(target, ui.Shift)
 		tt.Release(target)
 		tt.HoldModifiers(0)
@@ -156,7 +155,6 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 	tt.Frame()
 	extend("fifth")
 	if got := selectedHistoryRows(tt, data.Entries); !slices.Equal(got, []string{"second", "third", "fourth", "fifth"}) {
-		proof.Capture(t, tt)
 		t.Fatalf("extended range %v", got)
 	}
 	extend("fourth")
@@ -207,7 +205,6 @@ func scenarioHistoryRangeDelete(t *testing.T, action string) {
 	if d.live.Browse.Rows[0].ID != "first" || d.live.Browse.Rows[1].ID != "fifth" {
 		t.Fatal("unselected rows changed")
 	}
-	proof.Capture(t, tt)
 }
 
 // Single-card groups can repeat a card's name. Keep the display order

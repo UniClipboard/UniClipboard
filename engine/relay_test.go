@@ -1032,10 +1032,11 @@ func TestHybridRelayP2PDropMidHandoffReverseFallbackToHTTP(t *testing.T) {
 	})
 
 	// Unblock P2P to trigger handoff; once ~2.5 MiB flows over P2P, hook cuts P2P.
-	trA.SetBlocked(false)
+	// Only the sender dials so session replacement cannot preempt the write hook.
+	trB.dialBlocked.Store(true)
 	trB.SetBlocked(false)
+	trA.SetBlocked(false)
 	_ = a.NotifyNetworkChanged(ctx)
-	_ = b.NotifyNetworkChanged(ctx)
 
 	select {
 	case <-p2pCut:
@@ -1192,10 +1193,11 @@ func TestHybridRelayMidHandoffDiscardStopsSender(t *testing.T) {
 		}
 	})
 
-	trA.SetBlocked(false)
+	// Only the sender dials so session replacement cannot preempt the write hook.
+	trB.dialBlocked.Store(true)
 	trB.SetBlocked(false)
+	trA.SetBlocked(false)
 	_ = a.NotifyNetworkChanged(ctx)
-	_ = b.NotifyNetworkChanged(ctx)
 
 	select {
 	case <-p2pPaused:

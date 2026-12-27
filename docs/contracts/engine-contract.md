@@ -439,7 +439,7 @@ ReleaseContent 按 LeaseID 幂等，释放已知且已释放的租约成功；�
 
 - 导入先按声明总大小预留配额，失败释放；接收在完整分配前检查。配额不足只清理已过期或可驱逐资源；不能删除租约、读取句柄或在途传输持有的资源。仍不足则失败；入站读完丢弃并保持协议流同步。
 - `ReceivedContent{ReceiptID, Content, PeerID, ReceivedAtMs, ExpiresAtMs, ApplyState}`。完整接收且验证成功、经同步过滤后非空才入列表，列表持有内部引用；部分文件和失败接收不得暴露。
-- `ReceivedContent.DeliveryMode` is `catchup` for transfers first admitted from a Relay pending-mailbox query and `live` for the other receive paths. `SendSeq` is the authenticated sender's optional dispatch sequence. Zero identifies an unsequenced send. `SendIntent`, when present, is `automatic` or `explicit`. `AutoApplySuperseded` reports that a receipt is ineligible for automatic application. A matching return of the current local copy can set this flag even without a send sequence. The receipt keeps its normal position in the arrival-ordered list.
+- `ReceivedContent.DeliveryMode` is `catchup` for transfers first admitted from a Relay pending-mailbox query and `live` for the other receive paths. `SendSeq` is the authenticated sender's optional dispatch sequence. Zero identifies an unsequenced send. `SendIntent`, when present, is `automatic`, `explicit` or `share`. A system share keeps the same priority as an explicit send. `AutoApplySuperseded` reports that a receipt is ineligible for automatic application. A matching return of the current local copy can set this flag even without a send sequence. The receipt keeps its normal position in the arrival-ordered list.
 - 接收列表满时驱逐最早条目；到期或 DismissReceived 移除列表引用。正在应用的条目不能驱逐，容量被全部占用时丢弃新接收并报告资源不足。
 - RetainContent 将仍有效的 ContentID 转为宿主持有租约；列表移除不影响该租约。若已清理返回 resource_expired。DismissReceived 对不存在条目幂等成功。
 - 桌面已写入剪贴板的文件须持有租约，直到宿主确认被替换。ReadContent 不导出路径。需要把接收的文件交给系统剪贴板的宿主调用 `LocalFilePath(lease, part)`，它只对核心拥有的文件返回绝对路径（引用的文件宿主本来就知道路径，返回 unsupported），路径仅在租约有效期间有效，不进入任何 DTO、事件或日志。宿主据此可以不再复制一份；也可以自行物化并负责清理。
@@ -644,6 +644,13 @@ Engine validates the source without holding state, history, or content locks.
 Callback errors and panics produce stable errors without forwarding host text, references, or paths.
 A failed callback cannot publish history, Received, or fallback cache content.
 Files that the host already created remain host-owned, including after a later receive commit fails.
+For a sequenced peer delivery with `send_intent=share`, a host with this callback also receives
+a separate copy of the single processed image when persistence is permitted.
+The host consumes the encoded bytes before receipt publication. Its source is
+validated but never replaces the image representation or backs its history.
+The same callback failure rules apply. Automatic clipboard images and normal
+history sends never request this copy.
+
 The `StoreReceivedFile` callback conveys no destination path or URI to Engine. It grants no authority to delete host files.
 `FileReference` explicitly returns a persistent host reference after validating the leased source.
 Engine does not interpret that value; a host can resolve it as a URI, handle, or path.

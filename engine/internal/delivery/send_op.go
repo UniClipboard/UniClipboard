@@ -8,8 +8,8 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/engine/internal/transport/lan"
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/store"
-	"github.com/uniclipboard/unic/internal/wire"
 )
 
 type CatchupSend struct {
@@ -20,6 +20,7 @@ type CatchupSend struct {
 // BackendView is what one backend is asked to send: the final content
 // filtered by that backend's policy.
 type BackendView struct {
+	SystemShare      bool
 	claimed          map[string]bool
 	setup            map[string]lan.SetupResult
 	WorkContext      context.Context
@@ -48,10 +49,13 @@ func (v BackendView) AllowsDevice(peerID string) bool {
 }
 
 func (v BackendView) SendIntent() string {
-	if v.Manual {
-		return wire.SendIntentExplicit
+	if v.SystemShare && v.Manual {
+		return clip.SendIntentShare
 	}
-	return wire.SendIntentAutomatic
+	if v.Manual {
+		return clip.SendIntentExplicit
+	}
+	return clip.SendIntentAutomatic
 }
 
 // FilterBinding narrows the immutable submission for one automatic target.

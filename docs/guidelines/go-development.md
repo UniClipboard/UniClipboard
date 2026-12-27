@@ -8,6 +8,12 @@
 - **未发版变更不做兼容与迁移**：尚未正式发版或仅存在于当前分支/PR 内的结构、schema、API 或布局调整，禁止保留双读/双写、过渡 fallback 或升级脚本，直接推倒重写为目标实现（见 [no-migration-for-unreleased-changes](../../.agents/rules/no-migration-for-unreleased-changes.md)）。
 - **禁止为“以防万一”保留占位导入或虚拟变量**：例如为满足未使用检查写的 `var _ atomic.Int64` 应直接删除。
 
+### 跨层枚举与入口校验
+
+- 多个包使用同一组协议值时，在它们都能依赖的领域包中集中定义常量和 `ValidXxx` 校验函数。调用方复用常量和函数，避免在各层重复字符串字面量或串联多个 `!=`。值较少时用 `switch` 列出允许值，默认拒绝未知值。仅当契约允许省略字段时才接受空值。
+- 区分协议允许的值和具体操作允许的值。例如 [internal/clip](../../internal/clip/share.go) 定义发送意图，Wire 和插件 RPC 共用 `clip.ValidSendIntent`。移动端手动发送历史记录的 `validHistorySendIntent` 只允许空值、`explicit` 和 `share`，拒绝 `automatic`。入口用共享常量显式列出允许的子集，避免协议新增值时自动放宽限制。
+- 增加枚举值时，同步检查协议文档、Schema 和各入口的允许范围。测试应覆盖合法值、空值、未知值，以及协议合法但当前入口禁止的值。
+
 ### Name fields by their role in shared state
 
 - For a struct whose state survives a call or crosses a lifecycle stage, field names must identify the entity an ID belongs to, the source or ordering domain of a sequence, the state a checkpoint captures, the event a trace records, and the event or deadline a timestamp represents. Reject names such as `id`, `sequence`, and `traceID` when the declaration leaves those roles ambiguous. Use names such as `candidateID`, `sourceSequence`, `clipboardCheckpoint`, `requestTraceID`, and `expiresAt`.

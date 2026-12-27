@@ -50,6 +50,7 @@ type imageChannels interface {
 
 // DispatchRequest carries the immutable submission intent needed by Delivery.
 type DispatchRequest struct {
+	SystemShare         bool
 	RequestID           api.RequestID
 	HistoryID           api.HistoryID
 	Origin              api.Origin
@@ -872,6 +873,7 @@ func (s *Service) offerProcessed(ctx, workContext context.Context, d *Dispatch, 
 		ReconnectCatchup: processed.ReconnectCatchup,
 		Devices:          d.req.DeviceIDs,
 		ExcludeDevice:    d.req.ExcludeOriginDevice,
+		SystemShare:      d.req.SystemShare,
 		Manual:           d.req.Origin == api.OriginExplicit,
 	}
 	results := make([]operations.BackendSubmissionResult, 0, len(backends))

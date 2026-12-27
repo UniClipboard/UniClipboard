@@ -157,6 +157,7 @@ host paths remain governed by their implemented format declarations.
 | iOS foreground and extension capture | One of All when offered; pixel-only input is derived | Representation / Images | Chosen MIME or labeled derived PNG | — | No PNG conversion of offered bytes |
 | Any platform, explicit clipboard upload | Same encoded selection as automatic capture | Representation / Images | Chosen MIME | — | Typed limit, invalid, or unsupported result |
 | iOS Shortcuts image input | One of All when encoded bytes and MIME are supplied | Representation / Images | Chosen MIME | — | Oversized input fails; resize/quality changes need a separate derived action |
+| Android/iOS system share of a supported encoded image | Offered image MIME | Representation / Images | Original image MIME | PNG | With host storage and persistence, also save the original in the receive directory |
 | Android/iOS photo, document, or camera file | Verified file MIME or octet-stream | File / Files | File MIME | — | Configured file/protocol limits; no implicit image conversion |
 | Desktop copied image file | Verified file MIME or octet-stream | File / Files | File MIME | — | Configured file/protocol limits; preserve known MIME |
 | Built-in peer send/receive | Committed representation or file MIME | Unchanged kind / policy | Original representation MIME or file MIME | — | Unsupported peer capability fails that target |

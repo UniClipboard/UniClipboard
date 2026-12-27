@@ -3,6 +3,8 @@ import { unicEngineNative } from "@/engine/nativeModule";
 let nextPresentationID = 0;
 
 export class SendSession {
+  constructor(readonly fromSystemShare = false) {}
+
   readonly presentationID = ++nextPresentationID;
   private nativeID?: Promise<string>;
   private cancelled = false;

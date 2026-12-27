@@ -23,6 +23,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/audit"
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -31,6 +32,7 @@ const originAutomatic api.Origin = "automatic"
 // SubmitRequest retains target selections for asynchronous dispatch and
 // carries routing and history state that the host cannot supply.
 type SubmitRequest struct {
+	SystemShare         bool
 	RequestID           api.RequestID
 	LeaseID             api.LeaseID
 	Origin              api.Origin
@@ -130,9 +132,16 @@ func submissionHash(req SubmitRequest) [sha256.Size]byte {
 	case req.action != nil:
 		return Action(req.action.key, string(req.action.source))
 	case req.History != "":
+		if req.SystemShare {
+			return Send(string(req.History), clip.SendIntentShare, req.BackendIDs, req.DeviceIDs, false, false, false)
+		}
 		return Send(string(req.History), "history", req.BackendIDs, req.DeviceIDs, false, false, false)
 	default:
-		return Send(string(req.LeaseID), string(req.Origin), req.BackendIDs, req.DeviceIDs, req.LocalOnly, req.UserInitiated, req.SuppressCue)
+		origin := string(req.Origin)
+		if req.SystemShare {
+			origin = clip.SendIntentShare
+		}
+		return Send(string(req.LeaseID), origin, req.BackendIDs, req.DeviceIDs, req.LocalOnly, req.UserInitiated, req.SuppressCue)
 	}
 }
 
@@ -526,6 +535,7 @@ func (s *Service) completeSubmission(ctx context.Context, req SubmitRequest, ent
 
 func dispatchRequest(req SubmitRequest) delivery.DispatchRequest {
 	return delivery.DispatchRequest{
+		SystemShare:         req.SystemShare,
 		RequestID:           req.RequestID,
 		HistoryID:           req.History,
 		Origin:              req.Origin,
@@ -589,7 +599,7 @@ func (s *Service) CommitContent(ctx context.Context, req api.CommitRequest) (ope
 		return operations.SubmissionResult{}, fault.New(api.CodeInvalidArgument, "local-only commit cannot select sync targets")
 	}
 	return s.commitSubmission(ctx, SubmitRequest{
-		RequestID: req.RequestID, LeaseID: req.LeaseID, Origin: api.OriginExplicit,
+		RequestID: req.RequestID, LeaseID: req.LeaseID, Origin: api.OriginExplicit, SystemShare: clip.FromSystemShare(ctx),
 		BackendIDs: req.BackendIDs, DeviceIDs: req.DeviceIDs, LocalOnly: req.LocalOnly, SuppressCue: req.SuppressCue,
 	}, req.CancelOnContext)
 }
@@ -641,7 +651,7 @@ func (s *Service) SendHistory(ctx context.Context, req api.SendHistoryRequest) (
 		return operations.SubmissionResult{}, fault.New(api.CodeInvalidArgument, "history send requires a RequestID, a HistoryID and selected devices")
 	}
 	return s.commitSubmission(ctx, SubmitRequest{
-		RequestID: req.RequestID, History: req.HistoryID, Origin: api.OriginExplicit,
+		RequestID: req.RequestID, History: req.HistoryID, SystemShare: clip.FromSystemShare(ctx), Origin: api.OriginExplicit,
 		BackendIDs: req.BackendIDs, DeviceIDs: req.DeviceIDs,
 	}, req.CancelOnContext)
 }

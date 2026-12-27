@@ -276,6 +276,21 @@ func (r *Incoming) FinalizeFiles(ctx context.Context, c *Object, storeFile func(
 	return nil
 }
 
+// SaveImageCopy streams a separate user-owned copy. The representation
+// remains independent of the file so moving it cannot break paste or history.
+func SaveImageCopy(ctx context.Context, c *Object, storeFile func(context.Context, api.ReceivedFile) (api.PersistentFileSource, error)) *fault.Error {
+	if len(c.Parts) != 1 {
+		return nil
+	}
+	photo := *c.Parts[0]
+	if photo.Desc.Kind != api.PartRepresentation || !IsImageRepresentation(photo.Desc.MIME) {
+		return nil
+	}
+	photo.Desc.Name = "Photo-" + wire.NewID() + "." + strings.TrimPrefix(photo.Desc.MIME, "image/")
+	_, _, err := storeReceivedFile(ctx, &photo, storeFile)
+	return err
+}
+
 func storeReceivedFile(ctx context.Context, p *Part, storeFile func(context.Context, api.ReceivedFile) (api.PersistentFileSource, error)) (source api.PersistentFileSource, meta api.FileMeta, failure *fault.Error) {
 	// Host code can fail; no host error text, reference, path, or panic escapes.
 	defer func() {

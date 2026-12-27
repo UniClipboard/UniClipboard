@@ -311,6 +311,7 @@ export interface UnicEngineRuntime {
   pickAndCommitFile(deviceIds?: string[], sessionID?: string): Promise<PickAndCommitFileResult>;
   resendHistoryItem(
     req: {
+      send_intent?: "share" | "explicit";
       request_id: string;
       history_id: string;
       device_ids?: string[];

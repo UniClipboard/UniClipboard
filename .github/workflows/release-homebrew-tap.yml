@@ -26,7 +26,7 @@ permissions:
   contents: read
 jobs:
   prepare:
-    runs-on: macos-15
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 35
     outputs:
       publish: ${{ steps.cask.outputs.publish || steps.formula.outputs.publish }}
@@ -65,6 +65,8 @@ jobs:
           fi
           python3 tools/release/package_channel.py prepare-formula --run-id "$RELEASE_RUN" \
             --attempt "$RELEASE_ATTEMPT" --output dist/channel --github-output "$GITHUB_OUTPUT" "${args[@]}"
+      - name: Set up Homebrew for style checks
+        uses: Homebrew/actions/setup-homebrew@0b16b605ebbe8881267b416ec353d8c56db035f2 # 2026.12.16.1
       - name: Validate the Cask
         if: inputs.product == 'desktop'
         run: brew style --only-cops Cask dist/channel/homebrew-tap/uniclipboard.rb

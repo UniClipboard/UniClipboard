@@ -76,7 +76,14 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.native_matrix) }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ matrix.target == 'darwin-arm64' && github.repository == 'UniClipboard/UniClipboard'
+          && github.ref == 'refs/heads/main' && github.ref_protected && vars.UNIC_MACBOOK != 'off'
+          && ((github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/batch-checks.yml@refs/heads/main'
+               && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'))
+              || (github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/package-acceptance.yml@refs/heads/main'
+                  && github.event_name == 'workflow_dispatch'))
+          && format('unic-mac-{0}-{1}-pkg', github.run_id, github.run_attempt) || matrix.runner }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
@@ -123,12 +130,18 @@ jobs:
             .cache/desktop-test-package-e2e/
           include-hidden-files: true
           if-no-files-found: warn
-  # Rollback relaunches the restored app via LaunchServices. The packaging VM
-  # can run the probe directly but does not reliably launch it via open -n.
+  # Rollback uses open -n. The updates role has a graphical login, unlike the packaging VM.
   macos-arm64-updates:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.native_matrix).*.target, 'darwin-arm64')
-    runs-on: macos-15
+    runs-on: >-
+      ${{ github.repository == 'UniClipboard/UniClipboard'
+          && github.ref == 'refs/heads/main' && github.ref_protected && vars.UNIC_MACBOOK != 'off'
+          && ((github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/batch-checks.yml@refs/heads/main'
+               && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'))
+              || (github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/package-acceptance.yml@refs/heads/main'
+                  && github.event_name == 'workflow_dispatch'))
+          && format('unic-mac-{0}-{1}-updates', github.run_id, github.run_attempt) || 'macos-15' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
@@ -138,7 +151,9 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          cache: ${{ runner.environment == 'github-hosted' }}
       - uses: actions/setup-python@v6
+        if: runner.environment == 'github-hosted'
         with:
           python-version: '3.13'
       - name: Signed update and native SDK installation acceptance

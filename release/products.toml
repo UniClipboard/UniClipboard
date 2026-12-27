@@ -7,7 +7,7 @@ targets = ["darwin-arm64", "darwin-amd64", "linux-arm64", "linux-amd64", "window
 
 [products.desktop]
 version = "2.9.0"
-build_number = 1
+build_number = 2
 targets = ["darwin-arm64", "darwin-amd64", "linux-arm64", "linux-amd64", "windows-amd64", "windows-arm64"]
 cli_version = "2.8.0"
 cli_build_number = 4
@@ -24,8 +24,8 @@ application_id = "app.uniclipboard.android"
 legacy_build_floor = 204
 
 [products.ios]
-version = "3.8.0"
-build_number = 266
+version = "3.9.0"
+build_number = 267
 targets = ["ios-arm64"]
 application_id = "app.uniclipboard.UniClipboard"
 legacy_build_floor = 204

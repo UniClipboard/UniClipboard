@@ -918,6 +918,15 @@ even if later PRs have already landed.
   acceptance, mobile acceptance, Nix flake and vendor checks and React
   Doctor against that source. The cursor advances only after all six
   workflow calls succeed.
+- On protected upstream `main`, batch pushes, schedules and manual dispatches
+  use disposable MacBook VMs for ARM64 packaging, signed-update acceptance
+  and memory checks. Manual runs of the package and full workflows use the
+  same roles. Each job checks out the selected source. The controller admits
+  one job per run, attempt and role (`pkg`, `updates` or `memory`). Packaging
+  uses a headless guest. Updates use a graphical login so LaunchServices
+  can reopen the restored app. The update test uses fixture keys. Distribution
+  signing, notarization and publication stay on hosted runners. Set
+  `UNIC_MACBOOK=off` to select hosted runners for new jobs.
 - A failed ten-PR batch blocks subsequent PR and merge-group fast checks.
   Preserve the first failure. A same-repository repair PR with the
   `ci:batch-repair` label can pass the batch guard. It still runs the

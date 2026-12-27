@@ -507,9 +507,18 @@ jobs:
 
   bench_memory:
     name: Bench memory (macOS ARM64)
+    permissions:
+      contents: read
     needs: changes
     if: needs.changes.outputs.unicd_memory == 'true' || needs.changes.outputs.desktop_idle_memory == 'true'
-    runs-on: macos-15
+    runs-on: >-
+      ${{ github.repository == 'UniClipboard/UniClipboard'
+          && github.ref == 'refs/heads/main' && github.ref_protected && vars.UNIC_MACBOOK != 'off'
+          && ((github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/batch-checks.yml@refs/heads/main'
+               && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'))
+              || (github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/full-checks.yml@refs/heads/main'
+                  && github.event_name == 'workflow_dispatch'))
+          && format('unic-mac-{0}-{1}-memory', github.run_id, github.run_attempt) || 'macos-15' }}
     timeout-minutes: 55
     env:
       TMPDIR: /private/tmp

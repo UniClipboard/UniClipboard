@@ -301,22 +301,26 @@ func (d *Page) renderStackModeCard(k desktopkit.Kit, opt stackModeOption, select
 						k.Text(d.tr(opt.audience), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("badge-txt")
 					})
 				})
-				paste := "⌘V / Ctrl+V"
-				if keycap.Mac {
-					desktop := d.sessions.Policy.View().Config.Desktop
-					paste = keycap.First(desktop.Shortcuts, desktopkeys.StackPaste)
-					if desktop.Stack.InterceptPasteOrDefault() {
-						paste = "⌘V"
-					}
-				}
-				description := d.tr("粘贴")
-				if paste != "" {
-					description = fmt.Sprintf(d.tr(opt.desc), paste)
-				}
-				k.Text(description, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("desc")
+				k.Text(d.stackModeDescription(opt.desc), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("desc")
 			})
 		})
 	})
+}
+
+func (d *Page) stackModeDescription(format string) string {
+	paste := "⌘V / Ctrl+V"
+	if keycap.Mac {
+		desktop := d.sessions.Policy.View().Config.Desktop
+		if desktop.Stack.InterceptPasteOrDefault() {
+			paste = "⌘V"
+		} else {
+			paste = keycap.First(desktop.Shortcuts, desktopkeys.StackPaste)
+		}
+	}
+	if paste == "" {
+		return d.tr("粘贴")
+	}
+	return fmt.Sprintf(d.tr(format), paste)
 }
 
 func (d *Page) stackModeGIF(c *ui.Context, mode string, animate func() bool) {

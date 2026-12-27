@@ -859,6 +859,20 @@ func (d *Page) localDeviceDetail(k desktopkit.Kit, v *device, width float32) {
 	})
 }
 
+func (d *Page) lanRearmButton(k desktopkit.Kit, v *device, busy bool) {
+	rearm := d.actions.RearmLAN(v.id, v.revision)
+	if rearm == nil {
+		return
+	}
+	k.Button(d.tr("重新允许接收恢复请求"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: busy}).Key("restore-lan").OnClick(func() {
+		if d.host.Busy() {
+			return
+		}
+		defer d.host.Publish()
+		d.host.Write(rearm, "已允许对方再次发起恢复请求。", nil)
+	})
+}
+
 func (d *Page) trustedDeviceDetail(k desktopkit.Kit, v *device) {
 	auth := authorizedBindings(*v)
 	pendEntry := d.pendingForDevice(v.id)
@@ -919,15 +933,7 @@ func (d *Page) trustedDeviceDetail(k desktopkit.Kit, v *device) {
 			deviceSectionHeader(k, fmt.Sprintf(d.tr("同步路径 (%d)"), len(auth)), d.tr("单路径开关控制是否暂停该路径；策略仅控制本机自动同步与接收，手动发送不受限制。"), func() { d.trustedDevicePathsHeader(auth, v, k, busy, unbound) })
 
 			if pendEntry == nil {
-				if rearm := d.actions.RearmLAN(v.id, v.revision); rearm != nil {
-					k.Button(d.tr("重新允许接收恢复请求"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: busy}).Key("restore-lan").OnClick(func() {
-						if d.host.Busy() {
-							return
-						}
-						defer d.host.Publish()
-						d.host.Write(rearm, "已允许对方再次发起恢复请求。", nil)
-					})
-				}
+				d.lanRearmButton(k, v, busy)
 			}
 			if len(auth) == 0 {
 				deviceSubCard(k).Style(style.Align(style.Center), style.Gap(8)).Children(func() { d.trustedDeviceEmptyPaths(k, busy, unbound, v) })
@@ -1989,6 +1995,10 @@ func (d *Page) pairingInvitation(targetDev *device, k desktopkit.Kit, busy, show
 		})
 	})
 
+	d.invitationFooter(k, ticket, showSelector, activeCh)
+}
+
+func (d *Page) invitationFooter(k desktopkit.Kit, ticket, showSelector bool, activeCh string) {
 	ui.Row().Key("foot").Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 		if !showSelector {
 			footLabel := d.tr("配对全程端到端加密")

@@ -149,24 +149,7 @@ func renderCursorCards(p stackPalette, snap stack.Snapshot, tr func(string) stri
 		return
 	}
 	if len(snap.Items) == 0 {
-		card := ui.Column().Key("stack-empty-card").Style(style.Width(cursorCardWidth), style.Padding(12, 14), style.Radius(12), style.Background(p.cardBg), style.Gap(5))
-		card.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
-			pt.StrokeDashed(rc, p.dashed, 12, 1.2)
-		})
-		card.Children(func() {
-			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
-				ui.Text(tr("等待复制…")).Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(cp.TextPrimary), style.Grow(1))
-				ui.Textf("0 / %d", max(1, snap.Capacity)).Style(style.FontSize(11), style.TextColor(cp.TextSecondary))
-			})
-			ui.Text(tr("复制内容将自动按顺序加入待粘队列")).Style(style.FontSize(11), style.TextColor(cp.TextSecondary), style.MaxLines(2))
-			if keycap.Mac {
-				if snap.ShortcutsActive && snap.ExitKey != "" {
-					ui.Text(keycap.Accelerator(snap.ExitKey)+" "+tr("退出")).Style(style.FontSize(11), style.TextColor(cp.TextSecondary))
-				}
-			} else {
-				ui.Text("Esc "+tr("退出")).Style(style.FontSize(10.5), style.TextColor(cp.TextSecondary))
-			}
-		})
+		renderEmptyCursorCard(p, snap, tr)
 		return
 	}
 
@@ -209,6 +192,28 @@ func renderCursorCards(p stackPalette, snap stack.Snapshot, tr func(string) stri
 				ui.Text(tr("队列已满，新复制将不再入栈")).Style(style.FontSize(10.5), style.TextColor(p.warnFg), style.Background(p.warnBg), style.Radius(5), style.Padding(2, 6), style.Width(style.Fill))
 			}
 		})
+	})
+}
+
+func renderEmptyCursorCard(p stackPalette, snap stack.Snapshot, tr func(string) string) {
+	cp := p.cue
+	card := ui.Column().Key("stack-empty-card").Style(style.Width(cursorCardWidth), style.Padding(12, 14), style.Radius(12), style.Background(p.cardBg), style.Gap(5))
+	card.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
+		pt.StrokeDashed(rc, p.dashed, 12, 1.2)
+	})
+	card.Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
+			ui.Text(tr("等待复制…")).Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(cp.TextPrimary), style.Grow(1))
+			ui.Textf("0 / %d", max(1, snap.Capacity)).Style(style.FontSize(11), style.TextColor(cp.TextSecondary))
+		})
+		ui.Text(tr("复制内容将自动按顺序加入待粘队列")).Style(style.FontSize(11), style.TextColor(cp.TextSecondary), style.MaxLines(2))
+		if keycap.Mac {
+			if snap.ShortcutsActive && snap.ExitKey != "" {
+				ui.Text(keycap.Accelerator(snap.ExitKey)+" "+tr("退出")).Style(style.FontSize(11), style.TextColor(cp.TextSecondary))
+			}
+		} else {
+			ui.Text("Esc "+tr("退出")).Style(style.FontSize(10.5), style.TextColor(cp.TextSecondary))
+		}
 	})
 }
 

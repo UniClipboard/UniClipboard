@@ -535,7 +535,11 @@ type qpSatelliteHost struct {
 
 // The panel keeps the measured target for layout. Only the native flyout
 // follows intermediate heights, so a frame never triggers remeasurement.
-func (h *qpSatelliteHost) bindPreviewMotion() {
+func (h *qpSatelliteHost) bindPreviewMotion(p *View) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		return
+	}
+	p.previewLayoutHeight = ui.NewSignal(float32(p.satelliteHeight))
 	// Start at zero velocity so a large height change does not lurch
 	// forward on the first frame.
 	curve := ui.Animation{Duration: desktopkit.DetailSwitchDuration, Ease: ui.CubicBezier(.32, 0, .4, 1)}
@@ -743,10 +747,7 @@ func openQuickWindow(p *View, pos *mygo.Point, closed func()) *mygo.Window {
 		DisableResize: true, AlwaysOnTop: true, DisableFocus: p.keepFocus, Hidden: p.keepFocus,
 		Panel: (runtime.GOOS == "darwin" || runtime.GOOS == "linux"),
 		Content: ui.View(func() {
-			if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-				p.previewLayoutHeight = ui.NewSignal(float32(p.satelliteHeight))
-				satelliteHost.bindPreviewMotion()
-			}
+			satelliteHost.bindPreviewMotion(p)
 			p.renderPanel(history)
 		}),
 	}

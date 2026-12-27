@@ -278,7 +278,6 @@ func (d *Page) backupSettingsContent(k desktopkit.Kit) {
 				})
 			})
 			for _, change := range s.preview.Changes {
-				change := change
 				var extra func()
 				if change.Key == "desktop.system_window_frame" {
 					extra = func() {

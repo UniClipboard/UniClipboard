@@ -1507,24 +1507,31 @@ func (p *View) emptyView(a qpPalette) {
 			})
 			ui.Button(p.tr("清空筛选")).KeepFocus().OnClick(func() { p.clear(); p.input.Focus() })
 		}, func() {
-			if hint := p.hint(desktopkeys.TogglePanel); hint != "" {
-				if keycap.Mac {
-					ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Wrap(true), s.Gap(6)).Children(func() {
-						ui.Text(strings.TrimSpace(p.tr("随时唤起  "))).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
-						for i, binding := range keycap.PanelBindings(&p.live.binding.Settings.View().Config.Desktop) {
-							if i > 0 {
-								ui.Text("/").Style(s.TextColor(a.quiet))
-							}
-							keycap.Binding(binding, a.foreground, p.tr)
-						}
-					})
-				} else {
-					ui.Text(p.tr("随时唤起  ")+hint).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.Width(s.Fill), s.TextAlign(s.Center), s.SingleLine(true), s.Ellipsis("…"))
-				}
-			}
+			p.openingShortcutHint(a)
 		})
 	})
 }
+
+func (p *View) openingShortcutHint(a qpPalette) {
+	hint := p.hint(desktopkeys.TogglePanel)
+	if hint == "" {
+		return
+	}
+	if !keycap.Mac {
+		ui.Text(p.tr("随时唤起  ")+hint).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.Width(s.Fill), s.TextAlign(s.Center), s.SingleLine(true), s.Ellipsis("…"))
+		return
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Wrap(true), s.Gap(6)).Children(func() {
+		ui.Text(strings.TrimSpace(p.tr("随时唤起  "))).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
+		for i, binding := range keycap.PanelBindings(&p.live.binding.Settings.View().Config.Desktop) {
+			if i > 0 {
+				ui.Text("/").Style(s.TextColor(a.quiet))
+			}
+			keycap.Binding(binding, a.foreground, p.tr)
+		}
+	})
+}
+
 func (p *View) DrawSatellite() {
 	p.renderSatellite(nil)
 }

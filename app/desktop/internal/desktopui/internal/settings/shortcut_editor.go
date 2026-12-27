@@ -66,16 +66,13 @@ func globalShortcutConflictIndex(conflicts []desktopmodel.ShortcutConflict) (map
 	return byAction, keySet
 }
 
-func (d *Page) editShortcuts(k desktopkit.Kit, cfg *form.Fields, commit func()) {
-	editor := &d.shortcutEditor
-	effective := desktopkeys.ResolvePanelDefaults(cfg.Desktop.Shortcuts)
-	conflicts := d.currentGlobalShortcutConflicts()
-	conflictByAction, conflictKeySet := globalShortcutConflictIndex(conflicts)
-	type group struct {
-		id, title string
-		actions   []desktopkeys.Action
-	}
-	groups := []group{
+type shortcutGroup struct {
+	id, title string
+	actions   []desktopkeys.Action
+}
+
+func shortcutGroups() []shortcutGroup {
+	groups := []shortcutGroup{
 		{id: desktopkeys.Global, title: "全局快捷键"},
 		{id: desktopkeys.Stack, title: "悬浮模式（仅悬浮时临时生效）"},
 		{id: desktopkeys.Window, title: "主窗口"},
@@ -100,7 +97,7 @@ func (d *Page) editShortcuts(k desktopkit.Kit, cfg *form.Fields, commit func()) 
 				title = "快捷面板 · 按位置纯文本粘贴"
 			}
 			if title != "" {
-				groups = append(groups, group{id: action.ID, title: title})
+				groups = append(groups, shortcutGroup{id: action.ID, title: title})
 			}
 			g := &groups[len(groups)-1]
 			g.actions = append(g.actions, action)
@@ -113,7 +110,15 @@ func (d *Page) editShortcuts(k desktopkit.Kit, cfg *form.Fields, commit func()) 
 			}
 		}
 	}
-	for _, scope := range groups {
+	return groups
+}
+
+func (d *Page) editShortcuts(k desktopkit.Kit, cfg *form.Fields, commit func()) {
+	editor := &d.shortcutEditor
+	effective := desktopkeys.ResolvePanelDefaults(cfg.Desktop.Shortcuts)
+	conflicts := d.currentGlobalShortcutConflicts()
+	conflictByAction, conflictKeySet := globalShortcutConflictIndex(conflicts)
+	for _, scope := range shortcutGroups() {
 		groupProps := desktopkit.SettingsGroupProps{Title: d.tr(scope.title)}
 		if scope.id == desktopkeys.Global && !d.showWaylandShortcutExport() {
 			groupProps.Footer = d.tr("点击快捷键或「+」，即可设置组合键或长按单个按键。")
@@ -374,6 +379,16 @@ func (d *Page) recordShortcut(k desktopkit.Kit, cfg *form.Fields, currentKeys []
 			draft.Set(*editor)
 		}
 	}
+	remove := func() {
+		if d.host.Busy() {
+			return
+		}
+		removed := slices.Delete(slices.Clone(currentKeys), editor.index, editor.index+1)
+		if d.applyShortcut(cfg, editor.id, removed) {
+			open.Set(false)
+			commit()
+		}
+	}
 	ui.Watch(open.Get, func(shown, previously bool) {
 		if !shown && previously {
 			*editor = shortcutEditor{}
@@ -395,16 +410,7 @@ func (d *Page) recordShortcut(k desktopkit.Kit, cfg *form.Fields, currentKeys []
 		ui.Row().Key("actions").Style(style.Gap(8), style.Justify(style.End)).Children(func() {
 			if editor.index >= 0 && editor.index < len(currentKeys) {
 				k.Button(d.tr("移除"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Disabled: d.host.ShowBusy()}).
-					Key("remove").OnClick(func() {
-					if d.host.Busy() {
-						return
-					}
-					removed := slices.Delete(slices.Clone(currentKeys), editor.index, editor.index+1)
-					if d.applyShortcut(cfg, editor.id, removed) {
-						open.Set(false)
-						commit()
-					}
-				})
+					Key("remove").OnClick(remove)
 			}
 			if editor.mode != "" {
 				k.Button(d.tr("取消"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall}).

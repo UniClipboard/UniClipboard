@@ -60,10 +60,7 @@ func (d *Page) runDiagnosticsActionAt(at time.Time, export bool) {
 }
 
 func formatOverrideRemaining(expiresMs int64) string {
-	rem := time.Until(time.UnixMilli(expiresMs))
-	if rem < 0 {
-		rem = 0
-	}
+	rem := max(0, time.Until(time.UnixMilli(expiresMs)))
 	secs := int(rem.Seconds())
 	return fmt.Sprintf("%02d:%02d", secs/60, secs%60)
 }
@@ -155,7 +152,6 @@ func (d *Page) diagnosticsPrivacyGroup(k desktopkit.Kit, cfg *form.Fields, c *ui
 			{"upload-analytics", "匿名使用事件", "使用独立随机档案标识，不含剪贴板内容", &cfg.Telemetry.Analytics.Enabled, s.Telemetry.Analytics.SignalState},
 		}
 		for _, sig := range signals {
-			sig := sig
 			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label:       d.tr(sig.label),
 				Description: d.tr(sig.desc),
@@ -214,7 +210,6 @@ func (d *Page) diagnosticsLogLevelsGroup(k desktopkit.Kit, cfg *form.Fields, c *
 			{Value: "error", Label: "error"},
 		}
 		for _, row := range levelRows {
-			row := row
 			overrideActive := s.Loaded && row.state.Expires != nil
 			overrideBusy := d.delayedActionBusy(now, s.BusyAt, s.BusyKind == "override:"+row.target)
 			k.SettingsRow(desktopkit.SettingsRowProps{

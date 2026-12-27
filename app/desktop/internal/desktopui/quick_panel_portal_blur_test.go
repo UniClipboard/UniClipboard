@@ -470,6 +470,20 @@ func TestQuickPanelCopyOnlySavedAfterOpening(t *testing.T) {
 	var prepared atomic.Bool
 	plat := &portalBlurTestPlatform{focused: true, ready: true, mayPrompt: true, prepareFn: func(context.Context) error { prepared.Store(true); return nil }}
 	p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
+	savePanelCopyOnly(t, p)
+	if p.copyOnly() || !p.canPaste() {
+		t.Fatal("expected a stale panel that still offers paste")
+	}
+	want := p.rows[0].id
+	p.selectAndPaste(0, false)
+	waitFixtureView(t, tt, func() bool { return !p.live.system.Busy })
+	if prepared.Load() || plat.pastes != 0 || p.visible || !slices.Equal(clip.applied, []string{want}) {
+		t.Fatal("saved Copy only must suppress portal preparation and paste even with a stale panel")
+	}
+}
+
+func savePanelCopyOnly(t *testing.T, p *quickPanelState) {
+	t.Helper()
 	client := p.live.d.live.client
 	before, err := client.Config(t.Context())
 	if err != nil {
@@ -479,13 +493,28 @@ func TestQuickPanelCopyOnlySavedAfterOpening(t *testing.T) {
 	if err != nil || !saved.Config.Desktop.QuickPanelCopyOnly {
 		t.Fatalf("saving Copy only: %v", err)
 	}
-	if p.copyOnly() || !p.canPaste() {
-		t.Fatal("expected a stale panel that still offers paste")
-	}
+}
+
+func TestQuickPanelCopyOnlySavedDuringConsent(t *testing.T) {
+	entered, approve := make(chan struct{}), make(chan struct{})
+	plat := &portalBlurTestPlatform{focused: true, ready: true, mayPrompt: true, prepareFn: func(ctx context.Context) error {
+		quickpanel.NotifyPortalConsentWait(ctx, true)
+		close(entered)
+		select {
+		case <-approve:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}}
+	p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
 	want := p.rows[0].id
 	p.selectAndPaste(0, false)
+	waitPanelPhase(t, tt, entered)
+	savePanelCopyOnly(t, p)
+	close(approve)
 	waitFixtureView(t, tt, func() bool { return !p.live.system.Busy })
-	if prepared.Load() || plat.pastes != 0 || p.visible || !slices.Equal(clip.applied, []string{want}) {
-		t.Fatal("saved Copy only must suppress portal preparation and paste even with a stale panel")
+	if plat.pastes != 0 || p.live.system.Sent || !slices.Equal(clip.applied, []string{want}) {
+		t.Fatal("enabling Copy only during consent must stop after one clipboard write")
 	}
 }

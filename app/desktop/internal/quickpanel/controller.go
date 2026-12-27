@@ -429,6 +429,11 @@ func (c *Controller) start(id string, plain, paste, keep, localOnly bool, onComp
 		if err == nil {
 			mark, err = c.runApplyStage(ctx, action, id, plain, localOnly)
 		}
+		// Consent or clipboard work can outlive a settings change. The write
+		// already succeeded, so stop at copy without repeating it.
+		if err == nil && sendPaste && c.options.Client != nil && c.requiresCopyOnly(ctx) {
+			sendPaste, action = false, "copy"
+		}
 		c.options.Dispatch(func() {
 			if generation == c.generation && c.activeAction != nil {
 				c.activeAction.kind = action
@@ -473,15 +478,19 @@ func (c *Controller) start(id string, plain, paste, keep, localOnly bool, onComp
 	return nil
 }
 
+func (c *Controller) requiresCopyOnly(ctx context.Context) bool {
+	// Leave time for the clipboard write if the local service stalls.
+	readCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	state, err := c.options.Client.Config(readCtx)
+	return err != nil || state.Error != "" || state.Config.Desktop.QuickPanelCopyOnly
+}
+
 // An open panel can predate a Settings save. Resolve the service preference
 // off the UI thread, before validating a target or asking for paste consent.
 func (c *Controller) resolvePaste(ctx context.Context, generation uint64, begin func() error, copyOnly func()) {
 	go func() {
-		// Leave time for the clipboard write if the local service stalls.
-		readCtx, cancel := context.WithTimeout(ctx, time.Second)
-		state, err := c.options.Client.Config(readCtx)
-		cancel()
-		if err != nil || state.Error != "" || state.Config.Desktop.QuickPanelCopyOnly {
+		if c.requiresCopyOnly(ctx) {
 			copyOnly()
 			return
 		}

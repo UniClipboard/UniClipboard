@@ -1294,7 +1294,10 @@ A panel opened before a save can still show its original hints. Before checking
 the paste target, the controller reads the active service configuration off
 the UI thread with a one-second timeout. Copy only, a failed read or a rejected
 reload selects copy without paste. Cancellation still stops the action. A panel
-already in Copy only mode stays that way until reopened.
+already in Copy only mode stays that way until reopened. After a successful
+clipboard write, the controller rechecks the preference before the focus
+handoff so a save during portal consent can suppress the pending paste.
+A change after this final check cannot recall an input already in flight.
 
 The activator (either the tray or the public `unic-desktop --quick-panel` entry) captures the external foreground target before starting or activating the independent quick-panel process, rejecting any PID belonging to the profile's own Desktop roles. It sends the ephemeral target through private Desktop IPC. The quick-panel process owns the target session in `app/desktop/internal/quickpanel`, its history window and its nonfocusable preview. `--quick-panel`, tray menu, main-window button and global shortcuts share one activation path with explicit `open` (reuse the visible window without recapturing its target and focus it only in regular mode), `toggle` (global shortcut hides visible window), `toggle-keep-focus` (Windows only, toggles without taking focus from the target) and `favorites` (switch filter without recapturing target) semantics.
 

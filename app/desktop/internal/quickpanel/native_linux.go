@@ -110,7 +110,7 @@ func (p *x11Platform) Capture() (Target, error) {
 	if err != nil || pid == 0 || pid == os.Getpid() || born == 0 {
 		return Target{}, ErrTarget
 	}
-	return Target{ID: uintptr(window), PID: pid, Born: born, Name: "原应用"}, nil
+	return Target{ID: uintptr(window), PID: pid, Born: born}, nil
 }
 func (p *x11Platform) Check(t Target) error {
 	pid, err := p.property(xproto.Window(t.ID), p.pid)

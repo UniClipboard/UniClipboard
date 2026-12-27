@@ -1281,7 +1281,7 @@ Unsupported OS paste and semantic classifications remain separate from retrieval
 
 ## Quick-panel system interaction
 
-Windows keeps an unnamed paste target separate from its display label. The panel localizes the full fallback action for a valid unnamed target and preserves real application names. The empty floating stack keeps the Esc key label and translates its exit action.
+When the OS provides no application name, the platform adapter leaves `Target.Name` empty. The panel translates the entire fallback action and preserves real application names. The empty floating stack keeps the Esc key label and translates its exit action.
 
 The activator (either the tray or the public `unic-desktop --quick-panel` entry) captures the external foreground target before starting or activating the independent quick-panel process, rejecting any PID belonging to the profile's own Desktop roles. It sends the ephemeral target through private Desktop IPC. The quick-panel process owns the target session in `app/desktop/internal/quickpanel`, its history window and its nonfocusable preview. `--quick-panel`, tray menu, main-window button and global shortcuts share one activation path with explicit `open` (reuse the visible window without recapturing its target and focus it only in regular mode), `toggle` (global shortcut hides visible window), `toggle-keep-focus` (Windows only, toggles without taking focus from the target) and `favorites` (switch filter without recapturing target) semantics.
 

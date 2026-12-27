@@ -51,6 +51,9 @@ func TestWaylandPlatformLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Capture: %v", err)
 	}
+	if target.Name != "" {
+		t.Fatal("expected an unnamed Wayland target")
+	}
 	if target.ID != waylandCompositorTargetID || target.PID != 0 {
 		t.Fatalf("unexpected Wayland target: %+v", target)
 	}

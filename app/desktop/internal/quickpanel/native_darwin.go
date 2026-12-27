@@ -92,7 +92,7 @@ func (p *macPlatform) Capture() (Target, error) {
 	}
 	name := macSend(app, "localizedName")
 	ptr := objc.Send[*byte](name, objc.RegisterName("UTF8String"))
-	label := "原应用"
+	var label string
 	if ptr != nil {
 		var b []byte
 		for i := uintptr(0); i < 4096; i++ {

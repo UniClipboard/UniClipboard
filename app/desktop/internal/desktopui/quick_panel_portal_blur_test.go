@@ -38,7 +38,7 @@ type portalBlurTestPlatform struct {
 }
 
 func (p *portalBlurTestPlatform) Capture() (quickpanel.Target, error) {
-	return quickpanel.Target{ID: 0x5741594c, Name: "原应用"}, nil
+	return quickpanel.Target{ID: 0x5741594c}, nil
 }
 func (p *portalBlurTestPlatform) Check(t quickpanel.Target) error {
 	if t.ID != 0x5741594c {
